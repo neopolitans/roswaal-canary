@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.0",
+	version: "0.91.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.1",
+			roswaal: "1.1.0-canary.149",
+			date: "2026-11-28",
+			text: "WebGL2 joins its culled runs across gaps of WEBGL2_RUN_GAP (32) parts or fewer, drawing the gap too (visibleRuns' gap): in Safari a WebGL2 draw, its seven instance attributes pointed again, cost about what culling saved. At the author's two poses in a large place, 693 and 230 draws a frame became 189 and 116, for 16% and 6% more parts. WebGPU keeps its runs.",
+		},
 		{
 			version: "0.91.0",
 			roswaal: "1.1.0-canary.148",

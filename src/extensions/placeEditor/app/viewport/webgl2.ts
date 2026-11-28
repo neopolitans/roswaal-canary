@@ -50,6 +50,7 @@ import {
 	sameView,
 	sidePlanes,
 	visibleRuns,
+	WEBGL2_RUN_GAP,
 } from "./culling.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
@@ -2134,7 +2135,7 @@ export class WebGl2View implements ViewRenderer {
 				if (d.chunks)
 					this.runs.set(
 						d,
-						visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max)),
+						visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
 					);
 			this.solids();
 			if (images.length > 0) this.reflectImages(images, face);
@@ -3301,7 +3302,7 @@ export class WebGl2View implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
+			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude), WEBGL2_RUN_GAP);
 			this.runs.set(draw, runs);
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
@@ -5551,7 +5552,7 @@ export class WebGl2View implements ViewRenderer {
 			if (d.chunks)
 				this.runs.set(
 					d,
-					visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max)),
+					visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
 				);
 		this.solids();
 		this.runs = camera;

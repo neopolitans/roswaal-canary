@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.149",
+		date: "2026-11-28",
+		headline: "Fewer draws a frame on WebGL2.",
+		changed: [
+			"**WebGL2 draws large places in far fewer draws**, a few parts out of view drawn with their neighbours rather than apart: a quarter of the draws in one test place.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.148",
 		date: "2026-11-28",
 		headline: "The Rendering panel's Quality, Show and Inspect, sorted by who they are for.",

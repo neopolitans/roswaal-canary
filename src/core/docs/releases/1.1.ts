@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.154",
+		date: "2026-11-28",
+		headline: "Sky light near the camera catches up more gently as it moves.",
+		changed: [
+			"**WebGPU catches up the sky light near the camera every other frame while the camera moves**, and every frame once it stops.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.153",
 		date: "2026-11-28",
 		headline: "Neon's glow on WebGL2 without drawing the place twice.",

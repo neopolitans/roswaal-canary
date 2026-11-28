@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.5",
+	version: "0.91.6",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.6",
+			roswaal: "1.1.0-canary.154",
+			date: "2026-11-28",
+			text: "While the eye moves, WebGPU's near sky maps catch up a step every other frame (NearCadence, NEAR_MOVING_EVERY), not every frame: each step, a map and its thin parts taken out, cost an iPad Mini 1.5 to 2 ms, and at a dense spot an orbit took one in more than half its frames. Still, a step every frame.",
+		},
 		{
 			version: "0.91.5",
 			roswaal: "1.1.0-canary.153",

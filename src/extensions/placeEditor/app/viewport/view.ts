@@ -368,6 +368,36 @@ export function glowShape(post: PostEffects | undefined, on: boolean): GlowShape
 export const SKY_VIEWS = 8;
 /** Each map's side, in texels: about 4 studs a texel over a place 4,000 studs across. */
 export const SKY_MAP = 1024;
+
+/**
+ * While the eye moves, the near maps catch up a step every this many frames,
+ * not every frame: an orbit re-centres them one after another, and each step
+ * (a map, then its thin parts taken out) cost an iPad Mini's WebGPU 1.5 to
+ * 2 ms of every moving frame (28 Nov 2026). Still, a step every frame.
+ */
+export const NEAR_MOVING_EVERY = 2;
+
+/** Which frames the near maps take a step on: see NEAR_MOVING_EVERY. */
+export class NearCadence {
+	private wait = 0;
+	/**
+	 * Whether this frame takes the step `due`, with the eye `moving`: while
+	 * it moves, one of every `every` frames a step is due on.
+	 */
+	take(due: boolean, moving: boolean, every = NEAR_MOVING_EVERY): boolean {
+		if (!due) return false;
+		if (!moving) {
+			this.wait = 0;
+			return true;
+		}
+		if (this.wait > 0) {
+			this.wait--;
+			return false;
+		}
+		this.wait = every - 1;
+		return true;
+	}
+}
 /**
  * The maps' layers: the whole place's eight, the sun's, then the same eight
  * directions again over a box round the camera (see nearSkyInto).

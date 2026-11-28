@@ -169,6 +169,7 @@ import {
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
+	NearCadence,
 	SKY_MAP,
 	SKY_NEAR,
 	SKY_NEAR_LAYER,
@@ -4482,7 +4483,11 @@ fn at(c: vec2i) -> u32 {
 		// face of the reflection cube, a whole light grid), the rest the
 		// frames after. Several in one frame were what a tablet paid for in
 		// a new area (the author, 25 Nov 2026).
-		const nearStep = !mapsDue && !!(nearMoved || this.nearFill);
+		const nearDue = !mapsDue && !!(nearMoved || this.nearFill);
+		// While the eye moves, a step every other frame (NEAR_MOVING_EVERY);
+		// a frame passed over draws the next.
+		const nearStep = this.nearCadence.take(nearDue, this.nearEyes.moved(camera.eye));
+		if (nearDue && !nearStep) this.onRedraw?.();
 		if (nearStep) encoder = this.nearFillStep(encoder, centre);
 		if (mapsDue) this.nearFill = null;
 		if (mapsDue)
@@ -7392,6 +7397,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private nearCentre: number[] | null = null;
 	/** The camera's recent way, which the near maps are put ahead along. */
 	private heading = new CameraHeading();
+	/** The eye frame to frame, and which frames the near maps catch up on (NearCadence). */
+	private nearEyes = new EyeTrack();
+	private nearCadence = new NearCadence();
 	private skyKey = -1;
 	private sunKey = "";
 	private lightKey = -1;

@@ -3450,6 +3450,16 @@ export class WebGl2View implements ViewRenderer {
 		});
 		if (!gl) throw new Error("no WebGL2");
 		this.gl = gl;
+		// A triangle's flat values from its first corner, as Metal takes them.
+		// WebGL's own is the last, and Safari's Metal then rewrites the indices
+		// of each draw from a program with flat values into buffers of its own.
+		// Ours are the same at every corner (a part's id and look), so nothing
+		// drawn changes.
+		const provoking = gl.getExtension("WEBGL_provoking_vertex") as {
+			FIRST_VERTEX_CONVENTION_WEBGL: number;
+			provokingVertexWEBGL(convention: number): void;
+		} | null;
+		provoking?.provokingVertexWEBGL(provoking.FIRST_VERTEX_CONVENTION_WEBGL);
 		// Before anything is made, so all of it is counted.
 		trackWebGl2(gl, this.memory);
 		this.nearer = gl.LESS;
@@ -4445,7 +4455,8 @@ export class WebGl2View implements ViewRenderer {
 		for (const c of this.clear) {
 			backToFront(c.source, c.count, eye, c.sorted);
 			gl.bindBuffer(gl.ARRAY_BUFFER, c.instances);
-			gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.sorted);
+			// Fresh storage, not written over: the last frame may still be reading it.
+			gl.bufferData(gl.ARRAY_BUFFER, c.sorted, gl.DYNAMIC_DRAW);
 		}
 	}
 

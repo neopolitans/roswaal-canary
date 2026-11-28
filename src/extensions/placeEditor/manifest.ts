@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.2",
+	version: "0.91.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.3",
+			roswaal: "1.1.0-canary.151",
+			date: "2026-11-28",
+			text: "Two of Safari's WebGL2-on-Metal costs: the particles' instance and vertex buffers and the see-through parts' sorted rows get fresh storage (bufferData) before each write, not written over (bufferSubData) where the last frame may still read them, which Safari waits for; and WEBGL_provoking_vertex's first-vertex convention, so Metal does not rewrite each draw's indices for the flat varyings (a part's id and look, the same at every corner).",
+		},
 		{
 			version: "0.91.2",
 			roswaal: "1.1.0-canary.150",

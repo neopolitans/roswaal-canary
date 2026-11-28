@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.151",
+		date: "2026-11-28",
+		headline: "Two waits taken out of Safari's WebGL2.",
+		changed: [
+			"**WebGL2 no longer waits on the GPU in Safari** to write particles and see-through parts each frame, nor has Safari redo each draw's triangles to Metal's order.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.150",
 		date: "2026-11-28",
 		headline: "WebGL2's view drawn opaque, as WebGPU's.",

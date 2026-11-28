@@ -281,10 +281,12 @@ export class GlEffects {
 		if (frame.quads === 0 && frame.drawn === 0) return;
 		if (frame.drawn > 0) {
 			gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
-			if (frame.drawn > this.instanceRoom) {
+			if (frame.drawn > this.instanceRoom)
 				this.instanceRoom = Math.max(frame.drawn, this.instanceRoom * 2, 256);
-				gl.bufferData(gl.ARRAY_BUFFER, this.instanceRoom * PARTICLE_INSTANCE * 4, gl.DYNAMIC_DRAW);
-			}
+			// Fresh storage each frame, then written: the GPU may still be reading
+			// the last frame's, and Safari waits for it before writing into that
+			// (an iPad's WebGL2, 28 Nov 2026). As WebGl2View's sortClear.
+			gl.bufferData(gl.ARRAY_BUFFER, this.instanceRoom * PARTICLE_INSTANCE * 4, gl.DYNAMIC_DRAW);
 			gl.bufferSubData(gl.ARRAY_BUFFER, 0, frame.instances);
 			gl.bindBuffer(gl.ARRAY_BUFFER, null);
 		}
@@ -301,6 +303,12 @@ export class GlEffects {
 		}
 		if (frame.quads > 0) {
 			gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
+			// Fresh storage, as the instances' above.
+			gl.bufferData(
+				gl.ARRAY_BUFFER,
+				this.room * QUAD_VERTICES * EFFECT_VERTEX * 4,
+				gl.DYNAMIC_DRAW,
+			);
 			gl.bufferSubData(gl.ARRAY_BUFFER, 0, frame.vertices);
 			gl.bindBuffer(gl.ARRAY_BUFFER, null);
 		}

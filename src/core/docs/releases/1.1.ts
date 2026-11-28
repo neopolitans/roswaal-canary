@@ -9,6 +9,98 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.153",
+		date: "2026-11-28",
+		headline: "Neon's glow on WebGL2 without drawing the place twice.",
+		changed: [
+			"**WebGL2 finds what glows from the parts that glow alone**, not by drawing the whole place a second time.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.152",
+		date: "2026-11-28",
+		headline: "WebGPU builds its later shaders away from the frame.",
+		changed: [
+			"**WebGPU builds the shaders it needs later on, such as Highlights' and the light grid's, without holding up the frame**, and makes less garbage each frame.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.151",
+		date: "2026-11-28",
+		headline: "Two waits taken out of Safari's WebGL2.",
+		changed: [
+			"**WebGL2 no longer waits on the GPU in Safari** to write particles and see-through parts each frame, nor has Safari redo each draw's triangles to Metal's order.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.150",
+		date: "2026-11-28",
+		headline: "WebGL2's view drawn opaque, as WebGPU's.",
+		changed: [
+			"**WebGL2's view is drawn opaque**, as WebGPU's is, so the browser no longer blends it over the page each frame.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.149",
+		date: "2026-11-28",
+		headline: "Fewer draws a frame on WebGL2.",
+		changed: [
+			"**WebGL2 draws large places in far fewer draws**, a few parts out of view drawn with their neighbours rather than apart: a quarter of the draws in one test place.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.148",
+		date: "2026-11-28",
+		headline: "The Rendering panel's Quality, Show and Inspect, sorted by who they are for.",
+		changed: [
+			"**The Rendering panel's View is now Quality and Show.** Show holds the views for your place, and those for Roswaal's renderer, apart.",
+			"**Inspect has two tabs, Your place and Renderer.**",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.147",
+		date: "2026-11-28",
+		headline: "Quality Levels 22 to 25, past Studio's.",
+		added: [
+			"**Quality Levels 22 to 25**, past Studio's 21, each adding one of Roswaal's own: realtime reflections, realtime light objects, realtime ambient lighting, then Roswaal's fixes. Automatic never picks them.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.146",
+		date: "2026-11-28",
+		headline: "The light grid works out only cells near parts.",
+		changed: [
+			"**The light grid works out light only in cells near parts**, the ones a surface reads, not in the open air.",
+			"**The light grid fills again over a few frames**, not one, after the camera jumps or parts change.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.145",
+		date: "2026-11-28",
+		headline: "Highlights on WebGL2 on iPad.",
+		fixed: [
+			"**Highlights draw on iPad with WebGL2.** Their fill and outline never showed there.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.144",
+		date: "2026-11-28",
+		headline: "Highlights draw only where their parts are on the screen.",
+		changed: [
+			"**Highlights' fill and outline are worked out only where their parts are on the screen**, not across the whole frame, and not at all when none is in view.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.143",
 		date: "2026-11-26",
 		headline: "A self-test where WebGL2's Highlights draw nothing.",

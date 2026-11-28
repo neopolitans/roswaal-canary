@@ -35,6 +35,7 @@ import {
 	COARSE_PAD,
 	cellBlock,
 	innerSpans,
+	lightKeepBits,
 	unionSpan,
 } from "./cellSpans.js";
 import {
@@ -56,6 +57,7 @@ import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows, sceneGrainy } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGpu } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
+import { type BoxRows, highlightBoxes, meshReach, screenRect } from "./highlightRect.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
 import {
 	OCC_CELL,
@@ -114,6 +116,8 @@ import {
 	GLOW_WIDE,
 	type GlowShape,
 	GRID_FILL_BUDGET,
+	GRID_HIDDEN_AT,
+	GRID_WHOLE_BUDGET,
 	GridFillPlan,
 	glowShape,
 	glowSpread,
@@ -416,6 +420,9 @@ struct GridP { origin: vec4f, info: vec4f, region: vec4f, occ: vec4f };
 // Its coarse level: each 2 x 2 x 2 cells' most, so a path steps past an
 // empty block unread (see OccupancyCoarse).
 @group(0) @binding(7) var occCoarse: texture_3d<f32>;
+// A bit a cell of the region, as it counts them: set where a part is near
+// enough for a pixel to read it (lightKeepBits). The rest are given no light.
+@group(0) @binding(8) var<storage, read> keep: array<u32>;
 fn blockEmpty(b: vec3i) -> bool {
 	return textureLoad(occCoarse, b & vec3i(${OCC_COARSE_SIZE - 1}), 0).r == 0.0;
 }
@@ -452,7 +459,8 @@ fn lightCell(p: vec3f) -> u32 {
 	// one wholly inside, none, so none is worked out for it.
 	var air = 1.0;
 	if (gp.occ.w > 0.5) { air = 1.0 - filled(corner + vec3f(size * 0.5)); }
-	let samples = select(m * m * m, 0u, air <= 0.0);
+	let kept = (keep[gid.x >> 5u] & (1u << (gid.x & 31u))) != 0u;
+	let samples = select(m * m * m, 0u, air <= 0.0 || !kept);
 	var light = vec3f(0.0);
 	var weighted = vec3f(0.0);
 	var weight = 0.0;
@@ -828,7 +836,8 @@ fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		if (edge <= g.w) { continue; }
 		let here = gridLight(k, p, n, v, gloss);
 		let ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
-		if (ease <= 0.0 || k + 1u >= ${LIGHT_GRID_CASCADES}u) { return here; }
+		// Not into a cascade hidden while it is filled again: see GRID_HIDDEN_AT.
+		if (ease <= 0.0 || k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return here; }
 		let next = gridLight(k + 1u, p, n, v, gloss);
 		return Lamps(mix(here.diffuse, next.diffuse, ease), mix(here.spec, next.spec, ease));
 	}
@@ -1984,6 +1993,24 @@ interface Draw {
 	highlighted?: boolean;
 }
 
+/**
+ * A texture's whole view, made once and kept with it. Each view made is an
+ * object in the browser's GPU process too, and Safari frees them only once
+ * the page collects them: made afresh every frame, a dozen a frame were
+ * garbage for nothing (28 Nov 2026). The view of a texture never changes,
+ * so one is always right; the canvas's own texture is new each frame and
+ * keeps making its own.
+ */
+const wholeViews = new WeakMap<GPUTexture, GPUTextureView>();
+function viewOf(texture: GPUTexture): GPUTextureView {
+	let view = wholeViews.get(texture);
+	if (!view) {
+		view = texture.createView();
+		wholeViews.set(texture, view);
+	}
+	return view;
+}
+
 /** Whether any of `count` rows in `data` is a part in `ids`. */
 function rowsIn(data: Float32Array, count: number, ids: ReadonlySet<number>): boolean {
 	if (ids.size === 0 || count === 0) return false;
@@ -2130,7 +2157,7 @@ export class WebGpuView implements ViewRenderer {
 		storeOp: GPUStoreOp;
 	} {
 		return this.samples > 1
-			? { view: this.msaa!.createView(), resolveTarget: target, storeOp: "discard" }
+			? { view: viewOf(this.msaa!), resolveTarget: target, storeOp: "discard" }
 			: { view: target, storeOp: "store" };
 	}
 	private device!: GPUDevice;
@@ -2285,12 +2312,12 @@ export class WebGpuView implements ViewRenderer {
 		this.compositeGroup = d.createBindGroup({
 			layout: this.compositeLayout,
 			entries: [
-				{ binding: 0, resource: glow.a.createView() },
+				{ binding: 0, resource: viewOf(glow.a) },
 				{ binding: 1, resource: this.sampler },
 				{ binding: 2, resource: { buffer: this.postParams[2] } },
-				{ binding: 3, resource: this.frame.createView() },
+				{ binding: 3, resource: viewOf(this.frame) },
 				{ binding: 4, resource: { buffer: this.gradeBuffer } },
-				{ binding: 5, resource: glow.c.createView() },
+				{ binding: 5, resource: viewOf(glow.c) },
 			],
 		});
 	}
@@ -3510,10 +3537,11 @@ export class WebGpuView implements ViewRenderer {
 			this.skyKey = key;
 			this.skyDirty = true;
 			this.box = sceneBox(scene);
-			// What parts fill, again, and the finest cascade with it: not while a drag moves them.
+			// What parts fill, again, and every cascade with it, as which of their
+			// cells are filled follows the parts: not while a drag moves them.
 			this.occ = null;
 			this.occAt = null;
-			this.gridOrigins[0] = null;
+			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		}
 		this.setLights(scene.lights);
 		if (this.skyImages && this.sunTexture) this.rebind();
@@ -3530,12 +3558,19 @@ export class WebGpuView implements ViewRenderer {
 		for (const h of scene.highlights ?? [])
 			for (const id of [...h.parts, ...h.seeThrough]) lit.add(id);
 		type Rows = { data: Float32Array; count: number };
+		// The highlighted parts' rows, each with its mesh's reach: see highlightRect.ts.
+		const hlSets: BoxRows[] = [];
 		const add = (
 			mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array },
 			solid: Rows,
 			seen: Rows,
 			glass: Rows,
 		) => {
+			if (lit.size > 0) {
+				const reach = meshReach(mesh.vertices);
+				for (const rows of [solid, seen, glass])
+					if (rows.count > 0) hlSets.push({ ...rows, reach });
+			}
 			const shape = () => ({
 				mesh,
 				vertices: this.make(mesh.vertices, BUFFER.VERTEX),
@@ -3600,6 +3635,7 @@ export class WebGpuView implements ViewRenderer {
 			rows: { data: Float32Array; count: number },
 		) => {
 			if (rows.count === 0) return;
+			if (lit.size > 0) hlSets.push({ ...rows, reach: meshReach(mesh.vertices) });
 			this.ghosts.push({
 				mesh,
 				vertices: this.make(mesh.vertices, BUFFER.VERTEX),
@@ -3625,6 +3661,7 @@ export class WebGpuView implements ViewRenderer {
 					if (rows) ghost(mesh, rows);
 				}
 			}
+		this.hlBoxes = highlightBoxes(hlSets, lit);
 		this.setHighlights(scene.highlights);
 	}
 
@@ -3662,6 +3699,11 @@ export class WebGpuView implements ViewRenderer {
 	/** The parts' shader module and vertex buffers, for pipelines made later. */
 	private partModule?: GPUShaderModule;
 	private partBuffers?: GPUVertexBufferLayout[];
+
+	/** The highlighted parts' boxes, for the screen rectangle their passes keep to. */
+	private hlBoxes: Float32Array = new Float32Array(0);
+	/** This frame's view and projection, as the parts are drawn with it. */
+	private frameVp: Float32Array | null = null;
 
 	private setHighlights(list: readonly SceneHighlight[] | undefined): void {
 		this.hl?.rows.destroy();
@@ -3701,6 +3743,7 @@ export class WebGpuView implements ViewRenderer {
 	/** The mask's two pipelines and the overlay's, for this view's samples. */
 	private highlightPipes(): NonNullable<WebGpuView["hlPipes"]> | null {
 		if (this.hlPipes?.samples === this.samples) return this.hlPipes;
+		if (this.building.has(`Highlights' pipelines (${this.samples} samples)`)) return null;
 		const module = this.partModule;
 		const buffers = this.partBuffers;
 		if (!module || !buffers) return null;
@@ -3712,7 +3755,7 @@ export class WebGpuView implements ViewRenderer {
 			],
 		});
 		const mask = (onTop: boolean) =>
-			d.createRenderPipeline({
+			d.createRenderPipelineAsync({
 				layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout, maskLayout] }),
 				vertex: { module, entryPoint: "vsMask", buffers, constants: { HL_ON_TOP: onTop ? 1 : 0 } },
 				fragment: { module, entryPoint: "fsMask", targets: [{ format: "r8uint" }] },
@@ -3799,7 +3842,7 @@ fn at(c: vec2i) -> u32 {
 				{ binding: 1, visibility: STAGE.FRAGMENT, buffer: {} },
 			],
 		});
-		const rows = d.createRenderPipeline({
+		const rows = d.createRenderPipelineAsync({
 			layout: d.createPipelineLayout({ bindGroupLayouts: [rowsLayout] }),
 			vertex: { module: overlayModule, entryPoint: "vs" },
 			fragment: { module: overlayModule, entryPoint: "fsRows", targets: [{ format: "rg8uint" }] },
@@ -3816,7 +3859,7 @@ fn at(c: vec2i) -> u32 {
 				{ binding: 2, visibility: STAGE.FRAGMENT, texture: { sampleType: "uint" } },
 			],
 		});
-		const overlay = d.createRenderPipeline({
+		const overlay = d.createRenderPipelineAsync({
 			layout: d.createPipelineLayout({ bindGroupLayouts: [overlayLayout] }),
 			vertex: { module: overlayModule, entryPoint: "vs" },
 			fragment: {
@@ -3834,18 +3877,27 @@ fn at(c: vec2i) -> u32 {
 			},
 			primitive: { topology: "triangle-list" },
 		});
-		this.hlPipes = {
-			samples: this.samples,
-			onTop: mask(true),
-			occluded: mask(false),
-			rows,
-			overlay,
-			maskLayout,
-			rowsLayout,
-			overlayLayout,
-		};
-		this.hlGroups = null;
-		return this.hlPipes;
+		const samples = this.samples;
+		this.buildLater(
+			`Highlights' pipelines (${samples} samples)`,
+			() => Promise.all([mask(true), mask(false), rows, overlay]),
+			([onTop, occluded, rowsPipe, overlayPipe]) => {
+				if (this.samples !== samples) return;
+				this.hlPipes = {
+					samples,
+					onTop,
+					occluded,
+					rows: rowsPipe,
+					overlay: overlayPipe,
+					maskLayout,
+					rowsLayout,
+					overlayLayout,
+				};
+				this.hlGroups = null;
+			},
+		);
+		// Built away from the frame: none drawn until they are.
+		return null;
 	}
 
 	/**
@@ -3880,8 +3932,8 @@ fn at(c: vec2i) -> u32 {
 			});
 			this.hlGroups = null;
 		}
-		const view = this.hlMask!.createView();
-		const rowsView = this.hlRows!.createView();
+		const view = viewOf(this.hlMask!);
+		const rowsView = viewOf(this.hlRows!);
 		if (!this.hlGroups)
 			this.hlGroups = {
 				mask: d.createBindGroup({
@@ -3911,6 +3963,14 @@ fn at(c: vec2i) -> u32 {
 		// The outline 2 of the page's pixels wide, as Studio's at 100%: more of the canvas's on a Retina screen.
 		const css = this.canvas?.clientWidth || this.width;
 		const wide = Math.max(1, Math.min(4, (2 * this.width) / Math.max(1, css)));
+		// Only where the highlighted parts are on the screen, the outline's
+		// width round them: none of the three passes where none is in view.
+		const rect = this.frameVp
+			? screenRect(this.hlBoxes, this.frameVp, this.width, this.height, Math.ceil(wide) + 2)
+			: { x0: 0, y0: 0, x1: this.width, y1: this.height };
+		if (!rect) return;
+		const scissor = (p: GPURenderPassEncoder) =>
+			p.setScissorRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
 		hl.data.set([seeThrough ? 1 : 0, wide, 0, 0], 32 * 8);
 		d.queue.writeBuffer(hl.params, 0, hl.data);
 		const pass = encoder.beginRenderPass({
@@ -3919,11 +3979,12 @@ fn at(c: vec2i) -> u32 {
 				{ view, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" },
 			],
 			depthStencilAttachment: {
-				view: this.depth.createView(),
+				view: viewOf(this.depth),
 				depthLoadOp: "load",
 				depthStoreOp: "discard",
 			},
 		});
+		scissor(pass);
 		pass.setBindGroup(0, this.bind);
 		pass.setBindGroup(1, this.hlGroups.mask);
 		const lists = [this.draws, this.glass, this.clear, ...(seeThrough ? [this.ghosts] : [])].map(
@@ -3949,6 +4010,7 @@ fn at(c: vec2i) -> u32 {
 				},
 			],
 		});
+		scissor(along);
 		along.setPipeline(pipes.rows);
 		along.setBindGroup(0, this.hlGroups.rows);
 		along.draw(3);
@@ -3957,6 +4019,7 @@ fn at(c: vec2i) -> u32 {
 			timestampWrites: this.stamp(null),
 			colorAttachments: [{ view: target, loadOp: "load", storeOp: "store" }],
 		});
+		scissor(over);
 		over.setPipeline(pipes.overlay);
 		over.setBindGroup(0, this.hlGroups.overlay);
 		over.draw(3);
@@ -4047,7 +4110,7 @@ fn at(c: vec2i) -> u32 {
 			d.createBindGroup({
 				layout: this.postLayout,
 				entries: [
-					{ binding: 0, resource: tex.createView() },
+					{ binding: 0, resource: viewOf(tex) },
 					{ binding: 1, resource: this.sampler },
 					{ binding: 2, resource: { buffer: params } },
 				],
@@ -4108,7 +4171,7 @@ fn at(c: vec2i) -> u32 {
 			d.createBindGroup({
 				layout: this.postLayout,
 				entries: [
-					{ binding: 0, resource: tex.createView() },
+					{ binding: 0, resource: viewOf(tex) },
 					{ binding: 1, resource: this.sampler },
 					{ binding: 2, resource: { buffer: params } },
 				],
@@ -4129,12 +4192,12 @@ fn at(c: vec2i) -> u32 {
 		const bright = d.createBindGroup({
 			layout: this.compositeLayout,
 			entries: [
-				{ binding: 0, resource: this.glowFull!.createView() },
+				{ binding: 0, resource: viewOf(this.glowFull!) },
 				{ binding: 1, resource: this.sampler },
 				{ binding: 2, resource: { buffer: this.postParams[7] } },
-				{ binding: 3, resource: this.frame!.createView() },
+				{ binding: 3, resource: viewOf(this.frame!) },
 				{ binding: 4, resource: { buffer: this.gradeBuffer } },
-				{ binding: 5, resource: c.createView() },
+				{ binding: 5, resource: viewOf(c) },
 			],
 		});
 		this.glow = { a, b, c, d: spare, qw, qh, groups, bright, w, h };
@@ -4153,14 +4216,14 @@ fn at(c: vec2i) -> u32 {
 			// Straight into its own target: one sample a pixel, never the frame's multisampled one.
 			colorAttachments: [
 				{
-					view: this.glowFull.createView(),
+					view: viewOf(this.glowFull),
 					storeOp: "store",
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 				},
 			],
 			depthStencilAttachment: {
-				view: (this.glowDepth ?? this.depth!).createView(),
+				view: viewOf(this.glowDepth ?? this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
@@ -4208,7 +4271,7 @@ fn at(c: vec2i) -> u32 {
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [
 					{
-						view: into.createView(),
+						view: viewOf(into),
 						loadOp: add ? "load" : "clear",
 						storeOp: "store",
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
@@ -4238,7 +4301,7 @@ fn at(c: vec2i) -> u32 {
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [
 					{
-						view: into.createView(),
+						view: viewOf(into),
 						loadOp: "clear",
 						storeOp: "store",
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
@@ -4286,6 +4349,7 @@ fn at(c: vec2i) -> u32 {
 			this.width,
 			this.height,
 		);
+		this.frameVp = vp;
 		const u = new Float32Array(UNIFORM_MATERIALS / 4);
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
@@ -4397,7 +4461,7 @@ fn at(c: vec2i) -> u32 {
 		clock?.start();
 		const canvasView = this.context.getCurrentTexture().createView();
 		// Everything is drawn into the frame the render scale's size; upscaled, that is not the canvas.
-		const final = up ? this.upIn!.createView() : canvasView;
+		const final = up ? viewOf(this.upIn!) : canvasView;
 		if (this.probe === "empty") {
 			this.drawEmpty(encoder, started, final, up ? canvasView : null);
 			return;
@@ -4476,7 +4540,7 @@ fn at(c: vec2i) -> u32 {
 			!gathering &&
 			!!this.aaColour &&
 			!this.probe;
-		const screen = aaOn ? this.aaColour!.createView() : final;
+		const screen = aaOn ? viewOf(this.aaColour!) : final;
 		// A BloomEffect blooms the whole picture, Neon or not: see fsBright.
 		const bloom = postOn && !!this.lighting?.post.bloom && show.glow && !heat && !wire && !tinted;
 		const glowing =
@@ -4542,7 +4606,7 @@ fn at(c: vec2i) -> u32 {
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
 				{
-					...this.into(glow ? this.frame!.createView() : screen),
+					...this.into(glow ? viewOf(this.frame!) : screen),
 					clearValue: heat
 						? { r: 0, g: 0, b: 0, a: 1 }
 						: wire
@@ -4554,7 +4618,7 @@ fn at(c: vec2i) -> u32 {
 				},
 			],
 			depthStencilAttachment: {
-				view: this.depth!.createView(),
+				view: viewOf(this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: load ? "load" : "clear",
 				depthStoreOp: depthAfter ? "store" : "discard",
@@ -4627,7 +4691,7 @@ fn at(c: vec2i) -> u32 {
 			}
 			// Beams and particles, over everything see-through, farthest first:
 			// here, or at half size once the pass ends (drawHalfEffects).
-			this.fxLater = this.particleHalf && !!glow;
+			this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
 			if (!this.fxLater) this.drawEffects(pass, camera);
 		}
 		// The glow is part of the place, added once the place is drawn; what
@@ -4659,7 +4723,7 @@ fn at(c: vec2i) -> u32 {
 					},
 				],
 				depthStencilAttachment: {
-					view: this.depth!.createView(),
+					view: viewOf(this.depth!),
 					depthClearValue: 0,
 					depthLoadOp: depthAfter ? "load" : "clear",
 					depthStoreOp: hlOn ? "store" : "discard",
@@ -4768,7 +4832,7 @@ fn at(c: vec2i) -> u32 {
 				},
 			],
 			depthStencilAttachment: {
-				view: this.depth!.createView(),
+				view: viewOf(this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
@@ -4874,6 +4938,69 @@ fn at(c: vec2i) -> u32 {
 	 * smoothed, before the glow and the grade read it, as they were drawn
 	 * into it. Their blend is premultiplied, so one blend lays it over.
 	 */
+	/**
+	 * Whether the half-size effects' pipelines are built for these samples;
+	 * building them, away from the frame, where they are not. Until they
+	 * are, the effects are drawn at full size, in the frame's own pass.
+	 */
+	private halfFxReady(): boolean {
+		const d = this.device;
+		const samples = this.samples;
+		if (this.fxDepthPipe && this.fxDepthSamples === samples && this.fxUpPipe) return true;
+		if (!this.fxDepthPipe || this.fxDepthSamples !== samples) {
+			const module = d.createShaderModule({ code: fxHalfDepth(samples) });
+			this.buildLater(
+				`Half-size effects' depth (${samples} samples)`,
+				() =>
+					d.createRenderPipelineAsync({
+						layout: "auto",
+						vertex: { module, entryPoint: "vsUp" },
+						fragment: { module, entryPoint: "fsDepth", targets: [] },
+						primitive: { topology: "triangle-list" },
+						depthStencil: {
+							format: "depth32float",
+							depthWriteEnabled: true,
+							depthCompare: "always",
+						},
+					}),
+				(pipe) => {
+					if (this.samples !== samples) return;
+					this.fxDepthPipe = pipe;
+					this.fxDepthSamples = samples;
+				},
+			);
+		}
+		if (!this.fxUpPipe) {
+			const module = d.createShaderModule({ code: FX_UP });
+			this.buildLater(
+				"Half-size effects' layer",
+				() =>
+					d.createRenderPipelineAsync({
+						layout: "auto",
+						vertex: { module, entryPoint: "vsUp" },
+						fragment: {
+							module,
+							entryPoint: "fsUp",
+							targets: [
+								{
+									format: this.format,
+									blend: {
+										color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+										alpha: { srcFactor: "zero", dstFactor: "one" },
+									},
+								},
+							],
+						},
+						primitive: { topology: "triangle-list" },
+					}),
+				(pipe) => {
+					this.fxUpPipe = pipe;
+				},
+			);
+		}
+		return false;
+	}
+
 	private drawHalfEffects(encoder: GPUCommandEncoder, camera: Camera): void {
 		const d = this.device;
 		if (!this.frame || !this.depth) return;
@@ -4893,42 +5020,11 @@ fn at(c: vec2i) -> u32 {
 			});
 		}
 		const layerDepth = this.fxLayerDepth!;
-		if (!this.fxDepthPipe || this.fxDepthSamples !== this.samples) {
-			const module = d.createShaderModule({ code: fxHalfDepth(this.samples) });
-			this.fxDepthPipe = d.createRenderPipeline({
-				layout: "auto",
-				vertex: { module, entryPoint: "vsUp" },
-				fragment: { module, entryPoint: "fsDepth", targets: [] },
-				primitive: { topology: "triangle-list" },
-				depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "always" },
-			});
-			this.fxDepthSamples = this.samples;
-		}
-		if (!this.fxUpPipe) {
-			const module = d.createShaderModule({ code: FX_UP });
-			this.fxUpPipe = d.createRenderPipeline({
-				layout: "auto",
-				vertex: { module, entryPoint: "vsUp" },
-				fragment: {
-					module,
-					entryPoint: "fsUp",
-					targets: [
-						{
-							format: this.format,
-							blend: {
-								color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-								alpha: { srcFactor: "zero", dstFactor: "one" },
-							},
-						},
-					],
-				},
-				primitive: { topology: "triangle-list" },
-			});
-		}
+		if (!this.halfFxReady() || !this.fxDepthPipe || !this.fxUpPipe) return;
 		const down = encoder.beginRenderPass({
 			colorAttachments: [],
 			depthStencilAttachment: {
-				view: layerDepth.createView(),
+				view: viewOf(layerDepth),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "store",
@@ -4947,14 +5043,14 @@ fn at(c: vec2i) -> u32 {
 		const fx = encoder.beginRenderPass({
 			colorAttachments: [
 				{
-					view: this.fxLayer.createView(),
+					view: viewOf(this.fxLayer),
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 					storeOp: "store",
 				},
 			],
 			depthStencilAttachment: {
-				view: layerDepth.createView(),
+				view: viewOf(layerDepth),
 				depthLoadOp: "load",
 				depthStoreOp: "discard",
 			},
@@ -4962,7 +5058,7 @@ fn at(c: vec2i) -> u32 {
 		this.drawEffects(fx, camera, true);
 		fx.end();
 		const up = encoder.beginRenderPass({
-			colorAttachments: [{ view: this.frame.createView(), loadOp: "load", storeOp: "store" }],
+			colorAttachments: [{ view: viewOf(this.frame), loadOp: "load", storeOp: "store" }],
 		});
 		up.setPipeline(this.fxUpPipe);
 		up.setBindGroup(
@@ -4970,7 +5066,7 @@ fn at(c: vec2i) -> u32 {
 			d.createBindGroup({
 				layout: this.fxUpPipe.getBindGroupLayout(0),
 				entries: [
-					{ binding: 0, resource: this.fxLayer.createView() },
+					{ binding: 0, resource: viewOf(this.fxLayer) },
 					{ binding: 1, resource: this.sampler },
 				],
 			}),
@@ -5013,14 +5109,14 @@ fn at(c: vec2i) -> u32 {
 			timestampWrites: this.stamp(null),
 			colorAttachments: [
 				{
-					view: this.msaa!.createView(),
+					view: viewOf(this.msaa!),
 					loadOp: "clear",
 					storeOp: "discard",
 					clearValue: { r: 0, g: 0, b: 0, a: 1 },
 				},
 			],
 			depthStencilAttachment: {
-				view: this.depth!.createView(),
+				view: viewOf(this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "store",
@@ -5054,7 +5150,7 @@ fn at(c: vec2i) -> u32 {
 			timestampWrites: this.stamp(null),
 			colorAttachments: [],
 			depthStencilAttachment: {
-				view: this.farSmall.createView(),
+				view: viewOf(this.farSmall),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "store",
@@ -5094,14 +5190,18 @@ fn at(c: vec2i) -> u32 {
 					{ binding: 1, visibility: STAGE.FRAGMENT, buffer: {} },
 				],
 			});
-			const pipe = d.createRenderPipeline({
+			const desc: GPURenderPipelineDescriptor = {
 				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 				vertex: { module, entryPoint: "vsFar" },
 				fragment: { module, entryPoint: "fsFar", targets: [{ format: "r32float" }] },
 				primitive: { topology: "triangle-list" },
-			});
-			far = { pipe, layout };
-			this.farPipes.set(samples, far);
+			};
+			this.buildLater(
+				`The far depth's reduction (${samples} samples)`,
+				() => d.createRenderPipelineAsync(desc),
+				(pipe) => this.farPipes.set(samples, { pipe, layout }),
+			);
+			return false;
 		}
 		this.farUniform ??= d.createBuffer({ size: 96, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 		if (this.farCells.cols !== cols || this.farCells.rows !== rows) {
@@ -5129,7 +5229,7 @@ fn at(c: vec2i) -> u32 {
 		const group = d.createBindGroup({
 			layout: far.layout,
 			entries: [
-				{ binding: 0, resource: depth.createView() },
+				{ binding: 0, resource: viewOf(depth) },
 				{ binding: 1, resource: { buffer: this.farUniform! } },
 			],
 		});
@@ -5137,7 +5237,7 @@ fn at(c: vec2i) -> u32 {
 			timestampWrites: this.stamp(null),
 			colorAttachments: [
 				{
-					view: this.farTex!.createView(),
+					view: viewOf(this.farTex!),
 					loadOp: "clear",
 					storeOp: "store",
 					clearValue: { r: 1e30, g: 0, b: 0, a: 1 },
@@ -5368,7 +5468,7 @@ fn at(c: vec2i) -> u32 {
 		const group = this.device.createBindGroup({
 			layout: this.imageLayout,
 			entries: [
-				{ binding: 0, resource: texture.createView() },
+				{ binding: 0, resource: viewOf(texture) },
 				{ binding: 1, resource: this.imageSampler },
 			],
 		});
@@ -5384,6 +5484,9 @@ fn at(c: vec2i) -> u32 {
 	 * averaged by the sampler halfway between them, as WebGL2's
 	 * generateMipmap makes them.
 	 */
+	/** Images whose mip levels wait for the halving pipeline: see makeImageMips. */
+	private mipsWaiting: [GPUTexture, number][] = [];
+
 	private makeImageMips(texture: GPUTexture, levels: number): void {
 		if (levels < 2) return;
 		const d = this.device;
@@ -5407,13 +5510,25 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					{ binding: 1, visibility: STAGE.FRAGMENT, sampler: {} },
 				],
 			});
-			const pipe = d.createRenderPipeline({
+			const desc: GPURenderPipelineDescriptor = {
 				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 				vertex: { module, entryPoint: "vs" },
 				fragment: { module, entryPoint: "fs", targets: [{ format: "rgba8unorm" }] },
 				primitive: { topology: "triangle-list" },
-			});
-			this.imageHalve = { pipe, layout };
+			};
+			// The images' levels made once it is built: until then they read as none.
+			this.mipsWaiting.push([texture, levels]);
+			this.buildLater(
+				"Image mip levels",
+				() => d.createRenderPipelineAsync(desc),
+				(pipe) => {
+					this.imageHalve = { pipe, layout };
+					const waiting = this.mipsWaiting;
+					this.mipsWaiting = [];
+					for (const [tex, n] of waiting) this.makeImageMips(tex, n);
+				},
+			);
+			return;
 		}
 		const { pipe, layout } = this.imageHalve;
 		const encoder = d.createCommandEncoder();
@@ -5695,7 +5810,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private antialiasPasses(encoder: GPUCommandEncoder, canvas: GPUTextureView): void {
 		const d = this.device;
 		const pass = antialiasInfo(this.aaMode).pass;
-		const blank = this.aaBlank!.createView();
+		const blank = viewOf(this.aaBlank!);
 		d.queue.writeBuffer(
 			this.aaUniform!,
 			0,
@@ -5721,14 +5836,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				layout: this.aaLayout!,
 				entries: [
 					{ binding: 0, resource: { buffer: this.aaUniform! } },
-					{ binding: 1, resource: t.colour?.createView() ?? blank },
+					{ binding: 1, resource: t.colour ? viewOf(t.colour) : blank },
 					{ binding: 2, resource: this.aaLinear! },
 					{ binding: 3, resource: this.aaPoint! },
-					{ binding: 4, resource: t.edges?.createView() ?? blank },
-					{ binding: 5, resource: t.blend?.createView() ?? blank },
-					{ binding: 6, resource: t.tables ? this.aaArea!.createView() : blank },
-					{ binding: 7, resource: t.tables ? this.aaSearch!.createView() : blank },
-					{ binding: 8, resource: t.history?.createView() ?? blank },
+					{ binding: 4, resource: t.edges ? viewOf(t.edges) : blank },
+					{ binding: 5, resource: t.blend ? viewOf(t.blend) : blank },
+					{ binding: 6, resource: t.tables ? viewOf(this.aaArea!) : blank },
+					{ binding: 7, resource: t.tables ? viewOf(this.aaSearch!) : blank },
+					{ binding: 8, resource: t.history ? viewOf(t.history) : blank },
 				],
 			});
 		const run = (
@@ -5767,13 +5882,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				copy();
 				return;
 			}
-			run(edges, this.aaEdges!.createView(), group({ colour }), true);
-			run(
-				weights,
-				this.aaWeights!.createView(),
-				group({ edges: this.aaEdges!, tables: true }),
-				true,
-			);
+			run(edges, viewOf(this.aaEdges!), group({ colour }), true);
+			run(weights, viewOf(this.aaWeights!), group({ edges: this.aaEdges!, tables: true }), true);
 			run(blend, canvas, group({ colour, blend: this.aaWeights! }), true);
 			return;
 		}
@@ -5784,7 +5894,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			copy();
 			return;
 		}
-		run(this.aaPipes.taa, into.createView(), group({ colour, history: from }), true);
+		run(this.aaPipes.taa, viewOf(into), group({ colour, history: from }), true);
 		this.aaHistoryRead = 1 - this.aaHistoryRead;
 		run(this.aaPipes.copy, canvas, group({ colour: into }), true);
 	}
@@ -5915,9 +6025,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				layout: this.upLayout!,
 				entries: [
 					{ binding: 0, resource: { buffer: this.upUniform! } },
-					{ binding: 1, resource: frame.createView() },
+					{ binding: 1, resource: viewOf(frame) },
 					{ binding: 2, resource: this.upLinear! },
-					{ binding: 3, resource: history.createView() },
+					{ binding: 3, resource: viewOf(history) },
 				],
 			});
 		const run = (pipe: GPURenderPipeline | undefined, into: GPUTextureView, bind: GPUBindGroup) => {
@@ -5941,7 +6051,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				run(this.upPipes.stretch, canvas, group(frame));
 			return;
 		}
-		if (!step.settled && run(this.upPipes.accumulate, into.createView(), group(from)))
+		if (!step.settled && run(this.upPipes.accumulate, viewOf(into), group(from)))
 			this.upRead = 1 - this.upRead;
 		if (!run(this.upPipes.resolve, canvas, group(this.upHistory[this.upRead])))
 			run(this.upPipes.stretch, canvas, group(from));
@@ -5975,7 +6085,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 2, resource: this.lookSampler },
 				{ binding: 3, resource: this.skyImages!.createView({ dimension: "2d-array" }) },
 				{ binding: 4, resource: this.skySampler },
-				{ binding: 5, resource: this.sunTexture!.createView() },
+				{ binding: 5, resource: viewOf(this.sunTexture!) },
 				{ binding: 6, resource: this.skyMaps.createView({ dimension: "2d-array" }) },
 				{ binding: 7, resource: this.skyCompare },
 				{ binding: 8, resource: { buffer: sky } },
@@ -5988,9 +6098,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 15, resource: this.cellSampler },
 				{ binding: 16, resource: cube.createView({ dimension: "cube" }) },
 				{ binding: 17, resource: this.reflSampler },
-				{ binding: 18, resource: light.createView() },
-				{ binding: 19, resource: shine.createView() },
-				{ binding: 20, resource: facing.createView() },
+				{ binding: 18, resource: viewOf(light) },
+				{ binding: 19, resource: viewOf(shine) },
+				{ binding: 20, resource: viewOf(facing) },
 				...this.gridEntries(),
 				{ binding: 25, resource: this.coarse[this.coarseRead].createView({ dimension: "3d" }) },
 			],
@@ -6049,7 +6159,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					if (this.scene !== scene) return;
 					this.occ = Occupancy.fromScene(scene);
 					this.occAt = null;
-					this.gridOrigins[0] = null;
+					this.gridRefill[0] = true;
 				}, 0);
 			}
 			return;
@@ -6077,9 +6187,21 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private gridSampler!: GPUSampler;
 	private gridUniform: GPUBuffer | null = null;
 	private gridParams: GPUBuffer[] = [];
+	/** Each fill job's cells to fill, a bit each: see lightKeepBits. */
+	private gridKeep: GPUBuffer[] = [];
 	private gridPipe: GPUComputePipeline | null = null;
 	/** Where each cascade stands now, its lowest cell in whole cells; null, not yet filled. */
 	private gridOrigins: (number[] | null)[] = [];
+	/** Cascades filled again whole after a jump, not read until they are: see GRID_WHOLE_BUDGET. */
+	private gridHidden: boolean[] = [];
+	/** Cascades to fill again where they stand, the parts having changed. */
+	private gridRefill: boolean[] = [];
+
+	/** Whether a cascade is part way through a whole cascade's fill. */
+	private gridWholeBusy(): boolean {
+		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) if (this.gridPlan.whole(k)) return true;
+		return false;
+	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
 	/** The light grid's steps as the eye moves, filled a budget a frame: see GridFillPlan. */
@@ -6104,6 +6226,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		}
 		this.gridCell = cell;
 		this.gridOrigins = [];
+		this.gridHidden = [];
+		this.gridRefill = [];
 		this.gridStale = true;
 		if (cell !== null && !this.gridA) {
 			const size = [LIGHT_GRID_CELLS, LIGHT_GRID_CELLS, LIGHT_GRID_CELLS * LIGHT_GRID_CASCADES];
@@ -6158,15 +6282,21 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const block = new Float32Array(4 * (LIGHT_GRID_CASCADES + 1));
 		const cell = this.gridCell;
 		let filled = cell !== null && this.hasLights;
+		// A cascade hidden or not yet filled stands where no pixel is inside it:
+		// the shaders read the next coarser past it, as past its edge.
+		let ready = false;
 		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
+			if (cell === null) continue;
 			const at = this.gridOrigins[k];
-			if (!at || cell === null) {
-				filled = false;
+			const size = cell * 2 ** k;
+			if (!at || this.gridHidden[k]) {
+				block.set([GRID_HIDDEN_AT, GRID_HIDDEN_AT, GRID_HIDDEN_AT, size], k * 4);
 				continue;
 			}
-			const size = cell * 2 ** k;
+			ready = true;
 			block.set([...at.map((c) => c * size), size], k * 4);
 		}
+		filled = filled && ready;
 		block[LIGHT_GRID_CASCADES * 4] = filled ? 1 : 0;
 		block[LIGHT_GRID_CASCADES * 4 + 1] = this.lighting?.soft ? 1 : 0;
 		this.device.queue.writeBuffer(this.gridUniform, 0, block);
@@ -6186,49 +6316,80 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (stale) this.gridPlan.reset();
 		const jobs: { k: number; region: LightGridRegion }[] = [];
 		let whole = 0;
-		// A step's cells a budget a frame, the finest cascade's first: see GridFillPlan.
+		// A step's cells a budget a frame, the finest cascade's first; a whole
+		// cascade's, a larger one: see GridFillPlan.
 		let budget = GRID_FILL_BUDGET;
+		let wholeBudget = GRID_WHOLE_BUDGET;
+		const n = LIGHT_GRID_CELLS;
 		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-			// Filled whole instead (the parts changed): its step is forgotten.
-			if (!this.gridOrigins[k]) this.gridPlan.drop(k);
-			if (this.gridPlan.busy(k)) {
-				const part = this.gridPlan.take(k, budget);
-				budget -= part.cells;
-				for (const region of part.jobs) jobs.push({ k, region });
-				if (part.done) this.gridOrigins[k] = part.done;
-				else this.onRedraw?.();
-				continue;
+			// Not filled yet: filled whole, its step forgotten.
+			if (!this.gridOrigins[k]) {
+				this.gridPlan.drop(k);
+				this.gridHidden[k] = false;
 			}
 			const was = stale ? null : (this.gridOrigins[k] ?? null);
-			const move = lightGridMove(eye, cell * 2 ** k, was);
-			if (move.fill.length === 0) continue;
-			const all = move.fill[0].count.every((c) => c === LIGHT_GRID_CELLS);
-			// Once filled, one whole cascade a frame, and only in a frame with no
-			// other whole-place work (see the frame's catching up): the rest after.
-			if (all && was && (whole > 0 || !wholeAllowed)) {
+			// The parts changed: filled again where it stands, read as it was meanwhile.
+			if (was && this.gridRefill[k] && !this.gridPlan.busy(k)) {
+				this.gridRefill[k] = false;
+				this.gridPlan.start(k, was, [{ min: [...was], count: [n, n, n] }], true);
+			}
+			if (!this.gridPlan.busy(k)) {
+				const move = lightGridMove(eye, cell * 2 ** k, was);
+				if (move.fill.length === 0) continue;
+				if (!was) {
+					// First filled, or the lights changed: whole, now.
+					this.gridOrigins[k] = move.origin;
+					this.gridHidden[k] = false;
+					this.gridRefill[k] = false;
+					for (const region of move.fill) jobs.push({ k, region });
+					continue;
+				}
+				const all = move.fill[0].count.every((c) => c === n);
+				if (all) {
+					// A jump past it: one cascade at a time, the finest first, so the
+					// others are read meanwhile where they stood, their cells still
+					// right there.
+					if (this.gridWholeBusy()) {
+						this.onRedraw?.();
+						continue;
+					}
+					// Hidden, the next coarser read in its place, while it is filled
+					// where it now stands, a budget a frame.
+					this.gridHidden[k] = true;
+					this.gridRefill[k] = false;
+				}
+				// A step: the cells it takes in over this frame and the next few, the
+				// cascade read where it was until they are all filled.
+				this.gridPlan.start(k, move.origin, move.fill, all);
+			}
+			const isWhole = this.gridPlan.whole(k);
+			// A whole cascade's cells not in a frame with other whole-place work
+			// (see the frame's catching up): the frames after.
+			if (isWhole && !wholeAllowed) {
 				this.onRedraw?.();
 				continue;
 			}
-			if (all || !was) {
-				if (all) whole++;
-				this.gridOrigins[k] = move.origin;
-				for (const region of move.fill) jobs.push({ k, region });
-				continue;
-			}
-			// A step: the cells it takes in over this frame and the next few, the
-			// cascade read where it was until they are all filled.
-			this.gridPlan.start(k, move.origin, move.fill);
-			const part = this.gridPlan.take(k, budget);
-			budget -= part.cells;
+			const part = this.gridPlan.take(k, isWhole ? wholeBudget : budget);
+			if (isWhole) {
+				wholeBudget -= part.cells;
+				if (part.cells > 0) whole++;
+			} else budget -= part.cells;
 			for (const region of part.jobs) jobs.push({ k, region });
-			if (part.done) this.gridOrigins[k] = part.done;
-			else this.onRedraw?.();
+			if (part.done) {
+				this.gridOrigins[k] = part.done;
+				this.gridHidden[k] = false;
+			} else this.onRedraw?.();
 		}
 		// What changed lights reach, in the cascades as they now stand.
 		const dirty = stale ? [] : this.gridDirty;
 		this.gridDirty = [];
 		for (const box of dirty)
 			for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
+				// Hidden while it fills where it now stands: filled again whole after.
+				if (this.gridHidden[k]) {
+					this.gridRefill[k] = true;
+					continue;
+				}
 				const at = this.gridOrigins[k];
 				const region = at ? lightGridDirty(at, cell * 2 ** k, box) : null;
 				if (region) jobs.push({ k, region });
@@ -6244,13 +6405,35 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (occAt) this.syncOccupancy(occAt);
 		// Not yet made (no finest cascade yet): the next frame.
 		if (!this.occTex) return false;
-		this.gridPipe ??= d.createComputePipeline({
-			layout: "auto",
-			compute: { module: d.createShaderModule({ code: GRID_FILL }), entryPoint: "fill" },
-		});
+		// Built away from the frame (see buildLater): until it is, the light
+		// objects are worked out at each pixel, as before the grid is filled.
+		if (!this.gridPipe) {
+			this.buildLater(
+				"The light grid's fill",
+				() =>
+					d.createComputePipelineAsync({
+						layout: "auto",
+						compute: { module: d.createShaderModule({ code: GRID_FILL }), entryPoint: "fill" },
+					}),
+				(pipe) => {
+					this.gridPipe = pipe;
+					this.gridStale = true;
+				},
+			);
+			return false;
+		}
 		// A block each: all are written before the pass runs.
 		while (this.gridParams.length < jobs.length)
 			this.gridParams.push(d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }));
+		// And a bit a cell of which to fill, a whole cascade's at most.
+		while (this.gridKeep.length < jobs.length)
+			this.gridKeep.push(
+				d.createBuffer({
+					size: LIGHT_GRID_CELLS ** 3 / 8,
+					usage: BUFFER.STORAGE | BUFFER.COPY_DST,
+				}),
+			);
+		const boxes = this.scene ? boxesOf(this.scene) : null;
 		const bits = this.render ? renderDebug(this.render)[1] : 0;
 		const soft = this.lighting?.soft ? 1 : 0;
 		const pass = encoder.beginComputePass();
@@ -6274,6 +6457,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					k === 0 && occAt && this.occ ? 1 : 0,
 				]),
 			);
+			d.queue.writeBuffer(
+				this.gridKeep[j],
+				0,
+				lightKeepBits(boxes, region.min, region.count, size),
+			);
 			pass.setBindGroup(
 				0,
 				d.createBindGroup({
@@ -6287,6 +6475,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 						{ binding: 5, resource: this.gridB!.createView({ dimension: "3d" }) },
 						{ binding: 6, resource: this.occTex!.createView({ dimension: "3d" }) },
 						{ binding: 7, resource: this.occCoarseTex!.createView({ dimension: "3d" }) },
+						{ binding: 8, resource: { buffer: this.gridKeep[j] } },
 					],
 				}),
 			);
@@ -6330,6 +6519,29 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	gpuErrors(): readonly string[] {
 		return this.seenErrors;
+	}
+
+	/**
+	 * Pipelines built on first need, compiled away from the frame: the key of
+	 * each being built, or that could not be. Safari compiles a pipeline made
+	 * synchronously in its GPU process's own turn, which the frame then waits
+	 * on; built asynchronously, the frame goes on without it (skipping or
+	 * standing in for what needs it) and is drawn again once it is ready.
+	 */
+	private building = new Set<string>();
+
+	private buildLater<T>(key: string, make: () => Promise<T>, done: (built: T) => void): void {
+		if (this.building.has(key)) return;
+		this.building.add(key);
+		make().then(
+			(built) => {
+				this.building.delete(key);
+				done(built);
+				this.onRedraw?.();
+			},
+			// Kept as building, so it is not tried again each frame.
+			(err) => this.noteGpuError(`${key} did not build: ${String(err)}`),
+		);
 	}
 
 	private noteGpuError(message: string): void {
@@ -6422,27 +6634,27 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [
 				{
-					view: this.lampLight.createView(),
+					view: viewOf(this.lampLight),
 					// No distance agrees with -1: nothing drawn there is worked out where it is read.
 					clearValue: { r: 0, g: 0, b: 0, a: -1 },
 					loadOp: "clear",
 					storeOp: "store",
 				},
 				{
-					view: this.lampShine.createView(),
+					view: viewOf(this.lampShine),
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 					storeOp: "store",
 				},
 				{
-					view: this.lampNormal.createView(),
+					view: viewOf(this.lampNormal),
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 					storeOp: "store",
 				},
 			],
 			depthStencilAttachment: {
-				view: this.lampDepth.createView(),
+				view: viewOf(this.lampDepth),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
@@ -6737,7 +6949,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					},
 				],
 				depthStencilAttachment: {
-					view: this.reflDepth.createView(),
+					view: viewOf(this.reflDepth),
 					depthClearValue: 1,
 					depthLoadOp: "clear",
 					depthStoreOp: "discard",
@@ -7368,13 +7580,13 @@ fn along(pos: vec4f) -> f32 {
 		});
 		const pipelineLayout = d.createPipelineLayout({ bindGroupLayouts: [layout] });
 		const toFloat = (entryPoint: string) =>
-			d.createRenderPipeline({
+			d.createRenderPipelineAsync({
 				layout: pipelineLayout,
 				vertex: { module, entryPoint: "vsFull" },
 				fragment: { module, entryPoint, targets: [{ format: "r32float" }] },
 				primitive: { topology: "triangle-list" },
 			});
-		const toDepth = d.createRenderPipeline({
+		const toDepth = d.createRenderPipelineAsync({
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vsFull" },
 			fragment: { module, entryPoint: "fsToDepth", targets: [] },
@@ -7405,14 +7617,13 @@ fn along(pos: vec4f) -> f32 {
 				layout,
 				entries: [
 					{ binding: 0, resource: depth },
-					{ binding: 1, resource: from.createView() },
+					{ binding: 1, resource: viewOf(from) },
 					{ binding: 2, resource: { buffer } },
 				],
 			});
-		this.skyOpen = {
-			fromDepth: toFloat("fsFromDepth"),
-			float: toFloat("fsFloat"),
-			toDepth,
+		const fromDepth = toFloat("fsFromDepth");
+		const float = toFloat("fsFloat");
+		const groups = {
 			scratch,
 			first: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
 				group(
@@ -7429,13 +7640,23 @@ fn along(pos: vec4f) -> f32 {
 				group(idle, scratch[0], passes[0]),
 				group(idle, scratch[1], passes[1]),
 				group(idle, scratch[0], passes[2]),
-			],
+			] as [GPUBindGroup, GPUBindGroup, GPUBindGroup],
 			copy: group(idle, scratch[1], uniform([0, 1, 0, 1])),
 		};
-		// The four passes until it is built, and where it cannot be.
-		this.makeSkyOpenCompute(r).catch(() => {
-			this.skyOpenCompute = null;
-		});
+		// Built away from the frame (see buildLater): the near maps are opened
+		// again once it is, as they are once the compute version is.
+		this.buildLater(
+			"The near maps' opening",
+			() => Promise.all([fromDepth, float, toDepth]),
+			([fromPipe, floatPipe, depthPipe]) => {
+				this.skyOpen = { fromDepth: fromPipe, float: floatPipe, toDepth: depthPipe, ...groups };
+				this.skyDirty = true;
+				// The four passes until it is built, and where it cannot be.
+				this.makeSkyOpenCompute(r).catch(() => {
+					this.skyOpenCompute = null;
+				});
+			},
+		);
 	}
 
 	/**
@@ -7543,15 +7764,15 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 								arrayLayerCount: 1,
 							}),
 						},
-						{ binding: 2, resource: s0.createView() },
+						{ binding: 2, resource: viewOf(s0) },
 					],
 				}),
 			),
 			erodeGroup: d.createBindGroup({
 				layout: erodeLayout,
 				entries: [
-					{ binding: 1, resource: s0.createView() },
-					{ binding: 2, resource: s1.createView() },
+					{ binding: 1, resource: viewOf(s0) },
+					{ binding: 2, resource: viewOf(s1) },
 				],
 			}),
 			copyGroup: o.copy,
@@ -7606,7 +7827,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		}
 		const toScratch = (k: 0 | 1) => ({
 			colorAttachments: [
-				{ view: o.scratch[k].createView(), loadOp: "clear" as const, storeOp: "store" as const },
+				{ view: viewOf(o.scratch[k]), loadOp: "clear" as const, storeOp: "store" as const },
 			],
 		});
 		for (let k = from; k < from + count; k++) {
@@ -7911,14 +8132,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [
 				{
-					view: this.pickTarget!.createView(),
+					view: viewOf(this.pickTarget!),
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 					storeOp: "store",
 				},
 			],
 			depthStencilAttachment: {
-				view: this.pickDepth!.createView(),
+				view: viewOf(this.pickDepth!),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.87.4",
+	version: "0.91.5",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,66 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.5",
+			roswaal: "1.1.0-canary.153",
+			date: "2026-11-28",
+			text: "WebGL2's glow source is drawn with the place, against its depth, not as a pass of every part before it: glowSolids draws only the chunks holding a part that glows (markGlowing, Neon or CrackedLava), as the camera culls them, after the solid parts and before the glass's depth, into glowSrcFbo (the place's depth; its colour at the place's samples); glowRest adds the see-through parts and the images over it after the place and averages it down. A polygon offset, or log depth less a hair, keeps a widened thin strip.",
+		},
+		{
+			version: "0.91.4",
+			roswaal: "1.1.0-canary.152",
+			date: "2026-11-28",
+			text: "WebGPU keeps each texture's whole view (viewOf), not a dozen made every frame. The pipelines made on first need (Highlights', the half-size effects', the far depth's reduction, image mip levels, the light grid's fill, the near maps' opening) are built asynchronously (buildLater): until each is, what needs it is skipped or stood in for, and the view drawn again once it is.",
+		},
+		{
+			version: "0.91.3",
+			roswaal: "1.1.0-canary.151",
+			date: "2026-11-28",
+			text: "Two of Safari's WebGL2-on-Metal costs: the particles' instance and vertex buffers and the see-through parts' sorted rows get fresh storage (bufferData) before each write, not written over (bufferSubData) where the last frame may still read them, which Safari waits for; and WEBGL_provoking_vertex's first-vertex convention, so Metal does not rewrite each draw's indices for the flat varyings (a part's id and look, the same at every corner).",
+		},
+		{
+			version: "0.91.2",
+			roswaal: "1.1.0-canary.150",
+			date: "2026-11-28",
+			text: "WebGL2's canvas is opaque (alpha: false), as WebGpuView's is (alphaMode opaque): with an alpha channel the browser blends the whole canvas over the page each frame. An iPad's WebGL2 held at 44-45 frames a second whatever the level, the pixels or the draws.",
+		},
+		{
+			version: "0.91.1",
+			roswaal: "1.1.0-canary.149",
+			date: "2026-11-28",
+			text: "WebGL2 joins its culled runs across gaps of WEBGL2_RUN_GAP (32) parts or fewer, drawing the gap too (visibleRuns' gap): in Safari a WebGL2 draw, its seven instance attributes pointed again, cost about what culling saved. At the author's two poses in a large place, 693 and 230 draws a frame became 189 and 116, for 16% and 6% more parts. WebGPU keeps its runs.",
+		},
+		{
+			version: "0.91.0",
+			roswaal: "1.1.0-canary.148",
+			date: "2026-11-28",
+			text: "The Rendering panel's View becomes Quality (Automatic, Beyond Studio 25 to 22, As Studio 21 to 1) and Show (Final output; For your place: wireframe, overdraw, triangle density, heatmaps; Roswaal's renderer: shadow maps and the one-feature presets). A quality chosen keeps the view shown. Inspect has two tabs, Your place and Renderer, its sections and view tiles split between them, kept with the panel's place. presetById falls back to Level 21, not the first preset (25 since 0.90.0).",
+		},
+		{
+			version: "0.90.0",
+			roswaal: "1.1.0-canary.147",
+			date: "2026-11-28",
+			text: "Quality Levels 22 to 25 past Studio's 21 (levels.ts), each drawing as 21 and adding one of Roswaal's own, the cheapest on the author's iPads first: 22, Surface reflection accuracy's Automatic is Exact on any screen; 23, Light object grid's is Off; 24, Ambient lighting's is Realtime; 25, the fix switches on (featuresAtLevel). A setting chosen by hand is kept. Automatic stays within 21, and starts at 21 from one of them. The View menu lists them under Beyond Studio.",
+		},
+		{
+			version: "0.89.0",
+			roswaal: "1.1.0-canary.146",
+			date: "2026-11-28",
+			text: "The light grid works out only cells within LIGHT_PAD (2) cells of a part (lightKeepBits for WebGPU's fill, a bit a cell in a storage buffer; lightKeepLayers for WebGL2's, a word a wrapped row in a uniform); the rest are given no light. A whole cascade is filled GRID_WHOLE_BUDGET (8,192) cells a frame: after a jump past it, hidden meanwhile (GRID_HIDDEN_AT), the next coarser read in its place, one cascade at a time; after the parts change, every cascade, read as it was meanwhile.",
+		},
+		{
+			version: "0.88.1",
+			roswaal: "1.1.0-canary.145",
+			date: "2026-11-28",
+			text: "WebGL2 Highlights' mask and rows are RGBA8 textures read as bytes (HL_BYTE), not R8UI and RG8UI: an A12X iPad's WebGL2 neither drew into an R8UI target nor read one back, where RGBA8 took the same draws (canary.144's self-test). The self-test's 8-bit target check is gone with it.",
+		},
+		{
+			version: "0.88.0",
+			roswaal: "1.1.0-canary.144",
+			date: "2026-11-28",
+			text: "Highlights' mask, rows and overlay passes keep to the highlighted parts' rectangle on the screen (highlightRect.ts: their boxes from the scene rows, each mesh's reach, projected with the frame's own matrix), the outline's width round it, in both renderers; none of them where no highlighted part is in view. WebGL2 clears the rows whole first. The WebGL2 self-test also reads back a cleared mask and draws the parts into an 8-bit target.",
+		},
 		{
 			version: "0.87.4",
 			roswaal: "1.1.0-canary.143",

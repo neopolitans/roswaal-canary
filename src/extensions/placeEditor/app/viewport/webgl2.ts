@@ -3442,6 +3442,11 @@ export class WebGl2View implements ViewRenderer {
 		const gl = canvas.getContext("webgl2", {
 			antialias: this.samples === 4,
 			powerPreference: "high-performance",
+			// Opaque, as WebGpuView's canvas is: with an alpha channel, the
+			// browser blends the whole canvas over the page each frame, a cost
+			// no setting of ours lowers. An iPad's WebGL2 held at 44-45 frames
+			// a second whatever the quality, the pixels or the draws (28 Nov 2026).
+			alpha: false,
 		});
 		if (!gl) throw new Error("no WebGL2");
 		this.gl = gl;

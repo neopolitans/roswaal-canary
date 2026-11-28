@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.1",
+	version: "0.91.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.2",
+			roswaal: "1.1.0-canary.150",
+			date: "2026-11-28",
+			text: "WebGL2's canvas is opaque (alpha: false), as WebGpuView's is (alphaMode opaque): with an alpha channel the browser blends the whole canvas over the page each frame. An iPad's WebGL2 held at 44-45 frames a second whatever the level, the pixels or the draws.",
+		},
 		{
 			version: "0.91.1",
 			roswaal: "1.1.0-canary.149",

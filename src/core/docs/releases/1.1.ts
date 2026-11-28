@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.150",
+		date: "2026-11-28",
+		headline: "WebGL2's view drawn opaque, as WebGPU's.",
+		changed: [
+			"**WebGL2's view is drawn opaque**, as WebGPU's is, so the browser no longer blends it over the page each frame.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.149",
 		date: "2026-11-28",
 		headline: "Fewer draws a frame on WebGL2.",

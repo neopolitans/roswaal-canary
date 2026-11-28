@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.3",
+	version: "0.91.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.4",
+			roswaal: "1.1.0-canary.152",
+			date: "2026-11-28",
+			text: "WebGPU keeps each texture's whole view (viewOf), not a dozen made every frame. The pipelines made on first need (Highlights', the half-size effects', the far depth's reduction, image mip levels, the light grid's fill, the near maps' opening) are built asynchronously (buildLater): until each is, what needs it is skipped or stood in for, and the view drawn again once it is.",
+		},
 		{
 			version: "0.91.3",
 			roswaal: "1.1.0-canary.151",

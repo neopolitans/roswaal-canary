@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.152",
+		date: "2026-11-28",
+		headline: "WebGPU builds its later shaders away from the frame.",
+		changed: [
+			"**WebGPU builds the shaders it needs later on, such as Highlights' and the light grid's, without holding up the frame**, and makes less garbage each frame.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.151",
 		date: "2026-11-28",
 		headline: "Two waits taken out of Safari's WebGL2.",

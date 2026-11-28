@@ -10,7 +10,7 @@
  */
 
 import { type LightingParams, lightingBlock } from "../../core/lighting.js";
-import { MATERIALS, materialBlock } from "../../core/materials.js";
+import { MATERIAL_SHADE, MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
 	LIGHT_STRIDE,
@@ -1645,7 +1645,8 @@ ${LOG_DEPTH}
 out vec4 o;
 void main() {
 #ifdef LOG_DEPTH
-	gl_FragDepth = logDepth();
+	// A hair nearer than the place's own, which it is tested against: see drawGlowSources.
+	gl_FragDepth = logDepth() - 1e-6;
 #endif
 	int row = int(vLook & 255u);
 	vec4 b = M[row * 3 + 1];
@@ -1798,6 +1799,26 @@ interface Program {
 /** One instanced draw of a mesh. */
 /** The highlights' rows a line: see FS_HL_MASK. */
 const HL_ROW_WIDTH = 4096;
+
+/**
+ * The chunks holding a part that glows (Neon, or CrackedLava, as sceneGlows
+ * says) put in `into`; whether any does. Rows as chunkRows ordered them.
+ */
+function markGlowing(data: Float32Array, chunks: readonly Chunk[], into: WeakSet<Chunk>): boolean {
+	const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+	let any = false;
+	for (const chunk of chunks)
+		for (let i = chunk.first; i < chunk.first + chunk.count; i++) {
+			// A row's look: its 15th word (see scene.ts), the material in its low byte.
+			const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
+			if (m && (m.shade === MATERIAL_SHADE.neon || m.pattern === "lava")) {
+				into.add(chunk);
+				any = true;
+				break;
+			}
+		}
+	return any;
+}
 
 /** Whether any of `count` rows in `data` is a part in `ids`, as WebGpuView's. */
 function rowsIn(data: Float32Array, count: number, ids: ReadonlySet<number>): boolean {
@@ -2288,6 +2309,20 @@ export class WebGl2View implements ViewRenderer {
 	/** The frame blurred across, on its way to being blurred down: a BlurEffect. */
 	private acrossFbo!: WebGLFramebuffer;
 	private acrossTex!: WebGLTexture;
+	/**
+	 * The glow's source, drawn after the place against the place's own depth
+	 * (drawGlowSources): its colour at the place's samples, resolved into
+	 * acrossTex where they are more than one, drawn into it where not.
+	 */
+	private glowSrcFbo!: WebGLFramebuffer;
+	private glowSrcColour!: WebGLRenderbuffer;
+	/** The solid parts' draws holding a part that glows, and their chunks that do. */
+	private glowDraws: WebGl2View["draws"] = [];
+	private glowChunks = new WeakSet<Chunk>();
+	/** This frame draws what glows with the place: see glowSolids. */
+	private glowNow = false;
+	/** This frame's test for a box being drawn (cull's): the glow's source keeps to it. */
+	private seenNow: ((min: readonly number[], max: readonly number[]) => boolean) | null = null;
 	private postOn = true;
 
 	/** The glow the place's BloomEffect asks for: see `glowShape`. */
@@ -3257,6 +3292,7 @@ export class WebGl2View implements ViewRenderer {
 		draws: readonly { chunks?: Chunk[]; count: number; indexCount: number }[],
 	): void {
 		this.runs.clear();
+		this.seenNow = null;
 		const passes = passesOf(this.render.features);
 		const distance = this.quality.distance;
 		if (!passes.frustum && !passes.occlusion && distance === null) {
@@ -3292,6 +3328,7 @@ export class WebGl2View implements ViewRenderer {
 			(distance === null || !boxBeyond(camera.eye, min, max, distance)) &&
 			(!passes.frustum || boxInView(planes, min, max)) &&
 			!(occlude && depth && boxHidden(depth, min, max));
+		this.seenNow = (min, max) => seen(min, max, false);
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -3549,6 +3586,8 @@ export class WebGl2View implements ViewRenderer {
 		this.frameTex = gl.createTexture()!;
 		this.acrossFbo = gl.createFramebuffer()!;
 		this.acrossTex = gl.createTexture()!;
+		this.glowSrcFbo = gl.createFramebuffer()!;
+		this.glowSrcColour = gl.createRenderbuffer()!;
 		// Three half the view's size; the last two a quarter, for the wide blur (see sizeGlow).
 		this.glowTex = Array.from({ length: 5 }, () => gl.createTexture()!);
 		this.glowFbo = Array.from({ length: 5 }, () => gl.createFramebuffer()!);
@@ -4057,6 +4096,8 @@ export class WebGl2View implements ViewRenderer {
 		this.glowing = sceneGlows(scene);
 		this.sceneBuffers = [];
 		this.hlDraws = [];
+		this.glowDraws = [];
+		this.glowChunks = new WeakSet();
 		const sets = seeThroughSets(scene, this.glassHides);
 		const lit = new Set<number>();
 		for (const h of scene.highlights ?? [])
@@ -4129,6 +4170,12 @@ export class WebGl2View implements ViewRenderer {
 				else if (set === "glass") this.glass.push(made);
 				else this.draws.push(made);
 				if (rowsIn(chunked ? chunked.data : data, count, lit)) this.hlDraws.push(made);
+				if (
+					set === "solid" &&
+					chunked &&
+					markGlowing(chunked.data, chunked.chunks, this.glowChunks)
+				)
+					this.glowDraws.push(made);
 			}
 		}
 		this.ghosts = [];
@@ -4792,6 +4839,37 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.acrossFbo);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.acrossTex, 0);
 		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
+		if (this.sceneIsFrame)
+			gl.framebufferTexture2D(
+				gl.FRAMEBUFFER,
+				gl.COLOR_ATTACHMENT0,
+				gl.TEXTURE_2D,
+				this.acrossTex,
+				0,
+			);
+		else {
+			gl.bindRenderbuffer(gl.RENDERBUFFER, this.glowSrcColour);
+			gl.renderbufferStorageMultisample(
+				gl.RENDERBUFFER,
+				samples,
+				gl.RGBA8,
+				this.width,
+				this.height,
+			);
+			gl.framebufferRenderbuffer(
+				gl.FRAMEBUFFER,
+				gl.COLOR_ATTACHMENT0,
+				gl.RENDERBUFFER,
+				this.glowSrcColour,
+			);
+		}
+		gl.framebufferRenderbuffer(
+			gl.FRAMEBUFFER,
+			gl.DEPTH_ATTACHMENT,
+			gl.RENDERBUFFER,
+			this.sceneDepth,
+		);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		this.sizeGlow();
 	}
@@ -4828,18 +4906,26 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	/**
-	 * The place drawn small in the light it gives off, under the see-through
-	 * parts and the Decals and Textures that cover it, then blurred both ways.
+	 * What glows, drawn once the place is, in the light it gives off: the
+	 * chunks holding a part that glows (as the camera's culling leaves them),
+	 * tested against the place's own depth, so what stands in front hides it
+	 * as before; the see-through parts and the Decals and Textures over it
+	 * after, as they cover it. Then averaged down to the glow's size.
+	 *
+	 * Drawn before the place, with every part for its depth, it drew the whole
+	 * place a second time: an iPad's WebGL2 spent 10 to 14 ms a frame on it at
+	 * every level with glow (28 Nov 2026), where WebGPU's cost little.
+	 *
+	 * In two: the solid parts that glow here, from drawPlace once the solid
+	 * parts are drawn and before the glass's depth, so what glows inside or
+	 * behind glass still does, as before; the rest in glowRest. Leaves the
+	 * place's own target bound, as the place goes on drawing into it.
 	 */
-	private drawGlow(camera: Camera): void {
+	private glowSolids(camera: Camera): void {
 		const gl = this.gl;
-		const [w, h] = this.glowSize;
-		// At the view's size, antialiased as the frame is, so a sliver of Neon
-		// through a seam glows by as much of a pixel as it covers.
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
 		gl.viewport(0, 0, this.width, this.height);
-		gl.clearColor(0, 0, 0, 0);
-		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
 		this.use(this.glowProgram, camera, false);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
 		// The pixels a thin Neon part is drawn no thinner than, of the source's size.
@@ -4851,48 +4937,101 @@ export class WebGl2View implements ViewRenderer {
 		);
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
 		gl.uniform1f(seen, 0);
-		this.solids();
-		if (this.glass.length > 0) {
-			gl.colorMask(false, false, false, false);
-			this.solids(this.glass);
-			gl.colorMask(true, true, true, true);
-		}
-		gl.enable(gl.BLEND);
-		// A see-through part leaves what images cover as it is; an image adds to it.
-		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(this.nearerOrEqual);
 		gl.depthMask(false);
-		if (this.clear.length > 0) {
+		// A hair nearer than the place's own depth: a thin Neon strip widened
+		// over the surface it is set into (GLOW_PASS) is not lost to it.
+		// Reversed depth is nearer as it grows; log depth is pulled in FS_GLOW.
+		const nearer = this.clipControl ? 1 : -1;
+		gl.enable(gl.POLYGON_OFFSET_FILL);
+		gl.polygonOffset(nearer, nearer * 4);
+		// Only the glowing chunks the camera draws.
+		const camera_ = this.runs;
+		this.runs = new Map();
+		const shown = this.seenNow;
+		for (const d of this.glowDraws)
+			if (d.chunks)
+				this.runs.set(
+					d,
+					visibleRuns(
+						d.chunks,
+						(c) => this.glowChunks.has(c) && (!shown || shown(c.min, c.max)),
+						WEBGL2_RUN_GAP,
+					),
+				);
+		this.solids(this.glowDraws);
+		this.runs = camera_;
+		gl.disable(gl.POLYGON_OFFSET_FILL);
+		gl.depthMask(true);
+		gl.depthFunc(this.nearer);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+	}
+
+	/**
+	 * The glow's source finished once the place is drawn: the see-through
+	 * parts over what glows, and the images that cover it, against the
+	 * place's depth with its glass; then averaged down to the glow's size.
+	 * Leaves the place's own target bound.
+	 */
+	private glowRest(camera: Camera, seeThrough: boolean): void {
+		const gl = this.gl;
+		const [w, h] = this.glowSize;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
+		gl.viewport(0, 0, this.width, this.height);
+		this.use(this.glowProgram, camera, false);
+		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
+		gl.uniform3f(
+			gl.getUniformLocation(this.glowProgram.program, "thin"),
+			1.5,
+			this.width,
+			this.height,
+		);
+		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(this.nearerOrEqual);
+		gl.depthMask(false);
+		gl.enable(gl.BLEND);
+		// A see-through part over what glows behind it dims it, or glows itself.
+		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+		if (seeThrough && this.clear.length > 0) {
 			gl.uniform1f(seen, 1);
 			this.solids(this.clear);
 		}
+		// An image over what glows covers it.
 		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		this.veilImages(camera);
-		gl.depthMask(true);
 		gl.disable(gl.BLEND);
-		gl.disable(gl.DEPTH_TEST);
-		// Its depth is not read again: left in the GPU's tile memory, not
-		// written out, on a tile-based GPU (Apple's) where it is drawn.
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
-		gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
-		// Resolved into the frame's texture, which the place is drawn into
-		// after; drawn there already where it is not sampled.
+		gl.depthMask(true);
+		gl.depthFunc(this.nearer);
+		// Resolved, where it has samples of its own, into acrossTex.
 		if (!this.sceneIsFrame) {
-			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
-			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.frameFbo);
 			const { width: fw, height: fh } = this;
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.glowSrcFbo);
+			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.acrossFbo);
 			gl.blitFramebuffer(0, 0, fw, fh, 0, 0, fw, fh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.glowSrcFbo);
 			gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
 		}
+		gl.disable(gl.DEPTH_TEST);
 		gl.viewport(0, 0, w, h);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(this.downProgram.program);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowFbo[0]);
-		gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
+		gl.bindTexture(gl.TEXTURE_2D, this.acrossTex);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.enable(gl.DEPTH_TEST);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+		gl.viewport(0, 0, this.width, this.height);
+	}
+
+	/** No glow's source: none glows over a debugging view. Leaves the place's target bound. */
+	private clearGlowSource(): void {
+		const gl = this.gl;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowFbo[0]);
+		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 	}
 
 	private brightProgram?: Program;
@@ -5989,11 +6128,7 @@ void main() {
 		if (this.lampBit(0) && !heat && !wire && !tinted && mode !== "overdraw" && mode !== "density")
 			this.drawLamps(camera);
 		this.shape = glowShape(this.lighting?.post, postOn);
-		if (glowing) {
-			if (this.clear.length > 0) this.sortClear(camera.eye);
-			this.drawGlow(camera);
-			clock?.mark("glowSources");
-		}
+
 		// The place is drawn off screen first when anything is added to it
 		// after: Neon's glow, or a post effect; and always where depth is
 		// reversed, which needs the float depth only a target of its own has.
@@ -6015,6 +6150,8 @@ void main() {
 		if (show.sky && !heat && !wire) this.drawSky(camera);
 		clock?.mark("sky");
 		const images = show.images && !heat;
+		// What glows is drawn with the place, against its depth: see glowSolids.
+		this.glowNow = glowing && !wire && mode !== "overdraw" && mode !== "density";
 		if (wire)
 			this.drawWires(
 				camera,
@@ -6024,6 +6161,14 @@ void main() {
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat);
 		clock?.mark("place");
+		// What glows, against the place's depth just drawn: only the parts that
+		// glow, not the whole place again. None over the debugging views, which
+		// leave no depth of the place's to test against.
+		if (glowing) {
+			if (this.glowNow) this.glowRest(camera, show.seeThrough);
+			else this.clearGlowSource();
+			clock?.mark("glowSources");
+		}
 		// Beams and particles, over everything see-through, farthest first; none in the wireframe.
 		// At half size where Particle resolution says so and the frame is drawn
 		// into a target of its own, as WebGpuView's: else into the frame. Not
@@ -6285,6 +6430,12 @@ void main() {
 		}
 		this.count(this.draws);
 		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera, false);
+		// What glows among the solid parts, against their depth and their
+		// images', before the glass's: see glowSolids.
+		if (this.glowNow) {
+			this.glowSolids(camera);
+			this.use(this.main, camera, false);
+		}
 		if (!seeThrough) return;
 		if (heat) {
 			this.use(this.main, camera, false);

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.4",
+	version: "0.91.5",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.5",
+			roswaal: "1.1.0-canary.153",
+			date: "2026-11-28",
+			text: "WebGL2's glow source is drawn with the place, against its depth, not as a pass of every part before it: glowSolids draws only the chunks holding a part that glows (markGlowing, Neon or CrackedLava), as the camera culls them, after the solid parts and before the glass's depth, into glowSrcFbo (the place's depth; its colour at the place's samples); glowRest adds the see-through parts and the images over it after the place and averages it down. A polygon offset, or log depth less a hair, keeps a widened thin strip.",
+		},
 		{
 			version: "0.91.4",
 			roswaal: "1.1.0-canary.152",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.153",
+		date: "2026-11-28",
+		headline: "Neon's glow on WebGL2 without drawing the place twice.",
+		changed: [
+			"**WebGL2 finds what glows from the parts that glow alone**, not by drawing the whole place a second time.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.152",
 		date: "2026-11-28",
 		headline: "WebGPU builds its later shaders away from the frame.",

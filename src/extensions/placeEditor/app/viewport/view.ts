@@ -20,7 +20,6 @@ import {
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
 import type { Handles } from "./handles.js";
-import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } from "./levels.js";
 import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
@@ -967,18 +966,12 @@ export const TOUCH_LIGHT_CELL = 4;
 /**
  * The Light object grid setting's finest cell, in studs; null, off;
  * "auto", as the place's LightingStyle says (see autoLightGrid); on a touch
- * screen, Automatic is TOUCH_LIGHT_CELL. From Level 23 (REALTIME_LIGHTS)
- * Automatic is off: every pixel lit by each light, on any screen.
+ * screen, Automatic is TOUCH_LIGHT_CELL.
  */
-export function lightGridCell(
-	setting: string | undefined,
-	touch = false,
-	level = STUDIO_TOP,
-): number | null | "auto" {
+export function lightGridCell(setting: string | undefined, touch = false): number | null | "auto" {
 	if (setting === "4" || setting === "8" || setting === "16" || setting === "32")
 		return Number(setting);
 	if (setting === "off") return null;
-	if (level >= REALTIME_LIGHTS) return null;
 	return touch ? TOUCH_LIGHT_CELL : "auto";
 }
 
@@ -989,15 +982,10 @@ export function lightGridCell(
  * frames at Native were about ten milliseconds longer than with Ambient
  * lighting off (26 Nov 2026).
  */
-export function ambientGrid(
-	setting: string | undefined,
-	touch = false,
-	level = STUDIO_TOP,
-): boolean {
+export function ambientGrid(setting: string | undefined, touch = false): boolean {
 	if (setting === "grid") return true;
 	if (setting === "realtime") return false;
-	// From Level 24 (REALTIME_AMBIENT), Realtime on any screen.
-	return touch && level < REALTIME_AMBIENT;
+	return touch;
 }
 
 /** What a view has drawn again since it began: see WebGpuView's redrawn. */
@@ -1084,21 +1072,6 @@ export function lightGridMove(
  */
 export const GRID_FILL_BUDGET = 2048;
 
-/**
- * Cells of a whole cascade filled again in a frame: when the eye jumps past
- * it (the cascade hidden meanwhile, the next coarser read in its place), or
- * when the parts changed (the cascade read as it was meanwhile, as it has
- * not moved). A quarter of a cascade: four frames each, not one frame of
- * 32,768 cells (1.1.0-canary.146).
- */
-export const GRID_WHOLE_BUDGET = 8192;
-
-/**
- * Where a hidden or unfilled cascade is said to stand: so far off that no
- * pixel is inside it, so the shaders read past it as they do past its edge.
- */
-export const GRID_HIDDEN_AT = 1e9;
-
 /** A region cut across its longest side into pieces of at most `most` cells. */
 export function splitRegion(region: LightGridRegion, most: number): LightGridRegion[] {
 	const { min, count } = region;
@@ -1123,7 +1096,7 @@ export function splitRegion(region: LightGridRegion, most: number): LightGridReg
  * (behind the camera as it goes on), are filled over before it lets go.
  */
 export class GridFillPlan {
-	private pending: ({ origin: number[]; jobs: LightGridRegion[]; whole: boolean } | null)[] = [];
+	private pending: ({ origin: number[]; jobs: LightGridRegion[] } | null)[] = [];
 
 	/** Nothing pending: the grid is filled again whole. */
 	reset(): void {
@@ -1145,21 +1118,9 @@ export class GridFillPlan {
 		return this.pending[k]?.origin ?? null;
 	}
 
-	/**
-	 * Cascade `k` steps to `origin`, these regions to fill first; `whole`, a
-	 * whole cascade's, filled at GRID_WHOLE_BUDGET a frame, not a step's.
-	 */
-	start(k: number, origin: number[], regions: readonly LightGridRegion[], whole = false): void {
-		this.pending[k] = {
-			origin,
-			jobs: regions.flatMap((r) => splitRegion(r, GRID_FILL_BUDGET)),
-			whole,
-		};
-	}
-
-	/** Whether cascade `k` is part way through a whole cascade's fill. */
-	whole(k: number): boolean {
-		return this.pending[k]?.whole === true;
+	/** Cascade `k` steps to `origin`, these regions to fill first. */
+	start(k: number, origin: number[], regions: readonly LightGridRegion[]): void {
+		this.pending[k] = { origin, jobs: regions.flatMap((r) => splitRegion(r, GRID_FILL_BUDGET)) };
 	}
 
 	/**
@@ -1284,15 +1245,10 @@ export function reflectionCell(eye: readonly number[], cell: number): string {
  * computer and keeps a 64-stud grid on a touch screen, where redrawing the
  * cube as the camera moves costs a tablet most.
  */
-export function reflectionGrid(
-	setting: string | undefined,
-	touch: boolean,
-	level = STUDIO_TOP,
-): number | null {
+export function reflectionGrid(setting: string | undefined, touch: boolean): number | null {
 	if (setting === "follow") return null;
 	if (setting === "32" || setting === "64" || setting === "128") return Number(setting);
-	// From Level 22 (REALTIME_REFLECTIONS), Exact on any screen.
-	return touch && level < REALTIME_REFLECTIONS ? 64 : null;
+	return touch ? 64 : null;
 }
 
 /**

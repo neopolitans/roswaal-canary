@@ -10,7 +10,7 @@
  */
 
 import { type LightingParams, lightingBlock } from "../../core/lighting.js";
-import { MATERIAL_SHADE, MATERIALS, materialBlock } from "../../core/materials.js";
+import { MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
 	LIGHT_STRIDE,
@@ -28,14 +28,7 @@ import {
 	jitterClip,
 	StillFrames,
 } from "./antialias.js";
-import {
-	boxesOf,
-	CELL_PAD,
-	COARSE_PAD,
-	cellBlock,
-	innerSpans,
-	lightKeepLayers,
-} from "./cellSpans.js";
+import { boxesOf, CELL_PAD, COARSE_PAD, cellBlock, innerSpans } from "./cellSpans.js";
 import {
 	boxHidden,
 	boxInView,
@@ -50,19 +43,11 @@ import {
 	sameView,
 	sidePlanes,
 	visibleRuns,
-	WEBGL2_RUN_GAP,
 } from "./culling.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
-import {
-	type BoxRows,
-	highlightBoxes,
-	meshReach,
-	type PixelRect,
-	screenRect,
-} from "./highlightRect.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
 import {
 	OCC_CELL,
@@ -105,8 +90,6 @@ import {
 	GLOW_WIDE,
 	type GlowShape,
 	GRID_FILL_BUDGET,
-	GRID_HIDDEN_AT,
-	GRID_WHOLE_BUDGET,
 	GridFillPlan,
 	glowShape,
 	glowSpread,
@@ -1064,8 +1047,7 @@ vec3 gridLamps(vec3 surface, vec3 n, vec3 v, float gloss, out vec3 shine) {
 		vec3 hereShine;
 		vec3 here = gridLight(k, p, n, v, gloss, hereShine);
 		float ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
-		// Not into a cascade hidden while it is filled again: see GRID_HIDDEN_AT.
-		if (ease <= 0.0 || k + 1 >= ${LIGHT_GRID_CASCADES} || gridC[k + 1].x > ${GRID_HIDDEN_AT / 10}.0) {
+		if (ease <= 0.0 || k + 1 >= ${LIGHT_GRID_CASCADES}) {
 			shine = hereShine;
 			return here;
 		}
@@ -1093,9 +1075,6 @@ uniform vec4 gSize;
 uniform vec4 gLo;
 uniform vec4 gCount;
 uniform vec4 gOcc;
-// The layer's cells to fill, a word a wrapped z and a bit a wrapped x
-// (lightKeepLayers): the rest are given no light.
-uniform highp uvec4 gKeep[${LIGHT_GRID_CELLS / 4}];
 uniform highp sampler3D occ;
 // Its coarse level, as WebGpuView's GRID_FILL's: see OccupancyCoarse.
 uniform highp sampler3D occCoarse;
@@ -1127,10 +1106,7 @@ void main() {
 	// one wholly inside, none, so none is worked out for it.
 	float airK = 1.0;
 	if (gOcc.w > 0.5) airK = 1.0 - filled(corner + vec3(size * 0.5));
-	int sx = int(gl_FragCoord.x);
-	int sz = int(gl_FragCoord.y);
-	bool kept = ((gKeep[sz >> 2][sz & 3] >> uint(sx)) & 1u) != 0u;
-	int samplesDone = (airK <= 0.0 || !kept) ? 0 : m * m * m;
+	int samplesDone = airK <= 0.0 ? 0 : m * m * m;
 	vec3 light = vec3(0.0);
 	vec3 weighted = vec3(0.0);
 	float weight = 0.0;
@@ -1645,8 +1621,7 @@ ${LOG_DEPTH}
 out vec4 o;
 void main() {
 #ifdef LOG_DEPTH
-	// A hair nearer than the place's own, which it is tested against: see drawGlowSources.
-	gl_FragDepth = logDepth() - 1e-6;
+	gl_FragDepth = logDepth();
 #endif
 	int row = int(vLook & 255u);
 	vec4 b = M[row * 3 + 1];
@@ -1694,7 +1669,7 @@ precision highp float; precision highp int; flat in uint vId;
 uniform highp usampler2D hlRows;
 uniform vec4 hlPass;
 ${LOG_DEPTH}
-out vec4 o;
+out uint o;
 void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = logDepth() - 1e-6;
@@ -1703,26 +1678,18 @@ void main() {
 	uint r = texelFetch(hlRows, ivec2(int(vId & 4095u), int(vId >> 12u)), 0).r;
 	uint slot = r & 255u;
 	if (slot == 0u || ((r & 256u) != 0u && hlPass.y < 0.5) || ((r & 512u) != 0u) != (hlPass.x > 0.5)) discard;
-	o = vec4(float(slot) / 255.0, 0.0, 0.0, 1.0);
+	o = slot;
 }`;
-/**
- * A byte of Highlights' mask or rows, as the whole number it holds. They are
- * RGBA8, not whole-number textures: an iPad's WebGL2 (A12X, Safari 26)
- * neither drew into an R8UI target nor read one back (1.1.0-canary.144's
- * self-test), where an RGBA8 one took the same draws.
- */
-const HL_BYTE = `uint hlByte(float v) { return uint(v * 255.0 + 0.5); }`;
 /** Along each row the nearest highlighted pixel within the outline's width, as WebGpuView's fsRows. */
 const FS_HL_ROWS = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D mask;
+uniform highp usampler2D mask;
 uniform float wide;
-out vec4 o;
-${HL_BYTE}
+out uvec4 o;
 uint at(ivec2 c) {
 	ivec2 size = textureSize(mask, 0);
 	if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c, size))) return 0u;
-	return hlByte(texelFetch(mask, c, 0).r);
+	return texelFetch(mask, c, 0).r;
 }
 void main() {
 	ivec2 c = ivec2(gl_FragCoord.xy);
@@ -1734,7 +1701,7 @@ void main() {
 		uint t = at(c + ivec2(dx, 0));
 		if (t != 0u && abs(dx) < far) { best = t; far = abs(dx); }
 	}
-	o = vec4(float(best) / 255.0, best != 0u ? float(far + 1) / 255.0 : 0.0, 0.0, 1.0);
+	o = uvec4(best, best != 0u ? uint(far) + 1u : 0u, 0u, 0u);
 }`;
 /**
  * Over the finished picture, as WebGpuView's: a Highlight's fill where its
@@ -1743,16 +1710,15 @@ void main() {
  */
 const FS_HL_OVER = `#version 300 es
 precision highp float; precision highp int;
-uniform highp sampler2D mask;
-uniform highp sampler2D rows;
+uniform highp usampler2D mask;
+uniform highp usampler2D rows;
 uniform vec4 fill[32];
 uniform vec4 outline[32];
 uniform float wide;
 out vec4 o;
-${HL_BYTE}
 void main() {
 	ivec2 c = ivec2(gl_FragCoord.xy);
-	uint s = hlByte(texelFetch(mask, c, 0).r);
+	uint s = texelFetch(mask, c, 0).r;
 	if (s != 0u) {
 		vec4 f = fill[int(s)];
 		if (f.a <= 0.0) discard;
@@ -1768,13 +1734,12 @@ void main() {
 		if (abs(dy) > n) continue;
 		ivec2 q = c + ivec2(0, dy);
 		if (q.y < 0 || q.y >= size.y) continue;
-		vec4 rowf = texelFetch(rows, q, 0);
-		uint far = hlByte(rowf.g);
-		if (far == 0u) continue;
-		float dx = float(far - 1u);
+		uvec4 row = texelFetch(rows, q, 0);
+		if (row.g == 0u) continue;
+		float dx = float(row.g - 1u);
 		float d = dx * dx + float(dy * dy);
 		if (d > r * r + 0.5 || d >= near) continue;
-		best = hlByte(rowf.r);
+		best = row.r;
 		near = d;
 	}
 	if (best == 0u) discard;
@@ -1799,26 +1764,6 @@ interface Program {
 /** One instanced draw of a mesh. */
 /** The highlights' rows a line: see FS_HL_MASK. */
 const HL_ROW_WIDTH = 4096;
-
-/**
- * The chunks holding a part that glows (Neon, or CrackedLava, as sceneGlows
- * says) put in `into`; whether any does. Rows as chunkRows ordered them.
- */
-function markGlowing(data: Float32Array, chunks: readonly Chunk[], into: WeakSet<Chunk>): boolean {
-	const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
-	let any = false;
-	for (const chunk of chunks)
-		for (let i = chunk.first; i < chunk.first + chunk.count; i++) {
-			// A row's look: its 15th word (see scene.ts), the material in its low byte.
-			const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
-			if (m && (m.shade === MATERIAL_SHADE.neon || m.pattern === "lava")) {
-				into.add(chunk);
-				any = true;
-				break;
-			}
-		}
-	return any;
-}
 
 /** Whether any of `count` rows in `data` is a part in `ids`, as WebGpuView's. */
 function rowsIn(data: Float32Array, count: number, ids: ReadonlySet<number>): boolean {
@@ -2156,7 +2101,7 @@ export class WebGl2View implements ViewRenderer {
 				if (d.chunks)
 					this.runs.set(
 						d,
-						visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
+						visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max)),
 					);
 			this.solids();
 			if (images.length > 0) this.reflectImages(images, face);
@@ -2309,20 +2254,6 @@ export class WebGl2View implements ViewRenderer {
 	/** The frame blurred across, on its way to being blurred down: a BlurEffect. */
 	private acrossFbo!: WebGLFramebuffer;
 	private acrossTex!: WebGLTexture;
-	/**
-	 * The glow's source, drawn after the place against the place's own depth
-	 * (drawGlowSources): its colour at the place's samples, resolved into
-	 * acrossTex where they are more than one, drawn into it where not.
-	 */
-	private glowSrcFbo!: WebGLFramebuffer;
-	private glowSrcColour!: WebGLRenderbuffer;
-	/** The solid parts' draws holding a part that glows, and their chunks that do. */
-	private glowDraws: WebGl2View["draws"] = [];
-	private glowChunks = new WeakSet<Chunk>();
-	/** This frame draws what glows with the place: see glowSolids. */
-	private glowNow = false;
-	/** This frame's test for a box being drawn (cull's): the glow's source keeps to it. */
-	private seenNow: ((min: readonly number[], max: readonly number[]) => boolean) | null = null;
 	private postOn = true;
 
 	/** The glow the place's BloomEffect asks for: see `glowShape`. */
@@ -3292,7 +3223,6 @@ export class WebGl2View implements ViewRenderer {
 		draws: readonly { chunks?: Chunk[]; count: number; indexCount: number }[],
 	): void {
 		this.runs.clear();
-		this.seenNow = null;
 		const passes = passesOf(this.render.features);
 		const distance = this.quality.distance;
 		if (!passes.frustum && !passes.occlusion && distance === null) {
@@ -3328,7 +3258,6 @@ export class WebGl2View implements ViewRenderer {
 			(distance === null || !boxBeyond(camera.eye, min, max, distance)) &&
 			(!passes.frustum || boxInView(planes, min, max)) &&
 			!(occlude && depth && boxHidden(depth, min, max));
-		this.seenNow = (min, max) => seen(min, max, false);
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -3339,7 +3268,7 @@ export class WebGl2View implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude), WEBGL2_RUN_GAP);
+			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
 			this.runs.set(draw, runs);
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
@@ -3479,24 +3408,9 @@ export class WebGl2View implements ViewRenderer {
 		const gl = canvas.getContext("webgl2", {
 			antialias: this.samples === 4,
 			powerPreference: "high-performance",
-			// Opaque, as WebGpuView's canvas is: with an alpha channel, the
-			// browser blends the whole canvas over the page each frame, a cost
-			// no setting of ours lowers. An iPad's WebGL2 held at 44-45 frames
-			// a second whatever the quality, the pixels or the draws (28 Nov 2026).
-			alpha: false,
 		});
 		if (!gl) throw new Error("no WebGL2");
 		this.gl = gl;
-		// A triangle's flat values from its first corner, as Metal takes them.
-		// WebGL's own is the last, and Safari's Metal then rewrites the indices
-		// of each draw from a program with flat values into buffers of its own.
-		// Ours are the same at every corner (a part's id and look), so nothing
-		// drawn changes.
-		const provoking = gl.getExtension("WEBGL_provoking_vertex") as {
-			FIRST_VERTEX_CONVENTION_WEBGL: number;
-			provokingVertexWEBGL(convention: number): void;
-		} | null;
-		provoking?.provokingVertexWEBGL(provoking.FIRST_VERTEX_CONVENTION_WEBGL);
 		// Before anything is made, so all of it is counted.
 		trackWebGl2(gl, this.memory);
 		this.nearer = gl.LESS;
@@ -3586,8 +3500,6 @@ export class WebGl2View implements ViewRenderer {
 		this.frameTex = gl.createTexture()!;
 		this.acrossFbo = gl.createFramebuffer()!;
 		this.acrossTex = gl.createTexture()!;
-		this.glowSrcFbo = gl.createFramebuffer()!;
-		this.glowSrcColour = gl.createRenderbuffer()!;
 		// Three half the view's size; the last two a quarter, for the wide blur (see sizeGlow).
 		this.glowTex = Array.from({ length: 5 }, () => gl.createTexture()!);
 		this.glowFbo = Array.from({ length: 5 }, () => gl.createFramebuffer()!);
@@ -3639,21 +3551,11 @@ export class WebGl2View implements ViewRenderer {
 	private gridVao: WebGLVertexArrayObject | null = null;
 	private gridProg: Program | null = null;
 	private gridFill: Record<
-		"size" | "lo" | "count" | "occ" | "occTex" | "occCoarse" | "keep",
+		"size" | "lo" | "count" | "occ" | "occTex" | "occCoarse",
 		WebGLUniformLocation | null
 	> | null = null;
-	/** Where each cascade stands now, its lowest cell in whole cells; null, not yet filled. */
+	/** Where each cascade stands, its lowest cell in whole cells; null, not yet filled. */
 	private gridOrigins: (number[] | null)[] = [];
-	/** Cascades filled again whole after a jump, not read until they are: see GRID_WHOLE_BUDGET. */
-	private gridHidden: boolean[] = [];
-	/** Cascades to fill again where they stand, the parts having changed. */
-	private gridRefill: boolean[] = [];
-
-	/** Whether a cascade is part way through a whole cascade's fill. */
-	private gridWholeBusy(): boolean {
-		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) if (this.gridPlan.whole(k)) return true;
-		return false;
-	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
 	/** The light grid's steps as the eye moves, filled a budget a frame: see GridFillPlan. */
@@ -3722,8 +3624,6 @@ export class WebGl2View implements ViewRenderer {
 		}
 		this.gridCell = cell;
 		this.gridOrigins = [];
-		this.gridHidden = [];
-		this.gridRefill = [];
 		this.gridStale = true;
 		if (cell !== null && !this.gridTex) {
 			const make = (unit: number) => {
@@ -3789,21 +3689,15 @@ export class WebGl2View implements ViewRenderer {
 		block.fill(0);
 		const cell = this.gridCell;
 		let filled = cell !== null && this.hasLights && this.gridTex !== null;
-		// A cascade hidden or not yet filled stands where no pixel is inside it:
-		// the shaders read the next coarser past it, as past its edge.
-		let ready = false;
 		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-			if (cell === null) continue;
 			const at = this.gridOrigins[k];
-			const size = cell * 2 ** k;
-			if (!at || this.gridHidden[k]) {
-				block.set([GRID_HIDDEN_AT, GRID_HIDDEN_AT, GRID_HIDDEN_AT, size], k * 4);
+			if (!at || cell === null) {
+				filled = false;
 				continue;
 			}
-			ready = true;
+			const size = cell * 2 ** k;
 			block.set([...at.map((c) => c * size), size], k * 4);
 		}
-		filled = filled && ready;
 		block[LIGHT_GRID_CASCADES * 4] = filled ? 1 : 0;
 		block[LIGHT_GRID_CASCADES * 4 + 1] = this.lighting?.soft ? 1 : 0;
 	}
@@ -3843,7 +3737,7 @@ export class WebGl2View implements ViewRenderer {
 					if (this.scene !== scene) return;
 					this.occ = Occupancy.fromScene(scene);
 					this.occAt = null;
-					this.gridRefill[0] = true;
+					this.gridOrigins[0] = null;
 					this.onRedraw?.();
 				}, 0);
 			}
@@ -3904,80 +3798,49 @@ export class WebGl2View implements ViewRenderer {
 		if (stale) this.gridPlan.reset();
 		const jobs: { k: number; region: LightGridRegion }[] = [];
 		let whole = 0;
-		// A step's cells a budget a frame, the finest cascade's first; a whole
-		// cascade's, a larger one: see GridFillPlan.
+		// A step's cells a budget a frame, the finest cascade's first: see GridFillPlan.
 		let budget = GRID_FILL_BUDGET;
-		let wholeBudget = GRID_WHOLE_BUDGET;
-		const n = LIGHT_GRID_CELLS;
 		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-			// Not filled yet: filled whole, its step forgotten.
-			if (!this.gridOrigins[k]) {
-				this.gridPlan.drop(k);
-				this.gridHidden[k] = false;
+			// Filled whole instead (the parts changed): its step is forgotten.
+			if (!this.gridOrigins[k]) this.gridPlan.drop(k);
+			if (this.gridPlan.busy(k)) {
+				const part = this.gridPlan.take(k, budget);
+				budget -= part.cells;
+				for (const region of part.jobs) jobs.push({ k, region });
+				if (part.done) this.gridOrigins[k] = part.done;
+				else this.onRedraw?.();
+				continue;
 			}
 			const was = stale ? null : (this.gridOrigins[k] ?? null);
-			// The parts changed: filled again where it stands, read as it was meanwhile.
-			if (was && this.gridRefill[k] && !this.gridPlan.busy(k)) {
-				this.gridRefill[k] = false;
-				this.gridPlan.start(k, was, [{ min: [...was], count: [n, n, n] }], true);
-			}
-			if (!this.gridPlan.busy(k)) {
-				const move = lightGridMove(camera.eye, cell * 2 ** k, was);
-				if (move.fill.length === 0) continue;
-				if (!was) {
-					// First filled, or the lights changed: whole, now.
-					this.gridOrigins[k] = move.origin;
-					this.gridHidden[k] = false;
-					this.gridRefill[k] = false;
-					for (const region of move.fill) jobs.push({ k, region });
-					continue;
-				}
-				const all = move.fill[0].count.every((c) => c === n);
-				if (all) {
-					// A jump past it: one cascade at a time, the finest first, so the
-					// others are read meanwhile where they stood, their cells still
-					// right there.
-					if (this.gridWholeBusy()) {
-						this.onRedraw?.();
-						continue;
-					}
-					// Hidden, the next coarser read in its place, while it is filled
-					// where it now stands, a budget a frame.
-					this.gridHidden[k] = true;
-					this.gridRefill[k] = false;
-				}
-				// A step: the cells it takes in over this frame and the next few, the
-				// cascade read where it was until they are all filled.
-				this.gridPlan.start(k, move.origin, move.fill, all);
-			}
-			const isWhole = this.gridPlan.whole(k);
-			// A whole cascade's cells not in a frame with other whole-place work
-			// (see the frame's catching up): the frames after.
-			if (isWhole && !wholeAllowed) {
+			const move = lightGridMove(camera.eye, cell * 2 ** k, was);
+			if (move.fill.length === 0) continue;
+			const all = move.fill[0].count.every((c) => c === LIGHT_GRID_CELLS);
+			// Once filled, one whole cascade a frame, and only in a frame with no
+			// other whole-place work (see the frame's catching up): the rest after.
+			if (all && was && (whole > 0 || !wholeAllowed)) {
 				this.onRedraw?.();
 				continue;
 			}
-			const part = this.gridPlan.take(k, isWhole ? wholeBudget : budget);
-			if (isWhole) {
-				wholeBudget -= part.cells;
-				if (part.cells > 0) whole++;
-			} else budget -= part.cells;
+			if (all || !was) {
+				if (all) whole++;
+				this.gridOrigins[k] = move.origin;
+				for (const region of move.fill) jobs.push({ k, region });
+				continue;
+			}
+			// A step: the cells it takes in over this frame and the next few, the
+			// cascade read where it was until they are all filled.
+			this.gridPlan.start(k, move.origin, move.fill);
+			const part = this.gridPlan.take(k, budget);
+			budget -= part.cells;
 			for (const region of part.jobs) jobs.push({ k, region });
-			if (part.done) {
-				this.gridOrigins[k] = part.done;
-				this.gridHidden[k] = false;
-			} else this.onRedraw?.();
+			if (part.done) this.gridOrigins[k] = part.done;
+			else this.onRedraw?.();
 		}
 		// What changed lights reach, in the cascades as they now stand.
 		const dirty = stale ? [] : this.gridDirty;
 		this.gridDirty = [];
 		for (const box of dirty)
 			for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-				// Hidden while it fills where it now stands: filled again whole after.
-				if (this.gridHidden[k]) {
-					this.gridRefill[k] = true;
-					continue;
-				}
 				const at = this.gridOrigins[k];
 				const region = at ? lightGridDirty(at, cell * 2 ** k, box) : null;
 				if (region) jobs.push({ k, region });
@@ -4001,7 +3864,6 @@ export class WebGl2View implements ViewRenderer {
 				count: at("gCount"),
 				occ: at("gOcc"),
 				occTex: at("occ"),
-				keep: at("gKeep"),
 				occCoarse: at("occCoarse"),
 			};
 		}
@@ -4026,10 +3888,9 @@ export class WebGl2View implements ViewRenderer {
 		gl.disable(gl.BLEND);
 		gl.bindVertexArray(this.gridVao);
 		const soft = this.lighting?.soft ? 1 : 0;
-		const boxes = this.scene ? boxesOf(this.scene) : null;
+		const n = LIGHT_GRID_CELLS;
 		for (const { k, region } of jobs) {
 			const size = cell * 2 ** k;
-			const keep = lightKeepLayers(boxes, region.min, region.count, size, n);
 			gl.uniform4f(u.lo, region.min[0], region.min[1], region.min[2], 0);
 			gl.uniform4f(u.count, region.count[0], region.count[1], region.count[2], 0);
 			// Blocking and what each cell keeps: the finest cascade alone.
@@ -4041,7 +3902,6 @@ export class WebGl2View implements ViewRenderer {
 				gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.gridTex[0], 0, layer);
 				gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, this.gridTex[1], 0, layer);
 				gl.uniform4f(u.size, size, k, soft, up);
-				gl.uniform4uiv(u.keep, keep[y]);
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
 			}
 			this.redrawn.lightGrid += region.count[0] * region.count[1] * region.count[2];
@@ -4080,11 +3940,10 @@ export class WebGl2View implements ViewRenderer {
 			this.skyKey = key;
 			this.skyDirty = true;
 			this.box = sceneBox(scene);
-			// What parts fill, again, and every cascade with it, as which of their
-			// cells are filled follows the parts: not while a drag moves them.
+			// What parts fill, again, and the finest cascade with it: not while a drag moves them.
 			this.occ = null;
 			this.occAt = null;
-			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+			this.gridOrigins[0] = null;
 		}
 		this.setLights(scene.lights);
 		this.setImages(scene);
@@ -4096,8 +3955,6 @@ export class WebGl2View implements ViewRenderer {
 		this.glowing = sceneGlows(scene);
 		this.sceneBuffers = [];
 		this.hlDraws = [];
-		this.glowDraws = [];
-		this.glowChunks = new WeakSet();
 		const sets = seeThroughSets(scene, this.glassHides);
 		const lit = new Set<number>();
 		for (const h of scene.highlights ?? [])
@@ -4135,14 +3992,7 @@ export class WebGl2View implements ViewRenderer {
 					},
 				});
 		}
-		// The highlighted parts' rows, each with its mesh's reach: see highlightRect.ts.
-		const hlSets: BoxRows[] = [];
 		for (const { mesh, rows } of groups) {
-			if (lit.size > 0) {
-				const reach = meshReach(mesh.vertices);
-				for (const set of ["solid", "clear", "glass"] as const)
-					if (rows[set].count > 0) hlSets.push({ ...rows[set], reach });
-			}
 			const type = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
 			for (const set of ["solid", "clear", "glass"] as const) {
 				const { data, count } = rows[set];
@@ -4170,12 +4020,6 @@ export class WebGl2View implements ViewRenderer {
 				else if (set === "glass") this.glass.push(made);
 				else this.draws.push(made);
 				if (rowsIn(chunked ? chunked.data : data, count, lit)) this.hlDraws.push(made);
-				if (
-					set === "solid" &&
-					chunked &&
-					markGlowing(chunked.data, chunked.chunks, this.glowChunks)
-				)
-					this.glowDraws.push(made);
 			}
 		}
 		this.ghosts = [];
@@ -4184,7 +4028,6 @@ export class WebGl2View implements ViewRenderer {
 			rows: Rows,
 		) => {
 			if (rows.count === 0) return;
-			if (lit.size > 0) hlSets.push({ ...rows, reach: meshReach(mesh.vertices) });
 			const vb = this.buffer(gl.ARRAY_BUFFER, mesh.vertices);
 			const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
 			const ib = this.buffer(gl.ARRAY_BUFFER, rows.data);
@@ -4211,20 +4054,7 @@ export class WebGl2View implements ViewRenderer {
 					if (rows) ghost(mesh, rows);
 				}
 			}
-		this.hlBoxes = highlightBoxes(hlSets, lit);
 		this.setHighlights(scene.highlights);
-	}
-
-	/** The highlighted parts' boxes, for the screen rectangle their passes keep to. */
-	private hlBoxes: Float32Array = new Float32Array(0);
-	/** This frame's: where the Highlights' passes draw, or null, none in view. */
-	private hlRect: PixelRect | null = null;
-
-	/** The rectangle as the scissor takes it, from the canvas's bottom left. */
-	private scissorTo(rect: PixelRect): void {
-		const gl = this.gl;
-		gl.enable(gl.SCISSOR_TEST);
-		gl.scissor(rect.x0, this.height - rect.y1, rect.x1 - rect.x0, rect.y1 - rect.y0);
 	}
 
 	// -- Highlight instances: a mask of the parts each covers, then its fill and outline --
@@ -4299,9 +4129,8 @@ export class WebGl2View implements ViewRenderer {
 			gl.bindTexture(gl.TEXTURE_2D, null);
 			return tex;
 		};
-		// RGBA8, not R8UI and RG8UI: see HL_BYTE.
-		const mask = texture(gl.RGBA8);
-		const rows = texture(gl.RGBA8);
+		const mask = texture(gl.R8UI);
+		const rows = texture(gl.RG8UI);
 		// The place's depth format, for its depth to be copied in.
 		const depth = gl.createRenderbuffer()!;
 		gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
@@ -4356,16 +4185,9 @@ export class WebGl2View implements ViewRenderer {
 		}
 		const prog = this.hlPrograms.mask;
 		const { width: w, height: h } = this;
-		// Only where the highlighted parts are on the screen, the outline's
-		// width round them: none of the three passes where none is in view.
-		const css = this.canvas?.clientWidth || this.width;
-		const wide = Math.max(1, Math.min(4, (2 * this.width) / Math.max(1, css)));
-		this.hlRect = screenRect(this.hlBoxes, this.viewProj(camera), w, h, Math.ceil(wide) + 2);
-		const rect = this.hlRect;
-		if (!rect) return;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
 		gl.viewport(0, 0, w, h);
-		gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 0]));
+		gl.clearBufferuiv(gl.COLOR, 0, new Uint32Array([0, 0, 0, 0]));
 		if (hl.occluded) {
 			if (from) {
 				gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
@@ -4378,11 +4200,9 @@ export class WebGl2View implements ViewRenderer {
 				gl.clear(gl.DEPTH_BUFFER_BIT);
 				gl.enable(gl.DEPTH_TEST);
 				gl.depthFunc(this.nearer);
-				// Depth alone: the place's program's colour is not the mask's.
+				// The place's program writes colour, which the mask's whole numbers cannot take.
 				gl.drawBuffers([gl.NONE]);
-				this.scissorTo(rect);
 				this.depthOnly(camera, [...this.draws, ...this.glass]);
-				gl.disable(gl.SCISSOR_TEST);
 				gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
 			}
 		}
@@ -4395,7 +4215,6 @@ export class WebGl2View implements ViewRenderer {
 		gl.disable(gl.BLEND);
 		gl.enable(gl.CULL_FACE);
 		const lists = [...this.hlDraws, ...(seeThrough ? this.ghosts : [])];
-		this.scissorTo(rect);
 		if (lists.length === 0) this.noteHighlightCheck("no parts to draw into the mask");
 		for (const onTop of [false, true]) {
 			if (!(onTop ? hl.onTop : hl.occluded)) continue;
@@ -4421,7 +4240,6 @@ export class WebGl2View implements ViewRenderer {
 			gl.bindVertexArray(null);
 		}
 		gl.bindTexture(gl.TEXTURE_2D, null);
-		gl.disable(gl.SCISSOR_TEST);
 		if (this.hlChecked === "mask") {
 			const n = this.countedPixels(w, h).count;
 			if (n === 0) {
@@ -4446,8 +4264,7 @@ export class WebGl2View implements ViewRenderer {
 		const hl = this.hl;
 		const t = this.hlTargets;
 		const progs = this.hlPrograms;
-		const rect = this.hlRect;
-		if (!hl || !t || !progs || !rect) return;
+		if (!hl || !t || !progs) return;
 		const gl = this.gl;
 		const css = this.canvas?.clientWidth || this.width;
 		const wide = Math.max(1, Math.min(4, (2 * this.width) / Math.max(1, css)));
@@ -4459,9 +4276,6 @@ export class WebGl2View implements ViewRenderer {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, t.mask);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, t.rowsFbo);
-		// Cleared whole: the overlay reads rows a few pixels past the rectangle.
-		gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 0]));
-		this.scissorTo(rect);
 		gl.useProgram(progs.rows);
 		gl.uniform1i(this.loc(progs.rows, "mask"), 0);
 		gl.uniform1f(this.loc(progs.rows, "wide"), wide);
@@ -4484,7 +4298,6 @@ export class WebGl2View implements ViewRenderer {
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		gl.disable(gl.BLEND);
-		gl.disable(gl.SCISSOR_TEST);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, null);
@@ -4502,8 +4315,7 @@ export class WebGl2View implements ViewRenderer {
 		for (const c of this.clear) {
 			backToFront(c.source, c.count, eye, c.sorted);
 			gl.bindBuffer(gl.ARRAY_BUFFER, c.instances);
-			// Fresh storage, not written over: the last frame may still be reading it.
-			gl.bufferData(gl.ARRAY_BUFFER, c.sorted, gl.DYNAMIC_DRAW);
+			gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.sorted);
 		}
 	}
 
@@ -4839,37 +4651,6 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.acrossFbo);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.acrossTex, 0);
 		gl.bindTexture(gl.TEXTURE_2D, null);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
-		if (this.sceneIsFrame)
-			gl.framebufferTexture2D(
-				gl.FRAMEBUFFER,
-				gl.COLOR_ATTACHMENT0,
-				gl.TEXTURE_2D,
-				this.acrossTex,
-				0,
-			);
-		else {
-			gl.bindRenderbuffer(gl.RENDERBUFFER, this.glowSrcColour);
-			gl.renderbufferStorageMultisample(
-				gl.RENDERBUFFER,
-				samples,
-				gl.RGBA8,
-				this.width,
-				this.height,
-			);
-			gl.framebufferRenderbuffer(
-				gl.FRAMEBUFFER,
-				gl.COLOR_ATTACHMENT0,
-				gl.RENDERBUFFER,
-				this.glowSrcColour,
-			);
-		}
-		gl.framebufferRenderbuffer(
-			gl.FRAMEBUFFER,
-			gl.DEPTH_ATTACHMENT,
-			gl.RENDERBUFFER,
-			this.sceneDepth,
-		);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		this.sizeGlow();
 	}
@@ -4906,26 +4687,18 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	/**
-	 * What glows, drawn once the place is, in the light it gives off: the
-	 * chunks holding a part that glows (as the camera's culling leaves them),
-	 * tested against the place's own depth, so what stands in front hides it
-	 * as before; the see-through parts and the Decals and Textures over it
-	 * after, as they cover it. Then averaged down to the glow's size.
-	 *
-	 * Drawn before the place, with every part for its depth, it drew the whole
-	 * place a second time: an iPad's WebGL2 spent 10 to 14 ms a frame on it at
-	 * every level with glow (28 Nov 2026), where WebGPU's cost little.
-	 *
-	 * In two: the solid parts that glow here, from drawPlace once the solid
-	 * parts are drawn and before the glass's depth, so what glows inside or
-	 * behind glass still does, as before; the rest in glowRest. Leaves the
-	 * place's own target bound, as the place goes on drawing into it.
+	 * The place drawn small in the light it gives off, under the see-through
+	 * parts and the Decals and Textures that cover it, then blurred both ways.
 	 */
-	private glowSolids(camera: Camera): void {
+	private drawGlow(camera: Camera): void {
 		const gl = this.gl;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
+		const [w, h] = this.glowSize;
+		// At the view's size, antialiased as the frame is, so a sliver of Neon
+		// through a seam glows by as much of a pixel as it covers.
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 		gl.viewport(0, 0, this.width, this.height);
-		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 		this.use(this.glowProgram, camera, false);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
 		// The pixels a thin Neon part is drawn no thinner than, of the source's size.
@@ -4937,101 +4710,48 @@ export class WebGl2View implements ViewRenderer {
 		);
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
 		gl.uniform1f(seen, 0);
-		gl.enable(gl.DEPTH_TEST);
-		gl.depthFunc(this.nearerOrEqual);
-		gl.depthMask(false);
-		// A hair nearer than the place's own depth: a thin Neon strip widened
-		// over the surface it is set into (GLOW_PASS) is not lost to it.
-		// Reversed depth is nearer as it grows; log depth is pulled in FS_GLOW.
-		const nearer = this.clipControl ? 1 : -1;
-		gl.enable(gl.POLYGON_OFFSET_FILL);
-		gl.polygonOffset(nearer, nearer * 4);
-		// Only the glowing chunks the camera draws.
-		const camera_ = this.runs;
-		this.runs = new Map();
-		const shown = this.seenNow;
-		for (const d of this.glowDraws)
-			if (d.chunks)
-				this.runs.set(
-					d,
-					visibleRuns(
-						d.chunks,
-						(c) => this.glowChunks.has(c) && (!shown || shown(c.min, c.max)),
-						WEBGL2_RUN_GAP,
-					),
-				);
-		this.solids(this.glowDraws);
-		this.runs = camera_;
-		gl.disable(gl.POLYGON_OFFSET_FILL);
-		gl.depthMask(true);
-		gl.depthFunc(this.nearer);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
-	}
-
-	/**
-	 * The glow's source finished once the place is drawn: the see-through
-	 * parts over what glows, and the images that cover it, against the
-	 * place's depth with its glass; then averaged down to the glow's size.
-	 * Leaves the place's own target bound.
-	 */
-	private glowRest(camera: Camera, seeThrough: boolean): void {
-		const gl = this.gl;
-		const [w, h] = this.glowSize;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowSrcFbo);
-		gl.viewport(0, 0, this.width, this.height);
-		this.use(this.glowProgram, camera, false);
-		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
-		gl.uniform3f(
-			gl.getUniformLocation(this.glowProgram.program, "thin"),
-			1.5,
-			this.width,
-			this.height,
-		);
-		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
-		gl.enable(gl.DEPTH_TEST);
-		gl.depthFunc(this.nearerOrEqual);
-		gl.depthMask(false);
+		this.solids();
+		if (this.glass.length > 0) {
+			gl.colorMask(false, false, false, false);
+			this.solids(this.glass);
+			gl.colorMask(true, true, true, true);
+		}
 		gl.enable(gl.BLEND);
-		// A see-through part over what glows behind it dims it, or glows itself.
+		// A see-through part leaves what images cover as it is; an image adds to it.
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-		if (seeThrough && this.clear.length > 0) {
+		gl.depthMask(false);
+		if (this.clear.length > 0) {
 			gl.uniform1f(seen, 1);
 			this.solids(this.clear);
 		}
-		// An image over what glows covers it.
 		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		this.veilImages(camera);
-		gl.disable(gl.BLEND);
 		gl.depthMask(true);
-		gl.depthFunc(this.nearer);
-		// Resolved, where it has samples of its own, into acrossTex.
+		gl.disable(gl.BLEND);
+		gl.disable(gl.DEPTH_TEST);
+		// Its depth is not read again: left in the GPU's tile memory, not
+		// written out, on a tile-based GPU (Apple's) where it is drawn.
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+		gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+		// Resolved into the frame's texture, which the place is drawn into
+		// after; drawn there already where it is not sampled.
 		if (!this.sceneIsFrame) {
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
+			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.frameFbo);
 			const { width: fw, height: fh } = this;
-			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.glowSrcFbo);
-			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.acrossFbo);
 			gl.blitFramebuffer(0, 0, fw, fh, 0, 0, fw, fh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.glowSrcFbo);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneFbo);
 			gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
 		}
-		gl.disable(gl.DEPTH_TEST);
 		gl.viewport(0, 0, w, h);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.useProgram(this.downProgram.program);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowFbo[0]);
-		gl.bindTexture(gl.TEXTURE_2D, this.acrossTex);
+		gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.enable(gl.DEPTH_TEST);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
-		gl.viewport(0, 0, this.width, this.height);
-	}
-
-	/** No glow's source: none glows over a debugging view. Leaves the place's target bound. */
-	private clearGlowSource(): void {
-		const gl = this.gl;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowFbo[0]);
-		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	}
 
 	private brightProgram?: Program;
@@ -5587,37 +5307,23 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
 	}
 
-	/** The camera's view and projection, reversed or not. */
-	private projection(camera: Camera, reverse: boolean): Float32Array {
-		return multiply(
-			perspective(
-				camera.fovY ?? FOV,
-				this.width / this.height,
-				camera.near,
-				camera.far,
-				reverse,
-				reverse,
-			),
-			lookAt(camera.eye, camera.at),
-		);
-	}
-
-	/** The parts' view and projection, as this view draws them. */
-	private viewProj(camera: Camera): Float32Array {
-		return jitterClip(
-			this.projection(camera, this.clipControl !== null),
-			this.jitter,
-			this.width,
-			this.height,
-		);
-	}
-
 	private use(prog: Program, camera: Camera, outline: boolean): void {
 		const gl = this.gl;
 		gl.useProgram(prog.program);
 		const reversed = this.clipControl !== null;
-		const projection = (reverse: boolean) => this.projection(camera, reverse);
-		const vp = this.viewProj(camera);
+		const projection = (reverse: boolean) =>
+			multiply(
+				perspective(
+					camera.fovY ?? FOV,
+					this.width / this.height,
+					camera.near,
+					camera.far,
+					reverse,
+					reverse,
+				),
+				lookAt(camera.eye, camera.at),
+			);
+		const vp = jitterClip(projection(reversed), this.jitter, this.width, this.height);
 		gl.uniformMatrix4fv(prog.viewProj, false, vp);
 		const debug = renderDebug(this.render);
 		debug[1] = this.lampBit(debug[1]);
@@ -5707,7 +5413,7 @@ export class WebGl2View implements ViewRenderer {
 			if (d.chunks)
 				this.runs.set(
 					d,
-					visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
+					visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max)),
 				);
 		this.solids();
 		this.runs = camera;
@@ -5803,16 +5509,17 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	/**
-	 * The bound RGBA8 target's pixels whose red byte is not 0, of every 8th
-	 * row, and how many of each byte: a row at a time, to keep the copy small.
+	 * The bound target's pixels not 0, of every 8th row, and how many of each
+	 * value: integer targets are read as RGBA_INTEGER, a row at a time to
+	 * keep the copy small.
 	 */
 	private countedPixels(w: number, h: number): { count: number; values: Map<number, number> } {
 		const gl = this.gl;
-		const row = new Uint8Array(w * 4);
+		const row = new Uint32Array(w * 4);
 		const values = new Map<number, number>();
 		let count = 0;
 		for (let y = 0; y < h; y += 8) {
-			gl.readPixels(0, y, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+			gl.readPixels(0, y, w, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, row);
 			for (let x = 0; x < w; x++) {
 				const v = row[x * 4];
 				if (v === 0) continue;
@@ -5840,25 +5547,18 @@ export class WebGl2View implements ViewRenderer {
 		const head = `#version 300 es
 precision highp float; precision highp int; flat in uint vId;
 uniform highp usampler2D hlRows;
-out vec4 o;
+out uint o;
 void main() {
 `;
-		const byte = (v: string) => `o = vec4(float(${v}) / 255.0, 0.0, 0.0, 1.0); }`;
 		const tests: [string, string][] = [
-			["constant", byte("7u")],
-			["ids", byte("min(vId + 1u, 255u)")],
+			["constant", "o = 7u; }"],
+			["ids", "o = min(vId + 1u, 255u); }"],
 			[
 				"rows",
-				`uint r = texelFetch(hlRows, ivec2(int(vId & 4095u), int(vId >> 12u)), 0).r; ${byte("(r & 255u) + 100u")}`,
+				"uint r = texelFetch(hlRows, ivec2(int(vId & 4095u), int(vId >> 12u)), 0).r; o = (r & 255u) + 100u; }",
 			],
 		];
 		const said: string[] = [];
-		gl.disable(gl.SCISSOR_TEST);
-		// Reading back: the mask cleared to 9 and read, so an empty mask is the mask's, not the read's.
-		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-		gl.clearBufferfv(gl.COLOR, 0, new Float32Array([9 / 255, 0, 0, 0]));
-		const cleared = this.countedPixels(this.width, this.height);
-		said.push(`read back ${cleared.count}${cleared.values.has(9) ? " (9)" : ""}`);
 		for (const [name, body] of tests) {
 			let prog: Program;
 			try {
@@ -5869,7 +5569,7 @@ void main() {
 			}
 			gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
 			gl.viewport(0, 0, this.width, this.height);
-			gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 0, 0]));
+			gl.clearBufferuiv(gl.COLOR, 0, new Uint32Array([0, 0, 0, 0]));
 			this.use(prog, camera, false);
 			gl.activeTexture(gl.TEXTURE0);
 			gl.bindTexture(gl.TEXTURE_2D, hl.rows);
@@ -6128,7 +5828,11 @@ void main() {
 		if (this.lampBit(0) && !heat && !wire && !tinted && mode !== "overdraw" && mode !== "density")
 			this.drawLamps(camera);
 		this.shape = glowShape(this.lighting?.post, postOn);
-
+		if (glowing) {
+			if (this.clear.length > 0) this.sortClear(camera.eye);
+			this.drawGlow(camera);
+			clock?.mark("glowSources");
+		}
 		// The place is drawn off screen first when anything is added to it
 		// after: Neon's glow, or a post effect; and always where depth is
 		// reversed, which needs the float depth only a target of its own has.
@@ -6150,8 +5854,6 @@ void main() {
 		if (show.sky && !heat && !wire) this.drawSky(camera);
 		clock?.mark("sky");
 		const images = show.images && !heat;
-		// What glows is drawn with the place, against its depth: see glowSolids.
-		this.glowNow = glowing && !wire && mode !== "overdraw" && mode !== "density";
 		if (wire)
 			this.drawWires(
 				camera,
@@ -6161,14 +5863,6 @@ void main() {
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat);
 		clock?.mark("place");
-		// What glows, against the place's depth just drawn: only the parts that
-		// glow, not the whole place again. None over the debugging views, which
-		// leave no depth of the place's to test against.
-		if (glowing) {
-			if (this.glowNow) this.glowRest(camera, show.seeThrough);
-			else this.clearGlowSource();
-			clock?.mark("glowSources");
-		}
 		// Beams and particles, over everything see-through, farthest first; none in the wireframe.
 		// At half size where Particle resolution says so and the frame is drawn
 		// into a target of its own, as WebGpuView's: else into the frame. Not
@@ -6430,12 +6124,6 @@ void main() {
 		}
 		this.count(this.draws);
 		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera, false);
-		// What glows among the solid parts, against their depth and their
-		// images', before the glass's: see glowSolids.
-		if (this.glowNow) {
-			this.glowSolids(camera);
-			this.use(this.main, camera, false);
-		}
 		if (!seeThrough) return;
 		if (heat) {
 			this.use(this.main, camera, false);

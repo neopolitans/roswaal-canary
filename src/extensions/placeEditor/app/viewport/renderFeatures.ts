@@ -11,7 +11,6 @@
  */
 
 import type { LightingParams } from "../../core/lighting.js";
-import { FIXES_LEVEL, levelLabel, ROSWAAL_TOP } from "./levels.js";
 
 export interface RenderFeatures {
 	matTextures: boolean;
@@ -387,26 +386,24 @@ export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
 	blur: 20,
 };
 
-/** The switches at a quality level, 1 to 25: Roswaal's fixes from Level 25 (FIXES_LEVEL). */
+/** The switches at a quality level, 1 to 21. */
 export function featuresAtLevel(level: number): RenderFeatures {
 	return Object.fromEntries(
-		FEATURES.map((i) => [
-			i.key,
-			(!i.fix || level >= FIXES_LEVEL) && !i.optIn && level >= (LEVEL_ADDS[i.key] ?? 1),
-		]),
+		FEATURES.map((i) => [i.key, !i.fix && !i.optIn && level >= (LEVEL_ADDS[i.key] ?? 1)]),
 	) as unknown as RenderFeatures;
 }
 
-export { levelLabel };
+/** A quality level's name, Level 21's with its other. */
+export function levelLabel(level: number): string {
+	if (level === 21) return "Level 21 · As Studio";
+	return `Level ${level}`;
+}
 
-/** The quality levels as presets, highest first: `level-25` to `level-1`. */
-export const QUALITY_PRESETS: readonly RenderPreset[] = Array.from(
-	{ length: ROSWAAL_TOP },
-	(_, i) => {
-		const level = ROSWAAL_TOP - i;
-		return { id: `level-${level}`, label: levelLabel(level), features: featuresAtLevel(level) };
-	},
-);
+/** The quality levels as presets, highest first: `level-21` to `level-1`. */
+export const QUALITY_PRESETS: readonly RenderPreset[] = Array.from({ length: 21 }, (_, i) => {
+	const level = 21 - i;
+	return { id: `level-${level}`, label: levelLabel(level), features: featuresAtLevel(level) };
+});
 
 /** Render debugging presets: one feature at a time; See shows it lit, as wires or as its cost. */
 export const DEBUG_PRESETS: readonly RenderPreset[] = [
@@ -451,10 +448,7 @@ export const RENDER_PRESETS: readonly RenderPreset[] = [...QUALITY_PRESETS, ...D
 
 /** The preset by its id; Level 21, As Studio, for one that is gone. */
 export function presetById(id: string): RenderPreset {
-	const p =
-		RENDER_PRESETS.find((r) => r.id === id) ??
-		QUALITY_PRESETS.find((r) => r.id === "level-21") ??
-		QUALITY_PRESETS[0];
+	const p = RENDER_PRESETS.find((r) => r.id === id) ?? QUALITY_PRESETS[0];
 	// A quality level's switches as this device has them; the debug views' as they are.
 	return p.id.startsWith("level-") ? { ...p, features: onThisDevice(p.features) } : p;
 }

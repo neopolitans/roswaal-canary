@@ -17,7 +17,6 @@ import {
 	sameView,
 	sidePlanes,
 	visibleRuns,
-	WEBGL2_RUN_GAP,
 } from "../src/extensions/placeEditor/app/viewport/culling.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
@@ -163,21 +162,6 @@ describe("culling", () => {
 		const shown = new Set([0, 1, 3, 4]);
 		expect(visibleRuns(chunks, (c) => shown.has(chunks.indexOf(c)))).toEqual([0, 5, 9, 5]);
 		expect(visibleRuns(chunks, () => false)).toEqual([]);
-	});
-
-	it("joins runs across a gap of WEBGL2_RUN_GAP parts or fewer, drawing the gap too (1.1.0-canary.149)", () => {
-		const chunk = (first: number, count: number) => ({
-			first,
-			count,
-			min: [0, 0, 0] as [number, number, number],
-			max: [0, 0, 0] as [number, number, number],
-		});
-		// Shown: 0-9, 20-29 (a gap of 10), 100-109 (a gap of 70).
-		const chunks = [chunk(0, 10), chunk(10, 10), chunk(20, 10), chunk(30, 70), chunk(100, 10)];
-		const shown = (c: { first: number }) => c.first !== 10 && c.first !== 30;
-		expect(visibleRuns(chunks, shown)).toEqual([0, 10, 20, 10, 100, 10]);
-		expect(visibleRuns(chunks, shown, WEBGL2_RUN_GAP)).toEqual([0, 30, 100, 10]);
-		expect(visibleRuns(chunks, shown, 100)).toEqual([0, 110]);
 	});
 
 	it("knows a depth image of the same view", () => {

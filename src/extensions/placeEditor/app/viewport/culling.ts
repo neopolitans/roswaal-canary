@@ -297,33 +297,13 @@ export function rowRuns(
 	return runs;
 }
 
-/**
- * WebGL2's runs are joined across this many parts left out between them:
- * the parts in the gap are drawn too, rather than another draw. In Safari a
- * WebGL2 draw, with the seven instance attributes pointed again for each run,
- * cost an iPad about as much as the parts culling saved: at the author's two
- * poses in a large place, 693 draws a frame with culling and 35 without came
- * to the same time (28 Nov 2026). Joined across 32, the camera's runs there
- * were 202 to 34 draws for a sixth more parts. WebGPU starts a draw at any
- * part for nothing, and keeps its runs as they are.
- */
-export const WEBGL2_RUN_GAP = 32;
-
-/**
- * The runs of chunks to draw, as first instance and count, neighbours joined,
- * and runs `gap` parts or fewer apart joined too.
- */
-export function visibleRuns(
-	chunks: readonly Chunk[],
-	shown: (chunk: Chunk) => boolean,
-	gap = 0,
-): number[] {
+/** The runs of chunks to draw, as first instance and count, neighbours joined. */
+export function visibleRuns(chunks: readonly Chunk[], shown: (chunk: Chunk) => boolean): number[] {
 	const runs: number[] = [];
 	for (const chunk of chunks) {
 		if (!shown(chunk)) continue;
 		const n = runs.length;
-		const end = n > 0 ? runs[n - 2] + runs[n - 1] : -Infinity;
-		if (n > 0 && chunk.first - end <= gap) runs[n - 1] = chunk.first + chunk.count - runs[n - 2];
+		if (n > 0 && runs[n - 2] + runs[n - 1] === chunk.first) runs[n - 1] += chunk.count;
 		else runs.push(chunk.first, chunk.count);
 	}
 	return runs;

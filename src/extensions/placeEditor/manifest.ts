@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.100.0",
+	version: "0.100.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.100.1",
+			roswaal: "1.1.0-canary.179",
+			date: "2026-12-01",
+			text: "WebGPU, on the full depth path with one sample a pixel: the solid parts' depth is drawn first in a pass of its own with the glow's source (drawGlowFirst: solidDepth into the place's depth, kept; then the glowing parts with glowOnDepth, tested greater-equal, depth bias 2, not written; see-through parts and image veils), and the place's pass loads that depth and draws in one pass. It had split before the images and Glass for a copy of the depth: the frame and its depth stored and reloaded, and the copy, about 120 MB a frame at 2732x1876. The lean path and MSAA keep the split.",
+		},
 		{
 			version: "0.100.0",
 			roswaal: "1.1.0-canary.178",

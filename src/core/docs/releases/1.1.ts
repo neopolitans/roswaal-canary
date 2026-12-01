@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.179",
+		date: "2026-12-01",
+		headline: "Neon's glow moves far less memory a frame on devices that draw depth first.",
+		changed: [
+			"**Neon's glow no longer makes WebGPU store and reload the whole frame mid-draw** where the parts' depth is drawn first, as on an iPad Pro: the glow is found alongside that depth. The picture is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.178",
 		date: "2026-12-01",
 		headline: "Steady steps down to a half or a third of the display's rate, and sooner.",

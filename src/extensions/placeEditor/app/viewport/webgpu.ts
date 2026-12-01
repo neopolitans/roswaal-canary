@@ -3610,6 +3610,25 @@ export class WebGpuView implements ViewRenderer {
 			depthStencil: depth,
 			multisample: glowSamples,
 		});
+		// The same, drawn over the solid parts' depth as the full path's first
+		// draw left it (drawGlowFirst): tested, not written, and a part against
+		// its own depth passes, a hair nearer to be sure. No slope bias: with
+		// one, Neon behind a cover a little in front on a steep face glowed through.
+		if (this.samples === 1)
+			this.pipeline((p) => (this.glowOnDepth = p), {
+				layout: pipelineLayout,
+				vertex: { module, entryPoint: "vsGlow", buffers },
+				fragment: { module, entryPoint: "fsGlowWide", targets: [glowTarget] },
+				primitive: { topology: "triangle-list", cullMode: "back" },
+				depthStencil: {
+					format: "depth32float",
+					depthWriteEnabled: false,
+					depthCompare: "greater-equal",
+					depthBias: 2,
+					depthBiasSlopeScale: 0,
+				},
+				multisample: glowSamples,
+			});
 		// Over what is behind it, as in the frame: what glows behind a
 		// see-through part is dimmed by it, and a see-through Neon part adds its own.
 		const over = {
@@ -4577,6 +4596,54 @@ fn at(c: vec2i) -> u32 {
 		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
 	}
 
+	/** The glowing parts over depth drawn already (see drawGlowFirst); one sample a pixel only. */
+	private glowOnDepth: GPURenderPipeline | null = null;
+
+	/**
+	 * The full depth path's first draw, the solid parts' depth, in a pass of
+	 * its own with the glow's source: what glows drawn over that depth, which
+	 * holds the solid parts alone, as the glow wants it. The place's pass then
+	 * takes the depth up and draws everything in one go. Without it, the glow
+	 * copied the depth from the place's pass, which had to stop before the
+	 * images and Glass and start again, storing and reloading the whole frame
+	 * and its depth: about 120 MB a frame at an iPad Pro's 2732x1876 (1 Dec
+	 * 2026). One sample a pixel: the glow's target and the depth must agree.
+	 */
+	private drawGlowFirst(encoder: GPUCommandEncoder): void {
+		const glow = this.glow;
+		if (!glow || !this.glowFull || !this.depth || !this.glowOnDepth) return;
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp("post"),
+			colorAttachments: [
+				{
+					view: viewOf(this.glowFull),
+					storeOp: "store",
+					clearValue: { r: 0, g: 0, b: 0, a: 0 },
+					loadOp: "clear",
+				},
+			],
+			depthStencilAttachment: {
+				view: viewOf(this.depth),
+				depthClearValue: 0,
+				depthLoadOp: "clear",
+				depthStoreOp: "store",
+			},
+		});
+		pass.setBindGroup(0, this.bind);
+		// The solid parts' depth: its colour target is the glow's, left as cleared.
+		pass.setPipeline(this.solidDepth);
+		this.solids(pass);
+		pass.setPipeline(this.glowOnDepth);
+		this.solids(pass, this.glowDraws, true);
+		if (this.clear.length > 0) {
+			pass.setPipeline(this.glowSeen);
+			this.solids(pass, this.clear);
+		}
+		this.veilImages(pass);
+		pass.end();
+		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
+	}
+
 	/**
 	 * A pass's colour going to `target` with its samples kept, to be taken up
 	 * by another pass: resolved only by that one (see `into`).
@@ -5023,7 +5090,22 @@ fn at(c: vec2i) -> u32 {
 		// it. So with either to draw, the place's pass ends once the solid parts
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).
 		const images = show.images && !heat;
-		const glowSplit = glowing && (images || (show.seeThrough && this.glass.length > 0));
+		// On the full depth path, one sample a pixel: the depth drawn first in a
+		// pass of its own with the glow (drawGlowFirst), and no split.
+		const glowFirst =
+			glowing &&
+			!lean &&
+			!load &&
+			this.samples === 1 &&
+			!!this.glowOnDepth &&
+			mode !== "overdraw" &&
+			mode !== "density";
+		if (glowFirst) {
+			this.drawGlowFirst(encoder);
+			encoder = this.cut(encoder, "glowSources");
+		}
+		const glowSplit =
+			glowing && !glowFirst && (images || (show.seeThrough && this.glass.length > 0));
 		let pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
@@ -5044,7 +5126,7 @@ fn at(c: vec2i) -> u32 {
 			depthStencilAttachment: {
 				view: viewOf(this.depth!),
 				depthClearValue: 0,
-				depthLoadOp: load ? "load" : "clear",
+				depthLoadOp: load || glowFirst ? "load" : "clear",
 				// Kept for the glow's source too, which is drawn against it.
 				depthStoreOp: depthAfter || glowing ? "store" : "discard",
 			},
@@ -5075,7 +5157,7 @@ fn at(c: vec2i) -> u32 {
 		} else {
 			// The solid parts' depth, unless occlusion's pass has drawn it, or
 			// the lean path shades and tests depth in one draw.
-			if (!load && !lean) {
+			if (!load && !lean && !glowFirst) {
 				pass.setPipeline(this.solidDepth);
 				this.solids(pass);
 			}
@@ -5149,7 +5231,7 @@ fn at(c: vec2i) -> u32 {
 			encoder = this.cut(encoder, "place");
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.
-				if (!glowSplit) this.drawGlow(encoder);
+				if (!glowSplit && !glowFirst) this.drawGlow(encoder);
 				encoder = this.cut(encoder, "glowSources");
 				const b = this.lighting?.post.bloom;
 				q.writeBuffer(

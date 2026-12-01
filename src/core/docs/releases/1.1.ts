@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.157",
+		date: "2026-12-01",
+		headline: "An 8-bit light grid switch, to measure what it saves.",
+		added: [
+			"**8-bit light grid**, a Performance switch in the Rendering panel, keeps the light object grid in half the bytes (WebGPU). It is off at every level; turn it on to compare, or A/B it in Settings › Benchmark.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.156",
 		date: "2026-12-01",
 		headline: "The Profiler: profiles taken from an exact camera, saved and opened again.",

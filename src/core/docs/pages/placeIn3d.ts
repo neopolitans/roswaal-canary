@@ -387,7 +387,7 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"**Performance**",
-						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls",
+						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls. 8-bit light grid, also off at every level, keeps the light object grid in half the bytes, to measure what that saves (WebGPU)",
 					],
 					[
 						"**Light ranges**",

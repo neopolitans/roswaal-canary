@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.92.0",
+	version: "0.93.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.93.0",
+			roswaal: "1.1.0-canary.157",
+			date: "2026-12-01",
+			text: "8-bit light grid (lightGrid8, Performance, opt-in, off in every preset: EXPERIMENTS): WebGPU makes the grid rgba8unorm (makeGrid, setGridEight); gridFill(eight) stores the square root of light over GRID8_LIGHT (32) and the source as an unweighted offset in cells within GRID8_REACH (8); gridLight decodes where gridU.info.z says so. Each format keeps its fill pipeline (gridPipes), so the switch never waits on a rebuild.",
+		},
 		{
 			version: "0.92.0",
 			roswaal: "1.1.0-canary.156",

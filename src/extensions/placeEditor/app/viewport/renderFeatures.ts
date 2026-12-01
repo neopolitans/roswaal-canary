@@ -51,6 +51,7 @@ export interface RenderFeatures {
 	blur: boolean;
 	frustumCulling: boolean;
 	occlusionCulling: boolean;
+	lightGrid8: boolean;
 	thinWallsBlockSky: boolean;
 	highlightObjects: boolean;
 	seeThroughHighlights: boolean;
@@ -230,6 +231,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				false,
 				true,
 			),
+			f(
+				"lightGrid8",
+				"8-bit light grid",
+				0,
+				"The light object grid kept in 8 bits a channel, not 16: half the bytes each pixel reads, to measure what that saves. WebGPU only. Light between two cells fades a little faster.",
+				undefined,
+				false,
+				true,
+			),
 		],
 	},
 	{
@@ -353,16 +363,25 @@ const BASE: FeatureKey[] = [
 	"skyImages",
 	"sunImage",
 ];
+/**
+ * Switches that change how a part of the picture is kept, to measure what that
+ * saves: off in every preset, debugging ones too, until turned on by hand.
+ */
+export const EXPERIMENTS: readonly FeatureKey[] = ["lightGrid8"];
 const only = (keys: FeatureKey[]): RenderFeatures =>
 	Object.fromEntries(
 		FEATURES.map((i) => [
 			i.key,
-			i.step === 0 ? !i.fix : BASE.includes(i.key) || keys.includes(i.key),
+			EXPERIMENTS.includes(i.key)
+				? false
+				: i.step === 0
+					? !i.fix
+					: BASE.includes(i.key) || keys.includes(i.key),
 		]),
 	) as unknown as RenderFeatures;
 const without = (keys: FeatureKey[]): RenderFeatures =>
 	Object.fromEntries(
-		FEATURES.map((i) => [i.key, !i.fix && !keys.includes(i.key)]),
+		FEATURES.map((i) => [i.key, !i.fix && !keys.includes(i.key) && !EXPERIMENTS.includes(i.key)]),
 	) as unknown as RenderFeatures;
 
 /**

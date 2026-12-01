@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.94.1",
+	version: "0.95.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.95.0",
+			roswaal: "1.1.0-canary.161",
+			date: "2026-12-01",
+			text: "WebGPU shader pass, first batch: has() returns FEATURES alone in a pipeline built for one set of switches (litFor), so the tests for what is on fold as well; imageLit reads gridLamps where gridRead(); fsComposite goes to linear light and back only where the glow is above zero; fs works out one display curve (no select), and the Shadow maps view's nearEdge and fwidth only inside its uniform branch; surface() skips pattern() where a loaded texture replaces it. Five benchmark stations capture pixel-identical.",
+		},
 		{
 			version: "0.94.1",
 			roswaal: "1.1.0-canary.160",

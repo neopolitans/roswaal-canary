@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.161",
+		date: "2026-12-01",
+		headline: "WebGPU works out less for each pixel.",
+		changed: [
+			"**WebGPU's lit shaders skip work the picture does not use**: tests for switches that are on, the glow's colour round trip where there is no glow, a textured material's own pattern, and the debug views' extra work. The picture is the same.",
+		],
+		fixed: [
+			"**Decals and Textures read the light object grid where the parts do** (WebGPU), so an image is lit as the face under it, and every light is no longer worked out again for it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.160",
 		date: "2026-12-01",
 		headline: "Images are let go of once the view has them.",

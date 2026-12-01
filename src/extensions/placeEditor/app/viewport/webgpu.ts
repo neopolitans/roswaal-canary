@@ -330,7 +330,10 @@ ${OVERDRAW_WGSL}
 	// kept the Neon beneath it from glowing, in the glow's pass, and the author's
 	// captures show the glow of the Neon left showing laid over the image round it.
 	let g = (textureSample(tex, samp, i.uv).rgb * ${GLOW_NARROW.weight} + textureSample(wide, samp, i.uv).rgb * ${GLOW_WIDE.weight}) * p.z;
-	var c = pow(min(pow(f, vec3f(2.2)) + g, vec3f(1.0)), vec3f(1.0 / 2.2));
+	// Out to linear light and back only where there is glow: past the blur's
+	// reach it is exactly none, and most of the frame is the frame as it was.
+	var c = f;
+	if (any(g > vec3f(0.0))) { c = pow(min(pow(f, vec3f(2.2)) + g, vec3f(1.0)), vec3f(1.0 / 2.2)); }
 	// ColorCorrection on the display values, as fitted to Studio's captures:
 	// brightness adds, contrast scales round mid-grey, saturation away from
 	// grey, and the tint multiplies.
@@ -611,13 +614,19 @@ struct U {
 	mats: array<vec4f, ${MATERIALS.length * 3}>,
 };
 @group(0) @binding(0) var<uniform> u: U;
-// Whether a Rendering panel switch is on: its bit in debug.y (see renderFeatures.ts),
-// and in FEATURES, a pipeline's own constant. Every bit, unless a pipeline is
-// built for one set of switches (see WebGpuView.litFor): then what is off is
-// known when it compiles, and the code for it is left out, which on a tablet's
-// GPU is most of the shader's cost even when its branches are not taken.
+// Whether a Rendering panel switch is on. A pipeline built for one set of
+// switches (see WebGpuView.litFor) has them in FEATURES, its own constant: what
+// is on and what is off are both known when it compiles, so the code for what
+// is off is left out and the tests for what is on fold away, which on a
+// tablet's GPU is most of the shader's cost even when branches are not taken.
+// Every bit set, the pipelines used until those are built: the switches are
+// read from debug.y. The two agree whenever a built one is drawn with, as
+// litBits and debug.y both come from the same switches through lampBit.
 override FEATURES: u32 = 0xffffffffu;
-fn has(bit: u32) -> bool { return (FEATURES & bit) != 0u && (u32(u.debug.y) & bit) != 0u; }
+fn has(bit: u32) -> bool {
+	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
+	return (FEATURES & bit) != 0u;
+}
 // The material textures, a layer each, tinted by the part's Color.
 @group(0) @binding(1) var looks: texture_2d_array<f32>;
 @group(0) @binding(2) var lookSampler: sampler;
@@ -1588,11 +1597,13 @@ fn surface(i: VOut) -> vec4f {
 	// The pattern only where something reads it: its x and y for grain, its z
 	// for CrackedLava's light. Left out of a place with neither.
 	var pat = vec3f(1.0, 1.0, 0.0);
-	if (has(${FEATURE_BIT.grain}u) || has(${FEATURE_BIT.lava}u)) {
+	// A loaded texture takes the pattern's place whole, below: none worked out for it.
+	let textured = layer >= 0 && has(${FEATURE_BIT.textures}u);
+	if ((has(${FEATURE_BIT.grain}u) || has(${FEATURE_BIT.lava}u)) && !textured) {
 		pat = pattern(u32(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain}u)) { pat = vec3f(1.0, 1.0, pat.z); }
 	}
-	if (layer >= 0 && has(${FEATURE_BIT.textures}u)) {
+	if (textured) {
 		pat = vec3f(mix(1.0, look.r * 2.0, tex.y), 1.0, tex.z * look.g);
 	}
 	albedo = albedo * pat.x;
@@ -1785,17 +1796,22 @@ fn glowSeen(i: VOut) -> vec4f {
 @fragment fn fsNothing() -> @location(0) vec4f { return vec4f(0.0); }
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
-	// The near sky maps' box edge, for the Shadow maps view: found before any
-	// branch, as a derivative must be.
-	let edge = nearEdge(i.world);
-	let wide = fwidth(edge);
 	// The heatmaps: a share in red, added up and coloured by the composite.
 	if (u.debug.x > 4.5) { return vec4f(heat(i), 0.0, 0.0, 1.0); }
 	let s = surface(i);
 	let shade = u.mats[(i.look & 255u) * 3u + 1u].y;
 	let neon = shade > 0.5 && shade < 1.5;
-	let shown = select(display(s.rgb), pow(min(s.rgb, vec3f(1.0)), vec3f(1.0 / 2.2)), neon);
-	if (u.debug.w > 2.5) { return vec4f(sunMapTint(shown, i.world, edge, wide), s.a); }
+	// One curve or the other: a select works out both.
+	var shown: vec3f;
+	if (neon) { shown = pow(min(s.rgb, vec3f(1.0)), vec3f(1.0 / 2.2)); }
+	else { shown = display(s.rgb); }
+	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
+	// test reads a uniform, so the derivative is taken in uniform control flow.
+	if (u.debug.w > 2.5) {
+		let edge = nearEdge(i.world);
+		let wide = fwidth(edge);
+		return vec4f(sunMapTint(shown, i.world, edge, wide), s.a);
+	}
 	return vec4f(shown, s.a);
 }
 // Wireframe only: each part's edges, in its own colour lifted toward white.
@@ -1945,7 +1961,10 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 	var sunK = 0.0;
 	if (ndl > 0.0) { sunK = sunSees(i.world, n); }
 	var lamps = vec3f(0.0);
-	if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = partLights(i.world, n, n, 1.0).diffuse; }
+	// From the light grid where the parts read it, so an image is lit as the
+	// face under it; every light worked out here only where they are too.
+	if (gridRead()) { lamps = gridLamps(i.world, n, n, 1.0).diffuse; }
+	else if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = partLights(i.world, n, n, 1.0).diffuse; }
 	let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 	var c = albedo * (fill + u.sunColour.rgb * ndl * sunK + lamps);
 	if (has(${FEATURE_BIT.unlit}u)) { c = albedo; }

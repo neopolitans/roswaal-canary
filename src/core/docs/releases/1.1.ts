@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.172",
+		date: "2026-12-01",
+		headline: "WebGPU does less for Decals, Textures and Glass, and for each light grid read.",
+		changed: [
+			"**WebGPU draws Decals, Textures and Glass with less shader work, and reads the light grid with less arithmetic.** The picture is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.171",
 		date: "2026-12-01",
 		headline: "Light highlights fitted to Studio: fainter on Plastic, much brighter on Metal.",

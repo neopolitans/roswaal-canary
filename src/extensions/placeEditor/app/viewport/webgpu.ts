@@ -465,7 +465,7 @@ const LIT_SOFT = 1 << 29;
 const LIT_ASK = 1 << 30;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
-type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps";
+type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
 /** Where the material table starts in the frame's uniforms, in bytes: after `U`'s two matrices and fifteen vec4s. */
 const UNIFORM_MATERIALS = 368;
 /**
@@ -928,12 +928,16 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		textureSampleLevel(gridB, gridSampler, uv, y.hi, 0.0),
 		y.t,
 	);
-	// The weighted source, each cell's from its own middle: near enough from p's.
-	let source = p + g.w * b.xyz / a.a;
-	let to = source - p;
-	let l = to / max(length(to), 1e-3);
+	// The weighted source, each cell's from its own middle: near enough from
+	// p's. Its way from p is the offset alone (p + o - p), not worked out
+	// through the source; the same length floor as before (0.001).
+	let to = b.xyz * (g.w / a.a);
+	let l = to * inverseSqrt(max(dot(to, to), 1e-6));
 	let lit = a.rgb * max(dot(n, l), 0.0);
-	let shine = pow(max(dot(n, normalize(l + v)), 0.0), gloss);
+	// The highlight only where Light highlights is on: in a pipeline built
+	// for the switches, its pow is then left out.
+	var shine = 0.0;
+	if (has(${FEATURE_BIT.lightHighlights}u)) { shine = pow(max(dot(n, normalize(l + v)), 0.0), gloss); }
 	return Lamps(lit * 1.25, lit * shine * 1.25);
 }
 // The finest cascade p is a cell inside, eased into the next over two
@@ -2832,6 +2836,7 @@ export class WebGpuView implements ViewRenderer {
 			blended: this.blended,
 			glassBlended: this.glassBlended,
 			lamps: this.lampsPipe,
+			image: this.imagePipeline,
 		};
 		const built = this.litBuilt.get(bits);
 		if (built) return built;
@@ -3207,40 +3212,46 @@ export class WebGpuView implements ViewRenderer {
 			addressModeU: "repeat",
 			addressModeV: "repeat",
 		});
-		this.pipeline((p) => (this.imagePipeline = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
-			vertex: {
-				module,
-				entryPoint: "vsImage",
-				buffers: [
-					{
-						arrayStride: IMAGE_VERTEX * 4,
-						attributes: [
-							{ shaderLocation: 0, offset: 0, format: "float32x3" },
-							{ shaderLocation: 1, offset: 12, format: "float32x3" },
-							{ shaderLocation: 2, offset: 24, format: "float32x2" },
-							{ shaderLocation: 3, offset: 32, format: "float32x4" },
-						],
-					},
-				],
-			},
-			fragment: {
-				module,
-				entryPoint: "fsImage",
-				targets: [
-					{
-						format: this.format,
-						blend: {
-							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+		// Built for the switches too (litFor): it reads the light grid and the
+		// sun's maps as the parts do, and with every switch's code in it a
+		// Decal's pixel cost as much as the parts' generic pipeline.
+		this.pipeline(
+			(p) => (this.imagePipeline = p),
+			this.lit("image", {
+				layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
+				vertex: {
+					module,
+					entryPoint: "vsImage",
+					buffers: [
+						{
+							arrayStride: IMAGE_VERTEX * 4,
+							attributes: [
+								{ shaderLocation: 0, offset: 0, format: "float32x3" },
+								{ shaderLocation: 1, offset: 12, format: "float32x3" },
+								{ shaderLocation: 2, offset: 24, format: "float32x2" },
+								{ shaderLocation: 3, offset: 32, format: "float32x4" },
+							],
 						},
-					},
-				],
-			},
-			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
-			multisample: { count: this.samples },
-		});
+					],
+				},
+				fragment: {
+					module,
+					entryPoint: "fsImage",
+					targets: [
+						{
+							format: this.format,
+							blend: {
+								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+							},
+						},
+					],
+				},
+				primitive: { topology: "triangle-list", cullMode: "back" },
+				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
+				multisample: { count: this.samples },
+			}),
+		);
 		this.pipeline((p) => (this.imageDepth = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
 			vertex: {
@@ -3320,10 +3331,16 @@ export class WebGpuView implements ViewRenderer {
 			imageGroup: (asset) => this.imageGroups.get(asset)?.group,
 		});
 		// See-through Glass: the nearest's depth, then its colour blended at that depth.
+		// Depth alone: the lit shader here worked out every Glass pixel's colour
+		// for a target that keeps none of it, with every switch's code.
 		this.pipeline((p) => (this.glassDepth = p), {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vs", buffers },
-			fragment: { module, entryPoint: "fs", targets: [{ format: this.format, writeMask: 0 }] },
+			fragment: {
+				module,
+				entryPoint: "fsNothing",
+				targets: [{ format: this.format, writeMask: 0 }],
+			},
 			primitive: { topology: "triangle-list", cullMode: "back" },
 			depthStencil: depth,
 			multisample: { count: this.samples },
@@ -4925,8 +4942,8 @@ fn at(c: vec2i) -> u32 {
 			// behind them, stays under them. Drawn after them all, an image on
 			// a see-through part showed through every see-through part nearer.
 			if (images) {
-				this.drawImages(pass, "solid", camera.eye);
-				this.drawImages(pass, "seeThrough", camera.eye);
+				this.drawImages(pass, "solid", camera.eye, lit.image);
+				this.drawImages(pass, "seeThrough", camera.eye, lit.image);
 			}
 			if (show.seeThrough && heat) {
 				// Each see-through layer adds its own share, Glass's included.

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.98.2",
+	version: "0.98.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.98.3",
+			roswaal: "1.1.0-canary.172",
+			date: "2026-12-01",
+			text: "WebGPU: Decals and Textures draw with a pipeline built for the switches (LitKind image, through litFor), not the one with every switch's code; Glass's depth pass runs fsNothing, not the lit shader into a target that keeps nothing; the light grid's read takes its source's way from the offset alone and works out its highlight only where Light highlights is on. Benchmark stations pixel-identical.",
+		},
 		{
 			version: "0.98.2",
 			roswaal: "1.1.0-canary.171",

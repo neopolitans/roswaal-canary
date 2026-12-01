@@ -6067,9 +6067,10 @@ void main() {
 			this.hl !== null && !heat && !wire && featureOn(this.render.features, "highlightObjects");
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted;
 		// A BloomEffect blooms the whole picture, Neon or not: see FS_BRIGHT.
-		const bloom = postOn && !!this.lighting?.post.bloom && show.glow && !heat && !wire && !tinted;
+		// The Bloom switch alone, not Neon glow's or CrackedLava's too: see WebGpuView.draw.
+		const bloom = postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
 		this.bloomAll = bloom;
-		const glowing = (this.glowing || bloom) && show.glow && !heat && !wire && !tinted;
+		const glowing = ((this.glowing && show.glow) || bloom) && !heat && !wire && !tinted;
 		const partsMoved = this.skyDirty;
 		const clock = this.clock;
 		clock?.start();

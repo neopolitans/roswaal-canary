@@ -4793,11 +4793,13 @@ fn at(c: vec2i) -> u32 {
 			!this.probe;
 		const screen = aaOn ? viewOf(this.aaColour!) : final;
 		// A BloomEffect blooms the whole picture, Neon or not: see fsBright.
-		const bloom = postOn && !!this.lighting?.post.bloom && show.glow && !heat && !wire && !tinted;
+		// The Bloom switch alone: it was also gated on Neon glow or CrackedLava
+		// being on, so CrackedLava's switch turned the place's bloom of bright
+		// Neon on and off, and Bloom's did nothing with both off.
+		const bloom = postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
 		const glowing =
-			(this.glowing || bloom) &&
+			((this.glowing && show.glow) || bloom) &&
 			!!this.glow &&
-			show.glow &&
 			!heat &&
 			!wire &&
 			!tinted &&

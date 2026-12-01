@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.170",
+		date: "2026-12-01",
+		headline: "Bloom follows its own switch.",
+		fixed: [
+			"**The Bloom switch turns the place's BloomEffect on and off by itself.** It ran only while Neon glow or CrackedLava was on, so CrackedLava's switch made bright Neon bloom.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.169",
 		date: "2026-12-01",
 		headline:

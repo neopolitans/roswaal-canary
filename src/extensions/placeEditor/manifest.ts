@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.98.0",
+	version: "0.98.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.98.1",
+			roswaal: "1.1.0-canary.170",
+			date: "2026-12-01",
+			text: "The place's BloomEffect follows the Bloom switch alone, in both renderers: it was gated on Neon glow or CrackedLava being on too (show.glow), so CrackedLava's switch turned the bloom of bright Neon on and off, and Bloom's did nothing with both off.",
+		},
 		{
 			version: "0.98.0",
 			roswaal: "1.1.0-canary.169",

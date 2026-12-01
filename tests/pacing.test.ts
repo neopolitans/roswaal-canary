@@ -129,6 +129,65 @@ describe("Steady", () => {
 	});
 });
 
+describe("Steady's steps", () => {
+	/** The display offering every refresh for `n` of them, a frame drawn at each it allows. */
+	function refreshes(steady: SteadyVsync, n: number, start: number, workTimed = true): number {
+		let t = start;
+		for (let i = 0; i < n; i++) {
+			t += HZ60;
+			steady.offered(t);
+			if (steady.allows(t)) steady.drawn(t, workTimed);
+		}
+		return t;
+	}
+
+	it("draws every second refresh once the GPU's frames do not fit one, though few miss a turn", () => {
+		const steady = new SteadyVsync();
+		const t = refreshes(steady, 60, 0);
+		// 19.6 ms of work against 16.7 ms refreshes: one frame in six misses, too few to count.
+		for (let i = 0; i < 60; i++) steady.worked(19.6, t);
+		expect(steady.divisor).toBe(2);
+		expect(steady.halved).toBe(true);
+	});
+
+	it("goes to every third refresh where a frame does not fit two, and back a step at a time", () => {
+		const steady = new SteadyVsync();
+		let t = refreshes(steady, 60, 0);
+		for (let i = 0; i < 60; i++) steady.worked(20, t);
+		expect(steady.divisor).toBe(2);
+		for (let i = 0; i < 60; i++) steady.worked(36, t);
+		expect(steady.divisor).toBe(3);
+		// Every third refresh drawn.
+		let drawn = 0;
+		for (let k = 0; k < 90; k++) {
+			t += HZ60;
+			steady.offered(t);
+			if (steady.allows(t)) drawn++;
+		}
+		expect(drawn).toBe(30);
+		// Never slower than every third.
+		for (let i = 0; i < 60; i++) steady.worked(80, t);
+		expect(steady.divisor).toBe(3);
+		// Fits two refreshes with room: one step faster, not straight to full.
+		for (let i = 0; i < 60; i++) steady.worked(20, t);
+		expect(steady.divisor).toBe(2);
+		for (let i = 0; i < 60; i++) steady.worked(9, t);
+		expect(steady.divisor).toBe(1);
+	});
+
+	it("measures the refresh from the frames the display offers, not those drawn", () => {
+		const steady = new SteadyVsync();
+		let t = 0;
+		// Every refresh offered, a frame drawn at every second one.
+		for (let i = 0; i < 120; i++) {
+			t += HZ60;
+			steady.offered(t);
+			if (i % 2) steady.drawn(t, true);
+		}
+		expect(steady.refresh()).toBeCloseTo(HZ60, 3);
+	});
+});
+
 describe("the GPU's queue", () => {
 	const view = {};
 	const later = () => {

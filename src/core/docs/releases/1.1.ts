@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.178",
+		date: "2026-12-01",
+		headline: "Steady steps down to a half or a third of the display's rate, and sooner.",
+		changed: [
+			"**Steady goes to a third of the display's rate where half is still too fast**, and steps back up a step at a time.",
+			"**Steady halves as soon as the GPU's frames do not fit a refresh**: frames a little over one refresh missed too few to make it halve, and stuttered.",
+		],
+		fixed: [
+			"**Steady's halved rate no longer lets a frame through a refresh early** every couple of seconds.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.177",
 		date: "2026-12-01",
 		headline: "The light object grid is read with half the samples.",

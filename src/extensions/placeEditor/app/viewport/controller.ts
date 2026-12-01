@@ -3425,8 +3425,8 @@ export class ViewportController {
 		const budget =
 			typeof rate === "number"
 				? Math.max(refresh, 1000 / rate)
-				: rate === "steady" && this.steady.halved
-					? refresh * 2
+				: rate === "steady"
+					? refresh * this.steady.divisor
 					: refresh;
 		const optimizing = this.options.dynamicOptimization === true;
 		if (optimizing && this.savings.frame(now, ms, budget, timed, this.dynamic.step === 0)) {
@@ -3486,6 +3486,8 @@ export class ViewportController {
 			}
 			// Capped, or Steady halved: not yet this frame's turn, so the next one is asked again.
 			const rate = this.options.frameRate;
+			// Steady measures the display's refresh from every frame it offers.
+			if (rate === "steady") this.steady.offered(now);
 			if (
 				(typeof rate === "number" && !this.cap.allows(now, rate)) ||
 				(rate === "steady" && !this.steady.allows(now))
@@ -3543,7 +3545,7 @@ export class ViewportController {
 				const steady = this.steady;
 				void this.view.settled().then(() => {
 					const ms = performance.now() - started;
-					if (rate === "steady") steady.worked(ms);
+					if (rate === "steady") steady.worked(ms, now);
 					if (dynamic && moving) this.dynamicFrame(now, ms, true);
 					if (depthPath) {
 						this.depth.record(depthPath, ms);

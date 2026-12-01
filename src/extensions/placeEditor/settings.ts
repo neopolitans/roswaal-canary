@@ -276,7 +276,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Frame rate",
 				help: "The most frames a second while the view moves.",
 				detail:
-					"VSync matches the display. Steady is VSync at half the display's rate while frames cannot keep up, smooth where VSync stutters. 24 to 240 cap it; on a 60 Hz display, 24 alternates two and three refreshes; on a 120 Hz one, 40 is every third. Unlimited draws as fast as it can, which a variable-refresh display can follow. The view is drawn only when something changes.",
+					"VSync matches the display. Steady is VSync at half or a third of the display's rate while frames cannot keep up, smooth where VSync stutters. 24 to 240 cap it; on a 60 Hz display, 24 alternates two and three refreshes; on a 120 Hz one, 40 is every third. Unlimited draws as fast as it can, which a variable-refresh display can follow. The view is drawn only when something changes.",
 				type: "choice",
 				default: "vsync",
 				choices: VIEWPORT_FRAME_RATES,

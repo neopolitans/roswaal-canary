@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.99.3",
+	version: "0.100.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.100.0",
+			roswaal: "1.1.0-canary.178",
+			date: "2026-12-01",
+			text: "Steady draws at every refresh, every second or every third (SteadyVsync.divisor): a step slower once a quarter of frames miss their turn, or with WebGPU once the GPU's typical frame (75th percentile of 60) passes 0.95 of the rate's time; a step faster once it fits the faster rate in 0.7. It measures the display's refresh from every frame offered (offered), not from frames drawn, and counts them for its turns, where a timed rate a little over the turn's drifted a frame early every couple of seconds.",
+		},
 		{
 			version: "0.99.3",
 			roswaal: "1.1.0-canary.177",

@@ -64,18 +64,38 @@ export class RefreshMeter {
 const WINDOW = 30;
 /** Of WINDOW, how many missing a refresh halve the rate. */
 const MISSES_TO_HALVE = 8;
-/** Frame work, as a share of a refresh, under which full rate is tried again. */
+/** Frame work, as a share of the next faster rate's time, under which that rate is tried again. */
 const ROOM = 0.7;
+/** Frame work, as a share of the rate's own time, over which the next slower rate is taken. */
+const FULL = 0.95;
+/** The slowest Steady goes: every third refresh (20 Hz at 60). */
+const MOST_DIVISOR = 3;
 /** Frames of work timed while halved before full rate is tried again on them. */
 const WORK_SAMPLES = 60;
 /** Without the GPU's times: the first wait before full rate is tried again, in ms, doubling each time it fails. */
 const RETRY_MS = 5000;
 const RETRY_MOST_MS = 60_000;
 
-/** Steady: whether it is halved now, and why it would change. */
+/**
+ * Steady: VSync at every refresh, every second or every third, whichever
+ * the frames keep up with, and why it would change. A step slower once a
+ * quarter of frames miss their turn, or, with the GPU's times, once its
+ * typical frame does not fit the rate (frames of 17 to 21 ms on a 60 Hz
+ * display missed too few turns to step, and stuttered); a step faster once
+ * the GPU's frames fit the faster rate with room.
+ */
 export class SteadyVsync {
 	/** Recent gaps between frames drawn one after the other, for the display's refresh. */
 	private gaps: number[] = [];
+	/**
+	 * Recent gaps between the display's frames as offered (see offered): its
+	 * refresh, whatever was drawn. Measured from frames drawn, a view drawn
+	 * every second refresh read its refresh as twice it.
+	 */
+	private ticks: number[] = [];
+	private lastTick = Number.NEGATIVE_INFINITY;
+	/** The display's frames offered since one was drawn, for every second or third. */
+	private since = 0;
 	/** The last frames' gaps since the rate last changed: missed a refresh or not. */
 	private recent: boolean[] = [];
 	private work: number[] = [];
@@ -83,23 +103,53 @@ export class SteadyVsync {
 	private halvedAt = Number.NEGATIVE_INFINITY;
 	private retry = RETRY_MS;
 	private readonly cap = new FrameCap();
-	halved = false;
+	/** Every how many refreshes a frame is drawn: 1, 2 or 3. */
+	divisor = 1;
 
-	/** The display's refresh, in ms: the shortest gaps frames are drawn at. 60 Hz until seen. */
+	/** Whether it draws less often than every refresh. */
+	get halved(): boolean {
+		return this.divisor > 1;
+	}
+
+	/** The display's refresh, in ms: the shortest gaps it offers frames at. 60 Hz until seen. */
 	refresh(): number {
-		if (this.gaps.length < 10) return 1000 / 60;
-		const sorted = [...this.gaps].sort((a, b) => a - b);
+		const seen = this.ticks.length >= 10 ? this.ticks : this.gaps;
+		if (seen.length < 10) return 1000 / 60;
+		const sorted = [...seen].sort((a, b) => a - b);
 		return sorted[Math.floor(sorted.length * 0.1)];
 	}
 
 	/**
 	 * Whether a frame may be drawn at `now` (a refresh): every one at full
-	 * rate, every other one while halved. Counted as drawn if so.
+	 * rate, every second or third one at a slower. Counted as drawn if so.
 	 */
+	/** The display offered a frame at `now` (each of its callbacks, drawn or not): its refresh. */
+	offered(now: number): void {
+		const tick = now - this.lastTick;
+		this.lastTick = now;
+		this.since++;
+		if (tick > 0 && tick < 100) {
+			this.ticks.push(tick);
+			if (this.ticks.length > 120) this.ticks.shift();
+		}
+	}
+
 	allows(now: number): boolean {
-		if (!this.halved) return true;
-		// Half the refresh, less a little, so every second refresh is the turn.
-		return this.cap.allows(now, 1000 / (this.refresh() * 2) + 0.5);
+		if (this.divisor === 1) {
+			this.since = 0;
+			return true;
+		}
+		// The display's frames counted where it says each (offered): exactly
+		// every second or third. Timed, a rate a little over the turn's (to
+		// take a refresh that came early) drifted ahead, and every so often a
+		// frame came a refresh early.
+		if (this.lastTick === now) {
+			if (this.since < this.divisor) return false;
+			this.since = 0;
+			return true;
+		}
+		// The rate's turn, less a little, so every second (third) refresh is it.
+		return this.cap.allows(now, 1000 / (this.refresh() * this.divisor) + 0.5);
 	}
 
 	/**
@@ -111,48 +161,55 @@ export class SteadyVsync {
 		const gap = now - this.last;
 		this.last = now;
 		const refresh = this.refresh();
-		if (gap <= 0 || gap > refresh * 4) return;
-		if (!this.halved) {
+		const turn = refresh * this.divisor;
+		if (gap <= 0 || gap > turn * 4) return;
+		if (this.divisor === 1) {
 			this.gaps.push(gap);
 			if (this.gaps.length > 120) this.gaps.shift();
-			this.recent.push(gap > refresh * 1.5);
-			if (this.recent.length > WINDOW) this.recent.shift();
-			if (this.recent.filter(Boolean).length >= MISSES_TO_HALVE) {
-				this.halve(now);
-				return;
-			}
-			// A full window kept up: a later halving starts its retries short again.
-			if (this.recent.length === WINDOW && !this.recent.some(Boolean)) this.retry = RETRY_MS;
+		}
+		// Missed its turn: drawn a refresh or more after it.
+		this.recent.push(gap > turn + refresh * 0.5);
+		if (this.recent.length > WINDOW) this.recent.shift();
+		if (this.divisor < MOST_DIVISOR && this.recent.filter(Boolean).length >= MISSES_TO_HALVE) {
+			this.slower(now);
 			return;
 		}
-		// Halved, without the GPU's times: full rate again after a wait, which
-		// doubles each time it is halved again soon after.
-		if (!workTimed && now - this.halvedAt > this.retry) this.full();
+		// A full window kept up at full rate: a later step starts its retries short again.
+		if (this.divisor === 1 && this.recent.length === WINDOW && !this.recent.some(Boolean))
+			this.retry = RETRY_MS;
+		// Slower, without the GPU's times: a step faster after a wait, which
+		// doubles each time it steps slower again soon after.
+		if (this.divisor > 1 && !workTimed && now - this.halvedAt > this.retry) this.faster();
 	}
 
-	/** The GPU's time for a frame, from its start to the queue saying it is done (WebGPU). */
-	worked(ms: number): void {
-		if (!this.halved) return;
+	/**
+	 * The GPU's time for a frame, from its start to the queue saying it is
+	 * done (WebGPU): a step slower where the typical frame does not fit this
+	 * rate's turn, a step faster where it fits the faster rate's with room.
+	 */
+	worked(ms: number, now = 0): void {
 		this.work.push(ms);
 		if (this.work.length < WORK_SAMPLES) return;
 		const sorted = [...this.work].sort((a, b) => a - b);
 		const typical = sorted[Math.floor(sorted.length * 0.75)];
 		this.work = [];
-		if (typical < this.refresh() * ROOM) this.full();
+		const refresh = this.refresh();
+		if (this.divisor < MOST_DIVISOR && typical > refresh * this.divisor * FULL) this.slower(now);
+		else if (this.divisor > 1 && typical < refresh * (this.divisor - 1) * ROOM) this.faster();
 	}
 
-	private halve(now: number): void {
-		// Halved again soon after a retry: wait longer before the next.
+	private slower(now: number): void {
+		// Slower again soon after a retry: wait longer before the next.
 		if (now - this.halvedAt < this.retry + 3000)
 			this.retry = Math.min(RETRY_MOST_MS, this.retry * 2);
-		this.halved = true;
+		this.divisor = Math.min(MOST_DIVISOR, this.divisor + 1);
 		this.halvedAt = now;
 		this.recent = [];
 		this.work = [];
 	}
 
-	private full(): void {
-		this.halved = false;
+	private faster(): void {
+		this.divisor = Math.max(1, this.divisor - 1);
 		this.recent = [];
 		this.work = [];
 	}

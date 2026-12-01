@@ -248,6 +248,8 @@ export interface ViewRenderer {
 	animates(): boolean;
 	/** Gives the GPU back: a browser keeps only so many contexts. */
 	destroy(): void;
+	/** After destroy: settles once the GPU has let go of it (WebGPU's device lost). */
+	gone?(): Promise<unknown>;
 }
 
 /** A Decal or Texture vertex: position, normal, image position, then tint and alpha. */

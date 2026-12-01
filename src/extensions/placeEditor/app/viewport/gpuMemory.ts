@@ -123,6 +123,21 @@ export class GpuMemory {
 		this.take(was);
 	}
 
+	/**
+	 * Every WebGPU texture and buffer still held, destroyed. Safari frees a
+	 * destroyed device's memory only when the device is collected, which a
+	 * profile's ten rebuilds outran; each destroyed alone is freed at once.
+	 */
+	destroyAll(): void {
+		for (const thing of [...this.held.keys()]) {
+			try {
+				(thing as { destroy?: () => void }).destroy?.();
+			} catch {
+				// Its device already gone.
+			}
+		}
+	}
+
 	use(canvas?: number): MemoryUse {
 		const kinds = [...this.totals]
 			.filter(([, t]) => t.bytes > 0)

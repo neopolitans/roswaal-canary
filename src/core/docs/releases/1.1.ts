@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.164",
+		date: "2026-12-01",
+		headline: "A profile gives back each view's GPU memory as it builds the next.",
+		fixed: [
+			"**WebGPU gives back every texture and buffer when its view is built again**, and waits for the old one to go before making the next: a second profile in a row could still close an iPad's page for its memory.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.163",
 		date: "2026-12-01",
 		headline: "The light object grid is read with half the texture fetches.",

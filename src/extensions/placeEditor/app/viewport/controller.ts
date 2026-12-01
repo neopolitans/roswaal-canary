@@ -2229,8 +2229,18 @@ export class ViewportController {
 
 	/** The view made again: another renderer, or another number of samples a pixel. */
 	private async restartView(): Promise<void> {
-		this.view?.destroy();
+		const old = this.view;
+		old?.destroy();
 		this.view = null;
+		// The old device let go before the next is asked for, so the two are
+		// never held at once (a profile builds the view about ten times, and an
+		// iPad's page was closed for its memory); a second at most.
+		// Held as starting meanwhile, so nothing else starts one.
+		if (old?.gone) {
+			this.starting = true;
+			await Promise.race([old.gone(), new Promise((r) => setTimeout(r, 1000))]).catch(() => {});
+			this.starting = false;
+		}
 		this.canvas?.remove();
 		this.pivotMark?.remove();
 		this.pivotMark = null;

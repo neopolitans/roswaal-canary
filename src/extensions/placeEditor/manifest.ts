@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.96.1",
+	version: "0.96.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.96.2",
+			roswaal: "1.1.0-canary.164",
+			date: "2026-12-01",
+			text: "WebGPU's destroy() destroys every texture and buffer the view still holds (GpuMemory.destroyAll, from trackWebGpu's count) and its timestamp query set before the device; a view made again waits for the old device's lost promise, a second at most. Safari freed a destroyed device's memory only once it was collected, and a profile's ten or so rebuilds outran that.",
+		},
 		{
 			version: "0.96.1",
 			roswaal: "1.1.0-canary.163",

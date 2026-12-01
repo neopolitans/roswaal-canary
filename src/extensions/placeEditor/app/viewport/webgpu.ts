@@ -8167,7 +8167,15 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		} catch {
 			// Never configured, or its device already gone.
 		}
+		// Every texture and buffer it made, each given back now: see destroyAll.
+		this.memory.destroyAll();
+		this.timing?.set.destroy();
 		this.device?.destroy();
+	}
+
+	/** Settles once the device is destroyed and let go; at once where it never started. */
+	gone(): Promise<unknown> {
+		return this.device?.lost ?? Promise.resolve();
 	}
 
 	/** Gone: a switch whose pipelines compile after leaves it alone. */

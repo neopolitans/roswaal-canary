@@ -93,6 +93,23 @@ describe("counting a WebGPU device", () => {
 		expect(memory.use().kinds.find((k) => k.kind === "frame")).toBeUndefined();
 		expect(memory.use(1000).total).toBe(16 * MB + 3 * MB + 256 + 1000);
 	});
+
+	it("destroys everything still held, once each, for a view going away", () => {
+		const memory = new GpuMemory();
+		let destroyed = 0;
+		const device = {
+			createTexture: () => ({ destroy: () => destroyed++ }),
+			createBuffer: () => ({ destroy: () => destroyed++ }),
+		} as unknown as GPUDevice;
+		trackWebGpu(device, memory);
+		const early = device.createTexture({ size: [64, 64], format: "rgba8unorm", usage: 0x10 });
+		device.createTexture({ size: [64, 64], format: "rgba8unorm", usage: 0x10 });
+		device.createBuffer({ size: 256, usage: 0x40 });
+		early.destroy();
+		memory.destroyAll();
+		expect(destroyed).toBe(3);
+		expect(memory.use().total).toBe(0);
+	});
 });
 
 describe("counting a WebGL2 context", () => {

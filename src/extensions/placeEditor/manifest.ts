@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.96.2",
+	version: "0.96.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.96.3",
+			roswaal: "1.1.0-canary.165",
+			date: "2026-12-01",
+			text: "A profile keeps a trail as it goes (ProfileTrail in localStorage: each phase, and within a rebuild the view destroyed, the old device gone, the view started, assets in, pipelines ready, with the view's GPU memory estimate), cleared when it ends; a page closed mid-profile shows on its next load where it stopped, with Download its steps and Dismiss in the Profile tab.",
+		},
 		{
 			version: "0.96.2",
 			roswaal: "1.1.0-canary.164",

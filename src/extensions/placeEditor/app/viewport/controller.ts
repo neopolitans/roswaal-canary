@@ -81,7 +81,9 @@ import {
 	type LevelRow,
 	type MovingRow,
 	type ProfileResult,
+	type ProfileTrail,
 	poseText,
+	readTrail,
 	type ShownWork,
 	type StageFrame,
 	type StageSink,
@@ -93,6 +95,8 @@ import {
 	stagesTotal,
 	steady,
 	type Timed,
+	TRAIL_KEY,
+	trailStep,
 } from "./profile.js";
 import {
 	AutoQuality,
@@ -295,6 +299,8 @@ export interface ViewportState {
 	profile: ProfileResult | null;
 	/** The file `profile` was opened from; null for one taken here. */
 	profileFile: string | null;
+	/** A profile the page was closed in the middle of, from its trail: see ProfileTrail. */
+	stoppedProfile: ProfileTrail | null;
 	/** Which gizmos are drawn over the view: see `visualGizmos.ts`. The view's alone, for this session. */
 	gizmos: GizmoSettings;
 	/** The meshes costing the most triangles, and drawn most often: null until meshes are drawn. */
@@ -522,6 +528,15 @@ export function stagesOnly(view: Pick<ViewRenderer, "deviceFacts">): StageSink |
 	return view.deviceFacts().timers ? () => {} : null;
 }
 
+/** A trail a profile left, unfinished, before this page load; null where storage says nothing. */
+function keptTrail(): ProfileTrail | null {
+	try {
+		return readTrail(localStorage.getItem(TRAIL_KEY));
+	} catch {
+		return null;
+	}
+}
+
 /** How long a profile waits for a view's shaders before it goes on: see viewSettledWithin. */
 const SETTLE_LIMIT_MS = 45_000;
 
@@ -544,6 +559,7 @@ export class ViewportController {
 		profiling: null,
 		profile: null,
 		profileFile: null,
+		stoppedProfile: keptTrail(),
 		gizmos: DEFAULT_GIZMOS,
 		heaviest: null,
 		assets: null,
@@ -2230,6 +2246,8 @@ export class ViewportController {
 	/** The view made again: another renderer, or another number of samples a pixel. */
 	private async restartView(): Promise<void> {
 		const old = this.view;
+		const step = this.trailAt.step;
+		this.trailNote(step, undefined, undefined, "view destroyed");
 		old?.destroy();
 		this.view = null;
 		// The old device let go before the next is asked for, so the two are
@@ -2245,7 +2263,10 @@ export class ViewportController {
 		this.pivotMark?.remove();
 		this.pivotMark = null;
 		this.canvas = null;
+		if (this.trail) this.trail = { ...this.trail, views: this.trail.views + 1 };
+		this.trailNote(step, undefined, undefined, "old device gone, new view starting");
 		await this.start();
+		this.trailNote(step, undefined, undefined, "view started, assets loading");
 	}
 
 	/**
@@ -2260,7 +2281,10 @@ export class ViewportController {
 			if (this.view && (a === null || assetsPending(a) <= 0)) break;
 			await new Promise((r) => setTimeout(r, 200));
 		}
-		return this.pipelinesWithin();
+		this.trailNote(this.trailAt.step, undefined, undefined, "assets in, pipelines building");
+		const ready = await this.pipelinesWithin();
+		this.trailNote(this.trailAt.step, undefined, undefined, "pipelines ready");
+		return ready;
 	}
 
 	/**
@@ -3790,8 +3814,12 @@ export class ViewportController {
 		const phase = (name: string) => {
 			noteErrors();
 			phaseNow = name;
+			this.trailNote(name, done, total);
 			this.set({ profiling: { phase: name, done: done++, of: total } });
 		};
+		this.trail = { started: takenAt, version: RELEASES[0]?.version ?? "", views: 0, steps: [] };
+		this.trailFrom = performance.now();
+		this.set({ stoppedProfile: null });
 		// What did not settle in time.
 		const stalls: string[] = [];
 		const settle = async () => {
@@ -4027,6 +4055,13 @@ export class ViewportController {
 				...(noteErrors(), gpuErrors.length > 0 ? { gpuErrors } : {}),
 			};
 		} finally {
+			// Finished, or stopped by an error the page lived through: no trail to keep.
+			this.trail = null;
+			try {
+				localStorage.removeItem(TRAIL_KEY);
+			} catch {
+				// Storage refused: nothing was kept either.
+			}
 			// The view as it is now: the antialiasing sweep builds it again.
 			this.view?.setProfiling(null);
 			this.view?.setProbe(null);
@@ -4041,6 +4076,52 @@ export class ViewportController {
 			this.set({ profiling: null, ...(result ? { profile: result, profileFile: null } : {}) });
 		}
 		return result;
+	}
+
+	/** The running profile's trail, kept as it goes: see ProfileTrail. */
+	private trail: ProfileTrail | null = null;
+	private trailFrom = 0;
+	/** The step the trail's last entry is in, and how far along: for the notes within it. */
+	private trailAt = { step: "", done: 0, of: 1 };
+
+	/**
+	 * A step into the running profile's trail, saved at once: `sub`, a note
+	 * within the step (the view built again, its assets in), after its name.
+	 */
+	private trailNote(
+		step: string,
+		done = this.trailAt.done,
+		of = this.trailAt.of,
+		sub?: string,
+	): void {
+		const trail = this.trail;
+		if (!trail) return;
+		if (!sub) this.trailAt = { step, done, of };
+		const bytes = this.view?.stats().memory?.total;
+		const mb = bytes === undefined ? null : Math.round(bytes / (1024 * 1024));
+		this.trail = trailStep(
+			trail,
+			sub ? `${step} › ${sub}` : step,
+			done,
+			of,
+			performance.now() - this.trailFrom,
+			mb,
+		);
+		try {
+			localStorage.setItem(TRAIL_KEY, JSON.stringify(this.trail));
+		} catch {
+			// Storage full or refused: the profile goes on without its trail.
+		}
+	}
+
+	/** Forgets the trail of a profile the page was closed in. */
+	dismissStoppedProfile(): void {
+		try {
+			localStorage.removeItem(TRAIL_KEY);
+		} catch {
+			// Nothing kept.
+		}
+		this.set({ stoppedProfile: null });
 	}
 
 	/** The Performance panel's frame-time graph: see `frameGraph.ts`. */

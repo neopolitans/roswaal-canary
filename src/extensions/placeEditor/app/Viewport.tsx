@@ -91,6 +91,7 @@ import {
 	levelSettings,
 	msText,
 	type ProfileResult,
+	type ProfileTrail,
 	parseCameraPose,
 	profileFileName,
 	profileJson,
@@ -101,6 +102,8 @@ import {
 	STAGE_HINTS,
 	STAGE_LABELS,
 	stepCosts,
+	trailLast,
+	trailText,
 } from "./viewport/profile.js";
 import { presetLevel, qualityLevel } from "./viewport/quality.js";
 import {
@@ -1535,6 +1538,7 @@ function ProfileSection({
 	profiling,
 	profile,
 	profileFile,
+	stopped,
 	pose,
 	setFields,
 }: {
@@ -1542,6 +1546,7 @@ function ProfileSection({
 	profiling: { phase: string; done: number; of: number } | null;
 	profile: ProfileResult | null;
 	profileFile: string | null;
+	stopped: ProfileTrail | null;
 	pose: CameraPose | null;
 	setFields: (f: PoseFields) => void;
 }) {
@@ -1607,6 +1612,35 @@ function ProfileSection({
 							: "About a minute, from the camera above. Keep the view still."}
 					</p>
 					{fileError && <p className="place-summary profile-error">{fileError}</p>}
+					{stopped && !profiling && (
+						<>
+							<p className="place-summary profile-error">
+								The last profile stopped at {trailLast(stopped)}: the page was closed during it.
+							</p>
+							<div className="profile-run">
+								<button
+									type="button"
+									className="tb"
+									onClick={() =>
+										void saveFile(
+											`roswaal-profile-stopped-${stopped.started.slice(0, 19).replace(/:/g, "-")}.txt`,
+											trailText(stopped),
+											"text/plain",
+										)
+									}
+								>
+									Download its steps
+								</button>
+								<button
+									type="button"
+									className="tb"
+									onClick={() => controller.dismissStoppedProfile()}
+								>
+									Dismiss
+								</button>
+							</div>
+						</>
+					)}
 					{profiling && (
 						<div className="profile-meter" aria-hidden="true">
 							<span style={{ width: `${(profiling.done / profiling.of) * 100}%` }} />
@@ -1993,7 +2027,7 @@ function readProfilerTab(): ProfilerTab {
 
 /** Profiler: the last frame, a profile taken from a camera given exactly, and the benchmark. */
 export function ProfilerPanel({ controller }: { controller: ViewportController }) {
-	const { profiling, profile, profileFile } = useViewport(controller);
+	const { profiling, profile, profileFile, stoppedProfile } = useViewport(controller);
 	const uid = useId();
 	const [tab, setTab] = useState<ProfilerTab>(readProfilerTab);
 	const [fields, setFieldsState] = useState<PoseFields>(
@@ -2063,6 +2097,7 @@ export function ProfilerPanel({ controller }: { controller: ViewportController }
 								profiling={profiling}
 								profile={profile}
 								profileFile={profileFile}
+								stopped={stoppedProfile}
 								pose={poseOf(fields)}
 								setFields={setFields}
 							/>

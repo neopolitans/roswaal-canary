@@ -961,3 +961,68 @@ export function readProfileFile(text: string): { result: ProfileResult } | { err
 	if (typeof whole.clock !== "number") whole.clock = Number.NaN;
 	return { result: whole };
 }
+
+/**
+ * A profile's trail: each step it reaches, saved as it goes, so a page that
+ * Safari closes mid-profile ("A problem repeatedly occurred") says on its
+ * next load where it stopped, and how much GPU memory the view held then.
+ */
+export interface ProfileTrail {
+	/** When the profile began (ISO). */
+	started: string;
+	/** Roswaal's version it ran on. */
+	version: string;
+	/** Views built since it began: the sweeps build the view again. */
+	views: number;
+	/** The steps reached, the last one last; at most TRAIL_STEPS. */
+	steps: { step: string; done: number; of: number; ms: number; mb: number | null }[];
+}
+
+/** Where the trail is kept between page loads. */
+export const TRAIL_KEY = "roswaal.profileTrail";
+/** The steps a trail keeps: the latest. */
+export const TRAIL_STEPS = 160;
+
+/** `trail` with `step` reached `ms` after it began, the view holding `mb` MB then. */
+export function trailStep(
+	trail: ProfileTrail,
+	step: string,
+	done: number,
+	of: number,
+	ms: number,
+	mb: number | null,
+): ProfileTrail {
+	const steps = [...trail.steps, { step, done, of, ms: Math.round(ms), mb }];
+	return { ...trail, steps: steps.slice(-TRAIL_STEPS) };
+}
+
+/** A kept trail read back; null for none or one not understood. */
+export function readTrail(text: string | null): ProfileTrail | null {
+	if (!text) return null;
+	try {
+		const t = JSON.parse(text) as ProfileTrail;
+		if (typeof t?.started !== "string" || !Array.isArray(t.steps) || t.steps.length === 0)
+			return null;
+		return t;
+	} catch {
+		return null;
+	}
+}
+
+/** The last step a trail reached, as the Profiler says it. */
+export function trailLast(trail: ProfileTrail): string {
+	const last = trail.steps[trail.steps.length - 1];
+	const mb = last.mb === null ? "" : `, ${last.mb} MB of GPU memory`;
+	return `${last.step} (${last.done} of ${last.of}, ${Math.round(last.ms / 1000)} s in${mb})`;
+}
+
+/** A trail as text to copy: its head, then each step with its time and memory. */
+export function trailText(trail: ProfileTrail): string {
+	return [
+		`Profile stopped: began ${trail.started} on ${trail.version}, ${trail.views} views built`,
+		...trail.steps.map(
+			(s) =>
+				`${(s.ms / 1000).toFixed(1)} s  ${s.done}/${s.of}  ${s.step}${s.mb === null ? "" : `  ${s.mb} MB`}`,
+		),
+	].join("\n");
+}

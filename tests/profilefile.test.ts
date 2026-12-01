@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
 	type CameraPose,
 	type ProfileResult,
+	type ProfileTrail,
 	parseCameraPose,
 	poseFromEyeAt,
 	poseText,
@@ -16,8 +17,13 @@ import {
 	profilePose,
 	profileReport,
 	readProfileFile,
+	readTrail,
 	STAGE_LABELS,
 	STAGES,
+	TRAIL_STEPS,
+	trailLast,
+	trailStep,
+	trailText,
 } from "../src/extensions/placeEditor/app/viewport/profile.js";
 
 const close = (a: CameraPose, b: CameraPose, digits = 1) => {
@@ -180,5 +186,40 @@ describe("results files", () => {
 		expect(readProfileFile('{"kind": "roswaal-profile", "result": {}}')).toEqual({
 			error: "The profile in it is not whole.",
 		});
+	});
+});
+
+describe("a profile's trail", () => {
+	const begun: ProfileTrail = {
+		started: "2026-12-01T19:00:00.000Z",
+		version: "1.1.0-canary.165",
+		views: 0,
+		steps: [],
+	};
+
+	it("keeps each step with its time and memory, and says where it stopped", () => {
+		let t = trailStep(begun, "On screen", 0, 70, 12.4, 180);
+		t = trailStep({ ...t, views: 3 }, "Antialiasing FXAA › view destroyed", 20, 70, 31_600, null);
+		expect(trailLast(t)).toBe("Antialiasing FXAA › view destroyed (20 of 70, 32 s in)");
+		expect(trailText(t).split("\n")).toEqual([
+			"Profile stopped: began 2026-12-01T19:00:00.000Z on 1.1.0-canary.165, 3 views built",
+			"0.0 s  0/70  On screen  180 MB",
+			"31.6 s  20/70  Antialiasing FXAA › view destroyed",
+		]);
+	});
+
+	it("keeps only the latest steps", () => {
+		let t = begun;
+		for (let i = 0; i < TRAIL_STEPS + 5; i++) t = trailStep(t, `Step ${i}`, i, 200, i, 1);
+		expect(t.steps.length).toBe(TRAIL_STEPS);
+		expect(t.steps[0].step).toBe("Step 5");
+	});
+
+	it("reads back a kept trail, and nothing from none or a broken one", () => {
+		const t = trailStep(begun, "Quality 7", 50, 70, 60_000, 220);
+		expect(readTrail(JSON.stringify(t))).toEqual(t);
+		expect(readTrail(null)).toBeNull();
+		expect(readTrail("{")).toBeNull();
+		expect(readTrail(JSON.stringify(begun))).toBeNull();
 	});
 });

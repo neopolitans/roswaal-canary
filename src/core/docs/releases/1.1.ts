@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.165",
+		date: "2026-12-01",
+		headline: "A profile the page was closed during says where it stopped.",
+		added: [
+			"**The Profiler says where the last profile stopped** when the page was closed during it, with each step it reached and the GPU memory then, to download.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.164",
 		date: "2026-12-01",
 		headline: "A profile gives back each view's GPU memory as it builds the next.",

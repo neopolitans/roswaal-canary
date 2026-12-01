@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.98.1",
+	version: "0.98.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.98.2",
+			roswaal: "1.1.0-canary.171",
+			date: "2026-12-01",
+			text: "Light objects' highlights per material (LIGHT_SHINE, the material block's 12th value), fitted to Studio's captures of plates under PointLights in Future lighting: Plastic 0.17 of its sun highlight's strength, Metal 14 with gloss six times its own (METAL_LIGHT_GLOSS) rather than twice, so it clips to white at its middle; SmoothPlastic and the rest as they were. Both renderers.",
+		},
 		{
 			version: "0.98.1",
 			roswaal: "1.1.0-canary.170",

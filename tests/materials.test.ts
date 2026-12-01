@@ -9,6 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ENGINE } from "../src/core/robloxEngine.js";
 import {
+	LIGHT_SHINE,
 	MATERIAL_PATTERN,
 	MATERIAL_ROW,
 	MATERIAL_TEXTURES,
@@ -38,6 +39,16 @@ describe("The material table", () => {
 		const names = MATERIAL_TEXTURES.map((t) => t.material);
 		expect(new Set(names).size).toBe(names.length);
 		for (const name of names) expect(rowOf(name), name).toBeGreaterThanOrEqual(0);
+	});
+
+	it("gives each material its light highlight as fitted to Studio, others as their sun's", () => {
+		const block = materialBlock();
+		expect(block[rowOf("SmoothPlastic") + 11]).toBe(1);
+		expect(block[rowOf("Plastic") + 11]).toBeCloseTo(LIGHT_SHINE.Plastic, 5);
+		expect(block[rowOf("Metal") + 11]).toBe(LIGHT_SHINE.Metal);
+		expect(LIGHT_SHINE.Plastic).toBeLessThan(1);
+		expect(LIGHT_SHINE.Metal).toBeGreaterThan(1);
+		expect(block[rowOf("Wood") + 11]).toBe(1);
 	});
 
 	it("draws a texture only once its layer has loaded, and its pattern until then", () => {

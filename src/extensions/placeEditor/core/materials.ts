@@ -201,7 +201,8 @@ export function materialIndex(value: unknown): number {
 /**
  * The table as the shaders read it: three vec4s a row --
  * (spec, gloss, metal, grain), (grain size, shade, pattern, texture) and
- * (the texture's studs, its strength, whether it glows, 0). `texture` is its layer + 1 once
+ * (the texture's studs, its strength, whether it glows, its light highlight:
+ * LIGHT_SHINE). `texture` is its layer + 1 once
  * that layer has loaded, and 0 until then, when the pattern is drawn instead.
  */
 /**
@@ -209,6 +210,19 @@ export function materialIndex(value: unknown): number {
  * array, which holds only the materials the place uses (the layer itself
  * when every material has one). 0 for a material with none loaded.
  */
+/**
+ * How strong a light object's highlight is on a material, against its sun
+ * highlight's `spec`, where Studio's differ: fitted to Studio's captures of
+ * plates under PointLights (Future lighting, 1 Dec 2026). SmoothPlastic
+ * matched as it was (1); Plastic shows almost none; Metal's is a sharp spot
+ * bright enough to clip to white at its middle, in its own colour round it.
+ * Every other material as before.
+ */
+export const LIGHT_SHINE: Readonly<Record<string, number>> = {
+	Plastic: 0.17,
+	Metal: 14,
+};
+
 export function materialBlock(
 	loaded: ReadonlySet<number> = new Set(),
 	slot: (layer: number) => number = (layer) => layer,
@@ -230,7 +244,7 @@ export function materialBlock(
 				t?.studs ?? 1,
 				t?.strength ?? 0,
 				t?.glows ? 1 : 0,
-				0,
+				LIGHT_SHINE[m.name] ?? 1,
 			],
 			i * MATERIAL_ROW,
 		);

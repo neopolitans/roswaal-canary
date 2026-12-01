@@ -121,6 +121,7 @@ import {
 	LIGHT_AT,
 	LIGHT_CELL,
 	LIGHT_CHANGES_MOST,
+	LIGHT_GLOSS,
 	LIGHT_GRID_CASCADES,
 	LIGHT_GRID_CELLS,
 	LIGHTS_FULL,
@@ -129,6 +130,7 @@ import {
 	lightGridDirty,
 	lightGridMove,
 	METAL_DIFFUSE_CUT,
+	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
 	type MeshGeometry,
 	nearSkyCentre,
@@ -824,11 +826,12 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		vec3 lampShine = vec3(0.0);
 		vec3 lamps = vec3(0.0);
 		if (has(${FEATURE_BIT.pointLights} | ${FEATURE_BIT.spotLights} | ${FEATURE_BIT.surfaceLights})) {
-			if ((FEATURES & ${LIT_GRID}) != 0 && gridInfo.x > 0.5) lamps = gridLamps(world, n, v, a.y * 2.0, lampShine);
-			else lamps = lampsAt(world, n, v, a.y * 2.0, lampShine);
+			float lampGloss = a.y * (a.z > 0.5 ? ${METAL_LIGHT_GLOSS.toFixed(1)} : ${LIGHT_GLOSS.toFixed(1)});
+			if ((FEATURES & ${LIT_GRID}) != 0 && gridInfo.x > 0.5) lamps = gridLamps(world, n, v, lampGloss, lampShine);
+			else lamps = lampsAt(world, n, v, lampGloss, lampShine);
 		}
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
-		c = albedo * (1.0 - a.z * ${METAL_DIFFUSE_CUT}) * (fill + lit + lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6);
+		c = albedo * (1.0 - a.z * ${METAL_DIFFUSE_CUT}) * (fill + lit + lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
 			float mirror = shine;
 			if (b.y > 1.5) {

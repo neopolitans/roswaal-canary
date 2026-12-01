@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.171",
+		date: "2026-12-01",
+		headline: "Light highlights fitted to Studio: fainter on Plastic, much brighter on Metal.",
+		changed: [
+			"**Light objects' highlights match Studio's more closely**: Plastic's are much fainter, and Metal's are a small, bright spot. SmoothPlastic's were already right.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.170",
 		date: "2026-12-01",
 		headline: "Bloom follows its own switch.",

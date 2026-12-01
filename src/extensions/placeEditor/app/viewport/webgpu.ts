@@ -133,6 +133,7 @@ import {
 	LIGHT_AT,
 	LIGHT_CELL,
 	LIGHT_CHANGES_MOST,
+	LIGHT_GLOSS,
 	LIGHT_GRID_CASCADES,
 	LIGHT_GRID_CELLS,
 	LIGHTS_FULL,
@@ -141,6 +142,7 @@ import {
 	lightGridDirty,
 	lightGridMove,
 	METAL_DIFFUSE_CUT,
+	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
 	type MeshGeometry,
 	NearCadence,
@@ -1737,9 +1739,9 @@ fn surface(i: VOut) -> vec4f {
 		let lit = u.sunColour.rgb * ndl * sunK;
 		let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
-		if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = lampsAt(i, n, v, a.y * 2.0); }
+		if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = lampsAt(i, n, v, a.y * select(${LIGHT_GLOSS.toFixed(1)}, ${METAL_LIGHT_GLOSS.toFixed(1)}, a.z > 0.5)); }
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
-		c = albedo * (1.0 - a.z * ${METAL_DIFFUSE_CUT}) * (fill + lit + lamps.diffuse) + mix(vec3f(1.0), albedo, a.z) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine);
+		c = albedo * (1.0 - a.z * ${METAL_DIFFUSE_CUT}) * (fill + lit + lamps.diffuse) + mix(vec3f(1.0), albedo, a.z) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
 		if (has(${FEATURE_BIT.reflections}u)) {
 			// Reflectance, and glass's own, stronger at a glancing angle.
 			var mirror = shine;

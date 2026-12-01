@@ -960,6 +960,9 @@ export const PROBE_RADIUS = 300;
  * sides, which reflect the floor.
  */
 export const METAL_DIFFUSE_CUT = 0.7;
+/** A light object's highlight's gloss against a material's own: twice it, and a metal's sharper (see LIGHT_SHINE). */
+export const LIGHT_GLOSS = 2;
+export const METAL_LIGHT_GLOSS = 6;
 export const METAL_SEEN = 4;
 export const PROBE_STEP = 8;
 

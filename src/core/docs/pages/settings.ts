@@ -286,7 +286,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Light objects resolution",
-						"How many pixels the light of PointLights, SpotLights and SurfaceLights is worked out at: **Full**, the default, **Half** or **Quarter**. Fewer pixels pay where many lights reach the same pixels; **Dynamic optimization** takes it to half, then a quarter, while frames do not fit. Above 100% render scale, Half works it out at no fewer pixels than the screen has points, so surfaces stay sharp. WebGPU, and WebGL2 where the light grid is off.",
+						"How many pixels the light of PointLights, SpotLights and SurfaceLights is worked out at: **Full**, the default, **Half** or **Quarter**. Fewer pixels pay where many lights reach the same pixels; **Dynamic optimization** takes it to half, then a quarter, while frames do not fit. Above 100% render scale, Half works it out at no fewer pixels than the screen has points, so surfaces stay sharp. Only with **Light object grid** Off: the grid is read at every pixel whatever this is set to. WebGPU and WebGL2.",
 					],
 					[
 						"Light object grid",

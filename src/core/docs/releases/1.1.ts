@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.158",
+		date: "2026-12-01",
+		headline: "Light objects resolution says when it applies.",
+		fixed: [
+			"**Light objects resolution says it applies only with Light object grid Off**, on WebGPU as on WebGL2. With the grid on, every pixel reads the grid whatever it is set to.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.157",
 		date: "2026-12-01",
 		headline: "An 8-bit light grid switch, to measure what it saves.",

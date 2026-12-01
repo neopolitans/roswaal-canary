@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.93.0",
+	version: "0.93.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.93.1",
+			roswaal: "1.1.0-canary.158",
+			date: "2026-12-01",
+			text: "Light objects resolution and Full-resolution light say they apply only with Light object grid Off: both renderers run the half-size light pass only where gridCell is null (lampBit), which the setting said of WebGL2 alone.",
+		},
 		{
 			version: "0.93.0",
 			roswaal: "1.1.0-canary.157",

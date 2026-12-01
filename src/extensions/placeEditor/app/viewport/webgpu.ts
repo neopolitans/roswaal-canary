@@ -285,6 +285,39 @@ function boxHolds(
 	);
 }
 
+/** The switches' bits a part no light reaches is drawn without: see darkFor. */
+const DARK_BITS =
+	FEATURE_BIT.pointLights |
+	FEATURE_BIT.spotLights |
+	FEATURE_BIT.surfaceLights |
+	FEATURE_BIT.lightHighlights |
+	FEATURE_BIT.halfLamps;
+/** Light-against-chunk tests a frame at most, finding which parts a light reaches: see chunksLit. */
+const LIT_TESTS_A_FRAME = 400_000;
+/** How long the lights must be still before a part is told dark: not through a drag. */
+const LIGHTS_SETTLE_MS = 400;
+
+interface SolidPair {
+	solid: GPURenderPipeline;
+	solidWrite: GPURenderPipeline;
+}
+
+/** Each light as x, y, z and its reach (as lightReach's): null with none. */
+function lightSpheres(lights: readonly number[] | undefined): Float32Array | null {
+	if (!lights || lights.length < LIGHT_STRIDE) return null;
+	const n = Math.floor(lights.length / LIGHT_STRIDE);
+	const out = new Float32Array(n * 4);
+	for (let k = 0; k < n; k++) {
+		const at = k * LIGHT_STRIDE;
+		const side = (o: number) => Math.hypot(lights[at + o], lights[at + o + 1], lights[at + o + 2]);
+		out.set(
+			[lights[at], lights[at + 1], lights[at + 2], lights[at + 3] + side(12) + side(16) + 4],
+			k * 4,
+		);
+	}
+	return out;
+}
+
 /** The page's GPU device and what its adapter offers: see gpuForPage. */
 interface PageGpu {
 	device: GPUDevice;
@@ -2590,8 +2623,18 @@ export class WebGpuView implements ViewRenderer {
 		draws: readonly { chunks?: Chunk[]; count: number; indexCount: number }[],
 	): void {
 		this.runs.clear();
-		this.runsInside.clear();
-		this.runsOutside.clear();
+		this.runsGrid.clear();
+		this.runsDark.clear();
+		this.runsRest.clear();
+		this.litBudget = LIT_TESTS_A_FRAME;
+		// The parts no light reaches are told apart only while there is light
+		// code to leave out, and not while lights are moving (a drag), when
+		// every part is drawn as lit.
+		const dark =
+			(this.litBits() & DARK_BITS) !== 0 &&
+			this.lightSpheres !== null &&
+			performance.now() - this.lightsMovedAt > LIGHTS_SETTLE_MS;
+		const darkKey = this.lightKey * 31 + (this.gridCell ?? 0);
 		const passes = passesOf(this.render.features);
 		const distance = this.quality.distance;
 		if (!passes.frustum && !passes.occlusion && distance === null) {
@@ -2636,28 +2679,43 @@ export class WebGpuView implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			// Split by gridOnlyBox only where some parts are drawn grid-only and
-			// some not; in one walk, into lists kept from frame to frame. A Set and
-			// three lists a draw each frame, as first written (canary.173), were
-			// garbage on every frame: the likeliest cause of the 80 to 100 ms frames
-			// an iPad then showed while the camera moved, not on its GPU.
+			// Split into the parts drawn grid-only, those no light reaches (drawn
+			// with no light objects' code), and the rest, only where it is needed;
+			// in one walk, into lists kept from frame to frame. A Set and three
+			// lists a draw each frame, as first written (canary.173), were garbage
+			// on every frame: the likeliest cause of the 80 to 100 ms frames an
+			// iPad then showed while the camera moved, not on its GPU.
 			const box = this.gridOnlyAll ? null : this.gridOnlyBox;
+			const lit = dark ? this.chunksLit(draw.chunks, darkKey) : null;
 			let runs: number[];
-			if (!box) runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
-			else {
+			if (!box && !lit) {
+				runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
+				// Drawn with the rest, by its runs, where other draws are split.
+				this.runsRest.set(draw, runs);
+			} else {
 				let kept = this.splitKept.get(draw);
-				if (!kept) this.splitKept.set(draw, (kept = { all: [], inside: [], outside: [] }));
+				if (!kept) this.splitKept.set(draw, (kept = { all: [], grid: [], dark: [], rest: [] }));
 				kept.all.length = 0;
-				kept.inside.length = 0;
-				kept.outside.length = 0;
-				for (const c of draw.chunks) {
+				kept.grid.length = 0;
+				kept.dark.length = 0;
+				kept.rest.length = 0;
+				const chunks = draw.chunks;
+				for (let i = 0; i < chunks.length; i++) {
+					const c = chunks[i];
 					if (!seen(c.min, c.max, occlude)) continue;
 					addRun(kept.all, c.first, c.count);
-					addRun(boxHolds(box, c.min, c.max) ? kept.inside : kept.outside, c.first, c.count);
+					const group =
+						lit && lit[i] === 0
+							? kept.dark
+							: this.gridOnlyAll || (box && boxHolds(box, c.min, c.max))
+								? kept.grid
+								: kept.rest;
+					addRun(group, c.first, c.count);
 				}
 				runs = kept.all;
-				this.runsInside.set(draw, kept.inside);
-				this.runsOutside.set(draw, kept.outside);
+				this.runsGrid.set(draw, kept.grid);
+				this.runsDark.set(draw, kept.dark);
+				this.runsRest.set(draw, kept.rest);
 			}
 			this.runs.set(draw, runs);
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
@@ -4720,9 +4778,12 @@ fn at(c: vec2i) -> u32 {
 		draws: Draw[] = this.draws,
 		all = false,
 		by: Map<object, number[]> = this.runs,
+		only = false,
 	): void {
 		for (const draw of draws) {
 			const runs = all ? undefined : by.get(draw);
+			// A group's own draws alone: one it has no list for is another's.
+			if (only && !runs) continue;
 			if (runs && runs.length === 0) continue;
 			pass.setVertexBuffer(0, draw.vertices);
 			pass.setVertexBuffer(1, draw.instances);
@@ -5026,22 +5087,23 @@ fn at(c: vec2i) -> u32 {
 			// Parts wholly inside the filled light grid with pipelines that read it
 			// alone; the rest, and every part until those are built, as they were.
 			// A draw with no chunks (culling off) is left to the rest, whole.
-			const only =
-				this.gridOnlyBox && (this.gridOnlyAll || this.runsInside.size > 0)
-					? this.gridOnlyFor(litBits)
-					: null;
-			if (only && this.gridOnlyAll) {
-				pass.setPipeline(lean ? only.solidWrite : only.solid);
+			// And parts no light reaches with no light objects' code at all.
+			const grid = this.gridOnlyBox ? this.gridOnlyFor(litBits) : null;
+			const pick = (p: SolidPair | null) => {
+				const use = p ?? lit;
+				return lean ? use.solidWrite : use.solid;
+			};
+			if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
+				pass.setPipeline(pick(this.gridOnlyAll ? grid : null));
 				this.solids(pass);
-			} else if (only) {
-				for (const d of this.draws) if (!this.runsInside.has(d)) this.runsInside.set(d, []);
-				pass.setPipeline(lean ? only.solidWrite : only.solid);
-				this.solids(pass, this.draws, false, this.runsInside);
-				pass.setPipeline(lean ? lit.solidWrite : lit.solid);
-				this.solids(pass, this.draws, false, this.runsOutside);
 			} else {
-				pass.setPipeline(lean ? lit.solidWrite : lit.solid);
-				this.solids(pass);
+				pass.setPipeline(pick(grid));
+				this.solids(pass, this.draws, false, this.runsGrid, true);
+				pass.setPipeline(pick(this.darkFor(litBits)));
+				this.solids(pass, this.draws, false, this.runsDark, true);
+				// The rest, and every draw no group has (one with no chunks), whole.
+				pass.setPipeline(pick(null));
+				this.solids(pass, this.draws, false, this.runsRest);
 			}
 			this.count(this.draws);
 			if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter);
@@ -6678,48 +6740,102 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The box a part must be wholly inside to be drawn grid-only (LIT_GRID_ONLY); null while it cannot be. */
 	private gridOnlyBox: { min: number[]; max: number[] } | null = null;
 	/** Each draw's lists for the split, kept and emptied each frame: see cull. */
-	private splitKept = new WeakMap<object, { all: number[]; inside: number[]; outside: number[] }>();
-	/** Each draw's runs inside gridOnlyBox, and the rest, this frame: see cull. */
-	private runsInside = new Map<object, number[]>();
-	private runsOutside = new Map<object, number[]>();
-	/** The solid parts' pipelines built grid-only, by the switches' bits; null while compiling. */
-	private gridOnlyBuilt = new Map<
-		number,
-		{ solid: GPURenderPipeline; solidWrite: GPURenderPipeline } | null
+	private splitKept = new WeakMap<
+		object,
+		{ all: number[]; grid: number[]; dark: number[]; rest: number[] }
 	>();
+	/** Each draw's runs drawn grid-only, with no light objects, and as before, this frame: see cull. */
+	private runsGrid = new Map<object, number[]>();
+	private runsDark = new Map<object, number[]>();
+	private runsRest = new Map<object, number[]>();
+	/** The solid parts' pipelines built for one FEATURES each; null while compiling. */
+	private solidPairs = new Map<number, SolidPair | null>();
 
 	/**
-	 * The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY);
-	 * null until compiled, when every part draws with the switches' own.
+	 * The solid parts' pipelines built for `features` (the switches' bits, and
+	 * LIT_GRID_ONLY or less the lights'); null until compiled, when the parts
+	 * draw with the switches' own.
 	 */
-	private gridOnlyFor(
-		bits: number,
-	): { solid: GPURenderPipeline; solidWrite: GPURenderPipeline } | null {
-		if ((bits & LIT_GRID) === 0) return null;
-		const built = this.gridOnlyBuilt.get(bits);
+	private solidPairFor(features: number): SolidPair | null {
+		const built = this.solidPairs.get(features);
 		if (built !== undefined) return built;
-		this.gridOnlyBuilt.set(bits, null);
+		this.solidPairs.set(features, null);
 		const make = (kind: "solid" | "solidWrite") => {
 			const desc = this.litDescs[kind];
 			if (!desc) return Promise.reject(new Error(`no ${kind}`));
 			const fragment = desc.fragment!;
 			return this.device.createRenderPipelineAsync({
 				...desc,
-				fragment: {
-					...fragment,
-					constants: { ...fragment.constants, FEATURES: bits | LIT_GRID_ONLY },
-				},
+				fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: features } },
 			});
 		};
 		Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
-				this.gridOnlyBuilt.set(bits, { solid, solidWrite });
+				this.solidPairs.set(features, { solid, solidWrite });
 				this.onRedraw?.();
 			},
-			// Not built: every part goes on drawing with the switches' own pipelines.
-			(err) => this.noteGpuError(`The grid-only pipelines did not build: ${String(err)}`),
+			// Not built: those parts go on drawing with the switches' own pipelines.
+			(err) =>
+				this.noteGpuError(`The parts' pipelines for ${features} did not build: ${String(err)}`),
 		);
 		return null;
+	}
+
+	/** The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY); null with no grid or while compiling. */
+	private gridOnlyFor(bits: number): SolidPair | null {
+		return (bits & LIT_GRID) === 0 ? null : this.solidPairFor(bits | LIT_GRID_ONLY);
+	}
+
+	/** The solid parts' pipelines for these switches less every light object's code; null while compiling. */
+	private darkFor(bits: number): SolidPair | null {
+		return this.solidPairFor(bits & ~DARK_BITS);
+	}
+
+	/** Each light as a sphere round its reach (lightSpheres): x, y, z and radius, before the grid's spread. */
+	private lightSpheres: Float32Array | null = null;
+	/** When the lights last changed: a part is told dark only once they have been still a while. */
+	private lightsMovedAt = Number.NEGATIVE_INFINITY;
+	/** Each chunk list's lit marks (1 where some light reaches), for the lights and grid they were found for. */
+	private chunksLitKept = new WeakMap<readonly Chunk[], { key: number; lit: Uint8Array }>();
+	/** Light-against-chunk tests left this frame: see chunksLit. */
+	private litBudget = 0;
+
+	/**
+	 * Which of `chunks` some light reaches: its sphere round the chunk's box,
+	 * grown by the grid's spread (two of its coarsest cells, and a finest one:
+	 * light read between cells blurs that far). Found once for the lights and
+	 * grid `key` names, LIT_TESTS_A_FRAME tests a frame at most across the
+	 * place; null for a list not yet done, whose parts are drawn as lit.
+	 */
+	private chunksLit(chunks: readonly Chunk[], key: number): Uint8Array | null {
+		const kept = this.chunksLitKept.get(chunks);
+		if (kept && kept.key === key) return kept.lit;
+		const spheres = this.lightSpheres;
+		if (!spheres) return null;
+		const n = spheres.length / 4;
+		if (this.litBudget < chunks.length * n) return null;
+		this.litBudget -= chunks.length * n;
+		const cell = this.gridCell;
+		const spread = cell === null ? 0 : cell * 2 ** (LIGHT_GRID_CASCADES - 1) * 2 + cell;
+		const lit = new Uint8Array(chunks.length);
+		for (let i = 0; i < chunks.length; i++) {
+			const { min, max } = chunks[i];
+			for (let k = 0; k < n; k++) {
+				const r = spheres[k * 4 + 3] + spread;
+				let d = 0;
+				for (let a = 0; a < 3; a++) {
+					const v = spheres[k * 4 + a];
+					const out = v < min[a] ? min[a] - v : v > max[a] ? v - max[a] : 0;
+					d += out * out;
+				}
+				if (d <= r * r) {
+					lit[i] = 1;
+					break;
+				}
+			}
+		}
+		this.chunksLitKept.set(chunks, { key, lit });
+		return lit;
 	}
 
 	/** Where the cascades stand, and whether the grid is read: only once each is filled. */
@@ -7901,6 +8017,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.hasLights = !!lights && lights.length > 0;
 		this.lightKey = key;
 		this.lightReach = lightReach(lights);
+		this.lightSpheres = lightSpheres(lights);
+		this.lightsMovedAt = performance.now();
 		const old = this.lightBuffers;
 		const grid = lightGridFor(lights);
 		const store = (data: Float32Array | Uint32Array) => {

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.175",
+		date: "2026-12-01",
+		headline: "Parts no light reaches skip the light objects' work.",
+		changed: [
+			"**WebGPU draws parts that no PointLight, SpotLight or SurfaceLight reaches without any of the lights' work.** The picture is the same; places with lights in only some areas gain most.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.174",
 		date: "2026-12-01",
 		headline: "CrackedLava's glow is Roswaal's own, from Level 22.",

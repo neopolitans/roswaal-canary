@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.99.0",
+	version: "0.99.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.99.1",
+			roswaal: "1.1.0-canary.175",
+			date: "2026-12-01",
+			text: "WebGPU: solid parts no light reaches draw with pipelines built without the light objects' bits (DARK_BITS, darkFor): each chunk's box tested once against every light's reach (lightSpheres) grown by the grid's spread (two coarsest cells and a finest), 400,000 tests a frame at most (chunksLit), not while lights moved in the last 0.4 s. cull splits each draw into grid-only, dark and the rest; solidPairFor builds any one FEATURES' solid pipelines. Benchmark stations pixel-identical.",
+		},
 		{
 			version: "0.99.0",
 			roswaal: "1.1.0-canary.174",

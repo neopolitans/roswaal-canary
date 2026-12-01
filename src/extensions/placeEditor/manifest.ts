@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.98.3",
+	version: "0.98.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.98.4",
+			roswaal: "1.1.0-canary.173",
+			date: "2026-12-01",
+			text: "WebGPU: solid parts wholly inside the filled light grid's coarsest cascade (gridOnlyBox, a cell and more in from its edge) draw with pipelines built grid-only (LIT_GRID_ONLY: gridRead true at compile time, no per-pixel partLights past the coarsest cascade), split by chunk in cull (runsInside, runsOutside); every solid part does when every light's reach (lightReach: Range, a SurfaceLight's face, 4 studs) lies inside that box. The rest as before. Benchmark stations pixel-identical.",
+		},
 		{
 			version: "0.98.3",
 			roswaal: "1.1.0-canary.172",

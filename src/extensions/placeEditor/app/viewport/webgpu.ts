@@ -13,6 +13,7 @@ import { type LightingParams, lightingBlock } from "../../core/lighting.js";
 import { MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
+	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
@@ -240,6 +241,27 @@ const TEXTURE = {
 } as const;
 const MAP_READ = 0x1;
 
+/**
+ * The box round every light's reach: its place, give or take its Range, a
+ * SurfaceLight's face's half-sides and 4 studs to spare. Null with none.
+ */
+function lightReach(
+	lights: readonly number[] | undefined,
+): { min: number[]; max: number[] } | null {
+	if (!lights || lights.length < LIGHT_STRIDE) return null;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let at = 0; at + LIGHT_STRIDE <= lights.length; at += LIGHT_STRIDE) {
+		const side = (o: number) => Math.hypot(lights[at + o], lights[at + o + 1], lights[at + o + 2]);
+		const reach = lights[at + 3] + side(12) + side(16) + 4;
+		for (let a = 0; a < 3; a++) {
+			min[a] = Math.min(min[a], lights[at + a] - reach);
+			max[a] = Math.max(max[a], lights[at + a] + reach);
+		}
+	}
+	return { min, max };
+}
+
 /** The page's GPU device and what its adapter offers: see gpuForPage. */
 interface PageGpu {
 	device: GPUDevice;
@@ -459,6 +481,14 @@ const SAMPLES = 4;
  * switch, which read Soft from the grid's uniform instead.
  */
 const LIT_GRID = 1 << 28;
+/**
+ * A pipeline built for parts wholly inside the light grid's coarsest
+ * cascade, once the grid is filled (see gridOnlyBox): its light objects are
+ * the grid's alone, and the per-pixel loop the others keep -- for a grid not
+ * yet filled, and past its coarsest cascade -- is left out of it. Compiled in,
+ * that loop cost a tablet's GPU though it never ran (canary.5's finding).
+ */
+const LIT_GRID_ONLY = 1 << 27;
 /** The most GPU errors a view keeps: see WebGpuView.gpuErrors. */
 const GPU_ERRORS = 8;
 const LIT_SOFT = 1 << 29;
@@ -878,8 +908,14 @@ fn softLight() -> bool {
 	return (FEATURES & ${LIT_SOFT}u) != 0u;
 }
 fn gridRead() -> bool {
+	if (gridOnly()) { return true; }
 	if ((FEATURES & ${LIT_GRID}u) == 0u) { return false; }
 	return gridU.info.x > 0.5;
+}
+// Built for parts inside the filled grid alone (LIT_GRID_ONLY): never in the
+// pipelines for every switch, whose FEATURES has every bit.
+fn gridOnly() -> bool {
+	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_GRID_ONLY}u) != 0u;
 }
 // A layer for each slice up and down, each cascade's LIGHT_GRID_CELLS in turn:
 // a layer is read bilinearly across, four texels, where a 3D texture's read
@@ -959,6 +995,8 @@ fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		let next = gridLight(k + 1u, p, n, v, gloss);
 		return Lamps(mix(here.diffuse, next.diffuse, ease), mix(here.spec, next.spec, ease));
 	}
+	// Built for parts inside the coarsest cascade, none reaches here.
+	if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
 	return partLights(p, n, v, gloss);
 }
 // Whether the half-size pass's sample at p stands for this pixel: at its
@@ -2529,6 +2567,8 @@ export class WebGpuView implements ViewRenderer {
 		draws: readonly { chunks?: Chunk[]; count: number; indexCount: number }[],
 	): void {
 		this.runs.clear();
+		this.runsInside.clear();
+		this.runsOutside.clear();
 		const passes = passesOf(this.render.features);
 		const distance = this.quality.distance;
 		if (!passes.frustum && !passes.occlusion && distance === null) {
@@ -2573,8 +2613,22 @@ export class WebGpuView implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			const runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
+			const shown = new Set(draw.chunks.filter((c) => seen(c.min, c.max, occlude)));
+			const runs = visibleRuns(draw.chunks, (c) => shown.has(c));
 			this.runs.set(draw, runs);
+			const box = this.gridOnlyBox;
+			if (box) {
+				const inside = (c: Chunk) =>
+					c.min.every((v, a) => v >= box.min[a]) && c.max.every((v, a) => v <= box.max[a]);
+				this.runsInside.set(
+					draw,
+					visibleRuns(draw.chunks, (c) => shown.has(c) && inside(c)),
+				);
+				this.runsOutside.set(
+					draw,
+					visibleRuns(draw.chunks, (c) => shown.has(c) && !inside(c)),
+				);
+			}
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
 		// The see-through parts one by one, in the order they are drawn, back to front.
@@ -4629,9 +4683,14 @@ fn at(c: vec2i) -> u32 {
 		this.device.queue.writeBuffer(this.uniform, 0, u);
 	}
 
-	private solids(pass: GPURenderPassEncoder, draws: Draw[] = this.draws, all = false): void {
+	private solids(
+		pass: GPURenderPassEncoder,
+		draws: Draw[] = this.draws,
+		all = false,
+		by: Map<object, number[]> = this.runs,
+	): void {
 		for (const draw of draws) {
-			const runs = all ? undefined : this.runs.get(draw);
+			const runs = all ? undefined : by.get(draw);
 			if (runs && runs.length === 0) continue;
 			pass.setVertexBuffer(0, draw.vertices);
 			pass.setVertexBuffer(1, draw.instances);
@@ -4932,8 +4991,26 @@ fn at(c: vec2i) -> u32 {
 				pass.setPipeline(this.solidDepth);
 				this.solids(pass);
 			}
-			pass.setPipeline(lean ? lit.solidWrite : lit.solid);
-			this.solids(pass);
+			// Parts wholly inside the filled light grid with pipelines that read it
+			// alone; the rest, and every part until those are built, as they were.
+			// A draw with no chunks (culling off) is left to the rest, whole.
+			const only =
+				this.gridOnlyBox && (this.gridOnlyAll || this.runsInside.size > 0)
+					? this.gridOnlyFor(litBits)
+					: null;
+			if (only && this.gridOnlyAll) {
+				pass.setPipeline(lean ? only.solidWrite : only.solid);
+				this.solids(pass);
+			} else if (only) {
+				for (const d of this.draws) if (!this.runsInside.has(d)) this.runsInside.set(d, []);
+				pass.setPipeline(lean ? only.solidWrite : only.solid);
+				this.solids(pass, this.draws, false, this.runsInside);
+				pass.setPipeline(lean ? lit.solidWrite : lit.solid);
+				this.solids(pass, this.draws, false, this.runsOutside);
+			} else {
+				pass.setPipeline(lean ? lit.solidWrite : lit.solid);
+				this.solids(pass);
+			}
 			this.count(this.draws);
 			if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter);
 			// The images, the see-through parts' too, before any see-through
@@ -6558,6 +6635,59 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		];
 	}
 
+	/** The box round every light's reach: see lightReach. */
+	private lightReach: { min: number[]; max: number[] } | null = null;
+	/**
+	 * Every light reaches only inside gridOnlyBox: a part's pixels past it get
+	 * no light from the per-pixel loop either, so every solid part is drawn
+	 * grid-only, a floor wider than the grid too.
+	 */
+	private gridOnlyAll = false;
+	/** The box a part must be wholly inside to be drawn grid-only (LIT_GRID_ONLY); null while it cannot be. */
+	private gridOnlyBox: { min: number[]; max: number[] } | null = null;
+	/** Each draw's runs inside gridOnlyBox, and the rest, this frame: see cull. */
+	private runsInside = new Map<object, number[]>();
+	private runsOutside = new Map<object, number[]>();
+	/** The solid parts' pipelines built grid-only, by the switches' bits; null while compiling. */
+	private gridOnlyBuilt = new Map<
+		number,
+		{ solid: GPURenderPipeline; solidWrite: GPURenderPipeline } | null
+	>();
+
+	/**
+	 * The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY);
+	 * null until compiled, when every part draws with the switches' own.
+	 */
+	private gridOnlyFor(
+		bits: number,
+	): { solid: GPURenderPipeline; solidWrite: GPURenderPipeline } | null {
+		if ((bits & LIT_GRID) === 0) return null;
+		const built = this.gridOnlyBuilt.get(bits);
+		if (built !== undefined) return built;
+		this.gridOnlyBuilt.set(bits, null);
+		const make = (kind: "solid" | "solidWrite") => {
+			const desc = this.litDescs[kind];
+			if (!desc) return Promise.reject(new Error(`no ${kind}`));
+			const fragment = desc.fragment!;
+			return this.device.createRenderPipelineAsync({
+				...desc,
+				fragment: {
+					...fragment,
+					constants: { ...fragment.constants, FEATURES: bits | LIT_GRID_ONLY },
+				},
+			});
+		};
+		Promise.all([make("solid"), make("solidWrite")]).then(
+			([solid, solidWrite]) => {
+				this.gridOnlyBuilt.set(bits, { solid, solidWrite });
+				this.onRedraw?.();
+			},
+			// Not built: every part goes on drawing with the switches' own pipelines.
+			(err) => this.noteGpuError(`The grid-only pipelines did not build: ${String(err)}`),
+		);
+		return null;
+	}
+
 	/** Where the cascades stand, and whether the grid is read: only once each is filled. */
 	private writeGridUniform(): void {
 		if (!this.gridUniform) return;
@@ -6580,6 +6710,25 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		}
 		filled = filled && ready;
 		block[LIGHT_GRID_CASCADES * 4] = filled ? 1 : 0;
+		// Where a part's every pixel reads the coarsest cascade or a finer one:
+		// gridLamps reads a cascade a cell in from its edge, half the finest
+		// cell out from the face; a cell more besides, to be sure.
+		const last = LIGHT_GRID_CASCADES - 1;
+		const at = this.gridOrigins[last];
+		if (filled && cell !== null && at && !this.gridHidden[last]) {
+			const size = cell * 2 ** last;
+			const inset = size * 2 + cell * 0.5;
+			const min = at.map((c) => c * size + inset);
+			const max = at.map((c) => c * size + size * LIGHT_GRID_CELLS - inset);
+			this.gridOnlyBox = { min, max };
+		} else this.gridOnlyBox = null;
+		const reach = this.lightReach;
+		const box = this.gridOnlyBox;
+		this.gridOnlyAll =
+			!!box &&
+			!!reach &&
+			reach.min.every((v, a) => v >= box.min[a]) &&
+			reach.max.every((v, a) => v <= box.max[a]);
 		block[LIGHT_GRID_CASCADES * 4 + 1] = this.lighting?.soft ? 1 : 0;
 		this.device.queue.writeBuffer(this.gridUniform, 0, block);
 	}
@@ -7717,6 +7866,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const had = this.hasLights && this.lightKey !== -1;
 		this.hasLights = !!lights && lights.length > 0;
 		this.lightKey = key;
+		this.lightReach = lightReach(lights);
 		const old = this.lightBuffers;
 		const grid = lightGridFor(lights);
 		const store = (data: Float32Array | Uint32Array) => {

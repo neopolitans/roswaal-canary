@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.173",
+		date: "2026-12-01",
+		headline: "Parts lit from the light object grid use a smaller shader.",
+		changed: [
+			"**WebGPU draws parts inside the light object grid with a smaller shader**, leaving out the per-pixel light loop they never reach. The picture is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.172",
 		date: "2026-12-01",
 		headline: "WebGPU does less for Decals, Textures and Glass, and for each light grid read.",

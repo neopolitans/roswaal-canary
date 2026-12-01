@@ -1384,6 +1384,16 @@ async function copyReport(text: string, area: HTMLTextAreaElement | null): Promi
 	}
 }
 
+/** The Graphics settings a profile's Device rows show; the report and the file have them all. */
+const PROFILE_SETTINGS = [
+	"Frame rate",
+	"Render scale",
+	"Light object grid",
+	"Light objects resolution",
+	"Ambient lighting",
+	"Sky light resolution",
+];
+
 /** The camera fields' text: what is typed, kept for the session while the tab is away. */
 type PoseFields = Record<"x" | "y" | "z" | "rx" | "ry" | "orbit", string>;
 let keptFields: PoseFields | null = null;
@@ -1829,6 +1839,13 @@ function ProfileSection({
 										`${profile.facts.canvas.width}×${profile.facts.canvas.height} at ${Number(profile.facts.pixelRatio.toFixed(2))}×`,
 									],
 									["Quality", profile.facts.quality],
+									...((profile.facts.switches
+										? [["Switches changed", profile.facts.switches.join(", ") || "None"]]
+										: []) as [string, string][]),
+									...PROFILE_SETTINGS.flatMap((name): [string, string][] => {
+										const value = profile.facts.settings?.[name];
+										return value === undefined ? [] : [[name, value]];
+									}),
 									["Antialiasing", profile.facts.antialias || `${profile.facts.samples}×`],
 									["Camera", profile.facts.camera],
 									["Clock step", msText(profile.clock)],

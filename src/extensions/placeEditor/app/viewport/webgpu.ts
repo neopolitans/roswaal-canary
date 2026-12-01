@@ -83,6 +83,7 @@ import {
 	FEATURE_BIT,
 	featureBits,
 	featureOn,
+	lightObjectsOn,
 	passesOf,
 	type RenderFeatures,
 } from "./renderFeatures.js";
@@ -400,20 +401,10 @@ fn softSpot(half: f32) -> f32 {
 }
 `;
 
-/** The grid fill's cells a workgroup: see gridFill's fill. */
+/** The grid fill's cells a workgroup: see GRID_FILL's fill. */
 const FILL_GROUP = 32;
 
-/**
- * The 8-bit light grid (the lightGrid8 switch): light stored as the square
- * root of its share of GRID8_LIGHT, so dim light keeps its steps; where it
- * comes from as an offset in cells, unweighted, within GRID8_REACH.
- */
-const GRID8_LIGHT = 32;
-const GRID8_REACH = 8;
-const f32Text = (v: number) => (Number.isInteger(v) ? `${v}.0` : String(v));
-
-/** The light grid's fill, for its textures' format: 16-bit floats, or 8 bits a channel. */
-const gridFill = (eight: boolean) => /* wgsl */ `${SOFT_FALL}
+const GRID_FILL = /* wgsl */ `${SOFT_FALL}
 @group(0) @binding(0) var<storage, read> lightData: array<vec4f>;
 @group(0) @binding(1) var<storage, read> lightTable: array<vec2u>;
 @group(0) @binding(2) var<storage, read> lightIndex: array<u32>;
@@ -425,8 +416,8 @@ const gridFill = (eight: boolean) => /* wgsl */ `${SOFT_FALL}
 // (the finest cascade alone): see occupancy.ts.
 struct GridP { origin: vec4f, info: vec4f, region: vec4f, occ: vec4f };
 @group(0) @binding(3) var<uniform> gp: GridP;
-@group(0) @binding(4) var gridA: texture_storage_3d<${eight ? "rgba8unorm" : "rgba16float"}, write>;
-@group(0) @binding(5) var gridB: texture_storage_3d<${eight ? "rgba8unorm" : "rgba16float"}, write>;
+@group(0) @binding(4) var gridA: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(5) var gridB: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(6) var occ: texture_3d<f32>;
 // Its coarse level: each 2 x 2 x 2 cells' most, so a path steps past an
 // empty block unread (see OccupancyCoarse).
@@ -560,17 +551,8 @@ fn lightCell(p: vec3f) -> u32 {
 	// LIGHT_GRID_CELLS is a power of two: the mask wraps negative cells too.
 	let c = vec3i(round(corner / size)) & vec3i(i32(cells) - 1);
 	let at = vec3u(u32(c.x), u32(c.z), u32(c.y) + u32(gp.info.x) * cells);
-${
-	eight
-		? `	textureStore(gridA, at, sqrt(clamp(vec4f(light, w) / ${f32Text(GRID8_LIGHT)}, vec4f(0.0), vec4f(1.0))));
-	var offset = vec3f(0.0);
-	if (weight > 0.0) { offset = (weighted / weight - middle) / size; }
-	let span = length(offset);
-	if (span > ${f32Text(GRID8_REACH)}) { offset = offset * (${f32Text(GRID8_REACH)} / span); }
-	textureStore(gridB, at, vec4f(offset / ${f32Text(2 * GRID8_REACH)} + 0.5, 0.0));`
-		: `	textureStore(gridA, at, vec4f(light, w));
-	textureStore(gridB, at, vec4f(source, 0.0));`
-}
+	textureStore(gridA, at, vec4f(light, w));
+	textureStore(gridB, at, vec4f(source, 0.0));
 }
 `;
 
@@ -774,8 +756,7 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 // arrives there from the light objects, alpha its luminance, and in gridB
 // the luminance-weighted middle of where it comes from, from the cascade's
 // middle over its extent, times that luminance, so cells blend as weights.
-// info: x, whether the grid is read; y, Soft: light objects flat (partLights too);
-// z, whether it is 8-bit (see gridFill).
+// info: x, whether the grid is read; y, Soft: light objects flat (partLights too).
 struct GridU { cascades: array<vec4f, ${LIGHT_GRID_CASCADES}>, info: vec4f };
 @group(0) @binding(21) var<uniform> gridU: GridU;
 // The light grid and Soft, in FEATURES where a pipeline is built for them (see
@@ -822,13 +803,11 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 	// layers are ones it holds.
 	let uv = vec2f(p.x, p.z) / extent;
 	let y = gridLayers(k, p.y, g.w);
-	var a = mix(
+	let a = mix(
 		textureSampleLevel(gridA, gridSampler, vec3f(uv, y.lo), 0.0),
 		textureSampleLevel(gridA, gridSampler, vec3f(uv, y.hi), 0.0),
 		y.t,
 	);
-	let eight = gridU.info.z > 0.5;
-	if (eight) { a = a * a * ${f32Text(GRID8_LIGHT)}; }
 	if (a.a <= 1e-5) { return Lamps(vec3f(0.0), vec3f(0.0)); }
 	// Soft: flat, as Studio's, and no highlight; where it comes from is not read.
 	if (softLight()) { return Lamps(a.rgb * 1.25, vec3f(0.0)); }
@@ -838,10 +817,7 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		y.t,
 	);
 	// The weighted source, each cell's from its own middle: near enough from p's.
-	// 8 bits: the offset itself, unweighted.
-	var toward = b.xyz / a.a;
-	if (eight) { toward = (b.xyz * 2.0 - 1.0) * ${f32Text(GRID8_REACH)}; }
-	let source = p + g.w * toward;
+	let source = p + g.w * b.xyz / a.a;
 	let to = source - p;
 	let l = to / max(length(to), 1e-3);
 	let lit = a.rgb * max(dot(n, l), 0.0);
@@ -2364,7 +2340,6 @@ export class WebGpuView implements ViewRenderer {
 			this.gridStale = true;
 		}
 		this.render = render;
-		this.setGridEight(render.features.lightGrid8);
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -4551,8 +4526,10 @@ fn at(c: vec2i) -> u32 {
 			!this.probe &&
 			!heat &&
 			!wire
-		)
+		) {
 			this.drawLamps(encoder, lit.lamps);
+			encoder = this.cut(encoder, "lamps");
+		}
 		// Occlusion: the solid parts' depth first, in a pass of its own.
 		const passes = passesOf(this.render.features);
 		// Made in every view, so occlusion works in each; only the picture's
@@ -6215,10 +6192,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private gridA: GPUTexture | null = null;
 	private gridB: GPUTexture | null = null;
 	private gridBlank: GPUTexture | null = null;
-	/** The grid's textures 8 bits a channel: the lightGrid8 switch. */
-	private gridEight = false;
-	/** Each format's fill once built, so turning the switch does not build it again. */
-	private gridPipes = new Map<boolean, GPUComputePipeline>();
 	private gridSampler!: GPUSampler;
 	private gridUniform: GPUBuffer | null = null;
 	private gridParams: GPUBuffer[] = [];
@@ -6264,39 +6237,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.gridHidden = [];
 		this.gridRefill = [];
 		this.gridStale = true;
-		if (cell !== null && !this.gridA) this.makeGrid();
-		this.writeGridUniform();
-		if (this.bind) this.rebind();
-		this.onRedraw?.();
-	}
-
-	/** The grid's two textures, in the format the lightGrid8 switch asks for. */
-	private makeGrid(): void {
-		this.gridA?.destroy();
-		this.gridB?.destroy();
-		const size = [LIGHT_GRID_CELLS, LIGHT_GRID_CELLS, LIGHT_GRID_CELLS * LIGHT_GRID_CASCADES];
-		const make = () =>
-			this.device.createTexture({
-				size,
-				dimension: "3d",
-				format: this.gridEight ? "rgba8unorm" : "rgba16float",
-				usage: TEXTURE.STORAGE_BINDING | TEXTURE.TEXTURE_BINDING,
-			});
-		this.gridA = make();
-		this.gridB = make();
-	}
-
-	/** The lightGrid8 switch: the grid made again in its format and filled again whole. */
-	private setGridEight(on: boolean): void {
-		if (on === this.gridEight) return;
-		this.gridEight = on;
-		this.gridPipe = this.gridPipes.get(on) ?? null;
-		if (!this.device || !this.gridA) return;
-		this.makeGrid();
-		this.gridOrigins = [];
-		this.gridHidden = [];
-		this.gridRefill = [];
-		this.gridStale = true;
+		if (cell !== null && !this.gridA) {
+			const size = [LIGHT_GRID_CELLS, LIGHT_GRID_CELLS, LIGHT_GRID_CELLS * LIGHT_GRID_CASCADES];
+			const make = () =>
+				this.device.createTexture({
+					size,
+					dimension: "3d",
+					format: "rgba16float",
+					usage: TEXTURE.STORAGE_BINDING | TEXTURE.TEXTURE_BINDING,
+				});
+			this.gridA = make();
+			this.gridB = make();
+		}
 		this.writeGridUniform();
 		if (this.bind) this.rebind();
 		this.onRedraw?.();
@@ -6355,7 +6307,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		filled = filled && ready;
 		block[LIGHT_GRID_CASCADES * 4] = filled ? 1 : 0;
 		block[LIGHT_GRID_CASCADES * 4 + 1] = this.lighting?.soft ? 1 : 0;
-		block[LIGHT_GRID_CASCADES * 4 + 2] = this.gridEight ? 1 : 0;
 		this.device.queue.writeBuffer(this.gridUniform, 0, block);
 	}
 
@@ -6465,21 +6416,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// Built away from the frame (see buildLater): until it is, the light
 		// objects are worked out at each pixel, as before the grid is filled.
 		if (!this.gridPipe) {
-			const eight = this.gridEight;
 			this.buildLater(
-				eight ? "The 8-bit light grid's fill" : "The light grid's fill",
+				"The light grid's fill",
 				() =>
 					d.createComputePipelineAsync({
 						layout: "auto",
-						compute: {
-							module: d.createShaderModule({ code: gridFill(eight) }),
-							entryPoint: "fill",
-						},
+						compute: { module: d.createShaderModule({ code: GRID_FILL }), entryPoint: "fill" },
 					}),
 				(pipe) => {
-					this.gridPipes.set(eight, pipe);
-					// The switch turned again while it built: kept for when it turns back.
-					if (eight !== this.gridEight) return;
 					this.gridPipe = pipe;
 					this.gridStale = true;
 				},
@@ -6658,7 +6602,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private lampBit(bits: number): number {
 		let out = bits & ~(FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.skyGrid);
 		if (this.ambientGrid && bits & FEATURE_BIT.skyShadows) out |= FEATURE_BIT.skyGrid;
-		if (this.lampModeNow !== "full" && this.hasLights && this.gridCell === null)
+		if (
+			this.lampModeNow !== "full" &&
+			this.hasLights &&
+			this.gridCell === null &&
+			lightObjectsOn(this.render.features)
+		)
 			out |= FEATURE_BIT.halfLamps;
 		if (this.skyModeNow !== "full" && bits & FEATURE_BIT.skyShadows) out |= FEATURE_BIT.halfSky;
 		return out;
@@ -6696,6 +6645,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The solid parts' lamp light at half size, for the camera's passes to read. */
 	private drawLamps(encoder: GPUCommandEncoder, pipe: GPURenderPipeline): void {
 		const pass = encoder.beginRenderPass({
+			// Timed with the place, and as its own stage in a profile.
+			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
 				{
 					view: viewOf(this.lampLight),
@@ -8185,6 +8136,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	destroy(): void {
 		this.destroyed = true;
 		this.effects?.destroy();
+		// The canvas's own textures, which Safari holds until the canvas is
+		// collected otherwise: a profile builds the view again about ten times,
+		// and at Native those piled up until the page was closed for its memory.
+		try {
+			this.context?.unconfigure();
+		} catch {
+			// Never configured, or its device already gone.
+		}
 		this.device?.destroy();
 	}
 

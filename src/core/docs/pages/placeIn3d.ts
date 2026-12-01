@@ -387,7 +387,7 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"**Performance**",
-						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls. 8-bit light grid, also off at every level, keeps the light object grid in half the bytes, to measure what that saves (WebGPU)",
+						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls",
 					],
 					[
 						"**Light ranges**",
@@ -538,7 +538,7 @@ export function placeEditorPerformancePage(): DocPage {
 					],
 					[
 						"Device",
-						"The renderer, the GPU's name, the canvas size, the level and antialiasing the view was at, and the camera, to take the next profile from the same spot",
+						"The renderer, the GPU's name, the canvas size, the level and antialiasing the view was at, the switches changed from the level, the Graphics settings, and the camera, to take the next profile from the same spot. Each GPU error says the phase it appeared in",
 					],
 				],
 			},

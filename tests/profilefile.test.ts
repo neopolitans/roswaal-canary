@@ -16,6 +16,8 @@ import {
 	profilePose,
 	profileReport,
 	readProfileFile,
+	STAGE_LABELS,
+	STAGES,
 } from "../src/extensions/placeEditor/app/viewport/profile.js";
 
 const close = (a: CameraPose, b: CameraPose, digits = 1) => {
@@ -127,8 +129,27 @@ describe("results files", () => {
 		expect(profileReport(result)).toBe(profileReport(RESULT));
 	});
 
+	it("says in its report the switches and settings it was taken with", () => {
+		const report = profileReport({
+			...RESULT,
+			facts: {
+				...RESULT.facts,
+				switches: ["Sun shadows off"],
+				settings: { "Light object grid": "4", "Light objects resolution": "full" },
+			},
+		});
+		expect(report).toContain("Switches changed from the level: Sun shadows off");
+		expect(report).toContain("Settings: Light object grid 4; Light objects resolution full");
+		expect(profileReport(RESULT)).not.toContain("Switches changed");
+	});
+
+	it("names the half-size light pass as a stage of its own", () => {
+		expect(STAGES.indexOf("lamps")).toBeLessThan(STAGES.indexOf("glowSources"));
+		expect(STAGE_LABELS.lamps).toBe("Half-size lights");
+	});
+
 	it("is named for its renderer and when it was taken", () => {
-		expect(profileFileName(RESULT)).toBe("roswaal-profile-webgpu-2026-12-01T13-40.json");
+		expect(profileFileName(RESULT)).toBe("roswaal-profile-webgpu-2026-12-01T13-40-12.json");
 	});
 
 	it("gives a loaded profile's camera, from its line where it has no numbers", () => {

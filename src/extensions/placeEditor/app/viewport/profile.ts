@@ -32,6 +32,7 @@ export const STAGES = [
 	"lightGrid",
 	"reflections",
 	"skyCells",
+	"lamps",
 	"glowSources",
 	"occlusion",
 	"sky",
@@ -51,6 +52,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	lightGrid: "Light object grid",
 	reflections: "Reflection cube",
 	skyCells: "Lighting cells",
+	lamps: "Half-size lights",
 	glowSources: "Glow sources",
 	occlusion: "Occlusion depth",
 	sky: "Sky",
@@ -69,6 +71,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	lightGrid: "Light grid",
 	reflections: "Reflections",
 	skyCells: "Cells",
+	lamps: "Half light",
 	glowSources: "Glow src",
 	occlusion: "Occlusion",
 	sky: "Sky",
@@ -90,6 +93,8 @@ export const STAGE_HINTS: Record<Stage, string> = {
 	skyCells: "The lighting cells around the camera, found again from the near sky maps.",
 	skyOpen:
 		"The near sky maps with what is thinner than a window strut taken out: four passes over each map.",
+	lamps:
+		"Light objects, and the sky's light below Full, worked out at half or a quarter size: every part in view drawn again. Only with Light object grid Off.",
 	glowSources: "Neon and CrackedLava drawn for their glow.",
 	occlusion: "The solid parts' depth, for occlusion culling.",
 	sky: "The sky behind the place.",
@@ -425,6 +430,10 @@ export interface ProfileFacts {
 	pose?: CameraPose;
 	/** When the profile was taken, as an ISO time; absent before 1.1.0-canary.156. */
 	takenAt?: string;
+	/** Graphics' settings, by their names in Settings; absent before 1.1.0-canary.159. */
+	settings?: Record<string, string>;
+	/** Each Rendering panel switch changed from the level: "8-bit light grid on". Absent before 1.1.0-canary.159. */
+	switches?: string[];
 	draws: number;
 	instances: number;
 	triangles: number;
@@ -611,6 +620,14 @@ export function profileReport(result: ProfileResult): string {
 	if (facts.memory) lines.push(memoryLine(facts.memory));
 	if (facts.quality) lines.push(`Quality: ${facts.quality}`);
 	if (facts.camera) lines.push(`Camera: ${facts.camera}`);
+	if (facts.switches?.length)
+		lines.push(`Switches changed from the level: ${facts.switches.join(", ")}`);
+	if (facts.settings)
+		lines.push(
+			`Settings: ${Object.entries(facts.settings)
+				.map(([k, v]) => `${k} ${v}`)
+				.join("; ")}`,
+		);
 	lines.push(`Clock step: ${msText(result.clock)}`);
 	for (const stall of result.stalls ?? []) lines.push(`Did not settle: ${stall}`);
 	for (const error of result.gpuErrors ?? []) lines.push(`GPU error: ${error}`);
@@ -887,10 +904,10 @@ export function profileJson(result: ProfileResult): string {
 	);
 }
 
-/** A profile's file name: roswaal-profile-webgpu-2026-12-01T13-40.json. */
+/** A profile's file name, to the second, as two can be taken in a minute: roswaal-profile-webgpu-2026-12-01T13-40-12.json. */
 export function profileFileName(result: ProfileResult): string {
 	const renderer = result.facts.renderer.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
-	const at = (result.facts.takenAt ?? new Date().toISOString()).slice(0, 16).replace(/:/g, "-");
+	const at = (result.facts.takenAt ?? new Date().toISOString()).slice(0, 19).replace(/:/g, "-");
 	return `roswaal-profile${renderer ? `-${renderer}` : ""}-${at}.json`;
 }
 

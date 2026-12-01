@@ -7,12 +7,12 @@ import { describe, expect, it } from "vitest";
 import {
 	changedFrom,
 	DEBUG_PRESETS,
-	EXPERIMENTS,
 	FEATURE_BIT,
 	FEATURE_GROUPS,
 	FEATURES,
 	featureBits,
 	featureOn,
+	lightObjectsOn,
 	litFor,
 	offForGpu,
 	onThisDevice,
@@ -61,10 +61,7 @@ describe("the Rendering panel's switches", () => {
 		// Every switch on as Studio draws the place, but the Roswaal fixes and the
 		// switches turned on by hand (Occlusion culling), which are off.
 		expect(FEATURES.every((i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn))).toBe(true);
-		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
-			"occlusionCulling",
-			"lightGrid8",
-		]);
+		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual(["occlusionCulling"]);
 		expect(FEATURES.some((i) => i.fix)).toBe(true);
 		expect(new Set(FEATURES.map((i) => i.key)).size).toBe(FEATURES.length);
 		for (let s = 1; s <= RENDER_STEPS.length; s++)
@@ -200,10 +197,16 @@ describe("switches a device leaves off", () => {
 	 * it saved on an iPad Mini and on an RTX 40. A place that hides much behind
 	 * walls turns it on by hand, which is a change from the level.
 	 */
-	it("leave the 8-bit light grid off in every preset until it is turned on", () => {
-		for (const p of RENDER_PRESETS) expect(p.features.lightGrid8).toBe(false);
-		expect(STUDIO_FEATURES.lightGrid8).toBe(false);
-		expect(EXPERIMENTS.every((k) => FEATURES.find((i) => i.key === k)?.optIn)).toBe(true);
+	it("say whether any light object is drawn", () => {
+		expect(lightObjectsOn(STUDIO_FEATURES)).toBe(true);
+		const none = {
+			...STUDIO_FEATURES,
+			pointLights: false,
+			spotLights: false,
+			surfaceLights: false,
+		};
+		expect(lightObjectsOn(none)).toBe(false);
+		expect(lightObjectsOn({ ...none, surfaceLights: true })).toBe(true);
 	});
 
 	it("leave Occlusion culling off at every level, on any GPU, until it is turned on", () => {

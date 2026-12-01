@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.93.1",
+	version: "0.94.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.94.0",
+			roswaal: "1.1.0-canary.159",
+			date: "2026-12-01",
+			text: "Profiles record settings (benchmarkSettings plus the measured depth path) and switches changed from the level, and put each GPU error to the phase it was seen in, reading each view the sweeps build in turn. WebGpuView.destroy unconfigures the canvas context before destroying the device: Safari held each replaced canvas's textures, and an A12X iPad Pro was closed for its memory on its second profile. The half-size light pass runs only while a light-object switch is on (lightObjectsOn) and is its own profile stage, lamps; it was timed under glowSources. The 8-bit light grid switch is gone: two A12X profiles had Light objects 1.6 ms slower with it.",
+		},
 		{
 			version: "0.93.1",
 			roswaal: "1.1.0-canary.158",

@@ -76,7 +76,7 @@ import {
 } from "./occupancy.js";
 import { lightGridFor } from "./prepare.js";
 import { type Probe, type StageSink, WaitingClock } from "./profile.js";
-import { FEATURE_BIT, featureBits, featureOn, passesOf } from "./renderFeatures.js";
+import { FEATURE_BIT, featureBits, featureOn, lightObjectsOn, passesOf } from "./renderFeatures.js";
 import { DENSITY_FS_GLSL, DENSITY_GLSL, OVERDRAW_GLSL, VIEWS_GLSL } from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
@@ -5773,7 +5773,11 @@ export class WebGl2View implements ViewRenderer {
 	private lampBit(bits: number): number {
 		let out = bits & ~(FEATURE_BIT.halfLamps | FEATURE_BIT.skyGrid);
 		if (this.ambientGrid && bits & FEATURE_BIT.skyShadows) out |= FEATURE_BIT.skyGrid;
-		return this.lampAble && this.lampModeNow !== "full" && this.hasLights && this.gridCell === null
+		return this.lampAble &&
+			this.lampModeNow !== "full" &&
+			this.hasLights &&
+			this.gridCell === null &&
+			lightObjectsOn(this.render.features)
 			? out | FEATURE_BIT.halfLamps
 			: out;
 	}
@@ -6125,8 +6129,10 @@ void main() {
 		gl.clearDepth(this.farDepth);
 		// The lights at half size, before the passes that read them, in the
 		// camera's own depth (reversed where it can be).
-		if (this.lampBit(0) && !heat && !wire && !tinted && mode !== "overdraw" && mode !== "density")
+		if (this.lampBit(0) && !heat && !wire && !tinted && mode !== "overdraw" && mode !== "density") {
 			this.drawLamps(camera);
+			clock?.mark("lamps");
+		}
 		this.shape = glowShape(this.lighting?.post, postOn);
 
 		// The place is drawn off screen first when anything is added to it

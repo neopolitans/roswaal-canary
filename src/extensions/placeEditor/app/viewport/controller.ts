@@ -3700,11 +3700,21 @@ export class ViewportController {
 		const steps = RENDER_STEPS.length;
 		// The level and the camera the profile began from, for its head.
 		const startQ = this.state.quality;
+		const changed = changedFrom(render.features, this.levelFeatures(qualityLevel(startQ.level)));
 		const startedAt = `${startQ.auto ? "Automatic, " : ""}Level ${startQ.level}${
-			changedFrom(render.features, this.levelFeatures(qualityLevel(startQ.level))).length > 0
-				? ", switches changed by hand"
-				: ""
+			changed.length > 0 ? ", switches changed by hand" : ""
 		}`;
+		// Each switch changed from the level, on or off, and Graphics' settings: what the profile was taken with.
+		const switches = changed.map(
+			(k) =>
+				`${FEATURES.find((f) => f.key === k)?.label ?? k} ${render.features[k] ? "on" : "off"}`,
+		);
+		const settings: Record<string, string> = {
+			...benchmarkSettings(options),
+			...(view.setDepthPath
+				? { "Depth path, measured": this.depth.chosen ?? "full (not yet measured)" }
+				: {}),
+		};
 		const pose = this.cameraPose();
 		const camera = poseText(pose);
 		const takenAt = new Date().toISOString();
@@ -3737,14 +3747,30 @@ export class ViewportController {
 		const auto = this.auto;
 		let done = 0;
 		let phaseNow = "";
+		// The GPU's errors, each put to the phase it was seen in. Each view keeps
+		// its own, and the sweeps build the view again, so each is read in turn.
+		// Those from before the profile too: a view builds some shaders once.
+		const gpuErrors: string[] = [];
+		let errorView = this.view;
+		let errorsSeen = 0;
+		const noteErrors = () => {
+			const now = this.view;
+			if (now !== errorView) {
+				errorView = now;
+				errorsSeen = 0;
+			}
+			const all = now?.gpuErrors?.() ?? [];
+			for (const message of all.slice(errorsSeen))
+				gpuErrors.push(`${phaseNow || "Before the profile"}: ${message}`);
+			errorsSeen = all.length;
+		};
 		const phase = (name: string) => {
+			noteErrors();
 			phaseNow = name;
 			this.set({ profiling: { phase: name, done: done++, of: total } });
 		};
-		// What did not settle in time, and the GPU's errors from here on.
+		// What did not settle in time.
 		const stalls: string[] = [];
-		// Those from before it too: a view builds some shaders once.
-		const errorsFrom = 0;
 		const settle = async () => {
 			if (!(await this.viewSettled()))
 				stalls.push(
@@ -3936,6 +3962,8 @@ export class ViewportController {
 					camera,
 					pose,
 					takenAt,
+					settings,
+					switches,
 					draws: stats.draws,
 					instances: stats.instances,
 					triangles: stats.triangles,
@@ -3963,9 +3991,7 @@ export class ViewportController {
 				quality,
 				clock: clockStep(),
 				...(stalls.length > 0 ? { stalls } : {}),
-				...((this.view?.gpuErrors?.().length ?? 0) > errorsFrom
-					? { gpuErrors: [...(this.view?.gpuErrors?.() ?? [])].slice(errorsFrom) }
-					: {}),
+				...(noteErrors(), gpuErrors.length > 0 ? { gpuErrors } : {}),
 			};
 		} finally {
 			// The view as it is now: the antialiasing sweep builds it again.

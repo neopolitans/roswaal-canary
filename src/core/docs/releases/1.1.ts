@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.159",
+		date: "2026-12-01",
+		headline: "Profiles say what they were taken with, and a WebGPU view gives back its canvas.",
+		changed: [
+			"**A profile records the Graphics settings and the switches changed from the level**, and says the phase each GPU error appeared in.",
+			"**Half-size lights are a profile stage of their own**, no longer timed as Glow sources.",
+			"**The 8-bit light grid switch is gone**: on an iPad it was slower than the grid as it was.",
+		],
+		fixed: [
+			"**A WebGPU view gives back its canvas when it is replaced**, as a profile does about ten times. An iPad closed the page for its memory on a second profile.",
+			"**The half-size light pass no longer runs with every light object switched off.**",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.158",
 		date: "2026-12-01",
 		headline: "Light objects resolution says when it applies.",

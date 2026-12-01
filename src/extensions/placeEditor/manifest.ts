@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.94.0",
+	version: "0.94.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.94.1",
+			roswaal: "1.1.0-canary.160",
+			date: "2026-12-01",
+			text: "The premultiplied copy forView makes of each image, sky face and sun image for a WebGPU view is closed once the view has copied it (closeCopy); the kept originals stay open. Every view a profile builds again made a fresh copy of every image, which Safari freed late.",
+		},
 		{
 			version: "0.94.0",
 			roswaal: "1.1.0-canary.159",

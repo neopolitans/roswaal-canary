@@ -500,6 +500,16 @@ function forView(view: ViewRenderer, image: ImageBitmap): Promise<ImageBitmap> {
 }
 
 /**
+ * A copy forView made, closed once the view has copied it to the GPU: Safari
+ * frees a bitmap's pixels long after it is dropped, and a profile builds the
+ * view about ten times, each with a copy of every image (an iPad's page was
+ * closed for its memory). The kept original is left open.
+ */
+function closeCopy(copy: ImageBitmap | undefined, original: ImageBitmap): void {
+	if (copy && copy !== original) copy.close();
+}
+
+/**
  * The stage sink for a busy run that keeps only the GPU's own times: one that
  * throws the waited stages away, so a renderer with timers still splits its
  * frame by stage (WebGPU labels each pass's stamps as it cuts); none where it
@@ -1019,6 +1029,7 @@ export class ViewportController {
 					async () => {
 						const ready = await forView(view, image);
 						if (this.view === view) view.setImage(asset, ready);
+						closeCopy(ready, image);
 					},
 					[key],
 				);
@@ -1096,6 +1107,7 @@ export class ViewportController {
 				faces,
 				() => {
 					if (ready.filter(Boolean).length === faces.length) view.setSky(ready);
+					faces.forEach((face, i) => closeCopy(ready[i], face));
 				},
 				keys,
 			);
@@ -1320,6 +1332,7 @@ export class ViewportController {
 				async () => {
 					const ready = await forView(view, image);
 					if (this.view === view) view.setSunImage(ready);
+					closeCopy(ready, image);
 				},
 				[key],
 			);

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.160",
+		date: "2026-12-01",
+		headline: "Images are let go of once the view has them.",
+		fixed: [
+			"**WebGPU lets go of its copy of each image once the view has it**: each of the ten or so views a profile builds held a copy of every Decal, Texture and Sky image, which an iPad's memory ran out under.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.159",
 		date: "2026-12-01",
 		headline: "Profiles say what they were taken with, and a WebGPU view gives back its canvas.",

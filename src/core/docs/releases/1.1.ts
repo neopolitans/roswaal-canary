@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.177",
+		date: "2026-12-01",
+		headline: "The light object grid is read with half the samples.",
+		changed: [
+			"**WebGPU reads the light object grid with one sample of each of its two textures**, not two. The picture is the same to within a level or two.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.176",
 		date: "2026-12-01",
 		headline: "Profiles time the light grid's filling.",

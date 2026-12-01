@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.167",
+		date: "2026-12-01",
+		headline:
+			"Neon's glow no longer draws the place twice, frames wait for the GPU, and a profile keeps one GPU device.",
+		changed: [
+			"**Neon's glow draws only the parts that glow**, against the depth the place already drew. Before, it drew every part a second time.",
+			"**Frames wait for the GPU** at every frame rate, as Unlimited did: no more than two are queued, so a rate the GPU cannot keep no longer stutters as the queue fills and drains.",
+		],
+		fixed: [
+			"**A profile builds the view again on the same GPU device**, not a new one each time: an iPad's page was closed while the sixth to eighth was being made.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.166",
 		date: "2026-12-01",
 		headline: "Frame rate can be capped at 40.",

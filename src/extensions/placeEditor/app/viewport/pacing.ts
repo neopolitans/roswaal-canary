@@ -157,3 +157,48 @@ export class SteadyVsync {
 		this.work = [];
 	}
 }
+
+/** Frames sent to the GPU and not yet finished that a display-paced frame may draw over: see GpuQueue. */
+export const MOST_QUEUED = 2;
+/** How long a frame that never says it finished holds the next back, in ms (a lost device). */
+const QUEUE_PATIENCE = 250;
+
+/**
+ * Frames sent to the GPU and not yet finished, so the display's frames go no
+ * faster than the GPU draws them. Without it, a frame was sent at every
+ * refresh whether or not the GPU had finished the last: at 19.6 ms of GPU work
+ * against a 16.7 ms refresh, an iPad Pro's queue grew until Safari held the
+ * page back, then drained, and the view stuttered at every frame rate above
+ * what the GPU could keep (1 Dec 2026). Two at most: the GPU always has the
+ * next to start, and a frame waits behind one at most.
+ */
+export class GpuQueue {
+	private owner: object | null = null;
+	private count = 0;
+	private sentAt = Number.NEGATIVE_INFINITY;
+
+	/** Whether `owner`'s GPU is MOST_QUEUED frames behind at `now`: this refresh is let go. */
+	behind(owner: object, now: number): boolean {
+		if (owner !== this.owner || this.count < MOST_QUEUED) return false;
+		return now - this.sentAt < QUEUE_PATIENCE;
+	}
+
+	/** A frame of `owner`'s sent at `now`, `done` once the GPU has finished it. */
+	sent(owner: object, now: number, done: Promise<unknown>): void {
+		if (owner !== this.owner) {
+			this.owner = owner;
+			this.count = 0;
+		}
+		this.count++;
+		this.sentAt = now;
+		const finish = () => {
+			if (this.owner === owner) this.count = Math.max(0, this.count - 1);
+		};
+		done.then(finish, finish);
+	}
+
+	/** Frames of `owner`'s still with the GPU. */
+	waiting(owner: object): number {
+		return owner === this.owner ? this.count : 0;
+	}
+}

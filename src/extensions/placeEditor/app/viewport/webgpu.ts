@@ -54,8 +54,8 @@ import {
 	visibleRuns,
 } from "./culling.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
-import { boxEdges, featureEdges, meshFor, sceneGlows, sceneGrainy } from "./geometry.js";
-import { canvasBytes, GpuMemory, trackWebGpu } from "./gpuMemory.js";
+import { boxEdges, featureEdges, glowRows, meshFor, sceneGlows, sceneGrainy } from "./geometry.js";
+import { canvasBytes, GpuMemory, trackedDevice } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import { type BoxRows, highlightBoxes, meshReach, screenRect } from "./highlightRect.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
@@ -237,6 +237,100 @@ const TEXTURE = {
 	RENDER_ATTACHMENT: 0x10,
 } as const;
 const MAP_READ = 0x1;
+
+/** The page's GPU device and what its adapter offers: see gpuForPage. */
+interface PageGpu {
+	device: GPUDevice;
+	/** The adapter's words for itself; Safari's are all "apple". */
+	name: string;
+	timed: boolean;
+	half: boolean;
+}
+
+let pageGpu: Promise<PageGpu> | null = null;
+
+/**
+ * One GPU device for the page, kept while views come and go. A profile builds
+ * the view again about ten times, and each asked Safari for a device of its
+ * own: an A12X iPad Pro's page was closed every time while the sixth to
+ * eighth was being made (1 Dec 2026), each destroyed one let go of though it
+ * was. Every feature the adapter has is asked for, so any view can use
+ * timestamps or half floats on it. Lost, the next view asks for another.
+ */
+function gpuForPage(): Promise<PageGpu> {
+	if (pageGpu) return pageGpu;
+	const asked = (async (): Promise<PageGpu> => {
+		const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+		if (!adapter) throw new Error("no WebGPU adapter");
+		const info = (
+			adapter as { info?: { vendor?: string; architecture?: string; description?: string } }
+		).info;
+		const name =
+			[...new Set([info?.vendor, info?.architecture, info?.description].filter((s) => !!s))].join(
+				" ",
+			) || "Not given";
+		const timed = adapter.features.has("timestamp-query");
+		const half = adapter.features.has("shader-f16");
+		const features: GPUFeatureName[] = [];
+		if (timed) features.push("timestamp-query");
+		if (half) features.push("shader-f16");
+		const device = await adapter.requestDevice(
+			features.length > 0 ? { requiredFeatures: features } : undefined,
+		);
+		void device.lost.then(() => {
+			if (pageGpu === asked) pageGpu = null;
+		});
+		return { device, name, timed, half };
+	})();
+	pageGpu = asked;
+	asked.catch(() => {
+		if (pageGpu === asked) pageGpu = null;
+	});
+	return asked;
+}
+
+/**
+ * How much farther the glow's copy of the place's depth is put, as a share
+ * of the distance: a glowing part drawn again at its own depth passes against
+ * itself, and fails against anything nearer. Kept small: at 0.004 the glow
+ * of Neon under thin covers showed through them.
+ */
+const GLOW_DEPTH_BACK = 0.0002;
+
+/**
+ * The place's depth copied into the glow's own, at the glow's size: one texel
+ * of each block (or a pixel's first sample under MSAA), pushed back by
+ * GLOW_DEPTH_BACK. Reverse depth, near/w: a share farther is that share less.
+ */
+function glowDepthWgsl(multisampled: boolean): string {
+	return `
+@group(0) @binding(0) var placeDepth: ${multisampled ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
+struct CopyParams { k: vec4f };
+@group(0) @binding(1) var<uniform> cp: CopyParams;
+@vertex fn vsWhole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fsCopy(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
+	let most = vec2i(textureDimensions(placeDepth)) - vec2i(1);
+	let px = min(vec2i(floor(at.xy * cp.k.xy)), most);
+	var d = textureLoad(placeDepth, px, 0);
+	// Smaller than the place: a glowing part is drawn where its pixel's middle
+	// falls, up to a texel from this one, so it is let past by as much as its
+	// surface's depth changes in a texel each way: the gentler side of each,
+	// so the edge of a part in front, much nearer, does not count. Under MSAA
+	// too: a pixel's first sample is not its middle.
+	if (cp.k.x > 1.5 || cp.k.w > 0.5) {
+		let l = textureLoad(placeDepth, clamp(px - vec2i(1, 0), vec2i(0), most), 0);
+		let r = textureLoad(placeDepth, clamp(px + vec2i(1, 0), vec2i(0), most), 0);
+		let u = textureLoad(placeDepth, clamp(px - vec2i(0, 1), vec2i(0), most), 0);
+		let w = textureLoad(placeDepth, clamp(px + vec2i(0, 1), vec2i(0), most), 0);
+		d -= min(abs(r - d), abs(d - l)) + min(abs(w - d), abs(d - u));
+	}
+	return d / (1.0 + cp.k.z);
+}
+`;
+}
 
 /**
  * The glow round what gives light of its own: blurred one way and then the
@@ -1688,8 +1782,6 @@ fn glowSource(i: VOut) -> vec3f {
 	if (u32(b.z) == 14u) { return min(lavaLight(pattern(14u, uv, b.x).z), vec3f(1.0)) * 0.2; }
 	return vec3f(0.0);
 }
-// Its alpha, 0, clears what images cover: a part in front of an image hides it.
-@fragment fn fsGlow(i: VOut) -> @location(0) vec4f { return vec4f(glowSource(i), 0.0); }
 // The glow's source as vsGlow draws it: a part's light scaled by \`k\`.
 struct GOut {
 	@builtin(position) clip: vec4f, @location(0) colour: vec3f, @location(1) @interpolate(flat) id: u32,
@@ -2238,11 +2330,12 @@ export class WebGpuView implements ViewRenderer {
 	private glass: Draw[] = [];
 	/** Fully transparent parts a Highlight covers: the highlights' mask alone draws them. */
 	private ghosts: Draw[] = [];
+	/** The solid parts that can glow, Neon and CrackedLava, alone: the glow's source draws only these. */
+	private glowDraws: Draw[] = [];
 	private glassHides = true;
 	private scene?: PlaceScene;
 	private glassDepth!: GPURenderPipeline;
 	private glassBlended!: GPURenderPipeline;
-	private glowGlassDepth!: GPURenderPipeline;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
@@ -2318,14 +2411,12 @@ export class WebGpuView implements ViewRenderer {
 			format: this.format,
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
-		// Its own depth where it cannot share the frame's: at half size, or one
-		// sample a pixel under MSAA.
-		if (half || this.samples > 1)
-			this.glowDepth = d.createTexture({
-				size,
-				format: "depth32float",
-				usage: TEXTURE.RENDER_ATTACHMENT,
-			});
+		// Its own depth, filled from the place's once the place is drawn: see drawGlow.
+		this.glowDepth = d.createTexture({
+			size,
+			format: "depth32float",
+			usage: TEXTURE.RENDER_ATTACHMENT,
+		});
 		// The blur's groups name the source, and the composite the blur's
 		// targets: made again with it.
 		for (const t of [this.glow?.a, this.glow?.b, this.glow?.c, this.glow?.d]) t?.destroy();
@@ -2816,30 +2907,16 @@ export class WebGpuView implements ViewRenderer {
 		progress?: (shaders: number) => void,
 	): Promise<void> {
 		this.canvas = canvas;
-		const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
-		if (!adapter) throw new Error("no WebGPU adapter");
-		const info = (
-			adapter as { info?: { vendor?: string; architecture?: string; description?: string } }
-		).info;
-		// Safari gives the same word for all three: "apple".
-		this.gpuName =
-			[...new Set([info?.vendor, info?.architecture, info?.description].filter((s) => !!s))].join(
-				" ",
-			) || "Not given";
+		const gpu = await gpuForPage();
+		this.gpuName = gpu.name;
 		// Timestamps where the adapter has them, for the Rendering panel's GPU times.
-		const timed = adapter.features.has("timestamp-query");
-		this.halfOn = this.half && adapter.features.has("shader-f16");
-		const features: GPUFeatureName[] = [];
-		if (timed) features.push("timestamp-query");
-		if (this.halfOn) features.push("shader-f16");
-		this.device = await adapter.requestDevice(
-			features.length > 0 ? { requiredFeatures: features } : undefined,
-		);
-		this.device.addEventListener("uncapturederror", (event) =>
-			this.noteGpuError((event as GPUUncapturedErrorEvent).error.message),
-		);
-		// Before anything is made, so all of it is counted.
-		trackWebGpu(this.device, this.memory);
+		const timed = gpu.timed;
+		this.halfOn = this.half && gpu.half;
+		this.pageDevice = gpu.device;
+		// The page's device, what this view makes on it counted as its own, to
+		// give back when it goes (see destroy).
+		this.device = trackedDevice(gpu.device, this.memory);
+		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;
 			this.timing = {
@@ -2855,7 +2932,8 @@ export class WebGpuView implements ViewRenderer {
 		this.context = canvas.getContext("webgpu") as GPUCanvasContext;
 		if (!this.context) throw new Error("no WebGPU context");
 		this.format = navigator.gpu.getPreferredCanvasFormat();
-		this.context.configure({ device: this.device, format: this.format, alphaMode: "opaque" });
+		// The device itself: configure takes no stand-in for it.
+		this.context.configure({ device: gpu.device, format: this.format, alphaMode: "opaque" });
 
 		const d = this.device;
 		const module = await this.shaderModule();
@@ -3384,14 +3462,34 @@ export class WebGpuView implements ViewRenderer {
 			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
 			multisample: glowSamples,
 		});
-		this.pipeline((p) => (this.glowGlassDepth = p), {
-			layout: pipelineLayout,
-			vertex: { module, entryPoint: "vs", buffers },
-			fragment: { module, entryPoint: "fsGlow", targets: [{ ...glowTarget, writeMask: 0 }] },
-			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: depth,
-			multisample: glowSamples,
-		});
+		// The place's depth into the glow's own, at its size (see drawGlow).
+		{
+			const multi = this.samples > 1;
+			this.glowDepthLayout = d.createBindGroupLayout({
+				entries: [
+					{
+						binding: 0,
+						visibility: STAGE.FRAGMENT,
+						texture: { sampleType: "depth", multisampled: multi },
+					},
+					{ binding: 1, visibility: STAGE.FRAGMENT, buffer: {} },
+				],
+			});
+			this.glowDepthParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			const copy = d.createShaderModule({ code: glowDepthWgsl(multi) });
+			this.pipeline((p) => (this.glowDepthPipe = p), {
+				layout: d.createPipelineLayout({ bindGroupLayouts: [this.glowDepthLayout] }),
+				vertex: { module: copy, entryPoint: "vsWhole" },
+				fragment: {
+					module: copy,
+					entryPoint: "fsCopy",
+					targets: [{ ...glowTarget, writeMask: 0 }],
+				},
+				primitive: { topology: "triangle-list" },
+				depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "always" },
+				multisample: glowSamples,
+			});
+		}
 		// Decals and Textures in the glow's pass: what they cover glows no more.
 		this.pipeline((p) => (this.imageVeil = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
@@ -3549,7 +3647,13 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	setScene(scene: PlaceScene, moving = false): void {
-		for (const d of [...this.draws, ...this.clear, ...this.glass, ...this.ghosts]) {
+		for (const d of [
+			...this.draws,
+			...this.clear,
+			...this.glass,
+			...this.ghosts,
+			...this.glowDraws,
+		]) {
 			for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
 			d.edges?.buffer.destroy();
 		}
@@ -3574,6 +3678,7 @@ export class WebGpuView implements ViewRenderer {
 		this.draws = [];
 		this.clear = [];
 		this.glass = [];
+		this.glowDraws = [];
 		this.clearEye = null;
 		this.glowing = sceneGlows(scene);
 		this.grainy = sceneGrainy(scene);
@@ -3611,6 +3716,15 @@ export class WebGpuView implements ViewRenderer {
 					highlighted: rowsIn(chunked.data, glass.count, lit),
 					chunks: chunked.chunks,
 				});
+			}
+			if (solid.count > 0 && this.glowing) {
+				const glows = glowRows(solid.data, solid.count);
+				if (glows.count > 0)
+					this.glowDraws.push({
+						...shape(),
+						instances: this.make(glows.data, BUFFER.VERTEX),
+						count: glows.count,
+					});
 			}
 			if (solid.count > 0) {
 				// Sorted into chunks of nearby parts, for culling.
@@ -4234,7 +4348,8 @@ fn at(c: vec2i) -> u32 {
 	 */
 	private drawGlow(encoder: GPUCommandEncoder): void {
 		const glow = this.glow;
-		if (!glow || !this.glowFull) return;
+		if (!glow || !this.glowFull || !this.glowDepth) return;
+		const down = this.glowDepthGroup();
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
 			// Straight into its own target: one sample a pixel, never the frame's multisampled one.
@@ -4247,26 +4362,102 @@ fn at(c: vec2i) -> u32 {
 				},
 			],
 			depthStencilAttachment: {
-				view: viewOf(this.glowDepth ?? this.depth!),
+				view: viewOf(this.glowDepth),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
 			},
 		});
-		pass.setBindGroup(0, this.bind);
-		pass.setPipeline(this.glowSolid);
-		this.solids(pass);
-		if (this.glass.length > 0) {
-			pass.setPipeline(this.glowGlassDepth);
-			this.solids(pass, this.glass);
+		// The place's depth as its pass left it, Glass and the images in it:
+		// what hides a glowing part hides its glow. This pass drew every solid
+		// part again before, only to find what hid the few that glow, which
+		// doubled an iPad Pro's draws whenever Neon glowed (1 Dec 2026).
+		if (down && this.glowDepthPipe) {
+			pass.setPipeline(this.glowDepthPipe);
+			pass.setBindGroup(0, down);
+			pass.draw(3);
+			pass.setBindGroup(0, this.bind);
+			pass.setPipeline(this.glowSolid);
+			this.solids(pass, this.glowDraws, true);
+			if (this.clear.length > 0) {
+				pass.setPipeline(this.glowSeen);
+				this.solids(pass, this.clear);
+			}
+			this.veilImages(pass);
 		}
-		if (this.clear.length > 0) {
-			pass.setPipeline(this.glowSeen);
-			this.solids(pass, this.clear);
-		}
-		this.veilImages(pass);
 		pass.end();
 		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
+	}
+
+	/**
+	 * A pass's colour going to `target` with its samples kept, to be taken up
+	 * by another pass: resolved only by that one (see `into`).
+	 */
+	private kept(target: GPUTextureView): { view: GPUTextureView; storeOp: GPUStoreOp } {
+		return this.samples > 1
+			? { view: viewOf(this.msaa!), storeOp: "store" }
+			: { view: target, storeOp: "store" };
+	}
+
+	/**
+	 * The place's pass ended once its solid parts are in, the glow's source
+	 * drawn against their depth then, and the pass taken up again where it
+	 * was, into the frame, for the images and the see-through parts.
+	 */
+	private glowBeforeCovers(
+		encoder: GPUCommandEncoder,
+		pass: GPURenderPassEncoder,
+		depthAfter: boolean,
+	): GPURenderPassEncoder {
+		pass.end();
+		this.drawGlow(encoder);
+		const next = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ ...this.into(viewOf(this.frame!)), loadOp: "load" }],
+			depthStencilAttachment: {
+				view: viewOf(this.depth!),
+				depthLoadOp: "load",
+				depthStoreOp: depthAfter ? "store" : "discard",
+			},
+		});
+		next.setBindGroup(0, this.bind);
+		return next;
+	}
+
+	/** Copies the place's depth into the glow's, a hair farther: see GLOW_DEPTH_BACK. */
+	private glowDepthPipe: GPURenderPipeline | null = null;
+	private glowDepthLayout: GPUBindGroupLayout | null = null;
+	private glowDepthParams: GPUBuffer | null = null;
+	/** The bind group reading the place's depth, made again with it. */
+	private glowDepthBound: { depth: GPUTexture; group: GPUBindGroup } | null = null;
+
+	/** The place's depth for the glow's pass to copy, and its size against the glow's. */
+	private glowDepthGroup(): GPUBindGroup | null {
+		const depth = this.depth;
+		const glow = this.glowFull;
+		if (!depth || !glow || !this.glowDepthLayout || !this.glowDepthParams) return null;
+		this.device.queue.writeBuffer(
+			this.glowDepthParams,
+			0,
+			new Float32Array([
+				depth.width / glow.width,
+				depth.height / glow.height,
+				GLOW_DEPTH_BACK,
+				this.samples > 1 ? 1 : 0,
+			]),
+		);
+		if (this.glowDepthBound?.depth !== depth)
+			this.glowDepthBound = {
+				depth,
+				group: this.device.createBindGroup({
+					layout: this.glowDepthLayout,
+					entries: [
+						{ binding: 0, resource: depth.createView() },
+						{ binding: 1, resource: { buffer: this.glowDepthParams } },
+					],
+				}),
+			};
+		return this.glowDepthBound.group;
 	}
 
 	/**
@@ -4606,11 +4797,7 @@ fn at(c: vec2i) -> u32 {
 			this.shapeSpread = this.shape.spread;
 		}
 		q.writeBuffer(this.gradeBuffer, 0, gradeBlock(this.lighting?.post, postOn));
-		if (glowing) {
-			if (this.clear.length > 0) this.sortClear(camera.eye);
-			this.drawGlow(encoder);
-			encoder = this.cut(encoder, "glowSources");
-		}
+		// The glow's source is drawn once the place is, against its depth: below.
 		// After the glow, which clears the same depth for its own pass.
 		// The lean path's small depth is for occlusion alone: none while nothing
 		// is tested against it or the eye moves. The full path's is the main
@@ -4632,11 +4819,20 @@ fn at(c: vec2i) -> u32 {
 				(this.particleHalf ||
 					this.handleDraws.length > 0 ||
 					(!!this.selection && this.hideBehind)));
+		// The glow's source is drawn against the solid parts' depth alone, as it
+		// was when it drew them itself: Glass hides no glow, and a Texture over
+		// Neon is laid over its glow after (veilImages), its part a lift behind
+		// it. So with either to draw, the place's pass ends once the solid parts
+		// are in and is taken up again, its samples kept between (see glowBeforeCovers).
+		const images = show.images && !heat;
+		const glowSplit = glowing && (images || (show.seeThrough && this.glass.length > 0));
 		let pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
 				{
-					...this.into(glow ? viewOf(this.frame!) : screen),
+					...(glowSplit
+						? this.kept(viewOf(this.frame!))
+						: this.into(glow ? viewOf(this.frame!) : screen)),
 					clearValue: heat
 						? { r: 0, g: 0, b: 0, a: 1 }
 						: wire
@@ -4651,11 +4847,11 @@ fn at(c: vec2i) -> u32 {
 				view: viewOf(this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: load ? "load" : "clear",
-				depthStoreOp: depthAfter ? "store" : "discard",
+				// Kept for the glow's source too, which is drawn against it.
+				depthStoreOp: depthAfter || glowing ? "store" : "discard",
 			},
 		});
 		pass.setBindGroup(0, this.bind);
-		const images = show.images && !heat;
 		if (show.sky && !heat && !wire) {
 			pass.setPipeline(this.skyPipeline);
 			pass.draw(3);
@@ -4688,6 +4884,7 @@ fn at(c: vec2i) -> u32 {
 			pass.setPipeline(lean ? lit.solidWrite : lit.solid);
 			this.solids(pass);
 			this.count(this.draws);
+			if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter);
 			// The images, the see-through parts' too, before any see-through
 			// part, and into the depth where mostly opaque: one in front blends
 			// over them, one behind is hidden, and their own part, a lift
@@ -4734,6 +4931,9 @@ fn at(c: vec2i) -> u32 {
 			}
 			encoder = this.cut(encoder, "place");
 			if (glowing) {
+				// Its see-through parts sorted by the place's pass, for this frame's eye.
+				if (!glowSplit) this.drawGlow(encoder);
+				encoder = this.cut(encoder, "glowSources");
 				const b = this.lighting?.post.bloom;
 				q.writeBuffer(
 					this.postParams[7],
@@ -8168,14 +8368,20 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			// Never configured, or its device already gone.
 		}
 		// Every texture and buffer it made, each given back now: see destroyAll.
+		// The device is the page's, and stays for the next view.
 		this.memory.destroyAll();
 		this.timing?.set.destroy();
-		this.device?.destroy();
+		this.pageDevice?.removeEventListener("uncapturederror", this.onGpuError);
 	}
 
-	/** Settles once the device is destroyed and let go; at once where it never started. */
+	/** The page's device itself, which this view's `device` stands in for: see gpuForPage. */
+	private pageDevice: GPUDevice | null = null;
+	private readonly onGpuError = (event: Event) =>
+		this.noteGpuError((event as GPUUncapturedErrorEvent).error.message);
+
+	/** Settles once the GPU has done what was asked before destroy, its frees too. */
 	gone(): Promise<unknown> {
-		return this.device?.lost ?? Promise.resolve();
+		return this.pageDevice?.queue.onSubmittedWorkDone() ?? Promise.resolve();
 	}
 
 	/** Gone: a switch whose pipelines compile after leaves it alone. */

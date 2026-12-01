@@ -6,7 +6,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { FrameCap, SteadyVsync } from "../src/extensions/placeEditor/app/viewport/pacing.js";
+import {
+	FrameCap,
+	GpuQueue,
+	MOST_QUEUED,
+	SteadyVsync,
+} from "../src/extensions/placeEditor/app/viewport/pacing.js";
 
 const HZ60 = 1000 / 60;
 
@@ -121,5 +126,54 @@ describe("Steady", () => {
 		const again = t;
 		const second = fullAt(600);
 		expect((second ?? 0) - again).toBeGreaterThan(9000);
+	});
+});
+
+describe("the GPU's queue", () => {
+	const view = {};
+	const later = () => {
+		let done!: () => void;
+		const p = new Promise<void>((r) => {
+			done = r;
+		});
+		return { p, done };
+	};
+
+	it("lets a refresh go only while two frames are still with the GPU", async () => {
+		expect(MOST_QUEUED).toBe(2);
+		const q = new GpuQueue();
+		const a = later();
+		const b = later();
+		expect(q.behind(view, 0)).toBe(false);
+		q.sent(view, 0, a.p);
+		expect(q.behind(view, 16)).toBe(false);
+		q.sent(view, 16, b.p);
+		expect(q.behind(view, 33)).toBe(true);
+		a.done();
+		await a.p;
+		await Promise.resolve();
+		expect(q.waiting(view)).toBe(1);
+		expect(q.behind(view, 50)).toBe(false);
+	});
+
+	it("is not held up for long by a frame that never finishes, nor by another view's", () => {
+		const q = new GpuQueue();
+		const never = new Promise<void>(() => {});
+		q.sent(view, 0, never);
+		q.sent(view, 16, never);
+		expect(q.behind(view, 100)).toBe(true);
+		expect(q.behind(view, 16 + 300)).toBe(false);
+		expect(q.behind({}, 20)).toBe(false);
+		q.sent({}, 20, never);
+		expect(q.waiting(view)).toBe(0);
+	});
+
+	it("counts a frame the GPU failed as done", async () => {
+		const q = new GpuQueue();
+		const failed = Promise.reject(new Error("lost"));
+		q.sent(view, 0, failed);
+		await failed.catch(() => {});
+		await Promise.resolve();
+		expect(q.waiting(view)).toBe(0);
 	});
 });

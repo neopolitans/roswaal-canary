@@ -188,8 +188,40 @@ function sizeOf(size: GPUExtent3D): [number, number, number] {
 
 /** Counts every texture and buffer `device` makes from now on into `memory`. */
 export function trackWebGpu(device: GPUDevice, memory: GpuMemory): void {
+	const counting = countedMakers(device, memory);
+	device.createTexture = counting.createTexture;
+	device.createBuffer = counting.createBuffer;
+}
+
+/**
+ * `device` as one view sees it: what it makes counted into that view's
+ * `memory`, the device itself untouched, so views made one after another on
+ * one device each count, and give back, their own (see WebGpuView.init).
+ * Everything else is the device's own, called on it.
+ */
+export function trackedDevice(device: GPUDevice, memory: GpuMemory): GPUDevice {
+	const counting = countedMakers(device, memory);
+	const bound = new Map<PropertyKey, unknown>();
+	return new Proxy(device, {
+		get(target, key) {
+			if (key === "createTexture") return counting.createTexture;
+			if (key === "createBuffer") return counting.createBuffer;
+			const value = Reflect.get(target, key, target);
+			if (typeof value !== "function") return value;
+			let fn = bound.get(key);
+			if (!fn) bound.set(key, (fn = value.bind(target)));
+			return fn;
+		},
+	});
+}
+
+/** createTexture and createBuffer on `device`, each counted into `memory`. */
+function countedMakers(
+	device: GPUDevice,
+	memory: GpuMemory,
+): Pick<GPUDevice, "createTexture" | "createBuffer"> {
 	const makeTexture = device.createTexture.bind(device);
-	device.createTexture = (desc: GPUTextureDescriptor) => {
+	const createTexture = (desc: GPUTextureDescriptor) => {
 		const texture = makeTexture(desc);
 		const [w, h, layers] = sizeOf(desc.size);
 		const bytes = textureBytes(
@@ -209,7 +241,7 @@ export function trackWebGpu(device: GPUDevice, memory: GpuMemory): void {
 		return texture;
 	};
 	const makeBuffer = device.createBuffer.bind(device);
-	device.createBuffer = (desc: GPUBufferDescriptor) => {
+	const createBuffer = (desc: GPUBufferDescriptor) => {
 		const buffer = makeBuffer(desc);
 		const kind = desc.usage & (BUFFER_VERTEX | BUFFER_INDEX) ? "meshes" : "buffers";
 		memory.add(buffer, kind, desc.size);
@@ -220,6 +252,7 @@ export function trackWebGpu(device: GPUDevice, memory: GpuMemory): void {
 		};
 		return buffer;
 	};
+	return { createTexture, createBuffer };
 }
 
 /** WebGL2's internal formats, as the names TEXEL knows them by. */

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.97.0",
+	version: "0.97.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.97.1",
+			roswaal: "1.1.0-canary.167",
+			date: "2026-12-01",
+			text: "WebGPU: one GPUDevice for the page (gpuForPage), each view's textures and buffers counted through trackedDevice and destroyed with it, so a profile's rebuilds ask for no new device; display-paced frames wait while two are still with the GPU (GpuQueue); the glow's source draws only Neon and CrackedLava parts, after the place's solid parts and against their depth (copied to the glow's size, with a slope allowance at half size and under MSAA), the place's pass split before images and Glass when glowing.",
+		},
 		{
 			version: "0.97.0",
 			roswaal: "1.1.0-canary.166",

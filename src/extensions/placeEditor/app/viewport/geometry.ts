@@ -169,12 +169,31 @@ export function sceneGlows(scene: PlaceScene): boolean {
 		for (const k of SCENE_KINDS) {
 			const { data, count } = set[k];
 			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
-			for (let i = 0; i < count; i++) {
-				const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
-				if (m && (m.shade === MATERIAL_SHADE.neon || m.pattern === "lava")) return true;
-			}
+			for (let i = 0; i < count; i++) if (rowGlows(words, i)) return true;
 		}
 	return false;
+}
+
+/** Whether row `i` of `words` is a part whose material gives off light: Neon, or CrackedLava. */
+function rowGlows(words: Uint32Array, i: number): boolean {
+	const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
+	return !!m && (m.shade === MATERIAL_SHADE.neon || m.pattern === "lava");
+}
+
+/**
+ * The rows of `count` in `data` whose parts can glow, in a set of their own:
+ * all the glow's source draws of the solid parts (see WebGpuView.drawGlow).
+ */
+export function glowRows(data: Float32Array, count: number): { data: Float32Array; count: number } {
+	const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+	const out = new Float32Array(count * SCENE_STRIDE);
+	let n = 0;
+	for (let i = 0; i < count; i++) {
+		if (!rowGlows(words, i)) continue;
+		out.set(data.subarray(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE), n * SCENE_STRIDE);
+		n++;
+	}
+	return { data: out.slice(0, n * SCENE_STRIDE), count: n };
 }
 
 export interface Mesh {

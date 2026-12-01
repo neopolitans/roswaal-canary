@@ -74,7 +74,7 @@ import {
 	type ViewShot,
 } from "./marquee.js";
 import { loadMeshes } from "./meshes.js";
-import { FrameCap, RefreshMeter, SteadyVsync } from "./pacing.js";
+import { FrameCap, GpuQueue, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
 	type CameraPose,
@@ -3445,6 +3445,8 @@ export class ViewportController {
 	private stillSkipped = 0;
 	/** Steady's halving: see pacing.ts. */
 	private steady = new SteadyVsync();
+	/** WebGPU's frames still with the GPU, so the display's go no faster than it: see GpuQueue. */
+	private gpuQueue = new GpuQueue();
 
 	/**
 	 * The next frame: the display's, or when the rate is Unlimited, as soon as
@@ -3487,6 +3489,17 @@ export class ViewportController {
 			if (
 				(typeof rate === "number" && !this.cap.allows(now, rate)) ||
 				(rate === "steady" && !this.steady.allows(now))
+			) {
+				this.nextFrame(draw);
+				return;
+			}
+			// The GPU two frames behind: this refresh is let go, and the next
+			// asked, rather than sending a frame it cannot start. (Unlimited
+			// waits for it in nextFrame.)
+			if (
+				rate !== "unlimited" &&
+				this.view.backend === "WebGPU" &&
+				this.gpuQueue.behind(this.view, now)
 			) {
 				this.nextFrame(draw);
 				return;
@@ -3546,6 +3559,7 @@ export class ViewportController {
 			}
 			if (!timed && dynamic && moving) this.dynamicFrame(now, gap, false);
 			if (rate === "unlimited") this.inFlight = [this.inFlight[1], this.view.settled()];
+			else if (timed) this.gpuQueue.sent(this.view, now, this.view.settled());
 			this.countFrame(now);
 			this.showRotation();
 			// Beams and particles that move keep the view drawing, at the frame

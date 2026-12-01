@@ -13,6 +13,7 @@ import {
 	memoryRows,
 	memoryText,
 	textureBytes,
+	trackedDevice,
 	trackWebGl2,
 	trackWebGpu,
 } from "../src/extensions/placeEditor/app/viewport/gpuMemory.js";
@@ -92,6 +93,42 @@ describe("counting a WebGPU device", () => {
 		frame.destroy();
 		expect(memory.use().kinds.find((k) => k.kind === "frame")).toBeUndefined();
 		expect(memory.use(1000).total).toBe(16 * MB + 3 * MB + 256 + 1000);
+	});
+
+	it("counts each view's own on one shared device, the device left as it was", () => {
+		class FakeDevice {
+			label = "page";
+			made = 0;
+			createTexture() {
+				this.made++;
+				return { destroy() {} };
+			}
+			createBuffer() {
+				this.made++;
+				return { destroy() {} };
+			}
+			createSampler() {
+				return { from: this.label };
+			}
+		}
+		const shared = new FakeDevice();
+		const own = shared.createTexture;
+		const first = new GpuMemory();
+		const second = new GpuMemory();
+		const a = trackedDevice(shared as unknown as GPUDevice, first);
+		const b = trackedDevice(shared as unknown as GPUDevice, second);
+		a.createTexture({ size: [1024, 1024], format: "rgba8unorm", usage: 0x10 });
+		b.createBuffer({ size: 256, usage: 0x40 });
+		expect(first.use().total).toBe(4 * MB);
+		expect(second.use().total).toBe(256);
+		expect(shared.made).toBe(2);
+		// Everything else is the device's own, called on it.
+		expect((a.createSampler() as unknown as { from: string }).from).toBe("page");
+		expect(a.label).toBe("page");
+		expect(shared.createTexture).toBe(own);
+		first.destroyAll();
+		expect(first.use().total).toBe(0);
+		expect(second.use().total).toBe(256);
 	});
 
 	it("destroys everything still held, once each, for a view going away", () => {

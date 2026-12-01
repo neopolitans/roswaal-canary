@@ -7017,7 +7017,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const boxes = this.scene ? boxesOf(this.scene) : null;
 		const bits = this.render ? renderDebug(this.render)[1] : 0;
 		const soft = this.lighting?.soft ? 1 : 0;
-		const pass = encoder.beginComputePass();
+		// Timed as its own stage (lightGrid), as the sky's compute pass is: a
+		// profile showed it at nothing before, as no pass of it was stamped.
+		const pass = encoder.beginComputePass({
+			timestampWrites: this.stamp(null) as GPUComputePassTimestampWrites | undefined,
+		});
 		pass.setPipeline(this.gridPipe);
 		jobs.forEach(({ k, region }, j) => {
 			const size = cell * 2 ** k;

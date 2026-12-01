@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.176",
+		date: "2026-12-01",
+		headline: "Profiles time the light grid's filling.",
+		fixed: [
+			"**A profile's Light grid stage shows what filling the grid costs the GPU**: it read nothing before, as that pass was not timed.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.175",
 		date: "2026-12-01",
 		headline: "Parts no light reaches skip the light objects' work.",

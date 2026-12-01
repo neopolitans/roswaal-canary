@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.99.1",
+	version: "0.99.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.99.2",
+			roswaal: "1.1.0-canary.176",
+			date: "2026-12-01",
+			text: "WebGPU's light grid fill (its compute pass) is stamped, stamp(null) as the sky's compute pass is: a profile's lightGrid stage read nothing before, as none of its passes were timed.",
+		},
 		{
 			version: "0.99.1",
 			roswaal: "1.1.0-canary.175",

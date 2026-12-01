@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.163",
+		date: "2026-12-01",
+		headline: "The light object grid is read with half the texture fetches.",
+		changed: [
+			"**WebGPU reads the light object grid as layers**, half the texels a pixel fetched before. The picture is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.162",
 		date: "2026-12-01",
 		headline: "Material grain moves past Studio's levels.",

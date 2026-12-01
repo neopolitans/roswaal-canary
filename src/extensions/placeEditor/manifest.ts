@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.96.0",
+	version: "0.96.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.96.1",
+			roswaal: "1.1.0-canary.163",
+			date: "2026-12-01",
+			text: "WebGPU's light grid is two texture_2d_array (a layer each slice up and down, the cascades in turn) rather than texture_3d: gridLight's four reads are bilinear across a layer, four texels each, where a 3D read took eight with half weighing nothing at a slice's middle; gridLayers gives whole layers. Lights captures match canary.162 pixel for pixel.",
+		},
 		{
 			version: "0.96.0",
 			roswaal: "1.1.0-canary.162",

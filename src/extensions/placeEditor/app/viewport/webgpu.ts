@@ -419,8 +419,8 @@ const GRID_FILL = /* wgsl */ `${SOFT_FALL}
 // (the finest cascade alone): see occupancy.ts.
 struct GridP { origin: vec4f, info: vec4f, region: vec4f, occ: vec4f };
 @group(0) @binding(3) var<uniform> gp: GridP;
-@group(0) @binding(4) var gridA: texture_storage_3d<rgba16float, write>;
-@group(0) @binding(5) var gridB: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(4) var gridA: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(5) var gridB: texture_storage_2d_array<rgba16float, write>;
 @group(0) @binding(6) var occ: texture_3d<f32>;
 // Its coarse level: each 2 x 2 x 2 cells' most, so a path steps past an
 // empty block unread (see OccupancyCoarse).
@@ -553,9 +553,10 @@ fn lightCell(p: vec3f) -> u32 {
 	if (weight > 0.0) { source = (weighted / weight - middle) / size * w; }
 	// LIGHT_GRID_CELLS is a power of two: the mask wraps negative cells too.
 	let c = vec3i(round(corner / size)) & vec3i(i32(cells) - 1);
-	let at = vec3u(u32(c.x), u32(c.z), u32(c.y) + u32(gp.info.x) * cells);
-	textureStore(gridA, at, vec4f(light, w));
-	textureStore(gridB, at, vec4f(source, 0.0));
+	let at = vec2u(u32(c.x), u32(c.z));
+	let slice = u32(c.y) + u32(gp.info.x) * cells;
+	textureStore(gridA, at, slice, vec4f(light, w));
+	textureStore(gridB, at, slice, vec4f(source, 0.0));
 }
 `;
 
@@ -780,24 +781,26 @@ fn gridRead() -> bool {
 	if ((FEATURES & ${LIT_GRID}u) == 0u) { return false; }
 	return gridU.info.x > 0.5;
 }
-@group(0) @binding(22) var gridA: texture_3d<f32>;
-@group(0) @binding(23) var gridB: texture_3d<f32>;
+// A layer for each slice up and down, each cascade's LIGHT_GRID_CELLS in turn:
+// a layer is read bilinearly across, four texels, where a 3D texture's read
+// took eight, half of them weighing nothing at a slice's middle.
+@group(0) @binding(22) var gridA: texture_2d_array<f32>;
+@group(0) @binding(23) var gridB: texture_2d_array<f32>;
 // Repeats across (u, v), so the grid wraps round; up and down (w) it wraps
 // within a cascade's third, which a sampler cannot do: see gridLight.
 @group(0) @binding(24) var gridSampler: sampler;
 // A cascade's two layers either side of p.y, each read at its middle so the
 // sampler blends only across, and their blend: the grid's up and down,
 // wrapped round within the cascade's third.
-struct GridLayers { lo: f32, hi: f32, t: f32 };
+struct GridLayers { lo: i32, hi: i32, t: f32 };
 fn gridLayers(k: u32, y: f32, size: f32) -> GridLayers {
 	let n = i32(${LIGHT_GRID_CELLS});
 	let f = y / size - 0.5;
 	let low = i32(floor(f));
-	let third = f32(k) * f32(n);
-	let depth = f32(n * ${LIGHT_GRID_CASCADES});
+	let third = i32(k) * n;
 	// n is a power of two: the mask wraps below zero too, without a division.
-	let lo = (f32(low & (n - 1)) + third + 0.5) / depth;
-	let hi = (f32((low + 1) & (n - 1)) + third + 0.5) / depth;
+	let lo = (low & (n - 1)) + third;
+	let hi = ((low + 1) & (n - 1)) + third;
 	return GridLayers(lo, hi, f - floor(f));
 }
 // A cascade's light at p, its cells blended, and where it comes from: the
@@ -813,16 +816,16 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 	let uv = vec2f(p.x, p.z) / extent;
 	let y = gridLayers(k, p.y, g.w);
 	let a = mix(
-		textureSampleLevel(gridA, gridSampler, vec3f(uv, y.lo), 0.0),
-		textureSampleLevel(gridA, gridSampler, vec3f(uv, y.hi), 0.0),
+		textureSampleLevel(gridA, gridSampler, uv, y.lo, 0.0),
+		textureSampleLevel(gridA, gridSampler, uv, y.hi, 0.0),
 		y.t,
 	);
 	if (a.a <= 1e-5) { return Lamps(vec3f(0.0), vec3f(0.0)); }
 	// Soft: flat, as Studio's, and no highlight; where it comes from is not read.
 	if (softLight()) { return Lamps(a.rgb * 1.25, vec3f(0.0)); }
 	let b = mix(
-		textureSampleLevel(gridB, gridSampler, vec3f(uv, y.lo), 0.0),
-		textureSampleLevel(gridB, gridSampler, vec3f(uv, y.hi), 0.0),
+		textureSampleLevel(gridB, gridSampler, uv, y.lo, 0.0),
+		textureSampleLevel(gridB, gridSampler, uv, y.hi, 0.0),
 		y.t,
 	);
 	// The weighted source, each cell's from its own middle: near enough from p's.
@@ -2910,8 +2913,8 @@ export class WebGpuView implements ViewRenderer {
 				{ binding: 19, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
 				{ binding: 20, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
 				{ binding: 21, visibility: STAGE.FRAGMENT, buffer: {} },
-				{ binding: 22, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
-				{ binding: 23, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+				{ binding: 22, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
+				{ binding: 23, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
 				{ binding: 24, visibility: STAGE.FRAGMENT, sampler: {} },
 				{ binding: 25, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
 			],
@@ -6257,11 +6260,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.gridRefill = [];
 		this.gridStale = true;
 		if (cell !== null && !this.gridA) {
+			// A layer for each slice up and down, the cascades' slices in turn.
 			const size = [LIGHT_GRID_CELLS, LIGHT_GRID_CELLS, LIGHT_GRID_CELLS * LIGHT_GRID_CASCADES];
 			const make = () =>
 				this.device.createTexture({
 					size,
-					dimension: "3d",
+					dimension: "2d",
 					format: "rgba16float",
 					usage: TEXTURE.STORAGE_BINDING | TEXTURE.TEXTURE_BINDING,
 				});
@@ -6289,7 +6293,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		});
 		this.gridBlank ??= d.createTexture({
 			size: [1, 1, 1],
-			dimension: "3d",
+			dimension: "2d",
 			format: "rgba16float",
 			usage: TEXTURE.TEXTURE_BINDING,
 		});
@@ -6297,8 +6301,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const b = this.gridB ?? this.gridBlank;
 		return [
 			{ binding: 21, resource: { buffer: this.gridUniform } },
-			{ binding: 22, resource: a.createView({ dimension: "3d" }) },
-			{ binding: 23, resource: b.createView({ dimension: "3d" }) },
+			{ binding: 22, resource: a.createView({ dimension: "2d-array" }) },
+			{ binding: 23, resource: b.createView({ dimension: "2d-array" }) },
 			{ binding: 24, resource: this.gridSampler },
 		];
 	}
@@ -6498,8 +6502,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 						{ binding: 1, resource: { buffer: this.lightBuffers.table } },
 						{ binding: 2, resource: { buffer: this.lightBuffers.index } },
 						{ binding: 3, resource: { buffer: this.gridParams[j] } },
-						{ binding: 4, resource: this.gridA!.createView({ dimension: "3d" }) },
-						{ binding: 5, resource: this.gridB!.createView({ dimension: "3d" }) },
+						{ binding: 4, resource: this.gridA!.createView({ dimension: "2d-array" }) },
+						{ binding: 5, resource: this.gridB!.createView({ dimension: "2d-array" }) },
 						{ binding: 6, resource: this.occTex!.createView({ dimension: "3d" }) },
 						{ binding: 7, resource: this.occCoarseTex!.createView({ dimension: "3d" }) },
 						{ binding: 8, resource: { buffer: this.gridKeep[j] } },

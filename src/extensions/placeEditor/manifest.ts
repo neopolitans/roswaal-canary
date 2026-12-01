@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.95.0",
+	version: "0.96.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.96.0",
+			roswaal: "1.1.0-canary.162",
+			date: "2026-12-01",
+			text: "Material grain is Level 22 and up (LEVEL_ADDS matGrain: REALTIME_REFLECTIONS): Studio draws no grain at Levels 4, 5 or 21 (captured in Studio), and on an A12X Level 5's grain cost 2.9-4.7 ms. STUDIO_FEATURES leaves out what only levels past 21 add; the Rendering panel's steps neither turn it on nor count it (beyondStudio). The profile's base rows keep only the switches the view has on, as the steps do: upToStep(0) turned Occlusion culling on, which Apple GPUs never run.",
+		},
 		{
 			version: "0.95.0",
 			roswaal: "1.1.0-canary.161",

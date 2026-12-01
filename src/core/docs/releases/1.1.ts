@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.162",
+		date: "2026-12-01",
+		headline: "Material grain moves past Studio's levels.",
+		changed: [
+			"**Material grain is on from Level 22**, with realtime reflections. Studio draws no grain over its materials at any level, and it cost a tablet 3 to 5 ms a frame.",
+		],
+		fixed: [
+			"**A profile's Base rows measure the view's own switches**: they turned Occlusion culling on, which Apple GPUs never run.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.161",
 		date: "2026-12-01",
 		headline: "WebGPU works out less for each pixel.",

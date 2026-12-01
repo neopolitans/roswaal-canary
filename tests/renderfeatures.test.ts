@@ -60,7 +60,12 @@ describe("the Rendering panel's switches", () => {
 	it("are all on as Studio draws the place, each in one group, every step with its own", () => {
 		// Every switch on as Studio draws the place, but the Roswaal fixes and the
 		// switches turned on by hand (Occlusion culling), which are off.
-		expect(FEATURES.every((i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn))).toBe(true);
+		// Material grain too: Roswaal's own, which only levels past Studio's add.
+		expect(
+			FEATURES.every(
+				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && i.key !== "matGrain"),
+			),
+		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual(["occlusionCulling"]);
 		expect(FEATURES.some((i) => i.fix)).toBe(true);
 		expect(new Set(FEATURES.map((i) => i.key)).size).toBe(FEATURES.length);

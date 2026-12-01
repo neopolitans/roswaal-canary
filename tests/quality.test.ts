@@ -131,7 +131,7 @@ describe("quality levels", () => {
 		}
 	});
 
-	it("past 21, draw as Level 21 does, Roswaal's fixes on from 25 alone", () => {
+	it("past 21, draw as Level 21 does with Material grain, Roswaal's fixes on from 25 alone", () => {
 		const studio = qualityLevel(21);
 		for (const n of [22, 23, 24, 25]) {
 			const q = qualityLevel(n);
@@ -143,9 +143,12 @@ describe("quality levels", () => {
 				studio.blobWidth,
 			]);
 		}
-		for (const n of [22, 23, 24]) expect(qualityLevel(n).features).toEqual(STUDIO_FEATURES);
+		// Material grain is Roswaal's own: Studio draws none, so Level 21 has none.
+		expect(qualityLevel(21).features.matGrain).toBe(false);
+		for (const n of [22, 23, 24])
+			expect(qualityLevel(n).features).toEqual({ ...STUDIO_FEATURES, matGrain: true });
 		expect(changedFrom(qualityLevel(25).features).sort()).toEqual(
-			["seeThroughHighlights", "thinWallsBlockSky"].sort(),
+			["matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
 		);
 		expect(qualityLevel(25).features.thinWallsBlockSky).toBe(true);
 	});

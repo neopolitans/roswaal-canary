@@ -11,7 +11,13 @@
  */
 
 import type { LightingParams } from "../../core/lighting.js";
-import { FIXES_LEVEL, levelLabel, ROSWAAL_TOP } from "./levels.js";
+import {
+	FIXES_LEVEL,
+	levelLabel,
+	REALTIME_REFLECTIONS,
+	ROSWAAL_TOP,
+	STUDIO_TOP,
+} from "./levels.js";
 
 export interface RenderFeatures {
 	matTextures: boolean;
@@ -111,7 +117,12 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				1,
 				"Each material's texture, tinted by its part's Color.",
 			),
-			f("matGrain", "Material grain", 1, "The fine noise and patterns in grainy materials."),
+			f(
+				"matGrain",
+				"Material grain",
+				1,
+				"Roswaal's own fine noise and patterns in grainy materials, which Studio does not draw. From Level 22.",
+			),
 			f(
 				"smoothMeshes",
 				"Smooth shading",
@@ -268,9 +279,35 @@ export function isFeatureKey(key: string): key is FeatureKey {
 }
 const BY_KEY = new Map(FEATURES.map((i) => [i.key, i]));
 
-/** Everything on: the picture as Studio draws it. Roswaal's fixes and the switches turned on by hand are off. */
+/**
+ * Switches a quality level turns on, from the level listed: see quality.ts.
+ * A switch not listed is on from Level 1. Level 15 is the old Fast (iPad)
+ * preset's switches, Level 21 everything, As Studio.
+ */
+export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
+	// Roswaal's own: Studio draws no grain over its materials at any level (1 Dec 2026).
+	matGrain: REALTIME_REFLECTIONS,
+	neonGlow: 6,
+	lavaGlow: 6,
+	beams: 7,
+	highlights: 8,
+	lightHighlights: 8,
+	bloom: 9,
+	nearSkyMaps: 13,
+	particles: 16,
+	farShadows: 17,
+	softEdges: 18,
+	skyReflections: 19,
+	sceneReflections: 19,
+	blur: 20,
+};
+
+/**
+ * Everything Studio draws: the picture at Level 21. Roswaal's fixes, the
+ * switches turned on by hand, and what only levels past Studio's add are off.
+ */
 export const STUDIO_FEATURES: RenderFeatures = Object.fromEntries(
-	FEATURES.map((i) => [i.key, !i.fix && !i.optIn]),
+	FEATURES.map((i) => [i.key, !i.fix && !i.optIn && (LEVEL_ADDS[i.key] ?? 1) <= STUDIO_TOP]),
 ) as unknown as RenderFeatures;
 
 /** Switches a quality level leaves off on this device, whatever the level: see setOffOnThisDevice. */
@@ -313,16 +350,28 @@ export function featureOn(features: RenderFeatures, key: FeatureKey): boolean {
 export function stepOf(features: RenderFeatures): { step: number; exact: boolean } {
 	let step = 0;
 	for (let s = 1; s <= RENDER_STEPS.length; s++) {
-		if (FEATURES.filter((i) => i.step === s).every((i) => features[i.key])) step = s;
+		if (FEATURES.filter((i) => i.step === s && !beyondStudio(i)).every((i) => features[i.key]))
+			step = s;
 		else break;
 	}
-	return { step, exact: FEATURES.every((i) => i.step <= step || !features[i.key]) };
+	return {
+		step,
+		exact: FEATURES.every((i) => beyondStudio(i) || i.step <= step || !features[i.key]),
+	};
 }
 
-/** Everything up to step `n` on, everything after it off. */
+/**
+ * Switches only levels past Studio's turn on, as Material grain: no step of
+ * Studio's picture has them, so the steps leave them off and do not count them.
+ */
+function beyondStudio(i: FeatureInfo): boolean {
+	return (LEVEL_ADDS[i.key] ?? 1) > STUDIO_TOP;
+}
+
+/** Everything up to step `n` on, everything after it off; what only levels past Studio's add, off. */
 export function upToStep(n: number): RenderFeatures {
 	return Object.fromEntries(
-		FEATURES.map((i) => [i.key, i.step === 0 ? !i.fix : i.step <= n]),
+		FEATURES.map((i) => [i.key, beyondStudio(i) ? false : i.step === 0 ? !i.fix : i.step <= n]),
 	) as unknown as RenderFeatures;
 }
 
@@ -369,28 +418,6 @@ const without = (keys: FeatureKey[]): RenderFeatures =>
 	Object.fromEntries(
 		FEATURES.map((i) => [i.key, !i.fix && !keys.includes(i.key)]),
 	) as unknown as RenderFeatures;
-
-/**
- * Switches a quality level turns on, from the level listed: see quality.ts.
- * A switch not listed is on from Level 1. Level 15 is the old Fast (iPad)
- * preset's switches, Level 21 everything, As Studio.
- */
-export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
-	matGrain: 5,
-	neonGlow: 6,
-	lavaGlow: 6,
-	beams: 7,
-	highlights: 8,
-	lightHighlights: 8,
-	bloom: 9,
-	nearSkyMaps: 13,
-	particles: 16,
-	farShadows: 17,
-	softEdges: 18,
-	skyReflections: 19,
-	sceneReflections: 19,
-	blur: 20,
-};
 
 /** The switches at a quality level, 1 to 25: Roswaal's fixes from Level 25 (FIXES_LEVEL). */
 export function featuresAtLevel(level: number): RenderFeatures {

@@ -309,7 +309,10 @@ export function placeEditorRenderingPage(): DocPage {
 						"17–21",
 						"Every part, far shadows, soft edges, sky and scene reflections, blur; 150% at 18 and the screen's native resolution from 19; 21 is As Studio. No level turns on MSAA: Settings' Antialiasing does",
 					],
-					["22", "Realtime reflections: Exact on every screen"],
+					[
+						"22",
+						"Realtime reflections: Exact on every screen. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level",
+					],
 					["23", "Realtime light objects: every pixel lit by each light, in any LightingStyle"],
 					["24", "Realtime ambient lighting: Realtime on every screen"],
 					["25", "Roswaal fixes: Thin walls block sky, and Transparent parts show Highlight"],

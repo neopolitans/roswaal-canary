@@ -12,7 +12,10 @@
 /** Studio's highest level: everything, as Studio draws it. Automatic climbs no higher. */
 export const STUDIO_TOP = 21;
 
-/** From here, reflections are drawn exactly every frame, not from a grid of kept cubes. */
+/**
+ * From here, reflections are drawn exactly every frame, not from a grid of
+ * kept cubes, and materials have Roswaal's own grain, which Studio draws at no level.
+ */
 export const REALTIME_REFLECTIONS = 22;
 /** From here, light objects are lit pixel by pixel, not from the light grid, whatever the LightingStyle. */
 export const REALTIME_LIGHTS = 23;
@@ -26,7 +29,7 @@ export const ROSWAAL_TOP = FIXES_LEVEL;
 
 /** What each level past Studio's adds. */
 const BEYOND: Record<number, string> = {
-	[REALTIME_REFLECTIONS]: "Realtime reflections",
+	[REALTIME_REFLECTIONS]: "Realtime reflections and material grain",
 	[REALTIME_LIGHTS]: "Realtime light objects",
 	[REALTIME_AMBIENT]: "Realtime ambient lighting",
 	[FIXES_LEVEL]: "Roswaal fixes",

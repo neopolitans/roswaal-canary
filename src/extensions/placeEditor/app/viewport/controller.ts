@@ -3799,7 +3799,17 @@ export class ViewportController {
 			// The base: the frame with nothing drawn, the parts' depth alone, and
 			// the parts shaded with every feature off.
 			const baseRows: Timed[] = [];
-			this.setRender({ ...render, mode: "lit", features: upToStep(0) });
+			// Only the switches the view has on, as the steps below: upToStep turns
+			// on every switch with no step, Occlusion culling too, which an Apple
+			// GPU never runs, and the base rows measured its work.
+			const base = upToStep(0);
+			this.setRender({
+				...render,
+				mode: "lit",
+				features: Object.fromEntries(
+					FEATURES.map((i) => [i.key, base[i.key] && render.features[i.key]]),
+				) as unknown as RenderFeatures,
+			});
 			for (const [probe, label] of [
 				["empty", "Empty frame"],
 				["depth", "Parts' depth only"],

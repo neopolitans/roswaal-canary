@@ -35,7 +35,7 @@ describe("the levels past Studio's", () => {
 		expect(ROSWAAL_TOP).toBe(25);
 		expect([21, 22, 23, 24, 25, 7].map(levelLabel)).toEqual([
 			"Level 21 · As Studio",
-			"Level 22 · Realtime reflections",
+			"Level 22 · Realtime reflections and material grain",
 			"Level 23 · Realtime light objects",
 			"Level 24 · Realtime ambient lighting",
 			"Level 25 · Roswaal fixes",

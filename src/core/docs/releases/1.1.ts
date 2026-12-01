@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.166",
+		date: "2026-12-01",
+		headline: "Frame rate can be capped at 40.",
+		added: ["**Frame rate offers 40**, every third refresh on a 120 Hz display."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.165",
 		date: "2026-12-01",
 		headline: "A profile the page was closed during says where it stopped.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.96.3",
+	version: "0.97.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.97.0",
+			roswaal: "1.1.0-canary.166",
+			date: "2026-12-01",
+			text: "Frame rate offers 40: every third refresh on a 120 Hz display (an iPad Pro with Safari's 60 fps preference off), between 30 and 60.",
+		},
 		{
 			version: "0.96.3",
 			roswaal: "1.1.0-canary.165",

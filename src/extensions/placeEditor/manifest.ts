@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.97.2",
+	version: "0.98.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.98.0",
+			roswaal: "1.1.0-canary.169",
+			date: "2026-12-01",
+			text: "WebGPU's glow source is drawn at the view's size at every Bloom resolution (glowHalf false), tested against the place's depth pixel for pixel (MSAA: its samples' average), pushed back 0.001%: at half size a slope allowance let a Neon hex 0.029 studs under its cap glow whole. Neon's glow fades out between 250 and 400 studs (GLOW_NEAR, GLOW_FAR). runProfile takes rebuilds; the Profile tab's Antialiasing and precision sweeps checkbox, off on touch by default, leaves out the sweeps that build the view again and keeps the view's antialiasing through the quality sweep.",
+		},
 		{
 			version: "0.97.2",
 			roswaal: "1.1.0-canary.168",

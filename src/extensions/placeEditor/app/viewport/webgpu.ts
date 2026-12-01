@@ -292,15 +292,20 @@ function gpuForPage(): Promise<PageGpu> {
 /**
  * How much farther the glow's copy of the place's depth is put, as a share
  * of the distance: a glowing part drawn again at its own depth passes against
- * itself, and fails against anything nearer. Kept small: at 0.004 the glow
- * of Neon under thin covers showed through them.
+ * itself, and fails against anything nearer. Kept small: a Neon hex sits
+ * 0.029 studs under the cap over it, and at 0.004, and at half size, its
+ * glow showed through the cap.
  */
-const GLOW_DEPTH_BACK = 0.0002;
+const GLOW_DEPTH_BACK = 0.00001;
+
+/** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
+const GLOW_NEAR = 250;
+const GLOW_FAR = 400;
 
 /**
- * The place's depth copied into the glow's own, at the glow's size: one texel
- * of each block (or a pixel's first sample under MSAA), pushed back by
- * GLOW_DEPTH_BACK. Reverse depth, near/w: a share farther is that share less.
+ * The place's depth copied into the glow's own, pixel for pixel (under MSAA,
+ * the average of a pixel's samples), pushed back by GLOW_DEPTH_BACK. Reverse
+ * depth, near/w: a share farther is that share less.
  */
 function glowDepthWgsl(multisampled: boolean): string {
 	return `
@@ -317,19 +322,15 @@ struct Copied { @builtin(frag_depth) depth: f32, @location(0) colour: vec4f };
 @fragment fn fsCopy(@builtin(position) at: vec4f) -> Copied {
 	let most = vec2i(textureDimensions(placeDepth)) - vec2i(1);
 	let px = min(vec2i(floor(at.xy * cp.k.xy)), most);
-	var d = textureLoad(placeDepth, px, 0);
-	// Smaller than the place: a glowing part is drawn where its pixel's middle
-	// falls, up to a texel from this one, so it is let past by as much as its
-	// surface's depth changes in a texel each way: the gentler side of each,
-	// so the edge of a part in front, much nearer, does not count. Under MSAA
-	// too: a pixel's first sample is not its middle.
-	if (cp.k.x > 1.5 || cp.k.w > 0.5) {
-		let l = textureLoad(placeDepth, clamp(px - vec2i(1, 0), vec2i(0), most), 0);
-		let r = textureLoad(placeDepth, clamp(px + vec2i(1, 0), vec2i(0), most), 0);
-		let u = textureLoad(placeDepth, clamp(px - vec2i(0, 1), vec2i(0), most), 0);
-		let w = textureLoad(placeDepth, clamp(px + vec2i(0, 1), vec2i(0), most), 0);
-		d -= min(abs(r - d), abs(d - l)) + min(abs(w - d), abs(d - u));
-	}
+${
+	multisampled
+		? `	// The samples' average: on a flat surface, its depth at the pixel's middle.
+	let n = textureNumSamples(placeDepth);
+	var d = 0.0;
+	for (var s = 0u; s < n; s++) { d += textureLoad(placeDepth, px, i32(s)); }
+	d /= f32(n);`
+		: "	let d = textureLoad(placeDepth, px, 0);"
+}
 	return Copied(d / (1.0 + cp.k.z), vec4f(0.0));
 }
 `;
@@ -1763,7 +1764,14 @@ fn surface(i: VOut) -> vec4f {
 // itself. A see-through part glows less the more see-through it
 // is, and not at all from a Transparency of 0.3. CrackedLava's cracks glow
 // a little.
+// Faded out between GLOW_NEAR and GLOW_FAR studs from the eye: far off, a
+// Neon part's halo is a few pixels wide and reads as noise, as the dashes of
+// a Texture over Neon did (the author, 1 Dec 2026), and it is drawn plain.
 fn glowSource(i: VOut) -> vec3f {
+	let away = distance(i.world, u.camPos.xyz);
+	return glowNear(i) * (1.0 - smoothstep(${GLOW_NEAR}.0, ${GLOW_FAR}.0, away));
+}
+fn glowNear(i: VOut) -> vec3f {
 	let row = i.look & 255u;
 	let b = u.mats[row * 3u + 1u];
 	let tex = u.mats[row * 3u + 2u];
@@ -2377,12 +2385,15 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	/**
-	 * Whether the glow's source is drawn at half the view's size: see
-	 * ViewQuality.glowHalf and glowCoarse. Under MSAA too: the source is one
-	 * sample a pixel, in targets of its own.
+	 * Whether the glow's source is drawn at half the view's size: never since
+	 * canary.169. Its parts are tested against the place's depth, copied pixel
+	 * for pixel; at half size a pixel's depth had to be let past by its
+	 * surface's slope, and a Neon hex 0.029 studs under the cap over it then
+	 * glowed whole (an iPad, 1 Dec 2026). Only the parts that glow are drawn
+	 * into it, and the blur still works at half or a quarter (sizeGlow).
 	 */
 	private glowHalf(): boolean {
-		return this.quality.glowHalf || this.quality.glowCoarse === true;
+		return false;
 	}
 
 	/**

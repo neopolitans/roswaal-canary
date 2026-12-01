@@ -1376,6 +1376,32 @@ function TimeBar({
 }
 
 /** Puts the report where it can be pasted, or selects it to copy by hand. */
+/** Where the Profiler keeps whether its sweeps that build the view again are on. */
+const REBUILDS_KEY = "roswaal.profileRebuilds";
+
+/**
+ * Whether the Profile tab's sweeps that build the view again are on: as last
+ * set, otherwise off on a touch screen, where an iPad's page was closed for
+ * its memory during them, and on elsewhere.
+ */
+function profileRebuildsKept(): boolean {
+	try {
+		const kept = localStorage.getItem(REBUILDS_KEY);
+		if (kept === "on" || kept === "off") return kept === "on";
+	} catch {
+		// Storage refused: the device's default.
+	}
+	return !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+}
+
+function keepProfileRebuilds(on: boolean): void {
+	try {
+		localStorage.setItem(REBUILDS_KEY, on ? "on" : "off");
+	} catch {
+		// Not kept: the default next time.
+	}
+}
+
 async function copyReport(text: string, area: HTMLTextAreaElement | null): Promise<boolean> {
 	try {
 		await navigator.clipboard.writeText(text);
@@ -1553,6 +1579,7 @@ function ProfileSection({
 	const [open, toggle] = useFold(true);
 	const [copied, setCopied] = useState<"yes" | "select" | null>(null);
 	const [fileError, setFileError] = useState<string | null>(null);
+	const [rebuilds, setRebuilds] = useState(profileRebuildsKept);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const report = useMemo(() => (profile ? profileReport(profile) : ""), [profile]);
 	const stagesMost = Math.max(0, ...(profile?.stages.map((r) => r.p95) ?? []));
@@ -1584,7 +1611,7 @@ function ProfileSection({
 							onClick={() => {
 								setCopied(null);
 								setFileError(null);
-								if (pose) void controller.runProfile(pose);
+								if (pose) void controller.runProfile(pose, rebuilds);
 							}}
 						>
 							{profiling ? "Profiling…" : "Profile from the camera"}
@@ -1606,10 +1633,24 @@ function ProfileSection({
 							}}
 						/>
 					</div>
+					<label className="profile-rebuilds">
+						<input
+							type="checkbox"
+							checked={rebuilds}
+							disabled={profiling !== null}
+							onChange={(e) => {
+								setRebuilds(e.target.checked);
+								keepProfileRebuilds(e.target.checked);
+							}}
+						/>
+						Antialiasing and precision sweeps
+					</label>
 					<p className="place-summary">
 						{profiling
 							? `${profiling.phase} · ${Math.round((profiling.done / profiling.of) * 100)}%`
-							: "About a minute, from the camera above. Keep the view still."}
+							: rebuilds
+								? "About a minute, from the camera above. Keep the view still. The sweeps build the view again, which an iPad's memory may not hold."
+								: "About a minute, from the camera above. Keep the view still."}
 					</p>
 					{fileError && <p className="place-summary profile-error">{fileError}</p>}
 					{stopped && !profiling && (

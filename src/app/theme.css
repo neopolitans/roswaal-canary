@@ -24782,6 +24782,16 @@ textarea.tb:where(:disabled) {
 	color: var(--fg-muted);
 }
 
+/* Whether a profile builds the view again for its antialiasing and precision sweeps. */
+.profile-rebuilds {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 6px;
+	font-size: var(--text-sm);
+	color: var(--fg);
+}
+
 .profile-meter {
 	height: 4px;
 	margin: 2px 6px 6px;

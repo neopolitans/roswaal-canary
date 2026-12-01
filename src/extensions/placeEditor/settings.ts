@@ -362,7 +362,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Bloom resolution",
 				help: "Pixels Neon's glow and bloom are worked out at.",
 				detail:
-					"Neon's glow and the place's BloomEffect. Automatic is the quality level's: half the pixels at Level 12 and below, and a quarter where the view has more pixels than the screen has points. Full, Half or Quarter set it; fewer pixels are a little softer. WebGL2 draws Half as Full.",
+					"Neon's glow and the place's BloomEffect. Automatic is the quality level's: a quarter of the pixels where the view has more pixels than the screen has points. Quarter is a little softer. Full and Half draw alike: the parts that glow are drawn at the view's own pixels, to test them against what hides them.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_BLOOM_RESOLUTIONS,

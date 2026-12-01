@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.169",
+		date: "2026-12-01",
+		headline:
+			"Neon under a cap glows as a ring again, glow fades with distance, and iPad profiles skip the rebuilds.",
+		changed: [
+			"**Neon's glow fades out between 250 and 400 studs from the camera.**",
+			"**Profiles on a touch screen leave out the antialiasing and precision sweeps**, which build the view again, unless Antialiasing and precision sweeps is ticked in the Profile tab.",
+			"**Bloom resolution Half now draws as Full**: the parts that glow are drawn at the view's own pixels.",
+		],
+		fixed: [
+			"**Neon set just under another part glowed through it** since canary.167: a hex floor's Neon under its caps glowed whole, not as rings.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.168",
 		date: "2026-12-01",
 		headline: "A glow pass that will not build leaves out the glow, not the picture.",

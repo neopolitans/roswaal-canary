@@ -3737,7 +3737,14 @@ export class ViewportController {
 	 * steps added one at a time, and the frame at a half and a quarter of the
 	 * pixels. Everything changed is put back, however it ends.
 	 */
-	async runProfile(from?: CameraPose): Promise<ProfileResult | null> {
+	/**
+	 * `rebuilds`: the antialiasing and precision sweeps, each of which builds
+	 * the view again, and the quality sweep at each level's own antialiasing.
+	 * Without them the view is never built again: an A12X iPad Pro's page was
+	 * closed for its memory during those rebuilds on every profile it took
+	 * (1 Dec 2026), and the Profiler leaves them out on touch unless asked.
+	 */
+	async runProfile(from?: CameraPose, rebuilds = true): Promise<ProfileResult | null> {
 		const view = this.view;
 		const canvas = this.canvas;
 		if (!view || !canvas || this.state.profiling) return null;
@@ -3772,6 +3779,7 @@ export class ViewportController {
 		);
 		const settings: Record<string, string> = {
 			...benchmarkSettings(options),
+			"View rebuilds": rebuilds ? "Measured" : "Left out: antialiasing kept as set",
 			...(view.setDepthPath
 				? { "Depth path, measured": this.depth.chosen ?? "full (not yet measured)" }
 				: {}),
@@ -3794,14 +3802,14 @@ export class ViewportController {
 			1 +
 			(steps + 1) +
 			3 +
-			view.antialiasModes().length +
-			(view.setDepthPath
+			(rebuilds ? view.antialiasModes().length : 0) +
+			(rebuilds && view.setDepthPath
 				? view.antialiasModes().filter((m) => antialiasInfo(m).samples > 1).length
 				: 0) +
 			TOP_LEVEL +
 			alone.reduce((n, g) => n + g.features.length, 0) +
 			(view.setDepthPath ? 2 : 0) +
-			(view.deviceFacts().half ? 2 : 0) +
+			(rebuilds && view.deviceFacts().half ? 2 : 0) +
 			5;
 		// The level drawn at, and Automatic's steps, put back after the quality sweep.
 		const level = this.state.quality.level;
@@ -3955,7 +3963,7 @@ export class ViewportController {
 			// Antialiasing: the view built again in each mode this device draws,
 			// each measured once it has its assets and pipelines, so they compare.
 			const antialias: Timed[] = [];
-			for (const mode of view.antialiasModes()) {
+			for (const mode of rebuilds ? view.antialiasModes() : []) {
 				const { label } = antialiasInfo(mode);
 				phase(`Antialiasing ${label}`);
 				this.options = { ...options, antialias: mode };
@@ -3979,7 +3987,7 @@ export class ViewportController {
 			}
 			// Precision: WebGPU's shader in half, then full, where the device has half.
 			const precision: Timed[] = [];
-			if (view.deviceFacts().half) {
+			if (rebuilds && view.deviceFacts().half) {
 				for (const [half, label] of [
 					[true, "Half precision"],
 					[false, "Full precision"],
@@ -4001,7 +4009,13 @@ export class ViewportController {
 			// where a level's samples or shadow maps change. Then back.
 			const quality: LevelRow[] = [];
 			this.auto = null;
-			this.options = { ...options, antialias: undefined, renderScale: "native" };
+			// Without rebuilds, each level at the view's antialiasing: a level's own
+			// with another sample count would build the view again.
+			this.options = {
+				...options,
+				antialias: rebuilds ? undefined : (this.view?.antialias ?? options.antialias),
+				renderScale: "native",
+			};
 			for (let n = 1; n <= TOP_LEVEL; n++) {
 				phase(`Quality ${n}`);
 				const made = this.view;

@@ -45,6 +45,7 @@ export interface RenderFeatures {
 	fullResLamps: boolean;
 	neonGlow: boolean;
 	lavaGlow: boolean;
+	lavaHalo: boolean;
 	beams: boolean;
 	particles: boolean;
 	sky: boolean;
@@ -204,7 +205,14 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 		title: "Glow and effects",
 		features: [
 			f("neonGlow", "Neon glow", 7, "The halo round Neon."),
-			f("lavaGlow", "CrackedLava", 7, "CrackedLava's cracks give light and glow."),
+			f("lavaGlow", "CrackedLava", 7, "CrackedLava's cracks lit by themselves, shadow or not."),
+			f(
+				"lavaHalo",
+				"CrackedLava glow",
+				7,
+				"Roswaal's own halo round CrackedLava's cracks, which Studio does not draw. From Level 22.",
+				"lavaGlow",
+			),
 			f("beams", "Beams", 8, "Beams."),
 			f("particles", "Particles", 8, "ParticleEmitters near the camera."),
 		],
@@ -287,6 +295,9 @@ const BY_KEY = new Map(FEATURES.map((i) => [i.key, i]));
 export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
 	// Roswaal's own: Studio draws no grain over its materials at any level (1 Dec 2026).
 	matGrain: REALTIME_REFLECTIONS,
+	// Roswaal's own too: Studio lights CrackedLava's cracks, shadow or not, but
+	// draws no glow round them, BloomEffect on (Studio capture, 1 Dec 2026).
+	lavaHalo: REALTIME_REFLECTIONS,
 	neonGlow: 6,
 	lavaGlow: 6,
 	beams: 7,
@@ -465,7 +476,16 @@ export const DEBUG_PRESETS: readonly RenderPreset[] = [
 	{
 		id: "debug-effects",
 		label: "Glow, beams and particles",
-		features: only(["sun", "skyFill", "ambient", "neonGlow", "lavaGlow", "beams", "particles"]),
+		features: only([
+			"sun",
+			"skyFill",
+			"ambient",
+			"neonGlow",
+			"lavaGlow",
+			"lavaHalo",
+			"beams",
+			"particles",
+		]),
 	},
 	{
 		id: "debug-solids",
@@ -510,8 +530,9 @@ export const FEATURE_BIT = {
 	spotLights: 1024,
 	surfaceLights: 2048,
 	lightHighlights: 4096,
+	/** CrackedLava's cracks lit by themselves. */
 	lava: 8192,
-	/** Neon's halo, in the glow's source; CrackedLava's is `lava`. */
+	/** Neon's halo, in the glow's source; CrackedLava's is `lavaHalo`. */
 	neonGlow: 32768,
 	/** The sky's light through walls thinner than a lighting cell, as Studio's: see SKY_CELL. */
 	leak: 65536,
@@ -529,6 +550,8 @@ export const FEATURE_BIT = {
 	 * five taps. The cells are filled as ever. See skyVisibilityMapsAt.
 	 */
 	skyGrid: 1048576,
+	/** CrackedLava's halo, in the glow's source: Roswaal's own, from Level 22. */
+	lavaHalo: 2097152,
 } as const;
 
 export function featureBits(features: RenderFeatures): number {
@@ -554,6 +577,7 @@ export function featureBits(features: RenderFeatures): number {
 			FEATURE_BIT.halfLamps,
 		],
 		[on("lavaGlow"), FEATURE_BIT.lava],
+		[on("lavaHalo"), FEATURE_BIT.lavaHalo],
 		[on("neonGlow"), FEATURE_BIT.neonGlow],
 		[!on("thinWallsBlockSky"), FEATURE_BIT.leak],
 		[!litAtAll(features), FEATURE_BIT.unlit],
@@ -625,7 +649,7 @@ export interface RenderPasses {
 export function passesOf(features: RenderFeatures): RenderPasses {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	return {
-		glow: on("neonGlow") || on("lavaGlow"),
+		glow: on("neonGlow") || on("lavaHalo"),
 		post: on("bloom") || on("colourCorrection") || on("blur"),
 		sky: on("sky"),
 		skyImages: on("skyImages"),

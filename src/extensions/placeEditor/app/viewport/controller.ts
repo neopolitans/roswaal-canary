@@ -2433,7 +2433,7 @@ export class ViewportController {
 			reach: q.reach,
 			blobs: q.blobWidth !== null,
 			distance: q.distance,
-			glow: !features.neonGlow && !features.lavaGlow ? "off" : facts.glowHalf ? "half" : "full",
+			glow: !features.neonGlow && !features.lavaHalo ? "off" : facts.glowHalf ? "half" : "full",
 			adds: FEATURES.filter((i) => this.levelFeatures(q)[i.key] && below && !below[i.key]).map(
 				(i) => i.label,
 			),

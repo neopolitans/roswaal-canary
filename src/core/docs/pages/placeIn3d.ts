@@ -311,7 +311,7 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"22",
-						"Realtime reflections: Exact on every screen. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level",
+						"Realtime reflections: Exact on every screen. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level. CrackedLava glow: a halo round its cracks, which Studio does not draw",
 					],
 					["23", "Realtime light objects: every pixel lit by each light, in any LightingStyle"],
 					["24", "Realtime ambient lighting: Realtime on every screen"],

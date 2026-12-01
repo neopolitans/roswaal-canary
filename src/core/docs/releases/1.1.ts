@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.174",
+		date: "2026-12-01",
+		headline: "CrackedLava's glow is Roswaal's own, from Level 22.",
+		changed: [
+			"**CrackedLava glow is a switch of its own, on from Level 22**: Studio lights the cracks, shadow or not, but draws no glow round them, so Levels 1 to 21 now do the same.",
+		],
+		fixed: [
+			"**WebGPU makes far less garbage each frame while the camera moves**: canary.173 made new lists for every part of the place on every frame, the likeliest cause of the pauses its profiles showed.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.173",
 		date: "2026-12-01",
 		headline: "Parts lit from the light object grid use a smaller shader.",

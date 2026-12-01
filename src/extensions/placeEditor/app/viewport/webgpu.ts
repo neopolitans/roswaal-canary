@@ -262,6 +262,29 @@ function lightReach(
 	return { min, max };
 }
 
+/** A run of instances `first` to `first + count` onto `runs`, joined to the last where they meet: as visibleRuns builds them. */
+function addRun(runs: number[], first: number, count: number): void {
+	const n = runs.length;
+	if (n > 0 && runs[n - 2] + runs[n - 1] === first) runs[n - 1] += count;
+	else runs.push(first, count);
+}
+
+/** Whether `box` holds the box `min` to `max` whole. */
+function boxHolds(
+	box: { min: readonly number[]; max: readonly number[] },
+	min: readonly number[],
+	max: readonly number[],
+): boolean {
+	return (
+		min[0] >= box.min[0] &&
+		min[1] >= box.min[1] &&
+		min[2] >= box.min[2] &&
+		max[0] <= box.max[0] &&
+		max[1] <= box.max[1] &&
+		max[2] <= box.max[2]
+	);
+}
+
 /** The page's GPU device and what its adapter offers: see gpuForPage. */
 interface PageGpu {
 	device: GPUDevice;
@@ -1807,7 +1830,7 @@ fn surface(i: VOut) -> vec4f {
 // Neon, as dark blue or mid grey, does not glow, and olive glows greener than
 // itself. A see-through part glows less the more see-through it
 // is, and not at all from a Transparency of 0.3. CrackedLava's cracks glow
-// a little.
+// a little where its halo is on (lavaHalo, Roswaal's own, from Level 22).
 // Faded out between GLOW_NEAR and GLOW_FAR studs from the eye: far off, a
 // Neon part's halo is a few pixels wide and reads as noise, as the dashes of
 // a Texture over Neon did (the author, 1 Dec 2026), and it is drawn plain.
@@ -1832,7 +1855,7 @@ fn glowNear(i: VOut) -> vec3f {
 		let fade = pow(max(1.0 - (1.0 - i.alpha) / u.bloom.z, 0.0), 1.1);
 		return (1.0 - exp(-max(e - u.bloom.y, vec3f(0.0)))) * smoothstep(u.bloom.x, u.bloom.x + 0.3, most) * fade;
 	}
-	if (!has(${FEATURE_BIT.lava}u)) { return vec3f(0.0); }
+	if (!has(${FEATURE_BIT.lavaHalo}u)) { return vec3f(0.0); }
 	if (tex.z > 0.5 && layer >= 0) { return min(lavaLight(look.g), vec3f(1.0)) * 0.2; }
 	if (u32(b.z) == 14u) { return min(lavaLight(pattern(14u, uv, b.x).z), vec3f(1.0)) * 0.2; }
 	return vec3f(0.0);
@@ -2613,22 +2636,30 @@ export class WebGpuView implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
-			const shown = new Set(draw.chunks.filter((c) => seen(c.min, c.max, occlude)));
-			const runs = visibleRuns(draw.chunks, (c) => shown.has(c));
-			this.runs.set(draw, runs);
-			const box = this.gridOnlyBox;
-			if (box) {
-				const inside = (c: Chunk) =>
-					c.min.every((v, a) => v >= box.min[a]) && c.max.every((v, a) => v <= box.max[a]);
-				this.runsInside.set(
-					draw,
-					visibleRuns(draw.chunks, (c) => shown.has(c) && inside(c)),
-				);
-				this.runsOutside.set(
-					draw,
-					visibleRuns(draw.chunks, (c) => shown.has(c) && !inside(c)),
-				);
+			// Split by gridOnlyBox only where some parts are drawn grid-only and
+			// some not; in one walk, into lists kept from frame to frame. A Set and
+			// three lists a draw each frame, as first written (canary.173), were
+			// garbage on every frame: the likeliest cause of the 80 to 100 ms frames
+			// an iPad then showed while the camera moved, not on its GPU.
+			const box = this.gridOnlyAll ? null : this.gridOnlyBox;
+			let runs: number[];
+			if (!box) runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
+			else {
+				let kept = this.splitKept.get(draw);
+				if (!kept) this.splitKept.set(draw, (kept = { all: [], inside: [], outside: [] }));
+				kept.all.length = 0;
+				kept.inside.length = 0;
+				kept.outside.length = 0;
+				for (const c of draw.chunks) {
+					if (!seen(c.min, c.max, occlude)) continue;
+					addRun(kept.all, c.first, c.count);
+					addRun(boxHolds(box, c.min, c.max) ? kept.inside : kept.outside, c.first, c.count);
+				}
+				runs = kept.all;
+				this.runsInside.set(draw, kept.inside);
+				this.runsOutside.set(draw, kept.outside);
 			}
+			this.runs.set(draw, runs);
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
 		// The see-through parts one by one, in the order they are drawn, back to front.
@@ -2868,7 +2899,8 @@ export class WebGpuView implements ViewRenderer {
 				FEATURE_BIT.surfaceLights |
 				FEATURE_BIT.lightHighlights
 			);
-		if (!this.glowing) bits &= ~(FEATURE_BIT.neon | FEATURE_BIT.neonGlow | FEATURE_BIT.lava);
+		if (!this.glowing)
+			bits &= ~(FEATURE_BIT.neon | FEATURE_BIT.neonGlow | FEATURE_BIT.lava | FEATURE_BIT.lavaHalo);
 		if (!this.grainy) bits &= ~FEATURE_BIT.grain;
 		return this.lampBit(bits);
 	}
@@ -6645,6 +6677,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private gridOnlyAll = false;
 	/** The box a part must be wholly inside to be drawn grid-only (LIT_GRID_ONLY); null while it cannot be. */
 	private gridOnlyBox: { min: number[]; max: number[] } | null = null;
+	/** Each draw's lists for the split, kept and emptied each frame: see cull. */
+	private splitKept = new WeakMap<object, { all: number[]; inside: number[]; outside: number[] }>();
 	/** Each draw's runs inside gridOnlyBox, and the rest, this frame: see cull. */
 	private runsInside = new Map<object, number[]>();
 	private runsOutside = new Map<object, number[]>();

@@ -143,12 +143,19 @@ describe("quality levels", () => {
 				studio.blobWidth,
 			]);
 		}
-		// Material grain is Roswaal's own: Studio draws none, so Level 21 has none.
+		// Material grain and CrackedLava's glow are Roswaal's own: Studio draws
+		// neither, so Level 21 has neither; its cracks are lit there as in Studio.
 		expect(qualityLevel(21).features.matGrain).toBe(false);
+		expect(qualityLevel(21).features.lavaHalo).toBe(false);
+		expect(qualityLevel(21).features.lavaGlow).toBe(true);
 		for (const n of [22, 23, 24])
-			expect(qualityLevel(n).features).toEqual({ ...STUDIO_FEATURES, matGrain: true });
+			expect(qualityLevel(n).features).toEqual({
+				...STUDIO_FEATURES,
+				matGrain: true,
+				lavaHalo: true,
+			});
 		expect(changedFrom(qualityLevel(25).features).sort()).toEqual(
-			["matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
+			["lavaHalo", "matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
 		);
 		expect(qualityLevel(25).features.thinWallsBlockSky).toBe(true);
 	});

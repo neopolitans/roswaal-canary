@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.98.4",
+	version: "0.99.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.99.0",
+			roswaal: "1.1.0-canary.174",
+			date: "2026-12-01",
+			text: "CrackedLava's halo is its own switch, lavaHalo (\"CrackedLava glow\", under CrackedLava, FEATURE_BIT.lavaHalo), Roswaal's own from Level 22: Studio lights its cracks, shadow or not, with no glow round them, BloomEffect on. lavaGlow keeps the lit cracks; the glow's pass is for Neon's halo or lavaHalo. Culling's grid-only split walks each draw's chunks once into lists kept from frame to frame, and not at all when every part is grid-only: canary.173 made a Set and three lists a draw a frame.",
+		},
 		{
 			version: "0.98.4",
 			roswaal: "1.1.0-canary.173",

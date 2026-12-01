@@ -1665,7 +1665,7 @@ void main() {
 		float fade = pow(max(1.0 - (1.0 - vAlpha) / bloom.z, 0.0), 1.1);
 		e = (1.0 - exp(-max(lit - bloom.y, 0.0))) * smoothstep(bloom.x, bloom.x + 0.3, most) * fade;
 	}
-	else if (!has(${FEATURE_BIT.lava})) e = vec3(0.0);
+	else if (!has(${FEATURE_BIT.lavaHalo})) e = vec3(0.0);
 	else if (tex.z > 0.5 && layer >= 0) e = min(lavaLight(texture(looks, vec3(uv / tex.x, float(layer))).g), vec3(1.0)) * 0.2;
 	else if (int(b.z) == 14) e = min(lavaLight(pattern(14, uv, b.x).z), vec3(1.0)) * 0.2;
 	// A see-through part over what glows behind it, as WebGpuView's fsGlowSeen.

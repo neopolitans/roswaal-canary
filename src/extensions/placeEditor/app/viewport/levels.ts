@@ -29,7 +29,7 @@ export const ROSWAAL_TOP = FIXES_LEVEL;
 
 /** What each level past Studio's adds. */
 const BEYOND: Record<number, string> = {
-	[REALTIME_REFLECTIONS]: "Realtime reflections and material grain",
+	[REALTIME_REFLECTIONS]: "Realtime reflections, material grain and CrackedLava glow",
 	[REALTIME_LIGHTS]: "Realtime light objects",
 	[REALTIME_AMBIENT]: "Realtime ambient lighting",
 	[FIXES_LEVEL]: "Roswaal fixes",

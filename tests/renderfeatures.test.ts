@@ -60,10 +60,12 @@ describe("the Rendering panel's switches", () => {
 	it("are all on as Studio draws the place, each in one group, every step with its own", () => {
 		// Every switch on as Studio draws the place, but the Roswaal fixes and the
 		// switches turned on by hand (Occlusion culling), which are off.
-		// Material grain too: Roswaal's own, which only levels past Studio's add.
+		// Material grain and CrackedLava's glow too: Roswaal's own, which only
+		// levels past Studio's add.
+		const beyond = ["matGrain", "lavaHalo"];
 		expect(
 			FEATURES.every(
-				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && i.key !== "matGrain"),
+				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && !beyond.includes(i.key)),
 			),
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual(["occlusionCulling"]);
@@ -149,8 +151,10 @@ describe("the Rendering panel's switches", () => {
 		});
 		// Occlusion culling's pass, once it is turned on by hand.
 		expect(passesOf({ ...STUDIO_FEATURES, occlusionCulling: true }).occlusion).toBe(true);
-		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(true);
-		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false, lavaGlow: false }).glow).toBe(false);
+		// The glow's pass for a halo, Neon's or CrackedLava's (from Level 22); not
+		// for CrackedLava's lit cracks alone.
+		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(false);
+		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false, lavaHalo: true }).glow).toBe(true);
 		expect(passesOf({ ...STUDIO_FEATURES, skyShadows: false }).thinParts).toBe(false);
 	});
 

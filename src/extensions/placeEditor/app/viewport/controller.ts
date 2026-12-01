@@ -4128,6 +4128,11 @@ export class ViewportController {
 		}
 	}
 
+	/** The GPU's errors the view has seen, for the Rendering panel's report. */
+	gpuErrorsNow(): readonly string[] {
+		return this.view?.gpuErrors?.() ?? [];
+	}
+
 	/** Forgets the trail of a profile the page was closed in. */
 	dismissStoppedProfile(): void {
 		try {

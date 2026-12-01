@@ -311,7 +311,10 @@ struct CopyParams { k: vec4f };
 	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
 	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
 }
-@fragment fn fsCopy(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
+// A colour too, though none is kept (the pipeline's writeMask is 0): Safari
+// may refuse a target with no output to go to it.
+struct Copied { @builtin(frag_depth) depth: f32, @location(0) colour: vec4f };
+@fragment fn fsCopy(@builtin(position) at: vec4f) -> Copied {
 	let most = vec2i(textureDimensions(placeDepth)) - vec2i(1);
 	let px = min(vec2i(floor(at.xy * cp.k.xy)), most);
 	var d = textureLoad(placeDepth, px, 0);
@@ -327,7 +330,7 @@ struct CopyParams { k: vec4f };
 		let w = textureLoad(placeDepth, clamp(px + vec2i(0, 1), vec2i(0), most), 0);
 		d -= min(abs(r - d), abs(d - l)) + min(abs(w - d), abs(d - u));
 	}
-	return d / (1.0 + cp.k.z);
+	return Copied(d / (1.0 + cp.k.z), vec4f(0.0));
 }
 `;
 }
@@ -3477,18 +3480,34 @@ export class WebGpuView implements ViewRenderer {
 			});
 			this.glowDepthParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 			const copy = d.createShaderModule({ code: glowDepthWgsl(multi) });
-			this.pipeline((p) => (this.glowDepthPipe = p), {
-				layout: d.createPipelineLayout({ bindGroupLayouts: [this.glowDepthLayout] }),
-				vertex: { module: copy, entryPoint: "vsWhole" },
-				fragment: {
-					module: copy,
-					entryPoint: "fsCopy",
-					targets: [{ ...glowTarget, writeMask: 0 }],
-				},
-				primitive: { topology: "triangle-list" },
-				depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "always" },
-				multisample: glowSamples,
-			});
+			// Not through `pipeline`, whose fallback is an invalid pipeline that
+			// would void every frame drawing with it: one that does not build
+			// leaves the glow out, said among the GPU's errors.
+			this.compiling.push(
+				d
+					.createRenderPipelineAsync({
+						layout: d.createPipelineLayout({ bindGroupLayouts: [this.glowDepthLayout] }),
+						vertex: { module: copy, entryPoint: "vsWhole" },
+						fragment: {
+							module: copy,
+							entryPoint: "fsCopy",
+							targets: [{ ...glowTarget, writeMask: 0 }],
+						},
+						primitive: { topology: "triangle-list" },
+						depthStencil: {
+							format: "depth32float",
+							depthWriteEnabled: true,
+							depthCompare: "always",
+						},
+						multisample: glowSamples,
+					})
+					.then(
+						(p) => {
+							this.glowDepthPipe = p;
+						},
+						(err) => this.noteGpuError(`The glow's depth copy did not build: ${String(err)}`),
+					),
+			);
 		}
 		// Decals and Textures in the glow's pass: what they cover glows no more.
 		this.pipeline((p) => (this.imageVeil = p), {

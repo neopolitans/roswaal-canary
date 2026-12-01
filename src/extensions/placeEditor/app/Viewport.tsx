@@ -2857,6 +2857,9 @@ function CopyReport({ controller }: { controller: ViewportController }) {
 			"",
 			"Start log",
 			...startRuns().map(startText),
+			"",
+			"GPU errors",
+			...(controller.gpuErrorsNow().length > 0 ? controller.gpuErrorsNow() : ["None"]),
 		].join("\n");
 		try {
 			await navigator.clipboard.writeText(text);

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.168",
+		date: "2026-12-01",
+		headline: "A glow pass that will not build leaves out the glow, not the picture.",
+		fixed: [
+			"**An iPad showed a black view** with canary.167. The glow's new depth copy now writes a colour as well, which Safari may need, and if it still does not build, the glow is left out rather than the whole picture.",
+		],
+		added: ["**The Rendering panel's Copy report lists the GPU's errors.**"],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.167",
 		date: "2026-12-01",
 		headline:

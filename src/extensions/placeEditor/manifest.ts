@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.97.1",
+	version: "0.97.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.97.2",
+			roswaal: "1.1.0-canary.168",
+			date: "2026-12-01",
+			text: "The glow's depth copy writes a colour beside its depth (a target with no output may be refused), and is built on its own: one that does not build leaves the glow out and is noted, where pipeline()'s fallback, an invalid pipeline, voided every frame. The Rendering panel's Copy report lists the GPU's errors.",
+		},
 		{
 			version: "0.97.1",
 			roswaal: "1.1.0-canary.167",

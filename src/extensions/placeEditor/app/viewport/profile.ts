@@ -421,6 +421,10 @@ export interface ProfileFacts {
 	antialias: string;
 	/** Where the camera was, so two profiles can be taken from the same spot. */
 	camera: string;
+	/** The same as numbers, for the Profiler's camera fields; absent before 1.1.0-canary.156. */
+	pose?: CameraPose;
+	/** When the profile was taken, as an ISO time; absent before 1.1.0-canary.156. */
+	takenAt?: string;
 	draws: number;
 	instances: number;
 	triangles: number;
@@ -771,4 +775,172 @@ export function profileReport(result: ProfileResult): string {
 		}
 	}
 	return lines.join("\n");
+}
+
+/**
+ * Where the camera stands and which way it looks, as the view's corner shows
+ * it. This camera never rolls.
+ */
+export interface CameraPose {
+	/** The eye, in studs. */
+	position: [number, number, number];
+	/**
+	 * In degrees. X: above level (+) or below it (-). Y: turned left about the
+	 * vertical, 0 looking down -Z, as Roblox's camera does.
+	 */
+	rotation: [number, number];
+	/** How far ahead of the eye the point it orbits is, in studs. */
+	orbit: number;
+}
+
+/** A turn in degrees, from -180 (left out) to 180. */
+function wrapDegrees(d: number): number {
+	let y = d % 360;
+	if (y > 180) y -= 360;
+	if (y <= -180) y += 360;
+	return y;
+}
+
+/** The pose of a camera at `eye` looking at `at`: the orbit is the distance between them. */
+export function poseFromEyeAt(eye: readonly number[], at: readonly number[]): CameraPose {
+	const d = [eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]];
+	const orbit = Math.max(1e-3, Math.hypot(d[0], d[1], d[2]));
+	const pitch = Math.asin(Math.max(-1, Math.min(1, d[1] / orbit)));
+	const yaw = Math.atan2(d[0], d[2]);
+	return {
+		position: [eye[0], eye[1], eye[2]],
+		rotation: [(-pitch * 180) / Math.PI, wrapDegrees((yaw * 180) / Math.PI)],
+		orbit,
+	};
+}
+
+/** One decimal, and no "-0.0". */
+const tenth = (v: number) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
+
+/** A pose as a report's camera line says it, which `parseCameraPose` reads back. */
+export function poseText(p: CameraPose): string {
+	return `position ${p.position.map(tenth).join(", ")}; rotation X ${tenth(p.rotation[0])}°, Y ${tenth(p.rotation[1])}°; ${tenth(p.orbit)} studs from what it orbits`;
+}
+
+const NUM = String.raw`(-?\d+(?:\.\d+)?)`;
+const SEP = String.raw`\s*,\s*`;
+const TRIPLE = `${NUM}${SEP}${NUM}${SEP}${NUM}`;
+/** "position x, y, z; rotation X a°, Y b°; d studs": a report's camera line, and Copy report's. */
+const AS_REPORT = new RegExp(
+	String.raw`position\s*\(?\s*${TRIPLE}\s*\)?\s*[;,]?\s*rotation\s*X\s*${NUM}\s*°?\s*,?\s*Y\s*${NUM}\s*°?(?:\s*,?\s*Z\s*-?[\d.]+\s*°?)?(?:\s*;\s*${NUM}\s*studs)?`,
+	"i",
+);
+/** "eye (x, y, z) · looking at (x, y, z)": profiles before 1.1.0-canary.156. */
+const AS_EYE_AT = new RegExp(
+	String.raw`eye\s*\(\s*${TRIPLE}\s*\)\s*·?\s*looking at\s*\(\s*${TRIPLE}\s*\)`,
+	"i",
+);
+/** "X a°  Y b°  Z 0.0°" then "x, y, z": the view's corner, copied. */
+const AS_CORNER = new RegExp(
+	String.raw`X\s*${NUM}\s*°\s*Y\s*${NUM}\s*°(?:\s*Z\s*-?[\d.]+\s*°)?\s*${TRIPLE}`,
+	"i",
+);
+
+/**
+ * A pose from text pasted in: a report's camera line, old or new, or the
+ * view's corner. Null where none of them is in it. The orbit is `orbit`
+ * where the text does not give one.
+ */
+export function parseCameraPose(text: string, orbit = 60): CameraPose | null {
+	const n = Number;
+	const report = AS_REPORT.exec(text);
+	if (report) {
+		const [, x, y, z, rx, ry, d] = report;
+		return {
+			position: [n(x), n(y), n(z)],
+			rotation: [n(rx), wrapDegrees(n(ry))],
+			orbit: d !== undefined ? Math.max(1e-3, n(d)) : orbit,
+		};
+	}
+	const eyeAt = AS_EYE_AT.exec(text);
+	if (eyeAt) {
+		const v = eyeAt.slice(1).map(n);
+		return poseFromEyeAt(v.slice(0, 3), v.slice(3, 6));
+	}
+	const corner = AS_CORNER.exec(text);
+	if (corner) {
+		const [, rx, ry, x, y, z] = corner;
+		return { position: [n(x), n(y), n(z)], rotation: [n(rx), wrapDegrees(n(ry))], orbit };
+	}
+	return null;
+}
+
+/** A profile's pose: its own numbers, or read from its camera line where it is older. */
+export function profilePose(result: ProfileResult): CameraPose | null {
+	return result.facts.pose ?? parseCameraPose(result.facts.camera ?? "");
+}
+
+/** What a results file says it holds. */
+const PROFILE_FILE = "roswaal-profile";
+
+/** A profile as a results file: JSON, its unmeasured numbers kept as "NaN" and the like. */
+export function profileJson(result: ProfileResult): string {
+	return JSON.stringify(
+		{ kind: PROFILE_FILE, format: 1, result },
+		(_k, v) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v),
+		1,
+	);
+}
+
+/** A profile's file name: roswaal-profile-webgpu-2026-12-01T13-40.json. */
+export function profileFileName(result: ProfileResult): string {
+	const renderer = result.facts.renderer.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
+	const at = (result.facts.takenAt ?? new Date().toISOString()).slice(0, 16).replace(/:/g, "-");
+	return `roswaal-profile${renderer ? `-${renderer}` : ""}-${at}.json`;
+}
+
+/** A results file read back, or why it cannot be. */
+export function readProfileFile(text: string): { result: ProfileResult } | { error: string } {
+	let file: unknown;
+	try {
+		file = JSON.parse(text, (_k, v) =>
+			v === "NaN" ? Number.NaN : v === "Infinity" ? Infinity : v === "-Infinity" ? -Infinity : v,
+		);
+	} catch {
+		return { error: "It is not JSON." };
+	}
+	const f = file as { kind?: unknown; result?: Partial<ProfileResult> } | null;
+	if (f?.kind !== PROFILE_FILE)
+		return {
+			error:
+				(file as { benchmark?: unknown } | null)?.benchmark !== undefined
+					? "It is a Benchmark's results, not a profile's."
+					: f?.kind === "roswaal-settings-profile"
+						? "It is a settings profile: import it from Settings › Benchmark."
+						: "It is not a Roswaal profile.",
+		};
+	const r = f.result;
+	if (
+		!r ||
+		typeof r.facts !== "object" ||
+		!r.baseline ||
+		!r.frame ||
+		!Array.isArray(r.stages) ||
+		!Array.isArray(r.steps)
+	)
+		return { error: "The profile in it is not whole." };
+	// Rows a later version added, empty where an older file has none.
+	const lists = [
+		"gpuStages",
+		"base",
+		"without",
+		"resolution",
+		"antialias",
+		"depthPath",
+		"precision",
+		"moving",
+		"quality",
+	] as const;
+	const whole = { ...r } as ProfileResult;
+	for (const key of lists) if (!Array.isArray(whole[key])) (whole[key] as unknown[]) = [];
+	whole.asSet ??= null;
+	whole.stageTotal ??= { median: Number.NaN, p95: Number.NaN };
+	whole.gpuStageTotal ??= { median: Number.NaN, p95: Number.NaN };
+	if (typeof whole.clock !== "number") whole.clock = Number.NaN;
+	return { result: whole };
 }

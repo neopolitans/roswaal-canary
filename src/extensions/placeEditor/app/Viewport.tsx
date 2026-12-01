@@ -51,8 +51,10 @@ import {
 } from "../settings.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
+import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
+import { saveFile } from "./saveFile.js";
 import { placeScene, type SceneSince } from "./sceneApi.js";
 import { antialiasInfo } from "./viewport/antialias.js";
 import {
@@ -83,13 +85,19 @@ import { STUDIO_TOP } from "./viewport/levels.js";
 import { prepareScene } from "./viewport/prepare.js";
 import { probeCost } from "./viewport/probe.js";
 import {
+	type CameraPose,
 	fpsText,
 	type LevelRow,
 	levelSettings,
 	msText,
 	type ProfileResult,
+	parseCameraPose,
+	profileFileName,
+	profileJson,
+	profilePose,
 	profileReport,
 	profileVerdict,
+	readProfileFile,
 	STAGE_HINTS,
 	STAGE_LABELS,
 	stepCosts,
@@ -1376,27 +1384,173 @@ async function copyReport(text: string, area: HTMLTextAreaElement | null): Promi
 	}
 }
 
+/** The camera fields' text: what is typed, kept for the session while the tab is away. */
+type PoseFields = Record<"x" | "y" | "z" | "rx" | "ry" | "orbit", string>;
+let keptFields: PoseFields | null = null;
+
+/** One decimal, as the view's corner and the reports give it, and no "-0.0". */
+const fieldText = (v: number) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
+
+function fieldsOf(p: CameraPose): PoseFields {
+	return {
+		x: fieldText(p.position[0]),
+		y: fieldText(p.position[1]),
+		z: fieldText(p.position[2]),
+		rx: fieldText(p.rotation[0]),
+		ry: fieldText(p.rotation[1]),
+		orbit: fieldText(p.orbit),
+	};
+}
+
+/** The pose the fields say, or null while one of them is not a number. */
+function poseOf(f: PoseFields): CameraPose | null {
+	const n = (s: string) => (s.trim() === "" ? Number.NaN : Number(s.replace(/°$/, "")));
+	const v = [f.x, f.y, f.z, f.rx, f.ry, f.orbit].map(n);
+	if (!v.every(Number.isFinite) || v[5] <= 0) return null;
+	return { position: [v[0], v[1], v[2]], rotation: [v[3], v[4]], orbit: v[5] };
+}
+
+const POSE_FIELDS: { key: keyof PoseFields; axis: string; name: string }[][] = [
+	[
+		{ key: "x", axis: "X", name: "Position X, in studs" },
+		{ key: "y", axis: "Y", name: "Position Y, in studs" },
+		{ key: "z", axis: "Z", name: "Position Z, in studs" },
+	],
+	[
+		{ key: "rx", axis: "X", name: "Rotation X, in degrees: up or down" },
+		{ key: "ry", axis: "Y", name: "Rotation Y, in degrees: turned left" },
+	],
+	[{ key: "orbit", axis: "", name: "Orbit, in studs ahead of the camera" }],
+];
+const POSE_ROWS = ["Position", "Rotation", "Orbit"];
+
+/**
+ * Camera: where a profile is taken from, typed, pasted from a report's camera
+ * line or the view's corner, or taken from the view or a results file.
+ */
+function CameraSection({
+	controller,
+	fields,
+	setFields,
+}: {
+	controller: ViewportController;
+	fields: PoseFields;
+	setFields: (f: PoseFields) => void;
+}) {
+	const [open, toggle] = useFold(true);
+	const [said, setSaid] = useState<string | null>(null);
+	const pose = poseOf(fields);
+	return (
+		<div className="place-group">
+			<SectionHead
+				title="Camera"
+				open={open}
+				onToggle={toggle}
+				hint="Where the profile is taken from. Paste a report's camera line, or the view's corner, into any field."
+			/>
+			{open && (
+				<>
+					<div className="profiler-pose">
+						{POSE_FIELDS.map((row, i) => (
+							<div className="profiler-pose-row" key={POSE_ROWS[i]}>
+								<span className="profiler-pose-name">{POSE_ROWS[i]}</span>
+								{row.map((f) => (
+									<label className="profiler-field" key={f.key}>
+										{f.axis && <span aria-hidden="true">{f.axis}</span>}
+										<input
+											type="text"
+											inputMode="decimal"
+											spellCheck={false}
+											value={fields[f.key]}
+											aria-label={f.name}
+											aria-invalid={!Number.isFinite(Number(fields[f.key])) || undefined}
+											onChange={(e) => {
+												setSaid(null);
+												setFields({ ...fields, [f.key]: e.target.value });
+											}}
+											onPaste={(e) => {
+												const text = e.clipboardData.getData("text");
+												const pasted = parseCameraPose(
+													text,
+													pose?.orbit ?? controller.cameraPose().orbit,
+												);
+												if (!pasted) return;
+												e.preventDefault();
+												setFields(fieldsOf(pasted));
+												setSaid("Filled from the pasted camera.");
+											}}
+										/>
+									</label>
+								))}
+								{i === 2 && <span className="profiler-pose-unit">studs</span>}
+							</div>
+						))}
+					</div>
+					<div className="profile-run">
+						<button
+							type="button"
+							className="tb"
+							onClick={() => {
+								setFields(fieldsOf(controller.cameraPose()));
+								setSaid(null);
+							}}
+						>
+							Use this view
+						</button>
+						<button
+							type="button"
+							className="tb"
+							disabled={!pose}
+							onClick={() => pose && controller.goToPose(pose)}
+						>
+							Go there
+						</button>
+						<span className="profile-progress">
+							{said ?? (pose ? "" : "Each field needs a number; Orbit more than 0.")}
+						</span>
+					</div>
+				</>
+			)}
+		</div>
+	);
+}
+
 /**
  * Profile: the frame measured stage by stage, step by step and at fewer
  * pixels, for a device whose browser has no GPU timers -- see `profile.ts`.
+ * Taken from the Camera section's pose, or opened from a results file.
  */
 function ProfileSection({
 	controller,
 	profiling,
 	profile,
+	profileFile,
+	pose,
+	setFields,
 }: {
 	controller: ViewportController;
 	profiling: { phase: string; done: number; of: number } | null;
 	profile: ProfileResult | null;
+	profileFile: string | null;
+	pose: CameraPose | null;
+	setFields: (f: PoseFields) => void;
 }) {
 	const [open, toggle] = useFold(true);
 	const [copied, setCopied] = useState<"yes" | "select" | null>(null);
+	const [fileError, setFileError] = useState<string | null>(null);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const report = useMemo(() => (profile ? profileReport(profile) : ""), [profile]);
 	const stagesMost = Math.max(0, ...(profile?.stages.map((r) => r.p95) ?? []));
 	const costs = profile ? stepCosts(profile.steps) : [];
 	const costMost = Math.max(0, ...costs.map((c) => (Number.isFinite(c.cost) ? c.cost : 0)));
 	const resMost = Math.max(0, ...(profile?.resolution.map((r) => r.median) ?? []));
+	const profilePlace = profile ? profilePose(profile) : null;
+	const taken = profile?.facts.takenAt
+		? new Date(profile.facts.takenAt).toLocaleString(undefined, {
+				dateStyle: "medium",
+				timeStyle: "short",
+			})
+		: null;
 	return (
 		<div className="place-group">
 			<SectionHead
@@ -1410,42 +1564,39 @@ function ProfileSection({
 					<div className="profile-run">
 						<button
 							type="button"
-							className="tb"
-							disabled={profiling !== null}
+							className="tb primary"
+							disabled={profiling !== null || !pose}
 							onClick={() => {
 								setCopied(null);
-								void controller.runProfile();
+								setFileError(null);
+								if (pose) void controller.runProfile(pose);
 							}}
 						>
-							{profiling ? "Profiling…" : profile ? "Profile again" : "Profile this view"}
+							{profiling ? "Profiling…" : "Profile from the camera"}
 						</button>
-						<span className="profile-progress">
-							{profiling
-								? `${profiling.phase} · ${Math.round((profiling.done / profiling.of) * 100)}%`
-								: "About a minute. Keep the view still."}
-						</span>
+						<FileButton
+							label="Open results…"
+							accept=".json,application/json"
+							onFiles={async ([file]) => {
+								const read = readProfileFile(await file.text());
+								if ("error" in read) {
+									setFileError(`${file.name}: ${read.error}`);
+									return;
+								}
+								setFileError(null);
+								setCopied(null);
+								controller.showProfile(read.result, file.name);
+								const at = profilePose(read.result);
+								if (at) setFields(fieldsOf(at));
+							}}
+						/>
 					</div>
-					<div className="profile-run">
-						<button
-							type="button"
-							className="tb"
-							disabled={profiling !== null}
-							onClick={() => startBenchmark("current")}
-						>
-							Benchmark
-						</button>
-						<button
-							type="button"
-							className="tb"
-							disabled={profiling !== null}
-							onClick={() => startBenchmark("sweep")}
-						>
-							Full sweep
-						</button>
-						<span className="profile-progress">
-							Roswaal's own test scenes, the editor hidden. Esc stops.
-						</span>
-					</div>
+					<p className="place-summary">
+						{profiling
+							? `${profiling.phase} · ${Math.round((profiling.done / profiling.of) * 100)}%`
+							: "About a minute, from the camera above. Keep the view still."}
+					</p>
+					{fileError && <p className="place-summary profile-error">{fileError}</p>}
 					{profiling && (
 						<div className="profile-meter" aria-hidden="true">
 							<span style={{ width: `${(profiling.done / profiling.of) * 100}%` }} />
@@ -1455,6 +1606,8 @@ function ProfileSection({
 						<>
 							<Rows
 								rows={[
+									...((profileFile ? [["Opened", profileFile]] : []) as [string, string][]),
+									["Taken", [taken, profile.facts.version].filter(Boolean).join(" · ") || "Here"],
 									[
 										"On screen",
 										`${fpsText(profile.baseline.median)} · ${msText(profile.baseline.median)}`,
@@ -1465,6 +1618,27 @@ function ProfileSection({
 									],
 								]}
 							/>
+							<div className="profile-run">
+								<button
+									type="button"
+									className="tb"
+									onClick={async () =>
+										setCopied((await copyReport(report, area.current)) ? "yes" : "select")
+									}
+								>
+									{copied === "yes" ? "Copied" : "Copy report"}
+								</button>
+								<button
+									type="button"
+									className="tb"
+									onClick={() => void saveFile(profileFileName(profile), profileJson(profile))}
+								>
+									Download results
+								</button>
+								{copied === "select" && (
+									<span className="profile-progress">Selected below: copy it from there.</span>
+								)}
+							</div>
 							{profileVerdict(profile).map((line) => (
 								<p className="place-summary profile-verdict" key={line}>
 									{line}
@@ -1660,22 +1834,17 @@ function ProfileSection({
 									["Clock step", msText(profile.clock)],
 								]}
 							/>
-							<div className="profile-run">
-								<button
-									type="button"
-									className="tb"
-									onClick={async () =>
-										setCopied((await copyReport(report, area.current)) ? "yes" : "select")
-									}
-								>
-									Copy report
-								</button>
-								{copied && (
-									<span className="profile-progress">
-										{copied === "yes" ? "Copied." : "Selected below: copy it from there."}
-									</span>
-								)}
-							</div>
+							{profilePlace && (
+								<div className="profile-run">
+									<button
+										type="button"
+										className="tb"
+										onClick={() => setFields(fieldsOf(profilePlace))}
+									>
+										Use its camera
+									</button>
+								</div>
+							)}
 							<textarea
 								ref={area}
 								className="profile-report"
@@ -1692,12 +1861,9 @@ function ProfileSection({
 	);
 }
 
-/**
- * Performance: what the last frame took, and the last 240 frames' times.
- * Polled only while the panel is mounted.
- */
-export function PerformancePanel({ controller }: { controller: ViewportController }) {
-	const { backend, assets, profiling, profile } = useViewport(controller);
+/** Live: what the last frame took, and the last 240 frames' times. Polled only while shown. */
+function LiveSection({ controller }: { controller: ViewportController }) {
+	const { backend, assets } = useViewport(controller);
 	const why = useFailureWhy();
 	const [stats, setStats] = useState<RenderStats | null>(null);
 	useEffect(() => {
@@ -1707,57 +1873,185 @@ export function PerformancePanel({ controller }: { controller: ViewportControlle
 	}, [controller]);
 	const gpu = stats?.gpu;
 	return (
-		<div className="place-properties render-panel">
-			<PanelHead sub="Last frame" />
-			<div className="place-props">
+		<div className="place-group">
+			<FrameGraph controller={controller} timed={!!gpu} />
+			{stats ? (
+				<Rows
+					rows={[
+						["Draw calls", stats.draws.toLocaleString()],
+						["Instances", stats.instances.toLocaleString()],
+						[
+							"Solid parts drawn",
+							stats.culled
+								? `${stats.culled.drawn.toLocaleString()} of ${stats.culled.of.toLocaleString()}`
+								: "All: culling off",
+						],
+						["Triangles", Math.round(stats.triangles).toLocaleString()],
+						["Beams", stats.beams.toLocaleString()],
+						["Particles", stats.particles.toLocaleString()],
+						["Page", ms(stats.cpu)],
+						...((gpu
+							? [
+									["GPU, shadows", ms(gpu.shadows)],
+									["GPU, place", ms(gpu.scene)],
+									["GPU, effects", ms(gpu.post)],
+								]
+							: [["GPU", backend === "WebGL2" ? "Not timed in WebGL2" : "Not timed here"]]) as [
+							string,
+							string,
+						][]),
+					]}
+				/>
+			) : (
+				<p className="place-summary">Nothing drawn yet.</p>
+			)}
+			{assets && (
+				<Rows
+					rows={[
+						[
+							"Assets",
+							[
+								`${assets.uploaded.toLocaleString()} of ${assets.needed.toLocaleString()} loaded`,
+								...assetWords(assets, why).notes,
+							].join(", "),
+						],
+					]}
+				/>
+			)}
+			{stats?.memory && <Rows rows={memoryRows(stats.memory)} />}
+		</div>
+	);
+}
+
+/** Benchmark: Roswaal's own test scenes, each run started here; the rest are in Settings › Benchmark. */
+function BenchmarkTab({ busy }: { busy: boolean }) {
+	const runs: [string, () => void, string][] = [
+		["Current settings", () => startBenchmark("current"), "About 2 minutes."],
+		["Smoothness", () => startBenchmark("smooth", 1), "How smooth it looks. About 2 minutes."],
+		["Pixel cost", () => startBenchmark("pixels", 1), "Each render scale. About 10 minutes."],
+		["Full sweep", () => startBenchmark("sweep"), "Every level and scale. About 45 minutes."],
+	];
+	return (
+		<div className="place-group">
+			<p className="place-summary">
+				Roswaal Benchmark 5: test scenes made by Roswaal, the same on every device. The editor is
+				hidden while one runs; Esc stops it.
+			</p>
+			<div className="profiler-runs">
+				{runs.map(([label, run, note]) => (
+					<Fragment key={label}>
+						<button type="button" className="tb" disabled={busy} onClick={run}>
+							{label}
+						</button>
+						<span className="profile-progress">{note}</span>
+					</Fragment>
+				))}
+			</div>
+			<p className="place-summary">
+				A/B a switch, Warm pass and Compare are in Settings › Benchmark.
+			</p>
+		</div>
+	);
+}
+
+/** The Profiler's tabs: the last frame, a profile of this view, and Roswaal's own test scenes. */
+const PROFILER_TABS = [
+	["live", "Live"],
+	["profile", "Profile"],
+	["benchmark", "Benchmark"],
+] as const;
+type ProfilerTab = (typeof PROFILER_TABS)[number][0];
+
+const PROFILER_TAB_KEY = "roswaal.profilerPanel";
+
+/** The tab this viewer left the Profiler on, where the browser keeps it. */
+function readProfilerTab(): ProfilerTab {
+	try {
+		const saved = localStorage.getItem(PROFILER_TAB_KEY);
+		return PROFILER_TABS.find(([id]) => id === saved)?.[0] ?? "live";
+	} catch {
+		return "live";
+	}
+}
+
+/** Profiler: the last frame, a profile taken from a camera given exactly, and the benchmark. */
+export function ProfilerPanel({ controller }: { controller: ViewportController }) {
+	const { profiling, profile, profileFile } = useViewport(controller);
+	const uid = useId();
+	const [tab, setTab] = useState<ProfilerTab>(readProfilerTab);
+	const [fields, setFieldsState] = useState<PoseFields>(
+		() => keptFields ?? fieldsOf(controller.cameraPose()),
+	);
+	const setFields = (f: PoseFields) => {
+		keptFields = f;
+		setFieldsState(f);
+	};
+	const choose = (next: ProfilerTab) => {
+		setTab(next);
+		try {
+			localStorage.setItem(PROFILER_TAB_KEY, next);
+		} catch {
+			// Kept for this panel alone.
+		}
+	};
+	const tabKeys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+		const at = PROFILER_TABS.findIndex(([id]) => id === tab);
+		const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+		if (by === 0) return;
+		e.preventDefault();
+		const next = PROFILER_TABS[(at + by + PROFILER_TABS.length) % PROFILER_TABS.length][0];
+		choose(next);
+		document.getElementById(`${uid}-tab-${next}`)?.focus();
+	};
+	return (
+		<div className="place-properties render-panel profiler-panel">
+			<PanelHead
+				sub={tab === "live" ? "Last frame" : tab === "profile" ? "This view" : "Test scenes"}
+			/>
+			<div
+				className="segmented render-tabs"
+				role="tablist"
+				aria-label="Profiler"
+				onKeyDown={tabKeys}
+			>
+				{PROFILER_TABS.map(([id, label]) => (
+					<button
+						key={id}
+						type="button"
+						role="tab"
+						id={`${uid}-tab-${id}`}
+						aria-selected={tab === id}
+						aria-controls={`${uid}-body-${id}`}
+						tabIndex={tab === id ? 0 : -1}
+						className={tab === id ? "on" : ""}
+						onClick={() => choose(id)}
+					>
+						{label}
+					</button>
+				))}
+			</div>
+			<div
+				className="place-props render-tab-body"
+				role="tabpanel"
+				id={`${uid}-body-${tab}`}
+				aria-labelledby={`${uid}-tab-${tab}`}
+			>
 				<div className="place-groups">
-					<div className="place-group">
-						<FrameGraph controller={controller} timed={!!gpu} />
-						{stats ? (
-							<Rows
-								rows={[
-									["Draw calls", stats.draws.toLocaleString()],
-									["Instances", stats.instances.toLocaleString()],
-									[
-										"Solid parts drawn",
-										stats.culled
-											? `${stats.culled.drawn.toLocaleString()} of ${stats.culled.of.toLocaleString()}`
-											: "All: culling off",
-									],
-									["Triangles", Math.round(stats.triangles).toLocaleString()],
-									["Beams", stats.beams.toLocaleString()],
-									["Particles", stats.particles.toLocaleString()],
-									["Page", ms(stats.cpu)],
-									...((gpu
-										? [
-												["GPU, shadows", ms(gpu.shadows)],
-												["GPU, place", ms(gpu.scene)],
-												["GPU, effects", ms(gpu.post)],
-											]
-										: [
-												["GPU", backend === "WebGL2" ? "Not timed in WebGL2" : "Not timed here"],
-											]) as [string, string][]),
-								]}
+					{tab === "live" && <LiveSection controller={controller} />}
+					{tab === "profile" && (
+						<>
+							<CameraSection controller={controller} fields={fields} setFields={setFields} />
+							<ProfileSection
+								controller={controller}
+								profiling={profiling}
+								profile={profile}
+								profileFile={profileFile}
+								pose={poseOf(fields)}
+								setFields={setFields}
 							/>
-						) : (
-							<p className="place-summary">Nothing drawn yet.</p>
-						)}
-						{assets && (
-							<Rows
-								rows={[
-									[
-										"Assets",
-										[
-											`${assets.uploaded.toLocaleString()} of ${assets.needed.toLocaleString()} loaded`,
-											...assetWords(assets, why).notes,
-										].join(", "),
-									],
-								]}
-							/>
-						)}
-						{stats?.memory && <Rows rows={memoryRows(stats.memory)} />}
-					</div>
-					<ProfileSection controller={controller} profiling={profiling} profile={profile} />
+						</>
+					)}
+					{tab === "benchmark" && <BenchmarkTab busy={profiling !== null} />}
 				</div>
 			</div>
 		</div>

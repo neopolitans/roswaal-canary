@@ -77,9 +77,11 @@ import { loadMeshes } from "./meshes.js";
 import { FrameCap, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
+	type CameraPose,
 	type LevelRow,
 	type MovingRow,
 	type ProfileResult,
+	poseText,
 	type ShownWork,
 	type StageFrame,
 	type StageSink,
@@ -289,8 +291,10 @@ export interface ViewportState {
 	antialiasModes: AntialiasMode[];
 	/** A profile running: what it is measuring, and how far along. See `runProfile`. */
 	profiling: { phase: string; done: number; of: number } | null;
-	/** The last profile finished, for the Performance panel. */
+	/** The profile the Profiler shows: the last one finished, or one opened from a file. */
 	profile: ProfileResult | null;
+	/** The file `profile` was opened from; null for one taken here. */
+	profileFile: string | null;
 	/** Which gizmos are drawn over the view: see `visualGizmos.ts`. The view's alone, for this session. */
 	gizmos: GizmoSettings;
 	/** The meshes costing the most triangles, and drawn most often: null until meshes are drawn. */
@@ -529,6 +533,7 @@ export class ViewportController {
 		antialiasModes: ["off", "fxaa", "smaa", "msaa4", "taa"],
 		profiling: null,
 		profile: null,
+		profileFile: null,
 		gizmos: DEFAULT_GIZMOS,
 		heaviest: null,
 		assets: null,
@@ -1856,6 +1861,36 @@ export class ViewportController {
 			-Math.sin(pitch) * Math.cos(yaw),
 		];
 		for (let a = 0; a < 3; a++) this.cam.target[a] += (-right[a] * dx + up[a] * dy) * s;
+	}
+
+	/** Where the camera is and which way it looks, as the corner shows it: see `CameraPose`. */
+	cameraPose(): CameraPose {
+		const [x, y, z] = this.eye();
+		let turn = ((this.cam.yaw * 180) / Math.PI) % 360;
+		if (turn > 180) turn -= 360;
+		if (turn <= -180) turn += 360;
+		return {
+			position: [x, y, z],
+			rotation: [(-this.cam.pitch * 180) / Math.PI, turn],
+			orbit: this.cam.dist,
+		};
+	}
+
+	/** The camera put at `pose` at once, a turn under way stopped: the Profiler's Go there. */
+	goToPose(pose: CameraPose): void {
+		this.turning++;
+		this.cam.pitch = clampPitch((-pose.rotation[0] * Math.PI) / 180);
+		this.cam.yaw = (pose.rotation[1] * Math.PI) / 180;
+		this.cam.dist = Math.max(0.5, pose.orbit);
+		const b = this.back();
+		this.cam.target = pose.position.map((v, a) => v - this.cam.dist * b[a]);
+		this.redraw();
+	}
+
+	/** A profile from a results file, shown in the Profiler as a run here would be. */
+	showProfile(result: ProfileResult, file: string): void {
+		if (this.state.profiling) return;
+		this.set({ profile: result, profileFile: file });
 	}
 
 	private turnTo(yaw: number, pitch: number): void {
@@ -3641,10 +3676,20 @@ export class ViewportController {
 	 * steps added one at a time, and the frame at a half and a quarter of the
 	 * pixels. Everything changed is put back, however it ends.
 	 */
-	async runProfile(): Promise<ProfileResult | null> {
+	async runProfile(from?: CameraPose): Promise<ProfileResult | null> {
 		const view = this.view;
 		const canvas = this.canvas;
 		if (!view || !canvas || this.state.profiling) return null;
+		if (from) {
+			// The camera the Profiler's fields give, and the maps round it caught up, before anything is timed.
+			this.set({ profiling: { phase: "Going to the camera", done: 0, of: 1 } });
+			this.goToPose(from);
+			await this.viewSettled();
+			await this.waitedFrames(10, 2000);
+			const until = performance.now() + 1500;
+			while (performance.now() < until) await this.waitedFrames(1, 1000);
+			this.set({ profiling: null });
+		}
 		const render = this.state.render;
 		const options = this.options;
 		const pixels = { ...this.drawn };
@@ -3660,9 +3705,9 @@ export class ViewportController {
 				? ", switches changed by hand"
 				: ""
 		}`;
-		const round = (v: number) => (Math.round(v * 10) / 10).toString();
-		const eye = this.eye();
-		const camera = `eye (${eye.map(round).join(", ")}) · looking at (${this.cam.target.map(round).join(", ")}) · ${round(this.cam.dist)} studs out`;
+		const pose = this.cameraPose();
+		const camera = poseText(pose);
+		const takenAt = new Date().toISOString();
 		// The switches turned off one at a time: those of these groups that are on.
 		const alone = WITHOUT_GROUPS.map((title) => ({
 			title,
@@ -3889,6 +3934,8 @@ export class ViewportController {
 					...(stats.memory ? { memory: stats.memory } : {}),
 					antialias: antialiasInfo(view.antialias).label,
 					camera,
+					pose,
+					takenAt,
 					draws: stats.draws,
 					instances: stats.instances,
 					triangles: stats.triangles,
@@ -3932,7 +3979,7 @@ export class ViewportController {
 			// A sweep cut short: back to the level it started at.
 			if (this.state.quality.level !== level) void this.toLevel(level, false);
 			this.fit();
-			this.set({ profiling: null, ...(result ? { profile: result } : {}) });
+			this.set({ profiling: null, ...(result ? { profile: result, profileFile: null } : {}) });
 		}
 		return result;
 	}

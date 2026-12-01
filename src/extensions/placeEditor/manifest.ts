@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.7",
+	version: "0.92.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -24,7 +24,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			kind: "Tab",
 		},
 		{
-			title: "Rendering, Performance, Meshes",
+			title: "Rendering, Profiler, Meshes",
 			what: "Panels from the place toolbar.",
 			kind: "Panels",
 		},
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.92.0",
+			roswaal: "1.1.0-canary.156",
+			date: "2026-12-01",
+			text: "The Performance panel is the Profiler (panel id still performance), in three tabs: Live, Profile and Benchmark. Profile has a Camera section (position, rotation X and Y, orbit; Use this view, Go there; a pasted report camera line, old or new, or the view corner fills every field: parseCameraPose) and runs from it (runProfile(from), goToPose, then settled as a benchmark station is). Download results saves profileJson (kind roswaal-profile, NaN kept as a string); Open results reads it back (readProfileFile, showProfile) and fills the camera fields. ProfileFacts gains pose and takenAt; the camera line is poseText.",
+		},
 		{
 			version: "0.91.7",
 			roswaal: "1.1.0-canary.155",

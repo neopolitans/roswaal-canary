@@ -9,8 +9,8 @@ export { Benchmark } from "./Benchmark.jsx";
 export { GizmoSection } from "./GizmoSection.jsx";
 export {
 	MeshesPanel,
-	PerformancePanel,
 	PlaceSummary,
+	ProfilerPanel,
 	RenderPanel,
 	Viewport,
 	ViewportBar,

@@ -57,7 +57,7 @@ export function placeIn3dPage(): DocPage {
 						"How the view is drawn, and views of what it costs",
 					],
 					[
-						"[The Performance panel](place-editor-performance)",
+						"[The Profiler panel](place-editor-performance)",
 						"Frame times and the last frame's counts",
 					],
 					[
@@ -419,17 +419,22 @@ export function placeEditorPerformancePage(): DocPage {
 	return {
 		slug: "place-editor-performance",
 		narrow: true,
-		title: "The Performance panel",
+		title: "The Profiler panel",
 		summary:
-			"What drawing the place costs: frame times, the last frame's counts, and a profile of each stage.",
+			"What drawing the place costs: the last frame, a profile taken from an exact camera, and the benchmark.",
 		blocks: [
 			{
 				t: "p",
 				text:
-					"The **Performance** panel, in the **Panels** menu beside **Rendering**, shows what " +
-					"drawing the place costs. It updates twice a second while it is open.",
+					"The **Profiler** panel, in the **Panels** menu beside **Rendering**, shows what " +
+					"drawing the place costs, in three tabs: **Live**, **Profile** and **Benchmark**.",
 			},
-			{ t: "h", level: 2, text: "The graph" },
+			{ t: "h", level: 2, text: "Live" },
+			{
+				t: "p",
+				text: "The last frame's counts and the frame graph. It updates twice a second while the tab is open.",
+			},
+			{ t: "h", level: 3, text: "The graph" },
 			{
 				t: "p",
 				text:
@@ -437,7 +442,7 @@ export function placeEditorPerformancePage(): DocPage {
 					"a second. Where the browser times the GPU, each frame splits into its passes: " +
 					"shadows, the place and effects. Otherwise the graph shows the page's own time.",
 			},
-			{ t: "h", level: 2, text: "The last frame" },
+			{ t: "h", level: 3, text: "The last frame" },
 			{
 				t: "table",
 				head: ["Row", "Counts"],
@@ -462,9 +467,25 @@ export function placeEditorPerformancePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Profile this view** measures the frame in about a minute, on any device, " +
+					"**Profile from the camera** goes to the camera set above it, then measures the frame in about a minute, on any device, " +
 					"including ones whose browser cannot time the GPU, as Safari on an iPad cannot. Keep the " +
 					"view still while it runs; the view is put back as it was when it ends.",
+			},
+			{
+				t: "table",
+				head: ["Camera", "Does"],
+				rows: [
+					[
+						"Position, Rotation, Orbit",
+						"Where the camera stands, in studs; its X and Y turn, in degrees, as the view's corner shows them; and how far ahead the point it orbits is",
+					],
+					[
+						"Paste",
+						"A report's camera line, or the view's corner, pasted into any field fills them all",
+					],
+					["Use this view", "Fills the fields from the camera as it is"],
+					["Go there", "Puts the camera where the fields say"],
+				],
 			},
 			{
 				t: "table",
@@ -530,7 +551,9 @@ export function placeEditorPerformancePage(): DocPage {
 			},
 			{
 				t: "p",
-				text: "**Copy report** copies the whole profile as text, to paste into an issue or a message.",
+				text:
+					"**Copy report** copies the whole profile as text, to paste into an issue or a message. " +
+					"**Download results** saves it as a file. **Open results…** shows a saved one and sets the camera fields to where it was taken.",
 			},
 			{ t: "h", level: 2, text: "Benchmark" },
 			{
@@ -539,7 +562,7 @@ export function placeEditorPerformancePage(): DocPage {
 					"**Roswaal Benchmark 5** draws seventeen test scenes that Roswaal makes for itself, the same on " +
 					"every device, and times each on the GPU and the CPU. With WebGPU the GPU is kept busy, two frames in " +
 					"flight, so a GPU that slows itself when lightly worked runs at full speed; WebGL2, which has no GPU timers, waits for each frame. Start it from Settings › Benchmark or " +
-					"the Profile section here: **Current settings** runs the view as it is set, about 2 minutes; " +
+					"the Profiler's Benchmark tab: **Current settings** runs the view as it is set, about 2 minutes; " +
 					"**Full sweep** runs every quality level at Native, then every render scale at the level the view was at, about 45 minutes. " +
 					"**Smoothness** draws the same scenes and movements paced by the display, as in use, with nothing on the GPU timed, and says the frames that reached the screen each second, the longest gap between two and the refreshes that showed no new frame: how smooth it looks, where the others say what it costs. The editor is hidden while it runs. " +
 					"The Roswaal logo, or Esc, stops it and brings the editor back as it was.",

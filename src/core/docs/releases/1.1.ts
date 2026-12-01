@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.156",
+		date: "2026-12-01",
+		headline: "The Profiler: profiles taken from an exact camera, saved and opened again.",
+		added: [
+			"**The Performance panel is now the Profiler**, in three tabs: Live, Profile and Benchmark.",
+			"**A profile is taken from a camera you set**: type its position, rotation and orbit, or paste the camera line from an older report or the view corner into any field.",
+			"**Download results saves a profile, and Open results shows one again** with its camera set in the fields.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.155",
 		date: "2026-12-01",
 		headline: "Material textures take half the memory.",

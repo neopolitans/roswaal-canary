@@ -2948,7 +2948,7 @@ export function App() {
 						) : undefined,
 					performance:
 						placeDoc && viewer && viewport ? (
-							<viewer.PerformancePanel controller={viewport} />
+							<viewer.ProfilerPanel controller={viewport} />
 						) : undefined,
 					meshes:
 						placeDoc && viewer && viewport ? (

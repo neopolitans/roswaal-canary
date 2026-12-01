@@ -295,7 +295,7 @@ export const PANEL_TITLES: Record<PanelId, string> = {
 	analysis: "Script analysis",
 	code: "Code",
 	render: "Rendering",
-	performance: "Performance",
+	performance: "Profiler",
 	meshes: "Mesh Debug",
 	mapItem: "Instance",
 	mapSettings: "This map",

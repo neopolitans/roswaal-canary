@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.91.6",
+	version: "0.91.7",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.91.7",
+			roswaal: "1.1.0-canary.155",
+			date: "2026-12-01",
+			text: "The material textures are two-channel in both renderers (rg8unorm, RG8): the shaders read only the grey map (r) and CrackedLava's glow (g), so the array takes half the memory. Captures of the benchmark's Materials station are unchanged on both.",
+		},
 		{
 			version: "0.91.6",
 			roswaal: "1.1.0-canary.154",

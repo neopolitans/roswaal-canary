@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.155",
+		date: "2026-12-01",
+		headline: "Material textures take half the memory.",
+		changed: [
+			"**Material textures take half the GPU memory they did**, in both renderers, and look the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.154",
 		date: "2026-11-28",
 		headline: "Sky light near the camera catches up more gently as it moves.",
@@ -95,9 +104,7 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-canary.145",
 		date: "2026-11-28",
 		headline: "Highlights on WebGL2 on iPad.",
-		fixed: [
-			"**Highlights draw on iPad with WebGL2.** Their fill and outline never showed there.",
-		],
+		fixed: ["**Highlights draw on iPad with WebGL2.** Their fill and outline never showed there."],
 		affects: ["editor"],
 	},
 	{
@@ -148,7 +155,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.139",
 		date: "2026-11-26",
-		headline: "Ambient lighting's coarse cells over four frames, and a Smoothness run names its slowest frames.",
+		headline:
+			"Ambient lighting's coarse cells over four frames, and a Smoothness run names its slowest frames.",
 		changed: [
 			"**Ambient lighting's coarse cells are worked out again over four frames** as the camera moves on, not in one, the old cells read until the new are done.",
 		],
@@ -334,7 +342,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.120",
 		date: "2026-11-26",
-		headline: "Less measuring while you move: light objects are set, and the depth path is measured once.",
+		headline:
+			"Less measuring while you move: light objects are set, and the depth path is measured once.",
 		changed: [
 			"**Light objects resolution is Full, Half or Quarter**, Full by default; Automatic is gone, and a saved Automatic reads as Full. It measured as the view moved, afresh for every place and size, and cost more than it saved. Dynamic optimization still takes it to half, then a quarter, while frames do not fit.",
 			"**The depth path is measured once on each device and kept**, rather than again for every place, size and benchmark station (WebGPU).",
@@ -354,7 +363,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.118",
 		date: "2026-11-26",
-		headline: "Moving through a busy place hitches far less: reflections and the sky's light are spread out and cheaper.",
+		headline:
+			"Moving through a busy place hitches far less: reflections and the sky's light are spread out and cheaper.",
 		changed: [
 			"**Each face of the reflection cube draws only what it sees**, not the whole place six times over.",
 			"**WebGL2 draws a new reflection cube a face a frame**, as WebGPU does, the last one shown until it is done, rather than all six in one frame.",
@@ -383,7 +393,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.115",
 		date: "2026-11-25",
-		headline: "A tablet keeps up at Native with light objects: a coarser grid by default, filled more cheaply as you move.",
+		headline:
+			"A tablet keeps up at Native with light objects: a coarser grid by default, filled more cheaply as you move.",
 		changed: [
 			"**On a touch screen, Light object grid Automatic is 8-stud cells** for Soft and Realistic places alike: an iPad Mini kept 60 Hz at Native with it. On a computer, Automatic stays 4-stud cells for Soft and light at every pixel for Realistic.",
 			"**Moving fills the light grid's new cells over a few frames** rather than all in one, so crossing a cell does not cost a frame; until they are filled, the grid is read where it was.",
@@ -445,7 +456,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.110",
 		date: "2026-11-25",
-		headline: "WebGL2 catches up with WebGPU's savings: half-size lights and particles, and the reflection grid.",
+		headline:
+			"WebGL2 catches up with WebGPU's savings: half-size lights and particles, and the reflection grid.",
 		added: [
 			"**Light object resolution on WebGL2**: light objects worked out at half or a quarter of the pixels, as on WebGPU, where the light grid is off. Automatic measures which one the device keeps up with.",
 			"**Reflection grid on WebGL2**: scene reflections drawn once a cell and kept, as on WebGPU.",
@@ -481,7 +493,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.107",
 		date: "2026-11-25",
-		headline: "Hand-written Luau is edited in its tab, and a hand-edited generated file can come back into its graph.",
+		headline:
+			"Hand-written Luau is edited in its tab, and a hand-edited generated file can come back into its graph.",
 		added: [
 			"**A hand-written Luau file is edited in its tab**, saved as you type, on leaving it and on Ctrl+S, with completion and hover: on a tablet there is no other editor to hand it to. Generated Luau stays read-only.",
 			"**Syncback: bring into graph.** Where a compile skips a generated file edited since it was written, the compile results offer to rebuild its graph from the file, as Import as graph builds one, and compile it over the file. Undo puts the graph back.",
@@ -673,7 +686,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.88",
 		date: "2026-11-25",
-		headline: "A tablet stays cooler: fewer frames with the camera still, and sun shadow maps drawn only when needed.",
+		headline:
+			"A tablet stays cooler: fewer frames with the camera still, and sun shadow maps drawn only when needed.",
 		added: [
 			"**Effects while still**, in Settings › Scene view and the Rendering panel: moving particles and beams drawn at half rate while the camera is still, so a tablet rests between frames. Automatic halves them on a touch screen; moving the camera draws at full rate at once.",
 		],
@@ -771,7 +785,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.79",
 		date: "2026-11-25",
-		headline: "Occlusion culling costs nothing where it cannot help, and Auto where Automatic does not fit.",
+		headline:
+			"Occlusion culling costs nothing where it cannot help, and Auto where Automatic does not fit.",
 		changed: [
 			"**Occlusion culling tests only meshes**, where leaving out what is hidden saves work; parts keep being drawn together, and a place without meshes pays nothing for the switch.",
 			"**Occlusion culling does no work while the camera moves**, when what it measured could not be used.",
@@ -825,7 +840,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.74",
 		date: "2026-11-25",
-		headline: "The Rendering panel has three tabs, and comes up from the bottom on a tablet held upright.",
+		headline:
+			"The Rendering panel has three tabs, and comes up from the bottom on a tablet held upright.",
 		added: [
 			"**Picture, Switches and Inspect tabs in the Rendering panel**: the quality level and Scene view settings, the switches and steps, and the gizmos and tools.",
 			"**On a touch screen held upright, the Rendering panel is a sheet from the bottom**, so the view stays in sight above it. Drag or tap its grab for Peek, which shows the three switches changed last, Half or Full.",

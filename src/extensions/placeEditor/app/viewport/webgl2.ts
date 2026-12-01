@@ -6810,7 +6810,11 @@ void main() {
 	/** Where each material texture layer is in `looks`: only the ones the place uses. */
 	private lookSlots = new Map<number, number>();
 
-	/** The material textures' array, `count` layers, on unit 1; empty until each is given. */
+	/**
+	 * The material textures' array, `count` layers, on unit 1; empty until each
+	 * is given. Two channels, as WebGpuView's: the grey map (r) and
+	 * CrackedLava's glow (g) are all the shaders read.
+	 */
 	private makeLooks(count: number): void {
 		const gl = this.gl;
 		if (this.looks) gl.deleteTexture(this.looks);
@@ -6820,7 +6824,7 @@ void main() {
 		gl.texStorage3D(
 			gl.TEXTURE_2D_ARRAY,
 			TEXTURE_LEVELS,
-			gl.RGBA8,
+			gl.RG8,
 			TEXTURE_SIZE,
 			TEXTURE_SIZE,
 			Math.max(1, count),
@@ -6874,7 +6878,7 @@ void main() {
 				source.width,
 				source.height,
 				1,
-				gl.RGBA,
+				gl.RG,
 				gl.UNSIGNED_BYTE,
 				source,
 			);

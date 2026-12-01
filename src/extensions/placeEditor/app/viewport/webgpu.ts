@@ -142,6 +142,7 @@ import {
 	METAL_DIFFUSE_CUT,
 	METAL_SEEN,
 	type MeshGeometry,
+	NearCadence,
 	nearSkyCentre,
 	nearSkyInto,
 	OVERDRAW_FULL,
@@ -169,7 +170,6 @@ import {
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
-	NearCadence,
 	SKY_MAP,
 	SKY_NEAR,
 	SKY_NEAR_LAYER,
@@ -8076,13 +8076,17 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	/** Where each material texture layer is in `looks`: only the ones the place uses. */
 	private lookSlots = new Map<number, number>();
 
-	/** The material textures' array, `count` layers; empty until each is given. */
+	/**
+	 * The material textures' array, `count` layers; empty until each is given.
+	 * Two channels: the shaders read only the grey map (r) and CrackedLava's
+	 * glow (g), so blue and alpha were half its memory for nothing.
+	 */
 	private makeLooks(count: number): void {
 		this.looks?.destroy();
 		this.looks = this.device.createTexture({
 			size: [TEXTURE_SIZE, TEXTURE_SIZE, Math.max(1, count)],
 			mipLevelCount: TEXTURE_LEVELS,
-			format: "rgba8unorm",
+			format: "rg8unorm",
 			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST | TEXTURE.RENDER_ATTACHMENT,
 		});
 		this.loaded = new Set();

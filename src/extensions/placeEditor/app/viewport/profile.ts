@@ -352,8 +352,12 @@ export interface Timed {
 	means?: { wall: number; gpu?: number; cpu?: number };
 	/** The page's own time for each frame, on the display-paced rows: see PageTime. */
 	page?: PageTime;
-	/** Frames timed, and of them those that drew the glow's source (Redrawn.glowSources), where counted. */
-	glowSources?: { drawn: number; frames: number };
+	/**
+	 * Frames timed, of them those that drew the glow's source
+	 * (Redrawn.glowSources), and those that took the place as held
+	 * (Redrawn.placesHeld), where counted.
+	 */
+	glowSources?: { drawn: number; frames: number; placesHeld?: number };
 	/**
 	 * The GPU's own time for the frame, by its timers, where it has them: the
 	 * waited time can run to the next screen refresh (Safari's often does).
@@ -522,7 +526,7 @@ export interface ProfileResult {
 	/** One frame with each depth path, where the renderer has two: full, and lean. */
 	depthPath: Timed[];
 	/**
-	 * One frame with the glow's source held as a still frame drawn for moving
+	 * One frame with the place and the glow's source held as a still frame drawn for moving
 	 * particles holds it, where the renderer does (WebGPU): what a still view
 	 * costs at rest. Against "As set", what holding saves.
 	 */
@@ -706,7 +710,7 @@ export function profileReport(result: ProfileResult): string {
 	);
 	if (result.glowHeld)
 		lines.push(
-			`One frame, the glow's source held as at rest: ${msText(result.glowHeld.median)}${result.glowHeld.gpuMs !== undefined ? `, GPU ${msText(result.glowHeld.gpuMs)}` : ""}${result.glowHeld.glowSources ? ` (source drawn in ${result.glowHeld.glowSources.drawn} of ${result.glowHeld.glowSources.frames} frames)` : ""}`,
+			`One frame held as at rest (the place and the glow's source kept, the effects drawn): ${msText(result.glowHeld.median)}${result.glowHeld.gpuMs !== undefined ? `, GPU ${msText(result.glowHeld.gpuMs)}` : ""}${result.glowHeld.glowSources ? ` (glow source drawn in ${result.glowHeld.glowSources.drawn} of ${result.glowHeld.glowSources.frames} frames, place held in ${result.glowHeld.glowSources.placesHeld ?? 0})` : ""}`,
 		);
 	const means = result.frame.means;
 	if (means && means.gpu !== undefined && means.cpu !== undefined)

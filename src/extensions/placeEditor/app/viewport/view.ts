@@ -180,8 +180,9 @@ export interface ViewRenderer {
 	 */
 	setDepthPath?(path: "auto" | "full" | "lean", still?: "auto" | "full" | "lean"): void;
 	/**
-	 * The glow's source held on every frame that allows it, still or not: the
-	 * Profiler's "Glow source held" row (WebGPU; see WebGpuView's `held`).
+	 * The place and the glow's source held on every frame that allows them,
+	 * still or not: the Profiler's "Held as at rest" row (WebGPU; see
+	 * WebGpuView's heldPlace and `held`).
 	 */
 	holdGlowAlways?: boolean;
 	leanDepth?(): boolean;
@@ -1068,6 +1069,8 @@ export interface Redrawn {
 	farMaps?: number;
 	/** The glow's source drawn: see WebGpuView's `held`. */
 	glowSources?: number;
+	/** Frames that took the place as held, effects alone drawn over it: see WebGpuView.heldPlace. */
+	placesHeld?: number;
 	sunMaps: number;
 	lightGrid?: number;
 	skyCells?: number;

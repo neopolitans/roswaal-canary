@@ -245,6 +245,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			await frames(1, false);
 			await new Promise((r) => setTimeout(r, 25));
 		}
+		// The pipelines for these switches built (the place is held only once they draw it).
+		await frames(1, false);
+		await view.pipelinesReady();
 		await frames(30, false);
 		const pixels = async () => {
 			const drawn = current();
@@ -269,13 +272,16 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		};
 		const fresh = await pixels();
 		const before = view.redraws().glowSources ?? 0;
+		const placesBefore = view.redraws().placesHeld ?? 0;
 		// The controller gives the depth paths every frame: the same ones keep it held.
 		for (let i = 0; i < 4; i++) {
 			view.setDepthPath("auto", "auto");
 			await frames(1, true);
 		}
-		// Held: not drawn again, and the frame the same.
+		// Held: not drawn again, and the frame the same. The place too, from
+		// the second still frame (the first keeps it).
 		expect((view.redraws().glowSources ?? 0) - before).toBe(0);
+		expect((view.redraws().placesHeld ?? 0) - placesBefore).toBe(3);
 		const held = await pixels();
 		let differ = 0;
 		for (let i = 0; i < fresh.length; i++) if (Math.abs(fresh[i] - held[i]) > 2) differ++;

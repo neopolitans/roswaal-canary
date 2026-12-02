@@ -3784,6 +3784,7 @@ export class ViewportController {
 		const culling: number[] = [];
 		view?.setProfiling(null, (f) => gpu.push(Object.values(f).reduce((a, b) => a + (b ?? 0), 0)));
 		const sourcesWere = view?.redraws?.().glowSources;
+		const placesWere = view?.redraws?.().placesHeld ?? 0;
 		const times = await this.waitedFrames(n, PROFILE_BUDGET, undefined, () => {
 			const s = this.view?.stats();
 			if (!s) return;
@@ -3795,11 +3796,18 @@ export class ViewportController {
 		});
 		view?.setProfiling(null);
 		const sourcesNow = view?.redraws?.().glowSources;
+		const placesNow = view?.redraws?.().placesHeld ?? 0;
 		return {
 			label,
 			...spread(times),
 			...(sourcesWere !== undefined && sourcesNow !== undefined
-				? { glowSources: { drawn: sourcesNow - sourcesWere, frames: times.length } }
+				? {
+						glowSources: {
+							drawn: sourcesNow - sourcesWere,
+							frames: times.length,
+							placesHeld: placesNow - placesWere,
+						},
+					}
 				: {}),
 			...(gpu.length >= Math.min(5, n) ? { gpuMs: spread(gpu).median } : {}),
 			...(cpu.length > 0 ? { cpuMs: spread(cpu).median } : {}),
@@ -4092,13 +4100,13 @@ export class ViewportController {
 			this.setRender(render);
 			// The depth path: the parts' depth first, then shaded once; or shaded
 			// and depth-tested in one draw, as a tile-based GPU wants.
-			// The glow's source held, as a still frame at rest holds it.
+			// The place and the glow's source held, as a still frame at rest holds them.
 			let glowHeld: Timed | undefined;
 			if ("holdGlowAlways" in view) {
-				phase("Glow source held");
+				phase("Held as at rest");
 				view.holdGlowAlways = true;
 				try {
-					glowHeld = await this.timeWaited("Glow source held", 30);
+					glowHeld = await this.timeWaited("Held as at rest", 30);
 				} finally {
 					view.holdGlowAlways = false;
 				}

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.104.2",
+	version: "0.105.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.105.0",
+			roswaal: "1.1.0-canary.199",
+			date: "2026-12-02",
+			text: "A still frame drawn for beams and particles alone, into the offscreen frame at one sample a pixel, from the same view and depth path with nothing since that changes the place (no setter; no map, cube face, grid or cells drawn again; every pipeline built), copies back the place kept before its effects (keepPlace, heldPlace) and draws the effects alone over it. The Profiler's held row is \"Held as at rest\" and counts the frames that took the place as held (Redrawn.placesHeld). A lit pipeline set that does not build is now said among the GPU's errors.",
+		},
 		{
 			version: "0.104.2",
 			roswaal: "1.1.0-canary.198",

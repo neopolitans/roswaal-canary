@@ -2518,7 +2518,10 @@ export class WebGpuView implements ViewRenderer {
 	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
 		// Given every frame (the controller's applyDepthPaths): the glow's held
 		// source let go only when a path changes, or it was never held at rest.
-		if (path !== this.depthPath || still !== this.stillDepthPath) this.glowHeld = false;
+		if (path !== this.depthPath || still !== this.stillDepthPath) {
+			this.glowHeld = false;
+			this.placeHeld = false;
+		}
 		this.depthPath = path;
 		this.stillDepthPath = still;
 	}
@@ -2567,6 +2570,87 @@ export class WebGpuView implements ViewRenderer {
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
+	/** The place held before its effects: see heldPlace. */
+	private placeHeld = false;
+	private placeVp = new Float32Array(16);
+	private placeLean = false;
+	private placeWork = -1;
+	private placeKept: { colour: GPUTexture; depth: GPUTexture } | null = null;
+
+	/**
+	 * What the frame's own work before the place has redrawn, all told: a
+	 * map, a cube face, the grid or the cells drawn since the place was kept
+	 * changes what it shows. The glow's source is left out: it is drawn after.
+	 */
+	private placeWorkNow(): number {
+		const r = this.redrawn;
+		return (
+			r.probeFaces + r.nearMaps + r.farMaps + r.sunMaps + r.lightGrid + r.skyCells + r.coarseCells
+		);
+	}
+
+	/** The held place's textures, the frame's size and format: made when first kept. */
+	private placeTextures(): { colour: GPUTexture; depth: GPUTexture } {
+		const frame = this.frame!;
+		const kept = this.placeKept;
+		if (kept && kept.colour.width === frame.width && kept.colour.height === frame.height)
+			return kept;
+		kept?.colour.destroy();
+		kept?.depth.destroy();
+		const size = [frame.width, frame.height];
+		const usage = TEXTURE.COPY_SRC | TEXTURE.COPY_DST;
+		this.placeKept = {
+			colour: this.device.createTexture({ size, format: this.format, usage }),
+			depth: this.device.createTexture({ size, format: "depth32float", usage }),
+		};
+		return this.placeKept;
+	}
+
+	/** The place's pass taken up again where it was, into the frame, depth and all. */
+	private placeGoesOn(encoder: GPUCommandEncoder, depthAfter: boolean): GPURenderPassEncoder {
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ view: viewOf(this.frame!), loadOp: "load", storeOp: "store" }],
+			depthStencilAttachment: {
+				view: viewOf(this.depth!),
+				depthLoadOp: "load",
+				depthStoreOp: depthAfter ? "store" : "discard",
+			},
+		});
+		pass.setBindGroup(0, this.bind);
+		return pass;
+	}
+
+	/** The place as drawn, before its effects, kept: its pass ended, copied, and taken up again. */
+	private keepPlace(
+		encoder: GPUCommandEncoder,
+		pass: GPURenderPassEncoder,
+		depthAfter: boolean,
+		lean: boolean,
+		work: number,
+	): GPURenderPassEncoder {
+		pass.end();
+		const kept = this.placeTextures();
+		const size = [this.frame!.width, this.frame!.height];
+		encoder.copyTextureToTexture({ texture: this.frame! }, { texture: kept.colour }, size);
+		encoder.copyTextureToTexture({ texture: this.depth! }, { texture: kept.depth }, size);
+		this.placeHeld = true;
+		this.placeVp.set(this.frameVp!);
+		this.placeLean = lean;
+		this.placeWork = work;
+		return this.placeGoesOn(encoder, depthAfter);
+	}
+
+	/** The held place, copied back into the frame and its depth, for the effects to be drawn over. */
+	private heldPlace(encoder: GPUCommandEncoder, depthAfter: boolean): GPURenderPassEncoder {
+		const kept = this.placeTextures();
+		const size = [this.frame!.width, this.frame!.height];
+		encoder.copyTextureToTexture({ texture: kept.colour }, { texture: this.frame! }, size);
+		encoder.copyTextureToTexture({ texture: kept.depth }, { texture: this.depth! }, size);
+		this.redrawn.placesHeld++;
+		return this.placeGoesOn(encoder, depthAfter);
+	}
+
 	/** The glow's full-size source holds what it was last drawn from: see `held` in draw. */
 	private glowHeld = false;
 	private glowHeldVp = new Float32Array(16);
@@ -2636,6 +2720,7 @@ export class WebGpuView implements ViewRenderer {
 
 	setPostEffects(on: boolean): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		this.postOn = on;
 	}
 
@@ -2643,6 +2728,7 @@ export class WebGpuView implements ViewRenderer {
 	private quality: ViewQuality = FULL_QUALITY;
 	setQuality(quality: ViewQuality): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
@@ -2724,6 +2810,7 @@ export class WebGpuView implements ViewRenderer {
 
 	setRender(render: RenderSettings): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
 		// What the near maps and the lighting cells hold changed: draw them again.
 		const held = (r: RenderSettings) =>
@@ -3079,6 +3166,7 @@ export class WebGpuView implements ViewRenderer {
 
 	setGlassHides(on: boolean): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		if (on === this.glassHides) return;
 		this.glassHides = on;
 		if (this.scene) this.setScene(this.scene);
@@ -3183,8 +3271,13 @@ export class WebGpuView implements ViewRenderer {
 					);
 					this.onRedraw?.();
 				},
-				// Not built: the pipelines for every switch go on drawing.
-				(err) => console.warn("Place Editor: the pipelines for these switches did not build.", err),
+				// Not built: the pipelines for every switch go on drawing, and it
+				// is said among the GPU's errors (a console warning alone left the
+				// Dawn test passing on a pipeline set that never built).
+				(err) => {
+					console.warn("Place Editor: the pipelines for these switches did not build.", err);
+					this.noteGpuError(`The pipelines for switches ${bits} did not build: ${String(err)}`);
+				},
 			);
 			this.litPending.set(bits, pending);
 		}
@@ -4014,6 +4107,7 @@ export class WebGpuView implements ViewRenderer {
 
 	setLighting(lighting: LightingParams): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		this.lighting = lighting;
 		this.reflStale();
 		this.applyLightGrid();
@@ -4051,6 +4145,7 @@ export class WebGpuView implements ViewRenderer {
 
 	setScene(scene: PlaceScene, moving = false): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		for (const d of [
 			...this.draws,
 			...this.clear,
@@ -4634,15 +4729,18 @@ fn at(c: vec2i) -> u32 {
 			size,
 			sampleCount: this.samples,
 			format: "depth32float",
-			// Read by occlusion's depth image: see drawFar.
-			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+			// Read by occlusion's depth image (drawFar); copied to and from the held place.
+			usage:
+				TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_SRC | TEXTURE.COPY_DST,
 		});
 		// The place drawn and resolved, for the glow to be added to, and the
 		// glow's own source, resolved the same way.
 		this.frame = d.createTexture({
 			size,
 			format: this.format,
-			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+			// Copied to and from the held place: see heldPlace.
+			usage:
+				TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_SRC | TEXTURE.COPY_DST,
 		});
 		this.frameAcross = d.createTexture({
 			size,
@@ -4681,6 +4779,7 @@ fn at(c: vec2i) -> u32 {
 	/** The glow's targets, half the view's size, and what reads them. */
 	private sizeGlow(): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		// A quarter of the view where it is drawn at more pixels than the screen has points.
 		const share = this.quality.glowCoarse ? 4 : 2;
 		const w = Math.max(1, Math.round(this.width / share));
@@ -4999,6 +5098,7 @@ fn at(c: vec2i) -> u32 {
 
 	setTextureDetail(step: number): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		if (step === this.lookStep) return;
 		this.lookStep = step;
 		this.onRedraw?.();
@@ -5351,121 +5451,166 @@ fn at(c: vec2i) -> u32 {
 			!held &&
 			!glowFirst &&
 			(images || (show.seeThrough && this.glass.length > 0));
-		let pass = encoder.beginRenderPass({
-			timestampWrites: this.stamp("scene"),
-			colorAttachments: [
-				{
-					...(glowSplit
-						? this.kept(viewOf(this.frame!))
-						: this.into(glow ? viewOf(this.frame!) : screen)),
-					clearValue: heat
-						? { r: 0, g: 0, b: 0, a: 1 }
-						: wire
-							? { r: 0.06, g: 0.07, b: 0.09, a: 1 }
-							: show.sky
-								? { r: 0.56, g: 0.71, b: 0.86, a: 1 }
-								: { r: 0.16, g: 0.17, b: 0.19, a: 1 },
-					loadOp: "clear",
-				},
-			],
-			depthStencilAttachment: {
-				view: viewOf(this.depth!),
-				depthClearValue: 0,
-				depthLoadOp: load || glowFirst ? "load" : "clear",
-				// Kept for the glow's source too, which is drawn against it after:
-				// not where it was drawn first (glowFirst), which stored a depth
-				// nothing read (glow review item 2).
-				depthStoreOp: depthAfter || (sourced && !held && !glowFirst) ? "store" : "discard",
-			},
-		});
-		pass.setBindGroup(0, this.bind);
-		if (show.sky && !heat && !wire) {
-			pass.setPipeline(this.skyPipeline);
-			pass.draw(3);
-		}
-		if (wire) {
-			pass.setPipeline(this.wire);
-			this.wires(
-				pass,
-				show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
-			);
-			// The wireframe is the place's shapes alone: no effects, and nothing to animate.
-			this.drawEffects(pass, camera);
-		} else if (mode === "overdraw") {
-			this.drawOverdraw(pass, camera);
-		} else if (mode === "density") {
-			this.drawDensity(pass);
-			// None drawn: the parts alone; this only clears the last frame's count.
-			this.drawEffects(pass, camera);
-		} else if (this.probe === "depth") {
-			// A profile's: the parts' depth alone, no colour worked out for any pixel.
-			pass.setPipeline(this.solidDepth);
-			this.solids(pass);
-		} else {
-			// The solid parts' depth, unless occlusion's pass has drawn it, or
-			// the lean path shades and tests depth in one draw.
-			if (!load && !lean && !glowFirst) {
-				pass.setPipeline(this.solidDepth);
-				this.solids(pass);
-			}
-			// Parts wholly inside the filled light grid with pipelines that read it
-			// alone; the rest, and every part until those are built, as they were.
-			// A draw with no chunks (culling off) is left to the rest, whole.
-			// And parts no light reaches with no light objects' code at all.
-			const grid = this.gridOnlyBox ? this.gridOnlyFor(litBits) : null;
-			const pick = (p: SolidPair | null) => {
-				const use = p ?? lit;
-				return lean ? use.solidWrite : use.solid;
-			};
-			if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
-				pass.setPipeline(pick(this.gridOnlyAll ? grid : null));
-				this.solids(pass);
-			} else {
-				pass.setPipeline(pick(grid));
-				this.solids(pass, this.draws, false, this.runsGrid, true);
-				pass.setPipeline(pick(this.darkFor(litBits)));
-				this.solids(pass, this.draws, false, this.runsDark, true);
-				// The rest, and every draw no group has (one with no chunks), whole.
-				pass.setPipeline(pick(null));
-				this.solids(pass, this.draws, false, this.runsRest);
-			}
-			this.count(this.draws);
-			if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter);
-			// The images, the see-through parts' too, before any see-through
-			// part, and into the depth where mostly opaque: one in front blends
-			// over them, one behind is hidden, and their own part, a lift
-			// behind them, stays under them. Drawn after them all, an image on
-			// a see-through part showed through every see-through part nearer.
-			if (images) {
-				this.drawImages(pass, "solid", camera.eye, lit.image);
-				this.drawImages(pass, "seeThrough", camera.eye, lit.image);
-			}
-			if (show.seeThrough && heat) {
-				// Each see-through layer adds its own share, Glass's included.
-				pass.setPipeline(this.heatAdded);
-				this.solids(pass, this.glass);
-				this.solids(pass, this.clear);
-				this.count(this.glass);
-				this.count(this.clear);
-			} else if (show.seeThrough) {
-				if (this.glass.length > 0) {
-					pass.setPipeline(this.glassDepth);
-					this.solids(pass, this.glass);
-					pass.setPipeline(lit.glassBlended);
-					this.solids(pass, this.glass);
-					this.count(this.glass);
-				}
-				if (this.clear.length > 0) {
-					this.sortClear(camera.eye);
-					pass.setPipeline(lit.blended);
-					this.solids(pass, this.clear);
-					this.count(this.clear);
-				}
-			}
-			// Beams and particles, over everything see-through, farthest first:
-			// here, or at half size once the pass ends (drawHalfEffects).
+		// The place held as the last still frame left it, before its beams and
+		// particles: a frame drawn for them alone (still), from the same view
+		// and depth path, with nothing since that changes the place (no setter,
+		// no map, cube face or grid drawn again, every pipeline built). Only
+		// the effects are drawn over it, then the glow and the rest as ever.
+		// At rest with particles alive, every frame drew the whole place again
+		// the same: about 13 ms of an A12X's GPU at Native (2 Dec 2026). Into
+		// the offscreen frame alone (glow or post effects), one sample a pixel.
+		const holdable =
+			!!glow &&
+			this.samples === 1 &&
+			mode === "lit" &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe &&
+			!aaOn &&
+			!up &&
+			!!this.frame &&
+			!!this.depth &&
+			!!this.frameVp;
+		const work = this.placeWorkNow();
+		const resting = still || this.holdGlowAlways;
+		const placeHeld =
+			holdable &&
+			resting &&
+			this.placeHeld &&
+			!this.genericFrame &&
+			this.placeLean === lean &&
+			this.placeWork === work &&
+			sameMatrix(this.frameVp!, this.placeVp) &&
+			(!sourced || held);
+		const capture = holdable && resting && !placeHeld && !this.genericFrame;
+		if (!placeHeld && !capture) this.placeHeld = false;
+		let pass: GPURenderPassEncoder;
+		if (placeHeld) {
+			pass = this.heldPlace(encoder, depthAfter);
 			this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
 			if (!this.fxLater) this.drawEffects(pass, camera);
+		} else {
+			pass = encoder.beginRenderPass({
+				timestampWrites: this.stamp("scene"),
+				colorAttachments: [
+					{
+						...(glowSplit
+							? this.kept(viewOf(this.frame!))
+							: this.into(glow ? viewOf(this.frame!) : screen)),
+						clearValue: heat
+							? { r: 0, g: 0, b: 0, a: 1 }
+							: wire
+								? { r: 0.06, g: 0.07, b: 0.09, a: 1 }
+								: show.sky
+									? { r: 0.56, g: 0.71, b: 0.86, a: 1 }
+									: { r: 0.16, g: 0.17, b: 0.19, a: 1 },
+						loadOp: "clear",
+					},
+				],
+				depthStencilAttachment: {
+					view: viewOf(this.depth!),
+					depthClearValue: 0,
+					depthLoadOp: load || glowFirst ? "load" : "clear",
+					// Kept for the glow's source too, which is drawn against it after:
+					// not where it was drawn first (glowFirst), which stored a depth
+					// nothing read (glow review item 2).
+					depthStoreOp:
+						depthAfter || capture || (sourced && !held && !glowFirst) ? "store" : "discard",
+				},
+			});
+			pass.setBindGroup(0, this.bind);
+			if (show.sky && !heat && !wire) {
+				pass.setPipeline(this.skyPipeline);
+				pass.draw(3);
+			}
+			if (wire) {
+				pass.setPipeline(this.wire);
+				this.wires(
+					pass,
+					show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
+				);
+				// The wireframe is the place's shapes alone: no effects, and nothing to animate.
+				this.drawEffects(pass, camera);
+			} else if (mode === "overdraw") {
+				this.drawOverdraw(pass, camera);
+			} else if (mode === "density") {
+				this.drawDensity(pass);
+				// None drawn: the parts alone; this only clears the last frame's count.
+				this.drawEffects(pass, camera);
+			} else if (this.probe === "depth") {
+				// A profile's: the parts' depth alone, no colour worked out for any pixel.
+				pass.setPipeline(this.solidDepth);
+				this.solids(pass);
+			} else {
+				// The solid parts' depth, unless occlusion's pass has drawn it, or
+				// the lean path shades and tests depth in one draw.
+				if (!load && !lean && !glowFirst) {
+					pass.setPipeline(this.solidDepth);
+					this.solids(pass);
+				}
+				// Parts wholly inside the filled light grid with pipelines that read it
+				// alone; the rest, and every part until those are built, as they were.
+				// A draw with no chunks (culling off) is left to the rest, whole.
+				// And parts no light reaches with no light objects' code at all.
+				const grid = this.gridOnlyBox ? this.gridOnlyFor(litBits) : null;
+				const pick = (p: SolidPair | null) => {
+					const use = p ?? lit;
+					return lean ? use.solidWrite : use.solid;
+				};
+				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
+					pass.setPipeline(pick(this.gridOnlyAll ? grid : null));
+					this.solids(pass);
+				} else {
+					pass.setPipeline(pick(grid));
+					this.solids(pass, this.draws, false, this.runsGrid, true);
+					pass.setPipeline(pick(this.darkFor(litBits)));
+					this.solids(pass, this.draws, false, this.runsDark, true);
+					// The rest, and every draw no group has (one with no chunks), whole.
+					pass.setPipeline(pick(null));
+					this.solids(pass, this.draws, false, this.runsRest);
+				}
+				this.count(this.draws);
+				if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter || capture);
+				// The images, the see-through parts' too, before any see-through
+				// part, and into the depth where mostly opaque: one in front blends
+				// over them, one behind is hidden, and their own part, a lift
+				// behind them, stays under them. Drawn after them all, an image on
+				// a see-through part showed through every see-through part nearer.
+				if (images) {
+					this.drawImages(pass, "solid", camera.eye, lit.image);
+					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
+				}
+				if (show.seeThrough && heat) {
+					// Each see-through layer adds its own share, Glass's included.
+					pass.setPipeline(this.heatAdded);
+					this.solids(pass, this.glass);
+					this.solids(pass, this.clear);
+					this.count(this.glass);
+					this.count(this.clear);
+				} else if (show.seeThrough) {
+					if (this.glass.length > 0) {
+						pass.setPipeline(this.glassDepth);
+						this.solids(pass, this.glass);
+						pass.setPipeline(lit.glassBlended);
+						this.solids(pass, this.glass);
+						this.count(this.glass);
+					}
+					if (this.clear.length > 0) {
+						this.sortClear(camera.eye);
+						pass.setPipeline(lit.blended);
+						this.solids(pass, this.clear);
+						this.count(this.clear);
+					}
+				}
+				// The place as it is now, before its effects, kept for the still
+				// frames after: see heldPlace.
+				if (capture) pass = this.keepPlace(encoder, pass, depthAfter, lean, work);
+				// Beams and particles, over everything see-through, farthest first:
+				// here, or at half size once the pass ends (drawHalfEffects).
+				this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
+				if (!this.fxLater) this.drawEffects(pass, camera);
+			}
 		}
 		// The glow is part of the place, added once the place is drawn; what
 		// marks the place goes over it, against the place's own depth.
@@ -6221,6 +6366,7 @@ fn at(c: vec2i) -> u32 {
 	/** The scene's Decals and Textures, as triangles grouped by image. */
 	private setImages(scene: PlaceScene): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		this.imageVertices?.destroy();
 		this.imageVertices = null;
 		const { vertices, quads } = imageQuads(scene.images ?? []);
@@ -6236,6 +6382,7 @@ fn at(c: vec2i) -> u32 {
 
 	setImage(asset: string, image: ImageBitmap): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		if (this.imageGroups.has(asset)) return;
 		const levels = Math.floor(Math.log2(Math.max(image.width, image.height, 1))) + 1;
 		const texture = this.device.createTexture({
@@ -7712,6 +7859,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		skyCells: 0,
 		coarseCells: 0,
 		glowSources: 0,
+		placesHeld: 0,
 	};
 
 	redraws(): Redrawn {
@@ -9405,6 +9553,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 
 	setLook(layer: number, levels: readonly (HTMLCanvasElement | ImageBitmap)[]): void {
 		this.glowHeld = false;
+		this.placeHeld = false;
 		const slot = this.lookSlots.get(layer);
 		// Not one the place said it uses: no room kept for it.
 		if (slot === undefined) return;

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.199",
+		date: "2026-12-02",
+		headline: "A still view redraws only what moves.",
+		changed: [
+			"With the camera still, frames drawn for moving particles and beams keep the rest of the place as it was and draw only the particles and beams over it. The picture is unchanged.",
+		],
+		added: ["Profiles time one frame held as at rest, and say how many frames kept the place."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.198",
 		date: "2026-12-02",
 		headline: "The CrackedLava switch no longer slows every surface.",

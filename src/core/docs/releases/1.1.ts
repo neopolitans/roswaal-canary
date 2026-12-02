@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.195",
+		date: "2026-12-02",
+		headline: "Neon's glow costs nothing where no Neon is near.",
+		changed: [
+			"With no Neon within 400 studs of the camera, the glow is left out of the frame; a BloomEffect still blooms. The picture is unchanged.",
+			"One less full-screen depth save each frame where Neon glows on the full depth path.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.194",
 		date: "2026-12-02",
 		headline: "Changing quality or sky switches no longer stalls a frame.",

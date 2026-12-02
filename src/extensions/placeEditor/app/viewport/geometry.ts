@@ -174,6 +174,38 @@ export function sceneGlows(scene: PlaceScene): boolean {
 	return false;
 }
 
+/**
+ * Where the scene's glowing parts are, as spheres (x, y, z, radius, four
+ * floats each): Neon's, and CrackedLava's apart, as its halo is a switch of
+ * its own. The radius is half the box's diagonal, a mesh's reach left
+ * generous at a whole diagonal.
+ */
+export function glowSpheres(scene: PlaceScene): { neon: Float32Array; lava: Float32Array } {
+	const neon: number[] = [];
+	const lava: number[] = [];
+	for (const set of [scene.kinds, scene.translucent])
+		for (const k of SCENE_KINDS) {
+			const { data, count } = set[k];
+			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+			for (let i = 0; i < count; i++) {
+				const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
+				if (!m) continue;
+				const into = m.shade === MATERIAL_SHADE.neon ? neon : m.pattern === "lava" ? lava : null;
+				if (!into) continue;
+				const o = i * SCENE_STRIDE;
+				let sq = 0;
+				for (let a = 0; a < 9; a++) sq += data[o + a] * data[o + a];
+				into.push(
+					data[o + 9],
+					data[o + 10],
+					data[o + 11],
+					k === "mesh" ? Math.sqrt(sq) : Math.sqrt(sq) / 2,
+				);
+			}
+		}
+	return { neon: new Float32Array(neon), lava: new Float32Array(lava) };
+}
+
 /** Whether row `i` of `words` is a part whose material gives off light: Neon, or CrackedLava. */
 function rowGlows(words: Uint32Array, i: number): boolean {
 	const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.7",
+	version: "0.103.8",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.8",
+			roswaal: "1.1.0-canary.195",
+			date: "2026-12-02",
+			text: "The glow's source is drawn only where a glowing part comes within GLOW_FAR of the eye (glowSpheres, glowWithin; CrackedLava's only with its halo on); with none, a BloomEffect's frame clears it (clearGlowSource) and adds Bloom alone, and with no Bloom there is no glow at all. The place's pass no longer stores its depth for a glow source drawn before it (glowFirst).",
+		},
 		{
 			version: "0.103.7",
 			roswaal: "1.1.0-canary.194",

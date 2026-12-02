@@ -204,6 +204,37 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		}, 120_000);
 
 	/**
+	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
+	 * glow's source left out and cleared, Bloom alone added (glow review item 3).
+	 */
+	it("draws a BloomEffect with no glowing part in reach", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+		const bloomed = {
+			...lighting,
+			post: { ...lighting.post, bloom: { intensity: 1, size: 24, threshold: 0.8 } },
+		};
+		view.setLighting(litFor(bloomed, onThisDevice(top.features)));
+		view.setScene(scene);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		for (let i = 0; i < 6; i++) {
+			view.draw(camera);
+			await view.settled();
+		}
+		expect(view.gpuErrors()).toEqual([]);
+		const drawn = current();
+		if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * After the parts move, the far and sun maps are drawn at once and the
 	 * near ones a share a frame, read once all are (canary.192): drawn whole,
 	 * with their thin parts taken out, they cost the A12X 36-40 ms in one frame.

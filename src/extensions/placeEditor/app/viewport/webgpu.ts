@@ -55,7 +55,15 @@ import {
 	visibleRuns,
 } from "./culling.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
-import { boxEdges, featureEdges, glowRows, meshFor, sceneGlows, sceneGrainy } from "./geometry.js";
+import {
+	boxEdges,
+	featureEdges,
+	glowRows,
+	glowSpheres,
+	meshFor,
+	sceneGlows,
+	sceneGrainy,
+} from "./geometry.js";
 import { canvasBytes, GpuMemory, trackedDevice } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import { type BoxRows, highlightBoxes, meshReach, screenRect } from "./highlightRect.js";
@@ -2536,6 +2544,47 @@ export class WebGpuView implements ViewRenderer {
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
+
+	/** The glow's half-size source cleared, for Bloom alone to be added to: nothing in reach glows. */
+	private clearGlowSource(encoder: GPUCommandEncoder): void {
+		const glow = this.glow;
+		if (!glow) return;
+		encoder
+			.beginRenderPass({
+				colorAttachments: [
+					{
+						view: viewOf(glow.a),
+						loadOp: "clear",
+						storeOp: "store",
+						clearValue: { r: 0, g: 0, b: 0, a: 0 },
+					},
+				],
+			})
+			.end();
+	}
+	/** Where the glowing parts are: see glowSpheres and glowWithin. */
+	private glowAt: { neon: Float32Array; lava: Float32Array } = {
+		neon: new Float32Array(0),
+		lava: new Float32Array(0),
+	};
+
+	/**
+	 * Whether any glowing part comes within GLOW_FAR of the eye: past it the
+	 * glow's source is faded to nothing (glowSource), so a frame with none
+	 * nearer draws none. CrackedLava's only with its halo on. Not tested
+	 * against the view's sides: a part just off the screen still lays halo
+	 * onto it.
+	 */
+	private glowWithin(eye: readonly number[]): boolean {
+		const near = (s: Float32Array) => {
+			for (let i = 0; i < s.length; i += 4) {
+				const d = Math.hypot(s[i] - eye[0], s[i + 1] - eye[1], s[i + 2] - eye[2]);
+				if (d - s[i + 3] < GLOW_FAR) return true;
+			}
+			return false;
+		};
+		return near(this.glowAt.neon) || (this.render.features.lavaHalo && near(this.glowAt.lava));
+	}
 	private glowSolid!: GPURenderPipeline;
 	private glowSeen!: GPURenderPipeline;
 	private imageVeil!: GPURenderPipeline;
@@ -4001,6 +4050,7 @@ export class WebGpuView implements ViewRenderer {
 		this.glowDraws = [];
 		this.clearEye = null;
 		this.glowing = sceneGlows(scene);
+		this.glowAt = glowSpheres(scene);
 		this.grainy = sceneGrainy(scene);
 		const sets = seeThroughSets(scene, this.glassHides);
 		const lit = new Set<number>();
@@ -5159,13 +5209,11 @@ fn at(c: vec2i) -> u32 {
 		// being on, so CrackedLava's switch turned the place's bloom of bright
 		// Neon on and off, and Bloom's did nothing with both off.
 		const bloom = postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
-		const glowing =
-			((this.glowing && show.glow) || bloom) &&
-			!!this.glow &&
-			!heat &&
-			!wire &&
-			!tinted &&
-			!this.probe;
+		// The glow's source only where a part can glow within its reach: a place
+		// whose BloomEffect was on with no Neon in reach drew the source, split
+		// its pass and copied its depth to make black (glow review item 3).
+		const sourced = this.glowing && show.glow && this.glowWithin(camera.eye);
+		const glowing = (sourced || bloom) && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
 		// The place is drawn into its own texture first when anything is added
 		// to it after: Neon's glow, or a post effect; or a heatmap's colours.
@@ -5204,6 +5252,7 @@ fn at(c: vec2i) -> u32 {
 		// pass split before the images and Glass to copy it for the glow.
 		const glowFirst =
 			glowing &&
+			sourced &&
 			!lean &&
 			this.samples === 1 &&
 			!!this.glowOnDepth &&
@@ -5240,7 +5289,7 @@ fn at(c: vec2i) -> u32 {
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).
 		const images = show.images && !heat;
 		const glowSplit =
-			glowing && !glowFirst && (images || (show.seeThrough && this.glass.length > 0));
+			glowing && sourced && !glowFirst && (images || (show.seeThrough && this.glass.length > 0));
 		let pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
@@ -5262,8 +5311,10 @@ fn at(c: vec2i) -> u32 {
 				view: viewOf(this.depth!),
 				depthClearValue: 0,
 				depthLoadOp: load || glowFirst ? "load" : "clear",
-				// Kept for the glow's source too, which is drawn against it.
-				depthStoreOp: depthAfter || glowing ? "store" : "discard",
+				// Kept for the glow's source too, which is drawn against it after:
+				// not where it was drawn first (glowFirst), which stored a depth
+				// nothing read (glow review item 2).
+				depthStoreOp: depthAfter || (sourced && !glowFirst) ? "store" : "discard",
 			},
 		});
 		pass.setBindGroup(0, this.bind);
@@ -5366,7 +5417,8 @@ fn at(c: vec2i) -> u32 {
 			encoder = this.cut(encoder, "place");
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.
-				if (!glowSplit && !glowFirst) this.drawGlow(encoder);
+				if (!sourced) this.clearGlowSource(encoder);
+				else if (!glowSplit && !glowFirst) this.drawGlow(encoder);
 				encoder = this.cut(encoder, "glowSources");
 				const b = this.lighting?.post.bloom;
 				q.writeBuffer(

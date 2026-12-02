@@ -4,9 +4,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { glowRows } from "../src/extensions/placeEditor/app/viewport/geometry.js";
+import { glowRows, glowSpheres } from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
-import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
+import {
+	type PlaceScene,
+	SCENE_KINDS,
+	SCENE_STRIDE,
+} from "../src/extensions/placeEditor/core/scene.js";
 
 const index = (name: string) => MATERIALS.findIndex((m) => m.name === name);
 
@@ -38,5 +42,25 @@ describe("the parts that can glow", () => {
 
 	it("gives none from a set with nothing that glows", () => {
 		expect(glowRows(rows(["Plastic", "Wood"]), 2).count).toBe(0);
+	});
+});
+
+/** Where they are, for leaving the glow out when none is in its reach (canary.195). */
+describe("where the glowing parts are", () => {
+	it("gives Neon and CrackedLava each a sphere round its box, apart", () => {
+		const data = rows(["Plastic", "Neon", "CrackedLava"]);
+		// The Neon a 2 by 4 by 4 block at (10, 20, 30): half its diagonal is 3.
+		const o = SCENE_STRIDE;
+		data.set([2, 0, 0, 0, 4, 0, 0, 0, 4, 10, 20, 30], o);
+		const none = { data: new Float32Array(0), count: 0 };
+		const set = (block: { data: Float32Array; count: number }) =>
+			Object.fromEntries(SCENE_KINDS.map((k) => [k, k === "block" ? block : none]));
+		const scene = {
+			kinds: set({ data, count: 3 }),
+			translucent: set(none),
+		} as unknown as PlaceScene;
+		const { neon, lava } = glowSpheres(scene);
+		expect([...neon]).toEqual([10, 20, 30, 3]);
+		expect(lava.length).toBe(4);
 	});
 });

@@ -269,7 +269,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		};
 		const fresh = await pixels();
 		const before = view.redraws().glowSources ?? 0;
-		await frames(4, true);
+		// The controller gives the depth paths every frame: the same ones keep it held.
+		for (let i = 0; i < 4; i++) {
+			view.setDepthPath("auto", "auto");
+			await frames(1, true);
+		}
 		// Held: not drawn again, and the frame the same.
 		expect((view.redraws().glowSources ?? 0) - before).toBe(0);
 		const held = await pixels();

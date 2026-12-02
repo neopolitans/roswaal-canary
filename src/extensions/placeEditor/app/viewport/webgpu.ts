@@ -1885,11 +1885,15 @@ fn surface(i: VOut) -> vec4f {
 	let layer = i32(b.w) - 1;
 	let look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
 	// The pattern only where something reads it: its x and y for grain, its z
-	// for CrackedLava's light. Left out of a place with neither.
+	// for CrackedLava's light, which only CrackedLava's own (14) gives. Left
+	// out of a place with neither, and with grain off out of every material
+	// but CrackedLava: the CrackedLava switch worked out every untextured
+	// pixel's pattern and kept none of it, most of the Glow step's cost on an
+	// A12X at Native (2 Dec 2026; every other pattern's z is 0).
 	var pat = vec3f(1.0, 1.0, 0.0);
 	// A loaded texture takes the pattern's place whole, below: none worked out for it.
 	let textured = layer >= 0 && has(${FEATURE_BIT.textures}u);
-	if ((has(${FEATURE_BIT.grain}u) || has(${FEATURE_BIT.lava}u)) && !textured) {
+	if ((has(${FEATURE_BIT.grain}u) || (has(${FEATURE_BIT.lava}u) && u32(b.z) == 14u)) && !textured) {
 		pat = pattern(u32(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain}u)) { pat = vec3f(1.0, 1.0, pat.z); }
 	}
@@ -2512,7 +2516,9 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	private depthPath: "auto" | "full" | "lean" = "auto";
 	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
-		this.glowHeld = false;
+		// Given every frame (the controller's applyDepthPaths): the glow's held
+		// source let go only when a path changes, or it was never held at rest.
+		if (path !== this.depthPath || still !== this.stillDepthPath) this.glowHeld = false;
 		this.depthPath = path;
 		this.stillDepthPath = still;
 	}

@@ -352,6 +352,8 @@ export interface Timed {
 	means?: { wall: number; gpu?: number; cpu?: number };
 	/** The page's own time for each frame, on the display-paced rows: see PageTime. */
 	page?: PageTime;
+	/** Frames timed, and of them those that drew the glow's source (Redrawn.glowSources), where counted. */
+	glowSources?: { drawn: number; frames: number };
 	/**
 	 * The GPU's own time for the frame, by its timers, where it has them: the
 	 * waited time can run to the next screen refresh (Safari's often does).
@@ -704,7 +706,7 @@ export function profileReport(result: ProfileResult): string {
 	);
 	if (result.glowHeld)
 		lines.push(
-			`One frame, the glow's source held as at rest: ${msText(result.glowHeld.median)}${result.glowHeld.gpuMs !== undefined ? `, GPU ${msText(result.glowHeld.gpuMs)}` : ""}`,
+			`One frame, the glow's source held as at rest: ${msText(result.glowHeld.median)}${result.glowHeld.gpuMs !== undefined ? `, GPU ${msText(result.glowHeld.gpuMs)}` : ""}${result.glowHeld.glowSources ? ` (source drawn in ${result.glowHeld.glowSources.drawn} of ${result.glowHeld.glowSources.frames} frames)` : ""}`,
 		);
 	const means = result.frame.means;
 	if (means && means.gpu !== undefined && means.cpu !== undefined)

@@ -793,9 +793,16 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
-	vec3 pat = pattern(int(b.z), uv, b.x);
-	if (!has(${FEATURE_BIT.grain})) pat = vec3(1.0, 1.0, pat.z);
-	if (layer >= 0 && has(${FEATURE_BIT.textures})) pat = vec3(mix(1.0, lk.r * 2.0, tex.y), 1.0, tex.z * lk.g);
+	// The pattern only where something reads it, as WebGPU's: its x and y for
+	// grain, its z for CrackedLava's light, which only CrackedLava's (14) gives.
+	// Every pixel worked out its material's pattern, whatever the switches.
+	bool textured = layer >= 0 && has(${FEATURE_BIT.textures});
+	vec3 pat = vec3(1.0, 1.0, 0.0);
+	if ((has(${FEATURE_BIT.grain}) || (has(${FEATURE_BIT.lava}) && int(b.z) == 14)) && !textured) {
+		pat = pattern(int(b.z), uv, b.x);
+		if (!has(${FEATURE_BIT.grain})) pat = vec3(1.0, 1.0, pat.z);
+	}
+	if (textured) pat = vec3(mix(1.0, lk.r * 2.0, tex.y), 1.0, tex.z * lk.g);
 	albedo *= pat.x;
 	vec3 c;
 	if (b.y > 0.5 && b.y < 1.5 && has(${FEATURE_BIT.neon})) {

@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.198",
+		date: "2026-12-02",
+		headline: "The CrackedLava switch no longer slows every surface.",
+		fixed: [
+			"With CrackedLava on, every surface without a texture worked out its material's pattern and then threw it away. Only CrackedLava does now, in both renderers. The picture is unchanged.",
+			"Neon's glow, kept at rest since canary.196, was let go every frame by a setting given each frame: it is kept now.",
+		],
+		added: ["Profiles say in how many frames each row drew the glow again."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.197",
 		date: "2026-12-02",
 		headline: "A lighter blur for Neon's glow and Bloom.",

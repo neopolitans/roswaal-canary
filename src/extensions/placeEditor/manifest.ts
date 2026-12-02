@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.104.1",
+	version: "0.104.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.104.2",
+			roswaal: "1.1.0-canary.198",
+			date: "2026-12-02",
+			text: "The material pattern is worked out only where it is read: for grain, or for CrackedLava's own (14) under the CrackedLava switch; it was worked out for every untextured pixel with CrackedLava on (WebGPU) and always (WebGL2), its result thrown away. setDepthPath lets the held glow go only when a path changes (the controller gives them every frame, so it was never held in use). Profiles count the glow source's draws on each waited row (Timed.glowSources).",
+		},
 		{
 			version: "0.104.1",
 			roswaal: "1.1.0-canary.197",

@@ -3783,6 +3783,7 @@ export class ViewportController {
 		const effects: number[] = [];
 		const culling: number[] = [];
 		view?.setProfiling(null, (f) => gpu.push(Object.values(f).reduce((a, b) => a + (b ?? 0), 0)));
+		const sourcesWere = view?.redraws?.().glowSources;
 		const times = await this.waitedFrames(n, PROFILE_BUDGET, undefined, () => {
 			const s = this.view?.stats();
 			if (!s) return;
@@ -3793,9 +3794,13 @@ export class ViewportController {
 			}
 		});
 		view?.setProfiling(null);
+		const sourcesNow = view?.redraws?.().glowSources;
 		return {
 			label,
 			...spread(times),
+			...(sourcesWere !== undefined && sourcesNow !== undefined
+				? { glowSources: { drawn: sourcesNow - sourcesWere, frames: times.length } }
+				: {}),
 			...(gpu.length >= Math.min(5, n) ? { gpuMs: spread(gpu).median } : {}),
 			...(cpu.length > 0 ? { cpuMs: spread(cpu).median } : {}),
 			means: {

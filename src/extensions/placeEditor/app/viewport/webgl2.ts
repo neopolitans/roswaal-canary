@@ -6090,7 +6090,12 @@ void main() {
 			return;
 		}
 		this.usualDepth(true);
-		const centre = nearSkyCentre(camera.eye, this.nearCentre, this.heading.update(camera.eye));
+		const centre = nearSkyCentre(
+			camera.eye,
+			this.nearCentre,
+			this.heading.update(camera.eye),
+			camera.at,
+		);
 		const nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
 		const nearDrawn = this.skyDirty || nearMoved;
 		if (this.skyDirty || this.sunDirty || nearMoved) {
@@ -6106,7 +6111,8 @@ void main() {
 		}
 		// While the stages are profiled, the sun's maps are drawn every frame,
 		// as when the camera moves: a still camera draws them only once.
-		this.drawCascades(camera, partsMoved || this.clock !== null);
+		// Every frame profiled still; on their own cadence profiled moving: see WebGpuView.
+		this.drawCascades(camera, partsMoved || (this.clock !== null && !this.profileCadence));
 		clock?.mark("shadows");
 		if (nearDrawn) {
 			this.fillCells(camera);
@@ -6223,9 +6229,12 @@ void main() {
 
 	/** Profiling, stage by stage: see `profile.ts`. WebGL2 waits for its GPU with `finish`. */
 	private clock: WaitingClock | null = null;
+	/** While profiled: the sun's maps on their own cadence, as in use (see setProfiling). */
+	private profileCadence = false;
 
-	setProfiling(sink: StageSink | null): void {
+	setProfiling(sink: StageSink | null, _gpu: StageSink | null = null, cadence = false): void {
 		this.clock = sink ? new WaitingClock(() => this.gpuWait(), sink) : null;
+		this.profileCadence = cadence;
 	}
 
 	/**

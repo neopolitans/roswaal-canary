@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.180",
+		date: "2026-12-02",
+		headline:
+			"Orbiting no longer redraws the near sky maps over and over, and profiles time moving frames as they are used.",
+		changed: [
+			"**Orbiting the camera keeps the near sky maps where they are** when it circles a point close by: they were drawn again within every quarter turn.",
+			"**A profile's moving rows draw the sun's shadow maps as in use, and show the page's own time a frame**: they drew all three every frame.",
+			"**WebGPU does less work refilling the near sky maps.**",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.179",
 		date: "2026-12-01",
 		headline: "Neon's glow moves far less memory a frame on devices that draw depth first.",

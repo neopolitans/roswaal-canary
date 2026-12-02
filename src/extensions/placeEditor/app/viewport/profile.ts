@@ -490,6 +490,8 @@ export interface MovingRow extends Timed {
 	/** Its stages by the GPU's own timers, where it has them. */
 	gpu: StageRow[];
 	gpuTotal: { median: number; p95: number };
+	/** The page's own time drawing each frame (encoding, culling, uploads), where it was waited for. */
+	cpu?: { median: number; p95: number };
 	/** What was drawn again over the frames, where the renderer counts it. */
 	redrawn: { probeFaces: number; nearMaps: number; sunMaps: number } | null;
 }
@@ -731,12 +733,15 @@ export function profileReport(result: ProfileResult): string {
 	if (result.moving.length > 0) {
 		lines.push("");
 		lines.push(
-			"Camera moving, each from where it began, sun maps drawn every frame (frame; then the GPU's stages):",
+			"Camera moving, each from where it began, sun maps drawn as in use (frame; the page's time; then the GPU's stages):",
 		);
 		for (const r of result.moving) {
 			const total = r.gpu.length > 0 ? `   GPU ${msText(r.gpuTotal.median).padStart(9)}` : "";
+			const page = r.cpu
+				? `   page ${msText(r.cpu.median).padStart(9)} (slow ${msText(r.cpu.p95)})`
+				: "";
 			lines.push(
-				`  ${r.label.padEnd(24)} ${msText(r.median).padStart(9)} ${fpsText(r.median).padStart(8)}${total}`,
+				`  ${r.label.padEnd(24)} ${msText(r.median).padStart(9)} ${fpsText(r.median).padStart(8)}${page}${total}`,
 			);
 			const rows = r.gpu.length > 0 ? r.gpu : r.stages;
 			if (rows.length > 0)

@@ -4950,6 +4950,7 @@ fn at(c: vec2i) -> u32 {
 			camera.eye,
 			this.nearFill?.centre ?? this.nearCentre,
 			this.heading.update(camera.eye),
+			camera.at,
 		);
 		const nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
 		// The place or the sun changed, or nothing drawn yet: every map at once.
@@ -4979,7 +4980,11 @@ fn at(c: vec2i) -> u32 {
 			);
 		// While the stages are profiled, the sun's maps are drawn every frame,
 		// as when the camera moves: a still camera draws them only once.
-		this.drawCascades(encoder, camera, partsMoved || this.clock !== null);
+		// Profiled still, every frame, so its stages price them; profiled moving,
+		// as in use: drawn every frame there, a profile's moving rows drew all
+		// three a frame where use draws about one a few frames (shadow review,
+		// 1 Dec 2026).
+		this.drawCascades(encoder, camera, partsMoved || (this.clock !== null && !this.profileCadence));
 		encoder = this.cut(encoder, "shadows");
 		// Not in a frame that drew a near map's share, unless every map was drawn.
 		if ((!nearStep || mapsDue) && this.updateCoarse(encoder, camera, partsMoved))
@@ -5325,10 +5330,13 @@ fn at(c: vec2i) -> u32 {
 	 * one stage; the steps sweep tells them apart.
 	 */
 	private clock: QueueClock | null = null;
+	/** While profiled: the sun's maps on their own cadence, as in use (see setProfiling). */
+	private profileCadence = false;
 	private gpuName = "";
 
-	setProfiling(sink: StageSink | null, gpu: StageSink | null = null): void {
+	setProfiling(sink: StageSink | null, gpu: StageSink | null = null, cadence = false): void {
 		this.clock = sink ? new QueueClock(sink) : null;
+		this.profileCadence = cadence;
 		// The GPU's times alone (no sink) leave the frame in one submission.
 		this.gpuSink = this.timing ? gpu : null;
 	}
@@ -7802,15 +7810,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const steps = this.cellSteps;
 		const own = steps?.own.depthOrArrayLayers ?? SKY_CELLS[1] + 2;
 		const ownDims = [SKY_CELLS[0] + 2, own, SKY_CELLS[2] + 2] as const;
-		const marked = this.scene
-			? cellBlock(
-					boxesOf(this.scene),
-					origin.map((v) => v - SKY_CELL),
-					ownDims,
-					SKY_CELL,
-					CELL_PAD,
-				)
-			: null;
+		const marked = this.scene ? this.markedCells(boxesOf(this.scene), origin, ownDims) : null;
 		const ownSpans = marked?.spans ?? [];
 		const spans = innerSpans(ownSpans, SKY_CELLS);
 		if (part !== "around" && marked) this.writeMask("own", marked.mask, ownDims);
@@ -7914,6 +7914,40 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	}
 
 	/** A block's marks into its mask, before the fill this frame reads them. */
+	/** The last cells marked near a part, with what they were marked for: see markedCells. */
+	private cellsKept: {
+		boxes: object;
+		key: string;
+		marked: ReturnType<typeof cellBlock>;
+	} | null = null;
+
+	/**
+	 * The cells near a part round `origin` (cellBlock), kept for the same
+	 * place and box: a refill's two cell steps asked for them in turn, and
+	 * each walked every part's box over some 326,000 cells.
+	 */
+	private markedCells(
+		boxes: Parameters<typeof cellBlock>[0],
+		origin: number[],
+		dims: readonly [number, number, number],
+	): ReturnType<typeof cellBlock> {
+		const key = `${origin.join(",")}|${dims.join(",")}`;
+		const kept = this.cellsKept;
+		if (kept && kept.boxes === boxes && kept.key === key) return kept.marked;
+		const marked = cellBlock(
+			boxes,
+			origin.map((v) => v - SKY_CELL),
+			dims,
+			SKY_CELL,
+			CELL_PAD,
+		);
+		this.cellsKept = { boxes, key, marked };
+		return marked;
+	}
+
+	/** The bytes a mask is written from, kept between writes. */
+	private maskBytes = new Uint8Array(0);
+
 	private writeMask(
 		kind: "own" | "coarse",
 		mask: Uint8Array,
@@ -7921,8 +7955,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	): void {
 		const to = this.masks[kind];
 		if (!to) return;
-		// One byte a cell, 1 where marked: r8unorm reads 255 as 1.
-		const bytes = mask.map((v) => (v ? 255 : 0));
+		// One byte a cell, 1 where marked: r8unorm reads 255 as 1. Into bytes
+		// kept between writes, not a copy of the mask made each time.
+		if (this.maskBytes.length < mask.length) this.maskBytes = new Uint8Array(mask.length);
+		const bytes = this.maskBytes.subarray(0, mask.length);
+		for (let i = 0; i < mask.length; i++) bytes[i] = mask[i] ? 255 : 0;
 		this.device.queue.writeTexture(
 			{ texture: to.texture },
 			bytes,
@@ -8485,6 +8522,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				pass.setBindGroup(0, cs.erodeGroup);
 				pass.dispatchWorkgroups(groups, groups);
 				pass.end();
+				// Every texel written (fsToDepth, compare always): the layer is
+				// cleared, not loaded, a tile's load saved on Apple's GPUs.
 				const copy = encoder.beginRenderPass({
 					timestampWrites: this.stamp(null),
 					colorAttachments: [],
@@ -8494,7 +8533,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 							baseArrayLayer: SKY_NEAR_LAYER + k,
 							arrayLayerCount: 1,
 						}),
-						depthLoadOp: "load",
+						depthClearValue: 0,
+						depthLoadOp: "clear",
 						depthStoreOp: "store",
 					},
 				});
@@ -8518,13 +8558,15 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				[
 					{
 						colorAttachments: [],
+						// Every texel written (fsToDepth, compare always): cleared, not loaded.
 						depthStencilAttachment: {
 							view: this.skyMaps.createView({
 								dimension: "2d",
 								baseArrayLayer: SKY_NEAR_LAYER + k,
 								arrayLayerCount: 1,
 							}),
-							depthLoadOp: "load",
+							depthClearValue: 0,
+							depthLoadOp: "clear",
 							depthStoreOp: "store",
 						},
 					},

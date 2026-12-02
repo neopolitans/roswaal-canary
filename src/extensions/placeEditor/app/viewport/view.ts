@@ -198,7 +198,11 @@ export interface ViewRenderer {
 	 * see: a stage that waits for the screen is charged that wait. With only
 	 * `gpu`, the frame is drawn as usual and its GPU time handed over.
 	 */
-	setProfiling(sink: StageSink | null, gpu?: StageSink | null): void;
+	/**
+	 * `cadence`: the sun's maps drawn as in use, only when their slice moves;
+	 * otherwise every frame, so a still frame's stages price them.
+	 */
+	setProfiling(sink: StageSink | null, gpu?: StageSink | null, cadence?: boolean): void;
 	/**
 	 * How often the GPU's passes are timed, where the browser times them:
 	 * every frame, one frame in TIMER_SAMPLE (the last times standing for the
@@ -593,6 +597,7 @@ export function nearSkyCentre(
 	eye: readonly number[],
 	current: readonly number[] | null = null,
 	heading: readonly number[] = [0, 0, 0],
+	pivot: readonly number[] | null = null,
 ): number[] {
 	if (current) {
 		const off = Math.max(
@@ -601,6 +606,19 @@ export function nearSkyCentre(
 			Math.abs(eye[2] - current[2]),
 		);
 		if (off <= SKY_NEAR_RECENTRE) return current as number[];
+	}
+	// Orbiting a point within SKY_NEAR_RECENTRE: centred on it, so the eye
+	// circling it never leaves. Led along the heading, which in an orbit is
+	// the circle's tangent, the centre left the circle and was drawn again
+	// within a quarter turn, over and over (shadow review, 1 Dec 2026).
+	if (pivot) {
+		const off = Math.max(
+			Math.abs(eye[0] - pivot[0]),
+			Math.abs(eye[1] - pivot[1]),
+			Math.abs(eye[2] - pivot[2]),
+		);
+		if (off <= SKY_NEAR_RECENTRE)
+			return pivot.map((v) => Math.round(v / SKY_NEAR_SNAP) * SKY_NEAR_SNAP);
 	}
 	const len = Math.hypot(heading[0], heading[1], heading[2]);
 	const lead = len > 1e-6 ? SKY_NEAR_LEAD / len : 0;

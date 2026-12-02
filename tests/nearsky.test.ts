@@ -27,6 +27,18 @@ describe("the near sky maps", () => {
 		const at = [0, 0, 0];
 		// Inside the reach along every axis: kept, the same array.
 		expect(nearSkyCentre([SKY_NEAR_RECENTRE, -40, 30], at, [1, 0, 0])).toBe(at);
+		// Orbiting a point near enough: centred on it, not led along the way it
+		// is going, so circling it never moves them.
+		const pivot = [96, 16, 96];
+		const first = nearSkyCentre([156, 16, 96], [0, 0, 0], [0, 0, 1], pivot);
+		expect(first).toEqual([96, 16, 96]);
+		for (let turn = 0; turn < 32; turn++) {
+			const a = (turn / 32) * Math.PI * 2;
+			const eye = [96 + 60 * Math.cos(a), 16, 96 + 60 * Math.sin(a)];
+			expect(nearSkyCentre(eye, first, [-Math.sin(a), 0, Math.cos(a)], pivot)).toBe(first);
+		}
+		// Far from the point it looks at: led along its way, as before.
+		expect(nearSkyCentre([0, 0, 0], null, [1, 0, 0], [500, 0, 0])).not.toEqual([496, 0, 496]);
 		// Past it: put ahead of the camera along its way, by the lead.
 		const moved = nearSkyCentre([SKY_NEAR_RECENTRE + 1, 0, 0], at, [2, 0, 0]);
 		expect(moved).toEqual([

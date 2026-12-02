@@ -2593,16 +2593,20 @@ export class ViewportController {
 			// Stage by stage only where the GPU's timers say it: without them
 			// (WebGL2) each stage is waited for, six waits a frame, which made
 			// the motion it timed several times slower than it is.
+			// The sun's maps on their own cadence, as in use (cadence true).
 			if (!shown && view.deviceFacts().timers)
 				view.setProfiling(
 					(each) => frames.push(each),
 					(each) => gpuFrames.push(each),
+					true,
 				);
 			if (busy) {
 				await this.warmBusy(300);
 				// Two frames in flight cross the waited stages' sums: kept to the GPU's own.
-				view.setProfiling(stagesOnly(view), (each) => gpuFrames.push(each));
+				view.setProfiling(stagesOnly(view), (each) => gpuFrames.push(each), true);
 			}
+			// The page's own time drawing each frame, as the view counts it.
+			const cpu: number[] = [];
 			let last = performance.now();
 			const byClock = () => {
 				const now = performance.now();
@@ -2621,7 +2625,9 @@ export class ViewportController {
 				? shownRun.gaps
 				: busy
 					? await this.busyFrames(MOVING_MOST, byClock, undefined, MOVING_MS, adapting)
-					: await this.waitedFrames(MOVING_MOST, MOVING_MS, byClock);
+					: await this.waitedFrames(MOVING_MOST, MOVING_MS, byClock, () =>
+							cpu.push(view.stats().cpu),
+						);
 			await view.settled();
 			await new Promise((r) => setTimeout(r, 50));
 			view.setProfiling(null);
@@ -2635,6 +2641,7 @@ export class ViewportController {
 				stages: stageRows(frames),
 				gpu: stageRows(gpuFrames, busy ? steady : undefined),
 				gpuTotal: stagesTotal(gpuFrames, busy ? steady : undefined),
+				...(cpu.length > 0 ? { cpu: spread(cpu) } : {}),
 				redrawn:
 					was && now
 						? {

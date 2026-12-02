@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.100.1",
+	version: "0.100.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.100.2",
+			roswaal: "1.1.0-canary.180",
+			date: "2026-12-02",
+			text: "From a review of the shadows: near sky maps centred on the point the camera orbits when it is within SKY_NEAR_RECENTRE of it (nearSkyCentre's pivot), not led along the tangent and redrawn within a quarter turn; profiles' moving rows draw the sun's maps on their own cadence (setProfiling's cadence) and report the page's time a frame (MovingRow.cpu); skyOpen's write-back clears its layer rather than loading it, every texel written; the cells near a part kept between a refill's two steps (markedCells) and their mask written from bytes kept between writes.",
+		},
 		{
 			version: "0.100.1",
 			roswaal: "1.1.0-canary.179",

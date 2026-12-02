@@ -3511,6 +3511,9 @@ export class ViewportController {
 		if (this.dynamic.frame(now, ms, budget, timed)) this.fit();
 	}
 
+	/** When the GPU was last done with a frame: see the draw callback's timing. */
+	private lastDone = 0;
+
 	/** A frame rate's cap, keeping its average: see pacing.ts. */
 	private cap = new FrameCap();
 	/** Display frames let go by since the last still frame, while halved. */
@@ -3626,10 +3629,20 @@ export class ViewportController {
 			if (rate === "steady") this.steady.drawn(now, timed);
 			const dynamic =
 				this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true;
-			if (timed && (rate === "steady" || (dynamic && moving) || depthPath)) {
+			const settled = timed ? this.view.settled() : null;
+			if (settled) {
 				const steady = this.steady;
-				void this.view.settled().then(() => {
-					const ms = performance.now() - started;
+				const wanted = rate === "steady" || (dynamic && moving) || !!depthPath;
+				void settled.then(() => {
+					// From the later of this frame's start and the last one's being
+					// done: a frame sent while the one before was still on the GPU
+					// counted that wait as its own, and Dynamic, Steady and the depth
+					// path read a queued frame as nearly twice as slow (frame pacing
+					// review item 4).
+					const done = performance.now();
+					const ms = done - Math.max(started, this.lastDone);
+					this.lastDone = done;
+					if (!wanted) return;
 					if (rate === "steady") steady.worked(ms, now);
 					if (dynamic && moving) this.dynamicFrame(now, ms, true);
 					if (depthPath && measuring) {
@@ -3645,8 +3658,8 @@ export class ViewportController {
 				});
 			}
 			if (!timed && dynamic && moving) this.dynamicFrame(now, gap, false);
-			if (rate === "unlimited") this.inFlight = [this.inFlight[1], this.view.settled()];
-			else if (timed) this.gpuQueue.sent(this.view, now, this.view.settled());
+			if (rate === "unlimited") this.inFlight = [this.inFlight[1], settled ?? this.view.settled()];
+			else if (settled) this.gpuQueue.sent(this.view, now, settled);
 			this.countFrame(now);
 			const corner = performance.now();
 			this.showRotation();

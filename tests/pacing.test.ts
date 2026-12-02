@@ -27,6 +27,17 @@ function drawnAt(rate: number, hz: number, seconds = 1): number[] {
 }
 
 describe("a frame-rate cap", () => {
+	/** A display a hair fast: an uneven frame every few seconds before (pacing review item 7). */
+	it("keeps every gap even on a display a hair faster than its rate's steps", () => {
+		const gaps = (rate: number, hz: number) => {
+			const drawn = drawnAt(rate, hz, 20).map((t) => Math.round((t * hz) / 1000));
+			return new Set(drawn.slice(1).map((n, i) => n - drawn[i]));
+		};
+		expect([...gaps(30, 60.05)]).toEqual([2]);
+		expect([...gaps(60, 120.05)]).toEqual([2]);
+		expect([...gaps(60, 60.2)]).toEqual([1]);
+	});
+
 	it("draws 24 a second on a 60 Hz display, two refreshes and three in turn", () => {
 		const drawn = drawnAt(24, 60, 5);
 		expect(drawn.length).toBeGreaterThanOrEqual(119);

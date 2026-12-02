@@ -28,7 +28,12 @@ export class FrameCap {
 		// Nothing drawn for a while: the schedule starts again from now.
 		if (now - this.due > step) this.due = now;
 		if (now < this.due - EARLY) return false;
-		this.due += step;
+		// A frame a little early starts the schedule again from itself: a
+		// display a hair faster than the rate (60.05 Hz) came in earlier each
+		// time until one was refused, an uneven frame every few seconds at a
+		// 30 or 60 cap (frame pacing review item 7). A late one keeps the
+		// schedule, so a rate between the display's steps keeps its average.
+		this.due = Math.min(this.due + step, now + step);
 		return true;
 	}
 }

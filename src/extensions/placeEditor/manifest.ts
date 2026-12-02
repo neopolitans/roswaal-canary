@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.5",
+	version: "0.103.6",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.6",
+			roswaal: "1.1.0-canary.193",
+			date: "2026-12-02",
+			text: "A frame-rate cap starts its schedule again from a frame that came a little early (FrameCap), so a display a hair faster than the rate's steps no longer gives an uneven frame every few seconds. A frame's time for Dynamic, Steady and the depth path runs from the later of its start and the last frame's being done (lastDone), not counting the wait behind a queued frame.",
+		},
 		{
 			version: "0.103.5",
 			roswaal: "1.1.0-canary.192",

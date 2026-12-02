@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.193",
+		date: "2026-12-02",
+		headline: "Even frames under a frame-rate cap, and fairer frame timing.",
+		fixed: [
+			"A frame-rate cap no longer drops an uneven frame every few seconds on a display running a little faster than its rate.",
+			"Dynamic, Steady and the depth path's measurement no longer count the wait behind a frame still on the GPU as the next frame's own time.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.192",
 		date: "2026-12-02",
 		headline: "Edits no longer stall a frame redrawing the sky's shadows.",

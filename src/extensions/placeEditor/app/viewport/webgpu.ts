@@ -381,6 +381,11 @@ const GLOW_DEPTH_BACK = 0.00001;
 /** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
 const GLOW_NEAR = 250;
 const GLOW_FAR = 400;
+/**
+ * On the reflection grid, how long the camera stays in a cell before its cube
+ * is drawn: the cube read until then is the last cell's (see drawReflections).
+ */
+const REFL_DWELL_MS = 250;
 
 /**
  * The place's depth copied into the glow's own, pixel for pixel (under MSAA,
@@ -2382,7 +2387,7 @@ export class WebGpuView implements ViewRenderer {
 	/** Whether to build the shader in half precision where it can be: see HALF. */
 	half = true;
 	/**
-	 * Sky map precision Half: the sky's maps at 16 bits a texel, half their
+	 * Sky shadow precision Half: the sky's shadow maps at 16 bits a texel, half their
 	 * memory (about 105 MB to 52 at 1024 square and 25 layers). The sun's
 	 * cascades stay at 32: their bias is too fine for 16. Set before init.
 	 */
@@ -7660,6 +7665,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					this.rebind();
 					return;
 				}
+				// A cell's new cube waits until the camera has stayed in it
+				// REFL_DWELL_MS, the cube drawn before read meanwhile: an orbit
+				// swept the eye through a cell every few frames and drew a
+				// whole-place face nearly every frame for cubes it left before
+				// they were read (canary.180 profiles: 30 faces in 40 frames).
+				if (this.reflEver && this.reflAt) {
+					const now = performance.now();
+					if (this.reflWait?.key !== key) this.reflWait = { key, since: now };
+					if (now - this.reflWait.since < REFL_DWELL_MS) {
+						this.onRedraw?.();
+						return;
+					}
+				}
 			}
 			this.reflFill = { at: [...camera.eye], face: 0, again: false };
 		}
@@ -7736,6 +7754,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		q.writeBuffer(this.skyUniform, SKY_BLOCK * 4, new Float32Array([...fill.at, 1]));
 		this.rebind();
 	}
+
+	/** The reflection grid's cell the camera entered last, and when: see REFL_DWELL_MS. */
+	private reflWait: { key: string; since: number } | null = null;
 
 	/** What the cube shows changed: drawn again, after any fill under way, which started before. */
 	private reflStale(): void {

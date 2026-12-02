@@ -141,7 +141,7 @@ export const VIEWPORT_SUN_RESOLUTIONS = [
 	{ value: "half", label: "Half" },
 ] as const;
 
-/** Sky map precision: the sky's maps at 32 bits a texel, or 16. */
+/** Sky shadow precision: the sky's shadow maps at 32 bits a texel, or 16. */
 export const VIEWPORT_SKY_PRECISIONS = [
 	{ value: "full", label: "Full" },
 	{ value: "half", label: "Half" },
@@ -378,17 +378,17 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Sun shadow resolution",
 				help: "Pixels the sun's shadow is worked out at.",
 				detail:
-					"Full, the default, looks the sun's shadow up at every pixel, as Studio draws it. Half works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. It saves most on a tablet at a high render scale. WebGPU.",
+					"Full, the default, looks the sun's shadow up at every pixel, as Studio draws it. Half works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. WebGPU.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_SUN_RESOLUTIONS,
 			},
 			{
 				key: "skyMapPrecision",
-				title: "Sky map precision",
-				help: "How finely the sky's shadow maps hold depth.",
+				title: "Sky shadow precision",
+				help: "How finely the sky's shadow maps hold depth. Not the skybox.",
 				detail:
-					"The maps Ambient lighting reads to find how much of the sky each surface sees. Full, the default, holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+					"The shadow maps Ambient lighting reads to find how much of the sky each surface sees: the skybox and its images are not these. Full, the default, holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_SKY_PRECISIONS,

@@ -302,11 +302,11 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Sun shadow resolution",
-						"How many pixels the sun's shadow is worked out at. **Full**, the default, looks it up at every pixel, as Studio draws it; **Half** works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. It saves most on a tablet at a high render scale. WebGPU.",
+						"How many pixels the sun's shadow is worked out at. **Full**, the default, looks it up at every pixel, as Studio draws it; **Half** works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. WebGPU.",
 					],
 					[
-						"Sky map precision",
-						"How finely the sky's shadow maps, which Ambient lighting reads, hold depth. **Full**, the default, is 32 bits a texel; **Half** is 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+						"Sky shadow precision",
+						"How finely the sky's shadow maps, which Ambient lighting reads, hold depth; not the skybox, which is drawn as ever. **Full**, the default, is 32 bits a texel; **Half** is 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
 					],
 					[
 						"Bloom resolution",

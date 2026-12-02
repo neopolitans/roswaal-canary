@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.182",
+		date: "2026-12-02",
+		headline: "Lighter orbiting on touch screens, and Sky shadow precision renamed.",
+		changed: [
+			"**Sky map precision** is now **Sky shadow precision**. It changes the sky's shadow maps, not the skybox.",
+			"On a touch screen, reflections for a new spot are drawn once the camera stays there for a quarter of a second, so orbiting no longer redraws them nearly every frame.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.181",
 		date: "2026-12-02",
 		headline: "Sun shadows at half size and lighter sky maps, as choices in Settings.",

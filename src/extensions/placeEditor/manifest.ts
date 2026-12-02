@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.101.0",
+	version: "0.101.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.101.1",
+			roswaal: "1.1.0-canary.182",
+			date: "2026-12-02",
+			text: "Sky map precision is Sky shadow precision, said to be the shadow maps and not the skybox. On the reflection grid a cell's new cube waits until the camera has stayed in the cell 250 ms (REFL_DWELL_MS), the last cube read meanwhile: an orbit drew a face nearly every frame for cubes it left unread. Sun shadow resolution no longer claims a saving the iPad did not measure.",
+		},
 		{
 			version: "0.101.0",
 			roswaal: "1.1.0-canary.181",

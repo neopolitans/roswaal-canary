@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.187",
+		date: "2026-12-02",
+		headline: "Choices that slowed tested devices are hidden unless asked for.",
+		added: [
+			"**Show Negative-Impact Settings** in Settings › Graphics, off by default. Choices that made frames slower on tested devices are hidden unless it is on, and marked with a warning where shown: Half Sun shadow resolution and Full Bloom resolution. A choice already made stays shown.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.186",
 		date: "2026-12-02",
 		headline: "The depth path is measured with the camera still as well as moving.",

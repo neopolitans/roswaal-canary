@@ -27,6 +27,7 @@ import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
 import { errorMessage } from "../../../core/errorMessage.js";
+import { shownChoices } from "../../manifest.js";
 import { startBenchmark } from "../benchmarkEvent.js";
 import {
 	antialiasSetting,
@@ -961,7 +962,8 @@ function SettingButtons({
 	onChoose,
 }: {
 	label: string;
-	choices: readonly { value: string; label: string }[];
+	/** `negative`: how it slowed tested devices, marked and said on hover (see shownChoices). */
+	choices: readonly { value: string; label: string; negative?: string }[];
 	value: string;
 	onChoose: (value: string) => void;
 }) {
@@ -973,11 +975,19 @@ function SettingButtons({
 					key={c.value}
 					type="button"
 					data-full={c.label}
-					className={value === c.value ? "on" : ""}
+					className={cx(value === c.value && "on", c.negative && "negative-choice")}
 					aria-pressed={value === c.value}
-					aria-label={tight && shortAuto(c.label, true) !== c.label ? c.label : undefined}
+					aria-label={
+						c.negative
+							? `${c.label}, slowed tested devices`
+							: tight && shortAuto(c.label, true) !== c.label
+								? c.label
+								: undefined
+					}
+					title={c.negative}
 					onClick={() => onChoose(c.value)}
 				>
+					{c.negative && <Icon name="warning" size={11} />}
 					{shortAuto(c.label, tight)}
 				</button>
 			))}
@@ -1004,6 +1014,12 @@ function SceneSettings({
 	);
 	const valueOf = (key: keyof PlaceEditorSettings, choices: readonly { value: string }[]) =>
 		String(scene[key] ?? choices[0].value);
+	// Choices that slowed tested devices: hidden unless Settings shows them, or chosen;
+	// marked where shown. See NEGATIVE_IMPACT_KEY.
+	const offered = (
+		key: keyof PlaceEditorSettings,
+		choices: readonly { value: string; label: string; negative?: string }[],
+	) => shownChoices(choices, scene.showNegativeImpact === true, valueOf(key, choices));
 	const choice = (
 		key: keyof PlaceEditorSettings,
 		choices: readonly { value: string; label: string }[],
@@ -1013,13 +1029,16 @@ function SceneSettings({
 			<FitSelect
 				label={SCENE_WORDS.get(key)?.title ?? key}
 				value={valueOf(key, choices)}
-				words={choices.map((c) => labels[c.value] ?? c.label).join("|")}
+				words={offered(key, choices)
+					.map((c) => labels[c.value] ?? c.label)
+					.join("|")}
 				onChoose={(value) => onScene(key, value)}
 			>
 				{(tight) =>
-					choices.map((c) => (
+					offered(key, choices).map((c) => (
 						<option key={c.value} value={c.value} data-full={labels[c.value] ?? c.label}>
 							{shortAuto(labels[c.value] ?? c.label, tight)}
+							{c.negative ? " (slower)" : ""}
 						</option>
 					))
 				}
@@ -1033,7 +1052,7 @@ function SceneSettings({
 		<PanelSetting settingKey={key} key={key} below>
 			<SettingButtons
 				label={SCENE_WORDS.get(key)?.title ?? key}
-				choices={choices}
+				choices={offered(key, choices)}
 				value={valueOf(key, choices)}
 				onChoose={(value) => onScene(key, value)}
 			/>

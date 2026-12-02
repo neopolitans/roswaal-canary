@@ -19,6 +19,7 @@ export type {
 	SettingDecl,
 	SettingGroup,
 } from "./manifest.js";
+export { NEGATIVE_IMPACT_KEY, shownChoices } from "./manifest.js";
 export {
 	BENCHMARK_EVENT,
 	BENCHMARK_KINDS,

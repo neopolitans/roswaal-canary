@@ -120,7 +120,12 @@ export const VIEWPORT_LIGHT_GRIDS = [
 /** Bloom resolution: Neon's glow and BloomEffect, the quality level's or as set. */
 export const VIEWPORT_BLOOM_RESOLUTIONS = [
 	{ value: "auto", label: "Automatic" },
-	{ value: "full", label: "Full" },
+	{
+		value: "full",
+		label: "Full",
+		negative:
+			"About 10 ms a frame slower than Automatic on an iPad Pro (A12X) at Native (Dec 2026).",
+	},
 	{ value: "half", label: "Half" },
 	{ value: "quarter", label: "Quarter" },
 ] as const;
@@ -138,7 +143,12 @@ export const VIEWPORT_SHADOW_MAPS = [
 /** Sun shadow resolution: the sun's shadow at every pixel, or at half and read back. */
 export const VIEWPORT_SUN_RESOLUTIONS = [
 	{ value: "full", label: "Full" },
-	{ value: "half", label: "Half" },
+	{
+		value: "half",
+		label: "Half",
+		negative:
+			"Slower on an iPad Pro (A12X): its pass added 0.6 ms a frame and saved nothing (Dec 2026).",
+	},
 ] as const;
 
 /** Sky shadow precision: the sky's shadow maps at 32 bits a texel, or 16. */
@@ -239,6 +249,8 @@ export interface PlaceEditorSettings {
 	sunShadowResolution: "full" | "half";
 	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. */
 	skyMapPrecision: "full" | "half";
+	/** Choices that slowed tested devices shown in Settings and the Rendering panel. */
+	showNegativeImpact: boolean;
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting: "auto" | "realtime" | "grid";
 	/** Neon's glow and BloomEffect: see ViewQuality.glowHalf and glowCoarse. */
@@ -265,6 +277,17 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 	{
 		title: "Renderer",
 		settings: [
+			{
+				key: "showNegativeImpact",
+				title: "Show Negative-Impact Settings",
+				help: "Shows choices that slowed the devices they were tested on.",
+				detail:
+					"Some choices made frames slower on the devices Roswaal was tested on. They are hidden unless this is on, so they can still be tried where they may help. Each shown is marked, with what it did. A choice already made stays shown.",
+				type: "boolean",
+				default: false,
+				on: "Shown",
+				off: "Hidden",
+			},
 			{
 				key: "renderer",
 				legacy: "viewportRenderer",

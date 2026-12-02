@@ -261,6 +261,10 @@ export function settingsPage(): DocPage {
 						"Off by default. On, **Properties** changes values in the place file and **DataModel** adds, moves and deletes instances, after a backup. See Places and Rojo.",
 					],
 					[
+						"Show Negative-Impact Settings",
+						"Off by default. Choices that made frames slower on the devices Roswaal was tested on are hidden unless this is on: **Half** Sun shadow resolution and **Full** Bloom resolution. Shown, each is marked with a warning saying what it did. A choice already made stays shown.",
+					],
+					[
 						"Renderer",
 						"What draws the place in 3D: **Automatic**, WebGPU where the browser has it and WebGL2 where it does not; **WebGPU**, falling back to WebGL2 where there is none; or **WebGL2**. The place's Properties has it too.",
 					],

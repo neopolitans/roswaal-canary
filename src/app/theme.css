@@ -1847,6 +1847,19 @@ button.tb.primary:hover:not(:disabled) {
 	color: var(--accent);
 }
 
+/* A choice that slowed the devices it was tested on, shown by Show
+   Negative-Impact Settings: the warning's amber icon before its word. */
+.segmented button.negative-choice {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+}
+
+.segmented button.negative-choice .icon {
+	color: var(--warning);
+}
+
 /* ------------------------------------------------------------ panel headings */
 
 /* Scoped to any dock rather than to one of them, because a panel keeps its

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.102.0",
+	version: "0.103.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.0",
+			roswaal: "1.1.0-canary.187",
+			date: "2026-12-02",
+			text: "Show Negative-Impact Settings (showNegativeImpact, NEGATIVE_IMPACT_KEY), off by default: a choice marked `negative` is left out of Settings and the Rendering panel's Picture tab unless it is on or chosen (shownChoices), and marked with the warning and what it did where shown. Marked: Sun shadow resolution Half and Bloom resolution Full, each slower on the author's A12X.",
+		},
 		{
 			version: "0.102.0",
 			roswaal: "1.1.0-canary.186",

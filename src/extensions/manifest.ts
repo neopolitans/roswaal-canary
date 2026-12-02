@@ -13,6 +13,32 @@ import type { ComponentType } from "react";
 export interface SettingChoice {
 	value: string;
 	label: string;
+	/**
+	 * How this choice slowed the devices it was tested on, where it did:
+	 * Settings leaves it out unless Show Negative-Impact Settings is on (or it
+	 * is the one chosen), and warns with this where it shows it.
+	 */
+	negative?: string;
+}
+
+/**
+ * The boolean setting that shows the choices marked `negative`: an
+ * extension that declares one by this key has its marked choices hidden
+ * while it is off.
+ */
+export const NEGATIVE_IMPACT_KEY = "showNegativeImpact";
+
+/**
+ * The choices to show: all of them with the negative-impact ones shown, or
+ * the unmarked ones and whichever is chosen now, so a choice once made is
+ * never hidden from the one who made it.
+ */
+export function shownChoices<C extends SettingChoice>(
+	choices: readonly C[],
+	showNegative: boolean,
+	chosen: unknown,
+): C[] {
+	return choices.filter((c) => showNegative || !c.negative || c.value === chosen);
 }
 
 /**

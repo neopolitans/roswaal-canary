@@ -36,7 +36,9 @@ import {
 	EXTENSIONS,
 	type ExtensionManifest,
 	type ExtensionPage,
+	NEGATIVE_IMPACT_KEY,
 	type SettingDecl,
+	shownChoices,
 } from "../extensions/index.js";
 import { cx } from "./cx.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
@@ -1660,6 +1662,7 @@ function ExtensionSubPage({
 						<DeclaredSetting
 							key={decl.key}
 							decl={decl}
+							showNegative={extension.values[NEGATIVE_IMPACT_KEY] === true}
 							value={extension.values[decl.key]}
 							onChange={(value) => extension.set(decl.key, value)}
 							onReset={() => extension.reset(decl.key)}
@@ -1705,17 +1708,27 @@ function ExtensionResults({ manifest, query }: { manifest: ExtensionManifest; qu
 function DeclaredSetting({
 	decl,
 	value,
+	showNegative = false,
 	onChange,
 	onReset,
 }: {
 	decl: SettingDecl;
 	value: SettingValue;
+	/** Choices marked as slowing tested devices shown: see NEGATIVE_IMPACT_KEY. */
+	showNegative?: boolean;
 	onChange: (value: SettingValue) => void;
 	onReset: () => void;
 }) {
 	// What a choice comes to here, where the extension works that out as Settings draws.
 	const shown = decl.type === "choice" ? (decl.labels?.() ?? {}) : {};
 	const labelOf = (choice: { value: string; label: string }) => shown[choice.value] ?? choice.label;
+	const choices = decl.type === "choice" ? shownChoices(decl.choices, showNegative, value) : [];
+	// Each marked choice shown, and what it did on the devices tested.
+	const warnings = choices
+		.filter((c) => c.negative)
+		.map((c) => `${labelOf(c)}: ${c.negative}`)
+		.join(" ");
+	const detail = warnings ? [decl.detail, warnings].filter(Boolean).join(" ") : decl.detail;
 	const resetTo =
 		decl.type === "boolean"
 			? decl.default
@@ -1727,7 +1740,7 @@ function DeclaredSetting({
 		<Row
 			label={decl.title}
 			help={decl.help}
-			detail={decl.detail}
+			detail={detail}
 			changed={isChanged(decl, value)}
 			onReset={onReset}
 			resetTitle={`Reset to ${resetTo}`}
@@ -1738,15 +1751,17 @@ function DeclaredSetting({
 					label={value === true ? decl.on : decl.off}
 					onChange={onChange}
 				/>
-			) : decl.choices.length <= 4 ? (
+			) : choices.length <= 4 ? (
 				<div className="segmented">
-					{decl.choices.map((choice) => (
+					{choices.map((choice) => (
 						<button
 							key={choice.value}
 							type="button"
-							className={value === choice.value ? "on" : ""}
+							className={cx(value === choice.value && "on", choice.negative && "negative-choice")}
+							title={choice.negative}
 							onClick={() => onChange(choice.value)}
 						>
+							{choice.negative && <Icon name="warning" size={12} />}
 							{labelOf(choice)}
 						</button>
 					))}
@@ -1758,9 +1773,9 @@ function DeclaredSetting({
 					aria-label={decl.title}
 					onChange={(e) => onChange(e.target.value)}
 				>
-					{decl.choices.map((choice) => (
+					{choices.map((choice) => (
 						<option key={choice.value} value={choice.value}>
-							{labelOf(choice)}
+							{choice.negative ? `${labelOf(choice)} (slowed tested devices)` : labelOf(choice)}
 						</option>
 					))}
 				</select>

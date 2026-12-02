@@ -134,6 +134,7 @@ import {
 	gradeBlock,
 	HANDLE_ALPHA,
 	halfPassStep,
+	hasSoftCascade,
 	IMAGE_VERTEX,
 	type ImageLayer,
 	type ImageQuad,
@@ -2453,6 +2454,11 @@ export class WebGpuView implements ViewRenderer {
 	setShadowMap(size: number): void {
 		if (size === this.mapSide) return;
 		this.mapSide = size;
+		this.remakeSunMaps();
+	}
+
+	/** The sun's maps made again, at a new size or with the soft cascade's layer come or gone. */
+	private remakeSunMaps(): void {
 		if (!this.device || !this.sunMaps) return;
 		this.sunMaps.destroy();
 		this.makeSunMaps();
@@ -2754,6 +2760,7 @@ export class WebGpuView implements ViewRenderer {
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
+		if (hasSoftCascade(quality) !== this.softLayer) this.remakeSunMaps();
 		if (this.device && (this.glowHalf() !== was || (quality.glowCoarse === true) !== coarse))
 			this.makeGlowSource();
 	}
@@ -6715,11 +6722,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private jitter: [number, number] = [0, 0];
 	private taaWeight = 1;
 
+	/**
+	 * Whether the sun's maps hold the soft cascade's layer: only at a level
+	 * with one (ViewQuality.softReach), as at 2,048 texels it is 16 MB.
+	 */
+	private softLayer = false;
+
 	/** The sun's cascades, one layer each, `shadowMap` texels a side. */
 	private makeSunMaps(): void {
+		this.softLayer = hasSoftCascade(this.quality);
 		this.sunMaps = this.device.createTexture({
 			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
-			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + 1],
+			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + (this.softLayer ? 1 : 0)],
 			format: "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
@@ -9366,10 +9380,10 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		q.writeBuffer(this.cascadeUniform, 0, block);
 		if (block[SUN_CASCADES.length * 16 + 7] !== 1) return;
 		this.cascadeGroups.forEach(({ buffer, group }, k) => {
-			if (!due[k]) return;
-			this.redrawn.sunMaps++;
 			// The soft cascade (k 3): its matrix past the sharp ones', its map a corner of its layer.
 			const soft = k === SUN_CASCADES.length;
+			if (!due[k] || (soft && !this.softLayer)) return;
+			this.redrawn.sunMaps++;
 			const at = soft ? SOFT_AT : k * 16;
 			const matrix = block.subarray(at, at + 16);
 			q.writeBuffer(buffer, 0, matrix);

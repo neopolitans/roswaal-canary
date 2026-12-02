@@ -1453,6 +1453,11 @@ export function cubeLookup(dir: readonly number[]): { face: number; u: number; v
 	return { face, u: (dot(sc) / dot(ma) + 1) / 2, v: (dot(tc) / dot(ma) + 1) / 2 };
 }
 
+/** Whether a level's shadows go on past the sharp cascades, soft: see SOFT_REACH. */
+export function hasSoftCascade(quality: ViewQuality): boolean {
+	return !!quality.softReach && quality.softReach > quality.reach;
+}
+
 /** The cascades' reaches for a shadow reach: SUN_CASCADES's shares of it. */
 export function cascadeFars(reach: number): number[] {
 	const top = SUN_CASCADES[SUN_CASCADES.length - 1];
@@ -1545,7 +1550,7 @@ export function cascadeBlock(
 	// Every caster towards the sun counts, however far: Studio's shorter
 	// reaches still drew shadows cast from 1,000 studs up. The soft cascade
 	// (SOFT_AT) last, from the sharp ones' reach to its own, at SOFT_MAP.
-	const soft = quality.softReach && quality.softReach > quality.reach ? quality.softReach : 0;
+	const soft = hasSoftCascade(quality) ? (quality.softReach as number) : 0;
 	[...cascadeFars(quality.reach), ...(soft ? [soft] : [])].forEach((far, i) => {
 		const isSoft = i === n;
 		const side = isSoft ? Math.min(SOFT_MAP, mapSize) : mapSize;

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.202",
+		date: "2026-12-02",
+		headline: "Soft shadows at Levels 10 to 16 in WebGL2 too.",
+		changed: [
+			"The WebGL2 renderer draws soft sun shadows past the sharp ones at Quality Levels 10 to 16, as WebGPU does.",
+			"Sun shadows no longer keep an unused 16 MB map at Level 17 and above.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.201",
 		date: "2026-12-02",
 		headline: "Thin Neon glows steadily as the camera moves.",

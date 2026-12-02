@@ -113,6 +113,7 @@ import {
 	gradeBlock,
 	HANDLE_ALPHA,
 	halfPassStep,
+	hasSoftCascade,
 	IMAGE_VERTEX,
 	type ImageLayer,
 	type ImageQuad,
@@ -168,6 +169,8 @@ import {
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
 	SKY_VIEWS,
+	SOFT_AT,
+	SOFT_MAP,
 	type StudBox,
 	SUN_CASCADES,
 	SUN_GAIN,
@@ -627,18 +630,28 @@ uniform highp sampler2DArrayShadow sunMaps;
 uniform mat4 cascViews[3];
 uniform vec4 cascFar;
 uniform vec4 cascTexel;
+// The soft cascade past the sharp ones, as WebGpuView's: its matrix, then its
+// reach, texel, blur (studs) and its map's share of the layer (SOFT_AT).
+uniform mat4 cascSoftView;
+uniform vec4 cascSoft;
 const vec2 POISSON[8] = vec2[8](
 	vec2(-0.840, -0.074), vec2(0.962, -0.195), vec2(-0.203, 0.621), vec2(0.185, -0.893),
 	vec2(-0.326, -0.406), vec2(-0.696, 0.457), vec2(0.473, -0.480), vec2(0.519, 0.767));
 float cascadeSees(int k, vec3 p, vec3 n) {
-	float texel = cascTexel[k];
+	// k 3: the soft cascade, its map a corner of the fourth layer.
+	bool soft = k == 3;
+	float texel = soft ? cascSoft.y : cascTexel[k];
 	// As WebGpuView's cascadeSees: out along the normal by less where the sun
 	// is square on, and blurred over a texel and a half at least.
 	vec3 l = normalize(L[0].xyz);
 	float slope = sqrt(max(1.0 - dot(n, l) * dot(n, l), 0.0));
-	vec4 c = cascViews[k] * vec4(p + n * texel * (0.5 + slope), 1.0);
+	vec4 at = vec4(p + n * texel * (0.5 + slope), 1.0);
+	vec4 c;
+	if (soft) c = cascSoftView * at;
+	else c = cascViews[k] * at;
 	vec3 q = c.xyz * 0.5 + 0.5;
-	float r = max(cascFar.w / texel, 1.5) / float(textureSize(sunMaps, 0).x);
+	if (soft) q.xy *= cascSoft.w;
+	float r = max((soft ? cascSoft.z : cascFar.w) / texel, 1.5) / float(textureSize(sunMaps, 0).x);
 	// As WebGpuView's: four taps, and the other four only at a shadow's soft edge.
 	float seen = 0.0;
 	for (int j = 0; j < 4; j++) seen += texture(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
@@ -653,6 +666,8 @@ float sunSees(vec3 p, vec3 n) {
 		if (d < cascFar.x) return cascadeSees(0, p, n);
 		if (d < cascFar.y) return cascadeSees(1, p, n);
 		if (d < cascFar.z) return cascadeSees(2, p, n);
+		// Past them, the soft cascade where the level has one.
+		if (d < cascSoft.x) return cascadeSees(3, p, n);
 	}
 	if (!has(${FEATURE_BIT.farShadows})) return 1.0;
 	vec3 q = p + n * skyInfo.x * 1.5;
@@ -1947,6 +1962,11 @@ export class WebGl2View implements ViewRenderer {
 	setShadowMap(size: number): void {
 		if (size === this.mapSide) return;
 		this.mapSide = size;
+		this.remakeCascades();
+	}
+
+	/** The sun's maps made again, at a new size or with the soft cascade's layer come or gone. */
+	private remakeCascades(): void {
 		if (!this.gl || !this.sunMaps) return;
 		this.gl.deleteTexture(this.sunMaps);
 		this.makeCascades();
@@ -2353,6 +2373,7 @@ export class WebGl2View implements ViewRenderer {
 	setQuality(quality: ViewQuality): void {
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
+		if (hasSoftCascade(quality) !== this.softLayer) this.remakeCascades();
 		// The glow's targets sized again for the screen: see ViewQuality.glowCoarse.
 		if (this.gl && (quality.glowCoarse === true) !== coarse) {
 			this.glowSize = [0, 0];
@@ -5309,6 +5330,8 @@ export class WebGl2View implements ViewRenderer {
 			| "cascViews"
 			| "cascFar"
 			| "cascTexel"
+			| "cascSoftView"
+			| "cascSoft"
 			| "coarse"
 			| "coarseAt",
 			WebGLUniformLocation | null
@@ -5335,6 +5358,8 @@ export class WebGl2View implements ViewRenderer {
 				cascViews: gl.getUniformLocation(program, "cascViews"),
 				cascFar: gl.getUniformLocation(program, "cascFar"),
 				cascTexel: gl.getUniformLocation(program, "cascTexel"),
+				cascSoftView: gl.getUniformLocation(program, "cascSoftView"),
+				cascSoft: gl.getUniformLocation(program, "cascSoft"),
 			};
 			this.skyLocations.set(program, at);
 		}
@@ -5367,8 +5392,12 @@ export class WebGl2View implements ViewRenderer {
 	/** The place's box, kept with its fingerprint. */
 	private box: { min: number[]; max: number[] } | null = null;
 
+	/** Whether the sun's maps hold the soft cascade's layer: as WebGpuView's softLayer. */
+	private softLayer = false;
+
 	private makeCascades(): void {
 		const gl = this.gl;
+		this.softLayer = hasSoftCascade(this.quality);
 		this.sunMaps = gl.createTexture();
 		gl.activeTexture(gl.TEXTURE10);
 		gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sunMaps);
@@ -5378,7 +5407,8 @@ export class WebGl2View implements ViewRenderer {
 			gl.DEPTH_COMPONENT32F,
 			this.shadowMap,
 			this.shadowMap,
-			SUN_CASCADES.length,
+			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
+			SUN_CASCADES.length + (this.softLayer ? 1 : 0),
 		);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -5423,12 +5453,17 @@ export class WebGl2View implements ViewRenderer {
 		gl.enable(gl.DEPTH_TEST);
 		gl.depthMask(true);
 		gl.clearDepth(1);
-		SUN_CASCADES.forEach((_, k) => {
-			if (!due[k]) return;
+		due.forEach((drawn, k) => {
+			// The soft cascade (k 3): its matrix past the sharp ones', its map a corner of its layer.
+			const soft = k === SUN_CASCADES.length;
+			if (!drawn || (soft && !this.softLayer)) return;
 			this.redrawn.sunMaps++;
 			gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.sunMaps, 0, k);
 			gl.clear(gl.DEPTH_BUFFER_BIT);
-			const viewProj = step.block.subarray(k * 16, k * 16 + 16);
+			const side = soft ? Math.min(SOFT_MAP, this.shadowMap) : this.shadowMap;
+			gl.viewport(0, 0, side, side);
+			const at = soft ? SOFT_AT : k * 16;
+			const viewProj = step.block.subarray(at, at + 16);
 			gl.uniformMatrix4fv(this.depthProgram.viewProj, false, viewProj);
 			this.mapSolids(viewProj);
 		});
@@ -5663,6 +5698,12 @@ export class WebGl2View implements ViewRenderer {
 			gl.uniformMatrix4fv(sky.cascViews, false, this.cascadeLast.subarray(0, n));
 			gl.uniform4fv(sky.cascFar, this.cascadeLast.subarray(n, n + 4));
 			gl.uniform4fv(sky.cascTexel, this.cascadeLast.subarray(n + 4, n + 8));
+			gl.uniformMatrix4fv(
+				sky.cascSoftView,
+				false,
+				this.cascadeLast.subarray(SOFT_AT, SOFT_AT + 16),
+			);
+			gl.uniform4fv(sky.cascSoft, this.cascadeLast.subarray(SOFT_AT + 16, SOFT_AT + 20));
 		}
 		gl.uniform1f(prog.outline, outline ? 1 : 0);
 		const band = this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));

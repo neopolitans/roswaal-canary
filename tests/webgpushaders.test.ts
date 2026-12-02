@@ -298,6 +298,41 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * The soft cascade past the sharp ones (Levels 10 to 16): its layer of the
+	 * sun's maps made only while the level has one, drawn and read with no
+	 * GPU error, and gone again at a level without.
+	 */
+	it("makes the soft cascade's layer only at the levels with one", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const layers = () => (view as unknown as { sunMaps: GPUTexture }).sunMaps.depthOrArrayLayers;
+		for (const [level, want] of [
+			[13, 4],
+			[21, 3],
+			[10, 4],
+		] as const) {
+			const q = qualityLevel(level);
+			view.setShadowMap(q.shadowMap);
+			view.setQuality(viewQuality(q, 1));
+			view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(q.features) });
+			view.setLighting(litFor(lighting, onThisDevice(q.features)));
+			for (let i = 0; i < 3; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			expect(layers()).toBe(want);
+		}
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * Glow at a quarter of the view (glowCoarse, as at an iPad's Native): a
 	 * thin Neon bar moved down a pixel at a time across two of the source's
 	 * 4 by 4 blocks glows the same at each step (glow review item 6). One

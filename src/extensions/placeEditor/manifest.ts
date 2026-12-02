@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.106.1",
+	version: "0.107.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.107.0",
+			roswaal: "1.1.0-canary.202",
+			date: "2026-12-02",
+			text: "WebGL2 draws the soft cascade at Levels 10 to 16 as WebGPU does (cascSoftView, cascSoft). In both, the sun maps hold the soft cascade's layer only while the level has one (hasSoftCascade; made again when it comes or goes): canary.200 gave every level a fourth layer, 16 MB at 2,048 texels.",
+		},
 		{
 			version: "0.106.1",
 			roswaal: "1.1.0-canary.201",

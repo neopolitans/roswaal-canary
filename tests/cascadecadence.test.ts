@@ -13,6 +13,11 @@ import {
 	type CascadeFit,
 	cascadeBlock,
 	cascadeCovers,
+	FULL_QUALITY,
+	SOFT_AT,
+	SOFT_MAP,
+	SOFT_REACH,
+	SOFT_WIDTH,
 	SUN_CASCADES,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
 
@@ -100,5 +105,55 @@ describe("the sun cascades' maps", () => {
 		const off = cascadeBlock(at(0), 1.5, SUN, BOX, 0.2, false, true);
 		expect(cadence.next(off, [], new Float32Array(CASCADE_BLOCK), SUN, false)).not.toBeNull();
 		expect(cadence.next(off, [], off, SUN, false)).toBeNull();
+	});
+});
+
+describe("the soft cascade past the sharp ones", () => {
+	const quality = { ...FULL_QUALITY, reach: 90, softReach: SOFT_REACH };
+	const soft = (camera: never) => {
+		const fits: CascadeFit[] = [];
+		const block = cascadeBlock(camera, 1.5, SUN, BOX, 0.2, true, true, quality, 2048, fits);
+		return { block, fits };
+	};
+
+	it("reaches SOFT_REACH from a corner of its layer, blurred SOFT_WIDTH studs", () => {
+		const { block, fits } = soft(at(0));
+		expect(fits).toHaveLength(n + 1);
+		const [far, texel, width, share] = block.subarray(SOFT_AT + 16, SOFT_AT + 20);
+		expect(far).toBe(SOFT_REACH);
+		expect(width).toBe(SOFT_WIDTH);
+		expect(share).toBeCloseTo(SOFT_MAP / 2048);
+		expect(texel).toBeCloseTo((2 * fits[n].radius) / SOFT_MAP, 4);
+		// The sharp cascades end where it starts.
+		expect(block[n * 16 + n - 1]).toBe(90);
+	});
+
+	it("is left out where the level has none", () => {
+		const block = cascadeBlock(at(0), 1.5, SUN, BOX, 0.2, true, true, {
+			...quality,
+			softReach: null,
+		});
+		expect([...block.subarray(SOFT_AT, SOFT_AT + 20)].every((v) => v === 0)).toBe(true);
+	});
+
+	it("is drawn with the others first, then kept as drawn while its slice stays inside", () => {
+		const cadence = new CascadeCadence();
+		const first = soft(at(0));
+		const step = cadence.next(
+			first.block,
+			first.fits,
+			new Float32Array(CASCADE_BLOCK),
+			SUN,
+			false,
+		)!;
+		expect(step.due).toEqual([true, true, true, true]);
+		// Past the near map's slack, well within the soft one's.
+		const moved = soft(at(first.fits[0].need * CASCADE_SLACK * 1.5));
+		const next = cadence.next(moved.block, moved.fits, step.block, SUN, false)!;
+		expect(next.due[0]).toBe(true);
+		expect(next.due[n]).toBe(false);
+		expect([...next.block.subarray(SOFT_AT, SOFT_AT + 18)]).toEqual([
+			...step.block.subarray(SOFT_AT, SOFT_AT + 18),
+		]);
 	});
 });

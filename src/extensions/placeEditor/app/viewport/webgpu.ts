@@ -191,6 +191,9 @@ import {
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
 	SKY_VIEWS,
+	SOFT_AT,
+	SOFT_MAP,
+	SOFT_REACH,
 	type StudBox,
 	SUN_CASCADES,
 	SUN_GAIN,
@@ -1467,7 +1470,8 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 }
 // Whether the sun reaches p: its own map, four taps a texel apart.
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
-struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f };
+// soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
+struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
 // The first four round the edge, one each way, so they can stand for all eight (see cascadeSees).
@@ -1477,16 +1481,21 @@ var<private> POISSON: array<vec2f, 8> = array<vec2f, 8>(
 // Cascade k's share of the sun reaching p: eight taps over ShadowSoftness's width,
 // or four where those four agree, as they do wherever p is plainly in sun or shade.
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
-	let texel = cascU.texel[k];
+	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT).
+	let soft = k == 3;
+	let texel = select(cascU.texel[min(k, 2)], cascU.soft.y, soft);
 	// Pushed out along the normal by a texel or so, less where the sun is
 	// square on, so a shadow cast from a few studs away is not lost.
 	let l = normalize(u.sun.xyz);
 	let slope = sqrt(max(1.0 - dot(n, l) * dot(n, l), 0.0));
-	let c = cascU.views[k] * vec4f(p + n * texel * (0.5 + slope), 1.0);
-	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-	// ShadowSoftness's width, and never under a texel and a half, so the
-	// map's texels blur into a straight edge rather than steps.
-	let r = max(cascU.far.w / texel, 1.5) / f32(textureDimensions(sunMaps).x);
+	let at = vec4f(p + n * texel * (0.5 + slope), 1.0);
+	var c = cascU.softView * at;
+	if (!soft) { c = cascU.views[k] * at; }
+	var uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+	if (soft) { uv = uv * cascU.soft.w; }
+	// ShadowSoftness's width (the soft cascade's own blur), and never under a
+	// texel and a half, so the map's texels blur into a straight edge rather than steps.
+	let r = max(select(cascU.far.w, cascU.soft.z, soft) / texel, 1.5) / f32(textureDimensions(sunMaps).x);
 	var seen = 0.0;
 	for (var j = 0; j < 4; j++) {
 		seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, uv + POISSON[j] * r, k, c.z - 0.00005);
@@ -1508,6 +1517,8 @@ fn sunSees(p: vec3f, n: vec3f) -> f32 {
 			let k = select(select(2, 1, d < cascU.far.y), 0, d < cascU.far.x);
 			return cascadeSees(k, p, n);
 		}
+		// Past them, the soft cascade where the level has one.
+		if (d < cascU.soft.x) { return cascadeSees(3, p, n); }
 	}
 	if (!has(${FEATURE_BIT.farShadows}u)) { return 1.0; }
 	let q = p + n * skyU.info.x * 1.5;
@@ -6696,7 +6707,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The sun's cascades, one layer each, `shadowMap` texels a side. */
 	private makeSunMaps(): void {
 		this.sunMaps = this.device.createTexture({
-			size: [this.mapSide, this.mapSide, SUN_CASCADES.length],
+			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
+			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + 1],
 			format: "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
@@ -8715,7 +8727,7 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			size: CASCADE_BLOCK * 4,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
-		this.cascadeGroups = SUN_CASCADES.map(() => {
+		this.cascadeGroups = [...SUN_CASCADES, SOFT_REACH].map(() => {
 			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 			return {
 				buffer,
@@ -9345,7 +9357,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.cascadeGroups.forEach(({ buffer, group }, k) => {
 			if (!due[k]) return;
 			this.redrawn.sunMaps++;
-			q.writeBuffer(buffer, 0, block.subarray(k * 16, k * 16 + 16));
+			// The soft cascade (k 3): its matrix past the sharp ones', its map a corner of its layer.
+			const soft = k === SUN_CASCADES.length;
+			const at = soft ? SOFT_AT : k * 16;
+			const matrix = block.subarray(at, at + 16);
+			q.writeBuffer(buffer, 0, matrix);
 			const pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("shadows"),
 				colorAttachments: [],
@@ -9356,9 +9372,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 					depthStoreOp: "store",
 				},
 			});
+			if (soft) {
+				const side = Math.min(SOFT_MAP, this.mapSide);
+				pass.setViewport(0, 0, side, side, 0, 1);
+				pass.setScissorRect(0, 0, side, side);
+			}
 			pass.setPipeline(this.skyDepth);
 			pass.setBindGroup(0, group);
-			this.mapSolids(pass, block.subarray(k * 16, k * 16 + 16));
+			this.mapSolids(pass, matrix);
 			pass.end();
 		});
 	}

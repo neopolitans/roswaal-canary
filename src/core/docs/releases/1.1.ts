@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.200",
+		date: "2026-12-02",
+		headline: "Soft shadows past the sharp ones at Levels 10 to 16.",
+		changed: [
+			"At Quality Levels 10 to 16, sun shadows past the sharp shadows' reach are drawn soft out to 512 studs, as in Studio, where before there were none. WebGPU only.",
+			"Below Level 10, soft shadows reach 512 studs, up from 384.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.199",
 		date: "2026-12-02",
 		headline: "A still view redraws only what moves.",

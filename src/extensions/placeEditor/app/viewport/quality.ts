@@ -13,7 +13,7 @@
 import type { AntialiasMode } from "./antialias.js";
 import { ROSWAAL_TOP, STUDIO_TOP } from "./levels.js";
 import { featuresAtLevel, type RenderFeatures } from "./renderFeatures.js";
-import { GLOW_COARSE_RATIO, type ViewQuality } from "./view.js";
+import { GLOW_COARSE_RATIO, SOFT_REACH, type ViewQuality } from "./view.js";
 
 export interface QualityLevel {
 	level: number;
@@ -26,6 +26,8 @@ export interface QualityLevel {
 	antialias: AntialiasMode;
 	/** How far from the camera the sun's sharp shadows reach, in studs. */
 	reach: number;
+	/** Past `reach`, how far soft shadows go on, as Studio's do at Levels 10 to 16; null, none. */
+	softReach: number | null;
 	/** Each sun shadow map's side, in texels. */
 	shadowMap: number;
 	/**
@@ -60,7 +62,7 @@ const DISTANCE: [number, number | null][] = [
  * shadows did beyond Level 10's map.
  */
 const REACH: [number, number][] = [
-	[1, 384],
+	[1, SOFT_REACH],
 	[10, 90],
 	[11, 124],
 	[12, 164],
@@ -88,6 +90,8 @@ function makeLevel(level: number): QualityLevel {
 		// little to see over SMAA. It is the Antialiasing setting's to choose.
 		antialias: level >= 13 ? "smaa" : level >= 10 ? "fxaa" : "off",
 		reach: stepped(REACH, level),
+		// Past the sharp reach, soft shadows as Studio's at Levels 10 to 16: see SOFT_REACH.
+		softReach: level >= 10 && level <= 16 ? SOFT_REACH : null,
 		shadowMap: level <= 9 ? 512 : level <= 12 ? 1024 : 2048,
 		blobWidth: level <= 9 ? 3 : null,
 		features: featuresAtLevel(level),
@@ -113,6 +117,7 @@ export function viewQuality(q: QualityLevel, pixelRatio = 1): ViewQuality {
 	return {
 		distance: q.distance,
 		reach: q.reach,
+		softReach: q.softReach,
 		blobWidth: q.blobWidth,
 		glowHalf: q.level <= 12,
 		glowCoarse: pixelRatio >= GLOW_COARSE_RATIO,

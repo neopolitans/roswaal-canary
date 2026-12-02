@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.105.0",
+	version: "0.106.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.106.0",
+			roswaal: "1.1.0-canary.200",
+			date: "2026-12-02",
+			text: "At Levels 10 to 16 (WebGPU), a fourth, soft sun cascade (SOFT_REACH 512 studs, a 512-texel corner of a fourth layer, blurred SOFT_WIDTH 3 studs) goes on past the sharp cascades' reach, as Studio's soft shadows do there; past the reach there were none. It is drawn and kept as the others are (CascadeCadence). The stand-in below Level 10 reaches 512 studs, not 384.",
+		},
 		{
 			version: "0.105.0",
 			roswaal: "1.1.0-canary.199",

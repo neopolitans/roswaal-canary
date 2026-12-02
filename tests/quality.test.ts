@@ -119,6 +119,13 @@ describe("quality levels", () => {
 		expect(qualityLevel(9).blobWidth).toBeGreaterThan(0);
 	});
 
+	it("go on past the sharp reach with soft shadows from Level 10 to 16, as Studio's did", () => {
+		expect(QUALITY_LEVELS.map((q) => q.softReach !== null)).toEqual(
+			QUALITY_LEVELS.map((q) => q.level >= 10 && q.level <= 16),
+		);
+		expect(qualityLevel(9).reach).toBe(qualityLevel(10).softReach);
+	});
+
 	it("never take away what a lower level has, and reach further as they rise", () => {
 		for (let i = 1; i < 21; i++) {
 			const lower = QUALITY_LEVELS[i - 1];

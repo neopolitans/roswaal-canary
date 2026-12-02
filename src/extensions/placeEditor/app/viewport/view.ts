@@ -921,8 +921,28 @@ export function lightGrid(lights: readonly number[] | undefined): {
 export const SUN_CASCADES = [64, 256, 1024];
 /** Each cascade's side, in texels. */
 export const CASCADE_MAP = 2048;
-/** Floats in the block the shaders read: a matrix a cascade, how far each reaches, and a texel's width in each. */
-export const CASCADE_BLOCK = 16 * SUN_CASCADES.length + 8;
+/**
+ * Past the sharp cascades' reach, a soft one out to SOFT_REACH, at Levels 10
+ * to 16 (ViewQuality.softReach): Studio's own soft shadows go on past its
+ * shadow map's reach there, as at Level 9, and ours stopped dead, leaving
+ * everything past the reach sunlit (Studio captures, 2 Dec 2026: soft from
+ * 100 studs at Level 10, 250 at 13, 500 at 16; at Levels 9 and 10 still
+ * seen at 500). Drawn as the stand-in below Level 10 is: a small map, its
+ * edges blurred SOFT_WIDTH studs.
+ */
+export const SOFT_REACH = 512;
+/** The soft cascade's map's side, in texels: the stand-in's (a corner of the sun maps' fourth layer). */
+export const SOFT_MAP = 512;
+/** The soft cascade's blur, in studs: the stand-in's blobWidth. */
+export const SOFT_WIDTH = 3;
+/** Where the soft cascade's matrix starts in the block; its reach, texel, blur and map share follow it. */
+export const SOFT_AT = 16 * SUN_CASCADES.length + 8;
+/**
+ * Floats in the block the shaders read: a matrix a cascade, how far each
+ * reaches, and a texel's width in each; then the soft cascade's matrix and
+ * its reach, texel, blur and share of the layer (SOFT_AT).
+ */
+export const CASCADE_BLOCK = SOFT_AT + 20;
 
 /**
  * What a quality level asks of the view: how far parts are drawn (null, all),
@@ -933,6 +953,8 @@ export interface ViewQuality {
 	distance: number | null;
 	reach: number;
 	blobWidth: number | null;
+	/** The soft cascade's reach past `reach`, where the level has one: see SOFT_REACH. */
+	softReach?: number | null;
 	/**
 	 * Neon's glow found at half the view's size, where it is drawn at one
 	 * sample a pixel: its blur is half size already, and only a sliver of
@@ -952,6 +974,7 @@ export const FULL_QUALITY: ViewQuality = {
 	distance: null,
 	reach: 1024,
 	blobWidth: null,
+	softReach: null,
 	glowHalf: false,
 };
 
@@ -1520,14 +1543,18 @@ export function cascadeBlock(
 	]);
 	let near = 0;
 	// Every caster towards the sun counts, however far: Studio's shorter
-	// reaches still drew shadows cast from 1,000 studs up.
-	cascadeFars(quality.reach).forEach((far, i) => {
+	// reaches still drew shadows cast from 1,000 studs up. The soft cascade
+	// (SOFT_AT) last, from the sharp ones' reach to its own, at SOFT_MAP.
+	const soft = quality.softReach && quality.softReach > quality.reach ? quality.softReach : 0;
+	[...cascadeFars(quality.reach), ...(soft ? [soft] : [])].forEach((far, i) => {
+		const isSoft = i === n;
+		const side = isSoft ? Math.min(SOFT_MAP, mapSize) : mapSize;
 		const mid = (near + far) / 2;
 		const corner = (d: number) => Math.hypot(d * tan * aspect, d * tan, d - mid);
 		const need = Math.max(corner(near), corner(far)) + 1;
 		const radius = need * (1 + CASCADE_SLACK);
 		let centre = camera.eye.map((v, a) => v + ahead[a] * mid);
-		const texel = (2 * radius) / mapSize;
+		const texel = (2 * radius) / side;
 		const cx = dot(centre, x);
 		const cy = dot(centre, y);
 		const sx = Math.round(cx / texel) * texel;
@@ -1552,9 +1579,14 @@ export function cascadeBlock(
 		proj[10] = zeroToOne ? -1 / depth : -2 / depth;
 		proj[14] = zeroToOne ? 0 : -1;
 		proj[15] = 1;
-		block.set(multiply(proj, view), i * 16);
-		block[n * 16 + i] = far;
-		block[n * 16 + 4 + i] = texel;
+		if (isSoft) {
+			block.set(multiply(proj, view), SOFT_AT);
+			block.set([far, texel, SOFT_WIDTH, side / mapSize], SOFT_AT + 16);
+		} else {
+			block.set(multiply(proj, view), i * 16);
+			block[n * 16 + i] = far;
+			block[n * 16 + 4 + i] = texel;
+		}
 		near = far;
 	});
 	// Softness as a width in studs: ShadowSoftness 0.2 blurs an edge over about a third of a stud.
@@ -2241,7 +2273,8 @@ export class CascadeCadence {
 	): { block: Float32Array; due: boolean[] } | null {
 		const n = SUN_CASCADES.length;
 		// The sun, the softness, the cascades' reach or the map's size: all again.
-		const key = `${sun.join(",")}|${Array.from(fresh.subarray(n * 16)).join(",")}`;
+		// Not the soft cascade's matrix, which moves with the camera as theirs do.
+		const key = `${sun.join(",")}|${Array.from(fresh.subarray(n * 16, SOFT_AT)).join(",")}|${fresh[SOFT_AT + 16]},${fresh[SOFT_AT + 18]},${fresh[SOFT_AT + 19]}`;
 		const all = partsMoved || key !== this.key;
 		this.key = key;
 		// No maps (no place, or no sun shadow): the block as it is, when it changed.
@@ -2249,15 +2282,21 @@ export class CascadeCadence {
 			this.drawn = [];
 			return all ? { block: fresh.slice(), due: SUN_CASCADES.map(() => true) } : null;
 		}
-		const due = SUN_CASCADES.map((_, k) => {
+		const due = fits.map((fit, k) => {
 			const drawn = this.drawn[k];
-			return all || !drawn || !cascadeCovers(drawn, fits[k]);
+			return all || !drawn || !cascadeCovers(drawn, fit);
 		});
 		if (!due.some(Boolean)) return null;
 		const block = fresh.slice();
 		due.forEach((drawn, k) => {
 			if (drawn) {
 				this.drawn[k] = fits[k];
+				return;
+			}
+			if (k === n) {
+				// The soft cascade: its matrix and texel as last drawn.
+				block.set(last.subarray(SOFT_AT, SOFT_AT + 16), SOFT_AT);
+				block[SOFT_AT + 17] = last[SOFT_AT + 17];
 				return;
 			}
 			block.set(last.subarray(k * 16, k * 16 + 16), k * 16);

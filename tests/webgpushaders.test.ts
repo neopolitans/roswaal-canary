@@ -1,0 +1,194 @@
+/**
+ * The WebGPU renderer's shaders and pipelines, built for real: Dawn (the
+ * `webgpu` package) stands in for the browser's WebGPU, and a stand-in
+ * canvas for the page's. The view starts as it does in a page, builds every
+ * quality level's pipelines (warmShaders), and draws a place, in f32 and in
+ * f16 where the adapter has it. A shader that does not compile, a pipeline
+ * the device turns down (canary.167's colour target with no output, which
+ * blacked out every frame on an iPad), or a frame that comes out all black
+ * fails here.
+ *
+ * Dawn compiles WGSL with Tint, not Safari's compiler, and runs on this
+ * machine's GPU, not an iPad's: it says the shaders are valid WebGPU, not
+ * how fast they are. Without an adapter (a CI machine with no GPU) the
+ * tests are skipped.
+ */
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { outlinePlace } from "../src/core/rbx/browse.js";
+import type { RbxInstance } from "../src/core/rbx/dom.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import {
+	qualityLevel,
+	TOP_LEVEL,
+	viewQuality,
+} from "../src/extensions/placeEditor/app/viewport/quality.js";
+import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
+import { buildPlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+
+const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
+const WIDTH = 320;
+const HEIGHT = 200;
+
+/** Dawn's GPU objects, held for the module's life: collected, Dawn's binding can crash the process. */
+const held: unknown[] = [];
+
+/** Dawn, where it loads and finds an adapter; null otherwise. */
+async function dawn() {
+	try {
+		const { create, globals } = await import("webgpu");
+		const gpu = create([]);
+		held.push(gpu);
+		const adapter = await gpu.requestAdapter();
+		held.push(adapter);
+		return adapter ? { gpu, globals, f16: adapter.features.has("shader-f16") } : null;
+	} catch {
+		return null;
+	}
+}
+const found = await dawn();
+
+/**
+ * The page's canvas, as much of it as the view uses: its context draws into
+ * a texture kept here, on the device the view configures it with.
+ */
+function standInCanvas() {
+	let texture: GPUTexture | null = null;
+	let device: GPUDevice | null = null;
+	let format: GPUTextureFormat = "bgra8unorm";
+	const canvas = {
+		width: WIDTH,
+		height: HEIGHT,
+		clientWidth: WIDTH,
+		clientHeight: HEIGHT,
+		getContext: () => context,
+	};
+	const context = {
+		canvas,
+		configure(desc: GPUCanvasConfiguration) {
+			device = desc.device;
+			format = desc.format;
+		},
+		unconfigure: () => undefined,
+		getCurrentTexture() {
+			if (!device) throw new Error("not configured");
+			if (!texture || texture.width !== canvas.width || texture.height !== canvas.height) {
+				texture?.destroy();
+				texture = device.createTexture({
+					size: [canvas.width, canvas.height],
+					format,
+					usage:
+						GPUTextureUsage.RENDER_ATTACHMENT |
+						GPUTextureUsage.COPY_SRC |
+						GPUTextureUsage.TEXTURE_BINDING,
+				});
+			}
+			return texture;
+		},
+	};
+	return { canvas, current: () => (device && texture ? { device, texture } : null) };
+}
+
+/** The texture's pixels, read back: its brightest channel over every pixel, and how many are not black. */
+async function brightness(device: GPUDevice, texture: GPUTexture) {
+	const row = Math.ceil((texture.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({
+		size: row * texture.height,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+		texture.width,
+		texture.height,
+	]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(GPUMapMode.READ);
+	const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+	buffer.unmap();
+	buffer.destroy();
+	let lit = 0;
+	for (let y = 0; y < texture.height; y++)
+		for (let x = 0; x < texture.width; x++) {
+			const i = y * row + x * 4;
+			if (bytes[i] + bytes[i + 1] + bytes[i + 2] > 12) lit++;
+		}
+	return lit / (texture.width * texture.height);
+}
+
+function m103() {
+	const doc = readRbx(new Uint8Array(readFileSync(M103)));
+	const { order } = outlinePlace(doc);
+	const index = new Map(order.map((inst, i) => [inst, i]));
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	return { scene: buildPlaceScene(workspace, (i) => index.get(i)), lighting: readLighting(doc) };
+}
+
+describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
+	const kept: Record<string, PropertyDescriptor | undefined> = {};
+	beforeAll(() => {
+		if (!found) return;
+		Object.assign(globalThis, found.globals);
+		// The page's globals the view reads, Dawn's GPU as the browser's.
+		for (const key of ["navigator", "matchMedia", "devicePixelRatio"])
+			kept[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: { gpu: found.gpu, userAgent: "node" },
+		});
+		Object.defineProperty(globalThis, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				addEventListener: () => undefined,
+				removeEventListener: () => undefined,
+			}),
+		});
+		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+	});
+	afterAll(() => {
+		for (const [key, was] of Object.entries(kept)) {
+			if (was) Object.defineProperty(globalThis, key, was);
+			else delete (globalThis as Record<string, unknown>)[key];
+		}
+	});
+
+	for (const half of [false, true])
+		it(`builds every level's pipelines and draws a place, ${half ? "f16" : "f32"}`, async () => {
+			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+			const view = new WebGpuView("off");
+			view.half = half;
+			const { canvas, current } = standInCanvas();
+			const { scene, lighting } = m103();
+			await view.init(canvas as unknown as HTMLCanvasElement, scene);
+			// f16 where asked and the adapter has it: the other test is f32 throughout.
+			expect(view.deviceFacts().half).toBe(half && !!found?.f16);
+			view.resize(WIDTH, HEIGHT);
+			const levels = Array.from({ length: TOP_LEVEL }, (_, i) => qualityLevel(i + 1));
+			const pipelines = await view.warmShaders(levels.map((q) => onThisDevice(q.features)));
+			expect(pipelines).toBeGreaterThan(0);
+			const top = levels[levels.length - 1];
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+			view.setLighting(litFor(lighting, onThisDevice(top.features)));
+			view.setScene(scene);
+			// Spawn's surroundings, from above and to one side.
+			const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+			for (let i = 0; i < 4; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			await view.gone();
+			expect(view.gpuErrors()).toEqual([]);
+			// The view draws into its canvas's texture; a pipeline left invalid voids the frame.
+			const drawn = current();
+			expect(drawn).not.toBeNull();
+			if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+			view.destroy();
+		}, 120_000);
+});

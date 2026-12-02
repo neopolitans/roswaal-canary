@@ -518,18 +518,24 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 // source at half size. Fitted to Studio's screen captures: a Neon logo at
 // Transparency 0.3 (its face 238 of 255) does not bloom; with an additive
 // Beam behind it, so the face is full, it blooms as Neon does.
-@fragment fn fsBright(i: Out) -> @location(0) vec4f {
-	let f = textureSampleLevel(frame, samp, i.uv, 0.0).rgb;
-	let src = textureSampleLevel(tex, samp, i.uv, 0.0).rgb;
+// p.y: whether Neon's source was drawn this frame; where none was (nothing
+// glows in reach), it holds an older frame's, and is not read.
+fn brightAt(uv: vec2f) -> vec3f {
+	let f = textureSampleLevel(frame, samp, uv, 0.0).rgb;
 	let t = pow(f, vec3f(2.2));
 	let m = max(t.r, max(t.g, t.b));
 	// Past the start by its light, not its brightest channel: saturated cyan
 	// or red is not as bright as white, and blooms little or not at all.
 	let y = dot(t, vec3f(0.2126, 0.7152, 0.0722));
 	let over = max(y - p.x, 0.0) / max(1.0 - p.x, 1e-3);
-	let lit = pow(over, p.z) * p.w * (1.0 - smoothstep(0.02, 0.1, max(src.r, max(src.g, src.b))));
-	return vec4f(t / max(m, 1e-4) * lit, 0.0);
+	var lit = pow(over, p.z) * p.w;
+	if (p.y > 0.5) {
+		let src = textureSampleLevel(tex, samp, uv, 0.0).rgb;
+		lit = lit * (1.0 - smoothstep(0.02, 0.1, max(src.r, max(src.g, src.b))));
+	}
+	return t / max(m, 1e-4) * lit;
 }
+@fragment fn fsBright(i: Out) -> @location(0) vec4f { return vec4f(brightAt(i.uv), 0.0); }
 // A Gaussian \`p.w\` texels wide along \`p.xy\`, one texel, out to three times
 // that, at every texel: a fetch between two texels weighs both, so each pair
 // costs one. Taps further apart than a texel left ripples round a thin source.
@@ -5661,7 +5667,12 @@ fn at(c: vec2i) -> u32 {
 				q.writeBuffer(
 					this.postParams[7],
 					0,
-					new Float32Array([bloomStart(b?.threshold ?? 2), 0, BLOOM_STEEP, BLOOM_STRENGTH]),
+					new Float32Array([
+						bloomStart(b?.threshold ?? 2),
+						sourced ? 1 : 0,
+						BLOOM_STEEP,
+						BLOOM_STRENGTH,
+					]),
 				);
 				this.blurGlow(encoder, bloom);
 			}

@@ -9,12 +9,14 @@ import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
 import {
+	colourWordAt,
 	EFFECT_VERTEX,
 	EffectsSim,
 	emitPoint,
 	FALLBACK_BAND,
 	FALLBACK_DOT,
 	FALLBACK_WHITE,
+	flatColours,
 	flipbookFrame,
 	keyIndex,
 	PARTICLE_INSTANCE,
@@ -646,5 +648,25 @@ describe("particles' drawing order", () => {
 		expect(order).toEqual([2, 0, 3, 5, 4, 1]);
 		expect(keyIndex(sortKey(-123456.789, 2 ** 21 - 1))).toBe(2 ** 21 - 1);
 		expect(keyIndex(sortKey(Number.NaN, 7))).toBe(7);
+	});
+});
+
+describe("a particle's colour word", () => {
+	it("is packColour(colourAt(...)) to the bit, from the flat keypoints", () => {
+		const random = seeded(7);
+		for (let trial = 0; trial < 200; trial++) {
+			const n = Math.floor(random() * 6);
+			const times = Array.from({ length: n }, () => random()).sort((a, b) => a - b);
+			// Two keypoints at the same time now and then, as a sequence may hold.
+			if (n > 2 && trial % 5 === 0) times[1] = times[0];
+			const keys = times.map((t) => [t, random(), random() * 1.2 - 0.1, random(), 0]) as Parameters<
+				typeof colourAt
+			>[0];
+			const flat = flatColours(keys);
+			for (const t of [0, 1, random(), random(), random(), ...times]) {
+				const alpha = random();
+				expect(colourWordAt(flat, t, alpha)).toBe(packColour(colourAt(keys, t), alpha));
+			}
+		}
 	});
 });

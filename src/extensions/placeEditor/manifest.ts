@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.107.0",
+	version: "0.107.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.107.1",
+			roswaal: "1.1.0-canary.203",
+			date: "2026-12-02",
+			text: "A particle's colour word is worked out from its emitter's Color keypoints held flat (flatColours, colourWordAt), the same word as packColour(colourAt(...)): about a sixth less time laying particles out. WebGPU's bloom bright-pass reads Neon's source only where it was drawn this frame (p.y): with nothing glowing in reach it held an older frame's, which kept bloom off where Neon had been.",
+		},
 		{
 			version: "0.107.0",
 			roswaal: "1.1.0-canary.202",

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.203",
+		date: "2026-12-02",
+		headline: "Particles take less of the processor each frame.",
+		changed: ["Particles' colours are worked out faster each frame. The picture is unchanged."],
+		fixed: [
+			"With Bloom on and no Neon near the camera, parts of the view where Neon had been no longer miss their bloom.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.202",
 		date: "2026-12-02",
 		headline: "Soft shadows at Levels 10 to 16 in WebGL2 too.",

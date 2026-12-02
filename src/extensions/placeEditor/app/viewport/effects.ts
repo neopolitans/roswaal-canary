@@ -363,6 +363,8 @@ interface Emitter {
 	/** Where it is, and how far round that its particles go. */
 	centre: number[];
 	radius: number;
+	/** Its Color's keypoints flat, time and red, green, blue: see colourWordAt. */
+	colours: Float64Array;
 }
 
 /**
@@ -402,6 +404,7 @@ export class EffectsSim {
 				awake: false,
 				centre: def.frame.position,
 				radius: half + Math.min(travel, EMITTER_REACH) + grow,
+				colours: flatColours(def.color),
 			});
 		}
 	}
@@ -696,7 +699,6 @@ export class EffectsSim {
 		const w = this.instanceWords;
 		const fb = def.flipbook;
 		const frames = fb.layout > 0 ? fb.columns * fb.rows : 1;
-		const colour = this.colour;
 		let made = 0;
 		for (const key of sorted) {
 			const i = keyIndex(key);
@@ -748,7 +750,6 @@ export class EffectsSim {
 				u0 = (f % fb.columns) * du;
 				v0 = Math.floor(f / fb.columns) * dv;
 			}
-			colourAt(def.color, t, colour);
 			// Its two axes, by Orientation, and its turn are the shader's: see particleCorner.
 			const b = (at + made) * PARTICLE_INSTANCE;
 			v[b] = px;
@@ -765,7 +766,7 @@ export class EffectsSim {
 			v[b + 11] = v0;
 			v[b + 12] = du;
 			v[b + 13] = dv;
-			w[b + 14] = packColour(colour, alpha);
+			w[b + 14] = colourWordAt(em.colours, t, alpha);
 			v[b + 15] = def.lightEmission;
 			v[b + 16] = def.lightInfluence;
 			v[b + 17] = def.brightness;
@@ -906,6 +907,42 @@ export function flipbookFrame(
 		f = Math.floor(((h ^ (h >>> 16)) / 4294967296) * frames);
 	} else f = Math.floor(run) % frames;
 	return Math.max(0, Math.min(frames - 1, f));
+}
+
+/** A ColorSequence's keypoints flat, four numbers each: its time, red, green and blue. */
+export function flatColours(keys: SceneEmitter["color"]): Float64Array {
+	const out = new Float64Array(keys.length * 4);
+	keys.forEach((k, i) => out.set([k[0], k[1], k[2], k[3]], i * 4));
+	return out;
+}
+
+/**
+ * packColour(colourAt(keys, t), alpha), the very same word, from flatColours'
+ * keys: for each particle each frame, where colourAt's arrays of keypoints
+ * were about a third of laying particles out (an 8,000-particle place, 2 Dec
+ * 2026).
+ */
+export function colourWordAt(keys: Float64Array, t: number, alpha: number): number {
+	const n = keys.length / 4;
+	if (n === 0) return (255 | (255 << 8) | (255 << 16) | (byte(alpha) << 24)) >>> 0;
+	let a = (n - 1) * 4;
+	let b = a;
+	let k = 0;
+	if (t <= keys[0]) a = b = 0;
+	else
+		for (let i = 1; i < n; i++) {
+			if (t <= keys[i * 4]) {
+				a = (i - 1) * 4;
+				b = i * 4;
+				const span = keys[b] - keys[a];
+				k = span > 0 ? (t - keys[a]) / span : 1;
+				break;
+			}
+		}
+	const r = keys[a + 1] + (keys[b + 1] - keys[a + 1]) * k;
+	const g = keys[a + 2] + (keys[b + 2] - keys[a + 2]) * k;
+	const bl = keys[a + 3] + (keys[b + 3] - keys[a + 3]) * k;
+	return (byte(r) | (byte(g) << 8) | (byte(bl) << 16) | (byte(alpha) << 24)) >>> 0;
 }
 
 /** Red, green and blue from 0 to 1 and an alpha, as one RGBA8 word. */

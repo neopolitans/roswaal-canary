@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.8",
+	version: "0.104.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.104.0",
+			roswaal: "1.1.0-canary.196",
+			date: "2026-12-02",
+			text: "A still frame drawn for moving particles alone, from the same view-projection and depth path with no setter since that could change it (glowHeld), keeps the glow's full-size source as the last frame drew it: no source pass, split or depth copy, only its downsample, the blur and the composite. Profiles add a \"Glow source held\" row (holdGlowAlways) and count the source's draws (Redrawn.glowSources).",
+		},
 		{
 			version: "0.103.8",
 			roswaal: "1.1.0-canary.195",

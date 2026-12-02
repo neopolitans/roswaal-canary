@@ -420,6 +420,12 @@ function writeNearHalf(q: GPUQueue, buffer: GPUBuffer, block: Float32Array): voi
 	q.writeBuffer(buffer, (16 * SKY_LAYERS + 4) * 4, block, 16 * SKY_LAYERS + 4, 8);
 }
 
+/** Whether two matrices are the same, element for element. */
+function sameMatrix(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+	for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
 /** The world's origin, for what needs a point and no particular one. */
 const ORIGIN: readonly number[] = [0, 0, 0];
 /**
@@ -2496,6 +2502,7 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	private depthPath: "auto" | "full" | "lean" = "auto";
 	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
+		this.glowHeld = false;
 		this.depthPath = path;
 		this.stillDepthPath = still;
 	}
@@ -2544,6 +2551,12 @@ export class WebGpuView implements ViewRenderer {
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
+	/** The glow's full-size source holds what it was last drawn from: see `held` in draw. */
+	private glowHeld = false;
+	private glowHeldVp = new Float32Array(16);
+	private glowHeldLean = false;
+	/** For the Profiler's row: the source held on every frame that allows it, still or not. */
+	holdGlowAlways = false;
 
 	/** The glow's half-size source cleared, for Bloom alone to be added to: nothing in reach glows. */
 	private clearGlowSource(encoder: GPUCommandEncoder): void {
@@ -2606,12 +2619,14 @@ export class WebGpuView implements ViewRenderer {
 	private postOn = true;
 
 	setPostEffects(on: boolean): void {
+		this.glowHeld = false;
 		this.postOn = on;
 	}
 
 	/** The quality level's render distance and sun shadows. */
 	private quality: ViewQuality = FULL_QUALITY;
 	setQuality(quality: ViewQuality): void {
+		this.glowHeld = false;
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
@@ -2692,6 +2707,7 @@ export class WebGpuView implements ViewRenderer {
 	private wire!: GPURenderPipeline;
 
 	setRender(render: RenderSettings): void {
+		this.glowHeld = false;
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
 		// What the near maps and the lighting cells hold changed: draw them again.
 		const held = (r: RenderSettings) =>
@@ -3046,6 +3062,7 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	setGlassHides(on: boolean): void {
+		this.glowHeld = false;
 		if (on === this.glassHides) return;
 		this.glassHides = on;
 		if (this.scene) this.setScene(this.scene);
@@ -3980,6 +3997,7 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	setLighting(lighting: LightingParams): void {
+		this.glowHeld = false;
 		this.lighting = lighting;
 		this.reflStale();
 		this.applyLightGrid();
@@ -4016,6 +4034,7 @@ export class WebGpuView implements ViewRenderer {
 	private handleBuffers: (GPUBuffer | undefined)[] = [];
 
 	setScene(scene: PlaceScene, moving = false): void {
+		this.glowHeld = false;
 		for (const d of [
 			...this.draws,
 			...this.clear,
@@ -4645,6 +4664,7 @@ fn at(c: vec2i) -> u32 {
 
 	/** The glow's targets, half the view's size, and what reads them. */
 	private sizeGlow(): void {
+		this.glowHeld = false;
 		// A quarter of the view where it is drawn at more pixels than the screen has points.
 		const share = this.quality.glowCoarse ? 4 : 2;
 		const w = Math.max(1, Math.round(this.width / share));
@@ -4717,6 +4737,7 @@ fn at(c: vec2i) -> u32 {
 	 * before the frame is; then averaged down to half and blurred both ways.
 	 */
 	private drawGlow(encoder: GPUCommandEncoder): void {
+		this.redrawn.glowSources++;
 		const glow = this.glow;
 		if (!glow || !this.glowFull || !this.glowDepth) return;
 		const down = this.glowDepthGroup();
@@ -4775,6 +4796,7 @@ fn at(c: vec2i) -> u32 {
 	private drawGlowFirst(encoder: GPUCommandEncoder): void {
 		const glow = this.glow;
 		if (!glow || !this.glowFull || !this.depth || !this.glowOnDepth) return;
+		this.redrawn.glowSources++;
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
 			colorAttachments: [
@@ -4960,6 +4982,7 @@ fn at(c: vec2i) -> u32 {
 	private lookStep = 0;
 
 	setTextureDetail(step: number): void {
+		this.glowHeld = false;
 		if (step === this.lookStep) return;
 		this.lookStep = step;
 		this.onRedraw?.();
@@ -5213,6 +5236,18 @@ fn at(c: vec2i) -> u32 {
 		// whose BloomEffect was on with no Neon in reach drew the source, split
 		// its pass and copied its depth to make black (glow review item 3).
 		const sourced = this.glowing && show.glow && this.glowWithin(camera.eye);
+		// The source as the last frame drew it, where nothing it is drawn from
+		// has changed: a frame drawn for moving particles alone (still), from
+		// the same view-projection, on the same depth path, with no setter
+		// since that could change it (glowHeld). At rest, with particles alive,
+		// every frame drew it again the same (glow review item 1).
+		const held =
+			sourced &&
+			(still || this.holdGlowAlways) &&
+			this.glowHeld &&
+			this.glowHeldLean === lean &&
+			!!this.frameVp &&
+			sameMatrix(this.frameVp, this.glowHeldVp);
 		const glowing = (sourced || bloom) && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
 		// The place is drawn into its own texture first when anything is added
@@ -5253,6 +5288,7 @@ fn at(c: vec2i) -> u32 {
 		const glowFirst =
 			glowing &&
 			sourced &&
+			!held &&
 			!lean &&
 			this.samples === 1 &&
 			!!this.glowOnDepth &&
@@ -5288,8 +5324,17 @@ fn at(c: vec2i) -> u32 {
 		// it. So with either to draw, the place's pass ends once the solid parts
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).
 		const images = show.images && !heat;
+		if (sourced && !held && this.frameVp) {
+			this.glowHeldVp.set(this.frameVp);
+			this.glowHeldLean = lean;
+			this.glowHeld = glowing;
+		} else if (!sourced) this.glowHeld = false;
 		const glowSplit =
-			glowing && sourced && !glowFirst && (images || (show.seeThrough && this.glass.length > 0));
+			glowing &&
+			sourced &&
+			!held &&
+			!glowFirst &&
+			(images || (show.seeThrough && this.glass.length > 0));
 		let pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
@@ -5314,7 +5359,7 @@ fn at(c: vec2i) -> u32 {
 				// Kept for the glow's source too, which is drawn against it after:
 				// not where it was drawn first (glowFirst), which stored a depth
 				// nothing read (glow review item 2).
-				depthStoreOp: depthAfter || (sourced && !glowFirst) ? "store" : "discard",
+				depthStoreOp: depthAfter || (sourced && !held && !glowFirst) ? "store" : "discard",
 			},
 		});
 		pass.setBindGroup(0, this.bind);
@@ -5418,6 +5463,8 @@ fn at(c: vec2i) -> u32 {
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.
 				if (!sourced) this.clearGlowSource(encoder);
+				// Held: its full-size source as it was, made small again for the blur.
+				else if (held) this.glowSteps(encoder, [[this.down, 0, this.glow!.a, false]]);
 				else if (!glowSplit && !glowFirst) this.drawGlow(encoder);
 				encoder = this.cut(encoder, "glowSources");
 				const b = this.lighting?.post.bloom;
@@ -6157,6 +6204,7 @@ fn at(c: vec2i) -> u32 {
 
 	/** The scene's Decals and Textures, as triangles grouped by image. */
 	private setImages(scene: PlaceScene): void {
+		this.glowHeld = false;
 		this.imageVertices?.destroy();
 		this.imageVertices = null;
 		const { vertices, quads } = imageQuads(scene.images ?? []);
@@ -6171,6 +6219,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	setImage(asset: string, image: ImageBitmap): void {
+		this.glowHeld = false;
 		if (this.imageGroups.has(asset)) return;
 		const levels = Math.floor(Math.log2(Math.max(image.width, image.height, 1))) + 1;
 		const texture = this.device.createTexture({
@@ -7646,6 +7695,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		lightGrid: 0,
 		skyCells: 0,
 		coarseCells: 0,
+		glowSources: 0,
 	};
 
 	redraws(): Redrawn {
@@ -9338,6 +9388,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	}
 
 	setLook(layer: number, levels: readonly (HTMLCanvasElement | ImageBitmap)[]): void {
+		this.glowHeld = false;
 		const slot = this.lookSlots.get(layer);
 		// Not one the place said it uses: no room kept for it.
 		if (slot === undefined) return;

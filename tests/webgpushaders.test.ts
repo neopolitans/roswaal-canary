@@ -204,6 +204,90 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		}, 120_000);
 
 	/**
+	 * Still frames drawn for moving particles alone keep the glow's source as
+	 * the last frame drew it (glow review item 1): the same picture, the source
+	 * not drawn again; a setter, or a frame that is not still, draws it again.
+	 */
+	it("holds the glow's source on still frames, and draws it again after a change", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		// A Neon part beside the camera's view: something to glow.
+		const neon = { ...scene, kinds: { ...scene.kinds } };
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const kind = (Object.keys(scene.kinds) as (keyof typeof scene.kinds)[]).find(
+			(k) => scene.kinds[k].count > 0,
+		);
+		expect(kind).toBeDefined();
+		if (kind) {
+			const data = scene.kinds[kind].data.slice();
+			new Uint32Array(data.buffer)[14] =
+				(new Uint32Array(data.buffer)[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+			neon.kinds[kind] = { data, count: scene.kinds[kind].count };
+		}
+		await view.init(canvas as unknown as HTMLCanvasElement, neon);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		view.setScene(neon);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const frames = async (n: number, still: boolean) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(camera, still);
+				await view.settled();
+			}
+		};
+		const building = (view as unknown as { building: Set<string> }).building;
+		for (let i = 0; i < 200 && building.size > 0; i++) {
+			await frames(1, false);
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		await frames(30, false);
+		const pixels = async () => {
+			const drawn = current();
+			if (!drawn) return new Uint8Array(0);
+			const { texture, device } = drawn;
+			const row = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: row * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			return out;
+		};
+		const fresh = await pixels();
+		const before = view.redraws().glowSources ?? 0;
+		await frames(4, true);
+		// Held: not drawn again, and the frame the same.
+		expect((view.redraws().glowSources ?? 0) - before).toBe(0);
+		const held = await pixels();
+		let differ = 0;
+		for (let i = 0; i < fresh.length; i++) if (Math.abs(fresh[i] - held[i]) > 2) differ++;
+		expect(differ).toBe(0);
+		// A setter, then a still frame: drawn again.
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		await frames(1, true);
+		expect((view.redraws().glowSources ?? 0) - before).toBe(1);
+		// A frame that is not still: drawn again too.
+		await frames(1, false);
+		expect((view.redraws().glowSources ?? 0) - before).toBe(2);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
 	 * glow's source left out and cleared, Bloom alone added (glow review item 3).
 	 */

@@ -179,6 +179,11 @@ export interface ViewRenderer {
 	 * for frames whose eye has not moved, `path`'s unless given.
 	 */
 	setDepthPath?(path: "auto" | "full" | "lean", still?: "auto" | "full" | "lean"): void;
+	/**
+	 * The glow's source held on every frame that allows it, still or not: the
+	 * Profiler's "Glow source held" row (WebGPU; see WebGpuView's `held`).
+	 */
+	holdGlowAlways?: boolean;
 	leanDepth?(): boolean;
 	/**
 	 * WebGL2's depth, as a benchmark and a profile say it: reversed where the
@@ -1061,6 +1066,8 @@ export interface Redrawn {
 	probeFaces: number;
 	nearMaps: number;
 	farMaps?: number;
+	/** The glow's source drawn: see WebGpuView's `held`. */
+	glowSources?: number;
 	sunMaps: number;
 	lightGrid?: number;
 	skyCells?: number;

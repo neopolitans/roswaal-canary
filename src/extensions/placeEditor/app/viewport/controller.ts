@@ -4087,6 +4087,17 @@ export class ViewportController {
 			this.setRender(render);
 			// The depth path: the parts' depth first, then shaded once; or shaded
 			// and depth-tested in one draw, as a tile-based GPU wants.
+			// The glow's source held, as a still frame at rest holds it.
+			let glowHeld: Timed | undefined;
+			if ("holdGlowAlways" in view) {
+				phase("Glow source held");
+				view.holdGlowAlways = true;
+				try {
+					glowHeld = await this.timeWaited("Glow source held", 30);
+				} finally {
+					view.holdGlowAlways = false;
+				}
+			}
 			const depthPath: Timed[] = [];
 			if (view.setDepthPath) {
 				for (const [path, label] of [
@@ -4227,6 +4238,7 @@ export class ViewportController {
 				asSet,
 				resolution,
 				depthPath,
+				...(glowHeld ? { glowHeld } : {}),
 				precision,
 				moving,
 				antialias,

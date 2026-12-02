@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.196",
+		date: "2026-12-02",
+		headline: "Neon's glow is drawn once while the camera rests.",
+		changed: [
+			"With the camera still and only particles or beams moving, Neon's glow is kept from the frame before rather than drawn again. The picture is unchanged.",
+		],
+		added: ["Profiles time one frame with the glow kept, as at rest, beside the frame as set."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.195",
 		date: "2026-12-02",
 		headline: "Neon's glow costs nothing where no Neon is near.",

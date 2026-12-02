@@ -519,6 +519,12 @@ export interface ProfileResult {
 	antialias: Timed[];
 	/** One frame with each depth path, where the renderer has two: full, and lean. */
 	depthPath: Timed[];
+	/**
+	 * One frame with the glow's source held as a still frame drawn for moving
+	 * particles holds it, where the renderer does (WebGPU): what a still view
+	 * costs at rest. Against "As set", what holding saves.
+	 */
+	glowHeld?: Timed;
 	/** One frame with WebGPU's shader in half precision, and in full, where the device has half. */
 	precision: Timed[];
 	/** The camera moved each way the controls move it, from where it was: see MovingRow. */
@@ -696,6 +702,10 @@ export function profileReport(result: ProfileResult): string {
 	lines.push(
 		`One frame, waited for: ${msText(result.frame.median)}, slow frames ${msText(result.frame.p95)}`,
 	);
+	if (result.glowHeld)
+		lines.push(
+			`One frame, the glow's source held as at rest: ${msText(result.glowHeld.median)}${result.glowHeld.gpuMs !== undefined ? `, GPU ${msText(result.glowHeld.gpuMs)}` : ""}`,
+		);
 	const means = result.frame.means;
 	if (means && means.gpu !== undefined && means.cpu !== undefined)
 		lines.push(

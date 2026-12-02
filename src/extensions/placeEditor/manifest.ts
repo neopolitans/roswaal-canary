@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.101.3",
+	version: "0.101.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.101.4",
+			roswaal: "1.1.0-canary.185",
+			date: "2026-12-02",
+			text: "With occlusion culling on and the camera still, the full depth path's first pass is drawGlowFirst's, the glow's source drawn in it, and occlusion's image reduced from its depth (reduceFar), in drawFar's place: the still frame no longer draws the depth alone and splits the place's pass to copy it for the glow. Occlusion culling is off by default on Apple's GPUs.",
+		},
 		{
 			version: "0.101.3",
 			roswaal: "1.1.0-canary.184",

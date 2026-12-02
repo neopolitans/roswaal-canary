@@ -5138,11 +5138,31 @@ fn at(c: vec2i) -> u32 {
 		// The lean path's small depth is for occlusion alone: none while nothing
 		// is tested against it or the eye moves. The full path's is the main
 		// pass's depth as well, and is drawn; only its image is left unmade.
+		// On the full depth path, one sample a pixel: the depth drawn first in a
+		// pass of its own with the glow (drawGlowFirst), and no split. With
+		// occlusion's image to make, a camera at rest, that pass is the one it
+		// is made from, in drawFar's place: it was left out there, and a still
+		// frame, the one profiles time, drew the depth alone, then the place's
+		// pass split before the images and Glass to copy it for the glow.
+		const glowFirst =
+			glowing &&
+			!lean &&
+			this.samples === 1 &&
+			!!this.glowOnDepth &&
+			mode !== "overdraw" &&
+			mode !== "density";
+		if (glowFirst) {
+			this.drawGlowFirst(encoder);
+			encoder = this.cut(encoder, "glowSources");
+		}
 		const readBack =
 			passes.occlusion &&
 			(lean
 				? this.occludable && !this.eyeMoving && this.drawFarSmall(encoder)
-				: early && this.drawFar(encoder));
+				: early &&
+					(glowFirst
+						? this.reduceFar(encoder, this.depth!, this.width, this.height, this.samples)
+						: this.drawFar(encoder)));
 		if (passes.occlusion) encoder = this.cut(encoder, "occlusion");
 		// What reads the place's depth once its pass ends: a Highlight with
 		// DepthMode Occluded; and past the glow, beams and particles at half
@@ -5161,20 +5181,6 @@ fn at(c: vec2i) -> u32 {
 		// it. So with either to draw, the place's pass ends once the solid parts
 		// are in and is taken up again, its samples kept between (see glowBeforeCovers).
 		const images = show.images && !heat;
-		// On the full depth path, one sample a pixel: the depth drawn first in a
-		// pass of its own with the glow (drawGlowFirst), and no split.
-		const glowFirst =
-			glowing &&
-			!lean &&
-			!load &&
-			this.samples === 1 &&
-			!!this.glowOnDepth &&
-			mode !== "overdraw" &&
-			mode !== "density";
-		if (glowFirst) {
-			this.drawGlowFirst(encoder);
-			encoder = this.cut(encoder, "glowSources");
-		}
 		const glowSplit =
 			glowing && !glowFirst && (images || (show.seeThrough && this.glass.length > 0));
 		let pass = encoder.beginRenderPass({

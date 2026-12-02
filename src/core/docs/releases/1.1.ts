@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.185",
+		date: "2026-12-02",
+		headline: "Neon glow costs less with Occlusion culling on and the camera still.",
+		changed: [
+			"With **Occlusion culling** on, a still camera draws Neon's glow alongside the parts' depth instead of in passes of its own. The picture is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.184",
 		date: "2026-12-02",
 		headline: "Profiles no longer count extra frames while the camera moves.",

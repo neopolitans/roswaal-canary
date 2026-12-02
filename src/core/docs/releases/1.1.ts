@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.201",
+		date: "2026-12-02",
+		headline: "Thin Neon glows steadily as the camera moves.",
+		fixed: [
+			"With Bloom resolution at Quarter, as Automatic picks at Native on high-density screens, thin Neon's glow no longer flickers on and off as the camera moves.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.200",
 		date: "2026-12-02",
 		headline: "Soft shadows past the sharp ones at Levels 10 to 16.",

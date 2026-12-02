@@ -298,6 +298,101 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * Glow at a quarter of the view (glowCoarse, as at an iPad's Native): a
+	 * thin Neon bar moved down a pixel at a time across two of the source's
+	 * 4 by 4 blocks glows the same at each step (glow review item 6). One
+	 * sample a block weighed only its middle four texels, so the bar's glow
+	 * came and went as it crossed them.
+	 */
+	it("glows a thin Neon bar the same wherever it falls, at a quarter size", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(row.buffer);
+		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+		// Bright cyan, opaque.
+		words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const fovY = (70 * Math.PI) / 180;
+		const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
+		// A pixel of the view, in studs, where the bar is.
+		const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
+		const barAt = (y: number) => {
+			const data = row.slice();
+			data.set([20, 0, 0, 0, 0.4 * pixel, 0, 0, 0, 0.4], 0);
+			data.set([0, y, 0], 9);
+			return {
+				...scene,
+				kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
+				translucent: empty(scene.translucent),
+			};
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, barAt(0));
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		// Two of the view's pixels a screen point: the glow at a quarter.
+		view.setQuality(viewQuality(top, 2));
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const total = async () => {
+			const drawn = current();
+			if (!drawn) return 0;
+			const { texture, device } = drawn;
+			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: bytes * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			let sum = 0;
+			for (let y = 0; y < texture.height; y++)
+				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
+			return sum;
+		};
+		const glowAt = async (y: number) => {
+			const sums: number[] = [];
+			for (const glow of [true, false]) {
+				view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(top.features), neonGlow: glow },
+				});
+				view.setScene(barAt(y));
+				for (let i = 0; i < 3; i++) {
+					view.draw(camera);
+					await view.settled();
+				}
+				await view.pipelinesReady();
+				view.draw(camera);
+				await view.settled();
+				sums.push(await total());
+			}
+			return sums[0] - sums[1];
+		};
+		const glows: number[] = [];
+		for (let k = 0; k < 8; k++) glows.push(await glowAt(k * pixel));
+		const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
+		expect(mean).toBeGreaterThan(0);
+		expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.2);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
 	 * glow's source left out and cleared, Bloom alone added (glow review item 3).
 	 */

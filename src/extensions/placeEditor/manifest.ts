@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.106.0",
+	version: "0.106.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.106.1",
+			roswaal: "1.1.0-canary.201",
+			date: "2026-12-02",
+			text: "The glow's source averaged down to a quarter of the view (glowCoarse) takes four samples a pixel, one in each corner of the sixteen texels, in fsDown and WebGL2's FS_DOWN; one sample weighed only the middle four, so a thin Neon line's glow came and went as it crossed them.",
+		},
 		{
 			version: "0.106.0",
 			roswaal: "1.1.0-canary.200",

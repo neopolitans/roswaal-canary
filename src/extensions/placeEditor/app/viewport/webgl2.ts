@@ -1591,7 +1591,14 @@ void main() { o = textureLod(layer, uv, 0.0); }`;
 const FS_DOWN = `#version 300 es
 precision highp float;
 in vec2 uv; uniform sampler2D tex; out vec4 o;
-void main() { o = textureLod(tex, uv, 0.0); }`;
+void main() {
+	vec2 size = vec2(textureSize(tex, 0));
+	vec2 t = 1.0 / size;
+	// Down to a quarter, four samples, one in each corner of the sixteen texels.
+	if (abs(dFdx(uv.x)) * size.x < 3.0) { o = textureLod(tex, uv, 0.0); return; }
+	o = 0.25 * (textureLod(tex, uv + vec2(-t.x, -t.y), 0.0) + textureLod(tex, uv + vec2(t.x, -t.y), 0.0)
+		+ textureLod(tex, uv + vec2(-t.x, t.y), 0.0) + textureLod(tex, uv + t, 0.0));
+}`;
 // The frame with the glow added in linear light, as WebGpuView's fsComposite.
 const FS_COMPOSITE = `#version 300 es
 precision highp float;

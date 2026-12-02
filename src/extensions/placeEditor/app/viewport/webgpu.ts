@@ -495,10 +495,21 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 	return o;
 }
 // The glow's source, drawn at the view's size, averaged down to half: one
-// sample between four texels weighs them evenly. Its alpha is how much of
-// each pixel a Decal or Texture covers, carried along for the composite.
+// sample between four texels weighs them evenly. Down to a quarter
+// (glowCoarse), four such samples, one in each corner of the sixteen: one
+// alone weighed the middle four and none of the rest, so a thin Neon line
+// glowed or went dark as it crossed the blocks (glow review item 6). Its
+// alpha is how much of each pixel a Decal or Texture covers, carried along
+// for the composite.
 @fragment fn fsDown(i: Out) -> @location(0) vec4f {
-	return textureSampleLevel(tex, samp, i.uv, 0.0);
+	let size = vec2f(textureDimensions(tex));
+	let texel = 1.0 / size;
+	// The source's texels across one of these pixels.
+	if (abs(dpdx(i.uv.x)) * size.x < 3.0) { return textureSampleLevel(tex, samp, i.uv, 0.0); }
+	return 0.25 * (textureSampleLevel(tex, samp, i.uv + vec2f(-texel.x, -texel.y), 0.0)
+		+ textureSampleLevel(tex, samp, i.uv + vec2f(texel.x, -texel.y), 0.0)
+		+ textureSampleLevel(tex, samp, i.uv + vec2f(-texel.x, texel.y), 0.0)
+		+ textureSampleLevel(tex, samp, i.uv + texel, 0.0));
 }
 // A BloomEffect's bloom of the whole picture: where the finished frame's
 // brightest channel nears full, past p.x, and Neon is not glowing there

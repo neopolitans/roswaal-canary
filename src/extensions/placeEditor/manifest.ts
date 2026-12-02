@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.107.1",
+	version: "0.108.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.108.0",
+			roswaal: "1.1.0-canary.204",
+			date: "2026-12-02",
+			text: "Particles' Size, Transparency, Squash, Color, ZOffset and flipbook frame are worked out in the vertex shader (vsParticle, VS_PARTICLE) from an emitter table made once a scene (emitterTable: a head of four vec4s an emitter, then its keypoints), in a storage buffer (WebGPU) or an RGBA32F texture on unit 27 (WebGL2). An instance is the particle as simulated, 16 words (PARTICLE_INSTANCE, was 20), with its emitter row and slot (PARTICLE_IDS); one wholly see-through or of no size at its age is drawn at a point. EffectsSim skips an emitter see-through or sizeless all its life. Laying particles out took a third of the time it did. flatColours and colourWordAt (0.107.1) are gone.",
+		},
 		{
 			version: "0.107.1",
 			roswaal: "1.1.0-canary.203",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.204",
+		date: "2026-12-02",
+		headline: "Particles are worked out on the GPU.",
+		changed: [
+			"Each particle's size, transparency, squash, colour and flipbook frame are worked out on the GPU instead of the processor, so particles take about a third less processor time each frame. The picture is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.203",
 		date: "2026-12-02",
 		headline: "Particles take less of the processor each frame.",

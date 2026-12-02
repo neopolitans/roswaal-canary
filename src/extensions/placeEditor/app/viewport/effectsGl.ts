@@ -12,6 +12,7 @@ import {
 	type EffectFrame,
 	type EffectShow,
 	EffectsSim,
+	EMITTER_HEAD,
 	effectBlock,
 	FALLBACK_BAND,
 	FALLBACK_DOT,
@@ -44,20 +45,116 @@ void main() {
 #endif
 }`;
 
-/** A particle's quad, built from its instance: see effects.ts's particleCorner, the same arithmetic. */
+/** The emitter table's texture: its width, and the texture unit it is read from. */
+const TABLE_WIDTH = 1024;
+const TABLE_UNIT = 27;
+
+/**
+ * A particle's quad, built from its instance and its emitter's row of the
+ * table, as WebGpuView's vsParticle: see effects.ts's particleShape and
+ * particleCorner, the same arithmetic.
+ */
 const VS_PARTICLE = `#version 300 es
 precision highp float;
-layout(location = 0) in vec4 centre; layout(location = 1) in vec4 motion; layout(location = 2) in vec2 squash;
-layout(location = 3) in vec4 rect; layout(location = 4) in vec4 colour; layout(location = 5) in vec4 look;
+precision highp int;
+layout(location = 0) in vec4 placed; layout(location = 1) in vec4 motion; layout(location = 2) in vec4 picks;
+layout(location = 3) in float start; layout(location = 4) in uvec2 ids;
 uniform vec4 FX[${EFFECT_BLOCK / 4}];
+uniform highp sampler2D fxTable;
 out vec3 vWorld; out vec2 vUv; out vec4 vColour; out vec3 vLook;
 #ifdef LOG_DEPTH
 out float vDepthW;
 #endif
 const vec2 CORNERS[6] = vec2[6](vec2(-1.0, 1.0), vec2(1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0));
+vec4 row(uint i) { return texelFetch(fxTable, ivec2(int(i % ${TABLE_WIDTH}u), int(i / ${TABLE_WIDTH}u)), 0); }
+float seqAt(uint at, uint n, float t, float spread) {
+	if (n == 0u) return 0.0;
+	vec4 first = row(at);
+	if (t <= first.x || n == 1u) return first.y + first.z * spread;
+	for (uint i = 1u; i < n; i++) {
+		vec4 b = row(at + i);
+		if (t <= b.x) {
+			vec4 a = row(at + i - 1u);
+			float span = b.x - a.x;
+			float k = span > 0.0 ? (t - a.x) / span : 1.0;
+			float va = a.y + a.z * spread;
+			return va + (b.y + b.z * spread - va) * k;
+		}
+	}
+	vec4 last = row(at + n - 1u);
+	return last.y + last.z * spread;
+}
+vec3 colourSeq(uint at, uint n, float t) {
+	if (n == 0u) return vec3(1.0);
+	if (t <= row(at).x) return row(at).yzw;
+	for (uint i = 1u; i < n; i++) {
+		vec4 b = row(at + i);
+		if (t <= b.x) {
+			vec4 a = row(at + i - 1u);
+			float span = b.x - a.x;
+			return mix(a.yzw, b.yzw, span > 0.0 ? (t - a.x) / span : 1.0);
+		}
+	}
+	return row(at + n - 1u).yzw;
+}
+float flipFrame(float mode, float frames, float t, float run, uint slot) {
+	float f;
+	if (mode > 0.5 && mode < 1.5) f = floor(t * frames);
+	else if (mode > 1.5 && mode < 2.5) {
+		float cycle = max(1.0, frames * 2.0 - 2.0);
+		float r = floor(run);
+		float k = r - cycle * floor(r / cycle);
+		f = k < frames ? k : cycle - k;
+	} else if (mode > 2.5) {
+		uint h = ((slot + 1u) * 7919u + uint(max(floor(run), 0.0))) * 0x9e3779b1u;
+		f = floor(float(h ^ (h >> 16u)) / 4294967296.0 * frames);
+	} else {
+		float r = floor(run);
+		f = r - frames * floor(r / frames);
+	}
+	return clamp(f, 0.0, frames - 1.0);
+}
 void main() {
 	vec2 k = CORNERS[gl_VertexID % 6];
-	vec3 p = centre.xyz;
+	mat4 viewProj = mat4(FX[0], FX[1], FX[2], FX[3]);
+	uint h = ids.x * ${EMITTER_HEAD}u;
+	vec4 h0 = row(h);
+	vec4 h1 = row(h + 1u);
+	vec4 look = row(h + 2u);
+	vec4 h3 = row(h + 3u);
+	float age = placed.w;
+	float t = min(1.0, age / picks.x);
+	float alpha = 1.0 - clamp(seqAt(uint(h0.z), uint(h0.w), t, picks.z), 0.0, 1.0);
+	float size = max(0.0, seqAt(uint(h0.x), uint(h0.y), t, picks.y));
+	vec3 p = placed.xyz;
+	vLook = look.xyz;
+	// Nothing shows: its six corners at one point, no pixels drawn.
+	if (alpha < ${(0.5 / 255).toFixed(8)} || size <= 0.0) {
+		gl_Position = viewProj * vec4(p, 1.0);
+		vWorld = p; vUv = vec2(0.0); vColour = vec4(0.0);
+#ifdef LOG_DEPTH
+		vDepthW = 1.0 + gl_Position.w;
+#endif
+		return;
+	}
+	float sq = seqAt(uint(h1.x), uint(h1.y), t, 0.0);
+	vec2 squash = sq >= 0.0 ? vec2(1.0 / (1.0 + sq), 1.0 + sq) : vec2(1.0 - sq, 1.0 / (1.0 - sq));
+	float extent = size * 0.5;
+	if (h3.x != 0.0) {
+		vec3 to = FX[4].xyz - p;
+		float dist = length(to);
+		if (dist == 0.0) dist = 1.0;
+		float z = min(h3.x, dist - 0.05);
+		p += to / dist * z;
+		extent *= (dist - z) / dist;
+	}
+	float frames = h3.y * h3.z;
+	vec4 rect = vec4(0.0, 0.0, 1.0, 1.0);
+	if (frames > 1.5) {
+		float f = flipFrame(h3.w, frames, t, age * picks.w + start * frames, ids.y);
+		float col = f - h3.y * floor(f / h3.y);
+		rect = vec4(col / h3.y, floor(f / h3.y) / h3.z, 1.0 / h3.y, 1.0 / h3.z);
+	}
 	vec3 v = motion.xyz;
 	float mode = look.w;
 	float speed = length(v);
@@ -77,15 +174,13 @@ void main() {
 		ax = normalize(cross(refAxis, n));
 		ay = cross(n, ax);
 	}
-	float c = cos(motion.w) * centre.w;
-	float s = sin(motion.w) * centre.w;
+	float c = cos(motion.w) * extent;
+	float s = sin(motion.w) * extent;
 	vec3 pos = p + (ax * c - ay * s) * squash.x * k.x + (ay * c + ax * s) * squash.y * k.y;
-	mat4 viewProj = mat4(FX[0], FX[1], FX[2], FX[3]);
 	gl_Position = viewProj * vec4(pos, 1.0);
 	vWorld = pos;
 	vUv = vec2(k.x < 0.0 ? rect.x : rect.x + rect.z, k.y > 0.0 ? rect.y : rect.y + rect.w);
-	vColour = colour;
-	vLook = look.xyz;
+	vColour = vec4(colourSeq(uint(h1.z), uint(h1.w), t), alpha);
 #ifdef LOG_DEPTH
 	vDepthW = 1.0 + gl_Position.w;
 #endif
@@ -249,8 +344,31 @@ export class GlEffects {
 
 	private sampler!: WebGLSampler;
 
+	/** The emitter table, as a texture of RGBA floats TABLE_WIDTH wide: see emitterTable. */
+	private table: WebGLTexture | null = null;
+
 	setEffects(effects: SceneEffects | undefined): void {
 		this.sim = new EffectsSim(effects);
+		this.makeTable();
+	}
+
+	/** The sim's emitter table into its texture. */
+	private makeTable(): void {
+		const gl = this.host.gl;
+		const rows = this.sim.table;
+		const texels = rows.length / 4;
+		const height = Math.max(1, Math.ceil(texels / TABLE_WIDTH));
+		const data = new Float32Array(TABLE_WIDTH * height * 4);
+		data.set(rows);
+		if (this.table) gl.deleteTexture(this.table);
+		this.table = gl.createTexture();
+		gl.activeTexture(gl.TEXTURE0 + TABLE_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, this.table);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TABLE_WIDTH, height, 0, gl.RGBA, gl.FLOAT, data);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.activeTexture(gl.TEXTURE0);
 	}
 
 	/** This frame's effects into what is bound, after the see-through parts. Leaves the state as it found it. */
@@ -338,6 +456,11 @@ export class GlEffects {
 			if (far) gl.uniform1f(far, logFar);
 			gl.uniform1i(gl.getUniformLocation(program, "fxImage"), 2);
 		}
+		gl.useProgram(this.particleProgram);
+		gl.uniform1i(gl.getUniformLocation(this.particleProgram, "fxTable"), TABLE_UNIT);
+		if (!this.table) this.makeTable();
+		gl.activeTexture(gl.TEXTURE0 + TABLE_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, this.table);
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		gl.enable(gl.DEPTH_TEST);
@@ -373,6 +496,8 @@ export class GlEffects {
 		}
 		gl.bindBuffer(gl.ARRAY_BUFFER, null);
 		gl.bindSampler(2, null);
+		gl.activeTexture(gl.TEXTURE0 + TABLE_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindVertexArray(null);
 		gl.enable(gl.CULL_FACE);
@@ -385,24 +510,27 @@ export class GlEffects {
 		const gl = this.host.gl;
 		const stride = PARTICLE_INSTANCE * 4;
 		const base = first * stride;
-		const attrs: [number, number, number, boolean, number][] = [
-			[0, 4, gl.FLOAT, false, 0],
-			[1, 4, gl.FLOAT, false, 16],
-			[2, 2, gl.FLOAT, false, 32],
-			[3, 4, gl.FLOAT, false, 40],
-			[4, 4, gl.UNSIGNED_BYTE, true, 56],
-			[5, 4, gl.FLOAT, false, 60],
+		// See PARTICLE_INSTANCE: then the emitter row and slot, as whole numbers.
+		const attrs: [number, number, number][] = [
+			[0, 4, 0],
+			[1, 4, 16],
+			[2, 4, 32],
+			[3, 1, 48],
 		];
-		for (const [loc, size, type, norm, offset] of attrs) {
+		for (const [loc, size, offset] of attrs) {
 			gl.enableVertexAttribArray(loc);
-			gl.vertexAttribPointer(loc, size, type, norm, stride, base + offset);
+			gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, base + offset);
 			gl.vertexAttribDivisor(loc, 1);
 		}
+		gl.enableVertexAttribArray(4);
+		gl.vertexAttribIPointer(4, 2, gl.UNSIGNED_INT, stride, base + 52);
+		gl.vertexAttribDivisor(4, 1);
 	}
 
 	destroy(): void {
 		const gl = this.host.gl;
 		gl.deleteBuffer(this.instances);
+		if (this.table) gl.deleteTexture(this.table);
 		gl.deleteVertexArray(this.particleVao);
 		gl.deleteProgram(this.particleProgram);
 		gl.deleteBuffer(this.vertices);

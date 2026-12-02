@@ -16,6 +16,7 @@ import {
 	type EffectFrame,
 	type EffectShow,
 	EffectsSim,
+	EMITTER_HEAD,
 	effectBlock,
 	FALLBACK_BAND,
 	FALLBACK_DOT,
@@ -31,7 +32,7 @@ import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
 import { effectShare, effectsShown } from "./renderViews.js";
 import { type Camera, type EffectSteps, FOV, type RenderSettings, renderDebug } from "./view.js";
 
-const BUFFER = { INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, COPY_DST: 0x8 } as const;
+const BUFFER = { INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, STORAGE: 0x80, COPY_DST: 0x8 } as const;
 const STAGE = { VERTEX: 0x1, FRAGMENT: 0x2 } as const;
 const TEXTURE = { COPY_DST: 0x2, TEXTURE_BINDING: 0x4 } as const;
 
@@ -43,6 +44,8 @@ struct FxU {
 	right: vec4f, up: vec4f,
 };
 @group(0) @binding(0) var<uniform> fx: FxU;
+// The emitters' heads and keypoints: see effects.ts's emitterTable.
+@group(0) @binding(1) var<storage, read> fxTable: array<vec4f>;
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var imageSampler: sampler;
 struct FxOut {
@@ -58,20 +61,111 @@ struct FxOut {
 	o.look = look;
 	return o;
 }
-// A particle's quad, built here from its instance (see effects.ts's
-// particleCorner, the same arithmetic): its axes by Orientation, turned by
-// its rotation, scaled by Squash, and its flipbook frame's corner.
+// A keypoint run of the table at t, as effects.ts's numberAt reads a NumberSequence.
+fn seqAt(at: u32, n: u32, t: f32, spread: f32) -> f32 {
+	if (n == 0u) { return 0.0; }
+	let first = fxTable[at];
+	if (t <= first.x || n == 1u) { return first.y + first.z * spread; }
+	for (var i = 1u; i < n; i++) {
+		let b = fxTable[at + i];
+		if (t <= b.x) {
+			let a = fxTable[at + i - 1u];
+			let span = b.x - a.x;
+			let k = select(1.0, (t - a.x) / span, span > 0.0);
+			let va = a.y + a.z * spread;
+			return va + (b.y + b.z * spread - va) * k;
+		}
+	}
+	let last = fxTable[at + n - 1u];
+	return last.y + last.z * spread;
+}
+// A colour run of the table at t, as colourAt reads a ColorSequence.
+fn colourSeq(at: u32, n: u32, t: f32) -> vec3f {
+	if (n == 0u) { return vec3f(1.0); }
+	if (t <= fxTable[at].x) { return fxTable[at].yzw; }
+	for (var i = 1u; i < n; i++) {
+		let b = fxTable[at + i];
+		if (t <= b.x) {
+			let a = fxTable[at + i - 1u];
+			let span = b.x - a.x;
+			return mix(a.yzw, b.yzw, select(1.0, (t - a.x) / span, span > 0.0));
+		}
+	}
+	return fxTable[at + n - 1u].yzw;
+}
+// A flipbook's frame, as effects.ts's flipbookFrame.
+fn flipFrame(mode: f32, frames: f32, t: f32, run: f32, slot: u32) -> f32 {
+	var f: f32;
+	if (mode > 0.5 && mode < 1.5) {
+		f = floor(t * frames);
+	} else if (mode > 1.5 && mode < 2.5) {
+		let cycle = max(1.0, frames * 2.0 - 2.0);
+		let r = floor(run);
+		let k = r - cycle * floor(r / cycle);
+		f = select(cycle - k, k, k < frames);
+	} else if (mode > 2.5) {
+		let h = ((slot + 1u) * 7919u + u32(max(floor(run), 0.0))) * 0x9e3779b1u;
+		f = floor(f32(h ^ (h >> 16u)) / 4294967296.0 * frames);
+	} else {
+		let r = floor(run);
+		f = r - frames * floor(r / frames);
+	}
+	return clamp(f, 0.0, frames - 1.0);
+}
+// A particle's quad, built here from its instance and its emitter's row of
+// the table (see effects.ts's particleShape and particleCorner, the same
+// arithmetic): its Size, Transparency, Squash, Color and flipbook frame at
+// its age, moved by ZOffset; its axes by Orientation, turned by its rotation.
 @vertex fn vsParticle(
 	@builtin(vertex_index) vi: u32,
-	@location(0) centre: vec4f, @location(1) motion: vec4f, @location(2) squash: vec2f,
-	@location(3) rect: vec4f, @location(4) colour: vec4f, @location(5) look: vec4f,
+	@location(0) placed: vec4f, @location(1) motion: vec4f, @location(2) picks: vec4f,
+	@location(3) start: f32, @location(4) ids: vec2u,
 ) -> FxOut {
 	var corners = array<vec2f, 6>(
 		vec2f(-1.0, 1.0), vec2f(1.0, 1.0), vec2f(1.0, -1.0),
 		vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(-1.0, -1.0),
 	);
+	let h = ids.x * ${EMITTER_HEAD}u;
+	let h0 = fxTable[h];
+	let h1 = fxTable[h + 1u];
+	let look = fxTable[h + 2u];
+	let h3 = fxTable[h + 3u];
+	let age = placed.w;
+	let t = min(1.0, age / picks.x);
+	let alpha = 1.0 - clamp(seqAt(u32(h0.z), u32(h0.w), t, picks.z), 0.0, 1.0);
+	let size = max(0.0, seqAt(u32(h0.x), u32(h0.y), t, picks.y));
+	var p = placed.xyz;
+	var o: FxOut;
+	// Nothing shows: its six corners at one point, no pixels drawn.
+	if (alpha < ${(0.5 / 255).toFixed(8)} || size <= 0.0) {
+		o.clip = fx.viewProj * vec4f(p, 1.0);
+		o.world = p;
+		o.uv = vec2f(0.0);
+		o.colour = vec4f(0.0);
+		o.look = look.xyz;
+		return o;
+	}
+	let sq = seqAt(u32(h1.x), u32(h1.y), t, 0.0);
+	// Squash above 0 makes it narrower and taller, below 0 the other way.
+	let squash = select(vec2f(1.0 - sq, 1.0 / (1.0 - sq)), vec2f(1.0 / (1.0 + sq), 1.0 + sq), sq >= 0.0);
+	var extent = size * 0.5;
+	if (h3.x != 0.0) {
+		// Towards the camera by ZOffset, its size on screen kept.
+		let to = fx.camPos.xyz - p;
+		var dist = length(to);
+		if (dist == 0.0) { dist = 1.0; }
+		let z = min(h3.x, dist - 0.05);
+		p = p + to / dist * z;
+		extent = extent * (dist - z) / dist;
+	}
+	let frames = h3.y * h3.z;
+	var rect = vec4f(0.0, 0.0, 1.0, 1.0);
+	if (frames > 1.5) {
+		let f = flipFrame(h3.w, frames, t, age * picks.w + start * frames, ids.y);
+		let col = f - h3.y * floor(f / h3.y);
+		rect = vec4f(col / h3.y, floor(f / h3.y) / h3.z, 1.0 / h3.y, 1.0 / h3.z);
+	}
 	let k = corners[vi];
-	let p = centre.xyz;
 	let v = motion.xyz;
 	let mode = look.w;
 	let speed = length(v);
@@ -94,14 +188,13 @@ struct FxOut {
 		ax = normalize(cross(refAxis, n));
 		ay = cross(n, ax);
 	}
-	let c = cos(motion.w) * centre.w;
-	let s = sin(motion.w) * centre.w;
+	let c = cos(motion.w) * extent;
+	let s = sin(motion.w) * extent;
 	let pos = p + (ax * c - ay * s) * squash.x * k.x + (ay * c + ax * s) * squash.y * k.y;
-	var o: FxOut;
 	o.clip = fx.viewProj * vec4f(pos, 1.0);
 	o.world = pos;
 	o.uv = vec2f(select(rect.x + rect.z, rect.x, k.x < 0.0), select(rect.y + rect.w, rect.y, k.y > 0.0));
-	o.colour = colour;
+	o.colour = vec4f(colourSeq(u32(h1.z), u32(h1.w), t), alpha);
 	o.look = look.xyz;
 	return o;
 }
@@ -189,16 +282,16 @@ export class GpuEffects {
 	constructor(private readonly host: GpuEffectsHost) {
 		const d = host.device;
 		this.layout = d.createBindGroupLayout({
-			entries: [{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} }],
+			entries: [
+				{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} },
+				{ binding: 1, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+			],
 		});
 		this.uniform = d.createBuffer({
 			size: EFFECT_BLOCK * 4,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
-		this.group = d.createBindGroup({
-			layout: this.layout,
-			entries: [{ binding: 0, resource: { buffer: this.uniform } }],
-		});
+		this.group = this.groupFor(this.sim.table);
 		const module = d.createShaderModule({ code: EFFECT_SHADER });
 		const pipeLayout = d.createPipelineLayout({
 			bindGroupLayouts: [this.layout, host.imageLayout],
@@ -233,13 +326,13 @@ export class GpuEffects {
 						{
 							arrayStride: stride,
 							stepMode: "instance",
+							// See PARTICLE_INSTANCE.
 							attributes: [
 								{ shaderLocation: 0, offset: 0, format: "float32x4" },
 								{ shaderLocation: 1, offset: 16, format: "float32x4" },
-								{ shaderLocation: 2, offset: 32, format: "float32x2" },
-								{ shaderLocation: 3, offset: 40, format: "float32x4" },
-								{ shaderLocation: 4, offset: 56, format: "unorm8x4" },
-								{ shaderLocation: 5, offset: 60, format: "float32x4" },
+								{ shaderLocation: 2, offset: 32, format: "float32x4" },
+								{ shaderLocation: 3, offset: 48, format: "float32" },
+								{ shaderLocation: 4, offset: 52, format: "uint32x2" },
 							],
 						},
 					],
@@ -323,9 +416,31 @@ export class GpuEffects {
 		}
 	}
 
+	/** The emitter table's buffer: see emitterTable. */
+	private table: GPUBuffer | null = null;
+
+	/** The effects' group: their block, and `table` in a buffer of its own. */
+	private groupFor(table: Float32Array): GPUBindGroup {
+		const d = this.host.device;
+		this.table?.destroy();
+		this.table = d.createBuffer({
+			size: table.byteLength,
+			usage: BUFFER.STORAGE | BUFFER.COPY_DST,
+		});
+		d.queue.writeBuffer(this.table, 0, table as BufferSource);
+		return d.createBindGroup({
+			layout: this.layout,
+			entries: [
+				{ binding: 0, resource: { buffer: this.uniform } },
+				{ binding: 1, resource: { buffer: this.table } },
+			],
+		});
+	}
+
 	/** The scene's effects, started afresh. */
 	setEffects(effects: SceneEffects | undefined): void {
 		this.sim = new EffectsSim(effects);
+		this.group = this.groupFor(this.sim.table);
 	}
 
 	/**
@@ -447,6 +562,7 @@ export class GpuEffects {
 		this.vertices?.destroy();
 		this.indices?.destroy();
 		this.instances?.destroy();
+		this.table?.destroy();
 		this.uniform.destroy();
 	}
 }

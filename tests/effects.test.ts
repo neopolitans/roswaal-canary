@@ -9,20 +9,20 @@ import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
 import {
-	colourWordAt,
 	EFFECT_VERTEX,
 	EffectsSim,
 	emitPoint,
+	emitterTable,
 	FALLBACK_BAND,
 	FALLBACK_DOT,
 	FALLBACK_WHITE,
-	flatColours,
 	flipbookFrame,
 	keyIndex,
+	PARTICLE_IDS,
 	PARTICLE_INSTANCE,
 	PARTICLES_PER_EMITTER,
-	packColour,
 	particleCorner,
+	particleShape,
 	QUAD_VERTICES,
 	quadIndices,
 	seeded,
@@ -379,13 +379,19 @@ describe("the simulation", () => {
 		const frame = sim.frame(view, 0, show, () => false);
 		expect(frame.batches[0]).toMatchObject({ kind: "particles", first: 0 });
 		const v = frame.instances;
+		const words = new Uint32Array(v.buffer, v.byteOffset, v.length);
+		const ids = [words[PARTICLE_IDS], words[PARTICLE_IDS + 1]] as const;
+		expect(ids[0]).toBe(0);
 		// Where the shaders put its corners: top left, then bottom right.
 		const corner = (c: number) =>
-			particleCorner(v.subarray(0, PARTICLE_INSTANCE), c, { ...frame, eye: view.eye }).position;
+			particleCorner(v.subarray(0, PARTICLE_INSTANCE), ids, sim.table, c, {
+				...frame,
+				eye: view.eye,
+			}).position;
 		close(corner(0), [-1, 1, 0]);
 		close(corner(2), [1, -1, 0]);
-		const word = new Uint32Array(v.buffer, v.byteOffset, v.length)[14];
-		expect(word).toBe(packColour([1, 0, 0], 0.5));
+		const shape = particleShape(v.subarray(0, PARTICLE_INSTANCE), ids, sim.table, view.eye);
+		close(shape.colour, [1, 0, 0, 0.5]);
 	});
 	it("leaves an emitter drawn added (LightEmission 1) in the order it keeps", () => {
 		const sim = new EffectsSim({
@@ -402,35 +408,68 @@ describe("the simulation", () => {
 			expect(frame.instances[i * PARTICLE_INSTANCE]).toBeCloseTo(kept.data[i * P], 4);
 	});
 	it("turns a particle by Orientation as the shaders do", () => {
-		// An instance at the origin, 1 stud across, moving up at 3 studs a second.
-		const at = (orientation: number, rotation = 0) => {
+		// A particle at the origin, 1 stud across, moving up at 3 studs a second.
+		const table = (orientation: number, over: Partial<SceneEmitter> = {}) =>
+			emitterTable([emitter({ orientation, ...over })]);
+		const at = (rotation = 0, age = 0) => {
 			const p = new Float32Array(PARTICLE_INSTANCE);
-			p.set([0, 0, 0, 0.5, 0, 3, 0, rotation, 1, 1, 0, 0, 1, 1]);
-			p[18] = orientation;
+			p.set([0, 0, 0, age, 0, 3, 0, rotation, 1, 0, 0, 0, 0]);
 			return p;
 		};
+		const ids = [0, 0] as const;
 		// A camera along +Z looking back down -Z, a little above.
 		const facing = { right: [1, 0, 0], up: [0, 1, 0], eye: [0, 2, 10] };
-		const top = (p: Float32Array) => particleCorner(p, 1, facing).position;
+		const side = { ...facing, eye: [10, 2, 0] };
+		const top = (orientation: number, view = facing, rotation = 0) =>
+			particleCorner(at(rotation), ids, table(orientation), 1, view).position;
 		// FacingCamera: the view's own right and up.
-		close(top(at(0)), [0.5, 0.5, 0]);
+		close(top(0), [0.5, 0.5, 0]);
 		// FacingCameraWorldUp: upright, its side square to the camera on the ground.
-		close(top(at(1)), [0.5, 0.5, 0]);
-		close(particleCorner(at(1), 1, { ...facing, eye: [10, 2, 0] }).position, [0, 0.5, -0.5]);
+		close(top(1), [0.5, 0.5, 0]);
+		close(top(1, side), [0, 0.5, -0.5]);
 		// VelocityParallel: its up along the velocity, its side square to it and the camera.
-		close(top(at(2)), [0.5, 0.5, 0]);
-		close(particleCorner(at(2), 1, { ...facing, eye: [10, 2, 0] }).position, [0, 0.5, -0.5]);
+		close(top(2), [0.5, 0.5, 0]);
+		close(top(2, side), [0, 0.5, -0.5]);
 		// VelocityPerpendicular: lying square to the velocity.
-		const flat = top(at(3));
-		expect(flat[1]).toBeCloseTo(0, 6);
+		expect(top(3)[1]).toBeCloseTo(0, 6);
 		// Rotation turns it clockwise, as Roblox does: a quarter turn takes the top right corner to the bottom right.
-		close(top(at(0, Math.PI / 2)), [0.5, -0.5, 0]);
-		// Squash and the image's rectangle.
-		const squashed = at(0);
-		squashed.set([0.5, 2, 0.25, 0.5, 0.25, 0.5], 8);
-		const c = particleCorner(squashed, 2, facing);
+		close(top(0, facing, Math.PI / 2), [0.5, -0.5, 0]);
+		// Squash 1 (half as wide, twice as tall), and a OneShot flipbook of 4 by 2 at
+		// 0.65 of its life: frame 5, the second column of the second row.
+		const squashed = table(0, {
+			squash: [
+				[0, 1, 0],
+				[1, 1, 0],
+			],
+			flipbook: { layout: 4, columns: 4, rows: 2, mode: 1, framerate: [1, 1], startRandom: false },
+		});
+		const c = particleCorner(at(0, 0.65), ids, squashed, 2, facing);
 		close(c.position, [0.25, -1, 0]);
 		close(c.uv, [0.5, 1]);
+	});
+	it("moves a particle towards the camera by ZOffset, its size on screen kept", () => {
+		const t = emitterTable([emitter({ zOffset: 2 })]);
+		const p = new Float32Array(PARTICLE_INSTANCE);
+		p.set([0, 0, 0, 0, 0, 0, 0, 0, 1]);
+		const shape = particleShape(p, [0, 0], t, [0, 0, 10]);
+		close(shape.centre, [0, 0, 2]);
+		expect(shape.half).toBeCloseTo(0.5 * 0.8, 6);
+	});
+	it("leaves out a particle wholly see-through at its age", () => {
+		const t = emitterTable([
+			emitter({
+				transparency: [
+					[0, 0, 0],
+					[0.5, 1, 0],
+					[1, 1, 0],
+				],
+			}),
+		]);
+		const p = new Float32Array(PARTICLE_INSTANCE);
+		p.set([0, 0, 0, 0.75, 0, 0, 0, 0, 1]);
+		expect(particleShape(p, [0, 0], t, [0, 0, 10]).colour[3]).toBe(0);
+		p[3] = 0.25;
+		expect(particleShape(p, [0, 0], t, [0, 0, 10]).colour[3]).toBeCloseTo(0.5, 6);
 	});
 });
 
@@ -651,22 +690,97 @@ describe("particles' drawing order", () => {
 	});
 });
 
-describe("a particle's colour word", () => {
-	it("is packColour(colourAt(...)) to the bit, from the flat keypoints", () => {
-		const random = seeded(7);
-		for (let trial = 0; trial < 200; trial++) {
-			const n = Math.floor(random() * 6);
+describe("a particle's looks, worked out by the shaders", () => {
+	/**
+	 * particleShape (vsParticle's arithmetic) against what EffectsSim worked
+	 * out for each particle until canary.204, as it did it: numberAt for Size,
+	 * Transparency and Squash, colourAt, flipbookFrame and ZOffset.
+	 */
+	it("are what the simulation worked out for each particle before", () => {
+		const random = seeded(11);
+		const seq = (n: number, lo: number, hi: number) => {
 			const times = Array.from({ length: n }, () => random()).sort((a, b) => a - b);
-			// Two keypoints at the same time now and then, as a sequence may hold.
-			if (n > 2 && trial % 5 === 0) times[1] = times[0];
-			const keys = times.map((t) => [t, random(), random() * 1.2 - 0.1, random(), 0]) as Parameters<
-				typeof colourAt
-			>[0];
-			const flat = flatColours(keys);
-			for (const t of [0, 1, random(), random(), random(), ...times]) {
-				const alpha = random();
-				expect(colourWordAt(flat, t, alpha)).toBe(packColour(colourAt(keys, t), alpha));
+			if (n > 0) {
+				times[0] = 0;
+				times[n - 1] = 1;
 			}
+			return times.map(
+				(t) => [t, lo + (hi - lo) * random(), random() * 0.5] as [number, number, number],
+			);
+		};
+		const colours = (n: number): SceneEmitter["color"] =>
+			Array.from({ length: n }, (_, i) => [
+				n === 1 ? 0 : i / (n - 1),
+				random(),
+				random(),
+				random(),
+				0,
+			]);
+		for (let trial = 0; trial < 300; trial++) {
+			const layout = trial % 3 === 0 ? 2 : 0;
+			const def = emitter({
+				size: seq(1 + Math.floor(random() * 4), -0.5, 3),
+				transparency: seq(1 + Math.floor(random() * 4), -0.2, 1.2),
+				squash: seq(1 + Math.floor(random() * 3), -2, 2),
+				color: colours(1 + Math.floor(random() * 4)),
+				zOffset: trial % 4 === 0 ? random() * 4 - 1 : 0,
+				orientation: trial % 4,
+				flipbook: {
+					layout,
+					columns: 4,
+					rows: 4,
+					mode: trial % 4,
+					framerate: [5, 5],
+					startRandom: true,
+				},
+			});
+			const table = emitterTable([emitter(), def]);
+			const life = 0.5 + random() * 3;
+			const age = random() * life;
+			const p = new Float32Array(PARTICLE_INSTANCE);
+			const pos = [random() * 10, random() * 10, random() * 10];
+			const picks = [random() * 2 - 1, random() * 2 - 1, random() * 30, random()];
+			p.set([...pos, age, 0, 1, 0, 0, life, ...picks]);
+			const eye = [3, 20, 40];
+			const slot = Math.floor(random() * 500);
+			const shape = particleShape(p, [1, slot], table, eye);
+			// As EffectsSim laid it out (in doubles; the instance holds floats).
+			const f32 = (x: number) => Math.fround(x);
+			const t = Math.min(1, f32(age) / f32(life));
+			const alpha = 1 - Math.max(0, Math.min(1, numberAt(def.transparency, t, f32(picks[1]))));
+			const size = Math.max(0, numberAt(def.size, t, f32(picks[0])));
+			if (alpha < 0.5 / 255 || size <= 0) {
+				expect(shape.colour[3]).toBe(0);
+				continue;
+			}
+			const squash = numberAt(def.squash, t);
+			close(
+				shape.squash,
+				squash >= 0 ? [1 / (1 + squash), 1 + squash] : [1 - squash, 1 / (1 - squash)],
+			);
+			let half = size / 2;
+			let centre = pos.map(f32);
+			if (def.zOffset !== 0) {
+				const to = eye.map((v, k) => v - centre[k]);
+				const dist = Math.hypot(...to) || 1;
+				const z = Math.min(def.zOffset, dist - 0.05);
+				centre = centre.map((v, k) => v + (to[k] / dist) * z);
+				half *= (dist - z) / dist;
+			}
+			close(shape.centre, centre);
+			expect(shape.half).toBeCloseTo(half, 4);
+			close(shape.colour, [...colourAt(def.color, t), alpha]);
+			if (layout > 0) {
+				const fr = flipbookFrame(
+					def.flipbook.mode,
+					16,
+					t,
+					f32(age) * f32(picks[2]) + f32(picks[3]) * 16,
+					slot,
+				);
+				close(shape.rect, [(fr % 4) / 4, Math.floor(fr / 4) / 4, 0.25, 0.25]);
+			} else close(shape.rect, [0, 0, 1, 1]);
+			close(shape.look, [def.lightEmission, def.lightInfluence, def.brightness, def.orientation]);
 		}
 	});
 });

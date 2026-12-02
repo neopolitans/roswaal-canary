@@ -29,8 +29,9 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import type { SceneEmitter } from "../src/extensions/placeEditor/core/effects.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
-import { buildPlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
 
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const WIDTH = 320;
@@ -328,6 +329,116 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(layers()).toBe(want);
 		}
 		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
+	 * Particles worked out in the vertex shader from the emitter table
+	 * (emitterTable): drawn with no GPU error, in front of the camera, for
+	 * each Orientation, with ZOffset and a flipbook.
+	 */
+	it("draws particles from the emitter table", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const emitter = (orientation: number, x: number): SceneEmitter => ({
+			id: 1,
+			frame: { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], position: [x, 300, 0] },
+			box: [4, 4, 4],
+			shape: 0,
+			shapeStyle: 0,
+			shapeInOut: 0,
+			shapePartial: 1,
+			direction: 1,
+			rate: 50,
+			lifetime: [2, 2] as [number, number],
+			speed: [1, 2] as [number, number],
+			spread: [20, 20] as [number, number],
+			acceleration: [0, 0, 0],
+			drag: 0,
+			rotation: [0, 90] as [number, number],
+			rotSpeed: [0, 0] as [number, number],
+			size: [
+				[0, 1, 0.5],
+				[1, 2, 0],
+			],
+			transparency: [
+				[0, 0, 0],
+				[1, 0.5, 0],
+			],
+			squash: [
+				[0, 0.5, 0],
+				[1, -0.5, 0],
+			],
+			color: [
+				[0, 1, 0.2, 0.2, 0],
+				[1, 0.2, 1, 0.2, 0],
+			],
+			lightEmission: orientation === 3 ? 1 : 0,
+			lightInfluence: 0,
+			brightness: 2,
+			orientation,
+			zOffset: orientation === 1 ? 1 : 0,
+			timeScale: 1,
+			flipbook: {
+				layout: orientation === 2 ? 1 : 0,
+				columns: 2,
+				rows: 2,
+				mode: 3,
+				framerate: [10, 10] as [number, number],
+				startRandom: true,
+			},
+		});
+		const lit = {
+			...scene,
+			effects: { beams: [], emitters: [0, 1, 2, 3].map((o) => emitter(o, o * 6 - 9)) },
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, lit);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const camera: Camera = { eye: [0, 300, 30], at: [0, 300, 0], near: 0.5, far: 5000 };
+		const frame = async (scene: PlaceScene) => {
+			view.setScene(scene);
+			for (let i = 0; i < 4; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 3; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			const drawn = current();
+			if (!drawn) return new Uint8Array(0);
+			const { texture, device } = drawn;
+			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: bytes * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			return out;
+		};
+		const withFx = await frame(lit);
+		const without = await frame({ ...scene, effects: undefined });
+		let differ = 0;
+		for (let k = 0; k < withFx.length; k++) if (Math.abs(withFx[k] - without[k]) > 8) differ++;
+		// A good few pixels of the 64,000: the particles are there.
+		expect(differ).toBeGreaterThan(400);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);

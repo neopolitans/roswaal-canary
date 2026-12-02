@@ -31,14 +31,18 @@ export const QUAD_VERTICES = 4;
 
 /**
  * Words a particle, drawn as one instance whose quad the vertex shader
- * builds (PARTICLE_CORNERS): its centre and half its size, its velocity and
- * rotation, Squash across and up, the flipbook frame's image rectangle, its
- * colour as RGBA8, LightEmission, LightInfluence and Brightness, and its
- * Orientation (0 FacingCamera, 1 FacingCameraWorldUp, 2 VelocityParallel,
- * 3 VelocityPerpendicular). Laying out four corners here cost 20,000
- * particles about 2 ms a frame on a desktop, most of their time.
+ * builds (PARTICLE_CORNERS): its position and age, its velocity and
+ * rotation, its lifetime, its picks within the Size and Transparency
+ * envelopes and its flipbook rate, its flipbook start, then its emitter's
+ * row in the emitter table and its own slot, as whole numbers. The shader
+ * reads its Size, Transparency, Squash, Color, ZOffset and flipbook frame
+ * from the emitter table (emitterTable) at its age: worked out here for
+ * each particle each frame, they were most of the 3 ms of an A12X's CPU a
+ * frame that particles took (2 Dec 2026).
  */
-export const PARTICLE_INSTANCE = 20;
+export const PARTICLE_INSTANCE = 16;
+/** Where an instance's emitter row and slot are, as whole numbers. */
+export const PARTICLE_IDS = 13;
 
 /** The six corners of a particle's two triangles, as the shaders take them: across, up. */
 export const PARTICLE_CORNERS: readonly (readonly [number, number])[] = [
@@ -51,20 +55,153 @@ export const PARTICLE_CORNERS: readonly (readonly [number, number])[] = [
 ];
 
 /**
+ * Vec4s an emitter's head in the emitter table: where its Size,
+ * Transparency, Squash and Color keypoints start and how many; its
+ * LightEmission, LightInfluence, Brightness and Orientation; its ZOffset and
+ * flipbook's columns, rows and mode. The keypoints follow every head, a
+ * vec4 each: time, value, envelope; or time, red, green, blue.
+ */
+export const EMITTER_HEAD = 4;
+
+/** The emitters' table the particle shaders read: see EMITTER_HEAD. Never empty. */
+export function emitterTable(emitters: readonly SceneEmitter[]): Float32Array {
+	const keys = emitters.reduce(
+		(n, e) => n + e.size.length + e.transparency.length + e.squash.length + e.color.length,
+		0,
+	);
+	const out = new Float32Array(Math.max(1, emitters.length * EMITTER_HEAD + keys) * 4);
+	let at = emitters.length * EMITTER_HEAD;
+	const put = (rows: readonly (readonly number[])[]) => {
+		const from = at;
+		for (const r of rows) {
+			out.set([r[0], r[1] ?? 0, r[2] ?? 0, r[3] ?? 0], at * 4);
+			at++;
+		}
+		return [from, rows.length];
+	};
+	emitters.forEach((e, k) => {
+		const h = k * EMITTER_HEAD * 4;
+		const flip = e.flipbook.layout > 0;
+		out.set([...put(e.size), ...put(e.transparency)], h);
+		out.set([...put(e.squash), ...put(e.color)], h + 4);
+		out.set([e.lightEmission, e.lightInfluence, e.brightness, e.orientation], h + 8);
+		out.set(
+			[e.zOffset, flip ? e.flipbook.columns : 1, flip ? e.flipbook.rows : 1, e.flipbook.mode],
+			h + 12,
+		);
+	});
+	return out;
+}
+
+/** A keypoint run in the emitter table at `t`, as numberAt reads a NumberSequence: the shaders' seqAt. */
+function seqAt(table: ArrayLike<number>, at: number, n: number, t: number, spread: number): number {
+	if (n === 0) return 0;
+	const v = (i: number) => table[i * 4 + 1] + table[i * 4 + 2] * spread;
+	if (t <= table[at * 4] || n === 1) return v(at);
+	for (let i = 1; i < n; i++) {
+		const b = at + i;
+		if (t <= table[b * 4]) {
+			const a = b - 1;
+			const span = table[b * 4] - table[a * 4];
+			const k = span > 0 ? (t - table[a * 4]) / span : 1;
+			return v(a) + (v(b) - v(a)) * k;
+		}
+	}
+	return v(at + n - 1);
+}
+
+/** A colour run in the emitter table at `t`, as colourAt reads a ColorSequence: the shaders' colourSeq. */
+function colourSeq(table: ArrayLike<number>, at: number, n: number, t: number): number[] {
+	if (n === 0) return [1, 1, 1];
+	let a = at + n - 1;
+	let b = a;
+	let k = 0;
+	if (t <= table[at * 4]) a = b = at;
+	else
+		for (let i = 1; i < n; i++) {
+			if (t <= table[(at + i) * 4]) {
+				a = at + i - 1;
+				b = at + i;
+				const span = table[b * 4] - table[a * 4];
+				k = span > 0 ? (t - table[a * 4]) / span : 1;
+				break;
+			}
+		}
+	return [1, 2, 3].map((c) => table[a * 4 + c] + (table[b * 4 + c] - table[a * 4 + c]) * k);
+}
+
+/**
+ * What the shaders make of an instance before its corners: its centre, half
+ * its size, Squash across and up, its image rectangle, its colour and alpha
+ * (alpha 0 where it is not drawn), and its LightEmission, LightInfluence,
+ * Brightness and Orientation. The same arithmetic as vsParticle (WGSL) and
+ * VS_PARTICLE (GLSL), for tests.
+ */
+export function particleShape(
+	p: ArrayLike<number>,
+	ids: readonly [number, number],
+	table: ArrayLike<number>,
+	eye: readonly number[],
+) {
+	const h = ids[0] * EMITTER_HEAD * 4;
+	const head = (r: number) => [0, 1, 2, 3].map((c) => table[h + r * 4 + c]);
+	const [sizeAt, sizeN, seeAt, seeN] = head(0);
+	const [squashAt, squashN, colourAt, colourN] = head(1);
+	const look = head(2);
+	const [zOffset, columns, rows, mode] = head(3);
+	const age = p[3];
+	const t = Math.min(1, age / p[8]);
+	const alpha = 1 - Math.max(0, Math.min(1, seqAt(table, seeAt, seeN, t, p[10])));
+	const size = Math.max(0, seqAt(table, sizeAt, sizeN, t, p[9]));
+	let centre = [p[0], p[1], p[2]];
+	if (alpha < 0.5 / 255 || size <= 0)
+		return { centre, half: 0, squash: [1, 1], rect: [0, 0, 1, 1], colour: [0, 0, 0, 0], look };
+	const squash = seqAt(table, squashAt, squashN, t, 0);
+	let half = size / 2;
+	if (zOffset !== 0) {
+		// Towards the camera by ZOffset, its size on screen kept.
+		const to = [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]];
+		const dist = Math.hypot(to[0], to[1], to[2]) || 1;
+		const z = Math.min(zOffset, dist - 0.05);
+		centre = centre.map((v, k) => v + (to[k] / dist) * z);
+		half *= (dist - z) / dist;
+	}
+	const frames = columns * rows;
+	let rect = [0, 0, 1, 1];
+	if (frames > 1) {
+		const f = flipbookFrame(mode, frames, t, age * p[11] + p[12] * frames, ids[1]);
+		rect = [(f % columns) / columns, Math.floor(f / columns) / rows, 1 / columns, 1 / rows];
+	}
+	return {
+		centre,
+		half,
+		// Squash above 0 makes it narrower and taller, below 0 the other way.
+		squash: squash >= 0 ? [1 / (1 + squash), 1 + squash] : [1 - squash, 1 / (1 - squash)],
+		rect,
+		colour: [...colourSeq(table, colourAt, colourN, t), alpha],
+		look,
+	};
+}
+
+/**
  * A particle's corner where the shaders put it, and its image position: the
  * same arithmetic as vsParticle (WGSL) and VS_PARTICLE (GLSL), for tests.
- * `p` is the instance's words; `right` and `up` the view's, `eye` the camera.
+ * `p` is the instance's words and `ids` its emitter row and slot; `right`
+ * and `up` the view's, `eye` the camera.
  */
 export function particleCorner(
 	p: ArrayLike<number>,
+	ids: readonly [number, number],
+	table: ArrayLike<number>,
 	corner: number,
 	view: { right: number[]; up: number[]; eye: number[] },
 ): { position: number[]; uv: number[] } {
 	const [cx, cy] = PARTICLE_CORNERS[corner];
-	const pos = [p[0], p[1], p[2]];
-	const half = p[3];
+	const shape = particleShape(p, ids, table, view.eye);
+	const pos = shape.centre;
+	const half = shape.half;
 	const v = [p[4], p[5], p[6]];
-	const mode = p[18];
+	const mode = shape.look[3];
 	const speed = Math.hypot(v[0], v[1], v[2]);
 	let ax = view.right;
 	let ay = view.up;
@@ -86,13 +223,12 @@ export function particleCorner(
 	}
 	const c = Math.cos(p[7]) * half;
 	const s = Math.sin(p[7]) * half;
+	const [sx, sy] = shape.squash;
 	const position = [0, 1, 2].map(
-		(k) => pos[k] + (ax[k] * c - ay[k] * s) * p[8] * cx + (ay[k] * c + ax[k] * s) * p[9] * cy,
+		(k) => pos[k] + (ax[k] * c - ay[k] * s) * sx * cx + (ay[k] * c + ax[k] * s) * sy * cy,
 	);
-	return {
-		position,
-		uv: [cx < 0 ? p[10] : p[10] + p[12], cy > 0 ? p[11] : p[11] + p[13]],
-	};
+	const r = shape.rect;
+	return { position, uv: [cx < 0 ? r[0] : r[0] + r[2], cy > 0 ? r[1] : r[1] + r[3]] };
 }
 
 /** The most particles one emitter keeps alive, and the most in the whole view. */
@@ -363,8 +499,10 @@ interface Emitter {
 	/** Where it is, and how far round that its particles go. */
 	centre: number[];
 	radius: number;
-	/** Its Color's keypoints flat, time and red, green, blue: see colourWordAt. */
-	colours: Float64Array;
+	/** Its row in the emitter table: see emitterTable. */
+	row: number;
+	/** Wholly see-through, or no size, all its life: none of its particles is drawn. */
+	unseen: boolean;
 }
 
 /**
@@ -385,8 +523,12 @@ export class EffectsSim {
 	/** Particles alive across every emitter. */
 	private alive = 0;
 
+	/** The emitter table the particle shaders read: see emitterTable. */
+	readonly table: Float32Array;
+
 	constructor(effects: SceneEffects | undefined, seed = 1) {
 		this.beams = effects?.beams ?? [];
+		this.table = emitterTable(effects?.emitters ?? []);
 		for (const def of effects?.emitters ?? []) {
 			const life = Math.max(def.lifetime[0], def.lifetime[1]);
 			const cap = Math.min(PARTICLES_PER_EMITTER, Math.ceil(def.rate * life) + 1);
@@ -404,7 +546,10 @@ export class EffectsSim {
 				awake: false,
 				centre: def.frame.position,
 				radius: half + Math.min(travel, EMITTER_REACH) + grow,
-				colours: flatColours(def.color),
+				row: this.emitters.length,
+				unseen:
+					def.transparency.every((k) => k[1] - Math.abs(k[2]) > 1 - 0.5 / 255) ||
+					def.size.every((k) => k[1] + Math.abs(k[2]) <= 0),
 			});
 		}
 	}
@@ -471,7 +616,7 @@ export class EffectsSim {
 				else this.step(em, dt * em.def.timeScale);
 				timing.step += performance.now() - stepping;
 				if (em.def.timeScale > 0) moving = true;
-				if (em.count === 0 || !seen(em.centre, em.radius)) continue;
+				if (em.count === 0 || em.unseen || !seen(em.centre, em.radius)) continue;
 				const count = em.count;
 				const texture = em.def.texture && ready(em.def.texture) ? em.def.texture : FALLBACK_DOT;
 				batches.push({
@@ -695,83 +840,31 @@ export class EffectsSim {
 		// comparison function took 2 ms of 4.6 for 20,000 particles (Edge, 23 Nov 2026).
 		const sorted = added ? keys.subarray(0, n) : keys.subarray(0, n).sort();
 		this.timing.sort += performance.now() - sorting;
+		// The particle as it is: its looks at its age are the shader's (emitterTable).
 		const v = this.instances;
 		const w = this.instanceWords;
-		const fb = def.flipbook;
-		const frames = fb.layout > 0 ? fb.columns * fb.rows : 1;
+		const row = em.row;
 		let made = 0;
 		for (const key of sorted) {
 			const i = keyIndex(key);
 			const o = i * P;
-			const age = data[o + AGE];
-			const life = data[o + LIFE];
-			const t = Math.min(1, age / life);
-			const see = numberAt(def.transparency, t, data[o + SEE_PICK]);
-			const alpha = 1 - Math.max(0, Math.min(1, see));
-			// Nothing shows: drawing it would cost its pixels for nothing.
-			if (alpha < 0.5 / 255) continue;
-			const size = Math.max(0, numberAt(def.size, t, data[o + SIZE_PICK]));
-			if (size <= 0) continue;
-			const squash = numberAt(def.squash, t);
-			// Squash above 0 makes it narrower and taller, below 0 the other way.
-			const sx = squash >= 0 ? 1 / (1 + squash) : 1 - squash;
-			const sy = squash >= 0 ? 1 + squash : 1 / (1 - squash);
-			let px = data[o];
-			let py = data[o + 1];
-			let pz = data[o + 2];
-			let half = size / 2;
-			if (def.zOffset !== 0) {
-				// Towards the camera by ZOffset, its size on screen kept.
-				const tx = eye[0] - px;
-				const ty = eye[1] - py;
-				const tz = eye[2] - pz;
-				const dist = Math.hypot(tx, ty, tz) || 1;
-				const z = Math.min(def.zOffset, dist - 0.05);
-				px += (tx / dist) * z;
-				py += (ty / dist) * z;
-				pz += (tz / dist) * z;
-				half *= (dist - z) / dist;
-			}
-			// The flipbook's frame, by FlipbookMode.
-			let u0 = 0;
-			let v0 = 0;
-			let du = 1;
-			let dv = 1;
-			if (frames > 1) {
-				const f = flipbookFrame(
-					fb.mode,
-					frames,
-					t,
-					age * data[o + FRAME_RATE] + data[o + FRAME_START] * frames,
-					i,
-				);
-				du = 1 / fb.columns;
-				dv = 1 / fb.rows;
-				u0 = (f % fb.columns) * du;
-				v0 = Math.floor(f / fb.columns) * dv;
-			}
-			// Its two axes, by Orientation, and its turn are the shader's: see particleCorner.
 			const b = (at + made) * PARTICLE_INSTANCE;
-			v[b] = px;
-			v[b + 1] = py;
-			v[b + 2] = pz;
-			v[b + 3] = half;
+			v[b] = data[o];
+			v[b + 1] = data[o + 1];
+			v[b + 2] = data[o + 2];
+			v[b + 3] = data[o + AGE];
 			v[b + 4] = data[o + 3];
 			v[b + 5] = data[o + 4];
 			v[b + 6] = data[o + 5];
 			v[b + 7] = data[o + ROT];
-			v[b + 8] = sx;
-			v[b + 9] = sy;
-			v[b + 10] = u0;
-			v[b + 11] = v0;
-			v[b + 12] = du;
-			v[b + 13] = dv;
-			w[b + 14] = colourWordAt(em.colours, t, alpha);
-			v[b + 15] = def.lightEmission;
-			v[b + 16] = def.lightInfluence;
-			v[b + 17] = def.brightness;
-			v[b + 18] = def.orientation;
-			v[b + 19] = 0;
+			v[b + 8] = data[o + LIFE];
+			v[b + 9] = data[o + SIZE_PICK];
+			v[b + 10] = data[o + SEE_PICK];
+			v[b + 11] = data[o + FRAME_RATE];
+			v[b + 12] = data[o + FRAME_START];
+			w[b + PARTICLE_IDS] = row;
+			w[b + PARTICLE_IDS + 1] = i;
+			v[b + 15] = 0;
 			made++;
 		}
 		return made;
@@ -907,42 +1000,6 @@ export function flipbookFrame(
 		f = Math.floor(((h ^ (h >>> 16)) / 4294967296) * frames);
 	} else f = Math.floor(run) % frames;
 	return Math.max(0, Math.min(frames - 1, f));
-}
-
-/** A ColorSequence's keypoints flat, four numbers each: its time, red, green and blue. */
-export function flatColours(keys: readonly SceneEmitter["color"][number][]): Float64Array {
-	const out = new Float64Array(keys.length * 4);
-	keys.forEach((k, i) => out.set([k[0], k[1], k[2], k[3]], i * 4));
-	return out;
-}
-
-/**
- * packColour(colourAt(keys, t), alpha), the very same word, from flatColours'
- * keys: for each particle each frame, where colourAt's arrays of keypoints
- * were about a third of laying particles out (an 8,000-particle place, 2 Dec
- * 2026).
- */
-export function colourWordAt(keys: Float64Array, t: number, alpha: number): number {
-	const n = keys.length / 4;
-	if (n === 0) return (255 | (255 << 8) | (255 << 16) | (byte(alpha) << 24)) >>> 0;
-	let a = (n - 1) * 4;
-	let b = a;
-	let k = 0;
-	if (t <= keys[0]) a = b = 0;
-	else
-		for (let i = 1; i < n; i++) {
-			if (t <= keys[i * 4]) {
-				a = (i - 1) * 4;
-				b = i * 4;
-				const span = keys[b] - keys[a];
-				k = span > 0 ? (t - keys[a]) / span : 1;
-				break;
-			}
-		}
-	const r = keys[a + 1] + (keys[b + 1] - keys[a + 1]) * k;
-	const g = keys[a + 2] + (keys[b + 2] - keys[a + 2]) * k;
-	const bl = keys[a + 3] + (keys[b + 3] - keys[a + 3]) * k;
-	return (byte(r) | (byte(g) << 8) | (byte(bl) << 16) | (byte(alpha) << 24)) >>> 0;
 }
 
 /** Red, green and blue from 0 to 1 and an alpha, as one RGBA8 word. */

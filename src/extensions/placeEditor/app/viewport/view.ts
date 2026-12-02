@@ -1572,6 +1572,8 @@ export interface ImageQuad {
 	asset: string;
 	layer: ImageLayer;
 	centre: number[];
+	/** How far its corners are from its centre: the sphere the view's culling tests. */
+	radius?: number;
 }
 
 /**
@@ -1598,11 +1600,14 @@ export function imageQuads(images: readonly SceneImage[]): {
 			at += IMAGE_VERTEX;
 		}
 		const c = image.corners;
-		quads.push({
-			asset: image.asset,
-			layer: image.layer ?? "solid",
-			centre: [0, 1, 2].map((k) => (c[k] + c[3 + k] + c[6 + k] + c[9 + k]) / 4),
-		});
+		const centre = [0, 1, 2].map((k) => (c[k] + c[3 + k] + c[6 + k] + c[9 + k]) / 4);
+		let radius = 0;
+		for (let k = 0; k < 4; k++)
+			radius = Math.max(
+				radius,
+				Math.hypot(c[k * 3] - centre[0], c[k * 3 + 1] - centre[1], c[k * 3 + 2] - centre[2]),
+			);
+		quads.push({ asset: image.asset, layer: image.layer ?? "solid", centre, radius });
 	}
 	return { vertices, quads };
 }
@@ -1614,20 +1619,53 @@ export function imageQuads(images: readonly SceneImage[]): {
  */
 export function imageOrder(
 	quads: readonly ImageQuad[],
-	layer: ImageLayer,
+	layer: ImageLayer | null,
 	eye: readonly number[],
 	ready: (asset: string) => boolean,
+	planes: Float32Array | null = null,
 ): number[] {
-	const order: [number, number][] = [];
-	quads.forEach((quad, i) => {
-		if (quad.layer !== layer || !ready(quad.asset)) return;
-		const d =
-			(quad.centre[0] - eye[0]) ** 2 +
-			(quad.centre[1] - eye[1]) ** 2 +
-			(quad.centre[2] - eye[2]) ** 2;
-		order.push([i, d]);
-	});
-	return order.sort((a, b) => b[1] - a[1]).map(([i]) => i);
+	const out: number[] = [];
+	imageOrderInto(out, new Float64Array(quads.length), quads, layer, eye, ready, planes);
+	return out;
+}
+
+/**
+ * imageOrder into `out`, the distances kept in `far` (one a quad), so a
+ * frame makes nothing new: drawn every frame, it made a pair a quad and
+ * sorted them (page review, 2 Dec 2026). `layer` null takes both layers;
+ * with `planes` (sidePlanes), a quad wholly outside the view is left out.
+ */
+export function imageOrderInto(
+	out: number[],
+	far: Float64Array,
+	quads: readonly ImageQuad[],
+	layer: ImageLayer | null,
+	eye: readonly number[],
+	ready: (asset: string) => boolean,
+	planes: Float32Array | null = null,
+): void {
+	out.length = 0;
+	for (let i = 0; i < quads.length; i++) {
+		const quad = quads[i];
+		if ((layer !== null && quad.layer !== layer) || !ready(quad.asset)) continue;
+		if (planes && !sphereInView(planes, quad.centre, quad.radius ?? 0)) continue;
+		const c = quad.centre;
+		far[i] = (c[0] - eye[0]) ** 2 + (c[1] - eye[1]) ** 2 + (c[2] - eye[2]) ** 2;
+		out.push(i);
+	}
+	out.sort((a, b) => far[b] - far[a]);
+}
+
+/** Whether any of the sphere is inside every plane (sidePlanes', not of unit length). */
+export function sphereInView(planes: Float32Array, c: readonly number[], radius: number): boolean {
+	for (let k = 0; k < 16; k += 4) {
+		const a = planes[k];
+		const b = planes[k + 1];
+		const d = planes[k + 2];
+		const along = a * c[0] + b * c[1] + d * c[2] + planes[k + 3];
+		if (along < -radius * Math.hypot(a, b, d)) return false;
+	}
+	return true;
 }
 
 export const FOV = (70 * Math.PI) / 180;

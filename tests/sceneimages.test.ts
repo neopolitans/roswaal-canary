@@ -178,6 +178,46 @@ describe("the images' triangles", () => {
 		expect(imageOrder(quads, "solid", [0, 0, 0], (a) => a !== "c")).toEqual([1, 2, 0]);
 		expect(imageOrder(quads, "seeThrough", [0, 0, 0], () => true)).toEqual([4]);
 	});
+
+	/** Images drawn every frame, seen or not, cost the A12X's page time (2 Dec 2026). */
+	it("leave out what is wholly outside the view, and keep what reaches into it", async () => {
+		const { imageOrder, imageQuads } = await import(
+			"../src/extensions/placeEditor/app/viewport/view.js"
+		);
+		const { sidePlanes } = await import("../src/extensions/placeEditor/app/viewport/culling.js");
+		const { multiply, perspective, lookAt } = await import(
+			"../src/extensions/placeEditor/app/viewport/math.js"
+		);
+		// A unit square facing +Z, its middle at (x, 0, z).
+		const square = (asset: string, x: number, z: number) => ({
+			asset,
+			part: 0,
+			corners: [x - 1, 1, z, x + 1, 1, z, x + 1, -1, z, x - 1, -1, z],
+			normal: [0, 0, 1],
+			uv: [0, 0, 1, 0, 1, 1, 0, 1],
+			tint: [1, 1, 1],
+			alpha: 1,
+		});
+		const { quads } = imageQuads([
+			square("ahead", 0, -10),
+			square("behind", 0, 10),
+			square("far left", -100, -10),
+			// Its middle just outside the left edge, a corner inside it.
+			square("edge", -10.5, -10),
+		]);
+		expect(quads[0].radius).toBeCloseTo(Math.SQRT2);
+		const vp = multiply(
+			perspective(Math.PI / 2, 1, 0.1, 1000, true, true),
+			lookAt([0, 0, 0], [0, 0, -1]),
+		);
+		const planes = sidePlanes(vp);
+		const seen = imageOrder(quads, "solid", [0, 0, 0], () => true, planes).map(
+			(i) => quads[i].asset,
+		);
+		expect(seen.sort()).toEqual(["ahead", "edge"]);
+		// Without planes, every one, as before.
+		expect(imageOrder(quads, "solid", [0, 0, 0], () => true)).toHaveLength(4);
+	});
 });
 
 describe("each image's triangles", () => {

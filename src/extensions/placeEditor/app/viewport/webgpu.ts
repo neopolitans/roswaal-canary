@@ -130,6 +130,7 @@ import {
 	type ImageLayer,
 	type ImageQuad,
 	imageOrder,
+	imageOrderInto,
 	imageQuads,
 	LIGHT_AT,
 	LIGHT_CELL,
@@ -397,6 +398,8 @@ const GLOW_DEPTH_BACK = 0.00001;
 /** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
 const GLOW_NEAR = 250;
 const GLOW_FAR = 400;
+/** The world's origin, for what needs a point and no particular one. */
+const ORIGIN: readonly number[] = [0, 0, 0];
 /**
  * On the reflection grid, how long the camera stays in a cell before its cube
  * is drawn: the cube read until then is the last cell's (see drawReflections).
@@ -6075,6 +6078,7 @@ fn at(c: vec2i) -> u32 {
 		this.imageVertices = null;
 		const { vertices, quads } = imageQuads(scene.images ?? []);
 		this.imageList = quads;
+		this.imageFar = new Float64Array(quads.length);
 		if (vertices.length === 0) return;
 		this.imageVertices = this.device.createBuffer({
 			size: vertices.byteLength,
@@ -6194,7 +6198,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		d.queue.submit([encoder.finish()]);
 	}
 
-	/** One layer's images whose texture has arrived, onto their faces, farthest first. */
+	/**
+	 * One layer's images whose texture has arrived and that the view sees,
+	 * onto their faces, farthest first; then into the depth, for the
+	 * see-through parts drawn after. Every image in the place was drawn, both
+	 * times, seen or not, and counted in no draw total (page review, 2 Dec
+	 * 2026: Decals and Textures cost the A12X 2-6 ms of page and browser time
+	 * for 0-2 ms of the GPU's).
+	 */
 	private drawImages(
 		pass: GPURenderPassEncoder,
 		layer: ImageLayer,
@@ -6202,23 +6213,72 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		colour: GPURenderPipeline = this.imagePipeline,
 	): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
-		const order = imageOrder(this.imageList, layer, eye, (asset) => this.imageGroups.has(asset));
+		const order = this.imageOrder;
+		imageOrderInto(
+			order,
+			this.imageFar,
+			this.imageList,
+			layer,
+			eye,
+			this.imageReady,
+			this.viewPlanes(),
+		);
 		if (order.length === 0) return;
 		pass.setVertexBuffer(0, this.imageVertices);
-		// Then into the depth, for the see-through parts drawn after.
 		for (const pipeline of [colour, this.imageDepth]) {
 			pass.setPipeline(pipeline);
-			let bound = "";
-			for (const q of order) {
-				const asset = this.imageList[q].asset;
-				if (asset !== bound) {
-					pass.setBindGroup(1, this.imageGroups.get(asset)!.group);
-					bound = asset;
-				}
-				pass.draw(6, 1, q * 6);
-			}
+			this.imageDraws(pass, order);
 		}
 	}
+
+	/**
+	 * Quads in `order`, a draw for each run of them that follows on in the
+	 * vertex buffer with one image, the image bound only when it changes.
+	 */
+	private imageDraws(pass: GPURenderPassEncoder, order: readonly number[]): void {
+		let bound = "";
+		for (let i = 0; i < order.length; ) {
+			const first = order[i];
+			const asset = this.imageList[first].asset;
+			let n = 1;
+			while (
+				i + n < order.length &&
+				order[i + n] === first + n &&
+				this.imageList[first + n].asset === asset
+			)
+				n++;
+			if (asset !== bound) {
+				const held = this.imageGroups.get(asset);
+				if (!held) {
+					i += n;
+					continue;
+				}
+				pass.setBindGroup(1, held.group);
+				bound = asset;
+			}
+			pass.draw(6 * n, 1, first * 6);
+			this.tally.draws++;
+			i += n;
+		}
+	}
+
+	/** The images drawn this frame, by quad, and each one's distance: see imageOrderInto. */
+	private imageOrder: number[] = [];
+	private imageFar = new Float64Array(0);
+	private readonly imageReady = (asset: string) => this.imageGroups.has(asset);
+
+	/** The view's side planes for this frame's camera, worked out once: see sidePlanes. */
+	private viewPlanes(): Float32Array | null {
+		const vp = this.frameVp;
+		if (!vp) return null;
+		if (this.planesOf !== vp) {
+			this.planesOf = vp;
+			this.planesNow = sidePlanes(vp);
+		}
+		return this.planesNow;
+	}
+	private planesOf: Float32Array | null = null;
+	private planesNow: Float32Array | null = null;
 
 	/**
 	 * The solid parts' Decals and Textures on a face of the reflection cube,
@@ -6246,17 +6306,25 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private reflFaceLayout: GPUBindGroupLayout | null = null;
 	private reflImagePipe: GPURenderPipeline | null = null;
 
-	/** Every image whose texture has arrived, over what glows, in the glow's pass. */
+	/** Every image whose texture has arrived and the view sees, over what glows, in the glow's pass. */
 	private veilImages(pass: GPURenderPassEncoder): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
+		const order = this.imageOrder;
+		// Both layers, in the buffer's order: the veil writes no colour to blend.
+		imageOrderInto(
+			order,
+			this.imageFar,
+			this.imageList,
+			null,
+			ORIGIN,
+			this.imageReady,
+			this.viewPlanes(),
+		);
+		if (order.length === 0) return;
+		order.sort((a, b) => a - b);
 		pass.setPipeline(this.imageVeil);
 		pass.setVertexBuffer(0, this.imageVertices);
-		this.imageList.forEach((quad, q) => {
-			const held = this.imageGroups.get(quad.asset);
-			if (!held) return;
-			pass.setBindGroup(1, held.group);
-			pass.draw(6, 1, q * 6);
-		});
+		this.imageDraws(pass, order);
 	}
 
 	private looks!: GPUTexture;

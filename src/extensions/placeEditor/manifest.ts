@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.3",
+	version: "0.103.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.4",
+			roswaal: "1.1.0-canary.191",
+			date: "2026-12-02",
+			text: "Decals and Textures: each quad's bounding sphere (ImageQuad.radius) tested against the view's side planes (sphereInView, viewPlanes) before it is drawn, in the place's pass and the glow's veil; ordered into kept arrays (imageOrderInto); quads that follow on in the buffer with one image drawn in one call (imageDraws); every image draw counted.",
+		},
 		{
 			version: "0.103.3",
 			roswaal: "1.1.0-canary.190",

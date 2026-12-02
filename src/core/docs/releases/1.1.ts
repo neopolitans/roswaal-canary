@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.191",
+		date: "2026-12-02",
+		headline: "Decals and Textures out of view are no longer drawn.",
+		changed: [
+			"Decals and Textures outside the view are left out of each frame, and those next to each other with the same image are drawn together. Their draws now count in the frame's totals.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.190",
 		date: "2026-12-02",
 		headline: "Less page work a frame, and the sticks and keys a frame sooner.",

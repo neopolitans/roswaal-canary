@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.2",
+	version: "0.103.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.3",
+			roswaal: "1.1.0-canary.190",
+			date: "2026-12-02",
+			text: "Page work a frame trimmed: the corner's readouts and gizmo written only when they change (cornerTurn); the selection's box kept until it or the parts change (boxKept, boxesMoved); the handles' GPU buffers kept and written into (handleBuffers); the memory table kept until something is made or let go; sticks and keys stepped in the frame that draws them (flyStep), not a display frame later; emitters waking in one frame share 300 warm-up steps (WARM_A_FRAME).",
+		},
 		{
 			version: "0.103.2",
 			roswaal: "1.1.0-canary.189",

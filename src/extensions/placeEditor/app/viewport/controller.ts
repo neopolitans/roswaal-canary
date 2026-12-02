@@ -726,6 +726,7 @@ export class ViewportController {
 					);
 			}
 		this.pivots = place.pivots ?? {};
+		this.boxesMoved();
 		const { nodes, classes } = place.outline;
 		this.kids = nodes.map(() => []);
 		this.workspace = -1;
@@ -1290,6 +1291,7 @@ export class ViewportController {
 		const uses = place.unions ?? [];
 		if (uses.length === 0) return;
 		for (const use of uses) this.words.set(use.id, unionOutline(use));
+		this.boxesMoved();
 		const waiting = unionsWaiting(place);
 		const fresh = waiting.filter((asset) => !this.unionModels.has(asset));
 		for (const asset of waiting) this.tally.want(`union:${asset}`, !this.unionModels.has(asset));
@@ -1387,8 +1389,22 @@ export class ViewportController {
 	private boxRound(indices: readonly number[]): Float32Array {
 		const own = indices.length === 1 ? this.words.get(indices[0]) : undefined;
 		if (own) return own;
+		// The selection's, kept: worked out on every pointer move and frame,
+		// it walked every part picked (1.5 ms for 5,000 on a computer).
+		const kept = this.boxKept;
+		if (kept && kept.of === indices) return kept.box;
 		const pivot = indices.length === 1 ? this.pivots[indices[0]] : undefined;
-		return boxAround(this.rowsOf(indices), pivot);
+		const box = boxAround(this.rowsOf(indices), pivot);
+		if (indices === this.selection) this.boxKept = { of: indices, box };
+		return box;
+	}
+
+	/** The selection's box, until it or the parts change: see boxRound and boxesMoved. */
+	private boxKept: { of: readonly number[]; box: Float32Array } | null = null;
+
+	/** The parts' boxes or pivots changed: the selection's is worked out again. */
+	private boxesMoved(): void {
+		this.boxKept = null;
 	}
 
 	/** The box round these, square to the world: the handles' in global space. */
@@ -1642,6 +1658,7 @@ export class ViewportController {
 			moveRow(copy, m, true);
 			this.pivots[id] = copy;
 		}
+		this.boxesMoved();
 		if (this.sceneQueued) return;
 		this.sceneQueued = true;
 		requestAnimationFrame(() => {
@@ -1660,6 +1677,7 @@ export class ViewportController {
 		this.place = drag.base.place;
 		for (const [id, w] of drag.base.words) this.words.set(id, w);
 		for (const [id, p] of drag.base.pivots) this.pivots[id] = p;
+		this.boxesMoved();
 		this.view?.setScene(drag.base.place);
 		this.refreshSelection();
 	}
@@ -1960,14 +1978,29 @@ export class ViewportController {
 	private fly(): void {
 		if (this.flying) return;
 		this.flying = true;
-		let last = performance.now();
-		const step = (now: number) => {
-			if (!this.moving() || !this.mounted) {
-				this.flying = false;
-				return;
-			}
-			const dt = Math.min(0.1, (now - last) / 1000);
-			last = now;
+		this.flyLast = performance.now();
+		this.redraw();
+	}
+
+	/** When the camera was last stepped by the sticks or keys: see flyStep. */
+	private flyLast = 0;
+
+	/**
+	 * The sticks' and keys' step, taken in the frame that draws it: from its
+	 * own requestAnimationFrame, it ran after the frame's and showed a display
+	 * frame late; under Unlimited, it stepped by the display's pace while the
+	 * frames went at the GPU's (page review; frame pacing review item 5).
+	 */
+	private flyStep(): void {
+		if (!this.flying) return;
+		if (!this.moving() || !this.mounted) {
+			this.flying = false;
+			return;
+		}
+		const now = performance.now();
+		const dt = Math.min(0.1, (now - this.flyLast) / 1000);
+		this.flyLast = now;
+		{
 			const [lx, ly] = this.sticks.look;
 			if (lx !== 0 || ly !== 0) this.look(lx * LOOK_RATE * dt, ly * LOOK_RATE * dt);
 			const b = this.back();
@@ -1982,10 +2015,7 @@ export class ViewportController {
 			push(mx, this.rise, -my);
 			const d = BASE_SPEED * this.state.speed * dt;
 			for (let a = 0; a < 3; a++) this.cam.target[a] += move[a] * d;
-			this.redraw();
-			requestAnimationFrame(step);
-		};
-		requestAnimationFrame(step);
+		}
 	}
 
 	// -- drawing -------------------------------------------------------------------
@@ -1997,6 +2027,7 @@ export class ViewportController {
 	mount(els: ViewportElements): () => void {
 		const run = ++this.mounted;
 		this.els = els;
+		this.cornerTurn = "";
 		const keys = this.keys();
 		addEventListener("keydown", keys.down);
 		addEventListener("keyup", keys.up);
@@ -3526,6 +3557,8 @@ export class ViewportController {
 				this.pending = false;
 				return;
 			}
+			// The sticks and keys, stepped for this frame: see flyStep.
+			this.flyStep();
 			// Capped, or Steady halved: not yet this frame's turn, so the next one is asked again.
 			const rate = this.options.frameRate;
 			// Steady measures the display's refresh from every frame it offers.
@@ -3640,6 +3673,8 @@ export class ViewportController {
 			// off, or the tab is hidden; shown again, it carries on.
 			// Not while a profile runs: its frames are timed one at a time, alone.
 			if (this.view.animates() && !document.hidden && !this.state.profiling) this.redraw(true);
+			// Still flying: the next frame, to step again.
+			if (this.flying) this.redraw();
 		};
 		this.nextFrame(draw);
 	}
@@ -4413,10 +4448,25 @@ export class ViewportController {
 		if (y <= -180) y += 360;
 		// No "-0.0": a turn that rounds to nothing is nothing.
 		const deg = (v: number) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
-		this.corner.rotation.textContent = `X ${deg(x)}°  Y ${deg(y)}°  Z 0.0°`;
-		if (this.corner.position) this.corner.position.textContent = this.cameraPosition();
-		this.drawGizmo();
+		// Written only when they change: every still frame drawn for moving
+		// particles rewrote the same text and rebuilt the gizmo's markup, a
+		// repaint under the corner's text shadows each time (page review,
+		// 2 Dec 2026).
+		const rotation = `X ${deg(x)}°  Y ${deg(y)}°  Z 0.0°`;
+		if (this.corner.rotation.textContent !== rotation) this.corner.rotation.textContent = rotation;
+		if (this.corner.position) {
+			const position = this.cameraPosition();
+			if (this.corner.position.textContent !== position)
+				this.corner.position.textContent = position;
+		}
+		if (this.cornerTurn !== rotation) {
+			this.cornerTurn = rotation;
+			this.drawGizmo();
+		}
 	}
+
+	/** The turn the corner's gizmo was last drawn for: see showRotation. */
+	private cornerTurn = "";
 
 	/** Where the camera is in the world, in studs, as Roblox writes a Position: "12.3, 4.5, -67.8". */
 	private cameraPosition(): string {

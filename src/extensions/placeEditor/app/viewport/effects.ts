@@ -105,6 +105,8 @@ export const LONGEST_STEP = 0.1;
 /** How a newly reached emitter is brought to how it would look by now: steps of this long, at most this many. */
 const WARM_STEP = 1 / 15;
 const WARM_STEPS = 150;
+/** Warm-up steps all the emitters waking in one frame share: see wake. */
+const WARM_A_FRAME = 300;
 
 /**
  * Stand-in images, for an effect with none or whose image has not arrived:
@@ -372,6 +374,8 @@ export class EffectsSim {
 	private beams: SceneBeam[] = [];
 	private last: number | null = null;
 	private elapsed = 0;
+	/** Warm-up steps left this frame: see wake. */
+	private warmLeft = WARM_A_FRAME;
 	private vertices = new Float32Array(0);
 	private words = new Uint32Array(0);
 	private instances = new Float32Array(0);
@@ -423,6 +427,7 @@ export class EffectsSim {
 	): EffectFrame {
 		const dt = this.last === null ? 0 : Math.max(0, Math.min(LONGEST_STEP, now - this.last));
 		this.last = now;
+		this.warmLeft = WARM_A_FRAME;
 		const timing = this.timing;
 		timing.step = 0;
 		timing.sort = 0;
@@ -561,11 +566,20 @@ export class EffectsSim {
 		em.awake = false;
 	}
 
-	/** An emitter come into reach: run on as far as its longest lifetime, so it looks as it would by now. */
+	/**
+	 * An emitter come into reach: run on as far as its longest lifetime, so it
+	 * looks as it would by now. The frame's emitters share WARM_A_FRAME steps:
+	 * one past them takes the same time in fewer, longer ones, rather than
+	 * each up to WARM_STEPS in one frame as the camera reaches several.
+	 */
 	private wake(em: Emitter): void {
 		em.awake = true;
 		const life = Math.max(em.def.lifetime[0], em.def.lifetime[1]);
-		const steps = Math.min(WARM_STEPS, Math.ceil(life / WARM_STEP));
+		const steps = Math.max(
+			Math.min(1, Math.ceil(life / WARM_STEP)),
+			Math.min(WARM_STEPS, Math.ceil(life / WARM_STEP), this.warmLeft),
+		);
+		this.warmLeft = Math.max(0, this.warmLeft - steps);
 		const dt = steps > 0 ? life / steps : 0;
 		for (let i = 0; i < steps; i++) this.step(em, dt);
 	}

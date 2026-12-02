@@ -139,6 +139,19 @@ export class GpuMemory {
 	}
 
 	use(canvas?: number): MemoryUse {
+		// Every frame's stats asked for it; it changes only as things are made
+		// and let go (page review, 2 Dec 2026).
+		const kept = this.kept;
+		if (kept && kept.canvas === canvas) return kept.use;
+		const use = this.made(canvas);
+		this.kept = { canvas, use };
+		return use;
+	}
+
+	/** The last `use`, until something is made or let go. */
+	private kept: { canvas: number | undefined; use: MemoryUse } | null = null;
+
+	private made(canvas?: number): MemoryUse {
 		const kinds = [...this.totals]
 			.filter(([, t]) => t.bytes > 0)
 			.map(([kind, t]) => ({ kind, bytes: t.bytes, count: t.count }));
@@ -148,11 +161,13 @@ export class GpuMemory {
 	}
 
 	private put({ kind, bytes }: { kind: MemoryKind; bytes: number }): void {
+		this.kept = null;
 		const t = this.totals.get(kind) ?? { bytes: 0, count: 0 };
 		this.totals.set(kind, { bytes: t.bytes + bytes, count: t.count + 1 });
 	}
 
 	private take({ kind, bytes }: { kind: MemoryKind; bytes: number }): void {
+		this.kept = null;
 		const t = this.totals.get(kind);
 		if (!t) return;
 		this.totals.set(kind, { bytes: t.bytes - bytes, count: t.count - 1 });

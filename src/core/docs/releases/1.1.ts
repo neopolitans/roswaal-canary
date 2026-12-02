@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.190",
+		date: "2026-12-02",
+		headline: "Less page work a frame, and the sticks and keys a frame sooner.",
+		changed: [
+			"The camera's corner readouts and axis gizmo are rewritten only when the camera turns or moves.",
+			"A selection's box and handles are no longer worked out and rebuilt from scratch every frame.",
+			"The touch sticks and movement keys move the camera in the frame they draw, a display frame sooner.",
+			"Particle emitters coming into view no longer stall a frame catching up.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.189",
 		date: "2026-12-02",
 		headline: "Profiles time the page around the 3D view.",

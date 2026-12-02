@@ -3919,14 +3919,29 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	setHandles(handles: Handles): void {
-		for (const h of this.handleDraws) h.buffer.destroy();
-		this.handleDraws = [];
+		// Each mesh's buffer kept and written into, grown when too small: made
+		// and destroyed again every frame the handles showed (page review).
+		this.handleDraws.length = 0;
 		this.handleMeshes.forEach((m, mesh) => {
 			const data = handles[m.kind];
 			const count = data.length / SCENE_STRIDE;
-			if (count > 0) this.handleDraws.push({ mesh, buffer: this.make(data, BUFFER.VERTEX), count });
+			if (count === 0) return;
+			let buffer = this.handleBuffers[mesh];
+			if (!buffer || buffer.size < data.byteLength) {
+				buffer?.destroy();
+				buffer = this.device.createBuffer({
+					size: Math.ceil((data.byteLength * 2) / 256) * 256,
+					usage: BUFFER.VERTEX | BUFFER.COPY_DST,
+				});
+				this.handleBuffers[mesh] = buffer;
+			}
+			this.device.queue.writeBuffer(buffer, 0, data);
+			this.handleDraws.push({ mesh, buffer, count });
 		});
 	}
+
+	/** The handles' buffers, by mesh: see setHandles. */
+	private handleBuffers: (GPUBuffer | undefined)[] = [];
 
 	setScene(scene: PlaceScene, moving = false): void {
 		for (const d of [

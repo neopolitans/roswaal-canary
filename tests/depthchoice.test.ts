@@ -33,7 +33,7 @@ describe("Automatic's depth path", () => {
 	it("keeps lean where it is clearly faster, as on a tile-based GPU in a dense place", () => {
 		const choice = measure(16, 13.3);
 		expect(choice.chosen).toBe("lean");
-		expect(choice.medians()?.lean).toBeLessThan(choice.medians()!.full);
+		expect(choice.averages()?.lean).toBeLessThan(choice.averages()!.full);
 	});
 
 	it("keeps full where lean is slower, or barely faster", () => {
@@ -41,11 +41,31 @@ describe("Automatic's depth path", () => {
 		expect(measure(10, 9.8).chosen).toBe("full");
 	});
 
+	/** The A12X at rest (2 Dec 2026): lean 0.9 ms faster in a 22 ms frame, timed in whole ms. */
+	it("keeps lean where it saves a ms in a long frame, timed by a whole-ms clock", () => {
+		const choice = new DepthChoice();
+		for (let i = 0; i < CHOICE_SAMPLES * 2 && !choice.chosen; i++) {
+			const path = choice.next();
+			const ms = (path === "full" ? 22.2 : 21.3) + ((i * 7) % 10) / 10;
+			choice.record(path, Math.floor(ms));
+		}
+		expect(choice.chosen).toBe("lean");
+	});
+
+	it("leaves a stall out of the average", () => {
+		const choice = new DepthChoice();
+		for (let i = 0; i < CHOICE_SAMPLES * 2 && !choice.chosen; i++) {
+			const path = choice.next();
+			choice.record(path, path === "lean" && i === 1 ? 80 : path === "full" ? 12 : 10);
+		}
+		expect(choice.chosen).toBe("lean");
+	});
+
 	it("measures again once reset", () => {
 		const choice = measure(16, 13);
 		choice.reset();
 		expect(choice.chosen).toBeNull();
-		expect(choice.medians()).toBeNull();
+		expect(choice.averages()).toBeNull();
 	});
 });
 
@@ -72,7 +92,7 @@ describe("a depth path kept for a device", () => {
 		const choice = new DepthChoice();
 		choice.keep("lean");
 		expect(choice.chosen).toBe("lean");
-		expect(choice.medians()).toBeNull();
+		expect(choice.averages()).toBeNull();
 	});
 
 	it("is measured again where the browser keeps nothing, or something unreadable", () => {

@@ -33,14 +33,14 @@ export interface AutomaticChoices {
 /** One depth path's measure: what was chosen, and the times behind it. */
 export interface DepthMeasure {
 	chosen: DepthPath | null;
-	medians: Record<DepthPath, number> | null;
+	averages: Record<DepthPath, number> | null;
 	/** Measured on this device before and kept: see keptDepth. */
 	kept: boolean;
 }
 
 /** A depth path's row: `label`, and what its frames are measured on. */
 function depthLine(depth: DepthMeasure, label: string, measuredOn: string): AutomaticLine {
-	const m = depth.medians;
+	const m = depth.averages;
 	return {
 		label,
 		value: depth.chosen
@@ -51,7 +51,7 @@ function depthLine(depth: DepthMeasure, label: string, measuredOn: string): Auto
 				? "Measuring"
 				: measuredOn,
 		detail: m
-			? `A frame's median: full ${ms(m.full)}, lean ${ms(m.lean)}.`
+			? `A frame's average: full ${ms(m.full)}, lean ${ms(m.lean)}.`
 			: depth.kept
 				? "Measured on this device before, and kept."
 				: "Full shades each pixel once after the depth; lean shades and tests depth in one draw.",

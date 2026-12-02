@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.0",
+	version: "0.103.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.1",
+			roswaal: "1.1.0-canary.188",
+			date: "2026-12-02",
+			text: "Automatic's depth paths compare averages of the fastest 90% of frames, the second kept when it is at least 0.5 ms and 2% faster (was medians and 5%), and are kept under roswaal.depthPaths, so each device measures again. Inspect shows averages.",
+		},
 		{
 			version: "0.103.0",
 			roswaal: "1.1.0-canary.187",

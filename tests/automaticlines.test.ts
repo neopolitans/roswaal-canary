@@ -14,7 +14,7 @@ const base: AutomaticChoices = {
 	backend: "WebGPU",
 	fellBackWhy: null,
 	quality: { auto: true, level: 10 },
-	depth: { chosen: null, medians: null, kept: false },
+	depth: { chosen: null, averages: null, kept: false },
 	lamps: { lights: 0, mode: "full" },
 	dynamic: null,
 };
@@ -32,18 +32,19 @@ describe("Automatic's choices", () => {
 	it("says a choice is still to be measured, then what it came to", () => {
 		expect(lines({})["Depth path"].value).toBe("Measured as the view moves");
 		expect(
-			lines({ depth: { chosen: null, medians: { full: 9, lean: 8.5 }, kept: false } })["Depth path"]
-				.value,
+			lines({ depth: { chosen: null, averages: { full: 9, lean: 8.5 }, kept: false } })[
+				"Depth path"
+			].value,
 		).toBe("Measuring");
 		const chosen = lines({
-			depth: { chosen: "lean", medians: { full: 10.2, lean: 7.5 }, kept: true },
+			depth: { chosen: "lean", averages: { full: 10.2, lean: 7.5 }, kept: true },
 		})["Depth path"];
 		expect(chosen.value).toBe("Lean · 2.7 ms faster");
-		expect(chosen.detail).toBe("A frame's median: full 10.2 ms, lean 7.5 ms.");
+		expect(chosen.detail).toBe("A frame's average: full 10.2 ms, lean 7.5 ms.");
 	});
 
 	it("says a depth path was kept from before on this device, with nothing measured now", () => {
-		const kept = lines({ depth: { chosen: "lean", medians: null, kept: true } })["Depth path"];
+		const kept = lines({ depth: { chosen: "lean", averages: null, kept: true } })["Depth path"];
 		expect(kept.value).toBe("Lean");
 		expect(kept.detail).toBe("Measured on this device before, and kept.");
 	});
@@ -53,9 +54,9 @@ describe("Automatic's choices", () => {
 		const both = lines({
 			depth: {
 				chosen: "full",
-				medians: { full: 9, lean: 9.6 },
+				averages: { full: 9, lean: 9.6 },
 				kept: true,
-				still: { chosen: "lean", medians: { full: 19.8, lean: 18.8 }, kept: true },
+				still: { chosen: "lean", averages: { full: 19.8, lean: 18.8 }, kept: true },
 			},
 		});
 		expect(both["Depth path"].value).toBe("Full");
@@ -63,9 +64,9 @@ describe("Automatic's choices", () => {
 		const waiting = lines({
 			depth: {
 				chosen: "full",
-				medians: null,
+				averages: null,
 				kept: true,
-				still: { chosen: null, medians: null, kept: false },
+				still: { chosen: null, averages: null, kept: false },
 			},
 		});
 		expect(waiting["Depth path, still"].value).toBe("Measured while the view is still");

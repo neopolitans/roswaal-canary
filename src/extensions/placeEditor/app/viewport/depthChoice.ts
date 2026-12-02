@@ -14,17 +14,26 @@
  *
  * Moving frames alternate the two, one frame each, so the camera's motion
  * falls on both alike; once each has CHOICE_SAMPLES frames, the second is
- * kept only where its median is clearly under the first's.
+ * kept only where its average is clearly under the first's.
  */
 
 /** Frames of each way timed before one is kept. */
 export const CHOICE_SAMPLES = 20;
-/** The second way is kept only when its median is under this share of the first's. */
-const SECOND_WINS = 0.95;
+/**
+ * The second way is kept only when its average is this much under the
+ * first's, ms, and this share of it: a frame is timed from its start to the
+ * GPU being done, page work and all, so a GPU saving is a smaller share of
+ * it. Medians compared with a 5% margin kept full on the author's A12X with
+ * the camera still, where lean saved 0.9 ms of the GPU's 16 (2 Dec 2026):
+ * 4% of a 22 ms frame, and Safari's clock reads whole ms, so medians tie.
+ */
+const SECOND_WINS_MS = 0.5;
+const SECOND_WINS_SHARE = 0.02;
 
-const median = (xs: number[]) => {
-	const s = [...xs].sort((a, b) => a - b);
-	return s[Math.floor(s.length / 2)];
+/** The mean of the fastest 90%: Safari's whole-ms clock averaged out, a stall left out. */
+const average = (xs: number[]) => {
+	const s = [...xs].sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(xs.length * 0.9)));
+	return s.reduce((a, b) => a + b, 0) / s.length;
 };
 
 /** Two ways measured against each other; the first kept unless the second is clearly faster. */
@@ -51,14 +60,16 @@ export class PassChoice<P extends string> {
 		list.push(ms);
 		const [first, second] = this.ways.map((w) => this.times.get(w) ?? []);
 		if (first.length < CHOICE_SAMPLES || second.length < CHOICE_SAMPLES) return;
-		this.chosen = median(second) < median(first) * SECOND_WINS ? this.ways[1] : this.ways[0];
+		const [a, b] = [average(first), average(second)];
+		this.chosen =
+			a - b >= Math.max(SECOND_WINS_MS, a * SECOND_WINS_SHARE) ? this.ways[1] : this.ways[0];
 	}
 
-	/** What was measured, for a report: each way's median, ms. */
-	medians(): Record<P, number> | null {
+	/** What was measured, for a report: each way's average, ms (see `average`). */
+	averages(): Record<P, number> | null {
 		const lists = this.ways.map((w) => this.times.get(w) ?? []);
 		if (lists.some((l) => l.length === 0)) return null;
-		return Object.fromEntries(this.ways.map((w, i) => [w, median(lists[i])])) as Record<P, number>;
+		return Object.fromEntries(this.ways.map((w, i) => [w, average(lists[i])])) as Record<P, number>;
 	}
 
 	/** Measured again: another place, size, view or setting. */
@@ -89,7 +100,7 @@ export class DepthChoice extends PassChoice<DepthPath> {
  * profile and benchmark station, which alternated the two paths on moving
  * frames for most of a benchmark and never finished (1.1.0-canary.120).
  */
-const DEPTH_KEPT = "roswaal.depthPath";
+const DEPTH_KEPT = "roswaal.depthPaths";
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 const store = (): Store | null => {

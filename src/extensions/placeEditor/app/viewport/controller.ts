@@ -3410,11 +3410,11 @@ export class ViewportController {
 			depth: this.view?.setDepthPath
 				? {
 						chosen: this.depth.chosen,
-						medians: this.depth.medians(),
+						averages: this.depth.averages(),
 						kept: !!key && keptDepth(key) !== null,
 						still: {
 							chosen: this.stillDepth.chosen,
-							medians: this.stillDepth.medians(),
+							averages: this.stillDepth.averages(),
 							kept: !!key && keptDepth(`${key} still`) !== null,
 						},
 					}

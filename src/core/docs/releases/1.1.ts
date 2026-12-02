@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.188",
+		date: "2026-12-02",
+		headline: "The depth path's measurement catches smaller savings.",
+		fixed: [
+			"Automatic now keeps the lean depth path where it saves half a millisecond or more. It needed 5% before, which a slow device's frames rarely showed. Each device measures again once.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.187",
 		date: "2026-12-02",
 		headline: "Choices that slowed tested devices are hidden unless asked for.",

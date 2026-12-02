@@ -228,7 +228,15 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				await view.settled();
 			}
 		};
-		await frames(6);
+		// What the view builds after its start built, and drawn with, so a build
+		// finishing (which asks for the maps again) does not fall in what is counted.
+		const building = (view as unknown as { building: Set<string> }).building;
+		for (let i = 0; i < 200 && building.size > 0; i++) {
+			await frames(1);
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		expect(building.size).toBe(0);
+		await frames(30);
 		const before = view.redraws();
 		// One part moved a stud up: another scene, as an edit makes.
 		const kind = SCENE_KINDS.find((k) => scene.kinds[k].count > 0);
@@ -246,6 +254,17 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(first.nearMaps - before.nearMaps).toBe(0);
 		await frames(14);
 		expect(view.redraws().nearMaps - before.nearMaps).toBe(1);
+		// A switch that changes what they hold (thin parts), as a quality level
+		// does: the same, a share a frame.
+		const was = view.redraws();
+		view.setRender({
+			...DEFAULT_RENDER,
+			features: { ...onThisDevice(top.features), thinParts: !onThisDevice(top.features).thinParts },
+		});
+		await frames(1);
+		expect(view.redraws().nearMaps - was.nearMaps).toBe(0);
+		await frames(14);
+		expect(view.redraws().nearMaps - was.nearMaps).toBe(1);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);

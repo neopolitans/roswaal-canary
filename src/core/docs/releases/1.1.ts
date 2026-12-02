@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.194",
+		date: "2026-12-02",
+		headline: "Changing quality or sky switches no longer stalls a frame.",
+		changed: [
+			"A quality level change, or switching sky shadows or thin parts in the Rendering panel, redraws the sky's shadows near the camera over a few frames, as edits do.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.193",
 		date: "2026-12-02",
 		headline: "Even frames under a frame-rate cap, and fairer frame timing.",

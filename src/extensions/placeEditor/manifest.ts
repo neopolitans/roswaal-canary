@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.6",
+	version: "0.103.7",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.7",
+			roswaal: "1.1.0-canary.194",
+			date: "2026-12-02",
+			text: "A switch or quality level that changes what the near sky maps hold (thin parts, sky shadows, near sky maps) draws them again a share a frame where they were drawn already (nearAgain), as an edit does since canary.192, not all in one frame.",
+		},
 		{
 			version: "0.103.6",
 			roswaal: "1.1.0-canary.193",

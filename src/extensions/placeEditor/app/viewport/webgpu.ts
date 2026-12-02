@@ -2647,7 +2647,13 @@ export class WebGpuView implements ViewRenderer {
 		// What the near maps and the lighting cells hold changed: draw them again.
 		const held = (r: RenderSettings) =>
 			`${passesOf(r.features).thinParts} ${featureBits(r.features) & (FEATURE_BIT.skyShadows | FEATURE_BIT.nearSky)}`;
-		if (held(render) !== held(this.render)) this.nearCentre = null;
+		// Drawn again a share a frame where they were drawn already, as after an
+		// edit (see `spread` in draw): all at once, as this did, it cost the
+		// A12X 36-40 ms in the frame a quality level or a switch changed them.
+		if (held(render) !== held(this.render) && this.nearCentre) {
+			if (this.nearFill) this.nearFill.again = true;
+			else this.nearAgain = true;
+		}
 		if (render.features !== this.render.features) {
 			this.reflStale();
 			this.gridStale = true;

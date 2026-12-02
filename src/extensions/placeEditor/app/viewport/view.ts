@@ -175,9 +175,10 @@ export interface ViewRenderer {
 	/**
 	 * The depth path, where the renderer has two: the parts' depth drawn
 	 * first, or (lean) shaded and depth-tested in one draw, for a tile-based
-	 * GPU. Automatic by the GPU; see WebGpuView.depthPath.
+	 * GPU. Automatic by the GPU; see WebGpuView.depthPath. `still`: the path
+	 * for frames whose eye has not moved, `path`'s unless given.
 	 */
-	setDepthPath?(path: "auto" | "full" | "lean"): void;
+	setDepthPath?(path: "auto" | "full" | "lean", still?: "auto" | "full" | "lean"): void;
 	leanDepth?(): boolean;
 	/**
 	 * WebGL2's depth, as a benchmark and a profile say it: reversed where the

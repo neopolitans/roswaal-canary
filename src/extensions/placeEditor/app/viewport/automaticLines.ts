@@ -14,12 +14,12 @@ export interface AutomaticChoices {
 	fellBackWhy: string | null;
 	quality: { auto: boolean; level: number };
 	/** The depth path, where the renderer has two; null where it draws one way. */
-	depth: {
-		chosen: DepthPath | null;
-		medians: Record<DepthPath, number> | null;
-		/** Measured on this device before and kept: see keptDepth. */
-		kept: boolean;
-	} | null;
+	depth:
+		| (DepthMeasure & {
+				/** The same for still frames, measured apart: see WebGpuView.stillDepthPath. */
+				still?: DepthMeasure;
+		  })
+		| null;
 	lamps: {
 		/** Light objects in the place. */
 		lights: number;
@@ -28,6 +28,34 @@ export interface AutomaticChoices {
 	};
 	/** Dynamic's render scale and Dynamic optimization's savings, or null with both off. */
 	dynamic: { share: number; savings: string[] } | null;
+}
+
+/** One depth path's measure: what was chosen, and the times behind it. */
+export interface DepthMeasure {
+	chosen: DepthPath | null;
+	medians: Record<DepthPath, number> | null;
+	/** Measured on this device before and kept: see keptDepth. */
+	kept: boolean;
+}
+
+/** A depth path's row: `label`, and what its frames are measured on. */
+function depthLine(depth: DepthMeasure, label: string, measuredOn: string): AutomaticLine {
+	const m = depth.medians;
+	return {
+		label,
+		value: depth.chosen
+			? m && depth.chosen === "lean"
+				? `Lean · ${ms(m.full - m.lean)} faster`
+				: cap(depth.chosen)
+			: m
+				? "Measuring"
+				: measuredOn,
+		detail: m
+			? `A frame's median: full ${ms(m.full)}, lean ${ms(m.lean)}.`
+			: depth.kept
+				? "Measured on this device before, and kept."
+				: "Full shades each pixel once after the depth; lean shades and tests depth in one draw.",
+	};
 }
 
 export interface AutomaticLine {
@@ -64,22 +92,9 @@ export function automaticLines(
 	});
 
 	if (depth) {
-		const m = depth.medians;
-		lines.push({
-			label: "Depth path",
-			value: depth.chosen
-				? m && depth.chosen === "lean"
-					? `Lean · ${ms(m.full - m.lean)} faster`
-					: cap(depth.chosen)
-				: m
-					? "Measuring"
-					: "Measured as the view moves",
-			detail: m
-				? `A frame's median: full ${ms(m.full)}, lean ${ms(m.lean)}.`
-				: depth.kept
-					? "Measured on this device before, and kept."
-					: "Full shades each pixel once after the depth; lean shades and tests depth in one draw.",
-		});
+		lines.push(depthLine(depth, "Depth path", "Measured as the view moves"));
+		if (depth.still)
+			lines.push(depthLine(depth.still, "Depth path, still", "Measured while the view is still"));
 	}
 
 	lines.push(

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.101.4",
+	version: "0.102.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.102.0",
+			roswaal: "1.1.0-canary.186",
+			date: "2026-12-02",
+			text: "Automatic's depth path is measured on still frames apart from moving ones (stillDepth, kept per device under its key and ' still'), and the view draws each frame by whether its eye moved (setDepthPath's still path, leanDepth). Inspect shows a Depth path, still row; reports say both.",
+		},
 		{
 			version: "0.101.4",
 			roswaal: "1.1.0-canary.185",

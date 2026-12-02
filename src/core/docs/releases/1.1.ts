@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.186",
+		date: "2026-12-02",
+		headline: "The depth path is measured with the camera still as well as moving.",
+		changed: [
+			"Automatic measures the depth path for still frames as well as moving ones, and draws each with the faster of the two. The Rendering panel's Inspect tab shows both.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.185",
 		date: "2026-12-02",
 		headline: "Neon glow costs less with Occlusion culling on and the camera still.",

@@ -2794,9 +2794,7 @@ export class ViewportController {
 			settings: {
 				...benchmarkSettings(options),
 				// What Automatic measured and chose, which a run draws with too.
-				...(this.view.setDepthPath
-					? { "Depth path, measured": this.depth.chosen ?? "full (not yet measured)" }
-					: {}),
+				...(this.view.setDepthPath ? { "Depth path, measured": this.depthText() } : {}),
 				...(this.view.depthKind ? { Depth: this.view.depthKind() } : {}),
 			},
 			...(run.ab
@@ -3231,6 +3229,14 @@ export class ViewportController {
 	private savings = new DynamicSavings();
 	/** Automatic's depth path, measured in use once a device, then kept: see depthChoice.ts. */
 	private depth = new DepthChoice();
+	/** The same, for still frames: see WebGpuView.stillDepthPath. */
+	private stillDepth = new DepthChoice();
+
+	/** The view's depth paths as measured: the moving one for still frames too until theirs is. */
+	private applyDepthPaths(): void {
+		const moving = this.depth.chosen ?? "auto";
+		this.view?.setDepthPath?.(moving, this.stillDepth.chosen ?? moving);
+	}
 
 	/** The view's light objects as the setting, the switch, Dynamic optimization and the measurement say. */
 	private applyLampMode(): void {
@@ -3277,11 +3283,20 @@ export class ViewportController {
 	 */
 	private depthAfresh(): void {
 		this.depth.reset();
+		this.stillDepth.reset();
 		const key = this.deviceKey();
 		const kept = key && this.view?.setDepthPath ? keptDepth(key) : null;
-		if (!kept) return;
-		this.depth.keep(kept);
-		this.view?.setDepthPath?.(kept);
+		const keptStill = key && this.view?.setDepthPath ? keptDepth(`${key} still`) : null;
+		if (kept) this.depth.keep(kept);
+		if (keptStill) this.stillDepth.keep(keptStill);
+		this.applyDepthPaths();
+	}
+
+	/** What Automatic measured for each depth path, for a report. */
+	private depthText(): string {
+		const moving = this.depth.chosen ?? "full (not yet measured)";
+		const still = this.stillDepth.chosen ?? "as moving (not yet measured)";
+		return `${moving} moving, ${still} still`;
 	}
 
 	/** Dynamic and Dynamic optimization back to the start: Native, no savings taken. */
@@ -3397,6 +3412,11 @@ export class ViewportController {
 						chosen: this.depth.chosen,
 						medians: this.depth.medians(),
 						kept: !!key && keptDepth(key) !== null,
+						still: {
+							chosen: this.stillDepth.chosen,
+							medians: this.stillDepth.medians(),
+							kept: !!key && keptDepth(`${key} still`) !== null,
+						},
 					}
 				: null,
 			lamps: {
@@ -3547,12 +3567,22 @@ export class ViewportController {
 			const moving = !still && gap < this.refresh.period() * 4;
 			// WebGPU says when the GPU is done with the frame: how much room is left.
 			const timed = this.view.backend === "WebGPU";
-			// Automatic's depth path, measured on moving frames: see depthChoice.ts.
-			const depthPath =
-				timed && moving && this.depth.chosen === null && this.view.setDepthPath
-					? this.depth.next()
+			// Automatic's depth path, measured on moving frames and on still ones
+			// apart (see depthChoice.ts): the way measured drawn for the whole
+			// frame, still or not; the rest drawn as measured so far.
+			const measuring =
+				timed && !!this.view.setDepthPath
+					? moving
+						? this.depth.chosen === null
+							? this.depth
+							: null
+						: this.stillDepth.chosen === null
+							? this.stillDepth
+							: null
 					: null;
-			if (depthPath) this.view.setDepthPath?.(depthPath);
+			const depthPath = measuring ? measuring.next() : null;
+			if (depthPath) this.view.setDepthPath?.(depthPath, depthPath);
+			else this.applyDepthPaths();
 			this.drawOnce(now);
 			if (rate === "steady") this.steady.drawn(now, timed);
 			const dynamic =
@@ -3563,14 +3593,14 @@ export class ViewportController {
 					const ms = performance.now() - started;
 					if (rate === "steady") steady.worked(ms, now);
 					if (dynamic && moving) this.dynamicFrame(now, ms, true);
-					if (depthPath) {
-						this.depth.record(depthPath, ms);
-						const chosen = this.depth.chosen;
+					if (depthPath && measuring) {
+						measuring.record(depthPath, ms);
+						const chosen = measuring.chosen;
 						if (chosen) {
-							this.view?.setDepthPath?.(chosen);
+							this.applyDepthPaths();
 							// Kept for this device: not measured again for every place and size.
 							const key = this.deviceKey();
-							if (key) keepDepth(key, chosen);
+							if (key) keepDepth(measuring === this.depth ? key : `${key} still`, chosen);
 						}
 					}
 				});
@@ -3808,9 +3838,7 @@ export class ViewportController {
 		const settings: Record<string, string> = {
 			...benchmarkSettings(options),
 			"View rebuilds": rebuilds ? "Measured" : "Left out: antialiasing kept as set",
-			...(view.setDepthPath
-				? { "Depth path, measured": this.depth.chosen ?? "full (not yet measured)" }
-				: {}),
+			...(view.setDepthPath ? { "Depth path, measured": this.depthText() } : {}),
 		};
 		const pose = this.cameraPose();
 		const camera = poseText(pose);

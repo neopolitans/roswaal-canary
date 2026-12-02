@@ -2470,11 +2470,19 @@ export class WebGpuView implements ViewRenderer {
 	 * 2.7 ms faster in another (24 Nov). A profile times both.
 	 */
 	private depthPath: "auto" | "full" | "lean" = "auto";
-	setDepthPath(path: "auto" | "full" | "lean"): void {
+	setDepthPath(path: "auto" | "full" | "lean", still: "auto" | "full" | "lean" = path): void {
 		this.depthPath = path;
+		this.stillDepthPath = still;
 	}
+	/**
+	 * The path for a frame whose eye has not moved: measured apart, as which
+	 * is faster differs. On the author's A12X at Native, lean was 1.0 ms
+	 * faster with the camera still in three profiles (2 Dec 2026), where the
+	 * moving frames Automatic measures had chosen full.
+	 */
+	private stillDepthPath: "auto" | "full" | "lean" = "auto";
 	leanDepth(): boolean {
-		return this.depthPath === "lean";
+		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
 	private solidDepth!: GPURenderPipeline;
 	private lines!: GPURenderPipeline;
@@ -2688,6 +2696,10 @@ export class WebGpuView implements ViewRenderer {
 		this.runsDark.clear();
 		this.runsRest.clear();
 		this.litBudget = LIT_TESTS_A_FRAME;
+		// Occlusion's image is made only where a draw is tested against it (see
+		// occlusionTests), and not while the eye moves, which leaves it
+		// unusable; the depth path is chosen by it too (leanDepth).
+		this.eyeMoving = this.eyes.moved(camera.eye);
 		// The parts no light reaches are told apart only while there is light
 		// code to leave out, and not while lights are moving (a drag), when
 		// every part is drawn as lit.
@@ -2715,9 +2727,6 @@ export class WebGpuView implements ViewRenderer {
 			lookAt(camera.eye, camera.at),
 		);
 		const planes = sidePlanes(vp);
-		// Occlusion's image is made only where a draw is tested against it (see
-		// occlusionTests), and not while the eye moves, which leaves it unusable.
-		this.eyeMoving = this.eyes.moved(camera.eye);
 		this.occludable =
 			passes.occlusion && draws.some((d) => d.chunks && occlusionTests(d.indexCount));
 		const depth =

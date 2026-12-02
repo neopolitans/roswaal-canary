@@ -48,6 +48,30 @@ describe("Automatic's choices", () => {
 		expect(kept.detail).toBe("Measured on this device before, and kept.");
 	});
 
+	/** Still frames measured apart: lean can win at rest where full won moving (A12X, 2 Dec 2026). */
+	it("gives still frames' depth path a row of its own", () => {
+		const both = lines({
+			depth: {
+				chosen: "full",
+				medians: { full: 9, lean: 9.6 },
+				kept: true,
+				still: { chosen: "lean", medians: { full: 19.8, lean: 18.8 }, kept: true },
+			},
+		});
+		expect(both["Depth path"].value).toBe("Full");
+		expect(both["Depth path, still"].value).toBe("Lean · 1.0 ms faster");
+		const waiting = lines({
+			depth: {
+				chosen: "full",
+				medians: null,
+				kept: true,
+				still: { chosen: null, medians: null, kept: false },
+			},
+		});
+		expect(waiting["Depth path, still"].value).toBe("Measured while the view is still");
+		expect(lines({})["Depth path, still"]).toBeUndefined();
+	});
+
 	/** WebGL2 draws one way: no depth path to choose. */
 	it("leaves out the depth path where there is one way", () => {
 		expect(lines({ depth: null })["Depth path"]).toBeUndefined();

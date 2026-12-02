@@ -80,8 +80,10 @@ import {
 	type CameraPose,
 	type LevelRow,
 	type MovingRow,
+	type PageSample,
 	type ProfileResult,
 	type ProfileTrail,
+	pageTime,
 	poseText,
 	readTrail,
 	type ShownWork,
@@ -588,6 +590,10 @@ export class ViewportController {
 	private corner: CornerElements | null = null;
 	private mounted = 0;
 	private pending = false;
+	/** While the profile's display-paced frames run: each one's page time. See PageTime. */
+	private pageSink: PageSample[] | null = null;
+	/** The overlays' time in the frame being drawn: see PageTime. */
+	private overlayMs = 0;
 	/** A profile is drawing its own frames, one at a time: see waitedFrames. */
 	private ownFrames = false;
 	private holding = 0;
@@ -3609,7 +3615,26 @@ export class ViewportController {
 			if (rate === "unlimited") this.inFlight = [this.inFlight[1], this.view.settled()];
 			else if (timed) this.gpuQueue.sent(this.view, now, this.view.settled());
 			this.countFrame(now);
+			const corner = performance.now();
 			this.showRotation();
+			this.overlayMs += performance.now() - corner;
+			// The page's time for this frame, while a profile counts it: see PageTime.
+			const sink = this.pageSink;
+			if (sink) {
+				const end = performance.now();
+				const sample: PageSample = {
+					callback: end - started,
+					renderer: this.view.stats().cpu,
+					overlays: this.overlayMs,
+					before: Math.max(0, started - now),
+					after: Number.NaN,
+				};
+				sink.push(sample);
+				asap((at) => {
+					sample.after = at - end;
+				});
+			}
+			this.overlayMs = 0;
 			// Beams and particles that move keep the view drawing, at the frame
 			// rate's pace, until nothing moves, the Rendering panel turns them
 			// off, or the tab is hidden; shown again, it carries on.
@@ -3624,9 +3649,11 @@ export class ViewportController {
 		const view = this.view;
 		if (!view) return;
 		const camera = this.camera();
+		const overlays = performance.now();
 		if ((showsHandles(this.state.tool) || this.state.pivotEdit) && this.selection.length > 0)
 			this.drawHandles(camera.eye);
 		this.followGizmos(camera.eye);
+		this.overlayMs += performance.now() - overlays;
 		// The GPU's times only as often as they are read: every frame for a
 		// benchmark, a profile or the Performance panel's graph; Automatic's
 		// level, which adds up time over many frames, from one in a few.
@@ -3641,7 +3668,9 @@ export class ViewportController {
 		);
 		view.draw(camera, this.stillNext);
 		this.stillNext = false;
+		const pivot = performance.now();
 		this.drawPivot();
+		this.overlayMs += performance.now() - pivot;
 		this.frames.push(now);
 		this.recordFrame(now);
 		if (this.firstFrameLog) {
@@ -3721,6 +3750,11 @@ export class ViewportController {
 			...spread(times),
 			...(gpu.length >= Math.min(5, n) ? { gpuMs: spread(gpu).median } : {}),
 			...(cpu.length > 0 ? { cpuMs: spread(cpu).median } : {}),
+			means: {
+				wall: steady(times),
+				...(gpu.length >= Math.min(5, n) ? { gpu: steady(gpu) } : {}),
+				...(cpu.length > 0 ? { cpu: steady(cpu) } : {}),
+			},
 			...(effects.length > 0
 				? { cpuSteps: { effects: spread(effects).median, culling: spread(culling).median } }
 				: {}),
@@ -3785,8 +3819,23 @@ export class ViewportController {
 	/** The frame on screen, at the display's pace: a few frames to settle, then up to `n` timed. */
 	private async timeFrames(label: string, n: number): Promise<Timed> {
 		await this.drawFrames(4, 400);
-		const times = await this.drawFrames(n, PROFILE_BUDGET);
-		return { label, ...spread(times) };
+		const samples: PageSample[] = [];
+		this.pageSink = samples;
+		let times: number[];
+		try {
+			times = await this.drawFrames(n, PROFILE_BUDGET);
+			// The last frame's after, which waits for the page's next moment.
+			await new Promise((r) => setTimeout(r, 20));
+		} finally {
+			this.pageSink = null;
+		}
+		const page = pageTime(samples);
+		return {
+			label,
+			...spread(times),
+			means: { wall: steady(times) },
+			...(page ? { page } : {}),
+		};
 	}
 
 	/**

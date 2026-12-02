@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.189",
+		date: "2026-12-02",
+		headline: "Profiles time the page around the 3D view.",
+		added: [
+			"Profiles time the page's own work for each frame on screen: the renderer, the overlays drawn over the view, and the browser's work before and after. One frame waited for gives averages, with the time in neither the GPU nor the renderer.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.188",
 		date: "2026-12-02",
 		headline: "The depth path's measurement catches smaller savings.",

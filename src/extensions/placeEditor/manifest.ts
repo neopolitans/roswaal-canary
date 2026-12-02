@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.1",
+	version: "0.103.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.2",
+			roswaal: "1.1.0-canary.189",
+			date: "2026-12-02",
+			text: "Profiles time the page around the renderer: the On screen row notes each frame's whole turn, the renderer's draw, the overlays (handles, gizmos, pivot, the corner's readouts), the time before the turn and after it to the page's next moment (PageTime, means), and the waited frame gives means of the frame, the GPU and the draw, with what is in neither.",
+		},
 		{
 			version: "0.103.1",
 			roswaal: "1.1.0-canary.188",

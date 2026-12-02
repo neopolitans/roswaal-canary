@@ -298,10 +298,60 @@ export function stagesTotal(
 }
 
 /** One measurement of the free-running frame: the setting, and its frame times. */
+/**
+ * The page's own time for a frame drawn at the display's pace, as means
+ * (see `steady`: Safari's clock reads whole ms, so medians of it are whole
+ * ms too). `callback`: the frame's whole turn, the renderer's draw among it
+ * (`renderer`) and the controller's overlays (`overlays`: handles, gizmos,
+ * the pivot and the corner's readouts, drawn into the page); `before`: from
+ * the display's frame to the turn starting, other work ahead of it;
+ * `after`: from the turn ending to the page's next moment, about the
+ * browser's style, layout and paint for it.
+ */
+export interface PageTime {
+	frames: number;
+	callback: number;
+	renderer: number;
+	overlays: number;
+	before: number;
+	after: number;
+}
+
+/** One frame's page time, as the controller notes it: see PageTime. */
+export interface PageSample {
+	callback: number;
+	renderer: number;
+	overlays: number;
+	before: number;
+	after: number;
+}
+
+/** PageTime from the frames noted. */
+export function pageTime(samples: readonly PageSample[]): PageTime | undefined {
+	if (samples.length === 0) return undefined;
+	const mean = (k: keyof PageSample) => steady(samples.map((s) => s[k]));
+	return {
+		frames: samples.length,
+		callback: mean("callback"),
+		renderer: mean("renderer"),
+		overlays: mean("overlays"),
+		before: mean("before"),
+		after: mean("after"),
+	};
+}
+
 export interface Timed {
 	label: string;
 	median: number;
 	p95: number;
+	/**
+	 * Means (see `steady`), where a coarse clock makes medians whole ms: the
+	 * frame, the GPU's time and the renderer's draw call. What is left of the
+	 * frame past the two is in neither: the browser's own work for it.
+	 */
+	means?: { wall: number; gpu?: number; cpu?: number };
+	/** The page's own time for each frame, on the display-paced rows: see PageTime. */
+	page?: PageTime;
 	/**
 	 * The GPU's own time for the frame, by its timers, where it has them: the
 	 * waited time can run to the next screen refresh (Safari's often does).
@@ -638,9 +688,19 @@ export function profileReport(result: ProfileResult): string {
 	lines.push(
 		`On screen: ${msText(result.baseline.median)} (${fpsText(result.baseline.median)}), slow frames ${msText(result.baseline.p95)}`,
 	);
+	const page = result.baseline.page;
+	if (page)
+		lines.push(
+			`The page a frame on screen (means of ${page.frames}): its turn ${msText(page.callback)} (the renderer ${msText(page.renderer)}, overlays ${msText(page.overlays)}, the rest ${msText(Math.max(0, page.callback - page.renderer - page.overlays))}); before it ${msText(page.before)}; after it, style, layout and paint ${msText(page.after)}`,
+		);
 	lines.push(
 		`One frame, waited for: ${msText(result.frame.median)}, slow frames ${msText(result.frame.p95)}`,
 	);
+	const means = result.frame.means;
+	if (means && means.gpu !== undefined && means.cpu !== undefined)
+		lines.push(
+			`Means: the frame ${msText(means.wall)}, the GPU ${msText(means.gpu)}, the renderer's draw ${msText(means.cpu)}, in neither ${msText(Math.max(0, means.wall - means.gpu - means.cpu))}`,
+		);
 	for (const line of profileVerdict(result)) lines.push(line);
 	if (result.frame.cpuMs !== undefined) {
 		const steps = result.frame.cpuSteps;

@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	type ProfileResult,
+	pageTime,
 	passTimes,
 	profileReport,
 	profileVerdict,
@@ -304,6 +305,31 @@ describe("what the profile says", () => {
 			resolution: [RESULT.resolution[0], { label: "25%", median: 70, p95: 75 }],
 		};
 		expect(profileVerdict(flat)[0]).toMatch(/^Not bound by filling pixels/);
+	});
+
+	/** The page's time a frame, as means: Safari's clock reads whole ms. */
+	it("averages the page's time a frame, and says it with the waited frame's means", () => {
+		const samples = Array.from({ length: 10 }, (_, i) => ({
+			callback: i % 2 === 0 ? 6 : 7,
+			renderer: 5,
+			overlays: i % 2 === 0 ? 0 : 1,
+			before: 0,
+			after: 1,
+		}));
+		const page = pageTime(samples);
+		expect(page).toMatchObject({ frames: 10, callback: 6.5, renderer: 5, overlays: 0.5, after: 1 });
+		expect(pageTime([])).toBeUndefined();
+		const text = profileReport({
+			...RESULT,
+			baseline: { ...RESULT.baseline, page },
+			frame: { ...RESULT.frame, means: { wall: 23.4, gpu: 17.4, cpu: 4.6 } },
+		});
+		expect(text).toContain(
+			"The page a frame on screen (means of 10): its turn 6.50 ms (the renderer 5.00 ms, overlays 0.50 ms, the rest 1.00 ms); before it 0.00 ms; after it, style, layout and paint 1.00 ms",
+		);
+		expect(text).toContain(
+			"Means: the frame 23.4 ms, the GPU 17.4 ms, the renderer's draw 4.60 ms, in neither 1.40 ms",
+		);
 	});
 
 	it("puts everything in the report, to paste", () => {

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.183",
+		date: "2026-12-02",
+		headline: "Sky shadows redrawn with less work on iPads.",
+		changed: [
+			"On Apple devices, redrawing the sky's shadows after an edit runs a quarter as many pixel shader invocations. The picture is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.182",
 		date: "2026-12-02",
 		headline: "Lighter orbiting on touch screens, and Sky shadow precision renamed.",

@@ -297,6 +297,22 @@ const LIT_TESTS_A_FRAME = 400_000;
 /** How long the lights must be still before a part is told dark: not through a drag. */
 const LIGHTS_SETTLE_MS = 400;
 
+/** The near maps' opening four texels a fragment: see WebGpuView.makePackedOpen. */
+interface PackedOpen {
+	acrossFar: GPURenderPipeline;
+	downFar: GPURenderPipeline;
+	acrossNear: GPURenderPipeline;
+	downNear: GPURenderPipeline;
+	unpack: GPURenderPipeline;
+	/** The map a quarter as wide, four texels a texel: the passes go from one to the other. */
+	a: GPUTexture;
+	b: GPUTexture;
+	/** The first pass, from each near layer (either set's). */
+	first: GPUBindGroup[];
+	fromA: GPUBindGroup;
+	fromB: GPUBindGroup;
+}
+
 interface SolidPair {
 	solid: GPURenderPipeline;
 	solidWrite: GPURenderPipeline;
@@ -8325,7 +8341,16 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 		rest: [GPUBindGroup, GPUBindGroup, GPUBindGroup];
 		/** Scratch 1 into the layer as it is: the compute version's last step. */
 		copy: GPUBindGroup;
+		/** Four texels a fragment: see packedOpen. Absent where it did not build. */
+		packed?: PackedOpen;
 	};
+
+	/**
+	 * Which way the near maps are opened: null, by the GPU (four texels a
+	 * fragment on Apple's, compute elsewhere); true, by passes wherever the
+	 * device is (for tests and captures on a computer).
+	 */
+	openByPasses: boolean | null = null;
 
 	/**
 	 * Opening each near sky map (the farthest depth over a few texels, then the
@@ -8448,11 +8473,28 @@ fn along(pos: vec4f) -> f32 {
 		};
 		// Built away from the frame (see buildLater): the near maps are opened
 		// again once it is, as they are once the compute version is.
+		const packed = this.makePackedOpen(r, idle);
 		this.buildLater(
 			"The near maps' opening",
-			() => Promise.all([fromDepth, float, toDepth]),
-			([fromPipe, floatPipe, depthPipe]) => {
-				this.skyOpen = { fromDepth: fromPipe, float: floatPipe, toDepth: depthPipe, ...groups };
+			() =>
+				Promise.all([
+					fromDepth,
+					float,
+					toDepth,
+					// Where it does not build, the four passes as before, said among the GPU's errors.
+					packed.catch((err) => {
+						this.noteGpuError(`The near maps' packed opening did not build: ${String(err)}`);
+						return undefined;
+					}),
+				]),
+			([fromPipe, floatPipe, depthPipe, packedOpen]) => {
+				this.skyOpen = {
+					fromDepth: fromPipe,
+					float: floatPipe,
+					toDepth: depthPipe,
+					...groups,
+					packed: packedOpen,
+				};
 				this.skyDirty = true;
 				// The four passes until it is built, and where it cannot be.
 				this.makeSkyOpenCompute(r).catch(() => {
@@ -8460,6 +8502,153 @@ fn along(pos: vec4f) -> f32 {
 				});
 			},
 		);
+	}
+
+	/**
+	 * The opening's four passes, each fragment four texels side by side (one
+	 * rgba32float texel of a map a quarter as wide), and a last pass that
+	 * writes them into the layer one a fragment: the same farthest and
+	 * nearest over the same texels, the edges clamped alike, so the layer
+	 * comes out bit for bit as the four passes' did. On an A12X the four
+	 * passes, a fragment a texel, took about 1.6 ms each, 50 ms for the eight
+	 * near maps a whole redraw opens (the author's profiles, 2 Dec 2026):
+	 * here a quarter of the fragments and about a third of the reads.
+	 */
+	private async makePackedOpen(r: number, idle: GPUTextureView): Promise<PackedOpen> {
+		const d = this.device;
+		const quarter = SKY_MAP / 4;
+		// The texels four side by side need across, and the packed texels holding them.
+		const need = 4 + 2 * r;
+		const spans = Math.floor((3 + r) / 4) + Math.ceil(r / 4) + 1;
+		const module = d.createShaderModule({
+			code: /* wgsl */ `
+@group(0) @binding(0) var srcDepth: texture_depth_2d_array;
+@group(0) @binding(1) var src: texture_2d<f32>;
+const R = ${r}i;
+const LAST = ${SKY_MAP - 1}i;
+const QLAST = ${quarter - 1}i;
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let xy = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+	return vec4f(xy, 0.0, 1.0);
+}
+// Across, the farthest, from the layer itself.
+@fragment fn fsAcrossFar(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+	let x0 = i32(pos.x) * 4;
+	let y = i32(pos.y);
+	var v: array<f32, ${need}>;
+	for (var j = 0; j < ${need}; j++) { v[j] = textureLoad(srcDepth, vec2i(clamp(x0 - R + j, 0, LAST), y), 0, 0); }
+	var o = vec4f(0.0);
+	for (var k = 0; k < 4; k++) {
+		var m = 0.0;
+		for (var j = 0; j <= 2 * R; j++) { m = max(m, v[k + j]); }
+		o[k] = m;
+	}
+	return o;
+}
+// Across, the nearest, from packed texels: those covering the four's reach.
+@fragment fn fsAcrossNear(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+	let x0 = i32(pos.x) * 4;
+	let y = i32(pos.y);
+	let base = max(0, (x0 - R) >> 2u);
+	var p: array<vec4f, ${spans}>;
+	for (var j = 0; j < ${spans}; j++) { p[j] = textureLoad(src, vec2i(min(base + j, QLAST), y), 0); }
+	var o = vec4f(2.0);
+	for (var k = 0; k < 4; k++) {
+		var m = 2.0;
+		for (var j = -R; j <= R; j++) {
+			let x = clamp(x0 + k + j, 0, LAST);
+			m = min(m, p[(x >> 2u) - base][x & 3]);
+		}
+		o[k] = m;
+	}
+	return o;
+}
+// Down, four texels at once.
+fn down(pos: vec4f, least: bool) -> vec4f {
+	let c = vec2i(pos.xy);
+	var m = select(vec4f(0.0), vec4f(2.0), least);
+	for (var j = -R; j <= R; j++) {
+		let v = textureLoad(src, vec2i(c.x, clamp(c.y + j, 0, LAST)), 0);
+		m = select(max(m, v), min(m, v), least);
+	}
+	return m;
+}
+@fragment fn fsDownFar(@builtin(position) pos: vec4f) -> @location(0) vec4f { return down(pos, false); }
+@fragment fn fsDownNear(@builtin(position) pos: vec4f) -> @location(0) vec4f { return down(pos, true); }
+// Into the layer, a texel a fragment.
+@fragment fn fsUnpack(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
+	let c = vec2i(pos.xy);
+	return textureLoad(src, vec2i(c.x >> 2u, c.y), 0)[c.x & 3];
+}
+`,
+		});
+		const layout = d.createBindGroupLayout({
+			entries: [
+				{
+					binding: 0,
+					visibility: STAGE.FRAGMENT,
+					texture: { sampleType: "depth", viewDimension: "2d-array" },
+				},
+				{ binding: 1, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
+			],
+		});
+		const pipelineLayout = d.createPipelineLayout({ bindGroupLayouts: [layout] });
+		const toPacked = (entryPoint: string) =>
+			d.createRenderPipelineAsync({
+				layout: pipelineLayout,
+				vertex: { module, entryPoint: "vsFull" },
+				fragment: { module, entryPoint, targets: [{ format: "rgba32float" }] },
+				primitive: { topology: "triangle-list" },
+			});
+		const [acrossFar, downFar, acrossNear, downNear, unpack] = await Promise.all([
+			toPacked("fsAcrossFar"),
+			toPacked("fsDownFar"),
+			toPacked("fsAcrossNear"),
+			toPacked("fsDownNear"),
+			d.createRenderPipelineAsync({
+				layout: pipelineLayout,
+				vertex: { module, entryPoint: "vsFull" },
+				fragment: { module, entryPoint: "fsUnpack", targets: [] },
+				primitive: { topology: "triangle-list" },
+				depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "always" },
+			}),
+		]);
+		const [a, b] = [0, 1].map(() =>
+			d.createTexture({
+				size: [quarter, SKY_MAP],
+				format: "rgba32float",
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+			}),
+		);
+		const group = (depth: GPUTextureView, from: GPUTexture) =>
+			d.createBindGroup({
+				layout,
+				entries: [
+					{ binding: 0, resource: depth },
+					{ binding: 1, resource: viewOf(from) },
+				],
+			});
+		return {
+			acrossFar,
+			downFar,
+			acrossNear,
+			downNear,
+			unpack,
+			a,
+			b,
+			first: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
+				group(
+					this.skyMaps.createView({
+						dimension: "2d-array",
+						baseArrayLayer: SKY_NEAR_LAYER + k,
+						arrayLayerCount: 1,
+					}),
+					b,
+				),
+			),
+			fromA: group(idle, a),
+			fromB: group(idle, b),
+		};
 	}
 
 	/**
@@ -8594,7 +8783,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		if (!o) return;
 		// Not on Apple's GPUs: an iPad Mini's took 17-19 ms in compute against
 		// 12-14 ms for the four passes (canary.17).
-		const cs = /apple/i.test(this.gpuName) ? null : this.skyOpenCompute;
+		const passes = this.openByPasses ?? /apple/i.test(this.gpuName);
+		const cs = passes ? null : this.skyOpenCompute;
 		if (cs) {
 			const groups = SKY_MAP / 16;
 			for (let k = from; k < from + count; k++) {
@@ -8628,6 +8818,46 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				copy.setBindGroup(0, cs.copyGroup);
 				copy.draw(3);
 				copy.end();
+			}
+			return;
+		}
+		const packed = o.packed;
+		if (packed) {
+			const into = (t: GPUTexture): GPURenderPassDescriptor => ({
+				colorAttachments: [{ view: viewOf(t), loadOp: "clear", storeOp: "store" }],
+			});
+			for (let k = from; k < from + count; k++) {
+				const steps: [GPURenderPassDescriptor, GPURenderPipeline, GPUBindGroup][] = [
+					[into(packed.a), packed.acrossFar, packed.first[k]],
+					[into(packed.b), packed.downFar, packed.fromA],
+					[into(packed.a), packed.acrossNear, packed.fromB],
+					[into(packed.b), packed.downNear, packed.fromA],
+					[
+						{
+							colorAttachments: [],
+							// Every texel written (compare always): cleared, not loaded.
+							depthStencilAttachment: {
+								view: this.skyMaps.createView({
+									dimension: "2d",
+									baseArrayLayer: SKY_NEAR_LAYER + k,
+									arrayLayerCount: 1,
+								}),
+								depthClearValue: 0,
+								depthLoadOp: "clear",
+								depthStoreOp: "store",
+							},
+						},
+						packed.unpack,
+						packed.fromB,
+					],
+				];
+				for (const [desc, pipeline, bound] of steps) {
+					const pass = encoder.beginRenderPass({ ...desc, timestampWrites: this.stamp(null) });
+					pass.setPipeline(pipeline);
+					pass.setBindGroup(0, bound);
+					pass.draw(3);
+					pass.end();
+				}
 			}
 			return;
 		}

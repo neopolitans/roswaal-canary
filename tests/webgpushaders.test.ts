@@ -163,6 +163,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 			const view = new WebGpuView("off");
 			view.half = half;
+			// The near maps opened by passes, as on Apple's GPUs, in one of the two; compute in the other.
+			view.openByPasses = half;
 			const { canvas, current } = standInCanvas();
 			const { scene, lighting } = m103();
 			await view.init(canvas as unknown as HTMLCanvasElement, scene);
@@ -179,7 +181,16 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			view.setScene(scene);
 			// Spawn's surroundings, from above and to one side.
 			const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
-			for (let i = 0; i < 4; i++) {
+			// Drawn until what the view builds after its start (buildLater: the
+			// near maps' opening, its packed passes) is built and drawn with.
+			const building = (view as unknown as { building: Set<string> }).building;
+			for (let i = 0; i < 4 || (building.size > 0 && i < 200); i++) {
+				view.draw(camera);
+				await view.settled();
+				if (i >= 4) await new Promise((r) => setTimeout(r, 25));
+			}
+			expect(building.size).toBe(0);
+			for (let i = 0; i < 2; i++) {
 				view.draw(camera);
 				await view.settled();
 			}

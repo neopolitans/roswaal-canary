@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.101.1",
+	version: "0.101.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.101.2",
+			roswaal: "1.1.0-canary.183",
+			date: "2026-12-02",
+			text: "The near sky maps' opening on Apple's GPUs (or openByPasses) works four texels a fragment through rgba32float maps a quarter as wide (makePackedOpen), then unpacks into the layer: the same farthest and nearest over the same clamped texels, so the maps match the four passes' and the compute version's. Its failing to build is noted among the GPU's errors, the four passes kept.",
+		},
 		{
 			version: "0.101.1",
 			roswaal: "1.1.0-canary.182",

@@ -910,7 +910,7 @@ export function flipbookFrame(
 }
 
 /** A ColorSequence's keypoints flat, four numbers each: its time, red, green and blue. */
-export function flatColours(keys: SceneEmitter["color"]): Float64Array {
+export function flatColours(keys: readonly SceneEmitter["color"][number][]): Float64Array {
 	const out = new Float64Array(keys.length * 4);
 	keys.forEach((k, i) => out.set([k[0], k[1], k[2], k[3]], i * 4));
 	return out;

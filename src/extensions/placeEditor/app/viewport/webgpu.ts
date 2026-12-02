@@ -518,19 +518,29 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 // A Gaussian \`p.w\` texels wide along \`p.xy\`, one texel, out to three times
 // that, at every texel: a fetch between two texels weighs both, so each pair
 // costs one. Taps further apart than a texel left ripples round a thin source.
+// Each tap's weight from the one before (g(k + 1) = g(k) e^-(2k + 1)/2s²),
+// three exp() a pixel rather than two a pair of taps (glow review item 4);
+// the centre read once, its alpha (what images cover) carried unblurred.
 @fragment fn fsBlur(i: Out) -> @location(0) vec4f {
 	let s = max(p.w, 0.5);
-	var c = textureSampleLevel(tex, samp, i.uv, 0.0).rgb;
+	let i2 = 1.0 / (2.0 * s * s);
+	let r = exp(-2.0 * i2);
+	var g = exp(-i2);
+	var step = exp(-3.0 * i2);
+	let centre = textureSampleLevel(tex, samp, i.uv, 0.0);
+	var c = centre.rgb;
 	var total = 1.0;
 	for (var k = 1.0; k <= 3.0 * s; k += 2.0) {
-		let a = exp(-k * k / (2.0 * s * s));
-		let b = exp(-(k + 1.0) * (k + 1.0) / (2.0 * s * s));
+		let a = g;
+		let b = g * step;
+		let next = step * r;
+		g = b * next;
+		step = next * r;
 		let o = p.xy * ((k * a + (k + 1.0) * b) / (a + b));
 		c = c + (textureSampleLevel(tex, samp, i.uv + o, 0.0).rgb + textureSampleLevel(tex, samp, i.uv - o, 0.0).rgb) * (a + b);
 		total = total + 2.0 * (a + b);
 	}
-	// The alpha, what images cover, is carried through unblurred.
-	return vec4f(c / total, textureSampleLevel(tex, samp, i.uv, 0.0).a);
+	return vec4f(c / total, centre.a);
 }
 // The frame with the glow added in linear light: it brightens a lit face by
 // what it adds, as Studio's captures show, and turns Neon's heart white where its

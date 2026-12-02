@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.197",
+		date: "2026-12-02",
+		headline: "A lighter blur for Neon's glow and Bloom.",
+		changed: [
+			"The blur behind Neon's glow and Bloom does less arithmetic and reads each pixel's centre once. The picture is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.196",
 		date: "2026-12-02",
 		headline: "Neon's glow is drawn once while the camera rests.",

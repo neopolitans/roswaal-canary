@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.101.2",
+	version: "0.101.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.101.3",
+			roswaal: "1.1.0-canary.184",
+			date: "2026-12-02",
+			text: "A profile's waited frames (waitedFrames) hold the view's own asks for a frame until they are done (ownFrames): each had sent a frame of its own between them, and a moving row that asked every frame timed two. A reflection cell's wait asks for one frame when it ends (reflTimer), not one every frame until then.",
+		},
 		{
 			version: "0.101.2",
 			roswaal: "1.1.0-canary.183",

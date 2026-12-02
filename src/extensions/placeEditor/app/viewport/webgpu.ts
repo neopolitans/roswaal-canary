@@ -7689,8 +7689,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				if (this.reflEver && this.reflAt) {
 					const now = performance.now();
 					if (this.reflWait?.key !== key) this.reflWait = { key, since: now };
-					if (now - this.reflWait.since < REFL_DWELL_MS) {
-						this.onRedraw?.();
+					const left = REFL_DWELL_MS - (now - this.reflWait.since);
+					if (left > 0) {
+						// A frame asked for once the wait is over, not every frame
+						// until then: a camera at rest drew 15 frames to wait.
+						clearTimeout(this.reflTimer);
+						this.reflTimer = setTimeout(() => this.onRedraw?.(), left + 1);
 						return;
 					}
 				}
@@ -7773,6 +7777,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The reflection grid's cell the camera entered last, and when: see REFL_DWELL_MS. */
 	private reflWait: { key: string; since: number } | null = null;
+	/** The frame asked for when a cell's wait ends. */
+	private reflTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** What the cube shows changed: drawn again, after any fill under way, which started before. */
 	private reflStale(): void {
@@ -9155,6 +9161,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 
 	destroy(): void {
 		this.destroyed = true;
+		clearTimeout(this.reflTimer);
 		this.effects?.destroy();
 		// The canvas's own textures, which Safari holds until the canvas is
 		// collected otherwise: a profile builds the view again about ten times,

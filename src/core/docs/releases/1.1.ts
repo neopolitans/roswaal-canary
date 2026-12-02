@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.184",
+		date: "2026-12-02",
+		headline: "Profiles no longer count extra frames while the camera moves.",
+		fixed: [
+			"The Profiler's moving rows timed some frames twice, which made orbiting and panning look about twice as slow as they are.",
+			"On a touch screen, a camera at rest no longer redraws for a quarter of a second while it waits to update reflections.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.183",
 		date: "2026-12-02",
 		headline: "Sky shadows redrawn with less work on iPads.",

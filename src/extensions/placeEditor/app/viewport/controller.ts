@@ -588,6 +588,8 @@ export class ViewportController {
 	private corner: CornerElements | null = null;
 	private mounted = 0;
 	private pending = false;
+	/** A profile is drawing its own frames, one at a time: see waitedFrames. */
+	private ownFrames = false;
 	private holding = 0;
 	private looping = false;
 	private frames: number[] = [];
@@ -3488,12 +3490,13 @@ export class ViewportController {
 	 */
 	private redraw(still = false): void {
 		if (!still) this.stillNext = false;
-		if (this.pending || !this.view || this.suspended) return;
+		if (this.pending || !this.view || this.suspended || this.ownFrames) return;
 		this.pending = true;
 		this.stillNext = still;
 		this.wantedAt = performance.now();
 		const draw = (now: number) => {
-			if (!this.view) {
+			// No view, or a profile drawing its own frames (waitedFrames): not drawn.
+			if (!this.view || this.ownFrames) {
 				this.pending = false;
 				return;
 			}
@@ -3635,18 +3638,28 @@ export class ViewportController {
 	): Promise<number[]> {
 		const times: number[] = [];
 		const from = performance.now();
-		for (let i = 0; i < n; i++) {
-			const view = this.view;
-			if (!view) break;
-			before?.(i);
-			const start = performance.now();
-			this.drawOnce(start);
-			await view.finished();
-			times.push(performance.now() - start);
-			after?.();
-			if (times.length >= PROFILE_FEWEST && performance.now() - from > budget) break;
-			// The page's turn, between frames: the progress shows, and nothing waits on this.
-			await new Promise((r) => setTimeout(r, 0));
+		// The view's own asks for a frame (a map's share still to draw, a
+		// pipeline ready) wait until these are drawn: answered as they were,
+		// each sent a frame of its own between these, and a timed frame waited
+		// for both. Moving rows that asked every frame timed two frames each:
+		// an orbit 25 ms where the GPU and the page came to 11 (2 Dec 2026).
+		this.ownFrames = true;
+		try {
+			for (let i = 0; i < n; i++) {
+				const view = this.view;
+				if (!view) break;
+				before?.(i);
+				const start = performance.now();
+				this.drawOnce(start);
+				await view.finished();
+				times.push(performance.now() - start);
+				after?.();
+				if (times.length >= PROFILE_FEWEST && performance.now() - from > budget) break;
+				// The page's turn, between frames: the progress shows, and nothing waits on this.
+				await new Promise((r) => setTimeout(r, 0));
+			}
+		} finally {
+			this.ownFrames = false;
 		}
 		return times;
 	}

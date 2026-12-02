@@ -202,4 +202,51 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
 			view.destroy();
 		}, 120_000);
+
+	/**
+	 * After the parts move, the far and sun maps are drawn at once and the
+	 * near ones a share a frame, read once all are (canary.192): drawn whole,
+	 * with their thin parts taken out, they cost the A12X 36-40 ms in one frame.
+	 */
+	it("draws the near sky maps again over several frames once the parts move", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { SCENE_KINDS } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		view.setScene(scene);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const frames = async (n: number) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+		};
+		await frames(6);
+		const before = view.redraws();
+		// One part moved a stud up: another scene, as an edit makes.
+		const kind = SCENE_KINDS.find((k) => scene.kinds[k].count > 0);
+		expect(kind).toBeDefined();
+		const moved = { ...scene, kinds: { ...scene.kinds } };
+		if (kind) {
+			const data = scene.kinds[kind].data.slice();
+			data[10] += 1;
+			moved.kinds[kind] = { data, count: scene.kinds[kind].count };
+		}
+		view.setScene(moved);
+		await frames(1);
+		const first = view.redraws();
+		expect((first.farMaps ?? 0) - (before.farMaps ?? 0)).toBe(1);
+		expect(first.nearMaps - before.nearMaps).toBe(0);
+		await frames(14);
+		expect(view.redraws().nearMaps - before.nearMaps).toBe(1);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
 });

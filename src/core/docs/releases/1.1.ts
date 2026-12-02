@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.192",
+		date: "2026-12-02",
+		headline: "Edits no longer stall a frame redrawing the sky's shadows.",
+		changed: [
+			"After an edit, or as meshes arrive, the sky's shadows near the camera are redrawn over a few frames rather than in one, so the view no longer stalls. They catch up a few frames after the edit.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.191",
 		date: "2026-12-02",
 		headline: "Decals and Textures out of view are no longer drawn.",

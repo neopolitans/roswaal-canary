@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.103.4",
+	version: "0.103.5",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.103.5",
+			roswaal: "1.1.0-canary.192",
+			date: "2026-12-02",
+			text: "When the parts move and near sky maps are drawn already, the far and sun maps are drawn at once (their half of the block alone, writeFarHalf) and the near maps a share a frame into the other set (nearFillStep, nearAgain), read once all are (writeNearHalf); a fill under way when the parts move again is drawn again once done (again).",
+		},
 		{
 			version: "0.103.4",
 			roswaal: "1.1.0-canary.191",

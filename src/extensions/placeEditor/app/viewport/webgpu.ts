@@ -398,6 +398,20 @@ const GLOW_DEPTH_BACK = 0.00001;
 /** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
 const GLOW_NEAR = 250;
 const GLOW_FAR = 400;
+/**
+ * The sky block's halves (see skyBlock, nearSkyInto): the far and sun maps'
+ * views and their scale; the near maps' views, scale and centre. Each
+ * written alone where only its maps were drawn.
+ */
+function writeFarHalf(q: GPUQueue, buffer: GPUBuffer, block: Float32Array): void {
+	q.writeBuffer(buffer, 0, block, 0, SKY_NEAR_LAYER * 16);
+	q.writeBuffer(buffer, 16 * SKY_LAYERS * 4, block, 16 * SKY_LAYERS, 4);
+}
+function writeNearHalf(q: GPUQueue, buffer: GPUBuffer, block: Float32Array): void {
+	q.writeBuffer(buffer, SKY_NEAR_LAYER * 16 * 4, block, SKY_NEAR_LAYER * 16, SKY_VIEWS * 16);
+	q.writeBuffer(buffer, (16 * SKY_LAYERS + 4) * 4, block, 16 * SKY_LAYERS + 4, 8);
+}
+
 /** The world's origin, for what needs a point and no particular one. */
 const ORIGIN: readonly number[] = [0, 0, 0];
 /**
@@ -5049,25 +5063,36 @@ fn at(c: vec2i) -> u32 {
 		// The place or the sun changed, or nothing drawn yet: every map at once.
 		// The camera moved on alone: the near maps a share a frame (nearFillStep).
 		const mapsDue = this.skyDirty || this.sunDirty || !this.nearCentre;
+		// The parts moved, with near maps drawn already: the far and sun maps
+		// now, the near ones into the other set a share a frame (nearFillStep),
+		// read once all are drawn. All in one frame, the near maps and their
+		// thin parts taken out cost the A12X 36-40 ms after every edit and as
+		// meshes arrived (canary.183-188). A fill under way goes on, and is
+		// drawn again once done, as what it drew first is from before.
+		const spread = this.skyDirty && !!this.nearCentre && !this.render.freezeShadows;
+		if (spread) {
+			if (this.nearFill) this.nearFill.again = true;
+			else this.nearAgain = true;
+		}
 		// Catching up as the camera reaches somewhere new: at most one piece
 		// of work that draws the whole place a frame (a near map's share, a
 		// face of the reflection cube, a whole light grid), the rest the
 		// frames after. Several in one frame were what a tablet paid for in
 		// a new area (the author, 25 Nov 2026).
-		const nearDue = !mapsDue && !!(nearMoved || this.nearFill);
+		const nearDue = !mapsDue && !!(nearMoved || this.nearFill || this.nearAgain);
 		// While the eye moves, a step every other frame (NEAR_MOVING_EVERY);
 		// a frame passed over draws the next.
 		const nearStep = this.nearCadence.take(nearDue, this.nearEyes.moved(camera.eye));
 		if (nearDue && !nearStep) this.onRedraw?.();
 		if (nearStep) encoder = this.nearFillStep(encoder, centre);
-		if (mapsDue) this.nearFill = null;
+		if (mapsDue && !spread) this.nearFill = null;
 		if (mapsDue)
 			encoder = this.drawSkyMaps(
 				encoder,
 				{
 					far: this.skyDirty,
 					sun: this.skyDirty || this.sunDirty,
-					near: this.skyDirty || nearMoved,
+					near: spread ? false : this.skyDirty || nearMoved,
 				},
 				centre,
 			);
@@ -8293,7 +8318,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		block: Float32Array;
 		step: number;
 		bind: GPUBindGroup;
+		/** The parts moved while it drew: drawn again once done. */
+		again: boolean;
 	} | null = null;
+	/** The near maps are to be drawn again, a share a frame: the parts moved (see `spread`). */
+	private nearAgain = false;
 	private skyViewGroups: { buffer: GPUBuffer; group: GPUBindGroup }[] = [];
 	/** All the maps are drawn again before the next frame: the parts moved. */
 	private skyDirty = true;
@@ -9074,6 +9103,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const q = this.device.queue;
 		const other = (1 - this.nearSet) * SKY_VIEWS;
 		if (!this.nearFill) {
+			this.nearAgain = false;
 			const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true);
 			nearSkyInto(block, box, centre, true);
 			q.writeBuffer(this.skyUniformNext, 0, block);
@@ -9083,6 +9113,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				block,
 				step: 0,
 				bind: this.bindWith(this.reflCube, this.skyUniformNext),
+				again: false,
 			};
 		}
 		const fill = this.nearFill;
@@ -9128,14 +9159,18 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		}
 		this.fillCells(at, fill.block, fill.bind, "around", false);
 		at = this.cut(at, "skyCells");
-		// All drawn: the maps, their block and their cells read from here on.
-		q.writeBuffer(this.skyUniform, 0, fill.block);
+		// All drawn: the maps, their half of the block and their cells read from
+		// here on. The far and sun maps' half is drawSkyMaps' own: they may have
+		// been drawn again since this fill began.
+		writeNearHalf(q, this.skyUniform, fill.block);
 		q.writeBuffer(this.skyUniform, SKY_BLOCK * 4 + 16, new Float32Array([other, 0, 0, 0]));
 		this.nearSet = 1 - this.nearSet;
 		this.cellsRead = 1 - this.cellsRead;
 		this.redrawn.skyCells++;
 		this.nearCentre = fill.centre;
 		this.nearFill = null;
+		// The parts moved while it drew: again, from the start.
+		if (fill.again) this.nearAgain = true;
 		this.redrawn.nearMaps++;
 		this.rebind();
 		// The cube's faces are lit by the near maps: drawn again a face a frame,
@@ -9161,12 +9196,16 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		if (this.render.freezeShadows) return encoder;
 		this.skyDirty = false;
 		this.sunDirty = false;
-		this.nearCentre = centre;
 		const q = this.device.queue;
 		const box = this.scene ? sceneBox(this.scene) : null;
 		const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true);
-		if (box) nearSkyInto(block, box, centre, true);
-		q.writeBuffer(this.skyUniform, 0, block);
+		// Without the near maps, their half of the block and their centre stay
+		// as they were drawn: they are read with what drew them.
+		if (which.near) {
+			this.nearCentre = centre;
+			if (box) nearSkyInto(block, box, centre, true);
+			q.writeBuffer(this.skyUniform, 0, block);
+		} else writeFarHalf(q, this.skyUniform, block);
 		if (!box) return encoder;
 		this.skyViewGroups.forEach(({ buffer, group }, k) => {
 			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : which.near;

@@ -44,6 +44,8 @@ describe("an extension's settings", () => {
 			textureResolution: "full",
 			ambientLighting: "auto",
 			skyResolution: "full",
+			sunShadowResolution: "full",
+			skyMapPrecision: "full",
 			reflectionUpdates: "auto",
 			stillFrames: "auto",
 			particleResolution: "full",

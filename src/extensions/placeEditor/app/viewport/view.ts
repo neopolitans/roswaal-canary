@@ -132,6 +132,8 @@ export interface ViewRenderer {
 	setLampMode?(mode: "full" | "half" | "quarter"): void;
 	/** The sky's share at half or a quarter of the pixels, in the lights' half-size pass. WebGPU. */
 	setSkyMode?(mode: "full" | "half" | "quarter"): void;
+	/** Sun shadow resolution (WebGPU): the sun's shadow worked out at half size and read back. */
+	setSunMode?(mode: "full" | "half"): void;
 	/**
 	 * The material textures read `step` mip levels smaller: 0 their own size,
 	 * 1 half, 2 a quarter. On WebGPU, Decals and Textures too.

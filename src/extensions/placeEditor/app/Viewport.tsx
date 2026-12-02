@@ -44,8 +44,10 @@ import {
 	VIEWPORT_RENDER_SCALES,
 	VIEWPORT_RENDERERS,
 	VIEWPORT_SHADOW_MAPS,
+	VIEWPORT_SKY_PRECISIONS,
 	VIEWPORT_SKY_RESOLUTIONS,
 	VIEWPORT_STILL_FRAMES,
+	VIEWPORT_SUN_RESOLUTIONS,
 	VIEWPORT_TEXTURE_RESOLUTIONS,
 	VIEWPORT_UPSCALES,
 } from "../settings.js";
@@ -1046,6 +1048,8 @@ function SceneSettings({
 			{choice("lightGrid", VIEWPORT_LIGHT_GRIDS)}
 			{segmented("ambientLighting", VIEWPORT_AMBIENT_LIGHTING)}
 			{segmented("skyResolution", VIEWPORT_SKY_RESOLUTIONS)}
+			{segmented("sunShadowResolution", VIEWPORT_SUN_RESOLUTIONS)}
+			{segmented("skyMapPrecision", VIEWPORT_SKY_PRECISIONS)}
 			{segmented("bloomResolution", VIEWPORT_BLOOM_RESOLUTIONS)}
 			{choice("shadowMapSize", VIEWPORT_SHADOW_MAPS)}
 			{segmented("textureResolution", VIEWPORT_TEXTURE_RESOLUTIONS)}

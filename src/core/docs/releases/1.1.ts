@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.181",
+		date: "2026-12-02",
+		headline: "Sun shadows at half size and lighter sky maps, as choices in Settings.",
+		added: [
+			"**Sun shadow resolution** in Settings › Scene view: Half works the sun's shadow out at fewer pixels, edges a little softer. Full, the default, is as before.",
+			"**Sky map precision** in Settings › Scene view: Half keeps the sky's shadow maps in half the memory. Full, the default, is as before.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.180",
 		date: "2026-12-02",
 		headline:

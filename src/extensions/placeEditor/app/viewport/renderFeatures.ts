@@ -552,6 +552,8 @@ export const FEATURE_BIT = {
 	skyGrid: 1048576,
 	/** CrackedLava's halo, in the glow's source: Roswaal's own, from Level 22. */
 	lavaHalo: 2097152,
+	/** The sun's shadow read from the half-size pass, not looked up at each pixel: see sunAt. */
+	halfSun: 4194304,
 } as const;
 
 export function featureBits(features: RenderFeatures): number {

@@ -301,6 +301,14 @@ export function settingsPage(): DocPage {
 						"How many pixels the sky's light and shadow, Ambient lighting's work, are worked out at. **Full**, the default, is every pixel; **Half** or **Quarter** works it out at fewer, in the same pass as Light objects resolution's, and reads it back where each pixel's distance agrees. It saves most on a tablet at a high render scale. WebGPU.",
 					],
 					[
+						"Sun shadow resolution",
+						"How many pixels the sun's shadow is worked out at. **Full**, the default, looks it up at every pixel, as Studio draws it; **Half** works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. It saves most on a tablet at a high render scale. WebGPU.",
+					],
+					[
+						"Sky map precision",
+						"How finely the sky's shadow maps, which Ambient lighting reads, hold depth. **Full**, the default, is 32 bits a texel; **Half** is 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+					],
+					[
 						"Bloom resolution",
 						"How many pixels Neon's glow and the place's BloomEffect are worked out at. **Automatic**, the default, is the quality level's: half the pixels at Level 12 and below, and a quarter where the view has more pixels than the screen has points. **Full**, **Half** or **Quarter** set it; fewer pixels are a little softer.",
 					],

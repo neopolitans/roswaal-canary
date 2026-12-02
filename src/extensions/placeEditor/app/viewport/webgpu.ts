@@ -1118,6 +1118,35 @@ fn skyAt(i: VOut, n: vec3f) -> f32 {
 	}
 	return skyVisibility(i.world, n);
 }
+// The sun's shadow from the half-size pass (FEATURE_BIT.halfSun), read as
+// skyAt reads the sky's: the four nearest that stand for this pixel, weighted
+// as bilinear filtering would; where none does, looked up here. Sun shadows'
+// lookups at every pixel were most of their cost on an iPad at Native
+// (shadow review, 1 Dec 2026): Sun shadow resolution, Full by default.
+fn sunAt(i: VOut, n: vec3f) -> f32 {
+	if (has(${FEATURE_BIT.halfSun}u)) {
+		let size = vec2i(textureDimensions(lampLight));
+		let at = i.clip.xy * (vec2f(size) / u.screen.xy) - 0.5;
+		let base = vec2i(floor(at));
+		let f = fract(at);
+		let dist = length(u.camPos.xyz - i.world);
+		let near = max(0.05, dist * 0.015);
+		let facing = normalize(i.normal);
+		var sun = 0.0;
+		var total = 0.0;
+		for (var k = 0; k < 4; k++) {
+			let o = vec2i(k & 1, k >> 1u);
+			let p = clamp(base + o, vec2i(0), size - vec2i(1));
+			if (lampAgrees(p, dist, near, facing)) {
+				let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+				sun = sun + textureLoad(lampNormal, p, 0).a * w;
+				total = total + w;
+			}
+		}
+		if (total > 0.01) { return sun / total; }
+	}
+	return sunSees(i.world, n);
+}
 // The Rendering panel's heatmaps: the lights p is tested against, as
 // partLights walks them; those that reach it; and those weighed by how
 // strongly, by Range and cone as partLights eases them.
@@ -1466,10 +1495,13 @@ struct LampOut { @location(0) light: vec4f, @location(1) shine: vec4f, @location
 	if (has(${FEATURE_BIT.halfLamps}u)) { l = partLights(i.world, n, toEye / max(d, 1e-4), a.y * 2.0); }
 	var sky = 1.0;
 	if (has(${FEATURE_BIT.halfSky}u)) { sky = skyVisibility(i.world, n); }
+	// The sun's shadow, in the facing target's spare channel: see sunAt.
+	var sun = 1.0;
+	if (has(${FEATURE_BIT.halfSun}u) && dot(n, u.sun.xyz) > 0.0) { sun = sunSees(i.world, n); }
 	var o: LampOut;
 	o.light = vec4f(l.diffuse, d);
 	o.shine = vec4f(l.spec, sky);
-	o.facing = vec4f(normalize(i.normal) * 0.5 + 0.5, 1.0);
+	o.facing = vec4f(normalize(i.normal) * 0.5 + 0.5, sun);
 	return o;
 }
 // Highlight instances' mask: each pixel the Highlight of the part there, 1 to
@@ -1828,7 +1860,7 @@ fn surface(i: VOut) -> vec4f {
 		let vis = skyAt(i, n);
 		// Turned from the sun, its light is nothing whatever the shadow: not looked up.
 		var sunK = 0.0;
-		if (ndl > 0.0) { sunK = sunSees(i.world, n); }
+		if (ndl > 0.0) { sunK = sunAt(i, n); }
 		let lit = u.sunColour.rgb * ndl * sunK;
 		let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
@@ -2349,6 +2381,19 @@ export class WebGpuView implements ViewRenderer {
 
 	/** Whether to build the shader in half precision where it can be: see HALF. */
 	half = true;
+	/**
+	 * Sky map precision Half: the sky's maps at 16 bits a texel, half their
+	 * memory (about 105 MB to 52 at 1024 square and 25 layers). The sun's
+	 * cascades stay at 32: their bias is too fine for 16. Set before init.
+	 */
+	skyHalf = false;
+
+	/** The sky maps' depth format: see skyHalf. */
+	private skyFormat(): GPUTextureFormat {
+		return this.skyHalf ? "depth16unorm" : "depth32float";
+	}
+	/** The sky maps' own depth pipeline, in their format; the cascades keep skyDepth. */
+	private skyMapDepth!: GPURenderPipeline;
 	/** Whether it was. */
 	private halfOn = false;
 
@@ -5003,7 +5048,7 @@ fn at(c: vec2i) -> u32 {
 		this.cpuCulling += performance.now() - culling;
 		// The lights at half size, before the passes that read them.
 		if (
-			this.litBits() & (FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky) &&
+			this.litBits() & (FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.halfSun) &&
 			!this.probe &&
 			!heat &&
 			!wire
@@ -7231,6 +7276,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.onRedraw?.();
 	}
 
+	/** Sun shadow resolution: Settings', half or full. */
+	private sunModeNow: "full" | "half" = "full";
+
+	setSunMode(mode: "full" | "half"): void {
+		if (mode === this.sunModeNow) return;
+		this.sunModeNow = mode;
+		this.onRedraw?.();
+	}
+
 	setSkyMode(mode: "full" | "half" | "quarter"): void {
 		if (mode === this.skyModeNow) return;
 		const was = this.halfShare();
@@ -7267,7 +7321,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * place has lights; the sky's as the sky mode says, where Sky shadows is on.
 	 */
 	private lampBit(bits: number): number {
-		let out = bits & ~(FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.skyGrid);
+		let out =
+			bits &
+			~(FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.halfSun | FEATURE_BIT.skyGrid);
+		// The sun's shadow at half size, where it is drawn at all.
+		if (this.sunModeNow === "half" && this.render.features.sunShadows && this.lighting?.sunShadows)
+			out |= FEATURE_BIT.halfSun;
 		if (this.ambientGrid && bits & FEATURE_BIT.skyShadows) out |= FEATURE_BIT.skyGrid;
 		if (
 			this.lampModeNow !== "full" &&
@@ -8169,7 +8228,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.skyMaps = d.createTexture({
 			// The near maps twice: one set read, the other drawn (nearFillStep).
 			size: [SKY_MAP, SKY_MAP, SKY_LAYERS + SKY_VIEWS],
-			format: "depth32float",
+			format: this.skyFormat(),
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 		this.skyCompare = d.createSampler({
@@ -8202,6 +8261,12 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			vertex: { module, entryPoint: "vsDepth", buffers },
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+		});
+		this.pipeline((p) => (this.skyMapDepth = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module, entryPoint: "vsDepth", buffers },
+			primitive: { topology: "triangle-list", cullMode: "none" },
+			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "less" },
 		});
 		this.makeSunMaps();
 		this.cascadeUniform = d.createBuffer({
@@ -8308,7 +8373,7 @@ fn along(pos: vec4f) -> f32 {
 			vertex: { module, entryPoint: "vsFull" },
 			fragment: { module, entryPoint: "fsToDepth", targets: [] },
 			primitive: { topology: "triangle-list" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "always" },
+			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "always" },
 		});
 		const scratch = [0, 1].map(() =>
 			d.createTexture({
@@ -8688,7 +8753,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 						depthStoreOp: "store",
 					},
 				});
-				pass.setPipeline(this.skyDepth);
+				pass.setPipeline(this.skyMapDepth);
 				pass.setBindGroup(0, group);
 				this.mapSolids(pass, fill.block.subarray(k * 16, k * 16 + 16));
 				pass.end();
@@ -8766,7 +8831,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 					depthStoreOp: "store",
 				},
 			});
-			pass.setPipeline(this.skyDepth);
+			pass.setPipeline(this.skyMapDepth);
 			pass.setBindGroup(0, group);
 			this.mapSolids(pass, block.subarray(k * 16, k * 16 + 16));
 			pass.end();

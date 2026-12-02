@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.100.2",
+	version: "0.101.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.101.0",
+			roswaal: "1.1.0-canary.181",
+			date: "2026-12-02",
+			text: "Two Settings › Scene view choices, both Full by default: Sun shadow resolution Half works the sun's shadow out in the half-size pass (FEATURE_BIT.halfSun, the facing target's alpha) and reads it back as the sky's is (sunAt, lampAgrees); Sky map precision Half makes the sky's maps depth16unorm (skyHalf, skyMapDepth and skyOpen's write-back in their format; the sun's cascades keep depth32float), about 105 MB to 52, the view built again to change it. WebGPU.",
+		},
 		{
 			version: "0.100.2",
 			roswaal: "1.1.0-canary.180",

@@ -135,6 +135,18 @@ export const VIEWPORT_SHADOW_MAPS = [
 ] as const;
 
 /** Sky light resolution: the sky's share worked out at every pixel, or at fewer. */
+/** Sun shadow resolution: the sun's shadow at every pixel, or at half and read back. */
+export const VIEWPORT_SUN_RESOLUTIONS = [
+	{ value: "full", label: "Full" },
+	{ value: "half", label: "Half" },
+] as const;
+
+/** Sky map precision: the sky's maps at 32 bits a texel, or 16. */
+export const VIEWPORT_SKY_PRECISIONS = [
+	{ value: "full", label: "Full" },
+	{ value: "half", label: "Half" },
+] as const;
+
 export const VIEWPORT_SKY_RESOLUTIONS = [
 	{ value: "full", label: "Full" },
 	{ value: "half", label: "Half" },
@@ -223,6 +235,10 @@ export interface PlaceEditorSettings {
 	particleResolution: "full" | "half";
 	/** The sky's share at fewer pixels: see the controller's skyModeNow. */
 	skyResolution: "full" | "half" | "quarter";
+	/** The sun's shadow at half size: see WebGpuView.setSunMode. */
+	sunShadowResolution: "full" | "half";
+	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. */
+	skyMapPrecision: "full" | "half";
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting: "auto" | "realtime" | "grid";
 	/** Neon's glow and BloomEffect: see ViewQuality.glowHalf and glowCoarse. */
@@ -356,6 +372,26 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_SKY_RESOLUTIONS,
+			},
+			{
+				key: "sunShadowResolution",
+				title: "Sun shadow resolution",
+				help: "Pixels the sun's shadow is worked out at.",
+				detail:
+					"Full, the default, looks the sun's shadow up at every pixel, as Studio draws it. Half works it out at a quarter of the pixels, in the same pass as Light objects and Sky light resolution's, and reads it back where each pixel's distance and facing agree: a shadow's edge a little softer. It saves most on a tablet at a high render scale. WebGPU.",
+				type: "choice",
+				default: "full",
+				choices: VIEWPORT_SUN_RESOLUTIONS,
+			},
+			{
+				key: "skyMapPrecision",
+				title: "Sky map precision",
+				help: "How finely the sky's shadow maps hold depth.",
+				detail:
+					"The maps Ambient lighting reads to find how much of the sky each surface sees. Full, the default, holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+				type: "choice",
+				default: "full",
+				choices: VIEWPORT_SKY_PRECISIONS,
 			},
 			{
 				key: "bloomResolution",

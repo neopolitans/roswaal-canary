@@ -205,6 +205,9 @@ export interface ViewportOptions {
 	textureResolution?: "full" | "half" | "quarter";
 	/** The sky's share at fewer pixels, in the lights' half-size pass: see skyModeNow. */
 	skyResolution?: "full" | "half" | "quarter";
+	sunShadowResolution?: "full" | "half";
+	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. The view is built again to change it. */
+	skyMapPrecision?: "full" | "half";
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting?: "auto" | "realtime" | "grid";
 	/** Scene reflections following the camera, or kept on a grid: see view.ts's reflectionGrid. */
@@ -862,6 +865,7 @@ export class ViewportController {
 		const aa = this.antialiasMode();
 		if (
 			was.renderer !== options.renderer ||
+			(was.skyMapPrecision ?? "full") !== (options.skyMapPrecision ?? "full") ||
 			(this.view.antialias !== aa && !this.view.setAntialias(aa))
 		) {
 			void this.restartView();
@@ -2103,6 +2107,7 @@ export class ViewportController {
 		else {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
+			gpu.skyHalf = this.options.skyMapPrecision === "half";
 			view = gpu;
 		}
 		logStep("Renderer starting", gl2 ? "WebGL2" : "WebGPU");
@@ -3229,6 +3234,7 @@ export class ViewportController {
 	private applyLampMode(): void {
 		this.view?.setLampMode?.(this.lampModeNow());
 		this.view?.setSkyMode?.(this.skyModeNow());
+		this.view?.setSunMode?.(this.options.sunShadowResolution ?? "full");
 		const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 		// Where they are Automatic, as the quality level says past Studio's: see levels.ts.
 		const level = this.state.quality.level;

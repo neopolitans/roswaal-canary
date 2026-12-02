@@ -255,6 +255,8 @@ const RECORDED: [key: string, name: string][] = [
 	["lightGrid", "Light object grid"],
 	["ambientLighting", "Ambient lighting"],
 	["skyResolution", "Sky light resolution"],
+	["sunShadowResolution", "Sun shadow resolution"],
+	["skyMapPrecision", "Sky map precision"],
 	["bloomResolution", "Bloom resolution"],
 	["particleResolution", "Particle resolution"],
 	["reflectionUpdates", "Surface reflection accuracy"],

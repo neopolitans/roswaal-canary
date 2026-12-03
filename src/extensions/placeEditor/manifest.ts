@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.8",
+	version: "0.113.9",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.9",
+			roswaal: "1.1.0-canary.225",
+			date: "2026-12-03",
+			text: "drawGlow copies the place's depth into the glow's own again (glowDepthWgsl), as before canary.222: the place's depth attached read-only, the parts tested with glowOnDepth, lost the glow in Safari on every frame of the lean depth path, turning and at rest. The held source's blur is still kept (glowBlurred).",
+		},
 		{
 			version: "0.113.8",
 			roswaal: "1.1.0-canary.222",

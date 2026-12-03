@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.225",
+		date: "2026-12-03",
+		headline: "Neon glows again with the camera still.",
+		fixed: [
+			"On an iPad, Neon's glow went away when the camera stopped or only turned, and came back only while it moved. Since canary.222.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.224",
 		date: "2026-12-03",
 		headline: "If local and while local by default.",

@@ -5114,11 +5114,7 @@ fn at(c: vec2i) -> u32 {
 		this.glowBlurred = false;
 		const glow = this.glow;
 		if (!glow || !this.glowFull || !this.glowDepth) return;
-		// One sample a pixel: the place's own depth, read and not written, its
-		// parts tested against it as drawGlowFirst's are (glowOnDepth), rather
-		// than copied first into the glow's, a full-screen pass a frame.
-		const direct = this.samples === 1 && !!this.glowOnDepth && !!this.depth;
-		const down = direct ? null : this.glowDepthGroup();
+		const down = this.glowDepthGroup();
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
 			// Straight into its own target: one sample a pixel, never the frame's multisampled one.
@@ -5130,30 +5126,22 @@ fn at(c: vec2i) -> u32 {
 					loadOp: "clear",
 				},
 			],
-			depthStencilAttachment: direct
-				? { view: viewOf(this.depth!), depthReadOnly: true }
-				: {
-						view: viewOf(this.glowDepth),
-						depthClearValue: 0,
-						depthLoadOp: "clear",
-						depthStoreOp: "discard",
-					},
+			depthStencilAttachment: {
+				view: viewOf(this.glowDepth),
+				depthClearValue: 0,
+				depthLoadOp: "clear",
+				depthStoreOp: "discard",
+			},
 		});
-		if (direct) {
-			pass.setBindGroup(0, this.bind);
-			pass.setPipeline(this.glowOnDepth!);
-			this.solids(pass, this.glowDraws, true);
-			if (this.clear.length > 0) {
-				pass.setPipeline(this.glowSeen);
-				this.solids(pass, this.clear);
-			}
-			this.veilImages(pass);
-		}
+		// Copied, not the place's own attached read-only with the parts tested
+		// against it as drawGlowFirst's are: canary.222 did that, and on an
+		// iPad's Safari every frame on the lean depth path (turning, and at
+		// rest) lost the glow, though Dawn drew it (3 Dec 2026).
 		// The place's depth as its pass left it, Glass and the images in it:
 		// what hides a glowing part hides its glow. This pass drew every solid
 		// part again before, only to find what hid the few that glow, which
 		// doubled an iPad Pro's draws whenever Neon glowed (1 Dec 2026).
-		else if (down && this.glowDepthPipe) {
+		if (down && this.glowDepthPipe) {
 			pass.setPipeline(this.glowDepthPipe);
 			pass.setBindGroup(0, down);
 			pass.draw(3);

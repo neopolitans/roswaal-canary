@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.218",
+		date: "2026-12-03",
+		headline: "The light object grid reaches four times as far.",
+		changed: [
+			"With Light object grid at 4 or 8 studs, the grid now reaches about 1,024 studs from the camera, with coarser cells past where it used to end. Less of a large place works out each light at every pixel.",
+			"The farthest part of the grid takes a few seconds to fill after a light kind is switched or the camera jumps. Profiles and A/Bs wait for it before timing.",
+			"Switching anything in the Rendering panel other than the light kinds no longer refills the light grid.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.217",
 		date: "2026-12-03",
 		headline: "Lighting switches take effect at once again.",

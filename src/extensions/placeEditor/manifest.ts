@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.3",
+	version: "0.113.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.4",
+			roswaal: "1.1.0-canary.218",
+			date: "2026-12-03",
+			text: "The light grid has up to five cascades (LIGHT_GRID_CASCADES), three and more up to 64-stud cells (lightGridCascades): 4-stud cells reach about 1,024 studs, 8-stud ones as far. Both views plan the fill alike (planLightGrid): a cell costs its samples against the budgets (lightGridCost), a cascade costlier than 1 is filled a budget a frame and read only once filled, and a finer cascade's jump is no longer held behind a coarser one's whole fill. Only a light kind's switch fills the grid again whole. Profiles and A/Bs draw until the grid is filled (lightGridFilling, GRID_SETTLE_MS).",
+		},
 		{
 			version: "0.113.3",
 			roswaal: "1.1.0-canary.217",

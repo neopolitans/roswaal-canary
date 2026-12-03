@@ -242,6 +242,12 @@ export interface ViewRenderer {
 	 * so a profile measures those rather than the ones drawing meanwhile.
 	 */
 	pipelinesReady(): Promise<void>;
+	/**
+	 * Whether the light grid is still being filled where it is read: its
+	 * costlier cascades take some frames (planLightGrid), and what is timed
+	 * meanwhile is the light worked out at each pixel past the finer ones.
+	 */
+	lightGridFilling?(): boolean;
 	/** Set by the view's owner: asked when something the renderer waited for is ready to draw. */
 	onRedraw?: () => void;
 	/** The GPU's name, as the browser gives it, and whether its timers are offered. */
@@ -1337,10 +1343,29 @@ export type TimerMode = "every" | "sampled" | "off";
 /** Sampled timers time one frame in this many. */
 export const TIMER_SAMPLE = 4;
 
-/** Cells a side of each of the light grid's three cascades. */
+/** Cells a side of each of the light grid's cascades. */
 export const LIGHT_GRID_CELLS = 32;
-/** The light grid's cascades: the finest cell, then twice it, then four times. */
-export const LIGHT_GRID_CASCADES = 3;
+/**
+ * The light grid's cascades at most, each cell twice the last's: the
+ * shaders' and textures' room. How many a grid has, lightGridCascades.
+ */
+export const LIGHT_GRID_CASCADES = 5;
+/** The largest cell a cascade is added for past the first three: see lightGridCascades. */
+export const LIGHT_GRID_COARSEST = 64;
+
+/**
+ * The cascades a grid of `cell`-stud cells has: three, and more while their
+ * cells are LIGHT_GRID_COARSEST studs or less. Past the coarsest each pixel
+ * works out every light itself, which at a tablet's Native was most of the
+ * light objects' cost (A/Bs of 3 Dec 2026: 4-stud cells to 8, reaching twice
+ * as far, 2.3 ms less GPU; to 16, 3.7 ms). 4-stud cells reach as 16's did,
+ * about 1,024 studs each way; 8's as far.
+ */
+export function lightGridCascades(cell: number): number {
+	let k = 1;
+	while (k < LIGHT_GRID_CASCADES && cell * 2 ** k <= LIGHT_GRID_COARSEST) k++;
+	return Math.max(3, k);
+}
 
 /**
  * Automatic's grid on a touch screen, whatever the place's style: 4-stud
@@ -1495,13 +1520,16 @@ export function splitRegion(region: LightGridRegion, most: number): LightGridReg
 	const { min, count } = region;
 	const axis = count.indexOf(Math.max(...count));
 	const across = count.reduce((n, c) => n * c, 1) / count[axis];
+	// A layer more than `most`, as a coarse cascade's costlier cells make it:
+	// each layer cut again, down to rows and cells.
 	const layers = Math.max(1, Math.floor(most / across));
 	const out: LightGridRegion[] = [];
 	for (let at = 0; at < count[axis]; at += layers) {
 		const piece = { min: [...min], count: [...count] };
 		piece.min[axis] = min[axis] + at;
 		piece.count[axis] = Math.min(layers, count[axis] - at);
-		out.push(piece);
+		if (across > most && across > 1) out.push(...splitRegion(piece, most));
+		else out.push(piece);
 	}
 	return out;
 }
@@ -1514,7 +1542,12 @@ export function splitRegion(region: LightGridRegion, most: number): LightGridReg
  * (behind the camera as it goes on), are filled over before it lets go.
  */
 export class GridFillPlan {
-	private pending: ({ origin: number[]; jobs: LightGridRegion[]; whole: boolean } | null)[] = [];
+	private pending: ({
+		origin: number[];
+		jobs: LightGridRegion[];
+		whole: boolean;
+		weight: number;
+	} | null)[] = [];
 
 	/** Nothing pending: the grid is filled again whole. */
 	reset(): void {
@@ -1539,12 +1572,22 @@ export class GridFillPlan {
 	/**
 	 * Cascade `k` steps to `origin`, these regions to fill first; `whole`, a
 	 * whole cascade's, filled at GRID_WHOLE_BUDGET a frame, not a step's.
+	 * `weight`, what a cell costs against the budgets: its samples
+	 * (lightGridCost).
 	 */
-	start(k: number, origin: number[], regions: readonly LightGridRegion[], whole = false): void {
+	start(
+		k: number,
+		origin: number[],
+		regions: readonly LightGridRegion[],
+		whole = false,
+		weight = 1,
+	): void {
+		const most = Math.max(1, Math.floor(GRID_FILL_BUDGET / weight));
 		this.pending[k] = {
 			origin,
-			jobs: regions.flatMap((r) => splitRegion(r, GRID_FILL_BUDGET)),
+			jobs: regions.flatMap((r) => splitRegion(r, most)),
 			whole,
+			weight,
 		};
 	}
 
@@ -1554,27 +1597,205 @@ export class GridFillPlan {
 	}
 
 	/**
-	 * Up to `budget` cells of cascade `k`'s step, and where it stands once
-	 * none are left (null while some are).
+	 * Cascade `k`'s step's cells costing up to `budget` (cells times their
+	 * weight), and where it stands once none are left (null while some are).
 	 */
 	take(
 		k: number,
 		budget: number,
-	): { jobs: LightGridRegion[]; cells: number; done: number[] | null } {
+	): { jobs: LightGridRegion[]; cells: number; cost: number; done: number[] | null } {
 		const step = this.pending[k];
-		if (!step) return { jobs: [], cells: 0, done: null };
+		if (!step) return { jobs: [], cells: 0, cost: 0, done: null };
 		const jobs: LightGridRegion[] = [];
 		let cells = 0;
 		while (step.jobs.length > 0) {
 			const size = step.jobs[0].count.reduce((n, c) => n * c, 1);
-			if (cells + size > budget) break;
+			if ((cells + size) * step.weight > budget) break;
 			cells += size;
 			jobs.push(step.jobs.shift() as LightGridRegion);
 		}
-		if (step.jobs.length > 0) return { jobs, cells, done: null };
+		const cost = cells * step.weight;
+		if (step.jobs.length > 0) return { jobs, cells, cost, done: null };
 		this.pending[k] = null;
-		return { jobs, cells, done: step.origin };
+		return { jobs, cells, cost, done: step.origin };
 	}
+}
+
+/**
+ * What a light grid cell of `size` studs costs to fill, against the fill's
+ * budgets: its samples (lightGridSamples, a side, cubed). A 32-stud cell
+ * takes 8, a 64-stud one 64.
+ */
+export function lightGridCost(size: number): number {
+	return lightGridSamples(size) ** 3;
+}
+
+/** Where each of a view's cascades stands, and what is to be filled: see planLightGrid. */
+export interface LightGridState {
+	/** Each cascade's lowest cell, in whole cells; null or unset, not filled (or not one of the grid's). */
+	origins: (number[] | null)[];
+	/** Cascades filled again whole after a jump, not read until they are. */
+	hidden: boolean[];
+	/** Cascades to fill again where they stand, the parts having changed. */
+	refill: boolean[];
+	plan: GridFillPlan;
+}
+
+/**
+ * This frame's light grid fill, WebGpuView's and WebGl2View's alike: every
+ * cascade whole when the lights changed (`stale`); otherwise the cells a
+ * cascade newly takes in as the eye moves (lightGridMove), a whole cascade
+ * when the eye jumps past it, and what changed lights (`dirty`) reach.
+ * Each a budget a frame, the finest cascade's first, a cell costing its
+ * samples (lightGridCost). The first three are filled whole at once, as
+ * they were; a costlier cascade is read only once filled, a budget a frame,
+ * the light past the finer ones worked out at each pixel meanwhile. `more`:
+ * some is left for the frames after.
+ */
+export function planLightGrid(
+	s: LightGridState,
+	eye: readonly number[],
+	cell: number,
+	stale: boolean,
+	wholeAllowed: boolean,
+	dirty: readonly StudBox[],
+): { jobs: { k: number; region: LightGridRegion }[]; whole: boolean; more: boolean } {
+	if (stale) s.plan.reset();
+	const jobs: { k: number; region: LightGridRegion }[] = [];
+	let whole = false;
+	let more = false;
+	let budget = GRID_FILL_BUDGET;
+	let wholeBudget = GRID_WHOLE_BUDGET;
+	const n = LIGHT_GRID_CELLS;
+	const count = lightGridCascades(cell);
+	const wholeBelow = (k: number) => {
+		for (let j = 0; j < k; j++) if (s.plan.whole(j)) return true;
+		return false;
+	};
+	for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
+		// Not one of this grid's: never read.
+		if (k >= count) {
+			s.origins[k] = null;
+			s.hidden[k] = false;
+			s.plan.drop(k);
+			continue;
+		}
+		const size = cell * 2 ** k;
+		const weight = lightGridCost(size);
+		// Not filled yet, nor being filled: filled whole, its step forgotten.
+		if (!s.origins[k] && !s.plan.whole(k)) {
+			s.plan.drop(k);
+			s.hidden[k] = false;
+		}
+		const was = stale ? null : (s.origins[k] ?? null);
+		// The parts changed: filled again where it stands, read as it was meanwhile.
+		if (was && s.refill[k] && !s.plan.busy(k)) {
+			s.refill[k] = false;
+			s.plan.start(k, was, [{ min: [...was], count: [n, n, n] }], true, weight);
+		}
+		if (!s.plan.busy(k)) {
+			const move = lightGridMove(eye, size, was);
+			if (move.fill.length === 0) continue;
+			if (!was) {
+				s.refill[k] = false;
+				s.hidden[k] = false;
+				if (k === 0 || weight === 1) {
+					// First filled, or the lights changed: whole, now.
+					s.origins[k] = move.origin;
+					for (const region of move.fill) jobs.push({ k, region });
+					continue;
+				}
+				// A costly cascade: not read until filled, a budget a frame; at
+				// once, 64-stud cells' would be two million samples in a frame.
+				s.origins[k] = null;
+				s.plan.start(k, move.origin, move.fill, true, weight);
+			} else {
+				const all = move.fill[0].count.every((c) => c === n);
+				if (all) {
+					// A jump past it: the finer cascades' first, so the others are
+					// read meanwhile where they stood, their cells still right there.
+					if (wholeBelow(k)) {
+						more = true;
+						continue;
+					}
+					// Hidden, the next coarser read in its place, while it is filled
+					// where it now stands, a budget a frame.
+					s.hidden[k] = true;
+					s.refill[k] = false;
+				}
+				// A step: the cells it takes in over this frame and the next few, the
+				// cascade read where it was until they are all filled.
+				s.plan.start(k, move.origin, move.fill, all, weight);
+			}
+		}
+		const isWhole = s.plan.whole(k);
+		// A whole cascade's cells not in a frame with other whole-place work
+		// (see the frame's catching up): the frames after.
+		if (isWhole && !wholeAllowed) {
+			more = true;
+			continue;
+		}
+		const part = s.plan.take(k, isWhole ? wholeBudget : budget);
+		if (isWhole) {
+			wholeBudget -= part.cost;
+			if (part.cells > 0) whole = true;
+		} else budget -= part.cost;
+		for (const region of part.jobs) jobs.push({ k, region });
+		if (part.done) {
+			s.origins[k] = part.done;
+			s.hidden[k] = false;
+		} else more = true;
+	}
+	// What changed lights reach, in the cascades as they now stand.
+	for (const box of stale ? [] : dirty)
+		for (let k = 0; k < count; k++) {
+			const size = cell * 2 ** k;
+			// Hidden, or not yet filled, while it fills: filled again whole after.
+			if (s.hidden[k] || !s.origins[k]) {
+				if (s.plan.whole(k)) s.refill[k] = true;
+				continue;
+			}
+			const region = lightGridDirty(s.origins[k] as number[], size, box);
+			if (!region) continue;
+			// More than a whole fill's frame in a costly cascade: the whole
+			// cascade again, a budget a frame, read as it was meanwhile.
+			const cost = region.count.reduce((a, c) => a * c, 1) * lightGridCost(size);
+			if (cost > GRID_WHOLE_BUDGET && lightGridCost(size) > 1) {
+				s.refill[k] = true;
+				more = true;
+				continue;
+			}
+			jobs.push({ k, region });
+		}
+	return { jobs, whole, more };
+}
+
+/**
+ * Whether the grid is still being filled where it is read: a cascade not
+ * yet filled, or filled again whole. A profile or A/B waits for it, or it
+ * times the light worked out at each pixel past the finer cascades.
+ */
+export function lightGridFilling(s: LightGridState, cell: number | null, stale: boolean): boolean {
+	if (cell === null) return false;
+	if (stale) return true;
+	for (let k = 0; k < lightGridCascades(cell); k++)
+		if (!s.origins[k] || s.hidden[k] || s.plan.whole(k)) return true;
+	return false;
+}
+
+/**
+ * The coarsest cascade read, its lowest cell and its cell's size: a part
+ * wholly inside it is lit by the grid alone. Null with none.
+ */
+export function lightGridOuter(
+	s: LightGridState,
+	cell: number,
+): { at: number[]; size: number } | null {
+	for (let k = lightGridCascades(cell) - 1; k >= 0; k--) {
+		const at = s.origins[k];
+		if (at && !s.hidden[k]) return { at, size: cell * 2 ** k };
+	}
+	return null;
 }
 
 /** Changed lights a refill covers cell by cell; past this many, the grid is filled again whole. */

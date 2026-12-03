@@ -562,6 +562,11 @@ function keptTrail(): ProfileTrail | null {
 
 /** How long a profile waits for a view's shaders before it goes on: see viewSettledWithin. */
 const SETTLE_LIMIT_MS = 45_000;
+/**
+ * How long a profile or A/B draws frames for the light grid to be filled
+ * before it goes on: a 64-stud cascade whole is 256 frames of its budget.
+ */
+const GRID_SETTLE_MS = 15_000;
 
 export class ViewportController {
 	private state: ViewportState = {
@@ -2352,7 +2357,20 @@ export class ViewportController {
 		this.trailNote(this.trailAt.step, undefined, undefined, "assets in, pipelines building");
 		const ready = await this.pipelinesWithin();
 		this.trailNote(this.trailAt.step, undefined, undefined, "pipelines ready");
+		await this.gridFilled();
 		return ready;
+	}
+
+	/**
+	 * Frames drawn until the light grid is filled where it is read, for no
+	 * longer than GRID_SETTLE_MS: its costlier cascades fill a budget a frame
+	 * (planLightGrid), and a profile or A/B timed meanwhile measures the
+	 * light worked out at each pixel past the finer ones.
+	 */
+	private async gridFilled(): Promise<void> {
+		const from = performance.now();
+		while (this.view?.lightGridFilling?.() && performance.now() - from < GRID_SETTLE_MS)
+			await this.waitedFrames(10, 2000);
 	}
 
 	/**
@@ -3803,6 +3821,7 @@ export class ViewportController {
 		// The pipelines for these switches, not the ones drawing while they compile.
 		await this.pipelinesWithin();
 		await this.waitedFrames(3, 400);
+		await this.gridFilled();
 		// The GPU's own time beside the waited one, where it has timers; the CPU's for each frame.
 		const view = this.view;
 		const gpu: number[] = [];

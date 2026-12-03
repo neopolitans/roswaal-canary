@@ -129,9 +129,7 @@ import {
 	GLOW_THIN,
 	GLOW_WIDE,
 	type GlowShape,
-	GRID_FILL_BUDGET,
 	GRID_HIDDEN_AT,
-	GRID_WHOLE_BUDGET,
 	GridFillPlan,
 	glowShape,
 	glowSpread,
@@ -154,11 +152,12 @@ import {
 	LIGHT_GRID_CELLS,
 	LIGHT_TABLE,
 	LIGHTS_FULL,
-	type LightGridRegion,
+	type LightGridState,
 	lightBounds,
 	lightChanges,
-	lightGridDirty,
-	lightGridMove,
+	lightGridCascades,
+	lightGridFilling,
+	lightGridOuter,
 	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
 	METAL_LIGHT_GLOSS,
@@ -173,6 +172,7 @@ import {
 	PROBE_ROUGH,
 	PROBE_SIZE,
 	PROBE_STEP,
+	planLightGrid,
 	postActive,
 	probeFaces,
 	REFLECTION_CACHE,
@@ -1109,7 +1109,8 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 // The half-size pass's surface direction, as n * 0.5 + 0.5: a sample is read
 // only where it faces as the pixel does (lampAgrees).
 @group(0) @binding(20) var lampNormal: texture_2d<f32>;
-// The light grid (Light object grid): three cascades round the camera, each
+// The light grid (Light object grid): cascades round the camera (three, or
+// more up to 64-stud cells: lightGridCascades), each
 // LIGHT_GRID_CELLS a side, stacked along z. Each cell holds the light that
 // arrives there from the light objects, alpha its luminance, and in gridB
 // the luminance-weighted middle of where it comes from, from the cascade's
@@ -3043,14 +3044,15 @@ export class WebGpuView implements ViewRenderer {
 			if (this.nearFill) this.nearFill.again = true;
 			else this.nearAgain = true;
 		}
-		if (render.features !== this.render.features) {
-			this.reflStale();
-			this.gridStale = true;
-		}
-		// A light kind switched on or off: the lights the shaders walk, again (lightsOfKinds).
+		if (render.features !== this.render.features) this.reflStale();
+		// A light kind switched on or off: the lights the shaders walk, again
+		// (lightsOfKinds), and the grid filled again whole. The rest of the
+		// switches leave what it holds as it was: each filled it again, and
+		// its costlier cascades take some frames (planLightGrid).
 		const kinds = (f: RenderFeatures) =>
 			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
 		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
+		if (kindsChanged) this.gridStale = true;
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
 		if (
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin
@@ -7520,10 +7522,20 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Cascades to fill again where they stand, the parts having changed. */
 	private gridRefill: boolean[] = [];
 
-	/** Whether a cascade is part way through a whole cascade's fill. */
-	private gridWholeBusy(): boolean {
-		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) if (this.gridPlan.whole(k)) return true;
-		return false;
+	/** The cascades' state, as planLightGrid and lightGridFilling read and change it. */
+	private gridState(): LightGridState {
+		return {
+			origins: this.gridOrigins,
+			hidden: this.gridHidden,
+			refill: this.gridRefill,
+			plan: this.gridPlan,
+		};
+	}
+
+	/** Whether the light grid is still being filled where it is read: see lightGridFilling. */
+	lightGridFilling(): boolean {
+		if (!this.hasLights || !this.gridA) return false;
+		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale);
 	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
@@ -7695,7 +7707,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (this.litBudget < chunks.length * n) return null;
 		this.litBudget -= chunks.length * n;
 		const cell = this.gridCell;
-		const spread = cell === null ? 0 : cell * 2 ** (LIGHT_GRID_CASCADES - 1) * 2 + cell;
+		const spread = cell === null ? 0 : cell * 2 ** (lightGridCascades(cell) - 1) * 2 + cell;
 		const lit = new Uint8Array(chunks.length);
 		for (let i = 0; i < chunks.length; i++) {
 			const { min, max } = chunks[i];
@@ -7735,10 +7747,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// Where a part's every pixel reads the coarsest cascade or a finer one:
 		// gridLamps reads a cascade a cell in from its edge, half the finest
 		// cell out from the face; a cell more besides, to be sure.
-		const last = LIGHT_GRID_CASCADES - 1;
-		const at = this.gridOrigins[last];
-		if (filled && cell !== null && at && !this.gridHidden[last]) {
-			const size = cell * 2 ** last;
+		const outer = filled && cell !== null ? lightGridOuter(this.gridState(), cell) : null;
+		if (outer && cell !== null) {
+			const { at, size } = outer;
 			const inset = size * 2 + cell * 0.5;
 			const min = at.map((c) => c * size + inset);
 			const max = at.map((c) => c * size + size * LIGHT_GRID_CELLS - inset);
@@ -7766,87 +7777,17 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (cell === null || !this.gridA || !this.gridB || !this.hasLights) return false;
 		const stale = this.gridStale;
 		this.gridStale = false;
-		if (stale) this.gridPlan.reset();
-		const jobs: { k: number; region: LightGridRegion }[] = [];
-		let whole = 0;
-		// A step's cells a budget a frame, the finest cascade's first; a whole
-		// cascade's, a larger one: see GridFillPlan.
-		let budget = GRID_FILL_BUDGET;
-		let wholeBudget = GRID_WHOLE_BUDGET;
-		const n = LIGHT_GRID_CELLS;
-		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-			// Not filled yet: filled whole, its step forgotten.
-			if (!this.gridOrigins[k]) {
-				this.gridPlan.drop(k);
-				this.gridHidden[k] = false;
-			}
-			const was = stale ? null : (this.gridOrigins[k] ?? null);
-			// The parts changed: filled again where it stands, read as it was meanwhile.
-			if (was && this.gridRefill[k] && !this.gridPlan.busy(k)) {
-				this.gridRefill[k] = false;
-				this.gridPlan.start(k, was, [{ min: [...was], count: [n, n, n] }], true);
-			}
-			if (!this.gridPlan.busy(k)) {
-				const move = lightGridMove(eye, cell * 2 ** k, was);
-				if (move.fill.length === 0) continue;
-				if (!was) {
-					// First filled, or the lights changed: whole, now.
-					this.gridOrigins[k] = move.origin;
-					this.gridHidden[k] = false;
-					this.gridRefill[k] = false;
-					for (const region of move.fill) jobs.push({ k, region });
-					continue;
-				}
-				const all = move.fill[0].count.every((c) => c === n);
-				if (all) {
-					// A jump past it: one cascade at a time, the finest first, so the
-					// others are read meanwhile where they stood, their cells still
-					// right there.
-					if (this.gridWholeBusy()) {
-						this.onRedraw?.();
-						continue;
-					}
-					// Hidden, the next coarser read in its place, while it is filled
-					// where it now stands, a budget a frame.
-					this.gridHidden[k] = true;
-					this.gridRefill[k] = false;
-				}
-				// A step: the cells it takes in over this frame and the next few, the
-				// cascade read where it was until they are all filled.
-				this.gridPlan.start(k, move.origin, move.fill, all);
-			}
-			const isWhole = this.gridPlan.whole(k);
-			// A whole cascade's cells not in a frame with other whole-place work
-			// (see the frame's catching up): the frames after.
-			if (isWhole && !wholeAllowed) {
-				this.onRedraw?.();
-				continue;
-			}
-			const part = this.gridPlan.take(k, isWhole ? wholeBudget : budget);
-			if (isWhole) {
-				wholeBudget -= part.cells;
-				if (part.cells > 0) whole++;
-			} else budget -= part.cells;
-			for (const region of part.jobs) jobs.push({ k, region });
-			if (part.done) {
-				this.gridOrigins[k] = part.done;
-				this.gridHidden[k] = false;
-			} else this.onRedraw?.();
-		}
-		// What changed lights reach, in the cascades as they now stand.
-		const dirty = stale ? [] : this.gridDirty;
+		const dirty = this.gridDirty;
 		this.gridDirty = [];
-		for (const box of dirty)
-			for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
-				// Hidden while it fills where it now stands: filled again whole after.
-				if (this.gridHidden[k]) {
-					this.gridRefill[k] = true;
-					continue;
-				}
-				const at = this.gridOrigins[k];
-				const region = at ? lightGridDirty(at, cell * 2 ** k, box) : null;
-				if (region) jobs.push({ k, region });
-			}
+		const { jobs, whole, more } = planLightGrid(
+			this.gridState(),
+			eye,
+			cell,
+			stale,
+			wholeAllowed,
+			dirty,
+		);
+		if (more) this.onRedraw?.();
 		if (jobs.length === 0) return false;
 		const d = this.device;
 		// What parts fill round the finest cascade, before its cells are filled:
@@ -7942,7 +7883,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		});
 		pass.end();
 		this.writeGridUniform();
-		return whole > 0;
+		return whole;
 	}
 
 	// -- the lamp light at half size: see lampsAt ---------------------------------------

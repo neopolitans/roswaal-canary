@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.217",
+		date: "2026-12-03",
+		headline: "Lighting switches take effect at once again.",
+		fixed: [
+			"Turning PointLights, SpotLights or SurfaceLights on or off with the camera still left the view unchanged in WebGPU, and the light grid kept the old lights.",
+		],
+		changed: [
+			"WebGL2 gets the lighting speed-ups from the last two builds: a light kind that is off is left out entirely, and SurfaceLights cost less to draw.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.216",
 		date: "2026-12-03",
 		headline: "Faster lighting in places with many SurfaceLights.",

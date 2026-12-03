@@ -76,7 +76,14 @@ import {
 } from "./occupancy.js";
 import { lightGridFor } from "./prepare.js";
 import { type Probe, type StageSink, WaitingClock } from "./profile.js";
-import { FEATURE_BIT, featureBits, featureOn, lightObjectsOn, passesOf } from "./renderFeatures.js";
+import {
+	FEATURE_BIT,
+	featureBits,
+	featureOn,
+	lightObjectsOn,
+	passesOf,
+	type RenderFeatures,
+} from "./renderFeatures.js";
 import { DENSITY_FS_GLSL, DENSITY_GLSL, OVERDRAW_GLSL, VIEWS_GLSL } from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
@@ -133,6 +140,7 @@ import {
 	lightChanges,
 	lightGridDirty,
 	lightGridMove,
+	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
@@ -447,7 +455,7 @@ float skySeesOne(int k, vec3 p, vec4 info) {
 	return clamp(seen + 1.0 - within, 0.0, 1.0);
 }
 // The place's lights, as WebGpuView's partLights: five texels a light, a row
-// each; and which reach a cell, 256 hashes a row, see lightGrid.
+// each; and which reach a cell, LIGHT_TABLE_SIDE hashes a row, see lightGrid.
 uniform highp sampler2D lightData;
 uniform highp usampler2D lightTable;
 uniform highp usampler2D lightIndex;
@@ -461,6 +469,13 @@ float softFall(float x) {
 }
 float softSpot(float angle) {
 	return (1.0 - cos(angle)) * 0.5;
+}
+// The angle off a light's axis, as WebGpuView's coneAngle: acos(c) by
+// Abramowitz and Stegun 4.4.45, atan2 of the cross product's length for a
+// cone of a few degrees or less, where acos near 1 is coarse.
+float coneAngle(float c, vec3 way, vec3 axis, float cone) {
+	if (cone < 0.05) return atan(length(cross(way, axis)), c);
+	return sqrt(max(1.0 - c, 0.0)) * (1.5707288 + c * (-0.2121144 + c * (0.0742610 - 0.0187293 * c)));
 }
 uint lightCell(vec3 p) {
 	ivec3 c = ivec3(floor(p / 16.0));
@@ -480,12 +495,13 @@ vec3 partLights(vec3 p, vec3 n, vec3 v, float gloss, out vec3 shine) {
 		vec4 a = texelFetch(lightData, ivec2(0, i), 0);
 		vec4 col = texelFetch(lightData, ivec2(1, i), 0);
 		vec4 d = texelFetch(lightData, ivec2(2, i), 0);
-		int kind = col.w > 1.5 ? ${FEATURE_BIT.surfaceLights} : col.w > 0.5 ? ${FEATURE_BIT.spotLights} : ${FEATURE_BIT.pointLights};
-		if (!has(kind)) continue;
+		// Only the kinds switched on are here: see lightsOfKinds.
 		vec3 at = a.xyz;
 		if (col.w > 1.5) {
-			// Only in front of its face, as WebGpuView's partLights.
-			if (dot(p - a.xyz, d.xyz) < 0.05) continue;
+			// Only in front of its face, and within its Range of its plane, as
+			// WebGpuView's partLights.
+			float h = dot(p - a.xyz, d.xyz);
+			if (h < 0.05 || h >= a.w) continue;
 			vec3 u = texelFetch(lightData, ivec2(3, i), 0).xyz;
 			vec3 v = texelFetch(lightData, ivec2(4, i), 0).xyz;
 			vec3 off = p - a.xyz;
@@ -503,10 +519,14 @@ vec3 partLights(vec3 p, vec3 n, vec3 v, float gloss, out vec3 shine) {
 		} else if (col.w > 0.5) {
 			float c = dot(-l, d.xyz);
 			if (c <= 0.0) continue;
-			k *= 1.0 - smoothstep(0.0, 1.0, atan(length(cross(-l, d.xyz)), c) / max(d.w, 1e-3));
+			// Outside its cone: nothing more worked out, as WebGpuView's.
+			float cone = max(d.w, 1e-3);
+			float angle = coneAngle(c, -l, d.xyz, d.w);
+			if (angle >= cone) continue;
+			k *= 1.0 - smoothstep(0.0, 1.0, angle / cone);
 		}
 		sum += col.rgb * k;
-		if (!soft) shine += col.rgb * k * pow(max(dot(n, normalize(l + v)), 0.0), gloss);
+		if (!soft && has(${FEATURE_BIT.lightHighlights})) shine += col.rgb * k * pow(max(dot(n, normalize(l + v)), 0.0), gloss);
 	}
 	shine *= 1.25;
 	return sum * 1.25;
@@ -525,11 +545,10 @@ vec3 lightWork(vec3 p, vec3 n) {
 		vec4 a = texelFetch(lightData, ivec2(0, i), 0);
 		vec4 col = texelFetch(lightData, ivec2(1, i), 0);
 		vec4 d = texelFetch(lightData, ivec2(2, i), 0);
-		int kind = col.w > 1.5 ? ${FEATURE_BIT.surfaceLights} : col.w > 0.5 ? ${FEATURE_BIT.spotLights} : ${FEATURE_BIT.pointLights};
-		if (!has(kind)) continue;
 		vec3 at = a.xyz;
 		if (col.w > 1.5) {
-			if (dot(p - a.xyz, d.xyz) < 0.05) continue;
+			float h = dot(p - a.xyz, d.xyz);
+			if (h < 0.05 || h >= a.w) continue;
 			vec3 su = texelFetch(lightData, ivec2(3, i), 0).xyz;
 			vec3 sv = texelFetch(lightData, ivec2(4, i), 0).xyz;
 			vec3 off = p - a.xyz;
@@ -542,7 +561,7 @@ vec3 lightWork(vec3 p, vec3 n) {
 		if (col.w > 0.5) {
 			float c = dot(-to / max(dist, 1e-4), d.xyz);
 			if (c <= cos(d.w)) continue;
-			k *= 1.0 - smoothstep(0.0, 1.0, atan(length(cross(-to / max(dist, 1e-4), d.xyz)), c) / max(d.w, 1e-3));
+			k *= 1.0 - smoothstep(0.0, 1.0, coneAngle(c, -to / max(dist, 1e-4), d.xyz, d.w) / max(d.w, 1e-3));
 		}
 		reached += 1.0;
 		weight += k;
@@ -1194,8 +1213,10 @@ void main() {
 			if (!has(kind)) continue;
 			vec3 at = a.xyz;
 			if (col.w > 1.5) {
-				// Behind its face: none of its light, as WebGpuView's GRID_FILL.
-				if (dot(p - a.xyz, d.xyz) < 0.0) continue;
+				// Behind its face, or as far from its plane as its Range: none of
+				// its light, as WebGpuView's GRID_FILL.
+				float h = dot(p - a.xyz, d.xyz);
+				if (h < 0.0 || h - max(r - a.w, 0.0) >= a.w) continue;
 				vec3 u = texelFetch(lightData, ivec2(3, i), 0).xyz;
 				vec3 v = texelFetch(lightData, ivec2(4, i), 0).xyz;
 				vec3 off = p - a.xyz;
@@ -1214,7 +1235,7 @@ void main() {
 				vec3 l = to / dist;
 				float c = dot(-l, d.xyz);
 				if (c <= 0.0) continue;
-				k2 *= 1.0 - smoothstep(0.0, 1.0, atan(length(cross(-l, d.xyz)), c) / max(d.w, 1e-3));
+				k2 *= 1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3));
 			}
 			// A light smaller than the sample's cube: spread over it, its total kept.
 			k2 *= min(1.0, 0.52 * pow(a.w / r, 3.0));
@@ -2426,7 +2447,12 @@ export class WebGl2View implements ViewRenderer {
 			this.reflStale();
 			this.gridStale = true;
 		}
+		// A light kind switched on or off: the lights the shaders walk, again (lightsOfKinds).
+		const kinds = (f: RenderFeatures) =>
+			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
+		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
 		this.render = render;
+		if (kindsChanged && this.lightKey !== -1) this.setLights(this.kindLights());
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -3736,6 +3762,18 @@ export class WebGl2View implements ViewRenderer {
 	>();
 	/** Whether the place has any PointLight, SpotLight or SurfaceLight: see setLights. */
 	private hasLights = false;
+	/** The place's lights, every kind: those of the kinds switched on are given the shaders (lightsOfKinds). */
+	private sceneLights: readonly number[] | undefined;
+
+	/** The place's lights of the kinds the switches have on. */
+	private kindLights(): readonly number[] | undefined {
+		const f = this.render.features;
+		return lightsOfKinds(this.sceneLights, {
+			point: featureOn(f, "pointLights"),
+			spot: featureOn(f, "spotLights"),
+			surface: featureOn(f, "surfaceLights"),
+		});
+	}
 	/** What the place's parts fill, built when the grid first needs it: see occupancy.ts. */
 	private occ: Occupancy | null = null;
 	/** The cells round the finest cascade, on unit 24, wrapped round. */
@@ -4156,7 +4194,8 @@ export class WebGl2View implements ViewRenderer {
 			this.occAt = null;
 			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		}
-		this.setLights(scene.lights);
+		this.sceneLights = scene.lights;
+		this.setLights(this.kindLights());
 		this.setImages(scene);
 		this.effects?.setEffects(scene.effects);
 		this.draws = [];

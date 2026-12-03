@@ -226,6 +226,61 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	});
 
 	/**
+	 * A light kind's switch gives the shaders a new list of lights, in new
+	 * buffers: the groups that read them are made again with them. They were
+	 * not (canary.215), and at rest every frame failed to submit, the view left
+	 * as it was, until a reflection cube happened to make them again.
+	 */
+	it("draws on after a light kind is switched off", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { LIGHT_POINT, LIGHT_STRIDE, LIGHT_SURFACE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const view = new WebGpuView("off");
+		const { canvas } = standInCanvas();
+		const { scene, lighting } = m103();
+		// A light row: where, Range, colour and kind, the way it faces, a face's half-sides.
+		const row = (at: number[], kind: number, u = [0, 0, 0], v = [0, 0, 0]) => {
+			const r = new Array(LIGHT_STRIDE).fill(0);
+			r.splice(0, 8, ...at, 30, 1, 1, 1, kind);
+			r.splice(8, 4, 0, -1, 0, Math.PI / 2);
+			r.splice(12, 3, ...u);
+			r.splice(16, 3, ...v);
+			return r;
+		};
+		const lit = {
+			...scene,
+			lights: [
+				...row([0, 20, 0], LIGHT_SURFACE, [4, 0, 0], [0, 0, 4]),
+				...row([10, 8, 10], LIGHT_POINT),
+			],
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, lit);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(lit);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const frames = async (n: number) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+		};
+		await frames(4);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.setRender({ ...DEFAULT_RENDER, features: { ...features, surfaceLights: false } });
+		await frames(2);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * Still frames drawn for moving particles alone keep the glow's source as
 	 * the last frame drew it (glow review item 1): the same picture, the source
 	 * not drawn again; a setter, or a frame that is not still, draws it again.

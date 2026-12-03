@@ -9137,6 +9137,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			index: store(grid.index),
 		};
 		if (old) for (const b of [old.data, old.table, old.index]) b.destroy();
+		// The shaders' groups read the new buffers: a light kind's switch, at
+		// rest, kept the old ones, destroyed, and every frame failed to submit
+		// until a reflection cube happened to make them again (canary.215).
+		if (this.bind) this.rebind();
 		this.lightsChanged(lights, had);
 		// Read or not as the lights now say: with none left, nothing fills the
 		// grid again, and the uniform went on reading the light that was there.

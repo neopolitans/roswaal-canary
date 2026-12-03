@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.2",
+	version: "0.113.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.3",
+			roswaal: "1.1.0-canary.217",
+			date: "2026-12-03",
+			text: "WebGPU makes its bind groups again when its light buffers are replaced (setLights): a light kind's switch, at rest, left them reading destroyed buffers, so every frame failed to submit and the light grid kept the lights switched off. WebGL2 matches canary.215 and canary.216: lights of a kind switched off left out (lightsOfKinds), the SurfaceLight plane test, coneAngle, and the highlight gated on Light highlights.",
+		},
 		{
 			version: "0.113.2",
 			roswaal: "1.1.0-canary.216",

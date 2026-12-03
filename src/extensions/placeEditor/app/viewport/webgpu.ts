@@ -123,6 +123,7 @@ import {
 	FULL_QUALITY,
 	fingerprint,
 	GLOW_NARROW,
+	GLOW_THIN,
 	GLOW_WIDE,
 	type GlowShape,
 	GRID_FILL_BUDGET,
@@ -2020,7 +2021,7 @@ struct GOut {
 	@builtin(position) clip: vec4f, @location(0) colour: vec3f, @location(1) @interpolate(flat) id: u32,
 	@location(2) world: vec3f, @location(3) normal: vec3f,
 	@location(4) alpha: f32, @location(5) @interpolate(flat) look: u32,
-	@location(6) local: vec3f, @location(7) lnormal: vec3f, @location(8) @interpolate(flat) k: f32,
+	@location(6) local: vec3f, @location(7) lnormal: vec3f, @location(8) @interpolate(flat) k: vec2f,
 };
 fn glowIn(g: GOut) -> VOut {
 	var o: VOut;
@@ -2053,6 +2054,8 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 @vertex fn vsGlow(v: VIn) -> GOut {
 	var w = v;
 	var k = 1.0;
+	// Its glow as thin as it is on the screen: see GLOW_THIN.
+	var fade = 1.0;
 	let shadeKind = u.mats[(v.look & 255u) * 3u + 1u].y;
 	if (shadeKind > 0.5 && shadeKind < 1.5 && u.lod.y > 0.0) {
 		// Each edge as the screen shows it, in the source's pixels.
@@ -2065,6 +2068,7 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 			let len = vec3f(length(a[0]), length(a[1]), length(a[2]));
 			let area = crossArea(a[0], a[1]) + crossArea(a[1], a[2]) + crossArea(a[2], a[0]);
 			let longest = max(len.x, max(len.y, len.z));
+			if (longest > 0.0) { fade = smoothstep(${GLOW_THIN[0]}, ${GLOW_THIN[1]}, area / longest); }
 			// How long each edge would be across the screen, were it square to the eye.
 			let away = normalize(u.camPos.xyz - v.p);
 			let s = vec3f(length(v.c0), length(v.c1), length(v.c2));
@@ -2098,10 +2102,10 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 	g.look = o.look;
 	g.local = o.local;
 	g.lnormal = o.lnormal;
-	g.k = k;
+	g.k = vec2f(k, fade);
 	return g;
 }
-@fragment fn fsGlowWide(g: GOut) -> @location(0) vec4f { return vec4f(glowSource(glowIn(g)) * g.k, 0.0); }
+@fragment fn fsGlowWide(g: GOut) -> @location(0) vec4f { return vec4f(glowSource(glowIn(g)) * g.k.x * g.k.y, 0.0); }
 // A see-through part over what glows behind it, as it lies over it in the
 // frame. A see-through Neon part's own glow already fades with it.
 fn glowSeen(i: VOut) -> vec4f {
@@ -2114,7 +2118,8 @@ fn glowSeen(i: VOut) -> vec4f {
 // As fsGlowSeen, drawn by vsGlow: a widened Neon part also covers less of what is behind it.
 @fragment fn fsGlowSeenWide(g: GOut) -> @location(0) vec4f {
 	let c = glowSeen(glowIn(g));
-	return vec4f(c.rgb * g.k, c.a * g.k);
+	// Its light by its fade as well; what it covers by the area it gained alone.
+	return vec4f(c.rgb * g.k.x * g.k.y, c.a * g.k.x);
 }
 // Neon past the display curve, each channel capped: in Studio's captures, red
 // Neon stays pure red, and dark blue comes out three times its colour.

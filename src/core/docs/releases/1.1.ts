@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.206",
+		date: "2026-12-03",
+		headline: "Thin and distant Neon glows as in Studio.",
+		fixed: [
+			"Neon that is thin on screen, such as a strip far from the camera, no longer keeps a full glow. Its glow fades as it thins, as in Studio. Wider Neon glows as before.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.205",
 		date: "2026-12-03",
 		headline: "WebGL2 builds its shaders in less than half the time.",

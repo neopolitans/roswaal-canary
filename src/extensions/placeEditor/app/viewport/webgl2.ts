@@ -102,6 +102,7 @@ import {
 	FULL_QUALITY,
 	fingerprint,
 	GLOW_NARROW,
+	GLOW_THIN,
 	GLOW_WIDE,
 	type GlowShape,
 	GRID_FILL_BUDGET,
@@ -909,6 +910,8 @@ invariant gl_Position;
 uniform vec4 M[${MATERIALS.length * 3}];
 uniform vec3 thin;
 flat out float vK;
+// Its glow as thin as it is on the screen: see GLOW_THIN.
+flat out float vFade;
 vec3 screenPx(vec3 q) {
 	vec4 c = viewProj * vec4(q, 1.0);
 	return vec3(c.xy / max(c.w, 1e-6) * 0.5 * thin.yz, c.w);
@@ -922,6 +925,7 @@ void main() {
 	vec3 origin = p;
 #ifdef GLOW_PASS
 	vK = 1.0;
+	vFade = 1.0;
 	float shadeKind = M[int(look & 255u) * 3 + 1].y;
 	if (shadeKind > 0.5 && shadeKind < 1.5 && thin.x > 0.0) {
 		vec3 o0 = screenPx(p);
@@ -935,6 +939,7 @@ void main() {
 			vec3 len = vec3(length(a0), length(a1), length(a2));
 			float area = crossArea(a0, a1) + crossArea(a1, a2) + crossArea(a2, a0);
 			float longest = max(len.x, max(len.y, len.z));
+			if (longest > 0.0) vFade = smoothstep(${GLOW_THIN[0]}, ${GLOW_THIN[1]}, area / longest);
 			// How long each edge would be across the screen, were it square to the eye.
 			vec3 away = normalize(eye - p);
 			vec3 along = vec3(dot(c0, away) / max(s.x, 1e-6), dot(c1, away) / max(s.y, 1e-6), dot(c2, away) / max(s.z, 1e-6));
@@ -1681,6 +1686,7 @@ uniform mediump sampler2DArray looks;
 uniform float seen;
 // A thin Neon part's share of the light it gives off, widened: see VS's GLOW_PASS.
 flat in float vK;
+flat in float vFade;
 uniform vec4 R;
 bool has(int bit) { return (int(R.y + 0.5) & bit) != 0; }
 // Neon's glow: see glowShape's gate.
@@ -1714,7 +1720,7 @@ void main() {
 	bool neon = b.y > 0.5 && b.y < 1.5;
 	float a = neon ? neonAlpha(vAlpha) : vAlpha;
 	// A solid part's alpha, 0, clears what images cover, as WebGpuView's fsGlow.
-	o = seen > 0.5 ? vec4(e * (neon ? 1.0 : vAlpha), a) * vK : vec4(e * vK, 0.0);
+	o = seen > 0.5 ? vec4(e * (neon ? 1.0 : vAlpha) * vK * vFade, a * vK) : vec4(e * vK * vFade, 0.0);
 }`;
 /** The scene's vertex shader for the glow's source: thin Neon parts widened. */
 const VS_GLOW = VS.replace("#version 300 es\n", "#version 300 es\n#define GLOW_PASS\n");

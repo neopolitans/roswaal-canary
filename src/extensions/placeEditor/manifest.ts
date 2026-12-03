@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.108.1",
+	version: "0.108.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.108.2",
+			roswaal: "1.1.0-canary.206",
+			date: "2026-12-03",
+			text: "A Neon part thin on the screen gives off less glow, none under GLOW_THIN[0] (2.2) of the glow source's pixels across and all from GLOW_THIN[1] (7.2), eased, by its thickness on the screen (its area over its longest edge) in vsGlow and WebGL2's GLOW_PASS; the light only, not what a see-through Neon part covers. Fitted to Studio's screen captures of Neon bars 0.4 and 2 studs thick at 25 to 200 studs: the 0.4-stud bar's halo at 100 studs went from 83 to 28 (Studio 28) and at 200 from 85 to none (Studio none); every bar 6 pixels or more across is as it was, within a tenth of Studio's.",
+		},
 		{
 			version: "0.108.1",
 			roswaal: "1.1.0-canary.205",

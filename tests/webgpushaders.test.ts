@@ -445,10 +445,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 
 	/**
 	 * Glow at a quarter of the view (glowCoarse, as at an iPad's Native): a
-	 * thin Neon bar moved down a pixel at a time across two of the source's
-	 * 4 by 4 blocks glows the same at each step (glow review item 6). One
-	 * sample a block weighed only its middle four texels, so the bar's glow
-	 * came and went as it crossed them.
+	 * Neon bar five pixels thin moved down a pixel at a time across two of the
+	 * source's 4 by 4 blocks glows the same at each step (glow review item 6).
+	 * One sample a block weighed only its middle four texels, so the bar's glow
+	 * came and went by a third as it crossed them. (Thinner than GLOW_THIN's
+	 * start, a bar gives off no glow at all.)
 	 */
 	it("glows a thin Neon bar the same wherever it falls, at a quarter size", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
@@ -472,7 +473,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
 		const barAt = (y: number) => {
 			const data = row.slice();
-			data.set([20, 0, 0, 0, 0.4 * pixel, 0, 0, 0, 0.4], 0);
+			data.set([20, 0, 0, 0, 5 * pixel, 0, 0, 0, 0.4], 0);
 			data.set([0, y, 0], 9);
 			return {
 				...scene,

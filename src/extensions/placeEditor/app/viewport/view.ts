@@ -981,6 +981,18 @@ export const FULL_QUALITY: ViewQuality = {
 /** Texture resolution's mip levels smaller than the textures' own: see ViewRenderer.setTextureDetail. */
 export const TEXTURE_STEPS = { full: 0, half: 1, quarter: 2 } as const;
 
+/**
+ * A Neon part thin on the screen gives off less of its glow, and none at
+ * all below GLOW_THIN[0] of the glow source's pixels across, all of it from
+ * GLOW_THIN[1]: eased between (smoothstep). Fitted to Studio's screen
+ * captures of Neon bars 0.4 and 2 studs thick, 25 to 200 studs off, on a
+ * black wall (3 Dec 2026): from about 6 pixels across their halos matched
+ * Studio's within a tenth; at 3 pixels Studio's was about a fifteenth as
+ * bright, and at 1.5 there was none, where ours kept a thin line's halo
+ * however far it was.
+ */
+export const GLOW_THIN = [2.2, 7.2] as const;
+
 /** Pixels a screen point from which the glow is sized to the screen: see ViewQuality.glowCoarse. */
 export const GLOW_COARSE_RATIO = 1.25;
 

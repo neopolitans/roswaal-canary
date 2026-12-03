@@ -122,6 +122,14 @@ import {
 	stepOf,
 	upToStep,
 } from "./viewport/renderFeatures.js";
+import {
+	SOAK_MINUTES,
+	soakFileName,
+	soakJson,
+	soakMinutes,
+	soakReport,
+	soakWords,
+} from "./viewport/soak.js";
 import { readSpeed, SPEED_MAX, SPEED_MIN, SPEED_STEP, speedText } from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
 import {
@@ -2052,6 +2060,8 @@ function AbSection({
 }) {
 	const { profiling, abMark, abChanges, ab } = useViewport(controller);
 	const [open, toggle] = useFold(true);
+	const [rounds, setRounds] = useState<number>(AB_ROUNDS);
+	const [mine, setMine] = useState(false);
 	const [copied, setCopied] = useState<"yes" | "select" | null>(null);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const report = useMemo(() => (ab ? abReport(ab) : ""), [ab]);
@@ -2063,7 +2073,7 @@ function AbSection({
 			? "A marked. Change a switch or setting for B."
 			: !pose
 				? "The Camera needs a number in each field."
-				: `${AB_ROUNDS} rounds, about half a minute; the view is left as B.`;
+				: `${rounds} rounds, about ${rounds <= AB_ROUNDS ? "half a minute" : rounds <= AB_ROUNDS * 2 ? "a minute" : "two minutes"}; the view is left as B.`;
 	return (
 		<div className="place-group">
 			<SectionHead
@@ -2089,11 +2099,26 @@ function AbSection({
 							disabled={busy || !abMark || abChanges.length === 0 || !pose}
 							onClick={() => {
 								setCopied(null);
-								if (pose) void controller.runAb(pose);
+								if (!pose) return;
+								setMine(true);
+								void controller.runAb(pose, rounds).finally(() => setMine(false));
 							}}
 						>
-							{busy && abMark ? "Running…" : "Run A/B"}
+							{busy && mine ? "Running…" : "Run A/B"}
 						</button>
+						<select
+							className="tb place-edit-field"
+							aria-label="Rounds"
+							value={rounds}
+							disabled={busy}
+							onChange={(e) => setRounds(Number(e.target.value))}
+						>
+							{[AB_ROUNDS, AB_ROUNDS * 2, AB_ROUNDS * 4].map((n) => (
+								<option key={n} value={n}>
+									{n} rounds
+								</option>
+							))}
+						</select>
 						{abMark && (
 							<button
 								type="button"
@@ -2164,6 +2189,134 @@ function AbSection({
 								readOnly
 								value={report}
 								aria-label="The A/B as text"
+								rows={6}
+							/>
+						</>
+					)}
+				</>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Soak: the view drawn without a break at the Camera's pose for minutes,
+ * timed a window at a time, to see when a device slows as it warms: see
+ * runSoak and soak.ts.
+ */
+function SoakSection({
+	controller,
+	pose,
+}: {
+	controller: ViewportController;
+	pose: CameraPose | null;
+}) {
+	const { profiling, soak } = useViewport(controller);
+	const [open, toggle] = useFold(false);
+	const [minutes, setMinutes] = useState<number>(SOAK_MINUTES[1]);
+	const [copied, setCopied] = useState<"yes" | "select" | null>(null);
+	const [mine, setMine] = useState(false);
+	const area = useRef<HTMLTextAreaElement>(null);
+	const report = useMemo(() => (soak ? soakReport(soak) : ""), [soak]);
+	const rows = useMemo(() => (soak ? soakMinutes(soak) : []), [soak]);
+	const busy = profiling !== null;
+	const running = busy && mine;
+	return (
+		<div className="place-group">
+			<SectionHead
+				title="Soak"
+				open={open}
+				onToggle={toggle}
+				hint="The view drawn without a break at the Camera above for minutes, timed a second at a time, to see when the device slows as it warms."
+			/>
+			{open && (
+				<>
+					<div className="profile-run">
+						{running ? (
+							<button type="button" className="tb" onClick={() => controller.stopSoak()}>
+								Stop
+							</button>
+						) : (
+							<button
+								type="button"
+								className="tb"
+								disabled={busy || !pose}
+								onClick={async () => {
+									if (!pose) return;
+									setCopied(null);
+									setMine(true);
+									try {
+										await controller.runSoak(pose, minutes);
+									} finally {
+										setMine(false);
+									}
+								}}
+							>
+								Run soak
+							</button>
+						)}
+						<select
+							className="tb place-edit-field"
+							aria-label="Soak length"
+							value={minutes}
+							disabled={busy}
+							onChange={(e) => setMinutes(Number(e.target.value))}
+						>
+							{SOAK_MINUTES.map((n) => (
+								<option key={n} value={n}>
+									{n} minutes
+								</option>
+							))}
+						</select>
+						<span className="profile-progress">
+							{running
+								? profiling?.phase
+								: "Keep the screen on and the device as you use it: plugged in or not."}
+						</span>
+					</div>
+					{soak && !busy && (
+						<>
+							{soakWords(soak).map((line) => (
+								<p className="place-summary profile-verdict" key={line}>
+									{line}
+								</p>
+							))}
+							<Rows
+								rows={rows.map(
+									(m) =>
+										[
+											`Minute ${m.minute + 1}`,
+											`${m.gpu !== undefined ? `GPU ${msText(m.gpu)} · ` : ""}frame ${msText(m.frame)} · Level ${m.level}`,
+										] as [string, string],
+								)}
+							/>
+							<div className="profile-run">
+								<button
+									type="button"
+									className="tb"
+									onClick={async () =>
+										setCopied((await copyReport(report, area.current)) ? "yes" : "select")
+									}
+								>
+									{copied === "yes" ? "Copied" : "Copy report"}
+								</button>
+								<button
+									type="button"
+									className="tb"
+									onClick={() => void saveFile(soakFileName(soak), soakJson(soak))}
+								>
+									Download results
+								</button>
+								{copied === "select" && (
+									<span className="profile-progress">Selected below: copy it from there.</span>
+								)}
+							</div>
+							<textarea
+								ref={area}
+								className="profile-report"
+								readOnly
+								value={report}
+								aria-label="The soak as text"
 								rows={6}
 							/>
 						</>
@@ -2302,6 +2455,7 @@ export function ProfilerPanel({ controller }: { controller: ViewportController }
 								setFields={setFields}
 							/>
 							<AbSection controller={controller} pose={poseOf(fields)} />
+							<SoakSection controller={controller} pose={poseOf(fields)} />
 						</>
 					)}
 					{tab === "benchmark" && <BenchmarkTab busy={profiling !== null} />}

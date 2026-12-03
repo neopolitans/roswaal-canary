@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.214",
+		date: "2026-12-03",
+		headline: "Soak runs in the Profiler, and longer A/Bs.",
+		added: [
+			"Profiler › Profile › Soak draws the view without a break for 5, 10 or 20 minutes and says each minute's time, and when the device first ran 10% slower as it warmed.",
+			"The A/B runs 6, 12 or 24 rounds.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.213",
 		date: "2026-12-03",
 		headline: "A/B in the Profiler.",

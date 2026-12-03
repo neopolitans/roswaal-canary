@@ -136,6 +136,7 @@ import {
 	setOffOnThisDevice,
 	upToStep,
 } from "./renderFeatures.js";
+import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { beginStart, endStart, logStep, startOpen } from "./startLog.js";
 import { layersUsed, loadLayer } from "./textures.js";
@@ -321,6 +322,8 @@ export interface ViewportState {
 	abChanges: string[];
 	/** The last A/B finished. */
 	ab: AbResult | null;
+	/** The last soak finished or stopped: see runSoak. */
+	soak: SoakResult | null;
 	/** Which gizmos are drawn over the view: see `visualGizmos.ts`. The view's alone, for this session. */
 	gizmos: GizmoSettings;
 	/** The meshes costing the most triangles, and drawn most often: null until meshes are drawn. */
@@ -583,6 +586,7 @@ export class ViewportController {
 		abMark: null,
 		abChanges: [],
 		ab: null,
+		soak: null,
 		gizmos: DEFAULT_GIZMOS,
 		heaviest: null,
 		assets: null,
@@ -4094,6 +4098,106 @@ export class ViewportController {
 			await this.abApply(b);
 			this.abRunning = false;
 			this.set({ profiling: null, ...(result ? { ab: result } : {}) });
+		}
+		return result;
+	}
+
+	/** Asked of a soak running: stop after the window it is in. */
+	private soakStop = false;
+
+	stopSoak(): void {
+		this.soakStop = true;
+	}
+
+	/**
+	 * The Profiler's soak: the view drawn at the camera given without a break
+	 * for `minutes`, timed in windows of SOAK_FRAMES one after another, so a
+	 * device that slows itself as it warms shows when (see soak.ts). The
+	 * screen is kept awake where the browser lets it. Stopped, it keeps what
+	 * it measured.
+	 */
+	async runSoak(from: CameraPose | undefined, minutes: number): Promise<SoakResult | null> {
+		if (!this.view || this.state.profiling) return null;
+		this.soakStop = false;
+		const total = minutes * 60;
+		const clockText = (sec: number) =>
+			`${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+		this.set({ profiling: { phase: "Going to the camera", done: 0, of: total } });
+		let lock: { release(): Promise<void> } | null = null;
+		try {
+			const wake = (
+				navigator as Navigator & {
+					wakeLock?: { request(kind: "screen"): Promise<{ release(): Promise<void> }> };
+				}
+			).wakeLock;
+			lock = (await wake?.request("screen")) ?? null;
+		} catch {
+			// The screen sleeps as it is set to: the soak says to keep it on.
+		}
+		const takenAt = new Date().toISOString();
+		const render = this.state.render;
+		const startQ = this.state.quality;
+		const windows: SoakWindow[] = [];
+		const gpuErrors: string[] = [];
+		let errorsSeen = this.view?.gpuErrors?.().length ?? 0;
+		let result: SoakResult | null = null;
+		let ran = 0;
+		try {
+			if (from) this.goToPose(from);
+			await this.viewSettled();
+			await this.waitedFrames(10, 2000);
+			const pose = this.cameraPose();
+			const start = performance.now();
+			while (!this.soakStop) {
+				const at = (performance.now() - start) / 1000;
+				if (at >= total) break;
+				this.set({
+					profiling: {
+						phase: `Soak ${clockText(at)} of ${clockText(total)}`,
+						done: Math.floor(at),
+						of: total,
+					},
+				});
+				const frames: StageFrame[] = [];
+				const timed = await this.timeWaited(clockText(at), SOAK_FRAMES, frames);
+				windows.push({ at, timed, stages: stageMedians(frames), level: this.state.quality.level });
+				const all = this.view?.gpuErrors?.() ?? [];
+				for (const message of all.slice(errorsSeen)) gpuErrors.push(`${clockText(at)}: ${message}`);
+				errorsSeen = all.length;
+				ran = (performance.now() - start) / 1000;
+			}
+			const view = this.view;
+			if (!view) return null;
+			const facts = view.deviceFacts();
+			result = {
+				facts: {
+					version: RELEASES[0]?.version ?? "",
+					renderer: view.backend,
+					gpu: facts.gpu,
+					gpuTimers: facts.timers,
+					canvas: { ...this.drawn },
+					camera: poseText(pose),
+					pose,
+					takenAt,
+					userAgent: navigator.userAgent,
+					quality: `${startQ.auto ? "Automatic, " : ""}Level ${startQ.level}`,
+					settings: benchmarkSettings(this.options),
+					switches: changedFrom(
+						render.features,
+						this.levelFeatures(qualityLevel(startQ.level)),
+					).map(
+						(k) =>
+							`${FEATURES.find((f) => f.key === k)?.label ?? k} ${render.features[k] ? "on" : "off"}`,
+					),
+				},
+				minutes,
+				ran: Math.min(ran, total),
+				windows,
+				...(gpuErrors.length > 0 ? { gpuErrors } : {}),
+			};
+		} finally {
+			void lock?.release().catch(() => undefined);
+			this.set({ profiling: null, ...(result ? { soak: result } : {}) });
 		}
 		return result;
 	}

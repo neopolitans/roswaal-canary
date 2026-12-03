@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.112.0",
+	version: "0.113.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.0",
+			roswaal: "1.1.0-canary.214",
+			date: "2026-12-03",
+			text: "The Profiler's Profile tab has a Soak (soak.ts, runSoak): the view drawn without a break at the Camera for 5, 10 or 20 minutes in windows of SOAK_FRAMES, a row a minute, and the first minute 10% slower than the first; the screen kept awake (Wake Lock) where the browser allows; Stop keeps what was measured. The A/B runs 6, 12 or 24 rounds.",
+		},
 		{
 			version: "0.112.0",
 			roswaal: "1.1.0-canary.213",

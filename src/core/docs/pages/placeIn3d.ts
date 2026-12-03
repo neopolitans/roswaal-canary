@@ -563,8 +563,16 @@ export function placeEditorPerformancePage(): DocPage {
 				t: "p",
 				text:
 					"**Mark A** keeps the view as it is. Change any Rendering switch or Graphics setting, then **Run A/B**: " +
-					"A and B take turns at the camera above, six rounds of 30 frames each, so a device warming as it runs slows both alike. " +
+					"A and B take turns at the camera above, 6, 12 or 24 rounds of 30 frames each, so a device warming as it runs slows both alike. " +
 					"Each row gives A, B and what B saves or costs, called only where every round agrees, by more than 0.15 ms. The view is left as B.",
+			},
+			{ t: "h", level: 3, text: "Soak" },
+			{
+				t: "p",
+				text:
+					"**Run soak** draws the view without a break at the camera above for 5, 10 or 20 minutes, timed a second at a time, " +
+					"and gives each minute's GPU time and frame, and the first minute 10% slower than the first: when the device slows as it warms. " +
+					"The screen is kept on where the browser allows. **Stop** keeps what was measured.",
 			},
 			{ t: "h", level: 2, text: "Benchmark" },
 			{

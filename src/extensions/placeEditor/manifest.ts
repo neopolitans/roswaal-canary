@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.108.2",
+	version: "0.109.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.109.0",
+			roswaal: "1.1.0-canary.207",
+			date: "2026-12-03",
+			text: "In a place wider than its own sky maps hold finely (SKY_FAR_WHOLE: past 3 studs a texel, about 3,000 studs across), the sky's eight far maps hold a box round the camera (SKY_FAR_BOX, 640 studs each way, 1.9 studs a texel), moved with it a map a frame (farFillStep), and the whole place's maps are kept past it in a texture of their own (skyWhole, SKY_WHOLE_MAP), read a tap a direction. The lighting's coarse cells are 8 by 4 by 8 studs out to 512 (SKY_COARSE_SIZE), found from the boxed maps. The near maps are not drawn where Near sky maps is off (Levels 1 to 12; nearSet.y). WebGPU; WebGL2 has the coarse cells only. From a review against Studio's screen captures of slabs 8.5 studs over a floor, 50 to 2,800 studs off.",
+		},
 		{
 			version: "0.108.2",
 			roswaal: "1.1.0-canary.206",

@@ -96,6 +96,26 @@ export function boxesOf(scene: PlaceScene): BoxIndex {
 	return index;
 }
 
+/** Whether any part's box reaches into the box from `min` to `max`. */
+export function anyBoxIn(index: BoxIndex, min: readonly number[], max: readonly number[]): boolean {
+	const b = index.boxes;
+	const hits = (i: number) =>
+		b[i] <= max[0] &&
+		b[i + 3] >= min[0] &&
+		b[i + 1] <= max[1] &&
+		b[i + 4] >= min[1] &&
+		b[i + 2] <= max[2] &&
+		b[i + 5] >= min[2];
+	for (const i of index.wide) if (hits(i)) return true;
+	const lo = min.map((v) => Math.floor(v / BUCKET));
+	const hi = max.map((v) => Math.floor(v / BUCKET));
+	for (let x = lo[0]; x <= hi[0]; x++)
+		for (let y = lo[1]; y <= hi[1]; y++)
+			for (let z = lo[2]; z <= hi[2]; z++)
+				for (const i of index.buckets.get(`${x},${y},${z}`) ?? []) if (hits(i)) return true;
+	return false;
+}
+
 /** A slice's cells worth filling: x from x0 to x1 and z from z0 to z1, inclusive. */
 export interface CellSpan {
 	x0: number;
@@ -115,23 +135,25 @@ export interface CellBlock {
 /**
  * A block of cells, `dims` along x, y and z from `origin`, each marked where
  * it is within `pad` cells of a part's box. The mask's bytes are laid out as
- * the cells' 3D textures are: x across, z down, y the slice.
+ * the cells' 3D textures are: x across, z down, y the slice. `size`: a cell's
+ * side in studs, or its sides along x, y and z.
  */
 export function cellBlock(
 	index: BoxIndex,
 	origin: readonly number[],
 	dims: readonly [number, number, number],
-	cell: number,
+	size: number | readonly number[],
 	pad: number,
 ): CellBlock {
+	const cell = typeof size === "number" ? [size, size, size] : size;
 	const [nx, ny, nz] = dims;
 	const mask = new Uint8Array(nx * ny * nz);
 	const spans: (CellSpan | null)[] = Array.from({ length: ny }, () => null);
-	const reach = (a: number) => origin[a] + dims[a] * cell;
+	const reach = (a: number) => origin[a] + dims[a] * cell[a];
 	// The boxes that may reach the block: its buckets', and the wide ones.
 	const seen = new Set<number>(index.wide);
-	const lo = [0, 1, 2].map((a) => Math.floor((origin[a] - pad * cell) / BUCKET));
-	const hi = [0, 1, 2].map((a) => Math.floor((reach(a) + pad * cell) / BUCKET));
+	const lo = [0, 1, 2].map((a) => Math.floor((origin[a] - pad * cell[a]) / BUCKET));
+	const hi = [0, 1, 2].map((a) => Math.floor((reach(a) + pad * cell[a]) / BUCKET));
 	for (let x = lo[0]; x <= hi[0]; x++)
 		for (let y = lo[1]; y <= hi[1]; y++)
 			for (let z = lo[2]; z <= hi[2]; z++)
@@ -143,8 +165,8 @@ export function cellBlock(
 	for (const i of seen) {
 		let inside = true;
 		for (let a = 0; a < 3; a++) {
-			from[a] = Math.max(0, Math.floor((b[i + a] - origin[a]) / cell) - pad);
-			to[a] = Math.min(dims[a] - 1, Math.floor((b[i + 3 + a] - origin[a]) / cell) + pad);
+			from[a] = Math.max(0, Math.floor((b[i + a] - origin[a]) / cell[a]) - pad);
+			to[a] = Math.min(dims[a] - 1, Math.floor((b[i + 3 + a] - origin[a]) / cell[a]) + pad);
 			if (from[a] > to[a]) inside = false;
 		}
 		if (!inside) continue;

@@ -30,6 +30,7 @@ import {
 	StillFrames,
 } from "./antialias.js";
 import {
+	anyBoxIn,
 	boxesOf,
 	CELL_PAD,
 	type CellSpan,
@@ -121,6 +122,7 @@ import {
 	type EffectSteps,
 	FOV,
 	FULL_QUALITY,
+	farSkyCentre,
 	fingerprint,
 	GLOW_NARROW,
 	GLOW_THIN,
@@ -179,9 +181,13 @@ import {
 	SKY_BLOCK,
 	SKY_CELL,
 	SKY_CELLS,
-	SKY_COARSE_CELL,
 	SKY_COARSE_CELLS,
+	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
+	SKY_COARSE_SNAP,
+	SKY_FAR_BOX,
+	SKY_FAR_EASE,
+	SKY_FAR_TALL,
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
@@ -193,6 +199,7 @@ import {
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
 	SKY_VIEWS,
+	SKY_WHOLE_MAP,
 	SOFT_AT,
 	SOFT_MAP,
 	SOFT_REACH,
@@ -205,11 +212,14 @@ import {
 	sharesComposite,
 	sharesView,
 	skyBlock,
+	skyBoxed,
 	splitByMesh,
+	sunMapInfo,
 	TIMER_SAMPLE,
 	type TimerMode,
 	type ViewQuality,
 	type ViewRenderer,
+	wholeSkyBlock,
 } from "./view.js";
 
 /**
@@ -423,6 +433,26 @@ function writeFarHalf(q: GPUQueue, buffer: GPUBuffer, block: Float32Array): void
 function writeNearHalf(q: GPUQueue, buffer: GPUBuffer, block: Float32Array): void {
 	q.writeBuffer(buffer, SKY_NEAR_LAYER * 16 * 4, block, SKY_NEAR_LAYER * 16, SKY_VIEWS * 16);
 	q.writeBuffer(buffer, (16 * SKY_LAYERS + 4) * 4, block, 16 * SKY_LAYERS + 4, 8);
+}
+
+/** Whether two far sky map centres are the same: both the whole place (null), or the same point. */
+function sameCentre(a: readonly number[] | null, b: readonly number[] | null): boolean {
+	return a === b || (!!a && !!b && a.every((v, i) => v === b[i]));
+}
+
+/**
+ * Whether far sky maps boxed round `far` (null, the whole place's) reach the
+ * lighting cells' box round `near` before they ease to the open sky.
+ */
+function farCovers(far: readonly number[] | null, near: readonly number[]): boolean {
+	if (!far) return true;
+	const side = SKY_FAR_BOX * SKY_FAR_EASE - (SKY_CELLS[0] * SKY_CELL) / 2;
+	const tall = SKY_FAR_TALL * SKY_FAR_EASE - (SKY_CELLS[1] * SKY_CELL) / 2;
+	return (
+		Math.abs(near[0] - far[0]) <= side &&
+		Math.abs(near[2] - far[2]) <= side &&
+		Math.abs(near[1] - far[1]) <= tall
+	);
 }
 
 /** Whether two matrices are the same, element for element. */
@@ -919,12 +949,19 @@ fn has(bit: u32) -> bool {
 // Then the near maps' views, their vec4 and their box: see nearSkyInto.
 // nearSet.x: how many layers on the near maps the shaders read are, 0 or
 // SKY_VIEWS: their other set is drawn a few a frame, then read (nearFillStep).
-struct SkyU { views: array<mat4x4f, 17>, info: vec4f, near: vec4f, nearAt: vec4f, probeAt: vec4f, nearSet: vec4f, coarse: vec4f, coarseFill: vec4f };
+// nearSet.y: 1 where those layers hold the maps the near views are of: with
+// Near sky maps off they are not drawn, and stay unread until they are.
+// sunInfo: the sun's map's own vec4, as info is the sky's eight's. farAt: the
+// box those eight hold in a large place, its centre and half its width; w 0,
+// the whole place (see SKY_FAR_BOX). whole, wholeInfo: the whole place's maps
+// past that box, in skyWhole (see SKY_WHOLE_MAP).
+struct SkyU { views: array<mat4x4f, 17>, info: vec4f, near: vec4f, nearAt: vec4f, probeAt: vec4f, nearSet: vec4f, coarse: vec4f, coarseFill: vec4f, sunInfo: vec4f, farAt: vec4f, whole: array<mat4x4f, ${SKY_VIEWS}>, wholeInfo: vec4f };
 @group(0) @binding(6) var skyMaps: texture_depth_2d_array;
+@group(0) @binding(26) var skyWhole: texture_depth_2d_array;
 @group(0) @binding(7) var skyCompare: sampler_comparison;
 @group(0) @binding(8) var<uniform> skyU: SkyU;
-// 1 where map k sees p, with nothing between it and the sky; 1 off the map.
-fn skySees(k: i32, p: vec3f) -> f32 { return skySeesIn(k, p, skyU.info); }
+// 1 where the sun's map (k 8) sees p, with nothing between it and the sun; 1 off the map.
+fn skySees(k: i32, p: vec3f) -> f32 { return skySeesIn(k, p, skyU.sunInfo); }
 // As skySees, for a map whose texel and depth \`info\` gives.
 fn skySeesIn(k: i32, p: vec3f, info: vec4f) -> f32 {
 	let c = skyU.views[k] * vec4f(p, 1.0);
@@ -949,6 +986,19 @@ fn skySeesIn(k: i32, p: vec3f, info: vec4f) -> f32 {
 	let along = (u.camPos.y + ${SKY_REACH}.0 - p.y) / rise;
 	if (along <= 0.0) { return 1.0; }
 	let within = textureSampleCompareLevel(skyMaps, skyCompare, uv, layer, c.z - along * info.y);
+	return clamp(seen + 1.0 - within, 0.0, 1.0);
+}
+// The whole place's map k past the far maps' box (SKY_WHOLE_MAP), a tap, as skySeesOne.
+fn skyWholeSees(k: i32, p: vec3f) -> f32 {
+	let c = skyU.whole[k] * vec4f(p, 1.0);
+	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+	if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || c.z > 1.0) { return 1.0; }
+	let info = skyU.wholeInfo;
+	let seen = textureSampleCompareLevel(skyWhole, skyCompare, uv, k, c.z - info.y * 0.5);
+	let rise = select(0.70711, 1.0, k == 0);
+	let along = (u.camPos.y + ${SKY_REACH}.0 - p.y) / rise;
+	if (along <= 0.0) { return 1.0; }
+	let within = textureSampleCompareLevel(skyWhole, skyCompare, uv, k, c.z - along * info.y);
 	return clamp(seen + 1.0 - within, 0.0, 1.0);
 }
 // As skySeesIn with one tap, not four: Ambient lighting's Grid past the cells.
@@ -1315,12 +1365,12 @@ fn heat(i: VOut) -> f32 {
 @group(0) @binding(15) var skyCellSampler: sampler;
 fn cellOrigin() -> vec3f { return skyU.nearAt.xyz - vec3f(${(SKY_CELLS[0] * SKY_CELL) / 2}.0, ${(SKY_CELLS[1] * SKY_CELL) / 2}.0, ${(SKY_CELLS[2] * SKY_CELL) / 2}.0); }
 // Ambient lighting's Grid past the lighting cells: the coarse cells (see
-// SKY_COARSE_CELL, skyU.coarse their first corner, w they are filled), easing
-// to the maps a tap each at their edge.
+// SKY_COARSE_SIZE, skyU.coarse their first corner, w they are filled), read
+// half a cell out from the face, easing to the maps a tap each at their edge.
 @group(0) @binding(25) var skyCoarse: texture_3d<f32>;
 fn skyFar(p: vec3f, n: vec3f) -> f32 {
 	if (skyU.coarse.w < 0.5) { return skyVisibilityMapsAt(p, n, true); }
-	let uvw = (p + n * ${SKY_COARSE_CELL / 2}.0 - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_CELL}.0);
+	let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
 	if (any(uvw < vec3f(0.0)) || any(uvw > vec3f(1.0))) { return skyVisibilityMapsAt(p, n, true); }
 	let seen = textureSampleLevel(skyCoarse, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
 	let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
@@ -1394,14 +1444,14 @@ fn cellOwn(x: f32, y: f32, z: f32) -> vec4f {
 	let p = cellOrigin() + (vec3f(x, y, z) + 0.5) * ${SKY_CELL}.0;
 	return vec4f(skyVisibilityMaps(p, vec3f(0.0, 1.0, 0.0)), 0.0, 0.0, 1.0);
 }
-// A coarse cell (see SKY_COARSE_CELL): the share of the sky its middle sees, from every map and tap.
+// A coarse cell (see SKY_COARSE_SIZE): the share of the sky its middle sees, from every map and tap.
 @fragment fn fsCoarse(c: CellOut) -> @location(0) vec4f {
 	let cell = vec3f(floor(c.pos.x), f32(c.slice), floor(c.pos.y));
 	if (textureLoad(cellMask, vec3i(i32(cell.x), i32(cell.z), i32(cell.y)), 0).r < 0.5) {
 		return vec4f(1.0, 0.0, 0.0, 1.0);
 	}
 	// The cells being filled, not those read: see SKY_COARSE_SLICES.
-	let p = skyU.coarseFill.xyz + (cell + 0.5) * ${SKY_COARSE_CELL}.0;
+	let p = skyU.coarseFill.xyz + (cell + 0.5) * vec3f(${SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_SIZE[2]}.0);
 	return vec4f(skyVisibilityMaps(p, vec3f(0.0, 1.0, 0.0)), 0.0, 0.0, 1.0);
 }
 struct Cells8 { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f, @location(4) e: vec4f, @location(5) f: vec4f, @location(6) g: vec4f, @location(7) h: vec4f };
@@ -1456,7 +1506,7 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 	// Near the camera the near maps, a texel well under a wall's width; the
 	// whole place's further off, blended over the box's last quarter.
 	var edge = 2.0;
-	if (skyU.near.w > 0.5 && has(${FEATURE_BIT.nearSky}u)) {
+	if (skyU.near.w > 0.5 && skyU.nearSet.y > 0.5 && has(${FEATURE_BIT.nearSky}u)) {
 		let off = abs(p - skyU.nearAt.xyz);
 		edge = max(off.x, max(off.y, off.z)) / skyU.nearAt.w;
 	}
@@ -1465,8 +1515,16 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 	// loop, which a tablet's GPU pays for whether or not it is run.
 	let qn = p + n * skyU.near.x * 1.5;
 	let q = p + n * skyU.info.x * 1.5;
+	// In a large place the far maps hold a box round the camera (SKY_FAR_BOX):
+	// towards its sides they ease to the whole place's maps (SKY_WHOLE_MAP),
+	// read past them, a tap a direction.
+	var past = 0.0;
+	if (skyU.farAt.w > 0.5) {
+		let fo = abs(p - skyU.farAt.xyz);
+		past = smoothstep(${SKY_FAR_EASE}, 1.0, max(max(fo.x, fo.z) / skyU.farAt.w, fo.y / ${SKY_FAR_TALL}.0));
+	}
 	let nearOn = edge < 1.0;
-	let farOn = edge >= 0.75;
+	let farOn = edge >= 0.75 && past < 1.0;
 	var near = 0.0;
 	var seen = 0.0;
 	for (var j = 0; j < 16; j++) {
@@ -1483,6 +1541,15 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 	let ways = select(8.0, 4.0, cheap);
 	near = near / ways;
 	seen = seen / ways;
+	if (past > 0.0) {
+		let qw = p + n * skyU.wholeInfo.x * 1.5;
+		var whole = 0.0;
+		for (var j = 0; j < ${SKY_VIEWS}; j++) {
+			if (cheap && (j & 1) == 1) { continue; }
+			whole = whole + skyWholeSees(j, qw);
+		}
+		seen = mix(seen, whole / ways, past);
+	}
 	if (edge < 0.75) { return near; }
 	if (edge >= 1.0) { return seen; }
 	return mix(near, seen, smoothstep(0.75, 1.0, edge));
@@ -1540,8 +1607,8 @@ fn sunSees(p: vec3f, n: vec3f) -> f32 {
 		if (d < cascU.soft.x) { return cascadeSees(3, p, n); }
 	}
 	if (!has(${FEATURE_BIT.farShadows}u)) { return 1.0; }
-	let q = p + n * skyU.info.x * 1.5;
-	let s = skyU.info.x * 0.5;
+	let q = p + n * skyU.sunInfo.x * 1.5;
+	let s = skyU.sunInfo.x * 0.5;
 	// The four corners, (s, s), (-s, s), (s, -s) and (-s, -s), in a loop for the same reason.
 	var sum = 0.0;
 	for (var j = 0; j < 4; j++) {
@@ -3468,6 +3535,11 @@ export class WebGpuView implements ViewRenderer {
 				{ binding: 23, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
 				{ binding: 24, visibility: STAGE.FRAGMENT, sampler: {} },
 				{ binding: 25, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+				{
+					binding: 26,
+					visibility: STAGE.FRAGMENT,
+					texture: { sampleType: "depth", viewDimension: "2d-array" },
+				},
 			],
 		});
 		this.layout = layout;
@@ -5315,22 +5387,56 @@ fn at(c: vec2i) -> u32 {
 		// frames after. Several in one frame were what a tablet paid for in
 		// a new area (the author, 25 Nov 2026).
 		const nearDue = !mapsDue && !!(nearMoved || this.nearFill || this.nearAgain);
+		// The far sky maps' box round the camera (SKY_FAR_BOX): moved on with
+		// it, a map a frame (farFillStep). Between the whole place and a box the
+		// eight share one scale, so all are drawn at once: only as the camera
+		// first comes within the box's reach of a part, or leaves every one.
+		const frozen = this.render.freezeShadows;
+		if (partsMoved || this.placeBox === undefined) {
+			this.placeBox = this.scene ? sceneBox(this.scene) : null;
+			this.farAsked = null;
+			this.coarseStale = true;
+		}
+		const farWant = this.farCentreFor(camera.eye);
+		const farNow = this.farFill ? this.farFill.centre : this.farCentre;
+		const farMoved = !sameCentre(farWant, farNow);
+		const farKind = !mapsDue && !frozen && farMoved && (farWant === null) !== (farNow === null);
+		const farDue = !mapsDue && !frozen && !farKind && (farMoved || !!this.farFill);
+		// The far maps in use do not reach the lighting cells' box (the camera
+		// jumped): they are drawn first, as the near maps' cells are found from
+		// them at their edges, and at Levels 1 to 12 everywhere.
+		const farFirst = farDue && !farCovers(this.farCentre, centre);
+		if (farFirst && this.nearFill) this.nearFill.again = true;
 		// While the eye moves, a step every other frame (NEAR_MOVING_EVERY);
 		// a frame passed over draws the next.
-		const nearStep = this.nearCadence.take(nearDue, this.nearEyes.moved(camera.eye));
+		const moving = this.nearEyes.moved(camera.eye);
+		const nearStep = !farFirst && this.nearCadence.take(nearDue, moving);
 		if (nearDue && !nearStep) this.onRedraw?.();
 		if (nearStep) encoder = this.nearFillStep(encoder, centre);
 		if (mapsDue && !spread) this.nearFill = null;
-		if (mapsDue)
+		if (mapsDue || farKind)
 			encoder = this.drawSkyMaps(
 				encoder,
 				{
-					far: this.skyDirty,
-					sun: this.skyDirty || this.sunDirty,
-					near: spread ? false : this.skyDirty || nearMoved,
+					far: this.skyDirty || farKind,
+					sun: mapsDue && (this.skyDirty || this.sunDirty),
+					near: mapsDue && (spread ? false : this.skyDirty || nearMoved),
 				},
 				centre,
+				farWant,
 			);
+		// The lighting cells were found from the far maps as they were.
+		if (farKind && !!this.nearCentre) {
+			if (this.nearFill) this.nearFill.again = true;
+			else this.nearAgain = true;
+		}
+		// A far map in a frame that drew no near map's share; every other frame
+		// while the eye moves, as the near maps' steps are.
+		const farStep = this.farCadence.take(farDue && !nearStep, moving);
+		if (farDue && !farStep) this.onRedraw?.();
+		if (farStep) encoder = this.farFillStep(encoder, farWant);
+		// The coarse cells are found from the far maps: after them.
+		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		// While the stages are profiled, the sun's maps are drawn every frame,
 		// as when the camera moves: a still camera draws them only once.
 		// Profiled still, every frame, so its stages price them; profiled moving,
@@ -5339,16 +5445,21 @@ fn at(c: vec2i) -> u32 {
 		// 1 Dec 2026).
 		this.drawCascades(encoder, camera, partsMoved || (this.clock !== null && !this.profileCadence));
 		encoder = this.cut(encoder, "shadows");
-		// Not in a frame that drew a near map's share, unless every map was drawn.
-		if ((!nearStep || mapsDue) && this.updateCoarse(encoder, camera, partsMoved))
+		// Not in a frame that drew a near or far map's share, unless every map was drawn.
+		const mapStep = nearStep || farStep;
+		if (
+			(!mapStep || mapsDue) &&
+			(!farPending || frozen) &&
+			this.updateCoarse(encoder, camera, this.coarseStale)
+		)
 			encoder = this.cut(encoder, "skyCells");
-		const whole = this.fillLightGrid(encoder, camera.eye, !nearStep || mapsDue);
+		const whole = this.fillLightGrid(encoder, camera.eye, !mapStep || mapsDue);
 		encoder = this.cut(encoder, "lightGrid");
 		// The parts moved or the light changed: the cube shows them again. Not
 		// when only the near maps moved with the camera: the cube follows it
 		// by PROBE_STEP, and the near maps changed what it showed by little.
 		if (partsMoved || sunMoved) this.reflStale();
-		this.drawReflections(encoder, camera, !nearStep && !whole);
+		this.drawReflections(encoder, camera, !mapStep && !whole);
 		encoder = this.cut(encoder, "reflections");
 		// The camera's passes from here draw only the chunks in view.
 		const culling = performance.now();
@@ -7152,6 +7263,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 20, resource: viewOf(facing) },
 				...this.gridEntries(),
 				{ binding: 25, resource: this.coarse[this.coarseRead].createView({ dimension: "3d" }) },
+				{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
 			],
 		});
 	}
@@ -8541,6 +8653,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		}
 		const origin = coarseOrigin(camera.eye);
 		const filling = this.coarseFill;
+		this.coarseStale = false;
 		// The parts moved while a refill was under way: another once it is done.
 		if (partsMoved && filling) filling.again = true;
 		const there = filling ? filling.origin : [...this.coarseAt];
@@ -8609,7 +8722,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private startCoarse(origin: number[]): void {
 		// Only the cells near a part (see cellSpans).
 		const marked = this.scene
-			? cellBlock(boxesOf(this.scene), origin, SKY_COARSE_CELLS, SKY_COARSE_CELL, COARSE_PAD)
+			? cellBlock(boxesOf(this.scene), origin, SKY_COARSE_CELLS, SKY_COARSE_SIZE, COARSE_PAD)
 			: null;
 		if (marked) this.writeMask("coarse", marked.mask, SKY_COARSE_CELLS);
 		this.coarseFill = { origin, next: 0, spans: marked?.spans ?? [], again: false };
@@ -8645,6 +8758,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		bind: GPUBindGroup;
 		/** The parts moved while it drew: drawn again once done. */
 		again: boolean;
+		/** Whether the maps are drawn, or the cells alone: Near sky maps off. */
+		maps: boolean;
 	} | null = null;
 	/** The near maps are to be drawn again, a share a frame: the parts moved (see `spread`). */
 	private nearAgain = false;
@@ -8660,6 +8775,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The eye frame to frame, and which frames the near maps catch up on (NearCadence). */
 	private nearEyes = new EyeTrack();
 	private nearCadence = new NearCadence();
+	/** Which frames the far maps take a step on, as the near maps': see farFillStep. */
+	private farCadence = new NearCadence();
 	private skyKey = -1;
 	private sunKey = "";
 	private lightKey = -1;
@@ -8731,11 +8848,20 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			magFilter: "linear",
 			minFilter: "linear",
 		});
+		// A texel a layer until a place has the far maps' box: see wholeFor.
+		this.skyWhole = d.createTexture({
+			size: [1, 1, SKY_VIEWS],
+			format: this.skyFormat(),
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
 		// The sky block, then the reflection cube's centre and the near set read:
 		// see SkyU. The second, the block for the near maps being drawn, which
 		// their cells are found from.
 		const skyBuffer = () =>
-			d.createBuffer({ size: SKY_BLOCK * 4 + 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			d.createBuffer({
+				size: SKY_BLOCK * 4 + 96 + (SKY_VIEWS * 16 + 4) * 4,
+				usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
+			});
 		this.skyUniform = skyBuffer();
 		this.skyUniformNext = skyBuffer();
 		const layout = d.createBindGroupLayout({
@@ -8776,6 +8902,13 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			};
 		});
 		this.skyViewGroups = Array.from({ length: SKY_LAYERS }, () => {
+			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			return {
+				buffer,
+				group: d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer } }] }),
+			};
+		});
+		this.wholeGroups = Array.from({ length: SKY_VIEWS }, () => {
 			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 			return {
 				buffer,
@@ -9425,6 +9558,161 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		});
 	}
 
+	// -- the far sky maps over a box round the camera: see SKY_FAR_BOX -------------------
+
+	/** The whole place's maps past the far box: see SKY_WHOLE_MAP. A texel a layer until needed. */
+	private skyWhole!: GPUTexture;
+	private wholeGroups: { buffer: GPUBuffer; group: GPUBindGroup }[] = [];
+	/** Whether skyWhole holds the place as its parts are now. */
+	private wholeDrawn = false;
+
+	/**
+	 * The whole place's maps past the far box, drawn: the texture made at
+	 * SKY_WHOLE_MAP texels the first time (and the groups made again), each
+	 * direction's view drawn into its layer, and the views told to the shaders.
+	 */
+	private drawWholeMaps(
+		encoder: GPUCommandEncoder,
+		box: { min: number[]; max: number[] },
+	): GPUCommandEncoder {
+		const d = this.device;
+		if (this.skyWhole.width !== SKY_WHOLE_MAP) {
+			// The stand-in, a texel a layer, is not destroyed: this frame's passes
+			// already encoded read it, and are submitted after. Let go of, it is collected.
+			this.skyWhole = d.createTexture({
+				size: [SKY_WHOLE_MAP, SKY_WHOLE_MAP, SKY_VIEWS],
+				format: this.skyFormat(),
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+			});
+			this.rebind();
+		}
+		const block = wholeSkyBlock(box, true);
+		const q = d.queue;
+		this.wholeGroups.forEach(({ buffer, group }, k) => {
+			const view = block.subarray(k * 16, k * 16 + 16);
+			q.writeBuffer(buffer, 0, view);
+			const pass = encoder.beginRenderPass({
+				timestampWrites: this.stamp("shadows"),
+				colorAttachments: [],
+				depthStencilAttachment: {
+					view: this.skyWhole.createView({
+						dimension: "2d",
+						baseArrayLayer: k,
+						arrayLayerCount: 1,
+					}),
+					depthClearValue: 1,
+					depthLoadOp: "clear",
+					depthStoreOp: "store",
+				},
+			});
+			pass.setPipeline(this.skyMapDepth);
+			pass.setBindGroup(0, group);
+			this.mapSolids(pass, view);
+			pass.end();
+		});
+		for (const b of [this.skyUniform, this.skyUniformNext])
+			q.writeBuffer(b, SKY_BLOCK * 4 + 96, block);
+		this.wholeDrawn = true;
+		return encoder;
+	}
+
+	/** The place's box, kept until its parts move. */
+	private placeBox: { min: number[]; max: number[] } | null | undefined;
+	/** Where the far sky maps' box is centred; null, they hold the whole place. */
+	private farCentre: number[] | null = null;
+	/** The far sky maps' views as their layers hold them now. */
+	private farViews = new Float32Array(SKY_VIEWS * 16);
+	/**
+	 * The far maps being drawn again round a new centre: a map a frame, in
+	 * place, each read from then on with its own view. No second set: a point
+	 * both boxes hold is looked up the same in a map drawn round either.
+	 */
+	private farFill: { centre: number[] | null; block: Float32Array; step: number } | null = null;
+	/** The coarse cells are to be filled again: the parts or the far maps they are found from moved. */
+	private coarseStale = false;
+	/** The last centre asked about, and its answer: see farCentreFor. */
+	private farAsked: { key: string; centre: number[] | null } | null = null;
+
+	/**
+	 * Where the far sky maps' box is centred for a camera at `eye`; null, they
+	 * hold the whole place: a place small enough for its own maps, or no part
+	 * within the box, when the camera looks at the place from far off. A box
+	 * in use is kept until no part is within a step more.
+	 */
+	private farCentreFor(eye: readonly number[]): number[] | null {
+		const centre = farSkyCentre(eye, this.placeBox ?? null);
+		if (!centre || !this.scene) return null;
+		const key = centre.join(",");
+		if (this.farAsked?.key === key) return this.farAsked.centre;
+		const grow = this.farCentre ? SKY_COARSE_SNAP : 0;
+		const reach = [SKY_FAR_BOX + grow, SKY_FAR_TALL + grow, SKY_FAR_BOX + grow];
+		const holds = anyBoxIn(
+			boxesOf(this.scene),
+			centre.map((v, a) => v - reach[a]),
+			centre.map((v, a) => v + reach[a]),
+		);
+		this.farAsked = { key, centre: holds ? centre : null };
+		return this.farAsked.centre;
+	}
+
+	/** skyU.sunInfo and skyU.farAt, in both sky blocks. */
+	private writeFarExtras(): void {
+		const data = new Float32Array([
+			...sunMapInfo(this.placeBox ?? null, true),
+			...(this.farCentre ? [...this.farCentre, SKY_FAR_BOX] : [0, 0, 0, 0]),
+		]);
+		for (const b of [this.skyUniform, this.skyUniformNext])
+			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 64, data);
+	}
+
+	/**
+	 * A frame's share of the far sky maps drawn again round the camera's new
+	 * place: one map, into its own layer, with its view in both sky blocks.
+	 */
+	private farFillStep(encoder: GPUCommandEncoder, centre: number[] | null): GPUCommandEncoder {
+		const box = this.placeBox;
+		if (!box) return encoder;
+		const q = this.device.queue;
+		if (!this.farFill || !sameCentre(this.farFill.centre, centre)) {
+			this.farFill = {
+				centre,
+				block: skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, centre),
+				step: 0,
+			};
+		}
+		const fill = this.farFill;
+		const k = fill.step;
+		const view = fill.block.subarray(k * 16, k * 16 + 16);
+		const { buffer, group } = this.skyViewGroups[k];
+		q.writeBuffer(buffer, 0, view);
+		for (const b of [this.skyUniform, this.skyUniformNext]) q.writeBuffer(b, k * 64, view);
+		this.farViews.set(view, k * 16);
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp(null),
+			colorAttachments: [],
+			depthStencilAttachment: {
+				view: this.skyMaps.createView({ dimension: "2d", baseArrayLayer: k, arrayLayerCount: 1 }),
+				depthClearValue: 1,
+				depthLoadOp: "clear",
+				depthStoreOp: "store",
+			},
+		});
+		pass.setPipeline(this.skyMapDepth);
+		pass.setBindGroup(0, group);
+		this.mapSolids(pass, view);
+		pass.end();
+		fill.step++;
+		this.onRedraw?.();
+		if (fill.step < SKY_VIEWS) return this.cut(encoder, "skyMaps");
+		// All drawn: the box they hold told to the shaders, and the coarse cells found again.
+		this.farCentre = fill.centre;
+		this.farFill = null;
+		this.writeFarExtras();
+		this.coarseStale = true;
+		this.redrawn.farMaps++;
+		return this.cut(encoder, "skyMaps");
+	}
+
 	/**
 	 * A frame's share of the near maps drawn again for the camera's new
 	 * centre, into the set not read: two maps a frame with their thin parts,
@@ -9438,16 +9726,28 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const other = (1 - this.nearSet) * SKY_VIEWS;
 		if (!this.nearFill) {
 			this.nearAgain = false;
-			const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true);
+			const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, this.farCentre);
+			// The far maps' views as their layers hold them: some may be a step on (farFillStep).
+			block.set(this.farViews, 0);
 			nearSkyInto(block, box, centre, true);
 			q.writeBuffer(this.skyUniformNext, 0, block);
-			q.writeBuffer(this.skyUniformNext, SKY_BLOCK * 4 + 16, new Float32Array([other, 0, 0, 0]));
+			// With Near sky maps off (Levels 1 to 12) no pixel and no cell reads
+			// the near maps: none is drawn or opened, and only the lighting
+			// cells are found again, from the far maps. Eight maps and their
+			// thin parts taken out were drawn at every re-centre and thrown away.
+			const maps = featureOn(this.render.features, "nearSkyMaps");
+			q.writeBuffer(
+				this.skyUniformNext,
+				SKY_BLOCK * 4 + 16,
+				new Float32Array([other, maps ? 1 : 0, 0, 0]),
+			);
 			this.nearFill = {
 				centre,
 				block,
-				step: 0,
+				step: maps ? 0 : SKY_VIEWS,
 				bind: this.bindWith(this.reflCube, this.skyUniformNext),
 				again: false,
+				maps,
 			};
 		}
 		const fill = this.nearFill;
@@ -9497,7 +9797,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// here on. The far and sun maps' half is drawSkyMaps' own: they may have
 		// been drawn again since this fill began.
 		writeNearHalf(q, this.skyUniform, fill.block);
-		q.writeBuffer(this.skyUniform, SKY_BLOCK * 4 + 16, new Float32Array([other, 0, 0, 0]));
+		q.writeBuffer(
+			this.skyUniform,
+			SKY_BLOCK * 4 + 16,
+			new Float32Array([other, fill.maps ? 1 : 0, 0, 0]),
+		);
 		this.nearSet = 1 - this.nearSet;
 		this.cellsRead = 1 - this.cellsRead;
 		this.redrawn.skyCells++;
@@ -9520,19 +9824,34 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * The place's depth from each sky direction and the sun, into the maps:
 	 * the whole place's when parts moved, the sun's when it moved, and the
 	 * near maps round `centre` when either did or the camera moved a step.
+	 * The far ones round `farWant`, or of the whole place (see SKY_FAR_BOX).
 	 */
 	private drawSkyMaps(
 		encoder: GPUCommandEncoder,
 		which: { far: boolean; sun: boolean; near: boolean },
 		centre: number[],
+		farWant: number[] | null = null,
 	): GPUCommandEncoder {
 		// Shadows frozen from the Rendering panel: the maps drawn last are sampled as they are.
 		if (this.render.freezeShadows) return encoder;
+		const partsChanged = this.skyDirty;
 		this.skyDirty = false;
 		this.sunDirty = false;
 		const q = this.device.queue;
 		const box = this.scene ? sceneBox(this.scene) : null;
-		const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true);
+		this.placeBox = box;
+		if (partsChanged) this.wholeDrawn = false;
+		if (box && !this.wholeDrawn && skyBoxed(box)) encoder = this.drawWholeMaps(encoder, box);
+		if (which.far) {
+			this.farCentre = farWant;
+			this.farFill = null;
+			this.coarseStale = true;
+		}
+		const block = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, this.farCentre);
+		// The far maps not drawn here keep the views their layers hold.
+		if (which.far) this.farViews.set(block.subarray(0, SKY_VIEWS * 16));
+		else block.set(this.farViews, 0);
+		this.writeFarExtras();
 		// Without the near maps, their half of the block and their centre stay
 		// as they were drawn: they are read with what drew them.
 		if (which.near) {
@@ -9541,8 +9860,16 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			q.writeBuffer(this.skyUniform, 0, block);
 		} else writeFarHalf(q, this.skyUniform, block);
 		if (!box) return encoder;
+		// Near sky maps off: their cells alone, as nearFillStep.
+		const nearMaps = which.near && featureOn(this.render.features, "nearSkyMaps");
+		if (which.near)
+			q.writeBuffer(
+				this.skyUniform,
+				SKY_BLOCK * 4 + 16,
+				new Float32Array([this.nearSet * SKY_VIEWS, nearMaps ? 1 : 0, 0, 0]),
+			);
 		this.skyViewGroups.forEach(({ buffer, group }, k) => {
-			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : which.near;
+			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : nearMaps;
 			if (!drawn) return;
 			q.writeBuffer(buffer, 0, block.subarray(k * 16, k * 16 + 16));
 			const pass = encoder.beginRenderPass({
@@ -9569,7 +9896,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// While profiling, each part a stage of its own: the maps, the thin
 		// parts taken out of the near ones, and the cells found from them.
 		let at = this.cut(encoder, "skyMaps");
-		if (which.near && passesOf(this.render.features).thinParts) {
+		if (nearMaps && passesOf(this.render.features).thinParts) {
 			this.openNearMaps(at, this.nearSet * SKY_VIEWS);
 			at = this.cut(at, "skyOpen");
 		}

@@ -571,6 +571,72 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * A place large enough for the far sky maps' box (SKY_FAR_BOX): its whole
+	 * place drawn again past the box at SKY_WHOLE_MAP texels (skyWhole), read
+	 * past it, with no GPU error; a small place keeps a texel a layer.
+	 */
+	it("draws the whole place's sky maps past the far box in a large place", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { SKY_WHOLE_MAP } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		// A place of one block first: small, its own maps fine enough.
+		const empty = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		const small = {
+			...scene,
+			kinds: { ...empty, block: { data: scene.kinds.block.data.slice(0, SCENE_STRIDE), count: 1 } },
+			translucent: empty,
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, small);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const at = [...scene.kinds.block.data.slice(9, 12)];
+		const camera: Camera = {
+			eye: [at[0] + 60, at[1] + 50, at[2] + 60],
+			at,
+			near: 0.5,
+			far: 5000,
+		};
+		const whole = () => (view as unknown as { skyWhole: GPUTexture }).skyWhole.width;
+		const frames = async (n: number) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+		};
+		view.setScene(small);
+		await frames(4);
+		expect(whole()).toBe(1);
+		// One block moved 8,000 studs off: the place now far wider than its own maps can hold finely.
+		const data = scene.kinds.block.data.slice();
+		const row = data.slice(0, SCENE_STRIDE);
+		row.set([8000, 0, 8000], 9);
+		const grown = new Float32Array(data.length + SCENE_STRIDE);
+		grown.set(data);
+		grown.set(row, data.length);
+		const large = {
+			...scene,
+			kinds: { ...scene.kinds, block: { data: grown, count: scene.kinds.block.count + 1 } },
+		};
+		view.setScene(large);
+		await frames(30);
+		expect(whole()).toBe(SKY_WHOLE_MAP);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		const drawn = current();
+		expect(drawn).not.toBeNull();
+		if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * After the parts move, the far and sun maps are drawn at once and the
 	 * near ones a share a frame, read once all are (canary.192): drawn whole,
 	 * with their thin parts taken out, they cost the A12X 36-40 ms in one frame.

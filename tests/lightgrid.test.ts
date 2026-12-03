@@ -15,8 +15,8 @@ import {
 	lightGridCell,
 	lightGridMove,
 	lightGridSamples,
-	SKY_COARSE_CELL,
 	SKY_COARSE_CELLS,
+	SKY_COARSE_SIZE,
 	SKY_COARSE_SNAP,
 	SOFT_LIGHT_CELL,
 	TOUCH_LIGHT_CELL,
@@ -112,12 +112,16 @@ describe("Ambient lighting (1.1.0-canary.129)", () => {
 });
 
 describe("the coarse cells (1.1.0-canary.130)", () => {
-	const middle = (o: number[]) => o.map((v, a) => v + (SKY_COARSE_CELLS[a] * SKY_COARSE_CELL) / 2);
+	const middle = (o: number[]) =>
+		o.map((v, a) => v + (SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / 2);
 
 	it("stand round the eye, their middle on the step's grid", () => {
 		expect(middle(coarseOrigin([0, 0, 0]))).toEqual([0, 0, 0]);
-		expect(middle(coarseOrigin([1079, 601, -625]))).toEqual([1024, 640, -640]);
-		expect(coarseOrigin([1079, 601, -625]).every((v) => v % SKY_COARSE_CELL === 0)).toBe(true);
+		// Along y on its own, finer step (SKY_COARSE_SNAP_Y).
+		expect(middle(coarseOrigin([1079, 601, -625]))).toEqual([1024, 608, -640]);
+		expect(coarseOrigin([1079, 601, -625]).every((v, a) => v % SKY_COARSE_SIZE[a] === 0)).toBe(
+			true,
+		);
 	});
 
 	it("move only once the eye crosses half a step", () => {

@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.207",
+		date: "2026-12-03",
+		headline: "Sky light kept out from under things further from the camera.",
+		fixed: [
+			"In large places, the ground under slabs, overhangs and bridges up to about 600 studs from the camera is shaded from the sky as in Studio, where it was lit as open ground past about 150 studs. At Quality Levels 1 to 12 this now happens near the camera too.",
+			"With Ambient lighting on Grid, the ground under low things is shaded further from the camera.",
+		],
+		changed: [
+			"Large places use up to 16 MB more GPU memory for this (32 MB with Sky shadow precision at Full). Places on a standard Baseplate are unaffected.",
+			"At Quality Levels 1 to 12, maps that are never read are no longer drawn as the camera moves.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.206",
 		date: "2026-12-03",
 		headline: "Thin and distant Neon glows as in Studio.",

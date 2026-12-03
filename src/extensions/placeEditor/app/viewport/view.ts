@@ -474,30 +474,136 @@ export const SKY_CELLS = [96, 32, 96] as const;
 export const SKY_LEAK = 1;
 /**
  * Ambient lighting's Grid past the lighting cells: coarser cells,
- * SKY_COARSE_CELL studs a side, SKY_COARSE_CELLS across x, y and z, round the
+ * SKY_COARSE_SIZE studs along x, y and z, SKY_COARSE_CELLS of them, round the
  * camera, each the share of the sky its middle sees. Read where the lighting
- * cells end, out to 768 studs, rather than the sky's maps; filled again only
- * when the place's parts move or the camera crosses SKY_COARSE_SNAP studs.
+ * cells end, out to 512 studs and 128 up and down, rather than the sky's
+ * maps; filled again only when the place's parts move or the camera crosses
+ * SKY_COARSE_SNAP studs (SKY_COARSE_SNAP_Y up or down).
+ *
+ * 4 studs high, as the lighting cells are: in cells 16 studs a side a floor
+ * under a slab 8.5 studs over it was read between a cell under the slab and
+ * one over it, and kept over half of the sky's light where Studio's screen
+ * captures show a tenth, 175 to 500 studs from the camera (2 Dec 2026).
  */
-export const SKY_COARSE_CELL = 16;
-export const SKY_COARSE_CELLS = [96, 32, 96] as const;
+export const SKY_COARSE_CELL = 8;
+export const SKY_COARSE_SIZE = [SKY_COARSE_CELL, 4, SKY_COARSE_CELL] as const;
+export const SKY_COARSE_CELLS = [128, 64, 128] as const;
 export const SKY_COARSE_SNAP = 128;
+export const SKY_COARSE_SNAP_Y = 32;
 /**
- * The coarse cells' slices filled a frame: a refill spread over four frames,
- * the cells read where they were until it is done, rather than all 32 slices
- * in the frame the camera crossed a step.
+ * The coarse cells' slices filled a frame: a refill spread over sixteen
+ * frames, the cells read where they were until it is done, rather than all
+ * 64 slices in the frame the camera crossed a step. Four slices are fewer
+ * cells than the eight a frame of the 96 x 32 x 96 cells they were.
  */
-export const SKY_COARSE_SLICES = 8;
+export const SKY_COARSE_SLICES = 4;
 
 /** The coarse cells' first corner for an eye: their middle on the SKY_COARSE_SNAP grid nearest it. */
 export function coarseOrigin(eye: readonly number[]): [number, number, number] {
-	const at = (v: number, cells: number) =>
-		Math.round(v / SKY_COARSE_SNAP) * SKY_COARSE_SNAP - (cells * SKY_COARSE_CELL) / 2;
-	return [
-		at(eye[0], SKY_COARSE_CELLS[0]),
-		at(eye[1], SKY_COARSE_CELLS[1]),
-		at(eye[2], SKY_COARSE_CELLS[2]),
-	];
+	const at = (a: number) => {
+		const snap = a === 1 ? SKY_COARSE_SNAP_Y : SKY_COARSE_SNAP;
+		return Math.round(eye[a] / snap) * snap - (SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / 2;
+	};
+	return [at(0), at(1), at(2)];
+}
+
+/**
+ * In a large place the sky's own eight maps hold a box round the camera, not
+ * the whole place: this many studs each way along x and z. Over a place
+ * 11,000 studs across the whole place's maps are 11 studs a texel, and a point
+ * is looked up a texel and a half off its face, so a floor under a slab 8.5
+ * studs over it was looked up above the slab and took all of the sky's light;
+ * Studio's screen captures of slabs 50 to 500 studs from the camera show the
+ * sky kept off the floor under every one, at Levels 9 to 21 alike (2 Dec
+ * 2026). Past the box the sky reaches everything. The sun's map still holds
+ * the whole place.
+ */
+export const SKY_FAR_BOX = 640;
+/** The box's reach up and down from its centre, in studs. */
+export const SKY_FAR_TALL = 448;
+/**
+ * From this share of the way to the box's sides the maps' shade eases off, to
+ * none at the sides: 576 studs from the centre, so 512 from a camera a
+ * half step (64) off it, where Studio's captures still show the sky kept out.
+ */
+export const SKY_FAR_EASE = 0.9;
+/**
+ * The boxed maps' half width, in studs: wide enough to hold the box, corners
+ * and all, from each sky direction (the widest takes 953). 1.9 studs a texel.
+ */
+export const SKY_FAR_HALF = 960;
+/**
+ * The whole place's maps are kept while their half width is under this,
+ * 3 studs a texel: a place on a 2,048-stud Baseplate (about 1,450) keeps
+ * them, and draws no box and no second set (SKY_WHOLE_MAP).
+ */
+export const SKY_FAR_WHOLE = SKY_FAR_HALF * 1.6;
+
+/**
+ * Past the far maps' box in a large place, the whole place's maps again, in
+ * a texture of their own this many texels a side (SKY_VIEWS layers, a tap
+ * each): Studio's screen captures show the sky kept off the floor under a
+ * slab 8.5 studs over it, beside an open-sky shadow kept light, at 600 to
+ * 2,800 studs from the camera alike (3 Dec 2026), so past the box the sky is
+ * not let in everywhere. As the whole place's maps were before the box,
+ * past it: a building's roof and walls shade at that distance, a slab's gap
+ * does not. 16 MB at Half, 32 at Full; made only for a place that has the
+ * box (SKY_FAR_WHOLE).
+ */
+export const SKY_WHOLE_MAP = SKY_MAP;
+
+/** Whether a place is large enough for the far maps' box (and SKY_WHOLE_MAP's maps past it). */
+export function skyBoxed(box: { min: number[]; max: number[] } | null): boolean {
+	if (!box) return false;
+	return Math.hypot(...box.max.map((v, a) => v - box.min[a])) / 2 + 1 > SKY_FAR_WHOLE;
+}
+
+/**
+ * The whole place's maps past the far box: each sky direction's view of the
+ * whole place, and their vec4 (a texel's width in studs, depth a stud, a
+ * texel, drawn), at SKY_WHOLE_MAP texels.
+ */
+export function wholeSkyBlock(
+	box: { min: number[]; max: number[] },
+	zeroToOne: boolean,
+): Float32Array {
+	const out = new Float32Array(SKY_VIEWS * 16 + 4);
+	let reach = 1;
+	skyDirections().forEach((dir, k) => {
+		const view = skyView(box, dir, zeroToOne);
+		out.set(view.matrix, k * 16);
+		reach = view.reach;
+	});
+	out.set(
+		[(2 * reach) / SKY_WHOLE_MAP, (zeroToOne ? 1 : 2) / (2 * reach), 1 / SKY_WHOLE_MAP, 1],
+		SKY_VIEWS * 16,
+	);
+	return out;
+}
+
+/**
+ * Where the far sky maps' box is centred for a camera at `eye`: on the grid
+ * the coarse cells keep to (SKY_COARSE_SNAP), so the two move together. Null
+ * where the whole place's maps are fine enough.
+ */
+export function farSkyCentre(
+	eye: readonly number[],
+	box: { min: number[]; max: number[] } | null,
+): number[] | null {
+	if (!box) return null;
+	const reach = Math.hypot(...box.max.map((v, a) => v - box.min[a])) / 2 + 1;
+	if (reach <= SKY_FAR_WHOLE) return null;
+	return eye.map((v) => Math.round(v / SKY_COARSE_SNAP) * SKY_COARSE_SNAP);
+}
+
+/** The sun's map's vec4, as skyBlock's for the whole place: a texel's width in studs, depth a stud, a texel, and whether it is drawn. */
+export function sunMapInfo(
+	box: { min: number[]; max: number[] } | null,
+	zeroToOne: boolean,
+): number[] {
+	if (!box) return [0, 0, 0, 0];
+	const reach = Math.hypot(...box.max.map((v, a) => v - box.min[a])) / 2 + 1;
+	return [(2 * reach) / SKY_MAP, (zeroToOne ? 1 : 2) / (2 * reach), 1 / SKY_MAP, 1];
 }
 
 /** See nearSkyCentre: how far the camera goes from the near maps' centre before they move, how far ahead of it they go, and the grid they keep to. Lead plus a snap stays within the reach. */
@@ -572,11 +678,15 @@ export function skyView(
  * The block the shaders read for sky visibility: each map's view, the sun's
  * last, then a texel's width in studs, depth a stud, and whether the maps are
  * drawn. Off, every point sees all of the sky, as before they existed.
+ * `far`: the sky's own maps over a box round it (see SKY_FAR_BOX), each deep
+ * enough to hold all of `box` towards the sky; the vec4 is then theirs, and
+ * the sun's map's is sunMapInfo's.
  */
 export function skyBlock(
 	box: { min: number[]; max: number[] } | null,
 	sun: number[],
 	zeroToOne: boolean,
+	far: readonly number[] | null = null,
 ): Float32Array {
 	const block = new Float32Array(SKY_BLOCK);
 	if (!box) return block;
@@ -590,7 +700,56 @@ export function skyBlock(
 		[(2 * reach) / SKY_MAP, (zeroToOne ? 1 : 2) / (2 * reach), 1 / SKY_MAP, 1],
 		16 * SKY_LAYERS,
 	);
+	if (!far) return block;
+	const { matrices, depth } = boxedSkyViews(box, far, SKY_FAR_HALF, zeroToOne);
+	matrices.forEach((m, k) => block.set(m, k * 16));
+	block.set(
+		[(2 * SKY_FAR_HALF) / SKY_MAP, (zeroToOne ? 1 : 2) / depth, 1 / SKY_MAP, 1],
+		16 * SKY_LAYERS,
+	);
 	return block;
+}
+
+/**
+ * The sky directions' views over a square `half` studs each way round
+ * `centre`, each deep enough to hold all of `box` towards the sky and away
+ * from it, and how deep that is.
+ */
+function boxedSkyViews(
+	box: { min: number[]; max: number[] },
+	centre: readonly number[],
+	half: number,
+	zeroToOne: boolean,
+): { matrices: Mat4[]; depth: number } {
+	const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [
+		k & 1 ? box.max[0] : box.min[0],
+		k & 2 ? box.max[1] : box.min[1],
+		k & 4 ? box.max[2] : box.min[2],
+	]);
+	const views = skyDirections().map((dir) => {
+		const along = corners.map(
+			(c) =>
+				dir[0] * (c[0] - centre[0]) + dir[1] * (c[1] - centre[1]) + dir[2] * (c[2] - centre[2]),
+		);
+		return {
+			dir,
+			ahead: Math.max(half, ...along) + 1,
+			behind: Math.max(half, ...along.map((a) => -a)) + 1,
+		};
+	});
+	const depth = Math.max(...views.map((v) => v.ahead + v.behind));
+	const matrices = views.map(({ dir, ahead }) => {
+		const eye = centre.map((v, a) => v + dir[a] * ahead);
+		const view = lookAt(eye, [...centre], Math.abs(dir[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0]);
+		const proj = new Float32Array(16);
+		proj[0] = 1 / half;
+		proj[5] = 1 / half;
+		proj[10] = zeroToOne ? -1 / depth : -2 / depth;
+		proj[14] = zeroToOne ? 0 : -1;
+		proj[15] = 1;
+		return multiply(proj, view);
+	});
+	return { matrices, depth };
 }
 
 /**

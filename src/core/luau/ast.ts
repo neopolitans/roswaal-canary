@@ -118,10 +118,10 @@ export interface IfClause {
 
 /**
  * `local user =` or `const user =` in an `if`, `elseif` or `while` condition:
- * Luau's conditional bindings (RFC #238, in Studio's If Local/Const Bindings
- * beta). The condition is the value bound; the clause runs when it is not nil
+ * Luau's conditional bindings (released 2 Dec 2026). The condition is the
+ * value bound; the clause runs when it is not nil
  * or false, and the name is in scope in that clause's block, or the loop's
- * body, and nowhere else. One name and one value, as the beta allows.
+ * body, and nowhere else. One name and one value, as the release allows.
  */
 export interface ConditionBinding {
 	constant: boolean;

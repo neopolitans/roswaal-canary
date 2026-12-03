@@ -767,13 +767,13 @@ export interface RoswaalConfig {
 	castsByHierarchy?: boolean;
 	/**
 	 * Let Bind write Luau's conditional bindings as they are written:
-	 * `if local admin = admins[id] then`, `elseif local`, `while local`. They
-	 * are a Studio beta (If Local/Const Bindings), which may not run outside
-	 * Studio. Off, Bind writes the same thing as plain Luau: the value in a
+	 * `if local admin = admins[id] then`, `elseif local`, `while local`,
+	 * which Roblox released for live experiences and Studio on 2 December
+	 * 2026. Off, Bind writes the same thing as plain Luau: the value in a
 	 * local, then the test.
 	 *
-	 * Off by default until Roblox ships the syntax. Either way, Roswaal reads
-	 * both.
+	 * On by default from 1.1.0-canary.224 (it was a Studio beta, off by
+	 * default, from 0.234.0). Either way, Roswaal reads both.
 	 */
 	conditionalBindings?: boolean;
 	/**
@@ -830,6 +830,17 @@ export type IndentStyle = "tab" | "space";
 
 /** The widths offered for space indentation. Free of a text field on purpose. */
 export const INDENT_WIDTHS: readonly number[] = [2, 3, 4, 8];
+
+/**
+ * Whether Bind writes Luau's conditional bindings, `if local` and `while
+ * local`: on unless the project turned it off, as Roblox released them on
+ * 2 December 2026 (a Studio beta, off by default, before 1.1.0-canary.224).
+ */
+export function writesConditionalBindings(
+	config: Pick<RoswaalConfig, "conditionalBindings">,
+): boolean {
+	return config.conditionalBindings !== false;
+}
 
 /**
  * One level of indentation, as the text the emitter repeats.

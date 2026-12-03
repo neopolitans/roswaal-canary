@@ -14,6 +14,7 @@ import { importLuau } from "../src/core/import/fromLuau.js";
 import { checkLuau } from "../src/core/luau/check.js";
 import { localsAt } from "../src/core/luau/scope.js";
 import { createRegistry, resolveNodePins } from "../src/core/nodes/index.js";
+import { writesConditionalBindings } from "../src/core/schema.js";
 import { Builder, body } from "./helpers.js";
 
 const registry = createRegistry();
@@ -425,5 +426,13 @@ describe("importing conditional bindings", () => {
 	it("reads while local as a bound While Loop, and writes it back", () => {
 		const src = lines("while local item = queue[1] do", "\tprint(item)", "end");
 		expect(roundTrip(src)).toBe(src);
+	});
+});
+
+describe("a project's conditionalBindings", () => {
+	it("is on unless the project turned it off, as Roblox released the syntax (2 Dec 2026)", () => {
+		expect(writesConditionalBindings({})).toBe(true);
+		expect(writesConditionalBindings({ conditionalBindings: true })).toBe(true);
+		expect(writesConditionalBindings({ conditionalBindings: false })).toBe(false);
 	});
 });

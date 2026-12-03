@@ -1307,9 +1307,9 @@ function LoopNames({ node, def }: SectionProps) {
 }
 
 /**
- * Bind: Luau's conditional bindings (RFC #238; Studio's If Local/Const Bindings
- * beta), `if local admin = admins[id] then` and `while local item = … do` when
- * the project's `conditionalBindings` is on, plain Luau otherwise. The bound
+ * Bind: Luau's conditional bindings (released 2 Dec 2026), `if local admin =
+ * admins[id] then` and `while local item = … do` unless the project's
+ * `conditionalBindings` is off, plain Luau then. The bound
  * value is handed on as a pin, to the True side or the body.
  *
  * Off again, the pin goes, and so do the wires from it: a wire into nothing is

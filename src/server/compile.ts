@@ -19,7 +19,7 @@ import {
 	type NodeMap,
 } from "../core/nodemap.js";
 import { formatLike, parseProject, sameProject } from "../core/rojoImport.js";
-import { indentUnit } from "../core/schema.js";
+import { indentUnit, writesConditionalBindings } from "../core/schema.js";
 import type { OpenProject } from "./config.js";
 import { collectMaps, collectScripts, readMap, readScript } from "./documents.js";
 import { errorMessage } from "./errors.js";
@@ -236,7 +236,7 @@ export async function compileScript(
 		indent: indentUnit(project.config),
 		comments: project.config.comments,
 		castsByHierarchy: project.config.castsByHierarchy === true,
-		conditionalBindings: project.config.conditionalBindings === true,
+		conditionalBindings: writesConditionalBindings(project.config),
 		specifiers: specifierContext(sources, relPath),
 	});
 

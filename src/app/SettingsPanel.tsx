@@ -30,7 +30,12 @@ import {
 } from "react";
 import { CARRIED_LICENCES } from "../core/licenceData.js";
 import { PACKAGE_SYNC_PLACES } from "../core/packageSync.js";
-import { INDENT_WIDTHS, type RoswaalConfig, type Target } from "../core/schema.js";
+import {
+	INDENT_WIDTHS,
+	type RoswaalConfig,
+	type Target,
+	writesConditionalBindings,
+} from "../core/schema.js";
 import { CODE_ROLES, ROLES, type Theme } from "../core/theme.js";
 import {
 	EXTENSIONS,
@@ -521,9 +526,9 @@ function CompilingSettings({
 				</Row>
 			</Group>
 
-			<Group title="Studio betas">
-				{STUDIO_BETAS.map((beta) => {
-					const on = config[beta.key] === true;
+			<Group title="Luau syntax">
+				{LUAU_SYNTAX.map((beta) => {
+					const on = writesConditionalBindings(config);
 					return (
 						<Row key={beta.key} label={beta.title} help={beta.description}>
 							<Toggle
@@ -1028,16 +1033,16 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 // ---------------------------------------------------------------------------
 
 /**
- * Roblox Studio betas the generated Luau can use, each off until asked for.
+ * Newer Luau syntax the generated code can use, each on unless turned off.
  * The project's, not the browser's: everyone on it has to be writing the same
  * Luau, so they are kept in `roswaal.json`.
  */
-const STUDIO_BETAS = [
+const LUAU_SYNTAX = [
 	{
 		key: "conditionalBindings",
 		title: "If local and while local",
 		description:
-			"Bind writes if local, elseif local and while local, which need Studio's If Local/Const Bindings beta. Off, it writes plain Luau.",
+			"Bind writes if local, elseif local and while local. Off, it writes plain Luau: the value in a local, then the test.",
 		on: "Writes if local",
 		off: "Writes plain Luau",
 	},

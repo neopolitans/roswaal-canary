@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.224",
+		date: "2026-12-03",
+		headline: "If local and while local by default.",
+		changed: [
+			"A Branch or While Loop with Bind on now writes if local, elseif local and while local, as Roblox has released them for live experiences. Settings › Compiling › Luau syntax turns it off.",
+			"StyLua does not format while local yet, so a script with one is written unformatted, with a note saying so.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.223",
 		date: "2026-12-03",
 		headline: "Deprecated Roblox members are shown, struck through.",

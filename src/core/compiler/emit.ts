@@ -99,7 +99,7 @@ export interface EmitOptions {
 	comments?: boolean;
 	/** See `castsByHierarchy` in the project config. Default off. */
 	castsByHierarchy?: boolean;
-	/** See `conditionalBindings` in the project config. Default off. */
+	/** See `conditionalBindings` in the project config: on unless it is false there. Off where not given. */
 	conditionalBindings?: boolean;
 }
 

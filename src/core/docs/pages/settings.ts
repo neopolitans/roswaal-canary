@@ -149,8 +149,8 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"`conditionalBindings`",
-						"`false`",
-						"**Settings › Compiling**, under Studio betas. On, a Branch or While Loop with Bind on writes `if local`, `elseif local` and `while local`. They need Studio's If Local/Const Bindings beta. Off, Bind writes plain Luau that runs everywhere: the value in a local, then the test.",
+						"`true`",
+						"**Settings › Compiling**, under Luau syntax. On, a Branch or While Loop with Bind on writes `if local`, `elseif local` and `while local`, which Roblox released on 2 December 2026. Off, Bind writes plain Luau: the value in a local, then the test.",
 					],
 					[
 						"`indentStyle`",

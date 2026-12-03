@@ -29,7 +29,12 @@ import type { InstanceLocation } from "../core/nodemap.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
 import type { PlaceInstanceInfo } from "../core/rbx/browse.js";
-import { indentUnit, type NodeDef, type RoswaalConfig } from "../core/schema.js";
+import {
+	indentUnit,
+	type NodeDef,
+	type RoswaalConfig,
+	writesConditionalBindings,
+} from "../core/schema.js";
 import { unformattedGroups, unformattedMessage, unformattedWhat } from "../core/unformatted.js";
 import {
 	antialiasSetting,
@@ -1171,7 +1176,7 @@ export function App() {
 	const indent = project ? indentUnit(project.config) : undefined;
 	const withComments = project?.config.comments ?? true;
 	const castsByHierarchy = project?.config.castsByHierarchy === true;
-	const conditionalBindings = project?.config.conditionalBindings === true;
+	const conditionalBindings = project ? writesConditionalBindings(project.config) : true;
 	// Deferred, because every pointer move of a drag is an edit: the canvas
 	// renders each frame at once, and the compile catches up when React has a
 	// moment, skipping the scripts it no longer needs.

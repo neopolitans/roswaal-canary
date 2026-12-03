@@ -59,6 +59,7 @@ import { GizmoSection } from "./GizmoSection.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene, type SceneSince } from "./sceneApi.js";
+import { AB_ROUNDS, abFileName, abJson, abMeasures, abReport, abWords } from "./viewport/ab.js";
 import { antialiasInfo } from "./viewport/antialias.js";
 import {
 	type AssetProgress,
@@ -2038,6 +2039,141 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 	);
 }
 
+/**
+ * A/B: the view marked as A, then changed by any switch or setting to B,
+ * the two measured in turns at the Camera's pose: see runAb and ab.ts.
+ */
+function AbSection({
+	controller,
+	pose,
+}: {
+	controller: ViewportController;
+	pose: CameraPose | null;
+}) {
+	const { profiling, abMark, abChanges, ab } = useViewport(controller);
+	const [open, toggle] = useFold(true);
+	const [copied, setCopied] = useState<"yes" | "select" | null>(null);
+	const area = useRef<HTMLTextAreaElement>(null);
+	const report = useMemo(() => (ab ? abReport(ab) : ""), [ab]);
+	const measures = useMemo(() => (ab ? abMeasures(ab) : []), [ab]);
+	const busy = profiling !== null;
+	const note = !abMark
+		? "Mark A, then change any switch or setting for B."
+		: abChanges.length === 0
+			? "A marked. Change a switch or setting for B."
+			: !pose
+				? "The Camera needs a number in each field."
+				: `${AB_ROUNDS} rounds, about half a minute; the view is left as B.`;
+	return (
+		<div className="place-group">
+			<SectionHead
+				title="A/B"
+				open={open}
+				onToggle={toggle}
+				hint="Mark A, change any switch or setting, then run: A and B take turns at the Camera above, so a device warming as it runs falls on both alike."
+			/>
+			{open && (
+				<>
+					<div className="profile-run">
+						<button
+							type="button"
+							className="tb"
+							disabled={busy}
+							onClick={() => controller.markAb()}
+						>
+							{abMark ? "Mark A again" : "Mark A"}
+						</button>
+						<button
+							type="button"
+							className="tb"
+							disabled={busy || !abMark || abChanges.length === 0 || !pose}
+							onClick={() => {
+								setCopied(null);
+								if (pose) void controller.runAb(pose);
+							}}
+						>
+							{busy && abMark ? "Running…" : "Run A/B"}
+						</button>
+						{abMark && (
+							<button
+								type="button"
+								className="tb"
+								disabled={busy}
+								onClick={() => controller.forgetAb()}
+							>
+								Forget A
+							</button>
+						)}
+						<span className="profile-progress">{note}</span>
+					</div>
+					{abMark && abChanges.length > 0 && (
+						<>
+							<h4 className="profile-head">B changes</h4>
+							{abChanges.map((c) => (
+								<p className="place-summary" key={c}>
+									{c}
+								</p>
+							))}
+						</>
+					)}
+					{ab && !busy && (
+						<>
+							<h4 className="profile-head">
+								Last A/B <span>B against A</span>
+							</h4>
+							{measures
+								.filter((m) => m.label === "GPU" || m.label === "Frame")
+								.map((m) => (
+									<p className="place-summary profile-verdict" key={m.label}>
+										{m.label}: {abWords(m, ab.rounds)}.
+									</p>
+								))}
+							<Rows
+								rows={measures.map(
+									(m) =>
+										[
+											m.label,
+											`A ${msText(m.a)} · B ${msText(m.b)} · ${m.verdict === "no clear difference" ? "no clear difference" : `${m.verdict} ${msText(Math.abs(m.diff))}`}`,
+										] as [string, string],
+								)}
+							/>
+							<div className="profile-run">
+								<button
+									type="button"
+									className="tb"
+									onClick={async () =>
+										setCopied((await copyReport(report, area.current)) ? "yes" : "select")
+									}
+								>
+									{copied === "yes" ? "Copied" : "Copy report"}
+								</button>
+								<button
+									type="button"
+									className="tb"
+									onClick={() => void saveFile(abFileName(ab), abJson(ab))}
+								>
+									Download results
+								</button>
+								{copied === "select" && (
+									<span className="profile-progress">Selected below: copy it from there.</span>
+								)}
+							</div>
+							<textarea
+								ref={area}
+								className="profile-report"
+								readOnly
+								value={report}
+								aria-label="The A/B as text"
+								rows={6}
+							/>
+						</>
+					)}
+				</>
+			)}
+		</div>
+	);
+}
+
 /** Benchmark: Roswaal's own test scenes, each run started here; the rest are in Settings › Benchmark. */
 function BenchmarkTab({ busy }: { busy: boolean }) {
 	const runs: [string, () => void, string][] = [
@@ -2165,6 +2301,7 @@ export function ProfilerPanel({ controller }: { controller: ViewportController }
 								pose={poseOf(fields)}
 								setFields={setFields}
 							/>
+							<AbSection controller={controller} pose={poseOf(fields)} />
 						</>
 					)}
 					{tab === "benchmark" && <BenchmarkTab busy={profiling !== null} />}

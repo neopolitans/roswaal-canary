@@ -6068,11 +6068,16 @@ fn at(c: vec2i) -> u32 {
 		};
 	}
 
-	/** While profiling, ends a stage: what it encoded is submitted, and drawing goes on in a new encoder. */
+	/**
+	 * Ends a stage: the passes timed since the last cut are put to it, so
+	 * the GPU's own times come by stage (an A/B's, a profile's); while
+	 * profiling, what it encoded is submitted too, and drawing goes on in a
+	 * new encoder.
+	 */
 	private cut(encoder: GPUCommandEncoder, stage: Stage): GPUCommandEncoder {
+		this.stampsAre(stage);
 		const clock = this.clock;
 		if (!clock) return encoder;
-		this.stampsAre(stage);
 		this.device.queue.submit([encoder.finish()]);
 		clock.submitted(stage, this.device.queue.onSubmittedWorkDone());
 		return this.device.createCommandEncoder();

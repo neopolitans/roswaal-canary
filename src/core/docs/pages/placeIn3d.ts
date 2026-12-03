@@ -558,6 +558,14 @@ export function placeEditorPerformancePage(): DocPage {
 					"**Copy report** copies the whole profile as text, to paste into an issue or a message. " +
 					"**Download results** saves it as a file. **Open results…** shows a saved one and sets the camera fields to where it was taken.",
 			},
+			{ t: "h", level: 3, text: "A/B" },
+			{
+				t: "p",
+				text:
+					"**Mark A** keeps the view as it is. Change any Rendering switch or Graphics setting, then **Run A/B**: " +
+					"A and B take turns at the camera above, six rounds of 30 frames each, so a device warming as it runs slows both alike. " +
+					"Each row gives A, B and what B saves or costs, called only where every round agrees, by more than 0.15 ms. The view is left as B.",
+			},
 			{ t: "h", level: 2, text: "Benchmark" },
 			{
 				t: "p",

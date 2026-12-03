@@ -1008,9 +1008,11 @@ export function readProfileFile(text: string): { result: ProfileResult } | { err
 			error:
 				(file as { benchmark?: unknown } | null)?.benchmark !== undefined
 					? "It is a Benchmark's results, not a profile's."
-					: f?.kind === "roswaal-settings-profile"
-						? "It is a settings profile: import it from Settings › Benchmark."
-						: "It is not a Roswaal profile.",
+					: f?.kind === "roswaal-ab"
+						? "It is an A/B's results, not a profile's: its report is in the file."
+						: f?.kind === "roswaal-settings-profile"
+							? "It is a settings profile: import it from Settings › Benchmark."
+							: "It is not a Roswaal profile.",
 		};
 	const r = f.result;
 	if (

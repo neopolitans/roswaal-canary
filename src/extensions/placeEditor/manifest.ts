@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.111.0",
+	version: "0.112.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.112.0",
+			roswaal: "1.1.0-canary.213",
+			date: "2026-12-03",
+			text: "The Profiler's Profile tab has an A/B (ab.ts, runAb): Mark A keeps the view, Run A/B measures it and the view as changed in turns at the Camera (AB_ROUNDS 6 of AB_FRAMES 30, A B then B A), and calls B less A only where every round agrees by more than AB_FLOOR_MS. WebGPU's GPU times now come by stage in every timed frame (cut labels its passes without the profile's waits).",
+		},
 		{
 			version: "0.111.0",
 			roswaal: "1.1.0-canary.212",

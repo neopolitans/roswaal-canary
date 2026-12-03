@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.213",
+		date: "2026-12-03",
+		headline: "A/B in the Profiler.",
+		added: [
+			"Profiler › Profile › A/B: Mark A, change any Rendering switch or Graphics setting, then Run A/B. A and B take turns at the camera, so a device warming slows both alike, and each row says what B saves or costs.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.212",
 		date: "2026-12-03",
 		headline: "Sun through thin parts is a switch, off by default.",

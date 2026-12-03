@@ -32,6 +32,16 @@ import {
 	type PixelPoint,
 } from "../benchmark/result.js";
 import type { Station } from "../benchmark/stations.js";
+import {
+	AB_FRAMES,
+	AB_ROUNDS,
+	AB_SETTLE_FRAMES,
+	type AbResult,
+	type AbSnapshot,
+	type AbTurn,
+	abChanges,
+	stageMedians,
+} from "./ab.js";
 import { type AntialiasMode, antialiasInfo } from "./antialias.js";
 import { type AssetGaps, type AssetProgress, AssetTally, assetsPending } from "./assetProgress.js";
 import type { AutomaticChoices } from "./automaticLines.js";
@@ -306,6 +316,11 @@ export interface ViewportState {
 	profileFile: string | null;
 	/** A profile the page was closed in the middle of, from its trail: see ProfileTrail. */
 	stoppedProfile: ProfileTrail | null;
+	/** The Profiler's A/B: the view as marked (A), when, and what the view now changes from it. See runAb. */
+	abMark: (AbSnapshot & { at: string }) | null;
+	abChanges: string[];
+	/** The last A/B finished. */
+	ab: AbResult | null;
 	/** Which gizmos are drawn over the view: see `visualGizmos.ts`. The view's alone, for this session. */
 	gizmos: GizmoSettings;
 	/** The meshes costing the most triangles, and drawn most often: null until meshes are drawn. */
@@ -565,6 +580,9 @@ export class ViewportController {
 		profile: null,
 		profileFile: null,
 		stoppedProfile: keptTrail(),
+		abMark: null,
+		abChanges: [],
+		ab: null,
 		gizmos: DEFAULT_GIZMOS,
 		heaviest: null,
 		assets: null,
@@ -826,6 +844,7 @@ export class ViewportController {
 		this.view?.setRender(this.withSavings(render));
 		this.applyLampMode();
 		if (render.lightRanges !== was.lightRanges) this.view?.setOverlay(this.overlayLines());
+		this.abNoteChanges();
 		this.redraw();
 	}
 
@@ -848,6 +867,7 @@ export class ViewportController {
 	setOptions(options: ViewportOptions): void {
 		const was = this.options;
 		this.options = options;
+		this.abNoteChanges();
 		if (options.editable !== this.state.editable) {
 			// Editing off takes the editing tools away: back to Select, the handles
 			// off the pivot, as they would be in a place opened read-only. No tool
@@ -2435,12 +2455,15 @@ export class ViewportController {
 			const started = this.classed || this.view !== null;
 			this.classed = started;
 			this.auto = new AutoQuality(started ? this.state.quality.level : TOP_LEVEL);
-			void this.toLevel(this.auto.level, true);
+			this.levelDone = this.toLevel(this.auto.level, true);
 		} else {
 			this.auto = null;
-			void this.toLevel(qualityLevel(quality).level, true);
+			this.levelDone = this.toLevel(qualityLevel(quality).level, true);
 		}
 	}
+
+	/** The last level chosen, done once the view draws at it: see chooseQuality. */
+	private levelDone: Promise<void> = Promise.resolve();
 
 	/**
 	 * Draws at `level`; `reset`, with its switches in the Rendering panel.
@@ -3772,7 +3795,7 @@ export class ViewportController {
 	}
 
 	/** What one frame costs at whatever is set now: a few to settle, then up to `n` timed. */
-	private async timeWaited(label: string, n: number): Promise<Timed> {
+	private async timeWaited(label: string, n: number, stages?: StageFrame[]): Promise<Timed> {
 		// The pipelines for these switches, not the ones drawing while they compile.
 		await this.pipelinesWithin();
 		await this.waitedFrames(3, 400);
@@ -3782,7 +3805,10 @@ export class ViewportController {
 		const cpu: number[] = [];
 		const effects: number[] = [];
 		const culling: number[] = [];
-		view?.setProfiling(null, (f) => gpu.push(Object.values(f).reduce((a, b) => a + (b ?? 0), 0)));
+		view?.setProfiling(null, (f) => {
+			gpu.push(Object.values(f).reduce((a, b) => a + (b ?? 0), 0));
+			stages?.push(f);
+		});
 		const sourcesWere = view?.redraws?.().glowSources;
 		const placesWere = view?.redraws?.().placesHeld ?? 0;
 		const times = await this.waitedFrames(n, PROFILE_BUDGET, undefined, () => {
@@ -3912,6 +3938,166 @@ export class ViewportController {
 	 * closed for its memory during those rebuilds on every profile it took
 	 * (1 Dec 2026), and the Profiler leaves them out on touch unless asked.
 	 */
+	/** The view as it is, for the Profiler's A/B: see runAb. */
+	private abSnapshot(): AbSnapshot {
+		const q = this.state.quality;
+		return {
+			render: this.state.render as unknown as AbSnapshot["render"],
+			options: this.options,
+			quality: `${q.auto ? "Automatic, " : ""}Level ${q.level}`,
+		};
+	}
+
+	/** A: the view as it is now, to measure against what it is changed to (B). */
+	markAb(): void {
+		this.set({ abMark: { ...this.abSnapshot(), at: new Date().toISOString() }, abChanges: [] });
+	}
+
+	forgetAb(): void {
+		this.set({ abMark: null, abChanges: [] });
+	}
+
+	/** While an A/B runs, its own changes are not the developer's. */
+	private abRunning = false;
+
+	private abNoteChanges(): void {
+		const mark = this.state.abMark;
+		if (!mark || this.abRunning) return;
+		const changes = abChanges(mark, this.abSnapshot());
+		if (changes.join("\n") !== this.state.abChanges.join("\n")) this.set({ abChanges: changes });
+	}
+
+	/**
+	 * One side of an A/B drawn: Settings' Graphics first, the level last
+	 * (choosing one replaces the Rendering panel's switches, so they are set
+	 * after it), then frames drawn for maps refilled before it is timed.
+	 */
+	private async abApply(side: AbSnapshot): Promise<void> {
+		const options = side.options as ViewportOptions;
+		if (options !== this.options) {
+			// Everything but the level first: a new level returns before the rest.
+			this.setOptions({ ...options, quality: this.options.quality });
+			await this.waitedFrames(2, 1000);
+			await this.viewSettled();
+			this.setOptions(options);
+			await this.levelDone;
+		}
+		this.setRender(side.render as unknown as RenderSettings);
+		await this.viewSettled();
+		await this.waitedFrames(AB_SETTLE_FRAMES, 4000);
+	}
+
+	/**
+	 * The Profiler's A/B: the view as marked (A) and as it is now (B), at the
+	 * camera given, in turns -- A B, then B A, and so on -- so a device
+	 * warming as it runs falls on both alike (see ab.ts). The view is left as
+	 * B, as it was when the run began.
+	 */
+	async runAb(from?: CameraPose, rounds = AB_ROUNDS): Promise<AbResult | null> {
+		const mark = this.state.abMark;
+		if (!this.view || !mark || this.state.profiling) return null;
+		const b = this.abSnapshot();
+		const a: AbSnapshot = mark;
+		const changes = abChanges(a, b);
+		if (changes.length === 0) return null;
+		const sideOf = (snap: AbSnapshot, quality: string) => {
+			const level = Number(/Level (\d+)/.exec(quality)?.[1] ?? TOP_LEVEL);
+			return {
+				quality,
+				settings: benchmarkSettings(snap.options),
+				switches: changedFrom(snap.render.features, this.levelFeatures(qualityLevel(level))).map(
+					(k) =>
+						`${FEATURES.find((f) => f.key === k)?.label ?? k} ${snap.render.features[k] ? "on" : "off"}`,
+				),
+			};
+		};
+		const total = rounds * 2 + 1;
+		let done = 0;
+		const phase = (name: string) =>
+			this.set({ profiling: { phase: name, done: done++, of: total } });
+		const takenAt = new Date().toISOString();
+		const turns: AbTurn[] = [];
+		const gpuErrors: string[] = [];
+		let errorView: ViewRenderer | null = this.view;
+		let errorsSeen = errorView?.gpuErrors?.().length ?? 0;
+		const noteErrors = (at: string) => {
+			if (this.view !== errorView) {
+				errorView = this.view;
+				errorsSeen = 0;
+			}
+			const all = errorView?.gpuErrors?.() ?? [];
+			for (const message of all.slice(errorsSeen)) gpuErrors.push(`${at}: ${message}`);
+			errorsSeen = all.length;
+		};
+		this.abRunning = true;
+		let qualityA = a.quality;
+		let qualityB = b.quality;
+		let result: AbResult | null = null;
+		try {
+			phase("Going to the camera");
+			if (from) this.goToPose(from);
+			await this.viewSettled();
+			await this.waitedFrames(10, 2000);
+			const pose = this.cameraPose();
+			for (let r = 0; r < rounds; r++) {
+				const order: ["A" | "B", AbSnapshot][] =
+					r % 2 === 0
+						? [
+								["A", a],
+								["B", b],
+							]
+						: [
+								["B", b],
+								["A", a],
+							];
+				for (const [side, snap] of order) {
+					const label = `Round ${r + 1} of ${rounds}, ${side}`;
+					phase(label);
+					await this.abApply(snap);
+					const frames: StageFrame[] = [];
+					const timed = await this.timeWaited(side, AB_FRAMES, frames);
+					turns.push({ side, timed, stages: stageMedians(frames) });
+					// The level each side drew at: Automatic's own, where it is Automatic.
+					const q = this.state.quality;
+					const drawn = `${q.auto ? "Automatic, " : ""}Level ${q.level}`;
+					if (side === "A") qualityA = drawn;
+					else qualityB = drawn;
+					noteErrors(label);
+				}
+			}
+			const view = this.view;
+			if (!view) return null;
+			const facts = view.deviceFacts();
+			result = {
+				facts: {
+					version: RELEASES[0]?.version ?? "",
+					renderer: view.backend,
+					gpu: facts.gpu,
+					gpuTimers: facts.timers,
+					canvas: { ...this.drawn },
+					camera: poseText(pose),
+					pose,
+					markedAt: mark.at,
+					takenAt,
+					userAgent: navigator.userAgent,
+				},
+				changes,
+				a: sideOf(a, qualityA),
+				b: sideOf(b, qualityB),
+				rounds,
+				frames: AB_FRAMES,
+				turns,
+				...(gpuErrors.length > 0 ? { gpuErrors } : {}),
+			};
+		} finally {
+			// B again, as the developer left it.
+			await this.abApply(b);
+			this.abRunning = false;
+			this.set({ profiling: null, ...(result ? { ab: result } : {}) });
+		}
+		return result;
+	}
+
 	async runProfile(from?: CameraPose, rebuilds = true): Promise<ProfileResult | null> {
 		const view = this.view;
 		const canvas = this.canvas;

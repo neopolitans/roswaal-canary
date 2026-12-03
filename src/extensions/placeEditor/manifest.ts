@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.0",
+	version: "0.113.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.1",
+			roswaal: "1.1.0-canary.215",
+			date: "2026-12-03",
+			text: "A light kind switched off is left out of the lights WebGPU's shaders walk (lightsOfKinds), not skipped by a test of its kind at every pixel; partLights and the heatmap's lightWork test no kind. pipelinesReady waits for the grid-only and unlit parts' pipelines too (solidPending), so what is timed after a switch changes is drawn with them.",
+		},
 		{
 			version: "0.113.0",
 			roswaal: "1.1.0-canary.214",

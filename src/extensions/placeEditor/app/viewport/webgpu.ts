@@ -155,6 +155,7 @@ import {
 	lightChanges,
 	lightGridDirty,
 	lightGridMove,
+	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
@@ -1057,8 +1058,7 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		let a = lightData[k];
 		let col = lightData[k + 1u];
 		let d = lightData[k + 2u];
-		let kind = select(select(${FEATURE_BIT.pointLights}u, ${FEATURE_BIT.spotLights}u, col.w > 0.5), ${FEATURE_BIT.surfaceLights}u, col.w > 1.5);
-		if (!has(kind)) { continue; }
+		// Only the kinds switched on are here: see lightsOfKinds.
 		var at = a.xyz;
 		if (col.w > 1.5) {
 			// Only in front of its face: a point on the face itself, as the part
@@ -1305,8 +1305,6 @@ fn lightWork(p: vec3f, n: vec3f) -> vec3f {
 		let a = lightData[k];
 		let col = lightData[k + 1u];
 		let d = lightData[k + 2u];
-		let kind = select(select(${FEATURE_BIT.pointLights}u, ${FEATURE_BIT.spotLights}u, col.w > 0.5), ${FEATURE_BIT.surfaceLights}u, col.w > 1.5);
-		if (!has(kind)) { continue; }
 		var at = a.xyz;
 		if (col.w > 1.5) {
 			if (dot(p - a.xyz, d.xyz) < 0.05) { continue; }
@@ -3038,6 +3036,10 @@ export class WebGpuView implements ViewRenderer {
 			this.reflStale();
 			this.gridStale = true;
 		}
+		// A light kind switched on or off: the lights the shaders walk, again (lightsOfKinds).
+		const kinds = (f: RenderFeatures) =>
+			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
+		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
 		if (
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin
@@ -3046,6 +3048,7 @@ export class WebGpuView implements ViewRenderer {
 			this.cadence = new CascadeCadence();
 		}
 		this.render = render;
+		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -3409,7 +3412,21 @@ export class WebGpuView implements ViewRenderer {
 	pipelinesReady(): Promise<void> {
 		const bits = this.litBits();
 		this.litFor(bits);
-		return this.litPending.get(bits) ?? Promise.resolve();
+		const waits: Promise<unknown>[] = [this.litPending.get(bits) ?? Promise.resolve()];
+		// The parts drawn grid-only, and those no light reaches, have pipelines
+		// of their own (gridOnlyFor, darkFor), built the first time they are
+		// asked for: those too, or what is measured after a switch changes is
+		// those parts drawn with the switches' own, the light loop at each
+		// pixel, until they are built (a light kind turned off, Dec 2026).
+		if (this.gridCell !== null && this.hasLights) {
+			this.gridOnlyFor(bits);
+			waits.push(this.solidPending.get(bits | LIT_GRID_ONLY) ?? Promise.resolve());
+		}
+		if ((bits & DARK_BITS) !== 0) {
+			this.darkFor(bits);
+			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
+		}
+		return Promise.all(waits).then(() => undefined);
 	}
 
 	/** Asked for when something it waited for is ready: a pipeline built for the switches. */
@@ -3418,8 +3435,21 @@ export class WebGpuView implements ViewRenderer {
 	/** Whether any of the place's materials has grain or a pattern: see sceneGrainy. */
 	private grainy = true;
 
-	/** Whether the place has any PointLight, SpotLight or SurfaceLight: see setLights. */
+	/** Whether the place has any PointLight, SpotLight or SurfaceLight of a kind switched on: see setLights. */
 	private hasLights = true;
+	/** The place's lights, every kind: those of the kinds switched on are given the shaders (lightsOfKinds). */
+	private sceneLights: readonly number[] | undefined;
+
+	/** The place's lights of the kinds the switches have on. */
+	private kindLights(
+		features: RenderFeatures = this.render.features,
+	): readonly number[] | undefined {
+		return lightsOfKinds(this.sceneLights, {
+			point: featureOn(features, "pointLights"),
+			spot: featureOn(features, "spotLights"),
+			surface: featureOn(features, "surfaceLights"),
+		});
+	}
 
 	/**
 	 * The switches' bits the lit pipelines are built for: those on, less the
@@ -4397,7 +4427,8 @@ export class WebGpuView implements ViewRenderer {
 			this.spreadAt = null;
 			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		}
-		this.setLights(scene.lights);
+		this.sceneLights = scene.lights;
+		this.setLights(this.kindLights());
 		if (this.skyImages && this.sunTexture) this.rebind();
 		this.setImages(scene);
 		this.effects?.setEffects(scene.effects);
@@ -7584,6 +7615,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private runsRest = new Map<object, number[]>();
 	/** The solid parts' pipelines built for one FEATURES each; null while compiling. */
 	private solidPairs = new Map<number, SolidPair | null>();
+	/** Each pair asked for, done when built or failed: see pipelinesReady. */
+	private solidPending = new Map<number, Promise<void>>();
 
 	/**
 	 * The solid parts' pipelines built for `features` (the switches' bits, and
@@ -7603,7 +7636,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: features } },
 			});
 		};
-		Promise.all([make("solid"), make("solidWrite")]).then(
+		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
 				this.solidPairs.set(features, { solid, solidWrite });
 				this.onRedraw?.();
@@ -7612,6 +7645,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			(err) =>
 				this.noteGpuError(`The parts' pipelines for ${features} did not build: ${String(err)}`),
 		);
+		this.solidPending.set(features, pending);
 		return null;
 	}
 

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.215",
+		date: "2026-12-03",
+		headline: "Turning a light kind off no longer slows the view.",
+		fixed: [
+			"Turning PointLights, SpotLights or SurfaceLights off in the Rendering panel made the view slower on an iPad, not faster. Lights of a kind that is off are now left out entirely.",
+			"Profiles and A/Bs wait for every shader a change needs before timing it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.214",
 		date: "2026-12-03",
 		headline: "Soak runs in the Profiler, and longer A/Bs.",

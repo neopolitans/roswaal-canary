@@ -1486,6 +1486,28 @@ export interface StudBox {
 }
 
 /**
+ * The lights of the kinds switched on (a light's kind is its second vec4's
+ * w: LIGHT_POINT, LIGHT_SPOT, LIGHT_SURFACE), the list itself where every
+ * kind is. A kind switched off is left out of the lights the shaders walk,
+ * not skipped one by one in them: skipped, each light cost a test of its
+ * kind at every pixel, and a kind off made the A12X about 1 ms slower in a
+ * place lit mostly by the others (3 Dec 2026's A/Bs).
+ */
+export function lightsOfKinds(
+	lights: readonly number[] | undefined,
+	on: { point: boolean; spot: boolean; surface: boolean },
+): readonly number[] | undefined {
+	if (!lights || (on.point && on.spot && on.surface)) return lights;
+	const kept: number[] = [];
+	for (let i = 0; i + LIGHT_STRIDE <= lights.length; i += LIGHT_STRIDE) {
+		const kind = lights[i + 7];
+		const keep = kind > 1.5 ? on.surface : kind > 0.5 ? on.spot : on.point;
+		if (keep) for (let j = 0; j < LIGHT_STRIDE; j++) kept.push(lights[i + j]);
+	}
+	return kept;
+}
+
+/**
  * The lights that differ between two lists (LIGHT_STRIDE floats each, as
  * sceneLights writes them), each as the box it reaches: added, removed or
  * changed, a changed one both where it was and where it is. Null where there

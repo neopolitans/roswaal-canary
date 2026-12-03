@@ -390,7 +390,7 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"**Performance**",
-						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls",
+						"Frustum culling: parts out of view are not drawn. Occlusion culling, off at every level, leaves out meshes behind solid parts while the camera is still: turn it on where a place hides many detailed meshes behind walls. Far light grid: the light object grid's coarser layers, out to about 1,024 studs; off, it ends about 256 studs away",
 					],
 					[
 						"**Light ranges**",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.219",
+		date: "2026-12-03",
+		headline: "The far light grid can be switched off.",
+		added: [
+			"Far light grid, in the Rendering panel's Performance group: the light object grid's coarser layers out to about 1,024 studs. Off, the grid ends about 256 studs away, as in canary.217.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.218",
 		date: "2026-12-03",
 		headline: "The light object grid reaches four times as far.",

@@ -149,6 +149,16 @@ describe("the far cascades (1.1.0-canary.218)", () => {
 		expect(far.jobs.some((j) => j.k === 0)).toBe(true);
 	});
 
+	it("are left out with Far light grid off, the grid as before", () => {
+		expect(lightGridCascades(4, false)).toBe(3);
+		const s = fresh();
+		for (let i = 0; i < 4; i++) planLightGrid(s, [0, 0, 0], 4, i === 0, true, [], false);
+		expect(s.origins[3]).toBeNull();
+		expect(s.origins[4]).toBeNull();
+		expect(lightGridFilling(s, 4, false, false)).toBe(false);
+		expect(lightGridOuter(s, 4, false)?.size).toBe(16);
+	});
+
 	it("are never read past the grid's own cascades", () => {
 		const s = fresh();
 		planLightGrid(s, [0, 0, 0], 16, true, true, []);

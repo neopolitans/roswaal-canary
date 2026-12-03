@@ -3053,6 +3053,12 @@ export class WebGpuView implements ViewRenderer {
 			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
 		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
 		if (kindsChanged) this.gridStale = true;
+		// Far light grid: the cascades past the first three, or none (lightGridCascades).
+		const far = featureOn(render.features, "farLightGrid");
+		if (far !== this.gridFar) {
+			this.gridFar = far;
+			this.gridStale = true;
+		}
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
 		if (
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin
@@ -7522,6 +7528,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Cascades to fill again where they stand, the parts having changed. */
 	private gridRefill: boolean[] = [];
 
+	/** Far light grid: the cascades past the first three (lightGridCascades). */
+	private gridFar = true;
 	/** The cascades' state, as planLightGrid and lightGridFilling read and change it. */
 	private gridState(): LightGridState {
 		return {
@@ -7535,7 +7543,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Whether the light grid is still being filled where it is read: see lightGridFilling. */
 	lightGridFilling(): boolean {
 		if (!this.hasLights || !this.gridA) return false;
-		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale);
+		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale, this.gridFar);
 	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
@@ -7707,7 +7715,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (this.litBudget < chunks.length * n) return null;
 		this.litBudget -= chunks.length * n;
 		const cell = this.gridCell;
-		const spread = cell === null ? 0 : cell * 2 ** (lightGridCascades(cell) - 1) * 2 + cell;
+		const spread =
+			cell === null ? 0 : cell * 2 ** (lightGridCascades(cell, this.gridFar) - 1) * 2 + cell;
 		const lit = new Uint8Array(chunks.length);
 		for (let i = 0; i < chunks.length; i++) {
 			const { min, max } = chunks[i];
@@ -7747,7 +7756,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// Where a part's every pixel reads the coarsest cascade or a finer one:
 		// gridLamps reads a cascade a cell in from its edge, half the finest
 		// cell out from the face; a cell more besides, to be sure.
-		const outer = filled && cell !== null ? lightGridOuter(this.gridState(), cell) : null;
+		const outer =
+			filled && cell !== null ? lightGridOuter(this.gridState(), cell, this.gridFar) : null;
 		if (outer && cell !== null) {
 			const { at, size } = outer;
 			const inset = size * 2 + cell * 0.5;
@@ -7786,6 +7796,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			stale,
 			wholeAllowed,
 			dirty,
+			this.gridFar,
 		);
 		if (more) this.onRedraw?.();
 		if (jobs.length === 0) return false;

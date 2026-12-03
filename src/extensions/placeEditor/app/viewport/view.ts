@@ -1361,7 +1361,8 @@ export const LIGHT_GRID_COARSEST = 64;
  * as far, 2.3 ms less GPU; to 16, 3.7 ms). 4-stud cells reach as 16's did,
  * about 1,024 studs each way; 8's as far.
  */
-export function lightGridCascades(cell: number): number {
+export function lightGridCascades(cell: number, far = true): number {
+	if (!far) return 3;
 	let k = 1;
 	while (k < LIGHT_GRID_CASCADES && cell * 2 ** k <= LIGHT_GRID_COARSEST) k++;
 	return Math.max(3, k);
@@ -1659,6 +1660,7 @@ export function planLightGrid(
 	stale: boolean,
 	wholeAllowed: boolean,
 	dirty: readonly StudBox[],
+	far = true,
 ): { jobs: { k: number; region: LightGridRegion }[]; whole: boolean; more: boolean } {
 	if (stale) s.plan.reset();
 	const jobs: { k: number; region: LightGridRegion }[] = [];
@@ -1667,7 +1669,7 @@ export function planLightGrid(
 	let budget = GRID_FILL_BUDGET;
 	let wholeBudget = GRID_WHOLE_BUDGET;
 	const n = LIGHT_GRID_CELLS;
-	const count = lightGridCascades(cell);
+	const count = lightGridCascades(cell, far);
 	const wholeBelow = (k: number) => {
 		for (let j = 0; j < k; j++) if (s.plan.whole(j)) return true;
 		return false;
@@ -1775,10 +1777,15 @@ export function planLightGrid(
  * yet filled, or filled again whole. A profile or A/B waits for it, or it
  * times the light worked out at each pixel past the finer cascades.
  */
-export function lightGridFilling(s: LightGridState, cell: number | null, stale: boolean): boolean {
+export function lightGridFilling(
+	s: LightGridState,
+	cell: number | null,
+	stale: boolean,
+	far = true,
+): boolean {
 	if (cell === null) return false;
 	if (stale) return true;
-	for (let k = 0; k < lightGridCascades(cell); k++)
+	for (let k = 0; k < lightGridCascades(cell, far); k++)
 		if (!s.origins[k] || s.hidden[k] || s.plan.whole(k)) return true;
 	return false;
 }
@@ -1790,8 +1797,9 @@ export function lightGridFilling(s: LightGridState, cell: number | null, stale: 
 export function lightGridOuter(
 	s: LightGridState,
 	cell: number,
+	far = true,
 ): { at: number[]; size: number } | null {
-	for (let k = lightGridCascades(cell) - 1; k >= 0; k--) {
+	for (let k = lightGridCascades(cell, far) - 1; k >= 0; k--) {
 		const at = s.origins[k];
 		if (at && !s.hidden[k]) return { at, size: cell * 2 ** k };
 	}

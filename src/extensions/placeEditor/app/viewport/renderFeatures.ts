@@ -59,6 +59,7 @@ export interface RenderFeatures {
 	colourCorrection: boolean;
 	blur: boolean;
 	frustumCulling: boolean;
+	farLightGrid: boolean;
 	occlusionCulling: boolean;
 	thinWallsBlockSky: boolean;
 	highlightObjects: boolean;
@@ -259,6 +260,12 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 	{
 		title: "Performance",
 		features: [
+			f(
+				"farLightGrid",
+				"Far light grid",
+				0,
+				"The light object grid's coarser layers, out to about 1,024 studs. Off, the grid ends about 256 studs away, as before canary.218, and each pixel past it works out every light itself.",
+			),
 			f(
 				"frustumCulling",
 				"Frustum culling",

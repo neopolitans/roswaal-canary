@@ -2449,6 +2449,12 @@ export class WebGl2View implements ViewRenderer {
 			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
 		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
 		if (kindsChanged) this.gridStale = true;
+		// Far light grid: the cascades past the first three, or none (lightGridCascades).
+		const far = featureOn(render.features, "farLightGrid");
+		if (far !== this.gridFar) {
+			this.gridFar = far;
+			this.gridStale = true;
+		}
 		this.render = render;
 		if (kindsChanged && this.lightKey !== -1) this.setLights(this.kindLights());
 	}
@@ -3743,6 +3749,8 @@ export class WebGl2View implements ViewRenderer {
 	/** Cascades to fill again where they stand, the parts having changed. */
 	private gridRefill: boolean[] = [];
 
+	/** Far light grid: the cascades past the first three (lightGridCascades). */
+	private gridFar = true;
 	/** The cascades' state, as planLightGrid and lightGridFilling read and change it. */
 	private gridState(): LightGridState {
 		return {
@@ -3756,7 +3764,7 @@ export class WebGl2View implements ViewRenderer {
 	/** Whether the light grid is still being filled where it is read: see lightGridFilling. */
 	lightGridFilling(): boolean {
 		if (!this.hasLights || !this.gridTex) return false;
-		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale);
+		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale, this.gridFar);
 	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
@@ -4026,6 +4034,7 @@ export class WebGl2View implements ViewRenderer {
 			stale,
 			wholeAllowed,
 			dirty,
+			this.gridFar,
 		);
 		if (more) this.onRedraw?.();
 		const n = LIGHT_GRID_CELLS;

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.220",
+		date: "2026-12-03",
+		headline: "Fast glow, an experimental switch.",
+		added: [
+			"Fast glow, in the Rendering panel's Performance group and off at every level: Neon's glow is added straight onto the picture while the camera moves, with no full-size copy of the frame. A BloomEffect then blooms only Neon, and the glow is a little brighter over lit surfaces than Studio's. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.219",
 		date: "2026-12-03",
 		headline: "The far light grid can be switched off.",

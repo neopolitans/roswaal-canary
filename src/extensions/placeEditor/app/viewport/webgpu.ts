@@ -596,6 +596,22 @@ fn heatColour(h: f32, lights: bool) -> vec3f {
 	return mix(vec3f(0.9, 0.14, 0.06), vec3f(1.0), (t - 0.8) / 0.2);
 }
 ${OVERDRAW_WGSL}
+// Fast glow (a Rendering switch): the glow in display values, laid over the
+// picture as a screen, c + g (1 - c), which blending can do in the place's
+// own pass with no copy of the frame. Over black the same as the glow added
+// in linear light; over a lit face a little brighter. Dithered as below.
+fn fastGlow(g: vec3f, clip: vec2f) -> vec3f {
+	let n = fract(52.9829189 * fract(dot(clip, vec2f(0.06711056, 0.00583715)))) - 0.5;
+	let d = n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b)));
+	return clamp(pow(min(g, vec3f(1.0)), vec3f(1.0 / 2.2)) + d, vec3f(0.0), vec3f(1.0));
+}
+fn glowAt(uv: vec2f) -> vec3f {
+	return (textureSample(tex, samp, uv).rgb * ${GLOW_NARROW.weight} + textureSample(wide, samp, uv).rgb * ${GLOW_WIDE.weight}) * p.z;
+}
+// The moving frame's glow, blended over the place in its own pass: see glowAdd.
+@fragment fn fsGlowAdd(i: Out) -> @location(0) vec4f {
+	return vec4f(fastGlow(glowAt(i.uv), i.clip.xy), 0.0);
+}
 @fragment fn fsComposite(i: Out) -> @location(0) vec4f {
 	let f = textureLoad(frame, vec2i(i.clip.xy), 0).rgb;
 	// Triangle density (p.w 4): shares and shading.
@@ -607,7 +623,9 @@ ${OVERDRAW_WGSL}
 	// The glow spreads over Decals and Textures too: one over Neon has already
 	// kept the Neon beneath it from glowing, in the glow's pass, and the author's
 	// captures show the glow of the Neon left showing laid over the image round it.
-	let g = (textureSample(tex, samp, i.uv).rgb * ${GLOW_NARROW.weight} + textureSample(wide, samp, i.uv).rgb * ${GLOW_WIDE.weight}) * p.z;
+	let g = glowAt(i.uv);
+	// Fast glow (p.x): as the moving frames lay it, so stopping changes nothing.
+	if (p.x > 0.5) { return vec4f(f + fastGlow(g, i.clip.xy) * (1.0 - f), 1.0); }
 	// Out to linear light and back only where there is glow: past the blur's
 	// reach it is exactly none, and most of the frame is the frame as it was.
 	var c = f;
@@ -2874,6 +2892,8 @@ export class WebGpuView implements ViewRenderer {
 
 	/** The glow's full-size source holds what it was last drawn from: see `held` in draw. */
 	private glowHeld = false;
+	/** Fast glow's blend of the glow over the place, in the place's pass: see fsGlowAdd. */
+	private glowAdd: GPURenderPipeline | null = null;
 	private glowHeldVp = new Float32Array(16);
 	private glowHeldLean = false;
 	/** For the Profiler's row: the source held on every frame that allows it, still or not. */
@@ -4325,6 +4345,28 @@ export class WebGpuView implements ViewRenderer {
 			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "always" },
 			multisample: { count: this.samples },
 		});
+		// Fast glow's: the glow blended over the place in its own pass, a screen
+		// (one-minus-dst, one), its alpha left as it was. See fsGlowAdd.
+		this.pipeline((p) => (this.glowAdd = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [this.compositeLayout] }),
+			vertex: { module: post, entryPoint: "vsFull" },
+			fragment: {
+				module: post,
+				entryPoint: "fsGlowAdd",
+				targets: [
+					{
+						format: this.format,
+						blend: {
+							color: { srcFactor: "one-minus-dst", dstFactor: "one" },
+							alpha: { srcFactor: "zero", dstFactor: "one" },
+						},
+					},
+				],
+			},
+			primitive: { topology: "triangle-list" },
+			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "always" },
+			multisample: { count: this.samples },
+		});
 		this.sampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });
 		// Across, down, and the strength the glow is added at.
 		// The glow's blur across and down, the strength it is added at, and a
@@ -5240,12 +5282,16 @@ fn at(c: vec2i) -> u32 {
 		encoder: GPUCommandEncoder,
 		pass: GPURenderPassEncoder,
 		depthAfter: boolean,
+		target: GPUTextureView,
+		fast: boolean,
 	): GPURenderPassEncoder {
 		pass.end();
 		this.drawGlow(encoder);
+		// Fast glow: blurred here, for the pass taken up again to blend at its end.
+		if (fast) this.blurGlow(encoder, false);
 		const next = encoder.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
-			colorAttachments: [{ ...this.into(viewOf(this.frame!)), loadOp: "load" }],
+			colorAttachments: [{ ...this.into(target), loadOp: "load" }],
 			depthStencilAttachment: {
 				view: viewOf(this.depth!),
 				depthLoadOp: "load",
@@ -5663,7 +5709,10 @@ fn at(c: vec2i) -> u32 {
 		// The Bloom switch alone: it was also gated on Neon glow or CrackedLava
 		// being on, so CrackedLava's switch turned the place's bloom of bright
 		// Neon on and off, and Bloom's did nothing with both off.
-		const bloom = postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
+		// Fast glow (a switch, off at every level): the glow alone, Neon's, no
+		// bloom of the frame, which needs the frame drawn into its own texture.
+		const fastGlow = featureOn(this.render.features, "fastGlow");
+		const bloom = !fastGlow && postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
 		// The glow's source only where a part can glow within its reach: a place
 		// whose BloomEffect was on with no Neon in reach drew the source, split
 		// its pass and copied its depth to make black (glow review item 3).
@@ -5682,14 +5731,31 @@ fn at(c: vec2i) -> u32 {
 			sameMatrix(this.frameVp, this.glowHeldVp);
 		const glowing = (sourced || bloom) && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
+		// Fast glow, the camera moving: the place drawn straight into the
+		// screen, and the glow, made small and blurred before the place's pass
+		// ends, blended over it at its end (glowAdd). No frame drawn into its
+		// own texture, and none composited: Glow or Bloom alone cost the A12X
+		// 40 Hz in a corridor that held 60 without (3 Dec 2026). At rest, as
+		// ever, so the place is held (heldPlace), the composite laying the
+		// glow as these frames do.
+		const fastMove =
+			fastGlow &&
+			glowing &&
+			!post &&
+			!still &&
+			!this.holdGlowAlways &&
+			this.samples === 1 &&
+			mode === "lit" &&
+			!!this.glowAdd &&
+			!!this.compositeGroup;
 		// The place is drawn into its own texture first when anything is added
 		// to it after: Neon's glow, or a post effect; or a heatmap's colours.
-		const glow = glowing || post || heat ? this.compositeGroup : undefined;
+		const glow = (glowing && !fastMove) || post || heat ? this.compositeGroup : undefined;
 		const q = this.device.queue;
 		q.writeBuffer(
 			this.postParams[2],
 			0,
-			new Float32Array([0, 0, glowing ? this.shape.gain : 0, sharesComposite(mode)]),
+			new Float32Array([fastGlow ? 1 : 0, 0, glowing ? this.shape.gain : 0, sharesComposite(mode)]),
 		);
 		if (this.glow && this.shapeSpread !== this.shape.spread) {
 			const { w, h, qw, qh } = this.glow;
@@ -5728,6 +5794,8 @@ fn at(c: vec2i) -> u32 {
 			mode !== "density";
 		if (glowFirst) {
 			this.drawGlowFirst(encoder);
+			// Fast glow: blurred now, to be blended over the place at its pass's end.
+			if (fastMove) this.blurGlow(encoder, false);
 			encoder = this.cut(encoder, "glowSources");
 		}
 		const readBack =
@@ -5761,12 +5829,14 @@ fn at(c: vec2i) -> u32 {
 			this.glowHeldLean = lean;
 			this.glowHeld = glowing;
 		} else if (!sourced) this.glowHeld = false;
+		// Fast glow on the lean path: split after the solid parts, the glow's
+		// source drawn and blurred there, so it is ready by the pass's end.
 		const glowSplit =
 			glowing &&
 			sourced &&
 			!held &&
 			!glowFirst &&
-			(images || (show.seeThrough && this.glass.length > 0));
+			(fastMove || images || (show.seeThrough && this.glass.length > 0));
 		// The place held as the last still frame left it, before its beams and
 		// particles: a frame drawn for them alone (still), from the same view
 		// and depth path, with nothing since that changes the place (no setter,
@@ -5812,7 +5882,7 @@ fn at(c: vec2i) -> u32 {
 				colorAttachments: [
 					{
 						...(glowSplit
-							? this.kept(viewOf(this.frame!))
+							? this.kept(fastMove ? screen : viewOf(this.frame!))
 							: this.into(glow ? viewOf(this.frame!) : screen)),
 						clearValue: heat
 							? { r: 0, g: 0, b: 0, a: 1 }
@@ -5887,7 +5957,14 @@ fn at(c: vec2i) -> u32 {
 					this.solids(pass, this.draws, false, this.runsRest);
 				}
 				this.count(this.draws);
-				if (glowSplit) pass = this.glowBeforeCovers(encoder, pass, depthAfter || capture);
+				if (glowSplit)
+					pass = this.glowBeforeCovers(
+						encoder,
+						pass,
+						depthAfter || capture,
+						fastMove ? screen : viewOf(this.frame!),
+						fastMove,
+					);
 				// The images, the see-through parts' too, before any see-through
 				// part, and into the depth where mostly opaque: one in front blends
 				// over them, one behind is hidden, and their own part, a lift
@@ -5926,6 +6003,13 @@ fn at(c: vec2i) -> u32 {
 				// here, or at half size once the pass ends (drawHalfEffects).
 				this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
 				if (!this.fxLater) this.drawEffects(pass, camera);
+				// Fast glow: the glow over the place, beams and particles, as the composite lays it.
+				if (fastMove && this.glowAdd && this.compositeGroup) {
+					pass.setPipeline(this.glowAdd);
+					pass.setBindGroup(0, this.compositeGroup);
+					pass.draw(3);
+					pass.setBindGroup(0, this.bind);
+				}
 			}
 		}
 		// The glow is part of the place, added once the place is drawn; what

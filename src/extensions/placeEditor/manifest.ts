@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.5",
+	version: "0.113.6",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.6",
+			roswaal: "1.1.0-canary.220",
+			date: "2026-12-03",
+			text: "A Rendering switch, Fast glow (fastGlow, Performance, off at every level, WebGPU): moving frames (fastMove) draw the place into the screen and blend the glow over it at the place's pass's end (glowAdd, fsGlowAdd: a screen of the glow in display values, one-minus-dst and one), its source drawn and blurred before then (after drawGlowFirst, or in glowBeforeCovers, split on the lean path); no frame texture, no composite. Still frames keep the frame, so the place is held, and fsComposite lays the glow the same way (p.x). A BloomEffect blooms only Neon (no fsBright).",
+		},
 		{
 			version: "0.113.5",
 			roswaal: "1.1.0-canary.219",

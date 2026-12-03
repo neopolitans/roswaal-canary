@@ -2718,6 +2718,17 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	skyHalf = false;
 
+	/**
+	 * Sun shadow maps at 16 bits (a test switch, sunMaps16Test): the cascades
+	 * in depth16unorm, drawn by skyDepth16. On the A12X each of a pixel's
+	 * four lookups cost about 1 ms at Native (one tap rather than four saved
+	 * 3.3 of 4, 3 Dec 2026): whether a 16-bit map's compare runs faster than
+	 * a 32-bit float's, and whether the bias holds at 16.
+	 */
+	private sun16 = false;
+	private skyDepth16?: GPURenderPipeline;
+	private skyBackDepth16?: GPURenderPipeline;
+
 	/** The sky maps' depth format: see skyHalf. */
 	private skyFormat(): GPUTextureFormat {
 		return this.skyHalf ? "depth16unorm" : "depth32float";
@@ -3108,6 +3119,12 @@ export class WebGpuView implements ViewRenderer {
 		}
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
+		// Sun shadow maps at 16 bits (a test switch): the maps made again in their format.
+		const sun16 = featureOn(render.features, "sunMaps16Test");
+		if (sun16 !== this.sun16) {
+			this.sun16 = sun16;
+			this.remakeSunMaps();
+		}
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -7093,7 +7110,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.sunMaps = this.device.createTexture({
 			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
 			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + (this.softLayer ? 1 : 0)],
-			format: "depth32float",
+			format: this.sun16 ? "depth16unorm" : "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 	}
@@ -9216,6 +9233,19 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "front" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
 		});
+		// The same at 16 bits: see sun16.
+		this.pipeline((p) => (this.skyDepth16 = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module, entryPoint: "vsDepth", buffers },
+			primitive: { topology: "triangle-list", cullMode: "none" },
+			depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
+		});
+		this.pipeline((p) => (this.skyBackDepth16 = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module, entryPoint: "vsDepth", buffers },
+			primitive: { topology: "triangle-list", cullMode: "front" },
+			depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
+		});
 		this.pipeline((p) => (this.skyMapDepth = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vsDepth", buffers },
@@ -9906,13 +9936,19 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				pass.setViewport(0, 0, side, side, 0, 1);
 				pass.setScissorRect(0, 0, side, side);
 			}
-			pass.setPipeline(this.skyDepth);
-			pass.setBindGroup(0, group);
-			this.mapSolids(pass, matrix);
-			if (soft && backs && this.skyBackDepth) {
+			const [front, back] = this.sun16
+				? [this.skyDepth16, this.skyBackDepth16]
+				: [this.skyDepth, this.skyBackDepth];
+			// The 16-bit pipelines not made yet: the map left cleared, all sun, for a frame.
+			if (front) {
+				pass.setPipeline(front);
+				pass.setBindGroup(0, group);
+				this.mapSolids(pass, matrix);
+			}
+			if (front && soft && backs && back) {
 				pass.setViewport(softSide, 0, softSide, softSide, 0, 1);
 				pass.setScissorRect(softSide, 0, softSide, softSide);
-				pass.setPipeline(this.skyBackDepth);
+				pass.setPipeline(back);
 				this.mapSolids(pass, matrix);
 			}
 			pass.end();

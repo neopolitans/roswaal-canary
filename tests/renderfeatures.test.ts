@@ -72,6 +72,7 @@ describe("the Rendering panel's switches", () => {
 			"sunThroughThin",
 			"sunLookupTest",
 			"sunOneTapTest",
+			"sunMaps16Test",
 			"skyThroughWalls",
 			"occlusionCulling",
 		]);

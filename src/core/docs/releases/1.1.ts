@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.233",
+		date: "2026-12-03",
+		headline: "A third test switch for sun shadows' cost.",
+		added: [
+			"Sun shadow maps at 16 bits (test), in the Rendering panel's Shadows group and off at every level: the sun's shadow maps at half their memory, with the same lookups. For an A/B. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.232",
 		date: "2026-12-03",
 		headline: "A second test switch for sun shadows' cost.",

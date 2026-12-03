@@ -39,6 +39,7 @@ export interface RenderFeatures {
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
 	sunOneTapTest: boolean;
+	sunMaps16Test: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -200,6 +201,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Sun shadows in one tap (test)",
 				0,
 				"A measurement, for an A/B: each pixel near the camera looks its sun shadow up once rather than four times, with the shaders the same, so the edges come out harder. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
+			),
+			f(
+				"sunMaps16Test",
+				"Sun shadow maps at 16 bits (test)",
+				0,
+				"A measurement, for an A/B: the sun's shadow maps kept at 16 bits a texel rather than 32, half their memory, with the same four lookups a pixel. Look for speckled or striped shadow on sunlit faces. Off at every level. WebGPU.",
 				"sunShadows",
 				false,
 				true,

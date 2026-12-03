@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.13",
+	version: "0.113.14",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.14",
+			roswaal: "1.1.0-canary.233",
+			date: "2026-12-03",
+			text: "A test switch, Sun shadow maps at 16 bits (sunMaps16Test, Shadows, off at every level, WebGPU): the cascades made again in depth16unorm and drawn by their own 16-bit depth pipelines, the lookups and bias the same, to see whether a 16-bit compare runs faster than a 32-bit float's on Apple's GPUs.",
+		},
 		{
 			version: "0.113.13",
 			roswaal: "1.1.0-canary.232",

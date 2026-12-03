@@ -7,6 +7,14 @@
  * context.
  */
 
+import { collectionClassInto, collectionOrigin } from "../collectionLookup.js";
+import {
+	COLLECTION_CALLBACK,
+	COLLECTION_FOR_EACH,
+	callbackMemberOf,
+	callbackName,
+	callbackRuleOf,
+} from "../collections.js";
 import { creatableInstead, isCreatable } from "../creatable.js";
 import { isStackOverflow } from "../errorMessage.js";
 import { bindsParameters } from "../functionBody.js";
@@ -16,7 +24,7 @@ import { checkLuau } from "../luau/check.js";
 import { LUNE_ROBLOX_DATATYPES } from "../luneApi.js";
 import { callOf, moduleOf, specifierFor } from "../luneCalls.js";
 import { instanceClassInto, typeInto } from "../members.js";
-import { FUNCTION_NODES, isMethod, RECEIVER, signatureOf } from "../nodes/flow.js";
+import { FUNCTION_NODES, HANDLER_NODES, isMethod, RECEIVER, signatureOf } from "../nodes/flow.js";
 import { nodeTitle, REMOVED_NODES, type Registry } from "../nodes/index.js";
 import { memberNameOf } from "../nodes/library.js";
 import { isLuneCall } from "../nodes/lune.js";
@@ -29,7 +37,12 @@ import {
 } from "../nodes/variables.js";
 import { ownTable } from "../ownTable.js";
 import { isService, isSubclassOf } from "../roblox.js";
-import { deprecatedMember, deprecationMessage, readOnlyToScripts } from "../robloxEngine.js";
+import {
+	deprecatedMember,
+	deprecationMessage,
+	ENGINE,
+	readOnlyToScripts,
+} from "../robloxEngine.js";
 import {
 	ENGINE_TYPES,
 	type GraphNode,
@@ -45,6 +58,7 @@ import {
 	SERVICE_CALL,
 	SERVICE_VALUE,
 	serviceFromSource,
+	serviceMethod,
 	serviceOf,
 } from "../serviceCalls.js";
 import { declaredTableTypes, declaredTypeFields } from "../typeFields.js";
@@ -683,6 +697,9 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 		}
 	}
 
+	// -- collections ------------------------------------------------------
+	if (script.target !== "lune") out.push(...collectionProblems(script, registry, index));
+
 	// -- entry points ------------------------------------------------------
 	const entries = index.entryNodes();
 	if (entries.length === 0 && script.nodes.length > 0) {
@@ -888,9 +905,177 @@ function memberUse(script: NodeScript, registry: Registry, node: GraphNode): Mem
 				typedInto(script, registry, node, "method"),
 				"method",
 			);
+		case COLLECTION_CALLBACK: {
+			// An event or a property of the class the collection's query names.
+			const named = callbackRuleOf(node.config).names;
+			if (named !== "event" && named !== "property") return undefined;
+			return use(
+				collectionClassInto(script, node.id) ?? (named === "event" ? "Instance" : undefined),
+				named === "event" ? "events" : "properties",
+				callbackMemberOf(node.config),
+			);
+		}
 		default:
 			return undefined;
 	}
+}
+
+/** Whether a class has an event or a property by this name, its own or inherited. */
+function classHas(className: string, kind: "events" | "properties", name: string): boolean {
+	const walked = new Set<string>();
+	for (
+		let cls: string | undefined = className;
+		cls !== undefined && Object.hasOwn(ENGINE.classes, cls) && !walked.has(cls);
+		cls = ENGINE.classes[cls].superclass
+	) {
+		walked.add(cls);
+		if (ENGINE.classes[cls][kind].some((m) => m.name === name)) return true;
+	}
+	return false;
+}
+
+/** Luau typed into a node that stops the thread: `task.wait(`, `:Wait(`, `:WaitForChild(`. */
+const YIELDS_IN_CODE = /\b(?:task\.)?wait\s*\(|:Wait(?:ForChild)?\s*\(|\bcoroutine\.yield\s*\(/;
+
+/** Whether a node yields: a latent node, a service method that does, or code that waits. */
+function yields(node: GraphNode, registry: Registry): boolean {
+	const def = registry.get(node.def);
+	if (def?.latent === true) return true;
+	if (node.def === SERVICE_CALL || node.def === SERVICE_VALUE) {
+		return serviceMethod(serviceOf(node.config), methodOf(node.config))?.yields === true;
+	}
+	if (node.def === "code.custom" || node.def === "value.expression") {
+		const code = node.literals?.code;
+		return (code?.t === "raw" || code?.t === "string") && YIELDS_IN_CODE.test(code.v);
+	}
+	return false;
+}
+
+/**
+ * The nodes that run when a Body does, in the thread that runs it: down the
+ * execution wires from `pin`, and back along the data wires into each.
+ *
+ * Not into a Body that is somebody else's to run. A handler's, a New
+ * Thread's and a declared function's are functions handed on or kept, and
+ * waiting inside one holds up its own thread, not this one.
+ */
+function runsWithin(index: GraphIndex, nodeId: string, pin: string): GraphNode[] {
+	const seen = new Set<string>();
+	const found: GraphNode[] = [];
+	const first = index.execTarget(nodeId, pin);
+	const queue = first === undefined ? [] : [first];
+	while (queue.length > 0) {
+		const id = queue.pop();
+		if (id === undefined || seen.has(id)) continue;
+		seen.add(id);
+		const r = index.get(id);
+		if (!r) continue;
+		found.push(r.node);
+		const closes =
+			HANDLER_NODES.has(r.def.id) ||
+			r.def.id === "task.thread" ||
+			r.def.id === "function.declareHere";
+		for (const out of r.outputs) {
+			if (out.kind !== "exec" || (closes && out.id === "body")) continue;
+			const next = index.execTarget(id, out.id);
+			if (next !== undefined) queue.push(next);
+		}
+		// What it reads is worked out where it runs: a value node has no
+		// execution wire, and is part of whichever statement reads it.
+		for (const input of r.inputs) {
+			if (input.kind !== "data") continue;
+			const source = index.sourceOf(id, input.id);
+			const from = source && index.get(source.from.node);
+			if (from?.def.pure === true) queue.push(from.node.id);
+		}
+	}
+	return found;
+}
+
+/**
+ * What Roblox refuses of a Collection's callbacks, said before it runs.
+ *
+ * All three are the Creator Documentation's rules for the datatype (see
+ * `collections.ts`), and all three are warnings marked on the node: the graph
+ * compiles, and the catalogue a class is checked against is a build old.
+ */
+function collectionProblems(
+	script: NodeScript,
+	registry: Registry,
+	index: GraphIndex,
+): Diagnostic[] {
+	const out: Diagnostic[] = [];
+	const callbacks = script.nodes.filter((n) => n.def === COLLECTION_CALLBACK);
+
+	// A callback is assigned once. The second assignment raises an error when
+	// the script runs, so the second node is the one marked.
+	const assigned = new Set<string>();
+	for (const node of callbacks) {
+		const name = callbackName(node.config);
+		const collection = collectionOrigin(script, node.id).key;
+		if (name === undefined || collection === undefined) continue;
+		const key = `${collection} ${name}`;
+		if (!assigned.has(key)) {
+			assigned.add(key);
+			continue;
+		}
+		out.push({
+			severity: "warning",
+			message:
+				`${name} is already assigned on this collection, and Roblox allows it once. ` +
+				"Move this Body into the other node.",
+			node: node.id,
+			attention: true,
+		});
+	}
+
+	// An event or a property the query's class does not have. One no class has
+	// is an error when it is assigned; one another class has never runs here.
+	for (const node of callbacks) {
+		const named = callbackRuleOf(node.config).names;
+		const member = callbackMemberOf(node.config);
+		if ((named !== "event" && named !== "property") || member === "") continue;
+		const className = collectionClassInto(script, node.id);
+		const kind = named === "event" ? "events" : "properties";
+		if (className === undefined || classHas(className, kind, member)) continue;
+		const anywhere = Object.keys(ENGINE.classes).some((cls) =>
+			ENGINE.classes[cls][kind].some((m) => m.name === member),
+		);
+		const what = named === "event" ? "event" : "property";
+		out.push({
+			severity: "warning",
+			message:
+				(anywhere
+					? `${className} has no ${what} "${member}", so this never runs. `
+					: `No class has ${named === "event" ? "an" : "a"} ${what} "${member}", so Roblox ` +
+						"refuses the callback. ") + `Pick one of ${className}'s in the Inspector.`,
+			node: node.id,
+			attention: true,
+		});
+	}
+
+	// A RunService callback, and the function For Each is handed, cannot yield.
+	const reported = new Set<string>();
+	const bodies = script.nodes.flatMap((node) => {
+		if (node.def === COLLECTION_FOR_EACH) return [{ node, where: "For Each in Collection" }];
+		const rule = node.def === COLLECTION_CALLBACK ? callbackRuleOf(node.config) : undefined;
+		return rule?.noYield ? [{ node, where: rule.luau }] : [];
+	});
+	for (const { node, where } of bodies) {
+		for (const inside of runsWithin(index, node.id, "body")) {
+			if (reported.has(inside.id) || !yields(inside, registry)) continue;
+			reported.add(inside.id);
+			out.push({
+				severity: "warning",
+				message:
+					`"${nodeTitle(registry.get(inside.def), inside)}" yields, and ${where} cannot. ` +
+					"Take it out of this Body, or run it in a New Thread.",
+				node: inside.id,
+				attention: true,
+			});
+		}
+	}
+	return out;
 }
 
 /**

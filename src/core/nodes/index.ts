@@ -311,6 +311,7 @@ const SUBCATEGORY_ORDER = [
 	"UDim2",
 	"TweenInfo",
 	"Tween",
+	"Collection",
 ];
 
 /** Every distinct category present in a registry, in display order. */

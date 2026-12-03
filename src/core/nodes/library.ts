@@ -12,6 +12,7 @@
  * node does, and everything else belongs on the page.
  */
 
+import { COLLECTION_FOR_EACH, COLLECTION_TYPE } from "../collections.js";
 import { CREATABLE_CLASS_OPTIONS } from "../creatable.js";
 import { pathLeaf } from "../instancePathFace.js";
 import { LUAU_PRIMITIVES } from "../luneTypes.js";
@@ -664,6 +665,8 @@ const ud = (id: string, name: string) => d(id, name, "UDim", { t: "raw", v: "UDi
 const ud2 = (id: string, name: string) => d(id, name, "UDim2", { t: "raw", v: "UDim2.new()" });
 const tinfo = (id: string, name: string) =>
 	d(id, name, "TweenInfo", { t: "raw", v: "TweenInfo.new()" });
+/** A Collection: no default, since only Create Collection makes one. */
+const coll = () => d("collection", "Collection", COLLECTION_TYPE);
 
 /**
  * Easing, as suggestions rather than a closed set.
@@ -3044,6 +3047,92 @@ export const LIBRARY_NODES: NodeDef[] = [
 				"RBXScriptSignal",
 				"Wire into Connect Event to run something afterwards, or Wait For Signal to hold the thread until it finishes.",
 			),
+		),
+	]),
+
+	// -- Collection --------------------------------------------------------
+	//
+	// What `CollectionService:CreateCollection` gives back. Making one is a
+	// Service Function, as every service method is, and assigning a callback is
+	// Collection Callback, among the events. These are the datatype's own
+	// properties and methods, as the engine catalogue lists them.
+	...datatype("Collection", [
+		p(
+			"collection.count",
+			"Collection Count",
+			"$in.collection:GetCount()",
+			[coll()],
+			"number",
+			"How many instances the collection holds now.",
+		),
+		{
+			id: COLLECTION_FOR_EACH,
+			title: "For Each in Collection",
+			category: ENGINE_TYPES,
+			role: "flow",
+			summary:
+				"Runs the Body once for each instance the collection holds now. The Body cannot yield.",
+			targets: ["roblox"],
+			inputs: [exec("in"), coll()],
+			outputs: [
+				exec("body", "Body"),
+				d("instance", "Instance", "Instance"),
+				exec("completed", "Completed"),
+			],
+			compilesTo: { kind: "builtin", handler: COLLECTION_FOR_EACH },
+		},
+		memberPill(
+			p(
+				"collection.enabled",
+				"Collection Enabled",
+				"$in.collection.Enabled",
+				[coll()],
+				"boolean",
+				"Whether the collection is tracking instances and running its callbacks.",
+			),
+		),
+		stmt(
+			"collection.setEnabled",
+			"Set Collection Enabled",
+			ENGINE_TYPES,
+			"$in.collection.Enabled = $in.enabled",
+			[coll(), bool("enabled", "Enabled", true)],
+			{
+				targets: ["roblox"],
+				summary:
+					"Off runs Removed for every member and stops the callbacks. On again runs Added for every match.",
+			},
+		),
+		memberPill(
+			p(
+				"collection.query",
+				"Collection Query",
+				"$in.collection.Query",
+				[coll()],
+				"string",
+				"The query the collection was made with.",
+			),
+		),
+		memberPill(
+			p(
+				"collection.root",
+				"Collection Root",
+				"$in.collection.Root",
+				[coll()],
+				"Instance",
+				"The instance whose descendants the collection tracks.",
+			),
+		),
+		stmt(
+			"collection.destroy",
+			"Destroy Collection",
+			ENGINE_TYPES,
+			"$in.collection:Destroy()",
+			[coll()],
+			{
+				targets: ["roblox"],
+				summary: "Runs Removed for every member, then stops the collection for good.",
+			},
 		),
 	]),
 

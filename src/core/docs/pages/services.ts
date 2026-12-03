@@ -146,6 +146,76 @@ export function servicesPage({ registry }: PageContext): DocPage {
 				],
 			},
 
+			{ t: "h", level: 2, text: "Collections" },
+			{
+				t: "p",
+				text:
+					"`CollectionService:CreateCollection` gives back a **Collection**: every instance " +
+					"under a root that matches a query such as `Part.KillBrick`, kept up to date as " +
+					"instances come and go. Search the palette for `CreateCollection` and the Service " +
+					"Function arrives set to it. **Collection Callback** then runs its Body for those " +
+					"instances.",
+			},
+			...previews(
+				registry,
+				["collection.callback", "collection.forEach", "collection.count"],
+				"Pick the callback in the Inspector: Added, Removed, a RunService step, an event, " +
+					"a property or an attribute.",
+			),
+			{
+				t: "graph",
+				script: GUIDE_SCENES.collection(),
+				caption: "Every Part tagged KillBrick, and what runs when one is touched.",
+			},
+			{
+				t: "code",
+				lang: "luau",
+				text: code`
+					local CollectionService = game:GetService("CollectionService")
+
+					local killBricks: Collection = CollectionService:CreateCollection("Part.KillBrick")
+
+					function killBricks.OnTouched(instance: Part, otherPart: BasePart)
+						print(otherPart)
+					end
+					`,
+			},
+			{
+				t: "table",
+				head: ["Callback", "Runs", "Handed"],
+				rows: [
+					["**Added**, **Removed**", "As an instance starts or stops matching", "The instance"],
+					[
+						"**Heartbeat**, **Pre Render**, **Pre Animation**, **Pre Simulation**, " +
+							"**Post Simulation**",
+						"Each frame, once per member",
+						"The instance and `deltaTime`",
+					],
+					["**Event**", "When that event of a member fires", "The instance, then the event's own"],
+					[
+						"**Property Changed**, **Attribute Changed**",
+						"When that property or attribute changes",
+						"The instance",
+					],
+				],
+			},
+			{
+				t: "note",
+				kind: "info",
+				text:
+					"**The query types the instance.** Type a class into Create Collection's query, " +
+					"`Part.KillBrick`, and the instance is a `Part`, with its events and properties to " +
+					"pick from. Otherwise it is an `Instance`.",
+			},
+			{
+				t: "note",
+				kind: "warn",
+				text:
+					"**One node per callback, per collection.** Roblox raises an error on the second. " +
+					"A RunService callback and For Each in Collection cannot yield: run a wait in a " +
+					"New Thread.",
+			},
+
 			{ t: "h", level: 2, text: "Where the list comes from" },
 			{
 				t: "p",

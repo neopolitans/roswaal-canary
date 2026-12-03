@@ -150,6 +150,7 @@ describe("the site", () => {
 			"UDim2",
 			"TweenInfo",
 			"Tween",
+			"Collection",
 		]);
 
 		const builtin = site.sections.filter((s) => s.group === GROUPS.builtin);

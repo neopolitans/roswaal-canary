@@ -18,6 +18,13 @@
  */
 
 import { CODE_FACE } from "../codeFace.js";
+import { collectionClassInto } from "../collectionLookup.js";
+import {
+	COLLECTION_CALLBACK,
+	COLLECTION_FOR_EACH,
+	COLLECTION_TYPE,
+	callbackFromPath,
+} from "../collections.js";
 import { isFieldName } from "../compiler/luau.js";
 import { isStackOverflow } from "../errorMessage.js";
 import { viewOf, viewsOf } from "../functionGraph.js";
@@ -1195,6 +1202,11 @@ class Importer {
 
 			case "localFunction":
 			case "functionStat": {
+				const callback =
+					stat.kind === "functionStat"
+						? this.collectionCallback(stat, tail, scope, graph, row)
+						: undefined;
+				if (callback) return callback;
 				const declared = this.functionStat(stat, tail, scope, graph, row);
 				if (declared) return declared;
 				if (stat.kind === "localFunction") scope.set(stat.name.name, { kind: "text" });
@@ -1413,6 +1425,11 @@ class Importer {
 		if (handled) {
 			this.asNodes += 1;
 			return { node: handled, pin: "then" };
+		}
+		const each = this.collectionForEach(call, tail, scope, graph, row);
+		if (each) {
+			this.asNodes += 1;
+			return { node: each, pin: "completed" };
 		}
 		// A function written inline as an argument has a body of its own, which
 		// a value pin cannot hold well. The whole statement stays as code.
@@ -1911,6 +1928,120 @@ class Importer {
 		this.chain(tail, id);
 		const result = (template.def.compilesTo as { result?: string }).result ?? "result";
 		return { tail: { node: id, pin: "then" }, value: { kind: "wire", node: id, pin: result } };
+	}
+
+	/**
+	 * `collection:ForEach(function(part) ... end)`: For Each in Collection,
+	 * the function's one parameter its Instance and its body the Body. The
+	 * node is named for the parameter, as a For Range is for its counter.
+	 * Undefined for a call that is not one, or whose function the node cannot
+	 * write back: a typed parameter, `...`, generics, a return type, a value
+	 * returned.
+	 */
+	private collectionForEach(
+		call: Expr,
+		tail: Tail,
+		scope: Scope,
+		graph: string | undefined,
+		row: number,
+	): string | undefined {
+		if (this.target !== "roblox" || call.kind !== "methodCall" || call.args.length !== 1)
+			return undefined;
+		if (call.method.name !== "ForEach") return undefined;
+		const literal = call.args[0];
+		if (literal.kind !== "function" || literal.attributes.length > 0) return undefined;
+		const func = literal.func;
+		if (func.varargs || func.generics.length > 0 || func.returns || returnsValues(func.body)) {
+			return undefined;
+		}
+		if (func.params.length !== 1 || this.typeText(func.params[0])) return undefined;
+		if (this.knownType(call.object, scope) !== COLLECTION_TYPE) return undefined;
+		const at = this.place(graph, row);
+		const name = func.params[0].name;
+		const id = this.node(COLLECTION_FOR_EACH, graph, at, { label: name });
+		this.feed(this.expr(call.object, scope, graph, at), { node: id, pin: "collection" });
+		this.chain(tail, id);
+		const inner = new Scope(scope);
+		const known = collectionClassInto({ nodes: this.nodes, links: this.links }, id);
+		inner.set(name, { kind: "pin", node: id, pin: "instance", ...(known ? { known } : {}) });
+		this.block(
+			func.body,
+			{ node: id, pin: "body" },
+			inner,
+			graph,
+			row + 1,
+			{ node: id, returns: [] },
+			false,
+		);
+		return id;
+	}
+
+	/**
+	 * `function collection.OnTouched(part, otherPart) ... end`, and the
+	 * `.OnPropertyChanged.Name` and `.OnAttributeChanged.Name` forms:
+	 * Collection Callback, where the name before the first dot holds what
+	 * `CollectionService:CreateCollection` gave back. The parameters are its
+	 * pins and the body its Body, as a Connect's are, and the node writes the
+	 * statement back as it was.
+	 *
+	 * Undefined for anything else, which Declare Function or a Code Block
+	 * takes: a name that is not a callback's, a function with `...`, generics,
+	 * a return type, attributes or a value returned.
+	 */
+	private collectionCallback(
+		stat: Extract<Stat, { kind: "functionStat" }>,
+		tail: Tail,
+		scope: Scope,
+		graph: string | undefined,
+		row: number,
+	): Tail | undefined {
+		if (this.target !== "roblox" || stat.method || stat.attributes.length > 0) return undefined;
+		const [owner, ...rest] = stat.path;
+		const collection: Expr = {
+			kind: "name",
+			name: owner.name,
+			start: owner.start,
+			end: owner.end,
+		};
+		if (this.knownType(collection, scope) !== COLLECTION_TYPE) return undefined;
+		const named = callbackFromPath(rest.map((part) => part.name));
+		if (!named) return undefined;
+		const func = stat.func;
+		if (func.varargs || func.generics.length > 0 || func.returns || returnsValues(func.body)) {
+			return undefined;
+		}
+		const params = func.params.map((p) => ({
+			name: p.name,
+			...(this.typeText(p) ? { type: this.typeText(p) } : {}),
+		}));
+		const at = this.place(graph, row);
+		const id = this.node(COLLECTION_CALLBACK, graph, at, {
+			config: {
+				callback: named.callback,
+				...(named.member !== undefined ? { member: named.member } : {}),
+				params,
+			},
+		});
+		this.feed(this.expr(collection, scope, graph, at), { node: id, pin: "collection" });
+		this.chain(tail, id);
+		const inner = new Scope(scope);
+		// The instance is the class the query names, where the file wrote no type.
+		const member = collectionClassInto({ nodes: this.nodes, links: this.links }, id);
+		params.forEach((p, i) => {
+			const known = i === 0 && !p.type ? member : undefined;
+			inner.set(p.name, { kind: "pin", node: id, pin: `p${i}`, ...(known ? { known } : {}) });
+		});
+		this.block(
+			func.body,
+			{ node: id, pin: "body" },
+			inner,
+			graph,
+			row + 1,
+			{ node: id, returns: [] },
+			false,
+		);
+		this.asNodes += 1;
+		return { node: id, pin: "then" };
 	}
 
 	private functionStat(

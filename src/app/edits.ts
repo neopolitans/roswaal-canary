@@ -6,6 +6,8 @@
  * components free of graph bookkeeping.
  */
 
+import { syncCallbackTypes } from "../core/collectionLookup.js";
+import { COLLECTION_CALLBACK, callbackParams } from "../core/collections.js";
 import { literalToLuau } from "../core/compiler/luau.js";
 import { pinsCompatible } from "../core/compiler/validate.js";
 import {
@@ -79,6 +81,9 @@ export function addNode(
 	if (FUNCTION_NODES.has(def.id)) node.config = { name: "newFunction", params: [], returns: [] };
 	if (def.id === "function.return") node.config = { returns: [] };
 	if (HANDLER_NODES.has(def.id)) node.config = { params: [] };
+	// A Collection Callback is always handed the instance, so it starts with it.
+	if (def.id === COLLECTION_CALLBACK)
+		node.config = { callback: "added", params: callbackParams("added", undefined) };
 
 	// An Instance node starts with no path, and stores that it has none: one
 	// with nothing stored is from before, which migrate.ts gives Modules.Combat.
@@ -477,7 +482,8 @@ export function setLiteral(
 			return { ...n, literals };
 		}),
 	};
-	return touchesLocal(script, nodeId) ? syncLocalRefs(next) : next;
+	// A query typed into Create Collection is what its callbacks' instances are.
+	return syncCallbackTypes(touchesLocal(script, nodeId) ? syncLocalRefs(next) : next);
 }
 
 /**
@@ -894,7 +900,7 @@ export function connect(
 	});
 
 	const wired = { ...script, links: [...links, { id: newId(), from, to }] };
-	return retypeReroutes(withEventParams(wired, registry, to), registry);
+	return syncCallbackTypes(retypeReroutes(withEventParams(wired, registry, to), registry));
 }
 
 /**
@@ -936,16 +942,15 @@ function withEventParams(script: NodeScript, registry: Registry, to: PinRef): No
 }
 
 export function disconnectInput(script: NodeScript, to: PinRef): NodeScript {
-	return {
+	return syncCallbackTypes({
 		...script,
 		links: script.links.filter((l) => !(l.to.node === to.node && l.to.pin === to.pin)),
-	};
+	});
 }
 
 export function removeLink(script: NodeScript, linkId: string, registry: Registry): NodeScript {
-	return retypeReroutes(
-		{ ...script, links: script.links.filter((l) => l.id !== linkId) },
-		registry,
+	return syncCallbackTypes(
+		retypeReroutes({ ...script, links: script.links.filter((l) => l.id !== linkId) }, registry),
 	);
 }
 
@@ -969,7 +974,7 @@ export function disconnectPin(
 	});
 	return links.length === script.links.length
 		? script
-		: retypeReroutes({ ...script, links }, registry);
+		: syncCallbackTypes(retypeReroutes({ ...script, links }, registry));
 }
 
 /** How many wires a pin currently carries. */

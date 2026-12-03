@@ -86,6 +86,9 @@ export const NODE_ALIASES: Readonly<Record<string, readonly string[]>> = ownTabl
 	"event.connect": ["Bind Event", "Listen"],
 	"event.on": ["Touched", "Instance Event", "When"],
 	"event.wait": ["Await Event"],
+	"collection.callback": ["On Added", "On Removed", "On Heartbeat", "Collection Event"],
+	"collection.forEach": ["ForEach"],
+	"collection.count": ["GetCount"],
 
 	"task.wait": ["Sleep"],
 	"task.spawn": ["Run Async", "New Thread"],

@@ -6,6 +6,12 @@
  * express. Custom node packs deliberately cannot reach this category.
  */
 
+import {
+	COLLECTION_CALLBACK,
+	COLLECTION_FOR_EACH,
+	callbackName,
+	callbackPins,
+} from "../collections.js";
 import { quoteString } from "../compiler/quote.js";
 import { CLASS_OPTIONS } from "../roblox.js";
 import type { NodeConfig, NodeDef, PinDef } from "../schema.js";
@@ -234,6 +240,8 @@ export function continuesEnclosingBlock(defId: string, pinId: string): boolean {
 		case "flow.forIndex":
 		case "flow.while":
 		case "flow.repeat":
+		// Its Body is a function `ForEach` is handed, and nothing in it outlives it.
+		case COLLECTION_FOR_EACH:
 			return pinId === "completed";
 		// Declare Function is the same shape as a handler: "then" carries on in
 		// the block the node sits in, and "body" opens the function's own.
@@ -264,13 +272,15 @@ export const FUNCTION_NODES: ReadonlySet<string> = new Set([
 
 /**
  * The nodes that connect a handler to a signal: Connect Event, Connect Once
- * and On Event. Each has a Body the handler runs, and binds the handler's
- * parameters for it the way a function binds its own.
+ * and On Event, and Collection Callback, which assigns one on a Collection.
+ * Each has a Body the handler runs, and binds the handler's parameters for it
+ * the way a function binds its own.
  */
 export const HANDLER_NODES: ReadonlySet<string> = new Set([
 	"event.connect",
 	"event.once",
 	"event.on",
+	COLLECTION_CALLBACK,
 ]);
 
 /**
@@ -819,6 +829,26 @@ export const FLOW_NODES: NodeDef[] = [
 			const event = config.event;
 			return typeof event === "string" && event !== "" ? event : undefined;
 		},
+	},
+	/**
+	 * `function collection.OnTouched(part, otherPart) ... end`: a callback
+	 * assigned on a Collection. Which callback is the node's configuration, as
+	 * On Event's event is, and what it is handed is held as a handler's
+	 * parameters are. See `collections.ts` for the callbacks there are.
+	 */
+	{
+		id: COLLECTION_CALLBACK,
+		title: "Collection Callback",
+		category: "Events",
+		role: "flow",
+		summary:
+			"Runs the Body for a Collection's instances: as one joins or leaves, each frame, or when its event fires or a property changes. Pick which in the Inspector.",
+		targets: ["roblox"],
+		inputs: callbackPins(undefined).inputs,
+		outputs: callbackPins(undefined).outputs,
+		compilesTo: { kind: "builtin", handler: COLLECTION_CALLBACK },
+		derivePins: (config: NodeConfig) => callbackPins(config),
+		subtitle: (config) => callbackName(config),
 	},
 ];
 

@@ -20,6 +20,7 @@
  * private. Nothing outside the compiler reaches it: `emit.ts` is the way in.
  */
 
+import { serviceResultName } from "../collections.js";
 import { commentLines, headersByNode, oneLine } from "../comments.js";
 import { docProblems, docSubject, docText } from "../docComments.js";
 import { compoundTemplate } from "../nodes/compound.js";
@@ -875,7 +876,9 @@ export class Emitter {
 				pureBuiltin(this, spec.handler, src, consumer, scope),
 			);
 			return CALLING_BUILTINS.has(spec.handler)
-				? this.bindForReaders(src, pinId, expr, scope, { fallback: "result" })
+				? this.bindForReaders(src, pinId, expr, scope, {
+						fallback: serviceResultName(src.node.config),
+					})
 				: expr;
 		}
 

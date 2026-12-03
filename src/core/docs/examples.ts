@@ -179,6 +179,41 @@ function printAfter(g: G, from: string, pin: string, text: string, row = 0): str
 	return p;
 }
 
+/** Create Collection: the Service Function set to it, its result named. */
+function createCollection(g: G, name: string, query: string, place: Place = {}): string {
+	return g.node("roblox.serviceCall", {
+		config: { service: "CollectionService", method: "CreateCollection", resultName: name },
+		literals: { a0: str(query) },
+		...place,
+	});
+}
+
+/**
+ * Every Part tagged KillBrick, and what runs when one is touched. One scene
+ * for Collection Callback's own page and for the guide's.
+ */
+function collectionScene(g: G): NodeScript {
+	const begin = g.node("script.begin", { column: 0 });
+	const create = createCollection(g, "killBricks", "Part.KillBrick", { column: 1 });
+	const touched = g.node("collection.callback", {
+		column: 2,
+		config: {
+			callback: "event",
+			member: "Touched",
+			params: [
+				{ name: "instance", type: "Part" },
+				{ name: "otherPart", type: "BasePart" },
+			],
+		},
+	});
+	g.link(begin, "then", create, "in")
+		.link(create, "then", touched, "in")
+		.link(create, "result", touched, "collection");
+	const p = g.node("debug.print", { column: 3 });
+	g.link(touched, "body", p, "in").link(touched, "p1", p, "value");
+	return g.out();
+}
+
 // ---------------------------------------------------------------------------
 
 export const CURATED: Record<string, () => NodeScript> = ownTable({
@@ -428,6 +463,27 @@ export const CURATED: Record<string, () => NodeScript> = ownTable({
 		g.link(begin, "then", on, "in").link(players, "service", on, "instance");
 		const p = g.node("debug.print");
 		g.link(on, "body", p, "in").link(on, "p0", p, "value");
+		return g.out();
+	},
+
+	/**
+	 * A kill brick's worth: the collection is made, named by Result name, and
+	 * one callback assigned on it. The instance is a Part because the query
+	 * says so.
+	 */
+	"collection.callback": () => collectionScene(new G()),
+
+	/** The collection's members, visited once each. */
+	"collection.forEach": () => {
+		const g = new G();
+		const begin = g.node("script.begin");
+		const create = createCollection(g, "doors", "Model.Door");
+		const each = g.node("collection.forEach");
+		g.link(begin, "then", create, "in")
+			.link(create, "then", each, "in")
+			.link(create, "result", each, "collection");
+		const p = g.node("debug.print");
+		g.link(each, "body", p, "in").link(each, "instance", p, "value");
 		return g.out();
 	},
 
@@ -1235,6 +1291,9 @@ export const GUIDE_SCENES: Record<string, () => NodeScript> = {
 		printAfter(g, branch, "false", "On the client", 1);
 		return g.out();
 	},
+
+	/** A collection and one callback on it, for the services guide. */
+	collection: () => collectionScene(new G({}, TIGHT)),
 
 	growPins: () => {
 		const g = new G({}, TIGHT);

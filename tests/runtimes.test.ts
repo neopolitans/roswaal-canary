@@ -159,9 +159,13 @@ describe("what a Lune graph is offered", () => {
 		const offered = engine.filter((def) => lune.has(def.id));
 		const held = engine.filter((def) => !lune.has(def.id));
 		expect(offered.length).toBeGreaterThan(held.length);
-		// The ones held back are exactly the two families Lune has no
+		// The ones held back are exactly the families Lune has no
 		// implementation of, rather than an arbitrary remainder.
-		expect([...new Set(held.map((def) => def.subcategory))].sort()).toEqual(["Tween", "TweenInfo"]);
+		expect([...new Set(held.map((def) => def.subcategory))].sort()).toEqual([
+			"Collection",
+			"Tween",
+			"TweenInfo",
+		]);
 	});
 
 	it("keeps the language in it", () => {

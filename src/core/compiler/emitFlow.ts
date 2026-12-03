@@ -5,6 +5,15 @@
  * Functions of the `Emitter` they write through; see `emitter.ts`.
  */
 
+import {
+	COLLECTION_CALLBACK,
+	COLLECTION_FOR_EACH,
+	callbackMemberOf,
+	callbackName,
+	callbackParamsOf,
+	callbackRuleOf,
+	serviceResultName,
+} from "../collections.js";
 import { LUAU_PRIMITIVES } from "../luneTypes.js";
 import { compoundOf } from "../nodes/compound.js";
 import {
@@ -424,7 +433,7 @@ function luneStep(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined
 function serviceStep(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined {
 	const type = e.pin(r, "result", "out").type ?? "any";
 	return writeCall(e, r, serviceCall(e, r, scope), "result", scope, {
-		fallback: "result",
+		fallback: serviceResultName(r.node.config),
 		typed: isRobloxTypeName(type),
 	});
 }
@@ -1014,6 +1023,92 @@ function connectHandler(
 }
 
 /**
+ * The Collection a node works on, as a name Luau can write after `function`
+ * or before a colon.
+ *
+ * A local or a variable is one already. Anything else, a Create Collection
+ * wired straight in as a value, is given a local first: `function
+ * (expr).OnAdded()` is not Luau, and a collection made twice is two.
+ */
+function collectionName(e: Emitter, r: ResolvedNode, scope: Scope): string {
+	const id = r.node.id;
+	const resolved = e.resolveInput(r, e.pin(r, "collection", "in"), scope);
+	if (resolved.split(".").every(isFieldName)) return resolved;
+	const ident = e.declareName("collection", "collection", id);
+	e.push(`local ${ident} = ${resolved}`, id);
+	return ident;
+}
+
+/**
+ * Collection Callback: `function collection.OnTouched(part, otherPart)`.
+ *
+ * A function statement on the collection, which is how Roblox has a callback
+ * assigned, and the Body is the function's own. The name is the callback's:
+ * see `collections.ts`.
+ */
+function collectionCallback(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined {
+	const id = r.node.id;
+	const next = e.index.execTarget(id, "then");
+	if (!e.index.sourceOf(id, "collection")) {
+		e.error("Collection Callback needs a Collection. Wire one in from Create Collection.", id);
+		return next;
+	}
+	const rule = callbackRuleOf(r.node.config);
+	const member = callbackMemberOf(r.node.config);
+	const name = callbackName(r.node.config);
+	// "an event", "a property", "an attribute".
+	const what = `${rule.names === "property" ? "a" : "an"} ${rule.names}`;
+	if (name === undefined) {
+		e.error(
+			`Collection Callback needs ${what} before it can be written. ` +
+				(rule.names === "attribute" ? "Name one in the Inspector." : "Pick one in the Inspector."),
+			id,
+		);
+		return next;
+	}
+	// `OnTouched` is one name, so an event's has only to continue one. A
+	// property's or an attribute's follows a dot.
+	if (rule.names && !(rule.names === "event" ? isIdentifier(`On${member}`) : isFieldName(member))) {
+		e.error(notAName(member, what), id);
+		return next;
+	}
+	const collection = collectionName(e, r, scope);
+
+	const body = new Scope(scope, "function");
+	e.names.push();
+	const { params } = luauSignature(e, { params: callbackParamsOf(r.node.config) }, id, body);
+	// A blank line either side, as a declared function gets.
+	e.blank();
+	e.push(`function ${collection}.${name}(${params})`, id);
+	e.indent++;
+	e.walk(e.index.execTarget(id, "body"), body);
+	e.indent--;
+	e.names.pop();
+	e.push("end", id);
+	e.blank();
+	e.terminated = false;
+	return next;
+}
+
+/** For Each in Collection: `collection:ForEach(function(instance) ... end)`. */
+function collectionForEach(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined {
+	const id = r.node.id;
+	const collection = parenPrefix(e.resolveInput(r, e.pin(r, "collection", "in"), scope));
+	const body = new Scope(scope, "function");
+	e.names.push();
+	const instance = e.declareName(r.node.label || "instance", "instance", id);
+	body.bindings.set(`${id}/instance`, instance);
+	e.push(`${collection}:ForEach(function(${instance})`, id);
+	e.indent++;
+	e.walk(e.index.execTarget(id, "body"), body);
+	e.indent--;
+	e.names.pop();
+	e.push("end)", id);
+	e.terminated = false;
+	return e.index.execTarget(id, "completed");
+}
+
+/**
  * New Thread: `task.spawn(function() ... end)`, or `task.defer`, or
  * `task.delay(seconds, function() ... end)`. The Body is the function, so its
  * locals are its own, as a handler's are; the thread is a local only when
@@ -1080,6 +1175,8 @@ const FLOW_HANDLERS = new Map<string, FlowHandler>([
 	["event.once", connectHandler],
 	["task.thread", newThread],
 	["event.on", connectHandler],
+	[COLLECTION_CALLBACK, collectionCallback],
+	[COLLECTION_FOR_EACH, collectionForEach],
 ]);
 
 /** Writes a builtin node on the execution chain and returns the next node, if any. */

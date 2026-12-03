@@ -81,6 +81,8 @@ const SUBCATEGORY_COLORS: Record<string, string> = ownTable({
 	// describing a value, so it sits apart from the rest.
 	TweenInfo: "#7a5a9b",
 	Tween: "#6a4f9b",
+	// A group of instances: an Instance's blue, darkened as the rest are.
+	Collection: "#2f6f9f",
 });
 
 /**
@@ -152,6 +154,9 @@ const TYPE_COLORS: Record<string, string> = ownTable({
 	// because they are always used together, and not identical.
 	TweenInfo: "#a07fd0",
 	Tween: "#8a63c4",
+	// Beside Instance's blue and not it: a Collection holds instances, and
+	// wiring one where an instance is wanted is a mistake worth seeing.
+	Collection: "#5f86d8",
 	RBXScriptSignal: "#c4453f",
 	RBXScriptConnection: "#9c5a55",
 });

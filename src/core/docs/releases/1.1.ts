@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.226",
+		date: "2026-12-03",
+		headline: "Collections.",
+		added: [
+			"A Collection Callback node for Roblox's Collections: Added, Removed, the five RunService steps, any event, a property changing or an attribute changing, on every instance a collection's query matches. It writes function collection.OnTouched(…) and the rest, typed from the query's class.",
+			"Collection nodes under Engine Types: Count, For Each, Enabled, Query, Root, Set Enabled and Destroy.",
+			"Warnings for a callback assigned twice on one collection, a wait inside a RunService callback or For Each, and an event or property the query's class does not have.",
+			"Luau with collection callbacks imports as these nodes. The Services page explains Collections, with an example graph.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.225",
 		date: "2026-12-03",
 		headline: "Neon glows again with the camera still.",

@@ -12,6 +12,17 @@
  */
 
 import { type ComponentType, type ReactNode, useMemo, useState } from "react";
+import { collectionClassInto, expectedCallbackParams } from "../core/collectionLookup.js";
+import {
+	type CallbackKind,
+	COLLECTION_CALLBACK,
+	COLLECTION_CALLBACKS,
+	callbackMemberOf,
+	callbackName,
+	callbackParams,
+	callbackRule,
+	callbackRuleOf,
+} from "../core/collections.js";
 import { bindsParameters } from "../core/functionBody.js";
 import { hoistedFunctions, visibleFrom } from "../core/functionGraph.js";
 import { checkLuau } from "../core/luau/check.js";
@@ -50,6 +61,7 @@ import {
 	instanceClassInto,
 	signalEventOf,
 } from "../core/robloxEvents.js";
+import { propertiesOf } from "../core/robloxProperties.js";
 import {
 	ENGINE_TYPES,
 	type GraphNode,
@@ -142,6 +154,7 @@ const INSPECTOR_SECTIONS: readonly SectionRule[] = [
 	{ applies: ids("module.exports"), Section: ExportList },
 	{ applies: ids("value.member"), Section: MemberEditor },
 	{ applies: ids("event.on"), Section: EventPicker },
+	{ applies: ids(COLLECTION_CALLBACK), Section: CollectionCallbackPicker },
 	{ applies: (def) => HANDLER_NODES.has(def.id), Section: HandlerParams },
 	{ applies: ids("string.concat"), Section: ConcatStyle },
 	{ applies: ids("task.thread"), Section: ThreadWhenPicker },
@@ -234,7 +247,7 @@ function ExportList({ node }: SectionProps) {
 }
 
 /** An event's parameters as a signature: `(otherPart: BasePart)`. */
-function eventSignature(event: InstanceEvent): string {
+function eventSignature(event: Pick<InstanceEvent, "params">): string {
 	return `(${event.params.map((p) => `${p.name}: ${p.type}`).join(", ")})`;
 }
 
@@ -298,8 +311,106 @@ function EventPicker({ node }: { node: GraphNode }) {
 }
 
 /**
+ * Which callback a Collection Callback assigns: Added, Removed, a RunService
+ * step, or one named for an event, a property or an attribute. The events and
+ * properties offered are those of the class the collection's query names,
+ * when the query is typed into Create Collection, and every instance's
+ * otherwise. Picking brings what the callback is handed.
+ */
+function CollectionCallbackPicker({ node }: SectionProps) {
+	const editor = useEditor();
+	const [picking, setPicking] = useState(false);
+	const typing = useEditBurst();
+	const rule = callbackRuleOf(node.config);
+	const member = callbackMemberOf(node.config);
+
+	const className = useMemo(
+		() => (editor.script ? collectionClassInto(editor.script, node.id) : undefined),
+		[editor.script, node.id],
+	);
+	const events = useMemo(() => eventsOf(className ?? "Instance"), [className]);
+	const properties = useMemo(() => propertiesOf(className ?? "Instance"), [className]);
+	const listed = rule.names === "event" ? events : properties;
+
+	// The callback, its name and what it is handed in one edit, so the pins
+	// never show the parameters of the callback picked before.
+	const choose = (kind: CallbackKind, name: string) => {
+		const event =
+			callbackRule(kind).names === "event" ? events.find((e) => e.name === name) : undefined;
+		store.edit((s) =>
+			setConfig(s, node.id, {
+				callback: kind,
+				member: name === "" ? undefined : name,
+				params: callbackParams(kind, className, event?.params ?? []),
+			}),
+		);
+	};
+	const from = className
+		? `A ${className}'s, from the collection's query.`
+		: "Every instance's. Type a class into Create Collection's query for its own.";
+
+	return (
+		<>
+			<Field label="Callback" hint={rule.summary}>
+				<select
+					className="tb"
+					value={rule.kind}
+					onChange={(e) => choose(e.target.value as CallbackKind, "")}
+				>
+					{COLLECTION_CALLBACKS.map((each) => (
+						<option key={each.kind} value={each.kind}>
+							{each.label}
+						</option>
+					))}
+				</select>
+			</Field>
+			{(rule.names === "event" || rule.names === "property") && (
+				<Field label={rule.names === "event" ? "Event" : "Property"} hint={from}>
+					<button className="tb type-picker" onClick={() => setPicking(true)}>
+						<span className="preview">{member || "choose"}</span>
+						<Icon name="chevron" size={12} />
+					</button>
+				</Field>
+			)}
+			{rule.names === "attribute" && (
+				<Field label="Attribute" hint="The attribute's name, as Set Attribute writes it.">
+					<input
+						className="tb"
+						value={configText(node, "member") ?? ""}
+						placeholder="name"
+						onChange={(e) => typing.edit((s) => setConfig(s, node.id, { member: e.target.value }))}
+						{...typing.field}
+					/>
+				</Field>
+			)}
+			{picking && (rule.names === "event" || rule.names === "property") && (
+				<ValuePicker
+					what={rule.names}
+					options={listed.map((each) => each.name)}
+					value={member}
+					detailOf={(name) => {
+						const found = listed.find((each) => each.name === name);
+						if (!found) return "";
+						if (found.deprecated)
+							return `Deprecated.${found.deprecatedNote ? ` ${found.deprecatedNote}` : ""}`;
+						return "params" in found ? eventSignature(found) : found.type;
+					}}
+					deprecatedOf={(name) => listed.find((each) => each.name === name)?.deprecated === true}
+					onPick={(name) => {
+						choose(rule.kind, name);
+						setPicking(false);
+					}}
+					onClose={() => setPicking(false)}
+				/>
+			)}
+		</>
+	);
+}
+
+/**
  * What a handler is handed. When the engine knows the event, a button puts its
  * parameters back: after an edit, or for a Connect wired before its class was.
+ * A Collection Callback's are its callback's, the instance typed by the query.
  */
 function HandlerParams({ node }: SectionProps) {
 	const editor = useEditor();
@@ -307,6 +418,18 @@ function HandlerParams({ node }: SectionProps) {
 		const registry = store.getRegistry();
 		if (!editor.script || !registry) return undefined;
 		const lookup = { script: editor.script, registry };
+		if (node.def === COLLECTION_CALLBACK) {
+			const name = callbackName(node.config);
+			return name === undefined
+				? undefined
+				: {
+						name,
+						params: expectedCallbackParams(lookup, node).map((p) => ({
+							name: p.name,
+							type: p.type ?? "any",
+						})),
+					};
+		}
 		return node.def === "event.on"
 			? eventOf(
 					instanceClassInto(lookup, node.id, "instance") ?? "Instance",

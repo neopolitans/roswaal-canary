@@ -119,6 +119,8 @@ const BY_SUBCATEGORY: Record<string, GlyphName> = ownTable({
 	UDim2: "udim",
 	TweenInfo: "tween",
 	Tween: "tween",
+	// A Collection is the instances a query finds, by tag as often as not.
+	Collection: "tags",
 });
 
 /**

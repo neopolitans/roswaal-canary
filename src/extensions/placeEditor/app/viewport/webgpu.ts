@@ -642,12 +642,14 @@ const LIT_SOFT_CASCADE = 1 << 26;
 /** And Sun through thin parts is on: the soft cascade's leak (SOFT_LEAK), in its pipelines alone. */
 const LIT_SOFT_LEAK = 1 << 25;
 /**
- * Simpler sun shadows (a switch, off at every level): four taps at a
+ * Simpler sun shadows (a switch, on at every level from canary.229): four taps at a
  * shadow's soft edge, not eight, and past the cascades one a corner of the
  * sun's whole-place map, not four. Sun shadows were the largest step left at
  * an iPad's Native, about 4 ms with Sun shadows off (3 Dec 2026's profiles),
  * most of it each pixel's lookups rather than drawing the maps; in the
  * pipelines built for it alone, so the eight-tap code is left out of them.
+ * Measured on the A12X (canary.227 A/Bs): 0.2 to 0.32 ms, the edges no
+ * different to the developer's eye; so on by default.
  */
 const LIT_SUN_SIMPLE = 1 << 24;
 

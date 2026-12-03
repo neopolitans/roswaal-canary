@@ -926,7 +926,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
-	 * Simpler sun shadows (a switch, 1.1.0-canary.222): the pipelines built
+	 * Simpler sun shadows (a switch, 1.1.0-canary.222, on by default from .229): the pipelines built
 	 * for it, four taps at a shadow's edge and one a corner past the
 	 * cascades, draw a place with no GPU error.
 	 */

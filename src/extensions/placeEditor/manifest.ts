@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.9",
+	version: "0.113.10",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.10",
+			roswaal: "1.1.0-canary.229",
+			date: "2026-12-03",
+			text: "Simpler sun shadows (simpleSunShadows, LIT_SUN_SIMPLE) is on at every level: 0.2 to 0.32 ms of the A12X's GPU at Native in canary.227's A/Bs, its edges no different to the developer's eye.",
+		},
 		{
 			version: "0.113.9",
 			roswaal: "1.1.0-canary.225",

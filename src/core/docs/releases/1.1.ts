@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.229",
+		date: "2026-12-03",
+		headline: "Simpler sun shadows by default.",
+		changed: [
+			"Simpler sun shadows is on at every level: a little less GPU time on every device, with shadows that look the same. It can still be turned off in the Rendering panel's Shadows group.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.228",
 		date: "2026-12-03",
 		headline: "Collection queries are checked, and each callback has its own node.",

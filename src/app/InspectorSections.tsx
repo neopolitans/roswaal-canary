@@ -12,7 +12,7 @@
  */
 
 import { type ComponentType, type ReactNode, useMemo, useState } from "react";
-import { collectionClassInto, expectedCallbackParams } from "../core/collectionLookup.js";
+import { collectionQueryInto, expectedCallbackParams } from "../core/collectionLookup.js";
 import {
 	type CallbackKind,
 	COLLECTION_CALLBACK,
@@ -324,13 +324,30 @@ function CollectionCallbackPicker({ node }: SectionProps) {
 	const rule = callbackRuleOf(node.config);
 	const member = callbackMemberOf(node.config);
 
-	const className = useMemo(
-		() => (editor.script ? collectionClassInto(editor.script, node.id) : undefined),
+	// What the collection's query matches, as the palette and the compiler
+	// read it: every class it names, so a query of several lists what any of
+	// them has.
+	const matched = useMemo(
+		() => (editor.script ? collectionQueryInto(editor.script, node.id) : undefined),
 		[editor.script, node.id],
 	);
-	const events = useMemo(() => eventsOf(className ?? "Instance"), [className]);
-	const properties = useMemo(() => propertiesOf(className ?? "Instance"), [className]);
+	const className = matched?.className;
+	const events = useMemo(
+		() => (matched ? matched.events.map((e) => e.member) : eventsOf("Instance")),
+		[matched],
+	);
+	const properties = useMemo(
+		() => (matched ? matched.properties.map((p) => p.member) : propertiesOf("Instance")),
+		[matched],
+	);
 	const listed = rule.names === "event" ? events : properties;
+	/** `Part only. `, for a member only some of the query's classes have. */
+	const onlySome = (name: string) => {
+		const found = (rule.names === "event" ? matched?.events : matched?.properties)?.find(
+			(each) => each.name === name,
+		);
+		return found && !found.shared ? `${found.classes.join(", ")} only. ` : "";
+	};
 
 	// The callback, its name and what it is handed in one edit, so the pins
 	// never show the parameters of the callback picked before.
@@ -345,8 +362,8 @@ function CollectionCallbackPicker({ node }: SectionProps) {
 			}),
 		);
 	};
-	const from = className
-		? `A ${className}'s, from the collection's query.`
+	const from = matched?.everyClassKnown
+		? `What the collection's query matches: ${matched.classes.join(", ")}.`
 		: "Every instance's. Type a class into Create Collection's query for its own.";
 
 	return (
@@ -393,7 +410,7 @@ function CollectionCallbackPicker({ node }: SectionProps) {
 						if (!found) return "";
 						if (found.deprecated)
 							return `Deprecated.${found.deprecatedNote ? ` ${found.deprecatedNote}` : ""}`;
-						return "params" in found ? eventSignature(found) : found.type;
+						return onlySome(name) + ("params" in found ? eventSignature(found) : found.type);
 					}}
 					deprecatedOf={(name) => listed.find((each) => each.name === name)?.deprecated === true}
 					onPick={(name) => {

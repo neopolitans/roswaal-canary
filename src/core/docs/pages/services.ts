@@ -163,6 +163,16 @@ export function servicesPage({ registry }: PageContext): DocPage {
 					"a property or an attribute.",
 			),
 			{
+				t: "p",
+				text:
+					"**Drag a wire off the Collection and drop it on empty canvas.** The menu opens on " +
+					"a callback for everything the query matches, each a Collection Callback already " +
+					"set: `On Touched` and `On Color Changed` for a collection of parts, beside " +
+					"`On Added`, `On Removed` and the RunService steps. Type a property's name to find " +
+					"the ones not listed. A query of several classes, `Model.Enemy, Part`, lists what " +
+					"both have first and marks the rest with the class that has it.",
+			},
+			{
 				t: "graph",
 				script: GUIDE_SCENES.collection(),
 				caption: "Every Part tagged KillBrick, and what runs when one is touched.",
@@ -206,6 +216,14 @@ export function servicesPage({ registry }: PageContext): DocPage {
 					"**The query types the instance.** Type a class into Create Collection's query, " +
 					"`Part.KillBrick`, and the instance is a `Part`, with its events and properties to " +
 					"pick from. Otherwise it is an `Instance`.",
+			},
+			{
+				t: "note",
+				kind: "warn",
+				text:
+					"**A typed query is checked.** A class or property Roblox has not got, an unclosed " +
+					"bracket, or a pseudo-class other than `:not`, `:has` and `:in-radius` is a " +
+					"warning on Create Collection. A query wired in is not checked.",
 			},
 			{
 				t: "note",

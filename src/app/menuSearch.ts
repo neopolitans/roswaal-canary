@@ -13,6 +13,9 @@
 
 import { aliasScore } from "../core/aliases.js";
 import { categoryLabel } from "../core/categories.js";
+import { callbackPresets, presetHeading } from "../core/collectionPresets.js";
+import { analyseQuery } from "../core/collectionQuery.js";
+import { COLLECTION_CALLBACK } from "../core/collections.js";
 import { bindsParameters } from "../core/functionBody.js";
 import {
 	type GraphId,
@@ -61,6 +64,13 @@ export interface WireFrom {
 	 * can do.
 	 */
 	service?: string;
+	/**
+	 * The query of the Collection the wire carries, when it carries one whose
+	 * query is typed into its Create Collection. Set by the canvas, as
+	 * `service` is. The menu opens on the callbacks for what that query
+	 * matches: On Touched for a collection of parts.
+	 */
+	collectionQuery?: string;
 	/**
 	 * The input this wire was picked up from, when it was: a node picked for it
 	 * goes in between, fed by the wire and feeding this. See `insertIntoWire`.
@@ -411,6 +421,53 @@ function serviceEventItems(registry: Registry, dragged: string | undefined): Men
 }
 
 /**
+ * Collection Callback, one row per callback: **On Added**, **On Touched**.
+ *
+ * Off a Collection whose query is known (`WireFrom.collectionQuery`), the
+ * callbacks for what the query matches, under a heading that says what that
+ * is: every event of its classes, their properties, and the ones any
+ * collection has. Anywhere else, only those last: Added, Removed and the
+ * RunService steps, among the events. See `collectionPresets.ts`.
+ *
+ * Each places the one node, already set, with the pins it will have.
+ */
+export function collectionItems(
+	registry: Registry,
+	target: "roblox" | "lune",
+	from?: WireFrom,
+): MenuItem[] {
+	const def = registry.get(COLLECTION_CALLBACK);
+	if (!def || target !== "roblox") return [];
+	const query = from?.side === "out" ? from.collectionQuery : undefined;
+	const analysis = query === undefined ? undefined : analyseQuery(query);
+	const category = analysis ? presetHeading(analysis) : def.category;
+	return callbackPresets(analysis).map((preset): MenuItem => {
+		const pins = resolveNodePins(def, preset.config);
+		return {
+			runtime: classify(def),
+			key: `collection:${preset.key}`,
+			title: preset.title,
+			category,
+			summary: preset.summary,
+			color: nodeColor(def),
+			pure: false,
+			def,
+			config: preset.config,
+			pins: { inputs: pins.inputs, outputs: pins.outputs },
+			...(preset.deep ? { deep: true } : {}),
+			...(preset.deprecated ? { deprecated: true as const } : {}),
+			...(preset.deprecatedNote ? { deprecatedNote: preset.deprecatedNote } : {}),
+		};
+	});
+}
+
+/** The heading the callbacks of a dragged Collection are under, to put it first. */
+export function draggedCollectionHeading(from: WireFrom | undefined): string | undefined {
+	const query = from?.side === "out" ? from.collectionQuery : undefined;
+	return query === undefined ? undefined : presetHeading(analyseQuery(query));
+}
+
+/**
  * Lune's standard library, one row per function.
  *
  * The point of there being two nodes rather than sixty-one: the palette still
@@ -578,6 +635,8 @@ export interface MenuSources {
 	names: readonly MenuItem[];
 	draggedService: readonly MenuItem[];
 	draggedMembers: readonly MenuItem[];
+	/** The ready-made Collection Callbacks. See `collectionItems`. */
+	callbacks?: readonly MenuItem[];
 }
 
 /**
@@ -595,8 +654,22 @@ export function searchMenu(
 	// a Get Local declares an `any` output, so the library's own narrowing let
 	// a boolean member through to an Instance pin.
 	const items = from ? sources.items.filter((item) => fitFor(item, from) > 0) : sources.items;
+	const fitting = sources.callbacks ?? [];
+	const callbacks = from ? fitting.filter((item) => fitFor(item, from) > 0) : fitting;
 	const q = query.trim().toLowerCase();
-	if (!q) return [...draggedMembers, ...draggedService, ...items.filter((item) => !item.deep)];
+	if (!q) {
+		// A dragged Collection's own callbacks are the answer to the drag, so
+		// they lead. The ones any collection has follow the nodes they are
+		// instances of.
+		const browsed = callbacks.filter((item) => !item.deep);
+		const library = items.filter((item) => !item.deep);
+		const lead = draggedCollectionHeading(from) !== undefined;
+		return [
+			...draggedMembers,
+			...draggedService,
+			...(lead ? [...browsed, ...library] : [...library, ...browsed]),
+		];
+	}
 
 	const side = from ? (from.side === "out" ? "in" : "out") : null;
 	const reach = (item: MenuItem) => {
@@ -613,6 +686,7 @@ export function searchMenu(
 	const searchable = [
 		...draggedMembers,
 		...draggedService,
+		...callbacks,
 		...items,
 		...services.filter((item) => !dragged.has(item.key) && reach(item)),
 		...lune.filter(reach),

@@ -22,7 +22,9 @@ import { acceptsSuggestion } from "./keys.js";
 import { MenuSurface } from "./Menu.jsx";
 import {
 	buildPresets,
+	collectionItems,
 	deprecatedTitle,
+	draggedCollectionHeading,
 	draggedServiceItems,
 	flattenGroups,
 	groupMenu,
@@ -162,6 +164,10 @@ export function NodeMenu({
 	const lune = useMemo(() => luneItems(registry, target), [registry, target]);
 	const names = useMemo(() => namedItems(registry, target), [registry, target]);
 	const draggedService = useMemo(() => draggedServiceItems(services, from), [services, from]);
+	const callbacks = useMemo(
+		() => collectionItems(registry, target, from),
+		[registry, target, from],
+	);
 
 	const draggedMembers = useMemo(() => {
 		// Only a wire dragged out of a value has members to offer.
@@ -182,13 +188,25 @@ export function NodeMenu({
 	const pick = (item: MenuItem) => onPick(item.def, item.config, item.literals, item.member);
 
 	const matches = useMemo(
-		() => searchMenu(query, { items, services, lune, names, draggedService, draggedMembers }, from),
-		[query, items, services, lune, names, draggedService, draggedMembers, from],
+		() =>
+			searchMenu(
+				query,
+				{ items, services, lune, names, draggedService, draggedMembers, callbacks },
+				from,
+			),
+		[query, items, services, lune, names, draggedService, draggedMembers, callbacks, from],
 	);
 
 	const grouped = useMemo(
-		() => groupMenu(matches, { registry, searching: query.trim() !== "", service: from?.service }),
-		[matches, query, registry, from?.service],
+		() =>
+			groupMenu(matches, {
+				registry,
+				searching: query.trim() !== "",
+				// What the wire was dragged off leads: a service's methods, or a
+				// Collection's callbacks.
+				service: from?.service ?? draggedCollectionHeading(from),
+			}),
+		[matches, query, registry, from],
 	);
 
 	// Flat order, so arrow keys move through the list the eye reads.

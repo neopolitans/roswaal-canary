@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.228",
+		date: "2026-12-03",
+		headline: "Collection queries are checked, and each callback has its own node.",
+		added: [
+			"Create Collection's query is checked as you type it: a bracket left open, a class or property Roblox does not have, or a filter it does not know is warned about on the node.",
+			"Dragging a wire off a Collection offers a node for each callback its query's classes have, such as On Touched, On Color Changed, On Added and On Heartbeat, wired and typed. Events only some of a union's classes have are marked.",
+		],
+		changed: [
+			"A Collection Callback's instance in a union such as Part, MeshPart is typed as the classes' nearest common ancestor.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.227",
 		date: "2026-12-03",
 		headline: "Quick Connect.",

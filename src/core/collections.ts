@@ -25,7 +25,6 @@
  */
 
 import { pinTypeOf } from "./nodes/variables.js";
-import { ENGINE } from "./robloxEngine.js";
 import type { NodeConfig, PinDef } from "./schema.js";
 
 /** The node ids, named because the emitter, the checks and the editor test for them. */
@@ -295,49 +294,4 @@ export function callbackPins(config: NodeConfig | undefined): {
 			),
 		],
 	};
-}
-
-/**
- * The class a query's members are, or undefined when it names none.
- *
- * The matched instance is the last selector of a chain, so `Folder > Part`
- * gives `Part`, and its class comes first in that selector: `Part.KillBrick`,
- * `BasePart#Name[Anchored = true]`. A query of several selectors separated by
- * commas names a class only when they all name the same one. A name the
- * catalogue has no class for is not one.
- */
-export function queryClass(query: string): string | undefined {
-	let found: string | undefined;
-	for (const selector of splitOutside(query, ",")) {
-		const chain = splitOutside(selector.replaceAll(">>", ">"), ">");
-		const last = chain[chain.length - 1].trim();
-		const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(last)?.[0];
-		if (name === undefined || !Object.hasOwn(ENGINE.classes, name)) return undefined;
-		if (found !== undefined && found !== name) return undefined;
-		found = name;
-	}
-	return found;
-}
-
-/** A query cut at a separator, where it is not inside brackets or a string. */
-function splitOutside(text: string, separator: string): string[] {
-	const parts: string[] = [];
-	let depth = 0;
-	let quote = "";
-	let from = 0;
-	for (let i = 0; i < text.length; i++) {
-		const ch = text[i];
-		if (quote !== "") {
-			if (ch === "\\") i++;
-			else if (ch === quote) quote = "";
-		} else if (ch === '"' || ch === "'") quote = ch;
-		else if (ch === "(" || ch === "[") depth++;
-		else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
-		else if (ch === separator && depth === 0) {
-			parts.push(text.slice(from, i));
-			from = i + 1;
-		}
-	}
-	parts.push(text.slice(from));
-	return parts;
 }

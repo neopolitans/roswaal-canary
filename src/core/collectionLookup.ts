@@ -8,6 +8,7 @@
  */
 
 import { argPinId } from "./callNodes.js";
+import { analyseQuery, type QueryAnalysis } from "./collectionQuery.js";
 import {
 	type CallbackParam,
 	COLLECTION_CALLBACK,
@@ -17,7 +18,6 @@ import {
 	callbackParams,
 	callbackParamsOf,
 	callbackRuleOf,
-	queryClass,
 } from "./collections.js";
 import type { MemberLookup } from "./members.js";
 import { localRefOf, variableRefOf } from "./nodes/variables.js";
@@ -62,21 +62,39 @@ export function collectionOrigin(
 	nodeId: string,
 	pinId = "collection",
 ): CollectionOrigin {
-	let at = { node: nodeId, pin: pinId };
+	const link = script.links.find((l) => l.to.node === nodeId && l.to.pin === pinId);
+	return link ? collectionOriginFrom(script, link.from) : {};
+}
+
+/**
+ * The same, for the Collection an output gives: the pin a wire is dragged
+ * off, before it lands anywhere.
+ */
+export function collectionOriginFrom(
+	script: Graph,
+	source: { node: string; pin: string },
+): CollectionOrigin {
+	let out = source;
 	// Bounded: a knot wired into itself is a graph error, not a reason to hang.
 	for (let hops = 0; hops < 64; hops++) {
-		const link = script.links.find((l) => l.to.node === at.node && l.to.pin === at.pin);
-		const from = link && script.nodes.find((n) => n.id === link.from.node);
-		if (!link || !from) return {};
+		const from = script.nodes.find((n) => n.id === out.node);
+		if (!from) return {};
+		const into = (node: string, pin: string) =>
+			script.links.find((l) => l.to.node === node && l.to.pin === pin)?.from;
+		let next: { node: string; pin: string } | undefined;
 		if (from.def === "flow.reroute") {
-			at = { node: from.id, pin: "in" };
+			next = into(from.id, "in");
+			if (!next) return {};
+			out = next;
 			continue;
 		}
 		if (from.def === "local.get") {
 			const declared = localRefOf(from.config).local;
 			const declare = script.nodes.find((n) => n.id === declared && n.def === "local.declare");
 			if (!declare || localIsSet(script, declare.id)) return {};
-			at = { node: declare.id, pin: "value" };
+			next = into(declare.id, "value");
+			if (!next) return {};
+			out = next;
 			continue;
 		}
 		if (from.def === "variable.get") {
@@ -87,11 +105,13 @@ export function collectionOrigin(
 					variableRefOf(n.config).variable === variable,
 			);
 			if (writers.length !== 1 || writers[0].def !== "variable.init") return {};
-			at = { node: writers[0].id, pin: "value" };
+			next = into(writers[0].id, "value");
+			if (!next) return {};
+			out = next;
 			continue;
 		}
 		if (createsCollection(from)) return { key: `node:${from.id}`, create: from };
-		return { key: `pin:${from.id}/${link.from.pin}` };
+		return { key: `pin:${from.id}/${out.pin}` };
 	}
 	return {};
 }
@@ -122,6 +142,34 @@ export function typedQuery(script: Graph, create: GraphNode): string | undefined
 }
 
 /**
+ * The query of the Collection an output gives, when the wires lead back to a
+ * Create Collection with its query typed in. What a wire dragged off that
+ * output carries, for the palette.
+ */
+export function collectionQueryFrom(
+	script: Graph,
+	source: { node: string; pin: string },
+): string | undefined {
+	const create = collectionOriginFrom(script, source).create;
+	return create && typedQuery(script, create);
+}
+
+/**
+ * What the query of the Collection wired into a pin says: the classes it
+ * holds, their events and properties, and what is wrong with it. Undefined
+ * when the query is not typed into a Create Collection the wires lead to.
+ */
+export function collectionQueryInto(
+	script: Graph,
+	nodeId: string,
+	pinId = "collection",
+): QueryAnalysis | undefined {
+	const create = collectionOrigin(script, nodeId, pinId).create;
+	const query = create && typedQuery(script, create);
+	return query === undefined ? undefined : analyseQuery(query);
+}
+
+/**
  * The class of the instances in the Collection wired into a pin: the class
  * its query names, when the query is typed into Create Collection. Undefined
  * otherwise, which a caller reads as `Instance`.
@@ -131,9 +179,7 @@ export function collectionClassInto(
 	nodeId: string,
 	pinId = "collection",
 ): string | undefined {
-	const create = collectionOrigin(script, nodeId, pinId).create;
-	const query = create && typedQuery(script, create);
-	return query === undefined ? undefined : queryClass(query);
+	return collectionQueryInto(script, nodeId, pinId)?.className;
 }
 
 /**
@@ -145,11 +191,16 @@ export function expectedCallbackParams(
 	lookup: Pick<MemberLookup, "script">,
 	node: Pick<GraphNode, "id" | "config">,
 ): CallbackParam[] {
-	const className = collectionClassInto(lookup.script, node.id);
+	const query = collectionQueryInto(lookup.script, node.id);
+	const className = query?.className;
 	const rule = callbackRuleOf(node.config);
+	const member = callbackMemberOf(node.config);
+	// An event any of the query's classes fires, which for several classes
+	// may be one their common class has not got.
 	const event =
 		rule.names === "event"
-			? eventOf(className ?? "Instance", callbackMemberOf(node.config))
+			? (query?.events.find((e) => e.name === member)?.member ??
+				eventOf(className ?? "Instance", member))
 			: undefined;
 	return callbackParams(rule.kind, className, event?.params ?? []);
 }

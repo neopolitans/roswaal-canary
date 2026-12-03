@@ -16,12 +16,12 @@ import {
 	collectionOrigin,
 	expectedCallbackParams,
 } from "../src/core/collectionLookup.js";
+import { queryClass } from "../src/core/collectionQuery.js";
 import {
 	COLLECTION_CALLBACKS,
 	callbackFromPath,
 	callbackName,
 	callbackParams,
-	queryClass,
 } from "../src/core/collections.js";
 import { compile } from "../src/core/compiler/index.js";
 import { compileLogic, defaultLogic } from "../src/core/compiler/logic.js";
@@ -445,7 +445,7 @@ describe("the class a query names", () => {
 		const wired = new Builder();
 		const create = collection(wired, "Part.KillBrick");
 		const query = wired.node("value.string");
-		wired.link(query, "value", create, "a0");
+		wired.link(query, "result", create, "a0");
 		const node = callback(wired, create, create, { callback: "heartbeat" });
 		const script = wired.build();
 		expect(collectionClassInto(script, node)).toBeUndefined();

@@ -17,6 +17,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { collectionQueryFrom } from "../core/collectionLookup.js";
+import { COLLECTION_TYPE } from "../core/collections.js";
 import type { Diagnostic } from "../core/compiler/index.js";
 import { type DocSubject, docProblem, docSubject, realmWords } from "../core/docComments.js";
 import { type GraphId, viewOf } from "../core/functionGraph.js";
@@ -806,7 +808,19 @@ export function Canvas({
 					// on that service's methods rather than on everything.
 					const source = script.nodes.find((n) => n.id === g.from.node);
 					const service = g.side === "out" ? serviceFromSource(source, g.pin.type) : undefined;
-					const wire = { ref: g.from, side: g.side, pin: g.pin, service, reader: g.lifted };
+					// And the query of the Collection it carries, for its callbacks.
+					const collectionQuery =
+						g.side === "out" && g.pin.type === COLLECTION_TYPE
+							? collectionQueryFrom(script, g.from)
+							: undefined;
+					const wire = {
+						ref: g.from,
+						side: g.side,
+						pin: g.pin,
+						service,
+						collectionQuery,
+						reader: g.lifted,
+					};
 					// Ctrl asks the same question the slower way, as it does on the
 					// empty canvas: the picker, which draws each node as you walk it.
 					if ((e.ctrlKey || e.metaKey) && onRequestNodePicker) {

@@ -7,7 +7,14 @@
  * context.
  */
 
-import { collectionClassInto, collectionOrigin } from "../collectionLookup.js";
+import {
+	collectionClassInto,
+	collectionOrigin,
+	collectionQueryInto,
+	createsCollection,
+	typedQuery,
+} from "../collectionLookup.js";
+import { analyseQuery } from "../collectionQuery.js";
 import {
 	COLLECTION_CALLBACK,
 	COLLECTION_FOR_EACH,
@@ -1007,6 +1014,23 @@ function collectionProblems(
 	const out: Diagnostic[] = [];
 	const callbacks = script.nodes.filter((n) => n.def === COLLECTION_CALLBACK);
 
+	// A query typed into Create Collection, read as the engine will read it.
+	// One wired in is not known until the script runs, so it is not checked.
+	for (const node of script.nodes) {
+		if (!createsCollection(node)) continue;
+		const query = typedQuery(script, node);
+		if (query === undefined) continue;
+		for (const problem of analyseQuery(query).problems) {
+			out.push({
+				severity: "warning",
+				message: problem.message,
+				node: node.id,
+				pin: "a0",
+				attention: true,
+			});
+		}
+	}
+
 	// A callback is assigned once. The second assignment raises an error when
 	// the script runs, so the second node is the one marked.
 	const assigned = new Set<string>();
@@ -1035,9 +1059,13 @@ function collectionProblems(
 		const named = callbackRuleOf(node.config).names;
 		const member = callbackMemberOf(node.config);
 		if ((named !== "event" && named !== "property") || member === "") continue;
-		const className = collectionClassInto(script, node.id);
+		// Every class the query matches, and only when it names them all: a
+		// selector with no class holds any instance, which may have anything.
+		const query = collectionQueryInto(script, node.id);
 		const kind = named === "event" ? "events" : "properties";
-		if (className === undefined || classHas(className, kind, member)) continue;
+		if (!query?.everyClassKnown) continue;
+		if (query.classes.some((cls) => classHas(cls, kind, member))) continue;
+		const className = query.classes.join(" or ");
 		const anywhere = Object.keys(ENGINE.classes).some((cls) =>
 			ENGINE.classes[cls][kind].some((m) => m.name === member),
 		);
@@ -1048,7 +1076,8 @@ function collectionProblems(
 				(anywhere
 					? `${className} has no ${what} "${member}", so this never runs. `
 					: `No class has ${named === "event" ? "an" : "a"} ${what} "${member}", so Roblox ` +
-						"refuses the callback. ") + `Pick one of ${className}'s in the Inspector.`,
+						"refuses the callback. ") +
+				`Pick one of ${query.classes.join("'s or ")}'s in the Inspector.`,
 			node: node.id,
 			attention: true,
 		});

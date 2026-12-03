@@ -1120,8 +1120,9 @@ export const SOFT_AT = 16 * SUN_CASCADES.length + 8;
 export const CASCADE_BLOCK = SOFT_AT + 24;
 
 /**
- * The soft cascade lets the sun through a part thinner than this many
- * studs along its rays, (1 - thickness / SOFT_LEAK) squared of it. Fitted to
+ * With Sun through thin parts on (off at every level: a Studio artefact,
+ * and about 1 ms on the A12X at Level 10), the soft cascade lets the sun
+ * through a part thinner than this many studs along its rays, (1 - thickness / SOFT_LEAK) squared of it. Fitted to
  * Studio's screen captures at Level 10 (3 Dec 2026): 116 of 255 on the floor
  * under a slab 2 studs thick in its soft shadow (ours 115), against 78 where
  * the same slab's shadow is sharp (Level 21); under one 8 thick, 39 at both

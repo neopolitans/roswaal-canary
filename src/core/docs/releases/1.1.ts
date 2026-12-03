@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.212",
+		date: "2026-12-03",
+		headline: "Sun through thin parts is a switch, off by default.",
+		changed: [
+			"The sun through thin parts in soft shadows (Levels 10 to 16) is now a Rendering switch, Sun through thin parts, off at every level. Off, those levels are as fast as before canary.210.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.211",
 		date: "2026-12-03",
 		headline: "Quality levels without soft shadows no longer pay for them.",

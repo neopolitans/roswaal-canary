@@ -672,6 +672,8 @@ const LIT_ASK = 1 << 30;
  * Native on Level 21 (canary.210's profiles).
  */
 const LIT_SOFT_CASCADE = 1 << 26;
+/** And Sun through thin parts is on: the soft cascade's leak (SOFT_LEAK), in its pipelines alone. */
+const LIT_SOFT_LEAK = 1 << 25;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
@@ -1681,7 +1683,7 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	}
 	// The soft cascade lets the sun through a thin part (SOFT_LEAK): its
 	// thickness the back faces' depth less the front's, beside them.
-	if (soft && cascU.soft2.y > 0.5 && seen < 0.999) {
+	if (soft && (FEATURES & ${LIT_SOFT_LEAK}u) != 0u && cascU.soft2.y > 0.5 && seen < 0.999) {
 		let dims = vec2f(textureDimensions(sunMaps));
 		let t = vec2i(uv * dims);
 		let front = textureLoad(sunMaps, t, 3, 0);
@@ -3036,6 +3038,13 @@ export class WebGpuView implements ViewRenderer {
 			this.reflStale();
 			this.gridStale = true;
 		}
+		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
+		if (
+			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin
+		) {
+			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
+			this.cadence = new CascadeCadence();
+		}
 		this.render = render;
 	}
 
@@ -3424,6 +3433,7 @@ export class WebGpuView implements ViewRenderer {
 		if (this.gridCell !== null) bits |= LIT_GRID;
 		if (this.lighting?.soft) bits |= LIT_SOFT;
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
+		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -9790,7 +9800,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const q = this.device.queue;
 		// The soft map's back faces beside it, where its layer has room: see SOFT_LEAK.
 		const softSide = Math.min(SOFT_MAP, this.mapSide);
-		const backs = this.softLayer && !!this.skyBackDepth && this.mapSide >= 2 * softSide;
+		const backs =
+			this.softLayer &&
+			passesOf(this.render.features).sunThroughThin &&
+			!!this.skyBackDepth &&
+			this.mapSide >= 2 * softSide;
 		block[SOFT_AT + 21] = backs ? 1 : 0;
 		q.writeBuffer(this.cascadeUniform, 0, block);
 		if (block[SUN_CASCADES.length * 16 + 7] !== 1) return;

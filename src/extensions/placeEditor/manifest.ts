@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.110.3",
+	version: "0.111.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.111.0",
+			roswaal: "1.1.0-canary.212",
+			date: "2026-12-03",
+			text: "A Rendering switch, Sun through thin parts (sunThroughThin), off at every level: the soft cascade's sun through thin parts (SOFT_LEAK) and the back faces drawn for it only with it on (LIT_SOFT_LEAK).",
+		},
 		{
 			version: "0.110.3",
 			roswaal: "1.1.0-canary.211",

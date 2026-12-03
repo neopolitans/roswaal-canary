@@ -35,6 +35,7 @@ export interface RenderFeatures {
 	sunShadows: boolean;
 	farShadows: boolean;
 	softEdges: boolean;
+	sunThroughThin: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -165,6 +166,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"sunShadows",
 			),
 			f("softEdges", "Soft edges", 3, "Edges softened by ShadowSoftness.", "sunShadows"),
+			f(
+				"sunThroughThin",
+				"Sun through thin parts",
+				0,
+				"Soft shadows (Levels 10 to 16) let some sun through parts thinner than about 3.5 studs, as in Studio. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
+			),
 			f(
 				"skyShadows",
 				"Ambient lighting",
@@ -655,6 +665,8 @@ export interface RenderPasses {
 	thinParts: boolean;
 	/** The lighting cells' light spread sideways through thin walls: see SKY_SPREAD. */
 	skyThroughWalls: boolean;
+	/** The soft cascade's sun through thin parts: see SOFT_LEAK. */
+	sunThroughThin: boolean;
 	/** Parts out of view, and hidden behind solid parts, left out of the camera's passes. */
 	frustum: boolean;
 	occlusion: boolean;
@@ -673,6 +685,7 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		particles: on("particles"),
 		thinParts: on("thinParts"),
 		skyThroughWalls: on("skyThroughWalls"),
+		sunThroughThin: on("sunThroughThin"),
 		frustum: on("frustumCulling"),
 		occlusion: on("occlusionCulling"),
 	};

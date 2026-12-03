@@ -704,6 +704,130 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * What hides Neon hides its glow, and only that: Neon 0.029 studs under a
+	 * thin cap seen at a slant gives off none (a half-size source, its depth
+	 * one of the place's four, let it glow whole, canary.169, and a try at a
+	 * half-size source again on 3 Dec 2026 did with one depth a pixel), and a
+	 * Neon strip five pixels wide set 0.03 studs into a groove glows near as
+	 * much as one flush with the face round it.
+	 */
+	it("hides Neon under a cap and glows a strip set in a groove", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const neon = MATERIALS.findIndex((m) => m.name === "Neon");
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		// Parts as [size x, y, z], [at x, y, z], glowing or a dark cover.
+		const place = (parts: [number[], number[], boolean][]) => {
+			const data = new Float32Array(parts.length * SCENE_STRIDE);
+			parts.forEach(([size, at, glows], k) => {
+				const row = template.slice();
+				const words = new Uint32Array(row.buffer);
+				words[14] = (words[14] & ~255) | (glows ? neon : plastic);
+				words[12] =
+					(glows ? 0 | (255 << 8) | (255 << 16) | (255 << 24) : 0x30303030 | (255 << 24)) >>> 0;
+				row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+				row.set(at, 9);
+				data.set(row, k * SCENE_STRIDE);
+			});
+			return {
+				...scene,
+				kinds: { ...empty(scene.kinds), block: { data, count: parts.length } },
+				translucent: empty(scene.translucent),
+			};
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, place([[[1, 1, 1], [0, 0, 0], true]]));
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const total = async () => {
+			const drawn = current();
+			if (!drawn) return 0;
+			const { texture, device } = drawn;
+			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: bytes * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			let sum = 0;
+			for (let y = 0; y < texture.height; y++)
+				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
+			return sum;
+		};
+		// What the glow adds: drawn with Neon glow on, less with it off.
+		const glowOf = async (parts: [number[], number[], boolean][], camera: Camera) => {
+			const sums: number[] = [];
+			for (const glow of [true, false]) {
+				view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(top.features), neonGlow: glow },
+				});
+				view.setScene(place(parts));
+				for (let i = 0; i < 4; i++) {
+					view.draw(camera);
+					await view.settled();
+				}
+				await view.pipelinesReady();
+				view.draw(camera);
+				await view.settled();
+				sums.push(await total());
+			}
+			return sums[0] - sums[1];
+		};
+		// A Neon slab lying flat and, 0.029 studs over its face, a wide dark cap
+		// 0.02 thick, seen 17 degrees above them: steep enough that the depth a
+		// pixel off the middle is past the slab's face, so one of the four, or
+		// the farthest of them, lets it glow through.
+		const slant: Camera = { eye: [0, 6, 20], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const slab: [number[], number[], boolean] = [[6, 0.4, 6], [0, 0, 0], true];
+		// On both depth paths: the full one's glow tested against its first
+		// draw's depth, the lean one's against the place's, read where it stopped.
+		for (const path of ["full", "lean"] as const) {
+			view.setDepthPath(path, path);
+			const open = await glowOf([slab], slant);
+			const capped = await glowOf(
+				[slab, [[12, 0.02, 12], [0, 0.2 + 0.029 + 0.01, 0], false]],
+				slant,
+			);
+			expect(open).toBeGreaterThan(0);
+			expect(capped / open).toBeLessThan(0.02);
+			// A strip about five of the view's pixels wide (past GLOW_THIN's start)
+			// between two plates, flush with their faces, then 0.03 studs back.
+			const head: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000 };
+			const plates = (back: number): [number[], number[], boolean][] => [
+				[[9.25, 10, 1], [-5.375, 0, 0], false],
+				[[9.25, 10, 1], [5.375, 0, 0], false],
+				[[1.5, 10, 1], [0, 0, -back], true],
+			];
+			const flush = await glowOf(plates(0), head);
+			const set = await glowOf(plates(0.03), head);
+			expect(flush).toBeGreaterThan(0);
+			expect(set / flush).toBeGreaterThan(0.85);
+		}
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
 	 * glow left out, and the frame drawn into the canvas (glow review item 3;
 	 * a BloomEffect is Neon's glow's strength alone from 1.1.0-canary.221).
@@ -797,6 +921,39 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		const drawn = current();
 		expect(drawn).not.toBeNull();
+		if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+		view.destroy();
+	}, 120_000);
+
+	/**
+	 * Simpler sun shadows (a switch, 1.1.0-canary.222): the pipelines built
+	 * for it, four taps at a shadow's edge and one a corner past the
+	 * cascades, draw a place with no GPU error.
+	 */
+	it("draws with Simpler sun shadows", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = { ...onThisDevice(top.features), simpleSunShadows: true };
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(scene);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		for (let i = 0; i < 4; i++) {
+			view.draw(camera);
+			await view.settled();
+		}
+		await view.pipelinesReady();
+		view.draw(camera);
+		await view.settled();
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		const drawn = current();
 		if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
 		view.destroy();
 	}, 120_000);

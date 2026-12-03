@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.222",
+		date: "2026-12-03",
+		headline: "A switch for simpler sun shadows, and a lighter glow.",
+		added: [
+			"Simpler sun shadows, in the Rendering panel's Shadows group and off at every level: sun shadows take fewer samples at their soft edges and far from the camera. WebGPU.",
+		],
+		changed: [
+			"Neon's glow costs less with the camera still, and on the lean depth path. It looks the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.221",
 		date: "2026-12-03",
 		headline: "Neon glows as Fast glow drew it, always.",

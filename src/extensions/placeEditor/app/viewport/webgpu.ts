@@ -641,6 +641,15 @@ const LIT_ASK = 1 << 30;
 const LIT_SOFT_CASCADE = 1 << 26;
 /** And Sun through thin parts is on: the soft cascade's leak (SOFT_LEAK), in its pipelines alone. */
 const LIT_SOFT_LEAK = 1 << 25;
+/**
+ * Simpler sun shadows (a switch, off at every level): four taps at a
+ * shadow's soft edge, not eight, and past the cascades one a corner of the
+ * sun's whole-place map, not four. Sun shadows were the largest step left at
+ * an iPad's Native, about 4 ms with Sun shadows off (3 Dec 2026's profiles),
+ * most of it each pixel's lookups rather than drawing the maps; in the
+ * pipelines built for it alone, so the eight-tap code is left out of them.
+ */
+const LIT_SUN_SIMPLE = 1 << 24;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
@@ -1644,6 +1653,11 @@ var<private> POISSON: array<vec2f, 8> = array<vec2f, 8>(
 fn softCascade() -> bool {
 	return (FEATURES & ${LIT_SOFT_CASCADE}u) != 0u;
 }
+// Simpler sun shadows (LIT_SUN_SIMPLE): never in the pipelines for every
+// switch, whose FEATURES has every bit.
+fn sunSimple() -> bool {
+	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SIMPLE}u) != 0u;
+}
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT);
 	// in the pipelines built for a level with one (LIT_SOFT_CASCADE).
@@ -1665,8 +1679,8 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	for (var j = 0; j < 4; j++) {
 		seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, uv + POISSON[j] * r, k, c.z - 0.00005);
 	}
-	// Only a shadow's soft edge takes the other four.
-	if (seen < 0.001 || seen > 3.999) {
+	// Only a shadow's soft edge takes the other four; none with Simpler sun shadows.
+	if (sunSimple() || seen < 0.001 || seen > 3.999) {
 		seen = seen / 4.0;
 	} else {
 		for (var j = 4; j < 8; j++) {
@@ -1706,9 +1720,12 @@ fn sunSees(p: vec3f, n: vec3f) -> f32 {
 	let q = p + n * skyU.sunInfo.x * 1.5;
 	let s = skyU.sunInfo.x * 0.5;
 	// The four corners, (s, s), (-s, s), (s, -s) and (-s, -s), in a loop for the same reason.
+	// Simpler sun shadows: one tap a corner (skySeesOne) rather than four.
 	var sum = 0.0;
 	for (var j = 0; j < 4; j++) {
-		sum = sum + skySees(8, q + vec3f(select(-s, s, (j & 1) == 0), 0.0, select(-s, s, j < 2)));
+		let corner = q + vec3f(select(-s, s, (j & 1) == 0), 0.0, select(-s, s, j < 2));
+		if (sunSimple()) { sum = sum + skySeesOne(8, corner, skyU.sunInfo); }
+		else { sum = sum + skySees(8, corner); }
 	}
 	return 0.25 * sum;
 }
@@ -2857,6 +2874,12 @@ export class WebGpuView implements ViewRenderer {
 
 	/** The glow's full-size source holds what it was last drawn from: see `held` in draw. */
 	private glowHeld = false;
+	/**
+	 * The blur's targets hold the source as it is, blurred: a held source is
+	 * not made small and blurred again, the same, every still frame. Cleared
+	 * wherever the source is drawn, the targets are made, or the blur's width changes.
+	 */
+	private glowBlurred = false;
 	/** The glow blended over the place in the place's own pass, the camera moving: see fsGlowAdd. */
 	private glowAdd: GPURenderPipeline | null = null;
 	private glowHeldVp = new Float32Array(16);
@@ -3448,6 +3471,7 @@ export class WebGpuView implements ViewRenderer {
 		if (this.lighting?.soft) bits |= LIT_SOFT;
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
+		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -5024,6 +5048,7 @@ fn at(c: vec2i) -> u32 {
 	/** The glow's targets, half the view's size, and what reads them. */
 	private sizeGlow(): void {
 		this.glowHeld = false;
+		this.glowBlurred = false;
 		this.placeHeld = false;
 		// A quarter of the view where it is drawn at more pixels than the screen has points.
 		const share = this.quality.glowCoarse ? 4 : 2;
@@ -5086,9 +5111,14 @@ fn at(c: vec2i) -> u32 {
 	 */
 	private drawGlow(encoder: GPUCommandEncoder): void {
 		this.redrawn.glowSources++;
+		this.glowBlurred = false;
 		const glow = this.glow;
 		if (!glow || !this.glowFull || !this.glowDepth) return;
-		const down = this.glowDepthGroup();
+		// One sample a pixel: the place's own depth, read and not written, its
+		// parts tested against it as drawGlowFirst's are (glowOnDepth), rather
+		// than copied first into the glow's, a full-screen pass a frame.
+		const direct = this.samples === 1 && !!this.glowOnDepth && !!this.depth;
+		const down = direct ? null : this.glowDepthGroup();
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
 			// Straight into its own target: one sample a pixel, never the frame's multisampled one.
@@ -5100,18 +5130,30 @@ fn at(c: vec2i) -> u32 {
 					loadOp: "clear",
 				},
 			],
-			depthStencilAttachment: {
-				view: viewOf(this.glowDepth),
-				depthClearValue: 0,
-				depthLoadOp: "clear",
-				depthStoreOp: "discard",
-			},
+			depthStencilAttachment: direct
+				? { view: viewOf(this.depth!), depthReadOnly: true }
+				: {
+						view: viewOf(this.glowDepth),
+						depthClearValue: 0,
+						depthLoadOp: "clear",
+						depthStoreOp: "discard",
+					},
 		});
+		if (direct) {
+			pass.setBindGroup(0, this.bind);
+			pass.setPipeline(this.glowOnDepth!);
+			this.solids(pass, this.glowDraws, true);
+			if (this.clear.length > 0) {
+				pass.setPipeline(this.glowSeen);
+				this.solids(pass, this.clear);
+			}
+			this.veilImages(pass);
+		}
 		// The place's depth as its pass left it, Glass and the images in it:
 		// what hides a glowing part hides its glow. This pass drew every solid
 		// part again before, only to find what hid the few that glow, which
 		// doubled an iPad Pro's draws whenever Neon glowed (1 Dec 2026).
-		if (down && this.glowDepthPipe) {
+		else if (down && this.glowDepthPipe) {
 			pass.setPipeline(this.glowDepthPipe);
 			pass.setBindGroup(0, down);
 			pass.draw(3);
@@ -5145,6 +5187,7 @@ fn at(c: vec2i) -> u32 {
 		const glow = this.glow;
 		if (!glow || !this.glowFull || !this.depth || !this.glowOnDepth) return;
 		this.redrawn.glowSources++;
+		this.glowBlurred = false;
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
 			colorAttachments: [
@@ -5260,6 +5303,7 @@ fn at(c: vec2i) -> u32 {
 		steps.push([this.blur, 1, glow.b, false], [this.blur, 2, glow.a, false]);
 		steps.push([this.blur, 3, glow.d, false], [this.blur, 4, glow.c, false]);
 		this.glowSteps(encoder, steps);
+		this.glowBlurred = true;
 	}
 
 	private glowSteps(
@@ -5672,6 +5716,7 @@ fn at(c: vec2i) -> u32 {
 			q.writeBuffer(this.postParams[5], 0, new Float32Array([1 / qw, 0, 0, moreQ]));
 			q.writeBuffer(this.postParams[6], 0, new Float32Array([0, 1 / qh, 0, moreQ]));
 			this.shapeSpread = this.shape.spread;
+			this.glowBlurred = false;
 		}
 		q.writeBuffer(this.gradeBuffer, 0, gradeBlock(this.lighting?.post, postOn));
 		// The glow's source is drawn once the place is, against its depth: below.
@@ -5926,10 +5971,14 @@ fn at(c: vec2i) -> u32 {
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.
 				// Held: its full-size source as it was, made small again for the blur.
-				if (held) this.glowSteps(encoder, [[this.down, 0, this.glow!.a, false]]);
-				else if (!glowSplit && !glowFirst) this.drawGlow(encoder);
+				// Held: made small and blurred again only where the blur's targets
+				// do not hold it so already (glowBlurred).
+				const blurred = held && this.glowBlurred;
+				if (held) {
+					if (!blurred) this.glowSteps(encoder, [[this.down, 0, this.glow!.a, false]]);
+				} else if (!glowSplit && !glowFirst) this.drawGlow(encoder);
 				encoder = this.cut(encoder, "glowSources");
-				this.blurGlow(encoder);
+				if (!blurred) this.blurGlow(encoder);
 			}
 			if (post) this.blurTheFrame(encoder);
 			pass = encoder.beginRenderPass({

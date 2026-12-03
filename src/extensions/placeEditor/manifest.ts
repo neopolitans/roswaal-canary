@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.7",
+	version: "0.113.8",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.8",
+			roswaal: "1.1.0-canary.222",
+			date: "2026-12-03",
+			text: "A Rendering switch, Simpler sun shadows (simpleSunShadows, Shadows, off at every level, WebGPU): pipelines built with LIT_SUN_SIMPLE take four taps at a shadow's edge, not eight (cascadeSees), and one a corner of the sun's whole-place map past the cascades (skySeesOne), not four. The glow's source on one sample a pixel is tested against the place's own depth, read-only (drawGlow, glowOnDepth), not copied into the glow's first; a held source is not made small and blurred again while the blur's targets hold it so (glowBlurred).",
+		},
 		{
 			version: "0.113.7",
 			roswaal: "1.1.0-canary.221",

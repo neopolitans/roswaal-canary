@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.209",
+		date: "2026-12-03",
+		headline: "Sky through thin walls, tuned against Studio.",
+		changed: [
+			"The Sky through thin walls switch, still on trial, now lights rooms walled 1 or 2 studs thick about as Studio does near their walls, and keeps the middle of the room and thick-walled rooms dark.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.208",
 		date: "2026-12-03",
 		headline: "Large places draw at full speed again.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.110.0",
+	version: "0.110.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.110.1",
+			roswaal: "1.1.0-canary.209",
+			date: "2026-12-03",
+			text: "Sky through thin walls fitted to Studio's closed rooms: SKY_SPREAD 0.85, twice, then each cell its own share with its neighbours' at 0.03 each (fsCellBlend) where they were all alike (fsCellAround); the averages read from the spare texture after an odd count (aroundSpare). The floor of a room walled 1 stud thick reads 105 to 132 of 255 near the walls in red (Studio 105 to 142), the middle 60 (Studio 34); rooms of 4 and 8 studs as dark as before or darker, nearer Studio's.",
+		},
 		{
 			version: "0.110.0",
 			roswaal: "1.1.0-canary.208",

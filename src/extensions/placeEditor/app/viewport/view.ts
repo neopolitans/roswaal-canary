@@ -473,16 +473,19 @@ export const SKY_CELL = 4;
 /**
  * Sky through thin walls (on trial): each lighting cell takes the light of
  * its brightest neighbour along x or z, by what that neighbour lets through
- * (1 less the share of it the parts fill: see occupancy.ts) and by
- * SKY_SPREAD[0], where that is more than its own; SKY_SPREAD[1] times, so
- * two cells. Its own fill keeps that much of it out. Studio's screen captures
- * of closed rooms with walls and roofs 1, 2, 4 and 8 studs thick (3 Dec 2026)
- * show the floor lit up to about 8 studs in from walls 1 and 2 studs thick,
- * a patch in the middle dark, and rooms with walls of 4 and 8 dark: a wall
- * filling its cell stops the light, a thinner one lets most through. Not
- * through a roof: the light from above is the maps' (the middle stays dark).
+ * (1 less the square of the share of it the parts fill: see occupancy.ts)
+ * and by SKY_SPREAD[0], where that is more than its own, its own fill
+ * keeping that much out; SKY_SPREAD[1] times, so two cells. Then each cell
+ * its own share with its 26 neighbours' at SKY_SPREAD[2] each, not all
+ * alike, so the spread's edge is kept. Not through a roof: the light from
+ * above is the maps'. Fitted to Studio's screen captures of closed rooms
+ * with walls and roofs 1, 2, 4 and 8 studs thick (3 Dec 2026): the floor
+ * lit up to about 8 studs in from walls of 1 and 2 (105 to 142 of 255
+ * near the walls in red, ours 105 to 132), a patch in the middle dark (34;
+ * ours 60), rooms of 4 and 8 dark. Their walls and ceilings come out
+ * brighter than Studio's (about 160 to its 120 to 150).
  */
-export const SKY_SPREAD = [0.85, 2] as const;
+export const SKY_SPREAD = [0.85, 2, 0.03] as const;
 export const SKY_CELLS = [96, 32, 96] as const;
 export const SKY_LEAK = 1;
 /**

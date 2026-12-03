@@ -637,6 +637,40 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * Sky through thin walls (on trial): once what the parts fill is built,
+	 * the lighting cells are filled again with their shares spread sideways
+	 * (fsCellSpread, fsCellBlend), with no GPU error.
+	 */
+	it("spreads the lighting cells' sky through thin walls when switched on", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = { ...onThisDevice(top.features), skyThroughWalls: true };
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(scene);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const inner = view as unknown as { occ: unknown; spreadAt: string | null };
+		for (let i = 0; i < 200 && (!inner.occ || inner.spreadAt === null); i++) {
+			view.draw(camera);
+			await view.settled();
+			await new Promise((r) => setTimeout(r, 10));
+		}
+		expect(inner.occ).toBeTruthy();
+		expect(inner.spreadAt).not.toBeNull();
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		const drawn = current();
+		if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * After the parts move, the far and sun maps are drawn at once and the
 	 * near ones a share a frame, read once all are (canary.192): drawn whole,
 	 * with their thin parts taken out, they cost the A12X 36-40 ms in one frame.

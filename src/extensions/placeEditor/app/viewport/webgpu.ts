@@ -1524,6 +1524,36 @@ fn cellAround(x: i32, y: i32, z: i32) -> vec4f {
 	}
 	return vec4f(sum / 27.0, 0.0, 0.0, 1.0);
 }
+// Sky through thin walls: a cell's own share and its 26 neighbours' at
+// SKY_SPREAD[2] each, so the spread's edge is kept (see SKY_SPREAD).
+fn cellBlend(x: i32, y: i32, z: i32) -> vec4f {
+	var sum = 0.0;
+	for (var dx = 0; dx <= 2; dx++) {
+		for (var dy = 0; dy <= 2; dy++) {
+			for (var dz = 0; dz <= 2; dz++) {
+				sum = sum + textureLoad(cellsOwn, vec3i(x + dx, z + dz, y + dy), 0).r;
+			}
+		}
+	}
+	let own = textureLoad(cellsOwn, vec3i(x + 1, z + 1, y + 1), 0).r;
+	let w = ${SKY_SPREAD[2]};
+	return vec4f((own + w * (sum - own)) / (1.0 + 26.0 * w), 0.0, 0.0, 1.0);
+}
+@fragment fn fsCellBlend(c: CellOut) -> Cells8 {
+	let x = i32(c.pos.x);
+	let z = i32(c.pos.y);
+	let y = i32(c.slice * 8u);
+	var o: Cells8;
+	o.a = cellBlend(x, y + 0, z);
+	o.b = cellBlend(x, y + 1, z);
+	o.c = cellBlend(x, y + 2, z);
+	o.d = cellBlend(x, y + 3, z);
+	o.e = cellBlend(x, y + 4, z);
+	o.f = cellBlend(x, y + 5, z);
+	o.g = cellBlend(x, y + 6, z);
+	o.h = cellBlend(x, y + 7, z);
+	return o;
+}
 @fragment fn fsCellAround(c: CellOut) -> Cells8 {
 	let x = i32(c.pos.x);
 	let z = i32(c.pos.y);
@@ -8412,9 +8442,13 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		aroundGroup: GPUBindGroup;
 		/** Sky through thin walls: a second own texture, what the parts fill, and the spread both ways. */
 		spare: GPUTexture;
+		/** The averages read from spare: after an odd count of spreads. */
+		aroundSpare: GPUBindGroup;
 		fill: GPUTexture;
 		spreadPipe: GPURenderPipeline;
 		spreadGroups: [GPUBindGroup, GPUBindGroup];
+		/** The averages after a spread: see fsCellBlend. */
+		blendPipe: GPURenderPipeline;
 	} | null = null;
 	/** Where the fill now in cellSteps.fill is from, in cells; null, none yet. */
 	private spreadAt: string | null = null;
@@ -8471,7 +8505,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		});
 		const mask = this.maskFor("own", [w, h, s]);
 		try {
-			const [ownPipe, aroundPipe, spreadPipe] = await Promise.all([
+			const [ownPipe, aroundPipe, spreadPipe, blendPipe] = await Promise.all([
 				d.createRenderPipelineAsync({
 					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, mask.layout] }),
 					vertex: { module, entryPoint: "vsCell" },
@@ -8488,6 +8522,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, spreadLayout] }),
 					vertex: { module, entryPoint: "vsCell" },
 					fragment: { module, entryPoint: "fsCellSpread", targets },
+					primitive: { topology: "triangle-list" },
+				}),
+				d.createRenderPipelineAsync({
+					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, ownLayout] }),
+					vertex: { module, entryPoint: "vsCell" },
+					fragment: { module, entryPoint: "fsCellBlend", targets },
 					primitive: { topology: "triangle-list" },
 				}),
 			]);
@@ -8509,9 +8549,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					entries: [{ binding: 1, resource: view }],
 				}),
 				spare,
+				aroundSpare: d.createBindGroup({
+					layout: ownLayout,
+					entries: [{ binding: 1, resource: spare.createView({ dimension: "3d" }) }],
+				}),
 				fill,
 				spreadPipe,
 				spreadGroups: [spread(own), spread(spare)],
+				blendPipe,
 			};
 			this.spreadAt = null;
 			// Cells filled before these were ready: filled again with them.
@@ -8527,18 +8572,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/**
 	 * Sky through thin walls: the cells' own shares spread sideways
 	 * SKY_SPREAD[1] times (own into spare and back), by what the parts fill of
-	 * the cells round `origin` (studs). False where the parts' fill is not
-	 * built yet: it is, in a task of its own, and the cells filled again then.
+	 * the cells round `origin` (studs). Whether they end in spare (an odd
+	 * count); false too where the parts' fill is not built yet: it is, in a
+	 * task of its own, and the cells filled again then.
 	 */
 	private spreadCells(
 		encoder: GPUCommandEncoder,
 		origin: readonly number[],
 		bind: GPUBindGroup,
-	): boolean {
+	): "own" | "spare" | null {
 		const steps = this.cellSteps;
-		if (!steps) return false;
+		if (!steps) return null;
 		const occ = this.occupancyNow();
-		if (!occ) return false;
+		if (!occ) return null;
 		const [w, h, s] = [steps.own.width, steps.own.height, steps.own.depthOrArrayLayers];
 		// The own texture's texel (x, z, y) is cell (x - 1, y - 1, z - 1) from origin.
 		const min = origin.map((v) => Math.round(v / SKY_CELL) - 1);
@@ -8575,7 +8621,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				pass.end();
 			}
 		}
-		return true;
+		return SKY_SPREAD[1] % 2 === 1 ? "spare" : "own";
 	}
 
 	/**
@@ -8662,10 +8708,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				pass.draw(3, 1, 0, s);
 				pass.end();
 			}
-			// Sky through thin walls: the own shares spread sideways first (an even
-			// count of steps, so they end where the averages read them).
-			if (part !== "own" && passesOf(this.render.features).skyThroughWalls)
-				this.spreadCells(encoder, origin, bind);
+			// Sky through thin walls: the own shares spread sideways first, the
+			// averages read from wherever the spreads ended.
+			const spread =
+				part !== "own" && passesOf(this.render.features).skyThroughWalls
+					? this.spreadCells(encoder, origin, bind)
+					: null;
 			for (let s = 0; part !== "own" && s * 8 < SKY_CELLS[1]; s++) {
 				const span = unionSpan(spans.slice(s * 8, s * 8 + 8));
 				if (!span) continue;
@@ -8673,9 +8721,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					timestampWrites: this.stamp(null),
 					colorAttachments: this.eightSlices(target, s * 8),
 				});
-				pass.setPipeline(steps.aroundPipe);
+				pass.setPipeline(spread ? steps.blendPipe : steps.aroundPipe);
 				pass.setBindGroup(0, bind);
-				pass.setBindGroup(1, steps.aroundGroup);
+				pass.setBindGroup(1, spread === "spare" ? steps.aroundSpare : steps.aroundGroup);
 				pass.setScissorRect(span.x0, span.z0, span.x1 - span.x0 + 1, span.z1 - span.z0 + 1);
 				pass.draw(3, 1, 0, s);
 				pass.end();

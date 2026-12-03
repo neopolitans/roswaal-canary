@@ -202,6 +202,7 @@ import {
 	SKY_VIEWS,
 	SKY_WHOLE_MAP,
 	SOFT_AT,
+	SOFT_LEAK,
 	SOFT_MAP,
 	SOFT_REACH,
 	type StudBox,
@@ -1628,7 +1629,8 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // Whether the sun reaches p: its own map, four taps a texel apart.
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
-struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f };
+// soft2: the soft map's depth range in studs, and whether its back faces' map is beside it (SOFT_LEAK).
+struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
 // The first four round the edge, one each way, so they can stand for all eight (see cascadeSees).
@@ -1658,11 +1660,29 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 		seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, uv + POISSON[j] * r, k, c.z - 0.00005);
 	}
 	// Only a shadow's soft edge takes the other four.
-	if (seen < 0.001 || seen > 3.999) { return seen / 4.0; }
-	for (var j = 4; j < 8; j++) {
-		seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, uv + POISSON[j] * r, k, c.z - 0.00005);
+	if (seen < 0.001 || seen > 3.999) {
+		seen = seen / 4.0;
+	} else {
+		for (var j = 4; j < 8; j++) {
+			seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, uv + POISSON[j] * r, k, c.z - 0.00005);
+		}
+		seen = seen / 8.0;
 	}
-	return seen / 8.0;
+	// The soft cascade lets the sun through a thin part (SOFT_LEAK): its
+	// thickness the back faces' depth less the front's, beside them.
+	if (soft && cascU.soft2.y > 0.5 && seen < 0.999) {
+		let dims = vec2f(textureDimensions(sunMaps));
+		let t = vec2i(uv * dims);
+		let front = textureLoad(sunMaps, t, 3, 0);
+		let back = textureLoad(sunMaps, t + vec2i(i32(round(cascU.soft.w * dims.x)), 0), 3, 0);
+		let thick = (back - front) * cascU.soft2.x;
+		// A face drawn both ways (no thickness), or no back face found: no light through.
+		if (back < 1.0 && thick > 0.1) {
+			let through = clamp(1.0 - thick / ${SOFT_LEAK.toFixed(2)}, 0.0, 1.0);
+			seen = seen + (1.0 - seen) * through * through;
+		}
+	}
+	return seen;
 }
 fn sunSees(p: vec3f, n: vec3f) -> f32 {
 	if (skyU.info.w < 0.5 || cascU.texel.w > 1.5) { return 1.0; }
@@ -1670,12 +1690,11 @@ fn sunSees(p: vec3f, n: vec3f) -> f32 {
 		let d = length(p - u.camPos.xyz);
 		// One call, the cascade chosen first: written once, not once a cascade,
 		// which a tablet's GPU pays for in every pixel whichever is taken.
-		if (d < cascU.far.z) {
-			let k = select(select(2, 1, d < cascU.far.y), 0, d < cascU.far.x);
+		// Past them, the soft cascade (3) where the level has one.
+		if (d < cascU.far.z || d < cascU.soft.x) {
+			let k = select(select(select(3, 2, d < cascU.far.z), 1, d < cascU.far.y), 0, d < cascU.far.x);
 			return cascadeSees(k, p, n);
 		}
-		// Past them, the soft cascade where the level has one.
-		if (d < cascU.soft.x) { return cascadeSees(3, p, n); }
 	}
 	if (!has(${FEATURE_BIT.farShadows}u)) { return 1.0; }
 	let q = p + n * skyU.sunInfo.x * 1.5;
@@ -2635,6 +2654,8 @@ export class WebGpuView implements ViewRenderer {
 	private skyFormat(): GPUTextureFormat {
 		return this.skyHalf ? "depth16unorm" : "depth32float";
 	}
+	/** The soft cascade's back faces: see SOFT_LEAK. */
+	private skyBackDepth?: GPURenderPipeline;
 	/** The sky maps' own depth pipeline, in their format; the cascades keep skyDepth. */
 	private skyMapDepth!: GPURenderPipeline;
 	/** Whether it was. */
@@ -9105,6 +9126,13 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
 		});
+		// The soft cascade's back faces, the nearest that face away from the sun: see SOFT_LEAK.
+		this.pipeline((p) => (this.skyBackDepth = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module, entryPoint: "vsDepth", buffers },
+			primitive: { topology: "triangle-list", cullMode: "front" },
+			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+		});
 		this.pipeline((p) => (this.skyMapDepth = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vsDepth", buffers },
@@ -9748,6 +9776,10 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const { block, due } = step;
 		this.cascadeLast = block;
 		const q = this.device.queue;
+		// The soft map's back faces beside it, where its layer has room: see SOFT_LEAK.
+		const softSide = Math.min(SOFT_MAP, this.mapSide);
+		const backs = this.softLayer && !!this.skyBackDepth && this.mapSide >= 2 * softSide;
+		block[SOFT_AT + 21] = backs ? 1 : 0;
 		q.writeBuffer(this.cascadeUniform, 0, block);
 		if (block[SUN_CASCADES.length * 16 + 7] !== 1) return;
 		this.cascadeGroups.forEach(({ buffer, group }, k) => {
@@ -9776,6 +9808,12 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			pass.setPipeline(this.skyDepth);
 			pass.setBindGroup(0, group);
 			this.mapSolids(pass, matrix);
+			if (soft && backs && this.skyBackDepth) {
+				pass.setViewport(softSide, 0, softSide, softSide, 0, 1);
+				pass.setScissorRect(softSide, 0, softSide, softSide);
+				pass.setPipeline(this.skyBackDepth);
+				this.mapSolids(pass, matrix);
+			}
 			pass.end();
 		});
 	}

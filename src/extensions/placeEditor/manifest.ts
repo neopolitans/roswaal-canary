@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.110.1",
+	version: "0.110.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.110.2",
+			roswaal: "1.1.0-canary.210",
+			date: "2026-12-03",
+			text: "The soft cascade (Levels 10 to 16) lets the sun through parts thinner than SOFT_LEAK (3.5 studs) along its rays, (1 - thickness / 3.5) squared of it, the thickness from the soft map's back faces drawn beside it in its layer. Fitted to Studio's screen captures at Level 10: under a slab 2 studs thick 115 of 255 (Studio 116), under one 8 thick 37 (Studio 39). sunSees calls cascadeSees once.",
+		},
 		{
 			version: "0.110.1",
 			roswaal: "1.1.0-canary.209",

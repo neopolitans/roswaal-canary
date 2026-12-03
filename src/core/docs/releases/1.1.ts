@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.210",
+		date: "2026-12-03",
+		headline: "Soft shadows let the sun through thin parts, as Studio's do.",
+		changed: [
+			"At Levels 10 to 16, far shadows under parts thinner than about 3.5 studs let some sun through, as Studio's do; thick parts' shadows stay dark.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.209",
 		date: "2026-12-03",
 		headline: "Sky through thin walls, tuned against Studio.",

@@ -1117,7 +1117,20 @@ export const SOFT_AT = 16 * SUN_CASCADES.length + 8;
  * reaches, and a texel's width in each; then the soft cascade's matrix and
  * its reach, texel, blur and share of the layer (SOFT_AT).
  */
-export const CASCADE_BLOCK = SOFT_AT + 20;
+export const CASCADE_BLOCK = SOFT_AT + 24;
+
+/**
+ * The soft cascade lets the sun through a part thinner than this many
+ * studs along its rays, (1 - thickness / SOFT_LEAK) squared of it. Fitted to
+ * Studio's screen captures at Level 10 (3 Dec 2026): 116 of 255 on the floor
+ * under a slab 2 studs thick in its soft shadow (ours 115), against 78 where
+ * the same slab's shadow is sharp (Level 21); under one 8 thick, 39 at both
+ * (ours 37). As a lighting cell partly filled lets light through. The
+ * thickness is the soft map's back faces' depth less its front's, drawn
+ * beside it in its layer (Levels 10 to 16, whose maps are 1024 or more:
+ * where a map set smaller has no room, none goes through).
+ */
+export const SOFT_LEAK = 3.5;
 
 /**
  * What a quality level asks of the view: how far parts are drawn (null, all),
@@ -1774,6 +1787,8 @@ export function cascadeBlock(
 		if (isSoft) {
 			block.set(multiply(proj, view), SOFT_AT);
 			block.set([far, texel, SOFT_WIDTH, side / mapSize], SOFT_AT + 16);
+			// Its depth's range in studs, for a thickness along the sun (SOFT_LEAK).
+			block[SOFT_AT + 20] = depth;
 		} else {
 			block.set(multiply(proj, view), i * 16);
 			block[n * 16 + i] = far;
@@ -2489,6 +2504,7 @@ export class CascadeCadence {
 				// The soft cascade: its matrix and texel as last drawn.
 				block.set(last.subarray(SOFT_AT, SOFT_AT + 16), SOFT_AT);
 				block[SOFT_AT + 17] = last[SOFT_AT + 17];
+				block[SOFT_AT + 20] = last[SOFT_AT + 20];
 				return;
 			}
 			block.set(last.subarray(k * 16, k * 16 + 16), k * 16);

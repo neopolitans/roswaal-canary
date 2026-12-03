@@ -616,13 +616,13 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
-	 * Fast glow (a switch, 1.1.0-canary.220): moving frames draw the place into
-	 * the canvas and blend the glow over it in the same pass; still frames keep
-	 * the frame and composite it, laying the glow the same way, so stopping
-	 * changes nothing. A Neon bar's glow is there in both, near alike, with no
-	 * GPU error, near the glow as composited before.
+	 * Moving frames draw the place into the canvas and blend the glow over it
+	 * in the same pass (1.1.0-canary.220, the only way from .221); still frames
+	 * keep the frame and composite it, laying the glow the same way, so
+	 * stopping changes nothing. A Neon bar's glow is there in both, near
+	 * alike, with no GPU error.
 	 */
-	it("lays Fast glow's glow alike moving and still", async () => {
+	it("lays the glow alike moving and still", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
 		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
@@ -695,21 +695,18 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			return total();
 		};
 		const none = await drawnAs({ neonGlow: false }, false);
-		const moving = (await drawnAs({ fastGlow: true }, false)) - none;
-		const still = (await drawnAs({ fastGlow: true }, true)) - none;
-		const before = (await drawnAs({ fastGlow: false }, false)) - none;
+		const moving = (await drawnAs({}, false)) - none;
+		const still = (await drawnAs({}, true)) - none;
 		expect(moving).toBeGreaterThan(0);
 		expect(Math.abs(moving - still) / moving).toBeLessThan(0.02);
-		// Brighter over lit faces than the glow added in linear light, not otherwise far off it.
-		expect(moving / before).toBeGreaterThan(0.7);
-		expect(moving / before).toBeLessThan(1.6);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);
 
 	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
-	 * glow's source left out and cleared, Bloom alone added (glow review item 3).
+	 * glow left out, and the frame drawn into the canvas (glow review item 3;
+	 * a BloomEffect is Neon's glow's strength alone from 1.1.0-canary.221).
 	 */
 	it("draws a BloomEffect with no glowing part in reach", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");

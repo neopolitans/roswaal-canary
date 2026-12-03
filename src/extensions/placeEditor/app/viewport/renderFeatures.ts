@@ -60,7 +60,6 @@ export interface RenderFeatures {
 	blur: boolean;
 	frustumCulling: boolean;
 	farLightGrid: boolean;
-	fastGlow: boolean;
 	occlusionCulling: boolean;
 	thinWallsBlockSky: boolean;
 	highlightObjects: boolean;
@@ -252,7 +251,7 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 	{
 		title: "Post effects",
 		features: [
-			f("bloom", "Bloom", 10, "A BloomEffect over the whole picture."),
+			f("bloom", "Bloom", 10, "A BloomEffect's Intensity, Size and Threshold on Neon's glow."),
 			f("colourCorrection", "Colour correction", 10, "A ColorCorrectionEffect."),
 			f("blur", "Blur", 10, "A BlurEffect."),
 			f("highlightObjects", "Highlights", 10, "Highlight instances' fill and outline."),
@@ -266,15 +265,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Far light grid",
 				0,
 				"The light object grid's coarser layers, out to about 1,024 studs. Off, the grid ends about 256 studs away, as before canary.218, and each pixel past it works out every light itself.",
-			),
-			f(
-				"fastGlow",
-				"Fast glow",
-				0,
-				"Neon's glow added straight onto the picture while the camera moves, with no full-size copy of the frame, and a BloomEffect blooms only Neon. A little brighter over lit surfaces than Studio's. Off at every level. WebGPU.",
-				undefined,
-				false,
-				true,
 			),
 			f(
 				"frustumCulling",

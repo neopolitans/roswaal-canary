@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.6",
+	version: "0.113.7",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.7",
+			roswaal: "1.1.0-canary.221",
+			date: "2026-12-03",
+			text: "Fast glow is the glow (the fastGlow switch gone): moving frames blend it over the place in its own pass (glowAdd), still frames composite it the same way (glowOver, a screen in display values; WebGL2's FS_COMPOSITE too). A BloomEffect is Neon's glow's strength and spread alone (glowShape): the bright-pass of the frame (fsBright, FS_BRIGHT, bloomStart, BLOOM_STEEP, BLOOM_STRENGTH, clearGlowSource) is gone, and a place with a BloomEffect and no Neon in reach draws straight into the canvas.",
+		},
 		{
 			version: "0.113.6",
 			roswaal: "1.1.0-canary.220",

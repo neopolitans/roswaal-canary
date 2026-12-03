@@ -71,7 +71,6 @@ describe("the Rendering panel's switches", () => {
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
 			"sunThroughThin",
 			"skyThroughWalls",
-			"fastGlow",
 			"occlusionCulling",
 		]);
 		expect(FEATURES.some((i) => i.fix)).toBe(true);

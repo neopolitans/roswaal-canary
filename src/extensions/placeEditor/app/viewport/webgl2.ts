@@ -89,10 +89,7 @@ import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
 	autoLightGrid,
-	BLOOM_STEEP,
-	BLOOM_STRENGTH,
 	backToFront,
-	bloomStart,
 	blurSigma,
 	boxBeyond,
 	CASCADE_BLOCK,
@@ -1583,23 +1580,6 @@ void main() {
 	o = vec4(m, 0.0, 0.0, 1.0);
 	gl_FragDepth = toDepth > 0.5 ? m : gl_FragCoord.z;
 }`;
-// A BloomEffect's bloom of the whole picture, as WebGpuView's fsBright: the
-// frame's light past p.x where Neon is not glowing, added to Neon's source.
-const FS_BRIGHT = `#version 300 es
-precision highp float;
-in vec2 uv;
-uniform sampler2D frame; uniform sampler2D src; uniform vec4 p;
-out vec4 o;
-void main() {
-	vec3 t = pow(texture(frame, uv).rgb, vec3(2.2));
-	vec4 s = texture(src, uv);
-	float m = max(t.r, max(t.g, t.b));
-	// By its light, as WebGpuView's fsBright.
-	float y = dot(t, vec3(0.2126, 0.7152, 0.0722));
-	float over = max(y - p.x, 0.0) / max(1.0 - p.x, 1e-3);
-	float lit = pow(over, p.z) * p.w * (1.0 - smoothstep(0.02, 0.1, max(s.r, max(s.g, s.b))));
-	o = vec4(s.rgb + t / max(m, 1e-4) * lit, s.a);
-}`;
 // The glow round what gives light, as WebGpuView's POST blurs and adds it.
 const FS_BLUR = `#version 300 es
 precision highp float;
@@ -1653,7 +1633,7 @@ void main() {
 	o = 0.25 * (textureLod(tex, uv + vec2(-t.x, -t.y), 0.0) + textureLod(tex, uv + vec2(t.x, -t.y), 0.0)
 		+ textureLod(tex, uv + vec2(-t.x, t.y), 0.0) + textureLod(tex, uv + t, 0.0));
 }`;
-// The frame with the glow added in linear light, as WebGpuView's fsComposite.
+// The frame with the glow laid over it as a screen, as WebGpuView's fsComposite.
 const FS_COMPOSITE = `#version 300 es
 precision highp float;
 in vec2 uv; uniform sampler2D tex; uniform sampler2D frame; uniform sampler2D wide; uniform vec4 p;
@@ -1687,7 +1667,10 @@ void main() {
 	// The glow spreads over Decals and Textures too, as WebGpuView's fsComposite.
 	// Narrow and wide blurs added, as WebGpuView's fsComposite.
 	vec3 g = (texture(tex, uv).rgb * ${GLOW_NARROW.weight} + texture(wide, uv).rgb * ${GLOW_WIDE.weight}) * p.z;
-	vec3 c = pow(min(pow(f, vec3(2.2)) + g, vec3(1.0)), vec3(1.0 / 2.2));
+	// In display values, c + g (1 - c), dithered, as WebGpuView's glowOver.
+	float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+	vec3 s = clamp(pow(min(g, vec3(1.0)), vec3(1.0 / 2.2)) + n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b))), 0.0, 1.0);
+	vec3 c = f + s * (1.0 - f);
 	// ColorCorrection, as WebGpuView's fsComposite applies it.
 	if (grade0.w > 0.5) {
 		c = clamp(c + grade0.x, 0.0, 1.0);
@@ -1696,8 +1679,7 @@ void main() {
 		c = clamp(grey + (c - grey) * (1.0 + grade0.z), 0.0, 1.0);
 		c *= grade1.rgb;
 	}
-	float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-	o = vec4(clamp(c + n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b))), 0.0, 1.0), 1.0);
+	o = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 const FS_GLOW = `#version 300 es
 precision highp float;
@@ -5091,47 +5073,16 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFbo);
 	}
 
-	private brightProgram?: Program;
-	/** This frame blooms the whole picture: see draw. */
-	private bloomAll = false;
-
 	/**
-	 * The glow blurred, once the place is drawn and in frameTex: with `bloom`,
-	 * the frame's bright-pass added to Neon's source (0) into 2 first, as
-	 * WebGpuView's blurGlow; then narrow across and down into 0, and on across
-	 * and down into 2, the wide blur.
+	 * The glow blurred, once the place is drawn and in frameTex, as
+	 * WebGpuView's blurGlow: narrow across and down into 0, and on across and
+	 * down into 2, the wide blur.
 	 */
-	private blurGlow(bloom: boolean): void {
+	private blurGlow(): void {
 		const gl = this.gl;
 		const [w, h] = this.glowSize;
 		gl.viewport(0, 0, w, h);
 		gl.disable(gl.DEPTH_TEST);
-		let first: 0 | 2 = 0;
-		if (bloom) {
-			this.brightProgram ??= this.link(VS_FULL, FS_BRIGHT);
-			const prog = this.brightProgram.program;
-			gl.useProgram(prog);
-			gl.bindFramebuffer(gl.FRAMEBUFFER, this.glowFbo[2]);
-			gl.activeTexture(gl.TEXTURE1);
-			gl.bindTexture(gl.TEXTURE_2D, this.glowTex[0]);
-			gl.activeTexture(gl.TEXTURE0);
-			gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
-			gl.uniform1i(gl.getUniformLocation(prog, "frame"), 0);
-			gl.uniform1i(gl.getUniformLocation(prog, "src"), 1);
-			const b = this.lighting?.post.bloom;
-			gl.uniform4f(
-				gl.getUniformLocation(prog, "p"),
-				bloomStart(b?.threshold ?? 2),
-				0,
-				BLOOM_STEEP,
-				BLOOM_STRENGTH,
-			);
-			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			gl.activeTexture(gl.TEXTURE1);
-			gl.bindTexture(gl.TEXTURE_2D, null);
-			gl.activeTexture(gl.TEXTURE0);
-			first = 2;
-		}
 		gl.useProgram(this.blurProgram.program);
 		const p = gl.getUniformLocation(this.blurProgram.program, "p");
 		const spread = glowSpread(h, this.shape);
@@ -5141,7 +5092,7 @@ export class WebGl2View implements ViewRenderer {
 		const moreQ = (more * qh) / h;
 		// Narrow at half the view's size; the wide blur's two at a quarter, into 3 and 4.
 		for (const [from, into, step, sigma, size] of [
-			[first, 1, [1 / w, 0], narrow, [w, h]],
+			[0, 1, [1 / w, 0], narrow, [w, h]],
 			[1, 0, [0, 1 / h], narrow, [w, h]],
 			[0, 3, [1 / qw, 0], moreQ, [qw, qh]],
 			[3, 4, [0, 1 / qh], moreQ, [qw, qh]],
@@ -5184,7 +5135,7 @@ export class WebGl2View implements ViewRenderer {
 			gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.frameFbo);
-		if (glowing) this.blurGlow(this.bloomAll);
+		if (glowing) this.blurGlow();
 		gl.viewport(0, 0, w, h);
 		gl.disable(gl.DEPTH_TEST);
 		// A BlurEffect: the frame blurred across into its spare, and back down into itself.
@@ -6151,11 +6102,8 @@ void main() {
 		const hlOn =
 			this.hl !== null && !heat && !wire && featureOn(this.render.features, "highlightObjects");
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted;
-		// A BloomEffect blooms the whole picture, Neon or not: see FS_BRIGHT.
-		// The Bloom switch alone, not Neon glow's or CrackedLava's too: see WebGpuView.draw.
-		const bloom = postOn && !!this.lighting?.post.bloom && !heat && !wire && !tinted;
-		this.bloomAll = bloom;
-		const glowing = ((this.glowing && show.glow) || bloom) && !heat && !wire && !tinted;
+		// A BloomEffect is Neon's glow's strength and spread alone, as WebGpuView's (glowShape).
+		const glowing = this.glowing && show.glow && !heat && !wire && !tinted;
 		const partsMoved = this.skyDirty;
 		const clock = this.clock;
 		clock?.start();

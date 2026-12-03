@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.221",
+		date: "2026-12-03",
+		headline: "Neon glows as Fast glow drew it, always.",
+		changed: [
+			"Neon's glow is always drawn the Fast glow way, which matches Studio more closely and costs less while the camera moves. The Fast glow switch is gone.",
+			"A BloomEffect now sets only the strength and size of Neon's glow, as in Studio. It no longer blooms other bright parts, and costs nothing in a place with no Neon in view.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.220",
 		date: "2026-12-03",
 		headline: "Fast glow, an experimental switch.",

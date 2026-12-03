@@ -152,10 +152,16 @@ export function servicesPage({ registry }: PageContext): DocPage {
 				text:
 					"The catalogue is built from Roblox's own documentation repository and shipped " +
 					"with Roswaal, so nothing here talks to the network. It holds what a game script " +
-					"may call: methods behind a security context are not offered, and neither are " +
-					"deprecated ones. Methods a service inherits are included down to `Instance`, " +
-					"which is where they stop — `Find First Child` and `Destroy` have nodes of their " +
-					"own.",
+					"may call: methods behind a security context are not offered. Methods a service " +
+					"inherits are included down to `Instance`, which is where they stop — " +
+					"`Find First Child` and `Destroy` have nodes of their own.",
+			},
+			{
+				t: "note",
+				kind: "warn",
+				text:
+					"**Deprecated** methods, properties and events are listed struck through, and a " +
+					"node that uses one carries a warning. Use what the warning names instead.",
 			},
 			{
 				t: "note",

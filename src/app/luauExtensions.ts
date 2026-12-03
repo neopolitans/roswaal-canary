@@ -180,7 +180,13 @@ export function luauExtensions(options: LuauExtensionOptions = {}): Extension[] 
 		extensions.push(history(), closeBrackets());
 		if (completion)
 			extensions.push(
-				autocompletion({ override: [completion], icons: false }),
+				autocompletion({
+					override: [completion],
+					icons: false,
+					// A member the engine has deprecated, struck through as Studio shows it.
+					optionClass: (option) =>
+						(option as { deprecated?: boolean }).deprecated ? "luau-completion-deprecated" : "",
+				}),
 				completingWord,
 				hoverPick,
 			);

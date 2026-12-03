@@ -38,6 +38,7 @@ import {
 	type Signature,
 } from "../core/nodes/index.js";
 import { localNameOf } from "../core/nodes/variables.js";
+import { own } from "../core/ownTable.js";
 import { isService, lastSegment, ROBLOX_SERVICES } from "../core/roblox.js";
 import {
 	DATATYPES as ENGINE_DATATYPES,
@@ -52,6 +53,34 @@ import { propertiesOf } from "../core/robloxProperties.js";
 import { DATATYPE_STATICS } from "../core/robloxStatics.js";
 import type { NodeScript, Target } from "../core/schema.js";
 import { surfacesIn } from "./edits.js";
+
+/**
+ * A completion, and whether the engine has deprecated what it names. The
+ * editor draws a deprecated row struck through: `luauExtensions.ts` reads the
+ * flag for the row's class.
+ */
+export interface LuauCompletion extends Completion {
+	deprecated?: true;
+}
+
+/**
+ * A completion for something the engine may have deprecated. A deprecated one
+ * is still offered, as Studio offers it: struck through, after everything in
+ * use, and saying what the documentation says to use instead.
+ */
+function offered(
+	completion: Completion,
+	entry: { deprecated?: boolean; deprecatedNote?: string } | undefined,
+): LuauCompletion {
+	if (!entry?.deprecated) return completion;
+	const note = `Deprecated.${entry.deprecatedNote ? ` ${entry.deprecatedNote}` : ""}`;
+	return {
+		...completion,
+		deprecated: true,
+		boost: -99,
+		info: typeof completion.info === "string" ? `${note} ${completion.info}` : note,
+	};
+}
 
 /**
  * A standard library's functions and constants, for completion after its
@@ -70,38 +99,48 @@ function libraryMembers(name: string): Completion[] {
 	};
 	return [
 		...library.functions
-			.filter((f) => !f.deprecated && once(f.name))
-			.map((f) => ({
-				label: f.name,
-				type: "function",
-				detail: `${signatureText(f.params)}${f.returns ? ` → ${f.returns}` : ""}`,
-				info: f.summary,
-			})),
+			.filter((f) => once(f.name))
+			.map((f) =>
+				offered(
+					{
+						label: f.name,
+						type: "function",
+						detail: `${signatureText(f.params)}${f.returns ? ` → ${f.returns}` : ""}`,
+						info: f.summary,
+					},
+					f,
+				),
+			),
 		...library.properties
-			.filter((p) => !p.deprecated && once(p.name))
-			.map((p) => ({
-				label: p.name,
-				type: "constant",
-				detail: p.type,
-				info: p.summary,
-			})),
+			.filter((p) => once(p.name))
+			.map((p) => offered({ label: p.name, type: "constant", detail: p.type, info: p.summary }, p)),
 	];
 }
 
 /** A class's properties and events, as a dot reaches them: `part.Touched:Connect(…)` reads an event with a dot too. */
 function classMembers(className: string): Completion[] {
 	return [
-		...propertiesOf(className).map((p) => ({
-			label: p.name,
-			type: "property",
-			detail: p.enum ?? `${p.type ?? ""}${nilableProperty(className, p.name) ? "?" : ""}`,
-		})),
-		...eventsOf(className).map((e) => ({
-			label: e.name,
-			type: "event",
-			detail: `event${signatureText(e.params)}`,
-			info: e.summary,
-		})),
+		...propertiesOf(className).map((p) =>
+			offered(
+				{
+					label: p.name,
+					type: "property",
+					detail: p.enum ?? `${p.type ?? ""}${nilableProperty(className, p.name) ? "?" : ""}`,
+				},
+				p,
+			),
+		),
+		...eventsOf(className).map((e) =>
+			offered(
+				{
+					label: e.name,
+					type: "event",
+					detail: `event${signatureText(e.params)}`,
+					info: e.summary,
+				},
+				e,
+			),
+		),
 	];
 }
 
@@ -142,9 +181,9 @@ function typedDotMembers(held: GraphType, roblox: boolean): Completion[] {
 	if (className) return classMembers(className);
 	const datatype = roblox ? datatypeOf(held.type) : undefined;
 	if (datatype) {
-		return valueProperties(datatype)
-			.filter((p) => !p.deprecated)
-			.map((p) => ({ label: p.name, type: "property", detail: p.type, info: p.summary }));
+		return valueProperties(datatype).map((p) =>
+			offered({ label: p.name, type: "property", detail: p.type, info: p.summary }, p),
+		);
 	}
 	return (held.fields ?? []).map((name) => ({ label: name, type: "property", detail: "field" }));
 }
@@ -210,24 +249,34 @@ const MEMBER_PATH = /([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)([.:])
 function typedColonMembers(held: GraphType): Completion[] {
 	const className = heldBy(held.type, undefined).className;
 	if (className) {
-		return methodsOf(className).map((m) => ({
-			label: m.name,
-			type: "method",
-			detail: `${m.detail}${m.returns ? ` → ${m.returns}` : ""}`,
-			info: m.summary,
-		}));
+		return methodsOf(className).map((m) =>
+			offered(
+				{
+					label: m.name,
+					type: "method",
+					detail: `${m.detail}${m.returns ? ` → ${m.returns}` : ""}`,
+					info: m.summary,
+				},
+				m,
+			),
+		);
 	}
 	const datatype = datatypeOf(held.type);
 	if (!datatype) return [];
 	const seen = new Set<string>();
 	return ENGINE.datatypes[datatype].methods
-		.filter((m) => !m.deprecated && !seen.has(m.name) && seen.add(m.name))
-		.map((m) => ({
-			label: m.name,
-			type: "method",
-			detail: `${signatureText(m.params)}${m.returns ? ` → ${m.returns}` : ""}`,
-			info: m.summary,
-		}));
+		.filter((m) => !seen.has(m.name) && seen.add(m.name))
+		.map((m) =>
+			offered(
+				{
+					label: m.name,
+					type: "method",
+					detail: `${signatureText(m.params)}${m.returns ? ` → ${m.returns}` : ""}`,
+					info: m.summary,
+				},
+				m,
+			),
+		);
 }
 
 /**
@@ -475,12 +524,12 @@ export function luauCompletionSource(
 		if (enumPath) {
 			const [, enumName, written] = ENUM_PATH.exec(enumPath.text)!;
 			const options = enumName
-				? (ENGINE.enums[enumName]?.items ?? [])
-						.filter((i) => !i.deprecated)
-						.map((i) => ({ label: i.name, type: "enum", detail: String(i.value), info: i.summary }))
-				: Object.entries(ENGINE.enums)
-						.filter(([, e]) => !e.deprecated)
-						.map(([name, e]) => ({ label: name, type: "enum", info: e.summary }));
+				? (ENGINE.enums[enumName]?.items ?? []).map((i) =>
+						offered({ label: i.name, type: "enum", detail: String(i.value), info: i.summary }, i),
+					)
+				: Object.entries(ENGINE.enums).map(([name, e]) =>
+						offered({ label: name, type: "enum", info: e.summary }, e),
+					);
 			if (options.length > 0)
 				return { from: enumPath.to - written.length, options, validFor: /^\w*$/ };
 		}
@@ -522,11 +571,9 @@ export function luauCompletionSource(
 				if (kids.length > 0) {
 					const className = instanceClassOfChain(text, dotted.from, chain.split("."), instances);
 					const properties = className
-						? propertiesOf(className).map((p) => ({
-								label: p.name,
-								type: "property",
-								detail: p.enum ?? p.type ?? "",
-							}))
+						? propertiesOf(className).map((p) =>
+								offered({ label: p.name, type: "property", detail: p.enum ?? p.type ?? "" }, p),
+							)
 						: [];
 					return {
 						from: dotted.to - typed.length,
@@ -653,12 +700,17 @@ export function luauCompletionSource(
 			// its members are reached from an instance, not from the name.
 			const statics = roblox ? (DATATYPE_STATICS[owner] ?? []) : [];
 			const options = [
-				...statics.map((item) => ({
-					label: item.name,
-					type: item.kind === "constant" ? "constant" : "function",
-					detail: item.detail,
-					info: item.summary,
-				})),
+				...statics.map((item) =>
+					offered(
+						{
+							label: item.name,
+							type: item.kind === "constant" ? "constant" : "function",
+							detail: item.detail,
+							info: item.summary,
+						},
+						item,
+					),
+				),
 				...libraryMembers(owner),
 			];
 			return options.length > 0 ? { from, options, validFor: /^\w*$/ } : null;
@@ -687,12 +739,17 @@ export function luauCompletionSource(
 			if (methods.length > 0) {
 				return {
 					from: colon.to - written.length,
-					options: methods.map((m) => ({
-						label: m.name,
-						type: "method",
-						detail: `${m.detail}${m.returns ? ` → ${m.returns}` : ""}`,
-						info: m.summary,
-					})),
+					options: methods.map((m) =>
+						offered(
+							{
+								label: m.name,
+								type: "method",
+								detail: `${m.detail}${m.returns ? ` → ${m.returns}` : ""}`,
+								info: m.summary,
+							},
+							m,
+						),
+					),
 					validFor: /^\w*$/,
 				};
 			}
@@ -706,10 +763,9 @@ export function luauCompletionSource(
 				from: typePosition.to - written.length,
 				options: [
 					...LUAU_TYPE_NAMES.map((label) => ({ label, type: "type" })),
-					...(roblox ? [...ROBLOX_CLASSES, ...ENGINE_DATATYPES] : []).map((label) => ({
-						label,
-						type: "class",
-					})),
+					...(roblox ? [...ROBLOX_CLASSES, ...ENGINE_DATATYPES] : []).map((label) =>
+						offered({ label, type: "class" }, own(ENGINE.classes, label)),
+					),
 				],
 				validFor: /^\w*$/,
 			};

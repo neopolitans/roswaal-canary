@@ -36,6 +36,7 @@ import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
+import { deprecatedTitle, rowClass } from "./menuSearch.js";
 import { commentRows, type Preset } from "./NodeMenu.jsx";
 import { COMMENT_DEFAULT_COLOR, DOC_COMMENT_COLOR } from "./palette.js";
 import {
@@ -92,6 +93,9 @@ interface Hit {
 	deep?: boolean;
 	/** See `Preset.readOnly`. */
 	readOnly?: true;
+	/** See `Preset.deprecated`. */
+	deprecated?: true;
+	deprecatedNote?: string;
 	/** What the filter chips narrow on. `graph` for anything the graph declares. */
 	filter: MenuFilter;
 }
@@ -170,6 +174,8 @@ export function NodePicker({
 					member: preset.member,
 					deep: preset.deep,
 					readOnly: preset.readOnly,
+					deprecated: preset.deprecated,
+					deprecatedNote: preset.deprecatedNote,
 					filter: "graph" as const,
 				},
 			];
@@ -218,7 +224,13 @@ export function NodePicker({
 		return all
 			.map((hit) => ({ hit, score: score(hit, q) }))
 			.filter((x) => x.score > 0)
-			.sort((a, b) => b.score - a.score || a.hit.title.localeCompare(b.hit.title))
+			.sort(
+				(a, b) =>
+					// What the engine has deprecated, after everything in use.
+					Number(a.hit.deprecated === true) - Number(b.hit.deprecated === true) ||
+					b.score - a.score ||
+					a.hit.title.localeCompare(b.hit.title),
+			)
 			.map((x) => x.hit);
 	}, [all, query]);
 
@@ -378,7 +390,8 @@ export function NodePicker({
 									return (
 										<button
 											key={hit.key}
-											className={cx("node-picker-hit", i === active && "on")}
+											className={cx("node-picker-hit", i === active && "on", rowClass(hit))}
+											title={deprecatedTitle(hit)}
 											draggable
 											onPointerEnter={(e) => {
 												if (e.pointerType === "mouse") setActive(i);

@@ -66,6 +66,7 @@ import {
 } from "../core/scriptCalls.js";
 import {
 	CALL_OPTIONS,
+	callDeprecated,
 	callDetail,
 	callLabel,
 	SERVICE_CALL,
@@ -282,8 +283,12 @@ function EventPicker({ node }: { node: GraphNode }) {
 					value={current}
 					detailOf={(name) => {
 						const event = events.find((e) => e.name === name);
-						return event ? eventSignature(event) : "";
+						if (!event) return "";
+						return event.deprecated
+							? `Deprecated.${event.deprecatedNote ? ` ${event.deprecatedNote}` : ""}`
+							: eventSignature(event);
 					}}
+					deprecatedOf={(name) => events.find((e) => e.name === name)?.deprecated === true}
 					onPick={pick}
 					onClose={() => setPicking(false)}
 				/>
@@ -1103,6 +1108,7 @@ function CallPicker({ node }: { node: GraphNode }) {
 					value={label ?? ""}
 					groupOf={(value) => splitCall(value)?.service ?? "Other"}
 					detailOf={callDetail}
+					deprecatedOf={callDeprecated}
 					onPick={pick}
 					onClose={() => setPicking(false)}
 				/>

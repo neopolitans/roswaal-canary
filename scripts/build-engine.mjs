@@ -19,8 +19,8 @@
  *
  * ## Attribution
  *
- * The summaries are Roblox's text, used under CC BY 4.0 and changed (each
- * shortened to its first sentence, its markup removed). They are not 0BSD. The
+ * The summaries and deprecation notes are Roblox's text, used under CC BY 4.0
+ * and changed (each shortened to one sentence, its markup removed). They are not 0BSD. The
  * notice travels inside the JSON as `licence`, and is on the Attributions page
  * and in ATTRIBUTIONS.md.
  *
@@ -37,7 +37,7 @@ import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fetchReference, parseYaml } from "./lib/creatorDocs.ts";
+import { deprecationOf, fetchReference, parseYaml } from "./lib/creatorDocs.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = "Roblox/creator-docs";
@@ -57,8 +57,8 @@ function brief(text) {
 }
 
 const list = (value) => (Array.isArray(value) ? value : []);
-const deprecated = (entry) =>
-	String(entry.deprecation_message ?? "").trim() !== "" || list(entry.tags).includes("Deprecated");
+/** `deprecated: true`, and `deprecatedNote` where the documentation says what to use instead. */
+const deprecation = (entry) => deprecationOf(entry);
 
 /** A member's own name: `BasePart.Touched` is `Touched`, `Instance:IsA` is `IsA`. */
 function own(full) {
@@ -97,7 +97,7 @@ function common(entry) {
 			? { capabilities: list(entry.capabilities).map(String) }
 			: {}),
 		...(list(entry.tags).length > 0 ? { tags: list(entry.tags).map(String) } : {}),
-		...(deprecated(entry) ? { deprecated: true } : {}),
+		...deprecation(entry),
 	};
 }
 
@@ -148,7 +148,7 @@ for (const [name, doc] of [...(await fetchAll("classes", await folder("classes")
 		summary: brief(doc.summary),
 		...(list(doc.tags).length > 0 ? { tags: list(doc.tags).map(String) } : {}),
 		...(doc.memory_category ? { memoryCategory: String(doc.memory_category) } : {}),
-		...(deprecated(doc) ? { deprecated: true } : {}),
+		...deprecation(doc),
 		properties: list(doc.properties).map((e) => ({
 			...common(e),
 			type: String(e.type ?? ""),
@@ -172,12 +172,12 @@ const enums = {};
 for (const [name, doc] of [...(await fetchAll("enums", await folder("enums")))].sort()) {
 	enums[name] = {
 		summary: brief(doc.summary),
-		...(deprecated(doc) ? { deprecated: true } : {}),
+		...deprecation(doc),
 		items: list(doc.items).map((item) => ({
 			name: String(item.name ?? ""),
 			value: Number(item.value ?? 0),
 			summary: brief(item.summary),
-			...(deprecated(item) ? { deprecated: true } : {}),
+			...deprecation(item),
 		})),
 	};
 }
@@ -225,7 +225,7 @@ const catalogue = {
 	licence:
 		"Text from Roblox's Creator Documentation (https://github.com/Roblox/creator-docs), " +
 		"(c) Roblox Corporation, used under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). " +
-		"Changed: each summary shortened to its first sentence and its markup removed. " +
+		"Changed: each summary and deprecation note shortened to one sentence and its markup removed. " +
 		"Not covered by Roswaal's 0BSD licence; see ATTRIBUTIONS.md.",
 	studioVersion,
 	classes,

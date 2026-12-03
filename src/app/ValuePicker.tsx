@@ -69,6 +69,11 @@ export interface ValuePickerProps {
 	groupsFirst?: readonly string[];
 	/** A line under the highlighted value. Absent shows nothing. */
 	detailOf?: (value: string) => string;
+	/**
+	 * Whether a value is one the engine has deprecated: still listed, struck
+	 * through, and after everything in use when searching.
+	 */
+	deprecatedOf?: (value: string) => boolean;
 	/** A dot in a value's colour beside it, where it has one: a type's wire colour. */
 	colorOf?: (value: string) => string | undefined;
 	/**
@@ -107,18 +112,28 @@ function score(name: string, query: string): number {
 	return 0;
 }
 
-/** The values matching a search, best first; null for no search. */
+/**
+ * The values matching a search, best first; null for no search. A deprecated
+ * value comes after every one in use, however well it matches.
+ */
 export function rankMatches(
 	options: readonly string[],
 	query: string,
 	labelOf?: (value: string) => string,
+	deprecatedOf?: (value: string) => boolean,
 ): string[] | null {
 	const needle = query.trim().toLowerCase();
 	if (needle === "") return null;
 	return options
-		.map((name) => ({ name, rank: score(labelOf?.(name) ?? name, needle) }))
+		.map((name) => ({
+			name,
+			rank: score(labelOf?.(name) ?? name, needle),
+			old: deprecatedOf?.(name) === true,
+		}))
 		.filter((entry) => entry.rank > 0)
-		.sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name))
+		.sort(
+			(a, b) => Number(a.old) - Number(b.old) || b.rank - a.rank || a.name.localeCompare(b.name),
+		)
 		.map((entry) => entry.name);
 }
 
@@ -143,7 +158,7 @@ export function classDetail(name: string): string {
 }
 
 export function ValuePicker(props: ValuePickerProps) {
-	const { options, detailOf, groupsFirst, colorOf, labelOf } = props;
+	const { options, detailOf, deprecatedOf, groupsFirst, colorOf, labelOf } = props;
 	// By purpose, a class leaves its family's heading for its purpose's. Only a
 	// class the caller put under its family: a type this graph declares stays
 	// under the graph's own heading.
@@ -179,7 +194,10 @@ export function ValuePicker(props: ValuePickerProps) {
 	// Grouping is dropped while searching. Six matches spread over four headings
 	// is four headings too many, and the thing you are doing when you type is
 	// reading one list top to bottom.
-	const matches = useMemo(() => rankMatches(options, needle, labelOf), [options, needle]);
+	const matches = useMemo(
+		() => rankMatches(options, needle, labelOf, deprecatedOf),
+		[options, needle],
+	);
 
 	const groups = useMemo(() => {
 		if (matches !== null) return null;
@@ -299,7 +317,12 @@ export function ValuePicker(props: ValuePickerProps) {
 		return (
 			<button
 				key={name}
-				className={cx("value-option", name === active && "on", name === props.value && "current")}
+				className={cx(
+					"value-option",
+					name === active && "on",
+					name === props.value && "current",
+					deprecatedOf?.(name) && "value-option--deprecated",
+				)}
 				onPointerEnter={() => setActive(name)}
 				onClick={() => commit(name)}
 			>

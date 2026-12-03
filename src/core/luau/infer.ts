@@ -110,7 +110,7 @@ export function methodsOf(className: string): (ClassMethod & { from: string })[]
 
 /**
  * A class's events, its own first and then each ancestor's, once each —
- * `Part` reaches `BasePart.Touched`. Deprecated ones are left out.
+ * `Part` reaches `BasePart.Touched`. Deprecated ones are among them, marked.
  */
 export function eventsOf(className: string): (EngineEvent & { from: string })[] {
 	const out: (EngineEvent & { from: string })[] = [];
@@ -121,7 +121,7 @@ export function eventsOf(className: string): (EngineEvent & { from: string })[] 
 		walked.add(current);
 		const found: EngineClass | undefined = ENGINE.classes[current];
 		for (const event of found?.events ?? []) {
-			if (event.deprecated || seen.has(event.name)) continue;
+			if (seen.has(event.name)) continue;
 			seen.add(event.name);
 			out.push({ ...event, from: current });
 		}

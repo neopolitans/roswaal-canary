@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	CreatorDocsError,
+	deprecationOf,
 	fetchReference,
 	firstSentence,
 	methodsOf,
@@ -148,7 +149,17 @@ describe("a class file", () => {
 	});
 
 	it("keeps only what a game script can call", () => {
-		expect(methods.map((m) => m.name)).toEqual(["IsReady", "Bind", "LoadAsync"]);
+		expect(methods.map((m) => m.name)).toEqual(["IsReady", "Bind", "LoadAsync", "OldWay"]);
+	});
+
+	/** Kept, as Studio lists it struck through, and marked so the editor can. */
+	it("keeps a deprecated method, marked, with what to use instead", () => {
+		expect(byName("OldWay")).toMatchObject({
+			deprecated: true,
+			deprecatedNote: "Superseded by something else.",
+		});
+		expect(byName("IsReady")?.deprecated).toBeUndefined();
+		expect(byName("IsReady")?.deprecatedNote).toBeUndefined();
 	});
 
 	it("reads a method's signature", () => {
@@ -177,6 +188,47 @@ describe("a class file", () => {
 	it("leaves a method that returns nothing with no return type", () => {
 		expect(byName("Bind")?.returns).toBe("");
 		expect(byName("Bind")?.pure).toBeUndefined();
+	});
+});
+
+describe("a deprecation", () => {
+	it("is the tag or a message, either one", () => {
+		expect(deprecationOf({ tags: ["Deprecated"], deprecation_message: "" })).toEqual({
+			deprecated: true,
+		});
+		expect(deprecationOf({ tags: [], deprecation_message: "Use `Other` instead." })).toEqual({
+			deprecated: true,
+			deprecatedNote: "Use Other instead.",
+		});
+		expect(deprecationOf({ tags: [], deprecation_message: "" })).toEqual({});
+		expect(deprecationOf({ tags: ["Hidden"] })).toEqual({});
+	});
+
+	it("notes the first sentence that says more than that it is deprecated", () => {
+		expect(
+			deprecationOf({
+				deprecation_message: "This property is deprecated. Use `AssemblyLinearVelocity` instead.",
+			}).deprecatedNote,
+		).toBe("Use AssemblyLinearVelocity instead.");
+		expect(
+			deprecationOf({
+				deprecation_message: "This event is deprecated. Do not use it for new work.",
+			}),
+		).toEqual({ deprecated: true });
+	});
+
+	it("reads a cross-reference as what it links to", () => {
+		expect(
+			deprecationOf({
+				deprecation_message:
+					"This method has been superseded by\n`Class.Humanoid:ApplyDescriptionAsync()|ApplyDescriptionAsync()`.",
+			}).deprecatedNote,
+		).toBe("This method has been superseded by ApplyDescriptionAsync().");
+		expect(
+			deprecationOf({
+				deprecation_message: "This event is deprecated in favor of `Class.BasePart.Touched`.",
+			}).deprecatedNote,
+		).toBe("This event is deprecated in favor of BasePart.Touched.");
 	});
 });
 

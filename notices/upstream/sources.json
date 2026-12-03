@@ -54,7 +54,7 @@
 		"name": "Roblox Creator Documentation",
 		"holder": "Roblox Corporation",
 		"spdx": "CC-BY-4.0",
-		"covers": "The one-sentence summaries of the engine's API, shortened and with markup removed.",
+		"covers": "The one-sentence summaries and deprecation notes of the engine's API, shortened and with markup removed.",
 		"source": "Roblox/creator-docs · LICENSE",
 		"url": "https://github.com/Roblox/creator-docs/blob/main/LICENSE",
 		"retrieved": "2026-10-08"

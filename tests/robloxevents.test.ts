@@ -23,8 +23,15 @@ describe("an instance's events", () => {
 		expect(new Set(events.map((e) => e.name)).size).toBe(events.length);
 	});
 
-	it("leaves deprecated ones out", () => {
-		expect(eventsOf("BasePart").map((e) => e.name)).not.toContain("LocalSimulationTouched");
+	/** Listed, as Studio lists them struck through, and marked so the editor can. */
+	it("keeps deprecated ones, marked", () => {
+		const events = eventsOf("BasePart");
+		expect(events.find((e) => e.name === "LocalSimulationTouched")).toMatchObject({
+			deprecated: true,
+			deprecatedNote: "This event is deprecated in favor of BasePart.Touched.",
+		});
+		expect(events.find((e) => e.name === "Touched")?.deprecated).toBeUndefined();
+		expect(eventOf("BasePart", "LocalSimulationTouched")?.deprecated).toBe(true);
 	});
 
 	it("types the handler's parameters as Luau writes them", () => {

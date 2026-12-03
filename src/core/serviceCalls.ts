@@ -217,9 +217,17 @@ export function callDetail(text: string): string {
 	const split = splitCall(text);
 	const method = split && serviceMethod(split.service, split.method);
 	if (!method) return "";
+	if (method.deprecated)
+		return `Deprecated.${method.deprecatedNote ? ` ${method.deprecatedNote}` : ""}`;
 	const signature = method.params.map((p) => p.name).join(", ");
 	const yields = method.yields ? "  ›  yields" : "";
 	return `${method.name}(${signature})  ›  ${method.returns || "no result"}${yields}`;
+}
+
+/** Whether a `Service:Method` the picker lists is one the engine has deprecated. */
+export function callDeprecated(text: string): boolean {
+	const split = splitCall(text);
+	return (split && serviceMethod(split.service, split.method))?.deprecated === true;
 }
 
 /** The subtitle under the node's title: the call it will write. */

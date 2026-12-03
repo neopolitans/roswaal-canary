@@ -26,6 +26,10 @@ export interface InstanceEvent {
 	/** The class that declares it, which may be an ancestor of the one asked about. */
 	owner: string;
 	params: EventParam[];
+	/** The engine has deprecated it: listed struck through, and a node on it warns. */
+	deprecated?: true;
+	/** What the documentation says to use instead, where it says. */
+	deprecatedNote?: string;
 }
 
 /**
@@ -52,8 +56,8 @@ function ancestry(className: string): string[] {
 
 /**
  * Every event an instance of `className` fires, its own first, then its
- * ancestors'. Deprecated events are left out: they still fire, but nothing
- * new should be built on one. An unknown class has none.
+ * ancestors'. Deprecated events are among them, marked: they still fire, and
+ * are listed struck through as Studio lists them. An unknown class has none.
  */
 export function eventsOf(className: string | undefined): InstanceEvent[] {
 	if (!className) return [];
@@ -61,7 +65,7 @@ export function eventsOf(className: string | undefined): InstanceEvent[] {
 	const seen = new Set<string>();
 	for (const owner of ancestry(className)) {
 		for (const event of ENGINE.classes[owner].events) {
-			if (event.deprecated || seen.has(event.name)) continue;
+			if (seen.has(event.name)) continue;
 			seen.add(event.name);
 			out.push(describe(owner, event));
 		}
@@ -120,6 +124,8 @@ function describe(owner: string, event: EngineEvent): InstanceEvent {
 			name: p.name || `arg${i + 1}`,
 			type: luauTypeOf(p.type),
 		})),
+		...(event.deprecated ? { deprecated: true as const } : {}),
+		...(event.deprecated && event.deprecatedNote ? { deprecatedNote: event.deprecatedNote } : {}),
 	};
 }
 

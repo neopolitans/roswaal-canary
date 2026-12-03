@@ -35,13 +35,21 @@ export function readOnlyNote(names: readonly string[], searching: boolean): stri
 	return `${names[0]}, ${names[1]} and ${names.length - 2} more are read-only.`;
 }
 
-/** The class's properties matching `query`, settable and not, names starting with it first. */
+/**
+ * The class's properties matching `query`, settable and not: names starting
+ * with it first, and deprecated ones after every one in use.
+ */
 export function propertyMatches(className: string, query: string) {
 	const q = query.trim().toLowerCase();
 	const all = propertiesOf(className)
 		.map((p, i) => ({ ...p, i, at: q === "" ? 0 : p.name.toLowerCase().indexOf(q) }))
 		.filter((p) => p.at >= 0)
-		.sort((a, b) => Number(a.at !== 0) - Number(b.at !== 0) || a.i - b.i);
+		.sort(
+			(a, b) =>
+				Number(a.deprecated === true) - Number(b.deprecated === true) ||
+				Number(a.at !== 0) - Number(b.at !== 0) ||
+				a.i - b.i,
+		);
 	const settable = all.filter((p) => !readOnlyToScripts(className, p.name));
 	const readOnly = all.filter((p) => readOnlyToScripts(className, p.name)).map((p) => p.name);
 	return { settable, readOnly };
@@ -142,7 +150,16 @@ export function PropertyField({
 								key={p.name}
 								role="option"
 								aria-selected={i === active}
-								className={cx("property-list-item", i === active && "on")}
+								className={cx(
+									"property-list-item",
+									i === active && "on",
+									p.deprecated && "property-list-item--deprecated",
+								)}
+								title={
+									p.deprecated
+										? `Deprecated.${p.deprecatedNote ? ` ${p.deprecatedNote}` : ""}`
+										: undefined
+								}
 								onPointerEnter={() => setActive(i)}
 								onPointerDown={(e) => {
 									e.preventDefault();

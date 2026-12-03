@@ -32,6 +32,10 @@ export interface TypeField {
 	type: string;
 	/** A Roblox property a script can read and not set. See `readOnlyToScripts`. */
 	readOnly?: true;
+	/** A Roblox property the engine has deprecated: listed struck through. */
+	deprecated?: true;
+	/** What the documentation says to use instead, where it says. */
+	deprecatedNote?: string;
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;

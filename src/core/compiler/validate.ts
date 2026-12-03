@@ -29,7 +29,7 @@ import {
 } from "../nodes/variables.js";
 import { ownTable } from "../ownTable.js";
 import { isService, isSubclassOf } from "../roblox.js";
-import { readOnlyToScripts } from "../robloxEngine.js";
+import { deprecatedMember, deprecationMessage, readOnlyToScripts } from "../robloxEngine.js";
 import {
 	ENGINE_TYPES,
 	type GraphNode,
@@ -40,6 +40,13 @@ import {
 	type Target,
 } from "../schema.js";
 import { SCRIPT_CALLS, scriptCallOf } from "../scriptCalls.js";
+import {
+	methodOf,
+	SERVICE_CALL,
+	SERVICE_VALUE,
+	serviceFromSource,
+	serviceOf,
+} from "../serviceCalls.js";
 import { declaredTableTypes, declaredTypeFields } from "../typeFields.js";
 import type { Diagnostic } from "./emit.js";
 import { GraphIndex } from "./graph.js";
@@ -652,6 +659,30 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 		});
 	}
 
+	// -- deprecated members ------------------------------------------------
+	//
+	// A node on a member the engine has deprecated still compiles and still
+	// runs, so it is a warning, marked on the node. Only where the graph says
+	// which class the member is read off.
+	if (script.target !== "lune") {
+		for (const node of script.nodes) {
+			const use = memberUse(script, registry, node);
+			if (!use) continue;
+			const deprecation = deprecatedMember(use.owner, use.kind, use.name);
+			if (!deprecation) continue;
+			out.push({
+				severity: "warning",
+				message: deprecationMessage(
+					`${use.owner}${use.kind === "methods" ? ":" : "."}${use.name}`,
+					deprecation,
+				),
+				node: node.id,
+				...(use.pin ? { pin: use.pin } : {}),
+				attention: true,
+			});
+		}
+	}
+
 	// -- entry points ------------------------------------------------------
 	const entries = index.entryNodes();
 	if (entries.length === 0 && script.nodes.length > 0) {
@@ -768,6 +799,98 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 	}
 
 	return out;
+}
+
+/** An engine member a node reads, sets, calls or listens to, and the class it is a member of. */
+interface MemberUse {
+	owner: string;
+	kind: "properties" | "methods" | "events";
+	name: string;
+	/** The pin the name is typed into, where it is a pin and not the node's configuration. */
+	pin?: string;
+}
+
+/** The text typed into a node's pin, when nothing is wired into it. */
+function typedInto(script: NodeScript, registry: Registry, node: GraphNode, pin: string) {
+	if (script.links.some((l) => l.to.node === node.id && l.to.pin === pin)) return "";
+	const literal =
+		node.literals?.[pin] ?? registry.get(node.def)?.inputs.find((p) => p.id === pin)?.default;
+	return literal?.t === "string" ? literal.v.trim() : "";
+}
+
+/**
+ * The class of what is wired into a pin: the wire's type, or the service a
+ * Get Service names, whose output is typed no more closely than `Instance`.
+ */
+function classInto(
+	script: NodeScript,
+	registry: Registry,
+	node: GraphNode,
+	pin: string,
+): string | undefined {
+	const link = script.links.find((l) => l.to.node === node.id && l.to.pin === pin);
+	if (!link) return undefined;
+	const type = typeInto({ script, registry }, node.id, pin)?.replace(/\?$/, "").trim();
+	const from = script.nodes.find((n) => n.id === link.from.node);
+	return serviceFromSource(from, type) ?? (from?.def === "roblox.getService" ? undefined : type);
+}
+
+/** The engine member a node uses, or undefined for a node that uses none the graph can name. */
+function memberUse(script: NodeScript, registry: Registry, node: GraphNode): MemberUse | undefined {
+	const use = (
+		owner: string | undefined,
+		kind: MemberUse["kind"],
+		name: string | undefined,
+		pin?: string,
+	): MemberUse | undefined => (owner && name ? { owner, kind, name, pin } : undefined);
+
+	switch (node.def) {
+		case SERVICE_CALL:
+		case SERVICE_VALUE:
+			return use(
+				classInto(script, registry, node, "service") ?? serviceOf(node.config),
+				"methods",
+				methodOf(node.config),
+			);
+		case "roblox.getProperty":
+		case "roblox.setProperty":
+			return use(
+				classInto(script, registry, node, "instance"),
+				"properties",
+				typedInto(script, registry, node, "property"),
+				"property",
+			);
+		case "value.member":
+			return use(
+				classInto(script, registry, node, "object"),
+				"properties",
+				memberNameOf(node.config),
+			);
+		case "roblox.getEvent":
+			return use(
+				classInto(script, registry, node, "instance"),
+				"events",
+				typedInto(script, registry, node, "event"),
+				"event",
+			);
+		case "event.on": {
+			const event = node.config?.event;
+			return use(
+				classInto(script, registry, node, "instance") ?? "Instance",
+				"events",
+				typeof event === "string" ? event.trim() : "",
+			);
+		}
+		case "call.method":
+			return use(
+				classInto(script, registry, node, "object"),
+				"methods",
+				typedInto(script, registry, node, "method"),
+				"method",
+			);
+		default:
+			return undefined;
+	}
 }
 
 /**

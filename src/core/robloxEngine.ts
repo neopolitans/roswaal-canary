@@ -4,11 +4,12 @@
  * `robloxEngine.json` by `scripts/build-engine.mjs`; refresh it with
  * `npm run build:engine` and read the diff.
  *
- * The summaries are text from Roblox's Creator Documentation
- * (https://github.com/Roblox/creator-docs), (c) Roblox Corporation, used under
- * CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), each shortened to
- * its first sentence with its markup removed. They are not covered by
- * Roswaal's 0BSD licence; see ATTRIBUTIONS.md.
+ * The summaries and deprecation notes are text from Roblox's Creator
+ * Documentation (https://github.com/Roblox/creator-docs), (c) Roblox
+ * Corporation, used under CC BY 4.0
+ * (https://creativecommons.org/licenses/by/4.0/), each shortened to one
+ * sentence with its markup removed. They are not covered by Roswaal's 0BSD
+ * licence; see ATTRIBUTIONS.md.
  */
 
 import data from "./robloxEngine.json" with { type: "json" };
@@ -29,6 +30,8 @@ export interface EngineMember {
 	capabilities?: string[];
 	tags?: string[];
 	deprecated?: boolean;
+	/** What the documentation says to use instead, where it says. */
+	deprecatedNote?: string;
 }
 
 export interface EngineProperty extends EngineMember {
@@ -52,6 +55,7 @@ export interface EngineClass {
 	tags?: string[];
 	memoryCategory?: string;
 	deprecated?: boolean;
+	deprecatedNote?: string;
 	properties: EngineProperty[];
 	methods: EngineFunction[];
 	events: EngineEvent[];
@@ -61,7 +65,14 @@ export interface EngineClass {
 export interface EngineEnum {
 	summary: string;
 	deprecated?: boolean;
-	items: { name: string; value: number; summary: string; deprecated?: boolean }[];
+	deprecatedNote?: string;
+	items: {
+		name: string;
+		value: number;
+		summary: string;
+		deprecated?: boolean;
+		deprecatedNote?: string;
+	}[];
 }
 
 export interface EngineDatatype {
@@ -135,6 +146,47 @@ export function readOnlyToScripts(className: string, name: string): boolean {
 	const security = property.security;
 	const write = typeof security === "string" ? security : security?.write;
 	return write !== undefined && write !== "None";
+}
+
+/** What the engine says of a member it has deprecated. */
+export interface Deprecation {
+	/** What the documentation says to use instead, where it says. */
+	note?: string;
+}
+
+/**
+ * A class's member, when the engine has deprecated it: a property, method or
+ * event of the class or one it inherits, by its exact name -- `brickColor` is
+ * deprecated and `BrickColor` is not. Undefined for one in use, and for one
+ * the catalogue does not know.
+ */
+export function deprecatedMember(
+	className: string | undefined,
+	kind: "properties" | "methods" | "events",
+	name: string,
+): Deprecation | undefined {
+	const walked = new Set<string>();
+	for (
+		let cls = className;
+		cls !== undefined && !walked.has(cls);
+		cls = ENGINE.classes[cls]?.superclass
+	) {
+		walked.add(cls);
+		if (!Object.hasOwn(ENGINE.classes, cls)) return undefined;
+		const found = ENGINE.classes[cls][kind].find((m) => m.name === name);
+		if (found) return found.deprecated ? deprecationOf(found) : undefined;
+	}
+	return undefined;
+}
+
+/** The note of something marked deprecated, as a `Deprecation`. */
+export function deprecationOf(entry: { deprecatedNote?: string }): Deprecation {
+	return entry.deprecatedNote ? { note: entry.deprecatedNote } : {};
+}
+
+/** `"Part.Velocity" is deprecated. Use AssemblyLinearVelocity instead.` */
+export function deprecationMessage(label: string, deprecation: Deprecation): string {
+	return `"${label}" is deprecated.${deprecation.note ? ` ${deprecation.note}` : ""}`;
 }
 
 /** `(className: string, parent: Instance?)` */

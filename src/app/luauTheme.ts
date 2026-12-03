@@ -102,6 +102,11 @@ export const TOOLTIP_STYLE: Record<string, Record<string, string>> = {
 		color: "var(--accent)",
 	},
 	"li[aria-selected] .cm-completionMatchedText": { color: "inherit" },
+	// A member the engine has deprecated: struck through, as Studio shows it.
+	".luau-completion-deprecated .cm-completionLabel": {
+		textDecoration: "line-through",
+		opacity: "0.6",
+	},
 	".cm-completionDetail": {
 		marginLeft: "10px",
 		fontStyle: "normal",

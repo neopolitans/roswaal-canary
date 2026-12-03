@@ -45,6 +45,8 @@ export interface ParsedMethod {
 	returns: string;
 	yields?: true;
 	pure?: true;
+	deprecated?: true;
+	deprecatedNote?: string;
 }
 
 /** A property as the catalogue stores it. See `robloxProperties.ts` for the mirror. */
@@ -53,6 +55,8 @@ export interface ParsedProperty {
 	type: string;
 	enum?: string;
 	summary?: string;
+	deprecated?: true;
+	deprecatedNote?: string;
 }
 
 // -- a YAML subset ---------------------------------------------------------
@@ -198,6 +202,42 @@ export function firstSentence(summary: Yaml | undefined): string {
 	return (stop < 0 ? plain : plain.slice(0, stop + 1)).trim();
 }
 
+/** A sentence that says only that the thing is deprecated, or only not to use it. */
+const BARE_DEPRECATION =
+	/^(this \w+(?: \w+)? (?:(?:is|has been|is been|is now) deprecated(?: and should not be used (?:for|in) new work)?|should not be used (?:for|in) new work)|(?:do not|don't) use (?:it|this)?\s*(?:for|in) new work)\s*\.?$/i;
+
+/**
+ * Whether the documentation marks an entry deprecated, and one sentence of
+ * what it says to do about it.
+ *
+ * Deprecated is the `Deprecated` tag or a deprecation message, either one. The
+ * note is the message's first sentence that says more than "this is
+ * deprecated": `This property is deprecated. Use AssemblyLinearVelocity
+ * instead.` gives the second. Its markup is removed, and a cross-reference
+ * reads as what it links to. No such sentence gives no note.
+ */
+export function deprecationOf(entry: Record<string, Yaml> | null | undefined): {
+	deprecated?: true;
+	deprecatedNote?: string;
+} {
+	const tags = Array.isArray(entry?.tags) ? entry.tags : [];
+	const message = String(entry?.deprecation_message ?? "")
+		.replace(/\s+/g, " ")
+		.trim();
+	if (message === "" && !tags.includes("Deprecated")) return {};
+	const plain = message
+		.replace(/`(?:Class|Enum|Datatype|Library|Global)\.[^`|]*\|([^`]*)`/g, "$1")
+		.replace(/`(?:Class|Enum|Datatype|Library|Global)\.([^`]*)`/g, "$1")
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+		.replace(/`/g, "")
+		.replace(/\\([*_])/g, "$1");
+	const note = plain
+		.split(/(?<=\.)\s+/)
+		.map((sentence) => sentence.trim())
+		.find((sentence) => sentence !== "" && !BARE_DEPRECATION.test(sentence));
+	return note ? { deprecated: true, deprecatedNote: note } : { deprecated: true };
+}
+
 /**
  * A documented type as a Roswaal pin type.
  *
@@ -254,8 +294,9 @@ export function looksPure(method: { name: string; returns: string; yields?: true
  * The methods of one parsed class file, as the catalogue stores them.
  *
  * Dropped rather than offered: anything behind a security context, which a game
- * script cannot call at all, and anything the engine has deprecated, which it
- * can call and should not. `isEnum` decides whether a parameter's type names an
+ * script cannot call at all. A deprecated method is kept and marked, with what
+ * the documentation says to use instead: the editor shows it struck through,
+ * as Studio does. `isEnum` decides whether a parameter's type names an
  * enum, and is passed in because the enum list lives in the generated data
  * rather than here.
  */
@@ -272,8 +313,6 @@ export function methodsOf(
 		const tags = Array.isArray(entry.tags) ? entry.tags : [];
 		const security = typeof entry.security === "string" ? entry.security : "None";
 		if (security !== "None") continue;
-		if (tags.includes("Deprecated")) continue;
-		if (String(entry.deprecation_message ?? "").trim() !== "") continue;
 
 		const name = entry.name.includes(":") ? entry.name.split(":").pop()! : entry.name;
 		const params = (Array.isArray(entry.parameters) ? entry.parameters : []).map((raw) => {
@@ -307,6 +346,7 @@ export function methodsOf(
 		};
 		if (tags.includes("Yields")) method.yields = true;
 		if (looksPure(method)) method.pure = true;
+		Object.assign(method, deprecationOf(entry));
 		out.push(method);
 	}
 	return out;
@@ -322,8 +362,8 @@ export function methodsOf(
  * walk up the chain happens at read time instead — see `propertiesOf` in
  * `robloxProperties.ts`.
  *
- * Dropped rather than offered, on the same grounds as `methodsOf`: anything
- * deprecated, and anything a game script cannot read. A property's security is
+ * Dropped rather than offered, on the same grounds as `methodsOf`: anything a
+ * game script cannot read. Deprecated ones are kept and marked. A property's security is
  * a pair rather than the single word a method's is, so the *read* half is what
  * decides — a property you can only write is not something a Get node can
  * offer, and `NotScriptable` means neither half is reachable from a script at
@@ -339,10 +379,8 @@ export function propertiesOf(
 		const entry = raw as Record<string, Yaml> | null;
 		if (!entry || typeof entry.name !== "string") continue;
 		const tags = Array.isArray(entry.tags) ? entry.tags : [];
-		if (tags.includes("Deprecated")) continue;
 		if (tags.includes("NotScriptable")) continue;
 		if (tags.includes("WriteOnly")) continue;
-		if (String(entry.deprecation_message ?? "").trim() !== "") continue;
 
 		const security = entry.security;
 		const read =
@@ -374,6 +412,7 @@ export function propertiesOf(
 		if (asEnum) property.enum = declared;
 		const summary = firstSentence(entry.summary);
 		if (summary) property.summary = summary;
+		Object.assign(property, deprecationOf(entry));
 		out.push(property);
 	}
 	return out;

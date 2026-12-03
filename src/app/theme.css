@@ -1035,6 +1035,12 @@ select optgroup {
 	text-overflow: ellipsis;
 }
 
+/* An event or a call the engine has deprecated, struck through as the node menu's is. */
+.value-option--deprecated .value-name {
+	text-decoration: line-through;
+	color: var(--fg-muted);
+}
+
 .value-dot {
 	flex: none;
 	width: 8px;
@@ -1592,6 +1598,14 @@ button.tb.icon-only.panel-float {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* What the engine has deprecated: struck through and muted, as Studio's
+   script editor lists it. Still there to pick. */
+.menu .item.menu-row-deprecated .name,
+.node-picker-hit.menu-row-deprecated .title {
+	text-decoration: line-through;
+	color: var(--fg-muted);
 }
 
 /* A member a script can read and not set. Not dimmed: reading it is fine. */
@@ -3401,6 +3415,12 @@ button.tb.primary:hover:not(:disabled) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* A property the engine has deprecated, struck through as the node menu's is. */
+.property-list .property-list-item--deprecated .name {
+	text-decoration: line-through;
+	color: var(--fg-muted);
 }
 
 .property-list .property-list-item .type {

@@ -22,6 +22,7 @@ import { acceptsSuggestion } from "./keys.js";
 import { MenuSurface } from "./Menu.jsx";
 import {
 	buildPresets,
+	deprecatedTitle,
 	draggedServiceItems,
 	flattenGroups,
 	groupMenu,
@@ -35,6 +36,7 @@ import {
 	type Preset,
 	presentRuntimes,
 	reachableDefs,
+	rowClass,
 	searchMenu,
 	serviceItems,
 } from "./menuSearch.js";
@@ -86,6 +88,22 @@ export function commentRows(query: string): { plain: boolean; doc: boolean } {
 		plain: "comment".startsWith(q),
 		doc: DOC_WORDS.some((word) => word.startsWith(q) || q.startsWith(word)),
 	};
+}
+
+/** What a row says when pointed at: its summary, and what its marks mean. */
+export function rowTitle(item: {
+	title: string;
+	summary?: string;
+	readOnly?: true;
+	deprecated?: true;
+	deprecatedNote?: string;
+}): string | undefined {
+	const deprecated = deprecatedTitle(item);
+	const notes = [
+		...(deprecated ? [deprecated] : []),
+		...(item.readOnly ? ["Read-only: a script can read it, not set it."] : []),
+	];
+	return notes.length > 0 ? [item.summary ?? item.title, ...notes].join("\n") : item.summary;
 }
 
 export function NodeMenu({
@@ -292,12 +310,8 @@ export function NodeMenu({
 					const row = (item: MenuItem) => (
 						<div
 							key={item.key}
-							className={cx("item", flat[active]?.key === item.key && "active")}
-							title={
-								item.readOnly
-									? `${item.summary ?? item.title}${"\n"}Read-only: a script can read it, not set it.`
-									: item.summary
-							}
+							className={cx("item", flat[active]?.key === item.key && "active", rowClass(item))}
+							title={rowTitle(item)}
 							onMouseEnter={() => setActive(flat.indexOf(item))}
 							onClick={() => pick(item)}
 						>

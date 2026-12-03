@@ -87,6 +87,12 @@ export function hoverCard(hover: Hover): HTMLElement {
 		head.append(role);
 	}
 	dom.append(head);
+	if (hover.deprecated !== undefined) {
+		const note = document.createElement("p");
+		note.className = "luau-hover-deprecated";
+		note.textContent = hover.deprecated ? `Deprecated. ${hover.deprecated}` : "Deprecated";
+		dom.append(note);
+	}
 	if (hover.summary) {
 		const summary = document.createElement("p");
 		summary.textContent = hover.summary.replace(/`/g, "");

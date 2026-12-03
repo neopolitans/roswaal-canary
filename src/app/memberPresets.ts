@@ -55,6 +55,8 @@ export function memberPresets(
 				member: { name: field.name, type: field.type },
 				deep: true,
 				readOnly: field.readOnly,
+				deprecated: field.deprecated,
+				deprecatedNote: field.deprecatedNote,
 			});
 		}
 	}

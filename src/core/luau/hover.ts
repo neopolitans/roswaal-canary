@@ -71,6 +71,18 @@ export interface Hover {
 	also?: { label: string; href: string };
 	/** The code's own documentation comment for it, when it has one. */
 	doc?: DocComment;
+	/**
+	 * Set for an engine member Roblox has deprecated: what its documentation
+	 * says to use instead, or `""` where it says nothing more.
+	 */
+	deprecated?: string;
+}
+
+/** `deprecated` for a hover, from a catalogue entry: nothing for one in use. */
+function deprecation(entry: { deprecated?: boolean; deprecatedNote?: string }): {
+	deprecated?: string;
+} {
+	return entry.deprecated ? { deprecated: entry.deprecatedNote ?? "" } : {};
 }
 
 /** A module a local holds, as hover is told it by whoever followed the require. */
@@ -583,7 +595,15 @@ function afterDot(ask: Ask, place: Extract<Place, { kind: "field" }>): Hover | n
 		item.kind === "constant"
 			? `${owner}.${word}: ${item.detail}`
 			: `${owner}.${word}${item.detail}`;
-	return { from, to, code, role: item.kind, summary: item.summary, link: datatypeLink(owner) };
+	return {
+		from,
+		to,
+		code,
+		role: item.kind,
+		summary: item.summary,
+		link: datatypeLink(owner),
+		...deprecation(item),
+	};
 }
 
 /**
@@ -612,6 +632,7 @@ function datatypeProperty(type: string, word: string, from: number, to: number):
 		role: "property",
 		summary: property.summary,
 		link: datatypeLink(type),
+		...deprecation(property),
 	};
 }
 
@@ -633,6 +654,7 @@ function memberOfClass(
 			role: "property",
 			summary: property.summary,
 			link: classLink(className),
+			...deprecation(property),
 		};
 	}
 	const event = eventsOf(className).find((e) => e.name === word);
@@ -644,6 +666,7 @@ function memberOfClass(
 		role: "event",
 		summary: event.summary,
 		link: classLink(event.from),
+		...deprecation(event),
 	};
 }
 
@@ -665,7 +688,7 @@ function afterColon(ask: Ask, place: Extract<Place, { kind: "method" }>): Hover 
 	const type = place.object ? typeOfObject(ask, place.object) : undefined;
 	if (!type) return null;
 	// A datatype's own: `hull.CFrame:PointToObjectSpace(…)`.
-	const datatype = ENGINE.datatypes[type]?.methods.find((m) => m.name === word && !m.deprecated);
+	const datatype = ENGINE.datatypes[type]?.methods.find((m) => m.name === word);
 	if (datatype) {
 		return {
 			from,
@@ -674,6 +697,7 @@ function afterColon(ask: Ask, place: Extract<Place, { kind: "method" }>): Hover 
 			role: "method",
 			summary: datatype.summary,
 			link: datatypeLink(type),
+			...deprecation(datatype),
 		};
 	}
 	const method = CLASS_SET.has(type) ? methodsOf(type).find((m) => m.name === word) : undefined;
@@ -685,6 +709,7 @@ function afterColon(ask: Ask, place: Extract<Place, { kind: "method" }>): Hover 
 		role: "method",
 		summary: method.summary,
 		link: classLink(method.from),
+		...deprecation(method),
 	};
 }
 

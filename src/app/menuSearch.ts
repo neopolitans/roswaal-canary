@@ -30,6 +30,7 @@ import { categories, type Registry, resolveNodePins, subcategories } from "../co
 import { classify, classifyFor, runtimeLabelFor } from "../core/nodes/runtimes.js";
 import { pinTypeOf } from "../core/nodes/variables.js";
 import { TYPE_OPTIONS } from "../core/roblox.js";
+import { ENGINE } from "../core/robloxEngine.js";
 import { eventsOf } from "../core/robloxEvents.js";
 import type { GraphNode, Literal, NodeConfig, NodeDef, PinDef, PinRef } from "../core/schema.js";
 import {
@@ -120,6 +121,13 @@ export interface Preset {
 	pins?: { inputs: PinDef[]; outputs: PinDef[] };
 	/** The member it reads is one a script can read and not set: drawn with a lock. */
 	readOnly?: true;
+	/**
+	 * What it names is something the engine has deprecated: still offered, as
+	 * Studio offers it, struck through and after everything in use.
+	 */
+	deprecated?: true;
+	/** What the documentation says to use instead, where it says. */
+	deprecatedNote?: string;
 }
 
 /** One row of the palette. */
@@ -154,6 +162,9 @@ export interface MenuItem {
 	deep?: boolean;
 	/** See `Preset.readOnly`. */
 	readOnly?: true;
+	/** See `Preset.deprecated`. */
+	deprecated?: true;
+	deprecatedNote?: string;
 	/**
 	 * The pins this item would arrive with, where its config decides them.
 	 *
@@ -172,6 +183,24 @@ export interface MenuItem {
 	 * ReplicatedStorage one" has to be able to fill one in.
 	 */
 	literals?: Record<string, Literal>;
+}
+
+/**
+ * The class a row is drawn with beside its own: a deprecated one is struck
+ * through. Prefixed, since a row's element carries other classes a bare
+ * `deprecated` could meet.
+ */
+export function rowClass(item: { deprecated?: true }): string | undefined {
+	return item.deprecated ? "menu-row-deprecated" : undefined;
+}
+
+/** What a deprecated row says when pointed at, or undefined for one in use. */
+export function deprecatedTitle(item: {
+	deprecated?: true;
+	deprecatedNote?: string;
+}): string | undefined {
+	if (!item.deprecated) return undefined;
+	return `Deprecated.${item.deprecatedNote ? ` ${item.deprecatedNote}` : ""}`;
 }
 
 /** A category's matches: a flat list, or the datatypes' groups. */
@@ -231,6 +260,8 @@ export function libraryItems(
 				deep: preset.deep,
 				pins: preset.pins,
 				readOnly: preset.readOnly,
+				deprecated: preset.deprecated,
+				deprecatedNote: preset.deprecatedNote,
 			},
 		];
 	});
@@ -333,6 +364,8 @@ export function serviceItems(
 					def,
 					config: entry.config,
 					pins: servicePins(entry.config, pure),
+					deprecated: entry.method.deprecated,
+					deprecatedNote: entry.method.deprecatedNote,
 				},
 			];
 		}),
@@ -370,6 +403,8 @@ function serviceEventItems(registry: Registry, dragged: string | undefined): Men
 					def,
 					config,
 					pins: { inputs: pins.inputs, outputs: pins.outputs },
+					deprecated: event.deprecated,
+					deprecatedNote: event.deprecatedNote,
 				};
 			});
 	});
@@ -435,6 +470,7 @@ export function namedItems(registry: Registry, target: "roblox" | "lune"): MenuI
 					pure: def.pure === true,
 					def,
 					literals: entry.literals,
+					...deprecatedClass(entry.name),
 				},
 			];
 		}),
@@ -468,8 +504,18 @@ export function castItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 			def,
 			literals,
 			pins: resolveNodePins(def, undefined, literals),
+			...deprecatedClass(name),
 		};
 	});
+}
+
+/** The mark an entry named after a class carries, when the engine has deprecated the class. */
+function deprecatedClass(name: string): { deprecated?: true; deprecatedNote?: string } {
+	const found = Object.hasOwn(ENGINE.classes, name) ? ENGINE.classes[name] : undefined;
+	if (!found?.deprecated) return {};
+	return found.deprecatedNote
+		? { deprecated: true, deprecatedNote: found.deprecatedNote }
+		: { deprecated: true };
 }
 
 /**
@@ -518,6 +564,8 @@ export function memberItems(lookup: MemberLookup | null, from: WireFrom | undefi
 		def,
 		config: { member: field.name, type: field.type },
 		readOnly: field.readOnly,
+		deprecated: field.deprecated,
+		deprecatedNote: field.deprecatedNote,
 	}));
 }
 
@@ -571,6 +619,10 @@ export function searchMenu(
 		...names.filter(reach),
 	];
 
+	// What the engine has deprecated comes after everything in use, however
+	// well it matches: `Velocity` typed in full offers AssemblyLinearVelocity
+	// before the property it replaced.
+	//
 	// Within one score, what the wire wants first: a result of exactly the
 	// pin's type before one that merely connects, and the thing itself before
 	// a member of it, so `wea` into an Instance pin offers Get weapon first.
@@ -579,6 +631,7 @@ export function searchMenu(
 		.filter((x) => x.score > 0)
 		.sort(
 			(a, b) =>
+				Number(a.item.deprecated === true) - Number(b.item.deprecated === true) ||
 				b.score - a.score ||
 				b.fit - a.fit ||
 				Number(a.item.deep === true) - Number(b.item.deep === true),

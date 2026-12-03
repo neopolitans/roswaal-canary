@@ -73,7 +73,8 @@ describe("the catalogue", () => {
 		for (const service of SERVICES_WITH_METHODS) {
 			for (const method of methodsOfService(service)) {
 				expect(method.name).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
-				expect(method.summary).not.toBe("");
+				// A deprecated method's page may say only that it is one.
+				if (!method.deprecated) expect(method.summary).not.toBe("");
 			}
 		}
 	});

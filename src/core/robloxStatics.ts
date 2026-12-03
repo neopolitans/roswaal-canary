@@ -6,7 +6,8 @@
  * Built from `robloxEngine.ts` rather than generated separately, so there is
  * one catalogue to refresh (`npm run build:engine`) and one set of terms it is
  * used under: the summaries are Roblox's text under CC BY 4.0; see that file
- * and ATTRIBUTIONS.md. Deprecated members are left out of all of it.
+ * and ATTRIBUTIONS.md. Deprecated members are in all of it, marked: the
+ * editor lists them struck through.
  */
 
 import { ownTable } from "./ownTable.js";
@@ -18,6 +19,8 @@ export interface DatatypeStatic {
 	/** The signature of a constructor or function, or a constant's type. */
 	detail: string;
 	summary: string;
+	deprecated?: true;
+	deprecatedNote?: string;
 }
 
 export interface ClassMethod {
@@ -27,6 +30,19 @@ export interface ClassMethod {
 	/** What it returns, or "" for nothing. */
 	returns: string;
 	summary: string;
+	deprecated?: true;
+	deprecatedNote?: string;
+}
+
+/** The mark a deprecated entry carries into a view, and nothing for one in use. */
+function marked(entry: { deprecated?: boolean; deprecatedNote?: string }): {
+	deprecated?: true;
+	deprecatedNote?: string;
+} {
+	if (!entry.deprecated) return {};
+	return entry.deprecatedNote
+		? { deprecated: true, deprecatedNote: entry.deprecatedNote }
+		: { deprecated: true };
 }
 
 /** A constructor with overloads is listed once: its first signature, and how many more. */
@@ -36,13 +52,14 @@ function withOverloads(
 		summary: string;
 		params: EngineParam[];
 		deprecated?: boolean;
+		deprecatedNote?: string;
 	}[],
 	kind: DatatypeStatic["kind"],
 ): DatatypeStatic[] {
 	const out: DatatypeStatic[] = [];
 	const counts = new Map<string, number>();
 	for (const entry of entries) {
-		if (entry.deprecated || !/^[A-Za-z_]\w*$/.test(entry.name)) continue;
+		if (!/^[A-Za-z_]\w*$/.test(entry.name)) continue;
 		const seen = counts.get(entry.name);
 		counts.set(entry.name, (seen ?? 0) + 1);
 		if (seen === undefined) {
@@ -51,6 +68,7 @@ function withOverloads(
 				kind,
 				detail: signatureText(entry.params),
 				summary: entry.summary,
+				...marked(entry),
 			});
 		}
 	}
@@ -64,14 +82,13 @@ function staticsOf(name: string): DatatypeStatic[] {
 	const datatype = ENGINE.datatypes[name];
 	return [
 		...withOverloads(datatype.constructors, "constructor"),
-		...datatype.constants
-			.filter((c) => !c.deprecated)
-			.map((c) => ({
-				name: c.name,
-				kind: "constant" as const,
-				detail: c.type,
-				summary: c.summary,
-			})),
+		...datatype.constants.map((c) => ({
+			name: c.name,
+			kind: "constant" as const,
+			detail: c.type,
+			summary: c.summary,
+			...marked(c),
+		})),
 		...withOverloads(datatype.functions, "function"),
 	];
 }
@@ -108,14 +125,13 @@ export const CLASS_METHODS: Record<string, readonly ClassMethod[]> = ownTable(
 				([name, c]) =>
 					[
 						name,
-						c.methods
-							.filter((m) => !m.deprecated)
-							.map((m) => ({
-								name: m.name,
-								detail: signatureText(m.params),
-								returns: m.returns,
-								summary: m.summary,
-							})),
+						c.methods.map((m) => ({
+							name: m.name,
+							detail: signatureText(m.params),
+							returns: m.returns,
+							summary: m.summary,
+							...marked(m),
+						})),
 					] as const,
 			)
 			.filter(([, list]) => list.length > 0),

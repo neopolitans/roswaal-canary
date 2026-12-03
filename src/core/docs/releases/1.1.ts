@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.223",
+		date: "2026-12-03",
+		headline: "Deprecated Roblox members are shown, struck through.",
+		added: [
+			"Deprecated methods, properties and events now appear in the node menu, the node picker, the event and property pickers and code completion, struck through and listed last, as in Roblox Studio's script editor.",
+			"A node that uses a deprecated member shows a warning saying what to use instead, where Roblox's documentation says.",
+		],
+		changed: ["Roblox's engine data is updated to Studio 0.749."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.222",
 		date: "2026-12-03",
 		headline: "A switch for simpler sun shadows, and a lighter glow.",

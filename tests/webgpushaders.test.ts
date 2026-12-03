@@ -828,6 +828,100 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * A small Neon cube moved a quarter of a pixel at a time: the glow it adds
+	 * stays within 15% of its mean. Drawn one sample a pixel, a 3-pixel cube's
+	 * swung by 21% (ratio 1) and 35% (ratio 2) as it covered more pixels or
+	 * fewer, and small Neon flickered while the camera moved (canary.230).
+	 */
+	it("glows a small Neon part alike wherever it lands on the pixels", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene, lighting } = m103();
+		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(row.buffer);
+		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+		words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const fovY = (70 * Math.PI) / 180;
+		const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
+		const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
+		const top = qualityLevel(TOP_LEVEL);
+		for (const ratio of [1, 2])
+			for (const px of [3, 6]) {
+				const view = new WebGpuView("off");
+				const { canvas, current } = standInCanvas();
+				const at = (d: number) => {
+					const data = row.slice();
+					data.set([px * pixel, 0, 0, 0, px * pixel, 0, 0, 0, px * pixel], 0);
+					data.set([d, d * 0.7, 0], 9);
+					return {
+						...scene,
+						kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
+						translucent: empty(scene.translucent),
+					};
+				};
+				await view.init(canvas as unknown as HTMLCanvasElement, at(0));
+				view.resize(WIDTH, HEIGHT);
+				view.setQuality(viewQuality(top, ratio));
+				view.setLighting(litFor(lighting, onThisDevice(top.features)));
+				const total = async () => {
+					const drawn = current();
+					if (!drawn) return 0;
+					const { texture, device } = drawn;
+					const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+					const buffer = device.createBuffer({
+						size: bytes * texture.height,
+						usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+					});
+					const encoder = device.createCommandEncoder();
+					encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+						texture.width,
+						texture.height,
+					]);
+					device.queue.submit([encoder.finish()]);
+					await buffer.mapAsync(GPUMapMode.READ);
+					const out = new Uint8Array(buffer.getMappedRange().slice(0));
+					buffer.unmap();
+					buffer.destroy();
+					let sum = 0;
+					for (let y = 0; y < texture.height; y++)
+						for (let x = 0; x < texture.width * 4; x++)
+							if ((x & 3) !== 3) sum += out[y * bytes + x];
+					return sum;
+				};
+				const glows: number[] = [];
+				for (let k = 0; k < 8; k++) {
+					const sums: number[] = [];
+					for (const glow of [true, false]) {
+						view.setRender({
+							...DEFAULT_RENDER,
+							features: { ...onThisDevice(top.features), neonGlow: glow },
+						});
+						view.setScene(at(k * pixel * 0.25));
+						for (let i = 0; i < 3; i++) {
+							view.draw(camera);
+							await view.settled();
+						}
+						await view.pipelinesReady();
+						view.draw(camera);
+						await view.settled();
+						sums.push(await total());
+					}
+					glows.push(sums[0] - sums[1]);
+				}
+				expect(view.gpuErrors()).toEqual([]);
+				view.destroy();
+				const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
+				expect(mean).toBeGreaterThan(0);
+				expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.15);
+			}
+	}, 120_000);
+
+	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
 	 * glow left out, and the frame drawn into the canvas (glow review item 3;
 	 * a BloomEffect is Neon's glow's strength alone from 1.1.0-canary.221).

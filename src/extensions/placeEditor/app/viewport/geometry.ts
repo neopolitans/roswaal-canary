@@ -216,16 +216,37 @@ function rowGlows(words: Uint32Array, i: number): boolean {
  * The rows of `count` in `data` whose parts can glow, in a set of their own:
  * all the glow's source draws of the solid parts (see WebGpuView.drawGlow).
  */
-export function glowRows(data: Float32Array, count: number): { data: Float32Array; count: number } {
+export function glowRows(
+	data: Float32Array,
+	count: number,
+	box = false,
+): { data: Float32Array; count: number } {
 	const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
 	const out = new Float32Array(count * SCENE_STRIDE);
+	const marks = new Uint32Array(out.buffer);
 	let n = 0;
 	for (let i = 0; i < count; i++) {
 		if (!rowGlows(words, i)) continue;
 		out.set(data.subarray(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE), n * SCENE_STRIDE);
+		// Drawn with the box: its mesh slot, unread there, gives way to GLOW_BOX.
+		const look = n * SCENE_STRIDE + 14;
+		if (box) marks[look] = ((marks[look] & ~0x7fff0000) | GLOW_BOX) >>> 0;
 		n++;
 	}
 	return { data: out.slice(0, n * SCENE_STRIDE), count: n };
+}
+
+/**
+ * Set in a glow row's look when its part is drawn as a box, whose faces are
+ * squares in its unit coordinates: the glow then lights each pixel by how much
+ * of it the face covers (glowCover in webgpu.ts). In the mesh slot's bits,
+ * which a glow row drawn as a box has no use for.
+ */
+export const GLOW_BOX = 0x40000000;
+
+/** A kind drawn as meshFor's box: block, and a MeshPart whose mesh is not here. */
+export function boxShaped(kind: SceneKind): boolean {
+	return kind === "block" || kind === "mesh";
 }
 
 export interface Mesh {

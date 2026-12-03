@@ -4,7 +4,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { glowRows, glowSpheres } from "../src/extensions/placeEditor/app/viewport/geometry.js";
+import {
+	boxShaped,
+	GLOW_BOX,
+	glowRows,
+	glowSpheres,
+} from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	type PlaceScene,
@@ -42,6 +47,20 @@ describe("the parts that can glow", () => {
 
 	it("gives none from a set with nothing that glows", () => {
 		expect(glowRows(rows(["Plastic", "Wood"]), 2).count).toBe(0);
+	});
+
+	// A box's rows marked, for the glow to light its faces by where on them a
+	// pixel is (canary.231); the mesh slot's bits, unread there, give way.
+	it("marks a box's rows, and only a box's", () => {
+		const data = rows(["Neon", "Neon"]);
+		const words = new Uint32Array(data.buffer);
+		words[14] |= (77 << 16) | 0x80000000;
+		const marked = new Uint32Array(glowRows(data, 2, true).data.buffer);
+		expect(marked[14]).toBe((index("Neon") | GLOW_BOX | 0x80000000) >>> 0);
+		expect(marked[SCENE_STRIDE + 14]).toBe((index("Neon") | GLOW_BOX) >>> 0);
+		const plain = new Uint32Array(glowRows(data, 2).data.buffer);
+		expect(plain[14]).toBe(words[14]);
+		expect(SCENE_KINDS.filter(boxShaped)).toEqual(["block", "mesh"]);
 	});
 });
 

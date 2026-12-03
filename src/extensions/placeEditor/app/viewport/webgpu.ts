@@ -57,7 +57,9 @@ import {
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
+	boxShaped,
 	featureEdges,
+	GLOW_BOX,
 	glowRows,
 	glowSpheres,
 	meshFor,
@@ -2204,6 +2206,11 @@ struct GOut {
 	@location(2) world: vec3f, @location(3) normal: vec3f,
 	@location(4) alpha: f32, @location(5) @interpolate(flat) look: u32,
 	@location(6) local: vec3f, @location(7) lnormal: vec3f, @location(8) @interpolate(flat) k: vec2f,
+	// Where on the part as it is, in its unit box's own coordinates (a face's
+	// sides at -0.5 and 0.5), though the drawn face reaches past them: see glowCover.
+	@location(9) unit: vec3f,
+	// 1 for a part drawn as a box (GLOW_BOX), whose faces glowCover can measure.
+	@location(10) @interpolate(flat) box: f32,
 };
 fn glowIn(g: GOut) -> VOut {
 	var o: VOut;
@@ -2256,7 +2263,20 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 			let s = vec3f(length(v.c0), length(v.c1), length(v.c2));
 			let along = vec3f(dot(v.c0, away) / max(s.x, 1e-6), dot(v.c1, away) / max(s.y, 1e-6), dot(v.c2, away) / max(s.z, 1e-6));
 			let across = sqrt(max(vec3f(1.0) - along * along, vec3f(0.0)));
-			if (longest > 0.0 && area / longest < u.lod.y) {
+			let thin = longest > 0.0 && area / longest < u.lod.y;
+			let face = abs(v.nrm);
+			if (longest > 0.0 && (v.look & ${GLOW_BOX}u) != 0u) {
+				// A box's face, lit by where on it each pixel is (glowCover), so
+				// that it gives off the same light wherever it lands: drawn one
+				// sample a pixel, a part a few pixels across covered more pixels
+				// or fewer as it moved, and its glow flickered, a 3-pixel cube's
+				// by a fifth to a third (3 Dec 2026). A thin one grown to a pixel
+				// and a half, along its own edges so it stays in its plane; any
+				// other drawn as it is, its depth the place's to the bit, as a
+				// face grown even a pixel and tested against it is not.
+				let grow = select(vec3f(1.0), clamp(vec3f(u.lod.y) / max(len, vec3f(1e-3)), vec3f(1.0), vec3f(8.0)), vec3<bool>(thin) & (len < vec3f(u.lod.y)) & (across > vec3f(0.5)) & (face < vec3f(0.5)));
+				w.p = v.p + v.pos.x * (grow.x - 1.0) * v.c0 + v.pos.y * (grow.y - 1.0) * v.c1 + v.pos.z * (grow.z - 1.0) * v.c2;
+			} else if (thin) {
 				let grow = select(vec3f(1.0), clamp(vec3f(u.lod.y) / max(len, vec3f(1e-3)), vec3f(1.0), vec3f(8.0)), (len < vec3f(u.lod.y)) & (across > vec3f(0.5)));
 				// Each edge grown across the screen only, at its distance from
 				// the eye: a strip set into a surface spreads beside it, rather
@@ -2275,6 +2295,11 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 	}
 	let o = shade(w);
 	var g: GOut;
+	// The part as it is: its unit box's coordinates at the drawn point.
+	g.box = select(0.0, 1.0, (v.look & ${GLOW_BOX}u) != 0u);
+	let off = w.p - v.p;
+	let s2 = max(vec3f(dot(v.c0, v.c0), dot(v.c1, v.c1), dot(v.c2, v.c2)), vec3f(1e-12));
+	g.unit = v.pos + vec3f(dot(off, v.c0), dot(off, v.c1), dot(off, v.c2)) / s2;
 	g.clip = o.clip;
 	g.colour = o.colour;
 	g.id = o.id;
@@ -2287,7 +2312,20 @@ fn crossArea(a: vec2f, b: vec2f) -> f32 { return abs(a.x * b.y - a.y * b.x); }
 	g.k = vec2f(k, fade);
 	return g;
 }
-@fragment fn fsGlowWide(g: GOut) -> @location(0) vec4f { return vec4f(glowSource(glowIn(g)) * g.k.x * g.k.y, 0.0); }
+// A pixel's share of the part's light. A box's face: by how far the pixel is
+// from its nearer side each way, d in pixels, d + 0.5 within a pixel of it
+// and 1 past that. The pixel nearest a side takes the part the next one out,
+// not drawn, would have covered as well, so a face's pixels add up to its
+// width on the screen wherever it lands. Another shape's face: the share of
+// the drawn area that is the part's (k.x), as vsGlow worked it out.
+fn glowCover(g: GOut) -> f32 {
+	let n = abs(g.lnormal);
+	let across = select(select(g.unit.yz, g.unit.xz, n.y > 0.5), g.unit.xy, n.z > 0.5);
+	let d = (vec2f(0.5) - abs(across)) / max(fwidth(across), vec2f(1e-6));
+	let c = select(vec2f(1.0), clamp(d + 0.5, vec2f(0.0), vec2f(1.5)), d < vec2f(1.0));
+	return select(g.k.x, c.x * c.y, g.box > 0.5);
+}
+@fragment fn fsGlowWide(g: GOut) -> @location(0) vec4f { return vec4f(glowSource(glowIn(g)) * glowCover(g) * g.k.y, 0.0); }
 // A see-through part over what glows behind it, as it lies over it in the
 // frame. A see-through Neon part's own glow already fades with it.
 fn glowSeen(i: VOut) -> vec4f {
@@ -2300,8 +2338,9 @@ fn glowSeen(i: VOut) -> vec4f {
 // As fsGlowSeen, drawn by vsGlow: a widened Neon part also covers less of what is behind it.
 @fragment fn fsGlowSeenWide(g: GOut) -> @location(0) vec4f {
 	let c = glowSeen(glowIn(g));
-	// Its light by its fade as well; what it covers by the area it gained alone.
-	return vec4f(c.rgb * g.k.x * g.k.y, c.a * g.k.x);
+	// Its light by its fade as well; what it covers by how much of the pixel it does.
+	let cover = glowCover(g);
+	return vec4f(c.rgb * cover * g.k.y, c.a * cover);
 }
 // Neon past the display curve, each channel capped: in Studio's captures, red
 // Neon stays pure red, and dark blue comes out three times its colour.
@@ -4468,6 +4507,7 @@ export class WebGpuView implements ViewRenderer {
 			solid: Rows,
 			seen: Rows,
 			glass: Rows,
+			box = false,
 		) => {
 			if (lit.size > 0) {
 				const reach = meshReach(mesh.vertices);
@@ -4492,7 +4532,7 @@ export class WebGpuView implements ViewRenderer {
 				});
 			}
 			if (solid.count > 0 && this.glowing) {
-				const glows = glowRows(solid.data, solid.count);
+				const glows = glowRows(solid.data, solid.count, box);
 				if (glows.count > 0)
 					this.glowDraws.push({
 						...shape(),
@@ -4523,7 +4563,7 @@ export class WebGpuView implements ViewRenderer {
 		};
 		for (const kind of SCENE_KINDS) {
 			if (kind !== "mesh") {
-				add(meshFor(kind), scene.kinds[kind], sets.clear[kind], sets.glass[kind]);
+				add(meshFor(kind), scene.kinds[kind], sets.clear[kind], sets.glass[kind], boxShaped(kind));
 				continue;
 			}
 			// A MeshPart or FileMesh whose mesh is here draws it; the rest, their box.
@@ -4531,7 +4571,7 @@ export class WebGpuView implements ViewRenderer {
 			const solid = splitByMesh(scene.kinds.mesh, ready);
 			const seen = splitByMesh(sets.clear.mesh, ready);
 			const glass = splitByMesh(sets.glass.mesh, ready);
-			add(meshFor("mesh"), solid.rest, seen.rest, glass.rest);
+			add(meshFor("mesh"), solid.rest, seen.rest, glass.rest, true);
 			const none = { data: new Float32Array(0), count: 0 };
 			for (const [slot, mesh] of this.meshes)
 				add(

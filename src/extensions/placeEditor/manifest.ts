@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.11",
+	version: "0.113.12",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.12",
+			roswaal: "1.1.0-canary.231",
+			date: "2026-12-03",
+			text: "Small Neon's glow holds steady as it moves across the pixels: a box's glow rows are marked (GLOW_BOX) and glowCover lights each pixel of a face by its distance from the face's sides, the pixel nearest a side taking the next one's share, so a face's pixels add up to its width wherever it lands. A 3-pixel cube's glow swung by 21-35% a quarter-pixel step, now 7-11%. Thin box faces grow along their own edges, in their plane; others are drawn as they are. WebGPU.",
+		},
 		{
 			version: "0.113.11",
 			roswaal: "1.1.0-canary.230",

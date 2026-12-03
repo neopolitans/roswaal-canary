@@ -37,6 +37,7 @@ export interface RenderFeatures {
 	softEdges: boolean;
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
+	sunLookupTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -183,6 +184,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Four taps at a shadow's soft edge rather than eight, and past the near shadow maps one a corner rather than four: 0.2 to 0.3 ms of an iPad Pro's GPU at Native, the edges no different to the eye. On at every level. WebGPU.",
 				"sunShadows",
+			),
+			f(
+				"sunLookupTest",
+				"Skip sun shadow lookups (test)",
+				0,
+				"A measurement, for an A/B: the sun's maps are drawn and the shaders are the same, but no pixel looks its shadow up, so the place is lit as in full sun. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
 			),
 			f(
 				"skyShadows",

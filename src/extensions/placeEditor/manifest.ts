@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.10",
+	version: "0.113.11",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.11",
+			roswaal: "1.1.0-canary.230",
+			date: "2026-12-03",
+			text: "A test switch, Skip sun shadow lookups (sunLookupTest, Shadows, off at every level, WebGPU): the cascades' block the shaders read says the sun is off (texel.w 2, so sunSees returns at once) while the maps are drawn as ever, to tell the lookups' cost from the lit shaders' size in an A/B.",
+		},
 		{
 			version: "0.113.10",
 			roswaal: "1.1.0-canary.229",

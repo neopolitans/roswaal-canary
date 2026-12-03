@@ -3052,8 +3052,11 @@ export class WebGpuView implements ViewRenderer {
 			this.gridStale = true;
 		}
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
+		// Skip sun shadow lookups too: the cascades' block written again, the test's or not.
 		if (
-			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin
+			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin ||
+			featureOn(render.features, "sunLookupTest") !==
+				featureOn(this.render.features, "sunLookupTest")
 		) {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
@@ -9818,7 +9821,19 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			!!this.skyBackDepth &&
 			this.mapSide >= 2 * softSide;
 		block[SOFT_AT + 21] = backs ? 1 : 0;
-		q.writeBuffer(this.cascadeUniform, 0, block);
+		// Skip sun shadow lookups (a test switch): the shaders told the sun is
+		// off (texel.w 2, see sunSees), so no pixel looks its shadow up, while
+		// the maps are drawn as ever. Sun shadows off took about 4 ms of an
+		// A12X's GPU at Native and fewer taps only 0.2 to 0.3 (3 Dec 2026): this
+		// tells the lookups' own cost from the shaders' size, which stays.
+		if (
+			featureOn(this.render.features, "sunLookupTest") &&
+			block[SUN_CASCADES.length * 16 + 7] === 1
+		) {
+			const told = block.slice();
+			told[SUN_CASCADES.length * 16 + 7] = 2;
+			q.writeBuffer(this.cascadeUniform, 0, told);
+		} else q.writeBuffer(this.cascadeUniform, 0, block);
 		if (block[SUN_CASCADES.length * 16 + 7] !== 1) return;
 		this.cascadeGroups.forEach(({ buffer, group }, k) => {
 			// The soft cascade (k 3): its matrix past the sharp ones', its map a corner of its layer.

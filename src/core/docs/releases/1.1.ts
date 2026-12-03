@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.230",
+		date: "2026-12-03",
+		headline: "A test switch for sun shadows' cost.",
+		added: [
+			"Skip sun shadow lookups (test), in the Rendering panel's Shadows group and off at every level: the sun's maps are drawn, but no pixel looks its shadow up. For an A/B against Sun shadows off. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.229",
 		date: "2026-12-03",
 		headline: "Simpler sun shadows by default.",

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.227",
+		date: "2026-12-03",
+		headline: "Quick Connect.",
+		added: [
+			"Shift+Q wires the selected nodes up in the order you picked them, each into the next: the step, and the first value that fits. Wires already there are left alone. On a touch screen it is in a selected node's long-press menu, when more than one node is selected.",
+		],
+		changed: ["A box selection is taken left to right, so Align's anchor is its leftmost node."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.226",
 		date: "2026-12-03",
 		headline: "Collections.",

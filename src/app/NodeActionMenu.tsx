@@ -11,7 +11,7 @@
 
 import type { Registry } from "../core/nodes/index.js";
 import type { NodeScript } from "../core/schema.js";
-import { setPinned } from "./edits.js";
+import { quickConnect, setPinned } from "./edits.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry } from "./menuModel.js";
 import { promotionsFor } from "./promote.js";
@@ -46,6 +46,12 @@ export function NodeActionMenu({
 	}));
 	const node = script.nodes.find((n) => n.id === target.nodeId);
 	const title = (node && registry.get(node.def)?.title) ?? "Node";
+	// Quick Connect, where this node is one of two or more picked: the keyboard's
+	// Shift+Q, here for a tablet with none.
+	const picked = [...store.getSnapshot().selection].filter((id) =>
+		script.nodes.some((n) => n.id === id),
+	);
+	const connectable = picked.length > 1 && picked.includes(target.nodeId);
 
 	return (
 		<Menu
@@ -65,6 +71,19 @@ export function NodeActionMenu({
 					],
 				},
 				{ entries: promote },
+				{
+					entries: connectable
+						? [
+								{
+									label: "Quick Connect Selection",
+									hint: "Shift+Q",
+									title:
+										"Wires the selected nodes up in the order you picked them, each into the next.",
+									run: () => store.edit((s) => quickConnect(s, registry, picked).script),
+								},
+							]
+						: [],
+				},
 				{ entries: [{ label: "Add Node Here…", run: onAddNode }] },
 			]}
 			onClose={onClose}

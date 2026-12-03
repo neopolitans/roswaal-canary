@@ -61,6 +61,10 @@ export function controlsPage(): DocPage {
 										"Delete the selection. A function takes its graph, and asks first",
 									],
 									["`A`", "Align the selection, walking it in the order you picked it"],
+									[
+										"`Shift` + `Q`",
+										"Quick Connect: wire the selection up in the order you picked it, each node into the next. Also in a selected node's right-click menu",
+									],
 									["`C`", "Comment around the selection, or an empty one if nothing is selected"],
 									[
 										"`P`",

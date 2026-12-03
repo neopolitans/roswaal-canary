@@ -29,6 +29,7 @@ import {
 	landingPins,
 	pasteClipping,
 	promoteToVariable,
+	quickConnect,
 	recombinePin,
 	selectionAnchor,
 	setLiteral,
@@ -665,6 +666,18 @@ export function useGraphCommands(context: GraphCommandsContext) {
 			if (e.key === "Delete" || e.key === "Backspace") {
 				e.preventDefault();
 				void removeSelection(store.getSnapshot().selection);
+				return;
+			}
+			// Quick Connect: the selection wired up in the order it was picked.
+			if (
+				e.key.toLowerCase() === "q" &&
+				e.shiftKey &&
+				!mod &&
+				store.getSnapshot().selection.size > 1
+			) {
+				e.preventDefault();
+				const ids = [...store.getSnapshot().selection];
+				store.edit((s) => quickConnect(s, registry, ids).script);
 				return;
 			}
 			// Two or more, because one node is already aligned with itself.

@@ -941,6 +941,70 @@ function withEventParams(script: NodeScript, registry: Registry, to: PinRef): No
 	};
 }
 
+/**
+ * Quick Connect (Shift+Q): wires a selection up in the order it was picked,
+ * each node into the next. Spawn the nodes, pick them in turn, press the key.
+ *
+ * For each pair, the first node's continuing execution output
+ * (`continuingOutput`) into the second's execution input, where both are free;
+ * and the first of the first node's data outputs that fits a free input of the
+ * second, in the order the nodes declare them: a Create Collection followed by
+ * a Collection Callback takes both the step and the collection. Nothing is
+ * displaced: a pin already wired is left as it is, so a chain already built is
+ * never cut. `wires`: how many were made, 0 when nothing fitted.
+ */
+export function quickConnect(
+	script: NodeScript,
+	registry: Registry,
+	ids: readonly string[],
+): { script: NodeScript; wires: number } {
+	const order = ids.filter((id) => script.nodes.some((n) => n.id === id));
+	let s = script;
+	let wires = 0;
+	const wired = (side: "from" | "to", ref: PinRef) =>
+		s.links.some((l) => l[side].node === ref.node && l[side].pin === ref.pin);
+	for (let i = 0; i + 1 < order.length; i++) {
+		const pins = (id: string) => {
+			const node = s.nodes.find((n) => n.id === id);
+			const def = node && registry.get(node.def);
+			return node && def ? { node, ...pinsOf(def, node) } : null;
+		};
+		const a = pins(order[i]);
+		const b = pins(order[i + 1]);
+		if (!a || !b) continue;
+		const out = continuingOutput(a.node.def, a.outputs);
+		const into = b.inputs.find((p) => p.kind === "exec");
+		if (out && into) {
+			const from = { node: a.node.id, pin: out.id };
+			const to = { node: b.node.id, pin: into.id };
+			if (!wired("from", from) && !wired("to", to) && canConnect(s, registry, from, to).ok) {
+				s = connect(s, registry, from, to);
+				wires++;
+			}
+		}
+		// The data wire, from the pins as they are now: a wire made above may
+		// have given the second node its parameters.
+		const a2 = pins(order[i]);
+		const b2 = pins(order[i + 1]);
+		if (!a2 || !b2) continue;
+		const free = b2.inputs.filter(
+			(p) => p.kind !== "exec" && !wired("to", { node: b2.node.id, pin: p.id }),
+		);
+		find: for (const o of a2.outputs.filter((p) => p.kind !== "exec")) {
+			for (const p of free) {
+				const from = { node: a2.node.id, pin: o.id };
+				const to = { node: b2.node.id, pin: p.id };
+				if (canConnect(s, registry, from, to).ok) {
+					s = connect(s, registry, from, to);
+					wires++;
+					break find;
+				}
+			}
+		}
+	}
+	return { script: s, wires };
+}
+
 export function disconnectInput(script: NodeScript, to: PinRef): NodeScript {
 	return syncCallbackTypes({
 		...script,

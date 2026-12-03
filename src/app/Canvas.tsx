@@ -851,10 +851,16 @@ export function Canvas({
 	});
 
 	function commitMarquee(box: Rect, additive: boolean) {
-		const hits: string[] = [];
+		// Left to right, then top to bottom: the order Quick Connect (Shift+Q)
+		// wires a box's nodes in, and Align's anchor the leftmost, rather than
+		// whatever order the file lists them in.
+		const nodes: { id: string; x: number; y: number }[] = [];
 		for (const node of script.nodes) {
-			if (rectsIntersect(box, nodeBounds(node, registry, wideNodes))) hits.push(node.id);
+			const at = nodeBounds(node, registry, wideNodes);
+			if (rectsIntersect(box, at)) nodes.push({ id: node.id, x: at.x, y: at.y });
 		}
+		nodes.sort((a, b) => a.x - b.x || a.y - b.y);
+		const hits: string[] = nodes.map((n) => n.id);
 		for (const c of script.comments) {
 			if (rectsIntersect(box, { x: c.x, y: c.y, w: c.w, h: c.h })) hits.push(c.id);
 		}

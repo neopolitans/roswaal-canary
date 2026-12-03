@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.208",
+		date: "2026-12-03",
+		headline: "Large places draw at full speed again.",
+		fixed: [
+			"The WebGPU renderer no longer draws large places more slowly since canary.207. The picture is unchanged.",
+		],
+		added: [
+			"A Rendering switch, Sky through thin walls, on trial and off at every level: the sky's light comes through walls thinner than 4 studs into rooms, as in Studio. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.207",
 		date: "2026-12-03",
 		headline: "Sky light kept out from under things further from the camera.",

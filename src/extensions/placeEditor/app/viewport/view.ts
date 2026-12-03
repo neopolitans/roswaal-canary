@@ -470,6 +470,19 @@ export const SKY_REACH = 116;
  * studs thick. "Thin walls block sky" turns it off.
  */
 export const SKY_CELL = 4;
+/**
+ * Sky through thin walls (on trial): each lighting cell takes the light of
+ * its brightest neighbour along x or z, by what that neighbour lets through
+ * (1 less the share of it the parts fill: see occupancy.ts) and by
+ * SKY_SPREAD[0], where that is more than its own; SKY_SPREAD[1] times, so
+ * two cells. Its own fill keeps that much of it out. Studio's screen captures
+ * of closed rooms with walls and roofs 1, 2, 4 and 8 studs thick (3 Dec 2026)
+ * show the floor lit up to about 8 studs in from walls 1 and 2 studs thick,
+ * a patch in the middle dark, and rooms with walls of 4 and 8 dark: a wall
+ * filling its cell stops the light, a thinner one lets most through. Not
+ * through a roof: the light from above is the maps' (the middle stays dark).
+ */
+export const SKY_SPREAD = [0.85, 2] as const;
 export const SKY_CELLS = [96, 32, 96] as const;
 export const SKY_LEAK = 1;
 /**

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.109.0",
+	version: "0.110.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.110.0",
+			roswaal: "1.1.0-canary.208",
+			date: "2026-12-03",
+			text: "WebGPU's skyVisibility calls the maps once on each path (skyFarAt, as WebGL2's since 0.108.1): it reached them through about a dozen calls, each inlined whole, and 0.109.0's whole-place loop made the A12X's place pass 3.5 ms slower at Native (Ambient lighting's cost 0.4 ms to 3.8). The picture is the same to the pixel. Sky through thin walls (skyThroughWalls, opt-in, WebGPU): the lighting cells' own shares spread sideways SKY_SPREAD[1] times from their brightest neighbour along x or z, by what it lets through (1 less the square of the share of it the parts fill, from occupancy.ts) and SKY_SPREAD[0], before the averages.",
+		},
 		{
 			version: "0.109.0",
 			roswaal: "1.1.0-canary.207",

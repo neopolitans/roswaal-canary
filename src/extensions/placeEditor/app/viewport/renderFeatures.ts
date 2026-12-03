@@ -38,6 +38,7 @@ export interface RenderFeatures {
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
+	skyThroughWalls: boolean;
 	pointLights: boolean;
 	spotLights: boolean;
 	surfaceLights: boolean;
@@ -183,6 +184,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				3,
 				"Struts and rails darken nothing under them.",
 				"skyShadows",
+			),
+			f(
+				"skyThroughWalls",
+				"Sky through thin walls",
+				0,
+				"On trial: the sky's light comes in sideways through walls thinner than a 4-stud lighting cell, as in Studio, a cell or two into a room. Off at every level. WebGPU.",
+				"skyShadows",
+				false,
+				true,
 			),
 		],
 	},
@@ -643,6 +653,8 @@ export interface RenderPasses {
 	particles: boolean;
 	/** The near sky maps opened, so thin parts cast no sky shadow. */
 	thinParts: boolean;
+	/** The lighting cells' light spread sideways through thin walls: see SKY_SPREAD. */
+	skyThroughWalls: boolean;
 	/** Parts out of view, and hidden behind solid parts, left out of the camera's passes. */
 	frustum: boolean;
 	occlusion: boolean;
@@ -660,6 +672,7 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		beams: on("beams"),
 		particles: on("particles"),
 		thinParts: on("thinParts"),
+		skyThroughWalls: on("skyThroughWalls"),
 		frustum: on("frustumCulling"),
 		occlusion: on("occlusionCulling"),
 	};

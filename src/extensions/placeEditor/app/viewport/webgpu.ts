@@ -198,6 +198,7 @@ import {
 	SKY_REACH,
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
+	SKY_SPREAD,
 	SKY_VIEWS,
 	SKY_WHOLE_MAP,
 	SOFT_AT,
@@ -1368,13 +1369,22 @@ fn cellOrigin() -> vec3f { return skyU.nearAt.xyz - vec3f(${(SKY_CELLS[0] * SKY_
 // SKY_COARSE_SIZE, skyU.coarse their first corner, w they are filled), read
 // half a cell out from the face, easing to the maps a tap each at their edge.
 @group(0) @binding(25) var skyCoarse: texture_3d<f32>;
-fn skyFar(p: vec3f, n: vec3f) -> f32 {
-	if (skyU.coarse.w < 0.5) { return skyVisibilityMapsAt(p, n, true); }
-	let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
-	if (any(uvw < vec3f(0.0)) || any(uvw > vec3f(1.0))) { return skyVisibilityMapsAt(p, n, true); }
-	let seen = textureSampleLevel(skyCoarse, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
-	let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-	let k = smoothstep(0.0, 0.03, edge);
+// The maps are called from one place on each path: each call is inlined
+// whole, and skyVisibility reached them through a dozen (skyFar three times
+// over, and the maps besides), which canary.207's whole-place loop made the
+// A12X pay about 3.5 ms a frame for at Native, never run or not. coarse: the
+// coarse cells are read at all (Thin walls block sky off: the maps alone).
+fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
+	var seen = 1.0;
+	var k = 0.0;
+	if (coarse && skyU.coarse.w > 0.5) {
+		let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
+		if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
+			seen = textureSampleLevel(skyCoarse, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
+			let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
+			k = smoothstep(0.0, 0.03, edge);
+		}
+	}
 	if (k >= 1.0) { return seen; }
 	return mix(skyVisibilityMapsAt(p, n, true), seen, k);
 }
@@ -1385,28 +1395,28 @@ fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 	// holds none of Realtime's taps; the pipeline for every switch asks each frame.
 	let cheap = select(has(${FEATURE_BIT.skyGrid}u), (FEATURES & ${FEATURE_BIT.skyGrid}u) != 0u, FEATURES != 0xffffffffu);
 	// Thin walls block sky: the maps, a tap each in Grid; the cells let it through.
-	if (!has(${FEATURE_BIT.leak}u)) { return skyVisibilityMapsAt(p, n, cheap); }
-	if (skyU.near.w < 0.5) {
-		if (cheap) { return skyFar(p, n); }
-		return skyVisibilityMapsAt(p, n, false);
+	let cells = has(${FEATURE_BIT.leak}u);
+	var seen = 0.0;
+	var k = 0.0;
+	if (cells && skyU.near.w > 0.5) {
+		// Read half a cell out from the face, where the light it gathers is.
+		let uvw = (p + n * ${SKY_CELL / 2}.0 - cellOrigin()) / vec3f(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
+		if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
+			seen = textureSampleLevel(skyCells, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r * ${SKY_LEAK.toFixed(3)};
+			// Studio's sky light is its cells', blended between their middles, so a
+			// beam overhead casts no sharp sky shadow: the cells' alone, then, easing
+			// to the maps at the cells' edge. The maps are read only where they show.
+			let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
+			// Grid eases over a narrower band: the maps and the cells both read there.
+			k = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
+		}
 	}
-	// Read half a cell out from the face, where the light it gathers is.
-	let uvw = (p + n * ${SKY_CELL / 2}.0 - cellOrigin()) / vec3f(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
-	if (any(uvw < vec3f(0.0)) || any(uvw > vec3f(1.0))) {
-		if (cheap) { return skyFar(p, n); }
-		return skyVisibilityMapsAt(p, n, false);
-	}
-	let seen = textureSampleLevel(skyCells, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r * ${SKY_LEAK.toFixed(3)};
-	// Studio's sky light is its cells', blended between their middles, so a
-	// beam overhead casts no sharp sky shadow: the cells' alone, then, easing
-	// to the maps at the cells' edge. The maps are read only where they show:
-	// sixteen taps a pixel, which inside the cells were read and thrown away.
-	let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-	// Grid eases over a narrower band: the maps and the cells both read there.
-	let k = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
 	if (k >= 1.0) { return seen; }
-	if (cheap) { return mix(skyFar(p, n), seen, k); }
-	return mix(skyVisibilityMapsAt(p, n, false), seen, k);
+	// Past the cells, or with none: Grid's coarse cells (with the cells on) and
+	// maps a tap each, or the maps whole; each called once, see skyFarAt.
+	var far: f32;
+	if (cheap) { far = skyFarAt(p, n, cells); } else { far = skyVisibilityMapsAt(p, n, false); }
+	return mix(far, seen, k);
 }
 // A lighting cell: the share of the sky its middle sees, a slice of cells a draw.
 struct CellOut { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) slice: u32 };
@@ -1472,6 +1482,37 @@ struct Cells8 { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: ve
 	return o;
 }
 @group(1) @binding(1) var cellsOwn: texture_3d<f32>;
+// Sky through thin walls: the cells' own shares spread sideways (see SKY_SPREAD).
+@group(1) @binding(2) var cellsFill: texture_3d<f32>;
+fn cellSpread(x: i32, y: i32, z: i32) -> vec4f {
+	let own = textureLoad(cellsOwn, vec3i(x, z, y), 0).r;
+	let f = textureLoad(cellsFill, vec3i(x, z, y), 0).r;
+	let open = 1.0 - f * f;
+	let dims = vec3i(textureDimensions(cellsOwn));
+	var best = 0.0;
+	for (var k = 0; k < 4; k++) {
+		let n = vec3i(x + select(select(0, -1, k == 1), 1, k == 0), z + select(select(0, -1, k == 3), 1, k == 2), y);
+		if (any(n < vec3i(0)) || any(n >= dims)) { continue; }
+		let nf = textureLoad(cellsFill, n, 0).r;
+		best = max(best, textureLoad(cellsOwn, n, 0).r * (1.0 - nf * nf));
+	}
+	return vec4f(max(own, ${SKY_SPREAD[0]} * best * open), 0.0, 0.0, 1.0);
+}
+@fragment fn fsCellSpread(c: CellOut) -> Cells8 {
+	let x = i32(c.pos.x);
+	let z = i32(c.pos.y);
+	let y = i32(c.slice * 8u);
+	var o: Cells8;
+	o.a = cellSpread(x, y + 0, z);
+	o.b = cellSpread(x, y + 1, z);
+	o.c = cellSpread(x, y + 2, z);
+	o.d = cellSpread(x, y + 3, z);
+	o.e = cellSpread(x, y + 4, z);
+	o.f = cellSpread(x, y + 5, z);
+	o.g = cellSpread(x, y + 6, z);
+	o.h = cellSpread(x, y + 7, z);
+	return o;
+}
 fn cellAround(x: i32, y: i32, z: i32) -> vec4f {
 	var sum = 0.0;
 	for (var dx = 0; dx <= 2; dx++) {
@@ -2921,7 +2962,7 @@ export class WebGpuView implements ViewRenderer {
 		// Thin parts' switch changes what the near sky maps hold: draw them again.
 		// What the near maps and the lighting cells hold changed: draw them again.
 		const held = (r: RenderSettings) =>
-			`${passesOf(r.features).thinParts} ${featureBits(r.features) & (FEATURE_BIT.skyShadows | FEATURE_BIT.nearSky)}`;
+			`${passesOf(r.features).thinParts} ${passesOf(r.features).skyThroughWalls} ${featureBits(r.features) & (FEATURE_BIT.skyShadows | FEATURE_BIT.nearSky)}`;
 		// Drawn again a share a frame where they were drawn already, as after an
 		// edit (see `spread` in draw): all at once, as this did, it cost the
 		// A12X 36-40 ms in the frame a quality level or a switch changed them.
@@ -4280,6 +4321,7 @@ export class WebGpuView implements ViewRenderer {
 			// cells are filled follows the parts: not while a drag moves them.
 			this.occ = null;
 			this.occAt = null;
+			this.spreadAt = null;
 			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		}
 		this.setLights(scene.lights);
@@ -8368,7 +8410,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		ownPipe: GPURenderPipeline;
 		aroundPipe: GPURenderPipeline;
 		aroundGroup: GPUBindGroup;
+		/** Sky through thin walls: a second own texture, what the parts fill, and the spread both ways. */
+		spare: GPUTexture;
+		fill: GPUTexture;
+		spreadPipe: GPURenderPipeline;
+		spreadGroups: [GPUBindGroup, GPUBindGroup];
 	} | null = null;
+	/** Where the fill now in cellSteps.fill is from, in cells; null, none yet. */
+	private spreadAt: string | null = null;
 
 	private async makeCellSteps(module: GPUShaderModule, layout: GPUBindGroupLayout): Promise<void> {
 		const d = this.device;
@@ -8402,9 +8451,27 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const ownLayout = d.createBindGroupLayout({
 			entries: [{ binding: 1, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } }],
 		});
+		const spreadLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 1, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+				{ binding: 2, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+			],
+		});
+		const spare = d.createTexture({
+			size: [w, h, s],
+			dimension: "3d",
+			format: "r8unorm",
+			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.RENDER_ATTACHMENT,
+		});
+		const fill = d.createTexture({
+			size: [w, h, s],
+			dimension: "3d",
+			format: "r8unorm",
+			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST,
+		});
 		const mask = this.maskFor("own", [w, h, s]);
 		try {
-			const [ownPipe, aroundPipe] = await Promise.all([
+			const [ownPipe, aroundPipe, spreadPipe] = await Promise.all([
 				d.createRenderPipelineAsync({
 					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, mask.layout] }),
 					vertex: { module, entryPoint: "vsCell" },
@@ -8417,7 +8484,22 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					fragment: { module, entryPoint: "fsCellAround", targets },
 					primitive: { topology: "triangle-list" },
 				}),
+				d.createRenderPipelineAsync({
+					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, spreadLayout] }),
+					vertex: { module, entryPoint: "vsCell" },
+					fragment: { module, entryPoint: "fsCellSpread", targets },
+					primitive: { topology: "triangle-list" },
+				}),
 			]);
+			const fillView = fill.createView({ dimension: "3d" });
+			const spread = (from: GPUTexture) =>
+				d.createBindGroup({
+					layout: spreadLayout,
+					entries: [
+						{ binding: 1, resource: from.createView({ dimension: "3d" }) },
+						{ binding: 2, resource: fillView },
+					],
+				});
 			this.cellSteps = {
 				own,
 				ownPipe,
@@ -8426,13 +8508,101 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					layout: ownLayout,
 					entries: [{ binding: 1, resource: view }],
 				}),
+				spare,
+				fill,
+				spreadPipe,
+				spreadGroups: [spread(own), spread(spare)],
 			};
+			this.spreadAt = null;
 			// Cells filled before these were ready: filled again with them.
 			this.skyDirty = true;
 			this.onRedraw?.();
 		} catch {
 			own.destroy();
+			spare.destroy();
+			fill.destroy();
 		}
+	}
+
+	/**
+	 * Sky through thin walls: the cells' own shares spread sideways
+	 * SKY_SPREAD[1] times (own into spare and back), by what the parts fill of
+	 * the cells round `origin` (studs). False where the parts' fill is not
+	 * built yet: it is, in a task of its own, and the cells filled again then.
+	 */
+	private spreadCells(
+		encoder: GPUCommandEncoder,
+		origin: readonly number[],
+		bind: GPUBindGroup,
+	): boolean {
+		const steps = this.cellSteps;
+		if (!steps) return false;
+		const occ = this.occupancyNow();
+		if (!occ) return false;
+		const [w, h, s] = [steps.own.width, steps.own.height, steps.own.depthOrArrayLayers];
+		// The own texture's texel (x, z, y) is cell (x - 1, y - 1, z - 1) from origin.
+		const min = origin.map((v) => Math.round(v / SKY_CELL) - 1);
+		const key = min.join(",");
+		if (this.spreadAt !== key) {
+			const ny = SKY_CELLS[1] + 2;
+			const region = occ.region(min, [w, ny, h]);
+			// x fastest, then y, then z: into x, then z, then y, as the texture holds them.
+			const out = new Uint8Array(w * h * s);
+			for (let z = 0; z < h; z++)
+				for (let y = 0; y < ny; y++) {
+					const from = (z * ny + y) * w;
+					out.set(region.subarray(from, from + w), (y * h + z) * w);
+				}
+			this.device.queue.writeTexture(
+				{ texture: steps.fill },
+				out as BufferSource,
+				{ bytesPerRow: w, rowsPerImage: h },
+				[w, h, s],
+			);
+			this.spreadAt = key;
+		}
+		for (let step = 0; step < SKY_SPREAD[1]; step++) {
+			const into = step % 2 === 0 ? steps.spare : steps.own;
+			for (let slice = 0; slice * 8 < s; slice++) {
+				const pass = encoder.beginRenderPass({
+					timestampWrites: this.stamp(null),
+					colorAttachments: this.eightSlices(into, slice * 8),
+				});
+				pass.setPipeline(steps.spreadPipe);
+				pass.setBindGroup(0, bind);
+				pass.setBindGroup(1, steps.spreadGroups[step % 2]);
+				pass.draw(3, 1, 0, slice);
+				pass.end();
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * What the parts fill, for the light grid and the cells' spread: built in
+	 * a task of its own the first time it is asked for, null till then.
+	 */
+	private occupancyNow(): Occupancy | null {
+		if (this.occ) return this.occ;
+		const scene = this.scene;
+		if (scene && !this.occBuilding) {
+			this.occBuilding = true;
+			setTimeout(() => {
+				this.occBuilding = false;
+				if (this.scene !== scene) return;
+				this.occ = Occupancy.fromScene(scene);
+				this.occAt = null;
+				this.gridRefill[0] = true;
+				this.spreadAt = null;
+				// The cells filled without it: again, with it.
+				if (passesOf(this.render.features).skyThroughWalls && this.nearCentre) {
+					if (this.nearFill) this.nearFill.again = true;
+					else this.nearAgain = true;
+					this.onRedraw?.();
+				}
+			}, 0);
+		}
+		return null;
 	}
 
 	/** Eight slices of `texture` from `first`, as one pass's targets. */
@@ -8492,6 +8662,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				pass.draw(3, 1, 0, s);
 				pass.end();
 			}
+			// Sky through thin walls: the own shares spread sideways first (an even
+			// count of steps, so they end where the averages read them).
+			if (part !== "own" && passesOf(this.render.features).skyThroughWalls)
+				this.spreadCells(encoder, origin, bind);
 			for (let s = 0; part !== "own" && s * 8 < SKY_CELLS[1]; s++) {
 				const span = unionSpan(spans.slice(s * 8, s * 8 + 8));
 				if (!span) continue;

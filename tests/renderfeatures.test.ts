@@ -68,7 +68,10 @@ describe("the Rendering panel's switches", () => {
 				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && !beyond.includes(i.key)),
 			),
 		).toBe(true);
-		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual(["occlusionCulling"]);
+		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
+			"skyThroughWalls",
+			"occlusionCulling",
+		]);
 		expect(FEATURES.some((i) => i.fix)).toBe(true);
 		expect(new Set(FEATURES.map((i) => i.key)).size).toBe(FEATURES.length);
 		for (let s = 1; s <= RENDER_STEPS.length; s++)
@@ -146,6 +149,7 @@ describe("the Rendering panel's switches", () => {
 			beams: true,
 			particles: true,
 			thinParts: true,
+			skyThroughWalls: false,
 			frustum: true,
 			occlusion: false,
 		});

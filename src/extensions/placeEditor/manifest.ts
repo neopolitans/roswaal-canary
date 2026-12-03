@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.1",
+	version: "0.113.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.2",
+			roswaal: "1.1.0-canary.216",
+			date: "2026-12-03",
+			text: "Lights cost less per pixel in WebGPU: the light table holds 262,144 hashes, not 65,536 (LIGHT_TABLE_SIDE 512, WebGL2's texture too), so a pixel's list holds fewer lights of other cells; a SurfaceLight's face plane is tested before its sides are read; a cone's angle is a polynomial acos (coneAngle), the exact form kept for cones under 0.05 radians; the per-pixel highlight only where Light highlights is on. The parts no light reaches are told by a SurfaceLight's box in front of its face (lightBounds, boundsReach), not a sphere round it.",
+		},
 		{
 			version: "0.113.1",
 			roswaal: "1.1.0-canary.215",

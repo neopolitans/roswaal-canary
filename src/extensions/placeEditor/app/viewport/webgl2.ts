@@ -126,6 +126,8 @@ import {
 	LIGHT_GLOSS,
 	LIGHT_GRID_CASCADES,
 	LIGHT_GRID_CELLS,
+	LIGHT_TABLE,
+	LIGHT_TABLE_SIDE,
 	LIGHTS_FULL,
 	type LightGridRegion,
 	lightChanges,
@@ -463,12 +465,12 @@ float softSpot(float angle) {
 uint lightCell(vec3 p) {
 	ivec3 c = ivec3(floor(p / 16.0));
 	uint h = (uint(c.x) * 73856093u) ^ (uint(c.y) * 19349663u) ^ (uint(c.z) * 83492791u);
-	return h & 65535u;
+	return h & ${LIGHT_TABLE - 1}u;
 }
 // Each light's highlight too, into shine, as WebGpuView's partLights.
 vec3 partLights(vec3 p, vec3 n, vec3 v, float gloss, out vec3 shine) {
 	uint h = lightCell(p);
-	uvec2 b = texelFetch(lightTable, ivec2(int(h & 255u), int(h >> 8u)), 0).xy;
+	uvec2 b = texelFetch(lightTable, ivec2(int(h & ${LIGHT_TABLE_SIDE - 1}u), int(h >> ${Math.log2(LIGHT_TABLE_SIDE)}u)), 0).xy;
 	vec3 sum = vec3(0.0);
 	shine = vec3(0.0);
 	uint count = min(b.y, 64u);
@@ -513,7 +515,7 @@ vec3 partLights(vec3 p, vec3 n, vec3 v, float gloss, out vec3 shine) {
 // tested against, those that reach it, and those weighed by how strongly.
 vec3 lightWork(vec3 p, vec3 n) {
 	uint h = lightCell(p);
-	uvec2 b = texelFetch(lightTable, ivec2(int(h & 255u), int(h >> 8u)), 0).xy;
+	uvec2 b = texelFetch(lightTable, ivec2(int(h & ${LIGHT_TABLE_SIDE - 1}u), int(h >> ${Math.log2(LIGHT_TABLE_SIDE)}u)), 0).xy;
 	uint count = min(b.y, 64u);
 	float reached = 0.0;
 	float weight = 0.0;
@@ -557,7 +559,7 @@ float testedSmooth(vec3 p) {
 		vec3 o = vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1));
 		float w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y) * mix(1.0 - f.z, f.z, o.z);
 		uint h = lightCell((c + o + 0.5) * 16.0);
-		sum += w * float(min(texelFetch(lightTable, ivec2(int(h & 255u), int(h >> 8u)), 0).y, 64u));
+		sum += w * float(min(texelFetch(lightTable, ivec2(int(h & ${LIGHT_TABLE_SIDE - 1}u), int(h >> ${Math.log2(LIGHT_TABLE_SIDE)}u)), 0).y, 64u));
 	}
 	return sum;
 }
@@ -1180,7 +1182,7 @@ void main() {
 	for (int s = 0; s < samplesDone; s++) {
 		vec3 p = corner + (vec3(float(s % m), float((s / m) % m), float(s / (m * m))) + 0.5) * st;
 		uint h = lightCell(p);
-		uvec2 b = texelFetch(lightTable, ivec2(int(h & 255u), int(h >> 8u)), 0).xy;
+		uvec2 b = texelFetch(lightTable, ivec2(int(h & ${LIGHT_TABLE_SIDE - 1}u), int(h >> ${Math.log2(LIGHT_TABLE_SIDE)}u)), 0).xy;
 		uint count = min(b.y, 64u);
 		for (uint j = 0u; j < count; j++) {
 			uint idx = b.x + j;
@@ -5339,7 +5341,15 @@ export class WebGl2View implements ViewRenderer {
 		};
 		this.lightTextures = [
 			make(7, gl.RGBA32F, gl.RGBA, gl.FLOAT, 5, count, data),
-			make(8, gl.RG32UI, gl.RG_INTEGER, gl.UNSIGNED_INT, 256, 256, grid.table),
+			make(
+				8,
+				gl.RG32UI,
+				gl.RG_INTEGER,
+				gl.UNSIGNED_INT,
+				LIGHT_TABLE_SIDE,
+				LIGHT_TABLE_SIDE,
+				grid.table,
+			),
 			make(9, gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, 1024, rows, index),
 		];
 		gl.activeTexture(gl.TEXTURE0);

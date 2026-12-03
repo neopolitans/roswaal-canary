@@ -205,6 +205,27 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		}, 120_000);
 
 	/**
+	 * The light grid's fill is its own module, built only once a place has
+	 * lights and the grid is on, which M103 never asks for: built here. A
+	 * function it called that only the parts' module had left it unbuilt,
+	 * and every light worked out at each pixel (canary.216's first build).
+	 */
+	it("builds the light grid's fill", async () => {
+		const { GRID_FILL } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const adapter = await found?.gpu.requestAdapter();
+		const device = await adapter?.requestDevice();
+		if (!device) throw new Error("no device");
+		held.push(device);
+		const module = device.createShaderModule({ code: GRID_FILL });
+		const info = await module.getCompilationInfo();
+		expect(info.messages.filter((m) => m.type === "error").map((m) => m.message)).toEqual([]);
+		await device.createComputePipelineAsync({
+			layout: "auto",
+			compute: { module, entryPoint: "fill" },
+		});
+	});
+
+	/**
 	 * Still frames drawn for moving particles alone keep the glow's source as
 	 * the last frame drew it (glow review item 1): the same picture, the source
 	 * not drawn again; a setter, or a frame that is not still, draws it again.

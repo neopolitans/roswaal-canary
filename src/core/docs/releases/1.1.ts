@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.216",
+		date: "2026-12-03",
+		headline: "Faster lighting in places with many SurfaceLights.",
+		changed: [
+			"Lights cost less to draw past the light grid's reach, most of all SurfaceLights on large faces.",
+			"Parts beside a SurfaceLight's face but out of its reach are drawn as unlit, without the light code.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.215",
 		date: "2026-12-03",
 		headline: "Turning a light kind off no longer slows the view.",

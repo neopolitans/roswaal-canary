@@ -893,7 +893,14 @@ export const LIGHT_CELL = 16;
  * half a sample it did not, and the light reached what faced away from it.
  */
 export const LIGHT_AT = 0.5;
-export const LIGHT_TABLE = 65536;
+/**
+ * The hash table's side as WebGL2's texture holds it, and its hashes: a
+ * place's lights reached about 200,000 cells, and at 65,536 hashes a pixel's
+ * list held four lights of other cells for each six of its own (a place's
+ * auditorium, 3 Dec 2026); at four times as many, one. 2 MB.
+ */
+export const LIGHT_TABLE_SIDE = 512;
+export const LIGHT_TABLE = LIGHT_TABLE_SIDE * LIGHT_TABLE_SIDE;
 /** At most this many lights are added at a pixel. */
 export const LIGHT_MOST = 64;
 
@@ -953,6 +960,100 @@ export function surfaceBox(
 		axes: [u.map((x) => x / lu), v.map((x) => x / lv), out.map((x) => x / lo)],
 		half: [lu + range, lv + range, range / 2],
 	};
+}
+
+/** Floats a light takes in lightBounds' list. */
+export const LIGHT_BOUNDS_STRIDE = 16;
+
+/**
+ * Where each light can light, to tell the parts it reaches: a SurfaceLight
+ * with a frame, the box in front of its face (surfaceBox); any other, a
+ * sphere round it of its Range (and a frameless face's half-sides). Each 4
+ * studs to spare. Per light: its middle, then for a box its three half-widths
+ * and three axes, for a sphere its radius; last, 1 for a box. A sphere round
+ * a face's middle took in what lay behind the face and past its sides: a
+ * place's 2048-stud baseplate with a SurfaceLight on it took in everything
+ * 1,500 studs above it, so no part there was drawn without light code
+ * (3 Dec 2026's A/Bs). Null with no lights.
+ */
+export function lightBounds(lights: readonly number[] | undefined): Float32Array | null {
+	if (!lights || lights.length < LIGHT_STRIDE) return null;
+	const n = Math.floor(lights.length / LIGHT_STRIDE);
+	const out = new Float32Array(n * LIGHT_BOUNDS_STRIDE);
+	for (let k = 0; k < n; k++) {
+		const o = k * LIGHT_STRIDE;
+		const b = k * LIGHT_BOUNDS_STRIDE;
+		const box = lights[o + 7] === LIGHT_SURFACE ? surfaceBox(lights, o) : undefined;
+		if (box) {
+			out.set(box.mid, b);
+			out.set(
+				box.half.map((h) => h + 4),
+				b + 3,
+			);
+			out.set([...box.axes[0], ...box.axes[1], ...box.axes[2]], b + 6);
+			out[b + 15] = 1;
+			continue;
+		}
+		const side = (s: number) => Math.hypot(lights[o + s], lights[o + s + 1], lights[o + s + 2]);
+		out.set([lights[o], lights[o + 1], lights[o + 2], lights[o + 3] + side(12) + side(16) + 4], b);
+	}
+	return out;
+}
+
+/** How far light `k` of lightBounds' list reaches from its middle along world axis `w`. */
+export function boundsExtent(bounds: Float32Array, k: number, w: number): number {
+	const b = k * LIGHT_BOUNDS_STRIDE;
+	if (bounds[b + 15] === 0) return bounds[b + 3];
+	return (
+		Math.abs(bounds[b + 6 + w]) * bounds[b + 3] +
+		Math.abs(bounds[b + 9 + w]) * bounds[b + 4] +
+		Math.abs(bounds[b + 12 + w]) * bounds[b + 5]
+	);
+}
+
+/**
+ * Whether light `k` of lightBounds' list can reach the box `min` to `max`,
+ * its reach grown by `spread` studs: false only where it cannot. A box's
+ * test is by the world's axes and the box's own; it can call a corner it
+ * only nears reached, never one it reaches unreached.
+ */
+export function boundsReach(
+	bounds: Float32Array,
+	k: number,
+	min: ArrayLike<number>,
+	max: ArrayLike<number>,
+	spread: number,
+): boolean {
+	const b = k * LIGHT_BOUNDS_STRIDE;
+	if (bounds[b + 15] === 0) {
+		const r = bounds[b + 3] + spread;
+		let d = 0;
+		for (let a = 0; a < 3; a++) {
+			const v = bounds[b + a];
+			const out = v < min[a] ? min[a] - v : v > max[a] ? v - max[a] : 0;
+			d += out * out;
+		}
+		return d <= r * r;
+	}
+	// The part's box: its middle from the light's, and its half-widths.
+	const dx = (min[0] + max[0]) / 2 - bounds[b];
+	const dy = (min[1] + max[1]) / 2 - bounds[b + 1];
+	const dz = (min[2] + max[2]) / 2 - bounds[b + 2];
+	const ex = (max[0] - min[0]) / 2;
+	const ey = (max[1] - min[1]) / 2;
+	const ez = (max[2] - min[2]) / 2;
+	const d = [dx, dy, dz];
+	const e = [ex, ey, ez];
+	for (let w = 0; w < 3; w++)
+		if (Math.abs(d[w]) > e[w] + boundsExtent(bounds, k, w) + spread) return false;
+	for (let i = 0; i < 3; i++) {
+		const ax = b + 6 + i * 3;
+		const along = dx * bounds[ax] + dy * bounds[ax + 1] + dz * bounds[ax + 2];
+		const r =
+			ex * Math.abs(bounds[ax]) + ey * Math.abs(bounds[ax + 1]) + ez * Math.abs(bounds[ax + 2]);
+		if (Math.abs(along) > bounds[b + 3 + i] + r + spread) return false;
+	}
+	return true;
 }
 
 /**

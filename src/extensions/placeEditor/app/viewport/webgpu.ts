@@ -13,7 +13,6 @@ import { type LightingParams, lightingBlock } from "../../core/lighting.js";
 import { MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
-	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
@@ -108,6 +107,8 @@ import {
 	backToFront,
 	bloomStart,
 	blurSigma,
+	boundsExtent,
+	boundsReach,
 	boxBeyond,
 	CASCADE_BLOCK,
 	CASCADE_MAP,
@@ -145,13 +146,16 @@ import {
 	imageOrderInto,
 	imageQuads,
 	LIGHT_AT,
+	LIGHT_BOUNDS_STRIDE,
 	LIGHT_CELL,
 	LIGHT_CHANGES_MOST,
 	LIGHT_GLOSS,
 	LIGHT_GRID_CASCADES,
 	LIGHT_GRID_CELLS,
+	LIGHT_TABLE,
 	LIGHTS_FULL,
 	type LightGridRegion,
+	lightBounds,
 	lightChanges,
 	lightGridDirty,
 	lightGridMove,
@@ -268,22 +272,17 @@ const TEXTURE = {
 } as const;
 const MAP_READ = 0x1;
 
-/**
- * The box round every light's reach: its place, give or take its Range, a
- * SurfaceLight's face's half-sides and 4 studs to spare. Null with none.
- */
-function lightReach(
-	lights: readonly number[] | undefined,
-): { min: number[]; max: number[] } | null {
-	if (!lights || lights.length < LIGHT_STRIDE) return null;
+/** The box round every light's reach (lightBounds'). Null with none. */
+function lightReach(bounds: Float32Array | null): { min: number[]; max: number[] } | null {
+	if (!bounds) return null;
 	const min = [Infinity, Infinity, Infinity];
 	const max = [-Infinity, -Infinity, -Infinity];
-	for (let at = 0; at + LIGHT_STRIDE <= lights.length; at += LIGHT_STRIDE) {
-		const side = (o: number) => Math.hypot(lights[at + o], lights[at + o + 1], lights[at + o + 2]);
-		const reach = lights[at + 3] + side(12) + side(16) + 4;
+	for (let k = 0; k < bounds.length / LIGHT_BOUNDS_STRIDE; k++) {
 		for (let a = 0; a < 3; a++) {
-			min[a] = Math.min(min[a], lights[at + a] - reach);
-			max[a] = Math.max(max[a], lights[at + a] + reach);
+			const mid = bounds[k * LIGHT_BOUNDS_STRIDE + a];
+			const reach = boundsExtent(bounds, k, a);
+			min[a] = Math.min(min[a], mid - reach);
+			max[a] = Math.max(max[a], mid + reach);
 		}
 	}
 	return { min, max };
@@ -343,22 +342,6 @@ interface PackedOpen {
 interface SolidPair {
 	solid: GPURenderPipeline;
 	solidWrite: GPURenderPipeline;
-}
-
-/** Each light as x, y, z and its reach (as lightReach's): null with none. */
-function lightSpheres(lights: readonly number[] | undefined): Float32Array | null {
-	if (!lights || lights.length < LIGHT_STRIDE) return null;
-	const n = Math.floor(lights.length / LIGHT_STRIDE);
-	const out = new Float32Array(n * 4);
-	for (let k = 0; k < n; k++) {
-		const at = k * LIGHT_STRIDE;
-		const side = (o: number) => Math.hypot(lights[at + o], lights[at + o + 1], lights[at + o + 2]);
-		out.set(
-			[lights[at], lights[at + 1], lights[at + 2], lights[at + 3] + side(12) + side(16) + 4],
-			k * 4,
-		);
-	}
-	return out;
 }
 
 /** The page's GPU device and what its adapter offers: see gpuForPage. */
@@ -714,12 +697,23 @@ fn softFall(x: f32) -> f32 {
 fn softSpot(half: f32) -> f32 {
 	return (1.0 - cos(half)) * 0.5;
 }
+// The angle between \`way\` and a light's \`axis\` (both of length 1), \`c\` their
+// dot, \`half\` the cone's half-angle: acos(c) within 0.00007 radians (Abramowitz
+// and Stegun 4.4.45), in the grid's fill and the parts' shaders both, where
+// atan2 of the cross product's length took a cross product, a length and an
+// arctangent at every light. Near c = 1 acos is coarse, about 0.0004
+// radians: a cone of a few degrees or less keeps the exact form.
+fn coneAngle(c: f32, way: vec3f, axis: vec3f, half: f32) -> f32 {
+	if (half < 0.05) { return atan2(length(cross(way, axis)), c); }
+	return sqrt(max(1.0 - c, 0.0)) * (1.5707288 + c * (-0.2121144 + c * (0.0742610 - 0.0187293 * c)));
+}
 `;
 
 /** The grid fill's cells a workgroup: see GRID_FILL's fill. */
 const FILL_GROUP = 32;
 
-const GRID_FILL = /* wgsl */ `${SOFT_FALL}
+/** The light grid's fill, a module of its own: exported for the shader tests to build. */
+export const GRID_FILL = /* wgsl */ `${SOFT_FALL}
 @group(0) @binding(0) var<storage, read> lightData: array<vec4f>;
 @group(0) @binding(1) var<storage, read> lightTable: array<vec2u>;
 @group(0) @binding(2) var<storage, read> lightIndex: array<u32>;
@@ -756,7 +750,7 @@ fn filled(p: vec3f) -> f32 {
 fn lightCell(p: vec3f) -> u32 {
 	let c = vec3i(floor(p / ${LIGHT_CELL}.0));
 	let h = (bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u);
-	return h & 65535u;
+	return h & ${LIGHT_TABLE - 1}u;
 }
 // A row of FILL_GROUP cells a group, a SIMD group's width on Apple's GPUs,
 // the region's cells in turn: a slab a cell or three thick leaves none of a
@@ -796,7 +790,10 @@ fn lightCell(p: vec3f) -> u32 {
 				// Behind its face: none of its light, as a pixel there gets none.
 				// Within half a sample of it did, and a light on a wall lit the wall
 				// (a window's SurfaceLight, 26 Nov 2026).
-				if (dot(p - a.xyz, d.xyz) < 0.0) { continue; }
+				// Its face's plane first: as far from it as its Range, none of its
+				// face is nearer, and its sides are not read.
+				let h = dot(p - a.xyz, d.xyz);
+				if (h < 0.0 || h - max(r - a.w, 0.0) >= a.w) { continue; }
 				let u = lightData[k + 3u].xyz;
 				let v = lightData[k + 4u].xyz;
 				let off = p - a.xyz;
@@ -817,7 +814,7 @@ fn lightCell(p: vec3f) -> u32 {
 				let l = to / dist;
 				let c = dot(-l, d.xyz);
 				if (c <= 0.0) { continue; }
-				k2 = k2 * (1.0 - smoothstep(0.0, 1.0, atan2(length(cross(-l, d.xyz)), c) / max(d.w, 1e-3)));
+				k2 = k2 * (1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3)));
 			}
 			// A light smaller than the sample's cube: spread over it, its total kept.
 			k2 = k2 * min(1.0, 0.52 * pow(a.w / r, 3.0));
@@ -1035,7 +1032,7 @@ fn skySeesOne(k: i32, p: vec3f, info: vec4f) -> f32 {
 fn lightCell(p: vec3f) -> u32 {
 	let c = vec3i(floor(p / 16.0));
 	let h = (bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u);
-	return h & 65535u;
+	return h & ${LIGHT_TABLE - 1}u;
 }
 // What the place's lights add at p, on a face turned to n, before the albedo.
 // Fitted to Studio's captures of each kind over a grey floor: a light keeps
@@ -1063,7 +1060,11 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		if (col.w > 1.5) {
 			// Only in front of its face: a point on the face itself, as the part
 			// the light is on, found the light's direction in rounding error.
-			if (dot(p - a.xyz, d.xyz) < 0.05) { continue; }
+			// As far from its face's plane as its Range: none of the face is
+			// nearer, and its sides are not read (a baseplate's light, 1,500
+			// studs below, was worked out at every pixel its hash held it).
+			let h = dot(p - a.xyz, d.xyz);
+			if (h < 0.05 || h >= a.w) { continue; }
 			let u = lightData[k + 3u].xyz;
 			let v = lightData[k + 4u].xyz;
 			let off = p - a.xyz;
@@ -1084,11 +1085,20 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		} else if (col.w > 0.5) {
 			let c = dot(-l, d.xyz);
 			if (c <= 0.0) { continue; }
-			k2 = k2 * (1.0 - smoothstep(0.0, 1.0, atan2(length(cross(-l, d.xyz)), c) / max(d.w, 1e-3)));
+			// Outside its cone: nothing more worked out. A cone of 0 degrees is
+			// a thousandth of a radian, as the ease's: a SurfaceLight's still
+			// lights what lies straight out from its face.
+			let angle = coneAngle(c, -l, d.xyz, d.w);
+			let half = max(d.w, 1e-3);
+			if (angle >= half) { continue; }
+			k2 = k2 * (1.0 - smoothstep(0.0, 1.0, angle / half));
 		}
 		let lit = hv3(col.rgb * k2);
 		sum = sum + lit;
-		shine = shine + lit * hf(select(pow(max(dot(n, normalize(l + v)), 0.0), gloss), 0.0, softLight()));
+		// The highlight only where Light highlights is on, as gridLight's.
+		if (has(${FEATURE_BIT.lightHighlights}u) && !softLight()) {
+			shine = shine + lit * hf(pow(max(dot(n, normalize(l + v)), 0.0), gloss));
+		}
 	}
 	return Lamps(vec3f(sum) * 1.25, vec3f(shine) * 1.25);
 }
@@ -1307,7 +1317,8 @@ fn lightWork(p: vec3f, n: vec3f) -> vec3f {
 		let d = lightData[k + 2u];
 		var at = a.xyz;
 		if (col.w > 1.5) {
-			if (dot(p - a.xyz, d.xyz) < 0.05) { continue; }
+			let h = dot(p - a.xyz, d.xyz);
+			if (h < 0.05 || h >= a.w) { continue; }
 			let su = lightData[k + 3u].xyz;
 			let sv = lightData[k + 4u].xyz;
 			let off = p - a.xyz;
@@ -1320,7 +1331,7 @@ fn lightWork(p: vec3f, n: vec3f) -> vec3f {
 		if (col.w > 0.5) {
 			let c = dot(-to / max(dist, 1e-4), d.xyz);
 			if (c <= cos(d.w)) { continue; }
-			strength = strength * (1.0 - smoothstep(0.0, 1.0, atan2(length(cross(-to / max(dist, 1e-4), d.xyz)), c) / max(d.w, 1e-3)));
+			strength = strength * (1.0 - smoothstep(0.0, 1.0, coneAngle(c, -to / max(dist, 1e-4), d.xyz, d.w) / max(d.w, 1e-3)));
 		}
 		reached = reached + 1.0;
 		weight = weight + strength;
@@ -7659,7 +7670,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		return this.solidPairFor(bits & ~DARK_BITS);
 	}
 
-	/** Each light as a sphere round its reach (lightSpheres): x, y, z and radius, before the grid's spread. */
+	/** Where each light can light (lightBounds), before the grid's spread. */
 	private lightSpheres: Float32Array | null = null;
 	/** When the lights last changed: a part is told dark only once they have been still a while. */
 	private lightsMovedAt = Number.NEGATIVE_INFINITY;
@@ -7680,7 +7691,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (kept && kept.key === key) return kept.lit;
 		const spheres = this.lightSpheres;
 		if (!spheres) return null;
-		const n = spheres.length / 4;
+		const n = spheres.length / LIGHT_BOUNDS_STRIDE;
 		if (this.litBudget < chunks.length * n) return null;
 		this.litBudget -= chunks.length * n;
 		const cell = this.gridCell;
@@ -7689,14 +7700,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		for (let i = 0; i < chunks.length; i++) {
 			const { min, max } = chunks[i];
 			for (let k = 0; k < n; k++) {
-				const r = spheres[k * 4 + 3] + spread;
-				let d = 0;
-				for (let a = 0; a < 3; a++) {
-					const v = spheres[k * 4 + a];
-					const out = v < min[a] ? min[a] - v : v > max[a] ? v - max[a] : 0;
-					d += out * out;
-				}
-				if (d <= r * r) {
+				if (boundsReach(spheres, k, min, max, spread)) {
 					lit[i] = 1;
 					break;
 				}
@@ -9114,8 +9118,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const had = this.hasLights && this.lightKey !== -1;
 		this.hasLights = !!lights && lights.length > 0;
 		this.lightKey = key;
-		this.lightReach = lightReach(lights);
-		this.lightSpheres = lightSpheres(lights);
+		this.lightSpheres = lightBounds(lights);
+		this.lightReach = lightReach(this.lightSpheres);
 		this.lightsMovedAt = performance.now();
 		const old = this.lightBuffers;
 		const grid = lightGridFor(lights);

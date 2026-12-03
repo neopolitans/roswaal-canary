@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.110.2",
+	version: "0.110.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.110.3",
+			roswaal: "1.1.0-canary.211",
+			date: "2026-12-03",
+			text: "The lit pipelines for levels without the soft cascade (1 to 9, 17 to 21) leave its code out, its sun through thin parts with it (LIT_SOFT_CASCADE).",
+		},
 		{
 			version: "0.110.2",
 			roswaal: "1.1.0-canary.210",

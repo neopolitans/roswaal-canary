@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.211",
+		date: "2026-12-03",
+		headline: "Quality levels without soft shadows no longer pay for them.",
+		changed: [
+			"Levels 1 to 9 and 17 to 21 leave the soft shadows' work out of their shaders, which canary.210 had made slower on tablets.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.210",
 		date: "2026-12-03",
 		headline: "Soft shadows let the sun through thin parts, as Studio's do.",

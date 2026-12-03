@@ -665,6 +665,13 @@ const LIT_GRID_ONLY = 1 << 27;
 const GPU_ERRORS = 8;
 const LIT_SOFT = 1 << 29;
 const LIT_ASK = 1 << 30;
+/**
+ * The level has the soft cascade (Levels 10 to 16: see hasSoftCascade). The
+ * pipelines for the others leave its code out, its sun through thin parts
+ * (SOFT_LEAK) with it: carried and not run, it cost the A12X about 0.35 ms at
+ * Native on Level 21 (canary.210's profiles).
+ */
+const LIT_SOFT_CASCADE = 1 << 26;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
@@ -1639,9 +1646,13 @@ var<private> POISSON: array<vec2f, 8> = array<vec2f, 8>(
 	vec2f(-0.326, -0.406), vec2f(-0.696, 0.457), vec2f(0.473, -0.480), vec2f(0.519, 0.767));
 // Cascade k's share of the sun reaching p: eight taps over ShadowSoftness's width,
 // or four where those four agree, as they do wherever p is plainly in sun or shade.
+fn softCascade() -> bool {
+	return (FEATURES & ${LIT_SOFT_CASCADE}u) != 0u;
+}
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
-	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT).
-	let soft = k == 3;
+	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT);
+	// in the pipelines built for a level with one (LIT_SOFT_CASCADE).
+	let soft = softCascade() && k == 3;
 	let texel = select(cascU.texel[min(k, 2)], cascU.soft.y, soft);
 	// Pushed out along the normal by a texel or so, less where the sun is
 	// square on, so a shadow cast from a few studs away is not lost.
@@ -1691,7 +1702,7 @@ fn sunSees(p: vec3f, n: vec3f) -> f32 {
 		// One call, the cascade chosen first: written once, not once a cascade,
 		// which a tablet's GPU pays for in every pixel whichever is taken.
 		// Past them, the soft cascade (3) where the level has one.
-		if (d < cascU.far.z || d < cascU.soft.x) {
+		if (d < cascU.far.z || (softCascade() && d < cascU.soft.x)) {
 			let k = select(select(select(3, 2, d < cascU.far.z), 1, d < cascU.far.y), 0, d < cascU.far.x);
 			return cascadeSees(k, p, n);
 		}
@@ -3412,6 +3423,7 @@ export class WebGpuView implements ViewRenderer {
 		// bits no switch has.
 		if (this.gridCell !== null) bits |= LIT_GRID;
 		if (this.lighting?.soft) bits |= LIT_SOFT;
+		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |

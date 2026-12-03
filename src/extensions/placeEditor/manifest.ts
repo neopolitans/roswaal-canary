@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.12",
+	version: "0.113.13",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.13",
+			roswaal: "1.1.0-canary.232",
+			date: "2026-12-03",
+			text: "A test switch, Sun shadows in one tap (sunOneTapTest, Shadows, off at every level, WebGPU): the cascades' block sets soft2.z and cascadeSees takes one compare tap rather than four or eight, the pipelines the same, to tell a tap's cost from the lookup's first in an A/B.",
+		},
 		{
 			version: "0.113.12",
 			roswaal: "1.1.0-canary.231",

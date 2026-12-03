@@ -1644,7 +1644,8 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // Whether the sun reaches p: its own map, four taps a texel apart.
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
-// soft2: the soft map's depth range in studs, and whether its back faces' map is beside it (SOFT_LEAK).
+// soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
+// and 1 for Sun shadows in one tap (a test switch).
 struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
@@ -1676,6 +1677,9 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	if (!soft) { c = cascU.views[k] * at; }
 	var uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
 	if (soft) { uv = uv * cascU.soft.w; }
+	// Sun shadows in one tap (a test switch, soft2.z): one lookup, the map's
+	// own four-texel compare, against the four or eight below.
+	if (cascU.soft2.z > 0.5) { return textureSampleCompareLevel(sunMaps, skyCompare, uv, k, c.z - 0.00005); }
 	// ShadowSoftness's width (the soft cascade's own blur), and never under a
 	// texel and a half, so the map's texels blur into a straight edge rather than steps.
 	let r = max(select(cascU.far.w, cascU.soft.z, soft) / texel, 1.5) / f32(textureDimensions(sunMaps).x);
@@ -3091,11 +3095,13 @@ export class WebGpuView implements ViewRenderer {
 			this.gridStale = true;
 		}
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
-		// Skip sun shadow lookups too: the cascades' block written again, the test's or not.
+		// The sun's test switches too: the cascades' block written again, the test's or not.
 		if (
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin ||
 			featureOn(render.features, "sunLookupTest") !==
-				featureOn(this.render.features, "sunLookupTest")
+				featureOn(this.render.features, "sunLookupTest") ||
+			featureOn(render.features, "sunOneTapTest") !==
+				featureOn(this.render.features, "sunOneTapTest")
 		) {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
@@ -9861,6 +9867,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			!!this.skyBackDepth &&
 			this.mapSide >= 2 * softSide;
 		block[SOFT_AT + 21] = backs ? 1 : 0;
+		// Sun shadows in one tap (a test switch): see cascadeSees.
+		block[SOFT_AT + 22] = featureOn(this.render.features, "sunOneTapTest") ? 1 : 0;
 		// Skip sun shadow lookups (a test switch): the shaders told the sun is
 		// off (texel.w 2, see sunSees), so no pixel looks its shadow up, while
 		// the maps are drawn as ever. Sun shadows off took about 4 ms of an

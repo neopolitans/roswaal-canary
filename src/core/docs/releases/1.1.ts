@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.232",
+		date: "2026-12-03",
+		headline: "A second test switch for sun shadows' cost.",
+		added: [
+			"Sun shadows in one tap (test), in the Rendering panel's Shadows group and off at every level: each pixel near the camera looks its sun shadow up once rather than four times. For an A/B. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.231",
 		date: "2026-12-03",
 		headline: "Small Neon glows steadily while the camera moves.",

@@ -38,6 +38,7 @@ export interface RenderFeatures {
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
+	sunOneTapTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -190,6 +191,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Skip sun shadow lookups (test)",
 				0,
 				"A measurement, for an A/B: the sun's maps are drawn and the shaders are the same, but no pixel looks its shadow up, so the place is lit as in full sun. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
+			),
+			f(
+				"sunOneTapTest",
+				"Sun shadows in one tap (test)",
+				0,
+				"A measurement, for an A/B: each pixel near the camera looks its sun shadow up once rather than four times, with the shaders the same, so the edges come out harder. Off at every level. WebGPU.",
 				"sunShadows",
 				false,
 				true,

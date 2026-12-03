@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.205",
+		date: "2026-12-03",
+		headline: "WebGL2 builds its shaders in less than half the time.",
+		fixed: [
+			"The WebGL2 renderer's main shader builds in less than half the time it did, so changing quality or a Rendering switch waits far less, notably on iPads. The picture is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.204",
 		date: "2026-12-02",
 		headline: "Particles are worked out on the GPU.",

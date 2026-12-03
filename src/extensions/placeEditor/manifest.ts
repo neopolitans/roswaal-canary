@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.108.0",
+	version: "0.108.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.108.1",
+			roswaal: "1.1.0-canary.205",
+			date: "2026-12-03",
+			text: "WebGL2's main program calls its heavy lookups from one place each: skyVisibility reaches the sky maps once on each path (skyFarAt, with the coarse cells read only where Thin walls block sky is off), and sunSees picks the cascade before one cascadeSees, as WebGPU's. Each call was inlined whole: ten paths to the sky maps' lookups and four cascade calls. Built in Edge, the program for Level 21 with the light grid and Ambient lighting Grid took 0.74 s, from 1.87; the one for every switch 1.45 s, from 3.8. The picture is the same to the pixel. mainSources gives the program's GLSL for tests.",
+		},
 		{
 			version: "0.108.0",
 			roswaal: "1.1.0-canary.204",

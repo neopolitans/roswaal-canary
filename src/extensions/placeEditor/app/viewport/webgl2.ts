@@ -592,13 +592,21 @@ float skyVisibilityMaps(vec3 p, vec3 n) { return skyVisibilityMapsAt(p, n, false
 // SKY_COARSE_CELL), easing to the maps a tap each at their edge; w, they are filled.
 uniform highp sampler3D skyCoarse;
 uniform vec4 skyCoarseAt;
-float skyFar(vec3 p, vec3 n) {
-	if (skyCoarseAt.w < 0.5) return skyVisibilityMapsAt(p, n, true);
-	vec3 uvw = (p + n * ${SKY_COARSE_CELL / 2}.0 - skyCoarseAt.xyz) / vec3(${SKY_COARSE_CELLS[0] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_CELL}.0);
-	if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) return skyVisibilityMapsAt(p, n, true);
-	float seen = texture(skyCoarse, vec3(uvw.x, uvw.z, uvw.y)).r;
-	float edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-	float k = smoothstep(0.0, 0.03, edge);
+// The maps are called from one place alone: each call is inlined whole, and
+// skyVisibility reached them through ten, most of what made the main program
+// take a tablet's WebGL2 many seconds to build (2 Dec 2026). coarse: the
+// coarse cells are read at all (Thin walls block sky off, the maps alone).
+float skyFarAt(vec3 p, vec3 n, bool coarse) {
+	float seen = 1.0;
+	float k = 0.0;
+	if (coarse && skyCoarseAt.w > 0.5) {
+		vec3 uvw = (p + n * ${SKY_COARSE_CELL / 2}.0 - skyCoarseAt.xyz) / vec3(${SKY_COARSE_CELLS[0] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_CELL}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_CELL}.0);
+		if (all(greaterThanEqual(uvw, vec3(0.0))) && all(lessThanEqual(uvw, vec3(1.0)))) {
+			seen = texture(skyCoarse, vec3(uvw.x, uvw.z, uvw.y)).r;
+			float edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
+			k = smoothstep(0.0, 0.03, edge);
+		}
+	}
 	if (k >= 1.0) return seen;
 	return mix(skyVisibilityMapsAt(p, n, true), seen, k);
 }
@@ -612,18 +620,24 @@ float skyVisibility(vec3 p, vec3 n) {
 	// for every switch asks each frame.
 	bool cheap = FEATURES != 0x7fffffff ? (FEATURES & ${FEATURE_BIT.skyGrid}) != 0 : has(${FEATURE_BIT.skyGrid});
 	// Thin walls block sky: the maps, a tap each in Grid; the cells let it through.
-	if (!has(${FEATURE_BIT.leak})) return skyVisibilityMapsAt(p, n, cheap);
-	if (skyNear.w < 0.5) return cheap ? skyFar(p, n) : skyVisibilityMapsAt(p, n, false);
-	vec3 uvw = (p + n * ${SKY_CELL / 2}.0 - cellOrigin()) / vec3(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
-	if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) return cheap ? skyFar(p, n) : skyVisibilityMapsAt(p, n, false);
-	float seen = texture(skyCells, vec3(uvw.x, uvw.z, uvw.y)).r * ${SKY_LEAK.toFixed(3)};
-	// As WebGpuView's: the cells' alone, easing to the maps at their edge,
-	// which are read only where they show.
-	float edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-	// Grid eases over a narrower band: the maps and the cells both read there.
-	float k = smoothstep(0.0, cheap ? 0.03 : 0.08, edge);
+	bool cells = has(${FEATURE_BIT.leak});
+	float seen = 0.0;
+	float k = 0.0;
+	if (cells && skyNear.w > 0.5) {
+		vec3 uvw = (p + n * ${SKY_CELL / 2}.0 - cellOrigin()) / vec3(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
+		if (all(greaterThanEqual(uvw, vec3(0.0))) && all(lessThanEqual(uvw, vec3(1.0)))) {
+			seen = texture(skyCells, vec3(uvw.x, uvw.z, uvw.y)).r * ${SKY_LEAK.toFixed(3)};
+			// As WebGpuView's: the cells' alone, easing to the maps at their edge,
+			// which are read only where they show.
+			float edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
+			// Grid eases over a narrower band: the maps and the cells both read there.
+			k = smoothstep(0.0, cheap ? 0.03 : 0.08, edge);
+		}
+	}
 	if (k >= 1.0) return seen;
-	return mix(cheap ? skyFar(p, n) : skyVisibilityMapsAt(p, n, false), seen, k);
+	// Past the cells, or with none: Grid's coarse cells (with the cells on) and
+	// maps a tap each, or the maps whole; called once, see skyFarAt.
+	return mix(cheap ? skyFarAt(p, n, cells) : skyVisibilityMapsAt(p, n, false), seen, k);
 }
 // The sun's shadow near the camera, as WebGpuView's cascadeSees.
 uniform highp sampler2DArrayShadow sunMaps;
@@ -663,11 +677,10 @@ float sunSees(vec3 p, vec3 n) {
 	if (skyInfo.w < 0.5 || cascTexel.w > 1.5) return 1.0;
 	if (cascTexel.w > 0.5) {
 		float d = length(p - L[6].xyz);
-		if (d < cascFar.x) return cascadeSees(0, p, n);
-		if (d < cascFar.y) return cascadeSees(1, p, n);
-		if (d < cascFar.z) return cascadeSees(2, p, n);
-		// Past them, the soft cascade where the level has one.
-		if (d < cascSoft.x) return cascadeSees(3, p, n);
+		// The cascade chosen first, then one call, as WebGpuView's: each call is
+		// inlined whole. Past the sharp ones, the soft cascade where the level has one.
+		int k = d < cascFar.x ? 0 : d < cascFar.y ? 1 : d < cascFar.z ? 2 : d < cascSoft.x ? 3 : -1;
+		if (k >= 0) return cascadeSees(k, p, n);
 	}
 	if (!has(${FEATURE_BIT.farShadows})) return 1.0;
 	vec3 q = p + n * skyInfo.x * 1.5;
@@ -1896,6 +1909,17 @@ interface WireSource {
 /** The wide glow blur's size: a quarter of the view's, from the glow's half. */
 function quarterOf(w: number, h: number): [number, number] {
 	return [Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))];
+}
+
+/** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
+export function mainSources(bits?: number): { vs: string; fs: string } {
+	return {
+		vs: VS,
+		fs:
+			bits === undefined
+				? FS
+				: FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`),
+	};
 }
 
 export class WebGl2View implements ViewRenderer {

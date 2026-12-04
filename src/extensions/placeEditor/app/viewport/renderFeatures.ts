@@ -38,8 +38,6 @@ export interface RenderFeatures {
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
-	sunOneTapTest: boolean;
-	sunMaps16Test: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -184,7 +182,7 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"simpleSunShadows",
 				"Simpler sun shadows",
 				0,
-				"Four taps at a shadow's soft edge rather than eight, and past the near shadow maps one a corner rather than four: 0.2 to 0.3 ms of an iPad Pro's GPU at Native, the edges no different to the eye. On at every level. WebGPU.",
+				"Near the camera, one lookup a pixel rather than four, from Level 10 up: crisper edges, closer to Studio's, and 1 to 3 ms of an iPad Pro's GPU at Native. Past the near shadow maps, one a corner rather than four. On at every level. WebGPU.",
 				"sunShadows",
 			),
 			f(
@@ -192,24 +190,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Skip sun shadow lookups (test)",
 				0,
 				"A measurement, for an A/B: the sun's maps are drawn and the shaders are the same, but no pixel looks its shadow up, so the place is lit as in full sun. Off at every level. WebGPU.",
-				"sunShadows",
-				false,
-				true,
-			),
-			f(
-				"sunOneTapTest",
-				"Sun shadows in one tap (test)",
-				0,
-				"A measurement, for an A/B: each pixel near the camera looks its sun shadow up once rather than four times, with the shaders the same, so the edges come out harder. Off at every level. WebGPU.",
-				"sunShadows",
-				false,
-				true,
-			),
-			f(
-				"sunMaps16Test",
-				"Sun shadow maps at 16 bits (test)",
-				0,
-				"A measurement, for an A/B: the sun's shadow maps kept at 16 bits a texel rather than 32, half their memory, with the same four lookups a pixel. Look for speckled or striped shadow on sunlit faces. Off at every level. WebGPU.",
 				"sunShadows",
 				false,
 				true,

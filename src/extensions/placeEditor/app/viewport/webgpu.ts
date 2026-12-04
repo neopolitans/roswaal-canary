@@ -1645,7 +1645,7 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
 // soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
-// and 1 for Sun shadows in one tap (a test switch).
+// and 1 for Simpler sun shadows' one lookup in a sharp cascade.
 struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
@@ -1677,9 +1677,12 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	if (!soft) { c = cascU.views[k] * at; }
 	var uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
 	if (soft) { uv = uv * cascU.soft.w; }
-	// Sun shadows in one tap (a test switch, soft2.z): one lookup, the map's
-	// own four-texel compare, against the four or eight below.
-	if (cascU.soft2.z > 0.5) { return textureSampleCompareLevel(sunMaps, skyCompare, uv, k, c.z - 0.00005); }
+	// Simpler sun shadows from Level 10 up (soft2.z): a sharp cascade's one
+	// lookup, the map's own four-texel compare, rather than four over
+	// ShadowSoftness's width. Each lookup took about 1 ms of an A12X's GPU at
+	// Native (3 Dec 2026), and the one is closer to Studio's edges by the
+	// developer's eye. Not the soft cascade's: its blur is Studio's far softness.
+	if (cascU.soft2.z > 0.5 && !soft) { return textureSampleCompareLevel(sunMaps, skyCompare, uv, k, c.z - 0.00005); }
 	// ShadowSoftness's width (the soft cascade's own blur), and never under a
 	// texel and a half, so the map's texels blur into a straight edge rather than steps.
 	let r = max(select(cascU.far.w, cascU.soft.z, soft) / texel, 1.5) / f32(textureDimensions(sunMaps).x);
@@ -2718,17 +2721,6 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	skyHalf = false;
 
-	/**
-	 * Sun shadow maps at 16 bits (a test switch, sunMaps16Test): the cascades
-	 * in depth16unorm, drawn by skyDepth16. On the A12X each of a pixel's
-	 * four lookups cost about 1 ms at Native (one tap rather than four saved
-	 * 3.3 of 4, 3 Dec 2026): whether a 16-bit map's compare runs faster than
-	 * a 32-bit float's, and whether the bias holds at 16.
-	 */
-	private sun16 = false;
-	private skyDepth16?: GPURenderPipeline;
-	private skyBackDepth16?: GPURenderPipeline;
-
 	/** The sky maps' depth format: see skyHalf. */
 	private skyFormat(): GPUTextureFormat {
 		return this.skyHalf ? "depth16unorm" : "depth32float";
@@ -3111,20 +3103,14 @@ export class WebGpuView implements ViewRenderer {
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin ||
 			featureOn(render.features, "sunLookupTest") !==
 				featureOn(this.render.features, "sunLookupTest") ||
-			featureOn(render.features, "sunOneTapTest") !==
-				featureOn(this.render.features, "sunOneTapTest")
+			featureOn(render.features, "simpleSunShadows") !==
+				featureOn(this.render.features, "simpleSunShadows")
 		) {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
 		}
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
-		// Sun shadow maps at 16 bits (a test switch): the maps made again in their format.
-		const sun16 = featureOn(render.features, "sunMaps16Test");
-		if (sun16 !== this.sun16) {
-			this.sun16 = sun16;
-			this.remakeSunMaps();
-		}
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -7110,7 +7096,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.sunMaps = this.device.createTexture({
 			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
 			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + (this.softLayer ? 1 : 0)],
-			format: this.sun16 ? "depth16unorm" : "depth32float",
+			format: "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 	}
@@ -9233,19 +9219,6 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "front" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
 		});
-		// The same at 16 bits: see sun16.
-		this.pipeline((p) => (this.skyDepth16 = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-			vertex: { module, entryPoint: "vsDepth", buffers },
-			primitive: { topology: "triangle-list", cullMode: "none" },
-			depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
-		});
-		this.pipeline((p) => (this.skyBackDepth16 = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-			vertex: { module, entryPoint: "vsDepth", buffers },
-			primitive: { topology: "triangle-list", cullMode: "front" },
-			depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
-		});
 		this.pipeline((p) => (this.skyMapDepth = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vsDepth", buffers },
@@ -9897,8 +9870,12 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			!!this.skyBackDepth &&
 			this.mapSide >= 2 * softSide;
 		block[SOFT_AT + 21] = backs ? 1 : 0;
-		// Sun shadows in one tap (a test switch): see cascadeSees.
-		block[SOFT_AT + 22] = featureOn(this.render.features, "sunOneTapTest") ? 1 : 0;
+		// Simpler sun shadows' one lookup, from Level 10 up: below, the soft
+		// stand-in's width (blobWidth) is the shadow's look. See cascadeSees.
+		block[SOFT_AT + 22] =
+			featureOn(this.render.features, "simpleSunShadows") && this.quality.blobWidth === null
+				? 1
+				: 0;
 		// Skip sun shadow lookups (a test switch): the shaders told the sun is
 		// off (texel.w 2, see sunSees), so no pixel looks its shadow up, while
 		// the maps are drawn as ever. Sun shadows off took about 4 ms of an
@@ -9936,19 +9913,13 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				pass.setViewport(0, 0, side, side, 0, 1);
 				pass.setScissorRect(0, 0, side, side);
 			}
-			const [front, back] = this.sun16
-				? [this.skyDepth16, this.skyBackDepth16]
-				: [this.skyDepth, this.skyBackDepth];
-			// The 16-bit pipelines not made yet: the map left cleared, all sun, for a frame.
-			if (front) {
-				pass.setPipeline(front);
-				pass.setBindGroup(0, group);
-				this.mapSolids(pass, matrix);
-			}
-			if (front && soft && backs && back) {
+			pass.setPipeline(this.skyDepth);
+			pass.setBindGroup(0, group);
+			this.mapSolids(pass, matrix);
+			if (soft && backs && this.skyBackDepth) {
 				pass.setViewport(softSide, 0, softSide, softSide, 0, 1);
 				pass.setScissorRect(softSide, 0, softSide, softSide);
-				pass.setPipeline(back);
+				pass.setPipeline(this.skyBackDepth);
 				this.mapSolids(pass, matrix);
 			}
 			pass.end();

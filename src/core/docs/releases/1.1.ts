@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.234",
+		date: "2026-12-04",
+		headline: "Sun shadows with crisper edges, 1 to 3 ms faster on an iPad Pro.",
+		changed: [
+			"Simpler sun shadows, on by default, looks each pixel's sun shadow up once near the camera from Level 10 up, rather than four times. Edges are crisper, closer to Studio's. WebGPU.",
+			"The Sun shadows in one tap and Sun shadow maps at 16 bits test switches are gone.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.233",
 		date: "2026-12-03",
 		headline: "A third test switch for sun shadows' cost.",

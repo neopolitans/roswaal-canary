@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.14",
+	version: "0.113.15",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.15",
+			roswaal: "1.1.0-canary.234",
+			date: "2026-12-04",
+			text: "Simpler sun shadows (on by default) takes one compare lookup in a sharp cascade from Level 10 up (soft2.z, set when blobWidth is null), rather than four over ShadowSoftness's width; the soft cascade keeps its blur. The two test switches it came from are gone: Sun shadows in one tap (now this) and Sun shadow maps at 16 bits (no gain on the A12X, with one tap or four).",
+		},
 		{
 			version: "0.113.14",
 			roswaal: "1.1.0-canary.233",

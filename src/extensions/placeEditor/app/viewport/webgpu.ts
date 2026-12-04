@@ -13,6 +13,7 @@ import { type LightingParams, lightingBlock } from "../../core/lighting.js";
 import { MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
+	IMAGE_LIFT,
 	type PlaceScene,
 	SCENE_KINDS,
 	SCENE_STRIDE,
@@ -664,6 +665,16 @@ const LIT_SUN_SIMPLE = 1 << 24;
  * alone, so the cells' own filling (every switch's pipeline) keeps its taps.
  */
 const LIT_FAR_SKY_ONE = 1 << 23;
+
+/**
+ * An image drawn on its face (vsImage) comes before the face in the depth
+ * test by this much: depth32float units at the face's depth, so a constant
+ * share of its distance; with a slope's worth on faces seen at a slant. A
+ * face and its image are placed apart, the face on the GPU and the image's
+ * corners on the CPU, so they need a margin; 256 holds at the far end of
+ * Level 21's view in the place it was fitted in, Textures and Decals all shown.
+ */
+const IMAGE_DEPTH_BIAS = { depthBias: 256, depthBiasSlopeScale: 2 };
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
@@ -2521,8 +2532,13 @@ fn imageOut(pos: vec3f, nrm: vec3f, uv: vec2f, tint: vec4f) -> IOut {
 	o.tint = vec4f(pow(tint.rgb, vec3f(2.2)), tint.a);
 	return o;
 }
+// Back on its face (the scene lifts it IMAGE_LIFT off), kept in front by the
+// pipelines' IMAGE_DEPTH_BIAS: lifted, a Texture left a sliver of its face in
+// view under its edge when seen at a slant, a few hundredths of a stud, and
+// over Neon that sliver lit whichever pixels it crossed and the glow they
+// gave, so a textured grate's seams flickered as the camera moved (4 Dec 2026).
 @vertex fn vsImage(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) uv: vec2f, @location(3) tint: vec4f) -> IOut {
-	return imageOut(pos, nrm, uv, tint);
+	return imageOut(pos - nrm * ${IMAGE_LIFT}, nrm, uv, tint);
 }
 // A Decal or Texture on a face of the reflection cube, seen from its middle
 // as vsRefl sees the parts. Its own group: the image's texture is group 1.
@@ -3997,7 +4013,12 @@ export class WebGpuView implements ViewRenderer {
 					],
 				},
 				primitive: { topology: "triangle-list", cullMode: "back" },
-				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
+				depthStencil: {
+					format: "depth32float",
+					depthWriteEnabled: false,
+					depthCompare: "greater",
+					...IMAGE_DEPTH_BIAS,
+				},
 				multisample: { count: this.samples },
 			}),
 		);
@@ -4024,7 +4045,12 @@ export class WebGpuView implements ViewRenderer {
 				targets: [{ format: this.format, writeMask: 0 }],
 			},
 			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
+			depthStencil: {
+				format: "depth32float",
+				depthWriteEnabled: true,
+				depthCompare: "greater",
+				...IMAGE_DEPTH_BIAS,
+			},
 			multisample: { count: this.samples },
 		});
 		// The same images on the reflection cube's faces: its formats, and both
@@ -4327,7 +4353,12 @@ export class WebGpuView implements ViewRenderer {
 			},
 			fragment: { module, entryPoint: "fsImageVeil", targets: [{ ...glowTarget, blend: over }] },
 			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
+			depthStencil: {
+				format: "depth32float",
+				depthWriteEnabled: false,
+				depthCompare: "greater",
+				...IMAGE_DEPTH_BIAS,
+			},
 			multisample: glowSamples,
 		});
 		const post = d.createShaderModule({ code: POST });

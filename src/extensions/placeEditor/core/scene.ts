@@ -743,8 +743,13 @@ const FACES: Record<
 	5: { n: [2, -1], up: [1, 1], right: [0, -1] }, // Front
 };
 
-/** How far off its face an image is drawn, in studs, so the face does not show through. */
-const IMAGE_LIFT = 0.02;
+/**
+ * How far off its face an image's corners are placed, in studs, so the face
+ * does not show through. WebGPU's view draws an image back on its face, with a
+ * depth bias instead (see IMAGE_DEPTH_BIAS in webgpu.ts); its reflections and
+ * WebGL2 draw it here.
+ */
+export const IMAGE_LIFT = 0.02;
 
 /** An image's asset id: from a ContentId string, or a Content value's uri. */
 function imageAsset(inst: RbxInstance): string | undefined {

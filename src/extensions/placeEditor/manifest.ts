@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.16",
+	version: "0.113.17",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.17",
+			roswaal: "1.1.0-canary.238",
+			date: "2026-12-04",
+			text: "WebGPU's view draws a Decal or Texture on its face (vsImage takes IMAGE_LIFT back off) and keeps it in front with a depth bias (IMAGE_DEPTH_BIAS, 256 and a slope of 2) on the image, image-depth and glow-veil pipelines; the reflection cube and WebGL2 keep the lift. Lifted, a sliver of the face showed under an image's edge at a slant, and over Neon it flickered, with its glow, as the camera moved.",
+		},
 		{
 			version: "0.113.16",
 			roswaal: "1.1.0-canary.237",

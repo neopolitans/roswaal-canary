@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.238",
+		date: "2026-12-04",
+		headline: "Neon at the edge of a Texture no longer flickers while the camera moves.",
+		fixed: [
+			"Neon seen along the edge of a Decal or Texture no longer flickers, with its glow, while the camera moves. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.237",
 		date: "2026-12-04",
 		headline: "Textures, beams and particles stop at the render distance, and the old datatype spellings are deprecated.",

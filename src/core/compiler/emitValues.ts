@@ -19,7 +19,7 @@ import {
 } from "../nodes/variables.js";
 import { lastSegment, renderPath } from "../roblox.js";
 import { scriptCallLabel, scriptCallOf } from "../scriptCalls.js";
-import { luneCall, serviceCall } from "./emitCalls.js";
+import { constructCall, enumItem, luneCall, serviceCall } from "./emitCalls.js";
 import {
 	claimModuleName,
 	PROVIDED_GLOBALS,
@@ -37,7 +37,13 @@ import { isFieldName, parenPrefix, quoteString, toIdentifier } from "./luau.js";
  * (Value). Read twice, a call runs twice, so these are bound to a local by the
  * rule every pure expression follows.
  */
-export const CALLING_BUILTINS = new Set(["service.call", "lune.value", "function.call"]);
+export const CALLING_BUILTINS = new Set([
+	"service.call",
+	"lune.value",
+	"function.call",
+	// A RaycastParams or a Random made twice is two of them.
+	"datatype.construct",
+]);
 
 /**
  * Warns when a client-only node is used somewhere it will be nil.
@@ -478,6 +484,8 @@ const VALUE_HANDLERS = new Map<string, ValueHandler>([
 	["players.localCharacter", localCharacter],
 	["service.call", serviceValue],
 	["service.get", getService],
+	["datatype.construct", (e, src, scope) => constructCall(e, src, scope)],
+	["enum.item", (e, src) => enumItem(e, src)],
 	["instance.path", instancePath],
 	["module.requireTop", requireAtTop],
 	["lune.value", luneValue],

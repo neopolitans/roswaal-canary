@@ -1608,6 +1608,32 @@ button.tb.icon-only.panel-float {
 	color: var(--fg-muted);
 }
 
+/* And tagged, in the warning colour: struck through alone, a deprecated row
+   reads much like the one in use above it. One rule for every list a member
+   is offered in -- the node menu, the picker, the Inspector's event, call and
+   property lists -- and the code editor's completions draw the same from
+   `luauTheme.ts`. */
+.member-tag--deprecated {
+	flex: none;
+	align-self: center;
+	padding: 0 4px;
+	border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
+	border-radius: var(--radius-xs);
+	background: color-mix(in srgb, var(--warning) 14%, transparent);
+	color: var(--warning);
+	font-family: inherit;
+	font-size: var(--text-xs);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	white-space: nowrap;
+}
+
+/* `.hint` would make it faint; it is the one tag on a row meant to be seen. */
+.menu .item .hint.member-tag--deprecated,
+.node-picker-hit .hint.member-tag--deprecated {
+	color: var(--warning);
+}
+
 /* A member a script can read and not set. Not dimmed: reading it is fine. */
 .menu .item .read-only-mark,
 .node-picker-hit .read-only-mark {

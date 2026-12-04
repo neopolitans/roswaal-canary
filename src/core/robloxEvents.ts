@@ -10,7 +10,10 @@
  */
 
 import { type MemberLookup, typeInto } from "./members.js";
-import { ENGINE, type EngineEvent } from "./robloxEngine.js";
+import { ENGINE, type EngineEvent, luauTypeOf } from "./robloxEngine.js";
+
+// Kept here for its readers; it is the catalogue's own, so it lives with it.
+export { luauTypeOf };
 
 /** One parameter of an event's handler, typed as Luau writes it. */
 export interface EventParam {
@@ -127,38 +130,4 @@ function describe(owner: string, event: EngineEvent): InstanceEvent {
 		...(event.deprecated ? { deprecated: true as const } : {}),
 		...(event.deprecated && event.deprecatedNote ? { deprecatedNote: event.deprecatedNote } : {}),
 	};
-}
-
-/** The engine documentation's names for a number, a boolean and a string. */
-const NUMBERS = new Set(["int", "int64", "float", "double", "number", "User"]);
-const STRINGS = new Set(["string", "Content", "ContentId", "BinaryString", "ProtectedString"]);
-const LISTS = new Set(["Array", "Objects", "Instances", "List"]);
-const MAPS = new Set(["Dictionary", "Map"]);
-
-/**
- * A type as the engine's documentation writes it, as Luau writes it.
- *
- * `int` and its kin are `number`; a list is `{ any }` and a dictionary
- * `{ [any]: any }`, since the documentation does not say what they hold; an
- * enum is `Enum.<name>`. A class or a datatype is itself. Anything else,
- * `Variant` and `Tuple` included, is `any`, which claims nothing it cannot
- * keep. A trailing `?` survives: the value may be nil.
- */
-export function luauTypeOf(engineType: string): string {
-	const raw = engineType.trim();
-	const optional = raw.endsWith("?");
-	const name = (optional ? raw.slice(0, -1) : raw).replace(/<.*$/, "").trim();
-	const base = baseType(name);
-	return optional && base !== "any" ? `${base}?` : base;
-}
-
-function baseType(name: string): string {
-	if (NUMBERS.has(name)) return "number";
-	if (name === "bool" || name === "boolean") return "boolean";
-	if (STRINGS.has(name)) return "string";
-	if (LISTS.has(name)) return "{ any }";
-	if (MAPS.has(name)) return "{ [any]: any }";
-	if (ENGINE.enums[name] !== undefined) return `Enum.${name}`;
-	if (ENGINE.classes[name] !== undefined || ENGINE.datatypes[name] !== undefined) return name;
-	return "any";
 }

@@ -420,6 +420,11 @@ export function controlsPage(): DocPage {
 					],
 					["A service or class name", "Get Service or New Instance, filled in"],
 					["A method name", "`RunService:IsServer` and the rest of that service's methods"],
+					[
+						"`new`, `create` or `make`, then a name: `new Part`, `make CFrame`",
+						"What makes it, first in the list: New Instance for a class, a datatype's constructors, Enum Item for an enum",
+					],
+					["`Enum.Material`", "Enum Item set to that enum, with the item left to pick"],
 				],
 			},
 			{ t: "h", level: 2, text: "Comments" },

@@ -1,13 +1,17 @@
 /**
  * Members the engine has deprecated: kept in every catalogue and marked,
  * listed struck through and after everything in use, offered by completion
- * the same way, and warned about on a node that uses one.
+ * the same way, and warned about on a node that uses one. And the old
+ * spellings the documentation has dropped, which a hand-written list adds.
  */
 
 import { readFileSync } from "node:fs";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { DEPRECATED_TAG, DEPRECATED_TAG_CLASS, DeprecatedTag } from "../src/app/DeprecatedTag.jsx";
 import { luauCompletionSource } from "../src/app/luauCompletions.js";
 import { TOOLTIP_STYLE } from "../src/app/luauTheme.js";
 import { memberPresets } from "../src/app/memberPresets.js";
@@ -23,14 +27,24 @@ import {
 	searchMenu,
 	serviceItems,
 } from "../src/app/menuSearch.js";
+import { rowTitle } from "../src/app/NodeMenu.jsx";
 import { propertyMatches } from "../src/app/PropertyField.jsx";
 import { rankMatches } from "../src/app/ValuePicker.jsx";
 import { validate } from "../src/core/compiler/validate.js";
+import { importLuau } from "../src/core/import/fromLuau.js";
+import { LEGACY_MEMBERS } from "../src/core/legacyMembers.js";
 import { hoverAt } from "../src/core/luau/hover.js";
 import { eventsOf as eventsInCode, methodsOf } from "../src/core/luau/infer.js";
 import { membersOfType } from "../src/core/members.js";
 import { createRegistry } from "../src/core/nodes/index.js";
-import { deprecatedMember, deprecationMessage, ENGINE } from "../src/core/robloxEngine.js";
+import {
+	deprecatedMember,
+	deprecationMessage,
+	ENGINE,
+	type EngineCatalogue,
+	withLegacyMembers,
+} from "../src/core/robloxEngine.js";
+import generated from "../src/core/robloxEngine.json" with { type: "json" };
 import { propertiesOf } from "../src/core/robloxProperties.js";
 import { DATATYPE_STATICS } from "../src/core/robloxStatics.js";
 import { callDeprecated, callDetail, serviceMethod } from "../src/core/serviceCalls.js";
@@ -341,6 +355,7 @@ function offered(source: string) {
 	return (result?.options ?? []) as {
 		label: string;
 		deprecated?: true;
+		tag?: string;
 		boost?: number;
 		info?: unknown;
 	}[];
@@ -404,5 +419,268 @@ describe("hover in the code editor", () => {
 	it("says nothing of one in use", () => {
 		const src = "local part: BasePart = nil\nprint(part.Position)";
 		expect(at(src, "Position")).not.toHaveProperty("deprecated");
+	});
+});
+
+/** The catalogue as the build wrote it, before anything is added to it. */
+const built = generated as unknown as EngineCatalogue;
+
+/** A member list of a class or a datatype, in a catalogue. */
+function listed(catalogue: EngineCatalogue, owner: string, kind: "method" | "property" | "event") {
+	const list = ({ method: "methods", property: "properties", event: "events" } as const)[kind];
+	const found = catalogue.classes[owner] ?? catalogue.datatypes[owner];
+	return ((found as unknown as Record<string, { name: string }[]> | undefined)?.[list] ?? []) as {
+		name: string;
+		summary: string;
+		deprecated?: boolean;
+		deprecatedNote?: string;
+		params?: unknown;
+		returns?: string;
+	}[];
+}
+
+describe("the legacy members", () => {
+	it("cover the old spellings of a signal's and a connection's methods", () => {
+		const names = LEGACY_MEMBERS.map((m) => `${m.owner}:${m.name}`);
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"RBXScriptSignal:connect",
+				"RBXScriptSignal:wait",
+				"RBXScriptConnection:disconnect",
+			]),
+		);
+		expect(new Set(names).size).toBe(names.length);
+	});
+
+	it("are none of them in the built catalogue, and each replaces one that is", () => {
+		// One the documentation lists again is the catalogue's: take it out of the list.
+		for (const member of LEGACY_MEMBERS) {
+			const members = listed(built, member.owner, member.kind);
+			expect(members.map((m) => m.name)).not.toContain(member.name);
+			expect(members.map((m) => m.name)).toContain(member.replacement);
+		}
+	});
+
+	it("are added once, deprecated, shaped like what replaced them and in our own words", () => {
+		for (const member of LEGACY_MEMBERS) {
+			const members = listed(ENGINE, member.owner, member.kind);
+			const old = members.filter((m) => m.name === member.name);
+			const current = members.find((m) => m.name === member.replacement);
+			expect(old).toHaveLength(1);
+			expect(old[0]).toMatchObject({
+				deprecated: true,
+				deprecatedNote: `Use ${member.replacement} instead.`,
+				summary: `The old spelling of ${member.replacement}.`,
+			});
+			expect(old[0].params).toEqual(current?.params);
+			expect(old[0].returns).toEqual(current?.returns);
+			expect(current?.deprecated).toBeUndefined();
+		}
+		// The built catalogue itself is left as it was read.
+		expect(listed(built, "RBXScriptSignal", "method").map((m) => m.name)).not.toContain("connect");
+	});
+
+	it("leave out one the catalogue has, or whose replacement it has not", () => {
+		const count = (catalogue: EngineCatalogue, name: string) =>
+			listed(catalogue, "Instance", "method").filter((m) => m.name === name).length;
+		expect(count(built, "findFirstChild")).toBe(1);
+		const merged = withLegacyMembers(built, [
+			{ owner: "Instance", kind: "method", name: "findFirstChild", replacement: "FindFirstChild" },
+			{ owner: "Instance", kind: "method", name: "notAMethod", replacement: "NotAMethod" },
+			{ owner: "NotAClass", kind: "method", name: "old", replacement: "Old" },
+		]);
+		expect(count(merged, "findFirstChild")).toBe(1);
+		expect(count(merged, "notAMethod")).toBe(0);
+		// The catalogue's own stays as the documentation words it.
+		expect(listed(merged, "Instance", "method").find((m) => m.name === "findFirstChild")).toEqual(
+			listed(built, "Instance", "method").find((m) => m.name === "findFirstChild"),
+		);
+	});
+
+	it("take a class's method or event as they take a datatype's method", () => {
+		// Not members the engine has: the list's own shape, on names nothing uses.
+		const merged = withLegacyMembers(built, [
+			{ owner: "Instance", kind: "method", name: "zzOldClone", replacement: "Clone" },
+			{ owner: "BasePart", kind: "event", name: "zzOldTouched", replacement: "Touched" },
+		]);
+		expect(listed(merged, "Instance", "method").find((m) => m.name === "zzOldClone")).toMatchObject(
+			{ deprecated: true, deprecatedNote: "Use Clone instead.", returns: "Instance" },
+		);
+		expect(
+			listed(merged, "BasePart", "event").find((m) => m.name === "zzOldTouched")?.deprecated,
+		).toBe(true);
+		expect(listed(built, "Instance", "method").map((m) => m.name)).not.toContain("zzOldClone");
+	});
+
+	it("answer as deprecated by their exact name, and leave a class of the same name alone", () => {
+		expect(deprecatedMember("RBXScriptSignal", "methods", "connect")).toEqual({
+			note: "Use Connect instead.",
+		});
+		expect(deprecatedMember("RBXScriptSignal", "methods", "Connect")).toBeUndefined();
+		expect(deprecatedMember("RBXScriptSignal", "events", "connect")).toBeUndefined();
+		expect(deprecatedMember("RBXScriptConnection", "methods", "disconnect")).toBeDefined();
+		// `Instance` is a class and a datatype both: the class answers.
+		expect(deprecatedMember("Instance", "methods", "findFirstChild")).toBeDefined();
+		expect(deprecatedMember("Instance", "methods", "FindFirstChild")).toBeUndefined();
+	});
+
+	it("are offered by completion struck through, tagged and last", () => {
+		const options = offered("local part: BasePart = nil\npart.Touched:|");
+		const old = options.find((o) => o.label === "connect");
+		expect(old).toMatchObject({ deprecated: true, tag: DEPRECATED_TAG, boost: -99 });
+		expect(old?.info).toBe("Deprecated. Use Connect instead. The old spelling of Connect.");
+		expect(options.filter((o) => o.label === "connect")).toHaveLength(1);
+		expect(options.find((o) => o.label === "wait")?.deprecated).toBe(true);
+		const current = options.find((o) => o.label === "Connect");
+		expect(current).toBeDefined();
+		expect(current?.deprecated).toBeUndefined();
+		expect(current?.tag).toBeUndefined();
+	});
+
+	it("say so on hover, with what to use", () => {
+		const src = "local changed: RBXScriptSignal = nil\nchanged:connect(print)";
+		expect(hoverAt(src, src.lastIndexOf("connect") + 1, true)).toMatchObject({
+			role: "method",
+			deprecated: "Use Connect instead.",
+		});
+	});
+
+	it("warn on a Call Method that uses one", () => {
+		const call = (method: string) => {
+			const b = new Builder();
+			const start = b.node("script.begin");
+			const local = b.node("local.declare", { config: { type: "RBXScriptConnection" } });
+			b.lit(local, "name", { t: "string", v: "touched" });
+			const node = b.node("call.method");
+			b.lit(node, "method", { t: "string", v: method });
+			b.link(start, "then", local, "in");
+			b.link(local, "ref", node, "object");
+			return validate(b.build(), registry).filter((d) => d.message.includes("is deprecated"));
+		};
+		expect(call("disconnect")).toMatchObject([
+			{
+				severity: "warning",
+				message: '"RBXScriptConnection:disconnect" is deprecated. Use Disconnect instead.',
+				pin: "method",
+				attention: true,
+			},
+		]);
+		expect(call("Disconnect")).toEqual([]);
+	});
+});
+
+/** A file read in as a graph, its nodes by what they are. */
+function imported(source: string, rewrites?: { connect?: boolean }) {
+	const result = importLuau(source, {
+		name: "Legacy",
+		scriptClass: "Script",
+		target: "roblox",
+		idPrefix: "old",
+		locals: "local",
+		...(rewrites ? { rewrites } : {}),
+	});
+	if (!result.ok) throw new Error(result.error);
+	return result.script;
+}
+
+describe("importing Luau that uses a legacy member", () => {
+	const HANDLER = "local function onTouch(hit)\n\tprint(hit)\nend\n";
+
+	it("knows what `connect` gives back: a connection, as Connect does", () => {
+		// Disconnect has a node of its own, taken only for a value known to be a connection.
+		const script = imported(
+			`local part: BasePart = script.Parent\n${HANDLER}local held = part.Touched:connect(onTouch)\nheld:Disconnect()\n`,
+		);
+		expect(script.nodes.map((n) => n.def)).toContain("connection.disconnect");
+	});
+
+	it("keeps the old spelling on a Call Method, which carries the warning", () => {
+		const script = imported(
+			`local part: BasePart = script.Parent\n${HANDLER}local held: RBXScriptConnection = part.Touched:connect(onTouch)\nheld:disconnect()\n`,
+		);
+		const call = script.nodes.find((n) => n.def === "call.method");
+		expect(call?.literals?.method).toEqual({ t: "string", v: "disconnect" });
+		expect(script.nodes.map((n) => n.def)).not.toContain("connection.disconnect");
+		const warnings = validate(script, registry).filter((d) => d.message.includes("is deprecated"));
+		expect(warnings).toMatchObject([
+			{
+				node: call?.id,
+				message: '"RBXScriptConnection:disconnect" is deprecated. Use Disconnect instead.',
+			},
+		]);
+	});
+
+	it("makes Connect Event of `connect` where the import was asked to rewrite it", () => {
+		const source =
+			"local part: BasePart = script.Parent\npart.Touched:connect(function(hit)\n\tprint(hit)\nend)\n";
+		expect(imported(source, { connect: true }).nodes.map((n) => n.def)).toContain("event.connect");
+		// Not asked: the file's own spelling stays, as code.
+		const kept = imported(source);
+		expect(kept.nodes.map((n) => n.def)).not.toContain("event.connect");
+		const code = kept.nodes.find((n) => n.def === "code.custom")?.literals?.code;
+		expect(code).toMatchObject({ v: expect.stringContaining(":connect(function(hit)") });
+	});
+});
+
+describe("the Deprecated tag", () => {
+	const { script } = onPart("roblox.getProperty", "instance", () => {});
+	const old = memberItems({ script, registry }, from("BasePart")).find(
+		(i) => i.title === "Velocity",
+	)!;
+
+	it("leads what a menu row says when pointed at, before what the member does", () => {
+		const title = rowTitle({ ...old, summary: "Reads Part.Velocity, which is a Vector3." });
+		expect(title).toBe(
+			"Deprecated. Use AssemblyLinearVelocity instead.\nReads Part.Velocity, which is a Vector3.",
+		);
+		expect(rowTitle({ title: "Position", summary: "Reads it." })).toBe("Reads it.");
+		expect(rowTitle({ title: "ClassName", summary: "Reads it.", readOnly: true })).toBe(
+			"Reads it.\nRead-only: a script can read it, not set it.",
+		);
+	});
+
+	it("is one piece of markup, a hint where a row's trailing marks are hints", () => {
+		expect(renderToStaticMarkup(createElement(DeprecatedTag, { hint: true }))).toBe(
+			`<span class="hint ${DEPRECATED_TAG_CLASS}">${DEPRECATED_TAG}</span>`,
+		);
+		expect(renderToStaticMarkup(createElement(DeprecatedTag))).toBe(
+			`<span class="${DEPRECATED_TAG_CLASS}">${DEPRECATED_TAG}</span>`,
+		);
+	});
+
+	it("is on a deprecated row of every list a member is offered in", () => {
+		const drawn = {
+			"NodeMenu.tsx": "{item.deprecated && <DeprecatedTag hint />}",
+			"NodePicker.tsx": "{hit.deprecated && <DeprecatedTag hint />}",
+			"ValuePicker.tsx": "{deprecatedOf?.(name) && <DeprecatedTag />}",
+			"PropertyField.tsx": "{p.deprecated && <DeprecatedTag />}",
+		};
+		for (const [file, markup] of Object.entries(drawn)) {
+			const source = readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8");
+			expect(source, file).toContain(markup);
+		}
+	});
+
+	it("is in the warning colour, under a prefixed class", () => {
+		expect(DEPRECATED_TAG_CLASS).toBe("member-tag--deprecated");
+		const rule = /\n\.member-tag--deprecated \{([^}]*)\}/.exec(css);
+		expect(rule?.[1]).toContain("color: var(--warning)");
+		expect(rule?.[1]).toContain("var(--warning) 55%");
+		// `.hint` is faint, and would take the colour back on a menu row.
+		expect(css).toMatch(
+			/\.menu \.item \.hint\.member-tag--deprecated,\s*\.node-picker-hit \.hint\.member-tag--deprecated \{\s*color: var\(--warning\);/,
+		);
+	});
+
+	it("is on a deprecated completion, drawn the same and readable on the selected row", () => {
+		const options = offered("local part: BasePart = nil\npart.|");
+		expect(options.find((o) => o.label === "Velocity")?.tag).toBe(DEPRECATED_TAG);
+		expect(options.find((o) => o.label === "AssemblyLinearVelocity")?.tag).toBeUndefined();
+		expect(TOOLTIP_STYLE[".cm-tooltip-autocomplete .member-tag--deprecated"]).toMatchObject({
+			color: "var(--warning)",
+		});
+		expect(
+			TOOLTIP_STYLE[".cm-tooltip-autocomplete li[aria-selected] .member-tag--deprecated"],
+		).toMatchObject({ color: "inherit" });
 	});
 });

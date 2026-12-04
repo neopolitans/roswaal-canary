@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import { propertiesOf } from "../core/robloxProperties.js";
 import { cx } from "./cx.js";
+import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
@@ -168,6 +169,7 @@ export function PropertyField({
 							>
 								<span className="swatch" style={{ background: pinColor(p.type, "data") }} />
 								<span className="name">{p.name}</span>
+								{p.deprecated && <DeprecatedTag />}
 								<span className="type">{p.enum ?? p.type}</span>
 							</div>
 						))}

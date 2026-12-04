@@ -236,6 +236,43 @@ export function servicesPage({ registry }: PageContext): DocPage {
 					"New Thread.",
 			},
 
+			{ t: "h", level: 2, text: "Datatypes and enums" },
+			{
+				t: "p",
+				text:
+					"The same catalogue lists every constructor of every datatype and every enum. " +
+					"**Construct** is one node set to a constructor, such as `NumberRange.new` or " +
+					"`RaycastParams.new`: its parameters are its pins, and one the engine gives a " +
+					"default is optional. **Enum Item** is set to an enum and offers that enum's items.",
+			},
+			...previews(
+				registry,
+				["roblox.construct", "roblox.enumItem"],
+				"Both arrive blank from the list. Search **new**, **create** or **make** and a " +
+					"name and they arrive set: `new NumberRange`, `make Enum.Material`.",
+			),
+			{
+				t: "graph",
+				script: GUIDE_SCENES.construct(),
+				caption: "A NumberRange made and an enum's item named, each set as a property.",
+			},
+			{
+				t: "code",
+				lang: "luau",
+				text: code`
+					local emitter: ParticleEmitter = Instance.new("ParticleEmitter")
+					emitter.Lifetime = NumberRange.new(1, 5)
+					emitter.Shape = Enum.ParticleEmitterShape.Sphere
+					`,
+			},
+			{
+				t: "note",
+				kind: "info",
+				text:
+					"A constructor the library already has a node for is that node: `new Vector3` " +
+					"offers **Vector3**, and `make CFrame` offers **Look At** beside the rest.",
+			},
+
 			{ t: "h", level: 2, text: "Where the list comes from" },
 			{
 				t: "p",
@@ -250,8 +287,9 @@ export function servicesPage({ registry }: PageContext): DocPage {
 				t: "note",
 				kind: "warn",
 				text:
-					"**Deprecated** methods, properties and events are listed struck through, and a " +
-					"node that uses one carries a warning. Use what the warning names instead.",
+					"**Deprecated** methods, properties and events are listed struck through with a " +
+					"Deprecated tag, and a node that uses one carries a warning. Use what the " +
+					"warning names instead.",
 			},
 			{
 				t: "note",

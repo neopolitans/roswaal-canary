@@ -9,6 +9,24 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.236",
+		date: "2026-12-04",
+		headline: "Type new, create or make to build an instance, datatype or enum, and deprecated members are tagged.",
+		added: [
+			"Search for new, create or make and a class, datatype or enum: new Part gives New Instance set to Part, make CFrame lists every CFrame constructor, new Material gives an Enum Item set to Enum.Material.",
+			"A Construct node for the Roblox constructors no other node writes, with optional parameters as optional inputs.",
+			"An Enum Item node: pick an enum, then its item.",
+			"The old lowercase connect, wait and disconnect, struck through like other deprecated members.",
+		],
+		changed: [
+			"Deprecated members carry a Deprecated tag in menus, pickers and completions, and their tooltips lead with what to use instead.",
+		],
+		watch: [
+			"A connection's methods import as their nodes now that the connection is typed, so c:Disconnect() after sig:Connect(f) becomes the Disconnect node.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.235",
 		date: "2026-12-04",
 		headline: "Remove scripts with no file from the place, Moonwave imports as Doc comments, and Collection callbacks in the node picker.",

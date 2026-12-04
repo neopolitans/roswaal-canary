@@ -17,6 +17,7 @@ import { categoryLabel } from "../core/categories.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { Literal, NodeConfig, NodeDef } from "../core/schema.js";
 import { cx } from "./cx.js";
+import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { MenuSurface } from "./Menu.jsx";
@@ -32,6 +33,7 @@ import {
 	luneItems,
 	type MenuAnchor,
 	type MenuItem,
+	makeItems,
 	memberItems,
 	namedItems,
 	narrowItems,
@@ -92,7 +94,11 @@ export function commentRows(query: string): { plain: boolean; doc: boolean } {
 	};
 }
 
-/** What a row says when pointed at: its summary, and what its marks mean. */
+/**
+ * What a row says when pointed at: its summary, and what its marks mean. A
+ * deprecated one says so first, with what to use instead: that is the thing
+ * to know before what it does.
+ */
 export function rowTitle(item: {
 	title: string;
 	summary?: string;
@@ -101,11 +107,9 @@ export function rowTitle(item: {
 	deprecatedNote?: string;
 }): string | undefined {
 	const deprecated = deprecatedTitle(item);
-	const notes = [
-		...(deprecated ? [deprecated] : []),
-		...(item.readOnly ? ["Read-only: a script can read it, not set it."] : []),
-	];
-	return notes.length > 0 ? [item.summary ?? item.title, ...notes].join("\n") : item.summary;
+	const readOnly = item.readOnly ? "Read-only: a script can read it, not set it." : undefined;
+	if (!deprecated && !readOnly) return item.summary;
+	return [deprecated, item.summary ?? item.title, readOnly].filter(Boolean).join("\n");
 }
 
 export function NodeMenu({
@@ -163,6 +167,8 @@ export function NodeMenu({
 	);
 	const lune = useMemo(() => luneItems(registry, target), [registry, target]);
 	const names = useMemo(() => namedItems(registry, target), [registry, target]);
+	// What "new Part", "make CFrame" and "Enum.Material" find.
+	const made = useMemo(() => makeItems(registry, target), [registry, target]);
 	const draggedService = useMemo(() => draggedServiceItems(services, from), [services, from]);
 	const callbacks = useMemo(
 		() => collectionItems(registry, target, from),
@@ -191,10 +197,10 @@ export function NodeMenu({
 		() =>
 			searchMenu(
 				query,
-				{ items, services, lune, names, draggedService, draggedMembers, callbacks },
+				{ items, services, lune, names, draggedService, draggedMembers, callbacks, made },
 				from,
 			),
-		[query, items, services, lune, names, draggedService, draggedMembers, callbacks, from],
+		[query, items, services, lune, names, draggedService, draggedMembers, callbacks, made, from],
 	);
 
 	const grouped = useMemo(
@@ -336,6 +342,7 @@ export function NodeMenu({
 							<span className="swatch" style={{ background: item.color }} />
 							<span className="name">{item.title}</span>
 							{item.readOnly && <Icon name="lock" size={12} className="read-only-mark" />}
+							{item.deprecated && <DeprecatedTag hint />}
 							{item.pure && <span className="hint">pure</span>}
 							{/* What it needs, where that is worth saying. Base Luau
 							    is the unmarked case -- badging four rows in five

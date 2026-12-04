@@ -13,6 +13,14 @@
  */
 
 import { COLLECTION_FOR_EACH, COLLECTION_TYPE } from "../collections.js";
+import {
+	CONSTRUCT,
+	constructorLabel,
+	constructPins,
+	ENUM_ITEM,
+	enumItemPins,
+	enumLabel,
+} from "../constructors.js";
 import { CREATABLE_CLASS_OPTIONS } from "../creatable.js";
 import { pathLeaf } from "../instancePathFace.js";
 import { LUAU_PRIMITIVES } from "../luneTypes.js";
@@ -1508,6 +1516,36 @@ export const LIBRARY_NODES: NodeDef[] = [
 		"className",
 		"result",
 	),
+	{
+		// One node for every constructor the catalogue documents, set to one.
+		// See `constructors.ts`; the hand-written ones under Engine Types stay.
+		id: CONSTRUCT,
+		title: "Construct",
+		category: "Engine",
+		summary:
+			"Makes a Roblox datatype with the constructor picked in the Inspector, such as " +
+			"`Ray.new` or `CFrame.lookAlong`, its parameters as pins.",
+		targets: ["roblox"],
+		pure: true,
+		inputs: constructPins(undefined).inputs,
+		outputs: constructPins(undefined).outputs,
+		compilesTo: { kind: "builtin", handler: "datatype.construct" },
+		derivePins: (config) => constructPins(config),
+		defaultLabel: (config) => constructorLabel(config),
+	},
+	{
+		id: ENUM_ITEM,
+		title: "Enum Item",
+		category: "Engine",
+		summary: "One item of the Roblox enum picked in the Inspector, such as `Enum.Material.Neon`.",
+		targets: ["roblox"],
+		pure: true,
+		inputs: enumItemPins(undefined).inputs,
+		outputs: enumItemPins(undefined).outputs,
+		compilesTo: { kind: "builtin", handler: "enum.item" },
+		derivePins: (config) => enumItemPins(config),
+		defaultLabel: (config) => enumLabel(config),
+	},
 	call(
 		"roblox.waitForChild",
 		"Wait For Child",

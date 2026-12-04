@@ -42,6 +42,7 @@ import type { ModuleInfo } from "../core/luau/hover.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceNode } from "../core/luau/instances.js";
 import type { Target } from "../core/schema.js";
+import { DEPRECATED_TAG_CLASS } from "./DeprecatedTag.jsx";
 import { luauHover } from "./luauHover.js";
 import { type LuauChecker, luauLint, luauWarnings } from "./luauLint.js";
 import { luauLanguage } from "./luauMode.js";
@@ -186,6 +187,21 @@ export function luauExtensions(options: LuauExtensionOptions = {}): Extension[] 
 					// A member the engine has deprecated, struck through as Studio shows it.
 					optionClass: (option) =>
 						(option as { deprecated?: boolean }).deprecated ? "luau-completion-deprecated" : "",
+					// And tagged, after its signature: struck through alone, `isA`
+					// reads much like the `IsA` above it.
+					addToOptions: [
+						{
+							render: (option) => {
+								const text = (option as { tag?: string }).tag;
+								if (!text) return null;
+								const tag = document.createElement("span");
+								tag.className = DEPRECATED_TAG_CLASS;
+								tag.textContent = text;
+								return tag;
+							},
+							position: 90,
+						},
+					],
 				}),
 				completingWord,
 				hoverPick,

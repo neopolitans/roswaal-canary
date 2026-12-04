@@ -312,7 +312,7 @@ describe("runtime as an axis", () => {
 	 * variable in a graph previews as the same nameless capsule.
 	 */
 	it("draws a graph's own entry as the node it will place", () => {
-		expect(source("src/app/NodePicker.tsx")).toContain("previewOf(chosen.def, chosen.config)");
+		expect(source("src/app/NodePicker.tsx")).toContain("previewOf(chosen.def, chosen.config");
 	});
 
 	/** Runtimes still cover the library, with `graph` added on top rather than into it. */

@@ -30,7 +30,15 @@ import { isStackOverflow } from "../errorMessage.js";
 import { viewOf, viewsOf } from "../functionGraph.js";
 import { titleHeight } from "../layout/flow.js";
 import { fits } from "../luau/argumentTypes.js";
-import type { Binding, Block, ConditionBinding, Expr, FunctionBody, Stat } from "../luau/ast.js";
+import type {
+	Binding,
+	Block,
+	ConditionBinding,
+	Expr,
+	FunctionBody,
+	Span,
+	Stat,
+} from "../luau/ast.js";
 import { classOfCall, eventsOf, methodsOf } from "../luau/infer.js";
 import { lineIndex, tokenize } from "../luau/lexer.js";
 import { parseChunk } from "../luau/parser.js";
@@ -39,8 +47,9 @@ import { nodeBounds, resolvePins } from "../nodeBox.js";
 import { COMPOUND_NODES } from "../nodes/compound.js";
 import { FUNCTION_ATTRIBUTES, FUNCTION_NODES } from "../nodes/flow.js";
 import { BUILTIN_NODES, createRegistry, type Registry } from "../nodes/index.js";
+import { own } from "../ownTable.js";
 import { isInstanceClass, isService, isSubclassOf } from "../roblox.js";
-import { valueProperties } from "../robloxEngine.js";
+import { ENGINE, valueProperties } from "../robloxEngine.js";
 import type { ServiceMethod } from "../robloxMembers.js";
 import { propertiesOf } from "../robloxProperties.js";
 import {
@@ -1513,7 +1522,9 @@ class Importer {
 	): string | undefined {
 		if (this.target !== "roblox" || call.kind !== "methodCall" || call.args.length !== 1)
 			return undefined;
-		const method = call.method.name;
+		// `:connect` is Connect where the import was asked to rewrite it so;
+		// left alone, the old spelling stays in the file as it was written.
+		const method = this.rewritten(call.method) ?? call.method.name;
 		if (method !== "Connect" && method !== "Once") return undefined;
 		const literal = call.args[0];
 		if (literal.kind !== "function" || literal.attributes.length > 0) return undefined;
@@ -1549,6 +1560,11 @@ class Importer {
 			false,
 		);
 		return id;
+	}
+
+	/** What a rewrite asked for on import puts in place of exactly this span. */
+	private rewritten(span: Span): string | undefined {
+		return this.edits.find((e) => e.start === span.start && e.end === span.end)?.text;
 	}
 
 	/**
@@ -1746,7 +1762,9 @@ class Importer {
 				const service = scope.get("game") ? undefined : getServiceName(e);
 				if (service) return service;
 				// `player.CharacterAdded:Wait()` gives back what the event hands over.
-				const event = e.method.name === "Wait" ? this.eventOf(e.object, scope) : undefined;
+				// `:wait()` is the old spelling, and gives back the same.
+				const waits = e.method.name === "Wait" || e.method.name === "wait";
+				const event = waits ? this.eventOf(e.object, scope) : undefined;
 				if (event) return simpleType(event.params[0]?.type);
 				const owner = this.knownType(e.object, scope);
 				if (!owner) return undefined;
@@ -1755,7 +1773,11 @@ class Importer {
 				if (named) return named;
 				const matched = this.methodMatch(e, scope, ["expr", "call", "statement"], true)?.returns;
 				if (matched) return matched;
-				return simpleType(methodsOf(owner).find((m) => m.name === e.method.name)?.returns);
+				// A datatype's own: `signal:connect(f)` gives a connection.
+				const method =
+					methodsOf(owner).find((m) => m.name === e.method.name) ??
+					own(ENGINE.datatypes, owner)?.methods.find((m) => m.name === e.method.name);
+				return simpleType(method?.returns);
 			}
 			default:
 				return undefined;

@@ -107,6 +107,25 @@ export const TOOLTIP_STYLE: Record<string, Record<string, string>> = {
 		textDecoration: "line-through",
 		opacity: "0.6",
 	},
+	// Its tag, drawn as the node menu's is (`.member-tag--deprecated` in
+	// theme.css) and written here too for where these rules stand alone. On
+	// the selected row, which is the accent, it takes the row's own ink.
+	".cm-tooltip-autocomplete .member-tag--deprecated": {
+		marginLeft: "10px",
+		padding: "0 4px",
+		border: "1px solid color-mix(in srgb, var(--warning) 55%, transparent)",
+		borderRadius: "var(--radius-xs)",
+		background: "color-mix(in srgb, var(--warning) 14%, transparent)",
+		color: "var(--warning)",
+		fontSize: "var(--text-xs)",
+		letterSpacing: "0.04em",
+		textTransform: "uppercase",
+	},
+	".cm-tooltip-autocomplete li[aria-selected] .member-tag--deprecated": {
+		color: "inherit",
+		borderColor: "currentColor",
+		background: "none",
+	},
 	".cm-completionDetail": {
 		marginLeft: "10px",
 		fontStyle: "normal",

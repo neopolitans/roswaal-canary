@@ -3150,9 +3150,9 @@ export function App() {
 										wideNodes={prefs.wideNodes}
 										onRequestMenu={(screen, world, from) => setMenu({ screen, world, from })}
 										onRequestNodePicker={(world, from) => setNodePicker({ ...world, from })}
-										onDropNode={(defId, config, world, member) => {
+										onDropNode={(defId, config, world, member, literals) => {
 											const def = registry.get(defId);
-											if (def) spawn(def, world, config, undefined, member);
+											if (def) spawn(def, world, config, literals, member);
 											setNodePicker(null);
 										}}
 										onRequestNodeMenu={(screen, world, nodeId) =>
@@ -3225,10 +3225,10 @@ export function App() {
 					// The Collection it was opened on, for its ready-made callbacks.
 					collection={pickerCollection}
 					preview={nodePreview}
-					onPick={(def, config, member, wire) => {
+					onPick={(def, config, member, wire, literals) => {
 						// A callback picked for the Collection selected lands on it;
 						// nothing else picked does, with no wire dropped.
-						spawn(def, nodePicker, config, undefined, member, nodePicker.from ?? wire);
+						spawn(def, nodePicker, config, literals, member, nodePicker.from ?? wire);
 						setNodePicker(null);
 					}}
 					onAddComment={() => {

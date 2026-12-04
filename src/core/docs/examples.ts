@@ -647,6 +647,32 @@ export const CURATED: Record<string, () => NodeScript> = ownTable({
 		return g.out();
 	},
 
+	/** Set to a constructor, its parameters are its pins. */
+	"roblox.construct": () => {
+		const g = new G();
+		const begin = g.node("script.begin");
+		const range = g.node("roblox.construct", {
+			config: { datatype: "NumberRange", ctor: "new", overload: 1 },
+			literals: { a0: num(1), a1: num(5) },
+		});
+		const p = g.node("debug.print");
+		g.link(begin, "then", p, "in").link(range, "result", p, "value");
+		return g.out();
+	},
+
+	/** Set to an enum, with the item picked from it. */
+	"roblox.enumItem": () => {
+		const g = new G();
+		const begin = g.node("script.begin");
+		const neon = g.node("roblox.enumItem", {
+			config: { enum: "Material" },
+			literals: { item: str("Neon") },
+		});
+		const p = g.node("debug.print");
+		g.link(begin, "then", p, "in").link(neon, "result", p, "value");
+		return g.out();
+	},
+
 	"roblox.instancePath": () => {
 		const g = new G();
 		const begin = g.node("script.begin");
@@ -1294,6 +1320,51 @@ export const GUIDE_SCENES: Record<string, () => NodeScript> = {
 
 	/** A collection and one callback on it, for the services guide. */
 	collection: () => collectionScene(new G({}, TIGHT)),
+
+	/**
+	 * A datatype made and an enum's item named, each feeding a property: what
+	 * "new NumberRange" and "new ParticleEmitterShape" place, wired up.
+	 */
+	construct: () => {
+		const g = new G({}, TIGHT);
+		const begin = g.node("script.begin", { column: 0, row: 0 });
+		const made = g.node("roblox.instanceNew", {
+			column: 1,
+			row: 0,
+			label: "emitter",
+			literals: { className: str("ParticleEmitter") },
+		});
+		const lifetime = g.node("roblox.setProperty", {
+			column: 2,
+			row: 0,
+			literals: { property: str("Lifetime") },
+		});
+		const shape = g.node("roblox.setProperty", {
+			column: 3,
+			row: 0,
+			literals: { property: str("Shape") },
+		});
+		const range = g.node("roblox.construct", {
+			column: 1,
+			row: 1,
+			config: { datatype: "NumberRange", ctor: "new", overload: 1 },
+			literals: { a0: num(1), a1: num(5) },
+		});
+		const sphere = g.node("roblox.enumItem", {
+			column: 2,
+			row: 1,
+			config: { enum: "ParticleEmitterShape" },
+			literals: { item: str("Sphere") },
+		});
+		g.link(begin, "then", made, "in")
+			.link(made, "then", lifetime, "in")
+			.link(lifetime, "then", shape, "in")
+			.link(made, "result", lifetime, "instance")
+			.link(made, "result", shape, "instance")
+			.link(range, "result", lifetime, "value")
+			.link(sphere, "result", shape, "value");
+		return g.out();
+	},
 
 	growPins: () => {
 		const g = new G({}, TIGHT);

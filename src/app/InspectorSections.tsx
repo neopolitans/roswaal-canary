@@ -23,6 +23,23 @@ import {
 	callbackRule,
 	callbackRuleOf,
 } from "../core/collections.js";
+import {
+	CONSTRUCT,
+	CONSTRUCTOR_OPTIONS,
+	constructorConfigFor,
+	constructorDeprecated,
+	constructorDetail,
+	constructorGroup,
+	constructorLabel,
+	constructorOf,
+	constructorText,
+	countsArguments,
+	ENUM_ITEM,
+	ENUM_OPTIONS,
+	enumDeprecated,
+	enumOf,
+	enumSummary,
+} from "../core/constructors.js";
 import { bindsParameters } from "../core/functionBody.js";
 import { hoistedFunctions, visibleFrom } from "../core/functionGraph.js";
 import { checkLuau } from "../core/luau/check.js";
@@ -175,6 +192,8 @@ const INSPECTOR_SECTIONS: readonly SectionRule[] = [
 	{ applies: (def) => SCRIPT_CALLS.has(def.id), Section: ScriptCallSource },
 	{ applies: ids(SERVICE_CALL, SERVICE_VALUE), Section: CallPicker },
 	{ applies: ids(LUNE_CALL, LUNE_VALUE), Section: LuneCallPicker },
+	{ applies: ids(CONSTRUCT), Section: ConstructorPicker },
+	{ applies: ids(ENUM_ITEM), Section: EnumPicker },
 	// Every node: it decides for itself, from the graph's target.
 	{ applies: () => true, Section: DatatypeFromLune },
 	{ applies: ids("type.declareTop", "type.declareHere"), Section: TypeEditor },
@@ -1249,6 +1268,105 @@ function CallPicker({ node }: { node: GraphNode }) {
 					groupOf={(value) => splitCall(value)?.service ?? "Other"}
 					detailOf={callDetail}
 					deprecatedOf={callDeprecated}
+					onPick={pick}
+					onClose={() => setPicking(false)}
+				/>
+			)}
+		</>
+	);
+}
+
+/**
+ * Which constructor a Construct calls: every one the catalogue documents, by
+ * datatype, each signature its own row. One the list has not caught up with is
+ * typed as `Datatype.name` and given an argument count.
+ */
+function ConstructorPicker({ node }: { node: GraphNode }) {
+	const [picking, setPicking] = useState(false);
+	const label = constructorLabel(node.config);
+	const known = constructorOf(node.config);
+
+	const pick = (value: string) => {
+		const chosen = constructorConfigFor(value);
+		if (!chosen) return;
+		// Named, so a signature left behind by the last choice does not stay.
+		store.edit((s) => setConfig(s, node.id, { overload: undefined, ...chosen }));
+	};
+
+	return (
+		<>
+			<Field
+				label="Constructor"
+				hint={
+					known?.summary ??
+					"A constructor of a Roblox datatype. Type one the list has not caught up with."
+				}
+			>
+				<button className="tb literal picker" onClick={() => setPicking(true)}>
+					<span className="preview">{label ?? "Choose a constructor…"}</span>
+					<Icon name="chevron" size={12} />
+				</button>
+			</Field>
+			{countsArguments(node.config) && (
+				<CountEditor
+					node={node}
+					field="args"
+					label="Arguments"
+					min={0}
+					max={12}
+					fallback={known ? 1 : 0}
+				/>
+			)}
+			{picking && (
+				<ValuePicker
+					what="constructor"
+					options={CONSTRUCTOR_OPTIONS}
+					value={known ? constructorText(known) : (label ?? "")}
+					groupOf={constructorGroup}
+					detailOf={constructorDetail}
+					deprecatedOf={constructorDeprecated}
+					onPick={pick}
+					onClose={() => setPicking(false)}
+				/>
+			)}
+		</>
+	);
+}
+
+/** Which enum an Enum Item names an item of. The item itself is the node's own pin. */
+function EnumPicker({ node }: { node: GraphNode }) {
+	const [picking, setPicking] = useState(false);
+	const name = enumOf(node.config);
+
+	const pick = (value: string) => {
+		const chosen = value.trim().replace(/^Enum\./, "");
+		if (chosen === "" || chosen === name) return;
+		// The item typed in belonged to the enum before: the new one's first is shown.
+		store.edit((s) =>
+			setLiteral(setConfig(s, node.id, { enum: chosen }), node.id, "item", undefined),
+		);
+	};
+
+	return (
+		<>
+			<Field
+				label="Enum"
+				hint={
+					(name && enumSummary(name)) || "A Roblox enum. Type one the list has not caught up with."
+				}
+			>
+				<button className="tb literal picker" onClick={() => setPicking(true)}>
+					<span className="preview">{name ? `Enum.${name}` : "Choose an enum…"}</span>
+					<Icon name="chevron" size={12} />
+				</button>
+			</Field>
+			{picking && (
+				<ValuePicker
+					what="enum"
+					options={ENUM_OPTIONS}
+					value={name ?? ""}
+					detailOf={enumSummary}
+					deprecatedOf={enumDeprecated}
 					onPick={pick}
 					onClose={() => setPicking(false)}
 				/>

@@ -31,14 +31,19 @@ import { type PreviewOptions, previewOf, previewSvg } from "../core/docs/preview
 import { keywordNodes } from "../core/keywords.js";
 import { categories, type Registry } from "../core/nodes/index.js";
 import { classify } from "../core/nodes/runtimes.js";
-import type { NodeConfig, NodeDef } from "../core/schema.js";
+import type { Literal, NodeConfig, NodeDef } from "../core/schema.js";
 import { cx } from "./cx.js";
+import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
 import {
 	deprecatedTitle,
 	draggedCollectionHeading,
+	EXACT,
+	leadWith,
+	makeItems,
+	makeMatches,
 	pickerCollectionItems,
 	rowClass,
 	type WireFrom,
@@ -84,6 +89,8 @@ export interface NodePickerProps {
 		member?: { name: string; type?: string },
 		/** The Collection a ready-made callback is for. See `collection`. */
 		wire?: WireFrom,
+		/** Values typed into its pins on arrival: the class of a New Instance. */
+		literals?: Record<string, Literal>,
 	) => void;
 	/** A comment, as the node menu offers one; not a node, so it has no picture. */
 	onAddComment?: () => void;
@@ -119,6 +126,8 @@ interface Hit {
 	filter: MenuFilter;
 	/** A ready-made Collection Callback: the Collection it is wired to when placed. */
 	wire?: WireFrom;
+	/** See `MenuItem.literals`: what "new Part" types into New Instance. */
+	literals?: Record<string, Literal>;
 }
 
 /**
@@ -273,12 +282,16 @@ export function NodePicker({
 		[forTarget, narrowed],
 	);
 
+	// What "new Part", "make CFrame" and "Enum.Material" find, as the node menu
+	// finds them.
+	const made = useMemo(() => makeItems(registry, target), [registry, target]);
+
 	const matches = useMemo(() => {
 		const q = query.trim().toLowerCase();
 		// Browsing: everything but the members, which are found by name. See
 		// `Preset.deep`.
 		if (q === "") return all.filter((hit) => !hit.deep);
-		return all
+		const ranked = all
 			.map((hit) => ({ hit, score: score(hit, q) }))
 			.filter((x) => x.score > 0)
 			.sort(
@@ -287,9 +300,30 @@ export function NodePicker({
 					Number(a.hit.deprecated === true) - Number(b.hit.deprecated === true) ||
 					b.score - a.score ||
 					a.hit.title.localeCompare(b.hit.title),
-			)
-			.map((x) => x.hit);
-	}, [all, query]);
+			);
+		const lead = makeMatches(query, made)
+			?.filter((item) => narrowed === null || item.runtime === narrowed)
+			.map(
+				(item): Hit => ({
+					key: item.key,
+					title: item.title,
+					category: item.category,
+					summary: item.summary,
+					def: item.def,
+					config: item.config,
+					literals: item.literals,
+					deprecated: item.deprecated,
+					deprecatedNote: item.deprecatedNote,
+					filter: item.runtime,
+				}),
+			);
+		if (!lead) return ranked.map((x) => x.hit);
+		return leadWith(
+			lead,
+			ranked.map((x) => x.hit),
+			new Set(ranked.filter((x) => x.score >= EXACT).map((x) => x.hit.key)),
+		);
+	}, [all, query, made, narrowed]);
 
 	// Grouped by category while browsing, flat while searching.
 	//
@@ -384,7 +418,7 @@ export function NodePicker({
 								move(-1);
 							} else if (acceptsSuggestion(e) && chosen) {
 								e.preventDefault();
-								onPick(chosen.def, chosen.config, chosen.member, chosen.wire);
+								onPick(chosen.def, chosen.config, chosen.member, chosen.wire, chosen.literals);
 							} else if (e.key === "Enter") {
 								e.preventDefault();
 								// Nothing in the library matched "moonwave": the comment it named.
@@ -459,14 +493,14 @@ export function NodePicker({
 											}}
 											onClick={() => {
 												if (pressedWith.current === "mouse")
-													onPick(hit.def, hit.config, hit.member, hit.wire);
+													onPick(hit.def, hit.config, hit.member, hit.wire, hit.literals);
 												else setActive(i);
 											}}
 											// A mouse's first click has already placed, so this
 											// is a finger's: `touch.ts` makes a double tap one.
 											onDoubleClick={() => {
 												if (pressedWith.current !== "mouse")
-													onPick(hit.def, hit.config, hit.member, hit.wire);
+													onPick(hit.def, hit.config, hit.member, hit.wire, hit.literals);
 											}}
 											onDragStart={(e) => {
 												setActive(i);
@@ -476,7 +510,10 @@ export function NodePicker({
 												// from just below it, so a finger does not cover it.
 												const image = document.createElement("div");
 												image.style.cssText = "position: fixed; left: -10000px; top: 0;";
-												image.innerHTML = previewSvg(previewOf(hit.def, hit.config), preview);
+												image.innerHTML = previewSvg(
+													previewOf(hit.def, hit.config, hit.literals),
+													preview,
+												);
 												document.body.appendChild(image);
 												const box = image.getBoundingClientRect();
 												e.dataTransfer.setDragImage(image, box.width / 2, box.height + 12);
@@ -486,6 +523,7 @@ export function NodePicker({
 													JSON.stringify({
 														def: hit.def.id,
 														config: hit.config,
+														literals: hit.literals,
 														member: hit.member,
 													}),
 												);
@@ -505,6 +543,7 @@ export function NodePicker({
 													title="Read-only: a script can read it, not set it."
 												/>
 											)}
+											{hit.deprecated && <DeprecatedTag hint />}
 											{hit.def.pure && <span className="hint">pure</span>}
 											{hit.def.pack && (
 												<span
@@ -540,7 +579,10 @@ export function NodePicker({
 										// With the config, so a graph's own entry is drawn as
 										// the node it will place rather than as the nameless
 										// one it is built on.
-										__html: previewSvg(previewOf(chosen.def, chosen.config), preview),
+										__html: previewSvg(
+											previewOf(chosen.def, chosen.config, chosen.literals),
+											preview,
+										),
 									}}
 								/>
 								<div className="about">
@@ -556,7 +598,9 @@ export function NodePicker({
 								</div>
 								<button
 									className="tb node-picker-spawn"
-									onClick={() => onPick(chosen.def, chosen.config, chosen.member, chosen.wire)}
+									onClick={() =>
+										onPick(chosen.def, chosen.config, chosen.member, chosen.wire, chosen.literals)
+									}
 								>
 									Spawn node
 								</button>

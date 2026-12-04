@@ -38,7 +38,7 @@ import {
 	LOGIC_OUTPUTS,
 	type LogicShape,
 } from "../../core/nodes/logic.js";
-import type { NodeConfig, NodeDef, NodeScript, Target } from "../../core/schema.js";
+import type { Literal, NodeConfig, NodeDef, NodeScript, Target } from "../../core/schema.js";
 import { Canvas } from "../Canvas.jsx";
 import {
 	addComment,
@@ -52,6 +52,7 @@ import {
 	pasteClipping,
 	selectionAnchor,
 	setConfig,
+	setLiteral,
 	withCommentContents,
 } from "../edits.js";
 import { FloatingTools, ToolGroup } from "../FloatingTools.jsx";
@@ -201,13 +202,17 @@ export function LogicCanvas({
 	);
 
 	const spawn = useCallback(
-		(def: NodeDef, config?: NodeConfig) => {
+		(def: NodeDef, config?: NodeConfig, literals?: Record<string, Literal>) => {
 			if (!menu) return;
 			const { from, world } = menu;
 			store.edit((s) => {
 				const added = addNode(s, def, world.x, world.y);
 				queueMicrotask(() => store.select([added.id]));
 				let next = config ? setConfig(added.script, added.id, config) : added.script;
+				// What the entry types into the node: the class "new Part" names.
+				for (const [pin, value] of Object.entries(literals ?? {})) {
+					next = setLiteral(next, added.id, pin, value);
+				}
 				if (!from) return next;
 				const placed = next.nodes.find((n) => n.id === added.id);
 				const pins = placed

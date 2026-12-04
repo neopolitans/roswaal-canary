@@ -7,6 +7,14 @@
  */
 
 import { argPinId } from "../callNodes.js";
+import {
+	constructorNames,
+	constructorOf,
+	enumItemDeprecated,
+	enumItemUnknown,
+	enumOf,
+	enumOfParam,
+} from "../constructors.js";
 import { callOf, luneFunction, moduleOf, specifierFor } from "../luneCalls.js";
 import { LUAU_PRIMITIVES } from "../luneTypes.js";
 import { castCall, castsResult } from "../nodes/resultCast.js";
@@ -187,6 +195,65 @@ function serviceArgument(
 		return "nil";
 	}
 	return `Enum.${enumName}.${toIdentifier(member, "value")}`;
+}
+
+/**
+ * The call a Construct writes: `Ray.new(origin, direction)`.
+ *
+ * Arguments as every call's are: an optional one nobody set is left off, and an
+ * enum one typed by name is written out as `Enum.<enum>.<name>`.
+ */
+export function constructCall(e: Emitter, r: ResolvedNode, scope: Scope): string {
+	const names = constructorNames(r.node.config);
+	if (!names || !isIdentifier(names.datatype) || !isIdentifier(names.name)) {
+		e.error(
+			`"${r.def.title}" has no constructor chosen. Pick one in the Inspector: the datatype ` +
+				"and the constructor become text in the generated file, so they are set on the node.",
+			r.node.id,
+		);
+		return "nil";
+	}
+	const known = constructorOf(r.node.config);
+	if (known?.deprecated) {
+		e.warn(
+			`${names.datatype}.${names.name} is deprecated.${known.deprecatedNote ? ` ${known.deprecatedNote}` : ""}`,
+			r.node.id,
+		);
+	}
+	const pins = r.inputs.filter((p) => VARIADIC_PIN.test(p.id));
+	const args = callArguments(e, r, pins, (pin, index) => {
+		const param = known?.params[index];
+		return serviceArgument(e, r, pin, scope, param && enumOfParam(param));
+	});
+	return `${names.datatype}.${names.name}(${args.join(", ")})`;
+}
+
+/** What an Enum Item writes: `Enum.Material.Neon`. */
+export function enumItem(e: Emitter, r: ResolvedNode): string {
+	const name = enumOf(r.node.config);
+	if (!name || !isIdentifier(name)) {
+		e.error(`"${r.def.title}" has no enum chosen. Pick one in the Inspector.`, r.node.id);
+		return "nil";
+	}
+	if (e.index.sourceOf(r.node.id, "item")) {
+		e.error(
+			"Enum Item needs the item typed in, not wired: its name becomes text in the generated file.",
+			r.node.id,
+			"item",
+		);
+		return "nil";
+	}
+	const item = e.literalText(r, "item");
+	if (item === "") {
+		e.error(`Enum Item needs an Enum.${name} item, by name.`, r.node.id, "item");
+		return "nil";
+	}
+	if (enumItemUnknown(name, item)) {
+		e.warn(`Enum.${name} has no item called ${item} that this build knows.`, r.node.id, "item");
+	} else if (enumItemDeprecated(name, item)) {
+		e.warn(`Enum.${name}.${item} is deprecated.`, r.node.id, "item");
+	}
+	return `Enum.${name}.${toIdentifier(item, "value")}`;
 }
 
 export function emitCall(

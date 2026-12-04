@@ -164,6 +164,8 @@ export interface CanvasProps {
 		config: NodeConfig | undefined,
 		world: Vec,
 		member?: { name: string; type?: string },
+		/** Values typed into its pins on arrival: the class of a New Instance. */
+		literals?: Record<string, Literal>,
 	) => void;
 	onRequestPinMenu: (screen: Vec, nodeId: string, pin: PinDef, side: "in" | "out") => void;
 	/**
@@ -1382,12 +1384,13 @@ export function Canvas({
 				const picked = e.dataTransfer.getData("application/x-roswaal-node");
 				if (picked) {
 					e.preventDefault();
-					const { def, config, member } = JSON.parse(picked) as {
+					const { def, config, member, literals } = JSON.parse(picked) as {
 						def: string;
 						config?: NodeConfig;
 						member?: { name: string; type?: string };
+						literals?: Record<string, Literal>;
 					};
-					onDropNode?.(def, config, toWorld(e.clientX, e.clientY), member);
+					onDropNode?.(def, config, toWorld(e.clientX, e.clientY), member, literals);
 					return;
 				}
 

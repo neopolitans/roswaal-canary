@@ -10,8 +10,13 @@
  * (https://creativecommons.org/licenses/by/4.0/), each shortened to one
  * sentence with its markup removed. They are not covered by Roswaal's 0BSD
  * licence; see ATTRIBUTIONS.md.
+ *
+ * `ENGINE` also holds the few old spellings `legacyMembers.ts` lists, which
+ * the documentation has dropped and the engine still runs. Those are written
+ * by hand and their words are Roswaal's own.
  */
 
+import { LEGACY_MEMBERS, type LegacyMember, legacyNote, legacySummary } from "./legacyMembers.js";
 import data from "./robloxEngine.json" with { type: "json" };
 
 export interface EngineParam {
@@ -102,7 +107,56 @@ export interface EngineCatalogue {
 	libraries: Record<string, EngineLibrary>;
 }
 
-export const ENGINE = data as unknown as EngineCatalogue;
+/** Where a kind of legacy member is kept on a class or a datatype. */
+const LEGACY_LISTS = { method: "methods", property: "properties", event: "events" } as const;
+
+/** `members` with the legacy one added, or undefined where it is not to be. */
+function withLegacy<T extends EngineMember>(
+	members: readonly T[],
+	member: LegacyMember,
+): T[] | undefined {
+	const replacement = members.find((m) => m.name === member.replacement);
+	if (!replacement || members.some((m) => m.name === member.name)) return undefined;
+	return [
+		...members,
+		{
+			...replacement,
+			name: member.name,
+			summary: legacySummary(member),
+			deprecated: true,
+			deprecatedNote: legacyNote(member),
+		},
+	];
+}
+
+/**
+ * The catalogue with the hand-written legacy members added, each a copy of
+ * the member that replaced it under the old name, marked deprecated. One the
+ * catalogue already has, or whose replacement it does not, is left out. The
+ * catalogue given is not changed: the lists added to are copied.
+ */
+export function withLegacyMembers(
+	catalogue: EngineCatalogue,
+	legacy: readonly LegacyMember[] = LEGACY_MEMBERS,
+): EngineCatalogue {
+	const classes = { ...catalogue.classes };
+	const datatypes = { ...catalogue.datatypes };
+	for (const member of legacy) {
+		const list = LEGACY_LISTS[member.kind];
+		if (Object.hasOwn(classes, member.owner)) {
+			const found = classes[member.owner];
+			const members = withLegacy<EngineMember>(found[list], member);
+			if (members) classes[member.owner] = { ...found, [list]: members };
+		} else if (list !== "events" && Object.hasOwn(datatypes, member.owner)) {
+			const found = datatypes[member.owner];
+			const members = withLegacy<EngineMember>(found[list], member);
+			if (members) datatypes[member.owner] = { ...found, [list]: members };
+		}
+	}
+	return { ...catalogue, classes, datatypes };
+}
+
+export const ENGINE = withLegacyMembers(data as unknown as EngineCatalogue);
 
 /**
  * A datatype's properties as read off a value of it: `v.X`, `v.Magnitude`.
@@ -155,10 +209,10 @@ export interface Deprecation {
 }
 
 /**
- * A class's member, when the engine has deprecated it: a property, method or
- * event of the class or one it inherits, by its exact name -- `brickColor` is
- * deprecated and `BrickColor` is not. Undefined for one in use, and for one
- * the catalogue does not know.
+ * A member, when the engine has deprecated it: a property, method or event of
+ * a class or one it inherits, or a property or method of a datatype, by its
+ * exact name -- `brickColor` is deprecated and `BrickColor` is not. Undefined
+ * for one in use, and for one the catalogue does not know.
  */
 export function deprecatedMember(
 	className: string | undefined,
@@ -172,11 +226,22 @@ export function deprecatedMember(
 		cls = ENGINE.classes[cls]?.superclass
 	) {
 		walked.add(cls);
-		if (!Object.hasOwn(ENGINE.classes, cls)) return undefined;
+		if (!Object.hasOwn(ENGINE.classes, cls)) return deprecatedOnDatatype(cls, kind, name);
 		const found = ENGINE.classes[cls][kind].find((m) => m.name === name);
 		if (found) return found.deprecated ? deprecationOf(found) : undefined;
 	}
 	return undefined;
+}
+
+/** The same of a datatype's property or method: `RBXScriptSignal:connect`. */
+function deprecatedOnDatatype(
+	datatype: string,
+	kind: "properties" | "methods" | "events",
+	name: string,
+): Deprecation | undefined {
+	if (kind === "events" || !Object.hasOwn(ENGINE.datatypes, datatype)) return undefined;
+	const found = ENGINE.datatypes[datatype][kind].find((m) => m.name === name);
+	return found?.deprecated ? deprecationOf(found) : undefined;
 }
 
 /** The note of something marked deprecated, as a `Deprecation`. */
@@ -192,4 +257,38 @@ export function deprecationMessage(label: string, deprecation: Deprecation): str
 /** `(className: string, parent: Instance?)` */
 export function signatureText(params: readonly EngineParam[]): string {
 	return `(${params.map((p) => `${p.name}: ${p.type || "any"}`).join(", ")})`;
+}
+
+/** The engine documentation's names for a number, a boolean and a string. */
+const NUMBERS = new Set(["int", "int64", "float", "double", "number", "User"]);
+const STRINGS = new Set(["string", "Content", "ContentId", "BinaryString", "ProtectedString"]);
+const LISTS = new Set(["Array", "Objects", "Instances", "List"]);
+const MAPS = new Set(["Dictionary", "Map"]);
+
+/**
+ * A type as the engine's documentation writes it, as Luau writes it.
+ *
+ * `int` and its kin are `number`; a list is `{ any }` and a dictionary
+ * `{ [any]: any }`, since the documentation does not say what they hold; an
+ * enum is `Enum.<name>`. A class or a datatype is itself. Anything else,
+ * `Variant` and `Tuple` included, is `any`, which claims nothing it cannot
+ * keep. A trailing `?` survives: the value may be nil.
+ */
+export function luauTypeOf(engineType: string): string {
+	const raw = engineType.trim();
+	const optional = raw.endsWith("?");
+	const name = (optional ? raw.slice(0, -1) : raw).replace(/<.*$/, "").trim();
+	const base = baseType(name);
+	return optional && base !== "any" ? `${base}?` : base;
+}
+
+function baseType(name: string): string {
+	if (NUMBERS.has(name)) return "number";
+	if (name === "bool" || name === "boolean") return "boolean";
+	if (STRINGS.has(name)) return "string";
+	if (LISTS.has(name)) return "{ any }";
+	if (MAPS.has(name)) return "{ [any]: any }";
+	if (ENGINE.enums[name] !== undefined) return `Enum.${name}`;
+	if (ENGINE.classes[name] !== undefined || ENGINE.datatypes[name] !== undefined) return name;
+	return "any";
 }

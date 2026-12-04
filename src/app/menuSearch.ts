@@ -17,6 +17,20 @@ import { collectionQueryFrom } from "../core/collectionLookup.js";
 import { callbackPresets, presetHeading } from "../core/collectionPresets.js";
 import { analyseQuery } from "../core/collectionQuery.js";
 import { COLLECTION_CALLBACK, COLLECTION_TYPE } from "../core/collections.js";
+import {
+	CONSTRUCT,
+	CONSTRUCTORS,
+	constructorConfig,
+	constructorText,
+	constructPins,
+	ENUM_ITEM,
+	ENUM_OPTIONS,
+	enumDeprecated,
+	enumItemPins,
+	enumSummary,
+	libraryNodeFor,
+} from "../core/constructors.js";
+import { CREATABLE_CLASS_OPTIONS } from "../core/creatable.js";
 import { bindsParameters } from "../core/functionBody.js";
 import {
 	type GraphId,
@@ -30,7 +44,13 @@ import { LUAU_PRIMITIVES } from "../core/luneTypes.js";
 import { type MemberLookup, membersOfType } from "../core/members.js";
 import { namedResultRef } from "../core/namedResults.js";
 import { FUNCTION_NODES, signatureOf, signatureText } from "../core/nodes/flow.js";
-import { categories, type Registry, resolveNodePins, subcategories } from "../core/nodes/index.js";
+import {
+	categories,
+	type Registry,
+	resolveNodePins,
+	subcategories,
+	ZUP_CONVERSIONS,
+} from "../core/nodes/index.js";
 import { classify, classifyFor, runtimeLabelFor } from "../core/nodes/runtimes.js";
 import { pinTypeOf } from "../core/nodes/variables.js";
 import { TYPE_OPTIONS } from "../core/roblox.js";
@@ -45,6 +65,7 @@ import type {
 	PinDef,
 	PinRef,
 } from "../core/schema.js";
+import { ENGINE_TYPES } from "../core/schema.js";
 import {
 	callSignature,
 	type NamedType,
@@ -202,6 +223,12 @@ export interface MenuItem {
 	 * ReplicatedStorage one" has to be able to fill one in.
 	 */
 	literals?: Record<string, Literal>;
+	/**
+	 * What this row makes, for a search that asks for one made: `new Part`,
+	 * `make CFrame`. The class, the datatype (and the constructor as written,
+	 * `CFrame.lookAt`) or the enum. See `makeItems`.
+	 */
+	made?: { kind: "instance" | "constructor" | "enum"; name: string; call?: string };
 }
 
 /**
@@ -689,12 +716,17 @@ export interface MenuSources {
 	draggedMembers: readonly MenuItem[];
 	/** The ready-made Collection Callbacks. See `collectionItems`. */
 	callbacks?: readonly MenuItem[];
+	/** What "new Part" and "make CFrame" find. See `makeItems`. */
+	made?: readonly MenuItem[];
 }
 
 /**
  * The entries a query matches, best first; or, with no query, what browsing
  * shows: everything but the members, which are found by name rather than
  * scrolled past (see `Preset.deep`).
+ *
+ * A query that asks for a thing to be made (`makeQuery`) is answered by the
+ * rows that make it, ahead of what the words themselves match.
  */
 export function searchMenu(
 	query: string,
@@ -743,7 +775,13 @@ export function searchMenu(
 		...services.filter((item) => !dragged.has(item.key) && reach(item)),
 		...lune.filter(reach),
 		...names.filter(reach),
+		// A constructor or an enum by its own name: `lookAlong`, `Material`.
+		// The instances are among the names, and a constructor the library has
+		// a node for is that node.
+		...(sources.made ?? []).filter((item) => catalogueSet(item) && reach(item)),
 	];
+	const made = makeMatches(query, sources.made ?? []);
+	const lead = made && from ? made.filter((item) => fitFor(item, from) > 0) : made;
 
 	// What the engine has deprecated comes after everything in use, however
 	// well it matches: `Velocity` typed in full offers AssemblyLinearVelocity
@@ -752,7 +790,7 @@ export function searchMenu(
 	// Within one score, what the wire wants first: a result of exactly the
 	// pin's type before one that merely connects, and the thing itself before
 	// a member of it, so `wea` into an Instance pin offers Get weapon first.
-	return searchable
+	const ranked = searchable
 		.map((item) => ({ item, score: score(item, q), fit: from ? fitFor(item, from) : 1 }))
 		.filter((x) => x.score > 0)
 		.sort(
@@ -761,6 +799,199 @@ export function searchMenu(
 				b.score - a.score ||
 				b.fit - a.fit ||
 				Number(a.item.deep === true) - Number(b.item.deep === true),
+		);
+	if (!lead) return ranked.map((x) => x.item);
+	return leadWith(
+		lead,
+		ranked.map((x) => x.item),
+		new Set(ranked.filter((x) => x.score >= EXACT).map((x) => x.item.key)),
+	);
+}
+
+/** The score of a title typed in full, and of Luau that names a node. */
+export const EXACT = 500;
+/** The score of a query that starts a word of the title. */
+const WORD_START = 70;
+
+/**
+ * A list with the rows that make something ahead of it.
+ *
+ * Ahead of everything but a row the query names outright: "Create Tween" typed
+ * in full is that node, before the ways of making a TweenInfo. Nothing is
+ * listed twice.
+ */
+export function leadWith<T extends { key: string }>(
+	lead: readonly T[],
+	ranked: readonly T[],
+	exact: ReadonlySet<string>,
+): T[] {
+	const first = ranked.filter((row) => exact.has(row.key));
+	const taken = new Set([...first, ...lead].map((row) => row.key));
+	return [
+		...first,
+		...lead.filter((row) => !exact.has(row.key)),
+		...ranked.filter((row) => !taken.has(row.key)),
+	];
+}
+
+/** A row that sets Construct or Enum Item from the catalogue, not a library node of its own. */
+function catalogueSet(item: MenuItem): boolean {
+	return item.def.id === CONSTRUCT || item.def.id === ENUM_ITEM;
+}
+
+/** What a query asks to have made: the name after the verb, and whether only an enum will do. */
+export interface MakeQuery {
+	name: string;
+	enumOnly: boolean;
+}
+
+/**
+ * A query that asks for a thing to be made: `new Part`, `create UDim2`,
+ * `make Enum.Material`, or `Enum.Material` with no verb, which can only be an
+ * enum. Null for any other, and for a verb with nothing after it: `new` alone
+ * is the word.
+ */
+export function makeQuery(query: string): MakeQuery | null {
+	const found = /^\s*(?:(new|create|make)\s+)?(enum\.)?\s*(\S.*?)\s*$/i.exec(query);
+	if (!found) return null;
+	const [, verb, enumPrefix, name] = found;
+	if (!verb && !enumPrefix) return null;
+	return { name: name.toLowerCase(), enumOnly: enumPrefix !== undefined };
+}
+
+/**
+ * Everything a "new ..." search can offer, each already set to what it makes.
+ *
+ * **An instance**: New Instance with the class filled in, for the classes
+ * `Instance.new` can make. **A constructor**: one row per signature the
+ * catalogue documents, as the library's own node where it has one (Vector3,
+ * Look At) and as a Construct set to it where it has not. **An enum**: Enum
+ * Item set to it, so only the item is left to pick.
+ *
+ * Roblox only, as the three nodes are.
+ */
+export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuItem[] {
+	if (target !== "roblox") return [];
+	const out: MenuItem[] = [];
+
+	const instance = registry.get("roblox.instanceNew");
+	if (instance) {
+		for (const name of CREATABLE_CLASS_OPTIONS) {
+			out.push({
+				runtime: classify(instance),
+				// The key the class has among the names, so it is listed once.
+				key: `name:${instance.id}:${name}`,
+				title: name,
+				category: "Instances",
+				summary: `New Instance — Instance.new("${name}").`,
+				color: nodeColor(instance),
+				pure: instance.pure === true,
+				def: instance,
+				literals: { className: { t: "string", v: name } },
+				made: { kind: "instance", name },
+				...deprecatedClass(name),
+			});
+		}
+	}
+
+	const construct = registry.get(CONSTRUCT);
+	const subs = new Set(subcategories(registry, ENGINE_TYPES));
+	const defs = [...registry.values()];
+	const shared = new Map<string, number>();
+	for (const one of CONSTRUCTORS) {
+		const call = `${one.datatype}.${one.name}`;
+		shared.set(call, (shared.get(call) ?? 0) + 1);
+	}
+	const placed = new Set<string>();
+	for (const one of CONSTRUCTORS) {
+		const own = libraryNodeFor(one, defs, [ZUP_CONVERSIONS]);
+		const def = own ?? construct;
+		// A library node is one row, whichever signature found it first.
+		if (!def || (own && placed.has(own.id))) continue;
+		if (own) placed.add(own.id);
+		const call = `${one.datatype}.${one.name}`;
+		const config = own ? undefined : constructorConfig(one);
+		out.push({
+			runtime: classify(def),
+			// A library node under its own key, so a search that also finds it by
+			// its title lists it once.
+			key: own ? own.id : `make:${call}:${one.overload}`,
+			// Its parameters only where they are what tells two signatures apart.
+			title: (shared.get(call) ?? 1) > 1 ? constructorText(one) : call,
+			category: own ? own.category : ENGINE_TYPES,
+			...(own?.subcategory
+				? { subcategory: own.subcategory }
+				: !own && subs.has(one.datatype)
+					? { subcategory: one.datatype }
+					: {}),
+			summary: own ? `${own.title} — ${one.summary}` : one.summary,
+			color: pinColor(one.datatype, "data"),
+			pure: def.pure === true,
+			def,
+			...(config ? { config, pins: constructPins(config) } : {}),
+			made: { kind: "constructor", name: one.datatype, call },
+			...(one.deprecated ? { deprecated: true as const } : {}),
+			...(one.deprecatedNote ? { deprecatedNote: one.deprecatedNote } : {}),
+		});
+	}
+
+	const item = registry.get(ENUM_ITEM);
+	if (item) {
+		for (const name of ENUM_OPTIONS) {
+			const config = { enum: name };
+			const deprecated = enumDeprecated(name);
+			out.push({
+				runtime: classify(item),
+				key: `make:Enum.${name}`,
+				title: `Enum.${name}`,
+				category: "Enums",
+				summary: enumSummary(name) || `Enum Item — an item of Enum.${name}.`,
+				color: nodeColor(item),
+				pure: true,
+				def: item,
+				config,
+				pins: enumItemPins(config),
+				made: { kind: "enum", name },
+				...(deprecated ? { deprecated: true as const } : {}),
+			});
+		}
+	}
+	return out;
+}
+
+/** A definition that answers to nothing, so a name is scored as text alone. */
+const NAMELESS = { id: "", title: "" } as NodeDef;
+
+/** `score`, of a bare name: no alias, keyword, category or summary to match instead. */
+function nameScore(item: MenuItem, name: string, query: string): number {
+	return score({ ...item, title: name, category: "", summary: undefined, def: NAMELESS }, query);
+}
+
+/**
+ * The rows a "new ..." query offers, best first, or null for any other query.
+ *
+ * Scored as every row is, on the name of what is made: the class, the
+ * datatype or its constructor written out (`CFrame.lookAt`), the enum. So
+ * `new part` is Part, then ParticleEmitter, as `part` alone finds them.
+ * Deprecated ones last, as everywhere.
+ */
+export function makeMatches(query: string, made: readonly MenuItem[]): MenuItem[] | null {
+	const asked = makeQuery(query);
+	if (!asked) return null;
+	return made
+		.flatMap((item) => {
+			const what = item.made;
+			if (!what || (asked.enumOnly && what.kind !== "enum")) return [];
+			// The constructor from the start of a word of it, `lookAt`: a few
+			// letters from the middle of one are no name for it.
+			const call = what.call ? nameScore(item, what.call, asked.name) : 0;
+			const found = Math.max(nameScore(item, what.name, asked.name), call >= WORD_START ? call : 0);
+			return found > 0 ? [{ item, found }] : [];
+		})
+		.sort(
+			(a, b) =>
+				Number(a.item.deprecated === true) - Number(b.item.deprecated === true) ||
+				b.found - a.found,
 		)
 		.map((x) => x.item);
 }

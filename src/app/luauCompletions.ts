@@ -52,21 +52,23 @@ import { nilableProperty } from "../core/robloxNilable.js";
 import { propertiesOf } from "../core/robloxProperties.js";
 import { DATATYPE_STATICS } from "../core/robloxStatics.js";
 import type { NodeScript, Target } from "../core/schema.js";
+import { DEPRECATED_TAG } from "./DeprecatedTag.jsx";
 import { surfacesIn } from "./edits.js";
 
 /**
  * A completion, and whether the engine has deprecated what it names. The
- * editor draws a deprecated row struck through: `luauExtensions.ts` reads the
- * flag for the row's class.
+ * editor draws a deprecated row struck through and tagged: `luauExtensions.ts`
+ * reads the flag for the row's class, and `tag` for the word it carries.
  */
 export interface LuauCompletion extends Completion {
 	deprecated?: true;
+	tag?: string;
 }
 
 /**
  * A completion for something the engine may have deprecated. A deprecated one
- * is still offered, as Studio offers it: struck through, after everything in
- * use, and saying what the documentation says to use instead.
+ * is still offered, as Studio offers it: struck through and tagged, after
+ * everything in use, and saying first what to use instead.
  */
 function offered(
 	completion: Completion,
@@ -77,6 +79,7 @@ function offered(
 	return {
 		...completion,
 		deprecated: true,
+		tag: DEPRECATED_TAG,
 		boost: -99,
 		info: typeof completion.info === "string" ? `${note} ${completion.info}` : note,
 	};

@@ -42,6 +42,7 @@ import { classGlyph, isScriptClass } from "../core/rbx/browse.js";
 import { classChain, classGroup, isInstanceClass } from "../core/roblox.js";
 import { ClassIcon, iconFor } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
+import { DeprecatedTag } from "./DeprecatedTag.jsx";
 import { Icon, type IconName } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
@@ -336,6 +337,7 @@ export function ValuePicker(props: ValuePickerProps) {
 					color && <span className="value-dot" style={{ background: color }} />
 				)}
 				<span className="value-name">{labelOf?.(name) ?? name}</span>
+				{deprecatedOf?.(name) && <DeprecatedTag />}
 			</button>
 		);
 	};

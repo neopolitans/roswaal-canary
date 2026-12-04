@@ -2538,7 +2538,8 @@ export type RenderMode =
 	| "lights"
 	| "overdraw"
 	| "density"
-	| "sunMaps";
+	| "sunMaps"
+	| "glow";
 
 export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
 	["lit", "Final output"],
@@ -2548,6 +2549,7 @@ export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
 	["overdraw", "Overdraw"],
 	["density", "Triangle density"],
 	["sunMaps", "Shadow maps"],
+	["glow", "Glow source"],
 ];
 
 /** Each view's number in the shaders. 1 to 3 were lighting modes, now switches. */
@@ -2559,6 +2561,8 @@ export const RENDER_MODE_CODE: Record<RenderMode, number> = {
 	overdraw: 7,
 	density: 8,
 	sunMaps: 9,
+	// The place drawn as ever; the composite shows its glow alone (sharesComposite 5).
+	glow: 0,
 };
 
 /**
@@ -2693,7 +2697,13 @@ export function sharesView(mode: RenderMode): boolean {
  * heatmap), 3 overdraw's counts, 4 triangle density, shaded by the green.
  */
 export function sharesComposite(mode: RenderMode): number {
-	const code: Partial<Record<RenderMode, number>> = { cost: 1, lights: 2, overdraw: 3, density: 4 };
+	const code: Partial<Record<RenderMode, number>> = {
+		cost: 1,
+		lights: 2,
+		overdraw: 3,
+		density: 4,
+		glow: 5,
+	};
 	return code[mode] ?? 0;
 }
 

@@ -40,6 +40,7 @@ export interface RenderFeatures {
 	sunLookupTest: boolean;
 	farSkyOneTest: boolean;
 	skyLookupTest: boolean;
+	slowGlowTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -186,6 +187,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Near the camera, one lookup a pixel rather than four, from Level 10 up: crisper edges, closer to Studio's, and 1 to 3 ms of an iPad Pro's GPU at Native. Past the near shadow maps, one a corner rather than four. On at every level. WebGPU.",
 				"sunShadows",
+			),
+			f(
+				"slowGlowTest",
+				"Glow laid after the frame (test)",
+				0,
+				"A measurement: while moving too, the glow is laid over the finished frame, as it is at rest, rather than in the place's own pass. Slower; for finding a flicker. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
 			),
 			f(
 				"sunLookupTest",

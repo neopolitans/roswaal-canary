@@ -587,6 +587,8 @@ fn glowAt(uv: vec2f) -> vec3f {
 	return vec4f(glowOver(glowAt(i.uv), i.clip.xy), 0.0);
 }
 @fragment fn fsComposite(i: Out) -> @location(0) vec4f {
+	// Glow source (p.w 5): the glow alone, over black, as it would be laid over the place.
+	if (p.w > 4.5) { return vec4f(glowOver(glowAt(i.uv), i.clip.xy), 1.0); }
 	let f = textureLoad(frame, vec2i(i.clip.xy), 0).rgb;
 	// Triangle density (p.w 4): shares and shading.
 	if (p.w > 3.5) { return vec4f(densityColour(f), 1.0); }
@@ -5784,6 +5786,8 @@ fn at(c: vec2i) -> u32 {
 		// place is held (heldPlace), the composite laying the glow alike.
 		const fastMove =
 			glowing &&
+			// Glow laid after the frame (a test switch): the composite's way while moving too.
+			!featureOn(this.render.features, "slowGlowTest") &&
 			!post &&
 			!still &&
 			!this.holdGlowAlways &&
@@ -7053,6 +7057,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Every image whose texture has arrived and the view sees, over what glows, in the glow's pass. */
 	private veilImages(pass: GPURenderPassEncoder): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
+		// Decals and Textures off: none drawn, so none over the glow either.
+		if (!passesOf(this.render.features).images) return;
 		const order = this.imageOrder;
 		// Both layers, in the buffer's order: the veil writes no colour to blend.
 		imageOrderInto(

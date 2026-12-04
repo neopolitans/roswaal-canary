@@ -1648,6 +1648,12 @@ vec3 heatColour(float h, bool lights) {
 }
 ${OVERDRAW_GLSL}
 void main() {
+	// Glow source (p.w 5): the glow alone, over black, as WebGpuView's fsComposite.
+	if (p.w > 4.5) {
+		vec3 g0 = (texture(tex, uv).rgb * ${GLOW_NARROW.weight} + texture(wide, uv).rgb * ${GLOW_WIDE.weight}) * p.z;
+		o = vec4(clamp(pow(min(g0, vec3(1.0)), vec3(1.0 / 2.2)), 0.0, 1.0), 1.0);
+		return;
+	}
 	vec3 f = texelFetch(frame, ivec2(gl_FragCoord.xy), 0).rgb;
 	// Triangle density (p.w 4): shares and shading.
 	if (p.w > 3.5) {

@@ -45,8 +45,13 @@ describe("the Rendering panel's views", () => {
 		expect(labels.overdraw).toBe("Overdraw");
 		expect(labels.density).toBe("Triangle density");
 		expect(labels.sunMaps).toBe("Shadow maps");
-		const codes = RENDER_MODES.map(([mode]) => RENDER_MODE_CODE[mode]);
+		// Glow source draws the place as the final output does: the composite shows its glow alone.
+		const codes = RENDER_MODES.filter(([mode]) => mode !== "glow").map(
+			([mode]) => RENDER_MODE_CODE[mode],
+		);
 		expect(new Set(codes).size).toBe(codes.length);
+		expect(RENDER_MODE_CODE.glow).toBe(RENDER_MODE_CODE.lit);
+		expect(labels.glow).toBe("Glow source");
 	});
 
 	it("reach the shaders as the heatmaps' path or the picture's, the switches' bits in y and the view in w", () => {
@@ -72,7 +77,7 @@ describe("the Rendering panel's views", () => {
 			"overdraw",
 			"density",
 		]);
-		expect(RENDER_MODES.map(([mode]) => sharesComposite(mode))).toEqual([0, 0, 1, 2, 3, 4, 0]);
+		expect(RENDER_MODES.map(([mode]) => sharesComposite(mode))).toEqual([0, 0, 1, 2, 3, 4, 0, 5]);
 	});
 
 	it("offer the Heat style for the two heatmaps only", () => {

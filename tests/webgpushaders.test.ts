@@ -921,6 +921,77 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			}
 	}, 120_000);
 
+	/** The Rendering panel's Glow source view: the glow alone over black, to watch it while moving (4 Dec 2026). */
+	it("shows the glow alone in the Glow source view", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene, lighting } = m103();
+		const neon = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(neon.buffer);
+		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+		words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+		neon.set([2, 0, 0, 0, 0.4, 0, 0, 0, 2, 0, 0, 0], 0);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const place = {
+			...scene,
+			kinds: { ...empty(scene.kinds), block: { data: neon, count: 1 } },
+			translucent: empty(scene.translucent),
+		};
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, place);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const camera: Camera = { eye: [0, 6, 20], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const frame = async (mode: "lit" | "glow") => {
+			view.setRender({ ...DEFAULT_RENDER, mode, features: onThisDevice(top.features) });
+			for (let i = 0; i < 3; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			await view.pipelinesReady();
+			view.draw(camera);
+			await view.settled();
+			const drawn = current();
+			if (!drawn) return { lit: 0, corner: -1 };
+			const { texture, device } = drawn;
+			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: bytes * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			let lit = 0;
+			for (let y = 0; y < texture.height; y++)
+				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) lit += out[y * bytes + x];
+			return { lit, corner: out[0] + out[1] + out[2] };
+		};
+		const lit = await frame("lit");
+		const glow = await frame("glow");
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+		// The glow there, the sky and the rest gone: far less light than the picture, a black corner.
+		expect(glow.lit).toBeGreaterThan(0);
+		expect(glow.lit).toBeLessThan(lit.lit / 2);
+		expect(lit.corner).toBeGreaterThan(0);
+		expect(glow.corner).toBe(0);
+	}, 120_000);
+
 	/**
 	 * A BloomEffect with nothing in reach that glows (M103 has no Neon): the
 	 * glow left out, and the frame drawn into the canvas (glow review item 3;

@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.241",
+		date: "2026-12-04",
+		headline: "A Glow source view, and Decals and Textures off leaves the glow alone too.",
+		added: [
+			"A Glow source view in the Rendering panel: the glow alone over black.",
+			"Glow laid after the frame (test), in the Rendering panel and off at every level: moving frames lay the glow as still ones do. For finding a flicker. WebGPU.",
+		],
+		fixed: [
+			"With Decals and Textures off, a Texture over Neon no longer dims its glow.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.240",
 		date: "2026-12-04",
 		headline: "The Profiler's stages show GPU time, and a test switch for sky light's cost.",

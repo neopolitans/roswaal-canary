@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.24",
+	version: "0.113.25",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.25",
+			roswaal: "1.1.0-canary.247",
+			date: "2026-12-04",
+			text: "The debugging views' pipelines (wire, heatAdded, countSolid, imageCount, density) are described at init and built the first time a frame in their view asks (deferPipeline, wantPipelines), the view drawn again once each is; until then that view draws without them.",
+		},
 		{
 			version: "0.113.24",
 			roswaal: "1.1.0-canary.246",

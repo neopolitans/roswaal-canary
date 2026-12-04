@@ -28,7 +28,11 @@ import {
 	viewQuality,
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
-import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	type Camera,
+	DEFAULT_RENDER,
+	type RenderMode,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { SceneEmitter } from "../src/extensions/placeEditor/core/effects.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
 import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
@@ -1018,6 +1022,46 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(glow.lit).toBeLessThan(lit.lit / 2);
 		expect(lit.corner).toBeGreaterThan(0);
 		expect(glow.corner).toBe(0);
+	}, 120_000);
+
+	/**
+	 * The Rendering panel's views build their own pipelines the first time
+	 * they are drawn, not at every start (deferPipeline, 4 Dec 2026): each
+	 * builds, and draws without an error.
+	 */
+	it("builds each debugging view's pipelines when it is first drawn", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const view = new WebGpuView("off");
+		const { canvas } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		const built = view as unknown as Record<string, GPURenderPipeline | undefined>;
+		expect(built.wire).toBeUndefined();
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const wanted: [RenderMode, string[]][] = [
+			["wireframe", ["wire"]],
+			["overdraw", ["countSolid", "imageCount", "heatAdded"]],
+			["density", ["density"]],
+			["cost", ["heatAdded"]],
+			["lights", ["heatAdded"]],
+		];
+		for (const [mode, names] of wanted) {
+			view.setRender({ ...DEFAULT_RENDER, mode, features: onThisDevice(top.features) });
+			for (let i = 0; i < 400 && names.some((n) => !built[n]); i++) {
+				view.draw(camera);
+				await view.settled();
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			view.draw(camera);
+			await view.settled();
+			expect([mode, names.filter((n) => !built[n]), view.gpuErrors()]).toEqual([mode, [], []]);
+		}
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
 	}, 120_000);
 
 	/**

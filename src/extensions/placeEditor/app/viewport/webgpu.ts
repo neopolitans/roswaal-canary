@@ -3121,8 +3121,8 @@ export class WebGpuView implements ViewRenderer {
 
 	/** The Rendering panel's mode and switches: see `RenderSettings`. */
 	private render: RenderSettings = DEFAULT_RENDER;
-	private heatAdded!: GPURenderPipeline;
-	private wire!: GPURenderPipeline;
+	private heatAdded?: GPURenderPipeline;
+	private wire?: GPURenderPipeline;
 
 	setRender(render: RenderSettings): void {
 		this.glowHeld = false;
@@ -3712,6 +3712,44 @@ export class WebGpuView implements ViewRenderer {
 	}
 
 	/**
+	 * A pipeline a view of the Rendering panel's draws with alone (Wireframe,
+	 * the heatmaps, Overdraw, Triangle density), described now and built the
+	 * first time a frame asks for it (wantPipelines). Built at every start,
+	 * they were five more of the shaders a tablet compiled before its first
+	 * frame, one a copy of the lit shader (shader review, 4 Dec 2026).
+	 */
+	private deferPipeline(
+		name: string,
+		set: (p: GPURenderPipeline) => void,
+		desc: GPURenderPipelineDescriptor,
+	): void {
+		this.deferred.set(name, { set, desc, asked: false });
+	}
+	private deferred = new Map<
+		string,
+		{ set: (p: GPURenderPipeline) => void; desc: GPURenderPipelineDescriptor; asked: boolean }
+	>();
+
+	/** The deferred pipelines named, built if not yet asked for; the view drawn again once each is. */
+	private wantPipelines(...names: string[]): void {
+		for (const name of names) {
+			const job = this.deferred.get(name);
+			if (!job || job.asked) continue;
+			job.asked = true;
+			const d = this.device;
+			const from = performance.now();
+			void d.createRenderPipelineAsync(job.desc).then(
+				(p) => {
+					job.set(p);
+					this.noteSlowBuild(name, from);
+					this.onRedraw?.();
+				},
+				(err) => this.noteGpuError(`The ${name} pipeline did not build: ${String(err)}`),
+			);
+		}
+	}
+
+	/**
 	 * A pipeline that took long to build, into the start log: which, and how
 	 * long from being asked for (several build side by side, so a time includes
 	 * waiting its turn). A few only, so the start's own steps still fit.
@@ -3965,7 +4003,7 @@ export class WebGpuView implements ViewRenderer {
 			}),
 		);
 		// The heatmaps' see-through parts: each one's share added to what is behind it.
-		this.pipeline((p) => (this.heatAdded = p), {
+		this.deferPipeline("heatAdded", (p) => (this.heatAdded = p), {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vs", buffers },
 			fragment: {
@@ -3986,7 +4024,7 @@ export class WebGpuView implements ViewRenderer {
 			multisample: { count: this.samples },
 		});
 		// Wireframe only: every edge, those behind others included.
-		this.pipeline((p) => (this.wire = p), {
+		this.deferPipeline("wire", (p) => (this.wire = p), {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vs", buffers },
 			fragment: {
@@ -5638,6 +5676,11 @@ fn at(c: vec2i) -> u32 {
 		const { mode } = this.render;
 		const show = passesOf(this.render.features);
 		const heat = sharesView(mode);
+		// The views' own pipelines, built the first time a view asks: see deferPipeline.
+		if (heat) this.wantPipelines("heatAdded");
+		if (mode === "wireframe") this.wantPipelines("wire");
+		if (mode === "overdraw") this.wantPipelines("countSolid", "imageCount", "heatAdded");
+		if (mode === "density") this.wantPipelines("density");
 		const wire = mode === "wireframe";
 		// Highlight instances, over the picture as Studio draws them: not on a heatmap or the wireframe.
 		const hlOn =
@@ -6023,11 +6066,14 @@ fn at(c: vec2i) -> u32 {
 				pass.draw(3);
 			}
 			if (wire) {
-				pass.setPipeline(this.wire);
-				this.wires(
-					pass,
-					show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
-				);
+				// Built the first time it is drawn with (deferPipeline): none drawn till then.
+				if (this.wire) {
+					pass.setPipeline(this.wire);
+					this.wires(
+						pass,
+						show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
+					);
+				}
 				// The wireframe is the place's shapes alone: no effects, and nothing to animate.
 				this.drawEffects(pass, camera);
 			} else if (mode === "overdraw") {
@@ -6087,12 +6133,15 @@ fn at(c: vec2i) -> u32 {
 					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
 				}
 				if (show.seeThrough && heat) {
-					// Each see-through layer adds its own share, Glass's included.
-					pass.setPipeline(this.heatAdded);
-					this.solids(pass, this.glass);
-					this.solids(pass, this.clear);
-					this.count(this.glass);
-					this.count(this.clear);
+					// Each see-through layer adds its own share, Glass's included:
+					// once its pipeline is built (deferPipeline).
+					if (this.heatAdded) {
+						pass.setPipeline(this.heatAdded);
+						this.solids(pass, this.glass);
+						this.solids(pass, this.clear);
+						this.count(this.glass);
+						this.count(this.clear);
+					}
 				} else if (show.seeThrough) {
 					if (this.glass.length > 0) {
 						pass.setPipeline(this.glassDepth);
@@ -6747,7 +6796,7 @@ fn at(c: vec2i) -> u32 {
 			},
 		};
 		// Every fragment of the solid parts, as the depth pre-pass draws them, before its depth test.
-		this.pipeline((p) => (this.countSolid = p), {
+		this.deferPipeline("countSolid", (p) => (this.countSolid = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vs", buffers },
 			fragment: { module, entryPoint: "fsCount", targets: [added] },
@@ -6756,7 +6805,7 @@ fn at(c: vec2i) -> u32 {
 			multisample: { count: this.samples },
 		});
 		// Every fragment of an image in front of the solid parts.
-		this.pipeline((p) => (this.imageCount = p), {
+		this.deferPipeline("imageCount", (p) => (this.imageCount = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
 			vertex: {
 				module,
@@ -6788,7 +6837,7 @@ fn at(c: vec2i) -> u32 {
 				},
 			],
 		});
-		this.pipeline((p) => (this.density = p), {
+		this.deferPipeline("density", (p) => (this.density = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.densityLayout] }),
 			vertex: { module, entryPoint: "vsDensity", buffers },
 			fragment: { module, entryPoint: "fsDensity", targets: [{ format: this.format }] },
@@ -6805,7 +6854,7 @@ fn at(c: vec2i) -> u32 {
 	 */
 	private drawOverdraw(pass: GPURenderPassEncoder, camera: Camera): void {
 		const show = passesOf(this.render.features);
-		if (!this.countSolid || !this.imageCount) return;
+		if (!this.countSolid || !this.imageCount || !this.heatAdded) return;
 		pass.setPipeline(this.countSolid);
 		this.solids(pass);
 		pass.setPipeline(this.solidDepth);

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.247",
+		date: "2026-12-04",
+		headline: "Fewer shaders to build before the first frame.",
+		changed: [
+			"The Rendering panel's Wireframe, heatmap, Overdraw and Triangle density views build their shaders the first time they are shown, not at every start. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.246",
 		date: "2026-12-04",
 		headline: "A lighter first start after an update, and the start log names slow shaders.",

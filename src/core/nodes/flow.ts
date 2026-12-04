@@ -9,8 +9,8 @@
 import {
 	COLLECTION_CALLBACK,
 	COLLECTION_FOR_EACH,
-	callbackName,
 	callbackPins,
+	callbackTitle,
 } from "../collections.js";
 import { quoteString } from "../compiler/quote.js";
 import { CLASS_OPTIONS } from "../roblox.js";
@@ -848,7 +848,11 @@ export const FLOW_NODES: NodeDef[] = [
 		outputs: callbackPins(undefined).outputs,
 		compilesTo: { kind: "builtin", handler: COLLECTION_CALLBACK },
 		derivePins: (config: NodeConfig) => callbackPins(config),
-		subtitle: (config) => callbackName(config),
+		// The callback in the header, as the menu names it, and what the node is
+		// beneath (the author's ask, 4 Dec 2026): two On Touched nodes read apart
+		// at a glance from two Collection Callbacks.
+		defaultLabel: (config) => callbackTitle(config),
+		subtitle: (config) => (callbackTitle(config) ? "Collection Callback" : undefined),
 	},
 ];
 

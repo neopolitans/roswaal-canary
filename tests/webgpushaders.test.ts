@@ -173,8 +173,32 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(view.deviceFacts().half).toBe(half && !!found?.f16);
 			view.resize(WIDTH, HEIGHT);
 			const levels = Array.from({ length: TOP_LEVEL }, (_, i) => qualityLevel(i + 1));
+			// The lit pipelines built ahead one set at a time, never every
+			// level's at once: together they froze an A15 iPad (4 Dec 2026).
+			const lit = view as unknown as {
+				litFor: (bits: number) => unknown;
+				litBuilt: Map<number, unknown>;
+				litPending: Map<number, Promise<void>>;
+			};
+			const buildSet = lit.litFor.bind(view);
+			let inFlight = 0;
+			let most = 0;
+			let sets = 0;
+			lit.litFor = (bits: number) => {
+				const fresh = !lit.litBuilt.has(bits);
+				const out = buildSet(bits);
+				if (fresh) {
+					sets++;
+					most = Math.max(most, ++inFlight);
+					void lit.litPending.get(bits)?.finally(() => inFlight--);
+				}
+				return out;
+			};
 			const pipelines = await view.warmShaders(levels.map((q) => onThisDevice(q.features)));
+			lit.litFor = buildSet;
 			expect(pipelines).toBeGreaterThan(0);
+			expect(sets).toBeGreaterThan(1);
+			expect(most).toBe(1);
 			const top = levels[levels.length - 1];
 			view.setQuality(viewQuality(top, 1));
 			view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });

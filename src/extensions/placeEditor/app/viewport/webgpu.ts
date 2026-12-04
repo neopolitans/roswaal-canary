@@ -677,6 +677,9 @@ const LIT_SUN_SIMPLE = 1 << 24;
  */
 const LIT_FAR_SKY_ONE = 1 << 23;
 
+/** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
+const WARM_PAUSE_MS = 100;
+
 /**
  * An image drawn on its face (vsImage) comes before the face in the depth
  * test by this much: depth32float units at the face's depth, so a constant
@@ -3663,17 +3666,21 @@ export class WebGpuView implements ViewRenderer {
 	): Promise<number> {
 		const bits = [...new Set(sets.map((f) => this.litBits(f)))];
 		this.makeUpscale();
-		const jobs: Promise<unknown>[] = [
-			...bits.map((b) => {
-				this.litFor(b);
-				return this.litPending.get(b) ?? Promise.resolve();
-			}),
-			...this.compiling.splice(0),
-		];
+		const upscale = this.compiling.splice(0);
+		const of = bits.length + upscale.length;
 		let done = 0;
-		progress?.(0, jobs.length);
-		const step = () => progress?.(++done, jobs.length);
-		await Promise.all(jobs.map((job) => job.then(step, step)));
+		progress?.(0, of);
+		const step = () => progress?.(++done, of);
+		// One set at a time, a moment between: asked for all at once, a dozen
+		// sets of the lit pipelines at a time compiled in Safari's GPU process
+		// together, and an A15 iPad froze a few seconds after the place came up
+		// whenever the shaders had changed (4 Dec 2026).
+		for (const b of bits) {
+			this.litFor(b);
+			await (this.litPending.get(b) ?? Promise.resolve()).then(step, step);
+			await new Promise((wait) => setTimeout(wait, WARM_PAUSE_MS));
+		}
+		await Promise.all(upscale.map((job) => job.then(step, step)));
 		return bits.length * Object.keys(this.litDescs).length + Object.keys(this.upPipes).length;
 	}
 

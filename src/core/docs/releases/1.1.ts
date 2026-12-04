@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.244",
+		date: "2026-12-04",
+		headline: "Collection Callback nodes are headed by their callback, and the shader build no longer freezes tablets.",
+		changed: [
+			"A Collection Callback node's header is its callback, such as On Added or On Touched, with Collection Callback beneath.",
+		],
+		fixed: [
+			"The shaders built ahead for every quality level are built one set at a time, so an iPad no longer freezes a few seconds after a place opens following an update.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.243",
 		date: "2026-12-04",
 		headline: "A marker for how each frame lays Neon's glow.",

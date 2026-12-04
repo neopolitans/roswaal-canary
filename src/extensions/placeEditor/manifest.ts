@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.22",
+	version: "0.113.23",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.23",
+			roswaal: "1.1.0-canary.244",
+			date: "2026-12-04",
+			text: "warmShaders builds the lit pipelines for each quality level's switches one set at a time, WARM_PAUSE_MS (100) between, rather than every set at once; upscaling's after.",
+		},
 		{
 			version: "0.113.22",
 			roswaal: "1.1.0-canary.243",

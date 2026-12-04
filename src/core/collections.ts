@@ -202,6 +202,22 @@ export function callbackMemberOf(config: NodeConfig | undefined): string {
 }
 
 /**
+ * A callback node's header, worded as the menu's rows are: `On Added`,
+ * `On Touched`, `On Color Changed`, `On Health Attribute Changed`. Undefined
+ * for a callback that takes a name and has none yet, when the header says
+ * Collection Callback.
+ */
+export function callbackTitle(config: NodeConfig | undefined): string | undefined {
+	const rule = callbackRuleOf(config);
+	if (!rule.names) return `On ${rule.luau.slice(2)}`;
+	const member = callbackMemberOf(config);
+	if (member === "") return undefined;
+	if (rule.kind === "property") return `On ${member} Changed`;
+	if (rule.kind === "attribute") return `On ${member} Attribute Changed`;
+	return `On ${member}`;
+}
+
+/**
  * What a callback is assigned as, after the collection and its dot:
  * `OnAdded`, `OnTouched`, `OnPropertyChanged.Color`. Undefined for a callback
  * that takes a name and has none yet.

@@ -31,7 +31,7 @@ import { bindsParameters } from "../src/core/functionBody.js";
 import { importLuau } from "../src/core/import/fromLuau.js";
 import { nodeGlyph } from "../src/core/nodeGlyphs.js";
 import { continuesEnclosingBlock, HANDLER_NODES } from "../src/core/nodes/flow.js";
-import { createRegistry, resolveNodePins } from "../src/core/nodes/index.js";
+import { createRegistry, nodeTitle, resolveNodePins } from "../src/core/nodes/index.js";
 import { LOGIC_NODES, type LogicShape } from "../src/core/nodes/logic.js";
 import { ENGINE } from "../src/core/robloxEngine.js";
 import { ENGINE_TYPES, type NodeConfig } from "../src/core/schema.js";
@@ -105,6 +105,31 @@ describe("the registry", () => {
 			["a1", "Instance", true],
 		]);
 		expect(pins.outputs.find((p) => p.id === "result")?.type).toBe("Collection");
+	});
+
+	// The author's ask (4 Dec 2026): the callback as the header, what the node is beneath.
+	it("heads a callback with its name, Collection Callback beneath", () => {
+		const def = registry.get("collection.callback")!;
+		const shown = (config: NodeConfig) => [
+			nodeTitle(def, { id: "n", def: def.id, x: 0, y: 0, config }),
+			def.subtitle?.(config),
+		];
+		expect(shown({ callback: "added" })).toEqual(["On Added", "Collection Callback"]);
+		expect(shown({ callback: "heartbeat" })).toEqual(["On Heartbeat", "Collection Callback"]);
+		expect(shown({ callback: "event", member: "Touched" })).toEqual([
+			"On Touched",
+			"Collection Callback",
+		]);
+		expect(shown({ callback: "property", member: "Color" })).toEqual([
+			"On Color Changed",
+			"Collection Callback",
+		]);
+		expect(shown({ callback: "attribute", member: "Health" })).toEqual([
+			"On Health Attribute Changed",
+			"Collection Callback",
+		]);
+		// A callback that takes a name, with none yet: what the node is, and nothing beneath.
+		expect(shown({ callback: "event" })).toEqual(["Collection Callback", undefined]);
 	});
 
 	it("has Collection Callback among the events, for Roblox", () => {

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.245",
+		date: "2026-12-04",
+		headline: "Tablets no longer build every quality level's shaders after an update.",
+		changed: [
+			"Build after an update, in Settings, is off by default on a touch screen and stays on with a mouse. A tablet builds the shaders it draws with as it needs them; turn it on there to build them all ahead.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.244",
 		date: "2026-12-04",
 		headline: "Collection Callback nodes are headed by their callback, and the shader build no longer freezes tablets.",

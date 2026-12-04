@@ -97,13 +97,21 @@ export function markShadersBuilt(fingerprint: string, ms: number, pipelines: num
 	});
 }
 
-/** Settings' "Build after an update": on unless turned off. */
+/**
+ * Settings' "Build after an update": as set, or by default on with a mouse and
+ * off on a touch screen. Safari compiles each of the lit pipelines' sets of
+ * switches as a shader of its own, about 3 s each on an A15 iPad, and every
+ * quality level's after an update stalled it for minutes, its assets loading
+ * a few in that time (start log, 4 Dec 2026); a tablet builds what it draws.
+ */
 export function autoBuildWanted(): boolean {
 	try {
-		return localStorage.getItem(AUTO) !== "0";
+		const kept = localStorage.getItem(AUTO);
+		if (kept !== null) return kept !== "0";
 	} catch {
-		return true;
+		// Not kept: the default.
 	}
+	return !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
 }
 
 export function setAutoBuild(on: boolean): void {

@@ -57,4 +57,16 @@ describe("the shaders' record", () => {
 		setAutoBuild(false);
 		expect(autoBuildWanted()).toBe(false);
 	});
+
+	// Safari builds each set of shaders slowly on a tablet (A15, 4 Dec 2026).
+	it("leaves it off by default on a touch screen, as set where it is", () => {
+		vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)" }));
+		try {
+			expect(autoBuildWanted()).toBe(false);
+			setAutoBuild(true);
+			expect(autoBuildWanted()).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });

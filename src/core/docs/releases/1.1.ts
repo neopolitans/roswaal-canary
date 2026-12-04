@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.243",
+		date: "2026-12-04",
+		headline: "A marker for how each frame lays Neon's glow.",
+		added: [
+			"Glow path marker (test), in the Rendering panel and off at every level: a square in the top left of each frame, green if it added the glow while moving, blue if it laid it after the frame, red or magenta if the glow's strength was zero. For finding a flicker in a screen recording. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.242",
 		date: "2026-12-04",
 		headline: "The Profiler's Live view counts how frames lay Neon's glow.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.21",
+	version: "0.113.22",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.22",
+			roswaal: "1.1.0-canary.243",
+			date: "2026-12-04",
+			text: "A test switch, Glow path marker (glowMarkerTest, postParams[2].x, WebGPU): a 48-pixel square in the top left of each frame that lays the glow, green from fsGlowAdd (moving) and blue from fsComposite (laid after), red or magenta where the glow's gain p.z was zero.",
+		},
 		{
 			version: "0.113.21",
 			roswaal: "1.1.0-canary.242",

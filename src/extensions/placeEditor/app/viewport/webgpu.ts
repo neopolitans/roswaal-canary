@@ -584,8 +584,14 @@ fn glowAt(uv: vec2f) -> vec3f {
 	return (textureSample(tex, samp, uv).rgb * ${GLOW_NARROW.weight} + textureSample(wide, samp, uv).rgb * ${GLOW_WIDE.weight}) * p.z;
 }
 // The moving frame's glow, blended over the place in its own pass: see glowAdd.
+// Glow path marker (a test switch, p.x): a square in the corner, green where the
+// moving frame's add ran with the glow's gain on, red where it ran with none.
+fn glowMarked(clip: vec2f) -> bool { return p.x > 0.5 && clip.x < 48.0 && clip.y < 48.0; }
 @fragment fn fsGlowAdd(i: Out) -> @location(0) vec4f {
-	return vec4f(glowOver(glowAt(i.uv), i.clip.xy), 0.0);
+	// Sampled first: a branch on the pixel before a sample is not allowed.
+	let g = glowOver(glowAt(i.uv), i.clip.xy);
+	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), p.z > 0.0), 0.0); }
+	return vec4f(g, 0.0);
 }
 @fragment fn fsComposite(i: Out) -> @location(0) vec4f {
 	// Glow source (p.w 5): the glow alone, over black, as it would be laid over the place.
@@ -602,6 +608,8 @@ fn glowAt(uv: vec2f) -> vec3f {
 	// captures show the glow of the Neon left showing laid over the image round it.
 	// As the moving frames lay it (glowOver), so stopping changes nothing.
 	var c = f + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - f);
+	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
+	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 1.0), vec3f(0.0, 0.3, 1.0), p.z > 0.0), 1.0); }
 	// ColorCorrection on the display values, as fitted to Studio's captures:
 	// brightness adds, contrast scales round mid-grey, saturation away from
 	// grey, and the tint multiplies.
@@ -5807,7 +5815,13 @@ fn at(c: vec2i) -> u32 {
 		q.writeBuffer(
 			this.postParams[2],
 			0,
-			new Float32Array([0, 0, glowing ? this.shape.gain : 0, sharesComposite(mode)]),
+			new Float32Array([
+				// Glow path marker (a test switch): see glowMarked.
+				featureOn(this.render.features, "glowMarkerTest") ? 1 : 0,
+				0,
+				glowing ? this.shape.gain : 0,
+				sharesComposite(mode),
+			]),
 		);
 		if (this.glow && this.shapeSpread !== this.shape.spread) {
 			const { w, h, qw, qh } = this.glow;

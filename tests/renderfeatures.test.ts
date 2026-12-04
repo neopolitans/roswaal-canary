@@ -71,6 +71,7 @@ describe("the Rendering panel's switches", () => {
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
 			"sunThroughThin",
 			"slowGlowTest",
+			"glowMarkerTest",
 			"sunLookupTest",
 			"farSkyOneTest",
 			"skyLookupTest",

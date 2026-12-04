@@ -41,6 +41,7 @@ export interface RenderFeatures {
 	farSkyOneTest: boolean;
 	skyLookupTest: boolean;
 	slowGlowTest: boolean;
+	glowMarkerTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -193,6 +194,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Glow laid after the frame (test)",
 				0,
 				"A measurement: while moving too, the glow is laid over the finished frame, as it is at rest, rather than in the place's own pass. Slower; for finding a flicker. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"glowMarkerTest",
+				"Glow path marker (test)",
+				0,
+				"A measurement: a square in the top left of every frame that lays Neon's glow, green if it was added while moving and blue if laid after the frame, red or magenta if its strength was zero. No square: no glow laid. Off at every level. WebGPU.",
 				undefined,
 				false,
 				true,

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.17",
+	version: "0.113.18",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.18",
+			roswaal: "1.1.0-canary.239",
+			date: "2026-12-04",
+			text: "A test switch, Full depth path only (fullDepthTest, off at every level, WebGPU): leanDepth() answers false whatever Automatic chose, so moving, turning and resting frames all take the full path and the view never switches between paths.",
+		},
 		{
 			version: "0.113.17",
 			roswaal: "1.1.0-canary.238",

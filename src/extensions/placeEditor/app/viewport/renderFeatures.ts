@@ -39,6 +39,7 @@ export interface RenderFeatures {
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
 	farSkyOneTest: boolean;
+	fullDepthTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -185,6 +186,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Near the camera, one lookup a pixel rather than four, from Level 10 up: crisper edges, closer to Studio's, and 1 to 3 ms of an iPad Pro's GPU at Native. Past the near shadow maps, one a corner rather than four. On at every level. WebGPU.",
 				"sunShadows",
+			),
+			f(
+				"fullDepthTest",
+				"Full depth path only (test)",
+				0,
+				"A measurement: the full depth path on every frame, moving, turning or at rest, rather than the one Automatic chose for each, so the view never switches between them. Off at every level. WebGPU.",
+				undefined,
+				false,
+				true,
 			),
 			f(
 				"sunLookupTest",

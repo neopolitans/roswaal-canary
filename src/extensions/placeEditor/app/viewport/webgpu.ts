@@ -2837,6 +2837,8 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	private stillDepthPath: "auto" | "full" | "lean" = "auto";
 	leanDepth(): boolean {
+		// Full depth path only (a test switch): never lean, so the view does not switch.
+		if (featureOn(this.render.features, "fullDepthTest")) return false;
 		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
 	private solidDepth!: GPURenderPipeline;

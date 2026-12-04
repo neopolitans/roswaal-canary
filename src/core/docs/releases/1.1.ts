@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.239",
+		date: "2026-12-04",
+		headline: "A test switch that keeps the view on one depth path.",
+		added: [
+			"Full depth path only (test), in the Rendering panel's Shadows group and off at every level: every frame takes the full depth path, so the view never switches between paths. For finding a flicker. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.238",
 		date: "2026-12-04",
 		headline: "Neon at the edge of a Texture no longer flickers while the camera moves.",

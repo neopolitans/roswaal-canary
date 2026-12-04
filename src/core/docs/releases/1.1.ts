@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.240",
+		date: "2026-12-04",
+		headline: "The Profiler's stages show GPU time, and a test switch for sky light's cost.",
+		added: [
+			"Skip sky light lookups (test), in the Rendering panel's Ambient lighting group and off at every level: no pixel looks its share of the sky up, so every surface sees the whole sky. For an A/B. WebGPU.",
+		],
+		fixed: [
+			"The Profiler's Stages show the GPU's own time for each stage on WebGPU. The time each was waited for put the whole frame's wait on the first stage, so Sky maps could read 29.5 ms when it took 0.14.",
+		],
+		changed: ["The Full depth path only test switch is gone."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.239",
 		date: "2026-12-04",
 		headline: "A test switch that keeps the view on one depth path.",

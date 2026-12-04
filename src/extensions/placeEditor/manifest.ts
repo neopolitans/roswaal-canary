@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.18",
+	version: "0.113.19",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.19",
+			roswaal: "1.1.0-canary.240",
+			date: "2026-12-04",
+			text: "The Profiler's Stages show the GPU's own time a stage where WebGPU has timers (gpuStages), not the time each was waited for, which on WebGPU charged the frame's wait to the first stage cut (Sky maps 29.5 ms against 0.14 of GPU). A test switch, Skip sky light lookups (skyLookupTest, cascU.soft2.w): skyVisibility answers 1, the shaders the same. Full depth path only is gone: the flicker it was for was not the depth path.",
+		},
 		{
 			version: "0.113.18",
 			roswaal: "1.1.0-canary.239",

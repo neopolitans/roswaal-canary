@@ -39,7 +39,7 @@ export interface RenderFeatures {
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
 	farSkyOneTest: boolean;
-	fullDepthTest: boolean;
+	skyLookupTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -188,15 +188,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"sunShadows",
 			),
 			f(
-				"fullDepthTest",
-				"Full depth path only (test)",
-				0,
-				"A measurement: the full depth path on every frame, moving, turning or at rest, rather than the one Automatic chose for each, so the view never switches between them. Off at every level. WebGPU.",
-				undefined,
-				false,
-				true,
-			),
-			f(
 				"sunLookupTest",
 				"Skip sun shadow lookups (test)",
 				0,
@@ -223,6 +214,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Far sky light in one lookup (test)",
 				0,
 				"A measurement, for an A/B: past the lighting cells, each pixel looks the sky's shadow up once, straight up, rather than in four to eight directions. Off at every level. WebGPU.",
+				"skyShadows",
+				false,
+				true,
+			),
+			f(
+				"skyLookupTest",
+				"Skip sky light lookups (test)",
+				0,
+				"A measurement, for an A/B: the sky's maps and cells are made and the shaders are the same, but no pixel looks its share of the sky up, so every surface sees the whole sky. Off at every level. WebGPU.",
 				"skyShadows",
 				false,
 				true,

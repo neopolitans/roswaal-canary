@@ -1428,6 +1428,8 @@ fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
 // How much of the sky reaches p: the maps', and at least what the lighting
 // cells round it see, blended between their middles, as Studio's lighting is.
 fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
+	// Skip sky light lookups (a test switch, soft2.w): the whole sky seen, the code the same.
+	if (cascU.soft2.w > 0.5) { return 1.0; }
 	// Fixed when the pipeline is built for its switches (litFor), so Grid's
 	// holds none of Realtime's taps; the pipeline for every switch asks each frame.
 	let cheap = select(has(${FEATURE_BIT.skyGrid}u), (FEATURES & ${FEATURE_BIT.skyGrid}u) != 0u, FEATURES != 0xffffffffu);
@@ -1670,7 +1672,7 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
 // soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
-// and 1 for Simpler sun shadows' one lookup in a sharp cascade.
+// 1 for Simpler sun shadows' one lookup in a sharp cascade, and 1 to skip sky light lookups (a test switch).
 struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
@@ -2837,8 +2839,6 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	private stillDepthPath: "auto" | "full" | "lean" = "auto";
 	leanDepth(): boolean {
-		// Full depth path only (a test switch): never lean, so the view does not switch.
-		if (featureOn(this.render.features, "fullDepthTest")) return false;
 		return (this.eyeMoving ? this.depthPath : this.stillDepthPath) === "lean";
 	}
 	private solidDepth!: GPURenderPipeline;
@@ -3141,7 +3141,9 @@ export class WebGpuView implements ViewRenderer {
 			featureOn(render.features, "sunLookupTest") !==
 				featureOn(this.render.features, "sunLookupTest") ||
 			featureOn(render.features, "simpleSunShadows") !==
-				featureOn(this.render.features, "simpleSunShadows")
+				featureOn(this.render.features, "simpleSunShadows") ||
+			featureOn(render.features, "skyLookupTest") !==
+				featureOn(this.render.features, "skyLookupTest")
 		) {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
@@ -9933,6 +9935,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			featureOn(this.render.features, "simpleSunShadows") && this.quality.blobWidth === null
 				? 1
 				: 0;
+		// Skip sky light lookups (a test switch): see skyVisibility.
+		block[SOFT_AT + 23] = featureOn(this.render.features, "skyLookupTest") ? 1 : 0;
 		// Skip sun shadow lookups (a test switch): the shaders told the sun is
 		// off (texel.w 2, see sunSees), so no pixel looks its shadow up, while
 		// the maps are drawn as ever. Sun shadows off took about 4 ms of an

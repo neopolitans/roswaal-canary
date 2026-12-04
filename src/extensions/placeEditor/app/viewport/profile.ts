@@ -732,6 +732,10 @@ export function profileReport(result: ProfileResult): string {
 	lines.push(
 		`Stages, waited for one at a time (${result.stageFrames} frames; median, slow frames):`,
 	);
+	if (result.gpuStages.length > 0)
+		lines.push(
+			"  A stage waited for alone takes the wait for the whole frame with it: trust the GPU's rows below.",
+		);
 	for (const row of result.stages)
 		lines.push(
 			`  ${STAGE_LABELS[row.stage].padEnd(24)} ${msText(row.median).padStart(9)} ${msText(row.p95).padStart(9)}${row.frames < result.stageFrames ? `  (${row.frames} frames)` : ""}`,

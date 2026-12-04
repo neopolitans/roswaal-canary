@@ -1614,7 +1614,14 @@ function ProfileSection({
 	const [rebuilds, setRebuilds] = useState(profileRebuildsKept);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const report = useMemo(() => (profile ? profileReport(profile) : ""), [profile]);
-	const stagesMost = Math.max(0, ...(profile?.stages.map((r) => r.p95) ?? []));
+	// The GPU's own time a stage, where its timers are: a stage waited for on
+	// its own takes the wait for the frame with it, and on WebGPU that lands on
+	// whichever stage is cut first, Sky maps read 29.5 ms against 0.14 of GPU
+	// time (4 Dec 2026). Waited times only where the GPU has no timers.
+	const gpuStaged = (profile?.gpuStages.length ?? 0) > 0;
+	const stageRows = profile ? (gpuStaged ? profile.gpuStages : profile.stages) : [];
+	const stageTotal = profile ? (gpuStaged ? profile.gpuStageTotal : profile.stageTotal) : null;
+	const stagesMost = Math.max(0, ...stageRows.map((r) => r.p95));
 	const costs = profile ? stepCosts(profile.steps) : [];
 	const costMost = Math.max(0, ...costs.map((c) => (Number.isFinite(c.cost) ? c.cost : 0)));
 	const resMost = Math.max(0, ...(profile?.resolution.map((r) => r.median) ?? []));
@@ -1762,9 +1769,10 @@ function ProfileSection({
 								</p>
 							))}
 							<h4 className="profile-head">
-								Stages <span>median · slow frames</span>
+								Stages{" "}
+								<span>{gpuStaged ? "GPU time, median · slow frames" : "median · slow frames"}</span>
 							</h4>
-							{profile.stages.map((row) => (
+							{stageRows.map((row) => (
 								<TimeBar
 									key={row.stage}
 									name={STAGE_LABELS[row.stage]}
@@ -1774,15 +1782,18 @@ function ProfileSection({
 									most={stagesMost}
 								/>
 							))}
-							<TimeBar
-								name="All stages"
-								value={profile.stageTotal.median}
-								second={msText(profile.stageTotal.p95)}
-								most={Math.max(stagesMost, profile.stageTotal.median)}
-							/>
+							{stageTotal && (
+								<TimeBar
+									name="All stages"
+									value={stageTotal.median}
+									second={msText(stageTotal.p95)}
+									most={Math.max(stagesMost, stageTotal.median)}
+								/>
+							)}
 							<p className="place-summary">
-								Each stage is waited for on its own, so together they can take longer than one
-								frame.
+								{gpuStaged
+									? "By the GPU's own timers, with the sun's maps drawn every frame."
+									: "Each stage is waited for on its own, so together they can take longer than one frame."}
 							</p>
 							<h4 className="profile-head">
 								Base <span>every feature off</span>

@@ -48,6 +48,18 @@ export function recorded(h: PlaceHistory, step: PlaceStep | null, stamp: string)
 	return { undo: [...h.undo, step].slice(-LIMIT), redo: [], stamp, known };
 }
 
+/**
+ * Several changes made in one go, the place left at `stamp`: a step each, in
+ * the order made, so each undo takes back the last of them still standing.
+ */
+export function recordedEach(
+	h: PlaceHistory,
+	steps: readonly (PlaceStep | null)[],
+	stamp: string,
+): PlaceHistory {
+	return steps.reduce((now, step) => recorded(now, step, stamp), h);
+}
+
 /** The step an undo or redo takes, and the history without it; null with nothing to take. */
 export function taken(
 	h: PlaceHistory,

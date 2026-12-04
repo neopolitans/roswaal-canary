@@ -79,7 +79,13 @@ import {
 	type InstanceChange,
 	type InstanceRef,
 } from "../core/rbx/instances.js";
-import { type PlaceReport, planPlaceUpdate } from "../core/rbx/placeExport.js";
+import {
+	type LeftRow,
+	leftRows,
+	type PlaceReport,
+	planPlaceUpdate,
+	sameLeftRow,
+} from "../core/rbx/placeExport.js";
 import {
 	decodeRaw,
 	decodeTree,
@@ -1182,6 +1188,104 @@ export class ApiSession {
 			},
 
 			/**
+			 * Takes out of the place the scripts an export reports as left in
+			 * it: each written once by a linked file the project no longer has.
+			 * `scripts` names them by `file`, `path` and `id`, as the report's
+			 * `left` lists them; one that is not in that list is a 422, and
+			 * nothing is removed. Never anything else in the place. What is
+			 * inside a script goes with it, and its links go, as a deletion in
+			 * Explorer takes them. An unsaved edit, as that is; a 409 when the
+			 * place has changed since `stamp`.
+			 *
+			 * Answers with the place as `GET /place` does, `removed`, and
+			 * `undo`: for each deletion in the order made, the change that
+			 * undoes it as `POST /place/instance` takes it, to be sent last first.
+			 */
+			"POST /place/remove-left": async (req) => {
+				const body = fields<{ stamp: string; scripts: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const stamp = need(text(body.stamp), "stamp");
+				const read = await this.placeBytes(project, file);
+				if (stamp !== read.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				const asked = leftAsked(body.scripts);
+				if (asked.length === 0) throw new HttpError(400, "`scripts` names no script.");
+
+				const entries = await placeEntries(project);
+				const leftIn = (doc: RbxDocument) => planPlaceUpdate(doc, entries).left ?? [];
+				let bytes = read.bytes;
+				let doc = readRbx(bytes);
+				const rows = leftRows(leftIn(doc));
+				const picked = new Set<number>();
+				for (const one of asked) {
+					const row = rows.findIndex((r) => sameLeftRow(r, one));
+					if (row === -1)
+						throw new HttpError(
+							422,
+							`${one.path.join(".")} is not a script ${one.file} left in the place.`,
+						);
+					picked.add(row);
+				}
+				// One inside another that goes is gone with it.
+				const tops = [...picked].filter((row) => {
+					for (let up = rows[row].under; up !== undefined; up = rows[up].under)
+						if (picked.has(up)) return false;
+					return true;
+				});
+
+				// Every deletion made before anything is kept: all of them, or none.
+				const steps: {
+					undone: InstanceChange<RbxInstance>;
+					indexOf: Map<InstanceRef | undefined, number>;
+					from: string[];
+					ids: Set<string>;
+				}[] = [];
+				try {
+					for (const row of tops) {
+						const left = leftIn(doc);
+						const inst = left[leftRows(left).findIndex((r) => sameLeftRow(r, rows[row]))]?.inst;
+						if (inst?.ref === undefined)
+							throw new RbxError(`${rows[row].path.join(".")} is no longer in the place`);
+						const ids = new Set<string>();
+						for (const inside of walk([inst])) {
+							const id = inside.props.get("UniqueId")?.value;
+							if (typeof id === "string") ids.add(id).add(legacyBinaryUniqueId(id));
+						}
+						const from = pathOf(inst);
+						const made = changeInstances(bytes, { kind: "delete", target: inst.ref });
+						bytes = made.bytes;
+						doc = readRbx(bytes);
+						const { order } = outlinePlace(doc);
+						steps.push({
+							undone: made.undo,
+							indexOf: new Map(order.map((other, i) => [other.ref, i])),
+							from,
+							ids,
+						});
+					}
+				} catch (err) {
+					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
+					throw err;
+				}
+
+				const now = await this.stage(project, file, read, bytes);
+				const undo: (Record<string, unknown> | null)[] = [];
+				for (const step of steps) {
+					const links = await unlinkUnder(project, step.from, step.ids);
+					undo.push(
+						undoBody(step.undone, (other) => step.indexOf.get(other.ref), links, false) ?? null,
+					);
+				}
+				return {
+					...(await this.placeAnswer(project, file, now)),
+					removed: picked.size,
+					undo,
+				};
+			},
+
+			/**
 			 * Writes the place's unsaved edits into its file, the file as it
 			 * was copied under `.roswaal/backups/` first unless it still holds
 			 * what the last save here wrote. A 409 with code
@@ -2054,7 +2158,9 @@ export class ApiSession {
 			 * goes in under its new name, and `leftOut` names the kinds of
 			 * property the conversion could not carry. `convertLoses` says the
 			 * same for the format the place is not in, whichever was asked for,
-			 * so the menu can warn before anyone picks it.
+			 * so the menu can warn before anyone picks it. `stamp` is the place
+			 * as read, before any of that: what `POST /place/remove-left` is
+			 * asked with.
 			 *
 			 * `stale` lists the graphs whose Luau is older than the graph, for
 			 * the menu to offer to compile first.
@@ -2066,22 +2172,28 @@ export class ApiSession {
 				const binaries = await collectBinaries(project);
 				const placeFile = await findPlaceFile(project.root, project.config);
 				// The place as the editor shows it, unsaved edits and all.
-				const unsaved = placeFile ? (await this.placeBytes(project, placeFile)).edits : undefined;
+				const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
+				const unsaved = placeRead?.edits;
 				if (placeFile && unsaved) binaries[placeFile] = toBase64(unsaved.bytes);
 				let place:
 					| {
 							file: string;
+							stamp?: string;
 							report?: PlaceReport;
 							savedAs?: string;
 							leftOut?: [string, number][];
 							convertLoses?: [string, number][];
 					  }
-					| undefined = placeFile ? { file: placeFile } : undefined;
+					| undefined = placeFile ? { file: placeFile, stamp: placeRead?.stamp } : undefined;
 				if (placeFile && modify) {
 					const written = await exportPlace(project, unsaved?.bytes);
 					if (written) {
 						binaries[written.file] = toBase64(written.bytes);
-						place = { file: written.file, report: placeReport(written.update) };
+						place = {
+							file: written.file,
+							stamp: placeRead?.stamp,
+							report: placeReport(written.update),
+						};
 					}
 				}
 				if (place && binaries[place.file] !== undefined) {
@@ -2165,6 +2277,22 @@ interface PlaceRead {
 
 /** The links a deletion took, per file, which its undo puts back. */
 type LostLinks = Awaited<ReturnType<typeof unlinkUnder>>;
+
+/** `scripts` from a removal's body: each a file, a path and perhaps a UniqueId. */
+function leftAsked(scripts: unknown): Pick<LeftRow, "file" | "path" | "id">[] {
+	if (!Array.isArray(scripts)) throw new HttpError(400, "`scripts` is a list of scripts.");
+	return scripts.map((one) => {
+		const { file, path: at, id } = (one ?? {}) as { file: unknown; path: unknown; id: unknown };
+		if (
+			typeof file !== "string" ||
+			!Array.isArray(at) ||
+			!at.every((n) => typeof n === "string") ||
+			(id !== undefined && typeof id !== "string")
+		)
+			throw new HttpError(400, "Each of `scripts` is a file, a path and perhaps an id.");
+		return id === undefined ? { file, path: at as string[] } : { file, path: at as string[], id };
+	});
+}
 
 /** `links` from a restore's body, or a throw for anything not a list of them. */
 function restoredLinks(links: unknown): LostLinks {

@@ -135,6 +135,7 @@ export interface CanvasProps {
 			side: "in" | "out";
 			pin: PinDef;
 			service?: string;
+			collectionQuery?: string;
 			reader?: { ref: PinRef; pin: PinDef };
 		},
 	) => void;
@@ -150,6 +151,7 @@ export interface CanvasProps {
 			side: "in" | "out";
 			pin: PinDef;
 			service?: string;
+			collectionQuery?: string;
 			reader?: { ref: PinRef; pin: PinDef };
 		},
 	) => void;

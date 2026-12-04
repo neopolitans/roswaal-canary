@@ -66,7 +66,11 @@ export type DialogRequest =
 			 * What each named thing does under the action, in two groups: what it
 			 * changes (a check) and what it leaves (a dash), each with why.
 			 */
-			checklist?: { done: string; kept: string; rows: { name: string; note: string; ok: boolean }[] };
+			checklist?: {
+				done: string;
+				kept: string;
+				rows: { name: string; note: string; ok: boolean }[];
+			};
 			/** What the action changes in a file, line by line. */
 			diff?: ShownLine[];
 			confirmLabel?: string;
@@ -129,6 +133,8 @@ export type FormField = (
 			kind: "check";
 			label: string;
 			value: boolean;
+			/** What on and off are called beside the switch, when not On and Off. */
+			states?: { on: string; off: string };
 			/** Only offered while another field has this answer, or one of these. */
 			when?: { id: string; value: string | string[] };
 	  }
@@ -460,7 +466,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 										>
 											<Toggle
 												on={on}
-												label={on ? "On" : "Off"}
+												label={on ? (field.states?.on ?? "On") : (field.states?.off ?? "Off")}
 												disabled={!offered(field)}
 												onChange={set}
 											/>

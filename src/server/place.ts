@@ -11,6 +11,7 @@ import { isFilesystemMap, locateSegments } from "../core/nodemap.js";
 import { addInstances } from "../core/rbx/adder.js";
 import { readRbx } from "../core/rbx/index.js";
 import {
+	leftRows,
 	type PlaceEntry,
 	type PlaceReport,
 	type PlaceUpdate,
@@ -207,10 +208,15 @@ export async function exportPlace(
  * update without the instances themselves, counted.
  */
 export function placeReport(update: PlaceUpdate): PlaceReport {
-	const { changes, added, ...report } = update;
+	const { changes, added, left, ...report } = update;
 	// A folder is an addition with no script source to write into it.
 	const folders = added.filter((one) => one.source === undefined).length;
-	return { ...report, scripts: changes.length, folders };
+	return {
+		...report,
+		scripts: changes.length,
+		folders,
+		...(left ? { left: leftRows(left) } : {}),
+	};
 }
 
 /**

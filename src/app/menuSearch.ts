@@ -13,9 +13,10 @@
 
 import { aliasScore } from "../core/aliases.js";
 import { categoryLabel } from "../core/categories.js";
+import { collectionQueryFrom } from "../core/collectionLookup.js";
 import { callbackPresets, presetHeading } from "../core/collectionPresets.js";
 import { analyseQuery } from "../core/collectionQuery.js";
-import { COLLECTION_CALLBACK } from "../core/collections.js";
+import { COLLECTION_CALLBACK, COLLECTION_TYPE } from "../core/collections.js";
 import { bindsParameters } from "../core/functionBody.js";
 import {
 	type GraphId,
@@ -35,7 +36,15 @@ import { pinTypeOf } from "../core/nodes/variables.js";
 import { TYPE_OPTIONS } from "../core/roblox.js";
 import { ENGINE } from "../core/robloxEngine.js";
 import { eventsOf } from "../core/robloxEvents.js";
-import type { GraphNode, Literal, NodeConfig, NodeDef, PinDef, PinRef } from "../core/schema.js";
+import type {
+	GraphNode,
+	Literal,
+	NodeConfig,
+	NodeDef,
+	NodeScript,
+	PinDef,
+	PinRef,
+} from "../core/schema.js";
 import {
 	callSignature,
 	type NamedType,
@@ -465,6 +474,49 @@ export function collectionItems(
 export function draggedCollectionHeading(from: WireFrom | undefined): string | undefined {
 	const query = from?.side === "out" ? from.collectionQuery : undefined;
 	return query === undefined ? undefined : presetHeading(analyseQuery(query));
+}
+
+/**
+ * The Collection the visual picker was opened on, as the wire a callback
+ * picked there lands: the Collection output of the one node selected. With
+ * anything else selected, undefined, and the picker offers no callbacks.
+ *
+ * `script` is the graph on screen, as the canvas reads it.
+ */
+export function selectedCollectionWire(
+	script: Pick<NodeScript, "nodes" | "links">,
+	registry: Registry,
+	selection: ReadonlySet<string>,
+): WireFrom | undefined {
+	if (selection.size !== 1) return undefined;
+	const [id] = selection;
+	const node = script.nodes.find((n) => n.id === id);
+	const def = node && registry.get(node.def);
+	if (!node || !def) return undefined;
+	const pin = resolveNodePins(def, node.config, node.literals).outputs.find(
+		(p) => p.kind === "data" && p.type === COLLECTION_TYPE,
+	);
+	if (!pin) return undefined;
+	const ref = { node: node.id, pin: pin.id };
+	return { ref, side: "out", pin, collectionQuery: collectionQueryFrom(script, ref) };
+}
+
+/**
+ * The ready-made callbacks the visual picker offers: the node menu's own
+ * (`collectionItems`), and only where a Collection is known, which is a wire
+ * dropped off one or `selectedCollectionWire`. Opened on the bare canvas, or
+ * off any other pin, none: the picker is the whole library, and seven rows
+ * that fit no collection in sight are not part of it.
+ */
+export function pickerCollectionItems(
+	registry: Registry,
+	target: "roblox" | "lune",
+	from: WireFrom | undefined,
+): MenuItem[] {
+	if (from?.side !== "out" || from.pin.kind !== "data" || from.pin.type !== COLLECTION_TYPE) {
+		return [];
+	}
+	return collectionItems(registry, target, from).filter((item) => fitFor(item, from) > 0);
 }
 
 /**

@@ -22,8 +22,11 @@ import type { ExportChoices, RoswaalConfig } from "../core/schema.js";
 import { graphLabel } from "./analysis.js";
 import { api } from "./api.js";
 import { cx } from "./cx.js";
+import type { DialogRequest, DialogResult, FormAnswers } from "./Dialog.jsx";
+import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
+import type { PlaceStep } from "./placeHistory.js";
 import { Toggle } from "./settingsParts.jsx";
 import { download, zip } from "./zip.js";
 
@@ -40,6 +43,10 @@ export interface ExportMenuProps {
 	onConfig: (patch: Partial<RoswaalConfig>) => unknown;
 	/** Compile project, as its button runs it: maps, then every graph. */
 	onCompileProject: () => Promise<void>;
+	/** The editor's modal, for the list of scripts to remove from the place. */
+	ask: (request: DialogRequest) => Promise<DialogResult>;
+	/** Scripts were removed from the place, now at `stamp`: what undoes each, in the order made. */
+	onPlaceRemoved: (steps: (PlaceStep | null)[], stamp: string) => void;
 }
 
 /** The element the menu drops from: the Export button in the top bar, when it is on screen. */
@@ -94,6 +101,8 @@ export function ExportMenu({
 	config,
 	onConfig,
 	onCompileProject,
+	ask,
+	onPlaceRemoved,
 }: ExportMenuProps) {
 	const kept = config.export ?? {};
 	const [dry, setDry] = useState<Exported | null>(null);
@@ -105,7 +114,9 @@ export function ExportMenu({
 	const [compileFirst, setCompileFirst] = useState(kept.compileFirst ?? true);
 	const [remember, setRemember] = useState(true);
 	const [name, setName] = useState("");
-	const [busy, setBusy] = useState<"compiling" | "exporting" | null>(null);
+	const [busy, setBusy] = useState<"compiling" | "exporting" | "removing" | null>(null);
+	/** What the last "Remove from the place…" did: how many went, or why none could. */
+	const [removal, setRemoval] = useState<{ removed: number } | { problem: string } | null>(null);
 	const nameInput = useRef<HTMLInputElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ top: number; right: number } | null>(null);
@@ -156,6 +167,43 @@ export function ExportMenu({
 			(report.leftInPlace?.length ?? 0) >
 			0 ||
 			!!report.addError);
+
+	const left = report?.left ?? [];
+
+	async function removeLeft() {
+		if (!place?.stamp || left.length === 0 || busy) return;
+		const answer = await ask(removeLeftRequest(place.file, left));
+		nameInput.current?.focus();
+		if (typeof answer !== "string") return;
+		const { chosen, tops } = removeLeftChosen(left, JSON.parse(answer) as FormAnswers);
+		if (chosen.length === 0) return;
+		setBusy("removing");
+		try {
+			const out = await api.placeRemoveLeft(
+				place.stamp,
+				chosen.map(({ file, path, id }) => ({ file, path, ...(id ? { id } : {}) })),
+			);
+			onPlaceRemoved(
+				out.undo.map((change, i) =>
+					change
+						? {
+								kind: "instance",
+								change,
+								label: `Remove ${tops[i]?.path.at(-1) ?? "from the place"}`,
+							}
+						: null,
+				),
+				out.stamp,
+			);
+			setRemoval({ removed: out.removed });
+			// Asked again: the report, and what Export hands over, are of the place as it now is.
+			setDry(await api.exportProject(true));
+		} catch (err) {
+			setRemoval({ problem: errorMessage(err) });
+		} finally {
+			setBusy(null);
+		}
+	}
 
 	async function run() {
 		if (!dry || busy) return;
@@ -344,6 +392,26 @@ export function ExportMenu({
 											</span>
 											{modify && hasProblems && (
 												<span className="export-menu-problem">{problems}</span>
+											)}
+											{modify && left.length > 0 && (
+												<button
+													className="tb"
+													type="button"
+													disabled={busy !== null}
+													title="Pick which of the scripts with no file now to take out of the place"
+													onClick={() => void removeLeft()}
+												>
+													{busy === "removing" ? "Removing…" : "Remove from the place…"}
+												</button>
+											)}
+											{removal && "removed" in removal && (
+												<span className="export-menu-note">
+													Removed {removal.removed} script{s(removal.removed)} from {place.file}.
+													Not saved to it yet.
+												</span>
+											)}
+											{removal && "problem" in removal && (
+												<span className="export-menu-problem">{removal.problem}</span>
 											)}
 										</span>
 									</div>

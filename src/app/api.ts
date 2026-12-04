@@ -4,7 +4,7 @@ import type { DocComment } from "../core/luau/docComment.js";
 import type { TableMember } from "../core/luau/infer.js";
 import type { InstanceOutline } from "../core/luau/instances.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
-import type { PlaceReport } from "../core/rbx/placeExport.js";
+import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
@@ -574,6 +574,17 @@ export const api = {
 			}
 		>("/api/place/instance", { stamp, ...change }).then(noted),
 	/**
+	 * Takes scripts an export reports as left in the place out of it, unsaved
+	 * until `placeSave`. `undo` has what undoes each deletion, in the order made.
+	 */
+	placeRemoveLeft: (stamp: string, scripts: Pick<LeftRow, "file" | "path" | "id">[]) =>
+		post<
+			Extract<PlaceTree, { stamp: string }> & {
+				removed: number;
+				undo: (PlaceInstanceChange | null)[];
+			}
+		>("/api/place/remove-left", { stamp, scripts }).then(noted),
+	/**
 	 * Changes one property of one instance in the place, unsaved until
 	 * `placeSave`. Answers with the place's new stamp and the instance as it
 	 * now is.
@@ -683,6 +694,8 @@ export const api = {
 			binaries?: Record<string, string>;
 			place?: {
 				file: string;
+				/** The place as read, for `placeRemoveLeft`. */
+				stamp?: string;
 				report?: PlaceReport;
 				/** The place's name in `binaries` when it was saved in the other format. */
 				savedAs?: string;

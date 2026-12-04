@@ -12,7 +12,7 @@
 
 import { scriptClassOf } from "../rojoPaths.js";
 import type { NewInstance } from "./adder.js";
-import { isScript, pathOf, type RbxDocument, type RbxInstance, stringProp } from "./dom.js";
+import { isScript, pathOf, type RbxDocument, type RbxInstance, stringProp, walk } from "./dom.js";
 import { legacyBinaryUniqueId } from "./uniqueId.js";
 import type { SourceChange } from "./writer.js";
 
@@ -59,16 +59,69 @@ export interface PlaceUpdate {
 	 * still has. Left in: taking a script out of a place is not done for you.
 	 */
 	leftInPlace?: string[];
+	/**
+	 * Those scripts themselves, where each is the one script its link names and
+	 * nothing in it is written by a file the project still has: what
+	 * "Remove from the place" may take, and only when asked.
+	 */
+	left?: LeftScript[];
+}
+
+/** A script the place still has for a linked file the project no longer does. */
+export interface LeftScript {
+	file: string;
+	inst: RbxInstance;
+}
+
+/** A `LeftScript` as the editor is told it, and as it names one to remove. */
+export interface LeftRow {
+	file: string;
+	/** Names from the service down, the script's own last. */
+	path: string[];
+	/** Its UniqueId, when it has one. */
+	id?: string;
+	className: string;
+	/** Instances inside it, which go when it does. */
+	inside: number;
+	/** The row of the nearest script above it that is also left, when one is. */
+	under?: number;
 }
 
 /** A `PlaceUpdate` as the editor is told it: counts and file names, no instances. */
-export type PlaceReport = Omit<PlaceUpdate, "changes" | "added"> & {
+export type PlaceReport = Omit<PlaceUpdate, "changes" | "added" | "left"> & {
 	scripts: number;
 	/** Folders the additions create. */
 	folders?: number;
+	left?: LeftRow[];
 };
 
 const key = (path: readonly string[]) => path.join("\u0001");
+
+/** `left` as rows, each naming the row it is inside of. */
+export function leftRows(left: readonly LeftScript[]): LeftRow[] {
+	const rowOf = new Map(left.map((one, i) => [one.inst, i]));
+	return left.map(({ file, inst }) => {
+		const id = inst.props.get("UniqueId")?.value;
+		let under: number | undefined;
+		for (let at = inst.parent; at && under === undefined; at = at.parent) under = rowOf.get(at);
+		return {
+			file,
+			path: pathOf(inst),
+			...(typeof id === "string" ? { id } : {}),
+			className: inst.className,
+			inside: [...walk([inst])].length - 1,
+			...(under === undefined ? {} : { under }),
+		};
+	});
+}
+
+/** Whether two rows name the same script: its file, its path and its UniqueId. */
+export function sameLeftRow(
+	row: Pick<LeftRow, "file" | "path" | "id">,
+	other: Pick<LeftRow, "file" | "path" | "id">,
+): boolean {
+	return row.file === other.file && row.id === other.id && key(row.path) === key(other.path);
+}
 
 /**
  * `onMatch` hears each script a file was found for, whether or not its source
@@ -104,6 +157,11 @@ export function planPlaceUpdate(
 		addedFiles: [],
 	};
 	const claimed = new Set<RbxInstance>();
+	/** Every script a file the project has was found for, written or not. */
+	const live = new Set<RbxInstance>();
+	/** Where each of those files puts a script, in the place yet or not. */
+	const livePaths: string[][] = [];
+	const left: LeftScript[] = [];
 	/** Files whose script is not in the place, for adding once every match is known. */
 	const missing: PlaceEntry[] = [];
 
@@ -111,6 +169,14 @@ export function planPlaceUpdate(
 		if (entry.gone) {
 			const still = entry.targets.some((t) => (t.id && byId.has(t.id)) || byPath.has(key(t.path)));
 			if (still) (out.leftInPlace ??= []).push(entry.file);
+			for (const target of entry.targets) {
+				const matches = byPath.get(key(target.path)) ?? [];
+				// By identity, or the one script with that path: never a guess between two.
+				const inst =
+					(target.id ? byId.get(target.id) : undefined) ??
+					(matches.length === 1 ? matches[0] : undefined);
+				if (inst && !left.some((one) => one.inst === inst)) left.push({ file: entry.file, inst });
+			}
 			continue;
 		}
 		const found: RbxInstance[] = [];
@@ -125,6 +191,8 @@ export function planPlaceUpdate(
 			if (matches.length === 1) found.push(matches[0]);
 			else if (matches.length > 1) ambiguous = true;
 		}
+		for (const inst of found) live.add(inst);
+		for (const target of entry.targets) livePaths.push(target.path);
 		if (found.length === 0) {
 			if (ambiguous) out.ambiguous.push(entry.file);
 			// One instance can be made; copies of a merged script are not guessed at.
@@ -151,6 +219,14 @@ export function planPlaceUpdate(
 		}
 		(changed ? out.updated : out.unchanged).push(entry.file);
 	}
+	// A script holding one the project still writes, or the place of one it is
+	// about to add, is not offered: it stays reported.
+	const removable = left.filter(({ inst }) => {
+		if ([...walk([inst])].some((inside) => live.has(inside))) return false;
+		const at = pathOf(inst);
+		return !livePaths.some((p) => p.length >= at.length && at.every((name, i) => p[i] === name));
+	});
+	if (removable.length) out.left = removable;
 	planAdditions(doc, missing, out);
 	return out;
 }

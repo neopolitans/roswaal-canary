@@ -57,6 +57,7 @@ import {
 	type Target,
 } from "../schema.js";
 import { SERVICE_CALL, SERVICE_VALUE, serviceMethod } from "../serviceCalls.js";
+import { docHeadHeight, type MoonwaveHint, moonwaveDoc } from "./docBoxes.js";
 import { layoutImport } from "./layout.js";
 import {
 	applyEdits,
@@ -741,7 +742,9 @@ class Importer {
 					.find((l) => l.from.node === tail.node && l.from.pin === tail.pin);
 				if (made.length > 0) {
 					this.boxes.push({
-						...comment,
+						text: comment.text,
+						...(comment.style ? { style: comment.style } : {}),
+						...(comment.moonwave ? { moonwave: { within: classOfFunction(stat) } } : {}),
 						graph,
 						nodes: made.map((n) => n.id),
 						head: chained?.to.node ?? made[0].id,
@@ -861,6 +864,8 @@ class Importer {
 		graph: string | undefined;
 		nodes: string[];
 		head: string;
+		/** Written as Moonwave, so a Doc comment if it can be one. See `docBoxes.ts`. */
+		moonwave?: MoonwaveHint;
 	}[] = [];
 	readonly commentCount = { kept: 0, moved: 0, dropped: 0 };
 
@@ -887,7 +892,7 @@ class Importer {
 	 */
 	private commentsOf(
 		stat: Stat,
-	): { text: string; style?: CommentStyle; count: number } | undefined {
+	): { text: string; style?: CommentStyle; count: number; moonwave?: true } | undefined {
 		if (this.comments.length === 0) return undefined;
 		const endLine = this.lineOf(Math.max(stat.start, stat.end - 1));
 		// The comments are in file order, so each search starts where the
@@ -938,10 +943,17 @@ class Importer {
 		if (trailing) this.commentCount.moved += 1;
 		const style: CommentStyle | undefined =
 			doc ?? (above.length > 1 || (trailing && above.length > 0) ? "lines" : undefined);
+		// Moonwave's own two forms, and nothing else with them: one `--[=[ ]=]`
+		// block, or a run of `---` lines.
+		const moonwave =
+			!trailing &&
+			parts.length > 0 &&
+			(parts.length === 1 ? doc !== undefined : parts.every((p) => p.style === "doc"));
 		return {
 			text: lines.join("\n"),
 			...(style ? { style } : {}),
 			count: above.length + (trailing ? 1 : 0),
+			...(moonwave ? { moonwave: true as const } : {}),
 		};
 	}
 
@@ -2507,14 +2519,20 @@ function importFrom(file: string, options: ImportOptions): ImportResult {
 	);
 	const rooms = new Map<string, number>();
 	if (importer.boxes.length > 0) {
-		for (const [i, box] of commentBoxes(first, importer.boxes, prefix, new Map()).entries())
+		const drawn = commentBoxes(first, importer.boxes, prefix, new Map(), mode === "verbatim");
+		for (const [i, box] of drawn.entries()) {
+			// A Doc comment's head is its bar and a row for each parameter.
+			const head = box.doc
+				? docHeadHeight(first, registry(), box, BOX_PAD)
+				: titleHeight(box.text, box.w);
 			rooms.set(
 				importer.boxes[i].head,
-				Math.max(rooms.get(importer.boxes[i].head) ?? 0, titleHeight(box.text, box.w) + BOX_GAP),
+				Math.max(rooms.get(importer.boxes[i].head) ?? 0, head + BOX_GAP),
 			);
+		}
 	}
 	const laid = importer.boxes.length > 0 ? layoutImport(built, registry(), rooms, boxed) : first;
-	const boxes = commentBoxes(laid, importer.boxes, prefix, rooms);
+	const boxes = commentBoxes(laid, importer.boxes, prefix, rooms, mode === "verbatim");
 	if (serviceNote) boxes.push(serviceBox(laid, boxes, serviceNote, prefix));
 	const commented = { ...laid, comments: boxes };
 	const lineOf = lineIndex(src);
@@ -2617,6 +2635,8 @@ function commentBoxes(
 	prefix: string,
 	/** The room each row was lowered by, for a box's title; one line where not given. */
 	rooms: ReadonlyMap<string, number>,
+	/** Verbatim: a Moonwave comment is a Doc comment only if it comes back as written. */
+	exact: boolean,
 ): Comment[] {
 	const reg = registry();
 	const byId = new Map<string, GraphNode>();
@@ -2672,19 +2692,27 @@ function commentBoxes(
 			((rooms.get(box.head) ?? 26 + BOX_PAD + BOX_GAP) - BOX_GAP);
 		const right = Math.max(...rects.map((r) => r.x + r.w)) + BOX_PAD;
 		const bottom = Math.max(...rects.map((r) => r.y + r.h)) + BOX_PAD;
-		return [
-			{
-				id: `${prefix}-comment${i + 1}`,
-				x: Math.round(left),
-				y: Math.round(top),
-				w: Math.round(right - left),
-				h: Math.round(bottom - top),
-				text: box.text,
-				...(box.style ? { style: box.style } : {}),
-				...(box.graph ? { graph: box.graph } : {}),
-			},
-		];
+		const plain: Comment = {
+			id: `${prefix}-comment${i + 1}`,
+			x: Math.round(left),
+			y: Math.round(top),
+			w: Math.round(right - left),
+			h: Math.round(bottom - top),
+			text: box.text,
+			...(box.style ? { style: box.style } : {}),
+			...(box.graph ? { graph: box.graph } : {}),
+		};
+		// Moonwave above a declaration: a Doc comment, where it loses nothing.
+		const doc = box.moonwave ? moonwaveDoc(script, reg, plain, box.moonwave, exact) : undefined;
+		return [doc ?? plain];
 	});
+}
+
+/** The class Moonwave files a function under unasked: `Rig` of `function Rig.need()`. */
+function classOfFunction(stat: Stat): string | undefined {
+	if (stat.kind !== "functionStat") return undefined;
+	const depth = stat.path.length + (stat.method ? 1 : 0);
+	return depth === 2 ? stat.path[0].name : undefined;
 }
 
 /** The type Luau gives a literal: `90` and `-1` numbers, `"a"` a string, `true` a boolean. */

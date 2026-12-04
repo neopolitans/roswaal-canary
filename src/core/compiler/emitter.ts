@@ -201,17 +201,17 @@ export class Emitter {
 		// and the answer cannot change while one file is being written. Doc
 		// comments are documentation rather than notes, so they are written
 		// whatever the comments setting says; the rest only when it is on.
-		this.headers = headersByNode(
-			this.options.comments
-				? script
-				: { ...script, comments: script.comments.filter((comment) => comment.doc) },
-			registry,
-		);
+		const written = this.options.comments
+			? script
+			: { ...script, comments: script.comments.filter((comment) => comment.doc) };
+		this.headers = headersByNode(written, registry);
 		this.registry = registry;
 		for (const comment of this.options.inline ? [] : script.comments) {
 			if (!comment.doc) continue;
+			// Against the comments being written: a plain one declaring the class
+			// declares nothing in a file it is left out of.
 			for (const problem of docProblems(
-				script,
+				written,
 				registry,
 				comment,
 				docSubject(script, registry, comment),

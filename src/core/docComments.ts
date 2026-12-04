@@ -362,6 +362,9 @@ export function docProblem(subject: DocSubject): string | undefined {
  * half-filled, which is left out of the file rather than written broken, and
  * said here so it is not lost without a word; and a member filed under a
  * class nothing declares, which Moonwave has nowhere to put.
+ *
+ * `script.comments` are the comments the file will be written with: a plain
+ * one declaring the class counts only if it is among them.
  */
 export function docProblems(
 	script: NodeScript,
@@ -387,11 +390,16 @@ export function docProblems(
 	// Filed under the module's own class: something has to declare it.
 	if (subject.kind === "function" || subject.kind === "interface" || subject.kind === "type") {
 		const within = docWithin(doc, moduleName);
-		const declared = script.comments.some(
-			(other) =>
-				other.doc !== undefined &&
-				other.id !== comment.id &&
-				docSubject(script, registry, other, moduleName).kind === "class",
+		// By a doc comment around Module Exports, or by a plain comment that
+		// says so itself: an imported file's `@class` sits above its table.
+		const declared = script.comments.some((other) =>
+			other.doc !== undefined
+				? other.id !== comment.id &&
+					docSubject(script, registry, other, moduleName).kind === "class"
+				: other.text.split("\n").some((line) => {
+						const said = /^@class\s+(\S+)\s*$/.exec(line.trim());
+						return said !== null && said[1] === within;
+					}),
 		);
 		if (within === moduleName && !declared) {
 			out.push(

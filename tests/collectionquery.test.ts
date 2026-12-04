@@ -15,9 +15,12 @@ import {
 	draggedCollectionHeading,
 	groupMenu,
 	type MenuItem,
+	pickerCollectionItems,
 	searchMenu,
+	selectedCollectionWire,
 	type WireFrom,
 } from "../src/app/menuSearch.js";
+import { pickerHeadings, score as pickerScore } from "../src/app/NodePicker.jsx";
 import { collectionQueryFrom, collectionQueryInto } from "../src/core/collectionLookup.js";
 import { callbackPresets, presetHeading } from "../src/core/collectionPresets.js";
 import {
@@ -733,6 +736,90 @@ describe("the callbacks in the palette", () => {
 		};
 		expect(searchMenu("", sources(open), number)).toEqual([]);
 		expect(collectionItems(registry, "lune")).toEqual([]);
+	});
+
+	it("offers the visual picker the same callbacks, off a collection only", () => {
+		const { from } = dragged("Part.KillBrick");
+		const picked = pickerCollectionItems(registry, "roblox", from);
+		expect(picked).toEqual(collectionItems(registry, "roblox", from));
+		expect(picked[0].category).toBe("Part callbacks");
+		expect(picked.find((item) => item.title === "On Shape Changed")?.deep).toBe(true);
+		// A query that is wired in: what any collection has, as in the menu.
+		const wired = dragged("Part", false).from;
+		expect(pickerCollectionItems(registry, "roblox", wired).map((item) => item.title)).toEqual([
+			"On Added",
+			"On Removed",
+			"On Heartbeat",
+			"On PreRender",
+			"On PreAnimation",
+			"On PreSimulation",
+			"On PostSimulation",
+		]);
+		// No collection in sight, nothing new: the bare canvas, another pin,
+		// a wire picked up off an input, a Lune graph.
+		expect(pickerCollectionItems(registry, "roblox", undefined)).toEqual([]);
+		const number: WireFrom = {
+			ref: { node: "n", pin: "result" },
+			side: "out",
+			pin: { id: "result", name: "", kind: "data", type: "number" },
+		};
+		expect(pickerCollectionItems(registry, "roblox", number)).toEqual([]);
+		expect(pickerCollectionItems(registry, "roblox", { ...from, side: "in" })).toEqual([]);
+		expect(pickerCollectionItems(registry, "lune", from)).toEqual([]);
+	});
+
+	it("reads the picker's collection off the one node selected", () => {
+		const { script, create, from } = dragged("Part.KillBrick");
+		const wire = selectedCollectionWire(script, registry, new Set([create]));
+		expect(wire?.ref).toEqual({ node: create, pin: "result" });
+		expect(wire?.side).toBe("out");
+		expect(wire?.pin.type).toBe("Collection");
+		expect(wire?.collectionQuery).toBe("Part.KillBrick");
+		expect(pickerCollectionItems(registry, "roblox", wire)).toEqual(
+			collectionItems(registry, "roblox", from),
+		);
+		// Its query wired in: still a collection, with no query known.
+		const loose = dragged("Part", false);
+		const unknown = selectedCollectionWire(loose.script, registry, new Set([loose.create]));
+		expect(unknown?.pin.type).toBe("Collection");
+		expect(unknown?.collectionQuery).toBeUndefined();
+		// Nothing selected, a node that gives no Collection, or more than one.
+		const begin = script.nodes.find((n) => n.def === "script.begin")!.id;
+		expect(selectedCollectionWire(script, registry, new Set())).toBeUndefined();
+		expect(selectedCollectionWire(script, registry, new Set([begin]))).toBeUndefined();
+		expect(selectedCollectionWire(script, registry, new Set([create, begin]))).toBeUndefined();
+		expect(selectedCollectionWire(script, registry, new Set(["gone"]))).toBeUndefined();
+	});
+
+	it("leads the picker with the collection's heading, and scores a callback by its title", () => {
+		const order = ["Events", "Flow", "Logic"];
+		expect(pickerHeadings(order, ["Logic", "Part callbacks", "Events"], "Part callbacks")).toEqual([
+			"Part callbacks",
+			"Events",
+			"Logic",
+		]);
+		expect(pickerHeadings(order, ["Logic", "My pack", "Events"])).toEqual([
+			"Events",
+			"Logic",
+			"My pack",
+		]);
+		// A heading nothing is under leads nothing.
+		expect(pickerHeadings(order, ["Flow"], "Part callbacks")).toEqual(["Flow"]);
+
+		const { from } = dragged("Part.KillBrick");
+		const hits = pickerCollectionItems(registry, "roblox", from).map((item) => ({
+			...item,
+			filter: item.runtime,
+			wire: from,
+		}));
+		const best = (query: string) =>
+			hits
+				.map((hit) => ({ hit, score: pickerScore(hit, query) }))
+				.filter((x) => x.score > 0)
+				.sort((a, b) => b.score - a.score || a.hit.title.localeCompare(b.hit.title))[0]?.hit.title;
+		expect(best("on touched")).toBe("On Touched");
+		expect(best("on shape")).toBe("On Shape Changed");
+		expect(best("zzz")).toBeUndefined();
 	});
 
 	it("places a preset wired to the collection, its parameters typed", () => {

@@ -336,7 +336,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Still in the place, with no file now",
-						"The file was removed or renamed. The script stays; delete it in Studio if it should go",
+						"The file was removed or renamed. The script stays until **Remove from the place…** lists it and takes it out",
 					],
 				],
 			},

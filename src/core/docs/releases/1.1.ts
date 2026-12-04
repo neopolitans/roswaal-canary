@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.235",
+		date: "2026-12-04",
+		headline: "Remove scripts with no file from the place, Moonwave imports as Doc comments, and Collection callbacks in the node picker.",
+		added: [
+			"Export's Remove from the place… lists the scripts left in the place whose files were removed or renamed, and takes out the ones left ticked. Undo puts them back.",
+			"Importing Luau turns a Moonwave comment on a function or type into a Doc comment when it writes back the same.",
+			"The node picker lists a Collection's ready-made callbacks, opened with Ctrl off its wire or with its node selected.",
+		],
+		watch: [
+			"An imported module's Moonwave comments that became Doc comments are written even with comment headers off.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.234",
 		date: "2026-12-04",
 		headline: "Sun shadows with crisper edges, 1 to 3 ms faster on an iPad Pro.",

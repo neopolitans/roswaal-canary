@@ -55,7 +55,9 @@ export function readingLuauPage(): DocPage {
 				text:
 					"To write one from a graph, draw a **Doc comment** around a Declare Function, Module " +
 					"Exports or Declare Type. Its tags are in the Inspector, or **Edit as Moonwave text** opens it " +
-					"in the Code panel to type. Parameters, returns and their types come from the function.",
+					"in the Code panel to type. Parameters, returns and their types come from the function. " +
+					"An imported file's Moonwave comment on a function or type becomes a Doc comment " +
+					"when it writes back the same; any other stays a plain comment.",
 			},
 
 			{ t: "h", level: 2, text: "Required modules" },

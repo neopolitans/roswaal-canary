@@ -36,7 +36,13 @@ import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
-import { deprecatedTitle, rowClass } from "./menuSearch.js";
+import {
+	deprecatedTitle,
+	draggedCollectionHeading,
+	pickerCollectionItems,
+	rowClass,
+	type WireFrom,
+} from "./menuSearch.js";
 import { commentRows, type Preset } from "./NodeMenu.jsx";
 import { COMMENT_DEFAULT_COLOR, DOC_COMMENT_COLOR } from "./palette.js";
 import {
@@ -63,9 +69,22 @@ export interface NodePickerProps {
 	 * what is in scope.
 	 */
 	presets?: Preset[];
+	/**
+	 * The Collection the picker was opened on: the wire dropped off one, or the
+	 * Collection of the node selected. Its ready-made callbacks are offered as
+	 * the node menu offers them, and one picked is handed this wire to land.
+	 * Absent, the picker offers none.
+	 */
+	collection?: WireFrom;
 	/** How the picture is drawn: the reader's own geometry and colours. */
 	preview: PreviewOptions;
-	onPick: (def: NodeDef, config?: NodeConfig, member?: { name: string; type?: string }) => void;
+	onPick: (
+		def: NodeDef,
+		config?: NodeConfig,
+		member?: { name: string; type?: string },
+		/** The Collection a ready-made callback is for. See `collection`. */
+		wire?: WireFrom,
+	) => void;
 	/** A comment, as the node menu offers one; not a node, so it has no picture. */
 	onAddComment?: () => void;
 	onAddDocComment?: () => void;
@@ -98,6 +117,26 @@ interface Hit {
 	deprecatedNote?: string;
 	/** What the filter chips narrow on. `graph` for anything the graph declares. */
 	filter: MenuFilter;
+	/** A ready-made Collection Callback: the Collection it is wired to when placed. */
+	wire?: WireFrom;
+}
+
+/**
+ * The headings in the order they are browsed: the library's own order, then
+ * whatever else there is, with the callbacks of the Collection the picker was
+ * opened on ahead of both. They are the answer to where it was opened, as
+ * they are in the node menu.
+ */
+export function pickerHeadings(
+	order: readonly string[],
+	present: readonly string[],
+	lead?: string,
+): string[] {
+	const has = new Set(present);
+	const known = order.filter((c) => has.has(c));
+	const extra = present.filter((c) => !order.includes(c));
+	const first = lead !== undefined && has.has(lead) ? [lead] : [];
+	return [...first, ...[...known, ...extra].filter((c) => !first.includes(c))];
 }
 
 /**
@@ -114,8 +153,9 @@ export function score(hit: Hit, query: string): number {
 	if (at >= 0) return 1000 - at;
 	const title = hit.title.toLowerCase();
 	if (title === query) return 500;
-	// The library node only, as in the node menu.
-	const alias = hit.filter === "graph" ? 0 : aliasScore(def.id, query);
+	// The library node only, as in the node menu: not a ready-made callback,
+	// which is one of many rows on the same definition.
+	const alias = hit.filter === "graph" || hit.wire ? 0 : aliasScore(def.id, query);
 	if (alias === 450) return alias;
 	if (def.operator?.toLowerCase() === query) return 400;
 	if (title.startsWith(query)) return 100;
@@ -132,6 +172,7 @@ export function NodePicker({
 	registry,
 	target,
 	presets = [],
+	collection,
 	preview,
 	onPick,
 	onAddComment,
@@ -192,8 +233,24 @@ export function NodePicker({
 				filter: classify(def),
 			}));
 
-		return [...mine, ...library];
-	}, [registry, target, presets]);
+		// A known Collection's callbacks, after the library so the ones any
+		// collection has follow the node they are instances of.
+		const callbacks: Hit[] = pickerCollectionItems(registry, target, collection).map((item) => ({
+			key: item.key,
+			title: item.title,
+			category: item.category,
+			summary: item.summary,
+			def: item.def,
+			config: item.config,
+			deep: item.deep,
+			deprecated: item.deprecated,
+			deprecatedNote: item.deprecatedNote,
+			filter: item.runtime,
+			wire: collection,
+		}));
+
+		return [...mine, ...library, ...callbacks];
+	}, [registry, target, presets, collection]);
 
 	// What the list is narrowed to. The same preference the menu uses.
 	const [runtime, setRuntime] = useState<MenuFilter | null>(() => readPreferences().nodeFilter);
@@ -241,15 +298,16 @@ export function NodePicker({
 	// top to bottom.
 	const groups = useMemo(() => {
 		if (query.trim() !== "") return [{ label: "", defs: matches }];
-		const order = categories(registry);
 		const byCategory = new Map<string, Hit[]>();
 		for (const hit of matches) {
 			byCategory.set(hit.category, [...(byCategory.get(hit.category) ?? []), hit]);
 		}
-		return [...order, ...[...byCategory.keys()].filter((c) => !order.includes(c))]
-			.filter((c) => byCategory.has(c))
-			.map((label) => ({ label, defs: byCategory.get(label)! }));
-	}, [matches, query, registry]);
+		return pickerHeadings(
+			categories(registry),
+			[...byCategory.keys()],
+			draggedCollectionHeading(collection),
+		).map((label) => ({ label, defs: byCategory.get(label)! }));
+	}, [matches, query, registry, collection]);
 
 	const flat = useMemo(() => groups.flatMap((g) => g.defs), [groups]);
 	const found = commentRows(query);
@@ -326,7 +384,7 @@ export function NodePicker({
 								move(-1);
 							} else if (acceptsSuggestion(e) && chosen) {
 								e.preventDefault();
-								onPick(chosen.def, chosen.config, chosen.member);
+								onPick(chosen.def, chosen.config, chosen.member, chosen.wire);
 							} else if (e.key === "Enter") {
 								e.preventDefault();
 								// Nothing in the library matched "moonwave": the comment it named.
@@ -401,14 +459,14 @@ export function NodePicker({
 											}}
 											onClick={() => {
 												if (pressedWith.current === "mouse")
-													onPick(hit.def, hit.config, hit.member);
+													onPick(hit.def, hit.config, hit.member, hit.wire);
 												else setActive(i);
 											}}
 											// A mouse's first click has already placed, so this
 											// is a finger's: `touch.ts` makes a double tap one.
 											onDoubleClick={() => {
 												if (pressedWith.current !== "mouse")
-													onPick(hit.def, hit.config, hit.member);
+													onPick(hit.def, hit.config, hit.member, hit.wire);
 											}}
 											onDragStart={(e) => {
 												setActive(i);
@@ -498,7 +556,7 @@ export function NodePicker({
 								</div>
 								<button
 									className="tb node-picker-spawn"
-									onClick={() => onPick(chosen.def, chosen.config, chosen.member)}
+									onClick={() => onPick(chosen.def, chosen.config, chosen.member, chosen.wire)}
 								>
 									Spawn node
 								</button>

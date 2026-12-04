@@ -23,6 +23,7 @@ import { offTargetNames, offTargetNodes } from "../core/compiler/validate.js";
 import { readDocText, tidyDoc } from "../core/docComments.js";
 import { buildSearchIndex, buildSite } from "../core/docs/site.js";
 import { errorMessage } from "../core/errorMessage.js";
+import { viewOf } from "../core/functionGraph.js";
 import { diffLines, shownLines } from "../core/lineDiff.js";
 import { instanceSpecifier } from "../core/modules.js";
 import type { InstanceLocation } from "../core/nodemap.js";
@@ -109,7 +110,7 @@ import {
 } from "./MapEditor.jsx";
 import { MenuButton } from "./Menu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
-import type { WireFrom } from "./menuSearch.js";
+import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
 import type { NodeMenuTarget } from "./NodeActionMenu.jsx";
 import type { MenuAnchor } from "./NodeMenu.jsx";
 import { NodePicker } from "./NodePicker.jsx";
@@ -121,6 +122,7 @@ import {
 	PlaceBrowser,
 	PlaceProperties,
 	type PlaceTarget,
+	rememberRemoval,
 	rememberViewerChange,
 	targetAtPath,
 } from "./PlaceBrowser.jsx";
@@ -2208,6 +2210,16 @@ export function App() {
 			mapDoc,
 		});
 
+	// The Collection the visual picker is open on: the wire dropped off one,
+	// or, opened on the canvas, the Collection of the one node selected.
+	const pickerCollection = useMemo(() => {
+		if (!nodePicker || !editor.script) return undefined;
+		return (
+			nodePicker.from ??
+			selectedCollectionWire(viewOf(editor.script, editor.graph), registry, editor.selection)
+		);
+	}, [nodePicker, editor.script, editor.graph, editor.selection, registry]);
+
 	const {
 		createGraphIn,
 		createGraphNear,
@@ -3210,9 +3222,13 @@ export function App() {
 					// Built once above, so the two searches cannot disagree about
 					// what this graph has.
 					presets={presets}
+					// The Collection it was opened on, for its ready-made callbacks.
+					collection={pickerCollection}
 					preview={nodePreview}
-					onPick={(def, config, member) => {
-						spawn(def, nodePicker, config, undefined, member, nodePicker.from);
+					onPick={(def, config, member, wire) => {
+						// A callback picked for the Collection selected lands on it;
+						// nothing else picked does, with no wire dropped.
+						spawn(def, nodePicker, config, undefined, member, nodePicker.from ?? wire);
 						setNodePicker(null);
 					}}
 					onAddComment={() => {
@@ -3245,6 +3261,11 @@ export function App() {
 				<ExportMenu
 					onClose={() => setExportOpen(false)}
 					onError={notify}
+					ask={ask}
+					onPlaceRemoved={(steps, stamp) => {
+						rememberRemoval(steps, stamp);
+						onPlaceWritten(stamp);
+					}}
 					config={project.config}
 					onConfig={setConfig}
 					onCompileProject={compileProject}

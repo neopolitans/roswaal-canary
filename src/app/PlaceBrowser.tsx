@@ -46,6 +46,7 @@ import {
 	type PlaceStep,
 	placeHasKeys,
 	recorded,
+	recordedEach,
 	seen,
 	setHistory,
 	taken,
@@ -137,6 +138,17 @@ function remember(step: PlaceStep | null, stamp: string): void {
 export function rememberViewerChange(step: PlaceStep | null, stamp: string): void {
 	writtenStamps.add(stamp);
 	remember(step, stamp);
+}
+
+/**
+ * Scripts the Export menu took out of the place, leaving it at `stamp`: a step
+ * for each deletion, so Ctrl+Z here puts them back one at a time, and a
+ * version the tree follows as it does a deletion of its own.
+ */
+export function rememberRemoval(steps: readonly (PlaceStep | null)[], stamp: string): void {
+	writtenStamps.add(stamp);
+	treeChanges.add(stamp);
+	setHistory(historyKey(), recordedEach(historyOf(historyKey()), steps, stamp));
 }
 
 /** What a drag out of the tree carries when it can move the instance: its index. */

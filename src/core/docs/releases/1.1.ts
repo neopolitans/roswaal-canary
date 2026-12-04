@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.246",
+		date: "2026-12-04",
+		headline: "A lighter first start after an update, and the start log names slow shaders.",
+		changed: [
+			"The largest shader, a fallback for filling the sky's lighting cells, is built only on a browser that needs it, so the first start after an update has less to build. WebGPU.",
+			"The start log, in the Rendering panel's Inspect tab, lists the shaders that took longest to build.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.245",
 		date: "2026-12-04",
 		headline: "Tablets no longer build every quality level's shaders after an update.",

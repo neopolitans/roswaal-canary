@@ -101,6 +101,7 @@ import {
 } from "./renderFeatures.js";
 import { OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
+import { logStep } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -679,6 +680,10 @@ const LIT_FAR_SKY_ONE = 1 << 23;
 
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;
+
+/** A pipeline this long to build goes in the start log, up to so many: see noteSlowBuild. */
+const SLOW_BUILD_MS = 400;
+const SLOW_BUILDS_LOGGED = 12;
 
 /**
  * An image drawn on its face (vsImage) comes before the face in the depth
@@ -3620,6 +3625,7 @@ export class WebGpuView implements ViewRenderer {
 		if (built === undefined) {
 			this.litBuilt.set(bits, null);
 			const d = this.device;
+			const from = performance.now();
 			const kinds = Object.keys(this.litDescs) as LitKind[];
 			const pending = Promise.all(
 				kinds.map((kind) => {
@@ -3632,6 +3638,7 @@ export class WebGpuView implements ViewRenderer {
 				}),
 			).then(
 				(pipes) => {
+					this.noteSlowBuild(`lit set ${bits}`, from);
 					this.litBuilt.set(
 						bits,
 						Object.fromEntries(kinds.map((k, i) => [k, pipes[i]])) as Record<
@@ -3694,10 +3701,28 @@ export class WebGpuView implements ViewRenderer {
 	 */
 	private pipeline(set: (p: GPURenderPipeline) => void, desc: GPURenderPipelineDescriptor): void {
 		const d = this.device;
+		const from = performance.now();
+		const name = desc.fragment?.entryPoint ?? desc.vertex.entryPoint ?? "?";
 		this.compiling.push(
-			d.createRenderPipelineAsync(desc).then(set, () => set(d.createRenderPipeline(desc))),
+			d
+				.createRenderPipelineAsync(desc)
+				.then(set, () => set(d.createRenderPipeline(desc)))
+				.then(() => this.noteSlowBuild(name, from)),
 		);
 	}
+
+	/**
+	 * A pipeline that took long to build, into the start log: which, and how
+	 * long from being asked for (several build side by side, so a time includes
+	 * waiting its turn). A few only, so the start's own steps still fit.
+	 */
+	private noteSlowBuild(name: string, from: number): void {
+		const ms = performance.now() - from;
+		if (ms < SLOW_BUILD_MS || this.slowBuilds >= SLOW_BUILDS_LOGGED) return;
+		this.slowBuilds++;
+		logStep("Slow pipeline", `${name}, ${Math.round(ms)} ms`);
+	}
+	private slowBuilds = 0;
 
 	/** Waits for the pipelines asked for, telling `progress` the share compiled as each is. */
 	private async compiled(progress?: (shaders: number) => void): Promise<void> {
@@ -3844,12 +3869,8 @@ export class WebGpuView implements ViewRenderer {
 			fragment: { module, entryPoint: "fsCoarse", targets: [{ format: "r8unorm" }] },
 			primitive: { topology: "triangle-list" },
 		});
-		this.pipeline((p) => (this.cellPipe = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-			vertex: { module, entryPoint: "vsCell" },
-			fragment: { module, entryPoint: "fsCell", targets: [{ format: "r8unorm" }] },
-			primitive: { topology: "triangle-list" },
-		});
+		// The one-slice-a-pass fill (fsCell) is built by makeCellSteps, and only
+		// where its two steps are refused.
 		void this.makeCellSteps(module, layout);
 		this.makeSkyMaps(buffers);
 		this.setLights(undefined);
@@ -8690,6 +8711,21 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		d.queue.submit([trial.finish()]);
 		if (await d.popErrorScope()) {
 			own.destroy();
+			// One slice a pass, each cell sampling the maps itself, built here
+			// alone: the module's largest shader, five times the lit one, and it
+			// was compiled at every start on every device though drawn only
+			// where the two steps are refused (shader review, 4 Dec 2026).
+			try {
+				this.cellPipe = await d.createRenderPipelineAsync({
+					layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+					vertex: { module, entryPoint: "vsCell" },
+					fragment: { module, entryPoint: "fsCell", targets: [{ format: "r8unorm" }] },
+					primitive: { topology: "triangle-list" },
+				});
+				this.onRedraw?.();
+			} catch (err) {
+				this.noteGpuError(`The lighting cells' fill did not build: ${String(err)}`);
+			}
 			return;
 		}
 		const targets = Array.from({ length: 8 }, () => ({ format: "r8unorm" as GPUTextureFormat }));

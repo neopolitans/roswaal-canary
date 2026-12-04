@@ -984,6 +984,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const lit = await frame("lit");
 		const glow = await frame("glow");
 		expect(view.gpuErrors()).toEqual([]);
+		// Every frame laid its glow, counted for the Profiler's Live view.
+		const counts = view.stats().glowFrames;
+		expect(counts?.none).toBe(0);
+		expect((counts?.moving ?? 0) + (counts?.laidAfter ?? 0)).toBeGreaterThan(0);
 		view.destroy();
 		// The glow there, the sky and the rest gone: far less light than the picture, a black corner.
 		expect(glow.lit).toBeGreaterThan(0);

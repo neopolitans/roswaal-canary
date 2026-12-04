@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.20",
+	version: "0.113.21",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.21",
+			roswaal: "1.1.0-canary.242",
+			date: "2026-12-04",
+			text: "RenderStats.glowFrames, shown in the Profiler's Live view: frames since the view was made, while the place glows and the glow is on, by how each laid its glow (moving, in the place's pass; laid after the frame; none, with the last reason), and moving frames that drew no source. WebGPU.",
+		},
 		{
 			version: "0.113.20",
 			roswaal: "1.1.0-canary.241",

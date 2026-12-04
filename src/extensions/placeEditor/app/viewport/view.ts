@@ -2631,6 +2631,22 @@ export interface RenderStats {
 	gpu: { shadows: number; scene: number; post: number } | null;
 	/** GPU memory the view holds, estimated from what it made: see gpuMemory.ts. */
 	memory?: MemoryUse;
+	/**
+	 * Frames drawn since the view was made while the place has Neon or
+	 * CrackedLava glowing and the glow is on, by how each laid its glow:
+	 * added in the place's pass while moving, laid after the frame, or none
+	 * (with why, the last time); and moving frames that drew no source.
+	 */
+	glowFrames?: GlowFrames;
+}
+
+/** See RenderStats.glowFrames. */
+export interface GlowFrames {
+	moving: number;
+	laidAfter: number;
+	none: number;
+	noSource: number;
+	why: string;
 }
 
 /**

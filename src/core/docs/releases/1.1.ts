@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.242",
+		date: "2026-12-04",
+		headline: "The Profiler's Live view counts how frames lay Neon's glow.",
+		added: [
+			"The Profiler's Live view counts frames by how they laid Neon's glow, and any that drew none with the reason. For finding a flicker. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.241",
 		date: "2026-12-04",
 		headline: "A Glow source view, and Decals and Textures off leaves the glow alone too.",

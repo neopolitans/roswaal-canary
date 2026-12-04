@@ -128,6 +128,7 @@ import {
 	GLOW_NARROW,
 	GLOW_THIN,
 	GLOW_WIDE,
+	type GlowFrames,
 	type GlowShape,
 	GRID_HIDDEN_AT,
 	GridFillPlan,
@@ -3177,8 +3178,12 @@ export class WebGpuView implements ViewRenderer {
 			cpuSteps: { ...this.cpuSteps },
 			gpu: this.gpuTimes,
 			memory: this.memory.use(canvasBytes(this.canvas?.width ?? 0, this.canvas?.height ?? 0)),
+			glowFrames: { ...this.glowFrames },
 		};
 	}
+
+	/** See RenderStats.glowFrames. */
+	private glowFrames: GlowFrames = { moving: 0, laidAfter: 0, none: 0, noSource: 0, why: "" };
 
 	/** What the view has made on the GPU: see gpuMemory.ts. */
 	private readonly memory = new GpuMemory();
@@ -5885,6 +5890,23 @@ fn at(c: vec2i) -> u32 {
 			!held &&
 			!glowFirst &&
 			(fastMove || images || (show.seeThrough && this.glass.length > 0));
+		// Counted for the Profiler's Live view: how this frame lays its glow.
+		if (this.glowing && show.glow) {
+			const counts = this.glowFrames;
+			if (!glowing) {
+				counts.none++;
+				counts.why = !sourced
+					? "nothing glowing within reach"
+					: !this.glow
+						? "no glow targets"
+						: this.probe
+							? "a profile's probe"
+							: "a view other than the final output";
+			} else if (fastMove) {
+				counts.moving++;
+				if (!glowFirst && !glowSplit) counts.noSource++;
+			} else counts.laidAfter++;
+		}
 		// The place held as the last still frame left it, before its beams and
 		// particles: a frame drawn for them alone (still), from the same view
 		// and depth path, with nothing since that changes the place (no setter,

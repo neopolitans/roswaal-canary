@@ -2035,6 +2035,19 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 							string,
 							string,
 						][]),
+						// How the frames so far laid their glow: for finding a flicker.
+						...((stats.glowFrames
+							? [
+									[
+										"Glow, frames",
+										`${stats.glowFrames.moving.toLocaleString()} moving · ${stats.glowFrames.laidAfter.toLocaleString()} laid after · ${stats.glowFrames.none.toLocaleString()} none`,
+									],
+									...(stats.glowFrames.noSource > 0
+										? [["Glow, no source", stats.glowFrames.noSource.toLocaleString()]]
+										: []),
+									...(stats.glowFrames.why ? [["Glow, last none", stats.glowFrames.why]] : []),
+								]
+							: []) as [string, string][]),
 					]}
 				/>
 			) : (

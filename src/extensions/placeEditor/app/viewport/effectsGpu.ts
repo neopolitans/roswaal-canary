@@ -253,6 +253,8 @@ export const HALF_LAYER: GPUTextureFormat = "rgba16float";
 
 export class GpuEffects {
 	private sim = new EffectsSim(undefined);
+	/** The quality level's render distance: beams and particles past it are left out. */
+	reach: number | null = null;
 	private drawn!: GPURenderPipeline;
 	/** Particles: an instance each, the quad built by vsParticle. */
 	private particlePipe!: GPURenderPipeline;
@@ -471,7 +473,7 @@ export class GpuEffects {
 		const aspect = width / height;
 		this.uploadMs = 0;
 		const frame = this.sim.frame(
-			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV },
+			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
 			now,
 			show,
 			ready,

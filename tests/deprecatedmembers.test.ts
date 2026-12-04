@@ -42,6 +42,7 @@ import {
 	deprecationMessage,
 	ENGINE,
 	type EngineCatalogue,
+	valueProperties,
 	withLegacyMembers,
 } from "../src/core/robloxEngine.js";
 import generated from "../src/core/robloxEngine.json" with { type: "json" };
@@ -450,6 +451,33 @@ describe("the legacy members", () => {
 			]),
 		);
 		expect(new Set(names).size).toBe(names.length);
+	});
+
+	it("cover the datatypes' lowercase spellings, a property typed as what replaced it", () => {
+		const names = LEGACY_MEMBERS.map((m) => `${m.owner}.${m.name}`);
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"Vector3.magnitude",
+				"Vector3.unit",
+				"CFrame.p",
+				"CFrame.lookVector",
+				"CFrame.inverse",
+			]),
+		);
+		const props = (owner: string) =>
+			listed(ENGINE, owner, "property") as unknown as {
+				name: string;
+				type: string;
+				deprecated?: boolean;
+			}[];
+		const old = props("CFrame").find((m) => m.name === "p");
+		expect(old).toMatchObject({
+			deprecated: true,
+			type: props("CFrame").find((m) => m.name === "Position")?.type,
+		});
+		expect(props("Vector3").find((m) => m.name === "magnitude")?.type).toBe("number");
+		// Read off a value, as `cf.p` is.
+		expect(valueProperties("CFrame").find((m) => m.name === "p")?.deprecated).toBe(true);
 	});
 
 	it("are none of them in the built catalogue, and each replaces one that is", () => {

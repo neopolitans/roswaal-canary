@@ -173,6 +173,15 @@ describe("a beam's curve", () => {
 		const away = { eye: [5, 5, 20], at: [5, 5, 40], aspect: 1, fov: 1.2 };
 		expect(sim.frame(away, 0, { beams: true, particles: true }, () => false).quads).toBe(0);
 	});
+	// Beams showed past Level 12's render distance with their parts gone (4 Dec 2026).
+	it("is left out past the quality level's render distance", () => {
+		const sim = new EffectsSim({ beams: [beam(0, 0)], emitters: [] });
+		const show = { beams: true, particles: true };
+		const view = { eye: [5, 5, 20], at: [5, 0, 0], aspect: 1, fov: 1.2 };
+		expect(sim.frame({ ...view, reach: 500 }, 0, show, () => false).quads).toBeGreaterThan(0);
+		expect(sim.frame({ ...view, reach: 5 }, 0, show, () => false).quads).toBe(0);
+		expect(sim.frame({ ...view, reach: null }, 0, show, () => false).quads).toBeGreaterThan(0);
+	});
 });
 
 function emitter(over: Partial<SceneEmitter> = {}): SceneEmitter {

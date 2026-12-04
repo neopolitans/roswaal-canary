@@ -2206,9 +2206,13 @@ export function imageOrder(
 	eye: readonly number[],
 	ready: (asset: string) => boolean,
 	planes: Float32Array | null = null,
+	distance: number | null = null,
 ): number[] {
 	const out: number[] = [];
-	imageOrderInto(out, new Float64Array(quads.length), quads, layer, eye, ready, planes);
+	imageOrderInto(out, new Float64Array(quads.length), quads, layer, eye, ready, planes, {
+		from: eye,
+		distance,
+	});
 	return out;
 }
 
@@ -2226,6 +2230,7 @@ export function imageOrderInto(
 	eye: readonly number[],
 	ready: (asset: string) => boolean,
 	planes: Float32Array | null = null,
+	reach: { from: readonly number[]; distance: number | null } | null = null,
 ): void {
 	out.length = 0;
 	for (let i = 0; i < quads.length; i++) {
@@ -2233,6 +2238,12 @@ export function imageOrderInto(
 		if ((layer !== null && quad.layer !== layer) || !ready(quad.asset)) continue;
 		if (planes && !sphereInView(planes, quad.centre, quad.radius ?? 0)) continue;
 		const c = quad.centre;
+		// Past the quality level's render distance, as its part is (boxBeyond).
+		if (reach && reach.distance !== null) {
+			const f = reach.from;
+			if (Math.hypot(c[0] - f[0], c[1] - f[1], c[2] - f[2]) - (quad.radius ?? 0) > reach.distance)
+				continue;
+		}
 		far[i] = (c[0] - eye[0]) ** 2 + (c[1] - eye[1]) ** 2 + (c[2] - eye[2]) ** 2;
 		out.push(i);
 	}

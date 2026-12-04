@@ -655,6 +655,16 @@ const LIT_SOFT_LEAK = 1 << 25;
  */
 const LIT_SUN_SIMPLE = 1 << 24;
 
+/**
+ * Far sky light in one lookup (a test switch): past the lighting cells, the
+ * sky's maps read straight up only, a tap a set, not in four to eight
+ * directions. Out by the outer cannons nearly every pixel is past the cells,
+ * and Ambient lighting cost 11 to 15 ms of an A12X's GPU there against a
+ * few inside (4 Dec 2026's profiles). In the lit pipelines built for it
+ * alone, so the cells' own filling (every switch's pipeline) keeps its taps.
+ */
+const LIT_FAR_SKY_ONE = 1 << 23;
+
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
 /** Where the material table starts in the frame's uniforms, in bytes: after `U`'s two matrices and fifteen vec4s. */
@@ -1614,24 +1624,28 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 	let farOn = edge >= 0.75 && past < 1.0;
 	var near = 0.0;
 	var seen = 0.0;
+	// Far sky light in one lookup: each set's straight-up map alone, a tap.
+	let one = farSkyOne();
 	for (var j = 0; j < 16; j++) {
 		let isNear = j < 8;
 		if ((isNear && !nearOn) || (!isNear && !farOn)) { continue; }
+		if (one && (j & 7) != 0) { continue; }
 		if (cheap && (j & 1) == 1) { continue; }
 		let kk = select(j - 8, ${SKY_NEAR_LAYER} + j, isNear);
 		let pp = select(q, qn, isNear);
 		let info = select(skyU.info, skyU.near, isNear);
 		var s: f32;
-		if (cheap) { s = skySeesOne(kk, pp, info); } else { s = skySeesIn(kk, pp, info); }
+		if (cheap || one) { s = skySeesOne(kk, pp, info); } else { s = skySeesIn(kk, pp, info); }
 		if (isNear) { near = near + s; } else { seen = seen + s; }
 	}
-	let ways = select(8.0, 4.0, cheap);
+	let ways = select(select(8.0, 4.0, cheap), 1.0, one);
 	near = near / ways;
 	seen = seen / ways;
 	if (past > 0.0) {
 		let qw = p + n * skyU.wholeInfo.x * 1.5;
 		var whole = 0.0;
 		for (var j = 0; j < ${SKY_VIEWS}; j++) {
+			if (one && j != 0) { continue; }
 			if (cheap && (j & 1) == 1) { continue; }
 			whole = whole + skyWholeSees(j, qw);
 		}
@@ -1662,6 +1676,11 @@ fn softCascade() -> bool {
 // switch, whose FEATURES has every bit.
 fn sunSimple() -> bool {
 	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SIMPLE}u) != 0u;
+}
+// Far sky light in one lookup (LIT_FAR_SKY_ONE): as sunSimple, never in the
+// pipelines for every switch, which fill the lighting cells.
+fn farSkyOne() -> bool {
+	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_FAR_SKY_ONE}u) != 0u;
 }
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT);
@@ -3525,6 +3544,7 @@ export class WebGpuView implements ViewRenderer {
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
+		if (passesOf(features).farSkyOne) bits |= LIT_FAR_SKY_ONE;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -6207,6 +6227,8 @@ fn at(c: vec2i) -> u32 {
 		const show = passesOf(this.render.features);
 		const on = { beams: show.beams, particles: show.particles };
 		const simulating = performance.now();
+		// Beams and particles past the render distance are not drawn, as parts are not.
+		fx.reach = this.quality.distance;
 		fx.draw(
 			pass,
 			camera,
@@ -6908,6 +6930,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			eye,
 			this.imageReady,
 			this.viewPlanes(),
+			{ from: eye, distance: this.quality.distance },
 		);
 		if (order.length === 0) return;
 		pass.setVertexBuffer(0, this.imageVertices);
@@ -7005,6 +7028,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			ORIGIN,
 			this.imageReady,
 			this.viewPlanes(),
+			this.cullView ? { from: this.cullView.eye, distance: this.quality.distance } : null,
 		);
 		if (order.length === 0) return;
 		order.sort((a, b) => a - b);

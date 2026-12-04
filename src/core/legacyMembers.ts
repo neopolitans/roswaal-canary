@@ -1,6 +1,7 @@
 /**
  * Old spellings the engine still runs and its documentation no longer lists:
- * `signal:connect(...)`, `connection:disconnect()`. Code written years ago is
+ * `signal:connect(...)`, `connection:disconnect()`, `cframe.p`,
+ * `vector.magnitude`, `cframe:inverse()`. Code written years ago is
  * full of them, so the editor has to know them: to offer them struck through,
  * to type what they give back, and to warn on a node that uses one.
  *
@@ -35,6 +36,42 @@ export const LEGACY_MEMBERS: readonly LegacyMember[] = [
 	{ owner: "RBXScriptSignal", kind: "method", name: "connect", replacement: "Connect" },
 	{ owner: "RBXScriptSignal", kind: "method", name: "wait", replacement: "Wait" },
 	{ owner: "RBXScriptConnection", kind: "method", name: "disconnect", replacement: "Disconnect" },
+	// The datatypes' lowercase spellings, from before their members were capitalised.
+	{ owner: "Vector3", kind: "property", name: "magnitude", replacement: "Magnitude" },
+	{ owner: "Vector3", kind: "property", name: "unit", replacement: "Unit" },
+	{ owner: "Vector3", kind: "method", name: "lerp", replacement: "Lerp" },
+	{ owner: "Vector2", kind: "property", name: "magnitude", replacement: "Magnitude" },
+	{ owner: "Vector2", kind: "property", name: "unit", replacement: "Unit" },
+	{ owner: "Vector2", kind: "method", name: "lerp", replacement: "Lerp" },
+	{ owner: "CFrame", kind: "property", name: "p", replacement: "Position" },
+	{ owner: "CFrame", kind: "property", name: "lookVector", replacement: "LookVector" },
+	{ owner: "CFrame", kind: "property", name: "rightVector", replacement: "RightVector" },
+	{ owner: "CFrame", kind: "property", name: "upVector", replacement: "UpVector" },
+	{ owner: "CFrame", kind: "method", name: "inverse", replacement: "Inverse" },
+	{ owner: "CFrame", kind: "method", name: "lerp", replacement: "Lerp" },
+	{ owner: "CFrame", kind: "method", name: "toWorldSpace", replacement: "ToWorldSpace" },
+	{ owner: "CFrame", kind: "method", name: "toObjectSpace", replacement: "ToObjectSpace" },
+	{ owner: "CFrame", kind: "method", name: "pointToWorldSpace", replacement: "PointToWorldSpace" },
+	{
+		owner: "CFrame",
+		kind: "method",
+		name: "pointToObjectSpace",
+		replacement: "PointToObjectSpace",
+	},
+	{
+		owner: "CFrame",
+		kind: "method",
+		name: "vectorToWorldSpace",
+		replacement: "VectorToWorldSpace",
+	},
+	{
+		owner: "CFrame",
+		kind: "method",
+		name: "vectorToObjectSpace",
+		replacement: "VectorToObjectSpace",
+	},
+	{ owner: "CFrame", kind: "method", name: "toEulerAnglesXYZ", replacement: "ToEulerAnglesXYZ" },
+	{ owner: "Color3", kind: "method", name: "lerp", replacement: "Lerp" },
 ];
 
 /** What a legacy member says of itself where the catalogue has a summary. */

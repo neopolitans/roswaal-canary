@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.237",
+		date: "2026-12-04",
+		headline: "Textures, beams and particles stop at the render distance, and the old datatype spellings are deprecated.",
+		added: [
+			"The old lowercase datatype spellings, such as magnitude, unit, p, lookVector and inverse, struck through like other deprecated members.",
+			"Far sky light in one lookup (test), in the Rendering panel's Ambient lighting group and off at every level: past the lighting cells, the sky's shadow is looked up once. For an A/B. WebGPU.",
+		],
+		fixed: [
+			"Decals, Textures, beams and particles past a quality level's render distance are no longer drawn, as parts past it are not.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.236",
 		date: "2026-12-04",
 		headline: "Type new, create or make to build an instance, datatype or enum, and deprecated members are tagged.",

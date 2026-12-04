@@ -319,6 +319,8 @@ export interface EffectView {
 	aspect: number;
 	/** The vertical field of view, in radians. */
 	fov: number;
+	/** The quality level's render distance: nothing past it is drawn. Null, none. */
+	reach?: number | null;
 }
 
 /** The Rendering panel's switches for them. */
@@ -591,6 +593,7 @@ export class EffectsSim {
 		const seen = (centre: number[], radius: number) => {
 			const d = [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]];
 			const dist = Math.hypot(d[0], d[1], d[2]);
+			if (view.reach != null && dist - radius > view.reach) return false;
 			if (dist <= radius) return true;
 			const along = (d[0] * forward[0] + d[1] * forward[1] + d[2] * forward[2]) / dist;
 			return Math.acos(Math.max(-1, Math.min(1, along))) < diagonal + Math.asin(radius / dist);

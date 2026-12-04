@@ -38,6 +38,7 @@ export interface RenderFeatures {
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
 	sunLookupTest: boolean;
+	farSkyOneTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -206,6 +207,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				3,
 				"Sharper sky shadows within 384 studs of the camera.",
 				"skyShadows",
+			),
+			f(
+				"farSkyOneTest",
+				"Far sky light in one lookup (test)",
+				0,
+				"A measurement, for an A/B: past the lighting cells, each pixel looks the sky's shadow up once, straight up, rather than in four to eight directions. Off at every level. WebGPU.",
+				"skyShadows",
+				false,
+				true,
 			),
 			f(
 				"thinParts",
@@ -694,6 +704,8 @@ export interface RenderPasses {
 	sunThroughThin: boolean;
 	/** Fewer taps in the sun's shadow: see LIT_SUN_SIMPLE. */
 	simpleSun: boolean;
+	/** One sky lookup past the lighting cells: see LIT_FAR_SKY_ONE. */
+	farSkyOne: boolean;
 	/** Parts out of view, and hidden behind solid parts, left out of the camera's passes. */
 	frustum: boolean;
 	occlusion: boolean;
@@ -714,6 +726,7 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		skyThroughWalls: on("skyThroughWalls"),
 		sunThroughThin: on("sunThroughThin"),
 		simpleSun: on("simpleSunShadows"),
+		farSkyOne: on("farSkyOneTest"),
 		frustum: on("frustumCulling"),
 		occlusion: on("occlusionCulling"),
 	};

@@ -2627,6 +2627,8 @@ export class WebGl2View implements ViewRenderer {
 		if (!fx) return;
 		const show = passesOf(this.render.features);
 		const on = { beams: show.beams, particles: show.particles };
+		// Beams and particles past the render distance are not drawn, as parts are not.
+		fx.reach = this.quality.distance;
 		fx.draw(
 			camera,
 			this.width,
@@ -6795,8 +6797,14 @@ void main() {
 	private drawImages(camera: Camera, layer: ImageLayer, added = false): boolean {
 		const gl = this.gl;
 		if (!this.imageVao) return false;
-		const order = imageOrder(this.imageList, layer, camera.eye, (asset) =>
-			this.imageTextures.has(asset),
+		// Past the render distance, as the parts are.
+		const order = imageOrder(
+			this.imageList,
+			layer,
+			camera.eye,
+			(asset) => this.imageTextures.has(asset),
+			null,
+			this.quality.distance,
 		);
 		if (order.length === 0) return false;
 		this.use(this.imageProgram, camera, false);

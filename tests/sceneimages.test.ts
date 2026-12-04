@@ -179,6 +179,20 @@ describe("the images' triangles", () => {
 		expect(imageOrder(quads, "seeThrough", [0, 0, 0], () => true)).toEqual([4]);
 	});
 
+	// A Texture showed past Level 12's render distance with its part gone (4 Dec 2026).
+	it("are left out past the quality level's render distance, as their parts are", async () => {
+		const { imageOrder } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const at = (z: number, radius = 0) => ({
+			asset: "a",
+			layer: "solid" as const,
+			centre: [0, 0, z],
+			radius,
+		});
+		const quads = [at(100), at(600), at(520, 30), at(900)];
+		expect(imageOrder(quads, "solid", [0, 0, 0], () => true, null, 500)).toEqual([2, 0]);
+		expect(imageOrder(quads, "solid", [0, 0, 0], () => true, null, null)).toEqual([3, 1, 2, 0]);
+	});
+
 	/** Images drawn every frame, seen or not, cost the A12X's page time (2 Dec 2026). */
 	it("leave out what is wholly outside the view, and keep what reaches into it", async () => {
 		const { imageOrder, imageQuads } = await import(

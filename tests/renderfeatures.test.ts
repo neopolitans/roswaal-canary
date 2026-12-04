@@ -71,6 +71,7 @@ describe("the Rendering panel's switches", () => {
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
 			"sunThroughThin",
 			"sunLookupTest",
+			"farSkyOneTest",
 			"skyThroughWalls",
 			"occlusionCulling",
 		]);
@@ -154,6 +155,7 @@ describe("the Rendering panel's switches", () => {
 			skyThroughWalls: false,
 			sunThroughThin: false,
 			simpleSun: true,
+			farSkyOne: false,
 			frustum: true,
 			occlusion: false,
 		});

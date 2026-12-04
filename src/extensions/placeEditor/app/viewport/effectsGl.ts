@@ -235,6 +235,8 @@ export interface GlEffectsHost {
 
 export class GlEffects {
 	private sim = new EffectsSim(undefined);
+	/** The quality level's render distance: beams and particles past it are left out. */
+	reach: number | null = null;
 	private program: WebGLProgram;
 	private block: WebGLUniformLocation | null;
 	private logFar: WebGLUniformLocation | null;
@@ -390,7 +392,7 @@ export class GlEffects {
 		const ready = (asset: string) => this.host.imageTexture(asset) !== undefined;
 		const aspect = width / height;
 		const frame = this.sim.frame(
-			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV },
+			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
 			now,
 			show,
 			ready,

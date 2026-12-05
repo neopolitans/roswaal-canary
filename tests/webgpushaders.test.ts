@@ -1742,6 +1742,42 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
+	 * The Sky light path view tints the picture by how each pixel's sky share
+	 * was found (skyPath, SKY_PATH_TINTS): drawn without a GPU error, and not
+	 * the plain picture.
+	 */
+	it("tints the picture by the way each pixel's sky share was found", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const shot = async (mode: RenderMode) => {
+			const view = new WebGpuView("off");
+			const stand = standInCanvas();
+			await view.init(stand.canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, mode, features });
+			view.setLighting(litFor(lighting, features));
+			await view.pipelinesReady();
+			for (let i = 0; i < 8; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			const c = stand.current()!;
+			const figures = await frameFigures(c.device, c.texture);
+			const errors = view.gpuErrors();
+			view.destroy();
+			return { figures, errors };
+		};
+		const plain = await shot("lit");
+		const path = await shot("skyPath");
+		expect(path.errors).toEqual([]);
+		expect(Math.abs(path.figures.mean - plain.figures.mean)).toBeGreaterThan(1);
+	}, 180_000);
+
+	/**
 	 * The Rendering panel's views build their own pipelines the first time
 	 * they are drawn, not at every start (deferPipeline, 4 Dec 2026): each
 	 * builds, and draws without an error.

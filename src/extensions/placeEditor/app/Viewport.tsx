@@ -874,13 +874,14 @@ const SHOW_WORDS = {
 	help: "The finished picture, or a view to look into it.",
 	detail:
 		"For your place: the wireframe, overdraw, triangle density and the heatmaps, the place as " +
-		"the switches leave it. Roswaal's renderer: the sun's shadow maps, and one feature of the " +
+		"the switches leave it. Roswaal's renderer: the sun's shadow maps, how each pixel's sky " +
+		"light was found, and one feature of the " +
 		"picture alone. Final output goes back to the picture.",
 };
 
 /** Show's views for your place, and the renderer's own: see Inspect's tabs too. */
 const PLACE_MODES: readonly RenderMode[] = ["wireframe", "overdraw", "density", "cost", "lights"];
-const RENDERER_MODES: readonly RenderMode[] = ["sunMaps"];
+const RENDERER_MODES: readonly RenderMode[] = ["sunMaps", "skyPath"];
 const MODE_LABEL = new Map(RENDER_MODES);
 
 /**

@@ -2726,6 +2726,7 @@ export type RenderMode =
 	| "overdraw"
 	| "density"
 	| "sunMaps"
+	| "skyPath"
 	| "glow";
 
 export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
@@ -2736,7 +2737,22 @@ export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
 	["overdraw", "Overdraw"],
 	["density", "Triangle density"],
 	["sunMaps", "Shadow maps"],
+	["skyPath", "Sky light path"],
 	["glow", "Glow source"],
+];
+
+/**
+ * The Sky light path view's tints, in the order skyVisibility sets them (see
+ * webgpu.ts's skyPath): past the reach, the lighting cells, the coarse cells,
+ * the maps' loop, and a blend of cells and maps. Made to find which pixels pay
+ * for the maps: in a tall room, ceilings past the cells' ±64 studs did.
+ */
+export const SKY_PATH_TINTS: readonly (readonly [[number, number, number], string])[] = [
+	[[0.25, 0.45, 1.0], "Open sky past the reach: no lookup"],
+	[[0.2, 0.85, 0.3], "Lighting cells: one lookup"],
+	[[0.95, 0.85, 0.2], "Coarse cells: one lookup"],
+	[[1.0, 0.15, 0.15], "Sky maps: a lookup for each map"],
+	[[1.0, 0.55, 0.1], "Cells blending into the maps"],
 ];
 
 /** Each view's number in the shaders. 1 to 3 were lighting modes, now switches. */
@@ -2748,6 +2764,8 @@ export const RENDER_MODE_CODE: Record<RenderMode, number> = {
 	overdraw: 7,
 	density: 8,
 	sunMaps: 9,
+	// The picture as ever, tinted by the way each pixel's sky share was found.
+	skyPath: 0,
 	// The place drawn as ever; the composite shows its glow alone (sharesComposite 5).
 	glow: 0,
 };
@@ -2889,9 +2907,14 @@ export function overdrawShare(n: number): number {
  * heatmaps' path, the sun's maps the picture's.
  */
 export function renderDebug(render: RenderSettings): [number, number, number, number] {
-	const view: Partial<Record<RenderMode, number>> = { overdraw: 1, density: 2, sunMaps: 3 };
+	const view: Partial<Record<RenderMode, number>> = {
+		overdraw: 1,
+		density: 2,
+		sunMaps: 3,
+		skyPath: 4,
+	};
 	const w = view[render.mode] ?? 0;
-	const x = w === 3 ? 0 : w > 0 ? RENDER_MODE_CODE.cost : RENDER_MODE_CODE[render.mode];
+	const x = w >= 3 ? 0 : w > 0 ? RENDER_MODE_CODE.cost : RENDER_MODE_CODE[render.mode];
 	return [x, featureBits(render.features), render.heat === "linear" ? 1 : 0, w];
 }
 
@@ -2988,6 +3011,12 @@ export function renderLegend(mode: RenderMode): RenderLegend | null {
 			stops: rampStops(DENSITY_LEAST),
 			ticks,
 			caption: "Triangles a square stud of each part's box",
+		};
+	}
+	if (mode === "skyPath") {
+		return {
+			kind: "key",
+			items: SKY_PATH_TINTS.map(([colour, label]) => ({ colour: cssColour(colour), label })),
 		};
 	}
 	if (mode === "sunMaps") {

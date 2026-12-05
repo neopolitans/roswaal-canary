@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.118.1",
+	version: "0.119.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.119.0",
+			roswaal: "1.1.0-canary.267",
+			date: "2026-12-07",
+			text: "Sky light path view (Show, Roswaal's renderer; debug.w 4): skyVisibility notes the way it went in a private skyPath (open past the reach, lighting cells, coarse cells, maps, cells blending into maps) and fs tints the picture by it (SKY_PATH_TINTS). WebGPU only.",
+		},
 		{
 			version: "0.118.1",
 			roswaal: "1.1.0-canary.266",

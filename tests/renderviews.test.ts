@@ -46,12 +46,15 @@ describe("the Rendering panel's views", () => {
 		expect(labels.density).toBe("Triangle density");
 		expect(labels.sunMaps).toBe("Shadow maps");
 		// Glow source draws the place as the final output does: the composite shows its glow alone.
-		const codes = RENDER_MODES.filter(([mode]) => mode !== "glow").map(
+		// Sky light path too: the picture as ever, tinted in the shader by view 4.
+		const codes = RENDER_MODES.filter(([mode]) => mode !== "glow" && mode !== "skyPath").map(
 			([mode]) => RENDER_MODE_CODE[mode],
 		);
 		expect(new Set(codes).size).toBe(codes.length);
 		expect(RENDER_MODE_CODE.glow).toBe(RENDER_MODE_CODE.lit);
 		expect(labels.glow).toBe("Glow source");
+		expect(RENDER_MODE_CODE.skyPath).toBe(RENDER_MODE_CODE.lit);
+		expect(labels.skyPath).toBe("Sky light path");
 	});
 
 	it("reach the shaders as the heatmaps' path or the picture's, the switches' bits in y and the view in w", () => {
@@ -61,6 +64,7 @@ describe("the Rendering panel's views", () => {
 		expect(renderDebug(settings("overdraw"))).toEqual([RENDER_MODE_CODE.cost, all, 1, 1]);
 		expect(renderDebug(settings("density"))).toEqual([RENDER_MODE_CODE.cost, all, 1, 2]);
 		expect(renderDebug(settings("sunMaps"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 3]);
+		expect(renderDebug(settings("skyPath"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 4]);
 		const plain = { ...DEFAULT_RENDER, heat: "cells" as const, features: upToStep(0) };
 		expect(renderDebug({ ...plain, mode: "cost" })).toEqual([
 			RENDER_MODE_CODE.cost,
@@ -77,7 +81,9 @@ describe("the Rendering panel's views", () => {
 			"overdraw",
 			"density",
 		]);
-		expect(RENDER_MODES.map(([mode]) => sharesComposite(mode))).toEqual([0, 0, 1, 2, 3, 4, 0, 5]);
+		expect(RENDER_MODES.map(([mode]) => sharesComposite(mode))).toEqual([
+			0, 0, 1, 2, 3, 4, 0, 0, 5,
+		]);
 	});
 
 	it("offer the Heat style for the two heatmaps only", () => {

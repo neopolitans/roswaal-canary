@@ -215,6 +215,7 @@ import {
 	SKY_NEAR,
 	SKY_NEAR_LAYER,
 	SKY_OPEN,
+	SKY_PATH_TINTS,
 	SKY_REACH,
 	SKY_REACH_WGSL,
 	SKY_SEEN_LEAST,
@@ -1624,10 +1625,25 @@ fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
 			k = smoothstep(0.0, 0.03, edge);
 		}
 	}
-	if (k >= 1.0) { return seen; }
+	if (k >= 1.0) { skyPath = 3.0; return seen; }
+	skyPath = 4.0;
 	return mix(skyVisibilityMapsAt(p, n, true), seen, k);
 }
 ${SKY_REACH_WGSL}
+// Which way skyVisibility found a pixel's share, for the Sky light path view
+// (debug.w 4; SKY_PATH_TINTS): 1 open past the reach, 2 the lighting cells,
+// 3 the coarse cells, 4 the maps, 5 the cells blending into the maps. Set as
+// it goes, read only by that view.
+var<private> skyPath: f32;
+fn skyPathTint(c: vec3f) -> vec3f {
+	var t = vec3f(0.5);
+	if (skyPath > 4.5) { t = vec3f(${SKY_PATH_TINTS[4][0].join(", ")}); }
+	else if (skyPath > 3.5) { t = vec3f(${SKY_PATH_TINTS[3][0].join(", ")}); }
+	else if (skyPath > 2.5) { t = vec3f(${SKY_PATH_TINTS[2][0].join(", ")}); }
+	else if (skyPath > 1.5) { t = vec3f(${SKY_PATH_TINTS[1][0].join(", ")}); }
+	else if (skyPath > 0.5) { t = vec3f(${SKY_PATH_TINTS[0][0].join(", ")}); }
+	return mix(c, t, 0.6);
+}
 // How much of the sky reaches p: the maps', and at least what the lighting
 // cells round it see, blended between their middles, as Studio's lighting is.
 fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
@@ -1641,7 +1657,7 @@ fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 	var open = 0.0;
 	if (skyU.nearSet.z > 0.0) {
 		open = skyReachOpen(distance(p, u.camPos.xyz), skyU.nearSet.z);
-		if (open >= 1.0) { return 1.0; }
+		if (open >= 1.0) { skyPath = 1.0; return 1.0; }
 	}
 	// Fixed when the pipeline is built for its switches (litFor), so Grid's
 	// holds none of Realtime's taps; the pipeline for every switch asks each frame.
@@ -1663,11 +1679,12 @@ fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 			k = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
 		}
 	}
-	if (k >= 1.0) { return mix(seen, 1.0, open); }
+	if (k >= 1.0) { skyPath = 2.0; return mix(seen, 1.0, open); }
 	// Past the cells, or with none: Grid's coarse cells (with the cells on) and
 	// maps a tap each, or the maps whole; each called once, see skyFarAt.
 	var far: f32;
-	if (cheap) { far = skyFarAt(p, n, cells); } else { far = skyVisibilityMapsAt(p, n, false); }
+	if (cheap) { far = skyFarAt(p, n, cells); } else { skyPath = 4.0; far = skyVisibilityMapsAt(p, n, false); }
+	if (k > 0.0) { skyPath = 5.0; }
 	return mix(mix(far, seen, k), 1.0, open);
 }
 // A lighting cell: the share of the sky its middle sees, a slice of cells a draw.
@@ -2751,6 +2768,8 @@ ${VIEWS_WGSL}
 			alpha = 1.0 - through;
 		}
 	}
+	// The Sky light path view: tinted by the way this pixel's sky share was found.
+	if (u.debug.w > 3.5) { return vec4f(skyPathTint(shown), alpha); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
 	if (u.debug.w > 2.5) {

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.267",
+		date: "2026-12-07",
+		headline: "A view of how each pixel's sky light is found.",
+		added: [
+			"Sky light path, among Show's views for Roswaal's renderer, tints the picture by how each pixel's share of the sky was found: open sky past the reach, the lighting cells, the coarse cells, or the costlier sky maps. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.266",
 		date: "2026-12-06",
 		headline: "The test switches have a group of their own, at the top.",

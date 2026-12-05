@@ -38,6 +38,7 @@ import { Icon } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
 import {
+	callbackSearchTitle,
 	deprecatedTitle,
 	draggedCollectionHeading,
 	EXACT,
@@ -167,7 +168,7 @@ export function score(hit: Hit, query: string): number {
 	const alias = hit.filter === "graph" || hit.wire ? 0 : aliasScore(def.id, query);
 	if (alias === 450) return alias;
 	if (def.operator?.toLowerCase() === query) return 400;
-	if (title.startsWith(query)) return 100;
+	if (title.startsWith(query) || callbackSearchTitle(title).startsWith(query)) return 100;
 	if (alias > 0) return alias;
 	if (title.includes(query)) return 60;
 	if (categoryLabel(hit.category).toLowerCase().includes(query)) return 30;

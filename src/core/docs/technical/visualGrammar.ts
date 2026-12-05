@@ -366,6 +366,11 @@ export function visualGrammarPage({ registry }: PageContext): DocPage {
 				"meets",
 				"A renderer **MUST** offer the curved route, and **MAY** offer others.",
 			),
+			req(
+				"5.6-R4",
+				"meets",
+				"Where a wire passes under a node that is not one of its ends, a renderer **SHOULD** stop it short of that node on both sides, so it does not seem to join a pin there.",
+			),
 
 			// 5.7 -----------------------------------------------------------------
 			{ t: "h", level: 2, text: "5.7 Colour tokens and themes" },

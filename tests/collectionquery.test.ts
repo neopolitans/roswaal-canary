@@ -474,21 +474,21 @@ describe("the ready-made callbacks", () => {
 			expect.arrayContaining([
 				"On ChildAdded",
 				"On Destroying",
-				"On Color Changed",
-				"On Anchored Changed",
-				"On Name Changed",
-				"On Attribute Changed…",
+				"On PropertyChanged.Color",
+				"On PropertyChanged.Anchored",
+				"On PropertyChanged.Name",
+				"On AttributeChanged.…",
 				"On Heartbeat",
 			]),
 		);
 		// In the order they are read: events, properties, the attribute, the steps.
 		const at = (title: string) => browsed.indexOf(title);
-		expect(at("On Destroying")).toBeLessThan(at("On Color Changed"));
-		expect(at("On Color Changed")).toBeLessThan(at("On Attribute Changed…"));
-		expect(at("On Attribute Changed…")).toBeLessThan(at("On Heartbeat"));
+		expect(at("On Destroying")).toBeLessThan(at("On PropertyChanged.Color"));
+		expect(at("On PropertyChanged.Color")).toBeLessThan(at("On AttributeChanged.…"));
+		expect(at("On AttributeChanged.…")).toBeLessThan(at("On Heartbeat"));
 		// One of a Part's many properties is found by name, not browsed.
-		expect(browsed).not.toContain("On Shape Changed");
-		expect(titles("Part.KillBrick", true)).toContain("On Shape Changed");
+		expect(browsed).not.toContain("On PropertyChanged.Shape");
+		expect(titles("Part.KillBrick", true)).toContain("On PropertyChanged.Shape");
 	});
 
 	it("types what each is handed from the query", () => {
@@ -502,7 +502,7 @@ describe("the ready-made callbacks", () => {
 				{ name: "otherPart", type: "BasePart" },
 			],
 		});
-		expect(config("On Color Changed")).toEqual({
+		expect(config("On PropertyChanged.Color")).toEqual({
 			callback: "property",
 			member: "Color",
 			params: [{ name: "instance", type: "Part" }],
@@ -514,7 +514,7 @@ describe("the ready-made callbacks", () => {
 				{ name: "deltaTime", type: "number" },
 			],
 		});
-		expect(config("On Attribute Changed…")).toEqual({
+		expect(config("On AttributeChanged.…")).toEqual({
 			callback: "attribute",
 			params: [{ name: "instance", type: "Part" }],
 		});
@@ -544,14 +544,14 @@ describe("the ready-made callbacks", () => {
 			expect.arrayContaining([
 				"On ChildAdded",
 				"On Touched (Part)",
-				"On Name Changed",
-				"On Color Changed (Part)",
+				"On PropertyChanged.Name",
+				"On PropertyChanged.Color (Part)",
 			]),
 		);
 		expect(browsed).not.toContain("On Touched");
 		expect(browsed.indexOf("On ChildAdded")).toBeLessThan(browsed.indexOf("On Touched (Part)"));
-		expect(browsed.indexOf("On Name Changed")).toBeLessThan(
-			browsed.indexOf("On Color Changed (Part)"),
+		expect(browsed.indexOf("On PropertyChanged.Name")).toBeLessThan(
+			browsed.indexOf("On PropertyChanged.Color (Part)"),
 		);
 		const touched = callbackPresets(analysis).find((p) => p.title === "On Touched (Part)");
 		expect(touched?.only).toEqual(["Part"]);
@@ -561,7 +561,7 @@ describe("the ready-made callbacks", () => {
 			{ name: "instance", type: "PVInstance" },
 			{ name: "otherPart", type: "BasePart" },
 		]);
-		expect(titles("Model.Enemy, Part", true)).toContain("On PrimaryPart Changed (Model)");
+		expect(titles("Model.Enemy, Part", true)).toContain("On PropertyChanged.PrimaryPart (Model)");
 	});
 
 	it("for a tag alone: what every instance has", () => {
@@ -573,14 +573,14 @@ describe("the ready-made callbacks", () => {
 				"On Added",
 				"On ChildAdded",
 				"On AncestryChanged",
-				"On Name Changed",
-				"On Parent Changed",
-				"On Attribute Changed…",
+				"On PropertyChanged.Name",
+				"On PropertyChanged.Parent",
+				"On AttributeChanged.…",
 				"On PreRender",
 			]),
 		);
 		expect(browsed).not.toContain("On Touched");
-		expect(titles(".Glowing", true)).not.toContain("On Color Changed");
+		expect(titles(".Glowing", true)).not.toContain("On PropertyChanged.Color");
 		expect(callbackPresets(analysis)[0].config.params).toEqual([
 			{ name: "instance", type: "Instance" },
 		]);
@@ -591,6 +591,13 @@ describe("the ready-made callbacks", () => {
 			const keys = callbackPresets(analyseQuery(query)).map((p) => p.key);
 			expect(new Set(keys).size, query).toBe(keys.length);
 		}
+		// Nor two rows under one title: Humanoid's HealthChanged event and its
+		// Health property each read as their own callback.
+		const humanoid = titles("Humanoid", true);
+		expect(new Set(humanoid).size).toBe(humanoid.length);
+		expect(humanoid).toEqual(
+			expect.arrayContaining(["On HealthChanged", "On PropertyChanged.Health"]),
+		);
 		// A class's own Heartbeat event would be written `OnHeartbeat`, which is the step.
 		expect(titles("RunService", true).filter((t) => t === "On Heartbeat")).toHaveLength(1);
 	});
@@ -664,7 +671,7 @@ describe("the callbacks in the palette", () => {
 			"On Removed",
 			"On Touched",
 		]);
-		expect(browsed.map((item) => item.title)).not.toContain("On Shape Changed");
+		expect(browsed.map((item) => item.title)).not.toContain("On PropertyChanged.Shape");
 		expect(browsed.at(-1)?.title).toBe("Collection Count");
 		const groups = groupMenu(browsed, {
 			registry,
@@ -680,8 +687,16 @@ describe("the callbacks in the palette", () => {
 		for (const query of ["touched", "on touched", "On Touched"]) {
 			expect(searchMenu(query, sources(callbacks), from)[0]?.title, query).toBe("On Touched");
 		}
-		expect(searchMenu("shape", sources(callbacks), from)[0]?.title).toBe("On Shape Changed");
-		expect(searchMenu("color", sources(callbacks), from)[0]?.title).toBe("On Color Changed");
+		expect(searchMenu("shape", sources(callbacks), from)[0]?.title).toBe(
+			"On PropertyChanged.Shape",
+		);
+		expect(searchMenu("color", sources(callbacks), from)[0]?.title).toBe(
+			"On PropertyChanged.Color",
+		);
+		// The property after the On, as it is read aloud.
+		expect(searchMenu("on color", sources(callbacks), from)[0]?.title).toBe(
+			"On PropertyChanged.Color",
+		);
 		// What is deprecated comes after everything in use, and is marked.
 		const found = searchMenu("touch", sources(callbacks), from);
 		expect(found[0].deprecated).toBeUndefined();
@@ -743,7 +758,7 @@ describe("the callbacks in the palette", () => {
 		const picked = pickerCollectionItems(registry, "roblox", from);
 		expect(picked).toEqual(collectionItems(registry, "roblox", from));
 		expect(picked[0].category).toBe("Part callbacks");
-		expect(picked.find((item) => item.title === "On Shape Changed")?.deep).toBe(true);
+		expect(picked.find((item) => item.title === "On PropertyChanged.Shape")?.deep).toBe(true);
 		// A query that is wired in: what any collection has, as in the menu.
 		const wired = dragged("Part", false).from;
 		expect(pickerCollectionItems(registry, "roblox", wired).map((item) => item.title)).toEqual([
@@ -818,7 +833,7 @@ describe("the callbacks in the palette", () => {
 				.filter((x) => x.score > 0)
 				.sort((a, b) => b.score - a.score || a.hit.title.localeCompare(b.hit.title))[0]?.hit.title;
 		expect(best("on touched")).toBe("On Touched");
-		expect(best("on shape")).toBe("On Shape Changed");
+		expect(best("on shape")).toBe("On PropertyChanged.Shape");
 		expect(best("zzz")).toBeUndefined();
 	});
 

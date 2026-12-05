@@ -121,11 +121,11 @@ describe("the registry", () => {
 			"Collection Callback",
 		]);
 		expect(shown({ callback: "property", member: "Color" })).toEqual([
-			"On Color Changed",
+			"On PropertyChanged.Color",
 			"Collection Callback",
 		]);
 		expect(shown({ callback: "attribute", member: "Health" })).toEqual([
-			"On Health Attribute Changed",
+			"On AttributeChanged.Health",
 			"Collection Callback",
 		]);
 		// A callback that takes a name, with none yet: what the node is, and nothing beneath.

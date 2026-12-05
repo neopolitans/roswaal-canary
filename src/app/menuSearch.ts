@@ -1231,7 +1231,7 @@ export function score(item: MenuItem, query: string): number {
 	const full = item.title.toLowerCase();
 	// "Get weapon" is found by "weapon" as well as a "weapon.Name" is: the verb
 	// is the menu's, the name is what somebody types.
-	const title = full.replace(/^(get|set|call) /, "");
+	const title = callbackSearchTitle(full).replace(/^(get|set|call) /, "");
 	if (full === query || title === query) return 500;
 	// The library node only: a preset's title is a name somebody chose.
 	const alias = item.title === item.def.title ? aliasScore(item.def.id, query) : 0;
@@ -1267,6 +1267,15 @@ export function score(item: MenuItem, query: string): number {
 /** `wordStartAt`, where a word after `.` or `:` is a member, not a word. */
 function proseWordAt(text: string, query: string): boolean {
 	return new RegExp(`(?<![a-z0-9_.:])${escapeRegExp(query)}`).test(text);
+}
+
+/**
+ * A lower-cased title as a Collection Callback's is searched: `on color` for
+ * `on propertychanged.color`. The property or attribute is what somebody
+ * types after the `On`, not the kind of callback it is.
+ */
+export function callbackSearchTitle(title: string): string {
+	return title.replace(/^on (property|attribute)changed\./, "on ");
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

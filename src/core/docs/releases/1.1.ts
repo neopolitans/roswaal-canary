@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.264",
+		date: "2026-12-06",
+		headline: "Neon and Glass in Atmosphere's haze as Studio draws them.",
+		changed: [
+			"Under Atmosphere, Neon keeps its brightness far into the haze, as Studio's does, and its glow fades with it; what is seen through Glass dims as in Studio. WebGPU and WebGL2.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.263",
 		date: "2026-12-06",
 		headline: "Sun shadows end where Studio's do, and Atmosphere dims far parts as Studio's does.",

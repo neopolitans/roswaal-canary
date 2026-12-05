@@ -1,8 +1,7 @@
 /**
  * Soft sun shadows on trial: how each sun map is summed up for
  * ShadowSoftness's edge (its blocks, the edge's gain and the band of depths
- * kept), the disc sixteen lookups are spread over, and the maps moved by
- * whole blocks while the summaries are read.
+ * kept), and the maps moved by whole blocks while the summaries are read.
  */
 
 import { describe, expect, it } from "vitest";
@@ -12,16 +11,13 @@ import {
 	cascadeBlock,
 	FULL_QUALITY,
 	SOFT_REACH,
-	SOFT_WIDTH,
 	SUMMARY_BAND,
 	SUMMARY_EDGE,
 	SUMMARY_GAIN,
 	SUMMARY_GAIN_MOST,
 	SUMMARY_STEPS,
 	SUN_CASCADES,
-	SUN_DISC_EDGE,
 	SUN_EDGE,
-	sunDiscRadius,
 	sunSummaryBand,
 	sunSummaryPlan,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
@@ -158,15 +154,5 @@ describe("the sun's maps while their summaries are read", () => {
 			expect(fit.top).toBeGreaterThan(fit.radius);
 			expect(Number.isFinite(fit.z)).toBe(true);
 		}
-	});
-});
-
-describe("the disc sixteen lookups are spread over", () => {
-	it("is ShadowSoftness's edge wide in a sharp cascade, the soft cascade's own blur in its own", () => {
-		expect(sunDiscRadius(false, 0.057, WIDTH) * SUN_DISC_EDGE).toBeCloseTo(SUN_EDGE * WIDTH);
-		// No less than a texel.
-		expect(sunDiscRadius(false, 0.87, WIDTH)).toBe(0.87);
-		expect(sunDiscRadius(true, 1, WIDTH)).toBe(SOFT_WIDTH);
-		expect(sunDiscRadius(true, 2.8, WIDTH)).toBeCloseTo(4.2);
 	});
 });

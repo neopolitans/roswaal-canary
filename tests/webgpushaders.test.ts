@@ -1909,14 +1909,14 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
-	 * Soft sun shadows on trial (two test switches): a slab's shadow on a
-	 * floor, seen from 6 studs straight above its edge, the sun 60 degrees up.
-	 * One lookup of the map draws the edge a texel wide; read from the map's
-	 * summary, or in sixteen lookups, it is ShadowSoftness's width (SUN_EDGE),
-	 * the floor beside it as lit as before and the shadow as dark. The
-	 * summaries have a layer of the sun's maps while their switch is on.
+	 * Soft sun shadows on trial (a test switch): a slab's shadow on a floor,
+	 * seen from 6 studs straight above its edge, the sun 60 degrees up. One
+	 * lookup of the map draws the edge a texel wide; read from the map's
+	 * summary, it is ShadowSoftness's width (SUN_EDGE), the floor beside it as
+	 * lit as before and the shadow as dark. The summaries have a layer of the
+	 * sun's maps while their switch is on.
 	 */
-	it("softens a shadow's edge from the sun maps' summaries, and in sixteen lookups", async () => {
+	it("softens a shadow's edge from the sun maps' summaries", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
 		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
@@ -2017,22 +2017,19 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(layers()).toBe(3);
 		const summary = await edge({ sunSummaryTest: true });
 		expect(layers()).toBe(4);
-		const sixteen = await edge({ sunSixteenTest: true });
+		// The summaries' layer gone with the switch.
+		await edge({});
 		expect(layers()).toBe(3);
 		await view.gone();
 		expect(view.gpuErrors()).toEqual([]);
-		// The floor is lit and the shadow dark, and each alike in all three.
+		// The floor is lit and the shadow dark, and each alike in both.
 		expect(one.lit - one.dark).toBeGreaterThan(60);
-		for (const soft of [summary, sixteen]) {
-			expect(Math.abs(soft.lit - one.lit)).toBeLessThan(1.5);
-			expect(Math.abs(soft.dark - one.dark)).toBeLessThan(1.5);
-		}
+		expect(Math.abs(summary.lit - one.lit)).toBeLessThan(1.5);
+		expect(Math.abs(summary.dark - one.dark)).toBeLessThan(1.5);
 		// A texel or so; then ShadowSoftness 0.2's edge, 0.45 studs of light on this floor.
 		expect(one.width).toBeLessThan(0.16);
 		expect(summary.width).toBeGreaterThan(0.25);
 		expect(summary.width).toBeLessThan(0.65);
-		expect(sixteen.width).toBeGreaterThan(0.25);
-		expect(sixteen.width).toBeLessThan(0.65);
 		view.destroy();
 	}, 180_000);
 
@@ -2059,14 +2056,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
 		const building = (view as unknown as { building: Set<string> }).building;
 		const layers = () => (view as unknown as { sunMaps: GPUTexture }).sunMaps.depthOrArrayLayers;
-		// The last two with Sun through thin parts on too: the soft cascade's leak, after either reading.
+		// The last with Sun through thin parts on too: the soft cascade's leak, after the summary's reading.
 		for (const [level, key, want, thin] of [
 			[TOP_LEVEL, "sunSummaryTest", 4, false],
-			[TOP_LEVEL, "sunSixteenTest", 3, false],
 			[13, "sunSummaryTest", 5, false],
-			[13, "sunSixteenTest", 4, false],
 			[13, "sunSummaryTest", 5, true],
-			[13, "sunSixteenTest", 4, true],
 		] as const) {
 			const q = qualityLevel(level);
 			const features = { ...onThisDevice(q.features), [key]: true, sunThroughThin: thin };
@@ -2090,7 +2084,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const drawn = current();
 			if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
 		}
-		// Below Level 10 the stand-in's own blur is the shadow's look: neither switch does anything.
+		// Below Level 10 the stand-in's own blur is the shadow's look: the switch does nothing.
 		const low = qualityLevel(9);
 		view.setShadowMap(low.shadowMap);
 		view.setQuality(viewQuality(low, 1));

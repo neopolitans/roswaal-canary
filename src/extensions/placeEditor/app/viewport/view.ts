@@ -2202,8 +2202,6 @@ export function cascadeBlock(
  * ShadowSoftness were not captured.
  */
 export const SUN_EDGE = 1.15;
-/** An edge read from a disc of lookups (sixteen, a test switch) is this many of the disc's radii wide. */
-export const SUN_DISC_EDGE = 1.37;
 /**
  * An edge read from a map's summary is this many of its blocks wide, once
  * steepened by SUMMARY_GAIN: each of the summary's texels the share of a
@@ -2219,17 +2217,6 @@ export const SUMMARY_GAIN = 1.25;
 /** The most an edge read from a summary is steepened: a thin part's shadow is lost as it grows. */
 export const SUMMARY_GAIN_MOST = 3;
 
-/**
- * The disc sixteen lookups are spread over (a test switch), its radius in
- * studs: ShadowSoftness's edge in a sharp cascade, of its `width`, and no
- * less than a texel; the soft cascade's own blur, SOFT_WIDTH studs or a
- * texel and a half.
- */
-export function sunDiscRadius(soft: boolean, texel: number, width: number): number {
-	return soft
-		? Math.max(SOFT_WIDTH, 1.5 * texel)
-		: Math.max((SUN_EDGE * width) / SUN_DISC_EDGE, texel);
-}
 /**
  * The depths a summary keeps, along the sun's way, as shares of its map's
  * radius: this far towards the sun from the slice's middle, where whatever

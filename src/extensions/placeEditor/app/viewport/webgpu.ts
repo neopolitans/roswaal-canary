@@ -226,7 +226,6 @@ import {
 	skyBlock,
 	skyBoxed,
 	splitByMesh,
-	sunDiscRadius,
 	sunMapInfo,
 	sunSummaryBand,
 	sunSummaryPlan,
@@ -691,14 +690,13 @@ const LIT_SUN_SIMPLE = 1 << 24;
 const LIT_FAR_SKY_ONE = 1 << 23;
 
 /**
- * Soft sun shadows on trial (two test switches, from Level 10 up), in the
- * pipelines built for them alone. With Simpler sun shadows' bit, from the
- * maps' summaries (SUMMARY), one lookup a pixel; without it, from sixteen
- * lookups of the map itself, for a computer. FEATURES' top bit: set, the
- * bits are a negative number in JavaScript, and a pipeline is given them
- * `>>> 0`.
+ * Soft sun shadows in one lookup (a test switch, from Level 10 up), in the
+ * pipelines built for it alone: from the maps' summaries (SUMMARY), one
+ * lookup a pixel. Always with Simpler sun shadows' bit, for a cascade
+ * without a summary and past the cascades. FEATURES' top bit: set, the bits
+ * are a negative number in JavaScript, and a pipeline is given them `>>> 0`.
  */
-const LIT_SUN_SMOOTH = 2 ** 31;
+const LIT_SUN_SUMMARY = 2 ** 31;
 
 /**
  * A sun map's summary (Soft sun shadows in one lookup, a test switch): the
@@ -739,12 +737,6 @@ const SUMMARY = {
 const SUMMARY_FLOATS = 36;
 /** The steepest a surface leans through a sun map, in studs from the sun a stud across, before it is held: see sunSmoothSees. */
 const SUN_LEAN = 8;
-/** Sixteen points over a disc, an equal share of it each (a golden-angle spiral): Soft sun shadows in sixteen lookups. */
-const SUN_DISC = Array.from({ length: 16 }, (_, j) => {
-	const r = Math.sqrt((j + 0.5) / 16);
-	const a = j * 2.399963229728653;
-	return `vec2f(${(r * Math.cos(a)).toFixed(4)}, ${(r * Math.sin(a)).toFixed(4)})`;
-}).join(", ");
 
 /**
  * A sun map summed up into its summary (see SUMMARY). fsBlocks: a fragment a
@@ -1872,12 +1864,11 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
 // soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
 // 1 for Simpler sun shadows' one lookup in a sharp cascade, and 1 to skip sky light lookups (a test switch).
-// sumAt, sumZ, sumHow: Soft sun shadows on trial (LIT_SUN_SMOOTH), a cascade each and the soft one last.
-// In one lookup: sumAt the summary's first texel in its layer, its blocks across (0: none, the map itself
-// read) and the map's radius in studs; sumZ where its band of depths begins, a unit of the map's depth in
-// bands, a block's side as a share of the band's length, and the edge's gain; sumHow the summaries' layer,
-// half the maps' side (a summary's most) and a texel of them as a share of their side.
-// In sixteen: sumAt.w the radius; sumZ.z the map's depth a uv across at a lean of 1, sumZ.w the disc's radius in uv.
+// sumAt, sumZ, sumHow: Soft sun shadows on trial (LIT_SUN_SUMMARY), a cascade each and the soft one last.
+// sumAt the summary's first texel in its layer, its blocks across (0: none, the map itself read) and the
+// map's radius in studs; sumZ where its band of depths begins, a unit of the map's depth in bands, a
+// block's side as a share of the band's length, and the edge's gain; sumHow the summaries' layer, half
+// the maps' side (a summary's most) and a texel of them as a share of their side.
 struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f, sumAt: array<vec4f, 4>, sumZ: array<vec4f, 4>, sumHow: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
@@ -1902,13 +1893,10 @@ fn sunSimple() -> bool {
 fn farSkyOne() -> bool {
 	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_FAR_SKY_ONE}u) != 0u;
 }
-// Soft sun shadows on trial (LIT_SUN_SMOOTH): never in the pipelines for every
-// switch. With Simpler sun shadows' bit, from the maps' summaries; without, in sixteen lookups.
-fn sunSmooth() -> bool {
-	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SMOOTH}u) != 0u;
-}
+// Soft sun shadows on trial, from the maps' summaries (LIT_SUN_SUMMARY):
+// never in the pipelines for every switch.
 fn sunSummary() -> bool {
-	return sunSmooth() && (FEATURES & ${LIT_SUN_SIMPLE}u) != 0u;
+	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SUMMARY}u) != 0u;
 }
 // The soft cascade lets the sun through a thin part (SOFT_LEAK): its
 // thickness the back faces' depth less the front's, beside them. uv: in its layer.
@@ -1960,30 +1948,10 @@ fn sunSummarySees(uv: vec2f, depth: f32, lean: vec2f, at: vec4f, z: vec4f, own: 
 	let w = vec4f(e.x, f.x, f.x, e.x) * vec4f(f.y, f.y, e.y, e.y);
 	return clamp((dot(vis, w) - 0.5) * z.w + 0.5, 0.0, 1.0);
 }
-// Sixteen lookups of the map over a disc (SUN_DISC), turned from pixel to
-// pixel so its sixteen steps come out as grain, each lookup's depth carried
-// along the surface's lean.
-const SUN_DISC = array<vec2f, 16>(${SUN_DISC});
-fn sunSixteenSees(k: i32, share: f32, uv0: vec2f, depth: f32, lean: vec2f, z: vec4f, p: vec3f) -> f32 {
-	let uv = uv0 * share;
-	let slope = lean * (z.z / share);
-	let texel = 1.0 / f32(textureDimensions(sunMaps).x);
-	let bias = 0.00005 + (abs(slope.x) + abs(slope.y)) * texel;
-	let clip = u.viewProj * vec4f(p, 1.0);
-	let pixel = (clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5) * u.screen.xy;
-	let turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715))));
-	let cs = vec2f(cos(turn), sin(turn));
-	var seen = 0.0;
-	for (var j = 0; j < 16; j++) {
-		let o = vec2f(SUN_DISC[j].x * cs.x - SUN_DISC[j].y * cs.y, SUN_DISC[j].x * cs.y + SUN_DISC[j].y * cs.x) * (z.w * share);
-		seen = seen + textureSampleCompareLevel(sunMaps, skyCompare, clamp(uv + o, vec2f(0.0), vec2f(share - texel)), k, depth + dot(slope, o) - bias);
-	}
-	return seen / 16.0;
-}
-// A cascade's share of the sun on trial: from its summary, or in sixteen
-// lookups. The surface where it is, not pushed out along its normal: its own
-// lean through the map (the studs it goes from the sun a stud across the
-// map, and a stud down it) keeps it out of its own shadow.
+// A cascade's share of the sun on trial, from its summary. The surface where
+// it is, not pushed out along its normal: its own lean through the map (the
+// studs it goes from the sun a stud across the map, and a stud down it)
+// keeps it out of its own shadow.
 fn sunSmoothSees(k: i32, p: vec3f, n: vec3f, soft: bool) -> f32 {
 	var m = cascU.softView;
 	if (!soft) { m = cascU.views[k]; }
@@ -1995,20 +1963,16 @@ fn sunSmoothSees(k: i32, p: vec3f, n: vec3f, soft: bool) -> f32 {
 	let turned = m * vec4f(n, 0.0);
 	let facing = max(dot(n, u.sun.xyz), 0.05);
 	let lean = clamp(vec2f(turned.x, -turned.y) * (at.w / facing), vec2f(-${SUN_LEAN}.0), vec2f(${SUN_LEAN}.0));
-	var share = 1.0;
-	if (soft) { share = cascU.soft.w; }
-	var seen: f32;
-	if (sunSummary()) { seen = sunSummarySees(uv, c.z, lean, at, z, select(0.0, 0.5, soft)); }
-	else { seen = sunSixteenSees(k, share, uv, c.z, lean, z, p); }
-	if (soft) { seen = softThrough(seen, uv * share); }
+	var seen = sunSummarySees(uv, c.z, lean, at, z, select(0.0, 0.5, soft));
+	if (soft) { seen = softThrough(seen, uv * cascU.soft.w); }
 	return seen;
 }
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT);
 	// in the pipelines built for a level with one (LIT_SOFT_CASCADE).
 	let soft = softCascade() && k == 3;
-	// On trial: from the cascade's summary where it has one, or in sixteen lookups.
-	if (sunSmooth() && (!sunSummary() || cascU.sumAt[k].z > 0.5)) { return sunSmoothSees(k, p, n, soft); }
+	// On trial: from the cascade's summary where it has one.
+	if (sunSummary() && cascU.sumAt[k].z > 0.5) { return sunSmoothSees(k, p, n, soft); }
 	let texel = select(cascU.texel[min(k, 2)], cascU.soft.y, soft);
 	// Pushed out along the normal by a texel or so, less where the sun is
 	// square on, so a shadow cast from a few studs away is not lost.
@@ -3353,10 +3317,7 @@ export class WebGpuView implements ViewRenderer {
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
-		if (
-			hasSoftCascade(quality) !== this.softLayer ||
-			(this.sunSmooth() === "summary") !== this.sumLayer
-		)
+		if (hasSoftCascade(quality) !== this.softLayer || this.sunSummary() !== this.sumLayer)
 			this.remakeSunMaps();
 		if (this.device && (this.glowHalf() !== was || (quality.glowCoarse === true) !== coarse))
 			this.makeGlowSource();
@@ -3480,7 +3441,7 @@ export class WebGpuView implements ViewRenderer {
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
 		// Soft sun shadows in one lookup: the summaries' layer of the sun's maps, come or gone.
-		if ((this.sunSmooth() === "summary") !== this.sumLayer) this.remakeSunMaps();
+		if (this.sunSummary() !== this.sumLayer) this.remakeSunMaps();
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -3910,10 +3871,8 @@ export class WebGpuView implements ViewRenderer {
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
-		// On trial: the summaries' one lookup with Simpler sun shadows' bit, sixteen without.
-		const smooth = this.sunSmooth(features);
-		if (smooth === "summary") bits |= LIT_SUN_SMOOTH | LIT_SUN_SIMPLE;
-		if (smooth === "sixteen") bits = (bits | LIT_SUN_SMOOTH) & ~LIT_SUN_SIMPLE;
+		// On trial: the summaries' one lookup, with Simpler sun shadows' bit.
+		if (this.sunSummary(features)) bits |= LIT_SUN_SUMMARY | LIT_SUN_SIMPLE;
 		if (passesOf(features).farSkyOne) bits |= LIT_FAR_SKY_ONE;
 		if (!this.hasLights)
 			bits &= ~(
@@ -3952,7 +3911,7 @@ export class WebGpuView implements ViewRenderer {
 					const fragment = desc.fragment!;
 					const built = {
 						...desc,
-						// As a u32: FEATURES' top bit (LIT_SUN_SMOOTH) makes the bits negative here.
+						// As a u32: FEATURES' top bit (LIT_SUN_SUMMARY) makes the bits negative here.
 						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits >>> 0 } },
 					};
 					return this.traceShaders
@@ -7900,7 +7859,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The sun's cascades, one layer each, `shadowMap` texels a side. */
 	private makeSunMaps(): void {
 		this.softLayer = hasSoftCascade(this.quality);
-		this.sumLayer = this.sunSmooth() === "summary";
+		this.sumLayer = this.sunSummary();
 		this.sunMaps = this.device.createTexture({
 			// A layer a sharp cascade, the soft one's in a corner of a fourth, and the summaries' last.
 			size: [
@@ -10747,7 +10706,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			this.shadowMap,
 			fits,
 			// On trial: each map moved by whole blocks of its summary.
-			this.sunSmooth() === "summary",
+			this.sunSummary(),
 		);
 		// While only the camera moves, only the maps whose slice left them: see CascadeCadence.
 		const step = this.cadence.next(fresh, fits, this.cascadeLast, l?.sun ?? [0, 1, 0], partsMoved);
@@ -10826,7 +10785,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.sunTrial(encoder, fits, due);
 	}
 
-	// -- soft sun shadows on trial: see LIT_SUN_SMOOTH and SUMMARY -----------------------
+	// -- soft sun shadows on trial: see LIT_SUN_SUMMARY and SUMMARY ----------------------
 
 	private sunPoint!: GPUSampler;
 	/** Where each sun map stood when it was last drawn: a summary's depths are counted from it. */
@@ -10862,15 +10821,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	private sumData = new Float32Array(SUMMARY_FLOATS);
 
 	/**
-	 * Which of the two the switches and the level ask for: the maps' summaries
-	 * (a lookup a pixel) first, then sixteen lookups; null, neither, and below
-	 * Level 10, where the stand-in's own width is the shadow's look.
+	 * Whether the switch and the level ask for the maps' summaries (a lookup a
+	 * pixel): never below Level 10, where the stand-in's own width is the
+	 * shadow's look.
 	 */
-	private sunSmooth(features: RenderFeatures = this.render.features): "summary" | "sixteen" | null {
-		if (this.quality.blobWidth !== null) return null;
-		// As passesOf's sunSummary and sunSixteen, asked each frame: the two switches alone.
-		if (featureOn(features, "sunSummaryTest")) return "summary";
-		return featureOn(features, "sunSixteenTest") ? "sixteen" : null;
+	private sunSummary(features: RenderFeatures = this.render.features): boolean {
+		if (this.quality.blobWidth !== null) return false;
+		// As passesOf's sunSummary, asked each frame: the switch alone.
+		return featureOn(features, "sunSummaryTest");
 	}
 
 	/** The summaries' pass, once built; asked for the first time it is wanted. */
@@ -10925,8 +10883,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			fits.forEach((fit, k) => {
 				if (due[k]) this.sunDrawn[k] = fit;
 			});
-		const mode = this.sunSmooth();
-		if (!mode) return;
+		if (!this.sunSummary()) return;
 		const n = SUN_CASCADES.length;
 		const block = this.cascadeLast;
 		const data = this.sumData;
@@ -10944,11 +10901,6 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			// The softness as a width in studs: see cascadeBlock.
 			const width = block[n * 16 + 3];
 			data[k * 4 + 3] = drawn.radius;
-			if (mode === "sixteen") {
-				data[16 + k * 4 + 2] = (2 * drawn.radius) / drawn.depth;
-				data[16 + k * 4 + 3] = sunDiscRadius(soft, texel, width) / (2 * drawn.radius);
-				continue;
-			}
 			const plan = sunSummaryPlan(soft, texel, soft ? softSide : this.mapSide, width);
 			const z = fit.z ?? 0;
 			let made = this.sumMade[k] ?? null;

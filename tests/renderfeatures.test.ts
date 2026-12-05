@@ -71,7 +71,6 @@ describe("the Rendering panel's switches", () => {
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
 			"sunThroughThin",
 			"sunSummaryTest",
-			"sunSixteenTest",
 			"slowGlowTest",
 			"glowMarkerTest",
 			"sunLookupTest",
@@ -160,17 +159,14 @@ describe("the Rendering panel's switches", () => {
 			sunThroughThin: false,
 			simpleSun: true,
 			sunSummary: false,
-			sunSixteen: false,
 			farSkyOne: true,
 			frustum: true,
 			occlusion: false,
 		});
 		// Occlusion culling's pass, once it is turned on by hand.
 		expect(passesOf({ ...STUDIO_FEATURES, occlusionCulling: true }).occlusion).toBe(true);
-		// Soft sun shadows on trial: the one-lookup switch wins where both are on.
-		const both = passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true, sunSixteenTest: true });
-		expect([both.sunSummary, both.sunSixteen]).toEqual([true, false]);
-		expect(passesOf({ ...STUDIO_FEATURES, sunSixteenTest: true }).sunSixteen).toBe(true);
+		// Soft sun shadows on trial: its switch, and none without Sun shadows.
+		expect(passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true }).sunSummary).toBe(true);
 		expect(
 			passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true, sunShadows: false }).sunSummary,
 		).toBe(false);

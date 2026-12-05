@@ -19,6 +19,8 @@ import {
 	buildPresets,
 	deprecatedDatatypeItems,
 	deprecatedTitle,
+	flattenGroups,
+	groupMenu,
 	libraryItems,
 	type MenuItem,
 	type MenuSources,
@@ -27,6 +29,7 @@ import {
 	rowClass,
 	searchMenu,
 	serviceItems,
+	writtenMember,
 } from "../src/app/menuSearch.js";
 import { rowTitle } from "../src/app/NodeMenu.jsx";
 import { propertyMatches } from "../src/app/PropertyField.jsx";
@@ -316,6 +319,104 @@ describe("the menus", () => {
 		expect(warnings.map((d) => d.message)).toEqual([
 			'"CFrame.lookVector" is deprecated. Use LookVector instead.',
 		]);
+	});
+});
+
+describe("a datatype's old spellings in a search", () => {
+	it("list an old spelling under the heading and in the colour of the member in use", () => {
+		const items = libraryItems(registry, "roblox", []);
+		const deprecated = deprecatedDatatypeItems(registry, "roblox", undefined);
+		for (const [old, current] of [
+			["RBXScriptSignal:connect", "event.connect"],
+			["RBXScriptSignal:wait", "event.wait"],
+			["RBXScriptConnection:disconnect", "connection.disconnect"],
+			["Vector3.magnitude", "vector3.magnitude"],
+			["Vector2.magnitude", "vector2.magnitude"],
+			["CFrame.p", "cframe.position"],
+			["CFrame:lerp", "cframe.lerp"],
+		]) {
+			const row = deprecated.find((i) => i.title === old);
+			const now = items.find((i) => i.def.id === current);
+			expect(now, current).toBeDefined();
+			expect(
+				row && { category: row.category, sub: row.subcategory, color: row.color },
+				old,
+			).toEqual({
+				category: now?.category,
+				sub: now?.subcategory,
+				color: now?.color,
+			});
+		}
+		// Still what an import of `:connect(` places, struck through.
+		expect(deprecated.find((i) => i.title === "RBXScriptSignal:connect")).toMatchObject({
+			def: { id: "call.method" },
+			literals: { method: { t: "string", v: "connect" } },
+			deprecated: true,
+			deprecatedNote: "Use Connect instead.",
+		});
+	});
+
+	it("draw `connect` beside Connect Event, not at the foot of the list", () => {
+		const items = libraryItems(registry, "roblox", []);
+		const deprecated = deprecatedDatatypeItems(registry, "roblox", undefined);
+		const drawn = flattenGroups(
+			groupMenu(searchMenu("connect", sources({ items, deprecated }), undefined), {
+				registry,
+				searching: true,
+			}),
+		);
+		const events = drawn.filter((i) => i.category === "Events").map((i) => i.title);
+		expect(events[0]).toBe("Connect Event");
+		expect(events).toContain("RBXScriptSignal:connect");
+		expect(drawn.findIndex((i) => i.title === "RBXScriptSignal:connect")).toBeLessThan(10);
+	});
+
+	it("name a datatype's members one way in a search: owner and member", () => {
+		const items = libraryItems(registry, "roblox", []);
+		const deprecated = deprecatedDatatypeItems(registry, "roblox", undefined);
+		const drawn = flattenGroups(
+			groupMenu(searchMenu("magnitude", sources({ items, deprecated }), undefined), {
+				registry,
+				searching: true,
+			}),
+		);
+		expect(drawn.map((i) => i.title)).toEqual([
+			"Vector3.Magnitude",
+			"Vector3.magnitude",
+			"Vector2.Magnitude",
+			"Vector2.magnitude",
+		]);
+		// Typed as code writes it, the member in use is found, and first.
+		const typed = searchMenu("Vector2.Magnitude", sources({ items, deprecated }), undefined);
+		expect(typed[0]).toMatchObject({
+			title: "Vector2.Magnitude",
+			def: { id: "vector2.magnitude" },
+		});
+		// Browsing keeps the library's titles.
+		const browsed = searchMenu("", sources({ items }), undefined);
+		expect(browsed.find((i) => i.def.id === "vector2.magnitude")?.title).toBe("Vector2 Magnitude");
+		// Off a wire carrying the datatype, by the member alone, as its old spelling is.
+		const off = deprecatedDatatypeItems(registry, "roblox", from("Vector3"));
+		const dragged = searchMenu("magnitude", sources({ items, deprecated: off }), from("Vector3"));
+		expect(dragged.map((i) => i.title).slice(0, 1)).toEqual(["Magnitude"]);
+		expect(dragged.map((i) => i.title)).toContain("magnitude");
+	});
+
+	it("read the member a datatype's node is off its template", () => {
+		const member = (id: string) => {
+			const def = registry.get(id);
+			expect(def, id).toBeDefined();
+			return def && writtenMember(def);
+		};
+		expect(member("vector3.magnitude")).toEqual({
+			owner: "Vector3",
+			separator: ".",
+			name: "Magnitude",
+		});
+		expect(member("vector3.fuzzyEq")).toMatchObject({ separator: ":", name: "FuzzyEq" });
+		expect(member("event.connect")).toMatchObject({ name: "Connect" });
+		expect(member("vector3.distance")).toBeUndefined();
+		expect(member("roblox.vector3")).toBeUndefined();
 	});
 
 	it("offer off a dragged value only its own type's, by the member's name", () => {

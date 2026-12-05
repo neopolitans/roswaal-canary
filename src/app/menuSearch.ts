@@ -39,6 +39,7 @@ import {
 	visibleFrom,
 } from "../core/functionGraph.js";
 import { keywordNodes } from "../core/keywords.js";
+import { LEGACY_MEMBERS } from "../core/legacyMembers.js";
 import { luneMenuItems, lunePins } from "../core/luneCalls.js";
 import { LUAU_PRIMITIVES } from "../core/luneTypes.js";
 import { type MemberLookup, membersOfType } from "../core/members.js";
@@ -235,6 +236,78 @@ export interface MenuItem {
 	 * **ReplicatedStorage** a Get Service.
 	 */
 	detail?: string;
+	/**
+	 * The datatype member a library node is, which a search titles it by:
+	 * Magnitude is `Vector3.Magnitude` beside its old spelling
+	 * `Vector3.magnitude` and beside `Vector2.Magnitude`. See `writtenMember`.
+	 */
+	written?: WrittenMember;
+}
+
+/** A datatype's member as code writes it: `Vector3.Magnitude`, `CFrame:Lerp`. */
+export interface WrittenMember {
+	owner: string;
+	separator: "." | ":";
+	name: string;
+}
+
+/**
+ * The library's nodes that are a datatype's member but write more than it:
+ * Connect Event and Connect Once write the handler as well, so they have no
+ * template to read it from.
+ */
+const BUILTIN_MEMBERS: Readonly<Record<string, WrittenMember>> = {
+	"event.connect": { owner: "RBXScriptSignal", separator: ":", name: "Connect" },
+	"event.once": { owner: "RBXScriptSignal", separator: ":", name: "Once" },
+};
+
+/** `$in.v.Magnitude`, or `$in.a:Lerp(...)` with one level of brackets inside. */
+const MEMBER_TEMPLATE =
+	/^\$in\.([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*)|:([A-Za-z_]\w*)\((?:[^()]|\([^()]*\))*\))$/;
+
+/**
+ * The one datatype member a library node reads or calls, read off its
+ * template so the two cannot drift: `$in.v.Magnitude` on a Vector3 pin is
+ * `Vector3.Magnitude`. Undefined for a node that does anything more.
+ */
+export function writtenMember(def: NodeDef): WrittenMember | undefined {
+	if (Object.hasOwn(BUILTIN_MEMBERS, def.id)) return BUILTIN_MEMBERS[def.id];
+	const spec = def.compilesTo;
+	const outputs = spec.kind === "expr" ? Object.values(spec.outputs) : [];
+	const template =
+		spec.kind === "expr"
+			? outputs.length === 1
+				? outputs[0]
+				: undefined
+			: spec.kind === "builtin"
+				? undefined
+				: spec.template;
+	const read = template === undefined ? null : MEMBER_TEMPLATE.exec(template.trim());
+	if (!read) return undefined;
+	const owner = def.inputs.find((pin) => pin.id === read[1])?.type;
+	if (owner === undefined || !Object.hasOwn(ENGINE.datatypes, owner)) return undefined;
+	return read[2] !== undefined
+		? { owner, separator: ".", name: read[2] }
+		: { owner, separator: ":", name: read[3] };
+}
+
+/**
+ * A row's title as a search shows it: a datatype's member written out, or by
+ * its name alone off a wire that carries the datatype, as the deprecated
+ * spellings beside it are named.
+ */
+function searchTitle(item: MenuItem, carried: string | undefined): string {
+	const written = item.written;
+	if (!written) return item.title;
+	return written.owner === carried
+		? written.name
+		: `${written.owner}${written.separator}${written.name}`;
+}
+
+/** The type a wire dragged out of a value carries, if it says. */
+function carriedType(from: WireFrom | undefined): string | undefined {
+	const carried = from?.side === "out" ? from.pin.type?.replace(/\?$/, "") : undefined;
+	return carried && carried !== "any" ? carried : undefined;
 }
 
 /**
@@ -255,18 +328,32 @@ export function deprecatedTitle(item: {
 	return `Deprecated.${item.deprecatedNote ? ` ${item.deprecatedNote}` : ""}`;
 }
 
+/** An owner this long or shorter is never cut before a parameter list: `Vector3int16`. */
+const SHORT_OWNER = 12;
+
 /**
- * A title cut where it should give way: before the last `.` or `:` ahead of
- * any parameters, so `Workspace:` shortens before `FindPartOnRayWithIgnoreList`
- * does. Cut from the end, two overloads whose names share a long start read
- * the same. Null for a title with nothing to cut at.
+ * A title cut where it should give way: the owner before the last `.` or `:`,
+ * the member, and any parameter list.
+ *
+ * What gives way first is whatever is long. A member's name: the owner, so
+ * `Workspace:` shortens before `FindPartOnRayWithIgnoreList` does, since cut
+ * from the end two overloads whose names share a long start read the same. A
+ * parameter list: the list, from its end, so `make CFrame` reads
+ * `CFrame.new(x, y, z, R00, …` and not `C… new(x, …`. A short owner is then
+ * kept whole (`whole`); a longer one gives way after the list (`after`).
+ *
+ * Null for a title with nothing to cut at.
  */
-export function titleParts(title: string): { head: string; tail: string } | null {
+export function titleParts(
+	title: string,
+): { head: string; tail: string; args: string; owner: "first" | "whole" | "after" } | null {
 	const paren = title.indexOf("(");
 	const name = paren < 0 ? title : title.slice(0, paren);
 	const at = Math.max(name.lastIndexOf("."), name.lastIndexOf(":"));
-	if (at <= 0 || at === title.length - 1) return null;
-	return { head: title.slice(0, at + 1), tail: title.slice(at + 1) };
+	if (at <= 0 || at === name.length - 1) return null;
+	const args = paren < 0 ? "" : title.slice(paren);
+	const owner = args === "" ? "first" : at <= SHORT_OWNER ? "whole" : "after";
+	return { head: name.slice(0, at + 1), tail: name.slice(at + 1), args, owner };
 }
 
 /** A category's matches: a flat list, or the datatypes' groups. */
@@ -289,20 +376,26 @@ export function libraryItems(
 ): MenuItem[] {
 	const fromDefs = [...registry.values()]
 		.filter((def) => !def.targets || def.targets.includes(target))
-		.map((def) => ({
-			key: def.id,
-			title: def.title,
-			category: def.category,
-			subcategory: def.subcategory,
-			summary: def.summary,
-			color: nodeColor(def),
-			pure: def.pure === true,
-			// The runtime the *graph* is in, so a borrowed datatype is tagged
-			// as what it is here rather than averaged to Luau.
-			runtime: classifyFor(def, target),
-			runtimeLabel: runtimeLabelFor(def, target),
-			def,
-		}));
+		.map((def): MenuItem => {
+			// The datatypes' own nodes only: Connect Event and Wait For Signal
+			// are named for what they do, and found that way.
+			const written = def.category === ENGINE_TYPES ? writtenMember(def) : undefined;
+			return {
+				key: def.id,
+				title: def.title,
+				category: def.category,
+				subcategory: def.subcategory,
+				summary: def.summary,
+				color: nodeColor(def),
+				pure: def.pure === true,
+				// The runtime the *graph* is in, so a borrowed datatype is tagged
+				// as what it is here rather than averaged to Luau.
+				runtime: classifyFor(def, target),
+				runtimeLabel: runtimeLabelFor(def, target),
+				def,
+				...(written ? { written } : {}),
+			};
+		});
 
 	const fromPresets = presets.flatMap((preset): MenuItem[] => {
 		const def = registry.get(preset.defId);
@@ -737,6 +830,11 @@ export function memberItems(lookup: MemberLookup | null, from: WireFrom | undefi
  * uses it imports as, Get Member for a property and Call Method for a method,
  * and Script analysis warns on it once a value of the datatype is wired in.
  *
+ * Each is listed where the member in use is, under its heading and in its
+ * colour: `connect` beside Connect Event in Events. Under a heading of their
+ * own, at the foot of the list, the signal's old spellings were thirty rows
+ * below the node they are the old spelling of.
+ *
  * Searched, never browsed. Off a dragged wire, only the members of the type it
  * carries, named by the member alone, as a dragged value's members are.
  */
@@ -748,29 +846,41 @@ export function deprecatedDatatypeItems(
 	const getter = registry.get("value.member");
 	const caller = registry.get("call.method");
 	if (target !== "roblox" || !getter || !caller) return [];
-	const carried = from?.side === "out" ? from.pin.type?.replace(/\?$/, "") : undefined;
-	const wanted = carried && carried !== "any" ? carried : undefined;
+	const wanted = carriedType(from);
+	const current = new Map<string, NodeDef>();
+	for (const def of registry.values()) {
+		const written = writtenMember(def);
+		const key = written && `${written.owner}${written.separator}${written.name}`;
+		if (key && !current.has(key)) current.set(key, def);
+	}
 	const out: MenuItem[] = [];
 	for (const [owner, datatype] of Object.entries(ENGINE.datatypes)) {
 		if (wanted !== undefined && wanted !== owner) continue;
-		const place = {
-			category: ENGINE_TYPES,
-			// A heading of its own where the library has none: RBXScriptSignal.
-			subcategory: owner,
+		const base = {
 			// Roblox's API, tagged as the datatype's own nodes are, though the
 			// nodes it places are base Luau.
 			runtime: "roblox" as const,
 			deprecated: true as const,
 			deep: true,
 		};
+		/** Where the row goes: beside the node in use, or under its datatype. */
+		const place = (now: NodeDef | undefined, color: string) =>
+			now
+				? {
+						...base,
+						category: now.category,
+						...(now.subcategory ? { subcategory: now.subcategory } : {}),
+						color: nodeColor(now),
+					}
+				: { ...base, category: ENGINE_TYPES, subcategory: owner, color };
 		for (const property of valueProperties(owner).filter((p) => p.deprecated)) {
 			const config = { member: property.name, type: property.type };
+			const now = current.get(`${owner}.${replacementOf(owner, "property", property.name)}`);
 			out.push({
-				...place,
+				...place(now, pinColor(property.type, "data")),
 				key: `deprecated:${owner}.${property.name}`,
 				title: wanted ? property.name : `${owner}.${property.name}`,
 				summary: property.summary,
-				color: pinColor(property.type, "data"),
 				pure: true,
 				def: getter,
 				config,
@@ -781,12 +891,12 @@ export function deprecatedDatatypeItems(
 		for (const method of datatype.methods.filter((m) => m.deprecated)) {
 			const config = { args: method.params.length };
 			const literals = { method: { t: "string" as const, v: method.name } };
+			const now = current.get(`${owner}:${replacementOf(owner, "method", method.name)}`);
 			out.push({
-				...place,
+				...place(now, nodeColor(caller)),
 				key: `deprecated:${owner}:${method.name}`,
 				title: wanted ? method.name : `${owner}:${method.name}`,
 				summary: method.summary,
-				color: nodeColor(caller),
 				pure: false,
 				def: caller,
 				config,
@@ -797,6 +907,28 @@ export function deprecatedDatatypeItems(
 		}
 	}
 	return out;
+}
+
+/**
+ * The member of a datatype in use in place of a deprecated one: the one
+ * `legacyMembers.ts` names, or the one spelt the same in another case.
+ */
+function replacementOf(owner: string, kind: "property" | "method", name: string): string {
+	const legacy = LEGACY_MEMBERS.find(
+		(member) => member.owner === owner && member.kind === kind && member.name === name,
+	);
+	if (legacy) return legacy.replacement;
+	const members =
+		kind === "property"
+			? valueProperties(owner)
+			: Object.hasOwn(ENGINE.datatypes, owner)
+				? ENGINE.datatypes[owner].methods
+				: [];
+	const lower = name.toLowerCase();
+	return (
+		members.find((member) => !member.deprecated && member.name.toLowerCase() === lower)?.name ??
+		name
+	);
 }
 
 /** Everything a query is matched against. */
@@ -880,6 +1012,16 @@ export function searchMenu(
 	const made = makeMatches(query, sources.made ?? []);
 	const lead = made && from ? made.filter((item) => fitFor(item, from) > 0) : made;
 
+	// A datatype's own node is titled as the member it is, so one search
+	// names Magnitude as it names the old spelling and Vector2's: owner and
+	// member. Found by either title, so `vector3.magnitude` typed in full is
+	// the node in use and not only the deprecated one.
+	const carried = carriedType(from);
+	const shown = (item: MenuItem): MenuItem => {
+		const title = searchTitle(item, carried);
+		return title === item.title ? item : { ...item, title };
+	};
+
 	// What the engine has deprecated comes after everything in use, however
 	// well it matches: `Velocity` typed in full offers AssemblyLinearVelocity
 	// before the property it replaced.
@@ -888,7 +1030,14 @@ export function searchMenu(
 	// pin's type before one that merely connects, and the thing itself before
 	// a member of it, so `wea` into an Instance pin offers Get weapon first.
 	const ranked = searchable
-		.map((item) => ({ item, score: score(item, q), fit: from ? fitFor(item, from) : 1 }))
+		.map((item) => {
+			const as = shown(item);
+			return {
+				item: as,
+				score: Math.max(score(item, q), as === item ? 0 : score(as, q)),
+				fit: from ? fitFor(item, from) : 1,
+			};
+		})
 		.filter((x) => x.score > 0)
 		.sort(
 			(a, b) =>
@@ -1029,6 +1178,9 @@ export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 					: {}
 				: { subcategory: one.datatype }),
 			summary: own ? `${own.title} — ${one.summary}` : one.summary,
+			// Named for the call, as an instance row is for its class: the node
+			// it places is said beside it, Construct or the library's own.
+			detail: def.title,
 			color: pinColor(one.datatype, "data"),
 			pure: def.pure === true,
 			def,
@@ -1050,6 +1202,7 @@ export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 				title: `Enum.${name}`,
 				category: "Enums",
 				summary: enumSummary(name) || `Enum Item — an item of Enum.${name}.`,
+				detail: item.title,
 				color: nodeColor(item),
 				pure: true,
 				def: item,

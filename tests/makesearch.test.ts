@@ -280,8 +280,14 @@ describe("drawing the rows a verb offers", () => {
 		const names = namedItems(registry, "roblox");
 		expect(names.find((row) => row.title === "Part")?.detail).toBe("New Instance");
 		expect(names.find((row) => row.title === "ReplicatedStorage")?.detail).toBe("Get Service");
-		// A constructor's row is named after what it places already.
-		expect(made.find((row) => row.title === "Vector3.new")?.detail).toBeUndefined();
+	});
+
+	it("says the node every verb row places: enums and constructors as instances do", () => {
+		expect(drawn("new Material")[0]).toMatchObject({ title: "Enum.Material", detail: "Enum Item" });
+		expect(made.find((row) => row.title === "Vector3int16.new")?.detail).toBe("Construct");
+		expect(made.find((row) => row.title === "CFrame.lookAt")?.detail).toBe("Look At");
+		expect(made.find((row) => row.title === "Vector3.new")?.detail).toBe("Vector3");
+		for (const row of made) expect(row.detail, row.title).toBe(row.def.title);
 	});
 });
 

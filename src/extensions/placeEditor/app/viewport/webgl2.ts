@@ -9,7 +9,12 @@
  * read.
  */
 
-import { type LightingParams, lightingBlock } from "../../core/lighting.js";
+import {
+	type LightingParams,
+	lightingBlock,
+	NEON_LIGHT,
+	NEON_LIGHT_FADE,
+} from "../../core/lighting.js";
 import { MATERIAL_SHADE, MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
@@ -265,6 +270,16 @@ vec3 display(vec3 c) { vec3 t = aces(c * L[3].w); return pow(t, vec3(1.0 / 2.2))
 vec3 air(vec3 c, float d, float y) {
 	if (L[8].z > 0.5) return mix(c, L[9].rgb, clamp((d - L[8].x) / max(L[8].y - L[8].x, 1.0), 0.0, 1.0));
 	return mix(c, L[10].rgb, 1.0 - exp(-d * L[4].w));
+}
+// The Atmosphere's haze over Neon and Glass, as WebGpuView's hazy, curve and neonAir.
+bool hazy() { return L[8].z <= 0.5 && L[4].w > 0.0; }
+vec3 curve(vec3 x) {
+	return clamp((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081), 0.0, 1.0);
+}
+vec3 neonAir(vec3 shown, vec3 colour, float alpha, float d) {
+	float left = exp(-d * L[4].w);
+	vec3 light = ${NEON_LIGHT} * colour * colour * exp(-${NEON_LIGHT_FADE.toFixed(1)} * (1.0 - alpha));
+	return max(curve(light * left) + (shown - curve(light)) * left * left, 0.0);
 }
 `;
 // A material's pattern, as WebGpuView's \`pattern\` draws it.
@@ -870,8 +885,14 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	if (textured) pat = vec3(mix(1.0, lk.r * 2.0, tex.y), 1.0, tex.z * lk.g);
 	albedo *= pat.x;
 	vec3 c;
+	// Neon in the haze is faded its own way, by neonAir.
+	bool faded = false;
 	if (b.y > 0.5 && b.y < 1.5 && has(${FEATURE_BIT.neon})) {
 		c = pow(clamp(neonLevel(albedo, alpha), 0.0, 1.0), vec3(2.2));
+		if (hazy()) {
+			c = neonAir(c, albedo, alpha, d);
+			faded = true;
+		}
 		alpha = neonAlpha(alpha);
 	} else if (b.y > 2.5) {
 		float edge = 1.0 - abs(dot(n, v));
@@ -918,7 +939,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		}
 		if (has(${FEATURE_BIT.lava})) c += lavaLight(pat.z) * 2.2;
 	}
-	c = air(c, d, world.y);
+	if (!faded) c = air(c, d, world.y);
 	return vec4(c, alpha);
 }
 `;
@@ -1434,6 +1455,21 @@ void main() {
 		// Neon past the display curve, each channel capped, as WebGpuView's fs draws it.
 		float shade = M[int(vLook & 255u) * 3 + 1].y;
 		o = vec4(shade > 0.5 && shade < 1.5 ? pow(min(s.rgb, vec3(1.0)), vec3(1.0 / 2.2)) : display(s.rgb), s.a);
+		// The Atmosphere's haze over Neon and over see-through Glass, as WebGpuView's fs.
+		bool hazedNeon = shade > 0.5 && shade < 1.5 && has(${FEATURE_BIT.neon});
+		bool hazedGlass = shade > 1.5 && shade < 2.5 && s.a < 1.0;
+		if (hazy() && (hazedNeon || hazedGlass)) {
+			float left = exp(-length(L[6].xyz - vWorld) * L[4].w);
+			vec3 haze = display(L[10].rgb);
+			if (hazedNeon) {
+				o.rgb = pow(min(s.rgb + pow(haze, vec3(2.2)) * (1.0 - left), vec3(1.0)), vec3(1.0 / 2.2));
+			} else {
+				float k = pow(left, 1.0 / 2.2);
+				float through = (1.0 - s.a) * k;
+				o.rgb = (o.rgb * s.a + haze * (1.0 - s.a) * (1.0 - k)) / max(1.0 - through, 1e-4);
+				o.a = 1.0 - through;
+			}
+		}
 		// The Shadow maps view: tinted by the sun's map that shades it.
 		if (R.w > 2.5) o.rgb = sunMapTint(o.rgb, vWorld);
 	}
@@ -1713,6 +1749,8 @@ in vec3 vColour; in vec3 vWorld; in vec3 vNormal; flat in uint vId; in float vAl
 uniform vec4 M[${MATERIALS.length * 3}];
 uniform mediump sampler2DArray looks;
 uniform float seen;
+// The lighting, for the Atmosphere's haze: see main.
+uniform vec4 L[11];
 // A thin Neon part's share of the light it gives off, widened: see VS's GLOW_PASS.
 flat in float vK;
 flat in float vFade;
@@ -1736,7 +1774,9 @@ void main() {
 	vec3 e = vec3(0.0);
 	// In linear light, as WebGpuView's glowSource gives it.
 	if (b.y > 0.5 && b.y < 1.5) {
-		vec3 lit = has(${FEATURE_BIT.neonGlow}) ? pow(max(neonLevel(vColour, vAlpha), 0.0), vec3(2.2)) : vec3(0.0);
+		// In the Atmosphere's haze it glows as a Neon of a dimmer colour would, as WebGpuView's glowSource.
+		float dim = L[8].z <= 0.5 && L[4].w > 0.0 ? exp(-0.5 * length(L[6].xyz - vWorld) * L[4].w) : 1.0;
+		vec3 lit = has(${FEATURE_BIT.neonGlow}) ? pow(max(neonLevel(vColour * dim, vAlpha), 0.0), vec3(2.2)) : vec3(0.0);
 		float most = max(lit.r, max(lit.g, lit.b));
 		// As WebGpuView's glowSource: gone from 0.3, easing as Studio's captures show.
 		float fade = pow(max(1.0 - (1.0 - vAlpha) / bloom.z, 0.0), 1.1);

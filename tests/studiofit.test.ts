@@ -3,6 +3,8 @@
  * haze (lighting.ts's hazePerStud and hazeColourOf) and where the sun's
  * shadows end at each quality level (quality.ts's SHADOW_END). The numbers
  * here are the captures' own, read from grey panels and a wall's shadow.
+ * And how that haze dims Neon and what shows through Glass (neonLight,
+ * neonInHaze and glassHazeLeft), from Neon and Glass panels 300 studs off.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -23,11 +25,16 @@ import {
 	FULL_QUALITY,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
 import {
+	glassHazeLeft,
+	greyCurve,
 	hazeColourOf,
 	hazeMeanShare,
 	hazePerStud,
 	type LightingParams,
 	madeSkyMean,
+	NEON_LIGHT,
+	neonInHaze,
+	neonLight,
 	skyImagesMean,
 } from "../src/extensions/placeEditor/core/lighting.js";
 
@@ -136,6 +143,126 @@ describe("Atmosphere's haze, as Studio's captures have it", () => {
 		expect(litFor(lighting, { ...all, skyImages: false }).hazeColour).toEqual([1, 2, 3]);
 		expect(litFor({ ...lighting, skyMean: undefined }, all).hazeColour).toEqual([1, 2, 3]);
 		expect(litFor(lighting, { ...all, atmosphere: false }).hazeDensity).toBe(0);
+	});
+});
+
+/** What the haze left of a grey panel's light 300 studs off, at Density 0.3, 0.4, 0.5, 0.55 and 0.6. */
+const LEFT = [0.774, 0.446, 0.137, 0.052, 0.015];
+/**
+ * Neon panels 300 studs off against a dark sky: Transparency, the grey of
+ * the part's Color (0 to 255), then the face's display level at each of
+ * LEFT's densities; null where its own glow lit the face.
+ */
+const NEON: [number, number, (number | null)[]][] = [
+	[0, 60, [25.9, 18.1, 8.0, 5.6, 3.7]],
+	[0, 100, [128.1, 92.1, 38.0, 17.7, 7.9]],
+	[0, 140, [221.0, 190.0, 108.0, 56.6, 21.6]],
+	[0, 180, [null, 239.0, 183.0, 118.3, 51.0]],
+	[0, 220, [null, null, 228.9, 179.0, 95.6]],
+	[0, 255, [null, null, null, 216.0, 138.1]],
+	[0.1, 100, [113.8, 79.0, 32.1, 14.9, 6.4]],
+	[0.1, 180, [null, 232.0, 169.1, 104.6, 44.4]],
+	[0.1, 255, [null, null, 241.0, 205.2, 124.5]],
+	[0.2, 100, [99.6, 68.2, 27.7, 13.6, 5.7]],
+	[0.2, 140, [196.0, 158.9, 80.6, 40.0, 15.4]],
+	[0.2, 180, [241.0, 223.0, 152.7, 90.0, 36.9]],
+	[0.2, 220, [null, null, 207.7, 148.0, 70.9]],
+	[0.2, 255, [null, null, 234.0, 189.9, 106.5]],
+	[0.5, 100, [55.0, 37.3, 16.3, 9.4, 5.5]],
+	[0.5, 140, [129.0, 92.6, 39.5, 19.0, 7.6]],
+	[0.5, 180, [204.0, 170.1, 93.4, 51.0, 22.7]],
+	[0.5, 220, [null, null, 145.9, 86.4, 37.1]],
+	[0.5, 255, [null, null, 186.4, 122.7, 54.6]],
+];
+/** How opaque a see-through Neon part is drawn, and its face with no haze: the shaders' neonAlpha and neonLevel. */
+const neonAlpha = (transparency: number) => (1 - transparency * transparency) ** 0.75;
+const neonFace = (grey: number, transparency: number) =>
+	2.74 * (grey / 255) * (1 - 0.2 * transparency * Math.sqrt(transparency)) - 0.545;
+
+describe("Neon and Glass in the haze, as Studio's captures have them", () => {
+	it("has each Neon face the display curve of its light times what the haze left, to 11 levels", () => {
+		let worst = 0;
+		let squares = 0;
+		let count = 0;
+		for (const [transparency, grey, levels] of NEON) {
+			const light = neonLight((grey / 255) ** 2.2, transparency);
+			levels.forEach((level, i) => {
+				if (level === null) return;
+				const ours =
+					255 * neonAlpha(transparency) * greyCurve(light * LEFT[i]) ** (1 / 2.2) - level;
+				// At a Transparency of 0.5 a bright face is brighter than this in
+				// Studio's captures until the haze has taken most of its light.
+				if (transparency > 0.2) {
+					expect(Math.abs(ours)).toBeLessThan(28);
+					return;
+				}
+				worst = Math.max(worst, Math.abs(ours));
+				squares += ours * ours;
+				count++;
+			});
+		}
+		expect(worst).toBeLessThan(11);
+		expect(Math.sqrt(squares / count)).toBeLessThan(3);
+	});
+
+	it("gives a full Neon far more light than the display curve's top, less when see-through", () => {
+		expect(neonLight(1)).toBe(NEON_LIGHT);
+		expect(greyCurve(NEON_LIGHT)).toBeGreaterThan(0.99);
+		// The square of the colour: half the colour, a quarter of the light.
+		expect(neonLight(0.5) / neonLight(1)).toBeCloseTo(0.25, 6);
+		for (const [transparency, share] of [
+			[0.1, 0.82],
+			[0.2, 0.68],
+			[0.5, 0.37],
+		])
+			expect(Math.abs(neonLight(1, transparency) / neonLight(1) - share)).toBeLessThan(0.02);
+	});
+
+	it("draws a Neon face as it was with no haze, and to within 12 levels of Studio's once its glow is gone", () => {
+		let squares = 0;
+		let count = 0;
+		for (const [transparency, grey, levels] of NEON) {
+			const colour = (grey / 255) ** 2.2;
+			const face = neonFace(grey, transparency);
+			expect(neonInHaze(face, colour, transparency, 1)).toBeCloseTo(
+				Math.max(0, Math.min(1, face)),
+				6,
+			);
+			levels.forEach((level, i) => {
+				// The three thickest: before them the face is still most of what it is with no haze.
+				if (level === null || i < 2) return;
+				const ours =
+					255 * neonAlpha(transparency) * neonInHaze(face, colour, transparency, LEFT[i]) - level;
+				expect(Math.abs(ours)).toBeLessThan(15);
+				squares += ours * ours;
+				count++;
+			});
+		}
+		expect(Math.sqrt(squares / count)).toBeLessThan(4);
+	});
+
+	it("keeps a bright Neon full where a grey panel has lost half its light, and fades it out in the end", () => {
+		// Full cyan's lit channels with 0.46 of a part's light left, as 1,600 studs off at Density 0.26.
+		expect(neonInHaze(neonFace(255, 0), 1, 0, 0.46)).toBeGreaterThan(0.98);
+		// What dimmed it before: its face, capped at full, times what was left.
+		expect(0.46 ** (1 / 2.2)).toBeLessThan(0.71);
+		expect(neonInHaze(neonFace(255, 0), 1, 0, 0.015) * 255).toBeGreaterThan(120);
+		expect(neonInHaze(neonFace(255, 0), 1, 0, 0)).toBe(0);
+		// A dark Neon has no light to spare: it dims as a lit part does.
+		expect(neonInHaze(neonFace(100, 0), (100 / 255) ** 2.2, 0, 0.446) * 255).toBeLessThan(100);
+	});
+
+	it("dims what shows through Glass again, by the Glass's own distance", () => {
+		expect(glassHazeLeft(1)).toBe(1);
+		expect(glassHazeLeft(0)).toBe(0);
+		// A wall behind Glass 300 studs off kept this of its light, where a bare wall kept `left`.
+		for (const [left, kept] of [
+			[0.771, 0.601],
+			[0.44, 0.183],
+		])
+			expect(Math.abs(glassHazeLeft(left) ** 2.2 * left - kept)).toBeLessThan(0.02);
+		// On the display scale, where the frame is blended.
+		expect(glassHazeLeft(0.5)).toBeCloseTo(0.5 ** (1 / 2.2), 6);
 	});
 });
 

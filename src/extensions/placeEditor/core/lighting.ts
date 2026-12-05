@@ -177,6 +177,62 @@ export function hazeColourOf(
 }
 
 /**
+ * Neon's light before the haze, in the light the display curve takes, for a
+ * channel of its colour (linear, 0 to 1) and its Transparency: what the
+ * haze dims, as it dims a lit part's. Fitted to Studio's screen captures
+ * (5 Dec 2026) of grey Neon panels, 60 to 255, 300 studs off at Density 0.3
+ * to 0.6: each face was the display curve of this light times what the haze
+ * left, to 3 display levels on the whole and 11 at most where no glow lit
+ * it. The light is the square of the colour, 23.8 at full: far past the
+ * curve's top, so a bright Neon stays full, and keeps its glow, until the
+ * haze has taken most of it. It was 0.82, 0.68 and 0.37 of that at a
+ * Transparency of 0.1, 0.2 and 0.5; at 0.5 a bright face was up to 26
+ * levels brighter than this until the haze had taken most of its light.
+ */
+export const NEON_LIGHT = 23.8;
+export const NEON_LIGHT_FADE = 2;
+export function neonLight(colour: number, transparency = 0): number {
+	return NEON_LIGHT * colour * colour * Math.exp(-NEON_LIGHT_FADE * transparency);
+}
+
+/** The display curve for a grey before its gamma, as the shaders' `curve`: 0 to 1. */
+export function greyCurve(light: number): number {
+	const y =
+		(light * (light + 0.0245786) - 0.000090537) /
+		(light * (0.983729 * light + 0.432951) + 0.238081);
+	return Math.max(0, Math.min(1, y));
+}
+
+/**
+ * A Neon face in the haze, as the shaders' neonAir: `face` is the face with
+ * no haze (the shaders' neonLevel, on the display scale, 0 to 1), `left`
+ * what the haze leaves of a part's light at its distance. The curve of the
+ * light left, and what the face with no haze differs from the curve by,
+ * gone by the square of what is left; so with no haze the face is as it
+ * was. The haze's own colour is added after, by the shaders.
+ */
+export function neonInHaze(face: number, colour: number, transparency: number, left: number) {
+	const light = neonLight(colour, transparency);
+	const shown = Math.max(0, Math.min(1, face)) ** 2.2;
+	const hazed = greyCurve(light * left) + (shown - greyCurve(light)) * left * left;
+	return Math.max(0, Math.min(1, hazed)) ** (1 / 2.2);
+}
+
+/**
+ * What a see-through Glass part leaves of what is behind it, on the display
+ * scale, for what the haze leaves of a part's light at the Glass. In
+ * Studio's screen captures (5 Dec 2026) a wall behind Glass, at a
+ * Transparency of 0.3, 0.6 and 0.9, kept the square of what a bare wall
+ * kept (0.60 and 0.18 for 0.77 and 0.44), and a wall 600 studs behind the
+ * Glass what it kept bare times what the Glass's distance leaves: the haze
+ * dims what shows through Glass again, by the Glass's own distance. Plastic
+ * at a Transparency of 0.5 did not: it kept what a bare wall kept.
+ */
+export function glassHazeLeft(left: number): number {
+	return Math.max(0, Math.min(1, left)) ** (1 / 2.2);
+}
+
+/**
  * The mean colour of the sky made here, over every direction: its zenith
  * from 0.14 up, its horizon, and the ground below (see the shaders' sky).
  */

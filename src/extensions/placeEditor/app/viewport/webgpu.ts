@@ -9,7 +9,12 @@
  * read.
  */
 
-import { type LightingParams, lightingBlock } from "../../core/lighting.js";
+import {
+	type LightingParams,
+	lightingBlock,
+	NEON_LIGHT,
+	NEON_LIGHT_FADE,
+} from "../../core/lighting.js";
 import { MATERIALS, materialBlock } from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
@@ -2242,6 +2247,23 @@ fn air(c: vec3f, d: f32, y: f32) -> vec3f {
 	}
 	return mix(c, u.hazeColour.rgb, 1.0 - exp(-d * u.horizon.w));
 }
+// Whether the Atmosphere's haze is what fades the parts: some Density, and no fog of Lighting's.
+fn hazy() -> bool { return u.fog.z <= 0.5 && u.horizon.w > 0.0; }
+// The display curve for a grey before its gamma: aces() less its two colour matrices, which leave a grey as it is.
+fn curve(x: vec3f) -> vec3f {
+	return clamp((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081), vec3f(0.0), vec3f(1.0));
+}
+// A Neon face in the haze (see lighting.ts's neonLight and neonInHaze, fitted
+// to Studio's screen captures): the haze dims the light it gives, which runs
+// far past the display curve's top, so a bright Neon stays full until most of
+// that light is gone. \`shown\` is the face with no haze, and what it differs
+// from the curve by goes with the square of what is left, so with no haze it
+// is as it was. The haze's own colour is added by fs.
+fn neonAir(shown: vec3f, colour: vec3f, alpha: f32, d: f32) -> vec3f {
+	let left = exp(-d * u.horizon.w);
+	let light = ${NEON_LIGHT} * colour * colour * exp(-${NEON_LIGHT_FADE.toFixed(1)} * (1.0 - alpha));
+	return max(curve(light * left) + (shown - curve(light)) * left * left, vec3f(0.0));
+}
 // Roswaal's own hash, for a random-looking value per cell of a pattern. The
 // shifts and multipliers were found by \`scripts/find-hash.mjs\`, which says how.
 // Every caller passes whole numbers: a cell's corner, after \`floor\`.
@@ -2449,8 +2471,14 @@ fn surface(i: VOut) -> vec4f {
 	albedo = albedo * pat.x;
 	var alpha = i.alpha;
 	var c: vec3f;
+	// Neon in the haze is faded its own way, by neonAir.
+	var faded = false;
 	if (b.y > 0.5 && b.y < 1.5 && has(${FEATURE_BIT.neon}u)) {
 		c = pow(clamp(neonLevel(albedo, i.alpha), vec3f(0.0), vec3f(1.0)), vec3f(2.2));
+		if (hazy()) {
+			c = neonAir(c, albedo, i.alpha, d);
+			faded = true;
+		}
 		alpha = neonAlpha(i.alpha);
 	} else if (b.y > 2.5) {
 		let edge = 1.0 - abs(dot(n, v));
@@ -2493,7 +2521,7 @@ fn surface(i: VOut) -> vec4f {
 		}
 		if (has(${FEATURE_BIT.lava}u)) { c = c + lavaLight(pat.z) * 2.2; }
 	}
-	c = air(c, d, i.world.y);
+	if (!faded) { c = air(c, d, i.world.y); }
 	return vec4f(c, alpha);
 }
 // What gives light of its own, for the glow round it, in linear light. Neon
@@ -2506,11 +2534,16 @@ fn surface(i: VOut) -> vec4f {
 // Faded out between GLOW_NEAR and GLOW_FAR studs from the eye: far off, a
 // Neon part's halo is a few pixels wide and reads as noise, as the dashes of
 // a Texture over Neon did (the author, 1 Dec 2026), and it is drawn plain.
+// In the Atmosphere's haze a Neon part glows as one of a dimmer colour would:
+// its light is the square of its colour (lighting.ts's neonLight), so with
+// \`left\` of it left it is the Neon of its colour times the root of \`left\`,
+// and in Studio's screen captures its glow went as that Neon's does.
 fn glowSource(i: VOut) -> vec3f {
 	let away = distance(i.world, u.camPos.xyz);
-	return glowNear(i) * (1.0 - smoothstep(${GLOW_NEAR}.0, ${GLOW_FAR}.0, away));
+	let dim = select(1.0, exp(-0.5 * away * u.horizon.w), hazy());
+	return glowNear(i, dim) * (1.0 - smoothstep(${GLOW_NEAR}.0, ${GLOW_FAR}.0, away));
 }
-fn glowNear(i: VOut) -> vec3f {
+fn glowNear(i: VOut, dim: f32) -> vec3f {
 	let row = i.look & 255u;
 	let b = u.mats[row * 3u + 1u];
 	let tex = u.mats[row * 3u + 2u];
@@ -2520,7 +2553,7 @@ fn glowNear(i: VOut) -> vec3f {
 	let look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
 	if (b.y > 0.5 && b.y < 1.5) {
 		if (!has(${FEATURE_BIT.neonGlow}u)) { return vec3f(0.0); }
-		let e = pow(max(neonLevel(i.colour, i.alpha), vec3f(0.0)), vec3f(2.2));
+		let e = pow(max(neonLevel(i.colour * dim, i.alpha), vec3f(0.0)), vec3f(2.2));
 		let most = max(e.r, max(e.g, e.b));
 		// Gone from a Transparency of 0.3, easing as Studio's screen captures of a
 		// Neon part at 0.1, 0.2 and 0.25 show: 0.82, 0.5 and 0.29 of its glow.
@@ -2697,14 +2730,35 @@ ${VIEWS_WGSL}
 	var shown: vec3f;
 	if (neon) { shown = pow(min(s.rgb, vec3f(1.0)), vec3f(1.0 / 2.2)); }
 	else { shown = display(s.rgb); }
+	var alpha = s.a;
+	// The Atmosphere's haze over Neon and over see-through Glass, both on the
+	// display scale as the frame is blended. Neon (faded by neonAir) takes the
+	// haze's colour by what the haze took. Glass dims what shows through it
+	// again, by its own distance, as Studio's screen captures have it (see
+	// lighting.ts's glassHazeLeft): it covers more of what is behind it, and
+	// what it covers with is the haze's colour.
+	let hazedNeon = neon && has(${FEATURE_BIT.neon}u);
+	let hazedGlass = shade > 1.5 && shade < 2.5 && s.a < 1.0;
+	if (hazy() && (hazedNeon || hazedGlass)) {
+		let left = exp(-distance(i.world, u.camPos.xyz) * u.horizon.w);
+		let haze = display(u.hazeColour.rgb);
+		if (hazedNeon) {
+			shown = pow(min(s.rgb + pow(haze, vec3f(2.2)) * (1.0 - left), vec3f(1.0)), vec3f(1.0 / 2.2));
+		} else {
+			let k = pow(left, 1.0 / 2.2);
+			let through = (1.0 - s.a) * k;
+			shown = (shown * s.a + haze * (1.0 - s.a) * (1.0 - k)) / max(1.0 - through, 1e-4);
+			alpha = 1.0 - through;
+		}
+	}
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
 	if (u.debug.w > 2.5) {
 		let edge = nearEdge(i.world);
 		let wide = fwidth(edge);
-		return vec4f(sunMapTint(shown, i.world, edge, wide), s.a);
+		return vec4f(sunMapTint(shown, i.world, edge, wide), alpha);
 	}
-	return vec4f(shown, s.a);
+	return vec4f(shown, alpha);
 }
 // Wireframe only: each part's edges, in its own colour lifted toward white.
 @fragment fn fsWire(i: VOut) -> @location(0) vec4f {

@@ -2510,4 +2510,144 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 240_000);
+
+	/**
+	 * Neon and see-through Glass in the Atmosphere's haze, as fitted to
+	 * Studio's screen captures (lighting.ts's neonInHaze and glassHazeLeft):
+	 * a full Neon wall 1,000 studs off stays full where a grey one has lost
+	 * four tenths of its light, a mid Neon is neonInHaze's, and a wall behind
+	 * Glass is dimmed again by the Glass's own distance.
+	 */
+	it("keeps a bright Neon full in the haze and dims what shows through Glass again", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { glassHazeLeft, hazePerStud, neonInHaze } = await import(
+			"../src/extensions/placeEditor/core/lighting.js"
+		);
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		/** A wall across the view: its material, grey (0 to 255), opacity (0 to 255) and distance. */
+		type Wall = [material: string, grey: number, alpha: number, studs: number];
+		const pack = (list: Wall[]) => {
+			const data = new Float32Array(SCENE_STRIDE * list.length);
+			list.forEach(([material, grey, alpha, studs], i) => {
+				const one = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+				const words = new Uint32Array(one.buffer);
+				words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === material);
+				words[12] = (grey | (grey << 8) | (grey << 16) | (alpha << 24)) >>> 0;
+				one.set([6000, 0, 0, 0, 6000, 0, 0, 0, 1], 0);
+				one.set([0, 0, -studs], 9);
+				data.set(one, i * SCENE_STRIDE);
+			});
+			return { data, count: list.length };
+		};
+		const walls = (solid: Wall[], seeThrough: Wall[] = []) => ({
+			...scene,
+			kinds: { ...empty(scene.kinds), block: pack(solid) },
+			translucent: { ...empty(scene.translucent), block: pack(seeThrough) },
+		});
+		await view.init(canvas as unknown as HTMLCanvasElement, walls([["Neon", 255, 255, 1000]]));
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = {
+			...onThisDevice(top.features),
+			bloom: false,
+			colourCorrection: false,
+			blur: false,
+			neonGlow: false,
+			reflections: false,
+		};
+		view.setShadowMap(top.shadowMap);
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setQuality(viewQuality(top, 1));
+		const ahead: Camera = { eye: [0, 0, 0], at: [0, 0, -1], near: 0.5, far: 5000 };
+		// The middle of the view: its mean display value, 0 to 255.
+		const middle = async () => {
+			for (let i = 0; i < 6; i++) {
+				view.draw(ahead);
+				await view.settled();
+			}
+			await view.pipelinesReady();
+			view.draw(ahead);
+			await view.settled();
+			const drawn = current();
+			if (!drawn) return 0;
+			const got = await pixels(drawn.device, drawn.texture);
+			let sum = 0;
+			for (let y = HEIGHT / 2 - 2; y < HEIGHT / 2 + 2; y++)
+				for (let x = WIDTH / 2 - 2; x < WIDTH / 2 + 2; x++)
+					for (let k = 0; k < 3; k++) sum += got[(y * WIDTH + x) * 4 + k];
+			return sum / 48;
+		};
+		// The view's display curve for a grey, and a display value back to light: see the shaders' display.
+		const display = (x: number) =>
+			Math.min(
+				1,
+				Math.max(
+					0,
+					(x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081),
+				),
+			) **
+			(1 / 2.2);
+		const light = (value: number) => {
+			let [lo, hi] = [0, 50];
+			for (let i = 0; i < 50; i++) {
+				const mid = (lo + hi) / 2;
+				if (display(mid) < value / 255) lo = mid;
+				else hi = mid;
+			}
+			return lo;
+		};
+		const air = { ...lighting, fog: { ...lighting.fog, on: false }, hazeColour: [0, 0, 0] };
+		const rate = hazePerStud(0.26);
+		const left = Math.exp(-1000 * rate);
+		const both = async () => {
+			view.setLighting(litFor({ ...air, hazeDensity: 0 }, features));
+			const clear = await middle();
+			view.setLighting(litFor({ ...air, hazeDensity: rate }, features));
+			return [clear, await middle()];
+		};
+
+		// A full Neon: all of its face left, where the old rule left 0.61 ** (1 / 2.2) of it.
+		const [full, fullHazed] = await both();
+		expect(left).toBeLessThan(0.62);
+		expect(full).toBeGreaterThan(253);
+		expect(fullHazed).toBeGreaterThan(250);
+
+		// A mid Neon: neonInHaze's face, from the face drawn with no haze.
+		view.setScene(walls([["Neon", 140, 255, 1000]]));
+		const [mid, midHazed] = await both();
+		expect(mid).toBeGreaterThan(150);
+		expect(mid).toBeLessThan(253);
+		const ours = 255 * neonInHaze(mid / 255, (140 / 255) ** 2.2, 0, left);
+		expect(Math.abs(midHazed - ours)).toBeLessThan(2);
+		expect(midHazed).toBeLessThan(mid - 10);
+
+		// A grey wall, bare and then behind Glass at half its distance.
+		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]]));
+		const [wall, wallHazed] = await both();
+		const alpha = 102 / 255;
+		view.setScene(walls([["SmoothPlastic", 128, 255, 1000]], [["Glass", 128, 102, 500]]));
+		const [glass, glassHazed] = await both();
+		expect(wall).toBeGreaterThan(40);
+		// The Glass's own face, from the frame with no haze, then dimmed as any part 500 studs off.
+		const face = (glass - wall * (1 - alpha)) / alpha;
+		const faceHazed = 255 * display(light(face) * Math.exp(-500 * rate));
+		const k = glassHazeLeft(Math.exp(-500 * rate));
+		expect(k).toBeLessThan(0.9);
+		expect(Math.abs(glassHazed - (faceHazed * alpha + wallHazed * (1 - alpha) * k))).toBeLessThan(
+			2,
+		);
+		// Darker than the wall dimmed once, as it was drawn before.
+		expect(glassHazed).toBeLessThan(faceHazed * alpha + wallHazed * (1 - alpha) - 3);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 240_000);
 });

@@ -37,6 +37,8 @@ export interface RenderFeatures {
 	softEdges: boolean;
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
+	sunSummaryTest: boolean;
+	sunSixteenTest: boolean;
 	sunLookupTest: boolean;
 	farSkyOneTest: boolean;
 	skyLookupTest: boolean;
@@ -188,6 +190,24 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Near the camera, one lookup a pixel rather than four, from Level 10 up: crisper edges, closer to Studio's, and 1 to 3 ms of an iPad Pro's GPU at Native. Past the near shadow maps, one a corner rather than four. On at every level. WebGPU.",
 				"sunShadows",
+			),
+			f(
+				"sunSummaryTest",
+				"Soft sun shadows in one lookup (test)",
+				0,
+				"On trial: an edge as wide as Studio's at ShadowSoftness, read in one lookup from a summary of each near shadow map, made whenever the map is drawn. From Level 10 up. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
+			),
+			f(
+				"sunSixteenTest",
+				"Soft sun shadows in sixteen lookups (test)",
+				0,
+				"On trial, for a computer: the same edge from sixteen lookups of the map a pixel. The one-lookup switch wins where both are on. From Level 10 up. Off at every level. WebGPU.",
+				"sunShadows",
+				false,
+				true,
 			),
 			f(
 				"slowGlowTest",
@@ -734,6 +754,10 @@ export interface RenderPasses {
 	sunThroughThin: boolean;
 	/** Fewer taps in the sun's shadow: see LIT_SUN_SIMPLE. */
 	simpleSun: boolean;
+	/** The sun's shadow from its maps' summaries, a lookup a pixel: see LIT_SUN_SMOOTH. */
+	sunSummary: boolean;
+	/** The sun's shadow from sixteen lookups, where the summaries' switch is off: see LIT_SUN_SMOOTH. */
+	sunSixteen: boolean;
 	/** One sky lookup past the lighting cells: see LIT_FAR_SKY_ONE. */
 	farSkyOne: boolean;
 	/** Parts out of view, and hidden behind solid parts, left out of the camera's passes. */
@@ -756,6 +780,8 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		skyThroughWalls: on("skyThroughWalls"),
 		sunThroughThin: on("sunThroughThin"),
 		simpleSun: on("simpleSunShadows"),
+		sunSummary: on("sunSummaryTest"),
+		sunSixteen: on("sunSixteenTest") && !on("sunSummaryTest"),
 		farSkyOne: on("farSkyOneTest"),
 		frustum: on("frustumCulling"),
 		occlusion: on("occlusionCulling"),

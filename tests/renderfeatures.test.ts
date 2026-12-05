@@ -70,6 +70,8 @@ describe("the Rendering panel's switches", () => {
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
 			"sunThroughThin",
+			"sunSummaryTest",
+			"sunSixteenTest",
 			"slowGlowTest",
 			"glowMarkerTest",
 			"sunLookupTest",
@@ -158,12 +160,21 @@ describe("the Rendering panel's switches", () => {
 			skyThroughWalls: false,
 			sunThroughThin: false,
 			simpleSun: true,
+			sunSummary: false,
+			sunSixteen: false,
 			farSkyOne: false,
 			frustum: true,
 			occlusion: false,
 		});
 		// Occlusion culling's pass, once it is turned on by hand.
 		expect(passesOf({ ...STUDIO_FEATURES, occlusionCulling: true }).occlusion).toBe(true);
+		// Soft sun shadows on trial: the one-lookup switch wins where both are on.
+		const both = passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true, sunSixteenTest: true });
+		expect([both.sunSummary, both.sunSixteen]).toEqual([true, false]);
+		expect(passesOf({ ...STUDIO_FEATURES, sunSixteenTest: true }).sunSixteen).toBe(true);
+		expect(
+			passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true, sunShadows: false }).sunSummary,
+		).toBe(false);
 		// The glow's pass for a halo, Neon's or CrackedLava's (from Level 22); not
 		// for CrackedLava's lit cracks alone.
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(false);

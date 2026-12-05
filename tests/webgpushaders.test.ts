@@ -1851,4 +1851,201 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(opened).toBeGreaterThan(0);
 		view.destroy();
 	}, 180_000);
+
+	/**
+	 * Soft sun shadows on trial (two test switches): a slab's shadow on a
+	 * floor, seen from 6 studs straight above its edge, the sun 60 degrees up.
+	 * One lookup of the map draws the edge a texel wide; read from the map's
+	 * summary, or in sixteen lookups, it is ShadowSoftness's width (SUN_EDGE),
+	 * the floor beside it as lit as before and the shadow as dark. The
+	 * summaries have a layer of the sun's maps while their switch is on.
+	 */
+	it("softens a shadow's edge from the sun maps' summaries, and in sixteen lookups", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		// A floor, its top at 0, and a slab 9 studs over it.
+		const parts: [number[], number[], number][] = [
+			[[400, 1, 400], [0, -0.5, 0], 205],
+			[[20, 2, 12], [0, 10, 0], 120],
+		];
+		const data = new Float32Array(parts.length * SCENE_STRIDE);
+		parts.forEach(([size, at, grey], k) => {
+			const row = template.slice();
+			const words = new Uint32Array(row.buffer);
+			words[12] = (grey | (grey << 8) | (grey << 16) | (255 << 24)) >>> 0;
+			words[14] = plastic;
+			row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+			row.set(at, 9);
+			data.set(row, k * SCENE_STRIDE);
+		});
+		const empty = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		const rig = {
+			...scene,
+			kinds: { ...empty, block: { data, count: parts.length } },
+			translucent: empty,
+			lights: undefined,
+			effects: undefined,
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, rig);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		// The slab's shadow begins 4.8 studs before the middle of the floor: its lower edge, 9 up, 60 degrees.
+		const sun = [-0.4998, 0.8657, -0.0262];
+		const camera: Camera = { eye: [-4.8, 6, 1.2], at: [-4.8, 0, 0], near: 0.2, far: 5000 };
+		const studs = (2 * Math.hypot(6, 1.2) * Math.tan((70 * Math.PI) / 360)) / HEIGHT;
+		const building = (view as unknown as { building: Set<string> }).building;
+		const layers = () => (view as unknown as { sunMaps: GPUTexture }).sunMaps.depthOrArrayLayers;
+		/** The edge across the middle rows: its width in studs, a tenth to nine tenths, and each side's level. */
+		const edge = async (extra: object) => {
+			// The sun's shadow alone: no sky shadow under the slab.
+			const features = { ...onThisDevice(top.features), skyShadows: false, ...extra };
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(
+				litFor({ ...lighting, sun, shadowSoftness: 0.2, sunShadows: true }, features),
+			);
+			view.setScene(rig);
+			for (let i = 0; i < 6 || (building.size > 0 && i < 300); i++) {
+				view.draw(camera);
+				await view.settled();
+				if (i >= 6) await new Promise((r) => setTimeout(r, 20));
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 4; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			const { texture, device } = drawn;
+			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+			const buffer = device.createBuffer({
+				size: bytes * texture.height,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+				texture.width,
+				texture.height,
+			]);
+			device.queue.submit([encoder.finish()]);
+			await buffer.mapAsync(GPUMapMode.READ);
+			const out = new Uint8Array(buffer.getMappedRange().slice(0));
+			buffer.unmap();
+			buffer.destroy();
+			const level: number[] = [];
+			for (let x = 0; x < texture.width; x++) {
+				let sum = 0;
+				for (let y = HEIGHT / 2 - 20; y < HEIGHT / 2 + 20; y++)
+					sum += out[y * bytes + x * 4] + out[y * bytes + x * 4 + 1] + out[y * bytes + x * 4 + 2];
+				level.push(sum / 120);
+			}
+			const lit = level[20];
+			const dark = level[level.length - 20];
+			const at = (share: number) => {
+				const want = lit + (dark - lit) * share;
+				const x = level.findIndex((v) => v <= want);
+				return x - 1 + (level[x - 1] - want) / (level[x - 1] - level[x]);
+			};
+			return { width: (at(0.9) - at(0.1)) * studs, lit, dark };
+		};
+		const one = await edge({});
+		expect(layers()).toBe(3);
+		const summary = await edge({ sunSummaryTest: true });
+		expect(layers()).toBe(4);
+		const sixteen = await edge({ sunSixteenTest: true });
+		expect(layers()).toBe(3);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		// The floor is lit and the shadow dark, and each alike in all three.
+		expect(one.lit - one.dark).toBeGreaterThan(60);
+		for (const soft of [summary, sixteen]) {
+			expect(Math.abs(soft.lit - one.lit)).toBeLessThan(1.5);
+			expect(Math.abs(soft.dark - one.dark)).toBeLessThan(1.5);
+		}
+		// A texel or so; then ShadowSoftness 0.2's edge, 0.45 studs of light on this floor.
+		expect(one.width).toBeLessThan(0.16);
+		expect(summary.width).toBeGreaterThan(0.25);
+		expect(summary.width).toBeLessThan(0.65);
+		expect(sixteen.width).toBeGreaterThan(0.25);
+		expect(sixteen.width).toBeLessThan(0.65);
+		view.destroy();
+	}, 180_000);
+
+	/**
+	 * The trial's pipelines where the place has lights (the parts no light
+	 * reaches draw with their own, built for the same switches), and at a
+	 * level with the soft cascade, whose shadow is read from its own summary:
+	 * built and drawn with no GPU error.
+	 */
+	it("draws the trial's soft sun shadows with lights, and with the soft cascade", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { LIGHT_POINT, LIGHT_STRIDE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const light = new Array(LIGHT_STRIDE).fill(0);
+		light.splice(0, 8, 10, 8, 10, 30, 1, 1, 1, LIGHT_POINT);
+		light.splice(8, 4, 0, -1, 0, Math.PI / 2);
+		const lit = { ...scene, lights: light };
+		await view.init(canvas as unknown as HTMLCanvasElement, lit);
+		view.resize(WIDTH, HEIGHT);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const building = (view as unknown as { building: Set<string> }).building;
+		const layers = () => (view as unknown as { sunMaps: GPUTexture }).sunMaps.depthOrArrayLayers;
+		for (const [level, key, want] of [
+			[TOP_LEVEL, "sunSummaryTest", 4],
+			[TOP_LEVEL, "sunSixteenTest", 3],
+			[13, "sunSummaryTest", 5],
+			[13, "sunSixteenTest", 4],
+		] as const) {
+			const q = qualityLevel(level);
+			const features = { ...onThisDevice(q.features), [key]: true };
+			view.setShadowMap(q.shadowMap);
+			view.setQuality(viewQuality(q, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			view.setScene(lit);
+			for (let i = 0; i < 6 || (building.size > 0 && i < 300); i++) {
+				view.draw(camera);
+				await view.settled();
+				if (i >= 6) await new Promise((r) => setTimeout(r, 20));
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 3; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			await view.gone();
+			expect([level, key, layers(), view.gpuErrors()]).toEqual([level, key, want, []]);
+			const drawn = current();
+			if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
+		}
+		// Below Level 10 the stand-in's own blur is the shadow's look: neither switch does anything.
+		const low = qualityLevel(9);
+		view.setShadowMap(low.shadowMap);
+		view.setQuality(viewQuality(low, 1));
+		view.setRender({
+			...DEFAULT_RENDER,
+			features: { ...onThisDevice(low.features), sunSummaryTest: true },
+		});
+		for (let i = 0; i < 3; i++) {
+			view.draw(camera);
+			await view.settled();
+		}
+		expect(layers()).toBe(3);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 240_000);
 });

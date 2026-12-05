@@ -2065,7 +2065,10 @@ export const CASCADE_SLACK = 0.125;
 /**
  * Where a cascade's map stands, across the sun's way: the slice's middle
  * (`x`, `y`) and the radius it needs, and the map's middle as drawn, moved
- * by whole texels (`sx`, `sy`), and radius, with CASCADE_SLACK.
+ * by whole texels (`sx`, `sy`), and radius, with CASCADE_SLACK. And along the
+ * sun's way, for the maps' summaries (sunSummaryBand): the slice's middle
+ * (`z`, towards the sun), how far the map's eye stands from it (`top`) and
+ * the studs its depth runs over (`depth`).
  */
 export interface CascadeFit {
 	x: number;
@@ -2074,6 +2077,9 @@ export interface CascadeFit {
 	sx: number;
 	sy: number;
 	radius: number;
+	z?: number;
+	top?: number;
+	depth?: number;
 }
 
 /**
@@ -2083,7 +2089,9 @@ export interface CascadeFit {
  * as the camera moves, so its edges do not crawl, and is CASCADE_SLACK wider
  * than its slice. Then how far each reaches, the shadows' softness as a width
  * in studs, and their texels' widths with whether they are on. `fits`, given,
- * takes where each map stands.
+ * takes where each map stands. `summaries`: each map is moved by whole blocks
+ * of its summary (sunSummaryPlan), so the blocks stay where they are in the
+ * place as its texels do.
  */
 export function cascadeBlock(
 	camera: Camera,
@@ -2096,6 +2104,7 @@ export function cascadeBlock(
 	quality: ViewQuality = FULL_QUALITY,
 	mapSize: number = CASCADE_MAP,
 	fits?: CascadeFit[],
+	summaries = false,
 ): Float32Array {
 	const block = new Float32Array(CASCADE_BLOCK);
 	const n = SUN_CASCADES.length;
@@ -2122,6 +2131,8 @@ export function cascadeBlock(
 		k & 4 ? box.max[2] : box.min[2],
 	]);
 	let near = 0;
+	// Softness as a width in studs: ShadowSoftness 0.2 blurs an edge over about a third of a stud.
+	const width = quality.blobWidth ?? 0.1 + Math.max(0, Math.min(1, softness)) * 1.2;
 	// Every caster towards the sun counts, however far: Studio's shorter
 	// reaches still drew shadows cast from 1,000 studs up. The soft cascade
 	// (SOFT_AT) last, from the sharp ones' reach to its own, at SOFT_MAP.
@@ -2137,13 +2148,14 @@ export function cascadeBlock(
 		const texel = (2 * radius) / side;
 		const cx = dot(centre, x);
 		const cy = dot(centre, y);
-		const sx = Math.round(cx / texel) * texel;
-		const sy = Math.round(cy / texel) * texel;
-		fits?.push({ x: cx, y: cy, need, sx, sy, radius });
+		const step = texel * ((summaries && sunSummaryPlan(isSoft, texel, side, width)?.block) || 1);
+		const sx = Math.round(cx / step) * step;
+		const sy = Math.round(cy / step) * step;
 		centre = centre.map((v, a) => v + x[a] * (sx - cx) + y[a] * (sy - cy));
 		const along = corners.map((c) => dot(c, back) - dot(centre, back));
 		const top = Math.max(radius, ...along) + 1;
 		const depth = top - Math.min(-radius, ...along) + 1;
+		fits?.push({ x: cx, y: cy, need, sx, sy, radius, z: dot(centre, back), top, depth });
 		const eye = centre.map((v, a) => v + back[a] * top);
 		const view = new Float32Array(16);
 		[x, y, back].forEach((axis, r) => {
@@ -2171,10 +2183,130 @@ export function cascadeBlock(
 		}
 		near = far;
 	});
-	// Softness as a width in studs: ShadowSoftness 0.2 blurs an edge over about a third of a stud.
-	block[n * 16 + 3] = quality.blobWidth ?? 0.1 + Math.max(0, Math.min(1, softness)) * 1.2;
+	block[n * 16 + 3] = width;
 	block[n * 16 + 7] = 1;
 	return block;
+}
+
+/**
+ * A sun shadow's edge, from a tenth to nine tenths of the sun's light across
+ * it and measured across the sun's rays, as a share of the softness's width
+ * (cascadeBlock's, 0.1 + 1.2 × ShadowSoftness studs): 0.39 studs at
+ * ShadowSoftness 0.2. Fitted to Studio's screen captures at Level 21 (5 Dec
+ * 2026), their display values turned back into light by the viewer's own
+ * tone curve: two straight edges on flat plates, one cast from 3 studs above
+ * its plate and one from 207, read 0.42 to 0.47 studs along the plate with
+ * the camera held 6 studs from them, and as much from 40; the sun 60 degrees
+ * up and square to both, so 0.87 of that across its rays. An edge there is
+ * as wide whatever casts it and however near the camera is. Other values of
+ * ShadowSoftness were not captured.
+ */
+export const SUN_EDGE = 1.15;
+/** An edge read from a disc of lookups (sixteen, a test switch) is this many of the disc's radii wide. */
+export const SUN_DISC_EDGE = 1.37;
+/**
+ * An edge read from a map's summary is this many of its blocks wide, once
+ * steepened by SUMMARY_GAIN: each of the summary's texels the share of a
+ * window two blocks across that sees the sun, a block apart, four of them
+ * blended as bilinear filtering would. Steepened so, the edge is as wide to
+ * within a tenth wherever it falls among the blocks, and falls off as the
+ * captured edges do (a quarter to three quarters of the light over 0.26
+ * studs of their 0.45). Not steepened, it is 1.9 blocks wide, within a
+ * sixth.
+ */
+export const SUMMARY_EDGE = 1.42;
+export const SUMMARY_GAIN = 1.25;
+/** The most an edge read from a summary is steepened: a thin part's shadow is lost as it grows. */
+export const SUMMARY_GAIN_MOST = 3;
+
+/**
+ * The disc sixteen lookups are spread over (a test switch), its radius in
+ * studs: ShadowSoftness's edge in a sharp cascade, of its `width`, and no
+ * less than a texel; the soft cascade's own blur, SOFT_WIDTH studs or a
+ * texel and a half.
+ */
+export function sunDiscRadius(soft: boolean, texel: number, width: number): number {
+	return soft
+		? Math.max(SOFT_WIDTH, 1.5 * texel)
+		: Math.max((SUN_EDGE * width) / SUN_DISC_EDGE, texel);
+}
+/**
+ * The depths a summary keeps, along the sun's way, as shares of its map's
+ * radius: this far towards the sun from the slice's middle, where whatever
+ * is nearer the sun still is counted as there, and this far the other way;
+ * and how far the slice's middle may move before the summary is made again
+ * for where it is.
+ */
+export const SUMMARY_BAND = { above: 1.75, below: 1.25, drift: 0.25 };
+/**
+ * The steps a summary keeps its depths in, over its band: the farthest
+ * depth's, and sixteen times as many for the mean. The band begins on a
+ * whole step of the coarser (sunSummaryBand), so a depth is kept in the
+ * same step each time its map's summary is made again, and a shadow's edge
+ * does not waver as the camera moves.
+ */
+export const SUMMARY_STEPS = { far: 511, mean: 511 * 16 };
+
+/** A sun map's summary: see sunSummaryPlan. */
+export interface SunSummaryPlan {
+	/** A block's side, in the map's texels: even, as the map is read four texels a lookup. */
+	block: number;
+	/** Blocks across the map; the summary is as many texels a side, a part block counted. */
+	across: number;
+	/** How much the edge read from it is steepened, to be as wide as asked. */
+	gain: number;
+}
+
+/**
+ * How a sun map `side` texels across, `texel` studs each, is summed up for
+ * ShadowSoftness's edge, of the softness's `width` (SUN_EDGE): in blocks as
+ * near edge / SUMMARY_EDGE studs a side as an even count of texels comes,
+ * the edge then steepened to its width, never less than not at all; at
+ * least eight blocks across. Null where the map's own texels are already
+ * that coarse: one lookup of the map itself is as soft. `soft`: the soft
+ * cascade's map, whose own texels are its blur: blocks of two, steepened as
+ * any.
+ */
+export function sunSummaryPlan(
+	soft: boolean,
+	texel: number,
+	side: number,
+	width: number,
+): SunSummaryPlan | null {
+	if (!(texel > 0) || side < 32) return null;
+	if (soft) return { block: 2, across: side / 2, gain: SUMMARY_GAIN };
+	const want = (SUN_EDGE * width) / SUMMARY_EDGE;
+	if (!(want > texel)) return null;
+	const most = 2 * Math.floor(side / 16);
+	const block = Math.max(2, Math.min(most, 2 * Math.round(want / texel / 2)));
+	return {
+		block,
+		across: side / block,
+		gain: Math.min(SUMMARY_GAIN_MOST, Math.max(1, (SUMMARY_GAIN * block * texel) / want)),
+	};
+}
+
+/**
+ * The depths a summary keeps of a map drawn at `drawn`, for a slice whose
+ * middle is `z` along the sun's way now: the map's depth (0 to 1) where the
+ * band begins, towards the sun, and how many bands a unit of that depth is;
+ * and the band's length in studs. Null for a fit without its place along
+ * the sun's way.
+ */
+export function sunSummaryBand(
+	drawn: CascadeFit,
+	z: number,
+): { from: number; scale: number; range: number } | null {
+	if (drawn.z === undefined || drawn.top === undefined || !drawn.depth) return null;
+	const range = (SUMMARY_BAND.above + SUMMARY_BAND.below) * drawn.radius;
+	// Where the band begins along the sun's way, on a whole step: see SUMMARY_STEPS.
+	const step = range / SUMMARY_STEPS.far;
+	const start = Math.round((z + SUMMARY_BAND.above * drawn.radius) / step) * step;
+	return {
+		from: (drawn.top + drawn.z - start) / drawn.depth,
+		scale: drawn.depth / range,
+		range,
+	};
 }
 
 /**

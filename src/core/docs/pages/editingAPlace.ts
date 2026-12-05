@@ -340,6 +340,12 @@ export function editingAPlacePage(): DocPage {
 					],
 				],
 			},
+			{
+				t: "p",
+				text:
+					"Renaming a graph or folder in Roswaal asks whether its script in the place takes the new name too. " +
+					"Yes, and the next export writes that same script. No, and the old one stays.",
+			},
 		],
 	};
 }

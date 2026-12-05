@@ -151,6 +151,27 @@ export function rememberRemoval(steps: readonly (PlaceStep | null)[], stamp: str
 	setHistory(historyKey(), recordedEach(historyOf(historyKey()), steps, stamp));
 }
 
+/**
+ * A script or folder renamed in the place with its file (the Rename dialog),
+ * from `from`: on this history as a Name change made here, so Ctrl+Z takes it
+ * back and the tree follows it as it does a rename of its own.
+ */
+export function rememberPlaceRename(answer: PlaceWritten, from: readonly string[]): void {
+	writtenStamps.add(answer.stamp);
+	renamedAt.set(answer.stamp, { from: [...from], to: answer.instance.path });
+	remember(
+		answer.undo
+			? {
+					kind: "property",
+					index: answer.instance.index,
+					...answer.undo,
+					label: `${from.at(-1) ?? answer.instance.name}.Name`,
+				}
+			: null,
+		answer.stamp,
+	);
+}
+
 /** What a drag out of the tree carries when it can move the instance: its index. */
 const PLACE_MOVE = "application/x-roswaal-place-move";
 

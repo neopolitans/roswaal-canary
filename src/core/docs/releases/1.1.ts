@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.252",
+		date: "2026-12-05",
+		headline: "Renaming a script can rename it in the place too.",
+		added: [
+			"Renaming a graph or folder whose script is in the project's place asks whether the place's script takes the new name too. On, the next export writes that same script instead of adding a second beside the old one. Each rename is its own undo step in the place.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.251",
 		date: "2026-12-05",
 		headline: "Build every shader is a switch like Settings' others.",

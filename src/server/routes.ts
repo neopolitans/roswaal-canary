@@ -135,6 +135,7 @@ import {
 	findOrphanOutputs,
 	findPlaceFile,
 	findRojoProjects,
+	followLinkedFiles,
 	freePlaceName,
 	graphName,
 	graphOutputPath,
@@ -572,6 +573,38 @@ export class ApiSession {
 		};
 	}
 
+	/**
+	 * The instance in the place that the project entry at `relPath` writes,
+	 * given its graphs' Luau (`outputs`, graph to file): a graph's own script,
+	 * or the folder's own instance, the one above its scripts named as the
+	 * folder is. Null where the project has no place, none of the scripts is
+	 * in it, the instance is named otherwise, or they do not agree on one.
+	 */
+	private async placeTargetOf(
+		project: OpenProject,
+		relPath: string,
+		outputs: ReadonlyMap<string, string>,
+	): Promise<{ file: string; loaded: LoadedPlace; inst: RbxInstance } | null> {
+		if (outputs.size === 0) return null;
+		const file = await findPlaceFile(project.root, project.config);
+		if (!file) return null;
+		const loaded = await this.loadPlace(project, file);
+		const written = new Map<string, RbxInstance>();
+		planPlaceUpdate(loaded.doc, await placeEntries(project), (inst, owner) => {
+			if (!written.has(owner)) written.set(owner, inst);
+		});
+		const name = instanceNameOf(relPath, outputs);
+		const graph = /\.nodescript$/.test(relPath);
+		const found = new Set<RbxInstance>();
+		for (const output of outputs.values()) {
+			let inst = written.get(output);
+			// A graph's script is its own; a folder's is the one above its scripts.
+			while (!graph && inst && inst.name !== name) inst = inst.parent ?? undefined;
+			if (inst && inst.name === name) found.add(inst);
+		}
+		return found.size === 1 ? { file, loaded, inst: [...found][0] } : null;
+	}
+
 	/** The place as the DataModel browser is given it. See `GET /place`. */
 	private async placeAnswer(project: OpenProject, file: string, loaded: LoadedPlace) {
 		const scripts: Record<number, string> = {};
@@ -763,6 +796,26 @@ export class ApiSession {
 			 * for asking about one instance of it. A place that will not read
 			 * is a 422 saying why.
 			 */
+			/**
+			 * What a graph or folder writes in the place, for the Rename dialog
+			 * to offer to rename with it: the script, or the folder's own
+			 * instance. `{}` where the project has no place or it writes nothing
+			 * there. Its stamp and index go back with `POST /entry/rename`.
+			 */
+			"GET /place/rename-target": async (req) => {
+				const project = this.project();
+				const relPath = query(req, "path");
+				const before = await outputsOf(project, await graphsUnder(project, relPath));
+				const target = await this.placeTargetOf(project, relPath, before);
+				if (!target) return {};
+				return {
+					file: target.file,
+					stamp: target.loaded.stamp,
+					index: target.loaded.index.get(target.inst),
+					path: pathOf(target.inst),
+				};
+			},
+
 			"GET /place": async () => {
 				const project = this.project();
 				const file = await findPlaceFile(project.root, project.config);
@@ -1930,16 +1983,73 @@ export class ApiSession {
 				return { editor: await this.ability("edit")(safeJoin(project.root, relPath)) };
 			},
 
+			/**
+			 * Renames a graph or a folder. With `place` (the place's stamp, and
+			 * the index `GET /place/rename-target` gave), what it writes in the
+			 * place is renamed to match, as an unsaved edit answered with its
+			 * undo, and its links follow the files: an export then writes the
+			 * same script, not a second beside the old. Asked for, never done
+			 * for you. A place change refused after the files moved is said in
+			 * `place.problem`; the files stay renamed.
+			 */
 			"POST /entry/rename": async (req) => {
 				const project = this.project();
-				const { path: relPath, name } = fields<{ path: string; name: string }>(req);
+				const {
+					path: relPath,
+					name,
+					place,
+				} = fields<{ path: string; name: string; place?: { stamp?: string; index?: number } }>(req);
 				const source = need(relPath, "path");
 				assertNotLoneInit(source, "rename");
 				const before = await outputsOf(project, await graphsUnder(project, source));
+				// Checked before anything moves: the instance asked about is still the one.
+				const target = place ? await this.placeTargetOf(project, source, before) : null;
+				if (
+					place &&
+					(!target ||
+						target.loaded.stamp !== place.stamp ||
+						target.loaded.index.get(target.inst) !== place.index)
+				)
+					throw new HttpError(409, "The place has changed since you asked. Try the rename again.");
 				const renamed = await renameEntry(project, source, need(name, "name"));
 				await afterMove(project, source, renamed, before);
 				const maps = await followMaps(project, source, renamed);
-				return { path: renamed, ...(maps.length > 0 ? { maps } : {}) };
+				let placed: Record<string, unknown> | undefined;
+				if (target && place) {
+					try {
+						const now = await outputsOf(project, await graphsUnder(project, renamed));
+						const newName = instanceNameOf(renamed, now);
+						const from = pathOf(target.inst);
+						placed = await this.changePlace(place, (inst, loaded) => ({
+							stored: "Name",
+							value: edited(inst, loaded, "Name", newName),
+						}));
+						await renameInLinks(project, from, [...from.slice(0, -1), newName]);
+						const moves = new Map<string, string>();
+						const was = toPosix(source);
+						for (const [graph, output] of before) {
+							const graphNow = renamed + graph.slice(was.length);
+							const moved = now.get(graphNow);
+							if (!moved || moved === output) continue;
+							// A link follows only to Luau that is there: compiled now if
+							// not, or it would read as a file gone, and its script be
+							// offered to "Remove from the place". Left where it was if
+							// the graph does not compile, writing what it last wrote.
+							const there = () => exists(safeJoin(project.root, moved));
+							if (!(await there()))
+								await compileScript(project, graphNow, { write: true }).catch(() => undefined);
+							if (await there()) moves.set(output, moved);
+						}
+						await followLinkedFiles(project, moves);
+					} catch (err) {
+						placed = { problem: errorMessage(err) };
+					}
+				}
+				return {
+					path: renamed,
+					...(maps.length > 0 ? { maps } : {}),
+					...(placed ? { place: placed } : {}),
+				};
 			},
 
 			"GET /source": async (req) => ({
@@ -2368,6 +2478,21 @@ function undoBody(
 }
 
 /** A new value from Properties, in the form the file stores it. */
+/**
+ * The name what `relPath` writes goes by in the place, as Rojo names it: a
+ * graph's from its Luau (`Foo.server.luau` is Foo, an `init` its folder's),
+ * a folder's its own.
+ */
+function instanceNameOf(relPath: string, outputs: ReadonlyMap<string, string>): string {
+	const posix = toPosix(relPath);
+	if (!/\.nodescript$/.test(posix)) return path.posix.basename(posix);
+	const output = outputs.get(posix) ?? [...outputs.values()][0] ?? posix;
+	const base = path.posix
+		.basename(output)
+		.replace(/(\.server|\.client)?\.(luau|lua|nodescript)$/, "");
+	return base === "init" ? path.posix.basename(path.posix.dirname(output)) : base;
+}
+
 function edited(inst: RbxInstance, loaded: LoadedPlace, property: string, value: unknown): unknown {
 	const edit = propertyEdit(inst, property);
 	if (!edit) throw new HttpError(422, `${property} cannot be changed here.`);

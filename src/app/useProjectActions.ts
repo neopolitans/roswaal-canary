@@ -17,6 +17,7 @@ import type { AddPackageAnswer, PackageSource } from "./AddPackageDialog.jsx";
 import {
 	api,
 	type NewProjectChoice,
+	type PlaceWritten,
 	type ProjectInfo,
 	type RojoProject,
 	type TreeEntry,
@@ -36,6 +37,7 @@ import {
 } from "./host.js";
 import { importableLuau } from "./importable.js";
 import { setBeforeLeaving } from "./pages.js";
+import { type RenameTarget, renameAnswer, renameRequest } from "./renameInPlace.js";
 import type { SaveQueue } from "./saveQueue.js";
 import { store } from "./store.js";
 import { unsyncedWarning } from "./synced.js";
@@ -60,6 +62,8 @@ export interface ProjectActionsContext {
 	/** Modify DataModel Instances, which an import asks about when there is a place. */
 	modifyDataModel: boolean;
 	setModifyDataModel: (on: boolean) => void;
+	/** The place written by a rename that took its instance with it: see onTreeRename. */
+	onPlaceRenamed?: (answer: PlaceWritten, from: readonly string[]) => void;
 }
 
 /**
@@ -111,6 +115,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		setIntroOpen,
 		modifyDataModel,
 		setModifyDataModel,
+		onPlaceRenamed,
 	} = context;
 
 	/**
@@ -1427,17 +1432,26 @@ export function useProjectActions(context: ProjectActionsContext) {
 	const onTreeRename = useCallback(
 		async (target: string) => {
 			const currentName = target.split("/").pop() ?? "";
-			const name = await ask({
-				kind: "prompt",
-				title: "Rename",
-				label: "New name",
-				value: currentName,
-				confirmLabel: "Rename",
-			});
-			if (typeof name !== "string" || name === currentName) return;
+			// What it writes in the place, if anything: the dialog offers to rename that too.
+			const found = await api.placeRenameTarget(target).catch((): Partial<RenameTarget> => ({}));
+			const inPlace: RenameTarget | null =
+				typeof found.stamp === "string" && typeof found.index === "number"
+					? (found as RenameTarget)
+					: null;
+			const answer = renameAnswer(await ask(renameRequest(currentName, inPlace)), inPlace);
+			if (!answer || answer.name === currentName) return;
+			const { name } = answer;
 			try {
 				await flushUnder(target);
-				const { path: renamed } = await api.renameEntry(target, name);
+				const out = await api.renameEntry(
+					target,
+					name,
+					inPlace && answer.place ? { stamp: inPlace.stamp, index: inPlace.index } : undefined,
+				);
+				const renamed = out.path;
+				if (out.place && "problem" in out.place)
+					notify("Renamed, but not in the place", out.place.problem);
+				else if (out.place && inPlace) onPlaceRenamed?.(out.place, inPlace.path);
 				await refreshTree();
 				// Keep the tab, its history and its viewport: the file was renamed,
 				// the graph was not touched. Closing and reopening would be simpler
@@ -1448,7 +1462,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("Something went wrong", errorMessage(err));
 			}
 		},
-		[ask, notify, refreshTree, flushUnder, followMove],
+		[ask, notify, refreshTree, flushUnder, followMove, onPlaceRenamed],
 	);
 
 	const onTreeDelete = useCallback(

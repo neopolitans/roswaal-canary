@@ -249,6 +249,38 @@ export async function renameInLinks(
 }
 
 /**
+ * `.roswaal/place.json` after linked files were renamed in the project and
+ * their script in the place with them (`POST /entry/rename` with `place`):
+ * each link at a file in `moves` takes the file's new path, so an export
+ * writes the same script, not a second beside it. Nothing is written when
+ * no link names one.
+ */
+export async function followLinkedFiles(
+	project: OpenProject,
+	moves: ReadonlyMap<string, string>,
+): Promise<boolean> {
+	if (moves.size === 0) return false;
+	const file = safeJoin(project.root, LINKS_FILE);
+	const raw = await fs.readFile(file, "utf8").catch(() => null);
+	if (raw === null) return false;
+	const links = JSON.parse(raw) as PlaceLinks;
+	let moved = false;
+	for (const link of links.scripts) {
+		const now = moves.get(link.file);
+		if (now === undefined) continue;
+		link.file = now;
+		moved = true;
+	}
+	if (moved)
+		await writeFileAtomically(
+			file,
+			`${JSON.stringify(links, null, "	")}
+`,
+		);
+	return moved;
+}
+
+/**
  * `.roswaal/place.json` after the instance at `under` was deleted: every link
  * at it or inside it, found by path or by one of `ids`, taken off. A file left
  * linked to nothing keeps its entry, so an export neither puts the script back

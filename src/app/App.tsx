@@ -122,6 +122,7 @@ import {
 	PlaceBrowser,
 	PlaceProperties,
 	type PlaceTarget,
+	rememberPlaceRename,
 	rememberRemoval,
 	rememberViewerChange,
 	targetAtPath,
@@ -2264,6 +2265,10 @@ export function App() {
 		setIntroOpen,
 		modifyDataModel: prefs.modifyDataModel,
 		setModifyDataModel,
+		onPlaceRenamed: (answer, from) => {
+			rememberPlaceRename(answer, from);
+			onPlaceWritten(answer.stamp, answer.instance);
+		},
 	});
 
 	openExport.current = () => setExportOpen(true);

@@ -39,6 +39,7 @@ import type { ExportedFunction } from "../core/scriptCalls.js";
 import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
 import { notePlaceSave } from "./placeSave.js";
+import type { RenameTarget } from "./renameInPlace.js";
 
 /**
  * A script with children that became a plain graph again when its last child
@@ -784,8 +785,16 @@ export const api = {
 	reveal: (path?: string) => post<{ ok: true }>("/api/entry/reveal", { path }),
 	/** Hands a file to VS Code. Resolves with the editor it found. */
 	openInEditor: (path: string) => post<{ editor: string }>("/api/entry/edit", { path }),
-	renameEntry: (path: string, name: string) =>
-		post<{ path: string }>("/api/entry/rename", { path, name }),
+	/** With `place` (from placeRenameTarget), the place's instance is renamed too: see POST /entry/rename. */
+	renameEntry: (path: string, name: string, place?: { stamp: string; index: number }) =>
+		post<{ path: string; place?: PlaceWritten | { problem: string } }>("/api/entry/rename", {
+			path,
+			name,
+			...(place ? { place } : {}),
+		}).then(noted),
+	/** What a graph or folder writes in the place, for the Rename dialog: `{}` for nothing. */
+	placeRenameTarget: (path: string) =>
+		request<Partial<RenameTarget>>(`/api/place/rename-target?path=${encodeURIComponent(path)}`),
 
 	readSource: (path: string) =>
 		request<{ text: string }>(`/api/source?path=${encodeURIComponent(path)}`),

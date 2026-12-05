@@ -95,6 +95,7 @@ export { entryPath, safeJoin } from "./paths.js";
 export {
 	exportPlace,
 	findPlaceFile,
+	followLinkedFiles,
 	freePlaceName,
 	linkedFiles,
 	PLACE_BACKUPS,

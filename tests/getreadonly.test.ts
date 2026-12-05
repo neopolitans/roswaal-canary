@@ -73,6 +73,10 @@ const SAMPLES: [
 	["GET /place/instance", (a) => ({ stamp: stampOf(a), index: "0" })],
 	["GET /place/scene", (a) => ({ stamp: stampOf(a) })],
 	["GET /place/services", () => ({})],
+	[
+		"GET /place/rename-target",
+		() => ({ path: ".roswaal/scripts/ReplicatedStorage/Shared/Greeter.nodescript" }),
+	],
 	["GET /instances", () => ({})],
 	["GET /types", () => ({})],
 	[

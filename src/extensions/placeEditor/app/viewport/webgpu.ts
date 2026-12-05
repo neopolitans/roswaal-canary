@@ -2260,7 +2260,13 @@ fn glowNear(i: VOut) -> vec3f {
 }
 // The glow's source as vsGlow draws it: a part's light scaled by \`k\`.
 struct GOut {
-	@builtin(position) clip: vec4f, @location(0) colour: vec3f, @location(1) @interpolate(flat) id: u32,
+	// Invariant, as VOut's: the glow's source is tested against the depth the
+	// pre-pass drew for the same parts (glowOnDepth, a hair nearer), so the
+	// two must come to the very same depths. Without it an A12X iPad's
+	// compiler worked vsGlow's out a few steps farther on some frames, every
+	// Neon part failed its own depth, and the whole glow went for that frame
+	// while the camera moved (a marked recording, 5 Dec 2026).
+	@builtin(position) @invariant clip: vec4f, @location(0) colour: vec3f, @location(1) @interpolate(flat) id: u32,
 	@location(2) world: vec3f, @location(3) normal: vec3f,
 	@location(4) alpha: f32, @location(5) @interpolate(flat) look: u32,
 	@location(6) local: vec3f, @location(7) lnormal: vec3f, @location(8) @interpolate(flat) k: vec2f,

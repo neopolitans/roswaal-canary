@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.248",
+		date: "2026-12-05",
+		headline: "Neon's glow no longer drops out for single frames on older iPads.",
+		fixed: [
+			"Neon's whole glow no longer vanishes for single frames while the camera moves on an A12X iPad Pro. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.247",
 		date: "2026-12-04",
 		headline: "Fewer shaders to build before the first frame.",

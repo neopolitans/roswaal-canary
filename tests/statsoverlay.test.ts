@@ -454,3 +454,41 @@ describe("the overlay shown", () => {
 		expect(c.getState().statsOverlay).toBe(false);
 	});
 });
+
+describe("a measurement taken with a view up", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	/**
+	 * A profile, benchmark, A/B, soak or Costly here measures the finished
+	 * picture: a profile taken with the Lighting heatmap left up measured the
+	 * heatmap (7 Dec 2026). The chosen view comes back when it ends.
+	 */
+	it("draws Final output while profiling, and the chosen view again after", () => {
+		vi.stubGlobal("devicePixelRatio", 2);
+		vi.stubGlobal("requestAnimationFrame", () => 0);
+		vi.stubGlobal("document", {
+			hidden: false,
+			addEventListener: () => undefined,
+			removeEventListener: () => undefined,
+			querySelector: () => null,
+		});
+		const calls: [string, unknown[]][] = [];
+		const c = new ViewportController(() => undefined);
+		const inside = c as unknown as { view: unknown; set(patch: Record<string, unknown>): void };
+		inside.view = fakeView(calls);
+		const drawnMode = () => {
+			const last = calls.filter(([name]) => name === "setRender").at(-1);
+			return (last?.[1][0] as { mode: string } | undefined)?.mode;
+		};
+		c.setRender({ ...c.getState().render, mode: "lights" });
+		expect(drawnMode()).toBe("lights");
+		inside.set({ profiling: { phase: "As set", done: 0, of: 1 } });
+		expect(drawnMode()).toBe("lit");
+		// A setting changed during the measurement still draws the finished picture.
+		c.setRender({ ...c.getState().render, mode: "lights" });
+		expect(drawnMode()).toBe("lit");
+		expect(c.getState().render.mode).toBe("lights");
+		inside.set({ profiling: null });
+		expect(drawnMode()).toBe("lights");
+	});
+});

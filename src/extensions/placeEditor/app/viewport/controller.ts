@@ -694,7 +694,12 @@ export class ViewportController {
 	getState = (): ViewportState => this.state;
 
 	private set(patch: Partial<ViewportState>): void {
+		const wasProfiling = this.state.profiling !== null;
 		this.state = { ...this.state, ...patch };
+		// Starting or ending a measurement: the view drawn as it is to be measured,
+		// or as it was chosen again (see withSavings).
+		if (wasProfiling !== (this.state.profiling !== null))
+			this.view?.setRender(this.withSavings(this.state.render));
 		for (const l of this.listeners) l();
 	}
 
@@ -3709,7 +3714,15 @@ export class ViewportController {
 	}
 
 	/** The render settings as the view draws them: less the savings Dynamic optimization has taken. */
-	private withSavings(render: RenderSettings): RenderSettings {
+	private withSavings(chosen: RenderSettings): RenderSettings {
+		// A measurement (a profile, a benchmark, an A/B, a soak, Costly here) is of
+		// the finished picture, whatever view is chosen: one taken with the
+		// Lighting heatmap left up measured the heatmap (the author, 7 Dec 2026).
+		// The chosen view stays in the state and comes back when it ends (set).
+		const render =
+			this.state.profiling !== null && chosen.mode !== "lit"
+				? { ...chosen, mode: "lit" as const }
+				: chosen;
 		const off = (this.options.dynamicOptimization ? this.savings.off() : []).filter(isFeatureKey);
 		if (off.length === 0) return render;
 		return {

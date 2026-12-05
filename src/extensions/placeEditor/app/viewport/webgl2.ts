@@ -1470,8 +1470,9 @@ void main() {
 				o.a = 1.0 - through;
 			}
 		}
-		// The Shadow maps view: tinted by the sun's map that shades it.
-		if (R.w > 2.5) o.rgb = sunMapTint(o.rgb, vWorld);
+		// The Shadow maps view: tinted by the sun's map that shades it. The views
+		// after it are WebGPU's alone: here the picture as ever.
+		if (R.w > 2.5 && R.w < 3.5) o.rgb = sunMapTint(o.rgb, vWorld);
 	}
 }
 #endif`;
@@ -1534,7 +1535,7 @@ void main() {
 	if (has(${FEATURE_BIT.unlit})) c = albedo;
 	c = air(c, length(L[6].xyz - vWorld), vWorld.y);
 	o = vec4(display(c), t.a * vTint.a);
-	if (R.w > 2.5) o.rgb = sunMapTint(o.rgb, vWorld);
+	if (R.w > 2.5 && R.w < 3.5) o.rgb = sunMapTint(o.rgb, vWorld);
 }`;
 const VS_SKY = `#version 300 es
 out vec2 ndc;

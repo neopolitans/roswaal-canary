@@ -2727,6 +2727,9 @@ export type RenderMode =
 	| "density"
 	| "sunMaps"
 	| "skyPath"
+	| "reflections"
+	| "glowArea"
+	| "haze"
 	| "glow";
 
 export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
@@ -2738,8 +2741,57 @@ export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
 	["density", "Triangle density"],
 	["sunMaps", "Shadow maps"],
 	["skyPath", "Sky light path"],
+	["reflections", "Reflections"],
+	["glowArea", "Glow area"],
+	["haze", "Atmosphere haze"],
 	["glow", "Glow source"],
 ];
+
+/**
+ * The Reflections view's ramp (see webgpu.ts's reflSeen): a pixel that reads
+ * what is round it at all is tinted from the first colour, a trace of
+ * reflection, to the second, all of its colour. Each read is a lookup of the
+ * sky and the reflection cube, the cost the view is made to find: on an A12X
+ * the auditorium's reflections read 1 to 5 ms.
+ */
+export const REFLECT_RAMP: readonly (readonly [number, number, number])[] = [
+	[0.2, 0.8, 1.0],
+	[1.0, 0.15, 0.85],
+];
+/** How far the Reflections view tints a pixel that reads reflections: for none of its colour from them, then for all. */
+export const REFLECT_MIX: readonly [number, number] = [0.35, 0.75];
+
+/**
+ * The Atmosphere haze view's ramp: the share of a pixel's light the haze (or
+ * Lighting's fog) took, at 25, 50, 75 and 100%. Below 25% the tint fades out
+ * to none, so a pixel the haze leaves alone is the picture as ever.
+ */
+export const HAZE_RAMP: readonly (readonly [number, number, number])[] = [
+	[0.25, 0.45, 1.0],
+	[0.2, 0.85, 0.3],
+	[0.95, 0.85, 0.2],
+	[1.0, 0.15, 0.15],
+];
+export const HAZE_MIX = 0.6;
+
+/** The Glow area view's outline of the glow's screen rectangle: its colour, and its width in pixels, inside the rectangle. */
+export const GLOW_AREA_EDGE: readonly [number, number, number] = [1, 0, 1];
+export const GLOW_AREA_WIDTH = 2;
+
+/** What the Atmosphere haze view has to show: the Atmosphere's haze, Lighting's fog, or neither. */
+export type HazeShown = "atmosphere" | "fog" | "none";
+
+/**
+ * Lighting's FogEnd as a new place has it: fog that far off takes a part's
+ * light by a hundredth at 1,000 studs, so nothing to show.
+ */
+const FOG_END_NONE = 100_000;
+
+/** What the Atmosphere haze view shows for the lighting the shaders are given (litFor's): see air(). */
+export function hazeShown(l: Pick<LightingParams, "hazeDensity" | "fog">): HazeShown {
+	if (l.fog.on) return l.fog.end < FOG_END_NONE ? "fog" : "none";
+	return l.hazeDensity > 0 ? "atmosphere" : "none";
+}
 
 /**
  * The Sky light path view's tints, in the order skyVisibility sets them (see
@@ -2766,6 +2818,12 @@ export const RENDER_MODE_CODE: Record<RenderMode, number> = {
 	sunMaps: 9,
 	// The picture as ever, tinted by the way each pixel's sky share was found.
 	skyPath: 0,
+	// The picture as ever, tinted by the share of each pixel's colour reflected.
+	reflections: 0,
+	// The picture as ever, with the glow's rectangle outlined over it.
+	glowArea: 0,
+	// The picture as ever, tinted by the share of each pixel's light the haze took.
+	haze: 0,
 	// The place drawn as ever; the composite shows its glow alone (sharesComposite 5).
 	glow: 0,
 };
@@ -2903,8 +2961,9 @@ export function overdrawShare(n: number): number {
  * The Rendering panel as the place's shaders read it: the view
  * (RENDER_MODE_CODE's 0, 4 to 6), the switches' bits (featureBits), whether
  * the heatmaps are linear, and the view drawn over that: 0 none, 1 overdraw,
- * 2 triangle density, 3 the sun's maps. Overdraw and density take the
- * heatmaps' path, the sun's maps the picture's.
+ * 2 triangle density, 3 the sun's maps, 4 the sky light path, 5 reflections,
+ * 6 the glow's area, 7 the haze. Overdraw and density take the heatmaps'
+ * path, the rest the picture's.
  */
 export function renderDebug(render: RenderSettings): [number, number, number, number] {
 	const view: Partial<Record<RenderMode, number>> = {
@@ -2912,6 +2971,9 @@ export function renderDebug(render: RenderSettings): [number, number, number, nu
 		density: 2,
 		sunMaps: 3,
 		skyPath: 4,
+		reflections: 5,
+		glowArea: 6,
+		haze: 7,
 	};
 	const w = view[render.mode] ?? 0;
 	const x = w >= 3 ? 0 : w > 0 ? RENDER_MODE_CODE.cost : RENDER_MODE_CODE[render.mode];
@@ -2995,8 +3057,54 @@ function rampStops(from: number): string {
 		.join(", ");
 }
 
-/** The legend of each view after the two heatmaps, which have their own (Viewport.tsx). */
-export function renderLegend(mode: RenderMode): RenderLegend | null {
+/** The ticks of a share's bar, every quarter. */
+const QUARTERS = ["0%", "25%", "50%", "75%", "100%"];
+
+/** The haze view's caption, for what the place has to show. */
+const HAZE_CAPTION: Record<HazeShown, string> = {
+	atmosphere: "Light the Atmosphere's haze took",
+	fog: "No Atmosphere: light Lighting's fog took",
+	none: "No Atmosphere haze or fog: nothing tinted",
+};
+
+/**
+ * The legend of each view after the two heatmaps, which have their own
+ * (Viewport.tsx). `haze`: what the place has for the Atmosphere haze view.
+ */
+export function renderLegend(
+	mode: RenderMode,
+	haze: HazeShown = "atmosphere",
+): RenderLegend | null {
+	if (mode === "reflections") {
+		const [low, full] = REFLECT_RAMP.map(cssColour);
+		return {
+			kind: "bar",
+			stops: `${low} 0%, ${full} 100%`,
+			ticks: QUARTERS,
+			caption: "Colour from reflections; untinted where none is read",
+		};
+	}
+	if (mode === "haze") {
+		// None at 0%: the picture as ever, as the tint fades out below 25%.
+		const stops = HAZE_RAMP.map((c, k) => `${cssColour(c)} ${(k + 1) * 25}%`);
+		return {
+			kind: "bar",
+			stops: ["rgb(128 128 128) 0%", ...stops].join(", "),
+			ticks: QUARTERS,
+			caption: HAZE_CAPTION[haze],
+		};
+	}
+	if (mode === "glowArea") {
+		return {
+			kind: "key",
+			items: [
+				{
+					colour: cssColour(GLOW_AREA_EDGE),
+					label: "The glow's rectangle; none where nothing glows",
+				},
+			],
+		};
+	}
 	if (mode === "overdraw") {
 		const ticks: string[] = [];
 		for (let n = 1; n <= OVERDRAW_FULL; n *= 2) ticks.push(n < OVERDRAW_FULL ? `${n}` : `${n}+`);

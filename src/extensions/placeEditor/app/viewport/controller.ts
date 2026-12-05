@@ -164,6 +164,8 @@ import {
 	type Camera,
 	DEFAULT_RENDER,
 	type EffectSteps,
+	type HazeShown,
+	hazeShown,
 	lightGridCell,
 	type MeshGeometry,
 	madeGeometry,
@@ -895,6 +897,12 @@ export class ViewportController {
 		if (render.lightRanges !== was.lightRanges) this.view?.setOverlay(this.overlayLines());
 		this.abNoteChanges();
 		this.redraw();
+	}
+
+	/** What the Atmosphere haze view has to show here: the place's air as the switches leave it. */
+	hazeShown(): HazeShown {
+		if (!this.place) return "none";
+		return hazeShown(litFor(this.place.lighting, this.state.render.features));
 	}
 
 	/** Which gizmos are drawn over the view: see `visualGizmos.ts`. */

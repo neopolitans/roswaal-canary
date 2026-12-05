@@ -136,6 +136,7 @@ import {
 import { readSpeed, SPEED_MAX, SPEED_MIN, SPEED_STEP, speedText } from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
 import {
+	type HazeShown,
 	heatStyled,
 	RENDER_HEAT,
 	RENDER_MODES,
@@ -874,14 +875,20 @@ const SHOW_WORDS = {
 	help: "The finished picture, or a view to look into it.",
 	detail:
 		"For your place: the wireframe, overdraw, triangle density and the heatmaps, the place as " +
-		"the switches leave it. Roswaal's renderer: the sun's shadow maps, how each pixel's sky " +
-		"light was found, and one feature of the " +
-		"picture alone. Final output goes back to the picture.",
+		"the switches leave it. Roswaal's renderer: the sun's shadow maps; how each pixel's sky " +
+		"light was found, what reflections and the haze give it, and the glow's rectangle " +
+		"(WebGPU only); and one feature of the picture alone. Final output goes back to the picture.",
 };
 
 /** Show's views for your place, and the renderer's own: see Inspect's tabs too. */
 const PLACE_MODES: readonly RenderMode[] = ["wireframe", "overdraw", "density", "cost", "lights"];
-const RENDERER_MODES: readonly RenderMode[] = ["sunMaps", "skyPath"];
+const RENDERER_MODES: readonly RenderMode[] = [
+	"sunMaps",
+	"skyPath",
+	"reflections",
+	"glowArea",
+	"haze",
+];
 const MODE_LABEL = new Map(RENDER_MODES);
 
 /**
@@ -2652,6 +2659,8 @@ export function RenderPanel({
 }) {
 	const { render, quality, antialiasModes, statsOverlay } = useViewport(controller);
 	const apply = (next: RenderSettings) => controller.setRender(next);
+	// For the Atmosphere haze view's caption: read again as the switches change.
+	const haze = controller.hazeShown();
 	const { features } = render;
 	// See, the preset and the switches are independent: a switch changes only itself.
 	const setFeatures = (next: RenderFeatures) => apply({ ...render, features: next });
@@ -2923,7 +2932,7 @@ export function RenderPanel({
 									)}
 								</FitSelect>
 							</PanelSetting>
-							<ModeLegends render={render} apply={apply} />
+							<ModeLegends render={render} apply={apply} haze={haze} />
 							<PanelSetting settingKey="antialiasing">
 								<FitSelect
 									label="Antialiasing"
@@ -3074,7 +3083,12 @@ export function RenderPanel({
 							</div>
 							<FrameSection controller={controller} />
 							<AutomaticSection controller={controller} />
-							<ViewTiles render={render} apply={apply} modes={["lit", ...RENDERER_MODES]} />
+							<ViewTiles
+								render={render}
+								apply={apply}
+								modes={["lit", ...RENDERER_MODES]}
+								haze={haze}
+							/>
 							<div className="place-group">
 								<SectionHead title="Tools" open={toolsOpen} onToggle={toggleTools} />
 								{toolsOpen && (
@@ -3120,7 +3134,12 @@ export function RenderPanel({
 										: "Change a switch first: holding turns it back while held."}
 								</span>
 							</div>
-							<ViewTiles render={render} apply={apply} modes={["lit", ...PLACE_MODES]} />
+							<ViewTiles
+								render={render}
+								apply={apply}
+								modes={["lit", ...PLACE_MODES]}
+								haze={haze}
+							/>
 							<GizmoSection controller={controller} />
 							<div className="place-group">
 								<SectionHead title="Tools" open={toolsOpen} onToggle={toggleTools} />
@@ -3155,12 +3174,15 @@ export function RenderPanel({
 function ModeLegends({
 	render,
 	apply,
+	haze,
 }: {
 	render: RenderSettings;
 	apply: (next: RenderSettings) => void;
+	/** What the place has for the Atmosphere haze view, for its caption. */
+	haze: HazeShown;
 }) {
 	const legend = HEAT_LEGEND[render.mode];
-	const viewLegend = renderLegend(render.mode);
+	const viewLegend = renderLegend(render.mode, haze);
 	return (
 		<>
 			{heatStyled(render.mode) && (
@@ -3198,11 +3220,13 @@ function ViewTiles({
 	render,
 	apply,
 	modes,
+	haze,
 }: {
 	render: RenderSettings;
 	apply: (next: RenderSettings) => void;
 	/** The views offered here: Inspect's tabs have theirs. */
 	modes: readonly RenderMode[];
+	haze: HazeShown;
 }) {
 	const [open, toggle] = useFold(true);
 	return (
@@ -3223,7 +3247,7 @@ function ViewTiles({
 							</button>
 						))}
 					</div>
-					<ModeLegends render={render} apply={apply} />
+					<ModeLegends render={render} apply={apply} haze={haze} />
 				</>
 			)}
 		</div>

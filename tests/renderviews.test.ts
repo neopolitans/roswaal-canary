@@ -20,10 +20,14 @@ import {
 	DENSITY_FULL,
 	DENSITY_LEAST,
 	densityShare,
+	GLOW_AREA_EDGE,
+	HAZE_RAMP,
+	hazeShown,
 	heatRamp,
 	heatStyled,
 	OVERDRAW_FULL,
 	overdrawShare,
+	REFLECT_RAMP,
 	RENDER_MODE_CODE,
 	RENDER_MODES,
 	type RenderMode,
@@ -46,8 +50,10 @@ describe("the Rendering panel's views", () => {
 		expect(labels.density).toBe("Triangle density");
 		expect(labels.sunMaps).toBe("Shadow maps");
 		// Glow source draws the place as the final output does: the composite shows its glow alone.
-		// Sky light path too: the picture as ever, tinted in the shader by view 4.
-		const codes = RENDER_MODES.filter(([mode]) => mode !== "glow" && mode !== "skyPath").map(
+		// Sky light path, Reflections, Glow area and Atmosphere haze too: the
+		// picture as ever, tinted or outlined by views 4 to 7.
+		const overPicture = ["glow", "skyPath", "reflections", "glowArea", "haze"];
+		const codes = RENDER_MODES.filter(([mode]) => !overPicture.includes(mode)).map(
 			([mode]) => RENDER_MODE_CODE[mode],
 		);
 		expect(new Set(codes).size).toBe(codes.length);
@@ -55,6 +61,10 @@ describe("the Rendering panel's views", () => {
 		expect(labels.glow).toBe("Glow source");
 		expect(RENDER_MODE_CODE.skyPath).toBe(RENDER_MODE_CODE.lit);
 		expect(labels.skyPath).toBe("Sky light path");
+		for (const mode of overPicture) expect(RENDER_MODE_CODE[mode as RenderMode]).toBe(0);
+		expect(labels.reflections).toBe("Reflections");
+		expect(labels.glowArea).toBe("Glow area");
+		expect(labels.haze).toBe("Atmosphere haze");
 	});
 
 	it("reach the shaders as the heatmaps' path or the picture's, the switches' bits in y and the view in w", () => {
@@ -65,6 +75,9 @@ describe("the Rendering panel's views", () => {
 		expect(renderDebug(settings("density"))).toEqual([RENDER_MODE_CODE.cost, all, 1, 2]);
 		expect(renderDebug(settings("sunMaps"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 3]);
 		expect(renderDebug(settings("skyPath"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 4]);
+		expect(renderDebug(settings("reflections"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 5]);
+		expect(renderDebug(settings("glowArea"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 6]);
+		expect(renderDebug(settings("haze"))).toEqual([RENDER_MODE_CODE.lit, all, 1, 7]);
 		const plain = { ...DEFAULT_RENDER, heat: "cells" as const, features: upToStep(0) };
 		expect(renderDebug({ ...plain, mode: "cost" })).toEqual([
 			RENDER_MODE_CODE.cost,
@@ -82,7 +95,7 @@ describe("the Rendering panel's views", () => {
 			"density",
 		]);
 		expect(RENDER_MODES.map(([mode]) => sharesComposite(mode))).toEqual([
-			0, 0, 1, 2, 3, 4, 0, 0, 5,
+			0, 0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 5,
 		]);
 	});
 
@@ -171,6 +184,46 @@ describe("the views' legends", () => {
 		]);
 		expect(SUN_MAP_TINTS.length).toBe(SUN_CASCADES.length + 2);
 		expect(legend.items[0].colour).toBe("rgb(242 77 64)");
+	});
+
+	it("ramp Reflections and Atmosphere haze by the share, ticked every quarter", () => {
+		const quarters = ["0%", "25%", "50%", "75%", "100%"];
+		const reflections = renderLegend("reflections");
+		if (reflections?.kind !== "bar") throw new Error("a bar");
+		expect(reflections.ticks).toEqual(quarters);
+		expect(reflections.stops).toBe("rgb(51 204 255) 0%, rgb(255 38 217) 100%");
+		expect(REFLECT_RAMP.length).toBe(2);
+		const haze = renderLegend("haze");
+		if (haze?.kind !== "bar") throw new Error("a bar");
+		expect(haze.ticks).toEqual(quarters);
+		// None at 0%, then the ramp's four colours at 25, 50, 75 and 100%.
+		expect(haze.stops.split(", ").map((stop) => stop.split(" ").at(-1))).toEqual(quarters);
+		expect(HAZE_RAMP.length).toBe(4);
+		expect(haze.caption).toBe("Light the Atmosphere's haze took");
+		const caption = (shown: "fog" | "none") => {
+			const legend = renderLegend("haze", shown);
+			return legend?.kind === "bar" ? legend.caption : "";
+		};
+		expect(caption("fog")).toMatch(/^No Atmosphere/);
+		expect(caption("none")).toMatch(/^No Atmosphere.*nothing tinted$/);
+	});
+
+	it("key the Glow area view's outline", () => {
+		const legend = renderLegend("glowArea");
+		if (legend?.kind !== "key") throw new Error("a key");
+		expect(legend.items).toEqual([
+			{ colour: "rgb(255 0 255)", label: "The glow's rectangle; none where nothing glows" },
+		]);
+		expect(GLOW_AREA_EDGE).toEqual([1, 0, 1]);
+	});
+
+	it("say what the Atmosphere haze view has to show, as the shaders' air() takes it", () => {
+		const fog = { start: 0, end: 100_000, colour: [0.5, 0.5, 0.5], on: false };
+		expect(hazeShown({ hazeDensity: 0.002, fog })).toBe("atmosphere");
+		expect(hazeShown({ hazeDensity: 0, fog })).toBe("none");
+		// No Atmosphere: Lighting's fog, as far as a new place's is nothing to show.
+		expect(hazeShown({ hazeDensity: 0, fog: { ...fog, on: true } })).toBe("none");
+		expect(hazeShown({ hazeDensity: 0, fog: { ...fog, on: true, end: 500 } })).toBe("fog");
 	});
 
 	it("are their own only after the two heatmaps", () => {

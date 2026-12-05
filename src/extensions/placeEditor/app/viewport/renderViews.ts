@@ -1,7 +1,8 @@
 /**
  * The shaders' part of the Rendering panel's Overdraw, Triangle density and
- * Shadow maps views, for both renderers: see view.ts's renderDebug for how
- * the mode reaches them, and renderLegend for what their colours mean.
+ * Shadow maps views, for both renderers, and WebGPU's tints for Reflections
+ * and Atmosphere haze: see view.ts's renderDebug for how the mode reaches
+ * them, and renderLegend for what their colours mean.
  */
 
 import { EFFECT_COST } from "./effects.js";
@@ -11,8 +12,12 @@ import {
 	DENSITY_LEAST,
 	DENSITY_LEAST_AREA,
 	DENSITY_LOW,
+	HAZE_MIX,
+	HAZE_RAMP,
 	NEAR_EDGE_TINT,
 	OVERDRAW_FULL,
+	REFLECT_MIX,
+	REFLECT_RAMP,
 	type RenderMode,
 	SKY_VIEWS,
 	SUN_MAP_MIX,
@@ -72,7 +77,8 @@ const DENSITY_SHADE = "0.6 + 0.4 * max(dot(n, normalize(vec3(0.4, 1.0, 0.25))), 
 
 /**
  * WebGpuView's place shader, after its \`shade\`, \`sunSees\` and skyVisibility:
- * overdraw's count, triangle density's vertex and fragment, and the sun maps' tint.
+ * overdraw's count, triangle density's vertex and fragment, the sun maps' tint,
+ * and the tints of the views after it (viewTint).
  */
 export const VIEWS_WGSL = /* wgsl */ `
 // Overdraw: one share for each surface drawn, added to what is under it.
@@ -122,6 +128,40 @@ fn sunMapTint(c: vec3f, p: vec3f, edge: f32, wide: f32) -> vec3f {
 	var tinted = mix(c, tints[sunMapAt(p)], ${f(SUN_MAP_MIX)});
 	if (skyU.near.w > 0.5 && abs(edge - 1.0) < wide * 1.5) { tinted = ${wgslVec(NEAR_EDGE_TINT)}; }
 	return tinted;
+}
+// For the Reflections view (debug.w 5): 0 where surface() read no reflection,
+// else 1 and the share of its colour the reflections gave. Worked out only
+// while that view is on, behind a test of the uniform alone.
+var<private> reflSeen: f32;
+// For the Atmosphere haze view (debug.w 7): the share of a pixel's light the
+// air took, as air() or neonAir found it. Set as they go, read by that view alone.
+var<private> airTook: f32;
+// The Reflections view: untinted where nothing was read, then the ramp from
+// a trace of reflection to all of the colour.
+fn reflTint(c: vec3f) -> vec3f {
+	if (reflSeen < 0.5) { return c; }
+	let share = clamp(reflSeen - 1.0, 0.0, 1.0);
+	let t = mix(${wgslVec(REFLECT_RAMP[0])}, ${wgslVec(REFLECT_RAMP[1])}, share);
+	return mix(c, t, mix(${f(REFLECT_MIX[0])}, ${f(REFLECT_MIX[1])}, share));
+}
+// The Atmosphere haze view: the ramp's colours at 25, 50, 75 and 100% of the
+// light taken, the tint fading out below 25% so untouched pixels are as ever.
+fn hazeTint(c: vec3f) -> vec3f {
+	let s = clamp(airTook, 0.0, 1.0) * 4.0;
+	var t = mix(${wgslVec(HAZE_RAMP[0])}, ${wgslVec(HAZE_RAMP[1])}, clamp(s - 1.0, 0.0, 1.0));
+	t = mix(t, ${wgslVec(HAZE_RAMP[2])}, clamp(s - 2.0, 0.0, 1.0));
+	t = mix(t, ${wgslVec(HAZE_RAMP[3])}, clamp(s - 3.0, 0.0, 1.0));
+	return mix(c, t, ${f(HAZE_MIX)} * min(s, 1.0));
+}
+// The views that tint the picture by what was noted on the way to it: the
+// sky light path (4), reflections (5) and the haze (7). Glow area (6) is the
+// composite's outline, so the picture is left as it is. Tested on the uniform
+// alone, so a pixel's path through it is the same for the whole draw.
+fn viewTint(c: vec3f) -> vec3f {
+	if (u.debug.w > 6.5) { return hazeTint(c); }
+	if (u.debug.w > 5.5) { return c; }
+	if (u.debug.w > 4.5) { return reflTint(c); }
+	return skyPathTint(c);
 }
 `;
 

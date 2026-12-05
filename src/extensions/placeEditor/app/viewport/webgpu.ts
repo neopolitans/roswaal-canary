@@ -139,6 +139,8 @@ import {
 	FULL_QUALITY,
 	farSkyCentre,
 	fingerprint,
+	GLOW_AREA_EDGE,
+	GLOW_AREA_WIDTH,
 	GLOW_NARROW,
 	GLOW_THIN,
 	GLOW_WIDE,
@@ -621,10 +623,23 @@ fn glowHere(clip: vec2f) -> bool { return all(clip >= grade[2].xy) && all(clip <
 // Glow path marker (a test switch, p.x): a square in the corner, green where the
 // moving frame's add ran with the glow's gain on, red where it ran with none.
 fn glowMarked(clip: vec2f) -> bool { return p.x > 0.5 && clip.x < 48.0 && clip.y < 48.0; }
+// The Glow area view (p.y): the glow's rectangle outlined just inside its
+// edge, so the moving frame's add, scissored to the rectangle, draws it as
+// the composite does. A frame that lays no glow has no rectangle (grade[2]
+// all 0), so nothing is outlined.
+fn glowEdge(clip: vec2f) -> bool {
+	let inLow = clip - grade[2].xy;
+	let inHigh = grade[2].zw - clip;
+	let least = min(min(inLow.x, inLow.y), min(inHigh.x, inHigh.y));
+	return p.y > 0.5 && glowHere(clip) && least < ${GLOW_AREA_WIDTH.toFixed(1)};
+}
+const GLOW_EDGE = vec3f(${GLOW_AREA_EDGE.map((v) => v.toFixed(1)).join(", ")});
 @fragment fn fsGlowAdd(i: Out) -> @location(0) vec4f {
 	// Sampled first: a branch on the pixel before a sample is not allowed.
 	let g = glowOver(glowAt(i.uv), i.clip.xy);
 	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), p.z > 0.0), 0.0); }
+	// Blended as a screen, c + g (1 - c): the edge's full channels come out full.
+	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 0.0); }
 	return vec4f(g, 0.0);
 }
 @fragment fn fsComposite(i: Out) -> @location(0) vec4f {
@@ -645,6 +660,7 @@ fn glowMarked(clip: vec2f) -> bool { return p.x > 0.5 && clip.x < 48.0 && clip.y
 	if (glowHere(i.clip.xy)) { c = f + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - f); }
 	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
 	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 1.0), vec3f(0.0, 0.3, 1.0), p.z > 0.0), 1.0); }
+	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 1.0); }
 	// ColorCorrection on the display values, as fitted to Studio's captures:
 	// brightness adds, contrast scales round mid-grey, saturation away from
 	// grey, and the tint multiplies.
@@ -2258,11 +2274,16 @@ fn display(c: vec3f) -> vec3f {
 // The air between a surface and the camera: Lighting's fog, or the
 // Atmosphere's haze, the same at every height as in Studio's screen
 // captures (see lighting.ts's hazePerStud): a part fades into the sky's colour.
+// What it takes is noted in airTook for the Atmosphere haze view.
 fn air(c: vec3f, d: f32, y: f32) -> vec3f {
 	if (u.fog.z > 0.5) {
-		return mix(c, u.fogColour.rgb, clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1.0), 0.0, 1.0));
+		let fogged = clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1.0), 0.0, 1.0);
+		airTook = fogged;
+		return mix(c, u.fogColour.rgb, fogged);
 	}
-	return mix(c, u.hazeColour.rgb, 1.0 - exp(-d * u.horizon.w));
+	let took = 1.0 - exp(-d * u.horizon.w);
+	airTook = took;
+	return mix(c, u.hazeColour.rgb, took);
 }
 // Whether the Atmosphere's haze is what fades the parts: some Density, and no fog of Lighting's.
 fn hazy() -> bool { return u.fog.z <= 0.5 && u.horizon.w > 0.0; }
@@ -2275,9 +2296,11 @@ fn curve(x: vec3f) -> vec3f {
 // far past the display curve's top, so a bright Neon stays full until most of
 // that light is gone. \`shown\` is the face with no haze, and what it differs
 // from the curve by goes with the square of what is left, so with no haze it
-// is as it was. The haze's own colour is added by fs.
+// is as it was. The haze's own colour is added by fs. The haze took what is
+// not left, as air() notes for a lit part.
 fn neonAir(shown: vec3f, colour: vec3f, alpha: f32, d: f32) -> vec3f {
 	let left = exp(-d * u.horizon.w);
+	airTook = 1.0 - left;
 	let light = ${NEON_LIGHT} * colour * colour * exp(-${NEON_LIGHT_FADE.toFixed(1)} * (1.0 - alpha));
 	return max(curve(light * left) + (shown - curve(light)) * left * left, vec3f(0.0));
 }
@@ -2533,8 +2556,20 @@ fn surface(i: VOut) -> vec4f {
 			// costliest work on an iPad at Native (canary.84).
 			let r = reflect(-v, n);
 			// A metal shows what is round it, blurred, in its own colour.
-			if (a.z > 0.5) { c = c + envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * ${METAL_SEEN.toFixed(2)}; }
-			if (mirror > 0.001) { c = mix(c, envSees(i.world, r, vis, 0.0), mirror); }
+			// The Reflections view (debug.w 5, a uniform) notes what each read
+			// gave in reflSeen: the metal's share of the colour by its luminance,
+			// then the mirror's by how much of the colour it replaces.
+			let noted = u.debug.w > 4.5 && u.debug.w < 5.5;
+			if (a.z > 0.5) {
+				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * ${METAL_SEEN.toFixed(2)};
+				c = c + metal;
+				let lum = vec3f(0.2126, 0.7152, 0.0722);
+				if (noted) { reflSeen = 1.0 + dot(metal, lum) / max(dot(c, lum), 1e-4); }
+			}
+			if (mirror > 0.001) {
+				c = mix(c, envSees(i.world, r, vis, 0.0), mirror);
+				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, mirror); }
+			}
 		}
 		if (has(${FEATURE_BIT.lava}u)) { c = c + lavaLight(pat.z) * 2.2; }
 	}
@@ -2768,8 +2803,9 @@ ${VIEWS_WGSL}
 			alpha = 1.0 - through;
 		}
 	}
-	// The Sky light path view: tinted by the way this pixel's sky share was found.
-	if (u.debug.w > 3.5) { return vec4f(skyPathTint(shown), alpha); }
+	// Sky light path, Reflections and Atmosphere haze: tinted by what this
+	// pixel's way here noted (viewTint); Glow area leaves it as it is.
+	if (u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
 	if (u.debug.w > 2.5) {
@@ -2947,6 +2983,9 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 	let edge = nearEdge(i.world);
 	let wide = fwidth(edge);
 	let lit = imageLit(i, t);
+	// The views after Shadow maps tint an image as its part (viewTint): its
+	// sky light path and haze; it reads no reflection, so Reflections leaves it.
+	if (u.debug.w > 3.5) { return vec4f(viewTint(display(lit.rgb)), lit.a); }
 	if (u.debug.w > 2.5) { return vec4f(sunMapTint(display(lit.rgb), i.world, edge, wide), lit.a); }
 	return vec4f(display(lit.rgb), lit.a);
 }
@@ -6621,6 +6660,10 @@ fn at(c: vec2i) -> u32 {
 			sameRect(span?.reach ?? null, this.glowHeldRect);
 		const glowing = sourced && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
+		// The Glow area view draws the place as the final output does, so it
+		// lays the glow the same ways, moving and still, and outlines the
+		// rectangle in whichever does (glowEdge).
+		const asLit = mode === "lit" || mode === "glowArea";
 		// The camera moving: the place drawn straight into the screen, and the
 		// glow, made small and blurred before the place's pass ends, blended
 		// over it at its end (glowAdd). No frame drawn into its own texture, and
@@ -6635,7 +6678,7 @@ fn at(c: vec2i) -> u32 {
 			!still &&
 			!this.holdGlowAlways &&
 			this.samples === 1 &&
-			mode === "lit" &&
+			asLit &&
 			!!this.glowAdd &&
 			!!this.compositeGroup;
 		// The place is drawn into its own texture first when anything is added
@@ -6648,7 +6691,8 @@ fn at(c: vec2i) -> u32 {
 			new Float32Array([
 				// Glow path marker (a test switch): see glowMarked.
 				featureOn(this.render.features, "glowMarkerTest") ? 1 : 0,
-				0,
+				// The Glow area view: the rectangle outlined (glowEdge).
+				mode === "glowArea" ? 1 : 0,
 				glowing ? this.shape.gain : 0,
 				sharesComposite(mode),
 			]),
@@ -6778,7 +6822,7 @@ fn at(c: vec2i) -> u32 {
 		const holdable =
 			!!glow &&
 			this.samples === 1 &&
-			mode === "lit" &&
+			asLit &&
 			!heat &&
 			!wire &&
 			!tinted &&

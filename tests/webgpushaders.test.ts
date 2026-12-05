@@ -1137,10 +1137,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		 * a profile's frames are), still with nothing held, or still again,
 		 * the source and the blur held from the frame before.
 		 */
-		const frame = async (features: object, how: Way, settle = true) => {
+		const frame = async (features: object, how: Way, settle = true, mode: RenderMode = "lit") => {
 			if (settle) {
 				view.setRender({
 					...DEFAULT_RENDER,
+					mode,
 					features: { ...onThisDevice(top.features), ...features },
 				});
 				for (let i = 0; i < 4; i++) {
@@ -1775,6 +1776,164 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const path = await shot("skyPath");
 		expect(path.errors).toEqual([]);
 		expect(Math.abs(path.figures.mean - plain.figures.mean)).toBeGreaterThan(1);
+	}, 180_000);
+
+	/**
+	 * A view of M103 (or `place`) in `mode`, drawn until settled at the top
+	 * level with `features` over its own and `lighting` over M103's: its
+	 * pixels, and the GPU's errors.
+	 */
+	async function viewPixels(
+		mode: RenderMode,
+		{
+			place,
+			lighting: over = {},
+			features: more = {},
+			camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 },
+		}: { place?: PlaceScene; lighting?: object; features?: object; camera?: Camera } = {},
+	) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const top = qualityLevel(TOP_LEVEL);
+		const features = { ...onThisDevice(top.features), ...more };
+		const view = new WebGpuView("off");
+		const stand = standInCanvas();
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, place ?? scene);
+		view.resize(WIDTH, HEIGHT);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, mode, features });
+		view.setLighting(litFor({ ...lighting, ...over }, features));
+		await view.pipelinesReady();
+		for (let i = 0; i < 8; i++) {
+			view.draw(camera);
+			await view.settled();
+		}
+		const c = stand.current()!;
+		const out = await pixels(c.device, c.texture);
+		const errors = view.gpuErrors();
+		view.destroy();
+		return { pixels: out, errors };
+	}
+
+	/** The share of two pictures' pixels whose channels differ by more than `by`. */
+	function pixelsUnlike(a: Uint8Array, b: Uint8Array, by: number): number {
+		let n = 0;
+		for (let i = 0; i < a.length; i += 4)
+			if ([0, 1, 2].some((k) => Math.abs(a[i + k] - b[i + k]) > by)) n++;
+		return n / (a.length / 4);
+	}
+
+	/**
+	 * The Reflections view (debug.w 5, reflSeen): M103 with a mirror in view
+	 * (SmoothPlastic, Reflectance 1) is tinted where it reads reflections, and
+	 * with Sky and Scene reflections switched off nothing reads them, so the view is the
+	 * plain picture.
+	 */
+	it("tints the picture by how much of each pixel's colour reflections gave", async () => {
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene } = m103();
+		const blocks = scene.kinds.block;
+		const data = new Float32Array(blocks.data.length + SCENE_STRIDE);
+		data.set(blocks.data);
+		const row = blocks.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(row.buffer);
+		// The material's row in the low byte, Reflectance x 255 in the next.
+		words[14] =
+			(words[14] & ~0xffff) | MATERIALS.findIndex((m) => m.name === "SmoothPlastic") | (255 << 8);
+		words[12] = 0xffffffff;
+		row.set([10, 0, 0, 0, 10, 0, 0, 0, 10], 0);
+		row.set([2, 30, 16], 9);
+		data.set(row, blocks.count * SCENE_STRIDE);
+		const place = { ...scene, kinds: { ...scene.kinds, block: { data, count: blocks.count + 1 } } };
+		// Square to the mirror's face, 24 studs off: a third of the screen high.
+		const camera: Camera = { eye: [2, 32, 45], at: [2, 30, 16], near: 0.5, far: 5000 };
+		const plain = await viewPixels("lit", { place, camera });
+		const seen = await viewPixels("reflections", { place, camera });
+		expect(seen.errors).toEqual([]);
+		// The mirror's face and the rest that reflect: a share of the screen, not all of it.
+		const tinted = pixelsUnlike(plain.pixels, seen.pixels, 8);
+		expect(tinted).toBeGreaterThan(0.01);
+		expect(tinted).toBeLessThan(0.9);
+		const off = { skyReflections: false, sceneReflections: false };
+		const plainOff = await viewPixels("lit", { place, camera, features: off });
+		const seenOff = await viewPixels("reflections", { place, camera, features: off });
+		expect(seenOff.errors).toEqual([]);
+		expect(pixelsUnlike(plainOff.pixels, seenOff.pixels, 2)).toBeLessThan(0.001);
+	}, 240_000);
+
+	/**
+	 * The Atmosphere haze view (debug.w 7, airTook): M103 in an Atmosphere of
+	 * Density 0.5 is tinted by what the haze took, and with no haze or fog the
+	 * view is the plain picture.
+	 */
+	it("tints the picture by how much of each pixel's light the haze took", async () => {
+		const { hazePerStud } = await import("../src/extensions/placeEditor/core/lighting.js");
+		const { lighting } = m103();
+		const fog = { ...lighting.fog, on: false };
+		const hazy = { hazeDensity: hazePerStud(0.5), fog };
+		const plain = await viewPixels("lit", { lighting: hazy });
+		const haze = await viewPixels("haze", { lighting: hazy });
+		expect(haze.errors).toEqual([]);
+		expect(pixelsUnlike(plain.pixels, haze.pixels, 8)).toBeGreaterThan(0.2);
+		const clear = { hazeDensity: 0, fog };
+		const plainClear = await viewPixels("lit", { lighting: clear });
+		const hazeClear = await viewPixels("haze", { lighting: clear });
+		expect(hazeClear.errors).toEqual([]);
+		expect(pixelsUnlike(plainClear.pixels, hazeClear.pixels, 2)).toBeLessThan(0.001);
+	}, 240_000);
+
+	/**
+	 * The Glow area view (p.y, glowEdge): a small Neon part's glow rectangle
+	 * outlined two pixels inside its edge, moving (the glow added in the
+	 * place's pass, scissored to the rectangle) and still (the composite), and
+	 * the rest of the picture as the final output's. With nothing glowing
+	 * there is no rectangle, and no outline.
+	 */
+	it("outlines the glow's rectangle, moving and still, and nothing with no glow", async () => {
+		const { view, frame, plastic } = await neonView([[2, [0, 0, 0]]]);
+		const rect = () =>
+			(
+				view as unknown as {
+					glowSpanNow: { reach: { x0: number; y0: number; x1: number; y1: number } } | null;
+				}
+			).glowSpanNow?.reach ?? null;
+		for (const how of ["moving", "still"] as const) {
+			const lit = await frame({}, how, true, "lit");
+			const area = await frame({}, how, true, "glowArea");
+			const r = rect();
+			if (!r) throw new Error("a rectangle");
+			// A small part's rectangle: inside the screen, with room round it.
+			expect(r.x0).toBeGreaterThan(0);
+			expect(r.x1).toBeLessThan(WIDTH);
+			let edge = 0;
+			let notEdge = 0;
+			let elsewhere = 0;
+			for (let y = 0; y < HEIGHT; y++)
+				for (let x = 0; x < WIDTH; x++) {
+					const i = (y * WIDTH + x) * 4;
+					const inside = x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1;
+					const near = Math.min(x - r.x0, y - r.y0, r.x1 - 1 - x, r.y1 - 1 - y) < 2;
+					if (inside && near) {
+						edge++;
+						// Full red and blue (the canvas is BGRA, magenta either way).
+						if (area[i] < 250 || area[i + 2] < 250) notEdge++;
+					} else if ([0, 1, 2].some((k) => Math.abs(area[i + k] - lit[i + k]) > 2)) elsewhere++;
+				}
+			expect([how, edge > 0, notEdge, elsewhere]).toEqual([how, true, 0, 0]);
+		}
+		// Every frame laid its glow, both ways counted for the Profiler's Live view.
+		const counts = view.stats().glowFrames;
+		expect(counts?.moving).toBeGreaterThan(0);
+		expect(counts?.laidAfter).toBeGreaterThan(0);
+		// Nothing glowing: no rectangle, and the picture as the final output's.
+		plastic();
+		const lit = await frame({}, "still", true, "lit");
+		const area = await frame({}, "still", true, "glowArea");
+		expect(rect()).toBeNull();
+		expect(pixelsUnlike(lit, area, 2)).toBe(0);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
 	}, 180_000);
 
 	/**

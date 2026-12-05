@@ -202,21 +202,25 @@ export function callbackMemberOf(config: NodeConfig | undefined): string {
 }
 
 /**
- * A callback node's header, worded as the menu's rows are: the name it is
- * assigned under with its `On` set apart, so `On Added`, `On TouchEnded`,
- * `On PropertyChanged.Color`, `On AttributeChanged.Health`. One rule for every
- * kind keeps Roblox's own names as they are written, where spacing some of
- * them read `On AncestryChanged` beside `On Anchored Changed`; and a
- * property's row cannot be mistaken for an event's, as Humanoid's `Health`
- * and `HealthChanged` would be. Undefined for a callback that takes a name
+ * A callback node's header, worded as the menu's rows are: `On Added`,
+ * `On TouchEnded`, `On Color Changed`, `On Health Attribute Changed`. An
+ * event keeps Roblox's own name, unspaced, so Humanoid's `HealthChanged`
+ * event reads `On HealthChanged` and its `Health` property's change
+ * `On Health Changed`: the developer's call, as a sentence reads better than
+ * `On PropertyChanged.Health`. Undefined for a callback that takes a name
  * and has none yet, when the header says Collection Callback.
  */
 export function callbackTitle(config: NodeConfig | undefined): string | undefined {
-	const name = callbackName(config);
-	return name === undefined ? undefined : onTitle(name);
+	const rule = callbackRuleOf(config);
+	if (!rule.names) return onTitle(rule.luau);
+	const member = callbackMemberOf(config);
+	if (member === "") return undefined;
+	if (rule.kind === "property") return `On ${member} Changed`;
+	if (rule.kind === "attribute") return `On ${member} Attribute Changed`;
+	return `On ${member}`;
 }
 
-/** `On Added` for `OnAdded`, `On PropertyChanged.Color` for `OnPropertyChanged.Color`. */
+/** `On Added` for `OnAdded`, `On PreRender` for `OnPreRender`. */
 export function onTitle(luau: string): string {
 	return `On ${luau.slice(2)}`;
 }

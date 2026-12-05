@@ -1423,12 +1423,19 @@ function proseWordAt(text: string, query: string): boolean {
 }
 
 /**
- * A lower-cased title as a Collection Callback's is searched: `on color` for
- * `on propertychanged.color`. The property or attribute is what somebody
- * types after the `On`, not the kind of callback it is.
+ * A lower-cased Collection Callback title as the name it is assigned under:
+ * `propertychanged.color` for `on color changed`, `attributechanged.health`
+ * for `on health attribute changed`. The title is read as a sentence, and
+ * "on color" and "color changed" find it as it is; this is so the Luau
+ * somebody has written, `PropertyChanged`, finds it too. Any other title is
+ * returned as it is.
  */
 export function callbackSearchTitle(title: string): string {
-	return title.replace(/^on (property|attribute)changed\./, "on ");
+	// The attribute row before it has one: `On Attribute Changed`, no property.
+	if (title === "on attribute changed") return "attributechanged.";
+	const named = /^on ([a-z0-9_]+) (attribute )?changed( \(.*\))?$/.exec(title);
+	if (!named) return title;
+	return `${named[2] ? "attribute" : "property"}changed.${named[1]}${named[3] ?? ""}`;
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -121,13 +121,21 @@ describe("the registry", () => {
 			"Collection Callback",
 		]);
 		expect(shown({ callback: "property", member: "Color" })).toEqual([
-			"On PropertyChanged.Color",
+			"On Color Changed",
 			"Collection Callback",
 		]);
 		expect(shown({ callback: "attribute", member: "Health" })).toEqual([
-			"On AttributeChanged.Health",
+			"On Health Attribute Changed",
 			"Collection Callback",
 		]);
+		// Events keep Roblox's names as written; a property's change is spaced,
+		// so Humanoid's HealthChanged event and its Health property differ.
+		const title = (config: NodeConfig) => shown(config)[0];
+		expect(title({ callback: "event", member: "TouchEnded" })).toBe("On TouchEnded");
+		expect(title({ callback: "event", member: "AncestryChanged" })).toBe("On AncestryChanged");
+		expect(title({ callback: "preRender" })).toBe("On PreRender");
+		expect(title({ callback: "event", member: "HealthChanged" })).toBe("On HealthChanged");
+		expect(title({ callback: "property", member: "Health" })).toBe("On Health Changed");
 		// A callback that takes a name, with none yet: what the node is, and nothing beneath.
 		expect(shown({ callback: "event" })).toEqual(["Collection Callback", undefined]);
 	});

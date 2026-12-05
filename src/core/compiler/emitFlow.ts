@@ -428,13 +428,15 @@ function luneStep(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined
  *
  * The catalogue names some results by an enum's bare name or by an
  * internal type, neither of which Luau can see, so only a type every
- * Roblox file has in scope is annotated.
+ * Roblox file has in scope is annotated: `Player`, or a list of one,
+ * `{ Player }`.
  */
 function serviceStep(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined {
 	const type = e.pin(r, "result", "out").type ?? "any";
+	const element = /^\{\s*([A-Za-z_]\w*)\s*\}$/.exec(type)?.[1];
 	return writeCall(e, r, serviceCall(e, r, scope), "result", scope, {
 		fallback: serviceResultName(r.node.config),
-		typed: isRobloxTypeName(type),
+		typed: isRobloxTypeName(element ?? type),
 	});
 }
 

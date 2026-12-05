@@ -8,7 +8,7 @@
 
 import { codeFaceOf, codeFacePinY } from "../core/codeFace.js";
 import type { Registry } from "../core/nodes/index.js";
-import { execReach, pinCentreY, pinRow } from "../core/pinLayout.js";
+import { execOuter, execReach, pinCentreY, pinRow } from "../core/pinLayout.js";
 import type { GraphNode } from "../core/schema.js";
 import { NODE } from "./layers.js";
 
@@ -311,95 +311,22 @@ export function wireRoute(from: Vec, to: Vec, style: WireStyle = "curved"): Vec[
 	return points;
 }
 
-/** The box a route's points are in, grown by `pad` on every side. */
-export function routeBox(route: readonly Vec[], pad = 0): Rect {
-	let minX = Number.POSITIVE_INFINITY;
-	let minY = Number.POSITIVE_INFINITY;
-	let maxX = Number.NEGATIVE_INFINITY;
-	let maxY = Number.NEGATIVE_INFINITY;
-	for (const p of route) {
-		minX = Math.min(minX, p.x);
-		minY = Math.min(minY, p.y);
-		maxX = Math.max(maxX, p.x);
-		maxY = Math.max(maxY, p.y);
-	}
-	return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
-}
-
-/** Whether the segment from `p` to `q` enters `r` (Liang-Barsky clipping). */
-export function segmentHitsRect(p: Vec, q: Vec, r: Rect): boolean {
-	const dx = q.x - p.x;
-	const dy = q.y - p.y;
-	let t0 = 0;
-	let t1 = 1;
-	const edges: [number, number][] = [
-		[-dx, p.x - r.x],
-		[dx, r.x + r.w - p.x],
-		[-dy, p.y - r.y],
-		[dy, r.y + r.h - p.y],
-	];
-	for (const [toward, room] of edges) {
-		if (toward === 0) {
-			if (room < 0) return false;
-			continue;
-		}
-		const t = room / toward;
-		if (toward < 0) t0 = Math.max(t0, t);
-		else t1 = Math.min(t1, t);
-		if (t0 > t1) return false;
-	}
-	return true;
-}
-
 /**
- * How far round a node a wire that passes under it is cut back: sideways,
- * past where an execution pin's triangle ends and a little more; above and
- * below, a few pixels. A wire that ran on up to the node's edge came out of
- * it level with whatever pin was there, and read as wired to it.
+ * A wire passing under a node: its gap and its faint stretch over the node.
+ * In core, because the documentation's drawn graphs draw it too; re-exported
+ * here beside `wireRoute`, where the canvas reaches for it.
  */
-export const UNDERPASS = { x: execReach(NODE) + 6, y: 6 };
+export {
+	routeBox,
+	segmentHitsRect,
+	UNDERPASS,
+	UNDERPASS_INSET,
+	UNDERPASS_STROKE,
+	type Underpass,
+	underpasses,
+} from "../core/underpass.js";
 
-/**
- * The boxes, of `boxes`, a wire along `route` passes under, each grown by
- * `UNDERPASS` and with its index in `boxes`: what its mask cuts out of it.
- * `skip` holds the indices of the wire's own two nodes, which it is meant to
- * touch.
- */
-export function underpasses(
-	route: readonly Vec[],
-	boxes: readonly Rect[],
-	skip: ReadonlySet<number>,
-): (Rect & { node: number })[] {
-	if (route.length < 2) return [];
-	const hull = routeBox(route);
-	const out: (Rect & { node: number })[] = [];
-	boxes.forEach((box, index) => {
-		if (skip.has(index)) return;
-		const grown = {
-			node: index,
-			x: box.x - UNDERPASS.x,
-			y: box.y - UNDERPASS.y,
-			w: box.w + UNDERPASS.x * 2,
-			h: box.h + UNDERPASS.y * 2,
-		};
-		// Most wires are nowhere near most nodes: the route's own box first.
-		if (
-			hull.x > grown.x + grown.w ||
-			hull.x + hull.w < grown.x ||
-			hull.y > grown.y + grown.h ||
-			hull.y + hull.h < grown.y
-		) {
-			return;
-		}
-		for (let i = 1; i < route.length; i++) {
-			if (segmentHitsRect(route[i - 1], route[i], grown)) {
-				out.push(grown);
-				return;
-			}
-		}
-	});
-	return out;
-}
+import { routeBox } from "../core/underpass.js";
 
 /**
  * The part of `area` none of `covers` is over: for each cover that overlaps
@@ -429,9 +356,70 @@ export function clearOf(
 			{ x: free.x, y: cover.y + cover.h, w: free.w, h: bottom - (cover.y + cover.h) },
 		].filter((r) => r.w > 0 && r.h > 0);
 		if (sides.length === 0) continue;
-		free = sides.reduce((best, r) => (score(r) > score(best) ? r : best));
+		// Sides that score the same go by area. A fit's score stops at 100%, so
+		// beside an Inspector a small graph scores the same left of it as in the
+		// strip below it, and the strip, wider, used to win on the zoom past
+		// 100% it would never be shown at: the graph sat low under a large
+		// empty space.
+		const scored = sides.map((r) => ({ r, s: score(r) }));
+		const top = Math.max(...scored.map(({ s }) => s));
+		const close = 1e-9 * Math.max(1, Math.abs(top));
+		free = scored
+			.filter(({ s }) => top - s <= close)
+			.reduce((best, next) => (next.r.w * next.r.h > best.r.w * best.r.h ? next : best)).r;
 	}
 	return free;
+}
+
+/**
+ * Screen pixels kept clear round a fitted graph, inside the part of the canvas
+ * nothing covers: on every side, after `clearOf` has chosen that part, so a
+ * graph put below a window keeps clear of that window as it does of the docks.
+ */
+export const FIT_MARGIN = 24;
+
+/** `r` drawn in by `m` on every side; never less than nothing. */
+export function insetRect(r: Rect, m: number): Rect {
+	return {
+		x: r.x + m,
+		y: r.y + m,
+		w: Math.max(0, r.w - m * 2),
+		h: Math.max(0, r.h - m * 2),
+	};
+}
+
+/**
+ * How a fit scores a free part of the canvas for a graph of `extent`: the zoom
+ * the graph would be shown at there, inside `margin`, and so never past 100%
+ * (or `zoom`'s limits). A score past what is shown would choose a side for a
+ * zoom nobody sees.
+ */
+export function fitScore(
+	extent: Rect,
+	margin: number,
+	zoom: { min: number; max: number },
+): (r: Rect) => number {
+	return (r) => {
+		const room = insetRect(r, margin);
+		const fits = Math.min(room.w / Math.max(1, extent.w), room.h / Math.max(1, extent.h), 1);
+		return Math.min(zoom.max, Math.max(zoom.min, fits));
+	};
+}
+
+/**
+ * Where a fit frames a graph: the part of `area` none of `covers` is over,
+ * chosen by the zoom a graph of `extent` gets there (by area without one), then
+ * drawn in by `margin`. The graph is centred in it by `fitView`.
+ */
+export function fitFree(
+	area: Rect,
+	covers: readonly Rect[],
+	extent: Rect | null,
+	zoom: { min: number; max: number },
+	margin = FIT_MARGIN,
+): Rect {
+	const free = clearOf(area, covers, extent ? fitScore(extent, margin, zoom) : undefined);
+	return insetRect(free, margin);
 }
 
 export function rectsIntersect(a: Rect, b: Rect): boolean {
@@ -456,7 +444,8 @@ export interface View {
 
 /**
  * The box a graph's drawing takes in the world: its nodes, the execution pins
- * hung off their sides, and its comments. Null for a graph with neither.
+ * hung off both their sides, the whole triangle of each, and its comments.
+ * Null for a graph with neither.
  */
 export function graphExtent(
 	nodes: readonly GraphNode[],
@@ -464,7 +453,7 @@ export function graphExtent(
 	registry: Registry,
 	wide = false,
 ): Rect | null {
-	const reach = execReach(NODE);
+	const reach = execOuter(NODE);
 	const boxes = [
 		...nodes.map((node) => {
 			const r = nodeBounds(node, registry, wide);

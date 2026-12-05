@@ -18,7 +18,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { wirePath } from "../src/app/geometry.ts";
+import { wirePath, wireRoute } from "../src/app/geometry.ts";
 import { highlightLuau } from "../src/app/highlight.ts";
 import { EVEN_ODD, ICONS, STROKED, VIEW_BOX } from "../src/app/icons.tsx";
 import { NODE } from "../src/app/layers.ts";
@@ -68,6 +68,7 @@ async function main() {
 		nodeColor,
 		pinColor,
 		wirePath,
+		wireRoute,
 	};
 	// Which line this site was built from. Read off the environment rather than
 	// through `pages.ts`, which reads a Vite define that does not exist here.

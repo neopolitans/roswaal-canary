@@ -19,7 +19,7 @@
  * looking at before any script makes it answer.
  */
 
-import { wirePath } from "../../src/app/geometry.ts";
+import { wirePath, wireRoute } from "../../src/app/geometry.ts";
 import { ICONS } from "../../src/app/icons.tsx";
 import { NODE } from "../../src/app/layers.ts";
 import { faviconHref, logoMarkup } from "../../src/app/logo.tsx";
@@ -123,6 +123,7 @@ export function heroGraph() {
 		nodeColor,
 		pinColor,
 		wirePath,
+		wireRoute,
 	});
 }
 

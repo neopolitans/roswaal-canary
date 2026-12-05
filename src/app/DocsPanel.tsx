@@ -79,7 +79,7 @@ import { DocsSearch } from "./DocsSearch.jsx";
 import { chosenDevice, pickTab, readerDevice, rememberPick } from "./docsDevice.js";
 import { attachWalkthrough } from "./docsWalk.js";
 import { useExtension } from "./extensionSettings.js";
-import { wirePath } from "./geometry.js";
+import { wirePath, wireRoute } from "./geometry.js";
 import { attachGraphView } from "./graphView.js";
 import { highlightLuau } from "./highlight.js";
 import { EVEN_ODD, ICONS, Icon, STROKED, VIEW_BOX } from "./icons.jsx";
@@ -120,7 +120,13 @@ const RegistryContext = createContext<Registry | null>(null);
  * because they are the same objects the canvas uses, a node in the docs and the
  * same node on the canvas are drawn from one set of numbers.
  */
-const DEFAULT_PREVIEW: PreviewOptions = { geometry: NODE, nodeColor, pinColor, wirePath };
+const DEFAULT_PREVIEW: PreviewOptions = {
+	geometry: NODE,
+	nodeColor,
+	pinColor,
+	wirePath,
+	wireRoute,
+};
 
 /**
  * The same, bent to the reader's own settings, so a picture in the docs looks
@@ -144,6 +150,7 @@ export function previewFor(prefs: Preferences): PreviewOptions {
 		nodeColor,
 		pinColor,
 		wirePath: (from, to) => wirePath(from, to, prefs.wireStyle),
+		wireRoute: (from, to) => wireRoute(from, to, prefs.wireStyle),
 		scale: prefs.docsPreviewScale,
 	};
 }

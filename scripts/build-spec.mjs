@@ -17,7 +17,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { wirePath } from "../src/app/geometry.ts";
+import { wirePath, wireRoute } from "../src/app/geometry.ts";
 import { highlightLuau } from "../src/app/highlight.ts";
 import { NODE } from "../src/app/layers.ts";
 import { faviconHref, logoMarkup } from "../src/app/logo.tsx";
@@ -107,7 +107,7 @@ async function main() {
 		highlight,
 		pinColor,
 		registry,
-		preview: { geometry: NODE, nodeColor, pinColor, wirePath },
+		preview: { geometry: NODE, nodeColor, pinColor, wirePath, wireRoute },
 		logo: { mark: logoMarkup(20), icon: faviconHref() },
 		version: VERSION,
 	};

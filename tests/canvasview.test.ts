@@ -5,12 +5,20 @@
  * over the canvas still covered nodes, and a graph just made opened with its
  * Script Start half under the Project card. And a wire drawn under a node came
  * out of its far side level with a pin there, and looked wired to it.
+ *
+ * Then (canary.253's review): a wire cut back round a node still came out of
+ * Sequence level with Then 1, so the stretch under a node is drawn over it,
+ * faint and dashed; and beside the Inspector a fit put a small graph in the
+ * strip below it, low under an empty space, with the outer half of every
+ * execution pin left out of what it measured.
  */
 
 import { describe, expect, it } from "vitest";
 
 import {
 	clearOf,
+	FIT_MARGIN,
+	fitFree,
 	fitView,
 	graphExtent,
 	nodeBounds,
@@ -18,13 +26,18 @@ import {
 	segmentHitsRect,
 	startView,
 	UNDERPASS,
+	UNDERPASS_INSET,
+	UNDERPASS_STROKE,
 	underpasses,
+	wirePath,
 	wireRoute,
 } from "../src/app/geometry.js";
 import { NODE, ZOOM } from "../src/app/layers.js";
+import { nodeColor, pinColor } from "../src/app/palette.js";
+import { graphSvg } from "../src/core/docs/preview.js";
 import { createRegistry } from "../src/core/nodes/index.js";
-import { execReach } from "../src/core/pinLayout.js";
-import type { GraphNode } from "../src/core/schema.js";
+import { execOuter, execReach } from "../src/core/pinLayout.js";
+import { emptyScript, type GraphNode, type NodeScript } from "../src/core/schema.js";
 
 const registry = createRegistry();
 const node = (id: string, def: string, x: number, y: number): GraphNode => ({ id, def, x, y });
@@ -57,6 +70,49 @@ describe("the part of the canvas nothing covers", () => {
 		expect(tall).toEqual({ x: 0, y: 60, w: 600, h: 800 });
 	});
 
+	it("keeps the bigger side where a fit shows the graph at 100% in either", () => {
+		// An Inspector as tall as what it holds, so the strip below it is wider
+		// than the part beside it: a small graph is at 100% in both, and goes
+		// beside it, in the whole height, not low in the strip.
+		const canvas: Rect = { x: 0, y: 60, w: 1500, h: 780 };
+		const shortInspector: Rect = { x: 1140, y: 60, w: 350, h: 500 };
+		const extent: Rect = { x: 0, y: 0, w: 800, h: 150 };
+		const free = fitFree(canvas, [shortInspector], extent, ZOOM);
+		expect(free).toEqual({
+			x: FIT_MARGIN,
+			y: 60 + FIT_MARGIN,
+			w: 1140 - FIT_MARGIN * 2,
+			h: 780 - FIT_MARGIN * 2,
+		});
+		const view = fitView(free, extent, ZOOM);
+		expect(view.zoom).toBe(1);
+		// Centred both ways in it.
+		expect(view.y + (extent.h * view.zoom) / 2).toBe(free.y + free.h / 2);
+		expect(view.x + (extent.w * view.zoom) / 2).toBe(free.x + free.w / 2);
+		// A graph too wide for beside it still goes below, where it is shown larger.
+		const wide = fitFree(canvas, [shortInspector], { x: 0, y: 0, w: 1400, h: 150 }, ZOOM);
+		expect(wide.y).toBe(560 + FIT_MARGIN);
+	});
+
+	it("keeps its margin from a cover on every side, after choosing a side", () => {
+		const canvas: Rect = { x: 0, y: 60, w: 1500, h: 780 };
+		const inspector: Rect = { x: 1140, y: 60, w: 350, h: 780 };
+		const window: Rect = { x: 200, y: 60, w: 500, h: 300 };
+		const extent: Rect = { x: 0, y: 0, w: 1000, h: 300 };
+		const free = fitFree(canvas, [inspector, window], extent, ZOOM);
+		for (const cover of [inspector, window]) {
+			const grown = {
+				x: cover.x - FIT_MARGIN + 1,
+				y: cover.y - FIT_MARGIN + 1,
+				w: cover.w + FIT_MARGIN * 2 - 2,
+				h: cover.h + FIT_MARGIN * 2 - 2,
+			};
+			expect(overlaps(free, grown)).toBe(false);
+		}
+		expect(free.y).toBe(360 + FIT_MARGIN);
+		expect(free.x + free.w).toBe(1140 - FIT_MARGIN);
+	});
+
 	it("passes over a cover with no side left, rather than leaving nowhere", () => {
 		expect(clearOf(area, [{ x: -10, y: 0, w: 2000, h: 2000 }])).toEqual(area);
 		expect(clearOf(area, [])).toEqual(area);
@@ -64,10 +120,13 @@ describe("the part of the canvas nothing covers", () => {
 });
 
 describe("fitting and starting a graph", () => {
-	it("measures a graph's nodes with their execution pins, and its comments", () => {
+	it("measures a graph's nodes with the whole of their execution pins, and its comments", () => {
 		const begin = node("a", "script.begin", 100, 50);
 		const box = nodeBounds(begin, registry);
-		const reach = execReach(NODE);
+		// Past the wire's end at the triangle's middle, to its far point.
+		const reach = execOuter(NODE);
+		expect(reach).toBeGreaterThan(execReach(NODE));
+		expect(reach).toBeCloseTo(NODE.execGap + NODE.pinSlot * NODE.execAspect);
 		const extent = graphExtent([begin], [], registry);
 		expect(extent?.x).toBeCloseTo(box.x - reach);
 		expect(extent?.y).toBe(box.y);
@@ -130,10 +189,10 @@ describe("a wire passing under a node", () => {
 		const route = wireRoute(a, b, "curved");
 		const cuts = underpasses(route, boxes, new Set([0, 3]));
 		expect(cuts.map((cut) => cut.node)).toEqual([1]);
-		// Wider than the node by more than an execution pin hangs off it, so
+		// Wider than the node by more than the whole of an execution pin, so
 		// the wire stops short of any pin on its far side.
 		expect(cuts[0].x).toBe(300 - UNDERPASS.x);
-		expect(UNDERPASS.x).toBeGreaterThan(execReach(NODE));
+		expect(UNDERPASS.x).toBeGreaterThan(execOuter(NODE));
 		expect(cuts[0].w).toBe(200 + UNDERPASS.x * 2);
 		// Its own nodes, with nothing skipped, would be cut too.
 		expect(underpasses(route, boxes, new Set()).map((cut) => cut.node)).toEqual([0, 1, 3]);
@@ -144,5 +203,68 @@ describe("a wire passing under a node", () => {
 		const route = wireRoute({ x: 0, y: 0 }, { x: 0, y: 300 }, "rigid");
 		const node = { x: -300, y: 100, w: 290, h: 80 };
 		expect(underpasses(route, [node], new Set())).toHaveLength(1);
+	});
+});
+
+describe("the stretch of a wire under a node, drawn over it", () => {
+	it("is the node drawn in from its edges, clear of the pins balanced on them", () => {
+		const route = wireRoute({ x: 0, y: 100 }, { x: 800, y: 100 }, "curved");
+		const [cut] = underpasses(route, [{ x: 300, y: 60, w: 200, h: 120 }], new Set());
+		expect(cut.inner).toEqual({
+			x: 300 + UNDERPASS_INSET.x,
+			y: 60 + UNDERPASS_INSET.y,
+			w: 200 - UNDERPASS_INSET.x * 2,
+			h: 120 - UNDERPASS_INSET.y * 2,
+		});
+		// Past a data pin's dot, which is half inside the node.
+		expect(UNDERPASS_INSET.x).toBeGreaterThan(NODE.pinRadius);
+		// The gap a wire leaves round a node's side is the cut outside it and
+		// the inset inside it: never touching an arrowhead, and no wider than
+		// reads as one wire passing under.
+		expect(UNDERPASS.x + UNDERPASS_INSET.x).toBeLessThan(48);
+	});
+
+	it("is left out over a node too small to hold any, and where a wire only grazes one", () => {
+		const route = wireRoute({ x: 0, y: 10 }, { x: 400, y: 10 }, "curved");
+		const knot = { x: 190, y: 2, w: 16, h: 16 };
+		expect(underpasses(route, [knot], new Set())[0].inner).toBeNull();
+		// Just past a node's right edge, through where its outputs hang: a gap,
+		// but nothing drawn over the node, which it never crosses.
+		const down = [
+			{ x: 0, y: 0 },
+			{ x: 0, y: 300 },
+		];
+		const [graze] = underpasses(down, [{ x: -300, y: 100, w: 295, h: 80 }], new Set());
+		const inner = graze.inner as Rect;
+		for (let i = 1; i < down.length; i++) {
+			expect(segmentHitsRect(down[i - 1], down[i], inner)).toBe(false);
+		}
+	});
+
+	it("is drawn in the documentation's graphs as on the canvas", () => {
+		// A Print in the way of a wire from one Print to another, level with it.
+		const script: NodeScript = {
+			...emptyScript("Under", "under"),
+			nodes: [
+				node("a", "debug.print", 0, 0),
+				node("b", "debug.print", 300, 0),
+				node("c", "debug.print", 600, 0),
+			],
+			links: [{ id: "l1", from: { node: "a", pin: "then" }, to: { node: "c", pin: "in" } }],
+		};
+		const options = { geometry: NODE, nodeColor, pinColor, wirePath, wireRoute };
+		const svg = graphSvg(script, registry, options, true);
+		// The wire is cut back round the Print it passes under...
+		expect(svg).toMatch(/<mask id="under-[^"]*l1"/);
+		expect(svg).toMatch(/mask="url\(#under-[^"]*l1\)"/);
+		// ...and drawn across it, faint and dashed, after the nodes.
+		const over = svg.indexOf('<g class="wire-over"');
+		expect(over).toBeGreaterThan(svg.lastIndexOf('transform="translate('));
+		expect(svg.slice(over)).toContain(`stroke-dasharray="${UNDERPASS_STROKE.dash}"`);
+		expect(svg.slice(over)).toContain(`opacity="${UNDERPASS_STROKE.opacity}"`);
+		// Without the route, as before: one wire, whole.
+		const plain = graphSvg(script, registry, { ...options, wireRoute: undefined }, true);
+		expect(plain).not.toContain("<mask");
+		expect(plain).not.toContain("wire-over");
 	});
 });

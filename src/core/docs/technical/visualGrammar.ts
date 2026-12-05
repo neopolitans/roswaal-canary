@@ -38,6 +38,7 @@ const LAYER_WHAT: Record<keyof typeof LAYER, string> = {
 	wireDrag: "The wire being dragged out of a pin.",
 	node: "Nodes.",
 	nodeSelected: "Selected nodes, above the rest.",
+	wireOver: "Where a wire passes under a node, its stretch across that node, faint and dashed.",
 	problem: "Problem notes, above every node, selected or not.",
 	marquee: "The selection rectangle, while it is drawn.",
 	lock: "The cover over the graph while it compiles.",
@@ -369,7 +370,7 @@ export function visualGrammarPage({ registry }: PageContext): DocPage {
 			req(
 				"5.6-R4",
 				"meets",
-				"Where a wire passes under a node that is not one of its ends, a renderer **SHOULD** stop it short of that node on both sides, so it does not seem to join a pin there.",
+				"Where a wire passes under a node that is not one of its ends, a renderer **SHOULD** leave it out round that node's edges, where pins hang, and draw the stretch beneath the node over it, faint and dashed in the wire's colour, so it can be followed across and does not seem to join a pin there.",
 			),
 
 			// 5.7 -----------------------------------------------------------------

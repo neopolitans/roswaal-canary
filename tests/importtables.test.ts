@@ -12,10 +12,11 @@
 
 import { describe, expect, it } from "vitest";
 
+import { pinPosition } from "../src/app/geometry.js";
 import { compile } from "../src/core/compiler/index.js";
 import { graphNameOf, type ImportOptions, importLuau } from "../src/core/import/fromLuau.js";
 import { createRegistry } from "../src/core/nodes/index.js";
-import type { NodeScript } from "../src/core/schema.js";
+import type { GraphNode, NodeScript } from "../src/core/schema.js";
 
 const registry = createRegistry();
 
@@ -115,6 +116,44 @@ describe("an empty table", () => {
 					`${mode} ${locals}`,
 				).toBe(false);
 				expect(body(script), `${mode} ${locals}`).toBe(src);
+			}
+		}
+	});
+
+	it("is laid out with the flow wire into its declaration straight", () => {
+		// New Table's header is shorter than Initialize Variable's, which has a
+		// second line: tops in line put their flow pins 8 apart, and a curve
+		// between pins one gap apart and out of line doubled back, a kink.
+		// Instance.new, the other value made as a step, the same.
+		const sources = [
+			"local Wheel = {}\nlocal Car = {}\nprint(Wheel, Car)\n",
+			'local part = Instance.new("Part")\nprint(part)\n',
+		];
+		for (const src of sources) {
+			for (const locals of ["variable", "local"] as const) {
+				const { name, scriptClass } = graphNameOf("Test.server.luau");
+				const result = importLuau(src, {
+					name,
+					scriptClass,
+					target: "roblox",
+					idPrefix: "t",
+					mode: "nodes",
+					locals,
+				});
+				if (!result.ok) throw new Error(result.error);
+				const script = result.script;
+				const byId = new Map(script.nodes.map((n) => [n.id, n]));
+				const flow = script.links.filter((l) => l.from.pin === "then");
+				expect(flow.length, `${src} ${locals}`).toBeGreaterThan(1);
+				for (const link of flow) {
+					const from = byId.get(link.from.node) as GraphNode;
+					const to = byId.get(link.to.node) as GraphNode;
+					const a = pinPosition(from, registry, link.from.pin, "out", true);
+					const b = pinPosition(to, registry, link.to.pin, "in", true);
+					const what = `${from.def} -> ${to.def} (${locals})`;
+					expect(b?.y, what).toBe(a?.y);
+					expect((b?.x ?? 0) - (a?.x ?? 0), what).toBeGreaterThan(0);
+				}
 			}
 		}
 	});

@@ -405,6 +405,12 @@ function gpuForPage(): Promise<PageGpu> {
  * glow showed through the cap.
  */
 const GLOW_DEPTH_BACK = 0.00001;
+/**
+ * GLOW_DEPTH_BACK in a 32-bit float depth's constant bias steps (one step
+ * 2^-23 of the depth's power of two, about 1.2e-7 of it): the full path's
+ * glow (glowOnDepth) given the same room as the lean path's.
+ */
+const GLOW_BIAS = Math.round(GLOW_DEPTH_BACK * 2 ** 23);
 
 /** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
 const GLOW_NEAR = 250;
@@ -4339,8 +4345,11 @@ export class WebGpuView implements ViewRenderer {
 		});
 		// The same, drawn over the solid parts' depth as the full path's first
 		// draw left it (drawGlowFirst): tested, not written, and a part against
-		// its own depth passes, a hair nearer to be sure. No slope bias: with
-		// one, Neon behind a cover a little in front on a steep face glowed through.
+		// its own depth passes, a hair nearer to be sure: GLOW_BIAS steps, the
+		// lean path's GLOW_DEPTH_BACK, so the two paths allow the same. At 2
+		// steps the A12X iPad lost every Neon part's glow on single frames
+		// while moving (5 Dec 2026). No slope bias: with one, Neon behind a
+		// cover a little in front on a steep face glowed through.
 		if (this.samples === 1)
 			this.pipeline((p) => (this.glowOnDepth = p), {
 				layout: pipelineLayout,
@@ -4351,7 +4360,7 @@ export class WebGpuView implements ViewRenderer {
 					format: "depth32float",
 					depthWriteEnabled: false,
 					depthCompare: "greater-equal",
-					depthBias: 2,
+					depthBias: GLOW_BIAS,
 					depthBiasSlopeScale: 0,
 				},
 				multisample: glowSamples,

@@ -22,12 +22,13 @@ const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
 function recordText(): string {
 	const r = readShaderRecord();
 	if (!r) return "Not started in this browser yet.";
-	const changed = r.previous ? "changed by the last update" : "first seen in this browser";
+	// Said in words: the fingerprint itself (r.current) means nothing to a reader.
+	const changed = r.previous ? "Changed by the last update" : "New to this browser";
 	const built =
 		r.built === r.current
 			? `built for every quality level${r.builtMs ? ` in ${seconds(r.builtMs)}` : ""}`
 			: "not yet built for every quality level";
-	return `${r.current}, ${changed}; ${built}.`;
+	return `${changed}, ${built}.`;
 }
 
 function progressText(p: ShaderProgress): string {

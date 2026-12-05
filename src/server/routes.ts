@@ -574,6 +574,23 @@ export class ApiSession {
 	}
 
 	/**
+	 * The scripts the project entry at `relPath` writes, each by the file it
+	 * is written from (its own path): every graph's Luau under it, and every
+	 * hand-written Luau file, a linked one as much as a graph's. Apart from
+	 * `outputsOf`, which feeds steps for graphs alone.
+	 */
+	private async scriptsUnder(project: OpenProject, relPath: string): Promise<Map<string, string>> {
+		const out = new Map(await outputsOf(project, await graphsUnder(project, relPath)));
+		const posix = toPosix(relPath);
+		const luau = (name: string) => /\.luau?$/.test(name);
+		if (luau(posix)) out.set(posix, posix);
+		else if (!/\.nodescript$/.test(posix))
+			for (const file of await walkFiles(project.root, { from: posix, accept: luau }))
+				out.set(file.path, file.path);
+		return out;
+	}
+
+	/**
 	 * The instance in the place that the project entry at `relPath` writes,
 	 * given its graphs' Luau (`outputs`, graph to file): a graph's own script,
 	 * or the folder's own instance, the one above its scripts named as the
@@ -594,7 +611,7 @@ export class ApiSession {
 			if (!written.has(owner)) written.set(owner, inst);
 		});
 		const name = instanceNameOf(relPath, outputs);
-		const graph = /\.nodescript$/.test(relPath);
+		const graph = /\.(nodescript|luau|lua)$/.test(relPath);
 		const found = new Set<RbxInstance>();
 		for (const output of outputs.values()) {
 			let inst = written.get(output);
@@ -805,8 +822,11 @@ export class ApiSession {
 			"GET /place/rename-target": async (req) => {
 				const project = this.project();
 				const relPath = query(req, "path");
-				const before = await outputsOf(project, await graphsUnder(project, relPath));
-				const target = await this.placeTargetOf(project, relPath, before);
+				const target = await this.placeTargetOf(
+					project,
+					relPath,
+					await this.scriptsUnder(project, relPath),
+				);
 				if (!target) return {};
 				return {
 					file: target.file,
@@ -2029,8 +2049,9 @@ export class ApiSession {
 				const source = need(relPath, "path");
 				assertNotLoneInit(source, "rename");
 				const before = await outputsOf(project, await graphsUnder(project, source));
+				const scripts = place ? await this.scriptsUnder(project, source) : null;
 				// Checked before anything moves: the instance asked about is still the one.
-				const target = place ? await this.placeTargetOf(project, source, before) : null;
+				const target = scripts ? await this.placeTargetOf(project, source, scripts) : null;
 				if (
 					place &&
 					(!target ||
@@ -2042,9 +2063,9 @@ export class ApiSession {
 				await afterMove(project, source, renamed, before);
 				const maps = await followMaps(project, source, renamed);
 				let placed: Record<string, unknown> | undefined;
-				if (target && place) {
+				if (target && place && scripts) {
 					try {
-						const now = await outputsOf(project, await graphsUnder(project, renamed));
+						const now = await this.scriptsUnder(project, renamed);
 						const newName = instanceNameOf(renamed, now);
 						const from = pathOf(target.inst);
 						placed = await this.changePlace(place, (inst, loaded) => ({
@@ -2054,17 +2075,17 @@ export class ApiSession {
 						await renameInLinks(project, from, [...from.slice(0, -1), newName]);
 						const moves = new Map<string, string>();
 						const was = toPosix(source);
-						for (const [graph, output] of before) {
-							const graphNow = renamed + graph.slice(was.length);
-							const moved = now.get(graphNow);
+						for (const [key, output] of scripts) {
+							const keyNow = renamed + key.slice(was.length);
+							const moved = now.get(keyNow);
 							if (!moved || moved === output) continue;
 							// A link follows only to Luau that is there: compiled now if
 							// not, or it would read as a file gone, and its script be
 							// offered to "Remove from the place". Left where it was if
 							// the graph does not compile, writing what it last wrote.
 							const there = () => exists(safeJoin(project.root, moved));
-							if (!(await there()))
-								await compileScript(project, graphNow, { write: true }).catch(() => undefined);
+							if (!(await there()) && /\.nodescript$/.test(keyNow))
+								await compileScript(project, keyNow, { write: true }).catch(() => undefined);
 							if (await there()) moves.set(output, moved);
 						}
 						await followLinkedFiles(project, moves);
@@ -2512,7 +2533,7 @@ function undoBody(
  */
 function instanceNameOf(relPath: string, outputs: ReadonlyMap<string, string>): string {
 	const posix = toPosix(relPath);
-	if (!/\.nodescript$/.test(posix)) return path.posix.basename(posix);
+	if (!/\.(nodescript|luau|lua)$/.test(posix)) return path.posix.basename(posix);
 	const output = outputs.get(posix) ?? [...outputs.values()][0] ?? posix;
 	const base = path.posix
 		.basename(output)

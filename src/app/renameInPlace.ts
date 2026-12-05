@@ -40,7 +40,7 @@ export function renameRequest(current: string, target: RenameTarget | null): Dia
 				label: `In ${target.file}`,
 				value: true,
 				states: { on: "Rename it too", off: "Keep its name" },
-				help: "Kept, the place keeps the old one and an export adds the renamed one beside it.",
+				help: "Its script in the place takes the new name. Switched off, the place keeps the old one and an export adds the renamed one beside it.",
 			},
 		],
 		confirmLabel: "Rename",

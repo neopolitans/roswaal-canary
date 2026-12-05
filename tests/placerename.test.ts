@@ -180,6 +180,37 @@ describe("renaming a graph with its script in the place", () => {
 		expect((await links()).map((l) => l.file)).toEqual([output]);
 	}, 30_000);
 
+	it("renames a hand-written linked Luau file's script with it, outside the generated folder", async () => {
+		const { session } = await open();
+		await mkdir(path.join(root, "lib"), { recursive: true });
+		await writeFile(path.join(root, "lib/Other.server.luau"), "print(2)");
+		const links = JSON.parse(await readFile(path.join(root, LINKS_FILE), "utf8"));
+		links.scripts.push({
+			file: "lib/Other.server.luau",
+			className: "Script",
+			instances: [{ path: [SSS, "Other"] }],
+		});
+		await writeFile(path.join(root, LINKS_FILE), JSON.stringify(links));
+		const found = (await session.handle("GET", "/place/rename-target", {
+			query: { path: "lib/Other.server.luau" },
+		})) as Target;
+		expect(found.path).toEqual([SSS, "Other"]);
+		const out = (await session.handle("POST", "/entry/rename", {
+			body: {
+				path: "lib/Other.server.luau",
+				name: "Spare.server.luau",
+				place: { stamp: found.stamp, index: found.index },
+			},
+		})) as Renamed;
+		expect(out.place?.problem).toBeUndefined();
+		expect(out.place?.instance?.path).toEqual([SSS, "Spare"]);
+		const now = JSON.parse(await readFile(path.join(root, LINKS_FILE), "utf8")).scripts as {
+			file: string;
+		}[];
+		expect(now.map((l) => l.file)).toContain("lib/Spare.server.luau");
+		expect(now.map((l) => l.file)).not.toContain("lib/Other.server.luau");
+	}, 30_000);
+
 	it("refuses a stale place before anything moves", async () => {
 		const { session, target, rename } = await open();
 		const found = await target();

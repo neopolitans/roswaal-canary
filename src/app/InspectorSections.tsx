@@ -695,7 +695,7 @@ function CompileModeField({ node }: { node: GraphNode }) {
 				}
 			>
 				{wholeScript && <option value="script">Native, as the whole script</option>}
-				<option value="interpreted">Interpreted</option>
+				<option value="interpreted">Default (Interpreted)</option>
 				<option value="native">Native</option>
 			</select>
 		</Field>

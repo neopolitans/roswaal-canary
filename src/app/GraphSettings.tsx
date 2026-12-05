@@ -108,7 +108,7 @@ export function GraphSettings(props: GraphSettingsProps) {
 						disabled={props.locked}
 						onChange={(e) => props.onNative(e.target.value === "native")}
 					>
-						<option value="interpreted">Interpreted</option>
+						<option value="interpreted">Default (Interpreted)</option>
 						<option value="native">Native</option>
 					</select>
 				</Field>

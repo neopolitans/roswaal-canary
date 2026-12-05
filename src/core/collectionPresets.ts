@@ -1,6 +1,6 @@
 /**
- * Collection Callback, ready-made: **On Added**, **On Touched**, **On Color
- * Changed**. Each is the one node with its callback already chosen and its
+ * Collection Callback, ready-made: **On Added**, **On Touched**, **On
+ * PropertyChanged.Color**. Each is the one node with its callback already chosen and its
  * parameters typed, which is what the palette offers in place of a blank
  * node and a trip to the Inspector.
  *
@@ -11,7 +11,14 @@
  */
 
 import type { QueryAnalysis, QueryMember } from "./collectionQuery.js";
-import { type CallbackRule, COLLECTION_CALLBACKS, callbackParams } from "./collections.js";
+import {
+	type CallbackRule,
+	COLLECTION_CALLBACKS,
+	callbackParams,
+	callbackRule,
+	callbackTitle,
+	onTitle,
+} from "./collections.js";
 import type { NodeConfig } from "./schema.js";
 
 /** One ready-made Collection Callback. */
@@ -59,7 +66,7 @@ const COMMON_PROPERTIES: ReadonlySet<string> = new Set([
 
 /** `On Added`, `On PreRender`: a fixed callback as Luau spells it, the `On` set apart. */
 function fixedTitle(rule: CallbackRule): string {
-	return `On ${rule.luau.slice(2)}`;
+	return onTitle(rule.luau);
 }
 
 /** ` (Part)`, for a member only some of the matched classes have. */
@@ -110,7 +117,7 @@ export function callbackPresets(analysis?: QueryAnalysis): CallbackPreset[] {
 		.map(
 			(event): CallbackPreset => ({
 				key: `event:${event.name}`,
-				title: `On ${event.name}${onlyThose(event)}`,
+				title: `${callbackTitle({ callback: "event", member: event.name })}${onlyThose(event)}`,
 				summary:
 					(event.member.summary || `Runs when a member's ${event.name} fires.`) +
 					(event.shared
@@ -128,7 +135,7 @@ export function callbackPresets(analysis?: QueryAnalysis): CallbackPreset[] {
 	const properties = analysis.properties.map(
 		(property): CallbackPreset => ({
 			key: `property:${property.name}`,
-			title: `On ${property.name} Changed${onlyThose(property)}`,
+			title: `${callbackTitle({ callback: "property", member: property.name })}${onlyThose(property)}`,
 			summary:
 				`Runs when a member's ${property.name} changes.` +
 				(property.shared
@@ -146,9 +153,9 @@ export function callbackPresets(analysis?: QueryAnalysis): CallbackPreset[] {
 	);
 	const attribute: CallbackPreset = {
 		key: "attribute",
-		// The ellipsis is the name still to give, and what tells it from the
-		// `AttributeChanged` event's own row.
-		title: "On Attribute Changed…",
+		// The dot and ellipsis are the name still to give, and what tell it from
+		// the `AttributeChanged` event's own row.
+		title: `${onTitle(callbackRule("attribute").luau)}…`,
 		summary: "Runs when an attribute of a member changes. Name the attribute in the Inspector.",
 		config: { callback: "attribute", params: callbackParams("attribute", className) },
 	};

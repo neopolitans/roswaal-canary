@@ -41,12 +41,12 @@ describe("the start log", () => {
 		expect(run.done).toBe(false);
 	});
 
-	/** Pipelines and a build's progress update one step rather than filling the log. */
+	/** Redraws and a build's progress update one step rather than filling the log. */
 	it("counts a repeated step in place", () => {
 		beginStart("Place opened");
-		logStep("Pipelines ready", "1", true);
-		logStep("Pipelines ready", "2", true);
-		logStep("Pipelines ready", "3", true);
+		logStep("Redrawn", "1", true);
+		logStep("Redrawn", "2", true);
+		logStep("Redrawn", "3", true);
 		const steps = startRuns()[0].steps;
 		expect(steps).toHaveLength(2);
 		expect(steps[1].note).toBe("3");

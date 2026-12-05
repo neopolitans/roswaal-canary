@@ -671,7 +671,7 @@ export class ViewportController {
 		// The start log: another place into the view there is, or the view's own start.
 		beginStart(this.view ? "Place opened" : "View starting", `${partCount(place)} parts`);
 		if (this.state.probe.result) this.set({ probe: { ...this.state.probe, result: null } });
-		this.pipelinesLogged = 0;
+		this.redrawsLogged = 0;
 		this.place = place;
 		this.host = place;
 		this.adopt(place);
@@ -2221,9 +2221,12 @@ export class ViewportController {
 		// A new view: the depth path this device kept, or measured afresh.
 		this.depthAfresh();
 		this.applyLampMode();
-		// A pipeline built for the Rendering panel's switches is ready: draw with it.
+		// Something the view waited for is ready (a pipeline, a texture, a mesh,
+		// a refill's next share): draw again. Counted as "Redrawn", not "Pipelines
+		// ready": on the A15's start it read 1171, mostly assets arriving (6 Dec
+		// 2026). WebGPU logs "Pipelines ready" itself, once its set is built.
 		view.onRedraw = () => {
-			if (startOpen()) logStep("Pipelines ready", String(++this.pipelinesLogged), true);
+			if (startOpen()) logStep("Redrawn", String(++this.redrawsLogged), true);
 			this.redraw();
 		};
 		this.set({
@@ -2275,8 +2278,8 @@ export class ViewportController {
 	private firstFrameLog = false;
 	/** The start log: the shaders' background build is still to come, and the start waits for it. */
 	private warmAhead = false;
-	/** The start log: pipelines the view has said are ready, this start. */
-	private pipelinesLogged = 0;
+	/** The start log: redraws the view has asked for, this start (see onRedraw). */
+	private redrawsLogged = 0;
 
 	/**
 	 * The shaders for every quality level built ahead, for this place: so

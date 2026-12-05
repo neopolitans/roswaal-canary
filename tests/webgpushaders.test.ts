@@ -1122,6 +1122,174 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * M103 with a bright Neon cube and a Foil one in view, at the top level
+	 * (scene reflections on) with Grid's coarse cells: every pass built for the
+	 * switches (passFor) is drawn, and the glow and the cube's reflection show.
+	 */
+	async function glowingStart(catchAll: boolean, traced = false) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene, lighting } = m103();
+		const blocks = scene.kinds.block;
+		const data = new Float32Array(blocks.data.length + 2 * SCENE_STRIDE);
+		data.set(blocks.data);
+		const add = (
+			k: number,
+			material: string,
+			colour: number,
+			size: number,
+			at: number[],
+			reflectance = 0,
+		) => {
+			const row = blocks.data.slice(0, SCENE_STRIDE);
+			const words = new Uint32Array(row.buffer);
+			// The material's row in the low byte, Reflectance x 255 in the next.
+			words[14] =
+				(words[14] & ~0xffff) |
+				MATERIALS.findIndex((m) => m.name === material) |
+				(Math.round(reflectance * 255) << 8);
+			words[12] = colour >>> 0;
+			row.set([size, 0, 0, 0, size, 0, 0, 0, size], 0);
+			row.set(at, 9);
+			data.set(row, (blocks.count + k) * SCENE_STRIDE);
+		};
+		// Bright cyan Neon, and a mirror beside it (SmoothPlastic, Reflectance
+		// 1), both facing the camera.
+		add(0, "Neon", 0 | (255 << 8) | (255 << 16) | (255 << 24), 6, [14, 30, 6]);
+		add(1, "SmoothPlastic", 0xffffffff, 10, [2, 30, 16], 1);
+		const neon = {
+			...scene,
+			kinds: { ...scene.kinds, block: { data, count: blocks.count + 2 } },
+		};
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		const view = new WebGpuView("off");
+		view.buildCatchAll = catchAll;
+		view.traceShaders = traced;
+		const stand = standInCanvas();
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, neon);
+		view.resize(WIDTH, HEIGHT);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setAmbientGrid(true);
+		view.setScene(neon);
+		return { view, stand, features };
+	}
+	type Started = Awaited<ReturnType<typeof glowingStart>>;
+	/** What the view keeps of the passes' pipelines (see WebGpuView.passFor). */
+	type PassesKept = {
+		passGeneric: Record<string, unknown>;
+		passBuilt: Map<string, GPURenderPipeline | null>;
+		reflHalve: GPURenderPipeline | null;
+		frameBits: number;
+	};
+	/** The six passes whose shaders read the switches, built at init only with every shader. */
+	const PASS_KINDS = ["refl", "reflImage", "coarse", "glowSolid", "glowOnDepth", "glowSeen"];
+	const passCamera: Camera = { eye: [60, 50, 60], at: [8, 30, 11], near: 0.5, far: 5000 };
+	const passShot = async ({ view, stand }: Started) => {
+		view.draw(passCamera);
+		await view.settled();
+		const c = stand.current()!;
+		return frameFigures(c.device, c.texture);
+	};
+	/** The canvas's pixels, read back (rows padded to 256 bytes). */
+	const passPixels = async ({ stand }: Started) => {
+		const { device, texture } = stand.current()!;
+		const row = Math.ceil((texture.width * 4) / 256) * 256;
+		const buffer = device.createBuffer({
+			size: row * texture.height,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const encoder = device.createCommandEncoder();
+		encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+			texture.width,
+			texture.height,
+		]);
+		device.queue.submit([encoder.finish()]);
+		await buffer.mapAsync(GPUMapMode.READ);
+		const out = new Uint8Array(buffer.getMappedRange().slice(0));
+		buffer.unmap();
+		buffer.destroy();
+		return out;
+	};
+	/** The share of two frames' channels more than `by` apart. */
+	const unlike = (a: Uint8Array, b: Uint8Array, by: number) => {
+		let n = 0;
+		for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > by) n++;
+		return n / a.length;
+	};
+
+	/**
+	 * "Build every shader" off: init builds none of the reflection cube's,
+	 * coarse cells' or glow source's pipelines for every switch (on the A15,
+	 * 1.1 to 1.7 s each, 6 Dec 2026), nor the cube's halving; each is built
+	 * for the switches, and once they are the place draws as with every
+	 * shader built, glow, reflections and coarse cells all drawn. A switch
+	 * changed draws meanwhile with the pipelines last built, with no error.
+	 */
+	it("builds the glow, reflection and coarse passes for the switches alone", async () => {
+		expect(featureOn(onThisDevice(qualityLevel(TOP_LEVEL).features), "sceneReflections")).toBe(
+			true,
+		);
+		// Its pixels once the switches' pipelines are built, and enough frames
+		// for the coarse cells' fill, a few slices a frame.
+		const settle = async (s: Started, features = s.features) => {
+			s.view.setRender({ ...DEFAULT_RENDER, features });
+			await s.view.pipelinesReady();
+			for (let i = 0; i < 24; i++) await passShot(s);
+			return passPixels(s);
+		};
+		const lean = await glowingStart(false);
+		const kept = lean.view as unknown as PassesKept;
+		// Init built none of the six for every switch, nor the halving.
+		expect(PASS_KINDS.filter((k) => kept.passGeneric[k])).toEqual([]);
+		expect(kept.reflHalve).toBeNull();
+		// Before the switches' lit set: an empty frame, no pass drawn, no error.
+		expect((await passShot(lean)).varied).toBe(0);
+		const leanLit = await settle(lean);
+		expect(PASS_KINDS.filter((k) => !kept.passBuilt.get(`${k} ${kept.frameBits}`))).toEqual([]);
+		const drawn = lean.view.redraws();
+		expect(drawn.glowSources).toBeGreaterThan(0);
+		expect(drawn.probeFaces).toBeGreaterThan(0);
+		expect(drawn.coarseCells).toBeGreaterThan(0);
+		// Every shader built, drawn with the passes' pipelines for every switch
+		// alone (as before the switches' own are built): the same picture.
+		const full = await glowingStart(true);
+		const fullKept = full.view as unknown as PassesKept & {
+			passFor: (kind: string, bits: number) => unknown;
+		};
+		expect(PASS_KINDS.filter((k) => !fullKept.passGeneric[k])).toEqual([]);
+		fullKept.passFor = (kind: string) => fullKept.passGeneric[kind] ?? null;
+		expect(unlike(leanLit, await settle(full), 2)).toBeLessThan(0.0005);
+		// The glow and the cube's reflection both show, so that comparison
+		// covers them: about 0.8% and 0.5% of the channels on Dawn.
+		const noGlow = await settle(lean, { ...lean.features, neonGlow: false });
+		const noRefl = await settle(lean, { ...lean.features, sceneReflections: false });
+		expect(unlike(leanLit, noGlow, 2)).toBeGreaterThan(0.002);
+		expect(unlike(leanLit, noRefl, 2)).toBeGreaterThan(0.002);
+		expect(unlike(leanLit, await settle(lean), 2)).toBe(0);
+		// A switch changed: drawn with the passes last built until its own are.
+		const glows = lean.view.redraws().glowSources ?? 0;
+		lean.view.setRender({
+			...DEFAULT_RENDER,
+			features: { ...lean.features, farShadows: !featureOn(lean.features, "farShadows") },
+		});
+		const meanwhile = await passShot(lean);
+		expect(meanwhile.varied).toBeGreaterThan(0.3);
+		expect(lean.view.redraws().glowSources ?? 0).toBeGreaterThan(glows);
+		await lean.view.pipelinesReady();
+		await passShot(lean);
+		expect(PASS_KINDS.filter((k) => !kept.passBuilt.get(`${k} ${kept.frameBits}`))).toEqual([]);
+		await lean.view.gone();
+		expect(lean.view.gpuErrors()).toEqual([]);
+		expect(full.view.gpuErrors()).toEqual([]);
+		lean.view.destroy();
+		full.view.destroy();
+	}, 180_000);
+
+	/**
 	 * "Time each shader at the next start" (traceShaders): the start builds
 	 * its pipelines one after another and writes each one's time to the start
 	 * log, lit sets' pipelines by kind, and draws as an untimed start does.
@@ -1168,6 +1336,48 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(at).toEqual([...at].sort((a, b) => a - b));
 			expect(view.gpuErrors()).toEqual([]);
 			view.destroy();
+		} finally {
+			Object.assign(globalThis, { localStorage: had });
+		}
+	}, 180_000);
+
+	/**
+	 * A traced start without every shader: the passes built for the switches
+	 * are timed by name, as the lit set's are, and the cube's halving at its
+	 * first use; none for every switch is built; the shader module has its own
+	 * step; and "Pipelines ready" is written once, when they are all built.
+	 */
+	it("times the passes built for the switches when a start is traced", async () => {
+		const log = await import("../src/extensions/placeEditor/app/viewport/startLog.js");
+		const kept = new Map<string, string>();
+		const had = (globalThis as { localStorage?: unknown }).localStorage;
+		Object.assign(globalThis, {
+			localStorage: {
+				getItem: (key: string) => kept.get(key) ?? null,
+				setItem: (key: string, value: string) => kept.set(key, value),
+				removeItem: (key: string) => kept.delete(key),
+			},
+		});
+		try {
+			log.beginStart("View starting");
+			const started = await glowingStart(false, true);
+			await started.view.pipelinesReady();
+			for (let i = 0; i < 3; i++) await passShot(started);
+			const steps = log.startRuns()[0].steps;
+			const notes = steps.filter((s) => s.step === "Pipeline").map((s) => s.note ?? "");
+			const bits = (started.view as unknown as PassesKept).frameBits;
+			expect(
+				PASS_KINDS.filter((k) => !notes.some((n) => n.startsWith(`${k} (set ${bits})`))),
+			).toEqual([]);
+			expect(notes.some((n) => n.startsWith("reflHalve (first use)"))).toBe(true);
+			// None of the six for every switch: no generic glow, cube or cell fill.
+			expect(
+				notes.filter((n) => /^(vsGlow\/|vsRefl\/|vsImageRefl\/|vsCell\/fsCoarse)/.test(n)),
+			).toEqual([]);
+			expect(steps.filter((s) => s.step === "Shader module")).toHaveLength(1);
+			expect(steps.filter((s) => s.step === "Pipelines ready")).toHaveLength(1);
+			expect(started.view.gpuErrors()).toEqual([]);
+			started.view.destroy();
 		} finally {
 			Object.assign(globalThis, { localStorage: had });
 		}

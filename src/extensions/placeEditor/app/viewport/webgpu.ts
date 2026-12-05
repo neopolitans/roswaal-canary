@@ -181,6 +181,8 @@ import {
 	METAL_SEEN,
 	type MeshGeometry,
 	NearCadence,
+	nearOpenGrow,
+	nearReadRect,
 	nearSkyCentre,
 	nearSkyInto,
 	OVERDRAW_FULL,
@@ -10203,10 +10205,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Which set of near map layers the shaders read: 0, or 1 (SKY_VIEWS layers on). */
 	private nearSet = 0;
 	/**
-	 * The near maps being drawn again into the set not read, two a frame with
-	 * their thin parts taken out, then their cells in two halves, then read:
-	 * six frames. Drawn whole, an orbit far out redrew them nearly every
-	 * frame, about 20 ms of an iPad's GPU each time (canary.15-17).
+	 * The near maps being drawn again into the set not read, a map and half
+	 * its thin parts' taking out a step, the other half the next, then their
+	 * cells in two halves, then read: eighteen steps. Drawn whole, an orbit
+	 * far out redrew them nearly every frame, about 20 ms of an iPad's GPU
+	 * each time (canary.15-17).
 	 */
 	private nearFill: {
 		centre: number[];
@@ -10217,6 +10220,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		again: boolean;
 		/** Whether the maps are drawn, or the cells alone: Near sky maps off. */
 		maps: boolean;
+		/** Map `step` is drawn and half opened: the near half is the next step's. */
+		half: boolean;
 	} | null = null;
 	/** The near maps are to be drawn again, a share a frame: the parts moved (see `spread`). */
 	private nearAgain = false;
@@ -10404,6 +10409,8 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 		copy: GPUBindGroup;
 		/** Four texels a fragment: see packedOpen. Absent where it did not build. */
 		packed?: PackedOpen;
+		/** How far past the near box's corners a map is opened, in texels: see nearOpenGrow. */
+		grow: number;
 	};
 
 	/**
@@ -10412,6 +10419,19 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 	 * device is (for tests and captures on a computer).
 	 */
 	openByPasses: boolean | null = null;
+
+	/**
+	 * Whether the passes open only the texels of each near map that are read
+	 * (nearReadRect), not the whole map: false for tests, to compare.
+	 */
+	openFootprint = true;
+
+	/**
+	 * The near map whose opening is half done (openNearMaps' "far" part), and
+	 * the scratch maps holding its half: the next step finishes it only where
+	 * nothing has opened another map through them since.
+	 */
+	private openHalf: { k: number; scratch: object } | null = null;
 
 	/**
 	 * Opening each near sky map (the farthest depth over a few texels, then the
@@ -10555,6 +10575,7 @@ fn along(pos: vec4f) -> f32 {
 					toDepth: depthPipe,
 					...groups,
 					packed: packedOpen,
+					grow: nearOpenGrow(r),
 				};
 				this.skyDirty = true;
 				// The four passes until it is built, and where it cannot be.
@@ -10837,15 +10858,32 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 
 	/**
 	 * Opens the near maps just drawn, `count` of them from the near layer
-	 * `from` (either set's): see makeSkyOpen.
+	 * `from` (either set's), their views in `block` (as nearSkyInto wrote
+	 * it): see makeSkyOpen. `part` "far" runs the passes' first two (the
+	 * farthest, across and down) and leaves their result in the scratch maps;
+	 * "near" the rest, from there, for the same one map. Returns true where
+	 * only the far half was run, so the near half is still due.
 	 */
-	private openNearMaps(encoder: GPUCommandEncoder, from = 0, count = SKY_VIEWS): void {
+	private openNearMaps(
+		encoder: GPUCommandEncoder,
+		from: number,
+		count: number,
+		block: Float32Array,
+		part: "all" | "far" | "near" = "all",
+	): boolean {
 		const o = this.skyOpen;
-		if (!o) return;
+		if (!o) return false;
+		// Whatever runs now goes through the scratch maps: a half held there
+		// is kept only by the far half's own call, set again below.
+		const held = this.openHalf;
+		this.openHalf = null;
 		// Not on Apple's GPUs: an iPad Mini's took 17-19 ms in compute against
 		// 12-14 ms for the four passes (canary.17).
 		const passes = this.openByPasses ?? /apple/i.test(this.gpuName);
 		const cs = passes ? null : this.skyOpenCompute;
+		// The compute version is opened whole, whichever part is asked: it is
+		// not run on Apple's GPUs, whose refill spikes the split is for, and the
+		// layer still holds the map as drawn until the opening's last pass.
 		if (cs) {
 			const groups = SKY_MAP / 16;
 			for (let k = from; k < from + count; k++) {
@@ -10880,85 +10918,82 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				copy.draw(3);
 				copy.end();
 			}
-			return;
+			return false;
 		}
 		const packed = o.packed;
-		if (packed) {
-			const into = (t: GPUTexture): GPURenderPassDescriptor => ({
-				colorAttachments: [{ view: viewOf(t), loadOp: "clear", storeOp: "store" }],
-			});
-			for (let k = from; k < from + count; k++) {
-				const steps: [GPURenderPassDescriptor, GPURenderPipeline, GPUBindGroup][] = [
-					[into(packed.a), packed.acrossFar, packed.first[k]],
-					[into(packed.b), packed.downFar, packed.fromA],
-					[into(packed.a), packed.acrossNear, packed.fromB],
-					[into(packed.b), packed.downNear, packed.fromA],
-					[
-						{
-							colorAttachments: [],
-							// Every texel written (compare always): cleared, not loaded.
-							depthStencilAttachment: {
-								view: this.skyMaps.createView({
-									dimension: "2d",
-									baseArrayLayer: SKY_NEAR_LAYER + k,
-									arrayLayerCount: 1,
-								}),
-								depthClearValue: 0,
-								depthLoadOp: "clear",
-								depthStoreOp: "store",
-							},
-						},
-						packed.unpack,
-						packed.fromB,
-					],
-				];
-				for (const [desc, pipeline, bound] of steps) {
-					const pass = encoder.beginRenderPass({ ...desc, timestampWrites: this.stamp(null) });
-					pass.setPipeline(pipeline);
-					pass.setBindGroup(0, bound);
-					pass.draw(3);
-					pass.end();
-				}
-			}
-			return;
-		}
-		const toScratch = (k: 0 | 1) => ({
-			colorAttachments: [
-				{ view: viewOf(o.scratch[k]), loadOp: "clear" as const, storeOp: "store" as const },
-			],
+		// The scratch maps the passes go through: the packed pair, or the four passes' pair.
+		const scratch: object = packed ?? o.scratch;
+		// The opened layer: only the footprint is written (scissored), the rest
+		// cleared to depth 1, nothing there, which no lookup reaches (see
+		// nearReadRect) and which would read as open sky if one did.
+		const intoLayer = (k: number): GPURenderPassDescriptor => ({
+			colorAttachments: [],
+			depthStencilAttachment: {
+				view: this.skyMaps.createView({
+					dimension: "2d",
+					baseArrayLayer: SKY_NEAR_LAYER + k,
+					arrayLayerCount: 1,
+				}),
+				depthClearValue: 1,
+				depthLoadOp: "clear",
+				depthStoreOp: "store",
+			},
 		});
+		const into = (t: GPUTexture): GPURenderPassDescriptor => ({
+			colorAttachments: [{ view: viewOf(t), loadOp: "clear", storeOp: "store" }],
+		});
+		// A pass, its pipeline, its bind group, and whether its target is packed (a quarter as wide).
+		type Step = [GPURenderPassDescriptor, GPURenderPipeline, GPUBindGroup, boolean];
+		const stepsFor = (k: number): Step[] =>
+			packed
+				? [
+						[into(packed.a), packed.acrossFar, packed.first[k], true],
+						[into(packed.b), packed.downFar, packed.fromA, true],
+						[into(packed.a), packed.acrossNear, packed.fromB, true],
+						[into(packed.b), packed.downNear, packed.fromA, true],
+						[intoLayer(k), packed.unpack, packed.fromB, false],
+					]
+				: [
+						[into(o.scratch[0]), o.fromDepth, o.first[k], false],
+						[into(o.scratch[1]), o.float, o.rest[0], false],
+						[into(o.scratch[0]), o.float, o.rest[1], false],
+						[intoLayer(k), o.toDepth, o.rest[2], false],
+					];
+		let half = false;
 		for (let k = from; k < from + count; k++) {
-			const steps: [GPURenderPassDescriptor, GPURenderPipeline, GPUBindGroup][] = [
-				[toScratch(0), o.fromDepth, o.first[k]],
-				[toScratch(1), o.float, o.rest[0]],
-				[toScratch(0), o.float, o.rest[1]],
-				[
-					{
-						colorAttachments: [],
-						// Every texel written (fsToDepth, compare always): cleared, not loaded.
-						depthStencilAttachment: {
-							view: this.skyMaps.createView({
-								dimension: "2d",
-								baseArrayLayer: SKY_NEAR_LAYER + k,
-								arrayLayerCount: 1,
-							}),
-							depthClearValue: 0,
-							depthLoadOp: "clear",
-							depthStoreOp: "store",
-						},
-					},
-					o.toDepth,
-					o.rest[2],
-				],
-			];
-			for (const [desc, pipeline, bound] of steps) {
+			// Only the texels read, and enough round them for those to come out
+			// exact (nearReadRect, nearOpenGrow): a map is 1.75 times as wide as
+			// the box it serves, and the box's corners take 36 to 83% of it, 68%
+			// on average with the margin. Every pass is that rectangle's: each
+			// shrinks what is exact by at most r along its way, and the margin
+			// holds 2r each way, so every texel read is as the whole map's.
+			const [x, y, w, h] = this.openFootprint
+				? nearReadRect(block, k % SKY_VIEWS, o.grow)
+				: [0, 0, SKY_MAP, SKY_MAP];
+			let steps = stepsFor(k);
+			// The far half: the passes' first two, their result left in the
+			// scratch maps (`b`, or scratch 1) for the next step. One map's
+			// opening cost the A12X 4.3-4.4 ms in one step, about 15 ms frames
+			// becoming 19.5 at every re-centre (Level 21, Dec 2026).
+			if (part === "far" && count === 1) {
+				steps = steps.slice(0, 2);
+				half = true;
+			}
+			// The near half, from what the far half left: only where nothing has
+			// gone through the scratch maps since. Otherwise all of it, here.
+			else if (part === "near" && held?.k === k && held.scratch === scratch) steps = steps.slice(2);
+			for (const [desc, pipeline, bound, quarter] of steps) {
 				const pass = encoder.beginRenderPass({ ...desc, timestampWrites: this.stamp(null) });
 				pass.setPipeline(pipeline);
 				pass.setBindGroup(0, bound);
+				if (quarter) pass.setScissorRect(x / 4, y, w / 4, h);
+				else pass.setScissorRect(x, y, w, h);
 				pass.draw(3);
 				pass.end();
 			}
+			if (half) this.openHalf = { k, scratch };
 		}
+		return half;
 	}
 
 	// -- the sun's cascades: see cascadeBlock ----------------------------------------
@@ -11508,41 +11543,56 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				bind: this.bindWith(this.reflCube, this.skyUniformNext),
 				again: false,
 				maps,
+				half: false,
 			};
 			this.nearBegun++;
 		}
 		const fill = this.nearFill;
 		let at = encoder;
-		// One map a frame, then the cells in two: a re-centre spread thin, not a hitch.
+		// A map a step, then the cells in two: a re-centre spread thin, not a hitch.
 		if (fill.step < SKY_VIEWS) {
-			const from = fill.step;
-			for (let j = from; j < from + 1; j++) {
-				const k = SKY_NEAR_LAYER + j;
-				const { buffer, group } = this.skyViewGroups[k];
-				q.writeBuffer(buffer, 0, fill.block.subarray(k * 16, k * 16 + 16));
-				const pass = at.beginRenderPass({
-					timestampWrites: this.stamp(null),
-					colorAttachments: [],
-					depthStencilAttachment: {
-						view: this.skyMaps.createView({
-							dimension: "2d",
-							baseArrayLayer: k + other,
-							arrayLayerCount: 1,
-						}),
-						depthClearValue: 1,
-						depthLoadOp: "clear",
-						depthStoreOp: "store",
-					},
-				});
-				pass.setPipeline(this.skyMapDepth);
-				pass.setBindGroup(0, group);
-				this.mapSolids(pass, fill.block.subarray(k * 16, k * 16 + 16));
-				pass.end();
-			}
-			at = this.cut(at, "skyMaps");
-			if (passesOf(this.render.features).thinParts) {
-				this.openNearMaps(at, other + from, 1);
+			const j = fill.step;
+			// Its opening's near half, a step after the map and the far half:
+			// the step is a map only once it is opened, so the cells and the
+			// swap below never come with a map half opened.
+			if (fill.half) {
+				fill.half = false;
+				this.openNearMaps(at, other + j, 1, fill.block, "near");
 				at = this.cut(at, "skyOpen");
+				fill.step++;
+				return at;
+			}
+			const k = SKY_NEAR_LAYER + j;
+			const { buffer, group } = this.skyViewGroups[k];
+			q.writeBuffer(buffer, 0, fill.block.subarray(k * 16, k * 16 + 16));
+			const pass = at.beginRenderPass({
+				timestampWrites: this.stamp(null),
+				colorAttachments: [],
+				depthStencilAttachment: {
+					view: this.skyMaps.createView({
+						dimension: "2d",
+						baseArrayLayer: k + other,
+						arrayLayerCount: 1,
+					}),
+					depthClearValue: 1,
+					depthLoadOp: "clear",
+					depthStoreOp: "store",
+				},
+			});
+			pass.setPipeline(this.skyMapDepth);
+			pass.setBindGroup(0, group);
+			this.mapSolids(pass, fill.block.subarray(k * 16, k * 16 + 16));
+			pass.end();
+			at = this.cut(at, "skyMaps");
+			// The opening split over two steps, the far half with the map: a
+			// refill is then 18 steps, not 10, 36 frames while moving. Within
+			// the margin: the maps read keep full detail for 80 studs past where
+			// a refill begins (SKY_NEAR * 0.75 - SKY_NEAR_RECENTRE), and the
+			// new centre is put 56 ahead (SKY_NEAR_LEAD).
+			if (passesOf(this.render.features).thinParts) {
+				fill.half = this.openNearMaps(at, other + j, 1, fill.block, "far");
+				at = this.cut(at, "skyOpen");
+				if (fill.half) return at;
 			}
 			fill.step++;
 			return at;
@@ -11657,8 +11707,10 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// While profiling, each part a stage of its own: the maps, the thin
 		// parts taken out of the near ones, and the cells found from them.
 		let at = this.cut(encoder, "skyMaps");
+		// All eight at once, in their footprints (the first draw, the sun moved):
+		// not split, as these are the maps read from this frame.
 		if (nearMaps && passesOf(this.render.features).thinParts) {
-			this.openNearMaps(at, this.nearSet * SKY_VIEWS);
+			this.openNearMaps(at, this.nearSet * SKY_VIEWS, SKY_VIEWS, block);
 			at = this.cut(at, "skyOpen");
 		}
 		if (which.near) {

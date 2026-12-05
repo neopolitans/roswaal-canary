@@ -932,6 +932,67 @@ export function nearSkyInto(
 }
 
 /**
+ * How many texels past the near box's corners a near map is read, at most:
+ * a point is pushed off its face by 1.5 texels before it is looked up
+ * (skyVisibilityMapsAt's qn), its four soft taps are at most 6 texels off
+ * (SKY_SOFT over a texel, clamped to 6; 4.6 at today's texel), and the
+ * comparison's bilinear filter reaches one texel more: 8.5, then one for
+ * the corners' rounding.
+ */
+export const NEAR_READ_GROW = 10;
+
+/**
+ * How far past the near box's corners a near map is opened (WebGpuView's
+ * openNearMaps): what is read (NEAR_READ_GROW), and the opening's own
+ * reach, `r` texels across and `r` down, twice over (the farthest, then the
+ * nearest), so every texel read comes out as the whole map's opening gives
+ * it. 16 at today's r of 3.
+ */
+export function nearOpenGrow(r: number): number {
+	return Math.max(16, NEAR_READ_GROW + 2 * r);
+}
+
+/**
+ * The texels of near map `k` (0 to SKY_VIEWS - 1) that are read, grown by
+ * `grow` texels: [x, y, width, height] in the map's texels, top row first, x
+ * and width multiples of four (the packed opening's texels), within the map.
+ * `block` is as nearSkyInto wrote it. A near map is looked up only for a
+ * point inside the cube SKY_NEAR round nearAt (skyVisibilityMapsAt's
+ * `edge < 1`; the lighting cells' fill goes through the same lookup), so its
+ * corners through the map's view bound every texel read. The map is 1.75
+ * times as wide as the cube, so this is 36 to 83% of it, 67.5% on average.
+ */
+export function nearReadRect(
+	block: Float32Array,
+	k: number,
+	grow: number,
+): [number, number, number, number] {
+	const at = 16 * SKY_LAYERS;
+	const m = block.subarray((SKY_NEAR_LAYER + k) * 16, (SKY_NEAR_LAYER + k) * 16 + 16);
+	const half = block[at + 11];
+	let [x0, y0, x1, y1] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, -1, -1];
+	for (let c = 0; c < 8; c++) {
+		const p = [0, 1, 2].map((a) => block[at + 8 + a] + (c & (1 << a) ? half : -half));
+		// The views are orthographic (w is 1): clip x and y are the map's place.
+		const cx = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+		const cy = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+		const tx = (cx * 0.5 + 0.5) * SKY_MAP;
+		const ty = (0.5 - cy * 0.5) * SKY_MAP;
+		x0 = Math.min(x0, tx);
+		x1 = Math.max(x1, tx);
+		y0 = Math.min(y0, ty);
+		y1 = Math.max(y1, ty);
+	}
+	// No view written (NaN): the whole map, as before the footprint.
+	if (!(x1 >= x0 && y1 >= y0)) return [0, 0, SKY_MAP, SKY_MAP];
+	const left = Math.max(0, Math.floor((Math.floor(x0) - grow) / 4) * 4);
+	const right = Math.min(SKY_MAP, Math.ceil((Math.ceil(x1) + grow) / 4) * 4);
+	const top = Math.max(0, Math.floor(y0) - grow);
+	const bottom = Math.min(SKY_MAP, Math.ceil(y1) + grow);
+	return [left, top, Math.max(0, right - left), Math.max(0, bottom - top)];
+}
+
+/**
  * The lights are found per pixel through a hashed grid: the world in cells
  * this many studs wide, each cell's lights listed under its hash. Two cells
  * that share a hash share a list, which only costs a light that is then too

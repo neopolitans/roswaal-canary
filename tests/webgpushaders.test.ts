@@ -184,6 +184,96 @@ async function pixels(device: GPUDevice, texture: GPUTexture): Promise<Uint8Arra
 	return out;
 }
 
+/**
+ * Frame `b` against frame `a` by luminance (BT.709, 0-255): the mean change,
+ * how many pixels went darker and brighter, and the size of the change at
+ * percentiles. `red` is the red channel's byte (2 for bgra8unorm).
+ */
+function lumaShift(a: Uint8Array, b: Uint8Array, red: number) {
+	const blue = 2 - red;
+	const luma = (p: Uint8Array, i: number) =>
+		0.2126 * p[i + red] + 0.7152 * p[i + 1] + 0.0722 * p[i + blue];
+	const size: number[] = [];
+	let sum = 0;
+	let darker = 0;
+	let brighter = 0;
+	for (let i = 0; i < a.length; i += 4) {
+		const c = luma(b, i) - luma(a, i);
+		sum += c;
+		if (c < 0) darker++;
+		if (c > 0) brighter++;
+		size.push(Math.abs(c));
+	}
+	size.sort((x, y) => x - y);
+	const at = (share: number) => size[Math.min(size.length - 1, Math.floor(share * size.length))];
+	return {
+		mean: sum / size.length,
+		darker,
+		brighter,
+		p50: at(0.5),
+		p95: at(0.95),
+		p99: at(0.99),
+		max: size[size.length - 1],
+	};
+}
+
+/** The sky maps' `layers` read back on the view's own device, each texel's bits. */
+async function skyLayers(
+	inner: { device: GPUDevice; skyMaps: GPUTexture },
+	layers: number[],
+	side: number,
+): Promise<Uint32Array[]> {
+	const d = inner.device;
+	const module = d.createShaderModule({
+		code: /* wgsl */ `
+@group(0) @binding(0) var src: texture_depth_2d_array;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@group(0) @binding(2) var<uniform> layer: vec4u;
+@compute @workgroup_size(16, 16) fn main(@builtin(global_invocation_id) id: vec3u) {
+	out[id.y * ${side}u + id.x] = textureLoad(src, vec2i(id.xy), i32(layer.x), 0);
+}`,
+	});
+	const pipeline = await d.createComputePipelineAsync({
+		layout: "auto",
+		compute: { module, entryPoint: "main" },
+	});
+	const view = inner.skyMaps.createView({ dimension: "2d-array" });
+	const out: Uint32Array[] = [];
+	for (const layer of layers) {
+		const size = side * side * 4;
+		const store = d.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+		const read = d.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+		const which = d.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+		});
+		d.queue.writeBuffer(which, 0, new Uint32Array([layer, 0, 0, 0]));
+		const encoder = d.createCommandEncoder();
+		const pass = encoder.beginComputePass();
+		pass.setPipeline(pipeline);
+		pass.setBindGroup(
+			0,
+			d.createBindGroup({
+				layout: pipeline.getBindGroupLayout(0),
+				entries: [
+					{ binding: 0, resource: view },
+					{ binding: 1, resource: { buffer: store } },
+					{ binding: 2, resource: { buffer: which } },
+				],
+			}),
+		);
+		pass.dispatchWorkgroups(side / 16, side / 16);
+		pass.end();
+		encoder.copyBufferToBuffer(store, 0, read, 0, size);
+		d.queue.submit([encoder.finish()]);
+		await read.mapAsync(GPUMapMode.READ);
+		out.push(new Uint32Array(read.getMappedRange().slice(0)));
+		read.unmap();
+		for (const b of [store, read, which]) b.destroy();
+	}
+	return out;
+}
+
 function m103() {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
@@ -2319,7 +2409,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const first = view.redraws();
 		expect((first.farMaps ?? 0) - (before.farMaps ?? 0)).toBe(1);
 		expect(first.nearMaps - before.nearMaps).toBe(0);
-		await frames(14);
+		// Eight maps over two steps each, with the thin parts on, then two of cells.
+		await frames(20);
 		expect(view.redraws().nearMaps - before.nearMaps).toBe(1);
 		// A switch that changes what they hold (thin parts), as a quality level
 		// does: the same, a share a frame.
@@ -2330,11 +2421,263 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		});
 		await frames(1);
 		expect(view.redraws().nearMaps - was.nearMaps).toBe(0);
-		await frames(14);
+		await frames(20);
 		expect(view.redraws().nearMaps - was.nearMaps).toBe(1);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);
+
+	/**
+	 * The near maps' opening over only the texels read (nearReadRect), and a
+	 * refill's opening over two steps a map. A room of 1-stud walls under a
+	 * roof of 1-stud struts, which the opening takes out, the camera inside.
+	 * Against the whole map's opening, every texel read comes out bit for bit
+	 * the same and so does the frame, after the first draw's eight at once
+	 * and after a refill a step at a time; past the footprint the layer holds
+	 * depth 1. The refill opens each map's far half with it and its near half
+	 * the next step, swaps only once all eight are opened, never with a map
+	 * half opened in the set read, and opens a map whole where its scratch
+	 * maps were used in between. The packed passes and the four passes alike.
+	 */
+	it("opens the near maps where they are read alone, a map over two steps, as the whole map's", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const {
+			NEAR_READ_GROW,
+			SKY_BLOCK,
+			SKY_MAP,
+			SKY_NEAR_LAYER,
+			SKY_VIEWS,
+			nearReadRect,
+			nearSkyInto,
+			sceneBox,
+		} = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		// A floor wider than the near maps, the room's walls and struts, and a thick slab.
+		const parts: [number[], number[], number][] = [
+			[[1200, 1, 1200], [0, -0.5, 0], 205],
+			[[1, 14, 40], [-20, 7, 0], 160],
+			[[1, 14, 40], [20, 7, 0], 160],
+			[[40, 14, 1], [0, 7, -20], 160],
+			[[40, 14, 1], [0, 7, 20], 160],
+			[[30, 2, 30], [70, 10, 0], 120],
+		];
+		for (let x = -18; x <= 18; x += 4) parts.push([[1, 1, 40], [x, 14.5, 0], 140]);
+		const data = new Float32Array(parts.length * SCENE_STRIDE);
+		parts.forEach(([size, at, grey], k) => {
+			const row = template.slice();
+			const words = new Uint32Array(row.buffer);
+			words[12] = (grey | (grey << 8) | (grey << 16) | (255 << 24)) >>> 0;
+			words[14] = plastic;
+			row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+			row.set(at, 9);
+			data.set(row, k * SCENE_STRIDE);
+		});
+		const empty = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		const rig = {
+			...scene,
+			kinds: { ...empty, block: { data, count: parts.length } },
+			translucent: empty,
+			lights: undefined,
+			effects: undefined,
+		};
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		expect(features.thinParts).toBe(true);
+		// Inside the room; then far enough off that the near maps are centred again.
+		const inside: Camera = { eye: [8, 7, -12], at: [-6, 1, 8], near: 0.5, far: 5000 };
+		const outside: Camera = { eye: [-80, 10, -10], at: [-40, 4, 0], near: 0.5, far: 5000 };
+		type Inner = {
+			device: GPUDevice;
+			skyMaps: GPUTexture;
+			nearSet: number;
+			nearCentre: number[] | null;
+			nearFill: { step: number; half: boolean; block: Float32Array } | null;
+			openHalf: { k: number } | null;
+			skyOpen?: { packed?: unknown; grow: number };
+			building: Set<string>;
+			openNearMaps: (
+				encoder: GPUCommandEncoder,
+				from: number,
+				count: number,
+				block: Float32Array,
+				part?: "all" | "far" | "near",
+			) => boolean;
+		};
+		const make = async (footprint: boolean, packed: boolean) => {
+			const view = new WebGpuView("off");
+			view.openByPasses = true;
+			view.openFootprint = footprint;
+			const { canvas, current } = standInCanvas();
+			await view.init(canvas as unknown as HTMLCanvasElement, rig);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			view.setScene(rig);
+			const inner = view as unknown as Inner;
+			for (let i = 0; i < 300 && (i < 4 || inner.building.size > 0); i++) {
+				view.draw(inside);
+				await view.settled();
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			expect(inner.building.size).toBe(0);
+			expect(inner.skyOpen?.packed).toBeTruthy();
+			// The four passes, as where the packed ones do not build.
+			if (!packed && inner.skyOpen) inner.skyOpen.packed = undefined;
+			await view.pipelinesReady();
+			return { view, inner, current };
+		};
+		const frame = async (v: Awaited<ReturnType<typeof make>>, camera: Camera) => {
+			v.view.draw(camera);
+			await v.view.settled();
+		};
+		for (const packed of [true, false]) {
+			const whole = await make(false, packed);
+			const foot = await make(true, packed);
+			const both = async (camera: Camera, n: number) => {
+				for (let i = 0; i < n; i++) {
+					await frame(whole, camera);
+					await frame(foot, camera);
+				}
+			};
+			/** The set read, inside each map's footprint and past it, and the frames. */
+			const compare = async () => {
+				expect(foot.inner.nearSet).toBe(whole.inner.nearSet);
+				const centre = foot.inner.nearCentre;
+				expect(centre).not.toBeNull();
+				expect(whole.inner.nearCentre).toEqual(centre);
+				const block = new Float32Array(SKY_BLOCK);
+				nearSkyInto(block, sceneBox(rig), centre ?? [0, 0, 0], true);
+				const layers = Array.from(
+					{ length: SKY_VIEWS },
+					(_, k) => SKY_NEAR_LAYER + foot.inner.nearSet * SKY_VIEWS + k,
+				);
+				const a = await skyLayers(whole.inner, layers, SKY_MAP);
+				const b = await skyLayers(foot.inner, layers, SKY_MAP);
+				const one = new Uint32Array(new Float32Array([1]).buffer)[0];
+				const grow = foot.inner.skyOpen?.grow ?? 0;
+				expect(grow).toBeGreaterThanOrEqual(16);
+				let read = 0;
+				let differ = 0;
+				let past = 0;
+				let pastOne = 0;
+				let wholePast = 0;
+				for (let k = 0; k < SKY_VIEWS; k++) {
+					const [x, y, w, h] = nearReadRect(block, k, NEAR_READ_GROW);
+					const [gx, gy, gw, gh] = nearReadRect(block, k, grow);
+					for (let ty = 0; ty < SKY_MAP; ty++)
+						for (let tx = 0; tx < SKY_MAP; tx++) {
+							const i = ty * SKY_MAP + tx;
+							if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
+								read++;
+								if (a[k][i] !== b[k][i]) differ++;
+							} else if (tx < gx || tx >= gx + gw || ty < gy || ty >= gy + gh) {
+								past++;
+								if (b[k][i] === one) pastOne++;
+								if (a[k][i] !== one) wholePast++;
+							}
+						}
+				}
+				expect(read).toBeGreaterThan(SKY_VIEWS * SKY_MAP * SKY_MAP * 0.3);
+				expect([packed, differ]).toEqual([packed, 0]);
+				// Past the footprint: nothing there, where the whole map's opening holds the floor.
+				expect(past).toBeGreaterThan(0);
+				expect(pastOne).toBe(past);
+				expect(wholePast).toBeGreaterThan(0);
+				const da = whole.current();
+				const db = foot.current();
+				if (!da || !db) throw new Error("nothing drawn");
+				const red = da.texture.format.startsWith("bgra") ? 2 : 0;
+				const change = lumaShift(
+					await pixels(da.device, da.texture),
+					await pixels(db.device, db.texture),
+					red,
+				);
+				expect(change).toEqual({ mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 });
+			};
+			// The first draw's eight at once, as on a page's first frame.
+			whole.inner.nearCentre = null;
+			foot.inner.nearCentre = null;
+			await both(inside, 24);
+			await compare();
+			// Centred again: a refill a step a frame, at rest after the move.
+			const calls: { from: number; count: number; part: string; half: boolean }[] = [];
+			const open = foot.inner.openNearMaps.bind(foot.view);
+			foot.inner.openNearMaps = (encoder, from, count, block, part = "all") => {
+				const half = open(encoder, from, count, block, part);
+				calls.push({ from, count, part, half });
+				return half;
+			};
+			const stages: Record<string, number>[] = [];
+			foot.view.setProfiling((f) => stages.push(f as Record<string, number>));
+			whole.view.setProfiling(() => undefined);
+			const set = foot.inner.nearSet;
+			const other = (1 - set) * SKY_VIEWS;
+			let steps = 0;
+			let clobbered = false;
+			while (foot.inner.nearSet === set && steps < 40) {
+				await frame(whole, outside);
+				await frame(foot, outside);
+				steps++;
+				// A map half opened is never in the set read.
+				const held = foot.inner.openHalf;
+				if (held) expect(Math.floor(held.k / SKY_VIEWS)).not.toBe(foot.inner.nearSet);
+				// Map 2's far half done: the scratch maps used for another map, as
+				// an opening of all eight would, before its near half.
+				const fill = foot.inner.nearFill;
+				if (!clobbered && fill && fill.step === 2 && fill.half) {
+					clobbered = true;
+					const encoder = foot.inner.device.createCommandEncoder();
+					expect(open(encoder, other + 7, 1, fill.block)).toBe(false);
+					foot.inner.device.queue.submit([encoder.finish()]);
+					expect(foot.inner.openHalf).toBeNull();
+				}
+			}
+			expect(clobbered).toBe(true);
+			// Eight maps over two steps each, then the cells in two.
+			expect(steps).toBe(2 * SKY_VIEWS + 2);
+			expect(foot.inner.nearFill).toBeNull();
+			expect(foot.inner.openHalf).toBeNull();
+			expect(calls).toEqual(
+				Array.from({ length: SKY_VIEWS }, (_, j) => [
+					{ from: other + j, count: 1, part: "far", half: true },
+					{ from: other + j, count: 1, part: "near", half: false },
+				]).flat(),
+			);
+			foot.view.setProfiling(null);
+			whole.view.setProfiling(null);
+			await foot.view.settled();
+			await new Promise((r) => setTimeout(r, 100));
+			// Thin parts opened a stage in every map step, as before: half a map's each.
+			expect(stages.filter((f) => f.skyOpen !== undefined).length).toBe(2 * SKY_VIEWS);
+			await both(outside, 24);
+			await compare();
+			if (packed) {
+				// The opening shows: without it the struts keep the sky out of the room.
+				for (let i = 0; i < 40; i++) await frame(foot, inside);
+				const drawn = foot.current();
+				if (!drawn) throw new Error("nothing drawn");
+				const opened = await pixels(drawn.device, drawn.texture);
+				foot.view.setRender({ ...DEFAULT_RENDER, features: { ...features, thinParts: false } });
+				for (let i = 0; i < 40; i++) await frame(foot, inside);
+				const shut = await pixels(drawn.device, drawn.texture);
+				const red = drawn.texture.format.startsWith("bgra") ? 2 : 0;
+				expect(lumaShift(opened, shut, red).darker).toBeGreaterThan(100);
+			}
+			await whole.view.gone();
+			await foot.view.gone();
+			expect(whole.view.gpuErrors()).toEqual([]);
+			expect(foot.view.gpuErrors()).toEqual([]);
+			whole.view.destroy();
+			foot.view.destroy();
+		}
+	}, 600_000);
 
 	/**
 	 * Sky light reach's band (skyReachOpen), run on the GPU across it: none of

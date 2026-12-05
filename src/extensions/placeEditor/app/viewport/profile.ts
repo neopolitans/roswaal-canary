@@ -95,7 +95,7 @@ export const STAGE_HINTS: Record<Stage, string> = {
 	reflections: "Faces of the reflection cube drawn: a new one as the camera reaches a new cell.",
 	skyCells: "The lighting cells around the camera, found again from the near sky maps.",
 	skyOpen:
-		"The near sky maps with what is thinner than a window strut taken out: four passes over each map.",
+		"The near sky maps with what is thinner than a window strut taken out, over the part of each map that is read: half a map a step as the camera moves on.",
 	lamps:
 		"Light objects, and the sky's light below Full, worked out at half or a quarter size: every part in view drawn again. Only with Light object grid Off.",
 	glowSources:

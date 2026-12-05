@@ -54,7 +54,7 @@ import {
 import { classify, classifyFor, runtimeLabelFor } from "../core/nodes/runtimes.js";
 import { pinTypeOf } from "../core/nodes/variables.js";
 import { TYPE_OPTIONS } from "../core/roblox.js";
-import { ENGINE } from "../core/robloxEngine.js";
+import { ENGINE, valueProperties } from "../core/robloxEngine.js";
 import { eventsOf } from "../core/robloxEvents.js";
 import type {
 	GraphNode,
@@ -229,6 +229,12 @@ export interface MenuItem {
 	 * `CFrame.lookAt`) or the enum. See `makeItems`.
 	 */
 	made?: { kind: "instance" | "constructor" | "enum"; name: string; call?: string };
+	/**
+	 * A few faint words after the title, for a row named after what it is
+	 * for rather than the node it places: **Part** places a New Instance,
+	 * **ReplicatedStorage** a Get Service.
+	 */
+	detail?: string;
 }
 
 /**
@@ -247,6 +253,20 @@ export function deprecatedTitle(item: {
 }): string | undefined {
 	if (!item.deprecated) return undefined;
 	return `Deprecated.${item.deprecatedNote ? ` ${item.deprecatedNote}` : ""}`;
+}
+
+/**
+ * A title cut where it should give way: before the last `.` or `:` ahead of
+ * any parameters, so `Workspace:` shortens before `FindPartOnRayWithIgnoreList`
+ * does. Cut from the end, two overloads whose names share a long start read
+ * the same. Null for a title with nothing to cut at.
+ */
+export function titleParts(title: string): { head: string; tail: string } | null {
+	const paren = title.indexOf("(");
+	const name = paren < 0 ? title : title.slice(0, paren);
+	const at = Math.max(name.lastIndexOf("."), name.lastIndexOf(":"));
+	if (at <= 0 || at === title.length - 1) return null;
+	return { head: title.slice(0, at + 1), tail: title.slice(at + 1) };
 }
 
 /** A category's matches: a flat list, or the datatypes' groups. */
@@ -602,6 +622,7 @@ export function namedItems(registry: Registry, target: "roblox" | "lune"): MenuI
 					title: entry.name,
 					category: entry.category,
 					summary: entry.summary,
+					detail: def.title,
 					color: nodeColor(def),
 					pure: def.pure === true,
 					def,
@@ -705,6 +726,79 @@ export function memberItems(lookup: MemberLookup | null, from: WireFrom | undefi
 	}));
 }
 
+/**
+ * The datatypes' deprecated members: `Vector3.magnitude`, `CFrame.lookVector`,
+ * `RBXScriptSignal:connect`, the old spellings `legacyMembers.ts` adds and any
+ * the catalogue marks.
+ *
+ * A datatype's members in use are library nodes of their own (Magnitude, Look
+ * Vector, Connect Event), so a search for an old spelling found only the new
+ * one, while the code editor offered both. Each row places what a script that
+ * uses it imports as, Get Member for a property and Call Method for a method,
+ * and Script analysis warns on it once a value of the datatype is wired in.
+ *
+ * Searched, never browsed. Off a dragged wire, only the members of the type it
+ * carries, named by the member alone, as a dragged value's members are.
+ */
+export function deprecatedDatatypeItems(
+	registry: Registry,
+	target: "roblox" | "lune",
+	from: WireFrom | undefined,
+): MenuItem[] {
+	const getter = registry.get("value.member");
+	const caller = registry.get("call.method");
+	if (target !== "roblox" || !getter || !caller) return [];
+	const carried = from?.side === "out" ? from.pin.type?.replace(/\?$/, "") : undefined;
+	const wanted = carried && carried !== "any" ? carried : undefined;
+	const out: MenuItem[] = [];
+	for (const [owner, datatype] of Object.entries(ENGINE.datatypes)) {
+		if (wanted !== undefined && wanted !== owner) continue;
+		const place = {
+			category: ENGINE_TYPES,
+			// A heading of its own where the library has none: RBXScriptSignal.
+			subcategory: owner,
+			// Roblox's API, tagged as the datatype's own nodes are, though the
+			// nodes it places are base Luau.
+			runtime: "roblox" as const,
+			deprecated: true as const,
+			deep: true,
+		};
+		for (const property of valueProperties(owner).filter((p) => p.deprecated)) {
+			const config = { member: property.name, type: property.type };
+			out.push({
+				...place,
+				key: `deprecated:${owner}.${property.name}`,
+				title: wanted ? property.name : `${owner}.${property.name}`,
+				summary: property.summary,
+				color: pinColor(property.type, "data"),
+				pure: true,
+				def: getter,
+				config,
+				pins: resolveNodePins(getter, config),
+				...(property.deprecatedNote ? { deprecatedNote: property.deprecatedNote } : {}),
+			});
+		}
+		for (const method of datatype.methods.filter((m) => m.deprecated)) {
+			const config = { args: method.params.length };
+			const literals = { method: { t: "string" as const, v: method.name } };
+			out.push({
+				...place,
+				key: `deprecated:${owner}:${method.name}`,
+				title: wanted ? method.name : `${owner}:${method.name}`,
+				summary: method.summary,
+				color: nodeColor(caller),
+				pure: false,
+				def: caller,
+				config,
+				literals,
+				pins: resolveNodePins(caller, config, literals),
+				...(method.deprecatedNote ? { deprecatedNote: method.deprecatedNote } : {}),
+			});
+		}
+	}
+	return out;
+}
+
 /** Everything a query is matched against. */
 export interface MenuSources {
 	/** Library nodes and presets, already narrowed by wire and runtime. */
@@ -718,6 +812,8 @@ export interface MenuSources {
 	callbacks?: readonly MenuItem[];
 	/** What "new Part" and "make CFrame" find. See `makeItems`. */
 	made?: readonly MenuItem[];
+	/** `Vector3.magnitude` and the rest. See `deprecatedDatatypeItems`. */
+	deprecated?: readonly MenuItem[];
 }
 
 /**
@@ -779,6 +875,7 @@ export function searchMenu(
 		// The instances are among the names, and a constructor the library has
 		// a node for is that node.
 		...(sources.made ?? []).filter((item) => catalogueSet(item) && reach(item)),
+		...(sources.deprecated ?? []).filter(reach),
 	];
 	const made = makeMatches(query, sources.made ?? []);
 	const lead = made && from ? made.filter((item) => fitFor(item, from) > 0) : made;
@@ -884,6 +981,7 @@ export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 				title: name,
 				category: "Instances",
 				summary: `New Instance — Instance.new("${name}").`,
+				detail: instance.title,
 				color: nodeColor(instance),
 				pure: instance.pure === true,
 				def: instance,
@@ -895,7 +993,6 @@ export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 	}
 
 	const construct = registry.get(CONSTRUCT);
-	const subs = new Set(subcategories(registry, ENGINE_TYPES));
 	const defs = [...registry.values()];
 	const shared = new Map<string, number>();
 	for (const one of CONSTRUCTORS) {
@@ -912,18 +1009,25 @@ export function makeItems(registry: Registry, target: "roblox" | "lune"): MenuIt
 		const call = `${one.datatype}.${one.name}`;
 		const config = own ? undefined : constructorConfig(one);
 		out.push({
-			runtime: classify(def),
+			// Tagged as the library lists the node: Vector3 is portable through
+			// @lune/roblox and so untagged by `classify`, but in a Roblox graph
+			// it is Roblox's, as the Construct rows around it are.
+			runtime: classifyFor(def, target),
+			runtimeLabel: runtimeLabelFor(def, target),
 			// A library node under its own key, so a search that also finds it by
 			// its title lists it once.
 			key: own ? own.id : `make:${call}:${one.overload}`,
 			// Its parameters only where they are what tells two signatures apart.
 			title: (shared.get(call) ?? 1) > 1 ? constructorText(one) : call,
 			category: own ? own.category : ENGINE_TYPES,
-			...(own?.subcategory
-				? { subcategory: own.subcategory }
-				: !own && subs.has(one.datatype)
-					? { subcategory: one.datatype }
-					: {}),
+			// Under its datatype's heading, one the library has or not: loose,
+			// Vector3int16.new was drawn above the Vector3 heading that
+			// "make Vector3" named outright.
+			...(own
+				? own.subcategory
+					? { subcategory: own.subcategory }
+					: {}
+				: { subcategory: one.datatype }),
 			summary: own ? `${own.title} — ${one.summary}` : one.summary,
 			color: pinColor(one.datatype, "data"),
 			pure: def.pure === true,
@@ -1081,9 +1185,21 @@ export function groupMenu(
 		// an error — nothing built-in does it, but a pack might — so it is drawn
 		// straight under the category heading rather than dropped.
 		const loose = all.filter((item) => !item.subcategory);
-		const groups = subs
-			.map((sub) => ({ sub, items: all.filter((item) => item.subcategory === sub) }))
-			.filter((g) => g.items.length > 0);
+		// A datatype the library has no nodes for (Vector3int16, made by
+		// Construct) is a heading of its own after the library's. Searching,
+		// the headings follow their best match as the categories do, so
+		// "make Vector3" leads with Vector3 rather than with Vector3int16.
+		const named = [...new Set(all.flatMap((item) => (item.subcategory ? [item.subcategory] : [])))];
+		const order = searching
+			? named
+			: [
+					...subs.filter((sub) => named.includes(sub)),
+					...named.filter((sub) => !subs.includes(sub)),
+				];
+		const groups = order.map((sub) => ({
+			sub,
+			items: all.filter((item) => item.subcategory === sub),
+		}));
 		return { category, loose, groups };
 	});
 }
@@ -1142,8 +1258,15 @@ export function score(item: MenuItem, query: string): number {
 	if (item.category.toLowerCase().includes(query)) return 30;
 	if (item.def.id.toLowerCase().includes(query)) return 20;
 	// A summary only from the start of a word: "tween" is not in "between".
-	if (item.summary && wordStartAt(item.summary.toLowerCase(), query)) return 10;
+	// Nor a member in code it quotes: Service Function (Value) gives
+	// `Players:GetPlayers()` as an example, and is no answer to "GetPlayers".
+	if (item.summary && proseWordAt(item.summary.toLowerCase(), query)) return 10;
 	return 0;
+}
+
+/** `wordStartAt`, where a word after `.` or `:` is a member, not a word. */
+function proseWordAt(text: string, query: string): boolean {
+	return new RegExp(`(?<![a-z0-9_.:])${escapeRegExp(query)}`).test(text);
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

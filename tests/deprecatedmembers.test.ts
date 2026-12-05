@@ -17,6 +17,7 @@ import { TOOLTIP_STYLE } from "../src/app/luauTheme.js";
 import { memberPresets } from "../src/app/memberPresets.js";
 import {
 	buildPresets,
+	deprecatedDatatypeItems,
 	deprecatedTitle,
 	libraryItems,
 	type MenuItem,
@@ -213,6 +214,65 @@ describe("the menus", () => {
 		expect(titles.indexOf("AssemblyLinearVelocity")).toBeLessThan(titles.indexOf("Velocity"));
 		const firstOld = found.findIndex((i) => i.deprecated);
 		expect(found.slice(firstOld).every((i: MenuItem) => i.deprecated)).toBe(true);
+	});
+
+	it("offer a datatype's old spellings by name, struck through and after the one in use", () => {
+		const items = libraryItems(registry, "roblox", []);
+		const deprecated = deprecatedDatatypeItems(registry, "roblox", undefined);
+		for (const [query, old, current] of [
+			["magnitude", "Vector3.magnitude", "vector3.magnitude"],
+			["lookVector", "CFrame.lookVector", "cframe.lookVector"],
+			["connect", "RBXScriptSignal:connect", "event.connect"],
+		]) {
+			const found = searchMenu(query, sources({ items, deprecated }), undefined);
+			const at = found.findIndex((i) => i.title === old);
+			expect(at, query).toBeGreaterThan(found.findIndex((i) => i.def.id === current));
+			expect(found[at]).toMatchObject({ deprecated: true, runtime: "roblox" });
+			expect(found.slice(found.findIndex((i) => i.deprecated)).every((i) => i.deprecated)).toBe(
+				true,
+			);
+		}
+		// Not browsed: a menu opened to look around is not the place for them.
+		expect(searchMenu("", sources({ items, deprecated }), undefined)).toHaveLength(items.length);
+	});
+
+	it("place what an import of the old spelling makes, which warns once wired", () => {
+		const deprecated = deprecatedDatatypeItems(registry, "roblox", undefined);
+		expect(deprecated.find((i) => i.title === "CFrame.lookVector")).toMatchObject({
+			def: { id: "value.member" },
+			config: { member: "lookVector", type: "Vector3" },
+			deprecatedNote: "Use LookVector instead.",
+		});
+		const lerp = deprecated.find((i) => i.title === "Color3:lerp");
+		expect(lerp).toMatchObject({
+			def: { id: "call.method" },
+			config: { args: 2 },
+			literals: { method: { t: "string", v: "lerp" } },
+		});
+		expect(deprecatedDatatypeItems(registry, "lune", undefined)).toEqual([]);
+
+		// Placed as the row says and wired to a CFrame, Script analysis says so.
+		const row = deprecated.find((i) => i.title === "CFrame.lookVector")!;
+		const b = new Builder();
+		const start = b.node("script.begin");
+		const local = b.node("local.declare", { config: { type: "CFrame" } });
+		b.lit(local, "name", { t: "string", v: "aim" });
+		const node = b.node(row.def.id, { config: row.config });
+		b.link(start, "then", local, "in");
+		b.link(local, "ref", node, "object");
+		const warnings = validate(b.build(), registry).filter((d) => d.node === node);
+		expect(warnings.map((d) => d.message)).toEqual([
+			'"CFrame.lookVector" is deprecated. Use LookVector instead.',
+		]);
+	});
+
+	it("offer off a dragged value only its own type's, by the member's name", () => {
+		const off = deprecatedDatatypeItems(registry, "roblox", from("CFrame"));
+		expect(off.map((i) => i.title)).toContain("lookVector");
+		expect(off.every((i) => i.subcategory === "CFrame")).toBe(true);
+		const signal = deprecatedDatatypeItems(registry, "roblox", from("RBXScriptSignal"));
+		const found = searchMenu("connect", sources({ deprecated: signal }), from("RBXScriptSignal"));
+		expect(found.map((i) => i.title)).toEqual(["connect"]);
 	});
 });
 

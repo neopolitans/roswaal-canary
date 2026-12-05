@@ -196,6 +196,11 @@ export interface CanvasProps {
 	 */
 	locked?: boolean;
 	/**
+	 * The node menu is open over this canvas. The empty graph's hint hides
+	 * meanwhile: the menu opens where the right-click was, often over it.
+	 */
+	menuOpen?: boolean;
+	/**
 	 * How wires are drawn. A preference, threaded in rather than read here, so
 	 * the canvas stays a component that renders what it is given — and so the
 	 * live wire being dragged uses the same style as the ones already placed.
@@ -270,6 +275,23 @@ type Gesture =
 	 */
 	| { kind: "resize"; id: string; corner: "nw" | "se"; origin: Vec; start: Rect };
 
+/**
+ * Whether the empty graph's hint is drawn: on a graph with nothing in it but
+ * its Script Start or Module Exports, and not while the node menu is open,
+ * which opens where the right-click was and so often over the hint.
+ */
+export function showsStartHint(
+	script: Pick<NodeScript, "nodes" | "comments">,
+	menuOpen: boolean,
+): boolean {
+	return (
+		!menuOpen &&
+		script.nodes.length <= 1 &&
+		script.nodes.every((n) => n.def === "script.begin" || n.def === "module.exports") &&
+		script.comments.length === 0
+	);
+}
+
 export function Canvas({
 	script: whole,
 	graph = null,
@@ -284,6 +306,7 @@ export function Canvas({
 	onPointerAt,
 	onDropFile,
 	locked = false,
+	menuOpen = false,
 	wireStyle = "curved",
 	wideNodes = false,
 	wheel = "zoom",
@@ -1541,14 +1564,12 @@ export function Canvas({
 			    neither is something a newcomer sees. A new graph has its Script
 			    Start or Module Exports already, so that one node still counts as
 			    nothing; the hint is gone with the next. */}
-			{script.nodes.length <= 1 &&
-				script.nodes.every((n) => n.def === "script.begin" || n.def === "module.exports") &&
-				script.comments.length === 0 && (
-					<div className="canvas-start-hint" style={{ zIndex: LAYER.watermark }}>
-						<span className="when-pointer">Right-click to create nodes</span>
-						<span className="when-touch">Press and hold to create nodes</span>
-					</div>
-				)}
+			{showsStartHint(script, menuOpen) && (
+				<div className="canvas-start-hint" style={{ zIndex: LAYER.watermark }}>
+					<span className="when-pointer">Right-click to create nodes</span>
+					<span className="when-touch">Press and hold to create nodes</span>
+				</div>
+			)}
 
 			<div className="world" style={worldStyle}>
 				{commentsByArea(script.comments).map((comment, index) => (

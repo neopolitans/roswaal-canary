@@ -24,6 +24,7 @@ import { MenuSurface } from "./Menu.jsx";
 import {
 	buildPresets,
 	collectionItems,
+	deprecatedDatatypeItems,
 	deprecatedTitle,
 	draggedCollectionHeading,
 	draggedServiceItems,
@@ -43,6 +44,7 @@ import {
 	rowClass,
 	searchMenu,
 	serviceItems,
+	titleParts,
 } from "./menuSearch.js";
 import { COMMENT_DEFAULT_COLOR, DOC_COMMENT_COLOR, pinColor } from "./palette.js";
 import {
@@ -112,6 +114,21 @@ export function rowTitle(item: {
 	return [deprecated, item.summary ?? item.title, readOnly].filter(Boolean).join("\n");
 }
 
+/**
+ * A row's title, in two parts where it has a `.` or `:` to cut at, so that
+ * what gives way first is the owner before it: see `titleParts`.
+ */
+export function RowName({ title }: { title: string }) {
+	const parts = titleParts(title);
+	if (!parts) return <span className="name">{title}</span>;
+	return (
+		<span className="name menu-name-split">
+			<span className="menu-name-head">{parts.head}</span>
+			<span className="menu-name-tail">{parts.tail}</span>
+		</span>
+	);
+}
+
 export function NodeMenu({
 	anchor,
 	registry,
@@ -169,6 +186,11 @@ export function NodeMenu({
 	const names = useMemo(() => namedItems(registry, target), [registry, target]);
 	// What "new Part", "make CFrame" and "Enum.Material" find.
 	const made = useMemo(() => makeItems(registry, target), [registry, target]);
+	// `magnitude`, `lookVector`, `connect`: the old spellings, struck through.
+	const deprecated = useMemo(
+		() => deprecatedDatatypeItems(registry, target, from),
+		[registry, target, from],
+	);
 	const draggedService = useMemo(() => draggedServiceItems(services, from), [services, from]);
 	const callbacks = useMemo(
 		() => collectionItems(registry, target, from),
@@ -197,10 +219,32 @@ export function NodeMenu({
 		() =>
 			searchMenu(
 				query,
-				{ items, services, lune, names, draggedService, draggedMembers, callbacks, made },
+				{
+					items,
+					services,
+					lune,
+					names,
+					draggedService,
+					draggedMembers,
+					callbacks,
+					made,
+					deprecated,
+				},
 				from,
 			),
-		[query, items, services, lune, names, draggedService, draggedMembers, callbacks, made, from],
+		[
+			query,
+			items,
+			services,
+			lune,
+			names,
+			draggedService,
+			draggedMembers,
+			callbacks,
+			made,
+			deprecated,
+			from,
+		],
 	);
 
 	const grouped = useMemo(
@@ -340,7 +384,8 @@ export function NodeMenu({
 							onClick={() => pick(item)}
 						>
 							<span className="swatch" style={{ background: item.color }} />
-							<span className="name">{item.title}</span>
+							<RowName title={item.title} />
+							{item.detail && <span className="menu-row-detail">{item.detail}</span>}
 							{item.readOnly && <Icon name="lock" size={12} className="read-only-mark" />}
 							{item.deprecated && <DeprecatedTag hint />}
 							{item.pure && <span className="hint">pure</span>}

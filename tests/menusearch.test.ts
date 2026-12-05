@@ -5,8 +5,12 @@
  * come in, and the presets a graph contributes.
  */
 
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { showsStartHint } from "../src/app/Canvas.jsx";
 import { landingPins } from "../src/app/edits.js";
 import {
 	buildPresets,
@@ -18,8 +22,11 @@ import {
 	type MenuSources,
 	searchMenu,
 	serviceItems,
+	titleParts,
 } from "../src/app/menuSearch.js";
+import { RowName } from "../src/app/NodeMenu.jsx";
 import { createRegistry } from "../src/core/nodes/index.js";
+import type { NodeScript } from "../src/core/schema.js";
 
 const registry = createRegistry();
 
@@ -53,6 +60,64 @@ describe("searching the palette", () => {
 
 	it("matches nothing for nonsense", () => {
 		expect(searchMenu("zzzqqq", sources(items), undefined)).toEqual([]);
+	});
+
+	it("finds a node by a word of its summary, not by a member in code it quotes", () => {
+		const services = serviceItems(registry, "roblox", undefined);
+		const found = searchMenu("GetPlayers", { ...sources(items), services }, undefined);
+		expect(found[0].title).toBe("Players:GetPlayers");
+		// Service Function (Value) gives `Players:GetPlayers()` as an example.
+		expect(found.map((item) => item.key)).not.toContain("roblox.serviceValue");
+		expect(searchMenu("between", sources(items), undefined).length).toBeGreaterThan(0);
+	});
+});
+
+describe("drawing a row's title", () => {
+	it("cuts before the member, so the owner gives way first", () => {
+		expect(titleParts("Workspace:FindPartOnRayWithIgnoreList")).toEqual({
+			head: "Workspace:",
+			tail: "FindPartOnRayWithIgnoreList",
+		});
+		expect(titleParts("CFrame.new(x, y, z, qX, qY, qZ, qW)")).toEqual({
+			head: "CFrame.",
+			tail: "new(x, y, z, qX, qY, qZ, qW)",
+		});
+		expect(titleParts("Get mantlet.Velocity")?.tail).toBe("Velocity");
+		expect(titleParts("Print")).toBeNull();
+		expect(titleParts("Cast to Vector3")).toBeNull();
+	});
+
+	it("tells FindPartOnRay's overloads apart by what is left when the owner is cut", () => {
+		const services = serviceItems(registry, "roblox", undefined);
+		const found = searchMenu("FindPartOnRay", { ...sources([]), services }, undefined);
+		const tails = found.map((item) => titleParts(item.title)?.tail);
+		expect(tails).toContain("FindPartOnRayWithIgnoreList");
+		expect(tails).toContain("FindPartOnRayWithWhitelist");
+		expect(new Set(tails).size).toBe(tails.length);
+	});
+
+	it("renders the two parts, the owner first to shrink", () => {
+		const html = renderToStaticMarkup(createElement(RowName, { title: "Workspace:Raycast" }));
+		expect(html).toBe(
+			'<span class="name menu-name-split"><span class="menu-name-head">Workspace:</span><span class="menu-name-tail">Raycast</span></span>',
+		);
+		expect(renderToStaticMarkup(createElement(RowName, { title: "Print" }))).toBe(
+			'<span class="name">Print</span>',
+		);
+		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+		expect(css).toMatch(/\.menu \.item \.menu-name-head \{[^}]*flex: 0 1000 auto/);
+	});
+});
+
+describe("the empty graph's hint", () => {
+	const empty = { nodes: [{ id: "s", def: "script.begin" }], comments: [] } as unknown as Pick<
+		NodeScript,
+		"nodes" | "comments"
+	>;
+
+	it("hides while the node menu is open, which opens over it", () => {
+		expect(showsStartHint(empty, false)).toBe(true);
+		expect(showsStartHint(empty, true)).toBe(false);
 	});
 });
 

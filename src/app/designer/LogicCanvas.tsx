@@ -354,6 +354,7 @@ export function LogicCanvas({
 						graph={null}
 						registry={registry}
 						diagnostics={[]}
+						menuOpen={menu !== null}
 						onPointerAt={(world) => {
 							pointerAt.current = world;
 						}}

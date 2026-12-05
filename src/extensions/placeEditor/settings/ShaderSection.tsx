@@ -61,18 +61,22 @@ export function ShaderSection() {
 	const building = progress?.state === "building";
 	return (
 		<Group title="Shaders">
+			{/* The state is the line under the row's name, so the control holds
+			    the button alone: beside a wrapped note, the control stretched the
+			    button to the note's height. */}
 			<Row
-				label="Shaders"
-				help="The browser keeps the shaders it builds, so only the first start after an update that changes them is slower. Build now builds every quality level's for the open place, so changing level waits for none. WebGPU only."
+				label="This browser"
+				help={progress ? progressText(progress) : record}
+				detail="The browser keeps the shaders it builds, so only the first start after an update that changes them is slower. Build now builds every quality level's for the open place, so changing level waits for none. WebGPU only."
 			>
-				<span className="settings-note">{progress ? progressText(progress) : record}</span>
 				<button type="button" className="tb" disabled={building} onClick={() => askBuildShaders()}>
 					{building ? "Building…" : "Build now"}
 				</button>
 			</Row>
 			<Row
 				label="Build every shader"
-				help="Builds the shaders for every switch at start, and every quality level's after an update, so changing either waits for none. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer."
+				help="Built ahead, so changing a switch or level waits for none."
+				detail="Builds the shaders for every switch at start, and every quality level's after an update. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer."
 			>
 				<Toggle
 					on={auto}

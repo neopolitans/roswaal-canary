@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { InfoButton, Row } from "../src/app/settingsParts.jsx";
+import { ShaderSection } from "../src/extensions/placeEditor/settings/ShaderSection.jsx";
 import { SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
 
 const declared = SCENE_VIEW.flatMap((group) => group.settings);
@@ -68,5 +69,27 @@ describe("the i", () => {
 		expect(html).toContain('aria-controls="what"');
 		expect(html).toContain('aria-expanded="true"');
 		expect(html).toContain('aria-hidden="true">i<');
+	});
+});
+
+describe("the Shaders group", () => {
+	const html = renderToStaticMarkup(createElement(ShaderSection));
+
+	/** The group is Shaders already: the row is named for what it shows. */
+	it("does not name its first row after itself", () => {
+		expect(html).toContain("<h3>Shaders</h3>");
+		expect(html).not.toContain("<strong>Shaders</strong>");
+		expect(html).toContain("<strong>This browser</strong>");
+	});
+
+	it("keeps each row's rest behind an i, as the other rows do", () => {
+		expect(html).toContain('aria-label="More about This browser"');
+		expect(html).toContain('aria-label="More about Build every shader"');
+		expect(html).not.toContain("The browser keeps the shaders it builds");
+	});
+
+	/** Alone in the control, Build now is a button's height, not a wrapped note's. */
+	it("holds only the button in Build now's control", () => {
+		expect(html).toMatch(/<div class="setting-control"><button type="button" class="tb">Build now/);
 	});
 });

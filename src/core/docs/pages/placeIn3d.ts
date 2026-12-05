@@ -378,6 +378,20 @@ export function placeEditorRenderingPage(): DocPage {
 						"Which of the sun's maps shades each pixel: three cascades out to 64, 256 and 1,024 " +
 							"studs, then the whole place's map. A white line marks the edge of the sky's near maps",
 					],
+					[
+						"Sky light path",
+						"How each pixel's share of the sky was found: open past the reach, the lighting cells, " +
+							"the coarse cells, or the costlier sky maps. WebGPU",
+					],
+					[
+						"Reflections",
+						"Which pixels read reflections, and how much of their colour they make. WebGPU",
+					],
+					["Glow area", "The part of the screen the glow is drawn in, outlined. WebGPU"],
+					[
+						"Atmosphere haze",
+						"How much of each pixel's light the Atmosphere's haze, or Lighting's fog, took. WebGPU",
+					],
 				],
 			},
 			{

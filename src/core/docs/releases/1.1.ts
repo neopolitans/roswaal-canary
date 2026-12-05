@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.268",
+		date: "2026-12-07",
+		headline: "Three more views into the renderer: reflections, glow area and haze.",
+		added: [
+			"Reflections, Glow area and Atmosphere haze join Show's views for Roswaal's renderer: which pixels read reflections and how much, the part of the screen the glow is drawn in, and how much light the haze took. WebGPU.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.267",
 		date: "2026-12-07",
 		headline: "A view of how each pixel's sky light is found.",

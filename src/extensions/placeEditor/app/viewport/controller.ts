@@ -4407,6 +4407,8 @@ export class ViewportController {
 			// WebGPU's last stages are timed when its queue says they are done.
 			await view.settled();
 			await new Promise((r) => setTimeout(r, 50));
+			// The glow's rectangle as the stages' frames drew it, from the pose.
+			const glowArea = view.stats().glowArea;
 			const timedSteps: Timed[] = [];
 			for (let n = 0; n <= steps; n++) {
 				const label = n === 0 ? "Parts, nothing else" : `+ ${RENDER_STEPS[n - 1][0]}`;
@@ -4590,6 +4592,7 @@ export class ViewportController {
 				gpuStages: stageRows(gpuFrames),
 				gpuStageTotal: stagesTotal(gpuFrames),
 				stageFrames: frames.length,
+				...(glowArea !== undefined ? { glowArea } : {}),
 				steps: timedSteps,
 				base: baseRows,
 				without,

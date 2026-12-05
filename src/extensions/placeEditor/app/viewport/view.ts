@@ -492,27 +492,49 @@ export const SKY_LEAK = 1;
  * Ambient lighting's Grid past the lighting cells: coarser cells,
  * SKY_COARSE_SIZE studs along x, y and z, SKY_COARSE_CELLS of them, round the
  * camera, each the share of the sky its middle sees. Read where the lighting
- * cells end, out to 512 studs and 128 up and down, rather than the sky's
- * maps; filled again only when the place's parts move or the camera crosses
- * SKY_COARSE_SNAP studs (SKY_COARSE_SNAP_Y up or down).
+ * cells end, rather than the sky's maps; filled again only when the place's
+ * parts move or the camera crosses SKY_COARSE_SNAP studs (SKY_COARSE_SNAP_Y
+ * up or down).
  *
  * 4 studs high, as the lighting cells are: in cells 16 studs a side a floor
  * under a slab 8.5 studs over it was read between a cell under the slab and
  * one over it, and kept over half of the sky's light where Studio's screen
  * captures show a tenth, 175 to 500 studs from the camera (2 Dec 2026).
+ *
+ * 1,472 studs across, 512 high: every point within Sky light reach on a
+ * touch screen, its fade band and all (SKY_LIGHT_REACH_TOUCH times
+ * SKY_LIGHT_REACH_FADE, 640), past half a step and the blend band
+ * (SKY_COARSE_BAND), and 216 studs up and down (coarseReach). At 1,024 by 256
+ * an A12X in an auditorium (Level 21, reach 512) took the maps, a lookup
+ * each, for about a third of the screen: walls 450 to 500 studs ahead, past
+ * the box's edge but within the reach, and a ceiling 128 to 160 studs over
+ * the camera. Skipping the sky's lookups saved 6 of its 16.6 ms (5 Dec 2026).
  */
 export const SKY_COARSE_CELL = 8;
 export const SKY_COARSE_SIZE = [SKY_COARSE_CELL, 4, SKY_COARSE_CELL] as const;
-export const SKY_COARSE_CELLS = [128, 64, 128] as const;
+export const SKY_COARSE_CELLS = [184, 128, 184] as const;
 export const SKY_COARSE_SNAP = 128;
-export const SKY_COARSE_SNAP_Y = 32;
+/** Up or down: 64, not 32, so a box twice as tall is filled again no more often. */
+export const SKY_COARSE_SNAP_Y = 64;
 /**
- * The coarse cells' slices filled a frame: a refill spread over sixteen
- * frames, the cells read where they were until it is done, rather than all
- * 64 slices in the frame the camera crossed a step. Four slices are fewer
- * cells than the eight a frame of the 96 x 32 x 96 cells they were.
+ * How far in from the coarse cells' sides, in studs along x, y and z, they
+ * ease to the maps: a pixel there pays for both. In studs, not a share of the
+ * box, so the band stays where it was (about 31 studs across, 8 up and down)
+ * as the box grew, and lies past the reach (see coarseReach).
  */
-export const SKY_COARSE_SLICES = 4;
+export const SKY_COARSE_BAND = [32, 8, 32] as const;
+/** The box's sides in bands, as the shaders scale a point's share of the box by, written as WGSL or GLSL floats. */
+export const SKY_COARSE_EDGE = [0, 1, 2]
+	.map((a) => ((SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / SKY_COARSE_BAND[a]).toFixed(3))
+	.join(", ");
+/**
+ * The coarse cells' slices filled a frame: a refill spread over 64 frames,
+ * the cells read where they were until it is done. Two slices of 184 by 184
+ * are about the cells of the four of 128 by 128 a frame there were, so a
+ * frame's share costs what it did; each is marked (cellBlock) as it is
+ * filled, as marking the whole box at once took 13 ms on a desktop.
+ */
+export const SKY_COARSE_SLICES = 2;
 
 /** The coarse cells' first corner for an eye: their middle on the SKY_COARSE_SNAP grid nearest it. */
 export function coarseOrigin(eye: readonly number[]): [number, number, number] {
@@ -521,6 +543,36 @@ export function coarseOrigin(eye: readonly number[]): [number, number, number] {
 		return Math.round(eye[a] / snap) * snap - (SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / 2;
 	};
 	return [at(0), at(1), at(2)];
+}
+
+/**
+ * How far from the eye, in studs, along x or z and along y, every point is
+ * read from the coarse cells alone, past their blend band, wherever the eye
+ * is within its step.
+ */
+export function coarseReach(): [number, number] {
+	const free = (a: number, snap: number) =>
+		(SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / 2 - snap / 2 - SKY_COARSE_BAND[a];
+	return [free(0, SKY_COARSE_SNAP), free(1, SKY_COARSE_SNAP_Y)];
+}
+
+/**
+ * Whether a coarse refill under way for `from`, `done` slices of it filled,
+ * is begun again for the camera's step `to`, rather than finished and then
+ * filled again there. Begun again only early on, or after a jump of more than
+ * two steps, when the box being filled would hardly hold the new view: a
+ * refill is 64 frames, and begun again at every step a camera flying 2 studs
+ * a frame would never finish one.
+ */
+export function coarseRestarts(
+	from: readonly number[],
+	to: readonly number[],
+	done: number,
+): boolean {
+	if (done < SKY_COARSE_CELLS[1] / 4) return true;
+	return to.some(
+		(v, a) => Math.abs(v - from[a]) > 2 * (a === 1 ? SKY_COARSE_SNAP_Y : SKY_COARSE_SNAP),
+	);
 }
 
 /**

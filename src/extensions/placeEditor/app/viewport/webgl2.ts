@@ -106,6 +106,7 @@ import {
 	COST_FULL,
 	cascadeBlock,
 	coarseOrigin,
+	coarseRestarts,
 	DEFAULT_RENDER,
 	FADE_AT,
 	FOV,
@@ -168,6 +169,7 @@ import {
 	SKY_CELL,
 	SKY_CELLS,
 	SKY_COARSE_CELLS,
+	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
 	SKY_GAIN,
@@ -637,8 +639,9 @@ float skyFarAt(vec3 p, vec3 n, bool coarse) {
 		vec3 uvw = (p + n * vec3(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyCoarseAt.xyz) / vec3(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
 		if (all(greaterThanEqual(uvw, vec3(0.0))) && all(lessThanEqual(uvw, vec3(1.0)))) {
 			seen = texture(skyCoarse, vec3(uvw.x, uvw.z, uvw.y)).r;
-			float edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-			k = smoothstep(0.0, 0.03, edge);
+			// Eased to the maps over SKY_COARSE_BAND studs in from the sides, past the reach.
+			vec3 e = min(uvw, vec3(1.0) - uvw) * vec3(${SKY_COARSE_EDGE});
+			k = smoothstep(0.0, 1.0, min(e.x, min(e.y, e.z)));
 		}
 	}
 	if (k >= 1.0) return seen;
@@ -3082,6 +3085,7 @@ export class WebGl2View implements ViewRenderer {
 		dims: readonly [number, number, number],
 		kind: "own" | "coarse",
 		upload = true,
+		first = 0,
 	): void {
 		const gl = this.gl;
 		const on = this.maskAble && mask !== null;
@@ -3099,8 +3103,8 @@ export class WebGl2View implements ViewRenderer {
 			gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 		} else gl.bindTexture(gl.TEXTURE_3D, tex);
 		// One byte a cell, 1 where marked: R8 reads it as 1/255, under a half, so
-		// 255. A spread refill's later slices rebind it alone: the other block's
-		// mask shares the unit.
+		// 255. `mask` may be some of the block's slices, from slice `first`: a
+		// spread refill marks each frame's alone.
 		if (upload) {
 			const bytes = mask.map((v) => (v ? 255 : 0));
 			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -3109,10 +3113,10 @@ export class WebGl2View implements ViewRenderer {
 				0,
 				0,
 				0,
-				0,
+				first,
 				dims[0],
 				dims[2],
-				dims[1],
+				mask.length / (dims[0] * dims[2]),
 				gl.RED,
 				gl.UNSIGNED_BYTE,
 				bytes,
@@ -3149,16 +3153,20 @@ export class WebGl2View implements ViewRenderer {
 		if (!filling) {
 			if (!partsMoved && !moved && this.coarseAt[3] > 0.5) return false;
 			this.coarseFill = this.startCoarse(origin);
-		} else if (moved) this.coarseFill = this.startCoarse(origin);
+		} else if (moved) {
+			// As WebGpuView's: finished, then filled again, unless barely begun or a jump.
+			if (coarseRestarts(filling.origin, origin, filling.next))
+				this.coarseFill = this.startCoarse(origin);
+			else filling.again = true;
+		}
 		this.fillCoarse(camera);
 		return true;
 	}
 
-	/** A coarse refill under way: where, the next slice, its marks, and whether the parts moved meanwhile. */
+	/** A coarse refill under way: where, the next slice, and whether the parts or the camera moved meanwhile. */
 	private coarseFill: {
 		origin: number[];
 		next: number;
-		block: ReturnType<typeof cellBlock> | null;
 		again: boolean;
 	} | null = null;
 	/** The coarse cells' two textures: one read on COARSE_UNIT while the other is filled. */
@@ -3166,11 +3174,7 @@ export class WebGl2View implements ViewRenderer {
 	private coarseRead = 0;
 
 	private startCoarse(origin: number[]): NonNullable<WebGl2View["coarseFill"]> {
-		// Only the cells near a part (see cellSpans).
-		const block = this.scene
-			? cellBlock(boxesOf(this.scene), origin, SKY_COARSE_CELLS, SKY_COARSE_SIZE, COARSE_PAD)
-			: null;
-		return { origin, next: 0, block, again: false };
+		return { origin, next: 0, again: false };
 	}
 
 	/**
@@ -3219,18 +3223,22 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindVertexArray(this.cellVao);
 		const slice = this.loc(this.coarseProg.program, "cellSlice");
 		gl.viewport(0, 0, SKY_COARSE_CELLS[0], SKY_COARSE_CELLS[2]);
-		const spans = fill.block?.spans ?? [];
-		this.useMask(
-			this.coarseProg,
-			fill.block?.mask ?? null,
-			SKY_COARSE_CELLS,
-			"coarse",
-			fill.next === 0,
-		);
+		// Only the cells near a part (see cellSpans), marked a frame's slices at a time.
+		const from = fill.next;
+		const to = Math.min(SKY_COARSE_CELLS[1], from + SKY_COARSE_SLICES);
+		const marked = this.scene
+			? cellBlock(
+					boxesOf(this.scene),
+					[fill.origin[0], fill.origin[1] + from * SKY_COARSE_SIZE[1], fill.origin[2]],
+					[SKY_COARSE_CELLS[0], to - from, SKY_COARSE_CELLS[2]],
+					SKY_COARSE_SIZE,
+					COARSE_PAD,
+				)
+			: null;
+		this.useMask(this.coarseProg, marked?.mask ?? null, SKY_COARSE_CELLS, "coarse", true, from);
 		gl.enable(gl.SCISSOR_TEST);
-		const to = Math.min(SKY_COARSE_CELLS[1], fill.next + SKY_COARSE_SLICES);
-		for (let y = fill.next; y < to; y++) {
-			const s = spans[y];
+		for (let y = from; y < to; y++) {
+			const s = marked?.spans[y - from];
 			if (!s) continue;
 			gl.scissor(s.x0, s.z0, s.x1 - s.x0 + 1, s.z1 - s.z0 + 1);
 			gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, 0, y);
@@ -3254,7 +3262,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.activeTexture(gl.TEXTURE0);
 		this.coarseAt.set([...fill.origin, 1]);
 		this.redrawn.coarseCells++;
-		this.coarseFill = fill.again ? this.startCoarse(fill.origin) : null;
+		this.coarseFill = fill.again ? this.startCoarse(coarseOrigin(camera.eye)) : null;
 		if (this.coarseFill) this.onRedraw?.();
 	}
 

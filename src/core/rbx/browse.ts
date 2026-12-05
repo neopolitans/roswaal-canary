@@ -102,6 +102,18 @@ export function classAtPath(outline: PlaceOutline, root: string, path: string): 
 	return at < 0 ? undefined : outline.classes[outline.nodes[at][0]];
 }
 
+/**
+ * Workspace's Camera and Terrain head its children, Camera first, as in
+ * Studio's Explorer; everything else by name. By name alone, they fell among
+ * the parts wherever their names sorted (the author, 6 Dec 2026).
+ */
+function leading(parent: RbxInstance, child: RbxInstance): number {
+	if (parent.className !== "Workspace") return 2;
+	if (child.className === "Camera") return 0;
+	if (child.className === "Terrain") return 1;
+	return 2;
+}
+
 /** The outline, and the instances in the order its indices name them. */
 export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: RbxInstance[] } {
 	const classes: string[] = [];
@@ -117,7 +129,9 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		}
 		const index = nodes.push([cls, inst.name, parent, flags]) - 1;
 		order.push(inst);
-		const children = [...inst.children].sort((a, b) => byName.compare(a.name, b.name));
+		const children = [...inst.children].sort(
+			(a, b) => leading(inst, a) - leading(inst, b) || byName.compare(a.name, b.name),
+		);
 		for (const child of children) visit(child, index, 0);
 	};
 	for (const root of sortedRoots(doc)) {

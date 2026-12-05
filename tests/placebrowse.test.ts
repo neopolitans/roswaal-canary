@@ -79,6 +79,31 @@ const place = () =>
 	]);
 
 describe("the outline of a place", () => {
+	it("puts Workspace's Camera and Terrain first, as Studio's Explorer does", () => {
+		const doc = readRbx(
+			buildPlace([
+				service("Workspace", [
+					folder("Arena", [], "Model"),
+					folder("Terrain", [], "Terrain"),
+					folder("Baseplate", [], "Part"),
+					folder("Camera", [], "Camera"),
+				]),
+				service("ReplicatedStorage", [folder("Camera"), folder("Assets")]),
+			]),
+		);
+		const names = outlinePlace(doc).outline.nodes.map(([, name]) => name);
+		expect(names).toEqual([
+			"Workspace",
+			"Camera",
+			"Terrain",
+			"Arena",
+			"Baseplate",
+			"ReplicatedStorage",
+			"Assets",
+			"Camera",
+		]);
+	});
+
 	it("lists services in the Explorer's order, then children by name", () => {
 		const { outline, order } = outlinePlace(readRbx(place()));
 		const names = outline.nodes.map(([, name]) => name);

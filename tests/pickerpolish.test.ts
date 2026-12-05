@@ -10,7 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InlineText } from "../src/app/InlineText.jsx";
-import { briefSummary, labelStacks } from "../src/app/Inspector.jsx";
+import { briefSummary, LabelField } from "../src/app/Inspector.jsx";
 import { namesMember } from "../src/app/NodeView.jsx";
 import { pinColor } from "../src/app/palette.js";
 import {
@@ -19,7 +19,15 @@ import {
 	rankMatches,
 	splitLabel,
 } from "../src/app/ValuePicker.jsx";
-import { CONSTRUCTOR_OPTIONS, constructorParams, enumItemPins } from "../src/core/constructors.js";
+import {
+	CONSTRUCT,
+	CONSTRUCTOR_OPTIONS,
+	constructorParams,
+	ENUM_ITEM,
+	enumItemPins,
+} from "../src/core/constructors.js";
+import { createRegistry } from "../src/core/nodes/index.js";
+import type { NodeConfig } from "../src/core/schema.js";
 
 const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
 const html = (text: string) => renderToStaticMarkup(createElement(InlineText, { text }));
@@ -47,9 +55,21 @@ describe("descriptions with code in them", () => {
 });
 
 describe("long names", () => {
-	it("puts a long node name's Label field under its heading", () => {
-		expect(labelStacks("CFrame.fromEulerAnglesXYZ")).toBe(true);
-		expect(labelStacks("Vector3.new")).toBe(false);
+	it("lays every node's Label field out alike, under its heading", () => {
+		const registry = createRegistry();
+		const label = (defId: string, config: NodeConfig) => {
+			const def = registry.get(defId)!;
+			const node = { id: "n", def: defId, x: 0, y: 0, config };
+			return renderToStaticMarkup(createElement(LabelField, { node, def }));
+		};
+		const construct = label(CONSTRUCT, { datatype: "CFrame", ctor: "fromEulerAnglesXYZ" });
+		const enumItem = label(ENUM_ITEM, { enum: "Material" });
+		expect(construct).toContain('placeholder="CFrame.fromEulerAnglesXYZ"');
+		expect(construct).toContain('class="field field--stacked"');
+		expect(enumItem).toContain('class="field field--stacked"');
+		expect(css).toMatch(
+			/\.inspector \.field\.field--stacked:has\(> input\.tb\) \{[^}]*flex-direction: column/,
+		);
 	});
 
 	it("tells PhysicalProperties.new's signatures apart by their second line", () => {

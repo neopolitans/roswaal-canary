@@ -6029,9 +6029,9 @@ button.start-tile:disabled {
 	gap: 10px;
 }
 
-/* A field whose text is too long for the half beside its label, such as a
-   Construct's `CFrame.fromEulerAnglesXYZ`: under the label, at full width.
-   The :has() is repeated so this outranks the rule above. */
+/* A field under its label at full width, as every node's Label is: a name
+   such as Construct's `CFrame.fromEulerAnglesXYZ` is not cut off in half a
+   row. The :has() is repeated so this outranks the rule above. */
 .inspector .field.field--stacked:has(> input.tb) {
 	display: flex;
 	flex-direction: column;

@@ -169,16 +169,6 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 }
 
 /**
- * Past this many characters a name no longer fits beside the Label heading
- * at the panel's usual width, and the field goes under the heading instead.
- */
-const LABEL_FITS_BESIDE = 18;
-
-export function labelStacks(name: string): boolean {
-	return name.length > LABEL_FITS_BESIDE;
-}
-
-/**
  * The node's label.
  *
  * The placeholder is what the node is called *now*, which for a named node is
@@ -186,16 +176,15 @@ export function labelStacks(name: string): boolean {
  * empty field reads as "this is already fine" instead of as a suggestion to
  * type the name a second time.
  */
-function LabelField({ node, def }: { node: GraphNode; def: NodeDef }) {
+export function LabelField({ node, def }: { node: GraphNode; def: NodeDef }) {
 	const typing = useEditBurst();
 	const placeholder = nodeTitle(def, node);
-	// Decided by the node's own name rather than what is typed, so the field
-	// does not jump under its heading halfway through typing a label.
-	const stacked = labelStacks(nodeTitle(def, { ...node, label: undefined }));
 	return (
-		// A long name, `CFrame.fromEulerAnglesXYZ`, takes the panel's width under
-		// its label rather than being cut off in the half beside it.
-		<Field label="Label" className={stacked ? "field--stacked" : undefined}>
+		// Under its heading at the panel's width for every node. Deciding by the
+		// name's length put Construct's under its heading and Enum Item's beside
+		// it, so the panel's first field moved from one node to the next; and a
+		// long name, `CFrame.fromEulerAnglesXYZ`, is not cut off in half a row.
+		<Field label="Label" className="field--stacked">
 			<input
 				className="tb"
 				placeholder={placeholder}

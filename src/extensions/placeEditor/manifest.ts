@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.29",
+	version: "0.113.30",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.30",
+			roswaal: "1.1.0-canary.253",
+			date: "2026-12-05",
+			text: "Settings' Shaders: the first row is This browser, both rows give their long help behind the (i), and Build now is a plain button alone in its control.",
+		},
 		{
 			version: "0.113.29",
 			roswaal: "1.1.0-canary.251",

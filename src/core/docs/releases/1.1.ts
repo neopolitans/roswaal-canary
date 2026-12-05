@@ -9,6 +9,26 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.253",
+		date: "2026-12-05",
+		headline: "A polish pass over the newest parts of visual scripting.",
+		changed: [
+			"Node search puts the type you typed first (make Vector3 gives Vector3.new), tags every Roblox constructor, and says what a class row places.",
+			"Old lowercase spellings such as magnitude, lookVector and connect are offered in node search, struck through as deprecated.",
+			"The Construct and Enum Item pickers show code in their descriptions, keep long names readable, tell overloads apart by their parameters, open on the current choice, and say which item is chosen.",
+			"An Enum Item's pin is typed as its enum, in a colour of its own for enums.",
+			"A deprecated member is struck through on its node too, and its note names a current replacement when Roblox's points to another deprecated one.",
+			"Collection Callbacks are titled by the name they are assigned under, such as On TouchEnded and On PropertyChanged.Anchored.",
+			"A wire stops short of a node it passes under, so it no longer looks joined to that node's pins.",
+			"Fit keeps clear of floating windows and the bottom strip, and a new graph opens with its start in view.",
+			"Remove from the place uses a delete's red button, counts what it will remove as you switch rows, names scripts by where they are in the place, and offers Save and Undo once done; the place's row shows when it has unsaved changes.",
+			"Deleting a file whose script is in the place says the script stays there until removed.",
+			"Luau import counts Doc comments in its report, and an empty table becomes a New Table node.",
+			"Settings' Shaders rows read as the other rows do.",
+		],
+		affects: ["editor", "designer", "docs"],
+	},
+	{
 		version: "1.1.0-canary.252",
 		date: "2026-12-05",
 		headline: "Renaming a script can rename it in the place too.",

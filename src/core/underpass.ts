@@ -111,6 +111,11 @@ export interface Underpass extends Rect {
  * its index in `boxes` and the part of it the faint stretch is drawn over.
  * `skip` holds the indices of the wire's own two nodes, which it is meant to
  * touch.
+ *
+ * Only a wire that crosses the node itself is cut. One that merely runs past
+ * within the gap was cut too at first, and on the landing page's graph that
+ * took the end off the wire into Print, which curls past Concatenate's edge
+ * on its way in, arrowhead and all (6 Dec 2026).
  */
 export function underpasses(
 	route: readonly Point[],
@@ -139,7 +144,7 @@ export function underpasses(
 			return;
 		}
 		for (let i = 1; i < route.length; i++) {
-			if (segmentHitsRect(route[i - 1], route[i], grown)) {
+			if (segmentHitsRect(route[i - 1], route[i], box)) {
 				const w = box.w - UNDERPASS_INSET.x * 2;
 				const h = box.h - UNDERPASS_INSET.y * 2;
 				const inner =

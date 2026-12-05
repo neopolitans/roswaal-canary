@@ -224,21 +224,18 @@ describe("the stretch of a wire under a node, drawn over it", () => {
 		expect(UNDERPASS.x + UNDERPASS_INSET.x).toBeLessThan(48);
 	});
 
-	it("is left out over a node too small to hold any, and where a wire only grazes one", () => {
+	it("is left out over a node too small to hold any, and never cuts a wire that only grazes one", () => {
 		const route = wireRoute({ x: 0, y: 10 }, { x: 400, y: 10 }, "curved");
 		const knot = { x: 190, y: 2, w: 16, h: 16 };
 		expect(underpasses(route, [knot], new Set())[0].inner).toBeNull();
-		// Just past a node's right edge, through where its outputs hang: a gap,
-		// but nothing drawn over the node, which it never crosses.
+		// Just past a node's right edge, through where its outputs hang: left
+		// whole. Cut, the wire into the landing page's Print lost its end where
+		// it curls past Concatenate (6 Dec 2026).
 		const down = [
 			{ x: 0, y: 0 },
 			{ x: 0, y: 300 },
 		];
-		const [graze] = underpasses(down, [{ x: -300, y: 100, w: 295, h: 80 }], new Set());
-		const inner = graze.inner as Rect;
-		for (let i = 1; i < down.length; i++) {
-			expect(segmentHitsRect(down[i - 1], down[i], inner)).toBe(false);
-		}
+		expect(underpasses(down, [{ x: -300, y: 100, w: 295, h: 80 }], new Set())).toEqual([]);
 	});
 
 	it("is drawn in the documentation's graphs as on the canvas", () => {

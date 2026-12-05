@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.255",
+		date: "2026-12-06",
+		headline: "A wire running past a node is no longer cut short.",
+		fixed: [
+			"A wire that runs close past a node, without crossing it, is drawn whole again; on the landing page the wire into Print had lost its middle.",
+		],
+		affects: ["editor", "designer", "docs"],
+	},
+	{
 		version: "1.1.0-canary.254",
 		date: "2026-12-05",
 		headline: "A second polish pass, from a second look at the same screens.",

@@ -571,6 +571,9 @@ const SETTLE_LIMIT_MS = 45_000;
  */
 const GRID_SETTLE_MS = 15_000;
 
+/** The longest a start waits for its shaders before loading the place's assets anyway. */
+const SHADERS_FIRST_MS = 20000;
+
 export class ViewportController {
 	private state: ViewportState = {
 		tool: "select",
@@ -1174,6 +1177,9 @@ export class ViewportController {
 			);
 		});
 	}
+
+	/** Done once a start has asked for the place's assets, after its shaders: see start. */
+	private assetsAsked: Promise<void> = Promise.resolve();
 
 	/** Each call of `loadMeshes`, counted: only the last one's meshes go into the view. */
 	private meshLoads = 0;
@@ -2240,12 +2246,29 @@ export class ViewportController {
 		});
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.tally.begin();
-		this.loadLooks(view, this.place ?? place);
-		this.loadImages(view, this.place ?? place);
-		this.loadSky(view, (this.place ?? place).lighting);
-		this.loadSunImage(view, (this.place ?? place).lighting);
-		this.loadMeshes(view, this.place ?? place);
-		this.loadUnions(view, this.place ?? place);
+		// The view's shaders first, then the place's assets: compiled while 122
+		// assets decoded, an A12X iPad froze at 72 of them on a start after an
+		// update (canary.259, 6 Dec 2026; the author's idea to keep them apart).
+		// A start with the shaders kept waits a moment; a stuck build no more
+		// than SHADERS_FIRST_MS.
+		const assetsFor = this.place ?? place;
+		const loadAssets = () => {
+			if (this.view !== view) return;
+			logStep("Assets loading");
+			this.loadLooks(view, assetsFor);
+			this.loadImages(view, assetsFor);
+			this.loadSky(view, assetsFor.lighting);
+			this.loadSunImage(view, assetsFor.lighting);
+			this.loadMeshes(view, assetsFor);
+			this.loadUnions(view, assetsFor);
+		};
+		this.assetsAsked =
+			view.backend === "WebGPU"
+				? Promise.race([
+						view.pipelinesReady(),
+						new Promise((wait) => setTimeout(wait, SHADERS_FIRST_MS)),
+					]).then(loadAssets, loadAssets)
+				: Promise.resolve(loadAssets());
 		logStep("Scene given to the view");
 		this.firstFrameLog = true;
 		this.attach(this.canvas as HTMLCanvasElement);
@@ -2358,6 +2381,8 @@ export class ViewportController {
 	 */
 	/** The view's assets in, then its pipelines: false where they were not ready in time (see pipelinesWithin). */
 	private async viewSettled(): Promise<boolean> {
+		// Not before the assets are asked for: until then none is pending.
+		await this.assetsAsked;
 		const from = performance.now();
 		while (performance.now() - from < 10000) {
 			const a = this.state.assets;

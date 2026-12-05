@@ -1415,6 +1415,62 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
+	 * The passes built for the switches (passFor) compile one at a time: asked
+	 * for together, six compiled side by side in Safari while the place's
+	 * assets loaded, and an A12X iPad froze (canary.259).
+	 */
+	it("builds the switches' pass pipelines one at a time", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const view = new WebGpuView("off");
+		view.buildCatchAll = false;
+		const { canvas } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		const held = view as unknown as { device: GPUDevice };
+		const real = held.device;
+		const PASSES = new Set(["fsRefl", "fsImageRefl", "fsCoarse", "fsGlowWide", "fsGlowSeenWide"]);
+		let now = 0;
+		let most = 0;
+		let passes = 0;
+		held.device = new Proxy(real, {
+			get(target, key) {
+				if (key === "createRenderPipelineAsync")
+					return async (desc: GPURenderPipelineDescriptor) => {
+						const pass = PASSES.has(desc.fragment?.entryPoint ?? "");
+						if (pass) {
+							passes++;
+							most = Math.max(most, ++now);
+						}
+						try {
+							return await target.createRenderPipelineAsync(desc);
+						} finally {
+							if (pass) now--;
+						}
+					};
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		view.draw(camera);
+		await view.pipelinesReady();
+		for (let i = 0; i < 4; i++) {
+			view.draw(camera);
+			await view.settled();
+		}
+		expect(passes).toBeGreaterThan(1);
+		expect(most).toBe(1);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
+
+	/**
 	 * The Rendering panel's views build their own pipelines the first time
 	 * they are drawn, not at every start (deferPipeline, 4 Dec 2026): each
 	 * builds, and draws without an error.

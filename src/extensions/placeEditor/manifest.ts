@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.115.0",
+	version: "0.115.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.115.1",
+			roswaal: "1.1.0-canary.260",
+			date: "2026-12-06",
+			text: "passFor's builds go in a line (passChain), a WARM_PAUSE_MS pause after each that took over 50 ms. A start asks for the place's assets once view.pipelinesReady() resolves, or after SHADERS_FIRST_MS (20 s); viewSettled waits for that ask. The start log notes Assets loading.",
+		},
 		{
 			version: "0.115.0",
 			roswaal: "1.1.0-canary.259",

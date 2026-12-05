@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.260",
+		date: "2026-12-06",
+		headline: "A first start after an update builds its shaders before loading the place's assets.",
+		fixed: [
+			"After an update, an iPad could freeze while a place's assets loaded: its shaders are now built one at a time, and before the assets load rather than beside them. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.259",
 		date: "2026-12-06",
 		headline: "Soft sun shadows on trial.",

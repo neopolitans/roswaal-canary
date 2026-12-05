@@ -4114,6 +4114,9 @@ export class WebGpuView implements ViewRenderer {
 	 * every switch where built, or the one last built for other switches (as
 	 * litMeanwhile); before any, null, and the pass is not drawn that frame.
 	 */
+	/** The passes' builds, in a line: see passFor. */
+	private passChain: Promise<unknown> = Promise.resolve();
+
 	private passFor(kind: PassKind, bits: number): GPURenderPipeline | null {
 		const key = passKey(kind, bits);
 		const built = this.passBuilt.get(key);
@@ -4133,9 +4136,26 @@ export class WebGpuView implements ViewRenderer {
 						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits >>> 0 } },
 					};
 			const from = performance.now();
-			const job = this.traceShaders
-				? this.traced(`${kind} (set ${bits})`, own)
-				: this.device.createRenderPipelineAsync(own);
+			// One at a time, a moment between, after any already asked for: asked
+			// for together as the lit set landed, six of these compiled side by
+			// side in Safari's GPU process while the place's assets loaded, and an
+			// A12X iPad froze at 72 of 122 assets (canary.259, 6 Dec 2026), as
+			// the A15 had over the quality levels' sets (see warmShaders).
+			let took = 0;
+			const job = this.passChain.then(async () => {
+				const start = performance.now();
+				try {
+					return await (this.traceShaders
+						? this.traced(`${kind} (set ${bits})`, own)
+						: this.device.createRenderPipelineAsync(own));
+				} finally {
+					took = performance.now() - start;
+				}
+			});
+			// The pause only after a real compile: one the browser kept is no strain.
+			const pause = () =>
+				took < 50 ? undefined : new Promise<void>((wait) => setTimeout(wait, WARM_PAUSE_MS));
+			this.passChain = job.then(pause, pause);
 			this.passPending.set(
 				key,
 				job.then(

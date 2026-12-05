@@ -16,10 +16,10 @@ import type { GraphId } from "../core/functionGraph.js";
 import { viewOf } from "../core/functionGraph.js";
 import { nodeBounds } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
-import { execReach } from "../core/pinLayout.js";
+import { execOuter } from "../core/pinLayout.js";
 import type { NodeScript } from "../core/schema.js";
 
-import { clearOf, fitView, graphExtent, type Rect, startView } from "./geometry.js";
+import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
 import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
@@ -144,20 +144,21 @@ function covers(): Rect[] {
 
 /**
  * The part of the canvas nothing covers, in the canvas's own pixels: below
- * the top clusters, and clear of the docks and of any window floating over
- * the graph (see `clearOf`). Fitting the graph to the whole canvas would put
- * its ends behind the Project card and the Inspector. `score` chooses which
- * side of a cover to keep, by area unless a fit says otherwise.
+ * the top clusters, clear of the docks and of any window floating over the
+ * graph, and `FIT_MARGIN` inside that (see `fitFree`). Fitting the graph to
+ * the whole canvas would put its ends behind the Project card and the
+ * Inspector. Given the `extent` of a graph being fitted, the side of a cover
+ * kept is the one it is shown largest in; otherwise the biggest.
  */
-export function freeBox(box: DOMRect, score?: (r: Rect) => number): Rect {
+export function freeBox(box: DOMRect, extent: Rect | null = null): Rect {
 	const top = getComputedStyle(document.documentElement).getPropertyValue("--chrome-top");
 	const y0 = box.top + (Number.parseFloat(top) || 56) + 8;
 	const area = { x: box.left, y: y0, w: box.width, h: Math.max(0, box.bottom - 56 - y0) };
-	const free = clearOf(area, covers(), score);
+	const free = fitFree(area, covers(), extent, ZOOM);
 	return {
-		x: free.x + 16 - box.left,
+		x: free.x - box.left,
 		y: free.y - box.top,
-		w: Math.max(120, free.w - 32),
+		w: Math.max(120, free.w),
 		h: Math.max(120, free.h),
 	};
 }
@@ -177,9 +178,10 @@ export function showGraphStart(): void {
 			const shown = viewOf(script, graph);
 			const items = [...shown.nodes, ...shown.comments];
 			if (items.length === 0) return;
-			// Room on the left for an execution input hung off a node's side.
+			// Room on the left for the whole of an execution input hung off a
+			// node's side.
 			const corner = {
-				x: Math.min(...items.map((item) => item.x)) - execReach(NODE),
+				x: Math.min(...items.map((item) => item.x)) - execOuter(NODE),
 				y: Math.min(...items.map((item) => item.y)),
 			};
 			store.setView(startView(freeBox(box), corner, store.getView().zoom));
@@ -210,8 +212,7 @@ export function CanvasStrip({
 		if (!box || !extent) return;
 		// Of the sides of a window over the graph, the one the graph comes out
 		// biggest in: a wide graph goes above or below one, a tall one beside it.
-		const free = freeBox(box, (r) => Math.min(r.w / extent.w, r.h / extent.h));
-		store.setView(fitView(free, extent, ZOOM));
+		store.setView(fitView(freeBox(box, extent), extent, ZOOM));
 	};
 
 	return (

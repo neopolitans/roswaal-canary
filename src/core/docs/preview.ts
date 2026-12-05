@@ -68,6 +68,7 @@ import { bodyRows, execReach, execWidth, onHeader, pinCentreY, pinRow } from "..
 import { retypeReroutes } from "../reroutes.js";
 import type { GraphNode, Literal, NodeConfig, NodeDef, NodeScript, PinDef } from "../schema.js";
 import { typeChip, typeFamily } from "../typeFamily.js";
+import { routeBox, UNDERPASS_STROKE, underpasses, underpassOf } from "../underpass.js";
 
 // ---------------------------------------------------------------------------
 // The model
@@ -235,6 +236,16 @@ export interface PreviewOptions {
 	 * them — a picture missing a line is honest, a wrong curve is not.
 	 */
 	wirePath?: (from: { x: number; y: number }, to: { x: number; y: number }) => string;
+	/**
+	 * Points along that same wire, the canvas's `wireRoute`: what a graph
+	 * preview asks which nodes a wire passes under, to draw it as the canvas
+	 * does there, cut back round the node and faint across it. Absent, a wire
+	 * is drawn whole, under the nodes.
+	 */
+	wireRoute?: (
+		from: { x: number; y: number },
+		to: { x: number; y: number },
+	) => { x: number; y: number }[];
 	/**
 	 * How large a single node picture is drawn, as a multiple of canvas size.
 	 * Only the outer size changes; the drawing inside is the same numbers,
@@ -1715,6 +1726,17 @@ export function graphSvg(
 	// Wires first, so a curve passes behind the nodes it joins rather than over
 	// their headers — the same order the canvas stacks them in.
 	const wires: string[] = [];
+	// The faint stretch of each wire across a node it passes under, drawn over
+	// the nodes: see `core/underpass.ts`.
+	const across: string[] = [];
+	const boxes = placed.map((entry) => ({
+		x: entry.x,
+		y: entry.y,
+		w: entry.width,
+		h: entry.height,
+	}));
+	const boxIndex = new Map(placed.map((entry, index) => [entry.node.id, index]));
+	const pass = underpassOf(g);
 	const key =
 		options.idScope === undefined ? graphKey(script) : `${options.idScope}-${graphKey(script)}`;
 	if (options.wirePath) {
@@ -1736,10 +1758,10 @@ export function graphSvg(
 			// other, with the same stops the canvas uses — a wire that changes type
 			// on the way is exactly what a picture of wiring has to show.
 			let stroke = exec ? "var(--wire-exec, #d8dbe0)" : fromColour;
-			let gradient = "";
+			let defs = "";
 			if (!exec && fromColour !== toColour) {
 				const id = `wire-${key}-${link.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-				gradient =
+				defs =
 					`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ` +
 					`x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}">` +
 					`<stop offset="0%" stop-color="${escapeXml(fromColour)}"/>` +
@@ -1749,11 +1771,45 @@ export function graphSvg(
 					`</linearGradient>`;
 				stroke = `url(#${id})`;
 			}
+			const d = escapeXml(options.wirePath(a, b));
+			const width = exec ? 2.4 : 1.8;
+			const route = options.wireRoute?.(a, b) ?? [];
+			const own = new Set([boxIndex.get(from.node.id) ?? -1, boxIndex.get(to.node.id) ?? -1]);
+			const cuts = underpasses(route, boxes, own, pass);
+			// Cut back round each node it passes under, as on the canvas; its own
+			// two ends always show.
+			let mask = "";
+			if (cuts.length > 0) {
+				const id = `under-${key}-${link.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+				const span = routeBox(route, pass.x + 4);
+				const rect = (r: { x: number; y: number; w: number; h: number }, fill: string) =>
+					`<rect x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}" fill="${fill}"/>`;
+				defs +=
+					`<mask id="${id}" maskUnits="userSpaceOnUse" x="${n(span.x)}" y="${n(span.y)}" ` +
+					`width="${n(span.w)}" height="${n(span.h)}">` +
+					rect(span, "white") +
+					cuts.map((cut) => rect(cut, "black")).join("") +
+					`<circle cx="${n(a.x)}" cy="${n(a.y)}" r="${n(pass.x)}" fill="white"/>` +
+					`<circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(pass.x)}" fill="white"/>` +
+					`</mask>`;
+				mask = ` mask="url(#${id})"`;
+				const inner = cuts.flatMap((cut) => (cut.inner ? [cut.inner] : []));
+				if (inner.length > 0) {
+					across.push(
+						`<clipPath id="${id}-over" clipPathUnits="userSpaceOnUse">` +
+							inner.map((r) => rect(r, "black")).join("") +
+							`</clipPath>` +
+							`<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" ` +
+							`stroke-width="${width}" stroke-dasharray="${UNDERPASS_STROKE.dash}" ` +
+							`opacity="${UNDERPASS_STROKE.opacity}" clip-path="url(#${id}-over)"/>`,
+					);
+				}
+			}
 			wires.push(
-				gradient +
-					`<path d="${escapeXml(options.wirePath(a, b))}" fill="none" ` +
+				defs +
+					`<path d="${d}" fill="none" ` +
 					`stroke="${escapeXml(stroke)}" ` +
-					`stroke-width="${exec ? 2.4 : 1.8}" opacity="${exec ? 0.95 : 0.85}"/>`,
+					`stroke-width="${width}" opacity="${exec ? 0.95 : 0.85}"${mask}/>`,
 			);
 		}
 	}
@@ -1778,6 +1834,7 @@ export function graphSvg(
 		`aria-label="${escapeXml(describeGraph(script, placed))}">` +
 		wires.join("") +
 		bodies.join("") +
+		(across.length > 0 ? `<g class="wire-over" pointer-events="none">${across.join("")}</g>` : "") +
 		`</svg>`
 	);
 }

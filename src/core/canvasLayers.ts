@@ -46,6 +46,12 @@ export const LAYER = {
 	node: 50,
 	nodeSelected: 55,
 	/**
+	 * The faint, dashed stretch of a wire where it passes under a node that is
+	 * not one of its ends (see `core/underpass.ts`). Over every node, selected
+	 * or not, since it is drawn across the one the wire goes beneath.
+	 */
+	wireOver: 56,
+	/**
 	 * Problem notes: an error or warning written out under its node. Above
 	 * every node, selected or not, so nothing in the graph covers what is
 	 * wrong with it; only the panels and menus around the canvas may.

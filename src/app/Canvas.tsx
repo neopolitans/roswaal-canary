@@ -78,6 +78,7 @@ import {
 	routeBox,
 	screenToWorld,
 	UNDERPASS,
+	UNDERPASS_STROKE,
 	underpasses,
 	type Vec,
 	type View,
@@ -443,6 +444,47 @@ export function Canvas({
 		}),
 		[script.nodes, registry, wideNodes],
 	);
+
+	// Each wire as it is drawn. One that passes under a node is drawn twice:
+	// under the nodes with a gap cut round that node, and faintly across it in
+	// a layer of its own over the nodes. See `core/underpass.ts`.
+	const wires = wireEnds.map(({ link, a, b }) => {
+		const fromPin = pinDefOf(registry, script, link.from, "out");
+		const toPin = pinDefOf(registry, script, link.to, "in");
+		const isExec = fromPin?.kind === "exec";
+		const fromColor = pinColor(fromPin?.type, "data");
+		const toColor = pinColor(toPin?.type, "data");
+		// A wire whose ends disagree about type is a coercion — an `any`
+		// landing on a function pin, say. Fading between the two colours says
+		// so on the wire itself, which is the only place you are looking when
+		// two `any` wires cross.
+		const coerces = !isExec && fromColor !== toColor;
+		const gradientId = `wire-${link.id}`;
+		const route = wireRoute(a, b, wireStyle);
+		const own = new Set<number>();
+		for (const id of [link.from.node, link.to.node]) {
+			const at = nodeBoxes.index.get(id);
+			if (at !== undefined) own.add(at);
+		}
+		return {
+			link,
+			a,
+			b,
+			fromPin,
+			toPin,
+			isExec,
+			fromColor,
+			toColor,
+			coerces,
+			gradientId,
+			path: wirePath(a, b, wireStyle),
+			stroke: isExec ? "var(--wire-exec)" : coerces ? `url(#${gradientId})` : fromColor,
+			width: isExec ? 2.4 : 1.8,
+			route,
+			cuts: underpasses(route, nodeBoxes.boxes, own),
+		};
+	});
+	const across = wires.filter((wire) => wire.cuts.some((cut) => cut.inner));
 
 	const growth = useMemo(() => {
 		const map = new Map<string, Growth>();
@@ -1632,36 +1674,15 @@ export function Canvas({
 					}}
 					viewBox={wireBox ? `${wireBox.x} ${wireBox.y} ${wireBox.w} ${wireBox.h}` : undefined}
 				>
-					{wireEnds.map(({ link, a, b }) => {
-						const fromPin = pinDefOf(registry, script, link.from, "out");
-						const toPin = pinDefOf(registry, script, link.to, "in");
-						const isExec = fromPin?.kind === "exec";
-						const path = wirePath(a, b, wireStyle);
-
-						const fromColor = pinColor(fromPin?.type, "data");
-						const toColor = pinColor(toPin?.type, "data");
-						// A wire whose ends disagree about type is a coercion — an
-						// `any` landing on a function pin, say. Fading between the two
-						// colours says so on the wire itself, which is the only place
-						// you are looking when two `any` wires cross.
-						const coerces = !isExec && fromColor !== toColor;
-						const gradientId = `wire-${link.id}`;
-
-						// Wires are drawn under the nodes, so one crossing a node came
-						// out of its far side level with a pin there and looked wired
-						// to it. So it stops short of each node it passes under, and
-						// the gap says it goes beneath, as on a circuit drawing.
-						const route = wireRoute(a, b, wireStyle);
-						const own = new Set<number>();
-						for (const id of [link.from.node, link.to.node]) {
-							const at = nodeBoxes.index.get(id);
-							if (at !== undefined) own.add(at);
-						}
-						const cuts = underpasses(route, nodeBoxes.boxes, own);
+					{wires.map((wire) => {
+						const { link, a, b, fromPin, toPin, isExec, coerces, gradientId, path, cuts } = wire;
+						const { fromColor, toColor } = wire;
+						// Cut back round each node it passes under, past where that
+						// node's pins hang, so it does not seem to join one there.
 						const maskId = `underpass-${link.id}`;
 						// The mask hides what is outside it, so it spans the whole
 						// wire, its stroke and the circles kept round its ends.
-						const span = cuts.length > 0 ? routeBox(route, UNDERPASS.x + 4) : null;
+						const span = cuts.length > 0 ? routeBox(wire.route, UNDERPASS.x + 4) : null;
 
 						return (
 							<g key={link.id}>
@@ -1747,8 +1768,8 @@ export function Canvas({
 								</path>
 								<path
 									d={path}
-									stroke={isExec ? "var(--wire-exec)" : coerces ? `url(#${gradientId})` : fromColor}
-									strokeWidth={isExec ? 2.4 : 1.8}
+									stroke={wire.stroke}
+									strokeWidth={wire.width}
 									opacity={isExec ? 0.95 : 0.85}
 									mask={span ? `url(#${maskId})` : undefined}
 								/>
@@ -1814,6 +1835,56 @@ export function Canvas({
 						}}
 					/>
 				))}
+
+				{/* Where a wire passes under a node, its stretch across the node,
+				    faint and dashed, over every node: see `core/underpass.ts`. */}
+				{across.length > 0 && wireBox && (
+					<svg
+						className="wires wires-over"
+						style={{
+							zIndex: LAYER.wireOver,
+							left: wireBox.x,
+							top: wireBox.y,
+							width: wireBox.w,
+							height: wireBox.h,
+						}}
+						viewBox={`${wireBox.x} ${wireBox.y} ${wireBox.w} ${wireBox.h}`}
+						aria-hidden="true"
+					>
+						{across.map((wire) => {
+							const clipId = `underpass-over-${wire.link.id}`;
+							return (
+								<g key={wire.link.id}>
+									<clipPath id={clipId} clipPathUnits="userSpaceOnUse">
+										{wire.cuts.map(
+											(cut) =>
+												cut.inner && (
+													<rect
+														key={cut.node}
+														x={cut.inner.x}
+														y={cut.inner.y}
+														width={cut.inner.w}
+														height={cut.inner.h}
+													/>
+												),
+										)}
+									</clipPath>
+									<path
+										d={wire.path}
+										stroke={wire.stroke}
+										strokeWidth={wire.width}
+										strokeDasharray={UNDERPASS_STROKE.dash}
+										// Square dash ends, over the stylesheet's round caps
+										// for wires, which would close up the gaps.
+										style={{ strokeLinecap: "butt" }}
+										opacity={UNDERPASS_STROKE.opacity}
+										clipPath={`url(#${clipId})`}
+									/>
+								</g>
+							);
+						})}
+					</svg>
+				)}
 
 				<ProblemNotes
 					script={script}

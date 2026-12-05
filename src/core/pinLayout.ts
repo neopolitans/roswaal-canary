@@ -42,6 +42,16 @@ export function execReach(g: PinGeometry): number {
 }
 
 /**
+ * How far past the node's edge an execution pin's drawing reaches: the gap and
+ * the whole triangle. `execReach` is where its wire attaches, half a triangle
+ * short of this, so a box measured with that cut the outer half of every
+ * triangle off.
+ */
+export function execOuter(g: PinGeometry): number {
+	return g.execGap + execWidth(g);
+}
+
+/**
  * Whether a side's first pin rides on the header rather than on a row.
  *
  * The flow in, and the flow on: an unnamed execution pin first in its list.

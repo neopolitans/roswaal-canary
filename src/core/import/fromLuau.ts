@@ -28,7 +28,7 @@ import {
 import { isFieldName } from "../compiler/luau.js";
 import { isStackOverflow } from "../errorMessage.js";
 import { viewOf, viewsOf } from "../functionGraph.js";
-import { titleHeight } from "../layout/flow.js";
+import { LANE_SINK, titleHeight } from "../layout/flow.js";
 import { fits } from "../luau/argumentTypes.js";
 import type {
 	Binding,
@@ -2714,7 +2714,11 @@ function commentBoxes(
 				}
 			}
 			for (const { to } of outOf.get(at) ?? []) {
-				if (own.has(to.node) && !held.has(to.node) && nodeOf(to.node)?.y === rowY) {
+				// On the same row: its top within the little a step sinks to put
+				// its flow pins in line (New Table before Initialize Variable).
+				const y = nodeOf(to.node)?.y;
+				const sameRow = y !== undefined && rowY !== undefined && Math.abs(y - rowY) <= LANE_SINK;
+				if (own.has(to.node) && !held.has(to.node) && sameRow) {
 					held.add(to.node);
 					reached.push(to.node);
 				}

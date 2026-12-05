@@ -5,7 +5,7 @@
  * with it (0.182.0), so a graph comes out the same shape either way.
  *
  * - A chain of statements runs left to right on one row: a **lane**, the
- *   statements one gap apart.
+ *   statements one gap apart, their header flow pins on one line.
  * - The values a statement reads sit below the lane, under the step before it,
  *   so the execution wire passes above them and their wires run up and to the
  *   right into their reader (0.180.0). The first statement on a lane, and a
@@ -23,8 +23,10 @@
  */
 
 import type { GraphId } from "../functionGraph.js";
-import { nodeBounds, resolvePins } from "../nodeBox.js";
+import { headerHeight, isReroute, nodeBounds, resolvePins } from "../nodeBox.js";
+import { NODE } from "../nodeMetrics.js";
 import type { Registry } from "../nodes/index.js";
+import { onHeader } from "../pinLayout.js";
 import type { Comment, GraphNode, Link, NodeScript } from "../schema.js";
 
 /** Space between a node and the next one along a lane. */
@@ -36,6 +38,13 @@ const LANE_GAP = 44;
 const DROP = 64;
 /** Where a graph's first node goes. */
 export const ORIGIN = { x: 80, y: 160 };
+/**
+ * The most a step sits below its lane's top, to put its flow pins on the
+ * lane's line: a knot's against a header with a second line. Two steps whose
+ * tops are this close are on one row; two lanes are far further apart.
+ */
+export const LANE_SINK =
+	NODE.headerHeightTall / 2 - Math.min(NODE.headerHeight, NODE.rerouteSize) / 2;
 /** How far left of its reader a tucked value's right edge sits. */
 const TUCK = 20;
 /** The room a comment's box leaves round what it holds. */
@@ -134,6 +143,20 @@ export function layoutFlow(
 	const isExec = (node: GraphNode) => {
 		const p = pins(node);
 		return [...p.inputs, ...p.outputs].some((pin) => pin.kind === "exec");
+	};
+	/**
+	 * How far below its top a step's flow pins sit, where they ride on its
+	 * header: half the header, which a node with a second line (Initialize
+	 * Variable, with its name) has taller. Undefined for a step whose flow is
+	 * on a row of its own.
+	 */
+	const flowLine = (id: string): number | undefined => {
+		const node = byId.get(id) as GraphNode;
+		const def = registry.get(node.def);
+		if (isReroute(def)) return NODE.rerouteSize / 2;
+		const p = pins(node);
+		if (!onHeader(p.inputs) && !onHeader(p.outputs)) return undefined;
+		return headerHeight(def, node.config) / 2;
 	};
 
 	const into = new Map<string, Link>();
@@ -241,17 +264,30 @@ export function layoutFlow(
 		// A row with commented statements on it is lowered by the tallest of
 		// their titles, so each sits in the gap above rather than over the row
 		// before. A box kept as drawn takes the room its own title had.
+		//
+		// And its steps' header flow pins go on one line, the lowest of them: a
+		// step with a shorter header sits that much lower. Tops in line left
+		// the flow pins of New Table and the Initialize Variable after it 8
+		// apart, and a curve between pins that close and that far out of line
+		// doubles back on itself, a kink.
 		let room = 0;
+		let line = 0;
 		const seen = new Set<string>();
 		for (let at: string | undefined = start; at && !placed.has(at) && !seen.has(at); ) {
 			seen.add(at);
 			const kept = keptOf.get(at);
 			const node = byId.get(at) as GraphNode;
 			room = Math.max(room, headed.get(at) ?? 0, kept ? node.y - kept.rect.y + LANE_GAP / 2 : 0);
+			if (!kept) line = Math.max(line, flowLine(at) ?? 0);
 			const next = execTargets(at);
 			at = next.length === 1 ? next[0] : undefined;
 		}
 		const y = top + room;
+		/** How far below the lane's top a step goes, for its flow pins to be on the line. */
+		const sink = (id: string): number => {
+			const own = flowLine(id);
+			return own === undefined ? 0 : Math.max(0, line - own);
+		};
 		let at: string | undefined = start;
 		let cursor = x;
 		let right = x;
@@ -339,8 +375,9 @@ export function layoutFlow(
 			const inBox = boxed.get(id);
 			const tuck = taken.length > 0 && inputs.ids.length > 0 && inBox === undefined;
 			const nodeX = tuck ? cursor : cursor + (inputs.w > 0 ? inputs.w + GAP_X : 0);
-			placed.set(id, { x: nodeX, y });
-			take({ x: nodeX, y, w: own.w, h: own.h });
+			const nodeY = y + sink(id);
+			placed.set(id, { x: nodeX, y: nodeY });
+			take({ x: nodeX, y: nodeY, w: own.w, h: own.h });
 			if (tuck) {
 				tuckUnder(inputs.ids, nodeX);
 			} else {
@@ -355,7 +392,7 @@ export function layoutFlow(
 				// values: the next statement's values keep out of it.
 				if (inBox !== undefined) {
 					const left = nodeX - (inputs.w > 0 ? inputs.w + GAP_X : 0) - BOX_PAD;
-					const low = Math.max(y + own.h, inputs.h > 0 ? y + DROP + inputs.h : y) + BOX_PAD;
+					const low = Math.max(nodeY + own.h, inputs.h > 0 ? y + DROP + inputs.h : y) + BOX_PAD;
 					const extent = { x: left, y, w: nodeX + own.w + BOX_PAD - left, h: low - y };
 					const grown = boxes.get(inBox);
 					if (grown) {
@@ -373,7 +410,7 @@ export function layoutFlow(
 				}
 			}
 			right = Math.max(right, nodeX + own.w);
-			bottom = Math.max(bottom, y + own.h, inputs.h > 0 && !tuck ? y + DROP + inputs.h : y);
+			bottom = Math.max(bottom, nodeY + own.h, inputs.h > 0 && !tuck ? y + DROP + inputs.h : y);
 			const next = execTargets(id);
 			if (next.length === 1) {
 				cursor = nodeX + own.w + GAP_X;

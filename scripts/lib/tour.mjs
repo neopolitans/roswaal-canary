@@ -22,7 +22,7 @@
 
 import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
-import { wirePath } from "../../src/app/geometry.ts";
+import { wirePath, wireRoute } from "../../src/app/geometry.ts";
 import { highlightLuau } from "../../src/app/highlight.ts";
 import { EVEN_ODD, ICONS, STROKED } from "../../src/app/icons.tsx";
 import { droppedText } from "../../src/app/instanceDrop.ts";
@@ -146,6 +146,7 @@ function pickerNodes() {
 			nodeColor,
 			pinColor,
 			wirePath,
+			wireRoute,
 		});
 		return {
 			id,
@@ -360,6 +361,7 @@ function previewDemo() {
 		nodeColor,
 		pinColor,
 		wirePath,
+		wireRoute,
 	};
 	const svg = graphSvg(script, registry, options);
 	// Where graphSvg drew each node: levelled the same way, measured the same way.
@@ -1226,7 +1228,7 @@ function importMode(mode, registry, options) {
  */
 function importDemo() {
 	const registry = createRegistry();
-	const options = { geometry: NODE, nodeColor, pinColor, wirePath };
+	const options = { geometry: NODE, nodeColor, pinColor, wirePath, wireRoute };
 	const modes = IMPORT_MODES.map(([mode, name]) => ({
 		name,
 		...importMode(mode, registry, options),

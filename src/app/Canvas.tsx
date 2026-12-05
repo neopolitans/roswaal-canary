@@ -375,6 +375,13 @@ export function Canvas({
 		return map;
 	}, [diagnostics]);
 
+	// The deprecated member each node uses, struck through where the node names it.
+	const deprecatedByNode = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const d of diagnostics) if (d.node && d.deprecated) map.set(d.node, d.deprecated);
+		return map;
+	}, [diagnostics]);
+
 	// What each node's note says, and which of its pins is at fault.
 	const problems = useMemo(() => problemsByNode(diagnostics), [diagnostics]);
 
@@ -1694,6 +1701,7 @@ export function Canvas({
 						anchor={node.id === anchorId}
 						errorCount={errorsByNode.get(node.id) ?? 0}
 						warningCount={warningsByNode.get(node.id) ?? 0}
+						deprecated={deprecatedByNode.get(node.id)}
 						faultPins={faultPins(problems.get(node.id))}
 						ownerClass={
 							node.def === "roblox.setProperty"

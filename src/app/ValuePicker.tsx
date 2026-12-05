@@ -43,6 +43,7 @@ import { classChain, classGroup, isInstanceClass } from "../core/roblox.js";
 import { ClassIcon, iconFor } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
 import { DeprecatedTag } from "./DeprecatedTag.jsx";
+import { InlineText } from "./InlineText.jsx";
 import { Icon, type IconName } from "./icons.jsx";
 import { acceptsSuggestion } from "./keys.js";
 import { LAYER } from "./layers.js";
@@ -82,6 +83,13 @@ export interface ValuePickerProps {
 	 * a local is picked by its node's id and read as its name.
 	 */
 	labelOf?: (value: string) => string;
+	/**
+	 * The end of a value's label to draw on a second, quieter line: a
+	 * constructor's parameters, which are what tell its signatures apart when
+	 * three of them are `PhysicalProperties.new`. Still searched as part of the
+	 * value.
+	 */
+	subOf?: (value: string) => string | undefined;
 	/**
 	 * The values are classes and types: each with an icon has it beside it, and
 	 * the classes are grouped as Settings › Group classes says.
@@ -152,6 +160,33 @@ export function enterChoice(
 	return active || (listOnly ? "" : query.trim());
 }
 
+/**
+ * What the footer describes: the value under the pointer, else the
+ * highlighted one. On opening the highlight is the value already chosen, so
+ * moving the pointer off the list brings the chosen one back.
+ */
+export function describedValue(hover: string | null, active: string): string {
+	return hover ?? active;
+}
+
+/** A value's label split into its first line and the `subOf` part for its second. */
+export function splitLabel(label: string, sub: string | undefined): [string, string | undefined] {
+	if (!sub || !label.endsWith(sub) || label.length === sub.length) return [label, undefined];
+	return [label.slice(0, -sub.length), sub];
+}
+
+/**
+ * The `scrollTop` that puts an item in the middle of the list rather than at
+ * its edge, from the two boxes as the page lays them out. Never above the top.
+ */
+export function centredScrollTop(
+	scrollTop: number,
+	box: { top: number; height: number },
+	item: { top: number; height: number },
+): number {
+	return Math.max(0, scrollTop + item.top - box.top - (box.height - item.height) / 2);
+}
+
 /** The inheritance chain, for a class. Anything else has none to show. */
 export function classDetail(name: string): string {
 	const chain = classChain(name);
@@ -159,7 +194,7 @@ export function classDetail(name: string): string {
 }
 
 export function ValuePicker(props: ValuePickerProps) {
-	const { options, detailOf, deprecatedOf, groupsFirst, colorOf, labelOf } = props;
+	const { options, detailOf, deprecatedOf, groupsFirst, colorOf, labelOf, subOf } = props;
 	// By purpose, a class leaves its family's heading for its purpose's. Only a
 	// class the caller put under its family: a type this graph declares stays
 	// under the graph's own heading.
@@ -176,6 +211,10 @@ export function ValuePicker(props: ValuePickerProps) {
 	});
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(props.value);
+	// The value under the pointer, which the footer describes while it is
+	// there. Apart from the highlight so that leaving the list puts the chosen
+	// value back in the footer, rather than the last row the pointer crossed.
+	const [hover, setHover] = useState<string | null>(null);
 	const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
 	// The group at the top of the list, lit in the side's list of groups.
 	const [atGroup, setAtGroup] = useState<string | null>(null);
@@ -255,11 +294,23 @@ export function ValuePicker(props: ValuePickerProps) {
 		if (box && section) box.scrollTop = section.offsetTop - box.offsetTop;
 	};
 
-	// Opens with the current value's group at the top, as a jump would put it.
-	// After the highlight's own scroll, which only brings the value into view.
+	// Opens with the current value in the middle of the list, where the eye
+	// lands; the highlight's own scroll only brought it to the edge, and an
+	// enum's item sat on the bottom border. A value not on the list opens at its
+	// group, as a jump would put it. After the highlight's scroll, so this wins.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: once, on opening
 	useEffect(() => {
-		if (groups && groupOf) jump(groupOf(props.value));
+		const box = list.current;
+		const current = box?.querySelector<HTMLElement>(".value-option.current");
+		if (box && current) {
+			const at = box.getBoundingClientRect();
+			const item = current.getBoundingClientRect();
+			box.scrollTop = centredScrollTop(
+				box.scrollTop,
+				{ top: at.top, height: box.clientHeight },
+				{ top: item.top, height: item.height },
+			);
+		} else if (groups && groupOf) jump(groupOf(props.value));
 	}, []);
 
 	const toggle = (label: string) =>
@@ -300,14 +351,18 @@ export function ValuePicker(props: ValuePickerProps) {
 		const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
 		if (step !== 0) {
 			e.preventDefault();
+			// The keys move what the footer describes, wherever the pointer rests.
+			setHover(null);
 			const at = order.indexOf(active);
 			const next = order[Math.min(order.length - 1, Math.max(0, at + step))];
 			if (next) setActive(next);
 		}
 	}
 
-	const detail = detailOf?.(active) ?? "";
+	const described = describedValue(hover, active);
+	const detail = detailOf?.(described) ?? "";
 	const nothing = matches !== null && matches.length === 0;
+	const chosen = described !== "" && described === props.value;
 
 	const option = (name: string) => {
 		const color = colorOf?.(name);
@@ -315,6 +370,8 @@ export function ValuePicker(props: ValuePickerProps) {
 		const icon = props.classes && iconFor(name);
 		// A script class is drawn as the project tree draws a script.
 		const script = props.classes && isScriptClass(name) && classGlyph(name, false, false);
+		const label = labelOf?.(name) ?? name;
+		const [head, sub] = splitLabel(label, subOf?.(name));
 		return (
 			<button
 				key={name}
@@ -324,7 +381,10 @@ export function ValuePicker(props: ValuePickerProps) {
 					name === props.value && "current",
 					deprecatedOf?.(name) && "value-option--deprecated",
 				)}
-				onPointerEnter={() => setActive(name)}
+				// The whole name, for one the column cuts short.
+				title={label}
+				onPointerEnter={() => setHover(name)}
+				onPointerLeave={() => setHover((was) => (was === name ? null : was))}
 				onClick={() => commit(name)}
 			>
 				{props.iconOf ? (
@@ -336,7 +396,14 @@ export function ValuePicker(props: ValuePickerProps) {
 				) : (
 					color && <span className="value-dot" style={{ background: color }} />
 				)}
-				<span className="value-name">{labelOf?.(name) ?? name}</span>
+				{sub === undefined ? (
+					<span className="value-name">{head}</span>
+				) : (
+					<span className="value-lines">
+						<span className="value-name">{head}</span>
+						<span className="value-sub">{sub}</span>
+					</span>
+				)}
 				{deprecatedOf?.(name) && <DeprecatedTag />}
 			</button>
 		);
@@ -378,7 +445,9 @@ export function ValuePicker(props: ValuePickerProps) {
 							className="tb"
 							value={query}
 							placeholder={
-								props.listOnly ? `Search ${props.what}` : `Search ${props.what}, or type any`
+								props.listOnly
+									? `Search ${props.what}`
+									: `Search ${props.what}, or type one not listed`
 							}
 							spellCheck={false}
 							onChange={(e) => setQuery(e.target.value)}
@@ -437,6 +506,9 @@ export function ValuePicker(props: ValuePickerProps) {
 				</div>
 
 				<div className="value-detail">
+					{/* Which value the words are about: the one already chosen, or
+					    the one under the pointer by name. */}
+					{detail && chosen && <span className="value-detail-tag">Chosen</span>}
 					{detail.includes(" › ") ? (
 						detail.split(" › ").map((part, i) => (
 							<span key={part} className="value-chain">
@@ -444,9 +516,16 @@ export function ValuePicker(props: ValuePickerProps) {
 								<span className="chip-type">{part}</span>
 							</span>
 						))
+					) : detail ? (
+						<>
+							<strong className="value-detail-name">{labelOf?.(described) ?? described}</strong>
+							<span className="value-detail-text">
+								<InlineText text={detail} />
+							</span>
+						</>
 					) : (
 						<span className="value-detail-text">
-							{detail || (nothing ? "" : `${order.length} of ${options.length}`)}
+							{nothing ? "" : `${order.length} of ${options.length}`}
 						</span>
 					)}
 					<span className="value-keys">Enter picks · Esc closes</span>

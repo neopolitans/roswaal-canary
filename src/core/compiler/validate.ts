@@ -700,6 +700,7 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 				node: node.id,
 				...(use.pin ? { pin: use.pin } : {}),
 				attention: true,
+				deprecated: use.name,
 			});
 		}
 	}

@@ -67,7 +67,7 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 				t: "p",
 				text:
 					"A pin's colour is its type: red boolean, green number, magenta string, blue " +
-					"instance, gold vector, orange CFrame. Grey is `any`, and any type without a " +
+					"instance, gold vector, orange CFrame, teal enum item. Grey is `any`, and any type without a " +
 					"colour of its own, such as `Model`.",
 			},
 			{

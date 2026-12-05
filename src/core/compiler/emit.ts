@@ -30,6 +30,11 @@ export interface Diagnostic {
 	 * module nothing requires, where the Inspector has the button that fixes it.
 	 */
 	attention?: boolean;
+	/**
+	 * The name of the deprecated member this warning is about, so the canvas can
+	 * strike it through where the node shows it, as the menus do.
+	 */
+	deprecated?: string;
 }
 
 export interface EmitResult {

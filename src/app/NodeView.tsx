@@ -114,6 +114,11 @@ export interface NodeViewProps {
 	 * "look here" rather than a number nobody acts on.
 	 */
 	warningCount: number;
+	/**
+	 * The deprecated member the node uses, by name: struck through in the
+	 * header line that names it, as the menus strike a deprecated row.
+	 */
+	deprecated?: string;
 	/** Wired pin keys, as "in:node/pin" or "out:node/pin". */
 	connected: ReadonlySet<string>;
 	drag: PinDragState | null;
@@ -185,6 +190,17 @@ function pinTarget(props: NodeViewProps, pin: PinDef, side: "in" | "out", conten
 	);
 }
 
+/**
+ * Whether a line of a node's header names a member, as a whole word:
+ * `Workspace:findPartOnRay()` names `findPartOnRay`, and `GetNameAsync()` does
+ * not name `Name`.
+ */
+export function namesMember(line: string | undefined, member: string | undefined): boolean {
+	if (!line || !member) return false;
+	const word = member.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return new RegExp(`(^|[^\\w])${word}($|[^\\w])`).test(line);
+}
+
 function NodeViewInner(props: NodeViewProps) {
 	const { node, def, selected } = props;
 
@@ -225,6 +241,7 @@ function NodeViewInner(props: NodeViewProps) {
 		? removableEntries(props.growth, inputs, outputs)
 		: NO_ENTRIES;
 	const subtitle = def.subtitle?.(node.config ?? {});
+	const title = nodeTitle(def, node);
 	const nodeClass = nodeClassOf(def, node);
 	const head = headerHeight(def, node.config);
 	const style: CSSProperties = {
@@ -297,9 +314,18 @@ function NodeViewInner(props: NodeViewProps) {
 					</span>
 				)}
 				<span className="lines">
-					<span className="title">{nodeTitle(def, node)}</span>
+					<span
+						className={cx("title", namesMember(title, props.deprecated) && "node-line--deprecated")}
+					>
+						{title}
+					</span>
 					{subtitle && (
-						<span className="subtitle">
+						<span
+							className={cx(
+								"subtitle",
+								namesMember(subtitle, props.deprecated) && "node-line--deprecated",
+							)}
+						>
 							{FUNCTION_NODES.has(def.id) ? <SignatureTypes config={node.config} /> : subtitle}
 						</span>
 					)}
@@ -600,7 +626,14 @@ function renderCapsule(props: NodeViewProps, def: NodeDef, output: PinDef | unde
 					!
 				</span>
 			)}
-			<span className="capsule-label">{compactLabel(def, node)}</span>
+			<span
+				className={cx(
+					"capsule-label",
+					namesMember(compactLabel(def, node), props.deprecated) && "node-line--deprecated",
+				)}
+			>
+				{compactLabel(def, node)}
+			</span>
 			{output && renderPin(props, output, "out")}
 			{hangingChip(output)}
 		</div>
@@ -664,7 +697,11 @@ function renderOperator(
 			</div>
 
 			<span
-				className="operator-symbol"
+				className={cx(
+					"operator-symbol",
+					namesMember(operatorSymbol(def, node.config), props.deprecated) &&
+						"node-line--deprecated",
+				)}
 				style={{ left: layout.symbolLeft, width: layout.symbolWidth }}
 			>
 				{operatorSymbol(def, node.config)}

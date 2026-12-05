@@ -159,7 +159,13 @@ const TYPE_COLORS: Record<string, string> = ownTable({
 	Collection: "#5f86d8",
 	RBXScriptSignal: "#c4453f",
 	RBXScriptConnection: "#9c5a55",
+	// An enum's item, `Enum.Material.Neon`: every enum shares it, as every class
+	// shares Instance's blue. Teal, clear of number's green and Color3's cyan.
+	EnumItem: "#2fa58a",
 });
+
+/** `Enum.Material`, the type of one of that enum's items. */
+const ENUM_TYPE = /^Enum\.[A-Za-z_]\w*$/;
 
 export function pinColor(given: string | undefined, kind: "exec" | "data"): string {
 	if (kind === "exec") return TYPE_COLORS.exec;
@@ -175,6 +181,7 @@ export function pinColor(given: string | undefined, kind: "exec" | "data"): stri
 	// type. It had not: a Part is an Instance, and the two ends of that wire
 	// are the same kind of thing.
 	if (isInstanceClass(type)) return TYPE_COLORS.Instance;
+	if (type && ENUM_TYPE.test(type)) return TYPE_COLORS.EnumItem;
 	return TYPE_COLORS.any;
 }
 

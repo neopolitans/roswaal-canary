@@ -225,6 +225,16 @@ export function constructorText(one: Constructor): string {
 	return `${one.datatype}.${one.name}(${params.join(", ")})`;
 }
 
+/**
+ * The parameter list of a picker row, `(density, friction, elasticity)`: the
+ * part the picker draws on a second line, since it is what tells signatures of
+ * one name apart.
+ */
+export function constructorParams(value: string): string | undefined {
+	const at = value.indexOf("(");
+	return at > 0 && value.endsWith(")") ? value.slice(at) : undefined;
+}
+
 /** Every constructor as the picker lists it. */
 export const CONSTRUCTOR_OPTIONS: string[] = CONSTRUCTORS.map(constructorText);
 
@@ -341,6 +351,11 @@ export function enumItemUnknown(enumName: string, item: string): boolean {
  * The pins of an Enum Item: the item, picked from the enum's own, and the
  * value typed as the enum. Before an enum is chosen, a name with nothing to
  * pick from.
+ *
+ * The item pin is typed as the enum too, though what it holds is the item's
+ * name: it is the item that pin chooses, and drawn as a `string` it read as
+ * text the node passes along. Its value is still a name, typed or picked, and
+ * the emitter writes it as `Enum.Material.Neon` as before.
  */
 export function enumItemPins(config: NodeConfig | undefined): {
 	inputs: PinDef[];
@@ -348,18 +363,19 @@ export function enumItemPins(config: NodeConfig | undefined): {
 } {
 	const name = enumOf(config);
 	const names = name ? enumItemNames(name) : [];
+	const type = name ? `Enum.${name}` : "EnumItem";
 	return {
 		inputs: [
 			{
 				id: "item",
 				name: "Item",
 				kind: "data",
-				type: "string",
+				type,
 				default: { t: "string", v: names[0] ?? "" },
 				...(names.length > 0 ? { options: names } : {}),
 			},
 		],
-		outputs: [{ id: "result", name: "", kind: "data", type: name ? `Enum.${name}` : "EnumItem" }],
+		outputs: [{ id: "result", name: "", kind: "data", type }],
 	};
 }
 

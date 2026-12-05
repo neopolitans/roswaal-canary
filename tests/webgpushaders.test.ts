@@ -1252,7 +1252,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * shader built, glow, reflections and coarse cells all drawn. A switch
 	 * changed draws meanwhile with the pipelines last built, with no error.
 	 */
-	it("builds the glow, reflection and coarse passes for the switches alone", async () => {
+	it("builds the glow and reflection passes for the switches, and the coarse fill for every switch, alone", async () => {
 		expect(featureOn(onThisDevice(qualityLevel(TOP_LEVEL).features), "sceneReflections")).toBe(
 			true,
 		);
@@ -1272,7 +1272,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		// Before the switches' lit set: an empty frame, no pass drawn, no error.
 		expect((await passShot(lean)).varied).toBe(0);
 		const leanLit = await settle(lean);
-		expect(PASS_KINDS.filter((k) => !kept.passBuilt.get(`${k} ${kept.frameBits}`))).toEqual([]);
+		expect(
+			PASS_KINDS.filter(
+				(k) => !kept.passBuilt.get(k === "coarse" ? "coarse every" : `${k} ${kept.frameBits}`),
+			),
+		).toEqual([]);
 		const drawn = lean.view.redraws();
 		expect(drawn.glowSources).toBeGreaterThan(0);
 		expect(drawn.probeFaces).toBeGreaterThan(0);
@@ -1304,7 +1308,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(lean.view.redraws().glowSources ?? 0).toBeGreaterThan(glows);
 		await lean.view.pipelinesReady();
 		await passShot(lean);
-		expect(PASS_KINDS.filter((k) => !kept.passBuilt.get(`${k} ${kept.frameBits}`))).toEqual([]);
+		expect(
+			PASS_KINDS.filter(
+				(k) => !kept.passBuilt.get(k === "coarse" ? "coarse every" : `${k} ${kept.frameBits}`),
+			),
+		).toEqual([]);
 		await lean.view.gone();
 		expect(lean.view.gpuErrors()).toEqual([]);
 		expect(full.view.gpuErrors()).toEqual([]);

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.33",
+	version: "0.114.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.114.0",
+			roswaal: "1.1.0-canary.258",
+			date: "2026-12-06",
+			text: "Sky light reach (Rendering panel): skyVisibility returns open sky past a distance from the camera, faded over R to 1.25R (SKY_REACH_WGSL), before any lookup, in both renderers; the reach in skyU.nearSet.z (WebGPU) and skyReach (WebGL2). Automatic: 192 studs on touch screens, Unlimited on desktop and from Level 24. Recorded in profiles and benchmarks. The coarse cells' fill is built for every switch (everySwitch), not the frame's: fixed, its sky loop took the A15 5.4 s to build.",
+		},
 		{
 			version: "0.113.33",
 			roswaal: "1.1.0-canary.257",

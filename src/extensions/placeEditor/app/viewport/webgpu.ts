@@ -712,7 +712,20 @@ type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "
  */
 type PassKind = "refl" | "reflImage" | "coarse" | "glowSolid" | "glowOnDepth" | "glowSeen";
 /** A pass's pipeline for one set of switches, as kept: see WebGpuView.passBuilt. */
-const passKey = (kind: PassKind, bits: number) => `${kind} ${bits}`;
+/**
+ * A pass's pipeline by kind and switches. The lighting cells' fill is one for
+ * every switch set (see everySwitch): its key ignores the bits.
+ */
+const passKey = (kind: PassKind, bits: number) =>
+	everySwitch(kind) ? `${kind} every` : `${kind} ${bits}`;
+/**
+ * The passes built with FEATURES left for every switch, not fixed to the
+ * frame's. The cells' fill: fixed, its sixteen-map sky loop lost the switch
+ * tests that kept it rolled, and the A15 built it in 5.4 s against 1.1 s for
+ * every switch (traced start, canary.257); and a fill must never take the
+ * one-lookup far sky (farSkyOne), which a set with LIT_FAR_SKY_ONE would give it.
+ */
+const everySwitch = (kind: PassKind) => kind === "coarse";
 /** The glow source's pipelines a frame draws with: see WebGpuView.glowPipesFor. */
 interface GlowPipes {
 	solid: GPURenderPipeline;
@@ -3864,13 +3877,18 @@ export class WebGpuView implements ViewRenderer {
 		const built = this.passBuilt.get(key);
 		if (built) return built;
 		const desc = this.passDescs[kind];
+		// For every switch and built at init (Build every shader): that one.
+		const generic = this.passGeneric[kind];
+		if (everySwitch(kind) && generic) return generic;
 		if (built === undefined && desc) {
 			this.passBuilt.set(key, null);
 			const fragment = desc.fragment!;
-			const own = {
-				...desc,
-				fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits } },
-			};
+			const own = everySwitch(kind)
+				? desc
+				: {
+						...desc,
+						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits } },
+					};
 			const from = performance.now();
 			const job = this.traceShaders
 				? this.traced(`${kind} (set ${bits})`, own)

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.258",
+		date: "2026-12-06",
+		headline: "Sky light reach: tablets work out the sky's shade near the camera only.",
+		added: [
+			"Sky light reach, in the Rendering panel, sets how far from the camera the sky's shade is worked out; past it surfaces see the open sky, as outdoors they almost all do. Automatic is 192 studs on a touch screen and unlimited on a desktop.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.257",
 		date: "2026-12-06",
 		headline: "Tablets build their glow, reflection and lighting-cell shaders for the switches in use.",

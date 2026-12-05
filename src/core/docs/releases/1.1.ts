@@ -9,6 +9,26 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.254",
+		date: "2026-12-05",
+		headline: "A second polish pass, from a second look at the same screens.",
+		changed: [
+			"Collection Callbacks for a property or attribute read On Anchored Changed and On Health Attribute Changed again; events keep Roblox's names, such as On TouchEnded. Either spelling finds them.",
+			"Old spellings such as connect, wait and magnitude sit beside the member in use, in its colour, and every row in a search names a member the same way.",
+			"Long overloads keep their type's name whole and shorten the arguments instead.",
+			"Enum and constructor rows in node search say what they place.",
+			"A wire passing under a node is drawn faintly across it, so it no longer looks joined to that node's pins.",
+			"Steps in a row of the flow layout line up their pins, so wires between them run straight.",
+			"Fit centres the graph in the space the panels leave, with a margin all round.",
+			"The Inspector's Label field sits under its heading on every node.",
+			"Service Functions that return a list are typed by what it holds, such as { Player } from GetPlayers.",
+			"Compile mode reads Default (Interpreted) or Native.",
+			"Rename offers to rename the place's script for a hand-written Luau file too.",
+			"Settings' This browser row says its state in words.",
+		],
+		affects: ["editor", "designer", "docs"],
+	},
+	{
 		version: "1.1.0-canary.253",
 		date: "2026-12-05",
 		headline: "A polish pass over the newest parts of visual scripting.",

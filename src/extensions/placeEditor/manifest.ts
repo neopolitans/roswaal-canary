@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.116.0",
+	version: "0.117.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.117.0",
+			roswaal: "1.1.0-canary.263",
+			date: "2026-12-06",
+			text: "Fitted to Studio's screen captures: SHADOW_END (quality.ts) ends sun shadows per level, faded over about 20 studs (cascade block fade, FADE_AT), null from Level 22; far shadows from the whole-place map are Level 22 and up; sharp reach 600 at 19-25, soft reach to the end at 10-18. Atmosphere's haze is exp(-0.107 Density^4 d) with no height thinning, toward the sky behind (the Sky's images' mean, or the horizon) mixed with a flat colour by Offset (hazePerStud, hazeMeanShare, hazeColourOf), for parts, images, beams and particles.",
+		},
 		{
 			version: "0.116.0",
 			roswaal: "1.1.0-canary.262",

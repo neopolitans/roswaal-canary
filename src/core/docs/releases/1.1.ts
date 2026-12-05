@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.263",
+		date: "2026-12-06",
+		headline: "Sun shadows end where Studio's do, and Atmosphere dims far parts as Studio's does.",
+		changed: [
+			"Sun shadows fade out at the distance Studio's do at each quality level, about 588 studs at Level 21. Levels 22 and up keep them at every distance.",
+			"Atmosphere's Density dims parts with distance toward the sky behind them, as Studio does, rather than greying them; Offset sets how much the sky shows through. Beams, particles, Decals and Textures take the same haze.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.262",
 		date: "2026-12-06",
 		headline: "Glow works only where it can be seen, and the Profiler times it.",

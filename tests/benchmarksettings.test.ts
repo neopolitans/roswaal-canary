@@ -45,7 +45,19 @@ describe("a benchmark's settings", () => {
 		expect(s["Light objects resolution"]).toBe("Automatic");
 		expect(s["Particle resolution"]).toBe("half");
 		expect(s["Sky light resolution"]).toBe("Automatic");
+		expect(s["Sky light reach"]).toBe("Automatic");
 		expect(benchmarkSettings({ quality: "auto" }).Quality).toBe("Automatic");
+	});
+
+	it("record Sky light reach as Settings words it", () => {
+		expect(benchmarkSettings({ skyReach: "128" })["Sky light reach"]).toBe("128 studs");
+		expect(benchmarkSettings({ skyReach: "unlimited" })["Sky light reach"]).toBe("Unlimited");
+		expect(benchmarkSettings({ skyReach: "auto" })["Sky light reach"]).toBe("Automatic");
+		const a = run(benchmarkSettings({ quality: 21, skyReach: "unlimited" }));
+		const b = run(benchmarkSettings({ quality: 21, skyReach: "128" }));
+		expect(compareRuns(a, b).warnings.join(" ")).toContain(
+			"Sky light reach Unlimited, then 128 studs",
+		);
 	});
 
 	it("are in the run's text", () => {

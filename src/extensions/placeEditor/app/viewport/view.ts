@@ -149,6 +149,8 @@ export interface ViewRenderer {
 	gpuErrors?(): readonly string[];
 	/** Ambient lighting's Grid: see FEATURE_BIT.skyGrid. */
 	setAmbientGrid?(on: boolean): void;
+	/** Sky light reach, in studs from the eye; 0, unlimited: see skyLightReach. */
+	setSkyReach?(studs: number): void;
 	/** Whether the last frame was drawn with pipelines still being built for its switches: a slow frame, not a measure. */
 	readonly genericFrame?: boolean;
 	/**
@@ -1393,6 +1395,45 @@ export function ambientGrid(
 	// From Level 24 (REALTIME_AMBIENT), Realtime on any screen.
 	return touch && level < REALTIME_AMBIENT;
 }
+
+/**
+ * Sky light reach's Automatic on a touch screen, in studs: the lighting
+ * cells' and near maps' half width across (SKY_CELLS, SKY_NEAR), so the
+ * rooms round the camera keep their shade.
+ */
+export const SKY_LIGHT_REACH_TOUCH = 192;
+/** Past the reach, the sky's shade eases to none over this much more: a band, not a ring. */
+export const SKY_LIGHT_REACH_FADE = 1.25;
+
+/**
+ * Sky light reach as set, in studs from the eye; 0, unlimited. Within it
+ * each pixel looks up how much of the sky it sees; past it, open sky. On an
+ * A12X iPad at Level 21 outdoors those lookups took 11 to 16 ms of the place
+ * pass's 25 (Dec 2026), and Studio's screen captures of exteriors look the
+ * same without the sky's shade: it shows under roofs and in rooms. Automatic
+ * is SKY_LIGHT_REACH_TOUCH on a touch screen, unlimited elsewhere and, as
+ * Ambient lighting's Realtime, from Level 24 (REALTIME_AMBIENT) on any.
+ */
+export function skyLightReach(
+	setting: string | undefined,
+	touch = false,
+	level = STUDIO_TOP,
+): number {
+	if (setting === "128" || setting === "256" || setting === "512") return Number(setting);
+	if (setting === "unlimited") return 0;
+	return touch && level < REALTIME_AMBIENT ? SKY_LIGHT_REACH_TOUCH : 0;
+}
+
+/**
+ * The sky's shade eased off past the reach, as WGSL: 0 within `reach`
+ * studs, 1 (open sky) from SKY_LIGHT_REACH_FADE times it, smooth between.
+ * Its own function so the band can be tested on its own.
+ */
+export const SKY_REACH_WGSL = /* wgsl */ `
+fn skyReachOpen(d: f32, reach: f32) -> f32 {
+	return smoothstep(reach, reach * ${SKY_LIGHT_REACH_FADE}, d);
+}
+`;
 
 /** What a view has drawn again since it began: see WebGpuView's redrawn. */
 export interface Redrawn {

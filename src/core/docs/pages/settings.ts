@@ -301,6 +301,10 @@ export function settingsPage(): DocPage {
 						"How much of the sky each surface sees: OutdoorAmbient and the sky's light reach what the sky does, and rooms closed from it get Ambient alone. **Grid** reads it from the lighting cells, 4 studs a side round the camera, as Studio holds its own, then from cells 16 studs a side out to 768 studs, and past those four of the sky's maps a tap each: far fewer reads a pixel, the saving largest on a tablet at Native. **Realtime** works it out at every pixel from eight of the sky's maps, sharper past the cells. **Automatic**, the default, is Grid on a touch screen and Realtime elsewhere, and Realtime everywhere from quality Level 24.",
 					],
 					[
+						"Sky light reach",
+						"How far from the camera each surface looks up how much of the sky it sees: **128**, **256** or **512 studs**, or **Unlimited**. Past it, surfaces are lit as under open sky, eased in over a quarter more, so no edge shows. Outdoors it looks the same, as in Studio, where the sky's shade shows under roofs and in rooms; on a tablet it saves most of Ambient lighting's cost. **Automatic**, the default, is 192 studs on a touch screen and Unlimited elsewhere, and Unlimited from quality Level 24. WebGPU and WebGL2.",
+					],
+					[
 						"Sky light resolution",
 						"How many pixels the sky's light and shadow, Ambient lighting's work, are worked out at. **Full**, the default, is every pixel; **Half** or **Quarter** works it out at fewer, in the same pass as Light objects resolution's, and reads it back where each pixel's distance agrees. It saves most on a tablet at a high render scale. WebGPU.",
 					],

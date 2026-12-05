@@ -159,6 +159,29 @@ async function brightness(device: GPUDevice, texture: GPUTexture) {
 	return lit / (texture.width * texture.height);
 }
 
+/** The texture's pixels read back, four bytes each, rows packed. */
+async function pixels(device: GPUDevice, texture: GPUTexture): Promise<Uint8Array> {
+	const row = Math.ceil((texture.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({
+		size: row * texture.height,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+		texture.width,
+		texture.height,
+	]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(GPUMapMode.READ);
+	const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+	buffer.unmap();
+	buffer.destroy();
+	const out = new Uint8Array(texture.width * texture.height * 4);
+	for (let y = 0; y < texture.height; y++)
+		out.set(bytes.subarray(y * row, y * row + texture.width * 4), y * texture.width * 4);
+	return out;
+}
+
 function m103() {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
@@ -1653,4 +1676,171 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 120_000);
+
+	/**
+	 * Sky light reach's band (skyReachOpen), run on the GPU across it: none of
+	 * the open sky within the reach, all of it from a quarter past, and between
+	 * no step larger than smoothstep's steepest, so no ring shows.
+	 */
+	it("eases Sky light reach's band in without a step", async () => {
+		const { SKY_REACH_WGSL, SKY_LIGHT_REACH_FADE } = await import(
+			"../src/extensions/placeEditor/app/viewport/view.js"
+		);
+		const adapter = await found?.gpu.requestAdapter();
+		const device = await adapter?.requestDevice();
+		if (!device) throw new Error("no device");
+		held.push(device);
+		const count = 1024;
+		const reach = 100;
+		const module = device.createShaderModule({
+			code: /* wgsl */ `${SKY_REACH_WGSL}
+@group(0) @binding(0) var<storage, read_write> out: array<f32, ${count}>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+	out[id.x] = skyReachOpen(f32(id.x) / ${count - 1}.0 * ${2 * reach}.0, ${reach}.0);
+}`,
+		});
+		const pipeline = await device.createComputePipelineAsync({
+			layout: "auto",
+			compute: { module, entryPoint: "main" },
+		});
+		const out = device.createBuffer({
+			size: count * 4,
+			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+		});
+		const read = device.createBuffer({
+			size: count * 4,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const encoder = device.createCommandEncoder();
+		const pass = encoder.beginComputePass();
+		pass.setPipeline(pipeline);
+		pass.setBindGroup(
+			0,
+			device.createBindGroup({
+				layout: pipeline.getBindGroupLayout(0),
+				entries: [{ binding: 0, resource: { buffer: out } }],
+			}),
+		);
+		pass.dispatchWorkgroups(count / 64);
+		pass.end();
+		encoder.copyBufferToBuffer(out, 0, read, 0, count * 4);
+		device.queue.submit([encoder.finish()]);
+		await read.mapAsync(GPUMapMode.READ);
+		const v = new Float32Array(read.getMappedRange().slice(0));
+		read.unmap();
+		const step = (2 * reach) / (count - 1);
+		// smoothstep's steepest: 1.5 over the band's width.
+		const steepest = (1.5 * step) / (reach * (SKY_LIGHT_REACH_FADE - 1));
+		let most = 0;
+		for (let i = 0; i < count; i++) {
+			const d = i * step;
+			if (d <= reach) expect(v[i]).toBe(0);
+			if (d >= reach * SKY_LIGHT_REACH_FADE) expect(v[i]).toBeCloseTo(1, 6);
+			if (i > 0) {
+				expect(v[i]).toBeGreaterThanOrEqual(v[i - 1]);
+				most = Math.max(most, v[i] - v[i - 1]);
+			}
+		}
+		expect(most).toBeGreaterThan(0);
+		expect(most).toBeLessThanOrEqual(steepest * 1.001);
+		out.destroy();
+		read.destroy();
+	});
+
+	/**
+	 * Sky light reach on the place: none (0) and one past everything drawn
+	 * the same, as before it; one short of everything as the skip switch; one
+	 * between, each pixel between the two, the near shade kept and the far
+	 * lit as open sky.
+	 */
+	it("lights the place past Sky light reach as open sky, and as before within it", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		await view.init(canvas as unknown as HTMLCanvasElement, scene);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(scene);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const frames = async (n: number) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+		};
+		const building = (view as unknown as { building: Set<string> }).building;
+		for (let i = 0; i < 200 && building.size > 0; i++) {
+			await frames(1);
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		await view.pipelinesReady();
+		// Drawn until the reflection cube and the maps are drawn again for what changed.
+		const shot = async () => {
+			await view.pipelinesReady();
+			await frames(24);
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return pixels(drawn.device, drawn.texture);
+		};
+		const unlimited = await shot();
+		view.setSkyReach(1e9);
+		const past = await shot();
+		view.setSkyReach(0.001);
+		const short = await shot();
+		view.setSkyReach(0);
+		view.setRender({ ...DEFAULT_RENDER, features: { ...features, skyLookupTest: true } });
+		const skipped = await shot();
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setSkyReach(90);
+		const between = await shot();
+		view.setSkyReach(0);
+		const again = await shot();
+		expect(view.gpuErrors()).toEqual([]);
+		const differing = (a: Uint8Array, b: Uint8Array) => {
+			let n = 0;
+			for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+			return n;
+		};
+		// Unlimited, and a reach past everything drawn, as before.
+		expect(differing(unlimited, past)).toBe(0);
+		expect(differing(unlimited, again)).toBe(0);
+		// Short of everything: the whole sky seen, as the skip switch.
+		expect(differing(short, skipped)).toBe(0);
+		// The place has shade the sky's light leaves out.
+		const pixelsOf = WIDTH * HEIGHT;
+		let shaded = 0;
+		let kept = 0;
+		let opened = 0;
+		let outside = 0;
+		for (let p = 0; p < pixelsOf; p++) {
+			let changed = false;
+			let asBefore = true;
+			let asOpen = true;
+			for (let c = 0; c < 3; c++) {
+				const i = p * 4 + c;
+				// Each between Unlimited's and the open sky's, a step either way for rounding.
+				const lo = Math.min(unlimited[i], short[i]);
+				const hi = Math.max(unlimited[i], short[i]);
+				if (between[i] < lo - 1 || between[i] > hi + 1) outside++;
+				if (unlimited[i] !== short[i]) changed = true;
+				if (between[i] !== unlimited[i]) asBefore = false;
+				if (between[i] !== short[i]) asOpen = false;
+			}
+			if (!changed) continue;
+			shaded++;
+			if (asBefore) kept++;
+			if (asOpen) opened++;
+		}
+		expect(outside).toBe(0);
+		expect(shaded).toBeGreaterThan(pixelsOf * 0.01);
+		// Near the camera the shade kept; far off, open sky.
+		expect(kept).toBeGreaterThan(0);
+		expect(opened).toBeGreaterThan(0);
+		view.destroy();
+	}, 180_000);
 });

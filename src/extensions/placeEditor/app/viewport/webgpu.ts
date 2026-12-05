@@ -203,6 +203,7 @@ import {
 	SKY_NEAR_LAYER,
 	SKY_OPEN,
 	SKY_REACH,
+	SKY_REACH_WGSL,
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
 	SKY_SPREAD,
@@ -1018,6 +1019,7 @@ fn has(bit: u32) -> bool {
 // SKY_VIEWS: their other set is drawn a few a frame, then read (nearFillStep).
 // nearSet.y: 1 where those layers hold the maps the near views are of: with
 // Near sky maps off they are not drawn, and stay unread until they are.
+// nearSet.z: Sky light reach, studs from the eye (0, unlimited): see skyVisibility.
 // sunInfo: the sun's map's own vec4, as info is the sky's eight's. farAt: the
 // box those eight hold in a large place, its centre and half its width; w 0,
 // the whole place (see SKY_FAR_BOX). whole, wholeInfo: the whole place's maps
@@ -1466,11 +1468,22 @@ fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
 	if (k >= 1.0) { return seen; }
 	return mix(skyVisibilityMapsAt(p, n, true), seen, k);
 }
+${SKY_REACH_WGSL}
 // How much of the sky reaches p: the maps', and at least what the lighting
 // cells round it see, blended between their middles, as Studio's lighting is.
 fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 	// Skip sky light lookups (a test switch, soft2.w): the whole sky seen, the code the same.
 	if (cascU.soft2.w > 0.5) { return 1.0; }
+	// Sky light reach (nearSet.z, studs; 0 unlimited): past it open sky, no
+	// lookup. On an A12X at Level 21 outdoors the lookups were 11 to 16 ms of
+	// a 25 ms place pass (Dec 2026), and Studio's screen captures of
+	// exteriors look the same without the sky's shade, which shows under roofs
+	// and in rooms near the camera. Eased over a band (skyReachOpen): no ring.
+	var open = 0.0;
+	if (skyU.nearSet.z > 0.0) {
+		open = skyReachOpen(distance(p, u.camPos.xyz), skyU.nearSet.z);
+		if (open >= 1.0) { return 1.0; }
+	}
 	// Fixed when the pipeline is built for its switches (litFor), so Grid's
 	// holds none of Realtime's taps; the pipeline for every switch asks each frame.
 	let cheap = select(has(${FEATURE_BIT.skyGrid}u), (FEATURES & ${FEATURE_BIT.skyGrid}u) != 0u, FEATURES != 0xffffffffu);
@@ -1491,12 +1504,12 @@ fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 			k = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
 		}
 	}
-	if (k >= 1.0) { return seen; }
+	if (k >= 1.0) { return mix(seen, 1.0, open); }
 	// Past the cells, or with none: Grid's coarse cells (with the cells on) and
 	// maps a tap each, or the maps whole; each called once, see skyFarAt.
 	var far: f32;
 	if (cheap) { far = skyFarAt(p, n, cells); } else { far = skyVisibilityMapsAt(p, n, false); }
-	return mix(far, seen, k);
+	return mix(mix(far, seen, k), 1.0, open);
 }
 // A lighting cell: the share of the sky its middle sees, a slice of cells a draw.
 struct CellOut { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) slice: u32 };
@@ -8535,6 +8548,29 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.onRedraw?.();
 	}
 
+	/** Sky light reach (Settings), studs from the eye; 0, unlimited: see skyVisibility. */
+	private skyReach = 0;
+
+	setSkyReach(studs: number): void {
+		if (studs === this.skyReach) return;
+		this.skyReach = studs;
+		this.writeSkyReach();
+		this.placeHeld = false;
+		// The reflection cube's faces are lit through it too.
+		this.reflStale();
+		this.onRedraw?.();
+	}
+
+	/**
+	 * skyU.nearSet.z, in both sky blocks. The near set's own writes leave it
+	 * be (x and y alone), so it is written only here.
+	 */
+	private writeSkyReach(): void {
+		if (!this.skyUniform) return;
+		for (const b of [this.skyUniform, this.skyUniformNext])
+			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 24, new Float32Array([this.skyReach]));
+	}
+
 	/** Sun shadow resolution: Settings', half or full. */
 	private sunModeNow: "full" | "half" = "full";
 
@@ -9739,6 +9775,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			});
 		this.skyUniform = skyBuffer();
 		this.skyUniformNext = skyBuffer();
+		this.writeSkyReach();
 		const layout = d.createBindGroupLayout({
 			entries: [{ binding: 0, visibility: STAGE.VERTEX, buffer: {} }],
 		});
@@ -10655,7 +10692,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			q.writeBuffer(
 				this.skyUniformNext,
 				SKY_BLOCK * 4 + 16,
-				new Float32Array([other, maps ? 1 : 0, 0, 0]),
+				new Float32Array([other, maps ? 1 : 0]),
 			);
 			this.nearFill = {
 				centre,
@@ -10716,7 +10753,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		q.writeBuffer(
 			this.skyUniform,
 			SKY_BLOCK * 4 + 16,
-			new Float32Array([other, fill.maps ? 1 : 0, 0, 0]),
+			new Float32Array([other, fill.maps ? 1 : 0]),
 		);
 		this.nearSet = 1 - this.nearSet;
 		this.cellsRead = 1 - this.cellsRead;
@@ -10782,7 +10819,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			q.writeBuffer(
 				this.skyUniform,
 				SKY_BLOCK * 4 + 16,
-				new Float32Array([this.nearSet * SKY_VIEWS, nearMaps ? 1 : 0, 0, 0]),
+				new Float32Array([this.nearSet * SKY_VIEWS, nearMaps ? 1 : 0]),
 			);
 		this.skyViewGroups.forEach(({ buffer, group }, k) => {
 			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : nearMaps;

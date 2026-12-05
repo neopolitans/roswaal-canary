@@ -46,6 +46,7 @@ import {
 	VIEWPORT_RENDERERS,
 	VIEWPORT_SHADOW_MAPS,
 	VIEWPORT_SKY_PRECISIONS,
+	VIEWPORT_SKY_REACHES,
 	VIEWPORT_SKY_RESOLUTIONS,
 	VIEWPORT_STILL_FRAMES,
 	VIEWPORT_SUN_RESOLUTIONS,
@@ -1075,6 +1076,7 @@ function SceneSettings({
 			{segmented("lampResolution", VIEWPORT_LAMP_RESOLUTIONS)}
 			{choice("lightGrid", VIEWPORT_LIGHT_GRIDS)}
 			{segmented("ambientLighting", VIEWPORT_AMBIENT_LIGHTING)}
+			{choice("skyReach", VIEWPORT_SKY_REACHES)}
 			{segmented("skyResolution", VIEWPORT_SKY_RESOLUTIONS)}
 			{segmented("sunShadowResolution", VIEWPORT_SUN_RESOLUTIONS)}
 			{segmented("skyMapPrecision", VIEWPORT_SKY_PRECISIONS)}
@@ -1452,6 +1454,7 @@ const PROFILE_SETTINGS = [
 	"Light object grid",
 	"Light objects resolution",
 	"Ambient lighting",
+	"Sky light reach",
 	"Sky light resolution",
 ];
 

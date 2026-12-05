@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { REALTIME_AMBIENT } from "../src/extensions/placeEditor/app/viewport/levels.js";
 import {
 	ambientGrid,
 	autoLightGrid,
@@ -15,12 +16,17 @@ import {
 	lightGridCell,
 	lightGridMove,
 	lightGridSamples,
+	SKY_CELL,
+	SKY_CELLS,
 	SKY_COARSE_CELLS,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SNAP,
+	SKY_LIGHT_REACH_TOUCH,
 	SOFT_LIGHT_CELL,
+	skyLightReach,
 	TOUCH_LIGHT_CELL,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
+import { VIEWPORT_SKY_REACHES } from "../src/extensions/placeEditor/settings.js";
 
 describe("the light grid", () => {
 	it("is off, a cell, or Automatic", () => {
@@ -108,6 +114,37 @@ describe("Ambient lighting (1.1.0-canary.129)", () => {
 		expect(ambientGrid("auto", true)).toBe(true);
 		expect(ambientGrid("grid")).toBe(true);
 		expect(ambientGrid("realtime", true)).toBe(false);
+	});
+});
+
+describe("Sky light reach", () => {
+	it("is the cells' half width on a touch screen and unlimited (0) elsewhere, unless set", () => {
+		expect(SKY_LIGHT_REACH_TOUCH).toBe((SKY_CELLS[0] * SKY_CELL) / 2);
+		expect(skyLightReach(undefined)).toBe(0);
+		expect(skyLightReach("auto")).toBe(0);
+		expect(skyLightReach("auto", true)).toBe(SKY_LIGHT_REACH_TOUCH);
+		expect(skyLightReach("128")).toBe(128);
+		expect(skyLightReach("256", true)).toBe(256);
+		expect(skyLightReach("512")).toBe(512);
+		expect(skyLightReach("unlimited", true)).toBe(0);
+	});
+
+	it("is unlimited on any screen from Level 24, as Ambient lighting's Realtime, unless set", () => {
+		expect(skyLightReach("auto", true, 23)).toBe(SKY_LIGHT_REACH_TOUCH);
+		expect(skyLightReach("auto", true, REALTIME_AMBIENT)).toBe(0);
+		expect(skyLightReach("128", false, 25)).toBe(128);
+	});
+
+	it("offers each choice in Settings, Automatic first", () => {
+		expect(VIEWPORT_SKY_REACHES.map((c) => c.value)).toEqual([
+			"auto",
+			"128",
+			"256",
+			"512",
+			"unlimited",
+		]);
+		for (const c of VIEWPORT_SKY_REACHES)
+			if (c.value !== "auto") expect(skyLightReach(c.value) === 0).toBe(c.value === "unlimited");
 	});
 });
 

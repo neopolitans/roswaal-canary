@@ -167,6 +167,7 @@ import {
 	SKY_GAIN,
 	SKY_LAYERS,
 	SKY_LEAK,
+	SKY_LIGHT_REACH_FADE,
 	SKY_MAP,
 	SKY_NEAR,
 	SKY_NEAR_LAYER,
@@ -630,7 +631,15 @@ float skyFarAt(vec3 p, vec3 n, bool coarse) {
 // The lighting cells round the near maps' centre, as WebGpuView's skyVisibility reads them.
 uniform highp sampler3D skyCells;
 vec3 cellOrigin() { return skyNearAt.xyz - vec3(${(SKY_CELLS[0] * SKY_CELL) / 2}.0, ${(SKY_CELLS[1] * SKY_CELL) / 2}.0, ${(SKY_CELLS[2] * SKY_CELL) / 2}.0); }
+// Sky light reach, studs from the eye (0, unlimited): as WebGpuView's skyVisibility.
+uniform float skyReach;
 float skyVisibility(vec3 p, vec3 n) {
+	// Past the reach open sky, no lookup; eased over a band, as skyReachOpen.
+	float open = 0.0;
+	if (skyReach > 0.0) {
+		open = smoothstep(skyReach, skyReach * ${SKY_LIGHT_REACH_FADE}, length(p - L[6].xyz));
+		if (open >= 1.0) return 1.0;
+	}
 	// Fixed when the program is built for its switches (mainFor), so Grid's
 	// program holds none of Realtime's taps: carried and never run, they cost
 	// an iPad's WebGL2 about 8 ms a frame at Native (26 Nov 2026). The program
@@ -651,10 +660,10 @@ float skyVisibility(vec3 p, vec3 n) {
 			k = smoothstep(0.0, cheap ? 0.03 : 0.08, edge);
 		}
 	}
-	if (k >= 1.0) return seen;
+	if (k >= 1.0) return mix(seen, 1.0, open);
 	// Past the cells, or with none: Grid's coarse cells (with the cells on) and
 	// maps a tap each, or the maps whole; called once, see skyFarAt.
-	return mix(cheap ? skyFarAt(p, n, cells) : skyVisibilityMapsAt(p, n, false), seen, k);
+	return mix(mix(cheap ? skyFarAt(p, n, cells) : skyVisibilityMapsAt(p, n, false), seen, k), 1.0, open);
 }
 // The sun's shadow near the camera, as WebGpuView's cascadeSees.
 uniform highp sampler2DArrayShadow sunMaps;
@@ -5319,7 +5328,8 @@ export class WebGl2View implements ViewRenderer {
 			| "cascSoftView"
 			| "cascSoft"
 			| "coarse"
-			| "coarseAt",
+			| "coarseAt"
+			| "reach",
 			WebGLUniformLocation | null
 		>
 	>();
@@ -5341,6 +5351,7 @@ export class WebGl2View implements ViewRenderer {
 				cells: gl.getUniformLocation(program, "skyCells"),
 				coarse: gl.getUniformLocation(program, "skyCoarse"),
 				coarseAt: gl.getUniformLocation(program, "skyCoarseAt"),
+				reach: gl.getUniformLocation(program, "skyReach"),
 				cascViews: gl.getUniformLocation(program, "cascViews"),
 				cascFar: gl.getUniformLocation(program, "cascFar"),
 				cascTexel: gl.getUniformLocation(program, "cascTexel"),
@@ -5680,6 +5691,7 @@ export class WebGl2View implements ViewRenderer {
 			gl.uniform1i(sky.cells, 13);
 			gl.uniform1i(sky.coarse, COARSE_UNIT);
 			gl.uniform4fv(sky.coarseAt, this.coarseAt);
+			gl.uniform1f(sky.reach, this.skyReach);
 			const n = SUN_CASCADES.length * 16;
 			gl.uniformMatrix4fv(sky.cascViews, false, this.cascadeLast.subarray(0, n));
 			gl.uniform4fv(sky.cascFar, this.cascadeLast.subarray(n, n + 4));
@@ -5969,6 +5981,15 @@ void main() {
 	setAmbientGrid(on: boolean): void {
 		if (on === this.ambientGrid) return;
 		this.ambientGrid = on;
+		this.onRedraw?.();
+	}
+
+	/** Sky light reach (Settings), studs from the eye; 0, unlimited: the shaders' skyReach. */
+	private skyReach = 0;
+
+	setSkyReach(studs: number): void {
+		if (studs === this.skyReach) return;
+		this.skyReach = studs;
 		this.onRedraw?.();
 	}
 

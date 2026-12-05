@@ -19,7 +19,7 @@ const defaults = () => readExtension(PLACE_EDITOR, none);
 describe("a settings profile", () => {
 	it("exports every Graphics setting, and reads back as it was", () => {
 		const state = defaults();
-		state.values = { ...state.values, ambientLighting: "grid", lightGrid: "8" };
+		state.values = { ...state.values, ambientLighting: "grid", lightGrid: "8", skyReach: "128" };
 		const profile = profileOf(
 			PLACE_EDITOR,
 			state,
@@ -28,6 +28,7 @@ describe("a settings profile", () => {
 			"iPad grid",
 		);
 		expect(profile.kind).toBe(PROFILE_KIND);
+		expect(profile.values.skyReach).toBe("128");
 		expect(Object.keys(profile.values).sort()).toEqual(
 			declaredSettings(PLACE_EDITOR)
 				.map((d) => d.key)

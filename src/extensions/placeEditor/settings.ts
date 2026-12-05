@@ -170,6 +170,15 @@ export const VIEWPORT_AMBIENT_LIGHTING = [
 	{ value: "grid", label: "Grid" },
 ] as const;
 
+/** Sky light reach: how far from the camera the sky's shade is looked up; past it, open sky. */
+export const VIEWPORT_SKY_REACHES = [
+	{ value: "auto", label: "Automatic" },
+	{ value: "128", label: "128 studs" },
+	{ value: "256", label: "256 studs" },
+	{ value: "512", label: "512 studs" },
+	{ value: "unlimited", label: "Unlimited" },
+] as const;
+
 /** Particle resolution: beams and particles at the frame's pixels or half across and down. */
 export const VIEWPORT_PARTICLE_RESOLUTIONS = [
 	{ value: "full", label: "Full" },
@@ -253,6 +262,8 @@ export interface PlaceEditorSettings {
 	showNegativeImpact: boolean;
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting: "auto" | "realtime" | "grid";
+	/** How far from the camera the sky's shade is looked up: see view.ts's skyLightReach. */
+	skyReach: "auto" | "128" | "256" | "512" | "unlimited";
 	/** Neon's glow and BloomEffect: see ViewQuality.glowHalf and glowCoarse. */
 	bloomResolution: "auto" | "full" | "half" | "quarter";
 	/** The sun's shadow maps, texels a side, or the quality level's. */
@@ -385,6 +396,16 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_AMBIENT_LIGHTING,
+			},
+			{
+				key: "skyReach",
+				title: "Sky light reach",
+				help: "How far from the camera the sky's shade is worked out.",
+				detail:
+					"Within this many studs of the camera each surface looks up how much of the sky it sees; past it, open sky, eased in over a quarter more. Outdoors it looks the same, as in Studio, whose sky shade shows under roofs and in rooms; on a tablet it saves most of Ambient lighting's cost. Automatic is 192 studs on a touch screen and Unlimited elsewhere, and Unlimited from quality Level 24.",
+				type: "choice",
+				default: "auto",
+				choices: VIEWPORT_SKY_REACHES,
 			},
 			{
 				key: "skyResolution",

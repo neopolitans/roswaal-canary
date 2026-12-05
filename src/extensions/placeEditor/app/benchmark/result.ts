@@ -254,6 +254,7 @@ const RECORDED: [key: string, name: string][] = [
 	["lampResolution", "Light objects resolution"],
 	["lightGrid", "Light object grid"],
 	["ambientLighting", "Ambient lighting"],
+	["skyReach", "Sky light reach"],
 	["skyResolution", "Sky light resolution"],
 	["sunShadowResolution", "Sun shadow resolution"],
 	["skyMapPrecision", "Sky shadow precision"],
@@ -281,7 +282,11 @@ export function benchmarkSettings(options: object): Record<string, string> {
 						? `Level ${v}`
 						: key === "renderScale" && typeof v === "number"
 							? `${Math.round(v * 100)}%`
-							: String(v);
+							: key === "skyReach"
+								? v === "unlimited"
+									? "Unlimited"
+									: `${v} studs`
+								: String(v);
 	}
 	return out;
 }

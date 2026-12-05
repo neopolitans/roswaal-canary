@@ -9,6 +9,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	flattenGroups,
+	groupMenu,
 	libraryItems,
 	type MenuItem,
 	type MenuSources,
@@ -35,7 +37,7 @@ import { isCreatable } from "../src/core/creatable.js";
 import { CURATED, G, GUIDE_SCENES } from "../src/core/docs/examples.js";
 import { createRegistry, ZUP_CONVERSIONS } from "../src/core/nodes/index.js";
 import { ENGINE } from "../src/core/robloxEngine.js";
-import type { Literal, NodeConfig } from "../src/core/schema.js";
+import { ENGINE_TYPES, type Literal, type NodeConfig } from "../src/core/schema.js";
 
 const registry = createRegistry();
 const made = makeItems(registry, "roblox");
@@ -225,6 +227,61 @@ describe("searching the menu with a verb", () => {
 		expect(found.length).toBeGreaterThan(0);
 		expect(titles(found)).toContain("CFrame.lookAlong");
 		expect(titles(found)).not.toContain("CFrameValue");
+	});
+});
+
+describe("drawing the rows a verb offers", () => {
+	const all = sources();
+	/** The rows in the order the menu draws them, under their headings. */
+	const drawn = (query: string) =>
+		flattenGroups(groupMenu(searchMenu(query, all, undefined), { registry, searching: true }));
+
+	it("leads with the type named outright, before a longer name that starts with it", () => {
+		expect(drawn("make Vector3")[0].title).toBe("Vector3.new");
+		const vector = titles(drawn("make Vector3"));
+		expect(vector.indexOf("Vector3.FromAxis")).toBeLessThan(vector.indexOf("Vector3int16.new"));
+		expect(drawn("make CFrame")[0].title).toBe("CFrame.new()");
+		expect(drawn("new Part")[0].title).toBe("Part");
+		const part = titles(drawn("new Part"));
+		expect(part.indexOf("Part")).toBeLessThan(part.indexOf("PartOperation"));
+		expect(drawn("make Color3")[0].title).toBe("Color3.new");
+		const colour = titles(drawn("make Color3"));
+		expect(colour.indexOf("Color3.fromHex")).toBeLessThan(colour.indexOf("Color3Value"));
+	});
+
+	it("puts a datatype the library has no node for under a heading of its own", () => {
+		const groups = groupMenu(searchMenu("make Vector3", all, undefined), {
+			registry,
+			searching: true,
+		});
+		const types = groups.find((group) => group.category === ENGINE_TYPES);
+		expect(types?.loose).toEqual([]);
+		expect(types?.groups.map((group) => group.sub)).toEqual(["Vector3", "Vector3int16"]);
+	});
+
+	it("tags the library's own constructor nodes Roblox, as the Construct rows beside them", () => {
+		for (const title of [
+			"Vector3.new",
+			"CFrame.new(pos)",
+			"CFrame.lookAt",
+			"CFrame.Angles",
+			"CFrame.fromAxisAngle",
+		]) {
+			const row = made.find((one) => one.title === title);
+			expect(row?.def.id, title).not.toBe(CONSTRUCT);
+			expect(row?.runtime, title).toBe("roblox");
+			expect(row?.runtimeLabel, title).toBe("Roblox");
+		}
+		expect(made.find((one) => one.title === "CFrame.lookAlong")?.runtime).toBe("roblox");
+	});
+
+	it("says what a row named after a class or a service places", () => {
+		expect(drawn("new Part")[0].detail).toBe("New Instance");
+		const names = namedItems(registry, "roblox");
+		expect(names.find((row) => row.title === "Part")?.detail).toBe("New Instance");
+		expect(names.find((row) => row.title === "ReplicatedStorage")?.detail).toBe("Get Service");
+		// A constructor's row is named after what it places already.
+		expect(made.find((row) => row.title === "Vector3.new")?.detail).toBeUndefined();
 	});
 });
 

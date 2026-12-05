@@ -4271,6 +4271,47 @@ button.tb.doc-error-remove:focus-visible {
 	white-space: nowrap;
 }
 
+/* A title with an owner gives way at the owner first. Cut from the end,
+   ‘Workspace:FindPartOnRayWithIgnoreList’ and its Whitelist sibling read the
+   same. The head's large shrink factor takes the cut until a few letters are
+   left, then the tail shrinks as a whole title would. */
+.menu .item .name.menu-name-split {
+	display: flex;
+}
+
+.menu .item .menu-name-head {
+	flex: 0 1000 auto;
+	min-width: 3ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.menu .item .menu-name-tail {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Struck through as a whole title is, said on each part rather than left to
+   how a browser carries a decoration into flex items. */
+.menu .item.menu-row-deprecated .menu-name-head,
+.menu .item.menu-row-deprecated .menu-name-tail {
+	text-decoration: inherit;
+}
+
+/* What a row named after a class or a service places: New Instance, Get
+   Service. Faint, and the first thing to give way. */
+.menu .item .menu-row-detail {
+	flex: 0 100 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-xs);
+	color: var(--fg-faint);
+}
+
 .menu .item .swatch {
 	width: 8px;
 	height: 8px;

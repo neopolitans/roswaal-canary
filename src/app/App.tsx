@@ -3147,6 +3147,7 @@ export function App() {
 										registry={registry}
 										diagnostics={diagnostics}
 										locked={locked}
+										menuOpen={menu !== null}
 										onPointerAt={(world) => {
 											pointerAt.current = world;
 										}}

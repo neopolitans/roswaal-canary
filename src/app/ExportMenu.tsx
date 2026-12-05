@@ -27,6 +27,7 @@ import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
 import type { PlaceStep } from "./placeHistory.js";
+import { usePlaceSave } from "./placeSave.js";
 import { Toggle } from "./settingsParts.jsx";
 import { download, zip } from "./zip.js";
 
@@ -47,6 +48,10 @@ export interface ExportMenuProps {
 	ask: (request: DialogRequest) => Promise<DialogResult>;
 	/** Scripts were removed from the place, now at `stamp`: what undoes each, in the order made. */
 	onPlaceRemoved: (steps: (PlaceStep | null)[], stamp: string) => void;
+	/** Takes back those of `steps` nothing was done after: how many it could. */
+	onUndoRemoval: (steps: (PlaceStep | null)[]) => Promise<number>;
+	/** Writes the place's edits into its file, as the place's Save does: whether nothing is left unsaved. */
+	onSavePlace: () => Promise<boolean>;
 }
 
 /** The element the menu drops from: the Export button in the top bar, when it is on screen. */
@@ -103,6 +108,8 @@ export function ExportMenu({
 	onCompileProject,
 	ask,
 	onPlaceRemoved,
+	onUndoRemoval,
+	onSavePlace,
 }: ExportMenuProps) {
 	const kept = config.export ?? {};
 	const [dry, setDry] = useState<Exported | null>(null);
@@ -114,9 +121,18 @@ export function ExportMenu({
 	const [compileFirst, setCompileFirst] = useState(kept.compileFirst ?? true);
 	const [remember, setRemember] = useState(true);
 	const [name, setName] = useState("");
-	const [busy, setBusy] = useState<"compiling" | "exporting" | "removing" | null>(null);
-	/** What the last "Remove from the place…" did: how many went, or why none could. */
-	const [removal, setRemoval] = useState<{ removed: number } | { problem: string } | null>(null);
+	const [busy, setBusy] = useState<
+		"compiling" | "exporting" | "removing" | "saving" | "undoing" | null
+	>(null);
+	/**
+	 * What the last "Remove from the place…" did: how many went and what undoes
+	 * them, whether Undo here put them back, or why none could go.
+	 */
+	const [removal, setRemoval] = useState<
+		{ removed: number; steps: (PlaceStep | null)[]; undone?: boolean } | { problem: string } | null
+	>(null);
+	// The removal waits for a save as the place's other edits do: Save is offered while it does.
+	const { unsaved } = usePlaceSave();
 	const nameInput = useRef<HTMLInputElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const [at, setAt] = useState<{ top: number; right: number } | null>(null);
@@ -183,23 +199,50 @@ export function ExportMenu({
 				place.stamp,
 				chosen.map(({ file, path, id }) => ({ file, path, ...(id ? { id } : {}) })),
 			);
-			onPlaceRemoved(
-				out.undo.map((change, i) =>
-					change
-						? {
-								kind: "instance",
-								change,
-								label: `Remove ${tops[i]?.path.at(-1) ?? "from the place"}`,
-							}
-						: null,
-				),
-				out.stamp,
+			const steps: (PlaceStep | null)[] = out.undo.map((change, i) =>
+				change
+					? {
+							kind: "instance",
+							change,
+							label: `Remove ${tops[i]?.path.at(-1) ?? "from the place"}`,
+						}
+					: null,
 			);
-			setRemoval({ removed: out.removed });
+			onPlaceRemoved(steps, out.stamp);
+			setRemoval({ removed: out.removed, steps });
 			// Asked again: the report, and what Export hands over, are of the place as it now is.
 			setDry(await api.exportProject(true));
 		} catch (err) {
 			setRemoval({ problem: errorMessage(err) });
+		} finally {
+			setBusy(null);
+		}
+	}
+
+	/** Puts back what the last removal took, unless the place was changed after it. */
+	async function undoRemoval() {
+		if (!removal || !("steps" in removal) || busy) return;
+		setBusy("undoing");
+		try {
+			const undone = await onUndoRemoval(removal.steps);
+			setRemoval(
+				undone > 0
+					? { ...removal, undone: true }
+					: { problem: "The place changed since. Undo there with Ctrl+Z." },
+			);
+			setDry(await api.exportProject(true));
+		} catch (err) {
+			setRemoval({ problem: errorMessage(err) });
+		} finally {
+			setBusy(null);
+		}
+	}
+
+	async function savePlace() {
+		if (busy) return;
+		setBusy("saving");
+		try {
+			await onSavePlace();
 		} finally {
 			setBusy(null);
 		}
@@ -406,8 +449,33 @@ export function ExportMenu({
 											)}
 											{removal && "removed" in removal && (
 												<span className="export-menu-note">
-													Removed {removal.removed} script{s(removal.removed)} from {place.file}.
-													Not saved to it yet.
+													{removal.undone
+														? `Put back what was removed from ${place.file}.`
+														: unsaved
+															? `Removed ${removal.removed} script${s(removal.removed)} from ${place.file}. Not saved to it yet.`
+															: `Removed ${removal.removed} script${s(removal.removed)} from ${place.file} and saved it.`}
+												</span>
+											)}
+											{removal && "removed" in removal && !removal.undone && unsaved && (
+												<span className="export-menu-actions">
+													<button
+														className="tb"
+														type="button"
+														disabled={busy !== null}
+														title={`Write the place's changes into ${place.file}`}
+														onClick={() => void savePlace()}
+													>
+														{busy === "saving" ? "Saving…" : "Save"}
+													</button>
+													<button
+														className="tb"
+														type="button"
+														disabled={busy !== null}
+														title="Put the removed scripts back"
+														onClick={() => void undoRemoval()}
+													>
+														{busy === "undoing" ? "Undoing…" : "Undo"}
+													</button>
 												</span>
 											)}
 											{removal && "problem" in removal && (

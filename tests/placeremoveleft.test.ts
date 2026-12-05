@@ -7,15 +7,31 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { removeLeftChosen, removeLeftRequest } from "../src/app/exportRemove.js";
-import { EMPTY, recordedEach, taken } from "../src/app/placeHistory.js";
+import type { PlaceInstanceChange } from "../src/app/api.js";
+import { Dialog } from "../src/app/Dialog.jsx";
+import { removeLeftChosen, removeLeftRequest, staysInPlace } from "../src/app/exportRemove.js";
+import {
+	EMPTY,
+	historyOf,
+	type PlaceStep,
+	recordedEach,
+	setHistory,
+	taken,
+	undoSteps,
+} from "../src/app/placeHistory.js";
 import { fromBase64 } from "../src/core/base64.js";
 import { pathOf, stringProp } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
-import { type LeftRow, type PlaceReport, planPlaceUpdate } from "../src/core/rbx/placeExport.js";
+import {
+	describePlaceReport,
+	type LeftRow,
+	type PlaceReport,
+	planPlaceUpdate,
+} from "../src/core/rbx/placeExport.js";
 import { LINKS_FILE } from "../src/core/rbx/placeImport.js";
 import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, folder, script, service } from "./rbxfixture.js";
@@ -322,6 +338,37 @@ describe("a removal on the place's history", () => {
 		// One that cannot be undone leaves nothing under it to undo either.
 		expect(recordedEach(h, [step(3), null], "later").undo).toEqual([]);
 	});
+
+	it("is taken back by the Export menu's Undo, and no further than its own steps", async () => {
+		const step = (index: number): PlaceStep => ({
+			kind: "instance",
+			change: { kind: "restore", index, tree: [] },
+			label: `Remove ${index}`,
+		});
+		const before = step(0);
+		const ours = [step(1), step(2)];
+		const project = "undo-steps-test";
+		setHistory(project, recordedEach(recordedEach(EMPTY, [before], "s0"), ours, "s1"));
+		const sent: [string, PlaceInstanceChange][] = [];
+		let n = 1;
+		const send = async (stamp: string, change: PlaceInstanceChange) => {
+			sent.push([stamp, change]);
+			return { stamp: `s1.${n++}`, undo: { kind: "delete" as const, index: 9 } };
+		};
+		expect(await undoSteps(project, ours, send)).toEqual({ undone: 2, stamp: "s1.2" });
+		// Last first, each at the version the one before it left.
+		expect(sent.map(([stamp, c]) => [stamp, "index" in c ? c.index : -1])).toEqual([
+			["s1", 2],
+			["s1.1", 1],
+		]);
+		const after = historyOf(project);
+		expect(after.undo).toEqual([before]);
+		expect(after.redo).toHaveLength(2);
+		expect(after.stamp).toBe("s1.2");
+		// What is on top now is not the removal's: nothing more is taken.
+		expect(await undoSteps(project, ours, send)).toEqual({ undone: 0, stamp: null });
+		expect(historyOf(project).undo).toEqual([before]);
+	});
 });
 
 describe("the list Remove from the place asks about", () => {
@@ -353,6 +400,41 @@ describe("the list Remove from the place asks about", () => {
 		]);
 	});
 
+	it("is a danger, says once that each removal can be undone, and counts what the switches leave on", () => {
+		const request = removeLeftRequest("place.rbxl", left);
+		if (request.kind !== "form") throw new Error("not a form");
+		expect(request.danger).toBe(true);
+		expect(request.points).toEqual([
+			"They go at once and reach place.rbxl when you save the place. Each removal can be undone.",
+		]);
+		expect(request.live?.({ 0: true, 1: true, 2: true })).toEqual({
+			subtitle: "3 scripts with no file now",
+			confirmLabel: "Remove 3 scripts",
+			ready: true,
+		});
+		expect(request.live?.({ 0: false, 1: false, 2: true })).toEqual({
+			subtitle: "3 scripts with no file now · 2 kept",
+			confirmLabel: "Remove 1 script",
+			ready: true,
+		});
+		expect(request.live?.({ 0: false, 1: false, 2: false })?.ready).toBe(false);
+
+		const render = (r: typeof request) =>
+			renderToStaticMarkup(createElement(Dialog, { request: r, resolve: () => {} }));
+		const html = render(request);
+		expect(html).toContain("dialog-danger");
+		expect(html).toContain('class="tb primary danger"');
+		expect(html).toContain(">Remove 3 scripts</button>");
+		// One sentence is a line, not a list of one.
+		expect(html).toContain('<p class="dialog-point">');
+		expect(html).not.toContain("dialog-points");
+		const none = render({
+			...request,
+			fields: request.fields.map((f) => (f.kind === "check" ? { ...f, value: false } : f)),
+		});
+		expect(none).toMatch(/<button class="tb primary danger"[^>]* disabled="">Remove<\/button>/);
+	});
+
 	it("comes to the rows left on, and a deletion for each not inside another", () => {
 		const names = (rows: LeftRow[]) => rows.map((r) => r.path.at(-1));
 		const all = removeLeftChosen(left, { 0: true, 1: true, 2: true });
@@ -362,5 +444,79 @@ describe("the list Remove from the place asks about", () => {
 		expect(names(some.chosen)).toEqual(["Kid"]);
 		expect(names(some.tops)).toEqual(["Kid"]);
 		expect(removeLeftChosen(left, { 0: false, 1: false, 2: false }).chosen).toEqual([]);
+	});
+});
+
+describe("what a Delete in the project says of the place", () => {
+	it("names the script it leaves there, or how many", () => {
+		expect(staysInPlace("place.rbxl", [])).toBeUndefined();
+		expect(staysInPlace("place.rbxl", [[SSS, "Old"]])).toBe(
+			`Its script ${SSS}.Old stays in place.rbxl until removed with Remove from the place… in Export.`,
+		);
+		expect(
+			staysInPlace("place.rbxl", [
+				[SSS, "Old"],
+				[SSS, "Keep"],
+			]),
+		).toBe(
+			"Their 2 scripts stay in place.rbxl until removed with Remove from the place… in Export.",
+		);
+	});
+
+	it("is told which scripts the files at or under a path are linked to", async () => {
+		const root = await mkdtemp(path.join(os.tmpdir(), "roswaal-linkedunder-"));
+		try {
+			await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+			await writeFile(path.join(root, "place.rbxl"), fixture());
+			await mkdir(path.join(root, ".roswaal"), { recursive: true });
+			await mkdir(path.join(root, "src"), { recursive: true });
+			await writeFile(path.join(root, "src/Keep.server.luau"), "print('kept')");
+			await writeFile(path.join(root, "src/Live.server.luau"), "print(1)");
+			await writeFile(
+				path.join(root, LINKS_FILE),
+				JSON.stringify({ schemaVersion: 1, place: "place.rbxl", scripts: LINKS }),
+			);
+			const session = new ApiSession({});
+			await session.openAt(root);
+			const under = async (at: string) => {
+				const answer = (await session.handle("GET", "/place/linked-under", {
+					query: { path: at },
+				})) as { file?: string; scripts: string[][] };
+				return { file: answer.file, scripts: answer.scripts.map((p) => p.join(".")).sort() };
+			};
+			expect(await under("src/Keep.server.luau")).toEqual({
+				file: "place.rbxl",
+				scripts: [`${SSS}.Keep`],
+			});
+			// A folder: every linked file in it that still writes a script.
+			expect(await under("src")).toEqual({
+				file: "place.rbxl",
+				scripts: [`${SSS}.Holder.Live`, `${SSS}.Keep`].sort(),
+			});
+			expect((await under("src/Other.luau")).scripts).toEqual([]);
+			// A name is not a folder: src/Keep holds nothing of src/Keep.server.luau.
+			expect((await under("src/Keep")).scripts).toEqual([]);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	}, 20_000);
+});
+
+describe("the export's warning about scripts left in the place", () => {
+	it("names them where they are in the place, as Remove from the place does, and by file where it cannot", () => {
+		const report: PlaceReport = {
+			scripts: 0,
+			updated: [],
+			unchanged: [],
+			notInPlace: [],
+			ambiguous: [],
+			wrongClass: [],
+			addedFiles: [],
+			leftInPlace: ["src/Old.server.luau", "src/Holder.server.luau"],
+			left: [{ file: "src/Old.server.luau", path: [SSS, "Old"], className: "Script", inside: 0 }],
+		};
+		expect(describePlaceReport("place.rbxl", report).detail).toBe(
+			`Still in the place, with no file now: ${SSS}.Old, Holder.server.luau.`,
+		);
 	});
 });

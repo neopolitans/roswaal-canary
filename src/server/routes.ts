@@ -816,6 +816,33 @@ export class ApiSession {
 				};
 			},
 
+			/**
+			 * The scripts in the place that files linked to it would leave behind
+			 * if the entry at `path` were deleted: the entry itself, the files
+			 * under it, and the Luau of its graphs. Each by its path in the place,
+			 * for Delete's confirm to say they stay. `{ scripts: [] }` where the
+			 * project has no place or nothing linked goes.
+			 */
+			"GET /place/linked-under": async (req) => {
+				const project = this.project();
+				const relPath = toPosix(query(req, "path"));
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) return { scripts: [] };
+				const outputs = new Set(
+					(await outputsOf(project, await graphsUnder(project, relPath))).values(),
+				);
+				const goes = [...(await linkedFiles(project))].filter(
+					(f) => f === relPath || f.startsWith(`${relPath}/`) || outputs.has(f),
+				);
+				if (goes.length === 0) return { file, scripts: [] };
+				const loaded = await this.loadPlace(project, file);
+				const found = new Set<RbxInstance>();
+				planPlaceUpdate(loaded.doc, await placeEntries(project), (inst, owner) => {
+					if (goes.includes(owner)) found.add(inst);
+				});
+				return { file, scripts: [...found].map(pathOf) };
+			},
+
 			"GET /place": async () => {
 				const project = this.project();
 				const file = await findPlaceFile(project.root, project.config);

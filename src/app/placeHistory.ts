@@ -110,6 +110,37 @@ export function setHistory(project: string, h: PlaceHistory): void {
 	histories.set(project, h);
 }
 
+/**
+ * Undoes those of `steps` on top of `project`'s undo stack, last first, and
+ * stops at the first that is not one of them: how the Export menu takes back
+ * a removal it made without reaching a change made anywhere else. Each goes
+ * through `send` as any instance change does, and what undoes it goes on the
+ * redo stack. Answers how many were undone, and the place's stamp after them.
+ */
+export async function undoSteps(
+	project: string,
+	steps: readonly (PlaceStep | null)[],
+	send: (
+		stamp: string,
+		change: PlaceInstanceChange,
+	) => Promise<{ stamp: string; undo?: PlaceInstanceChange }>,
+): Promise<{ undone: number; stamp: string | null }> {
+	const ours = new Set(steps);
+	let undone = 0;
+	let stamp: string | null = null;
+	for (;;) {
+		const history = historyOf(project);
+		const next = taken(history, "undo");
+		if (!next || !history.stamp || !ours.has(next.step) || next.step.kind !== "instance") break;
+		const answer = await send(history.stamp, next.step.change);
+		const inverse: PlaceStep | null = answer.undo ? { ...next.step, change: answer.undo } : null;
+		setHistory(project, applied(next.rest, "undo", inverse, answer.stamp));
+		stamp = answer.stamp;
+		undone++;
+	}
+	return { undone, stamp };
+}
+
 // -- which history has the keys --------------------------------------------------
 
 /** Where a click gives the place's history the keys. */

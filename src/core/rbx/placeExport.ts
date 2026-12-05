@@ -324,9 +324,16 @@ export function describePlaceReport(
 			: report.scripts === 0
 				? `Added ${adds} script${s(adds)} to ${file}`
 				: `Wrote ${report.scripts} script${s(report.scripts)} into ${file}${adds ? `, and added ${adds}` : ""}`;
-	const list = (files: string[]) => {
-		const shown = files.slice(0, 4).map((f) => f.split("/").pop());
-		return files.length > 4 ? `${shown.join(", ")} and ${files.length - 4} more` : shown.join(", ");
+	const list = (files: string[], name = (f: string) => [f.split("/").pop() ?? f]) => {
+		const names = files.flatMap(name);
+		const shown = names.slice(0, 4);
+		return names.length > 4 ? `${shown.join(", ")} and ${names.length - 4} more` : shown.join(", ");
+	};
+	// A script left in the place is named where it is there, as Remove from the
+	// place lists it; by its file only where the report has no row for it.
+	const leftAt = (f: string) => {
+		const rows = report.left?.filter((row) => row.file === f) ?? [];
+		return rows.length ? rows.map((row) => row.path.join(".")) : [f.split("/").pop() ?? f];
 	};
 	const lines: string[] = [];
 	if (report.addError) lines.push(`Nothing could be added: ${report.addError}.`);
@@ -337,7 +344,7 @@ export function describePlaceReport(
 	if (report.wrongClass.length)
 		lines.push(`A different kind of script in the place: ${list(report.wrongClass)}.`);
 	if (report.leftInPlace?.length)
-		lines.push(`Still in the place, with no file now: ${list(report.leftInPlace)}.`);
+		lines.push(`Still in the place, with no file now: ${list(report.leftInPlace, leftAt)}.`);
 	return {
 		title,
 		detail: lines.length ? lines.join(" ") : "Every script the project has a file for is in it.",

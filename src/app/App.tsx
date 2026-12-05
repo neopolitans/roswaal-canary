@@ -126,6 +126,7 @@ import {
 	rememberRemoval,
 	rememberViewerChange,
 	targetAtPath,
+	undoRemoval,
 } from "./PlaceBrowser.jsx";
 import { PlaceEditorOff } from "./PlaceEditorOff.jsx";
 import { ProjectPicker } from "./ProjectPicker.jsx";
@@ -3272,6 +3273,12 @@ export function App() {
 						rememberRemoval(steps, stamp);
 						onPlaceWritten(stamp);
 					}}
+					onUndoRemoval={async (steps) => {
+						const { undone, stamp } = await undoRemoval(steps);
+						if (stamp) onPlaceWritten(stamp);
+						return undone;
+					}}
+					onSavePlace={savePlace}
 					config={project.config}
 					onConfig={setConfig}
 					onCompileProject={compileProject}

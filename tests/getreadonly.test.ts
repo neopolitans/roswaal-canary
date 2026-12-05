@@ -77,6 +77,7 @@ const SAMPLES: [
 		"GET /place/rename-target",
 		() => ({ path: ".roswaal/scripts/ReplicatedStorage/Shared/Greeter.nodescript" }),
 	],
+	["GET /place/linked-under", () => ({ path: ".roswaal/scripts/ReplicatedStorage" })],
 	["GET /instances", () => ({})],
 	["GET /types", () => ({})],
 	[

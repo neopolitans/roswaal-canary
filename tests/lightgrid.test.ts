@@ -14,15 +14,27 @@ import { REALTIME_AMBIENT } from "../src/extensions/placeEditor/app/viewport/lev
 import {
 	ambientGrid,
 	autoLightGrid,
+	brickRegion,
 	coarseOrigin,
 	coarseReach,
 	coarseRestarts,
+	GRID_POP_BUDGET,
+	GRID_WHOLE_BUDGET,
+	GridFillPlan,
 	LIGHT_CELL,
 	LIGHT_GRID_CELLS,
 	LIGHT_GRID_SLACK,
+	type LightGridRegion,
+	type LightGridState,
+	lightGridCascades,
 	lightGridCell,
+	lightGridCost,
+	lightGridFilling,
 	lightGridMove,
+	lightGridOuter,
+	lightGridRank,
 	lightGridSamples,
+	planLightGrid,
 	SKY_COARSE_BAND,
 	SKY_COARSE_CELLS,
 	SKY_COARSE_SIZE,
@@ -113,6 +125,191 @@ describe("the light grid", () => {
 		expect(lightGridSamples(16)).toBe(1);
 		expect(lightGridSamples(32)).toBe(2);
 		expect(lightGridSamples(128)).toBe(128 / LIGHT_CELL);
+	});
+});
+
+const fresh = (): LightGridState => ({
+	origins: [],
+	hidden: [],
+	refill: [],
+	plan: new GridFillPlan(),
+});
+const cells = (r: LightGridRegion) => r.count.reduce((n, c) => n * c, 1);
+const jumpTo = [5600, 0, 0];
+/** A grid of 4-stud cells, Far light grid's five cascades, filled round `eye`. */
+const settled = (eye: number[]) => {
+	const s = fresh();
+	planLightGrid(s, eye, 4, true, true, [], true, {});
+	for (let i = 0; i < 400 && lightGridFilling(s, 4, false); i++)
+		planLightGrid(s, eye, 4, false, true, [], true, {});
+	expect(lightGridFilling(s, 4, false)).toBe(false);
+	return s;
+};
+
+/**
+ * Popping in (5 Dec 2026): after a jump the cascades move at once, cleared,
+ * and are read as they fill, in view first. Hidden until filled, every light
+ * was worked out at each pixel meanwhile, which held an A12X's place pass at
+ * 22-35 ms for five seconds after a jump, against 11-13 ms there at rest.
+ */
+describe("the light grid popping in after a jump", () => {
+	it("moves every cascade the eye jumps past at once, cleared, none hidden", () => {
+		const s = settled([0, 0, 0]);
+		const jump = planLightGrid(s, jumpTo, 4, false, true, [], true, {});
+		const count = lightGridCascades(4);
+		expect(jump.clears).toEqual([...Array(count).keys()]);
+		for (let k = 0; k < count; k++) {
+			expect(s.origins[k]).toEqual(lightGridMove(jumpTo, 4 * 2 ** k, null).origin);
+			expect(s.hidden[k]).toBe(false);
+		}
+		// The coarsest read at once: a part inside it is lit by the grid alone.
+		expect(lightGridOuter(s, 4)?.size).toBe(64);
+		expect(jump.jobs.length).toBeGreaterThan(0);
+		expect(jump.jobs.every((j) => j.fresh)).toBe(true);
+		expect(lightGridFilling(s, 4, false)).toBe(true);
+	});
+
+	it("fills a jump's bricks GRID_POP_BUDGET a frame, every cell once", () => {
+		const s = settled([0, 0, 0]);
+		const filled = new Array(lightGridCascades(4)).fill(0);
+		let cost = 0;
+		let frames = 0;
+		while (frames === 0 || lightGridFilling(s, 4, false)) {
+			const f = planLightGrid(s, jumpTo, 4, false, true, [], true, {});
+			let frame = 0;
+			for (const { k, region } of f.jobs) {
+				frame += cells(region) * lightGridCost(4 * 2 ** k);
+				filled[k] += cells(region);
+			}
+			expect(frame).toBeLessThanOrEqual(GRID_POP_BUDGET);
+			cost += frame;
+			frames++;
+			expect(frames).toBeLessThan(400);
+		}
+		expect(filled).toEqual(filled.map(() => LIGHT_GRID_CELLS ** 3));
+		// Every frame a full budget but the last: twice the whole fill's.
+		expect(frames).toBe(Math.ceil(cost / GRID_POP_BUDGET));
+		expect(GRID_POP_BUDGET).toBe(2 * GRID_WHOLE_BUDGET);
+		// Done: nothing more.
+		expect(planLightGrid(s, jumpTo, 4, false, true, [], true, {}).jobs).toEqual([]);
+	});
+
+	it("starts again where the eye is when it jumps on before the fill is done", () => {
+		const s = settled([0, 0, 0]);
+		planLightGrid(s, jumpTo, 4, false, true, [], true, {});
+		const back = [-5600, 40, 0];
+		const again = planLightGrid(s, back, 4, false, true, [], true, {});
+		expect(again.clears).toEqual([...Array(lightGridCascades(4)).keys()]);
+		expect(s.origins[4]).toEqual(lightGridMove(back, 64, null).origin);
+	});
+
+	it("jumps at once from a step under way, not after it", () => {
+		const s = settled([0, 0, 0]);
+		// Five 64-stud cells along x: the coarsest cascade's slab, many frames' worth.
+		planLightGrid(s, [320, 0, 0], 4, false, true, [], true, {});
+		expect(s.plan.busy(4)).toBe(true);
+		expect(s.plan.fresh(4)).toBe(false);
+		const jump = planLightGrid(s, jumpTo, 4, false, true, [], true, {});
+		expect(jump.clears).toContain(4);
+		expect(s.origins[4]).toEqual(lightGridMove(jumpTo, 64, null).origin);
+	});
+
+	it("leaves a changed light's cells to a refill once a cascade popping in is done", () => {
+		const s = settled([0, 0, 0]);
+		planLightGrid(s, jumpTo, 4, false, true, [], true, {});
+		const near = { min: [5590, -10, -10], max: [5610, 10, 10] };
+		const f = planLightGrid(s, jumpTo, 4, false, true, [near], true, {});
+		// In a cascade still popping in, only its own bricks: a cell filled now
+		// would be filled again, and ease in twice. Filled again whole after.
+		const popping = [...Array(lightGridCascades(4)).keys()].filter((k) => s.plan.fresh(k));
+		expect(popping).toContain(4);
+		for (const k of popping) {
+			expect(f.jobs.filter((j) => j.k === k).every((j) => j.fresh)).toBe(true);
+			expect(s.refill[k]).toBe(true);
+		}
+	});
+
+	it("is as before without it: a jump hides the cascade, the next coarser read", () => {
+		const s = fresh();
+		planLightGrid(s, [0, 0, 0], 4, true, true, []);
+		for (let i = 0; i < 400 && lightGridFilling(s, 4, false); i++)
+			planLightGrid(s, [0, 0, 0], 4, false, true, []);
+		const jump = planLightGrid(s, jumpTo, 4, false, true, []);
+		expect(jump.clears).toEqual([]);
+		expect(s.hidden[0]).toBe(true);
+	});
+});
+
+describe("a jump's bricks", () => {
+	it("fills the bricks in view before those out of it, each nearest the eye first", () => {
+		const s = settled([0, 0, 0]);
+		// Looking along +x from the eye: the view is the half past it.
+		const inView = (_min: readonly number[], max: readonly number[]) => max[0] > jumpTo[0];
+		const rank = lightGridRank(s, jumpTo, 4, inView);
+		const frames: { rank: number; inView: boolean; near: boolean }[][] = [];
+		for (let i = 0; i < 400 && (i === 0 || lightGridFilling(s, 4, false)); i++) {
+			const f = planLightGrid(s, jumpTo, 4, false, true, [], true, { rank });
+			frames.push(
+				f.jobs.map(({ k, region }) => {
+					const size = 4 * 2 ** k;
+					const min = region.min.map((c) => c * size);
+					const max = region.min.map((c, a) => (c + region.count[a]) * size);
+					// Near it: in it once grown by its own longest side.
+					const grow = Math.max(...region.count) * size;
+					const near = inView(
+						min.map((v) => v - grow),
+						max.map((v) => v + grow),
+					);
+					return { rank: rank(k, region), inView: inView(min, max), near };
+				}),
+			);
+		}
+		// Taken in rank, across every cascade: each frame's after the last's.
+		for (let f = 1; f < frames.length; f++)
+			expect(Math.min(...frames[f].map((j) => j.rank))).toBeGreaterThanOrEqual(
+				Math.max(...frames[f - 1].map((j) => j.rank)),
+			);
+		// The first frame's all in view or beside it, and none away from it
+		// before the last in it, but those a finer cascade covers (ranked last).
+		expect(frames[0].every((j) => j.near)).toBe(true);
+		let lastIn = -1;
+		frames.forEach((f, i) => {
+			if (f.some((j) => j.inView && j.rank < 2e7)) lastIn = i;
+		});
+		const firstOut = frames.findIndex((f) => f.some((j) => !j.near));
+		expect(firstOut).toBeGreaterThan(0);
+		expect(lastIn).toBeLessThanOrEqual(firstOut);
+	});
+
+	it("ranks a brick a finer cascade covers last, and one beside the view as in it", () => {
+		const s = settled([0, 0, 0]);
+		const eye = [0, 0, 0];
+		const rank = lightGridRank(s, eye, 4, (_min, max) => max[0] > 0);
+		// The 8-stud cascade's bricks at the eye, under the 4-stud one: last.
+		const under = { min: [-4, -4, -4], count: [8, 8, 8] };
+		const out = { min: [-16, -16, -16], count: [8, 8, 8] };
+		expect(rank(1, under)).toBeGreaterThan(rank(1, out));
+		// Wholly behind the eye, but within its own size of the view: near it, so in.
+		const beside = { min: [-8, 0, 0], count: [8, 8, 8] };
+		expect(rank(0, beside)).toBeLessThan(1e7);
+		const behind = { min: [-32, 0, 0], count: [8, 8, 8] };
+		expect(rank(0, behind)).toBeGreaterThan(1e7);
+	});
+
+	it("cuts a region into bricks of the budget, every cell once", () => {
+		const r = { min: [3, -16, 40], count: [32, 32, 32] };
+		const bricks = brickRegion(r, 2048);
+		expect(bricks.length).toBe(16);
+		expect(bricks.every((b) => cells(b) === 2048)).toBe(true);
+		expect(bricks.every((b) => Math.max(...b.count) <= 2 * Math.min(...b.count))).toBe(true);
+		const seen = new Set<string>();
+		for (const b of bricks)
+			for (let x = 0; x < b.count[0]; x++)
+				for (let y = 0; y < b.count[1]; y++)
+					for (let z = 0; z < b.count[2]; z++)
+						seen.add(`${b.min[0] + x},${b.min[1] + y},${b.min[2] + z}`);
+		expect(seen.size).toBe(cells(r));
+		expect(brickRegion({ min: [0, 0, 0], count: [3, 1, 1] }, 1).length).toBe(3);
 	});
 });
 

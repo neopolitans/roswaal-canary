@@ -146,6 +146,7 @@ import {
 	GLOW_WIDE,
 	type GlowFrames,
 	type GlowShape,
+	GRID_FADE,
 	GRID_HIDDEN_AT,
 	GridFillPlan,
 	glowShape,
@@ -175,6 +176,7 @@ import {
 	lightGridCascades,
 	lightGridFilling,
 	lightGridOuter,
+	lightGridRank,
 	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
 	METAL_LIGHT_GLOSS,
@@ -690,12 +692,22 @@ const SAMPLES = 4;
 const LIT_GRID = 1 << 28;
 /**
  * A pipeline built for parts wholly inside the light grid's coarsest
- * cascade, once the grid is filled (see gridOnlyBox): its light objects are
- * the grid's alone, and the per-pixel loop the others keep -- for a grid not
- * yet filled, and past its coarsest cascade -- is left out of it. Compiled in,
- * that loop cost a tablet's GPU though it never ran (canary.5's finding).
+ * cascade (see gridOnlyBox), filled or not: its light objects are the
+ * grid's alone, and the per-pixel loop the others keep past the coarsest
+ * cascade is left out of it. Compiled in, that loop cost a tablet's GPU
+ * though it never ran (canary.5's finding).
  */
 const LIT_GRID_ONLY = 1 << 27;
+/** The grid uniform's vec4s of cascades' fade times, four a vec4: see gridLight. */
+const GRID_FADE_VECS = Math.ceil(LIGHT_GRID_CASCADES / 4);
+/**
+ * The stamp a light grid cell keeps in gridB's w (see gridLight): filled
+ * other than by a jump's fresh fill, so read whole while its cascade eases
+ * in; and cleared, so read as none. Fresh cells keep the seconds from their
+ * cascade's clearing to their fill. Both well inside rgba16float's range.
+ */
+const GRID_STAMP_DONE = -60000;
+const GRID_STAMP_EMPTY = 60000;
 /** The most GPU errors a view keeps: see WebGpuView.gpuErrors. */
 const GPU_ERRORS = 8;
 const LIT_SOFT = 1 << 29;
@@ -956,7 +968,8 @@ export const GRID_FILL = /* wgsl */ `${SOFT_FALL}
 @group(0) @binding(1) var<storage, read> lightTable: array<vec2u>;
 @group(0) @binding(2) var<storage, read> lightIndex: array<u32>;
 // origin: the region's lowest corner and the cell in studs; info: the cascade,
-// the switches and Soft; region: its cells along x, y and z. Stored wrapped
+// the switches, Soft, and the stamp each cell keeps in gridB's w (see
+// GRID_STAMP_DONE); region: its cells along x, y and z. Stored wrapped
 // round, each cell where its place in the world falls: x along u, z along v,
 // and y along w within the cascade's third.
 // occ: the occupancy window's lowest cell (x, y, z), and w whether to read it
@@ -1105,11 +1118,11 @@ fn lightCell(p: vec3f) -> u32 {
 	let third = u32(gp.info.x) * (cells + 1u);
 	let at = vec3u(u32(c.x), u32(c.z), third + u32(c.y));
 	textureStore(gridA, at, vec4f(light, w));
-	textureStore(gridB, at, vec4f(source, 0.0));
+	textureStore(gridB, at, vec4f(source, gp.info.w));
 	if (c.y == 0) {
 		let guard = vec3u(u32(c.x), u32(c.z), third + cells);
 		textureStore(gridA, guard, vec4f(light, w));
-		textureStore(gridB, guard, vec4f(source, 0.0));
+		textureStore(gridB, guard, vec4f(source, gp.info.w));
 	}
 }
 `;
@@ -1354,23 +1367,28 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 // arrives there from the light objects, alpha its luminance, and in gridB
 // the luminance-weighted middle of where it comes from, from the cascade's
 // middle over its extent, times that luminance, so cells blend as weights.
-// info: x, whether the grid is read; y, Soft: light objects flat (partLights too).
-struct GridU { cascades: array<vec4f, ${LIGHT_GRID_CASCADES}>, info: vec4f };
+// info: x, whether the grid is on; y, Soft: light objects flat (partLights too).
+// fade: each cascade's seconds since it was cleared after a jump while its
+// cells ease in (see gridLight), -1 once they all have: four a vec4.
+struct GridU { cascades: array<vec4f, ${LIGHT_GRID_CASCADES}>, info: vec4f, fade: array<vec4f, ${GRID_FADE_VECS}> };
 @group(0) @binding(21) var<uniform> gridU: GridU;
 // The light grid and Soft, in FEATURES where a pipeline is built for them (see
 // WebGpuView.litFor): known when it compiles, so the code for the other is
-// left out. The pipelines for every switch have LIT_ASK, and read gridU. The
-// grid is read only once filled, which gridU says either way.
+// left out. The pipelines for every switch have LIT_ASK, and read gridU.
 fn softLight() -> bool {
 	if ((FEATURES & ${LIT_ASK}u) != 0u) { return gridU.info.y > 0.5; }
 	return (FEATURES & ${LIT_SOFT}u) != 0u;
 }
+// Read wherever it is on, filled or not: a cell not yet filled gives no light
+// (gridLamps), where every light was worked out at each pixel until the grid
+// was filled. Known when a pipeline is built for it, so a part's pipeline
+// with the grid on has no per-pixel loop but past the coarsest cascade.
 fn gridRead() -> bool {
 	if (gridOnly()) { return true; }
-	if ((FEATURES & ${LIT_GRID}u) == 0u) { return false; }
-	return gridU.info.x > 0.5;
+	if ((FEATURES & ${LIT_ASK}u) != 0u) { return gridU.info.x > 0.5; }
+	return (FEATURES & ${LIT_GRID}u) != 0u;
 }
-// Built for parts inside the filled grid alone (LIT_GRID_ONLY): never in the
+// Built for parts inside the grid alone (LIT_GRID_ONLY): never in the
 // pipelines for every switch, whose FEATURES has every bit.
 fn gridOnly() -> bool {
 	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_GRID_ONLY}u) != 0u;
@@ -1398,7 +1416,9 @@ fn gridDepth(k: u32, y: f32, size: f32) -> f32 {
 // A cascade's light at p, its cells blended, and where it comes from: the
 // direction is worked out from p itself, so near one light each pixel has
 // its own, and faces and corners keep their edges however large the cells.
-fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
+// fade: how far its cells have eased in, 1 but while it fills after a jump.
+struct GridLit { diffuse: vec3f, spec: vec3f, fade: f32 };
+fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> GridLit {
 	let g = gridU.cascades[k];
 	let extent = g.w * f32(${LIGHT_GRID_CELLS});
 	// Where p's place in the world falls: across, wrapped by the sampler; up
@@ -1406,10 +1426,21 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 	// more than a cell inside it, so both slices are ones it holds.
 	let at = vec3f(vec2f(p.x, p.z) / extent, gridDepth(k, p.y, g.w));
 	let a = textureSampleLevel(gridA, gridSampler, at, 0.0);
-	if (a.a <= 1e-5) { return Lamps(vec3f(0.0), vec3f(0.0)); }
+	// While the cascade fills after a jump, each cell's light eases in over
+	// GRID_FADE from when it was filled, its stamp in gridB's w: one cleared
+	// (GRID_STAMP_EMPTY) none, one filled before (GRID_STAMP_DONE) all. A
+	// branch on the uniform alone, so a steady grid reads gridB as before.
+	let since = gridU.fade[k >> 2u][k & 3u];
+	var fade = 1.0;
+	var b = vec4f(0.0);
+	if (since >= 0.0) {
+		b = textureSampleLevel(gridB, gridSampler, at, 0.0);
+		fade = clamp((since - b.w) * ${(1 / GRID_FADE).toFixed(1)}, 0.0, 1.0);
+	}
+	if (a.a <= 1e-5) { return GridLit(vec3f(0.0), vec3f(0.0), fade); }
 	// Soft: flat, as Studio's, and no highlight; where it comes from is not read.
-	if (softLight()) { return Lamps(a.rgb * 1.25, vec3f(0.0)); }
-	let b = textureSampleLevel(gridB, gridSampler, at, 0.0);
+	if (softLight()) { return GridLit(a.rgb * 1.25, vec3f(0.0), fade); }
+	if (since < 0.0) { b = textureSampleLevel(gridB, gridSampler, at, 0.0); }
 	// The weighted source, each cell's from its own middle: near enough from
 	// p's. Its way from p is the offset alone (p + o - p), not worked out
 	// through the source; the same length floor as before (0.001).
@@ -1420,10 +1451,12 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 	// for the switches, its pow is then left out.
 	var shine = 0.0;
 	if (has(${FEATURE_BIT.lightHighlights}u)) { shine = pow(max(dot(n, normalize(l + v)), 0.0), gloss); }
-	return Lamps(lit * 1.25, lit * shine * 1.25);
+	return GridLit(lit * 1.25, lit * shine * 1.25, fade);
 }
 // The finest cascade p is a cell inside, eased into the next over two
-// cells before its edge; past the coarsest, every light worked out here.
+// cells before its edge; past the coarsest, every light worked out here:
+// the one per-pixel loop left with the grid on, for parts the grid's
+// cascades do not reach (Far light grid's are 1,024 studs each way).
 fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 	// Read half a cell out from the face, on its air side, as Studio's Soft
 	// voxels light a surface: not averaged with the cells inside its part.
@@ -1436,10 +1469,16 @@ fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		if (edge <= g.w) { continue; }
 		let here = gridLight(k, p, n, v, gloss);
 		let ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
-		// Not into a cascade hidden while it is filled again: see GRID_HIDDEN_AT.
-		if (ease <= 0.0 || k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return here; }
+		// A cell easing in after a jump blends from the next cascade's light,
+		// itself easing in, as an edge does; with every cell in (fade 1), t is
+		// ease and each light is as it was.
+		let t = max(ease, 1.0 - here.fade);
+		if (t <= 0.0) { return Lamps(here.diffuse, here.spec); }
+		// Not into a cascade hidden while it is filled again (see
+		// GRID_HIDDEN_AT), nor past the last: from none.
+		if (k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return Lamps(here.diffuse * here.fade, here.spec * here.fade); }
 		let next = gridLight(k + 1u, p, n, v, gloss);
-		return Lamps(mix(here.diffuse, next.diffuse, ease), mix(here.spec, next.spec, ease));
+		return Lamps(mix(here.diffuse, next.diffuse * next.fade, t), mix(here.spec, next.spec * next.fade, t));
 	}
 	// Built for parts inside the coarsest cascade, none reaches here.
 	if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
@@ -6916,7 +6955,7 @@ fn at(c: vec2i) -> u32 {
 					pass.setPipeline(this.solidDepth);
 					this.solids(pass);
 				}
-				// Parts wholly inside the filled light grid with pipelines that read it
+				// Parts wholly inside the light grid, filled or not, with pipelines that read it
 				// alone; the rest, and every part until those are built, as they were.
 				// A draw with no chunks (culling off) is left to the rest, whole.
 				// And parts no light reaches with no light objects' code at all.
@@ -8621,10 +8660,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private gridParams: GPUBuffer[] = [];
 	/** Each fill job's cells to fill, a bit each: see lightKeepBits. */
 	private gridKeep: GPUBuffer[] = [];
+	/** No cell kept: a cascade cleared by the fill (see fillLightGrid). */
+	private gridKeepNone: GPUBuffer | null = null;
 	private gridPipe: GPUComputePipeline | null = null;
 	/** Where each cascade stands now, its lowest cell in whole cells; null, not yet filled. */
 	private gridOrigins: (number[] | null)[] = [];
-	/** Cascades filled again whole after a jump, not read until they are: see GRID_WHOLE_BUDGET. */
+	/** Cascades hidden while filled again after a jump: never here, where they pop in (planLightGrid). */
 	private gridHidden: boolean[] = [];
 	/** Cascades to fill again where they stand, the parts having changed. */
 	private gridRefill: boolean[] = [];
@@ -8641,10 +8682,29 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		};
 	}
 
-	/** Whether the light grid is still being filled where it is read: see lightGridFilling. */
+	/** Whether the light grid is still being filled where it is read, or easing in: see lightGridFilling. */
 	lightGridFilling(): boolean {
 		if (!this.hasLights || !this.gridA) return false;
-		return lightGridFilling(this.gridState(), this.gridCell, this.gridStale, this.gridFar);
+		return (
+			lightGridFilling(this.gridState(), this.gridCell, this.gridStale, this.gridFar) ||
+			this.gridFading(this.gridClock())
+		);
+	}
+	/** The clock the grid's fade is timed by, in ms: a test's own where it sets one. */
+	private gridClock = () => performance.now();
+	/** When each cascade was last cleared after a jump: its fresh cells' stamps count from it. */
+	private gridEpoch: number[] = [];
+	/** Until when each cascade's cells are still easing in: its last fresh fill, and GRID_FADE. */
+	private gridFadeUntil: number[] = [];
+	/** Whether the uniform last written had a cascade easing in: written once more when none is. */
+	private gridFadeShown = false;
+	/** Whether cascade `k` is easing in at `now`: a fresh fill under way, or its last cells' fade. */
+	private gridFadingAt(k: number, now: number): boolean {
+		return this.gridPlan.fresh(k) || now < (this.gridFadeUntil[k] ?? Number.NEGATIVE_INFINITY);
+	}
+	private gridFading(now: number): boolean {
+		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) if (this.gridFadingAt(k, now)) return true;
+		return false;
 	}
 	/** The lights or their switches changed: every cascade filled again. */
 	private gridStale = true;
@@ -8700,7 +8760,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private gridEntries(): GPUBindGroupEntry[] {
 		const d = this.device;
 		this.gridUniform ??= d.createBuffer({
-			size: 16 * (LIGHT_GRID_CASCADES + 1),
+			size: 16 * (LIGHT_GRID_CASCADES + 1 + GRID_FADE_VECS),
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
 		this.gridSampler ??= d.createSampler({
@@ -8835,15 +8895,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		return lit;
 	}
 
-	/** Where the cascades stand, and whether the grid is read: only once each is filled. */
+	/**
+	 * Where the cascades stand, whether the grid is on, and which cascades'
+	 * cells are easing in: read wherever it is on, a cell not yet filled
+	 * giving no light (see gridRead).
+	 */
 	private writeGridUniform(): void {
 		if (!this.gridUniform) return;
-		const block = new Float32Array(4 * (LIGHT_GRID_CASCADES + 1));
+		const block = new Float32Array(4 * (LIGHT_GRID_CASCADES + 1 + GRID_FADE_VECS));
 		const cell = this.gridCell;
-		let filled = cell !== null && this.hasLights;
+		const on = cell !== null && this.hasLights;
 		// A cascade hidden or not yet filled stands where no pixel is inside it:
 		// the shaders read the next coarser past it, as past its edge.
-		let ready = false;
 		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
 			if (cell === null) continue;
 			const at = this.gridOrigins[k];
@@ -8852,16 +8915,25 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				block.set([GRID_HIDDEN_AT, GRID_HIDDEN_AT, GRID_HIDDEN_AT, size], k * 4);
 				continue;
 			}
-			ready = true;
 			block.set([...at.map((c) => c * size), size], k * 4);
 		}
-		filled = filled && ready;
-		block[LIGHT_GRID_CASCADES * 4] = filled ? 1 : 0;
+		block[LIGHT_GRID_CASCADES * 4] = on ? 1 : 0;
+		// Each cascade's seconds since it was cleared, while its cells ease in;
+		// -1, steady, read as before.
+		const now = this.gridClock();
+		this.gridFadeShown = false;
+		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
+			const fading = on && this.gridFadingAt(k, now);
+			if (fading) this.gridFadeShown = true;
+			block[(LIGHT_GRID_CASCADES + 1) * 4 + k] = fading
+				? (now - (this.gridEpoch[k] ?? now)) / 1000
+				: -1;
+		}
 		// Where a part's every pixel reads the coarsest cascade or a finer one:
 		// gridLamps reads a cascade a cell in from its edge, half the finest
-		// cell out from the face; a cell more besides, to be sure.
-		const outer =
-			filled && cell !== null ? lightGridOuter(this.gridState(), cell, this.gridFar) : null;
+		// cell out from the face; a cell more besides, to be sure. Filled or
+		// not: a cell not yet filled gives no light, with no loop to fall to.
+		const outer = on && cell !== null ? lightGridOuter(this.gridState(), cell, this.gridFar) : null;
 		if (outer && cell !== null) {
 			const { at, size } = outer;
 			const inset = size * 2 + cell * 0.5;
@@ -8884,38 +8956,16 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * The light grid's cells that are due, filled by a compute pass: every
 	 * cascade when the lights or their switches changed; otherwise only the
 	 * cells a cascade newly takes in as the eye moves (lightGridMove), and a
-	 * whole cascade when the eye jumps past it, one a frame.
+	 * whole cascade when the eye jumps past it: moved at once and cleared, its
+	 * cells filled in view first and eased in (planLightGrid's pop-in).
 	 */
 	private fillLightGrid(encoder: GPUCommandEncoder, eye: number[], wholeAllowed: boolean): boolean {
 		const cell = this.gridCell;
 		if (cell === null || !this.gridA || !this.gridB || !this.hasLights) return false;
-		const stale = this.gridStale;
-		this.gridStale = false;
-		const dirty = this.gridDirty;
-		this.gridDirty = [];
-		const { jobs, whole, more } = planLightGrid(
-			this.gridState(),
-			eye,
-			cell,
-			stale,
-			wholeAllowed,
-			dirty,
-			this.gridFar,
-		);
-		if (more) this.onRedraw?.();
-		if (jobs.length === 0) return false;
 		const d = this.device;
-		// What parts fill round the finest cascade, before its cells are filled:
-		// round where it is going, while it steps.
-		const finest = this.gridPlan.target(0) ?? this.gridOrigins[0];
-		const occAt = finest
-			? [finest[0] - OCC_MARGIN, finest[1] - OCC_MARGIN, finest[2] - OCC_MARGIN]
-			: null;
-		if (occAt) this.syncOccupancy(occAt);
-		// Not yet made (no finest cascade yet): the next frame.
-		if (!this.occTex) return false;
-		// Built away from the frame (see buildLater): until it is, the light
-		// objects are worked out at each pixel, as before the grid is filled.
+		// Built away from the frame (see buildLater): until it is, nothing is
+		// planned, so no cascade is read and the light objects are worked out
+		// at each pixel; once built, every cascade is filled (gridStale).
 		if (!this.gridPipe) {
 			this.buildLater(
 				"The light grid's fill",
@@ -8931,11 +8981,79 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			);
 			return false;
 		}
+		const stale = this.gridStale;
+		this.gridStale = false;
+		const dirty = this.gridDirty;
+		this.gridDirty = [];
+		// A jump's bricks in or near the view first, nearest first: see lightGridRank.
+		const planes = this.viewPlanes();
+		const rank = lightGridRank(
+			this.gridState(),
+			eye,
+			cell,
+			planes ? (min, max) => boxInView(planes, min, max) : undefined,
+		);
+		const { jobs, clears, whole, more } = planLightGrid(
+			this.gridState(),
+			eye,
+			cell,
+			stale,
+			wholeAllowed,
+			dirty,
+			this.gridFar,
+			{ rank },
+		);
+		const now = this.gridClock();
+		for (const k of clears) {
+			this.gridEpoch[k] = now;
+			this.gridFadeUntil[k] = Number.NEGATIVE_INFINITY;
+		}
+		for (const { k, fresh } of jobs) if (fresh) this.gridFadeUntil[k] = now + GRID_FADE * 1000;
+		const fading = this.gridFading(now);
+		if (more || fading) this.onRedraw?.();
+		if (jobs.length === 0 && clears.length === 0) {
+			// Easing in: the uniform's times each frame, and once more when done.
+			if (fading || this.gridFadeShown) this.writeGridUniform();
+			return false;
+		}
+		// What parts fill round the finest cascade, before its cells are filled:
+		// round where it is going, while it steps.
+		const finest = this.gridPlan.target(0) ?? this.gridOrigins[0];
+		const occAt = finest
+			? [finest[0] - OCC_MARGIN, finest[1] - OCC_MARGIN, finest[2] - OCC_MARGIN]
+			: null;
+		if (occAt) this.syncOccupancy(occAt);
+		// Not yet made (no finest cascade yet): the next frame, every cascade
+		// filled again, as one moved here would hold the light of where it was.
+		if (!this.occTex) {
+			this.gridStale = true;
+			return false;
+		}
+		// The cascades cleared first, every cell's light none and its stamp
+		// GRID_STAMP_EMPTY, by the fill with no cell kept (gridKeepNone).
+		const n = LIGHT_GRID_CELLS;
+		const work = [
+			...clears.map((k) => ({
+				k,
+				region: { min: this.gridOrigins[k] as number[], count: [n, n, n] },
+				stamp: GRID_STAMP_EMPTY,
+			})),
+			...jobs.map(({ k, region, fresh }) => ({
+				k,
+				region,
+				stamp: fresh ? (now - (this.gridEpoch[k] ?? now)) / 1000 : GRID_STAMP_DONE,
+			})),
+		];
+		this.gridKeepNone ??= d.createBuffer({
+			size: LIGHT_GRID_CELLS ** 3 / 8,
+			usage: BUFFER.STORAGE,
+		});
+		const keepNone = this.gridKeepNone;
 		// A block each: all are written before the pass runs.
-		while (this.gridParams.length < jobs.length)
+		while (this.gridParams.length < work.length)
 			this.gridParams.push(d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }));
 		// And a bit a cell of which to fill, a whole cascade's at most.
-		while (this.gridKeep.length < jobs.length)
+		while (this.gridKeep.length < work.length)
 			this.gridKeep.push(
 				d.createBuffer({
 					size: LIGHT_GRID_CELLS ** 3 / 8,
@@ -8951,8 +9069,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			timestampWrites: this.stamp(null) as GPUComputePassTimestampWrites | undefined,
 		});
 		pass.setPipeline(this.gridPipe);
-		jobs.forEach(({ k, region }, j) => {
+		work.forEach(({ k, region, stamp }, j) => {
 			const size = cell * 2 ** k;
+			const clear = stamp === GRID_STAMP_EMPTY;
 			d.queue.writeBuffer(
 				this.gridParams[j],
 				0,
@@ -8962,19 +9081,20 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					k,
 					bits,
 					soft,
-					0,
+					stamp,
 					...region.count,
 					0,
 					...(occAt ?? [0, 0, 0]),
 					// Blocking and what each cell keeps: the finest cascade alone.
-					k === 0 && occAt && this.occ ? 1 : 0,
+					k === 0 && occAt && this.occ && !clear ? 1 : 0,
 				]),
 			);
-			d.queue.writeBuffer(
-				this.gridKeep[j],
-				0,
-				lightKeepBits(boxes, region.min, region.count, size),
-			);
+			if (!clear)
+				d.queue.writeBuffer(
+					this.gridKeep[j],
+					0,
+					lightKeepBits(boxes, region.min, region.count, size),
+				);
 			pass.setBindGroup(
 				0,
 				d.createBindGroup({
@@ -8988,13 +9108,13 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 						{ binding: 5, resource: this.gridB!.createView({ dimension: "3d" }) },
 						{ binding: 6, resource: this.occTex!.createView({ dimension: "3d" }) },
 						{ binding: 7, resource: this.occCoarseTex!.createView({ dimension: "3d" }) },
-						{ binding: 8, resource: { buffer: this.gridKeep[j] } },
+						{ binding: 8, resource: { buffer: clear ? keepNone : this.gridKeep[j] } },
 					],
 				}),
 			);
 			const [x, y, z] = region.count;
 			pass.dispatchWorkgroups(Math.ceil((x * y * z) / FILL_GROUP));
-			this.redrawn.lightGrid += region.count[0] * region.count[1] * region.count[2];
+			if (!clear) this.redrawn.lightGrid += region.count[0] * region.count[1] * region.count[2];
 		});
 		pass.end();
 		this.writeGridUniform();

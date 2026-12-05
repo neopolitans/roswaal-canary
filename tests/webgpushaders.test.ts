@@ -457,6 +457,149 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * The light grid popping in after a jump (5 Dec 2026): the frame back
+	 * draws every lit part with the grid-only pipelines, which have no
+	 * per-pixel light loop, the lights not yet there; once the grid is filled
+	 * and eased in, the picture is the one before the jump, to the byte. On an
+	 * A12X the loop held the place pass at 22-35 ms for five seconds after a
+	 * jump, against 11-13 ms there at rest.
+	 */
+	it("pops the light grid in after a jump, with no per-pixel loop, to the same picture", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { LIGHT_POINT, LIGHT_STRIDE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		// Bright PointLights about spawn, where the camera looks.
+		const row = (at: number[]) => {
+			const r = new Array(LIGHT_STRIDE).fill(0);
+			r.splice(0, 8, ...at, 30, 3, 3, 3, LIGHT_POINT);
+			return r;
+		};
+		const lit = {
+			...scene,
+			lights: [...row([0, 6, 0]), ...row([18, 6, 12]), ...row([-14, 6, -10])],
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, lit);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		// Far light grid off: the three cascades of 4-, 8- and 16-stud cells
+		// fill in a few frames each, where the far ones' take a hundred more.
+		const features = { ...onThisDevice(top.features), farLightGrid: false };
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(lit);
+		view.setLightGrid(4);
+		const inner = view as unknown as {
+			gridClock: () => number;
+			gridOnlyAll: boolean;
+			gridPlan: { fresh: (k: number) => boolean };
+			gridOnlyFor: (bits: number) => unknown;
+			litBits: () => number;
+			building: Set<string>;
+		};
+		// The fade timed by the test's clock, a 60 Hz frame a frame while it runs.
+		let now = 1000;
+		let ticking = true;
+		inner.gridClock = () => now;
+		const pose = (dx: number): Camera => ({
+			eye: [60 + dx, 50, 60],
+			at: [dx, 0, 0],
+			near: 0.5,
+			far: 5000,
+		});
+		const frame = async (camera: Camera) => {
+			if (ticking) now += 16;
+			view.draw(camera);
+			await view.settled();
+		};
+		const settle = async (camera: Camera) => {
+			for (
+				let i = 0;
+				i < 400 && (i < 4 || view.lightGridFilling() || inner.building.size > 0);
+				i++
+			) {
+				await frame(camera);
+				if (inner.building.size > 0) await new Promise((r) => setTimeout(r, 25));
+			}
+			await view.pipelinesReady();
+			// The sky's maps and the reflection cube caught up with the camera.
+			for (let i = 0; i < 24; i++) await frame(camera);
+			expect(view.lightGridFilling()).toBe(false);
+		};
+		const shot = async () => {
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return {
+				px: await pixels(drawn.device, drawn.texture),
+				red: drawn.texture.format.startsWith("bgra") ? 2 : 0,
+			};
+		};
+		const home = pose(0);
+		await settle(home);
+		const full = await shot();
+		await settle(pose(5600));
+		// Back, the clock held: every cell filled from here on is stamped now,
+		// so none eases in, and the frames show the place with no light
+		// objects' light once the sky's maps have caught up.
+		ticking = false;
+		await frame(home);
+		// Every cascade jumped past, cleared, read at once: every lit part
+		// drawn with the grid-only pipelines, no per-pixel loop in them.
+		expect(inner.gridOnlyAll).toBe(true);
+		expect(inner.gridOnlyFor(inner.litBits())).not.toBeNull();
+		const popping = () => [0, 1, 2].some((k) => inner.gridPlan.fresh(k));
+		expect(popping()).toBe(true);
+		for (let i = 0; i < 100 && popping(); i++) await frame(home);
+		expect(popping()).toBe(false);
+		for (let i = 0; i < 24; i++) await frame(home);
+		expect(inner.gridOnlyAll).toBe(true);
+		const unlit = await shot();
+		const dark = lumaShift(full.px, unlit.px, full.red);
+		expect(dark.mean).toBeLessThan(-0.5);
+		const luma = (p: Uint8Array, i: number) =>
+			0.2126 * p[i + full.red] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2 - full.red];
+		// None brighter but by a channel's rounding step (four pixels on Dawn).
+		let up = 0;
+		for (let i = 0; i < full.px.length; i += 4)
+			up = Math.max(up, luma(unlit.px, i) - luma(full.px, i));
+		expect(up).toBeLessThan(0.5);
+		// Half of GRID_FADE on: between. Most lit pixels each between too; not
+		// all, as a cell eases in from the next cascade's light, itself easing
+		// in, which can be more than its own where a light's reach ends.
+		now += 125;
+		await frame(home);
+		const easing = await shot();
+		const mid = lumaShift(full.px, easing.px, full.red);
+		// Half the light, more than half as bright through the display curve.
+		expect(mid.mean).toBeLessThan(0);
+		expect(mid.mean).toBeGreaterThan(dark.mean * 0.5);
+		let changed = 0;
+		let between = 0;
+		for (let i = 0; i < full.px.length; i += 4) {
+			const lo = Math.min(luma(full.px, i), luma(unlit.px, i));
+			const hi = Math.max(luma(full.px, i), luma(unlit.px, i));
+			if (hi - lo < 2) continue;
+			changed++;
+			const m = luma(easing.px, i);
+			if (m >= lo - 1 && m <= hi + 1) between++;
+		}
+		expect(between).toBeGreaterThan(changed * 0.9);
+		// Eased in: the picture before the jump.
+		ticking = true;
+		await settle(home);
+		const back = await shot();
+		const same = lumaShift(full.px, back.px, full.red);
+		expect(same).toEqual({ mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 });
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
+
+	/**
 	 * Still frames drawn for moving particles alone keep the glow's source as
 	 * the last frame drew it (glow review item 1): the same picture, the source
 	 * not drawn again; a setter, or a frame that is not still, draws it again.

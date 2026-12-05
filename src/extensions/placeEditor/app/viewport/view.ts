@@ -1677,6 +1677,36 @@ export const GRID_WHOLE_BUDGET = 8192;
  */
 export const GRID_HIDDEN_AT = 1e9;
 
+/**
+ * Cells' cost filled a frame after a jump where the grid pops in (see
+ * LightGridPop): twice GRID_WHOLE_BUDGET. On an A12X iPad the fill stage was
+ * about 0.27 ms a frame at its busiest refill (60-77k cells a second, 5 Dec
+ * 2026), where the place pass took 10-20 ms more for the seconds it ran:
+ * twice that buys the lights back in half the time.
+ */
+export const GRID_POP_BUDGET = GRID_WHOLE_BUDGET * 2;
+
+/** Seconds a cell newly filled after a jump takes to ease its light in, not snap. */
+export const GRID_FADE = 0.25;
+
+/**
+ * A region cut into bricks of at most `most` cells, its longest side halved
+ * in turn: near cubes, which can be told apart by where they are (see
+ * lightGridRank), where splitRegion's slabs each cross the whole cascade.
+ */
+export function brickRegion(region: LightGridRegion, most: number): LightGridRegion[] {
+	const { min, count } = region;
+	const axis = count.indexOf(Math.max(...count));
+	if (count.reduce((n, c) => n * c, 1) <= most || count[axis] <= 1) return [region];
+	const half = Math.ceil(count[axis] / 2);
+	const low = { min: [...min], count: [...count] };
+	low.count[axis] = half;
+	const high = { min: [...min], count: [...count] };
+	high.min[axis] = min[axis] + half;
+	high.count[axis] = count[axis] - half;
+	return [...brickRegion(low, most), ...brickRegion(high, most)];
+}
+
 /** A region cut across its longest side into pieces of at most `most` cells. */
 export function splitRegion(region: LightGridRegion, most: number): LightGridRegion[] {
 	const { min, count } = region;
@@ -1709,6 +1739,7 @@ export class GridFillPlan {
 		jobs: LightGridRegion[];
 		whole: boolean;
 		weight: number;
+		fresh: boolean;
 	} | null)[] = [];
 
 	/** Nothing pending: the grid is filled again whole. */
@@ -1735,7 +1766,8 @@ export class GridFillPlan {
 	 * Cascade `k` steps to `origin`, these regions to fill first; `whole`, a
 	 * whole cascade's, filled at GRID_WHOLE_BUDGET a frame, not a step's.
 	 * `weight`, what a cell costs against the budgets: its samples
-	 * (lightGridCost).
+	 * (lightGridCost). `fresh`: the cascade was cleared and is read as it
+	 * fills (LightGridPop), cut into bricks to be taken in rank (takeAt).
 	 */
 	start(
 		k: number,
@@ -1743,19 +1775,49 @@ export class GridFillPlan {
 		regions: readonly LightGridRegion[],
 		whole = false,
 		weight = 1,
+		fresh = false,
 	): void {
 		const most = Math.max(1, Math.floor(GRID_FILL_BUDGET / weight));
 		this.pending[k] = {
 			origin,
-			jobs: regions.flatMap((r) => splitRegion(r, most)),
+			jobs: regions.flatMap((r) => (fresh ? brickRegion(r, most) : splitRegion(r, most))),
 			whole,
 			weight,
+			fresh,
 		};
 	}
 
 	/** Whether cascade `k` is part way through a whole cascade's fill. */
 	whole(k: number): boolean {
 		return this.pending[k]?.whole === true;
+	}
+
+	/** Whether cascade `k` is part way through a fresh fill: cleared, read as it fills. */
+	fresh(k: number): boolean {
+		return this.pending[k]?.fresh === true;
+	}
+
+	/** Cascade `k`'s pieces still to fill and what a cell of them costs; null with none pending. */
+	left(k: number): { jobs: readonly LightGridRegion[]; weight: number } | null {
+		const step = this.pending[k];
+		return step ? { jobs: step.jobs, weight: step.weight } : null;
+	}
+
+	/** Cascade `k`'s pieces at these places in `left(k).jobs`, taken, as `take` takes them. */
+	takeAt(
+		k: number,
+		at: readonly number[],
+	): { jobs: LightGridRegion[]; cells: number; cost: number; done: number[] | null } {
+		const step = this.pending[k];
+		if (!step) return { jobs: [], cells: 0, cost: 0, done: null };
+		const chosen = new Set(at);
+		const jobs = step.jobs.filter((_, i) => chosen.has(i));
+		step.jobs = step.jobs.filter((_, i) => !chosen.has(i));
+		const cells = jobs.reduce((n, r) => n + r.count.reduce((m, c) => m * c, 1), 0);
+		const cost = cells * step.weight;
+		if (step.jobs.length > 0) return { jobs, cells, cost, done: null };
+		this.pending[k] = null;
+		return { jobs, cells, cost, done: step.origin };
 	}
 
 	/**
@@ -1813,6 +1875,13 @@ export interface LightGridState {
  * they were; a costlier cascade is read only once filled, a budget a frame,
  * the light past the finer ones worked out at each pixel meanwhile. `more`:
  * some is left for the frames after.
+ *
+ * With `pop` (WebGpuView's), a cascade the eye jumps past, or a costly one
+ * filled for the first time, is not hidden: it moves at once, is cleared
+ * (`clears`), and is read as it fills, its unfilled cells giving no light
+ * and its new ones easing in (GRID_FADE). Its pieces are bricks, every such
+ * cascade's taken together in `pop.rank`'s order, GRID_POP_BUDGET a frame;
+ * their jobs are marked `fresh`.
  */
 export function planLightGrid(
 	s: LightGridState,
@@ -1822,15 +1891,25 @@ export function planLightGrid(
 	wholeAllowed: boolean,
 	dirty: readonly StudBox[],
 	far = true,
-): { jobs: { k: number; region: LightGridRegion }[]; whole: boolean; more: boolean } {
+	pop?: LightGridPop,
+): {
+	jobs: { k: number; region: LightGridRegion; fresh?: boolean }[];
+	clears: number[];
+	whole: boolean;
+	more: boolean;
+} {
 	if (stale) s.plan.reset();
-	const jobs: { k: number; region: LightGridRegion }[] = [];
+	const jobs: { k: number; region: LightGridRegion; fresh?: boolean }[] = [];
+	const clears: number[] = [];
+	const fresh: number[] = [];
 	let whole = false;
 	let more = false;
 	let budget = GRID_FILL_BUDGET;
 	let wholeBudget = GRID_WHOLE_BUDGET;
 	const n = LIGHT_GRID_CELLS;
 	const count = lightGridCascades(cell, far);
+	const jumped = (fill: readonly LightGridRegion[]) =>
+		fill.length > 0 && fill[0].count.every((c) => c === n);
 	const wholeBelow = (k: number) => {
 		for (let j = 0; j < k; j++) if (s.plan.whole(j)) return true;
 		return false;
@@ -1851,6 +1930,13 @@ export function planLightGrid(
 			s.hidden[k] = false;
 		}
 		const was = stale ? null : (s.origins[k] ?? null);
+		// Popping in, the eye jumped past where a fill under way is taking the
+		// cascade (a jump's, a step's, the parts' refill): started again where
+		// the eye now is. Left to finish, a 64-stud cascade's step (32 frames)
+		// kept it where it was, and the parts round the eye off the grid.
+		const going = s.plan.target(k) ?? was;
+		if (pop && was && going && s.plan.busy(k) && jumped(lightGridMove(eye, size, going).fill))
+			s.plan.drop(k);
 		// The parts changed: filled again where it stands, read as it was meanwhile.
 		if (was && s.refill[k] && !s.plan.busy(k)) {
 			s.refill[k] = false;
@@ -1859,7 +1945,17 @@ export function planLightGrid(
 		if (!s.plan.busy(k)) {
 			const move = lightGridMove(eye, size, was);
 			if (move.fill.length === 0) continue;
-			if (!was) {
+			if (pop && (was ? jumped(move.fill) : k > 0 && weight > 1)) {
+				// Moved now, cleared, and read as its cells are filled: no light
+				// where they are not yet, not every light worked out at each pixel
+				// (5 Dec 2026: on an A12X that loop held the place pass at 22-35 ms
+				// for five seconds after a jump, against 11-13 ms there at rest).
+				s.origins[k] = move.origin;
+				s.hidden[k] = false;
+				s.refill[k] = false;
+				clears.push(k);
+				s.plan.start(k, move.origin, move.fill, true, weight, true);
+			} else if (!was) {
 				s.refill[k] = false;
 				s.hidden[k] = false;
 				if (k === 0 || weight === 1) {
@@ -1898,6 +1994,11 @@ export function planLightGrid(
 			more = true;
 			continue;
 		}
+		// Popping in: taken with the other cascades', in rank, below.
+		if (s.plan.fresh(k)) {
+			fresh.push(k);
+			continue;
+		}
 		const part = s.plan.take(k, isWhole ? wholeBudget : budget);
 		if (isWhole) {
 			wholeBudget -= part.cost;
@@ -1909,12 +2010,49 @@ export function planLightGrid(
 			s.hidden[k] = false;
 		} else more = true;
 	}
+	if (fresh.length > 0) {
+		// Every popping cascade's bricks in one order, the view's first, so
+		// what is looked at fills first whichever cascade holds it.
+		const ranked: { k: number; i: number; cost: number; rank: number }[] = [];
+		for (const k of fresh) {
+			const left = s.plan.left(k);
+			if (!left) continue;
+			left.jobs.forEach((region, i) =>
+				ranked.push({
+					k,
+					i,
+					cost: region.count.reduce((m, c) => m * c, 1) * left.weight,
+					rank: pop?.rank ? pop.rank(k, region) : k * 1e7 + i,
+				}),
+			);
+		}
+		ranked.sort((a, b) => a.rank - b.rank);
+		let popBudget = GRID_POP_BUDGET;
+		const chosen = new Map<number, number[]>();
+		for (const piece of ranked) {
+			if (piece.cost > popBudget) continue;
+			popBudget -= piece.cost;
+			const list = chosen.get(piece.k) ?? [];
+			list.push(piece.i);
+			chosen.set(piece.k, list);
+			if (popBudget <= 0) break;
+		}
+		for (const k of fresh) {
+			const part = s.plan.takeAt(k, chosen.get(k) ?? []);
+			if (part.cells > 0) whole = true;
+			for (const region of part.jobs) jobs.push({ k, region, fresh: true });
+			if (part.done) s.origins[k] = part.done;
+			else more = true;
+		}
+	}
 	// What changed lights reach, in the cascades as they now stand.
 	for (const box of stale ? [] : dirty)
 		for (let k = 0; k < count; k++) {
 			const size = cell * 2 ** k;
 			// Hidden, or not yet filled, while it fills: filled again whole after.
-			if (s.hidden[k] || !s.origins[k]) {
+			// A popping cascade's cells filled now would be filled again by its
+			// bricks, their light eased in once more.
+			if (s.hidden[k] || !s.origins[k] || s.plan.fresh(k)) {
 				if (s.plan.whole(k)) s.refill[k] = true;
 				continue;
 			}
@@ -1930,7 +2068,62 @@ export function planLightGrid(
 			}
 			jobs.push({ k, region });
 		}
-	return { jobs, whole, more };
+	return { jobs, clears, whole, more };
+}
+
+/** planLightGrid's pop-in: see there. */
+export interface LightGridPop {
+	/** A brick of cascade `k`'s rank: lower filled first (lightGridRank). */
+	rank?: (k: number, region: LightGridRegion) => number;
+}
+
+/** What puts a brick behind every one that is not so: see lightGridRank. */
+const RANK_STEP = 1e7;
+
+/**
+ * The order a popping cascade's bricks fill in: those in or near the view
+ * first (`inView`, the brick grown by its own longest side, so one just off
+ * the screen's edge counts), each group nearest the eye first; and last
+ * those wholly inside the next finer cascade past where it eases into this
+ * one, which only show once its cells are filled and faded in.
+ */
+export function lightGridRank(
+	s: LightGridState,
+	eye: readonly number[],
+	cell: number,
+	inView?: (min: readonly number[], max: readonly number[]) => boolean,
+): (k: number, region: LightGridRegion) => number {
+	const n = LIGHT_GRID_CELLS;
+	return (k, region) => {
+		const size = cell * 2 ** k;
+		const min = region.min.map((c) => c * size);
+		const max = region.min.map((c, a) => (c + region.count[a]) * size);
+		let d2 = 0;
+		for (let a = 0; a < 3; a++) {
+			const gap = Math.max(min[a] - eye[a], eye[a] - max[a], 0);
+			d2 += gap * gap;
+		}
+		const dist = Math.sqrt(d2);
+		// The finer cascade eases into this one over two of its cells past the
+		// one it is read in from; a cell of this one more for the blend.
+		const finer = k > 0 ? s.origins[k - 1] : null;
+		const fine = size / 2;
+		const inset = fine * 3 + size;
+		const covered =
+			!!finer &&
+			[0, 1, 2].every(
+				(a) => min[a] >= finer[a] * fine + inset && max[a] <= (finer[a] + n) * fine - inset,
+			);
+		const grow = Math.max(...region.count) * size;
+		const seen =
+			!inView ||
+			dist === 0 ||
+			inView(
+				min.map((v) => v - grow),
+				max.map((v) => v + grow),
+			);
+		return (covered ? RANK_STEP * 2 : 0) + (seen ? 0 : RANK_STEP) + dist;
+	};
 }
 
 /**

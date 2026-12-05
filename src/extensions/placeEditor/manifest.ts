@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.32",
+	version: "0.113.33",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.33",
+			roswaal: "1.1.0-canary.257",
+			date: "2026-12-06",
+			text: "Off Build every shader, init builds none of fsRefl, fsImageRefl, fsCoarse and the three glow-source pipelines: passFor(kind, bits) builds each for the frame's FEATURES after the lit set, falling back to the generic, then the last built, then skipping the pass. reflHalve waits for its first use. Traced starts time the shader module alone. The controller's step is Redrawn; the view logs Pipelines ready once, when the frame's set is complete.",
+		},
 		{
 			version: "0.113.32",
 			roswaal: "1.1.0-canary.256",

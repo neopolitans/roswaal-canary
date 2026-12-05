@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.257",
+		date: "2026-12-06",
+		headline: "Tablets build their glow, reflection and lighting-cell shaders for the switches in use.",
+		changed: [
+			"With Build every shader off, the glow, reflection and lighting-cell shaders are built for the Rendering switches in use, after the first frame, instead of for every switch at start. WebGPU.",
+			"The start log says Redrawn for each redraw, and Pipelines ready once, when every shader the view draws with is built.",
+		],
+		fixed: ["In the DataModel view, Workspace's Camera and Terrain come first, as in Studio's Explorer."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.256",
 		date: "2026-12-06",
 		headline: "The start log can time each shader.",

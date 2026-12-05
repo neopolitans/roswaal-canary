@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.266",
+		date: "2026-12-06",
+		headline: "The test switches have a group of their own, at the top.",
+		changed: ["The Rendering panel's test switches are together in a Tests group at the top of Switches."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.265",
 		date: "2026-12-06",
 		headline: "A stats overlay to watch and record while flying.",

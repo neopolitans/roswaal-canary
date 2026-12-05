@@ -69,15 +69,21 @@ describe("the Rendering panel's switches", () => {
 			),
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
-			"sunThroughThin",
 			"sunSummaryTest",
 			"slowGlowTest",
 			"glowMarkerTest",
 			"sunLookupTest",
 			"skyLookupTest",
+			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",
 		]);
+		// The test switches are their own group, first.
+		expect(FEATURE_GROUPS[0].title).toBe("Tests");
+		expect(FEATURE_GROUPS[0].features.every((i) => i.label.endsWith("(test)"))).toBe(true);
+		expect(FEATURES.filter((i) => i.label.endsWith("(test)")).length).toBe(
+			FEATURE_GROUPS[0].features.length,
+		);
 		expect(FEATURES.some((i) => i.fix)).toBe(true);
 		expect(new Set(FEATURES.map((i) => i.key)).size).toBe(FEATURES.length);
 		for (let s = 1; s <= RENDER_STEPS.length; s++)

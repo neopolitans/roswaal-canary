@@ -36,6 +36,8 @@ import {
 	type Camera,
 	DEFAULT_RENDER,
 	type RenderMode,
+	SKY_COARSE_CELLS,
+	SKY_COARSE_SLICES,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { SceneEmitter } from "../src/extensions/placeEditor/core/effects.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
@@ -1533,7 +1535,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const settle = async (s: Started, features = s.features) => {
 			s.view.setRender({ ...DEFAULT_RENDER, features });
 			await s.view.pipelinesReady();
-			for (let i = 0; i < 24; i++) await passShot(s);
+			for (let i = 0; i < SKY_COARSE_CELLS[1] / SKY_COARSE_SLICES + 8; i++) await passShot(s);
 			return passPixels(s);
 		};
 		const lean = await glowingStart(false);
@@ -1933,6 +1935,133 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(rect()).toBeNull();
 		expect(pixelsUnlike(lit, area, 2)).toBe(0);
 		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
+
+	/**
+	 * Inside a hall 600 studs long and 150 tall, roofed, with windows, a
+	 * doorway and a skylight, seen down its length from 12 studs over the
+	 * floor at Ambient lighting's Grid and Sky light reach 512: no pixel takes
+	 * the sky's maps, a lookup each, within the reach. With the coarse cells
+	 * 1,024 studs across and 256 high, the far end (560 studs off) and the
+	 * roof (134 studs up) did, 17% of the frame, as an A12X's auditorium did
+	 * a third of its (5 Dec 2026). Each pixel's way is found from the Sky
+	 * light path view's tint, against the picture it is mixed with.
+	 */
+	it("reads the coarse cells, not the sky's maps, everywhere within Sky light reach indoors", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { SKY_PATH_TINTS } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		const parts: [number[], number[]][] = [
+			[
+				[3000, 2, 3000],
+				[0, -1, 0],
+			],
+		];
+		const add = (size: number[], at: number[]) => parts.push([size, at]);
+		// Inside x -300 to 300, z -100 to 100, 150 high; walls 4 thick, windows 40 to 110 up.
+		for (const z of [-102, 102]) {
+			add([608, 40, 4], [0, 20, z]);
+			add([608, 40, 4], [0, 130, z]);
+			for (let x = -304; x < 304; x += 120) add([80, 70, 4], [x + 40, 75, z]);
+		}
+		add([4, 150, 208], [-302, 75, 0]);
+		add([4, 150, 84], [302, 75, -62]);
+		add([4, 150, 84], [302, 75, 62]);
+		add([4, 90, 40], [302, 105, 0]);
+		add([284, 4, 208], [-162, 152, 0]);
+		add([284, 4, 208], [162, 152, 0]);
+		for (let x = -270; x <= 270; x += 60) add([4, 6, 200], [x, 146, 0]);
+		for (const z of [-85, 85]) add([600, 2, 30], [0, 60, z]);
+		const data = new Float32Array(parts.length * SCENE_STRIDE);
+		parts.forEach(([size, at], k) => {
+			const row = template.slice();
+			const words = new Uint32Array(row.buffer);
+			words[12] = (180 | (180 << 8) | (180 << 16) | (255 << 24)) >>> 0;
+			words[14] = plastic;
+			row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+			row.set(at, 9);
+			data.set(row, k * SCENE_STRIDE);
+		});
+		const empty = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		const hall = {
+			...scene,
+			kinds: { ...empty, block: { data, count: parts.length } },
+			translucent: empty,
+			lights: undefined,
+			effects: undefined,
+		};
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, hall);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setAmbientGrid(true);
+		view.setSkyReach(512);
+		view.setLighting(litFor(lighting, features));
+		view.setScene(hall);
+		const camera: Camera = { eye: [-262, 12, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
+		const inner = view as unknown as {
+			building: Set<string>;
+			coarseFill: unknown;
+			coarseAt: Float32Array;
+		};
+		const shot = async (mode: RenderMode) => {
+			view.setRender({ ...DEFAULT_RENDER, mode, features });
+			// Until the pipelines are built and the coarse cells filled, a frame's share at a time.
+			for (let i = 0; i < 600; i++) {
+				view.draw(camera);
+				await view.settled();
+				await new Promise((r) => setTimeout(r, inner.building.size > 0 ? 10 : 0));
+				if (i > 30 && inner.building.size === 0 && !inner.coarseFill && inner.coarseAt[3] > 0.5)
+					break;
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 4; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			const px = await pixels(drawn.device, drawn.texture);
+			return { px, bgra: drawn.texture.format.startsWith("bgra") };
+		};
+		const lit = await shot("lit");
+		const path = await shot("skyPath");
+		expect(view.gpuErrors()).toEqual([]);
+		// Each pixel the way whose tint, mixed with the picture as skyPathTint mixes it, is nearest.
+		const tints = [[0.5, 0.5, 0.5], ...SKY_PATH_TINTS.map(([t]) => t)];
+		const counts = tints.map(() => 0);
+		const channel = (c: number) => (lit.bgra ? 2 - c : c);
+		for (let p = 0; p < WIDTH * HEIGHT; p++) {
+			let best = 0;
+			let nearest = Infinity;
+			tints.forEach((t, k) => {
+				let d = 0;
+				for (let c = 0; c < 3; c++) {
+					const want = 0.4 * lit.px[p * 4 + channel(c)] + 0.6 * 255 * t[c];
+					d += (path.px[p * 4 + channel(c)] - want) ** 2;
+				}
+				if (d < nearest) {
+					nearest = d;
+					best = k;
+				}
+			});
+			counts[best]++;
+		}
+		const share = (k: number) => counts[k] / (WIDTH * HEIGHT);
+		// 1 open sky, 2 the lighting cells, 3 the coarse cells, 4 the maps.
+		expect(share(4)).toBeLessThan(0.002);
+		expect(share(3)).toBeGreaterThan(0.2);
+		expect(share(2)).toBeGreaterThan(0.3);
 		view.destroy();
 	}, 180_000);
 

@@ -5,20 +5,31 @@
 
 import { describe, expect, it } from "vitest";
 
+import {
+	boxIndex,
+	COARSE_PAD,
+	cellBlock,
+} from "../src/extensions/placeEditor/app/viewport/cellSpans.js";
 import { REALTIME_AMBIENT } from "../src/extensions/placeEditor/app/viewport/levels.js";
 import {
 	ambientGrid,
 	autoLightGrid,
 	coarseOrigin,
+	coarseReach,
+	coarseRestarts,
 	LIGHT_CELL,
 	LIGHT_GRID_CELLS,
 	LIGHT_GRID_SLACK,
 	lightGridCell,
 	lightGridMove,
 	lightGridSamples,
+	SKY_COARSE_BAND,
 	SKY_COARSE_CELLS,
 	SKY_COARSE_SIZE,
+	SKY_COARSE_SLICES,
 	SKY_COARSE_SNAP,
+	SKY_COARSE_SNAP_Y,
+	SKY_LIGHT_REACH_FADE,
 	SKY_LIGHT_REACH_TOUCH,
 	SOFT_LIGHT_CELL,
 	skyLightReach,
@@ -153,7 +164,7 @@ describe("the coarse cells (1.1.0-canary.130)", () => {
 	it("stand round the eye, their middle on the step's grid", () => {
 		expect(middle(coarseOrigin([0, 0, 0]))).toEqual([0, 0, 0]);
 		// Along y on its own, finer step (SKY_COARSE_SNAP_Y).
-		expect(middle(coarseOrigin([1079, 601, -625]))).toEqual([1024, 608, -640]);
+		expect(middle(coarseOrigin([1079, 601, -625]))).toEqual([1024, 576, -640]);
 		expect(coarseOrigin([1079, 601, -625]).every((v, a) => v % SKY_COARSE_SIZE[a] === 0)).toBe(
 			true,
 		);
@@ -163,5 +174,90 @@ describe("the coarse cells (1.1.0-canary.130)", () => {
 		const at = coarseOrigin([10, 10, 10]);
 		expect(coarseOrigin([SKY_COARSE_SNAP / 2 - 1, 10, -SKY_COARSE_SNAP / 2 + 1])).toEqual(at);
 		expect(coarseOrigin([SKY_COARSE_SNAP / 2 + 1, 10, 10])).not.toEqual(at);
+		expect(coarseOrigin([10, SKY_COARSE_SNAP_Y / 2 - 1, 10])).toEqual(at);
+		expect(coarseOrigin([10, SKY_COARSE_SNAP_Y / 2 + 1, 10])).not.toEqual(at);
+	});
+
+	/**
+	 * Every point a touch screen looks the sky up for (within Sky light reach
+	 * and its fade band) is read from the coarse cells alone, past their blend
+	 * band, wherever the eye is in its step: an A12X's auditorium took the
+	 * maps past the old box's edge, 450 studs ahead (5 Dec 2026).
+	 */
+	it("hold all of Sky light reach on a touch screen, past their blend band", () => {
+		const [across, up] = coarseReach();
+		expect(across).toBeGreaterThanOrEqual(SKY_LIGHT_REACH_TOUCH * SKY_LIGHT_REACH_FADE);
+		// That auditorium's ceiling, 128 to 160 studs over the camera, and its floor 100 under.
+		expect(up).toBeGreaterThanOrEqual(192);
+		// Any eye, any point within reach of it: inside the box, the band away from each side.
+		const span = SKY_COARSE_CELLS.map((n, a) => n * SKY_COARSE_SIZE[a]);
+		const far = SKY_LIGHT_REACH_TOUCH * SKY_LIGHT_REACH_FADE;
+		let seed = 7;
+		const random = () => {
+			seed = (seed * 16807) % 2147483647;
+			return seed / 2147483647;
+		};
+		for (let i = 0; i < 2000; i++) {
+			const eye = [random() * 4000 - 2000, random() * 2000 - 500, random() * 4000 - 2000];
+			const o = coarseOrigin(eye);
+			const turn = random() * Math.PI * 2;
+			const d = random() * far;
+			const h = (random() * 2 - 1) * up;
+			const p = [eye[0] + Math.cos(turn) * d, eye[1] + h, eye[2] + Math.sin(turn) * d];
+			for (let a = 0; a < 3; a++) {
+				expect(p[a] - o[a]).toBeGreaterThanOrEqual(SKY_COARSE_BAND[a] - 1e-9);
+				expect(o[a] + span[a] - p[a]).toBeGreaterThanOrEqual(SKY_COARSE_BAND[a] - 1e-9);
+			}
+		}
+	});
+
+	/** A refill a frame's share at a time costs no more a frame than the 128 x 64 x 128 box's four slices did. */
+	it("fill no more cells a frame than they did", () => {
+		expect(SKY_COARSE_CELLS[0] * SKY_COARSE_CELLS[2] * SKY_COARSE_SLICES).toBeLessThanOrEqual(
+			128 * 128 * 4 * 1.05,
+		);
+		// Two r8 textures and the mask: 13 MB.
+		expect(3 * SKY_COARSE_CELLS[0] * SKY_COARSE_CELLS[1] * SKY_COARSE_CELLS[2]).toBeLessThan(
+			14_000_000,
+		);
+	});
+
+	it("are marked a frame's slices at a time as the whole box marks them", () => {
+		const boxes = boxIndex(
+			new Float32Array([
+				// A floor, a slab over it, a tall wall and a beam across the top.
+				-600, -2, -600, 600, 0, 600, -100, 8.5, -100, 100, 10.5, 100, 300, 0, -400, 304, 240, 400,
+				-500, 200, -4, 500, 206, 4,
+			]),
+		);
+		const origin = coarseOrigin([13, 40, -77]);
+		const whole = cellBlock(boxes, origin, SKY_COARSE_CELLS, SKY_COARSE_SIZE, COARSE_PAD);
+		const [nx, ny, nz] = SKY_COARSE_CELLS;
+		for (let from = 0; from < ny; from += SKY_COARSE_SLICES) {
+			const to = Math.min(ny, from + SKY_COARSE_SLICES);
+			const part = cellBlock(
+				boxes,
+				[origin[0], origin[1] + from * SKY_COARSE_SIZE[1], origin[2]],
+				[nx, to - from, nz],
+				SKY_COARSE_SIZE,
+				COARSE_PAD,
+			);
+			expect(part.spans).toEqual(whole.spans.slice(from, to));
+			expect(part.mask).toEqual(whole.mask.subarray(from * nx * nz, to * nx * nz));
+		}
+		expect(whole.marked).toBeGreaterThan(0);
+	});
+
+	it("are filled again after one under way is finished, unless barely begun or the camera jumped", () => {
+		const from = coarseOrigin([0, 0, 0]);
+		const next = coarseOrigin([SKY_COARSE_SNAP, 0, 0]);
+		const jump = coarseOrigin([3 * SKY_COARSE_SNAP, 0, 0]);
+		const ny = SKY_COARSE_CELLS[1];
+		expect(coarseRestarts(from, next, 0)).toBe(true);
+		expect(coarseRestarts(from, next, ny / 4 - 1)).toBe(true);
+		expect(coarseRestarts(from, next, ny / 4)).toBe(false);
+		expect(coarseRestarts(from, next, ny - 2)).toBe(false);
+		expect(coarseRestarts(from, jump, ny / 2)).toBe(true);
+		expect(coarseRestarts(from, coarseOrigin([0, 3 * SKY_COARSE_SNAP_Y, 0]), ny / 2)).toBe(true);
 	});
 });

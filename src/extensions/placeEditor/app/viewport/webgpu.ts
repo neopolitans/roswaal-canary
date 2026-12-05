@@ -38,7 +38,6 @@ import {
 	anyBoxIn,
 	boxesOf,
 	CELL_PAD,
-	type CellSpan,
 	COARSE_PAD,
 	cellBlock,
 	innerSpans,
@@ -133,6 +132,7 @@ import {
 	COST_FULL,
 	cascadeBlock,
 	coarseOrigin,
+	coarseRestarts,
 	DEFAULT_RENDER,
 	type EffectSteps,
 	FOV,
@@ -204,6 +204,7 @@ import {
 	SKY_CELL,
 	SKY_CELLS,
 	SKY_COARSE_CELLS,
+	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SLICES,
 	SKY_COARSE_SNAP,
@@ -1637,8 +1638,9 @@ fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
 		let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
 		if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
 			seen = textureSampleLevel(skyCoarse, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
-			let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-			k = smoothstep(0.0, 0.03, edge);
+			// Eased to the maps over SKY_COARSE_BAND studs in from the sides, past the reach.
+			let e = min(uvw, vec3f(1.0) - uvw) * vec3f(${SKY_COARSE_EDGE});
+			k = smoothstep(0.0, 1.0, min(e.x, min(e.y, e.z)));
 		}
 	}
 	if (k >= 1.0) { skyPath = 3.0; return seen; }
@@ -10045,10 +10047,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The bytes a mask is written from, kept between writes. */
 	private maskBytes = new Uint8Array(0);
 
+	/** `dims` the marked block's, from slice (y) `first` of the mask on. */
 	private writeMask(
 		kind: "own" | "coarse",
 		mask: Uint8Array,
 		dims: readonly [number, number, number],
+		first = 0,
 	): void {
 		const to = this.masks[kind];
 		if (!to) return;
@@ -10058,7 +10062,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const bytes = this.maskBytes.subarray(0, mask.length);
 		for (let i = 0; i < mask.length; i++) bytes[i] = mask[i] ? 255 : 0;
 		this.device.queue.writeTexture(
-			{ texture: to.texture },
+			{ texture: to.texture, origin: [0, 0, first] },
 			bytes,
 			{ bytesPerRow: dims[0], rowsPerImage: dims[2] },
 			[dims[0], dims[2], dims[1]],
@@ -10102,16 +10106,33 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (!filling) {
 			if (!partsMoved && !moved && this.coarseAt[3] > 0.5) return false;
 			this.startCoarse(origin);
-		} else if (moved) this.startCoarse(origin);
+		} else if (moved) {
+			// The camera crossed a step: finished, then filled again where it is
+			// then, unless barely begun or the camera jumped (coarseRestarts).
+			if (coarseRestarts(filling.origin, origin, filling.next)) this.startCoarse(origin);
+			else filling.again = true;
+		}
 		const fill = this.coarseFill!;
 		// Into the cells not read, SKY_COARSE_SLICES slices a frame, a slice a pass.
 		const target = this.coarse[1 - this.coarseRead];
 		const view = target.createView({ dimension: "3d" });
 		const from = fill.next;
 		const to = Math.min(SKY_COARSE_CELLS[1], from + SKY_COARSE_SLICES);
-		const spans = fill.spans;
+		// Only the cells near a part (see cellSpans), marked a frame's slices at
+		// a time: the whole box at once took 13 ms of a desktop's frame.
+		const dims = [SKY_COARSE_CELLS[0], to - from, SKY_COARSE_CELLS[2]] as const;
+		const marked = this.scene
+			? cellBlock(
+					boxesOf(this.scene),
+					[fill.origin[0], fill.origin[1] + from * SKY_COARSE_SIZE[1], fill.origin[2]],
+					dims,
+					SKY_COARSE_SIZE,
+					COARSE_PAD,
+				)
+			: null;
+		if (marked) this.writeMask("coarse", marked.mask, dims, from);
 		for (let y = from; y < to; y++) {
-			const span = spans[y];
+			const span = marked?.spans[y - from];
 			if (!span) continue;
 			const pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp(null),
@@ -10146,28 +10167,22 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.rebind();
 		this.coarseFill = null;
 		if (fill.again) {
-			this.startCoarse(fill.origin);
+			this.startCoarse(coarseOrigin(camera.eye));
 			this.onRedraw?.();
 		}
 		return true;
 	}
 
-	/** A coarse refill under way: where, the next slice, its slices' spans, and whether the parts moved meanwhile. */
+	/** A coarse refill under way: where, the next slice, and whether the parts or the camera moved meanwhile. */
 	private coarseFill: {
 		origin: number[];
 		next: number;
-		spans: (CellSpan | null)[];
 		again: boolean;
 	} | null = null;
 
-	/** A coarse refill from its first slice: the cells worth filling marked, and where they are told to the fill. */
+	/** A coarse refill from its first slice, and where it is told to the fill. */
 	private startCoarse(origin: number[]): void {
-		// Only the cells near a part (see cellSpans).
-		const marked = this.scene
-			? cellBlock(boxesOf(this.scene), origin, SKY_COARSE_CELLS, SKY_COARSE_SIZE, COARSE_PAD)
-			: null;
-		if (marked) this.writeMask("coarse", marked.mask, SKY_COARSE_CELLS);
-		this.coarseFill = { origin, next: 0, spans: marked?.spans ?? [], again: false };
+		this.coarseFill = { origin, next: 0, again: false };
 		for (const b of [this.skyUniform, this.skyUniformNext])
 			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 48, new Float32Array([...origin, 1]));
 	}

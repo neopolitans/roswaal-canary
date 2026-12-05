@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.117.1",
+	version: "0.118.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.118.0",
+			roswaal: "1.1.0-canary.265",
+			date: "2026-12-06",
+			text: "Stats overlay (Inspect › Renderer, or Shift+F2): frame, config, the stamped GPU stages, the work redrawn this second, scene and assets, read four times a second from controller.statsSnapshot() without asking the renderer for more; a recorder samples it every 250 ms for up to 10 minutes with events, saved as JSON or CSV through the Profiler's saveFile.",
+		},
 		{
 			version: "0.117.1",
 			roswaal: "1.1.0-canary.264",

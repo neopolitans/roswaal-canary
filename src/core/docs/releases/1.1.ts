@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.265",
+		date: "2026-12-06",
+		headline: "A stats overlay to watch and record while flying.",
+		added: [
+			"Stats overlay, in the Rendering panel's Inspect tab or Shift+F2: frame times, quality, GPU stages, what is redrawn each second, and assets, over the view. Record keeps a sample every quarter second, saved as JSON or CSV.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.264",
 		date: "2026-12-06",
 		headline: "Neon and Glass in Atmosphere's haze as Studio draws them.",

@@ -77,14 +77,25 @@ describe("drawing a row's title", () => {
 		expect(titleParts("Workspace:FindPartOnRayWithIgnoreList")).toEqual({
 			head: "Workspace:",
 			tail: "FindPartOnRayWithIgnoreList",
-		});
-		expect(titleParts("CFrame.new(x, y, z, qX, qY, qZ, qW)")).toEqual({
-			head: "CFrame.",
-			tail: "new(x, y, z, qX, qY, qZ, qW)",
+			args: "",
+			owner: "first",
 		});
 		expect(titleParts("Get mantlet.Velocity")?.tail).toBe("Velocity");
 		expect(titleParts("Print")).toBeNull();
 		expect(titleParts("Cast to Vector3")).toBeNull();
+		expect(titleParts("Get target (handler)")).toBeNull();
+	});
+
+	it("cuts a parameter list first, keeping a short owner whole", () => {
+		expect(titleParts("CFrame.new(x, y, z, R00, R01, R02, R10, R11, R12, R20, R21, R22)")).toEqual({
+			head: "CFrame.",
+			tail: "new",
+			args: "(x, y, z, R00, R01, R02, R10, R11, R12, R20, R21, R22)",
+			owner: "whole",
+		});
+		expect(titleParts("Vector3int16.new(x, y, z)")?.owner).toBe("whole");
+		// A long owner may give way too, after the list.
+		expect(titleParts("NumberSequenceKeypoint.new(time, value, envelope)")?.owner).toBe("after");
 	});
 
 	it("tells FindPartOnRay's overloads apart by what is left when the owner is cut", () => {
@@ -106,6 +117,19 @@ describe("drawing a row's title", () => {
 		);
 		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
 		expect(css).toMatch(/\.menu \.item \.menu-name-head \{[^}]*flex: 0 1000 auto/);
+	});
+
+	it("renders a parameter list as its own part, the first to shrink", () => {
+		const html = renderToStaticMarkup(
+			createElement(RowName, { title: "CFrame.new(x, y, z, R00, R01, R02)" }),
+		);
+		expect(html).toBe(
+			'<span class="name menu-name-split"><span class="menu-name-head menu-name-head-whole">CFrame.</span><span class="menu-name-tail">new</span><span class="menu-name-args">(x, y, z, R00, R01, R02)</span></span>',
+		);
+		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
+		expect(css).toMatch(/\.menu \.item \.menu-name-args \{[^}]*flex: 0 100000 auto/);
+		expect(css).toMatch(/\.menu-name-head\.menu-name-head-whole \{[^}]*flex-shrink: 0/);
+		expect(css).toMatch(/\.menu-row-deprecated \.menu-name-args/);
 	});
 });
 

@@ -4348,10 +4348,31 @@ button.tb.doc-error-remove:focus-visible {
 	text-overflow: ellipsis;
 }
 
+/* Where a parameter list is what is long, the list gives way first, from
+   its end: ‘CFrame.new(x, y, z, R00, …’. A short owner before it is never
+   cut, since any shrink at all draws an ellipsis (it read ‘C… new(’); a
+   long one gives way after the list, with the member. */
+.menu .item .menu-name-args {
+	flex: 0 100000 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.menu .item .menu-name-head.menu-name-head-whole {
+	flex-shrink: 0;
+	min-width: auto;
+}
+
+.menu .item .menu-name-head.menu-name-head-after {
+	flex-shrink: 1;
+}
+
 /* Struck through as a whole title is, said on each part rather than left to
    how a browser carries a decoration into flex items. */
 .menu .item.menu-row-deprecated .menu-name-head,
-.menu .item.menu-row-deprecated .menu-name-tail {
+.menu .item.menu-row-deprecated .menu-name-tail,
+.menu .item.menu-row-deprecated .menu-name-args {
 	text-decoration: inherit;
 }
 

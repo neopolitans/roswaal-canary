@@ -115,16 +115,26 @@ export function rowTitle(item: {
 }
 
 /**
- * A row's title, in two parts where it has a `.` or `:` to cut at, so that
- * what gives way first is the owner before it: see `titleParts`.
+ * A row's title, in parts where it has a `.` or `:` to cut at, so that what
+ * gives way first is what is long: the owner before a long member's name, a
+ * parameter list before a short owner. See `titleParts`.
  */
 export function RowName({ title }: { title: string }) {
 	const parts = titleParts(title);
 	if (!parts) return <span className="name">{title}</span>;
 	return (
 		<span className="name menu-name-split">
-			<span className="menu-name-head">{parts.head}</span>
+			<span
+				className={cx(
+					"menu-name-head",
+					parts.owner === "whole" && "menu-name-head-whole",
+					parts.owner === "after" && "menu-name-head-after",
+				)}
+			>
+				{parts.head}
+			</span>
 			<span className="menu-name-tail">{parts.tail}</span>
+			{parts.args && <span className="menu-name-args">{parts.args}</span>}
 		</span>
 	);
 }

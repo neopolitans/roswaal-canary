@@ -2803,13 +2803,19 @@ export class WebGpuView implements ViewRenderer {
 	/** The place's shader, in half precision where asked and it compiles; else in full. */
 	private async shaderModule(): Promise<GPUShaderModule> {
 		const d = this.device;
+		// Traced, a text the browser has never seen, so nothing comes from its cache.
+		const text = this.traceShaders
+			? `${SHADER}
+// traced ${Date.now()}
+`
+			: SHADER;
 		if (this.halfOn) {
-			const module = d.createShaderModule({ code: HALF.on + SHADER });
+			const module = d.createShaderModule({ code: HALF.on + text });
 			const info = await module.getCompilationInfo();
 			if (!info.messages.some((m) => m.type === "error")) return module;
 			this.halfOn = false;
 		}
-		return d.createShaderModule({ code: HALF.off + SHADER });
+		return d.createShaderModule({ code: HALF.off + text });
 	}
 
 	/** The modes this renderer draws: see antialias.ts. */
@@ -3635,10 +3641,13 @@ export class WebGpuView implements ViewRenderer {
 				kinds.map((kind) => {
 					const desc = this.litDescs[kind]!;
 					const fragment = desc.fragment!;
-					return d.createRenderPipelineAsync({
+					const built = {
 						...desc,
 						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits } },
-					});
+					};
+					return this.traceShaders
+						? this.traced(`lit ${kind} (set ${bits})`, built)
+						: d.createRenderPipelineAsync(built);
 				}),
 			).then(
 				(pipes) => {
@@ -3751,6 +3760,10 @@ export class WebGpuView implements ViewRenderer {
 		const d = this.device;
 		const from = performance.now();
 		const name = desc.fragment?.entryPoint ?? desc.vertex.entryPoint ?? "?";
+		if (this.traceShaders) {
+			this.compiling.push(this.traced(`${desc.vertex.entryPoint}/${name}`, desc).then(set));
+			return;
+		}
 		this.compiling.push(
 			d
 				.createRenderPipelineAsync(desc)
@@ -3809,6 +3822,31 @@ export class WebGpuView implements ViewRenderer {
 		logStep("Slow pipeline", `${name}, ${Math.round(ms)} ms`);
 	}
 	private slowBuilds = 0;
+
+	/**
+	 * "Time each shader at the next start" (takeShaderTrace): the shader's text
+	 * made new to the browser (shaderModule), and every pipeline built alone,
+	 * after the last, each one's own time in the start log. Built side by side,
+	 * Safari answered a start's pipelines all at the same moment (13.3 s for
+	 * fsNothing as for fs), which said nothing of what each costs, or whether a
+	 * pipeline pays for the whole module or only the code it reaches: what
+	 * splitting the module turns on (6 Dec 2026). Set before init.
+	 */
+	traceShaders = false;
+	private traceChain: Promise<unknown> = Promise.resolve();
+
+	/** One pipeline built after the last, timed: see traceShaders. */
+	private traced(label: string, desc: GPURenderPipelineDescriptor): Promise<GPURenderPipeline> {
+		const d = this.device;
+		const run = this.traceChain.then(async () => {
+			const from = performance.now();
+			const p = await d.createRenderPipelineAsync(desc).catch(() => d.createRenderPipeline(desc));
+			logStep("Pipeline", `${label}, ${Math.round(performance.now() - from)} ms`);
+			return p;
+		});
+		this.traceChain = run.catch(() => undefined);
+		return run;
+	}
 
 	/** Waits for the pipelines asked for, telling `progress` the share compiled as each is. */
 	private async compiled(progress?: (shaders: number) => void): Promise<void> {

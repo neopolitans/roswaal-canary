@@ -138,7 +138,7 @@ import {
 } from "./renderFeatures.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
-import { beginStart, endStart, logStep, startOpen } from "./startLog.js";
+import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
 import { layersUsed, loadLayer } from "./textures.js";
 import {
 	type DragMode,
@@ -2179,6 +2179,7 @@ export class ViewportController {
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).
 			gpu.buildCatchAll = autoBuildWanted();
+			gpu.traceShaders = takeShaderTrace();
 			view = gpu;
 		}
 		logStep("Renderer starting", gl2 ? "WebGL2" : "WebGPU");

@@ -32,9 +32,40 @@ const KEY = "roswaal.startLog";
 /** The starts kept: this one and the two before it. */
 const KEEP = 3;
 /** Steps kept for one start: a counter updates its own step rather than adding more. */
-const MOST_STEPS = 60;
+const MOST_STEPS = 160;
 
 export const START_LOG_EVENT = "roswaal:start-log";
+
+const TRACE = "roswaal.shaderTrace";
+
+/** Whether the next start is to time each shader: see takeShaderTrace. */
+export function shaderTraceAsked(): boolean {
+	try {
+		return localStorage.getItem(TRACE) === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function askShaderTrace(on: boolean): void {
+	try {
+		if (on) localStorage.setItem(TRACE, "1");
+		else localStorage.removeItem(TRACE);
+	} catch {
+		// Not kept: nothing to time.
+	}
+}
+
+/**
+ * "Time each shader at the next start", taken by the start it is for: that
+ * start builds the place's shaders from scratch, one at a time, and writes
+ * each one's time here. Once, as it makes that start much slower.
+ */
+export function takeShaderTrace(): boolean {
+	const on = shaderTraceAsked();
+	if (on) askShaderTrace(false);
+	return on;
+}
 
 let current: StartRun | null = null;
 let began = 0;

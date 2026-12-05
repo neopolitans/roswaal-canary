@@ -1122,6 +1122,58 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * "Time each shader at the next start" (traceShaders): the start builds
+	 * its pipelines one after another and writes each one's time to the start
+	 * log, lit sets' pipelines by kind, and draws as an untimed start does.
+	 */
+	it("times each pipeline alone when a start is traced", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const log = await import("../src/extensions/placeEditor/app/viewport/startLog.js");
+		const kept = new Map<string, string>();
+		const had = (globalThis as { localStorage?: unknown }).localStorage;
+		Object.assign(globalThis, {
+			localStorage: {
+				getItem: (key: string) => kept.get(key) ?? null,
+				setItem: (key: string, value: string) => kept.set(key, value),
+				removeItem: (key: string) => kept.delete(key),
+			},
+		});
+		try {
+			log.askShaderTrace(true);
+			expect(log.takeShaderTrace()).toBe(true);
+			// Taken once: the start after is not timed.
+			expect(log.takeShaderTrace()).toBe(false);
+			log.beginStart("View starting");
+			const { scene, lighting } = m103();
+			const view = new WebGpuView("off");
+			view.traceShaders = true;
+			const { canvas } = standInCanvas();
+			await view.init(canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			const top = qualityLevel(TOP_LEVEL);
+			const features = onThisDevice(top.features);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			await view.pipelinesReady();
+			const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+			view.draw(camera);
+			await view.settled();
+			const timed = log.startRuns()[0].steps.filter((s) => s.step === "Pipeline");
+			expect(timed.length).toBeGreaterThan(15);
+			expect(timed.every((s) => /, \d+ ms$/.test(s.note ?? ""))).toBe(true);
+			expect(timed.some((s) => (s.note ?? "").startsWith("lit solid"))).toBe(true);
+			// One after another: each is written after the one before it finished.
+			const at = timed.map((s) => s.at);
+			expect(at).toEqual([...at].sort((a, b) => a - b));
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+		} finally {
+			Object.assign(globalThis, { localStorage: had });
+		}
+	}, 180_000);
+
+	/**
 	 * The Rendering panel's views build their own pipelines the first time
 	 * they are drawn, not at every start (deferPipeline, 4 Dec 2026): each
 	 * builds, and draws without an error.

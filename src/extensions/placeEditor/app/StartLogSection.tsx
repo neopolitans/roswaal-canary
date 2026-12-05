@@ -8,9 +8,11 @@ import { useEffect, useState } from "react";
 
 import { SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import {
+	askShaderTrace,
 	clearStartLog,
 	START_LOG_EVENT,
 	type StartRun,
+	shaderTraceAsked,
 	startRuns,
 	startText,
 	thisPageStart,
@@ -35,6 +37,7 @@ export function StartLogSection() {
 	const stopped = unfinishedBefore(runs, thisPageStart());
 	const [open, toggle] = useFold(true);
 	const [copied, setCopied] = useState<"" | "Copied" | "Copy failed">("");
+	const [trace, setTrace] = useState(shaderTraceAsked);
 	const latest = runs[0];
 	const copy = async () => {
 		try {
@@ -91,7 +94,25 @@ export function StartLogSection() {
 						>
 							Clear older
 						</button>
+						<button
+							type="button"
+							className={trace ? "tb primary" : "tb"}
+							aria-pressed={trace}
+							onClick={() => {
+								askShaderTrace(!trace);
+								setTrace(!trace);
+							}}
+						>
+							Time each shader at the next start
+						</button>
 					</div>
+					{trace && (
+						<p className="render-detail" role="status">
+							Reload the page. The next start builds every shader from scratch, one at a time, and
+							lists each one's time here. It is much slower than a normal start, and only that one
+							is timed.
+						</p>
+					)}
 				</>
 			)}
 		</div>

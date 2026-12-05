@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.31",
+	version: "0.113.32",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.32",
+			roswaal: "1.1.0-canary.256",
+			date: "2026-12-06",
+			text: "Time each shader at the next start (Inspect › Start log, one start, takeShaderTrace): the main module's text salted so the browser's cache misses, and init's pipelines and the lit sets built one after another (traced), each one's time in the start log, which keeps up to 160 steps.",
+		},
 		{
 			version: "0.113.31",
 			roswaal: "1.1.0-canary.254",

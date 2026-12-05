@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.256",
+		date: "2026-12-06",
+		headline: "The start log can time each shader.",
+		added: [
+			"Time each shader at the next start, in the Rendering panel's start log, builds every shader from scratch one at a time on the next start and lists each one's time. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.255",
 		date: "2026-12-06",
 		headline: "A wire running past a node is no longer cut short.",

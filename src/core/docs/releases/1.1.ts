@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.270",
+		date: "2026-12-07",
+		headline: "Smoother flying past the sky's near maps, and profiles always measure the finished picture.",
+		changed: [
+			"The sky's near maps are refilled over more, lighter frames, working only on the part that is read, so flying causes fewer slow frames. WebGPU.",
+		],
+		fixed: [
+			"A profile, benchmark, A/B or soak taken with a view such as a heatmap up measures the finished picture, and the view comes back after.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.269",
 		date: "2026-12-07",
 		headline: "Tall and wide rooms find their sky light in one lookup.",

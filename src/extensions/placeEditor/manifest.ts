@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.120.1",
+	version: "0.120.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.120.2",
+			roswaal: "1.1.0-canary.270",
+			date: "2026-12-07",
+			text: "Near maps are opened only over the +/-192 cube's footprint in each (nearReadRect, NEAR_READ_GROW 10 texels, nearOpenGrow 16), the layer cleared to 1 outside; a refill opens a map over two steps (nearFill.half, far then near passes, guarded by openHalf), 18 steps a refill. Measurements draw Final output whatever view is chosen (withSavings while profiling).",
+		},
 		{
 			version: "0.120.1",
 			roswaal: "1.1.0-canary.269",

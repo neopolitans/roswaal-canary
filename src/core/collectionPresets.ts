@@ -1,6 +1,6 @@
 /**
- * Collection Callback, ready-made: **On Added**, **On Touched**, **On
- * PropertyChanged.Color**. Each is the one node with its callback already chosen and its
+ * Collection Callback, ready-made: **On Added**, **On Touched**, **On Color
+ * Changed**. Each is the one node with its callback already chosen and its
  * parameters typed, which is what the palette offers in place of a blank
  * node and a trip to the Inspector.
  *
@@ -15,7 +15,6 @@ import {
 	type CallbackRule,
 	COLLECTION_CALLBACKS,
 	callbackParams,
-	callbackRule,
 	callbackTitle,
 	onTitle,
 } from "./collections.js";
@@ -153,9 +152,10 @@ export function callbackPresets(analysis?: QueryAnalysis): CallbackPreset[] {
 	);
 	const attribute: CallbackPreset = {
 		key: "attribute",
-		// The dot and ellipsis are the name still to give, and what tell it from
-		// the `AttributeChanged` event's own row.
-		title: `${onTitle(callbackRule("attribute").luau)}…`,
+		// No attribute yet: it is named in the Inspector once placed. Spaced, as
+		// a property's change is, which tells it from the `AttributeChanged`
+		// event's own row.
+		title: "On Attribute Changed",
 		summary: "Runs when an attribute of a member changes. Name the attribute in the Inspector.",
 		config: { callback: "attribute", params: callbackParams("attribute", className) },
 	};

@@ -167,7 +167,7 @@ export function servicesPage({ registry }: PageContext): DocPage {
 				text:
 					"**Drag a wire off the Collection and drop it on empty canvas.** The menu opens on " +
 					"a callback for everything the query matches, each a Collection Callback already " +
-					"set: `On Touched` and `On PropertyChanged.Color` for a collection of parts, beside " +
+					"set: `On Touched` and `On Color Changed` for a collection of parts, beside " +
 					"`On Added`, `On Removed` and the RunService steps. Type a property's name to find " +
 					"the ones not listed. A query of several classes, `Model.Enemy, Part`, lists what " +
 					"both have first and marks the rest with the class that has it. The node picker " +

@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.251",
+		date: "2026-12-05",
+		headline: "Build every shader is a switch like Settings' others.",
+		changed: ["Build every shader, in Settings, is a switch like the other on/off settings."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.250",
 		date: "2026-12-05",
 		headline: "Tablets start with only the shaders they draw with.",

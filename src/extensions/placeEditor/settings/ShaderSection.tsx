@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 
-import { Group, Row } from "../../../app/settingsParts.jsx";
+import { Group, Row, Toggle } from "../../../app/settingsParts.jsx";
 import {
 	askBuildShaders,
 	autoBuildWanted,
@@ -74,17 +74,14 @@ export function ShaderSection() {
 				label="Build every shader"
 				help="Builds the shaders for every switch at start, and every quality level's after an update, so changing either waits for none. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer."
 			>
-				<button
-					type="button"
-					className={auto ? "tb primary" : "tb"}
-					aria-pressed={auto}
-					onClick={() => {
-						setAutoBuild(!auto);
-						setAuto(!auto);
+				<Toggle
+					on={auto}
+					onChange={(on) => {
+						setAutoBuild(on);
+						setAuto(on);
 					}}
-				>
-					{auto ? "On" : "Off"}
-				</button>
+					label={auto ? "Built ahead" : "When first needed"}
+				/>
 			</Row>
 		</Group>
 	);

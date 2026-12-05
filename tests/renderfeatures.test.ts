@@ -75,7 +75,6 @@ describe("the Rendering panel's switches", () => {
 			"slowGlowTest",
 			"glowMarkerTest",
 			"sunLookupTest",
-			"farSkyOneTest",
 			"skyLookupTest",
 			"skyThroughWalls",
 			"occlusionCulling",
@@ -162,7 +161,7 @@ describe("the Rendering panel's switches", () => {
 			simpleSun: true,
 			sunSummary: false,
 			sunSixteen: false,
-			farSkyOne: false,
+			farSkyOne: true,
 			frustum: true,
 			occlusion: false,
 		});

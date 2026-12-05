@@ -1397,11 +1397,11 @@ export function ambientGrid(
 }
 
 /**
- * Sky light reach's Automatic on a touch screen, in studs: the lighting
- * cells' and near maps' half width across (SKY_CELLS, SKY_NEAR), so the
- * rooms round the camera keep their shade.
+ * Sky light reach's Automatic on a touch screen, in studs: Studio's own
+ * reach, about 512 by the author's comparison. Shorter compromised the
+ * shading a builder relies on (a hallway seen down its length, 6 Dec 2026).
  */
-export const SKY_LIGHT_REACH_TOUCH = 192;
+export const SKY_LIGHT_REACH_TOUCH = 512;
 /** Past the reach, the sky's shade eases to none over this much more: a band, not a ring. */
 export const SKY_LIGHT_REACH_FADE = 1.25;
 

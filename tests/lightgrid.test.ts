@@ -16,8 +16,6 @@ import {
 	lightGridCell,
 	lightGridMove,
 	lightGridSamples,
-	SKY_CELL,
-	SKY_CELLS,
 	SKY_COARSE_CELLS,
 	SKY_COARSE_SIZE,
 	SKY_COARSE_SNAP,
@@ -118,8 +116,8 @@ describe("Ambient lighting (1.1.0-canary.129)", () => {
 });
 
 describe("Sky light reach", () => {
-	it("is the cells' half width on a touch screen and unlimited (0) elsewhere, unless set", () => {
-		expect(SKY_LIGHT_REACH_TOUCH).toBe((SKY_CELLS[0] * SKY_CELL) / 2);
+	it("is Studio's 512 studs on a touch screen and unlimited (0) elsewhere, unless set", () => {
+		expect(SKY_LIGHT_REACH_TOUCH).toBe(512);
 		expect(skyLightReach(undefined)).toBe(0);
 		expect(skyLightReach("auto")).toBe(0);
 		expect(skyLightReach("auto", true)).toBe(SKY_LIGHT_REACH_TOUCH);

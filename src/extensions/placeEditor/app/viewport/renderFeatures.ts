@@ -251,12 +251,10 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 			),
 			f(
 				"farSkyOneTest",
-				"Far sky light in one lookup (test)",
+				"Far sky light in one lookup",
 				0,
-				"A measurement, for an A/B: past the lighting cells, each pixel looks the sky's shadow up once, straight up, rather than in four to eight directions. Off at every level. WebGPU.",
+				"Past the lighting cells, each pixel looks the sky's shadow up once, straight up, rather than in four to eight directions: as Studio, which draws far shade without detail, and cheaper. WebGPU.",
 				"skyShadows",
-				false,
-				true,
 			),
 			f(
 				"skyLookupTest",

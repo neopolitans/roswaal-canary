@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.261",
+		date: "2026-12-06",
+		headline: "Sky light reaches as far as Studio's, and far sky light is one lookup.",
+		changed: [
+			"Sky light reach's Automatic is 512 studs on a touch screen, as far as Studio's.",
+			"Far sky light in one lookup is on at every level: far shade without detail, as Studio draws it, and cheaper. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.260",
 		date: "2026-12-06",
 		headline: "A first start after an update builds its shaders before loading the place's assets.",

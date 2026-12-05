@@ -795,6 +795,11 @@ export const api = {
 	/** What a graph or folder writes in the place, for the Rename dialog: `{}` for nothing. */
 	placeRenameTarget: (path: string) =>
 		request<Partial<RenameTarget>>(`/api/place/rename-target?path=${encodeURIComponent(path)}`),
+	/** The scripts in the place that deleting `path` would leave there, by path. See GET /place/linked-under. */
+	placeLinkedUnder: (path: string) =>
+		request<{ file?: string; scripts: string[][] }>(
+			`/api/place/linked-under?path=${encodeURIComponent(path)}`,
+		),
 
 	readSource: (path: string) =>
 		request<{ text: string }>(`/api/source?path=${encodeURIComponent(path)}`),

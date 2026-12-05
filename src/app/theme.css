@@ -8545,6 +8545,13 @@ button.pathchip:hover {
 	line-height: 1.45;
 }
 
+/* Save and Undo, under the line saying what a removal did. */
+.export-menu-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
 .export-menu-problem {
 	font-size: var(--text-md);
 	color: var(--warning);

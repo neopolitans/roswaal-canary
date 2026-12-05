@@ -100,7 +100,19 @@ export type DialogRequest =
 			points?: string[];
 			fields: FormField[];
 			confirmLabel?: string;
+			/** Red, as a delete's confirm is: the answer takes something away. */
+			danger?: boolean;
 			icon?: IconName;
+			/**
+			 * What follows the answers as they are switched: the line under the
+			 * title, the confirm's label, and whether there is anything to confirm.
+			 * Each left out stays as the request has it.
+			 */
+			live?: (answers: FormAnswers) => {
+				subtitle?: string;
+				confirmLabel?: string;
+				ready?: boolean;
+			};
 	  };
 
 export type FormField = (
@@ -160,6 +172,19 @@ function itemIcon(path: string): IconName {
 	return "folder";
 }
 
+/** Sentences under a message: bullets when there are several, and one alone as a line, since a list of one is not a list. */
+function Points({ points }: { points?: readonly string[] }) {
+	if (!points || points.length === 0) return null;
+	if (points.length === 1) return <p className="dialog-point">{points[0]}</p>;
+	return (
+		<ul className="dialog-points">
+			{points.map((point) => (
+				<li key={point}>{point}</li>
+			))}
+		</ul>
+	);
+}
+
 export type FormAnswers = Record<string, string | boolean>;
 
 /** A prompt resolves to its text or null; a confirm to true or false. */
@@ -183,7 +208,9 @@ function toneOf(request: DialogRequest): { tone: string; icon: IconName } {
 		case "prompt":
 			return { tone: "accent", icon: request.icon ?? "rename" };
 		case "form":
-			return { tone: "accent", icon: request.icon ?? "document" };
+			return request.danger
+				? { tone: "danger", icon: request.icon ?? "remove" }
+				: { tone: "accent", icon: request.icon ?? "document" };
 		case "confirm":
 			return request.danger
 				? { tone: "danger", icon: request.icon ?? "remove" }
@@ -225,6 +252,15 @@ export function Dialog({ request, resolve }: PendingDialog) {
 		const given = answers[field.when.id];
 		return Array.isArray(wanted) ? wanted.includes(String(given)) : given === wanted;
 	};
+	/** The form's answers as they would go: a check not on offer answers false, whatever it was left at. */
+	const given = (): FormAnswers => {
+		const out: FormAnswers = {};
+		if (request.kind === "form")
+			for (const field of request.fields)
+				out[field.id] = offered(field) ? answers[field.id] : false;
+		return out;
+	};
+	const live = request.kind === "form" ? request.live?.(given()) : undefined;
 	const input = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
@@ -248,11 +284,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 			const primary = request.choices.find((c) => c.primary);
 			if (primary) resolve(primary.value);
 		} else if (request.kind === "form") {
-			// A check that is not on offer answers false, whatever it was left at.
-			const out: FormAnswers = {};
-			for (const field of request.fields)
-				out[field.id] = offered(field) ? answers[field.id] : false;
-			resolve(JSON.stringify(out));
+			if (live?.ready !== false) resolve(JSON.stringify(given()));
 		} else resolve(true);
 	}
 
@@ -285,7 +317,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 				<ModalHead
 					icon={icon}
 					title={request.title}
-					sub={request.subtitle}
+					sub={live?.subtitle ?? request.subtitle}
 					closeLabel={request.kind === "notice" ? "Close" : "Cancel"}
 					onClose={request.kind === "notice" ? accept : cancel}
 				/>
@@ -329,13 +361,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 					) : request.kind === "form" ? (
 						<>
 							{request.message && <p>{request.message}</p>}
-							{request.points && request.points.length > 0 && (
-								<ul className="dialog-points">
-									{request.points.map((point) => (
-										<li key={point}>{point}</li>
-									))}
-								</ul>
-							)}
+							<Points points={request.points} />
 							<div className="settings-box dialog-fields">
 								{request.fields.map((field) => {
 									const help = field.help ?? "";
@@ -518,13 +544,7 @@ export function Dialog({ request, resolve }: PendingDialog) {
 							)}
 						</pre>
 					)}
-					{request.kind === "confirm" && request.points && request.points.length > 0 && (
-						<ul className="dialog-points">
-							{request.points.map((point) => (
-								<li key={point}>{point}</li>
-							))}
-						</ul>
-					)}
+					{request.kind === "confirm" && <Points points={request.points} />}
 					{items && items.length > 0 && (
 						<ul className="dialog-list">
 							{items.map((item) => {
@@ -571,13 +591,21 @@ export function Dialog({ request, resolve }: PendingDialog) {
 						))}
 					{request.kind !== "choice" && (
 						<button
-							className={cx("tb primary", request.kind === "confirm" && request.danger && "danger")}
+							className={cx(
+								"tb primary",
+								(request.kind === "confirm" || request.kind === "form") &&
+									request.danger &&
+									"danger",
+							)}
 							autoFocus={request.kind !== "prompt"}
+							disabled={live?.ready === false}
 							onClick={accept}
 						>
 							{request.kind === "notice"
 								? "OK"
-								: (request.confirmLabel ?? (request.kind === "prompt" ? "Create" : "Confirm"))}
+								: (live?.confirmLabel ??
+									request.confirmLabel ??
+									(request.kind === "prompt" ? "Create" : "Confirm"))}
 						</button>
 					)}
 				</div>

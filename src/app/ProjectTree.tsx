@@ -22,6 +22,7 @@ import { requestMapPick } from "./MapEditor.jsx";
 import { Menu } from "./Menu.jsx";
 import { AddButton, depthStyle, SectionHead } from "./PanelParts.jsx";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
+import { usePlaceSave } from "./placeSave.js";
 import { realmClass, realmOfLuau, ScriptIcon } from "./ScriptIcon.jsx";
 import { SHOW_ENTRY } from "./showEntry.js";
 import { useDocuments } from "./store.js";
@@ -574,6 +575,8 @@ export const ProjectTree = memo(function ProjectTree({
 	// Graphs and maps with edits not saved yet: the dot their tabs carry.
 	const open = useDocuments();
 	const unsaved = useMemo(() => new Set(open.filter((d) => d.dirty).map((d) => d.path)), [open]);
+	// And the place in use, whose edits wait for a save wherever they were made.
+	const placeUnsaved = usePlaceSave().unsaved;
 
 	/** What a menu entry does, by the action `treeMenus.ts` names it with. */
 	const runTreeAction = (action: TreeAction, entry: TreeEntry) => {
@@ -1002,6 +1005,9 @@ export const ProjectTree = memo(function ProjectTree({
 						<span className="label">{shownName(entry)}</span>
 						{(unsaved.has(entry.path) || (entry.script && unsaved.has(entry.script))) && (
 							<span className="tree-dirty" title="Edits not saved yet" />
+						)}
+						{entry.kind === "place" && entry.inUse && placeUnsaved && (
+							<span className="tree-dirty" title="Changes not saved yet" />
 						)}
 						{entry.mapFacts && (
 							<MapRowFacts

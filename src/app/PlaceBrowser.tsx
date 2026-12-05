@@ -51,8 +51,10 @@ import {
 	setHistory,
 	taken,
 	undoKey,
+	undoSteps,
 } from "./placeHistory.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
+import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
 	clickRow,
@@ -149,6 +151,22 @@ export function rememberRemoval(steps: readonly (PlaceStep | null)[], stamp: str
 	writtenStamps.add(stamp);
 	treeChanges.add(stamp);
 	setHistory(historyKey(), recordedEach(historyOf(historyKey()), steps, stamp));
+}
+
+/**
+ * The Export menu's Undo: puts back what a removal there took, as Ctrl+Z here
+ * would one at a time, and the tree follows each version as it does an undo
+ * of its own. Stops at a change made since; see `undoSteps`.
+ */
+export function undoRemoval(
+	steps: readonly (PlaceStep | null)[],
+): Promise<{ undone: number; stamp: string | null }> {
+	return undoSteps(historyKey(), steps, async (stamp, change) => {
+		const answer = await api.placeChange(stamp, change);
+		writtenStamps.add(answer.stamp);
+		treeChanges.add(answer.stamp);
+		return answer;
+	});
 }
 
 /**
@@ -299,6 +317,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const { onSelect, onOpenPlace, placeOpen } = props;
 	// The DataModel row's own fold: the services under it.
 	const [placeShut, setPlaceShut] = useState(false);
+	// Edits not saved: the place's row says so, as its tab does, wherever they were made.
+	const { unsaved } = usePlaceSave();
 	useEffect(() => onSelect?.(selection.items), [selection.items, onSelect]);
 	const treeRef = useRef<HTMLDivElement>(null);
 	// The version of the file on screen: a new one renumbers everything.
@@ -852,6 +872,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								</span>
 								<Icon name="build" size={15} className="kind tree-folder-place" />
 								<span className="label">{file.split("/").pop()}</span>
+								{unsaved && <span className="tree-dirty" title="Changes not saved yet" />}
 								<span className="place-class">DataModel</span>
 							</div>
 						);

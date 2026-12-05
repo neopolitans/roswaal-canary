@@ -24,6 +24,7 @@ import {
 	type WallyOutcome,
 } from "./api.js";
 import type { FormAnswers, FormField } from "./Dialog.jsx";
+import { staysInPlace } from "./exportRemove.js";
 import { chooseFolder } from "./folderDialog.js";
 import {
 	canMakeProject,
@@ -1470,6 +1471,27 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const label = paths.length === 1 ? "this" : `these ${paths.length}`;
 			// A script with children takes them with it: say which.
 			const children = paths.flatMap((p) => childScriptsOf(projectTreeRef.current, p));
+			// Scripts in the place linked to what goes: the place keeps them, and says so.
+			const linked = await Promise.all(
+				paths.map((p) => api.placeLinkedUnder(p).catch(() => ({ file: undefined, scripts: [] }))),
+			);
+			const placeFile = linked
+				.find((l) => l.file)
+				?.file?.split("/")
+				.pop();
+			const scripts = [
+				...new Map(linked.flatMap((l) => l.scripts).map((at) => [at.join("."), at])).values(),
+			];
+			const stays = placeFile ? staysInPlace(placeFile, scripts) : undefined;
+			const points = [
+				...(children.length > 0
+					? [
+							`Its children go too: ${children.join(", ")}.`,
+							"The Luau Roswaal wrote for them is deleted with them.",
+						]
+					: []),
+				...(stays ? [stays] : []),
+			];
 			const ok = await ask({
 				kind: "confirm",
 				title:
@@ -1479,14 +1501,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				subtitle: "Roswaal cannot undo this.",
 				message: "",
 				items: paths,
-				...(children.length > 0
-					? {
-							points: [
-								`Its children go too: ${children.join(", ")}.`,
-								"The Luau Roswaal wrote for them is deleted with them.",
-							],
-						}
-					: {}),
+				...(points.length > 0 ? { points } : {}),
 				confirmLabel: "Delete",
 				danger: true,
 			});

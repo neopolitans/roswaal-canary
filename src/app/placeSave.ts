@@ -41,8 +41,9 @@ export function subscribePlaceSave(listener: () => void): () => void {
 	return () => listeners.delete(listener);
 }
 
+/** Read in a render to markup too (the docs' drawings of the panels), which needs the server's snapshot. */
 export function usePlaceSave(): PlaceSaveState {
-	return useSyncExternalStore(subscribePlaceSave, placeSaveState);
+	return useSyncExternalStore(subscribePlaceSave, placeSaveState, placeSaveState);
 }
 
 /** Save, from a key: Ctrl or Cmd with S, nothing else held. */

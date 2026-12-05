@@ -101,7 +101,7 @@ import {
 } from "./renderFeatures.js";
 import { OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
-import { logStep } from "./startLog.js";
+import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -703,6 +703,22 @@ const IMAGE_DEPTH_BIAS = { depthBias: 256, depthBiasSlopeScale: 2 };
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
+/**
+ * The other passes whose shaders read the switches (FEATURES, through the
+ * lighting and glow functions they share with the lit shader): the reflection
+ * cube's parts and images, the coarse cells' fill, and the glow's source.
+ * Built for one set of switches each: see WebGpuView.passFor.
+ */
+type PassKind = "refl" | "reflImage" | "coarse" | "glowSolid" | "glowOnDepth" | "glowSeen";
+/** A pass's pipeline for one set of switches, as kept: see WebGpuView.passBuilt. */
+const passKey = (kind: PassKind, bits: number) => `${kind} ${bits}`;
+/** The glow source's pipelines a frame draws with: see WebGpuView.glowPipesFor. */
+interface GlowPipes {
+	solid: GPURenderPipeline;
+	seen: GPURenderPipeline;
+	onDepth: GPURenderPipeline | null;
+	exact: boolean;
+}
 /** Where the material table starts in the frame's uniforms, in bytes: after `U`'s two matrices and fifteen vec4s. */
 const UNIFORM_MATERIALS = 368;
 /**
@@ -2809,13 +2825,30 @@ export class WebGpuView implements ViewRenderer {
 // traced ${Date.now()}
 `
 			: SHADER;
+		const from = performance.now();
 		if (this.halfOn) {
 			const module = d.createShaderModule({ code: HALF.on + text });
 			const info = await module.getCompilationInfo();
-			if (!info.messages.some((m) => m.type === "error")) return module;
+			if (!info.messages.some((m) => m.type === "error")) return this.moduleTimed(module, from);
 			this.halfOn = false;
 		}
-		return d.createShaderModule({ code: HALF.off + text });
+		return this.moduleTimed(d.createShaderModule({ code: HALF.off + text }), from);
+	}
+
+	/**
+	 * Traced (traceShaders), the module's own time in the start log, apart from
+	 * the pipelines': the A15's traced start gave its first pipeline, the
+	 * reflection cube's four-line halving shader, 4151 ms (6 Dec 2026), most
+	 * likely the module's checking paid by whichever pipeline came first.
+	 */
+	private async moduleTimed(module: GPUShaderModule, from: number): Promise<GPUShaderModule> {
+		if (!this.traceShaders) return module;
+		await module.getCompilationInfo();
+		logStep(
+			"Shader module",
+			`${this.halfOn ? "f16" : "f32"}, ${Math.round(performance.now() - from)} ms`,
+		);
+		return module;
 	}
 
 	/** The modes this renderer draws: see antialias.ts. */
@@ -3032,8 +3065,6 @@ export class WebGpuView implements ViewRenderer {
 		};
 		return near(this.glowAt.neon) || (this.render.features.lavaHalo && near(this.glowAt.lava));
 	}
-	private glowSolid!: GPURenderPipeline;
-	private glowSeen!: GPURenderPipeline;
 	private imageVeil!: GPURenderPipeline;
 	private down!: GPURenderPipeline;
 	private blur!: GPURenderPipeline;
@@ -3566,6 +3597,17 @@ export class WebGpuView implements ViewRenderer {
 			this.darkFor(bits);
 			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
 		}
+		// The passes built for the switches too (passFor), those the switches
+		// and the place draw, and the cube's halving where it waits for its
+		// first use: what is timed is drawn with them, not with what stands in.
+		for (const kind of this.passesWanted()) {
+			this.passFor(kind, bits);
+			waits.push(this.passPending.get(passKey(kind, bits)) ?? Promise.resolve());
+		}
+		if (featureOn(this.render.features, "sceneReflections")) {
+			this.wantPipelines("reflHalve");
+			waits.push(this.deferred.get("reflHalve")?.done ?? Promise.resolve());
+		}
 		return Promise.all(waits).then(() => undefined);
 	}
 
@@ -3658,6 +3700,11 @@ export class WebGpuView implements ViewRenderer {
 					>;
 					this.litBuilt.set(bits, set);
 					this.litLast = set;
+					// The passes for the same switches next, after the set the
+					// first frame waits for rather than beside it.
+					if (bits === this.litBits())
+						for (const kind of this.passesWanted()) this.passFor(kind, bits);
+					this.noteReady();
 					this.onRedraw?.();
 				},
 				// Not built: the pipelines for every switch go on drawing, and it
@@ -3679,7 +3726,10 @@ export class WebGpuView implements ViewRenderer {
 	 * "Build every shader" (autoBuildWanted): on, by default, with a mouse.
 	 * Off, as on a touch screen, a start builds only the set for its own
 	 * switches: on an A15 iPad the catch-all set was half a cold start's
-	 * 27 s, built only to be replaced (start log, 4 Dec 2026). Set before init.
+	 * 27 s, built only to be replaced (start log, 4 Dec 2026). The same for the
+	 * other passes that read the switches (passPipeline): the reflection cube,
+	 * the coarse cells and the glow's source, 7.4 s of the A15's 11.7 s traced
+	 * start (6 Dec 2026). Set before init.
 	 */
 	buildCatchAll = true;
 
@@ -3728,24 +3778,163 @@ export class WebGpuView implements ViewRenderer {
 		sets: readonly RenderFeatures[],
 		progress?: (done: number, of: number) => void,
 	): Promise<number> {
-		const bits = [...new Set(sets.map((f) => this.litBits(f)))];
+		// Each set's bits, with the passes those switches draw (passesWanted).
+		const wanted = new Map<number, PassKind[]>();
+		for (const f of sets) {
+			const b = this.litBits(f);
+			if (!wanted.has(b)) wanted.set(b, this.passesWanted(f));
+		}
 		this.makeUpscale();
 		const upscale = this.compiling.splice(0);
-		const of = bits.length + upscale.length;
+		const of = wanted.size + upscale.length;
 		let done = 0;
+		let passes = 0;
 		progress?.(0, of);
 		const step = () => progress?.(++done, of);
 		// One set at a time, a moment between: asked for all at once, a dozen
 		// sets of the lit pipelines at a time compiled in Safari's GPU process
 		// together, and an A15 iPad froze a few seconds after the place came up
 		// whenever the shaders had changed (4 Dec 2026).
-		for (const b of bits) {
+		for (const [b, kinds] of wanted) {
 			this.litFor(b);
-			await (this.litPending.get(b) ?? Promise.resolve()).then(step, step);
+			for (const kind of kinds) this.passFor(kind, b);
+			passes += kinds.length;
+			await Promise.all([
+				this.litPending.get(b),
+				...kinds.map((kind) => this.passPending.get(passKey(kind, b))),
+			]).then(step, step);
 			await new Promise((wait) => setTimeout(wait, WARM_PAUSE_MS));
 		}
 		await Promise.all(upscale.map((job) => job.then(step, step)));
-		return bits.length * Object.keys(this.litDescs).length + Object.keys(this.upPipes).length;
+		return (
+			wanted.size * Object.keys(this.litDescs).length + passes + Object.keys(this.upPipes).length
+		);
+	}
+
+	/**
+	 * The other passes' pipelines as described (passPipeline): the reflection
+	 * cube's, the coarse cells' fill and the glow's source, whose shaders read
+	 * FEATURES through the lighting and glow functions. On the A15's traced
+	 * start (6 Dec 2026) the six built for every switch took 1.1 to 1.7 s each,
+	 * where the lit set built for its switches took 3 to 23 ms a pipeline: with
+	 * FEATURES a constant, Safari leaves out the code for what is off. So they
+	 * are built for the switches too, and those for every switch only with
+	 * buildCatchAll, to draw while the switches' own compile.
+	 */
+	private passDescs: Partial<Record<PassKind, GPURenderPipelineDescriptor>> = {};
+	/** Those built for every switch at init (buildCatchAll). */
+	private passGeneric: Partial<Record<PassKind, GPURenderPipeline>> = {};
+	/** Those built for one set of switches, by passKey; null while compiling. */
+	private passBuilt = new Map<string, GPURenderPipeline | null>();
+	/** Each asked for, done when built or failed: see pipelinesReady. */
+	private passPending = new Map<string, Promise<void>>();
+	/** The one last built for some switches, by kind: drawn while another set's compiles. */
+	private passLast: Partial<Record<PassKind, GPURenderPipeline>> = {};
+	/** The switches' bits of the frame being drawn: the passes ask for their pipelines with these. */
+	private frameBits = 0;
+	/** Whether "Pipelines ready" is in the start log: see noteReady. */
+	private readyLogged = false;
+
+	/** One of the passes' pipelines (see passDescs): described always, built at init only with buildCatchAll. */
+	private passPipeline(kind: PassKind, desc: GPURenderPipelineDescriptor): void {
+		this.passDescs[kind] = desc;
+		if (this.buildCatchAll) this.pipeline((p) => (this.passGeneric[kind] = p), desc);
+	}
+
+	/**
+	 * A pass's pipeline for these switches once built; until then, the one for
+	 * every switch where built, or the one last built for other switches (as
+	 * litMeanwhile); before any, null, and the pass is not drawn that frame.
+	 */
+	private passFor(kind: PassKind, bits: number): GPURenderPipeline | null {
+		const key = passKey(kind, bits);
+		const built = this.passBuilt.get(key);
+		if (built) return built;
+		const desc = this.passDescs[kind];
+		if (built === undefined && desc) {
+			this.passBuilt.set(key, null);
+			const fragment = desc.fragment!;
+			const own = {
+				...desc,
+				fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits } },
+			};
+			const from = performance.now();
+			const job = this.traceShaders
+				? this.traced(`${kind} (set ${bits})`, own)
+				: this.device.createRenderPipelineAsync(own);
+			this.passPending.set(
+				key,
+				job.then(
+					(p) => {
+						this.noteSlowBuild(`${kind} for set ${bits}`, from);
+						this.passBuilt.set(key, p);
+						this.passLast[kind] = p;
+						this.passLanded(kind, bits);
+						this.noteReady();
+						this.onRedraw?.();
+					},
+					// Not built: what stands in goes on drawing, said among the GPU's errors.
+					(err) =>
+						this.noteGpuError(
+							`The ${kind} pipeline for switches ${bits} did not build: ${String(err)}`,
+						),
+				),
+			);
+		}
+		return this.passGeneric[kind] ?? this.passLast[kind] ?? null;
+	}
+
+	/**
+	 * Whether `used` stands in for the pass's own pipeline for these switches:
+	 * one built for other switches, or none. The one for every switch draws
+	 * the same as the switches' own, so it does not.
+	 */
+	private passStandIn(kind: PassKind, bits: number, used: GPURenderPipeline | null): boolean {
+		if (!this.passDescs[kind]) return false;
+		const own = this.passBuilt.get(passKey(kind, bits));
+		if (own && used === own) return false;
+		return used === null || used !== this.passGeneric[kind];
+	}
+
+	/** A pass's own pipeline built: what was drawn with a stand-in for these switches, drawn again. */
+	private passLanded(kind: PassKind, bits: number): void {
+		if (bits !== this.litBits()) return;
+		if ((kind === "refl" || kind === "reflImage") && this.reflStandIn) {
+			this.reflStandIn = false;
+			this.reflStale();
+		}
+		if (kind === "coarse" && this.coarseStandIn) {
+			this.coarseStandIn = false;
+			this.coarseStale = true;
+		}
+	}
+
+	/**
+	 * The passes these switches draw in this place: the reflection cube's with
+	 * scene reflections on, the coarse cells' with Grid and sky shadows, the
+	 * glow's source with a glowing part and its glow on.
+	 */
+	private passesWanted(features: RenderFeatures = this.render.features): PassKind[] {
+		const kinds: PassKind[] = [];
+		if (featureOn(features, "sceneReflections")) kinds.push("refl", "reflImage");
+		if (this.ambientGrid && featureOn(features, "skyShadows")) kinds.push("coarse");
+		if (this.glowing && passesOf(features).glow) kinds.push("glowSolid", "glowSeen", "glowOnDepth");
+		return kinds.filter((kind) => !!this.passDescs[kind]);
+	}
+
+	/**
+	 * "Pipelines ready" in the start log, once: when the lit set and the
+	 * passes for the switches as they are now are all built. The controller's
+	 * count of redraws asked for (Redrawn) is mostly textures and meshes
+	 * arriving: 1171 on the A15's start (6 Dec 2026).
+	 */
+	private noteReady(): void {
+		if (this.readyLogged || !startOpen()) return;
+		const bits = this.litBits();
+		if (!this.litBuilt.get(bits)) return;
+		if (this.passesWanted().some((kind) => !this.passBuilt.get(passKey(kind, bits)))) return;
+		this.readyLogged = true;
+		logStep("Pipelines ready", `set ${bits}`);
 	}
 
 	/** The pipelines init asked for, compiling side by side: see pipeline. */
@@ -3788,7 +3977,13 @@ export class WebGpuView implements ViewRenderer {
 	}
 	private deferred = new Map<
 		string,
-		{ set: (p: GPURenderPipeline) => void; desc: GPURenderPipelineDescriptor; asked: boolean }
+		{
+			set: (p: GPURenderPipeline) => void;
+			desc: GPURenderPipelineDescriptor;
+			asked: boolean;
+			/** Settled once built or failed: see pipelinesReady. */
+			done?: Promise<void>;
+		}
 	>();
 
 	/** The deferred pipelines named, built if not yet asked for; the view drawn again once each is. */
@@ -3799,7 +3994,11 @@ export class WebGpuView implements ViewRenderer {
 			job.asked = true;
 			const d = this.device;
 			const from = performance.now();
-			void d.createRenderPipelineAsync(job.desc).then(
+			// Traced, in the start log with the rest (traceShaders).
+			const built = this.traceShaders
+				? this.traced(`${name} (first use)`, job.desc)
+				: d.createRenderPipelineAsync(job.desc);
+			job.done = built.then(
 				(p) => {
 					job.set(p);
 					this.noteSlowBuild(name, from);
@@ -3981,7 +4180,7 @@ export class WebGpuView implements ViewRenderer {
 				usage: TEXTURE.TEXTURE_BINDING | TEXTURE.RENDER_ATTACHMENT,
 			}),
 		);
-		this.pipeline((p) => (this.coarsePipe = p), {
+		this.passPipeline("coarse", {
 			layout: d.createPipelineLayout({
 				bindGroupLayouts: [
 					layout,
@@ -4227,7 +4426,7 @@ export class WebGpuView implements ViewRenderer {
 		// The same images on the reflection cube's faces: its formats, and both
 		// sides, as the faces mirror some triangles' winding (see makeReflections).
 		if (this.reflFaceLayout)
-			this.pipeline((p) => (this.reflImagePipe = p), {
+			this.passPipeline("reflImage", {
 				layout: d.createPipelineLayout({
 					bindGroupLayouts: [layout, this.imageLayout, this.reflFaceLayout],
 				}),
@@ -4409,7 +4608,7 @@ export class WebGpuView implements ViewRenderer {
 		const glowTarget = { format: this.format };
 		const glowSamples = { count: 1 };
 		// Thin Neon widened to a pixel and a half and dimmed to match: see vsGlow.
-		this.pipeline((p) => (this.glowSolid = p), {
+		this.passPipeline("glowSolid", {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vsGlow", buffers },
 			fragment: { module, entryPoint: "fsGlowWide", targets: [glowTarget] },
@@ -4425,7 +4624,7 @@ export class WebGpuView implements ViewRenderer {
 		// while moving (5 Dec 2026). No slope bias: with one, Neon behind a
 		// cover a little in front on a steep face glowed through.
 		if (this.samples === 1)
-			this.pipeline((p) => (this.glowOnDepth = p), {
+			this.passPipeline("glowOnDepth", {
 				layout: pipelineLayout,
 				vertex: { module, entryPoint: "vsGlow", buffers },
 				fragment: { module, entryPoint: "fsGlowWide", targets: [glowTarget] },
@@ -4445,7 +4644,7 @@ export class WebGpuView implements ViewRenderer {
 			color: { srcFactor: "one" as const, dstFactor: "one-minus-src-alpha" as const },
 			alpha: { srcFactor: "one" as const, dstFactor: "one-minus-src-alpha" as const },
 		};
-		this.pipeline((p) => (this.glowSeen = p), {
+		this.passPipeline("glowSeen", {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vsGlow", buffers },
 			fragment: {
@@ -5392,7 +5591,8 @@ fn at(c: vec2i) -> u32 {
 		this.redrawn.glowSources++;
 		this.glowBlurred = false;
 		const glow = this.glow;
-		if (!glow || !this.glowFull || !this.glowDepth) return;
+		const pipes = this.glowNow;
+		if (!glow || !this.glowFull || !this.glowDepth || !pipes) return;
 		const down = this.glowDepthGroup();
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
@@ -5425,10 +5625,10 @@ fn at(c: vec2i) -> u32 {
 			pass.setBindGroup(0, down);
 			pass.draw(3);
 			pass.setBindGroup(0, this.bind);
-			pass.setPipeline(this.glowSolid);
+			pass.setPipeline(pipes.solid);
 			this.solids(pass, this.glowDraws, true);
 			if (this.clear.length > 0) {
-				pass.setPipeline(this.glowSeen);
+				pass.setPipeline(pipes.seen);
 				this.solids(pass, this.clear);
 			}
 			this.veilImages(pass);
@@ -5437,8 +5637,29 @@ fn at(c: vec2i) -> u32 {
 		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
 	}
 
-	/** The glowing parts over depth drawn already (see drawGlowFirst); one sample a pixel only. */
-	private glowOnDepth: GPURenderPipeline | null = null;
+	/**
+	 * The glow's source pipelines this frame draws with (glowPipesFor), null
+	 * where none is built yet and the frame lays no glow.
+	 */
+	private glowNow: GlowPipes | null = null;
+
+	/**
+	 * The glow's source pipelines for these switches, or what draws while they
+	 * compile (passFor); null while there is none, and the frame has no glow.
+	 * `exact` only when all are the switches' own: a source drawn with others
+	 * is not held for the still frames after (glowHeld).
+	 */
+	private glowPipesFor(bits: number): GlowPipes | null {
+		const solid = this.passFor("glowSolid", bits);
+		const seen = this.passFor("glowSeen", bits);
+		const onDepth = this.passDescs.glowOnDepth ? this.passFor("glowOnDepth", bits) : null;
+		if (!solid || !seen) return null;
+		const kinds: PassKind[] = onDepth
+			? ["glowSolid", "glowSeen", "glowOnDepth"]
+			: ["glowSolid", "glowSeen"];
+		const exact = kinds.every((k) => !!this.passBuilt.get(passKey(k, bits)));
+		return { solid, seen, onDepth, exact };
+	}
 
 	/**
 	 * The full depth path's first draw, the solid parts' depth, in a pass of
@@ -5452,7 +5673,8 @@ fn at(c: vec2i) -> u32 {
 	 */
 	private drawGlowFirst(encoder: GPUCommandEncoder): void {
 		const glow = this.glow;
-		if (!glow || !this.glowFull || !this.depth || !this.glowOnDepth) return;
+		const pipes = this.glowNow;
+		if (!glow || !this.glowFull || !this.depth || !pipes?.onDepth) return;
 		this.redrawn.glowSources++;
 		this.glowBlurred = false;
 		const pass = encoder.beginRenderPass({
@@ -5476,10 +5698,10 @@ fn at(c: vec2i) -> u32 {
 		// The solid parts' depth: its colour target is the glow's, left as cleared.
 		pass.setPipeline(this.solidDepth);
 		this.solids(pass);
-		pass.setPipeline(this.glowOnDepth);
+		pass.setPipeline(pipes.onDepth);
 		this.solids(pass, this.glowDraws, true);
 		if (this.clear.length > 0) {
-			pass.setPipeline(this.glowSeen);
+			pass.setPipeline(pipes.seen);
 			this.solids(pass, this.clear);
 		}
 		this.veilImages(pass);
@@ -5785,6 +6007,8 @@ fn at(c: vec2i) -> u32 {
 		const litBits = this.litBits();
 		const lit = this.litFor(litBits);
 		this.genericFrame = !this.litBuilt.get(litBits);
+		// The passes' own pipelines are asked for with these bits (passFor).
+		this.frameBits = litBits;
 		const clock = this.clock;
 		clock?.start();
 		const canvasView = this.context.getCurrentTexture().createView();
@@ -5938,7 +6162,11 @@ fn at(c: vec2i) -> u32 {
 		// The glow's source only where a part can glow within its reach: a place
 		// whose BloomEffect was on with no Neon in reach drew the source, split
 		// its pass and copied its depth to make black (glow review item 3).
-		const sourced = this.glowing && show.glow && this.glowWithin(camera.eye);
+		// None while no glow pipeline is built (a start without every shader,
+		// before the switches' own): the frame lays no glow until one is.
+		const glowPipes = this.glowing && show.glow ? this.glowPipesFor(litBits) : null;
+		this.glowNow = glowPipes;
+		const sourced = !!glowPipes && this.glowWithin(camera.eye);
 		// The source as the last frame drew it, where nothing it is drawn from
 		// has changed: a frame drawn for moving particles alone (still), from
 		// the same view-projection, on the same depth path, with no setter
@@ -6018,7 +6246,7 @@ fn at(c: vec2i) -> u32 {
 			!held &&
 			!lean &&
 			this.samples === 1 &&
-			!!this.glowOnDepth &&
+			!!glowPipes?.onDepth &&
 			mode !== "overdraw" &&
 			mode !== "density";
 		if (glowFirst) {
@@ -6056,7 +6284,9 @@ fn at(c: vec2i) -> u32 {
 		if (sourced && !held && this.frameVp) {
 			this.glowHeldVp.set(this.frameVp);
 			this.glowHeldLean = lean;
-			this.glowHeld = glowing;
+			// Drawn with another set's pipelines while its own compile: drawn
+			// again with them, not held as it is.
+			this.glowHeld = glowing && !!glowPipes?.exact;
 		} else if (!sourced) this.glowHeld = false;
 		// Moving on the lean path: split after the solid parts, the glow's
 		// source drawn and blurred there, so it is ready by the pass's end.
@@ -6071,13 +6301,15 @@ fn at(c: vec2i) -> u32 {
 			const counts = this.glowFrames;
 			if (!glowing) {
 				counts.none++;
-				counts.why = !sourced
-					? "nothing glowing within reach"
-					: !this.glow
-						? "no glow targets"
-						: this.probe
-							? "a profile's probe"
-							: "a view other than the final output";
+				counts.why = !glowPipes
+					? "its pipelines still building"
+					: !sourced
+						? "nothing glowing within reach"
+						: !this.glow
+							? "no glow targets"
+							: this.probe
+								? "a profile's probe"
+								: "a view other than the final output";
 			} else if (fastMove) {
 				counts.moving++;
 				if (!glowFirst && !glowSplit) counts.noSource++;
@@ -7236,12 +7468,17 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * The solid parts' Decals and Textures on a face of the reflection cube,
 	 * over the parts just drawn, farthest from its middle first.
 	 */
-	private reflectImages(pass: GPURenderPassEncoder, face: GPUBindGroup, at: number[]): void {
-		if (!this.reflImagePipe || !this.imageVertices || this.imageList.length === 0) return;
+	private reflectImages(
+		pass: GPURenderPassEncoder,
+		face: GPUBindGroup,
+		at: number[],
+		pipe: GPURenderPipeline,
+	): void {
+		if (!this.imageVertices || this.imageList.length === 0) return;
 		if (!passesOf(this.render.features).images) return;
 		const order = imageOrder(this.imageList, "solid", at, (asset) => this.imageGroups.has(asset));
 		if (order.length === 0) return;
-		pass.setPipeline(this.reflImagePipe);
+		pass.setPipeline(pipe);
 		pass.setBindGroup(2, face);
 		pass.setVertexBuffer(0, this.imageVertices);
 		let bound = "";
@@ -7256,7 +7493,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	}
 
 	private reflFaceLayout: GPUBindGroupLayout | null = null;
-	private reflImagePipe: GPURenderPipeline | null = null;
 
 	/** Every image whose texture has arrived and the view sees, over what glows, in the glow's pass. */
 	private veilImages(pass: GPURenderPassEncoder): void {
@@ -8439,8 +8675,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private reflDepth!: GPUTexture;
 	private reflSampler!: GPUSampler;
 	private reflBind!: GPUBindGroup;
-	private reflPipe: GPURenderPipeline | null = null;
 	private reflHalve: GPURenderPipeline | null = null;
+	/**
+	 * Whether the cube was drawn with another set's pipelines while its own
+	 * compiled: drawn again once they are built (see passLanded).
+	 */
+	private reflStandIn = false;
 	/** For each cube, each face's smaller levels, and the level above each to read. */
 	private reflLevels = new Map<GPUTexture, { target: GPUTextureView; group: GPUBindGroup }[][]>();
 	/**
@@ -8606,12 +8846,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 1, visibility: STAGE.FRAGMENT, sampler: {} },
 			],
 		});
-		this.pipeline((p) => (this.reflHalve = p), {
+		// Built at init only with every shader (buildCatchAll); otherwise the
+		// first time a cube is drawn, with the cube's own pipelines. It was the
+		// first pipeline of the A15's traced start, at 4151 ms though it is four
+		// lines (6 Dec 2026): whatever that time was, a start without
+		// reflections need not wait for it.
+		const halveDesc: GPURenderPipelineDescriptor = {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [halveLayout] }),
 			vertex: { module: halve, entryPoint: "vs" },
 			fragment: { module: halve, entryPoint: "fs", targets: [{ format: "rgba16float" }] },
 			primitive: { topology: "triangle-list" },
-		});
+		};
+		if (this.buildCatchAll) this.pipeline((p) => (this.reflHalve = p), halveDesc);
+		else this.deferPipeline("reflHalve", (p) => (this.reflHalve = p), halveDesc);
 		const halveSampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });
 		this.reflLevels.clear();
 		this.reflHalveParts = { layout: halveLayout, sampler: halveSampler };
@@ -8633,7 +8880,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				}),
 			};
 		});
-		this.pipeline((p) => (this.reflPipe = p), {
+		this.passPipeline("refl", {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, faceLayout] }),
 			vertex: { module, entryPoint: "vsRefl", buffers },
 			fragment: { module, entryPoint: "fsRefl", targets: [{ format: "rgba16float" }] },
@@ -8649,8 +8896,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * shows changed. Every part, culled for none of the faces.
 	 */
 	private drawReflections(encoder: GPUCommandEncoder, camera: Camera, allowed = true): void {
-		if (!this.reflPipe || !this.reflBind || !featureOn(this.render.features, "sceneReflections"))
-			return;
+		if (!this.reflBind || !featureOn(this.render.features, "sceneReflections")) return;
+		// The cube's pipelines for these switches, or what draws while they
+		// compile (passFor); with none built yet, no cube drawn this frame, and
+		// the place reflects the blank one or the cube drawn before.
+		const bits = this.frameBits;
+		const pipe = this.passFor("refl", bits);
+		const imagePipe = this.passFor("reflImage", bits);
+		if (!this.reflHalve) this.wantPipelines("reflHalve");
+		if (!pipe || !this.reflHalve) return;
 		// The frame has done its share of catching up: a face the next one,
 		// asked for so a cube half drawn is not left so while the camera rests.
 		if (!allowed && this.reflEver) {
@@ -8738,27 +8992,28 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					depthStoreOp: "discard",
 				},
 			});
-			pass.setPipeline(this.reflPipe);
+			pass.setPipeline(pipe);
 			pass.setBindGroup(0, this.reflBind);
 			pass.setBindGroup(1, group);
 			// The chunks this face sees, by its four sides: every part, unculled, before.
 			this.mapSolids(pass, faces[k]);
-			this.reflectImages(pass, group, fill.at);
+			if (imagePipe) this.reflectImages(pass, group, fill.at, imagePipe);
 			pass.end();
 			this.redrawn.probeFaces++;
 			// Its smaller levels, each from the one above it.
-			if (this.reflHalve)
-				for (const level of levels[k] ?? []) {
-					const step = encoder.beginRenderPass({
-						timestampWrites: this.stamp(null),
-						colorAttachments: [{ view: level.target, loadOp: "clear", storeOp: "store" }],
-					});
-					step.setPipeline(this.reflHalve);
-					step.setBindGroup(0, level.group);
-					step.draw(3);
-					step.end();
-				}
+			for (const level of levels[k] ?? []) {
+				const step = encoder.beginRenderPass({
+					timestampWrites: this.stamp(null),
+					colorAttachments: [{ view: level.target, loadOp: "clear", storeOp: "store" }],
+				});
+				step.setPipeline(this.reflHalve);
+				step.setBindGroup(0, level.group);
+				step.draw(3);
+				step.end();
+			}
 		}
+		if (this.passStandIn("refl", bits, pipe) || this.passStandIn("reflImage", bits, imagePipe))
+			this.reflStandIn = true;
 		fill.face = until;
 		if (fill.face < 6) return;
 		// All six: read from here on, and where they were drawn from with them.
@@ -9244,15 +9499,21 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private coarse: GPUTexture[] = [];
 	/** Which of the two the shaders read; the other is filled. */
 	private coarseRead = 0;
-	private coarsePipe?: GPURenderPipeline;
+	/** Whether the cells were filled with another set's pipeline while their own compiled: see passLanded. */
+	private coarseStandIn = false;
 	/** Their first corner, and w 1 once filled for Grid: the shaders' skyU.coarse. */
 	private coarseAt = new Float32Array(4);
 
 	/** The coarse cells, again where the parts moved or the camera crossed a step; dropped outside Grid. */
 	private updateCoarse(encoder: GPUCommandEncoder, camera: Camera, partsMoved: boolean): boolean {
-		const want =
-			this.ambientGrid && !!this.coarsePipe && featureOn(this.render.features, "skyShadows");
-		if (!want) {
+		// The fill's pipeline for these switches, or what fills while it compiles
+		// (passFor); with none built yet, Grid reads no coarse cells for a moment.
+		const bits = this.frameBits;
+		const pipe =
+			this.ambientGrid && featureOn(this.render.features, "skyShadows")
+				? this.passFor("coarse", bits)
+				: null;
+		if (!pipe) {
 			this.coarseFill = null;
 			if (this.coarseAt[3] > 0.5) {
 				this.coarseAt[3] = 0;
@@ -9293,13 +9554,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					},
 				],
 			});
-			pass.setPipeline(this.coarsePipe!);
+			pass.setPipeline(pipe);
 			pass.setBindGroup(0, this.bind);
 			pass.setBindGroup(1, this.masks.coarse!.group);
 			pass.setScissorRect(span.x0, span.z0, span.x1 - span.x0 + 1, span.z1 - span.z0 + 1);
 			pass.draw(3, 1, 0, y);
 			pass.end();
 		}
+		if (this.passStandIn("coarse", bits, pipe)) this.coarseStandIn = true;
 		fill.next = to;
 		if (to < SKY_COARSE_CELLS[1]) {
 			this.onRedraw?.();

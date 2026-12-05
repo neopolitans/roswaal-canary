@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.259",
+		date: "2026-12-06",
+		headline: "Soft sun shadows on trial.",
+		added: [
+			"Two test switches under Sun shadows draw a shadow's edge soft, the width Studio's is: Soft sun shadows in one lookup, the candidate for every device, and Soft sun shadows in sixteen lookups, the reference. Both are off by default. WebGPU, Level 10 and up.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.258",
 		date: "2026-12-06",
 		headline: "Sky light reach: tablets work out the sky's shade near the camera only.",

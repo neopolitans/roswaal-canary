@@ -2003,14 +2003,17 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
 		const building = (view as unknown as { building: Set<string> }).building;
 		const layers = () => (view as unknown as { sunMaps: GPUTexture }).sunMaps.depthOrArrayLayers;
-		for (const [level, key, want] of [
-			[TOP_LEVEL, "sunSummaryTest", 4],
-			[TOP_LEVEL, "sunSixteenTest", 3],
-			[13, "sunSummaryTest", 5],
-			[13, "sunSixteenTest", 4],
+		// The last two with Sun through thin parts on too: the soft cascade's leak, after either reading.
+		for (const [level, key, want, thin] of [
+			[TOP_LEVEL, "sunSummaryTest", 4, false],
+			[TOP_LEVEL, "sunSixteenTest", 3, false],
+			[13, "sunSummaryTest", 5, false],
+			[13, "sunSixteenTest", 4, false],
+			[13, "sunSummaryTest", 5, true],
+			[13, "sunSixteenTest", 4, true],
 		] as const) {
 			const q = qualityLevel(level);
-			const features = { ...onThisDevice(q.features), [key]: true };
+			const features = { ...onThisDevice(q.features), [key]: true, sunThroughThin: thin };
 			view.setShadowMap(q.shadowMap);
 			view.setQuality(viewQuality(q, 1));
 			view.setRender({ ...DEFAULT_RENDER, features });
@@ -2027,7 +2030,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				await view.settled();
 			}
 			await view.gone();
-			expect([level, key, layers(), view.gpuErrors()]).toEqual([level, key, want, []]);
+			expect([level, key, thin, layers(), view.gpuErrors()]).toEqual([level, key, thin, want, []]);
 			const drawn = current();
 			if (drawn) expect(await brightness(drawn.device, drawn.texture)).toBeGreaterThan(0.5);
 		}

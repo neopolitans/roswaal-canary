@@ -182,6 +182,9 @@ export function pinColor(given: string | undefined, kind: "exec" | "data"): stri
 	// are the same kind of thing.
 	if (isInstanceClass(type)) return TYPE_COLORS.Instance;
 	if (type && ENUM_TYPE.test(type)) return TYPE_COLORS.EnumItem;
+	// A table type written out, `{ Player }`, is still a table, as the wire
+	// rule has it: drawn as one rather than as an untyped grey.
+	if (type?.trim().startsWith("{")) return TYPE_COLORS.table;
 	return TYPE_COLORS.any;
 }
 

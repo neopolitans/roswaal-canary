@@ -45,6 +45,7 @@ import {
 } from "./callNodes.js";
 import { own } from "./ownTable.js";
 import { CLASS_OPTIONS, isService, ROBLOX_SERVICES } from "./roblox.js";
+import { ENGINE, luauTypeOf } from "./robloxEngine.js";
 import { SERVICE_METHODS, type ServiceMethod } from "./robloxMembers.js";
 import type { Literal, NodeConfig, PinDef } from "./schema.js";
 
@@ -178,7 +179,7 @@ export function servicePins(
 	// A method returning nothing has no result pin at all, rather than one that
 	// can only ever be nil. A method nobody has heard of keeps one: `any` is
 	// what is honestly known about it.
-	const returns = method ? method.returns : "any";
+	const returns = method ? resultTypeOf(method) : "any";
 	const outputs: PinDef[] = [
 		...(pure ? [] : [execPin("then")]),
 		...(returns === ""
@@ -194,6 +195,26 @@ export function servicePins(
 	];
 
 	return { inputs, outputs };
+}
+
+/**
+ * The type of a method's result pin.
+ *
+ * The method list keeps one type per method and writes every list and tuple
+ * as `table`. The engine catalogue keeps what the documentation says, so it
+ * is read here: `List<Player>` is `{ Player }`, as Make Array types a list;
+ * a `Tuple` is `any`, since the local a call is written into holds its first
+ * value, which is not a table, and the documentation names the values only
+ * in prose. A deprecated method and its replacement read the same, as they
+ * are documented the same.
+ */
+export function resultTypeOf(method: ServiceMethod): string {
+	const documented = ENGINE.classes[method.from]?.methods.find((m) => m.name === method.name);
+	const raw = documented?.returns.trim() ?? "";
+	if (raw === "Tuple") return "any";
+	const element = /^(?:List|Array)<\s*([A-Za-z_]\w*)\s*>$/.exec(raw)?.[1];
+	const type = element === undefined ? "any" : luauTypeOf(element);
+	return type === "any" ? method.returns : `{ ${type} }`;
 }
 
 /** The call, written the way it will appear in the file: `RunService:IsServer`. */
@@ -221,7 +242,7 @@ export function callDetail(text: string): string {
 		return `Deprecated.${method.deprecatedNote ? ` ${method.deprecatedNote}` : ""}`;
 	const signature = method.params.map((p) => p.name).join(", ");
 	const yields = method.yields ? "  ›  yields" : "";
-	return `${method.name}(${signature})  ›  ${method.returns || "no result"}${yields}`;
+	return `${method.name}(${signature})  ›  ${method.returns ? resultTypeOf(method) : "no result"}${yields}`;
 }
 
 /** Whether a `Service:Method` the picker lists is one the engine has deprecated. */

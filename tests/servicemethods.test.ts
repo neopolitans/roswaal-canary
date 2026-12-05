@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { pinColor } from "../src/app/palette.js";
 import { compile } from "../src/core/compiler/index.js";
 import { createRegistry } from "../src/core/nodes/index.js";
 import {
@@ -147,6 +148,27 @@ describe("a Service Function node's pins", () => {
 		expect(pins[0].type).toBe("string");
 		expect(pins[0].description).toContain("KeyCode");
 	});
+
+	/** The author's note: placed deprecated calls read `table` where they should not. */
+	it("type a list's result by what it holds, deprecated or not", () => {
+		const result = (service: string, method: string, pure = true) =>
+			servicePins({ service, method }, pure).outputs.find((p) => p.id === "result")?.type;
+		expect(result("Players", "GetPlayers")).toBe("{ Player }");
+		expect(result("Players", "getPlayers")).toBe("{ Player }");
+		expect(result("Players", "getPlayers", false)).toBe("{ Player }");
+		expect(result("Workspace", "findPartsInRegion3")).toBe(
+			result("Workspace", "FindPartsInRegion3"),
+		);
+		expect(callDetail("Players:GetPlayers")).toContain("{ Player }");
+		// A tuple's first value is what the call's local holds, and it is no table.
+		expect(result("Workspace", "FindPartOnRay")).toBe("any");
+		expect(result("Workspace", "findPartOnRay")).toBe("any");
+		// What the documentation gives no more than a name to stays as it was.
+		expect(result("Workspace", "Raycast")).toBe("RaycastResult");
+		expect(result("RunService", "IsServer")).toBe("boolean");
+		// Drawn as the table it is, not as an untyped grey.
+		expect(pinColor("{ Player }", "data")).toBe(pinColor("table", "data"));
+	});
 });
 
 describe("what it compiles to", () => {
@@ -237,11 +259,33 @@ describe("what it compiles to", () => {
 
 		// Annotated as every step's result is, because the graph is strict.
 		expect(body(compile(b.build(), registry, {}).code)).toContain(
-			"local players: { [any]: any } = Players:GetPlayers()",
+			"local players: { Player } = Players:GetPlayers()",
 		);
 		expect(body(compile(b.build({ typecheck: "default" }), registry, {}).code)).toContain(
 			"local players = Players:GetPlayers()",
 		);
+	});
+
+	it("leaves a tuple's local unannotated rather than call its first value a table", () => {
+		const b = new Builder();
+		const start = b.node("script.begin", { id: "start" });
+		const ray = b.node("roblox.construct", {
+			id: "ray",
+			config: { datatype: "Ray", ctor: "new" },
+		});
+		const ask = b.node(SERVICE_CALL, {
+			id: "ask",
+			config: { service: "Workspace", method: "FindPartOnRay" },
+			label: "hit",
+		});
+		const print = b.node("debug.print", { id: "print" });
+		b.link(start, "then", ask, "in")
+			.link(ray, "result", ask, "a0")
+			.link(ask, "then", print, "in")
+			.link(ask, "result", print, "value");
+		const code = body(compile(b.build(), registry, {}).code);
+		expect(code).toMatch(/local hit = Workspace:FindPartOnRay\(/);
+		expect(code).not.toContain("{ [any]: any }");
 	});
 
 	/** Result Name names the local, as it does on every other step. */

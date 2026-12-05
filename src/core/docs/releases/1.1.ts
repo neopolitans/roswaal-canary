@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.269",
+		date: "2026-12-07",
+		headline: "Tall and wide rooms find their sky light in one lookup.",
+		changed: [
+			"With Ambient lighting's Grid, everything within the Sky light reach now takes its share of the sky from the coarse lighting cells, one lookup, rather than looking up the sky's maps for each pixel: walls, floors and ceilings of large halls are much cheaper to draw. Their far walls may read a shade darker.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.268",
 		date: "2026-12-07",
 		headline: "Three more views into the renderer: reflections, glow area and haze.",

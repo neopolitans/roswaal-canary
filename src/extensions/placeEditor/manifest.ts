@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.120.0",
+	version: "0.120.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.120.1",
+			roswaal: "1.1.0-canary.269",
+			date: "2026-12-07",
+			text: "The coarse cells are 184x128x184 (plus/minus 736 studs across, 256 up and down; SKY_COARSE_SNAP_Y 64) so everything within Sky light reach and its fade (coarseReach) reads them in one lookup; their blend band is set in studs (SKY_COARSE_BAND) past the reach. Two slices a frame (SKY_COARSE_SLICES), marked a slice at a time, and a refill under way finishes unless under a quarter done or the eye jumped two steps (coarseRestarts). WebGL2 shares it.",
+		},
 		{
 			version: "0.120.0",
 			roswaal: "1.1.0-canary.268",

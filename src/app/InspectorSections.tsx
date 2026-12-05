@@ -32,6 +32,7 @@ import {
 	constructorGroup,
 	constructorLabel,
 	constructorOf,
+	constructorParams,
 	constructorText,
 	countsArguments,
 	ENUM_ITEM,
@@ -40,6 +41,7 @@ import {
 	enumOf,
 	enumSummary,
 } from "../core/constructors.js";
+import { stripMarkup } from "../core/docs/markup.js";
 import { bindsParameters } from "../core/functionBody.js";
 import { hoistedFunctions, visibleFrom } from "../core/functionGraph.js";
 import { checkLuau } from "../core/luau/check.js";
@@ -1302,8 +1304,15 @@ function ConstructorPicker({ node }: { node: GraphNode }) {
 					"A constructor of a Roblox datatype. Type one the list has not caught up with."
 				}
 			>
-				<button className="tb literal picker" onClick={() => setPicking(true)}>
-					<span className="preview">{label ?? "Choose a constructor…"}</span>
+				{/* With its parameters, which say which of a name's signatures it is. */}
+				<button
+					className="tb literal picker"
+					title={known ? constructorText(known) : label}
+					onClick={() => setPicking(true)}
+				>
+					<span className="preview">
+						{known ? constructorText(known) : (label ?? "Choose a constructor…")}
+					</span>
 					<Icon name="chevron" size={12} />
 				</button>
 			</Field>
@@ -1325,6 +1334,8 @@ function ConstructorPicker({ node }: { node: GraphNode }) {
 					groupOf={constructorGroup}
 					detailOf={constructorDetail}
 					deprecatedOf={constructorDeprecated}
+					subOf={constructorParams}
+					variant="value-picker-wide"
 					onPick={pick}
 					onClose={() => setPicking(false)}
 				/>
@@ -1367,6 +1378,7 @@ function EnumPicker({ node }: { node: GraphNode }) {
 					value={name ?? ""}
 					detailOf={enumSummary}
 					deprecatedOf={enumDeprecated}
+					variant="value-picker-wide"
 					onPick={pick}
 					onClose={() => setPicking(false)}
 				/>
@@ -2347,14 +2359,18 @@ function PackSource({ def }: SectionProps) {
 export function Field({
 	label,
 	hint,
+	className,
 	children,
 }: {
 	label: string;
 	hint?: string;
+	/** A modifier of the row's own, such as `field--stacked`. */
+	className?: string;
 	children: ReactNode;
 }) {
+	// A tooltip draws no code, so a hint's backticks are left out rather than shown.
 	return (
-		<label className="field" title={hint}>
+		<label className={cx("field", className)} title={hint && stripMarkup(hint)}>
 			<span className="field-label">{label}</span>
 			{children}
 		</label>

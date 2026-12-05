@@ -8,8 +8,9 @@
  * Documentation (https://github.com/Roblox/creator-docs), (c) Roblox
  * Corporation, used under CC BY 4.0
  * (https://creativecommons.org/licenses/by/4.0/), each shortened to one
- * sentence with its markup removed. They are not covered by Roswaal's 0BSD
- * licence; see ATTRIBUTIONS.md.
+ * sentence with its markup removed. A member's note that points to another
+ * deprecated member is shown as that member's note (`currentNote`). They are
+ * not covered by Roswaal's 0BSD licence; see ATTRIBUTIONS.md.
  *
  * `ENGINE` also holds the few old spellings `legacyMembers.ts` lists, which
  * the documentation has dropped and the engine still runs. Those are written
@@ -156,7 +157,110 @@ export function withLegacyMembers(
 	return { ...catalogue, classes, datatypes };
 }
 
-export const ENGINE = withLegacyMembers(data as unknown as EngineCatalogue);
+/** `WorldRoot:FindPartOnRay()` or `Sound.EmitterSize` in a note: the owner and the member. */
+const MEMBER_REFERENCE = /\b([A-Z]\w*)[.:]([A-Za-z_]\w*)/;
+
+/** The lists a class's members are kept in, and a datatype's. */
+const CLASS_LISTS = ["properties", "methods", "events", "callbacks"] as const;
+const DATATYPE_LISTS = ["properties", "methods", "functions", "constructors"] as const;
+
+/** A member by its exact name: a class's own or one it inherits, or a datatype's. */
+function memberNamed(
+	catalogue: EngineCatalogue,
+	owner: string,
+	name: string,
+): EngineMember | undefined {
+	const walked = new Set<string>();
+	for (
+		let cls: string | undefined = owner;
+		cls !== undefined && !walked.has(cls) && Object.hasOwn(catalogue.classes, cls);
+		cls = catalogue.classes[cls].superclass
+	) {
+		walked.add(cls);
+		for (const list of CLASS_LISTS) {
+			const found = (catalogue.classes[cls][list] as EngineMember[]).find((m) => m.name === name);
+			if (found) return found;
+		}
+	}
+	if (!Object.hasOwn(catalogue.datatypes, owner)) return undefined;
+	for (const list of DATATYPE_LISTS) {
+		const found = (catalogue.datatypes[owner][list] as EngineMember[]).find((m) => m.name === name);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+/**
+ * A deprecation note that names something current.
+ *
+ * Roblox's note for `WorldRoot:findPartOnRay` says to use
+ * `WorldRoot:FindPartOnRay()`, which is deprecated in turn. When the first
+ * member a note names is itself deprecated and has a note, that note is the
+ * better advice, and it is followed the same way until it names nothing
+ * deprecated: findPartOnRay ends at "Use WorldRoot:Raycast() …". The words
+ * are still the documentation's, only from the member at the end of the chain.
+ */
+export function currentNote(catalogue: EngineCatalogue, note: string): string {
+	const seen = new Set<string>();
+	let at = note;
+	for (;;) {
+		const named = MEMBER_REFERENCE.exec(at);
+		if (!named) return at;
+		const key = `${named[1]}.${named[2]}`;
+		if (seen.has(key)) return at;
+		seen.add(key);
+		const found = memberNamed(catalogue, named[1], named[2]);
+		if (!found?.deprecated || !found.deprecatedNote) return at;
+		at = found.deprecatedNote;
+	}
+}
+
+/** `members` with each note pointing past deprecated members, or the same list when none changes. */
+function withCurrentNotes<T extends EngineMember>(catalogue: EngineCatalogue, members: T[]): T[] {
+	let changed = false;
+	const out = members.map((member) => {
+		if (!member.deprecatedNote) return member;
+		const note = currentNote(catalogue, member.deprecatedNote);
+		if (note === member.deprecatedNote) return member;
+		changed = true;
+		return { ...member, deprecatedNote: note };
+	});
+	return changed ? out : members;
+}
+
+/**
+ * The catalogue with every member's deprecation note followed to a current
+ * member, as `currentNote` says. Only members' notes: a class's or an enum's
+ * names a member for other reasons ("deprecated along with …", "used by …").
+ * The catalogue given is not changed.
+ */
+export function withCurrentReplacements(catalogue: EngineCatalogue): EngineCatalogue {
+	const classes: Record<string, EngineClass> = {};
+	for (const [name, found] of Object.entries(catalogue.classes)) {
+		classes[name] = {
+			...found,
+			properties: withCurrentNotes(catalogue, found.properties),
+			methods: withCurrentNotes(catalogue, found.methods),
+			events: withCurrentNotes(catalogue, found.events),
+			callbacks: withCurrentNotes(catalogue, found.callbacks),
+		};
+	}
+	const datatypes: Record<string, EngineDatatype> = {};
+	for (const [name, found] of Object.entries(catalogue.datatypes)) {
+		datatypes[name] = {
+			...found,
+			properties: withCurrentNotes(catalogue, found.properties),
+			methods: withCurrentNotes(catalogue, found.methods),
+			functions: withCurrentNotes(catalogue, found.functions),
+			constructors: withCurrentNotes(catalogue, found.constructors),
+		};
+	}
+	return { ...catalogue, classes, datatypes };
+}
+
+export const ENGINE = withCurrentReplacements(
+	withLegacyMembers(data as unknown as EngineCatalogue),
+);
 
 /**
  * A datatype's properties as read off a value of it: `v.X`, `v.Magnitude`.

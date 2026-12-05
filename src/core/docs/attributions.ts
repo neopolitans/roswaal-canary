@@ -537,7 +537,8 @@ export const ATTRIBUTIONS: Attribution[] = [
 			"Roswaal shows one-sentence summaries and deprecation notes of the engine's API, " +
 			"© Roblox Corporation, " +
 			"and draws BrickColors in the colours its BrickColor table lists. " +
-			"Changed: shortened, and markup removed. This text stays under CC BY 4.0, not 0BSD.",
+			"Changed: shortened, markup removed, and a note pointing to another deprecated member " +
+			"shown as that member's note. This text stays under CC BY 4.0, not 0BSD.",
 		url: "https://github.com/Roblox/creator-docs",
 	},
 	{

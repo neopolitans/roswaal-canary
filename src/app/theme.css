@@ -1041,6 +1041,37 @@ select optgroup {
 	color: var(--fg-muted);
 }
 
+/* A name over its parameters, for a list where several rows share a name:
+   the three PhysicalProperties.new signatures read apart by their second line. */
+.value-lines {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.value-sub {
+	color: var(--fg-faint);
+	font-size: var(--text-xs);
+	font-weight: 400;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* Names longer than a class's, enums' and constructors': wider columns, and a
+   name that still does not fit wraps rather than losing its end. */
+.value-picker-wide .value-options {
+	column-width: 260px;
+}
+
+.value-picker-wide .value-option {
+	align-items: flex-start;
+}
+
+.value-picker-wide .value-name {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .value-dot {
 	flex: none;
 	width: 8px;
@@ -1089,7 +1120,9 @@ select optgroup {
 	display: none;
 }
 
-.value-option.on {
+/* The keys' highlight, and the row under the pointer. */
+.value-option.on,
+.value-option:hover {
 	background: var(--bg-hover);
 }
 
@@ -1133,6 +1166,28 @@ select optgroup {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* The value the words below are about, by name, so a row under the pointer is
+   not mistaken for the one chosen. */
+.value-detail-name {
+	flex: none;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--fg);
+	font: 600 var(--text-sm) "Cascadia Mono", Consolas, monospace;
+}
+
+/* Marks the footer as describing the value already chosen. */
+.value-detail-tag {
+	flex: none;
+	padding: 0 6px;
+	border-radius: var(--radius-xs);
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	font-size: var(--text-xs);
+	font-weight: 600;
 }
 
 .value-keys {
@@ -5942,6 +5997,17 @@ button.start-tile:disabled {
 	color: var(--fg-muted);
 }
 
+/* Code in a summary or a picker's footer, as the place browser draws it:
+   `Ray.new` as a chip rather than between backticks. */
+.inspector .summary code,
+.value-detail code {
+	padding: 0 4px;
+	border-radius: var(--radius-xs);
+	background: var(--bg-input);
+	color: var(--fg);
+	font: var(--text-xs) "Cascadia Mono", Consolas, monospace;
+}
+
 .inspector .field {
 	display: flex;
 	flex-direction: column;
@@ -5961,6 +6027,16 @@ button.start-tile:disabled {
 	grid-template-columns: minmax(70px, 36%) minmax(0, 1fr);
 	align-items: center;
 	gap: 10px;
+}
+
+/* A field whose text is too long for the half beside its label, such as a
+   Construct's `CFrame.fromEulerAnglesXYZ`: under the label, at full width.
+   The :has() is repeated so this outranks the rule above. */
+.inspector .field.field--stacked:has(> input.tb) {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 4px;
 }
 
 .inspector .field input {
@@ -6105,6 +6181,13 @@ button.start-tile:disabled {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The line naming a member the engine has deprecated, struck through as the
+   menus strike its row. The warning badge stays beside it. Not muted: on a
+   coloured header a muted line is one nobody can read. */
+.node .node-line--deprecated {
+	text-decoration: line-through;
 }
 
 /* -------------------------------------------------------------- variables */

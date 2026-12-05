@@ -39,11 +39,13 @@ import { eventsOf as eventsInCode, methodsOf } from "../src/core/luau/infer.js";
 import { membersOfType } from "../src/core/members.js";
 import { createRegistry } from "../src/core/nodes/index.js";
 import {
+	currentNote,
 	deprecatedMember,
 	deprecationMessage,
 	ENGINE,
 	type EngineCatalogue,
 	valueProperties,
+	withCurrentReplacements,
 	withLegacyMembers,
 } from "../src/core/robloxEngine.js";
 import generated from "../src/core/robloxEngine.json" with { type: "json" };
@@ -94,6 +96,56 @@ describe("the catalogues", () => {
 		expect(deprecatedMember("Part", "methods", "NotAMethod")).toBeUndefined();
 		expect(deprecatedMember("NotAClass", "methods", "Destroy")).toBeUndefined();
 		expect(deprecatedMember(undefined, "methods", "Destroy")).toBeUndefined();
+	});
+
+	it("follow a note that names a deprecated member to a current one", () => {
+		// Roblox's own note says to use WorldRoot:FindPartOnRay(), itself deprecated.
+		const raw = generated.classes.WorldRoot.methods.find((m) => m.name === "findPartOnRay");
+		expect(raw?.deprecatedNote).toContain("WorldRoot:FindPartOnRay()");
+		expect(deprecatedMember("Workspace", "methods", "findPartOnRay")?.note).toBe(
+			deprecatedMember("Workspace", "methods", "FindPartOnRay")?.note,
+		);
+		expect(deprecatedMember("Workspace", "methods", "findPartOnRay")?.note).toContain(
+			"WorldRoot:Raycast()",
+		);
+		expect(ENGINE.classes.WorldRoot.methods.find((m) => m.name === "Raycast")?.deprecated).not.toBe(
+			true,
+		);
+	});
+
+	it("leave a note naming something current as Roblox wrote it", () => {
+		const note = "Use WorldRoot:Raycast() along with RaycastParams for new work.";
+		expect(currentNote(ENGINE, note)).toBe(note);
+		expect(currentNote(ENGINE, "No member named here.")).toBe("No member named here.");
+	});
+
+	it("stop on a loop of notes rather than going round it", () => {
+		const member = (name: string, note: string) => ({
+			name,
+			summary: "",
+			params: [],
+			returns: "",
+			deprecated: true,
+			deprecatedNote: note,
+		});
+		const looped: EngineCatalogue = {
+			...ENGINE,
+			classes: {
+				Thing: {
+					summary: "",
+					properties: [],
+					events: [],
+					callbacks: [],
+					methods: [member("A", "Use Thing:B() instead."), member("B", "Use Thing:A() instead.")],
+				},
+			},
+		};
+		expect(currentNote(looped, "Use Thing:A() instead.")).toBe("Use Thing:A() instead.");
+		const fixed = withCurrentReplacements(looped);
+		expect(fixed.classes.Thing.methods.map((m) => m.deprecatedNote)).toEqual([
+			"Use Thing:B() instead.",
+			"Use Thing:A() instead.",
+		]);
 	});
 
 	it("carry a note only on what is deprecated", () => {
@@ -320,8 +372,24 @@ describe("Script analysis", () => {
 				node,
 				pin: "property",
 				attention: true,
+				// The member, so the canvas can strike it through where the node names it.
+				deprecated: "Velocity",
 			});
 		}
+	});
+
+	it("names the member for a Service Function, whose subtitle the canvas strikes through", () => {
+		const b = new Builder();
+		const start = b.node("script.begin");
+		const call = b.node("roblox.serviceCall", {
+			config: { service: "Workspace", method: "findPartOnRay" },
+		});
+		b.link(start, "then", call, "in");
+		const [found] = warnings(b.build());
+		expect(found).toMatchObject({ node: call, attention: true, deprecated: "findPartOnRay" });
+		// Followed past FindPartOnRay, itself deprecated, to what is current.
+		expect(found.message).toContain("WorldRoot:Raycast()");
+		expect(found.message).not.toContain("FindPartOnRay()");
 	});
 
 	it("warns on Get Member of one", () => {

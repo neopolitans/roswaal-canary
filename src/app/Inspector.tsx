@@ -19,6 +19,7 @@ import { cx } from "./cx.js";
 import { DocCommentInspector } from "./DocCommentInspector.jsx";
 import { useEditBurst } from "./editBurst.js";
 import { renameNode, updateComment } from "./edits.js";
+import { InlineText } from "./InlineText.jsx";
 import { Field, InspectorSections } from "./InspectorSections.jsx";
 import { Icon, type IconName } from "./icons.jsx";
 import { Ident } from "./PanelParts.jsx";
@@ -69,6 +70,8 @@ export function briefSummary(text: string): string {
 		if (NOT_A_FULL_STOP.test(upto)) continue;
 		// An odd number of backticks means the stop is inside a code span.
 		if ((upto.match(/`/g) ?? []).length % 2 === 1) continue;
+		// And inside bold, which the panel draws as bold and must not cut open.
+		if ((upto.match(/\*\*/g) ?? []).length % 2 === 1) continue;
 		if (upto.length >= ENOUGH_SAID) return upto;
 	}
 	return text;
@@ -124,7 +127,9 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 	const id = [...selection][0];
 	const comment = script.comments.find((c) => c.id === id);
 	if (comment?.doc) {
-		return <DocCommentInspector comment={comment} script={script} registry={registry} locked={locked} />;
+		return (
+			<DocCommentInspector comment={comment} script={script} registry={registry} locked={locked} />
+		);
 	}
 	if (comment) return <CommentInspector comment={comment} locked={locked} />;
 	const node = script.nodes.find((n) => n.id === id);
@@ -149,7 +154,11 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 						<Icon name="help" size={16} />
 					</a>
 				</Ident>
-				{def.summary && <p className="summary">{briefSummary(def.summary)}</p>}
+				{def.summary && (
+					<p className="summary">
+						<InlineText text={briefSummary(def.summary)} />
+					</p>
+				)}
 
 				<LabelField node={node} def={def} />
 
@@ -157,6 +166,16 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 			</div>
 		</div>
 	);
+}
+
+/**
+ * Past this many characters a name no longer fits beside the Label heading
+ * at the panel's usual width, and the field goes under the heading instead.
+ */
+const LABEL_FITS_BESIDE = 18;
+
+export function labelStacks(name: string): boolean {
+	return name.length > LABEL_FITS_BESIDE;
 }
 
 /**
@@ -169,11 +188,18 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
  */
 function LabelField({ node, def }: { node: GraphNode; def: NodeDef }) {
 	const typing = useEditBurst();
+	const placeholder = nodeTitle(def, node);
+	// Decided by the node's own name rather than what is typed, so the field
+	// does not jump under its heading halfway through typing a label.
+	const stacked = labelStacks(nodeTitle(def, { ...node, label: undefined }));
 	return (
-		<Field label="Label">
+		// A long name, `CFrame.fromEulerAnglesXYZ`, takes the panel's width under
+		// its label rather than being cut off in the half beside it.
+		<Field label="Label" className={stacked ? "field--stacked" : undefined}>
 			<input
 				className="tb"
-				placeholder={nodeTitle(def, node)}
+				placeholder={placeholder}
+				title={node.label ? undefined : placeholder}
 				value={node.label ?? ""}
 				onChange={(e) => typing.edit((s) => renameNode(s, node.id, e.target.value))}
 				{...typing.field}

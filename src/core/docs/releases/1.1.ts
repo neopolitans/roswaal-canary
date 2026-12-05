@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.262",
+		date: "2026-12-06",
+		headline: "Glow works only where it can be seen, and the Profiler times it.",
+		changed: [
+			"Neon's glow is drawn, blurred and laid over only in the part of the screen its halos can reach, rather than across the whole screen. WebGPU.",
+			"The Profiler times the glow's sources and its blur as stages of their own, and says what share of the screen the glow covered.",
+			"The test switch Soft sun shadows in sixteen lookups is gone; one lookup remains.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.261",
 		date: "2026-12-06",
 		headline: "Sky light reaches as far as Studio's, and far sky light is one lookup.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.115.2",
+	version: "0.116.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.116.0",
+			roswaal: "1.1.0-canary.262",
+			date: "2026-12-06",
+			text: "Glow keeps to the screen rectangle the glowing parts in reach project to, widened by the blur's exact reach (glowRect.ts, glowReach): the source, fsDown and fsBlur scissored, glowAdd scissored, fsComposite's glow read only inside it; a held glow is held only for the same rectangle. New profile stage Glow blur (fsDown moved into blurGlow), Glow sources cut on every path, and Glow area in Live, profiles and their JSON. Soft sun shadows in sixteen lookups removed; LIT_SUN_SMOOTH is LIT_SUN_SUMMARY.",
+		},
 		{
 			version: "0.115.2",
 			roswaal: "1.1.0-canary.261",

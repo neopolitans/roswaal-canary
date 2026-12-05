@@ -11,7 +11,7 @@ import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import { effectTextures } from "../../core/effects.js";
-import { type LightingParams, SKY_FACES } from "../../core/lighting.js";
+import { type LightingParams, SKY_FACES, skyImagesMean } from "../../core/lighting.js";
 import type { FileMesh } from "../../core/mesh.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
 import { addUnions, unionOutline, unionsWaiting } from "../../core/unions.js";
@@ -165,6 +165,7 @@ import {
 	type RenderStats,
 	redrawnSince,
 	reflectionGrid,
+	SKY_GAIN,
 	skyLightReach,
 	splitByMesh,
 	stillSkip,
@@ -529,6 +530,28 @@ export interface CornerElements {
 function forView(view: ViewRenderer, image: ImageBitmap): Promise<ImageBitmap> {
 	if (view.backend !== "WebGPU") return Promise.resolve(image);
 	return createImageBitmap(image, { premultiplyAlpha: "default" }).catch(() => image);
+}
+
+/**
+ * A Sky's images' mean colour as the view draws them (skyImagesMean), read
+ * from small copies of the six: what parts fade into in Atmosphere's haze.
+ * Null where the page has no canvas to read them with.
+ */
+function meanOfSky(faces: readonly ImageBitmap[]): number[] | null {
+	try {
+		const side = 32;
+		const canvas = new OffscreenCanvas(side, side);
+		const ctx = canvas.getContext("2d", { willReadFrequently: true });
+		if (!ctx) return null;
+		const pixels = faces.map((face) => {
+			ctx.clearRect(0, 0, side, side);
+			ctx.drawImage(face, 0, 0, side, side);
+			return ctx.getImageData(0, 0, side, side).data;
+		});
+		return skyImagesMean(pixels, SKY_GAIN);
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -1102,7 +1125,25 @@ export class ViewportController {
 	}
 
 	/** A Sky's six images, kept for the session by the ids they were asked for under. */
-	private sky: { key: string; faces: Promise<ImageBitmap[] | null> } | null = null;
+	private sky: {
+		key: string;
+		faces: Promise<ImageBitmap[] | null>;
+		/** The images' mean colour, once read: see meanOfSky. */
+		mean?: number[] | null;
+	} | null = null;
+
+	/**
+	 * The haze's colour under a Sky's images, into the lighting and the view
+	 * once they are in: their mean, read once a Sky (see litFor).
+	 */
+	private skyHaze(view: ViewRenderer, lighting: LightingParams, faces: ImageBitmap[]): void {
+		const held = this.sky;
+		const mean = held && held.mean !== undefined ? held.mean : meanOfSky(faces);
+		if (held) held.mean = mean;
+		if (!mean || lighting.skyMean?.every((v, i) => v === mean[i])) return;
+		lighting.skyMean = mean;
+		if (this.view === view) view.setLighting(litFor(lighting, this.state.render.features));
+	}
 
 	/**
 	 * A Sky's six images into the view once Sign in with Roblox has them all,
@@ -1156,6 +1197,7 @@ export class ViewportController {
 			if (!faces || this.view !== view) return;
 			if (this.gave(view, "sky", faces)) {
 				for (const k of keys) this.tally.give(k);
+				this.skyHaze(view, lighting, faces);
 				return;
 			}
 			// Each face readied in a turn of its own, then all six into the view at once.
@@ -1170,7 +1212,10 @@ export class ViewportController {
 				"sky",
 				faces,
 				() => {
-					if (ready.filter(Boolean).length === faces.length) view.setSky(ready);
+					if (ready.filter(Boolean).length === faces.length) {
+						view.setSky(ready);
+						this.skyHaze(view, lighting, faces);
+					}
 					faces.forEach((face, i) => closeCopy(ready[i], face));
 				},
 				keys,

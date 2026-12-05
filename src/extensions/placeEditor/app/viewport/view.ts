@@ -1192,7 +1192,9 @@ export const CASCADE_MAP = 2048;
  * shadow map's reach there, as at Level 9, and ours stopped dead, leaving
  * everything past the reach sunlit (Studio captures, 2 Dec 2026: soft from
  * 100 studs at Level 10, 250 at 13, 500 at 16; at Levels 9 and 10 still
- * seen at 500). Drawn as the stand-in below Level 10 is: a small map, its
+ * seen at 500). Each level's own reach is quality.ts's, to where Studio's
+ * shadows end (SHADOW_END), at Levels 10 to 18; this is a reach to test
+ * with. Drawn as the stand-in below Level 10 is: a small map, its
  * edges blurred SOFT_WIDTH studs.
  */
 export const SOFT_REACH = 512;
@@ -1205,9 +1207,16 @@ export const SOFT_AT = 16 * SUN_CASCADES.length + 8;
 /**
  * Floats in the block the shaders read: a matrix a cascade, how far each
  * reaches, and a texel's width in each; then the soft cascade's matrix and
- * its reach, texel, blur and share of the layer (SOFT_AT).
+ * its reach, texel, blur and share of the layer (SOFT_AT); then the
+ * shadows' fade (FADE_AT).
  */
-export const CASCADE_BLOCK = SOFT_AT + 24;
+export const CASCADE_BLOCK = SOFT_AT + 28;
+/**
+ * Where the shadows' fade is in the block: the distance from the camera it
+ * starts at, and where the sun's shadows are gone (0, they go on). See
+ * ViewQuality.shadowFade.
+ */
+export const FADE_AT = SOFT_AT + 24;
 
 /**
  * With Sun through thin parts on (off at every level: a Studio artefact,
@@ -1234,6 +1243,12 @@ export interface ViewQuality {
 	blobWidth: number | null;
 	/** The soft cascade's reach past `reach`, where the level has one: see SOFT_REACH. */
 	softReach?: number | null;
+	/**
+	 * Studio's levels draw no sun shadow past a distance from the camera: the
+	 * shadows fade out from the first of these, in studs, and past the second
+	 * none is looked up, in the cascades or the place's one map. Null, they go on.
+	 */
+	shadowFade?: readonly [number, number] | null;
 	/**
 	 * Neon's glow found at half the view's size, where it is drawn at one
 	 * sample a pixel: its blur is half size already, and only a sliver of
@@ -2108,6 +2123,7 @@ export function cascadeBlock(
 ): Float32Array {
 	const block = new Float32Array(CASCADE_BLOCK);
 	const n = SUN_CASCADES.length;
+	if (quality.shadowFade) block.set(quality.shadowFade, FADE_AT);
 	// GlobalShadows off: no shadow from the sun at all, the whole-place map's included.
 	if (!on) block[n * 16 + 7] = 2;
 	if (!box || !on) return block;
@@ -3016,9 +3032,9 @@ export class CascadeCadence {
 		partsMoved: boolean,
 	): { block: Float32Array; due: boolean[] } | null {
 		const n = SUN_CASCADES.length;
-		// The sun, the softness, the cascades' reach or the map's size: all again.
+		// The sun, the softness, the cascades' reach, the map's size or the shadows' fade: all again.
 		// Not the soft cascade's matrix, which moves with the camera as theirs do.
-		const key = `${sun.join(",")}|${Array.from(fresh.subarray(n * 16, SOFT_AT)).join(",")}|${fresh[SOFT_AT + 16]},${fresh[SOFT_AT + 18]},${fresh[SOFT_AT + 19]}`;
+		const key = `${sun.join(",")}|${Array.from(fresh.subarray(n * 16, SOFT_AT)).join(",")}|${fresh[SOFT_AT + 16]},${fresh[SOFT_AT + 18]},${fresh[SOFT_AT + 19]}|${fresh[FADE_AT]},${fresh[FADE_AT + 1]}`;
 		const all = partsMoved || key !== this.key;
 		this.key = key;
 		// No maps (no place, or no sun shadow): the block as it is, when it changed.

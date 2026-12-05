@@ -35,7 +35,7 @@ describe("quality levels", () => {
 		expect(top.features).toEqual(STUDIO_FEATURES);
 		expect(top.distance).toBeNull();
 		expect(top.antialias).toBe("smaa");
-		expect(top.reach).toBe(578);
+		expect(top.reach).toBe(600);
 	});
 
 	it("draw as far as Studio's did at each level", () => {
@@ -76,7 +76,6 @@ describe("quality levels", () => {
 			"softEdges",
 			"skyReflections",
 			"sceneReflections",
-			"farShadows",
 			"particles",
 			"blur",
 		];
@@ -113,17 +112,19 @@ describe("quality levels", () => {
 
 	it("reach as far as Studio's sharp shadows did, the stand-in further and blurred", () => {
 		expect(QUALITY_LEVELS.slice(9).map((q) => q.reach)).toEqual([
-			90, 124, 164, 209, 269, 318, 385, 430, 528, 578, 578, 578, 578, 578, 578, 578,
+			90, 124, 164, 209, 269, 318, 385, 430, 528, 600, 600, 600, 600, 600, 600, 600,
 		]);
 		expect(qualityLevel(9).reach).toBeGreaterThan(qualityLevel(10).reach);
 		expect(qualityLevel(9).blobWidth).toBeGreaterThan(0);
 	});
 
-	it("go on past the sharp reach with soft shadows from Level 10 to 16, as Studio's did", () => {
+	it("go on past the sharp reach with soft shadows from Level 10 to 18, as Studio's did", () => {
 		expect(QUALITY_LEVELS.map((q) => q.softReach !== null)).toEqual(
-			QUALITY_LEVELS.map((q) => q.level >= 10 && q.level <= 16),
+			QUALITY_LEVELS.map((q) => q.level >= 10 && q.level <= 18),
 		);
-		expect(qualityLevel(9).reach).toBe(qualityLevel(10).softReach);
+		// Each to where Studio's shadows end at its level, the stand-in below Level 10 too.
+		for (const q of QUALITY_LEVELS.slice(0, 18))
+			expect(q.softReach ?? q.reach).toBe(q.shadowEnd?.[1]);
 	});
 
 	it("never take away what a lower level has, and reach further as they rise", () => {
@@ -160,9 +161,12 @@ describe("quality levels", () => {
 				...STUDIO_FEATURES,
 				matGrain: true,
 				lavaHalo: true,
+				// Studio draws no sun shadow past about 600 studs: past its levels they go on.
+				farShadows: true,
 			});
+		expect(qualityLevel(21).features.farShadows).toBe(false);
 		expect(changedFrom(qualityLevel(25).features).sort()).toEqual(
-			["lavaHalo", "matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
+			["farShadows", "lavaHalo", "matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
 		);
 		expect(qualityLevel(25).features.thinWallsBlockSky).toBe(true);
 	});

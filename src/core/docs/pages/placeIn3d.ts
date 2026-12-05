@@ -307,11 +307,11 @@ export function placeEditorRenderingPage(): DocPage {
 					["13–16", "Parts to 2,200–6,000 studs, SMAA, shadows reaching further"],
 					[
 						"17–21",
-						"Every part, far shadows, soft edges, sky and scene reflections, blur; 150% at 18 and the screen's native resolution from 19; 21 is As Studio. No level turns on MSAA: Settings' Antialiasing does",
+						"Every part, soft edges, sky and scene reflections, blur; sun shadows end about 600 studs from the camera, as Studio's do; 150% at 18 and the screen's native resolution from 19; 21 is As Studio. No level turns on MSAA: Settings' Antialiasing does",
 					],
 					[
 						"22",
-						"Realtime reflections: Exact on every screen. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level. CrackedLava glow: a halo round its cracks, which Studio does not draw",
+						"Realtime reflections: Exact on every screen. Far shadows: the sun's shadows go on past where Studio's end. Material grain: Roswaal's own fine noise and patterns, which Studio draws at no level. CrackedLava glow: a halo round its cracks, which Studio does not draw",
 					],
 					["23", "Realtime light objects: every pixel lit by each light, in any LightingStyle"],
 					["24", "Realtime ambient lighting: Realtime on every screen"],

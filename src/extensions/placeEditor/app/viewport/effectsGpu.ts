@@ -205,8 +205,7 @@ fn fxAir(d: f32, y: f32) -> vec4f {
 		let k = clamp((d - fx.fog.x) / max(fx.fog.y - fx.fog.x, 1.0), 0.0, 1.0);
 		return vec4f(fx.fogColour.rgb, k);
 	}
-	let thin = exp(-max(y, 0.0) * 0.004);
-	return vec4f(fx.hazeColour.rgb, 1.0 - exp(-d * fx.fog.w * thin));
+	return vec4f(fx.hazeColour.rgb, 1.0 - exp(-d * fx.fog.w));
 }
 // The effects' own curve, channel by channel, so a cyan beam stays cyan.
 fn fxCurve(x: vec3f) -> vec3f {

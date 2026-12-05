@@ -44,9 +44,16 @@ export interface LightingParams {
 	ground: number[];
 	/** 2 to the ExposureCompensation. */
 	exposure: number;
-	/** Atmosphere's haze: how fast it thickens with distance, and its colour. */
+	/** Atmosphere's haze: how fast it thickens with distance (hazePerStud), and the colour parts fade into. */
 	hazeDensity: number;
 	hazeColour: number[];
+	/** Atmosphere's Offset, 0 to 1: see hazeColourOf. */
+	hazeOffset?: number;
+	/**
+	 * A Sky's six images' mean colour, linear, once the view has them (the
+	 * controller's loadSky): what parts fade into under them, in hazeColour's place.
+	 */
+	skyMean?: number[];
 	/** Lighting's own fog, used when there is no Atmosphere. */
 	fog: { start: number; end: number; colour: number[]; on: boolean };
 	glare: number;
@@ -124,6 +131,78 @@ const FILL = [1.05, 1.4, 1.85];
 /** Studio's sky as its captures show it, run back through our display transform, for an Atmosphere of Density 0.3. */
 const ZENITH = [0.2472, 0.8251, 1.3945];
 const HORIZON = [0.5865, 1.0226, 1.312];
+
+/**
+ * How much of a part's light Atmosphere's haze takes a stud, for a Density:
+ * what is left after d studs is exp(-d * hazePerStud(Density)). Fitted to
+ * Studio's screen captures (5 Dec 2026) of grey panels 25 to 3,500 studs
+ * off, at Density 0.1, 0.26, 0.5 and 0.8 against Density 0: the loss a stud
+ * was 1.0e-5, 4.9e-4, 6.6e-3 and 4.4e-2, the fourth power of Density to
+ * within 8% at each, and the same along a row from 100 to 3,500 studs, so
+ * a plain exponential. It was the same at 200 studs up as at 5,000, looking
+ * 28 degrees up as down, and with the sun before the panels as behind them:
+ * no thinning with height, and nothing of the sun's direction. Offset, Color
+ * and Decay did not change it (Haze and Glare 0).
+ */
+export const HAZE_RATE = 0.107;
+export function hazePerStud(density: number): number {
+	const d = Math.max(0, Math.min(1, density));
+	return HAZE_RATE * d * d * d * d;
+}
+
+/**
+ * How much of the haze's colour is the sky's one mean colour, for an Offset;
+ * the rest is the sky behind the part. In Studio's captures a panel wholly
+ * in haze was the sky behind it at Offset 0, so it vanished, and one flat
+ * colour at Offset 1, the same looking up, down and level: under a plain
+ * Sky about the sky's mean. Between them, level with the camera, 0.2, 0.6
+ * and 0.9 of the way at Offset 0.25, 0.5 and 0.75: a smooth step.
+ */
+export function hazeMeanShare(offset: number): number {
+	const o = Math.max(0, Math.min(1, offset));
+	return o * o * (3 - 2 * o);
+}
+
+/**
+ * The colour parts fade into: the sky behind them, taken as `behind`, and
+ * the sky's mean by Offset's share. Atmosphere's Color and Decay are not in
+ * it: with Haze 0 neither changed a panel in Studio's captures.
+ */
+export function hazeColourOf(
+	behind: readonly number[],
+	mean: readonly number[],
+	offset: number,
+): number[] {
+	return mix([...behind], [...mean], hazeMeanShare(offset));
+}
+
+/**
+ * The mean colour of the sky made here, over every direction: its zenith
+ * from 0.14 up, its horizon, and the ground below (see the shaders' sky).
+ */
+export function madeSkyMean(
+	zenith: readonly number[],
+	horizon: readonly number[],
+	ground: readonly number[],
+): number[] {
+	return zenith.map((z, i) => 0.465 * z + 0.085 * horizon[i] + 0.45 * ground[i]);
+}
+
+/**
+ * A Sky's images' mean colour as the view draws them, linear: `faces` are
+ * their pixels, RGBA bytes, and `gain` the view's SKY_GAIN.
+ */
+export function skyImagesMean(faces: readonly ArrayLike<number>[], gain: number): number[] {
+	const sum = [0, 0, 0];
+	let n = 0;
+	for (const px of faces) {
+		for (let i = 0; i + 3 < px.length; i += 4) {
+			for (let k = 0; k < 3; k++) sum[k] += (px[i + k] / 255) ** 2.2;
+			n++;
+		}
+	}
+	return sum.map((v) => (n ? (v / n) * gain : 0));
+}
 
 /**
  * A place's post effects, those that are on, under Lighting or Workspace's
@@ -259,6 +338,9 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		moon ? 0 : lowSun * 0.6,
 	).map((v) => v * (0.05 + 0.95 * day));
 
+	const ground = horizon.map((v) => v * 0.32);
+	const hazeOffset = atmosphere ? prop(atmosphere, "Offset", 0) : 0;
+
 	notes.push([
 		"Haze",
 		atmosphere ? `Atmosphere, density ${+density.toFixed(3)}` : "Lighting's fog, no Atmosphere",
@@ -294,11 +376,12 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		skyFill,
 		zenith,
 		horizon,
-		ground: horizon.map((v) => v * 0.32),
+		ground,
 		exposure: 2 ** prop(lighting, "ExposureCompensation", 0),
-		// Density is a 0-1 dial; this is haze per stud.
-		hazeDensity: density * 0.0011,
-		hazeColour: horizon,
+		hazeDensity: hazePerStud(density),
+		// Parts far off are seen against the horizon: the sky behind them is its colour.
+		hazeColour: hazeColourOf(horizon, madeSkyMean(zenith, horizon, ground), hazeOffset),
+		hazeOffset,
 		fog: {
 			start: prop(lighting, "FogStart", 0),
 			end: prop(lighting, "FogEnd", 100000),

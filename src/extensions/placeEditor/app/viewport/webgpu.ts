@@ -1881,12 +1881,14 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
 // soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
 // 1 for Simpler sun shadows' one lookup in a sharp cascade, and 1 to skip sky light lookups (a test switch).
+// fade: where the sun's shadows start to fade out, in studs from the camera, and where they are gone
+// (0, they go on): see FADE_AT.
 // sumAt, sumZ, sumHow: Soft sun shadows on trial (LIT_SUN_SUMMARY), a cascade each and the soft one last.
 // sumAt the summary's first texel in its layer, its blocks across (0: none, the map itself read) and the
 // map's radius in studs; sumZ where its band of depths begins, a unit of the map's depth in bands, a
 // block's side as a share of the band's length, and the edge's gain; sumHow the summaries' layer, half
 // the maps' side (a summary's most) and a texel of them as a share of their side.
-struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f, sumAt: array<vec4f, 4>, sumZ: array<vec4f, 4>, sumHow: vec4f };
+struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f, fade: vec4f, sumAt: array<vec4f, 4>, sumZ: array<vec4f, 4>, sumHow: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
 // The summaries' texels as they are, four a lookup: see sunSummarySees.
@@ -2028,8 +2030,20 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 }
 fn sunSees(p: vec3f, n: vec3f) -> f32 {
 	if (skyU.info.w < 0.5 || cascU.texel.w > 1.5) { return 1.0; }
+	let d = length(p - u.camPos.xyz);
+	// Studio's levels draw no sun shadow past a distance from the camera
+	// (cascU.fade, fitted to its screen captures: see quality.ts's
+	// SHADOW_END): past it no map is looked up at all, and up to it the
+	// shadow fades out. One call still, for the lookups' sake.
+	if (cascU.fade.y > 0.0 && d >= cascU.fade.y) { return 1.0; }
+	let seen = sunSeesAt(p, n, d);
+	if (cascU.fade.y > 0.0) {
+		return mix(seen, 1.0, clamp((d - cascU.fade.x) / max(cascU.fade.y - cascU.fade.x, 0.001), 0.0, 1.0));
+	}
+	return seen;
+}
+fn sunSeesAt(p: vec3f, n: vec3f, d: f32) -> f32 {
 	if (cascU.texel.w > 0.5) {
-		let d = length(p - u.camPos.xyz);
 		// One call, the cascade chosen first: written once, not once a cascade,
 		// which a tablet's GPU pays for in every pixel whichever is taken.
 		// Past them, the soft cascade (3) where the level has one.
@@ -2220,13 +2234,13 @@ fn display(c: vec3f) -> vec3f {
 	return pow(t, vec3f(1.0 / 2.2));
 }
 // The air between a surface and the camera: Lighting's fog, or the
-// Atmosphere's haze, thinner with height as air is.
+// Atmosphere's haze, the same at every height as in Studio's screen
+// captures (see lighting.ts's hazePerStud): a part fades into the sky's colour.
 fn air(c: vec3f, d: f32, y: f32) -> vec3f {
 	if (u.fog.z > 0.5) {
 		return mix(c, u.fogColour.rgb, clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1.0), 0.0, 1.0));
 	}
-	let thin = exp(-max(y, 0.0) * 0.004);
-	return mix(c, u.hazeColour.rgb, 1.0 - exp(-d * u.horizon.w * thin));
+	return mix(c, u.hazeColour.rgb, 1.0 - exp(-d * u.horizon.w));
 }
 // Roswaal's own hash, for a random-looking value per cell of a pattern. The
 // shifts and multipliers were found by \`scripts/find-hash.mjs\`, which says how.

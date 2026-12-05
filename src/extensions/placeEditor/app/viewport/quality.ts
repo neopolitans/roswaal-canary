@@ -13,7 +13,7 @@
 import type { AntialiasMode } from "./antialias.js";
 import { ROSWAAL_TOP, STUDIO_TOP } from "./levels.js";
 import { featuresAtLevel, type RenderFeatures } from "./renderFeatures.js";
-import { GLOW_COARSE_RATIO, SOFT_REACH, type ViewQuality } from "./view.js";
+import { GLOW_COARSE_RATIO, type ViewQuality } from "./view.js";
 
 export interface QualityLevel {
 	level: number;
@@ -26,8 +26,14 @@ export interface QualityLevel {
 	antialias: AntialiasMode;
 	/** How far from the camera the sun's sharp shadows reach, in studs. */
 	reach: number;
-	/** Past `reach`, how far soft shadows go on, as Studio's do at Levels 10 to 16; null, none. */
+	/** Past `reach`, how far soft shadows go on, as Studio's do at Levels 10 to 18; null, none. */
 	softReach: number | null;
+	/**
+	 * Where the sun's shadows fade out and where they are gone, in studs from
+	 * the camera, as Studio's are at Levels 1 to 21 (SHADOW_END); null from
+	 * Level 22, Roswaal's own, whose shadows go on over the whole place.
+	 */
+	shadowEnd: readonly [number, number] | null;
 	/** Each sun shadow map's side, in texels. */
 	shadowMap: number;
 	/**
@@ -58,11 +64,10 @@ const DISTANCE: [number, number | null][] = [
  * How far from the camera the sun's sharp shadows reach, fitted to Studio's
  * captures at each level (22 Nov 2026): a floor of shadows from 40 to 1,200
  * studs, cast from just above it and from 1,000 studs up, which reached as
- * far. Below Level 10 the blurred stand-in reaches as far as Studio's voxel
- * shadows did beyond Level 10's map.
+ * far. Below Level 10 the blurred stand-in reaches as far as Studio's soft
+ * shadows did (SHADOW_END).
  */
 const REACH: [number, number][] = [
-	[1, SOFT_REACH],
 	[10, 90],
 	[11, 124],
 	[12, 164],
@@ -72,8 +77,39 @@ const REACH: [number, number][] = [
 	[16, 385],
 	[17, 430],
 	[18, 528],
-	[19, 578],
+	// The sharp maps go on to where Studio's shadows are gone: see SHADOW_END.
+	[19, 600],
 ];
+
+/**
+ * Where Studio draws the last of the sun's shadows, by the lowest level:
+ * the distance from the camera its fade starts at, and where nothing is
+ * left. Fitted to Studio's screen captures at each EditQualityLevel (5 Dec
+ * 2026): a wall 80 studs high and 4,000 long on a grey floor, its shadow
+ * running away from the camera, the darkness read every 2 studs. At Levels
+ * 19 to 21 nine tenths of it was left at 577 to 582 studs, half at 587 to
+ * 590 and a tenth at 594 to 598, from 60, 100, 200 and 450 studs above the
+ * floor, facing the wall and 35 degrees off it, at FieldOfView 70 and 40
+ * alike, and under posts 12 studs high as under the wall: a distance from
+ * the camera, not a depth. Lower levels' soft shadows ended sooner and over
+ * fewer studs: half left at 337 (Levels 1 to 5), 441, 477, 512, 547 (6 to
+ * 9), 583 (10 to 12) and 587 (13 to 18).
+ */
+const SHADOW_END: [number, readonly [number, number]][] = [
+	[1, [334, 340]],
+	[6, [438, 446]],
+	[7, [472, 480]],
+	[8, [509, 517]],
+	[9, [542, 552]],
+	[10, [576, 589]],
+	[13, [582, 592]],
+	[19, [576, 600]],
+];
+
+/** Where a level's sun shadows fade out and end, or null past Studio's levels: see SHADOW_END. */
+export function shadowEnd(level: number): readonly [number, number] | null {
+	return level > STUDIO_TOP ? null : stepped(SHADOW_END, level);
+}
 
 function stepped<T>(table: [number, T][], level: number): T {
 	let value = table[0][1];
@@ -82,6 +118,8 @@ function stepped<T>(table: [number, T][], level: number): T {
 }
 
 function makeLevel(level: number): QualityLevel {
+	// Studio's own end, at every level: Roswaal's levels draw on past it, from the place's one map.
+	const end = stepped(SHADOW_END, level)[1];
 	return {
 		level,
 		distance: stepped(DISTANCE, level),
@@ -89,9 +127,11 @@ function makeLevel(level: number): QualityLevel {
 		// Mini from 15 ms of GPU a frame to 62, one draw or two (canary.16), for
 		// little to see over SMAA. It is the Antialiasing setting's to choose.
 		antialias: level >= 13 ? "smaa" : level >= 10 ? "fxaa" : "off",
-		reach: stepped(REACH, level),
-		// Past the sharp reach, soft shadows as Studio's at Levels 10 to 16: see SOFT_REACH.
-		softReach: level >= 10 && level <= 16 ? SOFT_REACH : null,
+		// Below Level 10 the blurred stand-in, as far as Studio's soft shadows went.
+		reach: level <= 9 ? end : stepped(REACH, level),
+		// Past the sharp reach, soft shadows as Studio's at Levels 10 to 18, to where they end: see SOFT_REACH.
+		softReach: level >= 10 && level <= 18 ? end : null,
+		shadowEnd: shadowEnd(level),
 		shadowMap: level <= 9 ? 512 : level <= 12 ? 1024 : 2048,
 		blobWidth: level <= 9 ? 3 : null,
 		features: featuresAtLevel(level),
@@ -118,6 +158,7 @@ export function viewQuality(q: QualityLevel, pixelRatio = 1): ViewQuality {
 		distance: q.distance,
 		reach: q.reach,
 		softReach: q.softReach,
+		shadowFade: q.shadowEnd,
 		blobWidth: q.blobWidth,
 		glowHalf: q.level <= 12,
 		glowCoarse: pixelRatio >= GLOW_COARSE_RATIO,

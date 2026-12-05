@@ -198,8 +198,7 @@ out vec4 o;
 vec4 fxAir(float d, float y) {
 	if (FX[7].w < 0.5) return vec4(0.0);
 	if (FX[6].z > 0.5) return vec4(FX[7].rgb, clamp((d - FX[6].x) / max(FX[6].y - FX[6].x, 1.0), 0.0, 1.0));
-	float thin = exp(-max(y, 0.0) * 0.004);
-	return vec4(FX[8].rgb, 1.0 - exp(-d * FX[6].w * thin));
+	return vec4(FX[8].rgb, 1.0 - exp(-d * FX[6].w));
 }
 vec3 fxCurve(vec3 x) {
 	vec3 p = pow(max(x, vec3(1e-6)), vec3(${FX_CURVE.power}));

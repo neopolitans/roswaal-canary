@@ -2372,4 +2372,142 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 240_000);
+
+	/**
+	 * Atmosphere's haze and the end of the sun's shadows, as fitted to
+	 * Studio's screen captures (lighting.ts's hazePerStud, quality.ts's
+	 * SHADOW_END): a grey wall 1,000 studs off keeps exp(-1000 * rate) of its
+	 * light under a black haze, and a shadow 300 studs off is whole with no
+	 * fade, half gone midway through one and gone past its end.
+	 */
+	it("dims a far wall by the haze's rate and ends the sun's shadows at the fade", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { hazePerStud } = await import("../src/extensions/placeEditor/core/lighting.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(row.buffer);
+		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		// Mid grey, opaque.
+		words[12] = (128 | (128 << 8) | (128 << 16) | (255 << 24)) >>> 0;
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const blocks = (list: [size: number[], at: number[]][]) => {
+			const data = new Float32Array(SCENE_STRIDE * list.length);
+			list.forEach(([size, at], i) => {
+				const one = row.slice();
+				one.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+				one.set(at, 9);
+				data.set(one, i * SCENE_STRIDE);
+			});
+			return {
+				...scene,
+				kinds: { ...empty(scene.kinds), block: { data, count: list.length } },
+				translucent: empty(scene.translucent),
+			};
+		};
+		const wall = blocks([
+			[
+				[6000, 6000, 1],
+				[0, 0, -1000],
+			],
+		]);
+		await view.init(canvas as unknown as HTMLCanvasElement, wall);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = {
+			...onThisDevice(top.features),
+			bloom: false,
+			colourCorrection: false,
+			blur: false,
+			neonGlow: false,
+		};
+		view.setShadowMap(top.shadowMap);
+		view.setRender({ ...DEFAULT_RENDER, features });
+		// The middle of the view: its mean display value, 0 to 255.
+		const middle = async (camera: Camera) => {
+			for (let i = 0; i < 6; i++) {
+				view.draw(camera);
+				await view.settled();
+			}
+			await view.pipelinesReady();
+			view.draw(camera);
+			await view.settled();
+			const drawn = current();
+			if (!drawn) return 0;
+			const got = await pixels(drawn.device, drawn.texture);
+			let sum = 0;
+			for (let y = HEIGHT / 2 - 2; y < HEIGHT / 2 + 2; y++)
+				for (let x = WIDTH / 2 - 2; x < WIDTH / 2 + 2; x++)
+					for (let k = 0; k < 3; k++) sum += got[(y * WIDTH + x) * 4 + k];
+			return sum / 48;
+		};
+		// The view's display curve for a grey, and a display value back to light: see the shaders' display.
+		const display = (x: number) => {
+			// A grey through the curve's two matrices: each row's sum, then each row's again.
+			const w = [1.0, 1.0, 1.0].map(
+				(k) =>
+					(k * x * (k * x + 0.0245786) - 0.000090537) /
+					(k * x * (0.983729 * k * x + 0.432951) + 0.238081),
+			);
+			return (
+				Math.min(1, Math.max(0, 1.60475 * w[0] - 0.53108 * w[1] - 0.07367 * w[2])) ** (1 / 2.2)
+			);
+		};
+		const light = (value: number) => {
+			let [lo, hi] = [0, 50];
+			for (let i = 0; i < 50; i++) {
+				const mid = (lo + hi) / 2;
+				if (display(mid) < value / 255) lo = mid;
+				else hi = mid;
+			}
+			return lo;
+		};
+		const ahead: Camera = { eye: [0, 0, 0], at: [0, 0, -1], near: 0.5, far: 5000 };
+		const air = { ...lighting, fog: { ...lighting.fog, on: false }, hazeColour: [0, 0, 0] };
+		view.setQuality(viewQuality(top, 1));
+		view.setLighting(litFor({ ...air, hazeDensity: 0 }, features));
+		const clear = await middle(ahead);
+		const rate = hazePerStud(0.26);
+		view.setLighting(litFor({ ...air, hazeDensity: rate }, features));
+		const hazed = await middle(ahead);
+		expect(clear).toBeGreaterThan(40);
+		expect(light(hazed) / light(clear)).toBeCloseTo(Math.exp(-1000 * rate), 1);
+
+		// A slab 60 studs over a floor, its shadow 300 studs from the camera, in the middle of the view.
+		const sun = [0.3, 0.9, 0.2].map((v) => v / Math.hypot(0.3, 0.9, 0.2));
+		const spot = [0, 0, -Math.sqrt(300 * 300 - 150 * 150)];
+		const slab = spot.map((v, a) => v + (sun[a] * 60) / sun[1]);
+		view.setScene(
+			blocks([
+				[
+					[3000, 2, 3000],
+					[0, -1, 0],
+				],
+				[[60, 2, 60], slab],
+			]),
+		);
+		view.setLighting(litFor({ ...air, hazeDensity: 0, sun, sunShadows: true }, features));
+		const down: Camera = { eye: [0, 150, 0], at: spot, near: 0.5, far: 5000 };
+		const seen: number[] = [];
+		for (const shadowFade of [null, [250, 350], [100, 200]] as const) {
+			view.setQuality({ ...viewQuality(top, 1), shadowFade });
+			seen.push(await middle(down));
+		}
+		const [whole, half, none] = seen;
+		// Past the fade's end the floor is as with no sun shadows at all.
+		view.setLighting(litFor({ ...air, hazeDensity: 0, sun, sunShadows: false }, features));
+		expect(Math.abs((await middle(down)) - none)).toBeLessThan(2);
+		expect(none - whole).toBeGreaterThan(15);
+		expect(half).toBeGreaterThan(whole + 0.2 * (none - whole));
+		expect(half).toBeLessThan(none - 0.2 * (none - whole));
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 240_000);
 });

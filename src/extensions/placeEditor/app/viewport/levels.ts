@@ -14,7 +14,8 @@ export const STUDIO_TOP = 21;
 
 /**
  * From here, reflections are drawn exactly every frame, not from a grid of
- * kept cubes, and materials have Roswaal's own grain, which Studio draws at no level.
+ * kept cubes, materials have Roswaal's own grain, which Studio draws at no
+ * level, and the sun's shadows go on past where Studio's end.
  */
 export const REALTIME_REFLECTIONS = 22;
 /** From here, light objects are lit pixel by pixel, not from the light grid, whatever the LightingStyle. */
@@ -29,7 +30,7 @@ export const ROSWAAL_TOP = FIXES_LEVEL;
 
 /** What each level past Studio's adds. */
 const BEYOND: Record<number, string> = {
-	[REALTIME_REFLECTIONS]: "Realtime reflections, material grain and CrackedLava glow",
+	[REALTIME_REFLECTIONS]: "Realtime reflections, far shadows, material grain and CrackedLava glow",
 	[REALTIME_LIGHTS]: "Realtime light objects",
 	[REALTIME_AMBIENT]: "Realtime ambient lighting",
 	[FIXES_LEVEL]: "Roswaal fixes",

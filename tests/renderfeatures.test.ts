@@ -60,9 +60,9 @@ describe("the Rendering panel's switches", () => {
 	it("are all on as Studio draws the place, each in one group, every step with its own", () => {
 		// Every switch on as Studio draws the place, but the Roswaal fixes and the
 		// switches turned on by hand (Occlusion culling), which are off.
-		// Material grain and CrackedLava's glow too: Roswaal's own, which only
-		// levels past Studio's add.
-		const beyond = ["matGrain", "lavaHalo"];
+		// Material grain, CrackedLava's glow and Far shadows too: Roswaal's own,
+		// which only levels past Studio's add.
+		const beyond = ["matGrain", "lavaHalo", "farShadows"];
 		expect(
 			FEATURES.every(
 				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && !beyond.includes(i.key)),
@@ -96,7 +96,7 @@ describe("the Rendering panel's switches", () => {
 	});
 
 	it("take a switch under another off with it", () => {
-		const f = { ...STUDIO_FEATURES, sunShadows: false };
+		const f = { ...STUDIO_FEATURES, farShadows: true, sunShadows: false };
 		expect(f.farShadows).toBe(true);
 		expect(featureOn(f, "farShadows")).toBe(false);
 		expect(featureBits(f) & FEATURE_BIT.farShadows).toBe(0);

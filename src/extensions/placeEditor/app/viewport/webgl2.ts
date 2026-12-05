@@ -102,6 +102,7 @@ import {
 	cascadeBlock,
 	coarseOrigin,
 	DEFAULT_RENDER,
+	FADE_AT,
 	FOV,
 	FULL_QUALITY,
 	fingerprint,
@@ -260,10 +261,10 @@ vec3 aces(vec3 colour) {
 	return clamp(o * (a / b), 0.0, 1.0);
 }
 vec3 display(vec3 c) { vec3 t = aces(c * L[3].w); return pow(t, vec3(1.0 / 2.2)); }
+// Atmosphere's haze the same at every height, as WebGpuView's air.
 vec3 air(vec3 c, float d, float y) {
 	if (L[8].z > 0.5) return mix(c, L[9].rgb, clamp((d - L[8].x) / max(L[8].y - L[8].x, 1.0), 0.0, 1.0));
-	float thin = exp(-max(y, 0.0) * 0.004);
-	return mix(c, L[10].rgb, 1.0 - exp(-d * L[4].w * thin));
+	return mix(c, L[10].rgb, 1.0 - exp(-d * L[4].w));
 }
 `;
 // A material's pattern, as WebGpuView's \`pattern\` draws it.
@@ -674,6 +675,8 @@ uniform vec4 cascTexel;
 // reach, texel, blur (studs) and its map's share of the layer (SOFT_AT).
 uniform mat4 cascSoftView;
 uniform vec4 cascSoft;
+// Where the sun's shadows start to fade out and where they are gone (0, they go on): see FADE_AT.
+uniform vec4 cascFade;
 const vec2 POISSON[8] = vec2[8](
 	vec2(-0.840, -0.074), vec2(0.962, -0.195), vec2(-0.203, 0.621), vec2(0.185, -0.893),
 	vec2(-0.326, -0.406), vec2(-0.696, 0.457), vec2(0.473, -0.480), vec2(0.519, 0.767));
@@ -699,10 +702,18 @@ float cascadeSees(int k, vec3 p, vec3 n) {
 	for (int j = 4; j < 8; j++) seen += texture(sunMaps, vec4(q.xy + POISSON[j] * r, float(k), q.z - 0.00005));
 	return seen / 8.0;
 }
+float sunSeesAt(vec3 p, vec3 n, float d);
 float sunSees(vec3 p, vec3 n) {
 	if (skyInfo.w < 0.5 || cascTexel.w > 1.5) return 1.0;
+	float d = length(p - L[6].xyz);
+	// No sun shadow past Studio's own end, and a fade up to it, as WebGpuView's sunSees.
+	if (cascFade.y > 0.0 && d >= cascFade.y) return 1.0;
+	float seen = sunSeesAt(p, n, d);
+	if (cascFade.y > 0.0) return mix(seen, 1.0, clamp((d - cascFade.x) / max(cascFade.y - cascFade.x, 0.001), 0.0, 1.0));
+	return seen;
+}
+float sunSeesAt(vec3 p, vec3 n, float d) {
 	if (cascTexel.w > 0.5) {
-		float d = length(p - L[6].xyz);
 		// The cascade chosen first, then one call, as WebGpuView's: each call is
 		// inlined whole. Past the sharp ones, the soft cascade where the level has one.
 		int k = d < cascFar.x ? 0 : d < cascFar.y ? 1 : d < cascFar.z ? 2 : d < cascSoft.x ? 3 : -1;
@@ -5333,6 +5344,7 @@ export class WebGl2View implements ViewRenderer {
 			| "cascTexel"
 			| "cascSoftView"
 			| "cascSoft"
+			| "cascFade"
 			| "coarse"
 			| "coarseAt"
 			| "reach",
@@ -5363,6 +5375,7 @@ export class WebGl2View implements ViewRenderer {
 				cascTexel: gl.getUniformLocation(program, "cascTexel"),
 				cascSoftView: gl.getUniformLocation(program, "cascSoftView"),
 				cascSoft: gl.getUniformLocation(program, "cascSoft"),
+				cascFade: gl.getUniformLocation(program, "cascFade"),
 			};
 			this.skyLocations.set(program, at);
 		}
@@ -5708,6 +5721,7 @@ export class WebGl2View implements ViewRenderer {
 				this.cascadeLast.subarray(SOFT_AT, SOFT_AT + 16),
 			);
 			gl.uniform4fv(sky.cascSoft, this.cascadeLast.subarray(SOFT_AT + 16, SOFT_AT + 20));
+			gl.uniform4fv(sky.cascFade, this.cascadeLast.subarray(FADE_AT, FADE_AT + 4));
 		}
 		gl.uniform1f(prog.outline, outline ? 1 : 0);
 		const band = this.outlineWidth * (this.width / (this.canvas?.clientWidth || this.width));

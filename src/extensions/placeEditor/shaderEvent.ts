@@ -98,11 +98,14 @@ export function markShadersBuilt(fingerprint: string, ms: number, pipelines: num
 }
 
 /**
- * Settings' "Build after an update": as set, or by default on with a mouse and
- * off on a touch screen. Safari compiles each of the lit pipelines' sets of
- * switches as a shader of its own, about 3 s each on an A15 iPad, and every
- * quality level's after an update stalled it for minutes, its assets loading
- * a few in that time (start log, 4 Dec 2026); a tablet builds what it draws.
+ * Settings' "Build every shader": as set, or by default on with a mouse and
+ * off on a touch screen. On, a start builds the lit pipelines for every
+ * switch as well as its own (WebGpuView.buildCatchAll), and after an update
+ * every quality level's in the background. Safari compiles each of the lit
+ * pipelines' sets of switches as a shader of its own, about 3 s each on an
+ * A15 iPad, and every quality level's after an update stalled it for
+ * minutes, its assets loading a few in that time (start log, 4 Dec 2026);
+ * the catch-all set was half its cold start. A tablet builds what it draws.
  */
 export function autoBuildWanted(): boolean {
 	try {

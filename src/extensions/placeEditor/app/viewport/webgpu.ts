@@ -2833,8 +2833,8 @@ export class WebGpuView implements ViewRenderer {
 	private device!: GPUDevice;
 	private context!: GPUCanvasContext;
 	private format!: GPUTextureFormat;
-	private solid!: GPURenderPipeline;
-	private solidWrite!: GPURenderPipeline;
+	private solid?: GPURenderPipeline;
+	private solidWrite?: GPURenderPipeline;
 	private farDepthPipe: GPURenderPipeline | null = null;
 	/** The lean path's occlusion depth, about DEPTH_COLS * 4 texels across. */
 	private farSmall: GPUTexture | null = null;
@@ -2893,7 +2893,7 @@ export class WebGpuView implements ViewRenderer {
 	/** The see-through parts, drawn last and blended, re-sorted as the camera moves. */
 	private clear: (Draw & { source: Float32Array; sorted: Float32Array })[] = [];
 	private clearEye: number[] | null = null;
-	private blended!: GPURenderPipeline;
+	private blended?: GPURenderPipeline;
 	/** See-through Glass: its depth first, then its colour, so nothing see-through shows behind it. */
 	private glass: Draw[] = [];
 	/** Fully transparent parts a Highlight covers: the highlights' mask alone draws them. */
@@ -2903,7 +2903,7 @@ export class WebGpuView implements ViewRenderer {
 	private glassHides = true;
 	private scene?: PlaceScene;
 	private glassDepth!: GPURenderPipeline;
-	private glassBlended!: GPURenderPipeline;
+	private glassBlended?: GPURenderPipeline;
 	// The glow: what gives light drawn small, blurred, and added over the
 	// finished frame, which is drawn into its own texture first for it.
 	private glowing = false;
@@ -3623,15 +3623,7 @@ export class WebGpuView implements ViewRenderer {
 	 * ones for every switch until then. A set built is kept, so turning a
 	 * switch back is no wait.
 	 */
-	private litFor(bits: number): Record<LitKind, GPURenderPipeline> {
-		const generic = {
-			solid: this.solid,
-			solidWrite: this.solidWrite,
-			blended: this.blended,
-			glassBlended: this.glassBlended,
-			lamps: this.lampsPipe,
-			image: this.imagePipeline,
-		};
+	private litFor(bits: number): Record<LitKind, GPURenderPipeline> | null {
 		const built = this.litBuilt.get(bits);
 		if (built) return built;
 		if (built === undefined) {
@@ -3651,13 +3643,12 @@ export class WebGpuView implements ViewRenderer {
 			).then(
 				(pipes) => {
 					this.noteSlowBuild(`lit set ${bits}`, from);
-					this.litBuilt.set(
-						bits,
-						Object.fromEntries(kinds.map((k, i) => [k, pipes[i]])) as Record<
-							LitKind,
-							GPURenderPipeline
-						>,
-					);
+					const set = Object.fromEntries(kinds.map((k, i) => [k, pipes[i]])) as Record<
+						LitKind,
+						GPURenderPipeline
+					>;
+					this.litBuilt.set(bits, set);
+					this.litLast = set;
 					this.onRedraw?.();
 				},
 				// Not built: the pipelines for every switch go on drawing, and it
@@ -3670,8 +3661,53 @@ export class WebGpuView implements ViewRenderer {
 			);
 			this.litPending.set(bits, pending);
 		}
-		return generic;
+		return this.litMeanwhile();
 	}
+
+	/**
+	 * Whether init builds the lit pipelines for every switch (FEATURES all
+	 * set, LIT_ASK), drawn while a set for the switches compiles. Settings'
+	 * "Build every shader" (autoBuildWanted): on, by default, with a mouse.
+	 * Off, as on a touch screen, a start builds only the set for its own
+	 * switches: on an A15 iPad the catch-all set was half a cold start's
+	 * 27 s, built only to be replaced (start log, 4 Dec 2026). Set before init.
+	 */
+	buildCatchAll = true;
+
+	/** One of init's lit pipelines: described always, built only with buildCatchAll. */
+	private litPipeline(
+		set: (p: GPURenderPipeline) => void,
+		desc: GPURenderPipelineDescriptor,
+	): void {
+		if (this.buildCatchAll) this.pipeline(set, desc);
+	}
+
+	/**
+	 * What draws while the set for the switches compiles: the catch-all set
+	 * where built; without it, the set last built (the switches before a
+	 * change, for a moment); before any, none, and the frame is left empty.
+	 */
+	private litMeanwhile(): Record<LitKind, GPURenderPipeline> | null {
+		if (
+			this.solid &&
+			this.solidWrite &&
+			this.blended &&
+			this.glassBlended &&
+			this.lampsPipe &&
+			this.imagePipeline
+		)
+			return {
+				solid: this.solid,
+				solidWrite: this.solidWrite,
+				blended: this.blended,
+				glassBlended: this.glassBlended,
+				lamps: this.lampsPipe,
+				image: this.imagePipeline,
+			};
+		return this.litLast;
+	}
+	/** The lit set last built for some switches: see litMeanwhile. */
+	private litLast: Record<LitKind, GPURenderPipeline> | null = null;
 
 	/**
 	 * The lit pipelines for each set of switches, built ahead (a quality
@@ -3943,7 +3979,7 @@ export class WebGpuView implements ViewRenderer {
 			multisample: { count: this.samples },
 		});
 		// Lit only where the pre-pass found it nearest.
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.solid = p),
 			this.lit("solid", {
 				layout: pipelineLayout,
@@ -3955,7 +3991,7 @@ export class WebGpuView implements ViewRenderer {
 			}),
 		);
 		// The half-size lamp pass (see lampsAt): one sample, its own depth.
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.lampsPipe = p),
 			this.lit("lamps", {
 				layout: pipelineLayout,
@@ -3971,7 +4007,7 @@ export class WebGpuView implements ViewRenderer {
 		);
 		// The lean path's (see leanDepth): shaded and depth-tested in one draw,
 		// for a tile-based GPU that hides what is behind before it shades.
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.solidWrite = p),
 			this.lit("solidWrite", {
 				layout: pipelineLayout,
@@ -3991,7 +4027,7 @@ export class WebGpuView implements ViewRenderer {
 		});
 		// The see-through parts: blended over what is behind them, hidden by
 		// what is in front, and hiding nothing themselves.
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.blended = p),
 			this.lit("blended", {
 				layout: pipelineLayout,
@@ -4077,7 +4113,7 @@ export class WebGpuView implements ViewRenderer {
 		// Built for the switches too (litFor): it reads the light grid and the
 		// sun's maps as the parts do, and with every switch's code in it a
 		// Decal's pixel cost as much as the parts' generic pipeline.
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.imagePipeline = p),
 			this.lit("image", {
 				layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
@@ -4217,7 +4253,7 @@ export class WebGpuView implements ViewRenderer {
 			depthStencil: depth,
 			multisample: { count: this.samples },
 		});
-		this.pipeline(
+		this.litPipeline(
 			(p) => (this.glassBlended = p),
 			this.lit("glassBlended", {
 				layout: pipelineLayout,
@@ -5716,7 +5752,9 @@ fn at(c: vec2i) -> u32 {
 		const canvasView = this.context.getCurrentTexture().createView();
 		// Everything is drawn into the frame the render scale's size; upscaled, that is not the canvas.
 		const final = up ? viewOf(this.upIn!) : canvasView;
-		if (this.probe === "empty") {
+		// No lit pipelines yet (buildCatchAll off, the switches' set compiling):
+		// an empty frame, drawn again once the set is built (onRedraw).
+		if (this.probe === "empty" || !lit) {
 			this.drawEmpty(encoder, started, final, up ? canvasView : null);
 			return;
 		}
@@ -6937,7 +6975,7 @@ fn at(c: vec2i) -> u32 {
 
 	private imageLayout!: GPUBindGroupLayout;
 	private imageSampler!: GPUSampler;
-	private imagePipeline!: GPURenderPipeline;
+	private imagePipeline?: GPURenderPipeline;
 	private imageDepth!: GPURenderPipeline;
 	private imageVertices: GPUBuffer | null = null;
 	private imageList: ImageQuad[] = [];
@@ -7085,7 +7123,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		pass: GPURenderPassEncoder,
 		layer: ImageLayer,
 		eye: number[],
-		colour: GPURenderPipeline = this.imagePipeline,
+		colour: GPURenderPipeline,
 	): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
 		const order = this.imageOrder;
@@ -8165,7 +8203,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private lampBlank!: GPUTexture;
 	/** Group 0 for the lamp pass, with blank lamp textures: it draws the real ones. */
 	private lampBind!: GPUBindGroup;
-	private lampsPipe!: GPURenderPipeline;
+	private lampsPipe?: GPURenderPipeline;
 
 	/** Light objects' resolution: full, the lamp pass not drawn; half or quarter its share. */
 	private lampModeNow: "full" | "half" | "quarter" = "full";

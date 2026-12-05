@@ -27,7 +27,11 @@ import {
 	TOP_LEVEL,
 	viewQuality,
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
-import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	featureOn,
+	litFor,
+	onThisDevice,
+} from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	type Camera,
 	DEFAULT_RENDER,
@@ -98,6 +102,35 @@ function standInCanvas() {
 		},
 	};
 	return { canvas, current: () => (device && texture ? { device, texture } : null) };
+}
+
+/** The texture read back: its mean channel value (0-255), and the share of pixels unlike the first. */
+async function frameFigures(device: GPUDevice, texture: GPUTexture) {
+	const row = Math.ceil((texture.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({
+		size: row * texture.height,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+		texture.width,
+		texture.height,
+	]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(GPUMapMode.READ);
+	const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+	buffer.unmap();
+	buffer.destroy();
+	let sum = 0;
+	let varied = 0;
+	for (let y = 0; y < texture.height; y++)
+		for (let x = 0; x < texture.width; x++) {
+			const i = y * row + x * 4;
+			sum += bytes[i] + bytes[i + 1] + bytes[i + 2];
+			if (bytes[i] !== bytes[0] || bytes[i + 1] !== bytes[1] || bytes[i + 2] !== bytes[2]) varied++;
+		}
+	const n = texture.width * texture.height;
+	return { mean: sum / (n * 3), varied: varied / n };
 }
 
 /** The texture's pixels, read back: its brightest channel over every pixel, and how many are not black. */
@@ -1022,6 +1055,70 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(glow.lit).toBeLessThan(lit.lit / 2);
 		expect(lit.corner).toBeGreaterThan(0);
 		expect(glow.corner).toBe(0);
+	}, 120_000);
+
+	/**
+	 * "Build every shader" off (buildCatchAll false, a tablet's default): init
+	 * builds no lit pipelines for every switch; frames before the switches'
+	 * own set are empty, then the place draws as with the catch-all set; a
+	 * switch changed draws with the last set until its own is built.
+	 */
+	it("starts without the catch-all lit pipelines, and draws the same once its own are built", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const start = async (catchAll: boolean) => {
+			const view = new WebGpuView("off");
+			view.buildCatchAll = catchAll;
+			const stand = standInCanvas();
+			await view.init(stand.canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			return { view, stand };
+		};
+		const shot = async (
+			view: InstanceType<typeof WebGpuView>,
+			stand: ReturnType<typeof standInCanvas>,
+		) => {
+			view.draw(camera);
+			await view.settled();
+			const c = stand.current()!;
+			return frameFigures(c.device, c.texture);
+		};
+		const lean = await start(false);
+		const kept = lean.view as unknown as Record<string, unknown>;
+		expect(kept.solid).toBeUndefined();
+		expect(kept.imagePipeline).toBeUndefined();
+		const before = await shot(lean.view, lean.stand);
+		await lean.view.pipelinesReady();
+		for (let i = 0; i < 6; i++) await shot(lean.view, lean.stand);
+		const leanLit = await shot(lean.view, lean.stand);
+		const full = await start(true);
+		await full.view.pipelinesReady();
+		for (let i = 0; i < 6; i++) await shot(full.view, full.stand);
+		const fullLit = await shot(full.view, full.stand);
+		// The empty frame is one colour; the place drawn is the catch-all's picture.
+		expect(before.varied).toBe(0);
+		expect(leanLit.varied).toBeGreaterThan(0.3);
+		expect(Math.abs(leanLit.mean - fullLit.mean)).toBeLessThan(1);
+		// A switch changed: the last set draws meanwhile, then its own.
+		lean.view.setRender({
+			...DEFAULT_RENDER,
+			features: { ...features, farShadows: !featureOn(features, "farShadows") },
+		});
+		const meanwhile = await shot(lean.view, lean.stand);
+		expect(meanwhile.varied).toBeGreaterThan(0.3);
+		await lean.view.pipelinesReady();
+		await shot(lean.view, lean.stand);
+		await lean.view.gone();
+		expect(lean.view.gpuErrors()).toEqual([]);
+		expect(full.view.gpuErrors()).toEqual([]);
+		lean.view.destroy();
+		full.view.destroy();
 	}, 120_000);
 
 	/**

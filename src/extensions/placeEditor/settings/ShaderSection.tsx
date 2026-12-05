@@ -71,8 +71,8 @@ export function ShaderSection() {
 				</button>
 			</Row>
 			<Row
-				label="Build after an update"
-				help="After an update that changed them, builds every quality level's shaders in the background a few seconds after a place opens. Off, each is built when first needed."
+				label="Build every shader"
+				help="Builds the shaders for every switch at start, and every quality level's after an update, so changing either waits for none. Off, each is built when first needed. On by default with a mouse: on older tablets it makes loading much longer."
 			>
 				<button
 					type="button"

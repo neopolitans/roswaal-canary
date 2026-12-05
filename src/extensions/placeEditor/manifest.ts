@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.113.27",
+	version: "0.113.28",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.113.28",
+			roswaal: "1.1.0-canary.250",
+			date: "2026-12-05",
+			text: "WebGpuView.buildCatchAll (Settings' Build every shader, autoBuildWanted): off, init builds none of the six lit pipelines for every switch (litPipeline); litFor answers the set last built meanwhile (litMeanwhile), or null, when draw() clears an empty frame. Build after an update is renamed Build every shader.",
+		},
 		{
 			version: "0.113.27",
 			roswaal: "1.1.0-canary.249",

@@ -237,7 +237,7 @@ export interface ViewportOptions {
 	upscale?: UpscaleMode;
 	/**
 	 * Builds the shaders for every quality level after an update changed
-	 * them, as Settings' "Build after an update" says: false for a view of
+	 * them, as Settings' "Build every shader" says: false for a view of
 	 * its own, as the benchmark's, which must not build while it measures.
 	 */
 	buildShaders?: boolean;
@@ -2176,6 +2176,9 @@ export class ViewportController {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
 			gpu.skyHalf = this.options.skyMapPrecision === "half";
+			// Settings' "Build every shader": off, a start builds only the lit
+			// pipelines for its own switches (see WebGpuView.buildCatchAll).
+			gpu.buildCatchAll = autoBuildWanted();
 			view = gpu;
 		}
 		logStep("Renderer starting", gl2 ? "WebGL2" : "WebGPU");
@@ -2247,7 +2250,7 @@ export class ViewportController {
 	/**
 	 * After a start: the shaders noted against what the browser last saw, and,
 	 * where they are not yet built for every level, built in the background a
-	 * few seconds on, as Settings' "Build after an update" asks.
+	 * few seconds on, as Settings' "Build every shader" asks.
 	 */
 	private shadersAfterStart(view: ViewRenderer): void {
 		if (view.backend !== "WebGPU" || !view.warmShaders) return;

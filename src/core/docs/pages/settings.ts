@@ -282,7 +282,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Shaders",
-						"The browser keeps the shaders it builds, so only the first start after an update that changes them is slower; the view says so while it starts. **Build now** builds every quality level's shaders for the open place, so changing level, or Automatic doing so, waits for none. **Build after an update** does that in the background a few seconds after a place opens: on by default with a mouse, off on a touch screen, where each set of shaders is slow to build. WebGPU only.",
+						"The browser keeps the shaders it builds, so only the first start after an update that changes them is slower; the view says so while it starts. **Build now** builds every quality level's shaders for the open place, so changing level, or Automatic doing so, waits for none. **Build every shader** builds the shaders for every switch at start, and every quality level's in the background after an update: on by default with a mouse. Off, as on a touch screen, each is built when first needed; on, older tablets take much longer to load. WebGPU only.",
 					],
 					[
 						"Upscaling",

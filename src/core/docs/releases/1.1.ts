@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.250",
+		date: "2026-12-05",
+		headline: "Tablets start with only the shaders they draw with.",
+		changed: [
+			"Build after an update, in Settings, is now Build every shader. Off, as by default on a touch screen, a start builds only the shaders for the Rendering switches in use, and a switch changed waits a moment for its own. On, as with a mouse, the shaders for every switch are built at start too: on older tablets that makes loading much longer. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.249",
 		date: "2026-12-05",
 		headline: "A second fix for Neon's glow dropping out on older iPads.",

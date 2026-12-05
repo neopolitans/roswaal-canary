@@ -90,6 +90,7 @@ import { STUDIO_TOP } from "./viewport/levels.js";
 import { prepareScene } from "./viewport/prepare.js";
 import { probeCost } from "./viewport/probe.js";
 import {
+	areaText,
 	type CameraPose,
 	fpsText,
 	type LevelRow,
@@ -1743,6 +1744,9 @@ function ProfileSection({
 										"One frame",
 										`${msText(profile.frame.median)} · slow ${msText(profile.frame.p95)}`,
 									],
+									...((profile.glowArea !== undefined
+										? [["Glow area", areaText(profile.glowArea)]]
+										: []) as [string, string][]),
 								]}
 							/>
 							<div className="profile-run">
@@ -2051,6 +2055,11 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 									...(stats.glowFrames.why ? [["Glow, last none", stats.glowFrames.why]] : []),
 								]
 							: []) as [string, string][]),
+						// Where the glow's passes ran in the last frame: see glowRect.ts.
+						...((stats.glowArea !== undefined ? [["Glow area", areaText(stats.glowArea)]] : []) as [
+							string,
+							string,
+						][]),
 					]}
 				/>
 			) : (

@@ -1081,6 +1081,277 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * Neon parts as boxes `[size, at]`, in M103's lighting with nothing else:
+	 * a view drawing them at `px` pixels, and a frame drawn as a profile's
+	 * or a still one. `wide`: a BloomEffect of Size 56, the widest glow.
+	 */
+	async function neonView(parts: [number, number[]][], px = [WIDTH, HEIGHT], wide = false) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const placeOf = (material: string) => {
+			const data = new Float32Array(parts.length * SCENE_STRIDE);
+			parts.forEach(([size, at], k) => {
+				const row = template.slice();
+				const words = new Uint32Array(row.buffer);
+				words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === material);
+				words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+				row.set([size, 0, 0, 0, size, 0, 0, 0, size], 0);
+				row.set(at, 9);
+				data.set(row, k * SCENE_STRIDE);
+			});
+			return {
+				...scene,
+				kinds: { ...empty(scene.kinds), block: { data, count: parts.length } },
+				translucent: empty(scene.translucent),
+			};
+		};
+		const view = new WebGpuView("off");
+		const stand = standInCanvas();
+		stand.canvas.width = stand.canvas.clientWidth = px[0];
+		stand.canvas.height = stand.canvas.clientHeight = px[1];
+		const place = placeOf("Neon");
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, place);
+		view.resize(px[0], px[1]);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		const bloom = { intensity: 2, size: 56, threshold: 0 };
+		const lit = wide ? { ...lighting, post: { ...lighting.post, bloom } } : lighting;
+		view.setLighting(litFor(lit, onThisDevice(top.features)));
+		view.setScene(place);
+		const camera: Camera = {
+			eye: [0, 0, 40],
+			at: [0, 0, 0],
+			near: 0.5,
+			far: 5000,
+			fovY: (70 * Math.PI) / 180,
+		};
+		/**
+		 * Drawn with `features` over the top level's and read back: moving (as
+		 * a profile's frames are), still with nothing held, or still again,
+		 * the source and the blur held from the frame before.
+		 */
+		const frame = async (features: object, how: Way, settle = true) => {
+			if (settle) {
+				view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(top.features), ...features },
+				});
+				for (let i = 0; i < 4; i++) {
+					view.draw(camera);
+					await view.settled();
+				}
+				await view.pipelinesReady();
+			}
+			// Still: nothing held from the frames before (setPostEffects lets go).
+			if (how !== "moving") view.setPostEffects(true);
+			for (let i = 0; i < (how === "held" ? 2 : 1); i++) {
+				view.draw(camera, how !== "moving");
+				await view.settled();
+			}
+			const drawn = stand.current();
+			if (!drawn) throw new Error("nothing drawn");
+			return pixels(drawn.device, drawn.texture);
+		};
+		return { view, frame, camera, plastic: () => view.setScene(placeOf("SmoothPlastic")) };
+	}
+
+	type Way = "moving" | "still" | "held";
+	const WAYS: Way[] = ["moving", "still", "held"];
+
+	/** Two pictures' luminance (0-255, channels as read back) compared: the mean change, and its sizes' percentiles. */
+	function lumaChange(a: Uint8Array, b: Uint8Array) {
+		const n = a.length / 4;
+		const sizes = new Float64Array(n);
+		let sum = 0;
+		for (let i = 0; i < n; i++) {
+			const l = (p: Uint8Array) =>
+				0.2126 * p[i * 4] + 0.7152 * p[i * 4 + 1] + 0.0722 * p[i * 4 + 2];
+			const d = l(b) - l(a);
+			sum += d;
+			sizes[i] = Math.abs(d);
+		}
+		sizes.sort();
+		const at = (q: number) => sizes[Math.min(n - 1, Math.floor(q * n))];
+		return { mean: sum / n, p50: at(0.5), p99: at(0.99), p999: at(0.999), most: sizes[n - 1] };
+	}
+
+	/**
+	 * The glow's passes inside its screen rectangle (1.1.0-canary.262): the
+	 * picture as with them over the whole screen, moving and still, on both
+	 * depth paths, for a small Neon part, one across the screen's side and
+	 * one just inside it; the rectangle a small share of the screen for the
+	 * small part. The widest glow at 960x600, so its halo's faint edge is in
+	 * the picture: its reach cut to under half changes it.
+	 */
+	it("lays the glow inside its rectangle as over the whole screen", async () => {
+		// At 40 studs with a 70 degree view, the screen's side is 44.8 studs out.
+		const cases: [string, [number, number[]][]][] = [
+			["small", [[2, [0, 0, 0]]]],
+			["across the side", [[2, [44.8, 0, 0]]]],
+			["at the side", [[2, [43.6, 0, 0]]]],
+			["in a corner", [[1.5, [-43.5, 26.8, 0]]]],
+		];
+		for (const [name, parts] of cases) {
+			const { view, frame, camera } = await neonView(parts, [960, 600], true);
+			for (const path of ["full", "lean"] as const) {
+				view.setDepthPath(path, path);
+				for (const still of WAYS) {
+					const off = await frame({ neonGlow: false }, still);
+					view.glowWhole = true;
+					const whole = await frame({}, still);
+					view.glowWhole = false;
+					const kept = await frame({}, still);
+					// The glow is there: the picture brighter with it.
+					expect([name, path, still, lumaChange(off, whole).mean > 0.01]).toEqual([
+						name,
+						path,
+						still,
+						true,
+					]);
+					const change = lumaChange(whole, kept);
+					expect([name, path, still, change.p999 <= 1, change.most <= 2]).toEqual([
+						name,
+						path,
+						still,
+						true,
+						true,
+					]);
+					expect(Math.abs(change.mean)).toBeLessThan(0.01);
+					const share = view.stats().glowArea ?? 1;
+					expect(share).toBeGreaterThan(0);
+					if (name === "small") expect(share).toBeLessThan(0.25);
+				}
+			}
+			// The rectangle changed under a held source (its own to the whole
+			// screen's): drawn again, not held, and the same picture.
+			view.setDepthPath("lean", "lean");
+			const kept = await frame({}, "held");
+			const drawnBefore = view.redraws().glowSources ?? 0;
+			view.glowWhole = true;
+			view.draw(camera, true);
+			await view.settled();
+			expect(view.redraws().glowSources ?? 0).toBe(drawnBefore + 1);
+			const whole = await frame({}, "held", false);
+			view.glowWhole = false;
+			const change = lumaChange(kept, whole);
+			expect([name, change.most <= 2]).toEqual([name, true]);
+			// Both ways of laying it were drawn: in the place's pass moving, after it still.
+			const counts = view.stats().glowFrames;
+			expect(counts?.moving).toBeGreaterThan(0);
+			expect(counts?.laidAfter).toBeGreaterThan(0);
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+		}
+	}, 300_000);
+
+	/**
+	 * Neon within the glow's reach of the eye but behind it: nothing glowing
+	 * on the screen, so no glow pass at all, as with no Neon in the place.
+	 */
+	it("draws no glow pass with no glowing part on the screen", async () => {
+		const { view, frame, plastic } = await neonView([[2, [0, 0, 60]]]);
+		const sources = view.redraws().glowSources ?? 0;
+		await frame({}, "moving");
+		// Each render pass a frame begins, counted on the view's device.
+		const held = view as unknown as { device: GPUDevice };
+		const real = held.device;
+		let passes = 0;
+		held.device = new Proxy(real, {
+			get(target, key) {
+				if (key === "createCommandEncoder")
+					return (desc?: GPUCommandEncoderDescriptor) => {
+						const encoder = target.createCommandEncoder(desc);
+						return new Proxy(encoder, {
+							get(e, k) {
+								if (k === "beginRenderPass")
+									return (d: GPURenderPassDescriptor) => {
+										passes++;
+										return e.beginRenderPass(d);
+									};
+								const value = Reflect.get(e, k);
+								return typeof value === "function" ? value.bind(e) : value;
+							},
+						});
+					};
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		const count = async (how: Way) => {
+			passes = 0;
+			await frame({}, how, false);
+			return passes;
+		};
+		const behind = [await count("moving"), await count("still")];
+		expect(view.redraws().glowSources ?? 0).toBe(sources);
+		expect(view.stats().glowArea).toBe(0);
+		expect(view.stats().glowFrames?.why).toBe("nothing glowing within reach");
+		// The same place with no Neon: as many passes.
+		plastic();
+		// Settled first: the place changed, so its sky maps are drawn again.
+		await count("moving");
+		await count("moving");
+		const none = [await count("moving"), await count("still")];
+		expect(behind).toEqual(none);
+		held.device = real;
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
+	 * A profile's stages tell the glow apart (1.1.0-canary.262): its source
+	 * and its blur each a stage, on both depth paths, moving and still; by
+	 * the GPU's timers too where Dawn has them.
+	 */
+	it("times the glow's source and blur as stages of their own", async () => {
+		const { view, frame } = await neonView([[2, [0, 0, 0]]]);
+		await frame({}, "moving");
+		const timers = view.deviceFacts().timers;
+		for (const path of ["full", "lean"] as const) {
+			view.setDepthPath(path, path);
+			for (const still of ["moving", "still"] as const) {
+				await frame({}, still);
+				const waited: Record<string, number>[] = [];
+				const gpu: Record<string, number>[] = [];
+				view.setProfiling(
+					(f) => waited.push(f as Record<string, number>),
+					(f) => gpu.push(f as Record<string, number>),
+				);
+				await frame({}, still, false);
+				view.setProfiling(null);
+				await view.settled();
+				await new Promise((r) => setTimeout(r, 100));
+				const stages = new Set(waited.flatMap((f) => Object.keys(f)));
+				expect([path, still, stages.has("glowSources"), stages.has("glowBlur")]).toEqual([
+					path,
+					still,
+					true,
+					true,
+				]);
+				expect(stages.has(still === "still" ? "composite" : "place")).toBe(true);
+				if (timers) {
+					const timed = new Set(gpu.flatMap((f) => Object.keys(f)));
+					expect([path, still, timed.has("glowSources"), timed.has("glowBlur")]).toEqual([
+						path,
+						still,
+						true,
+						true,
+					]);
+				}
+			}
+		}
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 120_000);
+
+	/**
 	 * "Build every shader" off (buildCatchAll false, a tablet's default): init
 	 * builds no lit pipelines for every switch; frames before the switches'
 	 * own set are empty, then the place draws as with the catch-all set; a

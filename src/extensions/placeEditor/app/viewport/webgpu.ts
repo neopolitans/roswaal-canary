@@ -61,15 +61,23 @@ import {
 	boxShaped,
 	featureEdges,
 	GLOW_BOX,
+	glowBoxes,
 	glowRows,
 	glowSpheres,
 	meshFor,
 	sceneGlows,
 	sceneGrainy,
 } from "./geometry.js";
+import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
 import { canvasBytes, GpuMemory, trackedDevice } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
-import { type BoxRows, highlightBoxes, meshReach, screenRect } from "./highlightRect.js";
+import {
+	type BoxRows,
+	highlightBoxes,
+	meshReach,
+	type PixelRect,
+	screenRect,
+} from "./highlightRect.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
 import {
 	OCC_CELL,
@@ -513,8 +521,10 @@ const POST = /* wgsl */ `
 @group(0) @binding(2) var<uniform> p: vec4f;
 // The finished frame, for the glow to be added to.
 @group(0) @binding(3) var frame: texture_2d<f32>;
-// A ColorCorrectionEffect: brightness, contrast, saturation, on; then the tint.
-@group(0) @binding(4) var<uniform> grade: array<vec4f, 2>;
+// A ColorCorrectionEffect: brightness, contrast, saturation, on; then the tint;
+// then the rectangle the glow can be in, in the frame's pixels (x0, y0, x1, y1;
+// see glowRect.ts), none where the frame lays no glow.
+@group(0) @binding(4) var<uniform> grade: array<vec4f, 3>;
 // The glow's wide blur; tex holds its narrow one: see GLOW_NARROW and GLOW_WIDE.
 @group(0) @binding(5) var wide: texture_2d<f32>;
 struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
@@ -592,9 +602,15 @@ fn glowOver(g: vec3f, clip: vec2f) -> vec3f {
 	let d = n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b)));
 	return clamp(pow(min(g, vec3f(1.0)), vec3f(1.0 / 2.2)) + d, vec3f(0.0), vec3f(1.0));
 }
+// At level 0, the targets' only one: the same as textureSample, and allowed
+// inside the composite's branch on the pixel (glowHere).
 fn glowAt(uv: vec2f) -> vec3f {
-	return (textureSample(tex, samp, uv).rgb * ${GLOW_NARROW.weight} + textureSample(wide, samp, uv).rgb * ${GLOW_WIDE.weight}) * p.z;
+	return (textureSampleLevel(tex, samp, uv, 0.0).rgb * ${GLOW_NARROW.weight} + textureSampleLevel(wide, samp, uv, 0.0).rgb * ${GLOW_WIDE.weight}) * p.z;
 }
+// Whether the pixel is inside the glow's rectangle: past it the blurred glow
+// is nothing, and the composite, which covers every pixel for the rest of the
+// post pass, leaves its two reads out there.
+fn glowHere(clip: vec2f) -> bool { return all(clip >= grade[2].xy) && all(clip < grade[2].zw); }
 // The moving frame's glow, blended over the place in its own pass: see glowAdd.
 // Glow path marker (a test switch, p.x): a square in the corner, green where the
 // moving frame's add ran with the glow's gain on, red where it ran with none.
@@ -619,7 +635,8 @@ fn glowMarked(clip: vec2f) -> bool { return p.x > 0.5 && clip.x < 48.0 && clip.y
 	// kept the Neon beneath it from glowing, in the glow's pass, and the author's
 	// captures show the glow of the Neon left showing laid over the image round it.
 	// As the moving frames lay it (glowOver), so stopping changes nothing.
-	var c = f + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - f);
+	var c = f;
+	if (glowHere(i.clip.xy)) { c = f + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - f); }
 	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
 	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 1.0), vec3f(0.0, 0.3, 1.0), p.z > 0.0), 1.0); }
 	// ColorCorrection on the display values, as fitted to Studio's captures:
@@ -3262,6 +3279,45 @@ export class WebGpuView implements ViewRenderer {
 	private glowHeldLean = false;
 	/** For the Profiler's row: the source held on every frame that allows it, still or not. */
 	holdGlowAlways = false;
+	/** The glowing parts' boxes, for the glow's rectangle: see glowBoxes and glowSpan. */
+	private glowBoxes: { neon: Float32Array; lava: Float32Array } = {
+		neon: new Float32Array(0),
+		lava: new Float32Array(0),
+	};
+	/**
+	 * This frame's glow rectangles (glowSpan): its source drawn, made small,
+	 * blurred and laid over the frame inside them alone. null with no glow.
+	 */
+	private glowSpanNow: GlowSpan | null = null;
+	/** The rectangle the held source and the blur's targets were made in: see `held` in draw. */
+	private glowHeldRect: PixelRect | null = null;
+	/** The share of the screen the last frame's glow rectangle covered: see RenderStats.glowArea. */
+	private glowShare: number | undefined = undefined;
+	/** For tests: the glow's passes over the whole screen, as before its rectangle (canary.262). */
+	glowWhole = false;
+
+	/**
+	 * Where the glow can be this frame, from the glowing parts' boxes and
+	 * the blur's reach: see glowRect.ts. The whole screen before the camera
+	 * or the blur's targets are made.
+	 */
+	private glowSpanFor(eye: readonly number[]): GlowSpan | null {
+		const whole = { x0: 0, y0: 0, x1: this.width, y1: this.height };
+		const g = this.glow;
+		if (this.glowWhole || !this.frameVp || !g) return { source: whole, reach: whole };
+		const view = { width: this.width, height: this.height };
+		const reach = glowReach(view, g, glowSpread(g.h, this.shape));
+		return glowSpan(
+			this.glowBoxes,
+			this.render.features.lavaHalo,
+			this.frameVp,
+			this.width,
+			this.height,
+			eye,
+			GLOW_FAR,
+			reach,
+		);
+	}
 
 	/** Where the glowing parts are: see glowSpheres and glowWithin. */
 	private glowAt: { neon: Float32Array; lava: Float32Array } = {
@@ -3272,9 +3328,8 @@ export class WebGpuView implements ViewRenderer {
 	/**
 	 * Whether any glowing part comes within GLOW_FAR of the eye: past it the
 	 * glow's source is faded to nothing (glowSource), so a frame with none
-	 * nearer draws none. CrackedLava's only with its halo on. Not tested
-	 * against the view's sides: a part just off the screen still lays halo
-	 * onto it.
+	 * nearer draws none. CrackedLava's only with its halo on. The screen's
+	 * sides are glowSpan's, from the parts' boxes.
 	 */
 	private glowWithin(eye: readonly number[]): boolean {
 		const near = (s: Float32Array) => {
@@ -3468,6 +3523,7 @@ export class WebGpuView implements ViewRenderer {
 			gpu: this.gpuTimes,
 			memory: this.memory.use(canvasBytes(this.canvas?.width ?? 0, this.canvas?.height ?? 0)),
 			glowFrames: { ...this.glowFrames },
+			...(this.glowShare !== undefined ? { glowArea: this.glowShare } : {}),
 		};
 	}
 
@@ -5058,7 +5114,8 @@ export class WebGpuView implements ViewRenderer {
 		this.postParams = [0, 1, 2, 3, 4, 5, 6].map(() =>
 			d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }),
 		);
-		this.gradeBuffer = d.createBuffer({ size: 32, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+		// The grade's two, then the glow's rectangle: see fsComposite.
+		this.gradeBuffer = d.createBuffer({ size: 48, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 		this.pipeline((p) => (this.blurFrame = p), {
 			layout: postPipeline,
 			vertex: { module: post, entryPoint: "vsFull" },
@@ -5183,6 +5240,7 @@ export class WebGpuView implements ViewRenderer {
 		this.clearEye = null;
 		this.glowing = sceneGlows(scene);
 		this.glowAt = glowSpheres(scene);
+		this.glowBoxes = glowBoxes(scene);
 		this.grainy = sceneGrainy(scene);
 		const sets = seeThroughSets(scene, this.glassHides);
 		const lit = new Set<number>();
@@ -5868,6 +5926,10 @@ fn at(c: vec2i) -> u32 {
 				depthStoreOp: "discard",
 			},
 		});
+		// Inside the glow's source rectangle alone: none glows past it, and on
+		// the lean path the depth copied below is a pass over every pixel.
+		const r = this.glowSpanNow?.source;
+		if (r) pass.setScissorRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
 		// Copied, not the place's own attached read-only with the parts tested
 		// against it as drawGlowFirst's are: canary.222 did that, and on an
 		// iPad's Safari every frame on the lean depth path (turning, and at
@@ -5890,7 +5952,6 @@ fn at(c: vec2i) -> u32 {
 			this.veilImages(pass);
 		}
 		pass.end();
-		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
 	}
 
 	/**
@@ -5962,7 +6023,6 @@ fn at(c: vec2i) -> u32 {
 		}
 		this.veilImages(pass);
 		pass.end();
-		this.glowSteps(encoder, [[this.down, 0, glow.a, false]]);
 	}
 
 	/**
@@ -5986,12 +6046,21 @@ fn at(c: vec2i) -> u32 {
 		depthAfter: boolean,
 		target: GPUTextureView,
 		fast: boolean,
-	): GPURenderPassEncoder {
+	): { pass: GPURenderPassEncoder; encoder: GPUCommandEncoder } {
 		pass.end();
-		this.drawGlow(encoder);
+		// Each its own stage, the place's before and after it (cut submits
+		// only while profiling): on the lean path the glow was timed as part
+		// of the place's, and Glow's 1.9 ms on an A12X could not be told
+		// apart into source and blur (5 Dec 2026).
+		let at = this.cut(encoder, "place");
+		this.drawGlow(at);
+		at = this.cut(at, "glowSources");
 		// Moving: blurred here, for the pass taken up again to blend at its end.
-		if (fast) this.blurGlow(encoder);
-		const next = encoder.beginRenderPass({
+		if (fast) {
+			this.blurGlow(at);
+			at = this.cut(at, "glowBlur");
+		}
+		const next = at.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
 			colorAttachments: [{ ...this.into(target), loadOp: "load" }],
 			depthStencilAttachment: {
@@ -6001,7 +6070,7 @@ fn at(c: vec2i) -> u32 {
 			},
 		});
 		next.setBindGroup(0, this.bind);
-		return next;
+		return { pass: next, encoder: at };
 	}
 
 	/** Copies the place's depth into the glow's, a hair farther: see GLOW_DEPTH_BACK. */
@@ -6040,11 +6109,15 @@ fn at(c: vec2i) -> u32 {
 		return this.glowDepthBound.group;
 	}
 
-	/** The glow blurred: narrow across and down, then on to the wide. */
+	/**
+	 * The glow's source made small, then blurred: narrow across and down,
+	 * then on to the wide. Together, as the profile's Glow blur stage.
+	 */
 	private blurGlow(encoder: GPUCommandEncoder): void {
 		const glow = this.glow;
 		if (!glow) return;
 		const steps: [GPURenderPipeline, number, GPUTexture, boolean][] = [];
+		steps.push([this.down, 0, glow.a, false]);
 		steps.push([this.blur, 1, glow.b, false], [this.blur, 2, glow.a, false]);
 		steps.push([this.blur, 3, glow.d, false], [this.blur, 4, glow.c, false]);
 		this.glowSteps(encoder, steps);
@@ -6069,6 +6142,14 @@ fn at(c: vec2i) -> u32 {
 					},
 				],
 			});
+			// Inside the glow's rectangle, in this target's texels. Each target is
+			// cleared whole first, so what the blur reads past the edge is black,
+			// as the glow is there: nothing stale from an earlier rectangle.
+			const r = this.glowSpanNow?.reach;
+			if (r) {
+				const t = rectIn(r, this.width, this.height, into.width, into.height);
+				step.setScissorRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+			}
 			step.setPipeline(pipeline);
 			step.setBindGroup(0, glow.groups[from]);
 			step.draw(3);
@@ -6422,7 +6503,11 @@ fn at(c: vec2i) -> u32 {
 		// before the switches' own): the frame lays no glow until one is.
 		const glowPipes = this.glowing && show.glow ? this.glowPipesFor(litBits) : null;
 		this.glowNow = glowPipes;
-		const sourced = !!glowPipes && this.glowWithin(camera.eye);
+		// And only inside the screen rectangle the glowing parts' halos can
+		// reach (glowSpan): none drawn where none of it is on the screen.
+		const span = glowPipes && this.glowWithin(camera.eye) ? this.glowSpanFor(camera.eye) : null;
+		this.glowSpanNow = span;
+		const sourced = !!glowPipes && !!span;
 		// The source as the last frame drew it, where nothing it is drawn from
 		// has changed: a frame drawn for moving particles alone (still), from
 		// the same view-projection, on the same depth path, with no setter
@@ -6434,7 +6519,10 @@ fn at(c: vec2i) -> u32 {
 			this.glowHeld &&
 			this.glowHeldLean === lean &&
 			!!this.frameVp &&
-			sameMatrix(this.frameVp, this.glowHeldVp);
+			sameMatrix(this.frameVp, this.glowHeldVp) &&
+			// Drawn in another rectangle: the held source and the blurred glow
+			// stop at its edges, so both are made again rather than trusted.
+			sameRect(span?.reach ?? null, this.glowHeldRect);
 		const glowing = sourced && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
 		// The camera moving: the place drawn straight into the screen, and the
@@ -6484,7 +6572,15 @@ fn at(c: vec2i) -> u32 {
 			this.shapeSpread = this.shape.spread;
 			this.glowBlurred = false;
 		}
-		q.writeBuffer(this.gradeBuffer, 0, gradeBlock(this.lighting?.post, postOn));
+		// The grade, then the rectangle the composite lays the glow in: none
+		// where this frame lays none.
+		const grade = new Float32Array(12);
+		grade.set(gradeBlock(this.lighting?.post, postOn));
+		const laid = glowing && span ? span.reach : null;
+		if (laid) grade.set([laid.x0, laid.y0, laid.x1, laid.y1], 8);
+		q.writeBuffer(this.gradeBuffer, 0, grade);
+		if (this.glowing && show.glow) this.glowShare = rectShare(laid, this.width, this.height);
+		else this.glowShare = undefined;
 		// The glow's source is drawn once the place is, against its depth: below.
 		// After the glow, which clears the same depth for its own pass.
 		// The lean path's small depth is for occlusion alone: none while nothing
@@ -6507,9 +6603,12 @@ fn at(c: vec2i) -> u32 {
 			mode !== "density";
 		if (glowFirst) {
 			this.drawGlowFirst(encoder);
-			// Moving: blurred now, to be blended over the place at its pass's end.
-			if (fastMove) this.blurGlow(encoder);
 			encoder = this.cut(encoder, "glowSources");
+			// Moving: blurred now, to be blended over the place at its pass's end.
+			if (fastMove) {
+				this.blurGlow(encoder);
+				encoder = this.cut(encoder, "glowBlur");
+			}
 		}
 		const readBack =
 			passes.occlusion &&
@@ -6539,6 +6638,7 @@ fn at(c: vec2i) -> u32 {
 		const images = show.images && !heat;
 		if (sourced && !held && this.frameVp) {
 			this.glowHeldVp.set(this.frameVp);
+			this.glowHeldRect = span?.reach ?? null;
 			this.glowHeldLean = lean;
 			// Drawn with another set's pipelines while its own compile: drawn
 			// again with them, not held as it is.
@@ -6695,13 +6795,13 @@ fn at(c: vec2i) -> u32 {
 				}
 				this.count(this.draws);
 				if (glowSplit)
-					pass = this.glowBeforeCovers(
+					({ pass, encoder } = this.glowBeforeCovers(
 						encoder,
 						pass,
 						depthAfter || capture,
 						fastMove ? screen : viewOf(this.frame!),
 						fastMove,
-					);
+					));
 				// The images, the see-through parts' too, before any see-through
 				// part, and into the depth where mostly opaque: one in front blends
 				// over them, one behind is hidden, and their own part, a lift
@@ -6744,11 +6844,17 @@ fn at(c: vec2i) -> u32 {
 				this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
 				if (!this.fxLater) this.drawEffects(pass, camera);
 				// Moving: the glow over the place, beams and particles, as the composite lays it.
+				// Inside the glow's rectangle alone: past it there is none to lay.
+				// Its time stays in the place's stage: a pass of its own would
+				// store and load the whole frame for it, which it never does in use.
 				if (fastMove && this.glowAdd && this.compositeGroup) {
+					const r = span?.reach;
+					if (r) pass.setScissorRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
 					pass.setPipeline(this.glowAdd);
 					pass.setBindGroup(0, this.compositeGroup);
 					pass.draw(3);
 					pass.setBindGroup(0, this.bind);
+					pass.setScissorRect(0, 0, this.width, this.height);
 				}
 			}
 		}
@@ -6767,11 +6873,14 @@ fn at(c: vec2i) -> u32 {
 				// Held: made small and blurred again only where the blur's targets
 				// do not hold it so already (glowBlurred).
 				const blurred = held && this.glowBlurred;
-				if (held) {
-					if (!blurred) this.glowSteps(encoder, [[this.down, 0, this.glow!.a, false]]);
-				} else if (!glowSplit && !glowFirst) this.drawGlow(encoder);
-				encoder = this.cut(encoder, "glowSources");
-				if (!blurred) this.blurGlow(encoder);
+				if (!held && !glowSplit && !glowFirst) {
+					this.drawGlow(encoder);
+					encoder = this.cut(encoder, "glowSources");
+				}
+				if (!blurred) {
+					this.blurGlow(encoder);
+					encoder = this.cut(encoder, "glowBlur");
+				}
 			}
 			if (post) this.blurTheFrame(encoder);
 			pass = encoder.beginRenderPass({

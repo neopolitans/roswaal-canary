@@ -83,13 +83,31 @@ export function screenRect(
 	height: number,
 	pad: number,
 ): PixelRect | null {
+	return padBounds(screenBounds(boxes, viewProj, width, height), pad, width, height);
+}
+
+/**
+ * Where on the canvas the boxes are, in pixels from its top left, not yet
+ * kept to it: a box off the screen can still reach onto it once widened
+ * (Neon's glow). "whole" where one reaches behind the eye; null where none
+ * is in front. `keep`, given a box's first float, leaves out those it says
+ * no to.
+ */
+export type ScreenBounds = PixelRect | "whole" | null;
+export function screenBounds(
+	boxes: Float32Array,
+	viewProj: ArrayLike<number>,
+	width: number,
+	height: number,
+	keep?: (b: number) => boolean,
+): ScreenBounds {
 	const m = viewProj;
 	let minX = Number.POSITIVE_INFINITY;
 	let minY = Number.POSITIVE_INFINITY;
 	let maxX = Number.NEGATIVE_INFINITY;
 	let maxY = Number.NEGATIVE_INFINITY;
-	const whole = { x0: 0, y0: 0, x1: width, y1: height };
 	for (let b = 0; b + BOX_FLOATS <= boxes.length; b += BOX_FLOATS) {
+		if (keep && !keep(b)) continue;
 		let behind = 0;
 		let front = 0;
 		let bx0 = Number.POSITIVE_INFINITY;
@@ -117,7 +135,7 @@ export function screenRect(
 			by1 = Math.max(by1, ny);
 		}
 		if (front === 0) continue;
-		if (behind > 0) return whole;
+		if (behind > 0) return "whole";
 		minX = Math.min(minX, bx0);
 		maxX = Math.max(maxX, bx1);
 		minY = Math.min(minY, by0);
@@ -125,10 +143,40 @@ export function screenRect(
 	}
 	if (minX > maxX) return null;
 	// Device coordinates to pixels: x across, y from the top.
-	const x0 = Math.max(0, Math.floor((minX * 0.5 + 0.5) * width) - pad);
-	const x1 = Math.min(width, Math.ceil((maxX * 0.5 + 0.5) * width) + pad);
-	const y0 = Math.max(0, Math.floor((0.5 - maxY * 0.5) * height) - pad);
-	const y1 = Math.min(height, Math.ceil((0.5 - minY * 0.5) * height) + pad);
+	return {
+		x0: (minX * 0.5 + 0.5) * width,
+		x1: (maxX * 0.5 + 0.5) * width,
+		y0: (0.5 - maxY * 0.5) * height,
+		y1: (0.5 - minY * 0.5) * height,
+	};
+}
+
+/** Both bounds together. */
+export function unionBounds(a: ScreenBounds, b: ScreenBounds): ScreenBounds {
+	if (a === null) return b;
+	if (b === null) return a;
+	if (a === "whole" || b === "whole") return "whole";
+	return {
+		x0: Math.min(a.x0, b.x0),
+		y0: Math.min(a.y0, b.y0),
+		x1: Math.max(a.x1, b.x1),
+		y1: Math.max(a.y1, b.y1),
+	};
+}
+
+/** Bounds widened by `pad` pixels, in whole pixels kept to the canvas; null where none is on it. */
+export function padBounds(
+	bounds: ScreenBounds,
+	pad: number,
+	width: number,
+	height: number,
+): PixelRect | null {
+	if (bounds === null) return null;
+	if (bounds === "whole") return { x0: 0, y0: 0, x1: width, y1: height };
+	const x0 = Math.max(0, Math.floor(bounds.x0) - pad);
+	const x1 = Math.min(width, Math.ceil(bounds.x1) + pad);
+	const y0 = Math.max(0, Math.floor(bounds.y0) - pad);
+	const y1 = Math.min(height, Math.ceil(bounds.y1) + pad);
 	if (x0 >= x1 || y0 >= y1) return null;
 	return { x0, y0, x1, y1 };
 }

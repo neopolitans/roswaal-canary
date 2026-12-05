@@ -5152,7 +5152,13 @@ export class WebGl2View implements ViewRenderer {
 			gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
 		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.frameFbo);
-		if (glowing) this.blurGlow();
+		// The blur a stage of its own while profiled, as WebGpuView's: the
+		// copy of the place before it stays the composite's.
+		if (glowing) {
+			this.clock?.mark("composite");
+			this.blurGlow();
+			this.clock?.mark("glowBlur");
+		}
 		gl.viewport(0, 0, w, h);
 		gl.disable(gl.DEPTH_TEST);
 		// A BlurEffect: the frame blurred across into its spare, and back down into itself.

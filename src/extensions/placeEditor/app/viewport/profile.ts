@@ -34,6 +34,7 @@ export const STAGES = [
 	"skyCells",
 	"lamps",
 	"glowSources",
+	"glowBlur",
 	"occlusion",
 	"sky",
 	"place",
@@ -54,6 +55,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	skyCells: "Lighting cells",
 	lamps: "Half-size lights",
 	glowSources: "Glow sources",
+	glowBlur: "Glow blur",
 	occlusion: "Occlusion depth",
 	sky: "Sky",
 	place: "Parts and images",
@@ -73,6 +75,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	skyCells: "Cells",
 	lamps: "Half light",
 	glowSources: "Glow src",
+	glowBlur: "Glow blur",
 	occlusion: "Occlusion",
 	sky: "Sky",
 	place: "Parts",
@@ -95,13 +98,17 @@ export const STAGE_HINTS: Record<Stage, string> = {
 		"The near sky maps with what is thinner than a window strut taken out: four passes over each map.",
 	lamps:
 		"Light objects, and the sky's light below Full, worked out at half or a quarter size: every part in view drawn again. Only with Light object grid Off.",
-	glowSources: "Neon and CrackedLava drawn for their glow.",
+	glowSources:
+		"Neon and CrackedLava drawn for their glow, inside the glow's rectangle. With the place's depth copied for it on the lean depth path; on the full one, the solid parts' depth drawn first with it, which the place's pass takes up.",
+	glowBlur:
+		"The glow's source made small and blurred, narrow then wide: five passes inside the glow's rectangle.",
 	occlusion: "The solid parts' depth, for occlusion culling.",
 	sky: "The sky behind the place.",
 	place:
-		"Solid parts, Decals and Textures, and see-through parts. On WebGPU, with the sky, beams and particles: one pass.",
+		"Solid parts, Decals and Textures, and see-through parts. On WebGPU, with the sky, beams and particles: one pass; while the camera moves, the glow laid over it at the pass's end as well.",
 	effects: "Beams and ParticleEmitters.",
-	composite: "Neon's glow and bloom, post effects, and the finished frame onto the screen.",
+	composite:
+		"Neon's glow laid over the frame inside its rectangle, post effects, and the finished frame onto the screen.",
 	upscale:
 		"The frame drawn at the render scale brought up to the screen's pixels: still frames' samples gathered, a moving one stretched.",
 	marks: "The selection, handles and lines drawn over the place.",
@@ -513,6 +520,12 @@ export interface ProfileResult {
 	gpuStageTotal: { median: number; p95: number };
 	/** Frames profiled stage by stage: slower than free running, since each stage is waited for. */
 	stageFrames: number;
+	/**
+	 * The share of the screen, 0 to 1, the glow's rectangle covered in the
+	 * stages' frames (see glowRect.ts); absent where nothing glowed or the
+	 * glow was off, or the profile is older than 1.1.0-canary.262.
+	 */
+	glowArea?: number;
 	steps: Timed[];
 	/** The frame with nothing drawn, the parts' depth alone, and the parts shaded with nothing on. */
 	base: Timed[];
@@ -602,6 +615,10 @@ export function levelSettings(r: LevelRow): string {
 /** "12.3 ms", or a dash for what was not measured. */
 export const msText = (ms: number): string =>
 	Number.isFinite(ms) ? `${ms < 10 ? ms.toFixed(2) : ms.toFixed(1)} ms` : "–";
+
+/** "12.5% of the screen", for the glow's rectangle's share. */
+export const areaText = (share: number): string =>
+	Number.isFinite(share) ? `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% of the screen` : "–";
 
 /** "60 fps" from a frame's milliseconds. */
 export const fpsText = (ms: number): string =>
@@ -756,6 +773,8 @@ export function profileReport(result: ProfileResult): string {
 			`  ${"All stages".padEnd(24)} ${msText(result.gpuStageTotal.median).padStart(9)} ${msText(result.gpuStageTotal.p95).padStart(9)}`,
 		);
 	}
+	if (result.glowArea !== undefined)
+		lines.push(`Glow area: ${areaText(result.glowArea)}, where the glow's passes ran`);
 	lines.push("");
 	lines.push("Base, every feature off (frame):");
 	for (const b of result.base)

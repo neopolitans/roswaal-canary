@@ -206,6 +206,33 @@ export function glowSpheres(scene: PlaceScene): { neon: Float32Array; lava: Floa
 	return { neon: new Float32Array(neon), lava: new Float32Array(lava) };
 }
 
+/**
+ * The scene's glowing parts' boxes, as glowSpheres sorts them: twelve floats
+ * a part (its three axes, each a whole side, then its middle; see
+ * highlightRect.ts), for the screen rectangle the glow's passes keep to. A
+ * mesh's box twice its size each way, as generous as glowSpheres' diagonal.
+ */
+export function glowBoxes(scene: PlaceScene): { neon: Float32Array; lava: Float32Array } {
+	const neon: number[] = [];
+	const lava: number[] = [];
+	for (const set of [scene.kinds, scene.translucent])
+		for (const k of SCENE_KINDS) {
+			const { data, count } = set[k];
+			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+			const grow = k === "mesh" ? 2 : 1;
+			for (let i = 0; i < count; i++) {
+				const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
+				if (!m) continue;
+				const into = m.shade === MATERIAL_SHADE.neon ? neon : m.pattern === "lava" ? lava : null;
+				if (!into) continue;
+				const o = i * SCENE_STRIDE;
+				for (let a = 0; a < 9; a++) into.push(data[o + a] * grow);
+				into.push(data[o + 9], data[o + 10], data[o + 11]);
+			}
+		}
+	return { neon: new Float32Array(neon), lava: new Float32Array(lava) };
+}
+
 /** Whether row `i` of `words` is a part whose material gives off light: Neon, or CrackedLava. */
 function rowGlows(words: Uint32Array, i: number): boolean {
 	const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];

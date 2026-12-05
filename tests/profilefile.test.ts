@@ -154,6 +154,17 @@ describe("results files", () => {
 		expect(STAGE_LABELS.lamps).toBe("Half-size lights");
 	});
 
+	it("names the glow's blur a stage of its own, and says the glow's area", () => {
+		expect(STAGES.indexOf("glowSources")).toBeLessThan(STAGES.indexOf("glowBlur"));
+		expect(STAGE_LABELS.glowBlur).toBe("Glow blur");
+		expect(profileReport({ ...RESULT, glowArea: 0.123 })).toContain("Glow area: 12% of the screen");
+		expect(profileReport({ ...RESULT, glowArea: 0.034 })).toContain("3.4% of the screen");
+		expect(profileReport(RESULT)).not.toContain("Glow area");
+		// Saved and read back with it.
+		const read = readProfileFile(profileJson({ ...RESULT, glowArea: 0.25 }));
+		expect("result" in read && read.result.glowArea).toBe(0.25);
+	});
+
 	it("is named for its renderer and when it was taken", () => {
 		expect(profileFileName(RESULT)).toBe("roswaal-profile-webgpu-2026-12-01T13-40-12.json");
 	});

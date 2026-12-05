@@ -2798,6 +2798,12 @@ export interface RenderStats {
 	 * (with why, the last time); and moving frames that drew no source.
 	 */
 	glowFrames?: GlowFrames;
+	/**
+	 * The share of the screen, 0 to 1, the last frame's glow rectangle
+	 * covered (see glowRect.ts): its passes ran inside it alone. 0 where it
+	 * laid no glow; absent where the place has nothing glowing or the glow is off.
+	 */
+	glowArea?: number;
 }
 
 /** See RenderStats.glowFrames. */

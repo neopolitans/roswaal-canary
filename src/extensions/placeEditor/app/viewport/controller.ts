@@ -68,7 +68,7 @@ import {
 	turnedBy,
 } from "./drag.js";
 import { DynamicSavings, DynamicScale, savingsCome } from "./dynamicScale.js";
-import { FRAME_RUN, FrameHistory, frameInterval } from "./frameGraph.js";
+import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
 import { rayHit, rayPick } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import { HandleBuilder } from "./handles.js";
@@ -139,6 +139,13 @@ import {
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
+import {
+	frameFigures,
+	keepOverlay,
+	NO_WORK,
+	overlayKept,
+	type StatsSnapshot,
+} from "./statsOverlay.js";
 import { layersUsed, loadLayer } from "./textures.js";
 import {
 	type DragMode,
@@ -170,6 +177,7 @@ import {
 	splitByMesh,
 	stillSkip,
 	TEXTURE_STEPS,
+	type TimerMode,
 	tintedOutline,
 	type ViewQuality,
 	type ViewRenderer,
@@ -339,6 +347,8 @@ export interface ViewportState {
 	 * than picking, and what it found stays until the next tap or it is put away.
 	 */
 	probe: { armed: boolean; result: ProbeReport | null };
+	/** The stats overlay over the view (Shift+F2, or the Rendering panel), kept between visits. */
+	statsOverlay: boolean;
 }
 
 /** What the probe found, with the part's name and class as the tree shows them. */
@@ -625,6 +635,7 @@ export class ViewportController {
 		heaviest: null,
 		assets: null,
 		probe: { armed: false, result: null },
+		statsOverlay: overlayKept(),
 	};
 	private listeners = new Set<() => void>();
 	private place: ViewportPlace | null = null;
@@ -900,6 +911,94 @@ export class ViewportController {
 	/** What the last frame cost, for the Performance panel; null with no view. */
 	renderStats(): RenderStats | null {
 		return this.view?.stats() ?? null;
+	}
+
+	/** The stats overlay shown or hidden, and kept so for the next visit. */
+	setStatsOverlay(on: boolean): void {
+		keepOverlay(on);
+		this.set({ statsOverlay: on });
+	}
+
+	/**
+	 * The stats overlay's reading, four times a second: what the view and the
+	 * controller already keep, read and never asked for. It sets no timer
+	 * mode and draws nothing, so the frames it reads are as they would be
+	 * without it. Null with no view.
+	 */
+	statsSnapshot(): StatsSnapshot | null {
+		const view = this.view;
+		if (!view) return null;
+		const now = performance.now();
+		// The frames drawn in the last second, and their times from the graph's ring.
+		let fps = 0;
+		for (let i = this.frames.length - 1; i >= 0 && now - this.frames[i] <= 1000; i--) fps++;
+		const held = this.history.length;
+		const recent = [];
+		for (let i = Math.max(0, held - fps); i < held; i++) {
+			const s = this.history.at(i);
+			recent.push({ interval: s.interval, page: s.page, gpu: gpuTotal(s) });
+		}
+		const stats = view.stats();
+		const facts = view.deviceFacts();
+		const redrawn = view.redraws?.();
+		const stages = view.stageTimes?.() ?? null;
+		const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+		const rate = this.options.frameRate;
+		const dynamic = this.dynamicState();
+		// The tally itself: the card's copy of it is set a moment late, to batch its updates.
+		const tallied = this.tally.progress;
+		const progress = tallied.needed > 0 ? tallied : null;
+		const pose = this.cameraPose();
+		return {
+			at: now,
+			hidden: typeof document !== "undefined" && document.hidden,
+			renderer: view.backend,
+			frame: { fps, ...frameFigures(recent) },
+			timers: facts.timers ? this.timerModeNow() : "none",
+			cap:
+				typeof rate === "number"
+					? String(rate)
+					: rate === "vsync"
+						? "VSync"
+						: rate === "unlimited"
+							? "Unlimited"
+							: `Steady${this.steady.divisor > 1 ? ` ÷${this.steady.divisor}` : ""}`,
+			dynamic: dynamic ? { share: dynamic.share, savings: dynamic.savings.length } : null,
+			level: this.state.quality.level,
+			auto: this.state.quality.auto,
+			scale: this.pixelRatio() / Math.min(2, devicePixelRatio || 1),
+			resolution: [this.drawn.width, this.drawn.height],
+			depth: view.leanDepth ? (view.leanDepth() ? "lean" : "full") : (view.depthKind?.() ?? ""),
+			skyReach: skyLightReach(this.options.skyReach, touch, this.state.quality.level),
+			antialias: antialiasInfo(view.antialias).label,
+			stages: stages?.stages ?? null,
+			stagesAge: stages ? now - stages.at : Number.POSITIVE_INFINITY,
+			work: {
+				...NO_WORK,
+				...(redrawn
+					? {
+							nearMaps: redrawn.nearMaps,
+							farMaps: redrawn.farMaps ?? 0,
+							sunMaps: redrawn.sunMaps,
+							lightGrid: redrawn.lightGrid ?? 0,
+							cells: (redrawn.skyCells ?? 0) + (redrawn.coarseCells ?? 0),
+							probeFaces: redrawn.probeFaces,
+						}
+					: {}),
+				nearBegun: view.nearRefillsBegun?.() ?? 0,
+				behind: this.behindFrames,
+			},
+			building: view.pipelinesBuilding?.() ?? null,
+			draws: stats.draws,
+			triangles: stats.triangles,
+			instances: stats.instances,
+			glowArea: stats.glowArea ?? null,
+			assets: progress
+				? { queued: assetsPending(progress), live: progress.uploaded, failed: progress.failed }
+				: null,
+			memory: stats.memory?.total ?? null,
+			camera: { position: pose.position, rotation: pose.rotation },
+		};
 	}
 
 	setOptions(options: ViewportOptions): void {
@@ -3648,6 +3747,8 @@ export class ViewportController {
 	private steady = new SteadyVsync();
 	/** WebGPU's frames still with the GPU, so the display's go no faster than it: see GpuQueue. */
 	private gpuQueue = new GpuQueue();
+	/** Display frames let go because the GPU was two frames behind, counted for the stats overlay. */
+	private behindFrames = 0;
 
 	/**
 	 * The next frame: the display's, or when the rate is Unlimited, as soon as
@@ -3707,6 +3808,7 @@ export class ViewportController {
 				this.view.backend === "WebGPU" &&
 				this.gpuQueue.behind(this.view, now)
 			) {
+				this.behindFrames++;
 				this.nextFrame(draw);
 				return;
 			}
@@ -3818,6 +3920,18 @@ export class ViewportController {
 		this.nextFrame(draw);
 	}
 
+	/**
+	 * The GPU's times only as often as they are read: every frame for a
+	 * benchmark, a profile or the Performance panel's graph; Automatic's
+	 * level, which adds up time over many frames, from one in a few. The stats
+	 * overlay is not among them: it reads what these time, and asks for no more.
+	 */
+	private timerModeNow(): TimerMode {
+		if (this.quietTimers) return "off";
+		if (this.state.profiling !== null || this.frameWatchers > 0) return "every";
+		return this.auto !== null ? "sampled" : "off";
+	}
+
 	/** One frame: the handles and gizmos where the camera is, the place, and its time in the graph. */
 	private drawOnce(now: number): void {
 		const view = this.view;
@@ -3828,18 +3942,7 @@ export class ViewportController {
 			this.drawHandles(camera.eye);
 		this.followGizmos(camera.eye);
 		this.overlayMs += performance.now() - overlays;
-		// The GPU's times only as often as they are read: every frame for a
-		// benchmark, a profile or the Performance panel's graph; Automatic's
-		// level, which adds up time over many frames, from one in a few.
-		view.setTimers?.(
-			this.quietTimers
-				? "off"
-				: this.state.profiling !== null || this.frameWatchers > 0
-					? "every"
-					: this.auto !== null
-						? "sampled"
-						: "off",
-		);
+		view.setTimers?.(this.timerModeNow());
 		view.draw(camera, this.stillNext);
 		this.stillNext = false;
 		const pivot = performance.now();
@@ -5230,6 +5333,12 @@ export class ViewportController {
 					return;
 				}
 				if (typing(e) || e.ctrlKey || e.metaKey) return;
+				// Shift+F2, as Studio's render stats: the stats overlay.
+				if (e.key === "F2" && e.shiftKey && !e.altKey) {
+					e.preventDefault();
+					if (!e.repeat) this.setStatsOverlay(!this.state.statsOverlay);
+					return;
+				}
 				// While a part is dragged, as in Studio: R turns it about the up axis, T
 				// tilts it, a quarter each press; Esc puts it back.
 				if (this.drag && !e.altKey) {

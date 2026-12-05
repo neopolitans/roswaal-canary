@@ -24148,6 +24148,132 @@ textarea.tb:where(:disabled) {
 	}
 }
 
+/* The stats overlay (Shift+F2): top left, below the top bar and beside the
+   left cards, clear of the touch sticks along the foot. A solid dark card
+   over the place, whatever it shows; only its buttons take a touch, so the
+   camera is never blocked. See StatsOverlay.tsx. */
+.vp-stats {
+	position: absolute;
+	top: var(--chrome-top);
+	left: calc(var(--edge) * 2 + var(--strip-w, 0px) + var(--left-w, 0px));
+	z-index: 4;
+	display: grid;
+	gap: 3px;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: min(380px, calc(100% - var(--edge) * 4));
+	padding: 6px 8px 7px;
+	background: rgb(18 20 24 / 0.88);
+	border: 1px solid rgb(255 255 255 / 0.14);
+	border-radius: var(--radius-md);
+	color: #e8eaed;
+	font: 11px/1.35 var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.vp-stats .vp-stats-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 2px;
+}
+
+.vp-stats .vp-stats-title {
+	flex: 1;
+	font-weight: 700;
+}
+
+.vp-stats .vp-stats-rec {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: #ff8a80;
+}
+
+.vp-stats .vp-stats-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #ff5252;
+}
+
+.vp-stats .vp-stats-button {
+	display: inline-grid;
+	place-items: center;
+	min-height: 24px;
+	padding: 0 8px;
+	border: 1px solid rgb(255 255 255 / 0.22);
+	border-radius: var(--radius-xs);
+	background: rgb(255 255 255 / 0.08);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.vp-stats .vp-stats-button:hover {
+	background: rgb(255 255 255 / 0.16);
+}
+
+.vp-stats .vp-stats-button.vp-stats-button-on {
+	border-color: #ff5252;
+	background: rgb(255 82 82 / 0.22);
+}
+
+.vp-stats .vp-stats-button.vp-stats-close {
+	padding: 0 6px;
+}
+
+.vp-stats .vp-stats-group {
+	display: grid;
+	grid-template-columns: 7em 1fr;
+	gap: 0 6px;
+}
+
+.vp-stats .vp-stats-label {
+	color: #9aa3ad;
+}
+
+.vp-stats .vp-stats-lines {
+	display: grid;
+	min-width: 0;
+}
+
+.vp-stats .vp-stats-line {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.vp-stats .vp-stats-line.vp-stats-line-stale {
+	color: #7d858e;
+}
+
+.vp-stats .vp-stats-files {
+	display: grid;
+	gap: 4px;
+	margin-top: 3px;
+	padding-top: 5px;
+	border-top: 1px solid rgb(255 255 255 / 0.14);
+}
+
+.vp-stats .vp-stats-file-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+/* A finger's size on a touch screen. */
+@media (pointer: coarse) {
+	.vp-stats .vp-stats-button {
+		min-height: 34px;
+		padding: 0 12px;
+	}
+}
+
 /* Touch sticks, where a touch screen has no keys: move on the left, look on
    the right with up and down beside it, above the bar. */
 .vp-touch {

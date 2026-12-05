@@ -3791,6 +3791,11 @@ export class WebGpuView implements ViewRenderer {
 	private stamps: ("shadows" | "scene" | "post" | null)[] = [];
 	private stampStages: (Stage | undefined)[] = [];
 	private gpuTimes: RenderStats["gpu"] = null;
+	/** The last timed frame's GPU time by stage, and when it was read: see stageTimes. */
+	private lastStages: { stages: StageFrame; at: number } | null = null;
+	stageTimes(): { stages: StageFrame; at: number } | null {
+		return this.lastStages;
+	}
 	/** While profiling: each frame's GPU time by stage, from the stamps. */
 	private gpuSink: StageSink | null = null;
 	/** How often the passes are timed (see setTimers), and whether this frame is. */
@@ -3858,6 +3863,7 @@ export class WebGpuView implements ViewRenderer {
 					into.unmap();
 					t.free.push(into);
 					this.gpuTimes = sum;
+					this.lastStages = { stages: byStage, at: performance.now() };
 					gpuSink?.(byStage);
 				},
 				() => {
@@ -4062,6 +4068,7 @@ export class WebGpuView implements ViewRenderer {
 				// is said among the GPU's errors (a console warning alone left the
 				// Dawn test passing on a pipeline set that never built).
 				(err) => {
+					this.buildsFailed++;
 					console.warn("Place Editor: the pipelines for these switches did not build.", err);
 					this.noteGpuError(`The pipelines for switches ${bits} did not build: ${String(err)}`);
 				},
@@ -4251,10 +4258,12 @@ export class WebGpuView implements ViewRenderer {
 						this.onRedraw?.();
 					},
 					// Not built: what stands in goes on drawing, said among the GPU's errors.
-					(err) =>
+					(err) => {
+						this.buildsFailed++;
 						this.noteGpuError(
 							`The ${kind} pipeline for switches ${bits} did not build: ${String(err)}`,
-						),
+						);
+					},
 				),
 			);
 		}
@@ -8699,8 +8708,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				this.onRedraw?.();
 			},
 			// Not built: those parts go on drawing with the switches' own pipelines.
-			(err) =>
-				this.noteGpuError(`The parts' pipelines for ${features} did not build: ${String(err)}`),
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The parts' pipelines for ${features} did not build: ${String(err)}`);
+			},
 		);
 		this.solidPending.set(features, pending);
 		return null;
@@ -8964,6 +8975,16 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * standing in for what needs it) and is drawn again once it is ready.
 	 */
 	private building = new Set<string>();
+	/** Pipelines that did not build: kept as building, so they are not tried again, and left out of pipelinesBuilding. */
+	private buildsFailed = 0;
+
+	/** Pipelines asked for and still compiling: see RenderView.pipelinesBuilding. */
+	pipelinesBuilding(): number {
+		let n = this.building.size;
+		for (const built of [this.litBuilt, this.passBuilt, this.solidPairs])
+			for (const v of built.values()) if (v === null) n++;
+		return Math.max(0, n - this.buildsFailed);
+	}
 
 	private buildLater<T>(key: string, make: () => Promise<T>, done: (built: T) => void): void {
 		if (this.building.has(key)) return;
@@ -8975,7 +8996,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				this.onRedraw?.();
 			},
 			// Kept as building, so it is not tried again each frame.
-			(err) => this.noteGpuError(`${key} did not build: ${String(err)}`),
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`${key} did not build: ${String(err)}`);
+			},
 		);
 	}
 
@@ -9192,6 +9216,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	redraws(): Redrawn {
 		return { ...this.redrawn };
+	}
+	/** Near sky map refills begun: see RenderView.nearRefillsBegun. Apart from `redrawn`, whose keys profiles report. */
+	private nearBegun = 0;
+	nearRefillsBegun(): number {
+		return this.nearBegun;
 	}
 	private reflGroups: { buffer: GPUBuffer; group: GPUBindGroup }[] = [];
 	/** Where the cube was last drawn from; null, to be drawn again. */
@@ -11402,6 +11431,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				again: false,
 				maps,
 			};
+			this.nearBegun++;
 		}
 		const fill = this.nearFill;
 		let at = encoder;

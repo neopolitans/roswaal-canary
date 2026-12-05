@@ -22,7 +22,7 @@ import type { MemoryUse } from "./gpuMemory.js";
 import type { Handles } from "./handles.js";
 import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } from "./levels.js";
 import { lookAt, type Mat4, multiply } from "./math.js";
-import type { Probe, StageSink } from "./profile.js";
+import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
 import type { UpscaleMode } from "./upscale.js";
 
@@ -227,6 +227,17 @@ export interface ViewRenderer {
 	 * profile's moving camera; where the renderer counts them.
 	 */
 	redraws?(): Redrawn;
+	/**
+	 * The last timed frame's GPU time by stage, and when it was read
+	 * (performance.now()), from the timers as setTimers has them: for the
+	 * stats overlay, which reads what is timed anyway and times nothing more.
+	 * Only the passes timed outside a profile are in it. Null before any.
+	 */
+	stageTimes?(): { stages: StageFrame; at: number } | null;
+	/** Pipelines asked for and still being built (those that failed left out): for the stats overlay. */
+	pipelinesBuilding?(): number;
+	/** Near sky map refills begun since the view was made; Redrawn.nearMaps counts those finished. */
+	nearRefillsBegun?(): number;
 	/**
 	 * Resolves once the GPU has finished everything drawn so far: a frame's
 	 * whole cost, for a profile. Each renderer gives the page its turns while

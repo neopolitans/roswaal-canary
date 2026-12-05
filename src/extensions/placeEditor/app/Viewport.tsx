@@ -58,6 +58,7 @@ import { shortAuto, useTight } from "./autoFit.js";
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
+import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene, type SceneSince } from "./sceneApi.js";
 import { AB_ROUNDS, abFileName, abJson, abMeasures, abReport, abWords } from "./viewport/ab.js";
@@ -220,6 +221,7 @@ export function Viewport({
 		<div className="viewport">
 			<div className="vp-holder" ref={holder} />
 			{shown && <p className="vp-problem">{shown}</p>}
+			{state.statsOverlay && <StatsOverlay controller={controller} />}
 			<div className="vp-touch">
 				<TouchStick stick="move" label="Move" controller={controller} />
 				<span className="vp-touch-right">
@@ -2647,7 +2649,7 @@ export function RenderPanel({
 	scene?: PlaceEditorSettings;
 	onScene?: (key: string, value: string | boolean) => void;
 }) {
-	const { render, quality, antialiasModes } = useViewport(controller);
+	const { render, quality, antialiasModes, statsOverlay } = useViewport(controller);
 	const apply = (next: RenderSettings) => controller.setRender(next);
 	const { features } = render;
 	// See, the preset and the switches are independent: a switch changes only itself.
@@ -3058,6 +3060,17 @@ export function RenderPanel({
 					)}
 					{place.tab === "inspect" && place.inspect === "renderer" && (
 						<>
+							<div className="place-group">
+								<RenderToolSwitch
+									label="Stats overlay"
+									on={statsOverlay}
+									onChange={(on) => controller.setStatsOverlay(on)}
+								/>
+								<span className="render-setting-line">
+									The frame, GPU stages and refills over the view as you fly, and Record to log
+									them. Shift+F2.
+								</span>
+							</div>
 							<FrameSection controller={controller} />
 							<AutomaticSection controller={controller} />
 							<ViewTiles render={render} apply={apply} modes={["lit", ...RENDERER_MODES]} />

@@ -288,6 +288,13 @@ export function placeEditorRenderingPage(): DocPage {
 					"which step it stopped after); and **Copy report**, the version, the browser, the " +
 					"choices and the start log for an issue.",
 			},
+			{
+				t: "p",
+				text:
+					"**Stats overlay**, at the top of Renderer or `Shift` + `F2`, shows the frame, the GPU's " +
+					"stages and what was drawn again in the view's corner as you fly. **Record** logs them " +
+					"four times a second for up to 10 minutes, to download as JSON and CSV.",
+			},
 			{ t: "h", level: 2, text: "Quality levels" },
 			{
 				t: "p",

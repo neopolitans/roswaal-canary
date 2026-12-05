@@ -90,3 +90,40 @@ describe("a table written out", () => {
 		expect(dictionaries(imported(src, "nodes"))).toHaveLength(1);
 	});
 });
+
+describe("an empty table", () => {
+	const newTables = (script: NodeScript) => script.nodes.filter((n) => n.def === "table.new");
+
+	it("imports as New Table in every mode, and compiles back to `{}`", () => {
+		const src = "local Wheel = {}\nprint(Wheel)\n";
+		for (const mode of ["tidy", "modern", "verbatim", "nodes"] as const) {
+			for (const locals of ["variable", "local"] as const) {
+				const { name, scriptClass } = graphNameOf("Test.server.luau");
+				const result = importLuau(src, {
+					name,
+					scriptClass,
+					target: "roblox",
+					idPrefix: "t",
+					mode,
+					locals,
+				});
+				if (!result.ok) throw new Error(result.error);
+				const script = result.script;
+				expect(newTables(script), `${mode} ${locals}`).toHaveLength(1);
+				expect(
+					script.nodes.some((n) => n.def === "value.expression"),
+					`${mode} ${locals}`,
+				).toBe(false);
+				expect(body(script), `${mode} ${locals}`).toBe(src);
+			}
+		}
+	});
+
+	it("stays as code where it is not written `{}`", () => {
+		for (const src of ["local t = { }\nprint(t)\n", "local t = { --[[ none ]] }\nprint(t)\n"]) {
+			const script = imported(src);
+			expect(newTables(script), src).toHaveLength(0);
+			expect(body(script)).toBe(src);
+		}
+	});
+});

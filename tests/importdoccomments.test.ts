@@ -433,3 +433,42 @@ describe("Verbatim", () => {
 		expect(compiled(src, "verbatim").code).toBe(src);
 	});
 });
+
+describe("the import report", () => {
+	it("counts Doc comments apart from the comments boxed", () => {
+		const src = [
+			"-- The rig's helpers.",
+			"local Rig = {}",
+			"",
+			"--- Doubles it.",
+			"--- @param n number -- What to double",
+			"--- @within Maths",
+			"local function double(n: number)",
+			"\tprint(n * 2)",
+			"end",
+			"",
+			"--[=[",
+			"\tSpins it.",
+			"",
+			"\t@param speed number -- How fast",
+			"]=]",
+			"function Rig.spin(speed: number)",
+			"\tprint(speed)",
+			"end",
+			"",
+			"return Rig",
+			"",
+		].join("\n");
+		const result = importLuau(src, {
+			name: "Rig",
+			scriptClass: "ModuleScript",
+			target: "roblox",
+			idPrefix: "t",
+			mode: "tidy",
+		});
+		if (!result.ok) throw new Error(result.error);
+		expect(result.script.comments.filter((c) => c.doc)).toHaveLength(2);
+		// The three `---` lines are one Doc comment, and not among those boxed.
+		expect(result.report.comments).toEqual({ kept: 1, moved: 0, dropped: 0, docs: 2 });
+	});
+});

@@ -70,6 +70,14 @@ describe("the Dialog", () => {
 		expect(html).toContain("Kept for next time.");
 	});
 
+	it("draws a notice with the glyph it names, else the question mark", () => {
+		const notice = (icon?: "graph") =>
+			render({ kind: "notice", title: "Rig.luau imported", message: "Done.", icon });
+		expect(notice("graph")).toContain(`d="${ICONS.graph}"`);
+		expect(notice("graph")).not.toContain(`d="${ICONS.help}"`);
+		expect(notice()).toContain(`d="${ICONS.help}"`);
+	});
+
 	it("draws a check that is not on offer as a disabled switch, and says why", () => {
 		const html = render({
 			kind: "form",

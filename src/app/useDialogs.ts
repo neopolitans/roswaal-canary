@@ -5,6 +5,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { DialogRequest, DialogResult, PendingDialog } from "./Dialog.jsx";
+import type { IconName } from "./icons.jsx";
 
 export interface Dialogs {
 	/** The question on screen, for the shell to render. */
@@ -12,8 +13,8 @@ export interface Dialogs {
 	/** True while one is open, read by key handlers that must stand aside. */
 	dialogOpen: { readonly current: boolean };
 	ask: (request: DialogRequest) => Promise<DialogResult>;
-	/** A notice: one button, and nothing to wait for. */
-	notify: (title: string, message: string) => void;
+	/** A notice: one button, and nothing to wait for. `icon` when the question mark does not fit. */
+	notify: (title: string, message: string, icon?: IconName) => void;
 }
 
 export function useDialogs(): Dialogs {
@@ -45,7 +46,8 @@ export function useDialogs(): Dialogs {
 	}, []);
 
 	const notify = useCallback(
-		(title: string, message: string) => void ask({ kind: "notice", title, message }),
+		(title: string, message: string, icon?: IconName) =>
+			void ask({ kind: "notice", title, message, ...(icon ? { icon } : {}) }),
 		[ask],
 	);
 

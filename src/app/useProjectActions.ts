@@ -1160,7 +1160,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 					: "Turning Luau into a graph can be made safer but never certain. Test the graph before you rely on it.",
 				points: [
 					"It can compile and still behave differently, such as a call running at another moment.",
-					"Comments become comment boxes. Spacing and formatting are the compiler's.",
+					"Comments become comment boxes, and Moonwave ones Doc comments. Spacing and formatting are the compiler's.",
 					"What has no node stays as Luau text, which the graph does not check.",
 				],
 				fields: [
@@ -1269,10 +1269,12 @@ export function useProjectActions(context: ProjectActionsContext) {
 										: ""),
 							]
 						: []),
+					...(comments.docs > 0 ? [`Doc comments: ${comments.docs}.`] : []),
 					...findings.map((f) => `Line ${f.line}: ${f.message}`),
 					`${entry.name} is unchanged; compiling over it shows what changes and asks first.`,
 				];
-				notify(`${entry.name} ${again ? "reimported" : "imported"}`, lines.join(" "));
+				// The import's own glyph: the report says what was made, it asks nothing.
+				notify(`${entry.name} ${again ? "reimported" : "imported"}`, lines.join(" "), "graph");
 			} catch (err) {
 				notify(`Could not import ${entry.name}`, errorMessage(err));
 			}
@@ -1301,7 +1303,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 						: ""),
 				points: [
 					"It can compile and still behave differently, such as a call running at another moment.",
-					"Comments become comment boxes. Spacing and formatting are the compiler's.",
+					"Comments become comment boxes, and Moonwave ones Doc comments. Spacing and formatting are the compiler's.",
 					"What has no node stays as Luau text, which the graph does not check.",
 				],
 				fields: [
@@ -1380,6 +1382,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 					...failed.map((f) => `Not imported, ${f}`),
 					"The files are unchanged; compiling over one shows what changes and asks first.",
 				].join(" "),
+				"graph",
 			);
 			return true;
 		},

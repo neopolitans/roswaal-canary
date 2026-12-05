@@ -77,7 +77,7 @@ export type DialogRequest =
 			danger?: boolean;
 			icon?: IconName;
 	  }
-	| { kind: "notice"; title: string; subtitle?: string; message: string }
+	| { kind: "notice"; title: string; subtitle?: string; message: string; icon?: IconName }
 	| {
 			/** One of several answers, each its own button. Resolves to its value, or null. */
 			kind: "choice";
@@ -191,7 +191,7 @@ function toneOf(request: DialogRequest): { tone: string; icon: IconName } {
 		case "choice":
 			return { tone: "warning", icon: "warning" };
 		case "notice":
-			return { tone: "info", icon: "help" };
+			return { tone: "info", icon: request.icon ?? "help" };
 	}
 }
 

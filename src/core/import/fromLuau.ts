@@ -116,9 +116,10 @@ export interface ImportReport {
 	/**
 	 * The file's comments: drawn as a box around what they describe, moved
 	 * there from the end of a line, or left out -- one at the end of a block,
-	 * with nothing after it to describe.
+	 * with nothing after it to describe. `docs`: Moonwave comments that became
+	 * Doc comments, counted apart: `kept` leaves out the lines they were made of.
 	 */
-	comments: { kept: number; moved: number; dropped: number };
+	comments: { kept: number; moved: number; dropped: number; docs: number };
 	/** `local Players = game:GetService("Players")` lines that became the script's services. */
 	services: number;
 }
@@ -754,6 +755,7 @@ class Importer {
 						text: comment.text,
 						...(comment.style ? { style: comment.style } : {}),
 						...(comment.moonwave ? { moonwave: { within: classOfFunction(stat) } } : {}),
+						count: comment.count,
 						graph,
 						nodes: made.map((n) => n.id),
 						head: chained?.to.node ?? made[0].id,
@@ -875,6 +877,8 @@ class Importer {
 		head: string;
 		/** Written as Moonwave, so a Doc comment if it can be one. See `docBoxes.ts`. */
 		moonwave?: MoonwaveHint;
+		/** How many of the file's comments it was made from. */
+		count: number;
 	}[] = [];
 	readonly commentCount = { kept: 0, moved: 0, dropped: 0 };
 
@@ -1945,6 +1949,14 @@ class Importer {
 		at: { x: number; y: number },
 	): { tail: Tail; value: Value } | undefined {
 		if (!value) return undefined;
+		// `local Wheel = {}`: New Table, the library's own empty table, which
+		// writes back as `{}`. Only as written so: `{ }` or a comment inside
+		// stays as code, which Verbatim would otherwise lose.
+		if (value.kind === "table" && this.src.slice(value.start, value.end) === "{}") {
+			const id = this.node("table.new", graph, { x: at.x - 260, y: at.y });
+			this.chain(tail, id);
+			return { tail: { node: id, pin: "then" }, value: { kind: "wire", node: id, pin: "result" } };
+		}
 		if (value.kind === "methodCall") {
 			const method = this.methodMatch(value, scope, ["call"]);
 			if (!method) return undefined;
@@ -2554,7 +2566,8 @@ function importFrom(file: string, options: ImportOptions): ImportResult {
 		}
 	}
 	const laid = importer.boxes.length > 0 ? layoutImport(built, registry(), rooms, boxed) : first;
-	const boxes = commentBoxes(laid, importer.boxes, prefix, rooms, mode === "verbatim");
+	const docs = { boxes: 0, comments: 0 };
+	const boxes = commentBoxes(laid, importer.boxes, prefix, rooms, mode === "verbatim", docs);
 	if (serviceNote) boxes.push(serviceBox(laid, boxes, serviceNote, prefix));
 	const commented = { ...laid, comments: boxes };
 	const lineOf = lineIndex(src);
@@ -2582,7 +2595,9 @@ function importFrom(file: string, options: ImportOptions): ImportResult {
 			rewrites: edits.length,
 			comments: {
 				...importer.commentCount,
+				kept: importer.commentCount.kept - docs.comments,
 				dropped: importer.commentCount.dropped + importer.untakenComments(),
+				docs: docs.boxes,
 			},
 		},
 	};
@@ -2659,6 +2674,8 @@ function commentBoxes(
 	rooms: ReadonlyMap<string, number>,
 	/** Verbatim: a Moonwave comment is a Doc comment only if it comes back as written. */
 	exact: boolean,
+	/** Counted into for the report: the Doc comments made, and the file's comments they took. */
+	docs?: { boxes: number; comments: number },
 ): Comment[] {
 	const reg = registry();
 	const byId = new Map<string, GraphNode>();
@@ -2726,6 +2743,10 @@ function commentBoxes(
 		};
 		// Moonwave above a declaration: a Doc comment, where it loses nothing.
 		const doc = box.moonwave ? moonwaveDoc(script, reg, plain, box.moonwave, exact) : undefined;
+		if (doc && docs) {
+			docs.boxes += 1;
+			docs.comments += box.count;
+		}
 		return [doc ?? plain];
 	});
 }

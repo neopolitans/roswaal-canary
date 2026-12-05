@@ -91,13 +91,18 @@ describe("comments in an imported file", () => {
 	});
 
 	it("are counted: drawn, moved from a line's end, and left out", () => {
-		expect(imported(SAMPLE).report.comments).toEqual({ kept: 6, moved: 2, dropped: 1 });
+		expect(imported(SAMPLE).report.comments).toEqual({
+			kept: 6,
+			moved: 2,
+			dropped: 1,
+			docs: 0,
+		});
 	});
 
 	it("leave the --! lines to the file's own header", () => {
 		const out = imported("--!strict\nlocal a = 1\n");
 		expect(out.script.comments).toEqual([]);
-		expect(out.report.comments).toEqual({ kept: 0, moved: 0, dropped: 0 });
+		expect(out.report.comments).toEqual({ kept: 0, moved: 0, dropped: 0, docs: 0 });
 	});
 
 	it("inside a statement kept as code stay in its code, not counted as left out", () => {

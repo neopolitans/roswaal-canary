@@ -45,6 +45,7 @@ import {
 	isCompact,
 	isOperator,
 	isReroute,
+	nodeBounds,
 	nodeWidth,
 	operatorLayoutOf,
 	type Rect,
@@ -282,6 +283,157 @@ export function wireBounds(ends: readonly { a: Vec; b: Vec }[], pad = 160): Rect
 	};
 }
 
+/**
+ * Points along a wire as `wirePath` draws it, near enough to ask what it
+ * passes under: the curve sampled, or a rigid route's corners. A chamfer is
+ * left out; it cuts a corner by a few pixels.
+ */
+export function wireRoute(from: Vec, to: Vec, style: WireStyle = "curved"): Vec[] {
+	if (style === "angular") return diagonal(from, to);
+	if (style === "rigid") return manhattan(from, to);
+	const slack = Math.max(NODE.wireSlack, Math.abs(to.x - from.x) * 0.4);
+	const c1 = { x: from.x + slack, y: from.y };
+	const c2 = { x: to.x - slack, y: to.y };
+	const steps = 24;
+	const points: Vec[] = [];
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		const u = 1 - t;
+		const a = u * u * u;
+		const b = 3 * u * u * t;
+		const c = 3 * u * t * t;
+		const d = t * t * t;
+		points.push({
+			x: a * from.x + b * c1.x + c * c2.x + d * to.x,
+			y: a * from.y + b * c1.y + c * c2.y + d * to.y,
+		});
+	}
+	return points;
+}
+
+/** The box a route's points are in, grown by `pad` on every side. */
+export function routeBox(route: readonly Vec[], pad = 0): Rect {
+	let minX = Number.POSITIVE_INFINITY;
+	let minY = Number.POSITIVE_INFINITY;
+	let maxX = Number.NEGATIVE_INFINITY;
+	let maxY = Number.NEGATIVE_INFINITY;
+	for (const p of route) {
+		minX = Math.min(minX, p.x);
+		minY = Math.min(minY, p.y);
+		maxX = Math.max(maxX, p.x);
+		maxY = Math.max(maxY, p.y);
+	}
+	return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+}
+
+/** Whether the segment from `p` to `q` enters `r` (Liang-Barsky clipping). */
+export function segmentHitsRect(p: Vec, q: Vec, r: Rect): boolean {
+	const dx = q.x - p.x;
+	const dy = q.y - p.y;
+	let t0 = 0;
+	let t1 = 1;
+	const edges: [number, number][] = [
+		[-dx, p.x - r.x],
+		[dx, r.x + r.w - p.x],
+		[-dy, p.y - r.y],
+		[dy, r.y + r.h - p.y],
+	];
+	for (const [toward, room] of edges) {
+		if (toward === 0) {
+			if (room < 0) return false;
+			continue;
+		}
+		const t = room / toward;
+		if (toward < 0) t0 = Math.max(t0, t);
+		else t1 = Math.min(t1, t);
+		if (t0 > t1) return false;
+	}
+	return true;
+}
+
+/**
+ * How far round a node a wire that passes under it is cut back: sideways,
+ * past where an execution pin's triangle ends and a little more; above and
+ * below, a few pixels. A wire that ran on up to the node's edge came out of
+ * it level with whatever pin was there, and read as wired to it.
+ */
+export const UNDERPASS = { x: execReach(NODE) + 6, y: 6 };
+
+/**
+ * The boxes, of `boxes`, a wire along `route` passes under, each grown by
+ * `UNDERPASS` and with its index in `boxes`: what its mask cuts out of it.
+ * `skip` holds the indices of the wire's own two nodes, which it is meant to
+ * touch.
+ */
+export function underpasses(
+	route: readonly Vec[],
+	boxes: readonly Rect[],
+	skip: ReadonlySet<number>,
+): (Rect & { node: number })[] {
+	if (route.length < 2) return [];
+	const hull = routeBox(route);
+	const out: (Rect & { node: number })[] = [];
+	boxes.forEach((box, index) => {
+		if (skip.has(index)) return;
+		const grown = {
+			node: index,
+			x: box.x - UNDERPASS.x,
+			y: box.y - UNDERPASS.y,
+			w: box.w + UNDERPASS.x * 2,
+			h: box.h + UNDERPASS.y * 2,
+		};
+		// Most wires are nowhere near most nodes: the route's own box first.
+		if (
+			hull.x > grown.x + grown.w ||
+			hull.x + hull.w < grown.x ||
+			hull.y > grown.y + grown.h ||
+			hull.y + hull.h < grown.y
+		) {
+			return;
+		}
+		for (let i = 1; i < route.length; i++) {
+			if (segmentHitsRect(route[i - 1], route[i], grown)) {
+				out.push(grown);
+				return;
+			}
+		}
+	});
+	return out;
+}
+
+/**
+ * The part of `area` none of `covers` is over: for each cover that overlaps
+ * what is left, the side of it that scores best is kept, the part to its
+ * left, right, above or below. By area unless `score` says otherwise; a fit
+ * scores by the zoom the graph would get. A cover over the whole of what is
+ * left is passed over, so there is always somewhere to put the graph.
+ *
+ * The biggest covers go first, the docks down the sides before a small
+ * window, so a window in a corner does not decide which way the graph goes.
+ */
+export function clearOf(
+	area: Rect,
+	covers: readonly Rect[],
+	score: (r: Rect) => number = (r) => r.w * r.h,
+): Rect {
+	let free = area;
+	const biggestFirst = [...covers].sort((p, q) => q.w * q.h - p.w * p.h);
+	for (const cover of biggestFirst) {
+		if (!rectsIntersect(free, cover)) continue;
+		const right = free.x + free.w;
+		const bottom = free.y + free.h;
+		const sides: Rect[] = [
+			{ x: free.x, y: free.y, w: cover.x - free.x, h: free.h },
+			{ x: cover.x + cover.w, y: free.y, w: right - (cover.x + cover.w), h: free.h },
+			{ x: free.x, y: free.y, w: free.w, h: cover.y - free.y },
+			{ x: free.x, y: cover.y + cover.h, w: free.w, h: bottom - (cover.y + cover.h) },
+		].filter((r) => r.w > 0 && r.h > 0);
+		if (sides.length === 0) continue;
+		free = sides.reduce((best, r) => (score(r) > score(best) ? r : best));
+	}
+	return free;
+}
+
 export function rectsIntersect(a: Rect, b: Rect): boolean {
 	return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -300,6 +452,56 @@ export interface View {
 	x: number;
 	y: number;
 	zoom: number;
+}
+
+/**
+ * The box a graph's drawing takes in the world: its nodes, the execution pins
+ * hung off their sides, and its comments. Null for a graph with neither.
+ */
+export function graphExtent(
+	nodes: readonly GraphNode[],
+	comments: readonly Rect[],
+	registry: Registry,
+	wide = false,
+): Rect | null {
+	const reach = execReach(NODE);
+	const boxes = [
+		...nodes.map((node) => {
+			const r = nodeBounds(node, registry, wide);
+			return { x: r.x - reach, y: r.y, w: r.w + reach * 2, h: r.h };
+		}),
+		...comments.map(({ x, y, w, h }) => ({ x, y, w, h })),
+	];
+	if (boxes.length === 0) return null;
+	const corners = boxes.flatMap((r) => [
+		{ x: r.x, y: r.y },
+		{ x: r.x + r.w, y: r.y + r.h },
+	]);
+	return routeBox(corners);
+}
+
+/**
+ * The view that shows `extent` whole and centred in `free`, a box in the
+ * canvas's own pixels: zoomed out as far as it takes, between `min` and
+ * `max`, and never in past 100%.
+ */
+export function fitView(free: Rect, extent: Rect, zoom: { min: number; max: number }): View {
+	const fits = Math.min(free.w / Math.max(1, extent.w), free.h / Math.max(1, extent.h), 1);
+	const z = Math.min(zoom.max, Math.max(zoom.min, fits));
+	return {
+		x: free.x + (free.w - extent.w * z) / 2 - extent.x * z,
+		y: free.y + (free.h - extent.h * z) / 2 - extent.y * z,
+		zoom: z,
+	};
+}
+
+/**
+ * The view that puts `corner`, a graph's top-left in the world, at `free`'s
+ * top-left at `zoom`: where a graph just made opens, its Script Start in
+ * sight rather than under the Project card.
+ */
+export function startView(free: Rect, corner: Vec, zoom: number): View {
+	return { x: free.x - corner.x * zoom, y: free.y - corner.y * zoom, zoom };
 }
 
 export function screenToWorld(view: View, sx: number, sy: number): Vec {

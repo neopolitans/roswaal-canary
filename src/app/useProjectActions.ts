@@ -23,6 +23,7 @@ import {
 	type TreeEntry,
 	type WallyOutcome,
 } from "./api.js";
+import { showGraphStart } from "./CanvasStrip.jsx";
 import type { FormAnswers, FormField } from "./Dialog.jsx";
 import { chooseFolder } from "./folderDialog.js";
 import {
@@ -1023,6 +1024,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				const created = await api.createScript(chosen.current, name, "Script");
 				await refreshTree();
 				store.open(created.path, created.script);
+				showGraphStart();
 			} catch (err) {
 				notify("Could not create that graph", errorMessage(err));
 			}
@@ -1088,6 +1090,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 					const created = await api.createScript(besideDir, childName, scriptClass);
 					await refreshTree();
 					store.open(created.path, created.script);
+					showGraphStart();
 					return;
 				}
 				await flushUnder(graph);
@@ -1095,6 +1098,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				if (created.moved) await followMove(graph, created.parent);
 				await refreshTree();
 				store.open(created.path, created.script);
+				showGraphStart();
 			} catch (err) {
 				notify("Could not create that graph", errorMessage(err));
 			}

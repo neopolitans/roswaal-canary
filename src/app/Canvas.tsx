@@ -75,12 +75,16 @@ import {
 	type Rect,
 	rectFromPoints,
 	rectsIntersect,
+	routeBox,
 	screenToWorld,
+	UNDERPASS,
+	underpasses,
 	type Vec,
 	type View,
 	type WireStyle,
 	wireBounds,
 	wirePath,
+	wireRoute,
 } from "./geometry.js";
 import { InstanceBrowser } from "./InstanceBrowser.jsx";
 import { Icon } from "./icons.jsx";
@@ -400,6 +404,15 @@ export function Canvas({
 		return a && b ? [{ link, a, b }] : [];
 	});
 	const wireBox = wireBounds(wireEnds);
+
+	// Every node's box, for the wires that pass under one: see `underpasses`.
+	const nodeBoxes = useMemo(
+		() => ({
+			boxes: script.nodes.map((n) => nodeBounds(n, registry, wideNodes)),
+			index: new Map(script.nodes.map((n, i) => [n.id, i])),
+		}),
+		[script.nodes, registry, wideNodes],
+	);
 
 	const growth = useMemo(() => {
 		const map = new Map<string, Growth>();
@@ -1606,8 +1619,49 @@ export function Canvas({
 						const coerces = !isExec && fromColor !== toColor;
 						const gradientId = `wire-${link.id}`;
 
+						// Wires are drawn under the nodes, so one crossing a node came
+						// out of its far side level with a pin there and looked wired
+						// to it. So it stops short of each node it passes under, and
+						// the gap says it goes beneath, as on a circuit drawing.
+						const route = wireRoute(a, b, wireStyle);
+						const own = new Set<number>();
+						for (const id of [link.from.node, link.to.node]) {
+							const at = nodeBoxes.index.get(id);
+							if (at !== undefined) own.add(at);
+						}
+						const cuts = underpasses(route, nodeBoxes.boxes, own);
+						const maskId = `underpass-${link.id}`;
+						// The mask hides what is outside it, so it spans the whole
+						// wire, its stroke and the circles kept round its ends.
+						const span = cuts.length > 0 ? routeBox(route, UNDERPASS.x + 4) : null;
+
 						return (
 							<g key={link.id}>
+								{span && (
+									<mask
+										id={maskId}
+										maskUnits="userSpaceOnUse"
+										x={span.x}
+										y={span.y}
+										width={span.w}
+										height={span.h}
+									>
+										<rect x={span.x} y={span.y} width={span.w} height={span.h} fill="white" />
+										{cuts.map((cut) => (
+											<rect
+												key={cut.node}
+												x={cut.x}
+												y={cut.y}
+												width={cut.w}
+												height={cut.h}
+												fill="black"
+											/>
+										))}
+										{/* Its own two ends always show, whatever sits close beside them. */}
+										<circle cx={a.x} cy={a.y} r={UNDERPASS.x} fill="white" />
+										<circle cx={b.x} cy={b.y} r={UNDERPASS.x} fill="white" />
+									</mask>
+								)}
 								{coerces && (
 									<linearGradient
 										id={gradientId}
@@ -1668,6 +1722,7 @@ export function Canvas({
 									stroke={isExec ? "var(--wire-exec)" : coerces ? `url(#${gradientId})` : fromColor}
 									strokeWidth={isExec ? 2.4 : 1.8}
 									opacity={isExec ? 0.95 : 0.85}
+									mask={span ? `url(#${maskId})` : undefined}
 								/>
 							</g>
 						);

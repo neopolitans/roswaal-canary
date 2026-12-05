@@ -16,10 +16,12 @@ import type { GraphId } from "../core/functionGraph.js";
 import { viewOf } from "../core/functionGraph.js";
 import { nodeBounds } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
+import { execReach } from "../core/pinLayout.js";
 import type { NodeScript } from "../core/schema.js";
 
+import { clearOf, fitView, graphExtent, type Rect, startView } from "./geometry.js";
 import { Icon } from "./icons.jsx";
-import { ZOOM } from "./layers.js";
+import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
 import { store, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
@@ -126,33 +128,63 @@ function zoomTo(zoom: number) {
 }
 
 /**
- * The part of the canvas no card covers: between the docks, below the top
- * clusters. Fitting the graph to the whole canvas would put its ends behind
- * the Project card and the Inspector.
+ * What lies over the graph, in the window: the docked columns, the status
+ * pill and the strip along the foot, every window floating over the canvas,
+ * and the side strip. A drawer is left out; it is put away to work.
  */
-export function freeBox(box: DOMRect): { x: number; y: number; w: number; h: number } {
-	const left = document
-		.querySelector(".workspace > .dock.left:not(.drawer)")
-		?.getBoundingClientRect();
-	const right = document
-		.querySelector(".workspace > .dock.right:not(.drawer)")
-		?.getBoundingClientRect();
-	const strip = document.querySelector(".side-strip")?.getBoundingClientRect();
-	// The strip is down the left edge on a touch screen and along the bottom
-	// with a mouse; only down the side does it take width.
-	const stripAtSide =
-		strip !== undefined && strip.left < box.left + 80 && strip.height > strip.width;
-	const x0 = Math.max(box.left, left ? left.right : 0, stripAtSide ? strip.right : 0) + 16;
-	const x1 = Math.min(box.right, right ? right.left : box.right) - 16;
+function covers(): Rect[] {
+	const found = document.querySelectorAll(
+		".workspace > .dock:not(.drawer), .workspace .float-layer > *, .side-strip",
+	);
+	return [...found]
+		.map((el) => el.getBoundingClientRect())
+		.filter((r) => r.width > 0 && r.height > 0)
+		.map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+}
+
+/**
+ * The part of the canvas nothing covers, in the canvas's own pixels: below
+ * the top clusters, and clear of the docks and of any window floating over
+ * the graph (see `clearOf`). Fitting the graph to the whole canvas would put
+ * its ends behind the Project card and the Inspector. `score` chooses which
+ * side of a cover to keep, by area unless a fit says otherwise.
+ */
+export function freeBox(box: DOMRect, score?: (r: Rect) => number): Rect {
 	const top = getComputedStyle(document.documentElement).getPropertyValue("--chrome-top");
 	const y0 = box.top + (Number.parseFloat(top) || 56) + 8;
-	const y1 = box.bottom - 56;
+	const area = { x: box.left, y: y0, w: box.width, h: Math.max(0, box.bottom - 56 - y0) };
+	const free = clearOf(area, covers(), score);
 	return {
-		x: x0 - box.left,
-		y: y0 - box.top,
-		w: Math.max(120, x1 - x0),
-		h: Math.max(120, y1 - y0),
+		x: free.x + 16 - box.left,
+		y: free.y - box.top,
+		w: Math.max(120, free.w - 32),
+		h: Math.max(120, free.h),
 	};
+}
+
+/**
+ * Opens a graph just made with its top-left in the part of the canvas nothing
+ * covers, at the zoom it opened at. A new tab opens at a fixed spot, which
+ * put its Script Start half under the Project card. A frame later, so the
+ * canvas the graph opened in is there to measure.
+ */
+export function showGraphStart(): void {
+	requestAnimationFrame(() =>
+		requestAnimationFrame(() => {
+			const { script, graph } = store.getSnapshot();
+			const box = canvasBox();
+			if (!script || !box) return;
+			const shown = viewOf(script, graph);
+			const items = [...shown.nodes, ...shown.comments];
+			if (items.length === 0) return;
+			// Room on the left for an execution input hung off a node's side.
+			const corner = {
+				x: Math.min(...items.map((item) => item.x)) - execReach(NODE),
+				y: Math.min(...items.map((item) => item.y)),
+			};
+			store.setView(startView(freeBox(box), corner, store.getView().zoom));
+		}),
+	);
 }
 
 export function CanvasStrip({
@@ -173,26 +205,13 @@ export function CanvasStrip({
 
 	const fit = () => {
 		const box = canvasBox();
-		const nodes = viewOf(script, graph).nodes;
-		if (!box || nodes.length === 0) return;
-		let x0 = Number.POSITIVE_INFINITY;
-		let y0 = Number.POSITIVE_INFINITY;
-		let x1 = Number.NEGATIVE_INFINITY;
-		let y1 = Number.NEGATIVE_INFINITY;
-		for (const node of nodes) {
-			const r = nodeBounds(node, registry, wide);
-			x0 = Math.min(x0, r.x);
-			y0 = Math.min(y0, r.y);
-			x1 = Math.max(x1, r.x + r.w);
-			y1 = Math.max(y1, r.y + r.h);
-		}
-		const free = freeBox(box);
-		const zoom = clamp(Math.min(free.w / (x1 - x0), free.h / (y1 - y0), 1));
-		store.setView({
-			x: free.x + (free.w - (x1 - x0) * zoom) / 2 - x0 * zoom,
-			y: free.y + (free.h - (y1 - y0) * zoom) / 2 - y0 * zoom,
-			zoom,
-		});
+		const shown = viewOf(script, graph);
+		const extent = box && graphExtent(shown.nodes, shown.comments, registry, wide);
+		if (!box || !extent) return;
+		// Of the sides of a window over the graph, the one the graph comes out
+		// biggest in: a wide graph goes above or below one, a tall one beside it.
+		const free = freeBox(box, (r) => Math.min(r.w / extent.w, r.h / extent.h));
+		store.setView(fitView(free, extent, ZOOM));
 	};
 
 	return (

@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.281",
+		date: "2026-12-07",
+		headline: "Depth of field costs less.",
+		changed: ["Depth of field costs less, most of all while the camera moves and where its blur is slight. WebGPU."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.280",
 		date: "2026-12-07",
 		headline: "Every view's colours read with colour blindness.",

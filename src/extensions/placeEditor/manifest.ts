@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.126.1",
+	version: "0.126.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.126.2",
+			roswaal: "1.1.0-canary.281",
+			date: "2026-12-07",
+			text: "Depth of field cheaper: a moving frame draws the place to the canvas and blends DoF over it before the glow, no composite; blurs up to 1.25 px use the half-size frame as it is, up to 2.75 px one quarter-size pass (fsDofQuarter), wider and near ones the gather. redraws().depthOfFieldGathered.",
+		},
 		{
 			version: "0.126.1",
 			roswaal: "1.1.0-canary.280",

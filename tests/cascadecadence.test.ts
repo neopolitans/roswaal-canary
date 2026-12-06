@@ -8,11 +8,14 @@ import { describe, expect, it } from "vitest";
 
 import {
 	CASCADE_BLOCK,
+	CASCADE_MAP,
 	CASCADE_SLACK,
 	CascadeCadence,
 	type CascadeFit,
 	cascadeBlock,
+	cascadeCentre,
 	cascadeCovers,
+	FOV,
 	FULL_QUALITY,
 	SOFT_AT,
 	SOFT_MAP,
@@ -37,14 +40,81 @@ function view(camera: never): { block: Float32Array; fits: CascadeFit[] } {
 	return { block, fits };
 }
 
+/**
+ * Each cascade's radius as canary.271 had it: the sphere round the slice's
+ * middle, CASCADE_SLACK wider. The map is now centred elsewhere along the
+ * view (cascadeCentre), its radius, and so its texels, kept to the stud.
+ */
+function radiusAtMiddle(aspect: number, fars: readonly number[]): number[] {
+	const tan = Math.tan(FOV / 2);
+	let near = 0;
+	return fars.map((far) => {
+		const mid = (near + far) / 2;
+		const corner = (d: number) => Math.hypot(d * tan * aspect, d * tan, d - mid);
+		const need = Math.max(corner(near), corner(far)) + 1;
+		near = far;
+		return need * (1 + CASCADE_SLACK);
+	});
+}
+
+/** The first camera step along X that makes cascade 0's map due, the far ones' not. */
+function stepOut(
+	cadence: CascadeCadence,
+	last: Float32Array,
+	make: (x: number) => ReturnType<typeof view>,
+) {
+	for (let x = 0.5; x < 500; x += 0.5) {
+		const moved = make(x);
+		const probe = new CascadeCadence();
+		// Asked of a copy, so the cadence under test sees only the step chosen.
+		Object.assign(probe, structuredClone(cadence));
+		const next = probe.next(moved.block, moved.fits, last, SUN, false);
+		if (next?.due[0]) return { x, moved };
+	}
+	throw new Error("cascade 0 never left its map");
+}
+
 describe("the sun cascades' maps", () => {
-	it("are drawn CASCADE_SLACK wider than the slice they hold", () => {
-		const { fits } = view(at(0));
+	it("are drawn CASCADE_SLACK wider than the slice about its middle, the texels as wide as ever", () => {
+		const { fits, block } = view(at(0));
 		expect(fits).toHaveLength(n);
-		for (const f of fits) {
-			expect(f.radius).toBeCloseTo(f.need * (1 + CASCADE_SLACK));
+		const radii = radiusAtMiddle(1.5, SUN_CASCADES);
+		fits.forEach((f, k) => {
+			expect(f.radius).toBe(radii[k]);
+			expect(block[n * 16 + 4 + k]).toBeCloseTo((2 * radii[k]) / CASCADE_MAP, 6);
+			// Centred nearer the point orbited, the slice's sphere is no wider.
+			expect(f.need).toBeLessThanOrEqual(f.radius / (1 + CASCADE_SLACK) + 1e-9);
 			expect(cascadeCovers(f, f)).toBe(true);
-		}
+		});
+	});
+
+	it("are centred on the point orbited where the slice's sphere allows", () => {
+		const spread = Math.tan(FOV / 2) * Math.hypot(1.5, 1);
+		// Orbiting 30 studs out, the nearest slice (0 to 64) is centred on the point itself.
+		expect(cascadeCentre(0, 64, spread, 30)).toBe(32);
+		expect(cascadeCentre(0, 64, spread, 50)).toBe(50);
+		// Never nearer the eye than the slice's middle, nor past where its sphere grows.
+		expect(cascadeCentre(64, 256, spread, 10)).toBe(160);
+		const top = cascadeCentre(64, 256, spread, 1e6);
+		expect(top).toBeGreaterThan(160);
+		expect(top).toBeLessThanOrEqual(2 * 256 - 160);
+	});
+
+	it("hold the slice by its corners where its sphere has left the map's circle", () => {
+		const first = view(at(0)).fits[2];
+		// The first step the sphere's slack does not take, which the corners still sit inside.
+		let step = 1;
+		const sphereHolds = (f: CascadeFit) =>
+			Math.hypot(f.x - first.sx, f.y - first.sy) + f.need <= first.radius;
+		while (sphereHolds(view(at(step)).fits[2])) step++;
+		const moved = view(at(step)).fits[2];
+		expect(cascadeCovers(first, moved)).toBe(true);
+		// Without its corners, the sphere's test alone.
+		expect(cascadeCovers(first, { ...moved, hull: undefined })).toBe(false);
+		// A corner past the edge, short of what a lookup reads round it: drawn again.
+		const hull = [...(moved.hull as number[])];
+		hull[0] = first.sx + (moved.edge as number) + 0.01;
+		expect(cascadeCovers(first, { ...moved, hull })).toBe(false);
 	});
 
 	it("are all drawn first, then not again while the slices stay inside them", () => {
@@ -67,10 +137,9 @@ describe("the sun cascades' maps", () => {
 			SUN,
 			false,
 		)!.block;
-		// Past the near map's slack, within the far ones'.
-		const step = first.fits[0].need * CASCADE_SLACK * 1.5;
-		expect(step).toBeLessThan(first.fits[n - 1].need * CASCADE_SLACK);
-		const moved = view(at(step));
+		// Just past what the near map holds, well within the far ones'.
+		const { x, moved } = stepOut(cadence, last, (x) => view(at(x)));
+		expect(x).toBeLessThan(first.fits[n - 1].radius - first.fits[n - 1].need);
 		const next = cadence.next(moved.block, moved.fits, last, SUN, false)!;
 		expect(next.due[0]).toBe(true);
 		expect(next.due[n - 1]).toBe(false);
@@ -147,8 +216,8 @@ describe("the soft cascade past the sharp ones", () => {
 			false,
 		)!;
 		expect(step.due).toEqual([true, true, true, true]);
-		// Past the near map's slack, well within the soft one's.
-		const moved = soft(at(first.fits[0].need * CASCADE_SLACK * 1.5));
+		// Just past what the near map holds, well within the soft one's.
+		const { moved } = stepOut(cadence, step.block, (x) => soft(at(x)));
 		const next = cadence.next(moved.block, moved.fits, step.block, SUN, false)!;
 		expect(next.due[0]).toBe(true);
 		expect(next.due[n]).toBe(false);

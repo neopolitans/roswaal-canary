@@ -182,11 +182,15 @@ import {
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
 	type MeshGeometry,
+	MOTION_COST,
+	MOTION_JUMP,
+	MotionBudget,
 	NearCadence,
 	nearOpenGrow,
 	nearReadRect,
 	nearSkyCentre,
 	nearSkyInto,
+	nearStepCost,
 	OVERDRAW_FULL,
 	PROBE_LEVELS,
 	PROBE_RADIUS,
@@ -6584,10 +6588,44 @@ fn at(c: vec2i) -> u32 {
 		// them at their edges, and at Levels 1 to 12 everywhere.
 		const farFirst = farDue && !farCovers(this.farCentre, centre);
 		if (farFirst && this.nearFill) this.nearFill.again = true;
+		// While the stages are profiled, the sun's maps are drawn every frame,
+		// as when the camera moves: a still camera draws them only once.
+		// Profiled still, every frame, so its stages price them; profiled moving,
+		// as in use: drawn every frame there, a profile's moving rows drew all
+		// three a frame where use draws about one a few frames (shadow review,
+		// 1 Dec 2026).
+		const everyMap = this.clock !== null && !this.profileCadence;
+		// The background redraws shared out while the camera moves (MotionBudget):
+		// not on a frame that redraws what it must, the parts or the sun having
+		// changed, the far maps jumped past, or the eye jumped.
+		const eyeStep = this.motionEye
+			? Math.hypot(...camera.eye.map((v, a) => v - (this.motionEye as number[])[a]))
+			: Number.POSITIVE_INFINITY;
+		const cameraKey = `${camera.eye.join(",")} ${camera.at.join(",")} ${camera.fovY ?? FOV}`;
+		const cameraMoved = cameraKey !== this.motionKey;
+		this.motionKey = cameraKey;
+		this.motionEye = [...camera.eye];
+		const forced = mapsDue || farKind || farFirst || eyeStep > MOTION_JUMP || everyMap;
+		const budget = this.motion;
+		budget.begin(cameraMoved && !forced && !frozen);
+		// The sun's maps the view's slices need first, never held back: a stale
+		// one is a shadow cut off. Charged, so the rest fit round them.
+		const sunStep = this.planCascades(camera, partsMoved || everyMap);
+		if (sunStep && sunStep.maps > 0) budget.charge("sun", sunStep.maps * MOTION_COST.sunMap);
 		// While the eye moves, a step every other frame (NEAR_MOVING_EVERY);
-		// a frame passed over draws the next.
+		// a frame passed over draws the next. Under the budget, as it allows,
+		// and not while a far map's step has waited its limit.
 		const moving = this.nearEyes.moved(camera.eye);
-		const nearStep = !farFirst && this.nearCadence.take(nearDue, moving);
+		let nearStep: boolean;
+		if (budget.on) {
+			const { cost, heavy } = nearStepCost(
+				this.nearFill,
+				featureOn(this.render.features, "nearSkyMaps"),
+				passesOf(this.render.features).thinParts,
+			);
+			if (nearDue && farDue && budget.overdue("far")) budget.pass("near");
+			nearStep = nearDue && !budget.overdue("far") && budget.take("near", cost, heavy);
+		} else nearStep = !farFirst && this.nearCadence.take(nearDue, moving);
 		if (nearDue && !nearStep) this.onRedraw?.();
 		if (nearStep) encoder = this.nearFillStep(encoder, centre);
 		if (mapsDue && !spread) this.nearFill = null;
@@ -6609,34 +6647,52 @@ fn at(c: vec2i) -> u32 {
 		}
 		// A far map in a frame that drew no near map's share; every other frame
 		// while the eye moves, as the near maps' steps are.
-		const farStep = this.farCadence.take(farDue && !nearStep, moving);
+		// Under the budget, a far map passed over for a near map's step waits as any job.
+		if (budget.on && farDue && nearStep) budget.pass("far");
+		const farStep = budget.on
+			? farDue && !nearStep && budget.take("far", MOTION_COST.skyMap, true)
+			: this.farCadence.take(farDue && !nearStep, moving);
 		if (farDue && !farStep) this.onRedraw?.();
 		if (farStep) encoder = this.farFillStep(encoder, farWant);
 		// The coarse cells are found from the far maps: after them.
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
-		// While the stages are profiled, the sun's maps are drawn every frame,
-		// as when the camera moves: a still camera draws them only once.
-		// Profiled still, every frame, so its stages price them; profiled moving,
-		// as in use: drawn every frame there, a profile's moving rows drew all
-		// three a frame where use draws about one a few frames (shadow review,
-		// 1 Dec 2026).
-		this.drawCascades(encoder, camera, partsMoved || (this.clock !== null && !this.profileCadence));
+		this.drawCascades(encoder, sunStep);
 		encoder = this.cut(encoder, "shadows");
-		// Not in a frame that drew a near or far map's share, unless every map was drawn.
-		const mapStep = nearStep || farStep;
-		if (
-			(!mapStep || mapsDue) &&
-			(!farPending || frozen) &&
-			this.updateCoarse(encoder, camera, this.coarseStale)
-		)
-			encoder = this.cut(encoder, "skyCells");
-		const whole = this.fillLightGrid(encoder, camera.eye, !mapStep || mapsDue);
-		encoder = this.cut(encoder, "lightGrid");
+		// Not in a frame that drew a near or far map's share, unless every map
+		// was drawn; under the budget, as it allows, with what they cost.
+		const mapStep = (nearStep || farStep) && !budget.on;
 		// The parts moved or the light changed: the cube shows them again. Not
 		// when only the near maps moved with the camera: the cube follows it
 		// by PROBE_STEP, and the near maps changed what it showed by little.
 		if (partsMoved || sunMoved) this.reflStale();
-		this.drawReflections(encoder, camera, !mapStep && !whole);
+		// The cube's face is asked for before the cells and the grid, though
+		// drawn after them: a reflection left behind is the more visible.
+		const probeOk =
+			!budget.on || !this.reflWants(camera) || budget.take("probe", MOTION_COST.probe);
+		if (
+			(!mapStep || mapsDue) &&
+			(!farPending || frozen) &&
+			this.updateCoarse(encoder, camera, this.coarseStale, () =>
+				budget.take("cells", MOTION_COST.coarse),
+			)
+		)
+			encoder = this.cut(encoder, "skyCells");
+		// A whole cascade's share of the light grid, last: its step's cells
+		// are taken as the eye moves whatever the budget, a few hundredths of
+		// a millisecond, so the grid goes on following the eye. Cells cleared
+		// by a jump give no light until filled: charged, as the sun's maps
+		// are, so lights pop in at canary.271's pace (0.27 ms a frame).
+		const gridPending = budget.on ? this.gridWholePending() : null;
+		const gridOk =
+			!budget.on ||
+			gridPending === "popping" ||
+			(gridPending === "whole"
+				? budget.take("grid", MOTION_COST.grid)
+				: budget.fits("grid", MOTION_COST.grid));
+		const whole = this.fillLightGrid(encoder, camera.eye, (!mapStep || mapsDue) && gridOk);
+		if (whole && budget.on && gridPending !== "whole") budget.charge("grid", MOTION_COST.grid);
+		encoder = this.cut(encoder, "lightGrid");
+		this.drawReflections(encoder, camera, budget.on ? probeOk : !mapStep && !whole);
 		encoder = this.cut(encoder, "reflections");
 		// The camera's passes from here draw only the chunks in view.
 		const culling = performance.now();
@@ -8711,6 +8767,22 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The light grid's steps as the eye moves, filled a budget a frame: see GridFillPlan. */
 	private gridPlan = new GridFillPlan();
 
+	/**
+	 * A light grid cascade part way through a whole fill, for MotionBudget:
+	 * "popping" where it was cleared after a jump and is read as it fills,
+	 * its cells not yet filled giving no light (LightGridPop); "whole" where
+	 * it is read as it was meanwhile; null with none.
+	 */
+	private gridWholePending(): "popping" | "whole" | null {
+		if (this.gridCell === null || !this.hasLights) return null;
+		let whole = false;
+		for (let k = 0; k < LIGHT_GRID_CASCADES; k++) {
+			if (this.gridPlan.fresh(k)) return "popping";
+			if (this.gridPlan.whole(k)) whole = true;
+		}
+		return whole ? "whole" : null;
+	}
+
 	setLightGrid(setting: number | null | "auto"): void {
 		this.gridSetting = setting;
 		this.applyLightGrid();
@@ -9729,6 +9801,31 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.rebind();
 	}
 
+	/**
+	 * Whether drawReflections would draw a face this frame, allowed to: what
+	 * it decides before drawing, without its waits begun or cubes swapped.
+	 * For the motion budget (MotionBudget), which prices a face before the
+	 * cells and the grid are drawn.
+	 */
+	private reflWants(camera: Camera): boolean {
+		if (!this.reflBind || !featureOn(this.render.features, "sceneReflections")) return false;
+		if (this.reflFill) return true;
+		const grid = this.reflGrid;
+		if (grid === null) {
+			const at = this.reflAt;
+			return !(at && Math.hypot(...camera.eye.map((v, a) => v - at[a])) < PROBE_STEP);
+		}
+		const key = reflectionCell(camera.eye, grid);
+		if (this.reflAt && this.reflShown === key) return false;
+		if (this.reflCache.has(key)) return false;
+		if (this.reflEver && this.reflAt) {
+			const wait = this.reflWait;
+			if (wait?.key !== key) return false;
+			if (REFL_DWELL_MS - (performance.now() - wait.since) > 0) return false;
+		}
+		return true;
+	}
+
 	/** The reflection grid's cell the camera entered last, and when: see REFL_DWELL_MS. */
 	private reflWait: { key: string; since: number } | null = null;
 	/** The frame asked for when a cell's wait ends. */
@@ -10201,8 +10298,17 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Their first corner, and w 1 once filled for Grid: the shaders' skyU.coarse. */
 	private coarseAt = new Float32Array(4);
 
-	/** The coarse cells, again where the parts moved or the camera crossed a step; dropped outside Grid. */
-	private updateCoarse(encoder: GPUCommandEncoder, camera: Camera, partsMoved: boolean): boolean {
+	/**
+	 * The coarse cells, again where the parts moved or the camera crossed a
+	 * step; dropped outside Grid. `may`: asked once there are slices to fill,
+	 * whether this frame fills them (MotionBudget).
+	 */
+	private updateCoarse(
+		encoder: GPUCommandEncoder,
+		camera: Camera,
+		partsMoved: boolean,
+		may: () => boolean = () => true,
+	): boolean {
 		// The fill's pipeline for these switches, or what fills while it compiles
 		// (passFor); with none built yet, Grid reads no coarse cells for a moment.
 		const bits = this.frameBits;
@@ -10235,6 +10341,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			else filling.again = true;
 		}
 		const fill = this.coarseFill!;
+		// Passed over this frame: the cells read stay as they are, the fill goes on the next.
+		if (!may()) {
+			this.onRedraw?.();
+			return false;
+		}
 		// Into the cells not read, SKY_COARSE_SLICES slices a frame, a slice a pass.
 		const target = this.coarse[1 - this.coarseRead];
 		const view = target.createView({ dimension: "3d" });
@@ -10359,6 +10470,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private nearCadence = new NearCadence();
 	/** Which frames the far maps take a step on, as the near maps': see farFillStep. */
 	private farCadence = new NearCadence();
+	/** The background redraws shared out while the camera moves: see MotionBudget. */
+	private motion = new MotionBudget();
+	/** The camera at the frame before, for the budget: whether it moved, and how far the eye went. */
+	private motionKey = "";
+	private motionEye: number[] | null = null;
 	private skyKey = -1;
 	private sunKey = "";
 	private lightKey = -1;
@@ -11127,10 +11243,22 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	/** The place's box, kept with its fingerprint. */
 	private box: { min: number[]; max: number[] } | null = null;
 
-	/** The sun's cascades for this view, drawn again when they or the parts moved. */
-	private drawCascades(encoder: GPUCommandEncoder, camera: Camera, partsMoved: boolean): void {
+	/**
+	 * Which of the sun's cascades this frame draws again (CascadeCadence),
+	 * decided before the frame's other redraws so the motion budget knows
+	 * what they cost (MotionBudget): `maps`, how many are drawn. Null with
+	 * shadows frozen. drawCascades draws them.
+	 */
+	private planCascades(
+		camera: Camera,
+		partsMoved: boolean,
+	): {
+		fits: CascadeFit[];
+		step: { block: Float32Array; due: boolean[] } | null;
+		maps: number;
+	} | null {
 		// Shadows frozen from the Rendering panel: the maps drawn last are sampled as they are.
-		if (this.render.freezeShadows) return;
+		if (this.render.freezeShadows) return null;
 		const l = this.lighting;
 		const fits: CascadeFit[] = [];
 		const fresh = cascadeBlock(
@@ -11149,6 +11277,21 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		);
 		// While only the camera moves, only the maps whose slice left them: see CascadeCadence.
 		const step = this.cadence.next(fresh, fits, this.cascadeLast, l?.sun ?? [0, 1, 0], partsMoved);
+		const due = step?.due ?? [];
+		const on = step?.block[SUN_CASCADES.length * 16 + 7] === 1;
+		const maps = on
+			? due.filter((d, k) => d && (k < SUN_CASCADES.length || !!this.softLayer)).length
+			: 0;
+		return { fits, step, maps };
+	}
+
+	/** The sun's cascades for this view, drawn again when they or the parts moved: see planCascades. */
+	private drawCascades(
+		encoder: GPUCommandEncoder,
+		plan: ReturnType<WebGpuView["planCascades"]>,
+	): void {
+		if (!plan) return;
+		const { fits, step } = plan;
 		if (!step) {
 			// On trial: a summary made again once its slice has moved along the sun's way.
 			if (this.cascadeLast[SUN_CASCADES.length * 16 + 7] === 1) this.sunTrial(encoder, fits, null);

@@ -413,6 +413,188 @@ export class NearCadence {
 		return true;
 	}
 }
+
+/**
+ * The background redraws a moving frame shares out (MotionBudget), most
+ * visible first: the sun's cascades the view's slices need (a map left
+ * stale shows as a shadow cut off), a step of the near sky maps' refill,
+ * a far map, a face of the reflection cube, the coarse lighting cells'
+ * slices, and a light grid cascade's whole fill.
+ */
+export type MotionJob = "sun" | "near" | "far" | "probe" | "cells" | "grid";
+
+/**
+ * What each piece of that work costs, in milliseconds of an A12X's GPU at
+ * Level 21: a profile's moving rows at a hangar (canary.269), each stage's
+ * median on the frames it ran on. The sun's maps 0.51 on orbit frames that
+ * drew 48 maps in 42 (a map 0.45, rounded up); a sky map 0.57 (skyMaps); a
+ * near map's opening 4.3 to 4.7 (skyOpen) before canary.270 split it over
+ * two steps, so a half 2.2; the near maps' cells a step, 0.63 at the
+ * orbit's p95 (skyCells); a reflection face 0.55 (reflections, pan); the
+ * coarse cells' slices 0.19 to 0.23 (skyCells, pan and orbit); a light grid
+ * piece 0.27 (the fill timed after a jump, c93ed279).
+ */
+export const MOTION_COST = {
+	sunMap: 0.5,
+	skyMap: 0.6,
+	openHalf: 2.2,
+	cells: 0.6,
+	probe: 0.6,
+	coarse: 0.25,
+	grid: 0.3,
+} as const;
+
+/**
+ * Milliseconds of background redraws a moving frame takes, at most. The
+ * orbit's spikes were jobs landing together: its shadows' p95 1.16 and its
+ * sky maps' 1.15, each alone a fair share, on one frame 2.3 over a place
+ * pass of 11 to 13 that 60 Hz leaves under 4 for (A12X, canary.269). At
+ * 1.5 a sun map, a reflection face and the coarse slices fit (1.35), the
+ * three sun maps at once fit, and no two of those p95 figures do. A job
+ * costing more than the budget (a near map's step with its opening's half)
+ * is taken only as a frame's first, so it runs alone.
+ */
+export const MOTION_BUDGET = 1.5;
+
+/**
+ * A job passed over on this many moving frames in a row is taken on the next
+ * whatever the budget (a far map's step before the near maps'): nothing
+ * waits longer while the camera moves. Six frames, a tenth of a second at
+ * 60 Hz, against the near maps' refill of 18 steps a step every other frame
+ * (36 frames) that their margin is sized for (SKY_NEAR_RECENTRE).
+ */
+export const MOTION_WAIT = 6;
+
+/** What a frame took of the budget: see MotionBudget.last. */
+export interface MotionFrame {
+	/** The budget applied: the camera moved, and nothing forced a full redraw. */
+	on: boolean;
+	/** The jobs taken, in order, and the estimated milliseconds they came to. */
+	jobs: MotionJob[];
+	spent: number;
+	/** Heavy steps taken (a sky map drawn, half a near map's opening). */
+	heavy: number;
+	/** Jobs taken over the budget for having waited MOTION_WAIT frames. */
+	aged: MotionJob[];
+	/** Jobs passed over this frame. */
+	waited: MotionJob[];
+}
+
+/**
+ * One budget for the background redraws a moving frame does, which each
+ * had a cadence of its own and landed on the same frames (canary.269's
+ * orbit: sun maps on 42 of 98 frames, sky maps on 32, cells on 28). While
+ * the camera moves, each frame takes jobs in priority order (MotionJob) up
+ * to MOTION_BUDGET, the first whatever it costs; never two heavy steps in a
+ * frame, nor heavy steps on two moving frames running, as the near maps'
+ * cadence had it (NEAR_MOVING_EVERY); a job passed over MOTION_WAIT frames
+ * running is taken next. The sun's maps the slices need are charged, never
+ * held: a stale map is seen at once. At rest, or on a frame the parts, the
+ * sun or a jump redraws, every job is taken, as before.
+ */
+export class MotionBudget {
+	/** Off: every frame takes every job, as before the budget (tests compare against it). */
+	enabled = true;
+	private waits = new Map<MotionJob, number>();
+	private heavyLast = false;
+	private frame: MotionFrame = { on: false, jobs: [], spent: 0, heavy: 0, aged: [], waited: [] };
+	/** The frame begun last, as it stands. */
+	get last(): Readonly<MotionFrame> {
+		return this.frame;
+	}
+
+	/** A frame begins: `moving`, the camera moved since the last and nothing forces a full redraw. */
+	begin(moving: boolean): void {
+		const on = moving && this.enabled;
+		// The frame before took a heavy step: none on this one, if it moves.
+		this.heavyLast = this.frame.on && this.frame.heavy > 0;
+		// Waits run only while a job is passed over frame after frame.
+		const passed = this.frame.waited;
+		for (const job of [...this.waits.keys()]) if (!passed.includes(job)) this.waits.delete(job);
+		if (!on) {
+			this.waits.clear();
+			this.heavyLast = false;
+		}
+		this.frame = { on, jobs: [], spent: 0, heavy: 0, aged: [], waited: [] };
+	}
+
+	/** Whether the budget applies this frame. */
+	get on(): boolean {
+		return this.frame.on;
+	}
+
+	/** `job` runs whatever the budget (the sun's maps the slices need): charged to it. */
+	charge(job: MotionJob, cost: number, heavy = false): void {
+		const f = this.frame;
+		f.jobs.push(job);
+		f.spent += cost;
+		if (heavy) f.heavy++;
+		this.waits.delete(job);
+	}
+
+	/** Whether `job`, costing `cost`, would be taken now: as take, nothing charged. */
+	fits(job: MotionJob, cost: number, heavy = false): boolean {
+		const f = this.frame;
+		if (!f.on) return true;
+		if (heavy && f.heavy > 0) return false;
+		if ((this.waits.get(job) ?? 0) >= MOTION_WAIT) return true;
+		if (heavy && this.heavyLast) return false;
+		return f.jobs.length === 0 || f.spent + cost <= MOTION_BUDGET + 1e-9;
+	}
+
+	/** Whether `job` has waited its limit: taken next whatever the budget (MOTION_WAIT). */
+	overdue(job: MotionJob): boolean {
+		return this.frame.on && (this.waits.get(job) ?? 0) >= MOTION_WAIT;
+	}
+
+	/** `job` wants to run and is passed over this frame (another took its turn): it waits. */
+	pass(job: MotionJob): void {
+		if (!this.frame.on) return;
+		this.waits.set(job, (this.waits.get(job) ?? 0) + 1);
+		this.frame.waited.push(job);
+	}
+
+	/**
+	 * Whether `job`, wanting to run and costing `cost`, runs this frame;
+	 * taken, it is charged. Asked in priority order. Passed over, it waits,
+	 * and is counted towards MOTION_WAIT.
+	 */
+	take(job: MotionJob, cost: number, heavy = false): boolean {
+		if (!this.fits(job, cost, heavy)) {
+			this.pass(job);
+			return false;
+		}
+		const f = this.frame;
+		if (f.on && (this.waits.get(job) ?? 0) >= MOTION_WAIT) f.aged.push(job);
+		this.charge(job, cost, heavy);
+		return true;
+	}
+}
+
+/** A near refill's state, as nearStepCost reads it: see WebGpuView's nearFill. */
+export interface NearStepState {
+	step: number;
+	half: boolean;
+	maps: boolean;
+}
+
+/**
+ * The next step of the near sky maps' refill (nearFillStep), as MotionBudget
+ * prices it: a map with its opening's far half, the near half, or the cells'
+ * shares once all eight are drawn. `fill` null: a refill begins, with map
+ * 0 when `maps` (Near sky maps on), the cells alone otherwise. `thin`: the
+ * thin parts are taken out, the maps opened.
+ */
+export function nearStepCost(
+	fill: NearStepState | null,
+	maps: boolean,
+	thin: boolean,
+): { cost: number; heavy: boolean } {
+	const step = fill ? fill.step : maps ? 0 : SKY_VIEWS;
+	if (step >= SKY_VIEWS) return { cost: MOTION_COST.cells, heavy: false };
+	if (fill?.half) return { cost: MOTION_COST.openHalf, heavy: true };
+	return { cost: MOTION_COST.skyMap + (thin ? MOTION_COST.openHalf : 0), heavy: true };
+}
 /**
  * The maps' layers: the whole place's eight, the sun's, then the same eight
  * directions again over a box round the camera (see nearSkyInto).
@@ -433,6 +615,12 @@ export const SKY_BLOCK = 16 * SKY_LAYERS + 12;
  * 11 studs a texel, wider than a wall, and the sky reached into closed rooms.
  */
 export const SKY_NEAR = 192;
+/**
+ * The eye moving further than this in a frame is a jump: the frame redraws
+ * as at rest, what it must at once (MotionBudget). The near maps' half
+ * width, past which nothing they held is where it was.
+ */
+export const MOTION_JUMP = SKY_NEAR;
 /**
  * The least of the sky's light a point gets, however closed in: Studio's
  * screen captures of a room with 8-stud walls and Ambient black still read
@@ -2412,6 +2600,76 @@ export interface CascadeFit {
 	z?: number;
 	top?: number;
 	depth?: number;
+	/**
+	 * The slice's own corners across the sun's way, x then y, eight of them
+	 * (cascadeHull), and how far from the map's middle each may be, either
+	 * way along either axis, for the map to still be read for it: its radius
+	 * less what a lookup reaches past the point looked up (cascadeCovers).
+	 */
+	hull?: number[];
+	edge?: number;
+}
+
+/**
+ * How far along the view a cascade's map is centred, `t` studs from the eye:
+ * at the point orbited (`dist` along the view), within the reach for which
+ * the sphere round the slice is no wider than round its middle, today's
+ * radius, and so the map's texels no wider (cascadeBlock). `near`, `far`:
+ * the slice's depths; `spread`, the tangent of the view's half diagonal.
+ */
+export function cascadeCentre(near: number, far: number, spread: number, dist: number): number {
+	const mid = (near + far) / 2;
+	const corner = (d: number, t: number) => Math.hypot(d * spread, d - t);
+	// The farthest a corner may be: the slice's sphere about its middle.
+	const most = Math.max(corner(near, mid), corner(far, mid));
+	// The nearest of the slice counted (cascadeHull): the near cap's corners.
+	const inner = near / Math.hypot(1, spread);
+	const reach = (d: number) => d + Math.sqrt(Math.max(0, most * most - (d * spread) ** 2));
+	// The far corners are no farther up to 2 far - mid; the near ones, up to their reach.
+	const top = Math.min(2 * far - mid, reach(near), reach(inner));
+	return Math.max(mid, Math.min(top, dist));
+}
+
+/**
+ * A cascade's slice of the view across the sun's way: the frustum between
+ * the depths `from` and `to`, its eight corners on the sun's axes `x` and
+ * `y`, x then y. A lookup chooses its cascade by the distance from the eye
+ * (sunSeesAt), so the slice's points from `near` to `far` away lie between
+ * the depths near × cos(the half diagonal) and far. Null looking straight
+ * up or down, where the view's own right is not found: the sphere alone.
+ */
+export function cascadeHull(
+	camera: Camera,
+	aspect: number,
+	from: number,
+	to: number,
+	x: readonly number[],
+	y: readonly number[],
+): number[] | null {
+	const ahead = camera.at.map((v, a) => v - camera.eye[a]);
+	const length = Math.hypot(...ahead);
+	if (!(length > 0)) return null;
+	const z = ahead.map((v) => -v / length);
+	// lookAt's right and up, with the world's up.
+	const across = Math.hypot(z[2], z[0]);
+	if (across < 1e-6) return null;
+	const right = [z[2] / across, 0, -z[0] / across];
+	const up = [
+		z[1] * right[2] - z[2] * right[1],
+		z[2] * right[0] - z[0] * right[2],
+		z[0] * right[1] - z[1] * right[0],
+	];
+	const tan = Math.tan((camera.fovY ?? FOV) / 2);
+	const hull: number[] = [];
+	for (const d of [from, to])
+		for (const sr of [-1, 1])
+			for (const su of [-1, 1]) {
+				const p = [0, 1, 2].map(
+					(a) => camera.eye[a] - z[a] * d + right[a] * sr * d * tan * aspect + up[a] * su * d * tan,
+				);
+				hull.push(p[0] * x[0] + p[1] * x[1] + p[2] * x[2], p[0] * y[0] + p[1] * y[1] + p[2] * y[2]);
+			}
+	return hull;
 }
 
 /**
@@ -2470,14 +2728,25 @@ export function cascadeBlock(
 	// reaches still drew shadows cast from 1,000 studs up. The soft cascade
 	// (SOFT_AT) last, from the sharp ones' reach to its own, at SOFT_MAP.
 	const soft = hasSoftCascade(quality) ? (quality.softReach as number) : 0;
+	const spread = tan * Math.hypot(aspect, 1);
+	// How far along the view the point orbited is: see cascadeCentre.
+	const dist = Math.hypot(...camera.at.map((v, a) => v - camera.eye[a]));
 	[...cascadeFars(quality.reach), ...(soft ? [soft] : [])].forEach((far, i) => {
 		const isSoft = i === n;
 		const side = isSoft ? Math.min(SOFT_MAP, mapSize) : mapSize;
 		const mid = (near + far) / 2;
-		const corner = (d: number) => Math.hypot(d * tan * aspect, d * tan, d - mid);
-		const need = Math.max(corner(near), corner(far)) + 1;
-		const radius = need * (1 + CASCADE_SLACK);
-		let centre = camera.eye.map((v, a) => v + ahead[a] * mid);
+		const corner = (d: number, t: number) => Math.hypot(d * tan * aspect, d * tan, d - t);
+		// The radius is the sphere's round the slice's middle, as ever, so the
+		// texels are as wide; the map is centred nearer the point orbited where
+		// that sphere still holds the slice (cascadeCentre). An orbit or a pinch
+		// moves the eye round or towards that point, which then stays put: the
+		// slice's middle swung 0.1 radians a frame round it at 720 px a second,
+		// past the map's slack every few frames (42 of an orbit's 98 frames drew
+		// a sun map on the A12X, canary.269).
+		const radius = (Math.max(corner(near, mid), corner(far, mid)) + 1) * (1 + CASCADE_SLACK);
+		const t = cascadeCentre(near, far, spread, dist);
+		const need = Math.max(corner(near, t), corner(far, t)) + 1;
+		let centre = camera.eye.map((v, a) => v + ahead[a] * t);
 		const texel = (2 * radius) / side;
 		const cx = dot(centre, x);
 		const cy = dot(centre, y);
@@ -2488,7 +2757,23 @@ export function cascadeBlock(
 		const along = corners.map((c) => dot(c, back) - dot(centre, back));
 		const top = Math.max(radius, ...along) + 1;
 		const depth = top - Math.min(-radius, ...along) + 1;
-		fits?.push({ x: cx, y: cy, need, sx, sy, radius, z: dot(centre, back), top, depth });
+		// What a lookup reads past its point (cascadeSees): the normal push of
+		// 1.5 texels, the soft taps over the softness's width, the compare's
+		// own texel and a summary's two-block window, and a stud besides.
+		const reach = 1 + 2 * (isSoft ? SOFT_WIDTH : width) + 4 * texel + 2 * step;
+		const hull = fits ? cascadeHull(camera, aspect, near / Math.hypot(1, spread), far, x, y) : null;
+		fits?.push({
+			x: cx,
+			y: cy,
+			need,
+			sx,
+			sy,
+			radius,
+			z: dot(centre, back),
+			top,
+			depth,
+			...(hull ? { hull, edge: radius - reach } : {}),
+		});
 		const eye = centre.map((v, a) => v + back[a] * top);
 		const view = new Float32Array(16);
 		[x, y, back].forEach((axis, r) => {
@@ -3452,12 +3737,26 @@ export function renderLegend(
 	return null;
 }
 
-/** Whether a map drawn at `drawn` still holds the slice `fresh` needs. */
+/**
+ * Whether a map drawn at `drawn` still holds the slice `fresh` needs: the
+ * sphere round the slice inside the map's circle, or else every corner of
+ * the slice itself (its hull) inside the map's square, short of its edge by
+ * what a lookup reads round its point. The map is square and the slice a
+ * frustum: the sphere test alone sent an orbit's maps to be drawn again
+ * while the slice was still well inside them. A 98-frame orbit drag 50
+ * studs out at Level 21, the sun high, drew 70 maps by the sphere alone
+ * round the slice's middle, and 19 by the corners with the map centred on
+ * the point orbited (cascadeCentre; tests/motionbudget.test.ts).
+ */
 export function cascadeCovers(drawn: CascadeFit, fresh: CascadeFit): boolean {
-	return (
-		drawn.radius === fresh.radius &&
-		Math.hypot(fresh.x - drawn.sx, fresh.y - drawn.sy) + fresh.need <= drawn.radius
-	);
+	if (drawn.radius !== fresh.radius) return false;
+	if (Math.hypot(fresh.x - drawn.sx, fresh.y - drawn.sy) + fresh.need <= drawn.radius) return true;
+	const { hull, edge } = fresh;
+	if (!hull || edge === undefined) return false;
+	for (let i = 0; i < hull.length; i += 2)
+		if (Math.abs(hull[i] - drawn.sx) > edge || Math.abs(hull[i + 1] - drawn.sy) > edge)
+			return false;
+	return true;
 }
 
 /**

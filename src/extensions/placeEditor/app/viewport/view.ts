@@ -1918,6 +1918,8 @@ export interface Redrawn {
 	placesHeld?: number;
 	/** Frames that blurred the place for a DepthOfFieldEffect: see WebGpuView.blurByDepth. */
 	depthOfField?: number;
+	/** Of those, the frames whose blur was gathered, too wide for the half or quarter-size frame: see dofBlock. */
+	depthOfFieldGathered?: number;
 	sunMaps: number;
 	lightGrid?: number;
 	skyCells?: number;
@@ -3504,7 +3506,13 @@ export function dofActive(post: PostEffects | undefined, on: boolean): boolean {
  * (the near 0 where there is none), the far and near blur at their most in
  * pixels of a view `high` tall; the camera's near and far planes, and the
  * view's size; the blur below which a pixel is only partly blurred
- * (DOF_PART), and the near blur's reach, in the half-size targets' texels.
+ * (DOF_PART, or the quarter-size picture's blur: see dofQuarter), the near
+ * blur's reach in the half-size targets' texels, which picture the frame
+ * takes (DOF_GATHERED, DOF_QUARTERED or DOF_HALF), and the quarter
+ * picture's outer weight (dofQuarter). Gathered always without `slight`
+ * (the Rendering panel's test switch, dofSlightTest: off, the block is as it
+ * was before the half and quarter-size pictures, its last two 0); and not
+ * quartered without `quarterOk` (its pipeline still building): gathered.
  */
 export function dofBlock(
 	post: PostEffects | undefined,
@@ -3512,6 +3520,8 @@ export function dofBlock(
 	camFar: number,
 	wide: number,
 	high: number,
+	slight = false,
+	quarterOk = true,
 ): Float32Array {
 	const d = post?.depthOfField;
 	if (!d) return new Float32Array(12);
@@ -3519,6 +3529,11 @@ export function dofBlock(
 	const nearEdge = Math.max(0, d.focus - d.radius);
 	const far = scale * dofFar(d.far, 1);
 	const near = nearEdge > 0 ? scale * dofNear(d.near, 1) : 0;
+	const widest = Math.max(far, near);
+	const half = slight && widest > 0 && widest <= DOF_PART;
+	// A near blur spreads over what is behind its part's edge, which only the
+	// gather does: one wider than DOF_PART is gathered.
+	const quarter = slight && quarterOk && !half && near <= DOF_PART ? dofQuarter(widest) : null;
 	return new Float32Array([
 		d.focus + d.radius,
 		nearEdge,
@@ -3528,11 +3543,64 @@ export function dofBlock(
 		camFar,
 		wide,
 		high,
-		DOF_PART,
+		quarter ? quarter.sigma : half ? DOF_HALF_OWN : DOF_PART,
 		near / 2,
-		0,
-		0,
+		half ? DOF_HALF : quarter ? DOF_QUARTERED : DOF_GATHERED,
+		quarter ? quarter.outer : 0,
 	]);
+}
+
+/**
+ * How a frame's depth of field is blurred (dofBlock's [10]): gathered at
+ * half size; the half-size frame read as it is, its widest blur no more than
+ * DOF_PART, which that frame stands for; or the quarter-size one (dofQuarter).
+ */
+export const DOF_GATHERED = 0;
+export const DOF_QUARTERED = 1;
+export const DOF_HALF = 2;
+
+/**
+ * The blur in a view's pixels of the half-size frame laid over the view as
+ * it is: each pixel the view's 2 x 2 averaged (variance 3 / 12 a side) and
+ * read back between four (a tent 2 pixels each way, 4 / 6). A pixel blurred
+ * this much or more takes all of it.
+ */
+export const DOF_HALF_OWN = Math.sqrt(3 / 12 + 4 / 6);
+
+/**
+ * The blur in a view's pixels of the quarter-size picture laid over the
+ * frame with nothing more done to it: each pixel the view's 4 x 4 averaged
+ * (variance 15 / 12 a side), and read back between four of them (a tent 4
+ * pixels each way, 16 / 6).
+ */
+export const DOF_QUARTER_OWN = Math.sqrt(15 / 12 + 16 / 6);
+
+/**
+ * The widest blur, in a view's pixels, the quarter-size picture stands for:
+ * its taps all weighed alike, the view's 8 x 8 averaged ((64 - 1) / 12) and
+ * read back the same, about 2.81; a little under it.
+ */
+export const DOF_QUARTER_MOST = 2.75;
+
+/**
+ * A frame whose widest blur is slight (`widest`, a view's pixels, more than
+ * DOF_PART and no more than DOF_QUARTER_MOST) takes it from a picture a
+ * quarter of the view's
+ * size, made from the half-size one with no gather: each pixel blurred by
+ * `sigma`, the widest or the quarter picture's own (DOF_QUARTER_OWN), by its
+ * share (sigma / blur)^2, as a slight blur's sharp edge with a soft foot
+ * (DOF_PART). Each quarter texel weighs the 4 x 4 half-size texels round it,
+ * the outer ring's by `outer` a side, so that its blur is `sigma`. Null for
+ * wider blurs: those are gathered.
+ */
+export function dofQuarter(widest: number): { sigma: number; outer: number } | null {
+	if (!(widest > 0) || widest > DOF_QUARTER_MOST) return null;
+	const sigma = Math.max(widest, DOF_QUARTER_OWN);
+	// The taps' own variance, in half-size texels squared, a side: (1 + 9 e) / 4 / (1 + e)
+	// for taps at 0.5 and 1.5 weighed 1 and e; each tap 2 pixels averaged, read back by the tent.
+	const taps = (sigma * sigma - 1 / 4 - 16 / 6) / 4;
+	const outer = Math.min(1, Math.max(0, (taps - 1 / 4) / (9 / 4 - taps)));
+	return { sigma, outer };
 }
 
 /**

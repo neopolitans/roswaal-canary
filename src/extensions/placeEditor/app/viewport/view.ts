@@ -774,6 +774,85 @@ export function coarseRestarts(
 }
 
 /**
+ * Seconds a refill's lighting cells (near or coarse) take to ease in over
+ * the set they replace, which the shaders read as well meanwhile: swapped
+ * at once, indoor and outdoor shading changed together and read as a pop.
+ * Half a second: a near refill while moving is 18 steps a step every other
+ * frame, about 0.57 s at 60 Hz, so on a 60 Hz iPad one blend is done before
+ * the next refill is ready.
+ */
+export const CELL_BLEND = 0.5;
+/**
+ * Seconds the rest of a blend takes once another refill is ready and waits
+ * on it (CellBlend.wait): at 120 Hz a near refill is ready in about 0.28 s,
+ * and the next blend can start only once this one is done.
+ */
+export const CELL_BLEND_HURRY = 0.15;
+
+/** Which of the cell sets a blend eases in: the near lighting cells, or the coarse ones past them. */
+export type CellSetKind = "near" | "coarse";
+
+/**
+ * A refill's cells easing in over the set they replace (CELL_BLEND). The
+ * set replaced is the other of the two each kind already keeps (one read,
+ * one filled), so a blend holds nothing more; the shaders have one binding
+ * for it, so one blend runs at a time, and a swap of either kind waits for
+ * it, the blend running out faster meanwhile (CELL_BLEND_HURRY). The fill
+ * a blend reads from waits too: it is the set the next refill fills.
+ */
+export class CellBlend {
+	private run: { kind: CellSetKind; at: number[]; done: number; last: number } | null = null;
+	private hurry = false;
+
+	/** The kind easing in, or null at rest. */
+	get kind(): CellSetKind | null {
+		return this.run?.kind ?? null;
+	}
+
+	/** The set replaced: its first corner, in studs. */
+	get at(): readonly number[] | null {
+		return this.run?.at ?? null;
+	}
+
+	/** A swap of either kind is ready and waits on the blend under way: it runs out faster. */
+	wait(): void {
+		if (this.run) this.hurry = true;
+	}
+
+	/** `kind`'s new cells are read from `now` (ms), the set at `at` (first corner) easing out. */
+	start(kind: CellSetKind, at: readonly number[], now: number): void {
+		this.run = { kind, at: [...at], done: 0, last: now };
+		this.hurry = false;
+	}
+
+	/** Ended at once (the set replaced was filled again, or dropped). */
+	end(): void {
+		this.run = null;
+		this.hurry = false;
+	}
+
+	/**
+	 * The frame at `now` (ms): the old set's share, 1 as the blend starts, 0
+	 * once it is done, when it ends; 0 at rest. Eased (smoothstep), so it
+	 * leaves and lands without a visible kink.
+	 */
+	step(now: number): number {
+		const r = this.run;
+		if (!r) return 0;
+		const seconds = Math.max(0, now - r.last) / 1000;
+		r.last = now;
+		r.done += seconds / (this.hurry ? CELL_BLEND_HURRY : CELL_BLEND);
+		this.hurry = false;
+		if (r.done >= 1) {
+			this.run = null;
+			return 0;
+		}
+		const t = r.done;
+		return 1 - t * t * (3 - 2 * t);
+	}
+}
+
+/**
  * In a large place the sky's own eight maps hold a box round the camera, not
  * the whole place: this many studs each way along x and z. Over a place
  * 11,000 studs across the whole place's maps are 11 studs a texel, and a point

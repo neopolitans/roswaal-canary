@@ -274,6 +274,38 @@ async function skyLayers(
 	return out;
 }
 
+/**
+ * A view's lighting cells' blend after a refill (CellBlend) timed by a clock
+ * that moves `ms` a frame (the view reads it once a frame): 1000 / 60 for a
+ * 60 Hz frame's.
+ */
+function frameClock(view: unknown, ms: number) {
+	let now = 0;
+	(view as { cellClock: () => number }).cellClock = () => {
+		now += ms;
+		return now;
+	};
+}
+
+/**
+ * Every view's cells' blend timed by its frames, not the wall: a second a
+ * frame, so each blend is through the frame after its swap. The tests count
+ * refills in frames and compare pictures drawn at Dawn's own speed, which a
+ * wall clock's half second would catch mid-blend now and then; those about
+ * the blend set their own clock (frameClock).
+ */
+async function blendsByFrames() {
+	const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+	const clocks = new WeakMap<object, number>();
+	(WebGpuView.prototype as unknown as { cellClock: () => number }).cellClock = function (
+		this: object,
+	) {
+		const now = (clocks.get(this) ?? 0) + 1000;
+		clocks.set(this, now);
+		return now;
+	};
+}
+
 function m103() {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
@@ -282,9 +314,64 @@ function m103() {
 	return { scene: buildPlaceScene(workspace, (i) => index.get(i)), lighting: readLighting(doc) };
 }
 
+/**
+ * A hall 600 studs long and 150 tall on a floor 3,000 across, roofed, with
+ * windows, a doorway and a skylight, M103's lighting: from inside, down its
+ * length, the far end is read from the coarse cells at Ambient lighting's Grid.
+ */
+async function hallScene() {
+	const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+	const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+	const { scene, lighting } = m103();
+	const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+	const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+	const parts: [number[], number[]][] = [
+		[
+			[3000, 2, 3000],
+			[0, -1, 0],
+		],
+	];
+	const add = (size: number[], at: number[]) => parts.push([size, at]);
+	// Inside x -300 to 300, z -100 to 100, 150 high; walls 4 thick, windows 40 to 110 up.
+	for (const z of [-102, 102]) {
+		add([608, 40, 4], [0, 20, z]);
+		add([608, 40, 4], [0, 130, z]);
+		for (let x = -304; x < 304; x += 120) add([80, 70, 4], [x + 40, 75, z]);
+	}
+	add([4, 150, 208], [-302, 75, 0]);
+	add([4, 150, 84], [302, 75, -62]);
+	add([4, 150, 84], [302, 75, 62]);
+	add([4, 90, 40], [302, 105, 0]);
+	add([284, 4, 208], [-162, 152, 0]);
+	add([284, 4, 208], [162, 152, 0]);
+	for (let x = -270; x <= 270; x += 60) add([4, 6, 200], [x, 146, 0]);
+	for (const z of [-85, 85]) add([600, 2, 30], [0, 60, z]);
+	const data = new Float32Array(parts.length * SCENE_STRIDE);
+	parts.forEach(([size, at], k) => {
+		const row = template.slice();
+		const words = new Uint32Array(row.buffer);
+		words[12] = (180 | (180 << 8) | (180 << 16) | (255 << 24)) >>> 0;
+		words[14] = plastic;
+		row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+		row.set(at, 9);
+		data.set(row, k * SCENE_STRIDE);
+	});
+	const empty = Object.fromEntries(
+		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+	) as typeof scene.kinds;
+	const hall = {
+		...scene,
+		kinds: { ...empty, block: { data, count: parts.length } },
+		translucent: empty,
+		lights: undefined,
+		effects: undefined,
+	};
+	return { hall, lighting };
+}
+
 describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	const kept: Record<string, PropertyDescriptor | undefined> = {};
-	beforeAll(() => {
+	beforeAll(async () => {
 		if (!found) return;
 		Object.assign(globalThis, found.globals);
 		// The page's globals the view reads, Dawn's GPU as the browser's.
@@ -303,6 +390,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			}),
 		});
 		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+		await blendsByFrames();
 	});
 	afterAll(() => {
 		for (const [key, was] of Object.entries(kept)) {
@@ -2514,53 +2602,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 */
 	it("reads the coarse cells, not the sky's maps, everywhere within Sky light reach indoors", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
-		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
-		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
 		const { SKY_PATH_TINTS } = await import("../src/extensions/placeEditor/app/viewport/view.js");
-		const { scene, lighting } = m103();
-		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
-		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
-		const parts: [number[], number[]][] = [
-			[
-				[3000, 2, 3000],
-				[0, -1, 0],
-			],
-		];
-		const add = (size: number[], at: number[]) => parts.push([size, at]);
-		// Inside x -300 to 300, z -100 to 100, 150 high; walls 4 thick, windows 40 to 110 up.
-		for (const z of [-102, 102]) {
-			add([608, 40, 4], [0, 20, z]);
-			add([608, 40, 4], [0, 130, z]);
-			for (let x = -304; x < 304; x += 120) add([80, 70, 4], [x + 40, 75, z]);
-		}
-		add([4, 150, 208], [-302, 75, 0]);
-		add([4, 150, 84], [302, 75, -62]);
-		add([4, 150, 84], [302, 75, 62]);
-		add([4, 90, 40], [302, 105, 0]);
-		add([284, 4, 208], [-162, 152, 0]);
-		add([284, 4, 208], [162, 152, 0]);
-		for (let x = -270; x <= 270; x += 60) add([4, 6, 200], [x, 146, 0]);
-		for (const z of [-85, 85]) add([600, 2, 30], [0, 60, z]);
-		const data = new Float32Array(parts.length * SCENE_STRIDE);
-		parts.forEach(([size, at], k) => {
-			const row = template.slice();
-			const words = new Uint32Array(row.buffer);
-			words[12] = (180 | (180 << 8) | (180 << 16) | (255 << 24)) >>> 0;
-			words[14] = plastic;
-			row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
-			row.set(at, 9);
-			data.set(row, k * SCENE_STRIDE);
-		});
-		const empty = Object.fromEntries(
-			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
-		) as typeof scene.kinds;
-		const hall = {
-			...scene,
-			kinds: { ...empty, block: { data, count: parts.length } },
-			translucent: empty,
-			lights: undefined,
-			effects: undefined,
-		};
+		const { hall, lighting } = await hallScene();
 		const view = new WebGpuView("off");
 		const { canvas, current } = standInCanvas();
 		await view.init(canvas as unknown as HTMLCanvasElement, hall);
@@ -2902,6 +2945,152 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * A refill's lighting cells ease in over the set they replace (CellBlend)
+	 * rather than swap at once. Back home from far off, where the set filled
+	 * holds nothing in view: the frame the refill swaps in shows the set
+	 * replaced (the maps past it, as before the swap); halfway through
+	 * CELL_BLEND each pixel lies between that and the new set's picture; once
+	 * through, the picture is the new set's alone, to the byte, as a view
+	 * whose blends are through the frame after their swap draws it. The near
+	 * cells in Realtime, the coarse ones in Grid (after the near cells' blend).
+	 */
+	for (const kind of ["near", "coarse"] as const)
+		it(`eases the ${kind} lighting cells over after a refill`, async () => {
+			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+			const { CELL_BLEND } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+			// M103 about spawn; for the coarse cells, down the hall's length to its far end.
+			const home: Camera =
+				kind === "near"
+					? { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 }
+					: { eye: [-262, 12, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
+			// Past the set's reach: the near cells 384 studs across, the coarse 1,472.
+			const off = kind === "near" ? 400 : 2400;
+			const away: Camera = {
+				...home,
+				eye: [home.eye[0] + off, home.eye[1], home.eye[2]],
+				at: [home.at[0] + off, home.at[1], home.at[2]],
+			};
+			const counter = kind === "near" ? "skyCells" : "coarseCells";
+			const run = async (blend: boolean) => {
+				const view = new WebGpuView("off");
+				const { canvas, current } = standInCanvas();
+				const { scene, lighting } =
+					kind === "near" ? m103() : await hallScene().then((h) => ({ ...h, scene: h.hall }));
+				await view.init(canvas as unknown as HTMLCanvasElement, scene);
+				view.resize(WIDTH, HEIGHT);
+				const top = qualityLevel(TOP_LEVEL);
+				const features = onThisDevice(top.features);
+				view.setQuality(viewQuality(top, 1));
+				if (kind === "coarse") {
+					view.setAmbientGrid(true);
+					view.setSkyReach(512);
+				}
+				view.setRender({ ...DEFAULT_RENDER, features });
+				view.setLighting(litFor(lighting, features));
+				view.setScene(scene);
+				const inner = view as unknown as {
+					building: Set<string>;
+					cellClock: () => number;
+					cellBlend: { kind: string | null };
+				};
+				// A 60 Hz frame a frame, held once the blend watched has begun; with
+				// no blend, a second a frame, so each is through the frame after.
+				let now = 0;
+				let held = false;
+				inner.cellClock = () => {
+					if (!held) now += blend ? 1000 / 60 : 1000;
+					return now;
+				};
+				const draw = async (camera: Camera) => {
+					view.draw(camera);
+					await view.settled();
+				};
+				const shot = async () => {
+					const drawn = current();
+					if (!drawn) throw new Error("nothing drawn");
+					return pixels(drawn.device, drawn.texture);
+				};
+				// Settled far off: built, every map and both kinds of cells filled.
+				for (let i = 0; i < 400 && (i < 120 || inner.building.size > 0); i++) {
+					await draw(away);
+					if (inner.building.size > 0) await new Promise((r) => setTimeout(r, 25));
+				}
+				await view.pipelinesReady();
+				for (let i = 0; i < 120; i++) await draw(away);
+				expect(inner.cellBlend.kind).toBeNull();
+				// Home, until the refill watched swaps in.
+				const was = view.redraws()[counter] ?? 0;
+				let frames = 0;
+				while ((view.redraws()[counter] ?? 0) === was && frames < 400) {
+					await draw(home);
+					frames++;
+				}
+				expect(frames).toBeLessThan(400);
+				const out: { old?: Uint8Array; mid?: Uint8Array; end?: Uint8Array } = {};
+				if (blend) {
+					expect(inner.cellBlend.kind).toBe(kind);
+					// The clock held: the set replaced in full while all else settles.
+					held = true;
+					for (let i = 0; i < 60; i++) await draw(home);
+					expect(inner.cellBlend.kind).toBe(kind);
+					out.old = await shot();
+					now += (CELL_BLEND * 1000) / 2;
+					await draw(home);
+					out.mid = await shot();
+					now += CELL_BLEND * 1000;
+					await draw(home);
+					expect(inner.cellBlend.kind).toBeNull();
+					held = false;
+				} else for (let i = 0; i < 62; i++) await draw(home);
+				// The reflection cube's faces drawn again after the swap (after the blend).
+				for (let i = 0; i < 30; i++) await draw(home);
+				out.end = await shot();
+				await view.gone();
+				expect(view.gpuErrors()).toEqual([]);
+				const red = current()?.texture.format.startsWith("bgra") ? 2 : 0;
+				view.destroy();
+				return { ...out, red };
+			};
+			const eased = await run(true);
+			const swapped = await run(false);
+			const { old, mid, end, red } = eased;
+			if (!old || !mid || !end || !swapped.end) throw new Error("not drawn");
+			// Through: the new set's picture alone.
+			expect(lumaShift(swapped.end, end, red)).toEqual({
+				mean: 0,
+				darker: 0,
+				brighter: 0,
+				p50: 0,
+				p95: 0,
+				p99: 0,
+				max: 0,
+			});
+			// The swap changed the picture, and halfway each pixel lies between.
+			const luma = (p: Uint8Array, i: number) =>
+				0.2126 * p[i + red] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2 - red];
+			let changed = 0;
+			let between = 0;
+			let inside = 0;
+			for (let i = 0; i < end.length; i += 4) {
+				const a = luma(old, i);
+				const b = luma(end, i);
+				if (Math.abs(a - b) < 2) continue;
+				changed++;
+				const m = luma(mid, i);
+				if (m >= Math.min(a, b) - 1 && m <= Math.max(a, b) + 1) between++;
+				if (m > Math.min(a, b) + 0.5 && m < Math.max(a, b) - 0.5) inside++;
+			}
+			expect(changed).toBeGreaterThan((WIDTH * HEIGHT) / 100);
+			expect(between).toBe(changed);
+			// Most well inside, not at either end.
+			expect(inside).toBeGreaterThan(changed * 0.8);
+			const all = lumaShift(old, end, red).mean;
+			const half = lumaShift(old, mid, red).mean;
+			expect(Math.abs(half)).toBeGreaterThan(Math.abs(all) * 0.25);
+			expect(Math.abs(half)).toBeLessThan(Math.abs(all) * 0.75);
+		}, 240_000);
+
+	/**
 	 * The motion budget (MotionBudget) over an orbit drag and a pinch zoom as a
 	 * profile's moving rows make them, M103 at the top level: no moving frame
 	 * takes more than MOTION_BUDGET of background redraws but a single job or
@@ -2936,6 +3125,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const pinch = Array.from({ length: 80 }, (_, i) => pose(turned, dist * 0.985 ** (i + 1)));
 		const run = async (budgetOn: boolean) => {
 			const view = new WebGpuView("off");
+			// The cells' blends as at 60 Hz: in time with the frames, both runs alike.
+			frameClock(view, 1000 / 60);
 			const { canvas, current } = standInCanvas();
 			const { scene, lighting } = m103();
 			await view.init(canvas as unknown as HTMLCanvasElement, scene);

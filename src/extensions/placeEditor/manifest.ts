@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.121.0",
+	version: "0.122.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.122.0",
+			roswaal: "1.1.0-canary.272",
+			date: "2026-12-07",
+			text: "MotionBudget (1.5 ms of background redraws a moving frame, never two heavy steps) and sun cascades centred on the orbit point with a corner check (cascadeCentre, cascadeHull). Lower resolution while moving (motionScale.ts, 0.7, off by default; targets kept per size). Camera drags resampled once a frame (resample.ts) and pinches from both fingers. Decal and Texture quads fade in; meshes dither in from their boxes.",
+		},
 		{
 			version: "0.121.0",
 			roswaal: "1.1.0-canary.271",

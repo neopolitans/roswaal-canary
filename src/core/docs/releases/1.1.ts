@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.272",
+		date: "2026-12-07",
+		headline: "Smoother camera drags and pinches, steadier frames while moving, and assets that ease in.",
+		added: [
+			"Lower resolution while moving, in Settings and the Rendering panel: fewer pixels during fast turns and zooms, sharp again when you slow down. Off by default. WebGPU.",
+		],
+		changed: [
+			"Camera drags and pinches move evenly from frame to frame.",
+			"Background redraws are spread across moving frames, and turning redraws sun shadows far less often. WebGPU.",
+			"Decals and Textures ease in as they load, and meshes dissolve in from their boxes. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.271",
 		date: "2026-12-07",
 		headline: "Lights fade in where you look after a jump, instead of slowing the view.",

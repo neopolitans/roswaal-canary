@@ -4098,14 +4098,17 @@ export class ViewportController {
 
 	/**
 	 * The GPU's times only as often as they are read: every frame for a
-	 * benchmark, a profile or the Performance panel's graph; Automatic's
-	 * level, which adds up time over many frames, from one in a few. The stats
-	 * overlay is not among them: it reads what these time, and asks for no more.
+	 * benchmark or a profile; one frame in a few for Automatic's level, which
+	 * adds up time over many frames, and for a frame graph showing, which is
+	 * painted four times a second. Timing every frame took an A12X from 53
+	 * to 38-42 Hz in a showcase place's largest room while the Renderer
+	 * tab's graph was open, 7 Dec 2026. The stats overlay is not
+	 * among them: it reads what these time, and asks for no more.
 	 */
 	private timerModeNow(): TimerMode {
 		if (this.quietTimers) return "off";
-		if (this.state.profiling !== null || this.frameWatchers > 0) return "every";
-		return this.auto !== null ? "sampled" : "off";
+		if (this.state.profiling !== null) return "every";
+		return this.auto !== null || this.frameWatchers > 0 ? "sampled" : "off";
 	}
 
 	/** One frame: the handles and gizmos where the camera is, the place, and its time in the graph. */

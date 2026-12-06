@@ -425,6 +425,19 @@ describe("the overlay shown", () => {
 		expect(new Set(timers)).toEqual(new Set(["sampled"]));
 	});
 
+	it("times one frame in a few while a frame graph shows, never every frame", () => {
+		const { c, inside, calls } = drawing();
+		vi.stubGlobal("requestAnimationFrame", () => 0);
+		inside.auto = null;
+		inside.drawOnce(0);
+		const unwatch = c.watchFrames();
+		inside.drawOnce(16);
+		unwatch();
+		inside.drawOnce(32);
+		const timers = calls.filter(([name]) => name === "setTimers").map(([, a]) => a[0]);
+		expect(timers).toEqual(["off", "sampled", "off"]);
+	});
+
 	it("reads without asking the renderer to do anything", () => {
 		const { c, changes } = drawing();
 		c.setStatsOverlay(true);

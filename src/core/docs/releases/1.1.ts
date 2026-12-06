@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.283",
+		date: "2026-12-07",
+		headline: "The frame graph no longer slows the view.",
+		fixed: [
+			"The frame graph in Inspect › Renderer and the Profiler no longer slows the view while it shows.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.282",
 		date: "2026-12-07",
 		headline: "Sealed rooms under a high roof stay dark.",

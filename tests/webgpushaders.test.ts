@@ -74,9 +74,10 @@ const found = await dawn();
  * own `device` is a Proxy: see trackedDevice), and the texture can be read
  * by a shader only when configured to be (`usage`), a frame that binds it
  * otherwise being refused whole. COPY_SRC is these tests' own, to read the
- * frame back.
+ * frame back. `unreadable`: one whose configure throws when asked for a
+ * texture a shader can read, for the guard on what asks.
  */
-function standInCanvas() {
+function standInCanvas(unreadable = false) {
 	let texture: GPUTexture | null = null;
 	let device: GPUDevice | null = null;
 	let format: GPUTextureFormat = "bgra8unorm";
@@ -95,6 +96,8 @@ function standInCanvas() {
 				throw new TypeError(
 					"Failed to execute 'configure' on 'GPUCanvasContext': Failed to convert value to 'GPUDevice'.",
 				);
+			if (unreadable && ((desc.usage ?? 0) & GPUTextureUsage.TEXTURE_BINDING) !== 0)
+				throw new Error("this canvas cannot be read");
 			device = desc.device;
 			format = desc.format;
 			usage = desc.usage ?? GPUTextureUsage.RENDER_ATTACHMENT;
@@ -4926,22 +4929,186 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(stripe(on.px)).toBeLessThan(0.5 * stripe(none.px));
 		const shift = lumaShift(none.px, on.px, none.red);
 		expect(shift.p99).toBeGreaterThan(20);
-		// A stage of its own in profiles, timed on the GPU where it can be.
-		const waited: Record<string, number>[] = [];
-		const gpu: Record<string, number>[] = [];
-		view.setProfiling(
-			(f) => waited.push(f as Record<string, number>),
-			(f) => gpu.push(f as Record<string, number>),
-		);
-		view.draw(camera);
-		await view.settled();
-		view.setProfiling(null);
-		await view.settled();
-		await new Promise((r) => setTimeout(r, 100));
-		expect(waited.some((f) => "depthOfField" in f)).toBe(true);
-		if (view.deviceFacts().timers) expect(gpu.some((f) => "depthOfField" in f)).toBe(true);
+		// The canvas is never made readable, nor a blur left ungathered, with
+		// the test switches as they are unless turned on: off.
+		const readable = () =>
+			((current()?.texture.usage ?? 0) & GPUTextureUsage.TEXTURE_BINDING) !== 0;
+		expect(readable()).toBe(false);
+		const whole = { far: 1, near: 0.75, focus: 0.05, radius: 30 };
+		// A test switch (dofDepthTest): the composite's pass clears the depth
+		// where only the depth of field read it. The very frame.
+		const cleared = await drawn(whole, { dofDepthTest: true });
+		expect(cleared.passes).toBe(1);
+		expect(same(cleared.px, on.px)).toBe(true);
+		expect(readable()).toBe(false);
+		// Slight blurs, with no gather (view.ts's dofBlock), a test switch
+		// (dofSlightTest): FarIntensity 0.5 here, about 2 pixels at most, from
+		// the quarter-size frame; the hallway's 0.1, about 0.6, from the
+		// half-size one. Still inside the focus as they were, softer past it,
+		// and the post's red not spread. Off, they are gathered.
+		const gatheredOff = view.redraws().depthOfFieldGathered ?? 0;
+		const plain = await drawn({ far: 0.5, near: 0.75, focus: 0.05, radius: 30 });
+		expect(plain.passes).toBe(1);
+		expect(view.redraws().depthOfFieldGathered ?? 0).toBeGreaterThan(gatheredOff);
+		const gathered = view.redraws().depthOfFieldGathered ?? 0;
+		for (const far of [0.5, 0.1]) {
+			const slight = await drawn(
+				{ far, near: 0.75, focus: 0.05, radius: 30 },
+				{ dofSlightTest: true },
+			);
+			expect(slight.passes).toBe(1);
+			for (const at of edges.slice(0, 2))
+				for (let y = 110; y <= 190; y++)
+					for (let x = at - 45; x < at + 45; x++)
+						expect(luma(slight.px, x, y)).toBe(luma(none.px, x, y));
+			for (let x = x0 + 1; x < x1 - 1; x++) expect(luma(slight.px, x, y)).toBe(luma(none.px, x, y));
+			for (const x of [x0 - 3, x1 + 3]) expect(Math.abs(reddish(slight.px, x))).toBeLessThan(8);
+			const soft = edges.map((at) => steepest(slight.px, at));
+			expect(soft[5]).toBeLessThan(sharp[5]);
+			expect(soft[5]).toBeGreaterThan(steps[5]);
+		}
+		expect(view.redraws().depthOfFieldGathered ?? 0).toBe(gathered);
+		expect(readable()).toBe(false);
+		// A stage of its own in profiles, timed on the GPU where it can be, the
+		// composite laying it over the frame, moving or at rest.
+		const staged = async (still: boolean) => {
+			const waited: Record<string, number>[] = [];
+			const gpu: Record<string, number>[] = [];
+			view.setProfiling(
+				(f) => waited.push(f as Record<string, number>),
+				(f) => gpu.push(f as Record<string, number>),
+			);
+			view.draw(camera, still);
+			await view.settled();
+			view.setProfiling(null);
+			await view.settled();
+			await new Promise((r) => setTimeout(r, 100));
+			return { waited, gpu };
+		};
+		await drawn(whole);
+		const usual = await staged(false);
+		expect(usual.waited.some((f) => "depthOfField" in f && "composite" in f)).toBe(true);
+		if (view.deviceFacts().timers) expect(usual.gpu.some((f) => "depthOfField" in f)).toBe(true);
+		// A test switch (dofOverTest): moving, the place is drawn straight into
+		// the canvas, made readable for it, and the depth of field blended over
+		// it, with no frame composited; at rest the place is held, and the
+		// composite lays it. The picture as the composite lays it, to a
+		// rounding: blended into the canvas's 8 bits, not worked out before them.
+		const over = await drawn(whole, { dofOverTest: true });
+		expect(over.passes).toBe(1);
+		expect(readable()).toBe(true);
+		let unlike = 0;
+		for (let i = 0; i < on.px.length; i++)
+			unlike = Math.max(unlike, Math.abs(over.px[i] - on.px[i]));
+		expect(unlike).toBeLessThanOrEqual(2);
+		const moving = await staged(false);
+		expect(moving.waited.some((f) => "depthOfField" in f)).toBe(true);
+		expect(moving.waited.some((f) => "composite" in f)).toBe(false);
+		const resting = await staged(true);
+		expect(resting.waited.some((f) => "composite" in f && "depthOfField" in f)).toBe(true);
+		// Its switch off again: the canvas as it was, and the very frame.
+		const back = await drawn(whole);
+		expect(readable()).toBe(false);
+		expect(same(back.px, on.px)).toBe(true);
 		await view.gone();
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
+	}, 180_000);
+
+	/**
+	 * The guard on the depth of field's test switches: canary.281 drew every
+	 * moving frame as if the canvas could be read when its configure had
+	 * thrown, each refused whole by the GPU, with nothing to stop it. A
+	 * canvas that cannot be made readable, and a GPU late with two frames,
+	 * each turn the test off for the session, say so among the GPU's errors,
+	 * and leave the frame as the composite lays it.
+	 */
+	it("turns a depth of field test off when the canvas cannot be read or the GPU is late", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { scene, lighting } = m103();
+		const top = qualityLevel(TOP_LEVEL);
+		const base = { ...onThisDevice(top.features), atmosphere: false, fog: false, bloom: false };
+		const whole = { far: 1, near: 0.75, focus: 0.05, radius: 30 };
+		const camera: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
+		const start = async (unreadable: boolean) => {
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas(unreadable);
+			await view.init(canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			const drawn = async (features: object) => {
+				view.setRender({ ...DEFAULT_RENDER, features: { ...base, ...features } });
+				view.setLighting(
+					litFor(
+						{ ...lighting, post: { ...lighting.post, depthOfField: whole } },
+						{ ...base, ...features },
+					),
+				);
+				await view.pipelinesReady();
+				let last: Uint8Array | null = null;
+				for (let i = 0; i < 40; i++) {
+					view.draw(camera);
+					await view.settled();
+					const shown = current();
+					if (!shown) throw new Error("nothing drawn");
+					const px = await pixels(shown.device, shown.texture);
+					if (last && px.every((v, k) => v === last?.[k])) return px;
+					last = px;
+				}
+				throw new Error("never settled");
+			};
+			return { view, drawn, current };
+		};
+		const same = (a: Uint8Array, b: Uint8Array) => a.every((v, i) => v === b[i]);
+		// A canvas that cannot be configured to be read: off at once, the frame the composite's.
+		{
+			const { view, drawn, current } = await start(true);
+			const usual = await drawn({});
+			const tried = await drawn({ dofOverTest: true });
+			expect(same(tried, usual)).toBe(true);
+			expect((current()?.texture.usage ?? 0) & GPUTextureUsage.TEXTURE_BINDING).toBe(0);
+			const errors = view.gpuErrors();
+			expect(errors.length).toBe(1);
+			expect(errors[0]).toContain("Depth of field tests turned off for this session");
+			expect(errors[0]).toContain("no composite while moving");
+			await view.gone();
+			view.destroy();
+		}
+		// The GPU late with two frames drawn with a test: those that drew are
+		// off. Late here by its queue never saying a frame is done.
+		{
+			const { view, drawn, current } = await start(false);
+			const usual = await drawn({});
+			const both = { dofOverTest: true, dofSlightTest: true };
+			await drawn(both);
+			expect(view.gpuErrors()).toEqual([]);
+			const queue = current()?.device.queue;
+			if (!queue) throw new Error("no queue");
+			const done = queue.onSubmittedWorkDone;
+			view.dofTestLate = 5;
+			const before = view.redraws().depthOfFieldGathered ?? 0;
+			try {
+				queue.onSubmittedWorkDone = () => new Promise<undefined>(() => undefined);
+				view.draw(camera);
+				await new Promise((r) => setTimeout(r, 50));
+				// One late frame is let by: a pipeline's first use may be slow.
+				expect(view.gpuErrors()).toEqual([]);
+				view.draw(camera);
+				await new Promise((r) => setTimeout(r, 50));
+			} finally {
+				queue.onSubmittedWorkDone = done;
+			}
+			const errors = view.gpuErrors();
+			expect(errors.length).toBe(1);
+			expect(errors[0]).toContain("slight blurs not gathered, no composite while moving");
+			expect(errors[0]).toContain("the GPU took more than 5 ms over two frames");
+			// On in the panel still, and drawn as with them off: gathered, composited.
+			const after = await drawn(both);
+			expect(same(after, usual)).toBe(true);
+			expect((current()?.texture.usage ?? 0) & GPUTextureUsage.TEXTURE_BINDING).toBe(0);
+			expect(view.redraws().depthOfFieldGathered ?? 0).toBeGreaterThan(before);
+			await view.gone();
+			view.destroy();
+		}
 	}, 180_000);
 });

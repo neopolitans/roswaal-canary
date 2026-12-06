@@ -43,6 +43,9 @@ export interface RenderFeatures {
 	skyLookupTest: boolean;
 	slowGlowTest: boolean;
 	glowMarkerTest: boolean;
+	dofDepthTest: boolean;
+	dofSlightTest: boolean;
+	dofOverTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -167,6 +170,35 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"A measurement, for an A/B: the sky's maps and cells are made and the shaders are the same, but no pixel looks its share of the sky up, so every surface sees the whole sky. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			// The depth of field's speed-ups, each on its own and in the order to
+			// try them: the last makes the canvas readable, which the others never do.
+			f(
+				"dofDepthTest",
+				"Depth of field: composite without the depth (test)",
+				0,
+				"On trial: where only the depth of field read the place's depth, the pass that lays it over the frame clears the depth rather than loading it. The picture is the same. Off at every level. WebGPU.",
+				"depthOfField",
+				false,
+				true,
+			),
+			f(
+				"dofSlightTest",
+				"Depth of field: slight blurs not gathered (test)",
+				0,
+				"On trial: a blur of up to about 2.75 pixels is taken from the half-size frame or a quarter-size one, with no gather. Turns itself off for the session if a frame is refused or takes too long. Off at every level. WebGPU.",
+				"depthOfField",
+				false,
+				true,
+			),
+			f(
+				"dofOverTest",
+				"Depth of field: no composite while moving (test)",
+				0,
+				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
+				"depthOfField",
 				false,
 				true,
 			),

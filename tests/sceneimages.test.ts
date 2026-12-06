@@ -319,3 +319,34 @@ describe("an image on a part that is not drawn", () => {
 		expect(scene.images?.map((i) => [i.asset, i.layer])).toEqual([["321", "solid"]]);
 	});
 });
+
+describe("an image or mesh arriving", () => {
+	it("eases in over the light grid's quarter second", async () => {
+		const { fadeShare, GRID_FADE, ASSET_FADE } = await import(
+			"../src/extensions/placeEditor/app/viewport/view.js"
+		);
+		expect(ASSET_FADE).toBe(GRID_FADE);
+		expect([0, 125, 250, 400].map((ms) => fadeShare(1000, 1000 + ms))).toEqual([0, 0.5, 1, 1]);
+		expect(fadeShare(1000, 900)).toBe(0);
+	});
+
+	it("writes each image's quads back in runs that follow on", async () => {
+		const { quadRuns } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const quad = (asset: string) => ({ asset, layer: "solid" as const, centre: [0, 0, 0] });
+		const runs = quadRuns(["a", "a", "b", "a", "b", "b", "b"].map(quad));
+		expect(Object.fromEntries(runs)).toEqual({ a: [0, 2, 3, 1], b: [2, 1, 4, 3] });
+	});
+
+	it("dithers a mesh in by a Bayer matrix, each pixel of a block at its own step", async () => {
+		const { bayerStep } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const rows = [0, 1, 2, 3].map((y) => [0, 1, 2, 3].map((x) => bayerStep(x, y)));
+		expect(rows).toEqual([
+			[0, 8, 2, 10],
+			[12, 4, 14, 6],
+			[3, 11, 1, 9],
+			[15, 7, 13, 5],
+		]);
+		// The pattern repeats every four pixels.
+		expect(bayerStep(6, 9)).toBe(bayerStep(2, 1));
+	});
+});

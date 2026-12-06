@@ -137,6 +137,7 @@ import {
 	type EffectSteps,
 	FOV,
 	FULL_QUALITY,
+	fadeShare,
 	farSkyCentre,
 	fingerprint,
 	GLOW_AREA_EDGE,
@@ -196,6 +197,7 @@ import {
 	planLightGrid,
 	postActive,
 	probeFaces,
+	quadRuns,
 	REFLECTION_CACHE,
 	type Redrawn,
 	type RenderSettings,
@@ -3048,6 +3050,46 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 }
 `;
 
+/**
+ * A mesh coming in over its part's box, as a screen door: the depth of
+ * whichever of the two holds each pixel at this step of the fade, both
+ * opaque, then each lit where its depth is (the lit pipelines' depth test
+ * "equal"), so the dither is decided once, here, and the colour agrees with
+ * it. Its own module, the parts' vertex shader beside it: the lit shaders,
+ * and every pipeline drawn at rest, are as they were. x: how far in, 0 to 1;
+ * y: 1 for the box going, 0 for the mesh coming. The pixel's step is a 4 by
+ * 4 Bayer matrix's (view.ts's bayerStep), the same for both shapes, so each
+ * pixel is the one's or the other's, never both or neither.
+ */
+const FADE_DITHER = /* wgsl */ `
+@group(1) @binding(0) var<uniform> fade: vec4f;
+@fragment fn fsDither(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let p = vec2u(at.xy) & vec2u(3u);
+	let a = p.x ^ p.y;
+	let step = ((a & 1u) << 3u) | ((p.y & 1u) << 2u) | (a & 2u) | (p.y >> 1u);
+	let shown = (f32(step) + 0.5) / 16.0 < fade.x;
+	if (shown == (fade.y > 0.5)) { discard; }
+	return vec4f(0.0);
+}
+`;
+
+/** One mesh fading in over its box: see FADE_DITHER and WebGpuView.drawFades. */
+interface MeshFade {
+	/** The mesh's slot in the scene's list, and when it arrived, by gridClock. */
+	slot: number;
+	from: number;
+	/** Its rows as the mesh, a draw in `draws`, and as the box, a draw of its own on the same rows. */
+	mesh: Draw;
+	box: Draw;
+	/** The fade's two uniforms, the mesh's at 0 and the box's at FADE_BOX_AT, and their groups. */
+	buffer: GPUBuffer;
+	meshGroup: GPUBindGroup;
+	boxGroup: GPUBindGroup;
+}
+
+/** Where the box's uniform is in a MeshFade's buffer: a uniform's offset is 256-byte aligned. */
+const FADE_BOX_AT = 256;
+
 interface Draw {
 	/** The shape's own arrays: a wireframe's edges are found from them. */
 	mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array };
@@ -5391,6 +5433,12 @@ export class WebGpuView implements ViewRenderer {
 			for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
 			d.edges?.buffer.destroy();
 		}
+		// A fade's box shares its mesh's instances, destroyed with the mesh's draw.
+		for (const f of this.fades)
+			for (const b of [f.box.vertices, f.box.indices, f.buffer]) b.destroy();
+		this.fades = [];
+		// Another place, or the same one edited: no mesh it had is still coming.
+		if (scene !== this.scene) this.meshFades.clear();
 		this.scene = scene;
 		// The sky's maps again only when the parts moved, not for an edit to Lighting,
 		// and not while a drag is moving them: once, when it is let go.
@@ -5465,16 +5513,18 @@ export class WebGpuView implements ViewRenderer {
 						count: glows.count,
 					});
 			}
+			let drawn: Draw | undefined;
 			if (solid.count > 0) {
 				// Sorted into chunks of nearby parts, for culling.
 				const chunked = chunkRows(solid.data, solid.count);
-				this.draws.push({
+				drawn = {
 					...shape(),
 					instances: this.make(chunked.data, BUFFER.VERTEX),
 					count: solid.count,
 					highlighted: rowsIn(chunked.data, solid.count, lit),
 					chunks: chunked.chunks,
-				});
+				};
+				this.draws.push(drawn);
 			}
 			if (seen.count > 0)
 				this.clear.push({
@@ -5485,7 +5535,13 @@ export class WebGpuView implements ViewRenderer {
 					source: seen.data,
 					sorted: new Float32Array(seen.data.length),
 				});
+			return drawn;
 		};
+		// Fades done, or with no pipeline to draw them: the meshes drawn as ever.
+		const now = this.gridClock();
+		for (const [slot, from] of this.meshFades)
+			if (fadeShare(from, now) >= 1 || !this.fadeDepth) this.meshFades.delete(slot);
+		this.fadeWanted = !!scene.meshes?.some((use) => !use.made);
 		for (const kind of SCENE_KINDS) {
 			if (kind !== "mesh") {
 				add(meshFor(kind), scene.kinds[kind], sets.clear[kind], sets.glass[kind], boxShaped(kind));
@@ -5498,14 +5554,22 @@ export class WebGpuView implements ViewRenderer {
 			const glass = splitByMesh(sets.glass.mesh, ready);
 			add(meshFor("mesh"), solid.rest, seen.rest, glass.rest, true);
 			const none = { data: new Float32Array(0), count: 0 };
-			for (const [slot, mesh] of this.meshes)
-				add(
+			for (const [slot, mesh] of this.meshes) {
+				const drawn = add(
 					mesh,
 					solid.meshes.get(slot) ?? none,
 					seen.meshes.get(slot) ?? none,
 					glass.meshes.get(slot) ?? none,
 				);
+				// Its solid rows come in over their boxes; see-through ones, and every
+				// pass but the camera's own, take the mesh at once.
+				const from = this.meshFades.get(slot);
+				const fade = this.fadeDepth;
+				if (drawn && fade && from !== undefined)
+					this.fades.push(this.meshFade(slot, from, drawn, fade.layout));
+			}
 		}
+		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
 		this.ghosts = [];
 		const ghost = (
 			mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array },
@@ -5907,9 +5971,183 @@ fn at(c: vec2i) -> u32 {
 	private meshes: ReadonlyMap<number, MeshGeometry> = new Map();
 
 	setMeshes(meshes: ReadonlyMap<number, MeshGeometry>): void {
+		// A mesh downloaded once its box is on the screen comes in over it
+		// (drawFades). Not one whose asset the last frame drew as a mesh: after
+		// an edit the controller hands the view the made ones alone, then all,
+		// and a slot's number can change with an edit.
+		const uses = this.scene?.meshes ?? [];
+		if (this.shownMeshes && this.fadeDepth) {
+			const now = this.gridClock();
+			for (const slot of meshes.keys()) {
+				const use = uses[slot];
+				if (!use || use.made || this.meshFades.has(slot) || this.shownAssets.has(use.asset))
+					continue;
+				this.meshFades.set(slot, now);
+			}
+		}
 		this.meshes = meshes;
 		this.skyDirty = true;
 		if (this.scene) this.setScene(this.scene);
+	}
+
+	/** The meshes the last frame drew, and their assets: what a mesh arriving fades in from. */
+	private shownMeshes: ReadonlyMap<number, MeshGeometry> | null = null;
+	private shownAssets = new Set<string>();
+	/** Whether this view has drawn the place yet: an image given before then is not faded. */
+	private placeShown = false;
+	/** Each image given once the place was on the screen, from when, by gridClock: see stepFades. */
+	private imageFades = new Map<string, number>();
+	/** Each mesh slot coming in over its box, from when, by gridClock. */
+	private meshFades = new Map<number, number>();
+	/** The fading meshes' draws, made by setScene. */
+	private fades: MeshFade[] = [];
+	/** `draws` without the fading meshes': the camera's own passes draw those in drawFades. */
+	private steady: Draw[] = [];
+	/** The fade's screen-door depth (FADE_DITHER) and its uniform's layout, once built. */
+	private fadeDepth: { pipe: GPURenderPipeline; layout: GPUBindGroupLayout } | null = null;
+	/** A fade's two uniforms as written: see MeshFade. */
+	private readonly fadeBlock = new Float32Array(FADE_BOX_AT / 4 + 4);
+
+	private fading(draw: Draw): boolean {
+		for (const f of this.fades) if (f.mesh === draw) return true;
+		return false;
+	}
+
+	/** Whether the place has meshes to download, which fade in: see wantFadeDepth. */
+	private fadeWanted = false;
+	/** Whether wantFadeDepth has asked for the pipeline. */
+	private fadeAsked = false;
+
+	/**
+	 * The fade's depth pipeline, built away from the frame once a place with
+	 * meshes to come is drawn with its own lit pipelines, so it waits on none
+	 * of a start's compiling (meshes are asked for after the shaders): until it
+	 * is, a mesh arrives at once, as it always has.
+	 */
+	private wantFadeDepth(): void {
+		const module = this.partModule;
+		const buffers = this.partBuffers;
+		if (this.fadeAsked || !this.device || !module || !buffers) return;
+		this.fadeAsked = true;
+		const d = this.device;
+		const layout = d.createBindGroupLayout({
+			entries: [{ binding: 0, visibility: STAGE.FRAGMENT, buffer: {} }],
+		});
+		const desc: GPURenderPipelineDescriptor = {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout, layout] }),
+			vertex: { module, entryPoint: "vs", buffers },
+			fragment: {
+				module: d.createShaderModule({ code: FADE_DITHER }),
+				entryPoint: "fsDither",
+				targets: [{ format: this.format, writeMask: 0 }],
+			},
+			primitive: { topology: "triangle-list", cullMode: "back" },
+			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
+			multisample: { count: this.samples },
+		};
+		this.buildLater(
+			"The mesh fade's depth",
+			() => d.createRenderPipelineAsync(desc),
+			(pipe) => {
+				this.fadeDepth = { pipe, layout };
+			},
+		);
+	}
+
+	/** Slot `slot`'s mesh draw coming in over a box draw of the same rows, by `layout`. */
+	private meshFade(slot: number, from: number, mesh: Draw, layout: GPUBindGroupLayout): MeshFade {
+		const d = this.device;
+		const shape = meshFor("mesh");
+		const box: Draw = {
+			mesh: shape,
+			vertices: this.make(shape.vertices, BUFFER.VERTEX),
+			indices: this.make(shape.indices, BUFFER.INDEX),
+			indexCount: shape.indices.length,
+			format: "uint16",
+			instances: mesh.instances,
+			count: mesh.count,
+			chunks: mesh.chunks,
+		};
+		const buffer = d.createBuffer({
+			size: FADE_BOX_AT + 16,
+			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
+		});
+		const group = (offset: number) =>
+			d.createBindGroup({
+				layout,
+				entries: [{ binding: 0, resource: { buffer, offset, size: 16 } }],
+			});
+		const fade = {
+			slot,
+			from,
+			mesh,
+			box,
+			buffer,
+			meshGroup: group(0),
+			boxGroup: group(FADE_BOX_AT),
+		};
+		this.writeFade(fade, fadeShare(from, this.gridClock()));
+		return fade;
+	}
+
+	private writeFade(fade: MeshFade, share: number): void {
+		const block = this.fadeBlock;
+		block[0] = share;
+		block[FADE_BOX_AT / 4] = share;
+		block[FADE_BOX_AT / 4 + 1] = 1;
+		this.device.queue.writeBuffer(fade.buffer, 0, block);
+	}
+
+	/**
+	 * The fades a step on, at the start of a frame that draws the place: each
+	 * image's alpha eased toward its own, each mesh's screen door a step
+	 * further, and those done back as they are at rest. Drawn again while any
+	 * runs, so frames come though nothing else moves. Notes what this frame
+	 * shows, which a later arrival fades in from.
+	 */
+	private stepFades(): void {
+		this.placeShown = true;
+		if (this.fadeWanted && !this.fadeDepth && !this.genericFrame) this.wantFadeDepth();
+		if (this.shownMeshes !== this.meshes) {
+			this.shownMeshes = this.meshes;
+			const uses = this.scene?.meshes ?? [];
+			this.shownAssets = new Set([...this.meshes.keys()].map((slot) => uses[slot]?.asset ?? ""));
+		}
+		if (this.imageFades.size === 0 && this.meshFades.size === 0) return;
+		const now = this.gridClock();
+		let more = false;
+		for (const [asset, from] of this.imageFades) {
+			const share = fadeShare(from, now);
+			this.writeImageAlpha(asset, share);
+			if (share < 1) {
+				more = true;
+				continue;
+			}
+			this.imageFades.delete(asset);
+			// The reflection cube shows the images too: drawn again with this one in.
+			if (this.imageRuns.has(asset)) this.reflStale();
+		}
+		for (const [slot, from] of this.meshFades) {
+			if (fadeShare(from, now) < 1) more = true;
+			else this.meshFades.delete(slot);
+		}
+		let ended = false;
+		for (const f of this.fades) {
+			if (this.meshFades.has(f.slot)) this.writeFade(f, fadeShare(f.from, now));
+			else ended = true;
+		}
+		if (ended) {
+			// Done: its box gone, its mesh back among the parts as at rest.
+			for (const f of this.fades)
+				if (!this.meshFades.has(f.slot))
+					for (const b of [f.box.vertices, f.box.indices, f.buffer]) b.destroy();
+			this.fades = this.fades.filter((f) => this.meshFades.has(f.slot));
+			this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
+		}
+		// No frame held while the picture changes: see heldPlace and glowHeld.
+		this.placeHeld = false;
+		this.glowHeld = false;
+		if (more) this.onRedraw?.();
 	}
 
 	/** The see-through parts sorted again when the camera has moved. */
@@ -6193,6 +6431,7 @@ fn at(c: vec2i) -> u32 {
 		// The solid parts' depth: its colour target is the glow's, left as cleared.
 		pass.setPipeline(this.solidDepth);
 		this.solids(pass);
+		this.drawFades(pass, null, true);
 		pass.setPipeline(pipes.onDepth);
 		this.solids(pass, this.glowDraws, true);
 		if (this.clear.length > 0) {
@@ -6417,9 +6656,15 @@ fn at(c: vec2i) -> u32 {
 		this.device.queue.writeBuffer(this.uniform, 0, u);
 	}
 
+	/**
+	 * Draws by their runs. By default the solid parts the camera's own depth
+	 * and colour passes draw whole: `steady`, the meshes fading in left to
+	 * drawFades. A pass that shows the place as it now is (a map, the lamps,
+	 * picking) is given `draws`, which has them.
+	 */
 	private solids(
 		pass: GPURenderPassEncoder,
-		draws: Draw[] = this.draws,
+		draws: Draw[] = this.steady,
 		all = false,
 		by: Map<object, number[]> = this.runs,
 		only = false,
@@ -6428,18 +6673,58 @@ fn at(c: vec2i) -> u32 {
 			const runs = all ? undefined : by.get(draw);
 			// A group's own draws alone: one it has no list for is another's.
 			if (only && !runs) continue;
-			if (runs && runs.length === 0) continue;
-			pass.setVertexBuffer(0, draw.vertices);
-			pass.setVertexBuffer(1, draw.instances);
-			pass.setIndexBuffer(draw.indices, draw.format);
-			if (!runs) {
-				pass.drawIndexed(draw.indexCount, draw.count);
-				this.tally.draws++;
-				continue;
+			this.drawRuns(pass, draw, runs);
+		}
+	}
+
+	/** One draw's runs of instances; with none, all of them. */
+	private drawRuns(pass: GPURenderPassEncoder, draw: Draw, runs: number[] | undefined): void {
+		if (runs && runs.length === 0) return;
+		pass.setVertexBuffer(0, draw.vertices);
+		pass.setVertexBuffer(1, draw.instances);
+		pass.setIndexBuffer(draw.indices, draw.format);
+		if (!runs) {
+			pass.drawIndexed(draw.indexCount, draw.count);
+			this.tally.draws++;
+			return;
+		}
+		for (let i = 0; i < runs.length; i += 2)
+			pass.drawIndexed(draw.indexCount, runs[i + 1], 0, 0, runs[i]);
+		this.tally.draws += runs.length / 2;
+	}
+
+	/**
+	 * The meshes fading in over their boxes (see FADE_DITHER), after the
+	 * solid parts' depth: each one's screen door into the depth, with
+	 * `depth`; then, given `lit`, each shape shaded where its depth held, by
+	 * the lit pipeline whose depth test is "equal". Both opaque and in the
+	 * solid parts' passes: the see-through pass would cost an Apple GPU more
+	 * and draw both shapes blended. Nothing at rest, when none fades.
+	 */
+	private drawFades(
+		pass: GPURenderPassEncoder,
+		lit: GPURenderPipeline | null,
+		depth: boolean,
+	): void {
+		const pipe = this.fadeDepth?.pipe;
+		if (this.fades.length === 0 || !pipe) return;
+		// The box's rows are the mesh's, so the mesh's culled runs are its own.
+		if (depth) {
+			pass.setPipeline(pipe);
+			for (const f of this.fades) {
+				const runs = this.runs.get(f.mesh);
+				pass.setBindGroup(1, f.boxGroup);
+				this.drawRuns(pass, f.box, runs);
+				pass.setBindGroup(1, f.meshGroup);
+				this.drawRuns(pass, f.mesh, runs);
 			}
-			for (let i = 0; i < runs.length; i += 2)
-				pass.drawIndexed(draw.indexCount, runs[i + 1], 0, 0, runs[i]);
-			this.tally.draws += runs.length / 2;
+		}
+		if (!lit) return;
+		pass.setPipeline(lit);
+		for (const f of this.fades) {
+			const runs = this.runs.get(f.mesh);
+			this.drawRuns(pass, f.box, runs);
+			this.drawRuns(pass, f.mesh, runs);
 		}
 	}
 
@@ -6535,6 +6820,8 @@ fn at(c: vec2i) -> u32 {
 			this.drawEmpty(encoder, started, final, up ? canvasView : null);
 			return;
 		}
+		// Images and meshes arriving, a step further in: before any pass draws them.
+		this.stepFades();
 		const partsMoved = this.skyDirty;
 		const sunMoved = this.sunDirty;
 		const centre = nearSkyCentre(
@@ -6948,6 +7235,7 @@ fn at(c: vec2i) -> u32 {
 				// A profile's: the parts' depth alone, no colour worked out for any pixel.
 				pass.setPipeline(this.solidDepth);
 				this.solids(pass);
+				this.drawFades(pass, null, true);
 			} else {
 				// The solid parts' depth, unless occlusion's pass has drawn it, or
 				// the lean path shades and tests depth in one draw.
@@ -6955,6 +7243,10 @@ fn at(c: vec2i) -> u32 {
 					pass.setPipeline(this.solidDepth);
 					this.solids(pass);
 				}
+				// The meshes fading in, and their boxes: their screen door into the
+				// depth before the solid parts are shaded, unless drawFar or
+				// drawGlowFirst drew it with theirs; shaded after them.
+				if (!load && !glowFirst) this.drawFades(pass, null, true);
 				// Parts wholly inside the light grid, filled or not, with pipelines that read it
 				// alone; the rest, and every part until those are built, as they were.
 				// A draw with no chunks (culling off) is left to the rest, whole.
@@ -6969,13 +7261,14 @@ fn at(c: vec2i) -> u32 {
 					this.solids(pass);
 				} else {
 					pass.setPipeline(pick(grid));
-					this.solids(pass, this.draws, false, this.runsGrid, true);
+					this.solids(pass, this.steady, false, this.runsGrid, true);
 					pass.setPipeline(pick(this.darkFor(litBits)));
-					this.solids(pass, this.draws, false, this.runsDark, true);
+					this.solids(pass, this.steady, false, this.runsDark, true);
 					// The rest, and every draw no group has (one with no chunks), whole.
 					pass.setPipeline(pick(null));
-					this.solids(pass, this.draws, false, this.runsRest);
+					this.solids(pass, this.steady, false, this.runsRest);
 				}
+				this.drawFades(pass, lit.solid, false);
 				this.count(this.draws);
 				if (glowSplit)
 					({ pass, encoder } = this.glowBeforeCovers(
@@ -7488,6 +7781,8 @@ fn at(c: vec2i) -> u32 {
 		pass.setBindGroup(0, this.bind);
 		pass.setPipeline(this.solidDepth);
 		this.solids(pass);
+		// The main pass goes on from this depth: the fades' screen door in it.
+		this.drawFades(pass, null, true);
 		pass.end();
 		return this.reduceFar(encoder, this.depth!, this.width, this.height, this.samples);
 	}
@@ -7726,10 +8021,11 @@ fn at(c: vec2i) -> u32 {
 	private drawOverdraw(pass: GPURenderPassEncoder, camera: Camera): void {
 		const show = passesOf(this.render.features);
 		if (!this.countSolid || !this.imageCount || !this.heatAdded) return;
+		// A mesh fading in counted whole, as it will be drawn.
 		pass.setPipeline(this.countSolid);
-		this.solids(pass);
+		this.solids(pass, this.draws);
 		pass.setPipeline(this.solidDepth);
-		this.solids(pass);
+		this.solids(pass, this.draws);
 		this.count(this.draws);
 		if (show.images) this.drawImages(pass, "solid", camera.eye, this.imageCount);
 		if (show.seeThrough) {
@@ -7808,18 +8104,63 @@ fn at(c: vec2i) -> u32 {
 		const { vertices, quads } = imageQuads(scene.images ?? []);
 		this.imageList = quads;
 		this.imageFar = new Float64Array(quads.length);
+		this.imageData = vertices;
+		this.imageRuns = quadRuns(quads);
 		if (vertices.length === 0) return;
 		this.imageVertices = this.device.createBuffer({
 			size: vertices.byteLength,
 			usage: BUFFER.VERTEX | BUFFER.COPY_DST,
 		});
+		// An image fading in, its quads as far in as it is: see stepFades.
+		const now = this.gridClock();
+		for (const [asset, from] of this.imageFades)
+			this.writeImageAlpha(asset, fadeShare(from, now), false);
 		this.device.queue.writeBuffer(this.imageVertices, 0, vertices);
+	}
+
+	/** The image vertices as imageQuads made them, each alpha its own; and each image's quads, in runs. */
+	private imageData: Float32Array = new Float32Array(0);
+	private imageRuns = new Map<string, number[]>();
+
+	/**
+	 * `asset`'s quads drawn `share` of their own alpha: the image over its
+	 * face's own colour, from none of it to all. The alpha a corner carries is
+	 * what each image pass reads (fsImage's blend, fsImageDepth's cut-off,
+	 * fsImageVeil's cover), so the shaders and pipelines are as they were,
+	 * and the image is the one drawn from the start once the share is 1.
+	 * Written into the GPU's copy too unless `upload` is false.
+	 */
+	private writeImageAlpha(asset: string, share: number, upload = true): void {
+		const runs = this.imageRuns.get(asset);
+		const images = this.scene?.images;
+		const data = this.imageData;
+		if (!runs || !images) return;
+		const per = 6 * IMAGE_VERTEX;
+		for (let r = 0; r < runs.length; r += 2) {
+			// The quads are the scene's images in order (imageQuads).
+			for (let q = runs[r]; q < runs[r] + runs[r + 1]; q++) {
+				const alpha = images[q].alpha * Math.min(share, 1);
+				for (let v = 0; v < 6; v++) data[q * per + v * IMAGE_VERTEX + 11] = alpha;
+			}
+			if (upload && this.imageVertices)
+				this.device.queue.writeBuffer(
+					this.imageVertices,
+					runs[r] * per * 4,
+					data,
+					runs[r] * per,
+					runs[r + 1] * per,
+				);
+		}
 	}
 
 	setImage(asset: string, image: ImageBitmap): void {
 		this.glowHeld = false;
 		this.placeHeld = false;
 		if (this.imageGroups.has(asset)) return;
+		// Given once the place is on the screen, onto faces it shows: faded in
+		// over them (stepFades), not popped on.
+		const fades = this.placeShown && this.imageRuns.has(asset);
+		if (fades) this.imageFades.set(asset, this.gridClock());
 		const levels = Math.floor(Math.log2(Math.max(image.width, image.height, 1))) + 1;
 		const texture = this.device.createTexture({
 			size: [image.width, image.height],
@@ -7841,8 +8182,9 @@ fn at(c: vec2i) -> u32 {
 			],
 		});
 		this.imageGroups.set(asset, { texture, group });
-		// The reflection cube shows the images too: drawn again with this one.
-		if (this.imageList.some((quad) => quad.asset === asset)) this.reflStale();
+		// The reflection cube shows the images too: drawn again with this one,
+		// or, fading, once it is in (stepFades).
+		if (!fades && this.imageRuns.has(asset)) this.reflStale();
 	}
 
 	private imageHalve: { pipe: GPURenderPipeline; layout: GPUBindGroupLayout } | null = null;
@@ -9352,7 +9694,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		});
 		pass.setPipeline(pipe);
 		pass.setBindGroup(0, this.lampBind);
-		this.solids(pass);
+		// A mesh fading in is lit here whole, as it will be.
+		this.solids(pass, this.draws);
 		pass.end();
 	}
 
@@ -11952,7 +12295,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		pass.setBindGroup(0, this.bind);
 		pass.setPipeline(this.ids);
 		pass.setScissorRect(Math.min(x, this.width - 1), Math.min(y, this.height - 1), 1, 1);
-		this.solids(pass);
+		// A mesh fading in is picked whole, as it will be drawn.
+		this.solids(pass, this.draws);
 		this.solids(pass, this.clear);
 		this.solids(pass, this.glass);
 		pass.end();

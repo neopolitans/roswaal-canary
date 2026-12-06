@@ -129,6 +129,8 @@ import {
 	CameraHeading,
 	CascadeCadence,
 	type CascadeFit,
+	CellBlend,
+	type CellSetKind,
 	COST_FULL,
 	cascadeBlock,
 	coarseOrigin,
@@ -704,6 +706,12 @@ const LIT_GRID = 1 << 28;
 const LIT_GRID_ONLY = 1 << 27;
 /** The grid uniform's vec4s of cascades' fade times, four a vec4: see gridLight. */
 const GRID_FADE_VECS = Math.ceil(LIGHT_GRID_CASCADES / 4);
+/** Where SkyU's cellsOld is, in bytes, coarseOld 16 on: after the whole place's maps and their vec4. */
+const SKY_OLD_AT = SKY_BLOCK * 4 + 96 + (SKY_VIEWS * 16 + 4) * 4;
+/** The lighting cells' first corner for a sky block, in studs: its near box's centre less half their reach (cellOrigin). */
+function cellsCornerOf(block: Float32Array): number[] {
+	return [0, 1, 2].map((a) => block[16 * SKY_LAYERS + 8 + a] - (SKY_CELLS[a] * SKY_CELL) / 2);
+}
 /**
  * The stamp a light grid cell keeps in gridB's w (see gridLight): filled
  * other than by a jump's fresh fill, so read whole while its cascade eases
@@ -1219,8 +1227,10 @@ fn has(bit: u32) -> bool {
 // sunInfo: the sun's map's own vec4, as info is the sky's eight's. farAt: the
 // box those eight hold in a large place, its centre and half its width; w 0,
 // the whole place (see SKY_FAR_BOX). whole, wholeInfo: the whole place's maps
-// past that box, in skyWhole (see SKY_WHOLE_MAP).
-struct SkyU { views: array<mat4x4f, 17>, info: vec4f, near: vec4f, nearAt: vec4f, probeAt: vec4f, nearSet: vec4f, coarse: vec4f, coarseFill: vec4f, sunInfo: vec4f, farAt: vec4f, whole: array<mat4x4f, ${SKY_VIEWS}>, wholeInfo: vec4f };
+// past that box, in skyWhole (see SKY_WHOLE_MAP). cellsOld, coarseOld: while
+// a refill's cells ease in (CellBlend), the set they replaced, in skyOld: its
+// first corner, and w its share, 1 to 0; w 0 at rest, and the other 0 too.
+struct SkyU { views: array<mat4x4f, 17>, info: vec4f, near: vec4f, nearAt: vec4f, probeAt: vec4f, nearSet: vec4f, coarse: vec4f, coarseFill: vec4f, sunInfo: vec4f, farAt: vec4f, whole: array<mat4x4f, ${SKY_VIEWS}>, wholeInfo: vec4f, cellsOld: vec4f, coarseOld: vec4f };
 @group(0) @binding(6) var skyMaps: texture_depth_2d_array;
 @group(0) @binding(26) var skyWhole: texture_depth_2d_array;
 @group(0) @binding(7) var skyCompare: sampler_comparison;
@@ -1671,6 +1681,20 @@ fn cellOrigin() -> vec3f { return skyU.nearAt.xyz - vec3f(${(SKY_CELLS[0] * SKY_
 // SKY_COARSE_SIZE, skyU.coarse their first corner, w they are filled), read
 // half a cell out from the face, easing to the maps a tap each at their edge.
 @group(0) @binding(25) var skyCoarse: texture_3d<f32>;
+// The set of cells, near or coarse, a refill replaced, while the new one eases
+// in over it (skyU.cellsOld or coarseOld; CellBlend): the other of the two
+// each kind keeps. One binding, as a stage has sixteen textures and the cells'
+// fill steps use them all: so one blend at a time.
+@group(0) @binding(28) var skyOld: texture_3d<f32>;
+// A pixel's sky while a refill eases in: the new cells' and the old's, each
+// with what lies past its own edge (k its weight over that), mixed by w, the
+// old's share. As one share and one weight over what lies past both, so the
+// maps are still read once, after.
+fn cellsEased(seen: f32, k: f32, oldSeen: f32, oldK: f32, w: f32) -> vec2f {
+	let kk = mix(k, oldK, w);
+	if (kk <= 0.0) { return vec2f(seen, 0.0); }
+	return vec2f(mix(seen * k, oldSeen * oldK, w) / kk, kk);
+}
 // The maps are called from one place on each path: each call is inlined
 // whole, and skyVisibility reached them through a dozen (skyFar three times
 // over, and the maps besides), which canary.207's whole-place loop made the
@@ -1680,12 +1704,30 @@ fn skyFarAt(p: vec3f, n: vec3f, coarse: bool) -> f32 {
 	var seen = 1.0;
 	var k = 0.0;
 	if (coarse && skyU.coarse.w > 0.5) {
-		let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - skyU.coarse.xyz) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
-		if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
-			seen = textureSampleLevel(skyCoarse, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
-			// Eased to the maps over SKY_COARSE_BAND studs in from the sides, past the reach.
-			let e = min(uvw, vec3f(1.0) - uvw) * vec3f(${SKY_COARSE_EDGE});
-			k = smoothstep(0.0, 1.0, min(e.x, min(e.y, e.z)));
+		// While a refill eases in, the set it replaced as well: a loop, so the
+		// lookup is in the shader once (as the maps are), and at rest one turn.
+		let sets = select(1, 2, skyU.coarseOld.w > 0.0);
+		for (var s = 0; s < sets; s++) {
+			let old = s == 1;
+			let uvw = (p + n * vec3f(${SKY_COARSE_SIZE[0] / 2}.0, ${SKY_COARSE_SIZE[1] / 2}.0, ${SKY_COARSE_SIZE[2] / 2}.0) - select(skyU.coarse.xyz, skyU.coarseOld.xyz, old)) / vec3f(${SKY_COARSE_CELLS[0] * SKY_COARSE_SIZE[0]}.0, ${SKY_COARSE_CELLS[1] * SKY_COARSE_SIZE[1]}.0, ${SKY_COARSE_CELLS[2] * SKY_COARSE_SIZE[2]}.0);
+			var v = 1.0;
+			var w = 0.0;
+			if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
+				let at = vec3f(uvw.x, uvw.z, uvw.y);
+				if (old) { v = textureSampleLevel(skyOld, skyCellSampler, at, 0.0).r; }
+				else { v = textureSampleLevel(skyCoarse, skyCellSampler, at, 0.0).r; }
+				// Eased to the maps over SKY_COARSE_BAND studs in from the sides, past the reach.
+				let e = min(uvw, vec3f(1.0) - uvw) * vec3f(${SKY_COARSE_EDGE});
+				w = smoothstep(0.0, 1.0, min(e.x, min(e.y, e.z)));
+			}
+			if (old) {
+				let b = cellsEased(seen, k, v, w, skyU.coarseOld.w);
+				seen = b.x;
+				k = b.y;
+			} else {
+				seen = v;
+				k = w;
+			}
 		}
 	}
 	if (k >= 1.0) { skyPath = 3.0; return seen; }
@@ -1730,16 +1772,34 @@ fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
 	var seen = 0.0;
 	var k = 0.0;
 	if (cells && skyU.near.w > 0.5) {
-		// Read half a cell out from the face, where the light it gathers is.
-		let uvw = (p + n * ${SKY_CELL / 2}.0 - cellOrigin()) / vec3f(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
-		if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
-			seen = textureSampleLevel(skyCells, skyCellSampler, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r * ${SKY_LEAK.toFixed(3)};
-			// Studio's sky light is its cells', blended between their middles, so a
-			// beam overhead casts no sharp sky shadow: the cells' alone, then, easing
-			// to the maps at the cells' edge. The maps are read only where they show.
-			let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
-			// Grid eases over a narrower band: the maps and the cells both read there.
-			k = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
+		// While a refill's cells ease in (CellBlend), the set they replaced as
+		// well: a loop, so the lookup is in the shader once, and at rest one turn.
+		let sets = select(1, 2, skyU.cellsOld.w > 0.0);
+		for (var s = 0; s < sets; s++) {
+			let old = s == 1;
+			// Read half a cell out from the face, where the light it gathers is.
+			let uvw = (p + n * ${SKY_CELL / 2}.0 - select(cellOrigin(), skyU.cellsOld.xyz, old)) / vec3f(${SKY_CELLS[0] * SKY_CELL}.0, ${SKY_CELLS[1] * SKY_CELL}.0, ${SKY_CELLS[2] * SKY_CELL}.0);
+			var v = 0.0;
+			var w = 0.0;
+			if (all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0))) {
+				let at = vec3f(uvw.x, uvw.z, uvw.y);
+				if (old) { v = textureSampleLevel(skyOld, skyCellSampler, at, 0.0).r * ${SKY_LEAK.toFixed(3)}; }
+				else { v = textureSampleLevel(skyCells, skyCellSampler, at, 0.0).r * ${SKY_LEAK.toFixed(3)}; }
+				// Studio's sky light is its cells', blended between their middles, so a
+				// beam overhead casts no sharp sky shadow: the cells' alone, then, easing
+				// to the maps at the cells' edge. The maps are read only where they show.
+				let edge = min(min(uvw.x, 1.0 - uvw.x), min(min(uvw.y, 1.0 - uvw.y), min(uvw.z, 1.0 - uvw.z)));
+				// Grid eases over a narrower band: the maps and the cells both read there.
+				w = smoothstep(0.0, select(0.08, 0.03, cheap), edge);
+			}
+			if (old) {
+				let b = cellsEased(seen, k, v, w, skyU.cellsOld.w);
+				seen = b.x;
+				k = b.y;
+			} else {
+				seen = v;
+				k = w;
+			}
 		}
 	}
 	if (k >= 1.0) { skyPath = 2.0; return mix(seen, 1.0, open); }
@@ -4646,9 +4706,12 @@ export class WebGpuView implements ViewRenderer {
 					visibility: STAGE.FRAGMENT,
 					texture: { sampleType: "depth", viewDimension: "2d-array" },
 				},
-				// A sampler, not a texture: the group's fourteen textures and the
-				// two a lighting cells' step adds are all a stage may have.
+				// A sampler, not a texture: the group's fifteen textures and the
+				// one a lighting cells' step or an image adds are all a stage may
+				// have (sixteen); the spread step, with two, has a group of its own.
 				{ binding: 27, visibility: STAGE.FRAGMENT, sampler: { type: "non-filtering" } },
+				// The cells a refill replaced, while the new ones ease in: see skyOld.
+				{ binding: 28, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
 			],
 		});
 		this.layout = layout;
@@ -4665,6 +4728,13 @@ export class WebGpuView implements ViewRenderer {
 			}),
 		);
 		this.cellSampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });
+		// skyOld at rest: a texel, so no pass that fills the cells has its target bound as well.
+		this.cellsBlank = d.createTexture({
+			size: [1, 1, 1],
+			dimension: "3d",
+			format: "r8unorm",
+			usage: TEXTURE.TEXTURE_BINDING,
+		});
 		// The coarse cells, two, as the lighting cells: see updateCoarse.
 		this.coarse = [0, 1].map(() =>
 			d.createTexture({
@@ -6736,6 +6806,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		const partsMoved = this.skyDirty;
 		const sunMoved = this.sunDirty;
+		this.cellNow = this.cellClock();
 		const centre = nearSkyCentre(
 			camera.eye,
 			this.nearFill?.centre ?? this.nearCentre,
@@ -6762,7 +6833,13 @@ fn at(c: vec2i) -> u32 {
 		// face of the reflection cube, a whole light grid), the rest the
 		// frames after. Several in one frame were what a tablet paid for in
 		// a new area (the author, 25 Nov 2026).
-		const nearDue = !mapsDue && !!(nearMoved || this.nearFill || this.nearAgain);
+		// A refill's last step fills the cells a blend may be easing out, and
+		// swaps them in: held while one runs (CellBlend), which then runs out
+		// faster. The maps' steps before it go on.
+		const nearHeld =
+			!!this.nearFill && this.nearFill.step > SKY_VIEWS && this.cellBlend.kind !== null;
+		if (nearHeld) this.cellBlend.wait();
+		const nearDue = !mapsDue && !nearHeld && !!(nearMoved || this.nearFill || this.nearAgain);
 		// The far sky maps' box round the camera (SKY_FAR_BOX): moved on with
 		// it, a map a frame (farFillStep). Between the whole place and a box the
 		// eight share one scale, so all are drawn at once: only as the camera
@@ -6872,6 +6949,10 @@ fn at(c: vec2i) -> u32 {
 			)
 		)
 			encoder = this.cut(encoder, "skyCells");
+		// After either kind's swap, before any pass that reads the cells: the
+		// frame a refill swaps in shows the set it replaced, then eases over.
+		// No redraw of its own; the camera's passes read a second set meanwhile.
+		this.stepCellBlend();
 		// A whole cascade's share of the light grid, last: its step's cells
 		// are taken as the eye moves whatever the budget, a few hundredths of
 		// a millisecond, so the grid goes on following the eye. Cells cleared
@@ -8874,8 +8955,21 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 25, resource: this.coarse[this.coarseRead].createView({ dimension: "3d" }) },
 				{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
 				{ binding: 27, resource: this.sunPoint },
+				{ binding: 28, resource: this.cellsOld(sky).createView({ dimension: "3d" }) },
 			],
 		});
+	}
+
+	/**
+	 * skyOld for the passes reading `sky`: the set a blend eases out, for the
+	 * camera's, the lamps' and the cube's (the sky block the blend is told
+	 * in); otherwise the blank texel, so the near maps' refill, which reads
+	 * the other block, never has its target bound.
+	 */
+	private cellsOld(sky: GPUBuffer): GPUTexture {
+		const kind = this.cellBlend.kind;
+		if (sky !== this.skyUniform || kind === null) return this.cellsBlank;
+		return kind === "near" ? this.cells[1 - this.cellsRead] : this.coarse[1 - this.coarseRead];
 	}
 
 	// -- the light grid: see gridLamps ---------------------------------------------------
@@ -10109,6 +10203,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		aroundSpare: GPUBindGroup;
 		fill: GPUTexture;
 		spreadPipe: GPURenderPipeline;
+		/** Its empty group 0: see makeCellSteps. */
+		spreadNone: GPUBindGroup;
 		spreadGroups: [GPUBindGroup, GPUBindGroup];
 		/** The averages after a spread: see fsCellBlend. */
 		blendPipe: GPURenderPipeline;
@@ -10182,6 +10278,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST,
 		});
 		const mask = this.maskFor("own", [w, h, s]);
+		// The spread reads its own two textures alone: an empty group 0, as the
+		// shared group's fifteen and these two are more than a stage may have.
+		const none = d.createBindGroupLayout({ entries: [] });
 		try {
 			const [ownPipe, aroundPipe, spreadPipe, blendPipe] = await Promise.all([
 				d.createRenderPipelineAsync({
@@ -10197,7 +10296,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					primitive: { topology: "triangle-list" },
 				}),
 				d.createRenderPipelineAsync({
-					layout: d.createPipelineLayout({ bindGroupLayouts: [layout, spreadLayout] }),
+					layout: d.createPipelineLayout({ bindGroupLayouts: [none, spreadLayout] }),
 					vertex: { module, entryPoint: "vsCell" },
 					fragment: { module, entryPoint: "fsCellSpread", targets },
 					primitive: { topology: "triangle-list" },
@@ -10233,6 +10332,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				}),
 				fill,
 				spreadPipe,
+				spreadNone: d.createBindGroup({ layout: none, entries: [] }),
 				spreadGroups: [spread(own), spread(spare)],
 				blendPipe,
 			};
@@ -10257,7 +10357,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private spreadCells(
 		encoder: GPUCommandEncoder,
 		origin: readonly number[],
-		bind: GPUBindGroup,
 	): "own" | "spare" | null {
 		const steps = this.cellSteps;
 		if (!steps) return null;
@@ -10293,7 +10392,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					colorAttachments: this.eightSlices(into, slice * 8),
 				});
 				pass.setPipeline(steps.spreadPipe);
-				pass.setBindGroup(0, bind);
+				pass.setBindGroup(0, steps.spreadNone);
 				pass.setBindGroup(1, steps.spreadGroups[step % 2]);
 				pass.draw(3, 1, 0, slice);
 				pass.end();
@@ -10390,7 +10489,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			// averages read from wherever the spreads ended.
 			const spread =
 				part !== "own" && passesOf(this.render.features).skyThroughWalls
-					? this.spreadCells(encoder, origin, bind)
+					? this.spreadCells(encoder, origin)
 					: null;
 			for (let s = 0; part !== "own" && s * 8 < SKY_CELLS[1]; s++) {
 				const span = unionSpan(spans.slice(s * 8, s * 8 + 8));
@@ -10562,6 +10661,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				: null;
 		if (!pipe) {
 			this.coarseFill = null;
+			this.endCellBlend("coarse");
 			if (this.coarseAt[3] > 0.5) {
 				this.coarseAt[3] = 0;
 				this.writeCoarseAt();
@@ -10585,6 +10685,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			else filling.again = true;
 		}
 		const fill = this.coarseFill!;
+		// The set a coarse blend eases out is the one these slices go into:
+		// they wait for it, a refill being 64 frames and more anyway.
+		if (this.cellBlend.kind === "coarse") {
+			this.onRedraw?.();
+			return false;
+		}
+		// Filled, the swap waiting on a near blend: tried again, with no slice drawn.
+		if (fill.next >= SKY_COARSE_CELLS[1]) return this.swapCoarse(fill, camera);
 		// Passed over this frame: the cells read stay as they are, the fill goes on the next.
 		if (!may()) {
 			this.onRedraw?.();
@@ -10636,11 +10744,30 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			this.onRedraw?.();
 			return true;
 		}
-		// All filled: read from here on.
+		this.swapCoarse(fill, camera);
+		return true;
+	}
+
+	/**
+	 * A coarse refill all filled: read from here on, the set it replaces
+	 * easing out (CellBlend). The shaders have one binding for the set eased
+	 * out, so while a near blend runs the swap waits, and the blend runs out
+	 * faster meanwhile. Whether it swapped.
+	 */
+	private swapCoarse(fill: NonNullable<WebGpuView["coarseFill"]>, camera: Camera): boolean {
+		if (this.cellBlend.kind !== null) {
+			this.cellBlend.wait();
+			this.onRedraw?.();
+			return false;
+		}
+		// With none filled before (the first fill, or Grid just on) nothing
+		// eases out: the maps were read, and are where the coarse cells were.
+		const had = this.coarseAt[3] > 0.5 ? [...this.coarseAt.subarray(0, 3)] : null;
 		this.coarseAt.set([...fill.origin, 1]);
 		this.writeCoarseAt();
 		this.coarseRead = 1 - this.coarseRead;
 		this.redrawn.coarseCells++;
+		if (had) this.cellBlend.start("coarse", had, this.cellNow);
 		this.rebind();
 		this.coarseFill = null;
 		if (fill.again) {
@@ -10662,6 +10789,77 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.coarseFill = { origin, next: 0, again: false };
 		for (const b of [this.skyUniform, this.skyUniformNext])
 			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 48, new Float32Array([...origin, 1]));
+	}
+
+	// -- a refill's cells easing in over the set they replace: see CellBlend ----------
+
+	/** The blend under way, near or coarse; one at a time, as skyOld is one binding. */
+	private cellBlend = new CellBlend();
+	/** The clock the blend is timed by, in ms, read once a frame: a test's own where it sets one. */
+	private cellClock(): number {
+		return performance.now();
+	}
+	/** The frame's time by cellClock: a refill swapped in and its blend's step both go by it. */
+	private cellNow = 0;
+	/**
+	 * The reflection cube to be drawn again once a near blend is through: the
+	 * near swap's own redraw, put off so the faces show the new cells, not
+	 * the blend, with no more faces drawn than before.
+	 */
+	private reflAfterBlend = false;
+	/** skyOld while no blend runs: a texel. */
+	private cellsBlank!: GPUTexture;
+	/** The lighting cells read: their first corner, in studs; null before any are filled. */
+	private cellsCorner: number[] | null = null;
+	/** Whether the shaders were last told a blend's share: told once more, 0, as it ends. */
+	private blendShown = false;
+
+	/**
+	 * The frame's share of the blend under way, told to the shaders; once it
+	 * is through, its set let go (the shaders read the new set alone, as
+	 * before the blend). At rest nothing is written and nothing redrawn.
+	 */
+	private stepCellBlend(): void {
+		const kind = this.cellBlend.kind;
+		const at = this.cellBlend.at;
+		if (kind === null || at === null) {
+			if (this.blendShown) this.writeCellsOld(null, [], 0);
+			return;
+		}
+		const share = this.cellBlend.step(this.cellNow);
+		this.writeCellsOld(kind, at, share);
+		if (share > 0) {
+			this.onRedraw?.();
+			return;
+		}
+		this.blendDone(kind);
+	}
+
+	/** A blend of `kind` ended at once: the set it eased out is about to be filled again, or dropped. */
+	private endCellBlend(kind: CellSetKind): void {
+		if (this.cellBlend.kind !== kind) return;
+		this.cellBlend.end();
+		this.writeCellsOld(null, [], 0);
+		this.blendDone(kind);
+	}
+
+	/** A blend through or ended: its set let go, and the cube's redraw the near swap put off. */
+	private blendDone(kind: CellSetKind): void {
+		this.rebind();
+		if (kind === "near" && this.reflAfterBlend) {
+			this.reflAfterBlend = false;
+			this.reflStale();
+		}
+	}
+
+	/** skyU.cellsOld and coarseOld: `kind`'s the old set's corner and share, the other's 0. */
+	private writeCellsOld(kind: CellSetKind | null, at: readonly number[], share: number): void {
+		const data = new Float32Array(8);
+		if (kind !== null && share > 0) data.set([at[0], at[1], at[2], share], kind === "near" ? 0 : 4);
+		this.blendShown = kind !== null && share > 0;
+		this.device.queue.writeBuffer(this.skyUniform, SKY_OLD_AT, data);
+		// The place as kept (heldPlace) was drawn with another share: drawn again.
+		this.placeHeld = false;
 	}
 
 	/** skyU.coarse, in both sky blocks: the one read, and the one the near maps are filled with. */
@@ -10806,7 +11004,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// their cells are found from.
 		const skyBuffer = () =>
 			d.createBuffer({
-				size: SKY_BLOCK * 4 + 96 + (SKY_VIEWS * 16 + 4) * 4,
+				size: SKY_OLD_AT + 32,
 				usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 			});
 		this.skyUniform = skyBuffer();
@@ -12128,13 +12326,23 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// The parts moved while it drew: again, from the start.
 		if (fill.again) this.nearAgain = true;
 		this.redrawn.nearMaps++;
+		// The cells read until now ease out over CELL_BLEND, read as well: the
+		// shading under roofs and in rooms eases over rather than pops. Draw
+		// holds this step while a blend runs, so none is cut short.
+		const had = this.cellsCorner;
+		this.cellsCorner = cellsCornerOf(fill.block);
+		if (had) this.cellBlend.start("near", had, this.cellNow);
 		this.rebind();
 		// The cube's faces are lit by the near maps: drawn again a face a frame,
 		// as a cube drawn while the camera moved shows the maps it left behind.
 		// Not on the reflection grid, whose cubes are to be there rather than
 		// exact: the near maps follow the camera, and redrawing for them threw
-		// away every kept cube each time it moved on.
-		if (this.reflGrid === null) this.reflStale();
+		// away every kept cube each time it moved on. While the cells ease in,
+		// once they are through: faces drawn meanwhile would keep the blend.
+		if (this.reflGrid === null) {
+			if (had) this.reflAfterBlend = true;
+			else this.reflStale();
+		}
 		return at;
 	}
 
@@ -12221,7 +12429,12 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			at = this.cut(at, "skyOpen");
 		}
 		if (which.near) {
+			// Filled and read at once, with the maps drawn at once (the first
+			// draw, or the place changed with nothing to ease from): a near blend
+			// ends, as its set is the one filled.
+			this.endCellBlend("near");
 			this.fillCells(at, block);
+			this.cellsCorner = cellsCornerOf(block);
 			at = this.cut(at, "skyCells");
 		}
 		return at;

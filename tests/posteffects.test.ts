@@ -9,11 +9,19 @@ import type { RbxInstance } from "../src/core/rbx/dom.js";
 import {
 	BLOOM_DEFAULT,
 	blurSigma,
+	DOF_GATHERED,
+	DOF_HALF,
+	DOF_HALF_OWN,
+	DOF_PART,
+	DOF_QUARTER_MOST,
+	DOF_QUARTER_OWN,
+	DOF_QUARTERED,
 	DOF_SIGMA,
 	dofActive,
 	dofBlock,
 	dofFar,
 	dofNear,
+	dofQuarter,
 	GLOW_GAIN,
 	GLOW_SPREAD,
 	glowShape,
@@ -144,6 +152,57 @@ describe("a DepthOfFieldEffect as the renderer takes it", () => {
 		expect(block[9]).toBeCloseTo(DOF_SIGMA, 5);
 		// No near edge in front of the camera: no near blur.
 		expect(dofBlock(dof(1, 1, 0.05, 30), 0.5, 5000, 800, 1042)[3]).toBe(0);
+		// Blurs this wide are gathered, each pixel taking it in from DOF_PART.
+		expect(block[8]).toBe(DOF_PART);
+		expect(block.slice(10)).toEqual([DOF_GATHERED, 0]);
+	});
+
+	/**
+	 * A slight blur is not gathered: the A12X's profile of the hallway at
+	 * FarIntensity 0.1 spent 2.1 ms on the depth of field, most of it the
+	 * gather, for a blur of about 2 pixels (6 Dec 2026).
+	 */
+	it("takes a slight blur from the half or quarter-size frame, with no gather", () => {
+		// The quarter-size frame's own blur, all taps alike at its widest.
+		expect(DOF_QUARTER_OWN).toBeCloseTo(1.98, 2);
+		expect(DOF_HALF_OWN).toBeCloseTo(0.96, 2);
+		expect(dofQuarter(DOF_QUARTER_OWN)?.outer).toBeCloseTo(0, 9);
+		expect(dofQuarter(1)?.sigma).toBe(DOF_QUARTER_OWN);
+		// Weighed 1 and e at 0.5 and 1.5 half-size texels a side, each 2 pixels
+		// averaged and read back by a 4-pixel tent: the blur asked for.
+		for (const widest of [2.1, 2.24, 2.45, DOF_QUARTER_MOST]) {
+			const q = dofQuarter(widest);
+			if (!q) throw new Error("not quartered");
+			const e = q.outer;
+			const taps = (0.25 + 2.25 * e) / (1 + e);
+			expect(Math.sqrt(4 * taps + 3 / 12 + 16 / 6)).toBeCloseTo(widest, 6);
+			expect(e).toBeGreaterThan(0);
+			expect(e).toBeLessThanOrEqual(1);
+		}
+		expect(dofQuarter(2.9)).toBeNull();
+		expect(dofQuarter(0)).toBeNull();
+		// The hallway's own (FarIntensity 0.1, focus 0.05, radius 30): half-size
+		// in a view 1042 tall, about 1.2 pixels at most; quarter-size on the
+		// iPad Pro at Native, 1876 and 2048 tall, about 2.2 and 2.4.
+		const hall = dof(0.1, 0.75, 0.05, 30);
+		const at1042 = dofBlock(hall, 0.5, 5000, 1543, 1042);
+		expect(at1042[10]).toBe(DOF_HALF);
+		expect(at1042[8]).toBeCloseTo(DOF_HALF_OWN, 6);
+		for (const high of [1876, 2048]) {
+			const native = dofBlock(hall, 0.5, 5000, 2732, high);
+			expect(native[10]).toBe(DOF_QUARTERED);
+			expect(native[8]).toBeCloseTo(native[2], 6);
+			expect(native[11]).toBeCloseTo(dofQuarter(native[2])?.outer ?? -1, 6);
+		}
+		// Its pipeline still building: gathered.
+		expect(dofBlock(hall, 0.5, 5000, 2732, 2048, false)[10]).toBe(DOF_GATHERED);
+		// Wider: gathered, as is a near blur wider than DOF_PART, which only the
+		// gather spreads over what is behind its part's edge.
+		expect(dofBlock(dof(0.5, 0, 0.05, 30), 0.5, 5000, 2732, 2048)[10]).toBe(DOF_GATHERED);
+		const near = dofBlock(dof(0, 0.25, 100, 0), 0.5, 5000, 1543, 1042);
+		expect(near[3]).toBeGreaterThan(DOF_PART);
+		expect(near[3]).toBeLessThan(DOF_QUARTER_MOST);
+		expect(near[10]).toBe(DOF_GATHERED);
 	});
 });
 

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.126.2",
+	version: "0.126.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.126.3",
+			roswaal: "1.1.0-canary.282",
+			date: "2026-12-07",
+			text: "Sky maps leave out what lies above the eye's height plus SKY_REACH (skyReachDepth for chunks crossing it), redrawn once the eye moves 8/16/64 studs; the within lookup is gone from skySeesIn, skySeesOne and skyWholeSees. SurfaceLights light faces at right angles to a wide face (SURFACE_SPREAD in u.w, per pixel and in gridA's alpha).",
+		},
 		{
 			version: "0.126.2",
 			roswaal: "1.1.0-canary.281",

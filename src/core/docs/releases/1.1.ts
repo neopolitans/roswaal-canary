@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.282",
+		date: "2026-12-07",
+		headline: "Sealed rooms under a high roof stay dark.",
+		fixed: [
+			"Sky light no longer leaks into sealed rooms whose cover sits just past the Sky light reach. WebGPU.",
+			"SurfaceLights light faces turned at right angles to a wide light face, as in Studio. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.281",
 		date: "2026-12-07",
 		headline: "Depth of field costs less.",

@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.273",
+		date: "2026-12-07",
+		headline: "Lower resolution while moving sharpens again sooner.",
+		changed: ["With Lower resolution while moving on, the view is sharp again about 0.05 s after the camera slows, instead of 0.2 s."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.272",
 		date: "2026-12-07",
 		headline: "Smoother camera drags and pinches, steadier frames while moving, and assets that ease in.",

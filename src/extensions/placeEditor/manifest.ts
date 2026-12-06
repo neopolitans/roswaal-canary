@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.122.0",
+	version: "0.122.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.122.1",
+			roswaal: "1.1.0-canary.273",
+			date: "2026-12-07",
+			text: "MOTION_HOLD_MS 180 to 50: lower resolution while moving returns to full three frames after the camera slows.",
+		},
 		{
 			version: "0.122.0",
 			roswaal: "1.1.0-canary.272",

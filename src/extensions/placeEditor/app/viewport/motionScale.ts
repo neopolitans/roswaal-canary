@@ -55,8 +55,11 @@ export const MOTION_ENTER_FRAMES = 2;
  * ms: a finger that pauses for a frame or two in a long drag (the pointer
  * and the display out of step) keeps the smaller size, and the change back
  * lands once the view has slowed, rather than flickering at the threshold.
+ * 50, three frames at 60 Hz: at 180 the author still saw the change back
+ * on the A12X (7 Dec 2026), and drags now move once a frame (resample.ts),
+ * so a pause of a frame or two is rarer.
  */
-export const MOTION_HOLD_MS = 180;
+export const MOTION_HOLD_MS = 50;
 
 /** A gap between frames longer than this, in ms, is a start from rest: no speed is read across it. */
 const MOTION_GAP_MS = 250;

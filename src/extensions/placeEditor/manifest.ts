@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.126.5",
+	version: "0.127.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.127.0",
+			roswaal: "1.1.0-canary.285",
+			date: "2026-12-07",
+			text: "Depth of field's speed-ups as three Tests switches, off at every level: dofDepthTest, dofSlightTest (half/quarter, no gather), dofOverTest (readable canvas, blended while moving). Their pipelines are built on first use; off, the view is canary.284's call for call. readCanvas configures with the page's device and trusts only the texture's own usage; a guard turns slight and over off for the session on a refused or late frame. scripts/dofgate.mjs (npm run gate:dof) checks each in headless Edge.",
+		},
 		{
 			version: "0.126.5",
 			roswaal: "1.1.0-canary.284",

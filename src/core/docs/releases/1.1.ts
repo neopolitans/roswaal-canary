@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.285",
+		date: "2026-12-07",
+		headline: "Depth of field's speed-ups return as test switches.",
+		added: [
+			"Three Depth of field test switches in the Rendering panel's Tests, all off: composite without the depth, slight blurs not gathered, and no composite while moving. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.284",
 		date: "2026-12-07",
 		headline: "Depth of field no longer stalls iPads.",

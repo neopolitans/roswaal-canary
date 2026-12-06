@@ -234,7 +234,7 @@ import {
 	SKY_NEAR_LAYER,
 	SKY_OPEN,
 	SKY_PATH_TINTS,
-	SKY_REACH,
+	SKY_REACH_SLACK,
 	SKY_REACH_WGSL,
 	SKY_SEEN_LEAST,
 	SKY_SOFT,
@@ -257,6 +257,8 @@ import {
 	sharesView,
 	skyBlock,
 	skyBoxed,
+	skyReachAt,
+	skyReachMoved,
 	splitByMesh,
 	sunMapInfo,
 	sunSummaryBand,
@@ -1289,6 +1291,7 @@ fn lightCell(p: vec3f) -> u32 {
 	var light = vec3f(0.0);
 	var weighted = vec3f(0.0);
 	var weight = 0.0;
+	var turned = 0.0;
 	for (var s = 0u; s < samples; s++) {
 		let p = corner + (vec3f(f32(s % m), f32((s / m) % m), f32(s / (m * m))) + 0.5) * step;
 		let b = lightTable[lightCell(p)];
@@ -1300,6 +1303,8 @@ fn lightCell(p: vec3f) -> u32 {
 			let kind = select(select(${FEATURE_BIT.pointLights}u, ${FEATURE_BIT.spotLights}u, col.w > 0.5), ${FEATURE_BIT.surfaceLights}u, col.w > 1.5);
 			if ((bits & kind) == 0u) { continue; }
 			var at = a.xyz;
+			// A SurfaceLight's spread onto faces turned from it: see partLights.
+			var spread = 0.0;
 			if (col.w > 1.5) {
 				// Behind its face: none of its light, as a pixel there gets none.
 				// Within half a sample of it did, and a light on a wall lit the wall
@@ -1308,7 +1313,9 @@ fn lightCell(p: vec3f) -> u32 {
 				// face is nearer, and its sides are not read.
 				let h = dot(p - a.xyz, d.xyz);
 				if (h < 0.0 || h - max(r - a.w, 0.0) >= a.w) { continue; }
-				let u = lightData[k + 3u].xyz;
+				let su = lightData[k + 3u];
+				let u = su.xyz;
+				spread = su.w;
 				let v = lightData[k + 4u].xyz;
 				let off = p - a.xyz;
 				at = a.xyz + u * clamp(dot(off, u) / max(dot(u, u), 1e-6), -1.0, 1.0) + v * clamp(dot(off, v) / max(dot(v, v), 1e-6), -1.0, 1.0);
@@ -1364,11 +1371,16 @@ fn lightCell(p: vec3f) -> u32 {
 			light = light + lit;
 			weighted = weighted + at * lum;
 			weight = weight + lum;
+			// Past 2 it changes nothing: a face turned wholly away is then lit whole.
+			turned = turned + min(spread / max(dist, 1e-4), 2.0) * lum;
 		}
 	}
 	let n = f32(m * m * m);
 	light = light / n * air;
 	let w = weight / n * air;
+	// The light's own luminance is w (light's, blended alike): gridA's alpha
+	// holds the spread's share of it instead, read over it at a pixel.
+	let spreadShare = turned / n * air;
 	// Where it comes from, from the cell's middle in cells, times its weight:
 	// a wrapped grid has no middle of its own to measure from.
 	let middle = corner + vec3f(size * 0.5);
@@ -1380,11 +1392,11 @@ fn lightCell(p: vec3f) -> u32 {
 	// sampler blends a slice with the next, and the last's next wraps round.
 	let third = u32(gp.info.x) * (cells + 1u);
 	let at = vec3u(u32(c.x), u32(c.z), third + u32(c.y));
-	textureStore(gridA, at, vec4f(light, w));
+	textureStore(gridA, at, vec4f(light, spreadShare));
 	textureStore(gridB, at, vec4f(source, gp.info.w));
 	if (c.y == 0) {
 		let guard = vec3u(u32(c.x), u32(c.z), third + cells);
-		textureStore(gridA, guard, vec4f(light, w));
+		textureStore(gridA, guard, vec4f(light, spreadShare));
 		textureStore(gridB, guard, vec4f(source, gp.info.w));
 	}
 }
@@ -1500,30 +1512,17 @@ fn skySeesIn(k: i32, p: vec3f, info: vec4f) -> f32 {
 	let o = vec2f(cos(a), sin(a)) * spread;
 	let q = vec2f(-o.y, o.x) * 0.5;
 	let depth = c.z - info.y * 0.5;
-	let seen = 0.25 * (textureSampleCompareLevel(skyMaps, skyCompare, uv + o, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv - o, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv + q, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv - q, layer, depth));
 	// The sun's map shades from any height; the sky's only from parts within
-	// SKY_REACH above the camera, as Studio's do. Along this map's direction
-	// (straight up, or 45 degrees up), how far the ray may go before it leaves
-	// that reach: a part further on is beyond it, and the sky is seen.
-	if (k == ${SKY_VIEWS}) { return seen; }
-	let rise = select(0.70711, 1.0, k == 0 || k == ${SKY_NEAR_LAYER});
-	let along = (u.camPos.y + ${SKY_REACH}.0 - p.y) / rise;
-	if (along <= 0.0) { return 1.0; }
-	let within = textureSampleCompareLevel(skyMaps, skyCompare, uv, layer, c.z - along * info.y);
-	return clamp(seen + 1.0 - within, 0.0, 1.0);
+	// SKY_REACH above the camera, as Studio's do, which are all they hold:
+	// what lies above it was left out as they were drawn (skyReachAt).
+	return 0.25 * (textureSampleCompareLevel(skyMaps, skyCompare, uv + o, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv - o, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv + q, layer, depth) + textureSampleCompareLevel(skyMaps, skyCompare, uv - q, layer, depth));
 }
 // The whole place's map k past the far maps' box (SKY_WHOLE_MAP), a tap, as skySeesOne.
 fn skyWholeSees(k: i32, p: vec3f) -> f32 {
 	let c = skyU.whole[k] * vec4f(p, 1.0);
 	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
 	if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || c.z > 1.0) { return 1.0; }
-	let info = skyU.wholeInfo;
-	let seen = textureSampleCompareLevel(skyWhole, skyCompare, uv, k, c.z - info.y * 0.5);
-	let rise = select(0.70711, 1.0, k == 0);
-	let along = (u.camPos.y + ${SKY_REACH}.0 - p.y) / rise;
-	if (along <= 0.0) { return 1.0; }
-	let within = textureSampleCompareLevel(skyWhole, skyCompare, uv, k, c.z - along * info.y);
-	return clamp(seen + 1.0 - within, 0.0, 1.0);
+	return textureSampleCompareLevel(skyWhole, skyCompare, uv, k, c.z - skyU.wholeInfo.y * 0.5);
 }
 // As skySeesIn with one tap, not four: Ambient lighting's Grid past the cells.
 fn skySeesOne(k: i32, p: vec3f, info: vec4f) -> f32 {
@@ -1531,13 +1530,7 @@ fn skySeesOne(k: i32, p: vec3f, info: vec4f) -> f32 {
 	let layer = select(k, k + i32(skyU.nearSet.x), k >= ${SKY_NEAR_LAYER});
 	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
 	if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || c.z > 1.0) { return 1.0; }
-	let seen = textureSampleCompareLevel(skyMaps, skyCompare, uv, layer, c.z - info.y * 0.5);
-	if (k == ${SKY_VIEWS}) { return seen; }
-	let rise = select(0.70711, 1.0, k == 0 || k == ${SKY_NEAR_LAYER});
-	let along = (u.camPos.y + ${SKY_REACH}.0 - p.y) / rise;
-	if (along <= 0.0) { return 1.0; }
-	let within = textureSampleCompareLevel(skyMaps, skyCompare, uv, layer, c.z - along * info.y);
-	return clamp(seen + 1.0 - within, 0.0, 1.0);
+	return textureSampleCompareLevel(skyMaps, skyCompare, uv, layer, c.z - info.y * 0.5);
 }
 // The place's lights: five vec4s each, see sceneLights; and which reach a
 // cell of the world, by its hash, see lightGrid.
@@ -1554,7 +1547,11 @@ fn lightCell(p: vec3f) -> u32 {
 // its strength out to 0.7 of its Range and is gone at it, a SpotLight's or
 // SurfaceLight's cone eases from its middle to nothing at half its Angle, a
 // SurfaceLight shines from the nearest point of its face, and Brightness 1
-// adds 1.25, Brightness b, b to the 1.25 (sceneLights). Measured over a light
+// adds 1.25, Brightness b, b to the 1.25 (sceneLights). A SurfaceLight's cone
+// fitted again to boards round a face at Angles 15 to 180 (7 Dec 2026): the
+// ease, from the nearest point, is Studio's within a few hundredths
+// (cos squared of a quarter turn times the angle's share of half the Angle),
+// and the face's area is lit whole, as here. Measured over a light
 // and a dark floor at once, through this display curve, to 4.3 levels rms.
 // Each light's highlight too, as a gloss of the material's: on SmoothPlastic
 // Studio's is 0.55 of the light where it mirrors to the eye, four times the
@@ -1572,6 +1569,7 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		let d = lightData[k + 2u];
 		// Only the kinds switched on are here: see lightsOfKinds.
 		var at = a.xyz;
+		var spread = 0.0;
 		if (col.w > 1.5) {
 			// Only in front of its face: a point on the face itself, as the part
 			// the light is on, found the light's direction in rounding error.
@@ -1580,7 +1578,9 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 			// studs below, was worked out at every pixel its hash held it).
 			let h = dot(p - a.xyz, d.xyz);
 			if (h < 0.05 || h >= a.w) { continue; }
-			let u = lightData[k + 3u].xyz;
+			let su = lightData[k + 3u];
+			let u = su.xyz;
+			spread = su.w;
 			let v = lightData[k + 4u].xyz;
 			let off = p - a.xyz;
 			at = a.xyz + u * clamp(dot(off, u) / max(dot(u, u), 1e-6), -1.0, 1.0) + v * clamp(dot(off, v) / max(dot(v, v), 1e-6), -1.0, 1.0);
@@ -1589,9 +1589,11 @@ fn partLights(p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		let dist = length(to);
 		if (dist >= a.w) { continue; }
 		let l = to / max(dist, 1e-4);
-		// Soft (gridU.info.y): flat, a face lit whichever way it turns.
+		// Soft (gridU.info.y): flat, a face lit whichever way it turns. Else
+		// the cosine, and a SurfaceLight's spread (SURFACE_SPREAD) over the
+		// distance: a face at right angles to a wide one is lit as Studio's.
 		var k2 = select(
-			max(dot(n, l), 0.0) * (1.0 - smoothstep(0.7, 1.0, dist / a.w)),
+			clamp(dot(n, l) + spread / max(dist, 1e-4), 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.0, dist / a.w)),
 			softFall(dist / a.w),
 			softLight(),
 		);
@@ -1700,16 +1702,20 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> GridLit {
 		b = textureSampleLevel(gridB, gridSampler, at, 0.0);
 		fade = clamp((since - b.w) * ${(1 / GRID_FADE).toFixed(1)}, 0.0, 1.0);
 	}
-	if (a.a <= 1e-5) { return GridLit(vec3f(0.0), vec3f(0.0), fade); }
+	// Its luminance, the source's weight (alpha holds the spread's share).
+	let lum = dot(a.rgb, vec3f(0.2126, 0.7152, 0.0722));
+	if (lum <= 1e-5) { return GridLit(vec3f(0.0), vec3f(0.0), fade); }
 	// Soft: flat, as Studio's, and no highlight; where it comes from is not read.
 	if (softLight()) { return GridLit(a.rgb * 1.25, vec3f(0.0), fade); }
 	if (since < 0.0) { b = textureSampleLevel(gridB, gridSampler, at, 0.0); }
 	// The weighted source, each cell's from its own middle: near enough from
 	// p's. Its way from p is the offset alone (p + o - p), not worked out
 	// through the source; the same length floor as before (0.001).
-	let to = b.xyz * (g.w / a.a);
+	let to = b.xyz * (g.w / lum);
 	let l = to * inverseSqrt(max(dot(to, to), 1e-6));
-	let lit = a.rgb * max(dot(n, l), 0.0);
+	// The cosine, and the SurfaceLights' spread onto faces turned from them,
+	// their share weighed by their light: see partLights.
+	let lit = a.rgb * clamp(dot(n, l) + a.a / lum, 0.0, 1.0);
 	// The highlight only where Light highlights is on: in a pipeline built
 	// for the switches, its pow is then left out.
 	var shine = 0.0;
@@ -3523,6 +3529,8 @@ export class WebGpuView implements ViewRenderer {
 	private skyBackDepth?: GPURenderPipeline;
 	/** The sky maps' own depth pipeline, in their format; the cascades keep skyDepth. */
 	private skyMapDepth!: GPURenderPipeline;
+	/** As skyMapDepth, leaving out what is above the reach in its buffer: see mapSolidsBelow. */
+	private skyReachDepth!: GPURenderPipeline;
 	/** Whether it was. */
 	private halfOn = false;
 
@@ -7417,6 +7425,50 @@ fn at(c: vec2i) -> u32 {
 		}
 	}
 
+	/**
+	 * The solid parts a sky map sees under `reach` (skyReachAt), drawn as
+	 * mapSolids draws them, into a pass whose group holds the map's view and
+	 * the reach. A chunk wholly above it is not drawn; one wholly under it with
+	 * skyMapDepth; only one across it with skyReachDepth, whose fragments past
+	 * the reach are thrown away, which leaves early depth tests off for it.
+	 */
+	private mapSolidsBelow(pass: GPURenderPassEncoder, viewProj: Float32Array, reach: number): void {
+		const planes = sidePlanes(viewProj);
+		for (const crossing of [false, true]) {
+			pass.setPipeline(crossing ? this.skyReachDepth : this.skyMapDepth);
+			for (const draw of this.draws) {
+				// No chunks to tell by: the whole draw as crossing.
+				if (!draw.chunks && !crossing) continue;
+				const runs = draw.chunks
+					? visibleRuns(
+							draw.chunks,
+							(c) =>
+								(crossing ? c.max[1] > reach : c.max[1] <= reach) &&
+								c.min[1] <= reach &&
+								boxInView(planes, c.min, c.max),
+						)
+					: null;
+				if (runs && runs.length === 0) continue;
+				pass.setVertexBuffer(0, draw.vertices);
+				pass.setVertexBuffer(1, draw.instances);
+				pass.setIndexBuffer(draw.indices, draw.format);
+				if (!runs) {
+					pass.drawIndexed(draw.indexCount, draw.count);
+					continue;
+				}
+				for (let i = 0; i < runs.length; i += 2)
+					pass.drawIndexed(draw.indexCount, runs[i + 1], 0, 0, runs[i]);
+			}
+		}
+	}
+
+	/** A sky map's view and its reach into its group's buffer: see mapSolidsBelow. */
+	private writeMapView(buffer: GPUBuffer, view: Float32Array, reach: number): void {
+		const q = this.device.queue;
+		q.writeBuffer(buffer, 0, view);
+		q.writeBuffer(buffer, 64, new Float32Array([reach, 0, 0, 0]));
+	}
+
 	draw(camera: Camera, still = false): void {
 		const started = performance.now();
 		this.stampThis =
@@ -7499,6 +7551,24 @@ fn at(c: vec2i) -> u32 {
 			camera.at,
 		);
 		const nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
+		// The reach the sky's maps leave parts out above (skyReachAt) follows the
+		// eye up and down: each set drawn again once it has gone past its slack
+		// (SKY_REACH_SLACK), a share a frame as when the camera moves on.
+		const eyeY = camera.eye[1];
+		const eyeStill =
+			!!this.motionEye && camera.eye.every((v, a) => v === (this.motionEye as number[])[a]);
+		const slack = (moving: number) => (eyeStill ? SKY_REACH_SLACK.rest : moving);
+		if (
+			!this.render.freezeShadows &&
+			this.nearCentre &&
+			!this.nearFill &&
+			skyReachMoved(this.nearReach, eyeY, slack(SKY_REACH_SLACK.near))
+		)
+			this.nearAgain = true;
+		const farReachMoved =
+			!this.farFill &&
+			!!this.placeBox &&
+			skyReachMoved(this.farReach, eyeY, slack(SKY_REACH_SLACK.far));
 		// The place or the sun changed, or nothing drawn yet: every map at once.
 		// The camera moved on alone: the near maps a share a frame (nearFillStep).
 		const mapsDue = this.skyDirty || this.sunDirty || !this.nearCentre;
@@ -7533,7 +7603,7 @@ fn at(c: vec2i) -> u32 {
 		const farNow = this.farFill ? this.farFill.centre : this.farCentre;
 		const farMoved = !sameCentre(farWant, farNow);
 		const farKind = !mapsDue && !frozen && farMoved && (farWant === null) !== (farNow === null);
-		const farDue = !mapsDue && !frozen && !farKind && (farMoved || !!this.farFill);
+		const farDue = !mapsDue && !frozen && !farKind && (farMoved || !!this.farFill || farReachMoved);
 		// The far maps in use do not reach the lighting cells' box (the camera
 		// jumped): they are drawn first, as the near maps' cells are found from
 		// them at their edges, and at Levels 1 to 12 everywhere.
@@ -7578,7 +7648,7 @@ fn at(c: vec2i) -> u32 {
 			nearStep = nearDue && !budget.overdue("far") && budget.take("near", cost, heavy);
 		} else nearStep = !farFirst && this.nearCadence.take(nearDue, moving);
 		if (nearDue && !nearStep) this.onRedraw?.();
-		if (nearStep) encoder = this.nearFillStep(encoder, centre);
+		if (nearStep) encoder = this.nearFillStep(encoder, centre, eyeY);
 		if (mapsDue && !spread) this.nearFill = null;
 		if (mapsDue || farKind)
 			encoder = this.drawSkyMaps(
@@ -7590,6 +7660,7 @@ fn at(c: vec2i) -> u32 {
 				},
 				centre,
 				farWant,
+				eyeY,
 			);
 		// The lighting cells were found from the far maps as they were.
 		if (farKind && !!this.nearCentre) {
@@ -7604,7 +7675,10 @@ fn at(c: vec2i) -> u32 {
 			? farDue && !nearStep && budget.take("far", MOTION_COST.skyMap, true)
 			: this.farCadence.take(farDue && !nearStep, moving);
 		if (farDue && !farStep) this.onRedraw?.();
-		if (farStep) encoder = this.farFillStep(encoder, farWant);
+		if (farStep) encoder = this.farFillStep(encoder, farWant, eyeY);
+		// A large place's whole maps past the far box, a map a frame once the
+		// eye has gone past their slack: drawn whole only as the parts change.
+		if (!frozen && !mapsDue) encoder = this.wholeReachStep(encoder, eyeY);
 		// The coarse cells are found from the far maps: after them.
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
@@ -11884,6 +11958,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		maps: boolean;
 		/** Map `step` is drawn and half opened: the near half is the next step's. */
 		half: boolean;
+		/** The reach its maps are drawn with: see skyReachAt. */
+		reach: number;
 	} | null = null;
 	/** The near maps are to be drawn again, a share a frame: the parts moved (see `spread`). */
 	private nearAgain = false;
@@ -12031,6 +12107,32 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "less" },
 		});
+		// The sky's maps' parts that cross the reach: what is above it left out
+		// (see skyReachAt). Those wholly under it are drawn with skyMapDepth, so
+		// early depth tests stay on for most of a map (mapSolidsBelow).
+		const reachModule = d.createShaderModule({
+			code: `struct D { viewProj: mat4x4f, reach: vec4f };
+@group(0) @binding(0) var<uniform> d: D;
+struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: vec3f, @location(4) c2: vec3f, @location(5) p: vec3f, @location(8) look: u32 };
+struct RO { @builtin(position) pos: vec4f, @location(0) above: f32 };
+@vertex fn vsReach(v: VIn) -> RO {
+	var o: RO;
+	o.above = 0.0;
+	if ((v.look & 0x80000000u) != 0u) { o.pos = vec4f(0.0, 0.0, 2.0, 1.0); return o; }
+	let w = mat3x3f(v.c0, v.c1, v.c2) * v.pos + v.p;
+	o.pos = d.viewProj * vec4f(w, 1.0);
+	o.above = w.y - d.reach.x;
+	return o;
+}
+@fragment fn fsReach(i: RO) { if (i.above > 0.0) { discard; } }`,
+		});
+		this.pipeline((p) => (this.skyReachDepth = p), {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module: reachModule, entryPoint: "vsReach", buffers },
+			fragment: { module: reachModule, entryPoint: "fsReach", targets: [] },
+			primitive: { topology: "triangle-list", cullMode: "none" },
+			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "less" },
+		});
 		this.makeSunMaps();
 		this.cascadeUniform = d.createBuffer({
 			size: (CASCADE_BLOCK + SUMMARY_FLOATS) * 4,
@@ -12043,15 +12145,16 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 				group: d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer } }] }),
 			};
 		});
+		// A view, then the reach its parts are kept under (skyReachAt): see mapSolidsBelow.
 		this.skyViewGroups = Array.from({ length: SKY_LAYERS }, () => {
-			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			const buffer = d.createBuffer({ size: 80, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 			return {
 				buffer,
 				group: d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer } }] }),
 			};
 		});
 		this.wholeGroups = Array.from({ length: SKY_VIEWS }, () => {
-			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			const buffer = d.createBuffer({ size: 80, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 			return {
 				buffer,
 				group: d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer } }] }),
@@ -13063,6 +13166,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	private drawWholeMaps(
 		encoder: GPUCommandEncoder,
 		box: { min: number[]; max: number[] },
+		eyeY: number,
 	): GPUCommandEncoder {
 		const d = this.device;
 		if (this.skyWhole.width !== SKY_WHOLE_MAP) {
@@ -13077,34 +13181,77 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		}
 		const block = wholeSkyBlock(box, true);
 		const q = d.queue;
-		this.wholeGroups.forEach(({ buffer, group }, k) => {
-			const view = block.subarray(k * 16, k * 16 + 16);
-			q.writeBuffer(buffer, 0, view);
-			const pass = encoder.beginRenderPass({
-				timestampWrites: this.stamp("shadows"),
-				colorAttachments: [],
-				depthStencilAttachment: {
-					view: this.skyWhole.createView({
-						dimension: "2d",
-						baseArrayLayer: k,
-						arrayLayerCount: 1,
-					}),
-					depthClearValue: 1,
-					depthLoadOp: "clear",
-					depthStoreOp: "store",
-				},
-			});
-			pass.setPipeline(this.skyMapDepth);
-			pass.setBindGroup(0, group);
-			this.mapSolids(pass, view);
-			pass.end();
-		});
+		const reach = skyReachAt(eyeY);
+		this.wholeBlock = block;
+		this.wholeStep = null;
+		for (let k = 0; k < SKY_VIEWS; k++) this.drawWholeMap(encoder, k, reach);
 		for (const b of [this.skyUniform, this.skyUniformNext])
 			q.writeBuffer(b, SKY_BLOCK * 4 + 96, block);
 		this.wholeDrawn = true;
+		this.wholeReach = reach;
 		return encoder;
 	}
 
+	/** The whole place's map k, its view from wholeBlock, the parts under `reach` (skyReachAt). */
+	private drawWholeMap(encoder: GPUCommandEncoder, k: number, reach: number): void {
+		const block = this.wholeBlock;
+		if (!block) return;
+		const { buffer, group } = this.wholeGroups[k];
+		const view = block.subarray(k * 16, k * 16 + 16);
+		this.writeMapView(buffer, view, reach);
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp("shadows"),
+			colorAttachments: [],
+			depthStencilAttachment: {
+				view: this.skyWhole.createView({
+					dimension: "2d",
+					baseArrayLayer: k,
+					arrayLayerCount: 1,
+				}),
+				depthClearValue: 1,
+				depthLoadOp: "clear",
+				depthStoreOp: "store",
+			},
+		});
+		pass.setBindGroup(0, group);
+		this.mapSolidsBelow(pass, view, reach);
+		pass.end();
+	}
+
+	/**
+	 * Once the eye has gone past the whole maps' slack (SKY_REACH_SLACK), their
+	 * maps drawn again for the reach where it is, a map a frame: all eight in a
+	 * frame are the whole place drawn eight times over.
+	 */
+	private wholeReachStep(encoder: GPUCommandEncoder, eyeY: number): GPUCommandEncoder {
+		if (!this.wholeDrawn || !this.wholeBlock) return encoder;
+		if (this.wholeStep === null) {
+			if (!skyReachMoved(this.wholeReach, eyeY, SKY_REACH_SLACK.whole)) return encoder;
+			this.wholeStep = { k: 0, reach: skyReachAt(eyeY) };
+		}
+		const step = this.wholeStep;
+		this.drawWholeMap(encoder, step.k, step.reach);
+		step.k++;
+		this.onRedraw?.();
+		if (step.k >= SKY_VIEWS) {
+			this.wholeStep = null;
+			this.wholeReach = step.reach;
+		}
+		return this.cut(encoder, "skyMaps");
+	}
+
+	/** The whole place's maps' views (wholeSkyBlock) as last drawn: see drawWholeMap. */
+	private wholeBlock: Float32Array | null = null;
+	/** The whole maps being drawn again for the reach, a map a frame: see wholeReachStep. */
+	private wholeStep: { k: number; reach: number } | null = null;
+	/**
+	 * The reach (skyReachAt) each set of sky maps read was drawn with: the
+	 * near maps, the far maps and the whole place's past the far box. Null,
+	 * not drawn yet.
+	 */
+	private nearReach: number | null = null;
+	private farReach: number | null = null;
+	private wholeReach: number | null = null;
 	/** The place's box, kept until its parts move. */
 	private placeBox: { min: number[]; max: number[] } | null | undefined;
 	/** Where the far sky maps' box is centred; null, they hold the whole place. */
@@ -13116,7 +13263,13 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * place, each read from then on with its own view. No second set: a point
 	 * both boxes hold is looked up the same in a map drawn round either.
 	 */
-	private farFill: { centre: number[] | null; block: Float32Array; step: number } | null = null;
+	private farFill: {
+		centre: number[] | null;
+		block: Float32Array;
+		step: number;
+		/** The reach its maps are drawn with: see skyReachAt. */
+		reach: number;
+	} | null = null;
 	/** The coarse cells are to be filled again: the parts or the far maps they are found from moved. */
 	private coarseStale = false;
 	/** The last centre asked about, and its answer: see farCentreFor. */
@@ -13158,7 +13311,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * A frame's share of the far sky maps drawn again round the camera's new
 	 * place: one map, into its own layer, with its view in both sky blocks.
 	 */
-	private farFillStep(encoder: GPUCommandEncoder, centre: number[] | null): GPUCommandEncoder {
+	private farFillStep(
+		encoder: GPUCommandEncoder,
+		centre: number[] | null,
+		eyeY: number,
+	): GPUCommandEncoder {
 		const box = this.placeBox;
 		if (!box) return encoder;
 		const q = this.device.queue;
@@ -13167,13 +13324,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				centre,
 				block: skyBlock(box, this.lighting?.sun ?? [0, 1, 0], true, centre),
 				step: 0,
+				reach: skyReachAt(eyeY),
 			};
 		}
 		const fill = this.farFill;
 		const k = fill.step;
 		const view = fill.block.subarray(k * 16, k * 16 + 16);
 		const { buffer, group } = this.skyViewGroups[k];
-		q.writeBuffer(buffer, 0, view);
+		this.writeMapView(buffer, view, fill.reach);
 		for (const b of [this.skyUniform, this.skyUniformNext]) q.writeBuffer(b, k * 64, view);
 		this.farViews.set(view, k * 16);
 		const pass = encoder.beginRenderPass({
@@ -13186,15 +13344,15 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				depthStoreOp: "store",
 			},
 		});
-		pass.setPipeline(this.skyMapDepth);
 		pass.setBindGroup(0, group);
-		this.mapSolids(pass, view);
+		this.mapSolidsBelow(pass, view, fill.reach);
 		pass.end();
 		fill.step++;
 		this.onRedraw?.();
 		if (fill.step < SKY_VIEWS) return this.cut(encoder, "skyMaps");
 		// All drawn: the box they hold told to the shaders, and the coarse cells found again.
 		this.farCentre = fill.centre;
+		this.farReach = fill.reach;
 		this.farFill = null;
 		this.writeFarExtras();
 		this.coarseStale = true;
@@ -13207,7 +13365,11 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * centre, into the set not read: two maps a frame with their thin parts,
 	 * then the cells' own shares, then their averages, and all read at once.
 	 */
-	private nearFillStep(encoder: GPUCommandEncoder, centre: number[]): GPUCommandEncoder {
+	private nearFillStep(
+		encoder: GPUCommandEncoder,
+		centre: number[],
+		eyeY: number,
+	): GPUCommandEncoder {
 		if (this.render.freezeShadows) return encoder;
 		const box = this.scene ? sceneBox(this.scene) : null;
 		if (!box) return encoder;
@@ -13238,6 +13400,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				again: false,
 				maps,
 				half: false,
+				reach: skyReachAt(eyeY),
 			};
 			this.nearBegun++;
 			if (this.easeHold.near === 1) this.easeHold.near = 2;
@@ -13259,7 +13422,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			}
 			const k = SKY_NEAR_LAYER + j;
 			const { buffer, group } = this.skyViewGroups[k];
-			q.writeBuffer(buffer, 0, fill.block.subarray(k * 16, k * 16 + 16));
+			this.writeMapView(buffer, fill.block.subarray(k * 16, k * 16 + 16), fill.reach);
 			const pass = at.beginRenderPass({
 				timestampWrites: this.stamp(null),
 				colorAttachments: [],
@@ -13274,9 +13437,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 					depthStoreOp: "store",
 				},
 			});
-			pass.setPipeline(this.skyMapDepth);
 			pass.setBindGroup(0, group);
-			this.mapSolids(pass, fill.block.subarray(k * 16, k * 16 + 16));
+			this.mapSolidsBelow(pass, fill.block.subarray(k * 16, k * 16 + 16), fill.reach);
 			pass.end();
 			at = this.cut(at, "skyMaps");
 			// The opening split over two steps, the far half with the map: a
@@ -13324,6 +13486,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.cellsCorner = nowAt;
 		this.redrawn.skyCells++;
 		this.nearCentre = fill.centre;
+		this.nearReach = fill.reach;
 		this.nearFill = null;
 		// The parts moved while it drew: again, from the start.
 		if (fill.again) this.nearAgain = true;
@@ -13348,7 +13511,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		encoder: GPUCommandEncoder,
 		which: { far: boolean; sun: boolean; near: boolean },
 		centre: number[],
-		farWant: number[] | null = null,
+		farWant: number[] | null,
+		eyeY: number,
 	): GPUCommandEncoder {
 		// Shadows frozen from the Rendering panel: the maps drawn last are sampled as they are.
 		if (this.render.freezeShadows) return encoder;
@@ -13358,8 +13522,9 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const q = this.device.queue;
 		const box = this.scene ? sceneBox(this.scene) : null;
 		this.placeBox = box;
+		const reach = skyReachAt(eyeY);
 		if (partsChanged) this.wholeDrawn = false;
-		if (box && !this.wholeDrawn && skyBoxed(box)) encoder = this.drawWholeMaps(encoder, box);
+		if (box && !this.wholeDrawn && skyBoxed(box)) encoder = this.drawWholeMaps(encoder, box, eyeY);
 		if (which.far) {
 			this.farCentre = farWant;
 			this.farFill = null;
@@ -13389,7 +13554,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.skyViewGroups.forEach(({ buffer, group }, k) => {
 			const drawn = k < SKY_VIEWS ? which.far : k === SKY_VIEWS ? which.sun : nearMaps;
 			if (!drawn) return;
-			q.writeBuffer(buffer, 0, block.subarray(k * 16, k * 16 + 16));
+			this.writeMapView(buffer, block.subarray(k * 16, k * 16 + 16), reach);
 			const pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("shadows"),
 				colorAttachments: [],
@@ -13404,13 +13569,22 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 					depthStoreOp: "store",
 				},
 			});
-			pass.setPipeline(this.skyMapDepth);
 			pass.setBindGroup(0, group);
-			this.mapSolids(pass, block.subarray(k * 16, k * 16 + 16));
+			// The sun's map holds every part; the sky's, those under the reach.
+			if (k === SKY_VIEWS) {
+				pass.setPipeline(this.skyMapDepth);
+				this.mapSolids(pass, block.subarray(k * 16, k * 16 + 16));
+			} else this.mapSolidsBelow(pass, block.subarray(k * 16, k * 16 + 16), reach);
 			pass.end();
 		});
-		if (which.near) this.redrawn.nearMaps++;
-		if (which.far) this.redrawn.farMaps++;
+		if (which.near) {
+			this.redrawn.nearMaps++;
+			this.nearReach = reach;
+		}
+		if (which.far) {
+			this.redrawn.farMaps++;
+			this.farReach = reach;
+		}
 		// While profiling, each part a stage of its own: the maps, the thin
 		// parts taken out of the near ones, and the cells found from them.
 		let at = this.cut(encoder, "skyMaps");

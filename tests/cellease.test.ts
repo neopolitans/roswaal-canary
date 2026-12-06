@@ -104,22 +104,24 @@ describe("the lighting cells' ease after a refill", () => {
 describe("the place's shader", () => {
 	/**
 	 * Every lit pipeline, the cells' fills and the cube's faces compile this
-	 * text: it is canary.276's, byte for byte (b3e2b83f, its length and
-	 * SHA-256, f32 and f16), so the ease adds nothing to a pixel's work. A
-	 * change meant for the place's shader updates these.
+	 * text, byte for byte (its length and SHA-256, f32 and f16), so the ease
+	 * adds nothing to a pixel's work. canary.276's (b3e2b83f) until the sky's
+	 * reach went into its maps, which took a lookup a direction out, and a
+	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026).
+	 * A change meant for the place's shader updates these.
 	 */
-	it("is canary.276's", () => {
+	it("is the text the ease was measured against, as changed since on purpose", () => {
 		const hash = (half: boolean) => {
 			const text = placeShaderText(half);
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			97123,
-			"1c3f7c9ec9fed401c4494ca891e93291f12b00bc84dfd63c2ad730b4c3609b15",
+			96944,
+			"725a75907dd5b7ab516d4bf2709343a327a6fc30d681a5ef53f1b18197f705cc",
 		]);
 		expect(hash(true)).toEqual([
-			97139,
-			"81c8ac777b4cc9b6175bcb7bb9f530bcc25cbc377f07d30174971efccb64194b",
+			96960,
+			"ae06cd40eb88b67ce4180dd836432f72d9091e1d9cb5b0dbff983861d2840dc4",
 		]);
 	});
 });

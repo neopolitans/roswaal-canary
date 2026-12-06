@@ -74,6 +74,8 @@ describe("the Rendering panel's switches", () => {
 			"glowMarkerTest",
 			"sunLookupTest",
 			"skyLookupTest",
+			"reflImagesTest",
+			"runsJoinedTest",
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",

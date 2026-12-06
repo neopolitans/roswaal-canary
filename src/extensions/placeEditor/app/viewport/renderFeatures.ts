@@ -41,6 +41,8 @@ export interface RenderFeatures {
 	sunLookupTest: boolean;
 	farSkyOneTest: boolean;
 	skyLookupTest: boolean;
+	reflImagesTest: boolean;
+	runsJoinedTest: boolean;
 	slowGlowTest: boolean;
 	glowMarkerTest: boolean;
 	dofDepthTest: boolean;
@@ -171,6 +173,24 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"A measurement, for an A/B: the sky's maps and cells are made and the shaders are the same, but no pixel looks its share of the sky up, so every surface sees the whole sky. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			f(
+				"reflImagesTest",
+				"Reflections' images by texture (test)",
+				0,
+				"On trial: reflections draw Decals and Textures by texture, in far fewer draws. Images stacked on one face may swap order in reflections. Off at every level. WebGPU.",
+				"sceneReflections",
+				false,
+				true,
+			),
+			f(
+				"runsJoinedTest",
+				"Culled parts' draws joined (test)",
+				0,
+				"On trial: runs of parts in view are drawn as one across a few parts out of view, as WebGL2 draws them. The same picture in fewer draws, with more parts sent to the GPU. Off at every level. WebGPU.",
+				"frustumCulling",
 				false,
 				true,
 			),

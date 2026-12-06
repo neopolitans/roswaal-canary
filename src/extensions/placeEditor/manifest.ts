@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.123.0",
+	version: "0.123.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.123.1",
+			roswaal: "1.1.0-canary.276",
+			date: "2026-12-07",
+			text: "The per-pixel cell blend (0.123.0) taken out: its loop round the cell lookup cost the A12X 58-60 Hz to 53-55 at rest. To be rebuilt as a blend inside the cells.",
+		},
 		{
 			version: "0.123.0",
 			roswaal: "1.1.0-canary.275",

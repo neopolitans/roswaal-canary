@@ -41,8 +41,8 @@ import {
 	SKY_COARSE_SLICES,
 	SKY_COARSE_SNAP,
 	SKY_COARSE_SNAP_Y,
+	SKY_LIGHT_REACH_AUTO,
 	SKY_LIGHT_REACH_FADE,
-	SKY_LIGHT_REACH_TOUCH,
 	SOFT_LIGHT_CELL,
 	skyLightReach,
 	TOUCH_LIGHT_CELL,
@@ -325,26 +325,27 @@ describe("Ambient lighting (1.1.0-canary.129)", () => {
 
 describe("Sky light reach", () => {
 	it("is Studio's 512 studs on a touch screen and unlimited (0) elsewhere, unless set", () => {
-		expect(SKY_LIGHT_REACH_TOUCH).toBe(512);
-		expect(skyLightReach(undefined)).toBe(0);
-		expect(skyLightReach("auto")).toBe(0);
-		expect(skyLightReach("auto", true)).toBe(SKY_LIGHT_REACH_TOUCH);
+		expect(SKY_LIGHT_REACH_AUTO).toBe(512);
+		expect(skyLightReach(undefined)).toBe(SKY_LIGHT_REACH_AUTO);
+		expect(skyLightReach("auto")).toBe(SKY_LIGHT_REACH_AUTO);
+		expect(skyLightReach("auto", REALTIME_AMBIENT)).toBe(0);
+		expect(skyLightReach("192")).toBe(192);
 		expect(skyLightReach("128")).toBe(128);
-		expect(skyLightReach("256", true)).toBe(256);
+		expect(skyLightReach("256")).toBe(256);
 		expect(skyLightReach("512")).toBe(512);
-		expect(skyLightReach("unlimited", true)).toBe(0);
+		expect(skyLightReach("unlimited")).toBe(0);
 	});
 
 	it("is unlimited on any screen from Level 24, as Ambient lighting's Realtime, unless set", () => {
-		expect(skyLightReach("auto", true, 23)).toBe(SKY_LIGHT_REACH_TOUCH);
-		expect(skyLightReach("auto", true, REALTIME_AMBIENT)).toBe(0);
-		expect(skyLightReach("128", false, 25)).toBe(128);
+		expect(skyLightReach("auto", 23)).toBe(SKY_LIGHT_REACH_AUTO);
+		expect(skyLightReach("128", 25)).toBe(128);
 	});
 
 	it("offers each choice in Settings, Automatic first", () => {
 		expect(VIEWPORT_SKY_REACHES.map((c) => c.value)).toEqual([
 			"auto",
 			"128",
+			"192",
 			"256",
 			"512",
 			"unlimited",
@@ -383,12 +384,12 @@ describe("the coarse cells (1.1.0-canary.130)", () => {
 	 */
 	it("hold all of Sky light reach on a touch screen, past their blend band", () => {
 		const [across, up] = coarseReach();
-		expect(across).toBeGreaterThanOrEqual(SKY_LIGHT_REACH_TOUCH * SKY_LIGHT_REACH_FADE);
+		expect(across).toBeGreaterThanOrEqual(SKY_LIGHT_REACH_AUTO * SKY_LIGHT_REACH_FADE);
 		// That auditorium's ceiling, 128 to 160 studs over the camera, and its floor 100 under.
 		expect(up).toBeGreaterThanOrEqual(192);
 		// Any eye, any point within reach of it: inside the box, the band away from each side.
 		const span = SKY_COARSE_CELLS.map((n, a) => n * SKY_COARSE_SIZE[a]);
-		const far = SKY_LIGHT_REACH_TOUCH * SKY_LIGHT_REACH_FADE;
+		const far = SKY_LIGHT_REACH_AUTO * SKY_LIGHT_REACH_FADE;
 		let seed = 7;
 		const random = () => {
 			seed = (seed * 16807) % 2147483647;

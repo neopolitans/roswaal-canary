@@ -9,6 +9,14 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.274",
+		date: "2026-12-07",
+		headline: "Sky light reach is 512 studs by default everywhere, with a 192-stud choice.",
+		added: ["Sky light reach has a 192-stud choice."],
+		changed: ["Sky light reach's Automatic is 512 studs on every screen, as far as Studio's, and Unlimited from quality Level 24."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.273",
 		date: "2026-12-07",
 		headline: "Lower resolution while moving sharpens again sooner.",

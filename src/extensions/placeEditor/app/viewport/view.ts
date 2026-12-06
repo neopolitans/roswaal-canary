@@ -700,7 +700,7 @@ export const SKY_LEAK = 1;
  * captures show a tenth, 175 to 500 studs from the camera (2 Dec 2026).
  *
  * 1,472 studs across, 512 high: every point within Sky light reach on a
- * touch screen, its fade band and all (SKY_LIGHT_REACH_TOUCH times
+ * touch screen, its fade band and all (SKY_LIGHT_REACH_AUTO times
  * SKY_LIGHT_REACH_FADE, 640), past half a step and the blend band
  * (SKY_COARSE_BAND), and 216 studs up and down (coarseReach). At 1,024 by 256
  * an A12X in an auditorium (Level 21, reach 512) took the maps, a lookup
@@ -1734,11 +1734,12 @@ export function ambientGrid(
 }
 
 /**
- * Sky light reach's Automatic on a touch screen, in studs: Studio's own
+ * Sky light reach's Automatic, in studs, on every screen: Studio's own
  * reach, about 512 by the author's comparison. Shorter compromised the
- * shading a builder relies on (a hallway seen down its length, 6 Dec 2026).
+ * shading a builder relies on (a hallway seen down its length, 6 Dec 2026);
+ * Unlimited on a desktop drew what Studio does not (the author, 7 Dec 2026).
  */
-export const SKY_LIGHT_REACH_TOUCH = 512;
+export const SKY_LIGHT_REACH_AUTO = 512;
 /** Past the reach, the sky's shade eases to none over this much more: a band, not a ring. */
 export const SKY_LIGHT_REACH_FADE = 1.25;
 
@@ -1748,17 +1749,15 @@ export const SKY_LIGHT_REACH_FADE = 1.25;
  * A12X iPad at Level 21 outdoors those lookups took 11 to 16 ms of the place
  * pass's 25 (Dec 2026), and Studio's screen captures of exteriors look the
  * same without the sky's shade: it shows under roofs and in rooms. Automatic
- * is SKY_LIGHT_REACH_TOUCH on a touch screen, unlimited elsewhere and, as
- * Ambient lighting's Realtime, from Level 24 (REALTIME_AMBIENT) on any.
+ * is SKY_LIGHT_REACH_AUTO on any screen, and unlimited, as Ambient
+ * lighting's Realtime, from Level 24 (REALTIME_AMBIENT), past Studio's.
+ * 192 is the near lighting cells' own reach (SKY_NEAR).
  */
-export function skyLightReach(
-	setting: string | undefined,
-	touch = false,
-	level = STUDIO_TOP,
-): number {
-	if (setting === "128" || setting === "256" || setting === "512") return Number(setting);
+export function skyLightReach(setting: string | undefined, level = STUDIO_TOP): number {
+	if (setting === "128" || setting === "192" || setting === "256" || setting === "512")
+		return Number(setting);
 	if (setting === "unlimited") return 0;
-	return touch && level < REALTIME_AMBIENT ? SKY_LIGHT_REACH_TOUCH : 0;
+	return level < REALTIME_AMBIENT ? SKY_LIGHT_REACH_AUTO : 0;
 }
 
 /**

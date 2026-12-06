@@ -306,7 +306,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Sky light reach",
-						"How far from the camera each surface looks up how much of the sky it sees: **128**, **256** or **512 studs**, or **Unlimited**. Past it, surfaces are lit as under open sky, eased in over a quarter more, so no edge shows. Outdoors it looks the same, as in Studio, where the sky's shade shows under roofs and in rooms; on a tablet it saves most of Ambient lighting's cost. **Automatic**, the default, is 192 studs on a touch screen and Unlimited elsewhere, and Unlimited from quality Level 24. WebGPU and WebGL2.",
+						"How far from the camera each surface looks up how much of the sky it sees: **128**, **192**, **256** or **512 studs**, or **Unlimited**. Past it, surfaces are lit as under open sky, eased in over a quarter more, so no edge shows. Outdoors it looks the same, as in Studio, where the sky's shade shows under roofs and in rooms; on a tablet it saves most of Ambient lighting's cost. **Automatic**, the default, is 512 studs, as far as Studio's, and Unlimited from quality Level 24. WebGPU and WebGL2.",
 					],
 					[
 						"Sky light resolution",

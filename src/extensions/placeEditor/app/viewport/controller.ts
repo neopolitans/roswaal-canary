@@ -238,7 +238,7 @@ export interface ViewportOptions {
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting?: "auto" | "realtime" | "grid";
 	/** How far from the camera the sky's shade is looked up: see view.ts's skyLightReach. */
-	skyReach?: "auto" | "128" | "256" | "512" | "unlimited";
+	skyReach?: "auto" | "128" | "192" | "256" | "512" | "unlimited";
 	/** Scene reflections following the camera, or kept on a grid: see view.ts's reflectionGrid. */
 	reflectionUpdates?: "auto" | "follow" | "32" | "64" | "128";
 	/** Effects' frames with the camera still, every display frame or fewer: see view.ts's stillSkip. */
@@ -968,7 +968,6 @@ export class ViewportController {
 		const facts = view.deviceFacts();
 		const redrawn = view.redraws?.();
 		const stages = view.stageTimes?.() ?? null;
-		const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 		const rate = this.options.frameRate;
 		const dynamic = this.dynamicState();
 		// The tally itself: the card's copy of it is set a moment late, to batch its updates.
@@ -996,7 +995,7 @@ export class ViewportController {
 			moving: this.motion.low,
 			resolution: [this.drawn.width, this.drawn.height],
 			depth: view.leanDepth ? (view.leanDepth() ? "lean" : "full") : (view.depthKind?.() ?? ""),
-			skyReach: skyLightReach(this.options.skyReach, touch, this.state.quality.level),
+			skyReach: skyLightReach(this.options.skyReach, this.state.quality.level),
 			antialias: antialiasInfo(view.antialias).label,
 			stages: stages?.stages ?? null,
 			stagesAge: stages ? now - stages.at : Number.POSITIVE_INFINITY,
@@ -3654,7 +3653,7 @@ export class ViewportController {
 		const level = this.state.quality.level;
 		this.view?.setLightGrid?.(lightGridCell(this.options.lightGrid, touch, level));
 		this.view?.setAmbientGrid?.(ambientGrid(this.options.ambientLighting, touch, level));
-		this.view?.setSkyReach?.(skyLightReach(this.options.skyReach, touch, level));
+		this.view?.setSkyReach?.(skyLightReach(this.options.skyReach, level));
 		this.view?.setParticleHalf?.(this.options.particleResolution === "half");
 		this.view?.setReflectionGrid?.(reflectionGrid(this.options.reflectionUpdates, touch, level));
 	}

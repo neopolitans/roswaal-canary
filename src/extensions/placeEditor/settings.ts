@@ -174,6 +174,7 @@ export const VIEWPORT_AMBIENT_LIGHTING = [
 export const VIEWPORT_SKY_REACHES = [
 	{ value: "auto", label: "Automatic" },
 	{ value: "128", label: "128 studs" },
+	{ value: "192", label: "192 studs" },
 	{ value: "256", label: "256 studs" },
 	{ value: "512", label: "512 studs" },
 	{ value: "unlimited", label: "Unlimited" },
@@ -265,7 +266,7 @@ export interface PlaceEditorSettings {
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting: "auto" | "realtime" | "grid";
 	/** How far from the camera the sky's shade is looked up: see view.ts's skyLightReach. */
-	skyReach: "auto" | "128" | "256" | "512" | "unlimited";
+	skyReach: "auto" | "128" | "192" | "256" | "512" | "unlimited";
 	/** Neon's glow and BloomEffect: see ViewQuality.glowHalf and glowCoarse. */
 	bloomResolution: "auto" | "full" | "half" | "quarter";
 	/** The sun's shadow maps, texels a side, or the quality level's. */

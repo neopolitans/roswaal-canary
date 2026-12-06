@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.122.1",
+	version: "0.122.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.122.2",
+			roswaal: "1.1.0-canary.274",
+			date: "2026-12-07",
+			text: "Sky light reach's Automatic is SKY_LIGHT_REACH_AUTO (512) on every screen below Level 24, Unlimited from it; skyLightReach no longer takes touch. A 192-stud choice, the near lighting cells' reach.",
+		},
 		{
 			version: "0.122.1",
 			roswaal: "1.1.0-canary.273",

@@ -134,6 +134,8 @@ import {
 	coarseOrigin,
 	coarseRestarts,
 	DEFAULT_RENDER,
+	dofActive,
+	dofBlock,
 	type EffectSteps,
 	FOV,
 	FULL_QUALITY,
@@ -530,6 +532,153 @@ ${
 }
 
 /**
+ * A DepthOfFieldEffect, at half the view's size: the frame made small with
+ * each pixel's blur from its depth (fsDofDown), then blurred by it
+ * (fsDofBlur); the composite lays it over the frame (fsComposite). Its
+ * uniform is dofBlock's. The curve, its size and the slight blurs' sharp
+ * edge with a soft foot were fitted to Studio's screen captures (see
+ * DOF_SIGMA); the order to its glow too: an in-focus Neon keeps its glow
+ * whole over a blurred background.
+ */
+function dofWgsl(multisampled: boolean): string {
+	return `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var placeDepth: ${multisampled ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
+@group(0) @binding(2) var<uniform> dof: array<vec4f, 3>;
+@vertex fn vsWhole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+// A pixel's blur from its depth, a Gaussian's sigma in the view's pixels:
+// far positive, near negative. Reverse depth: 1 at the camera's near plane,
+// 0 at its far one, where the sky is, and the sky is as far as can be.
+fn blurAt(d: f32) -> f32 {
+	let near = dof[1].x;
+	let far = dof[1].y;
+	let z = near * far / max(d * (far - near) + near, 1e-6);
+	let u = select(clamp(1.0 - dof[0].x / z, 0.0, 1.0), 1.0, d <= 0.0);
+	let n = select(0.0, dof[0].y / z - 1.0, dof[0].y > 0.0);
+	let t = clamp((n - 0.15) / 0.55, 0.0, 1.0);
+	return dof[0].z * u * sqrt(u) - dof[0].w * t * t * (3.0 - 2.0 * t);
+}
+// How much of the blurred picture a pixel takes: all of it from DOF_PART up.
+fn partOf(s: f32) -> f32 {
+	let k = abs(s) / dof[2].x;
+	return min(k * k, 1.0);
+}
+// Light from display values: the blur is of light, as Studio's edges fall,
+// their middles leaning to the dark side.
+fn lit(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
+// A pixel's depth: its first sample, where the view keeps several.
+fn depthOf(p: vec2i) -> f32 { return textureLoad(placeDepth, p, 0); }
+
+struct Down { @location(0) colour: vec4f, @location(1) parts: vec4f };
+// Four of the frame's pixels into one: the farthest one's blur, and the
+// colour of those blurred as it is, so a sharp part in front is left out of
+// what is blurred behind it, and no halo of it spreads there. And each of
+// the four's own share of the blur, for the composite, pixel by pixel: a
+// sharp part's edge stays sharp, and the blurred background runs up to it.
+@fragment fn fsDofDown(@builtin(position) at: vec4f) -> Down {
+	let most = vec2i(textureDimensions(src)) - vec2i(1);
+	let q = vec2i(floor(at.xy)) * 2;
+	let p0 = min(q, most);
+	let p1 = min(q + vec2i(1, 0), most);
+	let p2 = min(q + vec2i(0, 1), most);
+	let p3 = min(q + vec2i(1, 1), most);
+	let d = vec4f(depthOf(p0), depthOf(p1), depthOf(p2), depthOf(p3));
+	let s = vec4f(blurAt(d.x), blurAt(d.y), blurAt(d.z), blurAt(d.w));
+	let farthest = min(min(d.x, d.y), min(d.z, d.w));
+	let sf = select(select(select(s.w, s.z, d.z == farthest), s.y, d.y == farthest), s.x, d.x == farthest);
+	let k = vec4f(1.0) - smoothstep(vec4f(0.5), vec4f(1.5), abs(s - vec4f(sf)));
+	let c = lit(textureLoad(src, p0, 0).rgb) * k.x
+		+ lit(textureLoad(src, p1, 0).rgb) * k.y
+		+ lit(textureLoad(src, p2, 0).rgb) * k.z
+		+ lit(textureLoad(src, p3, 0).rgb) * k.w;
+	let parts = vec4f(partOf(s.x), partOf(s.y), partOf(s.z), partOf(s.w));
+	return Down(vec4f(c / max(dot(k, vec4f(1.0)), 1e-4), sf), parts);
+}
+
+// The small frame blurred, each pixel by its own blur, from taps in a disc
+// round it (a sunflower's spiral), each weighed as a Gaussian. Far: a tap
+// counts only where its own blur reaches the pixel, so a sharp part beside
+// a blurred background is left out of it, and one farther than the pixel
+// reaches no further than twice the pixel's blur, so the far does not
+// spread over the near. Near: what is round a part blurred nearer than the
+// focus blurs with it, sharp or not, by its blur less as it is farther off,
+// as Studio's captures show both sides of its edge alike. Alpha: the near
+// blur's share, which the composite takes where it is more than the pixel's own.
+@fragment fn fsDofBlur(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let most = vec2i(textureDimensions(src)) - vec2i(1);
+	let q = vec2i(floor(at.xy));
+	let centre = textureLoad(src, q, 0);
+	// Each tap the texel it falls in, not a mix of the four round it: a mix
+	// of a sharp part and the blurred background behind it would count as
+	// half blurred, and spread the part's colour over the background.
+	// In this target's texels, half the view's pixels.
+	let sp = centre.a * 0.5;
+	let nearOn = dof[2].y > 0.0;
+	// A sharp texel: the composite reads it between its neighbours' pixels
+	// too, so it holds a blurred neighbour's colour where it has one, and no
+	// sharp part in front bleeds into the blurred background round it.
+	if (abs(sp) < 0.25 && !nearOn) {
+		var fill = vec3f(0.0);
+		var filled = 0.0;
+		for (var j = 0; j < 4; j++) {
+			let o = select(vec2i(0, j * 2 - 5), vec2i(j * 2 - 1, 0), j < 2);
+			let t = textureLoad(src, clamp(q + o, vec2i(0), most), 0);
+			let blurred = select(0.0, 1.0, abs(t.a) >= 0.5);
+			fill += t.rgb * blurred;
+			filled += blurred;
+		}
+		return vec4f(select(centre.rgb, fill / max(filled, 1.0), filled > 0.0), 0.0);
+	}
+	// The golden angle's turn.
+	let turn = vec2f(-0.7373688, 0.6754903);
+	// The widest near blur round the pixel, less by how far off it is.
+	var sn = max(-sp, 0.0);
+	if (nearOn) {
+		let search = 2.5 * dof[2].y;
+		let count = clamp(ceil(search * 3.5), 8.0, 28.0);
+		var dir = vec2f(1.0, 0.0);
+		for (var i = 0.0; i < count; i += 1.0) {
+			let r = search * sqrt((i + 0.5) / count);
+			let a = textureLoad(src, clamp(vec2i(floor(at.xy + dir * r)), vec2i(0), most), 0).a * 0.5;
+			dir = vec2f(dir.x * turn.x - dir.y * turn.y, dir.x * turn.y + dir.y * turn.x);
+			sn = max(sn, -a - r / 2.5);
+		}
+	}
+	let byNear = sn > max(sp, 0.0);
+	let wide = max(max(sp, 0.0), sn);
+	// The near blur's share, for the composite (DOF_PART).
+	let w = partOf(2.0 * sn);
+	if (wide < 0.25) { return vec4f(centre.rgb, w); }
+	// No narrower than half a texel: with the texels' own spread, about the
+	// blur the composite takes this for (DOF_PART).
+	let own = max(wide, 0.5);
+	let reach = 2.5 * own;
+	let n = clamp(ceil(reach * 3.5), 8.0, 28.0);
+	let k = -0.5 / (own * own);
+	var sum = centre.rgb;
+	var total = 1.0;
+	var dir = vec2f(1.0, 0.0);
+	for (var i = 0.0; i < n; i += 1.0) {
+		let r = reach * sqrt((i + 0.5) / n);
+		let s = textureLoad(src, clamp(vec2i(floor(at.xy + dir * r)), vec2i(0), most), 0);
+		dir = vec2f(dir.x * turn.x - dir.y * turn.y, dir.x * turn.y + dir.y * turn.x);
+		let ss = s.a * 0.5;
+		var spread = abs(ss);
+		if (ss > sp) { spread = min(spread, 2.0 * abs(sp)); }
+		let reaches = select(clamp(2.5 * spread - r + 0.5, 0.0, 1.0), 1.0, byNear);
+		let g = exp(k * r * r) * reaches;
+		sum += s.rgb * g;
+		total += g;
+	}
+	return vec4f(sum / total, w);
+}
+`;
+}
+
+/**
  * The glow round what gives light of its own: blurred one way and then the
  * other at half the view's size, then added over the finished frame.
  */
@@ -546,6 +695,11 @@ const POST = /* wgsl */ `
 @group(0) @binding(4) var<uniform> grade: array<vec4f, 3>;
 // The glow's wide blur; tex holds its narrow one: see GLOW_NARROW and GLOW_WIDE.
 @group(0) @binding(5) var wide: texture_2d<f32>;
+// A DepthOfFieldEffect's blurred frame and each pixel's share of it (see
+// dofWgsl), and whether it is laid (x).
+@group(1) @binding(0) var dofBlurred: texture_2d<f32>;
+@group(1) @binding(1) var<uniform> dofOn: vec4f;
+@group(1) @binding(2) var dofParts: texture_2d<f32>;
 struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 @vertex fn vsFull(@builtin(vertex_index) i: u32) -> Out {
 	let xy = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
@@ -668,7 +822,17 @@ const GLOW_EDGE = vec3f(${GLOW_AREA_EDGE.map((v) => v.toFixed(1)).join(", ")});
 	// captures show the glow of the Neon left showing laid over the image round it.
 	// As the moving frames lay it (glowOver), so stopping changes nothing.
 	var c = f;
-	if (glowHere(i.clip.xy)) { c = f + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - f); }
+	// The depth of field before the glow: in Studio's captures an in-focus
+	// Neon keeps its glow whole over a blurred background.
+	if (dofOn.x > 0.5) {
+		let b = textureSampleLevel(dofBlurred, samp, i.uv, 0.0);
+		let px = vec2i(i.clip.xy);
+		let parts = textureLoad(dofParts, px / 2, 0);
+		let odd = (px % 2) == vec2i(1);
+		let mine = select(select(parts.x, parts.y, odd.x), select(parts.z, parts.w, odd.x), odd.y);
+		c = mix(f, pow(max(b.rgb, vec3f(0.0)), vec3f(1.0 / 2.2)), clamp(max(mine, b.a), 0.0, 1.0));
+	}
+	if (glowHere(i.clip.xy)) { c = c + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - c); }
 	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
 	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 1.0), vec3f(0.0, 0.3, 1.0), p.z > 0.0), 1.0); }
 	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 1.0); }
@@ -3571,6 +3735,34 @@ export class WebGpuView implements ViewRenderer {
 	private frameBlurGroups: GPUBindGroup[] = [];
 	private blurFrame!: GPURenderPipeline;
 	private gradeBuffer!: GPUBuffer;
+	/** A DepthOfFieldEffect's two passes (see dofWgsl): none drawn till both are built. */
+	private dofDown: GPURenderPipeline | null = null;
+	private dofBlur: GPURenderPipeline | null = null;
+	private dofDownLayout!: GPUBindGroupLayout;
+	private dofBlurLayout!: GPUBindGroupLayout;
+	private dofCompositeLayout!: GPUBindGroupLayout;
+	private dofParams!: GPUBuffer;
+	/** The composite's second group while no depth of field is laid: a texel, and off. */
+	private dofOff!: GPUBindGroup;
+	/** The composite's switch for the depth of field, on. */
+	private dofOnParams!: GPUBuffer;
+	/**
+	 * The depth of field's targets, half the frame's size, made the first time
+	 * a place has one: the small frame, each pixel's share of the blur, and
+	 * the blurred frame; and the groups that read them. One set for each of
+	 * the last two frames drawn into, as resize keeps two sizes (see `aside`),
+	 * the latest last: going down and up again makes none again.
+	 */
+	private dofKept: {
+		frame: GPUTexture;
+		depth: GPUTexture;
+		textures: GPUTexture[];
+		down: GPUBindGroup;
+		blur: GPUBindGroup;
+		composite: GPUBindGroup;
+	}[] = [];
+	/** The composite's second group for this frame: see blurByDepth. */
+	private dofGroup: GPUBindGroup | null = null;
 	private postOn = true;
 
 	setPostEffects(on: boolean): void {
@@ -5300,8 +5492,18 @@ export class WebGpuView implements ViewRenderer {
 			fragment: { module: post, entryPoint: "fsBlur", targets: [halfTarget] },
 			primitive: { topology: "triangle-list" },
 		});
+		// The depth of field's blurred frame and its switch, the composite's second group.
+		this.dofCompositeLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: STAGE.FRAGMENT, texture: {} },
+				{ binding: 1, visibility: STAGE.FRAGMENT, buffer: {} },
+				{ binding: 2, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
+			],
+		});
 		this.pipeline((p) => (this.composite = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [this.compositeLayout] }),
+			layout: d.createPipelineLayout({
+				bindGroupLayouts: [this.compositeLayout, this.dofCompositeLayout],
+			}),
 			vertex: { module: post, entryPoint: "vsFull" },
 			fragment: { module: post, entryPoint: "fsComposite", targets: [{ format: this.format }] },
 			primitive: { topology: "triangle-list" },
@@ -5346,6 +5548,7 @@ export class WebGpuView implements ViewRenderer {
 			fragment: { module: post, entryPoint: "fsBlur", targets: [{ format: this.format }] },
 			primitive: { topology: "triangle-list" },
 		});
+		this.makeDofPipelines(halfTarget);
 		this.uniform = d.createBuffer({
 			size: UNIFORM_MATERIALS + MATERIALS.length * 48,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
@@ -6220,6 +6423,7 @@ fn at(c: vec2i) -> u32 {
 		if (this.bind) this.rebind();
 		this.makeAaTargets();
 		this.makeUpTargets();
+		this.dropDof(this.frame);
 		for (const t of [
 			this.msaa,
 			this.depth,
@@ -6419,6 +6623,7 @@ fn at(c: vec2i) -> u32 {
 
 	/** A kept size's targets given back. */
 	private destroySized(s: ReturnType<WebGpuView["sizedNow"]>): void {
+		this.dropDof(s.frame);
 		for (const t of [
 			...s.lamp,
 			s.aa.colour,
@@ -6768,6 +6973,176 @@ fn at(c: vec2i) -> u32 {
 			step.draw(3);
 			step.end();
 		}
+	}
+
+	/**
+	 * The depth of field's pipelines, built as the glow's depth copy is: one
+	 * that does not build leaves the depth of field out, said among the GPU's
+	 * errors, rather than voiding every frame.
+	 */
+	private makeDofPipelines(half: GPUColorTargetState): void {
+		const d = this.device;
+		const multi = this.samples > 1;
+		const frag = STAGE.FRAGMENT;
+		this.dofDownLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: frag, texture: { sampleType: "unfilterable-float" } },
+				{ binding: 1, visibility: frag, texture: { sampleType: "depth", multisampled: multi } },
+				{ binding: 2, visibility: frag, buffer: {} },
+			],
+		});
+		this.dofBlurLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: frag, texture: {} },
+				{ binding: 2, visibility: frag, buffer: {} },
+			],
+		});
+		this.dofParams = d.createBuffer({ size: 48, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+		const off = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+		this.dofOnParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+		d.queue.writeBuffer(this.dofOnParams, 0, new Float32Array([1, 0, 0, 0]));
+		const texel = d.createTexture({
+			size: [1, 1],
+			format: "rgba16float",
+			usage: TEXTURE.TEXTURE_BINDING,
+		});
+		const share = d.createTexture({
+			size: [1, 1],
+			format: "rgba8unorm",
+			usage: TEXTURE.TEXTURE_BINDING,
+		});
+		this.dofOff = d.createBindGroup({
+			layout: this.dofCompositeLayout,
+			entries: [
+				{ binding: 0, resource: viewOf(texel) },
+				{ binding: 1, resource: { buffer: off } },
+				{ binding: 2, resource: viewOf(share) },
+			],
+		});
+		const module = d.createShaderModule({ code: dofWgsl(multi) });
+		const build = (
+			layout: GPUBindGroupLayout,
+			entryPoint: string,
+			targets: GPUColorTargetState[],
+			done: (p: GPURenderPipeline) => void,
+		) =>
+			this.compiling.push(
+				d
+					.createRenderPipelineAsync({
+						layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+						vertex: { module, entryPoint: "vsWhole" },
+						fragment: { module, entryPoint, targets },
+						primitive: { topology: "triangle-list" },
+					})
+					.then(done, (err) =>
+						this.noteGpuError(`The depth of field's ${entryPoint} did not build: ${String(err)}`),
+					),
+			);
+		build(this.dofDownLayout, "fsDofDown", [half, { format: "rgba8unorm" }], (p) => {
+			this.dofDown = p;
+		});
+		build(this.dofBlurLayout, "fsDofBlur", [half], (p) => {
+			this.dofBlur = p;
+		});
+	}
+
+	/** The depth of field's targets made for `frame`, given back with it. */
+	private dropDof(frame: GPUTexture | undefined): void {
+		if (!frame) return;
+		this.dofKept = this.dofKept.filter((k) => {
+			if (k.frame !== frame) return true;
+			for (const t of k.textures) t.destroy();
+			return false;
+		});
+	}
+
+	/** The depth of field's targets for the frame and depth as they are now: see dofKept. */
+	private dofTargetsNow(): WebGpuView["dofKept"][number] | null {
+		const frame = this.frame;
+		const depth = this.depth;
+		if (!frame || !depth) return null;
+		const kept = this.dofKept;
+		const at = kept.findIndex((k) => k.frame === frame && k.depth === depth);
+		if (at >= 0) {
+			const [found] = kept.splice(at, 1);
+			kept.push(found);
+			return found;
+		}
+		while (kept.length >= 2) for (const t of kept.shift()?.textures ?? []) t.destroy();
+		const d = this.device;
+		const size = [Math.ceil(frame.width / 2), Math.ceil(frame.height / 2)];
+		const usage = TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING;
+		const small = d.createTexture({ size, format: "rgba16float", usage });
+		const parts = d.createTexture({ size, format: "rgba8unorm", usage });
+		const blurred = d.createTexture({ size, format: "rgba16float", usage });
+		const made = {
+			frame,
+			depth,
+			textures: [small, parts, blurred],
+			down: d.createBindGroup({
+				layout: this.dofDownLayout,
+				entries: [
+					{ binding: 0, resource: viewOf(frame) },
+					{ binding: 1, resource: depth.createView() },
+					{ binding: 2, resource: { buffer: this.dofParams } },
+				],
+			}),
+			blur: d.createBindGroup({
+				layout: this.dofBlurLayout,
+				entries: [
+					{ binding: 0, resource: viewOf(small) },
+					{ binding: 2, resource: { buffer: this.dofParams } },
+				],
+			}),
+			composite: d.createBindGroup({
+				layout: this.dofCompositeLayout,
+				entries: [
+					{ binding: 0, resource: viewOf(blurred) },
+					{ binding: 1, resource: { buffer: this.dofOnParams } },
+					{ binding: 2, resource: viewOf(parts) },
+				],
+			}),
+		};
+		kept.push(made);
+		return made;
+	}
+
+	/**
+	 * A DepthOfFieldEffect: the frame made half size with each pixel's blur
+	 * from its depth, then blurred by it, for the composite to lay over the
+	 * frame. False where its pipelines or targets are not there yet.
+	 */
+	private blurByDepth(encoder: GPUCommandEncoder, camera: Camera): boolean {
+		const t = this.dofTargetsNow();
+		if (!t || !this.dofDown || !this.dofBlur) return false;
+		const [small, parts, blurred] = t.textures;
+		this.device.queue.writeBuffer(
+			this.dofParams,
+			0,
+			dofBlock(this.lighting?.post, camera.near, camera.far, this.width, this.height),
+		);
+		const steps: [GPURenderPipeline, GPUBindGroup, GPUTexture[]][] = [
+			[this.dofDown, t.down, [small, parts]],
+			[this.dofBlur, t.blur, [blurred]],
+		];
+		for (const [pipeline, group, into] of steps) {
+			const step = encoder.beginRenderPass({
+				timestampWrites: this.stamp("post"),
+				colorAttachments: into.map((target) => ({
+					view: viewOf(target),
+					loadOp: "clear" as const,
+					storeOp: "store" as const,
+					clearValue: { r: 0, g: 0, b: 0, a: 0 },
+				})),
+			});
+			step.setPipeline(pipeline);
+			step.setBindGroup(0, group);
+			step.draw(3);
+			step.end();
+		}
+		this.redrawn.depthOfField++;
+		this.dofGroup = t.composite;
+		return true;
 	}
 
 	/** A BlurEffect: the frame blurred across into its spare, and back down into itself. */
@@ -7241,6 +7616,9 @@ fn at(c: vec2i) -> u32 {
 			sameRect(span?.reach ?? null, this.glowHeldRect);
 		const glowing = sourced && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
+		// A DepthOfFieldEffect, once its pipelines are built: the place drawn
+		// into the frame, which it reads with the place's depth (see blurByDepth).
+		const dof = dofActive(this.lighting?.post, postOn) && !!this.dofDown && !!this.dofBlur;
 		// The Glow area view draws the place as the final output does, so it
 		// lays the glow the same ways, moving and still, and outlines the
 		// rectangle in whichever does (glowEdge).
@@ -7256,6 +7634,7 @@ fn at(c: vec2i) -> u32 {
 			// Glow laid after the frame (a test switch): the composite's way while moving too.
 			!featureOn(this.render.features, "slowGlowTest") &&
 			!post &&
+			!dof &&
 			!still &&
 			!this.holdGlowAlways &&
 			this.samples === 1 &&
@@ -7264,7 +7643,7 @@ fn at(c: vec2i) -> u32 {
 			!!this.compositeGroup;
 		// The place is drawn into its own texture first when anything is added
 		// to it after: Neon's glow, or a post effect; or a heatmap's colours.
-		const glow = (glowing && !fastMove) || post || heat ? this.compositeGroup : undefined;
+		const glow = (glowing && !fastMove) || post || dof || heat ? this.compositeGroup : undefined;
 		const q = this.device.queue;
 		q.writeBuffer(
 			this.postParams[2],
@@ -7347,6 +7726,7 @@ fn at(c: vec2i) -> u32 {
 		// memory, never written out and read back.
 		const depthAfter =
 			hlOn ||
+			dof ||
 			(!!glow &&
 				(this.particleHalf ||
 					this.handleDraws.length > 0 ||
@@ -7609,6 +7989,9 @@ fn at(c: vec2i) -> u32 {
 					encoder = this.cut(encoder, "glowBlur");
 				}
 			}
+			// The depth of field before a BlurEffect, and a stage of its own.
+			const dofLaid = dof && this.blurByDepth(encoder, camera);
+			if (dofLaid) encoder = this.cut(encoder, "depthOfField");
 			if (post) this.blurTheFrame(encoder);
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
@@ -7628,6 +8011,7 @@ fn at(c: vec2i) -> u32 {
 			});
 			pass.setPipeline(this.composite);
 			pass.setBindGroup(0, glow);
+			pass.setBindGroup(1, dofLaid && this.dofGroup ? this.dofGroup : this.dofOff);
 			pass.draw(3);
 			pass.setBindGroup(0, this.bind);
 		}
@@ -10058,6 +10442,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		coarseCells: 0,
 		glowSources: 0,
 		placesHeld: 0,
+		depthOfField: 0,
 	};
 
 	redraws(): Redrawn {

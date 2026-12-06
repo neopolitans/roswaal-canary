@@ -325,6 +325,10 @@ export function settingsPage(): DocPage {
 						"How many pixels Neon's glow and the place's BloomEffect are worked out at. **Automatic**, the default, is the quality level's: half the pixels at Level 12 and below, and a quarter where the view has more pixels than the screen has points. **Full**, **Half** or **Quarter** set it; fewer pixels are a little softer.",
 					],
 					[
+						"Depth of field",
+						"A place's DepthOfFieldEffect blurs what is outside its focus, the sky too, as in Studio. On at every level; the Rendering panel's **Depth of field** switch turns it off. WebGPU.",
+					],
+					[
 						"Shadow map size",
 						"How many texels a side the maps the sun's shadows are drawn into have. **Automatic**, the default, is the quality level's: 512 to Level 9, 1,024 to 12, then 2,048. **512** to **4,096** set it: bigger is sharper and costs time and memory, 64 MB a map at 4,096.",
 					],

@@ -9,6 +9,11 @@ import type { RbxInstance } from "../src/core/rbx/dom.js";
 import {
 	BLOOM_DEFAULT,
 	blurSigma,
+	DOF_SIGMA,
+	dofActive,
+	dofBlock,
+	dofFar,
+	dofNear,
 	GLOW_GAIN,
 	GLOW_SPREAD,
 	glowShape,
@@ -55,6 +60,17 @@ describe("a place's post effects", () => {
 	it("are nothing for a place without any", () => {
 		expect(readPostEffects([inst("Lighting"), undefined])).toEqual({ notDrawn: [] });
 	});
+
+	it("read a DepthOfFieldEffect that is on as drawn, and none that is off", () => {
+		const dof = { FarIntensity: 1, NearIntensity: 0.5, FocusDistance: 20, InFocusRadius: 5 };
+		const on = readPostEffects([inst("Lighting", {}, [inst("DepthOfFieldEffect", dof)])]);
+		expect(on.depthOfField).toEqual({ far: 1, near: 0.5, focus: 20, radius: 5 });
+		expect(on.notDrawn).toEqual([]);
+		const off = readPostEffects([
+			inst("Lighting", {}, [inst("DepthOfFieldEffect", { ...dof, Enabled: false })]),
+		]);
+		expect(off.depthOfField).toBeUndefined();
+	});
 });
 
 describe("post effects as the renderers take them", () => {
@@ -75,6 +91,59 @@ describe("post effects as the renderers take them", () => {
 		expect(postActive(post, true)).toBe(true);
 		expect(postActive(post, false)).toBe(false);
 		expect(postActive({ notDrawn: ["BloomEffect"] }, true)).toBe(false);
+	});
+});
+
+describe("a DepthOfFieldEffect as the renderer takes it", () => {
+	const dof = (far: number, near: number, focus: number, radius: number) => ({
+		depthOfField: { far, near, focus, radius },
+		notDrawn: [],
+	});
+
+	it("blurs as far as Studio's captures do, more with distance past its far edge", () => {
+		// FarIntensity 1: sigma 1.6, 3.3, 5.1 and 6.0 pixels of a 1042-pixel view.
+		const far = (u: number) => DOF_SIGMA * dofFar(1, u);
+		for (const [u, sigma] of [
+			[0.4, 1.6],
+			[0.62, 3.3],
+			[0.81, 5.1],
+			[0.91, 6.0],
+		])
+			expect(Math.abs(far(u) - sigma)).toBeLessThan(0.4);
+		// FarIntensity 0.5: 2.3 and 3.3.
+		expect(Math.abs(DOF_SIGMA * dofFar(0.5, 0.62) - 2.3)).toBeLessThan(0.4);
+		expect(Math.abs(DOF_SIGMA * dofFar(0.5, 0.91) - 3.3)).toBeLessThan(0.4);
+		expect(dofFar(1, 0)).toBe(0);
+		expect(dofFar(0, 1)).toBe(0);
+	});
+
+	it("blurs in front of its near edge from about n 0.7, as much at NearIntensity 0.5 as at 1", () => {
+		expect(dofNear(1, 1)).toBe(1);
+		expect(dofNear(0.5, 4)).toBe(1);
+		expect(dofNear(1, 0.15)).toBe(0);
+		expect(Math.abs(DOF_SIGMA * dofNear(0.25, 1) - 2.7)).toBeLessThan(0.4);
+		expect(dofNear(0, 1)).toBe(0);
+	});
+
+	it("is drawn only where it blurs something, and while post effects are on", () => {
+		expect(dofActive(dof(0.1, 0.75, 0.05, 30), true)).toBe(true);
+		expect(dofActive(dof(0.1, 0.75, 0.05, 30), false)).toBe(false);
+		expect(dofActive({ notDrawn: [] }, true)).toBe(false);
+		expect(dofActive(dof(0, 0, 0.05, 30), true)).toBe(false);
+		// A near blur with nothing in front of its near edge blurs nothing.
+		expect(dofActive(dof(0, 1, 0.05, 30), true)).toBe(false);
+		expect(dofActive(dof(0, 1, 100, 30), true)).toBe(true);
+	});
+
+	it("hands its edges, its most and the camera to the shaders, in the view's own pixels", () => {
+		const block = [...dofBlock(dof(1, 1, 100, 20), 0.5, 5000, 800, 2084)];
+		expect(block.slice(0, 2)).toEqual([120, 80]);
+		expect(block[2]).toBeCloseTo(DOF_SIGMA * 2, 5);
+		expect(block[3]).toBeCloseTo(DOF_SIGMA * 2, 5);
+		expect(block.slice(4, 8)).toEqual([0.5, 5000, 800, 2084]);
+		expect(block[9]).toBeCloseTo(DOF_SIGMA, 5);
+		// No near edge in front of the camera: no near blur.
+		expect(dofBlock(dof(1, 1, 0.05, 30), 0.5, 5000, 800, 1042)[3]).toBe(0);
 	});
 });
 

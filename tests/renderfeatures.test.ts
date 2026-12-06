@@ -181,6 +181,22 @@ describe("the Rendering panel's switches", () => {
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(false);
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false, lavaHalo: true }).glow).toBe(true);
 		expect(passesOf({ ...STUDIO_FEATURES, skyShadows: false }).thinParts).toBe(false);
+		// Depth of field alone keeps the post effects' pass.
+		const postOff = { bloom: false, colourCorrection: false, blur: false };
+		expect(passesOf({ ...STUDIO_FEATURES, ...postOff }).post).toBe(true);
+		expect(passesOf({ ...STUDIO_FEATURES, ...postOff, depthOfField: false }).post).toBe(false);
+	});
+
+	it("leave a DepthOfFieldEffect out of the lighting with Depth of field off, on at every level", () => {
+		const focused = {
+			...lighting,
+			post: { ...lighting.post, depthOfField: { far: 0.1, near: 0.75, focus: 0.05, radius: 30 } },
+		};
+		expect(litFor(focused, STUDIO_FEATURES).post.depthOfField).toEqual(focused.post.depthOfField);
+		expect(
+			litFor(focused, { ...STUDIO_FEATURES, depthOfField: false }).post.depthOfField,
+		).toBeUndefined();
+		for (const p of QUALITY_PRESETS) expect(p.features.depthOfField).toBe(true);
 	});
 
 	it("come in presets: quality levels that only take away, debugging ones each with a purpose", () => {

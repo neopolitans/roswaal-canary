@@ -65,6 +65,7 @@ export interface RenderFeatures {
 	bloom: boolean;
 	colourCorrection: boolean;
 	blur: boolean;
+	depthOfField: boolean;
 	frustumCulling: boolean;
 	farLightGrid: boolean;
 	occlusionCulling: boolean;
@@ -99,7 +100,7 @@ export const RENDER_STEPS: readonly (readonly [string, string])[] = [
 	["Glow", "Neon's halo and CrackedLava's cracks."],
 	["Beams and particles", "Beams and ParticleEmitters."],
 	["Haze and fog", "Atmosphere and fog."],
-	["Post effects", "Bloom, colour correction and blur."],
+	["Post effects", "Bloom, colour correction, blur and depth of field."],
 ];
 
 const f = (
@@ -327,6 +328,12 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 			f("bloom", "Bloom", 10, "A BloomEffect's Intensity, Size and Threshold on Neon's glow."),
 			f("colourCorrection", "Colour correction", 10, "A ColorCorrectionEffect."),
 			f("blur", "Blur", 10, "A BlurEffect."),
+			f(
+				"depthOfField",
+				"Depth of field",
+				10,
+				"A DepthOfFieldEffect: what is nearer or farther than its focus, blurred. WebGPU.",
+			),
 			f("highlightObjects", "Highlights", 10, "Highlight instances' fill and outline."),
 		],
 	},
@@ -714,6 +721,7 @@ export function litFor(lighting: LightingParams, features: RenderFeatures): Ligh
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
 	if (!on("blur")) post.blur = undefined;
+	if (!on("depthOfField")) post.depthOfField = undefined;
 	return {
 		...lighting,
 		sunColour: on("sun") ? lighting.sunColour : dark,
@@ -765,7 +773,7 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	return {
 		glow: on("neonGlow") || on("lavaHalo"),
-		post: on("bloom") || on("colourCorrection") || on("blur"),
+		post: on("bloom") || on("colourCorrection") || on("blur") || on("depthOfField"),
 		sky: on("sky"),
 		skyImages: on("skyImages"),
 		images: on("images"),

@@ -136,6 +136,7 @@ import {
 	setOffOnThisDevice,
 	upToStep,
 } from "./renderFeatures.js";
+import { DragResampler, type Step } from "./resample.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
@@ -674,6 +675,11 @@ export class ViewportController {
 	private rise = 0;
 	private flying = false;
 	private turning = 0;
+	/**
+	 * The camera drags' step for the frame at `now`, set by `attach`: whether
+	 * the camera is still catching up with a pointer. See resample.ts.
+	 */
+	private cameraStep: ((now: number) => boolean) | null = null;
 
 	/** `onPick` hears each pick made in the view: everything picked, the last picked last. */
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
@@ -3810,6 +3816,8 @@ export class ViewportController {
 			}
 			// The sticks and keys, stepped for this frame: see flyStep.
 			this.flyStep();
+			// The camera drags, moved once a frame to where the pointers were: see resample.ts.
+			const catching = this.cameraStep?.(now) ?? false;
 			// Capped, or Steady halved: not yet this frame's turn, so the next one is asked again.
 			const rate = this.options.frameRate;
 			// Steady measures the display's refresh from every frame it offers.
@@ -3935,8 +3943,8 @@ export class ViewportController {
 			// off, or the tab is hidden; shown again, it carries on.
 			// Not while a profile runs: its frames are timed one at a time, alone.
 			if (this.view.animates() && !document.hidden && !this.state.profiling) this.redraw(true);
-			// Still flying: the next frame, to step again.
-			if (this.flying) this.redraw();
+			// Still flying, or a drag's camera behind its pointer: the next frame, to step again.
+			if (this.flying || catching) this.redraw();
 		};
 		this.nextFrame(draw);
 	}
@@ -5424,7 +5432,8 @@ export class ViewportController {
 		let mode: DragMode = "orbit";
 		// Where a left-drag's box started, and whether it adds to what is picked.
 		let start: { x: number; y: number; adding: boolean } | null = null;
-		let pinch = 0;
+		// Every pressed pointer's samples, which move the camera once a frame: see resample.ts.
+		const drags = new DragResampler();
 		// What a press on a part or its pivot holds, and whether it has moved far enough to drag it.
 		let grip: Grip | null = null;
 		let dragging = false;
@@ -5503,6 +5512,74 @@ export class ViewportController {
 			// What the next click would pick, which a step down has just moved.
 			if (aim) hoverAimed();
 		};
+		/**
+		 * The camera moved by the pointers' steps, as the drag in hand says: a part
+		 * held, a box or no tool move nothing. Answers whether it moved.
+		 *
+		 * Two pointers pinch by both at once: the camera's distance by the change
+		 * of their spread, and the pan by their middle's move. Each finger's
+		 * pointermove zoomed and panned on its own before, so a pinch went
+		 * "finger A, finger B" in turn and wobbled; the products of the spreads'
+		 * ratios and the halves of each finger's moves add up to the same.
+		 */
+		const steering = () => !grip && mode !== "box" && mode !== "none";
+		const steer = (steps: Step[] | null): boolean => {
+			if (!steps || !steering()) return false;
+			if (steps.length === 2) {
+				const [a, b] = steps;
+				const was = Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y);
+				const now = Math.hypot(a.to.x - b.to.x, a.to.y - b.to.y);
+				if (was > 0 && now > 0) this.cam.dist = Math.max(2, this.cam.dist * (was / now));
+				this.pan(
+					(a.to.x - a.from.x + b.to.x - b.from.x) / 2,
+					(a.to.y - a.from.y + b.to.y - b.from.y) / 2,
+				);
+				return true;
+			}
+			let dx = 0;
+			let dy = 0;
+			for (const s of steps) {
+				dx += s.to.x - s.from.x;
+				dy += s.to.y - s.from.y;
+			}
+			if (mode === "pan") this.pan(dx, dy);
+			else if (mode === "look") this.look(dx, dy);
+			else this.orbit(dx, dy);
+			return true;
+		};
+		this.cameraStep = (now) => {
+			if (drags.size === 0) return false;
+			// A part held or a box drawn: the frames are theirs, and the camera
+			// asks for none, or a box would redraw the place every frame again.
+			if (!steering()) {
+				drags.skip();
+				return false;
+			}
+			steer(drags.frame(now));
+			return drags.behind();
+		};
+		/**
+		 * What is left of the pointers' moves, applied at once: before a press or
+		 * a release changes the gesture, so each part of it moves the camera as
+		 * it did, and nothing is lost when a finger lifts.
+		 */
+		const flush = () => {
+			if (steer(drags.flush())) this.redraw();
+		};
+		/** Each sample the browser took for a move, oldest first: the coalesced ones, where it gives them. */
+		const samplesOf = (e: PointerEvent) => {
+			const list = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+			const samples = list.map((c) => ({ t: c.timeStamp, x: c.clientX, y: c.clientY }));
+			// The event's own place last, so the drag ends exactly where the
+			// pointermoves said; at the last coalesced one's time, which a browser
+			// stamping the event when it was sent would put after it, a pause.
+			const last = samples.at(-1);
+			if (last) {
+				last.x = e.clientX;
+				last.y = e.clientY;
+			} else samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
+			return samples;
+		};
 		el.addEventListener("pointermove", (e) => {
 			if (e.pointerType !== "mouse" || pointers.size > 0) return;
 			// Over the pivot's mark, a press drags by the pivot: it says so first.
@@ -5532,8 +5609,11 @@ export class ViewportController {
 		});
 		el.addEventListener("contextmenu", (e) => e.preventDefault());
 		el.addEventListener("pointerdown", (e) => {
+			// The gesture so far, finished as it was: a finger joining an orbit turns it into a pinch.
+			flush();
 			el.setPointerCapture(e.pointerId);
 			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			drags.down(e.pointerId, e.pointerType, e.timeStamp, e.clientX, e.clientY);
 			moved = 0;
 			pressed = false;
 			mode = dragMode(e, this.state.tool);
@@ -5577,10 +5657,6 @@ export class ViewportController {
 					void pickAt(x, y, this.reachFor(true, false));
 				}, LONG_PRESS);
 			}
-			if (pointers.size === 2) {
-				const [a, b] = [...pointers.values()];
-				pinch = Math.hypot(a.x - b.x, a.y - b.y);
-			}
 		});
 		el.addEventListener("pointermove", (e) => {
 			const last = pointers.get(e.pointerId);
@@ -5590,6 +5666,7 @@ export class ViewportController {
 			moved += Math.abs(dx) + Math.abs(dy);
 			if (moved > DRAG) unpress();
 			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			drags.move(e.pointerId, samplesOf(e));
 			if (grip) {
 				if (!dragging && moved > DRAG) {
 					dragging = true;
@@ -5605,20 +5682,15 @@ export class ViewportController {
 			}
 			// A left-drag with no tool moves nothing, as in Studio.
 			if (mode === "none") return;
-			if (pointers.size === 2) {
-				const [a, b] = [...pointers.values()];
-				const d = Math.hypot(a.x - b.x, a.y - b.y);
-				if (pinch > 0) this.cam.dist = Math.max(2, this.cam.dist * (pinch / d));
-				pinch = d;
-				this.pan(dx / 2, dy / 2);
-			} else if (mode === "pan") this.pan(dx, dy);
-			else if (mode === "look") this.look(dx, dy);
-			else this.orbit(dx, dy);
+			// The camera moves at the next frame, by `steer`, to where the pointers were then.
 			this.redraw();
 		});
 		el.addEventListener("pointerup", (e) => {
 			if (!pointers.has(e.pointerId)) return;
+			// The rest of the drag at once: a release loses none of it.
+			flush();
 			pointers.delete(e.pointerId);
+			drags.up(e.pointerId);
 			if (holding.delete(e.pointerId)) this.hold(false);
 			unpress();
 			this.hideMarquee();
@@ -5647,6 +5719,9 @@ export class ViewportController {
 			);
 		});
 		el.addEventListener("pointercancel", (e) => {
+			// The moves before it stand, as they did when each moved the camera itself.
+			flush();
+			drags.up(e.pointerId);
 			unpress();
 			this.hideMarquee();
 			start = null;

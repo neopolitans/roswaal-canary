@@ -58,6 +58,7 @@ import {
 	sameView,
 	sidePlanes,
 	visibleRuns,
+	WEBGL2_RUN_GAP,
 } from "./culling.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
@@ -4356,6 +4357,18 @@ export class WebGpuView implements ViewRenderer {
 			(distance === null || !boxBeyond(camera.eye, min, max, distance)) &&
 			(!passes.frustum || boxInView(planes, min, max)) &&
 			!(occlude && depth && boxHidden(depth, min, max));
+		// A test switch (runsJoinedTest): a run joined to the last across a gap of
+		// WEBGL2_RUN_GAP parts or fewer that lie only out of view, which the GPU
+		// clips, so the picture is the same; never across parts past the render
+		// distance, hidden, or another group's. Each run is a draw, and the full
+		// depth path's first pass draws them all again: at a showcase place's
+		// auditorium a moving frame on it was 1,660 draws, a still one on the
+		// lean path 987, and joined about a third of either (6 Dec 2026).
+		const join = featureOn(this.render.features, "runsJoinedTest");
+		const outOfView = (min: readonly number[], max: readonly number[]) =>
+			passes.frustum &&
+			(distance === null || !boxBeyond(camera.eye, min, max, distance)) &&
+			!boxInView(planes, min, max);
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -4366,6 +4379,17 @@ export class WebGpuView implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
+			if (join) {
+				const runs = this.joinRuns(
+					draw,
+					(c) => seen(c.min, c.max, occlude),
+					outOfView,
+					dark ? darkKey : null,
+				);
+				this.runs.set(draw, runs);
+				for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
+				continue;
+			}
 			// Split into the parts drawn grid-only, those no light reaches (drawn
 			// with no light objects' code), and the rest, only where it is needed;
 			// in one walk, into lists kept from frame to frame. A Set and three
@@ -4416,6 +4440,73 @@ export class WebGpuView implements ViewRenderer {
 			for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 		}
 		this.culled = { drawn, of };
+	}
+
+	/**
+	 * A draw's runs as cull makes them, with its test switch runsJoinedTest:
+	 * each run joined to the one before it in its list across a gap of
+	 * WEBGL2_RUN_GAP parts or fewer whose chunks are all `outOfView` alone;
+	 * for the grid-only, dark and other groups, only where no chunk of
+	 * another group is drawn between. What a joined run draws past its own
+	 * chunks lies outside the view, where the GPU draws nothing of it.
+	 */
+	private joinRuns(
+		draw: { chunks?: Chunk[] },
+		shown: (chunk: Chunk) => boolean,
+		outOfView: (min: readonly number[], max: readonly number[]) => boolean,
+		darkKey: number | null,
+	): number[] {
+		const chunks = draw.chunks ?? [];
+		const box = this.gridOnlyAll ? null : this.gridOnlyBox;
+		const lit = darkKey !== null ? this.chunksLit(chunks, darkKey) : null;
+		let kept = this.splitKept.get(draw);
+		if (!kept) this.splitKept.set(draw, (kept = { all: [], grid: [], dark: [], rest: [] }));
+		const lists = kept;
+		lists.all.length = 0;
+		lists.grid.length = 0;
+		lists.dark.length = 0;
+		lists.rest.length = 0;
+		const split = !!box || !!lit;
+		// The last chunk each list took; the last chunk left out that is not
+		// merely out of view (hard), and the last drawn or hard (any).
+		const last = { all: -1, grid: -1, dark: -1, rest: -1 };
+		let hard = -1;
+		let any = -1;
+		const add = (runs: number[], after: number, brk: number, c: Chunk) => {
+			const n = runs.length;
+			if (after >= 0 && brk <= after && c.first - (runs[n - 2] + runs[n - 1]) <= WEBGL2_RUN_GAP)
+				runs[n - 1] = c.first + c.count - runs[n - 2];
+			else addRun(runs, c.first, c.count);
+		};
+		for (let i = 0; i < chunks.length; i++) {
+			const c = chunks[i];
+			if (!shown(c)) {
+				if (!outOfView(c.min, c.max)) {
+					hard = i;
+					any = i;
+				}
+				continue;
+			}
+			add(lists.all, last.all, hard, c);
+			last.all = i;
+			if (split) {
+				const group: "grid" | "dark" | "rest" =
+					lit && lit[i] === 0
+						? "dark"
+						: this.gridOnlyAll || (box && boxHolds(box, c.min, c.max))
+							? "grid"
+							: "rest";
+				add(lists[group], last[group], any, c);
+				last[group] = i;
+			}
+			any = i;
+		}
+		if (split) {
+			this.runsGrid.set(draw, lists.grid);
+			this.runsDark.set(draw, lists.dark);
+			this.runsRest.set(draw, lists.rest);
+		} else this.runsRest.set(draw, lists.all);
+		return lists.all;
 	}
 
 	/** How many of a draw's instances this frame draws. */
@@ -9399,6 +9490,12 @@ fn at(c: vec2i) -> u32 {
 		const { vertices, quads } = imageQuads(scene.images ?? []);
 		this.imageList = quads;
 		this.imageFar = new Float64Array(quads.length);
+		const textures = new Map<string, number>();
+		this.imageTexture = Int32Array.from(quads, (q) => {
+			let n = textures.get(q.asset);
+			if (n === undefined) textures.set(q.asset, (n = textures.size));
+			return n;
+		});
 		this.imageData = vertices;
 		this.imageRuns = quadRuns(quads);
 		if (vertices.length === 0) return;
@@ -9594,17 +9691,41 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		if (order.length === 0) return;
 		pass.setVertexBuffer(0, this.imageVertices);
-		for (const pipeline of [colour, this.imageDepth]) {
-			pass.setPipeline(pipeline);
-			this.imageDraws(pass, order);
-		}
+		pass.setPipeline(colour);
+		this.imageDraws(pass, order);
+		// The depth by texture, each run that follows on in the buffer one draw:
+		// it writes only the nearest depth, the same in any order. Farthest
+		// first, as the colour is laid, it was a draw and often a texture bound
+		// for nearly every quad: 537 draws a frame for 541 quads at a showcase
+		// place's auditorium, where by texture it is 189 (6 Dec 2026).
+		pass.setPipeline(this.imageDepth);
+		this.imageDraws(pass, this.byTexture(order));
+	}
+
+	/** Each quad's texture, numbered in the order they first appear: see byTexture. */
+	private imageTexture = new Int32Array(0);
+	/** byTexture's list, kept from frame to frame. */
+	private imageSorted: number[] = [];
+
+	/**
+	 * `order`'s quads by texture, then in the buffer's order: for a pass that
+	 * draws the same whatever its order, so imageDraws joins every run of one
+	 * texture that follows on in the buffer and binds each texture once.
+	 */
+	private byTexture(order: readonly number[]): number[] {
+		const out = this.imageSorted;
+		out.length = 0;
+		for (let i = 0; i < order.length; i++) out.push(order[i]);
+		const t = this.imageTexture;
+		out.sort((a, b) => t[a] - t[b] || a - b);
+		return out;
 	}
 
 	/**
 	 * Quads in `order`, a draw for each run of them that follows on in the
 	 * vertex buffer with one image, the image bound only when it changes.
 	 */
-	private imageDraws(pass: GPURenderPassEncoder, order: readonly number[]): void {
+	private imageDraws(pass: GPURenderPassEncoder, order: readonly number[], counted = true): void {
 		let bound = "";
 		for (let i = 0; i < order.length; ) {
 			const first = order[i];
@@ -9626,7 +9747,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				bound = asset;
 			}
 			pass.draw(6 * n, 1, first * 6);
-			this.tally.draws++;
+			if (counted) this.tally.draws++;
 			i += n;
 		}
 	}
@@ -9666,15 +9787,13 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		pass.setPipeline(pipe);
 		pass.setBindGroup(2, face);
 		pass.setVertexBuffer(0, this.imageVertices);
-		let bound = "";
-		for (const q of order) {
-			const asset = this.imageList[q].asset;
-			if (asset !== bound) {
-				pass.setBindGroup(1, this.imageGroups.get(asset)!.group);
-				bound = asset;
-			}
-			pass.draw(6, 1, q * 6);
-		}
+		// Farthest first, each run that follows on in the buffer one draw; not
+		// counted in the frame's draws, as the cube's parts are not. A test
+		// switch (reflImagesTest): by texture, which lays images on one face in
+		// another order. A face was a draw for each of 541 quads at a showcase
+		// place's auditorium, a face every few frames while flying (6 Dec 2026).
+		const byTexture = featureOn(this.render.features, "reflImagesTest");
+		this.imageDraws(pass, byTexture ? this.byTexture(order) : order, false);
 	}
 
 	private reflFaceLayout: GPUBindGroupLayout | null = null;

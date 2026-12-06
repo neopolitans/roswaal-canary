@@ -1084,6 +1084,139 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
+	 * The images' depth drawn by texture (6 Dec 2026): a row of parts, each
+	 * with a Decal and two Textures of one image, the Textures one after the
+	 * other in the buffer; farthest first, nearly every quad was its own draw.
+	 * By texture, fewer draws and the same picture to the byte, on both depth
+	 * paths.
+	 */
+	for (const depthPath of ["full", "lean"] as const)
+		it(`draws the images' depth by texture, the picture unchanged, ${depthPath} depth path`, async () => {
+			const { faceImages, SCENE_STRIDE } = await import(
+				"../src/extensions/placeEditor/core/scene.js"
+			);
+			const { place, lighting, images } = await assetPlace();
+			const blocks = place.kinds.block;
+			const extra: Float32Array[] = [];
+			const quads: NonNullable<PlaceScene["images"]> = [];
+			const child = (className: string, asset: string, face: number) =>
+				({
+					className,
+					children: [],
+					props: new Map<string, { value: unknown }>([
+						["Texture", { value: `rbxassetid://${asset}` }],
+						["Face", { value: face }],
+					]),
+				}) as unknown as RbxInstance;
+			for (let k = 0; k < 6; k++) {
+				const at = [-30 + k * 9, 4, -12 + k * 5];
+				const r = new Float32Array(SCENE_STRIDE);
+				r.set([6, 0, 0, 0, 6, 0, 0, 0, 6, ...at]);
+				const words = new Uint32Array(r.buffer);
+				words[12] = 0xff80a0c0;
+				words[13] = 910000 + k;
+				extra.push(r);
+				const part = {
+					children: [child("Decal", "77", 1), child("Texture", "78", 0), child("Texture", "78", 2)],
+				} as unknown as RbxInstance;
+				const found = faceImages(part, 910000 + k, [1, 0, 0, 0, 1, 0, 0, 0, 1], at, [6, 6, 6]);
+				quads.push(...found.map((q) => ({ ...q, layer: "solid" as const })));
+			}
+			const data = new Float32Array((blocks.count + extra.length) * SCENE_STRIDE);
+			data.set(blocks.data.subarray(0, blocks.count * SCENE_STRIDE));
+			extra.forEach((r, k) => data.set(r, (blocks.count + k) * SCENE_STRIDE));
+			const many: PlaceScene = {
+				...place,
+				kinds: { ...place.kinds, block: { data, count: blocks.count + extra.length } },
+				images: [...(place.images ?? []), ...quads],
+			};
+			const drawn = async (how: "farthest" | "texture") => {
+				const a = await assetView(many, lighting, depthPath);
+				const inner = a.view as unknown as {
+					byTexture: (order: readonly number[]) => readonly number[];
+				};
+				// As before: the depth farthest first, as the colour is laid.
+				if (how === "farthest") inner.byTexture = (order) => order;
+				a.view.setImage("77", images[0]);
+				a.view.setImage("78", images[1]);
+				await a.settle();
+				const shot = await a.shot();
+				const draws = a.view.stats().draws;
+				await a.view.gone();
+				expect(a.view.gpuErrors()).toEqual([]);
+				a.view.destroy();
+				return { ...shot, draws };
+			};
+			const farthest = await drawn("farthest");
+			const texture = await drawn("texture");
+			const same = { mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+			expect(lumaShift(farthest.px, texture.px, farthest.red)).toEqual(same);
+			expect(texture.draws).toBeLessThan(farthest.draws);
+		}, 240_000);
+
+	/**
+	 * The test switch runsJoinedTest (6 Dec 2026): runs of parts frustum
+	 * culling keeps are joined across the few parts out of view between them,
+	 * as WebGL2 joins them. Those parts are clipped, so the picture is the
+	 * same to the byte, in fewer draws, on both depth paths.
+	 */
+	for (const depthPath of ["full", "lean"] as const)
+		it(`joins culled runs across parts out of view, the picture unchanged, ${depthPath} depth path`, async () => {
+			const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+			const { place: one, lighting, images } = await assetPlace();
+			// A floor of small blocks all round, in chunks of 16 (CHUNK_CELL 32,
+			// 8 studs apart), much of it beside or behind the camera.
+			const blocks = one.kinds.block;
+			const side = 50;
+			const count = blocks.count + side * side;
+			const data = new Float32Array(count * SCENE_STRIDE);
+			data.set(blocks.data.subarray(0, blocks.count * SCENE_STRIDE));
+			const words = new Uint32Array(data.buffer);
+			for (let k = 0; k < side * side; k++) {
+				const o = (blocks.count + k) * SCENE_STRIDE;
+				const x = -196 + (k % side) * 8;
+				const z = -196 + Math.floor(k / side) * 8;
+				data.set([3, 0, 0, 0, 1, 0, 0, 0, 3, x, 0.5, z], o);
+				words[o + 12] = 0xff909090 + ((k & 7) << 4);
+				words[o + 13] = 920000 + k;
+			}
+			const place: PlaceScene = { ...one, kinds: { ...one.kinds, block: { data, count } } };
+			const drawn = async (joined: boolean) => {
+				const a = await assetView(place, lighting, depthPath);
+				if (joined)
+					a.view.setRender({
+						...DEFAULT_RENDER,
+						features: { ...onThisDevice(qualityLevel(TOP_LEVEL).features), runsJoinedTest: true },
+					});
+				a.view.setImage("77", images[0]);
+				a.view.setImage("78", images[1]);
+				await a.settle();
+				const shot = await a.shot();
+				const { draws, culled } = a.view.stats();
+				await a.view.gone();
+				expect(a.view.gpuErrors()).toEqual([]);
+				a.view.destroy();
+				return { ...shot, draws, culled };
+			};
+			const plain = await drawn(false);
+			const joined = await drawn(true);
+			// Culling leaves parts out here, and joining draws some of them again.
+			const [shown, all, more] = [plain.culled?.drawn, plain.culled?.of, joined.culled?.drawn];
+			expect(shown).toBeLessThan(all ?? 0);
+			expect(more).toBeGreaterThan(shown ?? Number.POSITIVE_INFINITY);
+			expect(joined.draws).toBeLessThan(plain.draws);
+			expect(lumaShift(plain.px, joined.px, plain.red)).toEqual({
+				mean: 0,
+				darker: 0,
+				brighter: 0,
+				p50: 0,
+				p95: 0,
+				p99: 0,
+				max: 0,
+			});
+		}, 240_000);
+
+	/**
 	 * A mesh arriving once its MeshPart's box is on the screen dissolves in
 	 * over the box in GRID_FADE (7 Dec 2026), a screen door: halfway, each
 	 * pixel the box's or the mesh's as the Bayer step says, in colour and in

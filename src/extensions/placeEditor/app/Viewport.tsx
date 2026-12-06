@@ -61,6 +61,7 @@ import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene, type SceneSince } from "./sceneApi.js";
+import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import { AB_ROUNDS, abFileName, abJson, abMeasures, abReport, abWords } from "./viewport/ab.js";
 import { antialiasInfo } from "./viewport/antialias.js";
 import {
@@ -136,16 +137,12 @@ import {
 import { readSpeed, SPEED_MAX, SPEED_MIN, SPEED_STEP, speedText } from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
 import {
-	type HazeShown,
 	heatStyled,
 	RENDER_HEAT,
 	RENDER_MODES,
-	type RenderHeat,
-	type RenderLegend,
 	type RenderMode,
 	type RenderSettings,
 	type RenderStats,
-	renderLegend,
 } from "./viewport/view.js";
 
 const GIZMO = 104;
@@ -223,6 +220,7 @@ export function Viewport({
 			<div className="vp-holder" ref={holder} />
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
+			<ViewKeyOverlay controller={controller} />
 			<div className="vp-touch">
 				<TouchStick stick="move" label="Move" controller={controller} />
 				<span className="vp-touch-right">
@@ -1119,41 +1117,6 @@ function SceneSettings({
 			</PanelSetting>
 			{segmented("renderer", VIEWPORT_RENDERERS)}
 		</>
-	);
-}
-
-/** What a heatmap's colours mean, under the modes. */
-const HEAT_LEGEND: Partial<Record<RenderMode, [string, string]>> = {
-	cost: ["Cheap", "Costly"],
-	lights: ["No lights", "8 or more"],
-};
-
-/** What the colours of Overdraw, Triangle density and Shadow maps mean: see renderLegend. */
-function ViewLegend({ legend }: { legend: RenderLegend }) {
-	if (legend.kind === "bar")
-		return (
-			<div className="render-legend">
-				<span
-					className="render-legend-bar"
-					style={{ background: `linear-gradient(to right, ${legend.stops})` }}
-				/>
-				<span className="render-legend-ends">
-					{legend.ticks.map((tick) => (
-						<span key={tick}>{tick}</span>
-					))}
-				</span>
-				<span className="render-legend-caption">{legend.caption}</span>
-			</div>
-		);
-	return (
-		<ul className="render-legend render-legend-key">
-			{legend.items.map((item) => (
-				<li key={item.label}>
-					<span className="render-legend-swatch" style={{ background: item.colour }} />
-					<span>{item.label}</span>
-				</li>
-			))}
-		</ul>
 	);
 }
 
@@ -3182,90 +3145,6 @@ export function RenderPanel({
 					Reset
 				</button>
 			</div>
-		</div>
-	);
-}
-
-/** A view's heat style and what its colours mean: under View in Picture, and under Views in Inspect. */
-function ModeLegends({
-	render,
-	apply,
-	haze,
-}: {
-	render: RenderSettings;
-	apply: (next: RenderSettings) => void;
-	/** What the place has for the Atmosphere haze view, for its caption. */
-	haze: HazeShown;
-}) {
-	const legend = HEAT_LEGEND[render.mode];
-	const viewLegend = renderLegend(render.mode, haze);
-	return (
-		<>
-			{heatStyled(render.mode) && (
-				<label className="render-heat">
-					<span>Heat</span>
-					<select
-						className="tb place-edit-field"
-						value={render.heat}
-						onChange={(e) => apply({ ...render, heat: e.target.value as RenderHeat })}
-					>
-						{RENDER_HEAT.map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</select>
-				</label>
-			)}
-			{legend && (
-				<div className={cx("render-legend", render.mode === "lights" && "render-legend-lights")}>
-					<span className="render-legend-bar" />
-					<span className="render-legend-ends">
-						<span>{legend[0]}</span>
-						<span>{legend[1]}</span>
-					</span>
-				</div>
-			)}
-			{viewLegend && <ViewLegend legend={viewLegend} />}
-		</>
-	);
-}
-
-/** The views as tiles, one tap each, with what the colours of the one shown mean. */
-function ViewTiles({
-	render,
-	apply,
-	modes,
-	haze,
-}: {
-	render: RenderSettings;
-	apply: (next: RenderSettings) => void;
-	/** The views offered here: Inspect's tabs have theirs. */
-	modes: readonly RenderMode[];
-	haze: HazeShown;
-}) {
-	const [open, toggle] = useFold(true);
-	return (
-		<div className="place-group">
-			<SectionHead title="Views" open={open} onToggle={toggle} />
-			{open && (
-				<>
-					<div className="view-tiles">
-						{RENDER_MODES.filter(([mode]) => modes.includes(mode)).map(([mode, label]) => (
-							<button
-								key={mode}
-								type="button"
-								className={render.mode === mode ? "on" : ""}
-								aria-pressed={render.mode === mode}
-								onClick={() => apply({ ...render, mode })}
-							>
-								{label}
-							</button>
-						))}
-					</div>
-					<ModeLegends render={render} apply={apply} haze={haze} />
-				</>
-			)}
 		</div>
 	);
 }

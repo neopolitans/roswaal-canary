@@ -5,13 +5,19 @@
  * asked to draw nor how often its GPU is timed.
  */
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OverlayViews } from "../src/extensions/placeEditor/app/StatsOverlay.jsx";
+import { ViewKeyOverlay, ViewTiles } from "../src/extensions/placeEditor/app/ViewParts.jsx";
 import { ViewportController } from "../src/extensions/placeEditor/app/viewport/controller.js";
 import {
 	eventsBetween,
 	frameFigures,
 	NO_WORK,
+	OVERLAY_VIEWS,
 	overlayGroups,
+	overlayViewButtons,
 	RECORD_MAX_SAMPLES,
 	RECORDING_KIND,
 	recordingFileName,
@@ -490,5 +496,115 @@ describe("a measurement taken with a view up", () => {
 		expect(c.getState().render.mode).toBe("lights");
 		inside.set({ profiling: null });
 		expect(drawnMode()).toBe("lights");
+	});
+});
+
+describe("the overlay's view switcher", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("offers seven views, each short name a word of its full one, the chosen one pressed", () => {
+		expect(OVERLAY_VIEWS.map(([mode]) => mode)).toEqual([
+			"lit",
+			"lights",
+			"skyPath",
+			"reflections",
+			"glowArea",
+			"haze",
+			"sunMaps",
+		]);
+		const buttons = overlayViewButtons("skyPath");
+		// A spoken short name finds its button: the accessible name holds it.
+		for (const b of buttons) expect(b.label.toLowerCase()).toContain(b.short.toLowerCase());
+		expect(buttons.filter((b) => b.pressed).map((b) => b.label)).toEqual(["Sky light path"]);
+		// A view the switcher does not hold (Overdraw, chosen in Inspect) presses none.
+		expect(overlayViewButtons("overdraw").some((b) => b.pressed)).toBe(false);
+	});
+
+	/** A controller drawing into a fake renderer, as "a measurement taken with a view up". */
+	function controlled() {
+		vi.stubGlobal("devicePixelRatio", 2);
+		vi.stubGlobal("requestAnimationFrame", () => 0);
+		vi.stubGlobal("document", {
+			hidden: false,
+			addEventListener: () => undefined,
+			removeEventListener: () => undefined,
+			querySelector: () => null,
+		});
+		const calls: [string, unknown[]][] = [];
+		const c = new ViewportController(() => undefined);
+		const inside = c as unknown as { view: unknown; set(patch: Record<string, unknown>): void };
+		inside.view = fakeView(calls);
+		const drawnMode = () => {
+			const last = calls.filter(([name]) => name === "setRender").at(-1);
+			return (last?.[1][0] as { mode: string } | undefined)?.mode;
+		};
+		return { c, inside, drawnMode };
+	}
+
+	/** The text of each pressed button in some markup. */
+	const pressed = (html: string) =>
+		[...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
+
+	it("sets the view Inspect's tiles show, and shows the one they set", () => {
+		const { c, drawnMode } = controlled();
+		const overlay = () => renderToStaticMarkup(createElement(OverlayViews, { controller: c }));
+		// Inspect's Renderer tab, as RenderPanel draws it: its tiles apply through setRender.
+		const tiles = () =>
+			renderToStaticMarkup(
+				createElement(ViewTiles, {
+					render: c.getState().render,
+					apply: (next) => c.setRender(next),
+					modes: ["lit", "sunMaps", "skyPath", "reflections", "glowArea", "haze"],
+					haze: "none",
+				}),
+			);
+		expect(pressed(overlay())).toEqual(["Final"]);
+		expect(pressed(tiles())).toEqual(["Final output"]);
+		// The switcher's button.
+		c.setView("skyPath");
+		expect(c.getState().render.mode).toBe("skyPath");
+		expect(drawnMode()).toBe("skyPath");
+		expect(pressed(tiles())).toEqual(["Sky light path"]);
+		expect(pressed(overlay())).toEqual(["Sky"]);
+		// A tile, as its onClick applies it.
+		const before = c.getState().render;
+		c.setRender({ ...before, mode: "haze" });
+		expect(drawnMode()).toBe("haze");
+		expect(pressed(overlay())).toEqual(["Haze"]);
+		// The switcher changes the view alone: the switches and heat style are as they were.
+		c.setView("lit");
+		expect(c.getState().render).toEqual({ ...before, mode: "lit" });
+		expect(pressed(overlay())).toEqual(["Final"]);
+	});
+
+	it("is reached by the keyboard: buttons, each named and marked pressed or not", () => {
+		const { c } = controlled();
+		const html = renderToStaticMarkup(createElement(OverlayViews, { controller: c }));
+		expect(html).toContain('role="group" aria-label="View"');
+		const buttons = html.match(/<button[^>]*>/g) ?? [];
+		expect(buttons).toHaveLength(OVERLAY_VIEWS.length);
+		for (const b of buttons) {
+			expect(b).toMatch(/type="button"/);
+			expect(b).toMatch(/aria-pressed="(true|false)"/);
+			expect(b).toMatch(/aria-label="[^"]+"/);
+			expect(b).not.toMatch(/tabindex="-1"/);
+		}
+	});
+
+	it("puts the view's key over it, gone for Final output and while a measurement draws it", () => {
+		const { c, inside } = controlled();
+		const key = () => renderToStaticMarkup(createElement(ViewKeyOverlay, { controller: c }));
+		expect(key()).toBe("");
+		c.setView("sunMaps");
+		expect(key()).toContain('aria-label="Key: Shadow maps"');
+		expect(key()).toContain("Cascade 1: 0 to 64 studs");
+		c.setView("lights");
+		expect(key()).toContain("Lighting heatmap · Linear heat");
+		expect(key()).toContain("Lights reaching a pixel; black for none");
+		inside.set({ profiling: { phase: "As set", done: 0, of: 1 } });
+		expect(c.shownView()).toBe("lit");
+		expect(key()).toBe("");
+		inside.set({ profiling: null });
+		expect(key()).toContain("Lighting heatmap");
 	});
 });

@@ -172,6 +172,7 @@ import {
 	type MeshGeometry,
 	madeGeometry,
 	meshGeometry,
+	type RenderMode,
 	type RenderSettings,
 	type RenderStats,
 	redrawnSince,
@@ -916,6 +917,19 @@ export class ViewportController {
 		if (render.lightRanges !== was.lightRanges) this.view?.setOverlay(this.overlayLines());
 		this.abNoteChanges();
 		this.redraw();
+	}
+
+	/**
+	 * The view shown, chosen from the stats overlay's switcher or Inspect's
+	 * tiles: both set the one RenderSettings.mode, so each shows the other's.
+	 */
+	setView(mode: RenderMode): void {
+		if (mode !== this.state.render.mode) this.setRender({ ...this.state.render, mode });
+	}
+
+	/** The view drawn: the chosen one, or Final output while a measurement runs (withSavings). */
+	shownView(): RenderMode {
+		return this.state.profiling !== null ? "lit" : this.state.render.mode;
 	}
 
 	/** What the Atmosphere haze view has to show here: the place's air as the switches leave it. */

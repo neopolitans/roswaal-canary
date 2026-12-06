@@ -24227,6 +24227,47 @@ textarea.tb:where(:disabled) {
 	padding: 0 6px;
 }
 
+/* The views, a tap each: one track, the view shown filled. Its name is bold on
+   the track, the filled one dark on light, so it reads without colour. */
+.vp-stats .vp-stats-views {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	margin-bottom: 3px;
+	padding: 2px;
+	background: #0b0c0f;
+	border: 1px solid rgb(255 255 255 / 0.14);
+	border-radius: var(--radius-sm);
+}
+
+.vp-stats .vp-stats-view {
+	position: relative;
+	flex: 1 0 auto;
+	min-height: 24px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: var(--radius-xs);
+	background: none;
+	color: #e8eaed;
+	font: 700 10px/1 var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.vp-stats .vp-stats-view:hover {
+	background: rgb(255 255 255 / 0.12);
+}
+
+.vp-stats .vp-stats-view.vp-stats-view-on {
+	background: #e8eaed;
+	color: #121418;
+}
+
+.vp-stats .vp-stats-view:focus-visible {
+	outline: 2px solid #8ab4f8;
+	outline-offset: 1px;
+}
+
 .vp-stats .vp-stats-group {
 	display: grid;
 	grid-template-columns: 7em 1fr;
@@ -24266,12 +24307,67 @@ textarea.tb:where(:disabled) {
 	gap: 4px;
 }
 
-/* A finger's size on a touch screen. */
+/* A finger's size on a touch screen. The view buttons are drawn 30px tall
+   and take a touch 44px tall and at least 44px wide: the reach past their
+   face is clear room above and below the track, so no two overlap. */
 @media (pointer: coarse) {
 	.vp-stats .vp-stats-button {
 		min-height: 34px;
 		padding: 0 12px;
 	}
+
+	.vp-stats .vp-stats-views {
+		margin: 5px 0 8px;
+	}
+
+	.vp-stats .vp-stats-view {
+		min-width: 44px;
+		min-height: 30px;
+		font-size: 11px;
+	}
+
+	.vp-stats .vp-stats-view::before {
+		content: "";
+		position: absolute;
+		inset: -7px 0;
+	}
+}
+
+/* The key over the view while a view is up (ViewKeyCard in ViewParts.tsx):
+   top right, clear of the bar, the touch sticks and the axes along the foot,
+   and of the stats overlay at the top left. Solid, so a screenshot reads it
+   whatever is behind; it takes no touch. */
+.vp-view-key {
+	position: absolute;
+	top: var(--chrome-top);
+	right: calc(var(--edge) * 2 + var(--right-w, 0px));
+	z-index: 4;
+	display: grid;
+	gap: 2px;
+	box-sizing: border-box;
+	width: 232px;
+	max-width: calc(100% - var(--edge) * 4);
+	padding: 6px 2px 4px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	color: var(--fg);
+	pointer-events: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.vp-view-key .vp-view-key-title {
+	padding: 0 6px;
+	font-size: var(--text-md);
+	font-weight: 700;
+}
+
+.vp-view-key .vp-view-key-note {
+	padding: 0 6px 2px;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
 }
 
 /* Touch sticks, where a touch screen has no keys: move on the left, look on
@@ -24985,7 +25081,8 @@ textarea.tb:where(:disabled) {
 	color: var(--fg);
 }
 
-/* A heatmap's colours, as the composite draws them: see heatColour. */
+/* A view's colours, as the shaders draw them: the bar's gradient is set
+   inline from renderLegend, so it cannot drift from the shaders' own. */
 .render-legend {
 	display: grid;
 	gap: 3px;
@@ -24995,27 +25092,6 @@ textarea.tb:where(:disabled) {
 .render-legend-bar {
 	height: 10px;
 	border-radius: 3px;
-	background: linear-gradient(
-		to right,
-		rgb(8 56 15) 0%,
-		rgb(26 184 41) 30%,
-		rgb(242 217 31) 55%,
-		rgb(230 36 15) 80%,
-		rgb(255 255 255) 100%
-	);
-}
-
-.render-legend-lights .render-legend-bar {
-	background: linear-gradient(
-		to right,
-		rgb(8 8 10) 0%,
-		rgb(8 8 10) 6%,
-		rgb(8 56 15) 6%,
-		rgb(26 184 41) 30%,
-		rgb(242 217 31) 55%,
-		rgb(230 36 15) 80%,
-		rgb(255 255 255) 100%
-	);
 }
 
 .render-legend-ends {

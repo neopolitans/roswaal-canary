@@ -3754,20 +3754,34 @@ export function heatStyled(mode: RenderMode): boolean {
 	return mode === "cost" || mode === "lights";
 }
 
-/** The heatmaps' ramp, as the composite's heatColour draws it: dark green, green, yellow, red, white. */
+/**
+ * The heatmaps' ramp, dark purple through blue and green to yellow: viridis at
+ * nine points, which rises evenly in lightness and reads the same with any
+ * common colour blindness, and in greyscale. The composite's heatColour
+ * (renderViews.ts's HEAT_WGSL and HEAT_GLSL) and the legends' bars are both
+ * written from these.
+ */
+export const HEAT_STOPS: readonly (readonly [number, readonly [number, number, number]])[] = [
+	[0, [0.267, 0.004, 0.329]],
+	[0.125, [0.278, 0.173, 0.478]],
+	[0.25, [0.231, 0.322, 0.545]],
+	[0.375, [0.173, 0.447, 0.557]],
+	[0.5, [0.129, 0.569, 0.549]],
+	[0.625, [0.157, 0.682, 0.502]],
+	[0.75, [0.369, 0.788, 0.384]],
+	[0.875, [0.678, 0.863, 0.188]],
+	[1, [0.992, 0.906, 0.145]],
+];
+/** The lighting heatmap's colour where no light reaches: near black, below the ramp's start. */
+export const HEAT_NONE: readonly [number, number, number] = [0.03, 0.03, 0.04];
+
+/** The heatmaps' ramp at `h`, as the composite's heatColour draws it: see HEAT_STOPS. */
 export function heatRamp(h: number): [number, number, number] {
 	const t = Math.min(1, Math.max(0, h));
-	const stops: [number, [number, number, number]][] = [
-		[0, [0.03, 0.22, 0.06]],
-		[0.3, [0.1, 0.72, 0.16]],
-		[0.55, [0.95, 0.85, 0.12]],
-		[0.8, [0.9, 0.14, 0.06]],
-		[1, [1, 1, 1]],
-	];
 	let k = 0;
-	while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
-	const [t0, a] = stops[k];
-	const [t1, b] = stops[k + 1];
+	while (k < HEAT_STOPS.length - 2 && t > HEAT_STOPS[k + 1][0]) k++;
+	const [t0, a] = HEAT_STOPS[k];
+	const [t1, b] = HEAT_STOPS[k + 1];
 	const f = (t - t0) / (t1 - t0);
 	return [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * f) as [number, number, number];
 }
@@ -3795,14 +3809,20 @@ export type RenderLegend =
 	| { kind: "bar"; stops: string; ticks: string[]; caption: string }
 	| { kind: "key"; items: { colour: string; label: string }[] };
 
-const cssColour = (c: readonly number[]) =>
+/** A colour of the shaders' (0 to 1 a channel) as CSS: what the legends' swatches are painted. */
+export const cssColour = (c: readonly number[]) =>
 	`rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(" ")})`;
 
-/** The ramp from `from` to white, as a CSS gradient's stops. */
+/** The heatmaps' ramp from `from` to its end, as a CSS gradient's stops: see HEAT_STOPS. */
 function rampStops(from: number): string {
-	return [0, 0.3, 0.55, 0.8, 1]
-		.map((t) => `${cssColour(heatRamp(Math.max(from, t)))} ${t * 100}%`)
-		.join(", ");
+	return HEAT_STOPS.map(([t]) => `${cssColour(heatRamp(Math.max(from, t)))} ${t * 100}%`).join(
+		", ",
+	);
+}
+
+/** The ticks of a heatmap's bar: its full split in quarters, the last "or more". */
+function fullTicks(full: number): string[] {
+	return [0, 1, 2, 3, 4].map((k) => (k < 4 ? `${(full * k) / 4}` : `${full}+`));
 }
 
 /** The ticks of a share's bar, every quarter. */
@@ -3816,13 +3836,32 @@ const HAZE_CAPTION: Record<HazeShown, string> = {
 };
 
 /**
- * The legend of each view after the two heatmaps, which have their own
- * (Viewport.tsx). `haze`: what the place has for the Atmosphere haze view.
+ * What each view's colours mean: in the Rendering panel, and in the key over
+ * the view (viewKey). `haze`: what the place has for the Atmosphere haze view.
+ * Null for a view drawn in the place's own colours.
  */
 export function renderLegend(
 	mode: RenderMode,
 	haze: HazeShown = "atmosphere",
 ): RenderLegend | null {
+	if (mode === "cost") {
+		return {
+			kind: "bar",
+			stops: rampStops(0),
+			ticks: fullTicks(COST_FULL),
+			caption: "Texture reads and light tests a pixel",
+		};
+	}
+	if (mode === "lights") {
+		// Black for none, below the ramp's start, as heatColour draws it.
+		const none = cssColour(HEAT_NONE);
+		return {
+			kind: "bar",
+			stops: `${none} 0%, ${none} 3%, ${cssColour(heatRamp(0))} 3%, ${rampStops(0)}`,
+			ticks: fullTicks(LIGHTS_FULL),
+			caption: "Lights reaching a pixel; black for none",
+		};
+	}
 	if (mode === "reflections") {
 		const [low, full] = REFLECT_RAMP.map(cssColour);
 		return {
@@ -3892,6 +3931,47 @@ export function renderLegend(
 		return { kind: "key", items };
 	}
 	return null;
+}
+
+/** The views Roswaal's WebGL2 renderer does not draw: the picture as ever there. */
+export const WEBGPU_ONLY_VIEWS: readonly RenderMode[] = [
+	"skyPath",
+	"reflections",
+	"glowArea",
+	"haze",
+];
+
+/** What the views without a legend show, for their key. */
+const VIEW_NOTES: Partial<Record<RenderMode, string>> = {
+	wireframe: "Every part's edges",
+	glow: "The glow alone, over black",
+};
+
+/** The key over the view: its name, its legend, and a line where it has no colours of its own. */
+export interface ViewKey {
+	title: string;
+	legend: RenderLegend | null;
+	note?: string;
+}
+
+/**
+ * The key drawn over the view while a view is up, so a screenshot explains
+ * itself: the view's name (with its heat style) and renderLegend's colours.
+ * Null for Final output. `backend`: the renderer drawing, null if none yet.
+ */
+export function viewKey(
+	render: Pick<RenderSettings, "mode" | "heat">,
+	haze: HazeShown,
+	backend: "WebGPU" | "WebGL2" | null,
+): ViewKey | null {
+	const { mode } = render;
+	if (mode === "lit") return null;
+	const name = RENDER_MODES.find(([m]) => m === mode)?.[1] ?? mode;
+	const heat = heatStyled(mode) ? RENDER_HEAT.find(([h]) => h === render.heat)?.[1] : undefined;
+	const title = heat ? `${name} · ${heat}` : name;
+	if (backend === "WebGL2" && WEBGPU_ONLY_VIEWS.includes(mode))
+		return { title, legend: null, note: "WebGPU only: not drawn here" };
+	return { title, legend: renderLegend(mode, haze), note: VIEW_NOTES[mode] };
 }
 
 /**

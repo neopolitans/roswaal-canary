@@ -2571,6 +2571,139 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * The motion budget (MotionBudget) over an orbit drag and a pinch zoom as a
+	 * profile's moving rows make them, M103 at the top level: no moving frame
+	 * takes more than MOTION_BUDGET of background redraws but a single job or
+	 * one that waited its limit, never two heavy steps, and nothing waits more
+	 * than MOTION_WAIT frames. At rest afterwards the picture is the one drawn
+	 * with the budget off, pixel for pixel. The sun's maps drawn over the orbit
+	 * are counted: 26 over the orbit and none over the pinch, where canary.271's fit
+	 * drew 66 and 3 (the same run on a355b6df, whose picture at rest after it
+	 * is this one, byte for byte).
+	 */
+	it("shares the background redraws out while the camera moves, the picture at rest as without", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MOTION_BUDGET, MOTION_WAIT } = await import(
+			"../src/extensions/placeEditor/app/viewport/view.js"
+		);
+		const target = [0, 0, 0];
+		const start = [60, 50, 60];
+		const dist = Math.hypot(...start);
+		const pitch = Math.asin(start[1] / dist);
+		const yaw0 = Math.atan2(start[0], start[2]);
+		const pose = (yaw: number, d: number): Camera => {
+			const back = [
+				Math.cos(pitch) * Math.sin(yaw),
+				Math.sin(pitch),
+				Math.cos(pitch) * Math.cos(yaw),
+			];
+			return { eye: target.map((v, a) => v + d * back[a]), at: target, near: 0.5, far: 5000 };
+		};
+		// 720 px a second at 0.008 radians a pixel, 60 frames a second; the pinch 0.985 a frame.
+		const orbit = Array.from({ length: 98 }, (_, i) => pose(yaw0 + (i + 1) * 0.096, dist));
+		const turned = yaw0 + 98 * 0.096;
+		const pinch = Array.from({ length: 80 }, (_, i) => pose(turned, dist * 0.985 ** (i + 1)));
+		const run = async (budgetOn: boolean) => {
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas();
+			const { scene, lighting } = m103();
+			await view.init(canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			const top = qualityLevel(TOP_LEVEL);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features: onThisDevice(top.features) });
+			view.setLighting(litFor(lighting, onThisDevice(top.features)));
+			view.setScene(scene);
+			const inner = view as unknown as {
+				building: Set<string>;
+				motion: {
+					enabled: boolean;
+					last: {
+						on: boolean;
+						jobs: string[];
+						spent: number;
+						heavy: number;
+						aged: string[];
+						waited: string[];
+					};
+				};
+			};
+			inner.motion.enabled = budgetOn;
+			const draw = async (camera: Camera) => {
+				view.draw(camera);
+				await view.settled();
+			};
+			// Until everything the view builds after its start is built and drawn
+			// with: a pass finishing late (the near maps' opening by compute, the
+			// cells' spread) asks for every map again, which is not the motion's.
+			const flags = view as unknown as { skyDirty: boolean };
+			let quiet = 0;
+			for (let i = 0; i < 400 && (inner.building.size > 0 || quiet < 20); i++) {
+				quiet = flags.skyDirty ? 0 : quiet + 1;
+				await draw(pose(yaw0, dist));
+				await new Promise((r) => setTimeout(r, 10));
+			}
+			expect(inner.building.size).toBe(0);
+			for (let i = 0; i < 40; i++) await draw(pose(yaw0, dist));
+			const before = view.redraws();
+			let moving = 0;
+			let passed = 0;
+			let longest = 0;
+			const waiting = new Map<string, number>();
+			const counts = { orbit: 0, pinch: 0 };
+			for (const [name, path] of [
+				["orbit", orbit],
+				["pinch", pinch],
+			] as const) {
+				const was = view.redraws().sunMaps;
+				for (const camera of path) {
+					await draw(camera);
+					const f = inner.motion.last;
+					if (!f.on) continue;
+					moving++;
+					if (f.waited.length > 0) passed++;
+					expect(f.heavy).toBeLessThanOrEqual(1);
+					if (f.spent > MOTION_BUDGET + 1e-9)
+						expect([f.jobs, f.jobs.length === 1 || f.aged.length > 0]).toEqual([f.jobs, true]);
+					for (const job of [...waiting.keys()]) if (!f.waited.includes(job)) waiting.delete(job);
+					for (const job of f.waited) {
+						const n = (waiting.get(job) ?? 0) + 1;
+						waiting.set(job, n);
+						longest = Math.max(longest, n);
+					}
+				}
+				counts[name] = view.redraws().sunMaps - was;
+			}
+			const refills = view.redraws().nearMaps - before.nearMaps;
+			// At rest: everything left drawn, as before the budget.
+			const end = pinch[pinch.length - 1];
+			for (let i = 0; i < 150; i++) await draw(end);
+			await view.gone();
+			expect(view.gpuErrors()).toEqual([]);
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			const picture = await pixels(drawn.device, drawn.texture);
+			view.destroy();
+			return { picture, moving, passed, longest, counts, refills };
+		};
+		const off = await run(false);
+		const on = await run(true);
+		// The budget applied on the moving frames and passed jobs over, none past
+		// its limit, and the near maps' refills kept up with the motion.
+		expect(on.moving).toBeGreaterThan(150);
+		expect(off.moving).toBe(0);
+		expect(on.passed).toBeGreaterThan(0);
+		expect(on.longest).toBeLessThanOrEqual(MOTION_WAIT);
+		expect(on.refills).toBeGreaterThanOrEqual(off.refills);
+		// The sun's maps over the orbit and the pinch: see the comment above.
+		expect(on.counts).toEqual(off.counts);
+		expect(on.counts.orbit).toBeLessThanOrEqual(26);
+		expect(on.counts.pinch).toBe(0);
+		const change = lumaShift(off.picture, on.picture, 2);
+		expect(change).toEqual({ mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 });
+	}, 240_000);
+
+	/**
 	 * The near maps' opening over only the texels read (nearReadRect), and a
 	 * refill's opening over two steps a map. A room of 1-stud walls under a
 	 * roof of 1-stud struts, which the opening takes out, the camera inside.

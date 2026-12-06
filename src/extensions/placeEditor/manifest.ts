@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.123.1",
+	version: "0.124.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.124.0",
+			roswaal: "1.1.0-canary.277",
+			date: "2026-12-07",
+			text: "Sky cells ease over after a swap inside the cells (CellEase, CELL_BLEND 0.5 s): an eased set per kind, first written with what the shader showed, then the new cells blended over it each frame (coarse a quarter of its slices a frame), a MotionBudget job \"ease\". The place shader is byte-identical to 0.123.1's (cellease.test.ts holds its hashes).",
+		},
 		{
 			version: "0.123.1",
 			roswaal: "1.1.0-canary.276",

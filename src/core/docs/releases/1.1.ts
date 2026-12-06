@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.277",
+		date: "2026-12-07",
+		headline: "Shading eases over after flying a distance, at no cost at rest.",
+		changed: [
+			"After flying a distance, the sky's shading eases over in half a second instead of switching, now worked out in the lighting cells themselves: nothing more is drawn once it settles. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.276",
 		date: "2026-12-07",
 		headline: "Back to full speed: the shading blend after flying is taken out for now.",

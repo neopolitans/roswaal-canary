@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.271",
+		date: "2026-12-07",
+		headline: "Lights fade in where you look after a jump, instead of slowing the view.",
+		changed: [
+			"After the camera jumps somewhere new, PointLights, SpotLights and SurfaceLights fade in as their light is worked out, nearest and in view first, rather than slowing every frame until it is. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.270",
 		date: "2026-12-07",
 		headline: "Smoother flying past the sky's near maps, and profiles always measure the finished picture.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.120.2",
+	version: "0.121.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.121.0",
+			roswaal: "1.1.0-canary.271",
+			date: "2026-12-07",
+			text: "Light grid pop-in (WebGPU): a cascade jumped past moves at once, cleared, and is read while it fills, an unfilled cell giving no light-object light rather than the per-pixel loop; gridRead fixed per pipeline (LIT_GRID). Jump fills rank bricks by view then distance (lightGridRank), 16,384 a frame; each cell stamps its fill time in gridB.w and fades in over 0.25 s, crossfading from the coarser cascade.",
+		},
 		{
 			version: "0.120.2",
 			roswaal: "1.1.0-canary.270",

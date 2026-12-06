@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.286",
+		date: "2026-12-07",
+		headline: "A fourth depth of field test switch.",
+		added: [
+			"A Depth of field test switch, blur kept in the picture, off: moving frames no longer write and read the full-size depth for it. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.285",
 		date: "2026-12-07",
 		headline: "Depth of field's speed-ups return as test switches.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.127.0",
+	version: "0.128.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.128.0",
+			roswaal: "1.1.0-canary.286",
+			date: "2026-12-07",
+			text: "dofAlphaTest (Tests, off): the solid pipelines write the depth of field's blur into the frame's alpha (DOF_ALPHA constant, U.dofKept), see-through parts, Glass, Decals and effects keep it (alpha blend zero/one), and fsDofDownKept reads it, so a moving frame stores and reads no full-size depth for the depth of field. Off, the picture is canary.285's; the place shader's text changed.",
+		},
 		{
 			version: "0.127.0",
 			roswaal: "1.1.0-canary.285",

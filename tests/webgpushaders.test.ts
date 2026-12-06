@@ -5016,6 +5016,229 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
+	 * A DepthOfFieldEffect with each pixel's blur kept in the frame's alpha by
+	 * the place's shader (dofAlphaTest), its passes reading it there and not
+	 * the place's depth: as the depth's picture to a rounding, wide, slight and
+	 * near, with Neon's glow and without, a see-through pane over a blurred
+	 * wall and Glass in focus in front of it; inside the focus, the very
+	 * pixels drawn without one. No depth of field, or its switch off: the very
+	 * frame. While the camera moves, the place's pass stores no depth, and the
+	 * composite's loads none.
+	 */
+	it("keeps the depth of field's blur in the frame, as the depth has it", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const [wide, high] = [800, 520];
+		Object.assign(canvas, { width: wide, height: high, clientWidth: wide, clientHeight: high });
+		const { scene, lighting } = m103();
+		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const material = (name: string) => MATERIALS.findIndex((m) => m.name === name);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const f = high / 2 / Math.tan((35 * Math.PI) / 180);
+		const studs = (px: number, d: number) => (px * d) / f;
+		type Part = { size: number[]; at: number[]; colour: number[]; alpha?: number; mat?: string };
+		const solid: Part[] = [];
+		const seeThrough: Part[] = [];
+		// A box `w` by `h` pixels, its middle at (x, y) on the screen, `d` studs off.
+		const box = (x: number, y: number, w: number, h: number, d: number) => ({
+			size: [studs(w, d), studs(h, d), 0.05],
+			at: [studs(x - wide / 2, d), studs(high / 2 - y, d), -d],
+		});
+		const distances = [10, 20, 40, 80, 160, 320];
+		const edges = distances.map((_, i) => Math.round(66 + i * 133));
+		distances.forEach((d, i) => {
+			solid.push({ ...box(edges[i] - 25, 150, 50, 100, d), colour: [230, 230, 230] });
+			solid.push({ ...box(edges[i] + 25, 150, 50, 100, d), colour: [0, 0, 0] });
+		});
+		for (let k = 0; k < 20; k++)
+			solid.push({
+				...box(40 + k * 40, 390, 40, 160, 200),
+				colour: k % 2 ? [0, 0, 0] : [230, 230, 230],
+			});
+		solid.push({ ...box(400, 390, 24, 160, 15), colour: [220, 30, 30] });
+		// Neon: one blurred far off, one in focus.
+		solid.push({ ...box(80, 390, 40, 120, 150), colour: [40, 200, 255], mat: "Neon" });
+		solid.push({ ...box(215, 390, 30, 100, 12), colour: [255, 120, 40], mat: "Neon" });
+		// A pane half see-through over the blurred wall, and Glass in focus in front of it.
+		seeThrough.push({ ...box(570, 390, 100, 120, 100), colour: [255, 255, 255], alpha: 128 });
+		seeThrough.push({
+			...box(695, 390, 90, 120, 12),
+			colour: [200, 230, 255],
+			alpha: 140,
+			mat: "Glass",
+		});
+		const rows = (parts: Part[]) => {
+			const data = new Float32Array(SCENE_STRIDE * parts.length);
+			parts.forEach((p, i) => {
+				const one = row.slice();
+				const words = new Uint32Array(one.buffer);
+				const [r, g, b] = p.colour;
+				words[12] = (r | (g << 8) | (b << 16) | ((p.alpha ?? 255) << 24)) >>> 0;
+				words[14] = (words[14] & ~255) | material(p.mat ?? "SmoothPlastic");
+				one.set([p.size[0], 0, 0, 0, p.size[1], 0, 0, 0, p.size[2]], 0);
+				one.set(p.at, 9);
+				data.set(one, i * SCENE_STRIDE);
+			});
+			return { data, count: parts.length };
+		};
+		const rig = {
+			...scene,
+			kinds: { ...empty(scene.kinds), block: rows(solid) },
+			translucent: { ...empty(scene.translucent), block: rows(seeThrough) },
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, rig);
+		view.resize(wide, high);
+		const top = qualityLevel(TOP_LEVEL);
+		const base = { ...onThisDevice(top.features), atmosphere: false, fog: false, bloom: false };
+		view.setQuality(viewQuality(top, 1));
+		const camera: Camera = { eye: [0, 0, 0], at: [0, 0, -1], near: 0.5, far: 5000 };
+		const inner = view as unknown as { dofTestSeen: number; glowFrames: { laidAfter: number } };
+		const drawn = async (
+			depthOfField: { far: number; near: number; focus: number; radius: number } | undefined,
+			features: object = {},
+		) => {
+			view.setRender({ ...DEFAULT_RENDER, features: { ...base, ...features } });
+			view.setLighting(
+				litFor({ ...lighting, post: { ...lighting.post, depthOfField } }, { ...base, ...features }),
+			);
+			await view.pipelinesReady();
+			let last: Uint8Array | null = null;
+			for (let i = 0; i < 40; i++) {
+				const before = view.redraws().depthOfField ?? 0;
+				view.draw(camera);
+				await view.settled();
+				const shown = current();
+				if (!shown) throw new Error("nothing drawn");
+				const px = await pixels(shown.device, shown.texture);
+				const passes = (view.redraws().depthOfField ?? 0) - before;
+				if (last && px.every((v, k) => v === last?.[k]))
+					return { px, passes, red: shown.texture.format === "bgra8unorm" ? 2 : 0 };
+				last = px;
+			}
+			throw new Error("never settled");
+		};
+		const same = (a: Uint8Array, b: Uint8Array) => a.every((v, i) => v === b[i]);
+		/** How far apart two pictures are, in 8-bit levels: the most, the mean and the share over 4. */
+		const apart = (a: Uint8Array, b: Uint8Array) => {
+			let most = 0;
+			let sum = 0;
+			let over = 0;
+			let n = 0;
+			for (let i = 0; i < a.length; i++) {
+				if (i % 4 === 3) continue;
+				const d = Math.abs(a[i] - b[i]);
+				most = Math.max(most, d);
+				sum += d;
+				if (d > 4) over++;
+				n++;
+			}
+			return { most, mean: sum / n, over: over / n };
+		};
+		const kept = { dofAlphaTest: true };
+		for (const glow of [false, true]) {
+			const lit = { neonGlow: glow };
+			const none = await drawn(undefined, lit);
+			// No depth of field, its switch on: the very frame; and with one switched off.
+			expect(same((await drawn(undefined, { ...lit, ...kept })).px, none.px)).toBe(true);
+			const whole = { far: 1, near: 0.75, focus: 0.05, radius: 30 };
+			const off = await drawn(whole, { ...lit, ...kept, depthOfField: false });
+			expect(off.passes).toBe(0);
+			expect(same(off.px, none.px)).toBe(true);
+			for (const [name, dof] of [
+				["wide", whole],
+				["slight", { far: 0.1, near: 0.75, focus: 0.05, radius: 30 }],
+				["near", { far: 0, near: 1, focus: 100, radius: 30 }],
+			] as const) {
+				const keptSoFar = () => view.redraws().depthOfFieldKept ?? 0;
+				const before = keptSoFar();
+				const depth = await drawn(dof, lit);
+				expect(depth.passes).toBe(1);
+				expect(keptSoFar()).toBe(before);
+				const fromAlpha = await drawn(dof, { ...lit, ...kept });
+				expect(fromAlpha.passes).toBe(1);
+				// Drawn with the blur kept, and blurred.
+				expect(keptSoFar()).toBeGreaterThan(before);
+				expect(inner.dofTestSeen & 4).toBe(4);
+				expect(same(fromAlpha.px, none.px)).toBe(false);
+				// As the depth's picture to a rounding: the blur held in 255ths moves a
+				// gather's tap across a texel's edge here and there, along a few rows
+				// of an edge between a far board and the sky (26 levels at most on
+				// Dawn, one channel in 2,700 more than 4 apart).
+				const fit = apart(fromAlpha.px, depth.px);
+				const blur = apart(depth.px, none.px);
+				expect(fit.most).toBeLessThanOrEqual(40);
+				expect(fit.mean).toBeLessThan(0.05);
+				expect(fit.mean).toBeLessThan(0.03 * blur.mean);
+				expect(fit.over).toBeLessThan(0.001);
+				// Inside the focus, the boards as drawn without one; for the far blurs.
+				if (name !== "near")
+					for (const at of edges.slice(0, 2))
+						for (let y = 110; y <= 190; y++)
+							for (let x = at - 45; x < at + 45; x++) {
+								const i = (y * wide + x) * 4;
+								for (let c = 0; c < 3; c++) expect(fromAlpha.px[i + c]).toBe(none.px[i + c]);
+							}
+			}
+			if (glow) expect(inner.glowFrames.laidAfter).toBeGreaterThan(0);
+		}
+		// The place's depth while the camera moves: stored for the depth of field
+		// with the switch off, not with it on; and loaded by the composite's pass
+		// only with it off. The place's pass clears to the sky, the composite's to black.
+		const encoderProto = Object.getPrototypeOf(current()?.device.createCommandEncoder() ?? {});
+		const begin = encoderProto.beginRenderPass;
+		const seenPasses: GPURenderPassDescriptor[] = [];
+		encoderProto.beginRenderPass = function (desc: GPURenderPassDescriptor) {
+			seenPasses.push(desc);
+			return begin.call(this, desc);
+		};
+		const depthOps = async (features: object) => {
+			await drawn({ far: 1, near: 0.75, focus: 0.05, radius: 30 }, features);
+			seenPasses.length = 0;
+			const moved: Camera = { ...camera, eye: [0.01, 0, 0], at: [0.01, 0, -1] };
+			view.draw(moved);
+			view.draw(camera);
+			await view.settled();
+			const colour = (p: GPURenderPassDescriptor) =>
+				[...p.colorAttachments][0]?.clearValue as { r: number; a: number } | undefined;
+			const place = seenPasses.filter((p) => p.depthStencilAttachment && colour(p)?.r === 0.56);
+			// The composite's: the first pass with a depth after the depth of field's
+			// own, which clear to nothing and have none.
+			const composite = seenPasses.filter(
+				(p, i) =>
+					p.depthStencilAttachment &&
+					i > 0 &&
+					!seenPasses[i - 1].depthStencilAttachment &&
+					colour(seenPasses[i - 1])?.a === 0,
+			);
+			return {
+				place: place.map((p) => p.depthStencilAttachment?.depthStoreOp),
+				composite: composite.map((p) => p.depthStencilAttachment?.depthLoadOp),
+			};
+		};
+		try {
+			const byDepth = await depthOps({ neonGlow: false });
+			expect(byDepth.place.length).toBe(2);
+			expect(byDepth.place.every((op) => op === "store")).toBe(true);
+			expect(byDepth.composite).toEqual(["load", "load"]);
+			const byAlpha = await depthOps({ ...kept, neonGlow: false });
+			expect(byAlpha.place.length).toBe(2);
+			expect(byAlpha.place).toEqual(["discard", "discard"]);
+			expect(byAlpha.composite).toEqual(["clear", "clear"]);
+		} finally {
+			encoderProto.beginRenderPass = begin;
+		}
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
+
+	/**
 	 * The guard on the depth of field's test switches: canary.281 drew every
 	 * moving frame as if the canvas could be read when its configure had
 	 * thrown, each refused whole by the GPU, with nothing to stop it. A

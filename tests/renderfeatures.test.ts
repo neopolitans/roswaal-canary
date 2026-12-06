@@ -77,6 +77,7 @@ describe("the Rendering panel's switches", () => {
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",
+			"dofAlphaTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

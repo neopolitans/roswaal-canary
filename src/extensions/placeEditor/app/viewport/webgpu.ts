@@ -136,9 +136,6 @@ import {
 	coarseOrigin,
 	coarseRestarts,
 	DEFAULT_RENDER,
-	DOF_GATHERED,
-	DOF_HALF,
-	DOF_QUARTERED,
 	dofActive,
 	dofBlock,
 	type EffectSteps,
@@ -553,9 +550,7 @@ ${
 /**
  * A DepthOfFieldEffect, at half the view's size: the frame made small with
  * each pixel's blur from its depth (fsDofDown), then blurred by it
- * (fsDofBlur), or made a quarter size for a slight blur (fsDofQuarter); the
- * composite lays it over the frame (fsComposite), or a moving frame's pass
- * blends it over the place drawn into the canvas (fsDofOver). Its
+ * (fsDofBlur); the composite lays it over the frame (fsComposite). Its
  * uniform is dofBlock's. The curve, its size and the slight blurs' sharp
  * edge with a soft foot were fitted to Studio's screen captures (see
  * DOF_SIGMA); the order to its glow too: an in-focus Neon keeps its glow
@@ -696,43 +691,6 @@ struct Down { @location(0) colour: vec4f, @location(1) parts: vec4f };
 	}
 	return vec4f(sum / total, w);
 }
-
-// A slight blur's frame (view.ts's dofQuarter): the small frame made a
-// quarter of the view's size, in place of the gather. Each texel weighs the
-// 4 x 4 small texels round it, the outer ring's by dof[2].w a side, so the
-// composite, reading it between four, blurs by dof[2].x. A sharp part in
-// front of a blurred background is left out of the background's texels,
-// as in fsDofDown; a texel of sharp pixels holds its blurred neighbours'
-// colour, for the composite reads it between theirs, as in fsDofBlur.
-@fragment fn fsDofQuarter(@builtin(position) at: vec4f) -> @location(0) vec4f {
-	let most = vec2i(textureDimensions(src)) - vec2i(1);
-	let q = vec2i(floor(at.xy)) * 2;
-	// The widest blur of the four the texel is made from.
-	var widest = 0.0;
-	for (var j = 0; j < 4; j++) {
-		widest = max(widest, abs(textureLoad(src, min(q + vec2i(j & 1, j >> 1), most), 0).a));
-	}
-	var sum = vec3f(0.0);
-	var total = 0.0;
-	var fill = vec3f(0.0);
-	var filled = 0.0;
-	for (var j = 0; j < 16; j++) {
-		let o = vec2i(j & 3, j >> 2) - vec2i(1);
-		let t = textureLoad(src, clamp(q + o, vec2i(0), most), 0);
-		let s = abs(t.a);
-		// The outer ring's weight, a side: o is -1 or 2 there.
-		let outer = select(vec2f(1.0), vec2f(dof[2].w), (o < vec2i(0)) | (o > vec2i(1)));
-		let w = outer.x * outer.y;
-		let like = w * (1.0 - smoothstep(0.5, 1.5, widest - s));
-		sum += t.rgb * like;
-		total += like;
-		let blurred = w * step(0.5, s);
-		fill += t.rgb * blurred;
-		filled += blurred;
-	}
-	let own = sum / max(total, 1e-4);
-	return vec4f(select(own, fill / max(filled, 1e-4), widest < 0.5 && filled > 0.0), 1.0);
-}
 `;
 }
 
@@ -754,9 +712,7 @@ const POST = /* wgsl */ `
 // The glow's wide blur; tex holds its narrow one: see GLOW_NARROW and GLOW_WIDE.
 @group(0) @binding(5) var wide: texture_2d<f32>;
 // A DepthOfFieldEffect's blurred frame and each pixel's share of it (see
-// dofWgsl), whether it is laid (x), whether the blurred frame is the
-// half-size or quarter-size one, with no gather and no near share in it (y;
-// view.ts's dofBlock), and which of the two (z, the quarter).
+// dofWgsl), and whether it is laid (x).
 @group(1) @binding(0) var dofBlurred: texture_2d<f32>;
 @group(1) @binding(1) var<uniform> dofOn: vec4f;
 @group(1) @binding(2) var dofParts: texture_2d<f32>;
@@ -858,55 +814,30 @@ const GLOW_EDGE = vec3f(${GLOW_AREA_EDGE.map((v) => v.toFixed(1)).join(", ")});
 	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 0.0); }
 	return vec4f(g, 0.0);
 }
-// A DepthOfFieldEffect's blurred frame at a pixel, in display values, and
-// the pixel's share of it: its own (dofParts), or the near blur's spread
-// over it where more. The half or quarter-size frame (dofOn.y) holds no near
-// share; the quarter-size one (dofOn.z) is read where the pixel's centre
-// falls in it.
-fn dofMine(px: vec2i) -> f32 {
-	let parts = textureLoad(dofParts, px / 2, 0);
-	let odd = (px % 2) == vec2i(1);
-	return select(select(parts.x, parts.y, odd.x), select(parts.z, parts.w, odd.x), odd.y);
-}
-fn dofLaid(i: Out) -> vec4f {
-	let at = select(i.uv, i.clip.xy / (4.0 * vec2f(textureDimensions(dofBlurred))), dofOn.z > 0.5);
-	let b = textureSampleLevel(dofBlurred, samp, at, 0.0);
-	let mine = dofMine(vec2i(i.clip.xy));
-	let share = clamp(max(mine, select(b.a, 0.0, dofOn.y > 0.5)), 0.0, 1.0);
-	return vec4f(pow(max(b.rgb, vec3f(0.0)), vec3f(1.0 / 2.2)), share);
-}
-// The depth of field over the place drawn straight into the screen, where
-// no composite runs (see dofOver in draw): blended by its share, in a pass
-// that loads the place, before the glow is added as the moving frames add it.
-// A pixel in focus, with no near blur spread over it (none but the
-// gather's), is left as it is, its blurred frame not read.
-@fragment fn fsDofOver(i: Out) -> @location(0) vec4f {
-	if (dofOn.y > 0.5 && dofMine(vec2i(i.clip.xy)) <= 0.0) { return vec4f(0.0); }
-	return dofLaid(i);
-}
 @fragment fn fsComposite(i: Out) -> @location(0) vec4f {
 	// Glow source (p.w 5): the glow alone, over black, as it would be laid over the place.
 	if (p.w > 4.5) { return vec4f(glowOver(glowAt(i.uv), i.clip.xy), 1.0); }
-	let px = vec2i(i.clip.xy);
-	if (p.w > 0.5) {
-		let f = textureLoad(frame, px, 0).rgb;
-		// Triangle density (p.w 4): shares and shading.
-		if (p.w > 3.5) { return vec4f(densityColour(f), 1.0); }
-		// Overdraw (p.w 3): the frame holds counts' shares.
-		if (p.w > 2.5) { return vec4f(overdrawColour(f.r), 1.0); }
-		// A heatmap (p.w 1, or 2 for lights): the frame holds shares, not colours.
-		return vec4f(heatColour(f.r, p.w > 1.5), 1.0);
-	}
+	let f = textureLoad(frame, vec2i(i.clip.xy), 0).rgb;
+	// Triangle density (p.w 4): shares and shading.
+	if (p.w > 3.5) { return vec4f(densityColour(f), 1.0); }
+	// Overdraw (p.w 3): the frame holds counts' shares.
+	if (p.w > 2.5) { return vec4f(overdrawColour(f.r), 1.0); }
+	// A heatmap (p.w 1, or 2 for lights): the frame holds shares, not colours.
+	if (p.w > 0.5) { return vec4f(heatColour(f.r, p.w > 1.5), 1.0); }
 	// The glow spreads over Decals and Textures too: one over Neon has already
 	// kept the Neon beneath it from glowing, in the glow's pass, and the author's
 	// captures show the glow of the Neon left showing laid over the image round it.
 	// As the moving frames lay it (glowOver), so stopping changes nothing.
-	var c = textureLoad(frame, px, 0).rgb;
+	var c = f;
 	// The depth of field before the glow: in Studio's captures an in-focus
 	// Neon keeps its glow whole over a blurred background.
 	if (dofOn.x > 0.5) {
-		let m = dofLaid(i);
-		c = mix(c, m.rgb, m.a);
+		let b = textureSampleLevel(dofBlurred, samp, i.uv, 0.0);
+		let px = vec2i(i.clip.xy);
+		let parts = textureLoad(dofParts, px / 2, 0);
+		let odd = (px % 2) == vec2i(1);
+		let mine = select(select(parts.x, parts.y, odd.x), select(parts.z, parts.w, odd.x), odd.y);
+		c = mix(f, pow(max(b.rgb, vec3f(0.0)), vec3f(1.0 / 2.2)), clamp(max(mine, b.a), 0.0, 1.0));
 	}
 	if (glowHere(i.clip.xy)) { c = c + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - c); }
 	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
@@ -3824,10 +3755,6 @@ export class WebGpuView implements ViewRenderer {
 	private glowBlurred = false;
 	/** The glow blended over the place in the place's own pass, the camera moving: see fsGlowAdd. */
 	private glowAdd: GPURenderPipeline | null = null;
-	/** The depth of field blended over the place where no composite runs: see fsDofOver. */
-	private dofOver: GPURenderPipeline | null = null;
-	/** Whether the canvas is configured to be read as well as drawn into: see dofOver in draw. */
-	private canvasRead = false;
 	private glowHeldVp = new Float32Array(16);
 	private glowHeldLean = false;
 	/** For the Profiler's row: the source held on every frame that allows it, still or not. */
@@ -3912,24 +3839,19 @@ export class WebGpuView implements ViewRenderer {
 	/** A DepthOfFieldEffect's two passes (see dofWgsl): none drawn till both are built. */
 	private dofDown: GPURenderPipeline | null = null;
 	private dofBlur: GPURenderPipeline | null = null;
-	/** A slight blur's pass in the gather's place (fsDofQuarter): gathered till it is built. */
-	private dofQuarter: GPURenderPipeline | null = null;
 	private dofDownLayout!: GPUBindGroupLayout;
 	private dofBlurLayout!: GPUBindGroupLayout;
 	private dofCompositeLayout!: GPUBindGroupLayout;
 	private dofParams!: GPUBuffer;
 	/** The composite's second group while no depth of field is laid: a texel, and off. */
 	private dofOff!: GPUBindGroup;
-	/** The composite's switches for the depth of field, on (see dofOn): gathered, quarter-size, half-size. */
+	/** The composite's switch for the depth of field, on. */
 	private dofOnParams!: GPUBuffer;
-	private dofQuarterParams!: GPUBuffer;
-	private dofHalfParams!: GPUBuffer;
 	/**
 	 * The depth of field's targets, half the frame's size, made the first time
 	 * a place has one: the small frame, each pixel's share of the blur, and
-	 * the blurred frame; and the quarter-size frame for slight blurs
-	 * (dofQuarter); and the groups that read them. One set for each of the
-	 * last two frames drawn into, as resize keeps two sizes (see `aside`),
+	 * the blurred frame; and the groups that read them. One set for each of
+	 * the last two frames drawn into, as resize keeps two sizes (see `aside`),
 	 * the latest last: going down and up again makes none again.
 	 */
 	private dofKept: {
@@ -3939,8 +3861,6 @@ export class WebGpuView implements ViewRenderer {
 		down: GPUBindGroup;
 		blur: GPUBindGroup;
 		composite: GPUBindGroup;
-		compositeQuarter: GPUBindGroup;
-		compositeHalf: GPUBindGroup;
 	}[] = [];
 	/** The composite's second group for this frame: see blurByDepth. */
 	private dofGroup: GPUBindGroup | null = null;
@@ -4995,7 +4915,6 @@ export class WebGpuView implements ViewRenderer {
 		this.format = navigator.gpu.getPreferredCanvasFormat();
 		// The device itself: configure takes no stand-in for it.
 		this.context.configure({ device: gpu.device, format: this.format, alphaMode: "opaque" });
-		this.canvasRead = false;
 
 		const d = this.device;
 		const module = await this.shaderModule();
@@ -5706,30 +5625,6 @@ export class WebGpuView implements ViewRenderer {
 						format: this.format,
 						blend: {
 							color: { srcFactor: "one-minus-dst", dstFactor: "one" },
-							alpha: { srcFactor: "zero", dstFactor: "one" },
-						},
-					},
-				],
-			},
-			primitive: { topology: "triangle-list" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "always" },
-			multisample: { count: this.samples },
-		});
-		// The depth of field blended over the place, by each pixel's share, its
-		// alpha left as it was: see fsDofOver.
-		this.pipeline((p) => (this.dofOver = p), {
-			layout: d.createPipelineLayout({
-				bindGroupLayouts: [this.compositeLayout, this.dofCompositeLayout],
-			}),
-			vertex: { module: post, entryPoint: "vsFull" },
-			fragment: {
-				module: post,
-				entryPoint: "fsDofOver",
-				targets: [
-					{
-						format: this.format,
-						blend: {
-							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
 							alpha: { srcFactor: "zero", dstFactor: "one" },
 						},
 					},
@@ -7207,10 +7102,6 @@ fn at(c: vec2i) -> u32 {
 		const off = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 		this.dofOnParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 		d.queue.writeBuffer(this.dofOnParams, 0, new Float32Array([1, 0, 0, 0]));
-		this.dofQuarterParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
-		d.queue.writeBuffer(this.dofQuarterParams, 0, new Float32Array([1, 1, 1, 0]));
-		this.dofHalfParams = d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
-		d.queue.writeBuffer(this.dofHalfParams, 0, new Float32Array([1, 1, 0, 0]));
 		const texel = d.createTexture({
 			size: [1, 1],
 			format: "rgba16float",
@@ -7254,9 +7145,6 @@ fn at(c: vec2i) -> u32 {
 		build(this.dofBlurLayout, "fsDofBlur", [half], (p) => {
 			this.dofBlur = p;
 		});
-		build(this.dofBlurLayout, "fsDofQuarter", [half], (p) => {
-			this.dofQuarter = p;
-		});
 	}
 
 	/** The depth of field's targets made for `frame`, given back with it. */
@@ -7288,15 +7176,10 @@ fn at(c: vec2i) -> u32 {
 		const small = d.createTexture({ size, format: "rgba16float", usage });
 		const parts = d.createTexture({ size, format: "rgba8unorm", usage });
 		const blurred = d.createTexture({ size, format: "rgba16float", usage });
-		const quarter = d.createTexture({
-			size: [Math.ceil(size[0] / 2), Math.ceil(size[1] / 2)],
-			format: "rgba16float",
-			usage,
-		});
 		const made = {
 			frame,
 			depth,
-			textures: [small, parts, blurred, quarter],
+			textures: [small, parts, blurred],
 			down: d.createBindGroup({
 				layout: this.dofDownLayout,
 				entries: [
@@ -7320,22 +7203,6 @@ fn at(c: vec2i) -> u32 {
 					{ binding: 2, resource: viewOf(parts) },
 				],
 			}),
-			compositeQuarter: d.createBindGroup({
-				layout: this.dofCompositeLayout,
-				entries: [
-					{ binding: 0, resource: viewOf(quarter) },
-					{ binding: 1, resource: { buffer: this.dofQuarterParams } },
-					{ binding: 2, resource: viewOf(parts) },
-				],
-			}),
-			compositeHalf: d.createBindGroup({
-				layout: this.dofCompositeLayout,
-				entries: [
-					{ binding: 0, resource: viewOf(small) },
-					{ binding: 1, resource: { buffer: this.dofHalfParams } },
-					{ binding: 2, resource: viewOf(parts) },
-				],
-			}),
 		};
 		kept.push(made);
 		return made;
@@ -7344,45 +7211,21 @@ fn at(c: vec2i) -> u32 {
 	/**
 	 * A DepthOfFieldEffect: the frame made half size with each pixel's blur
 	 * from its depth, then blurred by it, for the composite to lay over the
-	 * frame; a slight one with no gather, the half-size frame laid as it is
-	 * or made a quarter of the size (view.ts's dofBlock and dofQuarter).
-	 * False where its pipelines or targets are not there yet.
+	 * frame. False where its pipelines or targets are not there yet.
 	 */
-	private blurByDepth(
-		encoder: GPUCommandEncoder,
-		camera: Camera,
-		canvas: GPUTextureView | null = null,
-	): boolean {
+	private blurByDepth(encoder: GPUCommandEncoder, camera: Camera): boolean {
 		const t = this.dofTargetsNow();
 		if (!t || !this.dofDown || !this.dofBlur) return false;
-		// Read from the canvas, where the place was drawn straight into it
-		// (dofOver in draw): its texture is a new one each frame.
-		const down = canvas
-			? this.device.createBindGroup({
-					layout: this.dofDownLayout,
-					entries: [
-						{ binding: 0, resource: canvas },
-						{ binding: 1, resource: t.depth.createView() },
-						{ binding: 2, resource: { buffer: this.dofParams } },
-					],
-				})
-			: t.down;
-		const [small, parts, blurred, quarter] = t.textures;
-		const block = dofBlock(
-			this.lighting?.post,
-			camera.near,
-			camera.far,
-			this.width,
-			this.height,
-			!!this.dofQuarter,
+		const [small, parts, blurred] = t.textures;
+		this.device.queue.writeBuffer(
+			this.dofParams,
+			0,
+			dofBlock(this.lighting?.post, camera.near, camera.far, this.width, this.height),
 		);
-		this.device.queue.writeBuffer(this.dofParams, 0, block);
-		const how = block[10];
 		const steps: [GPURenderPipeline, GPUBindGroup, GPUTexture[]][] = [
-			[this.dofDown, down, [small, parts]],
+			[this.dofDown, t.down, [small, parts]],
+			[this.dofBlur, t.blur, [blurred]],
 		];
-		if (how === DOF_QUARTERED && this.dofQuarter) steps.push([this.dofQuarter, t.blur, [quarter]]);
-		else if (how === DOF_GATHERED) steps.push([this.dofBlur, t.blur, [blurred]]);
 		for (const [pipeline, group, into] of steps) {
 			const step = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
@@ -7399,22 +7242,8 @@ fn at(c: vec2i) -> u32 {
 			step.end();
 		}
 		this.redrawn.depthOfField++;
-		if (how === DOF_GATHERED) this.redrawn.depthOfFieldGathered++;
-		this.dofGroup =
-			how === DOF_HALF ? t.compositeHalf : how === DOF_QUARTERED ? t.compositeQuarter : t.composite;
+		this.dofGroup = t.composite;
 		return true;
-	}
-
-	/** The moving frame's glow blended over the place, inside its rectangle alone: see fsGlowAdd. */
-	private addGlow(pass: GPURenderPassEncoder, span: GlowSpan | null): void {
-		if (!this.glowAdd || !this.compositeGroup) return;
-		const r = span?.reach;
-		if (r) pass.setScissorRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-		pass.setPipeline(this.glowAdd);
-		pass.setBindGroup(0, this.compositeGroup);
-		pass.draw(3);
-		pass.setBindGroup(0, this.bind);
-		pass.setScissorRect(0, 0, this.width, this.height);
 	}
 
 	/** A BlurEffect: the frame blurred across into its spare, and back down into itself. */
@@ -7701,19 +7530,6 @@ fn at(c: vec2i) -> u32 {
 		this.frameBits = litBits;
 		const clock = this.clock;
 		clock?.start();
-		// A DepthOfFieldEffect reads the place drawn straight into the canvas
-		// (dofOver, below): the canvas is made readable while a place has one,
-		// and configured as before once it has none.
-		const canvasRead = !up && dofActive(this.lighting?.post, postOn);
-		if (canvasRead !== this.canvasRead) {
-			this.canvasRead = canvasRead;
-			this.context.configure({
-				device: this.device,
-				format: this.format,
-				alphaMode: "opaque",
-				...(canvasRead ? { usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING } : {}),
-			});
-		}
 		const canvasView = this.context.getCurrentTexture().createView();
 		// Everything is drawn into the frame the render scale's size; upscaled, that is not the canvas.
 		const final = up ? viewOf(this.upIn!) : canvasView;
@@ -7989,41 +7805,21 @@ fn at(c: vec2i) -> u32 {
 		// none composited: Glow or Bloom alone cost the A12X 40 Hz in a corridor
 		// that held 60 without (3 Dec 2026). At rest the frame is kept, so the
 		// place is held (heldPlace), the composite laying the glow alike.
-		const moveBase =
+		const fastMove =
+			glowing &&
 			// Glow laid after the frame (a test switch): the composite's way while moving too.
 			!featureOn(this.render.features, "slowGlowTest") &&
 			!post &&
+			!dof &&
 			!still &&
 			!this.holdGlowAlways &&
 			this.samples === 1 &&
-			asLit;
-		// The camera moving with a DepthOfFieldEffect and nothing else to lay
-		// after the place but the glow: the place drawn straight into the
-		// canvas as without one, its pass ended to read it, and the depth of
-		// field blended over it in a pass that then adds the glow (fsDofOver).
-		// No frame drawn into its own texture and composited: that pass cost
-		// the A12X 1.5 ms at Native (6 Dec 2026). At rest the frame is kept for
-		// the place to be held, and the composite lays it.
-		const dofOver =
-			dof &&
-			moveBase &&
-			this.canvasRead &&
-			!aaOn &&
-			!up &&
-			!heat &&
-			!wire &&
-			!tinted &&
-			!this.probe &&
-			!!this.dofOver &&
-			!!this.compositeGroup &&
-			(!glowing || !!this.glowAdd);
-		const fastMove =
-			glowing && moveBase && (!dof || dofOver) && !!this.glowAdd && !!this.compositeGroup;
+			asLit &&
+			!!this.glowAdd &&
+			!!this.compositeGroup;
 		// The place is drawn into its own texture first when anything is added
-		// to it after: Neon's glow, or a post effect, or a depth of field not
-		// blended over it; or a heatmap's colours.
-		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat ? this.compositeGroup : undefined;
+		// to it after: Neon's glow, or a post effect; or a heatmap's colours.
+		const glow = (glowing && !fastMove) || post || dof || heat ? this.compositeGroup : undefined;
 		const q = this.device.queue;
 		q.writeBuffer(
 			this.postParams[2],
@@ -8104,19 +7900,13 @@ fn at(c: vec2i) -> u32 {
 		// size, and handles and selection lines hidden behind parts, drawn in
 		// a pass of their own. With none, the depth stays in the GPU's tile
 		// memory, never written out and read back.
-		// The depth of field reads it once the pass ends, but nothing in the
-		// composite's pass does: there it is cleared, not loaded, unless
-		// something else wants it, as with no depth of field. Blended over the
-		// place instead (dofOver), the handles and selection lines drawn in the
-		// place's pass without it are drawn after it, against the depth.
-		const depthPast =
+		const depthAfter =
 			hlOn ||
+			dof ||
 			(!!glow &&
 				(this.particleHalf ||
 					this.handleDraws.length > 0 ||
-					(!!this.selection && this.hideBehind))) ||
-			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
-		const depthAfter = depthPast || dof;
+					(!!this.selection && this.hideBehind)));
 		// The glow's source is drawn against the solid parts' depth alone, as it
 		// was when it drew them itself: Glass hides no glow, and a Texture over
 		// Neon is laid over its glow after (veilImages), its part a lift behind
@@ -8340,36 +8130,16 @@ fn at(c: vec2i) -> u32 {
 				// Inside the glow's rectangle alone: past it there is none to lay.
 				// Its time stays in the place's stage: a pass of its own would
 				// store and load the whole frame for it, which it never does in use.
-				// With the depth of field blended over the place, after it (dofOver).
-				if (fastMove && !dofOver) this.addGlow(pass, span);
+				if (fastMove && this.glowAdd && this.compositeGroup) {
+					const r = span?.reach;
+					if (r) pass.setScissorRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+					pass.setPipeline(this.glowAdd);
+					pass.setBindGroup(0, this.compositeGroup);
+					pass.draw(3);
+					pass.setBindGroup(0, this.bind);
+					pass.setScissorRect(0, 0, this.width, this.height);
+				}
 			}
-		}
-		// The depth of field blended over the place drawn into the canvas: the
-		// place's pass ended to read it, then taken up again for the depth of
-		// field, the glow over it as the moving frames add it, and what marks
-		// the place. Its passes and this one are the depth of field's stage.
-		if (dofOver) {
-			pass.end();
-			encoder = this.cut(encoder, "place");
-			const dofLaid = this.blurByDepth(encoder, camera, canvasView);
-			pass = encoder.beginRenderPass({
-				timestampWrites: this.stamp("post"),
-				colorAttachments: [{ view: screen, loadOp: "load", storeOp: "store" }],
-				depthStencilAttachment: {
-					view: viewOf(this.depth!),
-					depthClearValue: 0,
-					depthLoadOp: depthPast ? "load" : "clear",
-					depthStoreOp: hlOn ? "store" : "discard",
-				},
-			});
-			if (dofLaid && this.dofOver && this.compositeGroup && this.dofGroup) {
-				pass.setPipeline(this.dofOver);
-				pass.setBindGroup(0, this.compositeGroup);
-				pass.setBindGroup(1, this.dofGroup);
-				pass.draw(3);
-			}
-			if (fastMove) this.addGlow(pass, span);
-			pass.setBindGroup(0, this.bind);
 		}
 		// The glow is part of the place, added once the place is drawn; what
 		// marks the place goes over it, against the place's own depth.
@@ -8411,7 +8181,7 @@ fn at(c: vec2i) -> u32 {
 				depthStencilAttachment: {
 					view: viewOf(this.depth!),
 					depthClearValue: 0,
-					depthLoadOp: depthPast ? "load" : "clear",
+					depthLoadOp: depthAfter ? "load" : "clear",
 					depthStoreOp: hlOn ? "store" : "discard",
 				},
 			});
@@ -8446,7 +8216,7 @@ fn at(c: vec2i) -> u32 {
 		pass.end();
 		if (aaOn) this.antialiasPasses(encoder, final);
 		if (hlOn) this.drawHighlights(encoder, final);
-		let last: Stage = glow ? "composite" : dofOver ? "depthOfField" : "place";
+		let last: Stage = glow ? "composite" : "place";
 		if (up) {
 			this.stampsAre(last);
 			encoder = this.cut(encoder, last);
@@ -10864,7 +10634,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		glowSources: 0,
 		placesHeld: 0,
 		depthOfField: 0,
-		depthOfFieldGathered: 0,
 	};
 
 	redraws(): Redrawn {

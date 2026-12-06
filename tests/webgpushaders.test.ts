@@ -4913,30 +4913,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(stripe(on.px)).toBeLessThan(0.5 * stripe(none.px));
 		const shift = lumaShift(none.px, on.px, none.red);
 		expect(shift.p99).toBeGreaterThan(20);
-		// Slight blurs, with no gather (view.ts's dofBlock): FarIntensity 0.5
-		// here, about 2 pixels at most, from the quarter-size frame; the
-		// hallway's 0.1, about 0.6, from the half-size one. Still inside the
-		// focus as they were, softer past it, and the post's red not spread.
-		const gathered = view.redraws().depthOfFieldGathered ?? 0;
-		for (const far of [0.5, 0.1]) {
-			const slight = await drawn({ far, near: 0.75, focus: 0.05, radius: 30 });
-			expect(slight.passes).toBe(1);
-			for (const at of edges.slice(0, 2))
-				for (let y = 110; y <= 190; y++)
-					for (let x = at - 45; x < at + 45; x++)
-						expect(luma(slight.px, x, y)).toBe(luma(none.px, x, y));
-			for (let x = x0 + 1; x < x1 - 1; x++) expect(luma(slight.px, x, y)).toBe(luma(none.px, x, y));
-			for (const x of [x0 - 3, x1 + 3]) expect(Math.abs(reddish(slight.px, x))).toBeLessThan(8);
-			const soft = edges.map((at) => steepest(slight.px, at));
-			expect(soft[5]).toBeLessThan(sharp[5]);
-			expect(soft[5]).toBeGreaterThan(steps[5]);
-		}
-		expect(view.redraws().depthOfFieldGathered ?? 0).toBe(gathered);
 		// A stage of its own in profiles, timed on the GPU where it can be.
-		// Moving, the place is drawn straight into the canvas and the depth of
-		// field blended over it: no frame composited, as without one, the
-		// composite costing the A12X 1.5 ms at Native (6 Dec 2026). At rest the
-		// place is held, and the composite lays it.
 		const waited: Record<string, number>[] = [];
 		const gpu: Record<string, number>[] = [];
 		view.setProfiling(
@@ -4949,16 +4926,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		await view.settled();
 		await new Promise((r) => setTimeout(r, 100));
 		expect(waited.some((f) => "depthOfField" in f)).toBe(true);
-		expect(waited.some((f) => "composite" in f)).toBe(false);
 		if (view.deviceFacts().timers) expect(gpu.some((f) => "depthOfField" in f)).toBe(true);
-		const resting: Record<string, number>[] = [];
-		view.setProfiling((f) => resting.push(f as Record<string, number>));
-		view.draw(camera, true);
-		await view.settled();
-		view.setProfiling(null);
-		await view.settled();
-		await new Promise((r) => setTimeout(r, 100));
-		expect(resting.some((f) => "composite" in f && "depthOfField" in f)).toBe(true);
 		await view.gone();
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();

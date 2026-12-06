@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.284",
+		date: "2026-12-07",
+		headline: "Depth of field no longer stalls iPads.",
+		fixed: [
+			"Depth of field no longer stalls the view for seconds at a time and heats the device on iPad. It is drawn as in canary.280. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.283",
 		date: "2026-12-07",
 		headline: "The frame graph no longer slows the view.",

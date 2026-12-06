@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.126.0",
+	version: "0.126.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.126.1",
+			roswaal: "1.1.0-canary.280",
+			date: "2026-12-07",
+			text: "Sky light path, Shadow maps, Reflections and Atmosphere haze on Okabe-Ito and viridis colours (SKY_PATH_TINTS, SUN_MAP_TINTS, reflTint, hazeTint); the place shader's pinned hashes updated in cellease.test.ts, its Final output unchanged.",
+		},
 		{
 			version: "0.126.0",
 			roswaal: "1.1.0-canary.279",

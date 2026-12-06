@@ -3586,29 +3586,44 @@ export const RENDER_MODES: readonly (readonly [RenderMode, string])[] = [
 ];
 
 /**
+ * Okabe and Ito's colours, told apart with any common colour blindness: the
+ * views' keys of categories take theirs, so none is told from another by red
+ * and green alone (tests/renderviews.test.ts measures them, simulated).
+ */
+export const OKABE_ITO = {
+	skyBlue: [0.337, 0.706, 0.914],
+	blue: [0, 0.447, 0.698],
+	yellow: [0.941, 0.894, 0.259],
+	vermillion: [0.835, 0.369, 0],
+	reddishPurple: [0.8, 0.475, 0.655],
+} as const satisfies Record<string, readonly [number, number, number]>;
+
+/**
  * The Reflections view's ramp (see webgpu.ts's reflSeen): a pixel that reads
  * what is round it at all is tinted from the first colour, a trace of
- * reflection, to the second, all of its colour. Each read is a lookup of the
- * sky and the reflection cube, the cost the view is made to find: on an A12X
- * the auditorium's reflections read 1 to 5 ms.
+ * reflection, to the second, all of its colour, blue to yellow and lighter
+ * as it rises, which reads with colour blindness. Each read is a lookup of
+ * the sky and the reflection cube, the cost the view is made to find: on an
+ * A12X the auditorium's reflections read 1 to 5 ms.
  */
 export const REFLECT_RAMP: readonly (readonly [number, number, number])[] = [
-	[0.2, 0.8, 1.0],
-	[1.0, 0.15, 0.85],
+	OKABE_ITO.skyBlue,
+	[0.992, 0.906, 0.145],
 ];
 /** How far the Reflections view tints a pixel that reads reflections: for none of its colour from them, then for all. */
 export const REFLECT_MIX: readonly [number, number] = [0.35, 0.75];
 
 /**
  * The Atmosphere haze view's ramp: the share of a pixel's light the haze (or
- * Lighting's fog) took, at 25, 50, 75 and 100%. Below 25% the tint fades out
- * to none, so a pixel the haze leaves alone is the picture as ever.
+ * Lighting's fog) took, at 25, 50, 75 and 100%: viridis there, as the
+ * heatmaps' ramp (HEAT_STOPS). Below 25% the tint fades out to none, so a
+ * pixel the haze leaves alone is the picture as ever.
  */
 export const HAZE_RAMP: readonly (readonly [number, number, number])[] = [
-	[0.25, 0.45, 1.0],
-	[0.2, 0.85, 0.3],
-	[0.95, 0.85, 0.2],
-	[1.0, 0.15, 0.15],
+	[0.231, 0.322, 0.545],
+	[0.129, 0.569, 0.549],
+	[0.369, 0.788, 0.384],
+	[0.992, 0.906, 0.145],
 ];
 export const HAZE_MIX = 0.6;
 
@@ -3636,13 +3651,15 @@ export function hazeShown(l: Pick<LightingParams, "hazeDensity" | "fog">): HazeS
  * webgpu.ts's skyPath): past the reach, the lighting cells, the coarse cells,
  * the maps' loop, and a blend of cells and maps. Made to find which pixels pay
  * for the maps: in a tall room, ceilings past the cells' ±64 studs did.
+ * Okabe and Ito's: the blend purple, between the cells' blue and the maps'
+ * vermillion.
  */
-export const SKY_PATH_TINTS: readonly (readonly [[number, number, number], string])[] = [
-	[[0.25, 0.45, 1.0], "Open sky past the reach: no lookup"],
-	[[0.2, 0.85, 0.3], "Lighting cells: one lookup"],
-	[[0.95, 0.85, 0.2], "Coarse cells: one lookup"],
-	[[1.0, 0.15, 0.15], "Sky maps: a lookup for each map"],
-	[[1.0, 0.55, 0.1], "Cells blending into the maps"],
+export const SKY_PATH_TINTS: readonly (readonly [readonly [number, number, number], string])[] = [
+	[OKABE_ITO.skyBlue, "Open sky past the reach: no lookup"],
+	[OKABE_ITO.blue, "Lighting cells: one lookup"],
+	[OKABE_ITO.yellow, "Coarse cells: one lookup"],
+	[OKABE_ITO.vermillion, "Sky maps: a lookup for each map"],
+	[OKABE_ITO.reddishPurple, "Cells blending into the maps"],
 ];
 
 /** Each view's number in the shaders. 1 to 3 were lighting modes, now switches. */
@@ -3879,14 +3896,15 @@ export function heatRamp(h: number): [number, number, number] {
 /**
  * The sun's maps, in the Shadow maps view: each cascade's tint, then the
  * whole-place map's, then none (off every map, or no shadows); and the near
- * sky maps' box edge. Display colours, mixed SUN_MAP_MIX into the picture.
+ * sky maps' box edge. Display colours, mixed SUN_MAP_MIX into the picture:
+ * Okabe and Ito's, none a dark grey, so each reads with colour blindness.
  */
 export const SUN_MAP_TINTS: readonly (readonly [number, number, number])[] = [
-	[0.95, 0.3, 0.25],
-	[0.3, 0.85, 0.35],
-	[0.3, 0.5, 1],
-	[1, 0.82, 0.2],
-	[0.5, 0.5, 0.5],
+	OKABE_ITO.vermillion,
+	OKABE_ITO.skyBlue,
+	OKABE_ITO.blue,
+	OKABE_ITO.yellow,
+	[0.25, 0.25, 0.25],
 ];
 export const SUN_MAP_MIX = 0.45;
 export const NEAR_EDGE_TINT: readonly [number, number, number] = [1, 1, 1];

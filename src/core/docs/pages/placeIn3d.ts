@@ -301,8 +301,8 @@ export function placeEditorRenderingPage(): DocPage {
 				t: "p",
 				text:
 					"While a view is up, a key in the view's top right corner names it and its colours, so a " +
-					"screenshot explains itself. The heatmaps run dark purple to yellow, which reads with " +
-					"colour blindness and in greyscale.",
+					"screenshot explains itself. Every view's colours read with colour blindness, and the " +
+					"heatmaps, dark purple to yellow, in greyscale too.",
 			},
 			{ t: "h", level: 2, text: "Quality levels" },
 			{

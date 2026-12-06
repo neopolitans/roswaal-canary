@@ -9,6 +9,13 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.280",
+		date: "2026-12-07",
+		headline: "Every view's colours read with colour blindness.",
+		changed: ["Sky light path, Shadow maps, Reflections and Atmosphere haze use colours that read with colour blindness."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.279",
 		date: "2026-12-07",
 		headline: "Switch views from the stats overlay, with a key on screen.",

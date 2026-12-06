@@ -207,7 +207,7 @@ describe("the views' legends", () => {
 			`Near sky maps' edge: ${SKY_NEAR} studs out`,
 		]);
 		expect(SUN_MAP_TINTS.length).toBe(SUN_CASCADES.length + 2);
-		expect(legend.items[0].colour).toBe("rgb(242 77 64)");
+		expect(legend.items[0].colour).toBe("rgb(213 94 0)");
 	});
 
 	it("ramp Reflections and Atmosphere haze by the share, ticked every quarter", () => {
@@ -215,7 +215,7 @@ describe("the views' legends", () => {
 		const reflections = renderLegend("reflections");
 		if (reflections?.kind !== "bar") throw new Error("a bar");
 		expect(reflections.ticks).toEqual(quarters);
-		expect(reflections.stops).toBe("rgb(51 204 255) 0%, rgb(255 38 217) 100%");
+		expect(reflections.stops).toBe("rgb(86 180 233) 0%, rgb(253 231 37) 100%");
 		expect(REFLECT_RAMP.length).toBe(2);
 		const haze = renderLegend("haze");
 		if (haze?.kind !== "bar") throw new Error("a bar");
@@ -432,7 +432,7 @@ describe("the views' colours with colour blindness", () => {
 		["Shadow maps", [...SUN_MAP_TINTS, NEAR_EDGE_TINT]],
 		["Sky light path", SKY_PATH_TINTS.map(([c]) => c)],
 	];
-	it.skip.each(categorical)(
+	it.each(categorical)(
 		"tells %s's categories apart with deuteranopia and protanopia",
 		(_, palette) => {
 			for (const as of Object.keys(SIMULATED))
@@ -458,7 +458,7 @@ describe("the views' shader text", () => {
 		expect(all).not.toMatch(/\$\{/);
 		expect(VIEWS_WGSL).toContain(`vec4f(${1 / OVERDRAW_FULL}, 0.0, 0.0, 0.0)`);
 		expect(OVERDRAW_WGSL).toContain("log2(n) / 5.0");
-		expect(VIEWS_WGSL).toContain("array<vec3f, 5>(vec3f(0.95, 0.3, 0.25),");
+		expect(VIEWS_WGSL).toContain("array<vec3f, 5>(vec3f(0.835, 0.369, 0.0),");
 	});
 
 	it("names no local after a reserved word", () => {

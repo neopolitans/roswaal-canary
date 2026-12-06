@@ -671,8 +671,36 @@ export const SKY_SOFT = 3;
  * above not at all, and with the camera raised 60 studs that roof darkened
  * it again. Studio's lighting covers a box round the camera; what is above
  * it shades nothing.
+ *
+ * What lies above the reach is left out of the sky's maps as they are drawn
+ * (skyReachAt), so a roof within it still shades under a hull just past it.
+ * Tested in the shaders instead, a ray shadowed at the reach's height saw
+ * the sky whatever lay below it: the maps keep only the topmost surface, and
+ * a sealed corridor under a station's outer hull read half its sky open.
  */
 export const SKY_REACH = 116;
+
+/**
+ * How far the camera goes up or down, in studs, before each set of sky maps
+ * is drawn again for the reach (SKY_REACH) where it now is: the near maps
+ * and their cells, the far maps and their coarse cells, and a large place's
+ * whole maps past the far box. That while it moves; at rest, `rest`, so a
+ * camera that stops is shaded with the reach where it stopped.
+ */
+export const SKY_REACH_SLACK = { near: 8, far: 16, whole: 64, rest: 0.5 } as const;
+
+/** The height above which the sky's maps leave parts out, for an eye at `eyeY`. */
+export function skyReachAt(eyeY: number): number {
+	return eyeY + SKY_REACH;
+}
+
+/**
+ * Whether maps drawn with the reach `drawn` (skyReachAt; null, not drawn)
+ * are to be drawn again for an eye at `eyeY`: it has gone past `slack`.
+ */
+export function skyReachMoved(drawn: number | null, eyeY: number, slack: number): boolean {
+	return drawn === null || Math.abs(skyReachAt(eyeY) - drawn) > slack;
+}
 
 /**
  * Studio's lighting is held in cells 4 studs a side round the camera, read

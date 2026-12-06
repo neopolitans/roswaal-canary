@@ -338,6 +338,167 @@ async function hallScene() {
 }
 
 /**
+ * Grey SmoothPlastic blocks, each [size, middle], M103's lighting, and
+ * `lights` as sceneLights lays them out: a place built to measure.
+ */
+async function blockPlace(blocks: [number[], number[]][], lights?: number[]) {
+	const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+	const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+	const { scene, lighting } = m103();
+	const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+	const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+	const data = new Float32Array(blocks.length * SCENE_STRIDE);
+	blocks.forEach(([size, at], k) => {
+		const row = template.slice();
+		const words = new Uint32Array(row.buffer);
+		words[12] = (163 | (162 << 8) | (165 << 16) | (255 << 24)) >>> 0;
+		words[13] = 800000 + k;
+		words[14] = plastic;
+		row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+		row.set(at, 9);
+		data.set(row, k * SCENE_STRIDE);
+	});
+	const empty = Object.fromEntries(
+		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+	) as typeof scene.kinds;
+	const place: PlaceScene = {
+		...scene,
+		kinds: { ...empty, block: { data, count: blocks.length } },
+		translucent: empty,
+		lights,
+		effects: undefined,
+		images: [],
+		meshes: [],
+	};
+	return { place, lighting };
+}
+
+/** A room's floor, four walls and roof, `wall` thick, round the inside from `lo` to `hi`. */
+function roomBlocks(lo: number[], hi: number[], wall: number): [number[], number[]][] {
+	const mid = lo.map((v, a) => (v + hi[a]) / 2);
+	const span = lo.map((v, a) => hi[a] - v + 2 * wall);
+	return [
+		[
+			[span[0], wall, span[2]],
+			[mid[0], lo[1] - wall / 2, mid[2]],
+		],
+		[
+			[span[0], wall, span[2]],
+			[mid[0], hi[1] + wall / 2, mid[2]],
+		],
+		[
+			[wall, span[1], span[2]],
+			[lo[0] - wall / 2, mid[1], mid[2]],
+		],
+		[
+			[wall, span[1], span[2]],
+			[hi[0] + wall / 2, mid[1], mid[2]],
+		],
+		[
+			[span[0], span[1], wall],
+			[mid[0], mid[1], lo[2] - wall / 2],
+		],
+		[
+			[span[0], span[1], wall],
+			[mid[0], mid[1], hi[2] + wall / 2],
+		],
+	];
+}
+
+/**
+ * The share of the sky a view's lighting cells (SKY_CELL) give each point:
+ * the cell that holds it, of the set read, 0 to 1.
+ */
+async function cellShares(view: unknown, points: number[][]): Promise<number[]> {
+	const { SKY_CELL } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+	const inner = view as {
+		device: GPUDevice;
+		cells: GPUTexture[];
+		cellsRead: number;
+		cellsCorner: number[] | null;
+	};
+	const corner = inner.cellsCorner;
+	if (!corner) throw new Error("no cells yet");
+	const d = inner.device;
+	const module = d.createShaderModule({
+		code: /* wgsl */ `
+@group(0) @binding(0) var cells: texture_3d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@group(0) @binding(2) var<storage, read> at: array<vec4i>;
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+	let c = at[id.x];
+	out[id.x] = textureLoad(cells, vec3i(c.x, c.z, c.y), 0).r;
+}`,
+	});
+	const pipeline = await d.createComputePipelineAsync({
+		layout: "auto",
+		compute: { module, entryPoint: "main" },
+	});
+	const cells = new Int32Array(points.length * 4);
+	points.forEach((p, i) =>
+		cells.set(
+			p.map((v, a) => Math.floor((v - corner[a]) / SKY_CELL)),
+			i * 4,
+		),
+	);
+	const size = points.length * 4;
+	const at = d.createBuffer({
+		size: cells.byteLength,
+		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+	});
+	d.queue.writeBuffer(at, 0, cells);
+	const store = d.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+	const read = d.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+	const encoder = d.createCommandEncoder();
+	const pass = encoder.beginComputePass();
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(
+		0,
+		d.createBindGroup({
+			layout: pipeline.getBindGroupLayout(0),
+			entries: [
+				{ binding: 0, resource: inner.cells[inner.cellsRead].createView() },
+				{ binding: 1, resource: { buffer: store } },
+				{ binding: 2, resource: { buffer: at } },
+			],
+		}),
+	);
+	pass.dispatchWorkgroups(points.length);
+	pass.end();
+	encoder.copyBufferToBuffer(store, 0, read, 0, size);
+	d.queue.submit([encoder.finish()]);
+	await read.mapAsync(GPUMapMode.READ);
+	const out = [...new Float32Array(read.getMappedRange().slice(0))];
+	read.unmap();
+	for (const b of [at, store, read]) b.destroy();
+	return out;
+}
+
+/**
+ * Where a world point lands in the frame, in pixels, for `camera` (its
+ * vertical field of view FOV) over a frame WIDTH by HEIGHT.
+ */
+async function pixelOf(camera: Camera, p: number[]): Promise<[number, number]> {
+	const { FOV } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+	const sub = (a: number[], b: number[]) => a.map((v, i) => v - b[i]);
+	const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const norm = (a: number[]) => a.map((v) => v / Math.hypot(...a));
+	const cross = (a: number[], b: number[]) => [
+		a[1] * b[2] - a[2] * b[1],
+		a[2] * b[0] - a[0] * b[2],
+		a[0] * b[1] - a[1] * b[0],
+	];
+	const f = norm(sub(camera.at, camera.eye));
+	const r = norm(cross(f, [0, 1, 0]));
+	const u = cross(r, f);
+	const o = sub(p, camera.eye);
+	const t = Math.tan((camera.fovY ?? FOV) / 2);
+	const x = dot(o, r) / (dot(o, f) * t * (WIDTH / HEIGHT));
+	const y = dot(o, u) / (dot(o, f) * t);
+	return [((x + 1) / 2) * WIDTH, ((1 - y) / 2) * HEIGHT];
+}
+
+/**
  * A view's lighting cells' eases after a refill (CellEase) timed by a clock
  * that moves `ms` a frame (the view reads it once a frame): 1000 / 60 for a
  * 60 Hz frame's. Returned: the clock, to hold or move on by hand.
@@ -3017,7 +3178,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * set's alone, to the byte, as a view without eases (canary.276's swap)
 	 * draws it. At a Grid level (Level 16, as a tablet's): the near cells back
 	 * home in M103 from 400 studs off, where the coarse cells were read before
-	 * the swap; the coarse cells in the hall after its roof is taken off.
+	 * the swap; the coarse cells in the hall after its roof is taken off, the
+	 * camera 40 studs up so the roof (150) is within Sky light's reach of it:
+	 * from 12 up the roof lay past it, and shaded the hall only through the
+	 * reach's leak (SKY_REACH).
 	 */
 	for (const kind of ["near", "coarse"] as const)
 		it(`eases the ${kind} lighting cells over after a refill`, async () => {
@@ -3027,7 +3191,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const home: Camera =
 				kind === "near"
 					? { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 }
-					: { eye: [-262, 12, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
+					: { eye: [-262, 40, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
 			const away: Camera = { ...home, eye: [460, 50, 60], at: [400, 0, 0] };
 			const counter = kind === "near" ? "skyCells" : "coarseCells";
 			const run = async (eases: boolean) => {
@@ -3802,6 +3966,221 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(opened).toBeGreaterThan(0);
 		view.destroy();
 	}, 180_000);
+
+	/**
+	 * A view of a place built from blocks (blockPlace) at the top level,
+	 * settled for `camera`: its pipelines built and its sky maps and cells
+	 * drawn for it. `draw` draws a frame where asked.
+	 */
+	async function placeView(
+		place: PlaceScene,
+		lighting: ReturnType<typeof m103>["lighting"],
+		camera: Camera,
+	) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, place);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(place);
+		const inner = view as unknown as { building: Set<string> };
+		const draw = async (at: Camera, n = 1) => {
+			for (let i = 0; i < n; i++) {
+				view.draw(at);
+				await view.settled();
+			}
+		};
+		for (let i = 0; i < 400 && (i < 8 || inner.building.size > 0); i++) {
+			await draw(camera);
+			if (inner.building.size > 0) await new Promise((r) => setTimeout(r, 25));
+		}
+		await view.pipelinesReady();
+		await draw(camera, 40);
+		const shot = async () => {
+			await view.gone();
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return {
+				px: await pixels(drawn.device, drawn.texture),
+				red: drawn.texture.format.startsWith("bgra") ? 2 : 0,
+			};
+		};
+		return { view, draw, shot, features };
+	}
+
+	/**
+	 * A sealed room under a station's outer cover that lies just past Sky
+	 * light's reach (SKY_REACH) of the camera inside: Studio's screen captures
+	 * of such a corridor are lit by its lamps alone. The sky's maps kept only
+	 * the cover, and the reach was tested along each ray: shadowed at the
+	 * reach's height, the sky counted as seen, so the room's lighting cells
+	 * read open (canary.280, a showcase place's corridor at 4 of 8 directions
+	 * open). What is above the reach is now left out of the maps as they are
+	 * drawn, so the room's own roof shades it.
+	 */
+	it("keeps the sky out of a sealed room whose outer cover lies just past the reach", async () => {
+		const { SKY_REACH } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+		const eye = 8;
+		const blocks: [number[], number[]][] = [
+			[
+				[1200, 2, 1200],
+				[0, -1, 0],
+			],
+			// The room: inside 40 across and 20 high, walls 8 thick (two cells).
+			...roomBlocks([-20, 0, -20], [20, 20, 20], 8),
+			// The cover, 4 thick, its underside 4 studs past the reach.
+			[
+				[700, 4, 700],
+				[0, eye + SKY_REACH + 6, 0],
+			],
+		];
+		const { place, lighting } = await blockPlace(blocks);
+		const camera: Camera = { eye: [0, eye, -12], at: [0, 6, 12], near: 0.5, far: 5000 };
+		const { view } = await placeView(place, lighting, camera);
+		const inside = await cellShares(view, [
+			[0, 6, 0],
+			[-12, 4, 10],
+			[12, 14, -10],
+			[0, 18, 0],
+		]);
+		expect(view.gpuErrors()).toEqual([]);
+		// Closed: SKY_SEEN_LEAST and the spread through the walls at most.
+		for (const share of inside) expect(share).toBeLessThan(0.1);
+		// Out in the open beside it, under the cover past the reach: the sky seen.
+		const [open] = await cellShares(view, [[60, 4, 0]]);
+		expect(open).toBeGreaterThan(0.7);
+		view.destroy();
+	}, 180_000);
+
+	/**
+	 * Studio's screen captures of a roof 112 studs above the camera darken
+	 * the floor under it as one 64 above does, of one 123 above not at all, and
+	 * with the camera raised 60 studs that roof darkens it again (SKY_REACH).
+	 * The roof 2.5 times as wide as it is high, as there; the floor's cell
+	 * under its middle read from the lighting cells, which the maps fill.
+	 */
+	it("shades under a roof 112 studs above the camera, not 123, and again with the camera raised", async () => {
+		// A cell clear of the floor, which its neighbours' averages would take in.
+		const floor = [0, 6, 0];
+		const roof = (above: number, eyeY: number): [number[], number[]] => [
+			[300, 4, 300],
+			[0, eyeY + above + 2, 0],
+		];
+		const eyeY = 5;
+		const camera = (y: number): Camera => ({
+			eye: [0, y, -40],
+			at: [0, 2, 0],
+			near: 0.5,
+			far: 5000,
+		});
+		const ground: [number[], number[]] = [
+			[1200, 2, 1200],
+			[0, -1, 0],
+		];
+		const near = await blockPlace([ground, roof(112, eyeY)]);
+		const a = await placeView(near.place, near.lighting, camera(eyeY));
+		const [under112] = await cellShares(a.view, [floor]);
+		expect(a.view.gpuErrors()).toEqual([]);
+		a.view.destroy();
+		const far = await blockPlace([ground, roof(123, eyeY)]);
+		const b = await placeView(far.place, far.lighting, camera(eyeY));
+		const [under123] = await cellShares(b.view, [floor]);
+		expect(under112).toBeLessThan(0.15);
+		expect(under123).toBeGreaterThan(0.85);
+		// Raised 60 studs: the maps drawn again for the reach there (SKY_REACH_SLACK).
+		await b.draw(camera(eyeY + 30), 4);
+		await b.draw(camera(eyeY + 60), 60);
+		const [raised] = await cellShares(b.view, [floor]);
+		expect(raised).toBeLessThan(0.15);
+		expect(b.view.gpuErrors()).toEqual([]);
+		b.view.destroy();
+	}, 240_000);
+
+	/**
+	 * A SurfaceLight's light on a face turned from it (SURFACE_SPREAD): in a
+	 * sealed room, under an 8 by 8 face 24 studs up (Angle 90, Range 24), a
+	 * board on edge facing the camera, at right angles to the face. Studio's
+	 * screen captures of it (7 Dec 2026) are as bright as a board facing the
+	 * light 4 studs under the face, and fall off as 3.75 over the distance
+	 * below that; the cosine alone left it unlit. The per-pixel lights and the
+	 * light grid both, alike.
+	 */
+	it("lights a board at right angles to a wide SurfaceLight as Studio's captures, per pixel and by the grid", async () => {
+		const { LIGHT_STRIDE, LIGHT_SURFACE, SURFACE_SPREAD } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const light = new Array(LIGHT_STRIDE).fill(0);
+		light.splice(0, 8, 0, 24, 0, 24, 1, 1, 1, LIGHT_SURFACE);
+		light.splice(8, 4, 0, -1, 0, Math.PI / 4);
+		light.splice(12, 4, 4, 0, 0, SURFACE_SPREAD * 4);
+		light.splice(16, 4, 0, 0, 4, 0);
+		const blocks: [number[], number[]][] = [
+			...roomBlocks([-30, 0, -30], [30, 30, 30], 8),
+			// On edge facing -x: x 0 to 0.4, y 2 to 22 (2 to 22 studs under the face), z -2 to 2.
+			[
+				[0.4, 20, 4],
+				[0.2, 12, 0],
+			],
+			// Facing up 4 studs under the face, beside it.
+			[
+				[2, 0.4, 2],
+				[-2, 19.8, 3],
+			],
+		];
+		const { place, lighting } = await blockPlace(blocks, light);
+		const camera: Camera = { eye: [-24, 26, 0], at: [0, 14, 0], near: 0.5, far: 5000 };
+		// LightingStyle Realistic, as the captures' place: Soft lights every face alike.
+		const { view, draw, shot } = await placeView(place, { ...lighting, soft: false }, camera);
+		const luma = (s: { px: Uint8Array; red: number }, p: [number, number]) => {
+			const v: number[] = [];
+			for (let dy = -1; dy <= 1; dy++)
+				for (let dx = -1; dx <= 1; dx++) {
+					const i = ((Math.round(p[1]) + dy) * WIDTH + Math.round(p[0]) + dx) * 4;
+					v.push(0.2126 * s.px[i + s.red] + 0.7152 * s.px[i + 1] + 0.0722 * s.px[i + 2 - s.red]);
+				}
+			return v.sort((x, y) => x - y)[4];
+		};
+		const at = {
+			up: await pixelOf(camera, [-2, 20, 3]),
+			board4: await pixelOf(camera, [0, 20, -1]),
+			board12: await pixelOf(camera, [0, 12, -1]),
+			board20: await pixelOf(camera, [0, 4, -1]),
+			// The far wall, out of the light's Range.
+			dark: await pixelOf(camera, [30, 14, -20]),
+		};
+		const read = async () => {
+			const s = await shot();
+			return Object.fromEntries(Object.entries(at).map(([k, p]) => [k, luma(s, p)])) as Record<
+				keyof typeof at,
+				number
+			>;
+		};
+		view.setLightGrid(null);
+		await draw(camera, 30);
+		const pixel = await read();
+		view.setLightGrid(4);
+		for (let i = 0; i < 200 && (i < 30 || view.lightGridFilling()); i++) await draw(camera);
+		await draw(camera, 30);
+		const grid = await read();
+		expect(view.gpuErrors()).toEqual([]);
+		for (const v of [pixel, grid]) {
+			// 4 under the face: the spread is 0.94 of the light, as bright as facing it.
+			expect(Math.abs(v.board4 - v.up)).toBeLessThan(6);
+			// Further down, less, but lit: 0.31 at 12, 0.19 at 20.
+			expect(v.board12).toBeLessThan(v.board4 - 10);
+			expect(v.board20).toBeLessThan(v.board12);
+			expect(v.board20).toBeGreaterThan(v.dark + 3);
+		}
+		// The grid's light at a pixel as the per-pixel lights', near enough.
+		for (const k of ["up", "board4", "board12"] as const)
+			expect(Math.abs(grid[k] - pixel[k])).toBeLessThan(8);
+		view.destroy();
+	}, 240_000);
 
 	/**
 	 * Soft sun shadows on trial (a test switch): a slab's shadow on a floor,

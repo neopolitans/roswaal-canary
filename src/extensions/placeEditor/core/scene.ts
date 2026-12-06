@@ -240,11 +240,24 @@ export const LIGHT_SPOT = 1;
 export const LIGHT_SURFACE = 2;
 
 /**
+ * How far a SurfaceLight's light reaches round onto faces turned from it, by
+ * the size of its face: Studio's screen captures of boards on edge under
+ * faces 0.4 to 24 studs across (7 Dec 2026) show a board at right angles to
+ * the face lit as this times the face's half-size (the square root of its
+ * half-sides' product) over the board's distance from it, up to the whole of
+ * the light, and a board turned from a small face as by the cosine alone. The
+ * cosine plus that share, then: a wall beside a ceiling panel is lit as the
+ * floor under it, as Studio's is, where the cosine alone left it dark.
+ */
+export const SURFACE_SPREAD = 0.94;
+
+/**
  * The lights in `workspace` that are on, each as five vec4s: where it is (a
  * SurfaceLight's face's middle) and its Range; its colour, linear, times its
  * Brightness, and its kind; the way it faces and half its Angle in radians; and
- * for a SurfaceLight its face's two half-sides, as vectors. A light lights from
- * its part, or from an Attachment's place in its part.
+ * for a SurfaceLight its face's two half-sides, as vectors, the first's w its
+ * spread (SURFACE_SPREAD times its half-size). A light lights from its part,
+ * or from an Attachment's place in its part.
  */
 export function sceneLights(workspace: RbxInstance | undefined): number[] {
 	const out: number[] = [];
@@ -290,6 +303,7 @@ export function sceneLights(workspace: RbxInstance | undefined): number[] {
 		let dir = [0, -1, 0];
 		let u = [0, 0, 0];
 		let v = [0, 0, 0];
+		let spread = 0;
 		if (kind !== LIGHT_POINT) {
 			const face = FACES[numberProp(inst, "Face", 5)] ?? FACES[5];
 			const n = axis(face.n[0]).map((x) => x * face.n[1]);
@@ -298,9 +312,10 @@ export function sceneLights(workspace: RbxInstance | undefined): number[] {
 				at = centre.map((x, i) => x + n[i] * (size[face.n[0]] / 2));
 				u = axis(face.right[0]).map((x) => (x * size[face.right[0]]) / 2);
 				v = axis(face.up[0]).map((x) => (x * size[face.up[0]]) / 2);
+				spread = SURFACE_SPREAD * Math.sqrt((size[face.right[0]] / 2) * (size[face.up[0]] / 2));
 			}
 		}
-		out.push(...at, range, ...colour, kind, ...dir, half, ...u, 0, ...v, 0);
+		out.push(...at, range, ...colour, kind, ...dir, half, ...u, spread, ...v, 0);
 	};
 	if (workspace) visit(workspace);
 	return out;

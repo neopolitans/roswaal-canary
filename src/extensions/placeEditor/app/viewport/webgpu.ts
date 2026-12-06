@@ -141,6 +141,7 @@ import {
 	DOF_QUARTERED,
 	dofActive,
 	dofBlock,
+	dofKeptBlock,
 	type EffectSteps,
 	FOV,
 	FULL_QUALITY,
@@ -326,6 +327,7 @@ const TEXTURE = {
 	RENDER_ATTACHMENT: 0x10,
 } as const;
 const MAP_READ = 0x1;
+const COLOUR_WRITE = { ALPHA: 0x8 } as const;
 
 /** The box round every light's reach (lightBounds'). Null with none. */
 function lightReach(bounds: Float32Array | null): { min: number[]; max: number[] } | null {
@@ -918,6 +920,47 @@ const DOF_QUARTER_WGSL = /* wgsl */ `
 }
 `;
 
+/**
+ * fsDofDown with each pixel's blur read from the frame's alpha, where the
+ * place's shader kept it (dofAlpha; dofAlphaTest), not worked out from the
+ * place's depth: drawn with the gather's layout, the frame and dofBlock's
+ * uniform, and no depth. The blur grows with the distance, so the farthest
+ * of the four is the most blurred.
+ */
+const DOF_DOWN_KEPT_WGSL = /* wgsl */ `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> dof: array<vec4f, 3>;
+@vertex fn vsWhole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+// As view.ts's dofKeptBlur: 128 in focus, 255 the far blur at its most, 0 the near's.
+fn keptBlur(a: f32) -> f32 {
+	let q = round(a * 255.0) - 128.0;
+	return select(q / 128.0 * dof[0].w, q / 127.0 * dof[0].z, q >= 0.0);
+}
+fn partOf(s: f32) -> f32 {
+	let k = abs(s) / dof[2].x;
+	return min(k * k, 1.0);
+}
+fn lit(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
+struct Down { @location(0) colour: vec4f, @location(1) parts: vec4f };
+@fragment fn fsDofDownKept(@builtin(position) at: vec4f) -> Down {
+	let most = vec2i(textureDimensions(src)) - vec2i(1);
+	let q = vec2i(floor(at.xy)) * 2;
+	let c0 = textureLoad(src, min(q, most), 0);
+	let c1 = textureLoad(src, min(q + vec2i(1, 0), most), 0);
+	let c2 = textureLoad(src, min(q + vec2i(0, 1), most), 0);
+	let c3 = textureLoad(src, min(q + vec2i(1, 1), most), 0);
+	let s = vec4f(keptBlur(c0.a), keptBlur(c1.a), keptBlur(c2.a), keptBlur(c3.a));
+	let sf = max(max(s.x, s.y), max(s.z, s.w));
+	let k = vec4f(1.0) - smoothstep(vec4f(0.5), vec4f(1.5), abs(s - vec4f(sf)));
+	let c = lit(c0.rgb) * k.x + lit(c1.rgb) * k.y + lit(c2.rgb) * k.z + lit(c3.rgb) * k.w;
+	let parts = vec4f(partOf(s.x), partOf(s.y), partOf(s.z), partOf(s.w));
+	return Down(vec4f(c / max(dot(k, vec4f(1.0)), 1e-4), sf), parts);
+}
+`;
+
 /** The composite's depth of field in POST, as it is with every test switch off: what postDofTestsWgsl replaces. */
 const POST_DOF_LAID = `	if (dofOn.x > 0.5) {
 		let b = textureSampleLevel(dofBlurred, samp, i.uv, 0.0);
@@ -1014,7 +1057,7 @@ const GRID_STAMP_EMPTY = 60000;
 /** The most GPU errors a view keeps: see WebGpuView.gpuErrors. */
 const GPU_ERRORS = 8;
 /** The depth of field's test paths a frame drew with: see WebGpuView.watchDofTests. */
-const DOF_TEST = { slight: 1, over: 2 } as const;
+const DOF_TEST = { slight: 1, over: 2, kept: 4 } as const;
 const LIT_SOFT = 1 << 29;
 const LIT_ASK = 1 << 30;
 /**
@@ -1568,7 +1611,11 @@ const SHADER = /* wgsl */ `${SOFT_FALL}
 struct U {
 	viewProj: mat4x4f, invViewProj: mat4x4f,
 	sun: vec4f, sunColour: vec4f, ambient: vec4f, zenith: vec4f, horizon: vec4f, ground: vec4f,
-	camPos: vec4f, select: vec4f, fog: vec4f, fogColour: vec4f, hazeColour: vec4f,
+	camPos: vec4f,
+	// A DepthOfFieldEffect's edges over the camera's planes, for the blur kept
+	// in the frame's alpha (dofAlpha); all 0 where none is kept.
+	dofKept: vec4f,
+	fog: vec4f, fogColour: vec4f, hazeColour: vec4f,
 	screen: vec4f,
 	// Neon's glow: see \`glowShape\`'s gate.
 	bloom: vec4f,
@@ -3211,6 +3258,24 @@ fn glowSeen(i: VOut) -> vec4f {
 // each pixel once, for the surface it shows, rather than for every surface
 // drawn over it on the way.
 @fragment fn fsNothing() -> @location(0) vec4f { return vec4f(0.0); }
+// A DepthOfFieldEffect's blur at a pixel, kept in the frame's alpha by the
+// solid parts' pipelines (DOF_ALPHA) so that its passes need not read the
+// place's depth (view.ts's dofKeptBlock): its depth's share of the far blur
+// and of the near, as the depth of field's blurAt works them out, held as
+// 128 + 127 far - 128 near in 255ths, which an 8-bit target keeps exactly.
+// See-through parts, images, beams and particles leave it as it is. With no
+// blur kept (dofKept all 0), the alpha as it was.
+override DOF_ALPHA: bool = false;
+fn dofAlpha(d: f32, a: f32) -> f32 {
+	let k = u.dofKept;
+	let far = clamp(1.0 - d * k.x - k.y, 0.0, 1.0);
+	let near = clamp((d * k.z + k.w - 1.15) / 0.55, 0.0, 1.0);
+	let q = 127.0 * far * sqrt(far) - 128.0 * near * near * (3.0 - 2.0 * near);
+	return select(a, (128.0 + q) / 255.0, DOF_ALPHA && any(k != vec4f(0.0)));
+}
+// The same into a see-through Glass part's depth, where its colour is not:
+// the depth of field's blur at the nearest Glass, as its depth has it.
+@fragment fn fsGlassDof(i: VOut) -> @location(0) vec4f { return vec4f(0.0, 0.0, 0.0, dofAlpha(i.clip.z, 1.0)); }
 ${VIEWS_WGSL}
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
 	// The heatmaps: a share in red, added up and coloured by the composite.
@@ -3243,17 +3308,18 @@ ${VIEWS_WGSL}
 			alpha = 1.0 - through;
 		}
 	}
+	let kept = dofAlpha(i.clip.z, alpha);
 	// Sky light path, Reflections and Atmosphere haze: tinted by what this
 	// pixel's way here noted (viewTint); Glow area leaves it as it is.
-	if (u.debug.w > 3.5) { return vec4f(viewTint(shown), alpha); }
+	if (u.debug.w > 3.5) { return vec4f(viewTint(shown), kept); }
 	// The Shadow maps view: the near sky maps' box edge, found only for it. Its
 	// test reads a uniform, so the derivative is taken in uniform control flow.
 	if (u.debug.w > 2.5) {
 		let edge = nearEdge(i.world);
 		let wide = fwidth(edge);
-		return vec4f(sunMapTint(shown, i.world, edge, wide), alpha);
+		return vec4f(sunMapTint(shown, i.world, edge, wide), kept);
 	}
-	return vec4f(shown, alpha);
+	return vec4f(shown, kept);
 }
 // Wireframe only: each part's edges, in its own colour lifted toward white.
 @fragment fn fsWire(i: VOut) -> @location(0) vec4f {
@@ -3858,6 +3924,7 @@ export class WebGpuView implements ViewRenderer {
 		encoder.copyTextureToTexture({ texture: this.depth! }, { texture: kept.depth }, size);
 		this.placeHeld = true;
 		this.placeVp.set(this.frameVp!);
+		this.placeBlurKept = this.blurKept.join(",");
 		this.placeLean = lean;
 		this.placeWork = work;
 		return this.placeGoesOn(encoder, depthAfter);
@@ -3888,14 +3955,15 @@ export class WebGpuView implements ViewRenderer {
 	/** Whether the canvas is configured to be read as well as drawn into: see readCanvas. */
 	private canvasRead = false;
 	/**
-	 * The depth of field's test switches (dofSlightTest, dofOverTest) turned
-	 * off for the session by their guard: the canvas could not be made
-	 * readable, the GPU refused a frame while one was drawing, or the GPU was
-	 * late with two frames drawn with one (dofTestLate). canary.281 drew every
-	 * moving frame as if the canvas were readable when its configure had
-	 * thrown, and each was refused whole, with nothing to stop it (6 Dec 2026).
+	 * The depth of field's test switches (dofSlightTest, dofOverTest,
+	 * dofAlphaTest) turned off for the session by their guard: the canvas
+	 * could not be made readable, the GPU refused a frame while one was
+	 * drawing, or the GPU was late with two frames drawn with one
+	 * (dofTestLate). canary.281 drew every moving frame as if the canvas were
+	 * readable when its configure had thrown, and each was refused whole, with
+	 * nothing to stop it (6 Dec 2026).
 	 */
-	private dofTestOff = { slight: false, over: false };
+	private dofTestOff = { slight: false, over: false, kept: false };
 	/** Which of them this frame drew with (DOF_TEST's bits), and any frame since the view began. */
 	private dofTestNow = 0;
 	private dofTestSeen = 0;
@@ -3949,8 +4017,10 @@ export class WebGpuView implements ViewRenderer {
 		const names: string[] = [];
 		if (which & DOF_TEST.slight && !off.slight) names.push("slight blurs not gathered");
 		if (which & DOF_TEST.over && !off.over) names.push("no composite while moving");
+		if (which & DOF_TEST.kept && !off.kept) names.push("blur kept in the picture");
 		off.slight ||= (which & DOF_TEST.slight) !== 0;
 		off.over ||= (which & DOF_TEST.over) !== 0;
+		off.kept ||= (which & DOF_TEST.kept) !== 0;
 		if (names.length === 0) return;
 		this.placeHeld = false;
 		this.noteGpuError(
@@ -4078,6 +4148,19 @@ export class WebGpuView implements ViewRenderer {
 	private dofComposite: GPURenderPipeline | null = null;
 	private dofSlightParams: { quarter: GPUBuffer; half: GPUBuffer } | null = null;
 	private dofTestPost: GPUShaderModule | null = null;
+	/**
+	 * The blur kept in the frame's alpha (dofAlphaTest): fsDofDown's pass
+	 * reading it (DOF_DOWN_KEPT_WGSL), and see-through Glass's depth pass
+	 * keeping it at the nearest Glass (fsGlassDof, glassDofDesc), built the
+	 * first time the switch is on. `blurKept`: the place's shader's edges
+	 * (dofKeptBlock) for the frame being drawn, all 0 where none is kept.
+	 */
+	private dofDownKept: GPURenderPipeline | null = null;
+	private glassDof: GPURenderPipeline | null = null;
+	private glassDofDesc: GPURenderPipelineDescriptor | null = null;
+	private blurKept: Float32Array = new Float32Array(4);
+	/** The blur kept when the held place was drawn (see heldPlace): its edges, joined. */
+	private placeBlurKept = "";
 	private dofDownLayout!: GPUBindGroupLayout;
 	private dofBlurLayout!: GPUBindGroupLayout;
 	private dofCompositeLayout!: GPUBindGroupLayout;
@@ -4101,6 +4184,8 @@ export class WebGpuView implements ViewRenderer {
 		depth: GPUTexture;
 		textures: GPUTexture[];
 		down: GPUBindGroup;
+		/** fsDofDownKept's, made the first time a frame keeps the blur. */
+		downKept?: GPUBindGroup;
 		blur: GPUBindGroup;
 		composite: GPUBindGroup;
 		slight?: { quarter: GPUTexture; compositeQuarter: GPUBindGroup; compositeHalf: GPUBindGroup };
@@ -4647,7 +4732,7 @@ export class WebGpuView implements ViewRenderer {
 		}
 		// The depth of field's test switches' own, built at their first use.
 		this.dofTests();
-		for (const name of ["dofQuarter", "dofComposite", "dofOver"])
+		for (const name of ["dofQuarter", "dofComposite", "dofOver", "dofDownKept", "glassDof"])
 			waits.push(this.deferred.get(name)?.done ?? Promise.resolve());
 		return Promise.all(waits).then(() => undefined);
 	}
@@ -5280,6 +5365,15 @@ export class WebGpuView implements ViewRenderer {
 			depthWriteEnabled: true,
 			depthCompare: "greater" as const,
 		};
+		// The solid parts' colour, with a DepthOfFieldEffect's blur kept in its
+		// alpha where one is (dofAlpha; nothing kept, the alpha as it was).
+		const keptBlur = { module, entryPoint: "fs", constants: { DOF_ALPHA: 1 } };
+		// What draws over them leaves that alpha as it is: their colour blended
+		// as ever, which the frame's alpha, 1 where none is kept, never took part in.
+		const overBlur: GPUBlendState = {
+			color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+			alpha: { srcFactor: "zero", dstFactor: "one" },
+		};
 		this.pipeline((p) => (this.solidDepth = p), {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vs", buffers },
@@ -5298,7 +5392,7 @@ export class WebGpuView implements ViewRenderer {
 			this.lit("solid", {
 				layout: pipelineLayout,
 				vertex: { module, entryPoint: "vs", buffers },
-				fragment: { module, entryPoint: "fs", targets: [{ format: this.format }] },
+				fragment: { ...keptBlur, targets: [{ format: this.format }] },
 				primitive: { topology: "triangle-list", cullMode: "back" },
 				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "equal" },
 				multisample: { count: this.samples },
@@ -5326,7 +5420,7 @@ export class WebGpuView implements ViewRenderer {
 			this.lit("solidWrite", {
 				layout: pipelineLayout,
 				vertex: { module, entryPoint: "vs", buffers },
-				fragment: { module, entryPoint: "fs", targets: [{ format: this.format }] },
+				fragment: { ...keptBlur, targets: [{ format: this.format }] },
 				primitive: { topology: "triangle-list", cullMode: "back" },
 				depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
 				multisample: { count: this.samples },
@@ -5349,15 +5443,7 @@ export class WebGpuView implements ViewRenderer {
 				fragment: {
 					module,
 					entryPoint: "fs",
-					targets: [
-						{
-							format: this.format,
-							blend: {
-								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-							},
-						},
-					],
+					targets: [{ format: this.format, blend: overBlur }],
 				},
 				primitive: { topology: "triangle-list", cullMode: "back" },
 				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
@@ -5449,15 +5535,7 @@ export class WebGpuView implements ViewRenderer {
 				fragment: {
 					module,
 					entryPoint: "fsImage",
-					targets: [
-						{
-							format: this.format,
-							blend: {
-								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-							},
-						},
-					],
+					targets: [{ format: this.format, blend: overBlur }],
 				},
 				primitive: { topology: "triangle-list", cullMode: "back" },
 				depthStencil: {
@@ -5555,7 +5633,7 @@ export class WebGpuView implements ViewRenderer {
 		// See-through Glass: the nearest's depth, then its colour blended at that depth.
 		// Depth alone: the lit shader here worked out every Glass pixel's colour
 		// for a target that keeps none of it, with every switch's code.
-		this.pipeline((p) => (this.glassDepth = p), {
+		const glassDepth: GPURenderPipelineDescriptor = {
 			layout: pipelineLayout,
 			vertex: { module, entryPoint: "vs", buffers },
 			fragment: {
@@ -5566,7 +5644,20 @@ export class WebGpuView implements ViewRenderer {
 			primitive: { topology: "triangle-list", cullMode: "back" },
 			depthStencil: depth,
 			multisample: { count: this.samples },
-		});
+		};
+		this.pipeline((p) => (this.glassDepth = p), glassDepth);
+		// The same with the depth of field's blur at the nearest Glass kept in
+		// the alpha alone (fsGlassDof), as its depth has it: built the first
+		// time a frame keeps the blur (dofAlphaTest).
+		this.glassDofDesc = {
+			...glassDepth,
+			fragment: {
+				module,
+				entryPoint: "fsGlassDof",
+				constants: { DOF_ALPHA: 1 },
+				targets: [{ format: this.format, writeMask: COLOUR_WRITE.ALPHA }],
+			},
+		};
 		this.litPipeline(
 			(p) => (this.glassBlended = p),
 			this.lit("glassBlended", {
@@ -5575,15 +5666,7 @@ export class WebGpuView implements ViewRenderer {
 				fragment: {
 					module,
 					entryPoint: "fs",
-					targets: [
-						{
-							format: this.format,
-							blend: {
-								color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-							},
-						},
-					],
+					targets: [{ format: this.format, blend: overBlur }],
 				},
 				primitive: { topology: "triangle-list", cullMode: "back" },
 				depthStencil: {
@@ -7398,18 +7481,20 @@ fn at(c: vec2i) -> u32 {
 	/**
 	 * The depth of field's test switches as they stand for a frame: on in the
 	 * Rendering panel, and not turned off for the session by their guard
-	 * (dropDofTests). `slight` only once its pipelines are built: gathered
-	 * and composited as ever till then.
+	 * (dropDofTests). `slight` and `kept` only once their pipelines are
+	 * built: gathered, and read from the depth, as ever till then.
 	 */
-	private dofTests(): { depth: boolean; slight: boolean; over: boolean } {
+	private dofTests(): { depth: boolean; slight: boolean; over: boolean; kept: boolean } {
 		const f = this.render.features;
 		const slight = featureOn(f, "dofSlightTest") && !this.dofTestOff.slight;
 		const over = featureOn(f, "dofOverTest") && !this.dofTestOff.over;
-		if (slight || over) this.askDofTests(slight, over);
+		const kept = featureOn(f, "dofAlphaTest") && !this.dofTestOff.kept;
+		if (slight || over || kept) this.askDofTests(slight, over, kept);
 		return {
 			depth: featureOn(f, "dofDepthTest"),
 			slight: slight && !!this.dofQuarter && !!this.dofComposite,
 			over,
+			kept: kept && !!this.dofDownKept && !!this.glassDof,
 		};
 	}
 
@@ -7417,8 +7502,25 @@ fn at(c: vec2i) -> u32 {
 	 * The test switches' modules, buffers and pipelines, made the first time
 	 * each is on: nothing of them exists in a view that never turns one on.
 	 */
-	private askDofTests(slight: boolean, over: boolean): void {
+	private askDofTests(slight: boolean, over: boolean, kept: boolean): void {
 		const d = this.device;
+		// The blur read from the frame's alpha, with the gather's layout; and
+		// Glass's depth pass keeping it, as glassDepth with the alpha written.
+		if (kept && !this.deferred.has("dofDownKept") && this.glassDofDesc) {
+			const module = d.createShaderModule({ code: DOF_DOWN_KEPT_WGSL });
+			this.deferPipeline("dofDownKept", (p) => (this.dofDownKept = p), {
+				layout: d.createPipelineLayout({ bindGroupLayouts: [this.dofBlurLayout] }),
+				vertex: { module, entryPoint: "vsWhole" },
+				fragment: {
+					module,
+					entryPoint: "fsDofDownKept",
+					targets: [{ format: "rgba16float" }, { format: "rgba8unorm" }],
+				},
+				primitive: { topology: "triangle-list" },
+			});
+			this.deferPipeline("glassDof", (p) => (this.glassDof = p), this.glassDofDesc);
+		}
+		if (kept) this.wantPipelines("dofDownKept", "glassDof");
 		const post = () => {
 			this.dofTestPost ??= d.createShaderModule({ code: postDofTestsWgsl() });
 			return this.dofTestPost;
@@ -7585,28 +7687,49 @@ fn at(c: vec2i) -> u32 {
 	 * from its depth, then blurred by it, for the composite to lay over the
 	 * frame; a slight one with no gather, the half-size frame laid as it is
 	 * or made a quarter of the size (view.ts's dofBlock and dofQuarter).
-	 * False where its pipelines or targets are not there yet.
+	 * `kept`: each pixel's blur read from the frame's alpha, where the place's
+	 * shader kept it (dofAlphaTest), and not from the depth. False where its
+	 * pipelines or targets are not there yet.
 	 */
 	private blurByDepth(
 		encoder: GPUCommandEncoder,
 		camera: Camera,
 		slight: boolean,
 		canvas: GPUTextureView | null = null,
+		kept = false,
 	): boolean {
 		const t = this.dofTargetsNow();
 		if (!t || !this.dofDown || !this.dofBlur) return false;
+		const keptDown = kept ? this.dofDownKept : null;
+		if (kept && !keptDown) return false;
 		// Read from the canvas, where the place was drawn straight into it
 		// (dofOver in draw): its texture is a new one each frame.
-		const down = canvas
-			? this.device.createBindGroup({
-					layout: this.dofDownLayout,
-					entries: [
-						{ binding: 0, resource: canvas },
-						{ binding: 1, resource: viewOf(t.depth) },
-						{ binding: 2, resource: { buffer: this.dofParams } },
-					],
-				})
-			: t.down;
+		const down = keptDown
+			? canvas
+				? this.device.createBindGroup({
+						layout: this.dofBlurLayout,
+						entries: [
+							{ binding: 0, resource: canvas },
+							{ binding: 2, resource: { buffer: this.dofParams } },
+						],
+					})
+				: (t.downKept ??= this.device.createBindGroup({
+						layout: this.dofBlurLayout,
+						entries: [
+							{ binding: 0, resource: viewOf(t.frame) },
+							{ binding: 2, resource: { buffer: this.dofParams } },
+						],
+					}))
+			: canvas
+				? this.device.createBindGroup({
+						layout: this.dofDownLayout,
+						entries: [
+							{ binding: 0, resource: canvas },
+							{ binding: 1, resource: viewOf(t.depth) },
+							{ binding: 2, resource: { buffer: this.dofParams } },
+						],
+					})
+				: t.down;
 		const [small, parts, blurred] = t.textures;
 		// Not gathered only with the quarter-size frame's targets and pipeline there.
 		const less = slight && this.dofQuarter ? this.dofSlightTargets(t) : null;
@@ -7623,8 +7746,9 @@ fn at(c: vec2i) -> u32 {
 		// What the frame's guard watches: see watchDofTests.
 		if (how !== DOF_GATHERED) this.dofTestNow |= DOF_TEST.slight;
 		if (canvas) this.dofTestNow |= DOF_TEST.over;
+		if (keptDown) this.dofTestNow |= DOF_TEST.kept;
 		const steps: [GPURenderPipeline, GPUBindGroup, GPUTexture[]][] = [
-			[this.dofDown, down, [small, parts]],
+			[keptDown ?? this.dofDown, down, [small, parts]],
 		];
 		if (less && how === DOF_QUARTERED && this.dofQuarter)
 			steps.push([this.dofQuarter, t.blur, [less.quarter]]);
@@ -7646,6 +7770,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		this.redrawn.depthOfField++;
 		if (how === DOF_GATHERED) this.redrawn.depthOfFieldGathered++;
+		if (keptDown) this.redrawn.depthOfFieldKept++;
 		this.dofGroup =
 			less && how === DOF_HALF
 				? less.compositeHalf
@@ -7738,6 +7863,8 @@ fn at(c: vec2i) -> u32 {
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
 		u.set(lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA), 32);
+		// U.dofKept in the place of the selection's colour, which no WGSL reads.
+		u.set(this.blurKept, 60);
 		const skyImages = this.skyOn && passesOf(this.render.features).skyImages;
 		const sky = skyImages ? (this.lighting.skyboxSun ? 2 : 1) : 0;
 		u.set([this.width, this.height, this.band(), sky], 76);
@@ -7942,6 +8069,20 @@ fn at(c: vec2i) -> u32 {
 		// A probe is the parts alone: no glow or post pass over them.
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted && !this.probe;
 		this.shape = glowShape(this.lighting?.post, postOn);
+		// The depth of field's test switches, and what this frame draws with of
+		// them, for their guard (watchDofTests).
+		const dofTests = this.dofTests();
+		this.dofTestNow = 0;
+		// A DepthOfFieldEffect's blur kept in the frame's alpha by the place's
+		// shader, with its test switch on (dofAlphaTest), its pipelines built:
+		// its passes read it there, and the place's depth is not stored for
+		// them. The shader's edges for it in the camera's uniform; all 0, as
+		// without the switch, keeps none.
+		const blurKept =
+			dofTests.kept && dofActive(this.lighting?.post, postOn) && !!this.dofDown && !!this.dofBlur;
+		this.blurKept = blurKept
+			? dofKeptBlock(this.lighting?.post, camera.near, camera.far)
+			: new Float32Array(4);
 		this.setCamera(camera);
 		let encoder = this.device.createCommandEncoder();
 		const litBits = this.litBits();
@@ -7951,10 +8092,6 @@ fn at(c: vec2i) -> u32 {
 		this.frameBits = litBits;
 		const clock = this.clock;
 		clock?.start();
-		// The depth of field's test switches, and what this frame draws with of
-		// them, for their guard (watchDofTests).
-		const dofTests = this.dofTests();
-		this.dofTestNow = 0;
 		// With its test switch on (dofOverTest), a DepthOfFieldEffect reads the
 		// place drawn straight into the canvas (dofOver, below): the canvas is
 		// made readable while a place has one, and configured as before once it
@@ -8224,8 +8361,10 @@ fn at(c: vec2i) -> u32 {
 		const glowing = sourced && !!this.glow && !heat && !wire && !tinted && !this.probe;
 		const post = postActive(this.lighting?.post, postOn);
 		// A DepthOfFieldEffect, once its pipelines are built: the place drawn
-		// into the frame, which it reads with the place's depth (see blurByDepth).
+		// into the frame, which it reads with the place's depth (see blurByDepth),
+		// or with the blur kept in its alpha (blurKept), and not the depth.
 		const dof = dofActive(this.lighting?.post, postOn) && !!this.dofDown && !!this.dofBlur;
+		const kept = dof && blurKept;
 		// The Glow area view draws the place as the final output does, so it
 		// lays the glow the same ways, moving and still, and outlines the
 		// rectangle in whichever does (glowEdge).
@@ -8363,7 +8502,9 @@ fn at(c: vec2i) -> u32 {
 					this.handleDraws.length > 0 ||
 					(!!this.selection && this.hideBehind))) ||
 			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
-		const depthAfter = depthPast || dof;
+		// The blur kept in the frame (dofAlphaTest): the depth of field reads no
+		// depth, which is stored only as it is without one.
+		const depthAfter = depthPast || (dof && !kept);
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
@@ -8439,6 +8580,8 @@ fn at(c: vec2i) -> u32 {
 			this.placeLean === lean &&
 			this.placeWork === work &&
 			sameMatrix(this.frameVp!, this.placeVp) &&
+			// Its alpha keeps the blur this frame keeps, or none as this frame.
+			this.placeBlurKept === this.blurKept.join(",") &&
 			(!sourced || held);
 		const capture = holdable && resting && !placeHeld && !this.genericFrame;
 		if (!placeHeld && !capture) this.placeHeld = false;
@@ -8566,7 +8709,8 @@ fn at(c: vec2i) -> u32 {
 					}
 				} else if (show.seeThrough) {
 					if (this.glass.length > 0) {
-						pass.setPipeline(this.glassDepth);
+						// The blur kept at the nearest Glass, as its depth has it (fsGlassDof).
+						pass.setPipeline(kept && this.glassDof ? this.glassDof : this.glassDepth);
 						this.solids(pass, this.glass);
 						pass.setPipeline(lit.glassBlended);
 						this.solids(pass, this.glass);
@@ -8601,7 +8745,7 @@ fn at(c: vec2i) -> u32 {
 		if (dofOver) {
 			pass.end();
 			encoder = this.cut(encoder, "place");
-			const dofLaid = this.blurByDepth(encoder, camera, dofTests.slight, canvasView);
+			const dofLaid = this.blurByDepth(encoder, camera, dofTests.slight, canvasView, kept);
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [{ view: screen, loadOp: "load", storeOp: "store" }],
@@ -8646,7 +8790,7 @@ fn at(c: vec2i) -> u32 {
 				}
 			}
 			// The depth of field before a BlurEffect, and a stage of its own.
-			const dofLaid = dof && this.blurByDepth(encoder, camera, dofTests.slight);
+			const dofLaid = dof && this.blurByDepth(encoder, camera, dofTests.slight, null, kept);
 			if (dofLaid) encoder = this.cut(encoder, "depthOfField");
 			if (post) this.blurTheFrame(encoder);
 			pass = encoder.beginRenderPass({
@@ -11119,6 +11263,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		placesHeld: 0,
 		depthOfField: 0,
 		depthOfFieldGathered: 0,
+		depthOfFieldKept: 0,
 	};
 
 	redraws(): Redrawn {

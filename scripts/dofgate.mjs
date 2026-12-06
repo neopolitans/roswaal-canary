@@ -10,12 +10,16 @@
  * read or written, the project lives in a throwaway browser profile), serves
  * it on a free port of 127.0.0.1, opens M103's place with its
  * DepthOfFieldEffect turned on, and for each case (the test switches all off,
- * then each of dofDepthTest, dofSlightTest and dofOverTest on) moves the
- * camera for three seconds and rests one. A case fails on a page exception,
- * a console error, a GPU error (the view's own list, where a test's guard
- * also says it has turned the test off), a frame count that does not rise
- * while moving, a picture that does not change while moving, or a test that
- * did not draw the way its switch asks.
+ * then each of dofDepthTest, dofSlightTest, dofAlphaTest and dofOverTest on,
+ * dofAlphaTest with dofOverTest, the first three, and all four) moves the
+ * camera for three seconds, rests one, and rests again at the pose the place
+ * opened at.
+ * A case fails on a page exception, a console error, a GPU error (the view's
+ * own list, where a test's guard also says it has turned the test off), a
+ * frame count that does not rise while moving, a picture that does not change
+ * while moving, a test that did not draw the way its switch asks, or, with
+ * dofAlphaTest, a picture at that pose further from the one without it than
+ * REST_SHARE of the depth of field's own change.
  *
  * Options: `--dist <folder>` a site already built (skips the build),
  * `--edge <msedge.exe>`, `--scale <n>` the device scale (2: a canvas about
@@ -31,6 +35,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 
 import { writeProperties } from "../src/core/rbx/edit.ts";
 import { readRbx } from "../src/core/rbx/index.ts";
@@ -53,18 +58,33 @@ const SCALE = Number(option("--scale") ?? 2);
 const ANTIALIASING = option("--antialiasing") ?? "off";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const TESTS = ["dofDepthTest", "dofSlightTest", "dofOverTest"];
+const TESTS = ["dofDepthTest", "dofSlightTest", "dofOverTest", "dofAlphaTest"];
 /**
  * The cases, in the order to try the switches: dofOverTest makes the canvas
- * readable, and the last has all three on, as canary.281 drew every frame.
+ * readable, and no case after its first leaves it off (a frame drawn without
+ * a composite is counted since the view began); "all three" has the first
+ * three on, as canary.281 drew every frame. dofAlphaTest (the blur kept in
+ * the frame's alpha) after the case it is measured against: alone, with the
+ * canvas read, and with all.
  */
 const CASES = [
 	{ name: "all off", on: [] },
 	{ name: "dofDepthTest", on: ["dofDepthTest"] },
 	{ name: "dofSlightTest", on: ["dofSlightTest"] },
+	{ name: "dofAlphaTest", on: ["dofAlphaTest"] },
 	{ name: "dofOverTest", on: ["dofOverTest"] },
-	{ name: "all three", on: TESTS },
+	{ name: "dofAlphaTest + dofOverTest", on: ["dofOverTest", "dofAlphaTest"] },
+	{ name: "all three", on: ["dofDepthTest", "dofSlightTest", "dofOverTest"] },
+	{ name: "all four", on: TESTS },
 ];
+/**
+ * How far a case's picture at rest, at the pose the place opened at, may be
+ * from the one with the same switches but dofAlphaTest, as a share of how
+ * far the picture with no depth of field is from that: the blur kept in the
+ * frame is the depth's to a rounding, and one kept wrong is no blur, or a
+ * blur where none is.
+ */
+const REST_SHARE = 0.35;
 
 function edgePath() {
 	const given = option("--edge");
@@ -308,6 +328,7 @@ const IN_PAGE = `(() => {
 			frames: c.frames?.length ?? -1,
 			dof: r.depthOfField ?? 0,
 			gathered: r.depthOfFieldGathered ?? 0,
+			kept: r.depthOfFieldKept ?? 0,
 			held: r.placesHeld ?? 0,
 			readable: (usage & 4) !== 0,
 			canvasRead: view.canvasRead,
@@ -319,10 +340,10 @@ const IN_PAGE = `(() => {
 			readout: document.querySelector(".vp-fps")?.textContent ?? "",
 		};
 	};
-	gate.set = (on) => {
+	gate.set = (on, depthOfField = true) => {
 		const c = gate.controller();
 		const now = c.renderSettings();
-		const features = { ...now.features };
+		const features = { ...now.features, depthOfField };
 		for (const k of ${JSON.stringify(TESTS)}) features[k] = on.includes(k);
 		c.setRender({ ...now, features });
 	};
@@ -351,6 +372,76 @@ async function shot(page, clip) {
 		clip: { ...clip, scale: 1 },
 	});
 	return data;
+}
+
+/** A screenshot's PNG (8-bit RGB or RGBA, not interlaced) as its RGB bytes. */
+function pngRgb(base64) {
+	const bytes = Buffer.from(base64, "base64");
+	let at = 8;
+	let width = 0;
+	let height = 0;
+	let channels = 0;
+	const data = [];
+	while (at < bytes.length) {
+		const length = bytes.readUInt32BE(at);
+		const type = bytes.toString("latin1", at + 4, at + 8);
+		const body = bytes.subarray(at + 8, at + 8 + length);
+		if (type === "IHDR") {
+			width = body.readUInt32BE(0);
+			height = body.readUInt32BE(4);
+			if (body[8] !== 8 || body[12] !== 0) throw new Error("A screenshot not 8-bit or interlaced.");
+			channels = body[9] === 6 ? 4 : body[9] === 2 ? 3 : 0;
+			if (!channels) throw new Error(`A screenshot of colour type ${body[9]}.`);
+		} else if (type === "IDAT") data.push(body);
+		at += 12 + length;
+	}
+	const raw = inflateSync(Buffer.concat(data));
+	const stride = width * channels;
+	const out = new Uint8Array(width * height * 3);
+	let prev = new Uint8Array(stride);
+	for (let y = 0; y < height; y++) {
+		const filter = raw[y * (stride + 1)];
+		const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+		const cur = new Uint8Array(stride);
+		for (let i = 0; i < stride; i++) {
+			const a = i >= channels ? cur[i - channels] : 0;
+			const b = prev[i];
+			const c = i >= channels ? prev[i - channels] : 0;
+			const p = a + b - c;
+			const pa = Math.abs(p - a);
+			const pb = Math.abs(p - b);
+			const pc = Math.abs(p - c);
+			const pred =
+				filter === 1
+					? a
+					: filter === 2
+						? b
+						: filter === 3
+							? (a + b) >> 1
+							: filter === 4
+								? pa <= pb && pa <= pc
+									? a
+									: pb <= pc
+										? b
+										: c
+								: 0;
+			cur[i] = (line[i] + pred) & 255;
+		}
+		for (let x = 0; x < width; x++)
+			for (let k = 0; k < 3; k++) out[(y * width + x) * 3 + k] = cur[x * channels + k];
+		prev = cur;
+	}
+	return out;
+}
+
+/** The mean difference of two screenshots, in 8-bit levels a channel. */
+function shotsApart(a, b) {
+	const p = pngRgb(a);
+	const q = pngRgb(b);
+	if (p.length !== q.length) return Number.POSITIVE_INFINITY;
+	let sum = 0;
+	for (let i = 0; i < p.length; i++) sum += Math.abs(p[i] - q[i]);
+	return sum / p.length;
 }
 
 async function run() {
@@ -470,6 +561,18 @@ async function run() {
 				key: code.slice(3).toLowerCase(),
 				windowsVirtualKeyCode: code.charCodeAt(3),
 			});
+		// At rest at the pose the place opened at, with these switches: the picture.
+		const atPose = async (on, depthOfField = true) => {
+			await page.evaluate(
+				`(document.activeElement?.blur?.(), window.__dofGate.set(${JSON.stringify(on)}, ${depthOfField}), window.__dofGate.controller().goToPose(${JSON.stringify(pose)}))`,
+			);
+			await sleep(1500);
+			return shot(page, clip);
+		};
+		// With no depth of field: how far the blur takes the picture.
+		const unblurred = await atPose([], false);
+		/** Each case's picture at the pose, by its switches. */
+		const posed = new Map();
 
 		for (const test of CASES) {
 			const from = page.heard.length;
@@ -534,9 +637,22 @@ async function run() {
 				`({ ...window.__dofGate.facts(), drawn: window.__dofGate.drawn, moving: window.__dofGate.moving })`,
 			);
 
+			// At rest at the opening pose: the picture, against the same switches
+			// without dofAlphaTest's.
+			const still = await atPose(test.on);
+			const without = (on) =>
+				on
+					.filter((k) => k !== "dofAlphaTest")
+					.sort()
+					.join(",");
+			if (!test.on.includes("dofAlphaTest")) posed.set(without(test.on), still);
+			const like = posed.get(without(test.on));
+			const blurApart = like ? shotsApart(unblurred, like) : Number.NaN;
+			const share = like ? shotsApart(still, like) / Math.max(blurApart, 1e-6) : Number.NaN;
 			const movingFrames = movingEnd.moving - before.moving;
 			const passes = movingEnd.dof - before.dof;
 			const gathered = movingEnd.gathered - before.gathered;
+			const keptPasses = movingEnd.kept - before.kept;
 			const pictures = new Set(shots).size;
 			// What the page said: exceptions, and errors in the console (the GPU's uncaptured errors among them).
 			for (const msg of page.heard.slice(from)) {
@@ -560,7 +676,7 @@ async function run() {
 			for (const e of after.errors ?? []) problems.push(`GPU error: ${e}`);
 			if (after.errors === null) problems.push("the view's GPU errors could not be read");
 			if (after.backend !== "WebGPU") problems.push(`the view fell to ${after.backend}`);
-			if (after.off?.slight || after.off?.over)
+			if (after.off?.slight || after.off?.over || after.off?.kept)
 				problems.push(`a test was turned off for the session: ${JSON.stringify(after.off)}`);
 			if (JSON.stringify(after.on) !== JSON.stringify(test.on))
 				problems.push(`the switches on are ${JSON.stringify(after.on)}`);
@@ -591,6 +707,17 @@ async function run() {
 			if (slight && gathered > 2) problems.push(`${gathered} of ${passes} blurs were gathered`);
 			if (!slight && gathered < passes)
 				problems.push(`only ${gathered} of ${passes} blurs were gathered`);
+			// The blur kept in the frame: read from it on every frame with its
+			// switch on, never without; and its picture the depth's.
+			const kept = test.on.includes("dofAlphaTest");
+			if (kept && keptPasses < passes - 2)
+				problems.push(`only ${keptPasses} of ${passes} blurs read the blur kept in the frame`);
+			if (!kept && keptPasses > 0)
+				problems.push(`${keptPasses} blurs read the blur kept in the frame, its switch off`);
+			if (kept && !(share <= REST_SHARE))
+				problems.push(
+					`at rest the picture is ${(share * 100).toFixed(0)}% of the depth of field's own way from the depth's (most ${REST_SHARE * 100}%)`,
+				);
 			// Each problem once, however many frames said it, on a line of its own.
 			const said = new Map();
 			for (const p of problems) {
@@ -603,7 +730,8 @@ async function run() {
 			results.push({ name: test.name, ok: problems.length === 0, problems });
 			console.log(
 				`${problems.length === 0 ? "PASS" : "FAIL"}  ${test.name}: ${movingFrames} moving frames in 3 s, ` +
-					`${passes} depth of field passes (${gathered} gathered), ${pictures}/${shots.length} captures differ, ` +
+					`${passes} depth of field passes (${gathered} gathered, ${keptPasses} kept), ${pictures}/${shots.length} captures differ, ` +
+					`at rest ${Number.isNaN(share) ? "-" : `${(share * 100).toFixed(1)}%`} from the depth's (the blur ${blurApart.toFixed(2)} levels), ` +
 					`canvas ${movingEnd.readable ? "readable" : "not readable"}, ${after.errors?.length ?? "?"} GPU errors, ` +
 					`readout at rest "${after.readout}"`,
 			);

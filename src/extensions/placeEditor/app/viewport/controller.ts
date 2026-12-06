@@ -84,6 +84,7 @@ import {
 	type ViewShot,
 } from "./marquee.js";
 import { loadMeshes } from "./meshes.js";
+import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, RefreshMeter, SteadyVsync } from "./pacing.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
@@ -249,6 +250,12 @@ export interface ViewportOptions {
 	 * detail (see upscale.ts); off or unset, the browser stretches it.
 	 */
 	upscale?: UpscaleMode;
+	/**
+	 * Lower resolution while moving: fewer pixels while the camera turns or
+	 * zooms fast, brought up to the canvas (see motionScale.ts). Off unless
+	 * set, on touch too: an opt-in once the A12X held 60 Hz without it.
+	 */
+	motionResolution?: boolean;
 	/**
 	 * Builds the shaders for every quality level after an update changed
 	 * them, as Settings' "Build every shader" says: false for a view of
@@ -979,7 +986,8 @@ export class ViewportController {
 			dynamic: dynamic ? { share: dynamic.share, savings: dynamic.savings.length } : null,
 			level: this.state.quality.level,
 			auto: this.state.quality.auto,
-			scale: this.pixelRatio() / Math.min(2, devicePixelRatio || 1),
+			scale: this.drawRatio() / Math.min(2, devicePixelRatio || 1),
+			moving: this.motion.low,
 			resolution: [this.drawn.width, this.drawn.height],
 			depth: view.leanDepth ? (view.leanDepth() ? "lean" : "full") : (view.depthKind?.() ?? ""),
 			skyReach: skyLightReach(this.options.skyReach, touch, this.state.quality.level),
@@ -1063,7 +1071,12 @@ export class ViewportController {
 		this.view.setQuality(this.viewQualityFor(this.level(), this.pixelRatio()));
 		this.view.setShadowMap(this.shadowMapFor(this.level()));
 		this.view.setTextureDetail(TEXTURE_STEPS[options.textureResolution ?? "full"]);
-		if (was.renderScale !== options.renderScale || was.upscale !== options.upscale) this.fit();
+		const motionChanged = (was.motionResolution === true) !== (options.motionResolution === true);
+		if (motionChanged) this.motion.reset();
+		if (was.renderScale !== options.renderScale || was.upscale !== options.upscale || motionChanged)
+			this.fit();
+		// Off: the smaller size's targets, kept for the next fast move, given back.
+		if (motionChanged && options.motionResolution !== true) this.view.dropKept?.();
 		this.redraw();
 	}
 
@@ -2384,6 +2397,8 @@ export class ViewportController {
 		view.setTextureDetail(TEXTURE_STEPS[this.options.textureResolution ?? "full"]);
 		view.setRender(this.withSavings(this.state.render));
 		this.view = view;
+		// A new view starts at the render scale: its canvas was made at it.
+		this.motion.reset();
 		// A new view: the depth path this device kept, or measured afresh.
 		this.depthAfresh();
 		this.applyLampMode();
@@ -2760,13 +2775,15 @@ export class ViewportController {
 			if (i >= PROFILE_FEWEST && performance.now() - from > budget) break;
 			before?.(i);
 			this.drawOnce(performance.now());
+			// A fast move's smaller frame is no sign of room: see redraw.
+			const lowered = this.motion.low;
 			after?.();
 			inFlight.push(
 				view.finished().then(() => {
 					const at = performance.now();
 					const last = done.at(-1);
 					done.push(at);
-					if (adapt && last !== undefined) this.dynamicFrame(at, at - last, true);
+					if (adapt && !lowered && last !== undefined) this.dynamicFrame(at, at - last, true);
 				}),
 			);
 			if (inFlight.length >= 2) await inFlight.shift();
@@ -2900,7 +2917,13 @@ export class ViewportController {
 			const adapting =
 				busy &&
 				(this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true);
+			// Lower resolution while moving, on: taken along the path as in use,
+			// from the render scale, and the share of frames drawn smaller kept.
+			const measured = this.options.motionResolution === true;
+			this.motionMeasured = measured;
+			this.motionToFull();
 			if (adapting) await this.busyFrames(MOVING_MOST, byClock, undefined, DYNAMIC_SETTLE_MS, true);
+			this.motionTally = { frames: 0, lowered: 0 };
 			const shownRun = shown ? await this.shownFrameGaps(MOVING_MS, byClock) : null;
 			const times = shownRun
 				? shownRun.gaps
@@ -2909,6 +2932,9 @@ export class ViewportController {
 					: await this.waitedFrames(MOVING_MOST, MOVING_MS, byClock, () =>
 							cpu.push(view.stats().cpu),
 						);
+			const tally = this.motionTally;
+			this.motionMeasured = false;
+			this.motionToFull();
 			await view.settled();
 			await new Promise((r) => setTimeout(r, 50));
 			view.setProfiling(null);
@@ -2923,6 +2949,9 @@ export class ViewportController {
 				gpu: stageRows(gpuFrames, busy ? steady : undefined),
 				gpuTotal: stagesTotal(gpuFrames, busy ? steady : undefined),
 				...(cpu.length > 0 ? { cpu: spread(cpu) } : {}),
+				...(measured
+					? { lowered: { scale: MOTION_SCALE, share: tally.lowered / Math.max(1, tally.frames) } }
+					: {}),
 				redrawn:
 					was && now
 						? {
@@ -3419,6 +3448,8 @@ export class ViewportController {
 	): void {
 		const auto = this.auto;
 		if (!auto || this.state.profiling || this.starting) return;
+		// A fast move's smaller frame is cheaper for its pixels, not a sign of room.
+		if (this.motion.low) return;
 		// Dynamic moves first: the level only once it is at either end of its steps.
 		if (this.options.renderScale === "dynamic" && !this.dynamic.atEnd()) return;
 		// And Dynamic optimization's savings before the level.
@@ -3448,47 +3479,86 @@ export class ViewportController {
 	private drawn = { width: 0, height: 0 };
 	private upKey = "";
 
+	/** Canvas pixels to a CSS pixel as the place is drawn now: the render scale's, less a fast move's drop. */
+	private drawRatio(): number {
+		return this.pixelRatio() * (this.motion.low ? MOTION_SCALE : 1);
+	}
+
 	private fit(): void {
+		this.fitTargets();
+		this.redraw();
+	}
+
+	/**
+	 * The canvas and the size the place is drawn at, as the render scale,
+	 * upscaling and a fast move say. `motion`: only a fast move's drop
+	 * changed, so the canvas, the quality and the upscaling stay as they
+	 * are, and the view goes to the other size keeping this one's targets
+	 * (resize's `keep`): nothing is made on the GPU after the first time.
+	 */
+	private fitTargets(motion = false): void {
 		const { view, canvas, els } = this;
 		if (!view || !canvas || !els) return;
-		const dpr = this.pixelRatio();
-		const w = Math.max(1, Math.round(els.holder.clientWidth * dpr));
-		const h = Math.max(1, Math.round(els.holder.clientHeight * dpr));
+		const base = this.pixelRatio();
+		const dpr = this.drawRatio();
+		const across = els.holder.clientWidth;
+		const down = els.holder.clientHeight;
+		const w = Math.max(1, Math.round(across * dpr));
+		const h = Math.max(1, Math.round(down * dpr));
 		// Upscaled: the canvas the screen's own pixels, the place drawn at w x h into it.
 		const native = Math.min(2, devicePixelRatio || 1);
 		// Dynamic's steps are gathered back up to the screen's pixels while still.
 		const asked = this.options.upscale ?? "off";
 		const mode = asked === "off" && this.options.renderScale === "dynamic" ? "still" : asked;
+		const upscales = mode !== "off" && !!view.setUpscale && base < native - 1e-3;
+		// Lower resolution while moving, on: the canvas stays the render scale's
+		// size and is always the upscaler's output, so going down and back up
+		// changes only the size drawn. Each frame is stretched (or sharpened,
+		// Always), nothing gathered: no history kept for it.
+		const lowers = this.options.motionResolution === true && !!view.setUpscale;
 		const out =
-			mode !== "off" && view.setUpscale && dpr < native - 1e-3
+			upscales || lowers
 				? {
-						width: Math.max(1, Math.round(els.holder.clientWidth * native)),
-						height: Math.max(1, Math.round(els.holder.clientHeight * native)),
+						width: Math.max(1, Math.round(across * (upscales ? native : base))),
+						height: Math.max(1, Math.round(down * (upscales ? native : base))),
 					}
 				: null;
+		const upMode: UpscaleMode = upscales
+			? mode
+			: out
+				? asked === "always"
+					? "always"
+					: "still"
+				: "off";
 		const cw = out?.width ?? w;
 		const ch = out?.height ?? h;
-		const upKey = out ? `${mode} ${cw}x${ch}` : "";
+		const upKey = out ? `${upMode} ${cw}x${ch} ${upscales}` : "";
 		if (
-			canvas.width !== cw ||
-			canvas.height !== ch ||
-			this.drawn.width !== w ||
-			this.drawn.height !== h ||
-			this.upKey !== upKey
-		) {
-			canvas.width = cw;
-			canvas.height = ch;
-			// The glow sized for the screen at this scale: see ViewQuality.glowCoarse.
-			view.setQuality(this.viewQualityFor(this.level(), dpr));
-			view.resize(w, h);
-			// Another size: the depth path as this device's, or measured afresh.
-			this.depthAfresh();
-			this.applyLampMode();
-			view.setUpscale?.(out, out ? mode : "off");
+			this.drawn.width === w &&
+			this.drawn.height === h &&
+			canvas.width === cw &&
+			canvas.height === ch &&
+			this.upKey === upKey
+		)
+			return;
+		if (motion && canvas.width === cw && canvas.height === ch && this.upKey === upKey) {
+			view.resize(w, h, true);
 			this.drawn = { width: w, height: h };
-			this.upKey = upKey;
+			return;
 		}
-		this.redraw();
+		canvas.width = cw;
+		canvas.height = ch;
+		// The glow sized for the screen at this scale: see ViewQuality.glowCoarse.
+		// The render scale's, never a fast move's: the drop is a moment's, and
+		// another quality would make the glow's targets again each way.
+		view.setQuality(this.viewQualityFor(this.level(), base));
+		view.resize(w, h);
+		// Another size: the depth path as this device's, or measured afresh.
+		this.depthAfresh();
+		this.applyLampMode();
+		view.setUpscale?.(out, upMode, upscales);
+		this.drawn = { width: w, height: h };
+		this.upKey = upKey;
 	}
 
 	/** Draws at the next frame, once however many things asked. */
@@ -3498,6 +3568,62 @@ export class ViewportController {
 	private refresh = new RefreshMeter();
 	/** Render scale Dynamic's step: see dynamicScale.ts. */
 	private dynamic = new DynamicScale();
+	/** Lower resolution while moving: see motionScale.ts. */
+	private motion = new MotionDrop();
+	/** The check that brings the view back up once the camera has stopped, with no frame to do it. */
+	private motionTimer: ReturnType<typeof setTimeout> | null = null;
+	/** A profile's moving row measuring the drop, as in use: see timeMoving. */
+	private motionMeasured = false;
+	/** That row's frames, and those of them drawn smaller. */
+	private motionTally = { frames: 0, lowered: 0 };
+
+	/**
+	 * Whether a fast move may draw smaller now: the setting on, a renderer
+	 * that upscales with its passes built, and no measurement under way
+	 * unless it is measuring this. A profile, benchmark, A/B or soak times
+	 * the view at its render scale; its moving rows take the drop as in use
+	 * while the setting is on, and say how much of it they took.
+	 */
+	private motionAllowed(): boolean {
+		const view = this.view;
+		if (this.options.motionResolution !== true || !view?.setUpscale) return false;
+		if (this.state.profiling !== null && !this.motionMeasured) return false;
+		return view.upscaleReady?.() === true;
+	}
+
+	/** At the render scale again, now, with nothing remembered of the camera's speed. */
+	private motionToFull(): void {
+		const low = this.motion.low;
+		this.motion.reset();
+		if (low) this.fitTargets(true);
+	}
+
+	/** This frame's camera into the drop: drawn smaller, or back up, before the frame is drawn. */
+	private motionStep(now: number): void {
+		if (!this.motionAllowed()) {
+			this.motionToFull();
+			return;
+		}
+		if (this.motion.frame(now, this.camera())) this.fitTargets(true);
+		if (this.motion.low) this.motionRelease();
+	}
+
+	/**
+	 * Up again once the hold runs out though no frame is drawn: a drag let go
+	 * of stops the frames with the view still smaller. Checked every hold
+	 * while it is down; a frame still moving fast puts it off.
+	 */
+	private motionRelease(): void {
+		if (this.motionTimer !== null) return;
+		this.motionTimer = setTimeout(() => {
+			this.motionTimer = null;
+			if (!this.motion.low) return;
+			if (this.motion.due(performance.now())) {
+				this.fitTargets(true);
+				this.redraw();
+			} else this.motionRelease();
+		}, MOTION_HOLD_MS);
+	}
 
 	/** Dynamic optimization's savings: see dynamicScale.ts. */
 	private savings = new DynamicSavings();
@@ -3858,11 +3984,17 @@ export class ViewportController {
 			const moving = !still && gap < this.refresh.period() * 4;
 			// WebGPU says when the GPU is done with the frame: how much room is left.
 			const timed = this.view.backend === "WebGPU";
+			// Drawn smaller for a fast move, or back up, before anything reads the frame's size.
+			this.motionStep(now);
+			// Drawn smaller for a fast move: cheaper for its pixels, not because
+			// there is room, so Dynamic, Dynamic optimization, Automatic and the
+			// depth path's measure leave the frame out.
+			const lowered = this.motion.low;
 			// Automatic's depth path, measured on moving frames and on still ones
 			// apart (see depthChoice.ts): the way measured drawn for the whole
 			// frame, still or not; the rest drawn as measured so far.
 			const measuring =
-				timed && !!this.view.setDepthPath
+				!lowered && timed && !!this.view.setDepthPath
 					? moving
 						? this.depth.chosen === null
 							? this.depth
@@ -3874,10 +4006,11 @@ export class ViewportController {
 			const depthPath = measuring ? measuring.next() : null;
 			if (depthPath) this.view.setDepthPath?.(depthPath, depthPath);
 			else this.applyDepthPaths();
-			this.drawOnce(now);
+			this.drawOnce(now, true);
 			if (rate === "steady") this.steady.drawn(now, timed);
 			const dynamic =
-				this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true;
+				!lowered &&
+				(this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true);
 			const settled = timed ? this.view.settled() : null;
 			if (settled) {
 				const steady = this.steady;
@@ -3954,9 +4087,15 @@ export class ViewportController {
 	}
 
 	/** One frame: the handles and gizmos where the camera is, the place, and its time in the graph. */
-	private drawOnce(now: number): void {
+	private drawOnce(now: number, stepped = false): void {
 		const view = this.view;
 		if (!view) return;
+		// A fast move's drop, where the frame's caller has not taken it already (redraw does).
+		if (!stepped) this.motionStep(now);
+		if (this.motionMeasured) {
+			this.motionTally.frames++;
+			if (this.motion.low) this.motionTally.lowered++;
+		}
 		const camera = this.camera();
 		const overlays = performance.now();
 		if ((showsHandles(this.state.tool) || this.state.pivotEdit) && this.selection.length > 0)

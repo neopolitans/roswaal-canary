@@ -251,6 +251,7 @@ const RECORDED: [key: string, name: string][] = [
 	["dynamicOptimization", "Dynamic optimization"],
 	["antialias", "Antialiasing"],
 	["upscale", "Upscaling"],
+	["motionResolution", "Lower resolution while moving"],
 	["lampResolution", "Light objects resolution"],
 	["lightGrid", "Light object grid"],
 	["ambientLighting", "Ambient lighting"],
@@ -270,7 +271,8 @@ export function benchmarkSettings(options: object): Record<string, string> {
 	const o = options as Record<string, unknown>;
 	const out: Record<string, string> = {};
 	for (const [key, name] of RECORDED) {
-		const v = o[key];
+		// Off unless set: no Automatic of its own.
+		const v = key === "motionResolution" ? o[key] === true : o[key];
 		out[name] =
 			v === undefined || v === "auto"
 				? "Automatic"

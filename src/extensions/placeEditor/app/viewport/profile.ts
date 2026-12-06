@@ -569,6 +569,11 @@ export interface MovingRow extends Timed {
 	cpu?: { median: number; p95: number };
 	/** What was drawn again over the frames, where the renderer counts it. */
 	redrawn: { probeFaces: number; nearMaps: number; sunMaps: number } | null;
+	/**
+	 * Lower resolution while moving, where it was on: the share across it
+	 * draws at, and the share of the row's frames it drew smaller.
+	 */
+	lowered?: { scale: number; share: number };
 }
 
 /** One quality level as the sweep drew it: its frame and stages, and what it set. */
@@ -850,6 +855,10 @@ export function profileReport(result: ProfileResult): string {
 			if (r.redrawn)
 				lines.push(
 					`      over ${r.frames} frames, drawn again: ${r.redrawn.probeFaces} reflection faces, ${r.redrawn.nearMaps} near sky maps`,
+				);
+			if (r.lowered)
+				lines.push(
+					`      lower resolution while moving: ${Math.round(r.lowered.share * 100)}% of frames at ${Math.round(r.lowered.scale * 100)}%`,
 				);
 		}
 	}

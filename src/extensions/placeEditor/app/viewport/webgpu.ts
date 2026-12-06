@@ -5939,9 +5939,41 @@ fn at(c: vec2i) -> u32 {
 		return b;
 	}
 
-	resize(width: number, height: number): void {
-		this.width = Math.max(1, width);
-		this.height = Math.max(1, height);
+	/**
+	 * The view drawn at `width` x `height`. `keep`: the size is a moment's
+	 * (the controller's MotionDrop, drawing smaller while the camera moves
+	 * fast, and back), so this size's targets are kept aside rather than
+	 * destroyed, and a size kept aside before is taken up again rather than
+	 * made: going down and back up then makes nothing on the GPU after the
+	 * first time, rather than a dozen targets made and destroyed each way at
+	 * the start and end of every fast drag. Any other size drops what is kept.
+	 */
+	resize(width: number, height: number, keep = false): void {
+		const w = Math.max(1, width);
+		const h = Math.max(1, height);
+		if (keep && this.device && this.frame) {
+			if (w === this.width && h === this.height) return;
+			const back = this.aside;
+			this.aside = {
+				...this.sizedNow(),
+				width: this.width,
+				height: this.height,
+				key: this.sizedKey(),
+			};
+			this.detachSized();
+			if (back && back.width === w && back.height === h && back.key === this.sizedKey()) {
+				this.width = w;
+				this.height = h;
+				this.putSized(back);
+				return;
+			}
+			if (back) this.destroySized(back);
+		} else if (this.aside) {
+			this.destroySized(this.aside);
+			this.aside = null;
+		}
+		this.width = w;
+		this.height = h;
 		this.makeLampTargets();
 		if (this.bind) this.rebind();
 		this.makeAaTargets();
@@ -6013,6 +6045,166 @@ fn at(c: vec2i) -> u32 {
 			usage: TEXTURE.RENDER_ATTACHMENT,
 		});
 		this.makeGlowSource();
+	}
+
+	/**
+	 * The other drawn size's targets, kept while the view draws at this one:
+	 * see resize's `keep`. On an iPad Pro 12.9 at Native (2732 x 2048) the
+	 * drawn size's targets come to about 50 bytes a pixel with one sample
+	 * (the frame, its copy across, the pass's colour and depth, the pick
+	 * target and its depth, the glow's source and depth and its blur, the
+	 * half-size lights, FXAA's input, the frame to be brought up), so the
+	 * size at 70% across (half the pixels, 2.7 million) holds about 135 MB
+	 * more than drawing at one size; with TAA's two 16-bit histories, about
+	 * 180 MB. Nothing is made until the first fast move; it is given up with
+	 * the next resize, or when the setting is turned off (dropKept).
+	 */
+	private aside:
+		| (ReturnType<WebGpuView["sizedNow"]> & { width: number; height: number; key: string })
+		| null = null;
+
+	/** The size kept aside given back: see resize's `keep`. */
+	dropKept(): void {
+		if (!this.aside) return;
+		this.destroySized(this.aside);
+		this.aside = null;
+	}
+
+	/** What the size's targets were made for besides the size: taken up again only while the same. */
+	private sizedKey(): string {
+		return `${this.samples} ${this.format} ${this.aaMode} ${this.halfShare()} ${this.glowHalf()} ${this.quality.glowCoarse === true}`;
+	}
+
+	/** Every texture and group that is the drawn size's, as they are now. */
+	private sizedNow() {
+		return {
+			lamp: [this.lampLight, this.lampShine, this.lampNormal, this.lampDepth] as const,
+			aa: {
+				colour: this.aaColour,
+				edges: this.aaEdges,
+				weights: this.aaWeights,
+				history: this.aaHistory,
+			},
+			upIn: this.upIn,
+			msaa: this.msaa,
+			depth: this.depth,
+			pickTarget: this.pickTarget,
+			pickDepth: this.pickDepth,
+			frame: this.frame,
+			frameAcross: this.frameAcross,
+			frameBlurGroups: this.frameBlurGroups,
+			glowFull: this.glowFull,
+			glowDepth: this.glowDepth,
+			glow: this.glow,
+			compositeGroup: this.compositeGroup,
+			hlMask: this.hlMask,
+			hlRows: this.hlRows,
+			fxLayer: this.fxLayer,
+			fxLayerDepth: this.fxLayerDepth,
+			placeKept: this.placeKept,
+			farSmall: this.farSmall,
+		};
+	}
+
+	/** The drawn size's targets let go of without destroying them, as they are kept aside. */
+	private detachSized(): void {
+		this.putSized({
+			lamp: [
+				undefined as unknown as GPUTexture,
+				undefined as unknown as GPUTexture,
+				undefined as unknown as GPUTexture,
+				undefined as unknown as GPUTexture,
+			],
+			aa: { colour: null, edges: null, weights: null, history: [] },
+			upIn: null,
+			msaa: undefined,
+			depth: undefined,
+			pickTarget: undefined,
+			pickDepth: undefined,
+			frame: undefined,
+			frameAcross: undefined,
+			frameBlurGroups: [],
+			glowFull: undefined,
+			glowDepth: null,
+			glow: undefined,
+			compositeGroup: undefined,
+			hlMask: undefined,
+			hlRows: undefined,
+			fxLayer: null,
+			fxLayerDepth: null,
+			placeKept: null,
+			farSmall: null,
+		});
+	}
+
+	/** A size's targets taken up as the drawn size's, and what reads them made again. */
+	private putSized(s: ReturnType<WebGpuView["sizedNow"]>): void {
+		[this.lampLight, this.lampShine, this.lampNormal, this.lampDepth] = s.lamp;
+		this.aaColour = s.aa.colour;
+		this.aaEdges = s.aa.edges;
+		this.aaWeights = s.aa.weights;
+		this.aaHistory = s.aa.history;
+		this.upIn = s.upIn;
+		this.msaa = s.msaa;
+		this.depth = s.depth;
+		this.pickTarget = s.pickTarget;
+		this.pickDepth = s.pickDepth;
+		this.frame = s.frame;
+		this.frameAcross = s.frameAcross;
+		this.frameBlurGroups = s.frameBlurGroups;
+		this.glowFull = s.glowFull;
+		this.glowDepth = s.glowDepth;
+		this.glow = s.glow;
+		this.compositeGroup = s.compositeGroup;
+		this.hlMask = s.hlMask;
+		this.hlRows = s.hlRows;
+		this.fxLayer = s.fxLayer;
+		this.fxLayerDepth = s.fxLayerDepth;
+		this.placeKept = s.placeKept;
+		this.farSmall = s.farSmall;
+		if (!this.frame) return;
+		// The highlights' groups name the old size's mask and depth.
+		this.hlGroups = null;
+		// Nothing held or gathered at the other size is this one's.
+		this.glowHeld = false;
+		this.glowBlurred = false;
+		this.placeHeld = false;
+		this.shapeSpread = -1;
+		this.aaHistoryRead = 0;
+		if (this.bind) this.rebind();
+		this.makeUpTargets();
+	}
+
+	/** A kept size's targets given back. */
+	private destroySized(s: ReturnType<WebGpuView["sizedNow"]>): void {
+		for (const t of [
+			...s.lamp,
+			s.aa.colour,
+			s.aa.edges,
+			s.aa.weights,
+			...s.aa.history,
+			s.upIn,
+			s.msaa,
+			s.depth,
+			s.pickTarget,
+			s.pickDepth,
+			s.frame,
+			s.frameAcross,
+			s.glowFull,
+			s.glowDepth,
+			s.glow?.a,
+			s.glow?.b,
+			s.glow?.c,
+			s.glow?.d,
+			s.hlMask,
+			s.hlRows,
+			s.fxLayer,
+			s.fxLayerDepth,
+			s.placeKept?.colour,
+			s.placeKept?.depth,
+			s.farSmall,
+		])
+			t?.destroy();
 	}
 
 	/** The glow's targets, half the view's size, and what reads them. */
@@ -6480,10 +6672,13 @@ fn at(c: vec2i) -> u32 {
 		const aaPass = antialiasInfo(this.aaMode).pass;
 		// Upscaling gathers still frames' samples itself: TAA's own average is not drawn as well.
 		const up = this.upscaling();
+		// Drawn smaller only while the camera moves fast: each frame stretched,
+		// none jittered or gathered, and TAA's own average at the drawn size.
+		const gather = this.gathering();
 		this.taaWeight = 1;
 		this.jitter = [0, 0];
 		let upStep: UpStep = { fresh: true, settled: false, moving: false };
-		if (aaPass === "taa" || up) {
+		if (aaPass === "taa" || gather) {
 			const moving = this.effects?.last.moving ?? false;
 			const step = this.still.next(
 				still,
@@ -6492,11 +6687,11 @@ fn at(c: vec2i) -> u32 {
 			);
 			this.jitter = step.jitter;
 			this.taaWeight = step.weight;
-			upStep = { fresh: this.still.count <= 1, settled: step.weight === 0, moving };
+			if (gather) upStep = { fresh: this.still.count <= 1, settled: step.weight === 0, moving };
 		}
 		// Gathered still frames: textures as sharp as the screen's pixels, and
 		// no pass over each frame, as the gathering smooths the edges itself.
-		const gathering = up && !upStep.fresh;
+		const gathering = gather && !upStep.fresh;
 		this.lodBias = gathering ? Math.log2(this.width / (this.upOut?.width ?? this.width)) : 0;
 		this.tally = { draws: 0, instances: 0, triangles: 0 };
 		const { mode } = this.render;
@@ -6666,7 +6861,7 @@ fn at(c: vec2i) -> u32 {
 		// input, and the pass draws the canvas.
 		const aaOn =
 			aaPass !== "none" &&
-			!(aaPass === "taa" && up) &&
+			!(aaPass === "taa" && gather) &&
 			!gathering &&
 			!!this.aaColour &&
 			!this.probe;
@@ -7442,7 +7637,7 @@ fn at(c: vec2i) -> u32 {
 		return (
 			(this.effects?.last.moving ?? false) ||
 			this.occlusionStale ||
-			((antialiasInfo(this.aaMode).pass === "taa" || this.upscaling()) && this.still.settling)
+			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
 	}
 
@@ -8384,14 +8579,39 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private upUniform: GPUBuffer | null = null;
 	private upLinear: GPUSampler | null = null;
 
-	setUpscale(output: { width: number; height: number } | null, mode: UpscaleMode): void {
+	/**
+	 * Still frames' samples gathered into the history: false while the frame
+	 * is drawn smaller only for a fast camera move (the controller's
+	 * MotionDrop), when every frame is stretched and the history's two
+	 * screen-sized textures would be memory for nothing.
+	 */
+	private upGather = true;
+
+	setUpscale(
+		output: { width: number; height: number } | null,
+		mode: UpscaleMode,
+		gather = true,
+	): void {
 		const same =
 			this.upMode === mode &&
+			this.upGather === gather &&
 			this.upOut?.width === output?.width &&
 			this.upOut?.height === output?.height;
 		this.upOut = output;
 		this.upMode = mode;
+		this.upGather = gather;
 		if (!same) this.makeUpTargets();
+	}
+
+	/**
+	 * Whether a frame can be brought up now: the passes are built the first
+	 * time this is asked, and until they are, a frame drawn smaller would
+	 * leave the canvas blank.
+	 */
+	upscaleReady(): boolean {
+		if (!this.device) return false;
+		this.makeUpscale();
+		return !!this.upPipes.stretch && !!this.upPipes.sharp;
 	}
 
 	/** Whether the frame is drawn smaller than the canvas and brought up to it. */
@@ -8403,6 +8623,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			(out.width > this.width || out.height > this.height) &&
 			!!this.upIn
 		);
+	}
+
+	/** Upscaling that gathers still frames' samples, rather than only stretching each frame. */
+	private gathering(): boolean {
+		return this.upGather && this.upscaling();
 	}
 
 	private makeUpscale(): void {
@@ -8433,29 +8658,48 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		make("fsResolve", this.format, "resolve");
 	}
 
-	/** The frame the render scale's size, and the history the canvas's. */
+	/**
+	 * The frame the render scale's size, and the history the canvas's: each
+	 * made again only where its own size changed, so a frame drawn smaller
+	 * for a moment (resize's `keep`) leaves the history as it was.
+	 */
 	private makeUpTargets(): void {
-		for (const t of [this.upIn, ...this.upHistory]) t?.destroy();
-		this.upIn = null;
-		this.upHistory = [];
 		const out = this.upOut;
-		if (!this.device || this.upMode === "off" || !out) return;
-		if (out.width <= this.width && out.height <= this.height) return;
+		const wanted =
+			!!this.device &&
+			this.upMode !== "off" &&
+			out !== null &&
+			(out.width > this.width || out.height > this.height);
+		if (!wanted || this.upIn?.width !== this.width || this.upIn?.height !== this.height) {
+			this.upIn?.destroy();
+			this.upIn = null;
+		}
+		const history = this.upHistory[0];
+		if (
+			!wanted ||
+			!this.upGather ||
+			history?.width !== out?.width ||
+			history?.height !== out?.height
+		) {
+			for (const t of this.upHistory) t.destroy();
+			this.upHistory = [];
+		}
+		this.still.reset();
+		if (!wanted || !out) return;
 		this.makeUpscale();
 		const d = this.device;
-		this.upIn = d.createTexture({
+		this.upIn ??= d.createTexture({
 			size: [this.width, this.height],
 			format: this.format,
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
-		const history = () =>
+		const target = () =>
 			d.createTexture({
 				size: [out.width, out.height],
 				format: "rgba16float",
 				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 			});
-		this.upHistory = [history(), history()];
-		this.still.reset();
+		if (this.upGather && this.upHistory.length === 0) this.upHistory = [target(), target()];
 	}
 
 	/**

@@ -72,13 +72,23 @@ export interface ViewRenderer {
 		scene: PlaceScene,
 		progress?: (shaders: number) => void,
 	): Promise<void>;
-	resize(width: number, height: number): void;
+	/** `keep`: a moment's size, its targets and the last size's kept to go back to (WebGpuView.resize). */
+	resize(width: number, height: number, keep?: boolean): void;
+	/** Gives back the size resize's `keep` kept aside. */
+	dropKept?(): void;
 	/**
 	 * Upscaling, where the renderer has it: the canvas `output` pixels, the
 	 * place drawn at resize's size and brought up to them (see upscale.ts).
 	 * Null, or "off": the canvas is the size the place is drawn at.
+	 * `gather` false: every frame stretched, still ones not gathered.
 	 */
-	setUpscale?(output: { width: number; height: number } | null, mode: UpscaleMode): void;
+	setUpscale?(
+		output: { width: number; height: number } | null,
+		mode: UpscaleMode,
+		gather?: boolean,
+	): void;
+	/** Whether upscaling's passes are built, building them the first time it is asked. */
+	upscaleReady?(): boolean;
 	/**
 	 * Builds ahead the pipelines for each set of switches, where the renderer
 	 * builds them for a set: see WebGpuView.warmShaders.

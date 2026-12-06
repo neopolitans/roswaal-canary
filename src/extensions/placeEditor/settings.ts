@@ -240,6 +240,8 @@ export interface PlaceEditorSettings {
 	frameRate: ViewportFrameRate;
 	renderScale: ViewportRenderScale;
 	upscale: ViewportUpscale;
+	/** Fewer pixels while the camera moves fast: see motionScale.ts. */
+	motionResolution: boolean;
 	/** Savings taken at any level while frames do not fit: see dynamicScale.ts's DynamicSavings. */
 	dynamicOptimization: boolean;
 	/** Light objects' resolution: see depthChoice.ts's lampMode. */
@@ -355,6 +357,17 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				type: "choice",
 				default: "off",
 				choices: VIEWPORT_UPSCALES,
+			},
+			{
+				key: "motionResolution",
+				title: "Lower resolution while moving",
+				help: "Fewer pixels during fast camera moves.",
+				detail:
+					"While the camera turns or zooms fast, the place is drawn at 70% of the render scale across and brought up to the screen, then at full again once it slows. Saves GPU time and heat where the frame's cost is in its pixels, as on tablets. Profiles and benchmarks draw at full, except their moving rows while this is on. WebGPU.",
+				type: "boolean",
+				default: false,
+				on: "Fewer pixels while the camera moves fast",
+				off: "Full resolution while moving",
 			},
 			{
 				key: "dynamicOptimization",

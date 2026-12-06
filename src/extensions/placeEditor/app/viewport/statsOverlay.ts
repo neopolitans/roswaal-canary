@@ -90,6 +90,8 @@ export interface StatsSnapshot {
 	auto: boolean;
 	/** The share of the screen's own pixels across the place is drawn at. */
 	scale: number;
+	/** Drawn smaller for a fast move now: see motionScale.ts. */
+	moving?: boolean;
 	/** The size the place is drawn at, in pixels. */
 	resolution: [number, number];
 	/** "full" or "lean", or WebGL2's depth kind. */
@@ -198,7 +200,7 @@ export function overlayGroups(
 		},
 		{
 			text: join([
-				`Scale ${Math.round(s.scale * 100)}%`,
+				`Scale ${Math.round(s.scale * 100)}%${s.moving ? " (moving)" : ""}`,
 				`${s.resolution[0]}×${s.resolution[1]}`,
 				s.antialias,
 			]),

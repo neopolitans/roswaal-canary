@@ -36,6 +36,8 @@ describe("an extension's settings", () => {
 			frameRate: "vsync",
 			renderScale: "native",
 			upscale: "off",
+			// Off on touch too: an opt-in.
+			motionResolution: false,
 			dynamicOptimization: false,
 			lampResolution: "full",
 			lightGrid: "auto",

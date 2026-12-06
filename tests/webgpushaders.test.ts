@@ -3460,4 +3460,99 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 240_000);
+	/**
+	 * Lower resolution while moving (motionScale.ts): the place drawn at 70%
+	 * across and brought up into the canvas, which stays its size, and the
+	 * view's targets for each size kept (resize's keep), so going down and
+	 * back up again makes nothing after the first time.
+	 */
+	for (const aa of ["off", "taa", "msaa4"] as const)
+		it(`draws smaller for a fast move into the same canvas, keeping each size's targets, ${aa}`, async () => {
+			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+			const { scene, lighting } = m103();
+			const view = new WebGpuView(aa);
+			const { canvas, current } = standInCanvas();
+			await view.init(canvas as unknown as HTMLCanvasElement, scene);
+			view.resize(WIDTH, HEIGHT);
+			const top = qualityLevel(TOP_LEVEL);
+			const features = onThisDevice(top.features);
+			view.setQuality(viewQuality(top, 1));
+			view.setLighting(litFor(lighting, features));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			// As the controller sets it with the setting on: the canvas the output, nothing gathered.
+			view.setUpscale({ width: WIDTH, height: HEIGHT }, "still", false);
+			for (let i = 0; i < 400 && !view.upscaleReady(); i++)
+				await new Promise((r) => setTimeout(r, 10));
+			expect(view.upscaleReady()).toBe(true);
+			await view.pipelinesReady();
+			let yaw = 0;
+			const frames = async (n: number) => {
+				for (let i = 0; i < n; i++) {
+					yaw += 0.05;
+					view.draw({
+						eye: [Math.sin(yaw) * 80, 40, Math.cos(yaw) * 80],
+						at: [0, 0, 0],
+						near: 0.5,
+						far: 5000,
+					});
+					await view.settled();
+				}
+			};
+			const inner = view as unknown as Record<string, unknown>;
+			const NAMES = [
+				"frame",
+				"frameAcross",
+				"depth",
+				"msaa",
+				"pickTarget",
+				"pickDepth",
+				"glowFull",
+				"glowDepth",
+				"lampLight",
+				"aaColour",
+				"aaHistory",
+				"upIn",
+			];
+			// Each target by itself, TAA's two histories each: compared object for object, as
+			// toEqual finds any two of Dawn's textures alike.
+			const targets = () => NAMES.flatMap((n) => inner[n]);
+			const same = (a: unknown[], b: unknown[]) =>
+				a.length === b.length && a.every((t, i) => t === b[i]);
+			const low = [Math.round(WIDTH * 0.7), Math.round(HEIGHT * 0.7)] as const;
+			await frames(3);
+			const full = targets();
+			// The first time down makes the smaller size's targets; the canvas stays.
+			view.resize(low[0], low[1], true);
+			await frames(3);
+			const small = targets();
+			// Another size's own: none of them shared.
+			expect(small.some((t, i) => t && t === full[i])).toBe(false);
+			expect((inner.frame as GPUTexture).width).toBe(low[0]);
+			expect((inner.upIn as GPUTexture).width).toBe(low[0]);
+			expect(canvas.width).toBe(WIDTH);
+			const shown = current();
+			expect(shown?.texture.width).toBe(WIDTH);
+			expect(shown?.texture.height).toBe(HEIGHT);
+			// Drawn, brought up: not black.
+			if (shown) expect((await frameFigures(shown.device, shown.texture)).mean).toBeGreaterThan(5);
+			// Up and down again, twice: the same targets each way, none made again.
+			for (let round = 0; round < 2; round++) {
+				view.resize(WIDTH, HEIGHT, true);
+				await frames(2);
+				expect(same(targets(), full)).toBe(true);
+				view.resize(low[0], low[1], true);
+				await frames(2);
+				expect(same(targets(), small)).toBe(true);
+			}
+			// Up for good: a size of its own (a window resized) gives the kept one back.
+			view.resize(WIDTH, HEIGHT, true);
+			canvas.width = WIDTH + 8;
+			view.resize(WIDTH + 8, HEIGHT);
+			view.setUpscale({ width: WIDTH + 8, height: HEIGHT }, "still", false);
+			expect((inner as { aside: unknown }).aside).toBeNull();
+			await frames(2);
+			await view.gone();
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+		}, 180_000);
 });

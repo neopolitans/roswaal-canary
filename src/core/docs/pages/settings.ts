@@ -289,6 +289,10 @@ export function settingsPage(): DocPage {
 						"Where the render scale draws fewer pixels than the screen has, the view brings them up itself rather than the browser stretching them. **Off**, the default; **When still**: once the view stops moving, 16 frames drawn a fraction of a pixel apart are gathered into the screen's own pixels, about the detail Native draws, at the render scale's cost, and a moving view is stretched; or **Always**, which sharpens moving frames as well. WebGPU only; WebGL2 stretches as before.",
 					],
 					[
+						"Lower resolution while moving",
+						"Off by default. On, while the camera turns or zooms fast, the place is drawn at 70% of the render scale across, half the pixels, and brought up to the screen; it is drawn in full again once the camera slows. Saves GPU time and heat where the pixels are the cost, as on a tablet. Profiles and benchmarks draw in full, except their moving rows while it is on, which say how many frames were lowered. WebGPU. The Rendering panel has it too.",
+					],
+					[
 						"Light objects resolution",
 						"How many pixels the light of PointLights, SpotLights and SurfaceLights is worked out at: **Full**, the default, **Half** or **Quarter**. Fewer pixels pay where many lights reach the same pixels; **Dynamic optimization** takes it to half, then a quarter, while frames do not fit. Above 100% render scale, Half works it out at no fewer pixels than the screen has points, so surfaces stay sharp. Only with **Light object grid** Off: the grid is read at every pixel whatever this is set to. WebGPU and WebGL2.",
 					],

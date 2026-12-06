@@ -539,6 +539,7 @@ export function App() {
 						: "off",
 				antialias: antialiasSetting(sceneView.antialiasing),
 				dynamicOptimization: sceneView.dynamicOptimization === true,
+				motionResolution: sceneView.motionResolution === true,
 				// Automatic until 1.1.0-canary.120, which reads as Full: see lampMode.
 				lampResolution:
 					sceneView.lampResolution === "half" || sceneView.lampResolution === "quarter"
@@ -578,6 +579,7 @@ export function App() {
 			sceneView.antialiasing,
 			sceneView.quality,
 			sceneView.dynamicOptimization,
+			sceneView.motionResolution,
 			sceneView.lampResolution,
 			sceneView.lightGrid,
 			sceneView.bloomResolution,

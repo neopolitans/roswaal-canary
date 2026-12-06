@@ -1107,6 +1107,16 @@ function SceneSettings({
 					onChange={(e) => onScene("dynamicOptimization", e.target.checked)}
 				/>
 			</PanelSetting>
+			<PanelSetting settingKey="motionResolution">
+				<input
+					type="checkbox"
+					role="switch"
+					className="render-toggle"
+					aria-label="Lower resolution while moving"
+					checked={scene.motionResolution === true}
+					onChange={(e) => onScene("motionResolution", e.target.checked)}
+				/>
+			</PanelSetting>
 			{segmented("renderer", VIEWPORT_RENDERERS)}
 		</>
 	);
@@ -1928,15 +1938,21 @@ function ProfileSection({
 									</h4>
 									{profile.moving.map((r) => {
 										const value = r.gpu.length > 0 ? r.gpuTotal.median : r.median;
+										const lowered = r.lowered
+											? `${Math.round(r.lowered.share * 100)}% of frames at ${Math.round(r.lowered.scale * 100)}% resolution`
+											: null;
+										const redrawn = r.redrawn
+											? `Over ${r.frames} frames: ${r.redrawn.probeFaces} reflection faces, ${r.redrawn.nearMaps} near sky maps drawn again`
+											: null;
 										return (
 											<TimeBar
 												key={r.label}
-												name={r.label}
-												hint={
-													r.redrawn
-														? `Over ${r.frames} frames: ${r.redrawn.probeFaces} reflection faces, ${r.redrawn.nearMaps} near sky maps drawn again`
-														: undefined
+												name={
+													r.lowered
+														? `${r.label}, ${Math.round(r.lowered.share * 100)}% lowered`
+														: r.label
 												}
+												hint={[redrawn, lowered].filter(Boolean).join(". ") || undefined}
 												value={value}
 												second={fpsText(r.median)}
 												most={Math.max(

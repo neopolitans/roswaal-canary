@@ -600,6 +600,337 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
+	 * M103 with a part carrying a Decal and a Texture in front of the camera,
+	 * and a MeshPart beside it, slot 0 of the scene's meshes; with the images
+	 * and the mesh they name, a sphere in the part's box.
+	 */
+	async function assetPlace() {
+		const { faceImages, SCENE_STRIDE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const { meshFor } = await import("../src/extensions/placeEditor/app/viewport/geometry.js");
+		const { scene, lighting } = m103();
+		const row = (at: number[], look: number, id: number) => {
+			const r = new Float32Array(SCENE_STRIDE);
+			r.set([10, 0, 0, 0, 10, 0, 0, 0, 10, ...at]);
+			const words = new Uint32Array(r.buffer);
+			words[12] = 0xff3080e0;
+			words[13] = id;
+			words[14] = look;
+			return r;
+		};
+		const add = (kind: "block" | "mesh", r: Float32Array) => {
+			const k = scene.kinds[kind];
+			const data = new Float32Array((k.count + 1) * SCENE_STRIDE);
+			data.set(k.data.subarray(0, k.count * SCENE_STRIDE));
+			data.set(r, k.count * SCENE_STRIDE);
+			scene.kinds[kind] = { data, count: k.count + 1 };
+		};
+		add("block", row([-6, 12, 14], 0, 900001));
+		// The look's bits 16 up: the row's mesh slot, plus one.
+		add("mesh", row([14, 12, -6], 1 << 16, 900002));
+		const child = (className: string, asset: string, face: number, more: [string, number][]) =>
+			({
+				className,
+				children: [],
+				props: new Map<string, { value: unknown }>([
+					["Texture", { value: `rbxassetid://${asset}` }],
+					["Face", { value: face }],
+					...more.map(([k, v]): [string, { value: unknown }] => [k, { value: v }]),
+				]),
+			}) as unknown as RbxInstance;
+		const part = {
+			children: [
+				child("Decal", "77", 0, []),
+				child("Texture", "78", 2, [
+					["StudsPerTileU", 3],
+					["StudsPerTileV", 3],
+					["Transparency", 0.1],
+				]),
+			],
+		} as unknown as RbxInstance;
+		const quads = faceImages(part, 900001, [1, 0, 0, 0, 1, 0, 0, 0, 1], [-6, 12, 14], [10, 10, 10]);
+		const place: PlaceScene = {
+			...scene,
+			images: [...(scene.images ?? []), ...quads.map((q) => ({ ...q, layer: "solid" as const }))],
+			meshes: [...(scene.meshes ?? []), { asset: "79" }],
+		};
+		// A checker, red and white, some texels see-through.
+		const image = (seed: number) => {
+			const n = 64;
+			const data = new Uint8Array(n * n * 4);
+			for (let y = 0; y < n; y++)
+				for (let x = 0; x < n; x++)
+					data.set(
+						((x >> 3) + (y >> 3) + seed) & 1
+							? [230, 40, 30, 255]
+							: [250, 250, 240, (x + y) % 7 === 0 ? 0 : 255],
+						(y * n + x) * 4,
+					);
+			return { width: n, height: n, data } as unknown as ImageBitmap;
+		};
+		const ball = meshFor("ball");
+		const mesh = { vertices: ball.vertices, indices: new Uint32Array(ball.indices) };
+		return { place, lighting, images: [image(0), image(1)], mesh };
+	}
+
+	/**
+	 * A view of assetPlace's place on Dawn at the top quality level, on the
+	 * depth path given, timed by the test's clock (gridClock): `frame` a frame
+	 * at 60 Hz, or the clock held; `settle` until the light grid, pipelines,
+	 * sky maps and reflection cube are done. Images arrive as Dawn takes them:
+	 * written, as it has no copy from an ImageBitmap.
+	 */
+	async function assetView(
+		place: PlaceScene,
+		lighting: ReturnType<typeof m103>["lighting"],
+		depthPath: "full" | "lean",
+	) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, place);
+		const inner = view as unknown as {
+			device: GPUDevice;
+			gridClock: () => number;
+			building: Set<string>;
+			depth: GPUTexture;
+			drawFar: (encoder: GPUCommandEncoder) => boolean;
+			fades: unknown[];
+		};
+		const queue = inner.device.queue;
+		(queue as unknown as Record<string, unknown>).copyExternalImageToTexture = (
+			from: { source: { width: number; data: Uint8Array } },
+			to: Parameters<GPUQueue["writeTexture"]>[0],
+			size: [number, number],
+		) => queue.writeTexture(to, from.source.data, { bytesPerRow: from.source.width * 4 }, size);
+		view.resize(WIDTH, HEIGHT);
+		view.setDepthPath(depthPath);
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		view.setQuality(viewQuality(top, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setLighting(litFor(lighting, features));
+		view.setScene(place);
+		const clock = { now: 1000, ticking: true };
+		inner.gridClock = () => clock.now;
+		const camera: Camera = { eye: [40, 30, 40], at: [0, 8, 0], near: 0.5, far: 5000 };
+		const frame = async () => {
+			if (clock.ticking) clock.now += 16;
+			view.draw(camera);
+			await view.settled();
+		};
+		const settle = async () => {
+			for (
+				let i = 0;
+				i < 400 && (i < 4 || view.lightGridFilling() || inner.building.size > 0);
+				i++
+			) {
+				await frame();
+				if (inner.building.size > 0) await new Promise((r) => setTimeout(r, 25));
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 24; i++) await frame();
+		};
+		const shot = async () => {
+			const drawn = current();
+			if (!drawn) throw new Error("nothing drawn");
+			return {
+				px: await pixels(drawn.device, drawn.texture),
+				red: drawn.texture.format.startsWith("bgra") ? 2 : 0,
+			};
+		};
+		return { view, inner, clock, frame, settle, shot };
+	}
+
+	/**
+	 * A Decal's and a Texture's image arriving once the place is on the
+	 * screen eases in over its face in GRID_FADE (7 Dec 2026): none of it the
+	 * frame it comes, halfway each pixel between the face and the image,
+	 * then the picture of the image there from the start, to the byte, with
+	 * as many draws.
+	 */
+	it("eases an arriving image in over its face, to the picture drawn with it from the start", async () => {
+		const { place, lighting, images } = await assetPlace();
+		const from = await assetView(place, lighting, "full");
+		from.view.setImage("77", images[0]);
+		from.view.setImage("78", images[1]);
+		await from.settle();
+		const start = await from.shot();
+		const startDraws = from.view.stats().draws;
+		const a = await assetView(place, lighting, "full");
+		await a.settle();
+		const before = await a.shot();
+		a.clock.ticking = false;
+		a.view.setImage("77", images[0]);
+		a.view.setImage("78", images[1]);
+		await a.frame();
+		// The frame it arrives: none of it yet, no flash.
+		const none = await a.shot();
+		expect(lumaShift(before.px, none.px, before.red).max).toBe(0);
+		a.clock.now += 125;
+		await a.frame();
+		const half = await a.shot();
+		a.clock.ticking = true;
+		await a.settle();
+		const after = await a.shot();
+		// In, and as drawn from the start: the same bytes, the same draws.
+		expect(lumaShift(start.px, after.px, start.red)).toEqual({
+			mean: 0,
+			darker: 0,
+			brighter: 0,
+			p50: 0,
+			p95: 0,
+			p99: 0,
+			max: 0,
+		});
+		expect(a.view.stats().draws).toBe(startDraws);
+		// Halfway: every channel between the face's and the image's, but for
+		// a step of rounding, and most of the pixels the image changes off both.
+		let changed = 0;
+		let between = 0;
+		let off = 0;
+		for (let i = 0; i < before.px.length; i += 4) {
+			let differs = false;
+			let inside = true;
+			let neither = true;
+			for (let c = 0; c < 3; c++) {
+				const lo = Math.min(before.px[i + c], after.px[i + c]);
+				const hi = Math.max(before.px[i + c], after.px[i + c]);
+				const m = half.px[i + c];
+				if (hi - lo > 2) differs = true;
+				if (m < lo - 1 || m > hi + 1) inside = false;
+				if (m === before.px[i + c] || m === after.px[i + c]) neither = false;
+			}
+			if (!differs) continue;
+			changed++;
+			if (inside) between++;
+			if (neither) off++;
+		}
+		expect(changed).toBeGreaterThan(500);
+		expect(between).toBe(changed);
+		expect(off).toBeGreaterThan(changed * 0.8);
+		for (const v of [from.view, a.view]) {
+			await v.gone();
+			expect(v.gpuErrors()).toEqual([]);
+			v.destroy();
+		}
+	}, 180_000);
+
+	/**
+	 * A mesh arriving once its MeshPart's box is on the screen dissolves in
+	 * over the box in GRID_FADE (7 Dec 2026), a screen door: halfway, each
+	 * pixel the box's or the mesh's as the Bayer step says, in colour and in
+	 * depth, never both blended or neither; then the mesh drawn from the
+	 * start, to the byte, with as many draws. On both depth paths.
+	 */
+	for (const depthPath of ["full", "lean"] as const)
+		it(`dissolves an arriving mesh in over its box, ${depthPath} depth path`, async () => {
+			const { bayerStep } = await import("../src/extensions/placeEditor/app/viewport/view.js");
+			const { place, lighting, mesh } = await assetPlace();
+			const from = await assetView(place, lighting, depthPath);
+			from.view.setMeshes(new Map([[0, mesh]]));
+			await from.settle();
+			const start = await from.shot();
+			const startDraws = from.view.stats().draws;
+			const a = await assetView(place, lighting, depthPath);
+			await a.settle();
+			const restDraws = a.view.stats().draws;
+			// The frame's depth as drawFar leaves it, the fades' screen door in it.
+			const depthOf = async () => {
+				const d = a.inner.device;
+				const encoder = d.createCommandEncoder();
+				a.inner.drawFar(encoder);
+				const row = Math.ceil((WIDTH * 4) / 256) * 256;
+				const buffer = d.createBuffer({
+					size: row * HEIGHT,
+					usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+				});
+				encoder.copyTextureToBuffer(
+					{ texture: a.inner.depth, aspect: "depth-only" },
+					{ buffer, bytesPerRow: row },
+					[WIDTH, HEIGHT],
+				);
+				d.queue.submit([encoder.finish()]);
+				await buffer.mapAsync(GPUMapMode.READ);
+				const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+				buffer.unmap();
+				buffer.destroy();
+				const out = new Float32Array(WIDTH * HEIGHT);
+				for (let y = 0; y < HEIGHT; y++)
+					out.set(new Float32Array(bytes.buffer, y * row, WIDTH), y * WIDTH);
+				return out;
+			};
+			// Held at the moment it arrives while the sky's maps and the cube
+			// take the mesh in (every pass but the camera's own has it at once):
+			// the box whole.
+			a.clock.ticking = false;
+			a.view.setMeshes(new Map([[0, mesh]]));
+			for (let i = 0; i < 30; i++) await a.frame();
+			expect(a.inner.fades.length).toBe(1);
+			const box = await a.shot();
+			const boxDepth = depthPath === "full" ? await depthOf() : null;
+			a.clock.now += 125;
+			await a.frame();
+			const half = await a.shot();
+			const halfDepth = depthPath === "full" ? await depthOf() : null;
+			// Two more draws a pass that draws it, for the fade's parts alone.
+			expect(a.view.stats().draws).toBeGreaterThan(restDraws);
+			a.clock.now += 125;
+			await a.frame();
+			expect(a.inner.fades.length).toBe(0);
+			const done = await a.shot();
+			const doneDepth = depthPath === "full" ? await depthOf() : null;
+			// Halfway, each pixel the box's or the mesh's, as its Bayer step says.
+			let differ = 0;
+			let wrong = 0;
+			let wrongDepth = 0;
+			let meshSide = 0;
+			for (let y = 0; y < HEIGHT; y++)
+				for (let x = 0; x < WIDTH; x++) {
+					const p = y * WIDTH + x;
+					const i = p * 4;
+					const shows = bayerStep(x, y) < 8 ? done : box;
+					if (
+						half.px[i] !== shows.px[i] ||
+						half.px[i + 1] !== shows.px[i + 1] ||
+						half.px[i + 2] !== shows.px[i + 2]
+					)
+						wrong++;
+					if (boxDepth && doneDepth && halfDepth) {
+						const want = bayerStep(x, y) < 8 ? doneDepth[p] : boxDepth[p];
+						if (halfDepth[p] !== want) wrongDepth++;
+					}
+					if (box.px[i] !== done.px[i] || box.px[i + 1] !== done.px[i + 1]) {
+						differ++;
+						if (bayerStep(x, y) < 8) meshSide++;
+					}
+				}
+			expect(differ).toBeGreaterThan(300);
+			expect(meshSide).toBeGreaterThan(differ * 0.3);
+			expect(wrong).toBe(0);
+			expect(wrongDepth).toBe(0);
+			// Done: the mesh drawn from the start, the same bytes and draws.
+			await a.settle();
+			const after = await a.shot();
+			expect(lumaShift(start.px, after.px, start.red)).toEqual({
+				mean: 0,
+				darker: 0,
+				brighter: 0,
+				p50: 0,
+				p95: 0,
+				p99: 0,
+				max: 0,
+			});
+			expect(a.view.stats().draws).toBe(startDraws);
+			for (const v of [from.view, a.view]) {
+				await v.gone();
+				expect(v.gpuErrors()).toEqual([]);
+				v.destroy();
+			}
+		}, 180_000);
+
+	/**
 	 * Still frames drawn for moving particles alone keep the glow's source as
 	 * the last frame drew it (glow review item 1): the same picture, the source
 	 * not drawn again; a setter, or a frame that is not still, draws it again.

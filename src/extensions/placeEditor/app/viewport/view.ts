@@ -2984,6 +2984,46 @@ export function imageQuads(images: readonly SceneImage[]): {
 }
 
 /**
+ * Seconds an image or a mesh that arrives once the place is on the screen
+ * takes to come in, rather than pop: the light grid's own (GRID_FADE), timed
+ * by the same clock, so the place reads as filling in one way.
+ */
+export const ASSET_FADE = GRID_FADE;
+
+/** How far in a fade begun at `from` is at `now`, both in ms: 0 to 1, 1 once done. */
+export function fadeShare(from: number, now: number): number {
+	return Math.min(1, Math.max(0, (now - from) / (ASSET_FADE * 1000)));
+}
+
+/**
+ * Each image's quads as runs that follow on in `quads`' order, first and
+ * count in turn: an image's vertices written back as few times as it can be
+ * while it fades in (see WebGpuView's image fades).
+ */
+export function quadRuns(quads: readonly ImageQuad[]): Map<string, number[]> {
+	const out = new Map<string, number[]>();
+	quads.forEach((quad, i) => {
+		let runs = out.get(quad.asset);
+		if (!runs) out.set(quad.asset, (runs = []));
+		const last = runs.length - 2;
+		if (last >= 0 && runs[last] + runs[last + 1] === i) runs[last + 1]++;
+		else runs.push(i, 1);
+	});
+	return out;
+}
+
+/**
+ * A 4 by 4 Bayer matrix's step at pixel `x`, `y`, 0 to 15: the order a
+ * screen-door fade covers a pixel in, as webgpu.ts's FADE_DITHER works it
+ * out: each pixel of a 4 by 4 block at a step of its own.
+ */
+export function bayerStep(x: number, y: number): number {
+	const a = (x ^ y) & 3;
+	const b = y & 3;
+	return ((a & 1) << 3) | ((b & 1) << 2) | (a & 2) | ((b >> 1) & 1);
+}
+
+/**
  * Which quads of a layer to draw, farthest from `eye` first, whose image has
  * arrived. Blended and writing no depth, the nearer image has to come last to
  * be in front: drawn as they came, a far image could cover a near one.

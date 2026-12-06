@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.279",
+		date: "2026-12-07",
+		headline: "Switch views from the stats overlay, with a key on screen.",
+		added: [
+			"The stats overlay has a button for each view: Final, Lights, Sky light path, Reflections, Glow area, Haze and Shadow maps.",
+			"While a view is shown, a key in the corner names it and labels its colours.",
+		],
+		changed: ["The heatmaps, Overdraw and Density run from dark purple to yellow, readable with colour blindness."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.278",
 		date: "2026-12-07",
 		headline: "Depth of field is drawn.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.125.0",
+	version: "0.126.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.126.0",
+			roswaal: "1.1.0-canary.279",
+			date: "2026-12-07",
+			text: "Stats overlay view buttons (controller.setView, the same render.mode as Inspect); a key card for the view shown (ViewParts.tsx, one legend source); heatmaps, overdraw and density on viridis, tested lighter at every step under simulated colour blindness.",
+		},
 		{
 			version: "0.125.0",
 			roswaal: "1.1.0-canary.278",

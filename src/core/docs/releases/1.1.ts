@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.278",
+		date: "2026-12-07",
+		headline: "Depth of field is drawn.",
+		added: [
+			"A place's DepthOfFieldEffect blurs what is outside its focus, the sky too, as in Studio. The Rendering panel's Depth of field switch turns it off. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.277",
 		date: "2026-12-07",
 		headline: "Shading eases over after flying a distance, at no cost at rest.",

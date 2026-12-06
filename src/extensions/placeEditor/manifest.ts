@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.124.0",
+	version: "0.125.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.125.0",
+			roswaal: "1.1.0-canary.278",
+			date: "2026-12-07",
+			text: "DepthOfFieldEffect drawn (WebGPU): half-size fsDofDown and a depth-aware gather fsDofBlur, composited by each pixel's share before the glow. Far sigma 7*(H/1042)*Far^0.75*u^1.5, near 7*min(1, 2*Near)^1.35*smoothstep(0.15, 0.7, n), fitted to Studio's screen captures. A Depth of field switch in Post effects; GPU stage depthOfField.",
+		},
 		{
 			version: "0.124.0",
 			roswaal: "1.1.0-canary.277",

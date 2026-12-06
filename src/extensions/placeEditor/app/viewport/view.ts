@@ -1888,6 +1888,8 @@ export interface Redrawn {
 	glowSources?: number;
 	/** Frames that took the place as held, effects alone drawn over it: see WebGpuView.heldPlace. */
 	placesHeld?: number;
+	/** Frames that blurred the place for a DepthOfFieldEffect: see WebGpuView.blurByDepth. */
+	depthOfField?: number;
 	sunMaps: number;
 	lightGrid?: number;
 	skyCells?: number;
@@ -3424,6 +3426,94 @@ export function splitByMesh(
 export function blurSigma(size: number, high: number): number {
 	return 0.115 * Math.max(0, size) ** 1.37 * (high / 1049);
 }
+
+/**
+ * A DepthOfFieldEffect's blur, as a Gaussian's sigma in pixels of a view
+ * DOF_HIGH pixels tall, at its most. Fitted to Studio's screen captures (6 Dec
+ * 2026) of black and white boards 10 to 320 studs away and its sky, in a view
+ * 1042 pixels tall: about 7 with FarIntensity 1, the edges of the farthest
+ * boards and the sky alike; NearIntensity 0.5 and 1 gave the same.
+ */
+export const DOF_SIGMA = 7;
+export const DOF_HIGH = 1042;
+
+/**
+ * The far blur, as a share of DOF_SIGMA, `u` of the way from the far edge
+ * (FocusDistance + InFocusRadius) to the horizon: u = 1 - edge / distance.
+ * Fitted to Studio's captures with the edge at 10 and 30 studs and
+ * FarIntensity 0.1, 0.5 and 1: sigma 1.6, 3.3, 5.1 and 6.0 pixels at
+ * FarIntensity 1 for u 0.4, 0.62, 0.81 and 0.91; at 0.5, 1.2, 2.3, 3.0, 3.3.
+ */
+export function dofFar(intensity: number, u: number): number {
+	const i = Math.min(1, Math.max(0, intensity));
+	const t = Math.min(1, Math.max(0, u));
+	return i ** 0.75 * t ** 1.5;
+}
+
+/**
+ * The near blur, as a share of DOF_SIGMA, for `n` = edge / distance - 1 in
+ * front of the near edge (FocusDistance - InFocusRadius). Fitted to Studio's
+ * captures with the edge at 60, 100 and 180 studs: whole from about n 0.7,
+ * almost nothing by n 0.25 (boards 20 studs in front of the edge kept their
+ * edges), and as much at NearIntensity 0.5 as at 1; sigma 2.7 pixels at 0.25
+ * and 0.85 at 0.1.
+ */
+export function dofNear(intensity: number, n: number): number {
+	const i = Math.min(1, Math.max(0, 2 * intensity));
+	const t = Math.min(1, Math.max(0, (n - 0.15) / 0.55));
+	return i ** 1.35 * t * t * (3 - 2 * t);
+}
+
+/** Whether a DepthOfFieldEffect blurs anything: on, with a far blur, or a near one in front of the camera. */
+export function dofActive(post: PostEffects | undefined, on: boolean): boolean {
+	const d = on ? post?.depthOfField : undefined;
+	if (!d) return false;
+	return dofFar(d.far, 1) > 0 || (dofNear(d.near, 1) > 0 && d.focus - d.radius > 0);
+}
+
+/**
+ * The depth of field's uniform, three vec4s: the far and near edges in studs
+ * (the near 0 where there is none), the far and near blur at their most in
+ * pixels of a view `high` tall; the camera's near and far planes, and the
+ * view's size; the blur below which a pixel is only partly blurred
+ * (DOF_PART), and the near blur's reach, in the half-size targets' texels.
+ */
+export function dofBlock(
+	post: PostEffects | undefined,
+	camNear: number,
+	camFar: number,
+	wide: number,
+	high: number,
+): Float32Array {
+	const d = post?.depthOfField;
+	if (!d) return new Float32Array(12);
+	const scale = DOF_SIGMA * (high / DOF_HIGH);
+	const nearEdge = Math.max(0, d.focus - d.radius);
+	const far = scale * dofFar(d.far, 1);
+	const near = nearEdge > 0 ? scale * dofNear(d.near, 1) : 0;
+	return new Float32Array([
+		d.focus + d.radius,
+		nearEdge,
+		far,
+		near,
+		camNear,
+		camFar,
+		wide,
+		high,
+		DOF_PART,
+		near / 2,
+		0,
+		0,
+	]);
+}
+
+/**
+ * The blur in a view's pixels below which a pixel is only partly blurred:
+ * the half-size blur stands for about this much, and a pixel takes it in by
+ * (sigma / DOF_PART)^2, as Studio's captures of slight blurs look: a sharp
+ * edge with a soft foot.
+ */
+export const DOF_PART = 1.25;
 
 /**
  * A ColorCorrectionEffect as the composite reads it, two vec4s: brightness,

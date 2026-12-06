@@ -39,6 +39,7 @@ export const STAGES = [
 	"sky",
 	"place",
 	"effects",
+	"depthOfField",
 	"composite",
 	"upscale",
 	"marks",
@@ -60,6 +61,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	sky: "Sky",
 	place: "Parts and images",
 	effects: "Beams and particles",
+	depthOfField: "Depth of field",
 	composite: "Glow, bloom and post",
 	upscale: "Upscaling",
 	marks: "Selection and handles",
@@ -80,6 +82,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	sky: "Sky",
 	place: "Parts",
 	effects: "Effects",
+	depthOfField: "Depth",
 	composite: "Post",
 	upscale: "Upscale",
 	marks: "Marks",
@@ -107,6 +110,8 @@ export const STAGE_HINTS: Record<Stage, string> = {
 	place:
 		"Solid parts, Decals and Textures, and see-through parts. On WebGPU, with the sky, beams and particles: one pass; while the camera moves, the glow laid over it at the pass's end as well.",
 	effects: "Beams and ParticleEmitters.",
+	depthOfField:
+		"A DepthOfFieldEffect: the frame made half size with each pixel's blur from its depth, then blurred by it. Laid over the frame in the composite.",
 	composite:
 		"Neon's glow laid over the frame inside its rectangle, post effects, and the finished frame onto the screen.",
 	upscale:

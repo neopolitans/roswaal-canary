@@ -276,8 +276,16 @@ export interface PostEffects {
 	notDrawn: string[];
 }
 
-/** Effects drawn so far; the rest are listed as not drawn yet. */
-const DRAWN_EFFECTS = new Set(["ColorCorrectionEffect", "BlurEffect", "BloomEffect"]);
+/**
+ * Effects drawn so far; the rest are listed as not drawn yet. DepthOfFieldEffect
+ * by WebGPU alone: WebGL2 leaves it out.
+ */
+const DRAWN_EFFECTS = new Set([
+	"ColorCorrectionEffect",
+	"BlurEffect",
+	"BloomEffect",
+	"DepthOfFieldEffect",
+]);
 
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
 	const post: PostEffects = { notDrawn: [] };
@@ -336,6 +344,7 @@ function effectNames(post: PostEffects): string {
 		post.colour && "ColorCorrection",
 		post.blur !== undefined && "Blur",
 		post.bloom && "Bloom",
+		post.depthOfField && "DepthOfField",
 	].filter(Boolean) as string[];
 	const later = post.notDrawn.map((c) => `${c.replace(/Effect$/, "")} (not drawn yet)`);
 	return [...on, ...later].join(", ");

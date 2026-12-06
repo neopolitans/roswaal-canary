@@ -4369,4 +4369,187 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(view.gpuErrors()).toEqual([]);
 			view.destroy();
 		}, 180_000);
+
+	/**
+	 * A DepthOfFieldEffect, as fitted to Studio's screen captures (view.ts's
+	 * dofFar): boards past its far edge blur more the farther they are, those
+	 * inside its focus stay as they were, and a sharp part in front of a
+	 * blurred wall keeps its edge, with none of it spread round it. Off,
+	 * absent, at no intensity, near only with nothing in front of its near
+	 * edge, or with its switch off: no pass, and the frame drawn without it.
+	 */
+	it("blurs by depth for a DepthOfFieldEffect, and draws nothing for one that blurs nothing", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		// Big enough for the blur to show: sigma at most 7 pixels of a 1042-pixel view.
+		const [wide, high] = [800, 520];
+		Object.assign(canvas, { width: wide, height: high, clientWidth: wide, clientHeight: high });
+		const { scene, lighting } = m103();
+		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const words = new Uint32Array(row.buffer);
+		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		// A view pixel at a distance, in studs: 70 degrees down the view.
+		const f = high / 2 / Math.tan((35 * Math.PI) / 180);
+		const studs = (px: number, d: number) => (px * d) / f;
+		const parts: [number[], number[], number[]][] = [];
+		// A row of boards, white then black, the edge between at `edges`' column.
+		const distances = [10, 20, 40, 80, 160, 320];
+		const edges = distances.map((_, i) => Math.round(66 + i * 133));
+		distances.forEach((d, i) => {
+			const x = studs(edges[i] - wide / 2, d);
+			const y = studs(high / 2 - 150, d);
+			const side = studs(100, d);
+			parts.push([
+				[side / 2, side, 0.05],
+				[x - side / 4, y, -d],
+				[230, 230, 230],
+			]);
+			parts.push([
+				[side / 2, side, 0.05],
+				[x + side / 4, y, -d],
+				[0, 0, 0],
+			]);
+		});
+		// A striped wall 200 studs off, and a red post 15 studs off in front of it.
+		const wall = 200;
+		for (let k = 0; k < 20; k++)
+			parts.push([
+				[studs(40, wall), studs(160, wall), 1],
+				[studs(20 + k * 40 + 20 - wide / 2, wall), studs(high / 2 - 390, wall), -wall],
+				k % 2 ? [0, 0, 0] : [230, 230, 230],
+			]);
+		const post = { at: 400, width: 24, d: 15 };
+		parts.push([
+			[studs(post.width, post.d), studs(160, post.d), 0.05],
+			[studs(post.at - wide / 2, post.d), studs(high / 2 - 390, post.d), -post.d],
+			[220, 30, 30],
+		]);
+		const data = new Float32Array(SCENE_STRIDE * parts.length);
+		parts.forEach(([size, at, colour], i) => {
+			const one = row.slice();
+			new Uint32Array(one.buffer)[12] =
+				(colour[0] | (colour[1] << 8) | (colour[2] << 16) | (255 << 24)) >>> 0;
+			one.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+			one.set(at, 9);
+			data.set(one, i * SCENE_STRIDE);
+		});
+		const rig = {
+			...scene,
+			kinds: { ...empty(scene.kinds), block: { data, count: parts.length } },
+			translucent: empty(scene.translucent),
+		};
+		await view.init(canvas as unknown as HTMLCanvasElement, rig);
+		view.resize(wide, high);
+		const top = qualityLevel(TOP_LEVEL);
+		const base = { ...onThisDevice(top.features), atmosphere: false, fog: false, bloom: false };
+		view.setQuality(viewQuality(top, 1));
+		const camera: Camera = { eye: [0, 0, 0], at: [0, 0, -1], near: 0.5, far: 5000 };
+		const drawn = async (
+			depthOfField: { far: number; near: number; focus: number; radius: number } | undefined,
+			features: object = {},
+		) => {
+			view.setRender({ ...DEFAULT_RENDER, features: { ...base, ...features } });
+			view.setLighting(
+				litFor({ ...lighting, post: { ...lighting.post, depthOfField } }, { ...base, ...features }),
+			);
+			await view.pipelinesReady();
+			// Drawn till two frames come out the same: the sky's cells and maps settled.
+			let last: Uint8Array | null = null;
+			for (let i = 0; i < 40; i++) {
+				const before = view.redraws().depthOfField ?? 0;
+				view.draw(camera);
+				await view.settled();
+				const shown = current();
+				if (!shown) throw new Error("nothing drawn");
+				const px = await pixels(shown.device, shown.texture);
+				const passes = (view.redraws().depthOfField ?? 0) - before;
+				if (last && px.every((v, k) => v === last?.[k]))
+					return { px, passes, red: shown.texture.format === "bgra8unorm" ? 2 : 0 };
+				last = px;
+			}
+			throw new Error("never settled");
+		};
+		const none = await drawn(undefined);
+		expect(none.passes).toBe(0);
+		const same = (a: Uint8Array, b: Uint8Array) => a.every((v, i) => v === b[i]);
+		// Blurring nothing: no pass, the very frame drawn without it.
+		for (const [dof, features] of [
+			[{ far: 0, near: 0, focus: 0.05, radius: 30 }, {}],
+			[{ far: 0, near: 1, focus: 0.05, radius: 30 }, {}],
+			[{ far: 1, near: 0.75, focus: 0.05, radius: 30 }, { depthOfField: false }],
+		] as const) {
+			const off = await drawn(dof, features);
+			expect(off.passes).toBe(0);
+			expect(same(off.px, none.px)).toBe(true);
+		}
+		const on = await drawn({ far: 1, near: 0.75, focus: 0.05, radius: 30 });
+		expect(on.passes).toBe(1);
+		const luma = (p: Uint8Array, x: number, y: number) => {
+			const i = (y * wide + x) * 4;
+			return 0.2126 * p[i + none.red] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2 - none.red];
+		};
+		// The steepest step across a board's edge, rows 140 to 160.
+		const steepest = (p: Uint8Array, at: number) => {
+			let most = 0;
+			for (let y = 140; y <= 160; y++)
+				for (let x = at - 20; x < at + 20; x++)
+					most = Math.max(most, Math.abs(luma(p, x + 1, y) - luma(p, x, y)));
+			return most;
+		};
+		// Inside the focus (10 and 20 studs): the boards as they were.
+		for (const at of edges.slice(0, 2))
+			for (let y = 110; y <= 190; y++)
+				for (let x = at - 45; x < at + 45; x++) expect(luma(on.px, x, y)).toBe(luma(none.px, x, y));
+		// Past the far edge (30 studs): softer the farther.
+		const steps = edges.map((at) => steepest(on.px, at));
+		const sharp = edges.map((at) => steepest(none.px, at));
+		expect(steps[2]).toBeLessThanOrEqual(sharp[2]);
+		expect(steps[3]).toBeLessThan(0.8 * sharp[3]);
+		expect(steps[4]).toBeLessThan(steps[3]);
+		expect(steps[5]).toBeLessThan(steps[4]);
+		// The wall's stripes blurred; the post in front of it as it was, edge
+		// and all, and none of its red spread over the wall beside it.
+		const y = 390;
+		const [x0, x1] = [post.at - post.width / 2, post.at + post.width / 2];
+		for (let x = x0 + 1; x < x1 - 1; x++) expect(luma(on.px, x, y)).toBe(luma(none.px, x, y));
+		const reddish = (p: Uint8Array, x: number) => {
+			const i = (y * wide + x) * 4;
+			return p[i + none.red] - p[i + 1];
+		};
+		for (const x of [x0 - 3, x0 - 2, x1 + 2, x1 + 3])
+			expect(Math.abs(reddish(on.px, x))).toBeLessThan(8);
+		const stripe = (p: Uint8Array) => {
+			let most = 0;
+			for (let x = 120; x < 160; x++)
+				most = Math.max(most, Math.abs(luma(p, x + 1, y) - luma(p, x, y)));
+			return most;
+		};
+		expect(stripe(on.px)).toBeLessThan(0.5 * stripe(none.px));
+		const shift = lumaShift(none.px, on.px, none.red);
+		expect(shift.p99).toBeGreaterThan(20);
+		// A stage of its own in profiles, timed on the GPU where it can be.
+		const waited: Record<string, number>[] = [];
+		const gpu: Record<string, number>[] = [];
+		view.setProfiling(
+			(f) => waited.push(f as Record<string, number>),
+			(f) => gpu.push(f as Record<string, number>),
+		);
+		view.draw(camera);
+		await view.settled();
+		view.setProfiling(null);
+		await view.settled();
+		await new Promise((r) => setTimeout(r, 100));
+		expect(waited.some((f) => "depthOfField" in f)).toBe(true);
+		if (view.deviceFacts().timers) expect(gpu.some((f) => "depthOfField" in f)).toBe(true);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
 });

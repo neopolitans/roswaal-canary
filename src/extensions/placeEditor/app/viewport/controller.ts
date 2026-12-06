@@ -737,6 +737,7 @@ export class ViewportController {
 		this.adopt(place);
 		if (this.view) {
 			this.tally.begin();
+			this.view.placeOpened?.();
 			this.view.setScene(place);
 			this.loadLooks(this.view, place);
 			this.loadImages(this.view, place);

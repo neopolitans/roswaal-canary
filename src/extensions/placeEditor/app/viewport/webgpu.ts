@@ -129,6 +129,8 @@ import {
 	CameraHeading,
 	CascadeCadence,
 	type CascadeFit,
+	CELL_EASE_PARTS,
+	CellEase,
 	COST_FULL,
 	cascadeBlock,
 	coarseOrigin,
@@ -213,6 +215,7 @@ import {
 	SKY_BLOCK,
 	SKY_CELL,
 	SKY_CELLS,
+	SKY_COARSE_BAND,
 	SKY_COARSE_CELLS,
 	SKY_COARSE_EDGE,
 	SKY_COARSE_SIZE,
@@ -275,6 +278,17 @@ export function shaderFingerprint(): string {
 			"\n\u0000\n",
 		),
 	);
+}
+
+/**
+ * The place's shader as its pipelines compile it (shaderModule, untraced):
+ * every lit pipeline, the cells' and coarse cells' fills and the cube's
+ * faces are built from this one module. `half`: with f16 on. A test holds
+ * it to the text canary.276 shipped, which the lighting cells' ease after
+ * a refill (CellEase) leaves alone.
+ */
+export function placeShaderText(half: boolean): string {
+	return (half ? HALF.on : HALF.off) + SHADER;
 }
 
 /** What a frame is to upscaling: the first since a move, the history full, beams or particles moving. */
@@ -928,6 +942,94 @@ const HALF = {
 	on: "enable f16;\nalias hf = f16;\nalias hv3 = vec3<f16>;\n",
 	off: "alias hf = f32;\nalias hv3 = vec3f;\n",
 };
+/** The two kinds of lighting cells a refill eases over (CellEase): the near set, and Grid's coarse one. */
+type CellKind = keyof typeof CELL_EASE_PARTS;
+/** The near cells' first corner for a sky block, in studs: its near box's centre less half their reach, as fillCells finds it. */
+function cellsCornerOf(block: Float32Array): number[] {
+	return [0, 1, 2].map((a) => block[16 * SKY_LAYERS + 8 + a] - (SKY_CELLS[a] * SKY_CELL) / 2);
+}
+/**
+ * A refill's cells easing over from the set they replace (CellEase), into
+ * the eased set of one kind, a module of its own so the place's shader is
+ * untouched (placeShaderText). A slice of cells a draw, as the cells' fill:
+ * a texel's x and y are the cell's x and z, the slice its y.
+ *
+ * fsFirst: what the shaders showed at each new cell's middle before the
+ * swap, as near as the cells tell it: the old set there, blended between
+ * its cells, eased at its edge to what lay past it as skyVisibility and
+ * skyFarAt ease it (edge, a side's scale); past its box, what lay past it.
+ * That is the coarse cells for the near set at Grid (info.y 1: coarse,
+ * coarseAt, coarseSpan), which skyFarAt read there; otherwise the new cell,
+ * standing in for the maps it was found from (see beginEase). fsEase: the
+ * new cell, which the pipeline blends over the eased set by a constant
+ * (CellEase.step), so the old set need not be kept. The 8 forms draw eight
+ * slices a pass, info.x apart (CELL_EASE_PARTS). Every read is an explicit
+ * level or a load: nothing here takes a derivative.
+ */
+const CELL_EASE_WGSL = /* wgsl */ `
+struct EaseU { freshAt: vec4f, oldAt: vec4f, size: vec4f, span: vec4f, info: vec4f, edge: vec4f, coarseAt: vec4f, coarseSpan: vec4f };
+@group(0) @binding(0) var fresh: texture_3d<f32>;
+@group(0) @binding(1) var old: texture_3d<f32>;
+@group(0) @binding(2) var cellLinear: sampler;
+@group(0) @binding(3) var<uniform> m: EaseU;
+@group(0) @binding(4) var coarse: texture_3d<f32>;
+struct EaseOut { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) slice: u32 };
+@vertex fn vsEase(@builtin(vertex_index) i: u32, @builtin(instance_index) s: u32) -> EaseOut {
+	var o: EaseOut;
+	let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	o.pos = vec4f(q * 2.0 - 1.0, 0.0, 1.0);
+	o.slice = s;
+	return o;
+}
+fn freshCell(c: vec2i, y: u32) -> vec4f {
+	return vec4f(textureLoad(fresh, vec3i(c.x, c.y, i32(y)), 0).r, 0.0, 0.0, 1.0);
+}
+fn firstCell(c: vec2i, y: u32) -> vec4f {
+	let p = m.freshAt.xyz + (vec3f(f32(c.x), f32(y), f32(c.y)) + 0.5) * m.size.xyz;
+	// Past the old set: the coarse cells at Grid, where they are, or the new cell.
+	let cw = (p - m.coarseAt.xyz) / m.coarseSpan.xyz;
+	let far = textureSampleLevel(coarse, cellLinear, vec3f(cw.x, cw.z, cw.y), 0.0).r;
+	let inCoarse = m.info.y > 0.5 && all(cw >= vec3f(0.0)) && all(cw <= vec3f(1.0));
+	let past = select(freshCell(c, y).r, far, inCoarse);
+	let uvw = (p - m.oldAt.xyz) / m.span.xyz;
+	let was = textureSampleLevel(old, cellLinear, vec3f(uvw.x, uvw.z, uvw.y), 0.0).r;
+	let inside = all(uvw >= vec3f(0.0)) && all(uvw <= vec3f(1.0));
+	let e = min(uvw, vec3f(1.0) - uvw) * m.edge.xyz;
+	let k = smoothstep(0.0, 1.0, min(e.x, min(e.y, e.z)));
+	return vec4f(select(past, mix(past, was, k), inside), 0.0, 0.0, 1.0);
+}
+struct Ease8 { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f, @location(4) e: vec4f, @location(5) f: vec4f, @location(6) g: vec4f, @location(7) h: vec4f };
+@fragment fn fsFirst(e: EaseOut) -> @location(0) vec4f { return firstCell(vec2i(e.pos.xy), e.slice); }
+@fragment fn fsEase(e: EaseOut) -> @location(0) vec4f { return freshCell(vec2i(e.pos.xy), e.slice); }
+@fragment fn fsFirst8(e: EaseOut) -> Ease8 {
+	let c = vec2i(e.pos.xy);
+	let k = u32(m.info.x);
+	var o: Ease8;
+	o.a = firstCell(c, e.slice);
+	o.b = firstCell(c, e.slice + k);
+	o.c = firstCell(c, e.slice + 2u * k);
+	o.d = firstCell(c, e.slice + 3u * k);
+	o.e = firstCell(c, e.slice + 4u * k);
+	o.f = firstCell(c, e.slice + 5u * k);
+	o.g = firstCell(c, e.slice + 6u * k);
+	o.h = firstCell(c, e.slice + 7u * k);
+	return o;
+}
+@fragment fn fsEase8(e: EaseOut) -> Ease8 {
+	let c = vec2i(e.pos.xy);
+	let k = u32(m.info.x);
+	var o: Ease8;
+	o.a = freshCell(c, e.slice);
+	o.b = freshCell(c, e.slice + k);
+	o.c = freshCell(c, e.slice + 2u * k);
+	o.d = freshCell(c, e.slice + 3u * k);
+	o.e = freshCell(c, e.slice + 4u * k);
+	o.f = freshCell(c, e.slice + 5u * k);
+	o.g = freshCell(c, e.slice + 6u * k);
+	o.h = freshCell(c, e.slice + 7u * k);
+	return o;
+}
+`;
 /**
  * The light grid's fill (see gridLamps): each cell of a cascade, the light
  * the light objects bring it, averaged over samples a lighting cell apart
@@ -7021,6 +7123,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		// Images and meshes arriving, a step further in: before any pass draws them.
 		this.stepFades();
+		this.cellNow = this.cellClock();
 		const partsMoved = this.skyDirty;
 		const sunMoved = this.sunDirty;
 		const centre = nearSkyCentre(
@@ -7140,6 +7243,16 @@ fn at(c: vec2i) -> u32 {
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
 		encoder = this.cut(encoder, "shadows");
+		// A refill's cells easing over (CellEase), a step a frame while one runs,
+		// before the passes that read them; through, the new set read itself.
+		// Under the budget a light job: passed over, a step catches up the next
+		// frame (the near set then every other frame). At rest, nothing.
+		this.finishEases();
+		if (this.easing()) {
+			this.onRedraw?.();
+			if (this.easeDue() && (!budget.on || budget.take("ease", MOTION_COST.ease)))
+				encoder = this.stepEases(encoder);
+		}
 		// Not in a frame that drew a near or far map's share, unless every map
 		// was drawn; under the budget, as it allows, with what they cost.
 		const mapStep = (nearStep || farStep) && !budget.on;
@@ -7154,9 +7267,7 @@ fn at(c: vec2i) -> u32 {
 		if (
 			(!mapStep || mapsDue) &&
 			(!farPending || frozen) &&
-			this.updateCoarse(encoder, camera, this.coarseStale, () =>
-				budget.take("cells", MOTION_COST.coarse),
-			)
+			this.updateCoarse(encoder, camera, this.coarseStale, (cost) => budget.take("cells", cost))
 		)
 			encoder = this.cut(encoder, "skyCells");
 		// A whole cascade's share of the light grid, last: its step's cells
@@ -9170,24 +9281,33 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The shaders' textures and samplers, made again when one is replaced. */
 	private rebind(): void {
-		this.bind = this.bindWith(this.reflCube, this.skyUniform, true);
-		this.lampBind = this.bindWith(this.reflCube);
-		// The cube's own faces are drawn with a blank one in its place.
+		this.bind = this.bindWith(this.reflCube, this.skyUniform, true, true);
+		this.lampBind = this.bindWith(this.reflCube, this.skyUniform, false, true);
+		// The cube's own faces are drawn with a blank one in its place, and
+		// with the new cells, not an ease's: drawn at the swap, as before,
+		// they show the cells the picture lands on, and no face keeps a
+		// share of the old set once the ease is through.
 		this.reflBind = this.bindWith(this.reflBlank);
 	}
 
 	/**
 	 * `lamps`: the half-size lamp pass's textures, for the camera's passes;
 	 * otherwise blank ones, for a pass that draws them or never reads them.
+	 * `eased`: the camera's and the lamps' passes, which read the cells an
+	 * ease after a refill holds while it runs (CellEase); every other pass
+	 * reads the cells last filled.
 	 */
 	private bindWith(
 		cube: GPUTexture,
 		sky: GPUBuffer = this.skyUniform,
 		lamps = false,
+		eased = false,
 	): GPUBindGroup {
 		const light = lamps ? this.lampLight : this.lampBlank;
 		const shine = lamps ? this.lampShine : this.lampBlank;
 		const facing = lamps ? this.lampNormal : this.lampBlank;
+		const nearEase = eased && this.easeNear.running ? this.easeSets.near : undefined;
+		const coarseEase = eased && this.easeCoarse.running ? this.easeSets.coarse : undefined;
 		return this.device.createBindGroup({
 			layout: this.layout,
 			entries: [
@@ -9205,7 +9325,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 11, resource: { buffer: this.lightBuffers.index } },
 				{ binding: 12, resource: this.sunMaps.createView({ dimension: "2d-array" }) },
 				{ binding: 13, resource: { buffer: this.cascadeUniform } },
-				{ binding: 14, resource: this.cells[this.cellsRead].createView({ dimension: "3d" }) },
+				{
+					binding: 14,
+					resource: (nearEase ?? this.cells[this.cellsRead]).createView({ dimension: "3d" }),
+				},
 				{ binding: 15, resource: this.cellSampler },
 				{ binding: 16, resource: cube.createView({ dimension: "cube" }) },
 				{ binding: 17, resource: this.reflSampler },
@@ -9213,7 +9336,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				{ binding: 19, resource: viewOf(shine) },
 				{ binding: 20, resource: viewOf(facing) },
 				...this.gridEntries(),
-				{ binding: 25, resource: this.coarse[this.coarseRead].createView({ dimension: "3d" }) },
+				{
+					binding: 25,
+					resource: (coarseEase ?? this.coarse[this.coarseRead]).createView({ dimension: "3d" }),
+				},
 				{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
 				{ binding: 27, resource: this.sunPoint },
 			],
@@ -10483,7 +10609,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			})
 			.end();
 		d.queue.submit([trial.finish()]);
-		if (await d.popErrorScope()) {
+		const eight = !(await d.popErrorScope());
+		this.makeCellEase(eight);
+		if (!eight) {
 			own.destroy();
 			// One slice a pass, each cell sampling the maps itself, built here
 			// alone: the module's largest shader, five times the lit one, and it
@@ -10753,6 +10881,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				this.cellsRead = 1 - this.cellsRead;
 				this.redrawn.skyCells++;
 				this.redrawn.skyCells++;
+				this.swappedAtOnce(origin);
 				this.rebind();
 			}
 			return;
@@ -10784,7 +10913,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (!swap) return;
 		this.cellsRead = 1 - this.cellsRead;
 		this.redrawn.skyCells++;
+		this.swappedAtOnce(origin);
 		this.rebind();
+	}
+
+	/**
+	 * The cells filled and read at once, with every map drawn at once (the
+	 * first draw, or drawSkyMaps' near maps): read at once, as the maps
+	 * they go with are, and an ease under way ends.
+	 */
+	private swappedAtOnce(origin: number[]): void {
+		this.cellsCorner = origin;
+		this.easeNear.end();
 	}
 
 	// -- the cells worth filling: see cellSpans ---------------------------------------------
@@ -10888,13 +11028,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/**
 	 * The coarse cells, again where the parts moved or the camera crossed a
 	 * step; dropped outside Grid. `may`: asked once there are slices to fill,
-	 * whether this frame fills them (MotionBudget).
+	 * whether this frame fills them at `cost` ms (MotionBudget): more on the
+	 * frame that ends a refill and begins its ease (MOTION_COST.coarseFirst).
 	 */
 	private updateCoarse(
 		encoder: GPUCommandEncoder,
 		camera: Camera,
 		partsMoved: boolean,
-		may: () => boolean = () => true,
+		may: (cost: number) => boolean = () => true,
 	): boolean {
 		// The fill's pipeline for these switches, or what fills while it compiles
 		// (passFor); with none built yet, Grid reads no coarse cells for a moment.
@@ -10905,6 +11046,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				: null;
 		if (!pipe) {
 			this.coarseFill = null;
+			if (this.easeCoarse.running) {
+				this.easeCoarse.end();
+				this.rebind();
+			}
 			if (this.coarseAt[3] > 0.5) {
 				this.coarseAt[3] = 0;
 				this.writeCoarseAt();
@@ -10928,16 +11073,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			else filling.again = true;
 		}
 		const fill = this.coarseFill!;
+		const from = fill.next;
+		const to = Math.min(SKY_COARSE_CELLS[1], from + SKY_COARSE_SLICES);
+		// The frame that ends a refill over cells already read eases them over
+		// (CellEase), its first pass over the whole box with the slices.
+		const eases = to >= SKY_COARSE_CELLS[1] && this.coarseAt[3] > 0.5 && this.easeReady("coarse");
 		// Passed over this frame: the cells read stay as they are, the fill goes on the next.
-		if (!may()) {
+		if (!may(MOTION_COST.coarse + (eases ? MOTION_COST.coarseFirst : 0))) {
 			this.onRedraw?.();
 			return false;
 		}
 		// Into the cells not read, SKY_COARSE_SLICES slices a frame, a slice a pass.
 		const target = this.coarse[1 - this.coarseRead];
 		const view = target.createView({ dimension: "3d" });
-		const from = fill.next;
-		const to = Math.min(SKY_COARSE_CELLS[1], from + SKY_COARSE_SLICES);
 		// Only the cells near a part (see cellSpans), marked a frame's slices at
 		// a time: the whole box at once took 13 ms of a desktop's frame.
 		const dims = [SKY_COARSE_CELLS[0], to - from, SKY_COARSE_CELLS[2]] as const;
@@ -10979,7 +11127,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			this.onRedraw?.();
 			return true;
 		}
-		// All filled: read from here on.
+		// All filled: read from here on, the cells read until now easing over
+		// to them (CellEase). With none read before (the first fill, Grid just
+		// on) there is nothing to ease from: read at once.
+		if (this.coarseAt[3] > 0.5)
+			this.beginEase(
+				encoder,
+				"coarse",
+				this.coarse[this.coarseRead],
+				[...this.coarseAt.subarray(0, 3)],
+				target,
+				fill.origin,
+			);
+		else if (this.easeHold.coarse === 2) this.easeHold.coarse = 0;
 		this.coarseAt.set([...fill.origin, 1]);
 		this.writeCoarseAt();
 		this.coarseRead = 1 - this.coarseRead;
@@ -11003,6 +11163,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** A coarse refill from its first slice, and where it is told to the fill. */
 	private startCoarse(origin: number[]): void {
 		this.coarseFill = { origin, next: 0, again: false };
+		if (this.easeHold.coarse === 1) this.easeHold.coarse = 2;
 		for (const b of [this.skyUniform, this.skyUniformNext])
 			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 48, new Float32Array([...origin, 1]));
 	}
@@ -11011,6 +11172,313 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private writeCoarseAt(): void {
 		for (const b of [this.skyUniform, this.skyUniformNext])
 			this.device.queue.writeBuffer(b, SKY_BLOCK * 4 + 32, this.coarseAt);
+	}
+
+	// -- a refill's cells easing over from the set they replace: see CellEase ------------
+
+	/**
+	 * canary.275 eased in the pixel shader, a loop over the old and new sets
+	 * with a second binding, and the A12X lost 5 Hz at rest (58-60 to 53-55)
+	 * though the loop ran once there. So the shaders are left as they are and
+	 * read one set of each kind, as before; while an ease runs that set is a
+	 * third, the eased one, made here, and at rest the new set itself again.
+	 */
+	private easeNear = new CellEase(CELL_EASE_PARTS.near);
+	private easeCoarse = new CellEase(CELL_EASE_PARTS.coarse);
+	/**
+	 * The eased set of each kind, made at its first ease and kept: the near
+	 * 96 by 96 by 32 r8 (288 KiB), the coarse 184 by 184 by 128 (4.13 MiB),
+	 * the latter only once Grid's cells have been refilled over ones read.
+	 */
+	private easeSets: { near?: GPUTexture; coarse?: GPUTexture } = {};
+	/** Each kind's ease pass block (EaseU), 80 bytes, and its group reading the new cells. */
+	private easeBlocks: { near?: GPUBuffer; coarse?: GPUBuffer } = {};
+	private easeGroups: { near?: GPUBindGroup; coarse?: GPUBindGroup } = {};
+	/** The ease's pipelines (CELL_EASE_WGSL), eight slices a pass where the cells' fill draws eight; null until built. */
+	private easePipes: {
+		layout: GPUBindGroupLayout;
+		first: GPURenderPipeline;
+		ease: GPURenderPipeline;
+		eight: boolean;
+	} | null = null;
+	/**
+	 * Eases held after another place opens (placeOpened), each kind's: 1, the
+	 * refill under way swaps in at once; 2, so does the next one begun, the
+	 * first of the new place, its cells not to be eased from the last place's.
+	 */
+	private easeHold = { near: 0, coarse: 0 };
+	/** The near cells read: their first corner, in studs; null before any are filled. */
+	private cellsCorner: number[] | null = null;
+	/** The frame's time by cellClock, read once a frame: a swap and the ease's steps go by it. */
+	private cellNow = 0;
+
+	/** The clock eases are timed by, in ms: a test's own where it sets one. */
+	private cellClock(): number {
+		return performance.now();
+	}
+
+	placeOpened(): void {
+		this.easeHold = { near: 1, coarse: 1 };
+	}
+
+	/** Whether a swap of `kind` now would be eased: its pipelines built, and no other place just opened. */
+	private easeReady(kind: CellKind): boolean {
+		return !!this.easePipes && this.easeHold[kind] === 0;
+	}
+
+	/**
+	 * A refill of `kind` swaps in `fresh` (first corner `freshAt`) over `old`
+	 * (`oldAt`), the set read until now. The eased set starts as `old` read
+	 * at each new cell's middle, blended between its cells, and the shaders
+	 * read it from here until the ease is through: the swap's frame shows the
+	 * old shading, now at the new cells' places. An ease of the kind under way
+	 * gives way (as through: `old` is the set it was easing to). Not eased,
+	 * the new set is read at once, as before: the first fill, or another
+	 * place's first refill.
+	 *
+	 * Past the old set's box (and eased to it over the old set's edge, as the
+	 * shaders eased), what they read there before the swap: for the near set
+	 * at Grid the coarse cells, which skyFarAt read past it, exactly. Where
+	 * they read the sky's maps (Realtime past the near set, and past the
+	 * coarse set), the new cell stands in: the cells are found from those
+	 * maps, so it is the nearest value to them the cells have, and that part
+	 * swaps in as before. 1, open sky, would light a closed room ahead for
+	 * half a second, a flash where there was a pop.
+	 */
+	private beginEase(
+		encoder: GPUCommandEncoder,
+		kind: CellKind,
+		old: GPUTexture,
+		oldAt: readonly number[] | null,
+		fresh: GPUTexture,
+		freshAt: readonly number[],
+	): void {
+		const ease = kind === "near" ? this.easeNear : this.easeCoarse;
+		const pipes = this.easePipes;
+		if (!pipes || !oldAt || this.easeHold[kind] !== 0) {
+			if (this.easeHold[kind] === 2) this.easeHold[kind] = 0;
+			ease.end();
+			return;
+		}
+		const d = this.device;
+		const near = kind === "near";
+		const cells = near ? SKY_CELLS : SKY_COARSE_CELLS;
+		const size = near ? [SKY_CELL, SKY_CELL, SKY_CELL] : SKY_COARSE_SIZE;
+		this.easeSets[kind] ??= d.createTexture({
+			size: [cells[0], cells[2], cells[1]],
+			dimension: "3d",
+			format: "r8unorm",
+			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.RENDER_ATTACHMENT,
+		});
+		const block = (this.easeBlocks[kind] ??= d.createBuffer({
+			size: 128,
+			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
+		}));
+		// The old set eased to what lay past it as the shaders ease it: the near
+		// cells over 0.08 of the box (0.03 at Grid), the coarse over
+		// SKY_COARSE_BAND studs from each side.
+		const grid = (this.litBits() & FEATURE_BIT.skyGrid) !== 0;
+		const edge = near
+			? [1, 1, 1].map((v) => v / (grid ? 0.03 : 0.08))
+			: [0, 1, 2].map((a) => (SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]) / SKY_COARSE_BAND[a]);
+		// Past the near set at Grid, skyFarAt read the coarse cells, as they show now.
+		const coarseShown = near && grid && this.coarseAt[3] > 0.5;
+		const coarse =
+			this.easeCoarse.running && this.easeSets.coarse
+				? this.easeSets.coarse
+				: this.coarse[this.coarseRead];
+		d.queue.writeBuffer(
+			block,
+			0,
+			new Float32Array([
+				...freshAt,
+				0,
+				...oldAt,
+				0,
+				...size,
+				0,
+				...[0, 1, 2].map((a) => cells[a] * size[a]),
+				0,
+				CELL_EASE_PARTS[kind],
+				coarseShown ? 1 : 0,
+				0,
+				0,
+				...edge,
+				0,
+				...this.coarseAt.subarray(0, 3),
+				0,
+				...[0, 1, 2].map((a) => SKY_COARSE_CELLS[a] * SKY_COARSE_SIZE[a]),
+				0,
+			]),
+		);
+		const group = (from: GPUTexture) =>
+			d.createBindGroup({
+				layout: pipes.layout,
+				entries: [
+					{ binding: 0, resource: fresh.createView({ dimension: "3d" }) },
+					{ binding: 1, resource: from.createView({ dimension: "3d" }) },
+					{ binding: 2, resource: this.cellSampler },
+					{ binding: 3, resource: { buffer: block } },
+					{ binding: 4, resource: (near ? coarse : fresh).createView({ dimension: "3d" }) },
+				],
+			});
+		// The steps after read the new cells alone: bound twice, so the old set
+		// is free for the next refill to fill once this first pass is done.
+		this.easeGroups[kind] = group(fresh);
+		const parts = Array.from({ length: CELL_EASE_PARTS[kind] }, (_, p) => p);
+		this.easePasses(encoder, kind, pipes.first, group(old), parts);
+		ease.begin(this.cellNow);
+		this.placeHeld = false;
+		this.onRedraw?.();
+	}
+
+	/**
+	 * `parts` of `kind`'s eased set drawn by `pipe`: every CELL_EASE_PARTS'th
+	 * slice from each part, eight to a pass where the cells' fill draws eight.
+	 * `constant`: an ease step, blended over what the set holds by it.
+	 */
+	private easePasses(
+		encoder: GPUCommandEncoder,
+		kind: CellKind,
+		pipe: GPURenderPipeline,
+		group: GPUBindGroup,
+		parts: readonly number[],
+		constant?: number,
+	): void {
+		const target = this.easeSets[kind];
+		const pipes = this.easePipes;
+		if (!target || !pipes) return;
+		const view = target.createView({ dimension: "3d" });
+		const depth = target.depthOrArrayLayers;
+		const stride = CELL_EASE_PARTS[kind];
+		const per = pipes.eight ? 8 : 1;
+		for (const part of parts)
+			for (let base = part; base < depth; base += per * stride) {
+				const pass = encoder.beginRenderPass({
+					timestampWrites: this.stamp(null),
+					colorAttachments: Array.from({ length: per }, (_, i) => ({
+						view,
+						depthSlice: base + i * stride,
+						loadOp: constant === undefined ? ("clear" as const) : ("load" as const),
+						storeOp: "store" as const,
+						clearValue: { r: 1, g: 0, b: 0, a: 1 },
+					})),
+				});
+				pass.setPipeline(pipe);
+				pass.setBindGroup(0, group);
+				if (constant !== undefined) pass.setBlendConstant([constant, constant, constant, constant]);
+				pass.draw(3, 1, 0, base);
+				pass.end();
+			}
+	}
+
+	/** Whether either kind's ease is under way: its set read, and steps to take. */
+	private easing(): boolean {
+		return this.easeNear.running || this.easeCoarse.running;
+	}
+
+	/**
+	 * Eases through by now: the new set read itself from here, so at rest the
+	 * shaders read what they read before eases (the picture to the byte), and
+	 * nothing more is drawn for them.
+	 */
+	private finishEases(): void {
+		let done = false;
+		for (const ease of [this.easeNear, this.easeCoarse])
+			if (ease.through(this.cellNow)) {
+				ease.end();
+				done = true;
+			}
+		if (!done) return;
+		this.rebind();
+		this.placeHeld = false;
+	}
+
+	/**
+	 * Whether a step is due this frame: some part of an ease under way is
+	 * behind the share due (not on a swap's own frame, which shows the old).
+	 */
+	private easeDue(): boolean {
+		return this.easeNear.due(this.cellNow) || this.easeCoarse.due(this.cellNow);
+	}
+
+	/** The frame's ease steps: the near set whole, a part of the coarse (CELL_EASE_PARTS). */
+	private stepEases(encoder: GPUCommandEncoder): GPUCommandEncoder {
+		const pipes = this.easePipes;
+		if (!pipes) return encoder;
+		let drawn = false;
+		for (const kind of ["near", "coarse"] as const) {
+			const ease = kind === "near" ? this.easeNear : this.easeCoarse;
+			const group = this.easeGroups[kind];
+			const step = ease.step(this.cellNow);
+			if (!step || !group) continue;
+			this.easePasses(encoder, kind, pipes.ease, group, [step.part], step.constant);
+			drawn = true;
+		}
+		if (!drawn) return encoder;
+		// The place as kept (heldPlace) was drawn with the cells as they were.
+		this.placeHeld = false;
+		return this.cut(encoder, "skyCells");
+	}
+
+	/**
+	 * The ease's pipelines, built away from the frame once the cells' fill
+	 * knows whether a pass may draw eight slices (`eight`). Until built, a
+	 * swap reads its new cells at once, as before.
+	 */
+	private makeCellEase(eight: boolean): void {
+		const d = this.device;
+		this.buildLater(
+			"The lighting cells' ease",
+			async () => {
+				const layout = d.createBindGroupLayout({
+					entries: [
+						{ binding: 0, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+						{ binding: 1, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+						{ binding: 2, visibility: STAGE.FRAGMENT, sampler: { type: "filtering" } },
+						{ binding: 3, visibility: STAGE.FRAGMENT, buffer: { type: "uniform" } },
+						{ binding: 4, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+					],
+				});
+				const module = d.createShaderModule({ code: CELL_EASE_WGSL });
+				const pipeLayout = d.createPipelineLayout({ bindGroupLayouts: [layout] });
+				const n = eight ? 8 : 1;
+				const blend: GPUBlendComponent = {
+					srcFactor: "constant",
+					dstFactor: "one-minus-constant",
+					operation: "add",
+				};
+				const [first, ease] = await Promise.all([
+					d.createRenderPipelineAsync({
+						layout: pipeLayout,
+						vertex: { module, entryPoint: "vsEase" },
+						fragment: {
+							module,
+							entryPoint: eight ? "fsFirst8" : "fsFirst",
+							targets: Array.from({ length: n }, () => ({ format: "r8unorm" as GPUTextureFormat })),
+						},
+						primitive: { topology: "triangle-list" },
+					}),
+					d.createRenderPipelineAsync({
+						layout: pipeLayout,
+						vertex: { module, entryPoint: "vsEase" },
+						fragment: {
+							module,
+							entryPoint: eight ? "fsEase8" : "fsEase",
+							targets: Array.from({ length: n }, () => ({
+								format: "r8unorm" as GPUTextureFormat,
+								blend: { color: blend, alpha: blend },
+							})),
+						},
+						primitive: { topology: "triangle-list" },
+					}),
+				]);
+				return { layout, first, ease, eight };
+			},
+			(built) => {
+				this.easePipes = built;
+			},
+		);
 	}
 
 	// -- sky visibility: see skyBlock ------------------------------------------------
@@ -12396,6 +12864,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				half: false,
 			};
 			this.nearBegun++;
+			if (this.easeHold.near === 1) this.easeHold.near = 2;
 		}
 		const fill = this.nearFill;
 		let at = encoder;
@@ -12453,6 +12922,17 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			return this.cut(at, "skyCells");
 		}
 		this.fillCells(at, fill.block, fill.bind, "around", false);
+		// The cells read until now eased over to the new ones (CellEase): the
+		// shading under roofs and in rooms eases rather than pops.
+		const nowAt = cellsCornerOf(fill.block);
+		this.beginEase(
+			at,
+			"near",
+			this.cells[this.cellsRead],
+			this.cellsCorner,
+			this.cells[1 - this.cellsRead],
+			nowAt,
+		);
 		at = this.cut(at, "skyCells");
 		// All drawn: the maps, their half of the block and their cells read from
 		// here on. The far and sun maps' half is drawSkyMaps' own: they may have
@@ -12465,6 +12945,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		);
 		this.nearSet = 1 - this.nearSet;
 		this.cellsRead = 1 - this.cellsRead;
+		this.cellsCorner = nowAt;
 		this.redrawn.skyCells++;
 		this.nearCentre = fill.centre;
 		this.nearFill = null;

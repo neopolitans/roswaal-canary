@@ -1,0 +1,125 @@
+/**
+ * A refill's lighting cells easing over from the set they replace
+ * (CellEase): each part of the eased set is blended towards the new cells
+ * by a constant a frame, which lands it on the smoothstep share due, however
+ * the frames fall; at rest nothing runs. And the place's shader, which the
+ * ease leaves alone: canary.275 eased in it and the A12X lost 5 Hz at rest.
+ */
+
+import { createHash } from "node:crypto";
+
+import { describe, expect, it } from "vitest";
+
+import {
+	CELL_BLEND,
+	CELL_EASE_PARTS,
+	CellEase,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
+import { placeShaderText } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
+
+const eased = (t: number) => t * t * (3 - 2 * t);
+
+/**
+ * What a part of the eased set holds after `steps`, from `old` towards
+ * `fresh`: the GPU's blend, dst * (1 - c) + src * c, in floats.
+ */
+function blended(old: number, fresh: number, constants: number[]): number {
+	let v = old;
+	for (const c of constants) v = v * (1 - c) + fresh * c;
+	return v;
+}
+
+describe("the lighting cells' ease after a refill", () => {
+	it("does nothing at rest", () => {
+		const ease = new CellEase(1);
+		expect(ease.running).toBe(false);
+		expect(ease.step(5000)).toBeNull();
+		expect(ease.due(5000)).toBe(false);
+		expect(ease.through(5000)).toBe(false);
+		expect(ease.share(5000)).toBe(1);
+	});
+
+	it("shows the old set on the swap's frame, then eases the near set whole a frame over CELL_BLEND", () => {
+		const ease = new CellEase(CELL_EASE_PARTS.near);
+		ease.begin(1000);
+		// The swap's own frame: nothing to blend, the old cells shown.
+		expect(ease.due(1000)).toBe(false);
+		expect(ease.step(1000)).toBeNull();
+		const constants: number[] = [];
+		let now = 1000;
+		let frames = 0;
+		while (!ease.through(now)) {
+			now += 1000 / 60;
+			frames++;
+			const step = ease.step(now);
+			if (!step) continue;
+			expect(step.part).toBe(0);
+			constants.push(step.constant);
+			// Where the part stands: the smoothstep share due, from any old to any new.
+			const t = ease.share(now);
+			if (t < 1) expect(blended(0.2, 0.9, constants)).toBeCloseTo(0.2 + (0.9 - 0.2) * t, 9);
+		}
+		expect(frames).toBe(Math.ceil(CELL_BLEND * 60));
+		// Eased: the first and last steps' shares smaller than a linear ramp's.
+		expect(eased(1 / (CELL_BLEND * 60))).toBeLessThan(1 / (CELL_BLEND * 60));
+		expect(constants[0]).toBeLessThan(1 / (CELL_BLEND * 60));
+		ease.end();
+		expect(ease.running).toBe(false);
+	});
+
+	it("eases the coarse set a part a frame in turn, each part landing on its share", () => {
+		const ease = new CellEase(CELL_EASE_PARTS.coarse);
+		ease.begin(0);
+		const parts: number[][] = [[], [], [], []];
+		const turns: number[] = [];
+		let now = 0;
+		for (let f = 1; f <= 12; f++) {
+			now = (f * 1000) / 60;
+			const step = ease.step(now);
+			if (!step) continue;
+			turns.push(step.part);
+			parts[step.part].push(step.constant);
+			expect(blended(1, 0, parts[step.part])).toBeCloseTo(1 - ease.share(now), 9);
+		}
+		expect(turns).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
+	});
+
+	it("catches up a step passed over (the motion budget's), and starts again on the next swap", () => {
+		const ease = new CellEase(1);
+		ease.begin(0);
+		const first = ease.step(100);
+		expect(first).not.toBeNull();
+		// 100 ms to 300 ms passed over: one step takes the part to 300 ms's share.
+		const late = ease.step(300);
+		if (!first || !late) throw new Error("no step");
+		expect(blended(0, 1, [first.constant, late.constant])).toBeCloseTo(ease.share(300), 9);
+		// Another refill swapped in: from the old cells whole again.
+		ease.begin(300);
+		expect(ease.share(300)).toBe(0);
+		expect(ease.step(300)).toBeNull();
+		expect(ease.through(300 + CELL_BLEND * 1000)).toBe(true);
+	});
+});
+
+describe("the place's shader", () => {
+	/**
+	 * Every lit pipeline, the cells' fills and the cube's faces compile this
+	 * text: it is canary.276's, byte for byte (b3e2b83f, its length and
+	 * SHA-256, f32 and f16), so the ease adds nothing to a pixel's work. A
+	 * change meant for the place's shader updates these.
+	 */
+	it("is canary.276's", () => {
+		const hash = (half: boolean) => {
+			const text = placeShaderText(half);
+			return [text.length, createHash("sha256").update(text).digest("hex")];
+		};
+		expect(hash(false)).toEqual([
+			97060,
+			"619a46c3ee5b094f7aaf112c76c653d809fa88396212d510df3e85edde250f24",
+		]);
+		expect(hash(true)).toEqual([
+			97076,
+			"5bbcd0bb12c6ffd667ef4e9d4f245575b39ee61320d49ae39887ca37995718a2",
+		]);
+	});
+});

@@ -119,6 +119,11 @@ export interface ViewRenderer {
 	 * are drawn again only at the next call without it, when the drag is let go.
 	 */
 	setScene(scene: PlaceScene, moving?: boolean): void;
+	/**
+	 * Another place is given next (setScene): its lighting cells are read at
+	 * once when first filled, not eased over from the last place's (CellEase).
+	 */
+	placeOpened?(): void;
 	/** `still`: nothing but still-frame TAA's average asked for this frame. */
 	draw(camera: Camera, still?: boolean): void;
 	/** Resolves once the GPU has finished the frames drawn so far. */
@@ -428,10 +433,11 @@ export class NearCadence {
  * The background redraws a moving frame shares out (MotionBudget), most
  * visible first: the sun's cascades the view's slices need (a map left
  * stale shows as a shadow cut off), a step of the near sky maps' refill,
- * a far map, a face of the reflection cube, the coarse lighting cells'
- * slices, and a light grid cascade's whole fill.
+ * a far map, the lighting cells easing over after a refill (CellEase), a
+ * face of the reflection cube, the coarse lighting cells' slices, and a
+ * light grid cascade's whole fill.
  */
-export type MotionJob = "sun" | "near" | "far" | "probe" | "cells" | "grid";
+export type MotionJob = "sun" | "near" | "far" | "ease" | "probe" | "cells" | "grid";
 
 /**
  * What each piece of that work costs, in milliseconds of an A12X's GPU at
@@ -443,6 +449,15 @@ export type MotionJob = "sun" | "near" | "far" | "probe" | "cells" | "grid";
  * orbit's p95 (skyCells); a reflection face 0.55 (reflections, pan); the
  * coarse cells' slices 0.19 to 0.23 (skyCells, pan and orbit); a light grid
  * piece 0.27 (the fill timed after a jump, c93ed279).
+ *
+ * The cells' ease (CellEase) is estimated, not yet timed on the A12X: a
+ * frame's share reads the new cells once and blends one byte into each
+ * cell eased, the near set whole (295k cells) and a quarter of the coarse
+ * (1.08M), about 3.5 MB of memory moved in 8 passes, put at 0.1 ms. A
+ * coarse swap's first pass reads both sets over all 4.33M cells and writes
+ * them (13 MB in 16 passes), put at 0.4, on the frame of the refill's last
+ * slices; the near swap's (1 MB) is within the cells step's 0.6, a p95.
+ * The Profiler's skyCells stage holds both, to time them by.
  */
 export const MOTION_COST = {
 	sunMap: 0.5,
@@ -452,6 +467,8 @@ export const MOTION_COST = {
 	probe: 0.6,
 	coarse: 0.25,
 	grid: 0.3,
+	ease: 0.1,
+	coarseFirst: 0.4,
 } as const;
 
 /**
@@ -771,6 +788,97 @@ export function coarseRestarts(
 	return to.some(
 		(v, a) => Math.abs(v - from[a]) > 2 * (a === 1 ? SKY_COARSE_SNAP_Y : SKY_COARSE_SNAP),
 	);
+}
+
+/**
+ * Seconds a refill's lighting cells (near or coarse) take to ease over from
+ * the set they replace: swapped at once, indoor and outdoor shading changed
+ * in one frame and read as a pop after flying a distance.
+ */
+export const CELL_BLEND = 0.5;
+
+/**
+ * Parts each kind of cells is eased in, a part a frame in turn: the near
+ * set (295k cells) whole every frame; the coarse (4.33M) a quarter of its
+ * slices, every fourth, so a cell steps at 15 Hz on a 60 Hz screen, which
+ * reads as smooth over half a second of shading. The quarter is every
+ * fourth slice, not a block of 32: neighbouring slices a frame apart are
+ * read blended, where a block's edge 128 studs up would show as a seam.
+ */
+export const CELL_EASE_PARTS = { near: 1, coarse: 4 } as const;
+
+/**
+ * A refill's cells easing over from the set they replace (CELL_BLEND), for
+ * one kind. The shaders read a third set, the eased one, while it runs: it
+ * starts as the old set at the new cells' places, and each frame a part of
+ * it is blended towards the new cells by a constant, in place (the GPU's
+ * blend), so the old set is not kept and the next refill may fill it.
+ * The constant takes the part from the share it holds to the share due
+ * now: from share a to b, (b - a) / (1 - a), so a part updated late or
+ * passed over catches up. At rest nothing runs and the new set is read
+ * itself, as before the ease.
+ */
+export class CellEase {
+	private from = 0;
+	private shares: number[] = [];
+	private turn = 0;
+	private on = false;
+
+	constructor(readonly parts: number) {}
+
+	/** Whether an ease is under way. */
+	get running(): boolean {
+		return this.on;
+	}
+
+	/** A swap at `now` (ms): the eased set holds the old cells whole; any ease under way is replaced. */
+	begin(now: number): void {
+		this.from = now;
+		this.shares = new Array(this.parts).fill(0);
+		this.turn = 0;
+		this.on = true;
+	}
+
+	/** Ended at once: the new set is read from here on. */
+	end(): void {
+		this.on = false;
+	}
+
+	/** The new cells' share due at `now`: smoothstep over CELL_BLEND, so it leaves and lands without a kink; 1 at rest. */
+	share(now: number): number {
+		if (!this.on) return 1;
+		const t = Math.min(1, Math.max(0, (now - this.from) / (CELL_BLEND * 1000)));
+		return t * t * (3 - 2 * t);
+	}
+
+	/** Whether it is through at `now`: the new set is then read itself (end). */
+	through(now: number): boolean {
+		return this.on && this.share(now) >= 1;
+	}
+
+	/** Whether step would draw at `now`: the part next in turn is behind the share due. */
+	due(now: number): boolean {
+		if (!this.on) return false;
+		const share = this.share(now);
+		return share < 1 && share > this.shares[this.turn];
+	}
+
+	/**
+	 * The frame's step at `now`: the part to blend and the constant that
+	 * takes it to the share due; null with nothing to do (at rest, through,
+	 * or on the swap's own frame, which shows the old cells).
+	 */
+	step(now: number): { part: number; constant: number } | null {
+		if (!this.on) return null;
+		const due = this.share(now);
+		if (due >= 1) return null;
+		const part = this.turn;
+		const had = this.shares[part];
+		if (due <= had) return null;
+		this.shares[part] = due;
+		this.turn = (part + 1) % this.parts;
+		return { part, constant: (due - had) / (1 - had) };
+	}
 }
 
 /**

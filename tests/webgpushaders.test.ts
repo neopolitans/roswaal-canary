@@ -16,6 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { types } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -67,12 +68,19 @@ const found = await dawn();
 
 /**
  * The page's canvas, as much of it as the view uses: its context draws into
- * a texture kept here, on the device the view configures it with.
+ * a texture kept here, on the device the view configures it with. As strict
+ * as a browser's where a mistake would otherwise pass here and fail there:
+ * configure takes the GPUDevice itself and throws for a stand-in (the view's
+ * own `device` is a Proxy: see trackedDevice), and the texture can be read
+ * by a shader only when configured to be (`usage`), a frame that binds it
+ * otherwise being refused whole. COPY_SRC is these tests' own, to read the
+ * frame back.
  */
 function standInCanvas() {
 	let texture: GPUTexture | null = null;
 	let device: GPUDevice | null = null;
 	let format: GPUTextureFormat = "bgra8unorm";
+	let usage: GPUTextureUsageFlags = GPUTextureUsage.RENDER_ATTACHMENT;
 	const canvas = {
 		width: WIDTH,
 		height: HEIGHT,
@@ -83,8 +91,16 @@ function standInCanvas() {
 	const context = {
 		canvas,
 		configure(desc: GPUCanvasConfiguration) {
+			if (types.isProxy(desc.device))
+				throw new TypeError(
+					"Failed to execute 'configure' on 'GPUCanvasContext': Failed to convert value to 'GPUDevice'.",
+				);
 			device = desc.device;
 			format = desc.format;
+			usage = desc.usage ?? GPUTextureUsage.RENDER_ATTACHMENT;
+			// Configured again: a new drawing buffer, with the usage asked for.
+			texture?.destroy();
+			texture = null;
 		},
 		unconfigure: () => undefined,
 		getCurrentTexture() {
@@ -94,10 +110,7 @@ function standInCanvas() {
 				texture = device.createTexture({
 					size: [canvas.width, canvas.height],
 					format,
-					usage:
-						GPUTextureUsage.RENDER_ATTACHMENT |
-						GPUTextureUsage.COPY_SRC |
-						GPUTextureUsage.TEXTURE_BINDING,
+					usage: usage | GPUTextureUsage.COPY_SRC,
 				});
 			}
 			return texture;

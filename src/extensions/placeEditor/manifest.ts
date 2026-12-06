@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.122.2",
+	version: "0.123.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.123.0",
+			roswaal: "1.1.0-canary.275",
+			date: "2026-12-07",
+			text: "Sky lighting cells, near and coarse, blend old to new over CELL_BLEND (0.5 s) after a swap: a loop over sets with one lookup site, skyOld at binding 28, one blend at a time (CELL_BLEND_HURRY). Lower resolution while moving reads turn (direction only, 2 rad/s), zoom (distance change) and slide (look point, 96 studs/s) apart.",
+		},
 		{
 			version: "0.122.2",
 			roswaal: "1.1.0-canary.274",

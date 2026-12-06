@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.275",
+		date: "2026-12-07",
+		headline: "Shading eases over after flying a distance, and flying with the sticks stays sharp.",
+		changed: [
+			"After flying a distance, the sky's shading near the camera and far off eases over in half a second instead of switching. WebGPU.",
+		],
+		fixed: [
+			"With Lower resolution while moving on, flying with the sticks or keys at 1x or 2x, or turning with the look stick, no longer lowers the resolution.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.274",
 		date: "2026-12-07",
 		headline: "Sky light reach is 512 studs by default everywhere, with a 192-stud choice.",

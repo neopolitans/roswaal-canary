@@ -21,21 +21,33 @@
 export const MOTION_SCALE = 0.7;
 
 /**
- * How fast the view turns, in radians a second, to go down to MOTION_SCALE
- * and to stay there. 1.5 is a quarter turn in about a second: at a 70
- * degree field of view the middle of the picture moves about 1100 points a
- * second across a 12.9-inch iPad, nine points a frame at 120 Hz, which the
- * display's hold smears far wider than the detail lost, under half a pixel. An
- * orbit drag of 190 points a second gets there (0.008 radians a point); a
- * slow, careful one stays sharp. 0.75, half of it, to stay down: a drag
- * wavering about one speed does not go up and down with it.
+ * How fast the view's direction turns, in radians a second, to go down to
+ * MOTION_SCALE and to stay there. 2 is a quarter turn in under a second: at
+ * a 70 degree field of view the middle of the picture moves about 1500
+ * points a second across a 12.9-inch iPad, which the display's hold smears
+ * far wider than the detail lost. An orbit drag of 250 points a second gets
+ * there (0.008 radians a point); a slow, careful one stays sharp, and so
+ * does the look stick at its rim (LOOK_RATE, 1.6): at 1.5 it went down
+ * flying with the sticks (the author, 7 Dec 2026). 1, half of it, to stay
+ * down: a drag wavering about one speed does not go up and down with it.
  */
-export const MOTION_TURN_ENTER = 1.5;
-export const MOTION_TURN_LEAVE = 0.75;
+export const MOTION_TURN_ENTER = 2;
+export const MOTION_TURN_LEAVE = 1;
+
+/**
+ * How fast the camera slides, the eye and the point it looks at moving
+ * together (a pan, a fly with the sticks or keys), in studs a second. Four
+ * times the sticks' 1x speed (BASE_SPEED, 24), so flying at 1x and 2x stays
+ * sharp, as the author asked (7 Dec 2026): read as a turn over the distance
+ * looked at, as before, a fly at 1x with the point looked at 20 studs out
+ * read as fast. Half of it to stay down.
+ */
+export const MOTION_SLIDE_ENTER = 96;
+export const MOTION_SLIDE_LEAVE = 48;
 
 /**
  * How fast the distance to the point looked at changes, as a share of it a
- * second: a pinch or a fly forward. 0.8 is the edge of the picture moving
+ * second: a pinch or a wheel, not a fly, which takes the point with it. 0.8 is the edge of the picture moving
  * outward about 550 points a second on that iPad, which hides the detail as
  * a turn does; a pinch doubling the distance in under a second gets there.
  * 0.4 to stay down, as for turning.
@@ -72,30 +84,27 @@ export interface MotionPose {
 
 /**
  * How fast the view changes between two poses `ms` apart. `turn`: the
- * larger of the view's own turn and the eye's move across it, over the
- * distance looked at (an orbit, a look and a pan read alike, as the
- * picture moves alike), in radians a second. `zoom`: the eye's move along
- * the view over that distance, a share a second.
+ * view's own turn, in radians a second (an orbit and a look). `zoom`: the
+ * change in the distance to the point looked at, a share of it a second (a
+ * pinch). `slide`: how far the point looked at moved, in studs a second (a
+ * pan, a fly).
  */
 export function cameraRates(
 	a: MotionPose,
 	b: MotionPose,
 	ms: number,
-): { turn: number; zoom: number } {
+): { turn: number; zoom: number; slide: number } {
 	const fa = [0, 1, 2].map((i) => a.at[i] - a.eye[i]);
 	const fb = [0, 1, 2].map((i) => b.at[i] - b.eye[i]);
 	const la = Math.hypot(fa[0], fa[1], fa[2]);
 	const lb = Math.hypot(fb[0], fb[1], fb[2]);
 	const s = Math.max(ms, 1) / 1000;
-	if (la < 1e-6 || lb < 1e-6) return { turn: 0, zoom: 0 };
+	if (la < 1e-6 || lb < 1e-6) return { turn: 0, zoom: 0, slide: 0 };
 	const cos = (fa[0] * fb[0] + fa[1] * fb[1] + fa[2] * fb[2]) / (la * lb);
 	const angle = Math.acos(Math.min(1, Math.max(-1, cos)));
-	const move = [0, 1, 2].map((i) => b.eye[i] - a.eye[i]);
-	const ahead = (move[0] * fb[0] + move[1] * fb[1] + move[2] * fb[2]) / lb;
-	const moved = Math.hypot(move[0], move[1], move[2]);
-	const across = Math.sqrt(Math.max(0, moved * moved - ahead * ahead));
 	const dist = (la + lb) / 2;
-	return { turn: Math.max(angle, across / dist) / s, zoom: Math.abs(ahead) / dist / s };
+	const slid = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1], b.at[2] - a.at[2]);
+	return { turn: angle / s, zoom: Math.abs(lb - la) / dist / s, slide: slid / s };
 }
 
 /**
@@ -118,8 +127,10 @@ export class MotionDrop {
 		this.last = { eye: [...pose.eye], at: [...pose.at], t: now };
 		if (prev && now - prev.t <= MOTION_GAP_MS) {
 			const r = cameraRates(prev, pose, now - prev.t);
-			const enter = r.turn >= MOTION_TURN_ENTER || r.zoom >= MOTION_ZOOM_ENTER;
-			const stay = r.turn >= MOTION_TURN_LEAVE || r.zoom >= MOTION_ZOOM_LEAVE;
+			const enter =
+				r.turn >= MOTION_TURN_ENTER || r.zoom >= MOTION_ZOOM_ENTER || r.slide >= MOTION_SLIDE_ENTER;
+			const stay =
+				r.turn >= MOTION_TURN_LEAVE || r.zoom >= MOTION_ZOOM_LEAVE || r.slide >= MOTION_SLIDE_LEAVE;
 			this.fast = enter ? this.fast + 1 : 0;
 			if (!this.low && this.fast >= MOTION_ENTER_FRAMES) this.low = true;
 			if (this.low && stay) this.movingAt = now;

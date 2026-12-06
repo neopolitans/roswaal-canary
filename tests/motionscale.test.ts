@@ -13,6 +13,7 @@ import {
 	MOTION_ENTER_FRAMES,
 	MOTION_HOLD_MS,
 	MOTION_SCALE,
+	MOTION_SLIDE_ENTER,
 	MOTION_TURN_ENTER,
 	MOTION_TURN_LEAVE,
 	MotionDrop,
@@ -27,7 +28,7 @@ function pose(yaw: number, dist = 60) {
 }
 
 describe("the camera's speeds", () => {
-	it("reads an orbit, a look and a pan as turning, and a pinch as zooming", () => {
+	it("reads an orbit and a look as turning, a pinch as zooming, and a pan or a fly as sliding", () => {
 		// A tenth of a radian round the point looked at, in 100 ms: one radian a second.
 		const orbit = cameraRates(pose(0), pose(0.1), 100);
 		expect(orbit.turn).toBeCloseTo(1, 1);
@@ -39,14 +40,25 @@ describe("the camera's speeds", () => {
 			100,
 		);
 		expect(look.turn).toBeCloseTo(1, 1);
-		// Both moved across by a tenth of the distance.
+		// Both moved across a stud in 100 ms: ten studs a second, no turn.
 		const pan = cameraRates(
 			{ eye: [0, 0, 10], at: [0, 0, 0] },
 			{ eye: [1, 0, 10], at: [1, 0, 0] },
 			100,
 		);
-		expect(pan.turn).toBeCloseTo(1, 1);
+		expect(pan.slide).toBeCloseTo(10, 5);
+		expect(pan.turn).toBeCloseTo(0, 5);
 		expect(pan.zoom).toBeCloseTo(0, 5);
+		// A fly forward at the sticks' 2x (48 studs a second), the point looked
+		// at 20 studs ahead: a slide under the threshold, not a zoom.
+		const fly = cameraRates(
+			{ eye: [0, 0, 20], at: [0, 0, 0] },
+			{ eye: [0, 0, 19.2], at: [0, 0, -0.8] },
+			16.67,
+		);
+		expect(fly.zoom).toBeCloseTo(0, 5);
+		expect(fly.turn).toBeCloseTo(0, 5);
+		expect(fly.slide).toBeLessThan(MOTION_SLIDE_ENTER);
 		// In from 60 to 54 studs in 100 ms: about a share of one a second.
 		const pinch = cameraRates(pose(0, 60), pose(0, 54), 100);
 		expect(pinch.zoom).toBeCloseTo(6 / 57 / 0.1, 3);

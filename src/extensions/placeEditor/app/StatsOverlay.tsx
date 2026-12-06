@@ -3,10 +3,11 @@
  * touch sticks, as Studio's Shift+F2 shows its render stats, and a recorder
  * for a flight. Read four times a second from what the view already keeps
  * (ViewportController.statsSnapshot); nothing is added to a frame. Only its
- * buttons take a touch, so the camera is never blocked.
+ * buttons take a touch, so the camera is never blocked. A row of buttons
+ * under its title switches the view, as Inspect's Views do.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cx } from "../../../app/cx.js";
 import { Icon } from "../../../app/icons.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -16,6 +17,7 @@ import {
 	clockText,
 	type OverlayGroup,
 	overlayGroups,
+	overlayViewButtons,
 	RECORD_MAX_MS,
 	recordingFileName,
 	STATS_TICK_MS,
@@ -43,6 +45,33 @@ function endRecording(
 	recording.current = null;
 	lastRecording = rec;
 	setFinished(rec);
+}
+
+/**
+ * The views, a tap each, over the view itself: the same mode as Inspect's
+ * tiles (controller.setView), so the two always show the same one.
+ */
+export function OverlayViews({ controller }: { controller: ViewportController }) {
+	// The mode alone, so a change elsewhere in the state does not draw these again.
+	const mode = () => controller.getState().render.mode;
+	const chosen = useSyncExternalStore(controller.subscribe, mode, mode);
+	return (
+		<div className="vp-stats-views" role="group" aria-label="View">
+			{overlayViewButtons(chosen).map((b) => (
+				<button
+					key={b.mode}
+					type="button"
+					className={cx("vp-stats-view", b.pressed && "vp-stats-view-on")}
+					aria-pressed={b.pressed}
+					aria-label={b.label}
+					title={b.label}
+					onClick={() => controller.setView(b.mode)}
+				>
+					{b.short}
+				</button>
+			))}
+		</div>
+	);
 }
 
 export function StatsOverlay({ controller }: { controller: ViewportController }) {
@@ -137,6 +166,7 @@ export function StatsOverlay({ controller }: { controller: ViewportController })
 					<Icon name="close" size={12} />
 				</button>
 			</div>
+			<OverlayViews controller={controller} />
 			{groups ? (
 				groups.map((g) => (
 					<div className="vp-stats-group" key={g.title}>

@@ -111,7 +111,7 @@ import {
 	passesOf,
 	type RenderFeatures,
 } from "./renderFeatures.js";
-import { OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
+import { HEAT_WGSL, OVERDRAW_WGSL, VIEWS_WGSL } from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
@@ -766,17 +766,8 @@ struct Out { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 	}
 	return vec4f(c / total, centre.a);
 }
-// The heatmaps' colours, from the share each pixel holds in red: dark green
-// where it is cheap, through green, yellow and red, to white; for the lighting
-// heatmap, near black where no light reaches.
-fn heatColour(h: f32, lights: bool) -> vec3f {
-	if (lights && h < 0.01) { return vec3f(0.03, 0.03, 0.04); }
-	let t = clamp(h, 0.0, 1.0);
-	if (t < 0.3) { return mix(vec3f(0.03, 0.22, 0.06), vec3f(0.1, 0.72, 0.16), t / 0.3); }
-	if (t < 0.55) { return mix(vec3f(0.1, 0.72, 0.16), vec3f(0.95, 0.85, 0.12), (t - 0.3) / 0.25); }
-	if (t < 0.8) { return mix(vec3f(0.95, 0.85, 0.12), vec3f(0.9, 0.14, 0.06), (t - 0.55) / 0.25); }
-	return mix(vec3f(0.9, 0.14, 0.06), vec3f(1.0), (t - 0.8) / 0.2);
-}
+// The heatmaps' colours, from the share each pixel holds in red: see renderViews.ts.
+${HEAT_WGSL}
 ${OVERDRAW_WGSL}
 // Neon's glow in display values, laid over the picture as a screen,
 // c + g (1 - c): blending does it in the place's own pass, with no copy of

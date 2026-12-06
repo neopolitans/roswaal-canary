@@ -293,7 +293,16 @@ export function placeEditorRenderingPage(): DocPage {
 				text:
 					"**Stats overlay**, at the top of Renderer or `Shift` + `F2`, shows the frame, the GPU's " +
 					"stages and what was drawn again in the view's corner as you fly. **Record** logs them " +
-					"four times a second for up to 10 minutes, to download as JSON and CSV.",
+					"four times a second for up to 10 minutes, to download as JSON and CSV. Its row of " +
+					"buttons switches the view: **Final**, **Light** (the Lighting heatmap), **Sky**, " +
+					"**Reflect**, **Glow**, **Haze** and **Shadow**, the same views as Inspect's tiles.",
+			},
+			{
+				t: "p",
+				text:
+					"While a view is up, a key in the view's top right corner names it and its colours, so a " +
+					"screenshot explains itself. The heatmaps run dark purple to yellow, which reads with " +
+					"colour blindness and in greyscale.",
 			},
 			{ t: "h", level: 2, text: "Quality levels" },
 			{
@@ -359,19 +368,19 @@ export function placeEditorRenderingPage(): DocPage {
 					["Wireframe", "Every part's edges, those behind others too"],
 					[
 						"Render heatmap",
-						"What each pixel costs to draw, green to white: its textures, shadows and the " +
+						"What each pixel costs to draw, dark purple to yellow: its textures, shadows and the " +
 							"lights tested for it. See-through parts, beams and particles add theirs to what is behind them",
 					],
-					["Lighting heatmap", "How many lights reach each pixel; black for none"],
+					["Lighting heatmap", "How many lights reach each pixel, 0 to 8 or more; black for none"],
 					[
 						"Overdraw",
-						"How many surfaces are drawn over each pixel, 1 to 32 or more. Red and white find " +
-							"stacked or buried parts",
+						"How many surfaces are drawn over each pixel, 1 to 32 or more. Green and yellow " +
+							"find stacked or buried parts",
 					],
 					[
 						"Triangle density",
-						"Each part's triangles for each square stud of its box, ¼ to 64 or more. Red and " +
-							"white parts are heavy meshes or unions to simplify",
+						"Each part's triangles for each square stud of its box, ¼ to 64 or more. Green and " +
+							"yellow parts are heavy meshes or unions to simplify",
 					],
 					[
 						"Shadow maps",

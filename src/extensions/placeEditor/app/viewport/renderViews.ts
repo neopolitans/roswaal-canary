@@ -1,8 +1,9 @@
 /**
  * The shaders' part of the Rendering panel's Overdraw, Triangle density and
- * Shadow maps views, for both renderers, and WebGPU's tints for Reflections
- * and Atmosphere haze: see view.ts's renderDebug for how the mode reaches
- * them, and renderLegend for what their colours mean.
+ * Shadow maps views and the heatmaps' colours, for both renderers, and
+ * WebGPU's tints for Reflections and Atmosphere haze: see view.ts's
+ * renderDebug for how the mode reaches them, and renderLegend for what their
+ * colours mean.
  */
 
 import { EFFECT_COST } from "./effects.js";
@@ -14,6 +15,8 @@ import {
 	DENSITY_LOW,
 	HAZE_MIX,
 	HAZE_RAMP,
+	HEAT_NONE,
+	HEAT_STOPS,
 	NEAR_EDGE_TINT,
 	OVERDRAW_FULL,
 	REFLECT_MIX,
@@ -40,6 +43,45 @@ export function effectShare(mode: RenderMode): number {
 const f = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const wgslVec = (c: readonly number[]) => `vec3f(${c.map(f).join(", ")})`;
 const glslVec = (c: readonly number[]) => `vec3(${c.map(f).join(", ")})`;
+
+/**
+ * heatColour's steps along HEAT_STOPS, each a mix from one stop to the next:
+ * `step` returns one while t is below its end, and the last is returned as it is.
+ */
+function heatSteps(
+	vec: (c: readonly number[]) => string,
+	step: (end: string, colour: string) => string,
+): string {
+	return HEAT_STOPS.slice(1)
+		.map(([t1, b], k) => {
+			const [t0, a] = HEAT_STOPS[k];
+			const mixed = `mix(${vec(a)}, ${vec(b)}, (t - ${f(t0)}) / ${f(+(t1 - t0).toFixed(6))})`;
+			return k < HEAT_STOPS.length - 2 ? `\t${step(f(t1), mixed)}` : `\treturn ${mixed};`;
+		})
+		.join("\n");
+}
+
+/**
+ * The heatmaps' colours in the composites, from the share each pixel holds in
+ * red: HEAT_STOPS' ramp, as view.ts's heatRamp; for the lighting heatmap,
+ * HEAT_NONE where no light reaches. Overdraw and density take it too.
+ */
+export const HEAT_WGSL = /* wgsl */ `
+fn heatColour(h: f32, lights: bool) -> vec3f {
+	if (lights && h < 0.01) { return ${wgslVec(HEAT_NONE)}; }
+	let t = clamp(h, 0.0, 1.0);
+${heatSteps(wgslVec, (end, colour) => `if (t < ${end}) { return ${colour}; }`)}
+}
+`;
+
+/** WebGl2View's composite: as HEAT_WGSL. */
+export const HEAT_GLSL = `
+vec3 heatColour(float h, bool lights) {
+	if (lights && h < 0.01) return ${glslVec(HEAT_NONE)};
+	float t = clamp(h, 0.0, 1.0);
+${heatSteps(glslVec, (end, colour) => `if (t < ${end}) return ${colour};`)}
+}
+`;
 
 /** WebGpuView's composite: overdraw's and triangle density's colours, after its heatColour. */
 export const OVERDRAW_WGSL = /* wgsl */ `

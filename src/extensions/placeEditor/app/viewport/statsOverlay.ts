@@ -13,6 +13,41 @@
 
 import { shortCount } from "./heaviest.js";
 import { STAGE_SHORT, STAGES, type StageFrame, spread } from "./profile.js";
+import { RENDER_MODES, type RenderMode } from "./view.js";
+
+/**
+ * The views the overlay switches between, with the short name on each
+ * button. The short name is a word of the full one (RENDER_MODES'), which is
+ * the button's accessible name, so a spoken "Shadow" finds it.
+ */
+export const OVERLAY_VIEWS: readonly (readonly [RenderMode, string])[] = [
+	["lit", "Final"],
+	["lights", "Light"],
+	["skyPath", "Sky"],
+	["reflections", "Reflect"],
+	["glowArea", "Glow"],
+	["haze", "Haze"],
+	["sunMaps", "Shadow"],
+];
+
+/** A switcher button: its view, its short and full names, and whether it is the view shown. */
+export interface OverlayViewButton {
+	mode: RenderMode;
+	short: string;
+	label: string;
+	pressed: boolean;
+}
+
+/** The overlay's view buttons for the view chosen: the same mode Inspect's tiles show. */
+export function overlayViewButtons(chosen: RenderMode): OverlayViewButton[] {
+	const names = new Map(RENDER_MODES);
+	return OVERLAY_VIEWS.map(([mode, short]) => ({
+		mode,
+		short,
+		label: names.get(mode) ?? short,
+		pressed: mode === chosen,
+	}));
+}
 
 /** How often the overlay reads the view, and the recorder takes a sample. */
 export const STATS_TICK_MS = 250;

@@ -89,7 +89,13 @@ import {
 	passesOf,
 	type RenderFeatures,
 } from "./renderFeatures.js";
-import { DENSITY_FS_GLSL, DENSITY_GLSL, OVERDRAW_GLSL, VIEWS_GLSL } from "./renderViews.js";
+import {
+	DENSITY_FS_GLSL,
+	DENSITY_GLSL,
+	HEAT_GLSL,
+	OVERDRAW_GLSL,
+	VIEWS_GLSL,
+} from "./renderViews.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
@@ -1698,14 +1704,7 @@ const FS_COMPOSITE = `#version 300 es
 precision highp float;
 in vec2 uv; uniform sampler2D tex; uniform sampler2D frame; uniform sampler2D wide; uniform vec4 p;
 uniform vec4 grade0; uniform vec4 grade1; out vec4 o;
-vec3 heatColour(float h, bool lights) {
-	if (lights && h < 0.01) return vec3(0.03, 0.03, 0.04);
-	float t = clamp(h, 0.0, 1.0);
-	if (t < 0.3) return mix(vec3(0.03, 0.22, 0.06), vec3(0.1, 0.72, 0.16), t / 0.3);
-	if (t < 0.55) return mix(vec3(0.1, 0.72, 0.16), vec3(0.95, 0.85, 0.12), (t - 0.3) / 0.25);
-	if (t < 0.8) return mix(vec3(0.95, 0.85, 0.12), vec3(0.9, 0.14, 0.06), (t - 0.55) / 0.25);
-	return mix(vec3(0.9, 0.14, 0.06), vec3(1.0), (t - 0.8) / 0.2);
-}
+${HEAT_GLSL}
 ${OVERDRAW_GLSL}
 void main() {
 	// Glow source (p.w 5): the glow alone, over black, as WebGpuView's fsComposite.

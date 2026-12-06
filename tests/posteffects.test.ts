@@ -4,6 +4,8 @@
  * Studio's captures.
  */
 
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import {
@@ -28,6 +30,10 @@ import {
 	gradeBlock,
 	postActive,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	postDofTestsWgsl,
+	postShaderTexts,
+} from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import { readPostEffects } from "../src/extensions/placeEditor/core/lighting.js";
 
 function inst(
@@ -257,5 +263,45 @@ describe("Bloom, which is Neon's glow", () => {
 		expect(at(0).gain).toBeCloseTo(GLOW_GAIN * 1.5, 5);
 		// Nothing glows at 10 in Studio: past the brightest Neon's light, about 5.6.
 		expect(at(10).gate[0]).toBeGreaterThan(5.6);
+	});
+});
+
+describe("the post effects' shaders with every test switch off", () => {
+	/**
+	 * canary.281 changed the composite's shader and the depth of field's for
+	 * every frame to add paths only some took, and no test said so. With the
+	 * depth of field's test switches off (dofDepthTest, dofSlightTest,
+	 * dofOverTest), the view compiles POST and dofWgsl as canary.284 did, to
+	 * the character: their lengths and SHA-256, taken from canary.284. What
+	 * the switches draw with is in modules of their own, made at first use.
+	 * A change meant for these shaders updates these.
+	 */
+	it("are canary.284's, to the character, the test switches' in modules of their own", () => {
+		const { post, dof, dofMulti } = postShaderTexts();
+		const hash = (text: string) => [text.length, createHash("sha256").update(text).digest("hex")];
+		expect(hash(post)).toEqual([
+			10139,
+			"5911d4d1b6c1809d543e61b22b6226f97383becd36dc3a2c0d57f35cb1534d6b",
+		]);
+		expect(hash(dof)).toEqual([
+			6342,
+			"ea7ec633221dbf8ac7855b75ea15f7589657f9640e7d55319e17afd754c16872",
+		]);
+		expect(hash(dofMulti)).toEqual([
+			6355,
+			"11e629d9758a75a2eb53f5493ff0bd74aff9cdacfc96b1b7e0865e74ade9a3f4",
+		]);
+		// Nothing of the test switches' in either.
+		for (const name of ["fsDofOver", "dofLaid", "dofMine", "fsDofQuarter"]) {
+			expect(post).not.toContain(name);
+			expect(dof).not.toContain(name);
+		}
+		// Theirs: POST with the composite's depth of field replaced, and three functions added.
+		const tests = postDofTestsWgsl();
+		expect(tests).not.toBe(post);
+		for (const name of ["@fragment fn fsDofOver", "fn dofLaid", "fn dofMine"])
+			expect(tests).toContain(name);
+		expect(tests).toContain("@fragment fn fsComposite");
+		expect(tests.length).toBeGreaterThan(post.length);
 	});
 });

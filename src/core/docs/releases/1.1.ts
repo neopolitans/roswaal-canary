@@ -9,11 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.289",
+		date: "2026-12-07",
+		headline: "Six test switches are retired, and the place's shader is smaller.",
+		changed: [
+			"Soft sun shadows in one lookup, Skip sun shadow lookups, Skip sky light lookups, Glow laid after the frame and Glow path marker are removed from the Rendering panel's Tests, each as it was off. WebGPU.",
+			"Far sky light in one lookup is no longer a switch: it is always on, as it was at every level. WebGPU.",
+			"The place's shader is about 4.5 KB smaller, and every frame is drawn as in canary.288. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.288",
 		date: "2026-12-07",
 		headline: "The blur kept in the picture is taken out.",
 		changed: [
-			"The Depth of field test switch \"blur kept in the picture\" is removed, and the place is drawn as in canary.285. WebGPU.",
+			'The Depth of field test switch "blur kept in the picture" is removed, and the place is drawn as in canary.285. WebGPU.',
 		],
 		affects: ["editor"],
 	},
@@ -77,14 +88,18 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-canary.281",
 		date: "2026-12-07",
 		headline: "Depth of field costs less.",
-		changed: ["Depth of field costs less, most of all while the camera moves and where its blur is slight. WebGPU."],
+		changed: [
+			"Depth of field costs less, most of all while the camera moves and where its blur is slight. WebGPU.",
+		],
 		affects: ["editor"],
 	},
 	{
 		version: "1.1.0-canary.280",
 		date: "2026-12-07",
 		headline: "Every view's colours read with colour blindness.",
-		changed: ["Sky light path, Shadow maps, Reflections and Atmosphere haze use colours that read with colour blindness."],
+		changed: [
+			"Sky light path, Shadow maps, Reflections and Atmosphere haze use colours that read with colour blindness.",
+		],
 		affects: ["editor"],
 	},
 	{
@@ -95,7 +110,9 @@ export const RELEASES_1_1: Release[] = [
 			"The stats overlay has a button for each view: Final, Lights, Sky light path, Reflections, Glow area, Haze and Shadow maps.",
 			"While a view is shown, a key in the corner names it and labels its colours.",
 		],
-		changed: ["The heatmaps, Overdraw and Density run from dark purple to yellow, readable with colour blindness."],
+		changed: [
+			"The heatmaps, Overdraw and Density run from dark purple to yellow, readable with colour blindness.",
+		],
 		affects: ["editor"],
 	},
 	{
@@ -142,20 +159,25 @@ export const RELEASES_1_1: Release[] = [
 		date: "2026-12-07",
 		headline: "Sky light reach is 512 studs by default everywhere, with a 192-stud choice.",
 		added: ["Sky light reach has a 192-stud choice."],
-		changed: ["Sky light reach's Automatic is 512 studs on every screen, as far as Studio's, and Unlimited from quality Level 24."],
+		changed: [
+			"Sky light reach's Automatic is 512 studs on every screen, as far as Studio's, and Unlimited from quality Level 24.",
+		],
 		affects: ["editor"],
 	},
 	{
 		version: "1.1.0-canary.273",
 		date: "2026-12-07",
 		headline: "Lower resolution while moving sharpens again sooner.",
-		changed: ["With Lower resolution while moving on, the view is sharp again about 0.05 s after the camera slows, instead of 0.2 s."],
+		changed: [
+			"With Lower resolution while moving on, the view is sharp again about 0.05 s after the camera slows, instead of 0.2 s.",
+		],
 		affects: ["editor"],
 	},
 	{
 		version: "1.1.0-canary.272",
 		date: "2026-12-07",
-		headline: "Smoother camera drags and pinches, steadier frames while moving, and assets that ease in.",
+		headline:
+			"Smoother camera drags and pinches, steadier frames while moving, and assets that ease in.",
 		added: [
 			"Lower resolution while moving, in Settings and the Rendering panel: fewer pixels during fast turns and zooms, sharp again when you slow down. Off by default. WebGPU.",
 		],
@@ -178,7 +200,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.270",
 		date: "2026-12-07",
-		headline: "Smoother flying past the sky's near maps, and profiles always measure the finished picture.",
+		headline:
+			"Smoother flying past the sky's near maps, and profiles always measure the finished picture.",
 		changed: [
 			"The sky's near maps are refilled over more, lighter frames, working only on the part that is read, so flying causes fewer slow frames. WebGPU.",
 		],
@@ -218,7 +241,9 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-canary.266",
 		date: "2026-12-06",
 		headline: "The test switches have a group of their own, at the top.",
-		changed: ["The Rendering panel's test switches are together in a Tests group at the top of Switches."],
+		changed: [
+			"The Rendering panel's test switches are together in a Tests group at the top of Switches.",
+		],
 		affects: ["editor"],
 	},
 	{
@@ -300,12 +325,15 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.257",
 		date: "2026-12-06",
-		headline: "Tablets build their glow, reflection and lighting-cell shaders for the switches in use.",
+		headline:
+			"Tablets build their glow, reflection and lighting-cell shaders for the switches in use.",
 		changed: [
 			"With Build every shader off, the glow, reflection and lighting-cell shaders are built for the Rendering switches in use, after the first frame, instead of for every switch at start. WebGPU.",
 			"The start log says Redrawn for each redraw, and Pipelines ready once, when every shader the view draws with is built.",
 		],
-		fixed: ["In the DataModel view, Workspace's Camera and Terrain come first, as in Studio's Explorer."],
+		fixed: [
+			"In the DataModel view, Workspace's Camera and Terrain come first, as in Studio's Explorer.",
+		],
 		affects: ["editor"],
 	},
 	{
@@ -440,7 +468,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.244",
 		date: "2026-12-04",
-		headline: "Collection Callback nodes are headed by their callback, and the shader build no longer freezes tablets.",
+		headline:
+			"Collection Callback nodes are headed by their callback, and the shader build no longer freezes tablets.",
 		changed: [
 			"A Collection Callback node's header is its callback, such as On Added or On Touched, with Collection Callback beneath.",
 		],
@@ -475,9 +504,7 @@ export const RELEASES_1_1: Release[] = [
 			"A Glow source view in the Rendering panel: the glow alone over black.",
 			"Glow laid after the frame (test), in the Rendering panel and off at every level: moving frames lay the glow as still ones do. For finding a flicker. WebGPU.",
 		],
-		fixed: [
-			"With Decals and Textures off, a Texture over Neon no longer dims its glow.",
-		],
+		fixed: ["With Decals and Textures off, a Texture over Neon no longer dims its glow."],
 		affects: ["editor"],
 	},
 	{
@@ -514,7 +541,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.237",
 		date: "2026-12-04",
-		headline: "Textures, beams and particles stop at the render distance, and the old datatype spellings are deprecated.",
+		headline:
+			"Textures, beams and particles stop at the render distance, and the old datatype spellings are deprecated.",
 		added: [
 			"The old lowercase datatype spellings, such as magnitude, unit, p, lookVector and inverse, struck through like other deprecated members.",
 			"Far sky light in one lookup (test), in the Rendering panel's Ambient lighting group and off at every level: past the lighting cells, the sky's shadow is looked up once. For an A/B. WebGPU.",
@@ -527,7 +555,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.236",
 		date: "2026-12-04",
-		headline: "Type new, create or make to build an instance, datatype or enum, and deprecated members are tagged.",
+		headline:
+			"Type new, create or make to build an instance, datatype or enum, and deprecated members are tagged.",
 		added: [
 			"Search for new, create or make and a class, datatype or enum: new Part gives New Instance set to Part, make CFrame lists every CFrame constructor, new Material gives an Enum Item set to Enum.Material.",
 			"A Construct node for the Roblox constructors no other node writes, with optional parameters as optional inputs.",
@@ -545,7 +574,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.235",
 		date: "2026-12-04",
-		headline: "Remove scripts with no file from the place, Moonwave imports as Doc comments, and Collection callbacks in the node picker.",
+		headline:
+			"Remove scripts with no file from the place, Moonwave imports as Doc comments, and Collection callbacks in the node picker.",
 		added: [
 			"Export's Remove from the place… lists the scripts left in the place whose files were removed or renamed, and takes out the ones left ticked. Undo puts them back.",
 			"Importing Luau turns a Moonwave comment on a function or type into a Doc comment when it writes back the same.",
@@ -588,9 +618,7 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-canary.231",
 		date: "2026-12-03",
 		headline: "Small Neon glows steadily while the camera moves.",
-		fixed: [
-			"Small Neon parts' glow no longer flickers while the camera moves. WebGPU.",
-		],
+		fixed: ["Small Neon parts' glow no longer flickers while the camera moves. WebGPU."],
 		affects: ["editor"],
 	},
 	{

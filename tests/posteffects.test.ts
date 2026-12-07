@@ -272,16 +272,17 @@ describe("the post effects' shaders with every test switch off", () => {
 	 * every frame to add paths only some took, and no test said so. With the
 	 * depth of field's test switches off (dofDepthTest, dofSlightTest,
 	 * dofOverTest), the view compiles POST and dofWgsl as canary.284 did, to
-	 * the character: their lengths and SHA-256, taken from canary.284. What
-	 * the switches draw with is in modules of their own, made at first use.
-	 * A change meant for these shaders updates these.
+	 * the character: their lengths and SHA-256, taken from canary.284; POST's
+	 * from canary.289, which took the glow path marker out. What the switches
+	 * draw with is in modules of their own, made at first use. A change meant
+	 * for these shaders updates these.
 	 */
 	it("are canary.284's, to the character, the test switches' in modules of their own", () => {
 		const { post, dof, dofMulti } = postShaderTexts();
 		const hash = (text: string) => [text.length, createHash("sha256").update(text).digest("hex")];
 		expect(hash(post)).toEqual([
-			10139,
-			"5911d4d1b6c1809d543e61b22b6226f97383becd36dc3a2c0d57f35cb1534d6b",
+			9555,
+			"01e043f5e4affe360136c6877053cb7f79ff48217dca39edc53e8b3cffd82922",
 		]);
 		expect(hash(dof)).toEqual([
 			6342,

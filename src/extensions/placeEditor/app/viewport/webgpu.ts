@@ -261,8 +261,6 @@ import {
 	SOFT_MAP,
 	SOFT_REACH,
 	type StudBox,
-	SUMMARY_BAND,
-	SUMMARY_STEPS,
 	SUN_CASCADES,
 	SUN_GAIN,
 	sceneBox,
@@ -276,8 +274,6 @@ import {
 	skyReachMoved,
 	splitByMesh,
 	sunMapInfo,
-	sunSummaryBand,
-	sunSummaryPlan,
 	TIMER_SAMPLE,
 	type TimerMode,
 	type ViewQuality,
@@ -807,9 +803,6 @@ fn glowAt(uv: vec2f) -> vec3f {
 // post pass, leaves its two reads out there.
 fn glowHere(clip: vec2f) -> bool { return all(clip >= grade[2].xy) && all(clip < grade[2].zw); }
 // The moving frame's glow, blended over the place in its own pass: see glowAdd.
-// Glow path marker (a test switch, p.x): a square in the corner, green where the
-// moving frame's add ran with the glow's gain on, red where it ran with none.
-fn glowMarked(clip: vec2f) -> bool { return p.x > 0.5 && clip.x < 48.0 && clip.y < 48.0; }
 // The Glow area view (p.y): the glow's rectangle outlined just inside its
 // edge, so the moving frame's add, scissored to the rectangle, draws it as
 // the composite does. A frame that lays no glow has no rectangle (grade[2]
@@ -824,7 +817,6 @@ const GLOW_EDGE = vec3f(${GLOW_AREA_EDGE.map((v) => v.toFixed(1)).join(", ")});
 @fragment fn fsGlowAdd(i: Out) -> @location(0) vec4f {
 	// Sampled first: a branch on the pixel before a sample is not allowed.
 	let g = glowOver(glowAt(i.uv), i.clip.xy);
-	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), p.z > 0.0), 0.0); }
 	// Blended as a screen, c + g (1 - c): the edge's full channels come out full.
 	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 0.0); }
 	return vec4f(g, 0.0);
@@ -855,8 +847,6 @@ const GLOW_EDGE = vec3f(${GLOW_AREA_EDGE.map((v) => v.toFixed(1)).join(", ")});
 		c = mix(f, pow(max(b.rgb, vec3f(0.0)), vec3f(1.0 / 2.2)), clamp(max(mine, b.a), 0.0, 1.0));
 	}
 	if (glowHere(i.clip.xy)) { c = c + glowOver(glowAt(i.uv), i.clip.xy) * (1.0 - c); }
-	// Glow path marker: blue where the glow was laid after the frame with its gain on, magenta with none.
-	if (glowMarked(i.clip.xy)) { return vec4f(select(vec3f(1.0, 0.0, 1.0), vec3f(0.0, 0.3, 1.0), p.z > 0.0), 1.0); }
 	if (glowEdge(i.clip.xy)) { return vec4f(GLOW_EDGE, 1.0); }
 	// ColorCorrection on the display values, as fitted to Studio's captures:
 	// brightness adds, contrast scales round mid-grey, saturation away from
@@ -1050,136 +1040,6 @@ const LIT_SOFT_LEAK = 1 << 25;
  */
 const LIT_SUN_SIMPLE = 1 << 24;
 
-/**
- * Far sky light in one lookup (a test switch): past the lighting cells, the
- * sky's maps read straight up only, a tap a set, not in four to eight
- * directions. Out by the outer cannons nearly every pixel is past the cells,
- * and Ambient lighting cost 11 to 15 ms of an A12X's GPU there against a
- * few inside (4 Dec 2026's profiles). In the lit pipelines built for it
- * alone, so the cells' own filling (every switch's pipeline) keeps its taps.
- */
-const LIT_FAR_SKY_ONE = 1 << 23;
-
-/**
- * Soft sun shadows in one lookup (a test switch, from Level 10 up), in the
- * pipelines built for it alone: from the maps' summaries (SUMMARY), one
- * lookup a pixel. Always with Simpler sun shadows' bit, for a cascade
- * without a summary and past the cascades. FEATURES' top bit: set, the bits
- * are a negative number in JavaScript, and a pipeline is given them `>>> 0`.
- */
-const LIT_SUN_SUMMARY = 2 ** 31;
-
-/**
- * A sun map's summary (Soft sun shadows in one lookup, a test switch): the
- * map's depths summed up over windows two blocks of its texels across, a
- * block apart, each window's mean depth, how far its depths spread about it
- * and the farthest of them, packed into one 32-bit depth in a spare layer
- * of the sun's maps. A pixel reads the four windows round it in one lookup
- * (sunSummarySees) and finds how much of each sees the sun from where it
- * is: all of a window it is nearer the sun than the mean of, none of one
- * whose farthest depth it is past, and between them what two depths spread
- * that far would leave (the one-tailed Chebyshev bound variance shadow maps
- * use, exact for a window that holds a caster's edge and the surface under
- * it). The four are blended as bilinear filtering would, so an edge comes
- * out smooth and as wide whatever casts it, as Studio's edges measured (see
- * SUN_EDGE), where one lookup of the map itself is a texel wide.
- *
- * Made in two passes whenever its map is drawn: each block's own (fsBlocks),
- * a fragment a block, into a scratch map; then each window from the four
- * blocks it holds (fsWindows). The soft cascade's summary is its blocks'
- * own, of two texels each: its map's texels are already its blur, and
- * windows over them would spread a slab's shadow thinner than the four
- * lookups it stands in for. The mean in 13 bits of the band of depths the
- * summary keeps (sunSummaryBand), the farthest in 9, rounded up, and the
- * spread in 7, as a power of two from 2^-13 of the band to half of it. The
- * 29 bits are the depth's own bits less 2^23, so no depth written is too
- * small a number for a GPU to keep.
- */
-const SUMMARY = {
-	mean: SUMMARY_STEPS.mean,
-	far: SUMMARY_STEPS.far,
-	/** The spread's code to its power of two: code × a + b. */
-	a: 12 / 126,
-	b: -13 - 12 / 126,
-	/** How much nearer the sun than a window's mean still counts as on it: a step and a half of the mean's. */
-	bias: 1.5 / SUMMARY_STEPS.mean,
-};
-/** The floats after the cascades' block that the shaders read for the trial: CascU's sumAt, sumZ and sumHow. */
-const SUMMARY_FLOATS = 36;
-/** The steepest a surface leans through a sun map, in studs from the sun a stud across, before it is held: see sunSmoothSees. */
-const SUN_LEAN = 8;
-
-/**
- * A sun map summed up into its summary (see SUMMARY). fsBlocks: a fragment a
- * block, the block's texels read four a lookup; u.at the first texel it
- * writes, a block's side in texels and the map's side, u.z where the band
- * of depths begins and a unit of the map's depth in bands. fsWindows: a
- * fragment a window, the four blocks it holds read in one lookup of the
- * scratch map; u.at the summary's first texel in its layer and u.at.w the
- * blocks across.
- */
-const SUMMARY_WGSL = /* wgsl */ `
-struct SumU { at: vec4f, z: vec4f };
-@group(0) @binding(0) var map: texture_depth_2d;
-@group(0) @binding(1) var point: sampler;
-@group(0) @binding(2) var<uniform> u: SumU;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-	let xy = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
-	return vec4f(xy, 0.0, 1.0);
-}
-// The spread's seven bits: none under the least kept, a block of one flat surface.
-fn spreadCode(spread: f32) -> u32 {
-	if (spread <= ${2 ** (SUMMARY.a * 0.5 + SUMMARY.b)}) { return 0u; }
-	return u32(clamp(round((log2(spread) - (${SUMMARY.b})) / ${SUMMARY.a}), 1.0, 127.0));
-}
-@fragment fn fsWindows(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
-	// The corner four blocks share, held inside the blocks there are.
-	let corner = clamp(floor(pos.xy) - u.at.xy, vec2f(1.0), vec2f(u.at.w - 1.0));
-	let bits = bitcast<vec4u>(textureGather(map, point, corner / f32(textureDimensions(map).x))) - vec4u(8388608u);
-	let means = vec4f(bits >> vec4u(16u)) * ${1 / SUMMARY.mean};
-	let far = (bits >> vec4u(7u)) & vec4u(511u);
-	let code = vec4f(bits & vec4u(127u));
-	let spreads = select(vec4f(0.0), exp2(code * ${SUMMARY.a} + (${SUMMARY.b})), code > vec4f(0.5));
-	// The window's own: its blocks' spreads, and how far their means are apart.
-	let mean = dot(means, vec4f(0.25));
-	let e = means - mean;
-	let spread = sqrt(dot(spreads * spreads + e * e, vec4f(0.25)));
-	let m = u32(clamp(round(mean * ${SUMMARY.mean}.0), 0.0, ${SUMMARY.mean}.0));
-	let f = max(max(far.x, far.y), max(far.z, far.w));
-	return bitcast<f32>(((m << 16u) | (f << 7u) | spreadCode(spread)) + 8388608u);
-}
-@fragment fn fsBlocks(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {
-	let n = i32(u.at.z);
-	let first = (vec2i(pos.xy) - vec2i(u.at.xy)) * n;
-	let side = f32(textureDimensions(map).x);
-	let last = vec2f(u.at.w - 1.0);
-	// Each depth less the block's first before it is squared: a spread far
-	// smaller than the depths themselves is lost in their squares otherwise.
-	var zero = -1.0;
-	var sum = 0.0;
-	var squares = 0.0;
-	var farthest = 0.0;
-	for (var y = 0; y < n; y += 2) {
-		for (var x = 0; x < n; x += 2) {
-			// The middle of four texels, held inside the map.
-			let c = min(vec2f(first + vec2i(x, y)) + 1.0, last);
-			let d = clamp((textureGather(map, point, c / side) - u.z.x) * u.z.y, vec4f(0.0), vec4f(1.0));
-			if (zero < 0.0) { zero = d.x; }
-			let e = d - zero;
-			sum = sum + e.x + e.y + e.z + e.w;
-			squares = squares + dot(e, e);
-			farthest = max(farthest, max(max(d.x, d.y), max(d.z, d.w)));
-		}
-	}
-	let count = f32(n * n);
-	let mean = sum / count;
-	let spread = sqrt(max(squares / count - mean * mean, 0.0));
-	let m = u32(clamp(round((zero + mean) * ${SUMMARY.mean}.0), 0.0, ${SUMMARY.mean}.0));
-	let f = u32(clamp(ceil(farthest * ${SUMMARY.far}.0), 0.0, ${SUMMARY.far}.0));
-	return bitcast<f32>(((m << 16u) | (f << 7u) | spreadCode(spread)) + 8388608u);
-}
-`;
-
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;
 
@@ -1225,7 +1085,7 @@ const passKey = (kind: PassKind, bits: number) =>
  * frame's. The cells' fill: fixed, its sixteen-map sky loop lost the switch
  * tests that kept it rolled, and the A15 built it in 5.4 s against 1.1 s for
  * every switch (traced start, canary.257); and a fill must never take the
- * one-lookup far sky (farSkyOne), which a set with LIT_FAR_SKY_ONE would give it.
+ * one-lookup far sky, which every set's own pipelines take (skyVisibilityMapsAt).
  */
 const everySwitch = (kind: PassKind) => kind === "coarse";
 /** The glow source's pipelines a frame draws with: see WebGpuView.glowPipesFor. */
@@ -2122,8 +1982,6 @@ fn skyPathTint(c: vec3f) -> vec3f {
 // How much of the sky reaches p: the maps', and at least what the lighting
 // cells round it see, blended between their middles, as Studio's lighting is.
 fn skyVisibility(p: vec3f, n: vec3f) -> f32 {
-	// Skip sky light lookups (a test switch, soft2.w): the whole sky seen, the code the same.
-	if (cascU.soft2.w > 0.5) { return 1.0; }
 	// Sky light reach (nearSet.z, studs; 0 unlimited): past it open sky, no
 	// lookup. On an A12X at Level 21 outdoors the lookups were 11 to 16 ms of
 	// a 25 ms place pass (Dec 2026), and Studio's screen captures of
@@ -2343,7 +2201,8 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 	var near = 0.0;
 	var seen = 0.0;
 	// Far sky light in one lookup: each set's straight-up map alone, a tap.
-	let one = farSkyOne();
+	// Never in the pipelines for every switch, which fill the lighting cells.
+	let one = FEATURES != 0xffffffffu;
 	for (var j = 0; j < 16; j++) {
 		let isNear = j < 8;
 		if ((isNear && !nearOn) || (!isNear && !farOn)) { continue; }
@@ -2377,19 +2236,12 @@ fn skyVisibilityMapsAt(p: vec3f, n: vec3f, cheap: bool) -> f32 {
 // The sun's shadow near the camera, sharp close by: see cascadeBlock.
 // soft: the soft cascade's reach, texel, blur (studs) and its map's share of the layer: see SOFT_AT.
 // soft2: the soft map's depth range in studs, whether its back faces' map is beside it (SOFT_LEAK),
-// 1 for Simpler sun shadows' one lookup in a sharp cascade, and 1 to skip sky light lookups (a test switch).
+// and 1 for Simpler sun shadows' one lookup in a sharp cascade.
 // fade: where the sun's shadows start to fade out, in studs from the camera, and where they are gone
 // (0, they go on): see FADE_AT.
-// sumAt, sumZ, sumHow: Soft sun shadows on trial (LIT_SUN_SUMMARY), a cascade each and the soft one last.
-// sumAt the summary's first texel in its layer, its blocks across (0: none, the map itself read) and the
-// map's radius in studs; sumZ where its band of depths begins, a unit of the map's depth in bands, a
-// block's side as a share of the band's length, and the edge's gain; sumHow the summaries' layer, half
-// the maps' side (a summary's most) and a texel of them as a share of their side.
-struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f, fade: vec4f, sumAt: array<vec4f, 4>, sumZ: array<vec4f, 4>, sumHow: vec4f };
+struct CascU { views: array<mat4x4f, 3>, far: vec4f, texel: vec4f, softView: mat4x4f, soft: vec4f, soft2: vec4f, fade: vec4f };
 @group(0) @binding(12) var sunMaps: texture_depth_2d_array;
 @group(0) @binding(13) var<uniform> cascU: CascU;
-// The summaries' texels as they are, four a lookup: see sunSummarySees.
-@group(0) @binding(27) var sunPoint: sampler;
 // The first four round the edge, one each way, so they can stand for all eight (see cascadeSees).
 var<private> POISSON: array<vec2f, 8> = array<vec2f, 8>(
 	vec2f(-0.840, -0.074), vec2f(0.962, -0.195), vec2f(-0.203, 0.621), vec2f(0.185, -0.893),
@@ -2403,16 +2255,6 @@ fn softCascade() -> bool {
 // switch, whose FEATURES has every bit.
 fn sunSimple() -> bool {
 	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SIMPLE}u) != 0u;
-}
-// Far sky light in one lookup (LIT_FAR_SKY_ONE): as sunSimple, never in the
-// pipelines for every switch, which fill the lighting cells.
-fn farSkyOne() -> bool {
-	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_FAR_SKY_ONE}u) != 0u;
-}
-// Soft sun shadows on trial, from the maps' summaries (LIT_SUN_SUMMARY):
-// never in the pipelines for every switch.
-fn sunSummary() -> bool {
-	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_SUN_SUMMARY}u) != 0u;
 }
 // The soft cascade lets the sun through a thin part (SOFT_LEAK): its
 // thickness the back faces' depth less the front's, beside them. uv: in its layer.
@@ -2430,65 +2272,10 @@ fn softThrough(seen: f32, uv: vec2f) -> f32 {
 	}
 	return seen;
 }
-// A sun map's summary read (see SUMMARY): the four windows round uv in one
-// lookup, each the share of it that sees the sun from a surface \`depth\`
-// deep in the map there and leaning \`lean\` through it, blended as bilinear
-// filtering would. The surface is carried to each window's middle along its
-// own lean, so a floor the sun strikes at a slant is not in its own shadow.
-// own: half, where the summary is its blocks' own (the soft cascade's).
-fn sunSummarySees(uv: vec2f, depth: f32, lean: vec2f, at: vec4f, z: vec4f, own: f32) -> f32 {
-	let s = (depth - z.x) * z.y;
-	let g = lean * z.z;
-	// A window's middle is a corner of the blocks: window j's, j blocks in. A block's own is half a block on.
-	let q = uv * at.z - own;
-	let most = min(ceil(at.z) + 1.0 - 2.0 * own, cascU.sumHow.y);
-	let base = clamp(floor(q), vec2f(0.0), vec2f(most - 2.0));
-	let f = clamp(q - base, vec2f(0.0), vec2f(1.0));
-	// The corner the four share: which four is then not left to rounding.
-	let got = textureGather(sunMaps, sunPoint, (at.xy + base + 1.0) * cascU.sumHow.z, i32(cascU.sumHow.x));
-	let bits = bitcast<vec4u>(got) - vec4u(8388608u);
-	let mean = vec4f(bits >> vec4u(16u)) * ${1 / SUMMARY.mean};
-	let farthest = vec4f((bits >> vec4u(7u)) & vec4u(511u)) * ${1 / SUMMARY.far};
-	let code = vec4f(bits & vec4u(127u));
-	let spread = select(vec4f(0.0), exp2(code * ${SUMMARY.a} + (${SUMMARY.b})), code > vec4f(0.5));
-	// The lookup's four, in its order: below left, below right, above right, above left.
-	let t = s + g.x * (vec4f(0.0, 1.0, 1.0, 0.0) - f.x) + g.y * (vec4f(1.0, 1.0, 0.0, 0.0) - f.y);
-	let steep = abs(g.x) + abs(g.y);
-	let d = t - mean - (${SUMMARY.bias} + 0.1 * steep);
-	let v = spread * spread;
-	var vis = v / max(v + d * d, vec4f(1e-12));
-	// Past everything the window holds, by more than the surface's own lean across it: none of it.
-	vis = select(vis, vec4f(0.0), t - farthest > vec4f(${SUMMARY.bias} + 0.5 * steep));
-	vis = select(vis, vec4f(1.0), d <= vec4f(0.0));
-	let e = 1.0 - f;
-	let w = vec4f(e.x, f.x, f.x, e.x) * vec4f(f.y, f.y, e.y, e.y);
-	return clamp((dot(vis, w) - 0.5) * z.w + 0.5, 0.0, 1.0);
-}
-// A cascade's share of the sun on trial, from its summary. The surface where
-// it is, not pushed out along its normal: its own lean through the map (the
-// studs it goes from the sun a stud across the map, and a stud down it)
-// keeps it out of its own shadow.
-fn sunSmoothSees(k: i32, p: vec3f, n: vec3f, soft: bool) -> f32 {
-	var m = cascU.softView;
-	if (!soft) { m = cascU.views[k]; }
-	let c = m * vec4f(p, 1.0);
-	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-	let at = cascU.sumAt[k];
-	let z = cascU.sumZ[k];
-	// The normal through the map's own matrix: across it and up it, a radius to the unit.
-	let turned = m * vec4f(n, 0.0);
-	let facing = max(dot(n, u.sun.xyz), 0.05);
-	let lean = clamp(vec2f(turned.x, -turned.y) * (at.w / facing), vec2f(-${SUN_LEAN}.0), vec2f(${SUN_LEAN}.0));
-	var seen = sunSummarySees(uv, c.z, lean, at, z, select(0.0, 0.5, soft));
-	if (soft) { seen = softThrough(seen, uv * cascU.soft.w); }
-	return seen;
-}
 fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	// k 3: the soft cascade, its map a corner of the fourth layer (SOFT_AT);
 	// in the pipelines built for a level with one (LIT_SOFT_CASCADE).
 	let soft = softCascade() && k == 3;
-	// On trial: from the cascade's summary where it has one.
-	if (sunSummary() && cascU.sumAt[k].z > 0.5) { return sunSmoothSees(k, p, n, soft); }
 	let texel = select(cascU.texel[min(k, 2)], cascU.soft.y, soft);
 	// Pushed out along the normal by a texel or so, less where the sun is
 	// square on, so a shadow cast from a few studs away is not lost.
@@ -2504,8 +2291,7 @@ fn cascadeSees(k: i32, p: vec3f, n: vec3f) -> f32 {
 	// ShadowSoftness's width. Each lookup took about 1 ms of an A12X's GPU at
 	// Native (3 Dec 2026), and the one is closer to Studio's edges by the
 	// developer's eye. Not the soft cascade's: its blur is Studio's far softness.
-	// The same one lookup, in the summaries' pipelines, for a cascade without a summary.
-	if ((cascU.soft2.z > 0.5 && !soft) || sunSummary()) { return textureSampleCompareLevel(sunMaps, skyCompare, uv, k, c.z - 0.00005); }
+	if (cascU.soft2.z > 0.5 && !soft) { return textureSampleCompareLevel(sunMaps, skyCompare, uv, k, c.z - 0.00005); }
 	// ShadowSoftness's width (the soft cascade's own blur), and never under a
 	// texel and a half, so the map's texels blur into a straight edge rather than steps.
 	let r = max(select(cascU.far.w, cascU.soft.z, soft) / texel, 1.5) / f32(textureDimensions(sunMaps).x);
@@ -4142,8 +3928,7 @@ export class WebGpuView implements ViewRenderer {
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
-		if (hasSoftCascade(quality) !== this.softLayer || this.sunSummary() !== this.sumLayer)
-			this.remakeSunMaps();
+		if (hasSoftCascade(quality) !== this.softLayer) this.remakeSunMaps();
 		if (this.device && (this.glowHalf() !== was || (quality.glowCoarse === true) !== coarse))
 			this.makeGlowSource();
 	}
@@ -4250,23 +4035,17 @@ export class WebGpuView implements ViewRenderer {
 			this.gridStale = true;
 		}
 		// Sun through thin parts: the soft map's back faces drawn, or no longer, from the next frame.
-		// The sun's test switches too: the cascades' block written again, the test's or not.
+		// Simpler sun shadows too: the cascades' block written again.
 		if (
 			passesOf(render.features).sunThroughThin !== passesOf(this.render.features).sunThroughThin ||
-			featureOn(render.features, "sunLookupTest") !==
-				featureOn(this.render.features, "sunLookupTest") ||
 			featureOn(render.features, "simpleSunShadows") !==
-				featureOn(this.render.features, "simpleSunShadows") ||
-			featureOn(render.features, "skyLookupTest") !==
-				featureOn(this.render.features, "skyLookupTest")
+				featureOn(this.render.features, "simpleSunShadows")
 		) {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
 		}
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
-		// Soft sun shadows in one lookup: the summaries' layer of the sun's maps, come or gone.
-		if (this.sunSummary() !== this.sumLayer) this.remakeSunMaps();
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -4797,9 +4576,6 @@ export class WebGpuView implements ViewRenderer {
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
-		// On trial: the summaries' one lookup, with Simpler sun shadows' bit.
-		if (this.sunSummary(features)) bits |= LIT_SUN_SUMMARY | LIT_SUN_SIMPLE;
-		if (passesOf(features).farSkyOne) bits |= LIT_FAR_SKY_ONE;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -4837,7 +4613,7 @@ export class WebGpuView implements ViewRenderer {
 					const fragment = desc.fragment!;
 					const built = {
 						...desc,
-						// As a u32: FEATURES' top bit (LIT_SUN_SUMMARY) makes the bits negative here.
+						// As a u32: a bit at 2^31 would make the bits negative here.
 						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits >>> 0 } },
 					};
 					return this.traceShaders
@@ -5338,9 +5114,6 @@ export class WebGpuView implements ViewRenderer {
 					visibility: STAGE.FRAGMENT,
 					texture: { sampleType: "depth", viewDimension: "2d-array" },
 				},
-				// A sampler, not a texture: the group's fourteen textures and the
-				// two a lighting cells' step adds are all a stage may have.
-				{ binding: 27, visibility: STAGE.FRAGMENT, sampler: { type: "non-filtering" } },
 			],
 		});
 		this.layout = layout;
@@ -8345,14 +8118,7 @@ fn at(c: vec2i) -> u32 {
 		// none composited: Glow or Bloom alone cost the A12X 40 Hz in a corridor
 		// that held 60 without (3 Dec 2026). At rest the frame is kept, so the
 		// place is held (heldPlace), the composite laying the glow alike.
-		const moveBase =
-			// Glow laid after the frame (a test switch): the composite's way while moving too.
-			!featureOn(this.render.features, "slowGlowTest") &&
-			!post &&
-			!still &&
-			!this.holdGlowAlways &&
-			this.samples === 1 &&
-			asLit;
+		const moveBase = !post && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
 		// after the place but the glow: the place drawn straight into the
 		// canvas as without one, its pass ended to read it, and the depth of
@@ -8385,8 +8151,8 @@ fn at(c: vec2i) -> u32 {
 			this.postParams[2],
 			0,
 			new Float32Array([
-				// Glow path marker (a test switch): see glowMarked.
-				featureOn(this.render.features, "glowMarkerTest") ? 1 : 0,
+				// Unused: the glow path marker's until canary.289.
+				0,
 				// The Glow area view: the rectangle outlined (glowEdge).
 				mode === "glowArea" ? 1 : 0,
 				glowing ? this.shape.gain : 0,
@@ -10221,37 +9987,16 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * with one (ViewQuality.softReach), as at 2,048 texels it is 16 MB.
 	 */
 	private softLayer = false;
-	/**
-	 * Whether they hold a last layer for the maps' summaries, a quarter of it
-	 * each: only while Soft sun shadows in one lookup is on (see SUMMARY).
-	 */
-	private sumLayer = false;
 
 	/** The sun's cascades, one layer each, `shadowMap` texels a side. */
 	private makeSunMaps(): void {
 		this.softLayer = hasSoftCascade(this.quality);
-		this.sumLayer = this.sunSummary();
 		this.sunMaps = this.device.createTexture({
-			// A layer a sharp cascade, the soft one's in a corner of a fourth, and the summaries' last.
-			size: [
-				this.mapSide,
-				this.mapSide,
-				SUN_CASCADES.length + (this.softLayer ? 1 : 0) + (this.sumLayer ? 1 : 0),
-			],
+			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
+			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + (this.softLayer ? 1 : 0)],
 			format: "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
-		// The summaries were of the maps that went, and their groups read them.
-		if (this.sumGroups) {
-			this.sumGroups.scratch.destroy();
-			for (const g of this.sumGroups.maps) {
-				g.blocks.destroy();
-				g.windows.destroy();
-			}
-		}
-		this.sumGroups = null;
-		this.sumMade = [];
-		this.sunDrawn = [];
 	}
 
 	/** What every pass shares: the layout, the uniform, the samplers, a blank texture. */
@@ -10716,7 +10461,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					resource: (coarseEase ?? this.coarse[this.coarseRead]).createView({ dimension: "3d" }),
 				},
 				{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
-				{ binding: 27, resource: this.sunPoint },
 			],
 		});
 	}
@@ -12984,7 +12728,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			magFilter: "linear",
 			minFilter: "linear",
 		});
-		this.sunPoint = d.createSampler({});
 		// A texel a layer until a place has the far maps' box: see wholeFor.
 		this.skyWhole = d.createTexture({
 			size: [1, 1, SKY_VIEWS],
@@ -13062,7 +12805,7 @@ struct RO { @builtin(position) pos: vec4f, @location(0) above: f32 };
 		});
 		this.makeSunMaps();
 		this.cascadeUniform = d.createBuffer({
-			size: (CASCADE_BLOCK + SUMMARY_FLOATS) * 4,
+			size: CASCADE_BLOCK * 4,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
 		this.cascadeGroups = [...SUN_CASCADES, SOFT_REACH].map(() => {
@@ -13733,8 +13476,6 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			this.quality,
 			this.shadowMap,
 			fits,
-			// On trial: each map moved by whole blocks of its summary.
-			this.sunSummary(),
 		);
 		// While only the camera moves, only the maps whose slice left them: see CascadeCadence.
 		const step = this.cadence.next(fresh, fits, this.cascadeLast, l?.sun ?? [0, 1, 0], partsMoved);
@@ -13751,14 +13492,8 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		encoder: GPUCommandEncoder,
 		plan: ReturnType<WebGpuView["planCascades"]>,
 	): void {
-		if (!plan) return;
-		const { fits, step } = plan;
-		if (!step) {
-			// On trial: a summary made again once its slice has moved along the sun's way.
-			if (this.cascadeLast[SUN_CASCADES.length * 16 + 7] === 1) this.sunTrial(encoder, fits, null);
-			return;
-		}
-		const { block, due } = step;
+		if (!plan?.step) return;
+		const { block, due } = plan.step;
 		this.cascadeLast = block;
 		const q = this.device.queue;
 		// The soft map's back faces beside it, where its layer has room: see SOFT_LEAK.
@@ -13775,21 +13510,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			featureOn(this.render.features, "simpleSunShadows") && this.quality.blobWidth === null
 				? 1
 				: 0;
-		// Skip sky light lookups (a test switch): see skyVisibility.
-		block[SOFT_AT + 23] = featureOn(this.render.features, "skyLookupTest") ? 1 : 0;
-		// Skip sun shadow lookups (a test switch): the shaders told the sun is
-		// off (texel.w 2, see sunSees), so no pixel looks its shadow up, while
-		// the maps are drawn as ever. Sun shadows off took about 4 ms of an
-		// A12X's GPU at Native and fewer taps only 0.2 to 0.3 (3 Dec 2026): this
-		// tells the lookups' own cost from the shaders' size, which stays.
-		if (
-			featureOn(this.render.features, "sunLookupTest") &&
-			block[SUN_CASCADES.length * 16 + 7] === 1
-		) {
-			const told = block.slice();
-			told[SUN_CASCADES.length * 16 + 7] = 2;
-			q.writeBuffer(this.cascadeUniform, 0, told);
-		} else q.writeBuffer(this.cascadeUniform, 0, block);
+		q.writeBuffer(this.cascadeUniform, 0, block);
 		if (block[SUN_CASCADES.length * 16 + 7] !== 1) return;
 		this.cascadeGroups.forEach(({ buffer, group }, k) => {
 			// The soft cascade (k 3): its matrix past the sharp ones', its map a corner of its layer.
@@ -13825,256 +13546,6 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 			}
 			pass.end();
 		});
-		this.sunTrial(encoder, fits, due);
-	}
-
-	// -- soft sun shadows on trial: see LIT_SUN_SUMMARY and SUMMARY ----------------------
-
-	private sunPoint!: GPUSampler;
-	/** Where each sun map stood when it was last drawn: a summary's depths are counted from it. */
-	private sunDrawn: (CascadeFit | undefined)[] = [];
-	/** Each map's summary as made: its block's side, where its slice was along the sun's way, and its band. */
-	private sumMade: ({
-		block: number;
-		z: number;
-		from: number;
-		scale: number;
-		range: number;
-	} | null)[] = [];
-	/** The summaries' two passes: built the first time the switch is on. */
-	private sumPass: {
-		blocks: GPURenderPipeline;
-		windows: GPURenderPipeline;
-		layout: GPUBindGroupLayout;
-	} | null = null;
-	/**
-	 * A map each: what its blocks' pass reads, and what its windows' pass
-	 * reads of the scratch map the blocks are written to, half the maps' side.
-	 */
-	private sumGroups: {
-		scratch: GPUTexture;
-		maps: {
-			blocks: GPUBuffer;
-			windows: GPUBuffer;
-			fromMap: GPUBindGroup;
-			fromScratch: GPUBindGroup;
-		}[];
-	} | null = null;
-	/** What the shaders read of the trial, after the cascades' block: see CascU. */
-	private sumData = new Float32Array(SUMMARY_FLOATS);
-
-	/**
-	 * Whether the switch and the level ask for the maps' summaries (a lookup a
-	 * pixel): never below Level 10, where the stand-in's own width is the
-	 * shadow's look.
-	 */
-	private sunSummary(features: RenderFeatures = this.render.features): boolean {
-		if (this.quality.blobWidth !== null) return false;
-		// As passesOf's sunSummary, asked each frame: the switch alone.
-		return featureOn(features, "sunSummaryTest");
-	}
-
-	/** The summaries' pass, once built; asked for the first time it is wanted. */
-	private sumReady(): boolean {
-		if (this.sumPass) return true;
-		const key = "The sun maps' summaries";
-		if (this.building.has(key)) return false;
-		const d = this.device;
-		const layout = d.createBindGroupLayout({
-			entries: [
-				{ binding: 0, visibility: STAGE.FRAGMENT, texture: { sampleType: "depth" } },
-				{ binding: 1, visibility: STAGE.FRAGMENT, sampler: { type: "non-filtering" } },
-				{ binding: 2, visibility: STAGE.FRAGMENT, buffer: {} },
-			],
-		});
-		const module = d.createShaderModule({ code: SUMMARY_WGSL });
-		const pass = (entryPoint: string) =>
-			d.createRenderPipelineAsync({
-				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-				vertex: { module, entryPoint: "vs" },
-				fragment: { module, entryPoint, targets: [] },
-				primitive: { topology: "triangle-list" },
-				depthStencil: {
-					format: "depth32float",
-					depthWriteEnabled: true,
-					depthCompare: "always",
-				},
-			});
-		this.buildLater(
-			key,
-			() => Promise.all([pass("fsBlocks"), pass("fsWindows")]),
-			([blocks, windows]) => {
-				this.sumPass = { blocks, windows, layout };
-			},
-		);
-		return false;
-	}
-
-	/**
-	 * The trial's share of a frame, after the maps: what the shaders read of
-	 * it (CascU's sumAt, sumZ and sumHow), and each map's summary made again
-	 * where the map was drawn (`due`), its blocks changed size, or its slice
-	 * has moved SUMMARY_BAND.drift of its radius along the sun's way, which
-	 * no map is drawn again for. `fits`: where each slice stands this frame.
-	 */
-	private sunTrial(
-		encoder: GPUCommandEncoder,
-		fits: readonly CascadeFit[],
-		due: readonly boolean[] | null,
-	): void {
-		if (due)
-			fits.forEach((fit, k) => {
-				if (due[k]) this.sunDrawn[k] = fit;
-			});
-		if (!this.sunSummary()) return;
-		const n = SUN_CASCADES.length;
-		const block = this.cascadeLast;
-		const data = this.sumData;
-		const before = data.slice();
-		const softSide = Math.min(SOFT_MAP, this.mapSide);
-		const layer = n + (this.softLayer ? 1 : 0);
-		data.set([layer, this.mapSide / 2, 1 / this.mapSide], 32);
-		for (let k = 0; k <= n; k++) {
-			const soft = k === n;
-			const drawn = this.sunDrawn[k];
-			const fit = fits[k];
-			data[k * 4 + 2] = 0;
-			if (!drawn || !fit || !drawn.depth || (soft && !this.softLayer)) continue;
-			const texel = soft ? block[SOFT_AT + 17] : block[n * 16 + 4 + k];
-			// The softness as a width in studs: see cascadeBlock.
-			const width = block[n * 16 + 3];
-			data[k * 4 + 3] = drawn.radius;
-			const plan = sunSummaryPlan(soft, texel, soft ? softSide : this.mapSide, width);
-			const z = fit.z ?? 0;
-			let made = this.sumMade[k] ?? null;
-			if (!plan || !this.sumLayer || !this.sumReady()) {
-				this.sumMade[k] = null;
-				continue;
-			}
-			if (
-				!made ||
-				due?.[k] ||
-				made.block !== plan.block ||
-				Math.abs(z - made.z) > SUMMARY_BAND.drift * drawn.radius
-			) {
-				const band = sunSummaryBand(drawn, z);
-				if (!band) continue;
-				made = { block: plan.block, z, ...band };
-				this.sumMade[k] = made;
-				this.summarise(encoder, k, layer, plan.block, soft ? softSide : this.mapSide, made, soft);
-			}
-			// A quarter of the layer each: no summary is over half its map across.
-			data[k * 4] = (k & 1) * (this.mapSide / 2);
-			data[k * 4 + 1] = (k >> 1) * (this.mapSide / 2);
-			data[k * 4 + 2] = plan.across;
-			data[16 + k * 4] = made.from;
-			data[16 + k * 4 + 1] = made.scale;
-			data[16 + k * 4 + 2] = (plan.block * texel) / made.range;
-			data[16 + k * 4 + 3] = plan.gain;
-		}
-		if (data.some((v, i) => v !== before[i]))
-			this.device.queue.writeBuffer(this.cascadeUniform, CASCADE_BLOCK * 4, data);
-	}
-
-	/**
-	 * Map `k` summed up into its quarter of the summaries' layer (see
-	 * SUMMARY_WGSL): its blocks into the scratch map, then the windows, each
-	 * four blocks, into the layer. `own`: its blocks' own into the layer, and
-	 * no windows (the soft cascade's).
-	 */
-	private summarise(
-		encoder: GPUCommandEncoder,
-		k: number,
-		layer: number,
-		block: number,
-		side: number,
-		band: { from: number; scale: number },
-		own: boolean,
-	): void {
-		const d = this.device;
-		const made = this.sumPass;
-		if (!made) return;
-		const half = this.mapSide / 2;
-		if (!this.sumGroups) {
-			const scratch = d.createTexture({
-				size: [half, half],
-				format: "depth32float",
-				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
-			});
-			const group = (view: GPUTextureView, buffer: GPUBuffer) =>
-				d.createBindGroup({
-					layout: made.layout,
-					entries: [
-						{ binding: 0, resource: view },
-						{ binding: 1, resource: this.sunPoint },
-						{ binding: 2, resource: { buffer } },
-					],
-				});
-			this.sumGroups = {
-				scratch,
-				maps: Array.from({ length: layer }, (_, map) => {
-					const blocks = d.createBuffer({ size: 32, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
-					const windows = d.createBuffer({ size: 32, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
-					return {
-						blocks,
-						windows,
-						fromMap: group(
-							this.sunMaps.createView({
-								dimension: "2d",
-								baseArrayLayer: map,
-								arrayLayerCount: 1,
-							}),
-							blocks,
-						),
-						fromScratch: group(scratch.createView(), windows),
-					};
-				}),
-			};
-		}
-		const groups = this.sumGroups.maps[k];
-		const x = (k & 1) * half;
-		const y = (k >> 1) * half;
-		// A window's middle is a corner of the blocks: one more of them than blocks, where the quarter has room.
-		const across = Math.ceil(side / block);
-		const windows = Math.min(across + 1, half);
-		d.queue.writeBuffer(
-			groups.blocks,
-			0,
-			new Float32Array([own ? x : 0, own ? y : 0, block, side, band.from, band.scale, 0, 0]),
-		);
-		d.queue.writeBuffer(groups.windows, 0, new Float32Array([x, y, 0, across, 0, 0, 0, 0]));
-		// The other maps' summaries stay as they are: the layer is kept, not cleared.
-		const into = this.sunMaps.createView({
-			dimension: "2d",
-			baseArrayLayer: layer,
-			arrayLayerCount: 1,
-		});
-		type Step = [GPUTextureView, GPULoadOp, number[], GPURenderPipeline, GPUBindGroup];
-		const steps: Step[] = own
-			? [[into, "load", [x, y, across], made.blocks, groups.fromMap]]
-			: [
-					[
-						this.sumGroups.scratch.createView(),
-						"clear",
-						[0, 0, across],
-						made.blocks,
-						groups.fromMap,
-					],
-					[into, "load", [x, y, windows], made.windows, groups.fromScratch],
-				];
-		for (const [view, depthLoadOp, [left, top, size], pipeline, group] of steps) {
-			const pass = encoder.beginRenderPass({
-				timestampWrites: this.stamp("shadows"),
-				colorAttachments: [],
-				depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp, depthStoreOp: "store" },
-			});
-			pass.setViewport(left, top, size, size, 0, 1);
-			pass.setScissorRect(left, top, size, size);
-			pass.setPipeline(pipeline);
-			pass.setBindGroup(0, group);
-			pass.draw(3);
-			pass.end();
-		}
 	}
 
 	// -- the far sky maps over a box round the camera: see SKY_FAR_BOX -------------------

@@ -12,6 +12,7 @@ import {
 	FEATURES,
 	featureBits,
 	featureOn,
+	isFeatureKey,
 	lightObjectsOn,
 	litFor,
 	offForGpu,
@@ -69,11 +70,6 @@ describe("the Rendering panel's switches", () => {
 			),
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
-			"sunSummaryTest",
-			"slowGlowTest",
-			"glowMarkerTest",
-			"sunLookupTest",
-			"skyLookupTest",
 			"reflImagesTest",
 			"runsJoinedTest",
 			"imagesByTextureTest",
@@ -95,6 +91,31 @@ describe("the Rendering panel's switches", () => {
 		for (let s = 1; s <= RENDER_STEPS.length; s++)
 			expect(FEATURES.some((i) => i.step === s)).toBe(true);
 		expect(FEATURE_GROUPS.flatMap((g) => g.features)).toEqual(FEATURES);
+	});
+
+	/**
+	 * Switches retired in canary.289, each now as it was off (Far sky light
+	 * in one lookup as it was on, at every level): a key a profile or a
+	 * benchmark result saved before then is no switch, and changes nothing.
+	 */
+	it("leave the retired switches' keys out, wherever they are read back", () => {
+		const retired = [
+			"sunSummaryTest",
+			"sunLookupTest",
+			"skyLookupTest",
+			"farSkyOneTest",
+			"slowGlowTest",
+			"glowMarkerTest",
+		];
+		for (const key of retired) expect(isFeatureKey(key)).toBe(false);
+		const saved = {
+			...STUDIO_FEATURES,
+			...Object.fromEntries(retired.map((k) => [k, true])),
+		} as typeof STUDIO_FEATURES;
+		expect(changedFrom(saved, STUDIO_FEATURES)).toEqual([]);
+		expect(featureBits(saved)).toBe(featureBits(STUDIO_FEATURES));
+		expect(passesOf(saved)).toEqual(passesOf(STUDIO_FEATURES));
+		expect(litFor(lighting, saved)).toEqual(litFor(lighting, STUDIO_FEATURES));
 	});
 
 	it("walk the ten steps: each turns on its own switches and every earlier step's", () => {
@@ -170,18 +191,11 @@ describe("the Rendering panel's switches", () => {
 			skyThroughWalls: false,
 			sunThroughThin: false,
 			simpleSun: true,
-			sunSummary: false,
-			farSkyOne: true,
 			frustum: true,
 			occlusion: false,
 		});
 		// Occlusion culling's pass, once it is turned on by hand.
 		expect(passesOf({ ...STUDIO_FEATURES, occlusionCulling: true }).occlusion).toBe(true);
-		// Soft sun shadows on trial: its switch, and none without Sun shadows.
-		expect(passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true }).sunSummary).toBe(true);
-		expect(
-			passesOf({ ...STUDIO_FEATURES, sunSummaryTest: true, sunShadows: false }).sunSummary,
-		).toBe(false);
 		// The glow's pass for a halo, Neon's or CrackedLava's (from Level 22); not
 		// for CrackedLava's lit cracks alone.
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(false);

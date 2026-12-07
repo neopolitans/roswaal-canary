@@ -107,7 +107,8 @@ describe("the place's shader", () => {
 	 * text, byte for byte (its length and SHA-256, f32 and f16), so the ease
 	 * adds nothing to a pixel's work. canary.276's (b3e2b83f) until the sky's
 	 * reach went into its maps, which took a lookup a direction out, and a
-	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026).
+	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026);
+	 * canary.289 took out the retired test switches' code, every frame the same.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -116,12 +117,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			96944,
-			"725a75907dd5b7ab516d4bf2709343a327a6fc30d681a5ef53f1b18197f705cc",
+			92400,
+			"5067b12eb48edef0858f40bfddf75458b343fa92f1dc9508cfdb4837a422f25e",
 		]);
 		expect(hash(true)).toEqual([
-			96960,
-			"ae06cd40eb88b67ce4180dd836432f72d9091e1d9cb5b0dbff983861d2840dc4",
+			92416,
+			"9e84921731a2b4cd1507a9ef1f252d8e83f3ab70ca3aecd10f0a19fb8bacd61c",
 		]);
 	});
 });

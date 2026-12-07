@@ -37,15 +37,9 @@ export interface RenderFeatures {
 	softEdges: boolean;
 	sunThroughThin: boolean;
 	simpleSunShadows: boolean;
-	sunSummaryTest: boolean;
-	sunLookupTest: boolean;
-	farSkyOneTest: boolean;
-	skyLookupTest: boolean;
 	reflImagesTest: boolean;
 	runsJoinedTest: boolean;
 	imagesByTextureTest: boolean;
-	slowGlowTest: boolean;
-	glowMarkerTest: boolean;
 	dofDepthTest: boolean;
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
@@ -131,51 +125,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 	{
 		title: "Tests",
 		features: [
-			f(
-				"sunSummaryTest",
-				"Soft sun shadows in one lookup (test)",
-				0,
-				"On trial: an edge as wide as Studio's at ShadowSoftness, read in one lookup from a summary of each near shadow map, made whenever the map is drawn. From Level 10 up. Off at every level. WebGPU.",
-				"sunShadows",
-				false,
-				true,
-			),
-			f(
-				"slowGlowTest",
-				"Glow laid after the frame (test)",
-				0,
-				"A measurement: while moving too, the glow is laid over the finished frame, as it is at rest, rather than in the place's own pass. Slower; for finding a flicker. Off at every level. WebGPU.",
-				undefined,
-				false,
-				true,
-			),
-			f(
-				"glowMarkerTest",
-				"Glow path marker (test)",
-				0,
-				"A measurement: a square in the top left of every frame that lays Neon's glow, green if it was added while moving and blue if laid after the frame, red or magenta if its strength was zero. No square: no glow laid. Off at every level. WebGPU.",
-				undefined,
-				false,
-				true,
-			),
-			f(
-				"sunLookupTest",
-				"Skip sun shadow lookups (test)",
-				0,
-				"A measurement, for an A/B: the sun's maps are drawn and the shaders are the same, but no pixel looks its shadow up, so the place is lit as in full sun. Off at every level. WebGPU.",
-				"sunShadows",
-				false,
-				true,
-			),
-			f(
-				"skyLookupTest",
-				"Skip sky light lookups (test)",
-				0,
-				"A measurement, for an A/B: the sky's maps and cells are made and the shaders are the same, but no pixel looks its share of the sky up, so every surface sees the whole sky. Off at every level. WebGPU.",
-				"skyShadows",
-				false,
-				true,
-			),
 			f(
 				"reflImagesTest",
 				"Reflections' images by texture (test)",
@@ -316,13 +265,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Near sky maps",
 				3,
 				"Sharper sky shadows within 384 studs of the camera.",
-				"skyShadows",
-			),
-			f(
-				"farSkyOneTest",
-				"Far sky light in one lookup",
-				0,
-				"Past the lighting cells, each pixel looks the sky's shadow up once, straight up, rather than in four to eight directions: as Studio, which draws far shade without detail, and cheaper. WebGPU.",
 				"skyShadows",
 			),
 			f(
@@ -822,10 +764,6 @@ export interface RenderPasses {
 	sunThroughThin: boolean;
 	/** Fewer taps in the sun's shadow: see LIT_SUN_SIMPLE. */
 	simpleSun: boolean;
-	/** The sun's shadow from its maps' summaries, a lookup a pixel: see LIT_SUN_SUMMARY. */
-	sunSummary: boolean;
-	/** One sky lookup past the lighting cells: see LIT_FAR_SKY_ONE. */
-	farSkyOne: boolean;
 	/** Parts out of view, and hidden behind solid parts, left out of the camera's passes. */
 	frustum: boolean;
 	occlusion: boolean;
@@ -846,8 +784,6 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		skyThroughWalls: on("skyThroughWalls"),
 		sunThroughThin: on("sunThroughThin"),
 		simpleSun: on("simpleSunShadows"),
-		sunSummary: on("sunSummaryTest"),
-		farSkyOne: on("farSkyOneTest"),
 		frustum: on("frustumCulling"),
 		occlusion: on("occlusionCulling"),
 	};

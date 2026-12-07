@@ -107,9 +107,7 @@ describe("the place's shader", () => {
 	 * text, byte for byte (its length and SHA-256, f32 and f16), so the ease
 	 * adds nothing to a pixel's work. canary.276's (b3e2b83f) until the sky's
 	 * reach went into its maps, which took a lookup a direction out, and a
-	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026),
-	 * and a DepthOfFieldEffect's blur was kept in the solid parts' alpha
-	 * (dofAlpha, a few sums on the pixel's depth; dofAlphaTest).
+	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026).
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -118,12 +116,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			98245,
-			"3cca298b6d712bf1ca660c672b61f2ec90fdb5c0a700cd0d76f0c7f5eb9a9195",
+			96944,
+			"725a75907dd5b7ab516d4bf2709343a327a6fc30d681a5ef53f1b18197f705cc",
 		]);
 		expect(hash(true)).toEqual([
-			98261,
-			"c0d6e0761af275af5a50ccea234245a95caf1fa7befd3c95fd17ca1a65bde750",
+			96960,
+			"ae06cd40eb88b67ce4180dd836432f72d9091e1d9cb5b0dbff983861d2840dc4",
 		]);
 	});
 });

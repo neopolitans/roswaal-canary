@@ -297,22 +297,25 @@ export class GpuEffects {
 		const pipeLayout = d.createPipelineLayout({
 			bindGroupLayouts: [this.layout, host.imageLayout],
 		});
-		// The frame's pipelines, and the half-size layer's: see HALF_LAYER. The
-		// frame's alpha is left as it is (it keeps a depth of field's blur where
-		// one is: see webgpu.ts's dofAlpha); the layer's is what they cover.
-		const over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+		// The frame's pipelines, and the half-size layer's: see HALF_LAYER.
 		const pipes = (
 			format: GPUTextureFormat,
 			samples: number,
 			particle: (p: GPURenderPipeline) => void,
 			drawn: (p: GPURenderPipeline) => void,
-			alpha: GPUBlendComponent,
 		) => {
-			const blend: GPUBlendState = { color: over, alpha };
 			const fragment: GPUFragmentState = {
 				module,
 				entryPoint: "fsFx",
-				targets: [{ format, blend }],
+				targets: [
+					{
+						format,
+						blend: {
+							color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+						},
+					},
+				],
 			};
 			const stride = PARTICLE_INSTANCE * 4;
 			host.pipeline((p) => particle(p), {
@@ -357,7 +360,19 @@ export class GpuEffects {
 						},
 					],
 				},
-				fragment,
+				fragment: {
+					module,
+					entryPoint: "fsFx",
+					targets: [
+						{
+							format,
+							blend: {
+								color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+								alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+							},
+						},
+					],
+				},
 				// Both sides: a beam or a turned particle is seen from behind too.
 				primitive: { topology: "triangle-list", cullMode: "none" },
 				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
@@ -369,14 +384,12 @@ export class GpuEffects {
 			host.samples,
 			(p) => (this.particlePipe = p),
 			(p) => (this.drawn = p),
-			{ srcFactor: "zero", dstFactor: "one" },
 		);
 		pipes(
 			HALF_LAYER,
 			1,
 			(p) => (this.halfParticlePipe = p),
 			(p) => (this.halfDrawn = p),
-			over,
 		);
 		for (const kind of [FALLBACK_WHITE, FALLBACK_DOT, FALLBACK_BAND]) {
 			const size = 64;

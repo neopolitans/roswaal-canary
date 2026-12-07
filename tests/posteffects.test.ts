@@ -22,8 +22,6 @@ import {
 	dofActive,
 	dofBlock,
 	dofFar,
-	dofKeptBlock,
-	dofKeptBlur,
 	dofNear,
 	dofQuarter,
 	GLOW_GAIN,
@@ -163,37 +161,6 @@ describe("a DepthOfFieldEffect as the renderer takes it", () => {
 		// Blurs this wide are gathered, each pixel taking it in from DOF_PART.
 		expect(block[8]).toBe(DOF_PART);
 		expect(block.slice(10)).toEqual([DOF_GATHERED, 0]);
-	});
-
-	/**
-	 * The blur kept in the frame's alpha (dofAlphaTest): the place's shader
-	 * works out the far and near edges over a pixel's distance from its depth
-	 * as d A + B and d C + D, which are blurAt's edge / z for reverse depth over
-	 * the camera's planes; and the 255ths it keeps read back as the blur, 128
-	 * in focus, all of the far blur at 255 (the sky's 1, its blur at its
-	 * most), all of the near's at 0, to a 254th of the far most.
-	 */
-	it("keeps each pixel's blur in 255ths, its edges over its distance from its depth", () => {
-		const [near, far] = [0.5, 5000];
-		const hall = dof(0.1, 0.75, 100, 30);
-		const [a, b, c, d] = dofKeptBlock(hall, near, far);
-		for (const z of [1, 12, 70, 130, 320, 4000]) {
-			const depth = (near * (far - z)) / (z * (far - near));
-			expect(depth * a + b).toBeCloseTo(130 / z, 5);
-			expect(depth * c + d).toBeCloseTo(70 / z, 5);
-		}
-		expect([...dofKeptBlock(undefined, near, far)]).toEqual([0, 0, 0, 0]);
-		// No near edge in front of the camera: none.
-		expect([...dofKeptBlock(dof(1, 1, 0.05, 30), near, far)].slice(2)).toEqual([0, 0]);
-		expect(dofKeptBlur(1, 2.5, 9)).toBe(2.5);
-		expect(dofKeptBlur(128 / 255, 2.5, 9)).toBe(0);
-		expect(dofKeptBlur(0, 2.5, 9)).toBe(-9);
-		for (let k = 0; k <= 1; k += 0.01) {
-			const q = Math.round(128 + 127 * k);
-			expect(Math.abs(dofKeptBlur(q / 255, 2.5, 9) - 2.5 * k)).toBeLessThanOrEqual(
-				2.5 / 254 + 1e-9,
-			);
-		}
 	});
 
 	/**

@@ -1920,8 +1920,6 @@ export interface Redrawn {
 	depthOfField?: number;
 	/** Of those, the frames whose blur was gathered, too wide for the half or quarter-size frame: see dofBlock. */
 	depthOfFieldGathered?: number;
-	/** Of those, the frames whose blur was read from the frame's alpha (dofAlphaTest), not its depth. */
-	depthOfFieldKept?: number;
 	sunMaps: number;
 	lightGrid?: number;
 	skyCells?: number;
@@ -3550,36 +3548,6 @@ export function dofBlock(
 		half ? DOF_HALF : quarter ? DOF_QUARTERED : DOF_GATHERED,
 		quarter ? quarter.outer : 0,
 	]);
-}
-
-/**
- * The depth of field's edges for the place's shader, which keeps each
- * pixel's blur in the frame's alpha (dofAlphaTest): the far edge over the
- * distance at a reverse depth d, d A + B, and the near edge's, d C + D, with
- * the camera's planes `camNear` and `camFar` as the depth of field's blurAt
- * reads its depth. All 0 with none: nothing kept.
- */
-export function dofKeptBlock(
-	post: PostEffects | undefined,
-	camNear: number,
-	camFar: number,
-): Float32Array {
-	const d = post?.depthOfField;
-	if (!d) return new Float32Array(4);
-	const far = d.focus + d.radius;
-	const near = Math.max(0, d.focus - d.radius);
-	const across = 1 / camNear - 1 / camFar;
-	return new Float32Array([far * across, far / camFar, near * across, near / camFar]);
-}
-
-/**
- * A blur kept in an 8-bit alpha (dofKeptBlock), in pixels, as the depth of
- * field reads it back: 128 in focus, up to 255 for the far blur at its most
- * (`far`, dofBlock's [2]), down to 0 for the near's (`near`, [3]).
- */
-export function dofKeptBlur(alpha: number, far: number, near: number): number {
-	const q = Math.round(alpha * 255) - 128;
-	return q >= 0 ? (q / 127) * far : (q / 128) * near;
 }
 
 /**

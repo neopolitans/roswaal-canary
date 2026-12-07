@@ -49,7 +49,6 @@ export interface RenderFeatures {
 	dofDepthTest: boolean;
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
-	dofAlphaTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -229,15 +228,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Depth of field: no composite while moving (test)",
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
-				"depthOfField",
-				false,
-				true,
-			),
-			f(
-				"dofAlphaTest",
-				"Depth of field: blur kept in the picture (test)",
-				0,
-				"On trial: each pixel's blur is kept in the frame as the place is drawn, so the place's depth is not stored or read back for the depth of field. Turns itself off for the session if a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
 				false,
 				true,

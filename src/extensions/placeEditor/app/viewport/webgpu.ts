@@ -3826,7 +3826,7 @@ export class WebGpuView implements ViewRenderer {
 		const g = this.glow;
 		if (this.glowWhole || !this.frameVp || !g) return { source: whole, reach: whole };
 		const view = { width: this.width, height: this.height };
-		const reach = glowReach(view, g, glowSpread(g.h, this.shape));
+		const reach = glowReach(view, g, glowSpread(g.h, this.shape, this.screenHigh()));
 		return glowSpan(
 			this.glowBoxes,
 			this.render.features.lavaHalo,
@@ -3952,15 +3952,22 @@ export class WebGpuView implements ViewRenderer {
 		return false;
 	}
 
+	/** The screen's own pixels down the view: see ViewQuality.screenHigh. */
+	private screenHigh(): number {
+		return this.quality.screenHigh ?? this.height;
+	}
+
 	/**
-	 * The pixels of the glow's source that a thin Neon part is drawn no
-	 * thinner than there, and the source's size across and down (see vsGlow).
+	 * What vsGlow measures a thin Neon part in: the source's size across and
+	 * down, in the screen's own pixels (GLOW_THIN is), and the width it is
+	 * drawn no thinner than, a pixel and a half of the source, in the same.
 	 */
 	private glowLeast(): [number, number, number] {
 		const half = this.glowHalf();
 		const across = half ? Math.max(1, Math.round(this.width / 2)) : this.width;
 		const down = half ? Math.max(1, Math.round(this.height / 2)) : this.height;
-		return [1.5, across, down];
+		const screen = this.screenHigh() / down;
+		return [1.5 * screen, across * screen, down * screen];
 	}
 
 	/** The half size glow source's own depth. */
@@ -4453,7 +4460,7 @@ export class WebGpuView implements ViewRenderer {
 	}
 	/** The glow the place's BloomEffect asks for: see `glowShape`. */
 	private shape: GlowShape = glowShape(undefined, false);
-	/** The glow's width the blur's parameters were last written for. */
+	/** The glow's width the blur's parameters were last written for: glowSpread's for one texel. */
 	private shapeSpread = -1;
 	/** The glow's source at the view's size, resolved, before it is averaged down. */
 	private glowFull?: GPUTexture;
@@ -8194,9 +8201,10 @@ fn at(c: vec2i) -> u32 {
 				sharesComposite(mode),
 			]),
 		);
-		if (this.glow && this.shapeSpread !== this.shape.spread) {
+		const widthNow = glowSpread(1, this.shape, this.screenHigh());
+		if (this.glow && this.shapeSpread !== widthNow) {
 			const { w, h, qw, qh } = this.glow;
-			const spread = glowSpread(h, this.shape);
+			const spread = glowSpread(h, this.shape, this.screenHigh());
 			// The narrow blur, then what takes it on to the wide one.
 			const narrow = spread * GLOW_NARROW.width;
 			const more = spread * Math.sqrt(GLOW_WIDE.width ** 2 - GLOW_NARROW.width ** 2);
@@ -8206,7 +8214,7 @@ fn at(c: vec2i) -> u32 {
 			const moreQ = (more * qh) / h;
 			q.writeBuffer(this.postParams[5], 0, new Float32Array([1 / qw, 0, 0, moreQ]));
 			q.writeBuffer(this.postParams[6], 0, new Float32Array([0, 1 / qh, 0, moreQ]));
-			this.shapeSpread = this.shape.spread;
+			this.shapeSpread = widthNow;
 			this.glowBlurred = false;
 		}
 		// The grade, then the rectangle the composite lays the glow in: none

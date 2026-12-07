@@ -5020,6 +5020,28 @@ export class WebGl2View implements ViewRenderer {
 		gl.bindTexture(gl.TEXTURE_2D, null);
 	}
 
+	/** The screen's own pixels down the view: see ViewQuality.screenHigh. */
+	private screenHigh(): number {
+		return this.quality.screenHigh ?? this.height;
+	}
+
+	/**
+	 * GLOW_PASS's `thin`, as WebGpuView's glowLeast: the width a thin Neon
+	 * part is drawn no thinner than, a pixel and a half of the source, and the
+	 * source's size across and down, all in the screen's own pixels, as
+	 * GLOW_THIN is.
+	 */
+	private glowThin(): void {
+		const gl = this.gl;
+		const screen = this.screenHigh() / this.height;
+		gl.uniform3f(
+			gl.getUniformLocation(this.glowProgram.program, "thin"),
+			1.5 * screen,
+			this.width * screen,
+			this.height * screen,
+		);
+	}
+
 	/**
 	 * What glows, drawn once the place is, in the light it gives off: the
 	 * chunks holding a part that glows (as the camera's culling leaves them),
@@ -5043,13 +5065,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
 		this.use(this.glowProgram, camera, false);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
-		// The pixels a thin Neon part is drawn no thinner than, of the source's size.
-		gl.uniform3f(
-			gl.getUniformLocation(this.glowProgram.program, "thin"),
-			1.5,
-			this.width,
-			this.height,
-		);
+		this.glowThin();
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
 		gl.uniform1f(seen, 0);
 		gl.enable(gl.DEPTH_TEST);
@@ -5096,12 +5112,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.viewport(0, 0, this.width, this.height);
 		this.use(this.glowProgram, camera, false);
 		gl.uniform4fv(gl.getUniformLocation(this.glowProgram.program, "bloom"), this.shape.gate);
-		gl.uniform3f(
-			gl.getUniformLocation(this.glowProgram.program, "thin"),
-			1.5,
-			this.width,
-			this.height,
-		);
+		this.glowThin();
 		const seen = gl.getUniformLocation(this.glowProgram.program, "seen");
 		gl.enable(gl.DEPTH_TEST);
 		gl.depthFunc(this.nearerOrEqual);
@@ -5161,7 +5172,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.disable(gl.DEPTH_TEST);
 		gl.useProgram(this.blurProgram.program);
 		const p = gl.getUniformLocation(this.blurProgram.program, "p");
-		const spread = glowSpread(h, this.shape);
+		const spread = glowSpread(h, this.shape, this.screenHigh());
 		const narrow = spread * GLOW_NARROW.width;
 		const more = spread * Math.sqrt(GLOW_WIDE.width ** 2 - GLOW_NARROW.width ** 2);
 		const [qw, qh] = quarterOf(w, h);

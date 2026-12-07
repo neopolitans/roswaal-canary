@@ -1823,6 +1823,104 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * Studio's Neon halo is a number of the screen's pixels wide, not a share
+	 * of the view (7 Dec 2026): a Neon bar 6 of the screen's pixels thick
+	 * glows as far, in them, in a view 1049 tall (where it was fitted), one
+	 * twice as tall, and that one drawn at a render scale of 0.75. As a share
+	 * of the view, the taller view's halo was twice as wide.
+	 */
+	it("keeps Neon's halo as many of the screen's pixels wide in a taller view and at a lower render scale", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const neon = MATERIALS.findIndex((m) => m.name === "Neon");
+		const fovY = (70 * Math.PI) / 180;
+		const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
+		const top = qualityLevel(TOP_LEVEL);
+		// The glow alone at `d` of the screen's pixels from the bar, both sides
+		// averaged, as over black: the composite lays it as c + g (1 - c).
+		const halo = async (width: number, height: number, screen: number) => {
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas();
+			Object.assign(canvas, { width, height, clientWidth: width, clientHeight: height });
+			// A white Neon bar 6 of the screen's pixels thick, on a black Neon wall.
+			const thick = (6 * 2 * 40 * Math.tan(fovY / 2)) / screen;
+			const parts: [number[], number[], number][] = [
+				[[200, thick, 0.4], [0, 0, 0], 0xffffffff],
+				[[2000, 2000, 1], [0, 0, -10], 0xff000000],
+			];
+			const data = new Float32Array(parts.length * SCENE_STRIDE);
+			parts.forEach(([size, at, colour], k) => {
+				const row = template.slice();
+				const words = new Uint32Array(row.buffer);
+				words[14] = (words[14] & ~255) | neon;
+				words[12] = colour >>> 0;
+				row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+				row.set(at, 9);
+				data.set(row, k * SCENE_STRIDE);
+			});
+			await view.init(canvas as unknown as HTMLCanvasElement, {
+				...scene,
+				kinds: { ...empty(scene.kinds), block: { data, count: parts.length } },
+				translucent: empty(scene.translucent),
+			});
+			view.resize(width, height);
+			view.setQuality({ ...viewQuality(top, 1), screenHigh: screen });
+			view.setLighting(
+				litFor(
+					{ ...lighting, post: { notDrawn: [], bloom: { intensity: 1, size: 24, threshold: 2 } } },
+					onThisDevice(top.features),
+				),
+			);
+			const frame = async (glow: boolean) => {
+				view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(top.features), neonGlow: glow },
+				});
+				for (let i = 0; i < 3; i++) {
+					view.draw(camera);
+					await view.settled();
+				}
+				await view.pipelinesReady();
+				view.draw(camera);
+				await view.settled();
+				const drawn = current();
+				if (!drawn) throw new Error("no frame");
+				return pixels(drawn.device, drawn.texture);
+			};
+			const lit = await frame(true);
+			const dark = await frame(false);
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+			// Down the middle column, red's byte (bgra8unorm).
+			const x = Math.floor(width / 2);
+			const g = (y: number) => {
+				const i = (y * width + x) * 4 + 2;
+				return dark[i] >= 255 ? 255 : ((lit[i] - dark[i]) / (255 - dark[i])) * 255;
+			};
+			const at = (y: number) => {
+				const i = Math.floor(y);
+				return g(i) * (1 - (y - i)) + g(i + 1) * (y - i);
+			};
+			const middle = height / 2 - 0.5;
+			const k = height / screen;
+			return [6, 10, 16, 24, 32, 48].map((d) => (at(middle + d * k) + at(middle - d * k)) / 2);
+		};
+		const fitted = await halo(240, 1049, 1049);
+		const taller = await halo(240, 2096, 2096);
+		const scaled = await halo(180, 1572, 2096);
+		expect(fitted[0]).toBeGreaterThan(100);
+		for (const other of [taller, scaled])
+			other.forEach((v, i) => expect(Math.abs(v - fitted[i])).toBeLessThan(0.1 * fitted[i] + 4));
+	}, 120_000);
+
+	/**
 	 * Moving frames draw the place into the canvas and blend the glow over it
 	 * in the same pass (1.1.0-canary.220, the only way from .221); still frames
 	 * keep the frame and composite it, laying the glow the same way, so

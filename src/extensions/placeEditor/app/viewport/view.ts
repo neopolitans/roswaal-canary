@@ -307,11 +307,32 @@ export type ImageLayer = "solid" | "seeThrough";
 
 /**
  * Neon's glow, as measured in Studio: blurred this wide, as a share of the
- * view's height, and added over the finished frame in linear light at this
+ * view's height in a view GLOW_FITTED_HIGH of the screen's pixels tall (so
+ * 14 of them), and added over the finished frame in linear light at this
  * strength, so a face's own edge glows half as bright again as its colour.
  */
 export const GLOW_SPREAD = 0.0134;
 export const GLOW_GAIN = 2.6;
+
+/**
+ * The view's height, in the screen's own pixels, the glow was fitted at.
+ * Studio's halo is a number of the screen's pixels wide, not a share of the
+ * view: in its captures at Size 24 a view 1042, 521 and 264 pixels tall
+ * gave nearly the same halo (7 Dec 2026), a fifth narrower at most in the
+ * smaller two. So in a taller view the halo is the share it is at this
+ * height, of this many pixels; in a shorter one it keeps the share fitted.
+ */
+export const GLOW_FITTED_HIGH = 1049;
+
+/**
+ * glowSpread's share of GLOW_SPREAD's width for a view `screen` of the
+ * screen's own pixels tall (the canvas's CSS height times devicePixelRatio,
+ * whatever the render scale): 1 up to GLOW_FITTED_HIGH, then less, so the
+ * halo stays as many of the screen's pixels wide.
+ */
+export function glowScreenShare(screen: number): number {
+	return screen > GLOW_FITTED_HIGH ? GLOW_FITTED_HIGH / screen : 1;
+}
 
 /**
  * Studio's Neon glow is its bloom: a place with no BloomEffect, or one that is
@@ -322,7 +343,7 @@ export const BLOOM_DEFAULT = { intensity: 1, size: 24, threshold: 2 };
 
 /** How the glow is drawn: see `glowShape`. */
 export interface GlowShape {
-	/** The blur's sigma, as a share of the view's height. */
+	/** The blur's sigma, as a share of the view's height up to GLOW_FITTED_HIGH: see glowSpread. */
 	spread: number;
 	/** How strongly it is added over the frame, in linear light. */
 	gain: number;
@@ -1721,6 +1742,13 @@ export interface ViewQuality {
 	 * targets' size, so it looks the same, a little softer.
 	 */
 	glowCoarse?: boolean;
+	/**
+	 * The screen's own pixels down the view: the canvas's CSS height times
+	 * devicePixelRatio, whatever the render scale or a fast move's drop.
+	 * Neon's glow is as many of them wide (glowSpread), and a thin Neon part
+	 * is measured in them (GLOW_THIN). Unset: the view's drawn height.
+	 */
+	screenHigh?: number;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,
@@ -1735,8 +1763,9 @@ export const TEXTURE_STEPS = { full: 0, half: 1, quarter: 2 } as const;
 
 /**
  * A Neon part thin on the screen gives off less of its glow, and none at
- * all below GLOW_THIN[0] of the glow source's pixels across, all of it from
- * GLOW_THIN[1]: eased between (smoothstep). Fitted to Studio's screen
+ * all below GLOW_THIN[0] of the screen's own pixels across (ViewQuality's
+ * screenHigh: at a lower render scale the glow's source has fewer), all of it
+ * from GLOW_THIN[1]: eased between (smoothstep). Fitted to Studio's screen
  * captures of Neon bars 0.4 and 2 studs thick, 25 to 200 studs off, on a
  * black wall (3 Dec 2026): from about 6 pixels across their halos matched
  * Studio's within a tenth; at 3 pixels Studio's was about a fifteenth as
@@ -2986,9 +3015,14 @@ export const SUN_EDGE = 1.15;
 export const GLOW_NARROW = { width: 0.57, weight: 0.55 };
 export const GLOW_WIDE = { width: 1.14, weight: 0.38 };
 
-/** How wide the glow's blur is, in its own texels, for a glow `high` texels high. */
-export function glowSpread(high: number, shape?: GlowShape): number {
-	return (shape?.spread ?? GLOW_SPREAD) * high;
+/**
+ * How wide the glow's blur is, in its own texels, for a glow `high` texels
+ * high in a view `screen` of the screen's own pixels tall: see
+ * glowScreenShare. The targets' share of the view is the render scale's as
+ * well, so the halo is as wide on the screen at any render scale.
+ */
+export function glowSpread(high: number, shape: GlowShape | undefined, screen: number): number {
+	return (shape?.spread ?? GLOW_SPREAD) * high * glowScreenShare(screen);
 }
 
 /** One Decal or Texture quad, for ordering: its image, its layer and its middle. */

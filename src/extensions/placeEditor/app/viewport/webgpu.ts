@@ -83,6 +83,17 @@ import {
 	type PixelRect,
 	screenRect,
 } from "./highlightRect.js";
+import {
+	cullInto,
+	type ImageBatch,
+	imageBatch,
+	screenLayers,
+	screenRects,
+	textureGroups,
+	textureRuns,
+	unitPlanes,
+	zIndexOrder,
+} from "./imageBatch.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
 import {
 	OCC_CELL,
@@ -1228,6 +1239,13 @@ const SLOW_BUILDS_LOGGED = 12;
  * Level 21's view in the place it was fitted in, Textures and Decals all shown.
  */
 const IMAGE_DEPTH_BIAS = { depthBias: 256, depthBiasSlopeScale: 2 };
+
+/**
+ * Lists of every image quad's indices the ring groupedDraws writes a frame's
+ * draws into holds: a frame writes up to six (colour and depth of both
+ * layers, the veil, overdraw), so none is written over before it is drawn.
+ */
+const IMAGE_INDEX_LISTS = 16;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
@@ -9631,6 +9649,8 @@ fn at(c: vec2i) -> u32 {
 		this.placeHeld = false;
 		this.imageVertices?.destroy();
 		this.imageVertices = null;
+		this.imageIndex?.destroy();
+		this.imageIndex = null;
 		const { vertices, quads } = imageQuads(scene.images ?? []);
 		this.imageList = quads;
 		this.imageFar = new Float64Array(quads.length);
@@ -9642,6 +9662,11 @@ fn at(c: vec2i) -> u32 {
 		});
 		this.imageData = vertices;
 		this.imageRuns = quadRuns(quads);
+		// Laid as the scene gives them; by texture once its switch asks (imagesBatched).
+		this.slotOf = Int32Array.from(quads, (_, i) => i);
+		this.quadAt = this.slotOf.slice();
+		this.batch = null;
+		this.batched = false;
 		if (vertices.length === 0) return;
 		this.imageVertices = this.device.createBuffer({
 			size: vertices.byteLength,
@@ -9654,9 +9679,62 @@ fn at(c: vec2i) -> u32 {
 		this.device.queue.writeBuffer(this.imageVertices, 0, vertices);
 	}
 
-	/** The image vertices as imageQuads made them, each alpha its own; and each image's quads, in runs. */
+	/**
+	 * The image vertices as imageQuads made them, each alpha its own, in the
+	 * buffer's order; and each image's places in it, in runs.
+	 */
 	private imageData: Float32Array = new Float32Array(0);
 	private imageRuns = new Map<string, number[]>();
+	/** Each quad's place in the buffer, and the quad at each place: the scene's order, or the batch's. */
+	private slotOf = new Int32Array(0);
+	private quadAt = new Int32Array(0);
+	/** The images by texture (imagesByTextureTest), made the first time it is on; and whether the buffer is laid so. */
+	private batch: ImageBatch | null = null;
+	private batched = false;
+
+	/**
+	 * The batch, with the buffer laid out by it, while imagesByTextureTest is
+	 * on; null, the buffer as the scene gives the images, while it is off.
+	 */
+	private imagesBatched(): ImageBatch | null {
+		const on = featureOn(this.render.features, "imagesByTextureTest");
+		if (on !== this.batched && this.imageVertices) {
+			if (on && !this.batch) {
+				const blocks = new Set<number>();
+				const block = this.scene?.kinds.block;
+				if (block) {
+					const words = new Uint32Array(
+						block.data.buffer,
+						block.data.byteOffset,
+						block.data.length,
+					);
+					for (let i = 0; i < block.count; i++) blocks.add(words[i * SCENE_STRIDE + 13]);
+				}
+				this.batch = imageBatch(this.imageList, this.scene?.images ?? [], (part) =>
+					blocks.has(part),
+				);
+			}
+			const n = this.imageList.length;
+			const quadAt =
+				on && this.batch ? this.batch.quadAt : Int32Array.from({ length: n }, (_, i) => i);
+			const per = 6 * IMAGE_VERTEX;
+			const data = new Float32Array(this.imageData.length);
+			for (let s = 0; s < n; s++) {
+				const from = this.slotOf[quadAt[s]];
+				data.set(this.imageData.subarray(from * per, (from + 1) * per), s * per);
+			}
+			this.imageData = data;
+			this.quadAt = quadAt.slice();
+			this.slotOf = new Int32Array(n);
+			this.quadAt.forEach((quad, slot) => {
+				this.slotOf[quad] = slot;
+			});
+			this.imageRuns = quadRuns(Array.from(this.quadAt, (q) => this.imageList[q]));
+			this.device.queue.writeBuffer(this.imageVertices, 0, data);
+			this.batched = on;
+		}
+		return this.batched ? this.batch : null;
+	}
 
 	/**
 	 * `asset`'s quads drawn `share` of their own alpha: the image over its
@@ -9673,9 +9751,9 @@ fn at(c: vec2i) -> u32 {
 		if (!runs || !images) return;
 		const per = 6 * IMAGE_VERTEX;
 		for (let r = 0; r < runs.length; r += 2) {
-			// The quads are the scene's images in order (imageQuads).
+			// By place in the buffer, each the scene's image quadAt says.
 			for (let q = runs[r]; q < runs[r] + runs[r + 1]; q++) {
-				const alpha = images[q].alpha * Math.min(share, 1);
+				const alpha = images[this.quadAt[q]].alpha * Math.min(share, 1);
 				for (let v = 0; v < 6; v++) data[q * per + v * IMAGE_VERTEX + 11] = alpha;
 			}
 			if (upload && this.imageVertices)
@@ -9822,20 +9900,45 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		colour: GPURenderPipeline,
 	): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
+		const batch = this.imagesBatched();
+		if (batch && layer === "solid") {
+			this.drawBatched(pass, batch, eye, colour);
+			return;
+		}
 		const order = this.imageOrder;
-		imageOrderInto(
-			order,
-			this.imageFar,
-			this.imageList,
-			layer,
-			eye,
-			this.imageReady,
-			this.viewPlanes(),
-			{ from: eye, distance: this.quality.distance },
-		);
+		if (batch)
+			cullInto(
+				order,
+				this.imageFar,
+				this.imageList,
+				batch.seeThrough,
+				eye,
+				this.imageReady,
+				this.unitPlanes(),
+				{ from: eye, distance: this.quality.distance },
+			);
+		else
+			imageOrderInto(
+				order,
+				this.imageFar,
+				this.imageList,
+				layer,
+				eye,
+				this.imageReady,
+				this.viewPlanes(),
+				{ from: eye, distance: this.quality.distance },
+			);
 		if (order.length === 0) return;
 		pass.setVertexBuffer(0, this.imageVertices);
 		pass.setPipeline(colour);
+		if (batch) {
+			// The see-through parts' images (imagesByTextureTest): farthest first
+			// where two may cover one pixel, else by texture; the depth by texture.
+			this.groupedDraws(pass, order, true);
+			pass.setPipeline(this.imageDepth);
+			this.groupedDraws(pass, order, false);
+			return;
+		}
 		this.imageDraws(pass, order);
 		// The depth by texture, each run that follows on in the buffer one draw:
 		// it writes only the nearest depth, the same in any order. Farthest
@@ -9844,6 +9947,163 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// place's auditorium, where by texture it is 189 (6 Dec 2026).
 		pass.setPipeline(this.imageDepth);
 		this.imageDraws(pass, this.byTexture(order));
+	}
+
+	/**
+	 * drawImages' opaque parts' images by texture (imagesByTextureTest): the
+	 * free ones a draw or so a texture, then the stacked ones and those on
+	 * parts that are not blocks farthest first, ZIndex first on a face; then
+	 * all of them into the depth, by texture. See imageBatch.
+	 */
+	private drawBatched(
+		pass: GPURenderPassEncoder,
+		batch: ImageBatch,
+		eye: number[],
+		colour: GPURenderPipeline,
+	): void {
+		const planes = this.viewPlanes();
+		const reach = { from: eye, distance: this.quality.distance };
+		pass.setVertexBuffer(0, this.imageVertices!);
+		pass.setPipeline(colour);
+		const free = this.freeRuns;
+		this.textureDraws(pass, batch, planes, reach, free, true);
+		const order = this.imageOrder;
+		cullInto(
+			order,
+			this.imageFar,
+			this.imageList,
+			batch.ordered,
+			eye,
+			this.imageReady,
+			this.unitPlanes(),
+			reach,
+		);
+		zIndexOrder(batch, order);
+		this.groupedDraws(pass, order, true);
+		pass.setPipeline(this.imageDepth);
+		this.replayRuns(pass, batch, free);
+		this.groupedDraws(pass, order, false);
+	}
+
+	/**
+	 * `order`'s quads (imagesByTextureTest) in as few draws as keep their
+	 * order where it matters: `layered`, in screenLayers' layers, so where two
+	 * may cover one pixel the one first in `order` is drawn first; otherwise
+	 * by texture alone, for a pass any order draws the same. Each draw is an
+	 * indexed run of this frame's index list (imageIndex), the quads written
+	 * in draw order; without room there, as imageDraws draws them.
+	 */
+	private groupedDraws(
+		pass: GPURenderPassEncoder,
+		order: readonly number[],
+		layered: boolean,
+		counted = true,
+	): void {
+		const n = order.length;
+		if (n === 0) return;
+		const per = this.imageList.length * 6;
+		if (!this.imageIndex) {
+			this.imageIndex = this.device.createBuffer({
+				size: Math.max(4, per * IMAGE_INDEX_LISTS * 4),
+				usage: BUFFER.INDEX | BUFFER.COPY_DST,
+			});
+			this.imageIndexAt = 0;
+		}
+		const seq = this.groupSeq;
+		const groups = this.groupList;
+		if (layered && this.frameVp) {
+			if (this.groupRects.length < n * 4) {
+				this.groupRects = new Float64Array(n * 4);
+				this.groupLayer = new Int32Array(n);
+			}
+			// Two pixels round each, for the samples and the sub-pixel jitter.
+			const pad: [number, number] = [4 / Math.max(1, this.width), 4 / Math.max(1, this.height)];
+			screenRects(order, this.scene?.images ?? [], this.frameVp, IMAGE_LIFT, pad, this.groupRects);
+			screenLayers(order, this.groupRects, this.imageTexture, this.groupLayer, seq, groups);
+		} else if (layered) {
+			this.imageDraws(pass, order, counted);
+			return;
+		} else textureGroups(order, this.imageTexture, seq, groups);
+		const count = n * 6;
+		if (this.imageIndexAt + count > per * IMAGE_INDEX_LISTS) this.imageIndexAt = 0;
+		const first = this.imageIndexAt;
+		this.imageIndexAt += count;
+		if (this.groupIndices.length < count) this.groupIndices = new Uint32Array(per);
+		const idx = this.groupIndices;
+		const slot = this.slotOf;
+		for (let k = 0; k < n; k++) {
+			const v = slot[seq[k]] * 6;
+			for (let j = 0; j < 6; j++) idx[k * 6 + j] = v + j;
+		}
+		this.device.queue.writeBuffer(this.imageIndex, first * 4, idx, 0, count);
+		pass.setIndexBuffer(this.imageIndex, "uint32");
+		let bound = "";
+		for (let g = 0; g < groups.length; g += 3) {
+			const asset = this.imageList[seq[groups[g]]].asset;
+			if (asset !== bound) {
+				const held = this.imageGroups.get(asset);
+				if (!held) continue;
+				pass.setBindGroup(1, held.group);
+				bound = asset;
+			}
+			pass.drawIndexed(groups[g + 1] * 6, 1, first + groups[g] * 6);
+			if (counted) this.tally.draws++;
+		}
+	}
+
+	/** groupedDraws' index lists, a ring of IMAGE_INDEX_LISTS lists of every quad, and where the next starts. */
+	private imageIndex: GPUBuffer | null = null;
+	private imageIndexAt = 0;
+	private groupSeq: number[] = [];
+	private groupList: number[] = [];
+	private groupRects = new Float64Array(0);
+	private groupLayer = new Int32Array(0);
+	private groupIndices = new Uint32Array(0);
+
+	/** The free quads' runs this frame, texture, first place and count in turn: drawn again into the depth. */
+	private freeRuns: number[] = [];
+	private textureRunsNow: number[] = [];
+
+	/**
+	 * Each texture's free quads that have arrived, as textureRuns gives them,
+	 * kept in `into` (texture, first, count) when it is given.
+	 */
+	private textureDraws(
+		pass: GPURenderPassEncoder,
+		batch: ImageBatch,
+		planes: Float32Array | null,
+		reach: { from: readonly number[]; distance: number | null } | null,
+		into: number[] | null,
+		counted: boolean,
+	): void {
+		if (into) into.length = 0;
+		const runs = this.textureRunsNow;
+		for (let t = 0; t < batch.textures.length; t++) {
+			const held = this.imageGroups.get(batch.textures[t].asset);
+			if (!held) continue;
+			textureRuns(batch, t, this.imageList, planes, reach, runs);
+			if (runs.length === 0) continue;
+			pass.setBindGroup(1, held.group);
+			for (let r = 0; r < runs.length; r += 2) {
+				pass.draw(6 * runs[r + 1], 1, runs[r] * 6);
+				into?.push(t, runs[r], runs[r + 1]);
+			}
+			if (counted) this.tally.draws += runs.length / 2;
+		}
+	}
+
+	/** Runs textureDraws kept, drawn again with the pipeline set. */
+	private replayRuns(pass: GPURenderPassEncoder, batch: ImageBatch, runs: readonly number[]): void {
+		let bound = -1;
+		for (let r = 0; r < runs.length; r += 3) {
+			if (runs[r] !== bound) {
+				bound = runs[r];
+				const held = this.imageGroups.get(batch.textures[bound].asset);
+				if (held) pass.setBindGroup(1, held.group);
+			}
+			pass.draw(6 * runs[r + 2], 1, runs[r + 1] * 6);
+			this.tally.draws++;
+		}
 	}
 
 	/** Each quad's texture, numbered in the order they first appear: see byTexture. */
@@ -9861,7 +10121,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		out.length = 0;
 		for (let i = 0; i < order.length; i++) out.push(order[i]);
 		const t = this.imageTexture;
-		out.sort((a, b) => t[a] - t[b] || a - b);
+		const slot = this.slotOf;
+		out.sort((a, b) => t[a] - t[b] || slot[a] - slot[b]);
 		return out;
 	}
 
@@ -9871,14 +10132,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 */
 	private imageDraws(pass: GPURenderPassEncoder, order: readonly number[], counted = true): void {
 		let bound = "";
+		const slot = this.slotOf;
 		for (let i = 0; i < order.length; ) {
-			const first = order[i];
-			const asset = this.imageList[first].asset;
+			const first = slot[order[i]];
+			const asset = this.imageList[order[i]].asset;
 			let n = 1;
 			while (
 				i + n < order.length &&
-				order[i + n] === first + n &&
-				this.imageList[first + n].asset === asset
+				slot[order[i + n]] === first + n &&
+				this.imageList[order[i + n]].asset === asset
 			)
 				n++;
 			if (asset !== bound) {
@@ -9914,6 +10176,19 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private planesOf: Float32Array | null = null;
 	private planesNow: Float32Array | null = null;
 
+	/** viewPlanes at unit length (cullInto's), worked out once a frame. */
+	private unitPlanes(): Float64Array | null {
+		const planes = this.viewPlanes();
+		if (!planes) return null;
+		if (this.unitOf !== planes) {
+			this.unitOf = planes;
+			unitPlanes(planes, this.unitNow);
+		}
+		return this.unitNow;
+	}
+	private unitOf: Float32Array | null = null;
+	private readonly unitNow = new Float64Array(16);
+
 	/**
 	 * The solid parts' Decals and Textures on a face of the reflection cube,
 	 * over the parts just drawn, farthest from its middle first.
@@ -9926,6 +10201,30 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	): void {
 		if (!this.imageVertices || this.imageList.length === 0) return;
 		if (!passesOf(this.render.features).images) return;
+		const byTexture = featureOn(this.render.features, "reflImagesTest");
+		const batch = this.imagesBatched();
+		if (batch && !byTexture) {
+			// By texture (imagesByTextureTest), as the view lays them: every free
+			// quad, the cube's faces seeing all round; then the rest farthest first.
+			pass.setPipeline(pipe);
+			pass.setBindGroup(2, face);
+			pass.setVertexBuffer(0, this.imageVertices);
+			this.textureDraws(pass, batch, null, null, null, false);
+			const order = this.imageOrder;
+			cullInto(
+				order,
+				this.imageFar,
+				this.imageList,
+				batch.ordered,
+				at,
+				this.imageReady,
+				null,
+				null,
+			);
+			zIndexOrder(batch, order);
+			this.imageDraws(pass, order, false);
+			return;
+		}
 		const order = imageOrder(this.imageList, "solid", at, (asset) => this.imageGroups.has(asset));
 		if (order.length === 0) return;
 		pass.setPipeline(pipe);
@@ -9936,7 +10235,6 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// switch (reflImagesTest): by texture, which lays images on one face in
 		// another order. A face was a draw for each of 541 quads at a showcase
 		// place's auditorium, a face every few frames while flying (6 Dec 2026).
-		const byTexture = featureOn(this.render.features, "reflImagesTest");
 		this.imageDraws(pass, byTexture ? this.byTexture(order) : order, false);
 	}
 
@@ -9948,6 +10246,31 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// Decals and Textures off: none drawn, so none over the glow either.
 		if (!passesOf(this.render.features).images) return;
 		const order = this.imageOrder;
+		const planes = this.viewPlanes();
+		const reach = this.cullView
+			? { from: this.cullView.eye, distance: this.quality.distance }
+			: null;
+		const batch = this.imagesBatched();
+		if (batch) {
+			// By texture (imagesByTextureTest): the free quads, then the rest in
+			// the scene's order among themselves, as they were.
+			pass.setPipeline(this.imageVeil);
+			pass.setVertexBuffer(0, this.imageVertices);
+			this.textureDraws(pass, batch, planes, reach, null, true);
+			// In the scene's order, kept ascending.
+			cullInto(
+				order,
+				this.imageFar,
+				this.imageList,
+				batch.kept,
+				null,
+				this.imageReady,
+				this.unitPlanes(),
+				reach,
+			);
+			this.groupedDraws(pass, order, true);
+			return;
+		}
 		// Both layers, in the buffer's order: the veil writes no colour to blend.
 		imageOrderInto(
 			order,
@@ -9956,8 +10279,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			null,
 			ORIGIN,
 			this.imageReady,
-			this.viewPlanes(),
-			this.cullView ? { from: this.cullView.eye, distance: this.quality.distance } : null,
+			planes,
+			reach,
 		);
 		if (order.length === 0) return;
 		order.sort((a, b) => a - b);

@@ -368,6 +368,8 @@ export interface SceneImage {
 	 * image over Neon dims as it covers it.
 	 */
 	layer?: "solid" | "seeThrough";
+	/** ZIndex, where not 1: on one face, a higher one is drawn over a lower one, as Studio does. */
+	zIndex?: number;
 }
 
 const PARTS = new Set([
@@ -822,7 +824,9 @@ export function faceImages(
 		}
 		const colour = child.props.get("Color3")?.value;
 		const tint = Array.isArray(colour) && colour.length === 3 ? (colour as number[]) : [1, 1, 1];
+		const zIndex = numberProp(child, "ZIndex", 1);
 		out.push({
+			...(zIndex !== 1 ? { zIndex } : {}),
 			asset,
 			part: id,
 			corners: [...corner(-1, 1), ...corner(1, 1), ...corner(1, -1), ...corner(-1, -1)],

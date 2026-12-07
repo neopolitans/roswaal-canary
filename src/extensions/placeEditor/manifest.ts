@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.129.0",
+	version: "0.129.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.129.1",
+			roswaal: "1.1.0-canary.288",
+			date: "2026-12-07",
+			text: "dofAlphaTest removed (0.128.0 reverted): the place shader and the image pipelines' blending are 0.127.0's again.",
+		},
 		{
 			version: "0.129.0",
 			roswaal: "1.1.0-canary.287",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.288",
+		date: "2026-12-07",
+		headline: "The blur kept in the picture is taken out.",
+		changed: [
+			"The Depth of field test switch \"blur kept in the picture\" is removed, and the place is drawn as in canary.285. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.287",
 		date: "2026-12-07",
 		headline: "Fewer draws for Decals and Textures.",

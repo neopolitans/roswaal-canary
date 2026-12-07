@@ -1139,7 +1139,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				// The images by texture off (on by default since canary.291): this is the depth alone.
 				a.view.setRender({
 					...DEFAULT_RENDER,
-					features: { ...onThisDevice(qualityLevel(TOP_LEVEL).features), imagesByTextureTest: false },
+					features: {
+						...onThisDevice(qualityLevel(TOP_LEVEL).features),
+						imagesByTextureTest: false,
+					},
 				});
 				// As before: the depth farthest first, as the colour is laid.
 				if (how === "farthest") inner.byTexture = (order) => order;
@@ -4765,6 +4768,115 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 240_000);
+
+	/**
+	 * The light grid's test switches, by a SurfaceLight in a sealed room, a
+	 * PointLight 2,000 studs off (past the grid, so not every part is drawn
+	 * grid-only) and a floor 3,000 studs wide under it all (a part reaching
+	 * past the grid). gridOnceTest builds the lit pipelines from
+	 * gridOnceShader, the lookups after the loop: the same picture, pixel for
+	 * pixel. gridOnlyTest draws every part grid-only, the floor too, with no
+	 * part left to the pipelines that work each light out: the room the same.
+	 */
+	it("draws the same light with the grid's lookups after the loop, and every part grid-only", async () => {
+		const { LIGHT_STRIDE, LIGHT_SURFACE, LIGHT_POINT, SURFACE_SPREAD } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const { gridOnceShader, placeShaderText } = await import(
+			"../src/extensions/placeEditor/app/viewport/webgpu.js"
+		);
+		// Only gridLamps differs, and the place's own text is untouched.
+		for (const half of [false, true]) {
+			const text = gridOnceShader(half);
+			expect(text).not.toBe(placeShaderText(half));
+			expect(text.split("fn gridLamps(").length).toBe(2);
+			const without = (t: string) => t.replace(/(\/\/[^\n]*\n)*fn gridLamps\([\s\S]*?\n}\n/, "");
+			expect(without(text)).toBe(without(placeShaderText(half)));
+		}
+		const surface = new Array(LIGHT_STRIDE).fill(0);
+		surface.splice(0, 8, 0, 24, 0, 24, 1, 1, 1, LIGHT_SURFACE);
+		surface.splice(8, 4, 0, -1, 0, Math.PI / 4);
+		surface.splice(12, 4, 4, 0, 0, SURFACE_SPREAD * 4);
+		surface.splice(16, 4, 0, 0, 4, 0);
+		const point = new Array(LIGHT_STRIDE).fill(0);
+		point.splice(0, 8, 2000, 10, 0, 16, 1, 1, 1, LIGHT_POINT);
+		const blocks: [number[], number[]][] = [
+			...roomBlocks([-30, 0, -30], [30, 30, 30], 8),
+			[
+				[0.4, 20, 4],
+				[0.2, 12, 0],
+			],
+			[
+				[3000, 2, 3000],
+				[0, -10, 0],
+			],
+		];
+		const { place, lighting } = await blockPlace(blocks, [...surface, ...point]);
+		const camera: Camera = { eye: [-24, 26, 0], at: [0, 14, 0], near: 0.5, far: 5000 };
+		const run = async (extra: Partial<RenderFeatures>) => {
+			const { view, draw, shot } = await placeView(
+				place,
+				{ ...lighting, soft: false },
+				camera,
+				extra,
+			);
+			view.setLightGrid(4);
+			for (let i = 0; i < 200 && (i < 30 || view.lightGridFilling()); i++) await draw(camera);
+			await view.pipelinesReady();
+			await draw(camera, 30);
+			const s = await shot();
+			const inner = view as unknown as {
+				gridOnlyAll: boolean;
+				gridOnceModule?: GPUShaderModule;
+				genericFrame: boolean;
+				runsGrid: Map<object, number[]>;
+				runsRest: Map<object, number[]>;
+			};
+			// Drawn with the pipelines built for the switches, from gridOnceShader's module where asked.
+			expect(inner.genericFrame).toBe(false);
+			expect(!!inner.gridOnceModule).toBe(!!extra.gridOnceTest);
+			const count = (m: Map<object, number[]>) => {
+				let n = 0;
+				for (const runs of m.values()) for (let i = 1; i < runs.length; i += 2) n += runs[i];
+				return n;
+			};
+			const drawn = {
+				all: inner.gridOnlyAll,
+				grid: count(inner.runsGrid),
+				rest: count(inner.runsRest),
+			};
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+			return { s, drawn };
+		};
+		const base = await run({});
+		// The PointLight lies past the grid: not every part grid-only, the floor
+		// drawn with the rest.
+		expect(base.drawn.all).toBe(false);
+		expect(base.drawn.rest).toBeGreaterThan(0);
+		const once = await run({ gridOnceTest: true });
+		expect(lumaShift(base.s.px, once.s.px, base.s.red)).toEqual({
+			mean: 0,
+			darker: 0,
+			brighter: 0,
+			p50: 0,
+			p95: 0,
+			p99: 0,
+			max: 0,
+		});
+		const only = await run({ gridOnlyTest: true });
+		expect(only.drawn.rest).toBe(0);
+		expect(only.drawn.grid).toBe(base.drawn.grid + base.drawn.rest);
+		expect(lumaShift(base.s.px, only.s.px, base.s.red)).toEqual({
+			mean: 0,
+			darker: 0,
+			brighter: 0,
+			p50: 0,
+			p95: 0,
+			p99: 0,
+			max: 0,
+		});
+	}, 300_000);
 
 	/**
 	 * Atmosphere's haze and the end of the sun's shadows, as fitted to

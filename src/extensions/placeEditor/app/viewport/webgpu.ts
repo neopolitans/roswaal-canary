@@ -307,6 +307,17 @@ export function placeShaderText(half: boolean): string {
 	return (half ? HALF.on : HALF.off) + SHADER;
 }
 
+/**
+ * The place's shader with GRID_LAMPS_ONCE for gridLamps: the lit pipelines'
+ * module where the test switch gridOnceTest is on (LIT_GRID_ONCE). `half`:
+ * with f16 on, as the place's own module was built.
+ */
+export function gridOnceShader(half: boolean): string {
+	const text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
+	if (text === SHADER) throw new Error("gridLamps is not in the place's shader");
+	return (half ? HALF.on : HALF.off) + text;
+}
+
 /** What a frame is to upscaling: the first since a move, the history full, beams or particles moving. */
 interface UpStep {
 	fresh: boolean;
@@ -382,6 +393,8 @@ const DARK_BITS =
 	FEATURE_BIT.surfaceLights |
 	FEATURE_BIT.lightHighlights |
 	FEATURE_BIT.halfLamps;
+/** A draw's runs where a group has none of it this frame: never added to. */
+const NO_RUNS: number[] = [];
 /** Light-against-chunk tests a frame at most, finding which parts a light reaches: see chunksLit. */
 const LIT_TESTS_A_FRAME = 400_000;
 /** How long the lights must be still before a part is told dark: not through a drag. */
@@ -1040,6 +1053,12 @@ const LIT_SOFT_LEAK = 1 << 25;
  * different to the developer's eye; so on by default.
  */
 const LIT_SUN_SIMPLE = 1 << 24;
+/**
+ * The test switch gridOnceTest, with the light grid on: the lit pipelines
+ * are built from gridOnceShader's module, not the place's (see
+ * GRID_LAMPS_ONCE). No code reads the bit; it keeps their pipelines apart.
+ */
+const LIT_GRID_ONCE = 1 << 23;
 
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;
@@ -1444,6 +1463,81 @@ const FX_UP = /* wgsl */ `${FX_FULL_TRIANGLE}
 @fragment fn fsUp(i: VO) -> @location(0) vec4f { return textureSampleLevel(layer, layerSampler, i.uv, 0.0); }
 `;
 
+/**
+ * The place's shader's gridLamps, as every lit pipeline has it: the lookups
+ * (gridLight) inside the loop over the cascades. See GRID_LAMPS_ONCE.
+ */
+const GRID_LAMPS = /* wgsl */ `// The finest cascade p is a cell inside, eased into the next over two
+// cells before its edge; past the coarsest, every light worked out here:
+// the one per-pixel loop left with the grid on, for parts the grid's
+// cascades do not reach (Far light grid's are 1,024 studs each way).
+fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
+	// Read half a cell out from the face, on its air side, as Studio's Soft
+	// voxels light a surface: not averaged with the cells inside its part.
+	let p = surface + n * (gridU.cascades[0].w * 0.5);
+	for (var k = 0u; k < ${LIGHT_GRID_CASCADES}u; k++) {
+		let g = gridU.cascades[k];
+		let half = g.w * f32(${LIGHT_GRID_CELLS}) * 0.5;
+		let off = abs(p - (g.xyz + vec3f(half)));
+		let edge = half - max(off.x, max(off.y, off.z));
+		if (edge <= g.w) { continue; }
+		let here = gridLight(k, p, n, v, gloss);
+		let ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
+		// A cell easing in after a jump blends from the next cascade's light,
+		// itself easing in, as an edge does; with every cell in (fade 1), t is
+		// ease and each light is as it was.
+		let t = max(ease, 1.0 - here.fade);
+		if (t <= 0.0) { return Lamps(here.diffuse, here.spec); }
+		// Not into a cascade hidden while it is filled again (see
+		// GRID_HIDDEN_AT), nor past the last: from none.
+		if (k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return Lamps(here.diffuse * here.fade, here.spec * here.fade); }
+		let next = gridLight(k + 1u, p, n, v, gloss);
+		return Lamps(mix(here.diffuse, next.diffuse * next.fade, t), mix(here.spec, next.spec * next.fade, t));
+	}
+	// Built for parts inside the coarsest cascade, none reaches here.
+	if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
+	return partLights(p, n, v, gloss);
+}`;
+
+/**
+ * gridLamps for the test switch gridOnceTest (LIT_GRID_ONCE): the same
+ * light, worked out in the same order, with the cascade found first and its
+ * two lookups written once each after the loop. In GRID_LAMPS they sit in
+ * the loop's body, which a compiler that unrolls the loop's five turns may
+ * copy into each: up to nine copies of gridLight's two texture reads, where
+ * the A12X pays for the code a shader carries whether it runs or not (see
+ * skyFarAt, canary.208). Only the pipelines built with the bit compile it
+ * (gridOnceShader); the place's shader itself is unchanged.
+ */
+const GRID_LAMPS_ONCE = /* wgsl */ `// The finest cascade p is a cell inside, eased into the next over two
+// cells before its edge; past the coarsest, every light worked out here.
+// The cascade and its ease are found first, the lookups made after.
+fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
+	let p = surface + n * (gridU.cascades[0].w * 0.5);
+	var k = ${LIGHT_GRID_CASCADES}u;
+	var ease = 0.0;
+	for (var c = 0u; c < ${LIGHT_GRID_CASCADES}u; c++) {
+		let g = gridU.cascades[c];
+		let half = g.w * f32(${LIGHT_GRID_CELLS}) * 0.5;
+		let off = abs(p - (g.xyz + vec3f(half)));
+		let edge = half - max(off.x, max(off.y, off.z));
+		if (edge <= g.w) { continue; }
+		k = c;
+		ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
+		break;
+	}
+	if (k >= ${LIGHT_GRID_CASCADES}u) {
+		if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
+		return partLights(p, n, v, gloss);
+	}
+	let here = gridLight(k, p, n, v, gloss);
+	let t = max(ease, 1.0 - here.fade);
+	if (t <= 0.0) { return Lamps(here.diffuse, here.spec); }
+	if (k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return Lamps(here.diffuse * here.fade, here.spec * here.fade); }
+	let next = gridLight(k + 1u, p, n, v, gloss);
+	return Lamps(mix(here.diffuse, next.diffuse * next.fade, t), mix(here.spec, next.spec * next.fade, t));
+}`;
+
 const SHADER = /* wgsl */ `${SOFT_FALL}
 struct U {
 	viewProj: mat4x4f, invViewProj: mat4x4f,
@@ -1730,37 +1824,7 @@ fn gridLight(k: u32, p: vec3f, n: vec3f, v: vec3f, gloss: f32) -> GridLit {
 	if (has(${FEATURE_BIT.lightHighlights}u)) { shine = pow(max(dot(n, normalize(l + v)), 0.0), gloss); }
 	return GridLit(lit * 1.25, lit * shine * 1.25, fade);
 }
-// The finest cascade p is a cell inside, eased into the next over two
-// cells before its edge; past the coarsest, every light worked out here:
-// the one per-pixel loop left with the grid on, for parts the grid's
-// cascades do not reach (Far light grid's are 1,024 studs each way).
-fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
-	// Read half a cell out from the face, on its air side, as Studio's Soft
-	// voxels light a surface: not averaged with the cells inside its part.
-	let p = surface + n * (gridU.cascades[0].w * 0.5);
-	for (var k = 0u; k < ${LIGHT_GRID_CASCADES}u; k++) {
-		let g = gridU.cascades[k];
-		let half = g.w * f32(${LIGHT_GRID_CELLS}) * 0.5;
-		let off = abs(p - (g.xyz + vec3f(half)));
-		let edge = half - max(off.x, max(off.y, off.z));
-		if (edge <= g.w) { continue; }
-		let here = gridLight(k, p, n, v, gloss);
-		let ease = clamp(1.0 - (edge - g.w) / (2.0 * g.w), 0.0, 1.0);
-		// A cell easing in after a jump blends from the next cascade's light,
-		// itself easing in, as an edge does; with every cell in (fade 1), t is
-		// ease and each light is as it was.
-		let t = max(ease, 1.0 - here.fade);
-		if (t <= 0.0) { return Lamps(here.diffuse, here.spec); }
-		// Not into a cascade hidden while it is filled again (see
-		// GRID_HIDDEN_AT), nor past the last: from none.
-		if (k + 1u >= ${LIGHT_GRID_CASCADES}u || gridU.cascades[k + 1u].x > ${GRID_HIDDEN_AT / 10}) { return Lamps(here.diffuse * here.fade, here.spec * here.fade); }
-		let next = gridLight(k + 1u, p, n, v, gloss);
-		return Lamps(mix(here.diffuse, next.diffuse * next.fade, t), mix(here.spec, next.spec * next.fade, t));
-	}
-	// Built for parts inside the coarsest cascade, none reaches here.
-	if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
-	return partLights(p, n, v, gloss);
-}
+${GRID_LAMPS}
 // Whether the half-size pass's sample at p stands for this pixel: at its
 // distance from the eye, and facing within about 25 degrees of it. On
 // distance alone, where two faces met a pixel took the light worked out for
@@ -4126,6 +4190,12 @@ export class WebGpuView implements ViewRenderer {
 		this.runsDark.clear();
 		this.runsRest.clear();
 		this.litBudget = LIT_TESTS_A_FRAME;
+		// The test switch gridOnlyTest: every part grid-only wherever the grid is
+		// read, as when every light lies inside it (gridOnlyAll).
+		this.gridOnlyForced =
+			!this.gridOnlyAll &&
+			this.gridOnlyBox !== null &&
+			featureOn(this.render.features, "gridOnlyTest");
 		// Occlusion's image is made only where a draw is tested against it (see
 		// occlusionTests), and not while the eye moves, which leaves it
 		// unusable; the depth path is chosen by it too (leanDepth).
@@ -4208,13 +4278,18 @@ export class WebGpuView implements ViewRenderer {
 			// lists a draw each frame, as first written (canary.173), were garbage
 			// on every frame: the likeliest cause of the 80 to 100 ms frames an
 			// iPad then showed while the camera moved, not on its GPU.
-			const box = this.gridOnlyAll ? null : this.gridOnlyBox;
+			const every = this.gridOnlyAll || this.gridOnlyForced;
+			const box = every ? null : this.gridOnlyBox;
 			const lit = dark ? this.chunksLit(draw.chunks, darkKey) : null;
 			let runs: number[];
 			if (!box && !lit) {
 				runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
-				// Drawn with the rest, by its runs, where other draws are split.
-				this.runsRest.set(draw, runs);
+				// Drawn with the rest, by its runs, where other draws are split;
+				// grid-only with gridOnlyTest, and none of it with the rest.
+				if (this.gridOnlyForced) {
+					this.runsGrid.set(draw, runs);
+					this.runsRest.set(draw, NO_RUNS);
+				} else this.runsRest.set(draw, runs);
 			} else {
 				let kept = this.splitKept.get(draw);
 				if (!kept) this.splitKept.set(draw, (kept = { all: [], grid: [], dark: [], rest: [] }));
@@ -4230,7 +4305,7 @@ export class WebGpuView implements ViewRenderer {
 					const group =
 						lit && lit[i] === 0
 							? kept.dark
-							: this.gridOnlyAll || (box && boxHolds(box, c.min, c.max))
+							: every || (box && boxHolds(box, c.min, c.max))
 								? kept.grid
 								: kept.rest;
 					addRun(group, c.first, c.count);
@@ -4269,7 +4344,8 @@ export class WebGpuView implements ViewRenderer {
 		darkKey: number | null,
 	): number[] {
 		const chunks = draw.chunks ?? [];
-		const box = this.gridOnlyAll ? null : this.gridOnlyBox;
+		const every = this.gridOnlyAll || this.gridOnlyForced;
+		const box = every ? null : this.gridOnlyBox;
 		const lit = darkKey !== null ? this.chunksLit(chunks, darkKey) : null;
 		let kept = this.splitKept.get(draw);
 		if (!kept) this.splitKept.set(draw, (kept = { all: [], grid: [], dark: [], rest: [] }));
@@ -4305,7 +4381,7 @@ export class WebGpuView implements ViewRenderer {
 				const group: "grid" | "dark" | "rest" =
 					lit && lit[i] === 0
 						? "dark"
-						: this.gridOnlyAll || (box && boxHolds(box, c.min, c.max))
+						: every || (box && boxHolds(box, c.min, c.max))
 							? "grid"
 							: "rest";
 				add(lists[group], last[group], any, c);
@@ -4317,6 +4393,10 @@ export class WebGpuView implements ViewRenderer {
 			this.runsGrid.set(draw, lists.grid);
 			this.runsDark.set(draw, lists.dark);
 			this.runsRest.set(draw, lists.rest);
+		} else if (this.gridOnlyForced) {
+			// gridOnlyTest: grid-only, and none of it with the rest.
+			this.runsGrid.set(draw, lists.all);
+			this.runsRest.set(draw, NO_RUNS);
 		} else this.runsRest.set(draw, lists.all);
 		return lists.all;
 	}
@@ -4600,6 +4680,8 @@ export class WebGpuView implements ViewRenderer {
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
+		if (this.gridCell !== null && this.hasLights && featureOn(features, "gridOnceTest"))
+			bits |= LIT_GRID_ONCE;
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -4638,7 +4720,11 @@ export class WebGpuView implements ViewRenderer {
 					const built = {
 						...desc,
 						// As a u32: a bit at 2^31 would make the bits negative here.
-						fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: bits >>> 0 } },
+						fragment: {
+							...fragment,
+							module: this.litModule(fragment.module, bits),
+							constants: { ...fragment.constants, FEATURES: bits >>> 0 },
+						},
 					};
 					return this.traceShaders
 						? this.traced(`lit ${kind} (set ${bits})`, built)
@@ -8442,7 +8528,7 @@ fn at(c: vec2i) -> u32 {
 					return lean ? use.solidWrite : use.solid;
 				};
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
-					pass.setPipeline(pick(this.gridOnlyAll ? grid : null));
+					pass.setPipeline(pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
 					this.solids(pass);
 				} else {
 					pass.setPipeline(pick(grid));
@@ -10740,6 +10826,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * grid-only, a floor wider than the grid too.
 	 */
 	private gridOnlyAll = false;
+	/**
+	 * The test switch gridOnlyTest, this frame (see cull): every solid part is
+	 * drawn grid-only as with gridOnlyAll, though some light lies past the
+	 * grid, whose light then reaches no pixel past the coarsest cascade.
+	 */
+	private gridOnlyForced = false;
 	/** The box a part must be wholly inside to be drawn grid-only (LIT_GRID_ONLY); null while it cannot be. */
 	private gridOnlyBox: { min: number[]; max: number[] } | null = null;
 	/** Each draw's lists for the split, kept and emptied each frame: see cull. */
@@ -10772,7 +10864,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			return this.device.createRenderPipelineAsync({
 				...desc,
 				// As a u32: see litFor.
-				fragment: { ...fragment, constants: { ...fragment.constants, FEATURES: features >>> 0 } },
+				fragment: {
+					...fragment,
+					module: this.litModule(fragment.module, features),
+					constants: { ...fragment.constants, FEATURES: features >>> 0 },
+				},
 			});
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
@@ -10788,6 +10884,22 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		this.solidPending.set(features, pending);
 		return null;
+	}
+
+	/** gridOnceShader's module, made the first time a pipeline asks for it. */
+	private gridOnceModule?: GPUShaderModule;
+
+	/**
+	 * The module a lit pipeline built for `bits` compiles: the place's own
+	 * (`module`), or with LIT_GRID_ONCE, gridOnceShader's, in the same
+	 * precision.
+	 */
+	private litModule(module: GPUShaderModule, bits: number): GPUShaderModule {
+		if ((bits & LIT_GRID_ONCE) === 0) return module;
+		this.gridOnceModule ??= this.device.createShaderModule({
+			code: gridOnceShader(this.halfOn),
+		});
+		return this.gridOnceModule;
 	}
 
 	/** The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY); null with no grid or while compiling. */

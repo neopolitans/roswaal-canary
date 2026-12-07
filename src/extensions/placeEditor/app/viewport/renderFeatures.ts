@@ -46,6 +46,8 @@ export interface RenderFeatures {
 	skyRestTest: boolean;
 	spreadOffTest: boolean;
 	easeOffTest: boolean;
+	gridOnceTest: boolean;
+	gridOnlyTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -183,6 +185,25 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			// What SurfaceLights cost a tablet: the light grid's lookups at each lit pixel.
+			f(
+				"gridOnceTest",
+				"Light grid looked up once (test)",
+				0,
+				"On trial: each pixel finds its light grid cascade first and then reads it, so the light objects' shader holds one copy of the lookup rather than one for each cascade. The picture is the same. Off at every level. WebGPU, with the Light object grid on.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"gridOnlyTest",
+				"Light objects from the grid alone (test)",
+				0,
+				"On trial: every part takes its light objects' light from the light grid alone, with no shader that works each light out at a pixel. Past the grid's reach, about 1,024 studs each way, parts get none. Decals and Textures are as before. Off at every level. WebGPU, with the Light object grid on.",
+				undefined,
 				false,
 				true,
 			),

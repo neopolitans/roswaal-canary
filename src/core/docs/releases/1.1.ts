@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.293",
+		date: "2026-12-07",
+		headline: "Two test switches for the light grid.",
+		added: [
+			"Two test switches, both off: Light grid looked up once, and Light objects from the grid alone. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.292",
 		date: "2026-12-07",
 		headline: "Neon's glow is as wide as Studio's on large screens.",

@@ -43,6 +43,7 @@ export interface RenderFeatures {
 	skyLookupTest: boolean;
 	reflImagesTest: boolean;
 	runsJoinedTest: boolean;
+	imagesByTextureTest: boolean;
 	slowGlowTest: boolean;
 	glowMarkerTest: boolean;
 	dofDepthTest: boolean;
@@ -191,6 +192,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: runs of parts in view are drawn as one across a few parts out of view, as WebGL2 draws them. The same picture in fewer draws, with more parts sent to the GPU. Off at every level. WebGPU.",
 				"frustumCulling",
+				false,
+				true,
+			),
+			f(
+				"imagesByTextureTest",
+				"Decals and Textures by texture (test)",
+				0,
+				"On trial: Decals and Textures on opaque parts are drawn in about one draw a texture; those stacked on one face keep their order, ZIndex first. Images on see-through parts are drawn farthest first, as before. Off at every level. WebGPU.",
+				"images",
 				false,
 				true,
 			),

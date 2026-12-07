@@ -1155,6 +1155,158 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		}, 240_000);
 
 	/**
+	 * The test switch imagesByTextureTest (7 Dec 2026): a row of blocks, each
+	 * with a Decal and two Textures; a block with a Decal and a see-through
+	 * Texture stacked on one face; in front of it a Texture on a part that is
+	 * not drawn, and a see-through part's Decal. By texture, the same picture
+	 * to the byte in fewer draws; the stack in ZIndex order, which with the
+	 * switch off is ignored; and an arriving image eased in as before.
+	 */
+	it("draws images by texture with the switch, stacks in ZIndex order, fades as before", async () => {
+		const { faceImages, SCENE_STRIDE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const { place, lighting, images } = await assetPlace();
+		const child = (className: string, asset: string, face: number, more: [string, number][] = []) =>
+			({
+				className,
+				children: [],
+				props: new Map<string, { value: unknown }>([
+					["Texture", { value: `rbxassetid://${asset}` }],
+					["Face", { value: face }],
+					...more.map(([k, v]): [string, { value: unknown }] => [k, { value: v }]),
+				]),
+			}) as unknown as RbxInstance;
+		const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+		const blockRow = (at: number[], size: number, id: number) => {
+			const r = new Float32Array(SCENE_STRIDE);
+			r.set([size, 0, 0, 0, size, 0, 0, 0, size, ...at]);
+			const words = new Uint32Array(r.buffer);
+			words[12] = 0xff80a0c0;
+			words[13] = id;
+			return r;
+		};
+		const sceneWith = (stack: RbxInstance[]): PlaceScene => {
+			const blocks = place.kinds.block;
+			const rows: Float32Array[] = [];
+			const quads: NonNullable<PlaceScene["images"]> = [];
+			const solid = (found: ReturnType<typeof faceImages>) =>
+				quads.push(...found.map((q) => ({ ...q, layer: "solid" as const })));
+			for (let k = 0; k < 6; k++) {
+				const at = [-30 + k * 9, 4, -12 + k * 5];
+				rows.push(blockRow(at, 6, 940000 + k));
+				const part = {
+					children: [child("Decal", "77", 1), child("Texture", "78", 2), child("Texture", "78", 0)],
+				} as unknown as RbxInstance;
+				solid(faceImages(part, 940000 + k, I, at, [6, 6, 6]));
+			}
+			// The stack, on the block's +Z face, towards the camera.
+			rows.push(blockRow([-10, 4, 22], 6, 940010));
+			solid(
+				faceImages(
+					{ children: stack } as unknown as RbxInstance,
+					940010,
+					I,
+					[-10, 4, 22],
+					[6, 6, 6],
+				),
+			);
+			// In front of it, on a part that is not drawn: a Texture, and a see-through part's Decal.
+			const floating = { children: [child("Texture", "77", 2)] } as unknown as RbxInstance;
+			solid(faceImages(floating, 940011, I, [-11, 4, 25.5], [3, 3, 0.4]));
+			const glassy = {
+				children: [child("Decal", "78", 2, [["Transparency", 0.3]])],
+			} as unknown as RbxInstance;
+			quads.push(
+				...faceImages(glassy, 940012, I, [-9.5, 4.5, 26.5], [3, 3, 0.4]).map((q) => ({
+					...q,
+					layer: "seeThrough" as const,
+				})),
+			);
+			const data = new Float32Array((blocks.count + rows.length) * SCENE_STRIDE);
+			data.set(blocks.data.subarray(0, blocks.count * SCENE_STRIDE));
+			rows.forEach((r, k) => data.set(r, (blocks.count + k) * SCENE_STRIDE));
+			return {
+				...place,
+				kinds: { ...place.kinds, block: { data, count: blocks.count + rows.length } },
+				images: [...(place.images ?? []), ...quads],
+			};
+		};
+		const see = ["Transparency", 0.4] as [string, number];
+		// In the children's order, as Studio draws a stack of equal ZIndex.
+		const plain = sceneWith([child("Decal", "77", 2), child("Texture", "78", 2, [see])]);
+		// The other way round in the tree, ZIndex putting them back.
+		const ranked = sceneWith([
+			child("Texture", "78", 2, [see, ["ZIndex", 2]]),
+			child("Decal", "77", 2, [["ZIndex", 1]]),
+		]);
+		const features = onThisDevice(qualityLevel(TOP_LEVEL).features);
+		const drawn = async (scene: PlaceScene, on: boolean) => {
+			const a = await assetView(scene, lighting, "full");
+			a.view.setRender({ ...DEFAULT_RENDER, features: { ...features, imagesByTextureTest: on } });
+			a.view.setImage("77", images[0]);
+			a.view.setImage("78", images[1]);
+			await a.settle();
+			const shot = await a.shot();
+			const draws = a.view.stats().draws;
+			await a.view.gone();
+			expect(a.view.gpuErrors()).toEqual([]);
+			a.view.destroy();
+			return { ...shot, draws };
+		};
+		const same = { mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+		const off = await drawn(plain, false);
+		const on = await drawn(plain, true);
+		expect(lumaShift(off.px, on.px, off.red)).toEqual(same);
+		expect(on.draws).toBeLessThan(off.draws);
+		// ZIndex orders the stack with the switch on: as the plain one.
+		const rankedOn = await drawn(ranked, true);
+		expect(lumaShift(on.px, rankedOn.px, on.red)).toEqual(same);
+		// With it off, the tree's order, as before: the stack the other way up.
+		const rankedOff = await drawn(ranked, false);
+		expect(lumaShift(on.px, rankedOff.px, on.red).max).toBeGreaterThan(0);
+		// An image arriving with the place on the screen eases in, by texture too.
+		const a = await assetView(plain, lighting, "full");
+		a.view.setRender({ ...DEFAULT_RENDER, features: { ...features, imagesByTextureTest: true } });
+		await a.settle();
+		const before = await a.shot();
+		a.clock.ticking = false;
+		a.view.setImage("77", images[0]);
+		a.view.setImage("78", images[1]);
+		await a.frame();
+		expect(lumaShift(before.px, (await a.shot()).px, before.red).max).toBe(0);
+		a.clock.now += 125;
+		await a.frame();
+		const half = await a.shot();
+		a.clock.ticking = true;
+		await a.settle();
+		const after = await a.shot();
+		expect(lumaShift(on.px, after.px, on.red)).toEqual(same);
+		// Halfway: between the face's and the images' where they change the picture.
+		let changed = 0;
+		let between = 0;
+		for (let i = 0; i < before.px.length; i += 4) {
+			let differs = false;
+			let inside = true;
+			for (let c = 0; c < 3; c++) {
+				const lo = Math.min(before.px[i + c], after.px[i + c]);
+				const hi = Math.max(before.px[i + c], after.px[i + c]);
+				if (hi - lo > 2) differs = true;
+				if (half.px[i + c] < lo - 1 || half.px[i + c] > hi + 1) inside = false;
+			}
+			if (!differs) continue;
+			changed++;
+			if (inside) between++;
+		}
+		// But a few where the stack's two images, each halfway, are not between.
+		expect(changed).toBeGreaterThan(500);
+		expect(between).toBeGreaterThan(changed * 0.99);
+		await a.view.gone();
+		expect(a.view.gpuErrors()).toEqual([]);
+		a.view.destroy();
+	}, 300_000);
+
+	/**
 	 * The test switch runsJoinedTest (6 Dec 2026): runs of parts frustum
 	 * culling keeps are joined across the few parts out of view between them,
 	 * as WebGL2 joins them. Those parts are clipped, so the picture is the

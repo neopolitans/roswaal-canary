@@ -76,6 +76,7 @@ describe("the Rendering panel's switches", () => {
 			"skyLookupTest",
 			"reflImagesTest",
 			"runsJoinedTest",
+			"imagesByTextureTest",
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",

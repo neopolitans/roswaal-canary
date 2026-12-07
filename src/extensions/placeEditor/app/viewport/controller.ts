@@ -2662,7 +2662,7 @@ export class ViewportController {
 	 * half; Half finds it at half; Quarter blurs it at a quarter as well.
 	 */
 	private viewQualityFor(q: QualityLevel, ratio: number): ViewQuality {
-		const level = viewQuality(q, ratio);
+		const level = { ...viewQuality(q, ratio), ...this.screenHigh() };
 		const set = (() => {
 			switch (this.options.bloomResolution) {
 				case "full":
@@ -2680,6 +2680,16 @@ export class ViewportController {
 		if (saving === "quarter") return { ...set, glowHalf: true, glowCoarse: true };
 		if (saving === "half") return { ...set, glowHalf: true };
 		return set;
+	}
+
+	/**
+	 * The screen's own pixels down the view, whatever the render scale: the
+	 * glow is as many of them wide (ViewQuality.screenHigh). None before the
+	 * view has a size.
+	 */
+	private screenHigh(): { screenHigh?: number } {
+		const down = this.els?.holder.clientHeight ?? 0;
+		return down > 0 ? { screenHigh: Math.round(down * (devicePixelRatio || 1)) } : {};
 	}
 
 	/** The sun's shadow maps' side: Settings', or the quality level's. */

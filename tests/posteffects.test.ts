@@ -27,6 +27,7 @@ import {
 	GLOW_GAIN,
 	GLOW_SPREAD,
 	glowShape,
+	glowSpread,
 	gradeBlock,
 	postActive,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
@@ -247,6 +248,20 @@ describe("Bloom, which is Neon's glow", () => {
 		const g = (size: number) => glowShape(bloom(2, 1, size), true).gain / GLOW_GAIN;
 		expect(g(56)).toBeCloseTo(1.92, 5);
 		expect(g(24)).toBe(1);
+	});
+
+	it("is as many of the screen's pixels wide past the view it was fitted in, at any render scale", () => {
+		const shape = glowShape(bloom(2, 1, 56), true);
+		// In a view as tall as the fit's, or shorter, the share of the view fitted, to the bit.
+		expect(glowSpread(1049, shape, 1049)).toBe(shape.spread * 1049);
+		expect(glowSpread(250, shape, 500)).toBe(shape.spread * 250);
+		// An iPad Pro's Native, 1876 tall: as wide as at 1049, in the screen's pixels.
+		const screenPx = (high: number, screen: number) =>
+			(glowSpread(high, shape, screen) * screen) / high;
+		expect(screenPx(1876, 1876)).toBeCloseTo(shape.spread * 1049, 9);
+		// Its targets a quarter of the view, or the view drawn at 0.75: the same on the screen.
+		expect(screenPx(469, 1876)).toBeCloseTo(shape.spread * 1049, 9);
+		expect(screenPx(1407 / 4, 1876)).toBeCloseTo(shape.spread * 1049, 9);
 	});
 
 	it("strengthens more slowly than Intensity, and is gone at 0", () => {

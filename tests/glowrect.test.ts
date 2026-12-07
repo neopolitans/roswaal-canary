@@ -100,7 +100,7 @@ describe("the glow's reach", () => {
 			it(`covers every pixel the blur lights, ${view} pixels at 1/${share}, ${wide}x the spread`, () => {
 				const w = Math.max(1, Math.round(view / share));
 				const qh = Math.max(1, Math.round(w / 2));
-				const spread = glowSpread(w, { spread: GLOW_SPREAD * wide } as never);
+				const spread = glowSpread(w, { spread: GLOW_SPREAD * wide } as never, view);
 				const reach = glowReach({ width: view, height: view }, { w, h: w, qh }, spread);
 				const far = Math.max(
 					farthestGlow(view, share, spread, Math.floor(view / 2)),
@@ -108,8 +108,10 @@ describe("the glow's reach", () => {
 				);
 				expect(far).toBeGreaterThan(0);
 				expect(far).toBeLessThanOrEqual(reach);
-				// And not far more: the rectangle is worth having.
-				expect(reach).toBeLessThan(far * 1.2 + 32);
+				// And not far more: the rectangle is worth having. Past the
+				// blur's own, a few texels of the targets' for the reads
+				// between them, so more of the view's pixels at a quarter.
+				expect(reach).toBeLessThan(far * 1.2 + 16 * share);
 			});
 });
 

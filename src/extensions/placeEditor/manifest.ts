@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.129.2",
+	version: "0.130.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.130.0",
+			roswaal: "1.1.0-canary.290",
+			date: "2026-12-07",
+			text: "Tests switches, off: skyRestTest (sky maps not redrawn for the eye's height while it moves; crossing chunks through skyReachClip, a vertex-only cut, not the discarding skyReachDepth), spreadOffTest (SurfaceLights' spread written as 0: lightsWithoutSpread), easeOffTest (no in-cell ease; refills read at once). The place shader is unchanged.",
+		},
 		{
 			version: "0.129.2",
 			roswaal: "1.1.0-canary.289",

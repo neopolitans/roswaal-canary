@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.290",
+		date: "2026-12-07",
+		headline: "Three test switches for lighter flying.",
+		added: [
+			"Three test switches, all off: Sky maps redrawn only at rest, SurfaceLight side spread off, and Lighting cells eased in off. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.289",
 		date: "2026-12-07",
 		headline: "Six test switches are retired, and the place's shader is smaller.",

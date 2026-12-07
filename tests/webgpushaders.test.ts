@@ -1136,6 +1136,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				const inner = a.view as unknown as {
 					byTexture: (order: readonly number[]) => readonly number[];
 				};
+				// The images by texture off (on by default since canary.291): this is the depth alone.
+				a.view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(qualityLevel(TOP_LEVEL).features), imagesByTextureTest: false },
+				});
 				// As before: the depth farthest first, as the colour is laid.
 				if (how === "farthest") inner.byTexture = (order) => order;
 				a.view.setImage("77", images[0]);
@@ -1336,11 +1341,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const place: PlaceScene = { ...one, kinds: { ...one.kinds, block: { data, count } } };
 			const drawn = async (joined: boolean) => {
 				const a = await assetView(place, lighting, depthPath);
-				if (joined)
-					a.view.setRender({
-						...DEFAULT_RENDER,
-						features: { ...onThisDevice(qualityLevel(TOP_LEVEL).features), runsJoinedTest: true },
-					});
+				// On by default since canary.291: set either way here.
+				a.view.setRender({
+					...DEFAULT_RENDER,
+					features: { ...onThisDevice(qualityLevel(TOP_LEVEL).features), runsJoinedTest: joined },
+				});
 				a.view.setImage("77", images[0]);
 				a.view.setImage("78", images[1]);
 				await a.settle();

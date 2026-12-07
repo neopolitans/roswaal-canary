@@ -128,33 +128,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 	{
 		title: "Tests",
 		features: [
-			f(
-				"reflImagesTest",
-				"Reflections' images by texture (test)",
-				0,
-				"On trial: reflections draw Decals and Textures by texture, in far fewer draws. Images stacked on one face may swap order in reflections. Off at every level. WebGPU.",
-				"sceneReflections",
-				false,
-				true,
-			),
-			f(
-				"runsJoinedTest",
-				"Culled parts' draws joined (test)",
-				0,
-				"On trial: runs of parts in view are drawn as one across a few parts out of view, as WebGL2 draws them. The same picture in fewer draws, with more parts sent to the GPU. Off at every level. WebGPU.",
-				"frustumCulling",
-				false,
-				true,
-			),
-			f(
-				"imagesByTextureTest",
-				"Decals and Textures by texture (test)",
-				0,
-				"On trial: Decals and Textures on opaque parts are drawn in about one draw a texture; those stacked on one face keep their order, ZIndex first. Images on see-through parts are drawn farthest first, as before. Off at every level. WebGPU.",
-				"images",
-				false,
-				true,
-			),
 			// The depth of field's speed-ups, each on its own and in the order to
 			// try them: the last makes the canvas readable, which the others never do.
 			f(
@@ -387,6 +360,30 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Frustum culling",
 				0,
 				"Parts outside the view are not drawn. The wireframe shows what is left.",
+			),
+			// The draw savings tried as Tests in canary.287, on by default since
+			// canary.291 at the author's word: the iPad's peaks rose 2-3 Hz with
+			// the images drawn by texture. Their keys keep their test names.
+			f(
+				"imagesByTextureTest",
+				"Decals and Textures by texture",
+				0,
+				"Decals and Textures on opaque parts are drawn in about one draw a texture; those stacked on one face keep their order, ZIndex first. Images on see-through parts are drawn farthest first. Off, each image is drawn farthest first, in about one draw each. WebGPU.",
+				"images",
+			),
+			f(
+				"runsJoinedTest",
+				"Culled parts' draws joined",
+				0,
+				"Runs of parts in view are drawn as one across a few parts out of view, as WebGL2 draws them: the same picture in fewer draws, with more parts sent to the GPU. WebGPU.",
+				"frustumCulling",
+			),
+			f(
+				"reflImagesTest",
+				"Reflections' images by texture",
+				0,
+				"Reflections draw Decals and Textures by texture, in far fewer draws. Images stacked on one face may swap order in reflections. WebGPU.",
+				"sceneReflections",
 			),
 			f(
 				"occlusionCulling",

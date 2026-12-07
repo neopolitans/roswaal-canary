@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.291",
+		date: "2026-12-07",
+		headline: "Fewer draws by default.",
+		changed: [
+			"Decals and Textures by texture, culled parts' draws joined and reflections' images by texture are on by default, in the Rendering panel's Performance. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.290",
 		date: "2026-12-07",
 		headline: "Three test switches for lighter flying.",

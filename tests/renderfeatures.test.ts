@@ -70,9 +70,6 @@ describe("the Rendering panel's switches", () => {
 			),
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
-			"reflImagesTest",
-			"runsJoinedTest",
-			"imagesByTextureTest",
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",

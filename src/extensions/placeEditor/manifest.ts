@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.130.0",
+	version: "0.131.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.131.0",
+			roswaal: "1.1.0-canary.291",
+			date: "2026-12-07",
+			text: "imagesByTextureTest, runsJoinedTest and reflImagesTest are on at every level and moved from Tests to Performance (\"Decals and Textures by texture\", \"Culled parts' draws joined\", \"Reflections' images by texture\"); their keys keep their test names.",
+		},
 		{
 			version: "0.130.0",
 			roswaal: "1.1.0-canary.290",

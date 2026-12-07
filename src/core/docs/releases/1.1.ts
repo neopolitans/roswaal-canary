@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.287",
+		date: "2026-12-07",
+		headline: "Fewer draws for Decals and Textures.",
+		changed: ["Decals and Textures take fewer draws in places with many of them. WebGPU."],
+		added: [
+			"Three test switches for fewer draws, all off: Decals and Textures by texture, culled parts' draws joined, and reflections' images by texture. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.286",
 		date: "2026-12-07",
 		headline: "A fourth depth of field test switch.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.128.0",
+	version: "0.129.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.129.0",
+			roswaal: "1.1.0-canary.287",
+			date: "2026-12-07",
+			text: "Images' depth drawn by texture (on). Tests switches, off: imagesByTextureTest (imageBatch.ts: free images on blocks one draw per texture span in 64-stud Morton chunks, stacks and floating or see-through images layered by screen rectangle, ZIndex read for stacks), runsJoinedTest (culled runs joined across up to 32 out-of-view parts), reflImagesTest (reflection faces' images by texture).",
+		},
 		{
 			version: "0.128.0",
 			roswaal: "1.1.0-canary.286",

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.292",
+		date: "2026-12-07",
+		headline: "Neon's glow is as wide as Studio's on large screens.",
+		fixed: [
+			"Neon's glow no longer grows with the screen's height above about 1,050 pixels: it is as many pixels wide as Studio's, so a BloomEffect's Size looks the same on an iPad or a large monitor, and the blur costs less there.",
+			"Thin Neon keeps its glow at a lower render scale.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.291",
 		date: "2026-12-07",
 		headline: "Fewer draws by default.",

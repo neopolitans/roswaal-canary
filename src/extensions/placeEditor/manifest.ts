@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.131.0",
+	version: "0.131.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.131.1",
+			roswaal: "1.1.0-canary.292",
+			date: "2026-12-07",
+			text: "Neon's glow blur is a number of the screen's pixels: glowSpread(high, shape, screen) scales by min(1, GLOW_FITTED_HIGH 1049 / screen), screen the canvas's CSS height times devicePixelRatio (ViewQuality.screenHigh); the glow rectangle's reach and GLOW_THIN follow, WebGPU and WebGL2.",
+		},
 		{
 			version: "0.131.0",
 			roswaal: "1.1.0-canary.291",

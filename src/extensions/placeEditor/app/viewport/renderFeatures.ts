@@ -43,6 +43,9 @@ export interface RenderFeatures {
 	dofDepthTest: boolean;
 	dofSlightTest: boolean;
 	dofOverTest: boolean;
+	skyRestTest: boolean;
+	spreadOffTest: boolean;
+	easeOffTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -178,6 +181,35 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
+				false,
+				true,
+			),
+			// canary.282's lighting, a part at a time, to find what an iPad pays for.
+			f(
+				"skyRestTest",
+				"Sky maps redrawn only at rest (test)",
+				0,
+				"On trial: the sky's maps are not drawn again as the camera goes up or down until it stops, and parts that cross Sky light reach are kept whole rather than cut at it. Parts wholly past the reach still cast no sky shadow. Off at every level. WebGPU.",
+				"skyShadows",
+				false,
+				true,
+			),
+			f(
+				"spreadOffTest",
+				"SurfaceLight side spread off (test)",
+				0,
+				"On trial: SurfaceLights light only faces turned towards them, as before canary.282, per pixel and in the light grid. Off at every level. WebGPU.",
+				"surfaceLights",
+				false,
+				true,
+			),
+			// canary.277's ease, to weigh its passes while flying.
+			f(
+				"easeOffTest",
+				"Lighting cells eased in off (test)",
+				0,
+				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
+				"skyShadows",
 				false,
 				true,
 			),

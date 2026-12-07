@@ -4,7 +4,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { lightsOfKinds } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	lightsOfKinds,
+	lightsWithoutSpread,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
 import {
 	LIGHT_POINT,
 	LIGHT_SPOT,
@@ -44,5 +47,29 @@ describe("lights of the kinds switched on", () => {
 			1, 2, 4,
 		]);
 		expect(lightsOfKinds(lights, { point: false, spot: false, surface: false })).toEqual([]);
+	});
+});
+
+/**
+ * The test switch spreadOffTest: every SurfaceLight's side spread (its first
+ * half-side's w) written as 0, all else as it was, so the shaders' terms add
+ * nothing and their text is unchanged.
+ */
+describe("lights without the SurfaceLights' side spread", () => {
+	it("writes each spread as 0 and leaves the rest, and the list itself with none", () => {
+		const surface = row(3, LIGHT_SURFACE);
+		surface[12] = 4;
+		surface[15] = 3.76;
+		surface[16] = 2;
+		const lights = [...row(1, LIGHT_POINT), ...surface, ...row(4, LIGHT_SPOT)];
+		const out = lightsWithoutSpread(lights);
+		expect(out).not.toBe(lights);
+		const kept = [...lights];
+		kept[LIGHT_STRIDE + 15] = 0;
+		expect(out).toEqual(kept);
+		// The list given is not changed.
+		expect(lights[LIGHT_STRIDE + 15]).toBe(3.76);
+		expect(lightsWithoutSpread(kept)).toBe(kept);
+		expect(lightsWithoutSpread(undefined)).toBeUndefined();
 	});
 });

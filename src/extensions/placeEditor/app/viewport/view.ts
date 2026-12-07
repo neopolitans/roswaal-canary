@@ -2529,6 +2529,26 @@ export function lightsOfKinds(
 }
 
 /**
+ * The lights with every SurfaceLight's side spread (SURFACE_SPREAD, its
+ * first half-side's w) written as 0: the test switch spreadOffTest. The
+ * shaders' terms then add nothing, per pixel and in the light grid, whose
+ * alpha holds the spread's share: SurfaceLights as before canary.282, the
+ * place shader's text unchanged. The list itself where it has no spread.
+ */
+export function lightsWithoutSpread(
+	lights: readonly number[] | undefined,
+): readonly number[] | undefined {
+	if (!lights) return lights;
+	let out: number[] | null = null;
+	for (let i = 0; i + LIGHT_STRIDE <= lights.length; i += LIGHT_STRIDE) {
+		if (lights[i + 15] === 0) continue;
+		out ??= [...lights];
+		out[i + 15] = 0;
+	}
+	return out ?? lights;
+}
+
+/**
  * The lights that differ between two lists (LIGHT_STRIDE floats each, as
  * sceneLights writes them), each as the box it reaches: added, removed or
  * changed, a changed one both where it was and where it is. Null where there

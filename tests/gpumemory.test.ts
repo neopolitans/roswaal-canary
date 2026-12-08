@@ -9,6 +9,7 @@ import {
 	canvasBytes,
 	GpuMemory,
 	gpuTextureKind,
+	memoryLabel,
 	memoryLine,
 	memoryParts,
 	memoryText,
@@ -67,6 +68,46 @@ describe("what a WebGPU texture is for", () => {
 			"frame",
 		);
 	});
+
+	/**
+	 * The frame and its depth are copied into (the held place), so their
+	 * making alone said images; a Sky's six faces have six layers, so it said
+	 * a reflection cube. Their labels say what they are.
+	 */
+	it("takes a kind its label says over how the texture is made", () => {
+		const copied = BIND | COPY_DST | RENDER;
+		expect(
+			gpuTextureKind({
+				size: [800, 600],
+				format: "bgra8unorm",
+				usage: copied,
+				label: memoryLabel("frame", "the frame"),
+			}),
+		).toBe("frame");
+		expect(
+			gpuTextureKind({
+				size: [800, 600],
+				format: "depth32float",
+				usage: 0x01 | COPY_DST,
+				label: memoryLabel("frame", "the held place's depth"),
+			}),
+		).toBe("frame");
+		expect(
+			gpuTextureKind({
+				size: [512, 512, 6],
+				format: "rgba8unorm",
+				usage: copied,
+				label: memoryLabel("images", "the Sky's faces"),
+			}),
+		).toBe("images");
+		// Any other label is a name alone.
+		expect(
+			gpuTextureKind({ size: [512, 512, 6], format: "rgba8unorm", usage: copied, label: "sky: x" }),
+		).toBe("reflections");
+		expect(
+			gpuTextureKind({ size: [8, 8], format: "rgba8unorm", usage: copied, label: "the frame" }),
+		).toBe("images");
+	});
 });
 
 describe("counting a WebGPU device", () => {
@@ -94,6 +135,20 @@ describe("counting a WebGPU device", () => {
 		frame.destroy();
 		expect(memory.use().kinds.find((k) => k.kind === "frame")).toBeUndefined();
 		expect(memory.use(1000).total).toBe(16 * MB + 3 * MB + 256 + 1000);
+		// Copied into, but labelled a frame target: counted as one.
+		const held = device.createTexture({
+			size: [1024, 1024],
+			format: "rgba8unorm",
+			usage: 0x01 | 0x02,
+			label: memoryLabel("frame", "the held place"),
+		});
+		expect(memory.use().kinds.find((k) => k.kind === "frame")).toEqual({
+			kind: "frame",
+			bytes: 4 * MB,
+			count: 1,
+		});
+		held.destroy();
+		expect(memory.use().kinds.find((k) => k.kind === "frame")).toBeUndefined();
 	});
 
 	it("counts each view's own on one shared device, the device left as it was", () => {
@@ -238,6 +293,39 @@ describe("counting a WebGL2 context", () => {
 		const after = Object.fromEntries(memory.use().kinds.map((k) => [k.kind, k.bytes]));
 		expect(after.shadows).toBeUndefined();
 		expect(after.meshes).toBeUndefined();
+	});
+
+	/**
+	 * As WebGPU's labels file them (memoryLabel): a Sky's six faces, an array
+	 * filled from its images, among images; the frame and the held place's
+	 * copies, stored and drawn or blitted into, among frame targets.
+	 */
+	it("files a Sky's faces as images and the frame's copies as frame targets, as WebGPU does", () => {
+		const memory = new GpuMemory();
+		const gl = fakeGl();
+		trackWebGl2(gl, memory);
+		const RGBA8 = 0x8058;
+		const sky = {} as WebGLTexture;
+		gl.bindTexture(gl.TEXTURE_2D_ARRAY, sky);
+		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, RGBA8, 64, 64, 6);
+		(gl.texSubImage3D as (...a: unknown[]) => void)(
+			gl.TEXTURE_2D_ARRAY,
+			0,
+			0,
+			0,
+			0,
+			64,
+			64,
+			1,
+			0,
+			0,
+			{},
+		);
+		const held = {} as WebGLTexture;
+		gl.bindTexture(gl.TEXTURE_2D, held);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, RGBA8, 800, 600);
+		const by = Object.fromEntries(memory.use().kinds.map((k) => [k.kind, k.bytes]));
+		expect(by).toEqual({ images: 64 * 64 * 6 * 4, frame: 800 * 600 * 4 });
 	});
 });
 

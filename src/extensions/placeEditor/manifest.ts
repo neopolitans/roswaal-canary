@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.132.1",
+	version: "0.133.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.133.0",
+			roswaal: "1.1.0-canary.295",
+			date: "2026-12-08",
+			text: "Tests switches, off, in gridOnceShader's module alone (the place's shader unchanged): gridNoDirTest (LIT_GRID_NODIR, bit 31: gridLight skips gridB's direction read, the light taken along n; a probe), gridNarrowTest (gridU.info.z 1, else 2: the cascades' blend over one cell, not two).",
+		},
 		{
 			version: "0.132.1",
 			roswaal: "1.1.0-canary.294",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.295",
+		date: "2026-12-08",
+		headline: "Two more test switches for the light grid.",
+		added: [
+			"Two test switches, both off: Light grid without direction, a measurement that lights faces wrongly on purpose, and Light grid cascades blended narrower. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.294",
 		date: "2026-12-08",
 		headline: "Light objects cost tablets less by default.",

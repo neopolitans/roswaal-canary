@@ -313,10 +313,36 @@ export function placeShaderText(half: boolean): string {
  * with f16 on, as the place's own module was built.
  */
 export function gridOnceShader(half: boolean): string {
-	const text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
+	let text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
 	if (text === SHADER) throw new Error("gridLamps is not in the place's shader");
+	for (const [from, to] of gridOnceProbes()) {
+		if (!text.includes(from)) throw new Error("a probe's line is not in the place's shader");
+		text = text.replace(from, to);
+	}
 	return (half ? HALF.on : HALF.off) + text;
 }
+
+/**
+ * The test switch gridNoDirTest (LIT_GRID_NODIR), in gridOnceShader's module
+ * alone: gridLight skips gridB's read where it is made for the direction,
+ * the light taken as coming straight at the face, to measure what that read
+ * costs a tablet. Never in the pipelines for every switch.
+ */
+const gridOnceProbes = (): [string, string][] => [
+	[
+		"fn gridLight(k: u32,",
+		`fn gridNoDir() -> bool {
+	return FEATURES != 0xffffffffu && (FEATURES & ${LIT_GRID_NODIR}u) != 0u;
+}
+fn gridLight(k: u32,`,
+	],
+	[
+		"	if (since < 0.0) { b = textureSampleLevel(gridB, gridSampler, at, 0.0); }",
+		`	if (since < 0.0) {
+		if (gridNoDir()) { b = vec4f(n * (lum / g.w), 0.0); } else { b = textureSampleLevel(gridB, gridSampler, at, 0.0); }
+	}`,
+	],
+];
 
 /** What a frame is to upscaling: the first since a move, the history full, beams or particles moving. */
 interface UpStep {
@@ -1059,6 +1085,12 @@ const LIT_SUN_SIMPLE = 1 << 24;
  * GRID_LAMPS_ONCE). No code reads the bit; it keeps their pipelines apart.
  */
 const LIT_GRID_ONCE = 1 << 23;
+/**
+ * The test switch gridNoDirTest, with LIT_GRID_ONCE: see gridOnceProbes.
+ * The last bit free, so the bits are negative in JavaScript; FEATURES takes
+ * them unsigned (bits >>> 0).
+ */
+const LIT_GRID_NODIR = 0x80000000;
 
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;
@@ -1530,6 +1562,9 @@ fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 		if (gridOnly()) { return Lamps(vec3f(0.0), vec3f(0.0)); }
 		return partLights(p, n, v, gloss);
 	}
+	// The test switch gridNarrowTest (gridU.info.z 1, else 2): blended over
+	// the cell nearest the edge alone, not the two.
+	if (gridU.info.z < 1.5) { ease = clamp(2.0 * ease - 1.0, 0.0, 1.0); }
 	let here = gridLight(k, p, n, v, gloss);
 	let t = max(ease, 1.0 - here.fade);
 	if (t <= 0.0) { return Lamps(here.diffuse, here.spec); }
@@ -4123,8 +4158,12 @@ export class WebGpuView implements ViewRenderer {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
 		}
+		const narrow = featureOn(render.features, "gridNarrowTest");
+		const narrowChanged = narrow !== featureOn(this.render.features, "gridNarrowTest");
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
+		// gridNarrowTest: the grid's uniform holds the blend's width.
+		else if (narrowChanged) this.writeGridUniform();
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -4680,8 +4719,10 @@ export class WebGpuView implements ViewRenderer {
 		if (this.softLayer) bits |= LIT_SOFT_CASCADE;
 		if (this.softLayer && passesOf(features).sunThroughThin) bits |= LIT_SOFT_LEAK;
 		if (passesOf(features).simpleSun) bits |= LIT_SUN_SIMPLE;
-		if (this.gridCell !== null && this.hasLights && featureOn(features, "gridOnceTest"))
+		if (this.gridCell !== null && this.hasLights && featureOn(features, "gridOnceTest")) {
 			bits |= LIT_GRID_ONCE;
+			if (featureOn(features, "gridNoDirTest")) bits |= LIT_GRID_NODIR;
+		}
 		if (!this.hasLights)
 			bits &= ~(
 				FEATURE_BIT.pointLights |
@@ -11007,6 +11048,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			reach.min.every((v, a) => v >= box.min[a]) &&
 			reach.max.every((v, a) => v <= box.max[a]);
 		block[LIGHT_GRID_CASCADES * 4 + 1] = this.lighting?.soft ? 1 : 0;
+		// The cascades' blend in cells, read in gridOnceShader's module alone.
+		block[LIGHT_GRID_CASCADES * 4 + 2] = featureOn(this.render.features, "gridNarrowTest") ? 1 : 2;
 		this.device.queue.writeBuffer(this.gridUniform, 0, block);
 	}
 

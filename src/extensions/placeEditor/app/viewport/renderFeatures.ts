@@ -48,6 +48,8 @@ export interface RenderFeatures {
 	easeOffTest: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
+	gridNoDirTest: boolean;
+	gridNarrowTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -185,6 +187,26 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			// What a tablet pays for the light grid's second texture, and for the
+			// cascades' blend: probes, in the looked-up-once module alone.
+			f(
+				"gridNoDirTest",
+				"Light grid without direction (test)",
+				0,
+				"On trial, to measure, not to keep: pixels skip the light grid's second read, where its light comes from, and take it as coming straight at each face, so faces turned away are lit as if facing it. Off at every level. WebGPU, with the Light object grid and Light grid looked up once on.",
+				undefined,
+				false,
+				true,
+			),
+			f(
+				"gridNarrowTest",
+				"Light grid cascades blended narrower (test)",
+				0,
+				"On trial: where the light grid's finer cells give way to coarser ones, the two are blended over one cell rather than two, so fewer pixels read both. Off at every level. WebGPU, with the Light object grid and Light grid looked up once on.",
+				undefined,
 				false,
 				true,
 			),

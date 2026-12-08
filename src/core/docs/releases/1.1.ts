@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.303",
+		date: "2026-12-08",
+		headline: "About 100 MB less GPU memory on an iPad Pro.",
+		changed: [
+			"The view makes its working images only while it draws into them: the half-size lighting pass's, BlurEffect's, multisampling's, and click picking's depth, which the glow's now lends it. About 100 MB less at an iPad Pro's Native render scale, the picture unchanged. WebGPU.",
+			"Depth of field, Highlights and half-size particles give their memory back when turned off.",
+			"Profiler › Live's memory bar counts the frame and its depth as Frame targets, and the skybox as Images.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.302",
 		date: "2026-12-08",
 		headline: "Numbers with a range are sliders in Properties.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.136.0",
+	version: "0.136.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.136.1",
+			roswaal: "1.1.0-canary.303",
+			date: "2026-12-08",
+			text: "Frame targets made only while drawn into (memcuts d9f05599): the half pass's lamp targets (holdLampTargets, HALF_PASS_BITS), frameAcross on a BlurEffect's first blur (frameAcrossNow, dropFrameAcross), msaa only at samples > 1 (drawFar's stand-in freed by releaseIdle), pick depth shared with glowDepth (pickDepthNow), sky-open scratch only for the compute or fallback opening, easeSets freed between eases; DoF, Highlights and half particles free their targets when off (dropAllDof). gpuTextureKind reads a 'kind: name' label (memoryLabel): frame, depth and placeKept count as frame targets, the skybox as images.",
+		},
 		{
 			version: "0.136.0",
 			roswaal: "1.1.0-canary.300",

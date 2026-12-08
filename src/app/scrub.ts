@@ -1,0 +1,216 @@
+/**
+ * A slider field's drag, worked out apart from the page so it can be tested:
+ * how far a pointer's move takes the value, what Shift and Ctrl do, how a
+ * finger dragged away from the row grows finer, and when a run of key presses
+ * is one change.
+ *
+ * The field's full width covers the whole range. Shift makes a mouse drag ten
+ * times finer and Ctrl holds it to round steps. A finger has neither, so it
+ * is the distance from the row that refines it: nothing within 24 px, then
+ * half as fast for every 72 px further, down to a sixteenth. The value moves
+ * by each move times the speed then, so pressing or letting go of a key, or
+ * moving the finger nearer, changes how fast it moves and never where it is.
+ */
+
+import { dragLimits, nudgeStep, restDecimals, type SliderRange, snapStep } from "./sliderRange.js";
+
+/** How far a finger may stray from the row before a drag grows finer. */
+export const NEAR = 24;
+/** How much further each halving of the speed takes. */
+export const HALVING = 72;
+/** The finest a finger's drag goes. */
+export const FINEST = 1 / 16;
+/** How far a pointer moves before a press is a drag: a finger wobbles more than a mouse. */
+export const SLOP_FINGER = 8;
+export const SLOP_MOUSE = 3;
+/** Key presses on one field this close together are one change to undo. */
+export const BURST_MS = 1200;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** `v` to `d` decimals, as a number. */
+export function roundTo(v: number, d: number): number {
+	const f = 10 ** d;
+	return Math.round(v * f) / f;
+}
+
+/** A finger's speed `distance` px above or below the row it started on. */
+export function fingerSpeed(distance: number): number {
+	const d = Math.abs(distance);
+	return d <= NEAR ? 1 : Math.max(FINEST, 0.5 ** ((d - NEAR) / HALVING));
+}
+
+/** Decimals shown at `speed`: one more at half speed, two more at an eighth. */
+export function decimalsAt(range: SliderRange, speed: number, whole = false): number {
+	if (whole) return 0;
+	return restDecimals(range) + (speed <= 0.125 ? 2 : speed <= 0.5 ? 1 : 0);
+}
+
+/** "3.7× finer" for the readout, or nothing at full speed. */
+export function fineWords(speed: number): string {
+	return speed >= 0.995 ? "" : `${(1 / speed).toFixed(1).replace(/\.0$/, "")}× finer`;
+}
+
+/**
+ * What a pointer that has moved (`dx`, `dy`) since it went down is doing: too
+ * little yet to say, scrubbing, or, for a finger that set off more up or down
+ * than sideways, scrolling the panel, which the field then leaves alone.
+ */
+export function gestureOf(dx: number, dy: number, finger: boolean): "wait" | "scrub" | "scroll" {
+	if (Math.hypot(dx, dy) < (finger ? SLOP_FINGER : SLOP_MOUSE)) return "wait";
+	return finger && Math.abs(dy) > Math.abs(dx) ? "scroll" : "scrub";
+}
+
+/** A drag under way: the value it started from, the one it has reached unrounded, and its ends. */
+export interface Scrub {
+	start: number;
+	raw: number;
+	lo: number;
+	hi: number;
+	/** The field's width, which the whole range spans. */
+	width: number;
+	/** A finger or a pen, or any pointer in the touch layout: refined by distance, not keys. */
+	finger: boolean;
+	/** The middle of the row, which a finger's distance is measured from. */
+	trackY: number;
+	/** A whole-number property. */
+	whole: boolean;
+}
+
+export function startScrub(
+	range: SliderRange,
+	start: number,
+	field: { width: number; trackY: number },
+	finger: boolean,
+	whole = false,
+): Scrub {
+	const { lo, hi } = dragLimits(range, start);
+	return {
+		start,
+		raw: start,
+		lo,
+		hi,
+		width: Math.max(1, field.width),
+		finger,
+		trackY: field.trackY,
+		whole,
+	};
+}
+
+export interface ScrubStep {
+	/** The unrounded value, which the next move carries on from. */
+	raw: number;
+	/** The value as shown and written. */
+	value: number;
+	decimals: number;
+	speed: number;
+	/** A word for the field while a key changes the drag: "fine" with Shift, "snap 0.1" with Ctrl. */
+	mode: string;
+}
+
+/**
+ * The drag after a move of `dx` px sideways, the pointer at `y`, with Shift or
+ * Ctrl (or Cmd) held. Ctrl rounds what is shown and written, not `raw`, so
+ * letting it go carries on from where the pointer is rather than the step.
+ */
+export function scrubStep(
+	s: Scrub,
+	range: SliderRange,
+	move: { dx: number; y: number; shift: boolean; ctrl: boolean },
+): ScrubStep {
+	const speed = s.finger ? fingerSpeed(move.y - s.trackY) : move.shift ? 0.1 : 1;
+	const span = range.max - range.min;
+	const raw = clamp(s.raw + (move.dx * span * speed) / s.width, s.lo, s.hi);
+	if (!s.finger && move.ctrl) {
+		const snap = snapStep(range);
+		const decimals = Math.max(0, -Math.floor(Math.log10(snap) + 1e-9));
+		const value = clamp(roundTo(Math.round(raw / snap) * snap, decimals), s.lo, s.hi);
+		return { raw, value, decimals, speed, mode: `snap ${snap}` };
+	}
+	const decimals = decimalsAt(range, speed, s.whole);
+	const value = clamp(s.whole ? Math.round(raw) : roundTo(raw, decimals), s.lo, s.hi);
+	return { raw, value, decimals, speed, mode: !s.finger && move.shift ? "fine" : "" };
+}
+
+/** A value moved by `by` from `from`, as an arrow key does: held to the drag's ends. */
+export function nudged(range: SliderRange, from: number, by: number, whole = false): number {
+	const { lo, hi } = dragLimits(range, from);
+	const to = whole ? Math.round(from + by) : roundTo(from + by, restDecimals(range) + 2);
+	return clamp(to, lo, hi);
+}
+
+/**
+ * What a key does to a slider with the focus, its value at `from`: moves it
+ * by so much, types over it, or nothing. The arrows nudge by the last decimal
+ * shown, a tenth of that with Shift; Page Up and Page Down by a round step;
+ * Home and End go to the range's ends; Enter and F2 type.
+ */
+export function keyAction(
+	key: string,
+	shift: boolean,
+	range: SliderRange,
+	from: number,
+): { by: number } | "type" | null {
+	const nudge = nudgeStep(range) * (shift ? 0.1 : 1);
+	switch (key) {
+		case "ArrowRight":
+		case "ArrowUp":
+			return { by: nudge };
+		case "ArrowLeft":
+		case "ArrowDown":
+			return { by: -nudge };
+		case "PageUp":
+			return { by: snapStep(range) };
+		case "PageDown":
+			return { by: -snapStep(range) };
+		case "Home":
+			return { by: range.min - from };
+		case "End":
+			return { by: range.max - from };
+		case "Enter":
+		case "F2":
+			return "type";
+		default:
+			return null;
+	}
+}
+
+/** A value at rest, to as few decimals as it needs, as the rest of Properties shows numbers. */
+export function restText(range: SliderRange, v: number): string {
+	if (!Number.isFinite(v)) return String(v);
+	const most = restDecimals(range) + 2;
+	// A Float32's tail is not a digit anyone typed.
+	const plain = Number(v.toPrecision(7));
+	for (let d = 0; d <= most; d++)
+		if (Math.abs(roundTo(plain, d) - plain) < 1e-9) return String(roundTo(plain, d));
+	return String(roundTo(plain, most));
+}
+
+/**
+ * Where the readout goes in a panel running from `top` to `bottom`: at its
+ * top, or its foot when the finger is up there and would cover it.
+ */
+export function readoutTop(
+	panel: { top: number; bottom: number },
+	fingerY: number,
+	height: number,
+): number {
+	const top = fingerY < panel.top + height + 60 ? panel.bottom - height - 10 : panel.top + 8;
+	return Math.max(4, top);
+}
+
+/** The last key press written on a field: which, when, and the version of the place it left. */
+export interface Press {
+	key: string;
+	at: number;
+	stamp: string;
+}
+
+/**
+ * Whether a key press on `key` at `at`, written against the place at `stamp`,
+ * carries on the run `last` started: the same field, soon enough after, and
+ * nothing else written in between.
+ */
+export function joinsBurst(last: Press | null, key: string, at: number, stamp: string): boolean {
+	return last !== null && last.key === key && at - last.at < BURST_MS && last.stamp === stamp;
+}

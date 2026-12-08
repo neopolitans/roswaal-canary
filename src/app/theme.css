@@ -9722,6 +9722,206 @@ select.place-edit-field {
 	}
 }
 
+/* A number with a range is its own slider (SliderField.tsx): the field fills
+   from the left as far as the value is through the range, the number in the
+   middle of it. A drag sideways scrubs; a click types over it. */
+.place-prop-slider .place-prop-value {
+	display: flex;
+	min-width: 0;
+}
+
+.num-field {
+	--num-f: 0;
+	position: relative;
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
+	height: 20px;
+	margin-left: -5px;
+	padding: 0 16px;
+	box-sizing: border-box;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xs);
+	background: var(--bg-input);
+	color: var(--fg);
+	font: inherit;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	cursor: ew-resize;
+	/* A sideways drag is the field's; one that starts up or down scrolls. */
+	touch-action: pan-y;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	outline: none;
+}
+
+.num-field:hover {
+	border-color: var(--border-strong);
+}
+
+.num-field:focus-visible {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.num-field.num-field-dragging {
+	border-color: var(--accent);
+}
+
+.num-field-fill {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: calc(var(--num-f) * 100%);
+	background: color-mix(in srgb, var(--accent) 30%, transparent);
+	pointer-events: none;
+}
+
+/* The fill's leading edge, so where the value sits reads at a glance. Broken
+   where the number sits, so a number in the middle is never struck through. */
+.num-field-fill::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: 2px;
+	background: linear-gradient(var(--accent) 0 30%, transparent 30% 70%, var(--accent) 70%);
+}
+
+.num-field-empty .num-field-fill::after,
+.num-field-full .num-field-fill::after {
+	display: none;
+}
+
+.num-field-text {
+	position: relative;
+	pointer-events: none;
+}
+
+/* Past a soft range's end: full, with a notch at the end pointing on. */
+.num-field-past {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: 7px;
+	background: var(--accent);
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+	pointer-events: none;
+}
+
+/* Shift or Ctrl while a mouse drags: a word at the start. */
+.num-field-mode {
+	position: absolute;
+	left: 5px;
+	font-size: var(--text-xs);
+	font-weight: 600;
+	color: var(--accent);
+	pointer-events: none;
+}
+
+/* The arrows at the ends, for a mouse: shown on hover, never on a touch screen. */
+.num-field-step {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 15px;
+	display: grid;
+	place-items: center;
+	border: 0;
+	padding: 0;
+	background: none;
+	color: var(--fg-muted);
+	cursor: pointer;
+	visibility: hidden;
+}
+
+.num-field-step:hover {
+	color: var(--fg);
+	background: var(--bg-hover);
+}
+
+.num-field-step-down {
+	left: 0;
+}
+
+.num-field-step-up {
+	right: 0;
+}
+
+.num-field-over .num-field-step-up {
+	right: 8px;
+}
+
+@media (hover: hover) {
+	.num-field:hover .num-field-step,
+	.num-field:focus-visible .num-field-step {
+		visibility: visible;
+	}
+}
+
+.num-field-dragging .num-field-step {
+	visibility: hidden !important;
+}
+
+/* A touch screen: the row is the 44 px target, the field nearly all of it. */
+@media (hover: none) and (pointer: coarse) {
+	.place-prop.place-prop-slider {
+		min-height: 44px;
+	}
+
+	.num-field {
+		height: 36px;
+		padding: 0 12px;
+		font-size: var(--text-lg);
+	}
+}
+
+/* What a finger drags, large, over the panel: the finger covers the field. */
+.num-readout {
+	position: fixed;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	min-width: 150px;
+	padding: 8px 18px 9px;
+	box-sizing: border-box;
+	background: var(--bg-panel);
+	color: var(--fg);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-popover);
+	pointer-events: none;
+	transform: translateX(-50%);
+}
+
+.num-readout-name {
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+.num-readout-value {
+	font-size: 30px;
+	font-weight: 600;
+	line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+}
+
+.num-readout-fine {
+	min-height: 1.3em;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--accent);
+}
+
 .place-tags {
 	display: flex;
 	flex-wrap: wrap;

@@ -9,11 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.301",
+		date: "2026-12-08",
+		headline: "Panels over the place cost the view less.",
+		fixed: [
+			"Docked panels are solid, without the blur behind them that was worked out again under each panel every frame the place's view changed.",
+			"DataModel's tree draws only the rows in sight, and no longer draws itself again whenever the editor around it does.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.300",
 		date: "2026-12-08",
 		headline: "GPU memory as a bar, split by what holds it.",
 		added: [
-			"Rendering › Inspect shows GPU memory as one bar split by kind, as a phone's storage page does, with each kind's amount and share beneath it.",
+			"Profiler › Live shows GPU memory as one bar split by kind, as a phone's storage page does, with each kind's amount and share beneath it.",
 		],
 		affects: ["editor"],
 	},

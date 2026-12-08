@@ -510,6 +510,12 @@ export function App() {
 		(indices: readonly number[]) => viewport?.select(indices),
 		[viewport],
 	);
+	// The same function while the place is: a new one each render undid the
+	// DataModel tree's memo, and every row was drawn again with the shell.
+	const placeFile = project?.place ?? null;
+	const onOpenPlace = useCallback(() => {
+		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
+	}, [placeFile]);
 	// Settings' say in how the place is drawn: the editor's view's, and a benchmark's.
 	const viewOptions = useMemo(
 		() =>
@@ -2689,10 +2695,7 @@ export function App() {
 										inspecting={placeInspect?.index ?? null}
 										reveal={placeReveal}
 										onSelect={onPlaceSelect}
-										onOpenPlace={() =>
-											project.place &&
-											store.openSide({ kind: "place", doc: { path: project.place } })
-										}
+										onOpenPlace={onOpenPlace}
 										placeOpen={placeDoc !== null}
 										written={placeWritten}
 										editable={prefs.modifyDataModel}

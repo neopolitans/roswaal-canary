@@ -452,13 +452,16 @@ select optgroup {
 	pointer-events: auto;
 	flex: 0 1 auto;
 	overflow: hidden;
-	/* Nearly solid: a card holds dense text, and the graph showing through
-	   it reads as noise. The small clusters keep the lighter glass. */
-	background: color-mix(in srgb, var(--bg-panel) 98%, transparent);
+	/* Solid: a card holds dense text, and the graph showing through it reads
+	   as noise. It was 98% opaque over a backdrop blur, which showed next to
+	   nothing, yet over the place's view the browser worked the blur out
+	   again under each card every frame (canary.301; the author's iPad lost
+	   5-6 Hz with DataModel's tall card open). The small clusters keep the
+	   lighter glass. */
+	background: var(--bg-panel);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	box-shadow: var(--shadow-raised);
-	backdrop-filter: blur(14px) saturate(1.2);
 }
 
 /* The tree scrolls inside its own card, and Variables keeps the height of
@@ -9199,6 +9202,13 @@ button.tb.primary.danger:hover:not(:disabled) {
 .place-tree {
 	min-height: 96px;
 	overflow: auto;
+}
+
+/* Rows scrolled out of sight are not laid out or painted: a big place's
+   open folders list hundreds. Each keeps the height it last had. */
+.place-tree > .tree-row {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 24px;
 }
 
 .place-row .place-twist {

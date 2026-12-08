@@ -53,7 +53,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.136.0",
 			roswaal: "1.1.0-canary.300",
 			date: "2026-12-08",
-			text: "Rendering › Inspect's GPU memory is a bar split by kind (MemoryBar, place-memory-bar: thin, 2 px gaps, a part per kind in MEMORY_KINDS order by memoryParts, colours a validated categorical set per theme), its rows the key with each amount and share (shareText). memoryRows is gone; reports keep memoryLine.",
+			text: "Profiler › Live's GPU memory is a bar split by kind (MemoryBar, place-memory-bar: thin, 2 px gaps, a part per kind in MEMORY_KINDS order by memoryParts, colours a validated categorical set per theme), its rows the key with each amount and share (shareText). memoryRows is gone; reports keep memoryLine.",
 		},
 		{
 			version: "0.135.1",

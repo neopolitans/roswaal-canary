@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.302",
+		date: "2026-12-08",
+		headline: "Numbers with a range are sliders in Properties.",
+		added: [
+			"In Properties, a number with a known range, such as Transparency, Brightness, a light's Range or Atmosphere's Density, is a slider: drag it sideways, or click or tap it to type. Shift drags finer and Ctrl snaps to round steps; on a touch screen, moving your finger away from the row drags finer, and the value shows large at the top of the panel. A value typed past a soft range, such as Brightness 15, is kept.",
+			"Each drag, typed value or run of arrow-key presses is one step to undo.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.301",
 		date: "2026-12-08",
 		headline: "Panels over the place cost the view less.",

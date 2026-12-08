@@ -46,14 +46,15 @@ import {
 	VIEWPORT_RENDERERS,
 	VIEWPORT_SHADOW_MAPS,
 	VIEWPORT_SKY_PRECISIONS,
-	VIEWPORT_TEXTURE_COMPRESSIONS,
 	VIEWPORT_SKY_REACHES,
 	VIEWPORT_SKY_RESOLUTIONS,
 	VIEWPORT_STILL_FRAMES,
 	VIEWPORT_SUN_RESOLUTIONS,
+	VIEWPORT_TEXTURE_COMPRESSIONS,
 	VIEWPORT_TEXTURE_RESOLUTIONS,
 	VIEWPORT_UPSCALES,
 } from "../settings.js";
+import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
 import { FileButton } from "./FileButton.jsx";
@@ -1411,7 +1412,7 @@ function profileRebuildsKept(): boolean {
 	} catch {
 		// Storage refused: the device's default.
 	}
-	return !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+	return !touchScreen();
 }
 
 function keepProfileRebuilds(on: boolean): void {

@@ -7,13 +7,13 @@
 
 import { MATERIAL_TEXTURES, MATERIALS } from "../../core/materials.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import { touchScreen } from "../../touch.js";
 
 /**
  * Each map's side, in pixels: the texture array's size. Half on a touch
  * screen, where a tablet's memory is shared with everything else it runs.
  */
-export const TEXTURE_SIZE =
-	typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 256 : 512;
+export const TEXTURE_SIZE = touchScreen() ? 256 : 512;
 /** Its mip levels, down to one pixel. */
 export const TEXTURE_LEVELS = Math.log2(TEXTURE_SIZE) + 1;
 

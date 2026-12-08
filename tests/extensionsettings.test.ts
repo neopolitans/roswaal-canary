@@ -49,7 +49,7 @@ describe("an extension's settings", () => {
 			skyReach: "auto",
 			skyResolution: "full",
 			sunShadowResolution: "full",
-			skyMapPrecision: "full",
+			skyMapPrecision: "auto",
 			showNegativeImpact: false,
 			reflectionUpdates: "auto",
 			stillFrames: "auto",

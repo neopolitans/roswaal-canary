@@ -151,8 +151,9 @@ export const VIEWPORT_SUN_RESOLUTIONS = [
 	},
 ] as const;
 
-/** Sky shadow precision: the sky's shadow maps at 32 bits a texel, or 16. */
+/** Sky shadow precision: the sky's shadow maps at 32 bits a texel, or 16; Automatic 16 on a touch screen. */
 export const VIEWPORT_SKY_PRECISIONS = [
+	{ value: "auto", label: "Automatic" },
 	{ value: "full", label: "Full" },
 	{ value: "half", label: "Half" },
 ] as const;
@@ -265,8 +266,8 @@ export interface PlaceEditorSettings {
 	skyResolution: "full" | "half" | "quarter";
 	/** The sun's shadow at half size: see WebGpuView.setSunMode. */
 	sunShadowResolution: "full" | "half";
-	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. */
-	skyMapPrecision: "full" | "half";
+	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. Automatic is Half on a touch screen. */
+	skyMapPrecision: "auto" | "full" | "half";
 	/** Choices that slowed tested devices shown in Settings and the Rendering panel. */
 	showNegativeImpact: boolean;
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
@@ -454,9 +455,9 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Sky shadow precision",
 				help: "How finely the sky's shadow maps hold depth. Not the skybox.",
 				detail:
-					"The shadow maps Ambient lighting reads to find how much of the sky each surface sees: the skybox and its images are not these. Full, the default, holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+					"The shadow maps Ambient lighting reads to find how much of the sky each surface sees: the skybox and its images are not these. Full holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. Automatic, the default, is Half on a touch screen, whose memory is shorter, and Full elsewhere. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
 				type: "choice",
-				default: "full",
+				default: "auto",
 				choices: VIEWPORT_SKY_PRECISIONS,
 			},
 			{

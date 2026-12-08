@@ -555,7 +555,7 @@ export function App() {
 				textureCompression: sceneView.textureCompression ?? "auto",
 				skyResolution: sceneView.skyResolution ?? "full",
 				sunShadowResolution: sceneView.sunShadowResolution ?? "full",
-				skyMapPrecision: sceneView.skyMapPrecision ?? "full",
+				skyMapPrecision: sceneView.skyMapPrecision ?? "auto",
 				ambientLighting: sceneView.ambientLighting ?? "auto",
 				skyReach: sceneView.skyReach ?? "auto",
 				reflectionUpdates: sceneView.reflectionUpdates ?? "auto",

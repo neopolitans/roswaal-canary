@@ -9,6 +9,8 @@
  * changes the text costs a full build, and only the first time.
  */
 
+import { touchScreen } from "./touch.js";
+
 /** What this browser last saw of the shaders: see noteShaders. */
 export interface ShaderRecord {
 	/** The shaders' fingerprint at the last start (shaderFingerprint, webgpu.ts). */
@@ -114,7 +116,7 @@ export function autoBuildWanted(): boolean {
 	} catch {
 		// Not kept: the default.
 	}
-	return !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+	return !touchScreen();
 }
 
 export function setAutoBuild(on: boolean): void {

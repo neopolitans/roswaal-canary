@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.299",
+		date: "2026-12-08",
+		headline: "The sky's shadow maps take half the memory on tablets.",
+		changed: [
+			"Sky shadow precision is Automatic by default: Half on a touch screen, about 70 MB less in a large place, and Full elsewhere as before. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.298",
 		date: "2026-12-08",
 		headline: "Decals and Textures take a quarter of the memory on iPads.",

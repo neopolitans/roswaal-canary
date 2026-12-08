@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.135.0",
+	version: "0.135.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.135.1",
+			roswaal: "1.1.0-canary.299",
+			date: "2026-12-08",
+			text: "Sky shadow precision gains Automatic, the default (skyMapPrecision auto): Half on a touch screen ((pointer: coarse)), Full elsewhere, by skyMapsHalf in the controller. touch.ts: touchScreen(), the one (pointer: coarse) check, for the controller (startLevel, skyMapsHalf, applyLampMode, stillSkip), TEXTURE_SIZE, profileRebuildsKept and autoBuildWanted; the app layout's hover: none queries are their own.",
+		},
 		{
 			version: "0.135.0",
 			roswaal: "1.1.0-canary.298",

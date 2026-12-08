@@ -236,8 +236,8 @@ export interface ViewportOptions {
 	/** The sky's share at fewer pixels, in the lights' half-size pass: see skyModeNow. */
 	skyResolution?: "full" | "half" | "quarter";
 	sunShadowResolution?: "full" | "half";
-	/** The sky's maps at 16 bits: see WebGpuView.skyHalf. The view is built again to change it. */
-	skyMapPrecision?: "full" | "half";
+	/** The sky's maps at 16 bits: see WebGpuView.skyHalf; Automatic on a touch screen (skyMapsHalf). The view is built again to change it. */
+	skyMapPrecision?: "auto" | "full" | "half";
 	/** The sky's share from the lighting cells or the maps: see view.ts's ambientGrid. */
 	ambientLighting?: "auto" | "realtime" | "grid";
 	/** How far from the camera the sky's shade is looked up: see view.ts's skyLightReach. */
@@ -292,6 +292,7 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
+import { touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
@@ -596,6 +597,15 @@ function closeCopy(copy: ImageBitmap | undefined, original: ImageBitmap): void {
  * its moving frames took 60 to 137 ms in a busy benchmark (25 Nov 2026), and
  * nothing it measured was kept.
  */
+/**
+ * Whether the sky's maps are drawn at 16 bits: Sky shadow precision Half,
+ * or Automatic on a touch screen. The author's A12X saved about 70 MB with
+ * it in the showcase place and saw nothing change (canary.298).
+ */
+export function skyMapsHalf(precision: "auto" | "full" | "half", touch: boolean): boolean {
+	return precision === "half" || (precision === "auto" && touch);
+}
+
 export function stagesOnly(view: Pick<ViewRenderer, "deviceFacts">): StageSink | null {
 	return view.deviceFacts().timers ? () => {} : null;
 }
@@ -1074,7 +1084,7 @@ export class ViewportController {
 		const aa = this.antialiasMode();
 		if (
 			was.renderer !== options.renderer ||
-			(was.skyMapPrecision ?? "full") !== (options.skyMapPrecision ?? "full") ||
+			(was.skyMapPrecision ?? "auto") !== (options.skyMapPrecision ?? "auto") ||
 			(was.textureCompression ?? "auto") !== (options.textureCompression ?? "auto") ||
 			(this.view.antialias !== aa && !this.view.setAntialias(aa))
 		) {
@@ -2362,7 +2372,7 @@ export class ViewportController {
 		if (this.auto && !this.classed) {
 			this.classed = true;
 			const level = startLevel({
-				touch: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches,
+				touch: touchScreen(),
 				shortSide: Math.min(screen.width, screen.height),
 				gpu: this.gpuSeen,
 			});
@@ -2377,7 +2387,7 @@ export class ViewportController {
 		else {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
-			gpu.skyHalf = this.options.skyMapPrecision === "half";
+			gpu.skyHalf = skyMapsHalf(this.options.skyMapPrecision ?? "auto", touchScreen());
 			gpu.compressImages = this.options.textureCompression !== "off";
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).
@@ -3677,7 +3687,7 @@ export class ViewportController {
 		this.view?.setLampMode?.(this.lampModeNow());
 		this.view?.setSkyMode?.(this.skyModeNow());
 		this.view?.setSunMode?.(this.options.sunShadowResolution ?? "full");
-		const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+		const touch = touchScreen();
 		// Where they are Automatic, as the quality level says past Studio's: see levels.ts.
 		const level = this.state.quality.level;
 		this.view?.setLightGrid?.(lightGridCell(this.options.lightGrid, touch, level));
@@ -4000,12 +4010,7 @@ export class ViewportController {
 			// Counted in display frames, not timed against the refresh, which
 			// is measured from the frames drawn: halving them doubled it.
 			const still = this.stillNext;
-			const skip = still
-				? stillSkip(
-						this.options.stillFrames,
-						typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches,
-					)
-				: 0;
+			const skip = still ? stillSkip(this.options.stillFrames, touchScreen()) : 0;
 			if (this.stillSkipped < skip) {
 				this.stillSkipped++;
 				this.nextFrame(draw);

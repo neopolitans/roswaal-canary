@@ -181,11 +181,32 @@ const BUFFER_INDEX = 0x10;
 const TEXTURE_COPY_DST = 0x02;
 
 /**
- * What a WebGPU texture is for, from how it is made: a depth array, the
- * sun's and sky's maps; six layers, a reflection cube; filled by copying,
- * an image, a material's texture or a Sky's; anything else, a frame target.
+ * A texture's label that says its kind outright (gpuTextureKind), for one
+ * whose making would tell it wrong: the frame and its depth, copied into,
+ * are frame targets, not images; a Sky's six faces are images, not a
+ * reflection cube. The rest of the label names it in the GPU's messages.
+ */
+export function memoryLabel(kind: MemoryKind, name: string): string {
+	return `${kind}: ${name}`;
+}
+
+/** The kind a label made by memoryLabel says; undefined for any other. */
+function labelKind(label: string | undefined): MemoryKind | undefined {
+	const at = label?.indexOf(": ") ?? -1;
+	if (!label || at < 0) return undefined;
+	const kind = label.slice(0, at);
+	return kind in MEMORY_KINDS ? (kind as MemoryKind) : undefined;
+}
+
+/**
+ * What a WebGPU texture is for: as its label says (memoryLabel), or else
+ * from how it is made: a depth array, the sun's and sky's maps; six layers,
+ * a reflection cube; filled by copying, an image, a material's texture or a
+ * Sky's; anything else, a frame target.
  */
 export function gpuTextureKind(desc: GPUTextureDescriptor): MemoryKind {
+	const said = labelKind(desc.label);
+	if (said) return said;
 	const [, , layers = 1] = sizeOf(desc.size);
 	if (desc.format.startsWith("depth") && layers > 1) return "shadows";
 	if (layers === 6) return "reflections";

@@ -34,6 +34,7 @@ import {
 	jitterClip,
 	StillFrames,
 } from "./antialias.js";
+import { ASTC_ENCODE, ASTC_UNIFORM_STEP, astcFits, astcLayout } from "./astc.js";
 import {
 	anyBoxIn,
 	boxesOf,
@@ -60,7 +61,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import { ASTC_ENCODE, ASTC_UNIFORM_STEP, astcFits, astcLayout } from "./astc.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -75,7 +75,7 @@ import {
 	sceneGrainy,
 } from "./geometry.js";
 import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
-import { canvasBytes, GpuMemory, trackedDevice } from "./gpuMemory.js";
+import { canvasBytes, GpuMemory, memoryLabel, trackedDevice } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
 	type BoxRows,
@@ -401,6 +401,8 @@ const DARK_BITS =
 	FEATURE_BIT.surfaceLights |
 	FEATURE_BIT.lightHighlights |
 	FEATURE_BIT.halfLamps;
+/** The bits whose shares the half-size pass draws (drawLamps), and the only ones that read its targets. */
+const HALF_PASS_BITS = FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.halfSun;
 /** A draw's runs where a group has none of it this frame: never added to. */
 const NO_RUNS: number[] = [];
 /** Light-against-chunk tests a frame at most, finding which parts a light reaches: see chunksLit. */
@@ -422,6 +424,21 @@ interface PackedOpen {
 	first: GPUBindGroup[];
 	fromA: GPUBindGroup;
 	fromB: GPUBindGroup;
+}
+
+/**
+ * The near maps' opening a texel a fragment, or by compute: two r32float
+ * maps the size of a near map, 8 MiB, and the groups reading them. Apple's
+ * GPUs open by the packed passes (PackedOpen), which never need them.
+ */
+interface SkyScratch {
+	maps: [GPUTexture, GPUTexture];
+	/** Pass 1 a near layer: its own depth into map 0. */
+	first: GPUBindGroup[];
+	/** Passes 2, 3 and 4: map 0 into 1, 1 into 0, 0 into the layer. */
+	rest: [GPUBindGroup, GPUBindGroup, GPUBindGroup];
+	/** Map 1 into the layer as it is: the compute version's last step. */
+	copy: GPUBindGroup;
 }
 
 interface SolidPair {
@@ -3712,9 +3729,20 @@ export class WebGpuView implements ViewRenderer {
 		kept?.depth.destroy();
 		const size = [frame.width, frame.height];
 		const usage = TEXTURE.COPY_SRC | TEXTURE.COPY_DST;
+		// Frame targets, though copied into: see memoryLabel.
 		this.placeKept = {
-			colour: this.device.createTexture({ size, format: this.format, usage }),
-			depth: this.device.createTexture({ size, format: "depth32float", usage }),
+			colour: this.device.createTexture({
+				size,
+				format: this.format,
+				usage,
+				label: memoryLabel("frame", "the held place"),
+			}),
+			depth: this.device.createTexture({
+				size,
+				format: "depth32float",
+				usage,
+				label: memoryLabel("frame", "the held place's depth"),
+			}),
 		};
 		return this.placeKept;
 	}
@@ -5247,7 +5275,12 @@ export class WebGpuView implements ViewRenderer {
 			],
 		});
 		this.layout = layout;
-		this.makeLampTargets();
+		// Bound where the half-size pass's targets are not held: see holdLampTargets.
+		this.lampBlank = d.createTexture({
+			size: [1, 1],
+			format: "rgba16float",
+			usage: TEXTURE.TEXTURE_BINDING,
+		});
 		this.makeReflections(module, layout, buffers);
 		this.makeAntialias();
 		// The lighting cells, two: one read while the other is filled. See fillCells.
@@ -5954,6 +5987,9 @@ export class WebGpuView implements ViewRenderer {
 		this.glowHeld = false;
 		this.placeHeld = false;
 		this.lighting = lighting;
+		// What an effect no longer there drew with, given back: made again if one comes back.
+		if ((lighting.post.blur ?? 0) <= 0) this.dropFrameAcross();
+		if (!dofActive(lighting.post, true)) this.dropAllDof();
 		this.reflStale();
 		this.applyLightGrid();
 		const sun = lighting.sun.join(",");
@@ -6219,7 +6255,22 @@ export class WebGpuView implements ViewRenderer {
 		this.hl?.params.destroy();
 		this.hl = null;
 		this.hlGroups = null;
-		if (!list || list.length === 0) return;
+		if (!list || list.length === 0) {
+			// None left: the mask and its rows given back, this size's and any
+			// kept aside (at 2732 x 1876 about 14.7 MiB with one sample a pixel).
+			this.hlMask?.destroy();
+			this.hlRows?.destroy();
+			this.hlMask = undefined;
+			this.hlRows = undefined;
+			const aside = this.aside;
+			if (aside) {
+				aside.hlMask?.destroy();
+				aside.hlRows?.destroy();
+				aside.hlMask = undefined;
+				aside.hlRows = undefined;
+			}
+			return;
+		}
 		const shown = list.slice(0, HIGHLIGHT_LIMIT);
 		let top = 0;
 		for (const h of shown) for (const id of [...h.parts, ...h.seeThrough]) top = Math.max(top, id);
@@ -6780,7 +6831,8 @@ fn at(c: vec2i) -> u32 {
 		}
 		this.width = w;
 		this.height = h;
-		this.makeLampTargets();
+		// Only where the half-size pass is drawn: see holdLampTargets.
+		if (this.lampLight) this.makeLampTargets();
 		if (this.bind) this.rebind();
 		this.makeAaTargets();
 		this.makeUpTargets();
@@ -6797,12 +6849,18 @@ fn at(c: vec2i) -> u32 {
 			t?.destroy();
 		const size = [this.width, this.height];
 		const d = this.device;
-		this.msaa = d.createTexture({
-			size,
-			sampleCount: this.samples,
-			format: this.format,
-			usage: TEXTURE.RENDER_ATTACHMENT,
-		});
+		// The samples' colour, only where there are several a pixel: with one,
+		// every pass draws straight into its target (into, kept). Occlusion's
+		// depth pass makes its own stand-in where it is on (drawFar).
+		this.msaa =
+			this.samples > 1
+				? d.createTexture({
+						size,
+						sampleCount: this.samples,
+						format: this.format,
+						usage: TEXTURE.RENDER_ATTACHMENT,
+					})
+				: undefined;
 		this.depth = d.createTexture({
 			size,
 			sampleCount: this.samples,
@@ -6810,6 +6868,7 @@ fn at(c: vec2i) -> u32 {
 			// Read by occlusion's depth image (drawFar); copied to and from the held place.
 			usage:
 				TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_SRC | TEXTURE.COPY_DST,
+			label: memoryLabel("frame", "the place's depth"),
 		});
 		// The place drawn and resolved, for the glow to be added to, and the
 		// glow's own source, resolved the same way.
@@ -6819,25 +6878,11 @@ fn at(c: vec2i) -> u32 {
 			// Copied to and from the held place: see heldPlace.
 			usage:
 				TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_SRC | TEXTURE.COPY_DST,
+			label: memoryLabel("frame", "the frame"),
 		});
-		this.frameAcross = d.createTexture({
-			size,
-			format: this.format,
-			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
-		});
-		const blurGroup = (tex: GPUTexture, params: GPUBuffer) =>
-			d.createBindGroup({
-				layout: this.postLayout,
-				entries: [
-					{ binding: 0, resource: viewOf(tex) },
-					{ binding: 1, resource: this.sampler },
-					{ binding: 2, resource: { buffer: params } },
-				],
-			});
-		this.frameBlurGroups = [
-			blurGroup(this.frame, this.postParams[3]),
-			blurGroup(this.frameAcross, this.postParams[4]),
-		];
+		// A BlurEffect's spare, made when one first blurs the frame: see frameAcrossNow.
+		this.frameAcross = undefined;
+		this.frameBlurGroups = [];
 		// Its bind groups name the source just made: made again with it.
 		for (const t of [this.glow?.a, this.glow?.b, this.glow?.c, this.glow?.d]) t?.destroy();
 		this.glow = undefined;
@@ -6846,11 +6891,8 @@ fn at(c: vec2i) -> u32 {
 			format: "r32uint",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.COPY_SRC,
 		});
-		this.pickDepth = d.createTexture({
-			size,
-			format: "depth32float",
-			usage: TEXTURE.RENDER_ATTACHMENT,
-		});
+		// The pick's depth is the glow's source's own, made only where that is not the frame's size: see pick.
+		this.pickDepth = undefined;
 		this.makeGlowSource();
 	}
 
@@ -6864,7 +6906,10 @@ fn at(c: vec2i) -> u32 {
 	 * size at 70% across (half the pixels, 2.7 million) holds about 135 MB
 	 * more than drawing at one size; with TAA's two 16-bit histories, about
 	 * 180 MB. Nothing is made until the first fast move; it is given up with
-	 * the next resize, or when the setting is turned off (dropKept).
+	 * the next resize, or when the setting is turned off (dropKept). Those
+	 * figures had every target made with each size; the copy across, the
+	 * pass's colour at one sample, the pick's depth and the half-size lights
+	 * are now made only where they are drawn into, so a size holds less.
 	 */
 	private aside:
 		| (ReturnType<WebGpuView["sizedNow"]> & { width: number; height: number; key: string })
@@ -7541,6 +7586,18 @@ fn at(c: vec2i) -> u32 {
 		});
 	}
 
+	/**
+	 * Every size's depth of field targets given back, once the place has no
+	 * DepthOfFieldEffect drawing, rather than kept till the next resize: at
+	 * 2732 x 1876 about 27 MiB a size, the quarter-size frame included, and
+	 * two sizes may be kept.
+	 */
+	private dropAllDof(): void {
+		for (const k of this.dofKept) for (const t of k.textures) t.destroy();
+		this.dofKept = [];
+		this.dofGroup = null;
+	}
+
 	/** The depth of field's targets for the frame and depth as they are now: see dofKept. */
 	private dofTargetsNow(): WebGpuView["dofKept"][number] | null {
 		const frame = this.frame;
@@ -7682,13 +7739,14 @@ fn at(c: vec2i) -> u32 {
 	/** A BlurEffect: the frame blurred across into its spare, and back down into itself. */
 	private blurTheFrame(encoder: GPUCommandEncoder): void {
 		const size = this.lighting?.post.blur ?? 0;
-		if (size <= 0 || !this.frame || !this.frameAcross) return;
+		if (size <= 0 || !this.frame) return;
+		const across = this.frameAcrossNow(this.frame);
 		const sigma = blurSigma(size, this.height);
 		const q = this.device.queue;
 		q.writeBuffer(this.postParams[3], 0, new Float32Array([1 / this.width, 0, 0, sigma]));
 		q.writeBuffer(this.postParams[4], 0, new Float32Array([0, 1 / this.height, 0, sigma]));
 		for (const [from, into] of [
-			[0, this.frameAcross],
+			[0, across],
 			[1, this.frame],
 		] as const) {
 			const step = encoder.beginRenderPass({
@@ -7706,6 +7764,52 @@ fn at(c: vec2i) -> u32 {
 			step.setBindGroup(0, this.frameBlurGroups[from]);
 			step.draw(3);
 			step.end();
+		}
+	}
+
+	/**
+	 * The frame's spare for a BlurEffect, and the blur's groups reading the
+	 * frame and it: made the first time the frame at this size is blurred,
+	 * not with every size, as only a BlurEffect draws into it (about 19.6 MiB
+	 * at 2732 x 1876, bgra8unorm). Given back with the size, or once no
+	 * BlurEffect is left (dropFrameAcross).
+	 */
+	private frameAcrossNow(frame: GPUTexture): GPUTexture {
+		if (this.frameAcross && this.frameBlurGroups.length === 2) return this.frameAcross;
+		this.frameAcross?.destroy();
+		const d = this.device;
+		const across = d.createTexture({
+			size: [frame.width, frame.height],
+			format: this.format,
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
+		const blurGroup = (tex: GPUTexture, params: GPUBuffer) =>
+			d.createBindGroup({
+				layout: this.postLayout,
+				entries: [
+					{ binding: 0, resource: viewOf(tex) },
+					{ binding: 1, resource: this.sampler },
+					{ binding: 2, resource: { buffer: params } },
+				],
+			});
+		this.frameAcross = across;
+		this.frameBlurGroups = [
+			blurGroup(frame, this.postParams[3]),
+			blurGroup(across, this.postParams[4]),
+		];
+		return across;
+	}
+
+	/** A BlurEffect's spare given back, this size's and any kept aside: none is left to blur the frame. */
+	private dropFrameAcross(): void {
+		this.frameAcross?.destroy();
+		this.frameAcross = undefined;
+		this.frameBlurGroups = [];
+		const aside = this.aside;
+		if (aside?.frameAcross) {
+			aside.frameAcross.destroy();
+			aside.frameAcross = undefined;
+			aside.frameBlurGroups = [];
 		}
 	}
 
@@ -7963,8 +8067,11 @@ fn at(c: vec2i) -> u32 {
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted && !this.probe;
 		this.shape = glowShape(this.lighting?.post, postOn);
 		this.setCamera(camera);
-		let encoder = this.device.createCommandEncoder();
 		const litBits = this.litBits();
+		// Before anything of the frame is encoded: see releaseIdle.
+		this.holdLampTargets(litBits);
+		this.releaseIdle();
+		let encoder = this.device.createCommandEncoder();
 		const lit = this.litFor(litBits);
 		this.genericFrame = !this.litBuilt.get(litBits);
 		// The passes' own pipelines are asked for with these bits (passFor).
@@ -8193,12 +8300,7 @@ fn at(c: vec2i) -> u32 {
 		this.cull(camera, [...this.draws, ...this.glass]);
 		this.cpuCulling += performance.now() - culling;
 		// The lights at half size, before the passes that read them.
-		if (
-			this.litBits() & (FEATURE_BIT.halfLamps | FEATURE_BIT.halfSky | FEATURE_BIT.halfSun) &&
-			!this.probe &&
-			!heat &&
-			!wire
-		) {
+		if (this.litBits() & HALF_PASS_BITS && !this.probe && !heat && !wire) {
 			this.drawLamps(encoder, lit.lamps);
 			encoder = this.cut(encoder, "lamps");
 		}
@@ -8903,11 +9005,19 @@ fn at(c: vec2i) -> u32 {
 	setParticleHalf(on: boolean): void {
 		if (on === this.particleHalf) return;
 		this.particleHalf = on;
+		// Back to Full: the layer and its depth given back, this size's and any kept aside.
 		if (!on) {
 			this.fxLayer?.destroy();
 			this.fxLayerDepth?.destroy();
 			this.fxLayer = null;
 			this.fxLayerDepth = null;
+			const aside = this.aside;
+			if (aside) {
+				aside.fxLayer?.destroy();
+				aside.fxLayerDepth?.destroy();
+				aside.fxLayer = null;
+				aside.fxLayerDepth = null;
+			}
 		}
 		this.onRedraw?.();
 	}
@@ -9086,11 +9196,20 @@ fn at(c: vec2i) -> u32 {
 	 * goes on from this depth. Returns whether the image is to be read back.
 	 */
 	private drawFar(encoder: GPUCommandEncoder): boolean {
+		// The pass's colour, cleared and let go: the samples' own target, or
+		// with one sample a pixel a stand-in made here, as only this pass
+		// needs it (releaseIdle gives it back once occlusion is off).
+		this.msaa ??= this.device.createTexture({
+			size: [this.width, this.height],
+			sampleCount: this.samples,
+			format: this.format,
+			usage: TEXTURE.RENDER_ATTACHMENT,
+		});
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp(null),
 			colorAttachments: [
 				{
-					view: viewOf(this.msaa!),
+					view: viewOf(this.msaa),
 					loadOp: "clear",
 					storeOp: "discard",
 					clearValue: { r: 0, g: 0, b: 0, a: 1 },
@@ -10211,6 +10330,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			size: [w, h, 6],
 			format: "rgba8unorm",
 			usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST | TEXTURE.RENDER_ATTACHMENT,
+			// Six layers, but a Sky's images, not a reflection cube.
+			label: memoryLabel("images", "the Sky's faces"),
 		});
 		faces?.forEach((source, layer) => {
 			d.queue.copyExternalImageToTexture(
@@ -10707,9 +10828,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		lamps = false,
 		eased = false,
 	): GPUBindGroup {
-		const light = lamps ? this.lampLight : this.lampBlank;
-		const shine = lamps ? this.lampShine : this.lampBlank;
-		const facing = lamps ? this.lampNormal : this.lampBlank;
+		// Blank too where the half-size pass is not drawn and its targets are not held.
+		const light = (lamps && this.lampLight) || this.lampBlank;
+		const shine = (lamps && this.lampShine) || this.lampBlank;
+		const facing = (lamps && this.lampNormal) || this.lampBlank;
 		const nearEase = eased && this.easeNear.running ? this.easeSets.near : undefined;
 		const coarseEase = eased && this.easeCoarse.running ? this.easeSets.coarse : undefined;
 		return this.device.createBindGroup({
@@ -11338,11 +11460,17 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	// -- the lamp light at half size: see lampsAt ---------------------------------------
 
-	private lampLight!: GPUTexture;
-	private lampShine!: GPUTexture;
+	/**
+	 * The half-size pass's targets, held only while a frame draws it (see
+	 * holdLampTargets): about 29 MiB at 2732 x 1876 that every frame at
+	 * Full resolution held for nothing. The camera's passes read lampBlank
+	 * in their place while they are absent.
+	 */
+	private lampLight?: GPUTexture;
+	private lampShine?: GPUTexture;
 	/** Each sample's surface direction: see lampAgrees. */
-	private lampNormal!: GPUTexture;
-	private lampDepth!: GPUTexture;
+	private lampNormal?: GPUTexture;
+	private lampDepth?: GPUTexture;
 	private lampBlank!: GPUTexture;
 	/** Group 0 for the lamp pass, with blank lamp textures: it draws the real ones. */
 	private lampBind!: GPUBindGroup;
@@ -11453,7 +11581,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (mode === this.skyModeNow) return;
 		const was = this.halfShare();
 		this.skyModeNow = mode;
-		if (this.halfShare() !== was && this.device) {
+		if (this.halfShare() !== was && this.device && this.lampLight) {
 			this.makeLampTargets();
 			if (this.bind) this.rebind();
 		}
@@ -11474,7 +11602,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (mode === this.lampModeNow) return;
 		const was = this.halfShare();
 		this.lampModeNow = mode;
-		if (this.halfShare() !== was && this.device) {
+		if (this.halfShare() !== was && this.device && this.lampLight) {
 			this.makeLampTargets();
 			if (this.bind) this.rebind();
 		}
@@ -11506,15 +11634,31 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** Whether the last frame drew with the pipelines for every switch, its own still being built. */
 	genericFrame = false;
 
+	/**
+	 * The lamp pass's targets made where the frame's bits draw the half-size
+	 * pass and they are not there, and given back where it does not: the
+	 * shaders read them only under those bits, built in or read from debug.y
+	 * alike (has), so a pass without them reads lampBlank and draws the same.
+	 * Called before anything of the frame is encoded, so nothing waiting to be
+	 * submitted names what is destroyed; the groups naming them are made again.
+	 */
+	private holdLampTargets(bits: number): void {
+		const want = (bits & HALF_PASS_BITS) !== 0;
+		if (want === !!this.lampLight) return;
+		if (want) this.makeLampTargets();
+		else this.dropLampTargets();
+		if (this.bind) this.rebind();
+	}
+
+	private dropLampTargets(): void {
+		for (const t of [this.lampLight, this.lampShine, this.lampNormal, this.lampDepth]) t?.destroy();
+		this.lampLight = this.lampShine = this.lampNormal = this.lampDepth = undefined;
+	}
+
 	/** The lamp pass's targets, half or a quarter of the frame across and down. */
 	private makeLampTargets(): void {
 		const d = this.device;
 		for (const t of [this.lampLight, this.lampShine, this.lampNormal, this.lampDepth]) t?.destroy();
-		this.lampBlank ??= d.createTexture({
-			size: [1, 1],
-			format: "rgba16float",
-			usage: TEXTURE.TEXTURE_BINDING,
-		});
 		const share = this.halfStep();
 		const size = [
 			Math.max(1, Math.ceil(this.width / share)),
@@ -11534,6 +11678,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The solid parts' lamp light at half size, for the camera's passes to read. */
 	private drawLamps(encoder: GPUCommandEncoder, pipe: GPURenderPipeline): void {
+		if (!this.lampLight || !this.lampShine || !this.lampNormal || !this.lampDepth) return;
 		const pass = encoder.beginRenderPass({
 			// Timed with the place, and as its own stage in a profile.
 			timestampWrites: this.stamp("scene"),
@@ -12619,9 +12764,10 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private easeNear = new CellEase(CELL_EASE_PARTS.near);
 	private easeCoarse = new CellEase(CELL_EASE_PARTS.coarse);
 	/**
-	 * The eased set of each kind, made at its first ease and kept: the near
-	 * 96 by 96 by 32 r8 (288 KiB), the coarse 184 by 184 by 128 (4.13 MiB),
-	 * the latter only once Grid's cells have been refilled over ones read.
+	 * The eased set of each kind, made as an ease begins and given back once
+	 * it is through (releaseIdle): the near 96 by 96 by 32 r8 (288 KiB), the
+	 * coarse 184 by 184 by 128 (4.13 MiB), the latter only once Grid's cells
+	 * have been refilled over ones read.
 	 */
 	private easeSets: { near?: GPUTexture; coarse?: GPUTexture } = {};
 	/** Each kind's ease pass block (EaseU), 80 bytes, and its group reading the new cells. */
@@ -12811,6 +12957,39 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				pass.draw(3, 1, 0, base);
 				pass.end();
 			}
+	}
+
+	/**
+	 * What the last frames drew with and this one will not, given back at the
+	 * frame's start, before anything of it is encoded, so no command waiting
+	 * to be submitted names a texture destroyed. An eased set once its ease
+	 * is through (about 4.4 MiB, the two kinds, until the next refill eased
+	 * over): the coarse one only once the near ease is through too, as the
+	 * near ease's groups read it. Occlusion's stand-in colour target (see
+	 * drawFar) once occlusion is off, where there is one sample a pixel.
+	 */
+	private releaseIdle(): void {
+		let freed = false;
+		const near = this.easeSets.near;
+		if (near && !this.easeNear.running) {
+			near.destroy();
+			this.easeSets.near = undefined;
+			this.easeGroups.near = undefined;
+			freed = true;
+		}
+		const coarse = this.easeSets.coarse;
+		if (coarse && !this.easeCoarse.running && !this.easeNear.running) {
+			coarse.destroy();
+			this.easeSets.coarse = undefined;
+			this.easeGroups.coarse = undefined;
+			freed = true;
+		}
+		// The groups read nothing destroyed: bindWith names an eased set only while it runs.
+		if (freed && this.bind) this.rebind();
+		if (this.samples === 1 && this.msaa && !passesOf(this.render.features).occlusion) {
+			this.msaa.destroy();
+			this.msaa = undefined;
+		}
 	}
 
 	/** Whether either kind's ease is under way: its set read, and steps to take. */
@@ -13181,18 +13360,13 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 
 	// -- the near sky maps opened: thin occluders taken out ---------------------------
 
-	/** Two float scratch maps, and each pass's pipeline and bind groups. */
+	/** Each pass's pipeline, and the scratch maps the four passes and the compute version go through. */
 	private skyOpen?: {
 		fromDepth: GPURenderPipeline;
 		float: GPURenderPipeline;
 		toDepth: GPURenderPipeline;
-		scratch: [GPUTexture, GPUTexture];
-		/** Pass 1 a near layer: its own depth into scratch 0. */
-		first: GPUBindGroup[];
-		/** Passes 2, 3 and 4: scratch 0 into 1, 1 into 0, 0 into the layer. */
-		rest: [GPUBindGroup, GPUBindGroup, GPUBindGroup];
-		/** Scratch 1 into the layer as it is: the compute version's last step. */
-		copy: GPUBindGroup;
+		/** The scratch maps and their groups, made the first time a way that needs them runs: see skyScratch. */
+		scratch: () => SkyScratch;
 		/** Four texels a fragment: see packedOpen. Absent where it did not build. */
 		packed?: PackedOpen;
 		/** How far past the near box's corners a map is opened, in texels: see nearOpenGrow. */
@@ -13288,13 +13462,6 @@ fn along(pos: vec4f) -> f32 {
 			primitive: { topology: "triangle-list" },
 			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "always" },
 		});
-		const scratch = [0, 1].map(() =>
-			d.createTexture({
-				size: [SKY_MAP, SKY_MAP],
-				format: "r32float",
-				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.STORAGE_BINDING,
-			}),
-		) as [GPUTexture, GPUTexture];
 		// SKY_OPEN studs across, as near maps' texels: see nearSkyInto.
 		const texel = (2 * SKY_NEAR * 1.75) / SKY_MAP;
 		const r = Math.max(1, Math.round(SKY_OPEN / 2 / texel));
@@ -13318,25 +13485,40 @@ fn along(pos: vec4f) -> f32 {
 			});
 		const fromDepth = toFloat("fsFromDepth");
 		const float = toFloat("fsFloat");
-		const groups = {
-			scratch,
-			first: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
-				group(
-					this.skyMaps.createView({
-						dimension: "2d-array",
-						baseArrayLayer: SKY_NEAR_LAYER + k,
-						arrayLayerCount: 1,
-					}),
-					scratch[1],
-					across,
+		const copyBlock = uniform([0, 1, 0, 1]);
+		// Made the first time the four passes or the compute version open a
+		// map, never where only the packed passes do (Apple's GPUs).
+		let made: SkyScratch | null = null;
+		const scratch = (): SkyScratch => {
+			if (made) return made;
+			const maps = [0, 1].map(() =>
+				d.createTexture({
+					size: [SKY_MAP, SKY_MAP],
+					format: "r32float",
+					usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING | TEXTURE.STORAGE_BINDING,
+				}),
+			) as [GPUTexture, GPUTexture];
+			made = {
+				maps,
+				first: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
+					group(
+						this.skyMaps.createView({
+							dimension: "2d-array",
+							baseArrayLayer: SKY_NEAR_LAYER + k,
+							arrayLayerCount: 1,
+						}),
+						maps[1],
+						across,
+					),
 				),
-			),
-			rest: [
-				group(idle, scratch[0], passes[0]),
-				group(idle, scratch[1], passes[1]),
-				group(idle, scratch[0], passes[2]),
-			] as [GPUBindGroup, GPUBindGroup, GPUBindGroup],
-			copy: group(idle, scratch[1], uniform([0, 1, 0, 1])),
+				rest: [
+					group(idle, maps[0], passes[0]),
+					group(idle, maps[1], passes[1]),
+					group(idle, maps[0], passes[2]),
+				],
+				copy: group(idle, maps[1], copyBlock),
+			};
+			return made;
 		};
 		// Built away from the frame (see buildLater): the near maps are opened
 		// again once it is, as they are once the compute version is.
@@ -13359,7 +13541,7 @@ fn along(pos: vec4f) -> f32 {
 					fromDepth: fromPipe,
 					float: floatPipe,
 					toDepth: depthPipe,
-					...groups,
+					scratch,
 					packed: packedOpen,
 					grow: nearOpenGrow(r),
 				};
@@ -13531,9 +13713,12 @@ fn down(pos: vec4f, least: bool) -> vec4f {
 	private skyOpenCompute: {
 		dilate: GPUComputePipeline;
 		erode: GPUComputePipeline;
-		dilateGroups: GPUBindGroup[];
-		erodeGroup: GPUBindGroup;
-		copyGroup: GPUBindGroup;
+		/** Its groups, made with the scratch maps they name the first time it runs. */
+		groups: () => {
+			dilateGroups: GPUBindGroup[];
+			erodeGroup: GPUBindGroup;
+			copyGroup: GPUBindGroup;
+		};
 	} | null = null;
 
 	private async makeSkyOpenCompute(r: number): Promise<void> {
@@ -13608,35 +13793,42 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				compute: { module, entryPoint: "csErode" },
 			}),
 		]);
-		const [s0, s1] = o.scratch;
-		this.skyOpenCompute = {
-			dilate,
-			erode,
-			dilateGroups: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
-				d.createBindGroup({
-					layout: dilateLayout,
+		// Its groups name the scratch maps: made, and they with them, the first
+		// time it runs, which on Apple's GPUs it never does.
+		let made: ReturnType<NonNullable<WebGpuView["skyOpenCompute"]>["groups"]> | null = null;
+		const groups = () => {
+			if (made) return made;
+			const scratch = o.scratch();
+			const [s0, s1] = scratch.maps;
+			made = {
+				dilateGroups: Array.from({ length: 2 * SKY_VIEWS }, (_, k) =>
+					d.createBindGroup({
+						layout: dilateLayout,
+						entries: [
+							{
+								binding: 0,
+								resource: this.skyMaps.createView({
+									dimension: "2d-array",
+									baseArrayLayer: SKY_NEAR_LAYER + k,
+									arrayLayerCount: 1,
+								}),
+							},
+							{ binding: 2, resource: viewOf(s0) },
+						],
+					}),
+				),
+				erodeGroup: d.createBindGroup({
+					layout: erodeLayout,
 					entries: [
-						{
-							binding: 0,
-							resource: this.skyMaps.createView({
-								dimension: "2d-array",
-								baseArrayLayer: SKY_NEAR_LAYER + k,
-								arrayLayerCount: 1,
-							}),
-						},
-						{ binding: 2, resource: viewOf(s0) },
+						{ binding: 1, resource: viewOf(s0) },
+						{ binding: 2, resource: viewOf(s1) },
 					],
 				}),
-			),
-			erodeGroup: d.createBindGroup({
-				layout: erodeLayout,
-				entries: [
-					{ binding: 1, resource: viewOf(s0) },
-					{ binding: 2, resource: viewOf(s1) },
-				],
-			}),
-			copyGroup: o.copy,
+				copyGroup: scratch.copy,
+			};
+			return made;
 		};
+		this.skyOpenCompute = { dilate, erode, groups };
 		// The near maps opened before it was ready: opened again with it.
 		this.skyDirty = true;
 		this.onRedraw?.();
@@ -13672,15 +13864,16 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		// layer still holds the map as drawn until the opening's last pass.
 		if (cs) {
 			const groups = SKY_MAP / 16;
+			const bound = cs.groups();
 			for (let k = from; k < from + count; k++) {
 				const pass = encoder.beginComputePass({
 					timestampWrites: this.stamp(null) as GPUComputePassTimestampWrites | undefined,
 				});
 				pass.setPipeline(cs.dilate);
-				pass.setBindGroup(0, cs.dilateGroups[k]);
+				pass.setBindGroup(0, bound.dilateGroups[k]);
 				pass.dispatchWorkgroups(groups, groups);
 				pass.setPipeline(cs.erode);
-				pass.setBindGroup(0, cs.erodeGroup);
+				pass.setBindGroup(0, bound.erodeGroup);
 				pass.dispatchWorkgroups(groups, groups);
 				pass.end();
 				// Every texel written (fsToDepth, compare always): the layer is
@@ -13700,15 +13893,17 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 					},
 				});
 				copy.setPipeline(o.toDepth);
-				copy.setBindGroup(0, cs.copyGroup);
+				copy.setBindGroup(0, bound.copyGroup);
 				copy.draw(3);
 				copy.end();
 			}
 			return false;
 		}
 		const packed = o.packed;
+		// The four passes' scratch maps, made only where there is no packed pair.
+		const four = packed ? null : o.scratch();
 		// The scratch maps the passes go through: the packed pair, or the four passes' pair.
-		const scratch: object = packed ?? o.scratch;
+		const scratch: object = packed ?? (four as SkyScratch);
 		// The opened layer: only the footprint is written (scissored), the rest
 		// cleared to depth 1, nothing there, which no lookup reaches (see
 		// nearReadRect) and which would read as open sky if one did.
@@ -13739,12 +13934,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 						[into(packed.b), packed.downNear, packed.fromA, true],
 						[intoLayer(k), packed.unpack, packed.fromB, false],
 					]
-				: [
-						[into(o.scratch[0]), o.fromDepth, o.first[k], false],
-						[into(o.scratch[1]), o.float, o.rest[0], false],
-						[into(o.scratch[0]), o.float, o.rest[1], false],
-						[intoLayer(k), o.toDepth, o.rest[2], false],
-					];
+				: four
+					? [
+							[into(four.maps[0]), o.fromDepth, four.first[k], false],
+							[into(four.maps[1]), o.float, four.rest[0], false],
+							[into(four.maps[0]), o.float, four.rest[1], false],
+							[intoLayer(k), o.toDepth, four.rest[2], false],
+						]
+					: [];
 		let half = false;
 		for (let k = from; k < from + count; k++) {
 			// Only the texels read, and enough round them for those to come out
@@ -14462,7 +14659,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				},
 			],
 			depthStencilAttachment: {
-				view: viewOf(this.pickDepth!),
+				view: viewOf(this.pickDepthNow()),
 				depthClearValue: 0,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
@@ -14489,5 +14686,24 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const id = new Uint32Array(this.pickRead.getMappedRange().slice(0, 4))[0];
 		this.pickRead.unmap();
 		return id - 1;
+	}
+
+	/**
+	 * The pick's depth: the glow's source's own where it is the frame's size,
+	 * one sample, as it is whenever glowHalf is false. Each pass clears it and
+	 * lets it go, and the pick is a submission of its own, between frames, so
+	 * neither reads what the other left; about 19.6 MiB at 2732 x 1876 not
+	 * made twice. Its own, made here, where the glow's is not the frame's size.
+	 */
+	private pickDepthNow(): GPUTexture {
+		const glow = this.glowDepth;
+		if (glow && glow.width === this.width && glow.height === this.height && glow.sampleCount === 1)
+			return glow;
+		this.pickDepth ??= this.device.createTexture({
+			size: [this.width, this.height],
+			format: "depth32float",
+			usage: TEXTURE.RENDER_ATTACHMENT,
+		});
+		return this.pickDepth;
 	}
 }

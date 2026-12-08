@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.134.0",
+	version: "0.135.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.135.0",
+			roswaal: "1.1.0-canary.298",
+			date: "2026-12-08",
+			text: "Settings › Scene view: Texture compression (textureCompression: auto, the default, or off; WebGpuView.compressImages; the view built again to change it). Automatic compresses each image to astc-4x4-unorm where the device reads it, then swaps its group to the copy and destroys the rgba8 texture (ImageHeld.astc a flag now). imagesAstcTest retired with imageBind; benchmark results record Texture compression.",
+		},
 		{
 			version: "0.134.0",
 			roswaal: "1.1.0-canary.297",

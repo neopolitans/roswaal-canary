@@ -264,6 +264,7 @@ const RECORDED: [key: string, name: string][] = [
 	["reflectionUpdates", "Surface reflection accuracy"],
 	["shadowMapSize", "Shadow map size"],
 	["textureResolution", "Texture resolution"],
+	["textureCompression", "Texture compression"],
 ];
 
 /** Graphics' settings as a run found them, by name, each value as Settings words it near enough. */

@@ -319,11 +319,11 @@ export function gridOnceShader(half: boolean): string {
 	return (half ? HALF.on : HALF.off) + text;
 }
 
-/** An image's texture and group, and its ASTC copy's once made (see compressImage). */
+/** An image's texture and the group it is drawn with; `astc` once compressed (see compressImage). */
 interface ImageHeld {
 	texture: GPUTexture;
 	group: GPUBindGroup;
-	astc: { texture: GPUTexture; group: GPUBindGroup } | null;
+	astc: boolean;
 }
 
 /** What a frame is to upscaling: the first since a move, the history full, beams or particles moving. */
@@ -4138,17 +4138,12 @@ export class WebGpuView implements ViewRenderer {
 			this.cascadeLast = new Float32Array(CASCADE_BLOCK);
 			this.cadence = new CascadeCadence();
 		}
-		// Decals and Textures compressed: every image already here, once.
-		const astcNow =
-			featureOn(render.features, "imagesAstcTest") &&
-			!featureOn(this.render.features, "imagesAstcTest");
 		const narrow = featureOn(render.features, "gridNarrowTest");
 		const narrowChanged = narrow !== featureOn(this.render.features, "gridNarrowTest");
 		this.render = render;
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
 		// Light grid layers blended narrower: the grid's uniform holds the blend's width.
 		else if (narrowChanged) this.writeGridUniform();
-		if (astcNow) for (const asset of this.imageGroups.keys()) this.compressImage(asset);
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -5567,10 +5562,7 @@ export class WebGpuView implements ViewRenderer {
 			imageLayout: this.imageLayout,
 			imageSampler: this.imageSampler,
 			pipeline: (set, desc) => this.pipeline(set, desc),
-			imageGroup: (asset) => {
-				const held = this.imageGroups.get(asset);
-				return held ? this.imageBind(held) : undefined;
-			},
+			imageGroup: (asset) => this.imageGroups.get(asset)?.group,
 		});
 		// See-through Glass: the nearest's depth, then its colour blended at that depth.
 		// Depth alone: the lit shader here worked out every Glass pixel's colour
@@ -8774,6 +8766,8 @@ fn at(c: vec2i) -> u32 {
 	private gpuName = "";
 	/** Whether the page's device reads ASTC textures: see compressImage. */
 	private astcOk = false;
+	/** Settings' Texture compression: Decals and Textures as ASTC where the device reads it (compressImage). Set before start. */
+	compressImages = true;
 
 	setProfiling(sink: StageSink | null, gpu: StageSink | null = null, cadence = false): void {
 		this.clock = sink ? new QueueClock(sink) : null;
@@ -9426,16 +9420,6 @@ fn at(c: vec2i) -> u32 {
 	private imageList: ImageQuad[] = [];
 	private imageGroups = new Map<string, ImageHeld>();
 
-	/**
-	 * The group an image is drawn with: its ASTC copy's with Decals and
-	 * Textures compressed (imagesAstcTest) once it is made, else its own.
-	 */
-	private imageBind(held: ImageHeld): GPUBindGroup {
-		return held.astc && featureOn(this.render.features, "imagesAstcTest")
-			? held.astc.group
-			: held.group;
-	}
-
 	/** The scene's Decals and Textures, as triangles grouped by image. */
 	private setImages(scene: PlaceScene): void {
 		this.glowHeld = false;
@@ -9588,8 +9572,8 @@ fn at(c: vec2i) -> u32 {
 				{ binding: 1, resource: this.imageSampler },
 			],
 		});
-		this.imageGroups.set(asset, { texture, group, astc: null });
-		if (featureOn(this.render.features, "imagesAstcTest")) this.compressImage(asset);
+		this.imageGroups.set(asset, { texture, group, astc: false });
+		if (this.compressImages) this.compressImage(asset);
 		// The reflection cube shows the images too: drawn again with this one,
 		// or, fading, once it is in (stepFades).
 		if (!fades && this.imageRuns.has(asset)) this.reflStale();
@@ -9604,12 +9588,12 @@ fn at(c: vec2i) -> u32 {
 	private astcWaiting = new Set<string>();
 
 	/**
-	 * Decals and Textures compressed (imagesAstcTest): `asset`'s image made
-	 * again as ASTC 4 x 4 blocks by the GPU (astc.ts), every mip level from
-	 * the one the view made, a byte a texel where rgba8unorm takes four. Only
-	 * on a device that reads ASTC, and for images whose sides are whole
-	 * blocks; the rest are drawn as before. While it is a test the image's own
-	 * texture is kept too, so the switch turns back at once.
+	 * Settings' Texture compression, Automatic: `asset`'s image made again as
+	 * ASTC 4 x 4 blocks by the GPU (astc.ts), every mip level from the one
+	 * the view made, a byte a texel where rgba8unorm takes four, and drawn
+	 * from them; its own texture is then let go. Only on a device that reads
+	 * ASTC, and for images whose sides are whole blocks; the rest are drawn
+	 * as before. On the A12X it drew no slower and looked the same (canary.297).
 	 */
 	private compressImage(asset: string): void {
 		const held = this.imageGroups.get(asset);
@@ -9670,16 +9654,17 @@ fn at(c: vec2i) -> u32 {
 		d.queue.submit([encoder.finish()]);
 		out.destroy();
 		uniform.destroy();
-		held.astc = {
-			texture: astc,
-			group: d.createBindGroup({
-				layout: this.imageLayout,
-				entries: [
-					{ binding: 0, resource: viewOf(astc) },
-					{ binding: 1, resource: this.imageSampler },
-				],
-			}),
-		};
+		held.group = d.createBindGroup({
+			layout: this.imageLayout,
+			entries: [
+				{ binding: 0, resource: viewOf(astc) },
+				{ binding: 1, resource: this.imageSampler },
+			],
+		});
+		held.texture = astc;
+		held.astc = true;
+		// Its own texture's last use, the encoder's, was submitted above.
+		texture.destroy();
 		if (this.imageRuns.has(asset)) this.reflStale();
 	}
 
@@ -9964,7 +9949,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			if (asset !== bound) {
 				const held = this.imageGroups.get(asset);
 				if (!held) continue;
-				pass.setBindGroup(1, this.imageBind(held));
+				pass.setBindGroup(1, held.group);
 				bound = asset;
 			}
 			pass.drawIndexed(groups[g + 1] * 6, 1, first + groups[g] * 6);
@@ -10004,7 +9989,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			if (!held) continue;
 			textureRuns(batch, t, this.imageList, planes, reach, runs);
 			if (runs.length === 0) continue;
-			pass.setBindGroup(1, this.imageBind(held));
+			pass.setBindGroup(1, held.group);
 			for (let r = 0; r < runs.length; r += 2) {
 				pass.draw(6 * runs[r + 1], 1, runs[r] * 6);
 				into?.push(t, runs[r], runs[r + 1]);
@@ -10020,7 +10005,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			if (runs[r] !== bound) {
 				bound = runs[r];
 				const held = this.imageGroups.get(batch.textures[bound].asset);
-				if (held) pass.setBindGroup(1, this.imageBind(held));
+				if (held) pass.setBindGroup(1, held.group);
 			}
 			pass.draw(6 * runs[r + 2], 1, runs[r + 1] * 6);
 			this.tally.draws++;
@@ -10070,7 +10055,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					i += n;
 					continue;
 				}
-				pass.setBindGroup(1, this.imageBind(held));
+				pass.setBindGroup(1, held.group);
 				bound = asset;
 			}
 			pass.draw(6 * n, 1, first * 6);

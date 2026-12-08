@@ -1274,13 +1274,14 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		// With it off, the tree's order, as before: the stack the other way up.
 		const rankedOff = await drawn(ranked, false);
 		expect(lumaShift(on.px, rankedOff.px, on.red).max).toBeGreaterThan(0);
-		// Decals and Textures compressed (imagesAstcTest): Dawn here reads no
-		// ASTC, so no copy is made and the images are drawn as they were.
+		// Settings' Texture compression, Automatic by default: Dawn here reads
+		// no ASTC, so the images are kept as they came and drawn as before.
 		const packed = await (async () => {
 			const b = await assetView(plain, lighting, "full");
+			expect(b.view.compressImages).toBe(true);
 			b.view.setRender({
 				...DEFAULT_RENDER,
-				features: { ...features, imagesByTextureTest: true, imagesAstcTest: true },
+				features: { ...features, imagesByTextureTest: true },
 			});
 			b.view.setImage("77", images[0]);
 			b.view.setImage("78", images[1]);
@@ -1288,9 +1289,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const shot = await b.shot();
 			await b.view.gone();
 			expect(b.view.gpuErrors()).toEqual([]);
-			const held = (b.view as unknown as { imageGroups: Map<string, { astc: unknown }> })
+			const held = (b.view as unknown as { imageGroups: Map<string, { astc: boolean }> })
 				.imageGroups;
-			expect([...held.values()].map((h) => h.astc)).toEqual([null, null]);
+			expect([...held.values()].map((h) => h.astc)).toEqual([false, false]);
 			b.view.destroy();
 			return shot;
 		})();

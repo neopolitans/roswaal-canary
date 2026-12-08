@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.298",
+		date: "2026-12-08",
+		headline: "Decals and Textures take a quarter of the memory on iPads.",
+		added: [
+			"Settings › Scene view › Texture compression. Automatic, the default, keeps Decals and Textures compressed on GPUs that read ASTC, as Apple's do: a quarter of the memory, the same to the eye. Off keeps them uncompressed. WebGPU.",
+		],
+		changed: ["The test switch Decals and Textures compressed is gone: it is Texture compression now."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.297",
 		date: "2026-12-08",
 		headline: "A test switch for compressed Decals and Textures.",

@@ -231,6 +231,8 @@ export interface ViewportOptions {
 	shadowMapSize?: "auto" | number;
 	/** The material textures, one or two mip levels smaller. See setTextureDetail. */
 	textureResolution?: "full" | "half" | "quarter";
+	/** Decals and Textures compressed where the GPU reads ASTC: see WebGpuView.compressImages. The view is built again to change it. */
+	textureCompression?: "auto" | "off";
 	/** The sky's share at fewer pixels, in the lights' half-size pass: see skyModeNow. */
 	skyResolution?: "full" | "half" | "quarter";
 	sunShadowResolution?: "full" | "half";
@@ -1073,6 +1075,7 @@ export class ViewportController {
 		if (
 			was.renderer !== options.renderer ||
 			(was.skyMapPrecision ?? "full") !== (options.skyMapPrecision ?? "full") ||
+			(was.textureCompression ?? "auto") !== (options.textureCompression ?? "auto") ||
 			(this.view.antialias !== aa && !this.view.setAntialias(aa))
 		) {
 			void this.restartView();
@@ -2375,6 +2378,7 @@ export class ViewportController {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
 			gpu.skyHalf = this.options.skyMapPrecision === "half";
+			gpu.compressImages = this.options.textureCompression !== "off";
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).
 			gpu.buildCatchAll = autoBuildWanted();

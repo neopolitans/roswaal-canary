@@ -46,6 +46,7 @@ import {
 	VIEWPORT_RENDERERS,
 	VIEWPORT_SHADOW_MAPS,
 	VIEWPORT_SKY_PRECISIONS,
+	VIEWPORT_TEXTURE_COMPRESSIONS,
 	VIEWPORT_SKY_REACHES,
 	VIEWPORT_SKY_RESOLUTIONS,
 	VIEWPORT_STILL_FRAMES,
@@ -1092,6 +1093,7 @@ function SceneSettings({
 			{segmented("bloomResolution", VIEWPORT_BLOOM_RESOLUTIONS)}
 			{choice("shadowMapSize", VIEWPORT_SHADOW_MAPS)}
 			{segmented("textureResolution", VIEWPORT_TEXTURE_RESOLUTIONS)}
+			{segmented("textureCompression", VIEWPORT_TEXTURE_COMPRESSIONS)}
 			{choice("stillFrames", VIEWPORT_STILL_FRAMES)}
 			{segmented("particleResolution", VIEWPORT_PARTICLE_RESOLUTIONS)}
 			{choice("reflectionUpdates", VIEWPORT_REFLECTION_UPDATES)}

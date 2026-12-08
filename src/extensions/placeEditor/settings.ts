@@ -205,6 +205,12 @@ export const VIEWPORT_REFLECTION_UPDATES = [
 ] as const;
 
 /** Texture resolution: the material textures read at their own size, or smaller. */
+/** Texture compression: Decals and Textures as ASTC where the GPU reads it, or never. */
+export const VIEWPORT_TEXTURE_COMPRESSIONS = [
+	{ value: "auto", label: "Automatic" },
+	{ value: "off", label: "Off" },
+] as const;
+
 export const VIEWPORT_TEXTURE_RESOLUTIONS = [
 	{ value: "full", label: "Full" },
 	{ value: "half", label: "Half" },
@@ -273,6 +279,8 @@ export interface PlaceEditorSettings {
 	shadowMapSize: "auto" | "512" | "1024" | "2048" | "4096";
 	/** The material textures read at their own size, or one or two mip levels smaller. */
 	textureResolution: "full" | "half" | "quarter";
+	/** Decals and Textures compressed to ASTC where the GPU reads it: see WebGpuView.compressImage. */
+	textureCompression: "auto" | "off";
 	/** Stored as `antialiasing`: 1.1.0-canary.6 saved `antialias` as "4" for everyone. */
 	antialiasing: ViewportAntialias;
 	outlineWidth: OutlineWidth;
@@ -510,6 +518,16 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_TEXTURE_RESOLUTIONS,
+			},
+			{
+				key: "textureCompression",
+				title: "Texture compression",
+				help: "How Decals and Textures are kept on the GPU.",
+				detail:
+					"Automatic, the default, compresses Decals and Textures to ASTC on GPUs that read it, as Apple's do: a quarter of the memory, the same to the eye. Images whose sides are not multiples of 4 are kept as they are, as are all of them on other GPUs. Off keeps every image uncompressed. Changing it starts the view again. WebGPU.",
+				type: "choice",
+				default: "auto",
+				choices: VIEWPORT_TEXTURE_COMPRESSIONS,
 			},
 			{
 				key: "antialiasing",

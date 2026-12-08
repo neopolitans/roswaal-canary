@@ -552,6 +552,7 @@ export function App() {
 						? "auto"
 						: Number(sceneView.shadowMapSize),
 				textureResolution: sceneView.textureResolution ?? "full",
+				textureCompression: sceneView.textureCompression ?? "auto",
 				skyResolution: sceneView.skyResolution ?? "full",
 				sunShadowResolution: sceneView.sunShadowResolution ?? "full",
 				skyMapPrecision: sceneView.skyMapPrecision ?? "full",
@@ -585,6 +586,7 @@ export function App() {
 			sceneView.bloomResolution,
 			sceneView.shadowMapSize,
 			sceneView.textureResolution,
+			sceneView.textureCompression,
 			sceneView.skyResolution,
 			sceneView.sunShadowResolution,
 			sceneView.skyMapPrecision,

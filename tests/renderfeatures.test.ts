@@ -76,7 +76,6 @@ describe("the Rendering panel's switches", () => {
 			"skyRestTest",
 			"spreadOffTest",
 			"easeOffTest",
-			"imagesAstcTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",
@@ -95,7 +94,7 @@ describe("the Rendering panel's switches", () => {
 	});
 
 	/**
-	 * Switches retired in canary.289, and canary.296's gridNoDirTest, each now
+	 * Switches retired in canary.289, and later ones (gridNoDirTest, imagesAstcTest), each now
 	 * as it was off (Far sky light in one lookup as it was on, at every
 	 * level): a key a profile or a benchmark result saved before then is no
 	 * switch, and changes nothing.
@@ -110,6 +109,8 @@ describe("the Rendering panel's switches", () => {
 			"glowMarkerTest",
 			// canary.295's probe of the light grid's direction read (0.21 ms).
 			"gridNoDirTest",
+			// canary.297's, now Settings' Texture compression.
+			"imagesAstcTest",
 		];
 		for (const key of retired) expect(isFeatureKey(key)).toBe(false);
 		const saved = {

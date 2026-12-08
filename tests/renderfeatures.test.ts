@@ -76,8 +76,6 @@ describe("the Rendering panel's switches", () => {
 			"skyRestTest",
 			"spreadOffTest",
 			"easeOffTest",
-			"gridOnceTest",
-			"gridOnlyTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

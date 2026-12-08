@@ -4773,9 +4773,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * The light grid's test switches, by a SurfaceLight in a sealed room, a
 	 * PointLight 2,000 studs off (past the grid, so not every part is drawn
 	 * grid-only) and a floor 3,000 studs wide under it all (a part reaching
-	 * past the grid). gridOnceTest builds the lit pipelines from
+	 * past the grid). gridOnceTest, on by default, builds the lit pipelines from
 	 * gridOnceShader, the lookups after the loop: the same picture, pixel for
-	 * pixel. gridOnlyTest draws every part grid-only, the floor too, with no
+	 * pixel. gridOnlyTest, on by default too, draws every part grid-only, the floor too, with no
 	 * part left to the pipelines that work each light out: the room the same.
 	 */
 	it("draws the same light with the grid's lookups after the loop, and every part grid-only", async () => {
@@ -4834,7 +4834,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			};
 			// Drawn with the pipelines built for the switches, from gridOnceShader's module where asked.
 			expect(inner.genericFrame).toBe(false);
-			expect(!!inner.gridOnceModule).toBe(!!extra.gridOnceTest);
+			expect(!!inner.gridOnceModule).toBe(extra.gridOnceTest !== false);
 			const count = (m: Map<object, number[]>) => {
 				let n = 0;
 				for (const runs of m.values()) for (let i = 1; i < runs.length; i += 2) n += runs[i];
@@ -4849,12 +4849,12 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			view.destroy();
 			return { s, drawn };
 		};
-		const base = await run({});
+		const base = await run({ gridOnceTest: false, gridOnlyTest: false });
 		// The PointLight lies past the grid: not every part grid-only, the floor
 		// drawn with the rest.
 		expect(base.drawn.all).toBe(false);
 		expect(base.drawn.rest).toBeGreaterThan(0);
-		const once = await run({ gridOnceTest: true });
+		const once = await run({ gridOnceTest: true, gridOnlyTest: false });
 		expect(lumaShift(base.s.px, once.s.px, base.s.red)).toEqual({
 			mean: 0,
 			darker: 0,
@@ -4864,7 +4864,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			p99: 0,
 			max: 0,
 		});
-		const only = await run({ gridOnlyTest: true });
+		const only = await run({});
 		expect(only.drawn.rest).toBe(0);
 		expect(only.drawn.grid).toBe(base.drawn.grid + base.drawn.rest);
 		expect(lumaShift(base.s.px, only.s.px, base.s.red)).toEqual({

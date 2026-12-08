@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.294",
+		date: "2026-12-08",
+		headline: "Light objects cost tablets less by default.",
+		changed: [
+			"Light grid looked up once and Light objects from the grid alone are on by default, in the Rendering panel's Performance: faster on tablets. Past about 1,024 studs, parts get no light from light objects while the Light object grid is on. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.293",
 		date: "2026-12-07",
 		headline: "Two test switches for the light grid.",

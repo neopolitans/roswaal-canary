@@ -188,25 +188,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				false,
 				true,
 			),
-			// What SurfaceLights cost a tablet: the light grid's lookups at each lit pixel.
-			f(
-				"gridOnceTest",
-				"Light grid looked up once (test)",
-				0,
-				"On trial: each pixel finds its light grid cascade first and then reads it, so the light objects' shader holds one copy of the lookup rather than one for each cascade. The picture is the same. Off at every level. WebGPU, with the Light object grid on.",
-				undefined,
-				false,
-				true,
-			),
-			f(
-				"gridOnlyTest",
-				"Light objects from the grid alone (test)",
-				0,
-				"On trial: every part takes its light objects' light from the light grid alone, with no shader that works each light out at a pixel. Past the grid's reach, about 1,024 studs each way, parts get none. Decals and Textures are as before. Off at every level. WebGPU, with the Light object grid on.",
-				undefined,
-				false,
-				true,
-			),
 		],
 	},
 	{
@@ -375,6 +356,22 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Far light grid",
 				0,
 				"The light object grid's coarser layers, out to about 1,024 studs. Off, the grid ends about 256 studs away, as before canary.218, and each pixel past it works out every light itself.",
+			),
+			// Tried as Tests in canary.293, on by default since canary.294: the
+			// A12X's GPU took about 1.25 ms less a frame in the auditorium with
+			// both, and Studio leaves the hall's far end as unlit as grid-only
+			// does. Their keys keep their test names.
+			f(
+				"gridOnceTest",
+				"Light grid looked up once",
+				0,
+				"Each pixel finds its light grid cascade first and then reads it, so the light objects' shader holds one copy of the lookup rather than one for each cascade. The same picture. WebGPU, with the Light object grid on.",
+			),
+			f(
+				"gridOnlyTest",
+				"Light objects from the grid alone",
+				0,
+				"Every part takes its light objects' light from the light grid alone, with no shader that works each light out at a pixel, in fewer draws. Past the grid's reach, about 1,024 studs each way, parts get none. Off, parts reaching past the grid work out each light there. WebGPU, with the Light object grid on.",
 			),
 			f(
 				"frustumCulling",

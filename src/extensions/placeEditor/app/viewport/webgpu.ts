@@ -309,7 +309,7 @@ export function placeShaderText(half: boolean): string {
 
 /**
  * The place's shader with GRID_LAMPS_ONCE for gridLamps: the lit pipelines'
- * module where the test switch gridOnceTest is on (LIT_GRID_ONCE). `half`:
+ * module where the switch gridOnceTest is on (LIT_GRID_ONCE). `half`:
  * with f16 on, as the place's own module was built.
  */
 export function gridOnceShader(half: boolean): string {
@@ -1054,7 +1054,7 @@ const LIT_SOFT_LEAK = 1 << 25;
  */
 const LIT_SUN_SIMPLE = 1 << 24;
 /**
- * The test switch gridOnceTest, with the light grid on: the lit pipelines
+ * The switch gridOnceTest (on by default), with the light grid on: the lit pipelines
  * are built from gridOnceShader's module, not the place's (see
  * GRID_LAMPS_ONCE). No code reads the bit; it keeps their pipelines apart.
  */
@@ -1500,7 +1500,7 @@ fn gridLamps(surface: vec3f, n: vec3f, v: vec3f, gloss: f32) -> Lamps {
 }`;
 
 /**
- * gridLamps for the test switch gridOnceTest (LIT_GRID_ONCE): the same
+ * gridLamps for the switch gridOnceTest (LIT_GRID_ONCE): the same
  * light, worked out in the same order, with the cascade found first and its
  * two lookups written once each after the loop. In GRID_LAMPS they sit in
  * the loop's body, which a compiler that unrolls the loop's five turns may

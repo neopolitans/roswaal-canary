@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.132.0",
+	version: "0.132.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.132.1",
+			roswaal: "1.1.0-canary.294",
+			date: "2026-12-08",
+			text: "gridOnceTest and gridOnlyTest are on at every level and moved from Tests to Performance (\"Light grid looked up once\", \"Light objects from the grid alone\"); their keys keep their test names.",
+		},
 		{
 			version: "0.132.0",
 			roswaal: "1.1.0-canary.293",

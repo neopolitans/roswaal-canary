@@ -4785,21 +4785,12 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const { gridOnceShader, placeShaderText } = await import(
 			"../src/extensions/placeEditor/app/viewport/webgpu.js"
 		);
-		// Only gridLamps differs, and gridLight's direction read where the probe
-		// gridNoDirTest skips it; the place's own text is untouched.
+		// Only gridLamps differs, and the place's own text is untouched.
 		for (const half of [false, true]) {
 			const text = gridOnceShader(half);
 			expect(text).not.toBe(placeShaderText(half));
 			expect(text.split("fn gridLamps(").length).toBe(2);
-			const without = (t: string) =>
-				t
-					.replace(/(\/\/[^\n]*\n)*fn gridLamps\([\s\S]*?\n}\n/, "")
-					.replace(/fn gridNoDir\(\)[\s\S]*?\n}\n/, "")
-					.replace(
-						/\tif \(since < 0\.0\) \{\n\t\tif \(gridNoDir\(\)\) \{[^\n]*\} else \{ (b = textureSampleLevel\(gridB[^\n]*\);) \}\n\t\}/,
-						"\tif (since < 0.0) { $1 }",
-					);
-			expect(text.split("fn gridNoDir(").length).toBe(2);
+			const without = (t: string) => t.replace(/(\/\/[^\n]*\n)*fn gridLamps\([\s\S]*?\n}\n/, "");
 			expect(without(text)).toBe(without(placeShaderText(half)));
 		}
 		const surface = new Array(LIGHT_STRIDE).fill(0);
@@ -4858,7 +4849,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			view.destroy();
 			return { s, drawn };
 		};
-		const base = await run({ gridOnceTest: false, gridOnlyTest: false });
+		const base = await run({ gridOnceTest: false, gridOnlyTest: false, gridNarrowTest: false });
 		// The PointLight lies past the grid: not every part grid-only, the floor
 		// drawn with the rest.
 		expect(base.drawn.all).toBe(false);
@@ -4885,15 +4876,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			p99: 0,
 			max: 0,
 		});
-		// The probes. gridNoDirTest: the light taken as coming straight at each
-		// face, so the walls turned from the SurfaceLight are lit brighter, none
-		// darker. gridNarrowTest: the room lies in the finest cascade, whose
-		// blend it never reaches: the same picture.
-		const noDir = lumaShift(base.s.px, (await run({ gridNoDirTest: true })).s.px, base.s.red);
-		expect(noDir.brighter).toBeGreaterThan(0);
-		expect(noDir.mean).toBeGreaterThan(0);
-		const narrow = await run({ gridNarrowTest: true });
-		expect(lumaShift(base.s.px, narrow.s.px, base.s.red).max).toBe(0);
+		// gridNarrowTest, on by default, was on in every run but base's: the room
+		// lies in the finest cascade, whose blend it never reaches, so with it
+		// off the picture is the same.
+		const wide = await run({ gridNarrowTest: false });
+		expect(lumaShift(base.s.px, wide.s.px, base.s.red).max).toBe(0);
 	}, 400_000);
 
 	/**

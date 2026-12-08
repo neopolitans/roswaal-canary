@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.296",
+		date: "2026-12-08",
+		headline: "The light grid's layers blend narrower by default.",
+		changed: [
+			"Light grid layers blended narrower is on by default, in the Rendering panel's Performance: a little faster on tablets, and a little nearer Studio. WebGPU.",
+			"The test switch Light grid without direction is gone.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.295",
 		date: "2026-12-08",
 		headline: "Two more test switches for the light grid.",

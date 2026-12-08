@@ -48,7 +48,6 @@ export interface RenderFeatures {
 	easeOffTest: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
-	gridNoDirTest: boolean;
 	gridNarrowTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
@@ -187,26 +186,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
 				"skyShadows",
-				false,
-				true,
-			),
-			// What a tablet pays for the light grid's second texture, and for the
-			// cascades' blend: probes, in the looked-up-once module alone.
-			f(
-				"gridNoDirTest",
-				"Light grid without direction (test)",
-				0,
-				"On trial, to measure, not to keep: pixels skip the light grid's second read, where its light comes from, and take it as coming straight at each face, so faces turned away are lit as if facing it. Off at every level. WebGPU, with the Light object grid and Light grid looked up once on.",
-				undefined,
-				false,
-				true,
-			),
-			f(
-				"gridNarrowTest",
-				"Light grid cascades blended narrower (test)",
-				0,
-				"On trial: where the light grid's finer cells give way to coarser ones, the two are blended over one cell rather than two, so fewer pixels read both. Off at every level. WebGPU, with the Light object grid and Light grid looked up once on.",
-				undefined,
 				false,
 				true,
 			),
@@ -394,6 +373,16 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"Light objects from the grid alone",
 				0,
 				"Every part takes its light objects' light from the light grid alone, with no shader that works each light out at a pixel, in fewer draws. Past the grid's reach, about 1,024 studs each way, parts get none. Off, parts reaching past the grid work out each light there. WebGPU, with the Light object grid on.",
+			),
+			// Tried as a Test in canary.295, on by default since canary.296: about
+			// 0.25 ms on the A12X in the auditorium, and to the author's eye a
+			// little nearer Studio. Its key keeps its test name.
+			f(
+				"gridNarrowTest",
+				"Light grid layers blended narrower",
+				0,
+				"Where the light grid's finer cells give way to coarser ones, the two are blended over one cell rather than two, so fewer pixels read both. WebGPU, with the Light object grid and Light grid looked up once on.",
+				"gridOnceTest",
 			),
 			f(
 				"frustumCulling",

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.300",
+		date: "2026-12-08",
+		headline: "GPU memory as a bar, split by what holds it.",
+		added: [
+			"Rendering › Inspect shows GPU memory as one bar split by kind, as a phone's storage page does, with each kind's amount and share beneath it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.299",
 		date: "2026-12-08",
 		headline: "The sky's shadow maps take half the memory on tablets.",

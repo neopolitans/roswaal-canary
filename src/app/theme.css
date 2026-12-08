@@ -9373,6 +9373,77 @@ button.tb.primary.danger:hover:not(:disabled) {
 	overflow-wrap: anywhere;
 }
 
+/* GPU memory's bar (Rendering > Inspect): one whole split by what holds it,
+   as a phone's storage page draws it. The colours are a categorical set
+   checked for colour-blind readers against the panel in each theme; in light
+   four sit under 3:1 against it, so every part's amount is in its row too. */
+.place-memory {
+	--mem-frame: #257de0;
+	--mem-shadows: #f47230;
+	--mem-reflections: #00b894;
+	--mem-images: #f2a600;
+	--mem-meshes: #ee7fac;
+	--mem-buffers: #008a17;
+	--mem-canvas: #6a4ce2;
+}
+
+@media (prefers-color-scheme: dark) {
+	.place-memory {
+		--mem-frame: #338ced;
+		--mem-shadows: #e76624;
+		--mem-reflections: #00a888;
+		--mem-images: #d28e05;
+		--mem-meshes: #e24d8b;
+		--mem-buffers: #0aac23;
+		--mem-canvas: #9887ef;
+	}
+}
+
+.place-memory-bar {
+	display: flex;
+	gap: 2px;
+	height: 8px;
+	margin: 4px 6px 6px;
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+.place-memory-part {
+	flex-basis: 0;
+	min-width: 0;
+}
+
+.place-memory-key {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 6px;
+	border-radius: 50%;
+	vertical-align: 0;
+}
+
+.place-memory [data-kind="frame"] {
+	background: var(--mem-frame);
+}
+.place-memory [data-kind="shadows"] {
+	background: var(--mem-shadows);
+}
+.place-memory [data-kind="reflections"] {
+	background: var(--mem-reflections);
+}
+.place-memory [data-kind="images"] {
+	background: var(--mem-images);
+}
+.place-memory [data-kind="meshes"] {
+	background: var(--mem-meshes);
+}
+.place-memory [data-kind="buffers"] {
+	background: var(--mem-buffers);
+}
+.place-memory [data-kind="canvas"] {
+	background: var(--mem-canvas);
+}
+
 /* An enum's number, set back behind its name. */
 .place-enum-value {
 	color: var(--fg-faint);

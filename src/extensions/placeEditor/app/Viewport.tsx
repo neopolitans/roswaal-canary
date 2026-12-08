@@ -87,7 +87,14 @@ import {
 	graphTop,
 	graphY,
 } from "./viewport/frameGraph.js";
-import { memoryRows } from "./viewport/gpuMemory.js";
+import {
+	MEMORY_KINDS,
+	type MemoryUse,
+	memoryLine,
+	memoryParts,
+	memoryText,
+	shareText,
+} from "./viewport/gpuMemory.js";
 import { type HeavyMesh, shortCount } from "./viewport/heaviest.js";
 import { downloadFailures, onDownloadFailures } from "./viewport/images.js";
 import { STUDIO_TOP } from "./viewport/levels.js";
@@ -692,6 +699,45 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 }
 
 /** Rows as an instance's Properties draws them: a name, and its value. */
+/**
+ * GPU memory as one bar split by what holds it, as a phone's storage page
+ * draws it, its rows beneath both the key and the figures: each part's
+ * colour, name, amount and share. Parts keep their order and colour as the
+ * amounts change (memoryParts).
+ */
+function MemoryBar({ use }: { use: MemoryUse }) {
+	const parts = memoryParts(use);
+	return (
+		<div className="place-memory">
+			<Rows rows={[["GPU memory (estimate)", memoryText(use.total)]]} />
+			{parts.length > 0 && (
+				<div className="place-memory-bar" role="img" aria-label={memoryLine(use)}>
+					{parts.map((p) => (
+						<span
+							key={p.kind}
+							className="place-memory-part"
+							data-kind={p.kind}
+							style={{ flexGrow: p.share }}
+							title={`${MEMORY_KINDS[p.kind]}: ${memoryText(p.bytes)}, ${shareText(p.share)}`}
+						/>
+					))}
+				</div>
+			)}
+			{parts.map((p) => (
+				<div className="place-prop" key={p.kind}>
+					<span className="place-prop-name">
+						<span className="place-memory-key" data-kind={p.kind} aria-hidden="true" />
+						{MEMORY_KINDS[p.kind]}
+					</span>
+					<span className="place-prop-value">
+						{memoryText(p.bytes)} · {shareText(p.share)}
+					</span>
+				</div>
+			))}
+		</div>
+	);
+}
+
 function Rows({ rows }: { rows: [string, string][] }) {
 	return rows.map(([name, value]) => (
 		<div className="place-prop" key={name}>
@@ -2070,7 +2116,7 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 					]}
 				/>
 			)}
-			{stats?.memory && <Rows rows={memoryRows(stats.memory)} />}
+			{stats?.memory && <MemoryBar use={stats.memory} />}
 		</div>
 	);
 }

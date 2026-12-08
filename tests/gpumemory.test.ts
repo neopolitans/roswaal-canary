@@ -10,8 +10,9 @@ import {
 	GpuMemory,
 	gpuTextureKind,
 	memoryLine,
-	memoryRows,
+	memoryParts,
 	memoryText,
+	shareText,
 	textureBytes,
 	trackedDevice,
 	trackWebGl2,
@@ -241,7 +242,7 @@ describe("counting a WebGL2 context", () => {
 });
 
 describe("saying it", () => {
-	it("lists the total, then each kind, largest first", () => {
+	it("lists the total, then each kind, largest first, in a report", () => {
 		const use = {
 			total: 20 * MB,
 			kinds: [
@@ -249,13 +250,34 @@ describe("saying it", () => {
 				{ kind: "canvas" as const, bytes: 4 * MB, count: 1 },
 			],
 		};
-		expect(memoryRows(use)).toEqual([
-			["GPU memory (estimate)", "20 MB"],
-			["Shadow and sky maps", "16 MB"],
-			["Canvas (estimated)", "4.0 MB"],
-		]);
 		expect(memoryLine(use)).toBe(
 			"GPU memory (estimate): 20 MB (Shadow and sky maps 16 MB, Canvas (estimated) 4.0 MB)",
 		);
+	});
+
+	/**
+	 * The panel's bar: its parts in the kinds' own order, not by size, so a
+	 * part keeps its place and colour as the amounts change; none for a kind
+	 * holding nothing.
+	 */
+	it("splits the bar in the kinds' order, each with its share", () => {
+		const use = {
+			total: 40 * MB,
+			kinds: [
+				{ kind: "shadows" as const, bytes: 20 * MB, count: 3 },
+				{ kind: "images" as const, bytes: 10 * MB, count: 40 },
+				{ kind: "frame" as const, bytes: 10 * MB, count: 5 },
+				{ kind: "meshes" as const, bytes: 0, count: 0 },
+			],
+		};
+		expect(memoryParts(use)).toEqual([
+			{ kind: "frame", bytes: 10 * MB, share: 0.25 },
+			{ kind: "shadows", bytes: 20 * MB, share: 0.5 },
+			{ kind: "images", bytes: 10 * MB, share: 0.25 },
+		]);
+		expect(memoryParts({ total: 0, kinds: [] })).toEqual([]);
+		expect(shareText(0.25)).toBe("25%");
+		expect(shareText(0.004)).toBe("under 1%");
+		expect(shareText(0)).toBe("0%");
 	});
 });

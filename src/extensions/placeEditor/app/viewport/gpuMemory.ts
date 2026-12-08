@@ -481,10 +481,21 @@ export function memoryLine(use: MemoryUse): string {
 	return `GPU memory (estimate): ${memoryText(use.total)}${kinds ? ` (${kinds})` : ""}`;
 }
 
-/** The panel's rows: the total, then each kind. */
-export function memoryRows(use: MemoryUse): [string, string][] {
-	return [
-		["GPU memory (estimate)", memoryText(use.total)],
-		...use.kinds.map((k): [string, string] => [MEMORY_KINDS[k.kind], memoryText(k.bytes)]),
-	];
+/**
+ * The memory bar's parts: each kind holding anything, in MEMORY_KINDS's
+ * order rather than by size, so a part keeps its place and colour as the
+ * amounts change; and its share of the whole, 0 to 1.
+ */
+export function memoryParts(use: MemoryUse): { kind: MemoryKind; bytes: number; share: number }[] {
+	const order = Object.keys(MEMORY_KINDS) as MemoryKind[];
+	return [...use.kinds]
+		.filter((k) => k.bytes > 0)
+		.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+		.map((k) => ({ kind: k.kind, bytes: k.bytes, share: use.total > 0 ? k.bytes / use.total : 0 }));
+}
+
+/** A share as the bar's key says it: a whole percent, or under 1%. */
+export function shareText(share: number): string {
+	const pc = share * 100;
+	return pc > 0 && pc < 1 ? "under 1%" : `${Math.round(pc)}%`;
 }

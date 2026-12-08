@@ -41,6 +41,7 @@ import { AddButton, depthStyle, Ident, INDENT, SectionHead } from "./PanelParts.
 import { useShowing } from "./pageHost.jsx";
 import {
 	applied,
+	continued,
 	type Direction,
 	historyOf,
 	type PlaceStep,
@@ -63,12 +64,15 @@ import {
 	type RowSelection,
 } from "./placeSelection.js";
 import { PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
+import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
+import { joinsBurst, type Press } from "./scrub.js";
 import {
 	SERVICE_GROUPS_FIRST,
 	type ServiceChoice,
 	serviceChoices,
 	serviceGroup,
 } from "./servicePicker.js";
+import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
 import { classDetail, ValuePicker } from "./ValuePicker.jsx";
@@ -1128,25 +1132,38 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		async () => (confirmEdit ? confirmEdit(target) : false),
 		[confirmEdit, target],
 	);
-	/** One change written, under `label` for its busy mark and its refusal. */
+	/** The last key press on a slider written here: the next on the same one soon after is the same change. */
+	const lastPress = useRef<Press | null>(null);
+	/**
+	 * One change written, under `label` for its busy mark and its refusal. A
+	 * `press` names the slider a key press changed, whose run is one step to undo.
+	 */
 	const run = useCallback(
-		async (label: string, write: (stamp: string) => Promise<PlaceWritten>) => {
+		async (label: string, write: (stamp: string) => Promise<PlaceWritten>, press?: string) => {
 			setBusy(label);
 			setRefused(null);
+			const at = performance.now();
+			const against = stamp.current;
 			try {
-				const answer = await write(stamp.current);
+				const answer = await write(against);
 				const what =
 					label === ATTRIBUTES
 						? `${target.name} attributes`
 						: label === TAGS
 							? `${target.name} tags`
 							: `${target.name}.${label}`;
-				remember(
-					answer.undo
-						? { kind: "property", index: answer.instance.index, ...answer.undo, label: what }
-						: null,
-					answer.stamp,
-				);
+				const step: PlaceStep | null = answer.undo
+					? { kind: "property", index: answer.instance.index, ...answer.undo, label: what }
+					: null;
+				const history = historyOf(historyKey());
+				if (
+					press !== undefined &&
+					history.stamp === against &&
+					joinsBurst(lastPress.current, press, at, against)
+				)
+					setHistory(historyKey(), continued(history, step, answer.stamp));
+				else remember(step, answer.stamp);
+				lastPress.current = press === undefined ? null : { key: press, at, stamp: answer.stamp };
 				writtenStamps.add(answer.stamp);
 				if (label === "Name" && info)
 					renamedAt.set(answer.stamp, { from: info.path, to: answer.instance.path });
@@ -1162,13 +1179,16 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		[onWritten, info, target.name],
 	);
 	const commit = useCallback(
-		async (property: PlaceProperty, value: unknown) => {
+		async (property: PlaceProperty, value: unknown, how?: SlideHow) => {
 			const edit = property.edit;
 			if (!edit) return;
-			await run(property.name, (s) =>
-				edit.attribute
-					? api.placeAttribute(s, target.index, { name: edit.stored, value })
-					: api.placeProperty(s, target.index, edit.stored, value),
+			await run(
+				property.name,
+				(s) =>
+					edit.attribute
+						? api.placeAttribute(s, target.index, { name: edit.stored, value })
+						: api.placeProperty(s, target.index, edit.stored, value),
+				how === "keys" ? `${target.index}:${property.name}` : undefined,
 			);
 		},
 		[run, target.index],
@@ -1529,7 +1549,8 @@ interface Edits {
 	busy: string | null;
 	refused: { name: string; message: string } | null;
 	begin: () => Promise<boolean>;
-	commit: (property: PlaceProperty, value: unknown) => Promise<void>;
+	/** `how` a slider changed it: a run of key presses on one property is one step to undo. */
+	commit: (property: PlaceProperty, value: unknown, how?: SlideHow) => Promise<void>;
 	/** Where the place keeps attributes Roswaal can rewrite: adding and removing them. */
 	addAttribute?: () => Promise<void>;
 	removeAttribute?: (name: string) => Promise<void>;
@@ -1541,6 +1562,13 @@ interface Edits {
 /** The busy and refusal labels for changes that are not one property's. */
 const ATTRIBUTES = "::attributes";
 const TAGS = "::tags";
+
+/** The range a property's field fills across when it is drawn as a slider; null for any other. */
+function sliderOf(className: string, p: PlaceProperty): SliderRange | null {
+	const edit = p.edit;
+	if (!edit || edit.attribute || (edit.kind !== "number" && edit.kind !== "int")) return null;
+	return sliderRange(className, p.member ?? p.name);
+}
 
 function Properties({
 	properties,
@@ -1640,6 +1668,7 @@ function Properties({
 									"place-prop",
 									p.sub && "place-prop-sub",
 									edits && p.edit && "place-prop-editable",
+									edits && sliderOf(className, p) && "place-prop-slider",
 									category === "Attributes" &&
 										edits?.removeAttribute &&
 										!/^RBX/i.test(p.name) &&
@@ -1653,25 +1682,30 @@ function Properties({
 								}
 								draggable
 								onDragStart={(e) =>
-									dragOut(
-										e,
-										category === "Attributes"
-											? { path, className, attribute: p.name }
-											: { path, className, property: p.member ?? p.name },
-									)
+									// A slider field's scrub is not a drag of its row.
+									sliderHeld()
+										? e.preventDefault()
+										: dragOut(
+												e,
+												category === "Attributes"
+													? { path, className, attribute: p.name }
+													: { path, className, property: p.member ?? p.name },
+											)
 								}
 							>
 								<span className="place-prop-name">{p.sub ?? p.name}</span>
 								<span className="place-prop-value">
 									{edits && p.edit ? (
 										<PropEditor
-											key={`${p.name}:${p.value}`}
+											// A slider keeps its field, and the keys, through a run of changes.
+											key={sliderOf(className, p) ? p.name : `${p.name}:${p.value}`}
 											property={p}
 											edit={p.edit}
 											busy={edits.busy === p.name}
 											begin={edits.begin}
-											commit={(value) => edits.commit(p, value)}
+											commit={(value, how) => edits.commit(p, value, how)}
 											onGo={p.ref !== undefined ? () => onPick(p.ref!) : undefined}
+											range={sliderOf(className, p)}
 										/>
 									) : (
 										<>
@@ -1973,23 +2007,29 @@ function PropEditor({
 	begin,
 	commit,
 	onGo,
+	range,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
 	busy: boolean;
 	begin: () => Promise<boolean>;
-	commit: (value: unknown) => Promise<void>;
+	commit: (value: unknown, how?: SlideHow) => Promise<void>;
 	/** For a reference that points at something: go to it, as one that cannot be changed does. */
 	onGo?: () => void;
+	/** For a number drawn as a slider: the range its field fills across. */
+	range?: SliderRange | null;
 }) {
 	const [editing, setEditing] = useState(false);
 	const [why, setWhy] = useState<string | null>(null);
 	const colour = useRef<HTMLInputElement>(null);
 	// Enter or Escape settles the field; the blur that may follow its removal does not again.
 	const settled = useRef(false);
+	// A slider typed over: it takes the focus back when its field is done.
+	const typed = useRef(false);
 	const start = async () => {
 		if (busy || !(await begin())) return;
 		settled.current = false;
+		typed.current = true;
 		setEditing(true);
 	};
 
@@ -2109,6 +2149,22 @@ function PropEditor({
 		);
 	}
 
+	if (range && !editing && (edit.kind === "number" || edit.kind === "int")) {
+		return (
+			<SliderField
+				label={property.name}
+				range={range}
+				value={edit.value as number}
+				text={property.value}
+				whole={edit.kind === "int"}
+				focus={typed.current}
+				begin={begin}
+				commit={(value, how) => commit(value, how)}
+				onType={() => void start()}
+			/>
+		);
+	}
+
 	const swatch =
 		edit.kind === "color" ? (
 			<input
@@ -2156,7 +2212,9 @@ function PropEditor({
 		}
 		settled.current = true;
 		setEditing(false);
-		void commit(parsed.value);
+		// A slider's hard range holds what is typed, as Studio holds Transparency to 0 to 1.
+		const value = range ? typedValue(range, parsed.value as number) : parsed.value;
+		if (!range || value !== edit.value) void commit(value);
 	};
 	return (
 		<>

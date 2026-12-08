@@ -60,6 +60,25 @@ export function recordedEach(
 	return steps.reduce((now, step) => recorded(now, step, stamp), h);
 }
 
+/**
+ * A change that carries on the step on top, made at `stamp`: the next key
+ * press in a run on one property. The step on top already undoes back to
+ * before the run began, so it stays, and the run is one step to undo. A
+ * change to anything else, or one with no undo, is recorded as any change is.
+ */
+export function continued(h: PlaceHistory, step: PlaceStep | null, stamp: string): PlaceHistory {
+	const top = h.undo[h.undo.length - 1];
+	if (
+		!step ||
+		step.kind !== "property" ||
+		top?.kind !== "property" ||
+		top.index !== step.index ||
+		top.property !== step.property
+	)
+		return recorded(h, step, stamp);
+	return { undo: h.undo, redo: [], stamp, known: new Set(h.known).add(stamp) };
+}
+
 /** The step an undo or redo takes, and the history without it; null with nothing to take. */
 export function taken(
 	h: PlaceHistory,

@@ -296,7 +296,10 @@ export function installTouchGestures(target: Window = window): void {
 			const element = e.target instanceof Element ? e.target : null;
 			if (!element) return;
 			cancelPress();
-			const source = element.closest<HTMLElement>('[draggable="true"]');
+			// The nearest that says, so a control that refuses to be dragged -- a
+			// slider field in a row that can be -- is not lifted with its row.
+			const near = element.closest<HTMLElement>("[draggable]");
+			const source = near?.getAttribute("draggable") === "true" ? near : null;
 			const at = { id: e.pointerId, x: e.clientX, y: e.clientY, element, source };
 			press = {
 				...at,

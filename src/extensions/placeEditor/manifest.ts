@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.133.1",
+	version: "0.134.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.134.0",
+			roswaal: "1.1.0-canary.297",
+			date: "2026-12-08",
+			text: "A Tests switch, off: imagesAstcTest (Decals and Textures compressed). The page's device asks for texture-compression-astc where the adapter has it (PageGpu.astc, deviceFacts.astc, A/B facts.astc). compressImage encodes each image's mip levels to astc-4x4-unorm by a compute pass (astc.ts: ASTC_ENCODE, one partition, CEM 8 with 3-bit weights opaque, CEM 12 with 2-bit weights see-through, 8-bit endpoints, a least-squares refit), after makeImageMips, for images whose sides are multiples of 4; the rgba8 texture is kept while it is a test (imageBind picks the group). GpuMemory counts astc-4x4-unorm at a byte a texel.",
+		},
 		{
 			version: "0.133.1",
 			roswaal: "1.1.0-canary.296",

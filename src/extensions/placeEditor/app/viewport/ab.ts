@@ -86,6 +86,8 @@ export interface AbResult {
 		renderer: string;
 		gpu: string;
 		gpuTimers: boolean;
+		/** Whether the GPU reads ASTC, so Decals and Textures compressed (test) can work: from canary.297. */
+		astc?: boolean;
 		canvas: { width: number; height: number };
 		camera: string;
 		pose: CameraPose;
@@ -205,6 +207,7 @@ export function abReport(result: AbResult): string {
 	const lines: string[] = [
 		`Roswaal ${f.version} · A/B · ${f.renderer} · ${f.gpu} · ${f.canvas.width}×${f.canvas.height}`,
 		`Camera: ${f.camera}`,
+		...(f.astc === undefined ? [] : [`ASTC images: ${f.astc ? "read by this GPU" : "not read by this GPU"}`]),
 		`A, marked ${f.markedAt}: ${result.a.quality}`,
 		`B, run ${f.takenAt}: ${result.b.quality}`,
 		"B changes:",

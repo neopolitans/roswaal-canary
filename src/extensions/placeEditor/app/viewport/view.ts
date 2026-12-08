@@ -287,6 +287,8 @@ export interface ViewRenderer {
 		half?: boolean;
 		/** Neon's glow found at half the view's size: see ViewQuality.glowHalf. */
 		glowHalf?: boolean;
+		/** Whether the GPU reads ASTC textures (WebGPU): see Decals and Textures compressed. */
+		astc?: boolean;
 	};
 	/**
 	 * Whether the next frame would look different though nothing else moved:

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.297",
+		date: "2026-12-08",
+		headline: "A test switch for compressed Decals and Textures.",
+		added: [
+			"A test switch, off: Decals and Textures compressed, a quarter of the memory on GPUs that read ASTC, as Apple's do. While on trial each image's uncompressed copy is kept too. WebGPU.",
+			"A/B results say whether the GPU reads ASTC images.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.296",
 		date: "2026-12-08",
 		headline: "The light grid's layers blend narrower by default.",

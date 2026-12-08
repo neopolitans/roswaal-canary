@@ -49,6 +49,7 @@ export interface RenderFeatures {
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
+	imagesAstcTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -186,6 +187,16 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			// Cooling: Decals and Textures in a quarter of the memory.
+			f(
+				"imagesAstcTest",
+				"Decals and Textures compressed (test)",
+				0,
+				"On trial: Decals and Textures are compressed on the GPU to ASTC, a quarter of the memory, read natively by Apple's GPUs; images whose sides are not multiples of 4 stay as they were. While on trial each image's uncompressed copy is kept too, so turning it off is instant. Off at every level. WebGPU, on GPUs that read ASTC.",
+				"images",
 				false,
 				true,
 			),

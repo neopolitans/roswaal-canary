@@ -60,6 +60,7 @@ const TEXEL: Record<string, number> = {
 	"depth24plus-stencil8": 4,
 	depth32float: 4,
 	depth16unorm: 2,
+	"astc-4x4-unorm": 1,
 	rgba16float: 8,
 	rg32float: 8,
 	rgba32float: 16,

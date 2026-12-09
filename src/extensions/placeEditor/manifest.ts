@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.141.3",
+	version: "0.142.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.142.0",
+			roswaal: "1.1.0-canary.318",
+			date: "2026-12-09",
+			text: "metal-fit (35c7c6b9): METAL_SEEN 4 -> 0.75; METAL_LAMP_CUT 0.9 (light objects' diffuse on a metal), METAL_DIFFUSE_CUT 0.7 kept for sun and ambient; WGSL and GLSL alike. Fitted to Studio's captures of Metal and SmoothPlastic blocks of one Color (outdoors, a PointLight room, a SurfaceLight room, a showcase place's hangar), Metal over SmoothPlastic: sunlit tops 0.30 (Studio 0.26-0.31, unchanged); sides 1.07-2.18 -> 0.44-0.65 (0.36-0.81); PointLight room fronts 2.1-2.3 -> 0.44-0.49 (0.41); hangar 0.35 -> 0.12 (0.06-0.10). Not matched: faces partly turned to one close SurfaceLight, 0.43-0.47 -> 0.14-0.15 (0.76-0.80). Texture unchanged (averages middle grey).",
+		},
 		{
 			version: "0.141.3",
 			roswaal: "1.1.0-canary.317",

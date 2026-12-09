@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.318",
+		date: "2026-12-09",
+		headline:
+			"Metal reflects less and takes little light from light objects, nearer Studio's look.",
+		changed: [
+			"Metal shows about a fifth as much of what it reflects, and keeps a tenth of the light from PointLights, SpotLights and SurfaceLights. Metal parts in rooms lit by light objects are dark, as in Studio, where they were light grey; in sunlight they look as before.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.317",
 		date: "2026-12-09",
 		headline: "A profile times moving at full size, and a comment at a line's end applies as one.",

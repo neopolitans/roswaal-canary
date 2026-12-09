@@ -47,6 +47,7 @@ export interface RenderFeatures {
 	spreadOffTest: boolean;
 	easeOffTest: boolean;
 	hdr32Test: boolean;
+	particlesGpuTest: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
@@ -197,6 +198,16 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: Neon's glow blurred in 32-bit targets rather than 64-bit, half the memory and traffic. Does nothing where the GPU cannot draw into them. Off at every level. WebGPU.",
 				undefined,
+				false,
+				true,
+			),
+			// The effects' CPU step (simulating, sorting, laying out, sending), to weigh on an iPad.
+			f(
+				"particlesGpuTest",
+				"Particles kept on the GPU (test)",
+				0,
+				"On trial: particles are sent to the GPU once, when born, and moved there; each emitter's are drawn oldest or newest first rather than sorted. Particles start afresh when it is turned. Off at every level. WebGPU.",
+				"particles",
 				false,
 				true,
 			),

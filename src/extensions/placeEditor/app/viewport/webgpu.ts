@@ -5639,6 +5639,7 @@ export class WebGpuView implements ViewRenderer {
 			imageSampler: this.imageSampler,
 			pipeline: (set, desc) => this.pipeline(set, desc),
 			imageGroup: (asset) => this.imageGroups.get(asset)?.group,
+			later: (key, make, done) => this.buildLater(key, make, done),
 		});
 		// See-through Glass: the nearest's depth, then its colour blended at that depth.
 		// Depth alone: the lit shader here worked out every Glass pixel's colour

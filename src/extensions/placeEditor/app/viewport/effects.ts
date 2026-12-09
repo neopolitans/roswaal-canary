@@ -488,7 +488,7 @@ const SEE_PICK = 11;
 const FRAME_RATE = 12;
 const FRAME_START = 13;
 
-interface Emitter {
+export interface Emitter {
 	def: SceneEmitter;
 	random: () => number;
 	data: Float32Array;
@@ -512,7 +512,7 @@ interface Emitter {
  * makes every emitter's randomness the same from run to run.
  */
 export class EffectsSim {
-	private emitters: Emitter[] = [];
+	protected emitters: Emitter[] = [];
 	private beams: SceneBeam[] = [];
 	private last: number | null = null;
 	private elapsed = 0;
@@ -523,7 +523,7 @@ export class EffectsSim {
 	private instances = new Float32Array(0);
 	private instanceWords = new Uint32Array(0);
 	/** Particles alive across every emitter. */
-	private alive = 0;
+	protected alive = 0;
 
 	/** The emitter table the particle shaders read: see emitterTable. */
 	readonly table: Float32Array;
@@ -696,7 +696,7 @@ export class EffectsSim {
 	}
 
 	/** Room in the buffers for `quads` quads and `instances` particles. */
-	private room(quads: number, instances: number): void {
+	protected room(quads: number, instances: number): void {
 		const need = quads * QUAD_VERTICES * EFFECT_VERTEX;
 		if (this.vertices.length < need) {
 			this.vertices = new Float32Array(Math.max(need, this.vertices.length * 2));
@@ -710,7 +710,7 @@ export class EffectsSim {
 	}
 
 	/** An emitter out of reach: its particles let go. */
-	private sleep(em: Emitter): void {
+	protected sleep(em: Emitter): void {
 		this.alive -= em.count;
 		em.count = 0;
 		em.owed = 0;
@@ -723,7 +723,7 @@ export class EffectsSim {
 	 * one past them takes the same time in fewer, longer ones, rather than
 	 * each up to WARM_STEPS in one frame as the camera reaches several.
 	 */
-	private wake(em: Emitter): void {
+	protected wake(em: Emitter): void {
 		em.awake = true;
 		const life = Math.max(em.def.lifetime[0], em.def.lifetime[1]);
 		const steps = Math.max(
@@ -736,7 +736,7 @@ export class EffectsSim {
 	}
 
 	/** One step of `dt` seconds: the old move on and die, the new are born. */
-	private step(em: Emitter, dt: number): void {
+	protected step(em: Emitter, dt: number): void {
 		if (dt <= 0) return;
 		const def = em.def;
 		const data = em.data;
@@ -818,7 +818,7 @@ export class EffectsSim {
 	 * An emitter's particles as instances from instance `at`, farthest first;
 	 * how many were laid out. The quads are the shader's: see particleCorner.
 	 */
-	private particleInstances(em: Emitter, at: number, eye: number[], forward: number[]): number {
+	protected particleInstances(em: Emitter, at: number, eye: number[], forward: number[]): number {
 		const def = em.def;
 		const data = em.data;
 		const n = em.count;

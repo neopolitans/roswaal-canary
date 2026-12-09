@@ -1759,6 +1759,200 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 120_000);
 
 	/**
+	 * The test switch particlesGpuTest: particles born into rings on the GPU
+	 * (a compute pass), moved and drawn there by vsRing. Drawn where the CPU
+	 * sim draws them, as many, as spread and as lit, full size and at half
+	 * size, with no GPU error; and the births in the GPU's slots are the sim's.
+	 */
+	it("draws particles kept on the GPU as the CPU sim draws them", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { RING_SLOT } = await import(
+			"../src/extensions/placeEditor/app/viewport/particlesGpu.js"
+		);
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		const { scene, lighting } = m103();
+		const emitter = (k: number): SceneEmitter => ({
+			id: k + 1,
+			frame: { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], position: [k * 7 - 17, 296, 0] },
+			box: [3, 1, 3],
+			shape: k % 2,
+			shapeStyle: 0,
+			shapeInOut: 0,
+			shapePartial: 1,
+			direction: 1,
+			rate: 60,
+			lifetime: [1.5, 2.5] as [number, number],
+			speed: [2, 4] as [number, number],
+			spread: [25, 25] as [number, number],
+			acceleration: k === 2 ? [0, -3, 0] : [0, 0, 0],
+			drag: k === 3 ? 0.6 : 0,
+			rotation: [0, 90] as [number, number],
+			rotSpeed: [-30, 30] as [number, number],
+			size: [
+				[0, 0.8, 0.2],
+				[1, 1.4, 0],
+			],
+			transparency: [
+				[0, 0.1, 0],
+				[1, 0.6, 0],
+			],
+			squash: [
+				[0, 0, 0],
+				[1, 0, 0],
+			],
+			color: [
+				[0, 1, 0.6, 0.2, 0],
+				[1, 0.3, 0.6, 1, 0],
+			],
+			lightEmission: k === 5 ? 1 : 0,
+			// Lit by the place's light: Ambient raised, these come out brighter.
+			lightInfluence: k < 3 ? 1 : 0,
+			brightness: 1,
+			orientation: k % 4,
+			zOffset: 0,
+			timeScale: 1,
+			flipbook: {
+				layout: 0,
+				columns: 1,
+				rows: 1,
+				mode: 0,
+				framerate: [1, 1] as [number, number],
+				startRandom: false,
+			},
+		});
+		const lit = { ...scene, effects: { beams: [], emitters: [0, 1, 2, 3, 4, 5].map(emitter) } };
+		await view.init(canvas as unknown as HTMLCanvasElement, lit);
+		view.resize(WIDTH, HEIGHT);
+		const top = qualityLevel(TOP_LEVEL);
+		view.setQuality(viewQuality(top, 1));
+		const light = litFor(lighting, onThisDevice(top.features));
+		const bright = { ...light, ambient: light.ambient.map((c) => c + 0.6) };
+		const camera: Camera = { eye: [0, 300, 40], at: [0, 300, 0], near: 0.5, far: 5000 };
+		const inner = view as unknown as {
+			building: Set<string>;
+			effects: {
+				ringLast: { bytes: number; dispatches: number; segments: number; born: number };
+				ringSlots: GPUBuffer | null;
+				sim: { slots: number };
+				last: { draws: number; particles: number };
+			};
+			fxLayer: GPUTexture | null;
+		};
+		const read = async () => {
+			const drawn = current();
+			if (!drawn) return new Uint8Array(0);
+			return pixels(drawn.device, drawn.texture);
+		};
+		/** A frame with the switch as asked, after the pipelines it wants are built. */
+		const frame = async (s: PlaceScene, gpu: boolean, l: typeof light = light, still = false) => {
+			view.setRender({
+				...DEFAULT_RENDER,
+				features: { ...onThisDevice(top.features), particlesGpuTest: gpu },
+			});
+			view.setLighting(l);
+			view.setScene(s);
+			for (let i = 0; i < 200; i++) {
+				view.draw(camera, still);
+				await view.settled();
+				if (inner.building.size === 0 && i >= 3) break;
+				await new Promise((r) => setTimeout(r, 10));
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 3; i++) {
+				view.draw(camera, still);
+				await view.settled();
+			}
+			return read();
+		};
+		/** Where the effects changed the picture: how many pixels, their middle and spread, and their brightness added. */
+		const shape = (a: Uint8Array, b: Uint8Array) => {
+			const xs: number[] = [];
+			const ys: number[] = [];
+			let added = 0;
+			for (let i = 0; i < a.length; i += 4) {
+				const d = [0, 1, 2].map((c) => b[i + c] - a[i + c]);
+				if (Math.max(...d.map(Math.abs)) <= 8) continue;
+				xs.push((i / 4) % WIDTH);
+				ys.push(Math.floor(i / 4 / WIDTH));
+				added += d[0] + d[1] + d[2];
+			}
+			const mean = (v: number[]) => v.reduce((x, y) => x + y, 0) / v.length;
+			const sd = (v: number[]) => Math.sqrt(mean(v.map((x) => (x - mean(v)) ** 2)));
+			return { n: xs.length, x: mean(xs), y: mean(ys), sx: sd(xs), sy: sd(ys), added };
+		};
+		const bare = { ...scene, effects: undefined };
+		const plain = await frame(bare, false);
+		const cpu = shape(plain, await frame(lit, false));
+		const cpuCount = inner.effects.last.particles;
+		const gpu = shape(plain, await frame(lit, true));
+		const gpuCount = inner.effects.last.particles;
+		// Drawn: the GPU path built and ran, its births scattered and its rings drawn.
+		expect(
+			gpu.n,
+			JSON.stringify({
+				e: view.gpuErrors(),
+				b: [...inner.building],
+				r: inner.effects.ringLast,
+				l: inner.effects.last,
+				cpu,
+			}),
+		).toBeGreaterThan(400);
+		expect(inner.effects.last.draws).toBeGreaterThan(0);
+		expect(inner.effects.ringLast.segments).toBe(6);
+		// As many alive, covering as much, in the same place and spread.
+		expect(Math.abs(gpuCount - cpuCount) / cpuCount).toBeLessThan(0.1);
+		expect(Math.abs(gpu.n - cpu.n) / cpu.n).toBeLessThan(0.15);
+		expect(Math.abs(gpu.x - cpu.x)).toBeLessThan(6);
+		expect(Math.abs(gpu.y - cpu.y)).toBeLessThan(6);
+		expect(Math.abs(gpu.sx - cpu.sx) / cpu.sx).toBeLessThan(0.15);
+		expect(Math.abs(gpu.sy - cpu.sy) / cpu.sy).toBeLessThan(0.15);
+		expect(Math.abs(gpu.added - cpu.added) / Math.abs(cpu.added)).toBeLessThan(0.2);
+		// Lit: Ambient raised brightens them as it does the CPU sim's.
+		const plainBright = await frame(bare, false, bright);
+		const gpuBright = shape(plainBright, await frame(lit, true, bright));
+		const cpuBright = shape(plainBright, await frame(lit, false, bright));
+		const lift = [gpuBright.added - gpu.added, cpuBright.added - cpu.added];
+		expect(lift[0]).toBeGreaterThan(0);
+		expect(Math.abs(lift[0] - lift[1]) / lift[1]).toBeLessThan(0.3);
+		// The slots as the GPU holds them: as many born as the sim counts alive at least.
+		await frame(lit, true);
+		const slots = inner.effects.ringSlots;
+		expect(slots).not.toBeNull();
+		if (slots) {
+			const d = current()?.device as GPUDevice;
+			const size = inner.effects.sim.slots * RING_SLOT * 4;
+			const copy = d.createBuffer({
+				size,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = d.createCommandEncoder();
+			encoder.copyBufferToBuffer(slots, 0, copy, 0, size);
+			d.queue.submit([encoder.finish()]);
+			await copy.mapAsync(GPUMapMode.READ);
+			const words = new Float32Array(copy.getMappedRange().slice(0));
+			copy.unmap();
+			copy.destroy();
+			let filled = 0;
+			for (let s = 0; s < inner.effects.sim.slots; s++) if (words[s * RING_SLOT + 8] > 0) filled++;
+			expect(filled).toBeGreaterThanOrEqual(inner.effects.last.particles);
+		}
+		// Half size (Particle resolution Half, laid over an offscreen frame, here
+		// a BlurEffect's): drawn there too.
+		view.setParticleHalf(true);
+		const blurred = { ...light, post: { ...light.post, blur: 2 } };
+		const plainHalf = await frame(bare, true, blurred, true);
+		const half = shape(plainHalf, await frame(lit, true, blurred, true));
+		expect(inner.fxLayer).not.toBeNull();
+		expect(half.n).toBeGreaterThan(400);
+		expect(inner.effects.ringLast.segments).toBe(6);
+		view.setParticleHalf(false);
+		await view.gone();
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+	}, 180_000);
+
+	/**
 	 * Glow at a quarter of the view (glowCoarse, as at an iPad's Native): a
 	 * Neon bar five pixels thin moved down a pixel at a time across two of the
 	 * source's 4 by 4 blocks glows the same at each step (glow review item 6).

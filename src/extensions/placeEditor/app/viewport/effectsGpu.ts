@@ -28,11 +28,26 @@ import {
 	quadIndices,
 } from "./effects.js";
 import { lookAt, multiply, perspective } from "./math.js";
+import {
+	RING_GROUP,
+	RING_SCATTER,
+	RING_SEGMENT,
+	RING_SLOT,
+	RingSim,
+	ringShader,
+} from "./particlesGpu.js";
 import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
 import { effectShare, effectsShown } from "./renderViews.js";
 import { type Camera, type EffectSteps, FOV, type RenderSettings, renderDebug } from "./view.js";
 
-const BUFFER = { INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, STORAGE: 0x80, COPY_DST: 0x8 } as const;
+const BUFFER = {
+	INDEX: 0x10,
+	VERTEX: 0x20,
+	UNIFORM: 0x40,
+	STORAGE: 0x80,
+	COPY_SRC: 0x4,
+	COPY_DST: 0x8,
+} as const;
 const STAGE = { VERTEX: 0x1, FRAGMENT: 0x2 } as const;
 const TEXTURE = { COPY_DST: 0x2, TEXTURE_BINDING: 0x4 } as const;
 
@@ -241,6 +256,8 @@ export interface GpuEffectsHost {
 	pipeline(set: (p: GPURenderPipeline) => void, desc: GPURenderPipelineDescriptor): void;
 	/** An image's group, once it has arrived. */
 	imageGroup(asset: string): GPUBindGroup | undefined;
+	/** Something built away from the frame, as the renderer builds on first need: see particlesGpuTest. */
+	later?<T>(key: string, make: () => Promise<T>, done: (built: T) => void): void;
 }
 
 /**
@@ -440,8 +457,10 @@ export class GpuEffects {
 
 	/** The scene's effects, started afresh. */
 	setEffects(effects: SceneEffects | undefined): void {
-		this.sim = new EffectsSim(effects);
+		this.effects = effects;
+		this.sim = this.ringOn ? new RingSim(effects) : new EffectsSim(effects);
 		this.group = this.groupFor(this.sim.table);
+		if (this.ringOn) this.ringBuffers();
 	}
 
 	/**
@@ -459,6 +478,13 @@ export class GpuEffects {
 		now: number,
 		half = false,
 	): void {
+		// The test switch particlesGpuTest: the particles kept on the GPU (particlesGpu.ts).
+		const ring = render.features.particlesGpuTest === true;
+		if (ring !== this.ringOn) this.useRing(ring);
+		if (ring) {
+			this.drawRing(pass, camera, width, height, lighting, render, show, now, half);
+			return;
+		}
 		const mode = render.mode;
 		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
 		// The lighting heatmap is of lights reaching surfaces; the wireframe of the place's shapes.
@@ -559,7 +585,291 @@ export class GpuEffects {
 		return { ...this.sim.timing, upload: this.uploadMs };
 	}
 
+	// -- particlesGpuTest: the particles kept on the GPU (see particlesGpu.ts) ------
+
+	/** The scene's effects, for a sim made again when the switch changes. */
+	private effects: SceneEffects | undefined;
+	private ringOn = false;
+	private ringLayout: GPUBindGroupLayout | null = null;
+	private ringGroup: GPUBindGroup | null = null;
+	private ringPipe: GPURenderPipeline | null = null;
+	private ringHalfPipe: GPURenderPipeline | null = null;
+	private ringScatter: GPUComputePipeline | null = null;
+	private ringScatterGroup: GPUBindGroup | null = null;
+	/** Every ring's slots (RING_SLOT words each), the frame's segments, and its births. */
+	private ringSlots: GPUBuffer | null = null;
+	private ringSegs: GPUBuffer | null = null;
+	private ringBirths: GPUBuffer | null = null;
+	/** Births the births buffer holds room for. */
+	private birthRoom = 0;
+	/** Last frame's bytes sent for particles, scatter dispatches, segments drawn and births: for tests and the Profiler. */
+	ringLast = { bytes: 0, dispatches: 0, segments: 0, born: 0 };
+
+	/** The switch turned: the sim made afresh on the other path, its buffers made or given back. */
+	private useRing(on: boolean): void {
+		this.ringOn = on;
+		this.sim = on ? new RingSim(this.effects) : new EffectsSim(this.effects);
+		if (on) {
+			this.ringPipelines();
+			this.ringBuffers();
+		} else {
+			for (const b of [this.ringSlots, this.ringSegs, this.ringBirths]) b?.destroy();
+			this.ringSlots = this.ringSegs = this.ringBirths = null;
+			this.ringGroup = this.ringScatterGroup = null;
+			this.birthRoom = 0;
+		}
+	}
+
+	/** The rings' slots and the segments' table for this scene, and the group the shader reads them in. */
+	private ringBuffers(): void {
+		const d = this.host.device;
+		const sim = this.sim as RingSim;
+		this.ringSlots?.destroy();
+		this.ringSegs?.destroy();
+		this.ringSlots = d.createBuffer({
+			size: Math.max(1, sim.slots) * RING_SLOT * 4,
+			// Copied from only by tests, to read the births back.
+			usage: BUFFER.STORAGE | BUFFER.COPY_SRC,
+		});
+		this.ringSegs = d.createBuffer({
+			size: sim.segmentRoom * RING_SEGMENT * 4,
+			usage: BUFFER.STORAGE | BUFFER.COPY_DST,
+		});
+		this.ringScatterGroup = null;
+		this.ringGroup = null;
+		this.ringGroupMake();
+	}
+
+	private ringGroupMake(): void {
+		if (!this.ringLayout || !this.ringSlots || !this.ringSegs || !this.table) return;
+		this.ringGroup = this.host.device.createBindGroup({
+			layout: this.ringLayout,
+			entries: [
+				{ binding: 0, resource: { buffer: this.uniform } },
+				{ binding: 1, resource: { buffer: this.table } },
+				{ binding: 2, resource: { buffer: this.ringSlots } },
+				{ binding: 3, resource: { buffer: this.ringSegs } },
+			],
+		});
+	}
+
+	/** The GPU path's pipelines, built away from the frame the first time the switch is on. */
+	private ringPipelines(): void {
+		if (this.ringLayout) return;
+		const host = this.host;
+		const d = host.device;
+		this.ringLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} },
+				{ binding: 1, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+				{ binding: 2, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+				{ binding: 3, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+			],
+		});
+		const later =
+			host.later?.bind(host) ??
+			(<T>(_key: string, make: () => Promise<T>, done: (built: T) => void) => {
+				make().then(done);
+			});
+		const module = d.createShaderModule({ code: ringShader(EFFECT_SHADER) });
+		const layout = d.createPipelineLayout({
+			bindGroupLayouts: [this.ringLayout, host.imageLayout],
+		});
+		const desc = (format: GPUTextureFormat, samples: number): GPURenderPipelineDescriptor => ({
+			layout,
+			vertex: { module, entryPoint: "vsRing" },
+			fragment: {
+				module,
+				entryPoint: "fsFx",
+				targets: [
+					{
+						format,
+						blend: {
+							color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+						},
+					},
+				],
+			},
+			// Four corners a particle, one strip an instance.
+			primitive: { topology: "triangle-strip", cullMode: "none" },
+			depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "greater" },
+			multisample: { count: samples },
+		});
+		later(
+			"Particles on the GPU",
+			() => d.createRenderPipelineAsync(desc(host.format, host.samples)),
+			(p) => {
+				this.ringPipe = p;
+			},
+		);
+		later(
+			"Particles on the GPU, half size",
+			() => d.createRenderPipelineAsync(desc(HALF_LAYER, 1)),
+			(p) => {
+				this.ringHalfPipe = p;
+			},
+		);
+		const scatter = d.createShaderModule({ code: RING_SCATTER });
+		later(
+			"Particles' births",
+			() =>
+				d.createComputePipelineAsync({
+					layout: "auto",
+					compute: { module: scatter, entryPoint: "scatter" },
+				}),
+			(p) => {
+				this.ringScatter = p;
+			},
+		);
+		this.ringGroupMake();
+	}
+
+	/** draw, on the GPU path: the births written to their slots, then each emitter's ring drawn. */
+	private drawRing(
+		pass: GPURenderPassEncoder,
+		camera: Camera,
+		width: number,
+		height: number,
+		lighting: LightingParams | undefined,
+		render: RenderSettings,
+		show: EffectShow,
+		now: number,
+		half: boolean,
+	): void {
+		const mode = render.mode;
+		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
+		const drawnPipe = half ? this.halfDrawn : this.drawn;
+		const particlePipe = half ? this.ringHalfPipe : this.ringPipe;
+		this.ringLast = { bytes: 0, dispatches: 0, segments: 0, born: 0 };
+		if (this.sim.empty || !lighting || !effectsShown(mode) || !drawnPipe) {
+			this.last = none;
+			return;
+		}
+		const scatter = this.ringScatter;
+		const slots = this.ringSlots;
+		const segs = this.ringSegs;
+		const ringGroup = this.ringGroup;
+		// Still building: nothing moved on or drawn until it is (the renderer draws again once built).
+		if (!particlePipe || !scatter || !ringGroup || !slots || !segs) {
+			this.last = none;
+			return;
+		}
+		const sim = this.sim as RingSim;
+		const ready = (asset: string) => this.host.imageGroup(asset) !== undefined;
+		const aspect = width / height;
+		this.uploadMs = 0;
+		const frame = sim.frame(
+			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
+			now,
+			show,
+			ready,
+		);
+		this.last = { ...frame, draws: 0, quads: frame.quads + frame.drawn };
+		const d = this.host.device;
+		const sending = performance.now();
+		// The births into their slots, in a pass of their own, submitted before the frame's.
+		if (sim.born > 0) {
+			if (sim.born > this.birthRoom || !this.ringBirths) {
+				this.birthRoom = Math.max(sim.born, this.birthRoom * 2, 256);
+				this.ringBirths?.destroy();
+				this.ringBirths = d.createBuffer({
+					size: (4 + this.birthRoom * RING_SLOT) * 4,
+					usage: BUFFER.STORAGE | BUFFER.COPY_DST,
+				});
+				this.ringScatterGroup = null;
+			}
+			const words = 4 + sim.born * RING_SLOT;
+			d.queue.writeBuffer(this.ringBirths, 0, sim.births, 0, words);
+			this.ringScatterGroup ??= d.createBindGroup({
+				layout: scatter.getBindGroupLayout(0),
+				entries: [
+					{ binding: 0, resource: { buffer: this.ringBirths } },
+					{ binding: 1, resource: { buffer: slots } },
+				],
+			});
+			const encoder = d.createCommandEncoder();
+			const compute = encoder.beginComputePass();
+			compute.setPipeline(scatter);
+			compute.setBindGroup(0, this.ringScatterGroup);
+			compute.dispatchWorkgroups(Math.ceil(sim.born / RING_GROUP));
+			compute.end();
+			d.queue.submit([encoder.finish()]);
+			this.ringLast.bytes += words * 4;
+			this.ringLast.dispatches = 1;
+			this.ringLast.born = sim.born;
+		}
+		if (frame.drawn > 0) {
+			const words = sim.segmentRoom * RING_SEGMENT;
+			d.queue.writeBuffer(segs, 0, sim.segments, 0, words);
+			this.ringLast.bytes += words * 4;
+			this.ringLast.segments = sim.segmentCount;
+		}
+		if (frame.quads === 0 && frame.drawn === 0) {
+			this.uploadMs = performance.now() - sending;
+			return;
+		}
+		if (frame.quads > this.room) {
+			this.room = Math.max(frame.quads, this.room * 2, 256);
+			this.vertices?.destroy();
+			this.indices?.destroy();
+			this.vertices = d.createBuffer({
+				size: this.room * QUAD_VERTICES * EFFECT_VERTEX * 4,
+				usage: BUFFER.VERTEX | BUFFER.COPY_DST,
+			});
+			const indices = quadIndices(this.room);
+			this.indices = d.createBuffer({
+				size: indices.byteLength,
+				usage: BUFFER.INDEX | BUFFER.COPY_DST,
+			});
+			d.queue.writeBuffer(this.indices, 0, indices);
+		}
+		if (frame.quads > 0 && this.vertices) d.queue.writeBuffer(this.vertices, 0, frame.vertices);
+		this.uploadMs = performance.now() - sending;
+		const viewProj = multiply(
+			perspective(camera.fovY ?? FOV, aspect, camera.near, camera.far, true, true),
+			lookAt(camera.eye, camera.at),
+		);
+		d.queue.writeBuffer(
+			this.uniform,
+			0,
+			effectBlock(
+				viewProj,
+				camera.eye,
+				lighting,
+				featureBits(render.features) & FEATURE_BIT.unlit ? 3 : renderDebug(render)[0],
+				airOn(render.features),
+				effectShare(mode),
+				frame,
+			),
+		);
+		let bound: "quads" | "particles" | null = null;
+		for (const batch of frame.batches) {
+			const group = this.fallbacks.get(batch.texture) ?? this.host.imageGroup(batch.texture);
+			if (!group) continue;
+			// Beams' quads and the rings' segments, farthest first, each with its own group 0.
+			if (batch.kind !== bound) {
+				if (batch.kind === "particles") {
+					pass.setPipeline(particlePipe);
+					pass.setBindGroup(0, ringGroup);
+				} else {
+					if (!this.vertices || !this.indices) continue;
+					pass.setPipeline(drawnPipe);
+					pass.setBindGroup(0, this.group);
+					pass.setVertexBuffer(0, this.vertices);
+					pass.setIndexBuffer(this.indices, "uint32");
+				}
+				bound = batch.kind;
+			}
+			pass.setBindGroup(1, group);
+			if (batch.kind === "particles") pass.draw(4, batch.count, 0, batch.first);
+			else pass.drawIndexed(batch.count * 6, 1, batch.first * 6);
+			this.last.draws++;
+		}
+	}
+
 	destroy(): void {
+		for (const b of [this.ringSlots, this.ringSegs, this.ringBirths]) b?.destroy();
 		this.vertices?.destroy();
 		this.indices?.destroy();
 		this.instances?.destroy();

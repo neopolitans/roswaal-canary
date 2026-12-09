@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.305",
+		date: "2026-12-09",
+		headline: "A test switch for particles kept on the GPU.",
+		added: [
+			"Particles kept on the GPU (test) in the Rendering panel's Tests, off: particles are sent to the GPU once, when born, and moved there, for less work a frame on the page. Each emitter's particles are drawn oldest or newest first rather than sorted, so dense see-through smoke can overlap in a different order. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.304",
 		date: "2026-12-09",
 		headline: "A test switch for 32-bit glow targets.",

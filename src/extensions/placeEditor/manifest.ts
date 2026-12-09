@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.137.0",
+	version: "0.138.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.138.0",
+			roswaal: "1.1.0-canary.305",
+			date: "2026-12-09",
+			text: "particlesGpuTest (Tests, under Particles, off): RingSim (particlesGpu.ts) extends EffectsSim; births stay on the CPU with the same random calls and are scattered into per-emitter ring slots (64 B, as born) by one compute dispatch in its own submit; vsRing (effectsGpu.ts) places each at its age in closed form (Acceleration, Drag exact) and reuses vsParticle's looks, built from EFFECT_SHADER's text; emitters still drawn farthest first, each ring oldest or newest first, no sort. Pipelines built on first use through the new later host hook.",
+		},
 		{
 			version: "0.137.0",
 			roswaal: "1.1.0-canary.304",

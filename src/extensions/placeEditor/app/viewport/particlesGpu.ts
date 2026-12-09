@@ -27,8 +27,6 @@ import { EffectsSim, type Emitter, emitPoint, PARTICLES_MOST, spreadDirection } 
 export const RING_SLOT = 16;
 /** Words a segment of the draw: see RingSim's segments. */
 export const RING_SEGMENT = 16;
-/** Births one scatter workgroup writes. */
-export const RING_GROUP = 64;
 /** Slots tried past a held one before a birth is given up. */
 const RING_PROBES = 64;
 
@@ -108,6 +106,10 @@ export class RingSim extends EffectsSim {
 	 */
 	births = new Float32Array(4 + RING_SLOT * 64);
 	private birthWords = new Uint32Array(this.births.buffer);
+	/** `births` read as whole numbers: a birth's slot in the buffer is its word 15. */
+	get birthSlots(): Uint32Array {
+		return this.birthWords;
+	}
 	born = 0;
 	/** This frame's segments of the draw: RING_SEGMENT words each, see segment. */
 	segments = new Float32Array(RING_SEGMENT * 4);
@@ -418,20 +420,3 @@ fn ringSeg(i: u32) -> u32 {
 }
 `;
 }
-
-/** The births written to their slots: one thread a birth (RING_GROUP a workgroup). */
-export const RING_SCATTER = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> births: array<vec4f>;
-@group(0) @binding(1) var<storage, read_write> slots: array<vec4f>;
-@compute @workgroup_size(${RING_GROUP}) fn scatter(@builtin(global_invocation_id) id: vec3u) {
-	let i = id.x;
-	if (i >= bitcast<u32>(births[0].x)) { return; }
-	let src = 1u + i * 4u;
-	let d = births[src + 3u];
-	let to = bitcast<u32>(d.w) * 4u;
-	slots[to] = births[src];
-	slots[to + 1u] = births[src + 1u];
-	slots[to + 2u] = births[src + 2u];
-	slots[to + 3u] = d;
-}
-`;

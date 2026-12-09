@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.139.0",
+	version: "0.139.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.139.1",
+			roswaal: "1.1.0-canary.307",
+			date: "2026-12-09",
+			text: "particlesGpuTest: births go into the ring slots by queue.writeBuffer in runs of consecutive slots (RingSim.birthSlots, ringLast.writes); the scatter compute pass, its own submit from inside the open render pass, the births buffer and RING_SCATTER/RING_GROUP are gone; ringSlots gains COPY_DST. Glow blur targets: sizeGlow sets glowUnwritten and clearNewGlow clears the four at the start of the next frame's encoder, so the composite never samples a target nothing wrote (DoF with no Neon in view after an hdr32Test flip).",
+		},
 		{
 			version: "0.139.0",
 			roswaal: "1.1.0-canary.306",

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.307",
+		date: "2026-12-09",
+		headline: "Two fixes for an iPad GPU error with the new test switches.",
+		fixed: [
+			"Particles kept on the GPU (test) no longer sends work to the GPU in the middle of a frame: new particles are written straight into place. Safari once reported \"Invalid CommandEncoder\" with it on. WebGPU.",
+			"The glow's working images are cleared when made, so a frame never reads one before it is drawn into, as after turning 32-bit HDR targets (test) on or off. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.306",
 		date: "2026-12-09",
 		headline: "A test switch for drawing Neon's glow source in the place's own pass.",

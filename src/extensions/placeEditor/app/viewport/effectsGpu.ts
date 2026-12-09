@@ -28,14 +28,7 @@ import {
 	quadIndices,
 } from "./effects.js";
 import { lookAt, multiply, perspective } from "./math.js";
-import {
-	RING_GROUP,
-	RING_SCATTER,
-	RING_SEGMENT,
-	RING_SLOT,
-	RingSim,
-	ringShader,
-} from "./particlesGpu.js";
+import { RING_SEGMENT, RING_SLOT, RingSim, ringShader } from "./particlesGpu.js";
 import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
 import { effectShare, effectsShown } from "./renderViews.js";
 import { type Camera, type EffectSteps, FOV, type RenderSettings, renderDebug } from "./view.js";
@@ -594,16 +587,11 @@ export class GpuEffects {
 	private ringGroup: GPUBindGroup | null = null;
 	private ringPipe: GPURenderPipeline | null = null;
 	private ringHalfPipe: GPURenderPipeline | null = null;
-	private ringScatter: GPUComputePipeline | null = null;
-	private ringScatterGroup: GPUBindGroup | null = null;
-	/** Every ring's slots (RING_SLOT words each), the frame's segments, and its births. */
+	/** Every ring's slots (RING_SLOT words each), and the frame's segments. */
 	private ringSlots: GPUBuffer | null = null;
 	private ringSegs: GPUBuffer | null = null;
-	private ringBirths: GPUBuffer | null = null;
-	/** Births the births buffer holds room for. */
-	private birthRoom = 0;
-	/** Last frame's bytes sent for particles, scatter dispatches, segments drawn and births: for tests and the Profiler. */
-	ringLast = { bytes: 0, dispatches: 0, segments: 0, born: 0 };
+	/** Last frame's bytes sent for particles, writes of births, segments drawn and births: for tests and the Profiler. */
+	ringLast = { bytes: 0, writes: 0, segments: 0, born: 0 };
 
 	/** The switch turned: the sim made afresh on the other path, its buffers made or given back. */
 	private useRing(on: boolean): void {
@@ -613,10 +601,9 @@ export class GpuEffects {
 			this.ringPipelines();
 			this.ringBuffers();
 		} else {
-			for (const b of [this.ringSlots, this.ringSegs, this.ringBirths]) b?.destroy();
-			this.ringSlots = this.ringSegs = this.ringBirths = null;
-			this.ringGroup = this.ringScatterGroup = null;
-			this.birthRoom = 0;
+			for (const b of [this.ringSlots, this.ringSegs]) b?.destroy();
+			this.ringSlots = this.ringSegs = null;
+			this.ringGroup = null;
 		}
 	}
 
@@ -628,14 +615,13 @@ export class GpuEffects {
 		this.ringSegs?.destroy();
 		this.ringSlots = d.createBuffer({
 			size: Math.max(1, sim.slots) * RING_SLOT * 4,
-			// Copied from only by tests, to read the births back.
-			usage: BUFFER.STORAGE | BUFFER.COPY_SRC,
+			// Births written in; copied from only by tests, to read them back.
+			usage: BUFFER.STORAGE | BUFFER.COPY_DST | BUFFER.COPY_SRC,
 		});
 		this.ringSegs = d.createBuffer({
 			size: sim.segmentRoom * RING_SEGMENT * 4,
 			usage: BUFFER.STORAGE | BUFFER.COPY_DST,
 		});
-		this.ringScatterGroup = null;
 		this.ringGroup = null;
 		this.ringGroupMake();
 	}
@@ -710,22 +696,10 @@ export class GpuEffects {
 				this.ringHalfPipe = p;
 			},
 		);
-		const scatter = d.createShaderModule({ code: RING_SCATTER });
-		later(
-			"Particles' births",
-			() =>
-				d.createComputePipelineAsync({
-					layout: "auto",
-					compute: { module: scatter, entryPoint: "scatter" },
-				}),
-			(p) => {
-				this.ringScatter = p;
-			},
-		);
 		this.ringGroupMake();
 	}
 
-	/** draw, on the GPU path: the births written to their slots, then each emitter's ring drawn. */
+	/** draw, on the GPU path: the births written into their slots, then each emitter's ring drawn. */
 	private drawRing(
 		pass: GPURenderPassEncoder,
 		camera: Camera,
@@ -741,17 +715,16 @@ export class GpuEffects {
 		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
 		const drawnPipe = half ? this.halfDrawn : this.drawn;
 		const particlePipe = half ? this.ringHalfPipe : this.ringPipe;
-		this.ringLast = { bytes: 0, dispatches: 0, segments: 0, born: 0 };
+		this.ringLast = { bytes: 0, writes: 0, segments: 0, born: 0 };
 		if (this.sim.empty || !lighting || !effectsShown(mode) || !drawnPipe) {
 			this.last = none;
 			return;
 		}
-		const scatter = this.ringScatter;
 		const slots = this.ringSlots;
 		const segs = this.ringSegs;
 		const ringGroup = this.ringGroup;
 		// Still building: nothing moved on or drawn until it is (the renderer draws again once built).
-		if (!particlePipe || !scatter || !ringGroup || !slots || !segs) {
+		if (!particlePipe || !ringGroup || !slots || !segs) {
 			this.last = none;
 			return;
 		}
@@ -768,35 +741,34 @@ export class GpuEffects {
 		this.last = { ...frame, draws: 0, quads: frame.quads + frame.drawn };
 		const d = this.host.device;
 		const sending = performance.now();
-		// The births into their slots, in a pass of their own, submitted before the frame's.
+		// The births written straight into their slots, as they are: queue writes,
+		// which land before the frame's commands, with no pass or submit of their
+		// own. (A compute pass submitted from inside the frame's open render pass
+		// was the one submit of its kind; Safari logged "Invalid CommandEncoder"
+		// once with it on.) An emitter's births take consecutive slots until its
+		// ring wraps, so they go in runs: a write or two an emitter.
 		if (sim.born > 0) {
-			if (sim.born > this.birthRoom || !this.ringBirths) {
-				this.birthRoom = Math.max(sim.born, this.birthRoom * 2, 256);
-				this.ringBirths?.destroy();
-				this.ringBirths = d.createBuffer({
-					size: (4 + this.birthRoom * RING_SLOT) * 4,
-					usage: BUFFER.STORAGE | BUFFER.COPY_DST,
-				});
-				this.ringScatterGroup = null;
+			const words = sim.births;
+			const slotOf = sim.birthSlots;
+			let i = 0;
+			while (i < sim.born) {
+				let n = 1;
+				while (
+					i + n < sim.born &&
+					slotOf[4 + (i + n) * RING_SLOT + 15] === slotOf[4 + i * RING_SLOT + 15] + n
+				)
+					n++;
+				d.queue.writeBuffer(
+					slots,
+					slotOf[4 + i * RING_SLOT + 15] * RING_SLOT * 4,
+					words,
+					4 + i * RING_SLOT,
+					n * RING_SLOT,
+				);
+				this.ringLast.writes++;
+				i += n;
 			}
-			const words = 4 + sim.born * RING_SLOT;
-			d.queue.writeBuffer(this.ringBirths, 0, sim.births, 0, words);
-			this.ringScatterGroup ??= d.createBindGroup({
-				layout: scatter.getBindGroupLayout(0),
-				entries: [
-					{ binding: 0, resource: { buffer: this.ringBirths } },
-					{ binding: 1, resource: { buffer: slots } },
-				],
-			});
-			const encoder = d.createCommandEncoder();
-			const compute = encoder.beginComputePass();
-			compute.setPipeline(scatter);
-			compute.setBindGroup(0, this.ringScatterGroup);
-			compute.dispatchWorkgroups(Math.ceil(sim.born / RING_GROUP));
-			compute.end();
-			d.queue.submit([encoder.finish()]);
-			this.ringLast.bytes += words * 4;
-			this.ringLast.dispatches = 1;
+			this.ringLast.bytes += sim.born * RING_SLOT * 4;
 			this.ringLast.born = sim.born;
 		}
 		if (frame.drawn > 0) {
@@ -869,7 +841,7 @@ export class GpuEffects {
 	}
 
 	destroy(): void {
-		for (const b of [this.ringSlots, this.ringSegs, this.ringBirths]) b?.destroy();
+		for (const b of [this.ringSlots, this.ringSegs]) b?.destroy();
 		this.vertices?.destroy();
 		this.indices?.destroy();
 		this.instances?.destroy();

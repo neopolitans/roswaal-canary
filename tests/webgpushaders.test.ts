@@ -1760,7 +1760,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 
 	/**
 	 * The test switch particlesGpuTest: particles born into rings on the GPU
-	 * (a compute pass), moved and drawn there by vsRing. Drawn where the CPU
+	 * (written into their slots by queue writes), moved and drawn there by vsRing. Drawn where the CPU
 	 * sim draws them, as many, as spread and as lit, full size and at half
 	 * size, with no GPU error; and the births in the GPU's slots are the sim's.
 	 */
@@ -1832,7 +1832,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const inner = view as unknown as {
 			building: Set<string>;
 			effects: {
-				ringLast: { bytes: number; dispatches: number; segments: number; born: number };
+				ringLast: { bytes: number; writes: number; segments: number; born: number };
 				ringSlots: GPUBuffer | null;
 				sim: { slots: number };
 				last: { draws: number; particles: number };
@@ -1887,6 +1887,47 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const cpuCount = inner.effects.last.particles;
 		const gpu = shape(plain, await frame(lit, true));
 		const gpuCount = inner.effects.last.particles;
+		// The births go in as queue writes, in runs: nothing is submitted from
+		// inside the effects' draw, which runs in the frame's open render pass.
+		{
+			const effects = inner.effects as unknown as { draw: (...a: unknown[]) => void };
+			const queue = current()?.device.queue;
+			expect(queue).toBeDefined();
+			const q = queue as GPUQueue;
+			const submit = q.submit;
+			const draw = effects.draw;
+			let inDraw = false;
+			let submitsInDraw = 0;
+			let born = 0;
+			let writes = 0;
+			q.submit = function (this: GPUQueue, buffers: Iterable<GPUCommandBuffer>) {
+				if (inDraw) submitsInDraw++;
+				return submit.call(this, buffers);
+			};
+			effects.draw = function (this: unknown, ...a: unknown[]) {
+				inDraw = true;
+				try {
+					return draw.apply(this, a);
+				} finally {
+					inDraw = false;
+				}
+			};
+			try {
+				for (let i = 0; i < 10 && born === 0; i++) {
+					view.draw(camera);
+					await view.settled();
+					born = inner.effects.ringLast.born;
+					writes = inner.effects.ringLast.writes;
+				}
+			} finally {
+				q.submit = submit;
+				effects.draw = draw;
+			}
+			expect(born).toBeGreaterThan(0);
+			expect(writes).toBeGreaterThan(0);
+			expect(writes).toBeLessThanOrEqual(born);
+			expect(submitsInDraw).toBe(0);
+		}
 		// Drawn: the GPU path built and ran, its births scattered and its rings drawn.
 		expect(
 			gpu.n,
@@ -6254,6 +6295,19 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				const again = await frame({ ...base, hdr32Test: false }, still);
 				const dark = await frame({ ...base, hdr32Test: true, neonGlow: false }, still);
 				expect(view.gpuErrors()).toEqual([]);
+				// Blur targets made by a flip are cleared at the start of the next
+				// frame, before anything can read them (clearNewGlow).
+				if (compact) {
+					const unwritten = () => (view as unknown as { glowUnwritten: boolean }).glowUnwritten;
+					expect(unwritten()).toBe(false);
+					view.setRender({ ...DEFAULT_RENDER, features: { ...base, hdr32Test: false } });
+					expect(glowOf()?.format).toBe("rgba16float");
+					expect(unwritten()).toBe(true);
+					view.draw(camera, still);
+					await view.settled();
+					expect(unwritten()).toBe(false);
+					expect(view.gpuErrors()).toEqual([]);
+				}
 				expect(off.format).toBe("rgba16float");
 				expect(on.format).toBe(compact ? "rg11b10ufloat" : "rgba16float");
 				expect(again.format).toBe("rgba16float");

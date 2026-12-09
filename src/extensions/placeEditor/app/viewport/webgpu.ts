@@ -7267,6 +7267,35 @@ fn at(c: vec2i) -> u32 {
 			group(spare, this.postParams[6]),
 		];
 		this.glow = { a, b, c, d: spare, qw, qh, groups, w, h, format };
+		this.glowUnwritten = true;
+	}
+
+	/**
+	 * Whether the glow's blur targets were made since a frame last began: a
+	 * frame can read them (the composite's group names them) before anything
+	 * has drawn into them, as when a DepthOfFieldEffect composites with no
+	 * Neon in view. See clearNewGlow.
+	 */
+	private glowUnwritten = false;
+
+	/**
+	 * The glow's blur targets cleared once, at the start of the first frame
+	 * after they are made, in that frame's own encoder: none is read before it
+	 * is written, so the device never has to fill one in behind the frame.
+	 */
+	private clearNewGlow(encoder: GPUCommandEncoder): void {
+		const glow = this.glow;
+		if (!this.glowUnwritten || !glow) return;
+		this.glowUnwritten = false;
+		for (const target of [glow.a, glow.b, glow.c, glow.d]) {
+			encoder
+				.beginRenderPass({
+					colorAttachments: [
+						{ view: viewOf(target), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] },
+					],
+				})
+				.end();
+		}
 	}
 
 	/** Whether the glow's blur is to be in the compact format: hdr32Test on, where the device can. */
@@ -8449,6 +8478,7 @@ fn at(c: vec2i) -> u32 {
 		this.holdLampTargets(litBits);
 		this.releaseIdle();
 		let encoder = this.device.createCommandEncoder();
+		this.clearNewGlow(encoder);
 		const lit = this.litFor(litBits);
 		this.genericFrame = !this.litBuilt.get(litBits);
 		// The passes' own pipelines are asked for with these bits (passFor).

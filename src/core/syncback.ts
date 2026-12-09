@@ -735,12 +735,26 @@ function attempt(
 	};
 	const oldById = new Map(old.nodes.map((n) => [n.id, n]));
 
+	// A node whose lines are one run of text -- a Code Block, a call set out
+	// over several lines -- is changed by a line typed in between them, though
+	// none of its own changed. A block's lines have its body's between them.
+	const splitInside = (lines: readonly number[]) => {
+		const from = Math.min(...lines);
+		const to = Math.max(...lines);
+		if (to - from + 1 !== new Set(lines).size) return false;
+		const d1 = alignment.dOf[from];
+		const d2 = alignment.dOf[to];
+		if (d1 === -1 || d2 === -1) return false;
+		for (let d = d1 + 1; d < d2; d++) if (changed.has(d)) return true;
+		return false;
+	};
+
 	// A statement is changed whole: a node is re-imported with all its lines,
 	// on either side, so one line changed in a three-line call takes the call.
 	for (let grew = !whole; grew; ) {
 		grew = false;
 		for (const lines of ctx.oldLines.values()) {
-			if (lines.every(cKept)) continue;
+			if (lines.every(cKept) && !splitInside(lines)) continue;
 			for (const c of lines) {
 				const d = alignment.dOf[c];
 				if (d !== -1 && !changed.has(d)) {
@@ -1010,6 +1024,29 @@ function attempt(
 	// `local result = Greeter.greet(...)` written by a call with a named
 	// result -- is that wire, not a Get Local of a declaration not in the patch.
 	const pinSub = new Map<string, { node: string; pin: string }>();
+	// A file-level local the import made a script variable, which the old
+	// graph declares with Declare Local: a new read of it reads that local.
+	const oldNames = new Set(old.variables.map((v) => v.name));
+	const swapped = new Map<string, GraphNode>();
+	for (const id of added) {
+		const node = freshById.get(id) as GraphNode;
+		if (node.def !== "variable.get") continue;
+		const ref = node.config as { variable?: string; name?: string } | undefined;
+		const variable = fresh.variables.find((v) => v.id === ref?.variable);
+		if (!variable || oldNames.has(variable.name)) continue;
+		const init = fresh.nodes.find(
+			(n) =>
+				n.def === "variable.init" &&
+				(n.config as { variable?: string } | undefined)?.variable === variable.id,
+		);
+		const there = init ? twin.get(init.id) : undefined;
+		if (!there || oldById.get(there)?.def !== "local.declare") continue;
+		swapped.set(id, {
+			...node,
+			def: "local.get",
+			config: { local: there, name: variable.name },
+		});
+	}
 	for (const id of [...added]) {
 		const node = freshById.get(id) as GraphNode;
 		if (node.def !== "local.get") continue;
@@ -1142,7 +1179,7 @@ function attempt(
 	}
 	const addedNodes: GraphNode[] = [];
 	for (const id of added) {
-		const node = freshById.get(id) as GraphNode;
+		const node = swapped.get(id) ?? (freshById.get(id) as GraphNode);
 		if (node.graph && !ids.has(node.graph)) return fail(`graph of ${node.id}`);
 		const copy: GraphNode = {
 			...node,
@@ -1175,7 +1212,11 @@ function attempt(
 	const isExecOut = (node: string, pin: string) =>
 		execPins(byId.get(node) as GraphNode, registry).outs.includes(pin);
 	const displaced: { head: string; to: { node: string; pin: string } }[] = [];
-	const before: { tail: string; upstream: { node: string; pin: string } }[] = [];
+	const before: {
+		tail: string;
+		upstream: { node: string; pin: string };
+		target: { node: string; pin: string };
+	}[] = [];
 	let linkCount = 0;
 	const addLink = (from: { node: string; pin: string }, to: { node: string; pin: string }) => {
 		const k = key({ from, to });
@@ -1235,7 +1276,7 @@ function attempt(
 			);
 			if (into.length > 0 && !isNew.has(f)) continue;
 			for (const other of into) {
-				before.push({ tail: f, upstream: other.from });
+				before.push({ tail: f, upstream: other.from, target: other.to });
 				links = links.filter((x) => x !== other);
 				have.delete(key(other));
 			}
@@ -1303,8 +1344,9 @@ function attempt(
 		}
 	}
 	// What led to a statement a new run now comes before leads to the run's first.
-	for (const { tail, upstream } of before) {
+	for (const { tail, upstream, target } of before) {
 		let head = tail;
+		let reached = false;
 		const seen = new Set<string>();
 		for (;;) {
 			if (seen.has(head)) return fail("loop");
@@ -1312,9 +1354,27 @@ function attempt(
 			const ins = execPins(byId.get(head) as GraphNode, registry).ins;
 			const prev = links.find((x) => x.to.node === head && ins.has(x.to.pin));
 			if (!prev) break;
-			if (!isNew.has(prev.from.node)) return fail(`run before ${tail} is reached twice`);
+			// The draft's own wire already leads there from the same place.
+			if (prev.from.node === upstream.node && prev.from.pin === upstream.pin) {
+				reached = true;
+				break;
+			}
+			if (!isNew.has(prev.from.node)) {
+				// The run already follows a kept statement: it ends a row there,
+				// and the statement after it keeps the way in it had, as a
+				// Sequence's next row does.
+				links = links.filter(
+					(x) => !(x.from.node === tail && x.to.node === target.node && x.to.pin === target.pin),
+				);
+				have.clear();
+				for (const x of links) have.add(key(x));
+				addLink(upstream, target);
+				reached = true;
+				break;
+			}
 			head = prev.from.node;
 		}
+		if (reached) continue;
 		const ins = [...execPins(byId.get(head) as GraphNode, registry).ins];
 		if (ins.length !== 1) return fail(`no way into ${head}`);
 		addLink(upstream, { node: head, pin: ins[0] });
@@ -1344,15 +1404,18 @@ function attempt(
 	const oldRects = nodes
 		.filter((n) => !added.includes(n.id))
 		.map((n) => ({ graph: n.graph ?? "", rect: nodeBounds(n, registry) }));
-	const overlaps = (n: GraphNode) => {
+	type Box = { x: number; y: number; w: number; h: number };
+	const meets = (r: Box, o: Box) =>
+		r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h;
+	const within = (r: Box, o: Box) =>
+		r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h;
+	// A comment box's header goes above the first node inside it, so a new
+	// node may sit in a box only where what it follows does.
+	const overlaps = (n: GraphNode, boxes: readonly Comment[]) => {
 		const r = nodeBounds(n, registry);
-		return oldRects.some(
-			(o) =>
-				o.graph === (n.graph ?? "") &&
-				r.x < o.rect.x + o.rect.w &&
-				o.rect.x < r.x + r.w &&
-				r.y < o.rect.y + o.rect.h &&
-				o.rect.y < r.y + r.h,
+		return (
+			oldRects.some((o) => o.graph === (n.graph ?? "") && meets(r, o.rect)) ||
+			boxes.some((c) => (c.graph ?? "") === (n.graph ?? "") && meets(r, c))
 		);
 	};
 	for (const node of addedNodes) {
@@ -1380,7 +1443,10 @@ function attempt(
 			const theirs = freshById.get(anchor) as GraphNode;
 			node.x = Math.round(there.x + (own.x - theirs.x));
 			node.y = Math.round(there.y + (own.y - theirs.y));
-			for (let step = 0; step < 12 && overlaps(node); step++) node.y += 120;
+			const beside = byId.get(ids.get(anchor) as string);
+			const home = beside ? nodeBounds(beside, registry) : undefined;
+			const boxes = old.comments.filter((c) => !home || !within(home, c));
+			for (let step = 0; step < 12 && overlaps(node, boxes); step++) node.y += 120;
 		}
 		placed.set(node.id, { x: node.x, y: node.y });
 	}
@@ -1469,11 +1535,15 @@ function attempt(
 
 	// -- declarations ---------------------------------------------------------
 	const variables = mergeVariables(old, fresh, ids, new Set(added), ctx.foldedVariables);
-	const modules: ScriptModule[] = (fresh.modules ?? []).map((m) => ({
-		...(oldModules.find((o) => o.id === ids.get(m.id)) ?? {}),
-		...m,
-		id: ids.get(m.id) ?? m.id,
-	}));
+	// The import has no word for a declared module -- a `require` it reads
+	// becomes a node -- so the graph's own stay while their lines do. One the
+	// draft newly requires is the node the import made of it: a require is
+	// only ever what the developer typed.
+	const modules: ScriptModule[] = oldModules.filter((m) => {
+		const name = m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const line = new RegExp(`^\\s*local\\s+${name}\\s*(?::[^=]+)?=\\s*require\\b`);
+		return ctx.draft.body.some((l) => line.test(l) && l.includes(m.specifier));
+	});
 	const services = mergeServices(old, fresh, ctx, changed);
 
 	const script: NodeScript = {

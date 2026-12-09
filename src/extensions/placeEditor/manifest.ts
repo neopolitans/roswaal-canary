@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.141.0",
+	version: "0.141.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.141.1",
+			roswaal: "1.1.0-canary.312",
+			date: "2026-12-09",
+			text: "grid-surface (ac14c962): GRID_FILL and WebGL2's FS_GRID judge a SurfaceLight's plane and cone from `lift` (half the finest cell, region.w / gLo.w) out along its axis, where the face turned to it that reads the cell lies; cells behind the plane within `lift` keep the light without direction, spread or air; the stored source is at - d*lift. Lit shader and pins unchanged. Studio-fitted rig (plate facing up 4 under an 8x8 face): grid 8 119 -> 163 (per pixel 163), grid 4 140 -> 149, grid 16 32 -> 53. The SurfaceLight Dawn test waits honestly (settle) and checks grids 4, 8 and 16. WebGL2 grid program compiled and linked in headless Edge before release.",
+		},
 		{
 			version: "0.141.0",
 			roswaal: "1.1.0-canary.311",

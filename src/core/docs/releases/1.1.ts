@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.312",
+		date: "2026-12-09",
+		headline: "The light grid lights faces turned towards a SurfaceLight close to it.",
+		fixed: [
+			"With the Light object grid on, a face turned towards a SurfaceLight a few studs from it is no longer dimmed: at 8-stud cells it is lit as per-pixel lighting lights it, and at 4-stud cells nearly so.",
+			"At 16-stud cells, a SurfaceLight narrower than a cell lights what faces it, where it lit nothing before.",
+		],
+		changed: [
+			"Walls beside a SurfaceLight, near the edge of its cone, take a little more of its light from the grid.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.311",
 		date: "2026-12-09",
 		headline: "Particle resolution Half works everywhere, and an Automatic choice.",

@@ -242,8 +242,52 @@ function tokensOf(body: string): string[] {
 	return out;
 }
 
-const sameTokens = (a: readonly string[], b: readonly string[]) =>
-	a.length === b.length && a.every((t, i) => t === b[i]);
+/**
+ * Whether two texts' tokens say the same: the code token for token, in order,
+ * and the comments by their words, wherever they stand. A comment written at
+ * the end of a line comes back as a comment box, which the compiler writes on
+ * the line above: the same file, as far as anything that runs it is concerned.
+ */
+const sameTokens = (a: readonly string[], b: readonly string[]) => {
+	const code = (t: readonly string[]) => t.filter((x) => !x.startsWith("--"));
+	const words = (t: readonly string[]) =>
+		t
+			.filter((x) => x.startsWith("--"))
+			.slice()
+			.sort();
+	const ca = code(a);
+	const cb = code(b);
+	const wa = words(a);
+	const wb = words(b);
+	return (
+		ca.length === cb.length &&
+		ca.every((t, i) => t === cb[i]) &&
+		wa.length === wb.length &&
+		wa.every((t, i) => t === wb[i])
+	);
+};
+
+/**
+ * The comments written after code on the draft's changed lines, by their
+ * words: a comment box the import makes of one is new, though its node is not.
+ */
+function trailingComments(body: readonly string[], changed: ReadonlySet<number>): Set<string> {
+	const out = new Set<string>();
+	for (const k of changed) {
+		const line = body[k];
+		if (line === undefined) continue;
+		let code = false;
+		for (const t of tokenize(line)) {
+			if (t.kind === "whitespace" || t.kind === "eof") continue;
+			if (t.kind === "comment") {
+				if (code) out.add(commentText(t.text));
+				continue;
+			}
+			code = true;
+		}
+	}
+	return out;
+}
 
 // ---------------------------------------------------------------------------
 // The engine
@@ -1468,6 +1512,7 @@ function attempt(
 		return best;
 	};
 	const draftComments = commentsByEnd(ctx.draft.body);
+	const trailing = trailingComments(ctx.draft.body, changed);
 	const freshNew: { comment: Comment; head?: string }[] = [];
 	for (const comment of fresh.comments) {
 		const at = freshHead(comment);
@@ -1477,7 +1522,9 @@ function attempt(
 		}
 		if (!at) continue;
 		// The header's lines: the comments directly above its first statement.
-		let isNewComment = made.has(at.head) && !paired.has(at.head);
+		// A comment typed at the end of a changed line is new, on a node that is not.
+		let isNewComment =
+			(made.has(at.head) && !paired.has(at.head)) || trailing.has(comment.text.trim());
 		let line = at.from - 1;
 		for (let c = draftComments.get(line); c; c = draftComments.get(line)) {
 			for (let k = c.start; k <= line; k++) if (changed.has(k)) isNewComment = true;

@@ -245,6 +245,21 @@ describe("syncback by patch", () => {
 		expect(code?.def).toBe("code.custom");
 	});
 
+	it("keeps a comment typed at a line's end as a box, patching only its statement", async () => {
+		const before = await get(MAIN);
+		const draft = edited(await fileText(MAIN_OUT), [
+			"print(result)",
+			"print(result) -- shown to all",
+		]);
+		const { script, preview: p } = await preview(MAIN, draft);
+		// It re-imported the whole file before (canary.316), and lost the layout.
+		expect(p.level).toBe("statement");
+		expect(p.added).toEqual([]);
+		expect(p.removed).toEqual([]);
+		expect(p.comments.added).toEqual(["shown to all"]);
+		expect(script.nodes.map(place)).toEqual(before.nodes.map(place));
+	});
+
 	it("makes a statement that does not parse a Code node rather than refusing", async () => {
 		const draft = edited(await fileText(TOOLS_OUT), ['print("done")', 'print("done" ..)']);
 		const { script, preview: p } = await preview(TOOLS, draft);

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.317",
+		date: "2026-12-09",
+		headline: "A profile times moving at full size, and a comment at a line's end applies as one.",
+		fixed: [
+			"A profile's moving rows, and its memory, were measured at a quarter of the pixels after its resolution rows, unless it rebuilt the view. With Lower resolution while moving on they were measured at full size, so the setting looked three times as slow while moving. Both are now measured at the render scale.",
+			"Apply to graph keeps a comment typed at the end of a line as a comment box over that statement, and patches only that statement. It re-imported the whole file before.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.316",
 		date: "2026-12-09",
 		headline: "Compiling no longer sends the 3D view the whole place again.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.141.2",
+	version: "0.141.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.141.3",
+			roswaal: "1.1.0-canary.317",
+			date: "2026-12-09",
+			text: "motion-res-slow (f76a8832): the profile's resolution sweep set resolutionScale back to 1 without fitting, so in a profile without view rebuilds every later row (the moving rows, view.stats()'s memory) ran at 25% of the pixels; with Lower resolution while moving on, the first lowered frame refit at full size, so On looked 3x slower (iPad, canary.314: Off moving 5.2-6.0 ms GPU = the 25% row's 4.7; On unlowered 16.4-17.3 = the 100% row's 16.0). timeResolutions fits back in a finally; timeMoving fits first. Dawn at 2732x1876: On and Off encode identical frames (7 passes, 9 attachments, 1 load); lowered adds the stretch pass (clear/store) and holds 238 MiB while lowered. tests/motionscale.test.ts pins the moving rows' size; motionresolution.test.ts pins load and store ops.",
+		},
 		{
 			version: "0.141.2",
 			roswaal: "1.1.0-canary.316",

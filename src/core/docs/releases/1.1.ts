@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.319",
+		date: "2026-12-09",
+		headline: "The Profiler lists each texture and buffer the GPU memory holds.",
+		added: [
+			"Under the Profiler's GPU memory bar, Each texture and buffer lists what holds the memory, largest first: what made each, its format and size, and how many alike. A profile's report lists them too.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.318",
 		date: "2026-12-09",
 		headline:

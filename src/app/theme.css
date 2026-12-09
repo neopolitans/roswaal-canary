@@ -9457,6 +9457,21 @@ button.tb.primary.danger:hover:not(:disabled) {
 	min-width: 0;
 }
 
+/* The list of each texture and buffer, folded until asked for. */
+.place-memory-items > summary {
+	margin: 6px 6px 2px;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+	cursor: pointer;
+}
+
+.place-memory-items .place-prop-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .place-memory-key {
 	display: inline-block;
 	width: 8px;

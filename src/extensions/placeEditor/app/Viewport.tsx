@@ -99,6 +99,7 @@ import {
 import {
 	MEMORY_KINDS,
 	type MemoryUse,
+	memoryItemText,
 	memoryLine,
 	memoryParts,
 	memoryText,
@@ -751,6 +752,21 @@ function MemoryBar({ use }: { use: MemoryUse }) {
 					</span>
 				</div>
 			))}
+			{/* What holds it, one by one: what made each, its format and size. */}
+			{use.items && use.items.length > 0 && (
+				<details className="place-memory-items">
+					<summary>Each texture and buffer</summary>
+					{use.items.slice(0, 40).map((item) => (
+						<div className="place-prop" key={`${item.kind}|${item.name}|${item.what}`}>
+							<span className="place-prop-name" title={memoryItemText(item)}>
+								<span className="place-memory-key" data-kind={item.kind} aria-hidden="true" />
+								{memoryItemText(item)}
+							</span>
+							<span className="place-prop-value">{memoryText(item.bytes)}</span>
+						</div>
+					))}
+				</details>
+			)}
 		</div>
 	);
 }

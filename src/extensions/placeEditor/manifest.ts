@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.142.0",
+	version: "0.142.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.142.1",
+			roswaal: "1.1.0-canary.319",
+			date: "2026-12-09",
+			text: "GpuMemory keeps each texture's and buffer's detail (MemoryDetail: its label's name, or madeBy(): the first function on the stack past gpuMemory.ts, the device and the language's own, which names the renderer's method, minified or not; its format and size) and MemoryUse.items lists them grouped (kind, name, what), largest first, the canvas as one. Buffers by label only (made too often to read the stack). Profiler Live: a folded list under the memory bar (40 rows); profileReport: memoryItemLines (40 rows and the rest summed). Dawn at 320x200: sky maps 100 MB (depth32float 1024x1024x25), sun maps 48 MB (2048x2048x3), coarse cells 8.3 MB (r8unorm 184x184x128 x2), packed opening 8 MB (rgba32float 256x1024 x2), scratch 8 MB (r32float 1024x1024 x2).",
+		},
 		{
 			version: "0.142.0",
 			roswaal: "1.1.0-canary.318",

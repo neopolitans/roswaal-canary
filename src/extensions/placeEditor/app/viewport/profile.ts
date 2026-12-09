@@ -21,7 +21,7 @@
  */
 
 import { type AssetGaps, notLoadedText } from "./assetProgress.js";
-import { type MemoryUse, memoryLine } from "./gpuMemory.js";
+import { type MemoryUse, memoryItemLines, memoryLine } from "./gpuMemory.js";
 import type { EffectSteps } from "./view.js";
 
 /** A frame's stages, in the order they are drawn. Not every renderer has every one. */
@@ -711,6 +711,7 @@ export function profileReport(result: ProfileResult): string {
 	const notLoaded = notLoadedText(facts.assets);
 	if (notLoaded) lines.push(notLoaded);
 	if (facts.memory) lines.push(memoryLine(facts.memory));
+	if (facts.memory) lines.push(...memoryItemLines(facts.memory));
 	if (facts.quality) lines.push(`Quality: ${facts.quality}`);
 	if (facts.camera) lines.push(`Camera: ${facts.camera}`);
 	if (facts.switches?.length)

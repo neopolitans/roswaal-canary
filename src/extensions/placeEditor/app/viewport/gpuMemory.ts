@@ -36,6 +36,55 @@ export interface MemoryUse {
 	total: number;
 	/** By kind, the largest first; kinds holding nothing left out. */
 	kinds: { kind: MemoryKind; bytes: number; count: number }[];
+	/**
+	 * Each texture, and each buffer, alike ones together, the largest first:
+	 * what made it, its format and size. For finding what to cut. Absent
+	 * from results saved before canary.319.
+	 */
+	items?: MemoryItem[];
+}
+
+/** One texture, or several alike, as the memory list shows them. */
+export interface MemoryItem {
+	kind: MemoryKind;
+	/** Its label, or else the renderer's function that made it ("" where neither says). */
+	name: string;
+	/** The format and size, as "rgba16float 2732×1876", "depth32float 1024×1024×12", "buffer". */
+	what: string;
+	/** How many alike, and their bytes together. */
+	count: number;
+	bytes: number;
+}
+
+/** What a texture or buffer is, besides its kind and bytes: see MemoryItem. */
+export interface MemoryDetail {
+	name: string;
+	what: string;
+}
+
+/**
+ * The function that asked for a texture or buffer, from the call stack: the
+ * first one past this file's own and the device's. Method names survive the
+ * build's minifying, so on the site this names the renderer's method
+ * (sizeGlow, prepareCells); a local function's name may not. Read only as a
+ * texture or buffer is made, which is seldom.
+ */
+export function madeBy(stack: string | undefined = new Error().stack): string {
+	for (const line of (stack ?? "").split(/\r?\n/).slice(1)) {
+		const m = /^\s*at\s+(?:async\s+)?(?:new\s+)?([^\s(]+)/.exec(line) ?? /^([^@\s]+)@/.exec(line);
+		const name = m?.[1]?.split(".").pop();
+		// A frame with no function's name (an arrow function, a file's path), or the language's own.
+		if (!name || name.length < 3 || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
+		if (/^(map|forEach|from|reduce|call|bind|then|all|Promise|Array|Map|Set)$/.test(name)) continue;
+		if (
+			/^(madeBy|createTexture|createBuffer|countedMakers|add|get|apply|<anonymous>|anonymous|eval)$/.test(
+				name,
+			)
+		)
+			continue;
+		return name;
+	}
+	return "";
 }
 
 /** Bytes a texel takes, by WebGPU's format names; WebGL2's are named as these. */
@@ -100,7 +149,7 @@ export function canvasBytes(width: number, height: number, contextSamples = 1): 
 
 /** What a view has made, by what it is for. */
 export class GpuMemory {
-	private held = new Map<object, { kind: MemoryKind; bytes: number }>();
+	private held = new Map<object, { kind: MemoryKind; bytes: number; detail?: MemoryDetail }>();
 	private totals = new Map<MemoryKind, { bytes: number; count: number }>();
 	/** A texture or buffer dropped without being destroyed comes off when it is collected. */
 	private gone =
@@ -108,9 +157,9 @@ export class GpuMemory {
 			? null
 			: new FinalizationRegistry<{ kind: MemoryKind; bytes: number }>((was) => this.take(was));
 
-	add(thing: object, kind: MemoryKind, bytes: number): void {
+	add(thing: object, kind: MemoryKind, bytes: number, detail?: MemoryDetail): void {
 		this.remove(thing);
-		const entry = { kind, bytes };
+		const entry = { kind, bytes, ...(detail ? { detail } : {}) };
 		this.held.set(thing, entry);
 		this.put(entry);
 		this.gone?.register(thing, entry, thing);
@@ -158,7 +207,29 @@ export class GpuMemory {
 			.map(([kind, t]) => ({ kind, bytes: t.bytes, count: t.count }));
 		if (canvas) kinds.push({ kind: "canvas", bytes: canvas, count: 1 });
 		kinds.sort((a, b) => b.bytes - a.bytes);
-		return { total: kinds.reduce((n, k) => n + k.bytes, 0), kinds };
+		const items = this.items();
+		if (canvas) {
+			items.push({ kind: "canvas", name: "canvas", what: "estimated", count: 1, bytes: canvas });
+			items.sort((a, b) => b.bytes - a.bytes);
+		}
+		return { total: kinds.reduce((n, k) => n + k.bytes, 0), kinds, items };
+	}
+
+	/** What is held, alike ones together (same kind, maker, format and size), the largest first. */
+	private items(): MemoryItem[] {
+		const by = new Map<string, MemoryItem>();
+		for (const { kind, bytes, detail } of this.held.values()) {
+			if (bytes <= 0) continue;
+			const name = detail?.name ?? "";
+			const what = detail?.what ?? "";
+			const key = `${kind}|${name}|${what}`;
+			const item = by.get(key);
+			if (item) {
+				item.count++;
+				item.bytes += bytes;
+			} else by.set(key, { kind, name, what, count: 1, bytes });
+		}
+		return [...by.values()].sort((a, b) => b.bytes - a.bytes);
 	}
 
 	private put({ kind, bytes }: { kind: MemoryKind; bytes: number }): void {
@@ -188,6 +259,13 @@ const TEXTURE_COPY_DST = 0x02;
  */
 export function memoryLabel(kind: MemoryKind, name: string): string {
 	return `${kind}: ${name}`;
+}
+
+/** A label's name, past the kind memoryLabel puts before it. */
+function labelName(label: string | undefined): string {
+	if (!label) return "";
+	const at = label.indexOf(": ");
+	return at >= 0 && label.slice(0, at) in MEMORY_KINDS ? label.slice(at + 2) : label;
 }
 
 /** The kind a label made by memoryLabel says; undefined for any other. */
@@ -269,7 +347,16 @@ function countedMakers(
 			desc.mipLevelCount ?? 1,
 			desc.sampleCount ?? 1,
 		);
-		memory.add(texture, gpuTextureKind(desc), desc.dimension === "3d" ? bytes * layers : bytes);
+		const name = labelName(desc.label) || madeBy();
+		const dims = desc.dimension === "3d" || layers > 1 ? `${w}×${h}×${layers}` : `${w}×${h}`;
+		const extra = [
+			(desc.mipLevelCount ?? 1) > 1 ? `${desc.mipLevelCount} levels` : "",
+			(desc.sampleCount ?? 1) > 1 ? `${desc.sampleCount}× samples` : "",
+		].filter(Boolean);
+		memory.add(texture, gpuTextureKind(desc), desc.dimension === "3d" ? bytes * layers : bytes, {
+			name,
+			what: `${desc.format} ${dims}${extra.length ? `, ${extra.join(", ")}` : ""}`,
+		});
 		const destroy = texture.destroy.bind(texture);
 		texture.destroy = () => {
 			memory.remove(texture);
@@ -281,7 +368,8 @@ function countedMakers(
 	const createBuffer = (desc: GPUBufferDescriptor) => {
 		const buffer = makeBuffer(desc);
 		const kind = desc.usage & (BUFFER_VERTEX | BUFFER_INDEX) ? "meshes" : "buffers";
-		memory.add(buffer, kind, desc.size);
+		// Buffers by their label only: they are made too often to read the stack for each.
+		memory.add(buffer, kind, desc.size, { name: labelName(desc.label) || "", what: "buffer" });
 		const destroy = buffer.destroy.bind(buffer);
 		buffer.destroy = () => {
 			memory.remove(buffer);
@@ -340,7 +428,7 @@ export function trackWebGl2(gl: WebGL2RenderingContext, memory: GpuMemory): void
 	};
 	const record = (texture: WebGLTexture, kind: MemoryKind) => {
 		const sum = [...(levels.get(texture)?.values() ?? [])].reduce((n, b) => n + b, 0);
-		memory.add(texture, kinds.get(texture) ?? kind, sum);
+		memory.add(texture, kinds.get(texture) ?? kind, sum, { name: madeBy(), what: "" });
 	};
 
 	const bindTexture = gl.bindTexture.bind(gl);
@@ -494,6 +582,36 @@ export function memoryText(bytes: number): string {
 	const mb = bytes / (1024 * 1024);
 	if (mb < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 	return `${mb < 10 ? mb.toFixed(1) : Math.round(mb).toLocaleString("en")} MB`;
+}
+
+/** One memory item in words: what made it, its format and size, how many, and the bytes. */
+export function memoryItemText(item: MemoryItem): string {
+	const name = item.name || "(unnamed)";
+	const what = item.what ? ` · ${item.what}` : "";
+	const count = item.count > 1 ? ` ×${item.count}` : "";
+	return `${name}${what}${count}`;
+}
+
+/**
+ * A report's list of what holds the memory, largest first, at most `limit`
+ * rows; what is past them summed in a last row. Empty for a result saved
+ * before the list was kept.
+ */
+export function memoryItemLines(use: MemoryUse, limit = 40): string[] {
+	const items = use.items ?? [];
+	if (items.length === 0) return [];
+	const shown = items.slice(0, limit);
+	const rest = items.slice(limit);
+	const lines = ["GPU memory, each (largest first):"];
+	for (const item of shown)
+		lines.push(
+			`  ${memoryText(item.bytes).padStart(8)}  ${MEMORY_KINDS[item.kind].padEnd(21)} ${memoryItemText(item)}`,
+		);
+	if (rest.length > 0)
+		lines.push(
+			`  ${memoryText(rest.reduce((n, i) => n + i.bytes, 0)).padStart(8)}  ${rest.length} more, smaller`,
+		);
+	return lines;
 }
 
 /** A report's line: the total, then each kind, largest first. */

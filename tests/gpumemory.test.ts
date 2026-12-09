@@ -9,6 +9,8 @@ import {
 	canvasBytes,
 	GpuMemory,
 	gpuTextureKind,
+	madeBy,
+	memoryItemLines,
 	memoryLabel,
 	memoryLine,
 	memoryParts,
@@ -21,6 +23,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/gpuMemory.js";
 
 const MB = 1024 * 1024;
+const NL = String.fromCharCode(10);
 
 describe("a texture's bytes", () => {
 	it("counts each texel, layer, sample and mip level", () => {
@@ -367,5 +370,54 @@ describe("saying it", () => {
 		expect(shareText(0.25)).toBe("25%");
 		expect(shareText(0.004)).toBe("under 1%");
 		expect(shareText(0)).toBe("0%");
+	});
+});
+
+describe("the memory list", () => {
+	it("names what made a texture from Safari's, Chrome's and Firefox's stacks", () => {
+		const safari = [
+			"madeBy@https://canary.roswaal.app/assets/place-abc.js:1:2",
+			"createTexture@https://canary.roswaal.app/assets/place-abc.js:3:4",
+			"@https://canary.roswaal.app/assets/place-abc.js:5:6",
+			"map@[native code]",
+			"makeSkyMaps@https://canary.roswaal.app/assets/place-abc.js:7:8",
+		].join(NL);
+		// Safari's stack has no "Error" line: its first is madeBy's own frame.
+		expect(madeBy(safari)).toBe("makeSkyMaps");
+		const chrome = [
+			"Error",
+			"    at madeBy (https://canary.roswaal.app/assets/place-abc.js:1:2)",
+			"    at Object.createTexture (https://canary.roswaal.app/assets/place-abc.js:3:4)",
+			"    at https://canary.roswaal.app/assets/place-abc.js:5:6",
+			"    at Array.map (<anonymous>)",
+			"    at WebGpuView.makeSunMaps (https://canary.roswaal.app/assets/place-abc.js:7:8)",
+		].join(NL);
+		expect(madeBy(chrome)).toBe("makeSunMaps");
+		expect(madeBy(["Error", "    at https://x/a.js:1:2"].join(NL))).toBe("");
+	});
+
+	it("keeps each texture's maker, format and size, alike ones together, the largest first", () => {
+		const memory = new GpuMemory();
+		memory.add({}, "shadows", 100, { name: "makeSkyMaps", what: "depth32float 1024×1024×25" });
+		memory.add({}, "frame", 30, { name: "init", what: "r8unorm 184×184×128" });
+		memory.add({}, "frame", 30, { name: "init", what: "r8unorm 184×184×128" });
+		memory.add({}, "buffers", 5, { name: "", what: "buffer" });
+		const use = memory.use(10);
+		expect(use.items).toEqual([
+			{
+				kind: "shadows",
+				name: "makeSkyMaps",
+				what: "depth32float 1024×1024×25",
+				count: 1,
+				bytes: 100,
+			},
+			{ kind: "frame", name: "init", what: "r8unorm 184×184×128", count: 2, bytes: 60 },
+			{ kind: "canvas", name: "canvas", what: "estimated", count: 1, bytes: 10 },
+			{ kind: "buffers", name: "", what: "buffer", count: 1, bytes: 5 },
+		]);
+		const lines = memoryItemLines(use, 2);
+		expect(lines[0]).toBe("GPU memory, each (largest first):");
+		expect(lines[2]).toContain("init · r8unorm 184×184×128 ×2");
+		expect(lines[3]).toContain("2 more, smaller");
 	});
 });

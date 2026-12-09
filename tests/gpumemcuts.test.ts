@@ -495,6 +495,31 @@ describe.skipIf(!found)("the WebGPU renderer's targets, held only while used", (
 	 * which is the frame's size: no depth of its own is made. Where the glow's
 	 * source is another size, one is made for it, and picks alike.
 	 */
+	it("lists what holds the memory, each by what made it, adding up to the total", async () => {
+		const { view } = await memView();
+		const use = view.stats().memory;
+		const items = use?.items ?? [];
+		expect(items.length).toBeGreaterThan(5);
+		// Every byte is in the list, alike ones together, the largest first.
+		expect(items.reduce((n, i) => n + i.bytes, 0)).toBe(use?.total);
+		expect(items.every((item, k) => k === 0 || items[k - 1].bytes >= item.bytes)).toBe(true);
+		// Nearly every texture's byte is named: by its label, or the method that made it.
+		const textures = items.filter((i) => i.what !== "buffer" && i.kind !== "canvas");
+		const named = textures.filter((i) => i.name !== "").reduce((n, i) => n + i.bytes, 0);
+		expect(named / textures.reduce((n, i) => n + i.bytes, 0)).toBeGreaterThan(0.9);
+		expect(textures.every((i) => /^[a-z0-9-]+ \d+×\d+/.test(i.what))).toBe(true);
+		// The renderer's own names, not this file's or the device's.
+		expect(textures.some((i) => /createTexture|madeBy|countedMakers/.test(i.name))).toBe(false);
+		if (process.env.MEMLIST) {
+			const { writeFileSync } = await import("node:fs");
+			const { memoryItemLines } = await import(
+				"../src/extensions/placeEditor/app/viewport/gpuMemory.js"
+			);
+			writeFileSync(process.env.MEMLIST, memoryItemLines(use!, 200).join("\n"));
+		}
+		view.destroy();
+	});
+
 	it("picks the part under a pixel with the glow's depth, and with its own where that is another size", async () => {
 		const v = await memView();
 		const { view, inner } = v;

@@ -3737,8 +3737,10 @@ export class ViewportController {
 		this.depth.reset();
 		this.stillDepth.reset();
 		const key = this.deviceKey();
-		const kept = key && this.view?.setDepthPath ? keptDepth(key) : null;
-		const keptStill = key && this.view?.setDepthPath ? keptDepth(`${key} still`) : null;
+		const version = RELEASES[0]?.version ?? "";
+		const kept = key && this.view?.setDepthPath ? keptDepth(key, undefined, version) : null;
+		const keptStill =
+			key && this.view?.setDepthPath ? keptDepth(`${key} still`, undefined, version) : null;
 		if (kept) this.depth.keep(kept);
 		if (keptStill) this.stillDepth.keep(keptStill);
 		this.applyDepthPaths();
@@ -3871,11 +3873,12 @@ export class ViewportController {
 				? {
 						chosen: this.depth.chosen,
 						averages: this.depth.averages(),
-						kept: !!key && keptDepth(key) !== null,
+						kept: !!key && keptDepth(key, undefined, RELEASES[0]?.version ?? "") !== null,
 						still: {
 							chosen: this.stillDepth.chosen,
 							averages: this.stillDepth.averages(),
-							kept: !!key && keptDepth(`${key} still`) !== null,
+							kept:
+								!!key && keptDepth(`${key} still`, undefined, RELEASES[0]?.version ?? "") !== null,
 						},
 					}
 				: null,
@@ -4090,7 +4093,13 @@ export class ViewportController {
 							this.applyDepthPaths();
 							// Kept for this device: not measured again for every place and size.
 							const key = this.deviceKey();
-							if (key) keepDepth(measuring === this.depth ? key : `${key} still`, chosen);
+							if (key)
+								keepDepth(
+									measuring === this.depth ? key : `${key} still`,
+									chosen,
+									undefined,
+									RELEASES[0]?.version ?? "",
+								);
 						}
 					}
 				});

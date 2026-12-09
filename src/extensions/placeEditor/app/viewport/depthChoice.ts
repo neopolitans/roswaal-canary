@@ -96,9 +96,14 @@ export class DepthChoice extends PassChoice<DepthPath> {
 
 /**
  * Where each device's measured depth path is kept, in this browser: by its
- * renderer and GPU. Measured once, rather than again for every place, size,
- * profile and benchmark station, which alternated the two paths on moving
- * frames for most of a benchmark and never finished (1.1.0-canary.120).
+ * renderer and GPU, with the version of Roswaal that measured it. Measured
+ * once a version, rather than again for every place, size, profile and
+ * benchmark station, which alternated the two paths on moving frames for
+ * most of a benchmark and never finished (1.1.0-canary.120); and again after
+ * an update, since a version's renderer can change which is faster (an
+ * A12X kept full from an older build while lean measured faster on
+ * 1.1.0-canary.308). A path kept without a version, as before then, is
+ * measured again.
  */
 const DEPTH_KEPT = "roswaal.depthPaths";
 
@@ -111,21 +116,31 @@ const store = (): Store | null => {
 	}
 };
 
-/** The depth path measured on this device before, if any. */
-export function keptDepth(device: string, storage: Store | null = store()): DepthPath | null {
+/** The depth path this version measured on this device before, if any. */
+export function keptDepth(
+	device: string,
+	storage: Store | null = store(),
+	version = "",
+): DepthPath | null {
 	try {
 		const kept = JSON.parse(storage?.getItem(DEPTH_KEPT) ?? "{}")[device];
-		return kept === "full" || kept === "lean" ? kept : null;
+		if (!kept || typeof kept !== "object" || kept.version !== version) return null;
+		return kept.path === "full" || kept.path === "lean" ? kept.path : null;
 	} catch {
 		return null;
 	}
 }
 
-/** A depth path measured on this device, kept for next time. */
-export function keepDepth(device: string, path: DepthPath, storage: Store | null = store()): void {
+/** A depth path measured on this device by this version, kept for next time. */
+export function keepDepth(
+	device: string,
+	path: DepthPath,
+	storage: Store | null = store(),
+	version = "",
+): void {
 	try {
 		const all = JSON.parse(storage?.getItem(DEPTH_KEPT) ?? "{}");
-		storage?.setItem(DEPTH_KEPT, JSON.stringify({ ...all, [device]: path }));
+		storage?.setItem(DEPTH_KEPT, JSON.stringify({ ...all, [device]: { path, version } }));
 	} catch {
 		// Not kept: measured again next time.
 	}

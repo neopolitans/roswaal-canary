@@ -88,6 +88,17 @@ describe("a depth path kept for a device", () => {
 		expect(keptDepth("WebGL2 apple", storage)).toBeNull();
 	});
 
+	it("is measured again by another version, or where it was kept without one", () => {
+		const storage = memory();
+		keepDepth("WebGPU apple", "full", storage, "1.1.0-canary.308");
+		expect(keptDepth("WebGPU apple", storage, "1.1.0-canary.308")).toBe("full");
+		expect(keptDepth("WebGPU apple", storage, "1.1.0-canary.309")).toBeNull();
+		// As canary.120 to canary.308 kept it: a bare path, no version.
+		storage.setItem("roswaal.depthPaths", JSON.stringify({ "WebGPU apple": "full" }));
+		expect(keptDepth("WebGPU apple", storage, "1.1.0-canary.309")).toBeNull();
+		expect(keptDepth("WebGPU apple", storage)).toBeNull();
+	});
+
 	it("is taken without measuring, once kept", () => {
 		const choice = new DepthChoice();
 		choice.keep("lean");

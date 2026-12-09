@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.309",
+		date: "2026-12-09",
+		headline: "32-bit glow targets on by default; the depth path measured again after each update.",
+		changed: [
+			"32-bit glow targets is on by default, in the Rendering panel's Performance: Neon's glow is blurred in half the memory, the same to the eye. WebGPU, where the GPU can draw into them.",
+			"Automatic's depth path is measured again by each new version, rather than kept from the first version that measured it on this device. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.308",
 		date: "2026-12-09",
 		headline: "Faster culling, and a Depth path test setting.",

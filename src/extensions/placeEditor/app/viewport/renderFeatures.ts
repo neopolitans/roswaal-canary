@@ -192,16 +192,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				false,
 				true,
 			),
-			// The glow's blur in rg11b10ufloat, to weigh what it saves an iPad's memory.
-			f(
-				"hdr32Test",
-				"32-bit HDR targets (test)",
-				0,
-				"On trial: Neon's glow blurred in 32-bit targets rather than 64-bit, half the memory and traffic. Does nothing where the GPU cannot draw into them. Off at every level. WebGPU.",
-				undefined,
-				false,
-				true,
-			),
 			// The effects' CPU step (simulating, sorting, laying out, sending), to weigh on an iPad.
 			f(
 				"particlesGpuTest",
@@ -417,6 +407,15 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Where the light grid's finer cells give way to coarser ones, the two are blended over one cell rather than two, so fewer pixels read both. WebGPU, with the Light object grid and Light grid looked up once on.",
 				"gridOnceTest",
+			),
+			// Tried as a Test in canary.304, on by default since canary.309 at the
+			// author's word: about 3 MB less on an iPad Pro at Native and less
+			// memory traffic, no measurable cost. Its key keeps its test name.
+			f(
+				"hdr32Test",
+				"32-bit glow targets",
+				0,
+				"Neon's glow is blurred in 32-bit targets rather than 64-bit: half their memory and traffic, the glow the same to the eye. Does nothing where the GPU cannot draw into them. WebGPU.",
 			),
 			f(
 				"frustumCulling",

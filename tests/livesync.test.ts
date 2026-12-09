@@ -1,0 +1,145 @@
+/**
+ * Live Sync (syncback phase 2, the author's decisions of 9 Dec 2026): a
+ * graph's Luau typed into in the code editor, applied to the graph at each
+ * pause. What a pause does with a draft's preview, the project setting that
+ * holds it, the graph edited behind the code editor as one step of its undo,
+ * and the stepped slider its pause is chosen on.
+ */
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { stopAt } from "../src/app/StepSlider.jsx";
+import { store } from "../src/app/store.js";
+import {
+	LIVE_SYNC_PAUSE_DEFAULT,
+	LIVE_SYNC_PAUSES,
+	liveStep,
+	liveSummary,
+	liveSyncPause,
+} from "../src/core/liveSync.js";
+import { defaultConfig } from "../src/core/schema.js";
+import { parseConfig } from "../src/server/config.js";
+import { Builder } from "./helpers.js";
+
+/** A preview as syncbackDraft makes one, with only what Live Sync reads. */
+function preview(
+	over: Partial<Parameters<typeof liveStep>[0]> = {},
+): Parameters<typeof liveStep>[0] {
+	return {
+		level: "statement",
+		added: [],
+		removed: [],
+		changed: [],
+		comments: { added: [], removed: [], changed: [] },
+		declarations: {
+			services: { added: [], removed: [] },
+			modules: { added: [], removed: [] },
+			variables: { added: [], removed: [], changed: [] },
+		},
+		...over,
+	};
+}
+const node = { id: "n", title: "Print" } as never;
+
+describe("a Live Sync pause", () => {
+	it("applies a statement's or a block's change, and finds nothing to do in a draft the graph writes", () => {
+		expect(liveStep(preview({ changed: [node] }), false)).toBe("apply");
+		expect(liveStep(preview({ level: "block", added: [node] }), false)).toBe("apply");
+		expect(liveStep(preview(), false)).toBe("same");
+		expect(liveStep(preview({ comments: { added: ["x"], removed: [], changed: [] } }), false)).toBe(
+			"apply",
+		);
+	});
+
+	it("leaves a large edit for Apply's preview, unless the project applies those too", () => {
+		for (const level of ["file", "rebuild"] as const) {
+			expect(liveStep(preview({ level, changed: [node] }), false)).toBe("wait-large");
+			expect(liveStep(preview({ level, changed: [node] }), true)).toBe("apply");
+		}
+	});
+
+	it("says what it did in a few words", () => {
+		expect(liveSummary(preview({ changed: [node] }))).toBe("1 node changed");
+		expect(liveSummary(preview({ changed: [node, node], added: [node] }))).toBe(
+			"2 nodes changed, 1 node added",
+		);
+		expect(liveSummary(preview({ comments: { added: ["x"], removed: [], changed: [] } }))).toBe(
+			"1 comment box",
+		);
+		expect(liveSummary(preview())).toBe("nothing changed");
+	});
+});
+
+describe("Live Sync's settings", () => {
+	it("pauses 0.8 s by default, on a slider stepped at 0.5, 0.8 and 5 s", () => {
+		expect(LIVE_SYNC_PAUSES).toEqual([500, 800, 5000]);
+		expect(LIVE_SYNC_PAUSE_DEFAULT).toBe(800);
+		expect(liveSyncPause({})).toBe(800);
+		expect(liveSyncPause({ liveSyncPauseMs: 5000 })).toBe(5000);
+		// A value not on the slider, written by hand: the default.
+		expect(liveSyncPause({ liveSyncPauseMs: 1234 })).toBe(800);
+	});
+
+	it("are off by default, and roswaal.json holds them for the project", () => {
+		const parsed = parseConfig({ ...defaultConfig() });
+		expect(parsed.liveSync).toBeUndefined();
+		const on = parseConfig({
+			...defaultConfig(),
+			liveSync: true,
+			liveSyncPauseMs: 500,
+			liveSyncLarge: true,
+		});
+		expect(on).toMatchObject({ liveSync: true, liveSyncPauseMs: 500, liveSyncLarge: true });
+		expect(() => parseConfig({ ...defaultConfig(), liveSyncPauseMs: 1000 })).toThrow(
+			/liveSyncPauseMs/,
+		);
+		expect(() => parseConfig({ ...defaultConfig(), liveSync: "yes" })).toThrow(/liveSync/);
+	});
+
+	it("are chosen on a slider whose click lands on the nearest stop", () => {
+		expect(stopAt(0, 200, 3)).toBe(0);
+		expect(stopAt(90, 200, 3)).toBe(1);
+		expect(stopAt(160, 200, 3)).toBe(2);
+		expect(stopAt(500, 200, 3)).toBe(2);
+		expect(stopAt(-20, 200, 3)).toBe(0);
+	});
+});
+
+describe("a graph edited behind the code editor", () => {
+	beforeEach(() => {
+		store.closeAll();
+		store.setLocked(false);
+	});
+
+	it("opens in a tab of its own without being gone to, and takes the edit as one step of its undo", () => {
+		const b = new Builder("Code");
+		b.node("script.begin");
+		store.open("Code.nodescript", b.build());
+		const g = new Builder("Main");
+		g.node("script.begin");
+		store.openBehind("Main.nodescript", g.build());
+		// Still on the first tab.
+		expect(store.getTabs().find((t) => t.active)?.path).toBe("Code.nodescript");
+		expect(store.getTabs().map((t) => t.path)).toContain("Main.nodescript");
+
+		expect(store.editDocument("Main.nodescript", (s) => ({ ...s, name: "Edited" }))).toBe(true);
+		expect(store.document("Main.nodescript")?.script.name).toBe("Edited");
+		expect(store.document("Main.nodescript")?.dirty).toBe(true);
+		// The tab on screen is untouched.
+		expect(store.getSnapshot().script?.name).toBe("Code");
+		// Undone from its own tab.
+		store.activate("Main.nodescript");
+		store.undo();
+		expect(store.document("Main.nodescript")?.script.name).toBe("Main");
+	});
+
+	it("refuses an edit to a graph that is not open, or while a compile holds the graphs", () => {
+		expect(store.editDocument("Nowhere.nodescript", (s) => s)).toBe(false);
+		const g = new Builder("Main");
+		g.node("script.begin");
+		store.openBehind("Main.nodescript", g.build());
+		store.setLocked(true);
+		expect(store.editDocument("Main.nodescript", (s) => ({ ...s, name: "x" }))).toBe(false);
+		store.setLocked(false);
+	});
+});

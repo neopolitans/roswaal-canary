@@ -6003,6 +6003,17 @@ button.start-tile:disabled {
 	color: var(--warning);
 }
 
+/* Live Sync: the draft bar saying what the last pause did, quieter than a
+   draft's, since nothing waits on the reader; in the warning colour while
+   the Luau does not read as Luau. */
+.source-live-state {
+	color: var(--fg-muted);
+}
+
+.source-draft.source-live.waiting .source-live-state {
+	color: var(--warning);
+}
+
 /* Output no graph writes now: the same bar, in the warning colour, since
    what it offers settles a file rather than a draft. */
 .source-head .badge.orphaned {
@@ -9851,6 +9862,34 @@ select.place-edit-field {
 .num-field-text {
 	position: relative;
 	pointer-events: none;
+}
+
+/* A setting on a few stops (StepSlider): a mark under each, the chosen one in the accent. */
+.num-field.step-slider {
+	flex: 0 1 200px;
+	height: 26px;
+	margin-left: 0;
+	cursor: pointer;
+}
+
+.step-slider-mark {
+	position: absolute;
+	bottom: 3px;
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: var(--fg-faint);
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.step-slider-mark.on {
+	background: var(--accent);
+}
+
+.num-field.step-slider[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: default;
 }
 
 /* Past a soft range's end: full, with a notch at the end pointing on. */

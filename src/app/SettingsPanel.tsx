@@ -29,6 +29,7 @@ import {
 	useState,
 } from "react";
 import { CARRIED_LICENCES } from "../core/licenceData.js";
+import { LIVE_SYNC_PAUSES, liveSyncPause } from "../core/liveSync.js";
 import { PACKAGE_SYNC_PLACES } from "../core/packageSync.js";
 import {
 	INDENT_WIDTHS,
@@ -70,6 +71,7 @@ import {
 	WIRE_STYLES,
 } from "./preferences.js";
 import { RobloxAccountPage } from "./RobloxAccountPage.jsx";
+import { StepSlider } from "./StepSlider.jsx";
 import { Group, matches, Row, Search, Toggle } from "./settingsParts.jsx";
 import { BUILTIN_THEMES } from "./theme.js";
 
@@ -455,6 +457,50 @@ function CompilingSettings({
 						on={config.castsByHierarchy === true}
 						onChange={(on) => onConfig({ castsByHierarchy: on })}
 						label={config.castsByHierarchy ? "Left out" : "Written"}
+					/>
+				</Row>
+			</Group>
+
+			<Group title="Live Sync">
+				<Row
+					label="Live Sync"
+					help="Applies a graph's Luau, typed in the code editor, to the graph as you pause."
+					detail="Off, a graph's Luau typed into is a draft until Apply to graph. On, each pause in typing applies it to the graph, one step of the graph's undo, once the Luau reads as Luau. The file is written when you leave the editor."
+				>
+					<Toggle
+						on={config.liveSync === true}
+						onChange={(on) => onConfig({ liveSync: on })}
+						label={config.liveSync ? "On" : "Off"}
+					/>
+				</Row>
+				{config.liveSync && (
+					<div className="settings-warn" role="note">
+						Live Sync changes the graph while you type, with no preview first. An edit can move,
+						replace or remove nodes, and what cannot be nodes becomes Code nodes. Undo it from the
+						graph.
+					</div>
+				)}
+				<Row
+					label="Pause before applying"
+					help="How long typing stops before Live Sync applies it."
+				>
+					<StepSlider
+						label="Pause before applying"
+						disabled={!config.liveSync}
+						stops={LIVE_SYNC_PAUSES.map((ms) => ({ value: ms, text: `${ms / 1000} s` }))}
+						value={liveSyncPause(config)}
+						onChange={(ms) => onConfig({ liveSyncPauseMs: ms })}
+					/>
+				</Row>
+				<Row
+					label="Large edits"
+					help="An edit that re-imports the whole file: shown in Apply's preview, or applied too."
+				>
+					<Toggle
+						on={config.liveSyncLarge === true}
+						disabled={!config.liveSync}
+						onChange={(on) => onConfig({ liveSyncLarge: on })}
+						label={config.liveSyncLarge ? "Applied too" : "Shown in a preview"}
 					/>
 				</Row>
 			</Group>

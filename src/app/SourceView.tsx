@@ -88,7 +88,26 @@ export interface SourceDraft {
 	onOpen: (open: boolean) => void;
 	/** Shows what applying it does and, if confirmed, applies it. Whether it was applied. */
 	onApply: (text: string) => Promise<boolean>;
+	/** Live Sync, where the project has it on: each pause in typing applied. */
+	live?: SourceLive;
 }
+
+/** Live Sync's side of a draft: see core/liveSync.ts. */
+export interface SourceLive {
+	/** How long typing stops before the draft is applied, in milliseconds. */
+	pauseMs: number;
+	/** Applies the draft as it stands, or says why not. */
+	onPause: (text: string) => Promise<LiveResult>;
+	/** The draft let go once all of it is applied: the graph compiled, its file written. */
+	onSettle: () => Promise<void>;
+}
+
+/** What one pause did. */
+export type LiveResult =
+	| { kind: "applied"; summary: string }
+	| { kind: "same" }
+	| { kind: "large"; summary: string }
+	| { kind: "error"; message: string };
 
 /**
  * Drafts by file, kept while the editor is elsewhere: switching tabs does not
@@ -149,6 +168,12 @@ export function SourceView({
 	// A draft of the graph's Luau: what it began from, and the graph as it was then.
 	const [drafting, setDrafting] = useState(() => openDrafts.has(doc.path));
 	const [applying, setApplying] = useState(false);
+	/** Live Sync: the last pause's result, and whether one is being applied. */
+	const [live, setLive] = useState<LiveResult | null>(null);
+	const liveTimer = useRef<number | undefined>(undefined);
+	const liveBusy = useRef(false);
+	/** The text the last pause applied (or found the same): what settling needs. */
+	const liveDone = useRef<string | null>(null);
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
 	const draftingRef = useRef(drafting);
@@ -242,6 +267,12 @@ export function SourceView({
 								draftRef.current?.onOpen(true);
 								setDrafting(true);
 							}
+							// Live Sync: applied once typing pauses.
+							const sync = draftRef.current?.live;
+							if (sync) {
+								window.clearTimeout(liveTimer.current);
+								liveTimer.current = window.setTimeout(() => void livePause.current(), sync.pauseMs);
+							}
 							return;
 						}
 						dirty.current = true;
@@ -252,6 +283,8 @@ export function SourceView({
 					EditorView.domEventHandlers({
 						blur: () => {
 							if (!roswaals) void save.current();
+							// Live Sync: leaving the editor writes the file, once all of it is applied.
+							else if (draftRef.current?.live) void liveSettle.current();
 							return false;
 						},
 					}),
@@ -350,6 +383,9 @@ export function SourceView({
 	const discard = () => {
 		openDrafts.delete(doc.path);
 		setDrafting(false);
+		window.clearTimeout(liveTimer.current);
+		setLive(null);
+		liveDone.current = null;
 		draftRef.current?.onOpen(false);
 		const v = view.current;
 		if (v && v.state.doc.toString() !== latest.current.text) {
@@ -370,11 +406,65 @@ export function SourceView({
 			if (done) {
 				openDrafts.delete(doc.path);
 				setDrafting(false);
+				window.clearTimeout(liveTimer.current);
+				setLive(null);
+				liveDone.current = null;
 			}
 		} finally {
 			setApplying(false);
 		}
 	};
+	/**
+	 * Live Sync's pause: the draft as it stands applied to the graph, one
+	 * pause at a time; typing meanwhile is applied at the pause after.
+	 */
+	const livePause = useRef(async () => undefined as void);
+	livePause.current = async () => {
+		const sync = draftRef.current?.live;
+		const v = view.current;
+		if (!sync || !v || !openDrafts.has(doc.path)) return;
+		if (liveBusy.current) {
+			window.clearTimeout(liveTimer.current);
+			liveTimer.current = window.setTimeout(() => void livePause.current(), sync.pauseMs);
+			return;
+		}
+		const text = v.state.doc.toString();
+		// Typed back to what is applied: nothing waits.
+		if (text === liveDone.current) {
+			setLive((was) => (was?.kind === "applied" ? was : { kind: "same" }));
+			return;
+		}
+		liveBusy.current = true;
+		try {
+			const result = await sync.onPause(text);
+			setLive(result);
+			if (result.kind === "applied" || result.kind === "same") {
+				liveDone.current = text;
+				// The graph changed because of this draft: not a change to warn of.
+				const open = openDrafts.get(doc.path);
+				if (open) open.revision = undefined;
+			}
+		} finally {
+			liveBusy.current = false;
+		}
+	};
+	/** Live Sync on leaving the editor: what is waiting applied, then the draft let go if all of it is in. */
+	const liveSettle = useRef(async () => undefined as void);
+	liveSettle.current = async () => {
+		const sync = draftRef.current?.live;
+		const v = view.current;
+		if (!sync || !v || !openDrafts.has(doc.path)) return;
+		window.clearTimeout(liveTimer.current);
+		if (v.state.doc.toString() !== liveDone.current) await livePause.current();
+		if (v.state.doc.toString() !== liveDone.current) return;
+		openDrafts.delete(doc.path);
+		setDrafting(false);
+		setLive(null);
+		liveDone.current = null;
+		await sync.onSettle();
+	};
+	useEffect(() => () => window.clearTimeout(liveTimer.current), []);
+
 	/** Recover graph: of the draft when there is one, else of the file. */
 	const recover = async () => {
 		const v = view.current;
@@ -392,6 +482,7 @@ export function SourceView({
 	};
 	const open = openDrafts.get(doc.path);
 	const graphChanged =
+		!draft?.live &&
 		drafting &&
 		open !== undefined &&
 		(open.base !== doc.text ||
@@ -510,6 +601,47 @@ export function SourceView({
 					>
 						{applying ? "Recovering…" : "Recover graph"}
 					</button>
+				</div>
+			) : drafting && draft?.live ? (
+				<div
+					className={cx("source-draft", "source-live", live?.kind === "error" && "waiting")}
+					role="status"
+				>
+					<span className="source-draft-text">
+						Live Sync to <strong>{draft.graphName}</strong>
+						<span className="source-live-state">
+							{" · "}
+							{live === null
+								? "applies when you pause"
+								: live.kind === "applied"
+									? live.summary
+									: live.kind === "same"
+										? "up to date"
+										: live.kind === "large"
+											? `a large edit (${live.summary}): see what it does first`
+											: `waiting: ${live.message}`}
+						</span>
+					</span>
+					{(live?.kind === "large" || live?.kind === "error") && (
+						<>
+							<button
+								className="tb"
+								disabled={applying}
+								title="Let go of what is not applied yet"
+								onClick={discard}
+							>
+								Discard
+							</button>
+							<button
+								className="tb primary"
+								disabled={applying || live.kind === "error"}
+								title="Show what this changes in the graph, then apply it"
+								onClick={() => void apply.current()}
+							>
+								{applying ? "Applying…" : "Apply to graph"}
+							</button>
+						</>
+					)}
 				</div>
 			) : drafting && draft ? (
 				<div className="source-draft" role="status">

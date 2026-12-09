@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.321",
+		date: "2026-12-09",
+		headline: "Live Sync: a graph's Luau applied to the graph as you pause.",
+		added: [
+			"Live Sync, in Settings → Compiling, off by default: a graph's Luau typed into in the code editor is applied to the graph at each pause, one step of the graph's undo, with a warning while it is on. The graph opens in a tab of its own behind the editor; the file is written when you leave the editor.",
+			"Pause before applying: 0.5, 0.8 or 5 seconds, on a stepped slider; 0.8 by default.",
+			"An edit that re-imports the whole file waits for Apply to graph and its preview, unless Large edits is set to Applied too. Luau that does not read waits, saying where.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.320",
 		date: "2026-12-09",
 		headline: "Sky shadows at 16 bits on low-memory devices, and a test switch for the sun's.",

@@ -844,9 +844,40 @@ export class Store {
 	apply(fn: (script: NodeScript) => NodeScript): void {
 		const doc = this.active();
 		if (!doc || this.locked) return;
+		this.applyTo(doc, fn, this.activeTab()!.graph);
+	}
+
+	/**
+	 * One edit to an open graph that is not the one on screen, one step of
+	 * its undo: Live Sync's, from the code editor, which keeps its tab. False
+	 * where the graph is not open, or is mid-drag or locked.
+	 */
+	editDocument(path: string, fn: (script: NodeScript) => NodeScript): boolean {
+		const doc = this.docs.get(path);
+		if (!doc || this.locked || doc.pending) return false;
+		this.applyTo(doc, fn, null);
+		return true;
+	}
+
+	/** A graph opened in a tab of its own without going to it: Live Sync's, behind the code editor. */
+	openBehind(path: string, script: NodeScript): void {
+		if (this.docs.has(path)) return;
+		this.setDoc({
+			path,
+			script: settledCalls(script),
+			dirty: false,
+			past: [],
+			future: [],
+			pending: null,
+		});
+		if (!this.tabList.some((t) => t.key === path)) this.tabList.push(this.newTab(path, null));
+		this.reconcile(path);
+		this.changed();
+	}
+
+	private applyTo(doc: Doc, fn: (script: NodeScript) => NodeScript, graph: string | null): void {
 		let next = fn(doc.script);
 		if (next === doc.script) return;
-		const graph = this.activeTab()!.graph;
 		if (graph !== null) next = adopt(doc.script, next, graph);
 		/**
 		 * A knot has the type of what it is carrying, so it has to be asked again

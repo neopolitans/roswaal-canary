@@ -784,6 +784,20 @@ export interface RoswaalConfig {
 	 */
 	flattenEmptyScripts?: boolean;
 	/**
+	 * Live Sync: a graph's generated Luau, typed into in the code editor, is
+	 * applied to the graph after each pause in typing, with no Apply step.
+	 * Off by default: an edit that parses changes the graph, and a wrong one
+	 * is undone from the graph (the author, 9 Dec 2026). See core/liveSync.ts.
+	 */
+	liveSync?: boolean;
+	/** Live Sync's pause before applying, in milliseconds: one of LIVE_SYNC_PAUSES. */
+	liveSyncPauseMs?: number;
+	/**
+	 * Live Sync applies large edits too: those that re-import the whole file.
+	 * Off, a large edit waits for Apply to graph and its preview.
+	 */
+	liveSyncLarge?: boolean;
+	/**
 	 * Where each Wally realm's folder is kept synced in the served node map:
 	 * a DataModel path, service first, such as `ReplicatedStorage.Packages`.
 	 * A realm left out is not synced by itself. See `syncPackages`.

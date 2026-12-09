@@ -16,7 +16,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-
 import { toBase64 } from "../core/base64.js";
 import { compile, type Diagnostic } from "../core/compiler/index.js";
 import { offTargetNames, offTargetNodes } from "../core/compiler/validate.js";
@@ -25,6 +24,7 @@ import { buildSearchIndex, buildSite } from "../core/docs/site.js";
 import { errorMessage } from "../core/errorMessage.js";
 import { viewOf } from "../core/functionGraph.js";
 import { diffLines, shownLines } from "../core/lineDiff.js";
+import { liveStep, liveSummary, liveSyncPause } from "../core/liveSync.js";
 import { instanceSpecifier } from "../core/modules.js";
 import type { InstanceLocation } from "../core/nodemap.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
@@ -163,7 +163,7 @@ import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { previewSelection } from "./SelectionPreview.jsx";
-import { forgetDraft, SourceView } from "./SourceView.jsx";
+import { forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
@@ -1750,6 +1750,9 @@ export function App() {
 	outDirRef.current = project?.config.outDir ?? "";
 	const treeRef = useRef<readonly TreeEntry[]>([]);
 	treeRef.current = project?.tree ?? [];
+	/** The project's settings, for Live Sync's callbacks, which outlive a render. */
+	const configRef = useRef(project?.config);
+	configRef.current = project?.config;
 	// The tree changed: an open Luau tab follows what its file now is -- its
 	// graph deleted, moved, or recovered -- rather than what it was when opened.
 	useEffect(() => {
@@ -2314,6 +2317,49 @@ export function App() {
 			}
 		},
 		[ask, notify, openGraphPath, runCompile],
+	);
+
+	/**
+	 * Live Sync's pause (core/liveSync.ts): the draft applied to its graph
+	 * without a preview, one step of the graph's undo, the code editor kept
+	 * on screen. A large edit waits for Apply to graph unless the project
+	 * applies those too; Luau that does not read says where.
+	 */
+	const livePause = useCallback(async (graphPath: string, text: string): Promise<LiveResult> => {
+		let answer: Awaited<ReturnType<typeof api.draftPreview>>;
+		try {
+			answer = await api.draftPreview(graphPath, text, store.document(graphPath)?.script);
+		} catch (err) {
+			return {
+				kind: "error",
+				message: errorMessage(err).replace(/^The draft could not be read as Luau\.\s*/, ""),
+			};
+		}
+		const step = liveStep(answer.preview, configRef.current?.liveSyncLarge === true);
+		if (step === "same") return { kind: "same" };
+		if (step === "wait-large") return { kind: "large", summary: liveSummary(answer.preview) };
+		if (!store.document(graphPath)) {
+			const { script } = await api.readScript(graphPath);
+			store.openBehind(graphPath, script);
+		}
+		if (!store.editDocument(graphPath, () => answer.script))
+			return { kind: "error", message: "the graph is busy; applied at the next pause" };
+		return { kind: "applied", summary: liveSummary(answer.preview) };
+	}, []);
+
+	/** Live Sync on leaving the code editor: the graph compiled and its file written, the draft let go. */
+	const liveSettle = useCallback(
+		async (graphPath: string, luauPath: string): Promise<void> => {
+			try {
+				await runCompile(graphPath, true, true);
+			} finally {
+				drafting.current.delete(graphPath);
+				draftFiles.current.delete(graphPath);
+				await api.draft(graphPath, false).catch(() => undefined);
+				await refreshLuauTab(luauPath);
+			}
+		},
+		[runCompile],
 	);
 
 	/**
@@ -3358,6 +3404,17 @@ export function App() {
 														void setDraftOpen(source.generatedFrom as string, open, source.path),
 													onApply: (text: string) =>
 														applyDraft(source.generatedFrom as string, source.path, text),
+													...(project.config.liveSync
+														? {
+																live: {
+																	pauseMs: liveSyncPause(project.config),
+																	onPause: (text: string) =>
+																		livePause(source.generatedFrom as string, text),
+																	onSettle: () =>
+																		liveSettle(source.generatedFrom as string, source.path),
+																},
+															}
+														: {}),
 												},
 											}
 										: {})}

@@ -8,6 +8,7 @@
  * is in the modules beside this one, which `project.ts` gathers.
  */
 
+import { LIVE_SYNC_PAUSES } from "../core/liveSync.js";
 import { parseLuauData } from "../core/luauData.js";
 import { createRegistry, parseNodePack, type Registry } from "../core/nodes/index.js";
 import { defaultConfig, type NodeDef, type RoswaalConfig, SCHEMA_VERSION } from "../core/schema.js";
@@ -124,6 +125,9 @@ export function parseConfig(value: unknown): RoswaalConfig {
 		"castsByHierarchy",
 		"conditionalBindings",
 		"flattenEmptyScripts",
+		"liveSync",
+		"liveSyncPauseMs",
+		"liveSyncLarge",
 		"export",
 		"packageSync",
 	]) {
@@ -149,10 +153,22 @@ export function parseConfig(value: unknown): RoswaalConfig {
 	for (const key of ["format", "comments"]) {
 		if (typeof config[key] !== "boolean") throw wrong(key, "true or false");
 	}
-	for (const key of ["castsByHierarchy", "conditionalBindings", "flattenEmptyScripts"]) {
+	for (const key of [
+		"castsByHierarchy",
+		"conditionalBindings",
+		"flattenEmptyScripts",
+		"liveSync",
+		"liveSyncLarge",
+	]) {
 		if (config[key] !== undefined && typeof config[key] !== "boolean") {
 			throw wrong(key, "true or false");
 		}
+	}
+	if (
+		config.liveSyncPauseMs !== undefined &&
+		!(LIVE_SYNC_PAUSES as readonly unknown[]).includes(config.liveSyncPauseMs)
+	) {
+		throw wrong("liveSyncPauseMs", `one of ${LIVE_SYNC_PAUSES.join(", ")}`);
 	}
 	const nodePaths = config.nodePaths;
 	if (!Array.isArray(nodePaths) || nodePaths.some((dir) => typeof dir !== "string" || dir === "")) {

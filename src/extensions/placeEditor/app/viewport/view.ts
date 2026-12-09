@@ -1514,10 +1514,11 @@ export function boundsReach(
 	const ex = (max[0] - min[0]) / 2;
 	const ey = (max[1] - min[1]) / 2;
 	const ez = (max[2] - min[2]) / 2;
-	const d = [dx, dy, dz];
-	const e = [ex, ey, ez];
-	for (let w = 0; w < 3; w++)
-		if (Math.abs(d[w]) > e[w] + boundsExtent(bounds, k, w) + spread) return false;
+	// Each world axis in turn, with no list made: chunksLit runs this up to
+	// LIT_TESTS_A_FRAME times a frame after the lights change.
+	if (Math.abs(dx) > ex + boundsExtent(bounds, k, 0) + spread) return false;
+	if (Math.abs(dy) > ey + boundsExtent(bounds, k, 1) + spread) return false;
+	if (Math.abs(dz) > ez + boundsExtent(bounds, k, 2) + spread) return false;
 	for (let i = 0; i < 3; i++) {
 		const ax = b + 6 + i * 3;
 		const along = dx * bounds[ax] + dy * bounds[ax + 1] + dz * bounds[ax + 2];

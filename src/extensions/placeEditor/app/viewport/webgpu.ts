@@ -434,6 +434,196 @@ function boxHolds(
 	);
 }
 
+/** A chunk cull draws this frame: see testChunks. */
+export const CHUNK_SHOWN = 1;
+/** A chunk left out only for lying out of view, which a joined run may draw over: see joinRuns. */
+export const CHUNK_OUT_OF_VIEW = 2;
+
+/** Chunks a box is kept round in testChunks, next to each other in their list. */
+export const CHUNK_GROUP = 8;
+
+/**
+ * A chunk list's boxes, six numbers a chunk (its min, then its max), and its
+ * groups' of CHUNK_GROUP: a group's NaN where one of its chunks' boxes is not
+ * finite, so it is never tested whole. Found once for a list, which is never
+ * changed once made (chunkRows).
+ */
+const boxesKept = new WeakMap<readonly Chunk[], { box: Float64Array; group: Float64Array }>();
+
+function chunkBoxes(chunks: readonly Chunk[]): { box: Float64Array; group: Float64Array } {
+	const kept = boxesKept.get(chunks);
+	if (kept) return kept;
+	const box = new Float64Array(chunks.length * 6);
+	const group = new Float64Array(Math.ceil(chunks.length / CHUNK_GROUP) * 6);
+	for (let g = 0; g * CHUNK_GROUP < chunks.length; g++) {
+		const lo = [Infinity, Infinity, Infinity];
+		const hi = [-Infinity, -Infinity, -Infinity];
+		let finite = true;
+		const end = Math.min(chunks.length, (g + 1) * CHUNK_GROUP);
+		for (let i = g * CHUNK_GROUP; i < end; i++) {
+			const { min, max } = chunks[i];
+			for (let a = 0; a < 3; a++) {
+				box[i * 6 + a] = min[a];
+				box[i * 6 + 3 + a] = max[a];
+				if (!Number.isFinite(min[a]) || !Number.isFinite(max[a])) finite = false;
+				// Both ends each way, so a box given the wrong way round is inside it too.
+				lo[a] = Math.min(lo[a], min[a], max[a]);
+				hi[a] = Math.max(hi[a], min[a], max[a]);
+			}
+		}
+		group.set(finite ? [...lo, ...hi] : [Number.NaN, 0, 0, 0, 0, 0], g * 6);
+	}
+	const made = { box, group };
+	boxesKept.set(chunks, made);
+	return made;
+}
+
+/**
+ * Each of `chunks` tested once, into `out`: CHUNK_SHOWN where within the
+ * render `distance` (null, none), in view of `planes` (null, frustum culling
+ * off) and not hidden by `depth` (null, not tested); CHUNK_OUT_OF_VIEW where
+ * within the distance but out of view; 0 otherwise. The tests cull made
+ * through a closure for each chunk, with a chunk out of view tested twice
+ * where runs are joined, were most of its time (Dec 2026).
+ *
+ * The answers are boxInView's, boxBeyond's and boxHidden's exactly. Each
+ * group of CHUNK_GROUP chunks is tested against the planes first: a group
+ * wholly outside one plane has every chunk out of view, and one wholly
+ * inside all four every chunk in view. Its box being the least and the
+ * most of its chunks' own numbers, and a product or a sum in floating point
+ * never smaller for a larger operand, a chunk's plane test in the same order
+ * of operations is never past its group's either way. Chunks in a group
+ * across a plane are tested one by one, by boxInView's sums in its order.
+ * tests/lightcull.test.ts holds each answer to those functions'.
+ */
+export function testChunks(
+	chunks: readonly Chunk[],
+	out: Uint8Array,
+	eye: readonly number[],
+	distance: number | null,
+	planes: Float32Array | null,
+	depth: DepthImage | null,
+): void {
+	const n = chunks.length;
+	if (!planes) {
+		for (let i = 0; i < n; i++) {
+			const { min, max } = chunks[i];
+			if (distance !== null && boxBeyond(eye, min, max, distance)) out[i] = 0;
+			else out[i] = depth && boxHidden(depth, min, max) ? 0 : CHUNK_SHOWN;
+		}
+		return;
+	}
+	const { box, group } = chunkBoxes(chunks);
+	// Each plane's numbers, and which of a box's corners lies furthest along
+	// its normal (boxInView's): +3 for the max, else the min.
+	const a0 = planes[0];
+	const b0 = planes[1];
+	const c0 = planes[2];
+	const w0 = planes[3];
+	const a1 = planes[4];
+	const b1 = planes[5];
+	const c1 = planes[6];
+	const w1 = planes[7];
+	const a2 = planes[8];
+	const b2 = planes[9];
+	const c2 = planes[10];
+	const w2 = planes[11];
+	const a3 = planes[12];
+	const b3 = planes[13];
+	const c3 = planes[14];
+	const w3 = planes[15];
+	const xa0 = a0 >= 0 ? 3 : 0;
+	const ya0 = b0 >= 0 ? 4 : 1;
+	const za0 = c0 >= 0 ? 5 : 2;
+	const xa1 = a1 >= 0 ? 3 : 0;
+	const ya1 = b1 >= 0 ? 4 : 1;
+	const za1 = c1 >= 0 ? 5 : 2;
+	const xa2 = a2 >= 0 ? 3 : 0;
+	const ya2 = b2 >= 0 ? 4 : 1;
+	const za2 = c2 >= 0 ? 5 : 2;
+	const xa3 = a3 >= 0 ? 3 : 0;
+	const ya3 = b3 >= 0 ? 4 : 1;
+	const za3 = c3 >= 0 ? 5 : 2;
+	// With no render distance and no occlusion (an iPad's, Occlusion culling
+	// being off on Apple's GPUs), a group decided whole is filled whole.
+	const plain = distance === null && depth === null;
+	for (let g = 0, start = 0; start < n; g++, start += CHUNK_GROUP) {
+		const end = start + CHUNK_GROUP < n ? start + CHUNK_GROUP : n;
+		// 1: every chunk out of view; 2: every chunk in view; 0: each tested.
+		// boxInView's sums at the group's corner furthest along each normal
+		// (xa, ya, za); then at the nearest, the other of each pair (3 - xa
+		// and so on, the max being the min's +3). A NaN passes a plane, as in
+		// boxInView, so decides nothing here: its group's chunks are tested.
+		let whole = 0;
+		const o = g * 6;
+		if (!Number.isNaN(group[o])) {
+			const f0 = a0 * group[o + xa0] + b0 * group[o + ya0] + c0 * group[o + za0] + w0;
+			const f1 = a1 * group[o + xa1] + b1 * group[o + ya1] + c1 * group[o + za1] + w1;
+			const f2 = a2 * group[o + xa2] + b2 * group[o + ya2] + c2 * group[o + za2] + w2;
+			const f3 = a3 * group[o + xa3] + b3 * group[o + ya3] + c3 * group[o + za3] + w3;
+			if (f0 < 0 || f1 < 0 || f2 < 0 || f3 < 0) whole = 1;
+			else if (
+				a0 * group[o + 3 - xa0] + b0 * group[o + 5 - ya0] + c0 * group[o + 7 - za0] + w0 >= 0 &&
+				a1 * group[o + 3 - xa1] + b1 * group[o + 5 - ya1] + c1 * group[o + 7 - za1] + w1 >= 0 &&
+				a2 * group[o + 3 - xa2] + b2 * group[o + 5 - ya2] + c2 * group[o + 7 - za2] + w2 >= 0 &&
+				a3 * group[o + 3 - xa3] + b3 * group[o + 5 - ya3] + c3 * group[o + 7 - za3] + w3 >= 0
+			)
+				whole = 2;
+		}
+		if (plain && whole !== 0) {
+			const flag = whole === 1 ? CHUNK_OUT_OF_VIEW : CHUNK_SHOWN;
+			for (let i = start; i < end; i++) out[i] = flag;
+			continue;
+		}
+		for (let i = start; i < end; i++) {
+			let inView = whole === 2;
+			if (whole === 0) {
+				// boxInView, its four sums each in its order.
+				const p = i * 6;
+				const d0 = a0 * box[p + xa0] + b0 * box[p + ya0] + c0 * box[p + za0] + w0;
+				const d1 = a1 * box[p + xa1] + b1 * box[p + ya1] + c1 * box[p + za1] + w1;
+				const d2 = a2 * box[p + xa2] + b2 * box[p + ya2] + c2 * box[p + za2] + w2;
+				const d3 = a3 * box[p + xa3] + b3 * box[p + ya3] + c3 * box[p + za3] + w3;
+				inView = !(d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0);
+			}
+			if (plain) {
+				out[i] = inView ? CHUNK_SHOWN : CHUNK_OUT_OF_VIEW;
+				continue;
+			}
+			const c = chunks[i];
+			if (distance !== null && boxBeyond(eye, c.min, c.max, distance)) out[i] = 0;
+			else if (!inView) out[i] = CHUNK_OUT_OF_VIEW;
+			else out[i] = depth && boxHidden(depth, c.min, c.max) ? 0 : CHUNK_SHOWN;
+		}
+	}
+}
+
+/**
+ * The run `first` to `first + count` onto `runs`, joined to its last across
+ * a gap of WEBGL2_RUN_GAP parts or fewer where the list's last chunk was
+ * taken at `after` and nothing that breaks a join lies past it (`brk`).
+ */
+function joinRun(runs: number[], after: number, brk: number, first: number, count: number): void {
+	const n = runs.length;
+	if (after >= 0 && brk <= after && first - (runs[n - 2] + runs[n - 1]) <= WEBGL2_RUN_GAP)
+		runs[n - 1] = first + count - runs[n - 2];
+	else addRun(runs, first, count);
+}
+
+/** The runs of `chunks` marked CHUNK_SHOWN in `flags`, neighbours joined: visibleRuns' with no gap. */
+function shownRuns(chunks: readonly Chunk[], flags: Uint8Array): number[] {
+	const runs: number[] = [];
+	for (let i = 0; i < chunks.length; i++) {
+		if ((flags[i] & CHUNK_SHOWN) === 0) continue;
+		const chunk = chunks[i];
+		const n = runs.length;
+		const end = n > 0 ? runs[n - 2] + runs[n - 1] : -Infinity;
+		if (n > 0 && chunk.first - end <= 0) runs[n - 1] = chunk.first + chunk.count - runs[n - 2];
+		else runs.push(chunk.first, chunk.count);
+	}
+	return runs;
+}
+
 /** The switches' bits a part no light reaches is drawn without: see darkFor. */
 const DARK_BITS =
 	FEATURE_BIT.pointLights |
@@ -4316,6 +4506,8 @@ export class WebGpuView implements ViewRenderer {
 	/** The last frame's depth, small, for occlusion; and what culling left. */
 	depthImage: DepthImage | null = null;
 	private culled: { drawn: number; of: number } | null = null;
+	/** Each chunk's test in cull, a draw at a time: see testChunks. Kept, grown as needed. */
+	private chunkFlags = new Uint8Array(0);
 
 	/**
 	 * Which of the solid parts' chunks the camera's passes draw: in view, and
@@ -4388,10 +4580,8 @@ export class WebGpuView implements ViewRenderer {
 		// auditorium a moving frame on it was 1,660 draws, a still one on the
 		// lean path 987, and joined about a third of either (6 Dec 2026).
 		const join = featureOn(this.render.features, "runsJoinedTest");
-		const outOfView = (min: readonly number[], max: readonly number[]) =>
-			passes.frustum &&
-			(distance === null || !boxBeyond(camera.eye, min, max, distance)) &&
-			!boxInView(planes, min, max);
+		const frustum = passes.frustum ? planes : null;
+		let flags = this.chunkFlags;
 		let drawn = 0;
 		let of = 0;
 		for (const draw of draws) {
@@ -4402,13 +4592,12 @@ export class WebGpuView implements ViewRenderer {
 			}
 			// Only a shape of many triangles is tested for occlusion; the rest keep their runs whole.
 			const occlude = occlusionTests(draw.indexCount);
+			// Each chunk tested once, its result read by the walks below.
+			const chunks = draw.chunks;
+			if (flags.length < chunks.length) this.chunkFlags = flags = new Uint8Array(chunks.length * 2);
+			testChunks(chunks, flags, camera.eye, distance, frustum, occlude ? depth : null);
 			if (join) {
-				const runs = this.joinRuns(
-					draw,
-					(c) => seen(c.min, c.max, occlude),
-					outOfView,
-					dark ? darkKey : null,
-				);
+				const runs = this.joinRuns(draw, flags, dark ? darkKey : null);
 				this.runs.set(draw, runs);
 				for (let i = 1; i < runs.length; i += 2) drawn += runs[i];
 				continue;
@@ -4424,7 +4613,7 @@ export class WebGpuView implements ViewRenderer {
 			const lit = dark ? this.chunksLit(draw.chunks, darkKey) : null;
 			let runs: number[];
 			if (!box && !lit) {
-				runs = visibleRuns(draw.chunks, (c) => seen(c.min, c.max, occlude));
+				runs = shownRuns(chunks, flags);
 				// Drawn with the rest, by its runs, where other draws are split;
 				// grid-only with gridOnlyTest, and none of it with the rest.
 				if (this.gridOnlyForced) {
@@ -4438,10 +4627,9 @@ export class WebGpuView implements ViewRenderer {
 				kept.grid.length = 0;
 				kept.dark.length = 0;
 				kept.rest.length = 0;
-				const chunks = draw.chunks;
 				for (let i = 0; i < chunks.length; i++) {
+					if ((flags[i] & CHUNK_SHOWN) === 0) continue;
 					const c = chunks[i];
-					if (!seen(c.min, c.max, occlude)) continue;
 					addRun(kept.all, c.first, c.count);
 					const group =
 						lit && lit[i] === 0
@@ -4473,15 +4661,15 @@ export class WebGpuView implements ViewRenderer {
 	/**
 	 * A draw's runs as cull makes them, with its test switch runsJoinedTest:
 	 * each run joined to the one before it in its list across a gap of
-	 * WEBGL2_RUN_GAP parts or fewer whose chunks are all `outOfView` alone;
-	 * for the grid-only, dark and other groups, only where no chunk of
-	 * another group is drawn between. What a joined run draws past its own
-	 * chunks lies outside the view, where the GPU draws nothing of it.
+	 * WEBGL2_RUN_GAP parts or fewer whose chunks are all CHUNK_OUT_OF_VIEW
+	 * alone in `flags` (see testChunks); for the grid-only, dark and other
+	 * groups, only where no chunk of another group is drawn between. What a
+	 * joined run draws past its own chunks lies outside the view, where the
+	 * GPU draws nothing of it.
 	 */
 	private joinRuns(
 		draw: { chunks?: Chunk[] },
-		shown: (chunk: Chunk) => boolean,
-		outOfView: (min: readonly number[], max: readonly number[]) => boolean,
+		flags: Uint8Array,
 		darkKey: number | null,
 	): number[] {
 		const chunks = draw.chunks ?? [];
@@ -4490,56 +4678,56 @@ export class WebGpuView implements ViewRenderer {
 		const lit = darkKey !== null ? this.chunksLit(chunks, darkKey) : null;
 		let kept = this.splitKept.get(draw);
 		if (!kept) this.splitKept.set(draw, (kept = { all: [], grid: [], dark: [], rest: [] }));
-		const lists = kept;
-		lists.all.length = 0;
-		lists.grid.length = 0;
-		lists.dark.length = 0;
-		lists.rest.length = 0;
+		const { all, grid, dark, rest } = kept;
+		all.length = 0;
+		grid.length = 0;
+		dark.length = 0;
+		rest.length = 0;
 		const split = !!box || !!lit;
 		// The last chunk each list took; the last chunk left out that is not
 		// merely out of view (hard), and the last drawn or hard (any).
-		const last = { all: -1, grid: -1, dark: -1, rest: -1 };
+		let lastAll = -1;
+		let lastGrid = -1;
+		let lastDark = -1;
+		let lastRest = -1;
 		let hard = -1;
 		let any = -1;
-		const add = (runs: number[], after: number, brk: number, c: Chunk) => {
-			const n = runs.length;
-			if (after >= 0 && brk <= after && c.first - (runs[n - 2] + runs[n - 1]) <= WEBGL2_RUN_GAP)
-				runs[n - 1] = c.first + c.count - runs[n - 2];
-			else addRun(runs, c.first, c.count);
-		};
 		for (let i = 0; i < chunks.length; i++) {
-			const c = chunks[i];
-			if (!shown(c)) {
-				if (!outOfView(c.min, c.max)) {
+			const f = flags[i];
+			if ((f & CHUNK_SHOWN) === 0) {
+				if ((f & CHUNK_OUT_OF_VIEW) === 0) {
 					hard = i;
 					any = i;
 				}
 				continue;
 			}
-			add(lists.all, last.all, hard, c);
-			last.all = i;
+			const c = chunks[i];
+			joinRun(all, lastAll, hard, c.first, c.count);
+			lastAll = i;
 			if (split) {
-				const group: "grid" | "dark" | "rest" =
-					lit && lit[i] === 0
-						? "dark"
-						: every || (box && boxHolds(box, c.min, c.max))
-							? "grid"
-							: "rest";
-				add(lists[group], last[group], any, c);
-				last[group] = i;
+				if (lit && lit[i] === 0) {
+					joinRun(dark, lastDark, any, c.first, c.count);
+					lastDark = i;
+				} else if (every || (box && boxHolds(box, c.min, c.max))) {
+					joinRun(grid, lastGrid, any, c.first, c.count);
+					lastGrid = i;
+				} else {
+					joinRun(rest, lastRest, any, c.first, c.count);
+					lastRest = i;
+				}
 			}
 			any = i;
 		}
 		if (split) {
-			this.runsGrid.set(draw, lists.grid);
-			this.runsDark.set(draw, lists.dark);
-			this.runsRest.set(draw, lists.rest);
+			this.runsGrid.set(draw, grid);
+			this.runsDark.set(draw, dark);
+			this.runsRest.set(draw, rest);
 		} else if (this.gridOnlyForced) {
 			// gridOnlyTest: grid-only, and none of it with the rest.
-			this.runsGrid.set(draw, lists.all);
+			this.runsGrid.set(draw, all);
 			this.runsRest.set(draw, NO_RUNS);
-		} else this.runsRest.set(draw, lists.all);
-		return lists.all;
+		} else this.runsRest.set(draw, all);
+		return all;
 	}
 
 	/** How many of a draw's instances this frame draws. */
@@ -4806,18 +4994,38 @@ export class WebGpuView implements ViewRenderer {
 	private sceneLights: readonly number[] | undefined;
 
 	/**
+	 * kindLights' lists for the place's lights `from`, by the switches they
+	 * were made for: the same list each time a switch comes back, so its grid
+	 * is made once (lightGridFor keeps one a list), not again on the page at
+	 * every turn of a light kind's switch (a large place's took about 12 to
+	 * 47 ms of a desktop CPU each time, Dec 2026).
+	 */
+	private kindKept: {
+		from: readonly number[] | undefined;
+		lists: Map<string, readonly number[] | undefined>;
+	} | null = null;
+
+	/**
 	 * The place's lights of the kinds the switches have on; with the test
 	 * switch spreadOffTest, SurfaceLights' side spread as 0 (lightsWithoutSpread).
 	 */
 	private kindLights(
 		features: RenderFeatures = this.render.features,
 	): readonly number[] | undefined {
-		const lights = lightsOfKinds(this.sceneLights, {
-			point: featureOn(features, "pointLights"),
-			spot: featureOn(features, "spotLights"),
-			surface: featureOn(features, "surfaceLights"),
-		});
-		return featureOn(features, "spreadOffTest") ? lightsWithoutSpread(lights) : lights;
+		const point = featureOn(features, "pointLights");
+		const spot = featureOn(features, "spotLights");
+		const surface = featureOn(features, "surfaceLights");
+		const spread = featureOn(features, "spreadOffTest");
+		const key = `${point} ${spot} ${surface} ${spread}`;
+		let kept = this.kindKept;
+		if (!kept || kept.from !== this.sceneLights)
+			this.kindKept = kept = { from: this.sceneLights, lists: new Map() };
+		const lists = kept.lists;
+		if (lists.has(key)) return lists.get(key);
+		const lights = lightsOfKinds(this.sceneLights, { point, spot, surface });
+		const made = spread ? lightsWithoutSpread(lights) : lights;
+		lists.set(key, made);
+		return made;
 	}
 
 	/**

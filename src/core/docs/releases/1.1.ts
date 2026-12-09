@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.313",
+		date: "2026-12-09",
+		headline: "Edit a graph's Luau in the code editor and apply it to the graph.",
+		added: [
+			"A graph's generated Luau can be typed into in the code editor as a draft: a bar says whose Luau it is, with Apply to graph and Discard. Nothing is written until Apply, and Dynamic compiles of that graph wait while the draft is open.",
+			"Apply to graph keeps every node the edit leaves alone, with its place, colour and comment box, and brings in only the statements that changed, or the block around them where it must. What cannot be nodes becomes Code nodes. A preview first lists the nodes added, removed and changed, the lines, and anything lost; Apply is one undo step.",
+			"Syncback reads variables' groups and descriptions back from the comment lines above them.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.312",
 		date: "2026-12-09",
 		headline: "The light grid lights faces turned towards a SurfaceLight close to it.",

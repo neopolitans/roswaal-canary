@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.140.1",
+	version: "0.140.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.140.2",
+			roswaal: "1.1.0-canary.310",
+			date: "2026-12-09",
+			text: "resize(w, h, keep) keeps only the larger size aside: going down keeps the full size's targets for the way back, coming up destroys the smaller ones (motion-res-cost 07282d8f). Before, both sizes were kept for good after the first drop, about 63 MiB more held at full size (111 with TAA). Dawn found the moving frames' passes identical with the setting on and nothing lowered; motionresolution.test.ts holds that and the lowered frame's one extra stretch pass.",
+		},
 		{
 			version: "0.140.1",
 			roswaal: "1.1.0-canary.309",

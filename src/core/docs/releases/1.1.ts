@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.310",
+		date: "2026-12-09",
+		headline: "Lower resolution while moving holds less memory; DataModel redraws less.",
+		fixed: [
+			"Lower resolution while moving no longer keeps the smaller size's working images after the first fast move: about 63 MB less held at an iPad Pro's Native while drawing at full size. WebGPU.",
+			"DataModel no longer reads the whole place again, or every script for its services, each time a file in the project changes, as it did at every compile.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.309",
 		date: "2026-12-09",
 		headline: "32-bit glow targets on by default; the depth path measured again after each update.",

@@ -296,6 +296,16 @@ export class ApiSession {
 	private place: LoadedPlace | null = null;
 
 	/**
+	 * What `GET /place/services` found, kept between asks: the DataModel
+	 * browser asks again whenever a file in the project changes, as it does at
+	 * every compile. Each Luau file's services by its text, and the place's
+	 * scripts' by the place's stamp, so an unchanged file is not parsed again
+	 * and an unchanged place's scripts are not decoded again.
+	 */
+	private servicesByFile = new Map<string, { text: string; names: readonly string[] }>();
+	private servicesInPlace: { root: string; stamp: string; names: readonly string[] } | null = null;
+
+	/**
 	 * The stamp of each place file as a property change last wrote it. A
 	 * change to a file that still holds what was written needs no new backup;
 	 * one that has changed since -- Studio saved it, or it was never written
@@ -863,7 +873,7 @@ export class ApiSession {
 				return { file, scripts: [...found].map(pathOf) };
 			},
 
-			"GET /place": async () => {
+			"GET /place": async (req) => {
 				const project = this.project();
 				const file = await findPlaceFile(project.root, project.config);
 				if (!file) return { file: null };
@@ -876,7 +886,15 @@ export class ApiSession {
 						code: "place-unreadable",
 					});
 				}
-				return this.placeAnswer(project, file, loaded);
+				const answer = await this.placeAnswer(project, file, loaded);
+				// The asker has this version's outline already (`known`): the rest
+				// without it, rather than every instance again for a change elsewhere
+				// in the project, which a compile makes every time.
+				if (text(req.query?.known) === loaded.stamp) {
+					const { outline: _kept, ...rest } = answer;
+					return { ...rest, unchanged: true };
+				}
+				return answer;
 			},
 
 			/**
@@ -1524,19 +1542,42 @@ export class ApiSession {
 			"GET /place/services": async () => {
 				const project = this.project();
 				const used = new Set<string>();
-				const take = (source: string) => {
-					for (const name of servicesUsed(source)) used.add(name);
-				};
 				const luau = await walkFiles(project.root, { accept: (n) => /\.(luau|lua)$/.test(n) });
-				for (const file of luau) take(await fs.readFile(file.abs, "utf8").catch(() => ""));
+				const seen = new Map<string, { text: string; names: readonly string[] }>();
+				for (const file of luau) {
+					const text = await fs.readFile(file.abs, "utf8").catch(() => "");
+					const kept = this.servicesByFile.get(file.abs);
+					const names = kept && kept.text === text ? kept.names : [...servicesUsed(text)];
+					seen.set(file.abs, { text, names });
+					for (const name of names) used.add(name);
+				}
+				// Files gone since are let go.
+				this.servicesByFile = seen;
 				const place = await findPlaceFile(project.root, project.config);
 				if (place) {
 					const loaded = await this.loadPlace(project, place).catch(() => null);
-					const text = new TextDecoder();
-					for (const inst of loaded?.doc.instances ?? []) {
-						const source = inst.props.get("Source")?.value;
-						if (source instanceof Uint8Array) take(text.decode(source));
-						else if (typeof source === "string") take(source);
+					if (loaded) {
+						const kept = this.servicesInPlace;
+						let names: readonly string[];
+						if (kept && kept.root === project.root && kept.stamp === loaded.stamp)
+							names = kept.names;
+						else {
+							const inPlace = new Set<string>();
+							const text = new TextDecoder();
+							for (const inst of loaded.doc.instances) {
+								const source = inst.props.get("Source")?.value;
+								const code =
+									source instanceof Uint8Array
+										? text.decode(source)
+										: typeof source === "string"
+											? source
+											: null;
+								if (code !== null) for (const name of servicesUsed(code)) inPlace.add(name);
+							}
+							names = [...inPlace];
+							this.servicesInPlace = { root: project.root, stamp: loaded.stamp, names };
+						}
+						for (const name of names) used.add(name);
 					}
 				}
 				return { used: [...used].sort() };

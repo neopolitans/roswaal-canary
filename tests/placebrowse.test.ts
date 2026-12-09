@@ -272,6 +272,58 @@ describe("the place routes", () => {
 		expect(again.outline.nodes.map(([, n]) => n)).toEqual(["Workspace"]);
 	});
 
+	it("leave the outline out for an asker that holds this version, and send it once the file changes", async () => {
+		const session = await openImported();
+		const tree = (await session.handle("GET", "/place")) as Tree;
+		const same = (await session.handle("GET", "/place", {
+			query: { known: tree.stamp },
+		})) as Partial<Tree> & { unchanged?: boolean };
+		expect(same.unchanged).toBe(true);
+		expect(same.outline).toBeUndefined();
+		expect(same.stamp).toBe(tree.stamp);
+		expect(same.scripts).toEqual(tree.scripts);
+		// Another version than the one held: the whole place again.
+		const other = (await session.handle("GET", "/place", {
+			query: { known: "not this one" },
+		})) as Tree & { unchanged?: boolean };
+		expect(other.unchanged).toBeUndefined();
+		expect(other.outline.nodes.length).toBe(tree.outline.nodes.length);
+		await writeFile(path.join(root, "Game.rbxl"), buildPlace([service("Workspace")], "none"));
+		const changed = (await session.handle("GET", "/place", {
+			query: { known: tree.stamp },
+		})) as Tree & { unchanged?: boolean };
+		expect(changed.unchanged).toBeUndefined();
+		expect(changed.outline.nodes.map(([, n]) => n)).toEqual(["Workspace"]);
+	});
+
+	it("find the services the Luau reaches again when a file or the place changes, not otherwise", async () => {
+		const session = await openImported();
+		const services = async () =>
+			((await session.handle("GET", "/place/services")) as { used: string[] }).used;
+		const file = path.join(root, "src", "Uses.server.luau");
+		await writeFile(file, 'local L = game:GetService("Lighting")\n');
+		expect(await services()).toContain("Lighting");
+		// Asked again with nothing changed: the same answer.
+		expect(await services()).toContain("Lighting");
+		await writeFile(file, 'local T = game:GetService("TweenService")\n');
+		const now = await services();
+		expect(now).toContain("TweenService");
+		expect(now).not.toContain("Lighting");
+		// A script in the place reaching a service, once the place is that version.
+		await writeFile(
+			path.join(root, "Game.rbxl"),
+			buildPlace(
+				[
+					service("ServerScriptService", [
+						script("Script", "Main", 'local H = game:GetService("HttpService")'),
+					]),
+				],
+				"none",
+			),
+		);
+		expect(await services()).toContain("HttpService");
+	});
+
 	it("say when there is no place", async () => {
 		root = await mkdtemp(path.join(os.tmpdir(), "roswaal-browse-"));
 		await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));

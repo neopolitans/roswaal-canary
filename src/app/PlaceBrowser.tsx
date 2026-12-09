@@ -387,12 +387,29 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	);
 
 	const load = useCallback(async () => {
-		setLoading(true);
+		// Asked again for a change elsewhere in the project, as every compile
+		// makes: the version on screen is sent, and kept where it still is.
+		const held = placeRef.current;
+		if (!held) setLoading(true);
 		try {
-			const answer = await api.place();
+			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
 			if (answer.file === null) {
 				setPlace(null);
 				setProblem("The project has no place file.");
+			} else if ("unchanged" in answer) {
+				// Only asked so with a version held: see above.
+				if (!held) return;
+				const { unchanged: _same, ...rest } = answer;
+				const now = { ...rest, outline: held.outline };
+				// Only what may have moved beside the outline: which file writes each
+				// script, Studio's lock, the edits waiting. The same, nothing is drawn again.
+				if (
+					held.studio !== now.studio ||
+					held.unsaved !== now.unsaved ||
+					held.diskChanged !== now.diskChanged ||
+					JSON.stringify(held.scripts) !== JSON.stringify(now.scripts)
+				)
+					show(now);
 			} else show(answer);
 		} catch (err) {
 			// An unreadable place answers with an error, whose message names the file.
@@ -407,12 +424,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		void load();
 	}, [load, file, refreshKey, written]);
 
+	// Not again for the place's own edits (`written`): they change instances,
+	// never which services the Luau reaches.
 	useEffect(() => {
 		api.placeServices().then(
-			(answer) => setUsed(new Set(answer.used)),
+			(answer) =>
+				setUsed((was) =>
+					was.size === answer.used.length && answer.used.every((name) => was.has(name))
+						? was
+						: new Set(answer.used),
+				),
 			() => setUsed(new Set()),
 		);
-	}, [file, refreshKey, written]);
+	}, [file, refreshKey]);
 
 	const nodes = place?.outline.nodes;
 	const classes = place?.outline.classes;

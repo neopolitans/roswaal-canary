@@ -142,6 +142,14 @@ export type PlaceTree =
 			diskChanged?: boolean;
 	  };
 
+/**
+ * `api.place(known)` where the place is still the version `known` names: all
+ * but the outline, which the asker already holds.
+ */
+export type PlaceSame = Omit<Extract<PlaceTree, { stamp: string }>, "outline"> & {
+	unchanged: true;
+};
+
 /** A node pack on disk. The daemon's copy is in `src/server/project.ts`. */
 /** What is at a path: whether it is a project, and if so what kind. */
 /** What a new project is for, and whether it starts with a place. */
@@ -539,6 +547,15 @@ export const api = {
 	/** The place as a tree of names and classes, for the DataModel browser. */
 	place: () =>
 		request<PlaceTree>("/api/place").then((tree) => {
+			notePlaceSave(tree.file === null ? {} : tree);
+			return tree;
+		}),
+	/**
+	 * The place again, for one that holds version `known` already: without its
+	 * outline (PlaceSame) where it is that version still.
+	 */
+	placeIfChanged: (known: string) =>
+		request<PlaceTree | PlaceSame>(`/api/place?known=${encodeURIComponent(known)}`).then((tree) => {
 			notePlaceSave(tree.file === null ? {} : tree);
 			return tree;
 		}),

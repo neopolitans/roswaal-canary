@@ -46,6 +46,12 @@ export class DynamicCompiler {
 	private listeners = new Set<WatchListener>();
 	private compiling = false;
 
+	/**
+	 * Whether a graph's compile should wait: its Luau is open as a draft in
+	 * the code editor. Set by the host from the session, which knows.
+	 */
+	hold: (rel: string) => boolean = () => false;
+
 	subscribe(listener: WatchListener): () => void {
 		this.listeners.add(listener);
 		return () => this.listeners.delete(listener);
@@ -107,6 +113,8 @@ export class DynamicCompiler {
 	}
 
 	private async run(project: OpenProject, rel: string): Promise<void> {
+		// A draft open on its Luau: the compile it missed comes when the draft closes.
+		if (this.hold(rel)) return;
 		try {
 			// Never force. A generated file edited by hand is still refused in hot
 			// mode; the editor surfaces it and the developer decides.

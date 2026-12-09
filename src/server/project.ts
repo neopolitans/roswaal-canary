@@ -17,6 +17,7 @@ export {
 	type CompileStep,
 	checkMapPaths,
 	compileAll,
+	compileGraph,
 	compileMap,
 	compileScript,
 	describeOutcome,

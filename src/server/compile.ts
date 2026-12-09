@@ -19,7 +19,7 @@ import {
 	type NodeMap,
 } from "../core/nodemap.js";
 import { formatLike, parseProject, sameProject } from "../core/rojoImport.js";
-import { indentUnit, writesConditionalBindings } from "../core/schema.js";
+import { indentUnit, type NodeScript, writesConditionalBindings } from "../core/schema.js";
 import type { OpenProject } from "./config.js";
 import { collectMaps, collectScripts, readMap, readScript } from "./documents.js";
 import { errorMessage } from "./errors.js";
@@ -62,6 +62,12 @@ export interface CompileOutcome {
 	 * already there: nothing was formatted or written. See `skipUnchanged`.
 	 */
 	unchanged?: true;
+	/**
+	 * Set when a Dynamic compile waited because the graph's Luau is open as a
+	 * draft in the code editor: nothing was compiled or written. See
+	 * `POST /script/draft`.
+	 */
+	paused?: true;
 	diagnostics: CompileResult["diagnostics"];
 	sourceMap: CompileResult["sourceMap"];
 	code: string;
@@ -206,6 +212,26 @@ function rememberWrite(
 	writes.set(relPath, entry);
 }
 
+/**
+ * A graph compiled in memory as its project compiles it -- indent, comment
+ * headers, casts, conditional bindings, `.luaurc` aliases -- whether or not
+ * it is the graph on disk. Syncback compiles graphs that are only proposals.
+ */
+export function compileGraph(
+	project: OpenProject,
+	relPath: string,
+	script: NodeScript,
+	luaurc: LuaurcSource[],
+): CompileResult {
+	return compile(script, project.registry, {
+		indent: indentUnit(project.config),
+		comments: project.config.comments,
+		castsByHierarchy: project.config.castsByHierarchy === true,
+		conditionalBindings: writesConditionalBindings(project.config),
+		specifiers: specifierContext(luaurc, relPath),
+	});
+}
+
 export async function compileScript(
 	project: OpenProject,
 	relPath: string,
@@ -232,13 +258,7 @@ export async function compileScript(
 ): Promise<CompileOutcome> {
 	const script = await readScript(project, relPath);
 	const sources = opts.luaurc ?? (await readLuaurcFiles(project));
-	const result = compile(script, project.registry, {
-		indent: indentUnit(project.config),
-		comments: project.config.comments,
-		castsByHierarchy: project.config.castsByHierarchy === true,
-		conditionalBindings: writesConditionalBindings(project.config),
-		specifiers: specifierContext(sources, relPath),
-	});
+	const result = compileGraph(project, relPath, script, sources);
 
 	if (opts.write && opts.skipUnchanged && result.ok) {
 		const outputPath = outputPathFor(project, relPath, result.fileName);

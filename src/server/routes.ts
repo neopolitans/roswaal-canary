@@ -98,6 +98,7 @@ import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../cor
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
+import { syncbackDraft } from "../core/syncback.js";
 import {
 	type ExtensionCapabilities,
 	extensionAbilities,
@@ -120,6 +121,7 @@ import {
 	collectMaps,
 	collectProject,
 	compileAll,
+	compileGraph,
 	compileMap,
 	compileScript,
 	copyPackBetween,
@@ -320,6 +322,27 @@ export class ApiSession {
 	 */
 	private unsaved = new Map<string, UnsavedPlace>();
 
+	/**
+	 * Graphs whose generated Luau is open as a draft in the code editor, by
+	 * the graph's path, and whether a Dynamic compile was held back meanwhile.
+	 * A draft is never written to disk; Dynamic mode leaves its graph's file
+	 * alone until the draft is applied or discarded, so the text the draft
+	 * started from stays the file's.
+	 */
+	private drafts = new Map<string, { missed: boolean }>();
+
+	/**
+	 * Whether a Dynamic compile of this graph should wait for its draft,
+	 * noting that one did. For the host's file watcher, which compiles
+	 * without asking a route.
+	 */
+	holdForDraft(relPath: string): boolean {
+		const draft = this.drafts.get(toPosix(relPath));
+		if (!draft) return false;
+		draft.missed = true;
+		return true;
+	}
+
 	readonly routes: Readonly<Record<string, RouteHandler>>;
 
 	constructor(private readonly hooks: SessionHooks = {}) {
@@ -357,6 +380,7 @@ export class ApiSession {
 	/** Opens a project and tells the host, which is the only way `current` moves. */
 	private async open(root: string, switched: boolean): Promise<OpenProject> {
 		this.current = await openProject(root);
+		this.drafts.clear();
 		// A project opened with a map of its own -- one imported from Rojo, one
 		// made elsewhere -- gets the graph folders its synced folders want, as a
 		// new project starts with. A folder that cannot be written opens anyway.
@@ -1948,6 +1972,61 @@ export class ApiSession {
 			},
 
 			/**
+			 * A graph's generated Luau opened as a draft in the code editor
+			 * (`open: true`), or let go of (`open: false`). While it is open,
+			 * Dynamic compiles of the graph wait, so the file the draft began
+			 * from is not written under it. Letting go compiles the graph once,
+			 * in Dynamic mode, if a compile waited.
+			 */
+			"POST /script/draft": async (req) => {
+				const project = this.project();
+				const body = fields<{ path: string; open: boolean }>(req);
+				const relPath = toPosix(need(body.path, "path"));
+				if (body.open === true) {
+					if (!this.drafts.has(relPath)) this.drafts.set(relPath, { missed: false });
+					return { open: true };
+				}
+				const draft = this.drafts.get(relPath);
+				this.drafts.delete(relPath);
+				if (!draft?.missed || project.config.compileMode !== "hot") return { open: false };
+				const outcome = await compileScript(project, relPath, { write: true, skipUnchanged: true });
+				return { open: false, compiled: outcome };
+			},
+
+			/**
+			 * What applying a draft would do: the graph with the draft's changes
+			 * patched in, keeping every node the draft leaves alone, and a
+			 * preview of the change. Answers, writes nothing; the editor applies
+			 * it as one edit. `script` is the graph as the editor has it, which
+			 * may be newer than the file; the file's when absent.
+			 */
+			"POST /script/draft/preview": async (req) => {
+				const project = this.project();
+				const body = fields<{ path: string; draft: string; script?: NodeScript }>(req);
+				const relPath = toPosix(need(body.path, "path"));
+				const draft = typeof body.draft === "string" ? body.draft : "";
+				if (draft.length > LARGEST_IMPORT)
+					throw new HttpError(
+						422,
+						`The draft is larger than ${LARGEST_IMPORT / 1024 / 1024} MiB, more than Roswaal imports as a graph.`,
+					);
+				const graph = body.script ?? (await readScript(project, relPath));
+				const luaurc = await readLuaurcFiles(project);
+				const compiled = compileGraph(project, relPath, graph, luaurc);
+				const result = syncbackDraft({
+					graph,
+					compiled,
+					draft,
+					registry: project.registry,
+					compile: (script) => compileGraph(project, relPath, script, luaurc),
+					idPrefix: newId().slice(0, 8),
+				});
+				if (!result.ok)
+					throw new HttpError(422, `The draft could not be read as Luau. ${result.error}`);
+				return { script: result.script, preview: result.preview };
+			},
+
+			/**
 			 * Moves a graph, or a folder with every graph in it. Their meta files
 			 * follow their Luau, Dynamic mode compiles them where they are now,
 			 * and a script left with no children may flatten: see `reshape.ts`.
@@ -2292,7 +2371,31 @@ export class ApiSession {
 					write,
 					force,
 					skipUnchanged,
-				} = fields<{ path: string; write: boolean; force: boolean; skipUnchanged: boolean }>(req);
+					dynamic,
+				} = fields<{
+					path: string;
+					write: boolean;
+					force: boolean;
+					skipUnchanged: boolean;
+					dynamic: boolean;
+				}>(req);
+				// Dynamic mode's compile after a save waits while the graph's Luau
+				// is open as a draft: see `POST /script/draft`.
+				if (relPath && dynamic === true && write && !force && this.holdForDraft(relPath)) {
+					return {
+						results: [
+							{
+								scriptPath: relPath,
+								outputPath: "",
+								written: false,
+								paused: true,
+								diagnostics: [],
+								sourceMap: [],
+								code: "",
+							},
+						],
+					};
+				}
 				// Only the whole-project walk narrates itself. One file has nothing
 				// to report a position in, and the POST answering is the news.
 				const results = relPath

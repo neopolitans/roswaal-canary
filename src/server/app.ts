@@ -291,6 +291,7 @@ export function createDaemon(
 		compileStep: broadcastCompile,
 		demos: installedDemos,
 	});
+	dynamic.hold = (rel) => session.holdForDraft(rel);
 
 	// The default port's until `start` says otherwise.
 	let trusted = trustedOrigins(DEFAULT_PORT);

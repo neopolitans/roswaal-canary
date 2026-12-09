@@ -5260,7 +5260,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * screen captures of it (7 Dec 2026) are as bright as a board facing the
 	 * light 4 studs under the face, and fall off as 3.75 over the distance
 	 * below that; the cosine alone left it unlit. The per-pixel lights and the
-	 * light grid both, alike.
+	 * light grid both, alike. The grid's cells hold the light as the face
+	 * turned to it that reads them gets it, half the finest cell further out
+	 * (GRID_FILL's lift): read from the cell, the plate 4 studs under the face
+	 * had three quarters of its light at 4-stud cells, half at 8, and at 16,
+	 * whose cells' middles lay in the light's plane, none (9 Dec 2026).
 	 */
 	it("lights a board at right angles to a wide SurfaceLight as Studio's captures, per pixel and by the grid", async () => {
 		const { LIGHT_STRIDE, LIGHT_SURFACE, SURFACE_SPREAD } = await import(
@@ -5287,7 +5291,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const { place, lighting } = await blockPlace(blocks, light);
 		const camera: Camera = { eye: [-24, 26, 0], at: [0, 14, 0], near: 0.5, far: 5000 };
 		// LightingStyle Realistic, as the captures' place: Soft lights every face alike.
-		const { view, draw, shot, features } = await placeView(
+		const { view, shot, settle, features } = await placeView(
 			place,
 			{ ...lighting, soft: false },
 			camera,
@@ -5316,25 +5320,46 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				number
 			>;
 		};
+		const lightsOn = (on: boolean) =>
+			view.setRender({ ...DEFAULT_RENDER, features: { ...features, surfaceLights: on } });
 		view.setLightGrid(null);
-		await draw(camera, 30);
+		lightsOn(false);
+		await settle(camera);
+		const unlit = await read();
+		lightsOn(true);
+		await settle(camera);
 		const pixel = await read();
-		view.setLightGrid(4);
-		for (let i = 0; i < 200 && (i < 30 || view.lightGridFilling()); i++) await draw(camera);
-		await draw(camera, 30);
-		const grid = await read();
+		// 4-stud cells last: the spread's switch below is judged by them.
+		const cells = {} as Record<4 | 8 | 16, typeof pixel>;
+		for (const size of [16, 8, 4] as const) {
+			view.setLightGrid(size);
+			await settle(camera);
+			cells[size] = await read();
+		}
+		const grid = cells[4];
 		expect(view.gpuErrors()).toEqual([]);
-		for (const v of [pixel, grid]) {
-			// 4 under the face: the spread is 0.94 of the light, as bright as facing it.
-			expect(Math.abs(v.board4 - v.up)).toBeLessThan(6);
+		for (const v of [pixel, cells[4], cells[8]]) {
 			// Further down, less, but lit: 0.31 at 12, 0.19 at 20.
 			expect(v.board12).toBeLessThan(v.board4 - 10);
 			expect(v.board20).toBeLessThan(v.board12);
 			expect(v.board20).toBeGreaterThan(v.dark + 3);
 		}
+		// 4 under the face: the spread is 0.94 of the light, as bright as facing it.
+		for (const v of [pixel, cells[8]]) expect(Math.abs(v.board4 - v.up)).toBeLessThan(6);
 		// The grid's light at a pixel as the per-pixel lights', near enough.
-		for (const k of ["up", "board4", "board12"] as const)
-			expect(Math.abs(grid[k] - pixel[k])).toBeLessThan(8);
+		for (const size of [4, 8] as const)
+			for (const k of ["board4", "board12", "board20"] as const)
+				expect(Math.abs(cells[size][k] - pixel[k])).toBeLessThan(8);
+		expect(Math.abs(cells[8].up - pixel.up)).toBeLessThan(8);
+		// At 4-stud cells the plate, a stud inside the face's edge, is read
+		// with the cell past the edge, where the cone falls over the 4 studs
+		// under the face: about a sixth of its light short (a quarter, read
+		// from the cell itself).
+		expect(Math.abs(grid.up - pixel.up)).toBeLessThan(16);
+		// At 16-stud cells the plate is read 8 studs up, from the cell round
+		// the light's plane, twice as wide as its face: lit, if far less.
+		expect(cells[16].up).toBeGreaterThan(unlit.up + 10);
+		expect(cells[16].up).toBeLessThan(pixel.up);
 		// The test switch spreadOffTest: the spread written as 0 into the
 		// lights (lightsWithoutSpread), SurfaceLights as before canary.282. The
 		// board at right angles to the face goes unlit by it, by the grid and per
@@ -5342,11 +5367,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const spreadOff = (on: boolean) =>
 			view.setRender({ ...DEFAULT_RENDER, features: { ...features, spreadOffTest: on } });
 		spreadOff(true);
-		for (let i = 0; i < 200 && (i < 30 || view.lightGridFilling()); i++) await draw(camera);
-		await draw(camera, 30);
+		await settle(camera);
 		const gridOff = await read();
 		view.setLightGrid(null);
-		await draw(camera, 30);
+		await settle(camera);
 		const pixelOff = await read();
 		for (const [was, now] of [
 			[pixel, pixelOff],
@@ -5357,7 +5381,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(now.board12).toBeLessThan(was.board12);
 		}
 		spreadOff(false);
-		await draw(camera, 30);
+		await settle(camera);
 		expect(await read()).toEqual(pixel);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();

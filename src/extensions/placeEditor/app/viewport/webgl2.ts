@@ -1191,7 +1191,8 @@ vec3 gridLamps(vec3 surface, vec3 n, vec3 v, float gloss, out vec3 shine) {
 // GRID_FILL: drawn n by n over the layer, x across and z up, each fragment
 // the cell of the region that falls on its texel (the rest discarded).
 // gSize: the cell in studs, the cascade, Soft, and the layer's cell up;
-// gLo and gCount: the region's lowest cell and its cells along x, y and z;
+// gLo and gCount: the region's lowest cell and its cells along x, y and z,
+// gLo.w the finest cascade's cell (see GRID_FILL's lift);
 // gOcc: the occupancy window's lowest cell, and w whether to read it (the
 // finest cascade alone): see occupancy.ts.
 const FS_GRID = `#version 300 es
@@ -1242,6 +1243,7 @@ void main() {
 	bool kept = ((gKeep[sz >> 2][sz & 3] >> uint(sx)) & 1u) != 0u;
 	int samplesDone = (airK <= 0.0 || !kept) ? 0 : m * m * m;
 	vec3 light = vec3(0.0);
+	vec3 lightBehind = vec3(0.0);
 	vec3 weighted = vec3(0.0);
 	float weight = 0.0;
 	for (int s = 0; s < samplesDone; s++) {
@@ -1258,11 +1260,18 @@ void main() {
 			int kind = col.w > 1.5 ? ${FEATURE_BIT.surfaceLights} : col.w > 0.5 ? ${FEATURE_BIT.spotLights} : ${FEATURE_BIT.pointLights};
 			if (!has(kind)) continue;
 			vec3 at = a.xyz;
+			// A SurfaceLight's light as the face turned to it that reads this
+			// cell gets it, \`lift\` further out along its axis; behind its plane
+			// within that, its light without direction: as WebGpuView's GRID_FILL.
+			float lift = 0.0;
+			bool behind = false;
 			if (col.w > 1.5) {
 				// Behind its face, or as far from its plane as its Range: none of
 				// its light, as WebGpuView's GRID_FILL.
 				float h = dot(p - a.xyz, d.xyz);
-				if (h < 0.0 || h - max(r - a.w, 0.0) >= a.w) continue;
+				lift = soft ? 0.0 : gLo.w * 0.5;
+				if (h + lift < 0.0 || h - max(r - a.w, 0.0) >= a.w) continue;
+				behind = h < 0.0;
 				vec3 u = texelFetch(lightData, ivec2(3, i), 0).xyz;
 				vec3 v = texelFetch(lightData, ivec2(4, i), 0).xyz;
 				vec3 off = p - a.xyz;
@@ -1277,11 +1286,16 @@ void main() {
 			float k2 = soft ? softFall(reach / a.w) : 1.0 - smoothstep(0.7, 1.0, reach / a.w);
 			if (soft && col.w > 0.5 && col.w < 1.5) {
 				k2 *= softSpot(d.w);
-			} else if (col.w > 0.5 && dist > ${LIGHT_AT}) {
-				vec3 l = to / dist;
-				float c = dot(-l, d.xyz);
-				if (c <= 0.0) continue;
-				k2 *= 1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3));
+			} else if (col.w > 0.5) {
+				// From \`lift\` out along the axis: a SpotLight's is 0, from p.
+				vec3 aim = to - d.xyz * lift;
+				float along = length(aim);
+				if (along > ${LIGHT_AT}) {
+					vec3 l = aim / along;
+					float c = dot(-l, d.xyz);
+					if (c <= 0.0) continue;
+					k2 *= 1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3));
+				}
 			}
 			// A light smaller than the sample's cube: spread over it, its total kept.
 			k2 *= min(1.0, 0.52 * pow(a.w / r, 3.0));
@@ -1307,13 +1321,17 @@ void main() {
 			}
 			vec3 lit = col.rgb * k2;
 			float lum = dot(lit, vec3(0.2126, 0.7152, 0.0722));
+			if (behind) {
+				lightBehind += lit;
+				continue;
+			}
 			light += lit;
-			weighted += at * lum;
+			weighted += (at - d.xyz * lift) * lum;
 			weight += lum;
 		}
 	}
 	float samples = float(m * m * m);
-	light = light / samples * airK;
+	light = light / samples * airK + lightBehind / samples;
 	float w = weight / samples * airK;
 	vec3 middle = corner + vec3(size * 0.5);
 	vec3 source = vec3(0.0);
@@ -4179,7 +4197,8 @@ export class WebGl2View implements ViewRenderer {
 		for (const { k, region } of jobs) {
 			const size = cell * 2 ** k;
 			const keep = lightKeepLayers(boxes, region.min, region.count, size, n);
-			gl.uniform4f(u.lo, region.min[0], region.min[1], region.min[2], 0);
+			// w: the finest cascade's cell, as GRID_FILL's lift reads it.
+			gl.uniform4f(u.lo, region.min[0], region.min[1], region.min[2], cell);
 			gl.uniform4f(u.count, region.count[0], region.count[1], region.count[2], 0);
 			// Blocking and what each cell keeps: the finest cascade alone.
 			const blocking = k === 0 && occAt && this.occ ? 1 : 0;

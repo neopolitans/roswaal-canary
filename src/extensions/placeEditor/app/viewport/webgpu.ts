@@ -1553,9 +1553,10 @@ export const GRID_FILL = /* wgsl */ `${SOFT_FALL}
 @group(0) @binding(2) var<storage, read> lightIndex: array<u32>;
 // origin: the region's lowest corner and the cell in studs; info: the cascade,
 // the switches, Soft, and the stamp each cell keeps in gridB's w (see
-// GRID_STAMP_DONE); region: its cells along x, y and z. Stored wrapped
-// round, each cell where its place in the world falls: x along u, z along v,
-// and y along w within the cascade's third.
+// GRID_STAMP_DONE); region: its cells along x, y and z, and w the finest
+// cascade's cell, half of which a pixel reads out from its face (gridLamps).
+// Stored wrapped round, each cell where its place in the world falls: x
+// along u, z along v, and y along w within the cascade's third.
 // occ: the occupancy window's lowest cell (x, y, z), and w whether to read it
 // (the finest cascade alone): see occupancy.ts.
 struct GridP { origin: vec4f, info: vec4f, region: vec4f, occ: vec4f };
@@ -1611,6 +1612,7 @@ fn lightCell(p: vec3f) -> u32 {
 	var weighted = vec3f(0.0);
 	var weight = 0.0;
 	var turned = 0.0;
+	var lightBehind = vec3f(0.0);
 	for (var s = 0u; s < samples; s++) {
 		let p = corner + (vec3f(f32(s % m), f32((s / m) % m), f32(s / (m * m))) + 0.5) * step;
 		let b = lightTable[lightCell(p)];
@@ -1624,6 +1626,22 @@ fn lightCell(p: vec3f) -> u32 {
 			var at = a.xyz;
 			// A SurfaceLight's spread onto faces turned from it: see partLights.
 			var spread = 0.0;
+			// A SurfaceLight's light as the face turned to it that reads this cell
+			// gets it: \`lift\` further out along its axis, as a pixel reads the
+			// grid half the finest cell out from its face (gridLamps). Judged at
+			// the cell, nearer the light than that face, its cone was narrower
+			// than at the face, and within half a cell of its plane the cell was
+			// behind it: a face 4 studs under a wide SurfaceLight had three
+			// quarters of its light at 4-stud cells, half at 8, and at 16, whose
+			// cells' middles lay in its plane, none (9 Dec 2026). Its spread is
+			// still the cell's own, for the faces turned from it that read it.
+			// Not under Soft, whose light is flat, the same to every face.
+			var lift = 0.0;
+			// A cell behind its plane that a face before it reads (within
+			// \`lift\`): its light, but no direction or spread, so a face that
+			// reads it alone, one behind the light, gets none of it, and one that
+			// reads it with the cell before it is lit from that cell's direction.
+			var behind = false;
 			if (col.w > 1.5) {
 				// Behind its face: none of its light, as a pixel there gets none.
 				// Within half a sample of it did, and a light on a wall lit the wall
@@ -1631,7 +1649,9 @@ fn lightCell(p: vec3f) -> u32 {
 				// Its face's plane first: as far from it as its Range, none of its
 				// face is nearer, and its sides are not read.
 				let h = dot(p - a.xyz, d.xyz);
-				if (h < 0.0 || h - max(r - a.w, 0.0) >= a.w) { continue; }
+				lift = select(gp.region.w * 0.5, 0.0, gp.info.z > 0.5);
+				if (h + lift < 0.0 || h - max(r - a.w, 0.0) >= a.w) { continue; }
+				behind = h < 0.0;
 				let su = lightData[k + 3u];
 				let u = su.xyz;
 				spread = su.w;
@@ -1648,21 +1668,37 @@ fn lightCell(p: vec3f) -> u32 {
 			// Soft (info.z): its own fall, as Studio's Soft lights.
 			var k2 = select(1.0 - smoothstep(0.7, 1.0, reach / a.w), softFall(reach / a.w), gp.info.z > 0.5);
 			let soft = gp.info.z > 0.5;
+			// The light the face turned to it gets (see \`lift\`): k2 but for a
+			// SurfaceLight's cone, which k2 has from the cell, for its spread.
+			var seen = k2;
 			if (soft && col.w > 0.5 && col.w < 1.5) {
 				k2 = k2 * softSpot(d.w);
-			} else if (col.w > 0.5 && dist > ${LIGHT_AT}) {
-				let l = to / dist;
-				let c = dot(-l, d.xyz);
-				if (c <= 0.0) { continue; }
-				k2 = k2 * (1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3)));
+			} else if (col.w > 0.5) {
+				if (dist > ${LIGHT_AT}) {
+					let l = to / dist;
+					let c = dot(-l, d.xyz);
+					k2 = select(0.0, k2 * (1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3))), c > 0.0);
+				}
+				if (lift > 0.0) {
+					let aim = to - d.xyz * lift;
+					let along = length(aim);
+					if (along > ${LIGHT_AT}) {
+						let l = aim / along;
+						let c = dot(-l, d.xyz);
+						seen = select(0.0, seen * (1.0 - smoothstep(0.0, 1.0, coneAngle(c, -l, d.xyz, d.w) / max(d.w, 1e-3))), c > 0.0);
+					}
+				}
 			}
+			if (lift <= 0.0) { seen = k2; }
 			// A light smaller than the sample's cube: spread over it, its total kept.
-			k2 = k2 * min(1.0, 0.52 * pow(a.w / r, 3.0));
+			let small = min(1.0, 0.52 * pow(a.w / r, 3.0));
+			k2 = k2 * small;
+			seen = seen * small;
 			// Too faint to show: not stepped to, nor added.
-			if (max(col.r, max(col.g, col.b)) * k2 < 0.001) { continue; }
+			if (max(col.r, max(col.g, col.b)) * max(k2, seen) < 0.001) { continue; }
 			// On the way to it, each cell lets through what parts leave of it:
 			// the light's own cell and the sample's are not in the way.
-			if (gp.occ.w > 0.5 && k2 > 0.0) {
+			if (gp.occ.w > 0.5) {
 				let dir = to / max(dist, 1e-4);
 				let steps = min(i32(dist / ${OCC_CELL}.0), ${OCC_STEPS});
 				var through = 1.0;
@@ -1684,18 +1720,31 @@ fn lightCell(p: vec3f) -> u32 {
 					if (through < 0.02) { break; }
 				}
 				k2 = k2 * through;
+				seen = seen * through;
 			}
-			let lit = col.rgb * k2;
+			let lit = col.rgb * seen;
 			let lum = dot(lit, vec3f(0.2126, 0.7152, 0.0722));
+			// Behind the plane: kept apart, not lessened by the cell's air, which
+			// is for light a face reads from the cell alone (see \`behind\`).
+			if (behind) {
+				lightBehind = lightBehind + lit;
+				continue;
+			}
 			light = light + lit;
-			weighted = weighted + at * lum;
+			// Where it comes from as that face sees it, \`lift\` behind \`at\`. From
+			// the cell, one whose middle lay in the light's plane had it from the
+			// side, which a face turned to the light read as none; and a wall
+			// turned to it reads the more light from further out at the steeper
+			// way in from there, as at its face.
+			weighted = weighted + (at - d.xyz * lift) * lum;
 			weight = weight + lum;
-			// Past 2 it changes nothing: a face turned wholly away is then lit whole.
-			turned = turned + min(spread / max(dist, 1e-4), 2.0) * lum;
+			// Past 2 it changes nothing: a face turned wholly away is then lit
+			// whole. By the light at the cell, which faces turned from it read.
+			turned = turned + min(spread / max(dist, 1e-4), 2.0) * dot(col.rgb * k2, vec3f(0.2126, 0.7152, 0.0722));
 		}
 	}
 	let n = f32(m * m * m);
-	light = light / n * air;
+	light = light / n * air + lightBehind / n;
 	let w = weight / n * air;
 	// The light's own luminance is w (light's, blended alike): gridA's alpha
 	// holds the spread's share of it instead, read over it at a pixel.
@@ -12266,7 +12315,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					soft,
 					stamp,
 					...region.count,
-					0,
+					// The finest cascade's cell: see GRID_FILL's lift.
+					cell,
 					...(occAt ?? [0, 0, 0]),
 					// Blocking and what each cell keeps: the finest cascade alone.
 					k === 0 && occAt && this.occ && !clear ? 1 : 0,

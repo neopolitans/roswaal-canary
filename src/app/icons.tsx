@@ -141,6 +141,13 @@ export const ICONS = {
 	 * two side cards.
 	 */
 	graph: "M120-660H360V-460H120ZM600-500H840V-300H600ZM360-560C480-560 480-400 600-400",
+	/**
+	 * Recover graph: the graph glyph, smaller, top-left, and a ring turning
+	 * back in the corner -- the graph coming back. A history clock there was
+	 * too small to read on some displays (the author, 9 Dec 2026).
+	 */
+	recoverGraph:
+		"M80-840H270V-690H80ZM450-700H640V-550H450ZM270-765C360-765 360-625 450-625M644-415A165 165 0 1 1 486-264M570-415L630-462L630-368Z",
 	plus: "M480-200V-760M200-480H760",
 	minus: "M200-480H760",
 	fit: "M160-640V-800H320M640-800H800V-640M800-320V-160H640M320-160H160V-320",
@@ -254,6 +261,7 @@ export const STROKED: Partial<Record<string, number>> = {
 	function: 80,
 	instance: 64,
 	graph: 64,
+	recoverGraph: 64,
 	plus: 72,
 	minus: 72,
 	fit: 72,

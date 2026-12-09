@@ -15,7 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { STROKED } from "../src/app/icons.jsx";
 import { luauFacts } from "../src/app/luauFacts.js";
+import { fileMenu } from "../src/app/treeMenus.js";
 import type { NodeScript } from "../src/core/schema.js";
 import type { CompileOutcome } from "../src/server/compile.js";
 import { ApiSession } from "../src/server/routes.js";
@@ -155,6 +157,33 @@ describe("Recover graph", () => {
 		await session.handle("PUT", "/script", { body: { path: renamed, script: graph } });
 		const out = await recover(MAIN_OUT);
 		expect(out.script.id).not.toBe("demo-main");
+	});
+});
+
+describe("the tree's menu on stale Luau", () => {
+	const ctx = {
+		holdsGraphs: false,
+		canImport: true,
+		canGithub: false,
+		canReveal: true,
+		notHere: "",
+	};
+
+	it("offers Recover graph, with its own icon, before Remove", () => {
+		const last = fileMenu(
+			{ kind: "luau", orphaned: true },
+			{ ...ctx, stale: true, canRecover: true },
+		).at(-1);
+		expect(last?.map((e) => [e.action, e.icon])).toEqual([
+			["recoverStale", "recoverGraph"],
+			["removeStale", "remove"],
+		]);
+		expect(STROKED.recoverGraph).toBeGreaterThan(0);
+	});
+
+	it("never offers Import as graph on orphaned output", () => {
+		const all = fileMenu({ kind: "luau", orphaned: true }, { ...ctx, stale: true }).flat();
+		expect(all.map((e) => e.action)).not.toContain("import");
 	});
 });
 

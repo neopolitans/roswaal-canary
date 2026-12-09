@@ -176,7 +176,7 @@ export function fileMenu(
 					ctx.canRecover === true && {
 						action: "recoverStale",
 						label: "Recover graph",
-						icon: "graph",
+						icon: "recoverGraph",
 					},
 					{ action: "removeStale", label: "Remove stale Luau", icon: "remove", danger: true },
 				])

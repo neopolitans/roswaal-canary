@@ -484,6 +484,20 @@ export function SourceView({
 							<>No graph writes this file now.</>
 						)}
 					</span>
+					{/* The main action last, where a confirm button goes; Delete first, away from it. */}
+					<button
+						className="tb danger"
+						disabled={applying}
+						title="Delete this file"
+						onClick={() => void orphan.onDelete()}
+					>
+						Delete
+					</button>
+					{drafting && (
+						<button className="tb" disabled={applying} onClick={discard}>
+							Discard
+						</button>
+					)}
 					<button
 						className="tb primary"
 						disabled={applying}
@@ -496,19 +510,6 @@ export function SourceView({
 					>
 						{applying ? "Recovering…" : "Recover graph"}
 					</button>
-					{drafting && (
-						<button className="tb" disabled={applying} onClick={discard}>
-							Discard
-						</button>
-					)}
-					<button
-						className="tb danger"
-						disabled={applying}
-						title="Delete this file"
-						onClick={() => void orphan.onDelete()}
-					>
-						Delete
-					</button>
 				</div>
 			) : drafting && draft ? (
 				<div className="source-draft" role="status">
@@ -518,6 +519,9 @@ export function SourceView({
 							<span className="source-draft-warn"> · the graph has changed since</span>
 						)}
 					</span>
+					<button className="tb" disabled={applying} onClick={discard}>
+						Discard
+					</button>
 					<button
 						className="tb primary"
 						disabled={applying}
@@ -525,9 +529,6 @@ export function SourceView({
 						onClick={() => void apply.current()}
 					>
 						{applying ? "Applying…" : "Apply to graph"}
-					</button>
-					<button className="tb" disabled={applying} onClick={discard}>
-						Discard
 					</button>
 				</div>
 			) : (

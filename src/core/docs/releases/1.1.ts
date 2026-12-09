@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.315",
+		date: "2026-12-09",
+		headline:
+			"The main action comes last in the code editor's bars, and Recover graph has its own icon.",
+		changed: [
+			"The draft bar reads Discard, then Apply to graph; orphaned output's bar reads Delete, Discard, then Recover graph.",
+			"Recover graph in the tree's menu has its own icon: the graph, with an arrow turning back.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.314",
 		date: "2026-12-09",
 		headline: "Apply to graph finds its graph, and Luau whose graph is gone can make it again.",

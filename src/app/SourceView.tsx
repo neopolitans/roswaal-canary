@@ -80,6 +80,11 @@ export interface SourceDraft {
  */
 const openDrafts = new Map<string, { text: string; base: string; revision: unknown }>();
 
+/** Forgets the draft of a file whose tab has closed. Whether there was one. */
+export function forgetDraft(path: string): boolean {
+	return openDrafts.delete(path);
+}
+
 /** A change that came from the file on disk, not from typing: not saved back. */
 const fromDisk = Annotation.define<boolean>();
 
@@ -283,16 +288,17 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 	}, [doc.path, phone, editable, generated]);
 
 	// The file as it is on disk now -- a compile, a save from elsewhere --
-	// unless there is typing here it has not had, which wins until saved.
+	// unless there is typing here it has not had, which wins until saved,
+	// or a draft, which wins until it is applied or discarded.
 	useEffect(() => {
 		const v = view.current;
-		if (!v || dirty.current || draftingRef.current) return;
+		if (!v || dirty.current || drafting) return;
 		if (v.state.doc.toString() === doc.text) return;
 		v.dispatch({
 			changes: { from: 0, to: v.state.doc.length, insert: doc.text },
 			annotations: fromDisk.of(true),
 		});
-	}, [doc.text]);
+	}, [doc.text, drafting]);
 
 	useEffect(() => {
 		const known = instances;
@@ -345,7 +351,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 		drafting &&
 		open !== undefined &&
 		(open.base !== doc.text ||
-			(draft?.graphRevision !== undefined && open.revision !== draft.graphRevision));
+			(open.revision !== undefined && open.revision !== draft?.graphRevision));
 
 	useEffect(() => {
 		if (!copied) return;

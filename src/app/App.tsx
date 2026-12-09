@@ -161,7 +161,7 @@ import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { previewSelection } from "./SelectionPreview.jsx";
-import { SourceView } from "./SourceView.jsx";
+import { forgetDraft, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
@@ -2122,9 +2122,11 @@ export function App() {
 	 * Dynamic compiles of the graph wait; letting go runs the one that waited.
 	 */
 	const setDraftOpen = useCallback(
-		async (graphPath: string, open: boolean) => {
+		async (graphPath: string, open: boolean, luauPath?: string) => {
 			if (open) drafting.current.add(graphPath);
 			else drafting.current.delete(graphPath);
+			if (open && luauPath) draftFiles.current.set(graphPath, luauPath);
+			else if (!open) draftFiles.current.delete(graphPath);
 			try {
 				const { compiled } = await api.draft(graphPath, open);
 				if (!compiled) return;
@@ -2136,6 +2138,21 @@ export function App() {
 			}
 		},
 		[noteOutcomes, refreshTree],
+	);
+
+	// A draft's tab closed: the draft goes with it, and Dynamic mode compiles again.
+	useEffect(
+		() =>
+			store.subscribe(() => {
+				if (draftFiles.current.size === 0) return;
+				const open = new Set(store.getTabs().map((t) => t.key));
+				for (const [graph, luau] of [...draftFiles.current]) {
+					if (open.has(`luau:${luau}`)) continue;
+					forgetDraft(luau);
+					void setDraftOpen(graph, false);
+				}
+			}),
+		[setDraftOpen],
 	);
 
 	/**
@@ -2167,6 +2184,7 @@ export function App() {
 				store.edit(() => script);
 				await runCompile(graphPath, true, true);
 				drafting.current.delete(graphPath);
+				draftFiles.current.delete(graphPath);
 				await api.draft(graphPath, false).catch(() => undefined);
 				await refreshLuauTab(luauPath);
 				return true;
@@ -2250,6 +2268,8 @@ export function App() {
 
 	/** Graphs whose generated Luau is open as a draft in the code editor. */
 	const drafting = useRef(new Set<string>());
+	/** The Luau file each draft is of, by graph. */
+	const draftFiles = useRef(new Map<string, string>());
 	const { writeGraph, followDiskRef } = useAutosave({
 		saves,
 		project,
@@ -3214,7 +3234,7 @@ export function App() {
 													graphName: graphLabel(source.generatedFrom),
 													graphRevision: store.document(source.generatedFrom)?.script,
 													onOpen: (open: boolean) =>
-														void setDraftOpen(source.generatedFrom as string, open),
+														void setDraftOpen(source.generatedFrom as string, open, source.path),
 													onApply: (text: string) =>
 														applyDraft(source.generatedFrom as string, source.path, text),
 												},

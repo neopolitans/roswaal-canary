@@ -3539,8 +3539,9 @@ export class ViewportController {
 	 * The canvas and the size the place is drawn at, as the render scale,
 	 * upscaling and a fast move say. `motion`: only a fast move's drop
 	 * changed, so the canvas, the quality and the upscaling stay as they
-	 * are, and the view goes to the other size keeping this one's targets
-	 * (resize's `keep`): nothing is made on the GPU after the first time.
+	 * are, and the view goes to the other size (resize's `keep`): down, it
+	 * keeps the full size's targets; back up, it takes them up again and
+	 * gives the smaller ones back.
 	 */
 	private fitTargets(motion = false): void {
 		const { view, canvas, els } = this;

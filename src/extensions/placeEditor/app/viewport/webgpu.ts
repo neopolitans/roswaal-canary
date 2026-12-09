@@ -7156,11 +7156,16 @@ fn at(c: vec2i) -> u32 {
 	/**
 	 * The view drawn at `width` x `height`. `keep`: the size is a moment's
 	 * (the controller's MotionDrop, drawing smaller while the camera moves
-	 * fast, and back), so this size's targets are kept aside rather than
-	 * destroyed, and a size kept aside before is taken up again rather than
-	 * made: going down and back up then makes nothing on the GPU after the
-	 * first time, rather than a dozen targets made and destroyed each way at
-	 * the start and end of every fast drag. Any other size drops what is kept.
+	 * fast, and back). Going down, this size's targets are kept aside rather
+	 * than destroyed; coming back to the size kept, it is taken up again
+	 * rather than made, and the smaller one is given back. So the return,
+	 * as the camera slows and the eye can see a stall, makes nothing on the
+	 * GPU; each drop makes the smaller targets, on a frame already moving
+	 * fast; and at full size the view holds exactly what it holds with the
+	 * setting off. Keeping the smaller size too (canary.272-309) held about
+	 * 63 MiB more at an iPad Pro's Native (111 with TAA; the frame targets'
+	 * own estimate) on every full-size frame after the first fast move. Any
+	 * other size drops what is kept.
 	 */
 	resize(width: number, height: number, keep = false): void {
 		const w = Math.max(1, width);
@@ -7168,20 +7173,31 @@ fn at(c: vec2i) -> u32 {
 		if (keep && this.device && this.frame) {
 			if (w === this.width && h === this.height) return;
 			const back = this.aside;
-			this.aside = {
-				...this.sizedNow(),
-				width: this.width,
-				height: this.height,
-				key: this.sizedKey(),
-			};
-			this.detachSized();
-			if (back && back.width === w && back.height === h && back.key === this.sizedKey()) {
-				this.width = w;
-				this.height = h;
-				this.putSized(back);
-				return;
+			const fits = !!back && back.width === w && back.height === h && back.key === this.sizedKey();
+			// Only the larger size is kept to come back to: never the smaller.
+			const down = w * h < this.width * this.height;
+			if (fits || down) {
+				const leaving = {
+					...this.sizedNow(),
+					width: this.width,
+					height: this.height,
+					key: this.sizedKey(),
+				};
+				this.detachSized();
+				this.aside = down ? leaving : null;
+				if (!down) this.destroySized(leaving);
+				if (fits && back) {
+					this.width = w;
+					this.height = h;
+					this.putSized(back);
+					return;
+				}
+				if (back) this.destroySized(back);
+			} else if (back) {
+				// Up to a size not kept: made as any other size is, nothing kept.
+				this.destroySized(back);
+				this.aside = null;
 			}
-			if (back) this.destroySized(back);
 		} else if (this.aside) {
 			this.destroySized(this.aside);
 			this.aside = null;
@@ -7254,19 +7270,11 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * The other drawn size's targets, kept while the view draws at this one:
-	 * see resize's `keep`. On an iPad Pro 12.9 at Native (2732 x 2048) the
-	 * drawn size's targets come to about 50 bytes a pixel with one sample
-	 * (the frame, its copy across, the pass's colour and depth, the pick
-	 * target and its depth, the glow's source and depth and its blur, the
-	 * half-size lights, FXAA's input, the frame to be brought up), so the
-	 * size at 70% across (half the pixels, 2.7 million) holds about 135 MB
-	 * more than drawing at one size; with TAA's two 16-bit histories, about
-	 * 180 MB. Nothing is made until the first fast move; it is given up with
-	 * the next resize, or when the setting is turned off (dropKept). Those
-	 * figures had every target made with each size; the copy across, the
-	 * pass's colour at one sample, the pick's depth and the half-size lights
-	 * are now made only where they are drawn into, so a size holds less.
+	 * The full size's targets, kept while the view draws smaller for a fast
+	 * move: see resize's `keep`. Only while it is smaller: back at full size
+	 * nothing is kept, so a frame there holds and draws what it does with
+	 * the setting off. It is given up with the next resize too, or when the
+	 * setting is turned off (dropKept).
 	 */
 	private aside:
 		| (ReturnType<WebGpuView["sizedNow"]> & { width: number; height: number; key: string })

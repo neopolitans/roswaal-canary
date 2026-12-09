@@ -72,7 +72,7 @@ export interface ViewRenderer {
 		scene: PlaceScene,
 		progress?: (shaders: number) => void,
 	): Promise<void>;
-	/** `keep`: a moment's size, its targets and the last size's kept to go back to (WebGpuView.resize). */
+	/** `keep`: a moment's smaller size, the full size's targets kept to go back to (WebGpuView.resize). */
 	resize(width: number, height: number, keep?: boolean): void;
 	/** Gives back the size resize's `keep` kept aside. */
 	dropKept?(): void;

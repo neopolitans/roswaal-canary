@@ -5755,11 +5755,11 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	/**
 	 * Lower resolution while moving (motionScale.ts): the place drawn at 70%
 	 * across and brought up into the canvas, which stays its size, and the
-	 * view's targets for each size kept (resize's keep), so going down and
-	 * back up again makes nothing after the first time.
+	 * full size's targets kept while it is smaller (resize's keep), so going
+	 * back up makes nothing; the smaller size's are given back at full size.
 	 */
 	for (const aa of ["off", "taa", "msaa4"] as const)
-		it(`draws smaller for a fast move into the same canvas, keeping each size's targets, ${aa}`, async () => {
+		it(`draws smaller for a fast move into the same canvas, keeping the full size's targets, ${aa}`, async () => {
 			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 			const { scene, lighting } = m103();
 			const view = new WebGpuView(aa);
@@ -5827,14 +5827,20 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			expect(shown?.texture.height).toBe(HEIGHT);
 			// Drawn, brought up: not black.
 			if (shown) expect((await frameFigures(shown.device, shown.texture)).mean).toBeGreaterThan(5);
-			// Up and down again, twice: the same targets each way, none made again.
+			// Up and down again, twice: the full size's own targets each time up,
+			// nothing kept at full size; each drop makes the smaller ones afresh.
+			let before = small;
 			for (let round = 0; round < 2; round++) {
 				view.resize(WIDTH, HEIGHT, true);
 				await frames(2);
 				expect(same(targets(), full)).toBe(true);
+				expect((inner as { aside: unknown }).aside).toBeNull();
 				view.resize(low[0], low[1], true);
 				await frames(2);
-				expect(same(targets(), small)).toBe(true);
+				const again = targets();
+				expect((inner.frame as GPUTexture).width).toBe(low[0]);
+				expect(again.some((t, i) => t && (t === full[i] || t === before[i]))).toBe(false);
+				before = again;
 			}
 			// Up for good: a size of its own (a window resized) gives the kept one back.
 			view.resize(WIDTH, HEIGHT, true);

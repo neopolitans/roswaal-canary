@@ -255,6 +255,17 @@ export const ATTRIBUTIONS: Attribution[] = [
 		url: "https://fonts.google.com/icons",
 	},
 	{
+		name: "VT323",
+		usage: "included",
+		licenceFile: "vt323",
+		holder: "The VT323 Project Authors",
+		licence: "OFL-1.1",
+		ships: true,
+		where: "`src/app/fonts/VT323-Regular.ttf`. Licence: `notices/upstream/vt323.txt`.",
+		note: "Roswaal draws one of its themes' messages in the VT323 pixel face, unchanged.",
+		url: "https://fonts.google.com/specimen/VT323",
+	},
+	{
 		name: "ambientCG",
 		usage: "included",
 		licenceFile: "ambientcg",

@@ -24,8 +24,8 @@ const EFFECTIVE = "7 November 2026";
  * (`LegalNotice.tsx`) is shown again when either moves.
  */
 export const LEGAL_EDITED = {
-	terms: "13 November 2026",
-	privacy: "24 November 2026",
+	terms: "9 December 2026",
+	privacy: "9 December 2026",
 } as const;
 
 function datesOf(edited: string) {
@@ -134,7 +134,10 @@ export function privacyPage(): DocPage {
 					"are static files served by GitHub Pages. Cloudflare answers the roswaal.app domain's DNS and passes " +
 					"its traffic on to GitHub Pages, adding security headers. GitHub, and Cloudflare for roswaal.app and " +
 					"canary.roswaal.app, receive the usual details of each request, such as your IP address and browser, " +
-					"under their own privacy statements, listed below. Roswaal itself receives nothing.",
+					"under their own privacy statements, listed below. Roswaal has no server of its own and " +
+					"collects nothing. As Cloudflare's customer for roswaal.app, Roswaal's author can see " +
+					"Cloudflare's overall figures for the site's traffic, such as how many requests came and " +
+					"from which countries, and never uses them to identify anyone.",
 			},
 			{ t: "h", level: 3, text: "Your files, in each browser" },
 			{
@@ -164,7 +167,7 @@ export function privacyPage(): DocPage {
 				items: [
 					"**Only your computer, and only your account, can use it.** The daemon listens on 127.0.0.1, so nothing else on your network can connect to it, and it answers only requests that carry its key.",
 					"**Only your project, and its key.** It reads and writes the project folder you choose, and any file you name to the command, such as a place you export. Each time it starts it writes a new key to `.roswaal` in your home folder, readable only by your account. The editor you open from it keeps that key in the tab's session storage, which the browser clears when the tab is closed. If you sign in with Roblox, the sign-in is kept beside the key, as below. Nothing else of yours is touched.",
-					"**Online only when you ask.** It installs a package from the [Wally](https://wally.run) registry, or fetches a repository from GitHub, when you tell it to, and makes no other requests.",
+					"**Online only when you ask.** It installs a package from the [Wally](https://wally.run) registry, or fetches a repository from GitHub, when you tell it to. If you sign in with Roblox, it also reaches Roblox's APIs, as below. It makes no other requests.",
 					"**Those services' own policies** cover those requests; they are listed below.",
 				],
 			},
@@ -198,7 +201,7 @@ export function privacyPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Roswaal is adding an optional Sign in with Roblox, so a place's meshes, images and " +
+					"Roswaal has an optional Sign in with Roblox, so a place's meshes, images and " +
 					"sky can be drawn. It works as follows.",
 			},
 			{
@@ -218,6 +221,7 @@ export function privacyPage(): DocPage {
 					"**Either way**, the access token, which lasts 15 minutes, is held in memory only, and none of it goes into a project folder, the editor's tab or a log.",
 					`**Used for one thing.** Roswaal downloads the assets your places refer to, through Roblox's official [Open Cloud API](${ROBLOX.openCloud}), and keeps copies to draw them. With the daemon, copies are kept in the project's own \`.roswaal/assets\` folder, which keeps itself out of Git, and so that signing out can delete them all, a list of the project folders holding copies is kept in \`.roswaal\` in your home folder. On the website, copies are kept in your browser's own storage for the site, shared by the projects you open in that browser and never written into a project folder. A copy not used for 30 days is deleted, and **Settings › Graphics** clears them at any time. Roswaal never sends the copies, or your sign-in, anywhere else.`,
 					"**Roblox's own assets are not downloaded.** Roswaal draws a plain stand-in for anything Roblox made.",
+					"**Only what Roswaal draws.** Images, decals, meshes and the geometry of unions are downloaded. Sounds, videos, models and every other kind of asset are not, even when a place refers to them.",
 					`**Never sold, never rebroadcast online, and never used to train AI.** Nothing downloaded through Sign in with Roblox is put back online by Roswaal, and all of it remains subject to Roblox's applicable terms: its [Terms of Use](${ROBLOX.terms}) and its [Creator Third Party App Terms](${ROBLOX.appTerms}).`,
 					"**Deleted when access ends.** Signing out asks Roblox to revoke the sign-in, and deletes it and the downloaded copies; access Roblox has already granted runs out by itself within 15 minutes. If Roswaal loses access to Roblox's APIs, the daemon or the website deletes them the next time it starts.",
 				],
@@ -239,6 +243,18 @@ export function privacyPage(): DocPage {
 					"Roswaal collects no personal information from anyone, of any age. Signing in with " +
 					`Roblox is subject to Roblox's own rules for younger users, in its [Terms of Use](${ROBLOX.terms}) ` +
 					`and its [Privacy and Cookie Policy](${ROBLOX.privacy}).`,
+			},
+
+			{ t: "h", level: 2, text: "Your rights" },
+			{
+				t: "p",
+				text:
+					"Roswaal keeps nothing about you anywhere but your own device, so what it holds is yours " +
+					"to see and delete: signing out of Roblox, or clearing the site's data or the `.roswaal` " +
+					"folder in your home folder, removes it. For what the services above hold, ask them. " +
+					"Under UK data protection law you may also ask Roswaal's author what is held about you, " +
+					"and have it corrected or deleted, and you may complain to the " +
+					"[Information Commissioner's Office](https://ico.org.uk/make-a-complaint/).",
 			},
 
 			{ t: "h", level: 2, text: "Changes" },
@@ -324,7 +340,7 @@ export function termsPage(): DocPage {
 				items: [
 					"**You are responsible for having the right** to open, edit and share what you work on.",
 					`**Assets downloaded from Roblox belong to their creators**, and [Roblox's Terms of Use](${ROBLOX.terms}) govern them. Roswaal keeps copies for your own work on your Roblox projects. Do not share them, for example by committing them to a public repository, unless you have the right to.`,
-					"**Roblox's own assets are not downloaded**, and Roswaal draws a stand-in for them.",
+					"**Roblox's own assets are not downloaded**, and Roswaal draws a stand-in for them. Of anyone else's, only images, decals, meshes and the geometry of unions are downloaded, never sounds or videos.",
 				],
 			},
 
@@ -358,6 +374,15 @@ export function termsPage(): DocPage {
 					"responsible or liable for anyone's use of it, and has no obligation to maintain or " +
 					"support it. By using Roswaal, you waive and release any and all claims, liabilities, " +
 					"damages, losses and expenses against Roblox arising from or related to Roswaal.",
+			},
+
+			{ t: "h", level: 2, text: "Governing law" },
+			{
+				t: "p",
+				text:
+					"These terms are governed by the law of England and Wales, and its courts may hear any " +
+					"dispute about them. This takes away none of the protection the law of the country you " +
+					"live in gives you.",
 			},
 
 			{ t: "h", level: 2, text: "Changes" },

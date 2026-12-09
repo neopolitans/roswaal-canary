@@ -9,6 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.322",
+		date: "2026-12-09",
+		headline:
+			"Sign in with Roblox downloads only what Roswaal draws, and the legal pages are brought up to date.",
+		changed: [
+			"Sign in with Roblox downloads only images, decals, meshes and the geometry of unions. Sounds, videos, models and every other kind of asset are never downloaded, even when a place refers to them.",
+			"Assets made by Roblox's two official groups are treated as Roblox's own, and not downloaded, as Roblox's account's are.",
+			"The Terms of Service are governed by the law of England and Wales.",
+			"The Privacy Policy names your rights and the Information Commissioner's Office, says what Cloudflare's traffic figures show Roswaal's author, and is corrected where it was out of date: the command line reaches Roblox when you sign in, and Sign in with Roblox is no longer described as coming.",
+		],
+		fixed: [
+			"The Attributions page and ATTRIBUTIONS.md list the VT323 font, and ATTRIBUTIONS.md's paths name the Place Editor's folder as it is now.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.321",
 		date: "2026-12-09",
 		headline: "Live Sync: a graph's Luau applied to the graph as you pause.",

@@ -10,9 +10,13 @@
  *   shared by every project opened in that browser and never written into a
  *   project.
  * - **What is fetched.** The Assets API (`asset:read`) names the creator
- *   first: Roblox's own assets (user 1) are recorded as skipped and never
- *   downloaded, as the Privacy Policy says. Then asset delivery
- *   (`legacy-asset:manage`) gives a download address, which must be HTTPS on
+ *   first: Roblox's own assets (user 1, and its two official groups) are
+ *   recorded as skipped and never downloaded, as the Privacy Policy says.
+ *   Then asset delivery (`legacy-asset:manage`) gives the asset's type and a
+ *   download address. Only the types the Place Editor draws are downloaded
+ *   (DRAWN_ASSET_TYPES: images, meshes, decals, unions' geometry); any other
+ *   -- audio above all, which Roblox's terms keep on Roblox -- is recorded as
+ *   skipped (independent review, 9 Dec 2026). The address must be HTTPS on
  *   one of Roblox's download servers (`isRobloxCdn`), before and after any
  *   redirect (CASA 5.1). They are not sent the token. Each download is
  *   size-limited.
@@ -39,6 +43,18 @@ export const HELD_BUDGET = 2048;
 export const UNUSED_DAYS = 30;
 /** Roblox's own account: what it made is never downloaded. */
 export const ROBLOX_USER_ID = "1";
+/**
+ * Roblox's own groups, as its groups API gives them (9 Dec 2026): 7,
+ * "Roblox", and 1200769, "Official Group of Roblox", both verified and both
+ * owned by Roblox's Games account. What they made is Roblox's, as user 1's is.
+ */
+export const ROBLOX_GROUP_IDS: readonly string[] = ["7", "1200769"];
+/**
+ * The asset types the Place Editor draws, by Roblox's AssetType numbers:
+ * Image (1), Mesh (4), Decal (13, for the image it names) and SolidModel
+ * (39, a union's geometry). Nothing else is downloaded.
+ */
+export const DRAWN_ASSET_TYPES: ReadonlySet<number> = new Set([1, 4, 13, 39]);
 
 const ASSETS_API = "https://apis.roblox.com/assets/v1/assets/";
 const DELIVERY_API = "https://apis.roblox.com/asset-delivery-api/v1/assetId/";
@@ -58,7 +74,7 @@ export interface AssetRecord {
 	assetTypeId?: number;
 	creatorUserId?: string;
 	/** Not downloaded, and why. */
-	skipped?: "roblox-made";
+	skipped?: "roblox-made" | "not-drawn";
 	size?: number;
 	fetched: number;
 	used: number;
@@ -67,7 +83,7 @@ export interface AssetRecord {
 /** How one asked-for asset came out. */
 export type AssetOutcome =
 	| { state: "ready"; assetTypeId?: number }
-	| { state: "skipped"; reason: "roblox-made" }
+	| { state: "skipped"; reason: "roblox-made" | "not-drawn" }
 	| { state: "failed"; reason: string };
 
 /**
@@ -299,11 +315,15 @@ export class AssetCache {
 		if (!info.ok)
 			throw new HttpError(502, `Roblox would not say what asset ${id} is (${info.status}).`);
 		const about = (await info.json()) as {
-			creationContext?: { creator?: { userId?: string } };
+			creationContext?: { creator?: { userId?: string; groupId?: string } };
 		};
 		const creatorUserId = about.creationContext?.creator?.userId;
+		const creatorGroupId = about.creationContext?.creator?.groupId;
 		const now = this.now();
-		if (creatorUserId === ROBLOX_USER_ID) {
+		if (
+			creatorUserId === ROBLOX_USER_ID ||
+			(creatorGroupId !== undefined && ROBLOX_GROUP_IDS.includes(String(creatorGroupId)))
+		) {
 			await this.shelf.keep(root, {
 				assetId: id,
 				creatorUserId,
@@ -321,6 +341,18 @@ export class AssetCache {
 			location?: unknown;
 			assetTypeId?: unknown;
 		};
+		// A type the Place Editor does not draw: never downloaded, and not asked for again.
+		if (typeof assetTypeId === "number" && !DRAWN_ASSET_TYPES.has(assetTypeId)) {
+			await this.shelf.keep(root, {
+				assetId: id,
+				assetTypeId,
+				...(creatorUserId ? { creatorUserId } : {}),
+				skipped: "not-drawn",
+				fetched: now,
+				used: now,
+			});
+			return { state: "skipped", reason: "not-drawn" };
+		}
 		if (typeof location !== "string" || !isRobloxCdn(location)) {
 			// The host alone: the rest of the address is a signed link, and not repeated.
 			throw new HttpError(

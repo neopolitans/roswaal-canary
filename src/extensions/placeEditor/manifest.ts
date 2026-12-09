@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.143.0",
+	version: "0.143.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.143.1",
+			roswaal: "1.1.0-canary.322",
+			date: "2026-12-09",
+			text: "server/roblox/assets.ts: DRAWN_ASSET_TYPES (Image 1, Mesh 4, Decal 13, SolidModel 39) -- asset delivery's assetTypeId outside it is recorded skipped \"not-drawn\" and never downloaded or asked again (an independent review, 9 Dec 2026: Roblox's terms keep licensed audio on Roblox). ROBLOX_GROUP_IDS (7, 1200769, both verified and owned by Roblox's Games account, per its groups API) count as Roblox-made beside user 1. tests/robloxassets.test.ts covers both, mutation-checked.",
+		},
 		{
 			version: "0.143.0",
 			roswaal: "1.1.0-canary.320",

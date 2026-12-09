@@ -44,6 +44,10 @@ interface Seen {
 /** Roblox's two APIs and its CDN, as the cache sees them. */
 function fakeRoblox(options: {
 	creator?: Record<string, string>;
+	/** Assets a group made, by group id. */
+	group?: Record<string, string>;
+	/** Each asset's AssetType number; 4 (Mesh) where not said. */
+	type?: Record<string, number>;
 	location?: (id: string) => string;
 	size?: number;
 	redirectedTo?: string;
@@ -56,14 +60,18 @@ function fakeRoblox(options: {
 		if (asset) {
 			return Response.json({
 				assetId: asset,
-				creationContext: { creator: { userId: options.creator?.[asset] ?? "958742555" } },
+				creationContext: {
+					creator: options.group?.[asset]
+						? { groupId: options.group[asset] }
+						: { userId: options.creator?.[asset] ?? "958742555" },
+				},
 			});
 		}
 		const delivered = /assetId\/(\d+)/.exec(url)?.[1];
 		if (delivered) {
 			return Response.json({
 				location: options.location?.(delivered) ?? `https://c0.rbxcdn.com/${delivered}`,
-				assetTypeId: 4,
+				assetTypeId: options.type?.[delivered] ?? 4,
 			});
 		}
 		const body = new Uint8Array(options.size ?? 16).fill(7);
@@ -118,9 +126,9 @@ describe("downloading an asset", () => {
 		await assets.fetchAll(await project(), ["5"]);
 		const cdn = roblox.seen.find((s) => isRobloxCdn(s.url));
 		expect(cdn?.auth).toBeNull();
-		expect(roblox.seen.filter((s) => new URL(s.url).hostname === "apis.roblox.com").every((s) => s.auth)).toBe(
-			true,
-		);
+		expect(
+			roblox.seen.filter((s) => new URL(s.url).hostname === "apis.roblox.com").every((s) => s.auth),
+		).toBe(true);
 	});
 
 	it("never downloads what Roblox made, and remembers not to ask again", async () => {
@@ -135,6 +143,34 @@ describe("downloading an asset", () => {
 		await assets.fetchAll(root, ["81475938"]);
 		expect(roblox.seen).toEqual([]);
 		expect(await assets.summary(root)).toEqual({ count: 0, bytes: 0 });
+	});
+
+	it("never downloads what Roblox's own groups made", async () => {
+		const roblox = fakeRoblox({ group: { "70": "1200769", "71": "7", "72": "34567" } });
+		const { assets } = cache(roblox);
+		const root = await project();
+		const out = await assets.fetchAll(root, ["70", "71", "72"]);
+		expect(out["70"]).toEqual({ state: "skipped", reason: "roblox-made" });
+		expect(out["71"]).toEqual({ state: "skipped", reason: "roblox-made" });
+		// Another group's asset is anyone's.
+		expect(out["72"]).toEqual({ state: "ready", assetTypeId: 4 });
+		expect(roblox.seen.some((s) => /assetId\/7[01](?!\d)/.test(s.url))).toBe(false);
+	});
+
+	it("downloads only the types the Place Editor draws, and never sound", async () => {
+		const roblox = fakeRoblox({ type: { "80": 3, "81": 1, "82": 13, "83": 39, "84": 10 } });
+		const { assets } = cache(roblox);
+		const root = await project();
+		const out = await assets.fetchAll(root, ["80", "81", "82", "83", "84"]);
+		expect(out["80"]).toEqual({ state: "skipped", reason: "not-drawn" });
+		expect(out["84"]).toEqual({ state: "skipped", reason: "not-drawn" });
+		for (const id of ["81", "82", "83"]) expect(out[id].state).toBe("ready");
+		// The audio and the model were never downloaded, and are not asked about again.
+		expect(roblox.seen.some((s) => isRobloxCdn(s.url) && /\/8[04]$/.test(s.url))).toBe(false);
+		roblox.seen.length = 0;
+		await assets.fetchAll(root, ["80", "84"]);
+		expect(roblox.seen).toEqual([]);
+		expect(await assets.summary(root)).toEqual({ count: 3, bytes: 48 });
 	});
 
 	it("refuses a download address, or a redirect, that is not Roblox's CDN", async () => {

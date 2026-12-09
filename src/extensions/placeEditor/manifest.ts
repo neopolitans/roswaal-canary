@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.138.0",
+	version: "0.139.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.139.0",
+			roswaal: "1.1.0-canary.306",
+			date: "2026-12-09",
+			text: "glowMrtTest (Tests, under Neon glow, off): on lean, one-sample, moving frames the place's pass takes glowFull as a second target (glowSourceFormat) and draws glowOnDepth, glowSeen and imageVeil into it with target 0 masked; every other pipeline in the pass draws through a twin with target 1 masked (glowMrt.ts: recordPipelines keeps descriptors, GlowTwins builds twins on first want, TwinPass; a frame goes in-pass only once the last such frame's pipelines all have twins). Shaders in their own module (glowMrtShader). Live row 'Glow, source in pass: N · M dropped'.",
+		},
 		{
 			version: "0.138.0",
 			roswaal: "1.1.0-canary.305",

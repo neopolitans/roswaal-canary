@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.306",
+		date: "2026-12-09",
+		headline: "A test switch for drawing Neon's glow source in the place's own pass.",
+		added: [
+			"Glow source in the place's pass (test) in the Rendering panel's Tests, off: while the camera moves on the lean depth path, the place's pass draws Neon's glow source into a second target rather than stopping for it and starting again. The picture is the same. WebGPU, one sample a pixel.",
+			"Profiler › Live counts the frames drawn that way, and any draws they dropped.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.305",
 		date: "2026-12-09",
 		headline: "A test switch for particles kept on the GPU.",

@@ -150,6 +150,7 @@ import {
 	lightGridFilling,
 	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
+	METAL_LAMP_CUT,
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
 	type MeshGeometry,
@@ -934,7 +935,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			else lamps = lampsAt(world, n, v, lampGloss, lampShine);
 		}
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
-		c = albedo * (1.0 - a.z * ${METAL_DIFFUSE_CUT}) * (fill + lit + lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
+		c = albedo * ((1.0 - a.z * ${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
 			float mirror = shine;
 			if (b.y > 1.5) {

@@ -9,6 +9,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ENGINE } from "../src/core/robloxEngine.js";
 import {
+	METAL_DIFFUSE_CUT,
+	METAL_LAMP_CUT,
+	METAL_SEEN,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
 	LIGHT_SHINE,
 	MATERIAL_PATTERN,
 	MATERIAL_ROW,
@@ -101,5 +106,43 @@ describe("the material table's texture slots", () => {
 		expect(block[rowOf("Wood") + 7]).toBe(0);
 		// Without slots, the layer itself, as before.
 		expect(materialBlock(new Set([brick]))[rowOf("Brick") + 7]).toBe(brick + 1);
+	});
+});
+
+/**
+ * Metal's light, fitted to Studio's captures of test parts (9 Dec 2026):
+ * Metal against SmoothPlastic of one Color, under the same light, each
+ * face's median through the display curve's inverse. Studio's sunlit tops,
+ * which reflect the dark sky, were 0.26 to 0.31 of SmoothPlastic's; blocks
+ * lit by a hangar's SurfaceLights alone, 0.06 to 0.10; shaded sides, which
+ * reflect a lit floor, 0.74 to 0.81 (ours 0.64 after, 2.1 before).
+ */
+describe("Metal's light", () => {
+	const metal = MATERIALS.find((m) => m.name === "Metal");
+
+	it("keeps of the sun's light what Studio's sunlit tops show", () => {
+		const share = 1 - METAL_DIFFUSE_CUT;
+		expect(share).toBeGreaterThanOrEqual(0.26);
+		expect(share).toBeLessThanOrEqual(0.31);
+	});
+
+	it("keeps little of light objects' light, as in Studio's hangar", () => {
+		expect(METAL_LAMP_CUT).toBe(0.9);
+		expect(1 - METAL_LAMP_CUT).toBeLessThanOrEqual(0.12);
+		expect(1 - METAL_LAMP_CUT).toBeGreaterThanOrEqual(0.06);
+	});
+
+	it("reflects what is round it a fifth as strongly as before the fit", () => {
+		expect(METAL_SEEN).toBe(0.75);
+		// What its reflection adds, in its own colour: 0.26 of what it sees, from 1.4.
+		expect((metal?.spec ?? 0) * METAL_SEEN).toBeCloseTo(0.2625, 4);
+	});
+
+	it("is drawn the same way by both renderers", () => {
+		const dir = path.join(__dirname, "../src/extensions/placeEditor/app/viewport");
+		const sum = (lamps: string) =>
+			`(1.0 - a.z * \${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * \${METAL_LAMP_CUT.toFixed(2)}) * ${lamps})`;
+		expect(fs.readFileSync(path.join(dir, "webgpu.ts"), "utf8")).toContain(sum("lamps.diffuse"));
+		expect(fs.readFileSync(path.join(dir, "webgl2.ts"), "utf8")).toContain(sum("lamps"));
 	});
 });

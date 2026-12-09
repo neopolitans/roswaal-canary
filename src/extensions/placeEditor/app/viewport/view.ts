@@ -1803,17 +1803,25 @@ export const PROBE_ROUGH = 4;
 export const PROBE_RADIUS = 300;
 
 /**
- * A metal's light: this share of its colour's diffuse light taken away, and
- * what it reflects added in its own colour, this many times its highlight's
- * strength. Fitted to Studio's captures of a Metal block on a lit floor
- * (22 Nov 2026): its sunlit top, which reflects the dark sky, and its shaded
- * sides, which reflect the floor.
+ * A metal's light: this share of its colour's diffuse light from the sun and
+ * the ambient taken away, METAL_LAMP_CUT's of light objects' light, and what
+ * it reflects added in its own colour, METAL_SEEN times its highlight's
+ * strength. Fitted to Studio's captures of test parts (9 Dec 2026): Metal
+ * and SmoothPlastic blocks of one Color side by side, outdoors, in closed
+ * rooms under a PointLight and a SurfaceLight, and in a hangar lit by many
+ * SurfaceLights. Against SmoothPlastic, Studio's sunlit tops, which reflect
+ * the dark sky, were 0.26 to 0.31 (ours 0.30); its sides, which reflect the
+ * lit floor, 0.36 to 0.81 (ours were 1.1 to 2.2); and in the hangar 0.06 to
+ * 0.10 (ours were 0.35), where a metal is lit by its reflections and hardly
+ * at all by the lights. Under one SurfaceLight close by, Studio's were
+ * brighter than ours, before and after.
  */
 export const METAL_DIFFUSE_CUT = 0.7;
+export const METAL_LAMP_CUT = 0.9;
 /** A light object's highlight's gloss against a material's own: twice it, and a metal's sharper (see LIGHT_SHINE). */
 export const LIGHT_GLOSS = 2;
 export const METAL_LIGHT_GLOSS = 6;
-export const METAL_SEEN = 4;
+export const METAL_SEEN = 0.75;
 export const PROBE_STEP = 8;
 
 /**

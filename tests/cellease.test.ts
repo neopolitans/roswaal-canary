@@ -108,7 +108,8 @@ describe("the place's shader", () => {
 	 * adds nothing to a pixel's work. canary.276's (b3e2b83f) until the sky's
 	 * reach went into its maps, which took a lookup a direction out, and a
 	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026);
-	 * canary.289 took out the retired test switches' code, every frame the same.
+	 * canary.289 took out the retired test switches' code, every frame the same;
+	 * Metal's light objects' share was fitted apart from the sun's (9 Dec 2026).
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -117,12 +118,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			92400,
-			"5067b12eb48edef0858f40bfddf75458b343fa92f1dc9508cfdb4837a422f25e",
+			92424,
+			"dcd3f1944db01c2bf0b2bbebbbab0c42e29bc85cf8ec8c197db15f96c6fcb069",
 		]);
 		expect(hash(true)).toEqual([
-			92416,
-			"9e84921731a2b4cd1507a9ef1f252d8e83f3ab70ca3aecd10f0a19fb8bacd61c",
+			92440,
+			"09576c14b0f5c690eab9c5d63a645e66a23d43b34cca49ad22972d43d638e8d6",
 		]);
 	});
 });

@@ -338,7 +338,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Particle resolution",
-						"Pixels particles and beams are drawn at. **Half** draws them at half the pixels across and down, a quarter as many, into a layer laid over the place, smoothed: smoke and sparks that cover much of the view cost far less, and their edges against the parts in front soften a little. Where the place has no Neon glow, bloom or post effects, they are drawn at **Full**, the default. WebGPU, and WebGL2 without MSAA.",
+						"Pixels particles and beams are drawn at. **Half** draws them at half the pixels across and down, a quarter as many, into a layer laid over the place, smoothed: smoke and sparks that cover much of the view cost far less, and their edges against the parts in front soften a little. **Automatic** draws them at half size only while they cover much of the screen. **Full** is the default. On WebGL2, not with MSAA, nor where the place has no Neon glow, bloom or post effects.",
 					],
 					[
 						"Surface reflection accuracy",

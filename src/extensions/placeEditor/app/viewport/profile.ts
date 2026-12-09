@@ -370,6 +370,8 @@ export interface Timed {
 	 * (Redrawn.placesHeld), where counted.
 	 */
 	glowSources?: { drawn: number; frames: number; placesHeld?: number };
+	/** Frames timed, and of them those that drew beams and particles at half size (Redrawn.particlesHalf). */
+	particlesHalf?: { half: number; frames: number };
 	/**
 	 * The GPU's own time for the frame, by its timers, where it has them: the
 	 * waited time can run to the next screen refresh (Safari's often does).

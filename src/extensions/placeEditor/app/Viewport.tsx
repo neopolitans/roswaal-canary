@@ -65,7 +65,15 @@ import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
 import { placeScene, type SceneSince } from "./sceneApi.js";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
-import { AB_ROUNDS, abFileName, abJson, abMeasures, abReport, abWords } from "./viewport/ab.js";
+import {
+	AB_ROUNDS,
+	abFileName,
+	abHalfFrames,
+	abJson,
+	abMeasures,
+	abReport,
+	abWords,
+} from "./viewport/ab.js";
 import { antialiasInfo } from "./viewport/antialias.js";
 import {
 	type AssetProgress,
@@ -2104,6 +2112,15 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 									...(stats.glowFrames.why ? [["Glow, last none", stats.glowFrames.why]] : []),
 								]
 							: []) as [string, string][]),
+						// Particle resolution Half or Automatic: frames with particles drawn at half size, and Automatic's cover.
+						...((stats.particleFrames
+							? [
+									[
+										"Particles at half size",
+										`${stats.particleFrames.half.toLocaleString()} of ${(stats.particleFrames.half + stats.particleFrames.full).toLocaleString()} frames${stats.particleFrames.cover !== undefined ? ` · cover ${stats.particleFrames.cover.toFixed(1)} screens` : ""}`,
+									],
+								]
+							: []) as [string, string][]),
 						// Where the glow's passes ran in the last frame: see glowRect.ts.
 						...((stats.glowArea !== undefined ? [["Glow area", areaText(stats.glowArea)]] : []) as [
 							string,
@@ -2238,6 +2255,7 @@ function AbSection({
 										{m.label}: {abWords(m, ab.rounds)}.
 									</p>
 								))}
+							{abHalfFrames(ab) && <p className="place-summary">{abHalfFrames(ab)}.</p>}
 							<Rows
 								rows={measures.map(
 									(m) =>

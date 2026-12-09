@@ -110,6 +110,62 @@ function seqAt(table: ArrayLike<number>, at: number, n: number, t: number, sprea
 	return v(at + n - 1);
 }
 
+/** The camera as particleScreenShare sees it: its eye, its axes, and its view's extent at one stud. */
+export interface CoverView {
+	eye: readonly number[];
+	forward: readonly number[];
+	right: readonly number[];
+	up: readonly number[];
+	/** The tangent of half the vertical field of view, and width over height. */
+	tanY: number;
+	aspect: number;
+}
+
+/**
+ * The share of the screen one particle covers, 0 to 1: its quad taken as a
+ * square of its Size at its age, facing the camera (Squash keeps its area,
+ * and turned it covers about the same), clipped to the view. None behind
+ * the camera, and none where the shaders draw none (wholly see-through or
+ * no size). Given its emitter's row in `table`, where it is, its age and
+ * lifetime, and its Size and Transparency picks.
+ */
+export function particleScreenShare(
+	table: ArrayLike<number>,
+	row: number,
+	x: number,
+	y: number,
+	z: number,
+	age: number,
+	life: number,
+	sizePick: number,
+	seePick: number,
+	v: CoverView,
+): number {
+	const h = row * EMITTER_HEAD * 4;
+	const t = Math.min(1, age / life);
+	const see = seqAt(table, table[h + 2], table[h + 3], t, seePick);
+	if (1 - Math.max(0, Math.min(1, see)) < 0.5 / 255) return 0;
+	const size = seqAt(table, table[h], table[h + 1], t, sizePick);
+	if (size <= 0) return 0;
+	const dx = x - v.eye[0];
+	const dy = y - v.eye[1];
+	const dz = z - v.eye[2];
+	const depth = dx * v.forward[0] + dy * v.forward[1] + dz * v.forward[2];
+	if (depth <= 0.05) return 0;
+	const high = depth * v.tanY;
+	const wide = high * v.aspect;
+	const cx = (dx * v.right[0] + dy * v.right[1] + dz * v.right[2]) / wide;
+	const cy = (dx * v.up[0] + dy * v.up[1] + dz * v.up[2]) / high;
+	const hx = size / 2 / wide;
+	const hy = size / 2 / high;
+	const across = Math.max(0, Math.min(1, cx + hx) - Math.max(-1, cx - hx));
+	const down = Math.max(0, Math.min(1, cy + hy) - Math.max(-1, cy - hy));
+	return (across * down) / 4;
+}
+
+/** Particles an emitter's cover is worked out from, spread through its count: see EffectsSim.emitterCover. */
+export const COVER_SAMPLES = 24;
+
 /** A colour run in the emitter table at `t`, as colourAt reads a ColorSequence: the shaders' colourSeq. */
 function colourSeq(table: ArrayLike<number>, at: number, n: number, t: number): number[] {
 	if (n === 0) return [1, 1, 1];
@@ -309,6 +365,11 @@ export interface EffectFrame {
 	particles: number;
 	/** Whether the next frame would look different: particles alive or coming, or a texture scrolling. */
 	moving: boolean;
+	/**
+	 * How many screens the particles drawn cover, laid one over another
+	 * (estimated: see emitterCover); 0 where the view did not ask (EffectView.cover).
+	 */
+	cover: number;
 }
 
 /** What the effects are drawn for: where the camera is and what it sees. */
@@ -321,6 +382,8 @@ export interface EffectView {
 	fov: number;
 	/** The quality level's render distance: nothing past it is drawn. Null, none. */
 	reach?: number | null;
+	/** Whether to estimate the particles' cover (EffectFrame.cover): Particle resolution Automatic. */
+	cover?: boolean;
 }
 
 /** The Rendering panel's switches for them. */
@@ -606,6 +669,10 @@ export class EffectsSim {
 		})[] = [];
 		let quads = 0;
 		let instances = 0;
+		let cover = 0;
+		const coverView: CoverView | null = view.cover
+			? { eye, forward, right, up, tanY: Math.tan(view.fov / 2), aspect: view.aspect }
+			: null;
 		if (show.particles) {
 			for (const em of this.emitters) {
 				const d = Math.hypot(em.centre[0] - eye[0], em.centre[1] - eye[1], em.centre[2] - eye[2]);
@@ -620,6 +687,7 @@ export class EffectsSim {
 				timing.step += performance.now() - stepping;
 				if (em.def.timeScale > 0) moving = true;
 				if (em.count === 0 || em.unseen || !seen(em.centre, em.radius)) continue;
+				if (coverView) cover += this.emitterCover(em, coverView);
 				const count = em.count;
 				const texture = em.def.texture && ready(em.def.texture) ? em.def.texture : FALLBACK_DOT;
 				batches.push({
@@ -692,7 +760,38 @@ export class EffectsSim {
 			beams,
 			particles: this.alive,
 			moving,
+			cover,
 		};
+	}
+
+	/**
+	 * How many screens an emitter's particles cover, one over another: up to
+	 * COVER_SAMPLES of them spread through its count, each's share of the
+	 * screen (particleScreenShare), scaled to the count. For Particle
+	 * resolution Automatic, which wants no readback from the GPU.
+	 */
+	protected emitterCover(em: Emitter, view: CoverView): number {
+		const n = em.count;
+		const samples = Math.min(n, COVER_SAMPLES);
+		if (samples === 0) return 0;
+		const data = em.data;
+		let sum = 0;
+		for (let j = 0; j < samples; j++) {
+			const o = Math.floor((j * n) / samples) * P;
+			sum += particleScreenShare(
+				this.table,
+				em.row,
+				data[o],
+				data[o + 1],
+				data[o + 2],
+				data[o + AGE],
+				data[o + LIFE],
+				data[o + SIZE_PICK],
+				data[o + SEE_PICK],
+				view,
+			);
+		}
+		return (sum * n) / samples;
 	}
 
 	/** Room in the buffers for `quads` quads and `instances` particles. */

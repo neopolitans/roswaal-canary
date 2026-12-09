@@ -108,6 +108,7 @@ import {
 	type OccupancyWrite,
 	occupancyWrites,
 } from "./occupancy.js";
+import { ParticleAuto } from "./particleAuto.js";
 import { lightGridFor } from "./prepare.js";
 import {
 	type Probe,
@@ -4483,6 +4484,14 @@ export class WebGpuView implements ViewRenderer {
 				...(this.glowMrtMissed > 0 ? { inPassDropped: this.glowMrtMissed } : {}),
 			},
 			...(this.glowShare !== undefined ? { glowArea: this.glowShare } : {}),
+			...(this.particleHalf || this.particleAuto
+				? {
+						particleFrames: {
+							...this.particleFrames,
+							...(this.particleAuto ? { cover: fx?.cover ?? 0 } : {}),
+						},
+					}
+				: {}),
 		};
 	}
 
@@ -9105,12 +9114,29 @@ fn at(c: vec2i) -> u32 {
 		// something else wants it, as with no depth of field. Blended over the
 		// place instead (dofOver), the handles and selection lines drawn in the
 		// place's pass without it are drawn after it, against the depth.
+		// Particle resolution Half: beams and particles drawn at half size once
+		// the place's pass ends, in every lit view, glow or none, moving or
+		// still (see halfFxOver); only where the last frame drew any, so a
+		// view with none splits no pass for them. Automatic: by the last
+		// frame's cover (particleHalfNow).
+		const fxDrawn = (this.effects?.last.quads ?? 0) > 0;
+		const halfFx =
+			this.particleHalfNow() &&
+			!wire &&
+			mode !== "overdraw" &&
+			mode !== "density" &&
+			this.probe !== "depth" &&
+			fxDrawn &&
+			this.halfFxReady();
+		if (fxDrawn && (this.particleHalf || this.particleAuto)) {
+			if (halfFx) this.particleFrames.half++;
+			else this.particleFrames.full++;
+		}
+		if (halfFx) this.redrawn.particlesHalf++;
 		const depthPast =
 			hlOn ||
-			(!!glow &&
-				(this.particleHalf ||
-					this.handleDraws.length > 0 ||
-					(!!this.selection && this.hideBehind))) ||
+			halfFx ||
+			(!!glow && (this.handleDraws.length > 0 || (!!this.selection && this.hideBehind))) ||
 			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
 		const depthAfter = depthPast || dof;
 		// What the composite's pass loads: cleared where only the depth of field
@@ -9150,9 +9176,15 @@ fn at(c: vec2i) -> u32 {
 			this.samples === 1 &&
 			featureOn(this.render.features, "glowMrtTest");
 		const mrt = mrtWanted ? this.glowMrtFor(litBits, lit) : null;
+		// Half-size effects with no frame of the place's own to lay them over:
+		// laid over the screen in the place's pass taken up again (halfFxOver).
+		// Not with glowMrtTest's pass, whose second target that would end.
+		const halfOver = halfFx && !glow && !mrtWanted;
 		// What the pass laying the glow after it draws against the place's depth.
 		const mrtDepthLater =
 			!!mrt && !dofOver && (!!this.selection || this.handleDraws.length > 0 || !!this.overlay);
+		// The place's depth kept once its pass ends: see the pass below.
+		const placeDepthStore = depthAfter || (mrt ? mrtDepthLater : sourced && !held && !glowFirst);
 		// Counted for the Profiler's Live view: how this frame lays its glow.
 		if (this.glowing && show.glow) {
 			const counts = this.glowFrames;
@@ -9212,7 +9244,7 @@ fn at(c: vec2i) -> u32 {
 		let placeTwins: TwinPass | null = null;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter);
-			this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
+			this.fxLater = halfFx;
 			if (!this.fxLater) this.drawEffects(pass, camera);
 		} else {
 			pass = encoder.beginRenderPass({
@@ -9222,6 +9254,8 @@ fn at(c: vec2i) -> u32 {
 						...(glowSplit
 							? this.kept(fastMove ? screen : viewOf(this.frame!))
 							: this.into(glow ? viewOf(this.frame!) : screen)),
+						// Its samples kept for the pass taken up again (halfFxOver).
+						...(halfOver && this.samples > 1 ? { storeOp: "store" as const } : {}),
 						clearValue: heat
 							? { r: 0, g: 0, b: 0, a: 1 }
 							: wire
@@ -9251,10 +9285,7 @@ fn at(c: vec2i) -> u32 {
 					// not where it was drawn first (glowFirst), which stored a depth
 					// nothing read (glow review item 2), nor where the pass draws it
 					// (glowMrtTest), unless the pass laying the glow draws against it.
-					depthStoreOp:
-						depthAfter || capture || (mrt ? mrtDepthLater : sourced && !held && !glowFirst)
-							? "store"
-							: "discard",
+					depthStoreOp: placeDepthStore || capture ? "store" : "discard",
 				},
 			});
 			pass.setBindGroup(0, this.bind);
@@ -9380,9 +9411,12 @@ fn at(c: vec2i) -> u32 {
 				// frames after: see heldPlace.
 				if (capture) pass = this.keepPlace(encoder, pass, depthAfter, lean, work);
 				// Beams and particles, over everything see-through, farthest first:
-				// here, or at half size once the pass ends (drawHalfEffects).
-				this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
-				if (!this.fxLater) this.drawEffects(pass, camera);
+				// here, or at half size: once the pass ends, over the frame the
+				// composite reads (drawHalfEffects); else over the screen, the
+				// pass ended and taken up again here (halfFxOver).
+				this.fxLater = halfFx && !!glow;
+				if (halfOver) pass = this.halfFxOver(encoder, pass, camera, screen, placeDepthStore);
+				else if (!this.fxLater) this.drawEffects(pass, camera);
 				// Moving: the glow over the place, beams and particles, as the composite lays it.
 				// Inside the glow's rectangle alone: past it there is none to lay.
 				// Its time stays in the place's stage: a pass of its own would
@@ -9668,6 +9702,7 @@ fn at(c: vec2i) -> u32 {
 		const simulating = performance.now();
 		// Beams and particles past the render distance are not drawn, as parts are not.
 		fx.reach = this.quality.distance;
+		fx.cover = this.particleAuto;
 		fx.draw(
 			pass,
 			camera,
@@ -9697,25 +9732,58 @@ fn at(c: vec2i) -> u32 {
 	private fxDepthPipe: GPURenderPipeline | null = null;
 	private fxDepthSamples = 0;
 	private fxUpPipe: GPURenderPipeline | null = null;
+	/** The layer laid over in the place's pass taken up again (halfFxOver): its samples, against its depth. */
+	private fxOverPipe: GPURenderPipeline | null = null;
+	private fxOverSamples = 0;
 
 	setParticleHalf(on: boolean): void {
 		if (on === this.particleHalf) return;
 		this.particleHalf = on;
-		// Back to Full: the layer and its depth given back, this size's and any kept aside.
-		if (!on) {
-			this.fxLayer?.destroy();
-			this.fxLayerDepth?.destroy();
-			this.fxLayer = null;
-			this.fxLayerDepth = null;
-			const aside = this.aside;
-			if (aside) {
-				aside.fxLayer?.destroy();
-				aside.fxLayerDepth?.destroy();
-				aside.fxLayer = null;
-				aside.fxLayerDepth = null;
-			}
-		}
+		if (!on && !this.autoHalf.half) this.dropFxLayer();
 		this.onRedraw?.();
+	}
+
+	/** Particle resolution Automatic: see particleAuto.ts. Its cover estimated by the effects each frame. */
+	private particleAuto = false;
+	private autoHalf = new ParticleAuto();
+	/** Frames with effects drawn, at half size and at full, while Half or Automatic: RenderStats.particleFrames. */
+	private particleFrames = { half: 0, full: 0 };
+
+	setParticleAuto(on: boolean): void {
+		if (on === this.particleAuto) return;
+		this.particleAuto = on;
+		this.autoHalf.reset();
+		if (!on && !this.particleHalf) this.dropFxLayer();
+		this.onRedraw?.();
+	}
+
+	/**
+	 * Whether this frame draws the effects at half size, as Particle
+	 * resolution says: Half, or Automatic by the last frame's cover. Called
+	 * once a frame. Automatic going back to full size gives the layer back.
+	 */
+	private particleHalfNow(): boolean {
+		if (this.particleHalf) return true;
+		if (!this.particleAuto) return false;
+		const was = this.autoHalf.half;
+		const half = this.autoHalf.update(this.effects?.last.cover ?? 0, performance.now());
+		if (was && !half) this.dropFxLayer();
+		return half;
+	}
+
+	/** Back to full size: the layer and its depth given back, this size's and any kept aside. */
+	private dropFxLayer(): void {
+		this.fxLayer?.destroy();
+		this.fxLayerDepth?.destroy();
+		this.fxLayer = null;
+		this.fxLayerDepth = null;
+		const aside = this.aside;
+		if (aside) {
+			aside.fxLayer?.destroy();
+			aside.fxLayerDepth?.destroy();
+			aside.fxLayer = null;
+			aside.fxLayerDepth = null;
+		}
 	}
 
 	/**
@@ -9733,7 +9801,45 @@ fn at(c: vec2i) -> u32 {
 	private halfFxReady(): boolean {
 		const d = this.device;
 		const samples = this.samples;
-		if (this.fxDepthPipe && this.fxDepthSamples === samples && this.fxUpPipe) return true;
+		if (
+			this.fxDepthPipe &&
+			this.fxDepthSamples === samples &&
+			this.fxUpPipe &&
+			this.fxOverPipe &&
+			this.fxOverSamples === samples
+		)
+			return true;
+		const laid: GPUColorTargetState = {
+			format: this.format,
+			blend: {
+				color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+				alpha: { srcFactor: "zero", dstFactor: "one" },
+			},
+		};
+		if (!this.fxOverPipe || this.fxOverSamples !== samples) {
+			const module = d.createShaderModule({ code: FX_UP });
+			this.buildLater(
+				`Half-size effects' layer in the place's pass (${samples} samples)`,
+				() =>
+					d.createRenderPipelineAsync({
+						layout: "auto",
+						vertex: { module, entryPoint: "vsUp" },
+						fragment: { module, entryPoint: "fsUp", targets: [laid] },
+						primitive: { topology: "triangle-list" },
+						depthStencil: {
+							format: "depth32float",
+							depthWriteEnabled: false,
+							depthCompare: "always",
+						},
+						multisample: { count: samples },
+					}),
+				(pipe) => {
+					if (this.samples !== samples) return;
+					this.fxOverPipe = pipe;
+					this.fxOverSamples = samples;
+				},
+			);
+		}
 		if (!this.fxDepthPipe || this.fxDepthSamples !== samples) {
 			const module = d.createShaderModule({ code: fxHalfDepth(samples) });
 			this.buildLater(
@@ -9768,15 +9874,7 @@ fn at(c: vec2i) -> u32 {
 						fragment: {
 							module,
 							entryPoint: "fsUp",
-							targets: [
-								{
-									format: this.format,
-									blend: {
-										color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-										alpha: { srcFactor: "zero", dstFactor: "one" },
-									},
-								},
-							],
+							targets: [laid],
 						},
 						primitive: { topology: "triangle-list" },
 					}),
@@ -9788,9 +9886,73 @@ fn at(c: vec2i) -> u32 {
 		return false;
 	}
 
+	/** The effects at half size, laid over the frame the composite reads (the glow's path). */
 	private drawHalfEffects(encoder: GPUCommandEncoder, camera: Camera): void {
+		if (!this.frame || !this.fxUpPipe || !this.drawHalfLayer(encoder, camera)) return;
+		const up = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ view: viewOf(this.frame), loadOp: "load", storeOp: "store" }],
+		});
+		up.setPipeline(this.fxUpPipe);
+		up.setBindGroup(0, this.fxLayerGroup(this.fxUpPipe));
+		up.draw(3);
+		up.end();
+	}
+
+	private fxLayerGroup(pipe: GPURenderPipeline): GPUBindGroup {
+		return this.device.createBindGroup({
+			layout: pipe.getBindGroupLayout(0),
+			entries: [
+				{ binding: 0, resource: viewOf(this.fxLayer!) },
+				{ binding: 1, resource: this.sampler },
+			],
+		});
+	}
+
+	/**
+	 * The effects at half size where the place is drawn straight into the
+	 * screen (no glow or post effect, or the camera moving): the place's pass
+	 * ended, the layer drawn, and the pass taken up again where it was, the
+	 * layer laid over first; what the pass drew after the effects is drawn
+	 * in it. Until canary.309 these frames drew them at full size whatever
+	 * Particle resolution said. With several samples a pixel the place's pass
+	 * kept them (see frame), and they are laid over at each sample.
+	 */
+	private halfFxOver(
+		encoder: GPUCommandEncoder,
+		pass: GPURenderPassEncoder,
+		camera: Camera,
+		target: GPUTextureView,
+		depthStore: boolean,
+	): GPURenderPassEncoder {
+		pass.end();
+		const drawn = this.drawHalfLayer(encoder, camera);
+		const next = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ ...this.into(target), loadOp: "load" }],
+			depthStencilAttachment: {
+				view: viewOf(this.depth!),
+				depthLoadOp: "load",
+				depthStoreOp: depthStore ? "store" : "discard",
+			},
+		});
+		if (drawn && this.fxOverPipe) {
+			next.setPipeline(this.fxOverPipe);
+			next.setBindGroup(0, this.fxLayerGroup(this.fxOverPipe));
+			next.draw(3);
+		} else this.drawEffects(next, camera);
+		next.setBindGroup(0, this.bind);
+		return next;
+	}
+
+	/**
+	 * The half-size layer drawn: the frame's depth made half size, then the
+	 * effects into the layer against it. False, with nothing drawn, until
+	 * its pipelines are built.
+	 */
+	private drawHalfLayer(encoder: GPUCommandEncoder, camera: Camera): boolean {
 		const d = this.device;
-		if (!this.frame || !this.depth) return;
+		if (!this.depth) return false;
 		const size = [Math.max(1, Math.ceil(this.width / 2)), Math.max(1, Math.ceil(this.height / 2))];
 		if (!this.fxLayer || this.fxLayer.width !== size[0] || this.fxLayer.height !== size[1]) {
 			this.fxLayer?.destroy();
@@ -9807,7 +9969,7 @@ fn at(c: vec2i) -> u32 {
 			});
 		}
 		const layerDepth = this.fxLayerDepth!;
-		if (!this.halfFxReady() || !this.fxDepthPipe || !this.fxUpPipe) return;
+		if (!this.halfFxReady() || !this.fxDepthPipe) return false;
 		const down = encoder.beginRenderPass({
 			colorAttachments: [],
 			depthStencilAttachment: {
@@ -9827,10 +9989,13 @@ fn at(c: vec2i) -> u32 {
 		);
 		down.draw(3);
 		down.end();
+		// Timed with the place, the depth made small with it (see passTimes):
+		// untimed, both fell to the next pass timed, the glow's or the composite's.
 		const fx = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
 			colorAttachments: [
 				{
-					view: viewOf(this.fxLayer),
+					view: viewOf(this.fxLayer!),
 					clearValue: { r: 0, g: 0, b: 0, a: 0 },
 					loadOp: "clear",
 					storeOp: "store",
@@ -9844,22 +10009,7 @@ fn at(c: vec2i) -> u32 {
 		});
 		this.drawEffects(fx, camera, true);
 		fx.end();
-		const up = encoder.beginRenderPass({
-			colorAttachments: [{ view: viewOf(this.frame), loadOp: "load", storeOp: "store" }],
-		});
-		up.setPipeline(this.fxUpPipe);
-		up.setBindGroup(
-			0,
-			d.createBindGroup({
-				layout: this.fxUpPipe.getBindGroupLayout(0),
-				entries: [
-					{ binding: 0, resource: viewOf(this.fxLayer) },
-					{ binding: 1, resource: this.sampler },
-				],
-			}),
-		);
-		up.draw(3);
-		up.end();
+		return true;
 	}
 
 	animates(): boolean {
@@ -12456,6 +12606,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		coarseCells: 0,
 		glowSources: 0,
 		placesHeld: 0,
+		particlesHalf: 0,
 		depthOfField: 0,
 		depthOfFieldGathered: 0,
 	};

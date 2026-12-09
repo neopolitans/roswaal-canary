@@ -227,9 +227,29 @@ export function abReport(result: AbResult): string {
 		lines.push(
 			`  ${m.label.padEnd(24)}${msText(m.a).padStart(10)}${msText(m.b).padStart(10)}  ${abWords(m, result.rounds)}`,
 		);
+	const half = abHalfFrames(result);
+	if (half) lines.push("", half);
 	if (result.gpuErrors?.length)
 		lines.push("", "GPU errors:", ...result.gpuErrors.map((e) => `  ${e}`));
 	return lines.join("\n");
+}
+
+/**
+ * "Particles at half size: A 0 of 180 frames · B 180 of 180", where either
+ * side drew any at half size (Particle resolution Half or Automatic), so a
+ * run of Automatic shows whether it took half size at the camera. Null where neither did.
+ */
+export function abHalfFrames(result: AbResult): string | null {
+	const sum = { A: { half: 0, frames: 0 }, B: { half: 0, frames: 0 } };
+	for (const t of result.turns) {
+		const h = t.timed.particlesHalf;
+		if (!h) continue;
+		sum[t.side].half += h.half;
+		sum[t.side].frames += h.frames;
+	}
+	if (sum.A.half === 0 && sum.B.half === 0) return null;
+	const side = (s: "A" | "B") => `${s} ${sum[s].half} of ${sum[s].frames} frames`;
+	return `Particles at half size: ${side("A")} · ${side("B")}`;
 }
 
 const AB_FILE = "roswaal-ab";

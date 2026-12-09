@@ -21,7 +21,16 @@
  */
 
 import type { SceneEffects } from "../../core/effects.js";
-import { EffectsSim, type Emitter, emitPoint, PARTICLES_MOST, spreadDirection } from "./effects.js";
+import {
+	COVER_SAMPLES,
+	type CoverView,
+	EffectsSim,
+	type Emitter,
+	emitPoint,
+	PARTICLES_MOST,
+	particleScreenShare,
+	spreadDirection,
+} from "./effects.js";
 
 /** Words a ring slot, and a birth sent: see RingSim. */
 export const RING_SLOT = 16;
@@ -29,6 +38,8 @@ export const RING_SLOT = 16;
 export const RING_SEGMENT = 16;
 /** Slots tried past a held one before a birth is given up. */
 const RING_PROBES = 64;
+/** A slot's words kept on the CPU for the cover estimate: position, birth, velocity, rotation, lifetime, spin, picks. */
+const KEPT = 12;
 
 /** Enum.NormalId as an axis and a sign, as effects.ts has them. */
 const NORMALS: [number, number][] = [
@@ -148,6 +159,63 @@ export class RingSim extends EffectsSim {
 			base += em.cap;
 		}
 		this.slots = base;
+		this.kept = new Float32Array(base * KEPT);
+	}
+
+	/**
+	 * Each slot's birth as written to the GPU, its first KEPT words: where
+	 * and when it was born, how it went, its lifetime and its picks. Read
+	 * only for the cover estimate, a few particles an emitter.
+	 */
+	private kept: Float32Array;
+
+	/** EffectsSim's, from the births kept: each sampled particle where vsRing puts it now (ringMotion). */
+	protected override emitterCover(em: Emitter, view: CoverView): number {
+		const ring = this.rings[em.row];
+		let first = ring.next - Math.min(em.cap, ring.next - ring.since);
+		while (first < ring.next && ring.death[first % em.cap] <= ring.clock) first++;
+		const range = ring.next - first;
+		const samples = Math.min(range, COVER_SAMPLES);
+		if (samples <= 0) return 0;
+		const kept = this.kept;
+		const [ax, ay, az] = ring.accel;
+		const lambda = ring.lambda;
+		let sum = 0;
+		for (let j = 0; j < samples; j++) {
+			const local = (first + Math.floor((j * range) / samples)) % em.cap;
+			const o = (ring.base + local) * KEPT;
+			const age = ring.clock - kept[o + 3];
+			// Dead between the living: drawn as nothing.
+			if (!(age >= 0) || age >= kept[o + 8]) continue;
+			// ringMotion's position, without its arrays.
+			let x: number;
+			let y: number;
+			let z: number;
+			if (Math.abs(lambda) < 1e-6) {
+				const h = 0.5 * age * age;
+				x = kept[o] + kept[o + 4] * age + ax * h;
+				y = kept[o + 1] + kept[o + 5] * age + ay * h;
+				z = kept[o + 2] + kept[o + 6] * age + az * h;
+			} else {
+				const k = (1 - Math.exp(-lambda * age)) / lambda;
+				x = kept[o] + (ax / lambda) * age + (kept[o + 4] - ax / lambda) * k;
+				y = kept[o + 1] + (ay / lambda) * age + (kept[o + 5] - ay / lambda) * k;
+				z = kept[o + 2] + (az / lambda) * age + (kept[o + 6] - az / lambda) * k;
+			}
+			sum += particleScreenShare(
+				this.table,
+				em.row,
+				x,
+				y,
+				z,
+				age,
+				kept[o + 8],
+				kept[o + 10],
+				kept[o + 11],
+				view,
+			);
+		}
+		return (sum * range) / samples;
 	}
 
 	/** How many segments the GPU's table holds room for: a power of two, for its search. */
@@ -276,6 +344,8 @@ export class RingSim extends EffectsSim {
 		const local = ring.next % em.cap;
 		this.birthWords[o + 14] = local;
 		this.birthWords[o + 15] = ring.base + local;
+		// Kept here too, what the cover estimate reads (emitterCover).
+		this.kept.set(b.subarray(o, o + KEPT), (ring.base + local) * KEPT);
 		ring.death[local] = birth + life;
 		ring.next++;
 		this.born++;

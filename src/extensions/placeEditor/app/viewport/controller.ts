@@ -246,8 +246,8 @@ export interface ViewportOptions {
 	reflectionUpdates?: "auto" | "follow" | "32" | "64" | "128";
 	/** Effects' frames with the camera still, every display frame or fewer: see view.ts's stillSkip. */
 	stillFrames?: "auto" | "full" | "half" | "third" | "quarter";
-	/** Beams and particles at half size: see WebGpuView.drawHalfEffects. */
-	particleResolution?: "full" | "half";
+	/** Beams and particles at half size, or Automatic while they cover much of the screen: see particleAuto.ts. */
+	particleResolution?: "auto" | "full" | "half";
 	/** The depth path as measured (auto), or set for every frame: see depthChoice.ts. */
 	depthPath?: "auto" | "full" | "lean";
 	/**
@@ -3702,6 +3702,7 @@ export class ViewportController {
 		this.view?.setAmbientGrid?.(ambientGrid(this.options.ambientLighting, touch, level));
 		this.view?.setSkyReach?.(skyLightReach(this.options.skyReach, level));
 		this.view?.setParticleHalf?.(this.options.particleResolution === "half");
+		this.view?.setParticleAuto?.(this.options.particleResolution === "auto");
 		this.view?.setReflectionGrid?.(reflectionGrid(this.options.reflectionUpdates, touch, level));
 	}
 
@@ -4247,6 +4248,7 @@ export class ViewportController {
 		});
 		const sourcesWere = view?.redraws?.().glowSources;
 		const placesWere = view?.redraws?.().placesHeld ?? 0;
+		const halfWere = view?.redraws?.().particlesHalf;
 		const times = await this.waitedFrames(n, PROFILE_BUDGET, undefined, () => {
 			const s = this.view?.stats();
 			if (!s) return;
@@ -4259,9 +4261,13 @@ export class ViewportController {
 		view?.setProfiling(null);
 		const sourcesNow = view?.redraws?.().glowSources;
 		const placesNow = view?.redraws?.().placesHeld ?? 0;
+		const halfNow = view?.redraws?.().particlesHalf;
 		return {
 			label,
 			...spread(times),
+			...(halfWere !== undefined && halfNow !== undefined
+				? { particlesHalf: { half: halfNow - halfWere, frames: times.length } }
+				: {}),
 			...(sourcesWere !== undefined && sourcesNow !== undefined
 				? {
 						glowSources: {

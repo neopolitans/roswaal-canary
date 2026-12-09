@@ -178,7 +178,7 @@ describe("particles kept on the GPU", () => {
 		expect(text).not.toContain("fn vsParticle(");
 		// The looks are vsParticle's own text, its corner given rather than picked.
 		const body = (s: string, from: string) =>
-			s.slice(s.indexOf(from), s.indexOf("// How much of the air"));
+			s.slice(s.indexOf(from), s.indexOf("// The effects' own curve"));
 		expect(body(text, "let h = ids.x")).toBe(
 			body(EFFECT_SHADER, "let h = ids.x").replace(/\n\s*let k = corners\[vi\];/, ""),
 		);

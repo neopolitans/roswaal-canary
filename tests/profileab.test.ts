@@ -12,6 +12,7 @@ import {
 	type AbTurn,
 	abChanges,
 	abFileName,
+	abHalfFrames,
 	abJson,
 	abMeasures,
 	abReport,
@@ -143,5 +144,20 @@ describe("the Profiler's A/B", () => {
 		const text = abReport(r);
 		expect(text).toContain("Light object grid: 4 → Off");
 		expect(text).toContain("GPU");
+		expect(text).not.toContain("half size");
+	});
+
+	it("says how many frames each side drew particles at half size, where either did", () => {
+		const t = turns([15, 15], [14, 14]).map((turn) => ({
+			...turn,
+			timed: {
+				...turn.timed,
+				particlesHalf: { half: turn.side === "B" ? 30 : 0, frames: 30 },
+			},
+		}));
+		const r = result(t);
+		expect(abHalfFrames(r)).toBe("Particles at half size: A 0 of 60 frames · B 60 of 60 frames");
+		expect(abReport(r)).toContain("Particles at half size: A 0 of 60 frames · B 60 of 60 frames");
+		expect(abHalfFrames(result(turns([15, 15], [14, 14])))).toBeNull();
 	});
 });

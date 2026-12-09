@@ -236,6 +236,8 @@ export class GlEffects {
 	private sim = new EffectsSim(undefined);
 	/** The quality level's render distance: beams and particles past it are left out. */
 	reach: number | null = null;
+	/** Whether each frame estimates the particles' cover (last.cover): Particle resolution Automatic. */
+	cover = false;
 	private program: WebGLProgram;
 	private block: WebGLUniformLocation | null;
 	private logFar: WebGLUniformLocation | null;
@@ -251,7 +253,11 @@ export class GlEffects {
 	private indices: WebGLBuffer;
 	private room = 0;
 	private fallbacks = new Map<string, WebGLTexture>();
-	last: Pick<EffectFrame, "beams" | "particles" | "moving"> & { draws: number; quads: number } = {
+	last: Pick<EffectFrame, "beams" | "particles" | "moving" | "cover"> & {
+		draws: number;
+		quads: number;
+	} = {
+		cover: 0,
 		beams: 0,
 		particles: 0,
 		moving: false,
@@ -384,14 +390,21 @@ export class GlEffects {
 	): void {
 		const mode = render.mode;
 		if (this.sim.empty || !lighting || !effectsShown(mode)) {
-			this.last = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
+			this.last = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0, cover: 0 };
 			return;
 		}
 		const gl = this.host.gl;
 		const ready = (asset: string) => this.host.imageTexture(asset) !== undefined;
 		const aspect = width / height;
 		const frame = this.sim.frame(
-			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
+			{
+				eye: camera.eye,
+				at: camera.at,
+				aspect,
+				fov: camera.fovY ?? FOV,
+				reach: this.reach,
+				cover: this.cover,
+			},
 			now,
 			show,
 			ready,

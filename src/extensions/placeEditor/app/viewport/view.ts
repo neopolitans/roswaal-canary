@@ -158,8 +158,10 @@ export interface ViewRenderer {
 	setReflectionGrid?(cell: number | null): void;
 	/** Light objects from a grid round the camera, its finest cell in studs; null, every pixel's own. */
 	setLightGrid?(cell: number | null | "auto"): void;
-	/** Beams and particles at half size, where the frame has a glow pass: see Particle resolution. */
+	/** Beams and particles at half size: see Particle resolution. */
 	setParticleHalf?(on: boolean): void;
+	/** Particle resolution Automatic: at half size while they cover much of the screen (particleAuto.ts). */
+	setParticleAuto?(on: boolean): void;
 	/** The GPU's errors seen so far, each once, oldest first: see WebGpuView.gpuErrors. */
 	gpuErrors?(): readonly string[];
 	/** Ambient lighting's Grid: see FEATURE_BIT.skyGrid. */
@@ -1950,6 +1952,8 @@ export interface Redrawn {
 	glowSources?: number;
 	/** Frames that took the place as held, effects alone drawn over it: see WebGpuView.heldPlace. */
 	placesHeld?: number;
+	/** Frames that drew beams and particles at half size: see Particle resolution. */
+	particlesHalf?: number;
 	/** Frames that blurred the place for a DepthOfFieldEffect: see WebGpuView.blurByDepth. */
 	depthOfField?: number;
 	/** Of those, the frames whose blur was gathered, too wide for the half or quarter-size frame: see dofBlock. */
@@ -3805,6 +3809,13 @@ export interface RenderStats {
 	 * (with why, the last time); and moving frames that drew no source.
 	 */
 	glowFrames?: GlowFrames;
+	/**
+	 * Frames drawn since the view was made with beams or particles in them,
+	 * at half size and at full, while Particle resolution is Half or
+	 * Automatic; and with Automatic, the last frame's cover estimate, in
+	 * screens (EffectFrame.cover).
+	 */
+	particleFrames?: { half: number; full: number; cover?: number };
 	/**
 	 * The share of the screen, 0 to 1, the last frame's glow rectangle
 	 * covered (see glowRect.ts): its passes ran inside it alone. 0 where it

@@ -44,6 +44,13 @@ const BUFFER = {
 const STAGE = { VERTEX: 0x1, FRAGMENT: 0x2 } as const;
 const TEXTURE = { COPY_DST: 0x2, TEXTURE_BINDING: 0x4 } as const;
 
+/**
+ * The most a particle's air's share may differ across its quad for one share
+ * to stand for all of it (fxAirFlat): each pixel's then within half of this.
+ */
+export const AIR_FLAT = 0.25 / 255;
+const AIR_FLAT_TEXT = AIR_FLAT.toFixed(8);
+
 /** The effects' shader: its own block, and the image in group 1 as Decals have it. */
 export const EFFECT_SHADER = /* wgsl */ `
 struct FxU {
@@ -59,6 +66,8 @@ struct FxU {
 struct FxOut {
 	@builtin(position) clip: vec4f, @location(0) world: vec3f, @location(1) uv: vec2f,
 	@location(2) colour: vec4f, @location(3) look: vec3f,
+	// The air's share over the whole quad (fxAirFlat), or -1: worked out pixel by pixel.
+	@location(4) @interpolate(flat) air: f32,
 };
 @vertex fn vsFx(@location(0) pos: vec3f, @location(1) uv: vec2f, @location(2) colour: vec4f, @location(3) look: vec3f) -> FxOut {
 	var o: FxOut;
@@ -67,7 +76,26 @@ struct FxOut {
 	o.uv = uv;
 	o.colour = colour;
 	o.look = look;
+	// A beam's: pixel by pixel, where there is air.
+	o.air = select(0.0, -1.0, fx.fogColour.w > 0.5);
 	return o;
+}
+// The air's share over a point this far off: the fog's, or the haze's.
+fn fxAirShare(d: f32) -> f32 {
+	if (fx.fog.z > 0.5) { return clamp((d - fx.fog.x) / max(fx.fog.y - fx.fog.x, 1.0), 0.0, 1.0); }
+	return 1.0 - exp(-d * fx.fog.w);
+}
+// A particle's air, once for the whole of it: every point of its quad lies
+// within reach of p, so its share lies between the share reach nearer and
+// reach farther; where those differ by no more than ${AIR_FLAT_TEXT}, their
+// middle is within half that of every pixel's. Else -1, worked out pixel by
+// pixel (fsFx). Large particles near the camera in thick haze are those.
+fn fxAirFlat(p: vec3f, reach: f32) -> f32 {
+	if (fx.fogColour.w < 0.5) { return 0.0; }
+	let d = length(fx.camPos.xyz - p);
+	let near = fxAirShare(max(d - reach, 0.0));
+	let far = fxAirShare(d + reach);
+	return select((near + far) * 0.5, -1.0, far - near > ${AIR_FLAT_TEXT});
 }
 // A keypoint run of the table at t, as effects.ts's numberAt reads a NumberSequence.
 fn seqAt(at: u32, n: u32, t: f32, spread: f32) -> f32 {
@@ -204,16 +232,9 @@ fn flipFrame(mode: f32, frames: f32, t: f32, run: f32, slot: u32) -> f32 {
 	o.uv = vec2f(select(rect.x + rect.z, rect.x, k.x < 0.0), select(rect.y + rect.w, rect.y, k.y > 0.0));
 	o.colour = vec4f(colourSeq(u32(h1.z), u32(h1.w), t), alpha);
 	o.look = look.xyz;
+	// Its corners extent times the squash's length from p, however turned.
+	o.air = fxAirFlat(p, extent * length(squash));
 	return o;
-}
-// How much of the air's colour lies over a point this far off: the fog, or the haze.
-fn fxAir(d: f32, y: f32) -> vec4f {
-	if (fx.fogColour.w < 0.5) { return vec4f(0.0); }
-	if (fx.fog.z > 0.5) {
-		let k = clamp((d - fx.fog.x) / max(fx.fog.y - fx.fog.x, 1.0), 0.0, 1.0);
-		return vec4f(fx.fogColour.rgb, k);
-	}
-	return vec4f(fx.hazeColour.rgb, 1.0 - exp(-d * fx.fog.w));
 }
 // The effects' own curve, channel by channel, so a cyan beam stays cyan.
 fn fxCurve(x: vec3f) -> vec3f {
@@ -228,12 +249,17 @@ fn fxCurve(x: vec3f) -> vec3f {
 	let albedo = pow(t.rgb * i.colour.rgb, vec3f(2.2));
 	let added = clamp(i.look.x, 0.0, 1.0);
 	if (fx.light.w > 2.5) { return vec4f(pow(min(albedo, vec3f(1.0)), vec3f(1.0 / 2.2)) * a, a * (1.0 - added)); }
-	let air = fxAir(length(fx.camPos.xyz - i.world), i.world.y);
+	// The air's share: the particle's own (fxAirFlat), or this pixel's. Pixel
+	// by pixel for every particle, it cost an A12X 6 ms with the camera
+	// inside an engine's exhaust (canary.309), the screen covered many times.
+	var air = i.air;
+	if (air < 0.0) { air = fxAirShare(length(fx.camPos.xyz - i.world)); }
+	let airColour = select(fx.hazeColour.rgb, fx.fogColour.rgb, fx.fog.z > 0.5);
 	// Its own light (Brightness, as its square root) or the place's, then the
 	// air; scaled by its opacity before the curve, not after.
 	let own = albedo * sqrt(max(i.look.z, 0.0));
 	let lit = albedo * fx.light.rgb * ${FX_CURVE.lit};
-	let light = mix(mix(own, lit, clamp(i.look.y, 0.0, 1.0)), air.rgb, air.a);
+	let light = mix(mix(own, lit, clamp(i.look.y, 0.0, 1.0)), airColour, air);
 	return vec4f(fxCurve(light * a * fx.camPos.w), a * (1.0 - added));
 }
 `;
@@ -264,6 +290,8 @@ export class GpuEffects {
 	private sim = new EffectsSim(undefined);
 	/** The quality level's render distance: beams and particles past it are left out. */
 	reach: number | null = null;
+	/** Whether each frame estimates the particles' cover (last.cover): Particle resolution Automatic. */
+	cover = false;
 	private drawn!: GPURenderPipeline;
 	/** Particles: an instance each, the quad built by vsParticle. */
 	private particlePipe!: GPURenderPipeline;
@@ -282,7 +310,11 @@ export class GpuEffects {
 	private room = 0;
 	private fallbacks = new Map<string, GPUBindGroup>();
 	/** What the last frame drew, for the Rendering panel, and whether it moves. */
-	last: Pick<EffectFrame, "beams" | "particles" | "moving"> & { draws: number; quads: number } = {
+	last: Pick<EffectFrame, "beams" | "particles" | "moving" | "cover"> & {
+		draws: number;
+		quads: number;
+	} = {
+		cover: 0,
 		beams: 0,
 		particles: 0,
 		moving: false,
@@ -479,7 +511,7 @@ export class GpuEffects {
 			return;
 		}
 		const mode = render.mode;
-		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
+		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0, cover: 0 };
 		// The lighting heatmap is of lights reaching surfaces; the wireframe of the place's shapes.
 		const drawnPipe = half ? this.halfDrawn : this.drawn;
 		const particlePipe = half ? this.halfParticlePipe : this.particlePipe;
@@ -491,7 +523,14 @@ export class GpuEffects {
 		const aspect = width / height;
 		this.uploadMs = 0;
 		const frame = this.sim.frame(
-			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
+			{
+				eye: camera.eye,
+				at: camera.at,
+				aspect,
+				fov: camera.fovY ?? FOV,
+				reach: this.reach,
+				cover: this.cover,
+			},
 			now,
 			show,
 			ready,
@@ -712,7 +751,7 @@ export class GpuEffects {
 		half: boolean,
 	): void {
 		const mode = render.mode;
-		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0 };
+		const none = { beams: 0, particles: 0, moving: false, draws: 0, quads: 0, cover: 0 };
 		const drawnPipe = half ? this.halfDrawn : this.drawn;
 		const particlePipe = half ? this.ringHalfPipe : this.ringPipe;
 		this.ringLast = { bytes: 0, writes: 0, segments: 0, born: 0 };
@@ -733,7 +772,14 @@ export class GpuEffects {
 		const aspect = width / height;
 		this.uploadMs = 0;
 		const frame = sim.frame(
-			{ eye: camera.eye, at: camera.at, aspect, fov: camera.fovY ?? FOV, reach: this.reach },
+			{
+				eye: camera.eye,
+				at: camera.at,
+				aspect,
+				fov: camera.fovY ?? FOV,
+				reach: this.reach,
+				cover: this.cover,
+			},
 			now,
 			show,
 			ready,

@@ -181,8 +181,9 @@ export const VIEWPORT_SKY_REACHES = [
 	{ value: "unlimited", label: "Unlimited" },
 ] as const;
 
-/** Particle resolution: beams and particles at the frame's pixels or half across and down. */
+/** Particle resolution: beams and particles at the frame's pixels or half across and down, or half while they cover much of the screen. */
 export const VIEWPORT_PARTICLE_RESOLUTIONS = [
+	{ value: "auto", label: "Automatic" },
 	{ value: "full", label: "Full" },
 	{ value: "half", label: "Half" },
 ] as const;
@@ -267,8 +268,8 @@ export interface PlaceEditorSettings {
 	reflectionUpdates: "auto" | "follow" | "32" | "64" | "128";
 	/** Effects' frames with the camera still, every display frame or fewer: see view.ts's stillSkip. */
 	stillFrames: "auto" | "full" | "half" | "third" | "quarter";
-	/** Beams and particles at half size: see WebGpuView.drawHalfEffects. */
-	particleResolution: "full" | "half";
+	/** Beams and particles at half size, or Automatic while they cover much of the screen: see particleAuto.ts. */
+	particleResolution: "auto" | "full" | "half";
 	/** The sky's share at fewer pixels: see the controller's skyModeNow. */
 	skyResolution: "full" | "half" | "quarter";
 	/** The sun's shadow at half size: see WebGpuView.setSunMode. */
@@ -504,7 +505,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Particle resolution",
 				help: "Pixels particles and beams are drawn at.",
 				detail:
-					"Half draws them at half the pixels across and down, a quarter as many, into a layer laid over the place, smoothed: smoke and sparks that cover much of the view cost far less, and their edges against the parts in front soften a little. Where the place has no Neon glow, bloom or post effects, they are drawn at Full. WebGPU, and WebGL2 without MSAA.",
+					"Half draws them at half the pixels across and down, a quarter as many, into a layer laid over the place, smoothed: smoke and sparks that cover much of the view cost far less, and their edges against the parts in front soften a little. Automatic draws them at half size only while they cover much of the screen. On WebGL2, not with MSAA, nor where the place has no Neon glow, bloom or post effects.",
 				type: "choice",
 				default: "full",
 				choices: VIEWPORT_PARTICLE_RESOLUTIONS,

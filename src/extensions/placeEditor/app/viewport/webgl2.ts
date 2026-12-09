@@ -79,6 +79,7 @@ import {
 	OccupancyCoarse,
 	occupancyWrites,
 } from "./occupancy.js";
+import { ParticleAuto } from "./particleAuto.js";
 import { lightGridFor } from "./prepare.js";
 import { type Probe, type StageSink, WaitingClock } from "./profile.js";
 import {
@@ -2532,6 +2533,14 @@ export class WebGl2View implements ViewRenderer {
 					this.samples === 4 ? 4 : 1,
 				),
 			),
+			...(this.particleHalf || this.particleAuto
+				? {
+						particleFrames: {
+							...this.particleFrames,
+							...(this.particleAuto ? { cover: fx?.cover ?? 0 } : {}),
+						},
+					}
+				: {}),
 		};
 	}
 
@@ -2562,8 +2571,32 @@ export class WebGl2View implements ViewRenderer {
 	setParticleHalf(on: boolean): void {
 		if (on === this.particleHalf) return;
 		this.particleHalf = on;
-		if (!on) this.dropFxLayer();
+		if (!on && !this.autoHalf.half) this.dropFxLayer();
 		this.onRedraw?.();
+	}
+
+	/** Particle resolution Automatic: see particleAuto.ts, and WebGpuView's. */
+	private particleAuto = false;
+	private autoHalf = new ParticleAuto();
+	/** See RenderStats.particleFrames. */
+	private particleFrames = { half: 0, full: 0 };
+
+	setParticleAuto(on: boolean): void {
+		if (on === this.particleAuto) return;
+		this.particleAuto = on;
+		this.autoHalf.reset();
+		if (!on && !this.particleHalf) this.dropFxLayer();
+		this.onRedraw?.();
+	}
+
+	/** Whether this frame draws the effects at half size: Half, or Automatic by the last frame's cover. Once a frame. */
+	private particleHalfNow(): boolean {
+		if (this.particleHalf) return true;
+		if (!this.particleAuto) return false;
+		const was = this.autoHalf.half;
+		const half = this.autoHalf.update(this.effects?.last.cover ?? 0, performance.now());
+		if (was && !half) this.dropFxLayer();
+		return half;
 	}
 
 	private dropFxLayer(): void {
@@ -2698,6 +2731,7 @@ export class WebGl2View implements ViewRenderer {
 		const on = { beams: show.beams, particles: show.particles };
 		// Beams and particles past the render distance are not drawn, as parts are not.
 		fx.reach = this.quality.distance;
+		fx.cover = this.particleAuto;
 		fx.draw(
 			camera,
 			this.width,
@@ -3872,6 +3906,7 @@ export class WebGl2View implements ViewRenderer {
 		lightGrid: 0,
 		skyCells: 0,
 		coarseCells: 0,
+		particlesHalf: 0,
 	};
 
 	redraws(): Redrawn {
@@ -6329,16 +6364,22 @@ void main() {
 		// with MSAA: WebGL2 reads a multisampled depth only by resolving it
 		// every frame, which cost more than half-size particles saved (a
 		// desktop at 4x: 99th percentile frame 8.5 ms against 4.4 ms).
-		if (
-			this.particleHalf &&
+		// Automatic: by the last frame's cover, as WebGpuView's.
+		const halfFx =
+			this.particleHalfNow() &&
 			composite &&
 			this.drawnSamples() <= 1 &&
 			!heat &&
 			!wire &&
-			this.gl.getExtension("EXT_color_buffer_float") !== null
-		)
+			this.gl.getExtension("EXT_color_buffer_float") !== null;
+		if ((this.effects?.last.quads ?? 0) > 0 && (this.particleHalf || this.particleAuto)) {
+			if (halfFx) this.particleFrames.half++;
+			else this.particleFrames.full++;
+		}
+		if (halfFx) {
+			this.redrawn.particlesHalf++;
 			this.drawHalfEffects(camera, this.sceneFbo);
-		else this.drawEffects(camera);
+		} else this.drawEffects(camera);
 		clock?.mark("effects");
 		// Highlight instances' mask, against the place's depth before it is let go.
 		if (hlOn) {

@@ -74,6 +74,7 @@ import {
 	sceneGlows,
 	sceneGrainy,
 } from "./geometry.js";
+import { GlowTwins, pipelineDesc, recordPipelines, TwinPass } from "./glowMrt.js";
 import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
 import { canvasBytes, GpuMemory, memoryLabel, trackedDevice } from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
@@ -317,6 +318,45 @@ export function gridOnceShader(half: boolean): string {
 	const text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
 	if (text === SHADER) throw new Error("gridLamps is not in the place's shader");
 	return (half ? HALF.on : HALF.off) + text;
+}
+
+/**
+ * The glow's source drawn in the place's own pass (glowMrtTest): fsGlowWide,
+ * fsGlowSeenWide and fsImageVeil, each into the pass's second target, the
+ * frame's (the first) written nothing, its write mask 0. The same work as
+ * theirs, one call each: only the target differs.
+ */
+const GLOW_MRT_WGSL = /* wgsl */ `
+struct GlowMrt { @location(0) frame: vec4f, @location(1) glow: vec4f };
+@fragment fn fsGlowWideMrt(g: GOut) -> GlowMrt {
+	var o: GlowMrt;
+	o.frame = vec4f(0.0);
+	o.glow = vec4f(glowSource(glowIn(g)) * glowCover(g) * g.k.y, 0.0);
+	return o;
+}
+@fragment fn fsGlowSeenWideMrt(g: GOut) -> GlowMrt {
+	let c = glowSeen(glowIn(g));
+	let cover = glowCover(g);
+	var o: GlowMrt;
+	o.frame = vec4f(0.0);
+	o.glow = vec4f(c.rgb * cover * g.k.y, c.a * cover);
+	return o;
+}
+@fragment fn fsImageVeilMrt(i: IOut) -> GlowMrt {
+	var o: GlowMrt;
+	o.frame = vec4f(0.0);
+	o.glow = vec4f(0.0, 0.0, 0.0, textureSample(image, imageSampler, i.uv).a * i.tint.a);
+	return o;
+}
+`;
+
+/**
+ * The place's shader with GLOW_MRT_WGSL's entry points after it, in a module
+ * of its own: the place's own module, and every pipeline drawn with the
+ * switch off, are as they were (placeShaderText). `half`: as shaderModule.
+ */
+export function glowMrtShader(half: boolean): string {
+	return (half ? HALF.on : HALF.off) + SHADER + GLOW_MRT_WGSL;
 }
 
 /** An image's texture and the group it is drawn with; `astc` once compressed (see compressImage). */
@@ -1144,7 +1184,16 @@ type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "
  * cube's parts and images, the coarse cells' fill, and the glow's source.
  * Built for one set of switches each: see WebGpuView.passFor.
  */
-type PassKind = "refl" | "reflImage" | "coarse" | "glowSolid" | "glowOnDepth" | "glowSeen";
+type PassKind =
+	| "refl"
+	| "reflImage"
+	| "coarse"
+	| "glowSolid"
+	| "glowOnDepth"
+	| "glowSeen"
+	// The glow's source in the place's own pass (glowMrtTest): described only once it is on.
+	| "glowOnDepthMrt"
+	| "glowSeenMrt";
 /** A pass's pipeline for one set of switches, as kept: see WebGpuView.passBuilt. */
 /**
  * A pass's pipeline by kind and switches. The lighting cells' fill is one for
@@ -4103,6 +4152,14 @@ export class WebGpuView implements ViewRenderer {
 		return [1.5 * screen, across * screen, down * screen];
 	}
 
+	/**
+	 * The glow's full-size source's format, its pipelines' and glowMrtTest's
+	 * second target's alike: the one place it is chosen.
+	 */
+	private glowSourceFormat(): GPUTextureFormat {
+		return this.format;
+	}
+
 	/** The half size glow source's own depth. */
 	private glowDepth: GPUTexture | null = null;
 
@@ -4118,7 +4175,7 @@ export class WebGpuView implements ViewRenderer {
 			: [this.width, this.height];
 		this.glowFull = d.createTexture({
 			size,
-			format: this.format,
+			format: this.glowSourceFormat(),
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 		// Its own depth, filled from the place's once the place is drawn: see drawGlow.
@@ -4231,7 +4288,10 @@ export class WebGpuView implements ViewRenderer {
 			cpuSteps: { ...this.cpuSteps },
 			gpu: this.gpuTimes,
 			memory: this.memory.use(canvasBytes(this.canvas?.width ?? 0, this.canvas?.height ?? 0)),
-			glowFrames: { ...this.glowFrames },
+			glowFrames: {
+				...this.glowFrames,
+				...(this.glowMrtMissed > 0 ? { inPassDropped: this.glowMrtMissed } : {}),
+			},
 			...(this.glowShare !== undefined ? { glowArea: this.glowShare } : {}),
 		};
 	}
@@ -4726,6 +4786,11 @@ export class WebGpuView implements ViewRenderer {
 			for (const name of ["glowDown32", "glowBlur32"])
 				waits.push(this.deferred.get(name)?.done ?? Promise.resolve());
 		}
+		// glowMrtTest's: its veil, and the twins the frames so far asked for.
+		if (featureOn(this.render.features, "glowMrtTest")) {
+			if (this.glowMrtVeil) waits.push(this.glowMrtVeil);
+			if (this.glowTwins) waits.push(this.glowTwins.idle());
+		}
 		return Promise.all(waits).then(() => undefined);
 	}
 
@@ -5076,6 +5141,9 @@ export class WebGpuView implements ViewRenderer {
 		if (featureOn(features, "sceneReflections")) kinds.push("refl", "reflImage");
 		if (this.ambientGrid && featureOn(features, "skyShadows")) kinds.push("coarse");
 		if (this.glowing && passesOf(features).glow) kinds.push("glowSolid", "glowSeen", "glowOnDepth");
+		// Described the first frame glowMrtTest is wanted (describeGlowMrt): none till then.
+		if (this.glowing && passesOf(features).glow && featureOn(features, "glowMrtTest"))
+			kinds.push("glowOnDepthMrt", "glowSeenMrt");
 		return kinds.filter((kind) => !!this.passDescs[kind]);
 	}
 
@@ -5229,7 +5297,8 @@ export class WebGpuView implements ViewRenderer {
 		this.pageDevice = gpu.device;
 		// The page's device, what this view makes on it counted as its own, to
 		// give back when it goes (see destroy).
-		this.device = trackedDevice(gpu.device, this.memory);
+		// Its render pipelines' descriptors kept too, for glowMrtTest's twins (glowMrt.ts).
+		this.device = recordPipelines(trackedDevice(gpu.device, this.memory));
 		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;
@@ -5771,7 +5840,7 @@ export class WebGpuView implements ViewRenderer {
 		// blurred, so more samples only cost, and drawing it through the frame's
 		// multisampled targets made MSAA's glow wider than every other mode's
 		// (canary.81). Its own target and depth, at the view's size or half.
-		const glowTarget = { format: this.format };
+		const glowTarget = { format: this.glowSourceFormat() };
 		const glowSamples = { count: 1 };
 		// Thin Neon widened to a pixel and a half and dimmed to match: see vsGlow.
 		this.passPipeline("glowSolid", {
@@ -7408,6 +7477,198 @@ fn at(c: vec2i) -> u32 {
 		return { pass: next, encoder: at };
 	}
 
+	// -- glowMrtTest: the glow's source in the place's own pass ---------------------
+
+	/** The twins for the glow's source format (glowMrt.ts): made the first frame the switch is wanted. */
+	private glowTwins: GlowTwins | null = null;
+	/** The module GLOW_MRT_WGSL's pipelines compile, and the format they were described for. */
+	private glowMrtModule: GPUShaderModule | null = null;
+	private glowMrtFormat: GPUTextureFormat | null = null;
+	/** fsImageVeilMrt's pipeline: imageVeil, into the pass's second target; and its build. */
+	private imageVeilMrt: GPURenderPipeline | null = null;
+	private glowMrtVeil: Promise<void> | null = null;
+	/** Pipelines drawn with in such a pass before their twin was built: their draws left out. */
+	private glowMrtMissed = 0;
+
+	/**
+	 * The glowOnDepth and glowSeen pipelines, and imageVeil, described for the
+	 * place's pass with the glow's source as its second target: each as it
+	 * is, its fragment GLOW_MRT_WGSL's, the frame's target masked. Once for
+	 * the source's format; false where the pipelines they come from are not
+	 * made, as before init has built them.
+	 */
+	private describeGlowMrt(format: GPUTextureFormat): boolean {
+		if (this.glowMrtFormat === format) return true;
+		const onDepth = this.passDescs.glowOnDepth;
+		const seen = this.passDescs.glowSeen;
+		const veil = this.imageVeil ? pipelineDesc(this.imageVeil) : undefined;
+		if (!onDepth?.fragment || !seen?.fragment || !veil?.fragment) return false;
+		this.glowMrtFormat = format;
+		for (const key of [...this.passBuilt.keys()])
+			if (key.startsWith("glowOnDepthMrt ") || key.startsWith("glowSeenMrt "))
+				this.passBuilt.delete(key);
+		delete this.passLast.glowOnDepthMrt;
+		delete this.passLast.glowSeenMrt;
+		this.imageVeilMrt = null;
+		this.glowMrtModule ??= this.device.createShaderModule({ code: glowMrtShader(this.halfOn) });
+		const module = this.glowMrtModule;
+		const frame: GPUColorTargetState = { format: this.format, writeMask: 0 };
+		const mrt = (
+			desc: GPURenderPipelineDescriptor,
+			entryPoint: string,
+		): GPURenderPipelineDescriptor => {
+			const own = desc.fragment!.targets[0];
+			return {
+				...desc,
+				vertex: { ...desc.vertex, module },
+				fragment: {
+					...desc.fragment!,
+					module,
+					entryPoint,
+					targets: [frame, own?.blend ? { format, blend: own.blend } : { format }],
+				},
+			};
+		};
+		this.passDescs.glowOnDepthMrt = mrt(onDepth, "fsGlowWideMrt");
+		this.passDescs.glowSeenMrt = mrt(seen, "fsGlowSeenWideMrt");
+		this.glowMrtVeil = this.device.createRenderPipelineAsync(mrt(veil, "fsImageVeilMrt")).then(
+			(p) => {
+				if (this.glowMrtFormat !== format) return;
+				this.imageVeilMrt = p;
+				this.onRedraw?.();
+			},
+			(err) =>
+				this.noteGpuError(`The glow's veil for the place's pass did not build: ${String(err)}`),
+		);
+		return true;
+	}
+
+	/**
+	 * The glow's source pipelines for the place's own pass, and the twins of
+	 * every pipeline the pass draws with, where all are built for this frame
+	 * (glowMrtTest): null, and the frame split as before, while any is still
+	 * building, or where the source is not the frame's size. What the pass
+	 * surely draws with is asked for ahead; the rest as the last such frame
+	 * drew with it (GlowTwins.ready).
+	 */
+	private glowMrtFor(
+		bits: number,
+		lit: Record<LitKind, GPURenderPipeline>,
+	): { onDepth: GPURenderPipeline; seen: GPURenderPipeline; twins: GlowTwins } | null {
+		const source = this.glowFull;
+		const depth = this.depth;
+		if (!source || !depth || source.width !== depth.width || source.height !== depth.height)
+			return null;
+		const format = source.format;
+		if (!this.describeGlowMrt(format)) return null;
+		let twins = this.glowTwins;
+		if (twins?.glowFormat !== format)
+			twins = this.glowTwins = new GlowTwins(
+				this.device,
+				format,
+				() => this.onRedraw?.(),
+				(why) =>
+					this.noteGpuError(
+						`A pipeline's twin for the glow's source in the place's pass did not build: ${why}`,
+					),
+			);
+		let all = twins.ready();
+		// Only what this place has, and the parts' pairs only where built: no
+		// pipeline is built for the switch that the frame does not draw with.
+		const images = this.imageList.length > 0;
+		const fades = this.fades.length > 0;
+		for (const p of [
+			this.skyPipeline,
+			lit.solidWrite,
+			fades ? this.fadeDepth?.pipe : undefined,
+			fades ? lit.solid : undefined,
+			images ? this.imageDepth : undefined,
+			images ? lit.image : undefined,
+			this.glass.length > 0 ? this.glassDepth : undefined,
+			this.glass.length > 0 ? lit.glassBlended : undefined,
+			this.clear.length > 0 ? lit.blended : undefined,
+			(bits & LIT_GRID) !== 0 ? this.solidPairs.get(bits | LIT_GRID_ONLY)?.solidWrite : undefined,
+			this.solidPairs.get(bits & ~DARK_BITS)?.solidWrite,
+		])
+			if (p && !twins.twin(p)) all = false;
+		const onDepth = this.passFor("glowOnDepthMrt", bits);
+		const seen = this.passFor("glowSeenMrt", bits);
+		const veil = this.imageVeilMrt;
+		// One built for another format, landed after the source's changed: not drawn into this one.
+		const fits = (p: GPURenderPipeline | null) =>
+			!!p && pipelineDesc(p)?.fragment?.targets[1]?.format === format;
+		if (!all || !fits(onDepth) || !fits(seen) || !veil || !onDepth || !seen) return null;
+		twins.own(onDepth);
+		twins.own(seen);
+		twins.own(this.imageVeil, veil);
+		return { onDepth, seen, twins };
+	}
+
+	/** A pipeline with no twin yet, met in the place's pass: its draws left out this frame. */
+	private glowMrtMiss(): void {
+		this.glowMrtMissed++;
+		this.onRedraw?.();
+	}
+
+	/**
+	 * The glow's source drawn in the place's own pass, where the lean path
+	 * split it (glowBeforeCovers, drawGlow): once the solid parts are in, what
+	 * glows tested against their depth as glowOnDepth tests it, the see-through
+	 * parts over it as glowSeen, the Decals and Textures veiling it; each into
+	 * the second target alone, inside the source's rectangle.
+	 */
+	private glowInPass(
+		pass: GPURenderPassEncoder,
+		mrt: { onDepth: GPURenderPipeline; seen: GPURenderPipeline },
+	): void {
+		this.redrawn.glowSources++;
+		this.glowBlurred = false;
+		const r = this.glowSpanNow?.source;
+		if (r) pass.setScissorRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+		pass.setPipeline(mrt.onDepth);
+		this.solids(pass, this.glowDraws, true);
+		if (this.clear.length > 0) {
+			pass.setPipeline(mrt.seen);
+			this.solids(pass, this.clear);
+		}
+		// imageVeil, given its own pipeline by the pass (GlowTwins.own).
+		this.veilImages(pass);
+		if (r) pass.setScissorRect(0, 0, this.width, this.height);
+	}
+
+	/**
+	 * The place's pass ended with the glow's source in it, the source made
+	 * small and blurred, and the glow laid over the place in a pass of its own
+	 * (fsGlowAdd), which goes on with what marks the place. The depth taken up
+	 * only where that or a later pass reads it (`depthLater`, `depthAfter`).
+	 */
+	private glowAfterPlace(
+		encoder: GPUCommandEncoder,
+		pass: GPURenderPassEncoder,
+		span: GlowSpan | null,
+		target: GPUTextureView,
+		depthAfter: boolean,
+		depthLater: boolean,
+	): { pass: GPURenderPassEncoder; encoder: GPUCommandEncoder } {
+		pass.end();
+		let at = this.cut(encoder, "place");
+		this.blurGlow(at);
+		at = this.cut(at, "glowBlur");
+		const next = at.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ view: target, loadOp: "load", storeOp: "store" }],
+			depthStencilAttachment: {
+				view: viewOf(this.depth!),
+				depthClearValue: 0,
+				depthLoadOp: depthLater || depthAfter ? "load" : "clear",
+				depthStoreOp: depthAfter ? "store" : "discard",
+			},
+		});
+		next.setBindGroup(0, this.bind);
+		this.addGlow(next, span);
+		return { pass: next, encoder: at };
+	}
+
 	/** Copies the place's depth into the glow's, a hair farther: see GLOW_DEPTH_BACK. */
 	private glowDepthPipe: GPURenderPipeline | null = null;
 	private glowDepthLayout: GPUBindGroupLayout | null = null;
@@ -8631,6 +8892,21 @@ fn at(c: vec2i) -> u32 {
 			!held &&
 			!glowFirst &&
 			(fastMove || images || (show.seeThrough && this.glass.length > 0));
+		// The test switch glowMrtTest: moving on the lean path, one sample a
+		// pixel, the place's pass draws the glow's source into a second target
+		// where it split (glowInPass), once that target's pipelines and every
+		// pipeline's twin are built (glowMrtFor); until then, split as before,
+		// what it draws with noted for the twins. Off, none of this is asked.
+		const mrtWanted =
+			glowSplit &&
+			fastMove &&
+			lean &&
+			this.samples === 1 &&
+			featureOn(this.render.features, "glowMrtTest");
+		const mrt = mrtWanted ? this.glowMrtFor(litBits, lit) : null;
+		// What the pass laying the glow after it draws against the place's depth.
+		const mrtDepthLater =
+			!!mrt && !dofOver && (!!this.selection || this.handleDraws.length > 0 || !!this.overlay);
 		// Counted for the Profiler's Live view: how this frame lays its glow.
 		if (this.glowing && show.glow) {
 			const counts = this.glowFrames;
@@ -8648,6 +8924,7 @@ fn at(c: vec2i) -> u32 {
 			} else if (fastMove) {
 				counts.moving++;
 				if (!glowFirst && !glowSplit) counts.noSource++;
+				if (mrt) counts.inPass = (counts.inPass ?? 0) + 1;
 			} else counts.laidAfter++;
 		}
 		// The place held as the last still frame left it, before its beams and
@@ -8685,6 +8962,8 @@ fn at(c: vec2i) -> u32 {
 		const capture = holdable && resting && !placeHeld && !this.genericFrame;
 		if (!placeHeld && !capture) this.placeHeld = false;
 		let pass: GPURenderPassEncoder;
+		/** The place's pass as glowMrtTest wraps it: see TwinPass. */
+		let placeTwins: TwinPass | null = null;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter);
 			this.fxLater = this.particleHalf && !!glow && this.halfFxReady();
@@ -8706,6 +8985,17 @@ fn at(c: vec2i) -> u32 {
 									: { r: 0.16, g: 0.17, b: 0.19, a: 1 },
 						loadOp: "clear",
 					},
+					// glowMrtTest: the glow's source, the second target.
+					...(mrt
+						? [
+								{
+									view: viewOf(this.glowFull!),
+									clearValue: { r: 0, g: 0, b: 0, a: 0 },
+									loadOp: "clear" as const,
+									storeOp: "store" as const,
+								},
+							]
+						: []),
 				],
 				depthStencilAttachment: {
 					view: viewOf(this.depth!),
@@ -8713,12 +9003,24 @@ fn at(c: vec2i) -> u32 {
 					depthLoadOp: load || glowFirst ? "load" : "clear",
 					// Kept for the glow's source too, which is drawn against it after:
 					// not where it was drawn first (glowFirst), which stored a depth
-					// nothing read (glow review item 2).
+					// nothing read (glow review item 2), nor where the pass draws it
+					// (glowMrtTest), unless the pass laying the glow draws against it.
 					depthStoreOp:
-						depthAfter || capture || (sourced && !held && !glowFirst) ? "store" : "discard",
+						depthAfter || capture || (mrt ? mrtDepthLater : sourced && !held && !glowFirst)
+							? "store"
+							: "discard",
 				},
 			});
 			pass.setBindGroup(0, this.bind);
+			// glowMrtTest: each pipeline set given its twin; or, split as before
+			// where the frame could have been drawn so, each noted for the twins.
+			if (mrt) {
+				placeTwins = new TwinPass(pass, mrt.twins, true, () => this.glowMrtMiss());
+				pass = placeTwins.asPass();
+			} else if (mrtWanted && this.glowTwins) {
+				placeTwins = new TwinPass(pass, this.glowTwins, false);
+				pass = placeTwins.asPass();
+			}
 			if (show.sky && !heat && !wire) {
 				pass.setPipeline(this.skyPipeline);
 				pass.draw(3);
@@ -8779,7 +9081,8 @@ fn at(c: vec2i) -> u32 {
 				}
 				this.drawFades(pass, lit.solid, false);
 				this.count(this.draws);
-				if (glowSplit)
+				if (mrt) this.glowInPass(pass, mrt);
+				else if (glowSplit) {
 					({ pass, encoder } = this.glowBeforeCovers(
 						encoder,
 						pass,
@@ -8787,6 +9090,12 @@ fn at(c: vec2i) -> u32 {
 						fastMove ? screen : viewOf(this.frame!),
 						fastMove,
 					));
+					// Noted on for glowMrtTest, as the pass it went on in would have drawn.
+					if (placeTwins && this.glowTwins) {
+						placeTwins = new TwinPass(pass, this.glowTwins, false);
+						pass = placeTwins.asPass();
+					}
+				}
 				// The images, the see-through parts' too, before any see-through
 				// part, and into the depth where mostly opaque: one in front blends
 				// over them, one behind is hidden, and their own part, a lift
@@ -8833,7 +9142,22 @@ fn at(c: vec2i) -> u32 {
 				// Its time stays in the place's stage: a pass of its own would
 				// store and load the whole frame for it, which it never does in use.
 				// With the depth of field blended over the place, after it (dofOver).
-				if (fastMove && !dofOver) this.addGlow(pass, span);
+				// With the source drawn in this pass (glowMrtTest), in a pass of its own.
+				if (fastMove && !dofOver) {
+					if (mrt)
+						({ pass, encoder } = this.glowAfterPlace(
+							encoder,
+							pass,
+							span,
+							screen,
+							depthAfter,
+							mrtDepthLater,
+						));
+					else {
+						placeTwins?.stop();
+						this.addGlow(pass, span);
+					}
+				}
 			}
 		}
 		// The depth of field blended over the place drawn into the canvas: the
@@ -8843,6 +9167,12 @@ fn at(c: vec2i) -> u32 {
 		if (dofOver) {
 			pass.end();
 			encoder = this.cut(encoder, "place");
+			// The glow's source drawn in the place's pass (glowMrtTest): blurred
+			// now, for this pass to add.
+			if (mrt) {
+				this.blurGlow(encoder);
+				encoder = this.cut(encoder, "glowBlur");
+			}
 			const dofLaid = this.blurByDepth(encoder, camera, dofTests.slight, canvasView);
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),

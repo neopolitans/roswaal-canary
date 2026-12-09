@@ -1960,93 +1960,106 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * came and went by a third as it crossed them. (Thinner than GLOW_THIN's
 	 * start, a bar gives off no glow at all.)
 	 */
-	it("glows a thin Neon bar the same wherever it falls, at a quarter size", async () => {
-		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
-		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
-		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
-		const view = new WebGpuView("off");
-		const { canvas, current } = standInCanvas();
-		const { scene, lighting } = m103();
-		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
-		const words = new Uint32Array(row.buffer);
-		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
-		// Bright cyan, opaque.
-		words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
-		const empty = (from: typeof scene.kinds) =>
-			Object.fromEntries(
-				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
-			) as typeof scene.kinds;
-		const fovY = (70 * Math.PI) / 180;
-		const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
-		// A pixel of the view, in studs, where the bar is.
-		const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
-		const barAt = (y: number) => {
-			const data = row.slice();
-			data.set([20, 0, 0, 0, 5 * pixel, 0, 0, 0, 0.4], 0);
-			data.set([0, y, 0], 9);
-			return {
-				...scene,
-				kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
-				translucent: empty(scene.translucent),
+	// Both ways: as before, and with the glow's source drawn in the place's
+	// pass (glowMrtTest), which only the lean path's moving frames do.
+	for (const mrt of [false, true])
+		it(`glows a thin Neon bar the same wherever it falls, at a quarter size${mrt ? ", source in the place's pass" : ""}`, async () => {
+			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+			const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+			const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas();
+			const { scene, lighting } = m103();
+			const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+			const words = new Uint32Array(row.buffer);
+			words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+			// Bright cyan, opaque.
+			words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+			const empty = (from: typeof scene.kinds) =>
+				Object.fromEntries(
+					Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+				) as typeof scene.kinds;
+			const fovY = (70 * Math.PI) / 180;
+			const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
+			// A pixel of the view, in studs, where the bar is.
+			const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
+			const barAt = (y: number) => {
+				const data = row.slice();
+				data.set([20, 0, 0, 0, 5 * pixel, 0, 0, 0, 0.4], 0);
+				data.set([0, y, 0], 9);
+				return {
+					...scene,
+					kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
+					translucent: empty(scene.translucent),
+				};
 			};
-		};
-		await view.init(canvas as unknown as HTMLCanvasElement, barAt(0));
-		view.resize(WIDTH, HEIGHT);
-		const top = qualityLevel(TOP_LEVEL);
-		// Two of the view's pixels a screen point: the glow at a quarter.
-		view.setQuality(viewQuality(top, 2));
-		view.setLighting(litFor(lighting, onThisDevice(top.features)));
-		const total = async () => {
-			const drawn = current();
-			if (!drawn) return 0;
-			const { texture, device } = drawn;
-			const bytes = Math.ceil((texture.width * 4) / 256) * 256;
-			const buffer = device.createBuffer({
-				size: bytes * texture.height,
-				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-			});
-			const encoder = device.createCommandEncoder();
-			encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
-				texture.width,
-				texture.height,
-			]);
-			device.queue.submit([encoder.finish()]);
-			await buffer.mapAsync(GPUMapMode.READ);
-			const out = new Uint8Array(buffer.getMappedRange().slice(0));
-			buffer.unmap();
-			buffer.destroy();
-			let sum = 0;
-			for (let y = 0; y < texture.height; y++)
-				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
-			return sum;
-		};
-		const glowAt = async (y: number) => {
-			const sums: number[] = [];
-			for (const glow of [true, false]) {
-				view.setRender({
-					...DEFAULT_RENDER,
-					features: { ...onThisDevice(top.features), neonGlow: glow },
+			await view.init(canvas as unknown as HTMLCanvasElement, barAt(0));
+			view.resize(WIDTH, HEIGHT);
+			if (mrt) view.setDepthPath("lean");
+			const top = qualityLevel(TOP_LEVEL);
+			// Two of the view's pixels a screen point: the glow at a quarter.
+			view.setQuality(viewQuality(top, 2));
+			view.setLighting(litFor(lighting, onThisDevice(top.features)));
+			const total = async () => {
+				const drawn = current();
+				if (!drawn) return 0;
+				const { texture, device } = drawn;
+				const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+				const buffer = device.createBuffer({
+					size: bytes * texture.height,
+					usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
 				});
-				view.setScene(barAt(y));
-				for (let i = 0; i < 3; i++) {
+				const encoder = device.createCommandEncoder();
+				encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+					texture.width,
+					texture.height,
+				]);
+				device.queue.submit([encoder.finish()]);
+				await buffer.mapAsync(GPUMapMode.READ);
+				const out = new Uint8Array(buffer.getMappedRange().slice(0));
+				buffer.unmap();
+				buffer.destroy();
+				let sum = 0;
+				for (let y = 0; y < texture.height; y++)
+					for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
+				return sum;
+			};
+			// The measured glowing frames whose source the place's pass drew.
+			let inPass = 0;
+			const glowAt = async (y: number) => {
+				const sums: number[] = [];
+				for (const glow of [true, false]) {
+					view.setRender({
+						...DEFAULT_RENDER,
+						features: { ...onThisDevice(top.features), neonGlow: glow, glowMrtTest: mrt },
+					});
+					view.setScene(barAt(y));
+					for (let i = 0; i < 3; i++) {
+						view.draw(camera);
+						await view.settled();
+					}
+					await view.pipelinesReady();
+					const before = view.stats().glowFrames?.inPass ?? 0;
 					view.draw(camera);
 					await view.settled();
+					if (glow) inPass += (view.stats().glowFrames?.inPass ?? 0) - before;
+					sums.push(await total());
 				}
-				await view.pipelinesReady();
-				view.draw(camera);
-				await view.settled();
-				sums.push(await total());
-			}
-			return sums[0] - sums[1];
-		};
-		const glows: number[] = [];
-		for (let k = 0; k < 8; k++) glows.push(await glowAt(k * pixel));
-		const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
-		expect(mean).toBeGreaterThan(0);
-		expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.2);
-		expect(view.gpuErrors()).toEqual([]);
-		view.destroy();
-	}, 120_000);
+				return sums[0] - sums[1];
+			};
+			// With the switch, a first step unmeasured: its first glowing frame is
+			// drawn split, noting what the place's pass draws with (GlowTwins.ready).
+			if (mrt) await glowAt(0);
+			inPass = 0;
+			const glows: number[] = [];
+			for (let k = 0; k < 8; k++) glows.push(await glowAt(k * pixel));
+			const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
+			expect(mean).toBeGreaterThan(0);
+			expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.2);
+			expect(inPass).toBe(mrt ? 8 : 0);
+			expect(view.gpuErrors()).toEqual([]);
+			view.destroy();
+		}, 120_000);
 
 	/**
 	 * Studio's Neon halo is a number of the screen's pixels wide, not a share
@@ -2304,13 +2317,16 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
 			return sum;
 		};
-		// What the glow adds: drawn with Neon glow on, less with it off.
+		// What the glow adds: drawn with Neon glow on, less with it off. With
+		// glowMrtTest (`mrt`), the glowing frame's source drawn in the place's pass.
+		let mrt = false;
+		let inPass = 0;
 		const glowOf = async (parts: [number[], number[], boolean][], camera: Camera) => {
 			const sums: number[] = [];
 			for (const glow of [true, false]) {
 				view.setRender({
 					...DEFAULT_RENDER,
-					features: { ...onThisDevice(top.features), neonGlow: glow },
+					features: { ...onThisDevice(top.features), neonGlow: glow, glowMrtTest: mrt },
 				});
 				view.setScene(place(parts));
 				for (let i = 0; i < 4; i++) {
@@ -2318,8 +2334,10 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 					await view.settled();
 				}
 				await view.pipelinesReady();
+				const before = view.stats().glowFrames?.inPass ?? 0;
 				view.draw(camera);
 				await view.settled();
+				if (glow) inPass += (view.stats().glowFrames?.inPass ?? 0) - before;
 				sums.push(await total());
 			}
 			return sums[0] - sums[1];
@@ -2331,9 +2349,15 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const slant: Camera = { eye: [0, 6, 20], at: [0, 0, 0], near: 0.5, far: 5000 };
 		const slab: [number[], number[], boolean] = [[6, 0.4, 6], [0, 0, 0], true];
 		// On both depth paths: the full one's glow tested against its first
-		// draw's depth, the lean one's against the place's, read where it stopped.
-		for (const path of ["full", "lean"] as const) {
+		// draw's depth, the lean one's against the place's, read where it stopped;
+		// and the lean one's with its source drawn in the place's pass (glowMrtTest).
+		for (const how of ["full", "lean", "lean in pass"] as const) {
+			const path = how === "full" ? "full" : "lean";
+			mrt = how === "lean in pass";
 			view.setDepthPath(path, path);
+			// Its first glowing frame drawn split, noting what the pass draws with.
+			if (mrt) await glowOf([slab], slant);
+			inPass = 0;
 			const open = await glowOf([slab], slant);
 			const capped = await glowOf(
 				[slab, [[12, 0.02, 12], [0, 0.2 + 0.029 + 0.01, 0], false]],
@@ -2353,6 +2377,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			const set = await glowOf(plates(0.03), head);
 			expect(flush).toBeGreaterThan(0);
 			expect(set / flush).toBeGreaterThan(0.85);
+			// Each of the four glowing frames measured drawn so, with the switch alone.
+			expect([how, inPass]).toEqual([how, mrt ? 4 : 0]);
 		}
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
@@ -2364,93 +2390,375 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * swung by 21% (ratio 1) and 35% (ratio 2) as it covered more pixels or
 	 * fewer, and small Neon flickered while the camera moved (canary.230).
 	 */
-	it("glows a small Neon part alike wherever it lands on the pixels", async () => {
+	// Both ways, as the thin bar: the second with glowMrtTest on the lean path.
+	for (const mrt of [false, true])
+		it(`glows a small Neon part alike wherever it lands on the pixels${mrt ? ", source in the place's pass" : ""}`, async () => {
+			const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+			const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+			const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+			const { scene, lighting } = m103();
+			const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+			const words = new Uint32Array(row.buffer);
+			words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
+			words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+			const empty = (from: typeof scene.kinds) =>
+				Object.fromEntries(
+					Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+				) as typeof scene.kinds;
+			const fovY = (70 * Math.PI) / 180;
+			const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
+			const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
+			const top = qualityLevel(TOP_LEVEL);
+			for (const ratio of [1, 2])
+				for (const px of [3, 6]) {
+					const view = new WebGpuView("off");
+					const { canvas, current } = standInCanvas();
+					const at = (d: number) => {
+						const data = row.slice();
+						data.set([px * pixel, 0, 0, 0, px * pixel, 0, 0, 0, px * pixel], 0);
+						data.set([d, d * 0.7, 0], 9);
+						return {
+							...scene,
+							kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
+							translucent: empty(scene.translucent),
+						};
+					};
+					await view.init(canvas as unknown as HTMLCanvasElement, at(0));
+					view.resize(WIDTH, HEIGHT);
+					if (mrt) view.setDepthPath("lean");
+					view.setQuality(viewQuality(top, ratio));
+					view.setLighting(litFor(lighting, onThisDevice(top.features)));
+					const total = async () => {
+						const drawn = current();
+						if (!drawn) return 0;
+						const { texture, device } = drawn;
+						const bytes = Math.ceil((texture.width * 4) / 256) * 256;
+						const buffer = device.createBuffer({
+							size: bytes * texture.height,
+							usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+						});
+						const encoder = device.createCommandEncoder();
+						encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
+							texture.width,
+							texture.height,
+						]);
+						device.queue.submit([encoder.finish()]);
+						await buffer.mapAsync(GPUMapMode.READ);
+						const out = new Uint8Array(buffer.getMappedRange().slice(0));
+						buffer.unmap();
+						buffer.destroy();
+						let sum = 0;
+						for (let y = 0; y < texture.height; y++)
+							for (let x = 0; x < texture.width * 4; x++)
+								if ((x & 3) !== 3) sum += out[y * bytes + x];
+						return sum;
+					};
+					const glows: number[] = [];
+					// The measured glowing frames whose source the place's pass drew.
+					let inPass = 0;
+					// With the switch, a first step unmeasured (k -1), as the thin bar's.
+					for (let k = mrt ? -1 : 0; k < 8; k++) {
+						const sums: number[] = [];
+						for (const glow of [true, false]) {
+							view.setRender({
+								...DEFAULT_RENDER,
+								features: { ...onThisDevice(top.features), neonGlow: glow, glowMrtTest: mrt },
+							});
+							view.setScene(at(Math.max(k, 0) * pixel * 0.25));
+							for (let i = 0; i < 3; i++) {
+								view.draw(camera);
+								await view.settled();
+							}
+							await view.pipelinesReady();
+							const before = view.stats().glowFrames?.inPass ?? 0;
+							view.draw(camera);
+							await view.settled();
+							if (glow && k >= 0) inPass += (view.stats().glowFrames?.inPass ?? 0) - before;
+							sums.push(await total());
+						}
+						if (k >= 0) glows.push(sums[0] - sums[1]);
+					}
+					expect([ratio, px, inPass]).toEqual([ratio, px, mrt ? 8 : 0]);
+					expect(view.gpuErrors()).toEqual([]);
+					view.destroy();
+					const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
+					expect(mean).toBeGreaterThan(0);
+					expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.15);
+				}
+		}, 120_000);
+
+	/**
+	 * The test switch glowMrtTest: moving on the lean depth path, the place's
+	 * pass draws the glow's source into a second target rather than splitting
+	 * for it. A Neon strip set into a groove, a Neon slab half under a cap
+	 * 0.029 studs over it, a see-through Neon part, Neon behind a see-through
+	 * plate, and Neon under a Texture with see-through texels: the source and
+	 * the frame as the split draws them, and the frame lit and glowing.
+	 */
+	it("draws the glow's source in the place's pass as the split did, with the switch", async () => {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
-		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { faceImages, SCENE_STRIDE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
 		const { scene, lighting } = m103();
-		const row = scene.kinds.block.data.slice(0, SCENE_STRIDE);
-		const words = new Uint32Array(row.buffer);
-		words[14] = (words[14] & ~255) | MATERIALS.findIndex((m) => m.name === "Neon");
-		words[12] = (0 | (255 << 8) | (255 << 16) | (255 << 24)) >>> 0;
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const neon = MATERIALS.findIndex((m) => m.name === "Neon");
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
 		const empty = (from: typeof scene.kinds) =>
 			Object.fromEntries(
 				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
 			) as typeof scene.kinds;
-		const fovY = (70 * Math.PI) / 180;
-		const camera: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000, fovY };
-		const pixel = (2 * 40 * Math.tan(fovY / 2)) / HEIGHT;
+		const cyan = (alpha: number) => (0 | (255 << 8) | (255 << 16) | (alpha << 24)) >>> 0;
+		const dark = (0x30303030 | (255 << 24)) >>> 0;
+		const grey = (160 | (160 << 8) | (160 << 16) | (128 << 24)) >>> 0;
+		// [size, middle, material, colour, id]
+		type Part = [number[], number[], number, number, number];
+		const pack = (parts: Part[]) => {
+			const data = new Float32Array(parts.length * SCENE_STRIDE);
+			parts.forEach(([size, at, material, colour, id], k) => {
+				const row = template.slice();
+				const words = new Uint32Array(row.buffer);
+				words[14] = (words[14] & ~255) | material;
+				words[12] = colour;
+				words[13] = id;
+				row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+				row.set(at, 9);
+				data.set(row, k * SCENE_STRIDE);
+			});
+			return { data, count: parts.length };
+		};
+		const textured: Part = [[10, 8, 1], [-24, -12, 0], neon, cyan(255), 930006];
+		const solid: Part[] = [
+			// A strip set 0.03 studs into a groove between two plates.
+			[[9.25, 10, 1], [-5.375, 0, 0], plastic, dark, 930001],
+			[[9.25, 10, 1], [5.375, 0, 0], plastic, dark, 930002],
+			[[1.5, 10, 1], [0, 0, -0.03], neon, cyan(255), 930003],
+			// A slab, its upper half under a thin cap 0.029 studs over its face.
+			[[8, 8, 0.4], [-24, 8, 0], neon, cyan(255), 930004],
+			[[9, 4, 0.02], [-24, 10, 0.2 + 0.029 + 0.01], plastic, dark, 930005],
+			textured,
+			// Neon behind a see-through plate.
+			[[6, 6, 0.4], [24, -10, 0], neon, cyan(255), 930007],
+		];
+		const seeThrough: Part[] = [
+			// See-through Neon, Transparency 0.15.
+			[[6, 6, 0.4], [24, 10, 0], neon, cyan(217), 930008],
+			[[7, 7, 0.2], [24, -10, 1.5], plastic, grey, 930009],
+		];
+		// A Texture over the textured Neon's face towards the camera (Back), its
+		// image a checker with see-through texels.
+		const texture = {
+			className: "Texture",
+			children: [],
+			props: new Map<string, { value: unknown }>([
+				["Texture", { value: "rbxassetid://78" }],
+				["Face", { value: 2 }],
+				["StudsPerTileU", { value: 3 }],
+				["StudsPerTileV", { value: 3 }],
+			]),
+		} as unknown as RbxInstance;
+		const quads = faceImages(
+			{ children: [texture] } as unknown as RbxInstance,
+			930006,
+			[1, 0, 0, 0, 1, 0, 0, 0, 1],
+			textured[1],
+			textured[0],
+		);
+		expect(quads.length).toBe(1);
+		const place: PlaceScene = {
+			...scene,
+			kinds: { ...empty(scene.kinds), block: pack(solid) },
+			translucent: { ...empty(scene.translucent), block: pack(seeThrough) },
+			images: quads.map((q) => ({ ...q, layer: "solid" as const })),
+			meshes: [],
+			lights: undefined,
+			effects: undefined,
+		};
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		await view.init(canvas as unknown as HTMLCanvasElement, place);
+		const inner = view as unknown as {
+			device: GPUDevice;
+			glowFull?: GPUTexture;
+			gridClock: () => number;
+		};
+		// A second a frame: the image eased in over its face (GRID_FADE) by the frames measured.
+		let now = 1000;
+		inner.gridClock = () => (now += 1000);
+		const queue = inner.device.queue;
+		(queue as unknown as Record<string, unknown>).copyExternalImageToTexture = (
+			from: { source: { width: number; data: Uint8Array } },
+			to: Parameters<GPUQueue["writeTexture"]>[0],
+			size: [number, number],
+		) => queue.writeTexture(to, from.source.data, { bytesPerRow: from.source.width * 4 }, size);
+		view.resize(WIDTH, HEIGHT);
+		view.setDepthPath("lean");
 		const top = qualityLevel(TOP_LEVEL);
-		for (const ratio of [1, 2])
-			for (const px of [3, 6]) {
-				const view = new WebGpuView("off");
-				const { canvas, current } = standInCanvas();
-				const at = (d: number) => {
-					const data = row.slice();
-					data.set([px * pixel, 0, 0, 0, px * pixel, 0, 0, 0, px * pixel], 0);
-					data.set([d, d * 0.7, 0], 9);
-					return {
-						...scene,
-						kinds: { ...empty(scene.kinds), block: { data, count: 1 } },
-						translucent: empty(scene.translucent),
-					};
-				};
-				await view.init(canvas as unknown as HTMLCanvasElement, at(0));
-				view.resize(WIDTH, HEIGHT);
-				view.setQuality(viewQuality(top, ratio));
-				view.setLighting(litFor(lighting, onThisDevice(top.features)));
-				const total = async () => {
-					const drawn = current();
-					if (!drawn) return 0;
-					const { texture, device } = drawn;
-					const bytes = Math.ceil((texture.width * 4) / 256) * 256;
-					const buffer = device.createBuffer({
-						size: bytes * texture.height,
-						usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-					});
-					const encoder = device.createCommandEncoder();
-					encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: bytes }, [
-						texture.width,
-						texture.height,
-					]);
-					device.queue.submit([encoder.finish()]);
-					await buffer.mapAsync(GPUMapMode.READ);
-					const out = new Uint8Array(buffer.getMappedRange().slice(0));
-					buffer.unmap();
-					buffer.destroy();
-					let sum = 0;
-					for (let y = 0; y < texture.height; y++)
-						for (let x = 0; x < texture.width * 4; x++)
-							if ((x & 3) !== 3) sum += out[y * bytes + x];
-					return sum;
-				};
-				const glows: number[] = [];
-				for (let k = 0; k < 8; k++) {
-					const sums: number[] = [];
-					for (const glow of [true, false]) {
-						view.setRender({
-							...DEFAULT_RENDER,
-							features: { ...onThisDevice(top.features), neonGlow: glow },
-						});
-						view.setScene(at(k * pixel * 0.25));
-						for (let i = 0; i < 3; i++) {
-							view.draw(camera);
-							await view.settled();
-						}
-						await view.pipelinesReady();
-						view.draw(camera);
-						await view.settled();
-						sums.push(await total());
-					}
-					glows.push(sums[0] - sums[1]);
+		view.setQuality(viewQuality(top, 1));
+		view.setLighting(litFor(lighting, onThisDevice(top.features)));
+		view.setScene(place);
+		const n = 64;
+		const checker = new Uint8Array(n * n * 4);
+		for (let y = 0; y < n; y++)
+			for (let x = 0; x < n; x++)
+				checker.set(
+					((x >> 3) + (y >> 3)) & 1 ? [230, 40, 30, 255] : [250, 250, 240, (x >> 2) & 1 ? 0 : 255],
+					(y * n + x) * 4,
+				);
+		view.setImage("78", { width: n, height: n, data: checker } as unknown as ImageBitmap);
+		const camera: Camera = { eye: [0, 0, 48], at: [0, 0, 0], near: 0.5, far: 5000 };
+		// The glow's full-size source as the last frame left it, each texel's
+		// four channels as floats, read by a compute pass (it is not copyable).
+		const sourceOf = async () => {
+			const d = inner.device;
+			const src = inner.glowFull;
+			if (!src) throw new Error("no glow source");
+			const module = d.createShaderModule({
+				code: /* wgsl */ `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+	if (id.x >= ${src.width}u || id.y >= ${src.height}u) { return; }
+	out[id.y * ${src.width}u + id.x] = textureLoad(src, vec2i(id.xy), 0);
+}`,
+			});
+			const pipeline = await d.createComputePipelineAsync({
+				layout: "auto",
+				compute: { module, entryPoint: "main" },
+			});
+			const size = src.width * src.height * 16;
+			const store = d.createBuffer({
+				size,
+				usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+			});
+			const read = d.createBuffer({
+				size,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const encoder = d.createCommandEncoder();
+			const pass = encoder.beginComputePass();
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(
+				0,
+				d.createBindGroup({
+					layout: pipeline.getBindGroupLayout(0),
+					entries: [
+						{ binding: 0, resource: src.createView() },
+						{ binding: 1, resource: { buffer: store } },
+					],
+				}),
+			);
+			pass.dispatchWorkgroups(Math.ceil(src.width / 8), Math.ceil(src.height / 8));
+			pass.end();
+			encoder.copyBufferToBuffer(store, 0, read, 0, size);
+			d.queue.submit([encoder.finish()]);
+			await read.mapAsync(GPUMapMode.READ);
+			const out = new Float32Array(read.getMappedRange().slice(0));
+			read.unmap();
+			store.destroy();
+			read.destroy();
+			return out;
+		};
+		const drawnWith = async (mrt: boolean, glow = true) => {
+			view.setRender({
+				...DEFAULT_RENDER,
+				features: { ...onThisDevice(top.features), neonGlow: glow, glowMrtTest: mrt },
+			});
+			for (let round = 0; round < 3; round++) {
+				for (let i = 0; i < 3; i++) {
+					view.draw(camera);
+					await view.settled();
 				}
-				expect(view.gpuErrors()).toEqual([]);
-				view.destroy();
-				const mean = glows.reduce((a, b) => a + b, 0) / glows.length;
-				expect(mean).toBeGreaterThan(0);
-				expect((Math.max(...glows) - Math.min(...glows)) / mean).toBeLessThan(0.15);
+				await view.pipelinesReady();
 			}
-	}, 120_000);
+			const before = view.stats().glowFrames?.inPass ?? 0;
+			const moving = view.stats().glowFrames?.moving ?? 0;
+			view.draw(camera);
+			await view.settled();
+			const frames = view.stats().glowFrames;
+			const drawn = current();
+			if (!drawn) throw new Error("no frame");
+			return {
+				px: await pixels(drawn.device, drawn.texture),
+				red: drawn.texture.format.startsWith("bgra") ? 2 : 0,
+				source: glow ? await sourceOf() : null,
+				inPass: (frames?.inPass ?? 0) - before,
+				moving: (frames?.moving ?? 0) - moving,
+			};
+		};
+		// Settled first: the maps, cells and cube drawn in over the first frames.
+		const building = (view as unknown as { building: Set<string> }).building;
+		for (let i = 0; i < 400 && (i < 60 || building.size > 0); i++) {
+			view.draw(camera);
+			await view.settled();
+			if (building.size > 0) await new Promise((r) => setTimeout(r, 25));
+		}
+		// And until the picture holds still: the image's mip levels made, as
+		// they are, after a pipeline of their own is built.
+		let last: Uint8Array | null = null;
+		for (let i = 0; i < 40; i++) {
+			await view.pipelinesReady();
+			view.draw(camera);
+			await view.settled();
+			const drawn = current();
+			if (!drawn) throw new Error("no frame");
+			const px = await pixels(drawn.device, drawn.texture);
+			if (last && last.every((v, k) => v === px[k])) break;
+			last = px;
+			await new Promise((r) => setTimeout(r, 50));
+		}
+		const split = await drawnWith(false);
+		const inPass = await drawnWith(true);
+		const again = await drawnWith(false);
+		const none = await drawnWith(false, false);
+		// Settled: the split drawn again is the same to the byte.
+		const same = { mean: 0, darker: 0, brighter: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+		expect(lumaShift(split.px, again.px, split.red)).toEqual(same);
+		expect(view.gpuErrors()).toEqual([]);
+		// Moving frames, each laying its glow; the switch's drawn in the place's pass.
+		expect([split.moving, split.inPass, inPass.moving, inPass.inPass]).toEqual([1, 0, 1, 1]);
+		expect(view.stats().glowFrames?.inPassDropped ?? 0).toBe(0);
+		// Lit and glowing: the glow adds to the picture both ways.
+		for (const drawn of [split, inPass]) {
+			const added = lumaShift(none.px, drawn.px, none.red);
+			expect(added.mean).toBeGreaterThan(1);
+			expect(added.brighter).toBeGreaterThan(WIDTH * HEIGHT * 0.1);
+		}
+		// The frames alike: a step of rounding at most.
+		const frame = lumaShift(split.px, inPass.px, split.red);
+		// The sources alike, texel by texel, as a share of full light.
+		const a = split.source!;
+		const b = inPass.source!;
+		let lit = 0;
+		let differ = 0;
+		let most = 0;
+		let sumA = 0;
+		let sumB = 0;
+		for (let i = 0; i < a.length; i += 4) {
+			const la = a[i] + a[i + 1] + a[i + 2];
+			const lb = b[i] + b[i + 1] + b[i + 2];
+			sumA += la;
+			sumB += lb;
+			if (la > 0.01 || lb > 0.01) lit++;
+			let d = 0;
+			for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(a[i + c] - b[i + c]));
+			if (d > 1.5 / 255) differ++;
+			most = Math.max(most, d);
+		}
+		// Tolerance: a step of rounding in the frame at the 99th percentile, 4
+		// at most; one source texel in 200 of those lit off by more than 1.5
+		// of 255, and the source's sum within 0.5%. On Dawn both come out the
+		// same to the bit: the tolerance is for a GPU that rounds the two
+		// depth tests (the copy's, glowOnDepth's bias) apart at an edge.
+		expect(lit).toBeGreaterThan(1000);
+		expect(frame.p99).toBeLessThanOrEqual(1);
+		expect(frame.max).toBeLessThanOrEqual(4);
+		expect(differ).toBeLessThanOrEqual(lit * 0.005);
+		expect(Math.abs(sumB - sumA) / sumA).toBeLessThan(0.005);
+		expect(most).toBeLessThan(0.25);
+		view.destroy();
+	}, 180_000);
 
 	/** The Rendering panel's Glow source view: the glow alone over black, to watch it while moving (4 Dec 2026). */
 	it("shows the glow alone in the Glow source view", async () => {

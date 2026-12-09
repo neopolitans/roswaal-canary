@@ -78,6 +78,7 @@ describe("the Rendering panel's switches", () => {
 			"easeOffTest",
 			"hdr32Test",
 			"particlesGpuTest",
+			"glowMrtTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",

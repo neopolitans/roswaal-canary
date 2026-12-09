@@ -2090,6 +2090,15 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 									...(stats.glowFrames.noSource > 0
 										? [["Glow, no source", stats.glowFrames.noSource.toLocaleString()]]
 										: []),
+									// glowMrtTest: moving frames whose source the place's pass drew.
+									...(stats.glowFrames.inPass || stats.glowFrames.inPassDropped
+										? [
+												[
+													"Glow, source in pass",
+													`${(stats.glowFrames.inPass ?? 0).toLocaleString()}${stats.glowFrames.inPassDropped ? ` · ${stats.glowFrames.inPassDropped.toLocaleString()} dropped` : ""}`,
+												],
+											]
+										: []),
 									...(stats.glowFrames.why ? [["Glow, last none", stats.glowFrames.why]] : []),
 								]
 							: []) as [string, string][]),

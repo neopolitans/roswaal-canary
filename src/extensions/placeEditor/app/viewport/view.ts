@@ -3819,6 +3819,10 @@ export interface GlowFrames {
 	none: number;
 	noSource: number;
 	why: string;
+	/** Moving frames whose glow source the place's own pass drew (glowMrtTest); absent with none. */
+	inPass?: number;
+	/** Pipelines met in such a pass before their twin was built, their draws left out that frame. */
+	inPassDropped?: number;
 }
 
 /**

@@ -48,6 +48,7 @@ export interface RenderFeatures {
 	easeOffTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
+	glowMrtTest: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
@@ -208,6 +209,17 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: particles are sent to the GPU once, when born, and moved there; each emitter's are drawn oldest or newest first rather than sorted. Particles start afresh when it is turned. Off at every level. WebGPU.",
 				"particles",
+				false,
+				true,
+			),
+			// The lean depth path's moving frames with Neon in view, to weigh the
+			// place's pass split for the glow's source against one that writes it.
+			f(
+				"glowMrtTest",
+				"Glow source in the place's pass (test)",
+				0,
+				"On trial: while the camera moves on the lean depth path, the place's pass draws Neon's glow source into a second target, rather than stopping for it and starting again. The picture is the same. Off at every level. WebGPU, one sample a pixel.",
+				"neonGlow",
 				false,
 				true,
 			),

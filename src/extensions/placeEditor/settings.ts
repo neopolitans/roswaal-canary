@@ -465,7 +465,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Sky shadow precision",
 				help: "How finely the sky's shadow maps hold depth. Not the skybox.",
 				detail:
-					"The shadow maps Ambient lighting reads to find how much of the sky each surface sees: the skybox and its images are not these. Full holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. Automatic, the default, is Half on a touch screen, whose memory is shorter, and Full elsewhere. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
+					"The shadow maps Ambient lighting reads to find how much of the sky each surface sees: the skybox and its images are not these. Full holds each texel's depth in 32 bits; Half in 16, half their memory (about 105 MB to 52) and lighter to draw, with sky shadows that may shift a little in a very large place. Automatic, the default, is Half on a touch screen or a device with 4 GB of memory or less, whose memory is shorter, and Full elsewhere. The sun's shadows keep 32. Changing it starts the view again. WebGPU.",
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_SKY_PRECISIONS,

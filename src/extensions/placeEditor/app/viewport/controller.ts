@@ -295,7 +295,7 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
-import { touchScreen } from "../../touch.js";
+import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
@@ -602,11 +602,16 @@ function closeCopy(copy: ImageBitmap | undefined, original: ImageBitmap): void {
  */
 /**
  * Whether the sky's maps are drawn at 16 bits: Sky shadow precision Half,
- * or Automatic on a touch screen. The author's A12X saved about 70 MB with
- * it in the showcase place and saw nothing change (canary.298).
+ * or Automatic on a touch screen or a device with 4 GB of memory or less
+ * (lowMemory: a Chromebook, canary.320). The author's A12X saved about 70
+ * MB with it in the showcase place and saw nothing change (canary.298).
  */
-export function skyMapsHalf(precision: "auto" | "full" | "half", touch: boolean): boolean {
-	return precision === "half" || (precision === "auto" && touch);
+export function skyMapsHalf(
+	precision: "auto" | "full" | "half",
+	touch: boolean,
+	low = false,
+): boolean {
+	return precision === "half" || (precision === "auto" && (touch || low));
 }
 
 export function stagesOnly(view: Pick<ViewRenderer, "deviceFacts">): StageSink | null {
@@ -2405,7 +2410,7 @@ export class ViewportController {
 		else {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
-			gpu.skyHalf = skyMapsHalf(this.options.skyMapPrecision ?? "auto", touchScreen());
+			gpu.skyHalf = skyMapsHalf(this.options.skyMapPrecision ?? "auto", touchScreen(), lowMemory());
 			gpu.compressImages = this.options.textureCompression !== "off";
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).

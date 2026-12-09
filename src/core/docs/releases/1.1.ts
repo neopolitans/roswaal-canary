@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.320",
+		date: "2026-12-09",
+		headline: "Sky shadows at 16 bits on low-memory devices, and a test switch for the sun's.",
+		changed: [
+			"Sky shadow precision's Automatic is Half on a device with 4 GB of memory or less, where Chrome says how much, as on a touch screen: about 50 MB less on a Chromebook.",
+		],
+		added: [
+			"A Profiler test switch, Sun shadow maps at 16 bits, holds the sun's shadow maps in half their memory, about 24 MB less at 2048 a side, to see whether their shadows hold up. Off at every level.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.319",
 		date: "2026-12-09",
 		headline: "The Profiler lists each texture and buffer the GPU memory holds.",

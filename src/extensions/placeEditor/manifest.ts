@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.142.1",
+	version: "0.143.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.143.0",
+			roswaal: "1.1.0-canary.320",
+			date: "2026-12-09",
+			text: "touch.ts lowMemory(): navigator.deviceMemory <= LOW_MEMORY_GB (4), Chromium only; skyMapsHalf(precision, touch, low): Automatic is Half for either. Test switch sun16Test (Tests, opt-in, under sunShadows): makeSunMaps in depth16unorm once sunPipes16 has built skyDepth's and skyBackDepth's depth16 twins (sunDepth16, sunBack16), so no 16-bit map meets a 32-bit pipeline; syncSunFormat from setRender and from the pipeline's arrival, remakeSunMaps to change. The compare bias (0.00005) is unchanged: about 3 steps of 16 bits. Dawn: the sun maps' item depth16unorm at half the bytes, the frame within 2% of the 32-bit one.",
+		},
 		{
 			version: "0.142.1",
 			roswaal: "1.1.0-canary.319",

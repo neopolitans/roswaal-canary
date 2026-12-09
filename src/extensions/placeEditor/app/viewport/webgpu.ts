@@ -4504,6 +4504,8 @@ export class WebGpuView implements ViewRenderer {
 		else if (narrowChanged) this.writeGridUniform();
 		// The glow's blur in 32-bit targets (hdr32Test): made again in the format asked for.
 		if (this.hdr32Ok) this.syncGlowFormat();
+		// The sun's maps at 16 bits (sun16Test), or 32 again.
+		this.syncSunFormat();
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -11289,13 +11291,40 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 */
 	private softLayer = false;
 
+	/**
+	 * The test switch sun16Test: the sun's maps at 16 bits a texel, half
+	 * their memory, as Sky shadow precision Half holds the sky's. Taken up
+	 * once its own depth pipelines are built (sunPipes16), so no frame draws
+	 * a 16-bit map with a 32-bit pipeline.
+	 */
+	private sunHalf = false;
+	private sunDepth16?: GPURenderPipeline;
+	private sunBack16?: GPURenderPipeline;
+	private sunPipes16?: () => void;
+	private sunPipesAsked = false;
+
+	/** The sun's maps in the format sun16Test asks for, once its pipelines are there. */
+	private syncSunFormat(): void {
+		const want = featureOn(this.render.features, "sun16Test");
+		if (want && !this.sunDepth16) {
+			if (this.sunPipes16 && !this.sunPipesAsked) {
+				this.sunPipesAsked = true;
+				this.sunPipes16();
+			}
+			return;
+		}
+		if (want === this.sunHalf) return;
+		this.sunHalf = want;
+		this.remakeSunMaps();
+	}
+
 	/** The sun's cascades, one layer each, `shadowMap` texels a side. */
 	private makeSunMaps(): void {
 		this.softLayer = hasSoftCascade(this.quality);
 		this.sunMaps = this.device.createTexture({
 			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
 			size: [this.mapSide, this.mapSide, SUN_CASCADES.length + (this.softLayer ? 1 : 0)],
-			format: "depth32float",
+			format: this.sunHalf ? "depth16unorm" : "depth32float",
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 	}
@@ -14169,6 +14198,28 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "front" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
 		});
+		// The two again for 16-bit sun maps (sun16Test), built the first time it is on.
+		this.sunPipes16 = () => {
+			this.pipeline((p) => (this.sunBack16 = p), {
+				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+				vertex: { module, entryPoint: "vsDepth", buffers },
+				primitive: { topology: "triangle-list", cullMode: "front" },
+				depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
+			});
+			this.pipeline(
+				(p) => {
+					this.sunDepth16 = p;
+					this.syncSunFormat();
+					this.onRedraw?.();
+				},
+				{
+					layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+					vertex: { module, entryPoint: "vsDepth", buffers },
+					primitive: { topology: "triangle-list", cullMode: "none" },
+					depthStencil: { format: "depth16unorm", depthWriteEnabled: true, depthCompare: "less" },
+				},
+			);
+		};
 		this.pipeline((p) => (this.skyMapDepth = p), {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module, entryPoint: "vsDepth", buffers },
@@ -14939,10 +14990,12 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const q = this.device.queue;
 		// The soft map's back faces beside it, where its layer has room: see SOFT_LEAK.
 		const softSide = Math.min(SOFT_MAP, this.mapSide);
+		const depthPipe = this.sunHalf && this.sunDepth16 ? this.sunDepth16 : this.skyDepth;
+		const backPipe = this.sunHalf ? this.sunBack16 : this.skyBackDepth;
 		const backs =
 			this.softLayer &&
 			passesOf(this.render.features).sunThroughThin &&
-			!!this.skyBackDepth &&
+			!!backPipe &&
 			this.mapSide >= 2 * softSide;
 		block[SOFT_AT + 21] = backs ? 1 : 0;
 		// Simpler sun shadows' one lookup, from Level 10 up: below, the soft
@@ -14976,13 +15029,13 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 				pass.setViewport(0, 0, side, side, 0, 1);
 				pass.setScissorRect(0, 0, side, side);
 			}
-			pass.setPipeline(this.skyDepth);
+			pass.setPipeline(depthPipe);
 			pass.setBindGroup(0, group);
 			this.mapSolids(pass, matrix);
-			if (soft && backs && this.skyBackDepth) {
+			if (soft && backs && backPipe) {
 				pass.setViewport(softSide, 0, softSide, softSide, 0, 1);
 				pass.setScissorRect(softSide, 0, softSide, softSide);
-				pass.setPipeline(this.skyBackDepth);
+				pass.setPipeline(backPipe);
 				this.mapSolids(pass, matrix);
 			}
 			pass.end();

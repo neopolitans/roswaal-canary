@@ -520,6 +520,31 @@ describe.skipIf(!found)("the WebGPU renderer's targets, held only while used", (
 		view.destroy();
 	});
 
+	it("holds the sun's maps at 16 bits with sun16Test, half their memory, and draws nearly the same", async () => {
+		const full = await memView();
+		const sunOf = (v: WebGpuView) =>
+			(v.stats().memory?.items ?? []).find((i) => i.kind === "shadows" && i.name === "makeSunMaps");
+		const at32 = sunOf(full.view);
+		expect(at32?.what).toMatch(/^depth32float /);
+		const before = await full.shot();
+		full.view.destroy();
+		const half = await memView("off", { sun16Test: true });
+		// Its pipelines built in the background, then the maps made again in 16 bits.
+		for (let i = 0; i < 40 && !/^depth16unorm/.test(sunOf(half.view)?.what ?? ""); i++) {
+			await half.settle(2);
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		const at16 = sunOf(half.view);
+		expect(at16?.what).toMatch(/^depth16unorm /);
+		expect(at16?.bytes).toBe((at32?.bytes ?? 0) / 2);
+		await half.settle(10);
+		const after = await half.shot();
+		// Lit, and the same picture but for a few texels at shadows' edges.
+		expect(after.some((b, i) => i % 4 !== 3 && b > 40)).toBe(true);
+		expect(differing(before, after) / before.length).toBeLessThan(0.02);
+		half.view.destroy();
+	});
+
 	it("picks the part under a pixel with the glow's depth, and with its own where that is another size", async () => {
 		const v = await memView();
 		const { view, inner } = v;

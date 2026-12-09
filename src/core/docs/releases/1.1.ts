@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.304",
+		date: "2026-12-09",
+		headline: "A test switch for 32-bit glow targets.",
+		added: [
+			"32-bit HDR targets (test) in the Rendering panel's Tests, off: Neon's glow is blurred in 32-bit targets rather than 64-bit, half the memory and traffic, where the GPU can draw into them. A/B reports say whether it can. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.303",
 		date: "2026-12-08",
 		headline: "About 100 MB less GPU memory on an iPad Pro.",

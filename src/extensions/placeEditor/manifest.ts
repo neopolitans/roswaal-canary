@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.136.1",
+	version: "0.137.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.137.0",
+			roswaal: "1.1.0-canary.304",
+			date: "2026-12-09",
+			text: "hdr32Test (Tests, off): the glow's four blur targets in rg11b10ufloat (hdrTargetFormat) where the device has rg11b10ufloat-renderable, now requested; glowDown32/glowBlur32 deferred pipelines built the first time it is on, targets switched only once both exist (glowFormat, syncGlowFormat, makeGlowBlur). deviceFacts().hdr32 and the A/B report line '32-bit HDR targets'.",
+		},
 		{
 			version: "0.136.1",
 			roswaal: "1.1.0-canary.303",

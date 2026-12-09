@@ -1,0 +1,1899 @@
+/**
+ * Syncback by patch (1.1.0): a graph's generated Luau, edited, brought back
+ * into the graph with as little of the graph changed as the edit allows.
+ *
+ * Bringing a file back by importing it whole (`POST /script/syncback`) loses
+ * every position, colour and comment box, even on lines nobody touched. This
+ * keeps them. The draft is compared with what the graph compiles to now,
+ * line by line, and the compiler's source map says which nodes wrote each
+ * line, so a node whose lines are all still there is kept as it is: same id,
+ * place, colour, size and wires.
+ *
+ * ## How a patch is made
+ *
+ * The draft is imported whole, as Import as graph would, which settles what
+ * every name means. Only the nodes made from changed lines are taken from
+ * that import; the rest of it is used to know where they connect:
+ *
+ * - a node made from unchanged lines is matched to the old node that wrote
+ *   them (same definition), and so are the Sequences, entries and values
+ *   around a match that have the same shape;
+ * - a new node is paired with a removed one of the same definition where it
+ *   can be, in order, and then takes that node's id and place: it is
+ *   *changed* rather than removed and added;
+ * - what is left is added, placed by its neighbours, and wired in where the
+ *   import wires it, with what a removed node led to following the new run.
+ *
+ * Every patch is compiled and checked against the draft: the patched graph
+ * must write the same Luau, token for token. Where it does not, the change
+ * is widened to the smallest statement holding it -- a branch, a loop, a
+ * handler, a function -- and tried again, then to the whole file with nodes
+ * still matched, then to a plain import as before. So a patch is never
+ * wrong, only sometimes wider than it could be.
+ *
+ * Nothing here touches a file, and it runs in the time an edit allows: Live
+ * Sync (phase 2) can call it on a pause in typing.
+ */
+
+import { commentHolds } from "./comments.js";
+import type { Diagnostic } from "./compiler/emit.js";
+import { viewOf } from "./functionGraph.js";
+import { type ImportReport, importLuau, titleHeight } from "./import/fromLuau.js";
+import type { ImportMode, TopLevelLocals } from "./import/modes.js";
+import { diffLines, type ShownLine, shownLines } from "./lineDiff.js";
+import { lineIndex, tokenize } from "./luau/lexer.js";
+import { parseChunk } from "./luau/parser.js";
+import { visitBlock } from "./luau/visit.js";
+import { nodeBounds, resolvePins } from "./nodeBox.js";
+import { nodeTitle, type Registry } from "./nodes/index.js";
+import type {
+	Comment,
+	GraphNode,
+	Link,
+	Literal,
+	NodeScript,
+	ScriptModule,
+	ScriptVariable,
+} from "./schema.js";
+
+export interface SourceMapEntry {
+	line: number;
+	node: string;
+	comment?: string;
+}
+
+export interface SyncbackInput {
+	/** The graph as it is now. */
+	graph: NodeScript;
+	/** What it compiles to now, with the compiler's source map. */
+	compiled: { code: string; sourceMap: readonly SourceMapEntry[] };
+	/** The Luau the developer wants the graph to say: the generated file, edited. */
+	draft: string;
+	registry: Registry;
+	/** Compiles a graph as its project does, to check a patch writes what the draft says. */
+	compile: (script: NodeScript) => { code: string; diagnostics: readonly Diagnostic[] };
+	/** Prefix for the ids of nodes the patch adds. */
+	idPrefix: string;
+	/** Hears why each try at a patch was given up, for tests and debugging. */
+	trace?: (message: string) => void;
+}
+
+/** A node in the preview: what it is, and where. */
+export interface NodeChange {
+	id: string;
+	title: string;
+	/** The function graph it is drawn in, by its Declare Function's id. */
+	graph?: string;
+	/** The draft's line it comes from (added, changed), or the old file's (removed). */
+	line?: number;
+}
+
+/**
+ * How far the patch had to reach:
+ * - `statement`: only the nodes the changed lines made;
+ * - `block`: the smallest statement holding the change, whole (`block` says which);
+ * - `file`: the whole file re-imported, with unchanged nodes still matched;
+ * - `rebuild`: the whole file re-imported as Import as graph does, as before.
+ */
+export type SyncbackLevel = "statement" | "block" | "file" | "rebuild";
+
+export interface SyncbackPreview {
+	level: SyncbackLevel;
+	/** The statements re-imported whole, at `block`: `function greet`, `for … do`. */
+	blocks?: string[];
+	added: NodeChange[];
+	removed: NodeChange[];
+	changed: NodeChange[];
+	/** Nodes kept as they were. */
+	kept: number;
+	/** The draft against the Luau the graph writes now. */
+	diff: ShownLine[];
+	lines: { added: number; removed: number };
+	/** Statements the patch made into Code nodes, and why. */
+	code: { count: number; items: { line: number; text: string; why: "unnodeable" | "unparsed" }[] };
+	/** What the draft declares that the graph did not, or no longer does. */
+	declarations: {
+		services: { added: string[]; removed: string[] };
+		modules: { added: string[]; removed: string[] };
+		variables: { added: string[]; removed: string[]; changed: string[] };
+	};
+	/** Comment boxes the draft adds, takes away or rewords, by their first line. */
+	comments: { added: string[]; removed: string[]; changed: string[] };
+	/** What Apply loses: comment boxes, colours, pins, layout. */
+	lost: string[];
+	/** What the patched graph's compile says about the nodes it adds or changes. */
+	diagnostics: { severity: "error" | "warning"; message: string; node?: string }[];
+	/**
+	 * Names the patch would change to follow the project's conventions. Empty
+	 * until phase 3: naming conventions are not settings yet. Imported names
+	 * compile as written.
+	 */
+	renames: { kind: "variable" | "local" | "function" | "parameter"; from: string; to: string }[];
+	/** The import's own report, for its findings. */
+	findings: ImportReport["findings"];
+}
+
+export type SyncbackResult =
+	| { ok: true; script: NodeScript; preview: SyncbackPreview }
+	| { ok: false; error: string; line?: number };
+
+// ---------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------
+
+/** A generated file's mode lines and body, and where the body starts (0-based line). */
+interface Split {
+	directives: string[];
+	body: string[];
+	offset: number;
+}
+
+/** Splits generated Luau into its `--!` lines and its body, below the header. */
+export function splitDraft(text: string): Split {
+	const lines = text.replace(/\r\n?/g, "\n").split("\n");
+	const i = lines.findIndex((l) => l.startsWith("-- roswaal-output:"));
+	if (i === -1) {
+		let k = 0;
+		while (k < lines.length && lines[k].startsWith("--!")) k++;
+		return { directives: lines.slice(0, k), body: lines.slice(k), offset: k };
+	}
+	const directives = lines.slice(0, i).filter((l) => l.startsWith("--!"));
+	// The header ends with one blank line, which is the header's.
+	const offset = lines[i + 1] === "" ? i + 2 : i + 1;
+	return { directives, body: lines.slice(offset), offset };
+}
+
+const norm = (line: string) => line.trim().replace(/\s+/g, " ");
+
+/** The line pairs two texts share, and the runs between them that differ. */
+interface Alignment {
+	/** For each draft line, the old line it is, or -1. */
+	cOf: number[];
+	/** For each old line, the draft line it is, or -1. */
+	dOf: number[];
+	hunks: { cStart: number; cEnd: number; dStart: number; dEnd: number }[];
+}
+
+function align(c: readonly string[], d: readonly string[]): Alignment {
+	const ops = diffLines(c.map(norm).join("\n"), d.map(norm).join("\n"));
+	const cOf = new Array<number>(d.length).fill(-1);
+	const dOf = new Array<number>(c.length).fill(-1);
+	const hunks: Alignment["hunks"] = [];
+	let i = 0;
+	let j = 0;
+	let open: Alignment["hunks"][number] | null = null;
+	for (const op of ops) {
+		if (op.kind === "same") {
+			if (open) {
+				open.cEnd = i;
+				open.dEnd = j;
+				hunks.push(open);
+				open = null;
+			}
+			cOf[j] = i;
+			dOf[i] = j;
+			i++;
+			j++;
+			continue;
+		}
+		open ??= { cStart: i, cEnd: i, dStart: j, dEnd: j };
+		if (op.kind === "del") i++;
+		else j++;
+	}
+	if (open) {
+		open.cEnd = i;
+		open.dEnd = j;
+		hunks.push(open);
+	}
+	return { cOf, dOf, hunks };
+}
+
+/**
+ * A text's tokens as the check compares them: no spaces, a comment by its
+ * words, a string by what it holds, a number by its value. Two files that
+ * say the same thing in the same order compare equal, however they are set
+ * out.
+ */
+function tokensOf(body: string): string[] {
+	const out: string[] = [];
+	for (const t of tokenize(body)) {
+		if (t.kind === "whitespace" || t.kind === "eof") continue;
+		if (t.kind === "comment") {
+			const words = t.text
+				.replace(/^--(\[=*\[)?-?/, "")
+				.replace(/\]=*\]$/, "")
+				.trim()
+				.replace(/\s+/g, " ");
+			if (words !== "") out.push(`--${words}`);
+			continue;
+		}
+		if (t.kind === "number") {
+			const v = Number(t.text);
+			out.push(Number.isFinite(v) ? `n:${v}` : t.text);
+			continue;
+		}
+		if (t.kind === "string") {
+			const simple = /^(["'])(.*)\1$/s.exec(t.text);
+			out.push(simple && !simple[2].includes("\\") ? `s:${simple[2]}` : t.text);
+			continue;
+		}
+		out.push(t.text);
+	}
+	return out;
+}
+
+const sameTokens = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((t, i) => t === b[i]);
+
+// ---------------------------------------------------------------------------
+// The engine
+// ---------------------------------------------------------------------------
+
+/** Ids are compared as JSON: a node is changed when what it says is. */
+const said = (n: GraphNode) =>
+	JSON.stringify([n.def, n.config ?? {}, n.literals ?? {}, n.label ?? ""]);
+
+/** Replaces every string in `value` that is a key of `ids` with what it maps to. */
+function remapIds<T>(value: T, ids: ReadonlyMap<string, string>): T {
+	if (typeof value === "string") return (ids.get(value) ?? value) as T;
+	if (Array.isArray(value)) return value.map((v) => remapIds(v, ids)) as T;
+	if (value && typeof value === "object") {
+		const out: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(value)) out[k] = remapIds(v, ids);
+		return out as T;
+	}
+	return value;
+}
+
+/** Which pins of a node carry execution, by side. */
+function execPins(node: GraphNode, registry: Registry): { ins: Set<string>; outs: string[] } {
+	const def = registry.get(node.def);
+	if (!def) return { ins: new Set(), outs: [] };
+	const { inputs, outputs } = resolvePins(def, node.config, node.literals);
+	return {
+		ins: new Set(inputs.filter((p) => p.kind === "exec").map((p) => p.id)),
+		outs: outputs.filter((p) => p.kind === "exec").map((p) => p.id),
+	};
+}
+
+/** The exec output a node's next statement hangs off, where it has one. */
+function continuationOf(node: GraphNode, registry: Registry): string | undefined {
+	const { outs } = execPins(node, registry);
+	if (outs.length === 1) return outs[0];
+	return ["then", "completed", "after"].find((p) => outs.includes(p));
+}
+
+const isPure = (node: GraphNode, registry: Registry) => registry.get(node.def)?.pure === true;
+
+/** Statements of the draft, with their lines, for widening a change to the one holding it. */
+interface Holder {
+	from: number;
+	to: number;
+	label: string;
+}
+
+function holdersOf(source: string, offset: number): Holder[] {
+	const parsed = parseChunk(source);
+	if (parsed.errors.length > 0) return [];
+	const lineOf = lineIndex(source);
+	const out: Holder[] = [];
+	visitBlock(parsed.value, {
+		stat: (stat) => {
+			const from = lineOf(stat.start).line - 1 - offset;
+			const to = lineOf(Math.max(stat.start, stat.end - 1)).line - 1 - offset;
+			if (to > from) {
+				const head = source.slice(stat.start, stat.end).split("\n")[0].trim();
+				out.push({ from, to, label: head.length > 60 ? `${head.slice(0, 57)}…` : head });
+			}
+		},
+	});
+	return out;
+}
+
+interface Imported {
+	script: NodeScript;
+	report: ImportReport;
+	/** Each node's draft lines, 0-based in the body. */
+	lines: Map<string, { from: number; to: number }>;
+	/** Code nodes made for statements that did not parse, by node id. */
+	unparsed: Map<string, number>;
+}
+
+/**
+ * The draft imported whole. A statement that does not parse is imported as a
+ * placeholder, then made the Code node holding its text, so one typo does
+ * not refuse the whole Apply.
+ */
+function importDraft(
+	draft: Split,
+	graph: NodeScript,
+	alignment: Alignment,
+	idPrefix: string,
+	/** Rows on Sequences, as the graph's import mode lays a file out; off for a patch. */
+	rows: boolean,
+): Imported | { error: string; line?: number } {
+	const options = {
+		name: graph.name,
+		scriptClass: graph.scriptClass,
+		target: graph.target,
+		locals: (graph.importedAs?.locals ?? "variable") as TopLevelLocals,
+		mode: (graph.importedAs?.mode ?? "tidy") as ImportMode,
+		...(graph.importedAs?.codeRuns !== undefined ? { codeRuns: graph.importedAs.codeRuns } : {}),
+		idPrefix,
+		rows,
+	};
+	const head = draft.directives.length;
+	const body = [...draft.body];
+	const placeholders = new Map<number, string>();
+	for (let tries = 0; tries < 8; tries++) {
+		const source = [...draft.directives, ...body].join("\n");
+		const parsed = parseChunk(source);
+		if (parsed.errors.length === 0) break;
+		const at = lineIndex(source)(parsed.errors[0].start).line - 1 - head;
+		// The changed run the error is in, taken as one statement of code.
+		const hunk = alignment.hunks.find((h) => h.dEnd > h.dStart && at >= h.dStart && at < h.dEnd);
+		if (!hunk || placeholders.has(hunk.dStart)) {
+			return {
+				error: `Line ${at + draft.offset + 1}: ${parsed.errors[0].message}`,
+				line: at + draft.offset + 1,
+			};
+		}
+		const text = draft.body.slice(hunk.dStart, hunk.dEnd);
+		const indent = Math.min(
+			...text.filter((l) => l.trim() !== "").map((l) => /^[ \t]*/.exec(l)?.[0].length ?? 0),
+		);
+		placeholders.set(
+			hunk.dStart,
+			text.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join("\n"),
+		);
+		body[hunk.dStart] = `__roswaal_unparsed_${hunk.dStart}()`;
+		for (let k = hunk.dStart + 1; k < hunk.dEnd; k++) body[k] = "";
+	}
+	const result = importLuau([...draft.directives, ...body].join("\n"), options);
+	if (!result.ok) return { error: result.error };
+	const lines = new Map<string, { from: number; to: number }>();
+	for (const [id, o] of Object.entries(result.origins))
+		lines.set(id, { from: o.from - 1 - head, to: o.to - 1 - head });
+	const unparsed = new Map<string, number>();
+	const script = result.script;
+	for (const [line, text] of placeholders) {
+		const made = script.nodes.filter((n) => lines.get(n.id)?.from === line);
+		const statement = made.find((n) => n.def === "code.custom") ?? made.find((n) => !n.graph || n);
+		if (!statement) continue;
+		const drop = new Set(made.filter((n) => n !== statement).map((n) => n.id));
+		statement.def = "code.custom";
+		delete statement.config;
+		delete statement.label;
+		statement.literals = { code: { t: "raw", v: text } };
+		script.nodes = script.nodes.filter((n) => !drop.has(n.id));
+		script.links = script.links.filter((l) => !drop.has(l.from.node) && !drop.has(l.to.node));
+		unparsed.set(statement.id, line);
+	}
+	return { script, report: result.report, lines, unparsed };
+}
+
+/** The literal a value has where it can be a variable's default. */
+function defaultOf(node: GraphNode, script: NodeScript): Literal | null {
+	const wire = script.links.find((l) => l.to.node === node.id && l.to.pin === "value");
+	if (!wire) return node.literals?.value ?? { t: "nil" };
+	const source = script.nodes.find((n) => n.id === wire.from.node);
+	if (source?.def !== "value.expression") return null;
+	if (script.links.some((l) => l.to.node === source.id)) return null;
+	const code = source.literals?.code;
+	return code && (code.t === "raw" || code.t === "string") ? { t: "raw", v: code.v } : null;
+}
+
+/** A comment token's words, as a graph keeps them. */
+function commentText(raw: string): string {
+	const block = /^--\[(=*)\[([\s\S]*)\]\1\]$/.exec(raw);
+	if (block) {
+		const lines = block[2]
+			.replace(/^\n/, "")
+			.replace(/\n[ \t]*$/, "")
+			.split("\n");
+		const indent = Math.min(
+			...lines.filter((l) => l.trim() !== "").map((l) => /^[ \t]*/.exec(l)?.[0].length ?? 0),
+		);
+		return lines
+			.map((l) => l.slice(Number.isFinite(indent) ? indent : 0).trimEnd())
+			.join("\n")
+			.trim();
+	}
+	return raw.replace(/^---?/, "").replace(/^ /, "").trimEnd();
+}
+
+/**
+ * The comment tokens written on lines of their own, by the line each ends on
+ * (0-based in the body), with the line each starts on.
+ */
+function commentsByEnd(body: readonly string[]): Map<number, { start: number; text: string }> {
+	const text = body.join("\n");
+	const lineOf = lineIndex(text);
+	const out = new Map<number, { start: number; text: string }>();
+	for (const t of tokenize(text)) {
+		if (t.kind !== "comment") continue;
+		const start = lineOf(t.start);
+		const lineStart = t.start - (start.column - 1);
+		// Only a comment with nothing before it on its line.
+		if (text.slice(lineStart, t.start).trim() !== "") continue;
+		const end = lineOf(Math.max(t.start, t.end - 1)).line - 1;
+		out.set(end, { start: start.line - 1, text: t.text });
+	}
+	return out;
+}
+
+/**
+ * Script variables, as the compiler declares them: the import makes each
+ * file-level `local` an Initialize Variable node, which writes the same line
+ * but is not the variable the graph had. Where the old graph declared a
+ * variable (no Initialize node), the import's is folded back into a
+ * declaration -- its default, its type, and the group and description the
+ * compiler writes as comments above it (decision 4) -- so an unchanged
+ * declaration stays one.
+ */
+function foldDeclarations(
+	imported: Imported,
+	old: NodeScript,
+	draftBody: readonly string[],
+	registry: Registry,
+): { folded: Set<string>; variables: Set<string>; consumedComments: Set<string> } {
+	const script = imported.script;
+	const folded = new Set<string>();
+	const variables = new Set<string>();
+	const consumedComments = new Set<string>();
+	const oldInits = new Set(
+		old.nodes
+			.filter((n) => n.def === "variable.init")
+			.map((n) => String((n.config as { variable?: unknown } | undefined)?.variable ?? "")),
+	);
+	const oldByName = new Map(old.variables.map((v) => [v.name, v]));
+	// Statements in the order the draft has them: a declaration folds only
+	// while nothing but declarations comes before it, as the compiler writes them.
+	const statements = script.nodes
+		.filter(
+			(n) =>
+				!n.graph &&
+				!isPure(n, registry) &&
+				imported.lines.has(n.id) &&
+				n.def !== "script.begin" &&
+				n.def !== "flow.sequence",
+		)
+		.sort((a, b) => (imported.lines.get(a.id)?.from ?? 0) - (imported.lines.get(b.id)?.from ?? 0));
+	const inits: GraphNode[] = [];
+	// A line that initialises a variable may make its value's nodes too, as
+	// a `require` does: the line is a declaration, whatever else is on it.
+	const initLines = new Set(
+		statements.filter((n) => n.def === "variable.init").map((n) => imported.lines.get(n.id)?.from),
+	);
+	for (const node of statements) {
+		if (node.def === "type.declareTop") continue;
+		if (node.def === "variable.init") inits.push(node);
+		else if (!initLines.has(imported.lines.get(node.id)?.from)) break;
+	}
+	// Only one the old graph declared folds; the others stay as the import made them.
+	const folds = (node: GraphNode) => {
+		const variable = script.variables.find(
+			(v) => v.id === (node.config as { variable?: string } | undefined)?.variable,
+		);
+		const before = variable ? oldByName.get(variable.name) : undefined;
+		return (
+			variable !== undefined &&
+			before !== undefined &&
+			!oldInits.has(before.id) &&
+			defaultOf(node, script) !== null
+		);
+	};
+	if (!inits.some(folds)) return { folded, variables, consumedComments };
+
+	const comments = commentsByEnd(draftBody);
+	let group = "";
+	let previousLine = -2;
+	for (const node of inits) {
+		const line = imported.lines.get(node.id)?.from ?? 0;
+		if (!folds(node)) {
+			previousLine = line;
+			continue;
+		}
+		const variable = script.variables.find(
+			(v) => v.id === (node.config as { variable?: string } | undefined)?.variable,
+		) as ScriptVariable;
+		const before = oldByName.get(variable.name) as ScriptVariable;
+		// The comments directly above, first to last.
+		const above: string[] = [];
+		let at = line - 1;
+		for (let c = comments.get(at); c; c = comments.get(at)) {
+			above.unshift(commentText(c.text));
+			at = c.start - 1;
+		}
+		// A run of declarations starts after a blank line, or where nothing above is a declaration.
+		const runStart = previousLine !== line - 1 - above.length;
+		let description: string | undefined;
+		if (runStart) {
+			group = "";
+			if (above.length >= 2) {
+				group = above[0];
+				description = above.slice(1).join("\n");
+			} else if (above.length === 1) {
+				const one = above[0];
+				const wasGroup = (before.group?.trim() ?? "") === one;
+				const wasDescription = (before.description ?? "") === one;
+				if (wasGroup || (!wasDescription && before.group)) group = one;
+				else description = one;
+			}
+		} else if (above.length > 0) {
+			description = above.join("\n");
+		}
+		const annotated = /^\s*(local|const)\s+[A-Za-z_][A-Za-z0-9_]*\s*:/.test(draftBody[line] ?? "");
+		const value = defaultOf(node, script) as Literal;
+		const index = script.variables.indexOf(variable);
+		script.variables[index] = {
+			id: variable.id,
+			name: variable.name,
+			type: annotated ? variable.type : before.type,
+			default: value,
+			...(description ? { description } : {}),
+			...(before.const ? { const: true } : {}),
+			...(group ? { group } : {}),
+		};
+		previousLine = line;
+		folded.add(node.id);
+		variables.add(variable.id);
+	}
+
+	// Out of the flow: what led to each folded node now leads to what followed it.
+	const gone = new Set<string>(folded);
+	for (const link of script.links) {
+		if (folded.has(link.to.node) && link.to.pin === "value") {
+			const source = script.nodes.find((n) => n.id === link.from.node);
+			if (source && isPure(source, registry)) gone.add(source.id);
+		}
+	}
+	for (const id of folded) {
+		const into = script.links.filter((l) => l.to.node === id && l.to.pin === "in");
+		const next = script.links.find((l) => l.from.node === id && l.from.pin === "then");
+		for (const link of into) {
+			if (next) link.to = { ...next.to };
+		}
+		if (next) script.links = script.links.filter((l) => l !== next);
+	}
+	script.links = script.links.filter(
+		(l) => !(gone.has(l.to.node) && !(l.to.pin === "in" && !folded.has(l.from.node))),
+	);
+	script.links = script.links.filter((l) => !gone.has(l.from.node) && !gone.has(l.to.node));
+	script.nodes = script.nodes.filter((n) => !gone.has(n.id));
+	// A box the import drew round the folded lines is now their comments, above.
+	for (const comment of script.comments) {
+		if (comment.graph) continue;
+		const view = viewOf({ ...script, nodes: [...script.nodes, ...inits] }, null);
+		const holds = [...commentHolds(view, registry, comment)];
+		if (holds.length > 0 && holds.every((id) => folded.has(id))) consumedComments.add(comment.id);
+	}
+	script.comments = script.comments.filter((c) => !consumedComments.has(c.id));
+	return { folded, variables, consumedComments };
+}
+
+interface Attempt {
+	script: NodeScript;
+	added: string[];
+	removed: string[];
+	paired: Map<string, string>;
+	kept: number;
+	/** Each fresh node's draft lines, as the try saw them. */
+	lines: ReadonlyMap<string, { from: number; to: number }>;
+}
+
+/** What stays the same for every attempt at a patch. */
+interface Context {
+	input: SyncbackInput;
+	old: NodeScript;
+	imported: Imported;
+	/** The old file's body lines each node wrote (0-based), from the source map. */
+	oldLines: Map<string, number[]>;
+	/** The old file's body lines each comment's header is on. */
+	commentLines: Map<string, number[]>;
+	/** The node each old comment heads. */
+	commentHeads: Map<string, string>;
+	alignment: Alignment;
+	draft: Split;
+	/** The body of what the graph compiles to now. */
+	oldBody: readonly string[];
+	/** The import's variables folded back into the declarations the old graph had. */
+	foldedVariables: ReadonlySet<string>;
+}
+
+/**
+ * A Code Block the change runs through stays a Code Block: the import's
+ * nodes for its lines, which it would otherwise make of them, are folded
+ * into one Code node holding the lines as the draft has them, so editing a
+ * line of code inside one changes its text rather than taking it apart.
+ * Left as the import made them where those nodes are read from outside.
+ */
+function keepCodeBlocks(
+	ctx: Context,
+	changed: ReadonlySet<number>,
+	cKept: (c: number) => boolean,
+): { script: NodeScript; lines: Map<string, { from: number; to: number }> } {
+	const { old, imported, alignment, input } = ctx;
+	const registry = input.registry;
+	let script = imported.script;
+	const lines = new Map(imported.lines);
+	let made = 0;
+	for (const block of old.nodes) {
+		if (block.def !== "code.custom") continue;
+		const own = ctx.oldLines.get(block.id);
+		if (!own || own.every(cKept)) continue;
+		const c1 = Math.min(...own);
+		const c2 = Math.max(...own);
+		let from = alignment.dOf[c1];
+		if (from === -1) {
+			let c = c1 - 1;
+			while (c >= 0 && alignment.dOf[c] === -1) c--;
+			from = c >= 0 ? alignment.dOf[c] + 1 : 0;
+		}
+		let to = alignment.dOf[c2];
+		if (to === -1) {
+			let c = c2 + 1;
+			while (c < alignment.dOf.length && alignment.dOf[c] === -1) c++;
+			to = c < alignment.dOf.length ? alignment.dOf[c] - 1 : ctx.draft.body.length - 1;
+		}
+		// Blank lines at either end are the block's neighbours', not its own.
+		while (from <= to && ctx.draft.body[from].trim() === "") from++;
+		while (to >= from && ctx.draft.body[to].trim() === "") to--;
+		if (from > to || !changed.has(from)) continue;
+		const inside = (id: string) => {
+			const l = lines.get(id);
+			return l !== undefined && l.from >= from && l.to <= to;
+		};
+		const taken = new Set(script.nodes.filter((n) => inside(n.id)).map((n) => n.id));
+		if (taken.size === 0) continue;
+		const execIn = (l: Link) => {
+			const node = script.nodes.find((n) => n.id === l.to.node);
+			return node !== undefined && execPins(node, registry).ins.has(l.to.pin);
+		};
+		const into = script.links.filter((l) => taken.has(l.to.node) && !taken.has(l.from.node));
+		const outOf = script.links.filter((l) => taken.has(l.from.node) && !taken.has(l.to.node));
+		// One way in, one way on, and nothing outside reading a value from inside.
+		if (into.length !== 1 || !execIn(into[0])) continue;
+		if (outOf.length > 1 || outOf.some((l) => !execIn(l))) continue;
+		const first = script.nodes.find((n) => n.id === into[0].to.node) as GraphNode;
+		const text = ctx.draft.body.slice(from, to + 1);
+		const indent = Math.min(
+			...text.filter((l) => l.trim() !== "").map((l) => /^[ \t]*/.exec(l)?.[0].length ?? 0),
+		);
+		made++;
+		const id = `${input.idPrefix}-code${made}`;
+		const code: GraphNode = {
+			id,
+			def: "code.custom",
+			x: first.x,
+			y: first.y,
+			...(first.graph ? { graph: first.graph } : {}),
+			literals: { code: { t: "raw", v: text.map((l) => l.slice(indent)).join("\n") } },
+		};
+		const links = script.links.filter((l) => !taken.has(l.from.node) && !taken.has(l.to.node));
+		links.push({ ...into[0], to: { node: id, pin: "in" } });
+		for (const l of outOf) links.push({ ...l, from: { node: id, pin: "then" } });
+		const before = script;
+		script = {
+			...script,
+			nodes: [...script.nodes.filter((n) => !taken.has(n.id)), code],
+			links,
+			comments: script.comments.filter((c) => {
+				const held = [...commentHolds(viewOf(before, c.graph ?? null), registry, c)];
+				return !held.some((h) => taken.has(h));
+			}),
+		};
+		for (const t of taken) lines.delete(t);
+		lines.set(id, { from, to });
+	}
+	return { script, lines };
+}
+
+/**
+ * One try at a patch, with the draft lines in `changed` re-imported and
+ * everything else kept. Null when it cannot be wired in cleanly.
+ */
+function attempt(
+	ctx: Context,
+	given: ReadonlySet<number>,
+	whole: boolean,
+	/** Values feeding only what went go too; off keeps them, for a value whose node writes a line of its own at the top (a `require`). */
+	cascade: boolean,
+): Attempt | null {
+	const { old, imported, alignment, input } = ctx;
+	const registry = input.registry;
+	const fail = (why: string): null => {
+		input.trace?.(why);
+		return null;
+	};
+	const changed = new Set(given);
+
+	// Old lines still in the draft, outside the change.
+	const cKept = (c: number) => {
+		const d = alignment.dOf[c];
+		return d !== -1 && !changed.has(d);
+	};
+	const oldById = new Map(old.nodes.map((n) => [n.id, n]));
+
+	// A statement is changed whole: a node is re-imported with all its lines,
+	// on either side, so one line changed in a three-line call takes the call.
+	for (let grew = !whole; grew; ) {
+		grew = false;
+		for (const lines of ctx.oldLines.values()) {
+			if (lines.every(cKept)) continue;
+			for (const c of lines) {
+				const d = alignment.dOf[c];
+				if (d !== -1 && !changed.has(d)) {
+					changed.add(d);
+					grew = true;
+				}
+			}
+		}
+		for (const l of imported.lines.values()) {
+			let hit = false;
+			for (let d = l.from; d <= l.to && !hit; d++) hit = changed.has(d);
+			if (!hit) continue;
+			for (let d = l.from; d <= l.to; d++)
+				if (!changed.has(d)) {
+					changed.add(d);
+					grew = true;
+				}
+		}
+	}
+
+	const { script: fresh, lines: freshLines } = whole
+		? { script: imported.script, lines: imported.lines }
+		: keepCodeBlocks(ctx, changed, cKept);
+	const freshById = new Map(fresh.nodes.map((n) => [n.id, n]));
+
+	// -- the old side: which nodes the change touches -----------------------
+	const touched = new Set<string>();
+	for (const node of old.nodes) {
+		const lines = ctx.oldLines.get(node.id);
+		if (whole && !isPure(node, registry)) touched.add(node.id);
+		else if (lines?.some((c) => !cKept(c))) touched.add(node.id);
+	}
+	// Sequences and the like write no line: inside a touched statement, they are touched.
+	const execInto = (script: NodeScript, id: string) =>
+		script.links.filter(
+			(l) => l.to.node === id && execPins(nodeOf(script, l.to.node), registry).ins.has(l.to.pin),
+		);
+	const nodeOf = (script: NodeScript, id: string) =>
+		(script === old ? oldById.get(id) : freshById.get(id)) as GraphNode;
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const node of old.nodes) {
+			if (touched.has(node.id) || ctx.oldLines.has(node.id) || isPure(node, registry)) continue;
+			const into = execInto(old, node.id);
+			if (into.length > 0 && into.every((l) => touched.has(l.from.node))) {
+				touched.add(node.id);
+				grew = true;
+			}
+		}
+	}
+
+	// -- the new side: which nodes the change made --------------------------
+	const made = new Set<string>();
+	for (const node of fresh.nodes) {
+		const lines = freshLines.get(node.id);
+		if (whole) made.add(node.id);
+		else if (lines) {
+			for (let d = lines.from; d <= lines.to; d++) if (changed.has(d)) made.add(node.id);
+		}
+	}
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const node of fresh.nodes) {
+			if (made.has(node.id) || freshLines.has(node.id) || isPure(node, registry)) continue;
+			const into = execInto(fresh, node.id);
+			if (into.length > 0 && into.every((l) => made.has(l.from.node))) {
+				made.add(node.id);
+				grew = true;
+			}
+		}
+	}
+
+	// -- matching what did not change ---------------------------------------
+	/** Fresh id → old id, for nodes both sides agree are the same. */
+	const match = new Map<string, string>();
+	const matchedOld = new Set<string>();
+	const oldAtLine = new Map<number, string[]>();
+	for (const [id, lines] of ctx.oldLines)
+		for (const c of lines) {
+			const at = oldAtLine.get(c);
+			if (at) {
+				if (!at.includes(id)) at.push(id);
+			} else oldAtLine.set(c, [id]);
+		}
+	for (const node of fresh.nodes) {
+		if (made.has(node.id)) continue;
+		const lines = freshLines.get(node.id);
+		if (!lines) continue;
+		const candidates: string[] = [];
+		for (let d = lines.from; d <= lines.to; d++) {
+			const c = alignment.cOf[d];
+			if (c === -1) continue;
+			for (const id of oldAtLine.get(c) ?? []) if (!candidates.includes(id)) candidates.push(id);
+		}
+		const found = candidates.find(
+			(id) => !matchedOld.has(id) && !touched.has(id) && oldById.get(id)?.def === node.def,
+		);
+		if (found) {
+			match.set(node.id, found);
+			matchedOld.add(found);
+		}
+	}
+	// The script's own entry, where each side has one.
+	const begins = (s: NodeScript) => s.nodes.filter((n) => n.def === "script.begin");
+	if (begins(fresh).length === 1 && begins(old).length === 1) {
+		const [f] = begins(fresh);
+		const [o] = begins(old);
+		if (!made.has(f.id) && !touched.has(o.id) && !match.has(f.id)) {
+			match.set(f.id, o.id);
+			matchedOld.add(o.id);
+		}
+	}
+	// Around a match, what has the same shape: a Sequence on the same pin, a value on the same input.
+	const linksFrom = (s: NodeScript) => {
+		const m = new Map<string, Link[]>();
+		for (const l of s.links) {
+			const k = `${l.from.node}/${l.from.pin}`;
+			m.set(k, [...(m.get(k) ?? []), l]);
+		}
+		return m;
+	};
+	const linksInto = (s: NodeScript) => {
+		const m = new Map<string, Link[]>();
+		for (const l of s.links) {
+			const k = `${l.to.node}/${l.to.pin}`;
+			m.set(k, [...(m.get(k) ?? []), l]);
+		}
+		return m;
+	};
+	const oldFrom = linksFrom(old);
+	const oldInto = linksInto(old);
+	const tryMatch = (f: string, o: string): boolean => {
+		if (match.has(f) || matchedOld.has(o) || made.has(f) || touched.has(o)) return false;
+		if (freshById.get(f)?.def !== oldById.get(o)?.def) return false;
+		match.set(f, o);
+		matchedOld.add(o);
+		return true;
+	};
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const [f, o] of [...match]) {
+			for (const l of fresh.links) {
+				if (l.from.node === f) {
+					const there = oldFrom.get(`${o}/${l.from.pin}`) ?? [];
+					if (
+						there.length === 1 &&
+						there[0].to.pin === l.to.pin &&
+						tryMatch(l.to.node, there[0].to.node)
+					)
+						grew = true;
+				}
+				if (l.to.node === f) {
+					const there = oldInto.get(`${o}/${l.to.pin}`) ?? [];
+					if (
+						there.length === 1 &&
+						there[0].from.pin === l.from.pin &&
+						tryMatch(l.from.node, there[0].from.node)
+					)
+						grew = true;
+				}
+			}
+		}
+	}
+
+	// -- pairing what changed with what it replaces --------------------------
+	const firstOld = (id: string) =>
+		Math.min(...(ctx.oldLines.get(id) ?? [Number.POSITIVE_INFINITY]));
+	const firstFresh = (id: string) => freshLines.get(id)?.from ?? Number.POSITIVE_INFINITY;
+	const removedStatements = old.nodes
+		.filter((n) => touched.has(n.id) && !isPure(n, registry))
+		.sort((a, b) => firstOld(a.id) - firstOld(b.id));
+	const madeStatements = fresh.nodes
+		.filter((n) => made.has(n.id) && !isPure(n, registry))
+		.sort((a, b) => firstFresh(a.id) - firstFresh(b.id));
+	const paired = new Map<string, string>(); // fresh → old
+	{
+		const a = removedStatements;
+		const b = madeStatements;
+		const w = b.length + 1;
+		const lcs = new Uint32Array((a.length + 1) * w);
+		for (let i = a.length - 1; i >= 0; i--)
+			for (let j = b.length - 1; j >= 0; j--)
+				lcs[i * w + j] =
+					a[i].def === b[j].def
+						? lcs[(i + 1) * w + j + 1] + 1
+						: Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+		let i = 0;
+		let j = 0;
+		while (i < a.length && j < b.length) {
+			if (a[i].def === b[j].def) {
+				paired.set(b[j].id, a[i].id);
+				i++;
+				j++;
+			} else if (lcs[(i + 1) * w + j] >= lcs[i * w + j + 1]) i++;
+			else j++;
+		}
+	}
+	// Their values, input by input, where the definitions agree.
+	const pairedOld = new Set(paired.values());
+	const pairValues = (f: string, o: string) => {
+		for (const l of fresh.links) {
+			if (l.to.node !== f) continue;
+			const source = freshById.get(l.from.node);
+			if (!source || !isPure(source, registry) || paired.has(source.id) || match.has(source.id))
+				continue;
+			const there = oldInto.get(`${o}/${l.to.pin}`)?.[0];
+			const was = there ? oldById.get(there.from.node) : undefined;
+			if (!was || was.def !== source.def || pairedOld.has(was.id) || matchedOld.has(was.id))
+				continue;
+			if (there?.from.pin !== l.from.pin) continue;
+			paired.set(source.id, was.id);
+			pairedOld.add(was.id);
+			pairValues(source.id, was.id);
+		}
+	};
+	for (const [f, o] of [...paired]) pairValues(f, o);
+
+	// The fresh ids every surviving node goes by in the patch.
+	const ids = new Map<string, string>();
+	for (const [f, o] of match) ids.set(f, o);
+	for (const [f, o] of paired) ids.set(f, o);
+	const added = fresh.nodes.filter((n) => made.has(n.id) && !paired.has(n.id)).map((n) => n.id);
+	for (const id of added) ids.set(id, id);
+	// Variables and modules by name: a Get Variable reads the old one.
+	const oldVarByName = new Map(old.variables.map((v) => [v.name, v.id]));
+	for (const v of fresh.variables) {
+		const was = oldVarByName.get(v.name);
+		if (was) ids.set(v.id, was);
+	}
+	const oldModules = old.modules ?? [];
+	for (const m of fresh.modules ?? []) {
+		const was = oldModules.find((o) => o.name === m.name && o.specifier === m.specifier);
+		if (was) ids.set(m.id, was.id);
+	}
+
+	// A paired node keeps its place; its function graph must be the one it is drawn in now.
+	for (const [f, o] of [...paired]) {
+		const fn = freshById.get(f)?.graph;
+		const was = oldById.get(o)?.graph;
+		if ((fn ? ids.get(fn) : undefined) !== was) {
+			paired.delete(f);
+			pairedOld.delete(o);
+			ids.set(f, f);
+			added.push(f);
+		}
+	}
+
+	// A node from unchanged lines that the old graph wrote another way: the
+	// old node on the same line, to wire a new run in beside.
+	const twin = new Map<string, string>();
+	for (const node of fresh.nodes) {
+		if (made.has(node.id) || match.has(node.id) || isPure(node, registry)) continue;
+		const lines = freshLines.get(node.id);
+		if (!lines) continue;
+		for (let d = lines.from; d <= lines.to && !twin.has(node.id); d++) {
+			const c = alignment.cOf[d];
+			if (c === -1) continue;
+			const there = (oldAtLine.get(c) ?? []).find(
+				(id) => !touched.has(id) && !isPure(oldById.get(id) as GraphNode, registry),
+			);
+			if (there) twin.set(node.id, there);
+		}
+	}
+	const oldOut = new Map<string, Link[]>();
+	for (const l of old.links) oldOut.set(l.from.node, [...(oldOut.get(l.from.node) ?? []), l]);
+	// A new read of a name the old graph wires from the node declaring it --
+	// `local result = Greeter.greet(...)` written by a call with a named
+	// result -- is that wire, not a Get Local of a declaration not in the patch.
+	const pinSub = new Map<string, { node: string; pin: string }>();
+	for (const id of [...added]) {
+		const node = freshById.get(id) as GraphNode;
+		if (node.def !== "local.get") continue;
+		const declared = (node.config as { local?: string } | undefined)?.local;
+		if (!declared || ids.has(declared)) continue;
+		const there = twin.get(declared);
+		if (!there) return fail(`${id} reads ${declared}, which has no node in the patch`);
+		let pin: string | undefined;
+		for (const l of fresh.links) {
+			if (l.from.node !== id) continue;
+			const reader = ids.get(l.to.node);
+			const was = reader ? oldInto.get(`${reader}/${l.to.pin}`)?.[0] : undefined;
+			if (was?.from.node === there) pin = was.from.pin;
+		}
+		if (!pin) {
+			const outs = execPins(oldById.get(there) as GraphNode, registry).outs;
+			const read = new Set(
+				(oldOut.get(there) ?? []).filter((l) => !outs.includes(l.from.pin)).map((l) => l.from.pin),
+			);
+			if (read.size === 1) pin = [...read][0];
+		}
+		if (!pin) return fail(`${id} reads ${declared}: no single value on ${there}`);
+		pinSub.set(`${id}/value`, { node: there, pin });
+		added.splice(added.indexOf(id), 1);
+		ids.delete(id);
+	}
+
+	// -- what goes -----------------------------------------------------------
+	const removed = new Set<string>();
+	for (const id of touched) if (!pairedOld.has(id)) removed.add(id);
+	// A value feeding only what went or changed goes with it.
+	if (cascade)
+		for (let grew = true; grew; ) {
+			grew = false;
+			for (const node of old.nodes) {
+				if (removed.has(node.id) || pairedOld.has(node.id) || matchedOld.has(node.id)) continue;
+				if (!isPure(node, registry) || ctx.oldLines.has(node.id)) continue;
+				const outs = oldOut.get(node.id) ?? [];
+				if (
+					outs.length > 0 &&
+					outs.every((l) => removed.has(l.to.node) || pairedOld.has(l.to.node))
+				) {
+					removed.add(node.id);
+					grew = true;
+				}
+			}
+		}
+	// A kept node whose value came from a node that went reads what the
+	// draft gives it there now: the import's value for that input, with
+	// whatever feeds it, joins the patch.
+	const twinOf = new Map<string, string>();
+	for (const [f, o] of match) twinOf.set(o, f);
+	for (const x of old.links) {
+		if (!removed.has(x.from.node) || removed.has(x.to.node) || pairedOld.has(x.to.node)) continue;
+		const kept = twinOf.get(x.to.node);
+		if (!kept) continue;
+		const source = fresh.links.find((l) => l.to.node === kept && l.to.pin === x.to.pin);
+		if (!source || ids.has(source.from.node)) continue;
+		const take = [source.from.node];
+		while (take.length > 0) {
+			const id = take.pop() as string;
+			const node = freshById.get(id);
+			if (!node || ids.has(id) || !isPure(node, registry)) continue;
+			ids.set(id, id);
+			added.push(id);
+			made.add(id);
+			for (const l of fresh.links) if (l.to.node === id) take.push(l.from.node);
+		}
+	}
+
+	// -- the nodes -----------------------------------------------------------
+	const freshFor = new Map<string, GraphNode>();
+	for (const [f, o] of paired) freshFor.set(o, freshById.get(f) as GraphNode);
+	const counterpart = new Map<string, string>(); // old → fresh, for matched nodes
+	for (const [f, o] of match) counterpart.set(o, f);
+	const nodes: GraphNode[] = [];
+	for (const node of old.nodes) {
+		if (removed.has(node.id)) continue;
+		const now = freshFor.get(node.id);
+		if (now) {
+			const config = now.config ? remapIds(now.config, ids) : undefined;
+			const literals = now.literals ? remapIds(now.literals, ids) : undefined;
+			const next: GraphNode = {
+				id: node.id,
+				def: now.def,
+				x: node.x,
+				y: node.y,
+				...(literals ? { literals } : {}),
+				...(config ? { config } : {}),
+				...(now.label ? { label: now.label } : node.label ? { label: node.label } : {}),
+				...(node.graph ? { graph: node.graph } : {}),
+				...(node.inner ? { inner: node.inner } : now.inner ? { inner: now.inner } : {}),
+				...(node.pinned ? { pinned: node.pinned } : {}),
+			};
+			nodes.push(next);
+			continue;
+		}
+		const twin = counterpart.get(node.id);
+		const fresher = twin ? freshById.get(twin) : undefined;
+		if (fresher) {
+			// A matched node: as it was, but for a blank line moved above it and a
+			// reference to a node that has gone, which its twin says the new name of.
+			let config = node.config;
+			const blank = (fresher.config as { blankBefore?: unknown } | undefined)?.blankBefore;
+			const had = (config as { blankBefore?: unknown } | undefined)?.blankBefore;
+			// Only where the draft added or took away a blank line above it: the
+			// compiler writes some blank lines of its own, which no node asks for.
+			const first = freshLines.get(fresher.id)?.from ?? -1;
+			const was = alignment.cOf[first] ?? -1;
+			const blankNow = first > 0 && ctx.draft.body[first - 1]?.trim() === "";
+			const blankThen = was > 0 && ctx.oldBody[was - 1]?.trim() === "";
+			if (blank !== had && blankNow !== blankThen && !isPure(node, registry)) {
+				const { blankBefore: _, ...rest } = config ?? {};
+				config = { ...rest, ...(blank ? { blankBefore: blank } : {}) };
+			}
+			if (config) {
+				for (const [key, value] of Object.entries(config)) {
+					if (typeof value === "string" && removed.has(value)) {
+						const theirs = (fresher.config as Record<string, unknown> | undefined)?.[key];
+						const mapped = typeof theirs === "string" ? ids.get(theirs) : undefined;
+						if (!mapped) return fail(`reference ${key} of ${node.id}`);
+						config = { ...config, [key]: mapped };
+					}
+				}
+			}
+			nodes.push(config === node.config ? node : { ...node, config });
+			continue;
+		}
+		nodes.push(node);
+	}
+	const addedNodes: GraphNode[] = [];
+	for (const id of added) {
+		const node = freshById.get(id) as GraphNode;
+		if (node.graph && !ids.has(node.graph)) return fail(`graph of ${node.id}`);
+		const copy: GraphNode = {
+			...node,
+			...(node.config ? { config: remapIds(node.config, ids) } : {}),
+			...(node.literals ? { literals: remapIds(node.literals, ids) } : {}),
+			...(node.graph ? { graph: ids.get(node.graph) } : {}),
+		};
+		addedNodes.push(copy);
+	}
+	nodes.push(...addedNodes);
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	// A reference to a node or variable that is not there would compile wrong.
+	const surviving = new Set(nodes.map((n) => n.id));
+
+	// -- the wires -----------------------------------------------------------
+	const isNew = new Set<string>([...pairedOld, ...added]);
+	const key = (l: { from: { node: string; pin: string }; to: { node: string; pin: string } }) =>
+		`${l.from.node}/${l.from.pin}>${l.to.node}/${l.to.pin}`;
+	let links: Link[] = old.links.filter(
+		(l) =>
+			surviving.has(l.from.node) &&
+			surviving.has(l.to.node) &&
+			// A changed node's values are the draft's.
+			!(
+				pairedOld.has(l.to.node) &&
+				!execPins(byId.get(l.to.node) as GraphNode, registry).ins.has(l.to.pin)
+			),
+	);
+	const have = new Set(links.map(key));
+	const isExecOut = (node: string, pin: string) =>
+		execPins(byId.get(node) as GraphNode, registry).outs.includes(pin);
+	const displaced: { head: string; to: { node: string; pin: string } }[] = [];
+	const before: { tail: string; upstream: { node: string; pin: string } }[] = [];
+	let linkCount = 0;
+	const addLink = (from: { node: string; pin: string }, to: { node: string; pin: string }) => {
+		const k = key({ from, to });
+		if (have.has(k)) return;
+		have.add(k);
+		linkCount++;
+		links.push({ id: `${input.idPrefix}-w${linkCount}`, from, to });
+	};
+	for (const l of fresh.links) {
+		const sub = pinSub.get(`${l.from.node}/${l.from.pin}`);
+		const touchesNew = made.has(l.from.node) || made.has(l.to.node);
+		if (!touchesNew) continue;
+		let from =
+			sub ??
+			(ids.has(l.from.node)
+				? { node: ids.get(l.from.node) as string, pin: l.from.pin }
+				: undefined);
+		let to = ids.has(l.to.node) ? { node: ids.get(l.to.node) as string, pin: l.to.pin } : undefined;
+		const freshFrom = freshById.get(l.from.node) as GraphNode;
+		const freshTo = freshById.get(l.to.node) as GraphNode;
+		if (!sub && execPins(freshFrom, registry).outs.includes(l.from.pin)) {
+			// An end the old graph wrote another way: the old node on its line,
+			// unless the other end is a changed node, which keeps its old place.
+			if (!from) {
+				if (to && pairedOld.has(to.node)) continue;
+				const there = twin.get(l.from.node);
+				const pin = there ? continuationOf(oldById.get(there) as GraphNode, registry) : undefined;
+				if (!there || !pin || l.from.pin !== continuationOf(freshFrom, registry))
+					return fail(`unmapped wire ${l.from.node}.${l.from.pin} -> ${l.to.node}.${l.to.pin}`);
+				from = { node: there, pin };
+			}
+			if (!to) {
+				if (pairedOld.has(from.node)) continue;
+				const there = twin.get(l.to.node);
+				const ins = there ? [...execPins(oldById.get(there) as GraphNode, registry).ins] : [];
+				if (!there || ins.length !== 1 || !execPins(freshTo, registry).ins.has(l.to.pin))
+					return fail(`unmapped wire ${l.from.node}.${l.from.pin} -> ${l.to.node}.${l.to.pin}`);
+				to = { node: there, pin: ins[0] };
+			}
+		}
+		if (!from || !to)
+			return fail(`unmapped wire ${l.from.node}.${l.from.pin} -> ${l.to.node}.${l.to.pin}`);
+		const f = from.node;
+		const t = to.node;
+		const fromPin = from.pin;
+		const toPin = to.pin;
+		if (isExecOut(f, from.pin)) {
+			// A statement is reached one way. One already reached from a node
+			// kept as it was stays where it is; reached now from a new run, its
+			// old way in leads to the start of that run instead.
+			const into = links.filter(
+				(x) =>
+					x.to.node === t &&
+					x.to.pin === toPin &&
+					x.from.node !== f &&
+					isExecOut(x.from.node, x.from.pin),
+			);
+			if (into.length > 0 && !isNew.has(f)) continue;
+			for (const other of into) {
+				before.push({ tail: f, upstream: other.from });
+				links = links.filter((x) => x !== other);
+				have.delete(key(other));
+			}
+			// An exec output leads one way: what it led to follows the new run.
+			for (const other of links.filter(
+				(x) => x.from.node === f && x.from.pin === fromPin && x.to.node !== t,
+			)) {
+				if (!isNew.has(other.to.node)) displaced.push({ head: t, to: other.to });
+				links = links.filter((x) => x !== other);
+				have.delete(key(other));
+			}
+		} else {
+			for (const other of links.filter((x) => x.to.node === t && x.to.pin === toPin)) {
+				links = links.filter((x) => x !== other);
+				have.delete(key(other));
+			}
+		}
+		addLink(from, to);
+	}
+	// What a removed node joined: the draft's wire between two kept nodes, where both ends are free.
+	for (const l of fresh.links) {
+		const f = match.get(l.from.node);
+		const t = match.get(l.to.node);
+		if (!f || !t) continue;
+		if (have.has(key({ from: { node: f, pin: l.from.pin }, to: { node: t, pin: l.to.pin } })))
+			continue;
+		if (isExecOut(f, l.from.pin)) {
+			const fromFree = !links.some((x) => x.from.node === f && x.from.pin === l.from.pin);
+			const intoFree = !links.some((x) => x.to.node === t && x.to.pin === l.to.pin);
+			if (fromFree && intoFree) addLink({ node: f, pin: l.from.pin }, { node: t, pin: l.to.pin });
+		} else {
+			const lost = old.links.some(
+				(x) => x.to.node === t && x.to.pin === l.to.pin && removed.has(x.from.node),
+			);
+			const intoFree = !links.some((x) => x.to.node === t && x.to.pin === l.to.pin);
+			if (lost && intoFree) addLink({ node: f, pin: l.from.pin }, { node: t, pin: l.to.pin });
+		}
+	}
+	// A removed node's value read by a kept node must have come back from somewhere.
+	for (const x of old.links) {
+		if (!removed.has(x.from.node) || removed.has(x.to.node) || !surviving.has(x.to.node)) continue;
+		if (execPins(oldById.get(x.to.node) as GraphNode, registry).ins.has(x.to.pin)) continue;
+		if (pairedOld.has(x.to.node)) continue;
+		if (!links.some((y) => y.to.node === x.to.node && y.to.pin === x.to.pin))
+			return fail(`value lost into ${x.to.node}.${x.to.pin}`);
+	}
+	// What a new run displaced follows the run's last statement.
+	for (const { head, to } of displaced) {
+		let at = head;
+		const seen = new Set<string>();
+		for (;;) {
+			if (seen.has(at)) return fail("loop");
+			seen.add(at);
+			const node = byId.get(at) as GraphNode;
+			const pin = continuationOf(node, registry);
+			if (!pin) return fail(`no continuation on ${at}`);
+			const next = links.find((x) => x.from.node === at && x.from.pin === pin);
+			if (!next) {
+				addLink({ node: at, pin }, to);
+				break;
+			}
+			if (next.to.node === to.node) break;
+			if (!isNew.has(next.to.node)) return fail(`run meets ${next.to.node}`);
+			at = next.to.node;
+		}
+	}
+	// What led to a statement a new run now comes before leads to the run's first.
+	for (const { tail, upstream } of before) {
+		let head = tail;
+		const seen = new Set<string>();
+		for (;;) {
+			if (seen.has(head)) return fail("loop");
+			seen.add(head);
+			const ins = execPins(byId.get(head) as GraphNode, registry).ins;
+			const prev = links.find((x) => x.to.node === head && ins.has(x.to.pin));
+			if (!prev) break;
+			if (!isNew.has(prev.from.node)) return fail(`run before ${tail} is reached twice`);
+			head = prev.from.node;
+		}
+		const ins = [...execPins(byId.get(head) as GraphNode, registry).ins];
+		if (ins.length !== 1) return fail(`no way into ${head}`);
+		addLink(upstream, { node: head, pin: ins[0] });
+	}
+	// An exec output leads one way, and an input takes one value.
+	const outsSeen = new Set<string>();
+	const insSeen = new Set<string>();
+	for (const l of links) {
+		if (isExecOut(l.from.node, l.from.pin)) {
+			const k = `${l.from.node}/${l.from.pin}`;
+			if (outsSeen.has(k)) return fail(`two wires from ${k}`);
+			outsSeen.add(k);
+		}
+		const k = `${l.to.node}/${l.to.pin}`;
+		if (insSeen.has(k)) return fail(`two wires into ${k}`);
+		insSeen.add(k);
+	}
+
+	// -- where new nodes go ---------------------------------------------------
+	const placed = new Map<string, { x: number; y: number }>();
+	for (const n of nodes) if (!added.includes(n.id)) placed.set(n.id, { x: n.x, y: n.y });
+	const near = new Map<string, string[]>();
+	for (const l of fresh.links) {
+		near.set(l.from.node, [...(near.get(l.from.node) ?? []), l.to.node]);
+		near.set(l.to.node, [...(near.get(l.to.node) ?? []), l.from.node]);
+	}
+	const oldRects = nodes
+		.filter((n) => !added.includes(n.id))
+		.map((n) => ({ graph: n.graph ?? "", rect: nodeBounds(n, registry) }));
+	const overlaps = (n: GraphNode) => {
+		const r = nodeBounds(n, registry);
+		return oldRects.some(
+			(o) =>
+				o.graph === (n.graph ?? "") &&
+				r.x < o.rect.x + o.rect.w &&
+				o.rect.x < r.x + r.w &&
+				r.y < o.rect.y + o.rect.h &&
+				o.rect.y < r.y + r.h,
+		);
+	};
+	for (const node of addedNodes) {
+		const own = freshById.get(node.id) as GraphNode;
+		// The nearest node by wire that already has a place, in the same graph.
+		const queue = [node.id];
+		const seen = new Set(queue);
+		let anchor: string | undefined;
+		while (queue.length > 0 && !anchor) {
+			const at = queue.shift() as string;
+			for (const next of near.get(at) ?? []) {
+				if (seen.has(next)) continue;
+				seen.add(next);
+				const mapped = ids.get(next);
+				const other = freshById.get(next);
+				if (mapped && placed.has(mapped) && (other?.graph ?? "") === (own.graph ?? "")) {
+					anchor = next;
+					break;
+				}
+				queue.push(next);
+			}
+		}
+		if (anchor) {
+			const there = placed.get(ids.get(anchor) as string) as { x: number; y: number };
+			const theirs = freshById.get(anchor) as GraphNode;
+			node.x = Math.round(there.x + (own.x - theirs.x));
+			node.y = Math.round(there.y + (own.y - theirs.y));
+			for (let step = 0; step < 12 && overlaps(node); step++) node.y += 120;
+		}
+		placed.set(node.id, { x: node.x, y: node.y });
+	}
+
+	// -- comments ------------------------------------------------------------
+	const comments: Comment[] = [];
+	const touchedComments = new Set<string>();
+	for (const comment of old.comments) {
+		const lines = ctx.commentLines.get(comment.id);
+		if (whole || lines?.some((c) => !cKept(c))) touchedComments.add(comment.id);
+	}
+	const freshHead = (comment: Comment): { head: string; from: number } | undefined => {
+		const view = viewOf(fresh, comment.graph ?? null);
+		let best: { head: string; from: number } | undefined;
+		for (const id of commentHolds(view, registry, comment)) {
+			const from = freshLines.get(id)?.from;
+			if (from !== undefined && (!best || from < best.from)) best = { head: id, from };
+		}
+		return best;
+	};
+	const draftComments = commentsByEnd(ctx.draft.body);
+	const freshNew: { comment: Comment; head?: string }[] = [];
+	for (const comment of fresh.comments) {
+		const at = freshHead(comment);
+		if (whole) {
+			freshNew.push({ comment, ...(at ? { head: at.head } : {}) });
+			continue;
+		}
+		if (!at) continue;
+		// The header's lines: the comments directly above its first statement.
+		let isNewComment = made.has(at.head) && !paired.has(at.head);
+		let line = at.from - 1;
+		for (let c = draftComments.get(line); c; c = draftComments.get(line)) {
+			for (let k = c.start; k <= line; k++) if (changed.has(k)) isNewComment = true;
+			line = c.start - 1;
+		}
+		if (isNewComment) freshNew.push({ comment, head: at.head });
+	}
+	const reused = new Set<string>();
+	for (const comment of old.comments) {
+		if (!touchedComments.has(comment.id)) {
+			comments.push(comment);
+			continue;
+		}
+		const head = ctx.commentHeads.get(comment.id);
+		const twin = freshNew.find(
+			(f) => f.head && ids.get(f.head) === head && !reused.has(f.comment.id),
+		);
+		if (!twin) continue;
+		reused.add(twin.comment.id);
+		const { comment: now } = twin;
+		comments.push({
+			...comment,
+			text: now.text,
+			...(now.style ? { style: now.style } : {}),
+			...(now.doc ? { doc: remapIds(now.doc, ids) } : {}),
+		});
+		if (!now.style) delete comments[comments.length - 1].style;
+		if (!now.doc) delete comments[comments.length - 1].doc;
+	}
+	for (const { comment } of freshNew) {
+		if (reused.has(comment.id)) continue;
+		const view = viewOf(fresh, comment.graph ?? null);
+		const held = [...commentHolds(view, registry, comment)]
+			.map((id) => ids.get(id))
+			.filter((id): id is string => id !== undefined && byId.has(id))
+			.map((id) => byId.get(id) as GraphNode);
+		if (held.length === 0) continue;
+		const rects = held.map((n) => nodeBounds(n, registry, true));
+		const PAD = 18;
+		const left = Math.min(...rects.map((r) => r.x)) - PAD;
+		const right = Math.max(...rects.map((r) => r.x + r.w)) + PAD;
+		const room = titleHeight(comment.text, right - left);
+		const top = Math.min(...rects.map((r) => r.y)) - room;
+		const bottom = Math.max(...rects.map((r) => r.y + r.h)) + PAD;
+		comments.push({
+			...comment,
+			x: Math.round(left),
+			y: Math.round(top),
+			w: Math.round(right - left),
+			h: Math.round(bottom - top),
+			...(comment.graph ? { graph: ids.get(comment.graph) ?? comment.graph } : {}),
+			...(comment.doc ? { doc: remapIds(comment.doc, ids) } : {}),
+		});
+	}
+
+	// -- declarations ---------------------------------------------------------
+	const variables = mergeVariables(old, fresh, ids, new Set(added), ctx.foldedVariables);
+	const modules: ScriptModule[] = (fresh.modules ?? []).map((m) => ({
+		...(oldModules.find((o) => o.id === ids.get(m.id)) ?? {}),
+		...m,
+		id: ids.get(m.id) ?? m.id,
+	}));
+	const services = mergeServices(old, fresh, ctx, changed);
+
+	const script: NodeScript = {
+		...old,
+		typecheck: fresh.typecheck,
+		...(fresh.native ? { native: fresh.native } : {}),
+		...(fresh.optimize !== undefined ? { optimize: fresh.optimize } : {}),
+		variables,
+		modules,
+		...services,
+		nodes,
+		links,
+		comments,
+	};
+	if (!fresh.native) delete script.native;
+	if (fresh.optimize === undefined) delete script.optimize;
+	if (!services.services) delete script.services;
+	if (!services.serviceNames) delete script.serviceNames;
+	return {
+		script,
+		added,
+		removed: [...removed],
+		paired,
+		kept: nodes.length - added.length - paired.size,
+		lines: freshLines,
+	};
+}
+
+/**
+ * The draft's variables under the old ids where the names agree, in the
+ * draft's order; an old one the import has no word for (a `const` kept as
+ * code, say) stays where it was while its line does. A variable the import
+ * made of an unchanged line the old graph wrote another way (a module's
+ * require, say) is not one: only the changed lines add variables.
+ */
+function mergeVariables(
+	old: NodeScript,
+	fresh: NodeScript,
+	ids: ReadonlyMap<string, string>,
+	added: ReadonlySet<string>,
+	folded: ReadonlySet<string>,
+): ScriptVariable[] {
+	const oldByName = new Map(old.variables.map((v) => [v.name, v]));
+	const oldNames = new Set(old.variables.map((v) => v.name));
+	const declaredBy = new Map<string, string>();
+	for (const n of fresh.nodes)
+		if (n.def === "variable.init")
+			declaredBy.set(String((n.config as { variable?: unknown } | undefined)?.variable), n.id);
+	const out: ScriptVariable[] = fresh.variables
+		.filter((v) => oldNames.has(v.name) || added.has(declaredBy.get(v.id) ?? ""))
+		// One the import could not fold back is the old graph's still.
+		.map((v) =>
+			oldByName.has(v.name) && !folded.has(v.id)
+				? (oldByName.get(v.name) as ScriptVariable)
+				: { ...v, id: ids.get(v.id) ?? v.id },
+		);
+	const names = new Set(out.map((v) => v.name));
+	for (const [i, v] of old.variables.entries()) {
+		if (names.has(v.name)) continue;
+		// Kept only where a node still reads it; otherwise the draft dropped it.
+		const read = old.nodes.some(
+			(n) => (n.config as { variable?: string } | undefined)?.variable === v.id,
+		);
+		if (!read) continue;
+		const before = old.variables[i - 1];
+		const at = before ? out.findIndex((o) => o.name === before.name) + 1 : 0;
+		out.splice(at, 0, v);
+	}
+	return out;
+}
+
+/** Services as the old graph declared them, and any the draft newly declares. */
+function mergeServices(
+	old: NodeScript,
+	fresh: NodeScript,
+	ctx: Context,
+	changed: ReadonlySet<number>,
+): Pick<NodeScript, "services" | "serviceNames"> {
+	const declaredAt = new Map<string, number>();
+	for (const [i, line] of ctx.draft.body.entries()) {
+		const m =
+			/^\s*local\s+[A-Za-z_]\w*\s*(?::[^=]+)?=\s*game:GetService\(\s*["']([A-Za-z]+)["']\s*\)/.exec(
+				line,
+			);
+		if (m) declaredAt.set(m[1], i);
+	}
+	const now = fresh.services ?? [];
+	const services = (old.services ?? []).filter((s) => now.includes(s));
+	for (const s of now) {
+		const at = declaredAt.get(s);
+		if (!services.includes(s) && at !== undefined && changed.has(at)) services.push(s);
+	}
+	const serviceNames: Record<string, string> = {};
+	for (const s of services) {
+		const name = old.serviceNames?.[s] ?? fresh.serviceNames?.[s];
+		if (name && name !== s) serviceNames[s] = name;
+	}
+	return {
+		...(services.length > 0 ? { services } : {}),
+		...(Object.keys(serviceNames).length > 0 ? { serviceNames } : {}),
+	};
+}
+
+// ---------------------------------------------------------------------------
+// The entry point
+// ---------------------------------------------------------------------------
+
+/**
+ * The graph the draft says, changed as little as the draft allows, and what
+ * Apply would do. Answers; writes nothing.
+ */
+export function syncbackDraft(input: SyncbackInput): SyncbackResult {
+	const { graph, compiled, registry } = input;
+	const oldText = splitDraft(compiled.code);
+	const draft = splitDraft(input.draft);
+	const alignment = align(oldText.body, draft.body);
+
+	// Imported twice: whole, as the graph's import mode lays a file out, for
+	// the whole-file tries; and without rows, for a patch into the layout the
+	// graph already has.
+	const whole = importDraft(draft, graph, alignment, input.idPrefix, true);
+	if ("error" in whole)
+		return { ok: false, error: whole.error, ...(whole.line ? { line: whole.line } : {}) };
+	const patch = importDraft(draft, graph, alignment, input.idPrefix, false);
+	if ("error" in patch)
+		return { ok: false, error: patch.error, ...(patch.line ? { line: patch.line } : {}) };
+	const raw = structuredClone(whole.script);
+	const foldedWhole = foldDeclarations(whole, graph, draft.body, registry).variables;
+	const foldedPatch = foldDeclarations(patch, graph, draft.body, registry).variables;
+
+	const oldLines = new Map<string, number[]>();
+	const commentLinesOf = new Map<string, number[]>();
+	const commentHeads = new Map<string, string>();
+	for (const entry of compiled.sourceMap) {
+		const c = entry.line - 1 - oldText.offset;
+		if (c < 0) continue;
+		if (entry.comment) {
+			commentLinesOf.set(entry.comment, [...(commentLinesOf.get(entry.comment) ?? []), c]);
+			commentHeads.set(entry.comment, entry.node);
+			continue;
+		}
+		oldLines.set(entry.node, [...(oldLines.get(entry.node) ?? []), c]);
+	}
+	const shared = {
+		input,
+		old: graph,
+		oldLines,
+		commentLines: commentLinesOf,
+		commentHeads,
+		alignment,
+		draft,
+		oldBody: oldText.body,
+	};
+	const patchCtx: Context = { ...shared, imported: patch, foldedVariables: foldedPatch };
+	const wholeCtx: Context = { ...shared, imported: whole, foldedVariables: foldedWhole };
+
+	const draftTokens = tokensOf(draft.body.join("\n"));
+	const bodyTokens = (script: NodeScript) =>
+		tokensOf(splitDraft(input.compile(script).code).body.join("\n"));
+	// What the draft compiles to once imported: a patch may write that rather
+	// than the draft's own text, where the import writes a line its own way.
+	const references = [draftTokens, bodyTokens(whole.script), bodyTokens(patch.script)];
+	const errorsOf = (diagnostics: readonly Diagnostic[]) =>
+		diagnostics.filter((d) => d.severity === "error").length;
+	const freshErrors = errorsOf(input.compile(raw).diagnostics);
+	const check = (script: NodeScript) => {
+		const out = input.compile(script);
+		if (errorsOf(out.diagnostics) > freshErrors) {
+			input.trace?.(
+				`errors: ${out.diagnostics
+					.filter((d) => d.severity === "error")
+					.map((d) => d.message)
+					.join("; ")}`,
+			);
+			return null;
+		}
+		const tokens = tokensOf(splitDraft(out.code).body.join("\n"));
+		if (references.some((r) => sameTokens(tokens, r))) return out;
+		if (input.trace) {
+			let i = 0;
+			while (i < tokens.length && tokens[i] === draftTokens[i]) i++;
+			input.trace(
+				`differs at token ${i}: wrote ${tokens.slice(Math.max(0, i - 3), i + 4).join(" ")} | draft ${draftTokens.slice(Math.max(0, i - 3), i + 4).join(" ")}`,
+			);
+		}
+		return null;
+	};
+
+	// The levels to try: the change as it is, then each statement holding it, then the file.
+	const source = [...draft.directives, ...draft.body].join("\n");
+	const holders = holdersOf(source, draft.directives.length);
+	const base = new Set<number>();
+	for (const [d, c] of alignment.cOf.entries()) if (c === -1) base.add(d);
+	const chains = alignment.hunks.map((h) =>
+		holders
+			.filter((s) =>
+				h.dEnd > h.dStart
+					? s.from <= h.dStart && s.to >= h.dEnd - 1 && (s.from < h.dStart || s.to > h.dEnd - 1)
+					: s.from < h.dStart && s.to >= h.dStart,
+			)
+			.sort((a, b) => b.to - b.from - (a.to - a.from)),
+	);
+	const depth = Math.max(0, ...chains.map((c) => c.length));
+	const tries: { level: SyncbackLevel; changed: Set<number>; whole: boolean; blocks?: string[] }[] =
+		[{ level: "statement", changed: base, whole: false }];
+	for (let k = 1; k <= depth; k++) {
+		const changed = new Set(base);
+		const blocks: string[] = [];
+		for (const chain of chains) {
+			const holder = chain[Math.max(0, chain.length - k)];
+			if (!holder) continue;
+			for (let d = holder.from; d <= holder.to; d++) changed.add(d);
+			if (!blocks.includes(holder.label)) blocks.push(holder.label);
+		}
+		tries.push({ level: "block", changed, whole: false, blocks });
+	}
+	tries.push({ level: "file", changed: new Set(draft.body.keys()), whole: true });
+
+	for (const t of tries) {
+		input.trace?.(`try ${t.level}${t.blocks ? ` (${t.blocks.join(", ")})` : ""}`);
+		const ctx = t.whole ? wholeCtx : patchCtx;
+		for (const cascade of t.whole ? [true] : [true, false]) {
+			const made = attempt(ctx, t.changed, t.whole, cascade);
+			if (!made) continue;
+			// Names as written, as an import has them; then as the graph had them.
+			for (const asWritten of graph.asWritten ? [true] : [true, false]) {
+				const script: NodeScript = { ...made.script };
+				if (asWritten) script.asWritten = true;
+				else delete script.asWritten;
+				const out = check(script);
+				if (!out) continue;
+				return {
+					ok: true,
+					script,
+					preview: previewOf(ctx, t.level, t.blocks, made, script, out.diagnostics, oldText),
+				};
+			}
+		}
+	}
+
+	// The last resort, as before: the draft imported whole, under the graph's identity.
+	const script: NodeScript = {
+		...raw,
+		id: graph.id,
+		name: graph.name,
+		scriptClass: graph.scriptClass,
+		target: graph.target,
+		...(graph.runContext ? { runContext: graph.runContext } : {}),
+		...(graph.init ? { init: graph.init } : {}),
+		...(graph.importedAs ? { importedAs: graph.importedAs } : {}),
+	};
+	const rebuilt: Attempt = {
+		script,
+		added: raw.nodes.map((n) => n.id),
+		removed: graph.nodes.map((n) => n.id),
+		paired: new Map(),
+		kept: 0,
+		lines: whole.lines,
+	};
+	const out = input.compile(script);
+	return {
+		ok: true,
+		script,
+		preview: previewOf(wholeCtx, "rebuild", undefined, rebuilt, script, out.diagnostics, oldText),
+	};
+}
+
+function previewOf(
+	ctx: Context,
+	level: SyncbackLevel,
+	blocks: string[] | undefined,
+	made: Attempt,
+	script: NodeScript,
+	diagnostics: readonly Diagnostic[],
+	oldText: Split,
+): SyncbackPreview {
+	const { old, imported, input } = ctx;
+	const registry = input.registry;
+	const title = (n: GraphNode) => nodeTitle(registry.get(n.def), n);
+	const byId = new Map(script.nodes.map((n) => [n.id, n]));
+	const oldById = new Map(old.nodes.map((n) => [n.id, n]));
+	const draftLine = (freshId: string) => {
+		const l = made.lines.get(freshId);
+		return l ? l.from + ctx.draft.offset + 1 : undefined;
+	};
+	const oldLine = (id: string) => {
+		const lines = ctx.oldLines.get(id);
+		return lines ? Math.min(...lines) + oldText.offset + 1 : undefined;
+	};
+	const describe = (n: GraphNode, line?: number): NodeChange => ({
+		id: n.id,
+		title: title(n),
+		...(n.graph ? { graph: n.graph } : {}),
+		...(line !== undefined ? { line } : {}),
+	});
+	const added = made.added
+		.map((id) => byId.get(id))
+		.filter((n): n is GraphNode => n !== undefined)
+		.map((n) => describe(n, draftLine(n.id)));
+	const removed = made.removed
+		.map((id) => oldById.get(id))
+		.filter((n): n is GraphNode => n !== undefined)
+		.map((n) => describe(n, oldLine(n.id)));
+	const changed: NodeChange[] = [];
+	let unchangedPairs = 0;
+	for (const [f, o] of made.paired) {
+		const before = oldById.get(o);
+		const after = byId.get(o);
+		if (!before || !after) continue;
+		if (said(before) === said(after)) unchangedPairs++;
+		else changed.push(describe(after, draftLine(f)));
+	}
+
+	// Code nodes the patch makes.
+	const items: SyncbackPreview["code"]["items"] = [];
+	const freshOf = new Map<string, string>();
+	for (const [f, o] of made.paired) freshOf.set(o, f);
+	for (const n of [...added, ...changed]) {
+		const node = byId.get(n.id);
+		if (node?.def !== "code.custom") continue;
+		const code = node.literals?.code;
+		const text = code && "v" in code ? String(code.v) : "";
+		const freshId = freshOf.get(n.id) ?? n.id;
+		// A Code Block edited is still the Code Block it was, unless it no longer parses.
+		if (freshOf.has(n.id) && !imported.unparsed.has(freshId)) continue;
+		items.push({
+			line: n.line ?? 0,
+			text: text.split("\n")[0],
+			why: imported.unparsed.has(freshId) ? "unparsed" : "unnodeable",
+		});
+	}
+
+	const lost: string[] = [];
+	const keptComments = new Set(script.comments.map((c) => c.id));
+	const oldComments = new Map(old.comments.map((c) => [c.id, c]));
+	const commentName = (c: Comment) => {
+		const first = c.text.split("\n")[0];
+		return first.length > 40 ? `${first.slice(0, 37)}…` : first;
+	};
+	for (const c of old.comments) {
+		if (keptComments.has(c.id)) continue;
+		lost.push(`The comment box "${commentName(c)}"${c.color ? ", and its colour" : ""}`);
+	}
+	for (const id of made.removed) {
+		const n = oldById.get(id);
+		if (n?.pinned) lost.push(`The pin on ${title(n)}, which is removed`);
+	}
+	if (level === "block")
+		lost.push("Nodes in the re-imported statements that could not be matched are placed afresh.");
+	if (level === "file") lost.push("Nodes that could not be matched are placed afresh.");
+	if (level === "rebuild")
+		lost.push(
+			"Every node, comment box and colour: the graph is rebuilt from the draft, as Import as graph builds one.",
+		);
+
+	const names = (list: readonly { name: string }[]) => list.map((v) => v.name);
+	const oldVars = new Map(old.variables.map((v) => [v.id, v]));
+	const newVars = new Map(script.variables.map((v) => [v.id, v]));
+	const variables = {
+		added: names(script.variables.filter((v) => !oldVars.has(v.id))),
+		removed: names(old.variables.filter((v) => !newVars.has(v.id))),
+		changed: names(
+			script.variables.filter((v) => {
+				const was = oldVars.get(v.id);
+				return was !== undefined && JSON.stringify(was) !== JSON.stringify(v);
+			}),
+		),
+	};
+	for (const name of variables.removed) lost.push(`The variable ${name}`);
+	const spec = (m: ScriptModule) => `${m.name} = require(${m.specifier})`;
+	const oldMods = new Set((old.modules ?? []).map(spec));
+	const newMods = new Set((script.modules ?? []).map(spec));
+	const oldServices = new Set(old.services ?? []);
+	const newServices = new Set(script.services ?? []);
+
+	const diff = diffLines(oldText.body.join("\n"), ctx.draft.body.join("\n"));
+	const touched = new Set([...made.added, ...made.paired.values()].map((id) => id));
+	return {
+		level,
+		...(blocks && blocks.length > 0 ? { blocks } : {}),
+		added,
+		removed,
+		changed,
+		kept: made.kept + unchangedPairs,
+		diff: shownLines(diff),
+		lines: {
+			added: diff.filter((d) => d.kind === "add").length,
+			removed: diff.filter((d) => d.kind === "del").length,
+		},
+		code: { count: items.length, items },
+		declarations: {
+			services: {
+				added: [...newServices].filter((s) => !oldServices.has(s)),
+				removed: [...oldServices].filter((s) => !newServices.has(s)),
+			},
+			modules: {
+				added: [...newMods].filter((m) => !oldMods.has(m)),
+				removed: [...oldMods].filter((m) => !newMods.has(m)),
+			},
+			variables,
+		},
+		lost,
+		diagnostics: diagnostics
+			.filter((d) => d.node === undefined || touched.has(d.node))
+			.map((d) => ({
+				severity: d.severity === "error" ? ("error" as const) : ("warning" as const),
+				message: d.message,
+				...(d.node ? { node: d.node } : {}),
+			})),
+		renames: [],
+		comments: {
+			added: script.comments.filter((c) => !oldComments.has(c.id)).map(commentName),
+			removed: old.comments.filter((c) => !keptComments.has(c.id)).map(commentName),
+			changed: script.comments
+				.filter((c) => {
+					const was = oldComments.get(c.id);
+					return was !== undefined && JSON.stringify(was) !== JSON.stringify(c);
+				})
+				.map(commentName),
+		},
+		findings: imported.report.findings,
+	};
+}

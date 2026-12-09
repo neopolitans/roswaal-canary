@@ -100,6 +100,11 @@ export interface ImportOptions {
 	codeRuns?: boolean;
 	/** Rewrites asked for on import, each a choice. See `rewriteEdits`. */
 	rewrites?: Rewrites;
+	/**
+	 * Lays a long block out in rows on a Sequence, as every mode but Verbatim
+	 * does. Off for a syncback patch, whose nodes go into a layout already there.
+	 */
+	rows?: boolean;
 }
 
 export interface ImportReport {
@@ -2490,7 +2495,7 @@ function importFrom(file: string, options: ImportOptions): ImportResult {
 		prefix,
 		options.locals ?? "variable",
 		edits,
-		mode !== "verbatim",
+		mode !== "verbatim" && options.rows !== false,
 		options.target,
 		mode === "nodes",
 		codeRuns,

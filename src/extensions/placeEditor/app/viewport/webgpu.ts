@@ -455,6 +455,8 @@ interface PageGpu {
 	half: boolean;
 	/** Whether the device reads ASTC textures (texture-compression-astc): Apple's GPUs. */
 	astc: boolean;
+	/** Whether the device draws into rg11b10ufloat (rg11b10ufloat-renderable): see hdrTargetFormat. */
+	rg11b10: boolean;
 }
 
 let pageGpu: Promise<PageGpu> | null = null;
@@ -482,17 +484,19 @@ function gpuForPage(): Promise<PageGpu> {
 		const timed = adapter.features.has("timestamp-query");
 		const half = adapter.features.has("shader-f16");
 		const astc = adapter.features.has("texture-compression-astc");
+		const rg11b10 = adapter.features.has("rg11b10ufloat-renderable");
 		const features: GPUFeatureName[] = [];
 		if (timed) features.push("timestamp-query");
 		if (half) features.push("shader-f16");
 		if (astc) features.push("texture-compression-astc");
+		if (rg11b10) features.push("rg11b10ufloat-renderable");
 		const device = await adapter.requestDevice(
 			features.length > 0 ? { requiredFeatures: features } : undefined,
 		);
 		void device.lost.then(() => {
 			if (pageGpu === asked) pageGpu = null;
 		});
-		return { device, name, timed, half, astc };
+		return { device, name, timed, half, astc, rg11b10 };
 	})();
 	pageGpu = asked;
 	asked.catch(() => {
@@ -515,6 +519,25 @@ const GLOW_DEPTH_BACK = 0.00001;
  * glow (glowOnDepth) given the same room as the lean path's.
  */
 const GLOW_BIAS = Math.round(GLOW_DEPTH_BACK * 2 ** 23);
+
+/**
+ * The format of a light target that keeps no alpha and holds no value below
+ * 0: rgba16float, or with `compact` rg11b10ufloat, half the bytes held,
+ * written and read. The test switch hdr32Test, where the device can draw
+ * into it (PageGpu.rg11b10). Its 6-bit mantissas (5 in blue) are about 0.8%
+ * (1.6%) apart, under one step of the frame's 8 bits once in display values.
+ *
+ * Of the rgba16float targets only the glow's blur (sizeGlow) qualifies: its
+ * alpha is carried but never read (fsDown, fsBlur, glowAt), its values are
+ * the 8-bit source's blurred, 0 to 1. The others keep alpha with meaning (the
+ * lamp targets' depth and sky, the reflection cube's and the effects layer's
+ * cover, the depth of field's blur and share, the upscale history's weight),
+ * or average 8-bit display values over many frames (TAA's history), finer
+ * than rg11b10's steps near white.
+ */
+export function hdrTargetFormat(compact: boolean): GPUTextureFormat {
+	return compact ? "rg11b10ufloat" : "rgba16float";
+}
 
 /** Neon's glow fades out between these distances from the eye, in studs: see glowSource. */
 const GLOW_NEAR = 250;
@@ -3971,6 +3994,9 @@ export class WebGpuView implements ViewRenderer {
 	private imageVeil!: GPURenderPipeline;
 	private down!: GPURenderPipeline;
 	private blur!: GPURenderPipeline;
+	/** The two again for the compact targets (hdrTargetFormat), built the first time hdr32Test is on. */
+	private down32: GPURenderPipeline | null = null;
+	private blur32: GPURenderPipeline | null = null;
 	private composite!: GPURenderPipeline;
 	private postLayout!: GPUBindGroupLayout;
 	private compositeLayout!: GPUBindGroupLayout;
@@ -4103,6 +4129,12 @@ export class WebGpuView implements ViewRenderer {
 		});
 		// The blur's groups name the source, and the composite the blur's
 		// targets: made again with it.
+		this.makeGlowBlur();
+	}
+
+	/** The glow's blur targets made again, and the composite's group that reads them. */
+	private makeGlowBlur(): void {
+		const d = this.device;
 		for (const t of [this.glow?.a, this.glow?.b, this.glow?.c, this.glow?.d]) t?.destroy();
 		this.glow = undefined;
 		this.sizeGlow();
@@ -4172,6 +4204,8 @@ export class WebGpuView implements ViewRenderer {
 		if (kindsChanged && this.lightBuffers) this.setLights(this.kindLights());
 		// Light grid layers blended narrower: the grid's uniform holds the blend's width.
 		else if (narrowChanged) this.writeGridUniform();
+		// The glow's blur in 32-bit targets (hdr32Test): made again in the format asked for.
+		if (this.hdr32Ok) this.syncGlowFormat();
 	}
 
 	/** This frame's draw calls, instances and triangles, and the last frame's. */
@@ -4602,6 +4636,8 @@ export class WebGpuView implements ViewRenderer {
 		groups: GPUBindGroup[];
 		w: number;
 		h: number;
+		/** The four's format: see glowFormat. */
+		format: GPUTextureFormat;
 	};
 	private edges!: { vertices: GPUBuffer; indices: GPUBuffer; indexCount: number };
 	private selection: { buffer: GPUBuffer; count: number } | null = null;
@@ -4683,6 +4719,12 @@ export class WebGpuView implements ViewRenderer {
 		if (featureOn(this.render.features, "skyRestTest")) {
 			this.wantPipelines("skyReachClip");
 			waits.push(this.deferred.get("skyReachClip")?.done ?? Promise.resolve());
+		}
+		// The glow's compact blur (hdr32Test): what is timed blurs into its targets.
+		if (this.hdr32On()) {
+			this.wantPipelines("glowDown32", "glowBlur32");
+			for (const name of ["glowDown32", "glowBlur32"])
+				waits.push(this.deferred.get(name)?.done ?? Promise.resolve());
 		}
 		return Promise.all(waits).then(() => undefined);
 	}
@@ -5180,6 +5222,7 @@ export class WebGpuView implements ViewRenderer {
 		const gpu = await gpuForPage();
 		this.gpuName = gpu.name;
 		this.astcOk = gpu.astc;
+		this.hdr32Ok = gpu.rg11b10;
 		// Timestamps where the adapter has them, for the Rendering panel's GPU times.
 		const timed = gpu.timed;
 		this.halfOn = this.half && gpu.half;
@@ -5886,6 +5929,40 @@ export class WebGpuView implements ViewRenderer {
 			fragment: { module: post, entryPoint: "fsBlur", targets: [halfTarget] },
 			primitive: { topology: "triangle-list" },
 		});
+		// The same two for the compact targets (hdr32Test), described only where
+		// the device can draw into them and built the first time the switch is on.
+		if (this.hdr32Ok) {
+			const compact = { format: hdrTargetFormat(true) };
+			const built = () => {
+				if (this.down32 && this.blur32) this.syncGlowFormat();
+			};
+			this.deferPipeline(
+				"glowDown32",
+				(p) => {
+					this.down32 = p;
+					built();
+				},
+				{
+					layout: postPipeline,
+					vertex: { module: post, entryPoint: "vsFull" },
+					fragment: { module: post, entryPoint: "fsDown", targets: [compact] },
+					primitive: { topology: "triangle-list" },
+				},
+			);
+			this.deferPipeline(
+				"glowBlur32",
+				(p) => {
+					this.blur32 = p;
+					built();
+				},
+				{
+					layout: postPipeline,
+					vertex: { module: post, entryPoint: "vsFull" },
+					fragment: { module: post, entryPoint: "fsBlur", targets: [compact] },
+					primitive: { topology: "triangle-list" },
+				},
+			);
+		}
 		// The depth of field's blurred frame and its switch, the composite's second group.
 		this.dofCompositeLayout = d.createBindGroupLayout({
 			entries: [
@@ -5981,6 +6058,8 @@ export class WebGpuView implements ViewRenderer {
 		}
 		this.resize(canvas.width, canvas.height);
 		await this.compiled(progress);
+		// hdr32Test set before the start: its pipelines asked for now.
+		if (this.hdr32Ok) this.syncGlowFormat();
 	}
 
 	setLighting(lighting: LightingParams): void {
@@ -6924,7 +7003,7 @@ fn at(c: vec2i) -> u32 {
 
 	/** What the size's targets were made for besides the size: taken up again only while the same. */
 	private sizedKey(): string {
-		return `${this.samples} ${this.format} ${this.aaMode} ${this.halfShare()} ${this.glowHalf()} ${this.quality.glowCoarse === true}`;
+		return `${this.samples} ${this.format} ${this.aaMode} ${this.halfShare()} ${this.glowHalf()} ${this.quality.glowCoarse === true} ${this.glowFormat()}`;
 	}
 
 	/** Every texture and group that is the drawn size's, as they are now. */
@@ -7069,13 +7148,14 @@ fn at(c: vec2i) -> u32 {
 		const share = this.quality.glowCoarse ? 4 : 2;
 		const w = Math.max(1, Math.round(this.width / share));
 		const h = Math.max(1, Math.round(this.height / share));
-		if (this.glow && this.glow.w === w && this.glow.h === h) return;
+		const format = this.glowFormat();
+		if (this.glow && this.glow.w === w && this.glow.h === h && this.glow.format === format) return;
 		const d = this.device;
 		for (const t of [this.glow?.a, this.glow?.b, this.glow?.c, this.glow?.d]) t?.destroy();
 		const target = () =>
 			d.createTexture({
 				size: [w, h],
-				format: "rgba16float",
+				format,
 				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 			});
 		const a = target();
@@ -7089,7 +7169,7 @@ fn at(c: vec2i) -> u32 {
 		const quarter = () =>
 			d.createTexture({
 				size: [qw, qh],
-				format: "rgba16float",
+				format,
 				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 			});
 		const c = quarter();
@@ -7116,7 +7196,37 @@ fn at(c: vec2i) -> u32 {
 			group(a, this.postParams[5]),
 			group(spare, this.postParams[6]),
 		];
-		this.glow = { a, b, c, d: spare, qw, qh, groups, w, h };
+		this.glow = { a, b, c, d: spare, qw, qh, groups, w, h, format };
+	}
+
+	/** Whether the glow's blur is to be in the compact format: hdr32Test on, where the device can. */
+	private hdr32On(): boolean {
+		return this.hdr32Ok && featureOn(this.render.features, "hdr32Test");
+	}
+
+	/**
+	 * The glow's blur targets' format: the compact one (hdrTargetFormat) only
+	 * once its pipelines are built, so no frame blurs into targets it has no
+	 * pipeline for; till then, and with the switch off, rgba16float.
+	 */
+	private glowFormat(): GPUTextureFormat {
+		return hdrTargetFormat(this.hdr32On() && !!this.down32 && !!this.blur32);
+	}
+
+	/**
+	 * The glow's targets made again where the switch (or its pipelines being
+	 * built) changed their format; the compact pipelines asked for the first
+	 * time it is on. Both formats' pipelines are kept, so flipping it back
+	 * and forth (an A/B) remakes only the targets.
+	 */
+	private syncGlowFormat(): void {
+		// Its pipelines may finish building after the view is given back.
+		if (this.destroyed) return;
+		if (this.hdr32On()) this.wantPipelines("glowDown32", "glowBlur32");
+		if (this.glowFull && this.glow && this.glow.format !== this.glowFormat()) {
+			this.makeGlowBlur();
+			this.onRedraw?.();
+		}
 	}
 
 	/**
@@ -7340,10 +7450,15 @@ fn at(c: vec2i) -> u32 {
 	private blurGlow(encoder: GPUCommandEncoder): void {
 		const glow = this.glow;
 		if (!glow) return;
+		// The targets' own format's pipelines: the compact ones exist before any
+		// target is made in it (glowFormat).
+		const compact = glow.format !== "rgba16float";
+		const down = compact && this.down32 ? this.down32 : this.down;
+		const blur = compact && this.blur32 ? this.blur32 : this.blur;
 		const steps: [GPURenderPipeline, number, GPUTexture, boolean][] = [];
-		steps.push([this.down, 0, glow.a, false]);
-		steps.push([this.blur, 1, glow.b, false], [this.blur, 2, glow.a, false]);
-		steps.push([this.blur, 3, glow.d, false], [this.blur, 4, glow.c, false]);
+		steps.push([down, 0, glow.a, false]);
+		steps.push([blur, 1, glow.b, false], [blur, 2, glow.a, false]);
+		steps.push([blur, 3, glow.d, false], [blur, 4, glow.c, false]);
 		this.glowSteps(encoder, steps);
 		this.glowBlurred = true;
 	}
@@ -8868,6 +8983,8 @@ fn at(c: vec2i) -> u32 {
 	private gpuName = "";
 	/** Whether the page's device reads ASTC textures: see compressImage. */
 	private astcOk = false;
+	/** Whether the page's device draws into rg11b10ufloat: see hdrTargetFormat. */
+	private hdr32Ok = false;
 	/** Settings' Texture compression: Decals and Textures as ASTC where the device reads it (compressImage). Set before start. */
 	compressImages = true;
 
@@ -8935,10 +9052,12 @@ fn at(c: vec2i) -> u32 {
 		half?: boolean;
 		glowHalf?: boolean;
 		astc?: boolean;
+		hdr32?: boolean;
 	} {
 		return {
 			gpu: this.gpuName,
 			astc: this.astcOk,
+			hdr32: this.hdr32Ok,
 			timers: !!this.timing,
 			samples: this.samples,
 			half: this.halfOn,

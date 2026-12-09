@@ -289,6 +289,8 @@ export interface ViewRenderer {
 		glowHalf?: boolean;
 		/** Whether the GPU reads ASTC textures (WebGPU): see Decals and Textures compressed. */
 		astc?: boolean;
+		/** Whether the GPU draws into rg11b10ufloat (WebGPU), so 32-bit HDR targets (test) can work. */
+		hdr32?: boolean;
 	};
 	/**
 	 * Whether the next frame would look different though nothing else moved:

@@ -4486,6 +4486,7 @@ export class ViewportController {
 					gpu: facts.gpu,
 					gpuTimers: facts.timers,
 					...(facts.astc === undefined ? {} : { astc: facts.astc }),
+					...(facts.hdr32 === undefined ? {} : { hdr32: facts.hdr32 }),
 					canvas: { ...this.drawn },
 					camera: poseText(pose),
 					pose,

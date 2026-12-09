@@ -46,6 +46,7 @@ export interface RenderFeatures {
 	skyRestTest: boolean;
 	spreadOffTest: boolean;
 	easeOffTest: boolean;
+	hdr32Test: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
@@ -186,6 +187,16 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: refilled lighting cells take effect at once, as before canary.277, rather than easing in over half a second. Off at every level. WebGPU.",
 				"skyShadows",
+				false,
+				true,
+			),
+			// The glow's blur in rg11b10ufloat, to weigh what it saves an iPad's memory.
+			f(
+				"hdr32Test",
+				"32-bit HDR targets (test)",
+				0,
+				"On trial: Neon's glow blurred in 32-bit targets rather than 64-bit, half the memory and traffic. Does nothing where the GPU cannot draw into them. Off at every level. WebGPU.",
+				undefined,
 				false,
 				true,
 			),

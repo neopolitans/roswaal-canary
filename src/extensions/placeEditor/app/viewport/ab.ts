@@ -88,6 +88,8 @@ export interface AbResult {
 		gpuTimers: boolean;
 		/** Whether the GPU reads ASTC, so Decals and Textures compressed (test) can work: from canary.297. */
 		astc?: boolean;
+		/** Whether the GPU draws into rg11b10ufloat, so 32-bit HDR targets (test) can work. */
+		hdr32?: boolean;
 		canvas: { width: number; height: number };
 		camera: string;
 		pose: CameraPose;
@@ -207,7 +209,12 @@ export function abReport(result: AbResult): string {
 	const lines: string[] = [
 		`Roswaal ${f.version} · A/B · ${f.renderer} · ${f.gpu} · ${f.canvas.width}×${f.canvas.height}`,
 		`Camera: ${f.camera}`,
-		...(f.astc === undefined ? [] : [`ASTC images: ${f.astc ? "read by this GPU" : "not read by this GPU"}`]),
+		...(f.astc === undefined
+			? []
+			: [`ASTC images: ${f.astc ? "read by this GPU" : "not read by this GPU"}`]),
+		...(f.hdr32 === undefined
+			? []
+			: [`32-bit HDR targets: ${f.hdr32 ? "drawn by this GPU" : "not drawn by this GPU"}`]),
 		`A, marked ${f.markedAt}: ${result.a.quality}`,
 		`B, run ${f.takenAt}: ${result.b.quality}`,
 		"B changes:",

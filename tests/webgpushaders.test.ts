@@ -60,7 +60,14 @@ async function dawn() {
 		held.push(gpu);
 		const adapter = await gpu.requestAdapter();
 		held.push(adapter);
-		return adapter ? { gpu, globals, f16: adapter.features.has("shader-f16") } : null;
+		return adapter
+			? {
+					gpu,
+					globals,
+					f16: adapter.features.has("shader-f16"),
+					rg11b10: adapter.features.has("rg11b10ufloat-renderable"),
+				}
+			: null;
 	} catch {
 		return null;
 	}
@@ -5624,4 +5631,212 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			view.destroy();
 		}
 	}, 180_000);
+
+	/**
+	 * 32-bit HDR targets (hdr32Test): the glow's blur in rg11b10ufloat where
+	 * the device draws into it (Dawn here does). Neon bars white, cyan and
+	 * magenta over a dark wall, lit by a PointLight and a SurfaceLight, on a
+	 * Metal floor that reflects them, drawn with the switch off, on, and off
+	 * again, moving and still, with the glow at half the view's size and at
+	 * a quarter (an iPad's Native): the frame lit, the glow there, every
+	 * channel of every pixel within HDR32_MOST of the 16-bit targets' and
+	 * their mean within HDR32_MEAN; down the glow's fall under the white bar
+	 * no step steeper than the 16-bit fall's by more than one, and no pixel
+	 * of it more than one off (banding). Off again is the off frame to the
+	 * byte, and the four targets hold half the bytes.
+	 */
+	it("blurs the glow in 32-bit targets with hdr32Test, within a step of 16-bit's", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { MATERIALS } = await import("../src/extensions/placeEditor/core/materials.js");
+		const { SCENE_STRIDE, LIGHT_POINT, LIGHT_STRIDE, LIGHT_SURFACE } = await import(
+			"../src/extensions/placeEditor/core/scene.js"
+		);
+		const width = 480;
+		const height = 300;
+		const { scene, lighting } = m103();
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const empty = (from: typeof scene.kinds) =>
+			Object.fromEntries(
+				Object.keys(from).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+			) as typeof scene.kinds;
+		const material = (name: string) => MATERIALS.findIndex((m) => m.name === name);
+		// Size, where, colour (a b g r, high to low), material.
+		const parts: [number[], number[], number, number][] = [
+			[[400, 1, 400], [0, -0.5, 0], 0xff303030, material("Metal")],
+			[[400, 200, 1], [0, 0, -30], 0xff101010, material("SmoothPlastic")],
+			[[30, 0.8, 0.4], [0, 14, -10], 0xffffffff, material("Neon")],
+			[[0.8, 12, 0.4], [-18, 8, -10], 0xffffff00, material("Neon")],
+			[[4, 4, 4], [16, 2, -6], 0xffff00ff, material("Neon")],
+			[[6, 6, 6], [-6, 3, 4], 0xff808080, material("SmoothPlastic")],
+		];
+		const data = new Float32Array(parts.length * SCENE_STRIDE);
+		parts.forEach(([size, at, colour, kind], k) => {
+			const row = template.slice();
+			const words = new Uint32Array(row.buffer);
+			words[14] = (words[14] & ~255) | kind;
+			words[12] = colour >>> 0;
+			row.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+			row.set(at, 9);
+			data.set(row, k * SCENE_STRIDE);
+		});
+		const light = (at: number[], kind: number, u = [0, 0, 0], v = [0, 0, 0]) => {
+			const r = new Array(LIGHT_STRIDE).fill(0);
+			r.splice(0, 8, ...at, 30, 1, 0.8, 0.6, kind);
+			r.splice(8, 4, 0, -1, 0, Math.PI / 2);
+			r.splice(12, 3, ...u);
+			r.splice(16, 3, ...v);
+			return r;
+		};
+		const place = {
+			...scene,
+			kinds: { ...empty(scene.kinds), block: { data, count: parts.length } },
+			translucent: empty(scene.translucent),
+			lights: [
+				...light([8, 10, 6], LIGHT_POINT),
+				...light([-8, 12, 0], LIGHT_SURFACE, [3, 0, 0], [0, 0, 3]),
+			],
+		};
+		const top = qualityLevel(TOP_LEVEL);
+		const base = onThisDevice(top.features);
+		expect(featureOn(base, "sceneReflections")).toBe(true);
+		expect(featureOn(base, "neonGlow")).toBe(true);
+		const view = new WebGpuView("off");
+		const { canvas, current } = standInCanvas();
+		Object.assign(canvas, { width, height, clientWidth: width, clientHeight: height });
+		await view.init(canvas as unknown as HTMLCanvasElement, place);
+		view.resize(width, height);
+		const compact = view.deviceFacts().hdr32 === true;
+		// Dawn on this machine draws into rg11b10ufloat; where it cannot, the switch does nothing.
+		expect(compact).toBe(!!found?.rg11b10);
+		view.setLighting(
+			litFor(
+				{ ...lighting, post: { notDrawn: [], bloom: { intensity: 1, size: 24, threshold: 2 } } },
+				base,
+			),
+		);
+		view.setScene(place);
+		const camera: Camera = { eye: [0, 12, 40], at: [0, 6, 0], near: 0.5, far: 5000 };
+		const glowOf = () => (view as unknown as { glow?: { format: string } }).glow;
+		const frameBytes = () => view.stats().memory?.kinds.find((k) => k.kind === "frame")?.bytes ?? 0;
+		const frame = async (features: RenderFeatures, still: boolean) => {
+			view.setRender({ ...DEFAULT_RENDER, features });
+			const building = (view as unknown as { building: Set<string> }).building;
+			for (let i = 0; i < 3 || (building.size > 0 && i < 200); i++) {
+				view.draw(camera, still);
+				await view.settled();
+				if (i >= 3) await new Promise((r) => setTimeout(r, 25));
+			}
+			await view.pipelinesReady();
+			for (let i = 0; i < 12; i++) {
+				view.draw(camera, still);
+				await view.settled();
+			}
+			const drawn = current();
+			if (!drawn) throw new Error("no frame");
+			return {
+				px: await pixels(drawn.device, drawn.texture),
+				lit: await brightness(drawn.device, drawn.texture),
+				format: glowOf()?.format,
+				bytes: frameBytes(),
+			};
+		};
+		// Settled first, the switch off: the cube's faces, the cells and the
+		// lights' grid filled, so what differs after is the switch's alone.
+		view.setQuality(viewQuality(top, 1));
+		await frame({ ...base, hdr32Test: false }, false);
+		for (const ratio of [1, 2])
+			for (const still of [false, true]) {
+				view.setQuality(viewQuality(top, ratio));
+				const off = await frame({ ...base, hdr32Test: false }, still);
+				const on = await frame({ ...base, hdr32Test: true }, still);
+				const again = await frame({ ...base, hdr32Test: false }, still);
+				const dark = await frame({ ...base, hdr32Test: true, neonGlow: false }, still);
+				expect(view.gpuErrors()).toEqual([]);
+				expect(off.format).toBe("rgba16float");
+				expect(on.format).toBe(compact ? "rg11b10ufloat" : "rgba16float");
+				expect(again.format).toBe("rgba16float");
+				// Lit, not a pipeline that drew nothing.
+				expect(on.lit).toBeGreaterThan(0.5);
+				// Off again, as off was, to the byte.
+				expect(again.px).toEqual(off.px);
+				// Half the four targets' bytes: a and b at the glow's size, c and the spare at half that.
+				const share = ratio >= 1.25 ? 4 : 2;
+				const w = Math.round(width / share);
+				const h = Math.round(height / share);
+				const four = 2 * (w * h + Math.round(w / 2) * Math.round(h / 2));
+				expect(off.bytes - on.bytes).toBe(compact ? four * 4 : 0);
+				// The frame, channel by channel (bgra8unorm: blue first).
+				const most = [0, 0, 0];
+				const sum = [0, 0, 0];
+				for (let i = 0; i < off.px.length; i += 4)
+					for (let c = 0; c < 3; c++) {
+						const diff = Math.abs(on.px[i + c] - off.px[i + c]);
+						most[c] = Math.max(most[c], diff);
+						sum[c] += diff;
+					}
+				const mean = sum.map((s) => s / (width * height));
+				// The glow there, as much of it: its light over the frame without it.
+				let glowOff = 0;
+				let glowOn = 0;
+				for (let i = 0; i < off.px.length; i++)
+					if ((i & 3) !== 3) {
+						glowOff += off.px[i] - dark.px[i];
+						glowOn += on.px[i] - dark.px[i];
+					}
+				// Down the middle column from under the white bar, each channel: the glow's fall.
+				const x = Math.floor(width / 2);
+				const [, barY] = await pixelAt(camera, [0, 14, -10], width, height);
+				let steepOff = 0;
+				let steepOn = 0;
+				let apart = 0;
+				let top0 = 255;
+				for (let c = 0; c < 3; c++) {
+					const fall = (px: Uint8Array) => {
+						const out: number[] = [];
+						for (let y = Math.ceil(barY) + 3; y < Math.min(height, barY + 80); y++) {
+							const i = (y * width + x) * 4 + c;
+							out.push(px[i] - dark.px[i]);
+						}
+						return out;
+					};
+					const fallOff = fall(off.px);
+					const fallOn = fall(on.px);
+					top0 = Math.min(top0, fallOff[0]);
+					for (let k = 1; k < fallOff.length; k++) {
+						steepOff = Math.max(steepOff, Math.abs(fallOff[k] - fallOff[k - 1]));
+						steepOn = Math.max(steepOn, Math.abs(fallOn[k] - fallOn[k - 1]));
+					}
+					for (let k = 0; k < fallOff.length; k++)
+						apart = Math.max(apart, Math.abs(fallOn[k] - fallOff[k]));
+				}
+				expect(glowOff).toBeGreaterThan(0);
+				expect(Math.abs(glowOn / glowOff - 1)).toBeLessThan(HDR32_GLOW);
+				// A fall to measure: the glow under the bar well lit in every channel.
+				expect(top0).toBeGreaterThan(40);
+				for (let c = 0; c < 3; c++) {
+					expect(most[c]).toBeLessThanOrEqual(HDR32_MOST);
+					expect(mean[c]).toBeLessThan(HDR32_MEAN);
+				}
+				expect(steepOn).toBeLessThanOrEqual(steepOff + 1);
+				expect(apart).toBeLessThanOrEqual(HDR32_FALL);
+			}
+		view.destroy();
+	}, 180_000);
 });
+
+/** hdr32Test's frame against the 16-bit targets': each channel's most and mean, in 8-bit steps. */
+const HDR32_MOST = 6;
+const HDR32_MEAN = 0.1;
+const HDR32_GLOW = 0.02;
+const HDR32_FALL = 1;
+
+/** Where a world point lands in a frame `width` by `height`, in pixels, for `camera`. */
+async function pixelAt(
+	camera: Camera,
+	p: number[],
+	width: number,
+	height: number,
+): Promise<[number, number]> {
+	const [x, y] = await pixelOf(camera, p);
+	return [(x / WIDTH) * width, (y / HEIGHT) * height];
+}

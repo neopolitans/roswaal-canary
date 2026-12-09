@@ -37,6 +37,7 @@ import {
 	VIEWPORT_AMBIENT_LIGHTING,
 	VIEWPORT_ANTIALIAS,
 	VIEWPORT_BLOOM_RESOLUTIONS,
+	VIEWPORT_DEPTH_PATHS,
 	VIEWPORT_FRAME_RATES,
 	VIEWPORT_LAMP_RESOLUTIONS,
 	VIEWPORT_LIGHT_GRIDS,
@@ -1141,6 +1142,7 @@ function SceneSettings({
 			{choice("shadowMapSize", VIEWPORT_SHADOW_MAPS)}
 			{segmented("textureResolution", VIEWPORT_TEXTURE_RESOLUTIONS)}
 			{segmented("textureCompression", VIEWPORT_TEXTURE_COMPRESSIONS)}
+			{segmented("depthPath", VIEWPORT_DEPTH_PATHS)}
 			{choice("stillFrames", VIEWPORT_STILL_FRAMES)}
 			{segmented("particleResolution", VIEWPORT_PARTICLE_RESOLUTIONS)}
 			{choice("reflectionUpdates", VIEWPORT_REFLECTION_UPDATES)}

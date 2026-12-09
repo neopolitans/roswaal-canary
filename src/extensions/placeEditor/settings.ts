@@ -206,6 +206,13 @@ export const VIEWPORT_REFLECTION_UPDATES = [
 ] as const;
 
 /** Texture resolution: the material textures read at their own size, or smaller. */
+/** Depth path (test): measured per device, or set: see depthChoice.ts. */
+export const VIEWPORT_DEPTH_PATHS = [
+	{ value: "auto", label: "Automatic" },
+	{ value: "full", label: "Full" },
+	{ value: "lean", label: "Lean" },
+] as const;
+
 /** Texture compression: Decals and Textures as ASTC where the GPU reads it, or never. */
 export const VIEWPORT_TEXTURE_COMPRESSIONS = [
 	{ value: "auto", label: "Automatic" },
@@ -282,6 +289,8 @@ export interface PlaceEditorSettings {
 	textureResolution: "full" | "half" | "quarter";
 	/** Decals and Textures compressed to ASTC where the GPU reads it: see WebGpuView.compressImage. */
 	textureCompression: "auto" | "off";
+	/** The depth path measured per device, or set (a test): see depthChoice.ts. */
+	depthPath: "auto" | "full" | "lean";
 	/** Stored as `antialiasing`: 1.1.0-canary.6 saved `antialias` as "4" for everyone. */
 	antialiasing: ViewportAntialias;
 	outlineWidth: OutlineWidth;
@@ -529,6 +538,16 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				type: "choice",
 				default: "auto",
 				choices: VIEWPORT_TEXTURE_COMPRESSIONS,
+			},
+			{
+				key: "depthPath",
+				title: "Depth path (test)",
+				help: "How the parts' depth is drawn: measured, or set.",
+				detail:
+					"Full draws the parts' depth first and shades each pixel once; Lean shades and depth-tests them in one draw, which can suit a tablet's GPU. Automatic, the default, times both on this device, for moving and still frames apart, and keeps the faster. Full or Lean is for comparing the two in a profile. WebGPU.",
+				type: "choice",
+				default: "auto",
+				choices: VIEWPORT_DEPTH_PATHS,
 			},
 			{
 				key: "antialiasing",

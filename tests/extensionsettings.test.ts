@@ -45,6 +45,7 @@ describe("an extension's settings", () => {
 			shadowMapSize: "auto",
 			textureResolution: "full",
 			textureCompression: "auto",
+			depthPath: "auto",
 			ambientLighting: "auto",
 			skyReach: "auto",
 			skyResolution: "full",

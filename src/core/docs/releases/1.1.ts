@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.308",
+		date: "2026-12-09",
+		headline: "Faster culling, and a Depth path test setting.",
+		added: [
+			"Depth path (test) in Settings › Graphics and the Rendering panel: Automatic, the default, measures it per device as before; Full or Lean sets it for every frame, to compare the two in a profile. WebGPU.",
+		],
+		changed: [
+			"The view decides which parts are in sight about twice as fast in places with many parts, the result unchanged. WebGPU.",
+			"Changing which light kinds are drawn no longer builds the light grid again on the page each time. WebGPU.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.307",
 		date: "2026-12-09",
 		headline: "Two fixes for an iPad GPU error with the new test switches.",

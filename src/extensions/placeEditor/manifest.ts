@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.139.1",
+	version: "0.140.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.140.0",
+			roswaal: "1.1.0-canary.308",
+			date: "2026-12-09",
+			text: "Culling (light-cull 19e99c8a): testChunks tests each chunk once into a byte flag the join and split walks read, groups of 8 neighbours decided at once where wholly outside a plane or inside all four (boxes flat in a Float64Array per chunk list); joinRuns' state in locals; boundsReach builds no arrays; kindLights returns the same list for the same switches, so the cached light grid is reused. Outputs identical to canary.307's (lightcull.test.ts keeps the old functions to compare). Settings › Graphics Depth path (test) (depthPath: auto, full, lean; VIEWPORT_DEPTH_PATHS): the controller's depthSet() overrides applyDepthPaths and stops Automatic's measuring; reports say 'set to …'.",
+		},
 		{
 			version: "0.139.1",
 			roswaal: "1.1.0-canary.307",

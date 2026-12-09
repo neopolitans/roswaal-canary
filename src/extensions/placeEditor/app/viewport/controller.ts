@@ -248,6 +248,8 @@ export interface ViewportOptions {
 	stillFrames?: "auto" | "full" | "half" | "third" | "quarter";
 	/** Beams and particles at half size: see WebGpuView.drawHalfEffects. */
 	particleResolution?: "full" | "half";
+	/** The depth path as measured (auto), or set for every frame: see depthChoice.ts. */
+	depthPath?: "auto" | "full" | "lean";
 	/**
 	 * Upscaling: the place drawn at the render scale and brought up to the
 	 * screen's own pixels by the renderer, still frames gathered to its
@@ -3678,6 +3680,11 @@ export class ViewportController {
 
 	/** The view's depth paths as measured: the moving one for still frames too until theirs is. */
 	private applyDepthPaths(): void {
+		const set = this.depthSet();
+		if (set) {
+			this.view?.setDepthPath?.(set, set);
+			return;
+		}
 		const moving = this.depth.chosen ?? "auto";
 		this.view?.setDepthPath?.(moving, this.stillDepth.chosen ?? moving);
 	}
@@ -3737,8 +3744,16 @@ export class ViewportController {
 		this.applyDepthPaths();
 	}
 
+	/** Settings' Depth path where it is Full or Lean; null where Automatic measures. */
+	private depthSet(): "full" | "lean" | null {
+		const set = this.options.depthPath;
+		return set === "full" || set === "lean" ? set : null;
+	}
+
 	/** What Automatic measured for each depth path, for a report. */
 	private depthText(): string {
+		const set = this.depthSet();
+		if (set) return `set to ${set}, moving and still`;
 		const moving = this.depth.chosen ?? "full (not yet measured)";
 		const still = this.stillDepth.chosen ?? "as moving (not yet measured)";
 		return `${moving} moving, ${still} still`;
@@ -4035,7 +4050,7 @@ export class ViewportController {
 			// apart (see depthChoice.ts): the way measured drawn for the whole
 			// frame, still or not; the rest drawn as measured so far.
 			const measuring =
-				!lowered && timed && !!this.view.setDepthPath
+				!lowered && timed && !!this.view.setDepthPath && !this.depthSet()
 					? moving
 						? this.depth.chosen === null
 							? this.depth
@@ -4856,6 +4871,7 @@ export class ViewportController {
 					made.setDepthPath("lean");
 					antialias.push(await this.timeWaited(`${label}, one draw`, 30));
 					made.setDepthPath("auto");
+					this.applyDepthPaths();
 				}
 			}
 			this.options = options;

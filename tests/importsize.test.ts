@@ -13,11 +13,17 @@ import { describe, expect, it } from "vitest";
 
 import { importLuau, LARGEST_IMPORT } from "../src/core/import/fromLuau.js";
 
+/**
+ * The import's time on this thread's CPU, in ms: what the import itself
+ * works, not the wall clock, which a busy machine stretched to near the
+ * bound while other test files ran beside it (up to 4.5 s of a 5 s bound).
+ */
 function importTime(src: string): number {
-	const started = performance.now();
+	const started = process.threadCpuUsage();
 	const result = importLuau(src, { name: "Long", scriptClass: "Script", target: "roblox" });
 	if (!result.ok) throw new Error(result.error);
-	return performance.now() - started;
+	const { user, system } = process.threadCpuUsage(started);
+	return (user + system) / 1000;
 }
 
 const SHAPES: [string, (i: number) => string, string?][] = [

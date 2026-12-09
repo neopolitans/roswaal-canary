@@ -5024,7 +5024,29 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				red: drawn.texture.format.startsWith("bgra") ? 2 : 0,
 			};
 		};
-		return { view, draw, shot, features };
+		/**
+		 * After a switch or the light grid changes: drawn until the grid is
+		 * filled and eased in and every pipeline asked for is built (the grid's
+		 * fill among them, without which nothing is filled), then `n` frames
+		 * more. Waited on, not counted: 200 frames drew in well under a second
+		 * here while five pipelines were still compiling, so what was judged as
+		 * the grid's light was the per-pixel lights' (Dec 2026).
+		 */
+		const settle = async (at: Camera, n = 30) => {
+			for (
+				let i = 0;
+				i < 2000 && (i < 30 || view.pipelinesBuilding() > 0 || view.lightGridFilling());
+				i++
+			) {
+				await draw(at);
+				if (view.pipelinesBuilding() > 0) await new Promise((r) => setTimeout(r, 25));
+			}
+			await view.pipelinesReady();
+			await draw(at, n);
+			expect(view.lightGridFilling()).toBe(false);
+			expect((view as unknown as { genericFrame: boolean }).genericFrame).toBe(false);
+		};
+		return { view, draw, shot, settle, features };
 	}
 
 	/**
@@ -5386,16 +5408,14 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		const { place, lighting } = await blockPlace(blocks, [...surface, ...point]);
 		const camera: Camera = { eye: [-24, 26, 0], at: [0, 14, 0], near: 0.5, far: 5000 };
 		const run = async (extra: Partial<RenderFeatures>) => {
-			const { view, draw, shot } = await placeView(
+			const { view, shot, settle } = await placeView(
 				place,
 				{ ...lighting, soft: false },
 				camera,
 				extra,
 			);
 			view.setLightGrid(4);
-			for (let i = 0; i < 200 && (i < 30 || view.lightGridFilling()); i++) await draw(camera);
-			await view.pipelinesReady();
-			await draw(camera, 30);
+			await settle(camera);
 			const s = await shot();
 			const inner = view as unknown as {
 				gridOnlyAll: boolean;

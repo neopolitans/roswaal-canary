@@ -89,5 +89,15 @@ export default defineConfig({
 	 */
 	test: {
 		env: { ROSWAAL_CHANNEL: "stable", ROSWAAL_BACKUP: "" },
+		/**
+		 * Fewer workers than Vitest's one a core less one. The run lasts as long
+		 * as webgpushaders.test.ts, which starts first and draws on Dawn for about
+		 * 80 seconds alone; every other file is done in the first 20 to 30 either
+		 * way. With 31 workers on 32 threads they crowded each other, so a route
+		 * test of 200 ms alone took 3 to 6 seconds and now and then went past its
+		 * 5; with 13 the route tests take under a second, and the run as long
+		 * (Dec 2026).
+		 */
+		maxWorkers: "40%",
 	},
 });

@@ -364,4 +364,47 @@ describe("the view drawing smaller while moving", () => {
 			vi.unstubAllGlobals();
 		}
 	}, 10_000);
+
+	// canary.314's profiles set the scale back after the resolution rows but
+	// not the size: without view rebuilds, the moving rows drew a quarter of
+	// the pixels with the setting off, and the render scale's with it on.
+	it("times a profile's moving rows at the render scale after its resolution rows, on or off", async () => {
+		const full = { width: 2000, height: 1200 };
+		const low = { width: Math.round(2000 * MOTION_SCALE), height: Math.round(1200 * MOTION_SCALE) };
+		for (const on of [false, true]) {
+			const { inside, calls } = drawing(true, on, false);
+			const own = inside as unknown as {
+				timeWaited(label: string): Promise<{ label: string; median: number; p95: number }>;
+				timeResolutions(phase: (name: string) => void): Promise<{ label: string }[]>;
+			};
+			own.timeWaited = async (label) => ({ label, median: 1, p95: 1 });
+			inside.set({ profiling: { phase: "Resolution", done: 0, of: 1 } });
+			const rows = await own.timeResolutions(() => undefined);
+			expect(rows.map((r) => r.label)).toEqual([
+				"100% (2000×1200)",
+				"50% (1414×849)",
+				"25% (1000×600)",
+			]);
+			// Back at the render scale's size, canvas and all.
+			expect(inside.drawn).toEqual(full);
+			expect([inside.canvas.width, inside.canvas.height]).toEqual([2000, 1200]);
+			// Every moving row's frames at that size, or a fast move's drop from it.
+			const from = calls.length;
+			await inside.timeMoving(() => undefined, ["Orbit drag", "Pan drag", "Move stick"]);
+			let size = { ...full };
+			const drawnAt: string[] = [];
+			for (const [name, args] of calls.slice(from)) {
+				if (name === "resize") size = { width: args[0] as number, height: args[1] as number };
+				if (name === "draw") drawnAt.push(`${size.width}x${size.height}`);
+			}
+			expect(drawnAt.length).toBeGreaterThan(0);
+			const sizes = new Set(drawnAt);
+			if (on) {
+				expect(sizes).toEqual(
+					new Set([`${full.width}x${full.height}`, `${low.width}x${low.height}`]),
+				);
+			} else expect(sizes).toEqual(new Set([`${full.width}x${full.height}`]));
+			vi.unstubAllGlobals();
+		}
+	}, 20_000);
 });

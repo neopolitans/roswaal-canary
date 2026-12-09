@@ -2917,6 +2917,32 @@ export class ViewportController {
 		};
 	}
 
+	/**
+	 * A profile's resolution rows: 100%, 50% and 25% of the pixels, then the
+	 * render scale's size again before anything else is timed. Setting the
+	 * scale back without the size left every later row of a profile without
+	 * view rebuilds at 25% (canary.314 and before): its moving rows with Lower
+	 * resolution while moving off, and its memory, read a quarter of the
+	 * pixels, so the same rows with it on, at full size, looked three times
+	 * as slow.
+	 */
+	private async timeResolutions(phase: (name: string) => void): Promise<Timed[]> {
+		const resolution: Timed[] = [];
+		try {
+			for (const scale of [1, 0.5, 0.25]) {
+				phase(`Resolution ${Math.round(scale * 100)}%`);
+				this.resolutionScale = Math.sqrt(scale);
+				this.fit();
+				const { width: w, height: h } = this.drawn;
+				resolution.push(await this.timeWaited(`${Math.round(scale * 100)}% (${w}×${h})`, 30));
+			}
+		} finally {
+			this.resolutionScale = 1;
+			this.fit();
+		}
+		return resolution;
+	}
+
 	private async timeMoving(
 		phase: (name: string) => void,
 		only?: readonly string[],
@@ -2942,6 +2968,8 @@ export class ViewportController {
 		];
 		const from = { ...this.cam, target: [...this.cam.target] };
 		const rows: MovingRow[] = [];
+		// From the render scale's size, whatever was timed before.
+		this.fitTargets();
 		for (const [label, step] of motions) {
 			if (only && !only.includes(label)) continue;
 			phase(label);
@@ -4873,15 +4901,7 @@ export class ViewportController {
 				// Automatic's own again after the profile's.
 				this.depthAfresh();
 			}
-			const resolution: Timed[] = [];
-			for (const scale of [1, 0.5, 0.25]) {
-				phase(`Resolution ${Math.round(scale * 100)}%`);
-				this.resolutionScale = Math.sqrt(scale);
-				this.fit();
-				const { width: w, height: h } = this.drawn;
-				resolution.push(await this.timeWaited(`${Math.round(scale * 100)}% (${w}×${h})`, 30));
-			}
-			this.resolutionScale = 1;
+			const resolution = await this.timeResolutions(phase);
 			// Before the antialiasing sweep builds the view again: this one's counts and device.
 			const stats = view.stats();
 			const facts = view.deviceFacts();

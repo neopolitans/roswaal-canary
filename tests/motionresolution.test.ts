@@ -2,13 +2,14 @@
  * Lower resolution while moving, on Dawn as in webgpushaders.test.ts: what a
  * moving frame encodes and holds with the setting off, on at full size, on
  * and drawn smaller, and back at full size after a drop. On at full size,
- * and back after a drop, the frame is the setting off's pass for pass and
- * holds the same targets: canary.272-309 kept the smaller size's targets as
- * well once back up, about 63 MiB more at an iPad Pro's Native (111 with
- * TAA) on every full-size frame after the first fast move, the one thing
- * the setting changed about a frame it did not lower. Drawn smaller, every
- * pass is as at full size at half the pixels, and the one pass more is the
- * stretch into the canvas. Without an adapter the tests are skipped.
+ * and back after a drop, the frame is the setting off's pass for pass (its
+ * targets, draws, load and store ops, and copies) and holds the same
+ * targets: canary.272-309 kept the smaller size's targets as well once back
+ * up, about 63 MiB more at an iPad Pro's Native (111 with TAA) on every
+ * full-size frame after the first fast move, the one thing the setting
+ * changed about a frame it did not lower. Drawn smaller, every pass is as
+ * at full size at half the pixels, and the one pass more is the stretch
+ * into the canvas. Without an adapter the tests are skipped.
  */
 
 import { readFileSync } from "node:fs";
@@ -152,6 +153,8 @@ function testPlace(): { place: PlaceScene; lighting: LightingParams } {
 interface PassRecord {
 	colour: { label: string; width: number; height: number }[];
 	depth: { label: string; width: number; height: number } | null;
+	/** Each attachment's load and store, colour then depth: what a tile GPU pays for per pass. */
+	ops: string[];
 	draws: number;
 }
 /** One frame's work as encoded: its passes, compute passes, copies and the GPU objects it made, in order. */
@@ -219,6 +222,16 @@ function watchEncoding(globals: object) {
 						.filter(Boolean)
 						.map((c) => target(c.view)),
 					depth: desc.depthStencilAttachment ? target(desc.depthStencilAttachment.view) : null,
+					ops: [
+						...[...(desc.colorAttachments as GPURenderPassColorAttachment[])]
+							.filter(Boolean)
+							.map((c) => `${c.loadOp}/${c.storeOp}`),
+						...(desc.depthStencilAttachment
+							? [
+									`${desc.depthStencilAttachment.depthLoadOp}/${desc.depthStencilAttachment.depthStoreOp}`,
+								]
+							: []),
+					],
 					draws: 0,
 				};
 				recording.push(entry);
@@ -416,10 +429,12 @@ describe.skipIf(!found)("lower resolution while moving, on Dawn", () => {
 			const stretch = lowPasses.at(-1);
 			expect(stretch?.colour).toEqual([{ label: CANVAS, width: WIDTH, height: HEIGHT }]);
 			expect(stretch?.draws).toBe(1);
+			expect(stretch?.ops).toEqual(["clear/store"]);
 			expect(stretch?.depth).toBeNull();
 			lowPasses.slice(0, -1).forEach((p, i) => {
 				const was = offPasses[i];
 				expect(p.draws).toBe(was.draws);
+				expect(p.ops).toEqual(was.ops);
 				expect(p.depth?.label).toBe(was.depth?.label);
 				expect(p.colour).toHaveLength(was.colour.length);
 				// Each target the smaller size's; what drew into the canvas draws

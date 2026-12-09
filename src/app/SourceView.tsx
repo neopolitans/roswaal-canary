@@ -16,6 +16,10 @@
  *    graph through syncback -- only the graph writes the file. **Discard**
  *    puts the file's text back. While a draft is open, Dynamic compiles of
  *    its graph wait, so the file it began from is not written under it.
+ *  - **orphaned output** — Roswaal wrote it, and no graph writes it now: its
+ *    graph was deleted, moved or renamed. Typed into, it is a draft as a
+ *    generated file is. **Recover graph** makes a graph of it again (of the
+ *    draft, if there is one), and **Delete** removes the file.
  *  - **hand-written** — yours, and edited here (1.1.0): on a tablet there is
  *    no other editor to hand it to. What is typed is saved after a pause, on
  *    leaving the editor, and on Ctrl+S. The file changing on disk shows here
@@ -58,6 +62,18 @@ export interface SourceViewProps {
 	 * this, a generated file is read-only here.
 	 */
 	draft?: SourceDraft;
+	/** Set on orphaned output: what Recover graph and Delete do. */
+	orphan?: SourceOrphan;
+}
+
+export interface SourceOrphan {
+	/**
+	 * Makes a graph of the file again: of the draft when there is one (else
+	 * null, for the file as it is). Asks first. Whether it was made.
+	 */
+	onRecover: (draft: string | null) => Promise<boolean>;
+	/** Deletes the file, after asking. */
+	onDelete: () => Promise<void>;
 }
 
 export interface SourceDraft {
@@ -104,7 +120,15 @@ function targetOfSource(text: string): Target {
 	return /require\s*\(?\s*["']@lune\//.test(text) ? "lune" : "roblox";
 }
 
-export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }: SourceViewProps) {
+export function SourceView({
+	doc,
+	onOpenGraph,
+	onEdit,
+	onReveal,
+	onSave,
+	draft,
+	orphan,
+}: SourceViewProps) {
 	// Both need a machine: an editor to hand the file to, and a file manager
 	// to show it in. Disabled rather than gone -- they describe what the tool
 	// does, and their titles say where it does it.
@@ -117,8 +141,11 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 	const view = useRef<EditorView | null>(null);
 	const [copied, setCopied] = useState(false);
 	const generated = doc.generatedFrom !== undefined;
-	const drafts = generated && draft !== undefined;
-	const editable = (!generated && onSave !== undefined) || drafts;
+	const orphaned = !generated && orphan !== undefined;
+	// Roswaal's: typing makes a draft, never a save.
+	const roswaals = generated || orphaned;
+	const drafts = (generated && draft !== undefined) || orphaned;
+	const editable = (!roswaals && onSave !== undefined) || drafts;
 	// A draft of the graph's Luau: what it began from, and the graph as it was then.
 	const [drafting, setDrafting] = useState(() => openDrafts.has(doc.path));
 	const [applying, setApplying] = useState(false);
@@ -202,7 +229,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 						if (!update.docChanged) return;
 						setText(update.state.doc.toString());
 						if (update.transactions.some((t) => t.annotation(fromDisk))) return;
-						if (generated) {
+						if (roswaals) {
 							const now = update.state.doc.toString();
 							const open = openDrafts.get(latest.current.path);
 							if (open) open.text = now;
@@ -224,7 +251,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 					}),
 					EditorView.domEventHandlers({
 						blur: () => {
-							if (!generated) void save.current();
+							if (!roswaals) void save.current();
 							return false;
 						},
 					}),
@@ -234,6 +261,8 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 								key: "Mod-s",
 								preventDefault: true,
 								run: () => {
+									// Recover graph is not one keystroke away: it makes a file.
+									if (orphaned) return true;
 									if (generated) void apply.current();
 									else void save.current();
 									return true;
@@ -285,7 +314,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 			instance.destroy();
 			view.current = null;
 		};
-	}, [doc.path, phone, editable, generated]);
+	}, [doc.path, phone, editable, generated, roswaals]);
 
 	// The file as it is on disk now -- a compile, a save from elsewhere --
 	// unless there is typing here it has not had, which wins until saved,
@@ -346,6 +375,21 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 			setApplying(false);
 		}
 	};
+	/** Recover graph: of the draft when there is one, else of the file. */
+	const recover = async () => {
+		const v = view.current;
+		if (!orphan || applying) return;
+		setApplying(true);
+		try {
+			const text = v && openDrafts.has(doc.path) ? v.state.doc.toString() : null;
+			if (await orphan.onRecover(text)) {
+				openDrafts.delete(doc.path);
+				setDrafting(false);
+			}
+		} finally {
+			setApplying(false);
+		}
+	};
 	const open = openDrafts.get(doc.path);
 	const graphChanged =
 		drafting &&
@@ -374,11 +418,12 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 		<div className="source">
 			<div className="source-head">
 				<span className="name">{name}</span>
-				<span className={cx("badge", generated && "generated")}>
-					{generated ? "generated" : "hand-written"}
+				<span className={cx("badge", generated && "generated", orphaned && "orphaned")}>
+					{generated ? "generated" : orphaned ? "orphaned output" : "hand-written"}
 				</span>
 				<span className="meta">{lines} lines</span>
-				{editable && (
+				{/* Only a hand-written file is saved: a draft is not, until it is applied. */}
+				{editable && !roswaals && (
 					<span
 						className={cx("meta", "source-save", typeof saveState === "object" && "failed")}
 						role="status"
@@ -397,7 +442,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 					>
 						Open the graph
 					</button>
-				) : (
+				) : orphaned ? null : (
 					<button
 						className="tb primary"
 						disabled={!canEdit}
@@ -430,7 +475,42 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }
 				</button>
 			</div>
 
-			{drafting && draft ? (
+			{orphaned && orphan ? (
+				<div className="source-draft source-orphan" role="status">
+					<span className="source-draft-text">
+						{drafting ? (
+							<>Editing the Luau of a graph that is gone</>
+						) : (
+							<>No graph writes this file now.</>
+						)}
+					</span>
+					<button
+						className="tb primary"
+						disabled={applying}
+						title={
+							drafting
+								? "Make a graph of this Luau again, with your edits"
+								: "Make a graph of this Luau again"
+						}
+						onClick={() => void recover()}
+					>
+						{applying ? "Recovering…" : "Recover graph"}
+					</button>
+					{drafting && (
+						<button className="tb" disabled={applying} onClick={discard}>
+							Discard
+						</button>
+					)}
+					<button
+						className="tb danger"
+						disabled={applying}
+						title="Delete this file"
+						onClick={() => void orphan.onDelete()}
+					>
+						Delete
+					</button>
+				</div>
+			) : drafting && draft ? (
 				<div className="source-draft" role="status">
 					<span className="source-draft-text">
 						Editing the Luau of <strong>{draft.graphName}</strong>

@@ -9,6 +9,25 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.314",
+		date: "2026-12-09",
+		headline: "Apply to graph finds its graph, and Luau whose graph is gone can make it again.",
+		fixed: [
+			"Apply to graph and Open the graph in the code editor, and Open its graph in the place's properties, open the graph that writes the file. They looked for a file named after the graph's id and failed.",
+			"Dynamic compiles of a graph wait while its Luau is a draft, as they were meant to.",
+			"A draft of a graph's Luau no longer says Saved.",
+		],
+		added: [
+			"Orphaned output: generated Luau that no graph writes any more opens with Recover graph and Delete. Recover graph makes the graph again, from your edits if you typed, where compiling it writes the same file.",
+			"A Luau tab left open after its graph and file were deleted offers Recover graph, from the text it still holds.",
+			"Recover graph in the tree's menu on stale Luau, beside Remove stale Luau.",
+		],
+		changed: [
+			"Roswaal's Luau outside the output folder opens as orphaned output, not as a hand-written file whose saves were refused.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.313",
 		date: "2026-12-09",
 		headline: "Edit a graph's Luau in the code editor and apply it to the graph.",
@@ -83,7 +102,7 @@ export const RELEASES_1_1: Release[] = [
 		date: "2026-12-09",
 		headline: "Two fixes for an iPad GPU error with the new test switches.",
 		fixed: [
-			"Particles kept on the GPU (test) no longer sends work to the GPU in the middle of a frame: new particles are written straight into place. Safari once reported \"Invalid CommandEncoder\" with it on. WebGPU.",
+			'Particles kept on the GPU (test) no longer sends work to the GPU in the middle of a frame: new particles are written straight into place. Safari once reported "Invalid CommandEncoder" with it on. WebGPU.',
 			"The glow's working images are cleared when made, so a frame never reads one before it is drawn into, as after turning 32-bit HDR targets (test) on or off. WebGPU.",
 		],
 		affects: ["editor"],
@@ -172,7 +191,9 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"Settings › Scene view › Texture compression. Automatic, the default, keeps Decals and Textures compressed on GPUs that read ASTC, as Apple's do: a quarter of the memory, the same to the eye. Off keeps them uncompressed. WebGPU.",
 		],
-		changed: ["The test switch Decals and Textures compressed is gone: it is Texture compression now."],
+		changed: [
+			"The test switch Decals and Textures compressed is gone: it is Texture compression now.",
+		],
 		affects: ["editor"],
 	},
 	{

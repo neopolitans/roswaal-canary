@@ -7,6 +7,7 @@
  * `entries.ts`.
  */
 
+import { outputFileName } from "../core/compiler/index.js";
 import { type FunctionInfo, functionOutline } from "../core/functionGraph.js";
 import { FOLDER_PROJECT_FILES } from "../core/jsonc.js";
 import { compileNodeMap, isFilesystemMap, type MapNode, type NodeMap } from "../core/nodemap.js";
@@ -15,10 +16,10 @@ import { parseProject } from "../core/rojoImport.js";
 import type { NodeScript } from "../core/schema.js";
 import { indexVersion, parseWallyToml, REALM_DIRS, thunkTarget } from "../core/wally.js";
 import type { OpenProject } from "./config.js";
-import { collectMaps, readMap } from "./documents.js";
+import { collectMaps, graphNameFor, isInitGraph, readMap } from "./documents.js";
 import { fs, path } from "./host.js";
 import { mappedOutputFolders } from "./mapFolders.js";
-import { generatedIndex, importGraphPath } from "./outputs.js";
+import { generatedIndex, importGraphPath, outputPathFor } from "./outputs.js";
 import { safeJoin, tidyPath, toPosix } from "./paths.js";
 import { findPlaceFile, PLACE_BACKUPS } from "./place.js";
 
@@ -57,8 +58,16 @@ export interface TreeEntry {
 	 * graphs that mirror it: the map's path, which the tree's badge names.
 	 */
 	syncedBy?: string;
-	/** Set on generated Luau: the graph it came from. */
+	/**
+	 * Set on generated Luau: the graph that writes it, by its path. Not the id
+	 * in the file's header, which no route can open.
+	 */
 	generatedFrom?: string;
+	/**
+	 * Set on generated Luau that no graph in the project writes any more: its
+	 * graph was deleted, moved or renamed. Recover graph or Delete settles it.
+	 */
+	orphaned?: true;
 	/**
 	 * Set on Luau written by hand whose graph is where Import as graph puts
 	 * it: the graph, which Reimport replaces.
@@ -135,6 +144,7 @@ export async function buildTree(project: OpenProject): Promise<TreeEntry[]> {
 		...(await mappedOutputFolders(project)),
 	];
 	const facts = await mapFolderFacts(project);
+	const graphs: GraphSeen[] = [];
 	const tree = await walk(
 		project.root,
 		project.root,
@@ -142,7 +152,9 @@ export async function buildTree(project: OpenProject): Promise<TreeEntry[]> {
 		keepEmptyUnder,
 		facts.roles,
 		facts.syncedBy,
+		graphs,
 	);
+	linkOutputs(project, tree, generated, graphs);
 	await markImported(project, tree);
 	markMaps(tree, facts.maps);
 	const inUse = await findPlaceFile(project.root, project.config);
@@ -160,7 +172,7 @@ export async function buildTree(project: OpenProject): Promise<TreeEntry[]> {
 async function markImported(project: OpenProject, entries: TreeEntry[]): Promise<void> {
 	for (const entry of entries) {
 		if (entry.children) await markImported(project, entry.children);
-		if (entry.kind !== "luau" || entry.generatedFrom) continue;
+		if (entry.kind !== "luau" || entry.generatedFrom || entry.orphaned) continue;
 		const graph = importGraphPath(project, entry.path);
 		const there = await fs
 			.stat(safeJoin(project.root, graph))
@@ -473,6 +485,7 @@ async function walk(
 	keepEmptyUnder: string[],
 	mapped: ReadonlyMap<string, "service" | "synced"> = new Map(),
 	synced: ReadonlyMap<string, string> = new Map(),
+	graphs: GraphSeen[] = [],
 ): Promise<TreeEntry[]> {
 	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
 	const out: TreeEntry[] = [];
@@ -485,7 +498,7 @@ async function walk(
 			if (TREE_SKIP.has(entry.name)) continue;
 			// Copies of the place kept before a property change: history, not content.
 			if (rel === PLACE_BACKUPS) continue;
-			const children = await walk(root, abs, generated, keepEmptyUnder, mapped, synced);
+			const children = await walk(root, abs, generated, keepEmptyUnder, mapped, synced, graphs);
 			const keep =
 				children.length > 0 ||
 				keepEmptyUnder.some(
@@ -512,11 +525,15 @@ async function walk(
 		}
 		const kind = classify(entry.name);
 		if (!kind) continue;
-		const { functions, realm } = kind === "nodescript" ? await graphFacts(abs) : { functions: [] };
+		const { functions, realm, output } =
+			kind === "nodescript" ? await graphFacts(abs, rel) : { functions: [] };
+		if (kind === "nodescript") graphs.push({ path: rel, output: output ?? null });
 		out.push({
 			path: rel,
 			name: entry.name,
 			kind,
+			// The header's graph id for now: `linkOutputs` swaps it for the path of
+			// the graph that writes this file, once every graph has been seen.
 			...(generated.has(rel) ? { generatedFrom: generated.get(rel) } : {}),
 			...(functions.length > 0 ? { functions } : {}),
 			...(realm ? { realm } : {}),
@@ -538,15 +555,76 @@ async function walk(
 /** What the tree shows of a graph: its functions, and the script it compiles to. */
 async function graphFacts(
 	abs: string,
-): Promise<{ functions: FunctionInfo[]; realm?: ScriptRealm }> {
+	rel: string,
+): Promise<{ functions: FunctionInfo[]; realm?: ScriptRealm; output?: string }> {
 	try {
 		const parsed = JSON.parse(await fs.readFile(abs, "utf8")) as Partial<NodeScript>;
 		const functions = Array.isArray(parsed.nodes) ? functionOutline({ nodes: parsed.nodes }) : [];
 		const realm = realmOf(parsed);
-		return { functions, ...(realm ? { realm } : {}) };
+		return { functions, ...(realm ? { realm } : {}), output: outputNameOf(parsed, rel) };
 	} catch {
 		return { functions: [] };
 	}
+}
+
+/**
+ * The file name a graph compiles to, read as `readScript` would read it: the
+ * path gives the name, and an `init.nodescript` is its folder's init file.
+ */
+function outputNameOf(parsed: Partial<NodeScript>, rel: string): string {
+	const name = graphNameFor(rel) || (parsed.name ?? "");
+	const init = isInitGraph(rel);
+	return outputFileName({
+		...(parsed as NodeScript),
+		name,
+		...(init ? { init: true } : { init: undefined }),
+	});
+}
+
+/** A graph the walk met, and the file it compiles to (null when it would not read). */
+interface GraphSeen {
+	path: string;
+	output: string | null;
+}
+
+/**
+ * Generated Luau, tied to the graph that writes it.
+ *
+ * The header names a graph by id, and every route that opens a graph wants
+ * its path: the code editor's Open the graph and Apply to graph, and the
+ * place's Open its graph, all asked for a file called the id. So each
+ * generated file gets the path of the graph whose output it is, and one that
+ * no graph writes is marked orphaned. While any graph will not read, nothing
+ * is called orphaned: that graph may be the one that writes it.
+ */
+function linkOutputs(
+	project: OpenProject,
+	entries: TreeEntry[],
+	generated: ReadonlyMap<string, string>,
+	graphs: readonly GraphSeen[],
+): void {
+	const writers = new Map<string, string>();
+	let unsure = false;
+	// Only graphs under sourceDir compile, as `collectScripts` finds them.
+	const sourceDir = toPosix(project.config.sourceDir).replace(/\/$/, "");
+	for (const g of graphs) {
+		if (!g.path.startsWith(`${sourceDir}/`)) continue;
+		if (g.output === null) unsure = true;
+		else writers.set(outputPathFor(project, g.path, g.output), g.path);
+	}
+	const visit = (list: TreeEntry[]) => {
+		for (const entry of list) {
+			if (entry.children) visit(entry.children);
+			if (entry.kind !== "luau" || !generated.has(entry.path)) continue;
+			const writer = writers.get(entry.path);
+			if (writer) entry.generatedFrom = writer;
+			else {
+				delete entry.generatedFrom;
+				if (!unsure) entry.orphaned = true;
+			}
+		}
+	};
+	visit(entries);
 }
 
 /**

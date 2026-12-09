@@ -17,7 +17,13 @@ export function importableLuau(
 	const visit = (entry: TreeEntry, inside: boolean) => {
 		if (entry.role === "packages") return;
 		const taken = inside || paths.has(entry.path);
-		if (taken && entry.kind === "luau" && !entry.generatedFrom && !out.includes(entry))
+		if (
+			taken &&
+			entry.kind === "luau" &&
+			!entry.generatedFrom &&
+			!entry.orphaned &&
+			!out.includes(entry)
+		)
 			out.push(entry);
 		for (const child of entry.children ?? []) visit(child, taken);
 	};

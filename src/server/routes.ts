@@ -98,7 +98,7 @@ import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../cor
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
-import { syncbackDraft } from "../core/syncback.js";
+import { splitDraft, syncbackDraft } from "../core/syncback.js";
 import {
 	type ExtensionCapabilities,
 	extensionAbilities,
@@ -109,7 +109,7 @@ import { exists, walkFiles } from "./files.js";
 import { fs, path } from "./host.js";
 import { makeGraphFolders } from "./mapFolders.js";
 import { createProject } from "./newProject.js";
-import { importGraphPath } from "./outputs.js";
+import { graphWriters, importGraphPath } from "./outputs.js";
 import { servedMap, syncPackages } from "./packageSync.js";
 import { tidyPath, toPosix } from "./paths.js";
 import {
@@ -1915,6 +1915,76 @@ export class ApiSession {
 				// Read back, so an `init` file comes back named for its folder, as a read would.
 				const script = await readScript(project, relPath);
 				return { path: relPath, script, report: result.report };
+			},
+
+			/**
+			 * Recover graph: generated Luau whose graph is gone, made a graph
+			 * again where compiling it writes this same file.
+			 *
+			 * From the draft when one is given, else the file. A file already gone
+			 * -- its graph deleted with it, its tab still open -- is recovered from
+			 * the text the tab sends. The header is not
+			 * imported. The graph keeps the header's id unless another graph has
+			 * it, so the file stays the recovered graph's. Refused when a graph
+			 * still writes the file, or something is already where the graph
+			 * would go. In Dynamic mode the graph is compiled at once.
+			 */
+			"POST /script/recover": async (req) => {
+				const project = this.project();
+				const body = fields<{ path: string; draft?: string }>(req);
+				const luauPath = toPosix(need(body.path, "path"));
+				const fileName = path.posix.basename(luauPath);
+				const onDisk = await readText(project, luauPath).catch(() => null);
+				const given = typeof body.draft === "string" ? body.draft : null;
+				if (onDisk === null && given === null)
+					throw new HttpError(404, `${luauPath} is not in the project.`);
+				const header = /^-- roswaal-graph: (.+)$/m.exec((onDisk ?? given ?? "").slice(0, 512));
+				if (!header)
+					throw new HttpError(
+						409,
+						`Roswaal did not write ${fileName}. Use Import as graph instead.`,
+					);
+				const { writers, ids, unsure } = await graphWriters(project);
+				const writer = writers.get(luauPath);
+				if (writer) throw new HttpError(409, `${writer} writes ${fileName}: it has a graph.`);
+				if (unsure)
+					throw new HttpError(
+						409,
+						"A graph in the project will not read, and it may be the one that writes this file. Fix it first.",
+					);
+				const relPath = importGraphPath(project, luauPath);
+				if (await exists(safeJoin(project.root, relPath)))
+					throw new HttpError(
+						409,
+						`${relPath} is already there. Move or rename it to recover ${fileName}.`,
+					);
+				const text = given ?? onDisk ?? "";
+				if (text.length > LARGEST_IMPORT)
+					throw new HttpError(
+						422,
+						`${fileName} is larger than ${LARGEST_IMPORT / 1024 / 1024} MiB, more than Roswaal imports as a graph.`,
+					);
+				const { directives, body: lines } = splitDraft(text);
+				const { name, scriptClass } = graphNameOf(fileName);
+				const result = importLuau([...directives, ...lines].join("\n"), {
+					name,
+					scriptClass,
+					target: project.config.target,
+					idPrefix: newId().slice(0, 8),
+				});
+				if (!result.ok)
+					throw new HttpError(422, `${fileName} could not be read as Luau. ${result.error}`);
+				const id = header[1].trim();
+				await writeScript(project, relPath, {
+					...result.script,
+					...(ids.has(id) ? {} : { id }),
+				});
+				const script = await readScript(project, relPath);
+				const compiled =
+					project.config.compileMode === "hot"
+						? await compileScript(project, relPath, { write: true }).catch(() => null)
+						: null;
+				return { path: relPath, script, report: result.report, compiled };
 			},
 
 			/**

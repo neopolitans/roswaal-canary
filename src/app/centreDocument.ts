@@ -28,8 +28,10 @@ export interface LuaurcDocument {
 export interface SourceDoc {
 	path: string;
 	text: string;
-	/** The graph this was compiled from, when Roswaal wrote it. */
+	/** The graph that writes it, by path, when Roswaal wrote it. */
 	generatedFrom?: string;
+	/** Roswaal wrote it, and no graph writes it now: Recover graph or Delete. */
+	orphaned?: boolean;
 }
 
 /** The project's place open in the centre, in 3D. */

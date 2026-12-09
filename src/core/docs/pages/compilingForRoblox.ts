@@ -128,7 +128,8 @@ export function compilingForRobloxPage(): DocPage {
 				t: "p",
 				text:
 					"A generated file whose graph is gone is **stale**, and Rojo goes on syncing it. The " +
-					"compile results list stale files with a **remove** link. From the command line, " +
+					"compile results list stale files with a **remove** link. Opened, or from its menu in the tree, " +
+					"**Recover graph** makes the graph again where compiling it writes the same file. From the command line, " +
 					"`roswaal prune` lists them and `roswaal prune --yes` removes them.",
 			},
 

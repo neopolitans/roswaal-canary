@@ -80,7 +80,10 @@ export interface TreeEntry {
 		| "package"
 		| "place"
 		| "model";
+	/** On generated Luau: the path of the graph that writes it. */
 	generatedFrom?: string;
+	/** On generated Luau no graph writes any more. */
+	orphaned?: true;
 	/** On hand-written Luau already imported: the graph Reimport replaces. */
 	graph?: string;
 	/** A graph's functions, as the file on disk has them. */
@@ -678,6 +681,14 @@ export const api = {
 			path,
 			...settings,
 		}),
+	/** Generated Luau whose graph is gone, made a graph again, from the draft if given. */
+	recoverGraph: (path: string, draft?: string) =>
+		post<{
+			path: string;
+			script: NodeScript;
+			report: ImportReport;
+			compiled: CompileOutcome | null;
+		}>("/api/script/recover", { path, ...(draft !== undefined ? { draft } : {}) }),
 	moveScript: (from: string, toDir: string) =>
 		post<{ path: string; flattened?: Flattened }>("/api/script/move", { from, toDir }),
 	deleteScript: (path: string) =>

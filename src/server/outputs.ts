@@ -67,6 +67,29 @@ export async function graphOutputPath(
 }
 
 /**
+ * Which graph writes each output, and the ids the graphs have. `unsure` when
+ * a graph will not read: it may be the one that writes a file, so no file can
+ * be said to have nobody behind it.
+ */
+export async function graphWriters(
+	project: OpenProject,
+): Promise<{ writers: Map<string, string>; ids: Set<string>; unsure: boolean }> {
+	const writers = new Map<string, string>();
+	const ids = new Set<string>();
+	let unsure = false;
+	for (const relPath of await collectScripts(project)) {
+		const script = await readScript(project, relPath).catch(() => null);
+		if (!script) {
+			unsure = true;
+			continue;
+		}
+		ids.add(script.id);
+		writers.set(outputPathFor(project, relPath, outputFileName(script)), relPath);
+	}
+	return { writers, ids, unsure };
+}
+
+/**
  * Generated files with no graph behind them any more.
  *
  * Moving or renaming a graph writes its output somewhere new and leaves the old

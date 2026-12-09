@@ -84,6 +84,8 @@ export interface ProjectTreeProps {
 	onNewFolder: (parentDir: string) => void;
 	onRename: (path: string) => void;
 	onDelete: (paths: string[]) => void;
+	/** Makes generated Luau whose graph is gone a graph again. */
+	onRecover?: (entry: TreeEntry) => void;
 	onReveal: (path: string) => void;
 	/** A hand-written `.luau` file, read into a new graph. */
 	onImport?: (entry: TreeEntry) => void;
@@ -139,6 +141,7 @@ export const ProjectTree = memo(function ProjectTree({
 	onNewFolder,
 	onRename,
 	onDelete,
+	onRecover,
 	onReveal,
 	onImport,
 	onImportMany,
@@ -278,7 +281,7 @@ export const ProjectTree = memo(function ProjectTree({
 				if (only && count > 0) folded.set(e.path, `${count} generated`);
 				return { only, count };
 			}
-			if (staleSet.has(e.path)) {
+			if (staleSet.has(e.path) || e.orphaned) {
 				marks.set(e.path, "stale");
 				return { only: false, count: 0 };
 			}
@@ -589,6 +592,8 @@ export const ProjectTree = memo(function ProjectTree({
 			}
 			case "removeStale":
 				return onDelete([entry.path]);
+			case "recoverStale":
+				return onRecover?.(entry);
 			case "serveMap":
 				return onServeMap?.(entry.path);
 			case "revealLuau": {
@@ -1234,7 +1239,9 @@ export const ProjectTree = memo(function ProjectTree({
 								canGithub,
 								canReveal,
 								notHere: NOT_HERE,
-								...(output.marks.get(menu.entry.path) === "stale" ? { stale: true } : {}),
+								...(output.marks.get(menu.entry.path) === "stale"
+									? { stale: true, canRecover: onRecover !== undefined }
+									: {}),
 								...(onServeMap &&
 								menu.entry.mapFacts?.output !== undefined &&
 								!menu.entry.mapFacts.serves

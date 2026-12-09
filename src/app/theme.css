@@ -6003,6 +6003,18 @@ button.start-tile:disabled {
 	color: var(--warning);
 }
 
+/* Output no graph writes now: the same bar, in the warning colour, since
+   what it offers settles a file rather than a draft. */
+.source-head .badge.orphaned {
+	border-color: color-mix(in srgb, var(--warning) 55%, transparent);
+	color: var(--warning);
+}
+
+.source-draft.source-orphan {
+	background: color-mix(in srgb, var(--warning) 12%, var(--bg-panel));
+	border-bottom-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+
 .source-body {
 	min-height: 0;
 	overflow: hidden;

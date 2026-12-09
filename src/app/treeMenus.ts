@@ -27,6 +27,7 @@ export type TreeAction =
 	| "revealLuau"
 	| "serveMap"
 	| "removeStale"
+	| "recoverStale"
 	| "rename"
 	| "delete";
 
@@ -62,6 +63,8 @@ export interface TreeMenuContext {
 	canServe?: boolean;
 	/** On generated Luau whose graph is gone: Remove. */
 	stale?: boolean;
+	/** The host makes such a file a graph again: Recover graph. */
+	canRecover?: boolean;
 }
 
 const present = <T>(entries: (T | false | undefined)[]): T[] =>
@@ -107,7 +110,13 @@ export function packageMenu(entry: {
  * something in it.
  */
 export function fileMenu(
-	entry: { kind: string; generatedFrom?: string; graph?: string; script?: string },
+	entry: {
+		kind: string;
+		generatedFrom?: string;
+		orphaned?: true;
+		graph?: string;
+		script?: string;
+	},
 	ctx: TreeMenuContext,
 ): TreeMenuEntry[][] {
 	return [
@@ -121,7 +130,8 @@ export function fileMenu(
 			ctx.holdsGraphs && { action: "newMap", label: "New map here", icon: "map" },
 			ctx.canImport &&
 				entry.kind === "luau" &&
-				!entry.generatedFrom && {
+				!entry.generatedFrom &&
+				!entry.orphaned && {
 					action: "import",
 					// Imported already, and still written by hand: imported again
 					// over that graph, to try another setting.
@@ -162,7 +172,14 @@ export function fileMenu(
 			},
 		]),
 		ctx.stale === true
-			? [{ action: "removeStale", label: "Remove stale Luau", icon: "remove", danger: true }]
+			? present([
+					ctx.canRecover === true && {
+						action: "recoverStale",
+						label: "Recover graph",
+						icon: "graph",
+					},
+					{ action: "removeStale", label: "Remove stale Luau", icon: "remove", danger: true },
+				])
 			: [
 					{ action: "rename", label: "Rename", icon: "rename" },
 					{ action: "delete", label: "Delete", icon: "remove", danger: true },

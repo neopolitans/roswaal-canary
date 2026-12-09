@@ -101,6 +101,7 @@ import {
 } from "./host.js";
 import { Inspector } from "./Inspector.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
+import { luauFacts, sameFacts } from "./luauFacts.js";
 import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
 import {
 	MapFilePanel,
@@ -169,6 +170,7 @@ import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./s
 import { showToast, Toasts } from "./Toast.jsx";
 import { DocumentAction, DocumentBar, graphMenuEntries, ProjectBar } from "./Toolbar.jsx";
 import { liveSelection, TouchBar } from "./TouchBar.jsx";
+import { findTreeEntry } from "./treeEntry.js";
 import { useAutosave } from "./useAutosave.js";
 import { useDialogs } from "./useDialogs.js";
 import { useGraphCommands } from "./useGraphCommands.js";
@@ -1734,6 +1736,35 @@ export function App() {
 		settle: () => Promise<boolean>;
 	}>({ place: null, setConfig: async () => {}, settle: async () => true });
 
+	// The output folder, for what a Luau file opened from a stable callback is.
+	const outDirRef = useRef("");
+	outDirRef.current = project?.config.outDir ?? "";
+	const treeRef = useRef<readonly TreeEntry[]>([]);
+	treeRef.current = project?.tree ?? [];
+	// The tree changed: an open Luau tab follows what its file now is -- its
+	// graph deleted, moved, or recovered -- rather than what it was when opened.
+	useEffect(() => {
+		if (!project) return;
+		for (const side of store.getSides()) {
+			if (side.kind !== "luau") continue;
+			const entry = findTreeEntry(project.tree, side.doc.path);
+			// Roswaal's output, gone from disk with its tab still open -- its graph
+			// deleted, and the file with it: the tab's text is all that is left,
+			// so it is offered back as Recover graph.
+			const gone = !entry && Boolean(side.doc.generatedFrom || side.doc.orphaned);
+			if (!entry && !gone) continue;
+			const now = gone
+				? { orphaned: true }
+				: luauFacts(entry, side.doc.path, side.doc.text, project.config.outDir);
+			if (sameFacts(now, side.doc)) continue;
+			store.updateSide(`luau:${side.doc.path}`, (s) => {
+				if (s.kind !== "luau") return s;
+				const { generatedFrom: _g, orphaned: _o, ...rest } = s.doc;
+				return { kind: "luau", doc: { ...rest, ...now } };
+			});
+		}
+	}, [project]);
+
 	const openEntry = useCallback(async (entry: TreeEntry): Promise<void> => {
 		// A package listed under wally.toml opens the module a require of it reaches.
 		if (entry.kind === "package") {
@@ -1794,7 +1825,11 @@ export function App() {
 			const { text } = await api.readSource(entry.path);
 			store.openSide({
 				kind: "luau",
-				doc: { path: entry.path, text, generatedFrom: entry.generatedFrom },
+				doc: {
+					path: entry.path,
+					text,
+					...luauFacts(entry, entry.path, text, outDirRef.current),
+				},
 			});
 			return;
 		}
@@ -2121,6 +2156,82 @@ export function App() {
 	 * A draft of a graph's Luau begins or is let go of. While one is open,
 	 * Dynamic compiles of the graph wait; letting go runs the one that waited.
 	 */
+	/**
+	 * Recover graph, on output no graph writes now: a graph made of it again
+	 * (of the draft, when there is one) where compiling it writes this file,
+	 * then opened.
+	 */
+	const recoverOrphan = useCallback(
+		async (luauPath: string, draft: string | null): Promise<boolean> => {
+			const name = luauPath.split("/").pop() ?? luauPath;
+			const ok = await ask({
+				kind: "confirm",
+				title: `Recover a graph from ${name}?`,
+				message:
+					(draft === null ? "A graph is made from this Luau" : "A graph is made from your edits") +
+					", where compiling it writes this file again. Its nodes are rebuilt as Import as graph builds them; the old graph's layout and comment boxes do not come back.",
+				confirmLabel: "Recover graph",
+				icon: "graph",
+			});
+			if (ok !== true) return false;
+			// A file already gone is recovered from its tab's text.
+			const gone = !findTreeEntry(treeRef.current, luauPath);
+			const tab = store.getSides().find((s) => s.kind === "luau" && s.doc.path === luauPath);
+			const text = draft ?? (gone && tab?.kind === "luau" ? tab.doc.text : undefined);
+			try {
+				const out = await api.recoverGraph(luauPath, text);
+				if (out.compiled) noteOutcomes([out.compiled], false);
+				await refreshTree();
+				void refreshStale();
+				await refreshLuauTab(luauPath);
+				// The graph opening is the answer: no notice to dismiss on top of it.
+				await openGraphPath(out.path);
+				return true;
+			} catch (err) {
+				notify("Not recovered", errorMessage(err));
+				return false;
+			}
+		},
+		[ask, notify, noteOutcomes, refreshTree, refreshStale, openGraphPath],
+	);
+
+	/** Delete, on output no graph writes now: the file goes, and its tab with it. */
+	const deleteOrphan = useCallback(
+		async (luauPath: string): Promise<void> => {
+			const name = luauPath.split("/").pop() ?? luauPath;
+			const gone = !findTreeEntry(treeRef.current, luauPath);
+			const ok = await ask({
+				kind: "confirm",
+				title: gone ? `Let ${name} go?` : `Delete ${name}?`,
+				message: gone
+					? "Its file is already gone. Closing the tab lets go of this text, and nothing brings it back."
+					: "No graph writes it now, so nothing will make it again. This cannot be undone.",
+				confirmLabel: gone ? "Close it" : "Delete",
+				danger: true,
+			});
+			if (ok !== true) return;
+			if (gone) {
+				forgetDraft(luauPath);
+				store.closeDocument(`luau:${luauPath}`);
+				return;
+			}
+			try {
+				const { removed } = await api.removeOrphans([luauPath]);
+				if (removed === 0) {
+					notify("Not deleted", `${name} no longer reads as Roswaal's output.`);
+					return;
+				}
+				forgetDraft(luauPath);
+				store.closeDocument(`luau:${luauPath}`);
+				await refreshTree();
+				void refreshStale();
+			} catch (err) {
+				notify("Not deleted", errorMessage(err));
+			}
+		},
+		[ask, notify, refreshTree, refreshStale],
+	);
+
 	const setDraftOpen = useCallback(
 		async (graphPath: string, open: boolean, luauPath?: string) => {
 			if (open) drafting.current.add(graphPath);
@@ -2822,6 +2933,7 @@ export function App() {
 									onNewFolder={onTreeNewFolder}
 									onRename={onTreeRename}
 									onDelete={onTreeDelete}
+									onRecover={(entry) => void recoverOrphan(entry.path, null)}
 									onPackage={onTreePackage}
 									onNodePacks={openNodePacks}
 									onAddPlace={
@@ -3237,6 +3349,14 @@ export function App() {
 														void setDraftOpen(source.generatedFrom as string, open, source.path),
 													onApply: (text: string) =>
 														applyDraft(source.generatedFrom as string, source.path, text),
+												},
+											}
+										: {})}
+									{...(source.orphaned
+										? {
+												orphan: {
+													onRecover: (draft: string | null) => recoverOrphan(source.path, draft),
+													onDelete: () => deleteOrphan(source.path),
 												},
 											}
 										: {})}

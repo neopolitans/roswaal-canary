@@ -205,7 +205,15 @@ export function Viewport({
 		let stale = false;
 		void (async () => {
 			try {
-				const tree = await api.place();
+				// The version drawn, named: the host answers that it is the same
+				// without the outline. Every project refresh comes here -- each
+				// Dynamic compile -- and the whole outline sent again doubled a
+				// refresh's main-thread time with the 3D view open (22k instances,
+				// 9 Dec 2026).
+				const held = drawnScene.current;
+				const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+				if ("unchanged" in answer && answer.file === held?.file) return;
+				const tree = "unchanged" in answer ? await api.place() : answer;
 				if (tree.file === null) throw new Error("The project has no place file.");
 				const was = drawnScene.current?.file === tree.file ? drawnScene.current : null;
 				// The same version: nothing to draw again.

@@ -157,6 +157,7 @@ import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setProjectAliases } from "./projectAliases.js";
+import { REFRESH_PROJECT } from "./projectRefresh.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
@@ -1654,6 +1655,14 @@ export function App() {
 		refreshTypes();
 		refreshAliases();
 	}, [refreshStale]);
+
+	// The Profiler's test switch refreshTest asks for the project read again,
+	// as a Dynamic compile reads it: see projectRefresh.ts.
+	useEffect(() => {
+		const refresh = () => void refreshTree();
+		addEventListener(REFRESH_PROJECT, refresh);
+		return () => removeEventListener(REFRESH_PROJECT, refresh);
+	}, [refreshTree]);
 
 	// -- documents ---------------------------------------------------------
 

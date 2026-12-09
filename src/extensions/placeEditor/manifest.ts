@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.141.1",
+	version: "0.141.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.141.2",
+			roswaal: "1.1.0-canary.316",
+			date: "2026-12-09",
+			text: "Viewport's place read asks placeIfChanged(stamp drawn) and stops at `unchanged`: every project refresh (refreshKey is the tree) had read the whole outline again. Headless, a 22k-instance place with the 3D view open: each refresh's main-thread time 21-24 ms against 10-12 without the view; DataModel open or closed made no difference. Test switch refreshTest (Tests, opt-in): the controller dispatches roswaal:refresh-project every REFRESH_TEST_MS (500, one per A/B turn) while on and the page is shown; App refreshes the tree for it (src/app/projectRefresh.ts).",
+		},
 		{
 			version: "0.141.1",
 			roswaal: "1.1.0-canary.312",
@@ -137,7 +143,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.133.1",
 			roswaal: "1.1.0-canary.296",
 			date: "2026-12-08",
-			text: "gridNarrowTest is on at every level and moved from Tests to Performance (\"Light grid layers blended narrower\", under gridOnceTest); its key keeps its test name. gridNoDirTest retired, with LIT_GRID_NODIR and gridOnceShader's probe lines: gridOnceShader is GRID_LAMPS_ONCE for gridLamps alone again.",
+			text: 'gridNarrowTest is on at every level and moved from Tests to Performance ("Light grid layers blended narrower", under gridOnceTest); its key keeps its test name. gridNoDirTest retired, with LIT_GRID_NODIR and gridOnceShader\'s probe lines: gridOnceShader is GRID_LAMPS_ONCE for gridLamps alone again.',
 		},
 		{
 			version: "0.133.0",
@@ -149,7 +155,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.132.1",
 			roswaal: "1.1.0-canary.294",
 			date: "2026-12-08",
-			text: "gridOnceTest and gridOnlyTest are on at every level and moved from Tests to Performance (\"Light grid looked up once\", \"Light objects from the grid alone\"); their keys keep their test names.",
+			text: 'gridOnceTest and gridOnlyTest are on at every level and moved from Tests to Performance ("Light grid looked up once", "Light objects from the grid alone"); their keys keep their test names.',
 		},
 		{
 			version: "0.132.0",
@@ -167,7 +173,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.131.0",
 			roswaal: "1.1.0-canary.291",
 			date: "2026-12-07",
-			text: "imagesByTextureTest, runsJoinedTest and reflImagesTest are on at every level and moved from Tests to Performance (\"Decals and Textures by texture\", \"Culled parts' draws joined\", \"Reflections' images by texture\"); their keys keep their test names.",
+			text: 'imagesByTextureTest, runsJoinedTest and reflImagesTest are on at every level and moved from Tests to Performance ("Decals and Textures by texture", "Culled parts\' draws joined", "Reflections\' images by texture"); their keys keep their test names.',
 		},
 		{
 			version: "0.130.0",

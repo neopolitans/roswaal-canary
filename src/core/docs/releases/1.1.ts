@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.316",
+		date: "2026-12-09",
+		headline: "Compiling no longer sends the 3D view the whole place again.",
+		fixed: [
+			"With a place's 3D view open, each Dynamic compile, and any other read of the project, no longer sends the view the whole place to find it unchanged. In a place of 22,000 instances that doubled the browser's work for each compile.",
+		],
+		added: [
+			"A Profiler test switch, Project refreshed every half second, reads the project again as each Dynamic compile does, so an A/B can weigh what compiling costs while the camera moves. Off at every level.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.315",
 		date: "2026-12-09",
 		headline:

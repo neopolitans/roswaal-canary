@@ -52,6 +52,7 @@ export interface RenderFeatures {
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
+	refreshTest: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -134,6 +135,17 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 	{
 		title: "Tests",
 		features: [
+			// What compiling costs the view while it flies, measured where a
+			// graph cannot be edited at the same time: a tablet (9 Dec 2026).
+			f(
+				"refreshTest",
+				"Project refreshed every half second (test)",
+				0,
+				"On trial: the project is read again twice a second, as each Dynamic compile reads it, with the DataModel and the 3D view looking again too. Nothing is compiled or written. For an A/B of its cost while flying. Off at every level.",
+				undefined,
+				false,
+				true,
+			),
 			// The depth of field's speed-ups, each on its own and in the order to
 			// try them: the last makes the canvas readable, which the others never do.
 			f(

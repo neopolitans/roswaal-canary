@@ -6,6 +6,7 @@
  */
 
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
+import { requestProjectRefresh } from "../../../../app/projectRefresh.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
@@ -631,6 +632,13 @@ const GRID_SETTLE_MS = 15_000;
 
 /** The longest a start waits for its shaders before loading the place's assets anyway. */
 const SHADERS_FIRST_MS = 20000;
+
+/**
+ * How often the test switch refreshTest reads the project again: twice a
+ * second, so each of an A/B's turns (30 frames, half a second at 60 Hz) has
+ * one in it.
+ */
+export const REFRESH_TEST_MS = 500;
 
 export class ViewportController {
 	private state: ViewportState = {
@@ -2277,10 +2285,18 @@ export class ViewportController {
 		addEventListener("blur", keys.blur);
 		const resize = new ResizeObserver(() => this.fit());
 		resize.observe(els.holder);
+		// The test switch refreshTest: the project read again every half
+		// second, as each Dynamic compile reads it, so an A/B weighs what
+		// compiling costs the view while it flies.
+		const refreshing = setInterval(() => {
+			if (this.state.render.features.refreshTest === true && document.visibilityState === "visible")
+				requestProjectRefresh();
+		}, REFRESH_TEST_MS);
 		void this.start();
 		return () => {
 			if (this.mounted !== run) return;
 			this.mounted = 0;
+			clearInterval(refreshing);
 			removeEventListener("keydown", keys.down);
 			removeEventListener("keyup", keys.up);
 			removeEventListener("blur", keys.blur);

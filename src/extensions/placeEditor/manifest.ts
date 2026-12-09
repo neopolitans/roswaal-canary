@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.140.2",
+	version: "0.141.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.141.0",
+			roswaal: "1.1.0-canary.311",
+			date: "2026-12-09",
+			text: "particle-half (db98f9a8): fxLater needed a composite (`glow`), so frames drawn straight to the screen drew particles at full size whatever the setting; halfFxOver ends the place's pass where the effects go, draws the half-size depth and the effects into the layer, and takes the pass up again with the layer laid over first (fxOverPipe; MSAA samples stored for the load). fsFx's air worked out once per particle in vsParticle (fxAirFlat) where it cannot vary by 0.25/255 across the quad. Particle resolution Automatic (particleAuto.ts): particleScreenShare sums each particle's clipped on-screen square from 24 samples an emitter (RingSim keeps 12 words a slot from each birth); half from 2 screens, full after 1 s under 1. Profiler Live and A/B report the frames at half size and the cover.",
+		},
 		{
 			version: "0.140.2",
 			roswaal: "1.1.0-canary.310",

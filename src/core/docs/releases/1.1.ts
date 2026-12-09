@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.311",
+		date: "2026-12-09",
+		headline: "Particle resolution Half works everywhere, and an Automatic choice.",
+		added: [
+			"Particle resolution Automatic: beams and particles are drawn at half size while they cover about twice the screen or more, and at full size again a second after they cover less than one. The Profiler's Live view and A/B reports say how many frames were drawn at half size. Full stays the default.",
+		],
+		fixed: [
+			"Particle resolution Half draws beams and particles at half size in every place, not only where a glow, post effect or heatmap is drawn. WebGPU.",
+			"Particles in haze or fog take less work where the air is the same across a particle, the picture unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.310",
 		date: "2026-12-09",
 		headline: "Lower resolution while moving holds less memory; DataModel redraws less.",

@@ -31,6 +31,8 @@ export interface AutosaveContext {
 	onMapSettled?: () => void;
 	/** A graph just written: what was checked of it is older now. */
 	onGraphSaved?: (path: string) => void;
+	/** Graphs whose Luau is open as a draft, by path: their Dynamic compile waits. */
+	drafting?: { readonly current: ReadonlySet<string> };
 }
 
 export interface Autosave {
@@ -82,8 +84,15 @@ export function useAutosave(context: AutosaveContext): Autosave {
 	compileAfterSave.current = (path) => {
 		// The daemon's watcher compiles the file it sees written; compiling it
 		// here as well did every compile twice.
-		if (project?.config.compileMode === "hot" && !hostCompilesOnSave.current)
+		if (project?.config.compileMode === "hot" && !hostCompilesOnSave.current) {
+			// A draft open on its Luau: the host notes the compile waited, and
+			// runs it when the draft is let go of.
+			if (context.drafting?.current.has(path)) {
+				void api.compile({ path, write: true, dynamic: true }).catch(() => undefined);
+				return;
+			}
 			void runCompile(path, true);
+		}
 	};
 	// A node map in Dynamic mode writes its project file as it is saved, as a
 	// graph writes its Luau. Folders are not moved or made here: a path half

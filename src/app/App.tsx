@@ -75,6 +75,7 @@ import { cx } from "./cx.js";
 import type { FormAnswers } from "./Dialog.jsx";
 import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
+import { draftDialog } from "./draftPreview.js";
 import { ExportMenu } from "./ExportMenu.jsx";
 import { keepSession, takeSession } from "./editorSession.js";
 import {
@@ -2117,6 +2118,67 @@ export function App() {
 	);
 
 	/**
+	 * A draft of a graph's Luau begins or is let go of. While one is open,
+	 * Dynamic compiles of the graph wait; letting go runs the one that waited.
+	 */
+	const setDraftOpen = useCallback(
+		async (graphPath: string, open: boolean) => {
+			if (open) drafting.current.add(graphPath);
+			else drafting.current.delete(graphPath);
+			try {
+				const { compiled } = await api.draft(graphPath, open);
+				if (!compiled) return;
+				noteOutcomes([compiled], false);
+				if (compiled.outputPath) await refreshLuauTab(compiled.outputPath);
+				await refreshTree();
+			} catch {
+				// The host is gone or refused; a draft is still only in the editor.
+			}
+		},
+		[noteOutcomes, refreshTree],
+	);
+
+	/**
+	 * Apply to graph: what the draft changes is shown first, then patched into
+	 * the graph as one edit that Undo puts back, keeping every node the draft
+	 * leaves alone, and compiled over the file, which is the graph's again.
+	 */
+	const applyDraft = useCallback(
+		async (graphPath: string, luauPath: string, text: string): Promise<boolean> => {
+			let answer: Awaited<ReturnType<typeof api.draftPreview>>;
+			try {
+				answer = await api.draftPreview(graphPath, text, store.document(graphPath)?.script);
+			} catch (err) {
+				notify("Not applied", errorMessage(err));
+				return false;
+			}
+			const { script, preview } = answer;
+			const dialog = draftDialog(graphLabel(graphPath), preview);
+			const ok = await ask({
+				kind: "confirm",
+				...dialog,
+				diff: preview.diff,
+				confirmLabel: "Apply to graph",
+			});
+			if (ok !== true) return false;
+			try {
+				if (openPath.current !== graphPath) await openGraphPath(graphPath);
+				if (openPath.current !== graphPath) return false;
+				store.edit(() => script);
+				await runCompile(graphPath, true, true);
+				drafting.current.delete(graphPath);
+				await api.draft(graphPath, false).catch(() => undefined);
+				await refreshLuauTab(luauPath);
+				return true;
+			} catch (err) {
+				notify("Not applied", errorMessage(err));
+				return false;
+			}
+		},
+		[ask, notify, openGraphPath, runCompile],
+	);
+
+	/**
 	 * Writes `roswaal.json` and takes the daemon's answer as the truth.
 	 *
 	 * A rejection used to be an unhandled promise, which was survivable while
@@ -2186,6 +2248,8 @@ export function App() {
 		[documents, placeSave.unsaved],
 	);
 
+	/** Graphs whose generated Luau is open as a draft in the code editor. */
+	const drafting = useRef(new Set<string>());
 	const { writeGraph, followDiskRef } = useAutosave({
 		saves,
 		project,
@@ -2198,6 +2262,7 @@ export function App() {
 		// A map row says what it writes and syncs, read with the tree.
 		onMapSettled: () => void refreshTree(),
 		onGraphSaved: (path) => setEditedSince((was) => new Set(was).add(path)),
+		drafting,
 	});
 
 	// Set once useProjectActions has the menu's state; the shortcut is wired before it.
@@ -3143,6 +3208,18 @@ export function App() {
 										}
 									}}
 									onReveal={(path) => void api.reveal(path)}
+									{...(source.generatedFrom
+										? {
+												draft: {
+													graphName: graphLabel(source.generatedFrom),
+													graphRevision: store.document(source.generatedFrom)?.script,
+													onOpen: (open: boolean) =>
+														void setDraftOpen(source.generatedFrom as string, open),
+													onApply: (text: string) =>
+														applyDraft(source.generatedFrom as string, source.path, text),
+												},
+											}
+										: {})}
 									onSave={async (path, text) => {
 										await api.writeSource(path, text);
 										// The tab's copy follows, so coming back to it shows what was saved.

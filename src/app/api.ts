@@ -36,6 +36,7 @@ import type { LuaurcSource } from "../core/luaurc.js";
 import type { InstanceLocation, MapDiagnostic, NodeMap } from "../core/nodemap.js";
 import type { NodeDef, NodeScript, RoswaalConfig, ScriptClass, Target } from "../core/schema.js";
 import type { ExportedFunction } from "../core/scriptCalls.js";
+import type { SyncbackPreview } from "../core/syncback.js";
 import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
 import { notePlaceSave } from "./placeSave.js";
@@ -239,6 +240,8 @@ export interface CompileOutcome {
 	unformatted?: string;
 	/** A Dynamic compile that would have written what is already there, so wrote nothing. */
 	unchanged?: true;
+	/** A Dynamic compile that waited: the graph's Luau is open as a draft. */
+	paused?: true;
 	diagnostics: Diagnostic[];
 	sourceMap: { line: number; node: string }[];
 	code: string;
@@ -827,6 +830,20 @@ export const api = {
 	writeSource: (path: string, text: string) =>
 		request<{ ok: true }>("/api/source", { method: "PUT", body: JSON.stringify({ path, text }) }),
 
-	compile: (opts: { path?: string; write?: boolean; force?: boolean }) =>
+	/** `dynamic`: Dynamic mode's compile after a save, which waits while the graph has a draft. */
+	compile: (opts: { path?: string; write?: boolean; force?: boolean; dynamic?: boolean }) =>
 		post<{ results: CompileOutcome[] }>("/api/compile", opts),
+	/**
+	 * A graph's generated Luau opened as a draft in the code editor, or let go
+	 * of. Letting go compiles the graph if a Dynamic compile waited meanwhile.
+	 */
+	draft: (path: string, open: boolean) =>
+		post<{ open: boolean; compiled?: CompileOutcome }>("/api/script/draft", { path, open }),
+	/** What applying a draft of a graph's Luau would do, and the graph it would make. */
+	draftPreview: (path: string, draft: string, script?: NodeScript) =>
+		post<{ script: NodeScript; preview: SyncbackPreview }>("/api/script/draft/preview", {
+			path,
+			draft,
+			...(script ? { script } : {}),
+		}),
 };

@@ -10,9 +10,12 @@
  * colours as the code editor. And it says which kind of file it is, because
  * that changes what you should do with it:
  *
- *  - **generated** — Roswaal owns it, and the next compile writes over it, so
- *    it is read-only here. The header says so and offers the graph that
- *    produced it.
+ *  - **generated** — Roswaal owns it, and the next compile writes over it.
+ *    Typed into, it is a *draft* (1.1.0): nothing is written to disk, a bar
+ *    says whose Luau it is, and **Apply to graph** brings the edit into the
+ *    graph through syncback -- only the graph writes the file. **Discard**
+ *    puts the file's text back. While a draft is open, Dynamic compiles of
+ *    its graph wait, so the file it began from is not written under it.
  *  - **hand-written** — yours, and edited here (1.1.0): on a tablet there is
  *    no other editor to hand it to. What is typed is saved after a pause, on
  *    leaving the editor, and on Ctrl+S. The file changing on disk shows here
@@ -50,7 +53,32 @@ export interface SourceViewProps {
 	onReveal: (path: string) => void;
 	/** Saves a hand-written file's text; without it, the file is read-only here. */
 	onSave?: (path: string, text: string) => Promise<void>;
+	/**
+	 * A generated file typed into is a draft of its graph's Luau. Without
+	 * this, a generated file is read-only here.
+	 */
+	draft?: SourceDraft;
 }
+
+export interface SourceDraft {
+	/** The graph's name, for the bar. */
+	graphName: string;
+	/**
+	 * The graph as the editor has it, or anything that changes when it does:
+	 * a change after the draft began is said on the bar.
+	 */
+	graphRevision?: unknown;
+	/** The draft begins (`true`) or is let go of (`false`), for Dynamic mode to wait on. */
+	onOpen: (open: boolean) => void;
+	/** Shows what applying it does and, if confirmed, applies it. Whether it was applied. */
+	onApply: (text: string) => Promise<boolean>;
+}
+
+/**
+ * Drafts by file, kept while the editor is elsewhere: switching tabs does not
+ * lose what was typed, and the bar is there again on coming back.
+ */
+const openDrafts = new Map<string, { text: string; base: string; revision: unknown }>();
 
 /** A change that came from the file on disk, not from typing: not saved back. */
 const fromDisk = Annotation.define<boolean>();
@@ -71,7 +99,7 @@ function targetOfSource(text: string): Target {
 	return /require\s*\(?\s*["']@lune\//.test(text) ? "lune" : "roblox";
 }
 
-export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: SourceViewProps) {
+export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave, draft }: SourceViewProps) {
 	// Both need a machine: an editor to hand the file to, and a file manager
 	// to show it in. Disabled rather than gone -- they describe what the tool
 	// does, and their titles say where it does it.
@@ -84,7 +112,15 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 	const view = useRef<EditorView | null>(null);
 	const [copied, setCopied] = useState(false);
 	const generated = doc.generatedFrom !== undefined;
-	const editable = !generated && onSave !== undefined;
+	const drafts = generated && draft !== undefined;
+	const editable = (!generated && onSave !== undefined) || drafts;
+	// A draft of the graph's Luau: what it began from, and the graph as it was then.
+	const [drafting, setDrafting] = useState(() => openDrafts.has(doc.path));
+	const [applying, setApplying] = useState(false);
+	const draftRef = useRef(draft);
+	draftRef.current = draft;
+	const draftingRef = useRef(drafting);
+	draftingRef.current = drafting;
 	// The text as it is in the editor, typed or not: for the line count and Copy.
 	const [text, setText] = useState(doc.text);
 	const [saveState, setSaveState] = useState<SaveState>("saved");
@@ -161,6 +197,21 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 						if (!update.docChanged) return;
 						setText(update.state.doc.toString());
 						if (update.transactions.some((t) => t.annotation(fromDisk))) return;
+						if (generated) {
+							const now = update.state.doc.toString();
+							const open = openDrafts.get(latest.current.path);
+							if (open) open.text = now;
+							else {
+								openDrafts.set(latest.current.path, {
+									text: now,
+									base: latest.current.text,
+									revision: draftRef.current?.graphRevision,
+								});
+								draftRef.current?.onOpen(true);
+								setDrafting(true);
+							}
+							return;
+						}
 						dirty.current = true;
 						setSaveState("unsaved");
 						window.clearTimeout(timer.current);
@@ -168,7 +219,7 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 					}),
 					EditorView.domEventHandlers({
 						blur: () => {
-							void save.current();
+							if (!generated) void save.current();
 							return false;
 						},
 					}),
@@ -178,7 +229,8 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 								key: "Mod-s",
 								preventDefault: true,
 								run: () => {
-									void save.current();
+									if (generated) void apply.current();
+									else void save.current();
 									return true;
 								},
 							},
@@ -188,7 +240,8 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 			: [];
 		const instance = new EditorView({
 			state: EditorState.create({
-				doc: latest.current.text,
+				// A draft left open when the editor went elsewhere comes back as it was.
+				doc: openDrafts.get(latest.current.path)?.text ?? latest.current.text,
 				// Read-only where it is not edited here, but focusable: the cursor
 				// shows and moves with the arrow keys, and the highlighted line
 				// follows it. `editable.of(false)` would hide the cursor, so the
@@ -227,13 +280,13 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 			instance.destroy();
 			view.current = null;
 		};
-	}, [doc.path, phone, editable]);
+	}, [doc.path, phone, editable, generated]);
 
 	// The file as it is on disk now -- a compile, a save from elsewhere --
 	// unless there is typing here it has not had, which wins until saved.
 	useEffect(() => {
 		const v = view.current;
-		if (!v || dirty.current) return;
+		if (!v || dirty.current || draftingRef.current) return;
 		if (v.state.doc.toString() === doc.text) return;
 		v.dispatch({
 			changes: { from: 0, to: v.state.doc.length, insert: doc.text },
@@ -257,6 +310,42 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 			),
 		});
 	}, [instances, doc.text]);
+
+	/** Lets the draft go: the file's text again, and Dynamic compiles no longer wait. */
+	const discard = () => {
+		openDrafts.delete(doc.path);
+		setDrafting(false);
+		draftRef.current?.onOpen(false);
+		const v = view.current;
+		if (v && v.state.doc.toString() !== latest.current.text) {
+			v.dispatch({
+				changes: { from: 0, to: v.state.doc.length, insert: latest.current.text },
+				annotations: fromDisk.of(true),
+			});
+		}
+	};
+	const apply = useRef(async () => undefined as void);
+	apply.current = async () => {
+		const v = view.current;
+		const d = draftRef.current;
+		if (!v || !d || !openDrafts.has(doc.path) || applying) return;
+		setApplying(true);
+		try {
+			const done = await d.onApply(v.state.doc.toString());
+			if (done) {
+				openDrafts.delete(doc.path);
+				setDrafting(false);
+			}
+		} finally {
+			setApplying(false);
+		}
+	};
+	const open = openDrafts.get(doc.path);
+	const graphChanged =
+		drafting &&
+		open !== undefined &&
+		(open.base !== doc.text ||
+			(draft?.graphRevision !== undefined && open.revision !== draft.graphRevision));
 
 	useEffect(() => {
 		if (!copied) return;
@@ -335,21 +424,45 @@ export function SourceView({ doc, onOpenGraph, onEdit, onReveal, onSave }: Sourc
 				</button>
 			</div>
 
-			<p className="source-note">
-				{generated ? (
-					<>
-						Roswaal writes this file. Anything you change here is replaced by the next compile —
-						edit the graph instead.
-					</>
-				) : editable ? (
-					<>Roswaal does not touch this file. What you type here is saved as you go.</>
-				) : (
-					<>
-						Roswaal does not touch this file. It is read-only here so nothing can be changed by
-						accident; open it in your editor to work on it.
-					</>
-				)}
-			</p>
+			{drafting && draft ? (
+				<div className="source-draft" role="status">
+					<span className="source-draft-text">
+						Editing the Luau of <strong>{draft.graphName}</strong>
+						{graphChanged && (
+							<span className="source-draft-warn"> · the graph has changed since</span>
+						)}
+					</span>
+					<button
+						className="tb primary"
+						disabled={applying}
+						title="Show what this changes in the graph, then apply it"
+						onClick={() => void apply.current()}
+					>
+						{applying ? "Applying…" : "Apply to graph"}
+					</button>
+					<button className="tb" disabled={applying} onClick={discard}>
+						Discard
+					</button>
+				</div>
+			) : (
+				<p className="source-note">
+					{generated && drafts ? (
+						<>Roswaal writes this file. What you type is a draft until you apply it to the graph.</>
+					) : generated ? (
+						<>
+							Roswaal writes this file. Anything you change here is replaced by the next compile —
+							edit the graph instead.
+						</>
+					) : editable ? (
+						<>Roswaal does not touch this file. What you type here is saved as you go.</>
+					) : (
+						<>
+							Roswaal does not touch this file. It is read-only here so nothing can be changed by
+							accident; open it in your editor to work on it.
+						</>
+					)}
+				</p>
+			)}
 
 			<div className="source-body" ref={host} />
 		</div>

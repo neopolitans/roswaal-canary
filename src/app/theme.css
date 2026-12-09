@@ -5981,6 +5981,28 @@ button.start-tile:disabled {
 	border-bottom: 1px solid var(--border);
 }
 
+/* A draft of a graph's Luau: where the note was, in the accent, with its two answers. */
+.source-draft {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 5px 10px 5px 12px;
+	font-size: var(--text-sm);
+	color: var(--fg);
+	background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+	border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.source-draft-text {
+	flex: 1;
+	min-width: 12em;
+}
+
+.source-draft-warn {
+	color: var(--warning);
+}
+
 .source-body {
 	min-height: 0;
 	overflow: hidden;

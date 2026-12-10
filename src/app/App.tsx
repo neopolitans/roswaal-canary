@@ -385,6 +385,9 @@ export function App() {
 
 	/** The selection preview, which is opened deliberately and never sits open. */
 	const [previewOpen, setPreviewOpen] = useState(false);
+	// Where a Luau tab's tools and main action go in the top bar: see SourceSlots.
+	const [sourceTools, setSourceTools] = useState<HTMLElement | null>(null);
+	const [sourceAction, setSourceAction] = useState<HTMLElement | null>(null);
 
 	const [mapOutcomes, setMapOutcomes] = useState<MapOutcome[]>([]);
 	// Generated files whose graph has moved or gone. Rojo cannot tell they are
@@ -2884,7 +2887,9 @@ export function App() {
 									onCloseMany={(keys, keep) => void closeTabs(keys, keep)}
 									onReorder={(key, before) => store.reorder(key, before)}
 								/>
-								{mapDoc ? (
+								{source ? (
+									<span ref={setSourceTools} className="source-slot" />
+								) : mapDoc ? (
 									mapEd ? (
 										<MapTools ed={mapEd} />
 									) : null
@@ -2904,7 +2909,9 @@ export function App() {
 							</>
 						}
 						action={
-							placeDoc ? (
+							source ? (
+								<span ref={setSourceAction} className="source-slot" />
+							) : placeDoc ? (
 								<DocumentAction
 									kind="place"
 									busy={placeSaving ? "save" : null}
@@ -3501,6 +3508,7 @@ export function App() {
 												},
 											}
 										: {})}
+									slots={{ tools: sourceTools, action: sourceAction }}
 									onSave={async (path, text) => {
 										await api.writeSource(path, text);
 										// The tab's copy follows, so coming back to it shows what was saved.

@@ -31,6 +31,7 @@ import { lintGutter } from "@codemirror/lint";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { errorMessage } from "../core/errorMessage.js";
 import { argumentProblems } from "../core/luau/argumentTypes.js";
 import type { ModuleInfo } from "../core/luau/hover.js";
@@ -40,13 +41,70 @@ import type { Target } from "../core/schema.js";
 import { api } from "./api.js";
 import type { SourceDoc } from "./centreDocument.js";
 import { cx } from "./cx.js";
+import { ToolGroup } from "./FloatingTools.jsx";
 import { NOT_HERE, useHostCan } from "./host.js";
+import { Icon } from "./icons.jsx";
 import { luauCompletionSource } from "./luauCompletions.js";
 import { luauExtensions } from "./luauExtensions.js";
 import { luauWarnings } from "./luauLint.js";
+import { Menu } from "./Menu.jsx";
+import type { MenuSection } from "./menuModel.js";
 import { useMedia } from "./Popout.js";
+import { ScriptIcon, type ScriptRealm } from "./ScriptIcon.jsx";
 
 export type { SourceDoc } from "./centreDocument.js";
+
+/**
+ * Where the editor's chrome takes the file's controls (canary.333, the
+ * concept the author approved on 10 Dec 2026): its tools after the tabs, as
+ * a graph has Add node, Refactor and Preview, and its main action at the end
+ * of the compile group, where a graph has Compile script. With them, the card
+ * is all code. Without them, the card has its head and its bars as before.
+ */
+export interface SourceSlots {
+	tools: HTMLElement | null;
+	action: HTMLElement | null;
+}
+
+/** A Luau file's script class, by Rojo's names for it. */
+function realmOfPath(path: string): ScriptRealm {
+	return /\.server\.luau?$/.test(path)
+		? "server"
+		: /\.client\.luau?$/.test(path)
+			? "client"
+			: "module";
+}
+
+/** More, as an icon: a menu of what the file's head had as buttons. */
+function MoreButton({ title, sections }: { title: string; sections: MenuSection[] }) {
+	const [button, setButton] = useState<HTMLButtonElement | null>(null);
+	const [open, setOpen] = useState<{ byKey: boolean } | null>(null);
+	return (
+		<>
+			<button
+				ref={setButton}
+				type="button"
+				className={cx("tb icon-only", open && "on")}
+				title={title}
+				aria-label="More"
+				aria-haspopup="menu"
+				aria-expanded={open !== null}
+				onClick={(e) => setOpen((was) => (was ? null : { byKey: e.detail === 0 }))}
+			>
+				<Icon name="more" size={16} />
+			</button>
+			{open && button && (
+				<Menu
+					at={{ element: button }}
+					label={title}
+					sections={sections}
+					focusFirst={open.byKey}
+					onClose={() => setOpen(null)}
+				/>
+			)}
+		</>
+	);
+}
 
 export interface SourceViewProps {
 	doc: SourceDoc;
@@ -64,6 +122,8 @@ export interface SourceViewProps {
 	draft?: SourceDraft;
 	/** Set on orphaned output: what Recover graph and Delete do. */
 	orphan?: SourceOrphan;
+	/** The chrome's places for the file's tools and main action: see SourceSlots. */
+	slots?: SourceSlots;
 }
 
 export interface SourceOrphan {
@@ -149,6 +209,7 @@ export function SourceView({
 	onSave,
 	draft,
 	orphan,
+	slots,
 }: SourceViewProps) {
 	// Both need a machine: an editor to hand the file to, and a file manager
 	// to show it in. Disabled rather than gone -- they describe what the tool
@@ -507,68 +568,194 @@ export function SourceView({
 					? "Unsaved"
 					: "Saved";
 
-	return (
-		<div className="source">
-			<div className="source-head">
-				<span className="name">{name}</span>
-				<span className={cx("badge", generated && "generated", orphaned && "orphaned")}>
-					{generated ? "generated" : orphaned ? "orphaned output" : "hand-written"}
-				</span>
-				<span className="meta">{lines} lines</span>
-				{/* Only a hand-written file is saved: a draft is not, until it is applied. */}
-				{editable && !roswaals && (
+	const chrome = slots !== undefined;
+	const copy = () => {
+		void navigator.clipboard.writeText(text).then(
+			() => setCopied(true),
+			// A refused clipboard is not worth a dialog: the text is
+			// selectable and Ctrl+C is right there.
+			() => undefined,
+		);
+	};
+	const graphName =
+		draft?.graphName ??
+		doc.generatedFrom
+			?.split("/")
+			.pop()
+			?.replace(/\.nodescript$/, "");
+
+	// The file's tools, after the tabs: Open the graph, and More for the rest.
+	const tools = slots?.tools
+		? createPortal(
+				<ToolGroup>
+					{generated && (
+						<button
+							className="tb icon-only"
+							title={`Open the graph this was compiled from: ${graphName}`}
+							aria-label="Open the graph"
+							onClick={() => onOpenGraph(doc.generatedFrom!)}
+						>
+							<ScriptIcon kind="nodescript" realm={realmOfPath(doc.path)} size={16} />
+						</button>
+					)}
+					<MoreButton
+						title={`More: ${name}`}
+						sections={[
+							{
+								entries: [
+									{ label: copied ? "Copied" : "Copy", icon: "copy", run: copy },
+									{
+										label: "Show in folder",
+										icon: "folderOpen",
+										disabled: !canReveal,
+										title: canReveal ? undefined : NOT_HERE,
+										run: () => onReveal(doc.path),
+									},
+									!roswaals && {
+										label: "Open in VS Code",
+										icon: "external",
+										disabled: !canEdit,
+										title: canEdit ? "Hand this file to VS Code" : NOT_HERE,
+										run: () => onEdit(doc.path),
+									},
+								],
+							},
+						]}
+					/>
+				</ToolGroup>,
+				slots.tools,
+			)
+		: null;
+
+	// The file's main action, where a graph has Compile script.
+	const applyTitle = drafting
+		? graphChanged
+			? `Show what this changes in ${draft?.graphName}, then apply it. The graph has changed since this draft began.`
+			: `Show what this changes in ${draft?.graphName}, then apply it`
+		: `Type in the file to draft a change to ${draft?.graphName}`;
+	const action = slots?.action
+		? createPortal(
+				orphaned && orphan ? (
+					<>
+						{/* The main action last, where a confirm button goes; Delete first, away from it. */}
+						<button
+							className="tb danger"
+							disabled={applying}
+							title="Delete this file"
+							onClick={() => void orphan.onDelete()}
+						>
+							Delete
+						</button>
+						{drafting && (
+							<button className="tb" disabled={applying} onClick={discard}>
+								Discard
+							</button>
+						)}
+						<button
+							className="tb primary with-icon tb-collapsible"
+							disabled={applying}
+							title={
+								drafting
+									? "Make a graph of this Luau again, with your edits"
+									: "Make a graph of this Luau again"
+							}
+							onClick={() => void recover()}
+						>
+							<Icon name="recoverGraph" size={15} />
+							<span className="tb-label">{applying ? "Recovering…" : "Recover graph"}</span>
+						</button>
+					</>
+				) : generated && draft && !draft.live ? (
+					<>
+						{drafting && (
+							<button
+								className="tb"
+								disabled={applying}
+								title="Let go of the draft"
+								onClick={discard}
+							>
+								Discard
+							</button>
+						)}
+						<button
+							className={cx("tb primary with-icon tb-collapsible", graphChanged && "warn")}
+							disabled={!drafting || applying}
+							title={applyTitle}
+							onClick={() => void apply.current()}
+						>
+							<Icon name="graph" size={15} />
+							<span className="tb-label">{applying ? "Applying…" : "Apply to graph"}</span>
+						</button>
+					</>
+				) : editable && !roswaals ? (
 					<span
-						className={cx("meta", "source-save", typeof saveState === "object" && "failed")}
+						className={cx("source-chrome-status", typeof saveState === "object" && "failed")}
 						role="status"
+						title={typeof saveState === "object" ? saveText : "What you type is saved as you go"}
 					>
-						{saveText}
+						{typeof saveState === "object" ? "Not saved" : saveText}
 					</span>
-				)}
+				) : null,
+				slots.action,
+			)
+		: null;
 
-				<span style={{ flex: 1 }} />
+	return (
+		<div className={cx("source", chrome && "source-chrome")}>
+			{tools}
+			{action}
+			{!chrome && (
+				<div className="source-head">
+					<span className="name">{name}</span>
+					<span className={cx("badge", generated && "generated", orphaned && "orphaned")}>
+						{generated ? "generated" : orphaned ? "orphaned output" : "hand-written"}
+					</span>
+					<span className="meta">{lines} lines</span>
+					{/* Only a hand-written file is saved: a draft is not, until it is applied. */}
+					{editable && !roswaals && (
+						<span
+							className={cx("meta", "source-save", typeof saveState === "object" && "failed")}
+							role="status"
+						>
+							{saveText}
+						</span>
+					)}
 
-				{generated ? (
+					<span style={{ flex: 1 }} />
+
+					{generated ? (
+						<button
+							className="tb"
+							title="Open the graph this was compiled from"
+							onClick={() => onOpenGraph(doc.generatedFrom!)}
+						>
+							Open the graph
+						</button>
+					) : orphaned ? null : (
+						<button
+							className="tb primary"
+							disabled={!canEdit}
+							title={canEdit ? "Hand this file to VS Code" : NOT_HERE}
+							onClick={() => onEdit(doc.path)}
+						>
+							Open in VS Code
+						</button>
+					)}
 					<button
 						className="tb"
-						title="Open the graph this was compiled from"
-						onClick={() => onOpenGraph(doc.generatedFrom!)}
+						disabled={!canReveal}
+						title={canReveal ? undefined : NOT_HERE}
+						onClick={() => onReveal(doc.path)}
 					>
-						Open the graph
+						Show in folder
 					</button>
-				) : orphaned ? null : (
-					<button
-						className="tb primary"
-						disabled={!canEdit}
-						title={canEdit ? "Hand this file to VS Code" : NOT_HERE}
-						onClick={() => onEdit(doc.path)}
-					>
-						Open in VS Code
+					<button className="tb" onClick={copy}>
+						{copied ? "Copied" : "Copy"}
 					</button>
-				)}
-				<button
-					className="tb"
-					disabled={!canReveal}
-					title={canReveal ? undefined : NOT_HERE}
-					onClick={() => onReveal(doc.path)}
-				>
-					Show in folder
-				</button>
-				<button
-					className="tb"
-					onClick={() => {
-						void navigator.clipboard.writeText(text).then(
-							() => setCopied(true),
-							// A refused clipboard is not worth a dialog: the text is
-							// selectable and Ctrl+C is right there.
-							() => undefined,
-						);
-					}}
-				>
-					{copied ? "Copied" : "Copy"}
-				</button>
-			</div>
+				</div>
+			)}
 
-			{orphaned && orphan ? (
+			{chrome && !(drafting && draft?.live) ? null : orphaned && orphan ? (
 				<div className="source-draft source-orphan" role="status">
 					<span className="source-draft-text">
 						{drafting ? (
@@ -690,6 +877,15 @@ export function SourceView({
 			)}
 
 			<div className="source-body" ref={host} />
+			{chrome && (
+				// The name in the corner, as a graph has "Script Main".
+				<div className="source-mark" aria-hidden="true">
+					<small>
+						{generated ? `Luau of ${graphName}` : orphaned ? "Orphaned output" : "Luau"}
+					</small>
+					{name}
+				</div>
+			)}
 		</div>
 	);
 }

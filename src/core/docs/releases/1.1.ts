@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.333",
+		date: "2026-12-10",
+		headline: "A Luau tab's controls move into the top bar: the editor is all code.",
+		changed: [
+			"A Luau tab's head and note are gone, so the code has the whole card. Open the graph and a More menu (Copy, Show in folder, Open in VS Code) follow the tabs, where a graph has its tools.",
+			"Apply to graph and Discard sit where a graph has Compile script, Apply greyed until you type. A hand-written file shows Saved there, and orphaned output Delete and Recover graph.",
+			"The file's name is in the corner, as a graph's is: Luau of Main, Luau, or Orphaned output.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.332",
 		date: "2026-12-10",
 		headline: "A wire along a node's top or bottom edge runs on behind it, uncut.",

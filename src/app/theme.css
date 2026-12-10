@@ -6040,6 +6040,67 @@ button.start-tile:disabled {
 	overflow: hidden;
 }
 
+/* The file's controls in the top bar (SourceSlots): the card is all code,
+   with Live Sync's line over it while that is on. */
+.source.source-chrome {
+	display: flex;
+	flex-direction: column;
+	position: relative;
+}
+
+.source.source-chrome > .source-body {
+	flex: 1 1 auto;
+}
+
+/* The slots the file's tools and action are drawn into: no box of their own. */
+.source-slot {
+	display: contents;
+}
+
+/* The name in the corner, as a graph has "Script Main" (.canvas .watermark). */
+.source-mark {
+	position: absolute;
+	right: 18px;
+	bottom: 18px;
+	z-index: 5;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: var(--text-xl);
+	font-weight: 700;
+	line-height: 1.2;
+	color: var(--watermark);
+	white-space: nowrap;
+	pointer-events: none;
+	user-select: none;
+}
+
+.source-mark small {
+	font-size: var(--text-sm);
+	font-weight: 600;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+/* A hand-written file's Saved, where a graph has Compile script. */
+.source-chrome-status {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 8px;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+	white-space: nowrap;
+}
+
+.source-chrome-status.failed {
+	color: var(--danger);
+}
+
+/* Apply to graph over a graph that has changed since the draft began. */
+.tb.primary.warn:not(:disabled) {
+	box-shadow: inset 0 0 0 1px var(--warning);
+}
+
 /* -------------------------------------------------------------- inspector */
 
 .inspector {

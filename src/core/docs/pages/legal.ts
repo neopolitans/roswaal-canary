@@ -24,7 +24,7 @@ const EFFECTIVE = "7 November 2026";
  * (`LegalNotice.tsx`) is shown again when either moves.
  */
 export const LEGAL_EDITED = {
-	terms: "9 December 2026",
+	terms: "10 December 2026",
 	privacy: "10 December 2026",
 } as const;
 
@@ -309,10 +309,12 @@ export function termsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Roswaal is designed primarily for people aged 18 and over. If you are under 18, ask a " +
-					"parent or guardian before you use it, and read these terms, the [Privacy Policy](privacy) " +
-					"and the terms of the services Roswaal uses with them first, whether your project is " +
-					"personal or commercial.",
+					"Roswaal is for anyone making Roblox and Luau projects. It has no content of its own, " +
+					"no accounts, and collects nothing. Sign in with Roblox is the one part with age rules, " +
+					`and they are Roblox's: its [Terms of Use](${ROBLOX.terms}) say who may sign in and ` +
+					"when a parent or guardian is involved. If you are under 18, read these terms, the " +
+					"[Privacy Policy](privacy) and the terms of the services Roswaal uses with a parent " +
+					"or guardian.",
 			},
 
 			{ t: "h", level: 2, text: "The software" },

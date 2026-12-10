@@ -68,10 +68,7 @@ export function LegalNotice() {
 						</a>{" "}
 						says what it keeps on your device.
 					</p>
-					<p>
-						It is designed for people aged 18 and over. If you are younger, ask a parent or guardian
-						first.
-					</p>
+					<p>If you are under 18, read them with a parent or guardian.</p>
 				</div>
 				<div className="dialog-actions">
 					<span className="dialog-keys">

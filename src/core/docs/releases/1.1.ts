@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.326",
+		date: "2026-12-10",
+		headline:
+			"Roswaal names no age limit: it is for anyone, and Sign in with Roblox follows Roblox's rules.",
+		changed: [
+			"The Terms of Service and the first-run notice no longer say Roswaal is designed for people aged 18 and over. Roswaal is for anyone making Roblox and Luau projects: it has no content of its own, no accounts, and collects nothing. Sign in with Roblox follows Roblox's own rules for younger users. Anyone under 18 is asked to read the terms with a parent or guardian.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.325",
 		date: "2026-12-10",
 		headline: "The Privacy Policy says plainly that Roswaal's author holds nothing about you.",

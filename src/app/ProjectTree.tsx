@@ -766,6 +766,20 @@ export const ProjectTree = memo(function ProjectTree({
 								open={!shut}
 								onToggle={() => toggle(sectionKey(id))}
 							>
+								{/* A folder at the graphs' own root, on every screen: a folder's
+								    own New folder is in its row's actions, which a touch screen
+								    shows only once the row is selected (the author, 10 Dec 2026). */}
+								{id === "graphs" && sourceDir !== "" && (
+									<button
+										type="button"
+										className="tb pane-add pane-add-icon"
+										title="A new folder at the graphs' own root"
+										aria-label="New folder"
+										onClick={() => onNewFolder(sourceDir)}
+									>
+										<Icon name="newFolder" size={14} />
+									</button>
+								)}
 								{id === "graphs" && sourceDir !== "" && !menuNews && (
 									<AddButton
 										label="New graph"

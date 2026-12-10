@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { emptyMap, type MapNode, serialiseMap } from "../src/core/nodemap.js";
 import { removeEmptyFolders } from "../src/server/outputs.js";
 import { buildTree, compileMap, openProject, type TreeEntry } from "../src/server/project.js";
+import { ApiSession } from "../src/server/routes.js";
 
 const MAP = ".roswaal/scripts/Game.nodemap";
 
@@ -68,6 +69,30 @@ describe("a node map's folders", () => {
 			"src/ServerScriptService",
 		]);
 		for (const folder of outcome.made ?? []) expect(await exists(root, folder)).toBe(true);
+	});
+
+	it("give the graphs their folders as soon as the map is saved, and leave Rojo's for the write", async () => {
+		root = await project();
+		const session = new ApiSession();
+		await session.openAt(root);
+		const { map } = (await session.handle("GET", "/map", { query: { path: MAP } })) as {
+			map: ReturnType<typeof emptyMap>;
+		};
+		const saved = (await session.handle("PUT", "/map", { body: { path: MAP, map } })) as {
+			graphFolders?: string[];
+		};
+		expect(saved.graphFolders?.sort()).toEqual([
+			".roswaal/scripts/ReplicatedStorage",
+			".roswaal/scripts/ServerScriptService",
+		]);
+		expect(await exists(root, ".roswaal/scripts/ReplicatedStorage")).toBe(true);
+		// The output folders are Rojo's: made when the project file is written.
+		expect(await exists(root, "src/ReplicatedStorage")).toBe(false);
+		// Made once.
+		const again = (await session.handle("PUT", "/map", { body: { path: MAP, map } })) as {
+			graphFolders?: string[];
+		};
+		expect(again.graphFolders).toBeUndefined();
 	});
 
 	it("leave a file, and a folder outside src, alone", async () => {

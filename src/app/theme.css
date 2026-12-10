@@ -22622,6 +22622,19 @@ button.pane-toggle:focus-visible {
 	font-size: var(--text-sm);
 }
 
+/* An icon alone at a heading's end: New folder beside New graph. */
+.tb.pane-add.pane-add-icon {
+	padding: 0 5px;
+}
+
+/* A finger's target on a touch screen, as the heading's other buttons are there. */
+@media (hover: none) and (pointer: coarse) {
+	.tb.pane-add.pane-add-icon {
+		min-width: 32px;
+		justify-content: center;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.pane-fold,
 	.status .status-fold {

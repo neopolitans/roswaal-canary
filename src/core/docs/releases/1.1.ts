@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.324",
+		date: "2026-12-10",
+		headline:
+			"A node map's folders reach Graphs as soon as it is saved, and Graphs has a New folder button.",
+		changed: [
+			"A folder a node map syncs gets its folder in Graphs as soon as the map is saved, so graphs can be made there at once. The folder Rojo syncs is still made when the project file is written.",
+		],
+		added: ["A New folder button beside New graph, at the top of Graphs, on every screen."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.323",
 		date: "2026-12-10",
 		headline: "Naming conventions: names take the project's case as you enter them.",

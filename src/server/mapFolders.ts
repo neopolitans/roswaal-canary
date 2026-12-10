@@ -116,6 +116,26 @@ export async function makeGraphFolders(project: OpenProject): Promise<string[]> 
 	return made;
 }
 
+/**
+ * Makes the graph folders a map's synced folders need, as soon as the map is
+ * saved: `.roswaal/scripts/ReplicatedStorage` once a map has ReplicatedStorage
+ * sync `src/ReplicatedStorage`, so graphs can be made there at once. They are
+ * Roswaal's own, in the graphs' folder; the output folders, Rojo's, still wait
+ * for the project file to be written (makeSyncedFolders). An empty one left
+ * when a node is taken off the map is the developer's to delete. Returns what
+ * it made, project-relative.
+ */
+export async function makeMapGraphFolders(project: OpenProject, map: NodeMap): Promise<string[]> {
+	const made: string[] = [];
+	for (const folder of syncedFolders(project, map)) {
+		const graphs = safeJoin(project.root, folder.graphs);
+		if (await fs.stat(graphs).catch(() => null)) continue;
+		await fs.mkdir(graphs, { recursive: true });
+		made.push(toPosix(folder.graphs));
+	}
+	return made;
+}
+
 /** The output folders any map in the project syncs, which tidying up must leave. */
 export async function mappedOutputFolders(project: OpenProject): Promise<Set<string>> {
 	const out = new Set<string>();

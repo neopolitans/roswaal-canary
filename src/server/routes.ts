@@ -107,7 +107,7 @@ import {
 import { errorMessage, HttpError, UserError } from "./errors.js";
 import { exists, walkFiles } from "./files.js";
 import { fs, path } from "./host.js";
-import { makeGraphFolders } from "./mapFolders.js";
+import { makeGraphFolders, makeMapGraphFolders } from "./mapFolders.js";
 import { createProject } from "./newProject.js";
 import { graphWriters, importGraphPath } from "./outputs.js";
 import { servedMap, syncPackages } from "./packageSync.js";
@@ -2129,8 +2129,12 @@ export class ApiSession {
 
 			"PUT /map": async (req) => {
 				const { path: relPath, map } = fields<{ path: string; map: NodeMap }>(req);
-				await writeMap(this.project(), need(relPath, "path"), need(map, "map"));
-				return { ok: true };
+				const saved = need(map, "map");
+				await writeMap(this.project(), need(relPath, "path"), saved);
+				// The graph folders its synced folders need, at once: graphs can be made there
+				// before the project file is written (the author, 10 Dec 2026).
+				const graphFolders = await makeMapGraphFolders(this.project(), saved).catch(() => []);
+				return { ok: true, ...(graphFolders.length > 0 ? { graphFolders } : {}) };
 			},
 
 			/**

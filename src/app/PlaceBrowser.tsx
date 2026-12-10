@@ -1568,6 +1568,23 @@ function dragOut(e: React.DragEvent, payload: PropertyDrag) {
 	e.dataTransfer.effectAllowed = "copy";
 }
 
+/**
+ * A press in a field selects its text, as in any field, rather than dragging
+ * its row onto a graph: the row is not draggable until the press ends.
+ */
+function holdStill(e: React.PointerEvent<HTMLElement>) {
+	if (!(e.target as Element).closest("input, select, textarea")) return;
+	const row = e.currentTarget;
+	row.draggable = false;
+	const back = () => {
+		row.draggable = true;
+		window.removeEventListener("pointerup", back, true);
+		window.removeEventListener("pointercancel", back, true);
+	};
+	window.addEventListener("pointerup", back, true);
+	window.addEventListener("pointercancel", back, true);
+}
+
 /** What Properties needs to change values, when Modify DataModel Instances is on. */
 interface Edits {
 	busy: string | null;
@@ -1705,6 +1722,7 @@ function Properties({
 										: `${p.member ?? p.name}: ${p.type}. Drag onto a graph for a Get Member; hold Ctrl as you drop to set it.`
 								}
 								draggable
+								onPointerDown={holdStill}
 								onDragStart={(e) =>
 									// A slider field's scrub is not a drag of its row.
 									sliderHeld()
@@ -1821,136 +1839,118 @@ const degrees = (n: number) => {
 };
 
 interface FieldRow {
-	/** "Position" or "Orientation", for a CFrame; a vector's one row has none. */
-	label?: string;
 	fields: string[];
 	texts: string[];
 	whole: boolean[];
 }
 
 /**
- * A vector's components, or a CFrame's position and orientation, a field
- * each. Enter in any of them writes them all, Escape puts them back, and
- * leaving the group writes them. A CFrame's orientation is sent only when it
- * was changed, so moving a part keeps its rotation exactly.
+ * A vector's components, or one part of a CFrame -- its position or its
+ * orientation, each on the row of that name -- a field each, always there.
+ * Enter in any of them writes them all, Escape puts them back, and leaving
+ * the group writes them. A CFrame's orientation is sent only from its own
+ * row, so moving a part keeps its rotation exactly.
  */
 function FieldsEditor({
 	property,
 	edit,
-	commit,
-	onDone,
+	busy,
+	write,
 }: {
 	property: PlaceProperty;
 	edit: PropertyEdit;
-	commit: (value: unknown) => Promise<void>;
-	onDone: () => void;
+	busy: boolean;
+	/** Writes the value, asking first; false when it was not asked for. */
+	write: (value: unknown) => Promise<boolean>;
 }) {
 	const group = useRef<HTMLDivElement>(null);
-	const settled = useRef(false);
+	// The texts last sent: the blur that follows an Enter does not send them again.
+	const sent = useRef<string | null>(null);
 	const [why, setWhy] = useState<string | null>(null);
 
-	const rows: FieldRow[] =
-		edit.kind === "cframe"
-			? (() => {
-					const cf = edit.value as CFrameEdit;
-					return [
-						{
-							label: "Position",
-							fields: ["X", "Y", "Z"],
-							texts: cf.position.map((n) => componentText(n, false)),
-							whole: [false, false, false],
-						},
-						{
-							label: "Orientation",
-							fields: ["X", "Y", "Z"],
-							texts: cf.orientation.map((n) => String(degrees(n))),
-							whole: [false, false, false],
-						},
-					];
-				})()
-			: [
-					{
-						fields: edit.fields ?? [],
-						texts: (edit.value as number[]).map((n, i) => componentText(n, !!edit.whole?.[i])),
-						whole: (edit.fields ?? []).map((_, i) => !!edit.whole?.[i]),
-					},
-				];
-	const initial = rows.flatMap((row) => row.texts);
-
-	const finish = () => {
-		if (settled.current || !group.current) return;
-		const texts = [...group.current.querySelectorAll("input")].map((input) => input.value.trim());
-		if (texts.every((t, i) => t === initial[i])) {
-			settled.current = true;
-			onDone();
-			return;
-		}
-		const labels = rows.flatMap((row) =>
-			row.fields.map((f) => (row.label ? `${row.label} ${f}` : f)),
-		);
-		const wholes = rows.flatMap((row) => row.whole);
-		const numbers: number[] = [];
-		for (const [i, t] of texts.entries()) {
-			const n = Number(t);
-			if (t === "" || !Number.isFinite(n)) return setWhy(`${labels[i]} is a number`);
-			if (wholes[i] && !Number.isInteger(n)) return setWhy(`${labels[i]} is a whole number`);
-			numbers.push(n);
-		}
-		settled.current = true;
-		onDone();
-		if (edit.kind === "cframe") {
-			const turned = texts.slice(3).some((t, i) => t !== initial[3 + i]);
-			void commit({
-				position: numbers.slice(0, 3),
-				...(turned ? { orientation: numbers.slice(3, 6) } : {}),
-			});
-		} else {
-			void commit(numbers);
-		}
+	const cf = edit.kind === "cframe" ? (edit.value as CFrameEdit) : null;
+	const turning = cf !== null && property.sub === "Orientation";
+	const row: FieldRow = cf
+		? turning
+			? {
+					fields: ["X", "Y", "Z"],
+					texts: cf.orientation.map((n) => String(degrees(n))),
+					whole: [false, false, false],
+				}
+			: {
+					fields: ["X", "Y", "Z"],
+					texts: cf.position.map((n) => componentText(n, false)),
+					whole: [false, false, false],
+				}
+		: {
+				fields: edit.fields ?? [],
+				texts: (edit.value as number[]).map((n, i) => componentText(n, !!edit.whole?.[i])),
+				whole: (edit.fields ?? []).map((_, i) => !!edit.whole?.[i]),
+			};
+	const label = cf ? (turning ? "Orientation" : "Position") : undefined;
+	const inputs = () => [...(group.current?.querySelectorAll("input") ?? [])];
+	const putBack = () => {
+		for (const [i, input] of inputs().entries()) input.value = row.texts[i];
+		sent.current = null;
+		setWhy(null);
 	};
 
-	let first = true;
+	const finish = async () => {
+		const texts = inputs().map((input) => input.value.trim());
+		const key = texts.join("\n");
+		if (texts.every((t, i) => t === row.texts[i]) || key === sent.current) return;
+		const numbers: number[] = [];
+		for (const [i, t] of texts.entries()) {
+			const name = label ? `${label} ${row.fields[i]}` : row.fields[i];
+			const n = Number(t);
+			if (t === "" || !Number.isFinite(n)) return setWhy(`${name} is a number`);
+			if (row.whole[i] && !Number.isInteger(n)) return setWhy(`${name} is a whole number`);
+			numbers.push(n);
+		}
+		sent.current = key;
+		const value = !cf
+			? numbers
+			: turning
+				? { position: [...cf.position], orientation: numbers }
+				: { position: numbers };
+		if (!(await write(value))) putBack();
+	};
+
 	return (
 		<div
 			ref={group}
 			className="place-fields"
 			onBlur={(e) => {
-				if (!group.current?.contains(e.relatedTarget as Node | null)) finish();
+				if (!group.current?.contains(e.relatedTarget as Node | null)) void finish();
 			}}
 			onKeyDown={(e) => {
-				if (e.key === "Enter") finish();
+				if (e.key === "Enter") void finish();
 				else if (e.key === "Escape") {
-					settled.current = true;
-					onDone();
+					putBack();
+					(e.target as HTMLInputElement).select?.();
 				}
 			}}
 		>
-			{rows.map((row) => (
-				<div className="place-fields-row" key={row.label ?? "value"}>
-					{row.label && <span className="place-fields-label">{row.label}</span>}
-					<div className={cx("place-fields-grid", row.fields.length === 4 && "place-fields-four")}>
-						{row.fields.map((field, i) => {
-							const focus = first;
-							first = false;
-							return (
-								<label className="place-field" key={field}>
-									<span>{field}</span>
-									<input
-										className="tb place-edit-field"
-										autoFocus={focus}
-										defaultValue={row.texts[i]}
-										inputMode="decimal"
-										spellCheck={false}
-										aria-label={`${property.name} ${row.label ? `${row.label} ` : ""}${field}`}
-										onFocus={(e) => e.currentTarget.select()}
-										onChange={() => setWhy(null)}
-									/>
-								</label>
-							);
-						})}
-					</div>
-				</div>
-			))}
+			<div className={cx("place-fields-grid", row.fields.length === 4 && "place-fields-four")}>
+				{row.fields.map((field, i) => (
+					<label className="place-field" key={field}>
+						<span>{field}</span>
+						<input
+							className="tb place-edit-field"
+							defaultValue={row.texts[i]}
+							readOnly={busy}
+							inputMode="decimal"
+							spellCheck={false}
+							aria-label={`${property.name} ${field}`}
+							onFocus={(e) => e.currentTarget.select()}
+							onChange={() => {
+								sent.current = null;
+								setWhy(null);
+							}}
+						/>
+					</label>
+				))}
+			</div>
 			{why && <span className="place-prop-refused">{why}</span>}
 		</div>
 	);
@@ -2020,9 +2020,11 @@ function RefPicker({
 }
 
 /**
- * A value that can be changed: a box to tick, a list to pick from, or the
- * value itself to click and type over. Enter or leaving the field writes it;
- * Escape puts it back. Asks first, through `begin`, the first time.
+ * A value that can be changed, as its editor from the start, as Studio's
+ * Properties has them: a box to tick, a list, a field to type in, a colour, a
+ * slider, or a field for each component. One click or tap edits it. Enter or
+ * leaving a field writes it; Escape puts it back. Asks first, through
+ * `begin`, the first time.
  */
 function PropEditor({
 	property,
@@ -2043,19 +2045,23 @@ function PropEditor({
 	/** For a number drawn as a slider: the range its field fills across. */
 	range?: SliderRange | null;
 }) {
+	// A reference's picker is open, or a slider is being typed over.
 	const [editing, setEditing] = useState(false);
-	const [why, setWhy] = useState<string | null>(null);
+	// A list's pick, shown while it is written.
+	const [picked, setPicked] = useState<number | null>(null);
 	const colour = useRef<HTMLInputElement>(null);
-	// Enter or Escape settles the field; the blur that may follow its removal does not again.
-	const settled = useRef(false);
 	// A slider typed over: it takes the focus back when its field is done.
 	const typed = useRef(false);
-	const start = async () => {
-		if (busy || !(await begin())) return;
-		settled.current = false;
-		typed.current = true;
-		setEditing(true);
-	};
+
+	/** Asks, then writes; false when the change was not allowed. */
+	const write = useCallback(
+		async (value: unknown) => {
+			if (busy || !(await begin())) return false;
+			await commit(value);
+			return true;
+		},
+		[busy, begin, commit],
+	);
 
 	// The colour picker's change, not its input: one write when it closes,
 	// not one for every colour dragged through.
@@ -2074,7 +2080,13 @@ function PropEditor({
 	if (edit.kind === "ref") {
 		return (
 			<span className="place-ref-edit">
-				<button className="place-edit" disabled={busy} onClick={start}>
+				<button
+					className="place-edit"
+					disabled={busy}
+					onClick={async () => {
+						if (await begin()) setEditing(true);
+					}}
+				>
 					{edit.value === "" ? (
 						<span className="place-empty">none</span>
 					) : (
@@ -2116,9 +2128,7 @@ function PropEditor({
 				className={cx("place-bool place-edit", on && "on")}
 				disabled={busy}
 				aria-pressed={on}
-				onClick={async () => {
-					if (await begin()) await commit(!on);
-				}}
+				onClick={() => void write(!on)}
 			>
 				<i aria-hidden>{on ? "✓" : ""}</i>
 				{String(on)}
@@ -2126,43 +2136,26 @@ function PropEditor({
 		);
 	}
 
-	if (edit.kind === "vector" || edit.kind === "cframe") {
-		if (!editing) {
-			return (
-				<button className="place-edit" disabled={busy} onClick={start}>
-					<PropValue value={property.value} />
-				</button>
-			);
-		}
-		return (
-			<FieldsEditor
-				property={property}
-				edit={edit}
-				commit={commit}
-				onDone={() => setEditing(false)}
-			/>
-		);
-	}
+	if (edit.kind === "vector" || edit.kind === "cframe")
+		return <FieldsEditor property={property} edit={edit} busy={busy} write={write} />;
 
 	if (edit.kind === "enum") {
-		if (!editing) {
-			return (
-				<button className="place-edit" disabled={busy} onClick={start}>
-					<PropValue value={property.value} />
-				</button>
-			);
-		}
 		return (
 			<select
 				className="tb place-edit-field"
-				autoFocus
-				value={edit.value as number}
-				onChange={(e) => {
-					setEditing(false);
-					void commit(Number(e.target.value));
+				value={picked ?? (edit.value as number)}
+				disabled={busy}
+				aria-label={property.name}
+				onChange={async (e) => {
+					const value = Number(e.target.value);
+					setPicked(value);
+					try {
+						await write(value);
+					} finally {
+						// Written, the row is drawn afresh; refused, the list shows what the place holds.
+						setPicked(null);
+					}
 				}}
-				onBlur={() => setEditing(false)}
-				onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
 			>
 				{(edit.items ?? []).map((item) => (
 					<option key={item.value} value={item.value}>
@@ -2184,84 +2177,117 @@ function PropEditor({
 				focus={typed.current}
 				begin={begin}
 				commit={(value, how) => commit(value, how)}
-				onType={() => void start()}
-			/>
-		);
-	}
-
-	const swatch =
-		edit.kind === "color" ? (
-			<input
-				ref={colour}
-				type="color"
-				className="place-colour"
-				value={hexOf(edit.value as number[])}
-				disabled={busy}
-				aria-label={`Pick ${property.name}`}
-				onClick={async (e) => {
-					// Asked first; the picker opens on the next click.
-					if (!(await begin())) e.preventDefault();
+				onType={async () => {
+					if (busy || !(await begin())) return;
+					typed.current = true;
+					setEditing(true);
 				}}
-				onChange={() => {}}
 			/>
-		) : null;
-
-	if (!editing) {
-		return (
-			<>
-				{swatch}
-				<button className="place-edit" disabled={busy} onClick={start}>
-					{edit.kind === "string" && property.value === "" ? (
-						<span className="place-empty">empty</span>
-					) : (
-						<PropValue value={property.value} />
-					)}
-				</button>
-			</>
 		);
 	}
 
+	return (
+		<>
+			{edit.kind === "color" && (
+				<input
+					ref={colour}
+					type="color"
+					className="place-colour"
+					value={hexOf(edit.value as number[])}
+					disabled={busy}
+					aria-label={`Pick ${property.name}`}
+					onClick={async (e) => {
+						// Asked first; the picker opens on the next click.
+						if (!(await begin())) e.preventDefault();
+					}}
+					onChange={() => {}}
+				/>
+			)}
+			<TextEditor
+				property={property}
+				edit={edit}
+				busy={busy}
+				range={range}
+				// A slider typed over is the slider again once its field is done.
+				autoFocus={editing}
+				write={write}
+				onDone={editing ? () => setEditing(false) : undefined}
+			/>
+		</>
+	);
+}
+
+/**
+ * A field that is the value, typed over in place: a number, text, or a
+ * colour's three numbers. Enter or leaving it writes it; Escape puts it back.
+ */
+function TextEditor({
+	property,
+	edit,
+	busy,
+	range,
+	autoFocus,
+	write,
+	onDone,
+}: {
+	property: PlaceProperty;
+	edit: PropertyEdit;
+	busy: boolean;
+	range?: SliderRange | null;
+	autoFocus: boolean;
+	write: (value: unknown) => Promise<boolean>;
+	/** For a slider's field: back to the slider. */
+	onDone?: () => void;
+}) {
+	const [why, setWhy] = useState<string | null>(null);
+	// The text last sent: the blur that follows an Enter does not send it again.
+	const sent = useRef<string | null>(null);
 	const initial = fieldText(edit, property.type);
-	const finish = (text: string) => {
-		if (settled.current) return;
-		if (text === initial) {
-			settled.current = true;
-			setEditing(false);
-			return;
-		}
+
+	const finish = async (input: HTMLInputElement) => {
+		const text = input.value;
+		if (text === initial || text === sent.current) return onDone?.();
 		const parsed = parseField(edit, property.name, text);
-		if ("why" in parsed) {
-			setWhy(parsed.why);
-			return;
-		}
-		settled.current = true;
-		setEditing(false);
+		if ("why" in parsed) return setWhy(parsed.why);
 		// A slider's hard range holds what is typed, as Studio holds Transparency to 0 to 1.
 		const value = range ? typedValue(range, parsed.value as number) : parsed.value;
-		if (!range || value !== edit.value) void commit(value);
+		onDone?.();
+		if (range && value === edit.value) return;
+		sent.current = text;
+		if (!(await write(value))) {
+			input.value = initial;
+			sent.current = null;
+		}
 	};
 	return (
 		<>
-			{swatch}
 			<input
 				className="tb place-edit-field"
-				autoFocus
+				autoFocus={autoFocus}
 				defaultValue={initial}
+				readOnly={busy}
+				placeholder={edit.kind === "string" ? "empty" : undefined}
 				inputMode={edit.kind === "string" ? "text" : edit.kind === "number" ? "decimal" : "numeric"}
 				spellCheck={false}
 				aria-label={property.name}
 				aria-invalid={why ? true : undefined}
 				title={why ?? undefined}
 				onFocus={(e) => e.currentTarget.select()}
-				onChange={() => setWhy(null)}
+				onChange={() => {
+					sent.current = null;
+					setWhy(null);
+				}}
 				onKeyDown={(e) => {
-					if (e.key === "Enter") finish(e.currentTarget.value);
+					if (e.key === "Enter") void finish(e.currentTarget);
 					else if (e.key === "Escape") {
-						settled.current = true;
-						setEditing(false);
+						e.currentTarget.value = initial;
+						sent.current = null;
+						setWhy(null);
+						if (onDone) onDone();
+						else e.currentTarget.select();
 					}
 				}}
-				onBlur={(e) => finish(e.currentTarget.value)}
+				onBlur={(e) => void finish(e.currentTarget)}
 			/>
 			{why && <span className="place-prop-refused">{why}</span>}
 		</>

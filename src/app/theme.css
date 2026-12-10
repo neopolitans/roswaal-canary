@@ -9659,8 +9659,8 @@ button.tb.primary.danger:hover:not(:disabled) {
 	padding: 2px 4px;
 }
 
-/* With Modify DataModel Instances on: a value that can be changed reads as
-   the value still, with a box round it on hover, and turns into its field. */
+/* With Modify DataModel Instances on: a box to tick, or a reference to pick,
+   reads as the value still, with a box round it on hover. */
 .place-edit {
 	display: inline-flex;
 	align-items: center;
@@ -9715,6 +9715,17 @@ select.place-edit-field {
 	min-width: 0;
 }
 
+/* Every field is there from the start, as in Studio's Properties: with a
+   mouse, its box shows when it is pointed at or typed in, so a few hundred
+   rows still read as values. A finger has no hover, so its boxes stay. */
+@media (hover: hover) {
+	.place-prop-editable input.place-edit-field:not(:hover, :focus, [aria-invalid]) {
+		border-color: transparent;
+		background: transparent;
+		box-shadow: none;
+	}
+}
+
 /* The swatch is the picker. */
 .place-colour {
 	flex: none;
@@ -9750,24 +9761,13 @@ select.place-edit-field {
 	white-space: nowrap;
 }
 
-/* A vector's components, or a CFrame's position and orientation: a small
-   field each, named above it, and a row a part of the CFrame. */
+/* A vector's components, or a CFrame's position or orientation on its own
+   row: a small field each, named above it. */
 .place-fields {
 	display: grid;
 	gap: 6px;
 	flex: 1 1 auto;
 	min-width: 0;
-}
-
-.place-fields-row {
-	display: grid;
-	gap: 2px;
-}
-
-.place-fields-label {
-	font-size: var(--text-sm);
-	color: var(--fg-muted);
-	font-weight: 400;
 }
 
 .place-fields-grid {

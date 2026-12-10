@@ -53,7 +53,6 @@ export interface RenderFeatures {
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
 	refreshTest: boolean;
-	sun16Test: boolean;
 	skyShadows: boolean;
 	nearSkyMaps: boolean;
 	thinParts: boolean;
@@ -144,16 +143,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: the project is read again twice a second, as each Dynamic compile reads it, with the DataModel and the 3D view looking again too. Nothing is compiled or written. For an A/B of its cost while flying. Off at every level.",
 				undefined,
-				false,
-				true,
-			),
-			// The sun's maps at 16 bits, as the sky's are at Half: their memory halved (9 Dec 2026).
-			f(
-				"sun16Test",
-				"Sun shadow maps at 16 bits (test)",
-				0,
-				"On trial: the sun's shadow maps hold depth in 16 bits a texel, not 32: half their memory, about 48 MB to 24 at 2048 a side. Where 16 bits is too coarse, shadows may show speckles or small gaps. Off at every level. WebGPU.",
-				"sunShadows",
 				false,
 				true,
 			),

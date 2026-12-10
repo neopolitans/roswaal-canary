@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.143.2",
+	version: "0.144.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.144.0",
+			roswaal: "1.1.0-canary.331",
+			date: "2026-12-10",
+			text: "WebGpuView.sunMapsHalf, set by the controller from skyMapsHalf with skyHalf: Sky shadow precision becomes Shadow map precision (key skyMapPrecision kept) and holds the sun's maps too, depth16unorm on a touch screen or lowMemory when Automatic. The author's A12X in Exodus2 (10 Dec 2026, Grain off): makeSunMaps 50 MB to 25, the frame's GPU time and the shadows stage unchanged within noise, and the shadows looked the same. The test switch sun16Test is retired; a stored one is ignored (changedFrom counts FEATURES only). tests/gpumemcuts.test.ts sets the field in its place.",
+		},
 		{
 			version: "0.143.2",
 			roswaal: "1.1.0-canary.330",

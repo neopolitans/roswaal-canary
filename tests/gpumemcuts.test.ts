@@ -520,7 +520,7 @@ describe.skipIf(!found)("the WebGPU renderer's targets, held only while used", (
 		view.destroy();
 	});
 
-	it("holds the sun's maps at 16 bits with sun16Test, half their memory, and draws nearly the same", async () => {
+	it("holds the sun's maps at 16 bits with sunMapsHalf, half their memory, and draws nearly the same", async () => {
 		const full = await memView();
 		const sunOf = (v: WebGpuView) =>
 			(v.stats().memory?.items ?? []).find((i) => i.kind === "shadows" && i.name === "makeSunMaps");
@@ -528,7 +528,9 @@ describe.skipIf(!found)("the WebGPU renderer's targets, held only while used", (
 		expect(at32?.what).toMatch(/^depth32float /);
 		const before = await full.shot();
 		full.view.destroy();
-		const half = await memView("off", { sun16Test: true });
+		const half = await memView("off", {}, (v) => {
+			v.sunMapsHalf = true;
+		});
 		// Its pipelines built in the background, then the maps made again in 16 bits.
 		for (let i = 0; i < 40 && !/^depth16unorm/.test(sunOf(half.view)?.what ?? ""); i++) {
 			await half.settle(2);

@@ -601,10 +601,11 @@ function closeCopy(copy: ImageBitmap | undefined, original: ImageBitmap): void {
  * nothing it measured was kept.
  */
 /**
- * Whether the sky's maps are drawn at 16 bits: Sky shadow precision Half,
- * or Automatic on a touch screen or a device with 4 GB of memory or less
- * (lowMemory: a Chromebook, canary.320). The author's A12X saved about 70
- * MB with it in the showcase place and saw nothing change (canary.298).
+ * Whether the sky's and the sun's maps are drawn at 16 bits: Shadow map
+ * precision Half, or Automatic on a touch screen or a device with 4 GB of
+ * memory or less (lowMemory: a Chromebook, canary.320). The author's A12X
+ * saved about 70 MB on the sky's in the showcase place and saw nothing
+ * change (canary.298); the sun's, 25 MB more, the same (canary.331).
  */
 export function skyMapsHalf(
 	precision: "auto" | "full" | "half",
@@ -2410,7 +2411,9 @@ export class ViewportController {
 		else {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
+			// The sun's maps with the sky's: the author saw no change on the A12X (10 Dec 2026).
 			gpu.skyHalf = skyMapsHalf(this.options.skyMapPrecision ?? "auto", touchScreen(), lowMemory());
+			gpu.sunMapsHalf = gpu.skyHalf;
 			gpu.compressImages = this.options.textureCompression !== "off";
 			// Settings' "Build every shader": off, a start builds only the lit
 			// pipelines for its own switches (see WebGpuView.buildCatchAll).

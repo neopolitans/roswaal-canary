@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.331",
+		date: "2026-12-10",
+		headline: "The sun's shadow maps take 16 bits on a tablet, as the sky's do: 24 MB less.",
+		changed: [
+			"Sky shadow precision is now Shadow map precision, and holds the sun's shadow maps too. Automatic, the default, keeps both at 16 bits on a touch screen or a device with 4 GB of memory or less, and 32 elsewhere: about 24 MB less on a tablet, with shadows that look the same.",
+			"The Sun shadow maps at 16 bits (test) switch is gone: Shadow map precision holds it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.330",
 		date: "2026-12-10",
 		headline: "Rendering panel dropdowns fit on an iPad.",

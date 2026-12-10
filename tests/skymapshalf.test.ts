@@ -1,5 +1,5 @@
 /**
- * Sky shadow precision: Automatic, the default since canary.299, draws the
+ * Shadow map precision: Automatic, the default since canary.299, draws the
  * sky's maps at 16 bits on a touch screen and at 32 elsewhere; Full and
  * Half are as they say on any device.
  */
@@ -9,7 +9,7 @@ import { skyMapsHalf } from "../src/extensions/placeEditor/app/viewport/controll
 import { VIEWPORT_SKY_PRECISIONS } from "../src/extensions/placeEditor/settings.js";
 import { lowMemory } from "../src/extensions/placeEditor/touch.js";
 
-describe("Sky shadow precision", () => {
+describe("Shadow map precision", () => {
 	it("is Half on a touch screen and Full elsewhere when Automatic", () => {
 		expect(skyMapsHalf("auto", true)).toBe(true);
 		expect(skyMapsHalf("auto", false)).toBe(false);

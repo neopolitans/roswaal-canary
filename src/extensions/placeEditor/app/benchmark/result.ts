@@ -258,7 +258,7 @@ const RECORDED: [key: string, name: string][] = [
 	["skyReach", "Sky light reach"],
 	["skyResolution", "Sky light resolution"],
 	["sunShadowResolution", "Sun shadow resolution"],
-	["skyMapPrecision", "Sky shadow precision"],
+	["skyMapPrecision", "Shadow map precision"],
 	["bloomResolution", "Bloom resolution"],
 	["particleResolution", "Particle resolution"],
 	["reflectionUpdates", "Surface reflection accuracy"],

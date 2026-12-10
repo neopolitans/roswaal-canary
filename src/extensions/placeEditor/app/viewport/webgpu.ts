@@ -3858,7 +3858,7 @@ export class WebGpuView implements ViewRenderer {
 	/** Whether to build the shader in half precision where it can be: see HALF. */
 	half = true;
 	/**
-	 * Sky shadow precision Half: the sky's shadow maps at 16 bits a texel, half their
+	 * Shadow map precision Half: the sky's shadow maps at 16 bits a texel, half their
 	 * memory (about 105 MB to 52 at 1024 square and 25 layers). The sun's
 	 * cascades stay at 32: their bias is too fine for 16. Set before init.
 	 */
@@ -4504,7 +4504,7 @@ export class WebGpuView implements ViewRenderer {
 		else if (narrowChanged) this.writeGridUniform();
 		// The glow's blur in 32-bit targets (hdr32Test): made again in the format asked for.
 		if (this.hdr32Ok) this.syncGlowFormat();
-		// The sun's maps at 16 bits (sun16Test), or 32 again.
+		// The sun's maps at 16 bits (sunMapsHalf), once their pipelines are there.
 		this.syncSunFormat();
 	}
 
@@ -11292,10 +11292,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private softLayer = false;
 
 	/**
-	 * The test switch sun16Test: the sun's maps at 16 bits a texel, half
-	 * their memory, as Sky shadow precision Half holds the sky's. Taken up
-	 * once its own depth pipelines are built (sunPipes16), so no frame draws
-	 * a 16-bit map with a 32-bit pipeline.
+	 * Shadow map precision Half, or Automatic on a touch screen or with little
+	 * memory (skyMapsHalf): the sun's maps at 16 bits a texel, half their
+	 * memory, as skyHalf holds the sky's. Set before the view starts.
+	 */
+	sunMapsHalf = false;
+
+	/**
+	 * The sun's maps as drawn: 16 bits only once their own depth pipelines are
+	 * built (sunPipes16), so no frame draws a 16-bit map with a 32-bit pipeline.
 	 */
 	private sunHalf = false;
 	private sunDepth16?: GPURenderPipeline;
@@ -11303,9 +11308,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private sunPipes16?: () => void;
 	private sunPipesAsked = false;
 
-	/** The sun's maps in the format sun16Test asks for, once its pipelines are there. */
+	/** The sun's maps in the format sunMapsHalf asks for, once its pipelines are there. */
 	private syncSunFormat(): void {
-		const want = featureOn(this.render.features, "sun16Test");
+		const want = this.sunMapsHalf;
 		if (want && !this.sunDepth16) {
 			if (this.sunPipes16 && !this.sunPipesAsked) {
 				this.sunPipesAsked = true;
@@ -14198,7 +14203,7 @@ struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: v
 			primitive: { topology: "triangle-list", cullMode: "front" },
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
 		});
-		// The two again for 16-bit sun maps (sun16Test), built the first time it is on.
+		// The two again for 16-bit sun maps (sunMapsHalf), built the first time it is on.
 		this.sunPipes16 = () => {
 			this.pipeline((p) => (this.sunBack16 = p), {
 				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),

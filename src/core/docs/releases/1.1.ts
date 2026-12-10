@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.332",
+		date: "2026-12-10",
+		headline: "A wire along a node's top or bottom edge runs on behind it, uncut.",
+		fixed: [
+			"A wire running along a node's top or bottom edge, where no pin is, was cut back well short of the node on both sides, with nothing drawn across. It now runs into the node's corner and on behind it. A wire level with a pin is still cut back round the node, as before.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.331",
 		date: "2026-12-10",
 		headline: "The sun's shadow maps take 16 bits on a tablet, as the sky's do: 24 MB less.",

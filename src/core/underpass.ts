@@ -68,8 +68,23 @@ export function routeBox(route: readonly Point[], pad = 0): Rect {
 	return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
 }
 
-/** Whether the segment from `p` to `q` enters `r` (Liang-Barsky clipping). */
-export function segmentHitsRect(p: Point, q: Point, r: Rect): boolean {
+/**
+ * How far in from a node's top and bottom no pin reaches, less two pixels of
+ * air: above the header's flow arrows (centred on the header, `pinSlot` tall)
+ * and below the last row's pins (a footer under them). A wire that stays in
+ * these bands while over a node is at no pin's height, so the card alone
+ * hides it, and it is not cut: it runs into the node's corner and on behind
+ * it. Cut, it lost the 30 pixels the sides need either side of the node, and
+ * was too near the edge for the faint stretch, so it vanished well short of
+ * the node with nothing over it (the author, 10 Dec 2026).
+ */
+export const EDGE_BAND = {
+	top: NODE.headerHeight / 2 - NODE.pinSlot / 2 - 2,
+	bottom: NODE.footer + NODE.rowHeight / 2 - NODE.pinSlot / 2 - 2,
+};
+
+/** The part of the segment from `p` to `q` inside `r`, as [t0, t1] along it; null where it misses (Liang-Barsky). */
+function segmentInRect(p: Point, q: Point, r: Rect): [number, number] | null {
 	const dx = q.x - p.x;
 	const dy = q.y - p.y;
 	let t0 = 0;
@@ -82,15 +97,42 @@ export function segmentHitsRect(p: Point, q: Point, r: Rect): boolean {
 	];
 	for (const [toward, room] of edges) {
 		if (toward === 0) {
-			if (room < 0) return false;
+			if (room < 0) return null;
 			continue;
 		}
 		const t = room / toward;
 		if (toward < 0) t0 = Math.max(t0, t);
 		else t1 = Math.min(t1, t);
-		if (t0 > t1) return false;
+		if (t0 > t1) return null;
 	}
-	return true;
+	return [t0, t1];
+}
+
+/** Whether the segment from `p` to `q` enters `r`. */
+export function segmentHitsRect(p: Point, q: Point, r: Rect): boolean {
+	return segmentInRect(p, q, r) !== null;
+}
+
+/** Whether a route, wherever it is over `box`, keeps to its top or bottom band (`EDGE_BAND`). */
+function onlyAlongEdge(route: readonly Point[], box: Rect): boolean {
+	let top = Number.POSITIVE_INFINITY;
+	let bottom = Number.NEGATIVE_INFINITY;
+	for (let i = 1; i < route.length; i++) {
+		const p = route[i - 1];
+		const q = route[i];
+		const inside = segmentInRect(p, q, box);
+		if (!inside) continue;
+		for (const t of inside) {
+			const y = p.y + (q.y - p.y) * t;
+			top = Math.min(top, y);
+			bottom = Math.max(bottom, y);
+		}
+	}
+	if (top > bottom) return false;
+	// A knot or a capsule is all pins; a header alone has its arrows level with its middle.
+	if (box.h < NODE.headerHeight) return false;
+	const rows = box.h >= NODE.headerHeight + NODE.rowHeight;
+	return bottom <= box.y + EDGE_BAND.top || (rows && top >= box.y + box.h - EDGE_BAND.bottom);
 }
 
 /** One node a wire passes under. */
@@ -143,6 +185,8 @@ export function underpasses(
 		) {
 			return;
 		}
+		// Along the top or bottom, at no pin's height: the card hides it, uncut.
+		if (onlyAlongEdge(route, box)) return;
 		for (let i = 1; i < route.length; i++) {
 			if (segmentHitsRect(route[i - 1], route[i], box)) {
 				const w = box.w - UNDERPASS_INSET.x * 2;

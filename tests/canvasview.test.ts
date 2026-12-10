@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	clearOf,
+	EDGE_BAND,
 	FIT_MARGIN,
 	fitFree,
 	fitView,
@@ -196,6 +197,36 @@ describe("a wire passing under a node", () => {
 		expect(cuts[0].w).toBe(200 + UNDERPASS.x * 2);
 		// Its own nodes, with nothing skipped, would be cut too.
 		expect(underpasses(route, boxes, new Set()).map((cut) => cut.node)).toEqual([0, 1, 3]);
+	});
+
+	it("is left whole along a node's top or bottom, where no pin is, and runs on behind it", () => {
+		// Completed's wire level with Get Full Name's top edge (the author, 10 Dec 2026).
+		const node = { x: 300, y: 100, w: 200, h: NODE.headerHeight + NODE.rowHeight + NODE.footer };
+		const level = (y: number) => [
+			{ x: 0, y },
+			{ x: 800, y },
+		];
+		expect(underpasses(level(100), [node], new Set())).toEqual([]);
+		expect(underpasses(level(100 + EDGE_BAND.top), [node], new Set())).toEqual([]);
+		expect(underpasses(level(100 + node.h - 1), [node], new Set())).toEqual([]);
+		// Level with the header's flow arrows, or a row's pins: cut, as ever.
+		expect(underpasses(level(100 + NODE.headerHeight / 2), [node], new Set())).toHaveLength(1);
+		expect(
+			underpasses(level(100 + NODE.headerHeight + NODE.rowHeight / 2), [node], new Set()),
+		).toHaveLength(1);
+		// The bands keep clear of every pin.
+		expect(EDGE_BAND.top).toBeLessThan(NODE.headerHeight / 2 - NODE.pinSlot / 2);
+		expect(EDGE_BAND.bottom).toBeLessThan(NODE.footer + NODE.rowHeight / 2 - NODE.pinSlot / 2);
+		// A header alone has its arrows level with its middle: no bottom band.
+		const header = { x: 300, y: 100, w: 200, h: NODE.headerHeight };
+		expect(underpasses(level(100 + NODE.headerHeight - 4), [header], new Set())).toHaveLength(1);
+		// A wire that dips from the band into the node is cut.
+		const dip = [
+			{ x: 0, y: 101 },
+			{ x: 400, y: 160 },
+			{ x: 800, y: 101 },
+		];
+		expect(underpasses(dip, [node], new Set())).toHaveLength(1);
 	});
 
 	it("is cut back round a node it only grazes, where a pin would be", () => {

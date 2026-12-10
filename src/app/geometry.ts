@@ -317,6 +317,7 @@ export function wireRoute(from: Vec, to: Vec, style: WireStyle = "curved"): Vec[
  * here beside `wireRoute`, where the canvas reaches for it.
  */
 export {
+	EDGE_BAND,
 	routeBox,
 	segmentHitsRect,
 	UNDERPASS,

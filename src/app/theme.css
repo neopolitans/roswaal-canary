@@ -2224,6 +2224,15 @@ button.tb.primary:hover:not(:disabled) {
 	touch-action: none;
 	min-height: 0;
 	contain: strict;
+	/* A long press on a node is its menu (`touch.ts`). On an iPad it would
+	   select the title's text first, which cancels the press before the menu
+	   opens. Fields and editors inside still take text. */
+	-webkit-user-select: none;
+	user-select: none;
+}
+.canvas :is(input, textarea, [contenteditable="true"]) {
+	-webkit-user-select: text;
+	user-select: text;
 }
 
 .canvas:focus {

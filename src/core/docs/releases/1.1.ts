@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.329",
+		date: "2026-12-10",
+		headline: "A long press on a node opens its menu on an iPad.",
+		fixed: [
+			"A long press on a node, such as on its title, opens the node menu, with Convert to Nodes on a Code Block. On an iPad the press selected the node's text instead. Text on the canvas no longer selects; fields on nodes still take typing.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.328",
 		date: "2026-12-10",
 		headline: "Convert to Nodes for Code Blocks, and a cast after a call goes on the call's node.",

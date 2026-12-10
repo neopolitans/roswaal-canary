@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.335",
+		date: "2026-12-10",
+		headline:
+			"Properties lists what a place does not store, and every value is its editor at once.",
+		fixed: [
+			"Properties lists a class's properties at their defaults where the place does not store them, as in a place Roswaal made: a SpawnLocation's Transparency, Color, Material and CanCollide among them. Changing one adds it to the file.",
+			"With place editing on, each value is its editor from the start, one click or tap to change it, as in Studio's Properties. Enter or leaving the field writes it; Escape puts it back.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.334",
 		date: "2026-12-10",
 		headline: "The code editor's foot: Script analysis under the code, and a strip for the text.",

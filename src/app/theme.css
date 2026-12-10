@@ -24949,6 +24949,7 @@ textarea.tb:where(:disabled) {
 
 .render-setting-head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
@@ -24969,6 +24970,8 @@ textarea.tb:where(:disabled) {
 	flex: 0 0 62%;
 	min-width: 0;
 	max-width: 62%;
+	/* Under the name, still on the right, where the two have not the room. */
+	margin-left: auto;
 }
 
 .render-setting-line {

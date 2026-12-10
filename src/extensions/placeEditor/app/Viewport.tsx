@@ -23,6 +23,7 @@ import { PanelHead } from "../../../app/Cards.jsx";
 import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
+import { useMedia } from "../../../app/Popout.jsx";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -973,6 +974,8 @@ const MODE_LABEL = new Map(RENDER_MODES);
 /**
  * A setting in the panel: its name with an "i" for the rest, its one line, and
  * its control beside the name, or with `below`, across the panel under it.
+ * `below="touch"`, for a dropdown: under it on a touch screen, where its text
+ * is 16px so Safari does not zoom, and beside the name had no room for both.
  */
 function PanelSetting({
 	settingKey,
@@ -985,9 +988,11 @@ function PanelSetting({
 	/** Words of the panel's own, for what is not a setting. */
 	words?: { help: string; detail?: string };
 	label?: string;
-	below?: boolean;
+	below?: boolean | "touch";
 	children: ReactNode;
 }) {
+	const touch = useMedia("(hover: none) and (pointer: coarse)");
+	const under = below === true || (below === "touch" && touch);
 	const decl = settingKey ? SCENE_WORDS.get(settingKey) : undefined;
 	const said = words ?? decl;
 	const name = label ?? decl?.title ?? settingKey ?? "";
@@ -1007,7 +1012,7 @@ function PanelSetting({
 						/>
 					)}
 				</span>
-				{!below && children}
+				{!under && children}
 			</div>
 			{said && <span className="render-setting-line">{said.help}</span>}
 			{open && said?.detail && (
@@ -1015,7 +1020,7 @@ function PanelSetting({
 					{said.detail}
 				</p>
 			)}
-			{below && children}
+			{under && children}
 		</div>
 	);
 }
@@ -1125,7 +1130,7 @@ function SceneSettings({
 		choices: readonly { value: string; label: string }[],
 		labels: Record<string, string> = {},
 	) => (
-		<PanelSetting settingKey={key} key={key}>
+		<PanelSetting settingKey={key} key={key} below="touch">
 			<FitSelect
 				label={SCENE_WORDS.get(key)?.title ?? key}
 				value={valueOf(key, choices)}
@@ -2932,7 +2937,7 @@ export function RenderPanel({
 				<div className="place-groups">
 					{place.tab === "picture" && (
 						<div className="place-group">
-							<PanelSetting label="Quality" words={QUALITY_WORDS}>
+							<PanelSetting label="Quality" words={QUALITY_WORDS} below="touch">
 								<FitSelect
 									label="Quality"
 									value={quality.auto ? "quality:auto" : `quality:${quality.level}`}
@@ -2974,7 +2979,7 @@ export function RenderPanel({
 									)}
 								</FitSelect>
 							</PanelSetting>
-							<PanelSetting label="Show" words={SHOW_WORDS}>
+							<PanelSetting label="Show" words={SHOW_WORDS} below="touch">
 								<FitSelect
 									label="Show"
 									value={
@@ -3014,7 +3019,7 @@ export function RenderPanel({
 								</FitSelect>
 							</PanelSetting>
 							<ModeLegends render={render} apply={apply} haze={haze} />
-							<PanelSetting settingKey="antialiasing">
+							<PanelSetting settingKey="antialiasing" below="touch">
 								<FitSelect
 									label="Antialiasing"
 									value={antialias}

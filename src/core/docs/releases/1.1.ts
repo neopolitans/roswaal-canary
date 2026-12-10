@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.330",
+		date: "2026-12-10",
+		headline: "Rendering panel dropdowns fit on an iPad.",
+		fixed: [
+			"On a touch screen, a dropdown in the Rendering panel sits under its setting's name and line, across the panel, as the button choices do. It ran off the panel's edge beside a long name, such as Particle animation rate.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.329",
 		date: "2026-12-10",
 		headline: "A long press on a node opens its menu on an iPad.",

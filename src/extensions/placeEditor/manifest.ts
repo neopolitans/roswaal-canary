@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.143.1",
+	version: "0.143.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.143.2",
+			roswaal: "1.1.0-canary.330",
+			date: "2026-12-10",
+			text: 'Rendering panel: a dropdown setting sits under its name and line on a touch screen (PanelSetting below="touch"), as the segmented ones do; its 16px text, there so Safari does not zoom, left the name no room beside it, and the row ran off the panel (the author\'s iPad, 10 Dec 2026). A row that still has not the room wraps, the dropdown under the name on the right.',
+		},
 		{
 			version: "0.143.1",
 			roswaal: "1.1.0-canary.322",

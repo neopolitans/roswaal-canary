@@ -57,10 +57,10 @@ import {
 	propertyEdit,
 } from "../core/rbx/browse.js";
 import {
-	ADDED_IF_MISSING,
 	type PropertyWrite,
 	storedValue,
-	withEmptyString,
+	unstoredValue,
+	withProperty,
 	writeProperties,
 	writeProperty,
 } from "../core/rbx/edit.js";
@@ -447,16 +447,15 @@ export class ApiSession {
 		let undo: { property: string; raw: RawProp } | undefined;
 		try {
 			const { stored, value } = change(inst, loaded);
-			// A place that keeps no attributes or tags for the class gets the
-			// empty property Studio would have written, and then the value.
+			// A place that keeps no such property for the class -- attributes,
+			// tags, or a Transparency a place Roswaal wrote left out -- gets it,
+			// each instance of the class its default, and then the value.
 			let bytes = before;
 			let doc = loaded.doc;
 			let target = inst;
-			const missing = ADDED_IF_MISSING.get(stored);
-			// What it held, for the undo: a property it lacked held the empty one.
-			const was =
-				inst.props.get(stored) ??
-				(missing ? { type: missing, value: new Uint8Array(0) } : undefined);
+			const missing = unstoredValue(inst, stored);
+			// What it held, for the undo: a property it lacked held its default.
+			const was = inst.props.get(stored) ?? missing;
 			if (was)
 				undo = {
 					property: stored,
@@ -465,8 +464,8 @@ export class ApiSession {
 						value: encodeRaw(was.value, (other) => loaded.index.get(other) ?? null),
 					},
 				};
-			if (!inst.props.has(stored) && missing) {
-				bytes = withEmptyString(before, loaded.doc, inst.className, stored, missing);
+			if (missing) {
+				bytes = withProperty(before, loaded.doc, inst.className, stored, missing);
 				doc = readRbx(bytes);
 				const again = doc.instances.find((other) => other.ref === inst.ref);
 				if (!again) throw new RbxError(`"${inst.name}" was lost giving it ${stored}`);
@@ -2792,7 +2791,8 @@ function instanceNameOf(relPath: string, outputs: ReadonlyMap<string, string>): 
 function edited(inst: RbxInstance, loaded: LoadedPlace, property: string, value: unknown): unknown {
 	const edit = propertyEdit(inst, property);
 	if (!edit) throw new HttpError(422, `${property} cannot be changed here.`);
-	return storedValue(edit, inst.props.get(property)!, value, (index) => loaded.order[index]);
+	const prop = inst.props.get(property) ?? unstoredValue(inst, property);
+	return storedValue(edit, prop!, value, (index) => loaded.order[index]);
 }
 
 /** What an attribute or tag change writes whole, and an undo puts back whole: each checked as it is read. */
@@ -2809,7 +2809,7 @@ function restored(inst: RbxInstance, loaded: LoadedPlace, property: string, raw:
 	const whole = WHOLE.get(property);
 	if (!whole && !propertyEdit(inst, property))
 		throw new HttpError(422, `${property} cannot be changed here.`);
-	const type = inst.props.get(property)?.type ?? ADDED_IF_MISSING.get(property);
+	const type = (inst.props.get(property) ?? unstoredValue(inst, property))?.type;
 	if (typeof raw !== "object" || raw === null || raw.type !== type)
 		throw new HttpError(409, `${inst.name}.${property} is not as it was. Reload the place.`);
 	let value: unknown;

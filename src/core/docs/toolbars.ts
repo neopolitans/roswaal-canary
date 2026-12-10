@@ -3435,8 +3435,15 @@ function sampleDoor(): RbxInstance {
 export const PROPERTIES_PANEL: ToolbarSpec = (() => {
 	const door = sampleDoor();
 	const info = describeInstance(door, 2, () => undefined);
+	// The rows the door's own values give, its tags and its attribute: the
+	// panel lists a Part's other properties too, each at its default, which
+	// the picture leaves out to stay short.
+	const shown = info.properties.filter(
+		(p) =>
+			p.category === "Tags" || p.category === "Attributes" || door.props.has(p.edit?.stored ?? ""),
+	);
 	const glyph = classGlyph(info.className, false, false);
-	const groups: ToolbarGroup[] = groupProperties(info.properties).map(([category, list]) => ({
+	const groups: ToolbarGroup[] = groupProperties(shown).map(([category, list]) => ({
 		items: [
 			{ t: "propGroup", text: category, count: propertyCount(list) },
 			...(category === "Tags"

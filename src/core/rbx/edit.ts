@@ -35,6 +35,7 @@ import {
 	u32,
 	zigzag,
 } from "./chunks.js";
+import { defaultsOf } from "./classDefaults.js";
 import {
 	type CFrameValue,
 	type Prop,
@@ -44,7 +45,14 @@ import {
 	type RbxInstance,
 } from "./dom.js";
 import { readRbx } from "./index.js";
-import { float32Text } from "./serialize.js";
+import {
+	Bytes,
+	binaryValues,
+	float32Text,
+	SharedStrings,
+	TYPE_BYTE as WHOLE_TYPE_BYTE,
+	xmlProperty,
+} from "./serialize.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
 /**
@@ -491,22 +499,44 @@ export const ADDED_IF_MISSING: ReadonlyMap<string, "String" | "SharedString"> = 
 ]);
 
 /**
- * The place with an empty String property `stored` on every instance of
- * `className`: what Studio writes as each instance's AttributesSerialize and
- * Tags, and a place written without them lacks. The one value is then written
- * over it as any other is.
+ * What an instance holds for a property its file does not store: the empty
+ * attributes or tags Studio writes for every instance, or the value a fresh
+ * one of its class starts with (`classDefaults.ts`), which is what Studio
+ * gives it on opening the file. Undefined where the file stores it, and where
+ * no default is known: a guess would be written into the place as though
+ * Studio had chosen it, so such a property stays unshown and unchanged.
  */
-export function withEmptyString(
+export function unstoredValue(inst: RbxInstance, stored: string): Prop | undefined {
+	if (inst.props.has(stored)) return undefined;
+	const empty = ADDED_IF_MISSING.get(stored);
+	if (empty) return { type: empty, value: new Uint8Array(0) };
+	return defaultsOf(inst.className).get(stored);
+}
+
+/**
+ * The place with property `stored` added to every instance of `className`
+ * that lacks it, each given `prop`'s value: a place Roswaal wrote keeps only
+ * what it set, where Studio's keeps every property of a class. The one value
+ * wanted is then written over it as any other is. In a binary place this is
+ * one new `PROP` chunk, the rest of the file as it was; in an XML place, one
+ * element in each instance's properties.
+ */
+export function withProperty(
 	given: Uint8Array,
 	doc: RbxDocument,
 	className: string,
 	stored: string,
-	type: "String" | "SharedString" = "String",
+	prop: Prop,
 ): Uint8Array {
+	const type = prop.type;
 	if (doc.format === "binary") {
-		// A shared one points every instance at the empty entry of the table.
+		const typeByte = WHOLE_TYPE_BYTE[type];
+		if (typeByte === undefined) throw new RbxError(`${stored} is a ${type}, which is not added`);
+		// A shared one points every instance at its entry in the table, added if new.
 		const { bytes, index } =
-			type === "SharedString" ? withShared(given, new Uint8Array(0)) : { bytes: given, index: 0 };
+			type === "SharedString"
+				? withShared(given, prop.value as Uint8Array)
+				: { bytes: given, index: 0 };
 		const parts: Uint8Array[] = [bytes.subarray(0, FIRST_CHUNK)];
 		let found: { classId: number; count: number } | null = null;
 		let added = false;
@@ -518,18 +548,33 @@ export function withEmptyString(
 				if (name === className)
 					found = { classId: u32(data, 0), count: u32(data, 8 + nameLength + 1) };
 			}
+			// A column the reader skipped is still a column: a second of the
+			// same name would leave Studio to pick one.
+			if (chunk.name === "PROP" && found && !added) {
+				const data = chunkData(chunk);
+				if (u32(data, 0) === found.classId) {
+					const nameLength = u32(data, 4);
+					if (new TextDecoder().decode(data.subarray(8, 8 + nameLength)) === stored)
+						throw new RbxError(`the file keeps ${className}.${stored} in a form not read here`);
+				}
+			}
 			// Every class's properties come before the parents.
 			if (chunk.name === "PRNT" && found && !added) {
-				const label = utf8.encode(stored);
-				const prop = new Uint8Array(8 + label.length + 1 + 4 * found.count);
-				putU32(prop, 0, found.classId);
-				putU32(prop, 4, label.length);
-				prop.set(label, 8);
-				prop[8 + label.length] = TYPE_BYTE[type]!;
-				if (type === "SharedString")
-					for (let slot = 0; slot < found.count; slot++)
-						putTransposed(prop, 8 + label.length + 1, found.count, slot, index);
-				parts.push(sealChunk("PROP", prop));
+				const w = new Bytes();
+				w.u32(found.classId);
+				w.string(stored);
+				w.u8(typeByte);
+				if (type === "SharedString") w.transposed(Array(found.count).fill(index));
+				else
+					binaryValues(
+						w,
+						`${className}.${stored}`,
+						type,
+						Array(found.count).fill(prop.value),
+						new Map(),
+						new SharedStrings(),
+					);
+				parts.push(sealChunk("PROP", w.done()));
 				added = true;
 			}
 			parts.push(chunk.whole);
@@ -545,12 +590,12 @@ export function withEmptyString(
 	}
 
 	let source = new TextDecoder().decode(given);
-	const key = type === "SharedString" ? sharedKey(new Uint8Array(0)) : "";
-	if (type === "SharedString") source = withSharedXml(source, key, new Uint8Array(0));
-	const element =
-		type === "SharedString"
-			? `<SharedString name="${stored}">${key}</SharedString>`
-			: `<BinaryString name="${stored}"></BinaryString>`;
+	if (type === "SharedString") {
+		const value = prop.value as Uint8Array;
+		source = withSharedXml(source, sharedKey(value), value);
+	}
+	// Written as a whole place writes it, the shared string under the key just filed.
+	const element = xmlProperty(className, stored, prop, () => undefined, new SharedStrings());
 	const at: number[] = [];
 	const visit = (el: XmlElement) => {
 		if (el.name === "Item" && el.attrs.class === className) {

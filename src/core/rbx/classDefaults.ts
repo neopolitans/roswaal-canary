@@ -16,6 +16,7 @@
  * none, Studio fills in the rest when it opens the file.
  */
 
+import { classChain } from "../roblox.js";
 import type { ColorKeypoint, NumberKeypoint, Prop } from "./dom.js";
 
 const utf8 = new TextEncoder();
@@ -855,4 +856,21 @@ export function baseDefaults(chain: readonly string[]): Map<string, Prop> {
 	for (const base of [...chain].reverse())
 		for (const [name, prop] of Object.entries(BASES[base] ?? {})) out.set(name, prop);
 	return out;
+}
+
+const known = new Map<string, ReadonlyMap<string, Prop>>();
+
+/**
+ * Every value known for a fresh `className`, by the name the file stores it
+ * under: its own where it is listed, else its bases'. Asked for each instance
+ * Properties shows, so each class's is worked out once.
+ */
+export function defaultsOf(className: string): ReadonlyMap<string, Prop> {
+	let found = known.get(className);
+	if (!found) {
+		const chain = classChain(className);
+		found = classDefaults(className, chain) ?? baseDefaults(chain);
+		known.set(className, found);
+	}
+	return found;
 }

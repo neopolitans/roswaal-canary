@@ -11,6 +11,7 @@
 import { ownTable } from "../ownTable.js";
 import { ENGINE, type EngineProperty, findProperty } from "../robloxEngine.js";
 import { attributeEdit, attributeEntries } from "./attributes.js";
+import { defaultsOf } from "./classDefaults.js";
 import {
 	type AssetContentMapValue,
 	type ContentValue,
@@ -22,7 +23,7 @@ import {
 	SCRIPT_CLASSES,
 	text,
 } from "./dom.js";
-import { editFor, orientationOf, type PropertyEdit } from "./edit.js";
+import { editFor, orientationOf, type PropertyEdit, unstoredValue } from "./edit.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -511,9 +512,13 @@ const FACES = ["Right", "Top", "Back", "Left", "Bottom", "Front"];
 /** An Axes value's bits, lowest first. */
 const AXES = ["X", "Y", "Z"];
 
-/** How an instance's stored property is changed, or undefined when it is not. */
+/**
+ * How an instance's property is changed, or undefined when it is not: one
+ * the file stores, or one it lacks whose default is known, which the change
+ * adds to the file.
+ */
 export function propertyEdit(inst: RbxInstance, stored: string): PropertyEdit | undefined {
-	const prop = inst.props.get(stored);
+	const prop = inst.props.get(stored) ?? unstoredValue(inst, stored);
 	if (!prop || INTERNAL.has(stored) || fixedName(inst, stored)) return undefined;
 	return editFor(stored, prop, findProperty(inst.className, RENAMED[stored] ?? stored));
 }
@@ -533,6 +538,45 @@ function sortKey(p: PlaceProperty): string {
 	return p.member ? p.name.replace(/ Position$/, " 0").replace(/ Orientation$/, " 1") : p.name;
 }
 
+/**
+ * A colour an older Studio saved as a BrickColor, which it reads as the
+ * colour: a place holding one holds the value, and the default would be wrong.
+ */
+const OLDER_NAMES: Record<string, string[]> = ownTable({
+	Color3uint8: ["BrickColor"],
+	BackgroundColor3: ["BackgroundColor"],
+	BorderColor3: ["BorderColor"],
+	TextColor3: ["TextColor"],
+});
+
+/**
+ * The properties Properties lists, by the name the file stores each under:
+ * those the file holds, then those it lacks whose default is known, with
+ * that default. A place Studio saved holds every property of a class; one
+ * Roswaal wrote holds only what it set, and its SpawnLocation showed no
+ * Transparency or Color. A property with no known default stays unshown
+ * rather than shown with a guess, and so does one the engine does not list.
+ */
+function shownProps(inst: RbxInstance): [string, Prop][] {
+	const out: [string, Prop][] = [];
+	const names = new Set<string>();
+	for (const [stored, prop] of inst.props) {
+		if (INTERNAL.has(stored)) continue;
+		out.push([stored, prop]);
+		names.add((RENAMED[stored] ?? stored).toLowerCase());
+	}
+	for (const stored of defaultsOf(inst.className).keys()) {
+		if (INTERNAL.has(stored) || inst.props.has(stored)) continue;
+		// Stored under another name -- `size` for `Size` -- is the same property.
+		if (names.has((RENAMED[stored] ?? stored).toLowerCase())) continue;
+		if (OLDER_NAMES[stored]?.some((older) => inst.props.has(older))) continue;
+		if (!findProperty(inst.className, RENAMED[stored] ?? stored)) continue;
+		const prop = unstoredValue(inst, stored);
+		if (prop) out.push([stored, prop]);
+	}
+	return out;
+}
+
 /** Everything the browser shows about one instance. */
 export function describeInstance(
 	inst: RbxInstance,
@@ -540,8 +584,7 @@ export function describeInstance(
 	indexOf: (inst: RbxInstance) => number | undefined,
 ): PlaceInstanceInfo {
 	const properties: PlaceProperty[] = [];
-	for (const [stored, prop] of inst.props) {
-		if (INTERNAL.has(stored)) continue;
+	for (const [stored, prop] of shownProps(inst)) {
 		const engine = findProperty(inst.className, RENAMED[stored] ?? stored);
 		// Deprecated, as Studio's Properties leaves it out: Lighting.Technology,
 		// which LightingStyle replaced, and the like. Kept in the file as it is.

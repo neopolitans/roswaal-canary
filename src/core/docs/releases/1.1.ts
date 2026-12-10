@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.327",
+		date: "2026-12-10",
+		headline: "Live Sync makes nodes of what you type, not a Code Block of a half-typed word.",
+		fixed: [
+			"Live Sync applied a half-typed word, such as the l of local, as a Code Block, and the lines typed after it went into that block instead of becoming nodes. It now waits while a line is not Luau yet, and says which line.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.326",
 		date: "2026-12-10",
 		headline:

@@ -107,6 +107,8 @@ export type LiveResult =
 	| { kind: "applied"; summary: string }
 	| { kind: "same" }
 	| { kind: "large"; summary: string }
+	/** A line that does not parse though the rest does: applied only by Apply, as a Code Block. */
+	| { kind: "unread"; message: string }
 	| { kind: "error"; message: string };
 
 /**
@@ -604,7 +606,11 @@ export function SourceView({
 				</div>
 			) : drafting && draft?.live ? (
 				<div
-					className={cx("source-draft", "source-live", live?.kind === "error" && "waiting")}
+					className={cx(
+						"source-draft",
+						"source-live",
+						(live?.kind === "error" || live?.kind === "unread") && "waiting",
+					)}
 					role="status"
 				>
 					<span className="source-draft-text">
@@ -622,7 +628,7 @@ export function SourceView({
 											: `waiting: ${live.message}`}
 						</span>
 					</span>
-					{(live?.kind === "large" || live?.kind === "error") && (
+					{(live?.kind === "large" || live?.kind === "unread" || live?.kind === "error") && (
 						<>
 							<button
 								className="tb"

@@ -24,7 +24,7 @@ import { buildSearchIndex, buildSite } from "../core/docs/site.js";
 import { errorMessage } from "../core/errorMessage.js";
 import { viewOf } from "../core/functionGraph.js";
 import { diffLines, shownLines } from "../core/lineDiff.js";
-import { liveStep, liveSummary, liveSyncPause } from "../core/liveSync.js";
+import { liveStep, liveSummary, liveSyncPause, unreadLine } from "../core/liveSync.js";
 import { instanceSpecifier } from "../core/modules.js";
 import { refusalMessage, styleFor } from "../core/naming.js";
 import type { InstanceLocation } from "../core/nodemap.js";
@@ -2358,6 +2358,8 @@ export function App() {
 			};
 		}
 		const step = liveStep(answer.preview, configRef.current?.liveSyncLarge === true);
+		if (step === "wait-unread")
+			return { kind: "unread", message: `line ${unreadLine(answer.preview)} is not Luau yet` };
 		if (step === "same") return { kind: "same" };
 		if (step === "wait-large") return { kind: "large", summary: liveSummary(answer.preview) };
 		if (!store.document(graphPath)) {

@@ -48,13 +48,23 @@ export function changesNothing(
 	);
 }
 
+/**
+ * The first line of the draft that does not parse on its own, though the rest
+ * does: a word half typed. Applied, it would become a Code Block, and stay one
+ * as the line is finished, so Live Sync waits for it.
+ */
+export function unreadLine(preview: Pick<SyncbackPreview, "code">): number | undefined {
+	return preview.code.items.find((item) => item.why === "unparsed")?.line;
+}
+
 /** What Live Sync does with a draft's preview. */
-export type LiveStep = "apply" | "same" | "wait-large";
+export type LiveStep = "apply" | "same" | "wait-large" | "wait-unread";
 
 export function liveStep(
-	preview: Parameters<typeof changesNothing>[0] & Pick<SyncbackPreview, "level">,
+	preview: Parameters<typeof changesNothing>[0] & Pick<SyncbackPreview, "level" | "code">,
 	applyLarge: boolean,
 ): LiveStep {
+	if (unreadLine(preview) !== undefined) return "wait-unread";
 	if (changesNothing(preview)) return "same";
 	if (largeEdit(preview) && !applyLarge) return "wait-large";
 	return "apply";

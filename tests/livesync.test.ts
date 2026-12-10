@@ -16,6 +16,7 @@ import {
 	liveStep,
 	liveSummary,
 	liveSyncPause,
+	unreadLine,
 } from "../src/core/liveSync.js";
 import { defaultConfig } from "../src/core/schema.js";
 import { parseConfig } from "../src/server/config.js";
@@ -30,6 +31,7 @@ function preview(
 		added: [],
 		removed: [],
 		changed: [],
+		code: { count: 0, items: [] },
 		comments: { added: [], removed: [], changed: [] },
 		declarations: {
 			services: { added: [], removed: [] },
@@ -56,6 +58,18 @@ describe("a Live Sync pause", () => {
 			expect(liveStep(preview({ level, changed: [node] }), false)).toBe("wait-large");
 			expect(liveStep(preview({ level, changed: [node] }), true)).toBe("apply");
 		}
+	});
+
+	it("waits on a line that does not parse yet, though the rest does, large edit or not", () => {
+		const half = { count: 1, items: [{ line: 8, text: "l", why: "unparsed" as const }] };
+		expect(liveStep(preview({ added: [node], code: half }), false)).toBe("wait-unread");
+		expect(liveStep(preview({ level: "rebuild", added: [node], code: half }), true)).toBe(
+			"wait-unread",
+		);
+		expect(unreadLine(preview({ code: half }))).toBe(8);
+		// Code the graph has no nodes for is still applied, as a Code Block.
+		const kept = { count: 1, items: [{ line: 8, text: "goto x", why: "unnodeable" as const }] };
+		expect(liveStep(preview({ added: [node], code: kept }), false)).toBe("apply");
 	});
 
 	it("says what it did in a few words", () => {
@@ -144,5 +158,90 @@ describe("a graph edited behind the code editor", () => {
 		store.setLocked(true);
 		expect(store.editDocument("Main.nodescript", (s) => ({ ...s, name: "x" }))).toBe(false);
 		store.setLocked(false);
+	});
+});
+
+describe("Live Sync typing a script, pause by pause (the author's iPad, 10 Dec 2026)", () => {
+	it("makes nodes, not a Code Block of the first letter typed", async () => {
+		const { cp, mkdtemp, readFile, rm } = await import("node:fs/promises");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const { ApiSession } = await import("../src/server/routes.js");
+		const root = await mkdtemp(path.join(os.tmpdir(), "roswaal-livetype-"));
+		try {
+			await cp("examples/demo", root, { recursive: true });
+			const session = new ApiSession();
+			await session.openAt(root);
+			const { path: graphPath } = (await session.handle("POST", "/script/create", {
+				body: { dir: ".roswaal/scripts/ReplicatedStorage", name: "Typed", scriptClass: "Script" },
+			})) as { path: string };
+			await session.handle("POST", "/compile", {
+				body: { path: graphPath, write: true, force: true },
+			});
+			const head = await readFile(
+				path.join(root, "src/ReplicatedStorage/Typed.server.luau"),
+				"utf8",
+			);
+			let script = (
+				(await session.handle("GET", "/script", { query: { path: graphPath } })) as {
+					script: { nodes: { def: string }[] };
+				}
+			).script;
+			const first = 'local parts = workspace:QueryDescendants("Part") :: { BasePart }';
+			const typed = [
+				"l",
+				"lo",
+				"local",
+				"local p",
+				"local parts",
+				"local parts = workspace",
+				'local parts = workspace:QueryDescendants("Part")',
+				first,
+				`${first}
+
+for _, part : BasePart in parts do
+end`,
+				`${first}
+
+for _, part : BasePart in parts do
+	print(part:GetFullName())
+end`,
+			];
+			const steps: string[] = [];
+			for (const body of typed) {
+				const answer = (await session
+					.handle("POST", "/script/draft/preview", {
+						body: {
+							path: graphPath,
+							draft: `${head}${body}
+`,
+							script,
+						},
+					})
+					.catch(() => null)) as null | {
+					script: typeof script;
+					preview: Parameters<typeof liveStep>[0];
+				};
+				if (!answer) {
+					steps.push("error");
+					continue;
+				}
+				const step = liveStep(answer.preview, true);
+				steps.push(step);
+				if (step === "apply") script = answer.script;
+			}
+			expect(steps.slice(0, 2)).toEqual(["wait-unread", "wait-unread"]);
+			expect(script.nodes.map((n) => n.def)).not.toContain("code.custom");
+			expect(script.nodes.map((n) => n.def)).toEqual(
+				expect.arrayContaining([
+					"variable.init",
+					"flow.forEach",
+					"debug.print",
+					"instance.getFullName",
+				]),
+			);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 });

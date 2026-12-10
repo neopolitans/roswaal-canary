@@ -44,6 +44,7 @@ import { ClassIcon } from "./ClassIcon.jsx";
 import { requestCodeEdit } from "./codeEditRequests.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
+import type { BurstFieldProps } from "./editBurst.js";
 import {
 	compactLabel,
 	compactWidth,
@@ -130,6 +131,12 @@ export interface NodeViewProps {
 	onPinContextMenu: (e: ReactPointerEvent, nodeId: string, pin: PinDef, side: "in" | "out") => void;
 	/** `undefined` clears the pin back to unset, which only an optional pin uses. */
 	onLiteralChange: (nodeId: string, pinId: string, value: Literal | undefined) => void;
+	/**
+	 * A text pin typed into, letter by letter, as one edit that ends with
+	 * `literalField`'s blur or Enter. `onLiteralChange` where not given.
+	 */
+	onLiteralType?: (nodeId: string, pinId: string, value: Literal) => void;
+	literalField?: BurstFieldProps;
 	/** Opens the pop-out Luau editor for a raw literal. */
 	onEditCode: (nodeId: string, pin: PinDef, value: string) => void;
 	onContextMenu: (e: ReactPointerEvent, nodeId: string) => void;
@@ -1092,7 +1099,12 @@ function renderLiteralEditor(props: NodeViewProps, pin: PinDef) {
 				// still works: a datalist narrows, it does not gate.
 				list={pin.suggest}
 				onPointerDown={stop}
-				onChange={(e) => set({ t: "string", v: e.target.value })}
+				onChange={(e) => {
+					const value: Literal = { t: "string", v: e.target.value };
+					if (props.onLiteralType) props.onLiteralType(props.node.id, pin.id, value);
+					else set(value);
+				}}
+				{...props.literalField}
 			/>
 		);
 	}

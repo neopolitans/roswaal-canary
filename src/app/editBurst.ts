@@ -19,7 +19,7 @@
 import { useEffect, useMemo } from "react";
 
 import type { NodeScript } from "../core/schema.js";
-import { store } from "./store.js";
+import { type Store, store } from "./store.js";
 
 /** The parts of the store a burst uses, so a test can stand in for it. */
 export interface BurstStore {
@@ -67,6 +67,17 @@ export class EditBurst {
 	}
 }
 
+/** A store as a burst uses it: the editor's, or one a canvas is handed. */
+export function burstStoreOf(target: Store): BurstStore {
+	return {
+		begin: () => target.begin(),
+		end: () => target.end(),
+		edit: (fn) => target.edit(fn),
+		activePath: () => target.getSnapshot().path,
+	};
+}
+
+// Read when used, not when this module loads: `store` may still be loading then.
 const STORE: BurstStore = {
 	begin: () => store.begin(),
 	end: () => store.end(),
@@ -83,12 +94,13 @@ export interface BurstFieldProps {
 /**
  * A burst for one component's fields, closed when the component unmounts and
  * on any pointer press. `field` goes on every text input that calls `edit`.
+ * On the editor's store unless another is given (the canvas's own).
  */
-export function useEditBurst(): {
+export function useEditBurst(target?: Store): {
 	edit: (fn: (script: NodeScript) => NodeScript) => void;
 	field: BurstFieldProps;
 } {
-	const burst = useMemo(() => new EditBurst(STORE), []);
+	const burst = useMemo(() => new EditBurst(target ? burstStoreOf(target) : STORE), [target]);
 
 	useEffect(() => {
 		// Captured, so it runs before whatever the press lands on can switch

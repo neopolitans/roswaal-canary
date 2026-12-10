@@ -7,6 +7,7 @@
  */
 
 import type { SpecifierContext } from "../modules.js";
+import type { NameStyle } from "../naming.js";
 import type { Registry } from "../nodes/index.js";
 import type { NodeScript } from "../schema.js";
 import { Emitter } from "./emitter.js";
@@ -106,6 +107,12 @@ export interface EmitOptions {
 	castsByHierarchy?: boolean;
 	/** See `conditionalBindings` in the project config: on unless it is false there. Off where not given. */
 	conditionalBindings?: boolean;
+	/**
+	 * The project's Services style, for the local a service is bound to when
+	 * the graph names none. See `naming` in the project config. As typed where
+	 * not given.
+	 */
+	serviceStyle?: NameStyle;
 }
 
 /** What a node's logic compiles to, before the placeholders are put back. */

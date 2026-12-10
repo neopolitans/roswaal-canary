@@ -26,6 +26,7 @@ import { viewOf } from "../core/functionGraph.js";
 import { diffLines, shownLines } from "../core/lineDiff.js";
 import { liveStep, liveSummary, liveSyncPause } from "../core/liveSync.js";
 import { instanceSpecifier } from "../core/modules.js";
+import { refusalMessage, styleFor } from "../core/naming.js";
 import type { InstanceLocation } from "../core/nodemap.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
@@ -1185,6 +1186,15 @@ export function App() {
 		store.setRegistry(registry);
 	}, [registry]);
 
+	// The project's naming conventions, which every edit applies to the names
+	// it enters, and a refused one says why here. See `enteredNames.ts`.
+	const naming = project?.config.naming;
+	useEffect(() => {
+		store.setNaming(naming, (refused) =>
+			showToast({ title: "Name not changed", detail: refusalMessage(refused), tone: "warn" }),
+		);
+	}, [naming]);
+
 	/**
 	 * The in-browser compile of the open graph.
 	 *
@@ -1199,6 +1209,7 @@ export function App() {
 	const withComments = project?.config.comments ?? true;
 	const castsByHierarchy = project?.config.castsByHierarchy === true;
 	const conditionalBindings = project ? writesConditionalBindings(project.config) : true;
+	const serviceStyle = styleFor(project?.config.naming, "services");
 	// Deferred, because every pointer move of a drag is an edit: the canvas
 	// renders each frame at once, and the compile catches up when React has a
 	// moment, skipping the scripts it no longer needs.
@@ -1211,9 +1222,18 @@ export function App() {
 						comments: withComments,
 						castsByHierarchy,
 						conditionalBindings,
+						serviceStyle,
 					})
 				: null,
-		[compileSource, registry, indent, withComments, castsByHierarchy, conditionalBindings],
+		[
+			compileSource,
+			registry,
+			indent,
+			withComments,
+			castsByHierarchy,
+			conditionalBindings,
+			serviceStyle,
+		],
 	);
 	const diagnostics: Diagnostic[] = compiled?.diagnostics ?? [];
 
@@ -2155,7 +2175,7 @@ export function App() {
 				const { script } = await api.syncback(outcome.scriptPath);
 				if (openPath.current !== outcome.scriptPath) await openGraphPath(outcome.scriptPath);
 				if (openPath.current !== outcome.scriptPath) return;
-				store.edit(() => script);
+				store.edit(() => script, { keepNames: true });
 				await runCompile(outcome.scriptPath, true, true);
 			} catch (err) {
 				notify("Not brought into the graph", errorMessage(err));
@@ -2304,7 +2324,9 @@ export function App() {
 			try {
 				if (openPath.current !== graphPath) await openGraphPath(graphPath);
 				if (openPath.current !== graphPath) return false;
-				store.edit(() => script);
+				// The names as the Luau typed them: syncback's preview converts
+				// them, in naming conventions' part B.
+				store.edit(() => script, { keepNames: true });
 				await runCompile(graphPath, true, true);
 				drafting.current.delete(graphPath);
 				draftFiles.current.delete(graphPath);

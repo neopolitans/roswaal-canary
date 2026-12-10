@@ -6,6 +6,8 @@
  * platform-specific.
  */
 
+import type { NamingConfig } from "./naming.js";
+
 export const SCHEMA_VERSION = 1;
 
 // ---------------------------------------------------------------------------
@@ -797,6 +799,13 @@ export interface RoswaalConfig {
 	 * Off, a large edit waits for Apply to graph and its preview.
 	 */
 	liveSyncLarge?: boolean;
+	/**
+	 * Naming conventions: the case each kind of name is written in, applied
+	 * as a name is entered (GitHub issue #1, the author's decisions of 9 Dec
+	 * 2026). Absent, or every style As typed, nothing is converted and the
+	 * Luau is what it always was. See core/naming.ts.
+	 */
+	naming?: NamingConfig;
 	/**
 	 * Where each Wally realm's folder is kept synced in the served node map:
 	 * a DataModel path, service first, such as `ReplicatedStorage.Packages`.

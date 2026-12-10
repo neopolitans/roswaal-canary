@@ -60,11 +60,13 @@ import {
 	positionIn,
 } from "../core/functionGraph.js";
 import { syncNamedResultRefs } from "../core/namedResults.js";
+import type { NameRefusal, NamingConfig } from "../core/naming.js";
 import type { Registry } from "../core/nodes/index.js";
 import { retypeReroutes } from "../core/reroutes.js";
 import type { NodeScript } from "../core/schema.js";
 import { adoptWiredSignatures, syncScriptCalls } from "../core/scriptCalls.js";
 import { type MapDocument, type SideDocument, sideName, sidePath } from "./centreDocument.js";
+import { convertEnteredNames } from "./enteredNames.js";
 import type { View } from "./geometry.js";
 import { functionNameOf } from "./nodeConfig.js";
 import { setGraphPaths, syncModuleCallsFor } from "./projectTypes.js";
@@ -101,6 +103,16 @@ export interface EditorState {
 	locked: boolean;
 	/** The node map, Luau file or `.luaurc` in front, when a graph is not. */
 	side: SideDocument | null;
+}
+
+/** How one edit is applied. */
+export interface EditOptions {
+	/**
+	 * Leave the names it brings as they are, rather than converting them to the
+	 * project's naming conventions: a graph's Luau applied back to it, whose
+	 * names are converted in syncback's own preview (part B), not behind it.
+	 */
+	keepNames?: boolean;
 }
 
 /** One open file, and everything that belongs to the file rather than a tab. */
@@ -223,6 +235,10 @@ export class Store {
 	 * its own, with its own registry, so the editor's is never swapped under it.
 	 */
 	private registry: Registry | null = null;
+
+	/** The project's naming conventions, applied to names as they are entered. See `setNaming`. */
+	private naming: NamingConfig | undefined = undefined;
+	private nameRefused: ((refused: NameRefusal) => void) | null = null;
 
 	private snapshot: EditorState = NOTHING_OPEN;
 	private tabs: OpenDocument[] = [];
@@ -808,8 +824,40 @@ export class Store {
 			}
 			return;
 		}
-		this.setDoc({ ...doc, pending: null, past: trim([...doc.past, before]), future: [] });
+		// The names typed during it are entered now: a typing burst ends here.
+		const named = this.enteredNames(before, doc.script);
+		if (named === null) {
+			this.setDoc({ ...doc, script: before, pending: null });
+			this.pruneSelections(doc.path, before);
+			this.reconcile(doc.path);
+			this.changed();
+			return;
+		}
+		const script = named === doc.script ? named : this.settle(named);
+		this.setDoc({ ...doc, script, pending: null, past: trim([...doc.past, before]), future: [] });
+		if (script !== doc.script) this.reconcile(doc.path);
 		this.changed();
+	}
+
+	/**
+	 * The project's naming conventions, which every finished edit applies to
+	 * the names it entered (`enteredNames.ts`), and who is told when one is
+	 * refused. Undefined, or every style As typed, converts nothing.
+	 */
+	setNaming(naming: NamingConfig | undefined, onRefused?: (refused: NameRefusal) => void): void {
+		this.naming = naming;
+		this.nameRefused = onRefused ?? null;
+	}
+
+	/**
+	 * `after` with the names the edit from `before` entered converted, or null
+	 * where one was refused, having said so.
+	 */
+	private enteredNames(before: NodeScript, after: NodeScript): NodeScript | null {
+		const { script, refused } = convertEnteredNames(before, after, this.naming);
+		if (!refused) return script;
+		this.nameRefused?.(refused);
+		return null;
 	}
 
 	/** The definitions to resolve pins against. Set once per page. */
@@ -841,10 +889,10 @@ export class Store {
 	 * — the menu, a paste, a dropped wire, a knot, a promoted pin — and having it
 	 * here means none of them has to know graphs exist.
 	 */
-	apply(fn: (script: NodeScript) => NodeScript): void {
+	apply(fn: (script: NodeScript) => NodeScript, options: EditOptions = {}): void {
 		const doc = this.active();
 		if (!doc || this.locked) return;
-		this.applyTo(doc, fn, this.activeTab()!.graph);
+		this.applyTo(doc, fn, this.activeTab()!.graph, options.keepNames !== true);
 	}
 
 	/**
@@ -855,7 +903,9 @@ export class Store {
 	editDocument(path: string, fn: (script: NodeScript) => NodeScript): boolean {
 		const doc = this.docs.get(path);
 		if (!doc || this.locked || doc.pending) return false;
-		this.applyTo(doc, fn, null);
+		// Names typed in the Luau are kept as typed until syncback converts
+		// them in its preview (naming conventions, part B).
+		this.applyTo(doc, fn, null, false);
 		return true;
 	}
 
@@ -875,10 +925,38 @@ export class Store {
 		this.changed();
 	}
 
-	private applyTo(doc: Doc, fn: (script: NodeScript) => NodeScript, graph: string | null): void {
+	private applyTo(
+		doc: Doc,
+		fn: (script: NodeScript) => NodeScript,
+		graph: string | null,
+		convertNames: boolean,
+	): void {
 		let next = fn(doc.script);
 		if (next === doc.script) return;
 		if (graph !== null) next = adopt(doc.script, next, graph);
+		// A name is entered when the edit that typed it is finished: this one,
+		// or, inside a transaction, the transaction (`end`).
+		if (convertNames && !doc.pending) {
+			const named = this.enteredNames(doc.script, next);
+			if (named === null) return;
+			next = named;
+		}
+		next = this.settle(next);
+
+		this.setDoc({
+			...doc,
+			script: next,
+			dirty: true,
+			past: doc.pending ? doc.past : trim([...doc.past, doc.script]),
+			future: doc.pending ? doc.future : [],
+		});
+		this.reconcile(doc.path);
+		this.changed();
+	}
+
+	/** What every edit brings up to date after it, whatever it changed. */
+	private settle(script: NodeScript): NodeScript {
+		let next = script;
 		/**
 		 * A knot has the type of what it is carrying, so it has to be asked again
 		 * whenever anything could have changed the answer.
@@ -919,21 +997,12 @@ export class Store {
 		// And a Get Local reading a step's named result: its name and type are
 		// the step's Result name and result pin. See `namedResults.ts`.
 		if (this.registry) next = syncNamedResultRefs(next, this.registry);
-
-		this.setDoc({
-			...doc,
-			script: next,
-			dirty: true,
-			past: doc.pending ? doc.past : trim([...doc.past, doc.script]),
-			future: doc.pending ? doc.future : [],
-		});
-		this.reconcile(doc.path);
-		this.changed();
+		return next;
 	}
 
 	/** One edit, one step of undo: `apply` outside a transaction. */
-	edit(fn: (script: NodeScript) => NodeScript): void {
-		this.apply(fn);
+	edit(fn: (script: NodeScript) => NodeScript, options: EditOptions = {}): void {
+		this.apply(fn, options);
 	}
 
 	undo(): void {

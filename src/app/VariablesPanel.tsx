@@ -64,6 +64,7 @@ import { frameNode } from "./CanvasStrip.jsx";
 import { PanelHead } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
+import { useEditBurst } from "./editBurst.js";
 import {
 	addModule,
 	addService,
@@ -1398,6 +1399,7 @@ function ModuleRow({
 	onFind?: () => void;
 }) {
 	const uses = moduleUsageCount(script, module.id);
+	const typing = useEditBurst();
 	// Under its service the path is said from there: Shared.Greeter, not ReplicatedStorage.Shared.Greeter.
 	const shown = nested
 		? module.specifier.replace(/^[A-Za-z_][A-Za-z0-9_]*\./, "")
@@ -1434,8 +1436,9 @@ function ModuleRow({
 							value={module.name}
 							title="The local this binds to. Yours to choose: two modules called the same thing need telling apart."
 							onChange={(e) =>
-								store.edit((s) => updateModule(s, module.id, { name: e.target.value }))
+								typing.edit((s) => updateModule(s, module.id, { name: e.target.value }))
 							}
+							{...typing.field}
 						/>
 					</label>
 					<label className="field">
@@ -1870,6 +1873,7 @@ function VariableRow({
 	onFind,
 }: VariableRowProps) {
 	const uses = variableUsageCount(script, variable.id);
+	const typing = useEditBurst();
 
 	function onDragStart(e: DragEvent) {
 		// The canvas reads this to decide what to spawn where it is dropped.
@@ -1899,9 +1903,12 @@ function VariableRow({
 						<input
 							className="tb"
 							value={variable.name}
+							// A burst, so the name is entered, and converted to the
+							// project's naming convention, when the typing ends.
 							onChange={(e) =>
-								store.edit((s) => updateVariable(s, variable.id, { name: e.target.value }))
+								typing.edit((s) => updateVariable(s, variable.id, { name: e.target.value }))
 							}
+							{...typing.field}
 						/>
 					</label>
 					<label className="field">

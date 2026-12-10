@@ -49,6 +49,10 @@ export function variablesAndLocalsPage(): DocPage {
 						"function, a loop or a handler, where it is a fresh local each time.",
 					"Renaming a variable in the panel renames every Get and Set of it at once. They " +
 						"carry its id, not its name.",
+					"A name takes the project's **Naming conventions** (Settings → Compiling) as you " +
+						"enter it: typed, added, renamed or made a constant. Names already in a graph, and " +
+						"an imported graph's, stay as they are. A name that would become one already " +
+						"taken, or a Luau keyword, is refused.",
 					"The panel lists what the script declares in the order the file declares it: " +
 						"**Services and modules**, the module's own table under **Module**, **Types**, " +
 						"**Variables**, **Locals** and **Functions**, each heading with its count. A local " +

@@ -22,6 +22,7 @@ import { scriptCallLabel, scriptCallOf } from "../scriptCalls.js";
 import { constructCall, enumItem, luneCall, serviceCall } from "./emitCalls.js";
 import {
 	claimModuleName,
+	derivedServiceName,
 	PROVIDED_GLOBALS,
 	resolveRoot,
 	specifierName,
@@ -245,7 +246,7 @@ function getService(e: Emitter, src: ResolvedNode): string {
 	if (e.options.inline) return `game:GetService(${quoteString(name)})`;
 	const existing = e.services.get(name);
 	if (existing) return existing;
-	const ident = e.names.uniqueForFile(name, "service");
+	const ident = e.names.uniqueForFile(derivedServiceName(e, name), "service");
 	e.services.set(name, ident);
 	return ident;
 }

@@ -10,6 +10,7 @@ import { commentLines, oneLine } from "../comments.js";
 import { bodyPinOf } from "../functionBody.js";
 import { checkLuau } from "../luau/check.js";
 import { checkSpecifier, parseInstancePath, renderInstancePath } from "../modules.js";
+import { serviceLocal } from "../naming.js";
 import {
 	functionAttributes,
 	type Signature,
@@ -259,9 +260,22 @@ export function declareServices(e: Emitter): void {
 					"will say at run time whether it exists.",
 			);
 		}
-		const local = e.script.serviceNames?.[name]?.trim() || name;
+		const local = e.script.serviceNames?.[name]?.trim() || derivedServiceName(e, name);
 		e.services.set(name, e.names.uniqueForFile(local, "service"));
 	}
+}
+
+/**
+ * The local the file binds a service to when the graph names none: the
+ * service's own name, or that name in the project's Services style
+ * (`naming`). Where the styled name is already the file's -- `workspace` is a
+ * global -- the service's own name is used rather than a number on the end.
+ * An imported graph keeps the name its Luau had.
+ */
+export function derivedServiceName(e: Emitter, service: string): string {
+	if (e.asWritten) return service;
+	const styled = serviceLocal(service, e.options.serviceStyle);
+	return styled !== service && e.names.isTakenForFile(styled) ? service : styled;
 }
 
 /**
@@ -399,7 +413,7 @@ export function resolveRoot(e: Emitter, root: string): string {
 	if (e.options.inline) return `game:GetService(${quoteString(root)})`;
 	const existing = e.services.get(root);
 	if (existing) return existing;
-	const ident = e.names.uniqueForFile(root, "service");
+	const ident = e.names.uniqueForFile(derivedServiceName(e, root), "service");
 	e.services.set(root, ident);
 	return ident;
 }

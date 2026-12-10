@@ -30,6 +30,13 @@ import {
 } from "react";
 import { CARRIED_LICENCES } from "../core/licenceData.js";
 import { LIVE_SYNC_PAUSES, liveSyncPause } from "../core/liveSync.js";
+import {
+	NAME_STYLE_LABELS,
+	NAME_STYLES,
+	type NameCategory,
+	type NamingConfig,
+	SAME_AS_VARIABLES,
+} from "../core/naming.js";
 import { PACKAGE_SYNC_PLACES } from "../core/packageSync.js";
 import {
 	INDENT_WIDTHS,
@@ -505,6 +512,8 @@ function CompilingSettings({
 				</Row>
 			</Group>
 
+			<NamingSettings config={config} onConfig={onConfig} />
+
 			<Group title="Indentation">
 				<Row
 					label="Indent with"
@@ -589,6 +598,88 @@ function CompilingSettings({
 
 			<ExportingSettings config={config} onConfig={onConfig} />
 		</Page>
+	);
+}
+
+/** Each category with a style of its own, as Settings names it. */
+const NAMING_ROWS: readonly {
+	key: NameCategory;
+	label: string;
+	help: string;
+}[] = [
+	{ key: "constants", label: "Constants", help: "Constants declared for the whole file." },
+	{
+		key: "services",
+		label: "Services",
+		help: 'The local a service is fetched into: local Players = game:GetService("Players").',
+	},
+	{ key: "modules", label: "Module requires", help: "The local a required module is bound to." },
+	{ key: "variables", label: "Variables", help: "Script variables, and locals in a flow." },
+	{ key: "parameters", label: "Parameters", help: "A function's parameters." },
+	{ key: "loopVariables", label: "Loop variables", help: "A loop's counter, key and value." },
+];
+
+/**
+ * Naming conventions (GitHub issue #1): the case each kind of name takes as
+ * it is entered. Every style As typed, nothing changes.
+ */
+function NamingSettings({
+	config,
+	onConfig,
+}: {
+	config: RoswaalConfig;
+	onConfig: (patch: Partial<RoswaalConfig>) => void;
+}) {
+	const naming = config.naming ?? {};
+	const set = (patch: Partial<NamingConfig>) => {
+		const next: Record<string, unknown> = { ...naming, ...patch };
+		for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
+		onConfig({ naming: next as NamingConfig });
+	};
+	return (
+		<Group title="Naming conventions">
+			<p className="settings-note">
+				Names take these as you enter them. Names already in a graph, and imported graphs, stay as
+				they are.
+			</p>
+			{NAMING_ROWS.map((row) => {
+				const follows = row.key === "parameters" || row.key === "loopVariables";
+				const own = naming[row.key];
+				const value = own ?? (follows ? SAME_AS_VARIABLES : "asTyped");
+				return (
+					<Row key={row.key} label={row.label} help={row.help}>
+						<select
+							className="tb"
+							aria-label={row.label}
+							value={value}
+							onChange={(e) => {
+								const chosen = e.target.value;
+								// The default is left out of the file: As typed, or Same as Variables.
+								const isDefault = chosen === (follows ? SAME_AS_VARIABLES : "asTyped");
+								set({ [row.key]: isDefault ? undefined : chosen });
+							}}
+						>
+							{follows && <option value={SAME_AS_VARIABLES}>Same as Variables</option>}
+							{NAME_STYLES.map((style) => (
+								<option key={style} value={style}>
+									{NAME_STYLE_LABELS[style]}
+								</option>
+							))}
+						</select>
+					</Row>
+				);
+			})}
+			<Row
+				label="Const locals in a flow"
+				help="A const Declare Local, or a const bound value: named as a constant or as a variable."
+			>
+				<Toggle
+					on={naming.flowConstants === true}
+					onChange={(on) => set({ flowConstants: on ? true : undefined })}
+					label={naming.flowConstants ? "As constants" : "As variables"}
+				/>
+			</Row>
+		</Group>
 	);
 }
 

@@ -7,6 +7,7 @@ import { headersByNode } from "../comments.js";
 import { isStackOverflow } from "../errorMessage.js";
 import { checkLuau } from "../luau/check.js";
 import type { SpecifierContext } from "../modules.js";
+import type { NameStyle } from "../naming.js";
 import type { Registry } from "../nodes/index.js";
 import type { Comment, DocTags, NodeScript, ScriptClass, Target } from "../schema.js";
 import { adoptWiredSignatures, syncScriptCalls } from "../scriptCalls.js";
@@ -46,6 +47,8 @@ export interface CompileOptions {
 	castsByHierarchy?: boolean;
 	/** Write `if local` and `while local`, a Studio beta. See the project config. */
 	conditionalBindings?: boolean;
+	/** The Services naming style, for a service's local the graph does not name. See `naming`. */
+	serviceStyle?: NameStyle;
 	/**
 	 * The project's `.luaurc` alias map, for checking a module's specifier.
 	 *
@@ -107,6 +110,7 @@ function compileScript(
 		comments: options.comments,
 		castsByHierarchy: options.castsByHierarchy,
 		conditionalBindings: options.conditionalBindings,
+		serviceStyle: options.serviceStyle,
 		specifiers: options.specifiers,
 	});
 

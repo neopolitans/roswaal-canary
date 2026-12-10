@@ -11,6 +11,7 @@
 
 import { type CompileResult, compile, hashString } from "../core/compiler/index.js";
 import type { LuaurcSource } from "../core/luaurc.js";
+import { styleFor } from "../core/naming.js";
 import {
 	compileNodeMap,
 	isFilesystemMap,
@@ -228,6 +229,7 @@ export function compileGraph(
 		comments: project.config.comments,
 		castsByHierarchy: project.config.castsByHierarchy === true,
 		conditionalBindings: writesConditionalBindings(project.config),
+		serviceStyle: styleFor(project.config.naming, "services"),
 		specifiers: specifierContext(luaurc, relPath),
 	});
 }

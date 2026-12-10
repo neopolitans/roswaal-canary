@@ -20,6 +20,7 @@ import {
 	withFunctionGraphs,
 } from "../core/functionGraph.js";
 import { namedResultRef } from "../core/namedResults.js";
+import { looseKey } from "../core/naming.js";
 import {
 	continuesEnclosingBlock,
 	FUNCTION_NODES,
@@ -1532,9 +1533,12 @@ export function addVariable(
 	initial?: Literal,
 ): { script: NodeScript; id: string } {
 	const id = newId();
-	const taken = new Set(script.variables.map((v) => v.name));
+	// Taken by its words, whatever their case: `newVariable` beside
+	// `new_variable` would be refused by a naming convention that made it the
+	// same name, so the new one is `newVariable2`.
+	const taken = new Set(script.variables.map((v) => looseKey(v.name)));
 	let unique = name;
-	for (let i = 2; taken.has(unique); i++) unique = `${name}${i}`;
+	for (let i = 2; taken.has(looseKey(unique)); i++) unique = `${name}${i}`;
 
 	return {
 		script: {
@@ -1611,9 +1615,10 @@ export function addModule(
 	specifier = "",
 ): { script: NodeScript; id: string } {
 	const id = newId();
-	const taken = new Set((script.modules ?? []).map((m) => m.name));
+	// By its words, as a variable's is: see `addVariable`.
+	const taken = new Set((script.modules ?? []).map((m) => looseKey(m.name)));
 	let unique = name;
-	for (let i = 2; taken.has(unique); i++) unique = `${name}${i}`;
+	for (let i = 2; taken.has(looseKey(unique)); i++) unique = `${name}${i}`;
 
 	return {
 		script: { ...script, modules: [...(script.modules ?? []), { id, name: unique, specifier }] },

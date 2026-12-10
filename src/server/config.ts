@@ -10,6 +10,7 @@
 
 import { LIVE_SYNC_PAUSES } from "../core/liveSync.js";
 import { parseLuauData } from "../core/luauData.js";
+import { namingProblem } from "../core/naming.js";
 import { createRegistry, parseNodePack, type Registry } from "../core/nodes/index.js";
 import { defaultConfig, type NodeDef, type RoswaalConfig, SCHEMA_VERSION } from "../core/schema.js";
 import { errorMessage, UserError } from "./errors.js";
@@ -128,6 +129,7 @@ export function parseConfig(value: unknown): RoswaalConfig {
 		"liveSync",
 		"liveSyncPauseMs",
 		"liveSyncLarge",
+		"naming",
 		"export",
 		"packageSync",
 	]) {
@@ -169,6 +171,10 @@ export function parseConfig(value: unknown): RoswaalConfig {
 		!(LIVE_SYNC_PAUSES as readonly unknown[]).includes(config.liveSyncPauseMs)
 	) {
 		throw wrong("liveSyncPauseMs", `one of ${LIVE_SYNC_PAUSES.join(", ")}`);
+	}
+	if (config.naming !== undefined) {
+		const problem = namingProblem(config.naming);
+		if (problem) throw wrong("naming", problem);
 	}
 	const nodePaths = config.nodePaths;
 	if (!Array.isArray(nodePaths) || nodePaths.some((dir) => typeof dir !== "string" || dir === "")) {

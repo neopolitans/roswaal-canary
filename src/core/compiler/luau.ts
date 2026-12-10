@@ -140,6 +140,11 @@ export class NameScope {
 		return this.frames.some((frame) => frame.has(name)) || this.kept.has(name);
 	}
 
+	/** Whether the file itself has claimed `name`, whatever block is open. */
+	isTakenForFile(name: string): boolean {
+		return this.frames[0].has(name) || this.kept.has(name);
+	}
+
 	/**
 	 * Names a graph gives as written (`asWritten`), anywhere in the file.
 	 * A name Roswaal makes up never takes one, so a generated local cannot be

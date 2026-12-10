@@ -39,6 +39,7 @@ import type {
 } from "../core/schema.js";
 import { serviceFromSource } from "../core/serviceCalls.js";
 import { cx } from "./cx.js";
+import { useEditBurst } from "./editBurst.js";
 import {
 	addNode,
 	bindNodeToFunction,
@@ -318,6 +319,10 @@ export function Canvas({
 }: CanvasProps) {
 	// The editor's, or the one Node Design gives a node's logic.
 	const store = useStore();
+	// Text typed into a node's pin, as one edit when the typing ends: a
+	// Declare Local's Name is entered, and takes the project's naming
+	// convention, then rather than at each letter.
+	const typing = useEditBurst(store);
 	const { selection, path } = useEditor();
 	// The graph on screen, as a script of its own.
 	//
@@ -1168,6 +1173,17 @@ export function Canvas({
 		[registry, store],
 	);
 
+	/** The same edit for a text field typed into, letter by letter: one burst. */
+	const onLiteralType = useCallback(
+		(nodeId: string, pinId: string, value: Literal) => {
+			typing.edit((s) => {
+				const next = setLiteral(s, nodeId, pinId, value);
+				return pinId === "root" || pinId === "path" ? withFoundClass(next, nodeId, registry) : next;
+			});
+		},
+		[registry, typing],
+	);
+
 	// -- comments ----------------------------------------------------------
 
 	function onCommentPointerDown(e: ReactPointerEvent, comment: Comment) {
@@ -1817,6 +1833,8 @@ export function Canvas({
 							onRequestPinMenu({ x: e.clientX, y: e.clientY }, id, pin, side)
 						}
 						onLiteralChange={onLiteralChange}
+						onLiteralType={onLiteralType}
+						literalField={typing.field}
 						onEditCode={onEditCode}
 						onGrow={onGrow}
 						growth={growth.get(node.id) ?? null}

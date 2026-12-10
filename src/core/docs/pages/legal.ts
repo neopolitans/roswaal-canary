@@ -25,7 +25,7 @@ const EFFECTIVE = "7 November 2026";
  */
 export const LEGAL_EDITED = {
 	terms: "9 December 2026",
-	privacy: "9 December 2026",
+	privacy: "10 December 2026",
 } as const;
 
 function datesOf(edited: string) {
@@ -249,11 +249,10 @@ export function privacyPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Roswaal keeps nothing about you anywhere but your own device, so what it holds is yours " +
-					"to see and delete: signing out of Roblox, or clearing the site's data or the `.roswaal` " +
-					"folder in your home folder, removes it. For what the services above hold, ask them. " +
-					"Under UK data protection law you may also ask Roswaal's author what is held about you, " +
-					"and have it corrected or deleted, and you may complain to the " +
+					"Roswaal's author holds nothing about you to give you, correct or delete: what Roswaal " +
+					"keeps is on your own device, where signing out of Roblox, or clearing the site's data " +
+					"or the `.roswaal` folder in your home folder, removes it. For what the services above " +
+					"hold, ask them. You may complain to the " +
 					"[Information Commissioner's Office](https://ico.org.uk/make-a-complaint/).",
 			},
 

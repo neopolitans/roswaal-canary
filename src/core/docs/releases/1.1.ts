@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.325",
+		date: "2026-12-10",
+		headline: "The Privacy Policy says plainly that Roswaal's author holds nothing about you.",
+		changed: [
+			"The Privacy Policy's rights section says Roswaal's author holds nothing about you to give you, correct or delete, where what Roswaal keeps is and how to remove it, to ask the services for what they hold, and that you may complain to the Information Commissioner's Office.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.324",
 		date: "2026-12-10",
 		headline:

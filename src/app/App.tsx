@@ -164,7 +164,7 @@ import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { previewSelection } from "./SelectionPreview.jsx";
-import { forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
+import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
@@ -388,6 +388,11 @@ export function App() {
 	// Where a Luau tab's tools and main action go in the top bar: see SourceSlots.
 	const [sourceTools, setSourceTools] = useState<HTMLElement | null>(null);
 	const [sourceAction, setSourceAction] = useState<HTMLElement | null>(null);
+	const [sourceStrip, setSourceStrip] = useState<HTMLElement | null>(null);
+	// What the open Luau file's editor marks, for Script analysis' This File, and
+	// how a problem picked there puts the cursor on its line.
+	const [fileProblems, setFileProblems] = useState<FileProblem[]>([]);
+	const sourceJump = useRef<((line: number) => void) | null>(null);
 
 	const [mapOutcomes, setMapOutcomes] = useState<MapOutcome[]>([]);
 	// Generated files whose graph has moved or gone. Rojo cannot tell they are
@@ -2742,6 +2747,107 @@ export function App() {
 			world: { x: (400 - view.x) / view.zoom, y: (240 - view.y) / view.zoom },
 		});
 	};
+
+	// Script analysis: in the bottom dock for a graph or a node map, and under
+	// the code at a Luau tab's foot, where it lists what the editor marks (canary.334).
+	const analysisPanel = (
+		<StatusPanel
+			file={
+				source
+					? {
+							name: source.path.split("/").pop() ?? source.path,
+							problems: fileProblems.map(
+								(f): MapProblem => ({
+									severity: f.severity,
+									message: `Line ${f.line}: ${f.message}`,
+									node: String(f.line),
+								}),
+							),
+							onPick: (line) => sourceJump.current?.(Number(line)),
+						}
+					: null
+			}
+			open={statusOpen}
+			onToggle={() => setStatusOpen((v) => !v)}
+			scope={prefs.analysisScope}
+			onScope={(analysisScope) => {
+				updatePrefs({ analysisScope });
+				setStatusOpen(true);
+			}}
+			size={prefs.analysisSize}
+			onSize={(analysisSize, persist) => updatePrefs({ analysisSize }, persist)}
+			busy={busy}
+			graph={editor.path ? graphLabel(editor.path) : null}
+			map={
+				mapEd
+					? {
+							name: graphLabel(mapEd.path).replace(/\.nodemap$/, ""),
+							problems: [
+								...mapEd.exceptions.map(
+									(x): MapProblem => ({
+										severity: "warning",
+										message: `${x.trail.join(" › ")} syncs ${x.path}, where the reading rule gives it ${x.expected}.`,
+										node: x.node,
+										fix: {
+											label: "use the rule's folder",
+											run: () => mapEd.updateNode(x.node, { path: x.expected }),
+										},
+									}),
+								),
+								...mapEd.compiled.diagnostics.map(
+									(d): MapProblem => ({
+										severity: d.severity,
+										message: d.message,
+										...(d.node ? { node: d.node } : {}),
+									}),
+								),
+							],
+							onPick: (node) => mapEd.setPick({ kind: "node", id: node }),
+						}
+					: null
+			}
+			graphPath={editor.path ?? null}
+			diagnostics={diagnostics}
+			outcome={
+				editor.path
+					? (outcomes.find((o) => o.scriptPath === editor.path) ??
+						checked?.outcomes.find((o) => o.scriptPath === editor.path))
+					: undefined
+			}
+			project={analyseProject({
+				outcomes: checked?.outcomes ?? [],
+				mapOutcomes,
+				orphans,
+				unsynced,
+				cycles,
+				packErrors: project.packErrors,
+				edited: editedSince,
+			})}
+			checkedAt={checked?.at ?? null}
+			checking={checking}
+			onCheck={() => void runCheck()}
+			onGoTo={(path, nodeId) => void goToProblem(path, nodeId)}
+			onRemoveOrphans={async () => {
+				const ok = await ask({
+					kind: "confirm",
+					title: "Remove stale files",
+					message:
+						`Delete ${orphans.length} generated file${orphans.length === 1 ? "" : "s"} ` +
+						"with no graph behind them? They are output, so nothing is lost that a " +
+						"compile cannot rebuild.",
+					confirmLabel: "Remove",
+					danger: true,
+				});
+				if (ok !== true) return;
+				await api.removeOrphans(orphans);
+				setOrphans([]);
+				await refreshTree();
+			}}
+			onForce={(outcome) => void overwriteWith(outcome)}
+			onSyncback={(outcome) => void syncBack(outcome)}
+		/>
+	);
+
 	return (
 		<div className={cx("app", arriving && "arriving")}>
 			{/* Above everything, including the toolbar: a build that may be
@@ -2959,7 +3065,9 @@ export function App() {
 					/>
 				}
 				strip={
-					placeDoc ? (
+					source ? (
+						<span ref={setSourceStrip} className="source-slot" />
+					) : placeDoc ? (
 						viewer && viewport ? (
 							<viewer.ViewportBar controller={viewport} />
 						) : null
@@ -3330,88 +3438,8 @@ export function App() {
 					mapSettings: mapEd && !placeDoc ? <MapSettingsPanel ed={mapEd} /> : undefined,
 					mapFile: mapEd && !placeDoc ? <MapFilePanel ed={mapEd} /> : undefined,
 					// Script analysis is a graph's: the place in front has the bottom to itself.
-					analysis: placeDoc ? undefined : (
-						<StatusPanel
-							open={statusOpen}
-							onToggle={() => setStatusOpen((v) => !v)}
-							scope={prefs.analysisScope}
-							onScope={(analysisScope) => {
-								updatePrefs({ analysisScope });
-								setStatusOpen(true);
-							}}
-							size={prefs.analysisSize}
-							onSize={(analysisSize, persist) => updatePrefs({ analysisSize }, persist)}
-							busy={busy}
-							graph={editor.path ? graphLabel(editor.path) : null}
-							map={
-								mapEd
-									? {
-											name: graphLabel(mapEd.path).replace(/\.nodemap$/, ""),
-											problems: [
-												...mapEd.exceptions.map(
-													(x): MapProblem => ({
-														severity: "warning",
-														message: `${x.trail.join(" › ")} syncs ${x.path}, where the reading rule gives it ${x.expected}.`,
-														node: x.node,
-														fix: {
-															label: "use the rule's folder",
-															run: () => mapEd.updateNode(x.node, { path: x.expected }),
-														},
-													}),
-												),
-												...mapEd.compiled.diagnostics.map(
-													(d): MapProblem => ({
-														severity: d.severity,
-														message: d.message,
-														...(d.node ? { node: d.node } : {}),
-													}),
-												),
-											],
-											onPick: (node) => mapEd.setPick({ kind: "node", id: node }),
-										}
-									: null
-							}
-							graphPath={editor.path ?? null}
-							diagnostics={diagnostics}
-							outcome={
-								editor.path
-									? (outcomes.find((o) => o.scriptPath === editor.path) ??
-										checked?.outcomes.find((o) => o.scriptPath === editor.path))
-									: undefined
-							}
-							project={analyseProject({
-								outcomes: checked?.outcomes ?? [],
-								mapOutcomes,
-								orphans,
-								unsynced,
-								cycles,
-								packErrors: project.packErrors,
-								edited: editedSince,
-							})}
-							checkedAt={checked?.at ?? null}
-							checking={checking}
-							onCheck={() => void runCheck()}
-							onGoTo={(path, nodeId) => void goToProblem(path, nodeId)}
-							onRemoveOrphans={async () => {
-								const ok = await ask({
-									kind: "confirm",
-									title: "Remove stale files",
-									message:
-										`Delete ${orphans.length} generated file${orphans.length === 1 ? "" : "s"} ` +
-										"with no graph behind them? They are output, so nothing is lost that a " +
-										"compile cannot rebuild.",
-									confirmLabel: "Remove",
-									danger: true,
-								});
-								if (ok !== true) return;
-								await api.removeOrphans(orphans);
-								setOrphans([]);
-								await refreshTree();
-							}}
-							onForce={(outcome) => void overwriteWith(outcome)}
-							onSyncback={(outcome) => void syncBack(outcome)}
-						/>
-					),
+					// Script analysis is a graph's or a map's here: a Luau tab has it at its foot.
+					analysis: placeDoc || source ? undefined : analysisPanel,
 				}}
 				floating={
 					<>
@@ -3508,7 +3536,10 @@ export function App() {
 												},
 											}
 										: {})}
-									slots={{ tools: sourceTools, action: sourceAction }}
+									slots={{ tools: sourceTools, action: sourceAction, strip: sourceStrip }}
+									foot={analysisPanel}
+									onProblems={setFileProblems}
+									jumpRef={sourceJump}
 									onSave={async (path, text) => {
 										await api.writeSource(path, text);
 										// The tab's copy follows, so coming back to it shows what was saved.

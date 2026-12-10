@@ -131,6 +131,12 @@ export function readingLuauPage(): DocPage {
 					"Types come from the code, from the graph's typed names and from the engine " +
 					"catalogue. Where a type is not known, nothing is said.",
 			},
+			{
+				t: "p",
+				text:
+					"With a Luau file open, Script analysis sits under the code as **This File**: each " +
+					"problem the editor underlines, by its line. Click one to go to it.",
+			},
 		],
 	};
 }

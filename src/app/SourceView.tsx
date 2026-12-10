@@ -27,10 +27,11 @@
  *    VS Code** still hands it over where there is a VS Code.
  */
 
-import { lintGutter } from "@codemirror/lint";
+import { redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { forEachDiagnostic, lintGutter, setDiagnosticsEffect } from "@codemirror/lint";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { useEffect, useRef, useState } from "react";
+import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage } from "../core/errorMessage.js";
 import { argumentProblems } from "../core/luau/argumentTypes.js";
@@ -64,6 +65,28 @@ export type { SourceDoc } from "./centreDocument.js";
 export interface SourceSlots {
 	tools: HTMLElement | null;
 	action: HTMLElement | null;
+	/** The strip along the foot: the text controls, and the name in the corner beside it. */
+	strip?: HTMLElement | null;
+}
+
+/** A problem the editor marks in the file, for Script analysis' This File. */
+export interface FileProblem {
+	severity: "error" | "warning";
+	message: string;
+	line: number;
+}
+
+/** The text sizes the strip steps through, in pixels; 12 is the editor's own. */
+const CODE_SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24];
+const CODE_SIZE_KEY = "roswaal.codeSize";
+
+function storedCodeSize(): number {
+	try {
+		const n = Number(localStorage.getItem(CODE_SIZE_KEY));
+		return CODE_SIZES.includes(n) ? n : 12;
+	} catch {
+		return 12;
+	}
 }
 
 /** A Luau file's script class, by Rojo's names for it. */
@@ -124,6 +147,12 @@ export interface SourceViewProps {
 	orphan?: SourceOrphan;
 	/** The chrome's places for the file's tools and main action: see SourceSlots. */
 	slots?: SourceSlots;
+	/** Under the code, at the card's foot: Script analysis, in the code editor. */
+	foot?: ReactNode;
+	/** Hears the problems the editor marks, as they change. */
+	onProblems?: (problems: FileProblem[]) => void;
+	/** Set to a function that puts the cursor on a line: a problem picked in Script analysis. */
+	jumpRef?: MutableRefObject<((line: number) => void) | null>;
 }
 
 export interface SourceOrphan {
@@ -210,6 +239,9 @@ export function SourceView({
 	draft,
 	orphan,
 	slots,
+	foot,
+	onProblems,
+	jumpRef,
 }: SourceViewProps) {
 	// Both need a machine: an editor to hand the file to, and a file manager
 	// to show it in. Disabled rather than gone -- they describe what the tool
@@ -285,6 +317,15 @@ export function SourceView({
 	// nowhere to be marked. Kept in state, since the marks are drawn from it.
 	const [instances, setInstances] = useState<{ root: InstanceNode; self?: string[] } | null>(null);
 	const warnings = useRef(new Compartment());
+	// The strip's: where the cursor is, what Undo and Redo have, lines wrapped, the text's size.
+	const [caret, setCaret] = useState({ line: 1, col: 1 });
+	const [history, setHistory] = useState({ undo: 0, redo: 0 });
+	const [wrapChosen, setWrapChosen] = useState<boolean | null>(null);
+	const wrapped = wrapChosen ?? phone;
+	const wrapping = useRef(new Compartment());
+	const [codeSize, setCodeSize] = useState(storedCodeSize);
+	const problemsOut = useRef(onProblems);
+	problemsOut.current = onProblems;
 	const instancesRef = useRef(instances);
 	instancesRef.current = instances;
 	useEffect(() => {
@@ -399,7 +440,36 @@ export function SourceView({
 					// Names the place and the project do not have, under the
 					// containers that are settled before the game runs: filled in
 					// once the host answers, without rebuilding the view.
-					extra: [warnings.current.of([]), ...(phone ? [EditorView.lineWrapping] : []), ...editing],
+					extra: [
+						warnings.current.of([]),
+						wrapping.current.of(wrapped ? EditorView.lineWrapping : []),
+						// Where the cursor is, what can be undone, and what the editor marks.
+						EditorView.updateListener.of((update) => {
+							if (update.selectionSet || update.docChanged) {
+								const head = update.state.selection.main.head;
+								const line = update.state.doc.lineAt(head);
+								setCaret({ line: line.number, col: head - line.from + 1 });
+							}
+							if (update.docChanged)
+								setHistory({ undo: undoDepth(update.state), redo: redoDepth(update.state) });
+							const marked = update.transactions.some((t) =>
+								t.effects.some((e) => e.is(setDiagnosticsEffect)),
+							);
+							if ((marked || update.docChanged) && problemsOut.current) {
+								const found: FileProblem[] = [];
+								forEachDiagnostic(update.state, (d, from) => {
+									if (d.severity === "error" || d.severity === "warning")
+										found.push({
+											severity: d.severity,
+											message: d.message,
+											line: update.state.doc.lineAt(from).number,
+										});
+								});
+								problemsOut.current(found);
+							}
+						}),
+						...editing,
+					],
 				}),
 			}),
 			parent: host.current,
@@ -411,6 +481,31 @@ export function SourceView({
 			view.current = null;
 		};
 	}, [doc.path, phone, editable, generated, roswaals]);
+
+	// Wrap lines, as the strip's button sets it, without building the view again.
+	useEffect(() => {
+		view.current?.dispatch({
+			effects: wrapping.current.reconfigure(wrapped ? EditorView.lineWrapping : []),
+		});
+	}, [wrapped]);
+
+	// A problem picked in Script analysis: the cursor on its line, in view.
+	useEffect(() => {
+		if (!jumpRef) return;
+		jumpRef.current = (line) => {
+			const v = view.current;
+			if (!v) return;
+			const at = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
+			v.dispatch({ selection: { anchor: at.from }, scrollIntoView: true });
+			v.focus();
+		};
+		return () => {
+			jumpRef.current = null;
+		};
+	}, [jumpRef]);
+
+	// None of this file's problems once it is not on screen.
+	useEffect(() => () => problemsOut.current?.([]), []);
 
 	// The file as it is on disk now -- a compile, a save from elsewhere --
 	// unless there is typing here it has not had, which wins until saved,
@@ -700,10 +795,115 @@ export function SourceView({
 			)
 		: null;
 
+	// The strip along the foot: the text's size, Undo and Redo, Wrap lines and
+	// where the cursor is, as a graph's strip has its zoom; the name in the
+	// corner beside it, as a graph has "Script Main".
+	const setSize = (next: number) => {
+		setCodeSize(next);
+		try {
+			localStorage.setItem(CODE_SIZE_KEY, String(next));
+		} catch {
+			// Kept for this tab only.
+		}
+	};
+	const step = (by: number) => {
+		const at = CODE_SIZES.indexOf(codeSize);
+		const next = CODE_SIZES[Math.min(CODE_SIZES.length - 1, Math.max(0, at + by))];
+		if (next !== undefined) setSize(next);
+	};
+	const run = (command: typeof undo) => {
+		const v = view.current;
+		if (!v) return;
+		command(v);
+		setHistory({ undo: undoDepth(v.state), redo: redoDepth(v.state) });
+		v.focus();
+	};
+	const strip = slots?.strip
+		? createPortal(
+				<>
+					<div className="side-strip tool-group source-strip" role="toolbar" aria-label="Text">
+						<button
+							className="tb icon-only"
+							title="Smaller text"
+							aria-label="Smaller text"
+							disabled={codeSize === CODE_SIZES[0]}
+							onClick={() => step(-1)}
+						>
+							<Icon name="minus" size={16} />
+						</button>
+						<button
+							className="strip-percent"
+							title="Back to the editor's own size, 12 px"
+							onClick={() => setSize(12)}
+						>
+							{codeSize} px
+						</button>
+						<button
+							className="tb icon-only"
+							title="Larger text"
+							aria-label="Larger text"
+							disabled={codeSize === CODE_SIZES[CODE_SIZES.length - 1]}
+							onClick={() => step(1)}
+						>
+							<Icon name="plus" size={16} />
+						</button>
+						{editable && (
+							<>
+								<span className="strip-rule" />
+								<button
+									className="tb icon-only"
+									title="Undo (Ctrl+Z)"
+									aria-label="Undo"
+									disabled={history.undo === 0}
+									onClick={() => run(undo)}
+								>
+									<Icon name="undo" size={16} />
+								</button>
+								<button
+									className="tb icon-only"
+									title="Redo (Ctrl+Y)"
+									aria-label="Redo"
+									disabled={history.redo === 0}
+									onClick={() => run(redo)}
+								>
+									<Icon name="redo" size={16} />
+								</button>
+							</>
+						)}
+						<span className="strip-rule" />
+						<button
+							className={cx("tb icon-only", wrapped && "on")}
+							title="Wrap long lines"
+							aria-label="Wrap long lines"
+							aria-pressed={wrapped}
+							onClick={() => setWrapChosen(!wrapped)}
+						>
+							<Icon name="wrap" size={16} />
+						</button>
+						<span className="strip-rule" />
+						<span className="source-caret" title={`${lines} lines`}>
+							Ln {caret.line}, Col {caret.col}
+						</span>
+					</div>
+					<div className="source-mark" aria-hidden="true">
+						<small>
+							{generated ? `Luau of ${graphName}` : orphaned ? "Orphaned output" : "Luau"}
+						</small>
+						{name}
+					</div>
+				</>,
+				slots.strip,
+			)
+		: null;
+
 	return (
-		<div className={cx("source", chrome && "source-chrome")}>
+		<div
+			className={cx("source", chrome && "source-chrome")}
+			style={chrome ? ({ "--code-size": `${codeSize}px` } as React.CSSProperties) : undefined}
+		>
 			{tools}
 			{action}
+			{strip}
 			{!chrome && (
 				<div className="source-head">
 					<span className="name">{name}</span>
@@ -877,15 +1077,16 @@ export function SourceView({
 			)}
 
 			<div className="source-body" ref={host} />
-			{chrome && (
-				// The name in the corner, as a graph has "Script Main".
-				<div className="source-mark" aria-hidden="true">
+			{/* The name stays in the card where the chrome has no strip for it. */}
+			{chrome && !slots?.strip && (
+				<div className="source-mark source-mark-in" aria-hidden="true">
 					<small>
 						{generated ? `Luau of ${graphName}` : orphaned ? "Orphaned output" : "Luau"}
 					</small>
 					{name}
 				</div>
 			)}
+			{chrome && foot}
 		</div>
 	);
 }

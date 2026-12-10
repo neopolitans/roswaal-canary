@@ -26,6 +26,9 @@ const CODE_FILE =
 export const ICONS = {
 	chevron: "M480-345 240-585l56-56 184 184 184-184 56 56-240 240Z",
 
+	/** Material's wrap text: the code editor's Wrap lines. */
+	wrap: "M160-240v-80h240v80H160Zm0-200v-80h480q66 0 113 47t47 113q0 66-47 113t-113 47h-80v80l-120-120 120-120v80h80q33 0 56.5-23.5T760-360q0-33-23.5-56.5T680-440H160Zm0-200v-80h640v80H160Z",
+
 	/** Material's crescent, for a doc comment: what Moonwave writes, by its moon. */
 	moon: "M484-80q-84 0-157.5-32t-128-86.5Q144-253 112-326.5T80-484q0-146 93-257.5T410-880q-18 99 11 193.5T521-521q71 71 165.5 100T880-410q-26 144-138 237T484-80Z",
 

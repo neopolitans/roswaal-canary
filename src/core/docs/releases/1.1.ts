@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.334",
+		date: "2026-12-10",
+		headline: "The code editor's foot: Script analysis under the code, and a strip for the text.",
+		added: [
+			"A strip along the bottom of a Luau tab: text size, Undo, Redo, Wrap lines, and where the cursor is. The text size is kept for next time.",
+			"Script analysis lists a Luau file's problems as This File, each by its line; click one to go to it.",
+		],
+		changed: [
+			"In a Luau tab, Script analysis sits under the code, folding to its header, rather than floating over the corner. The Project panel runs down to the same line.",
+			"The file's name sits in the corner beside the strip. On a tablet the strip runs along the bottom, clear of the gesture bar.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.333",
 		date: "2026-12-10",
 		headline: "A Luau tab's controls move into the top bar: the editor is all code.",

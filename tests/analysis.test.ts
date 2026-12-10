@@ -172,6 +172,24 @@ describe("the panel", () => {
 		expect(html).toContain('<span class="badge error" title="1 error, 1 warning"');
 	});
 
+	it("is This File for a Luau tab, listing what the editor marks by line (canary.334)", () => {
+		const html = render({
+			file: {
+				name: "Main.server.luau",
+				problems: [
+					{ severity: "warning", message: "Line 12: Shared is not in the place.", node: "12" },
+				],
+				onPick: () => undefined,
+			},
+		});
+		expect(html).toContain("This File");
+		expect(html).not.toContain("This Script");
+		expect(html).toContain("Line 12: Shared is not in the place.");
+		expect(html).toContain("<b>Main.server.luau</b>");
+		// The graph's own problems are not the file's.
+		expect(html).not.toContain("Main has a loose node.");
+	});
+
 	it("keeps the project's lines out of This Script", () => {
 		const html = render();
 		expect(html).toContain("Main has a loose node.");
@@ -191,7 +209,9 @@ describe("the panel", () => {
 
 	it("folds with its own button, not the whole bar", () => {
 		const html = render({ open: false });
-		expect(html).toContain('class="tb icon-only card-fold status-fold-button" aria-expanded="false"');
+		expect(html).toContain(
+			'class="tb icon-only card-fold status-fold-button" aria-expanded="false"',
+		);
 		expect(html).not.toContain('class="list"');
 		expect(html).not.toMatch(/<header class="card-head bar"[^>]*aria-expanded/);
 	});
@@ -206,7 +226,10 @@ describe("the panel", () => {
 	it("puts Check on the summary line, not in the header", () => {
 		const html = render({ scope: "project" });
 		const header = html.slice(0, html.indexOf("</header>"));
-		const summary = html.slice(html.indexOf('<div class="summary">'), html.indexOf('<div class="list">'));
+		const summary = html.slice(
+			html.indexOf('<div class="summary">'),
+			html.indexOf('<div class="list">'),
+		);
 		expect(header).not.toContain("status-check");
 		expect(summary).toContain("status-check");
 	});

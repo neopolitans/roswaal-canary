@@ -62,6 +62,12 @@ export interface StatusPanelProps {
 	 * place of a graph's. Absent while a graph or nothing is open.
 	 */
 	map?: { name: string; problems: MapProblem[]; onPick: (node: string) => void } | null;
+	/**
+	 * The open Luau file, whose problems the first scope lists as This File:
+	 * what its editor marks, each picked by its line. Under the code, in the
+	 * code editor's foot (canary.334).
+	 */
+	file?: { name: string; problems: MapProblem[]; onPick: (line: string) => void } | null;
 	open: boolean;
 	onToggle: () => void;
 	scope: AnalysisScope;
@@ -290,7 +296,9 @@ function Held(props: {
 
 export function StatusPanel(props: StatusPanelProps) {
 	const { project, scope } = props;
-	const map = props.map ?? null;
+	// A map's or a file's problems take This Script's place: one list, picked by its key.
+	const map = props.map ?? props.file ?? null;
+	const subject = props.map ? ["This Map", "Map"] : props.file ? ["This File", "File"] : null;
 	const scriptCounts = countOf(map ? map.problems : props.diagnostics);
 	const checked = props.checkedAt !== null;
 	const menu = useCardMenu();
@@ -384,8 +392,8 @@ export function StatusPanel(props: StatusPanelProps) {
 				))}
 			<header className="card-head bar">
 				<span className="card-tabs scopes" role="tablist" aria-label="Scope">
-					{map
-						? tab("script", "This Map", "Map", <Badge counts={scriptCounts} />)
+					{subject
+						? tab("script", subject[0], subject[1], <Badge counts={scriptCounts} />)
 						: tab("script", "This Script", "Script", <Badge counts={scriptCounts} />)}
 					{tab(
 						"project",

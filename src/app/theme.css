@@ -19828,6 +19828,81 @@ select:not(.literal):not([multiple]) {
 	}
 }
 
+/* --------------------------------------------- the code editor's foot */
+
+/* A Luau tab (canary.334, the concept the author approved on 10 Dec 2026):
+   Script analysis under the code, the Project column down to the same line,
+   and below both the strip -- the text's size, Undo, Redo, Wrap lines and the
+   cursor -- with the name in the corner beside it. The foot keeps clear of a
+   tablet's gesture bar (the safe area), so a tap on Undo is never a swipe home. */
+.workspace {
+	--code-foot: calc(var(--hit) + var(--edge) * 3 + env(safe-area-inset-bottom, 0px));
+}
+
+.centre-body > .source.source-chrome {
+	margin-bottom: var(--code-foot);
+}
+
+.workspace:has(.centre-body > .source-chrome) .dock.left:not(.drawer) {
+	bottom: var(--code-foot);
+	max-height: none;
+}
+
+.workspace:has(.centre-body > .source-chrome) .dock.left:not(.drawer) > .card:last-child {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.source.source-chrome .cm-editor {
+	font-size: var(--code-size, 12px);
+}
+
+.source.source-chrome > .status {
+	flex: none;
+}
+
+/* Along the bottom centre on a tablet too, where a graph's strip runs down the side. */
+.side-strip.source-strip {
+	top: auto;
+	left: 50%;
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	flex-direction: row;
+	padding: 3px 6px;
+}
+
+.source-strip .strip-percent {
+	min-width: 3.4em;
+	padding: 0 4px;
+}
+
+.source-strip .strip-rule {
+	width: 1px;
+	height: 60%;
+	margin: 0 3px;
+}
+
+.source-caret {
+	padding: 0 6px;
+	font-size: var(--text-xs);
+	color: var(--fg-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.source-slot > .source-mark {
+	right: calc(var(--edge) * 2 + var(--right-w));
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 6px);
+	z-index: 4;
+}
+
+/* A phone has its bar along the bottom, and no room for either. */
+@media (max-width: 699px) {
+	.source-slot > .source-mark {
+		display: none;
+	}
+}
+
 /* ------------------------------------------------------- graph settings */
 
 .graph-settings .field select.tb,

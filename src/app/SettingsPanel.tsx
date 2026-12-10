@@ -482,9 +482,7 @@ function CompilingSettings({
 				</Row>
 				{config.liveSync && (
 					<div className="settings-warn" role="note">
-						Live Sync changes the graph while you type, with no preview first. An edit can move,
-						replace or remove nodes, and what cannot be nodes becomes Code nodes. Undo it from the
-						graph.
+						Changes the graph as you type, with no preview. Undo from the graph.
 					</div>
 				)}
 				<Row

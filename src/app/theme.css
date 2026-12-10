@@ -14938,6 +14938,11 @@ a.docs-minor-row .aside {
 	border-top: 0;
 }
 
+/* A warning in a box, under the row it is about: as far in as the rows' text. */
+.settings-box > .settings-warn {
+	margin: 0 16px 14px;
+}
+
 /* A note a page writes into a box, under its rows: as far in as the rows. */
 .settings-box > .settings-note {
 	margin: 0;

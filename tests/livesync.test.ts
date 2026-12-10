@@ -71,8 +71,8 @@ describe("a Live Sync pause", () => {
 });
 
 describe("Live Sync's settings", () => {
-	it("pauses 0.8 s by default, on a slider stepped at 0.5, 0.8 and 5 s", () => {
-		expect(LIVE_SYNC_PAUSES).toEqual([500, 800, 5000]);
+	it("pauses 0.8 s by default, on a slider stepped at 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 s", () => {
+		expect(LIVE_SYNC_PAUSES).toEqual([500, 800, 1000, 1500, 2000, 3000, 4000, 5000]);
 		expect(LIVE_SYNC_PAUSE_DEFAULT).toBe(800);
 		expect(liveSyncPause({})).toBe(800);
 		expect(liveSyncPause({ liveSyncPauseMs: 5000 })).toBe(5000);
@@ -90,7 +90,8 @@ describe("Live Sync's settings", () => {
 			liveSyncLarge: true,
 		});
 		expect(on).toMatchObject({ liveSync: true, liveSyncPauseMs: 500, liveSyncLarge: true });
-		expect(() => parseConfig({ ...defaultConfig(), liveSyncPauseMs: 1000 })).toThrow(
+		expect(parseConfig({ ...defaultConfig(), liveSyncPauseMs: 1500 }).liveSyncPauseMs).toBe(1500);
+		expect(() => parseConfig({ ...defaultConfig(), liveSyncPauseMs: 1200 })).toThrow(
 			/liveSyncPauseMs/,
 		);
 		expect(() => parseConfig({ ...defaultConfig(), liveSync: "yes" })).toThrow(/liveSync/);
@@ -99,6 +100,8 @@ describe("Live Sync's settings", () => {
 	it("are chosen on a slider whose click lands on the nearest stop", () => {
 		expect(stopAt(0, 200, 3)).toBe(0);
 		expect(stopAt(90, 200, 3)).toBe(1);
+		// Eight stops, as Live Sync's: a click a quarter of the way along lands on the third.
+		expect(stopAt(50, 200, 8)).toBe(2);
 		expect(stopAt(160, 200, 3)).toBe(2);
 		expect(stopAt(500, 200, 3)).toBe(2);
 		expect(stopAt(-20, 200, 3)).toBe(0);

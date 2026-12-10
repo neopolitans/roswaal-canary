@@ -4,7 +4,7 @@
  *
  * The author's decisions, 9 Dec 2026: off by default, behind a warning, in
  * Settings > Compiling; project-wide, never per graph; a pause of 0.8 s by
- * default, on a slider stepped at 0.5, 0.8 and 5 s; an edit that would
+ * default, on a slider stepped at 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 s; an edit that would
  * re-import the whole file (a large edit) waits for Apply to graph and its
  * preview unless "Apply large edits too" is on.
  */
@@ -12,8 +12,8 @@
 import type { RoswaalConfig } from "./schema.js";
 import type { SyncbackPreview } from "./syncback.js";
 
-/** The pauses Live Sync's slider steps between, in milliseconds. */
-export const LIVE_SYNC_PAUSES = [500, 800, 5000] as const;
+/** The pauses Live Sync's slider steps between, in milliseconds (the author, 10 Dec 2026). */
+export const LIVE_SYNC_PAUSES = [500, 800, 1000, 1500, 2000, 3000, 4000, 5000] as const;
 export const LIVE_SYNC_PAUSE_DEFAULT = 800;
 
 /** The project's pause, or the default where it says none or one not on the slider. */

@@ -9,6 +9,23 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.323",
+		date: "2026-12-10",
+		headline: "Naming conventions: names take the project's case as you enter them.",
+		added: [
+			"Naming conventions, in Settings → Compiling: Constants, Services, Module requires, Variables, Parameters and Loop variables, each As typed (the default), PascalCase, camelCase, snake_case or SCREAMING_SNAKE_CASE. Parameters and Loop variables follow Variables unless set. Const locals in a flow follow Variables, or Constants if you choose.",
+			"A name takes its convention when you finish entering it, or when a variable is made constant. Names already in a graph, and imported graphs, stay as they are. A name that would clash with another, or become a Luau keyword, is refused with a message.",
+			"A service's local follows the Services convention where the graph names none.",
+		],
+		fixed: [
+			"Live Sync's pause steps through 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 seconds, and its warning is one line, in line with the settings above it.",
+		],
+		changed: [
+			"A new variable or module beside one with the same words, such as newVariable beside new_variable, is numbered rather than given the same name.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.322",
 		date: "2026-12-09",
 		headline:

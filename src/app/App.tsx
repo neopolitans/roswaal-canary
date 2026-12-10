@@ -2342,6 +2342,57 @@ export function App() {
 	);
 
 	/**
+	 * Convert to Nodes: Code Blocks made into the nodes their code imports as,
+	 * writing the same Luau. A change that stays within the blocks is one edit
+	 * Undo puts back; one that reaches further -- a loop reading a local that
+	 * another Code Block declares takes that block too -- shows what it
+	 * changes first, as Apply to graph does.
+	 */
+	const convertBlocks = useCallback(
+		async (ids: string[]) => {
+			const { path: graphPath, script: before } = store.getSnapshot();
+			if (!graphPath || !before) return;
+			let answer: Awaited<ReturnType<typeof api.unfold>>;
+			try {
+				answer = await api.unfold(graphPath, ids, before);
+			} catch (err) {
+				notify("Not converted", errorMessage(err));
+				return;
+			}
+			const { script, preview } = answer;
+			if (preview.added.length <= preview.code.count) {
+				notify(
+					"Nothing to convert",
+					ids.length === 1
+						? "Roswaal has no nodes for this code yet, so it stays a Code Block."
+						: "Roswaal has no nodes for this code yet, so they stay Code Blocks.",
+				);
+				return;
+			}
+			const wider =
+				preview.level !== "statement" || preview.removed.some((n) => !ids.includes(n.id));
+			if (wider) {
+				const ok = await ask({
+					kind: "confirm",
+					...draftDialog(graphLabel(graphPath), preview),
+					title: "Convert to Nodes?",
+					diff: preview.diff,
+					confirmLabel: "Convert to Nodes",
+				});
+				if (ok !== true) return;
+			}
+			const now = store.getSnapshot();
+			if (now.path !== graphPath || now.script !== before) {
+				notify("Not converted", "The graph changed meanwhile. Convert it again.");
+				return;
+			}
+			// The names as the graph has them: converting renames nothing.
+			store.edit(() => script, { keepNames: true });
+		},
+		[ask, notify],
+	);
+
+	/**
 	 * Live Sync's pause (core/liveSync.ts): the draft applied to its graph
 	 * without a preview, one step of the graph's undo, the code editor kept
 	 * on screen. A large edit waits for Apply to graph unless the project
@@ -3687,6 +3738,7 @@ export function App() {
 				onNodeMenuAddNode={() =>
 					nodeMenu && setMenu({ screen: nodeMenu.screen, world: nodeMenu.world })
 				}
+				onNodeMenuConvert={(ids) => void convertBlocks(ids)}
 				onNodeMenuClose={() => setNodeMenu(null)}
 				preview={previewOpen && compiled ? compiled : null}
 				onPreviewClose={() => setPreviewOpen(false)}

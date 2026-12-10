@@ -228,6 +228,49 @@ describe("what becomes a node", () => {
 		expect(roundTrip(src)).toEqual(lines(src));
 	});
 
+	it("puts a cast on a library or engine call onto its node, as the result pin's cast", () => {
+		const cases: [string, string, string][] = [
+			[
+				'local parts = workspace:QueryDescendants("Part") :: { BasePart }',
+				"instance.queryDescendants",
+				"{ BasePart }",
+			],
+			[
+				'local hull = workspace:WaitForChild("Hull") :: BasePart',
+				"roblox.waitForChild",
+				"BasePart",
+			],
+			[
+				"local kids = workspace:GetChildren() :: { BasePart }",
+				"instance.getChildren",
+				"{ BasePart }",
+			],
+			["local n = math.max(1, 2) :: number", "math.max", "number"],
+			[
+				'print(workspace:QueryDescendants("Part") :: { BasePart })',
+				"instance.queryDescendants",
+				"{ BasePart }",
+			],
+		];
+		for (const [line, def, cast] of cases) {
+			const src = `--!strict\n${line}\nprint(1)\n`;
+			const script = imported(src);
+			const call = script.nodes.find((n) => n.def === def);
+			expect(call?.config, line).toMatchObject({ resultCast: cast });
+			expect(defsOf(script), line).not.toContain("value.expression");
+			expect(roundTrip(src), line).toEqual(lines(src));
+		}
+		// The selector stays the node's own.
+		const query = imported(
+			'--!strict\nlocal parts = workspace:QueryDescendants("Part") :: { BasePart }\n',
+		).nodes.find((n) => n.def === "instance.queryDescendants");
+		expect(query?.literals?.selector).toEqual({ t: "string", v: "Part" });
+		// Brackets keep one value of the call: that is the expression's, not the node's.
+		const bracketed = '--!strict\nlocal x = (workspace:QueryDescendants("Part")) :: { BasePart }\n';
+		expect(defsOf(imported(bracketed))).toContain("value.expression");
+		expect(roundTrip(bracketed)).toEqual(lines(bracketed));
+	});
+
 	it("puts a cast on a call to a known function onto the call", () => {
 		const src =
 			'--!strict\nlocal function need(name: string): Instance\n\treturn workspace:FindFirstChild(name) :: Instance\nend\nlocal hull = need("Hull") :: BasePart\nprint(hull)\n';

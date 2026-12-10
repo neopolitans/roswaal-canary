@@ -84,6 +84,8 @@ export interface OverlaysProps {
 	nodeMenu: NodeMenuTarget | null;
 	/** Add Node Here, from the node menu: the palette where it was. */
 	onNodeMenuAddNode: () => void;
+	/** Convert to Nodes, from the node menu of a Code Block. */
+	onNodeMenuConvert?: (ids: string[]) => void;
 	onNodeMenuClose: () => void;
 
 	// -- windows -----------------------------------------------------------
@@ -162,6 +164,7 @@ export function Overlays(props: OverlaysProps) {
 					script={props.script}
 					registry={props.registry}
 					onAddNode={props.onNodeMenuAddNode}
+					onConvert={props.onNodeMenuConvert}
 					onClose={props.onNodeMenuClose}
 				/>
 			)}

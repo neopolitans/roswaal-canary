@@ -30,6 +30,7 @@ export function NodeActionMenu({
 	script,
 	registry,
 	onAddNode,
+	onConvert,
 	onClose,
 }: {
 	target: NodeMenuTarget;
@@ -37,6 +38,8 @@ export function NodeActionMenu({
 	registry: Registry;
 	/** Opens the palette where the menu was. */
 	onAddNode: () => void;
+	/** Convert to Nodes, for the Code Blocks given. */
+	onConvert?: (ids: string[]) => void;
 	onClose: () => void;
 }) {
 	const promote: MenuEntry[] = promotionsFor(script, registry, target.nodeId).map((p) => ({
@@ -52,6 +55,13 @@ export function NodeActionMenu({
 		script.nodes.some((n) => n.id === id),
 	);
 	const connectable = picked.length > 1 && picked.includes(target.nodeId);
+	// Convert to Nodes: this Code Block, with the others picked beside it.
+	const isBlock = (id: string) => script.nodes.find((n) => n.id === id)?.def === "code.custom";
+	const blocks = isBlock(target.nodeId)
+		? picked.includes(target.nodeId)
+			? picked.filter(isBlock)
+			: [target.nodeId]
+		: [];
 
 	return (
 		<Menu
@@ -69,6 +79,20 @@ export function NodeActionMenu({
 							run: () => store.edit((s) => setPinned(s, target.nodeId, !node?.pinned)),
 						},
 					],
+				},
+				{
+					entries:
+						blocks.length > 0 && onConvert
+							? [
+									{
+										label:
+											blocks.length > 1 ? `Convert ${blocks.length} to Nodes` : "Convert to Nodes",
+										title:
+											"Makes nodes of the code, which still writes the same Luau. Undo puts it back.",
+										run: () => onConvert(blocks),
+									},
+								]
+							: [],
 				},
 				{ entries: promote },
 				{

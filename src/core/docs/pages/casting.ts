@@ -216,7 +216,9 @@ function castingBlocks(registry: Registry): Block[] {
 				'`local hull = need(model, "Hull", "BasePart") :: BasePart`. Its result pin and ' +
 				"its named local take that type, so nothing after it needs a Cast node. It is offered " +
 				"on any call with one result: click **No cast** to pick a type, and × to remove it. " +
-				"The result pin shows the cast as `:: BasePart`.",
+				"The result pin shows the cast as `:: BasePart`. Imported or synced back, a cast " +
+				'written after a call goes on its node the same way: `workspace:QueryDescendants("Part") ' +
+				":: { BasePart }` is a Query Descendants with its result cast.",
 		},
 
 		{ t: "h", level: 2, text: "Declaring a type" },

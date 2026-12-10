@@ -96,6 +96,13 @@ export function handWrittenLuauPage({ registry }: PageContext): DocPage {
 			{
 				t: "p",
 				text:
+					"**Convert to Nodes**, in a Code Block's node menu, makes nodes of its code and " +
+					"still writes the same Luau. Code Roswaal has no nodes for stays a Code Block. " +
+					"Select several to convert them together. Undo puts them back.",
+			},
+			{
+				t: "p",
+				text:
 					"Both pins are typed `luau` rather than `string`. The node shows its first six lines on " +
 					"its face, and clicking them opens the code in the " +
 					"**Code panel**: Luau highlighting, the parser the build runs marking a mistake as you " +

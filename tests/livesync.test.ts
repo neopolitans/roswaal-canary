@@ -240,6 +240,12 @@ end`,
 					"instance.getFullName",
 				]),
 			);
+			// The cast on the query's own result, not a Luau Expression of the line.
+			const query = (script.nodes as { def: string; config?: Record<string, unknown> }[]).find(
+				(n) => n.def === "instance.queryDescendants",
+			);
+			expect(query?.config).toMatchObject({ resultCast: "{ BasePart }" });
+			expect(script.nodes.map((n) => n.def)).not.toContain("value.expression");
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}

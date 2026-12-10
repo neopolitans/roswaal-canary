@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.328",
+		date: "2026-12-10",
+		headline: "Convert to Nodes for Code Blocks, and a cast after a call goes on the call's node.",
+		added: [
+			"Convert to Nodes, in a Code Block's node menu, makes nodes of its code, which still writes the same Luau. Select several to convert them together. Code with no nodes stays a Code Block, and Undo puts it back.",
+		],
+		changed: [
+			'Imported or synced back, a cast written after a call goes on its node, on the result pin: `workspace:QueryDescendants("Part") :: { BasePart }` is Query Descendants, its selector set, with its result cast to `{ BasePart }`.',
+			"Editing the Luau beside a Code Block, or converting one, changes only those lines. A local declared in a Code Block left as it is was taken for a new variable, and the whole file re-imported.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.327",
 		date: "2026-12-10",
 		headline: "Live Sync makes nodes of what you type, not a Code Block of a half-typed word.",

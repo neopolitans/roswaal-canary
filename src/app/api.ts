@@ -857,4 +857,11 @@ export const api = {
 			draft,
 			...(script ? { script } : {}),
 		}),
+	/** Convert to Nodes: the graph with these Code Blocks made into nodes, not saved. */
+	unfold: (path: string, nodes: string[], script: NodeScript) =>
+		post<{ script: NodeScript; preview: SyncbackPreview }>("/api/script/unfold", {
+			path,
+			nodes,
+			script,
+		}),
 };

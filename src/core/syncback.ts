@@ -76,6 +76,12 @@ export interface SyncbackInput {
 	idPrefix: string;
 	/** Hears why each try at a patch was given up, for tests and debugging. */
 	trace?: (message: string) => void;
+	/**
+	 * Code Blocks to make nodes of: Convert to Nodes. Their lines are taken as
+	 * changed though the draft has them as they were, and they are not kept as
+	 * Code Blocks, so the import's nodes for them stand.
+	 */
+	unfold?: readonly string[];
 }
 
 /** A node in the preview: what it is, and where. */
@@ -172,6 +178,33 @@ interface Alignment {
 	/** For each old line, the draft line it is, or -1. */
 	dOf: number[];
 	hunks: { cStart: number; cEnd: number; dStart: number; dEnd: number }[];
+}
+
+/**
+ * The alignment with the old lines given taken as not in the draft, and the
+ * draft lines they were matched to as new: what Convert to Nodes re-imports.
+ */
+function unmatch(alignment: Alignment, lines: Iterable<number>): Alignment {
+	const cOf = [...alignment.cOf];
+	const dOf = [...alignment.dOf];
+	for (const c of lines) {
+		const d = dOf[c];
+		if (d === undefined || d === -1) continue;
+		dOf[c] = -1;
+		cOf[d] = -1;
+	}
+	const hunks: Alignment["hunks"] = [];
+	let pc = -1;
+	let pd = -1;
+	const pairs: [number, number][] = [];
+	for (const [d, c] of cOf.entries()) if (c !== -1) pairs.push([c, d]);
+	pairs.push([dOf.length, cOf.length]);
+	for (const [c, d] of pairs) {
+		if (c > pc + 1 || d > pd + 1) hunks.push({ cStart: pc + 1, cEnd: c, dStart: pd + 1, dEnd: d });
+		pc = c;
+		pd = d;
+	}
+	return { cOf, dOf, hunks };
 }
 
 function align(c: readonly string[], d: readonly string[]): Alignment {
@@ -375,6 +408,8 @@ function importDraft(
 	idPrefix: string,
 	/** Rows on Sequences, as the graph's import mode lays a file out; off for a patch. */
 	rows: boolean,
+	/** Lines whose statements stay code: the Code Blocks the draft leaves as they were. */
+	codeLines: readonly { from: number; to: number }[] = [],
 ): Imported | { error: string; line?: number } {
 	const options = {
 		name: graph.name,
@@ -385,6 +420,7 @@ function importDraft(
 		...(graph.importedAs?.codeRuns !== undefined ? { codeRuns: graph.importedAs.codeRuns } : {}),
 		idPrefix,
 		rows,
+		codeLines,
 	};
 	const head = draft.directives.length;
 	const body = [...draft.body];
@@ -683,7 +719,7 @@ function keepCodeBlocks(
 	const lines = new Map(imported.lines);
 	let made = 0;
 	for (const block of old.nodes) {
-		if (block.def !== "code.custom") continue;
+		if (block.def !== "code.custom" || input.unfold?.includes(block.id)) continue;
 		const own = ctx.oldLines.get(block.id);
 		if (!own || own.every(cKept)) continue;
 		const c1 = Math.min(...own);
@@ -1706,20 +1742,6 @@ export function syncbackDraft(input: SyncbackInput): SyncbackResult {
 	const { graph, compiled, registry } = input;
 	const oldText = splitDraft(compiled.code);
 	const draft = splitDraft(input.draft);
-	const alignment = align(oldText.body, draft.body);
-
-	// Imported twice: whole, as the graph's import mode lays a file out, for
-	// the whole-file tries; and without rows, for a patch into the layout the
-	// graph already has.
-	const whole = importDraft(draft, graph, alignment, input.idPrefix, true);
-	if ("error" in whole)
-		return { ok: false, error: whole.error, ...(whole.line ? { line: whole.line } : {}) };
-	const patch = importDraft(draft, graph, alignment, input.idPrefix, false);
-	if ("error" in patch)
-		return { ok: false, error: patch.error, ...(patch.line ? { line: patch.line } : {}) };
-	const raw = structuredClone(whole.script);
-	const foldedWhole = foldDeclarations(whole, graph, draft.body, registry).variables;
-	const foldedPatch = foldDeclarations(patch, graph, draft.body, registry).variables;
 
 	const oldLines = new Map<string, number[]>();
 	const commentLinesOf = new Map<string, number[]>();
@@ -1734,6 +1756,37 @@ export function syncbackDraft(input: SyncbackInput): SyncbackResult {
 		}
 		oldLines.set(entry.node, [...(oldLines.get(entry.node) ?? []), c]);
 	}
+	const alignment = unmatch(
+		align(oldText.body, draft.body),
+		(input.unfold ?? []).flatMap((id) => oldLines.get(id) ?? []),
+	);
+
+	// Imported twice: whole, as the graph's import mode lays a file out, for
+	// the whole-file tries; and without rows, for a patch into the layout the
+	// graph already has.
+	// A Code Block the draft leaves as it was stays code in the import, so a
+	// local it declares is read as the file reads it, by name, and not as a
+	// script variable the graph does not have: what lets a line beside it, or
+	// another block converted, be patched in alone.
+	const codeLines: { from: number; to: number }[] = [];
+	for (const node of graph.nodes) {
+		if (node.def !== "code.custom" || input.unfold?.includes(node.id)) continue;
+		const own = oldLines.get(node.id);
+		if (!own || own.some((c) => alignment.dOf[c] === -1)) continue;
+		const at = own.map((c) => alignment.dOf[c] + draft.directives.length + 1);
+		codeLines.push({ from: Math.min(...at), to: Math.max(...at) });
+	}
+
+	const whole = importDraft(draft, graph, alignment, input.idPrefix, true, codeLines);
+	if ("error" in whole)
+		return { ok: false, error: whole.error, ...(whole.line ? { line: whole.line } : {}) };
+	const patch = importDraft(draft, graph, alignment, input.idPrefix, false, codeLines);
+	if ("error" in patch)
+		return { ok: false, error: patch.error, ...(patch.line ? { line: patch.line } : {}) };
+	const raw = structuredClone(whole.script);
+	const foldedWhole = foldDeclarations(whole, graph, draft.body, registry).variables;
+	const foldedPatch = foldDeclarations(patch, graph, draft.body, registry).variables;
+
 	const shared = {
 		input,
 		old: graph,

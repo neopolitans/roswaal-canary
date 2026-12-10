@@ -2097,6 +2097,36 @@ export class ApiSession {
 			},
 
 			/**
+			 * Convert to Nodes: Code Blocks made into the nodes their code
+			 * imports as, and nothing else. The graph's own Luau is the draft,
+			 * so syncback's check holds the result to writing the same file.
+			 * Not saved: the app applies it as one edit, undone as one.
+			 */
+			"POST /script/unfold": async (req) => {
+				const project = this.project();
+				const body = fields<{ path: string; nodes: string[]; script?: NodeScript }>(req);
+				const relPath = toPosix(need(body.path, "path"));
+				const nodes = Array.isArray(body.nodes)
+					? body.nodes.filter((n) => typeof n === "string")
+					: [];
+				const graph = body.script ?? (await readScript(project, relPath));
+				const luaurc = await readLuaurcFiles(project);
+				const compiled = compileGraph(project, relPath, graph, luaurc);
+				const result = syncbackDraft({
+					graph,
+					compiled,
+					draft: compiled.code,
+					registry: project.registry,
+					compile: (script) => compileGraph(project, relPath, script, luaurc),
+					idPrefix: newId().slice(0, 8),
+					unfold: nodes,
+				});
+				if (!result.ok)
+					throw new HttpError(422, `The Code Block could not be read as Luau. ${result.error}`);
+				return { script: result.script, preview: result.preview };
+			},
+
+			/**
 			 * Moves a graph, or a folder with every graph in it. Their meta files
 			 * follow their Luau, Dynamic mode compiles them where they are now,
 			 * and a script left with no children may flatten: see `reshape.ts`.

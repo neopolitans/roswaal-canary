@@ -38,6 +38,7 @@ import type {
 	FunctionBody,
 	Span,
 	Stat,
+	TypeNode,
 } from "../luau/ast.js";
 import { classOfCall, eventsOf, methodsOf } from "../luau/infer.js";
 import { lineIndex, tokenize } from "../luau/lexer.js";
@@ -47,6 +48,7 @@ import { nodeBounds, resolvePins } from "../nodeBox.js";
 import { COMPOUND_NODES } from "../nodes/compound.js";
 import { FUNCTION_ATTRIBUTES, FUNCTION_NODES } from "../nodes/flow.js";
 import { BUILTIN_NODES, createRegistry, type Registry } from "../nodes/index.js";
+import { castsResult, RESULT_CAST } from "../nodes/resultCast.js";
 import { own } from "../ownTable.js";
 import { isInstanceClass, isService, isSubclassOf } from "../roblox.js";
 import { ENGINE, valueProperties } from "../robloxEngine.js";
@@ -98,6 +100,13 @@ export interface ImportOptions {
 	 * lines its face shows. Tidy and Modern only; on unless asked otherwise.
 	 */
 	codeRuns?: boolean;
+	/**
+	 * Lines (from 1, inclusive) whose statements stay code: a Code Block's,
+	 * in a syncback that leaves it as it is. The names they declare are read
+	 * as text, as the compiled file reads them, and not as the script
+	 * variables an import would make of them, which the graph does not have.
+	 */
+	codeLines?: readonly { from: number; to: number }[];
 	/** Rewrites asked for on import, each a choice. See `rewriteEdits`. */
 	rewrites?: Rewrites;
 	/**
@@ -226,7 +235,31 @@ class Importer {
 		private readonly tables = false,
 		/** Statements kept as code one after another share a Code Block. */
 		private readonly codeRuns = false,
+		/** Lines whose statements stay code: see `ImportOptions.codeLines`. */
+		private readonly codeLines: readonly { from: number; to: number }[] = [],
 	) {}
+
+	/** The line (from 1) an offset is on. */
+	private lineNumber(offset: number): number {
+		this.lineAt(0);
+		const starts = this.starts as number[];
+		let lo = 0;
+		let hi = starts.length - 1;
+		while (lo < hi) {
+			const mid = (lo + hi + 1) >> 1;
+			if (starts[mid] <= offset) lo = mid;
+			else hi = mid - 1;
+		}
+		return lo + 1;
+	}
+
+	/** Whether a statement lies wholly in lines asked to stay code. */
+	private keptAsCode(stat: Stat): boolean {
+		if (this.codeLines.length === 0) return false;
+		const from = this.lineNumber(stat.start);
+		const to = this.lineNumber(Math.max(stat.start, stat.end - 1));
+		return this.codeLines.some((r) => from >= r.from && to <= r.to);
+	}
 
 	private id(): string {
 		this.count += 1;
@@ -541,24 +574,62 @@ class Importer {
 				return this.luau(e, graph, below(0));
 			}
 			case "cast": {
-				// `need(...) :: BasePart`: the call, with its result cast on it.
-				const callee =
-					e.value.kind === "call" && e.value.callee.kind === "name"
-						? e.value.callee.name
-						: undefined;
-				if (e.value.kind === "call" && callee && scope.get(callee)?.kind === "function") {
+				// `need(...) :: BasePart`, `workspace:QueryDescendants("Part") :: { BasePart }`:
+				// the call's node, with its result cast on it.
+				if (this.castableCall(e.value, scope, ["expr"])) {
 					const value = this.expr(e.value, scope, graph, near);
-					const node = value.kind === "wire" ? this.nodeById(value.node) : undefined;
-					if (node?.def === "function.callValue") {
-						node.config = { ...node.config, resultCast: this.text(e.type).trim() };
-						return value;
-					}
+					if (this.castOn(value, e.type)) return value;
 				}
 				return this.luau(e, graph, below(0));
 			}
 			default:
 				return this.luau(e, graph, below(0));
 		}
+	}
+
+	/**
+	 * Whether a call under `::` becomes a node whose result is what it returns,
+	 * so the cast can be held on the node (`resultCast.ts`). Asked before
+	 * anything is made, with the kinds of call the caller will match, so a
+	 * cast that cannot sit on its node leaves nothing behind.
+	 */
+	private castableCall(call: Expr, scope: Scope, kinds: readonly CallTemplate["kind"][]): boolean {
+		const returnsOnResult = (def: NodeDef, result: string | undefined) =>
+			castsResult(def) && result === "result";
+		if (call.kind === "call") {
+			const fn = call.callee.kind === "name" ? scope.get(call.callee.name) : undefined;
+			if (fn?.kind === "function")
+				return kinds.includes("expr") && call.args.length <= fn.params.length;
+			const template = this.libraryCall(call, scope, kinds);
+			if (!template) return false;
+			const spec = template.def.compilesTo as { result?: string };
+			return returnsOnResult(
+				template.def,
+				spec.result ?? (kinds.includes("expr") ? firstOutput(template.def) : "result"),
+			);
+		}
+		if (call.kind === "methodCall") {
+			const match = this.methodMatch(call, scope, kinds);
+			if (!match) return false;
+			if (match.kind === "template") {
+				const def = match.template.def;
+				const spec = def.compilesTo as { result?: string };
+				return returnsOnResult(def, spec.result ?? firstOutputOrNone(def));
+			}
+			const def = registry().get(match.def);
+			return def !== undefined && returnsOnResult(def, match.method.returns ? "result" : undefined);
+		}
+		return false;
+	}
+
+	/** Puts `:: type` on the node a call made, when its result is what the call returns. */
+	private castOn(value: Value, type: TypeNode): boolean {
+		if (value.kind !== "wire" || value.pin !== "result") return false;
+		const node = this.nodeById(value.node);
+		const def = registry().get(node.def);
+		if (node.def !== "function.callValue" && !(def && castsResult(def))) return false;
+		node.config = { ...node.config, [RESULT_CAST]: this.text(type).trim() };
+		return true;
 	}
 
 	/** An expression kept as its text. */
@@ -742,6 +813,11 @@ class Importer {
 		const links = this.links.length;
 		this.inner.push(new Set());
 		try {
+			if (this.keptAsCode(stat)) {
+				if (stat.kind === "local") for (const n of stat.names) scope.set(n.name, { kind: "text" });
+				if (stat.kind === "localFunction") scope.set(stat.name.name, { kind: "text" });
+				return this.custom(stat, tail, graph, row, "Code Block");
+			}
 			return this.statement(stat, tail, scope, graph, row, fn, moduleReturn);
 		} finally {
 			this.origin = outer;
@@ -1954,6 +2030,11 @@ class Importer {
 		at: { x: number; y: number },
 	): { tail: Tail; value: Value } | undefined {
 		if (!value) return undefined;
+		// `local hull = model:WaitForChild("Hull") :: BasePart`: the step, its result cast.
+		if (value.kind === "cast" && this.castableCall(value.value, scope, ["call"])) {
+			const step = this.valueStep(value.value, tail, scope, graph, at);
+			if (step && this.castOn(step.value, value.type)) return step;
+		}
 		// `local Wheel = {}`: New Table, the library's own empty table, which
 		// writes back as `{}`. Only as written so: `{ }` or a comment inside
 		// stays as code, which Verbatim would otherwise lose.
@@ -2499,6 +2580,7 @@ function importFrom(file: string, options: ImportOptions): ImportResult {
 		options.target,
 		mode === "nodes",
 		codeRuns,
+		options.codeLines,
 	);
 	importer.collectComments();
 	const services = options.target === "roblox" ? declaredServices(parsed.value) : undefined;

@@ -29,7 +29,8 @@ export function readingLuauPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Hover a name to see what it is. A comment directly above a function, field or local " +
+					"Hover a name, or rest the cursor on it, to see what it is. A comment directly above " +
+					"a function, field or local " +
 					"shows with it, written as Moonwave's `--[=[ … ]=]` or `---`, or as a plain " +
 					"`--[[ … ]]` or `--` lines. A comment that is code switched off is left out.",
 			},

@@ -1,12 +1,24 @@
 /**
  * The code editor's hover: what the name under the pointer is, in one line,
- * with a sentence on it and a link to its Roblox docs page.
+ * with a sentence on it and a link to its Roblox docs page. The same card
+ * shows where the text cursor comes to rest on a name, put there by a tap,
+ * a click or the arrow keys: a touch screen has no pointer to hover with
+ * (the author, on an iPad, 11 Dec 2026).
  *
  * What to say is worked out in core (`hoverAt`); this only draws it.
  */
 
-import type { Extension } from "@codemirror/state";
-import { hoverTooltip } from "@codemirror/view";
+import { completionStatus } from "@codemirror/autocomplete";
+import { type Extension, StateEffect, StateField } from "@codemirror/state";
+import {
+	type EditorView,
+	hasHoverTooltips,
+	hoverTooltip,
+	showTooltip,
+	type Tooltip,
+	ViewPlugin,
+	type ViewUpdate,
+} from "@codemirror/view";
 import type { DocComment } from "../core/luau/docComment.js";
 import { type Hover, hoverAt, instanceHover, type ModuleInfo } from "../core/luau/hover.js";
 import type { TableMember } from "../core/luau/infer.js";
@@ -21,25 +33,83 @@ export function luauHover(
 	getInstances: () => { root: InstanceNode; self?: string[] } | null = () => null,
 	getLocals: () => ReadonlyMap<string, string> = () => new Map(),
 ): Extension {
-	return hoverTooltip(
-		(view, pos) => {
-			const text = view.state.doc.toString();
-			const roblox = getTarget() !== "lune";
-			// An instance the project knows first: `Shared` in `ReplicatedStorage.Shared`
-			// is a child, which no class's properties would say.
-			const instances = roblox ? getInstances() : null;
-			const hover =
-				(instances && instanceHover(text, pos, instances.root, instances.self)) ??
-				hoverAt(text, pos, roblox, getMembers(), getModules(), getLocals());
-			if (!hover) return null;
-			return {
-				pos: hover.from,
-				end: hover.to,
-				above: true,
-				create: () => ({ dom: hoverCard(hover) }),
-			};
+	const tipAt = (view: EditorView, pos: number): Tooltip | null => {
+		const text = view.state.doc.toString();
+		const roblox = getTarget() !== "lune";
+		// An instance the project knows first: `Shared` in `ReplicatedStorage.Shared`
+		// is a child, which no class's properties would say.
+		const instances = roblox ? getInstances() : null;
+		const hover =
+			(instances && instanceHover(text, pos, instances.root, instances.self)) ??
+			hoverAt(text, pos, roblox, getMembers(), getModules(), getLocals());
+		if (!hover) return null;
+		return {
+			pos: hover.from,
+			end: hover.to,
+			above: true,
+			create: () => ({ dom: hoverCard(hover) }),
+		};
+	};
+	return [hoverTooltip(tipAt, { hoverTime: 350 }), caretTip, caretLinger(tipAt)];
+}
+
+/** How long the cursor rests on a name before its card shows. */
+const CARET_LINGER_MS = 600;
+
+const setCaretTip = StateEffect.define<Tooltip | null>();
+
+/** The card for the name the cursor rests on, gone as the text or the cursor changes. */
+const caretTip = StateField.define<Tooltip | null>({
+	create: () => null,
+	update(tip, tr) {
+		for (const e of tr.effects) if (e.is(setCaretTip)) return e.value;
+		return tr.docChanged || tr.selection ? null : tip;
+	},
+	provide: (field) => showTooltip.from(field),
+});
+
+/**
+ * Shows the card once the cursor has rested on a name: moved there by a tap,
+ * a click or a key, not by typing, so it never comes up at every pause while
+ * you type. Not while the completion list is open, which says as much; not
+ * on a selection.
+ */
+function caretLinger(tipAt: (view: EditorView, pos: number) => Tooltip | null): Extension {
+	return ViewPlugin.fromClass(
+		class {
+			timer: number | undefined;
+			constructor(readonly view: EditorView) {}
+			update(update: ViewUpdate) {
+				if (update.docChanged || !update.selectionSet) {
+					if (update.docChanged) window.clearTimeout(this.timer);
+					return;
+				}
+				window.clearTimeout(this.timer);
+				const head = update.state.selection.main;
+				if (!head.empty) return;
+				this.timer = window.setTimeout(() => {
+					const v = this.view;
+					const now = v.state.selection.main;
+					if (!now.empty || now.head !== head.head || !v.hasFocus) return;
+					// Nor over the pointer's own card for the same name.
+					if (completionStatus(v.state) !== null || hasHoverTooltips(v.state)) return;
+					// At a name's end the cursor is past it: ask there and one before.
+					const tip = tipAt(v, now.head) ?? (now.head > 0 ? tipAt(v, now.head - 1) : null);
+					if (tip) v.dispatch({ effects: setCaretTip.of(tip) });
+				}, CARET_LINGER_MS);
+			}
+			destroy() {
+				window.clearTimeout(this.timer);
+			}
 		},
-		{ hoverTime: 350 },
+		{
+			eventHandlers: {
+				// Leaving the editor takes the card with it.
+				blur(_e, view) {
+					if (view.state.field(caretTip, false)) view.dispatch({ effects: setCaretTip.of(null) });
+				},
+			},
+		},
 	);
 }
 

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.337",
+		date: "2026-12-11",
+		headline: "Rest the cursor on a name for what it is, as hovering shows: on a tablet too.",
+		added: [
+			"In any Luau editor, the card hovering shows -- a property's type, a function's signature, its Roblox docs page -- now also shows when the cursor rests on a name after a tap, a click or the arrow keys. Typing takes it away.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.336",
 		date: "2026-12-11",
 		headline: "Four finished test switches retired from the Rendering panel.",

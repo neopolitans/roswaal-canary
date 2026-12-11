@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.343",
+		date: "2026-12-11",
+		headline: "Dragging a node redraws only that node; a finger panning redraws no nodes.",
+		fixed: [
+			"Dragging a node redrew every node on every step. Only the node moved is redrawn now.",
+			"A finger panning the graph, or a mouse crossing it, redrew every node on every move. Neither redraws any now.",
+			"The zoom strip redrew all its buttons on every frame of a pan or zoom, and the grid read its colours from the stylesheet on every frame. Only the slider and the percentage follow the zoom now, and the grid reads its colours when the theme changes.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.342",
 		date: "2026-12-11",
 		headline: "Convert to Code Block takes a variable declared in the nodes with them.",

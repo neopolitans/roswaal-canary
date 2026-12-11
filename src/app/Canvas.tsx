@@ -10,6 +10,7 @@
 
 import {
 	type CSSProperties,
+	type MouseEvent as ReactMouseEvent,
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useCallback,
@@ -385,12 +386,19 @@ export function Canvas({
 	// input and an output with the same id -- Get Service takes a "service" and
 	// gives one back. Without the side, wiring the output would hide the input's
 	// editor.
+	// The same set while the pins it holds are the same: the graph's links are a
+	// new array after every edit, a node moved included, and a new set here
+	// rendered every node again for each step of a drag.
+	const connectedWas = useRef<ReadonlySet<string>>(new Set());
 	const connectedPins = useMemo(() => {
 		const set = new Set<string>();
 		for (const link of script.links) {
 			set.add(`out:${link.from.node}/${link.from.pin}`);
 			set.add(`in:${link.to.node}/${link.to.pin}`);
 		}
+		const was = connectedWas.current;
+		if (was.size === set.size && [...set].every((key) => was.has(key))) return was;
+		connectedWas.current = set;
 		return set;
 	}, [script.links]);
 
@@ -503,18 +511,33 @@ export function Canvas({
 	});
 	const across = wires.filter((wire) => wire.cuts.some((cut) => cut.inner));
 
+	// Each node's Growth is kept while its definition and config are the same
+	// objects, so a node that only moved is handed the same one and its view
+	// is not rendered again for it.
+	const grown = useRef(new Map<string, { def: unknown; config: unknown; growth: Growth }>());
 	const growth = useMemo(() => {
 		const map = new Map<string, Growth>();
+		const was = grown.current;
+		const now = new Map<string, { def: unknown; config: unknown; growth: Growth }>();
 		for (const node of script.nodes) {
 			const def = registry.get(node.def);
+			const kept = was.get(node.id);
+			if (kept && kept.def === def && kept.config === node.config) {
+				map.set(node.id, kept.growth);
+				now.set(node.id, kept);
+				continue;
+			}
 			const rule = growthRule(def);
 			// `growthState` rather than the count alone: a call wired from a
 			// declared function takes that function's arguments, and has none
 			// of its own to add or take away.
 			const state = growthState(def, node.config);
 			if (!rule || !state) continue;
-			map.set(node.id, { ...state, label: rule.label, rule });
+			const made = { ...state, label: rule.label, rule };
+			map.set(node.id, made);
+			now.set(node.id, { def, config: node.config, growth: made });
 		}
+		grown.current = now;
 		return map;
 	}, [script.nodes, registry]);
 
@@ -750,7 +773,10 @@ export function Canvas({
 				return;
 			}
 			const world = toWorld(e.clientX, e.clientY);
-			setPointer(world);
+			// Only a wire being drawn follows the pointer. Set on every move, it
+			// rendered the canvas and every node as a finger panned or a mouse
+			// merely crossed the graph.
+			if (g.kind === "wire") setPointer(world);
 			if (g.kind === "wire") {
 				const id = growTargetAt(e.clientX, e.clientY, g);
 				setGrowDrop((was) => {
@@ -1254,6 +1280,33 @@ export function Canvas({
 	}
 
 	// -- rendering ---------------------------------------------------------
+
+	// What every NodeView is handed, the same functions from render to render:
+	// each calls the latest of its handler. New functions each time, NodeView's
+	// memo never held, and every node rendered again on every step of a drag.
+	const nodeHandlers = useStableHandlers({
+		onNodePointerDown,
+		onPinPointerDown,
+		onPinPointerUp,
+		canAccept,
+		onEditCode,
+		onPinContextMenu: (e: ReactMouseEvent, id: string, pin: PinDef, side: "in" | "out") =>
+			onRequestPinMenu({ x: e.clientX, y: e.clientY }, id, pin, side),
+		onContextMenu: (e: ReactMouseEvent, id: string) => {
+			if (!selection.has(id)) store.select([id]);
+			// The menu, not a tap: the node stays picked.
+			const g = gesture.current;
+			if (g.kind === "move") g.untoggle = undefined;
+			const screen = { x: e.clientX, y: e.clientY };
+			const world = toWorld(e.clientX, e.clientY);
+			if (onRequestNodeMenu) {
+				// Stopped here, as a pin's is, or the canvas opens the palette on top.
+				e.preventDefault();
+				e.stopPropagation();
+				onRequestNodeMenu(screen, world, id);
+			} else onRequestMenu(screen, world);
+		},
+	});
 
 	const liveWire = (() => {
 		const g = gesture.current;
@@ -1848,35 +1901,20 @@ export function Canvas({
 						}
 						connected={connectedPins}
 						drag={wireDrag}
-						canAccept={canAccept}
-						onNodePointerDown={onNodePointerDown}
-						onPinPointerDown={onPinPointerDown}
-						onPinPointerUp={onPinPointerUp}
-						onPinContextMenu={(e, id, pin, side) =>
-							onRequestPinMenu({ x: e.clientX, y: e.clientY }, id, pin, side)
-						}
+						canAccept={nodeHandlers.canAccept}
+						onNodePointerDown={nodeHandlers.onNodePointerDown}
+						onPinPointerDown={nodeHandlers.onPinPointerDown}
+						onPinPointerUp={nodeHandlers.onPinPointerUp}
+						onPinContextMenu={nodeHandlers.onPinContextMenu}
 						onLiteralChange={onLiteralChange}
 						onLiteralType={onLiteralType}
 						literalField={typing.field}
-						onEditCode={onEditCode}
+						onEditCode={nodeHandlers.onEditCode}
 						onGrow={onGrow}
 						growth={growth.get(node.id) ?? null}
 						onRemoveEntry={onRemoveEntry}
 						onOpen={configText(node, "presence") === "outer" ? openFunction : undefined}
-						onContextMenu={(e, id) => {
-							if (!selection.has(id)) store.select([id]);
-							// The menu, not a tap: the node stays picked.
-							const g = gesture.current;
-							if (g.kind === "move") g.untoggle = undefined;
-							const screen = { x: e.clientX, y: e.clientY };
-							const world = toWorld(e.clientX, e.clientY);
-							if (onRequestNodeMenu) {
-								// Stopped here, as a pin's is, or the canvas opens the palette on top.
-								e.preventDefault();
-								e.stopPropagation();
-								onRequestNodeMenu(screen, world, id);
-							} else onRequestMenu(screen, world);
-						}}
+						onContextMenu={nodeHandlers.onContextMenu}
 					/>
 				))}
 
@@ -2277,9 +2315,34 @@ export { NODE };
 const NO_PINS: ReadonlySet<string> = new Set();
 
 /** The pins a node's problems name, which the node marks. */
+/** Kept per list, so a node whose problems did not change is handed the same set. */
+const faultPinsOf = new WeakMap<readonly Diagnostic[], ReadonlySet<string>>();
+
 function faultPins(list: readonly Diagnostic[] | undefined): ReadonlySet<string> {
 	if (!list?.some((d) => d.pin)) return NO_PINS;
-	return new Set(list.flatMap((d) => (d.pin ? [d.pin] : [])));
+	let pins = faultPinsOf.get(list);
+	if (!pins) {
+		pins = new Set(list.flatMap((d) => (d.pin ? [d.pin] : [])));
+		faultPinsOf.set(list, pins);
+	}
+	return pins;
+}
+
+/**
+ * The same functions on every render, each calling the latest of `handlers`:
+ * for props handed to many memoised children, which a new function would
+ * render again. The keys must not change from render to render.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: any handler's own signature is kept.
+function useStableHandlers<T extends Record<string, (...args: any[]) => any>>(handlers: T): T {
+	const latest = useRef(handlers);
+	latest.current = handlers;
+	return useMemo(() => {
+		const stable: Record<string, unknown> = {};
+		for (const key of Object.keys(latest.current))
+			stable[key] = (...args: unknown[]) => latest.current[key](...args);
+		return stable as T;
+	}, []);
 }
 
 /** Marks the one Instance node a drag over the canvas would set, and no other. */

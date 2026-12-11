@@ -185,10 +185,17 @@ export function GridLayer({ view }: { view: View }) {
 		return () => observer.disconnect();
 	}, []);
 
+	// The look, read from the stylesheet when it might have changed rather than
+	// on every frame of a pan: `getComputedStyle` was a fifth of the grid's time.
+	const look = useRef<{ version: number; size: number; style: GridStyle } | null>(null);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: size and version are redraw triggers.
 	useLayoutEffect(() => {
 		const canvas = ref.current;
-		if (canvas) draw(canvas, view, readStyle(canvas));
+		if (!canvas) return;
+		if (!look.current || look.current.version !== version || look.current.size !== size)
+			look.current = { version, size, style: readStyle(canvas) };
+		draw(canvas, view, look.current.style);
 	}, [view, size, version]);
 
 	return <canvas ref={ref} className="grid" aria-hidden="true" style={{ zIndex: LAYER.grid }} />;

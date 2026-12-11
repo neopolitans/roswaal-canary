@@ -201,8 +201,8 @@ export function CanvasStrip({
 	/** Nodes drawn at the wide width, a preference: the bounds follow it. */
 	wide: boolean;
 }) {
-	const view = useView();
-	const percent = Math.round(view.zoom * 100);
+	// The view is read by the slider and the percentage alone, so a pan or a
+	// zoom re-renders those two and not the strip's buttons and icons.
 	useTapToUndo(graph);
 
 	const fit = () => {
@@ -221,30 +221,20 @@ export function CanvasStrip({
 				className="tb icon-only"
 				title="Zoom in"
 				aria-label="Zoom in"
-				onClick={() => zoomTo(view.zoom * 1.25)}
+				onClick={() => zoomTo(store.getView().zoom * 1.25)}
 			>
 				<Icon name="plus" size={16} />
 			</button>
-			<input
-				className="strip-zoom"
-				type="range"
-				min={Math.round(ZOOM.min * 100)}
-				max={Math.round(ZOOM.max * 100)}
-				value={percent}
-				aria-label="Zoom"
-				onChange={(e) => zoomTo(Number(e.target.value) / 100)}
-			/>
+			<ZoomSlider />
 			<button
 				className="tb icon-only"
 				title="Zoom out"
 				aria-label="Zoom out"
-				onClick={() => zoomTo(view.zoom / 1.25)}
+				onClick={() => zoomTo(store.getView().zoom / 1.25)}
 			>
 				<Icon name="minus" size={16} />
 			</button>
-			<button className="strip-percent" title="Back to 100%" onClick={() => zoomTo(1)}>
-				{percent}%
-			</button>
+			<ZoomPercent />
 			<span className="strip-rule" />
 			<button
 				className="tb icon-only"
@@ -274,5 +264,29 @@ export function CanvasStrip({
 				<Icon name="fit" size={16} />
 			</button>
 		</div>
+	);
+}
+
+function ZoomSlider() {
+	const percent = Math.round(useView().zoom * 100);
+	return (
+		<input
+			className="strip-zoom"
+			type="range"
+			min={Math.round(ZOOM.min * 100)}
+			max={Math.round(ZOOM.max * 100)}
+			value={percent}
+			aria-label="Zoom"
+			onChange={(e) => zoomTo(Number(e.target.value) / 100)}
+		/>
+	);
+}
+
+function ZoomPercent() {
+	const percent = Math.round(useView().zoom * 100);
+	return (
+		<button className="strip-percent" title="Back to 100%" onClick={() => zoomTo(1)}>
+			{percent}%
+		</button>
 	);
 }

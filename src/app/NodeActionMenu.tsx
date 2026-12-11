@@ -9,6 +9,7 @@
  * uses: "Promote to Variable".
  */
 
+import { resolvePins } from "../core/nodeBox.js";
 import type { Registry } from "../core/nodes/index.js";
 import type { NodeScript } from "../core/schema.js";
 import { quickConnect, setPinned } from "./edits.js";
@@ -31,6 +32,7 @@ export function NodeActionMenu({
 	registry,
 	onAddNode,
 	onConvert,
+	onFold,
 	onClose,
 }: {
 	target: NodeMenuTarget;
@@ -40,6 +42,8 @@ export function NodeActionMenu({
 	onAddNode: () => void;
 	/** Convert to Nodes, for the Code Blocks given. */
 	onConvert?: (ids: string[]) => void;
+	/** Convert to Code Block (steps) or to Expression (values), for the nodes given. */
+	onFold?: (ids: string[], as: "block" | "expression") => void;
 	onClose: () => void;
 }) {
 	const promote: MenuEntry[] = promotionsFor(script, registry, target.nodeId).map((p) => ({
@@ -63,6 +67,21 @@ export function NodeActionMenu({
 	const blocks = isBlock(target.nodeId)
 		? picked.includes(target.nodeId)
 			? picked.filter(isBlock)
+			: [target.nodeId]
+		: [];
+	// Convert to Code Block for a step, to Expression for a value: this node,
+	// with the others of its kind picked beside it.
+	const kindOf = (id: string): "block" | "expression" | null => {
+		const node = script.nodes.find((n) => n.id === id);
+		const def = node && registry.get(node.def);
+		if (!node || !def || node.def === "script.begin" || isBlock(id)) return null;
+		const { inputs, outputs } = resolvePins(def, node.config, node.literals);
+		return [...inputs, ...outputs].some((p) => p.kind === "exec") ? "block" : "expression";
+	};
+	const foldAs = kindOf(target.nodeId);
+	const folding = foldAs
+		? picked.includes(target.nodeId)
+			? picked.filter((id) => kindOf(id) === foldAs)
 			: [target.nodeId]
 		: [];
 
@@ -94,6 +113,26 @@ export function NodeActionMenu({
 											"Makes nodes of the code, which still writes the same Luau. Undo puts it back.",
 										run: () => onConvert(blocks),
 									},
+								]
+							: [],
+				},
+				{
+					entries:
+						foldAs && onFold
+							? [
+									foldAs === "block"
+										? {
+												label: "Convert to Code Block",
+												title:
+													"Makes one Code Block of these steps and what feeds them, which still writes the same Luau. Undo puts them back.",
+												run: () => onFold(folding, "block"),
+											}
+										: {
+												label: "Convert to Expression",
+												title:
+													"Makes one Luau Expression of these values and what feeds them, which still writes the same Luau. Undo puts them back.",
+												run: () => onFold(folding, "expression"),
+											},
 								]
 							: [],
 				},

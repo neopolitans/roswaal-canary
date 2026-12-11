@@ -97,9 +97,10 @@ export function handWrittenLuauPage({ registry }: PageContext): DocPage {
 				t: "p",
 				text:
 					"**Convert to Nodes**, in the node menu of a Code Block or a Luau Expression, makes " +
-					"nodes of its code, operators too, and still writes the same Luau. Code Roswaal has " +
-					"no nodes for stays as it is. Select several to convert them together. Undo puts " +
-					"them back.",
+					"nodes of its code, operators too. **Convert to Code Block**, on a step, and **Convert " +
+					"to Expression**, on a value, go the other way: the nodes and what feeds only them " +
+					"become one. Each writes the same Luau as before, or says why it cannot. Select " +
+					"several to convert them together. Undo puts them back.",
 			},
 			{
 				t: "p",

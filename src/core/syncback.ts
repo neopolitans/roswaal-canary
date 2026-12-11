@@ -268,7 +268,7 @@ function align(c: readonly string[], d: readonly string[]): Alignment {
  * say the same thing in the same order compare equal, however they are set
  * out.
  */
-function tokensOf(body: string): string[] {
+export function tokensOf(body: string): string[] {
 	const out: string[] = [];
 	for (const t of tokenize(body)) {
 		if (t.kind === "whitespace" || t.kind === "eof") continue;
@@ -302,7 +302,7 @@ function tokensOf(body: string): string[] {
  * the end of a line comes back as a comment box, which the compiler writes on
  * the line above: the same file, as far as anything that runs it is concerned.
  */
-const sameTokens = (a: readonly string[], b: readonly string[]) => {
+export const sameTokens = (a: readonly string[], b: readonly string[]) => {
 	const code = (t: readonly string[]) => t.filter((x) => !x.startsWith("--"));
 	const words = (t: readonly string[]) =>
 		t
@@ -364,7 +364,10 @@ function remapIds<T>(value: T, ids: ReadonlyMap<string, string>): T {
 }
 
 /** Which pins of a node carry execution, by side. */
-function execPins(node: GraphNode, registry: Registry): { ins: Set<string>; outs: string[] } {
+export function execPins(
+	node: GraphNode,
+	registry: Registry,
+): { ins: Set<string>; outs: string[] } {
 	const def = registry.get(node.def);
 	if (!def) return { ins: new Set(), outs: [] };
 	const { inputs, outputs } = resolvePins(def, node.config, node.literals);
@@ -375,7 +378,7 @@ function execPins(node: GraphNode, registry: Registry): { ins: Set<string>; outs
 }
 
 /** The exec output a node's next statement hangs off, where it has one. */
-function continuationOf(node: GraphNode, registry: Registry): string | undefined {
+export function continuationOf(node: GraphNode, registry: Registry): string | undefined {
 	const { outs } = execPins(node, registry);
 	if (outs.length === 1) return outs[0];
 	return ["then", "completed", "after"].find((p) => outs.includes(p));

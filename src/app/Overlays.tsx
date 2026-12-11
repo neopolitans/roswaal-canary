@@ -86,6 +86,8 @@ export interface OverlaysProps {
 	onNodeMenuAddNode: () => void;
 	/** Convert to Nodes, from the node menu of a Code Block. */
 	onNodeMenuConvert?: (ids: string[]) => void;
+	/** Convert to Code Block or to Expression, from a step's or a value's node menu. */
+	onNodeMenuFold?: (ids: string[], as: "block" | "expression") => void;
 	onNodeMenuClose: () => void;
 
 	// -- windows -----------------------------------------------------------
@@ -165,6 +167,7 @@ export function Overlays(props: OverlaysProps) {
 					registry={props.registry}
 					onAddNode={props.onNodeMenuAddNode}
 					onConvert={props.onNodeMenuConvert}
+					onFold={props.onNodeMenuFold}
 					onClose={props.onNodeMenuClose}
 				/>
 			)}

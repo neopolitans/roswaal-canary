@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.339",
+		date: "2026-12-11",
+		headline: "Convert to Code Block and Convert to Expression: nodes become code, and back.",
+		added: [
+			"Convert to Code Block, in a step's node menu: the steps picked, what runs inside them and what feeds only them become one Code Block. A comment box over them goes into the code; a service or a module they read is declared for the script.",
+			"Convert to Expression, in a value's node menu: the values picked and what feeds only them become one Luau Expression, read where they were.",
+			"Each writes the same Luau as before, or changes nothing and says why: a name read outside, a value read in two places, steps with something else between them. Convert to Nodes takes either back.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.338",
 		date: "2026-12-11",
 		headline: "Operators become nodes, and Convert to Nodes works on Luau Expressions.",

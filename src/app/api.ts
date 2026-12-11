@@ -857,6 +857,12 @@ export const api = {
 			draft,
 			...(script ? { script } : {}),
 		}),
+	/** Convert to Code Block or to Expression: the graph with these nodes folded into one, not saved. */
+	fold: (path: string, nodes: string[], as: "block" | "expression", script: NodeScript) =>
+		post<{ ok: true; script: NodeScript; made: string } | { ok: false; reason: string }>(
+			"/api/script/fold",
+			{ path, nodes, as, script },
+		),
 	/** Convert to Nodes: the graph with these Code Blocks made into nodes, not saved. */
 	unfold: (path: string, nodes: string[], script: NodeScript) =>
 		post<{ script: NodeScript; preview: SyncbackPreview }>("/api/script/unfold", {

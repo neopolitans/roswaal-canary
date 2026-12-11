@@ -2342,6 +2342,38 @@ export function App() {
 	);
 
 	/**
+	 * Convert to Code Block and Convert to Expression: nodes folded into one,
+	 * writing the same Luau (core/fold.ts), as one edit Undo puts back; a
+	 * refusal says why, and changes nothing.
+	 */
+	const foldNodes = useCallback(
+		async (ids: string[], as: "block" | "expression") => {
+			const { path: graphPath, script: before } = store.getSnapshot();
+			if (!graphPath || !before) return;
+			let answer: Awaited<ReturnType<typeof api.fold>>;
+			try {
+				answer = await api.fold(graphPath, ids, as, before);
+			} catch (err) {
+				notify("Not converted", errorMessage(err));
+				return;
+			}
+			if (!answer.ok) {
+				notify("Not converted", answer.reason);
+				return;
+			}
+			const now = store.getSnapshot();
+			if (now.path !== graphPath || now.script !== before) {
+				notify("Not converted", "The graph changed meanwhile. Convert it again.");
+				return;
+			}
+			const { script, made } = answer;
+			store.edit(() => script, { keepNames: true });
+			store.select([made]);
+		},
+		[notify],
+	);
+
+	/**
 	 * Convert to Nodes: Code Blocks made into the nodes their code imports as,
 	 * writing the same Luau. A change that stays within the blocks is one edit
 	 * Undo puts back; one that reaches further -- a loop reading a local that
@@ -3780,6 +3812,7 @@ export function App() {
 					nodeMenu && setMenu({ screen: nodeMenu.screen, world: nodeMenu.world })
 				}
 				onNodeMenuConvert={(ids) => void convertBlocks(ids)}
+				onNodeMenuFold={(ids, as) => void foldNodes(ids, as)}
 				onNodeMenuClose={() => setNodeMenu(null)}
 				preview={previewOpen && compiled ? compiled : null}
 				onPreviewClose={() => setPreviewOpen(false)}

@@ -24,6 +24,7 @@
 
 import { VERSION } from "../cli/version.js";
 import { fromBase64, toBase64 } from "../core/base64.js";
+import { foldToBlock, foldToExpression } from "../core/fold.js";
 import { graphNameOf, importLuau, LARGEST_IMPORT } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
 import { NEW_PLACE_FILE } from "../core/newProject.js";
@@ -2093,6 +2094,36 @@ export class ApiSession {
 				if (!result.ok)
 					throw new HttpError(422, `The draft could not be read as Luau. ${result.error}`);
 				return { script: result.script, preview: result.preview };
+			},
+
+			/**
+			 * Convert to Code Block and Convert to Expression (see core/fold.ts):
+			 * nodes folded into one, the graph's own compile the text and the
+			 * check. Not saved: the app applies it as one edit. A refusal is an
+			 * answer, with its reason, not an error.
+			 */
+			"POST /script/fold": async (req) => {
+				const project = this.project();
+				const body = fields<{
+					path: string;
+					nodes: string[];
+					as: "block" | "expression";
+					script?: NodeScript;
+				}>(req);
+				const relPath = toPosix(need(body.path, "path"));
+				const nodes = Array.isArray(body.nodes)
+					? body.nodes.filter((n) => typeof n === "string")
+					: [];
+				const graph = body.script ?? (await readScript(project, relPath));
+				const luaurc = await readLuaurcFiles(project);
+				const fold = body.as === "expression" ? foldToExpression : foldToBlock;
+				return fold({
+					script: graph,
+					registry: project.registry,
+					nodes,
+					compile: (script) => compileGraph(project, relPath, script, luaurc),
+					idPrefix: newId().slice(0, 8),
+				});
 			},
 
 			/**

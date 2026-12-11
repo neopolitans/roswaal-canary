@@ -228,6 +228,40 @@ describe("what becomes a node", () => {
 		expect(roundTrip(src)).toEqual(lines(src));
 	});
 
+	it("makes nodes of operators, each line written back as it was (canary.338)", () => {
+		const head =
+			'--!strict\nlocal a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4\nlocal t = {}\nlocal s = "x"\n';
+		const cases: [string, string[]][] = [
+			["#t", ["table.length"]],
+			["#s", ["string.len"]],
+			["a + b + c", ["math.add"]],
+			["a - (b - c)", ["math.sub", "math.sub"]],
+			["(a + b) * c", ["math.mul", "math.add"]],
+			["(a * b) + c", ["math.add", "math.mul"]],
+			["a / b * c", ["math.mul", "math.div"]],
+			["a ^ b ^ c", ["math.pow", "math.pow"]],
+			["-(a + b)", ["math.neg", "math.add"]],
+			['s .. "y" .. s', ["string.concat"]],
+			["a == b and c ~= d", ["logic.and", "compare.eq", "compare.neq"]],
+			["not (a < b)", ["logic.not", "compare.lt"]],
+			["a % 2 == 0", ["compare.eq", "math.mod"]],
+		];
+		for (const [expr, defs] of cases) {
+			const src = `${head}local r = ${expr}\nprint(r)\n`;
+			const script = imported(src);
+			const made = defsOf(script);
+			for (const def of defs) expect(made, expr).toContain(def);
+			expect(made, expr).not.toContain("value.expression");
+			expect(roundTrip(src), expr).toEqual(lines(src));
+		}
+		// Kept as Luau where no node writes it as the file does.
+		for (const expr of ["a // b", "- -a", "2 ^ -1", "a + (b :: number)", "a +\n\tb"]) {
+			const src = `${head}local r = ${expr}\nprint(r)\n`;
+			expect(defsOf(imported(src)), expr).toContain("value.expression");
+			expect(roundTrip(src), expr).toEqual(lines(src));
+		}
+	});
+
 	it("puts a cast on a library or engine call onto its node, as the result pin's cast", () => {
 		const cases: [string, string, string][] = [
 			[

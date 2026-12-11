@@ -55,8 +55,11 @@ export function NodeActionMenu({
 		script.nodes.some((n) => n.id === id),
 	);
 	const connectable = picked.length > 1 && picked.includes(target.nodeId);
-	// Convert to Nodes: this Code Block, with the others picked beside it.
-	const isBlock = (id: string) => script.nodes.find((n) => n.id === id)?.def === "code.custom";
+	// Convert to Nodes: this Code Block or Luau Expression, with the others picked beside it.
+	const isBlock = (id: string) => {
+		const def = script.nodes.find((n) => n.id === id)?.def;
+		return def === "code.custom" || def === "value.expression";
+	};
 	const blocks = isBlock(target.nodeId)
 		? picked.includes(target.nodeId)
 			? picked.filter(isBlock)

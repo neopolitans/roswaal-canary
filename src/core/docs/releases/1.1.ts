@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.338",
+		date: "2026-12-11",
+		headline: "Operators become nodes, and Convert to Nodes works on Luau Expressions.",
+		added: [
+			"Convert to Nodes is in a Luau Expression's node menu too: `#parts` becomes Table Length, written back the same.",
+		],
+		changed: [
+			"Importing Luau, Live Sync and Apply to graph make nodes of operators: `+`, `-`, `*`, `/`, `%`, `^`, comparisons, `and`, `or`, `not`, `..` and `#`. A run of one operator is one node, `a + b + c` one Add, and brackets in the file stay on the node. An operator stays a Luau Expression where no node writes it as the file does: `//`, an operand that is not a number for the number nodes, a cast, or one written over several lines.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.337",
 		date: "2026-12-11",
 		headline: "Rest the cursor on a name for what it is, as hovering shows: on a tablet too.",

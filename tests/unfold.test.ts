@@ -121,4 +121,31 @@ describe("Convert to Nodes", () => {
 		expect(after).toBe(before);
 		expect(preview.added.length).toBeLessThanOrEqual(preview.code.count);
 	});
+
+	it("makes nodes of a Luau Expression, through the line of what reads it (canary.338)", () => {
+		// print(#parts), its `#parts` a Luau Expression, as a graph from before canary.338 has it.
+		const imported = importLuau("--!strict\nlocal parts = {}\nprint(#parts)\n", {
+			name: "Demo",
+			scriptClass: "Script",
+			target: "roblox",
+			idPrefix: "s",
+		});
+		if (!imported.ok) throw new Error(imported.error);
+		const graph = imported.script;
+		const length = graph.nodes.find((n) => n.def === "table.length") as GraphNode;
+		const feeding = new Set(
+			graph.links.filter((l) => l.to.node === length.id).map((l) => l.from.node),
+		);
+		graph.links = graph.links.filter((l) => l.to.node !== length.id);
+		graph.nodes = graph.nodes.filter((n) => !feeding.has(n.id) || n.def !== "variable.get");
+		Object.assign(length, {
+			def: "value.expression",
+			literals: { code: { t: "raw", v: "#parts" } },
+		});
+
+		const { script, before, after } = convert(graph, [length.id]);
+		expect(after).toBe(before);
+		expect(defs(script)).toContain("table.length");
+		expect(defs(script)).not.toContain("value.expression");
+	});
 });

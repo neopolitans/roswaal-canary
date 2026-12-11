@@ -32,6 +32,7 @@ import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
 import type { PlaceInstanceInfo } from "../core/rbx/browse.js";
 import {
+	type GraphNode,
 	indentUnit,
 	type NodeDef,
 	type RoswaalConfig,
@@ -2359,12 +2360,22 @@ export function App() {
 				return;
 			}
 			const { script, preview } = answer;
-			if (preview.added.length <= preview.code.count) {
+			// Nothing became nodes: what was asked about is back, word for word, as
+			// a Code Block or a Luau Expression among the nodes the import made.
+			const raw = (def: string) => def === "code.custom" || def === "value.expression";
+			const textOf = (n: GraphNode) => {
+				const code = n.literals?.code;
+				return code && "v" in code ? String(code.v) : "";
+			};
+			const added = new Set(preview.added.map((n) => n.id));
+			const still = new Set(script.nodes.filter((n) => added.has(n.id) && raw(n.def)).map(textOf));
+			const asked = before.nodes.filter((n) => ids.includes(n.id)).map(textOf);
+			if (asked.every((text) => still.has(text))) {
 				notify(
 					"Nothing to convert",
 					ids.length === 1
-						? "Roswaal has no nodes for this code yet, so it stays a Code Block."
-						: "Roswaal has no nodes for this code yet, so they stay Code Blocks.",
+						? "Roswaal has no nodes for this code yet, so it stays as it is."
+						: "Roswaal has no nodes for this code yet, so they stay as they are.",
 				);
 				return;
 			}

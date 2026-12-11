@@ -77,9 +77,10 @@ export interface SyncbackInput {
 	/** Hears why each try at a patch was given up, for tests and debugging. */
 	trace?: (message: string) => void;
 	/**
-	 * Code Blocks to make nodes of: Convert to Nodes. Their lines are taken as
-	 * changed though the draft has them as they were, and they are not kept as
-	 * Code Blocks, so the import's nodes for them stand.
+	 * Code Blocks and Luau Expressions to make nodes of: Convert to Nodes.
+	 * Their lines -- an expression's, those of what reads it -- are taken as
+	 * changed though the draft has them as they were, and a Code Block is not
+	 * kept as one, so the import's nodes for them stand.
 	 */
 	unfold?: readonly string[];
 }
@@ -178,6 +179,26 @@ interface Alignment {
 	/** For each old line, the draft line it is, or -1. */
 	dOf: number[];
 	hunks: { cStart: number; cEnd: number; dStart: number; dEnd: number }[];
+}
+
+/**
+ * The old lines Convert to Nodes re-imports for a node: a Code Block's own;
+ * a Luau Expression's, which has none of its own, the lines of what it is
+ * read by, wire by wire, as the compiler writes it into them (canary.338).
+ */
+function unfoldLines(
+	graph: NodeScript,
+	oldLines: ReadonlyMap<string, number[]>,
+	id: string,
+	seen: Set<string> = new Set(),
+): number[] {
+	if (seen.has(id)) return [];
+	seen.add(id);
+	const own = oldLines.get(id);
+	if (own) return own;
+	return graph.links
+		.filter((l) => l.from.node === id)
+		.flatMap((l) => unfoldLines(graph, oldLines, l.to.node, seen));
 }
 
 /**
@@ -1758,7 +1779,7 @@ export function syncbackDraft(input: SyncbackInput): SyncbackResult {
 	}
 	const alignment = unmatch(
 		align(oldText.body, draft.body),
-		(input.unfold ?? []).flatMap((id) => oldLines.get(id) ?? []),
+		(input.unfold ?? []).flatMap((id) => unfoldLines(graph, oldLines, id)),
 	);
 
 	// Imported twice: whole, as the graph's import mode lays a file out, for

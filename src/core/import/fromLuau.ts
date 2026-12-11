@@ -493,8 +493,16 @@ class Importer {
 				const inner = e.inner.kind;
 				if (inner === "call" || inner === "methodCall" || inner === "varargs")
 					return this.luau(e, graph, below(0));
+				// An operator keeps its brackets on its node, needed or not.
+				if (inner === "binary" || inner === "unary")
+					return (
+						this.operatorNode(e.inner, scope, graph, near, true) ?? this.luau(e, graph, below(0))
+					);
 				return this.expr(e.inner, scope, graph, near);
 			}
+			case "unary":
+			case "binary":
+				return this.operatorNode(e, scope, graph, near) ?? this.luau(e, graph, below(0));
 			case "name": {
 				const ref = scope.get(e.name);
 				if (ref?.kind === "pin") {
@@ -630,6 +638,123 @@ class Importer {
 		if (node.def !== "function.callValue" && !(def && castsResult(def))) return false;
 		node.config = { ...node.config, [RESULT_CAST]: this.text(type).trim() };
 		return true;
+	}
+
+	/**
+	 * An operator as the node that writes it (canary.338): `#parts` as Table
+	 * Length, `a + b + c` as one Add of three, `not ok` as Not, `x == y` as
+	 * Equal. A run of one operator is one node, as its pins grow to (up to
+	 * eight): Luau reads `..` from the right and the rest from the left, as
+	 * the node writes them. `bracketed`: written in brackets, kept on the
+	 * node (its parens), whether Luau needs them or not, so the file comes
+	 * back as it was.
+	 *
+	 * Undefined, which leaves it Luau, where no node writes it as the file
+	 * does: `//`; an operand known to be a type the number nodes do not take
+	 * (a Vector3's `+` is its own node, not yet matched here); brackets round
+	 * a node with no parens of its own (Join, Length).
+	 */
+	private operatorNode(
+		e: Extract<Expr, { kind: "binary" } | { kind: "unary" }>,
+		scope: Scope,
+		graph: string | undefined,
+		near: { x: number; y: number },
+		bracketed = false,
+	): Value | undefined {
+		// A rewrite inside it (Modern's `a and b or c` as an if-expression,
+		// `game.Players` as `Players`) is made on its text: kept as Luau.
+		if (this.edits.some((x) => x.start < e.end && x.end > e.start)) return undefined;
+		// Written over several lines: kept as Luau, which keeps the lines. As
+		// nodes it would come back on one.
+		if (this.src.slice(e.start, e.end).includes("\n")) return undefined;
+		const below = (k: number) => ({ x: near.x - 240, y: near.y + 90 + k * 70 });
+		const typeOf = (x: Expr): string | undefined => {
+			// A script variable has the type its declaration gave it: `local s = "x"` is a string.
+			if (x.kind === "name") {
+				const ref = scope.get(x.name);
+				if (ref?.kind === "variable") {
+					const declared = this.variables.find((v) => v.id === ref.id)?.type;
+					if (declared && declared !== "any") return declared;
+				}
+			}
+			return literalTypeOf(x) ?? this.knownType(x, scope);
+		};
+		const numeric = (x: Expr) => {
+			const type = typeOf(x);
+			return type === undefined || type === "number";
+		};
+		// Where the compiler brackets a negation -- under another, so it never
+		// writes `--`, or on the right of `^` -- the operator stays Luau, so the
+		// line comes back as it was written: `- -a`, `2 ^ -1`.
+		const negation = (x: Expr) => x.kind === "unary" && x.op === "-";
+		// An operand the nodes would write another way is fed as its text: in
+		// brackets round something not an operator (a node keeps no brackets
+		// there), or a string not in double quotes (a string pin writes them).
+		// A cast is bracketed wherever an operator takes it, so an operator
+		// with one stays Luau whole (below).
+		const operand = (x: Expr, k: number): Value =>
+			(x.kind === "paren" && x.inner.kind !== "binary" && x.inner.kind !== "unary") ||
+			(x.kind === "string" && !x.raw.startsWith('"'))
+				? this.luau(x, graph, below(k))
+				: this.expr(x, scope, graph, below(k));
+		const make = (def: string, config: Record<string, unknown>): string | undefined => {
+			if (bracketed && !OPERATOR_PILLS.has(def)) return undefined;
+			const all = bracketed ? { ...config, parens: true } : config;
+			return this.node(def, graph, below(0), Object.keys(all).length > 0 ? { config: all } : {});
+		};
+
+		if (e.kind === "unary") {
+			let def: string | undefined;
+			let pin = "a";
+			if (e.op === "not") def = "logic.not";
+			else if (e.op === "-" && numeric(e.operand) && !negation(e.operand)) def = "math.neg";
+			else if (e.op === "#") {
+				const text = typeOf(e.operand) === "string";
+				def = text ? "string.len" : "table.length";
+				pin = text ? "value" : "table";
+			}
+			if (!def || e.operand.kind === "cast") return undefined;
+			const id = make(def, {});
+			if (!id) return undefined;
+			this.feed(operand(e.operand, 1), { node: id, pin });
+			return { kind: "wire", node: id, pin: "result" };
+		}
+
+		const op = e.op;
+		const many = OPERATOR_RUNS[op];
+		const pair = OPERATOR_PAIRS[op];
+		const def = many ?? pair;
+		if (!def) return undefined;
+		if (ARITHMETIC.has(op) && !(numeric(e.left) && numeric(e.right))) return undefined;
+		if (op === "^" && negation(e.right)) return undefined;
+		// A run of the one operator: `a + b + c` is ((a + b) + c), `a .. b .. c` is (a .. (b .. c)).
+		const operands: Expr[] = [];
+		if (many && op === "..") {
+			let at: Expr = e;
+			while (at.kind === "binary" && at.op === op) {
+				operands.push(at.left);
+				at = at.right;
+			}
+			operands.push(at);
+		} else if (many) {
+			let at: Expr = e;
+			while (at.kind === "binary" && at.op === op) {
+				operands.unshift(at.right);
+				at = at.left;
+			}
+			operands.unshift(at);
+		} else operands.push(e.left, e.right);
+		if (operands.length > 8 || operands.some((x) => x.kind === "cast")) return undefined;
+		if (ARITHMETIC.has(op) && !operands.every(numeric)) return undefined;
+		const id = make(def, many ? { args: operands.length } : {});
+		if (!id) return undefined;
+		operands.forEach((x, i) => {
+			this.feed(operand(x, i + 1), {
+				node: id,
+				pin: many ? `a${i}` : i === 0 ? "a" : "b",
+			});
+		});
+		return { kind: "wire", node: id, pin: "result" };
 	}
 
 	/** An expression kept as its text. */
@@ -2850,6 +2975,45 @@ function classOfFunction(stat: Stat): string | undefined {
 }
 
 /** The type Luau gives a literal: `90` and `-1` numbers, `"a"` a string, `true` a boolean. */
+/** The operators a node takes a run of: one node, its pins as many as the operands. */
+const OPERATOR_RUNS: Record<string, string> = {
+	"+": "math.add",
+	"-": "math.sub",
+	"*": "math.mul",
+	"/": "math.div",
+	and: "logic.and",
+	or: "logic.or",
+	"..": "string.concat",
+};
+
+/** The operators a node takes two of. */
+const OPERATOR_PAIRS: Record<string, string> = {
+	"%": "math.mod",
+	"^": "math.pow",
+	"==": "compare.eq",
+	"~=": "compare.neq",
+	"<": "compare.lt",
+	"<=": "compare.lte",
+	">": "compare.gt",
+	">=": "compare.gte",
+};
+
+/** The number nodes' operators: their operands must be numbers, or not known to be anything else. */
+const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "^"]);
+
+/** The operator nodes drawn as pills, which keep brackets of their own (`parens`). */
+const OPERATOR_PILLS: ReadonlySet<string> = new Set([
+	...Object.values(OPERATOR_PAIRS),
+	"math.add",
+	"math.sub",
+	"math.mul",
+	"math.div",
+	"math.neg",
+	"logic.and",
+	"logic.or",
+	"logic.not",
+]);
+
 export function literalTypeOf(expr: Expr | undefined): "number" | "string" | "boolean" | undefined {
 	if (!expr) return undefined;
 	switch (expr.kind) {

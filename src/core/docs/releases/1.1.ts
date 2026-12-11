@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.340",
+		date: "2026-12-11",
+		headline: "Add to selection on the touch bar: Shift for a finger.",
+		added: [
+			"Add to selection, on the bar along the bottom of a touch screen: on, a tap adds a node or a comment to the selection or takes it out, and a held finger's marquee adds what it takes in. Tap it again to turn it off.",
+		],
+		changed: [
+			"The Attributions, the Terms of Service and the Privacy Policy were read in full again and are marked reviewed on 11 December 2026.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.339",
 		date: "2026-12-11",
 		headline: "Convert to Code Block and Convert to Expression: nodes become code, and back.",

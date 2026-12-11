@@ -177,14 +177,18 @@ export const REVIEWS: Record<
 	// 12 Nov 2026, for 0.230.2, once the Luau team allowed the Luau logo: its
 	// entry, and that Roswaal is not made by the Luau team. Verified again on
 	// 13 Nov 2026, for 0.236.3: its Definitions, and the Luau Team line in full.
-	attributions: { status: "verified", date: "2026-11-13", reviewers: ["neopolitans"] },
+	// Read in full again on 11 Dec 2026, at 1.1.0-canary.339: the VT323 row and
+	// the Place Editor's paths (canary.322).
+	attributions: { status: "verified", date: "2026-12-11", reviewers: ["neopolitans"] },
 	// Verified by the author for 0.219.7: the You May and You May Not lists,
 	// the services and their terms, and what is Roswaal's and what is not.
 	// Verified again on 13 Nov 2026, for 0.236.3: Who Roswaal is for, Sign in
 	// with Roblox being optional, the Definitions and the Luau Team. For 0.236.4
 	// the author approved the Roblox App Terms paragraph word for word. Read
-	// again by the author on 13 Nov 2026, as it stands at 0.239.0.
-	terms: { status: "verified", date: "2026-11-13", reviewers: ["neopolitans"] },
+	// again by the author on 13 Nov 2026, as it stands at 0.239.0. Read in full
+	// again on 11 Dec 2026, at 1.1.0-canary.339: governing law (canary.322) and
+	// Who Roswaal is for with no age limit (canary.326).
+	terms: { status: "verified", date: "2026-12-11", reviewers: ["neopolitans"] },
 	// Verified by the author for 0.219.9, and again for 0.220.3 with each
 	// permission named and the files on each browser and system. Verified again
 	// on 13 Nov 2026, for 0.236.3: the daemon's key, openid without profile,
@@ -193,7 +197,9 @@ export const REVIEWS: Record<
 	// worded as the author verified them there. Read again by the author on
 	// 13 Nov 2026, as it stands at 0.239.0: where the sign-in is kept on each
 	// system, and the downloads' folder, 30 days and list of project folders.
-	privacy: { status: "verified", date: "2026-11-13", reviewers: ["neopolitans"] },
+	// Read in full again on 11 Dec 2026, at 1.1.0-canary.339: the rights section
+	// (nothing held to give, canary.325), Cloudflare, and the asset types downloaded.
+	privacy: { status: "verified", date: "2026-12-11", reviewers: ["neopolitans"] },
 	// Read by the author for 0.65.0, against the RFC and against the editor.
 	// Not verified, and deliberately: every rule on it is checked against
 	// `require-by-string-aliases.html` and against what Roswaal does with it,

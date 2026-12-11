@@ -96,6 +96,7 @@ import { configText, functionNameOf } from "./nodeConfig.js";
 import { ProblemNotes, problemsByNode } from "./ProblemNotes.jsx";
 import { commentColor, pinColor } from "./palette.js";
 import { placeClassAt } from "./placeOutline.js";
+import { selectAdding } from "./selectAdding.js";
 import { useEditor, useStore, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
 
@@ -725,12 +726,14 @@ export function Canvas({
 			// A held finger that moves draws a marquee from where it was held.
 			if (g.kind === "hold") {
 				if (Math.hypot(e.clientX - g.client.x, e.clientY - g.client.y) < 8) return;
-				store.clearSelection();
+				// Add to selection (the touch bar's Shift) keeps what is picked.
+				const adding = selectAdding.get();
+				if (!adding) store.clearSelection();
 				setHoldAt(null);
 				gesture.current = {
 					kind: "marquee",
 					origin: toWorld(g.client.x, g.client.y),
-					additive: false,
+					additive: adding,
 				};
 				setMarquee(rectFromPoints(gesture.current.origin, toWorld(e.clientX, e.clientY)));
 				return;
@@ -991,7 +994,7 @@ export function Canvas({
 			return;
 		}
 		if (e.button !== 0) return;
-		const additive = e.shiftKey || e.ctrlKey;
+		const additive = e.shiftKey || e.ctrlKey || selectAdding.get();
 		if (!additive) store.clearSelection();
 		gesture.current = { kind: "marquee", origin: toWorld(e.clientX, e.clientY), additive };
 	}
@@ -1003,7 +1006,7 @@ export function Canvas({
 		e.stopPropagation();
 
 		const already = selection.has(nodeId);
-		if (e.shiftKey || e.ctrlKey) store.select([nodeId], "toggle");
+		if (e.shiftKey || e.ctrlKey || selectAdding.get()) store.select([nodeId], "toggle");
 		else if (!already) store.select([nodeId]);
 
 		const ids = new Set(store.getSnapshot().selection);
@@ -1190,7 +1193,7 @@ export function Canvas({
 		if (e.button !== 0) return;
 		e.stopPropagation();
 
-		if (e.shiftKey || e.ctrlKey) store.select([comment.id], "toggle");
+		if (e.shiftKey || e.ctrlKey || selectAdding.get()) store.select([comment.id], "toggle");
 		else if (!selection.has(comment.id)) store.select([comment.id]);
 
 		// Membership is captured now, not tracked. A node that was inside when

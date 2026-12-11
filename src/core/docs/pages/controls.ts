@@ -126,6 +126,10 @@ export function controlsPage(): DocPage {
 										"As `Ctrl` + `Z` and `Ctrl` + `Y` do",
 									],
 									[
+										"**Add to selection**, along the bottom",
+										"What `Shift` does: on, a tap adds a node to the selection or takes it out, and a held finger's marquee adds what it takes in. Tap it again to turn it off",
+									],
+									[
 										"**Align**, **Copy**, **Cut**, **Duplicate**, **Delete**, **Paste**, along the bottom",
 										"What their shortcuts do, to the selection. Node Design's logic graph has the same bar. Icons or words: **Settings → Workspace → Action buttons**",
 									],

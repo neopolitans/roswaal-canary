@@ -10,6 +10,7 @@ import type { NodeScript } from "../core/schema.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 import type { ActionLabels, ActionRowStyle } from "./preferences.js";
+import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import { useStore } from "./store.js";
 
 /**
@@ -47,6 +48,7 @@ export function TouchBar({
 		);
 	// Read at render: the bar redraws with the editor on every edit.
 	const history = { undo: store.canUndo(), redo: store.canRedo() };
+	const adding = useSelectAdding();
 
 	// One action. Its name is always its accessible name and its tooltip -- a
 	// long press shows it on an iPad -- so choosing icons hides a word, never
@@ -74,6 +76,16 @@ export function TouchBar({
 		<div className={cx("touch-bar-group", style === "unified" && "unified")}>
 			{action("Undo", "undo", "z", true, locked || !history.undo)}
 			{action("Redo", "redo", "y", true, locked || !history.redo)}
+			{/* Shift for a finger: taps and the held finger's marquee add to the selection. */}
+			<button
+				className={cx(labels === "icons" ? "tb icon-only" : "tb", adding && "on")}
+				title="Add to selection: taps and a marquee add to what is picked, as Shift does"
+				aria-label="Add to selection"
+				aria-pressed={adding}
+				onClick={() => selectAdding.set(!adding)}
+			>
+				{labels === "icons" ? <Icon name="vpSelect" size={24} /> : "Add to selection"}
+			</button>
 			{/* A lines the selection up on the node picked first. */}
 			{selected > 1 && action("Align", "straighten", "a", false, locked)}
 			{selected > 0 && (

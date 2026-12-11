@@ -139,6 +139,59 @@ describe("Convert to Code Block", () => {
 		expect(luau(back.script)).toBe(luau(main));
 	});
 
+	it("takes a script variable its Initialize Variable declared with it (the author's Spawn)", () => {
+		const r = importLuau(
+			[
+				"--!strict",
+				"print(1)",
+				'local Spawn = workspace:FindFirstChildOfClass("SpawnLocation")',
+				"Spawn.Neutral = true",
+				"Spawn.TeamColor = BrickColor.random()",
+				"",
+			].join("\n"),
+			{ name: "T", scriptClass: "Script", target: "roblox", idPrefix: "t" },
+		);
+		if (!r.ok) throw new Error(r.error);
+		const s = r.script;
+		expect(s.variables.map((v) => v.name)).toContain("Spawn");
+		const steps = s.nodes
+			.filter(
+				(n) =>
+					(n.def === "variable.init" && n.config?.name === "Spawn") ||
+					n.def === "roblox.setProperty",
+			)
+			.map((n) => n.id);
+		const result = fold(foldToBlock, s, steps);
+		if (!result.ok) throw new Error(result.reason);
+		// Kept, it was declared again at the top as nil.
+		expect(result.script.variables.map((v) => v.name)).not.toContain("Spawn");
+		expect(write(result.script).code).not.toMatch(/local Spawn = nil/);
+		expect(luau(result.script)).toBe(luau(s));
+		const compiled = write(result.script);
+		const back = syncbackDraft({
+			graph: result.script,
+			compiled,
+			draft: compiled.code,
+			registry,
+			compile: write,
+			idPrefix: "u",
+			unfold: [result.made],
+		});
+		if (!back.ok) throw new Error(back.error);
+		expect(ids(back.script, "roblox.setProperty")).toHaveLength(2);
+		expect(luau(back.script)).toBe(luau(s));
+		// And folded again, as the author tried.
+		const again = fold(
+			foldToBlock,
+			back.script,
+			back.script.nodes
+				.filter((n) => n.def === "variable.init" || n.def === "roblox.setProperty")
+				.map((n) => n.id),
+		);
+		if (!again.ok) throw new Error(again.reason);
+		expect(luau(again.script)).toBe(luau(s));
+	});
+
 	it("refuses steps whose names are read outside, and a value", () => {
 		const s = graph();
 		// Initialize Variable total: the loop and the print read it after.

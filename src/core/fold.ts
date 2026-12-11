@@ -316,8 +316,23 @@ export function foldToBlock(input: FoldInput): FoldResult {
 	const links: Link[] = [{ ...execInto[0], to: { node: made.id, pin: "in" } }];
 	if (execOut[0]) links.push({ ...execOut[0], from: { node: made.id, pin: "then" } });
 	const gone = new Set([...set, ...left]);
+	// A script variable an Initialize Variable here declared goes with it: the
+	// Code Block's `local` declares it now. Kept, with no node to write it in
+	// place, the compiler declared it again at the top as nil.
+	const declared = new Set(
+		script.nodes
+			.filter((n) => gone.has(n.id) && n.def === "variable.init")
+			.map((n) => n.config?.variable)
+			.filter((v): v is string => typeof v === "string"),
+	);
+	const kept = script.variables.filter(
+		(v) =>
+			!declared.has(v.id) ||
+			script.nodes.some((n) => !gone.has(n.id) && n.config?.variable === v.id),
+	);
 	const next: NodeScript = {
 		...replaced(script, gone, made, links),
+		variables: kept,
 		comments: script.comments.filter((c) => !boxes.has(c.id)),
 		...(services.length > 0 ? { services } : {}),
 		...(Object.keys(serviceNames).length > 0 ? { serviceNames } : {}),

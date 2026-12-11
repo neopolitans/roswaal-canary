@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.342",
+		date: "2026-12-11",
+		headline: "Convert to Code Block takes a variable declared in the nodes with them.",
+		fixed: [
+			"Convert to Code Block refused steps whose Initialize Variable declared a script variable, such as code converted to nodes and back: the variable stayed in Variables and was declared again at the top. It now goes with the steps, and the Code Block declares it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.341",
 		date: "2026-12-11",
 		headline:

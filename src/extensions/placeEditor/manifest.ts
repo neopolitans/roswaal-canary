@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.144.0",
+	version: "0.144.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.144.1",
+			roswaal: "1.1.0-canary.336",
+			date: "2026-12-11",
+			text: "Retired Tests switches, each as it was off: refreshTest (canary.316; refreshing every 0.5 s while flying cost no measurable CPU or GPU on the A12X, 10 Dec 2026), skyRestTest with its skyReachClip pipeline and the eye-moving waits, spreadOffTest with lightsWithoutSpread, and easeOffTest (canary.290; none made an appreciable difference on the A12X, 7 Dec 2026). app/projectRefresh.ts, only the refresh switch's, is gone. The place shader is unchanged. Their keys are in the retired list a saved profile or benchmark result reads past.",
+		},
 		{
 			version: "0.144.0",
 			roswaal: "1.1.0-canary.331",

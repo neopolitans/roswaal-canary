@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.336",
+		date: "2026-12-11",
+		headline: "Four finished test switches retired from the Rendering panel.",
+		changed: [
+			"The Tests group no longer has Project refreshed every half second, Sky maps redrawn only at rest, SurfaceLight side spread off or Lighting cells eased in off. Each was measured and made no difference worth keeping; the view behaves as it did with them off.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.335",
 		date: "2026-12-10",
 		headline:

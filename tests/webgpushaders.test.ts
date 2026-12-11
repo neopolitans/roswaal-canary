@@ -4164,44 +4164,6 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * from 12 up the roof lay past it, and shaded the hall only through the
 	 * reach's leak (SKY_REACH).
 	 */
-	/**
-	 * The test switch easeOffTest: a refill's cells take effect at once, as
-	 * before canary.277. M103 at a Grid level, the near cells back home from
-	 * 400 studs off: no ease runs, and the swap's frame and the frames after
-	 * are those of a view whose eases were never built, to the byte.
-	 */
-	it("reads a refill's lighting cells at once with the ease's test switch on", async () => {
-		const home: Camera = { eye: [60, 50, 60], at: [0, 0, 0], near: 0.5, far: 5000 };
-		const away: Camera = { ...home, eye: [460, 50, 60], at: [400, 0, 0] };
-		const run = async (switched: boolean) => {
-			const { scene, lighting } = m103();
-			const v = await settledView(scene, lighting, 16, true, away, switched, {
-				easeOffTest: switched,
-			});
-			const { view, inner, draw, shot } = v;
-			const was = view.redraws().skyCells;
-			let frames = 0;
-			for (; frames < 400; frames++) {
-				await draw(home);
-				if (view.redraws().skyCells !== was) break;
-			}
-			expect(frames).toBeLessThan(400);
-			expect(inner.easeNear.running || inner.easeCoarse.running).toBe(false);
-			const swap = await shot();
-			for (let i = 0; i < 30; i++) await draw(home);
-			expect(inner.easeNear.running || inner.easeCoarse.running).toBe(false);
-			const end = await shot();
-			expect(view.gpuErrors()).toEqual([]);
-			view.destroy();
-			return { swap, end, frames };
-		};
-		const switched = await run(true);
-		const never = await run(false);
-		expect(switched.frames).toBe(never.frames);
-		expect(switched.swap).toEqual(never.swap);
-		expect(switched.end).toEqual(never.end);
-	}, 180_000);
-
 	for (const kind of ["near", "coarse"] as const)
 		it(`eases the ${kind} lighting cells over after a refill`, async () => {
 			const { CELL_BLEND, CELL_EASE_PARTS } = await import(
@@ -5094,122 +5056,6 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	}, 180_000);
 
 	/**
-	 * The test switch skyRestTest: no sky map is drawn again for the eye's
-	 * height while it moves, and the maps cut parts at the reach in the
-	 * vertex stage (skyReachClip), never through the discarding skyReachDepth.
-	 * The sealed room under its cover stays shut as with the switch off. The
-	 * eye climbs 30 studs out through the roof: no refill while it climbs, so
-	 * the cover, now within the reach, is still left out and the open cell
-	 * beside the room sees the sky; at rest the maps catch up and the cover
-	 * shades it.
-	 */
-	it("keeps the sealed room shut with the sky maps redrawn only at rest, and catches up once the eye stops", async () => {
-		const { SKY_REACH } = await import("../src/extensions/placeEditor/app/viewport/view.js");
-		const eye = 8;
-		const blocks: [number[], number[]][] = [
-			[
-				[1200, 2, 1200],
-				[0, -1, 0],
-			],
-			...roomBlocks([-20, 0, -20], [20, 20, 20], 8),
-			[
-				[700, 4, 700],
-				[0, eye + SKY_REACH + 6, 0],
-			],
-		];
-		const { place, lighting } = await blockPlace(blocks);
-		const camera = (y: number): Camera => ({
-			eye: [0, y, -12],
-			at: [0, y - 2, 12],
-			near: 0.5,
-			far: 5000,
-		});
-		const { view, draw } = await placeView(place, lighting, camera(eye), { skyRestTest: true });
-		const inner = view as unknown as {
-			skyReachDepth: GPURenderPipeline;
-			skyReachClip?: GPURenderPipeline;
-		};
-		expect(inner.skyReachClip).toBeDefined();
-		// Draws under the discarding pipeline, counted while the switch is on.
-		let discarded = 0;
-		const proto = GPURenderPassEncoder.prototype as unknown as {
-			setPipeline: (p: GPURenderPipeline) => void;
-			drawIndexed: (...a: number[]) => void;
-		};
-		const setPipeline = proto.setPipeline;
-		const drawIndexed = proto.drawIndexed;
-		const current = new WeakMap<object, GPURenderPipeline>();
-		proto.setPipeline = function (this: object, p: GPURenderPipeline) {
-			current.set(this, p);
-			setPipeline.call(this, p);
-		};
-		proto.drawIndexed = function (this: object, ...a: number[]) {
-			if (current.get(this) === inner.skyReachDepth) discarded++;
-			drawIndexed.apply(this, a);
-		};
-		try {
-			const inside = await cellShares(view, [
-				[0, 6, 0],
-				[-12, 4, 10],
-				[12, 14, -10],
-				[0, 18, 0],
-			]);
-			for (const share of inside) expect(share).toBeLessThan(0.1);
-			const [open] = await cellShares(view, [[60, 4, 0]]);
-			expect(open).toBeGreaterThan(0.7);
-			// Up 30 studs over 60 frames, the eye moving every frame.
-			const begun = view.nearRefillsBegun();
-			const was = view.redraws();
-			for (let i = 1; i <= 60; i++) await draw(camera(eye + i / 2));
-			expect(view.nearRefillsBegun()).toBe(begun);
-			expect(view.redraws().farMaps).toBe(was.farMaps);
-			const [moving] = await cellShares(view, [[60, 4, 0]]);
-			expect(moving).toBeGreaterThan(0.7);
-			// At rest: the maps drawn again for the reach there, the cover within it.
-			await draw(camera(eye + 30), 60);
-			expect(view.nearRefillsBegun()).toBeGreaterThan(begun);
-			const [rested] = await cellShares(view, [[60, 4, 0]]);
-			expect(rested).toBeLessThan(0.15);
-			expect(discarded).toBe(0);
-			expect(view.gpuErrors()).toEqual([]);
-		} finally {
-			proto.setPipeline = setPipeline;
-			proto.drawIndexed = drawIndexed;
-			view.destroy();
-		}
-	}, 180_000);
-
-	/**
-	 * skyRestTest's cut at the reach (skyReachClip) brings the corners above
-	 * it down onto it: a block square to the axes is cut there exactly, as
-	 * skyReachDepth's discard cuts it. A hall whose walls (150 high) cross the
-	 * reach of a camera 12 up (128) and whose roof lies past it is drawn the
-	 * same, pixel for pixel, with the switch on and off.
-	 */
-	it("cuts parts across the reach in the vertex stage to the picture the discard drew", async () => {
-		const { hall, lighting } = await hallScene();
-		const camera: Camera = { eye: [-262, 12, -30], at: [300, 50, 30], near: 0.5, far: 5000 };
-		const run = async (on: boolean) => {
-			const { view, shot } = await placeView(hall, lighting, camera, { skyRestTest: on });
-			const s = await shot();
-			expect(view.gpuErrors()).toEqual([]);
-			view.destroy();
-			return s;
-		};
-		const off = await run(false);
-		const on = await run(true);
-		expect(lumaShift(off.px, on.px, off.red)).toEqual({
-			mean: 0,
-			darker: 0,
-			brighter: 0,
-			p50: 0,
-			p95: 0,
-			p99: 0,
-			max: 0,
-		});
-	}, 180_000);
-
-	/**
 	 * Studio's screen captures of a roof 112 studs above the camera darken
 	 * the floor under it as one 64 above does, of one 123 above not at all, and
 	 * with the camera raised 60 studs that roof darkens it again (SKY_REACH).
@@ -5360,29 +5206,6 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		// the light's plane, twice as wide as its face: lit, if far less.
 		expect(cells[16].up).toBeGreaterThan(unlit.up + 10);
 		expect(cells[16].up).toBeLessThan(pixel.up);
-		// The test switch spreadOffTest: the spread written as 0 into the
-		// lights (lightsWithoutSpread), SurfaceLights as before canary.282. The
-		// board at right angles to the face goes unlit by it, by the grid and per
-		// pixel; the board facing it is as it was; off again, as before.
-		const spreadOff = (on: boolean) =>
-			view.setRender({ ...DEFAULT_RENDER, features: { ...features, spreadOffTest: on } });
-		spreadOff(true);
-		await settle(camera);
-		const gridOff = await read();
-		view.setLightGrid(null);
-		await settle(camera);
-		const pixelOff = await read();
-		for (const [was, now] of [
-			[pixel, pixelOff],
-			[grid, gridOff],
-		] as const) {
-			expect(Math.abs(now.up - was.up)).toBeLessThan(2);
-			expect(now.board4).toBeLessThan(was.board4 - 20);
-			expect(now.board12).toBeLessThan(was.board12);
-		}
-		spreadOff(false);
-		await settle(camera);
-		expect(await read()).toEqual(pixel);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 	}, 240_000);

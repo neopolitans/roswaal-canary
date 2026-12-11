@@ -70,13 +70,9 @@ describe("the Rendering panel's switches", () => {
 			),
 		).toBe(true);
 		expect(FEATURES.filter((i) => i.optIn).map((i) => i.key)).toEqual([
-			"refreshTest",
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",
-			"skyRestTest",
-			"spreadOffTest",
-			"easeOffTest",
 			"particlesGpuTest",
 			"glowMrtTest",
 			"sunThroughThin",
@@ -114,6 +110,14 @@ describe("the Rendering panel's switches", () => {
 			"gridNoDirTest",
 			// canary.297's, now Settings' Texture compression.
 			"imagesAstcTest",
+			// canary.290's, which made no difference on the A12X (7 Dec 2026).
+			"skyRestTest",
+			"spreadOffTest",
+			"easeOffTest",
+			// canary.316's: refreshing while flying cost no measurable time (10 Dec 2026).
+			"refreshTest",
+			// canary.320's, now Shadow map precision (canary.331).
+			"sun16Test",
 		];
 		for (const key of retired) expect(isFeatureKey(key)).toBe(false);
 		const saved = {

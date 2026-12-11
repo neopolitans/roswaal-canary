@@ -201,7 +201,6 @@ import {
 	lightGridOuter,
 	lightGridRank,
 	lightsOfKinds,
-	lightsWithoutSpread,
 	METAL_DIFFUSE_CUT,
 	METAL_LAMP_CUT,
 	METAL_LIGHT_GLOSS,
@@ -3874,12 +3873,6 @@ export class WebGpuView implements ViewRenderer {
 	private skyMapDepth!: GPURenderPipeline;
 	/** As skyMapDepth, leaving out what is above the reach in its buffer: see mapSolidsBelow. */
 	private skyReachDepth!: GPURenderPipeline;
-	/**
-	 * As skyMapDepth, cut at the reach in its buffer in the vertex stage, with
-	 * no fragment stage: the test switch skyRestTest, built the first time it
-	 * is on. See mapSolidsBelow.
-	 */
-	private skyReachClip?: GPURenderPipeline;
 	/** Whether it was. */
 	private halfOn = false;
 
@@ -4474,10 +4467,9 @@ export class WebGpuView implements ViewRenderer {
 		// A light kind switched on or off: the lights the shaders walk, again
 		// (lightsOfKinds), and the grid filled again whole. The rest of the
 		// switches leave what it holds as it was: each filled it again, and
-		// its costlier cascades take some frames (planLightGrid). The side
-		// spread's test switch alike (spreadOffTest): the lights' data changes.
+		// its costlier cascades take some frames (planLightGrid).
 		const kinds = (f: RenderFeatures) =>
-			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")} ${featureOn(f, "spreadOffTest")}`;
+			`${featureOn(f, "pointLights")} ${featureOn(f, "spotLights")} ${featureOn(f, "surfaceLights")}`;
 		const kindsChanged = kinds(render.features) !== kinds(this.render.features);
 		if (kindsChanged) this.gridStale = true;
 		// Far light grid: the cascades past the first three, or none (lightGridCascades).
@@ -5024,11 +5016,6 @@ export class WebGpuView implements ViewRenderer {
 		this.dofTests();
 		for (const name of ["dofQuarter", "dofComposite", "dofOver"])
 			waits.push(this.deferred.get(name)?.done ?? Promise.resolve());
-		// The sky maps' test switch's (skyRestTest), as its maps draw with it.
-		if (featureOn(this.render.features, "skyRestTest")) {
-			this.wantPipelines("skyReachClip");
-			waits.push(this.deferred.get("skyReachClip")?.done ?? Promise.resolve());
-		}
 		// The glow's compact blur (hdr32Test): what is timed blurs into its targets.
 		if (this.hdr32On()) {
 			this.wantPipelines("glowDown32", "glowBlur32");
@@ -5066,27 +5053,22 @@ export class WebGpuView implements ViewRenderer {
 		lists: Map<string, readonly number[] | undefined>;
 	} | null = null;
 
-	/**
-	 * The place's lights of the kinds the switches have on; with the test
-	 * switch spreadOffTest, SurfaceLights' side spread as 0 (lightsWithoutSpread).
-	 */
+	/** The place's lights of the kinds the switches have on. */
 	private kindLights(
 		features: RenderFeatures = this.render.features,
 	): readonly number[] | undefined {
 		const point = featureOn(features, "pointLights");
 		const spot = featureOn(features, "spotLights");
 		const surface = featureOn(features, "surfaceLights");
-		const spread = featureOn(features, "spreadOffTest");
-		const key = `${point} ${spot} ${surface} ${spread}`;
+		const key = `${point} ${spot} ${surface}`;
 		let kept = this.kindKept;
 		if (!kept || kept.from !== this.sceneLights)
 			this.kindKept = kept = { from: this.sceneLights, lists: new Map() };
 		const lists = kept.lists;
 		if (lists.has(key)) return lists.get(key);
 		const lights = lightsOfKinds(this.sceneLights, { point, spot, surface });
-		const made = spread ? lightsWithoutSpread(lights) : lights;
-		lists.set(key, made);
-		return made;
+		lists.set(key, lights);
+		return lights;
 	}
 
 	/**
@@ -8654,14 +8636,7 @@ fn at(c: vec2i) -> u32 {
 	 */
 	private mapSolidsBelow(pass: GPURenderPassEncoder, viewProj: Float32Array, reach: number): void {
 		const planes = sidePlanes(viewProj);
-		// A test switch (skyRestTest): the chunks across it drawn with
-		// skyReachClip, which cuts at the reach in the vertex stage and throws
-		// no fragment away; with skyReachDepth until it is built.
-		let across = this.skyReachDepth;
-		if (featureOn(this.render.features, "skyRestTest")) {
-			this.wantPipelines("skyReachClip");
-			across = this.skyReachClip ?? across;
-		}
+		const across = this.skyReachDepth;
 		for (const crossing of [false, true]) {
 			pass.setPipeline(crossing ? across : this.skyMapDepth);
 			for (const draw of this.draws) {
@@ -8800,27 +8775,18 @@ fn at(c: vec2i) -> u32 {
 		const eyeStill =
 			!!this.motionEye && camera.eye.every((v, a) => v === (this.motionEye as number[])[a]);
 		const slack = (moving: number) => (eyeStill ? SKY_REACH_SLACK.rest : moving);
-		// A test switch (skyRestTest): while the eye moves, no set is drawn again
-		// for its height; each catches up in the frame after it stops, which a
-		// set left behind asks for (onRedraw).
-		const reachWaits = !eyeStill && featureOn(this.render.features, "skyRestTest");
 		if (
 			!this.render.freezeShadows &&
 			this.nearCentre &&
 			!this.nearFill &&
 			skyReachMoved(this.nearReach, eyeY, slack(SKY_REACH_SLACK.near))
 		) {
-			if (reachWaits) this.onRedraw?.();
-			else this.nearAgain = true;
+			this.nearAgain = true;
 		}
-		let farReachMoved =
+		const farReachMoved =
 			!this.farFill &&
 			!!this.placeBox &&
 			skyReachMoved(this.farReach, eyeY, slack(SKY_REACH_SLACK.far));
-		if (farReachMoved && reachWaits) {
-			farReachMoved = false;
-			this.onRedraw?.();
-		}
 		// The place or the sun changed, or nothing drawn yet: every map at once.
 		// The camera moved on alone: the near maps a share a frame (nearFillStep).
 		const mapsDue = this.skyDirty || this.sunDirty || !this.nearCentre;
@@ -8930,7 +8896,7 @@ fn at(c: vec2i) -> u32 {
 		if (farStep) encoder = this.farFillStep(encoder, farWant, eyeY);
 		// A large place's whole maps past the far box, a map a frame once the
 		// eye has gone past their slack: drawn whole only as the parts change.
-		if (!frozen && !mapsDue) encoder = this.wholeReachStep(encoder, eyeY, reachWaits);
+		if (!frozen && !mapsDue) encoder = this.wholeReachStep(encoder, eyeY);
 		// The coarse cells are found from the far maps: after them.
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
@@ -13734,15 +13700,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** Whether a swap of `kind` now would be eased: its pipelines built, and no other place just opened. */
 	private easeReady(kind: CellKind): boolean {
-		return !!this.easePipes && this.easeHold[kind] === 0 && !this.easeOff();
-	}
-
-	/**
-	 * The test switch easeOffTest: no refill eased over, its cells read at
-	 * once, as before canary.277, and an ease under way through at once.
-	 */
-	private easeOff(): boolean {
-		return featureOn(this.render.features, "easeOffTest");
+		return !!this.easePipes && this.easeHold[kind] === 0;
 	}
 
 	/**
@@ -13774,7 +13732,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	): void {
 		const ease = kind === "near" ? this.easeNear : this.easeCoarse;
 		const pipes = this.easePipes;
-		if (!pipes || !oldAt || this.easeHold[kind] !== 0 || this.easeOff()) {
+		if (!pipes || !oldAt || this.easeHold[kind] !== 0) {
 			if (this.easeHold[kind] === 2) this.easeHold[kind] = 0;
 			ease.end();
 			return;
@@ -13936,9 +13894,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 */
 	private finishEases(): void {
 		let done = false;
-		const off = this.easeOff();
 		for (const ease of [this.easeNear, this.easeCoarse])
-			if (ease.running && (off || ease.through(this.cellNow))) {
+			if (ease.running && ease.through(this.cellNow)) {
 				ease.end();
 				done = true;
 			}
@@ -14254,31 +14211,6 @@ struct RO { @builtin(position) pos: vec4f, @location(0) above: f32 };
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
 			vertex: { module: reachModule, entryPoint: "vsReach", buffers },
 			fragment: { module: reachModule, entryPoint: "fsReach", targets: [] },
-			primitive: { topology: "triangle-list", cullMode: "none" },
-			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "less" },
-		});
-		// The test switch skyRestTest's: the reach cut in the vertex stage. A
-		// part wholly above it (its unit shape's box) is left out, past the far
-		// plane as CastShadow off is; one across it has its corners above it
-		// brought down onto it, which cuts a block square to the axes exactly,
-		// a lid on it, and lays the rest of a turned part or a mesh flat at the
-		// reach. No fragment stage and no discard, so a tile GPU keeps its early
-		// depth test. Built the first time it is on.
-		const clipModule = d.createShaderModule({
-			code: `struct D { viewProj: mat4x4f, reach: vec4f };
-@group(0) @binding(0) var<uniform> d: D;
-struct VIn { @location(0) pos: vec3f, @location(2) c0: vec3f, @location(3) c1: vec3f, @location(4) c2: vec3f, @location(5) p: vec3f, @location(8) look: u32 };
-@vertex fn vsReachClip(v: VIn) -> @builtin(position) vec4f {
-	let low = v.p.y - 0.5 * (abs(v.c0.y) + abs(v.c1.y) + abs(v.c2.y));
-	if ((v.look & 0x80000000u) != 0u || low >= d.reach.x) { return vec4f(0.0, 0.0, 2.0, 1.0); }
-	var w = mat3x3f(v.c0, v.c1, v.c2) * v.pos + v.p;
-	w.y = min(w.y, d.reach.x);
-	return d.viewProj * vec4f(w, 1.0);
-}`,
-		});
-		this.deferPipeline("skyReachClip", (p) => (this.skyReachClip = p), {
-			layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-			vertex: { module: clipModule, entryPoint: "vsReachClip", buffers },
 			primitive: { topology: "triangle-list", cullMode: "none" },
 			depthStencil: { format: this.skyFormat(), depthWriteEnabled: true, depthCompare: "less" },
 		});
@@ -15120,19 +15052,10 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	 * maps drawn again for the reach where it is, a map a frame: all eight in a
 	 * frame are the whole place drawn eight times over.
 	 */
-	private wholeReachStep(
-		encoder: GPUCommandEncoder,
-		eyeY: number,
-		waits: boolean,
-	): GPUCommandEncoder {
+	private wholeReachStep(encoder: GPUCommandEncoder, eyeY: number): GPUCommandEncoder {
 		if (!this.wholeDrawn || !this.wholeBlock) return encoder;
 		if (this.wholeStep === null) {
 			if (!skyReachMoved(this.wholeReach, eyeY, SKY_REACH_SLACK.whole)) return encoder;
-			// Not begun while the eye moves, with the test switch on (skyRestTest).
-			if (waits) {
-				this.onRedraw?.();
-				return encoder;
-			}
 			this.wholeStep = { k: 0, reach: skyReachAt(eyeY) };
 		}
 		const step = this.wholeStep;

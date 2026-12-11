@@ -127,7 +127,7 @@ export function controlsPage(): DocPage {
 									],
 									[
 										"**Add to selection**, along the bottom",
-										"What `Shift` does: on, a tap adds a node to the selection or takes it out, and a held finger's marquee adds what it takes in. Tap it again to turn it off",
+										"What `Shift` does: on, a tap adds a node to the selection or takes it out, and a held finger's marquee adds what it takes in. Press and hold one of them for a menu for them all. Tap it again to turn it off",
 									],
 									[
 										"**Align**, **Copy**, **Cut**, **Duplicate**, **Delete**, **Paste**, along the bottom",

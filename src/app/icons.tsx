@@ -171,6 +171,8 @@ export const ICONS = {
 	 * with editing, and the two cards it shows and hides.
 	 */
 	vpSelect: "M300-820V-220L440-360L540-140L620-180L520-400H720Z",
+	/* Add to selection, on the touch bar: the select arrow, smaller, with a plus. */
+	selectAdd: "M200-840V-360L312-472L392-296L456-328L376-504H536ZM700-400V-120M560-260H840",
 	vpMove:
 		"M480-860V-100M100-480H860M480-860L400-780M480-860L560-780M480-100L400-180M480-100L560-180M100-480L180-400M100-480L180-560M860-480L780-400M860-480L780-560",
 	vpRotate: "M760-480A280 280 0 1 1 640-710M640-710L620-830M640-710L760-690",
@@ -270,6 +272,7 @@ export const STROKED: Partial<Record<string, number>> = {
 	fit: 72,
 	locate: 72,
 	vpSelect: 64,
+	selectAdd: 64,
 	vpMove: 64,
 	vpRotate: 64,
 	vpScale: 64,

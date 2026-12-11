@@ -9,6 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.341",
+		date: "2026-12-11",
+		headline:
+			"Panning and zooming a graph no longer redraws every node; menus for several nodes on touch.",
+		fixed: [
+			"Panning and zooming a graph redrew every node on every frame, and slowed on an iPad. Only the grid and the graph's position change now, and the grid's dots draw several times faster.",
+			"With Add to selection on, pressing and holding a picked node took it out of the selection, so its menu was for it alone. The menu is for every node picked, and says how many; a tap still takes one out.",
+			"An Instance node's Path field ran to the node's edge, and its In dropdown sat against the Instance type.",
+		],
+		changed: [
+			"Add to selection's icon is the select arrow with a plus.",
+			"Pin, in a node's menu, pins every node picked.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.340",
 		date: "2026-12-11",
 		headline: "Add to selection on the touch bar: Shift for a finger.",

@@ -84,7 +84,7 @@ export function TouchBar({
 				aria-pressed={adding}
 				onClick={() => selectAdding.set(!adding)}
 			>
-				{labels === "icons" ? <Icon name="vpSelect" size={24} /> : "Add to selection"}
+				{labels === "icons" ? <Icon name="selectAdd" size={24} /> : "Add to selection"}
 			</button>
 			{/* A lines the selection up on the node picked first. */}
 			{selected > 1 && action("Align", "straighten", "a", false, locked)}

@@ -2992,6 +2992,12 @@ button.tb.primary:hover:not(:disabled) {
    name in a chip of the type's colour, so it reads as a label for the pin
    rather than more of the pin's name. Pointing at it opens the type's card
    (`typeCard.ts`). It gives way before the name does. */
+/* A type beside an output keeps clear of a value on the same row: the In
+   dropdown of an Instance node sat against its "Instance". */
+.node .row .side.right > .type-chip:first-child {
+	margin-left: 6px;
+}
+
 .node .type-chip {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -3196,6 +3202,9 @@ button.tb.primary:hover:not(:disabled) {
 /* Nothing comes out of the Path row, so its steps take the output lane too. */
 .node .row:has(> .side .path-face) > .side.left {
 	grid-column: 1 / -1;
+	/* It ends where the In row's type ends, short of the output pin, rather
+	   than at the node's edge. */
+	padding-right: calc(var(--pin-pad) + var(--pin-lane));
 }
 
 .node .row:has(> .side .path-face) > .side.right {

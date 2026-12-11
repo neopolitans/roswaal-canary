@@ -89,6 +89,37 @@ function useStyleVersion(): number {
 	return version;
 }
 
+let rowCanvas: HTMLCanvasElement | null = null;
+
+/** A row of dots the canvas's width, centred on its own middle. */
+function dotRow(
+	width: number,
+	dpr: number,
+	radius: number,
+	colour: string,
+	xs: { at: number }[],
+): HTMLCanvasElement | null {
+	rowCanvas ??= document.createElement("canvas");
+	const row = rowCanvas;
+	const w = Math.round(width * dpr);
+	const h = Math.ceil((radius * 2 + 2) * dpr);
+	if (row.width !== w) row.width = w;
+	if (row.height !== h) row.height = h;
+	const ctx = row.getContext("2d");
+	if (!ctx) return null;
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, width, h / dpr);
+	const mid = h / dpr / 2;
+	ctx.fillStyle = colour;
+	ctx.beginPath();
+	for (const x of xs) {
+		ctx.moveTo(x.at + radius, mid);
+		ctx.arc(x.at, mid, radius, 0, Math.PI * 2);
+	}
+	ctx.fill();
+	return row;
+}
+
 function draw(canvas: HTMLCanvasElement, view: View, style: GridStyle): void {
 	const dpr = window.devicePixelRatio || 1;
 	const width = canvas.clientWidth;
@@ -108,15 +139,14 @@ function draw(canvas: HTMLCanvasElement, view: View, style: GridStyle): void {
 		// A dot at every point. The radius is the stylesheet's solid size
 		// plus half its soft edge, which is what the gradient drew.
 		const radius = style.dotSize + 0.3;
-		ctx.fillStyle = style.dot;
-		ctx.beginPath();
-		for (const x of xs) {
-			for (const y of ys) {
-				ctx.moveTo(x.at + radius, y.at);
-				ctx.arc(x.at, y.at, radius, 0, Math.PI * 2);
-			}
-		}
-		ctx.fill();
+		// One row of dots, drawn once, then copied down the screen: a few
+		// hundred arcs a frame rather than one per dot, which zoomed out on an
+		// iPad was thousands, every frame of a pan. Each row is put at its own
+		// exact place, so nothing adds up down the screen either.
+		const row = dotRow(width, dpr, radius, style.dot, xs);
+		if (!row) return;
+		const half = row.height / dpr / 2;
+		for (const y of ys) ctx.drawImage(row, 0, y.at - half, width, row.height / dpr);
 		return;
 	}
 

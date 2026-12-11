@@ -59,6 +59,8 @@ export function NodeActionMenu({
 		script.nodes.some((n) => n.id === id),
 	);
 	const connectable = picked.length > 1 && picked.includes(target.nodeId);
+	// Opened on one of several picked, the menu is for all of them, and says so.
+	const group = connectable ? picked : [target.nodeId];
 	// Convert to Nodes: this Code Block or Luau Expression, with the others picked beside it.
 	const isBlock = (id: string) => {
 		const def = script.nodes.find((n) => n.id === id)?.def;
@@ -88,7 +90,7 @@ export function NodeActionMenu({
 	return (
 		<Menu
 			at={target.screen}
-			label={title}
+			label={group.length > 1 ? `${group.length} nodes` : title}
 			className="node-action-menu"
 			sections={[
 				{
@@ -96,9 +98,10 @@ export function NodeActionMenu({
 						{
 							label: node?.pinned ? "Unpin" : "Pin",
 							title: node?.pinned
-								? "Realign lays this node out with the rest again."
-								: "Realign leaves this node where it is, and lays the rest out round it.",
-							run: () => store.edit((s) => setPinned(s, target.nodeId, !node?.pinned)),
+								? "Realign lays these nodes out with the rest again."
+								: "Realign leaves these nodes where they are, and lays the rest out round them.",
+							run: () =>
+								store.edit((s) => group.reduce((at, id) => setPinned(at, id, !node?.pinned), s)),
 						},
 					],
 				},
@@ -122,13 +125,19 @@ export function NodeActionMenu({
 							? [
 									foldAs === "block"
 										? {
-												label: "Convert to Code Block",
+												label:
+													folding.length > 1
+														? `Convert ${folding.length} to Code Block`
+														: "Convert to Code Block",
 												title:
 													"Makes one Code Block of these steps and what feeds them, which still writes the same Luau. Undo puts them back.",
 												run: () => onFold(folding, "block"),
 											}
 										: {
-												label: "Convert to Expression",
+												label:
+													folding.length > 1
+														? `Convert ${folding.length} to Expression`
+														: "Convert to Expression",
 												title:
 													"Makes one Luau Expression of these values and what feeds them, which still writes the same Luau. Undo puts them back.",
 												run: () => onFold(folding, "expression"),

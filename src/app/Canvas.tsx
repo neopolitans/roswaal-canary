@@ -10,6 +10,7 @@
 
 import {
 	type CSSProperties,
+	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useCallback,
 	useEffect,
@@ -263,6 +264,13 @@ type Gesture =
 			start: Map<string, Placement>;
 			/** The thing actually grabbed; the group snaps relative to it. */
 			anchor: string;
+			/**
+			 * Add to selection was on and the node was already picked: a tap
+			 * takes it out, on lifting, where it was pressed and when. Not on
+			 * pressing, or a long press for the menu would take it out first and
+			 * the menu would be for it alone. Dropped by a drag or the menu.
+			 */
+			untoggle?: { client: Vec; at: number };
 	  }
 	| {
 			kind: "wire";
@@ -342,7 +350,10 @@ export function Canvas({
 		},
 		[path, store],
 	);
-	const view = useView();
+	// The view is not read here: a pan or a zoom changes it every frame, and a
+	// render of this component renders every node (their handlers are new each
+	// time). `ViewWorld`, `GridLayer` and `ViewMarquee` read it, and re-render
+	// alone. Handlers read it when they run, from `store.getView()`.
 	const surface = useRef<HTMLDivElement>(null);
 	const gesture = useRef<Gesture>({ kind: "none" });
 
@@ -863,6 +874,14 @@ export function Canvas({
 				if (moved < 8) store.clearSelection();
 			}
 			if (g.kind === "marquee" && marquee) commitMarquee(marquee, g.additive);
+			// A tap, with Add to selection on, on a node already picked.
+			if (
+				g.kind === "move" &&
+				g.untoggle &&
+				performance.now() - g.untoggle.at < 500 &&
+				Math.hypot(e.clientX - g.untoggle.client.x, e.clientY - g.untoggle.client.y) < 8
+			)
+				store.select([g.anchor], "toggle");
 			if (g.kind === "wire" && !wireHandled.current) {
 				const target = document.elementFromPoint(e.clientX, e.clientY);
 				const onNode = target?.closest<HTMLElement>(".node");
@@ -1006,7 +1025,9 @@ export function Canvas({
 		e.stopPropagation();
 
 		const already = selection.has(nodeId);
-		if (e.shiftKey || e.ctrlKey || selectAdding.get()) store.select([nodeId], "toggle");
+		const adding = !e.shiftKey && !e.ctrlKey && selectAdding.get();
+		if (e.shiftKey || e.ctrlKey) store.select([nodeId], "toggle");
+		else if (adding && !already) store.select([nodeId], "add");
 		else if (!already) store.select([nodeId]);
 
 		const ids = new Set(store.getSnapshot().selection);
@@ -1018,6 +1039,10 @@ export function Canvas({
 			ids,
 			start: capturePlacements(script, ids),
 			anchor: nodeId,
+			untoggle:
+				adding && already
+					? { client: { x: e.clientX, y: e.clientY }, at: performance.now() }
+					: undefined,
 		};
 	}
 
@@ -1229,11 +1254,6 @@ export function Canvas({
 	}
 
 	// -- rendering ---------------------------------------------------------
-
-	const worldStyle: CSSProperties = {
-		transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
-		zIndex: LAYER.world,
-	};
 
 	const liveWire = (() => {
 		const g = gesture.current;
@@ -1625,7 +1645,7 @@ export function Canvas({
 				});
 			}}
 		>
-			<GridLayer view={view} />
+			<ViewGrid />
 
 			<div className="watermark" style={{ zIndex: LAYER.watermark }}>
 				{functionName === null ? (
@@ -1652,7 +1672,7 @@ export function Canvas({
 				</div>
 			)}
 
-			<div className="world" style={worldStyle}>
+			<ViewWorld>
 				{commentsByArea(script.comments).map((comment, index) => (
 					<CommentView
 						key={comment.id}
@@ -1845,6 +1865,9 @@ export function Canvas({
 						onOpen={configText(node, "presence") === "outer" ? openFunction : undefined}
 						onContextMenu={(e, id) => {
 							if (!selection.has(id)) store.select([id]);
+							// The menu, not a tap: the node stays picked.
+							const g = gesture.current;
+							if (g.kind === "move") g.untoggle = undefined;
 							const screen = { x: e.clientX, y: e.clientY };
 							const world = toWorld(e.clientX, e.clientY);
 							if (onRequestNodeMenu) {
@@ -1914,7 +1937,7 @@ export function Canvas({
 					selection={selection}
 					wideNodes={wideNodes}
 				/>
-			</div>
+			</ViewWorld>
 
 			{holdAt && (
 				<div
@@ -1938,18 +1961,7 @@ export function Canvas({
 				</div>
 			)}
 
-			{marquee && (
-				<div
-					className="marquee"
-					style={{
-						zIndex: LAYER.marquee,
-						left: marquee.x * view.zoom + view.x,
-						top: marquee.y * view.zoom + view.y,
-						width: marquee.w * view.zoom,
-						height: marquee.h * view.zoom,
-					}}
-				/>
-			)}
+			{marquee && <ViewMarquee rect={marquee} />}
 
 			{/* Over everything, so it swallows the pointer rather than relying on
 			    each handler below to check. The border is on the canvas itself —
@@ -2307,4 +2319,44 @@ function withFoundClass(script: NodeScript, nodeId: string, registry: Registry):
 	const found = placeClassAt(text("root"), text("path"));
 	if (found === node.config?.className) return script;
 	return setConfig(script, nodeId, { className: found });
+}
+
+/**
+ * The graph's layer, moved and scaled to the view. The one part of the canvas
+ * that renders as it pans: what it holds was made by `Canvas`, which does not
+ * read the view, so React keeps it as it was.
+ */
+function ViewWorld({ children }: { children: ReactNode }) {
+	const view = useView();
+	const worldStyle: CSSProperties = {
+		transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+		zIndex: LAYER.world,
+	};
+	return (
+		<div className="world" style={worldStyle}>
+			{children}
+		</div>
+	);
+}
+
+/** The grid, drawn for the view. */
+function ViewGrid() {
+	return <GridLayer view={useView()} />;
+}
+
+/** The marquee being drawn, in graph units, placed on screen for the view. */
+function ViewMarquee({ rect }: { rect: Rect }) {
+	const view = useView();
+	return (
+		<div
+			className="marquee"
+			style={{
+				zIndex: LAYER.marquee,
+				left: rect.x * view.zoom + view.x,
+				top: rect.y * view.zoom + view.y,
+				width: rect.w * view.zoom,
+				height: rect.h * view.zoom,
+			}}
+		/>
+	);
 }

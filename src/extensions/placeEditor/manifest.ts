@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.144.1",
+	version: "0.144.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.144.2",
+			roswaal: "1.1.0-canary.352",
+			date: "2026-12-12",
+			text: "DynamicSavings.setApplies: Dynamic optimization steps over a saving that cannot change anything in the place (the controller's savingApplies: light objects' with no lights or their switches off, the sky's with Sky shadows off, bloom's with nothing glowing, as a BloomEffect only shapes Neon's and CrackedLava's glow; sceneGlows kept per place), and full() is true once none that help are left, so Dynamic's render scale is not held for them. Giving back steps over them too. From roswaal-canary issue 7 (Zelanight): with all five to take first, a place where none helped waited about 2.7 s for its first scale drop against 0.7 s before canary.62. Where every saving helps, as on an iPad with lights, nothing changes.",
+		},
 		{
 			version: "0.144.1",
 			roswaal: "1.1.0-canary.336",

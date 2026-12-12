@@ -132,6 +132,47 @@ describe("Dynamic optimization", () => {
 		expect(savings.taken).toBe(0);
 	});
 
+	it("steps over a saving that cannot help, so the render scale is not held for it", async () => {
+		const { DynamicSavings } = await import(
+			"../src/extensions/placeEditor/app/viewport/dynamicScale.js"
+		);
+		// A place with no light objects and nothing glowing: only the sky's helps.
+		const savings = new DynamicSavings();
+		savings.setApplies((saving) => saving === "skyHalf");
+		let t = 0;
+		const run = (ms: number, frames: number, mayGiveBack = true) => {
+			for (let i = 0; i < frames; i++) {
+				t += BUDGET;
+				savings.frame(t, ms, BUDGET, true, mayGiveBack);
+			}
+		};
+		run(10, 100);
+		expect(savings.full()).toBe(false);
+		// One window over budget takes the sky's, past the light objects' before it.
+		run(20, 25);
+		expect(savings.off()).toEqual(["fullResLamps", "skyHalf"]);
+		// Nothing left that helps: the render scale may go down at once.
+		expect(savings.full()).toBe(true);
+		// Given back in one step, the one stepped over with it.
+		for (let i = 0; i < 600 && savings.taken > 0; i++) run(8, 1);
+		expect(savings.taken).toBe(0);
+	});
+
+	it("holds nothing back where no saving can help", async () => {
+		const { DynamicSavings } = await import(
+			"../src/extensions/placeEditor/app/viewport/dynamicScale.js"
+		);
+		const savings = new DynamicSavings();
+		savings.setApplies(() => false);
+		expect(savings.full()).toBe(true);
+		let t = 0;
+		for (let i = 0; i < 100; i++) {
+			t += BUDGET;
+			expect(savings.frame(t, 30, BUDGET, true)).toBe(false);
+		}
+		expect(savings.taken).toBe(0);
+	});
+
 	it("comes to light objects' and bloom's least resolutions", async () => {
 		const { savingsCome } = await import(
 			"../src/extensions/placeEditor/app/viewport/dynamicScale.js"

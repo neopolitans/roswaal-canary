@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.352",
+		date: "2026-12-12",
+		headline: "Dynamic render scale no longer waits on savings that cannot help the place.",
+		fixed: [
+			"With Dynamic optimization on, Dynamic render scale waited for all five of its savings to be taken first, about half a second each, even where one could change nothing: light objects' savings in a place with no lights, bloom's with no Neon or CrackedLava, the sky's with Sky shadows off. Those are now skipped, so the resolution drops as soon as the savings that apply are taken. Reported by Zelanight.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.351",
 		date: "2026-12-12",
 		headline: "The 1.2.0 layout splits DataModel from Project.",

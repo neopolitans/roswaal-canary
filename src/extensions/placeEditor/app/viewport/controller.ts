@@ -67,9 +67,9 @@ import {
 	still,
 	turnedBy,
 } from "./drag.js";
-import { DynamicSavings, DynamicScale, savingsCome } from "./dynamicScale.js";
+import { type DynamicSaving, DynamicSavings, DynamicScale, savingsCome } from "./dynamicScale.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
-import { rayHit, rayPick } from "./geometry.js";
+import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
@@ -3708,8 +3708,48 @@ export class ViewportController {
 		}, MOTION_HOLD_MS);
 	}
 
-	/** Dynamic optimization's savings: see dynamicScale.ts. */
-	private savings = new DynamicSavings();
+	/** Dynamic optimization's savings: see dynamicScale.ts. Only those that can help here are waited on. */
+	private savings = (() => {
+		const savings = new DynamicSavings();
+		savings.setApplies((saving) => this.savingApplies(saving));
+		return savings;
+	})();
+	/** Whether each place drawn has anything glowing, found once: see sceneGlows. */
+	private glowsIn = new WeakMap<object, boolean>();
+
+	/**
+	 * Whether a saving can change anything in this place as it is drawn:
+	 * light objects' with some there and their switches on; the sky's with
+	 * its shadows on (the half-size sky is theirs); bloom's with Neon or
+	 * CrackedLava glowing, as a BloomEffect only shapes their glow.
+	 */
+	private savingApplies(saving: DynamicSaving): boolean {
+		const features = this.state.render.features;
+		const place = this.place;
+		switch (saving) {
+			case "fullResLamps":
+			case "lampsQuarter":
+				return (
+					(place?.lights?.length ?? 0) > 0 &&
+					(featureOn(features, "pointLights") ||
+						featureOn(features, "spotLights") ||
+						featureOn(features, "surfaceLights"))
+				);
+			case "skyHalf":
+				return featureOn(features, "skyShadows");
+			case "bloomHalf":
+			case "bloomQuarter": {
+				if (!place || !(featureOn(features, "neonGlow") || featureOn(features, "lavaHalo")))
+					return false;
+				let glows = this.glowsIn.get(place);
+				if (glows === undefined) {
+					glows = sceneGlows(place);
+					this.glowsIn.set(place, glows);
+				}
+				return glows;
+			}
+		}
+	}
 	/** Automatic's depth path, measured in use once a device, then kept: see depthChoice.ts. */
 	private depth = new DepthChoice();
 	/** The same, for still frames: see WebGpuView.stillDepthPath. */

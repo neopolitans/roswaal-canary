@@ -162,19 +162,37 @@ const SAVINGS_ROOM = 0.6;
 /** And no sooner than this after the last change, in ms: a saving's effect is seen first. */
 const SAVINGS_SETTLE_MS = 3000;
 
-/** Dynamic optimization: how many of DYNAMIC_SAVINGS are taken now. */
+/**
+ * Dynamic optimization: how many of DYNAMIC_SAVINGS are taken now.
+ *
+ * A saving that cannot change anything in the place -- light objects' with
+ * none, bloom's with nothing glowing, the sky's with its shadows off -- is
+ * stepped over rather than given a window of its own (`applies`): each costs
+ * about half a second, and with all five to take first, a place where none
+ * helped waited about 2.7 s for the render scale to go down (canary issue 7).
+ */
 export class DynamicSavings {
 	taken = 0;
 	private frames = new FrameWindow();
+	/** Whether a saving can change anything here; every one, unless told. */
+	private applies: (saving: DynamicSaving) => boolean = () => true;
+
+	/** What can change anything in this place, asked afresh at each step. */
+	setApplies(applies: (saving: DynamicSaving) => boolean): void {
+		this.applies = applies;
+	}
 
 	/** The switches turned off now. */
 	off(): readonly DynamicSaving[] {
 		return DYNAMIC_SAVINGS.slice(0, this.taken);
 	}
 
-	/** Whether every saving is taken: Dynamic's render scale may go down from here. */
+	/**
+	 * Whether every saving that can help is taken: Dynamic's render scale may
+	 * go down from here. Those left that change nothing here do not hold it.
+	 */
 	full(): boolean {
-		return this.taken === DYNAMIC_SAVINGS.length;
+		return DYNAMIC_SAVINGS.slice(this.taken).every((saving) => !this.applies(saving));
 	}
 
 	/**
@@ -187,6 +205,8 @@ export class DynamicSavings {
 		const typical = frames.note(now, ms, budget, timed);
 		if (typical === null) return false;
 		if (frames.over(typical, budget, timed) && !this.full()) {
+			// The next saving that helps, past any that would not.
+			while (!this.applies(DYNAMIC_SAVINGS[this.taken])) this.taken++;
 			this.taken++;
 			frames.moved(now);
 			return true;
@@ -196,7 +216,9 @@ export class DynamicSavings {
 			? typical < budget * SAVINGS_ROOM
 			: now - frames.lastMiss > SAVINGS_SETTLE_MS * 2;
 		if (!room) return false;
+		// The last saving that helped back, and any stepped over on the way to it.
 		this.taken--;
+		while (this.taken > 0 && !this.applies(DYNAMIC_SAVINGS[this.taken - 1])) this.taken--;
 		frames.moved(now);
 		return true;
 	}

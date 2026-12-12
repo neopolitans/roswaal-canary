@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.346",
+		date: "2026-12-12",
+		headline: "Script analysis and folded cards keep their full height in a crowded column.",
+		fixed: [
+			"In a side column too short for its cards, Script analysis and folded cards shrank with the rest, and their bottoms were cut off, such as Script analysis' Check button. They keep their height now, and cards with their own scrolling, such as Project, take less room instead.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.345",
 		date: "2026-12-12",
 		headline:

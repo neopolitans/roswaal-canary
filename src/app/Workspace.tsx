@@ -1217,7 +1217,17 @@ function DockCards({
 							onShow={(id) => onLayout?.((l) => showTab(l, id))}
 							onFold={(folded) => onLayout?.((l) => foldCard(l, card.head, folded))}
 							onMenu={onMenu}
-							style={shared && !shut(card) ? { flex: `${card.weight} 1 0px` } : undefined}
+							// A card as tall as what it shows -- folded, or Script analysis on its
+							// own -- never shrinks: it has no list of its own to scroll, so a
+							// column short of room cut its foot off. The cards that do scroll
+							// give the room up instead.
+							style={
+								shut(card)
+									? { flex: "none" }
+									: shared
+										? { flex: `${card.weight} 1 0px` }
+										: undefined
+							}
 						/>
 					</Fragment>
 				);

@@ -289,10 +289,12 @@ interface MenuButtonProps {
 	sections: MenuSection[];
 	side?: ButtonAnchor["side"];
 	align?: ButtonAnchor["align"];
+	/** Classes on the button besides its own: the Build button's arrow. */
+	className?: string;
 }
 
 /** A toolbar button with a menu hanging from it. */
-export function MenuButton({ label, title, sections, side, align }: MenuButtonProps) {
+export function MenuButton({ label, title, sections, side, align, className }: MenuButtonProps) {
 	const [button, setButton] = useState<HTMLButtonElement | null>(null);
 	// Opened by a key press, which reaches `onClick` with no pointer behind
 	// it (`detail` 0): the first entry takes focus, as a native menu's does.
@@ -302,7 +304,7 @@ export function MenuButton({ label, title, sections, side, align }: MenuButtonPr
 			<button
 				ref={setButton}
 				type="button"
-				className={cx("tb with-icon", open && "on")}
+				className={cx("tb with-icon", className, open && "on")}
 				title={title}
 				aria-haspopup="menu"
 				aria-expanded={open !== null}

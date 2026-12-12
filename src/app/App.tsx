@@ -36,6 +36,7 @@ import {
 	type GraphNode,
 	indentUnit,
 	type NodeDef,
+	type NodeScript,
 	type RoswaalConfig,
 	writesConditionalBindings,
 } from "../core/schema.js";
@@ -174,6 +175,7 @@ import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./s
 import { showToast, Toasts } from "./Toast.jsx";
 import { DocumentAction, DocumentBar, graphMenuEntries, ProjectBar } from "./Toolbar.jsx";
 import { liveSelection, TouchBar } from "./TouchBar.jsx";
+import { healthOf, healthOfScript, type TabHealth } from "./tabHealth.js";
 import { findTreeEntry } from "./treeEntry.js";
 import { useAutosave } from "./useAutosave.js";
 import { useDialogs } from "./useDialogs.js";
@@ -1249,6 +1251,40 @@ export function App() {
 	);
 	const diagnostics: Diagnostic[] = compiled?.diagnostics ?? [];
 
+	/**
+	 * The 1.2.0 Build button's Manual dot: the graph in front has changed since
+	 * it was last compiled. Each graph's script as it stood then, by path; an
+	 * edit makes a new script, so a different one is a change. A graph first
+	 * seen counts as compiled, as nothing says otherwise.
+	 */
+	const compiledAs = useRef(new Map<string, NodeScript>());
+	if (editor.path && editor.script && !compiledAs.current.has(editor.path))
+		compiledAs.current.set(editor.path, editor.script);
+	const uncompiled =
+		editor.path !== null &&
+		editor.script !== null &&
+		compiledAs.current.get(editor.path) !== editor.script;
+
+	/**
+	 * Each open graph's tab dot in the 1.2.0 layout: red with errors, amber
+	 * with warnings. The graph in front has its diagnostics already; the
+	 * others are compiled once each and kept by script, so they cost nothing
+	 * until they change.
+	 */
+	const tabHealth = useMemo(() => {
+		if (!prefs.nextLayout) return undefined;
+		const health = new Map<string, TabHealth>();
+		for (const doc of documents) {
+			if (doc.kind !== "nodescript" && doc.kind !== "function") continue;
+			const found =
+				doc.path === editor.path
+					? healthOf(diagnostics)
+					: healthOfScript(store.document(doc.path)?.script, registry);
+			if (found) health.set(doc.key, found);
+		}
+		return health;
+	}, [prefs.nextLayout, documents, editor.path, diagnostics, registry]);
+
 	/** What `P` previews, and the function's name when that is a whole function. */
 	const previewScope = useMemo(() => {
 		if (!editor.script) return { selection: editor.selection, functionName: undefined };
@@ -2090,6 +2126,13 @@ export function App() {
 				for (const { path: open, script } of store.unsaved()) await api.writeScript(open, script);
 				const { results } = await api.compile({ path, write, force });
 				setOutcomes(results);
+				// What was compiled is what is open now: the Build button's dot goes.
+				if (write) {
+					if (path) {
+						const now = store.document(path)?.script;
+						if (now) compiledAs.current.set(path, now);
+					} else compiledAs.current.clear();
+				}
 				if (write) noteOutcomes(results, !path);
 				setStatusOpen(true);
 				if (write) await refreshTree();
@@ -3026,6 +3069,7 @@ export function App() {
 								    Graphs, functions, node maps, Luau and .luaurc alike. */}
 								<GraphTabs
 									documents={shownDocuments}
+									health={tabHealth}
 									functionTabs={prefs.functionTabs}
 									onActivate={(key) => store.activate(key)}
 									onClose={(key) => void closeTabs([key])}
@@ -3052,6 +3096,19 @@ export function App() {
 									/>
 								) : null}
 							</>
+						}
+						build={
+							prefs.nextLayout
+								? {
+										graph: graphOpen,
+										compiling,
+										changes: uncompiled,
+										canCompile: editor.path !== null,
+										onCompileScript: () => {
+											if (editor.path) void runCompile(editor.path, true, false, true);
+										},
+									}
+								: undefined
 						}
 						analysis={
 							placeDoc || source ? undefined : (

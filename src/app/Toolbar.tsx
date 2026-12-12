@@ -42,7 +42,7 @@ import type { MenuEntry } from "./menuModel.js";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
 import { PANEL_EMPTY, PANEL_ICONS, PANEL_TITLES, type PanelId } from "./panels.js";
 import { WindowMark } from "./WindowMark.jsx";
-import { useWorkspaceControls } from "./Workspace.jsx";
+import { useCompact, useWorkspaceControls } from "./Workspace.jsx";
 
 export interface ProjectBarProps {
 	config: RoswaalConfig;
@@ -63,6 +63,11 @@ export interface ProjectBarProps {
 	action?: ReactNode;
 	/** Script analysis' button, before compiling: `AnalysisPill`. */
 	analysis?: ReactNode;
+	/**
+	 * The 1.2.0 layout: one Build button in place of the compile group. See
+	 * `BuildGroup`. Absent draws 1.1.0's group.
+	 */
+	build?: BuildState;
 	/** The document's tools as entries of the More menu, on a phone: `graphMenuEntries`. */
 	phoneMenu?: MenuEntry[];
 	onRefresh: () => void;
@@ -159,6 +164,16 @@ export function ProjectBar(props: ProjectBarProps) {
 		/>
 	);
 
+	const buildProps: BuildGroupProps = {
+		state: props.build ?? NO_BUILD,
+		mode: compileMode,
+		busy: props.busy,
+		action: props.action,
+		onCompileMode: props.onCompileMode,
+		onCompileProject: props.onCompileProject,
+		onExport: props.onExport,
+	};
+
 	// In the More menu, where a menu has the room, the two side by side.
 	const mode = (
 		<span className="segmented" title="How generated Luau reaches disk">
@@ -238,7 +253,11 @@ export function ProjectBar(props: ProjectBarProps) {
 			{phone || narrow ? (
 				<>
 					{props.analysis}
-					{props.action && <ToolGroup>{props.action}</ToolGroup>}
+					{props.build && scripting && !phone ? (
+						<BuildGroup {...buildProps} />
+					) : (
+						props.action && <ToolGroup>{props.action}</ToolGroup>
+					)}
 					<ToolGroup>
 						{!phone && columnButtons && (
 							<button
@@ -309,7 +328,8 @@ export function ProjectBar(props: ProjectBarProps) {
 			) : (
 				<>
 					{props.analysis}
-					{scripting && (
+					{scripting && props.build && <BuildGroup {...buildProps} />}
+					{scripting && !props.build && (
 						<ToolGroup title="How generated Luau reaches disk">
 							{modeMenu}
 							<span className="divider" />
@@ -365,6 +385,168 @@ export function ProjectBar(props: ProjectBarProps) {
 				</>
 			)}
 		</FloatingTools>
+	);
+}
+
+/**
+ * What the Build button needs to know about the open document.
+ *
+ * Only a graph has a state of its own. A node map, a Luau file or nothing open
+ * keep their own primary action as the button, with the same menu beside it.
+ */
+export interface BuildState {
+	/** A graph is in front, so the button speaks for its script. */
+	graph: boolean;
+	/** Luau is being written. */
+	compiling: boolean;
+	/** In Manual: the graph has changed since it was last compiled. */
+	changes: boolean;
+	/** The graph has a file to compile to. */
+	canCompile: boolean;
+	onCompileScript: () => void;
+}
+
+const NO_BUILD: BuildState = {
+	graph: false,
+	compiling: false,
+	changes: false,
+	canCompile: false,
+	onCompileScript: () => {},
+};
+
+interface BuildGroupProps {
+	state: BuildState;
+	mode: RoswaalConfig["compileMode"];
+	busy: string | null;
+	/** The open document's own primary action, for anything but a graph. */
+	action?: ReactNode;
+	onCompileMode: (mode: RoswaalConfig["compileMode"]) => void;
+	onCompileProject: () => void;
+	onExport: () => void;
+}
+
+/**
+ * Compile mode, Compile project and Compile script as one split button.
+ *
+ * The button says how the script stands rather than offering what is rarely
+ * needed: a quiet Compiled with the mode's icon while there is nothing to do,
+ * Compiling while Luau is written, and the blue Compile script, with a dot,
+ * only when Manual has changes waiting. Its arrow holds the rest: both
+ * compiles, the mode, and Export. That frees the room the row's tabs need.
+ */
+function BuildGroup({
+	state,
+	mode,
+	busy,
+	action,
+	onCompileMode,
+	onCompileProject,
+	onExport,
+}: BuildGroupProps) {
+	const touch = useCompact();
+	const manual = mode === "manual";
+	let main: ReactNode = action;
+	if (state.graph) {
+		if (state.compiling) {
+			main = (
+				<button type="button" className="tb with-icon build-state" disabled aria-live="polite">
+					<Icon name="progressActivity" size={15} className="build-spin" />
+					<span className="tb-label">Compiling…</span>
+				</button>
+			);
+		} else if (manual && state.changes) {
+			main = (
+				<button
+					type="button"
+					className="tb primary with-icon"
+					title="Compile script — this graph has changes not compiled yet (Ctrl+S)"
+					disabled={!state.canCompile || busy !== null}
+					onClick={state.onCompileScript}
+				>
+					<Icon name="codeBlocks" size={15} />
+					<span className="tb-label">Compile script</span>
+					<span className="build-dot" aria-label="Changes not compiled yet" />
+				</button>
+			);
+		} else {
+			main = (
+				<button
+					type="button"
+					className="tb with-icon build-state"
+					title={
+						manual
+							? "Manual — nothing new to compile. Compile it again anyway (Ctrl+S)"
+							: "Dynamic — compiled on every edit. Compile it now anyway (Ctrl+S)"
+					}
+					disabled={!state.canCompile || busy !== null}
+					onClick={state.onCompileScript}
+				>
+					<Icon name={manual ? "panToolAlt" : "autorenew"} size={15} className="build-mode-icon" />
+					<span className="tb-label">Compiled</span>
+				</button>
+			);
+		}
+	}
+	return (
+		<ToolGroup title="Build — compiling, and how generated Luau reaches disk">
+			{main}
+			{main && <span className="divider" />}
+			<MenuButton
+				label={null}
+				className="icon-only build-more"
+				title="Compile script, Compile project, Dynamic or Manual, Export"
+				align="end"
+				sections={[
+					{
+						entries: [
+							state.graph && {
+								label: "Compile script",
+								icon: "codeBlocks",
+								hint: touch ? "this graph" : "Ctrl+S",
+								disabled: !state.canCompile || busy !== null,
+								run: state.onCompileScript,
+							},
+							{
+								label: "Compile project",
+								icon: "folderCode",
+								hint: touch ? "every graph and map" : undefined,
+								disabled: busy !== null,
+								run: onCompileProject,
+							},
+						],
+					},
+					{
+						label: "Generated Luau reaches disk",
+						entries: [
+							{
+								label: "Dynamic",
+								icon: "autorenew",
+								hint: "on every edit",
+								checked: !manual,
+								run: () => onCompileMode("hot"),
+							},
+							{
+								label: "Manual",
+								icon: "panToolAlt",
+								hint: "when you compile",
+								checked: manual,
+								run: () => onCompileMode("manual"),
+							},
+						],
+					},
+					{
+						entries: [
+							{
+								label: "Export…",
+								icon: "export",
+								hint: touch ? undefined : "Ctrl+Shift+E",
+								run: onExport,
+							},
+						],
+					},
+				]}
+			/>
+		</ToolGroup>
 	);
 }
 

@@ -750,6 +750,60 @@ select optgroup {
 	background: var(--warning);
 }
 
+/* 1.2.0: how the graph stands, after its name. Red with errors, amber with
+   warnings; a clean graph has no dot. */
+.graph-tab .tab-health {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+}
+
+.graph-tab .tab-health--warning {
+	background: var(--warning);
+}
+
+.graph-tab .tab-health--error {
+	background: var(--danger);
+}
+
+/* 1.2.0's Build button: the state, quietly, while there is nothing to do. */
+.tool-group .build-state {
+	color: var(--fg-muted);
+}
+
+.tool-group .build-state:disabled {
+	opacity: 1;
+}
+
+.tool-group .build-state .build-mode-icon {
+	color: var(--fg-faint);
+}
+
+.tool-group .build-spin {
+	animation: status-spin 0.8s linear infinite;
+}
+
+/* Manual's waiting changes: a dot on the blue button. */
+.tool-group .build-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	margin-left: 2px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.tool-group .build-more {
+	padding-inline: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tool-group .build-spin {
+		animation: none;
+	}
+}
+
 /* A tab's kind, coloured as the project tree colours the same file: graphs
    and functions in the accent, maps green, Luau by the script it becomes. */
 .tab-kind {

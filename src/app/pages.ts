@@ -26,12 +26,6 @@
 declare const __ROSWAAL_STATIC__: boolean;
 
 /**
- * Which line of development this bundle is from. Set by `define` in both Vite
- * configs, from `ROSWAAL_CHANNEL`.
- */
-declare const __ROSWAAL_CHANNEL__: Channel;
-
-/**
  * True in the copy kept at the site's old address. Set by `define` in both Vite
  * configs, from `ROSWAAL_BACKUP`.
  */
@@ -50,20 +44,9 @@ export const IS_STATIC_HOST: boolean = __ROSWAAL_STATIC__;
  */
 export const IS_BACKUP: boolean = __ROSWAAL_BACKUP__;
 
-/**
- * Stable, or the canary.
- *
- * A second axis, not a variation on the first. `IS_STATIC_HOST` says what is
- * serving the bundle — the daemon or a static host — and the channel says which
- * line of development produced it. The two are independent: there is a canary
- * daemon build and a canary hosted build, and both are canary.
- */
-export type Channel = "stable" | "canary";
-
-export const CHANNEL: Channel = __ROSWAAL_CHANNEL__;
-
-/** True when this build is not from the stable line. */
-export const IS_CANARY: boolean = __ROSWAAL_CHANNEL__ === "canary";
+// The channel lives in its own module, which reads nothing at load but its
+// define, so preferences can ask it without loading the page's base URL.
+export { CHANNEL, type Channel, IS_CANARY } from "./channel.js";
 
 export type Page = "editor" | "docs" | "designer";
 

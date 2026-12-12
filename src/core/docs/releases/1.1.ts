@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.347",
+		date: "2026-12-12",
+		headline: "Canary builds try 1.2.0's Build button and tab dots.",
+		added: [
+			"Settings › Workspace › 1.2.0 layout, in canary builds only and on by default. It replaces the compile buttons with one Build button and marks tabs whose graph has warnings or errors. Turn it off to compare with 1.1.0.",
+			"The Build button reads Compiled, quietly, with Dynamic's or Manual's icon; Compiling while Luau is written; and a blue Compile script with a dot when Manual has changes to compile. Its arrow has Compile script, Compile project, Dynamic or Manual, and Export.",
+			"A tab shows a red dot when its graph has errors and an amber one when it has warnings.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.346",
 		date: "2026-12-12",
 		headline: "Script analysis and folded cards keep their full height in a crowded column.",

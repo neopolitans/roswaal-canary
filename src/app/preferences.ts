@@ -37,6 +37,7 @@
  */
 
 import { RUNTIME_LABEL, RUNTIME_SUMMARY, RUNTIMES, type Runtime } from "../core/nodes/runtimes.js";
+import { IS_CANARY } from "./channel.js";
 import type { WireStyle } from "./geometry.js";
 import { DEFAULT_LAYOUT, type Layout, readLayout } from "./panels.js";
 
@@ -260,6 +261,12 @@ export interface Preferences {
 	 * only showing them. Off until asked for: it writes a file Studio owns.
 	 */
 	modifyDataModel: boolean;
+	/**
+	 * The editor's 1.2.0 layout: the Build button in place of the compile
+	 * group, and each tab's analysis dot. On by default in canary builds,
+	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
+	 */
+	nextLayout: boolean;
 	/** The hidden schemes found on the Themes page, by name: listed from then on. */
 	foundThemes: string[];
 	/**
@@ -471,6 +478,7 @@ export const DEFAULTS: Preferences = {
 	analysisScope: "script",
 	analysisSize: null,
 	modifyDataModel: false,
+	nextLayout: IS_CANARY,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
 	// a filter at all.
@@ -634,6 +642,7 @@ export function readPreferences(): Preferences {
 			typeof stored.modifyDataModel === "boolean"
 				? stored.modifyDataModel
 				: DEFAULTS.modifyDataModel,
+		nextLayout: typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout,
 		foundThemes: Array.isArray(stored.foundThemes)
 			? stored.foundThemes.filter((name): name is string => typeof name === "string")
 			: DEFAULTS.foundThemes,

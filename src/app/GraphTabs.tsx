@@ -44,9 +44,15 @@ import type { FunctionTabs } from "./preferences.js";
 import { realmClass, ScriptIcon } from "./ScriptIcon.jsx";
 import { useSidewaysWheel } from "./sidewaysWheel.js";
 import type { OpenDocument, TabKind } from "./store.js";
+import type { TabHealth } from "./tabHealth.js";
 
 export interface GraphTabsProps {
 	documents: OpenDocument[];
+	/**
+	 * Each graph's analysis, by tab key, in the 1.2.0 layout: a red dot with
+	 * errors, an amber one with warnings. A clean graph says nothing.
+	 */
+	health?: ReadonlyMap<string, TabHealth>;
 	functionTabs: FunctionTabs;
 	onActivate: (key: string) => void;
 	onClose: (key: string) => void;
@@ -115,6 +121,7 @@ const DRAG_THRESHOLD = 5;
 
 export function GraphTabs({
 	documents,
+	health,
 	functionTabs,
 	onActivate,
 	onClose,
@@ -227,6 +234,18 @@ export function GraphTabs({
 					>
 						<TabIcon doc={doc} size={13} />
 						<span className="name">{label}</span>
+						{health?.get(doc.key) && (
+							<span
+								className={cx("tab-health", `tab-health--${health.get(doc.key)}`)}
+								role="img"
+								aria-label={health.get(doc.key) === "error" ? "Errors" : "Warnings"}
+								title={
+									health.get(doc.key) === "error"
+										? "This graph has errors"
+										: "This graph has warnings"
+								}
+							/>
+						)}
 						{doc.dirty && <span className="tab-dirty" aria-hidden />}
 						<button
 							className="close"

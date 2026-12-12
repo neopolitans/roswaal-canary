@@ -59,6 +59,7 @@ import { isChanged, type SettingValue, useExtension } from "./extensionSettings.
 import { Icon } from "./icons.jsx";
 import { BundledNotices, LicenceDetail } from "./LicenceView.jsx";
 import { LAYER } from "./layers.js";
+import { IS_CANARY } from "./pages.js";
 import { nodeColor, pinColor } from "./palette.js";
 import { floatPanel } from "./panels.js";
 import {
@@ -1005,6 +1006,18 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Panels and tabs">
+				{IS_CANARY && (
+					<Row
+						label="1.2.0 layout"
+						help="The Build button and each tab's analysis dot, as 1.2.0 will have them. Off shows 1.1.0's."
+					>
+						<Toggle
+							on={prefs.nextLayout}
+							onChange={(on) => onPrefs({ nextLayout: on })}
+							label={prefs.nextLayout ? "On" : "Off"}
+						/>
+					</Row>
+				)}
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

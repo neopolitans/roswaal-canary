@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.351",
+		date: "2026-12-12",
+		headline: "The 1.2.0 layout splits DataModel from Project.",
+		added: [
+			"With the 1.2.0 layout on, DataModel is a panel of its own, beside Project in the Panels menu, in every editor of a Roblox project. Project keeps the files, without the Files and DataModel switch.",
+			"Project comes first in the left column, with DataModel under it; with the place in front, DataModel comes first.",
+			"In a project with no place, DataModel says so and offers Add a place file… and Start from a baseplate.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.350",
 		date: "2026-12-12",
 		headline: "The 1.2.0 layout's Properties: one line of heading, and Read-only opens the setting.",

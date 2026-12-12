@@ -77,6 +77,7 @@ import { CodePanel, type CodeTab, codeTabKey, codeValue } from "./CodePanel.jsx"
 import { CompileToast } from "./CompileToast.jsx";
 import { type CodeOpenRequest, onCodeEditRequest } from "./codeEditRequests.js";
 import { cx } from "./cx.js";
+import { DataModelEmpty } from "./DataModelEmpty.jsx";
 import type { FormAnswers } from "./Dialog.jsx";
 import { previewFor } from "./DocsPanel.jsx";
 import { DocsSearch } from "./DocsSearch.jsx";
@@ -2849,6 +2850,29 @@ export function App() {
 
 	// -- render ------------------------------------------------------------
 
+	// The first time the 1.2.0 layout is on, DataModel opens after Project.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: once, when the layout turns on.
+	const dataModelOn = prefs.nextLayout && project?.config.target === "roblox";
+	useEffect(() => {
+		if (!dataModelOn || prefs.dataModelOffered) return;
+		onLayout((l) => {
+			const tree = l.panels.tree;
+			return {
+				...l,
+				panels: {
+					...l.panels,
+					datamodel: {
+						...l.panels.datamodel,
+						open: true,
+						floating: false,
+						dock: tree.floating ? "left" : tree.dock,
+						order: tree.order + 0.5,
+					},
+				},
+			};
+		});
+		updatePrefs({ dataModelOffered: true });
+	}, [dataModelOn]);
 	if (!ready) return <StartingFrame />;
 	if (!project) return <ProjectPicker onOpen={loadProject} busy={busy} />;
 
@@ -2856,7 +2880,7 @@ export function App() {
 	const graphOpen = !source && !mapDoc && !aliasDoc && editor.script !== null;
 	const showInspector = graphOpen && editor.selection.size === 1;
 	// What the Panels menu offers: the panels for what is in front.
-	const panelChoices = panelsFor(
+	const offered = panelsFor(
 		placeDoc
 			? "place"
 			: graphOpen
@@ -2868,6 +2892,38 @@ export function App() {
 						: "none",
 		Boolean(project.place),
 	);
+	// 1.2.0: DataModel is a panel of its own, after Project, wherever a place
+	// could be: a Roblox project, with a place or without.
+	const dataModelPanel = prefs.nextLayout && project.config.target === "roblox";
+	const panelChoices = dataModelPanel
+		? offered.flatMap((id): PanelId[] => (id === "tree" ? ["tree", "datamodel"] : [id]))
+		: offered;
+	/** Add Place's three ways, as the Project panel's Place section offers them. */
+	const addPlaceHow = (how: "import" | "new" | "copy") => {
+		if (how === "copy") void copyPlace();
+		else if (how === "new") void addPlace();
+		else addPlaceInput.current?.click();
+	};
+	/**
+	 * 1.2.0: Project leads in a graph and DataModel in the place editor. The
+	 * two swap places in the column as it is drawn, not as it is kept, while
+	 * they share a column and neither floats.
+	 */
+	const shownLayout = (() => {
+		if (!dataModelPanel || !placeDoc) return layout;
+		const tree = layout.panels.tree;
+		const dm = layout.panels.datamodel;
+		if (tree.floating || dm.floating || tree.dock !== dm.dock || dm.order <= tree.order)
+			return layout;
+		return {
+			...layout,
+			panels: {
+				...layout.panels,
+				tree: { ...tree, order: dm.order },
+				datamodel: { ...dm, order: tree.order },
+			},
+		};
+	})();
 	// Add node, from the graph's tools: the palette, at the middle of the view.
 	/** A point on screen, in the graph's own coordinates: where the canvas shows it. */
 	const worldAt = (screen: { x: number; y: number }) => {
@@ -3112,7 +3168,7 @@ export function App() {
 				)}
 
 				<Workspace
-					layout={layout}
+					layout={shownLayout}
 					collapsed={statusOpen ? undefined : STATUS_FOLDED}
 					onCollapse={(panel) => {
 						if (STATUS_FOLDED.has(panel)) setStatusOpen((open) => !open);
@@ -3308,12 +3364,39 @@ export function App() {
 					onFramePanelEnd={onFramePanelEnd}
 					fullFoot={codeFull && codeShown}
 					contents={{
+						datamodel: dataModelPanel ? (
+							<>
+								<PanelHead sub={project.place ?? undefined} />
+								{project.place ? (
+									<div className="project-view">
+										<PlaceBrowser
+											file={project.place}
+											refreshKey={project.tree}
+											onInspect={onPlaceInspect}
+											inspecting={placeInspect?.index ?? null}
+											reveal={placeReveal}
+											onSelect={onPlaceSelect}
+											onOpenPlace={onOpenPlace}
+											placeOpen={placeDoc !== null}
+											written={placeWritten}
+											editable={prefs.modifyDataModel}
+											confirmEdit={confirmTreeEdit}
+											ask={ask}
+											onChanged={setPlaceWritten}
+											onPin={(target) => pinProperties(target)}
+										/>
+									</div>
+								) : (
+									<DataModelEmpty onAdd={addPlaceHow} />
+								)}
+							</>
+						) : undefined,
 						tree: (
 							<>
 								{/* The project's name beside the card's title, the switch at the
 							    header's end, so the tree keeps its height on a phone. */}
 								<PanelHead sub={project.root.split(/[\\/]/).pop()}>
-									{project.place && (
+									{project.place && !dataModelPanel && (
 										<span className="segmented project-views">
 											<button
 												className={projectView === "files" ? "on" : ""}
@@ -3334,7 +3417,7 @@ export function App() {
 										</span>
 									)}
 								</PanelHead>
-								{project.place && placeSeen && (
+								{project.place && placeSeen && !dataModelPanel && (
 									<div className="project-view" hidden={projectView !== "datamodel"}>
 										<PlaceBrowser
 											file={project.place}
@@ -3356,7 +3439,7 @@ export function App() {
 								)}
 								<div
 									className="project-view"
-									hidden={Boolean(project.place) && projectView === "datamodel"}
+									hidden={!dataModelPanel && Boolean(project.place) && projectView === "datamodel"}
 								>
 									<ProjectTree
 										tree={project.tree}
@@ -3387,15 +3470,7 @@ export function App() {
 										onRecover={(entry) => void recoverOrphan(entry.path, null)}
 										onPackage={onTreePackage}
 										onNodePacks={openNodePacks}
-										onAddPlace={
-											project.config.target === "roblox"
-												? (how) => {
-														if (how === "copy") void copyPlace();
-														else if (how === "new") void addPlace();
-														else addPlaceInput.current?.click();
-													}
-												: undefined
-										}
+										onAddPlace={project.config.target === "roblox" ? addPlaceHow : undefined}
 									/>
 									<input
 										ref={addPlaceInput}

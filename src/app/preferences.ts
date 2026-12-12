@@ -267,6 +267,11 @@ export interface Preferences {
 	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
 	 */
 	nextLayout: boolean;
+	/**
+	 * The 1.2.0 layout has opened its DataModel panel once, after Project. It
+	 * starts shut in a stored layout; from then on it is the user's to close.
+	 */
+	dataModelOffered: boolean;
 	/** The hidden schemes found on the Themes page, by name: listed from then on. */
 	foundThemes: string[];
 	/**
@@ -479,6 +484,7 @@ export const DEFAULTS: Preferences = {
 	analysisSize: null,
 	modifyDataModel: false,
 	nextLayout: IS_CANARY,
+	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
 	// a filter at all.
@@ -643,6 +649,10 @@ export function readPreferences(): Preferences {
 				? stored.modifyDataModel
 				: DEFAULTS.modifyDataModel,
 		nextLayout: typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout,
+		dataModelOffered:
+			typeof stored.dataModelOffered === "boolean"
+				? stored.dataModelOffered
+				: DEFAULTS.dataModelOffered,
 		foundThemes: Array.isArray(stored.foundThemes)
 			? stored.foundThemes.filter((name): name is string => typeof name === "string")
 			: DEFAULTS.foundThemes,

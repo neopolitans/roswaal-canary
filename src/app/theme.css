@@ -26606,3 +26606,45 @@ button.heading-tile.on {
 	align-items: center;
 	gap: 6px;
 }
+
+/* 1.2.0: DataModel with no place yet. */
+.datamodel-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 22px 16px;
+	text-align: center;
+}
+
+.datamodel-empty-icon {
+	display: inline-flex;
+	color: var(--fg-faint);
+}
+
+.datamodel-empty-title {
+	margin: 0;
+	font-weight: 650;
+	color: var(--fg);
+}
+
+.datamodel-empty-text {
+	margin: 0;
+	max-width: 240px;
+	font-size: var(--text-sm);
+	line-height: 1.45;
+	color: var(--fg-muted);
+}
+
+.datamodel-empty-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+	max-width: 240px;
+	margin-top: 4px;
+}
+
+.datamodel-empty-actions .tb {
+	justify-content: center;
+}

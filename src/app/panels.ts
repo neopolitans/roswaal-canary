@@ -40,6 +40,7 @@ export const DOCK_SIDES: DockSide[] = ["left", "right", "bottom"];
  */
 export type PanelId =
 	| "tree"
+	| "datamodel"
 	| "variables"
 	| "inspector"
 	| "properties"
@@ -55,6 +56,7 @@ export type PanelId =
 
 export const PANEL_IDS: PanelId[] = [
 	"tree",
+	"datamodel",
 	"variables",
 	"inspector",
 	"properties",
@@ -167,6 +169,18 @@ export interface Layout {
 export const DEFAULT_LAYOUT: Layout = {
 	panels: {
 		tree: { dock: "left", open: true, order: 0, floating: false, frame: DEFAULT_FRAME, weight: 3 },
+		// The 1.2.0 layout's: the place's instances, apart from Project's files.
+		// Under Project in a graph; above it with the place in front. Shut
+		// here, and opened once the first time that layout is on (App), so a
+		// layout without it is untouched and closing it afterwards stays.
+		datamodel: {
+			dock: "left",
+			open: false,
+			order: 3,
+			floating: false,
+			frame: DEFAULT_FRAME,
+			weight: 3,
+		},
 		variables: {
 			dock: "left",
 			open: true,
@@ -288,6 +302,7 @@ const UNCHOSEN_FOOT = 190;
 
 export const PANEL_TITLES: Record<PanelId, string> = {
 	tree: "Project",
+	datamodel: "DataModel",
 	variables: "Variables",
 	inspector: "Inspector",
 	properties: "Properties",
@@ -305,6 +320,7 @@ export const PANEL_TITLES: Record<PanelId, string> = {
 /** Each panel's icon, in the toolbar's Panels menu. */
 export const PANEL_ICONS: Record<PanelId, IconName> = {
 	tree: "folder",
+	datamodel: "vpExplorer",
 	variables: "function",
 	inspector: "panelRight",
 	properties: "vpProperties",
@@ -322,6 +338,7 @@ export const PANEL_ICONS: Record<PanelId, IconName> = {
 /** Why a panel cannot be shown yet, in the Panels menu: it has nothing to show. */
 export const PANEL_EMPTY: Record<PanelId, string> = {
 	tree: "Open a project first.",
+	datamodel: "A Lune project has no place.",
 	variables: "Open a graph first.",
 	inspector: "Open a graph first.",
 	properties: "Pick an instance in the DataModel first.",
@@ -381,6 +398,8 @@ export const PLACE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>([
 export function panelsFor(context: PanelContext, hasPlace: boolean): PanelId[] {
 	return PANEL_IDS.filter((id) => {
 		if (id === "tree") return true;
+		// The 1.2.0 layout's, which the editor offers itself when it is on.
+		if (id === "datamodel") return false;
 		if (id === "properties") return hasPlace;
 		if (id === "analysis") return context !== "place";
 		if (PLACE_PANELS.has(id)) return context === "place";

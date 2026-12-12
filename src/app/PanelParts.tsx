@@ -131,3 +131,175 @@ export function depthStyle(depth: number, from = 0): CSSProperties {
 		"--guide-from": from,
 	} as CSSProperties;
 }
+
+export interface HeadingProps {
+	name: string;
+	/** What kind of thing it is, quieter, after the name: a node's category, a class. */
+	kind: string;
+	/** The tile's colour: the node's, the script's. */
+	color: string;
+	icon?: IconName;
+	/** A glyph drawn some other way, in place of `icon`: a class's icon. */
+	glyph?: ReactNode;
+	/**
+	 * Renames it: a pencil beside the name, which turns the name into a field.
+	 * Absent, there is no pencil.
+	 */
+	rename?: {
+		/** What the field holds: the label, which may be empty. */
+		value: string;
+		/** What it is called while the label is empty. */
+		placeholder: string;
+		onChange: (value: string) => void;
+		disabled?: boolean;
+	};
+	/** Read-only: a lock in the pencil's place. */
+	readOnly?: boolean;
+	/** The tile is a button that opens and closes About, for Properties. */
+	onTile?: () => void;
+	tileOn?: boolean;
+	tileTitle?: string;
+}
+
+/**
+ * The 1.2.0 heading: what the panel shows, on one line in the card's header.
+ *
+ * Its colour tile, its name with a pencil to rename it, and its kind, which
+ * gives way first when the line is short. The name is the node's label, so
+ * the Label field goes; the big name card under the header goes too.
+ */
+export function Heading({
+	name,
+	kind,
+	color,
+	icon,
+	glyph,
+	rename,
+	readOnly,
+	onTile,
+	tileOn,
+	tileTitle,
+}: HeadingProps) {
+	const [editing, setEditing] = useState(false);
+	const tileGlyph = glyph ?? (icon && <Icon name={icon} size={14} />);
+	return (
+		<span className="heading">
+			{onTile ? (
+				<button
+					type="button"
+					className={cx("heading-tile", tileOn && "on")}
+					style={{ background: color }}
+					title={tileTitle}
+					aria-label={tileTitle}
+					aria-expanded={tileOn}
+					onClick={onTile}
+				>
+					{tileGlyph}
+				</button>
+			) : (
+				<span className="heading-tile" style={{ background: color }} aria-hidden>
+					{tileGlyph}
+				</span>
+			)}
+			{editing && rename ? (
+				<input
+					className="tb heading-field"
+					// The field replaces the name it renames, where the eye already is.
+					// biome-ignore lint/a11y/noAutofocus: opened by the pencil, for typing at once.
+					autoFocus
+					value={rename.value}
+					placeholder={rename.placeholder}
+					aria-label="Name"
+					onChange={(e) => rename.onChange(e.target.value)}
+					onBlur={() => setEditing(false)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter" || e.key === "Escape") setEditing(false);
+					}}
+				/>
+			) : (
+				<span className="heading-name" title={name}>
+					{name}
+				</span>
+			)}
+			{readOnly ? (
+				<span className="heading-lock" title="Read-only" role="img" aria-label="Read-only">
+					<Icon name="lock" size={13} />
+				</span>
+			) : (
+				rename &&
+				!editing && (
+					<button
+						type="button"
+						className="tb icon-only heading-rename"
+						title="Rename"
+						aria-label="Rename"
+						disabled={rename.disabled}
+						onClick={() => setEditing(true)}
+					>
+						<Icon name="rename" size={13} />
+					</button>
+				)
+			)}
+			<span className="heading-kind" title={kind}>
+				{kind}
+			</span>
+		</span>
+	);
+}
+
+/** (?), first of the card's own buttons: folds the description and the docs open. */
+export function AboutButton({
+	open,
+	onToggle,
+	title,
+}: {
+	open: boolean;
+	onToggle: () => void;
+	title: string;
+}) {
+	return (
+		<button
+			type="button"
+			className={cx("tb icon-only", open && "on")}
+			title={title}
+			aria-label={title}
+			aria-expanded={open}
+			onClick={onToggle}
+		>
+			<Icon name="help" size={15} />
+		</button>
+	);
+}
+
+/** What (?) folds open: the description whole, and a link to the docs page. */
+export function AboutBox({
+	children,
+	docs,
+	note,
+	color,
+}: {
+	children?: ReactNode;
+	/** The docs page, by its address. */
+	docs?: { href: string; target?: string };
+	/** A quieter line at the foot beside the link: a kind, a path. */
+	note?: ReactNode;
+	/** The box's tint: the node's colour. */
+	color?: string;
+}) {
+	return (
+		<div className="about-box" style={color ? ({ "--about": color } as CSSProperties) : undefined}>
+			{children}
+			{(docs || note) && (
+				<span className="about-foot">
+					<span className="about-note">{note}</span>
+					{docs && (
+						<a className="about-docs" href={docs.href} target={docs.target}>
+							Docs page
+							<Icon name="external" size={12} />
+						</a>
+					)}
+				</span>
+			)}
+		</div>
+	);
+}

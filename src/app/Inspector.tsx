@@ -10,6 +10,8 @@
  * each kind of node shows below that is `InspectorSections.tsx`.
  */
 
+import { useState } from "react";
+
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { nodeTitle, type Registry } from "../core/nodes/index.js";
 import { ownTable } from "../core/ownTable.js";
@@ -22,7 +24,8 @@ import { renameNode, updateComment } from "./edits.js";
 import { InlineText } from "./InlineText.jsx";
 import { Field, InspectorSections } from "./InspectorSections.jsx";
 import { Icon, type IconName } from "./icons.jsx";
-import { Ident } from "./PanelParts.jsx";
+import { useNextLayout } from "./nextLayout.js";
+import { AboutBox, AboutButton, Heading, Ident } from "./PanelParts.jsx";
 import { pageHref, pageTarget } from "./pages.js";
 import {
 	COMMENT_COLORS,
@@ -123,6 +126,7 @@ export interface InspectorProps {
 }
 
 export function Inspector({ script, registry, selection, locked }: InspectorProps) {
+	const next = useNextLayout();
 	if (selection.size !== 1) return null;
 	const id = [...selection][0];
 	const comment = script.comments.find((c) => c.id === id);
@@ -136,6 +140,8 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 	if (!node) return null;
 	const def = registry.get(node.def);
 	if (!def) return null;
+	if (next)
+		return <NodeInspector key={node.id} node={node} def={def} script={script} locked={locked} />;
 
 	return (
 		<div className={cx("inspector", locked && "editing-locked")}>
@@ -162,6 +168,65 @@ export function Inspector({ script, registry, selection, locked }: InspectorProp
 
 				<LabelField node={node} def={def} />
 
+				<InspectorSections node={node} def={def} script={script} />
+			</div>
+		</div>
+	);
+}
+
+/**
+ * One node, in the 1.2.0 layout: the node as the heading, with its label as
+ * the name and a pencil beside it; (?) folds the description and the docs
+ * open; then only its settings. Keyed by node, so About closes on the next.
+ */
+function NodeInspector({
+	node,
+	def,
+	script,
+	locked,
+}: {
+	node: GraphNode;
+	def: NodeDef;
+	script: NodeScript;
+	locked?: boolean;
+}) {
+	const [about, setAbout] = useState(false);
+	const typing = useEditBurst();
+	const color = nodeColor(def);
+	return (
+		<div className={cx("inspector", locked && "editing-locked")}>
+			<PanelHead
+				heading={
+					<Heading
+						name={node.label || def.title}
+						kind={node.label ? def.title : nodeKind(def)}
+						color={color}
+						icon={badgeIcon(def)}
+						rename={{
+							value: node.label ?? "",
+							placeholder: nodeTitle(def, node),
+							disabled: locked,
+							onChange: (value) => typing.edit((s) => renameNode(s, node.id, value)),
+						}}
+					/>
+				}
+			>
+				<AboutButton
+					open={about}
+					onToggle={() => setAbout((was) => !was)}
+					title="About this node"
+				/>
+			</PanelHead>
+			<div className="inspector-body">
+				{about && (
+					<AboutBox color={color} docs={{ href: docsHref(def.id), target: pageTarget("docs") }}>
+						{def.summary && (
+							<p className="about-text">
+								<InlineText text={def.summary} />
+							</p>
+						)}
+					</AboutBox>
+				)}
 				<InspectorSections node={node} def={def} script={script} />
 			</div>
 		</div>

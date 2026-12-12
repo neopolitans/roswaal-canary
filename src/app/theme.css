@@ -26369,3 +26369,217 @@ textarea.tb:where(:disabled) {
 	max-height: calc(100% - 32px);
 	overflow-y: auto;
 }
+
+/* ------------------------------------------------- 1.2.0: panel headings */
+
+/* A panel's own heading takes the place of the card's title and its sub:
+   the node, the script, the instance, on one line. */
+.card-head:has(.card-heading) > .card-title,
+.card-head:has(.card-heading) > .card-tabs:not(:has(.card-tab + .card-tab)) {
+	display: none;
+}
+
+.card-heading {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+}
+
+.heading {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.heading-tile {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+}
+
+button.heading-tile {
+	cursor: pointer;
+}
+
+button.heading-tile.on {
+	box-shadow: 0 0 0 2px var(--accent);
+}
+
+.heading-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-md);
+	font-weight: 650;
+	color: var(--fg);
+}
+
+.heading-field {
+	flex: 1 1 auto;
+	min-width: 60px;
+	height: 26px;
+}
+
+.heading .heading-rename {
+	flex: none;
+	color: var(--fg-faint);
+}
+
+.heading-lock {
+	flex: none;
+	display: inline-flex;
+	color: var(--fg-faint);
+}
+
+/* What it is gives way first: it only has what room the name leaves. */
+.heading-kind {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-sm);
+	color: var(--fg-muted);
+}
+
+/* What (?) folds open, tinted by what it describes. */
+.about-box {
+	--about: var(--accent);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--about) 10%, var(--bg-input));
+	border: 1px solid color-mix(in srgb, var(--about) 35%, var(--border));
+}
+
+.about-box .about-text {
+	margin: 0;
+	font-size: var(--text-sm);
+	line-height: 1.45;
+	color: var(--fg);
+}
+
+.about-box .graph-figures {
+	margin: 0;
+}
+
+.about-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: var(--text-xs);
+}
+
+.about-note {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg-muted);
+}
+
+.about-docs {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-weight: 600;
+	color: var(--accent);
+	text-decoration: none;
+}
+
+/* A count, as a stepper, beside its label like a one-line field. */
+.next-layout .inspector .field:has(> .stepper, > .tb.unset-choice, > .cast-row) {
+	display: grid;
+	grid-template-columns: minmax(70px, 36%) minmax(0, 1fr);
+	align-items: center;
+	gap: 10px;
+}
+
+.stepper {
+	display: grid;
+	grid-template-columns: 30px 1fr 30px;
+	align-items: center;
+	height: 30px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--bg-input);
+	overflow: hidden;
+}
+
+.stepper .tb {
+	height: 100%;
+	border-radius: 0;
+}
+
+.stepper-value {
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	color: var(--fg);
+}
+
+/* Options, folded: what is in it, quietly, at the end of its line. */
+.options-said {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-xs);
+	color: var(--fg-faint);
+}
+
+.options-said b {
+	font-weight: 600;
+	color: var(--fg-muted);
+}
+
+.options-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-top: 6px;
+}
+
+/* A tablet's drawer is as tall as what it holds, so the graph shows below.
+   A phone's is a sheet from the bottom, and keeps its own height. */
+@media (min-width: 700px) {
+	.next-layout .workspace.compact .dock.drawer.right {
+		bottom: auto;
+		max-height: calc(100% - var(--chrome-top) - var(--edge) - 12px);
+	}
+
+	.next-layout .workspace.compact .dock.drawer.right > .panel {
+		flex: none;
+	}
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.heading-tile {
+		width: 28px;
+		height: 28px;
+	}
+
+	.heading-name {
+		font-size: var(--text-lg, 16px);
+	}
+
+	.stepper {
+		grid-template-columns: 40px 1fr 40px;
+		height: 40px;
+	}
+}

@@ -121,6 +121,7 @@ import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
 import type { NodeMenuTarget } from "./NodeActionMenu.jsx";
 import type { MenuAnchor } from "./NodeMenu.jsx";
 import { NodePicker } from "./NodePicker.jsx";
+import { NextLayout } from "./nextLayout.js";
 import { functionNameOf } from "./nodeConfig.js";
 import { Overlays } from "./Overlays.jsx";
 import type { PinMenuTarget } from "./PinMenu.jsx";
@@ -2949,272 +2950,165 @@ export function App() {
 	);
 
 	return (
-		<div className={cx("app", arriving && "arriving")}>
-			{/* Above everything, including the toolbar: a build that may be
+		<NextLayout.Provider value={prefs.nextLayout}>
+			<div className={cx("app", arriving && "arriving", prefs.nextLayout && "next-layout")}>
+				{/* Above everything, including the toolbar: a build that may be
 			    halfway through an idea says so before you start working in it. */}
-			<SiteBanner />
-			{/* One list, at the root, because a `<datalist>` has to be in the
+				<SiteBanner />
+				{/* One list, at the root, because a `<datalist>` has to be in the
 			    document for every field that names it — and the fields that do
 			    are in two panels and on the canvas. */}
-			<SpecifierHints />
+				<SpecifierHints />
 
-			{/* Rendered here rather than in the overlay stack: it is about the
+				{/* Rendered here rather than in the overlay stack: it is about the
 			    project, not about the graph, and Overlays takes the script. It
 			    is `position: fixed`, so where it sits in the tree is invisible. */}
-			{introOpen && (
-				<IntroPanel
-					surface="editor"
-					current={project.root}
-					onOpen={(root) => switchProject(root, true)}
-					folders={rememberedFolders}
-					onOpenFolder={reopenFolder}
-					onForget={forget}
-					onHome={() => {
-						if (IS_STATIC_HOST) void openHome();
-						else setProject(null);
-					}}
-					onClose={() => setIntroOpen(false)}
-					actions={
-						<>
-							{/* One button for what can be done to the project, so the
-						    footer is Home, Project, and the other two windows. */}
-							<MenuButton
-								label="Project"
-								title="Make, open, export or start again"
-								side="above"
-								sections={[
-									{
-										entries: [
-											{ label: "New project…", icon: "newFile", run: () => void newProject() },
-											hostCanBrowse && {
-												label: "Browse…",
-												icon: "folderOpen",
-												run: () => void browseForProject(),
-											},
-											hostCanOpenFolder && {
-												label: "Open folder…",
-												icon: "folder",
-												run: () => void openFolder(),
-											},
-											hostCanImportZip && {
-												label: "Open .zip…",
-												icon: "folderOpen",
-												run: () => zipInput.current?.click(),
-											},
-											hostCanImportPlace && {
-												label: "Open place…",
-												icon: "folderOpen",
-												run: () => placeInput.current?.click(),
-											},
-										],
-									},
-									{
-										// Into the project, and out of it.
-										entries: [
-											// A Roblox project with no place can start one, as a new project does.
-											project.config.target === "roblox" &&
-												!project.place && {
-													label: "Add a place",
-													icon: "build",
-													run: () => void addPlace(),
-												},
-											{ label: "Import Rojo project…", icon: "map", run: () => void importRojo() },
-											{ label: "Export…", icon: "copy", run: () => setExportOpen(true) },
-										],
-									},
-									{
-										entries: [
-											hostCanReset && {
-												label: "Start again",
-												icon: "refresh",
-												run: () => void resetProject(),
-											},
-										],
-									},
-								]}
-							/>
-							{/* Outside the menu, which closes on the tap that opens
-						    the picker; the input has to outlast it. */}
-							{hostCanImportPlace && (
-								<input
-									ref={placeInput}
-									type="file"
-									accept=".rbxl,.rbxlx,application/octet-stream"
-									hidden
-									onChange={(event) => {
-										const file = event.target.files?.[0];
-										event.target.value = "";
-										if (file) void importPlace(file);
-									}}
-								/>
-							)}
-							{hostCanImportZip && (
-								<input
-									ref={zipInput}
-									type="file"
-									accept=".zip,application/zip"
-									hidden
-									onChange={(event) => {
-										const file = event.target.files?.[0];
-										// Cleared, so picking the same zip again is a change.
-										event.target.value = "";
-										if (file) void importZip(file);
-									}}
-								/>
-							)}
-						</>
-					}
-				/>
-			)}
-
-			<Workspace
-				layout={layout}
-				collapsed={statusOpen ? undefined : STATUS_FOLDED}
-				onCollapse={(panel) => {
-					if (STATUS_FOLDED.has(panel)) setStatusOpen((open) => !open);
-				}}
-				chrome={
-					<ProjectBar
-						config={project.config}
-						busy={busy}
-						place={placeDoc !== null}
-						panels={panelChoices}
-						panelButtons={prefs.barPanelButtons}
-						document={
+				{introOpen && (
+					<IntroPanel
+						surface="editor"
+						current={project.root}
+						onOpen={(root) => switchProject(root, true)}
+						folders={rememberedFolders}
+						onOpenFolder={reopenFolder}
+						onForget={forget}
+						onHome={() => {
+							if (IS_STATIC_HOST) void openHome();
+							else setProject(null);
+						}}
+						onClose={() => setIntroOpen(false)}
+						actions={
 							<>
-								{/* The open documents: the active one's name, the others
-								    beside it while there is room, and a list of all of them.
-								    Graphs, functions, node maps, Luau and .luaurc alike. */}
-								<GraphTabs
-									documents={shownDocuments}
-									health={tabHealth}
-									functionTabs={prefs.functionTabs}
-									onActivate={(key) => store.activate(key)}
-									onClose={(key) => void closeTabs([key])}
-									onCloseMany={(keys, keep) => void closeTabs(keys, keep)}
-									onReorder={(key, before) => store.reorder(key, before)}
+								{/* One button for what can be done to the project, so the
+						    footer is Home, Project, and the other two windows. */}
+								<MenuButton
+									label="Project"
+									title="Make, open, export or start again"
+									side="above"
+									sections={[
+										{
+											entries: [
+												{ label: "New project…", icon: "newFile", run: () => void newProject() },
+												hostCanBrowse && {
+													label: "Browse…",
+													icon: "folderOpen",
+													run: () => void browseForProject(),
+												},
+												hostCanOpenFolder && {
+													label: "Open folder…",
+													icon: "folder",
+													run: () => void openFolder(),
+												},
+												hostCanImportZip && {
+													label: "Open .zip…",
+													icon: "folderOpen",
+													run: () => zipInput.current?.click(),
+												},
+												hostCanImportPlace && {
+													label: "Open place…",
+													icon: "folderOpen",
+													run: () => placeInput.current?.click(),
+												},
+											],
+										},
+										{
+											// Into the project, and out of it.
+											entries: [
+												// A Roblox project with no place can start one, as a new project does.
+												project.config.target === "roblox" &&
+													!project.place && {
+														label: "Add a place",
+														icon: "build",
+														run: () => void addPlace(),
+													},
+												{
+													label: "Import Rojo project…",
+													icon: "map",
+													run: () => void importRojo(),
+												},
+												{ label: "Export…", icon: "copy", run: () => setExportOpen(true) },
+											],
+										},
+										{
+											entries: [
+												hostCanReset && {
+													label: "Start again",
+													icon: "refresh",
+													run: () => void resetProject(),
+												},
+											],
+										},
+									]}
 								/>
-								{source ? (
-									<span ref={setSourceTools} className="source-slot" />
-								) : mapDoc ? (
-									mapEd ? (
-										<MapTools ed={mapEd} />
-									) : null
-								) : graphOpen && !railLayout ? (
-									<DocumentBar
-										kind="graph"
-										locked={locked}
-										selected={editor.selection.size}
-										inFunction={editor.graph !== null}
-										onAddNode={addNodeAtCentre}
-										onRealign={realign}
-										onRefactor={toggleRefactor}
-										refactorOpen={refactorShown && layout.panels.refactor.open}
-										onPreview={() => setPreviewOpen(true)}
+								{/* Outside the menu, which closes on the tap that opens
+						    the picker; the input has to outlast it. */}
+								{hostCanImportPlace && (
+									<input
+										ref={placeInput}
+										type="file"
+										accept=".rbxl,.rbxlx,application/octet-stream"
+										hidden
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											event.target.value = "";
+											if (file) void importPlace(file);
+										}}
 									/>
-								) : null}
+								)}
+								{hostCanImportZip && (
+									<input
+										ref={zipInput}
+										type="file"
+										accept=".zip,application/zip"
+										hidden
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											// Cleared, so picking the same zip again is a change.
+											event.target.value = "";
+											if (file) void importZip(file);
+										}}
+									/>
+								)}
 							</>
 						}
-						build={
-							prefs.nextLayout
-								? {
-										graph: graphOpen,
-										compiling,
-										changes: uncompiled,
-										canCompile: editor.path !== null,
-										onCompileScript: () => {
-											if (editor.path) void runCompile(editor.path, true, false, true);
-										},
-									}
-								: undefined
-						}
-						analysis={
-							placeDoc || source ? undefined : (
-								<AnalysisPill
-									counts={countOf(mapAnalysis ? mapAnalysis.problems : diagnostics)}
-									onOpen={setStatusOpen}
-									card={(close) =>
-										cloneElement(analysisPanel, {
-											open: true,
-											onClose: close,
-											size: null,
-											onSize: undefined,
-										})
-									}
-								/>
-							)
-						}
-						action={
-							source ? (
-								<span ref={setSourceAction} className="source-slot" />
-							) : placeDoc ? (
-								<DocumentAction
-									kind="place"
-									busy={placeSaving ? "save" : null}
-									hasPath={placeSave.unsaved}
-									onCompile={() => void savePlace()}
-								/>
-							) : mapDoc ? (
-								<DocumentAction
-									kind="map"
-									busy={busy}
-									hasPath
-									onCompile={() => void runCompileMap(mapDoc.path)}
-								/>
-							) : graphOpen ? (
-								<DocumentAction
-									kind="graph"
-									busy={busy}
-									hasPath={editor.path !== null}
-									onCompile={() => {
-										if (editor.path) void runCompile(editor.path, true, false, true);
-									}}
-								/>
-							) : undefined
-						}
-						phoneMenu={
-							graphOpen
-								? graphMenuEntries({
-										locked,
-										onAddNode: addNodeAtCentre,
-										onRealign: realign,
-										onPreview: () => setPreviewOpen(true),
-									})
-								: undefined
-						}
-						onRefresh={() => void refreshTree()}
-						onNewGraph={() => void createGraphIn(inDir(targetDir))}
-						onNewMap={() => void createMapIn(inDir(targetDir))}
-						onCompileMode={(mode) => void setConfig({ compileMode: mode })}
-						onCompileProject={() => void compileProject()}
-						onExport={() => setExportOpen(true)}
-						onOpenDocs={() => void switchMode("docs")}
-						onOpenDesigner={() => void switchMode("designer")}
-						onOpenSettings={() => setSettingsOpen(true)}
-						onOpenIntro={() => setIntroOpen(true)}
 					/>
-				}
-				strip={
-					source ? (
-						<span ref={setSourceStrip} className="source-slot" />
-					) : placeDoc ? (
-						viewer && viewport ? (
-							<viewer.ViewportBar controller={viewport} />
-						) : null
-					) : mapEd && mapEd.layout === "graph" ? (
-						<MapStrip ed={mapEd} />
-					) : graphOpen && editor.script ? (
-						<>
-							<CanvasStrip
-								script={editor.script}
-								graph={editor.graph}
-								registry={registry}
-								wide={prefs.wideNodes}
-								tools={
-									railLayout ? (
+				)}
+
+				<Workspace
+					layout={layout}
+					collapsed={statusOpen ? undefined : STATUS_FOLDED}
+					onCollapse={(panel) => {
+						if (STATUS_FOLDED.has(panel)) setStatusOpen((open) => !open);
+					}}
+					chrome={
+						<ProjectBar
+							config={project.config}
+							busy={busy}
+							place={placeDoc !== null}
+							panels={panelChoices}
+							panelButtons={prefs.barPanelButtons}
+							document={
+								<>
+									{/* The open documents: the active one's name, the others
+								    beside it while there is room, and a list of all of them.
+								    Graphs, functions, node maps, Luau and .luaurc alike. */}
+									<GraphTabs
+										documents={shownDocuments}
+										health={tabHealth}
+										functionTabs={prefs.functionTabs}
+										onActivate={(key) => store.activate(key)}
+										onClose={(key) => void closeTabs([key])}
+										onCloseMany={(keys, keep) => void closeTabs(keys, keep)}
+										onReorder={(key, before) => store.reorder(key, before)}
+									/>
+									{source ? (
+										<span ref={setSourceTools} className="source-slot" />
+									) : mapDoc ? (
+										mapEd ? (
+											<MapTools ed={mapEd} />
+										) : null
+									) : graphOpen && !railLayout ? (
 										<DocumentBar
 											kind="graph"
-											bare
 											locked={locked}
 											selected={editor.selection.size}
 											inFunction={editor.graph !== null}
@@ -3224,755 +3118,868 @@ export function App() {
 											refactorOpen={refactorShown && layout.panels.refactor.open}
 											onPreview={() => setPreviewOpen(true)}
 										/>
-									) : undefined
-								}
-								adding={railLayout && compact}
-							/>
-							{railLayout && (
-								<SelectionBar
-									count={liveSelection(editor.script, editor.selection)}
-									locked={locked}
-									onConvert={() => void convertBlocks([...editor.selection])}
-									onMore={(screen) => {
-										const [first] = editor.selection;
-										if (first) setNodeMenu({ screen, world: worldAt(screen), nodeId: first });
-									}}
-								/>
-							)}
-						</>
-					) : undefined
-				}
-				noTabletBar={railLayout}
-				drawerKey={`${editor.path}|${editor.graph}|${source?.path}|${mapDoc?.path}|${aliasDoc ? "alias" : ""}`}
-				showDrawer={showDrawer}
-				touchBar={
-					editor.script && !source && !mapDoc && !aliasDoc ? (
-						<TouchBar
-							selected={liveSelection(editor.script, editor.selection)}
-							canPaste={hasClip}
-							locked={locked}
-							labels={prefs.actionLabels}
-							style={prefs.actionRow}
+									) : null}
+								</>
+							}
+							build={
+								prefs.nextLayout
+									? {
+											graph: graphOpen,
+											compiling,
+											changes: uncompiled,
+											canCompile: editor.path !== null,
+											onCompileScript: () => {
+												if (editor.path) void runCompile(editor.path, true, false, true);
+											},
+										}
+									: undefined
+							}
+							analysis={
+								placeDoc || source ? undefined : (
+									<AnalysisPill
+										counts={countOf(mapAnalysis ? mapAnalysis.problems : diagnostics)}
+										onOpen={setStatusOpen}
+										card={(close) =>
+											cloneElement(analysisPanel, {
+												open: true,
+												onClose: close,
+												size: null,
+												onSize: undefined,
+											})
+										}
+									/>
+								)
+							}
+							action={
+								source ? (
+									<span ref={setSourceAction} className="source-slot" />
+								) : placeDoc ? (
+									<DocumentAction
+										kind="place"
+										busy={placeSaving ? "save" : null}
+										hasPath={placeSave.unsaved}
+										onCompile={() => void savePlace()}
+									/>
+								) : mapDoc ? (
+									<DocumentAction
+										kind="map"
+										busy={busy}
+										hasPath
+										onCompile={() => void runCompileMap(mapDoc.path)}
+									/>
+								) : graphOpen ? (
+									<DocumentAction
+										kind="graph"
+										busy={busy}
+										hasPath={editor.path !== null}
+										onCompile={() => {
+											if (editor.path) void runCompile(editor.path, true, false, true);
+										}}
+									/>
+								) : undefined
+							}
+							phoneMenu={
+								graphOpen
+									? graphMenuEntries({
+											locked,
+											onAddNode: addNodeAtCentre,
+											onRealign: realign,
+											onPreview: () => setPreviewOpen(true),
+										})
+									: undefined
+							}
+							onRefresh={() => void refreshTree()}
+							onNewGraph={() => void createGraphIn(inDir(targetDir))}
+							onNewMap={() => void createMapIn(inDir(targetDir))}
+							onCompileMode={(mode) => void setConfig({ compileMode: mode })}
+							onCompileProject={() => void compileProject()}
+							onExport={() => setExportOpen(true)}
+							onOpenDocs={() => void switchMode("docs")}
+							onOpenDesigner={() => void switchMode("designer")}
+							onOpenSettings={() => setSettingsOpen(true)}
+							onOpenIntro={() => setIntroOpen(true)}
 						/>
-					) : undefined
-				}
-				onResize={onDockResize}
-				onResizeEnd={onDockResizeEnd}
-				onToggle={onDockToggle}
-				onLayout={onLayout}
-				onFramePanel={onFramePanel}
-				onFramePanelEnd={onFramePanelEnd}
-				fullFoot={codeFull && codeShown}
-				contents={{
-					tree: (
-						<>
-							{/* The project's name beside the card's title, the switch at the
-							    header's end, so the tree keeps its height on a phone. */}
-							<PanelHead sub={project.root.split(/[\\/]/).pop()}>
-								{project.place && (
-									<span className="segmented project-views">
-										<button
-											className={projectView === "files" ? "on" : ""}
-											onClick={() => setProjectView("files")}
-										>
-											Files
-										</button>
-										<button
-											className={projectView === "datamodel" ? "on" : ""}
-											title={`The instances in ${project.place}`}
-											onClick={() => {
-												setProjectView("datamodel");
-												setPlaceSeen(true);
-											}}
-										>
-											DataModel
-										</button>
-									</span>
+					}
+					strip={
+						source ? (
+							<span ref={setSourceStrip} className="source-slot" />
+						) : placeDoc ? (
+							viewer && viewport ? (
+								<viewer.ViewportBar controller={viewport} />
+							) : null
+						) : mapEd && mapEd.layout === "graph" ? (
+							<MapStrip ed={mapEd} />
+						) : graphOpen && editor.script ? (
+							<>
+								<CanvasStrip
+									script={editor.script}
+									graph={editor.graph}
+									registry={registry}
+									wide={prefs.wideNodes}
+									tools={
+										railLayout ? (
+											<DocumentBar
+												kind="graph"
+												bare
+												locked={locked}
+												selected={editor.selection.size}
+												inFunction={editor.graph !== null}
+												onAddNode={addNodeAtCentre}
+												onRealign={realign}
+												onRefactor={toggleRefactor}
+												refactorOpen={refactorShown && layout.panels.refactor.open}
+												onPreview={() => setPreviewOpen(true)}
+											/>
+										) : undefined
+									}
+									adding={railLayout && compact}
+								/>
+								{railLayout && (
+									<SelectionBar
+										count={liveSelection(editor.script, editor.selection)}
+										locked={locked}
+										onConvert={() => void convertBlocks([...editor.selection])}
+										onMore={(screen) => {
+											const [first] = editor.selection;
+											if (first) setNodeMenu({ screen, world: worldAt(screen), nodeId: first });
+										}}
+									/>
 								)}
-							</PanelHead>
-							{project.place && placeSeen && (
-								<div className="project-view" hidden={projectView !== "datamodel"}>
-									<PlaceBrowser
-										file={project.place}
-										refreshKey={project.tree}
-										onInspect={onPlaceInspect}
-										inspecting={placeInspect?.index ?? null}
-										reveal={placeReveal}
-										onSelect={onPlaceSelect}
-										onOpenPlace={onOpenPlace}
-										placeOpen={placeDoc !== null}
-										written={placeWritten}
-										editable={prefs.modifyDataModel}
-										confirmEdit={confirmTreeEdit}
-										ask={ask}
-										onChanged={setPlaceWritten}
+							</>
+						) : undefined
+					}
+					noTabletBar={railLayout}
+					drawerKey={`${editor.path}|${editor.graph}|${source?.path}|${mapDoc?.path}|${aliasDoc ? "alias" : ""}`}
+					showDrawer={showDrawer}
+					touchBar={
+						editor.script && !source && !mapDoc && !aliasDoc ? (
+							<TouchBar
+								selected={liveSelection(editor.script, editor.selection)}
+								canPaste={hasClip}
+								locked={locked}
+								labels={prefs.actionLabels}
+								style={prefs.actionRow}
+							/>
+						) : undefined
+					}
+					onResize={onDockResize}
+					onResizeEnd={onDockResizeEnd}
+					onToggle={onDockToggle}
+					onLayout={onLayout}
+					onFramePanel={onFramePanel}
+					onFramePanelEnd={onFramePanelEnd}
+					fullFoot={codeFull && codeShown}
+					contents={{
+						tree: (
+							<>
+								{/* The project's name beside the card's title, the switch at the
+							    header's end, so the tree keeps its height on a phone. */}
+								<PanelHead sub={project.root.split(/[\\/]/).pop()}>
+									{project.place && (
+										<span className="segmented project-views">
+											<button
+												className={projectView === "files" ? "on" : ""}
+												onClick={() => setProjectView("files")}
+											>
+												Files
+											</button>
+											<button
+												className={projectView === "datamodel" ? "on" : ""}
+												title={`The instances in ${project.place}`}
+												onClick={() => {
+													setProjectView("datamodel");
+													setPlaceSeen(true);
+												}}
+											>
+												DataModel
+											</button>
+										</span>
+									)}
+								</PanelHead>
+								{project.place && placeSeen && (
+									<div className="project-view" hidden={projectView !== "datamodel"}>
+										<PlaceBrowser
+											file={project.place}
+											refreshKey={project.tree}
+											onInspect={onPlaceInspect}
+											inspecting={placeInspect?.index ?? null}
+											reveal={placeReveal}
+											onSelect={onPlaceSelect}
+											onOpenPlace={onOpenPlace}
+											placeOpen={placeDoc !== null}
+											written={placeWritten}
+											editable={prefs.modifyDataModel}
+											confirmEdit={confirmTreeEdit}
+											ask={ask}
+											onChanged={setPlaceWritten}
+										/>
+									</div>
+								)}
+								<div
+									className="project-view"
+									hidden={Boolean(project.place) && projectView === "datamodel"}
+								>
+									<ProjectTree
+										tree={project.tree}
+										outDir={project.config.outDir}
+										stale={orphans}
+										packageSync={project.config.packageSync}
+										onPackageSync={(realm, at) => void syncRealm(realm, at)}
+										openPath={editor.path ?? source?.path ?? null}
+										openGraph={source || mapDoc ? null : editor.graph}
+										outline={outline}
+										onOpenFunction={onTreeOpenFunction}
+										sourceDir={project.config.sourceDir}
+										nodePaths={project.config.nodePaths}
+										targetDir={targetDir}
+										onOpen={onTreeOpen}
+										onMove={onTreeMove}
+										onReveal={onTreeReveal}
+										onImport={importLuauFile}
+										onImportMany={importLuauFiles}
+										onTargetDir={setTargetDir}
+										onNewGraph={createGraphIn}
+										onNewGraphNear={(graph) => void createGraphNear(graph)}
+										onNewMap={createMapIn}
+										onServeMap={(at) => void serveMap(at)}
+										onNewFolder={onTreeNewFolder}
+										onRename={onTreeRename}
+										onDelete={onTreeDelete}
+										onRecover={(entry) => void recoverOrphan(entry.path, null)}
+										onPackage={onTreePackage}
+										onNodePacks={openNodePacks}
+										onAddPlace={
+											project.config.target === "roblox"
+												? (how) => {
+														if (how === "copy") void copyPlace();
+														else if (how === "new") void addPlace();
+														else addPlaceInput.current?.click();
+													}
+												: undefined
+										}
+									/>
+									<input
+										ref={addPlaceInput}
+										type="file"
+										accept=".rbxl,.rbxlx,application/octet-stream"
+										hidden
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											event.target.value = "";
+											if (file) void addPlaceFile(file);
+										}}
+									/>
+									{addingPackage && (
+										<AddPackageDialog
+											initial={addingPackage}
+											canGithub={hostCanGithub}
+											notHere={NOT_HERE}
+											landing={(realm) =>
+												realmLanding(project.tree, project.config.packageSync, realm)
+											}
+											onClose={() => setAddingPackage(null)}
+											onAdd={(answer) => void addPackage(answer)}
+										/>
+									)}
+									<input
+										ref={packageZipInput}
+										type="file"
+										accept=".zip,application/zip"
+										hidden
+										onChange={(event) => {
+											const file = event.target.files?.[0];
+											event.target.value = "";
+											if (file) void onPackageZip(file);
+										}}
 									/>
 								</div>
-							)}
-							<div
-								className="project-view"
-								hidden={Boolean(project.place) && projectView === "datamodel"}
-							>
-								<ProjectTree
-									tree={project.tree}
-									outDir={project.config.outDir}
-									stale={orphans}
-									packageSync={project.config.packageSync}
-									onPackageSync={(realm, at) => void syncRealm(realm, at)}
-									openPath={editor.path ?? source?.path ?? null}
-									openGraph={source || mapDoc ? null : editor.graph}
-									outline={outline}
-									onOpenFunction={onTreeOpenFunction}
-									sourceDir={project.config.sourceDir}
-									nodePaths={project.config.nodePaths}
-									targetDir={targetDir}
-									onOpen={onTreeOpen}
-									onMove={onTreeMove}
-									onReveal={onTreeReveal}
-									onImport={importLuauFile}
-									onImportMany={importLuauFiles}
-									onTargetDir={setTargetDir}
-									onNewGraph={createGraphIn}
-									onNewGraphNear={(graph) => void createGraphNear(graph)}
-									onNewMap={createMapIn}
-									onServeMap={(at) => void serveMap(at)}
-									onNewFolder={onTreeNewFolder}
-									onRename={onTreeRename}
-									onDelete={onTreeDelete}
-									onRecover={(entry) => void recoverOrphan(entry.path, null)}
-									onPackage={onTreePackage}
-									onNodePacks={openNodePacks}
-									onAddPlace={
-										project.config.target === "roblox"
-											? (how) => {
-													if (how === "copy") void copyPlace();
-													else if (how === "new") void addPlace();
-													else addPlaceInput.current?.click();
-												}
-											: undefined
+							</>
+						),
+						variables:
+							editor.script && !source && !mapDoc ? (
+								<VariablesPanel
+									locked={locked}
+									script={editor.script}
+									graph={editor.graph}
+									selection={editor.selection}
+									registry={registry}
+									confirm={async (title, message, confirmLabel) =>
+										(await ask({ kind: "confirm", title, message, confirmLabel, danger: true })) ===
+										true
+									}
+									confirmMove={async (title, message, diff) =>
+										(await ask({ kind: "confirm", title, message, diff, confirmLabel: "Move" })) ===
+										true
+									}
+									confirmChange={async ({ title, message, checklist, diff, confirmLabel }) =>
+										(await ask({
+											kind: "confirm",
+											title,
+											message,
+											checklist,
+											diff,
+											confirmLabel,
+										})) === true
+									}
+									onModuleFile={async (dropped) => {
+										// Where the file lands, from the node maps, as a canvas drop asks.
+										const name = dropped.split("/").pop() ?? dropped;
+										try {
+											const { location } = await api.resolve(dropped);
+											if (!location) {
+												notify(
+													"Nowhere to require it from",
+													`No node map says where ${name} ends up in the DataModel. Add one, ` +
+														"or point an existing map at the folder it is in.",
+												);
+												return;
+											}
+											if (!location.isModule) {
+												notify(
+													"Not a module",
+													`${name} ends up as a script, not a ModuleScript, so there is nothing to require.`,
+												);
+												return;
+											}
+											const path = [location.root, ...location.path.split(".").filter(Boolean)];
+											store.edit(
+												(s) =>
+													declareModule(s, path.at(-1) ?? "module", instanceSpecifier(path)).script,
+											);
+										} catch (err) {
+											notify("Could not resolve that file", errorMessage(err));
+										}
+									}}
+								/>
+							) : undefined,
+						inspector:
+							showInspector && editor.script ? (
+								<Inspector
+									locked={locked}
+									script={editor.script}
+									registry={registry}
+									selection={editor.selection}
+								/>
+							) : graphOpen && editor.script ? (
+								<GraphSettings
+									name={editor.script.name}
+									scriptClass={editor.script.scriptClass}
+									target={editor.script.target}
+									typecheck={editor.script.typecheck}
+									native={editor.script.native === true}
+									optimize={editor.script.optimize}
+									locked={locked}
+									nodes={editor.script.nodes.length}
+									functions={editor.script.nodes.filter((n) => FUNCTION_NODES.has(n.def)).length}
+									onScriptClass={(value) => store.edit((s) => ({ ...s, scriptClass: value }))}
+									onTarget={async (value) => {
+										// Nodes written only for the other target would all become
+										// errors, so say how many and ask before switching. The same
+										// test `validate` reports them with.
+										const off = offTargetNodes(editor.script!, registry, value);
+										if (off.length > 0) {
+											const name = value === "lune" ? "Lune" : "Roblox";
+											const ok = await ask({
+												kind: "confirm",
+												title: `Compile this graph for ${name}?`,
+												message:
+													`${off.length === 1 ? "This node is" : `These ${off.length} nodes are`} ` +
+													`not available for ${name}, and will show as errors until removed:`,
+												items: offTargetNames(editor.script!, registry, value),
+												confirmLabel: `Switch to ${name}`,
+											});
+											if (ok !== true) return;
+										}
+										store.edit((s) => ({ ...s, target: value }));
+									}}
+									onTypecheck={(value) => store.edit((s) => ({ ...s, typecheck: value }))}
+									onNative={(value) =>
+										store.edit(({ native: _, ...s }) => (value ? { ...s, native: true } : s))
+									}
+									onOptimize={(value) =>
+										store.edit(({ optimize: _, ...s }) =>
+											value === undefined ? s : { ...s, optimize: value },
+										)
 									}
 								/>
-								<input
-									ref={addPlaceInput}
-									type="file"
-									accept=".rbxl,.rbxlx,application/octet-stream"
-									hidden
-									onChange={(event) => {
-										const file = event.target.files?.[0];
-										event.target.value = "";
-										if (file) void addPlaceFile(file);
-									}}
+							) : undefined,
+						refactor:
+							refactorShown && graphOpen && editor.script ? (
+								<RefactorPanel
+									script={editor.script}
+									graph={editor.graph}
+									selection={editor.selection}
+									locked={locked}
+									realignAfter={prefs.realignAfterRefactor}
+									onRealign={realign}
+									onChange={refactor}
+									onRealignAfter={(value) => updatePrefs({ realignAfterRefactor: value })}
 								/>
-								{addingPackage && (
-									<AddPackageDialog
-										initial={addingPackage}
-										canGithub={hostCanGithub}
-										notHere={NOT_HERE}
-										landing={(realm) =>
-											realmLanding(project.tree, project.config.packageSync, realm)
-										}
-										onClose={() => setAddingPackage(null)}
-										onAdd={(answer) => void addPackage(answer)}
+							) : undefined,
+						properties: withDockedPins(
+							project.place && placeInspect ? (
+								<PlaceProperties
+									target={placeInspect}
+									onPick={onPlacePick}
+									onOpenFile={onPlaceOpenFile}
+									graphFor={placeGraphFor}
+									onClose={onPlaceClose}
+									editable={prefs.modifyDataModel}
+									confirmEdit={confirmPlaceEdit}
+									onWritten={onPlaceWritten}
+									ask={ask}
+									onPin={pinProperties}
+								/>
+							) : project.place && placeDoc && viewer && viewport ? (
+								<viewer.PlaceSummary controller={viewport} file={project.place} />
+							) : undefined,
+						),
+						code:
+							codeShown && editor.path ? (
+								<CodePanel
+									script={editor.script}
+									registry={registry}
+									graphPath={editor.path}
+									locked={locked}
+									tabs={shownCodeTabs}
+									active={codeHere?.active ?? null}
+									onSelect={(key) => {
+										setCodeTabs((all) => {
+											const path = openPath.current;
+											if (!path || !all[path]) return all;
+											return { ...all, [path]: { ...all[path], active: key } };
+										});
+										// A tab picked from a folded panel is a tab you want to read.
+										onLayout((l) => {
+											const head = cardOf(l, "code");
+											return l.panels[head].folded ? foldCard(l, head, false) : l;
+										});
+									}}
+									onClose={closeCode}
+									onApply={(path, tab, text) => {
+										// Only into the graph it was typed for.
+										if (path !== openPath.current) return;
+										if (tab.field)
+											store.edit((s) => setNodeConfig(s, tab.nodeId, { [tab.field!]: text }));
+										// A doc comment: the Moonwave typed, read into its fields.
+										else if (tab.doc) {
+											const read = readDocText(text);
+											store.edit((s) =>
+												updateComment(s, tab.nodeId, {
+													text: read.description,
+													doc: tidyDoc(read.doc),
+												}),
+											);
+										} else if (tab.pin)
+											store.edit((s) => setLiteral(s, tab.nodeId, tab.pin!, { t: "raw", v: text }));
+									}}
+									onGoTo={(nodeId) => {
+										setCodeFull(false);
+										store.reveal(nodeId);
+										requestAnimationFrame(() => frameNode(nodeId, registry));
+									}}
+									full={codeFull}
+									onToggleFull={() => setCodeFull((full) => !full)}
+								/>
+							) : undefined,
+						render:
+							placeDoc && viewer && viewport ? (
+								<viewer.RenderPanel
+									controller={viewport}
+									onQuality={(quality) => placeEditor.set("quality", quality)}
+									antialias={sceneView.antialiasing ?? "auto"}
+									onAntialias={(value) => placeEditor.set("antialiasing", value)}
+									scene={sceneView}
+									onScene={(key, value) => placeEditor.set(key, value)}
+								/>
+							) : undefined,
+						performance:
+							placeDoc && viewer && viewport ? (
+								<viewer.ProfilerPanel controller={viewport} />
+							) : undefined,
+						meshes:
+							placeDoc && viewer && viewport ? (
+								<viewer.MeshesPanel controller={viewport} />
+							) : undefined,
+						mapItem: mapEd && !placeDoc ? <MapInstancePanel ed={mapEd} /> : undefined,
+						mapSettings: mapEd && !placeDoc ? <MapSettingsPanel ed={mapEd} /> : undefined,
+						mapFile: mapEd && !placeDoc ? <MapFilePanel ed={mapEd} /> : undefined,
+						// Script analysis is a graph's or a map's here: the place in front has the
+						// bottom to itself, and a Luau tab has it at its foot. On a touch screen
+						// it is not on the graph at all: the top row's Analysis button opens it.
+						analysis: placeDoc || source || compact ? undefined : analysisPanel,
+					}}
+					floating={
+						<>
+							<CompileToast progress={progress} check={walkIsCheck} />
+						</>
+					}
+					centre={
+						<>
+							<div className="centre-body">
+								{placeDoc ? (
+									viewer && viewport ? (
+										<viewer.Viewport
+											controller={viewport}
+											refreshKey={project.tree}
+											written={placeWritten}
+										/>
+									) : (
+										<PlaceEditorOff
+											loading={placeEditor.on}
+											onTurnOn={() => placeEditor.setOn(true)}
+										/>
+									)
+								) : aliasDoc ? (
+									<AliasDocument
+										key={aliasDoc.dir}
+										dir={aliasDoc.dir}
+										files={aliasDoc.files}
+										target={project.config.target}
+										onWrite={(dir, text) => {
+											void api.writeLuaurc(dir, text).then(
+												(written) => {
+													const side = { kind: "luaurc", doc: aliasDoc } as const;
+													store.updateSide(sideKey(side), () => ({
+														kind: "luaurc",
+														doc: { dir: aliasDoc.dir, files: written.files },
+													}));
+												},
+												(err: unknown) => notify("The .luaurc was not written", errorMessage(err)),
+											);
+										}}
 									/>
+								) : mapEd ? (
+									mapEd.layout === "graph" ? (
+										<MapCanvas
+											ed={mapEd}
+											wireStyle={prefs.wireStyle}
+											wheel={wheelAction(prefs.wheel)}
+										/>
+									) : (
+										<MapTreeView ed={mapEd} />
+									)
+								) : source ? (
+									<SourceView
+										key={source.path}
+										doc={source}
+										onOpenGraph={(path) => void openGraphPath(path)}
+										onEdit={async (path) => {
+											try {
+												const { editor: found } = await api.openInEditor(path);
+												notify("Handed over", `Opened ${path.split("/").pop()} in ${found}.`);
+											} catch (err) {
+												notify("Could not open it", errorMessage(err));
+											}
+										}}
+										onReveal={(path) => void api.reveal(path)}
+										{...(source.generatedFrom
+											? {
+													draft: {
+														graphName: graphLabel(source.generatedFrom),
+														graphRevision: store.document(source.generatedFrom)?.script,
+														onOpen: (open: boolean) =>
+															void setDraftOpen(source.generatedFrom as string, open, source.path),
+														onApply: (text: string) =>
+															applyDraft(source.generatedFrom as string, source.path, text),
+														...(project.config.liveSync
+															? {
+																	live: {
+																		pauseMs: liveSyncPause(project.config),
+																		onPause: (text: string) =>
+																			livePause(source.generatedFrom as string, text),
+																		onSettle: () =>
+																			liveSettle(source.generatedFrom as string, source.path),
+																	},
+																}
+															: {}),
+													},
+												}
+											: {})}
+										{...(source.orphaned
+											? {
+													orphan: {
+														onRecover: (draft: string | null) => recoverOrphan(source.path, draft),
+														onDelete: () => deleteOrphan(source.path),
+													},
+												}
+											: {})}
+										slots={{ tools: sourceTools, action: sourceAction, strip: sourceStrip }}
+										foot={analysisPanel}
+										onProblems={setFileProblems}
+										jumpRef={sourceJump}
+										onSave={async (path, text) => {
+											await api.writeSource(path, text);
+											// The tab's copy follows, so coming back to it shows what was saved.
+											store.updateSide(`luau:${path}`, (side) =>
+												side.kind === "luau" ? { kind: "luau", doc: { ...side.doc, text } } : side,
+											);
+										}}
+									/>
+								) : editor.script ? (
+									<>
+										<Canvas
+											script={editor.script}
+											graph={editor.graph}
+											registry={registry}
+											diagnostics={diagnostics}
+											locked={locked}
+											menuOpen={menu !== null}
+											onPointerAt={(world) => {
+												pointerAt.current = world;
+											}}
+											wireStyle={prefs.wireStyle}
+											wheel={wheelAction(prefs.wheel)}
+											wideNodes={prefs.wideNodes}
+											onRequestMenu={(screen, world, from) => setMenu({ screen, world, from })}
+											onRequestNodePicker={(world, from) => setNodePicker({ ...world, from })}
+											onDropNode={(defId, config, world, member, literals) => {
+												const def = registry.get(defId);
+												if (def) spawn(def, world, config, literals, member);
+												setNodePicker(null);
+											}}
+											onRequestNodeMenu={(screen, world, nodeId) =>
+												setNodeMenu({ screen, world, nodeId })
+											}
+											onRequestPinMenu={(screen, nodeId, pin, side) =>
+												setPinMenu({ screen, nodeId, pin, side })
+											}
+											onEditCode={(nodeId, pin) => openCode({ nodeId, pin: pin.id })}
+											onDropFile={async (dropped, screen, world, ontoInstance) => {
+												const name = dropped.split("/").pop() ?? dropped;
+												try {
+													const { location } = await api.resolve(dropped);
+													// Onto an Instance node: it now reaches that file's instance.
+													if (location && ontoInstance) {
+														store.edit((s) => {
+															let next = setLiteral(s, ontoInstance, "root", {
+																t: "string",
+																v: location.root,
+															});
+															next = setLiteral(next, ontoInstance, "path", {
+																t: "string",
+																v: location.path,
+															});
+															const found = placeClassAt(location.root, location.path);
+															return setNodeConfig(next, ontoInstance, { className: found });
+														});
+														return;
+													}
+													if (!location) {
+														notify(
+															"Nothing to make from that",
+															`No node map says where ${name} ends up in the DataModel, so ` +
+																"there is no path to require it by. Add one, or point an " +
+																"existing map at the folder it is in.",
+														);
+														return;
+													}
+													setDropMenu({ screen, world, name, location });
+												} catch (err) {
+													notify("Could not resolve that file", errorMessage(err));
+												}
+											}}
+										/>
+									</>
+								) : (
+									<div className="placeholder">
+										<h1>No graph open</h1>
+										<p>
+											Double-click a <code>.nodescript</code> in the tree, or make a new one.
+										</p>
+									</div>
 								)}
-								<input
-									ref={packageZipInput}
-									type="file"
-									accept=".zip,application/zip"
-									hidden
-									onChange={(event) => {
-										const file = event.target.files?.[0];
-										event.target.value = "";
-										if (file) void onPackageZip(file);
-									}}
-								/>
 							</div>
 						</>
-					),
-					variables:
-						editor.script && !source && !mapDoc ? (
-							<VariablesPanel
-								locked={locked}
-								script={editor.script}
-								graph={editor.graph}
-								selection={editor.selection}
-								registry={registry}
-								confirm={async (title, message, confirmLabel) =>
-									(await ask({ kind: "confirm", title, message, confirmLabel, danger: true })) ===
-									true
-								}
-								confirmMove={async (title, message, diff) =>
-									(await ask({ kind: "confirm", title, message, diff, confirmLabel: "Move" })) ===
-									true
-								}
-								confirmChange={async ({ title, message, checklist, diff, confirmLabel }) =>
-									(await ask({
-										kind: "confirm",
-										title,
-										message,
-										checklist,
-										diff,
-										confirmLabel,
-									})) === true
-								}
-								onModuleFile={async (dropped) => {
-									// Where the file lands, from the node maps, as a canvas drop asks.
-									const name = dropped.split("/").pop() ?? dropped;
-									try {
-										const { location } = await api.resolve(dropped);
-										if (!location) {
-											notify(
-												"Nowhere to require it from",
-												`No node map says where ${name} ends up in the DataModel. Add one, ` +
-													"or point an existing map at the folder it is in.",
-											);
-											return;
-										}
-										if (!location.isModule) {
-											notify(
-												"Not a module",
-												`${name} ends up as a script, not a ModuleScript, so there is nothing to require.`,
-											);
-											return;
-										}
-										const path = [location.root, ...location.path.split(".").filter(Boolean)];
-										store.edit(
-											(s) =>
-												declareModule(s, path.at(-1) ?? "module", instanceSpecifier(path)).script,
-										);
-									} catch (err) {
-										notify("Could not resolve that file", errorMessage(err));
-									}
-								}}
-							/>
-						) : undefined,
-					inspector:
-						showInspector && editor.script ? (
-							<Inspector
-								locked={locked}
-								script={editor.script}
-								registry={registry}
-								selection={editor.selection}
-							/>
-						) : graphOpen && editor.script ? (
-							<GraphSettings
-								name={editor.script.name}
-								scriptClass={editor.script.scriptClass}
-								target={editor.script.target}
-								typecheck={editor.script.typecheck}
-								native={editor.script.native === true}
-								optimize={editor.script.optimize}
-								locked={locked}
-								nodes={editor.script.nodes.length}
-								functions={editor.script.nodes.filter((n) => FUNCTION_NODES.has(n.def)).length}
-								onScriptClass={(value) => store.edit((s) => ({ ...s, scriptClass: value }))}
-								onTarget={async (value) => {
-									// Nodes written only for the other target would all become
-									// errors, so say how many and ask before switching. The same
-									// test `validate` reports them with.
-									const off = offTargetNodes(editor.script!, registry, value);
-									if (off.length > 0) {
-										const name = value === "lune" ? "Lune" : "Roblox";
-										const ok = await ask({
-											kind: "confirm",
-											title: `Compile this graph for ${name}?`,
-											message:
-												`${off.length === 1 ? "This node is" : `These ${off.length} nodes are`} ` +
-												`not available for ${name}, and will show as errors until removed:`,
-											items: offTargetNames(editor.script!, registry, value),
-											confirmLabel: `Switch to ${name}`,
-										});
-										if (ok !== true) return;
-									}
-									store.edit((s) => ({ ...s, target: value }));
-								}}
-								onTypecheck={(value) => store.edit((s) => ({ ...s, typecheck: value }))}
-								onNative={(value) =>
-									store.edit(({ native: _, ...s }) => (value ? { ...s, native: true } : s))
-								}
-								onOptimize={(value) =>
-									store.edit(({ optimize: _, ...s }) =>
-										value === undefined ? s : { ...s, optimize: value },
-									)
-								}
-							/>
-						) : undefined,
-					refactor:
-						refactorShown && graphOpen && editor.script ? (
-							<RefactorPanel
-								script={editor.script}
-								graph={editor.graph}
-								selection={editor.selection}
-								locked={locked}
-								realignAfter={prefs.realignAfterRefactor}
-								onRealign={realign}
-								onChange={refactor}
-								onRealignAfter={(value) => updatePrefs({ realignAfterRefactor: value })}
-							/>
-						) : undefined,
-					properties: withDockedPins(
-						project.place && placeInspect ? (
-							<PlaceProperties
-								target={placeInspect}
-								onPick={onPlacePick}
-								onOpenFile={onPlaceOpenFile}
-								graphFor={placeGraphFor}
-								onClose={onPlaceClose}
-								editable={prefs.modifyDataModel}
-								confirmEdit={confirmPlaceEdit}
-								onWritten={onPlaceWritten}
-								ask={ask}
-								onPin={pinProperties}
-							/>
-						) : project.place && placeDoc && viewer && viewport ? (
-							<viewer.PlaceSummary controller={viewport} file={project.place} />
-						) : undefined,
-					),
-					code:
-						codeShown && editor.path ? (
-							<CodePanel
-								script={editor.script}
-								registry={registry}
-								graphPath={editor.path}
-								locked={locked}
-								tabs={shownCodeTabs}
-								active={codeHere?.active ?? null}
-								onSelect={(key) => {
-									setCodeTabs((all) => {
-										const path = openPath.current;
-										if (!path || !all[path]) return all;
-										return { ...all, [path]: { ...all[path], active: key } };
-									});
-									// A tab picked from a folded panel is a tab you want to read.
-									onLayout((l) => {
-										const head = cardOf(l, "code");
-										return l.panels[head].folded ? foldCard(l, head, false) : l;
-									});
-								}}
-								onClose={closeCode}
-								onApply={(path, tab, text) => {
-									// Only into the graph it was typed for.
-									if (path !== openPath.current) return;
-									if (tab.field)
-										store.edit((s) => setNodeConfig(s, tab.nodeId, { [tab.field!]: text }));
-									// A doc comment: the Moonwave typed, read into its fields.
-									else if (tab.doc) {
-										const read = readDocText(text);
-										store.edit((s) =>
-											updateComment(s, tab.nodeId, {
-												text: read.description,
-												doc: tidyDoc(read.doc),
-											}),
-										);
-									} else if (tab.pin)
-										store.edit((s) => setLiteral(s, tab.nodeId, tab.pin!, { t: "raw", v: text }));
-								}}
-								onGoTo={(nodeId) => {
-									setCodeFull(false);
-									store.reveal(nodeId);
-									requestAnimationFrame(() => frameNode(nodeId, registry));
-								}}
-								full={codeFull}
-								onToggleFull={() => setCodeFull((full) => !full)}
-							/>
-						) : undefined,
-					render:
-						placeDoc && viewer && viewport ? (
-							<viewer.RenderPanel
-								controller={viewport}
-								onQuality={(quality) => placeEditor.set("quality", quality)}
-								antialias={sceneView.antialiasing ?? "auto"}
-								onAntialias={(value) => placeEditor.set("antialiasing", value)}
-								scene={sceneView}
-								onScene={(key, value) => placeEditor.set(key, value)}
-							/>
-						) : undefined,
-					performance:
-						placeDoc && viewer && viewport ? (
-							<viewer.ProfilerPanel controller={viewport} />
-						) : undefined,
-					meshes:
-						placeDoc && viewer && viewport ? (
-							<viewer.MeshesPanel controller={viewport} />
-						) : undefined,
-					mapItem: mapEd && !placeDoc ? <MapInstancePanel ed={mapEd} /> : undefined,
-					mapSettings: mapEd && !placeDoc ? <MapSettingsPanel ed={mapEd} /> : undefined,
-					mapFile: mapEd && !placeDoc ? <MapFilePanel ed={mapEd} /> : undefined,
-					// Script analysis is a graph's or a map's here: the place in front has the
-					// bottom to itself, and a Luau tab has it at its foot. On a touch screen
-					// it is not on the graph at all: the top row's Analysis button opens it.
-					analysis: placeDoc || source || compact ? undefined : analysisPanel,
-				}}
-				floating={
-					<>
-						<CompileToast progress={progress} check={walkIsCheck} />
-					</>
-				}
-				centre={
-					<>
-						<div className="centre-body">
-							{placeDoc ? (
-								viewer && viewport ? (
-									<viewer.Viewport
-										controller={viewport}
-										refreshKey={project.tree}
-										written={placeWritten}
-									/>
-								) : (
-									<PlaceEditorOff
-										loading={placeEditor.on}
-										onTurnOn={() => placeEditor.setOn(true)}
-									/>
-								)
-							) : aliasDoc ? (
-								<AliasDocument
-									key={aliasDoc.dir}
-									dir={aliasDoc.dir}
-									files={aliasDoc.files}
-									target={project.config.target}
-									onWrite={(dir, text) => {
-										void api.writeLuaurc(dir, text).then(
-											(written) => {
-												const side = { kind: "luaurc", doc: aliasDoc } as const;
-												store.updateSide(sideKey(side), () => ({
-													kind: "luaurc",
-													doc: { dir: aliasDoc.dir, files: written.files },
-												}));
-											},
-											(err: unknown) => notify("The .luaurc was not written", errorMessage(err)),
-										);
-									}}
-								/>
-							) : mapEd ? (
-								mapEd.layout === "graph" ? (
-									<MapCanvas
-										ed={mapEd}
-										wireStyle={prefs.wireStyle}
-										wheel={wheelAction(prefs.wheel)}
-									/>
-								) : (
-									<MapTreeView ed={mapEd} />
-								)
-							) : source ? (
-								<SourceView
-									key={source.path}
-									doc={source}
-									onOpenGraph={(path) => void openGraphPath(path)}
-									onEdit={async (path) => {
-										try {
-											const { editor: found } = await api.openInEditor(path);
-											notify("Handed over", `Opened ${path.split("/").pop()} in ${found}.`);
-										} catch (err) {
-											notify("Could not open it", errorMessage(err));
-										}
-									}}
-									onReveal={(path) => void api.reveal(path)}
-									{...(source.generatedFrom
-										? {
-												draft: {
-													graphName: graphLabel(source.generatedFrom),
-													graphRevision: store.document(source.generatedFrom)?.script,
-													onOpen: (open: boolean) =>
-														void setDraftOpen(source.generatedFrom as string, open, source.path),
-													onApply: (text: string) =>
-														applyDraft(source.generatedFrom as string, source.path, text),
-													...(project.config.liveSync
-														? {
-																live: {
-																	pauseMs: liveSyncPause(project.config),
-																	onPause: (text: string) =>
-																		livePause(source.generatedFrom as string, text),
-																	onSettle: () =>
-																		liveSettle(source.generatedFrom as string, source.path),
-																},
-															}
-														: {}),
-												},
-											}
-										: {})}
-									{...(source.orphaned
-										? {
-												orphan: {
-													onRecover: (draft: string | null) => recoverOrphan(source.path, draft),
-													onDelete: () => deleteOrphan(source.path),
-												},
-											}
-										: {})}
-									slots={{ tools: sourceTools, action: sourceAction, strip: sourceStrip }}
-									foot={analysisPanel}
-									onProblems={setFileProblems}
-									jumpRef={sourceJump}
-									onSave={async (path, text) => {
-										await api.writeSource(path, text);
-										// The tab's copy follows, so coming back to it shows what was saved.
-										store.updateSide(`luau:${path}`, (side) =>
-											side.kind === "luau" ? { kind: "luau", doc: { ...side.doc, text } } : side,
-										);
-									}}
-								/>
-							) : editor.script ? (
-								<>
-									<Canvas
-										script={editor.script}
-										graph={editor.graph}
-										registry={registry}
-										diagnostics={diagnostics}
-										locked={locked}
-										menuOpen={menu !== null}
-										onPointerAt={(world) => {
-											pointerAt.current = world;
-										}}
-										wireStyle={prefs.wireStyle}
-										wheel={wheelAction(prefs.wheel)}
-										wideNodes={prefs.wideNodes}
-										onRequestMenu={(screen, world, from) => setMenu({ screen, world, from })}
-										onRequestNodePicker={(world, from) => setNodePicker({ ...world, from })}
-										onDropNode={(defId, config, world, member, literals) => {
-											const def = registry.get(defId);
-											if (def) spawn(def, world, config, literals, member);
-											setNodePicker(null);
-										}}
-										onRequestNodeMenu={(screen, world, nodeId) =>
-											setNodeMenu({ screen, world, nodeId })
-										}
-										onRequestPinMenu={(screen, nodeId, pin, side) =>
-											setPinMenu({ screen, nodeId, pin, side })
-										}
-										onEditCode={(nodeId, pin) => openCode({ nodeId, pin: pin.id })}
-										onDropFile={async (dropped, screen, world, ontoInstance) => {
-											const name = dropped.split("/").pop() ?? dropped;
-											try {
-												const { location } = await api.resolve(dropped);
-												// Onto an Instance node: it now reaches that file's instance.
-												if (location && ontoInstance) {
-													store.edit((s) => {
-														let next = setLiteral(s, ontoInstance, "root", {
-															t: "string",
-															v: location.root,
-														});
-														next = setLiteral(next, ontoInstance, "path", {
-															t: "string",
-															v: location.path,
-														});
-														const found = placeClassAt(location.root, location.path);
-														return setNodeConfig(next, ontoInstance, { className: found });
-													});
-													return;
-												}
-												if (!location) {
-													notify(
-														"Nothing to make from that",
-														`No node map says where ${name} ends up in the DataModel, so ` +
-															"there is no path to require it by. Add one, or point an " +
-															"existing map at the folder it is in.",
-													);
-													return;
-												}
-												setDropMenu({ screen, world, name, location });
-											} catch (err) {
-												notify("Could not resolve that file", errorMessage(err));
-											}
-										}}
-									/>
-								</>
-							) : (
-								<div className="placeholder">
-									<h1>No graph open</h1>
-									<p>
-										Double-click a <code>.nodescript</code> in the tree, or make a new one.
-									</p>
-								</div>
-							)}
-						</div>
-					</>
-				}
-			/>
+					}
+				/>
 
-			{/* Ctrl and the right mouse button, on the canvas: the same question as
+				{/* Ctrl and the right mouse button, on the canvas: the same question as
 			    the palette, asked by looking rather than by name. */}
-			{nodePicker && editor.script && (
-				<NodePicker
-					registry={registry}
-					target={editor.script.target}
-					// The same entries the node menu offers, scoped the same way --
-					// a function's parameters inside its own body and nowhere else.
-					// Built once above, so the two searches cannot disagree about
-					// what this graph has.
-					presets={presets}
-					// The Collection it was opened on, for its ready-made callbacks.
-					collection={pickerCollection}
-					preview={nodePreview}
-					onPick={(def, config, member, wire, literals) => {
-						// A callback picked for the Collection selected lands on it;
-						// nothing else picked does, with no wire dropped.
-						spawn(def, nodePicker, config, literals, member, nodePicker.from ?? wire);
-						setNodePicker(null);
-					}}
-					onAddComment={() => {
-						spawnComment(nodePicker);
-						setNodePicker(null);
-					}}
-					onAddDocComment={() => {
-						spawnComment(nodePicker, "doc");
-						setNodePicker(null);
-					}}
-					onClose={() => setNodePicker(null)}
-				/>
-			)}
+				{nodePicker && editor.script && (
+					<NodePicker
+						registry={registry}
+						target={editor.script.target}
+						// The same entries the node menu offers, scoped the same way --
+						// a function's parameters inside its own body and nowhere else.
+						// Built once above, so the two searches cannot disagree about
+						// what this graph has.
+						presets={presets}
+						// The Collection it was opened on, for its ready-made callbacks.
+						collection={pickerCollection}
+						preview={nodePreview}
+						onPick={(def, config, member, wire, literals) => {
+							// A callback picked for the Collection selected lands on it;
+							// nothing else picked does, with no wire dropped.
+							spawn(def, nodePicker, config, literals, member, nodePicker.from ?? wire);
+							setNodePicker(null);
+						}}
+						onAddComment={() => {
+							spawnComment(nodePicker);
+							setNodePicker(null);
+						}}
+						onAddDocComment={() => {
+							spawnComment(nodePicker, "doc");
+							setNodePicker(null);
+						}}
+						onClose={() => setNodePicker(null)}
+					/>
+				)}
 
-			{/* Ctrl+K here jumps to a documentation page, the way it searches them
+				{/* Ctrl+K here jumps to a documentation page, the way it searches them
 			    in the docs window. Picking one opens that window on it. */}
-			{docsJump && (
-				<DocsSearch
-					index={docsIndex}
-					recent={[]}
-					onPick={(slug) => {
-						void openPage("docs", slug);
-						setDocsJump(false);
+				{docsJump && (
+					<DocsSearch
+						index={docsIndex}
+						recent={[]}
+						onPick={(slug) => {
+							void openPage("docs", slug);
+							setDocsJump(false);
+						}}
+						onClose={() => setDocsJump(false)}
+					/>
+				)}
+
+				{exportOpen && project && (
+					<ExportMenu
+						onClose={() => setExportOpen(false)}
+						onError={notify}
+						ask={ask}
+						onPlaceRemoved={(steps, stamp) => {
+							rememberRemoval(steps, stamp);
+							onPlaceWritten(stamp);
+						}}
+						onUndoRemoval={async (steps) => {
+							const { undone, stamp } = await undoRemoval(steps);
+							if (stamp) onPlaceWritten(stamp);
+							return undone;
+						}}
+						onSavePlace={savePlace}
+						config={project.config}
+						onConfig={setConfig}
+						onCompileProject={compileProject}
+					/>
+				)}
+
+				<Toasts />
+
+				{project?.place &&
+					pins
+						.filter((pin) => !pin.docked)
+						.map((pin) => (
+							<PinnedWindow
+								key={pin.id}
+								title="Properties"
+								onDock={() => dockPin(pin.id, true)}
+								frame={pin.frame}
+								onFrame={(frame) =>
+									setPins((was) => was.map((p) => (p.id === pin.id ? { ...p, frame } : p)))
+								}
+							>
+								<PlaceProperties
+									target={pin.target}
+									pinned
+									onPick={onPlacePick}
+									onOpenFile={onPlaceOpenFile}
+									graphFor={placeGraphFor}
+									onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}
+									editable={prefs.modifyDataModel}
+									confirmEdit={confirmPlaceEdit}
+									onWritten={(stamp, now) => pinWritten(pin.id, stamp, now)}
+									ask={ask}
+								/>
+							</PinnedWindow>
+						))}
+
+				<Overlays
+					registry={registry}
+					script={editor.script}
+					selection={editor.selection}
+					previewSelection={previewScope.selection}
+					previewFunction={previewScope.functionName}
+					drop={dropMenu}
+					onDropPick={(defId, config) => {
+						const def = registry.get(defId);
+						if (def && dropMenu) spawn(def, dropMenu.world, config);
+						setDropMenu(null);
 					}}
-					onClose={() => setDocsJump(false)}
+					onDropClose={() => setDropMenu(null)}
+					menu={menu}
+					presets={presets}
+					onMenuPick={(def, config, literals, member) =>
+						menu && spawn(def, menu.world, config, literals, member)
+					}
+					onAddComment={() => menu && spawnComment(menu.world)}
+					onAddDocComment={() => menu && spawnComment(menu.world, "doc")}
+					onMenuClose={() => setMenu(null)}
+					pinMenu={pinMenu}
+					onPromote={() => pinMenu && promotePin(pinMenu)}
+					onBreakLinks={() =>
+						pinMenu &&
+						store.edit((s) =>
+							disconnectPin(s, pinMenu.nodeId, pinMenu.pin.id, pinMenu.side, registry),
+						)
+					}
+					onSplit={(mode) => pinMenu && void splitOrRecombine(pinMenu, undefined, mode)}
+					onRecombine={(parent) => pinMenu && void splitOrRecombine(pinMenu, parent, undefined)}
+					onCastTo={() => {
+						if (!pinMenu) return;
+						// The palette, searching casts, carrying this output's wire: the
+						// cast picked lands to the right of the node, wired.
+						const node = editor.script?.nodes.find((n) => n.id === pinMenu.nodeId);
+						if (!node) return;
+						setMenu({
+							screen: pinMenu.screen,
+							world: { x: node.x + CAST_TO_STEP, y: node.y },
+							from: {
+								ref: { node: pinMenu.nodeId, pin: pinMenu.pin.id },
+								side: "out",
+								pin: pinMenu.pin,
+							},
+							query: "Cast to",
+						});
+						setPinMenu(null);
+					}}
+					onPinMenuClose={() => setPinMenu(null)}
+					nodeMenu={nodeMenu}
+					onNodeMenuAddNode={() =>
+						nodeMenu && setMenu({ screen: nodeMenu.screen, world: nodeMenu.world })
+					}
+					onNodeMenuConvert={(ids) => void convertBlocks(ids)}
+					onNodeMenuFold={(ids, as) => void foldNodes(ids, as)}
+					onNodeMenuClose={() => setNodeMenu(null)}
+					preview={previewOpen && compiled ? compiled : null}
+					onPreviewClose={() => setPreviewOpen(false)}
+					settings={settingsOpen ? { root: project.root, config: project.config, prefs } : null}
+					onConfig={(patch) => void setConfig(patch)}
+					onPrefs={updatePrefs}
+					onSettingsClose={() => setSettingsOpen(false)}
+					dialog={dialog}
 				/>
-			)}
-
-			{exportOpen && project && (
-				<ExportMenu
-					onClose={() => setExportOpen(false)}
-					onError={notify}
-					ask={ask}
-					onPlaceRemoved={(steps, stamp) => {
-						rememberRemoval(steps, stamp);
-						onPlaceWritten(stamp);
-					}}
-					onUndoRemoval={async (steps) => {
-						const { undone, stamp } = await undoRemoval(steps);
-						if (stamp) onPlaceWritten(stamp);
-						return undone;
-					}}
-					onSavePlace={savePlace}
-					config={project.config}
-					onConfig={setConfig}
-					onCompileProject={compileProject}
-				/>
-			)}
-
-			<Toasts />
-
-			{project?.place &&
-				pins
-					.filter((pin) => !pin.docked)
-					.map((pin) => (
-						<PinnedWindow
-							key={pin.id}
-							title="Properties"
-							onDock={() => dockPin(pin.id, true)}
-							frame={pin.frame}
-							onFrame={(frame) =>
-								setPins((was) => was.map((p) => (p.id === pin.id ? { ...p, frame } : p)))
-							}
-						>
-							<PlaceProperties
-								target={pin.target}
-								pinned
-								onPick={onPlacePick}
-								onOpenFile={onPlaceOpenFile}
-								graphFor={placeGraphFor}
-								onClose={() => setPins((was) => was.filter((p) => p.id !== pin.id))}
-								editable={prefs.modifyDataModel}
-								confirmEdit={confirmPlaceEdit}
-								onWritten={(stamp, now) => pinWritten(pin.id, stamp, now)}
-								ask={ask}
+				{benchmark && (
+					<div className="benchmark-layer">
+						{viewer && (
+							<viewer.Benchmark
+								kind={benchmark.kind}
+								passes={benchmark.passes}
+								ab={benchmark.ab}
+								features={benchmark.features}
+								options={viewOptions}
 							/>
-						</PinnedWindow>
-					))}
-
-			<Overlays
-				registry={registry}
-				script={editor.script}
-				selection={editor.selection}
-				previewSelection={previewScope.selection}
-				previewFunction={previewScope.functionName}
-				drop={dropMenu}
-				onDropPick={(defId, config) => {
-					const def = registry.get(defId);
-					if (def && dropMenu) spawn(def, dropMenu.world, config);
-					setDropMenu(null);
-				}}
-				onDropClose={() => setDropMenu(null)}
-				menu={menu}
-				presets={presets}
-				onMenuPick={(def, config, literals, member) =>
-					menu && spawn(def, menu.world, config, literals, member)
-				}
-				onAddComment={() => menu && spawnComment(menu.world)}
-				onAddDocComment={() => menu && spawnComment(menu.world, "doc")}
-				onMenuClose={() => setMenu(null)}
-				pinMenu={pinMenu}
-				onPromote={() => pinMenu && promotePin(pinMenu)}
-				onBreakLinks={() =>
-					pinMenu &&
-					store.edit((s) =>
-						disconnectPin(s, pinMenu.nodeId, pinMenu.pin.id, pinMenu.side, registry),
-					)
-				}
-				onSplit={(mode) => pinMenu && void splitOrRecombine(pinMenu, undefined, mode)}
-				onRecombine={(parent) => pinMenu && void splitOrRecombine(pinMenu, parent, undefined)}
-				onCastTo={() => {
-					if (!pinMenu) return;
-					// The palette, searching casts, carrying this output's wire: the
-					// cast picked lands to the right of the node, wired.
-					const node = editor.script?.nodes.find((n) => n.id === pinMenu.nodeId);
-					if (!node) return;
-					setMenu({
-						screen: pinMenu.screen,
-						world: { x: node.x + CAST_TO_STEP, y: node.y },
-						from: {
-							ref: { node: pinMenu.nodeId, pin: pinMenu.pin.id },
-							side: "out",
-							pin: pinMenu.pin,
-						},
-						query: "Cast to",
-					});
-					setPinMenu(null);
-				}}
-				onPinMenuClose={() => setPinMenu(null)}
-				nodeMenu={nodeMenu}
-				onNodeMenuAddNode={() =>
-					nodeMenu && setMenu({ screen: nodeMenu.screen, world: nodeMenu.world })
-				}
-				onNodeMenuConvert={(ids) => void convertBlocks(ids)}
-				onNodeMenuFold={(ids, as) => void foldNodes(ids, as)}
-				onNodeMenuClose={() => setNodeMenu(null)}
-				preview={previewOpen && compiled ? compiled : null}
-				onPreviewClose={() => setPreviewOpen(false)}
-				settings={settingsOpen ? { root: project.root, config: project.config, prefs } : null}
-				onConfig={(patch) => void setConfig(patch)}
-				onPrefs={updatePrefs}
-				onSettingsClose={() => setSettingsOpen(false)}
-				dialog={dialog}
-			/>
-			{benchmark && (
-				<div className="benchmark-layer">
-					{viewer && (
-						<viewer.Benchmark
-							kind={benchmark.kind}
-							passes={benchmark.passes}
-							ab={benchmark.ab}
-							features={benchmark.features}
-							options={viewOptions}
-						/>
-					)}
-					<button
-						type="button"
-						className="benchmark-mark"
-						title="Stop the benchmark and go back to Roswaal (Esc)"
-						aria-label="Stop the benchmark and go back to Roswaal"
-						onClick={() => setBenchmark(null)}
-					>
-						<MarkedLogo height={22} />
-					</button>
-				</div>
-			)}
-		</div>
+						)}
+						<button
+							type="button"
+							className="benchmark-mark"
+							title="Stop the benchmark and go back to Roswaal (Esc)"
+							aria-label="Stop the benchmark and go back to Roswaal"
+							onClick={() => setBenchmark(null)}
+						>
+							<MarkedLogo height={22} />
+						</button>
+					</div>
+				)}
+			</div>
+		</NextLayout.Provider>
 	);
 }
 

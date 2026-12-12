@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.349",
+		date: "2026-12-12",
+		headline: "The 1.2.0 layout's Inspector: the node is the heading, and what is rarely changed folds away.",
+		added: [
+			"With the 1.2.0 layout on, the Inspector's heading is the node: its colour tile, its name with a pencil to rename it, and its kind. The name is the label, so the Label field and the name card go.",
+			"(?) at the right of the heading folds open the node's description and a link to its docs page.",
+			"Arguments, Results and Outputs are steppers. Result name and Cast result fold into an Options row that says what is in it; on a computer a set one is its own row, on a touch screen they stay folded and the row shows their values. Pins start folded.",
+			"With nothing picked, the script's settings take the same heading; Optimization and Compile mode fold into Options, and (?) has the node and function counts.",
+			"On a tablet the Inspector's drawer is as tall as what it holds, so the graph shows below it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.348",
 		date: "2026-12-12",
 		headline: "The 1.2.0 layout puts the graph's tools in one bar, and the selection gets a bar of its own.",

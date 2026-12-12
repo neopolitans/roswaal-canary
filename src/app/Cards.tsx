@@ -57,17 +57,24 @@ export function useCardMenu(): ((anchor: HTMLElement) => void) | null {
 export function PanelHead({
 	sub,
 	lead,
+	heading,
 	children,
 }: {
 	sub?: string;
 	lead?: ReactNode;
+	/**
+	 * The 1.2.0 layout's heading: what the panel shows, in place of the card's
+	 * title and `sub`. See `Heading` in PanelParts.
+	 */
+	heading?: ReactNode;
 	children?: ReactNode;
 }) {
 	const slot = useContext(HeadSlot);
 	if (!slot) return null;
 	return createPortal(
 		<>
-			{sub && (
+			{heading && <span className="card-heading">{heading}</span>}
+			{sub && !heading && (
 				<span className="card-sub" title={sub}>
 					{sub}
 				</span>

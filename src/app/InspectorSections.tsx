@@ -130,6 +130,7 @@ import {
 import { resolvePins } from "./geometry.js";
 import { highlightLuau } from "./highlight.js";
 import { Icon } from "./icons.jsx";
+import { useNextLayout } from "./nextLayout.js";
 import { configEntries, configFlag, configText, type NamedEntry, paramsOf } from "./nodeConfig.js";
 import { AddButton, SectionHead, useFold } from "./PanelParts.jsx";
 import { pinColor } from "./palette.js";
@@ -137,6 +138,7 @@ import { requiredTypes, useProjectTypes } from "./projectTypes.js";
 import { store, useEditor } from "./store.js";
 import { TypePicker } from "./TypePicker.jsx";
 import { ValuePicker } from "./ValuePicker.jsx";
+import { useCompact } from "./Workspace.jsx";
 
 /** What every section is handed. Most read only the node. */
 export interface SectionProps {
@@ -208,11 +210,110 @@ const INSPECTOR_SECTIONS: readonly SectionRule[] = [
 	{ applies: () => true, Section: PinSummary },
 ];
 
+/**
+ * The settings that most nodes leave alone, which the 1.2.0 layout folds into
+ * one Options row: what each is called, whether this node has it at all, and
+ * what it is set to, if anything.
+ */
+interface OptionalSetting {
+	label: string;
+	present: (props: SectionProps) => boolean;
+	value: (props: SectionProps) => string | undefined;
+}
+
+const OPTIONAL_SETTINGS = new Map<ComponentType<SectionProps>, OptionalSetting>([
+	[
+		ResultName,
+		{
+			label: "Result name",
+			present: () => true,
+			value: ({ node }) => configText(node, "resultName") || undefined,
+		},
+	],
+	[
+		ResultCast,
+		{
+			label: "Cast result",
+			present: ({ node, def }) => {
+				const data = resolveNodePins(def, node.config).outputs.filter((p) => p.kind === "data");
+				return data.length === 1 && data[0].id === "result";
+			},
+			value: ({ node }) => configText(node, RESULT_CAST),
+		},
+	],
+]);
+
 /** The sections for one node, drawn in table order. */
 export function InspectorSections(props: SectionProps): ReactNode {
-	return INSPECTOR_SECTIONS.filter((rule) => rule.applies(props.def)).map(({ Section }, i) => (
-		<Section key={i} {...props} />
-	));
+	const next = useNextLayout();
+	const touch = useCompact();
+	const rules = INSPECTOR_SECTIONS.filter((rule) => rule.applies(props.def));
+	if (!next) return rules.map(({ Section }, i) => <Section key={i} {...props} />);
+
+	// 1.2.0: the settings most nodes leave alone fold into Options, before Pins.
+	// On a computer only those still unset fold, and a set one is a row of
+	// its own; on a touch screen they always fold and the row says their
+	// values, so the panel never changes shape under a finger.
+	const optional = rules
+		.map((rule) => ({ rule, setting: OPTIONAL_SETTINGS.get(rule.Section) }))
+		.filter(
+			(o): o is { rule: SectionRule; setting: OptionalSetting } =>
+				o.setting !== undefined && o.setting.present(props),
+		);
+	const candidates = touch
+		? optional
+		: optional.filter((o) => o.setting.value(props) === undefined);
+	const folded = candidates.length >= (touch ? 1 : 2) ? candidates : [];
+	const foldedRules = new Set(folded.map((o) => o.rule));
+	return (
+		<>
+			{rules
+				.filter((rule) => !foldedRules.has(rule) && rule.Section !== PinSummary)
+				.map(({ Section }, i) => (
+					<Section key={i} {...props} />
+				))}
+			{folded.length > 0 && (
+				<OptionsFold
+					key={`options-${props.node.id}`}
+					said={folded.map((o) => ({ label: o.setting.label, value: o.setting.value(props) }))}
+				>
+					{folded.map(({ rule: { Section } }, i) => (
+						<Section key={i} {...props} />
+					))}
+				</OptionsFold>
+			)}
+			{rules.some((rule) => rule.Section === PinSummary) && <PinSummary {...props} />}
+		</>
+	);
+}
+
+/** Options: folded, and naming what is in it, with any value set. */
+function OptionsFold({
+	said,
+	children,
+}: {
+	said: { label: string; value: string | undefined }[];
+	children: ReactNode;
+}) {
+	const [open, toggle] = useFold(false);
+	return (
+		<div className="list-editor options-fold">
+			<SectionHead title="Options" count={said.length} open={open} onToggle={toggle}>
+				{!open && (
+					<span className="options-said">
+						{said.map(({ label, value }, i) => (
+							<span key={label}>
+								{i > 0 && " · "}
+								{label}
+								{value !== undefined && <b> {value}</b>}
+							</span>
+						))}
+					</span>
+				)}
+			</SectionHead>
+			{open && <div className="options-body">{children}</div>}
+		</div>
+	);
 }
 
 /**
@@ -2167,7 +2268,39 @@ interface CountEditorProps {
 /** A numeric config field that changes how many pins a node has. */
 function CountEditor({ node, field, label, min, max, fallback }: CountEditorProps) {
 	const typing = useEditBurst();
+	const next = useNextLayout();
 	const value = Number((node.config ?? {})[field] ?? fallback);
+	if (next) {
+		// 1.2.0: a stepper, which a finger hits and a count rarely jumps.
+		const set = (to: number) => store.edit((s) => setConfig(s, node.id, { [field]: to }));
+		return (
+			<Field label={label} group>
+				<span className="stepper">
+					<button
+						type="button"
+						className="tb icon-only"
+						aria-label={`One fewer: ${label}`}
+						disabled={value <= min}
+						onClick={() => set(Math.max(min, value - 1))}
+					>
+						<Icon name="minus" size={14} />
+					</button>
+					<span className="stepper-value" aria-live="polite">
+						{value}
+					</span>
+					<button
+						type="button"
+						className="tb icon-only"
+						aria-label={`One more: ${label}`}
+						disabled={value >= max}
+						onClick={() => set(Math.min(max, value + 1))}
+					>
+						<Icon name="plus" size={14} />
+					</button>
+				</span>
+			</Field>
+		);
+	}
 	return (
 		<Field label={label}>
 			<input
@@ -2214,6 +2347,8 @@ function ListEditor({ node, field, title, hint }: ListEditorProps) {
 	};
 	const write = (next: NamedEntry[]) => store.edit(change(next));
 	const [open, toggle] = useFold();
+	// The 1.2.0 layout drops the hint: the heading says what the list is.
+	const shownHint = useNextLayout() ? undefined : hint;
 
 	return (
 		<div className="list-editor">
@@ -2227,7 +2362,7 @@ function ListEditor({ node, field, title, hint }: ListEditorProps) {
 					}
 				/>
 			</SectionHead>
-			{open && hint && <p className="summary">{hint}</p>}
+			{open && shownHint && <p className="summary">{shownHint}</p>}
 			{open &&
 				list.map((entry, i) => (
 					<div className="list-row" key={i}>
@@ -2281,7 +2416,8 @@ function ListEditor({ node, field, title, hint }: ListEditorProps) {
  */
 function PinSummary({ def, node }: { def: NodeDef; node: GraphNode }) {
 	const { inputs, outputs } = resolvePins(def, node.config, node.literals);
-	const [open, toggle] = useFold();
+	// Folded in the 1.2.0 layout: the node on the graph shows its pins already.
+	const [open, toggle] = useFold(!useNextLayout());
 	const data = [
 		...inputs.filter((p) => p.kind === "data").map((pin) => ({ pin, out: false })),
 		...outputs.filter((p) => p.kind === "data").map((pin) => ({ pin, out: true })),
@@ -2360,15 +2496,34 @@ export function Field({
 	label,
 	hint,
 	className,
+	group,
 	children,
 }: {
 	label: string;
 	hint?: string;
 	/** A modifier of the row's own, such as `field--stacked`. */
 	className?: string;
+	/**
+	 * Several controls rather than one, such as a stepper's two buttons: a
+	 * group, not a label, so a click on the words presses none of them.
+	 */
+	group?: boolean;
 	children: ReactNode;
 }) {
 	// A tooltip draws no code, so a hint's backticks are left out rather than shown.
+	if (group) {
+		return (
+			<div
+				className={cx("field", className)}
+				role="group"
+				aria-label={label}
+				title={hint && stripMarkup(hint)}
+			>
+				<span className="field-label">{label}</span>
+				{children}
+			</div>
+		);
+	}
 	return (
 		<label className={cx("field", className)} title={hint && stripMarkup(hint)}>
 			<span className="field-label">{label}</span>

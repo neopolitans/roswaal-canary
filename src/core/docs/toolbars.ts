@@ -1465,7 +1465,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					where: "before compiling",
 					what:
 						"The open graph's worst problem: amber with a warning, red with an error, and how " +
-						"many there are. Click it to show or hide the Script analysis card.",
+						"many there are. Click it to close the Script analysis card, and again to bring it back where it was, docked or a window.",
 				},
 			],
 		},

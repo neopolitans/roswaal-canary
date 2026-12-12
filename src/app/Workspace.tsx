@@ -174,6 +174,12 @@ export interface WorkspaceControlsValue {
 	cardShown: (id: PanelId) => boolean;
 	/** Shows or hides that card: its side, its own float, or its drawer. */
 	toggleCard: (id: PanelId) => void;
+	/**
+	 * Closes that panel outright, wherever it is, as its card's menu does;
+	 * `toggleCard` shows it again where it was. Script analysis' button: its
+	 * dock may hold other cards, and hiding the dock would hide them too.
+	 */
+	closeCard: (id: PanelId) => void;
 	/** The panel has something to show now: Code with a field open, Properties with an instance. */
 	available: (id: PanelId) => boolean;
 }
@@ -185,6 +191,7 @@ const NO_CONTROLS: WorkspaceControlsValue = {
 	toggle: () => {},
 	cardShown: () => false,
 	toggleCard: () => {},
+	closeCard: () => {},
 	available: () => false,
 };
 
@@ -219,6 +226,8 @@ export function Workspace({
 	onCollapse,
 }: WorkspaceProps) {
 	const surface = useRef<HTMLDivElement>(null);
+	// A card being dragged: the frame it would take as a window. See `floatFrame`.
+	const floatSize = useRef<{ head: PanelId; frame: PanelFrame } | null>(null);
 	// The centre, which a window's coordinates are measured from.
 	const centreBox = useRef<HTMLDivElement>(null);
 	// The card under the pointer, and where it would land if released now.
@@ -389,6 +398,9 @@ export function Workspace({
 					if (!layout.panels[id].open) onLayout?.((l) => reopenPanel(l, id));
 					setDrawer(id);
 				},
+				closeCard: (id) => {
+					if (openPanel === id) setDrawer(null);
+				},
 				available: (id) => contents[id] !== undefined,
 			}
 		: {
@@ -413,6 +425,7 @@ export function Workspace({
 							onToggle?.(head.dock);
 					}
 				},
+				closeCard: (id) => onLayout?.((l) => closePanel(l, id)),
 				available: (id) => contents[id] !== undefined,
 			};
 
@@ -621,11 +634,40 @@ export function Workspace({
 	// puts it above or below; a window edge, that dock; the graph, a window.
 	// A window's own card follows the pointer as it goes, and settles where it
 	// is let go unless that is somewhere it docks.
+	/**
+	 * The size a card starts at as a window: its stored frame, except Script
+	 * analysis on its own. As a window it is as tall as what it lists (see
+	 * `FloatingCard`), so its frame is only the most it grows to -- about five
+	 * problems, as a side dock holds it -- and it starts as wide as it was docked.
+	 */
+	function floatFrame(head: PanelId): PanelFrame {
+		const frame = layout.panels[head].frame;
+		if (head !== "analysis" || membersOf(layout, head).length > 1) return frame;
+		const card = surface.current?.querySelector<HTMLElement>('.card[data-card="analysis"]');
+		const centre = centreBox.current?.getBoundingClientRect();
+		if (!card || !centre) return { ...frame, w: Math.max(frame.w, ANALYSIS_WIDE), h: ANALYSIS_FIT };
+		// Where it is now, as Float over the graph leaves it, with room under it
+		// to grow -- the corner's card would otherwise grow off the foot -- and
+		// clear of the left column.
+		const at = card.getBoundingClientRect();
+		// Clear of the left column, which is drawn over windows.
+		const clear = dockVisible(effective, "left") ? effective.docks.left.size + 20 : 0;
+		return {
+			x: Math.max(clear, Math.round(at.left - centre.left)),
+			y: Math.max(0, Math.round(Math.min(at.top - centre.top, centre.height - ANALYSIS_FIT - 10))),
+			// Wide enough for its bar to say when Project was checked.
+			w: Math.max(ANALYSIS_WIDE, Math.round(at.width)),
+			h: ANALYSIS_FIT,
+		};
+	}
+
 	function grab(panel: PanelId, alone: boolean, event: ReactPointerEvent<HTMLElement>) {
 		if (event.button !== 0 || compact || !onLayout) return;
 		const head = cardOf(layout, panel);
 		const windowed = layout.panels[head].floating && !alone;
 		const from = layout.panels[head].frame;
+		// The size it would be let go at as a window, measured once, before it moves.
+		floatSize.current = windowed ? null : { head, frame: floatFrame(head) };
 		const startX = event.clientX;
 		const startY = event.clientY;
 		let started = false;
@@ -695,8 +737,8 @@ export function Workspace({
 								// Under the pointer by its own header, which is what was grabbed.
 								x: Math.round(e.clientX - centre.x - 40),
 								y: Math.round(e.clientY - centre.y - 10),
-								w: l.panels[head].frame.w,
-								h: l.panels[head].frame.h,
+								w: (floatSize.current?.frame ?? l.panels[head].frame).w,
+								h: (floatSize.current?.frame ?? l.panels[head].frame).h,
 							},
 						},
 						alone,
@@ -786,7 +828,8 @@ export function Workspace({
 		if (!centre || x < centre.x || x > centre.right || y < centre.y || y > centre.bottom)
 			return null;
 		if (windowed) return { drop: { kind: "float", frame: layout.panels[self].frame } };
-		const frame = layout.panels[self].frame;
+		const frame =
+			floatSize.current?.head === self ? floatSize.current.frame : layout.panels[self].frame;
 		return {
 			drop: { kind: "float", frame },
 			rect: { left: x - box.left - 40, top: y - box.top - 10, width: frame.w, height: frame.h },
@@ -860,8 +903,10 @@ export function Workspace({
 		const moves: MenuEntry[] = [];
 		const card: MenuEntry[] = [];
 		if (!state.floating) {
-			const frame = state.frame;
-			moves.push({ label: "Float over the graph", run: to({ kind: "float", frame }) });
+			moves.push({
+				label: "Float over the graph",
+				run: () => onLayout((l) => dropCard(l, panel, { kind: "float", frame: floatFrame(head) })),
+			});
 		}
 		if (state.floating || state.dock !== "left")
 			moves.push({ label: "Dock on the left", run: to({ kind: "dock", side: "left" }) });
@@ -1266,6 +1311,9 @@ function FloatingCard({
 	// release: handed up every move, the whole editor drew again each frame.
 	const [live, setLive] = useState<PanelFrame | null>(null);
 	const shown = live ?? frame;
+	// Script analysis on its own is as tall as what it lists, as it is docked,
+	// up to the height its window was given: a short list left a box of nothing.
+	const fits = card.tabs.length === 1 && HEADLESS.has(card.head);
 
 	// Held rather than read per move: working each frame out from the last
 	// accumulates rounding, and a window walks away from the pointer.
@@ -1273,7 +1321,10 @@ function FloatingCard({
 		if (e.button !== 0 || !onFrame) return;
 		e.preventDefault();
 		e.stopPropagation();
-		const from = shown;
+		// A window that fits its list starts from the height it shows, not the
+		// cap above it, so an edge moves from where it is seen.
+		const seen = e.currentTarget.closest<HTMLElement>(".card")?.offsetHeight;
+		const from = fits && seen ? { ...shown, h: Math.max(MIN_FLOAT.h, seen) } : shown;
 		let last = from;
 		const x0 = e.clientX;
 		const y0 = e.clientY;
@@ -1320,16 +1371,20 @@ function FloatingCard({
 				"floating",
 				"float-panel",
 				`float-${card.head}`,
+				fits && "float-fit",
 				card.seeThrough && "card-see-through",
 			)}
-			style={{
-				left: shown.x,
-				top: shown.y,
-				width: shown.w,
-				height: card.folded || collapsed ? undefined : shown.h,
-				// Its height is its bar's, folded, so nothing above it to drag.
-				minHeight: card.folded || collapsed ? 0 : undefined,
-			}}
+			style={
+				{
+					left: shown.x,
+					top: shown.y,
+					width: shown.w,
+					height: card.folded || collapsed || fits ? undefined : shown.h,
+					// Its height is its bar's, folded, so nothing above it to drag.
+					minHeight: card.folded || collapsed || fits ? 0 : undefined,
+					"--float-h": `${shown.h}px`,
+				} as CSSProperties
+			}
 		>
 			{(card.folded || collapsed ? SIDE_EDGES : EDGES).map((edge) => (
 				<div
@@ -1342,6 +1397,11 @@ function FloatingCard({
 		</CardView>
 	);
 }
+
+/** The most Script analysis made a window grows to before its list scrolls: about five problems. */
+const ANALYSIS_FIT = 340;
+/** The least Script analysis made a window starts as wide as. */
+const ANALYSIS_WIDE = 400;
 
 /** A window's edges and corners, each a handle. */
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];

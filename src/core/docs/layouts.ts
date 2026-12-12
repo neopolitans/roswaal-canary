@@ -1058,7 +1058,7 @@ export const EDITOR_LAYOUT: LayoutSpec = {
 					what: "Add node, Refactor and Preview.",
 				},
 				analysisCluster(
-					"The open graph's worst problem in its colour and glyph, and how many there are. Click it to show or hide the Script analysis card.",
+					"The open graph's worst problem in its colour and glyph, and how many there are. Click it to close the Script analysis card, and again to bring it back where it was.",
 				),
 				{
 					items: COMPILE_CLUSTER,

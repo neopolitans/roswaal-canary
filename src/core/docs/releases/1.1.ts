@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.345",
+		date: "2026-12-12",
+		headline:
+			"The Analysis button closes Script analysis and brings it back; its window fits what it lists.",
+		changed: [
+			"On a computer, the Analysis button closes Script analysis, wherever it is, and brings it back where it was, docked or as a window, with its list unfolded.",
+		],
+		fixed: [
+			"Script analysis dragged out as a window was 420 pixels tall whatever it listed, leaving empty space under a short list. As a window it is now as tall as its list, up to about five problems, then the list scrolls. Dragging its edges changes that limit.",
+			"Float over the graph put Script analysis behind the left column. It now floats from where the card was, clear of the column, and wide enough for its header.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.344",
 		date: "2026-12-12",
 		headline:

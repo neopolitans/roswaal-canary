@@ -9,8 +9,8 @@
  * On a touch screen the card is not on the graph at all: it opens under this
  * button when asked, and goes away on a tap anywhere else or a pan. It never
  * opens by itself, so it never covers the graph unasked. On a computer the
- * card stays wherever the layout put it, and this shows or hides it, as a
- * status bar's counts open a Problems panel.
+ * card stays wherever the layout put it, and this closes it and brings it
+ * back there, as a status bar's counts open a Problems panel.
  */
 
 import {
@@ -54,8 +54,7 @@ export const analysisKind = (counts: Counts): "error" | "warning" | "clean" =>
 export function AnalysisPill(props: {
 	/** The open document's count: This Script's, or This Map's. */
 	counts: Counts;
-	/** The docked card's own fold, on a computer. */
-	open: boolean;
+	/** Unfolds the card's list: on a computer, as the button brings it back. */
 	onOpen: (open: boolean) => void;
 	/**
 	 * The card, for a touch screen, where it opens under the button. `close`
@@ -71,9 +70,9 @@ export function AnalysisPill(props: {
 	const [shown, setShown] = useState(false);
 	const close = useCallback(() => setShown(false), []);
 	const popover = cards.compact;
-	// On a computer the button is lit while the card is on screen and unfolded.
-	const docked = !popover && cards.cardShown("analysis") && props.open;
-	const pressed = popover ? shown : docked;
+	// On a computer the button is lit while the card is on screen, folded or not.
+	const onScreen = !popover && cards.cardShown("analysis");
+	const pressed = popover ? shown : onScreen;
 
 	// A touch screen's card is put away when the window stops being one.
 	useEffect(() => {
@@ -85,12 +84,14 @@ export function AnalysisPill(props: {
 			setShown((was) => !was);
 			return;
 		}
-		if (!cards.cardShown("analysis")) {
-			cards.toggleCard("analysis");
-			props.onOpen(true);
+		// Closed outright, and back where it was -- docked or a window, at its
+		// size -- with its list out.
+		if (onScreen) {
+			cards.closeCard("analysis");
 			return;
 		}
-		props.onOpen(!props.open);
+		cards.toggleCard("analysis");
+		props.onOpen(true);
 	};
 
 	return (

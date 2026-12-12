@@ -5283,6 +5283,13 @@ button.tb.doc-error-remove:focus-visible {
 	max-height: none;
 }
 
+/* Script analysis on its own as a window: as tall as its list, as it is
+   docked, up to the height the window was given, where the list scrolls. */
+.float-fit .status {
+	height: auto;
+	max-height: calc(var(--float-h) - 2px);
+}
+
 /* A severity mark: a tick, or an exclamation in a red or amber disc. */
 .sev-mark,
 .status .entry::before {

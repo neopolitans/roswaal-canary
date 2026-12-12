@@ -3057,7 +3057,6 @@ export function App() {
 							placeDoc || source ? undefined : (
 								<AnalysisPill
 									counts={countOf(mapAnalysis ? mapAnalysis.problems : diagnostics)}
-									open={statusOpen}
 									onOpen={setStatusOpen}
 									card={(close) =>
 										cloneElement(analysisPanel, {

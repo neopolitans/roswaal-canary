@@ -150,6 +150,11 @@ export interface SettingsPanelProps {
 	onClose: () => void;
 	/** Which page to open on. The first one offered, otherwise. */
 	initialTab?: PageId;
+	/**
+	 * A setting to open at and mark, by its Row's `setting`: what a Read-only
+	 * button points to. It stays open until the user taps out of it.
+	 */
+	mark?: string;
 	/** The window it is in; the editor's, unless said. */
 	scope?: SettingsScope;
 	/** The editor's address, for the docs' note saying the rest is there. */
@@ -177,6 +182,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
 	useEffect(() => {
 		panel.current?.focus();
+		if (!props.mark) return;
+		const row = panel.current?.querySelector<HTMLElement>(`[data-setting="${props.mark}"]`);
+		if (!row) return;
+		row.classList.add("setting-marked");
+		row.scrollIntoView({ block: "center" });
+		// biome-ignore lint/correctness/useExhaustiveDependencies: on opening only.
 	}, []);
 
 	const pageOf = (id: TabId) => {
@@ -1151,6 +1162,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			<Group title="DataModel">
 				<Row
 					label="Modify DataModel Instances"
+					setting="modifyDataModel"
 					help="Change values in Properties, and add, move and delete instances in DataModel. Each change is written into the place file, after a backup."
 				>
 					<Toggle

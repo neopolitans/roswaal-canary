@@ -20,12 +20,14 @@ import {
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useContext,
+	useEffect,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
+import type { MenuSection } from "./menuModel.js";
 import { type Card, PANEL_TITLES, type PanelId } from "./panels.js";
 
 /** Panels whose own bar is their header. */
@@ -39,6 +41,36 @@ const HeadSlot = createContext<HTMLElement | null>(null);
  * `null` where the card has none: a tablet's drawer, or a picture in the docs.
  */
 const CardMenu = createContext<((anchor: HTMLElement) => void) | null>(null);
+
+/** Which panel a body belongs to, for what it adds to its card's menu. */
+export const PanelOf = createContext<PanelId | null>(null);
+
+/**
+ * Where a panel's own menu entries are kept: Properties' About, Pin in a
+ * window and Stop showing. Workspace puts them above the card's own when
+ * the card's menu opens, and gives a tablet's drawer a menu button for them.
+ */
+export const PanelMenus = createContext<{
+	set: (panel: PanelId, sections: MenuSection[] | null) => void;
+} | null>(null);
+
+/**
+ * Adds these sections to the top of this panel's card menu, while it is
+ * drawn. They are read when the menu opens, so they can change every render.
+ */
+export function usePanelMenu(sections: MenuSection[] | null): void {
+	const registry = useContext(PanelMenus);
+	const panel = useContext(PanelOf);
+	useEffect(() => {
+		if (registry && panel) registry.set(panel, sections);
+	});
+	useEffect(
+		() => () => {
+			if (registry && panel) registry.set(panel, null);
+		},
+		[registry, panel],
+	);
+}
 
 export function useCardMenu(): ((anchor: HTMLElement) => void) | null {
 	return useContext(CardMenu);
@@ -103,7 +135,9 @@ function inHead(target: Element, card: Element): boolean {
 export function onControl(target: EventTarget | null): boolean {
 	return (
 		target instanceof Element &&
-		target.closest("button:not(.card-tab), input, select, textarea, a, label, .segmented") !== null
+		target.closest(
+			"button:not(.card-tab), input, select, textarea, a, label, .segmented, [data-drag]",
+		) !== null
 	);
 }
 
@@ -238,7 +272,7 @@ export function CardView({
 						<CardMenu.Provider
 							value={headless && onMenu ? (anchor) => onMenu(card.active, anchor) : null}
 						>
-							{contents[id]}
+							<PanelOf.Provider value={id}>{contents[id]}</PanelOf.Provider>
 						</CardMenu.Provider>
 					</HeadSlot.Provider>
 				</div>

@@ -40,7 +40,7 @@ import { type MenuAnchor, NodeMenu, type Preset } from "./NodeMenu.jsx";
 import { PinMenu, type PinMenuTarget } from "./PinMenu.jsx";
 import type { Preferences } from "./preferences.js";
 import { SelectionPreview } from "./SelectionPreview.jsx";
-import { SettingsPanel } from "./SettingsPanel.jsx";
+import { SettingsPanel, type SettingsPanelProps } from "./SettingsPanel.jsx";
 
 /** A file dragged onto the canvas, once we know what can be made from it. */
 export interface DropMenuState {
@@ -98,7 +98,13 @@ export interface OverlaysProps {
 	previewFunction?: string;
 	onPreviewClose: () => void;
 
-	settings: { root: string; config: RoswaalConfig; prefs: Preferences } | null;
+	settings: {
+		root: string;
+		config: RoswaalConfig;
+		prefs: Preferences;
+		/** Opened at this page, with this setting marked: a Read-only button's. */
+		at?: { tab: string; mark: string };
+	} | null;
 	onConfig: (patch: Partial<RoswaalConfig>) => void;
 	onPrefs: (patch: Partial<Preferences>) => void;
 	onSettingsClose: () => void;
@@ -139,6 +145,8 @@ export function Overlays(props: OverlaysProps) {
 					onConfig={props.onConfig}
 					onPrefs={props.onPrefs}
 					onClose={props.onSettingsClose}
+					initialTab={props.settings.at?.tab as SettingsPanelProps["initialTab"]}
+					mark={props.settings.at?.mark}
 				/>
 			)}
 

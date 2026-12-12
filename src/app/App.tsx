@@ -340,6 +340,8 @@ export function App() {
 		onFramePanelEnd,
 	} = useLayoutPrefs();
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	/** Where Settings opened, when something pointed at one setting: a Read-only button. */
+	const [settingsAt, setSettingsAt] = useState<{ tab: string; mark: string } | undefined>();
 	/**
 	 * The node map, Luau file or `.luaurc` in front, if a graph is not. Each has
 	 * a tab of its own, kept by the store beside the graphs'.
@@ -938,25 +940,61 @@ export function App() {
 		[],
 	);
 	const pinSeq = useRef(0);
-	const pinProperties = useCallback(() => {
-		if (!placeInspect) return;
-		setPins((was) => {
-			const n = was.length % 8;
-			return [
-				...was,
-				{
-					id: ++pinSeq.current,
-					target: placeInspect,
-					frame: {
-						x: Math.max(16, innerWidth - 720 - n * 28),
-						y: 96 + n * 28,
-						w: 320,
-						h: Math.min(480, innerHeight - 140),
-					},
-				},
-			];
+	/**
+	 * The 1.2.0 layout on a computer: while an instance is open in Properties,
+	 * the graph's Inspector folds to its header so Properties has the column,
+	 * and unfolds when it closes. Only when the two are cards of their own: a
+	 * shared card would fold Properties with it. A fold made by hand stays.
+	 */
+	const foldedForInstance = useRef(false);
+	const instanceOpen = placeInspect !== null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: an instance opening or closing is the change.
+	useEffect(() => {
+		if (!prefs.nextLayout || compact) return;
+		onLayout((l) => {
+			const head = cardOf(l, "inspector");
+			if (head === cardOf(l, "properties")) return l;
+			if (instanceOpen && !l.panels[head].folded) {
+				foldedForInstance.current = true;
+				return foldCard(l, head, true);
+			}
+			if (!instanceOpen && foldedForInstance.current) {
+				foldedForInstance.current = false;
+				return foldCard(l, head, false);
+			}
+			return l;
 		});
-	}, [placeInspect]);
+	}, [instanceOpen]);
+
+	/** A Read-only button: Settings, at Modify DataModel Instances, marked. */
+	const openReadOnlySetting = useCallback(() => {
+		setSettingsAt({ tab: "workspace", mark: "modifyDataModel" });
+		setSettingsOpen(true);
+	}, []);
+
+	const pinProperties = useCallback(
+		(what?: PlaceTarget) => {
+			const pinned = what ?? placeInspect;
+			if (!pinned) return;
+			setPins((was) => {
+				const n = was.length % 8;
+				return [
+					...was,
+					{
+						id: ++pinSeq.current,
+						target: pinned,
+						frame: {
+							x: Math.max(16, innerWidth - 720 - n * 28),
+							y: 96 + n * 28,
+							w: 320,
+							h: Math.min(480, innerHeight - 140),
+						},
+					},
+				];
+			});
+		},
+		[placeInspect],
+	);
 	useEffect(() => setPins([]), [project?.root]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the place's version is what moves them.
 	useEffect(() => {
@@ -3312,6 +3350,7 @@ export function App() {
 											confirmEdit={confirmTreeEdit}
 											ask={ask}
 											onChanged={setPlaceWritten}
+											onPin={prefs.nextLayout ? (target) => pinProperties(target) : undefined}
 										/>
 									</div>
 								)}
@@ -3528,7 +3567,8 @@ export function App() {
 									confirmEdit={confirmPlaceEdit}
 									onWritten={onPlaceWritten}
 									ask={ask}
-									onPin={pinProperties}
+									onPin={() => pinProperties()}
+									onReadOnly={openReadOnlySetting}
 								/>
 							) : project.place && placeDoc && viewer && viewport ? (
 								<viewer.PlaceSummary controller={viewport} file={project.place} />
@@ -3950,10 +3990,17 @@ export function App() {
 					onNodeMenuClose={() => setNodeMenu(null)}
 					preview={previewOpen && compiled ? compiled : null}
 					onPreviewClose={() => setPreviewOpen(false)}
-					settings={settingsOpen ? { root: project.root, config: project.config, prefs } : null}
+					settings={
+						settingsOpen
+							? { root: project.root, config: project.config, prefs, at: settingsAt }
+							: null
+					}
 					onConfig={(patch) => void setConfig(patch)}
 					onPrefs={updatePrefs}
-					onSettingsClose={() => setSettingsOpen(false)}
+					onSettingsClose={() => {
+						setSettingsOpen(false);
+						setSettingsAt(undefined);
+					}}
 					dialog={dialog}
 				/>
 				{benchmark && (

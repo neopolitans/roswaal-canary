@@ -42,15 +42,16 @@ import {
 	useContext,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 
-import { CardView, HEADLESS, PanelBody } from "./Cards.jsx";
+import { CardView, HEADLESS, PanelBody, PanelMenus, PanelOf } from "./Cards.jsx";
 import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
-import type { MenuEntry } from "./menuModel.js";
+import type { MenuEntry, MenuSection } from "./menuModel.js";
 import { usePhone } from "./Popout.jsx";
 import {
 	type Card,
@@ -255,6 +256,27 @@ export function Workspace({
 	const [pill, setPill] = useState(0);
 	// A card's menu, open by its button.
 	const [menu, setMenu] = useState<{ panel: PanelId; button: HTMLElement } | null>(null);
+	// What each panel adds to its card's menu (usePanelMenu), read when the
+	// menu opens. Which panels have any is state, for a drawer's menu button.
+	const panelMenus = useRef(new Map<PanelId, MenuSection[]>());
+	const [withMenus, setWithMenus] = useState<ReadonlySet<PanelId>>(new Set());
+	const menuRegistry = useMemo(
+		() => ({
+			set: (panel: PanelId, sections: MenuSection[] | null) => {
+				if (sections) panelMenus.current.set(panel, sections);
+				else panelMenus.current.delete(panel);
+				const has = sections !== null;
+				setWithMenus((was) => {
+					if (was.has(panel) === has) return was;
+					const next = new Set(was);
+					if (has) next.add(panel);
+					else next.delete(panel);
+					return next;
+				});
+			},
+		}),
+		[],
+	);
 	// A panel with nothing to draw is not open.
 	//
 	// The inspector only has content while exactly one node is selected, and
@@ -448,189 +470,203 @@ export function Workspace({
 	const floatFront = focus !== null && floats.some((card) => card.tabs.includes(focus));
 
 	return (
-		<WorkspaceControls.Provider value={controls}>
-			<div
-				className={cx(
-					"workspace",
-					dragging && "dragging",
-					compact && "compact",
-					strip !== undefined && strip !== null && "has-strip",
-				)}
-				ref={surface}
-				// The card a press lands in is the one in use, which its header marks.
-				onPointerDownCapture={(e) => {
-					const card = (e.target as Element).closest?.<HTMLElement>(".card");
-					if (card) setFocus(card.dataset.active as PanelId);
-				}}
-				// The cards' widths, for what the centre shows when it is a sheet
-				// rather than a canvas: it keeps clear of them.
-				style={
-					{
-						"--left-w": `${!compact && dockVisible(effective, "left") ? effective.docks.left.size : 0}px`,
-						"--right-w": `${!compact && dockVisible(effective, "right") ? effective.docks.right.size : 0}px`,
-						"--pill-h": `${dockVisible(effective, "bottom") ? pill : 0}px`,
-						"--foot-clear": footClear,
-					} as CSSProperties
-				}
-			>
-				<div className="centre" ref={centreBox}>
-					{centre}
-					{strip}
-					{floating}
-					{compact &&
-						!(noTabletBar && !phone) &&
-						(touchBar || drawers.left.length + drawers.right.length > 0) && (
-							// A phone's bar along the bottom: the two sides' cards at its ends
-							// and what can be done to the selection between them. On a tablet
-							// the side buttons are on the top clusters instead.
-							<div className="drawer-toggles">
-								{drawers.left.length > 0 && (
-									<button
-										className={cx("tb icon-only drawer-toggle", controls.isOpen("left") && "on")}
-										aria-expanded={controls.isOpen("left")}
-										title={drawers.left.map((id) => PANEL_TITLES[id]).join(" and ")}
-										onClick={() => toggleDrawer("left")}
-									>
-										<Icon name="panelLeft" size={18} />
-									</button>
-								)}
-								{touchBar && <div className="touch-bar">{touchBar}</div>}
-								{drawers.right.length > 0 && (
-									<button
-										className={cx("tb icon-only drawer-toggle", controls.isOpen("right") && "on")}
-										aria-expanded={controls.isOpen("right")}
-										title={drawers.right.map((id) => PANEL_TITLES[id]).join(" and ")}
-										onClick={() => toggleDrawer("right")}
-									>
-										<Icon name="panelRight" size={18} />
-									</button>
-								)}
-							</div>
-						)}
-				</div>
+		<PanelMenus.Provider value={menuRegistry}>
+			<WorkspaceControls.Provider value={controls}>
+				<div
+					className={cx(
+						"workspace",
+						dragging && "dragging",
+						compact && "compact",
+						strip !== undefined && strip !== null && "has-strip",
+					)}
+					ref={surface}
+					// The card a press lands in is the one in use, which its header marks.
+					onPointerDownCapture={(e) => {
+						const card = (e.target as Element).closest?.<HTMLElement>(".card");
+						if (card) setFocus(card.dataset.active as PanelId);
+					}}
+					// The cards' widths, for what the centre shows when it is a sheet
+					// rather than a canvas: it keeps clear of them.
+					style={
+						{
+							"--left-w": `${!compact && dockVisible(effective, "left") ? effective.docks.left.size : 0}px`,
+							"--right-w": `${!compact && dockVisible(effective, "right") ? effective.docks.right.size : 0}px`,
+							"--pill-h": `${dockVisible(effective, "bottom") ? pill : 0}px`,
+							"--foot-clear": footClear,
+						} as CSSProperties
+					}
+				>
+					<div className="centre" ref={centreBox}>
+						{centre}
+						{strip}
+						{floating}
+						{compact &&
+							!(noTabletBar && !phone) &&
+							(touchBar || drawers.left.length + drawers.right.length > 0) && (
+								// A phone's bar along the bottom: the two sides' cards at its ends
+								// and what can be done to the selection between them. On a tablet
+								// the side buttons are on the top clusters instead.
+								<div className="drawer-toggles">
+									{drawers.left.length > 0 && (
+										<button
+											className={cx("tb icon-only drawer-toggle", controls.isOpen("left") && "on")}
+											aria-expanded={controls.isOpen("left")}
+											title={drawers.left.map((id) => PANEL_TITLES[id]).join(" and ")}
+											onClick={() => toggleDrawer("left")}
+										>
+											<Icon name="panelLeft" size={18} />
+										</button>
+									)}
+									{touchBar && <div className="touch-bar">{touchBar}</div>}
+									{drawers.right.length > 0 && (
+										<button
+											className={cx("tb icon-only drawer-toggle", controls.isOpen("right") && "on")}
+											aria-expanded={controls.isOpen("right")}
+											title={drawers.right.map((id) => PANEL_TITLES[id]).join(" and ")}
+											onClick={() => toggleDrawer("right")}
+										>
+											<Icon name="panelRight" size={18} />
+										</button>
+									)}
+								</div>
+							)}
+					</div>
 
-				{compact &&
-					openPanel &&
-					(drawers.left.includes(openPanel) || drawers.right.includes(openPanel)) && (
-						<div
-							className="drawer-backdrop"
-							onPointerDown={() => {
-								setDrawer(null);
-								swallowNextClick();
-							}}
-						/>
+					{compact &&
+						openPanel &&
+						(drawers.left.includes(openPanel) || drawers.right.includes(openPanel)) && (
+							<div
+								className="drawer-backdrop"
+								onPointerDown={() => {
+									setDrawer(null);
+									swallowNextClick();
+								}}
+							/>
+						)}
+
+					{(["left", "right"] as const).map((side) =>
+						compact && drawers[side].length > 0 ? (
+							<DrawerDock
+								key={side}
+								side={side}
+								contents={contents}
+								drawer={{
+									ids: drawers[side],
+									open: openPanel,
+									onShow: setDrawer,
+									menus: withMenus,
+									onMenu: (panel, button) =>
+										setMenu((open) => (open?.button === button ? null : { panel, button })),
+								}}
+							/>
+						) : null,
+					)}
+					{(compact ? (["bottom"] as const) : (["left", "right", "bottom"] as const)).map((side) =>
+						dockVisible(effective, side) ? (
+							<DockCards
+								key={side}
+								side={side}
+								layout={effective}
+								contents={contents}
+								focus={focus}
+								onGrab={grabber}
+								onLayout={onLayout}
+								onLayoutEnd={onResizeEnd}
+								onMenu={menuFor}
+								onHeight={side === "bottom" ? setPill : undefined}
+								only={side === "bottom" ? (card) => !isFoot(effective, card.head) : undefined}
+								splitter={
+									!compact && side !== "bottom" && onResize && onToggle ? (
+										<Splitter
+											side={side}
+											size={effective.docks[side].size}
+											onResize={(size) => onResize(side, size)}
+											onResizeEnd={onResizeEnd}
+											onToggle={() => onToggle(side)}
+										/>
+									) : undefined
+								}
+							/>
+						) : null,
 					)}
 
-				{(["left", "right"] as const).map((side) =>
-					compact && drawers[side].length > 0 ? (
-						<DrawerDock
-							key={side}
-							side={side}
-							contents={contents}
-							drawer={{ ids: drawers[side], open: openPanel, onShow: setDrawer }}
-						/>
-					) : null,
-				)}
-				{(compact ? (["bottom"] as const) : (["left", "right", "bottom"] as const)).map((side) =>
-					dockVisible(effective, side) ? (
-						<DockCards
-							key={side}
-							side={side}
+					{dockVisible(effective, "bottom") && (
+						<FootDock
 							layout={effective}
 							contents={contents}
 							focus={focus}
+							full={fullFoot}
 							onGrab={grabber}
 							onLayout={onLayout}
-							onLayoutEnd={onResizeEnd}
 							onMenu={menuFor}
-							onHeight={side === "bottom" ? setPill : undefined}
-							only={side === "bottom" ? (card) => !isFoot(effective, card.head) : undefined}
 							splitter={
-								!compact && side !== "bottom" && onResize && onToggle ? (
+								onResize && onToggle && !fullFoot ? (
 									<Splitter
-										side={side}
-										size={effective.docks[side].size}
-										onResize={(size) => onResize(side, size)}
+										side="bottom"
+										size={effective.docks.bottom.size}
+										onResize={(size) => onResize("bottom", size)}
 										onResizeEnd={onResizeEnd}
-										onToggle={() => onToggle(side)}
+										onToggle={() => onToggle("bottom")}
 									/>
 								) : undefined
 							}
 						/>
-					) : null,
-				)}
+					)}
 
-				{dockVisible(effective, "bottom") && (
-					<FootDock
-						layout={effective}
-						contents={contents}
-						focus={focus}
-						full={fullFoot}
-						onGrab={grabber}
-						onLayout={onLayout}
-						onMenu={menuFor}
-						splitter={
-							onResize && onToggle && !fullFoot ? (
-								<Splitter
-									side="bottom"
-									size={effective.docks.bottom.size}
-									onResize={(size) => onResize("bottom", size)}
-									onResizeEnd={onResizeEnd}
-									onToggle={() => onToggle("bottom")}
-								/>
-							) : undefined
-						}
-					/>
-				)}
-
-				{/* The windows over the graph, in a layer of their own the size of the
+					{/* The windows over the graph, in a layer of their own the size of the
 				    centre, so a window's coordinates are the graph's and a dock opening
 				    does not drag every window sideways. Under the docks, until a window
 				    is the card in use: then the whole layer comes up over them, so the
 				    one you are working in is never behind the Code panel along the foot. */}
-				<div className={cx("float-layer", floatFront && "front")}>
-					{floats.map((card) => (
-						<FloatingCard
-							key={card.head}
-							card={card}
-							frame={effective.panels[card.head].frame}
-							contents={contents}
-							focus={focus !== null && card.tabs.includes(focus)}
-							collapsed={collapsed?.has(card.head) ?? false}
-							onGrab={grabber}
-							onLayout={onLayout}
-							onMenu={menuFor}
-							onFrame={onFramePanel}
-							onFrameEnd={onFramePanelEnd}
-						/>
-					))}
-				</div>
+					<div className={cx("float-layer", floatFront && "front")}>
+						{floats.map((card) => (
+							<FloatingCard
+								key={card.head}
+								card={card}
+								frame={effective.panels[card.head].frame}
+								contents={contents}
+								focus={focus !== null && card.tabs.includes(focus)}
+								collapsed={collapsed?.has(card.head) ?? false}
+								onGrab={grabber}
+								onLayout={onLayout}
+								onMenu={menuFor}
+								onFrame={onFramePanel}
+								onFrameEnd={onFramePanelEnd}
+							/>
+						))}
+					</div>
 
-				{chrome && <div className="workspace-chrome">{chrome}</div>}
+					{chrome && <div className="workspace-chrome">{chrome}</div>}
 
-				{/* The preview, drawn over everything and hit by nothing. It has to be
+					{/* The preview, drawn over everything and hit by nothing. It has to be
 				    `pointer-events: none` or `elementFromPoint` would answer "the
 				    overlay" for every position under it, which is every position. */}
-				{/* Where an outline already shows the window it would make, it is that preview. */}
-				{dragging?.target && !(dragging.outline && dragging.target.drop.kind === "float") && (
-					<DropPreview target={dragging.target} />
-				)}
-				{dragging?.outline && <div className="drag-outline" style={dragging.outline} />}
+					{/* Where an outline already shows the window it would make, it is that preview. */}
+					{dragging?.target && !(dragging.outline && dragging.target.drop.kind === "float") && (
+						<DropPreview target={dragging.target} />
+					)}
+					{dragging?.outline && <div className="drag-outline" style={dragging.outline} />}
 
-				{menu && openMenuItems && (
-					<Menu
-						at={{ element: menu.button, align: "end" }}
-						label={`${PANEL_TITLES[menu.panel]}: move, separate or close`}
-						sections={[
-							{ entries: openMenuItems.moves },
-							{ entries: openMenuItems.card },
-							{ label: "Closed", entries: openMenuItems.closed },
-						]}
-						onClose={() => setMenu(null)}
-					/>
-				)}
-			</div>
-		</WorkspaceControls.Provider>
+					{menu && openMenuItems && (
+						<Menu
+							at={{ element: menu.button, align: "end" }}
+							label={`${PANEL_TITLES[menu.panel]}: move, separate or close`}
+							sections={
+								compact
+									? (panelMenus.current.get(menu.panel) ?? [])
+									: [
+											...(panelMenus.current.get(menu.panel) ?? []),
+											{ entries: openMenuItems.moves },
+											{ entries: openMenuItems.card },
+											{ label: "Closed", entries: openMenuItems.closed },
+										]
+							}
+							onClose={() => setMenu(null)}
+						/>
+					)}
+				</div>
+			</WorkspaceControls.Provider>
+		</PanelMenus.Provider>
 	);
 
 	// A press on a card's header, or on one of its tabs, which may become a
@@ -1442,7 +1478,14 @@ function DrawerDock({
 }: {
 	side: DockSide;
 	contents: Partial<Record<PanelId, ReactNode>>;
-	drawer: { ids: PanelId[]; open: PanelId | null; onShow: (panel: PanelId) => void };
+	drawer: {
+		ids: PanelId[];
+		open: PanelId | null;
+		onShow: (panel: PanelId) => void;
+		/** The panels with entries of their own, and how to open them. */
+		menus?: ReadonlySet<PanelId>;
+		onMenu?: (panel: PanelId, button: HTMLElement) => void;
+	};
 	splitter?: ReactNode;
 }) {
 	const ids = drawer.ids;
@@ -1465,6 +1508,7 @@ function DrawerDock({
 					away={drawer.open !== id}
 					tabs={ids.length > 1 ? ids : undefined}
 					onShow={drawer.onShow}
+					onMenu={drawer.menus?.has(id) ? drawer.onMenu : undefined}
 				>
 					{contents[id]}
 				</DrawerPanel>
@@ -1496,6 +1540,7 @@ function DrawerPanel({
 	away,
 	tabs,
 	onShow,
+	onMenu,
 	children,
 }: {
 	id: PanelId;
@@ -1503,6 +1548,8 @@ function DrawerPanel({
 	/** Every panel in this drawer, drawn as tabs, when there is more than one. */
 	tabs?: PanelId[];
 	onShow: (panel: PanelId) => void;
+	/** The panel has menu entries of its own: a ⋯ at the end of the header. */
+	onMenu?: (panel: PanelId, button: HTMLElement) => void;
 	children: ReactNode;
 }) {
 	const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -1534,9 +1581,22 @@ function DrawerPanel({
 							if (el !== slot) setSlot(el);
 						}}
 					/>
+					{onMenu && (
+						<button
+							type="button"
+							className="tb icon-only card-more"
+							title="More"
+							aria-label="More"
+							onClick={(e) => onMenu(id, e.currentTarget)}
+						>
+							<Icon name="more" size={18} />
+						</button>
+					)}
 				</header>
 			)}
-			<PanelBody slot={slot}>{children}</PanelBody>
+			<PanelBody slot={slot}>
+				<PanelOf.Provider value={id}>{children}</PanelOf.Provider>
+			</PanelBody>
 		</div>
 	);
 }

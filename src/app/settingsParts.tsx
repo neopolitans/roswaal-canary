@@ -81,9 +81,12 @@ export function Row({
 	changed,
 	onReset,
 	resetTitle,
+	setting,
 }: {
 	label: string;
 	help: string;
+	/** Its name for a link straight to it: `SettingsPanel`'s `mark`. */
+	setting?: string;
 	detail?: string;
 	children?: ReactNode;
 	changed?: boolean;
@@ -95,7 +98,7 @@ export function Row({
 	const detailId = useId();
 	if (query && !page && !matches(query, label, help, detail ?? "")) return null;
 	return (
-		<div className={changed ? "setting is-changed" : "setting"}>
+		<div className={changed ? "setting is-changed" : "setting"} data-setting={setting}>
 			<div className="setting-label">
 				<span className="setting-name">
 					<strong>{label}</strong>

@@ -26583,3 +26583,26 @@ button.heading-tile.on {
 		height: 40px;
 	}
 }
+
+/* 1.2.0: the setting a Read-only button opened Settings at. */
+.setting.setting-marked {
+	outline: 2px solid var(--accent);
+	outline-offset: 4px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* Properties' heading drags out an Instance node, as its name card did. */
+.heading-drag {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	cursor: grab;
+}
+
+.about-box .about-readonly {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}

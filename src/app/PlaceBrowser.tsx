@@ -29,7 +29,7 @@ import { addableClasses, parentProblem, targetProblem } from "../core/rbx/instan
 import { classGroup, isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import { api, type PlaceInstanceChange, type PlaceTree, type PlaceWritten } from "./api.js";
-import { PanelHead } from "./Cards.jsx";
+import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
@@ -37,7 +37,16 @@ import { Icon, type IconName } from "./icons.jsx";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
-import { AddButton, depthStyle, Ident, INDENT, SectionHead } from "./PanelParts.jsx";
+import { useNextLayout } from "./nextLayout.js";
+import {
+	AboutBox,
+	AddButton,
+	depthStyle,
+	Heading,
+	Ident,
+	INDENT,
+	SectionHead,
+} from "./PanelParts.jsx";
 import { useShowing } from "./pageHost.jsx";
 import {
 	applied,
@@ -293,6 +302,8 @@ export interface PlaceBrowserProps {
 	ask?: Dialogs["ask"];
 	/** A change to the tree was made: the place's new version. */
 	onChanged?: (stamp: string) => void;
+	/** The 1.2.0 layout: a row's menu pins its instance in a window. */
+	onPin?: (target: PlaceTarget) => void;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -1059,6 +1070,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							{
 								entries: [
 									{ label: "Add Child…", icon: "plus", ...off(), run: () => setAdding(i) },
+									props.onPin && {
+										label: "Pin in a window",
+										icon: "pin",
+										run: () => props.onPin?.(targetOf(i)),
+									},
 									{
 										label: "Duplicate",
 										icon: "duplicate",
@@ -1132,13 +1148,52 @@ export interface PlacePropertiesProps {
 	onPin?: () => void;
 	/** This is a pinned window's: its close button closes the window. */
 	pinned?: boolean;
+	/** The 1.2.0 layout's Read-only button: Settings, at Modify DataModel Instances. */
+	onReadOnly?: () => void;
+}
+
+/** Roblox's reference page for a class. */
+function classDocs(className: string): string {
+	return `https://create.roblox.com/docs/reference/engine/classes/${encodeURIComponent(className)}`;
 }
 
 /** The Properties panel: one instance of the place, read from the host. */
 export const PlaceProperties = memo(function PlaceProperties(props: PlacePropertiesProps) {
 	const { target, onPick, onOpenFile, graphFor, onClose, editable, confirmEdit, onWritten, ask } =
 		props;
-	const { onPin, pinned } = props;
+	const { onPin, pinned, onReadOnly } = props;
+	const next = useNextLayout();
+	const [about, setAbout] = useState(false);
+	// What the panel adds to its card's menu, in the 1.2.0 layout: About and
+	// the docs, then Pin and Stop showing, which leave the heading.
+	usePanelMenu(
+		next && !pinned
+			? [
+					{
+						label: target.name,
+						entries: [
+							{
+								label: `About ${target.className}`,
+								icon: "help",
+								checked: about,
+								run: () => setAbout((was) => !was),
+							},
+							{
+								label: "Docs page",
+								icon: "external",
+								link: { href: classDocs(target.className), target: "_blank", rel: "noopener" },
+							},
+						],
+					},
+					{
+						entries: [
+							onPin && { label: "Pin in a window", icon: "pin", run: onPin },
+							{ label: `Stop showing ${target.name}`, icon: "close", run: onClose },
+						],
+					},
+				]
+			: null,
+	);
 	const [info, setInfo] = useState<PlaceInstanceInfo | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	/** The property being written, and the last change refused, by property name. */
@@ -1282,58 +1337,129 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	}, [target.stamp, target.index]);
 
 	const graph = target.file ? graphFor(target.file) : undefined;
+	const classGlyphOf = (size: number) =>
+		wearsClassIcon(target.className) ? (
+			<EngineIcon name={target.className} size={size} />
+		) : (
+			<span style={{ color: badgeColor(target.className, target.service), display: "inline-flex" }}>
+				<Icon
+					name={classGlyph(target.className, target.service, false).icon as IconName}
+					size={size}
+				/>
+			</span>
+		);
 	return (
 		<div className="place-properties">
-			<PanelHead sub={target.name}>
-				{onPin && (
+			{next ? (
+				<PanelHead
+					heading={
+						<span
+							className="heading-drag"
+							data-drag
+							draggable
+							title="Drag onto a graph for an Instance node at this path, or into Code Block"
+							onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
+						>
+							<Heading
+								name={target.name}
+								kind={target.className}
+								color="var(--bg-input)"
+								glyph={classGlyphOf(15)}
+								readOnly={!editable}
+								onTile={() => setAbout((was) => !was)}
+								tileOn={about}
+								tileTitle={`About ${target.className}`}
+							/>
+						</span>
+					}
+				>
+					{pinned && (
+						<button
+							className="tb icon-only"
+							title="Close this window"
+							aria-label="Close"
+							onClick={onClose}
+						>
+							<Icon name="close" size={14} />
+						</button>
+					)}
+				</PanelHead>
+			) : (
+				<PanelHead sub={target.name}>
+					{onPin && (
+						<button
+							className="tb icon-only"
+							title={`Pin ${target.name} in a window of its own; this panel goes on following what you pick`}
+							aria-label="Pin in a window"
+							onClick={onPin}
+						>
+							<Icon name="pin" size={14} />
+						</button>
+					)}
 					<button
 						className="tb icon-only"
-						title={`Pin ${target.name} in a window of its own; this panel goes on following what you pick`}
-						aria-label="Pin in a window"
-						onClick={onPin}
+						title={pinned ? "Close this window" : "Stop showing this instance"}
+						aria-label="Close"
+						onClick={onClose}
 					>
-						<Icon name="pin" size={14} />
+						<Icon name="close" size={14} />
 					</button>
-				)}
-				<button
-					className="tb icon-only"
-					title={pinned ? "Close this window" : "Stop showing this instance"}
-					aria-label="Close"
-					onClick={onClose}
-				>
-					<Icon name="close" size={14} />
-				</button>
-			</PanelHead>
+				</PanelHead>
+			)}
 			<div className="place-props">
-				<div
-					className="place-props-head"
-					draggable
-					title="Drag onto a graph for an Instance node at this path, or into Code Block"
-					onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
-				>
-					<Ident
-						className="place-ident"
-						name={target.name}
-						kind={headLine(target)}
-						color="transparent"
-						glyph={
-							wearsClassIcon(target.className) ? (
-								<EngineIcon name={target.className} size={20} />
-							) : (
-								<span style={{ color: badgeColor(target.className, target.service) }}>
-									<Icon
-										name={classGlyph(target.className, target.service, false).icon as IconName}
-										size={20}
-									/>
-								</span>
-							)
-						}
-					/>
-				</div>
-				{info?.summary && info.index === target.index && (
+				{next && about && (
+					<AboutBox
+						docs={{ href: classDocs(target.className), target: "_blank" }}
+						note={headLine(target)}
+					>
+						{info?.summary && info.index === target.index && (
+							<p className="about-text">{withCode(info.summary)}</p>
+						)}
+						{!editable && (
+							<button
+								type="button"
+								className="tb about-readonly"
+								title="Open Settings at Modify DataModel Instances"
+								onClick={onReadOnly}
+								disabled={!onReadOnly}
+							>
+								<Icon name="lock" size={13} />
+								Read-only
+							</button>
+						)}
+					</AboutBox>
+				)}
+				{!next && (
+					<div
+						className="place-props-head"
+						draggable
+						title="Drag onto a graph for an Instance node at this path, or into Code Block"
+						onDragStart={(e) => dragOut(e, { path: target.path, className: target.className })}
+					>
+						<Ident
+							className="place-ident"
+							name={target.name}
+							kind={headLine(target)}
+							color="transparent"
+							glyph={
+								wearsClassIcon(target.className) ? (
+									<EngineIcon name={target.className} size={20} />
+								) : (
+									<span style={{ color: badgeColor(target.className, target.service) }}>
+										<Icon
+											name={classGlyph(target.className, target.service, false).icon as IconName}
+											size={20}
+										/>
+									</span>
+								)
+							}
+						/>
+					</div>
+				)}
+				{!next && info?.summary && info.index === target.index && (
 					<p className="place-summary">{withCode(info.summary)}</p>
 				)}
-				{!editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
+				{!next && !editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
 				{target.file ? (
 					<div className="place-owner">
 						<button className="tb" onClick={() => onOpenFile(target.file!)} title={target.file}>

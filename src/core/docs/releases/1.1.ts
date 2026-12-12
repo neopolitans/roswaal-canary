@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.350",
+		date: "2026-12-12",
+		headline: "The 1.2.0 layout's Properties: one line of heading, and Read-only opens the setting.",
+		added: [
+			"With the 1.2.0 layout on, Properties' heading is the instance: its class icon, its name, a lock when the place is read-only, and its class. Drag it onto a graph for an Instance node, as the name card did.",
+			"The class icon opens About: the class's description, its path, and a link to its page in Roblox's reference.",
+			"Pin in a window and Stop showing moved into the card's ⋯ menu, under About and Docs page. A tablet's drawer has a ⋯ for them.",
+			"About's Read-only button opens Settings at Workspace, with Modify DataModel Instances marked. Settings stays open until you tap out of it.",
+			"Right-clicking an instance in DataModel offers Pin in a window.",
+			"On a computer, the graph's Inspector folds to its heading while an instance is open in Properties, and unfolds when it closes.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.349",
 		date: "2026-12-12",
 		headline: "The 1.2.0 layout's Inspector: the node is the heading, and what is rarely changed folds away.",

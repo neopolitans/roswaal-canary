@@ -61,6 +61,8 @@ export interface ProjectBarProps {
 	panelButtons: boolean;
 	/** The open document's primary action, at the end of the compile group. */
 	action?: ReactNode;
+	/** Script analysis' button, before compiling: `AnalysisPill`. */
+	analysis?: ReactNode;
 	/** The document's tools as entries of the More menu, on a phone: `graphMenuEntries`. */
 	phoneMenu?: MenuEntry[];
 	onRefresh: () => void;
@@ -235,6 +237,7 @@ export function ProjectBar(props: ProjectBarProps) {
 
 			{phone || narrow ? (
 				<>
+					{props.analysis}
 					{props.action && <ToolGroup>{props.action}</ToolGroup>}
 					<ToolGroup>
 						{!phone && columnButtons && (
@@ -305,6 +308,7 @@ export function ProjectBar(props: ProjectBarProps) {
 				</>
 			) : (
 				<>
+					{props.analysis}
 					{scripting && (
 						<ToolGroup title="How generated Luau reaches disk">
 							{modeMenu}

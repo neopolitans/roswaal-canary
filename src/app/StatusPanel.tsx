@@ -103,6 +103,12 @@ export interface StatusPanelProps {
 	 * while the drag goes on, and true once, when it ends.
 	 */
 	onSize?: (size: AnalysisSize | null, persist: boolean) => void;
+	/**
+	 * Opened under the top row's Analysis button on a touch screen: a × in
+	 * place of the fold, and a picked problem puts the card away as it frames
+	 * the node, so the node is not under the card.
+	 */
+	onClose?: () => void;
 }
 
 /** The edges that resize it under the graph: it sits in the bottom-left corner, so the top and the right. */
@@ -302,6 +308,12 @@ export function StatusPanel(props: StatusPanelProps) {
 	const scriptCounts = countOf(map ? map.problems : props.diagnostics);
 	const checked = props.checkedAt !== null;
 	const menu = useCardMenu();
+	const onClose = props.onClose;
+	// A pick, then the card put away when it is the touch screen's.
+	const picked = (run: () => void) => () => {
+		run();
+		onClose?.();
+	};
 
 	// "Checked 4 min ago" moves on by itself.
 	const [now, setNow] = useState(() => Date.now());
@@ -407,16 +419,28 @@ export function StatusPanel(props: StatusPanelProps) {
 						{status}
 					</span>
 				</span>
-				<button
-					type="button"
-					className="tb icon-only card-fold status-fold-button"
-					aria-expanded={props.open}
-					title={props.open ? "Fold Script analysis" : "Unfold Script analysis"}
-					onClick={props.onToggle}
-				>
-					<Icon name="chevron" size={14} className="status-fold" />
-				</button>
-				{menu && (
+				{onClose ? (
+					<button
+						type="button"
+						className="tb icon-only card-fold status-close"
+						title="Close Script analysis"
+						aria-label="Close Script analysis"
+						onClick={onClose}
+					>
+						<Icon name="close" size={14} />
+					</button>
+				) : (
+					<button
+						type="button"
+						className="tb icon-only card-fold status-fold-button"
+						aria-expanded={props.open}
+						title={props.open ? "Fold Script analysis" : "Unfold Script analysis"}
+						onClick={props.onToggle}
+					>
+						<Icon name="chevron" size={14} className="status-fold" />
+					</button>
+				)}
+				{menu && !onClose && (
 					<button
 						type="button"
 						className="tb icon-only card-more"
@@ -484,11 +508,16 @@ export function StatusPanel(props: StatusPanelProps) {
 									className={`entry ${p.severity}`}
 									role={p.node ? "button" : undefined}
 									tabIndex={p.node ? 0 : undefined}
-									onClick={() => p.node && map.onPick(p.node)}
+									onClick={() => {
+										if (!p.node) return;
+										map.onPick(p.node);
+										onClose?.();
+									}}
 									onKeyDown={(e) => {
 										if (p.node && (e.key === "Enter" || e.key === " ")) {
 											e.preventDefault();
 											map.onPick(p.node);
+											onClose?.();
 										}
 									}}
 								>
@@ -516,7 +545,7 @@ export function StatusPanel(props: StatusPanelProps) {
 										d={d}
 										onClick={
 											d.node && props.graphPath
-												? () => props.onGoTo(props.graphPath as string, d.node)
+												? picked(() => props.onGoTo(props.graphPath as string, d.node))
 												: undefined
 										}
 									/>
@@ -594,7 +623,7 @@ export function StatusPanel(props: StatusPanelProps) {
 												<Problem
 													key={`${g.path}:${i}`}
 													d={d}
-													onClick={() => props.onGoTo(g.path, d.node)}
+													onClick={picked(() => props.onGoTo(g.path, d.node))}
 												/>
 											))}
 											{g.held && !g.held.diagnostics.some((d) => d.severity === "error") && (

@@ -8,6 +8,7 @@
  */
 
 import {
+	cloneElement,
 	type ReactNode,
 	useCallback,
 	useDeferredValue,
@@ -54,7 +55,8 @@ import {
 } from "../extensions/index.js";
 import { AddPackageDialog, realmLanding } from "./AddPackageDialog.jsx";
 import { AliasDocument } from "./AliasDocument.jsx";
-import { analyseProject, graphLabel, mergeOutcomes } from "./analysis.js";
+import { AnalysisPill } from "./AnalysisPill.jsx";
+import { analyseProject, countOf, graphLabel, mergeOutcomes } from "./analysis.js";
 import {
 	api,
 	type CompileOutcome,
@@ -165,7 +167,7 @@ import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
 import { previewSelection } from "./SelectionPreview.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
-import { type MapProblem, StatusPanel } from "./StatusPanel.jsx";
+import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
 import { SaveQueue } from "./saveQueue.js";
 import { isStaleBuild, STALE_BUILD_MESSAGE } from "./staleBuild.js";
 import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./store.js";
@@ -180,7 +182,7 @@ import { useLayoutPrefs } from "./useLayoutPrefs.js";
 import { dataModelField, useProjectActions } from "./useProjectActions.js";
 import { SpecifierHints, VariablesPanel } from "./VariablesPanel.jsx";
 import { WindowMark } from "./WindowMark.jsx";
-import { Workspace } from "./Workspace.jsx";
+import { useCompact, Workspace } from "./Workspace.jsx";
 
 /** Node packs, from the Project panel's foot. A module-level function, so ProjectTree's memo holds. */
 const openNodePacks = () => void switchMode("designer");
@@ -318,6 +320,8 @@ export function App() {
 	// is a reason to stop editing the graph.
 	const [compiling, setCompiling] = useState(false);
 	const [statusOpen, setStatusOpen] = useState(true);
+	// A touch screen: Script analysis opens from the top row rather than sitting on the graph.
+	const compact = useCompact();
 	const {
 		prefs,
 		updatePrefs,
@@ -2782,6 +2786,34 @@ export function App() {
 		});
 	};
 
+	// The open node map's lines in Script analysis, and what its Analysis button counts.
+	const mapAnalysis: StatusPanelProps["map"] = mapEd
+		? {
+				name: graphLabel(mapEd.path).replace(/\.nodemap$/, ""),
+				problems: [
+					...mapEd.exceptions.map(
+						(x): MapProblem => ({
+							severity: "warning",
+							message: `${x.trail.join(" › ")} syncs ${x.path}, where the reading rule gives it ${x.expected}.`,
+							node: x.node,
+							fix: {
+								label: "use the rule's folder",
+								run: () => mapEd.updateNode(x.node, { path: x.expected }),
+							},
+						}),
+					),
+					...mapEd.compiled.diagnostics.map(
+						(d): MapProblem => ({
+							severity: d.severity,
+							message: d.message,
+							...(d.node ? { node: d.node } : {}),
+						}),
+					),
+				],
+				onPick: (node) => mapEd.setPick({ kind: "node", id: node }),
+			}
+		: null;
+
 	// Script analysis: in the bottom dock for a graph or a node map, and under
 	// the code at a Luau tab's foot, where it lists what the editor marks (canary.334).
 	const analysisPanel = (
@@ -2812,34 +2844,7 @@ export function App() {
 			onSize={(analysisSize, persist) => updatePrefs({ analysisSize }, persist)}
 			busy={busy}
 			graph={editor.path ? graphLabel(editor.path) : null}
-			map={
-				mapEd
-					? {
-							name: graphLabel(mapEd.path).replace(/\.nodemap$/, ""),
-							problems: [
-								...mapEd.exceptions.map(
-									(x): MapProblem => ({
-										severity: "warning",
-										message: `${x.trail.join(" › ")} syncs ${x.path}, where the reading rule gives it ${x.expected}.`,
-										node: x.node,
-										fix: {
-											label: "use the rule's folder",
-											run: () => mapEd.updateNode(x.node, { path: x.expected }),
-										},
-									}),
-								),
-								...mapEd.compiled.diagnostics.map(
-									(d): MapProblem => ({
-										severity: d.severity,
-										message: d.message,
-										...(d.node ? { node: d.node } : {}),
-									}),
-								),
-							],
-							onPick: (node) => mapEd.setPick({ kind: "node", id: node }),
-						}
-					: null
-			}
+			map={mapAnalysis}
 			graphPath={editor.path ?? null}
 			diagnostics={diagnostics}
 			outcome={
@@ -3047,6 +3052,23 @@ export function App() {
 									/>
 								) : null}
 							</>
+						}
+						analysis={
+							placeDoc || source ? undefined : (
+								<AnalysisPill
+									counts={countOf(mapAnalysis ? mapAnalysis.problems : diagnostics)}
+									open={statusOpen}
+									onOpen={setStatusOpen}
+									card={(close) =>
+										cloneElement(analysisPanel, {
+											open: true,
+											onClose: close,
+											size: null,
+											onSize: undefined,
+										})
+									}
+								/>
+							)
 						}
 						action={
 							source ? (
@@ -3471,9 +3493,10 @@ export function App() {
 					mapItem: mapEd && !placeDoc ? <MapInstancePanel ed={mapEd} /> : undefined,
 					mapSettings: mapEd && !placeDoc ? <MapSettingsPanel ed={mapEd} /> : undefined,
 					mapFile: mapEd && !placeDoc ? <MapFilePanel ed={mapEd} /> : undefined,
-					// Script analysis is a graph's: the place in front has the bottom to itself.
-					// Script analysis is a graph's or a map's here: a Luau tab has it at its foot.
-					analysis: placeDoc || source ? undefined : analysisPanel,
+					// Script analysis is a graph's or a map's here: the place in front has the
+					// bottom to itself, and a Luau tab has it at its foot. On a touch screen
+					// it is not on the graph at all: the top row's Analysis button opens it.
+					analysis: placeDoc || source || compact ? undefined : analysisPanel,
 				}}
 				floating={
 					<>

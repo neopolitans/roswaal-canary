@@ -156,8 +156,8 @@ describe("The Interface", () => {
 
 /**
  * The tablet as the real editor draws it, measured with touch input at an iPad
- * Mini's size: the analysis card keeps to the right of the side strip, the
- * action row is centred on the screen, and the web app's menu has no Open
+ * Mini's size: Script analysis is a button in the top row, the action row is
+ * centred on the screen, and the web app's menu has no Open
  * folder, as Safari has no folder picker.
  */
 describe("the tablet, as measured", () => {
@@ -167,13 +167,11 @@ describe("the tablet, as measured", () => {
 		return found;
 	};
 
-	it("puts Script analysis beside the side strip's column, not under it", () => {
-		const strip = region("Side strip");
-		expect(region("Script analysis").at[2]).toBe(strip.at[3]);
-	});
-
-	it("puts Script analysis above the action row, so neither covers the other", () => {
-		expect(region("Script analysis").at[1]).toBeLessThan(region("Action row").at[0]);
+	it("has Script analysis as the top row's Analysis button, not a card on the graph", () => {
+		const layout = layouts.EDITOR_LAYOUT_TOUCH;
+		expect(layout.regions.some((r) => r.name === "Script analysis")).toBe(false);
+		const row = layout.regions.find((r) => r.kind === "row");
+		expect(row?.clusters?.map((c) => c.name)).toContain("Analysis");
 	});
 
 	it("centres the action row on the whole screen", () => {

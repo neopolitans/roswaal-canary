@@ -745,11 +745,15 @@ function clusterHtml(
 	art: ToolbarArt,
 	options: { wrap?: string; part?: LayoutPart; badge?: string },
 ): string {
+	// The tabs give way where the row is short, as the real row's do: the rest
+	// keep their size, and the tabs scroll under their edge.
+	const gives = options.wrap?.split(" ").includes("graph-tabs") ?? false;
+	const flex = gives ? "flex:0 1 auto;min-width:0" : "flex:none";
 	const group =
 		`<div class="tool-group${options.wrap ? ` ${escapeXml(options.wrap)}` : ""}"` +
-		` style="flex:none;flex-wrap:nowrap">${itemsHtml(items, art)}</div>`;
+		` style="${flex};flex-wrap:nowrap">${itemsHtml(items, art)}</div>`;
 	return options.part
-		? `<div style="position:relative;flex:none;display:flex"${tie(options.part)}>${options.badge ?? ""}${group}</div>`
+		? `<div style="position:relative;${flex};display:flex"${tie(options.part)}>${options.badge ?? ""}${group}</div>`
 		: group;
 }
 
@@ -934,6 +938,14 @@ const COMPILE_CLUSTER: ToolbarItem[] = [
 	{ t: "button", text: "Compile project", narrowIcon: "build", collapsible: true },
 	{ t: "button", text: "Compile script", icon: "build", primary: true, collapsible: true },
 ];
+/** Script analysis' button, with one warning, as the pictures' card has. */
+const analysisCluster = (what: string, label = true) => ({
+	apart: true,
+	wrap: "analysis-group warning",
+	items: [{ t: "analysis", kind: "warning", count: 1, label } as ToolbarItem],
+	name: "Analysis",
+	what,
+});
 const WINDOWS_CLUSTER: ToolbarItem[] = [
 	{ t: "icon", icon: "export" },
 	{ t: "icon", icon: "settings" },
@@ -1045,8 +1057,10 @@ export const EDITOR_LAYOUT: LayoutSpec = {
 					name: "Graph tools",
 					what: "Add node, Refactor and Preview.",
 				},
+				analysisCluster(
+					"The open graph's worst problem in its colour and glyph, and how many there are. Click it to show or hide the Script analysis card.",
+				),
 				{
-					apart: true,
 					items: COMPILE_CLUSTER,
 					name: "Compiling",
 					what: "Manual or Dynamic, Compile project, and Compile script for the open graph.",
@@ -1144,8 +1158,10 @@ export const EDITOR_LAYOUT_TOUCH: LayoutSpec = {
 					what: "One per open graph.",
 				},
 				{ items: TOOLS_CLUSTER, name: "Graph tools", what: "As on a computer." },
+				analysisCluster(
+					"As on a computer, but the card is not on the graph: tap the button and it opens under it. Tap anywhere else, or pick a problem, to put it away.",
+				),
 				{
-					apart: true,
 					items: COMPILE_CLUSTER,
 					name: "Compiling",
 					what: "As on a computer, the two compile buttons as their glyphs. Held upright, only Compile script stays.",
@@ -1173,16 +1189,6 @@ export const EDITOR_LAYOUT_TOUCH: LayoutSpec = {
 			align: "start",
 			card: { t: "graphSettings", graph: "Events", scriptClass: "Script", nodes: 6, functions: 0 },
 			what: "Project, Variables and the Inspector come out over the graph one side at a time. Tap the graph beside one to put it away.",
-		},
-		{
-			name: "Script analysis",
-			kind: "panel",
-			// Beside the side strip's column, not under it: on a touch screen the
-			// card keeps to the right of the strip.
-			at: [5, 6, 3, 4],
-			place: "start",
-			card: { t: "status", errors: 0, warnings: 1, entry: WARNING },
-			what: "Above the action row, beside the side strip.",
 		},
 		{
 			name: "Action row",
@@ -1240,8 +1246,8 @@ export const EDITOR_LAYOUT_PHONE: LayoutSpec = {
 					name: "The open graph",
 					what: "Its tab. The others are in a list beside it.",
 				},
+				analysisCluster("Its glyph and count; tap it for the card.", false),
 				{
-					apart: true,
 					items: [{ t: "icon", icon: "build", primary: true }],
 					name: "Compile script",
 					what: "As its icon.",
@@ -1252,14 +1258,6 @@ export const EDITOR_LAYOUT_PHONE: LayoutSpec = {
 					what: "The rest of a computer's row, with Add node and Preview.",
 				},
 			],
-		},
-		{
-			name: "Script analysis",
-			kind: "panel",
-			at: [4, 5, 2, 3],
-			place: "start",
-			card: { t: "status", errors: 0, warnings: 1, entry: WARNING },
-			what: "Above the bar.",
 		},
 		{
 			name: "Bottom bar",

@@ -186,6 +186,12 @@ export type ToolbarItem = Documented &
 				/** A phone draws the open tab without its close button. */
 				closable?: boolean;
 		  }
+		/**
+		 * Script analysis' button, as `AnalysisPill` draws it: the state's glyph,
+		 * "Analysis" unless it is a phone's, and the count. Its cluster's `wrap`
+		 * carries the state too, `analysis-group warning`, for the colour.
+		 */
+		| { t: "analysis"; kind: "clean" | "warning" | "error"; count: number; label?: boolean }
 		/** A word in a badge: Node Design's Pure, Impure or Cannot run. */
 		| { t: "badge"; text: string; warn?: boolean }
 		/** A slider, shown at its middle: the side strip's zoom. */
@@ -835,6 +841,22 @@ function itemHtml(item: ToolbarItem, art: ToolbarArt): string {
 				tabIcon(item.kind ?? "nodescript", art) +
 				`<span class="name">${escapeXml(item.text)}</span>${item.dirty ? `<span class="tab-dirty" aria-hidden="true"></span>` : ""}${item.closable === false ? "" : `<span class="close">×</span>`}</span>`
 			);
+		case "analysis":
+			return (
+				`<button type="button" tabindex="-1"${tie} class="tb with-icon analysis-pill tb-collapsible">` +
+				iconSvg(
+					item.kind === "error"
+						? "errorCircle"
+						: item.kind === "warning"
+							? "warning"
+							: "checkCircle",
+					15,
+					art,
+					"analysis-glyph",
+				) +
+				`${item.label === false ? "" : `<span class="tb-label">Analysis</span>`}` +
+				`<span class="analysis-badge ${item.kind}" aria-hidden="true">${item.count === 0 ? "✓" : item.count}</span></button>`
+			);
 		case "badge":
 			return `<span class="badge${item.warn ? " warn" : ""}"${tie}>${escapeXml(item.text)}</span>`;
 		case "slider":
@@ -1308,7 +1330,11 @@ export function toolbarHtml(spec: ToolbarSpec, art: ToolbarArt): string {
 				// does not reach a picture of it, and without it a long row
 				// squeezed every cluster into two lines of half its buttons.
 				const extra = group.wrap ? ` ${escapeXml(group.wrap)}` : "";
-				return `${gap}<div class="tool-group${extra}" style="flex:none;flex-wrap:nowrap">${items}</div>`;
+				// The tabs give way where the row is short, as the real row's do.
+				const flex = group.wrap?.split(" ").includes("graph-tabs")
+					? "flex:0 1 auto;min-width:0"
+					: "flex:none";
+				return `${gap}<div class="tool-group${extra}" style="${flex};flex-wrap:nowrap">${items}</div>`;
 			}
 			// A panel's groups are sections down a column rather than clusters
 			// along a row, so there is no flexible gap to push them apart with.
@@ -1429,6 +1455,21 @@ export const EDITOR_BAR: ToolbarSpec = {
 		}),
 		{
 			apart: true,
+			wrap: "analysis-group warning",
+			items: [
+				{
+					t: "analysis",
+					kind: "warning",
+					count: 1,
+					name: "Analysis",
+					where: "before compiling",
+					what:
+						"The open graph's worst problem: amber with a warning, red with an error, and how " +
+						"many there are. Click it to show or hide the Script analysis card.",
+				},
+			],
+		},
+		{
 			items: [
 				{
 					t: "popout",
@@ -1934,6 +1975,10 @@ export const EDITOR_BAR_BROWSER: ToolbarSpec = {
 		...openGraph(as(EDITOR_BAR, "The open graph")),
 		{
 			apart: true,
+			wrap: "analysis-group warning",
+			items: [{ t: "analysis", kind: "warning", count: 1, ...as(EDITOR_BAR, "Analysis") }],
+		},
+		{
 			items: [
 				{
 					t: "popout",
@@ -2331,6 +2376,21 @@ export const EDITOR_BAR_TABLET: ToolbarSpec = {
 		...openGraph(as(EDITOR_BAR_BROWSER, "The open graph")),
 		{
 			apart: true,
+			wrap: "analysis-group warning",
+			items: [
+				{
+					t: "analysis",
+					kind: "warning",
+					count: 1,
+					name: "Analysis",
+					where: "before compiling",
+					what:
+						"The open graph's worst problem in its colour, and how many there are. " +
+						"On a touch screen the card is not on the graph: tap the button and it opens under it. Tap anywhere else, or pick a problem, to put it away.",
+				},
+			],
+		},
+		{
 			items: [
 				{
 					t: "icon",
@@ -2370,7 +2430,7 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 	device: "phone",
 	title: "The editor's top row, on a phone",
 	summary:
-		"The mark, the open graph's tab, Compile script and More. The Project and Inspector " +
+		"The mark, the open graph's tab, Analysis, Compile script and More. The Project and Inspector " +
 		"buttons are on the bar along the bottom.",
 	chrome: "float",
 	groups: [
@@ -2405,6 +2465,18 @@ export const EDITOR_BAR_PHONE: ToolbarSpec = {
 		},
 		{
 			apart: true,
+			wrap: "analysis-group warning",
+			items: [
+				{
+					t: "analysis",
+					kind: "warning",
+					count: 1,
+					label: false,
+					...as(EDITOR_BAR_TABLET, "Analysis", "On a phone it is its glyph and count."),
+				},
+			],
+		},
+		{
 			items: [
 				{
 					t: "icon",

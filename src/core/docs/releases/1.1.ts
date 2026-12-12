@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.344",
+		date: "2026-12-12",
+		headline:
+			"Script analysis has an Analysis button in the top row; on touch screens its card opens from it.",
+		added: [
+			"An Analysis button before the compile buttons shows the open graph's or map's problems: amber with a warning, red with an error, with a count. On a phone it shows the icon and the count only.",
+		],
+		changed: [
+			"On a phone or a tablet, Script analysis is no longer on the graph. Tap Analysis to open it under the button; tap anywhere else, pan, or pick a problem to close it.",
+			"On a computer, the Analysis button shows or hides the Script analysis card wherever it is docked.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.343",
 		date: "2026-12-11",
 		headline: "Dragging a node redraws only that node; a finger panning redraws no nodes.",

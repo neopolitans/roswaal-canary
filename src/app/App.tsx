@@ -136,6 +136,7 @@ import {
 	undoRemoval,
 } from "./PlaceBrowser.jsx";
 import { PlaceEditorOff } from "./PlaceEditorOff.jsx";
+import { usePhone } from "./Popout.jsx";
 import { ProjectPicker } from "./ProjectPicker.jsx";
 import { ProjectTree } from "./ProjectTree.jsx";
 import { setEditorOpener, setPageReady, switchMode, useOnShown, useShowing } from "./pageHost.jsx";
@@ -166,6 +167,7 @@ import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
+import { SelectionBar } from "./SelectionBar.jsx";
 import { previewSelection } from "./SelectionPreview.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
 import { type MapProblem, StatusPanel, type StatusPanelProps } from "./StatusPanel.jsx";
@@ -324,6 +326,7 @@ export function App() {
 	const [statusOpen, setStatusOpen] = useState(true);
 	// A touch screen: Script analysis opens from the top row rather than sitting on the graph.
 	const compact = useCompact();
+	const phone = usePhone();
 	const {
 		prefs,
 		updatePrefs,
@@ -361,6 +364,12 @@ export function App() {
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
 	const layout = prefs.layout;
+	/**
+	 * The 1.2.0 layout's one bar for the graph: its tools in the strip, a bar
+	 * over the selection, and no bar along a tablet's foot. Not on a phone,
+	 * which keeps its own bottom bar and More menu.
+	 */
+	const railLayout = prefs.nextLayout && !phone;
 
 	/**
 	 * The Refactor panel, there once the toolbar's Refactor button opens it.
@@ -2821,6 +2830,15 @@ export function App() {
 		Boolean(project.place),
 	);
 	// Add node, from the graph's tools: the palette, at the middle of the view.
+	/** A point on screen, in the graph's own coordinates: where the canvas shows it. */
+	const worldAt = (screen: { x: number; y: number }) => {
+		const view = store.getView();
+		const box = document.querySelector(".centre-body .canvas")?.getBoundingClientRect();
+		const x = screen.x - (box?.left ?? 0);
+		const y = screen.y - (box?.top ?? 0);
+		return { x: (x - view.x) / view.zoom, y: (y - view.y) / view.zoom };
+	};
+
 	const addNodeAtCentre = () => {
 		const view = store.getView();
 		setMenu({
@@ -3082,7 +3100,7 @@ export function App() {
 									mapEd ? (
 										<MapTools ed={mapEd} />
 									) : null
-								) : graphOpen ? (
+								) : graphOpen && !railLayout ? (
 									<DocumentBar
 										kind="graph"
 										locked={locked}
@@ -3186,14 +3204,45 @@ export function App() {
 					) : mapEd && mapEd.layout === "graph" ? (
 						<MapStrip ed={mapEd} />
 					) : graphOpen && editor.script ? (
-						<CanvasStrip
-							script={editor.script}
-							graph={editor.graph}
-							registry={registry}
-							wide={prefs.wideNodes}
-						/>
+						<>
+							<CanvasStrip
+								script={editor.script}
+								graph={editor.graph}
+								registry={registry}
+								wide={prefs.wideNodes}
+								tools={
+									railLayout ? (
+										<DocumentBar
+											kind="graph"
+											bare
+											locked={locked}
+											selected={editor.selection.size}
+											inFunction={editor.graph !== null}
+											onAddNode={addNodeAtCentre}
+											onRealign={realign}
+											onRefactor={toggleRefactor}
+											refactorOpen={refactorShown && layout.panels.refactor.open}
+											onPreview={() => setPreviewOpen(true)}
+										/>
+									) : undefined
+								}
+								adding={railLayout && compact}
+							/>
+							{railLayout && (
+								<SelectionBar
+									count={liveSelection(editor.script, editor.selection)}
+									locked={locked}
+									onConvert={() => void convertBlocks([...editor.selection])}
+									onMore={(screen) => {
+										const [first] = editor.selection;
+										if (first) setNodeMenu({ screen, world: worldAt(screen), nodeId: first });
+									}}
+								/>
+							)}
+						</>
 					) : undefined
 				}
+				noTabletBar={railLayout}
 				drawerKey={`${editor.path}|${editor.graph}|${source?.path}|${mapDoc?.path}|${aliasDoc ? "alias" : ""}`}
 				showDrawer={showDrawer}
 				touchBar={

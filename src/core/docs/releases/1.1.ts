@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.348",
+		date: "2026-12-12",
+		headline: "The 1.2.0 layout puts the graph's tools in one bar, and the selection gets a bar of its own.",
+		added: [
+			"With Settings › Workspace › 1.2.0 layout on (canary builds), Add node, Refactor and Preview move from the top row into the bar with zoom, Fit, Undo and Redo: down the left edge on a touch screen, along the foot on a computer.",
+			"A bar over the selection: Copy, Cut, Duplicate, Delete, Align for two or more, Convert to Code Block, and More for the node menu. Keys and the right-click menu still work.",
+			"On a tablet, Add to selection is in the left bar, and the bar along the bottom is gone. The Panels menu's Left and Right column open the drawers. A phone is unchanged.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.347",
 		date: "2026-12-12",
 		headline: "Canary builds try 1.2.0's Build button and tab dots.",

@@ -11,7 +11,7 @@
  * so there is one place that decides what an undo means while a drag is held.
  */
 
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import type { GraphId } from "../core/functionGraph.js";
 import { viewOf } from "../core/functionGraph.js";
 import { nodeBounds } from "../core/nodeBox.js";
@@ -23,6 +23,7 @@ import { fitFree, fitView, graphExtent, type Rect, startView } from "./geometry.
 import { Icon } from "./icons.jsx";
 import { NODE, ZOOM } from "./layers.js";
 import { readPreferences } from "./preferences.js";
+import { selectAdding, useSelectAdding } from "./selectAdding.js";
 import { store, useView } from "./store.js";
 import { showToast } from "./Toast.jsx";
 
@@ -194,12 +195,22 @@ export function CanvasStrip({
 	graph,
 	registry,
 	wide,
+	tools,
+	adding,
 }: {
 	script: NodeScript;
 	graph: GraphId;
 	registry: Registry;
 	/** Nodes drawn at the wide width, a preference: the bounds follow it. */
 	wide: boolean;
+	/**
+	 * The 1.2.0 layout: the graph's own tools (Add node, Refactor, Preview)
+	 * at the head of the strip, so one bar is the graph's on every device.
+	 * Absent leaves them in the top row.
+	 */
+	tools?: ReactNode;
+	/** The 1.2.0 layout on a touch screen: Add to selection, beside undo. */
+	adding?: boolean;
 }) {
 	// The view is read by the slider and the percentage alone, so a pan or a
 	// zoom re-renders those two and not the strip's buttons and icons.
@@ -215,8 +226,8 @@ export function CanvasStrip({
 		store.setView(fitView(freeBox(box, extent), extent, ZOOM));
 	};
 
-	return (
-		<div className="side-strip tool-group" role="toolbar" aria-label="View">
+	const zoom = (
+		<>
 			<button
 				className="tb icon-only"
 				title="Zoom in"
@@ -235,7 +246,10 @@ export function CanvasStrip({
 				<Icon name="minus" size={16} />
 			</button>
 			<ZoomPercent />
-			<span className="strip-rule" />
+		</>
+	);
+	const history = (
+		<>
 			<button
 				className="tb icon-only"
 				title="Undo (Ctrl+Z). On a touch screen, tap with two fingers."
@@ -254,16 +268,64 @@ export function CanvasStrip({
 			>
 				<Icon name="redo" size={16} />
 			</button>
+		</>
+	);
+	const fitButton = (
+		<button
+			className="tb icon-only"
+			title="Fit the graph to the window"
+			aria-label="Fit"
+			onClick={fit}
+		>
+			<Icon name="fit" size={16} />
+		</button>
+	);
+
+	// 1.2.0: what acts on the graph, in one bar. Its tools, the view, then
+	// what a hand reaches for last: Add to selection and the history.
+	if (tools) {
+		return (
+			<div className="side-strip tool-group rail" role="toolbar" aria-label="Graph">
+				{tools}
+				<span className="strip-rule" />
+				{zoom}
+				{fitButton}
+				<span className="strip-rule" />
+				{adding && (
+					<>
+						<AddToSelection />
+						<span className="strip-rule" />
+					</>
+				)}
+				{history}
+			</div>
+		);
+	}
+
+	return (
+		<div className="side-strip tool-group" role="toolbar" aria-label="View">
+			{zoom}
 			<span className="strip-rule" />
-			<button
-				className="tb icon-only"
-				title="Fit the graph to the window"
-				aria-label="Fit"
-				onClick={fit}
-			>
-				<Icon name="fit" size={16} />
-			</button>
+			{history}
+			<span className="strip-rule" />
+			{fitButton}
 		</div>
+	);
+}
+
+/** Shift for a finger: taps and the held finger's marquee add to the selection. */
+function AddToSelection() {
+	const on = useSelectAdding();
+	return (
+		<button
+			className={on ? "tb icon-only on" : "tb icon-only"}
+			title="Add to selection: taps and a marquee add to what is picked, as Shift does"
+			aria-label="Add to selection"
+			aria-pressed={on}
+			onClick={() => selectAdding.set(!on)}
+		>
+			<Icon name="selectAdd" size={16} />
+		</button>
 	);
 }
 

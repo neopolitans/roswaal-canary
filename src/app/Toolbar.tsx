@@ -576,6 +576,11 @@ export type DocumentBarProps = {
 	/** The Refactor panel is showing. */
 	refactorOpen: boolean;
 	onPreview: () => void;
+	/**
+	 * The buttons alone, for the 1.2.0 layout's one bar for the graph
+	 * (`CanvasStrip`'s `tools`), rather than a group of their own in the row.
+	 */
+	bare?: boolean;
 };
 
 /**
@@ -607,8 +612,8 @@ export function DocumentBar(props: DocumentBarProps) {
 
 	if (phone) return null;
 
-	return (
-		<ToolGroup>
+	const buttons = (
+		<>
 			<button
 				className="tb icon-only"
 				disabled={props.locked}
@@ -639,8 +644,9 @@ export function DocumentBar(props: DocumentBarProps) {
 			>
 				<Icon name="terminal" size={16} />
 			</button>
-		</ToolGroup>
+		</>
 	);
+	return props.bare ? buttons : <ToolGroup>{buttons}</ToolGroup>;
 }
 
 /**

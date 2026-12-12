@@ -51,6 +51,7 @@ import { cx } from "./cx.js";
 import { Icon } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
 import type { MenuEntry } from "./menuModel.js";
+import { usePhone } from "./Popout.jsx";
 import {
 	type Card,
 	type CardDrop,
@@ -144,6 +145,13 @@ export interface WorkspaceProps {
 	 */
 	touchBar?: ReactNode;
 	/**
+	 * The 1.2.0 layout on a tablet: no bar along the bottom. The graph's
+	 * strip has Add to selection and the history, the selection has its own
+	 * bar, and the Panels menu's Left and Right column open the drawers. A
+	 * phone keeps its bar.
+	 */
+	noTabletBar?: boolean;
+	/**
 	 * The floating clusters along the top: drawn over the centre and the docks,
 	 * taking clicks only on the clusters themselves.
 	 */
@@ -218,6 +226,7 @@ export function Workspace({
 	onFramePanelEnd,
 	drawerKey,
 	touchBar,
+	noTabletBar,
 	showDrawer,
 	chrome,
 	strip,
@@ -265,6 +274,7 @@ export function Workspace({
 	};
 
 	const compact = useCompact();
+	const phone = usePhone();
 	// How far a sheet in the centre -- a node map -- stops above the strip
 	// along the foot, where one is drawn: its height, or a header's while every
 	// card in it is folded, and the gap and bottom bar under it.
@@ -467,34 +477,36 @@ export function Workspace({
 					{centre}
 					{strip}
 					{floating}
-					{compact && (touchBar || drawers.left.length + drawers.right.length > 0) && (
-						// A phone's bar along the bottom: the two sides' cards at its ends
-						// and what can be done to the selection between them. On a tablet
-						// the side buttons are on the top clusters instead.
-						<div className="drawer-toggles">
-							{drawers.left.length > 0 && (
-								<button
-									className={cx("tb icon-only drawer-toggle", controls.isOpen("left") && "on")}
-									aria-expanded={controls.isOpen("left")}
-									title={drawers.left.map((id) => PANEL_TITLES[id]).join(" and ")}
-									onClick={() => toggleDrawer("left")}
-								>
-									<Icon name="panelLeft" size={18} />
-								</button>
-							)}
-							{touchBar && <div className="touch-bar">{touchBar}</div>}
-							{drawers.right.length > 0 && (
-								<button
-									className={cx("tb icon-only drawer-toggle", controls.isOpen("right") && "on")}
-									aria-expanded={controls.isOpen("right")}
-									title={drawers.right.map((id) => PANEL_TITLES[id]).join(" and ")}
-									onClick={() => toggleDrawer("right")}
-								>
-									<Icon name="panelRight" size={18} />
-								</button>
-							)}
-						</div>
-					)}
+					{compact &&
+						!(noTabletBar && !phone) &&
+						(touchBar || drawers.left.length + drawers.right.length > 0) && (
+							// A phone's bar along the bottom: the two sides' cards at its ends
+							// and what can be done to the selection between them. On a tablet
+							// the side buttons are on the top clusters instead.
+							<div className="drawer-toggles">
+								{drawers.left.length > 0 && (
+									<button
+										className={cx("tb icon-only drawer-toggle", controls.isOpen("left") && "on")}
+										aria-expanded={controls.isOpen("left")}
+										title={drawers.left.map((id) => PANEL_TITLES[id]).join(" and ")}
+										onClick={() => toggleDrawer("left")}
+									>
+										<Icon name="panelLeft" size={18} />
+									</button>
+								)}
+								{touchBar && <div className="touch-bar">{touchBar}</div>}
+								{drawers.right.length > 0 && (
+									<button
+										className={cx("tb icon-only drawer-toggle", controls.isOpen("right") && "on")}
+										aria-expanded={controls.isOpen("right")}
+										title={drawers.right.map((id) => PANEL_TITLES[id]).join(" and ")}
+										onClick={() => toggleDrawer("right")}
+									>
+										<Icon name="panelRight" size={18} />
+									</button>
+								)}
+							</div>
+						)}
 				</div>
 
 				{compact &&

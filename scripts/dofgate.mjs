@@ -220,10 +220,14 @@ async function browser(edge, profile) {
 	const heard = [];
 	ws.onmessage = (m) => {
 		const msg = JSON.parse(m.data);
-		if (msg.id) {
-			waiting.get(msg.id)?.(msg);
+		// An answer is only taken for an id this script sent: a whole number it
+		// put in `waiting`, whose entry is a function it made. Anything else the
+		// socket says is an event, kept to read, never called.
+		if (Number.isInteger(msg.id) && waiting.has(msg.id)) {
+			const answer = waiting.get(msg.id);
 			waiting.delete(msg.id);
-		} else heard.push(msg);
+			if (typeof answer === "function") answer(msg);
+		} else if (msg.id === undefined) heard.push(msg);
 	};
 	const send = (method, params = {}) =>
 		new Promise((done, failed) => {

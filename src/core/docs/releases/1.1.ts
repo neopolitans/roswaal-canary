@@ -9,6 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.354",
+		date: "2026-12-13",
+		headline:
+			"Trackpads move the 3D view's camera, and Chromebooks start at a render scale they can keep up with.",
+		added: [
+			"In the 3D view, where Scrolling the graph pans (Automatic on a Mac, an iPad or a Chromebook), two-finger scrolling orbits, Shift + scroll pans, Alt + scroll sets the flying speed, and a pinch zooms. A mouse wheel still zooms.",
+		],
+		changed: [
+			"Render scale starts at Dynamic on a computer with 4 GB of memory or less, such as a Chromebook. Native stays the default elsewhere.",
+		],
+		fixed: [
+			"Automatic quality never stepped down where every frame took over 100 ms, as on a Chromebook while orbiting.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.353",
 		date: "2026-12-13",
 		headline: "Chromebooks on Chrome 103 draw the editor and the docs as newer browsers do.",
@@ -45,7 +61,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.350",
 		date: "2026-12-12",
-		headline: "The 1.2.0 layout's Properties: one line of heading, and Read-only opens the setting.",
+		headline:
+			"The 1.2.0 layout's Properties: one line of heading, and Read-only opens the setting.",
 		added: [
 			"With the 1.2.0 layout on, Properties' heading is the instance: its class icon, its name, a lock when the place is read-only, and its class. Drag it onto a graph for an Instance node, as the name card did.",
 			"The class icon opens About: the class's description, its path, and a link to its page in Roblox's reference.",
@@ -59,7 +76,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.349",
 		date: "2026-12-12",
-		headline: "The 1.2.0 layout's Inspector: the node is the heading, and what is rarely changed folds away.",
+		headline:
+			"The 1.2.0 layout's Inspector: the node is the heading, and what is rarely changed folds away.",
 		added: [
 			"With the 1.2.0 layout on, the Inspector's heading is the node: its colour tile, its name with a pencil to rename it, and its kind. The name is the label, so the Label field and the name card go.",
 			"(?) at the right of the heading folds open the node's description and a link to its docs page.",
@@ -72,7 +90,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-canary.348",
 		date: "2026-12-12",
-		headline: "The 1.2.0 layout puts the graph's tools in one bar, and the selection gets a bar of its own.",
+		headline:
+			"The 1.2.0 layout puts the graph's tools in one bar, and the selection gets a bar of its own.",
 		added: [
 			"With Settings › Workspace › 1.2.0 layout on (canary builds), Add node, Refactor and Preview move from the top row into the bar with zoom, Fit, Undo and Redo: down the left edge on a touch screen, along the foot on a computer.",
 			"A bar over the selection: Copy, Cut, Duplicate, Delete, Align for two or more, Convert to Code Block, and More for the node menu. Keys and the right-click menu still work.",

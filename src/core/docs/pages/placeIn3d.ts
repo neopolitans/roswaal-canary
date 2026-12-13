@@ -135,6 +135,24 @@ export function placeEditorMovingPage(): DocPage {
 					["Look along an axis", "Click its end on the axes, bottom right"],
 				],
 			},
+			{ t: "h", level: 3, text: "On a trackpad" },
+			{
+				t: "p",
+				text:
+					"Where scrolling pans the graph, as **Settings › Canvas › Scrolling the graph** sets it " +
+					"and as Automatic does on a Mac, an iPad or a Chromebook, two fingers move the camera " +
+					"too. A mouse wheel's notch still zooms.",
+			},
+			{
+				t: "table",
+				head: ["To", "Do"],
+				rows: [
+					["Orbit", "Scroll with two fingers"],
+					["Pan", "`Shift` + scroll"],
+					["Zoom", "Pinch, or `Ctrl` + scroll"],
+					["Set the flying speed", "`Alt` + scroll"],
+				],
+			},
 		],
 	};
 }

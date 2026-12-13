@@ -9,6 +9,7 @@
 import type { SettingGroup } from "../manifest.js";
 import type { AntialiasMode } from "./app/viewport/antialias.js";
 import { levelLabel, ROSWAAL_TOP } from "./app/viewport/levels.js";
+import { lowMemory } from "./touch.js";
 
 /** The place's selection outline, by name, in CSS pixels. */
 export const OUTLINE_WIDTHS = { thin: 2, medium: 3.5, thick: 5 } as const;
@@ -358,9 +359,11 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				title: "Render scale",
 				help: "Pixels drawn, as a share of the screen's.",
 				detail:
-					"Native, the default, is every pixel your screen has: the number beside it is what that comes to here, 200% on a Retina screen and 100% on an ordinary one; browser zoom counts too. The quality level leaves it as set. Dynamic draws fewer while frames do not fit and more once they do, from Native down to half of it. Fewer is faster where filling pixels is the cost, as on a tablet.",
+					"Native, the default, is every pixel your screen has: the number beside it is what that comes to here, 200% on a Retina screen and 100% on an ordinary one; display scaling and browser zoom count too. The quality level leaves it as set. Dynamic draws fewer while frames do not fit and more once they do, from Native down to half of it, and is the default on a computer with 4 GB of memory or less. Fewer is faster where filling pixels is the cost, as on a tablet or a Chromebook.",
 				type: "choice",
-				default: "native",
+				// Dynamic where the GPU shares 4 GB or less: a Chromebook's HD 400
+				// took 28 ms on an empty place at 100%, and Native there is 125%.
+				default: lowMemory() ? "dynamic" : "native",
 				choices: VIEWPORT_RENDER_SCALES,
 				labels: () =>
 					renderScaleLabels(

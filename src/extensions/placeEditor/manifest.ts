@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.144.2",
+	version: "0.145.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.145.0",
+			roswaal: "1.1.0-canary.354",
+			date: "2026-12-13",
+			text: "Trackpads move the camera: where Scrolling the graph pans (Automatic on a Mac, an iPad or a Chromebook), two-finger scrolling orbits, Shift pans, Alt sets the speed, and a pinch (Ctrl with the scroll) zooms; a mouse wheel's notch (whole lines, or 100 or 120 pixels straight down) still zooms. tools.ts wheelScroll. Render scale defaults to Dynamic where navigator.deviceMemory is 4 or less (lowMemory), as a Chromebook's HD 400 took 28 ms on an empty place at 100% and Native there is 125%. AutoQuality no longer reads a frame over 100 ms as a pause: the controller passes 0 for a frame that does not run on (FRAME_RUN), so 150-240 ms orbit frames now take Automatic down.",
+		},
 		{
 			version: "0.144.2",
 			roswaal: "1.1.0-canary.352",

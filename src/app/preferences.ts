@@ -410,7 +410,7 @@ export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[
 	{
 		value: "pan",
 		label: "Pan",
-		what: "Scrolling pans. Pinch, or hold Ctrl or ⌘, to zoom.",
+		what: "Scrolling pans, and orbits the 3D view. Pinch, or hold Ctrl or ⌘, to zoom.",
 	},
 	{ value: "zoom", label: "Zoom", what: "Scrolling zooms. Scroll sideways to pan." },
 ];

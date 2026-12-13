@@ -294,11 +294,14 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
+import { readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
+
+import { wheelScroll } from "./tools.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -6008,17 +6011,25 @@ export class ViewportController {
 			pointers.delete(e.pointerId);
 			if (holding.delete(e.pointerId)) this.hold(false);
 		});
+		// What scrolling does: Settings' "Scrolling the graph", read again after a pause.
+		let scrollAt = Number.NEGATIVE_INFINITY;
+		let scrollPans = false;
 		el.addEventListener(
 			"wheel",
 			(e) => {
 				e.preventDefault();
-				// Shift turns a wheel's turn sideways in most browsers: either way, a notch.
-				if (e.shiftKey) {
-					const d = e.deltaY || e.deltaX;
-					if (d !== 0) this.setSpeed(this.state.speed * (d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));
+				if (e.timeStamp - scrollAt > 500)
+					scrollPans = wheelAction(readPreferences().wheel) === "pan";
+				scrollAt = e.timeStamp;
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans);
+				if (scroll.kind === "speed") {
+					if (scroll.d !== 0)
+						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));
 					return;
 				}
-				this.cam.dist = Math.max(2, this.cam.dist * Math.exp(e.deltaY * 0.0012));
+				if (scroll.kind === "zoom") this.cam.dist = Math.max(2, this.cam.dist * scroll.factor);
+				else if (scroll.kind === "pan") this.pan(scroll.dx, scroll.dy);
+				else this.orbit(scroll.dx, scroll.dy);
 				this.redraw();
 			},
 			{ passive: false },

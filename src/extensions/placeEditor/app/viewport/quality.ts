@@ -219,11 +219,15 @@ export class AutoQuality {
 	}
 
 	/**
-	 * One frame, `ms` after the last one ended; a gap past 100 ms is a pause.
+	 * One frame, `ms` after the last one ended; 0 is a pause. The controller
+	 * says which frames run on from the one before (FRAME_RUN), so a long
+	 * frame in a run counts in full: on a Chromebook's HD 400 every orbit
+	 * frame took 150-240 ms, and a cut-off at 100 ms read each as a pause, so
+	 * Automatic never came down (Dec 2026).
 	 * Returns the new level when it changes, otherwise null.
 	 */
 	frame(ms: number): number | null {
-		if (!(ms > 0) || ms > 100) {
+		if (!(ms > 0)) {
 			this.slowFor = 0;
 			this.fastFor = 0;
 			return null;

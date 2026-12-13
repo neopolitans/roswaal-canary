@@ -211,10 +211,17 @@ describe("Automatic", () => {
 	it("starts again after a pause, and holds between the bounds", () => {
 		const auto = new AutoQuality(20);
 		run(auto, 25, DOWN_AFTER - 100);
-		auto.frame(500);
+		// The controller passes 0 for a frame that does not run on from the last.
+		auto.frame(0);
 		expect(run(auto, 25, DOWN_AFTER - 100)).toBeNull();
 		expect(run(auto, 15, 20000)).toBeNull();
 		expect(auto.level).toBe(20);
+	});
+
+	it("counts a long frame in a run in full", () => {
+		// A Chromebook's HD 400 orbiting: 150-240 ms a frame, which once read as pauses.
+		const auto = new AutoQuality(15);
+		expect(run(auto, 200, DOWN_AFTER + 200)).toBe(14);
 	});
 });
 

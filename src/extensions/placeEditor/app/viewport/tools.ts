@@ -53,3 +53,48 @@ export function dragMode(
 	if (press.altKey) return "orbit";
 	return picks(tool) ? "box" : "none";
 }
+
+/** What one wheel event does to the camera: see `wheelScroll`. */
+export type WheelScroll =
+	| { kind: "zoom"; factor: number }
+	| { kind: "orbit" | "pan"; dx: number; dy: number }
+	| { kind: "speed"; d: number };
+
+/**
+ * What a wheel event does in the 3D view.
+ *
+ * A mouse wheel zooms, and Shift with it changes the flying speed, as before.
+ * Where scrolling pans the graph (`pans`: Automatic on a Mac, an iPad or a
+ * Chromebook, or Pan chosen), a trackpad's two fingers are how the camera
+ * moves at all, as a trackpad has no middle button and a right-drag is a
+ * two-finger click held: so scrolling orbits, Shift with it pans and Alt
+ * with it changes the speed. A pinch, which browsers send as a scroll with
+ * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
+ */
+export function wheelScroll(
+	e: Pick<
+		WheelEvent,
+		"deltaX" | "deltaY" | "deltaMode" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"
+	>,
+	pageHeight: number,
+	pans: boolean,
+): WheelScroll {
+	const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
+	const dx = e.deltaX * unit;
+	const dy = e.deltaY * unit;
+	// A notch: whole lines, or a whole 100 or 120 pixels straight down.
+	const notch = e.deltaMode !== 0 || (dx === 0 && dy !== 0 && (dy % 100 === 0 || dy % 120 === 0));
+	if (e.ctrlKey || e.metaKey) {
+		// A pinch arrives as small steps and follows the fingers; a notch is one step.
+		return { kind: "zoom", factor: notch ? Math.exp(Math.sign(dy) * 0.12) : Math.exp(dy * 0.01) };
+	}
+	if (!pans || notch) {
+		// Shift turns a wheel's turn sideways in most browsers: either way, a notch.
+		if (e.shiftKey) return { kind: "speed", d: dy || dx };
+		return { kind: "zoom", factor: Math.exp(dy * 0.0012) };
+	}
+	if (e.altKey) return { kind: "speed", d: dy || dx };
+	// The fingers' way, as a drag: content follows them.
+	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
+	return { kind: "orbit", dx: -dx * 0.6, dy: -dy * 0.6 };
+}

@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { COMPACT_QUERY } from "../src/app/panels.js";
 import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
+import { wheelScroll } from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 describe("scrolling the graph", () => {
 	it("pans on Apple's platforms and zooms elsewhere, when left automatic", () => {
@@ -78,5 +79,43 @@ describe("a touch screen of any size", () => {
 		expect(COMPACT_QUERY).toContain(TOUCH);
 		const css = readFileSync(new URL("../src/app/theme.css", import.meta.url), "utf8");
 		expect(css).toContain(`@media (max-width: 760px), ${TOUCH} {`);
+	});
+});
+
+describe("scrolling the 3D view", () => {
+	const ev = (over: Partial<Parameters<typeof wheelScroll>[0]>) => ({
+		deltaX: 0,
+		deltaY: 0,
+		deltaMode: 0,
+		ctrlKey: false,
+		metaKey: false,
+		shiftKey: false,
+		altKey: false,
+		...over,
+	});
+
+	it("zooms with a wheel, and Shift sets the speed, where scrolling zooms", () => {
+		expect(wheelScroll(ev({ deltaY: 8 }), 600, false).kind).toBe("zoom");
+		expect(wheelScroll(ev({ deltaY: 100, shiftKey: true }), 600, false)).toEqual({
+			kind: "speed",
+			d: 100,
+		});
+	});
+
+	it("orbits with two fingers, pans with Shift, where scrolling pans", () => {
+		expect(wheelScroll(ev({ deltaX: 4, deltaY: 6 }), 600, true).kind).toBe("orbit");
+		expect(wheelScroll(ev({ deltaX: 4, deltaY: 6, shiftKey: true }), 600, true)).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(wheelScroll(ev({ deltaY: 6, altKey: true }), 600, true).kind).toBe("speed");
+	});
+
+	it("zooms with a pinch or a mouse wheel's notch on any machine", () => {
+		expect(wheelScroll(ev({ deltaY: 3, ctrlKey: true }), 600, true).kind).toBe("zoom");
+		expect(wheelScroll(ev({ deltaY: 100 }), 600, true).kind).toBe("zoom");
+		expect(wheelScroll(ev({ deltaY: -120 }), 600, true).kind).toBe("zoom");
+		expect(wheelScroll(ev({ deltaY: 3, deltaMode: 1 }), 600, true).kind).toBe("zoom");
 	});
 });

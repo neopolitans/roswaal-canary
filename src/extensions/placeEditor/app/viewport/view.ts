@@ -4165,6 +4165,13 @@ export function cascadeCovers(drawn: CascadeFit, fresh: CascadeFit): boolean {
  * and kept it hot. The place, the sun, or the cascades' reach or map size
  * changing draws them all.
  */
+/**
+ * How far textures are filtered at a slant: 4 samples, or 1 (none past the
+ * mip's own) where the controller takes lighterDefaults. Read as a renderer
+ * makes its samplers and texture arrays, so it is set before one starts.
+ */
+export const TEXTURE_FILTER = { anisotropy: 4 };
+
 export class CascadeCadence {
 	/**
 	 * The most maps drawn in one frame while only the camera moves; the rest

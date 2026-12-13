@@ -189,6 +189,7 @@ import {
 	skyLightReach,
 	splitByMesh,
 	stillSkip,
+	TEXTURE_FILTER,
 	TEXTURE_STEPS,
 	type TimerMode,
 	tintedOutline,
@@ -291,6 +292,18 @@ export interface ViewportOptions {
 type Reach = "top" | "down" | "part";
 
 /** How far a press moves, in CSS pixels, before it is a drag rather than a click. */
+/**
+ * Whether Automatic takes the lighter choices: a computer whose GPU shares
+ * 4 GB or less (lowMemory), as a Chromebook's does. Ambient lighting and the
+ * light object grid as on a touch screen, FXAA for SMAA, textures without
+ * anisotropic filtering, 16-bit sky and sun maps on WebGL2, Dynamic's lower
+ * floor, smaller sun maps redrawn one a frame, and the near sky maps drawn
+ * once the camera rests. Each setting chosen by hand still wins.
+ */
+export function lighterDefaults(): boolean {
+	return lowMemory();
+}
+
 /** Automatic's largest sun shadow map where the GPU shares 4 GB or less: see shadowMapFor. */
 const LOW_MEMORY_SHADOW_MAP = 1024;
 const DRAG = 6;
@@ -735,6 +748,8 @@ export class ViewportController {
 		WebGl2View.holdNear = lowMemory();
 		// And Dynamic's render scale one step further down: see LOW_MEMORY_STEPS.
 		DynamicScale.steps = lowMemory() ? LOW_MEMORY_STEPS : DYNAMIC_STEPS;
+		// Textures filtered without anisotropy: a tap fewer on every part's pixel.
+		TEXTURE_FILTER.anisotropy = lighterDefaults() ? 1 : 4;
 		// Effects stop drawing while the tab is hidden: see `redraw`.
 		if (typeof document !== "undefined")
 			document.addEventListener("visibilitychange", () => {
@@ -2420,8 +2435,12 @@ export class ViewportController {
 		const samples = this.antialiasMode();
 		const map = this.shadowMapFor(this.level());
 		let view: ViewRenderer;
-		if (gl2) view = new WebGl2View(samples, map);
-		else {
+		if (gl2) {
+			const gl = new WebGl2View(samples, map);
+			// The sky's and sun's maps at 16 bits as WebGpuView's: see skyMapsHalf.
+			gl.mapsHalf = skyMapsHalf(this.options.skyMapPrecision ?? "auto", touchScreen(), lowMemory());
+			view = gl;
+		} else {
 			const gpu = new WebGpuView(samples, map);
 			gpu.half = this.options.half ?? true;
 			// The sun's maps with the sky's: the author saw no change on the A12X (10 Dec 2026).
@@ -2757,7 +2776,10 @@ export class ViewportController {
 
 	/** Antialiasing: Settings', or the quality level's. */
 	private antialiasMode(): AntialiasMode {
-		return this.options.antialias ?? this.level().antialias;
+		if (this.options.antialias !== undefined) return this.options.antialias;
+		const mode = this.level().antialias;
+		// SMAA is three passes over the frame: FXAA's one where every pixel counts.
+		return lighterDefaults() && mode === "smaa" ? "fxaa" : mode;
 	}
 
 	/**
@@ -3806,15 +3828,18 @@ export class ViewportController {
 		this.view?.setLampMode?.(this.lampModeNow());
 		this.view?.setSkyMode?.(this.skyModeNow());
 		this.view?.setSunMode?.(this.options.sunShadowResolution ?? "full");
-		const touch = touchScreen();
+		// A touch screen's Automatic, and a computer's with 4 GB or less: the
+		// grids rather than every pixel's own lookups. A Chromebook's HD 400 is
+		// bound by what each pixel costs (Dec 2026); see lighterDefaults.
+		const lean = touchScreen() || lighterDefaults();
 		// Where they are Automatic, as the quality level says past Studio's: see levels.ts.
 		const level = this.state.quality.level;
-		this.view?.setLightGrid?.(lightGridCell(this.options.lightGrid, touch, level));
-		this.view?.setAmbientGrid?.(ambientGrid(this.options.ambientLighting, touch, level));
+		this.view?.setLightGrid?.(lightGridCell(this.options.lightGrid, lean, level));
+		this.view?.setAmbientGrid?.(ambientGrid(this.options.ambientLighting, lean, level));
 		this.view?.setSkyReach?.(skyLightReach(this.options.skyReach, level));
 		this.view?.setParticleHalf?.(this.options.particleResolution === "half");
 		this.view?.setParticleAuto?.(this.options.particleResolution === "auto");
-		this.view?.setReflectionGrid?.(reflectionGrid(this.options.reflectionUpdates, touch, level));
+		this.view?.setReflectionGrid?.(reflectionGrid(this.options.reflectionUpdates, lean, level));
 	}
 
 	/** The sky's share as drawn now: Settings', or half where Dynamic optimization has taken that, never more pixels. */
@@ -4000,6 +4025,7 @@ export class ViewportController {
 				mode: this.lampModeNow(),
 			},
 			dynamic: this.dynamicState(),
+			lighter: lighterDefaults(),
 		};
 	}
 

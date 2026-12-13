@@ -28,6 +28,8 @@ export interface AutomaticChoices {
 	};
 	/** Dynamic's render scale and Dynamic optimization's savings, or null with both off. */
 	dynamic: { share: number; savings: string[] } | null;
+	/** Automatic's lighter choices are taken: 4 GB of memory or less (see lighterDefaults). */
+	lighter?: boolean;
 }
 
 /** One depth path's measure: what was chosen, and the times behind it. */
@@ -123,5 +125,12 @@ export function automaticLines(
 							: "No savings taken: frames fit.",
 				},
 	);
+	if (choices.lighter)
+		lines.push({
+			label: "This device",
+			value: "Lighter choices",
+			detail:
+				"4 GB of memory or less: where they are Automatic, Ambient lighting and Light object grid are Grid and 4 studs, surface reflections come from the grid, antialiasing is FXAA for SMAA, textures are filtered without anisotropy, sun maps are at most 1024 and drawn one a frame while moving, sky and sun maps hold 16 bits, near sky light waits for the camera to rest, and Dynamic goes to 40%. Any of them set by hand stays as set.",
+		});
 	return lines;
 }

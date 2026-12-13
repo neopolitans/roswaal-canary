@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.359",
+		date: "2026-12-13",
+		headline:
+			"Lighter Automatic choices on computers with 4 GB of memory or less, and a lighter WebGL2 frame everywhere.",
+		changed: [
+			"On a computer with 4 GB of memory or less, such as a Chromebook, Automatic takes Ambient lighting Grid, Light object grid 4 studs and surface reflections from the grid, as a touch screen does, FXAA in place of SMAA, and textures without anisotropic filtering. Rendering's Automatic section lists them. Each still follows a setting chosen by hand.",
+			"With WebGL2, Shadow map precision Half, and its Automatic on a touch screen or a computer with 4 GB or less, holds the sky's and sun's shadow maps at 16 bits, as with WebGPU.",
+			"With WebGL2, the sky is drawn only where no part covers it, the sky light near the camera is worked out only where it is read, and shaders first needed mid-frame are prepared in the background after the view starts. The picture is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.358",
 		date: "2026-12-13",
 		headline: "Dynamic render scale goes lower on computers with 4 GB of memory or less.",

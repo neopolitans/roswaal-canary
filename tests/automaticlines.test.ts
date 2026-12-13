@@ -103,3 +103,12 @@ describe("Automatic's choices", () => {
 		expect(lines({ backend: null }).Renderer.value).toBe("Not started");
 	});
 });
+
+describe("a computer with 4 GB of memory or less", () => {
+	it("is said to take Automatic's lighter choices, and only then", () => {
+		expect(lines({})["This device"]).toBeUndefined();
+		const line = lines({ lighter: true })["This device"];
+		expect(line.value).toBe("Lighter choices");
+		expect(line.detail).toContain("set by hand stays as set");
+	});
+});

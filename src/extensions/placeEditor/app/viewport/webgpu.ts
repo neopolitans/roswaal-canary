@@ -278,6 +278,7 @@ import {
 	skyReachMoved,
 	splitByMesh,
 	sunMapInfo,
+	TEXTURE_FILTER,
 	TIMER_SAMPLE,
 	type TimerMode,
 	type ViewQuality,
@@ -5828,7 +5829,7 @@ export class WebGpuView implements ViewRenderer {
 			magFilter: "linear",
 			minFilter: "linear",
 			mipmapFilter: "linear",
-			maxAnisotropy: 4,
+			maxAnisotropy: TEXTURE_FILTER.anisotropy,
 			addressModeU: "repeat",
 			addressModeV: "repeat",
 		});
@@ -6353,7 +6354,7 @@ export class WebGpuView implements ViewRenderer {
 			magFilter: "linear",
 			minFilter: "linear",
 			mipmapFilter: "linear",
-			maxAnisotropy: 4,
+			maxAnisotropy: TEXTURE_FILTER.anisotropy,
 		});
 		// Clamped, so a face's edge does not wrap round to its other side.
 		this.skySampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });

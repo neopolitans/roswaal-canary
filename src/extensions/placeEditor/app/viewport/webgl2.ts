@@ -154,6 +154,8 @@ import {
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
 	type MeshGeometry,
+	nearOpenGrow,
+	nearReadRect,
 	nearSkyCentre,
 	nearSkyInto,
 	OVERDRAW_FULL,
@@ -204,6 +206,7 @@ import {
 	sharesView,
 	skyBlock,
 	splitByMesh,
+	TEXTURE_FILTER,
 	type ViewQuality,
 	type ViewRenderer,
 } from "./view.js";
@@ -1566,12 +1569,14 @@ void main() {
 	o = vec4(display(c), t.a * vTint.a);
 	if (R.w > 2.5 && R.w < 3.5) o.rgb = sunMapTint(o.rgb, vWorld);
 }`;
+// skyZ: the far plane's depth when the sky is drawn behind the parts (drawSky's
+// \`behind\`), 1 or, where depth is reversed, 0; anything with the depth test off.
 const VS_SKY = `#version 300 es
-out vec2 ndc;
+out vec2 ndc; uniform float skyZ;
 void main() {
 	vec2 xy = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
 	ndc = xy;
-	gl_Position = vec4(xy, 0.0, 1.0);
+	gl_Position = vec4(xy, skyZ, 1.0);
 }`;
 const FS_SKY = `#version 300 es
 precision highp float;
@@ -2019,6 +2024,9 @@ export function mainSources(bits?: number): { vs: string; fs: string } {
 				: FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`),
 	};
 }
+
+/** How long after a start WebGl2View's LATER programs begin compiling, ms. */
+export const LINK_LATER_MS = 4000;
 
 /** holdNear: how long the camera stays put before the near sky maps are drawn round it again, ms. */
 export const NEAR_REST_MS = 250;
@@ -3737,6 +3745,8 @@ export class WebGl2View implements ViewRenderer {
 			this.farDepth = 0;
 		}
 		await this.linkAhead(progress);
+		// The rest a while after the first frames, in the background: see LATER.
+		setTimeout(() => this.linkLater(), LINK_LATER_MS);
 		this.generic = this.link(VS, FS);
 		this.main = this.generic;
 		// The reflection cube's faces: the same shading, without reading the cube.
@@ -4797,7 +4807,55 @@ export class WebGl2View implements ViewRenderer {
 		[VS_FULL, FS_COMPOSITE],
 		[VS_DEPTH, FS_DEPTH],
 	];
+	/**
+	 * Programs first linked in the middle of a frame (the highlight's, the
+	 * near maps' opening, the lighting cells', the light grid's, occlusion's,
+	 * the depth of field's): link reads their status at once, so the frame
+	 * that first wanted one waited for the driver. Begun LINK_LATER_MS after
+	 * the start where the browser compiles in parallel, not waited on, so the
+	 * start is no longer and the frame finds them ready (a Chromebook's
+	 * Celeron compiles slowly, Dec 2026).
+	 */
+	private static readonly LATER: readonly (readonly [string, string])[] = [
+		[VS, FS_HL_MASK],
+		[VS_FULL_CELLS, FS_HL_ROWS],
+		[VS_FULL_CELLS, FS_HL_OVER],
+		[VS_FULL, FS_OPEN_DEPTH],
+		[VS_FULL, FS_OPEN_FLOAT],
+		[VS_CELL, FS_CELL_OWN],
+		[VS_CELL, FS_CELL_AROUND],
+		[VS_CELL, FS_COARSE],
+		[VS_CELL, FS_GRID],
+		[VS, FS_DIST],
+		[VS_FULL, FS_FX_DEPTH],
+		[VS_FULL, FS_FX_UP],
+	];
 	private linked = new Map<string, { program: WebGLProgram; shaders: WebGLShader[] }>();
+
+	/** LATER's programs, compiled in the background: none where the browser cannot (no KHR_parallel_shader_compile). */
+	private linkLater(): void {
+		const gl = this.gl;
+		if (!gl || gl.isContextLost() || !gl.getExtension("KHR_parallel_shader_compile")) return;
+		for (const [vs, fs] of WebGl2View.LATER) {
+			const key = `${vs}\0${fs}`;
+			if (this.linked.has(key)) continue;
+			const program = gl.createProgram()!;
+			const shaders = (
+				[
+					[gl.VERTEX_SHADER, vs],
+					[gl.FRAGMENT_SHADER, fs],
+				] as const
+			).map(([type, src]) => {
+				const sh = gl.createShader(type)!;
+				gl.shaderSource(sh, this.source(src));
+				gl.compileShader(sh);
+				gl.attachShader(program, sh);
+				return sh;
+			});
+			gl.linkProgram(program);
+			this.linked.set(key, { program, shaders });
+		}
+	}
 
 	depthKind(): string {
 		return this.clipControl
@@ -5516,13 +5574,25 @@ export class WebGl2View implements ViewRenderer {
 		return at;
 	}
 
+	/**
+	 * Shadow map precision Half, or Automatic on a touch screen or with little
+	 * memory (skyMapsHalf), as WebGpuView's skyHalf and sunMapsHalf: the sky's
+	 * and the sun's maps at 16 bits a texel, half their memory and half what
+	 * each of their taps reads. Set before the view starts.
+	 */
+	mapsHalf = false;
+
+	private mapFormat(): number {
+		return this.mapsHalf ? this.gl.DEPTH_COMPONENT16 : this.gl.DEPTH_COMPONENT32F;
+	}
+
 	private makeSkyMaps(): void {
 		const gl = this.gl;
 		this.depthProgram = this.link(VS_DEPTH, FS_DEPTH);
 		this.skyMaps = gl.createTexture();
 		gl.activeTexture(gl.TEXTURE6);
 		gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.skyMaps);
-		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT32F, SKY_MAP, SKY_MAP, SKY_LAYERS);
+		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, this.mapFormat(), SKY_MAP, SKY_MAP, SKY_LAYERS);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -5554,7 +5624,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.texStorage3D(
 			gl.TEXTURE_2D_ARRAY,
 			1,
-			gl.DEPTH_COMPONENT32F,
+			this.mapFormat(),
 			this.shadowMap,
 			this.shadowMap,
 			// A layer a sharp cascade, and the soft one's in a corner of a fourth.
@@ -5734,9 +5804,18 @@ export class WebGl2View implements ViewRenderer {
 		const r = Math.max(1, Math.round(SKY_OPEN / 2 / texel));
 		const at = (prog: WebGLProgram, name: string) => gl.getUniformLocation(prog, name);
 		const func = gl.getParameter(gl.DEPTH_FUNC) as number;
+		const grow = nearOpenGrow(r);
 		gl.disable(gl.CULL_FACE);
 		gl.viewport(0, 0, SKY_MAP, SKY_MAP);
+		// Only the texels read, and enough round them for those to come out as
+		// the whole map's opening gives them, as WebGpuView's openNearMaps: a
+		// third or so of the map (nearReadRect). Its rows count from the top;
+		// GL's from the bottom. The rest of the layer keeps the depth as drawn,
+		// which no lookup reaches.
+		gl.enable(gl.SCISSOR_TEST);
 		for (let k = 0; k < SKY_VIEWS; k++) {
+			const [x, top, w, h] = nearReadRect(this.skyData, k, grow);
+			gl.scissor(x, SKY_MAP - top - h, w, h);
 			// The farthest across, from the map's depth, into scratch 0.
 			gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbos[0]);
 			gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
@@ -5784,6 +5863,7 @@ export class WebGl2View implements ViewRenderer {
 			gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, null, 0, 0);
 			gl.bindTexture(gl.TEXTURE_2D, null);
 		}
+		gl.disable(gl.SCISSOR_TEST);
 		gl.activeTexture(gl.TEXTURE0);
 		gl.depthFunc(func);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
@@ -6389,7 +6469,11 @@ void main() {
 		else if (show.sky) gl.clearColor(0.56, 0.71, 0.86, 1);
 		else gl.clearColor(0.16, 0.17, 0.19, 1);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-		if (show.sky && !heat && !wire) this.drawSky(camera);
+		const sky = show.sky && !heat && !wire;
+		// Behind the parts in the place's own drawing (drawPlace); first, under
+		// everything, in the debugging views, which test no depth against it.
+		const skyBehind = sky && mode !== "overdraw" && mode !== "density";
+		if (sky && !skyBehind) this.drawSky(camera);
 		clock?.mark("sky");
 		const images = show.images && !heat;
 		// What glows is drawn with the place, against its depth: see glowSolids.
@@ -6401,7 +6485,7 @@ void main() {
 			);
 		else if (mode === "overdraw") this.drawOverdraw(camera);
 		else if (mode === "density") this.drawDensity(camera);
-		else this.drawPlace(camera, images, show.seeThrough, heat);
+		else this.drawPlace(camera, images, show.seeThrough, heat, skyBehind);
 		clock?.mark("place");
 		// What glows, against the place's depth just drawn: only the parts that
 		// glow, not the whole place again. None over the debugging views, which
@@ -6637,9 +6721,17 @@ void main() {
 	}
 
 	/** The sky behind the place. */
-	private drawSky(camera: Camera): void {
+	/**
+	 * The sky, over the whole frame; `behind`, after the solid parts, only
+	 * where none was drawn: at the far plane's depth and tested against
+	 * theirs, so its shader runs for the sky that shows, not under every part.
+	 * It writes no depth of its own, so the early depth test holds for it
+	 * though the parts write theirs (log depth).
+	 */
+	private drawSky(camera: Camera, behind = false): void {
 		const gl = this.gl;
 		this.use(this.skyProgram, camera, false);
+		gl.uniform1f(this.loc(this.skyProgram.program, "skyZ"), behind && !this.clipControl ? 1 : 0);
 		const sky =
 			this.skyOn && passesOf(this.render.features).skyImages
 				? this.lighting.skyboxSun
@@ -6652,18 +6744,26 @@ void main() {
 		gl.activeTexture(gl.TEXTURE5);
 		gl.bindTexture(gl.TEXTURE_2D, this.sunTexture);
 		gl.activeTexture(gl.TEXTURE0);
-		gl.disable(gl.DEPTH_TEST);
+		if (behind) gl.depthFunc(this.nearerOrEqual);
+		else gl.disable(gl.DEPTH_TEST);
 		gl.depthMask(false);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		gl.depthMask(true);
 		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(this.nearer);
 	}
 
 	/**
 	 * The place's parts and images; in a heatmap, the see-through parts each
 	 * add their share to what is behind them.
 	 */
-	private drawPlace(camera: Camera, images: boolean, seeThrough: boolean, heat: boolean): void {
+	private drawPlace(
+		camera: Camera,
+		images: boolean,
+		seeThrough: boolean,
+		heat: boolean,
+		sky = false,
+	): void {
 		const gl = this.gl;
 		if (this.pre) {
 			// The solid parts' depth first, then lit only where nearest: each
@@ -6685,6 +6785,12 @@ void main() {
 		// images', before the glass's: see glowSolids.
 		if (this.glowNow) {
 			this.glowSolids(camera);
+			this.use(this.main, camera, false);
+		}
+		// The sky where no solid part is: before the see-through parts, which
+		// blend over it.
+		if (sky) {
+			this.drawSky(camera, true);
 			this.use(this.main, camera, false);
 		}
 		if (!seeThrough) return;
@@ -7091,7 +7197,12 @@ void main() {
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
 		const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-		if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+		if (aniso && TEXTURE_FILTER.anisotropy > 1)
+			gl.texParameterf(
+				gl.TEXTURE_2D_ARRAY,
+				aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+				TEXTURE_FILTER.anisotropy,
+			);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_BASE_LEVEL, this.lookStep);
 		gl.activeTexture(gl.TEXTURE0);
 		this.loaded = new Set();

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.145.3",
+	version: "0.146.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.0",
+			roswaal: "1.1.0-canary.359",
+			date: "2026-12-13",
+			text: "From a read-through of the WebGL2 frame for a Chromebook's HD 400. Where navigator.deviceMemory is 4 or less (controller's lighterDefaults), Automatic takes: Ambient lighting Grid, Light object grid 4 studs and surface reflections from the grid, as on a touch screen; FXAA where the level says SMAA; textures with no anisotropic filtering (TEXTURE_FILTER, both renderers); and the Rendering panel's Automatic section says so (This device · Lighter choices). WebGL2: the sky's and sun's maps at 16 bits where Shadow map precision's Automatic says Half (mapsHalf, as WebGpuView's skyHalf and sunMapsHalf); the sky drawn after the solid parts, depth-tested at the far plane, so its shader skips what they cover (identical captures); the near maps' opening scissored to nearReadRect as WebGpuView's (identical captures); and the programs first linked mid-frame compiled in the background LINK_LATER_MS after the start where KHR_parallel_shader_compile is offered.",
+		},
 		{
 			version: "0.145.3",
 			roswaal: "1.1.0-canary.358",

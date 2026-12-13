@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.145.1",
+	version: "0.145.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.145.2",
+			roswaal: "1.1.0-canary.357",
+			date: "2026-12-13",
+			text: "WebGl2View.holdNear, set where navigator.deviceMemory is 4 or less: a re-centre of the near sky maps waits until the camera has rested NEAR_REST_MS (250), the old maps read meanwhile and animates() asking for frames until it is drawn. A re-centre draws every near layer, opens all eight whole and fills the lighting cells in one frame; the Chromebook's orbit frames re-centred every other frame, about 90 ms each. The parts moving draws them at once. The benchmark's view is mounted watchOnly: no pointer, wheel or key input, the canvas without pointer events.",
+		},
 		{
 			version: "0.145.1",
 			roswaal: "1.1.0-canary.356",

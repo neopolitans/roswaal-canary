@@ -78,7 +78,8 @@ export function Benchmark({
 		let stopped = false;
 		const controller = new ViewportController(() => {});
 		controller.setOptions({ ...settings, editable: false, buildShaders: false });
-		const unmount = controller.mount({ holder: el });
+		// A demo, not a view to work in: a drag or a key would move the camera mid-run.
+		const unmount = controller.mount({ holder: el, watchOnly: true });
 		void Promise.resolve(STATIONS[0].variants[0].place()).then((place) => {
 			if (!stopped) controller.setPlace(place);
 		});

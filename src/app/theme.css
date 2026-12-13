@@ -15186,6 +15186,12 @@ a.docs-minor-row .aside {
 	padding: 0 16px 14px;
 }
 
+/* One that opens its box, above the rows (Naming conventions): as far down
+   as a row's text is. */
+.settings-box > .settings-note:first-child {
+	padding-top: 14px;
+}
+
 /* Searching: every page's matches in turn, and a page or a group with none
    left out. A page found by its name shows whole. */
 .settings-results .settings-section + .settings-section {

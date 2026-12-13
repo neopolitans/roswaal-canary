@@ -2020,8 +2020,22 @@ export function mainSources(bits?: number): { vs: string; fs: string } {
 	};
 }
 
+/** holdNear: how long the camera stays put before the near sky maps are drawn round it again, ms. */
+export const NEAR_REST_MS = 250;
+
 export class WebGl2View implements ViewRenderer {
 	readonly backend = "WebGL2" as const;
+	/**
+	 * Whether the near sky maps wait for the camera to rest before they are
+	 * drawn round it again (NEAR_REST_MS), rather than in the frame it moves:
+	 * where the GPU shares 4 GB or less (lowMemory), set by the controller.
+	 * A re-centre draws every near layer, opens all eight whole and fills the
+	 * lighting cells in one frame. A Chromebook's HD 400 orbiting a place
+	 * re-centred every other frame, and those frames took about 90 ms more
+	 * (canary.356). Meanwhile the old maps are read; past them, the coarse
+	 * cells and far maps answer, as anywhere beyond the near box.
+	 */
+	static holdNear = false;
 
 	/** Samples a pixel asked for: as far as the GPU goes, see drawnSamples. */
 	readonly samples: number;
@@ -2768,6 +2782,8 @@ export class WebGl2View implements ViewRenderer {
 		return (
 			(this.effects?.last.moving ?? false) ||
 			this.occlusionStale ||
+			// A held re-centre: frames go on until the camera has rested and it is drawn.
+			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
 		);
 	}
@@ -5363,6 +5379,10 @@ export class WebGl2View implements ViewRenderer {
 	private sunDirty = true;
 	/** Where the near maps were last drawn round: see nearSkyCentre. */
 	private nearCentre: number[] | null = null;
+	/** holdNear: a re-centre waiting for the camera to rest, the eye last seen, and when it last moved. */
+	private nearWaiting = false;
+	private nearEye: number[] | null = null;
+	private eyeMovedAt = 0;
 	/** The camera's recent way, which the near maps are put ahead along. */
 	private heading = new CameraHeading();
 	private skyKey = -1;
@@ -6289,7 +6309,20 @@ void main() {
 			this.heading.update(camera.eye),
 			camera.at,
 		);
-		const nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
+		let nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
+		if (WebGl2View.holdNear) {
+			const now = performance.now();
+			const eye = camera.eye;
+			if (!this.nearEye || eye.some((v, a) => v !== this.nearEye![a])) this.eyeMovedAt = now;
+			this.nearEye = [...eye];
+			// Held while the camera has moved lately; the parts moving draws them at once.
+			this.nearWaiting =
+				nearMoved &&
+				this.nearCentre !== null &&
+				!this.skyDirty &&
+				now - this.eyeMovedAt < NEAR_REST_MS;
+			if (this.nearWaiting) nearMoved = false;
+		}
 		const nearDrawn = this.skyDirty || nearMoved;
 		if (this.skyDirty || this.sunDirty || nearMoved) {
 			this.drawSkyMaps(

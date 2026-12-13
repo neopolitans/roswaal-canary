@@ -538,6 +538,11 @@ function turn(v: number[], k: number[], angle: number): number[] {
 
 export interface ViewportElements {
 	holder: HTMLElement;
+	/**
+	 * Shown, not handled: no pointer, wheel or key moves the camera or picks
+	 * anything. The benchmark's view, whose runs a stray drag would spoil.
+	 */
+	watchOnly?: boolean;
 }
 
 /** The axes and the readout over them, which stand on the bar rather than in the view. */
@@ -719,6 +724,8 @@ export class ViewportController {
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
 		// One sun map a frame while only the camera moves, where the GPU shares 4 GB or less.
 		CascadeCadence.perFrame = lowMemory() ? 1 : Number.POSITIVE_INFINITY;
+		// And the near sky maps drawn round the camera once it rests (WebGL2).
+		WebGl2View.holdNear = lowMemory();
 		// Effects stop drawing while the tab is hidden: see `redraw`.
 		if (typeof document !== "undefined")
 			document.addEventListener("visibilitychange", () => {
@@ -2286,18 +2293,23 @@ export class ViewportController {
 		this.els = els;
 		this.cornerTurn = "";
 		const keys = this.keys();
-		addEventListener("keydown", keys.down);
-		addEventListener("keyup", keys.up);
-		addEventListener("blur", keys.blur);
+		const listen = !els.watchOnly;
+		if (listen) {
+			addEventListener("keydown", keys.down);
+			addEventListener("keyup", keys.up);
+			addEventListener("blur", keys.blur);
+		}
 		const resize = new ResizeObserver(() => this.fit());
 		resize.observe(els.holder);
 		void this.start();
 		return () => {
 			if (this.mounted !== run) return;
 			this.mounted = 0;
-			removeEventListener("keydown", keys.down);
-			removeEventListener("keyup", keys.up);
-			removeEventListener("blur", keys.blur);
+			if (listen) {
+				removeEventListener("keydown", keys.down);
+				removeEventListener("keyup", keys.up);
+				removeEventListener("blur", keys.blur);
+			}
 			resize.disconnect();
 			this.held.clear();
 			this.sticks = { move: [0, 0], look: [0, 0] };
@@ -2495,7 +2507,8 @@ export class ViewportController {
 				: Promise.resolve(loadAssets());
 		logStep("Scene given to the view");
 		this.firstFrameLog = true;
-		this.attach(this.canvas as HTMLCanvasElement);
+		if (this.els?.watchOnly) (this.canvas as HTMLCanvasElement).style.pointerEvents = "none";
+		else this.attach(this.canvas as HTMLCanvasElement);
 		this.refreshSelection();
 		this.fit();
 		this.shadersAfterStart(view);

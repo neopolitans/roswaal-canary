@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.357",
+		date: "2026-12-13",
+		headline:
+			"Moving the camera on a computer with 4 GB of memory or less no longer stalls every other frame.",
+		changed: [
+			"On a computer with 4 GB of memory or less, such as a Chromebook, the sky light close to the camera is worked out again once the camera rests, rather than while it moves.",
+		],
+		fixed: [
+			"A drag, scroll or key while a benchmark ran moved its camera or picked parts. The benchmark's view now only shows.",
+			"Settings' Naming conventions note sat against the top of its box.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.356",
 		date: "2026-12-13",
 		headline: "Computers with 4 GB of memory or less draw lighter sun shadows.",

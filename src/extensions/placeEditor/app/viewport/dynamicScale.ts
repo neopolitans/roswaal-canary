@@ -10,6 +10,16 @@
 
 /** Each step's share of the screen's own pixels across, largest first. */
 export const DYNAMIC_STEPS = [1, 0.875, 0.75, 0.625, 0.5] as const;
+/**
+ * The steps where the GPU shares 4 GB or less (lowMemory), one further: 0.4
+ * of Native across, 16% of its pixels. A Chromebook's HD 400 is bound by its
+ * pixels: at 50% of the page's (768x432 of a 1920x1080 screen at 125%) every
+ * benchmark station ran about four times as fast as at Native, 12-47 ms,
+ * where half of Native, Dynamic's floor, was still 39% of the pixels
+ * (canary.357, Dec 2026). Elsewhere a lower step gave little: an A12X's 25%
+ * row was 5.7 ms against 6.7 at 50%.
+ */
+export const LOW_MEMORY_STEPS = [1, 0.875, 0.75, 0.625, 0.5, 0.4] as const;
 
 /** Moving frames looked at before a change is decided. */
 const SAMPLES = 20;
@@ -71,18 +81,20 @@ export class FrameWindow {
 }
 
 export class DynamicScale {
+	/** The shares it steps through: DYNAMIC_STEPS, or LOW_MEMORY_STEPS where the controller says. */
+	static steps: readonly number[] = DYNAMIC_STEPS;
 	/** The step drawn now: 0 the screen's own pixels. */
 	step = 0;
 	private frames = new FrameWindow();
 
 	/** The share of the screen's own pixels across drawn now. */
 	share(): number {
-		return DYNAMIC_STEPS[this.step];
+		return DynamicScale.steps[this.step] ?? DynamicScale.steps.at(-1) ?? 1;
 	}
 
 	/** Whether it is at its last step, or its first: where the quality level may take over. */
 	atEnd(): boolean {
-		return this.step === 0 || this.step === DYNAMIC_STEPS.length - 1;
+		return this.step === 0 || this.step >= DynamicScale.steps.length - 1;
 	}
 
 	/**
@@ -94,14 +106,15 @@ export class DynamicScale {
 		const frames = this.frames;
 		const typical = frames.note(now, ms, budget, timed);
 		if (typical === null) return false;
-		if (frames.over(typical, budget, timed) && this.step < DYNAMIC_STEPS.length - 1) {
+		const steps = DynamicScale.steps;
+		if (frames.over(typical, budget, timed) && this.step < steps.length - 1) {
 			this.step++;
 			frames.moved(now);
 			return true;
 		}
 		if (this.step === 0) return false;
 		// A step up costs as many more pixels as it adds: its share, squared.
-		const ratio = (DYNAMIC_STEPS[this.step - 1] / DYNAMIC_STEPS[this.step]) ** 2;
+		const ratio = (steps[this.step - 1] / steps[this.step]) ** 2;
 		const fits = timed
 			? typical * ratio < budget * UNDER
 			: now - frames.lastMiss > TRY_UP_MS && now - frames.changed > TRY_UP_MS;

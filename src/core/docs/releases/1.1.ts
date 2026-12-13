@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.358",
+		date: "2026-12-13",
+		headline: "Dynamic render scale goes lower on computers with 4 GB of memory or less.",
+		changed: [
+			"On a computer with 4 GB of memory or less, such as a Chromebook, Dynamic render scale goes down to 40% of Native across, rather than half, where frames still do not fit.",
+		],
+		fixed: [
+			"A benchmark with Dynamic render scale or Dynamic optimization on, on a GPU that cannot time its own work (WebGL2's, a Chromebook's), never let them settle, so it measured Native.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.357",
 		date: "2026-12-13",
 		headline:

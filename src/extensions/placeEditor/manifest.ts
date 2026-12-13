@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.145.2",
+	version: "0.145.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.145.3",
+			roswaal: "1.1.0-canary.358",
+			date: "2026-12-13",
+			text: "Dynamic's render scale steps to 0.4 of Native across where navigator.deviceMemory is 4 or less (LOW_MEMORY_STEPS, DynamicScale.steps set by the controller): the Chromebook's HD 400 ran every benchmark station about four times as fast at 16% of Native's pixels as at Native, where Dynamic's floor of 0.5 was 39%. A benchmark settles Dynamic and Dynamic optimization by frames kept in flight whatever the measure: on a GPU with no timers they were measured waiting and never settled, so Dynamic stayed at Native through every station.",
+		},
 		{
 			version: "0.145.2",
 			roswaal: "1.1.0-canary.357",

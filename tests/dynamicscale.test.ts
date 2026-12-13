@@ -230,3 +230,26 @@ describe("the frame window", () => {
 		expect(frames.changed).toBe(Number.NEGATIVE_INFINITY);
 	});
 });
+
+describe("Dynamic's steps where the GPU shares little memory", () => {
+	it("go one step further, to 0.4 of Native across", async () => {
+		const {
+			DynamicScale: Scale,
+			LOW_MEMORY_STEPS: low,
+			DYNAMIC_STEPS: usual,
+		} = await import("../src/extensions/placeEditor/app/viewport/dynamicScale.js");
+		const was = Scale.steps;
+		try {
+			Scale.steps = low;
+			const scale = new Scale();
+			scale.step = low.length - 1;
+			expect(scale.share()).toBe(0.4);
+			expect(scale.atEnd()).toBe(true);
+			Scale.steps = usual;
+			// Back on the usual steps, a step past their end reads as their last.
+			expect(scale.share()).toBe(0.5);
+		} finally {
+			Scale.steps = was;
+		}
+	});
+});

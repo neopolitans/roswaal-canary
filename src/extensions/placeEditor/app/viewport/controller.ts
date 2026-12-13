@@ -67,7 +67,14 @@ import {
 	still,
 	turnedBy,
 } from "./drag.js";
-import { type DynamicSaving, DynamicSavings, DynamicScale, savingsCome } from "./dynamicScale.js";
+import {
+	DYNAMIC_STEPS,
+	type DynamicSaving,
+	DynamicSavings,
+	DynamicScale,
+	LOW_MEMORY_STEPS,
+	savingsCome,
+} from "./dynamicScale.js";
 import { FRAME_RUN, FrameHistory, frameInterval, gpuTotal } from "./frameGraph.js";
 import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
@@ -726,6 +733,8 @@ export class ViewportController {
 		CascadeCadence.perFrame = lowMemory() ? 1 : Number.POSITIVE_INFINITY;
 		// And the near sky maps drawn round the camera once it rests (WebGL2).
 		WebGl2View.holdNear = lowMemory();
+		// And Dynamic's render scale one step further down: see LOW_MEMORY_STEPS.
+		DynamicScale.steps = lowMemory() ? LOW_MEMORY_STEPS : DYNAMIC_STEPS;
 		// Effects stop drawing while the tab is hidden: see `redraw`.
 		if (typeof document !== "undefined")
 			document.addEventListener("visibilitychange", () => {
@@ -3020,9 +3029,11 @@ export class ViewportController {
 			};
 			// Dynamic or Dynamic optimization: they settle along the path first,
 			// as they would in use, and go on adapting while it is timed.
+			// Settled by frames kept in flight whatever the measure: a GPU with no
+			// timers (WebGL2's, a Chromebook's) measures waiting for each frame,
+			// and with no settling Dynamic stayed at Native through every station.
 			const adapting =
-				busy &&
-				(this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true);
+				this.options.renderScale === "dynamic" || this.options.dynamicOptimization === true;
 			// Lower resolution while moving, on: taken along the path as in use,
 			// from the render scale, and the share of frames drawn smaller kept.
 			const measured = this.options.motionResolution === true;

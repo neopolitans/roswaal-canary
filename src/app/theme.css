@@ -689,12 +689,12 @@ select optgroup {
 
 /* The open graphs, as a group among the floating tools: the active one's name
    in full, the others beside it while there is room, and the list at the end.
-   The group scrolls sideways rather than growing past its share of the row. */
+   It takes the room the row has, as wide as its tabs, and scrolls sideways
+   once they need more: it gives way before the tools on either side. */
 .graph-tabs {
 	flex: 0 1 auto;
 	flex-wrap: nowrap;
 	min-width: 0;
-	max-width: min(560px, 46vw);
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
@@ -26440,6 +26440,18 @@ button.heading-tile.on {
 	flex: none;
 	display: inline-flex;
 	color: var(--fg-faint);
+}
+
+/* A word the kind would lose first: a graph's runtime, where it is not the project's. */
+.heading-tag {
+	flex: none;
+	font-size: var(--text-xs, 11px);
+	line-height: 1.5;
+	padding: 0 7px;
+	border-radius: 999px;
+	color: var(--fg);
+	background: color-mix(in srgb, var(--warning) 16%, var(--bg-panel));
+	border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--bg-panel));
 }
 
 /* What it is gives way first: it only has what room the name leaves. */

@@ -159,6 +159,8 @@ export interface HeadingProps {
 	onTile?: () => void;
 	tileOn?: boolean;
 	tileTitle?: string;
+	/** A word in a pill after the name, kept when the kind gives way: a graph's runtime where it is not the project's. */
+	tag?: string;
 }
 
 /**
@@ -179,6 +181,7 @@ export function Heading({
 	onTile,
 	tileOn,
 	tileTitle,
+	tag,
 }: HeadingProps) {
 	const [editing, setEditing] = useState(false);
 	const tileGlyph = glyph ?? (icon && <Icon name={icon} size={14} />);
@@ -240,6 +243,7 @@ export function Heading({
 					</button>
 				)
 			)}
+			{tag && <span className="heading-tag">{tag}</span>}
 			<span className="heading-kind" title={kind}>
 				{kind}
 			</span>

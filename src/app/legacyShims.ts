@@ -59,10 +59,33 @@ function safeAll(selector: string): Element[] {
 	}
 }
 
+/**
+ * How a relative selector is asked of an element. One that reaches into it
+ * (`> .x`, `.x .y`) is asked of the element itself, `:scope` first, so only
+ * its own subtree is searched and nothing is written to the page. One that
+ * reaches a sibling (`+ .x`, `~ .x`) is asked of its parent, with the element
+ * marked: the rarer case, and the parent's children are few.
+ */
+function relativeTest(part: string): (el: Element) => boolean {
+	if (/^[+~]/.test(part)) {
+		const selector = `:scope > [${PROBE}] ${part}`;
+		return (el) => {
+			const parent = el.parentElement;
+			if (!parent) return false;
+			el.setAttribute(PROBE, "");
+			try {
+				return parent.querySelector(selector) !== null;
+			} finally {
+				el.removeAttribute(PROBE);
+			}
+		};
+	}
+	const selector = `:scope ${part}`;
+	return (el) => el.querySelector(selector) !== null;
+}
+
 function installHas(entries: HasEntry[]): void {
-	// A relative selector, `> .x` or `+ .y` or `.z`, read from the element: the
-	// element is marked, and the document asked for what follows the mark.
-	const tests = entries.map((e) => splitTop(e.r).map((part) => `[${PROBE}] ${part}`));
+	const tests = entries.map((e) => splitTop(e.r).map(relativeTest));
 	const observer = new MutationObserver(schedule);
 	const watch = () =>
 		observer.observe(document.documentElement, {
@@ -84,13 +107,11 @@ function installHas(entries: HasEntry[]): void {
 			const name = `has-${i}`;
 			const on = new Set<Element>();
 			for (const el of safeAll(entry.c)) {
-				el.setAttribute(PROBE, "");
 				try {
-					if (tests[i].some((t) => document.querySelector(t) !== null)) on.add(el);
+					if (tests[i].some((test) => test(el))) on.add(el);
 				} catch {
 					// A selector Chrome 103 cannot read: leave it off.
 				}
-				el.removeAttribute(PROBE);
 			}
 			for (const el of safeAll(`.${name}`)) if (!on.has(el)) el.classList.remove(name);
 			for (const el of on) if (!el.classList.contains(name)) el.classList.add(name);

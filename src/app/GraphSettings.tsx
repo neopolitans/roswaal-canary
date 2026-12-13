@@ -22,6 +22,8 @@ export interface GraphSettingsProps {
 	name: string;
 	scriptClass: ScriptClass;
 	target: Target;
+	/** The project's target, which new graphs take: the 1.2.0 layout says only when this one differs. */
+	projectTarget?: Target;
 	typecheck: TypecheckMode;
 	native: boolean;
 	optimize: OptimizeLevel | undefined;
@@ -42,7 +44,15 @@ export function GraphSettings(props: GraphSettingsProps) {
 	const next = useNextLayout();
 	const touch = useCompact();
 	const [about, setAbout] = useState(false);
-	const kind = lune ? "Lune" : `${props.scriptClass} · Roblox`;
+	const differs = next && props.projectTarget !== undefined && props.target !== props.projectTarget;
+	// Where the tag names the runtime, the kind does not say it again.
+	const kind = differs
+		? lune
+			? "Luau file"
+			: props.scriptClass
+		: lune
+			? "Lune"
+			: `${props.scriptClass} · Roblox`;
 	const figures = (
 		<p className="graph-figures">
 			<span>
@@ -54,11 +64,14 @@ export function GraphSettings(props: GraphSettingsProps) {
 		</p>
 	);
 
-	// 1.2.0: the two the file rarely changes fold into Options. On a computer
-	// only while both are left as they came; on a touch screen always, saying
-	// what they are.
+	// 1.2.0: what the file rarely changes folds into Options. On a computer
+	// only while Optimization and Compile mode are left as they came; on a
+	// touch screen always, saying what they are. The runtime is one of them:
+	// almost every graph shares the project's, so it is said only where one
+	// differs, in the heading's tag and the fold's line.
 	const optimizeSet = props.optimize !== undefined;
 	const foldOptions = touch || (!optimizeSet && !props.native);
+
 	const optimization = (
 		<Field
 			label="Optimization"
@@ -102,7 +115,15 @@ export function GraphSettings(props: GraphSettingsProps) {
 		return (
 			<div className={cx("inspector graph-settings", props.locked && "editing-locked")}>
 				<PanelHead
-					heading={<Heading name={props.name} kind={kind} color="var(--accent)" icon="document" />}
+					heading={
+						<Heading
+							name={props.name}
+							kind={kind}
+							color="var(--accent)"
+							icon="document"
+							tag={differs ? targetName(props.target) : undefined}
+						/>
+					}
 				>
 					<AboutButton
 						open={about}
@@ -123,16 +144,18 @@ export function GraphSettings(props: GraphSettingsProps) {
 					<TypecheckField {...props} />
 					{!foldOptions && optimization}
 					{!foldOptions && compileMode}
-					<TargetField {...props} />
+					{!foldOptions && <RunsOnField {...props} />}
 					{foldOptions && (
 						<GraphOptions
 							said={[
 								{ label: "Optimization", value: optimizeSet ? String(props.optimize) : undefined },
 								{ label: "Compile mode", value: props.native ? "Native" : undefined },
+								{ label: "Runs on", value: differs ? targetName(props.target) : undefined },
 							]}
 						>
 							{optimization}
 							{compileMode}
+							<RunsOnField {...props} />
 						</GraphOptions>
 					)}
 				</div>
@@ -286,11 +309,20 @@ function TypecheckField(props: GraphSettingsProps) {
 	);
 }
 
-function TargetField(props: GraphSettingsProps) {
+const targetName = (target: Target) => (target === "lune" ? "Lune" : "Roblox");
+
+/**
+ * The 1.2.0 layout's Target: what this graph runs on, in Options. The
+ * project's is marked, as a graph that differs from it is the exception: a
+ * Lune build script in a Roblox game, say.
+ */
+function RunsOnField(props: GraphSettingsProps) {
 	const lune = props.target === "lune";
+	const mark = (target: Target) =>
+		`${targetName(target)}${props.projectTarget === target ? " (project)" : ""}`;
 	return (
 		<Field
-			label="Target"
+			label="Runs on"
 			hint={
 				lune
 					? "Compiles for Lune, which is experimental. Roblox-only nodes are errors here."
@@ -304,8 +336,8 @@ function TargetField(props: GraphSettingsProps) {
 					disabled={props.locked}
 					onChange={(e) => props.onTarget(e.target.value as Target)}
 				>
-					<option value="roblox">Roblox</option>
-					<option value="lune">Lune</option>
+					<option value="roblox">{mark("roblox")}</option>
+					<option value="lune">{mark("lune")}</option>
 				</select>
 				{lune && <Icon name="warning" size={14} className="target-warn" />}
 			</span>

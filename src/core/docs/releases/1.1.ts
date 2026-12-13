@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.355",
+		date: "2026-12-13",
+		headline:
+			"Tabs stay with their project, switching modes no longer stalls on Chrome 103, and the 1.2.0 layout puts a graph's target in Options.",
+		fixed: [
+			"On Chrome 103, switching between Editor, Design and Docs froze the page two or three times over, as the stand-in for :has() searched the whole page for every rule. It now searches only inside each element.",
+			"Opening another project through Open folder, Open .zip, an import, a new project or a folder the browser remembers left the last project's tabs open. Every way in now saves what is unsaved and closes them.",
+			"The open graphs' tabs stopped at about 560 pixels wide with room to spare. They now take the room the top row has.",
+		],
+		changed: [
+			"In the 1.2.0 layout, Target is Runs on, in the script's Options, with the project's target marked. A graph that runs on something other than the project's target says so in a tag beside its name.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.354",
 		date: "2026-12-13",
 		headline:

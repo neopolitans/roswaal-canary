@@ -1357,12 +1357,64 @@ export function App() {
 	 * and the panel needs to know the open failed so it can offer to take it
 	 * off rather than closing over a dialog that says only what went wrong.
 	 */
+	/**
+	 * Writes what the open project still holds, before another opens.
+	 *
+	 * Autosave is debounced and follows the document you are looking at, so an
+	 * edit from the last few hundred milliseconds -- or one in a tab you moved
+	 * away from inside that window -- may not be on disk yet. Closing every
+	 * document, which is what changing project does, would take it with it.
+	 * False, with the reason said: a write failed and nothing should close.
+	 */
+	const settleProject = useCallback(async (): Promise<boolean> => {
+		if (!(await settlePlace())) return false;
+		try {
+			await saves.flushAll();
+			// Still dirty means an earlier write failed and nothing is
+			// queued for it any more: one more try before closing it.
+			for (const { path, script } of store.unsaved()) {
+				await api.writeScript(path, script);
+			}
+			for (const map of store.unsavedMaps()) await api.writeMap(map.path, map.map);
+			return true;
+		} catch (err) {
+			notify(
+				"Staying where we are",
+				`Something still had unsaved changes and they could not be written: ${errorMessage(
+					err,
+				)}. Nothing was closed and the project has not changed.`,
+			);
+			return false;
+		}
+	}, [notify, saves, settlePlace]);
+
+	/** The project open now, for `loadProject` to tell a switch from a reload. */
+	const openRoot = useRef<string | null>(null);
+	useEffect(() => {
+		openRoot.current = project?.root ?? null;
+	}, [project?.root]);
+	/**
+	 * Set by a path that has already left the project and closed what it had,
+	 * as when the daemon moves under the editor: nothing is written on the way,
+	 * as it would be written into the project the daemon now serves.
+	 */
+	const abandoned = useRef(false);
+
 	const loadProject = useCallback(
 		async (
 			root: string,
 			init: boolean | NewProjectChoice = false,
 			quiet = false,
 		): Promise<boolean> => {
+			// Another project: what this one holds is written, and its tabs close
+			// once the other has opened. Every way in comes through here -- Open
+			// folder, a remembered folder, an import, a new project -- and some
+			// of them closed nothing, so the old project's tabs stayed open over
+			// the new one's (13 Dec 2026).
+			const leaving = openRoot.current;
+			const left = abandoned.current;
+			abandoned.current = false;
+			if (!left && leaving !== root && !(await settleProject())) return false;
 			setBusy(typeof init === "object" ? "Making the project…" : "Opening project…");
 			try {
 				const info =
@@ -1371,7 +1423,10 @@ export function App() {
 						: init
 							? await api.initProject(root)
 							: await api.openProject(root);
+				// What is open belongs to the project left, or to none (Home).
+				if (info.root !== leaving) store.closeAll();
 				api.setProjectRoot(info.root);
+				openRoot.current = info.root;
 				setProject(info);
 				/**
 				 * Only where a root means something next time.
@@ -1399,7 +1454,7 @@ export function App() {
 				setBusy(null);
 			}
 		},
-		[],
+		[settleProject],
 	);
 
 	/**
@@ -1417,30 +1472,8 @@ export function App() {
 	 * document, which is what changing project does, would take it with it.
 	 */
 	const switchProject = useCallback(
-		async (root: string, quiet = false): Promise<boolean> => {
-			if (!(await settlePlace())) return false;
-			try {
-				await saves.flushAll();
-				// Still dirty means an earlier write failed and nothing is
-				// queued for it any more: one more try before closing it.
-				for (const { path, script } of store.unsaved()) {
-					await api.writeScript(path, script);
-				}
-				for (const map of store.unsavedMaps()) await api.writeMap(map.path, map.map);
-			} catch (err) {
-				notify(
-					"Staying where we are",
-					`Something still had unsaved changes and they could not be written: ${errorMessage(
-						err,
-					)}. Nothing was closed and the project has not changed.`,
-				);
-				return false;
-			}
-
-			store.closeAll();
-			return loadProject(root, false, quiet);
-		},
-		[loadProject, notify, saves, settlePlace],
+		(root: string, quiet = false): Promise<boolean> => loadProject(root, false, quiet),
+		[loadProject],
 	);
 
 	/** Import Rojo project, which the project actions further down provide. */
@@ -1741,6 +1774,7 @@ export function App() {
 			// The tab that asked for the switch has already followed it.
 			if (!root || root === open) return;
 			store.closeAll();
+			abandoned.current = true;
 			notify(
 				"Following the daemon to another project",
 				`The daemon is now serving ${root}. Anything open here belonged to ${open}, ` +
@@ -2040,6 +2074,7 @@ export function App() {
 			// Every write still waiting is for the project that has gone.
 			saves.drop("");
 			store.closeAll();
+			abandoned.current = true;
 			notify(
 				"The daemon moved to another project",
 				`${err.message} Nothing was written to either project.`,
@@ -3579,6 +3614,7 @@ export function App() {
 									name={editor.script.name}
 									scriptClass={editor.script.scriptClass}
 									target={editor.script.target}
+									projectTarget={project?.config.target}
 									typecheck={editor.script.typecheck}
 									native={editor.script.native === true}
 									optimize={editor.script.optimize}

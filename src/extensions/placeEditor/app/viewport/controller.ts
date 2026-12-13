@@ -164,6 +164,7 @@ import type { UpscaleMode } from "./upscale.js";
 import {
 	ambientGrid,
 	type Camera,
+	CascadeCadence,
 	DEFAULT_RENDER,
 	type EffectSteps,
 	type HazeShown,
@@ -283,6 +284,8 @@ export interface ViewportOptions {
 type Reach = "top" | "down" | "part";
 
 /** How far a press moves, in CSS pixels, before it is a drag rather than a click. */
+/** Automatic's largest sun shadow map where the GPU shares 4 GB or less: see shadowMapFor. */
+const LOW_MEMORY_SHADOW_MAP = 1024;
 const DRAG = 6;
 
 /** The selection's blue, which the pivot's mark is ringed in where a press would drag by it. */
@@ -714,6 +717,8 @@ export class ViewportController {
 
 	/** `onPick` hears each pick made in the view: everything picked, the last picked last. */
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
+		// One sun map a frame while only the camera moves, where the GPU shares 4 GB or less.
+		CascadeCadence.perFrame = lowMemory() ? 1 : Number.POSITIVE_INFINITY;
 		// Effects stop drawing while the tab is hidden: see `redraw`.
 		if (typeof document !== "undefined")
 			document.addEventListener("visibilitychange", () => {
@@ -2722,7 +2727,10 @@ export class ViewportController {
 	/** The sun's shadow maps' side: Settings', or the quality level's. */
 	private shadowMapFor(q: QualityLevel): number {
 		const size = this.options.shadowMapSize;
-		return size === undefined || size === "auto" ? q.shadowMap : size;
+		if (size !== undefined && size !== "auto") return size;
+		// Automatic, where the GPU shares 4 GB or less: at most 1024 a side, a
+		// quarter of the texels drawn and kept (DEPTH32F, up to four layers).
+		return lowMemory() ? Math.min(q.shadowMap, LOW_MEMORY_SHADOW_MAP) : q.shadowMap;
 	}
 
 	/** Antialiasing: Settings', or the quality level's. */

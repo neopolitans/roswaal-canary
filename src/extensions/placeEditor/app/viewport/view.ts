@@ -4166,6 +4166,14 @@ export function cascadeCovers(drawn: CascadeFit, fresh: CascadeFit): boolean {
  * changing draws them all.
  */
 export class CascadeCadence {
+	/**
+	 * The most maps drawn in one frame while only the camera moves; the rest
+	 * are read as last drawn and come in the frames after, nearest first.
+	 * One where the GPU shares 4 GB or less (lowMemory: a Chromebook, whose
+	 * orbit frames redrew about 1.4 maps each, Dec 2026); every map due
+	 * elsewhere. The place, the sun or the reach changing draws them all.
+	 */
+	static perFrame = Number.POSITIVE_INFINITY;
 	private key = "";
 	private drawn: (CascadeFit | null)[] = [];
 
@@ -4192,9 +4200,14 @@ export class CascadeCadence {
 			this.drawn = [];
 			return all ? { block: fresh.slice(), due: SUN_CASCADES.map(() => true) } : null;
 		}
+		let left = all ? Number.POSITIVE_INFINITY : CascadeCadence.perFrame;
 		const due = fits.map((fit, k) => {
 			const drawn = this.drawn[k];
-			return all || !drawn || !cascadeCovers(drawn, fit);
+			// A map never drawn is drawn now, whatever the limit: nothing else to read.
+			if (!drawn) return true;
+			if (!(all || !cascadeCovers(drawn, fit)) || left <= 0) return false;
+			left--;
+			return true;
 		});
 		if (!due.some(Boolean)) return null;
 		const block = fresh.slice();

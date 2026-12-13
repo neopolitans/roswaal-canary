@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.356",
+		date: "2026-12-13",
+		headline: "Computers with 4 GB of memory or less draw lighter sun shadows.",
+		changed: [
+			"On a computer with 4 GB of memory or less, such as a Chromebook, sun shadow maps are at most 1024 pixels a side when Shadow map size is Automatic, and while only the camera moves one is drawn again a frame. Shadows far from the camera may trail it by a frame or two.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.355",
 		date: "2026-12-13",
 		headline:

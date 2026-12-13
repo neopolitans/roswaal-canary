@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.145.0",
+	version: "0.145.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.145.1",
+			roswaal: "1.1.0-canary.356",
+			date: "2026-12-13",
+			text: "Where navigator.deviceMemory is 4 or less (lowMemory): Shadow map size Automatic is at most 1024 a side (LOW_MEMORY_SHADOW_MAP; a quarter of the texels of Level 13 and up's 2048), and CascadeCadence.perFrame is 1, so while only the camera moves one sun map is drawn a frame, nearest first, the rest read as last drawn until their turn. A map never drawn, the parts moving, or the sun, reach or size changing still draws them all. The Chromebook's orbit frames redrew about 1.4 maps each.",
+		},
 		{
 			version: "0.145.0",
 			roswaal: "1.1.0-canary.354",

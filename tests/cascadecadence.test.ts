@@ -226,3 +226,41 @@ describe("the soft cascade past the sharp ones", () => {
 		]);
 	});
 });
+
+describe("the maps drawn in one frame, where the GPU shares little memory", () => {
+	it("are at most CascadeCadence.perFrame while only the camera moves, the rest in later frames", () => {
+		const was = CascadeCadence.perFrame;
+		try {
+			CascadeCadence.perFrame = 1;
+			const cadence = new CascadeCadence();
+			const first = view(at(0));
+			// The first frame draws every map: nothing was drawn to read.
+			const start = cadence.next(
+				first.block,
+				first.fits,
+				new Float32Array(CASCADE_BLOCK),
+				SUN,
+				false,
+			);
+			expect(start?.due.filter(Boolean).length).toBe(first.fits.length);
+			// A long move leaves every map's slice; one a frame is drawn, nearest first.
+			let last = start?.block ?? first.block;
+			const far = view(at(3000, 3000));
+			const drawn: number[] = [];
+			for (let frame = 0; frame < first.fits.length + 1; frame++) {
+				const step = cadence.next(far.block, far.fits, last, SUN, false);
+				if (!step) break;
+				expect(step.due.filter(Boolean).length).toBe(1);
+				drawn.push(step.due.indexOf(true));
+				last = step.block;
+			}
+			expect(drawn).toEqual([...drawn].sort((a, b) => a - b));
+			expect(new Set(drawn).size).toBe(drawn.length);
+			// Parts moving draws them all at once, whatever the limit.
+			const all = cadence.next(far.block, far.fits, last, SUN, true);
+			expect(all?.due.every(Boolean)).toBe(true);
+		} finally {
+			CascadeCadence.perFrame = was;
+		}
+	});
+});

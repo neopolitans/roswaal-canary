@@ -23,6 +23,7 @@ import { demoSeedPlugin } from "./scripts/demo-seed.mjs";
 import { noticesPlugin, workerNoticesGuard } from "./scripts/notices-plugin.mjs";
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { themeShellPlugin } from "./scripts/theme-shell.mjs";
+import { CSS_TARGET, legacyColourMix, legacySelectors } from "./src/build/legacyCss.js";
 import { APP_PAGES, metaTags } from "./src/core/siteMeta.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -112,6 +113,8 @@ function previewTags(): Plugin {
 	};
 }
 
+const legacyWarn = (m: string) => console.warn(`[legacy css] ${m}`);
+
 export default defineConfig({
 	/**
 	 * Where the site is mounted.
@@ -172,11 +175,19 @@ export default defineConfig({
 			],
 		},
 	},
+	// Fallbacks for browsers without color-mix(): Chromebooks past their updates.
+	css: {
+		postcss: {
+			plugins: [legacyColourMix({ warn: legacyWarn }), legacySelectors({ warn: legacyWarn })],
+		},
+	},
 	build: {
 		outDir: "dist-site",
 		emptyOutDir: true,
 		// As in \`vite.config.ts\`: no polyfill, so no third-party code it brings.
 		modulePreload: { polyfill: false },
+		// Chrome 103 is the floor: see src/build/legacyCss.ts.
+		cssTarget: CSS_TARGET,
 		// Three pages, one bundle: the editor, Node Design and the docs, which
 		// share every chunk and differ only in what `pages.ts` reports they are.
 		// Each is a way in; once one is open, the mode strip shows the others in

@@ -59,6 +59,7 @@ import { TUCKED } from "../core/rbx/browse.js";
 import { normalisePath } from "../core/rojoPaths.js";
 import { api, type PlaceTree } from "./api.js";
 import { freeBox } from "./CanvasStrip.jsx";
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { ToolGroup } from "./FloatingTools.jsx";
@@ -1325,12 +1326,12 @@ export function MapCanvas({
 					<div
 						className="node map-node map-ghost"
 						style={
-							{
+							mixable({
 								left: ghost.at.x,
 								top: ghost.at.y,
 								width: MAP_NODE.width,
 								"--cat": "#2f6f8f",
-							} as CSSProperties
+							}) as CSSProperties
 						}
 					>
 						<div className="head" style={{ height: MAP_NODE.head }}>
@@ -1537,7 +1538,12 @@ function MapNodeView({
 			data-map-node={node.id}
 			data-control={node.id}
 			style={
-				{ left: at.x, top: at.y, width: MAP_NODE.width, "--cat": kind.colour } as CSSProperties
+				mixable({
+					left: at.x,
+					top: at.y,
+					width: MAP_NODE.width,
+					"--cat": kind.colour,
+				}) as CSSProperties
 			}
 			onPointerDown={onDown}
 		>
@@ -1650,7 +1656,7 @@ function MapCommentView({
 				editing && "map-editing",
 			)}
 			style={
-				{
+				mixable({
 					left: comment.x,
 					top: comment.y,
 					width: comment.w,
@@ -1658,7 +1664,7 @@ function MapCommentView({
 					"--comment-color": comment.color,
 					// Above the nodes while it is edited, so its tools are not under one.
 					...(editing ? { zIndex: 5 } : {}),
-				} as CSSProperties
+				}) as CSSProperties
 			}
 			onPointerDown={onDown}
 			onBlur={(e) => {

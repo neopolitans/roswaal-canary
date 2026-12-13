@@ -15,7 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-
+import { mixable } from "./colourChannels.js";
 import { Icon, type IconName } from "./icons.jsx";
 import { keyboardUp } from "./keyboardSettle.js";
 import { LAYER } from "./layers.js";
@@ -107,7 +107,7 @@ function LongShell({
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
-				style={badge ? ({ "--tone": badge.tone } as React.CSSProperties) : undefined}
+				style={badge ? (mixable({ "--tone": badge.tone }) as React.CSSProperties) : undefined}
 			>
 				<header className="dialog-head">
 					<span className="dialog-badge">

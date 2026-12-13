@@ -116,6 +116,8 @@ that follows from that, is theirs.
 - Unity and Bolt are trademarks or registered trademarks of Unity Technologies.
 - Blender is a registered trademark of the Blender Foundation.
 - Affinity is a trademark of Canva, its affiliates or its licensors.
+- Chrome, ChromeOS and Chromebook are trademarks of Google LLC. Roswaal is not affiliated
+  with, endorsed by, or approved by Google LLC or Alphabet Inc.
 - Procreate® is a registered trademark of Savage Interactive Pty Ltd. Roswaal is not owned
   or endorsed by, or affiliated with, Procreate.
 

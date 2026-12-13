@@ -19,6 +19,7 @@ import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { loadCapabilities } from "./host.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
 import { LegalNotice } from "./LegalNotice.jsx";
+import { installLegacyShims } from "./legacyShims.js";
 import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
 import { readPreferences } from "./preferences.js";
@@ -42,6 +43,10 @@ export function bootEditor(): void {
 	// Set here rather than in `index.html` so the artwork has one home. Both
 	// entry points are the same document, so both get it.
 	installFavicon();
+
+	// :has() and container queries for Chrome 103, a Chromebook past its
+	// updates; nothing where the browser has both. See `legacyShims.ts`.
+	installLegacyShims();
 
 	// What the host can do, asked once for the page.
 	//

@@ -245,7 +245,7 @@ export function controlsPage(): DocPage {
 				rows: [
 					[
 						"Scroll",
-						"Zoom towards the pointer, or pan on a Mac or iPad. **Settings → Canvas → Scrolling the graph** changes it",
+						"Zoom towards the pointer, or pan on a Mac, iPad or Chromebook. **Settings → Canvas → Scrolling the graph** changes it",
 					],
 					["Pinch, or `Ctrl` + scroll", "Zoom, towards the pointer"],
 					["Scroll sideways", "Pan"],

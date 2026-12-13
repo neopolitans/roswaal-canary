@@ -26374,8 +26374,7 @@ textarea.tb:where(:disabled) {
 
 /* A panel's own heading takes the place of the card's title and its sub:
    the node, the script, the instance, on one line. */
-.card-head:has(.card-heading) > .card-title,
-.card-head:has(.card-heading) > .card-tabs:not(:has(.card-tab + .card-tab)) {
+.card-head.headed > .card-title {
 	display: none;
 }
 

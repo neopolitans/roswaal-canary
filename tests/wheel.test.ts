@@ -21,6 +21,9 @@ describe("scrolling the graph", () => {
 		// An iPad asking for the desktop site says it is a Mac; one that does
 		// not says so plainly.
 		expect(wheelAction("auto", "iPad")).toBe("pan");
+		expect(wheelAction("auto", "Chrome OS")).toBe("pan");
+		expect(wheelAction("auto", "ChromeOS")).toBe("pan");
+		expect(wheelAction("auto", "CrOS")).toBe("pan");
 		expect(wheelAction("auto", "Win32")).toBe("zoom");
 		expect(wheelAction("auto", "Windows")).toBe("zoom");
 		expect(wheelAction("auto", "Linux x86_64")).toBe("zoom");

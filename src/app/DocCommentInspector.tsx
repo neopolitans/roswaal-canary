@@ -35,6 +35,7 @@ import type { Registry } from "../core/nodes/index.js";
 import type { Comment, DocTags, NodeScript } from "../core/schema.js";
 import { PanelHead } from "./Cards.jsx";
 import { requestCodeEdit } from "./codeEditRequests.js";
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { useEditBurst } from "./editBurst.js";
 import { updateComment } from "./edits.js";
@@ -47,7 +48,8 @@ import {
 	touchScreen,
 } from "./LongText.jsx";
 import { MenuButton } from "./Menu.jsx";
-import { Ident } from "./PanelParts.jsx";
+import { useNextLayout } from "./nextLayout.js";
+import { Heading, Ident } from "./PanelParts.jsx";
 import { commentColor, pinColor } from "./palette.js";
 import { store } from "./store.js";
 
@@ -89,17 +91,19 @@ export function DocCommentInspector({
 		store.edit((s) => updateComment(s, comment.id, { doc: tidy(next) }));
 	const problems = docProblems(script, registry, comment, subject);
 	const name = "name" in subject && subject.name ? subject.name : "Doc comment";
+	const next = useNextLayout();
+	const ident = {
+		name,
+		kind: `Doc comment · ${KIND[subject.kind]}`,
+		color: commentColor(comment.color, true),
+		icon: "moon",
+	} as const;
 
 	return (
 		<div className={cx("inspector doc-inspector", locked && "editing-locked")}>
-			<PanelHead sub="Doc comment" />
+			{next ? <PanelHead heading={<Heading {...ident} />} /> : <PanelHead sub="Doc comment" />}
 			<div className="inspector-body">
-				<Ident
-					name={name}
-					kind={`Doc comment · ${KIND[subject.kind]}`}
-					color={commentColor(comment.color, true)}
-					icon="moon"
-				/>
+				{!next && <Ident {...ident} />}
 				{/* The same comment as Moonwave text, in the Code panel's editor: for
 				    whoever would rather type it. What is typed is read back here. */}
 				<button
@@ -179,7 +183,10 @@ function Fold({
 /** A type as a node draws it: a pill in its wire's colour. */
 export function DocType({ type }: { type: string }) {
 	return (
-		<span className="doc-type" style={{ "--pin": pinColor(type, "data") } as React.CSSProperties}>
+		<span
+			className="doc-type"
+			style={mixable({ "--pin": pinColor(type, "data") }) as React.CSSProperties}
+		>
 			{type}
 		</span>
 	);

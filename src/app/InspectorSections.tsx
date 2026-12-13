@@ -106,6 +106,7 @@ import {
 	splitCall,
 } from "../core/serviceCalls.js";
 import { requestCodeEdit } from "./codeEditRequests.js";
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { useEditBurst } from "./editBurst.js";
 import {
@@ -922,7 +923,7 @@ function TypeFields({ node }: { node: GraphNode }) {
 					<div className="list-row" key={i}>
 						<span
 							className="pin-dot"
-							style={{ "--pin": pinColor(entry.type, "data") } as React.CSSProperties}
+							style={mixable({ "--pin": pinColor(entry.type, "data") }) as React.CSSProperties}
 						/>
 						<input
 							className="tb"
@@ -2368,7 +2369,7 @@ function ListEditor({ node, field, title, hint }: ListEditorProps) {
 					<div className="list-row" key={i}>
 						<span
 							className="pin-dot"
-							style={{ "--pin": pinColor(entry.type, "data") } as React.CSSProperties}
+							style={mixable({ "--pin": pinColor(entry.type, "data") }) as React.CSSProperties}
 						/>
 						<input
 							className="tb"
@@ -2431,7 +2432,7 @@ function PinSummary({ def, node }: { def: NodeDef; node: GraphNode }) {
 					<div className="pin-summary" key={`${out ? "out" : "in"}${pin.id}`}>
 						<span
 							className={cx("pin-dot", out && "out")}
-							style={{ "--pin": pinColor(pin.type, "data") } as React.CSSProperties}
+							style={mixable({ "--pin": pinColor(pin.type, "data") }) as React.CSSProperties}
 						/>
 						<span className="pin-name">
 							{pin.name || pin.id}

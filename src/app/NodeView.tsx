@@ -42,6 +42,7 @@ import {
 import { typeChip, typeFamily } from "../core/typeFamily.js";
 import { ClassIcon } from "./ClassIcon.jsx";
 import { requestCodeEdit } from "./codeEditRequests.js";
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import type { BurstFieldProps } from "./editBurst.js";
@@ -272,7 +273,7 @@ function NodeViewInner(props: NodeViewProps) {
 				props.errorCount && "node--has-error",
 				!face && rows === 0 && "node--head-only",
 			)}
-			style={style}
+			style={mixable(style)}
 			data-node-id={node.id}
 			onPointerDown={(e) => props.onNodePointerDown(e, node.id)}
 			onDoubleClick={props.onOpen ? () => props.onOpen!(node.id) : undefined}
@@ -585,7 +586,7 @@ function hangingChip(pin: PinDef | undefined, readOnly = false) {
 	return (
 		<span
 			className={cx("type-chip hanging-type", readOnly && "type-chip--read-only")}
-			style={{ "--pin": pinColor(pin.type, "data") } as React.CSSProperties}
+			style={mixable({ "--pin": pinColor(pin.type, "data") }) as React.CSSProperties}
 			{...typeCardHandlers(pin.type!)}
 		>
 			{/* A member a script can read and not set, as the menus mark it. */}
@@ -835,7 +836,7 @@ function renderPin(
 	const castMark = cast ? (
 		<span
 			className="cast-mark"
-			style={{ "--pin": pinColor(pinTypeOf(cast), "data") } as React.CSSProperties}
+			style={mixable({ "--pin": pinColor(pinTypeOf(cast), "data") }) as React.CSSProperties}
 			title={`Cast result: written as \`:: ${cast}\`. No runtime check. Set it in the Inspector.`}
 		>
 			:: {cast}
@@ -855,7 +856,7 @@ function renderPin(
 	const chip = chipText ? (
 		<span
 			className="type-chip"
-			style={{ "--pin": pinColor(pin.type, "data") } as React.CSSProperties}
+			style={mixable({ "--pin": pinColor(pin.type, "data") }) as React.CSSProperties}
 			{...typeCardHandlers(pin.type!)}
 		>
 			{chipText}
@@ -933,7 +934,7 @@ function SignatureTypes({ config }: { config: GraphNode["config"] }) {
 		<span
 			key={i}
 			className="sig-type"
-			style={{ "--pin": pinColor(pinTypeOf(t), "data") } as React.CSSProperties}
+			style={mixable({ "--pin": pinColor(pinTypeOf(t), "data") }) as React.CSSProperties}
 		>
 			{t}
 		</span>

@@ -402,7 +402,11 @@ export const ACTION_ROW_CHOICES: { value: ActionRowStyle; label: string; what: s
 export type WheelChoice = "auto" | "zoom" | "pan";
 
 export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[] = [
-	{ value: "auto", label: "Automatic", what: "Pans on a Mac or iPad, zooms elsewhere." },
+	{
+		value: "auto",
+		label: "Automatic",
+		what: "Pans on a Mac, iPad or Chromebook, zooms elsewhere.",
+	},
 	{
 		value: "pan",
 		label: "Pan",
@@ -414,18 +418,22 @@ export const WHEEL_CHOICES: { value: WheelChoice; label: string; what: string }[
 /**
  * What `auto` means on this machine.
  *
- * Apple's platforms are trackpad-first, and an iPad asking for the desktop
- * site reports itself as a Mac, so one test covers both. Everything else keeps
- * the wheel zooming, which is what the graph has always done.
+ * Apple's platforms and Chromebooks are trackpad-first, and an iPad asking
+ * for the desktop site reports itself as a Mac, so one test covers both.
+ * ChromeOS names itself "Chrome OS" or "ChromeOS" in userAgentData, and only
+ * as "CrOS" in the user agent, where navigator.platform says Linux.
+ * Everything else keeps the wheel zooming, which is what the graph has
+ * always done.
  */
 export function wheelAction(choice: WheelChoice, platform = currentPlatform()): "zoom" | "pan" {
 	if (choice !== "auto") return choice;
-	return /Mac|iPhone|iPad|iPod/i.test(platform) ? "pan" : "zoom";
+	return /Mac|iPhone|iPad|iPod|Chrome ?OS|CrOS/i.test(platform) ? "pan" : "zoom";
 }
 
 function currentPlatform(): string {
 	if (typeof navigator === "undefined") return "";
 	const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+	if (/\bCrOS\b/.test(navigator.userAgent)) return "CrOS";
 	return data?.platform || navigator.platform || "";
 }
 

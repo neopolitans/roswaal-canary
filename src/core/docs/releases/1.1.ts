@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.353",
+		date: "2026-12-13",
+		headline: "Chromebooks on Chrome 103 draw the editor and the docs as newer browsers do.",
+		fixed: [
+			"On Chrome 103, which older Chromebooks keep, the editor and the docs lost borders, tints, guide lines, the canvas toolbar's place and several panel layouts. They now look as they do in current browsers.",
+			"Scrolling the graph set to Automatic pans on a Chromebook, as on a Mac or iPad, rather than zooming.",
+			"In the 1.2.0 layout, the Inspector's heading takes the place of the word Inspector on Chrome 103 too, and comments and doc comments get a heading of their own.",
+		],
+		changed: [
+			"The Attributions page names Chrome, ChromeOS and Chromebook as trademarks of Google LLC, and says Roswaal is not affiliated with Google LLC or Alphabet Inc.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.352",
 		date: "2026-12-12",
 		headline: "Dynamic render scale no longer waits on savings that cannot help the place.",

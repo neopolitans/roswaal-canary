@@ -10,7 +10,7 @@
  */
 
 import { type CSSProperties, type MouseEvent, type ReactNode, useState } from "react";
-
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { Icon, type IconName } from "./icons.jsx";
 
@@ -287,7 +287,10 @@ export function AboutBox({
 	color?: string;
 }) {
 	return (
-		<div className="about-box" style={color ? ({ "--about": color } as CSSProperties) : undefined}>
+		<div
+			className="about-box"
+			style={color ? (mixable({ "--about": color }) as CSSProperties) : undefined}
+		>
 			{children}
 			{(docs || note) && (
 				<span className="about-foot">

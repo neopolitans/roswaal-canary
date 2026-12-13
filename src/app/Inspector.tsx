@@ -278,16 +278,19 @@ function CommentInspector({ comment, locked }: { comment: Comment; locked?: bool
 	const set = (color: string | undefined) =>
 		store.edit((s) => updateComment(s, comment.id, { color }));
 
+	const next = useNextLayout();
+	const ident = {
+		name: "Comment",
+		kind: "On the canvas",
+		color: commentColor(comment.color),
+		icon: "rename",
+	} as const;
+
 	return (
 		<div className={cx("inspector", locked && "editing-locked")}>
-			<PanelHead sub="Comment" />
+			{next ? <PanelHead heading={<Heading {...ident} />} /> : <PanelHead sub="Comment" />}
 			<div className="inspector-body">
-				<Ident
-					name="Comment"
-					kind="On the canvas"
-					color={commentColor(comment.color)}
-					icon="rename"
-				/>
+				{!next && <Ident {...ident} />}
 				<p className="summary">
 					A note on the canvas. Double-click its header to write in it; drag it to take what it
 					encloses with it.

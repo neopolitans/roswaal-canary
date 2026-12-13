@@ -656,6 +656,12 @@ export const TRADEMARKS: { holder: string; line: string }[] = [
 		line: "Affinity is a trademark of Canva, its affiliates or its licensors.",
 	},
 	{
+		holder: "Google LLC",
+		line:
+			"Chrome, ChromeOS and Chromebook are trademarks of Google LLC. Roswaal is not " +
+			"affiliated with, endorsed by, or approved by Google LLC or Alphabet Inc.",
+	},
+	{
 		holder: "Savage Interactive Pty Ltd",
 		line:
 			"Procreate® is a registered trademark of Savage Interactive Pty Ltd. Roswaal is not " +

@@ -23,8 +23,10 @@
  * it always did.
  */
 
+import { colourChannelTokens } from "../core/legacyColour.js";
 import { type Theme, themeTokens } from "../core/theme.js";
 import { BUILTIN_THEMES } from "../core/themeData.js";
+import { mixable } from "./colourChannels.js";
 import { NODE } from "./layers.js";
 import type { Preferences } from "./preferences.js";
 
@@ -86,7 +88,7 @@ export function applyTheme(theme: Theme | undefined): void {
 	if (theme.look) root.setAttribute("data-look", theme.look);
 	else root.removeAttribute("data-look");
 
-	const tokens = themeTokens(theme);
+	const tokens = mixable(themeTokens(theme));
 	for (const [property, value] of Object.entries(tokens)) {
 		root.style.setProperty(property, value);
 	}
@@ -159,5 +161,6 @@ export function applyChrome(prefs: Preferences): void {
  * bewildering to debug.
  */
 function appliedProperties(): string[] {
-	return Object.keys(themeTokens(BUILTIN_THEMES[0]));
+	const tokens = themeTokens(BUILTIN_THEMES[0]);
+	return Object.keys({ ...tokens, ...colourChannelTokens(tokens) });
 }

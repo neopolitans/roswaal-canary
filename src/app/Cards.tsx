@@ -21,6 +21,7 @@ import {
 	type PointerEvent as ReactPointerEvent,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -102,6 +103,20 @@ export function PanelHead({
 	children?: ReactNode;
 }) {
 	const slot = useContext(HeadSlot);
+	const headed = Boolean(heading);
+	// The header hides its title while a heading stands in for it. A count, as
+	// every tab's panel portals into the same header; a class, not `:has()`,
+	// which Chrome 103 (a Chromebook past its updates) does not read.
+	useLayoutEffect(() => {
+		const head = slot?.parentElement;
+		if (!head || !headed) return;
+		const count = (n: number) => {
+			head.dataset.headings = String(n);
+			head.classList.toggle("headed", n > 0);
+		};
+		count(Number(head.dataset.headings ?? 0) + 1);
+		return () => count(Number(head.dataset.headings ?? 1) - 1);
+	}, [slot, headed]);
 	if (!slot) return null;
 	return createPortal(
 		<>

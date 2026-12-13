@@ -11,6 +11,7 @@ import { demoSeedPlugin } from "./scripts/demo-seed.mjs";
 import { noticesPlugin } from "./scripts/notices-plugin.mjs";
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { themeShellPlugin } from "./scripts/theme-shell.mjs";
+import { CSS_TARGET, legacyColourMix, legacySelectors } from "./src/build/legacyCss.js";
 
 const DAEMON = process.env.ROSWAAL_PORT ?? "4471";
 
@@ -23,6 +24,8 @@ const DAEMON = process.env.ROSWAAL_PORT ?? "4471";
  * one. See `src/app/previewMark.ts`.
  */
 const CHANNEL = process.env.ROSWAAL_CHANNEL === "canary" ? "canary" : "stable";
+
+const legacyWarn = (m: string) => console.warn(`[legacy css] ${m}`);
 
 export default defineConfig({
 	// The daemon serves index.html for every path that is not /api, so the
@@ -68,11 +71,19 @@ export default defineConfig({
 			},
 		},
 	},
+	// Fallbacks for browsers without color-mix(): Chromebooks past their updates.
+	css: {
+		postcss: {
+			plugins: [legacyColourMix({ warn: legacyWarn }), legacySelectors({ warn: legacyWarn })],
+		},
+	},
 	build: {
 		outDir: "dist",
 		// Every browser the editor supports preloads modules itself, and the
 		// polyfill is Vite's code in the bundle, with Vite's licence to carry.
 		modulePreload: { polyfill: false },
+		// Chrome 103 is the floor: see src/build/legacyCss.ts.
+		cssTarget: CSS_TARGET,
 	},
 	/**
 	 * Tests run on the stable line, whatever line the machine is building.

@@ -108,7 +108,8 @@ what a name is for: saying which product this one works with.
 Unreal Engine and Blueprint are trademarks of Epic Games, Inc.; Unity and Bolt
 of Unity Technologies; Blender of the Blender Foundation; Affinity of Canva, its
 affiliates or its licensors. Procreate® is a registered trademark of Savage
-Interactive Pty Ltd. They appear in the documentation to name someone else's
+Interactive Pty Ltd. Chrome, ChromeOS and Chromebook are trademarks of Google
+LLC, and Roswaal is not affiliated with Google LLC or Alphabet Inc. They appear in the documentation to name someone else's
 product while explaining this one.
 
 **Roswaal is not affiliated with, endorsed by, or approved by any of them, and

@@ -40,6 +40,7 @@ import type {
 	PinRef,
 } from "../core/schema.js";
 import { serviceFromSource } from "../core/serviceCalls.js";
+import { mixable } from "./colourChannels.js";
 import { cx } from "./cx.js";
 import { useEditBurst } from "./editBurst.js";
 import {
@@ -2130,7 +2131,7 @@ function DocCanvas({
 							{row.type ? (
 								<span
 									className="doc-type"
-									style={{ "--pin": pinColor(row.type, "data") } as React.CSSProperties}
+									style={mixable({ "--pin": pinColor(row.type, "data") }) as React.CSSProperties}
 								>
 									{row.type}
 								</span>
@@ -2219,14 +2220,14 @@ function CommentView({
 	return (
 		<div
 			className={cx("comment", isDoc && "comment-doc", selected && "comment--selected")}
-			style={{
+			style={mixable({
 				left: comment.x,
 				top: comment.y,
 				width: comment.w,
 				height: comment.h,
 				zIndex: LAYER.comment + depth,
 				["--comment-color" as string]: color,
-			}}
+			})}
 		>
 			<div
 				className="bar"

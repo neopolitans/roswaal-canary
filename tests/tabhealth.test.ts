@@ -45,3 +45,20 @@ describe("healthOfScript", () => {
 		expect(healthOfScript(script, registry)).toBe(first);
 	});
 });
+
+// The Luau tab in front takes what its editor marks (the author, on an iPad, 15 Dec 2026).
+describe("a Luau file's marks", () => {
+	it("is red with an error among warnings", () => {
+		expect(
+			healthOf([
+				{ severity: "warning", message: "a", line: 2 },
+				{ severity: "error", message: "b", line: 5 },
+			] as const),
+		).toBe("error");
+	});
+
+	it("is amber with warnings only, and nothing when clean", () => {
+		expect(healthOf([{ severity: "warning", message: "a", line: 2 }] as const)).toBe("warning");
+		expect(healthOf([])).toBeNull();
+	});
+});

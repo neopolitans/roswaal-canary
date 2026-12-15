@@ -519,8 +519,15 @@ export function SourceView({
 		};
 	}, [jumpRef]);
 
-	// None of this file's problems once it is not on screen.
-	useEffect(() => () => problemsOut.current?.([]), []);
+	// None of this file's problems once it is not on screen, or another file is.
+	useEffect(
+		() => () => {
+			problemLines.current = [];
+			setProblemCounts({ errors: 0, warnings: 0 });
+			problemsOut.current?.([]);
+		},
+		[doc.path],
+	);
 
 	// The file as it is on disk now -- a compile, a save from elsewhere --
 	// unless there is typing here it has not had, which wins until saved,

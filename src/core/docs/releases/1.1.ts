@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.361",
+		date: "2026-12-15",
+		headline: "A Luau tab shows whether its file has problems.",
+		changed: [
+			"The Luau tab in front has a dot beside its name: red with errors, amber with warnings, as the editor marks them. It stays in sight while the on-screen keyboard is up.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.360",
 		date: "2026-12-15",
 		headline: "The code editor ends above the on-screen keyboard.",

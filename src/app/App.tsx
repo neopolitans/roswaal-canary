@@ -1315,14 +1315,19 @@ export function App() {
 		compiledAs.current.get(editor.path) !== editor.script;
 
 	/**
-	 * Each open graph's tab dot in the 1.2.0 layout: red with errors, amber
+	 * The Luau tab in front's dot, and each open graph's in the 1.2.0 layout: red with errors, amber
 	 * with warnings. The graph in front has its diagnostics already; the
 	 * others are compiled once each and kept by script, so they cost nothing
 	 * until they change.
 	 */
 	const tabHealth = useMemo(() => {
-		if (!prefs.nextLayout) return undefined;
 		const health = new Map<string, TabHealth>();
+		// The Luau tab in front, in either layout: what its editor marks. The
+		// on-screen keyboard hides Script analysis, and the tab stays in sight
+		// (the author, on an iPad, 15 Dec 2026). A Luau tab behind it is not checked.
+		const luau = source ? healthOf(fileProblems) : null;
+		if (source && luau) health.set(`luau:${source.path}`, luau);
+		if (!prefs.nextLayout) return health;
 		for (const doc of documents) {
 			if (doc.kind !== "nodescript" && doc.kind !== "function") continue;
 			const found =
@@ -1332,7 +1337,7 @@ export function App() {
 			if (found) health.set(doc.key, found);
 		}
 		return health;
-	}, [prefs.nextLayout, documents, editor.path, diagnostics, registry]);
+	}, [prefs.nextLayout, documents, editor.path, diagnostics, registry, source, fileProblems]);
 
 	/** What `P` previews, and the function's name when that is a whole function. */
 	const previewScope = useMemo(() => {

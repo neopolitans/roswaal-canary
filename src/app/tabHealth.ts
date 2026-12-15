@@ -13,8 +13,13 @@ import type { NodeScript } from "../core/schema.js";
 
 export type TabHealth = "warning" | "error";
 
-/** The worst of a script's diagnostics, or null when there are none. */
-export function healthOf(diagnostics: readonly Diagnostic[]): TabHealth | null {
+/**
+ * The worst of a script's diagnostics, or of what a Luau file's editor marks,
+ * or null when there are none.
+ */
+export function healthOf<D extends Pick<Diagnostic, "severity">>(
+	diagnostics: readonly D[],
+): TabHealth | null {
 	let worst: TabHealth | null = null;
 	for (const d of diagnostics) {
 		if (d.severity === "error") return "error";

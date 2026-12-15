@@ -239,11 +239,9 @@ export function GraphTabs({
 								className={cx("tab-health", `tab-health--${health.get(doc.key)}`)}
 								role="img"
 								aria-label={health.get(doc.key) === "error" ? "Errors" : "Warnings"}
-								title={
-									health.get(doc.key) === "error"
-										? "This graph has errors"
-										: "This graph has warnings"
-								}
+								title={`This ${doc.kind === "luau" ? "file" : "graph"} has ${
+									health.get(doc.key) === "error" ? "errors" : "warnings"
+								}`}
 							/>
 						)}
 						{doc.dirty && <span className="tab-dirty" aria-hidden />}

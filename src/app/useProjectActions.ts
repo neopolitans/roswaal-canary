@@ -57,6 +57,7 @@ export interface ProjectActionsContext {
 		root: string,
 		init?: boolean | NewProjectChoice,
 		quiet?: boolean,
+		replaced?: boolean,
 	) => Promise<boolean>;
 	refreshTree: () => Promise<void>;
 	openEntry: (entry: TreeEntry) => Promise<void>;
@@ -698,6 +699,9 @@ export function useProjectActions(context: ProjectActionsContext) {
 				});
 				if (ok !== true) return;
 
+				// What is waiting is written first, so nothing is lost if this fails;
+				// the zip then replaces it.
+				await saves.flushAll();
 				const { pick, skipped } = await preview.open();
 				let root: string;
 				if ("root" in pick) {
@@ -714,7 +718,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 					if (setUp !== true) return;
 					root = (await pick.initialise()).root;
 				}
-				await loadProject(root);
+				await loadProject(root, false, false, true);
 				setIntroOpen(false);
 				// One dialog at a time: each replaces the last, so the notice is
 				// answered before the offer is made.
@@ -733,7 +737,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That zip could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify, importRojo],
+		[ask, loadProject, notify, importRojo, saves],
 	);
 
 	/**
@@ -785,12 +789,13 @@ export function useProjectActions(context: ProjectActionsContext) {
 				});
 				if (typeof answer !== "string") return;
 				const chosen = JSON.parse(answer) as FormAnswers;
+				await saves.flushAll();
 				const { root, leftInPlace } = await preview.open({
 					name: String(chosen.name || preview.name),
 					scope: chosen.scope === "all" ? "all" : "rojo",
 					dedupe: chosen.dedupe === true,
 				});
-				await loadProject(root);
+				await loadProject(root, false, false, true);
 				setIntroOpen(false);
 				if (leftInPlace > 0) {
 					notify(
@@ -802,7 +807,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That place could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify],
+		[ask, loadProject, notify, saves],
 	);
 
 	/**
@@ -882,14 +887,16 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const name = String(chosen.name ?? "").trim();
 			const problem = where === "browser" ? projectNameProblem(name) : null;
 			if (problem) throw new Error(problem);
+			await saves.flushAll();
 			const made = await makeProject({ name, target, place, where });
 			if (!made) return;
-			await loadProject(made.root);
+			// Kept in this browser, it replaces the project there, at the same root.
+			await loadProject(made.root, false, false, where === "browser");
 			setIntroOpen(false);
 		} catch (err) {
 			notify("The project could not be made", errorMessage(err));
 		}
-	}, [ask, loadProject, notify, setIntroOpen]);
+	}, [ask, loadProject, notify, setIntroOpen, saves]);
 
 	/**
 	 * The folder from last time, reopened.

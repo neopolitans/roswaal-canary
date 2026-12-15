@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.367",
+		date: "2026-12-15",
+		headline:
+			"A place, zip or new project that replaces the browser's project closes the old project's tabs.",
+		fixed: [
+			"Opening a place, a zip or a new project in place of the project kept in this browser closes every tab of the project it replaces. They stayed open, as the new project has the same place in the browser. Waiting edits are written first, so nothing is lost if opening fails.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.366",
 		date: "2026-12-15",
 		headline: "Import as graph gives an operator between datatypes its datatype's node.",

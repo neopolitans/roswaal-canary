@@ -1406,6 +1406,12 @@ export function App() {
 			root: string,
 			init: boolean | NewProjectChoice = false,
 			quiet = false,
+			/**
+			 * The project at `root` was just replaced by another -- a place, a zip
+			 * or a new project, in the one this browser keeps -- so what is open
+			 * belongs to the one gone, at the same root (the author, 15 Dec 2026).
+			 */
+			replaced = false,
 		): Promise<boolean> => {
 			// Another project: what this one holds is written, and its tabs close
 			// once the other has opened. Every way in comes through here -- Open
@@ -1424,8 +1430,10 @@ export function App() {
 						: init
 							? await api.initProject(root)
 							: await api.openProject(root);
-				// What is open belongs to the project left, or to none (Home).
-				if (info.root !== leaving) store.closeAll();
+				// What is open belongs to the project left, or to none (Home), or
+				// to the one this replaced, whose waiting writes are forgotten.
+				if (replaced) saves.drop("");
+				if (replaced || info.root !== leaving) store.closeAll();
 				api.setProjectRoot(info.root);
 				openRoot.current = info.root;
 				setProject(info);
@@ -1455,7 +1463,7 @@ export function App() {
 				setBusy(null);
 			}
 		},
-		[settleProject],
+		[settleProject, saves],
 	);
 
 	/**

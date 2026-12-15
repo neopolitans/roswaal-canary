@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.365",
+		date: "2026-12-15",
+		headline: "Wires under nodes can be hidden, and a hand-written Luau tab imports as a graph.",
+		added: [
+			"Settings › Canvas › Wires under nodes: Dashed, the default, or Hidden, which leaves out a wire's dashed stretch across a node it passes under, on the canvas and in the docs' graphs.",
+			"A hand-written Luau tab's More menu has Import as graph, or Reimport as graph, as the Project tree does.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.364",
 		date: "2026-12-15",
 		headline: "The tab list button keeps its place at the end of a full row of tabs.",

@@ -201,6 +201,10 @@ export function settingsPage(): DocPage {
 						"**Curved** is a bezier out of each pin, and the default. **Rigid** turns at right angles only. **Angular** leaves the pin level, takes one straight run to the other end, and arrives level — a diagonal rather than a cut corner. Where the input is *behind* the output there is no straight line to take, so angular borrows rigid's lane out and back, with its corners cut.",
 					],
 					[
+						"Wires under nodes",
+						"**Dashed**, the default, draws a wire that passes under a node faint and dashed across it, so you can follow it. **Hidden** leaves that stretch out. Either way the wire stops short of the node's edges, so it never looks wired to a pin it passes.",
+					],
+					[
 						"Node corners",
 						"Rounded or square. Capsule getters and reroute knots keep their shapes either way — a pill and a circle are what say *this is a value* and *this is a bend in the wire*, and neither has a title to say it instead.",
 					],

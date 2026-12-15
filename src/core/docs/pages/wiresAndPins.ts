@@ -177,7 +177,7 @@ export function wiresAndPinsPage({ registry }: PageContext): DocPage {
 				text:
 					"Wires are drawn one of three ways, set under **Settings → Canvas → Wires**: **Curved**, the " +
 					"default, **Rigid**, or **Angular**. The pictures in these docs follow that setting, " +
-					"and your **Node corners** too.",
+					"and your **Node corners** and **Wires under nodes** too.",
 			},
 
 			{ t: "h", level: 2, text: "Reroute knots" },

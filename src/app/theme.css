@@ -20032,6 +20032,16 @@ select:not(.literal):not([multiple]) {
 	}
 }
 
+/* ------------------------------------------------- wires under nodes */
+
+/* Settings › Canvas › Wires under nodes, Hidden: the dashed stretch of a wire
+   across a node it passes under is left out, on the canvas (svg.wires-over)
+   and in the docs' graphs (g.wire-over). The cut round the node stays. */
+[data-underpass="off"] .wires-over,
+[data-underpass="off"] .wire-over {
+	display: none;
+}
+
 /* --------------------------------------------- the code editor's foot */
 
 /* A Luau tab (canary.334, the concept the author approved on 10 Dec 2026):

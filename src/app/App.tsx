@@ -2918,6 +2918,12 @@ export function App() {
 	// a generated Luau file in front was written from (the author, on an iPad,
 	// 15 Dec 2026: Compiled and Compiling were missing there).
 	const writtenFrom = source && !source.orphaned ? (source.generatedFrom ?? null) : null;
+	// A hand-written Luau file in front, as the tree has it: what Import as graph takes.
+	const frontEntry =
+		source && !source.generatedFrom && !source.orphaned && project
+			? findTreeEntry(project.tree, source.path)
+			: undefined;
+	const importable = frontEntry?.kind === "luau" ? frontEntry : undefined;
 	const buildPath = graphOpen ? editor.path : writtenFrom;
 	const buildScript = graphOpen
 		? editor.script
@@ -3849,6 +3855,14 @@ export function App() {
 											}
 										}}
 										onReveal={(path) => void api.reveal(path)}
+										{...(importable
+											? {
+													onImport: {
+														again: Boolean(importable.graph),
+														run: () => void importLuauFile(importable),
+													},
+												}
+											: {})}
 										{...(source.generatedFrom
 											? {
 													draft: {

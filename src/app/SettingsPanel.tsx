@@ -846,6 +846,30 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					</div>
 				</Row>
 
+				<Row
+					label="Wires under nodes"
+					help={
+						prefs.underpassShown
+							? "A wire passing under a node is drawn faint and dashed across it."
+							: "A wire passing under a node is hidden there, and still kept clear of its pins."
+					}
+				>
+					<div className="segmented">
+						<button
+							className={prefs.underpassShown ? "on" : ""}
+							onClick={() => onPrefs({ underpassShown: true })}
+						>
+							Dashed
+						</button>
+						<button
+							className={!prefs.underpassShown ? "on" : ""}
+							onClick={() => onPrefs({ underpassShown: false })}
+						>
+							Hidden
+						</button>
+					</div>
+				</Row>
+
 				<Row label="Node corners" help="Getters and reroute knots keep their shapes either way.">
 					<div className="segmented">
 						<button

@@ -123,6 +123,7 @@ export function applyTheme(theme: Theme | undefined): void {
  */
 export const CHROME_PREFERENCES: readonly (keyof Preferences)[] = [
 	"roundedNodes",
+	"underpassShown",
 	"docsFont",
 	"gridPattern",
 	"gridContrast",
@@ -150,6 +151,9 @@ export function applyChrome(prefs: Preferences): void {
 	// node keeps its width, and shown by these. See "Class icons on nodes".
 	document.documentElement.dataset.nodeIcons = prefs.nodeClassIcons ? "on" : "off";
 	document.documentElement.dataset.pickerIcons = prefs.pickerClassIcons ? "on" : "off";
+	// Wires' dashed stretches across the nodes they pass under, on the canvas
+	// and in the docs' graphs: see "Wires under nodes" in theme.css.
+	document.documentElement.dataset.underpass = prefs.underpassShown ? "on" : "off";
 }
 
 /**

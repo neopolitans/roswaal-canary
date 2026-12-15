@@ -139,6 +139,11 @@ export interface SourceViewProps {
 	/** Hands the file to VS Code, reporting which editor answered. */
 	onEdit: (path: string) => void;
 	onReveal: (path: string) => void;
+	/**
+	 * A hand-written file: Import as graph, as the tree offers it, or Reimport
+	 * when it has a graph already (the author, on an iPad, 15 Dec 2026).
+	 */
+	onImport?: { again: boolean; run: () => void };
 	/** Saves a hand-written file's text; without it, the file is read-only here. */
 	onSave?: (path: string, text: string) => Promise<void>;
 	/**
@@ -238,6 +243,7 @@ export function SourceView({
 	onOpenGraph,
 	onEdit,
 	onReveal,
+	onImport,
 	onSave,
 	draft,
 	orphan,
@@ -772,6 +778,15 @@ export function SourceView({
 					<MoreButton
 						title={`More: ${name}`}
 						sections={[
+							{
+								entries: [
+									onImport && {
+										label: onImport.again ? "Reimport as graph" : "Import as graph",
+										icon: "graph",
+										run: onImport.run,
+									},
+								],
+							},
 							{
 								entries: [
 									{ label: copied ? "Copied" : "Copy", icon: "copy", run: copy },

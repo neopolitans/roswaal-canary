@@ -123,6 +123,13 @@ export interface Preferences {
 	 */
 	roundedNodes: boolean;
 	/**
+	 * A wire passing under a node it does not join has its hidden stretch drawn
+	 * faint and dashed across the node (`core/underpass.ts`). Off leaves the
+	 * stretch out; the wire is still cut back round the node either way, so it
+	 * never reads as starting at a pin there (the author, 15 Dec 2026).
+	 */
+	underpassShown: boolean;
+	/**
 	 * The grid behind graphs: a dot at every point Shift-drag snaps to, or the
 	 * ruled lines Roswaal drew before 0.150.0.
 	 *
@@ -468,6 +475,7 @@ export const DEFAULTS: Preferences = {
 	reopenLastProject: true,
 	wireStyle: "curved",
 	roundedNodes: true,
+	underpassShown: true,
 	gridPattern: "dots",
 	gridContrast: "auto",
 	classIcons: "filled",
@@ -591,6 +599,8 @@ export function readPreferences(): Preferences {
 			: DEFAULTS.wireStyle,
 		roundedNodes:
 			typeof stored.roundedNodes === "boolean" ? stored.roundedNodes : DEFAULTS.roundedNodes,
+		underpassShown:
+			typeof stored.underpassShown === "boolean" ? stored.underpassShown : DEFAULTS.underpassShown,
 		gridPattern: GRID_PATTERNS.some((g) => g.value === stored.gridPattern)
 			? (stored.gridPattern as GridPattern)
 			: DEFAULTS.gridPattern,

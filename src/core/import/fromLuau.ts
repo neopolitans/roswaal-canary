@@ -725,7 +725,21 @@ class Importer {
 		const pair = OPERATOR_PAIRS[op];
 		const def = many ?? pair;
 		if (!def) return undefined;
-		if (ARITHMETIC.has(op) && !(numeric(e.left) && numeric(e.right))) return undefined;
+		if (ARITHMETIC.has(op) && !(numeric(e.left) && numeric(e.right))) {
+			// Not numbers: the datatype's own operator node, where one fits what is
+			// known of the two sides -- `CFrame ×` for `part.CFrame * CFrame.new(...)`.
+			// It writes the same `a * b`; its pins say what flows through them.
+			const typed =
+				this.target === "roblox" && e.left.kind !== "cast" && e.right.kind !== "cast"
+					? typedOperator(op, typeOf(e.left), typeOf(e.right))
+					: undefined;
+			if (!typed) return undefined;
+			const id = make(typed.def, {});
+			if (!id) return undefined;
+			this.feed(operand(e.left, 1), { node: id, pin: typed.leftPin });
+			this.feed(operand(e.right, 2), { node: id, pin: typed.rightPin });
+			return { kind: "wire", node: id, pin: "result" };
+		}
 		if (op === "^" && negation(e.right)) return undefined;
 		// A run of the one operator: `a + b + c` is ((a + b) + c), `a .. b .. c` is (a .. (b .. c)).
 		const operands: Expr[] = [];
@@ -1954,6 +1968,11 @@ class Importer {
 				return property && !property.enum ? simpleType(property.type) : undefined;
 			}
 			case "binary": {
+				// `a * b` between datatypes: what the typed operator node gives back.
+				if (ARITHMETIC.has(e.op) && this.target === "roblox") {
+					return typedOperator(e.op, this.knownType(e.left, scope), this.knownType(e.right, scope))
+						?.result;
+				}
 				// `player.Character or player.CharacterAdded:Wait()`: both sides agree.
 				if (e.op !== "or") return undefined;
 				const left = this.knownType(e.left, scope);
@@ -1965,7 +1984,10 @@ class Importer {
 					if (named) return named;
 				}
 				const template = this.libraryCall(e, scope, ["expr", "call"]);
-				return template ? templateReturns(template) : undefined;
+				if (template) return templateReturns(template);
+				// A datatype's constructor gives back the datatype:
+				// `CFrame.fromEulerAnglesXYZ(0, 1, 0)` is a CFrame.
+				return this.target === "roblox" ? constructed(e, scope) : undefined;
 			}
 			case "methodCall": {
 				// `game:GetService("Players")`, as an aliased service local has it.
@@ -3000,6 +3022,69 @@ const OPERATOR_PAIRS: Record<string, string> = {
 
 /** The number nodes' operators: their operands must be numbers, or not known to be anything else. */
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "^"]);
+
+/** A datatype's operator node: `CFrame ×`, `Vector3 × Scalar`, `CFrame + Vector3`. */
+interface TypedOperator {
+	def: string;
+	left: string;
+	right: string;
+	leftPin: string;
+	rightPin: string;
+	result: string;
+}
+
+/**
+ * The library's datatype operator nodes, by operator: a pure operator node
+ * whose result is written `$in.x OP $in.y`, its two inputs typed. Read off
+ * the library rather than listed, so a node added there is found here.
+ */
+let typedOperators: Map<string, TypedOperator[]> | undefined;
+
+/**
+ * The datatype operator node for `op` between what is known of its two sides,
+ * or undefined unless exactly one fits. A side not known fits any; two sides
+ * both unknown, or both numbers, are the number node's.
+ */
+function typedOperator(
+	op: string,
+	left: string | undefined,
+	right: string | undefined,
+): TypedOperator | undefined {
+	if ((left === undefined || left === "number") && (right === undefined || right === "number"))
+		return undefined;
+	if (!typedOperators) {
+		typedOperators = new Map();
+		for (const def of registry().values()) {
+			if (def.display !== "operator" || !def.pure || def.compilesTo.kind !== "expr") continue;
+			const written = def.compilesTo.outputs.result;
+			const parts = written ? /^\$in\.(\w+) (\S+) \$in\.(\w+)$/.exec(written) : null;
+			if (!parts) continue;
+			const [, leftPin, symbol, rightPin] = parts;
+			const leftType = def.inputs.find((pin) => pin.id === leftPin)?.type;
+			const rightType = def.inputs.find((pin) => pin.id === rightPin)?.type;
+			const result = def.outputs.find((pin) => pin.id === "result")?.type;
+			if (!leftType || !rightType || !result || symbol !== def.operator) continue;
+			if (leftType === "number" && rightType === "number") continue;
+			const list = typedOperators.get(symbol) ?? [];
+			list.push({ def: def.id, left: leftType, right: rightType, leftPin, rightPin, result });
+			typedOperators.set(symbol, list);
+		}
+	}
+	const fits = (typedOperators.get(op) ?? []).filter(
+		(t) => (left === undefined || left === t.left) && (right === undefined || right === t.right),
+	);
+	return fits.length === 1 ? fits[0] : undefined;
+}
+
+/** `CFrame.fromEulerAnglesXYZ(...)`'s datatype: a constructor of it, its name not a local's. */
+function constructed(e: Extract<Expr, { kind: "call" }>, scope: Scope): string | undefined {
+	const callee = e.callee;
+	if (callee.kind !== "index" || callee.object.kind !== "name") return undefined;
+	const type = callee.object.name;
+	if (scope.get(type)) return undefined;
+	const datatype = ENGINE.datatypes[type];
+	return datatype?.constructors.some((c) => c.name === callee.name.name) ? type : undefined;
+}
 
 /** The operator nodes drawn as pills, which keep brackets of their own (`parens`). */
 const OPERATOR_PILLS: ReadonlySet<string> = new Set([

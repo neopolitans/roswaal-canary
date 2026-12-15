@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.366",
+		date: "2026-12-15",
+		headline: "Import as graph gives an operator between datatypes its datatype's node.",
+		fixed: [
+			"An operator between datatypes imports as the datatype's own node, such as CFrame × for `part.CFrame * CFrame.fromEulerAnglesXYZ(0, 0.05, 0)`, where it was Multiply with a number result. A datatype's constructor, such as `CFrame.new` or `Vector3.new`, is known to give that datatype. The Luau written is the same.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.365",
 		date: "2026-12-15",
 		headline: "Wires under nodes can be hidden, and a hand-written Luau tab imports as a graph.",

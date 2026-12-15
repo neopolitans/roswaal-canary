@@ -6224,6 +6224,12 @@ button.start-tile:disabled {
 	display: contents;
 }
 
+/* An empty slot opening the Build button (a hand-written file, no draft) has
+   nothing for the divider to set apart from the menu arrow. */
+.source-slot:empty:first-child + .divider {
+	display: none;
+}
+
 /* The name in the corner, as a graph has "Script Main" (.canvas .watermark). */
 .source-mark {
 	position: absolute;

@@ -60,7 +60,12 @@ export function AnalysisPill(props: {
 	 * The card, for a touch screen, where it opens under the button. `close`
 	 * puts it away: its × and a picked problem call it.
 	 */
-	card: (close: () => void) => ReactNode;
+	card?: (close: () => void) => ReactNode;
+	/**
+	 * A Luau tab, where Script analysis sits under the code: the button shows
+	 * and hides it there, on any screen, in place of the card's own ways.
+	 */
+	under?: { shown: boolean; onToggle: () => void };
 }) {
 	const cards = useWorkspaceControls();
 	const phone = usePhone();
@@ -69,10 +74,11 @@ export function AnalysisPill(props: {
 	const button = useRef<HTMLButtonElement>(null);
 	const [shown, setShown] = useState(false);
 	const close = useCallback(() => setShown(false), []);
-	const popover = cards.compact;
+	const under = props.under;
+	const popover = !under && cards.compact;
 	// On a computer the button is lit while the card is on screen, folded or not.
 	const onScreen = !popover && cards.cardShown("analysis");
-	const pressed = popover ? shown : onScreen;
+	const pressed = under ? under.shown : popover ? shown : onScreen;
 
 	// A touch screen's card is put away when the window stops being one.
 	useEffect(() => {
@@ -80,6 +86,10 @@ export function AnalysisPill(props: {
 	}, [popover]);
 
 	const toggle = () => {
+		if (under) {
+			under.onToggle();
+			return;
+		}
 		if (popover) {
 			setShown((was) => !was);
 			return;
@@ -118,7 +128,7 @@ export function AnalysisPill(props: {
 					{total === 0 ? "✓" : total}
 				</span>
 			</button>
-			{popover && shown && (
+			{popover && shown && props.card && (
 				<AnalysisPopover anchor={button} onClose={close}>
 					{props.card(close)}
 				</AnalysisPopover>

@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.363",
+		date: "2026-12-15",
+		headline: "A Luau tab has the Analysis button, and the Build button speaks for its graph.",
+		changed: [
+			"In a Luau tab, the Analysis button shows and hides Script analysis under the code, with the file's count.",
+			"In the 1.2.0 layout, a Luau file written from a graph has its graph's Compiled, Compiling or Compile script on the Build button, before the file's own actions. A hand-written file no longer leaves a divider beside the Build arrow.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.362",
 		date: "2026-12-15",
 		headline: "The code editor's strip keeps the on-screen keyboard up.",

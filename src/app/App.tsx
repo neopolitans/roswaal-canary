@@ -326,6 +326,8 @@ export function App() {
 	// is a reason to stop editing the graph.
 	const [compiling, setCompiling] = useState(false);
 	const [statusOpen, setStatusOpen] = useState(true);
+	// Script analysis under the code in a Luau tab: the Analysis button shows and hides it.
+	const [codeAnalysis, setCodeAnalysis] = useState(true);
 	// A touch screen: Script analysis opens from the top row rather than sitting on the graph.
 	const compact = useCompact();
 	const phone = usePhone();
@@ -1301,18 +1303,12 @@ export function App() {
 	const diagnostics: Diagnostic[] = compiled?.diagnostics ?? [];
 
 	/**
-	 * The 1.2.0 Build button's Manual dot: the graph in front has changed since
-	 * it was last compiled. Each graph's script as it stood then, by path; an
+	 * The 1.2.0 Build button's Manual dot: the graph it speaks for has changed
+	 * since it was last compiled (see `buildChanges`). Each graph's script as it stood then, by path; an
 	 * edit makes a new script, so a different one is a change. A graph first
 	 * seen counts as compiled, as nothing says otherwise.
 	 */
 	const compiledAs = useRef(new Map<string, NodeScript>());
-	if (editor.path && editor.script && !compiledAs.current.has(editor.path))
-		compiledAs.current.set(editor.path, editor.script);
-	const uncompiled =
-		editor.path !== null &&
-		editor.script !== null &&
-		compiledAs.current.get(editor.path) !== editor.script;
 
 	/**
 	 * The Luau tab in front's dot, and each open graph's in the 1.2.0 layout: red with errors, amber
@@ -2918,6 +2914,20 @@ export function App() {
 
 	// A graph is what the centre shows: not a node map, a source file or aliases.
 	const graphOpen = !source && !mapDoc && !aliasDoc && editor.script !== null;
+	// What the 1.2.0 Build button speaks for: the graph in front, or the graph
+	// a generated Luau file in front was written from (the author, on an iPad,
+	// 15 Dec 2026: Compiled and Compiling were missing there).
+	const writtenFrom = source && !source.orphaned ? (source.generatedFrom ?? null) : null;
+	const buildPath = graphOpen ? editor.path : writtenFrom;
+	const buildScript = graphOpen
+		? editor.script
+		: writtenFrom
+			? (store.document(writtenFrom)?.script ?? null)
+			: null;
+	if (buildPath && buildScript && !compiledAs.current.has(buildPath))
+		compiledAs.current.set(buildPath, buildScript);
+	const buildChanges =
+		buildPath !== null && buildScript !== null && compiledAs.current.get(buildPath) !== buildScript;
 	const showInspector = graphOpen && editor.selection.size === 1;
 	// What the Panels menu offers: the panels for what is in front.
 	const offered = panelsFor(
@@ -3258,18 +3268,28 @@ export function App() {
 							build={
 								prefs.nextLayout
 									? {
-											graph: graphOpen,
+											graph: graphOpen || writtenFrom !== null,
 											compiling,
-											changes: uncompiled,
-											canCompile: editor.path !== null,
+											changes: buildChanges,
+											canCompile: buildPath !== null,
 											onCompileScript: () => {
-												if (editor.path) void runCompile(editor.path, true, false, true);
+												if (buildPath) void runCompile(buildPath, true, false, true);
 											},
+											keepAction: writtenFrom !== null,
 										}
 									: undefined
 							}
 							analysis={
-								placeDoc || source ? undefined : (
+								placeDoc ? undefined : source ? (
+									<AnalysisPill
+										counts={countOf(fileProblems)}
+										onOpen={() => setCodeAnalysis(true)}
+										under={{
+											shown: codeAnalysis,
+											onToggle: () => setCodeAnalysis((shown) => !shown),
+										}}
+									/>
+								) : (
 									<AnalysisPill
 										counts={countOf(mapAnalysis ? mapAnalysis.problems : diagnostics)}
 										onOpen={setStatusOpen}
@@ -3861,7 +3881,7 @@ export function App() {
 												}
 											: {})}
 										slots={{ tools: sourceTools, action: sourceAction, strip: sourceStrip }}
-										foot={analysisPanel}
+										foot={codeAnalysis ? analysisPanel : undefined}
 										onProblems={setFileProblems}
 										jumpRef={sourceJump}
 										onSave={async (path, text) => {

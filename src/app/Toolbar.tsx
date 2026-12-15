@@ -404,6 +404,12 @@ export interface BuildState {
 	/** The graph has a file to compile to. */
 	canCompile: boolean;
 	onCompileScript: () => void;
+	/**
+	 * A Luau file written from the graph is in front, not the graph: the state
+	 * is its graph's, and the file's own actions (a draft's Apply to graph)
+	 * follow it.
+	 */
+	keepAction?: boolean;
 }
 
 const NO_BUILD: BuildState = {
@@ -486,6 +492,13 @@ function BuildGroup({
 				</button>
 			);
 		}
+		if (state.keepAction && action)
+			main = (
+				<>
+					{main}
+					{action}
+				</>
+			);
 	}
 	return (
 		<ToolGroup title="Build — compiling, and how generated Luau reaches disk">

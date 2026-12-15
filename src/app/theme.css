@@ -876,12 +876,18 @@ select optgroup {
 	box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* The end of the group: a drop target, and the home of the list button. */
+/* The end of the group: a drop target, and the home of the list button. It
+   stays at the row's end while the tabs scroll under it: a full bar narrows
+   the row by a few pixels, and from its start the button lost the group's
+   padding (the author, on an iPad, 15 Dec 2026). */
 .tab-rest {
 	display: flex;
 	align-items: center;
 	flex: none;
 	min-width: 8px;
+	position: sticky;
+	right: 0;
+	background: var(--bg-panel);
 }
 
 .tab-list {

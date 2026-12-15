@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.364",
+		date: "2026-12-15",
+		headline: "The tab list button keeps its place at the end of a full row of tabs.",
+		fixed: [
+			"When the top row is full and the tabs scroll sideways, the tab list button stays at the end of the row with its margin, and the tab in front is kept clear of it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.363",
 		date: "2026-12-15",
 		headline: "A Luau tab has the Analysis button, and the Build button speaks for its graph.",

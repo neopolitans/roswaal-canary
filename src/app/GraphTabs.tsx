@@ -135,14 +135,26 @@ export function GraphTabs({
 	const activeKey = documents.find((d) => d.active)?.key;
 	useLayoutEffect(() => {
 		const el = row.current;
-		const tab = [...(el?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])].find(
-			(t) => t.dataset.tab === activeKey,
-		);
-		if (!el || !tab) return;
-		const box = el.getBoundingClientRect();
-		const at = tab.getBoundingClientRect();
-		if (at.left < box.left) el.scrollLeft -= box.left - at.left + 8;
-		else if (at.right > box.right) el.scrollLeft += at.right - box.right + 8;
+		if (!el) return;
+		const keepInView = () => {
+			const tab = [...el.querySelectorAll<HTMLElement>("[data-tab]")].find(
+				(t) => t.dataset.tab === activeKey,
+			);
+			if (!tab) return;
+			const box = el.getBoundingClientRect();
+			const at = tab.getBoundingClientRect();
+			// The list button stays at the row's end (.tab-rest is sticky): clear of it.
+			const end = box.right - (el.querySelector(".tab-rest")?.getBoundingClientRect().width ?? 0);
+			if (at.left < box.left) el.scrollLeft -= box.left - at.left + 8;
+			else if (at.right > end) el.scrollLeft += at.right - end + 8;
+		};
+		keepInView();
+		// And when the row narrows after: the bar's other groups change as a
+		// document opens, which left the new tab under the list button.
+		if (typeof ResizeObserver === "undefined") return;
+		const watch = new ResizeObserver(keepInView);
+		watch.observe(el);
+		return () => watch.disconnect();
 	}, [activeKey]);
 	// The tab being dragged, and the one it would land before.
 	const [drag, setDrag] = useState<{ key: string; before: string | null } | null>(null);

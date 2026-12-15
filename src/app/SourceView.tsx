@@ -897,7 +897,15 @@ export function SourceView({
 	const strip = slots?.strip
 		? createPortal(
 				<>
-					<div className="side-strip tool-group source-strip" role="toolbar" aria-label="Text">
+					<div
+						className="side-strip tool-group source-strip"
+						role="toolbar"
+						aria-label="Text"
+						// A tap on the strip leaves focus in the code, so the on-screen
+						// keyboard stays up: taking focus dropped it, and Undo's own
+						// focus raised it again (the author, on an iPad, 15 Dec 2026).
+						onMouseDown={(e) => e.preventDefault()}
+					>
 						<button
 							className="tb icon-only"
 							title="Smaller text"
@@ -964,14 +972,7 @@ export function SourceView({
 						{keyboard > 0 && problemCounts.errors + problemCounts.warnings > 0 && (
 							<>
 								<span className="strip-rule" />
-								<button
-									className="tb source-problems"
-									title="Next problem"
-									// The tap keeps the keyboard: focus stays in the code.
-									onPointerDown={(e) => e.preventDefault()}
-									onMouseDown={(e) => e.preventDefault()}
-									onClick={nextProblem}
-								>
+								<button className="tb source-problems" title="Next problem" onClick={nextProblem}>
 									{problemCounts.errors > 0 && (
 										<span className="err">{plural(problemCounts.errors, "error")}</span>
 									)}

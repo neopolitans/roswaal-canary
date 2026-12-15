@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.362",
+		date: "2026-12-15",
+		headline: "The code editor's strip keeps the on-screen keyboard up.",
+		fixed: [
+			"Tapping Undo, Redo or another button on the code editor's strip no longer closes and reopens the on-screen keyboard.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.361",
 		date: "2026-12-15",
 		headline: "A Luau tab shows whether its file has problems.",

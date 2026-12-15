@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.0",
+	version: "0.146.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.1",
+			roswaal: "1.1.0-canary.368",
+			date: "2026-12-15",
+			text: "From the author's iPad and a screen recording of Exodus2. The bar has Undo and Redo, which step the place's history through Explorer's DataModel view (setPlaceStepper in placeHistory). Part's subclasses (FlagStand, Platform, Seat, SkateboardPlatform, SpawnLocation) are drawn with their Shape (scene.ts SHAPED). updatePlace draws cached unions into the one scene it gives (unionsNow), so loadUnions no longer gives the scene again with its meshes, which WebGpuView.setMeshes rebuilt once more for each batch: up to four whole-scene builds an edit, now one. It gives the lighting, sky and sun image again only when the place's lighting changed, as setLighting made the reflections and light grid stale each time.",
+		},
 		{
 			version: "0.146.0",
 			roswaal: "1.1.0-canary.359",

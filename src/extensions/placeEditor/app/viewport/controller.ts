@@ -831,18 +831,27 @@ export class ViewportController {
 			return;
 		}
 		const drag = this.drag;
-		this.place = place;
 		this.host = place;
 		this.adopt(place);
-		view.setScene(place);
-		this.loadLooks(view, place);
+		// Its unions in the one scene given, where every one has been read
+		// already: given late, they built the whole scene again, and their
+		// meshes again with it, up to four times an edit on a large place (the
+		// author's video, 15 Dec 2026).
+		const drawn = this.unionsNow(place);
+		this.place = drawn;
+		view.setScene(drawn);
+		this.loadLooks(view, drawn);
 		this.loadImages(view, place);
-		view.setLighting(litFor(place.lighting, this.state.render.features));
-		this.loadSky(view, place.lighting);
-		this.loadSunImage(view, place.lighting);
+		// The lighting again only when the edit changed it: each time, it made
+		// the reflections and the light grid stale for an edit to a part.
+		if (JSON.stringify(place.lighting) !== JSON.stringify(was.lighting)) {
+			view.setLighting(litFor(place.lighting, this.state.render.features));
+			this.loadSky(view, place.lighting);
+			this.loadSunImage(view, place.lighting);
+		}
 		if (JSON.stringify(place.meshes ?? []) !== JSON.stringify(was.meshes ?? []))
-			this.loadMeshes(view, place);
-		this.loadUnions(view, place);
+			this.loadMeshes(view, drawn);
+		this.loadUnions(view, place, drawn !== place);
 		view.setOverlay(this.overlayLines());
 		if (drag) {
 			// From the place as it now is: what the drag holds, where it now stands.
@@ -1575,7 +1584,19 @@ export class ViewportController {
 	 * scene with them added stands in for the host's, so picking and the
 	 * meshes their parts draw follow it.
 	 */
-	private loadUnions(view: ViewRenderer, place: ViewportPlace): void {
+	/**
+	 * The place with its unions drawn in, when every one it uses has been read
+	 * already; else the place as it is, for `loadUnions` to finish.
+	 */
+	private unionsNow(place: ViewportPlace): ViewportPlace {
+		if ((place.unions ?? []).length === 0) return place;
+		const waiting = unionsWaiting(place);
+		if (waiting.length === 0 || waiting.some((asset) => !this.unionModels.has(asset))) return place;
+		return addUnions(place, this.unionModels);
+	}
+
+	/** `drawnAlready`: `unionsNow` put them in the scene given, so only the tally is left. */
+	private loadUnions(view: ViewRenderer, place: ViewportPlace, drawnAlready = false): void {
 		const uses = place.unions ?? [];
 		if (uses.length === 0) return;
 		for (const use of uses) this.words.set(use.id, unionOutline(use));
@@ -1598,6 +1619,10 @@ export class ViewportController {
 			}
 			// A newer place, or a drag under way, which a union drawn now would undo.
 			if (this.view !== view || this.host !== place || this.drag) return;
+			if (drawnAlready) {
+				for (const asset of waiting) this.tally.give(`union:${asset}`);
+				return;
+			}
 			const drawn = addUnions(place, this.unionModels);
 			for (const asset of waiting)
 				if (this.unionModels.has(asset)) this.tally.give(`union:${asset}`);

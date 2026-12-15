@@ -160,7 +160,7 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"`Ctrl` + `Z` undoes the last change to the place, a deletion included, and `Ctrl` + " +
 					"`Y` redoes it, from the place's tab, DataModel or Properties, saved or not. On a graph " +
-					"they undo the graph.",
+					"they undo the graph. The 3D view's bar has **Undo** and **Redo** too, for a touch screen.",
 			},
 
 			{ t: "h", level: 2, text: "Dragging onto a graph" },

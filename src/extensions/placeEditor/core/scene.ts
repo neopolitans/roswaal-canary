@@ -437,6 +437,19 @@ function vec3(inst: RbxInstance, name: string): number[] | undefined {
 	return Array.isArray(v) ? (v as number[]) : undefined;
 }
 
+/**
+ * Part and the classes made from it, which all have its Shape: a
+ * SpawnLocation or a Seat set to Ball is drawn as one (the author, 15 Dec 2026).
+ */
+const SHAPED: ReadonlySet<string> = new Set([
+	"Part",
+	"FlagStand",
+	"Platform",
+	"Seat",
+	"SkateboardPlatform",
+	"SpawnLocation",
+]);
+
 /** The shape a part is drawn as, from its class, its Shape, and a mesh modifier inside it. */
 function kindOf(inst: RbxInstance, modifier: RbxInstance | undefined): SceneKind {
 	if (modifier) {
@@ -459,7 +472,7 @@ function kindOf(inst: RbxInstance, modifier: RbxInstance | undefined): SceneKind
 	if (inst.className === "WedgePart") return "wedge";
 	if (inst.className === "CornerWedgePart") return "cornerWedge";
 	if (inst.className === "MeshPart") return "mesh";
-	if (inst.className === "Part") {
+	if (SHAPED.has(inst.className)) {
 		// PartType: Ball 0, Block 1, Cylinder 2, Wedge 3, CornerWedge 4.
 		const shape = inst.props.get("shape")?.value ?? inst.props.get("Shape")?.value;
 		return shape === 0

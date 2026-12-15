@@ -59,6 +59,7 @@ import {
 	recordedEach,
 	seen,
 	setHistory,
+	setPlaceStepper,
 	taken,
 	undoKey,
 	undoSteps,
@@ -792,6 +793,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
 	}, [step, showingPage]);
+
+	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
+	useEffect(() => {
+		setPlaceStepper({ project: historyKey(), step: (which) => void step(which) });
+		return () => setPlaceStepper(null);
+	}, [step]);
 
 	/** Whether a change may begin: the first one asks, as a property's does. */
 	const begin = useCallback(

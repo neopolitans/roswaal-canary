@@ -24,6 +24,7 @@ import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
+import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -544,6 +545,9 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		addEventListener("pointerdown", away);
 		return () => removeEventListener("pointerdown", away);
 	}, [snapAt]);
+	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
+	const canUndo = undoCount !== "0";
+	const canRedo = redoCount !== "0";
 	const snapTitle = "Snapping, for dragging the handles, which comes with editing";
 	const popTitle = "Snapping, and the camera's speed";
 	return (
@@ -616,6 +620,21 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 						onClick={() => controller.clear()}
 					/>
 				</span>
+				{/* Ctrl+Z's and Ctrl+Y's, likewise: the place's own history. */}
+				<Tile
+					icon="undo"
+					label="Undo"
+					title="Undo the last change to the place (Ctrl+Z)"
+					disabled={!canUndo}
+					onClick={() => stepPlace("undo")}
+				/>
+				<Tile
+					icon="redo"
+					label="Redo"
+					title="Redo it (Ctrl+Y)"
+					disabled={!canRedo}
+					onClick={() => stepPlace("redo")}
+				/>
 				<span className="vp-rule" />
 				<span className="vp-snaps" title={snapTitle}>
 					<SnapFields snap={state.snap} controller={controller} />

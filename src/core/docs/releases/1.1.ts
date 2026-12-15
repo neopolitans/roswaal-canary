@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.368",
+		date: "2026-12-15",
+		headline: "The 3D view's bar has Undo and Redo, and an edit to a part redraws less.",
+		fixed: [
+			"The 3D view's bar has Undo and Redo for changes to the place, where a touch screen has no Ctrl+Z.",
+			"A SpawnLocation, Seat or other class made from Part is drawn with its Shape, where it was always a block.",
+			"An edit to a part on a place with unions builds the scene once, where it built it, and its meshes, up to four times. An edit that leaves the lighting alone no longer redoes the reflections and the sky.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.367",
 		date: "2026-12-15",
 		headline:

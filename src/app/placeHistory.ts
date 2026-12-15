@@ -127,6 +127,40 @@ export function historyOf(project: string): PlaceHistory {
 
 export function setHistory(project: string, h: PlaceHistory): void {
 	histories.set(project, h);
+	for (const heard of listeners) heard();
+}
+
+// -- the buttons: the viewport bar's Undo and Redo ------------------------------
+
+/**
+ * The place's undo and redo for a button, where a touch screen has no Ctrl+Z
+ * (the author, on an iPad, 15 Dec 2026): Explorer's DataModel view, which
+ * holds the history's requests, gives its step here while it is open.
+ */
+let stepper: { project: string; step: (which: Direction) => void } | null = null;
+const listeners = new Set<() => void>();
+
+export function setPlaceStepper(given: typeof stepper): void {
+	stepper = given;
+	for (const heard of listeners) heard();
+}
+
+/** Undoes or redoes the place's last change, as Ctrl+Z would. */
+export function stepPlace(which: Direction): void {
+	stepper?.step(which);
+}
+
+/** How many steps each way there are: "undo|redo", for a button to follow. */
+export function placeSteps(): string {
+	if (!stepper) return "0|0";
+	const h = historyOf(stepper.project);
+	return `${h.undo.length}|${h.redo.length}`;
+}
+
+/** Hears every change to a history or to who holds the step. */
+export function onPlaceSteps(heard: () => void): () => void {
+	listeners.add(heard);
+	return () => listeners.delete(heard);
 }
 
 /**

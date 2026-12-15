@@ -127,6 +127,17 @@ describe("A place's scene", () => {
 		expect(rows(scene.kinds.wedge.data)[0].id).toBe(2);
 	});
 
+	it("draws the Shape of a class made from Part", () => {
+		// A SpawnLocation set to Ball was drawn as a block (the author, 15 Dec 2026).
+		const scene = sceneOf(
+			part("SpawnLocation", [2, 4, 6], { shape: ["Enum", 0] }),
+			part("Seat", [2, 4, 6], { shape: ["Enum", 2] }),
+		);
+		expect(scene.kinds.ball.count).toBe(1);
+		expect(scene.kinds.cylinder.count).toBe(1);
+		expect(scene.kinds.block.count).toBe(0);
+	});
+
 	it("scales and offsets the shape a mesh modifier stands for", () => {
 		const special = inst("SpecialMesh", {
 			MeshType: ["Enum", 3],

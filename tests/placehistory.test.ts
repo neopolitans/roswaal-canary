@@ -9,11 +9,16 @@ import {
 	applied,
 	EMPTY,
 	LIMIT,
+	onPlaceSteps,
 	type PlaceStep,
 	placeHasKeys,
+	placeSteps,
 	recorded,
 	seen,
+	setHistory,
 	setPlaceInFront,
+	setPlaceStepper,
+	stepPlace,
 	taken,
 	undoKey,
 } from "../src/app/placeHistory.js";
@@ -99,5 +104,30 @@ describe("Ctrl+Z", () => {
 		expect(placeHasKeys(null)).toBe(true);
 		setPlaceInFront(false);
 		expect(placeHasKeys(null)).toBe(false);
+	});
+});
+
+// The viewport bar's Undo and Redo, where a touch screen has no Ctrl+Z
+// (the author, on an iPad, 15 Dec 2026).
+describe("the bar's Undo and Redo", () => {
+	it("have nothing to do until a history's holder gives its step", () => {
+		setPlaceStepper(null);
+		expect(placeSteps()).toBe("0|0");
+		stepPlace("undo");
+	});
+
+	it("follow the history, and step it through its holder", () => {
+		const heard: string[] = [];
+		const stop = onPlaceSteps(() => heard.push(placeSteps()));
+		const asked: string[] = [];
+		setPlaceStepper({ project: "bar-test", step: (which) => asked.push(which) });
+		setHistory("bar-test", recorded(EMPTY, step("Colour"), "v2"));
+		expect(placeSteps()).toBe("1|0");
+		stepPlace("undo");
+		stepPlace("redo");
+		expect(asked).toEqual(["undo", "redo"]);
+		expect(heard).toEqual(["0|0", "1|0"]);
+		stop();
+		setPlaceStepper(null);
 	});
 });

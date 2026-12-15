@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.360",
+		date: "2026-12-15",
+		headline: "The code editor ends above the on-screen keyboard.",
+		changed: [
+			"While the on-screen keyboard is up, the code, the Project column and the strip along the foot end above it. Script analysis makes room, and the strip shows its count of errors and warnings; tap the count to go to the next one.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.359",
 		date: "2026-12-13",
 		headline:

@@ -45,6 +45,7 @@ import { cx } from "./cx.js";
 import { ToolGroup } from "./FloatingTools.jsx";
 import { NOT_HERE, useHostCan } from "./host.js";
 import { Icon } from "./icons.jsx";
+import { keyboardInset, settleFrom } from "./keyboardSettle.js";
 import { luauCompletionSource } from "./luauCompletions.js";
 import { luauExtensions } from "./luauExtensions.js";
 import { luauWarnings } from "./luauLint.js";
@@ -88,6 +89,8 @@ function storedCodeSize(): number {
 		return 12;
 	}
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A Luau file's script class, by Rojo's names for it. */
 function realmOfPath(path: string): ScriptRealm {
@@ -326,6 +329,12 @@ export function SourceView({
 	const [codeSize, setCodeSize] = useState(storedCodeSize);
 	const problemsOut = useRef(onProblems);
 	problemsOut.current = onProblems;
+	// What the editor marks, kept for the note that stands in for Script
+	// analysis while the on-screen keyboard is up.
+	const problemLines = useRef<number[]>([]);
+	const [problemCounts, setProblemCounts] = useState({ errors: 0, warnings: 0 });
+	// How much of the foot the on-screen keyboard covers while the code has it.
+	const [keyboard, setKeyboard] = useState(0);
 	const instancesRef = useRef(instances);
 	instancesRef.current = instances;
 	useEffect(() => {
@@ -455,7 +464,7 @@ export function SourceView({
 							const marked = update.transactions.some((t) =>
 								t.effects.some((e) => e.is(setDiagnosticsEffect)),
 							);
-							if ((marked || update.docChanged) && problemsOut.current) {
+							if (marked || update.docChanged) {
 								const found: FileProblem[] = [];
 								forEachDiagnostic(update.state, (d, from) => {
 									if (d.severity === "error" || d.severity === "warning")
@@ -465,7 +474,13 @@ export function SourceView({
 											line: update.state.doc.lineAt(from).number,
 										});
 								});
-								problemsOut.current(found);
+								problemLines.current = [...new Set(found.map((f) => f.line))].sort((a, b) => a - b);
+								const errors = found.filter((f) => f.severity === "error").length;
+								const warnings = found.length - errors;
+								setProblemCounts((was) =>
+									was.errors === errors && was.warnings === warnings ? was : { errors, warnings },
+								);
+								problemsOut.current?.(found);
 							}
 						}),
 						...editing,
@@ -664,6 +679,60 @@ export function SourceView({
 					: "Saved";
 
 	const chrome = slots !== undefined;
+
+	// The on-screen keyboard: while the code has it, the editor, its strip and
+	// the Project column end above it, not under it (the author, on an iPad,
+	// 15 Dec 2026). The page is put back to the top once the code fits.
+	useEffect(() => {
+		const visible = window.visualViewport;
+		if (!chrome || !visible) return;
+		let frame = 0;
+		const measure = () => {
+			window.cancelAnimationFrame(frame);
+			frame = window.requestAnimationFrame(() => {
+				const here = !!host.current?.contains(document.activeElement);
+				setKeyboard(here ? keyboardInset(visible, window.innerHeight) : 0);
+			});
+		};
+		visible.addEventListener("resize", measure);
+		visible.addEventListener("scroll", measure);
+		document.addEventListener("focusin", measure);
+		document.addEventListener("focusout", measure);
+		measure();
+		return () => {
+			window.cancelAnimationFrame(frame);
+			visible.removeEventListener("resize", measure);
+			visible.removeEventListener("scroll", measure);
+			document.removeEventListener("focusin", measure);
+			document.removeEventListener("focusout", measure);
+			setKeyboard(0);
+		};
+	}, [chrome]);
+	useEffect(() => {
+		if (keyboard === 0) return;
+		const root = document.documentElement;
+		root.classList.add("keyboard-up");
+		root.style.setProperty("--keyboard", `${keyboard}px`);
+		const frame = window.requestAnimationFrame(() => settleFrom(host.current));
+		return () => {
+			window.cancelAnimationFrame(frame);
+			root.classList.remove("keyboard-up");
+			root.style.removeProperty("--keyboard");
+		};
+	}, [keyboard]);
+
+	// The note's tap: the cursor to the next marked line after it, round to the first.
+	const nextProblem = () => {
+		const v = view.current;
+		const marked = problemLines.current;
+		if (!v || marked.length === 0) return;
+		const here = v.state.doc.lineAt(v.state.selection.main.head).number;
+		const line = marked.find((n) => n > here) ?? marked[0];
+		const at = v.state.doc.line(Math.min(line, v.state.doc.lines));
+		v.dispatch({ selection: { anchor: at.from }, scrollIntoView: true });
+		v.focus();
+	};
+
 	const copy = () => {
 		void navigator.clipboard.writeText(text).then(
 			() => setCopied(true),
@@ -884,6 +953,28 @@ export function SourceView({
 						<span className="source-caret" title={`${lines} lines`}>
 							Ln {caret.line}, Col {caret.col}
 						</span>
+						{/* Script analysis is out of room while the keyboard is up: its count stays. */}
+						{keyboard > 0 && problemCounts.errors + problemCounts.warnings > 0 && (
+							<>
+								<span className="strip-rule" />
+								<button
+									className="tb source-problems"
+									title="Next problem"
+									// The tap keeps the keyboard: focus stays in the code.
+									onPointerDown={(e) => e.preventDefault()}
+									onMouseDown={(e) => e.preventDefault()}
+									onClick={nextProblem}
+								>
+									{problemCounts.errors > 0 && (
+										<span className="err">{plural(problemCounts.errors, "error")}</span>
+									)}
+									{problemCounts.errors > 0 && problemCounts.warnings > 0 && " · "}
+									{problemCounts.warnings > 0 && (
+										<span className="warn">{plural(problemCounts.warnings, "warning")}</span>
+									)}
+								</button>
+							</>
+						)}
 					</div>
 					<div className="source-mark" aria-hidden="true">
 						<small>

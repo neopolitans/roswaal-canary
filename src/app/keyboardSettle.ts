@@ -24,6 +24,19 @@ export function keyboardUp(visible: number | undefined, whole: number): boolean 
 	return visible === undefined || visible < whole * 0.85;
 }
 
+/**
+ * How much of the page's foot the keyboard covers: from the bottom of what
+ * can be seen to the bottom of the window, both measured down the page, so a
+ * page iOS has scrolled is counted too. None while the keyboard is down.
+ */
+export function keyboardInset(
+	visible: { height: number; pageTop: number } | undefined,
+	whole: number,
+): number {
+	if (!visible || !keyboardUp(visible.height, whole)) return 0;
+	return Math.max(0, Math.round(whole - visible.pageTop - visible.height));
+}
+
 interface Scrolled {
 	scrollTop: number;
 	scrollLeft: number;
@@ -62,6 +75,19 @@ export function settle(
 	return moved;
 }
 
+/** `settle` in a window, with each box's overflow as the page styles it. */
+export function settleFrom(from: Element | null, target: Window = window): number {
+	const overflowOf = (box: Scrolled) => {
+		const style = target.getComputedStyle(box as unknown as Element);
+		return `${style.overflowY} ${style.overflowX}`;
+	};
+	return settle(
+		(from as unknown as Scrolled | null) ?? (target.document.body as unknown as Scrolled),
+		target,
+		overflowOf,
+	);
+}
+
 let installed = false;
 
 export function installKeyboardSettle(target: Window = window): void {
@@ -83,17 +109,9 @@ export function installKeyboardSettle(target: Window = window): void {
 		target.clearTimeout(pending);
 		pending = target.setTimeout(() => {
 			if (keyboardUp(target.visualViewport?.height, target.innerHeight)) return;
-			const overflowOf = (box: Scrolled) => {
-				const style = target.getComputedStyle(box as unknown as Element);
-				return `${style.overflowY} ${style.overflowX}`;
-			};
-			if (scrolled) settle(scrolled as unknown as Scrolled, target, overflowOf);
+			if (scrolled) settleFrom(scrolled, target);
 			scrolled = null;
-			settle(
-				(focused as unknown as Scrolled | null) ?? (target.document.body as unknown as Scrolled),
-				target,
-				overflowOf,
-			);
+			settleFrom(focused, target);
 		}, delay);
 	};
 

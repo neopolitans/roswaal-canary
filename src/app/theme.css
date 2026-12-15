@@ -20082,6 +20082,43 @@ select:not(.literal):not([multiple]) {
 	white-space: nowrap;
 }
 
+/* The on-screen keyboard, while the code has it (SourceView sets --keyboard,
+   how much of the foot it covers): the code, the Project column and the strip
+   end above it. Script analysis has no room there; the strip says its count. */
+.keyboard-up .workspace {
+	--code-foot: calc(var(--hit) + var(--edge) * 3 + var(--keyboard, 0px));
+}
+
+.keyboard-up .side-strip.source-strip {
+	bottom: calc(var(--edge) + var(--keyboard, 0px));
+}
+
+.keyboard-up .source-slot > .source-mark {
+	bottom: calc(var(--edge) + var(--keyboard, 0px) + 6px);
+}
+
+.keyboard-up .source.source-chrome > .status {
+	display: none;
+}
+
+.source-strip .tb.source-problems {
+	width: auto;
+	padding: 0 8px;
+	font-size: var(--text-xs);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.source-problems .err {
+	color: var(--danger);
+	font-weight: 600;
+}
+
+.source-problems .warn {
+	color: var(--warning);
+	font-weight: 600;
+}
+
 .source-slot > .source-mark {
 	right: calc(var(--edge) * 2 + var(--right-w));
 	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + 6px);

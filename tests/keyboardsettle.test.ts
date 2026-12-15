@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { keyboardUp, settle } from "../src/app/keyboardSettle.js";
+import { keyboardInset, keyboardUp, settle } from "../src/app/keyboardSettle.js";
 
 interface Box {
 	name: string;
@@ -102,5 +102,27 @@ describe("putting the page back", () => {
 		const field = box("field", "visible", box("workspace", "hidden", null));
 		expect(settle(field, still, (b) => (b as Box).overflow)).toBe(0);
 		expect(still.moves).toEqual([]);
+	});
+});
+
+// The code editor ends above the keyboard (the author, on an iPad, 15 Dec 2026).
+describe("keyboardInset", () => {
+	it("is none while the keyboard is down", () => {
+		expect(keyboardInset({ height: 1024, pageTop: 0 }, 1024)).toBe(0);
+		// The shortcut bar a hardware keyboard leaves is not the keyboard.
+		expect(keyboardInset({ height: 970, pageTop: 0 }, 1024)).toBe(0);
+		expect(keyboardInset(undefined, 1024)).toBe(0);
+	});
+
+	it("is the keyboard's height on a page at the top", () => {
+		expect(keyboardInset({ height: 620, pageTop: 0 }, 1024)).toBe(404);
+	});
+
+	it("counts a page iOS scrolled to show the caret", () => {
+		expect(keyboardInset({ height: 620, pageTop: 150 }, 1024)).toBe(254);
+	});
+
+	it("is never below none", () => {
+		expect(keyboardInset({ height: 620, pageTop: 500 }, 1024)).toBe(0);
 	});
 });

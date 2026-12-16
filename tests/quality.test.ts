@@ -191,6 +191,21 @@ describe("Automatic", () => {
 		expect(startLevel({ touch: false, shortSide: 1080, gpu: "intel gen-12lp" })).toBe(15);
 		expect(startLevel({ touch: false, shortSide: 1080, gpu: "nvidia ampere" })).toBe(21);
 		expect(startLevel({ touch: false, shortSide: 1080, gpu: "" })).toBe(21);
+		// ARM Chromebooks' GPUs, as WebGL and WebGPU name them.
+		for (const gpu of [
+			"ANGLE (Imagination Technologies, PowerVR Rogue GX6250, OpenGL ES 3.2)",
+			"ANGLE (ARM, Mali-G72 MP3, OpenGL ES 3.2)",
+			"ANGLE (Qualcomm, Adreno (TM) 618, OpenGL ES 3.2)",
+			"arm valhall",
+			"qualcomm adreno-6xx",
+			"img-tec rogue",
+		])
+			expect(startLevel({ touch: false, shortSide: 768, gpu })).toBe(15);
+		// Apple's, and names that only contain the letters.
+		expect(startLevel({ touch: false, shortSide: 1080, gpu: "apple metal-3" })).toBe(21);
+		expect(
+			startLevel({ touch: false, shortSide: 1080, gpu: "nvidia geforce rtx 4090 (charmed)" }),
+		).toBe(21);
 	});
 
 	const run = (auto: AutoQuality, ms: number, forMs: number) => {

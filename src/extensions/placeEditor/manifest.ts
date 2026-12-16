@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.6",
+	version: "0.146.7",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.7",
+			roswaal: "1.1.0-canary.390",
+			date: "2026-12-17",
+			text: "startLevel's built-in class (BUILT_IN_GPU) takes PowerVR/Imagination/img-tec, Mali/Arm and Adreno/Qualcomm, as WebGL's renderer string and WebGPU's adapter info name them: Level 15, not 21. A PowerVR GX6250 (an ARM Chromebook) took ~29 ms a frame at Level 21 with nothing to draw (Dec 2026). Apple's GPUs stay at 21.",
+		},
 		{
 			version: "0.146.6",
 			roswaal: "1.1.0-canary.385",

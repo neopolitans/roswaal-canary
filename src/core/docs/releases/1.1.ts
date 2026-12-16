@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.390",
+		date: "2026-12-17",
+		headline: "ARM Chromebooks start the 3D view at Level 15.",
+		changed: [
+			"Automatic starts at Level 15 on a PowerVR, Mali or Adreno GPU, as in ARM Chromebooks, as it already did on Intel's, rather than at Level 21.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.389",
 		date: "2026-12-17",
 		headline: "The colour scheme is applied before the page draws again.",

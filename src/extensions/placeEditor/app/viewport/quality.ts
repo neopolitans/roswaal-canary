@@ -190,9 +190,19 @@ export interface DeviceClass {
  */
 export function startLevel(device: DeviceClass): number {
 	if (device.touch) return device.shortSide < 600 ? 5 : 10;
-	if (/intel|uhd|iris|swiftshader|llvmpipe|basic render/i.test(device.gpu)) return 15;
+	if (BUILT_IN_GPU.test(device.gpu)) return 15;
 	return TOP_LEVEL;
 }
+
+/**
+ * A laptop's built-in GPU, as WebGPU's adapter info or WebGL's renderer string
+ * names it: Intel's, a software renderer's, and a phone-class GPU in an ARM
+ * Chromebook, PowerVR (Imagination), Mali (Arm) or Adreno (Qualcomm). A
+ * PowerVR GX6250 took about 29 ms a frame at Level 21 with nothing to draw
+ * (Dec 2026). Apple's own GPUs are left at 21.
+ */
+const BUILT_IN_GPU =
+	/intel|uhd|iris|swiftshader|llvmpipe|basic render|powervr|imagination|img-tec|mali|\barm\b|adreno|qualcomm/i;
 
 /** Frame times past this, for DOWN_AFTER, take Automatic a level down; under UP_UNDER for UP_AFTER, one up. */
 export const DOWN_OVER = 20;

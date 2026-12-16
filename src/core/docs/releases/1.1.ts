@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.384",
+		date: "2026-12-16",
+		headline:
+			"Live Sync asks before an edit takes 10 or more nodes out, and the code editor keeps its Undo after a check.",
+		changed: [
+			"Live Sync leaves an edit that would take 10 or more nodes out of the graph for Apply's preview, as it does one that re-imports the whole file, unless Apply large edits too is on. Deleting most of a long function went through unasked.",
+		],
+		fixed: [
+			"The code editor lost its Undo and Redo when it was built again for the same file, as Script analysis's Check could make it: Undo looked ready and did nothing. The editor now keeps its text, cursor and history.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.383",
 		date: "2026-12-16",
 		headline: "The test switch Glow source in the place's pass is retired.",

@@ -5,8 +5,9 @@
  * The author's decisions, 9 Dec 2026: off by default, behind a warning, in
  * Settings > Compiling; project-wide, never per graph; a pause of 0.8 s by
  * default, on a slider stepped at 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 s; an edit that would
- * re-import the whole file (a large edit) waits for Apply to graph and its
- * preview unless "Apply large edits too" is on.
+ * re-import the whole file, or take 10 or more nodes out of the graph (a large
+ * edit), waits for Apply to graph and its preview unless "Apply large edits
+ * too" is on.
  */
 
 import type { RoswaalConfig } from "./schema.js";
@@ -24,9 +25,25 @@ export function liveSyncPause(config: Pick<RoswaalConfig, "liveSyncPauseMs">): n
 		: LIVE_SYNC_PAUSE_DEFAULT;
 }
 
-/** Whether a patch re-imports the whole file: the edits Live Sync leaves for Apply. */
-export function largeEdit(preview: Pick<SyncbackPreview, "level">): boolean {
-	return preview.level === "file" || preview.level === "rebuild";
+/**
+ * Nodes an edit may take out of the graph before Live Sync leaves it for
+ * Apply's preview, whatever the patch's reach: 10 or more can change how a
+ * graph works (the author, 16 Dec 2026). A deletion inside one function is a
+ * block's patch, and 200 lines of it went through unasked.
+ */
+export const LARGE_REMOVAL = 10;
+
+/**
+ * Whether an edit is one Live Sync leaves for Apply and its preview: a patch
+ * that re-imports the whole file, or one that takes LARGE_REMOVAL or more
+ * nodes out of the graph.
+ */
+export function largeEdit(preview: Pick<SyncbackPreview, "level" | "removed">): boolean {
+	return (
+		preview.level === "file" ||
+		preview.level === "rebuild" ||
+		preview.removed.length >= LARGE_REMOVAL
+	);
 }
 
 /** Whether a preview changes nothing in the graph: the draft is as the graph writes it. */

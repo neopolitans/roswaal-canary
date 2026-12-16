@@ -60,6 +60,15 @@ describe("a Live Sync pause", () => {
 		}
 	});
 
+	it("leaves for the preview an edit that takes 10 or more nodes out, within one block too (canary.384)", () => {
+		const gone = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({ id: `gone${i}`, title: "Print" }) as never);
+		expect(liveStep(preview({ level: "block", removed: gone(9) }), false)).toBe("apply");
+		expect(liveStep(preview({ level: "block", removed: gone(10) }), false)).toBe("wait-large");
+		expect(liveStep(preview({ level: "statement", removed: gone(200) }), false)).toBe("wait-large");
+		expect(liveStep(preview({ level: "block", removed: gone(10) }), true)).toBe("apply");
+	});
+
 	it("waits on a line that does not parse yet, though the rest does, large edit or not", () => {
 		const half = { count: 1, items: [{ line: 8, text: "l", why: "unparsed" as const }] };
 		expect(liveStep(preview({ added: [node], code: half }), false)).toBe("wait-unread");

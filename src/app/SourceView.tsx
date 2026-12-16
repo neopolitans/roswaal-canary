@@ -27,7 +27,7 @@
  *    VS Code** still hands it over where there is a VS Code.
  */
 
-import { redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { historyField, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { forEachDiagnostic, lintGutter, setDiagnosticsEffect } from "@codemirror/lint";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -279,6 +279,8 @@ export function SourceView({
 	const phone = useMedia("(max-width: 699px), (hover: none) and (pointer: coarse)");
 	const host = useRef<HTMLDivElement>(null);
 	const view = useRef<EditorView | null>(null);
+	/** The editor's state as it was last torn down, to build the same file again from. */
+	const carried = useRef<{ path: string; state: unknown } | null>(null);
 	const [copied, setCopied] = useState(false);
 	const generated = doc.generatedFrom !== undefined;
 	const orphaned = !generated && orphan !== undefined;
@@ -462,80 +464,94 @@ export function SourceView({
 					),
 				]
 			: [];
-		const instance = new EditorView({
-			state: EditorState.create({
-				// A draft left open when the editor went elsewhere comes back as it was.
-				doc: openDrafts.get(latest.current.path)?.text ?? latest.current.text,
-				// Read-only where it is not edited here, but focusable: the cursor
-				// shows and moves with the arrow keys, and the highlighted line
-				// follows it. `editable.of(false)` would hide the cursor, so the
-				// line only moved where it was clicked.
-				extensions: luauExtensions({
-					readOnly: !editable,
-					...(editable
-						? {
-								completion: luauCompletionSource(
-									() => [],
-									target,
-									() => members.current,
-									() => instancesRef.current,
-								),
-							}
-						: {}),
-					// The code editor's hover, here too: what every name is and
-					// where its Roblox docs page is, in a file that cannot be edited.
-					hover: {
-						target,
-						members: () => members.current,
-						modules: () => modules.current,
-						instances: () => instancesRef.current,
-					},
-					// Names the place and the project do not have, under the
-					// containers that are settled before the game runs: filled in
-					// once the host answers, without rebuilding the view.
-					extra: [
-						warnings.current.of([]),
-						wrapping.current.of(wrapped ? EditorView.lineWrapping : []),
-						// Where the cursor is, what can be undone, and what the editor marks.
-						EditorView.updateListener.of((update) => {
-							if (update.selectionSet || update.docChanged) {
-								const head = update.state.selection.main.head;
-								const line = update.state.doc.lineAt(head);
-								setCaret({ line: line.number, col: head - line.from + 1 });
-							}
-							if (update.docChanged)
-								setHistory({ undo: undoDepth(update.state), redo: redoDepth(update.state) });
-							const marked = update.transactions.some((t) =>
-								t.effects.some((e) => e.is(setDiagnosticsEffect)),
+		// The same file built again -- as it turns read-only or editable, or is
+		// found generated or orphaned, which a project check can settle -- keeps
+		// its text, cursor and undo history. Built afresh, the history went: Undo
+		// after Script analysis's Check had nothing left (the author, 16 Dec 2026).
+		const builtFor = latest.current.path;
+		const kept = carried.current?.path === builtFor ? carried.current.state : null;
+		carried.current = null;
+		const config = {
+			// A draft left open when the editor went elsewhere comes back as it was.
+			doc: openDrafts.get(latest.current.path)?.text ?? latest.current.text,
+			// Read-only where it is not edited here, but focusable: the cursor
+			// shows and moves with the arrow keys, and the highlighted line
+			// follows it. `editable.of(false)` would hide the cursor, so the
+			// line only moved where it was clicked.
+			extensions: luauExtensions({
+				readOnly: !editable,
+				...(editable
+					? {
+							completion: luauCompletionSource(
+								() => [],
+								target,
+								() => members.current,
+								() => instancesRef.current,
+							),
+						}
+					: {}),
+				// The code editor's hover, here too: what every name is and
+				// where its Roblox docs page is, in a file that cannot be edited.
+				hover: {
+					target,
+					members: () => members.current,
+					modules: () => modules.current,
+					instances: () => instancesRef.current,
+				},
+				// Names the place and the project do not have, under the
+				// containers that are settled before the game runs: filled in
+				// once the host answers, without rebuilding the view.
+				extra: [
+					warnings.current.of([]),
+					wrapping.current.of(wrapped ? EditorView.lineWrapping : []),
+					// Where the cursor is, what can be undone, and what the editor marks.
+					EditorView.updateListener.of((update) => {
+						if (update.selectionSet || update.docChanged) {
+							const head = update.state.selection.main.head;
+							const line = update.state.doc.lineAt(head);
+							setCaret({ line: line.number, col: head - line.from + 1 });
+						}
+						if (update.docChanged)
+							setHistory({ undo: undoDepth(update.state), redo: redoDepth(update.state) });
+						const marked = update.transactions.some((t) =>
+							t.effects.some((e) => e.is(setDiagnosticsEffect)),
+						);
+						if (marked || update.docChanged) {
+							const found: FileProblem[] = [];
+							forEachDiagnostic(update.state, (d, from) => {
+								if (d.severity === "error" || d.severity === "warning")
+									found.push({
+										severity: d.severity,
+										message: d.message,
+										line: update.state.doc.lineAt(from).number,
+									});
+							});
+							problemLines.current = [...new Set(found.map((f) => f.line))].sort((a, b) => a - b);
+							const errors = found.filter((f) => f.severity === "error").length;
+							const warnings = found.length - errors;
+							setProblemCounts((was) =>
+								was.errors === errors && was.warnings === warnings ? was : { errors, warnings },
 							);
-							if (marked || update.docChanged) {
-								const found: FileProblem[] = [];
-								forEachDiagnostic(update.state, (d, from) => {
-									if (d.severity === "error" || d.severity === "warning")
-										found.push({
-											severity: d.severity,
-											message: d.message,
-											line: update.state.doc.lineAt(from).number,
-										});
-								});
-								problemLines.current = [...new Set(found.map((f) => f.line))].sort((a, b) => a - b);
-								const errors = found.filter((f) => f.severity === "error").length;
-								const warnings = found.length - errors;
-								setProblemCounts((was) =>
-									was.errors === errors && was.warnings === warnings ? was : { errors, warnings },
-								);
-								problemsOut.current?.(found);
-							}
-						}),
-						...editing,
-					],
-				}),
+							problemsOut.current?.(found);
+						}
+					}),
+					...editing,
+				],
 			}),
-			parent: host.current,
-		});
+		};
+		let state: EditorState;
+		try {
+			state = kept
+				? EditorState.fromJSON(kept, { extensions: config.extensions }, { history: historyField })
+				: EditorState.create(config);
+		} catch {
+			state = EditorState.create(config);
+		}
+		const instance = new EditorView({ state, parent: host.current });
 		view.current = instance;
 		setText(instance.state.doc.toString());
 		return () => {
+			carried.current = { path: builtFor, state: instance.state.toJSON({ history: historyField }) };
 			instance.destroy();
 			view.current = null;
 		};

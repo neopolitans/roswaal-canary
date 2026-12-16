@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.380",
+		date: "2026-12-16",
+		headline: "Scripts are written into places saved by today's Studio again.",
+		fixed: [
+			"Writing the project's scripts into a place left out every script that needed a new folder when the place was saved by a recent Studio, which stores an Explorer icon on every folder. Roswaal now adds folders and scripts to such a place, and Studio opens the result.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.379",
 		date: "2026-12-16",
 		headline: "On the website, moving a part while assets load no longer holds up the editor.",

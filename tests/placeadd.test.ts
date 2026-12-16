@@ -124,6 +124,36 @@ describe("adding scripts to a binary place", () => {
 		expect(update.added).toEqual([]);
 	});
 
+	it("adds a folder to a place whose folders carry Content, as Studio now saves them (canary.380)", () => {
+		const icon = (value: { source: number; uri?: string }) => ({
+			ExplorerIconContent: { type: 34, value },
+		});
+		const bytes = buildPlace([
+			service("ServerScriptService", [
+				{ className: "Folder", name: "Plain", props: icon({ source: 0 }) },
+				{
+					className: "Folder",
+					name: "Linked",
+					props: icon({ source: 1, uri: "rbxassetid://1" }),
+				},
+			]),
+		]);
+		const doc = readRbx(bytes);
+		const update = planPlaceUpdate(doc, [
+			entry("Source/New.server.luau", ["ServerScriptService", "Source", "New"], "print(2)", false),
+		]);
+		expect(update.added.map((a) => a.className).sort()).toEqual(["Folder", "Script"]);
+		const out = addInstances(bytes, doc, update.added);
+		const after = readRbx(out);
+		const folders = after.instances.filter((i) => i.className === "Folder");
+		expect(folders.map((f) => f.name).sort()).toEqual(["Linked", "Plain", "Source"]);
+		const iconOf = (name: string) =>
+			folders.find((f) => f.name === name)?.props.get("ExplorerIconContent")?.value;
+		expect(iconOf("Source")).toEqual({ source: 0 });
+		expect(iconOf("Linked")).toEqual({ source: 1, uri: "rbxassetid://1" });
+		expect(iconOf("Plain")).toEqual({ source: 0 });
+	});
+
 	it("refuses a class it cannot add to rather than half-writing it", () => {
 		const bytes = buildPlace([
 			service("ServerScriptService", [

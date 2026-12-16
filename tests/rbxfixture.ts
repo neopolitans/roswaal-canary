@@ -131,6 +131,8 @@ function defaultFor(type: number): unknown {
 			return { position: [0, 0, 0], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
 		case 19:
 			return -1;
+		case 34:
+			return { source: 0 };
 		default:
 			return 0;
 	}
@@ -138,6 +140,18 @@ function defaultFor(type: number): unknown {
 
 function writeValues(w: Writer, type: number, values: unknown[]): void {
 	switch (type) {
+		case 34: {
+			// Content: every source, then the links' count and links, then two
+			// empty tables (objects, and the fourth). A value is { source, uri? }.
+			const contents = values as { source: number; uri?: string }[];
+			w.interleaved(contents.map((v) => zigzag(v.source)));
+			const links = contents.filter((v) => v.source === 1);
+			w.u32(links.length);
+			for (const v of links) w.string(v.uri ?? "");
+			w.u32(0);
+			w.u32(0);
+			return;
+		}
 		case 1:
 			for (const v of values) w.string(v as string | Uint8Array);
 			return;

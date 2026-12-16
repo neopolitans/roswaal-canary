@@ -330,6 +330,42 @@ function addBinary(bytes: Uint8Array, added: readonly NewInstance[]): Uint8Array
 			const type = d[8 + n];
 			const layout = LAYOUTS[type];
 			const body = d.subarray(8 + n + 1);
+			// Content (34), which Studio now saves on every Folder as
+			// ExplorerIconContent: each value's source, transposed, then the
+			// links, then the objects, then a fourth table. A new instance's is
+			// None (source 0), so its source joins the column and the links stay
+			// as they are. Only while the objects and the fourth table are empty,
+			// as the reader takes it: their shape is not known here.
+			if (type === 34) {
+				const run = count * 4;
+				let p = run;
+				const tableEmpty = () => {
+					if (p + 4 > body.length) return false;
+					const k = u32(body, p);
+					p += 4;
+					return k === 0;
+				};
+				let readable = p + 4 <= body.length;
+				if (readable) {
+					let links = u32(body, p);
+					p += 4;
+					for (; links > 0 && readable; links--) {
+						if (p + 4 > body.length) readable = false;
+						else p += 4 + u32(body, p);
+					}
+				}
+				if (!readable || p > body.length || !tableEmpty() || !tableEmpty() || p !== body.length) {
+					throw new RbxError(`${className}.${prop} is stored in a way Roswaal cannot add to yet`);
+				}
+				const sources = untranspose(body, 0, count, 4);
+				const none = list.map(() => new Uint8Array(4));
+				const out = new Out();
+				out.bytes(d.subarray(0, 8 + n + 1));
+				out.bytes(transpose([...sources, ...none], 4));
+				out.bytes(body.subarray(run));
+				replaced.set(at, sealChunk("PROP", out.done()));
+				return;
+			}
 			const values = layout ? readProp(body, layout, count) : null;
 			if (!layout || !values) {
 				throw new RbxError(`${className}.${prop} is stored in a way Roswaal cannot add to yet`);

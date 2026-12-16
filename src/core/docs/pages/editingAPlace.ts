@@ -297,8 +297,9 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"From **Project**, a graph or a ModuleScript dropped into the Code Editor writes a " +
 					'`require` of it, `local Config = require(game:GetService("ReplicatedStorage").Tank.Config)`, ' +
-					"and a Script writes its path. In a Lune file, a module is required by its path from " +
-					'the file: `require("./Config")`.',
+					"and a Script writes its path. A ModuleScript dragged from the DataModel is required " +
+					"too, in Code Block as in the Code Editor. In a Lune file, a module is required by " +
+					'its path from the file: `require("./Config")`.',
 			},
 
 			{ t: "h", level: 2, text: "Writing scripts into the place" },

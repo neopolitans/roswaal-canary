@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.377",
+		date: "2026-12-16",
+		headline:
+			"A ModuleScript dragged from the DataModel into code is required, and one finger no longer pinches a function's graph after a double tap.",
+		changed: [
+			"A ModuleScript dragged from the DataModel into Code Block or the Code Editor writes a `require` of it, as one dragged from Project does. A property or attribute of it still writes its path.",
+		],
+		fixed: [
+			"Double-tapping a Declare Function to open its graph left the graph treating every touch after it as a second finger, so dragging one finger zoomed instead of panning. The same is guarded against on a node map.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.376",
 		date: "2026-12-16",
 		headline: "Graphs, scripts and instances drop into the Code Editor.",

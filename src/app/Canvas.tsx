@@ -1380,6 +1380,15 @@ export function Canvas({
 				const touched = e.target as Element;
 				if (touched.hasPointerCapture?.(e.pointerId)) touched.releasePointerCapture(e.pointerId);
 
+				// The primary pointer is the first finger on glass that has none on it,
+				// so any finger still listed here lifted without its release reaching
+				// this canvas -- as the second tap of a double tap that opens a
+				// function did. Left listed, every touch after it was a second finger,
+				// and the graph pinched under one.
+				if (e.isPrimary && touches.current.size > 0) {
+					touches.current.clear();
+					if (gesture.current.kind !== "none") endGesture();
+				}
 				touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 				if (touches.current.size === 1) {
 					activePointer.current = e.pointerId;

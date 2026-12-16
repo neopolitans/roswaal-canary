@@ -75,6 +75,33 @@ describe("where a drop lands", () => {
 	});
 });
 
+/** A ModuleScript from the DataModel is required, as one from Project is, since canary.377. */
+describe("a ModuleScript dropped from the DataModel", () => {
+	const module = { path: ["ReplicatedStorage", "Tank", "Config"], className: "ModuleScript" };
+	it("writes a local that requires it on a blank line", () => {
+		expect(droppedText(module, "block", { from: 0, to: 1, text: "\t" }, 1).insert).toBe(
+			'local Config = require(game:GetService("ReplicatedStorage").Tank.Config)',
+		);
+	});
+	it("writes the require alone inside a line, starting from a name in scope", () => {
+		const known = [{ name: "Tank", path: ["ReplicatedStorage", "Tank"] }];
+		expect(droppedText(module, "block", { from: 0, to: 7, text: "print()" }, 6, known)).toEqual({
+			from: 6,
+			insert: "require(Tank.Config)",
+		});
+	});
+	it("still writes the path of one of its properties, and of any other class", () => {
+		expect(
+			droppedText({ ...module, property: "Name" }, "expression", { from: 0, to: 0, text: "" }, 0)
+				.insert,
+		).toBe('game:GetService("ReplicatedStorage").Tank.Config.Name');
+		expect(
+			droppedText({ ...module, className: "Script" }, "expression", { from: 0, to: 0, text: "" }, 0)
+				.insert,
+		).toBe('game:GetService("ReplicatedStorage").Tank.Config');
+	});
+});
+
 /**
  * A drop that knows what is in scope, since 0.151.0: it starts from the
  * nearest name that already holds part of the path, and does not declare a

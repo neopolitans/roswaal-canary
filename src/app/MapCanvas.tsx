@@ -771,6 +771,9 @@ export function MapCanvas({
 			return;
 		}
 		const start = viewOf(path);
+		// A primary finger has no other on the glass: one still listed lifted
+		// without its release reaching here, and would make this a pinch.
+		if (finger && e.isPrimary) touches.current.clear();
 		touches.current.set(e.pointerId, { x: sx, y: sy });
 		let held = false;
 		let marqueeFrom: Point | null = null;

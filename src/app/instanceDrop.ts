@@ -6,7 +6,8 @@
  * into Luau, it becomes the code that reaches it, written where the pointer
  * let go. In Code Block a blank line takes a whole `local Name = ...`;
  * anywhere else, and in a box that holds one expression, it is the
- * expression alone.
+ * expression alone. A ModuleScript is required rather than reached, as a
+ * module dragged from Project is: `local Config = require(...)`.
  */
 
 import type { Extension } from "@codemirror/state";
@@ -18,6 +19,7 @@ import {
 	type KnownInstance,
 	referenceExpression,
 	referenceLocal,
+	referenceName,
 } from "../core/luau/instanceReference.js";
 import { PROPERTY_DRAG } from "./propertyDrag.js";
 
@@ -27,13 +29,26 @@ import { PROPERTY_DRAG } from "./propertyDrag.js";
  * start from rather than spelling the path out again.
  */
 export function droppedText(
-	ref: InstanceReference,
+	ref: InstanceReference & { className?: string },
 	kind: LuauFragment,
 	line: { from: number; to: number; text: string },
 	at: number,
 	known: readonly KnownInstance[] = [],
 ): { from: number; insert: string } {
-	if (kind === "block" && line.text.trim() === "") {
+	const blank = kind === "block" && line.text.trim() === "";
+	// The module itself, not one of its properties: what code wants of it is
+	// what it returns.
+	if (
+		ref.className === "ModuleScript" &&
+		ref.property === undefined &&
+		ref.attribute === undefined
+	) {
+		const expression = `require(${referenceExpression({ path: ref.path }, known)})`;
+		return blank
+			? { from: line.to, insert: `local ${referenceName({ path: ref.path })} = ${expression}` }
+			: { from: at, insert: expression };
+	}
+	if (blank) {
 		return { from: line.to, insert: referenceLocal(ref, known) };
 	}
 	return { from: at, insert: referenceExpression(ref, known) };
@@ -61,13 +76,14 @@ export function instanceDrop(
 			drop(event, view) {
 				const raw = event.dataTransfer?.getData(PROPERTY_DRAG);
 				if (!raw || !takes()) return false;
-				let ref: InstanceReference;
+				let ref: InstanceReference & { className?: string };
 				try {
-					ref = JSON.parse(raw) as InstanceReference;
+					ref = JSON.parse(raw) as InstanceReference & { className?: string };
 				} catch {
 					return false;
 				}
 				if (!Array.isArray(ref.path) || ref.path.length === 0) return false;
+				if (typeof ref.className !== "string") ref.className = undefined;
 				event.preventDefault();
 				// The nearest place, as CodeMirror drops text: on an empty line, or
 				// past a line's end, is that line's end, not wherever the cursor was.

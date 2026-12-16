@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { continued, EMPTY, type PlaceStep, recorded } from "../src/app/placeHistory.js";
+import { HOLDS_ROW_STILL, holdsRowStill } from "../src/app/propertyDrag.js";
 import {
 	FINEST,
 	fineWords,
@@ -16,6 +17,7 @@ import {
 	keyAction,
 	nudged,
 	readoutTop,
+	refusesTouchMove,
 	restText,
 	scrubStep,
 	startScrub,
@@ -213,6 +215,20 @@ describe("a finger's drag", () => {
 		expect(gestureOf(2, 0, false)).toBe("wait");
 	});
 
+	it("keeps a sideways move from the page, and leaves one up or down to scroll", () => {
+		// Heading sideways before it is a scrub: the panel must not start scrolling.
+		expect(refusesTouchMove(4, 1, false)).toBe(true);
+		expect(refusesTouchMove(-5, 5, false)).toBe(true);
+		// Up or down, or not yet moved: the page's.
+		expect(refusesTouchMove(1, 6, false)).toBe(false);
+		expect(refusesTouchMove(0, 0, false)).toBe(false);
+		// Once it scrubs, every move is the field's, wherever the finger wanders.
+		expect(refusesTouchMove(2, 90, true)).toBe(true);
+		// What gestureOf makes a scroll, this leaves alone.
+		expect(gestureOf(2, 9, true)).toBe("scroll");
+		expect(refusesTouchMove(2, 9, false)).toBe(false);
+	});
+
 	it("puts the readout at the panel's top, or its foot when the finger is up there", () => {
 		const panel = { top: 100, bottom: 700 };
 		expect(readoutTop(panel, 500, 80)).toBe(108);
@@ -309,5 +325,35 @@ describe("a run of key presses is one change", () => {
 			redo: [step("Transparency", 1)],
 		};
 		expect(continued(h, step("Transparency", 0.5), "s2").redo).toHaveLength(0);
+	});
+});
+
+describe("a press on a slider holds its row still", () => {
+	/** An element with `tag`, and a role if given, and its row above it: `closest` as the DOM has it. */
+	const element = (tag: string, role?: string) => ({
+		closest(selectors: string): unknown {
+			const own = selectors.split(",").map((s) => s.trim());
+			return own.includes(tag) || (role !== undefined && own.includes(`[role="${role}"]`))
+				? this
+				: null;
+		},
+	});
+
+	it("names the slider among the fields", () => {
+		expect(HOLDS_ROW_STILL.split(",").map((s) => s.trim())).toEqual([
+			"input",
+			"select",
+			"textarea",
+			'[role="slider"]',
+		]);
+	});
+
+	it("holds the row for a slider and a field, not for its name or a box to tick", () => {
+		expect(holdsRowStill(element("div", "slider"))).toBe(true);
+		expect(holdsRowStill(element("input"))).toBe(true);
+		expect(holdsRowStill(element("select"))).toBe(true);
+		expect(holdsRowStill(element("span"))).toBe(false);
+		expect(holdsRowStill(element("button"))).toBe(false);
+		expect(holdsRowStill(null)).toBe(false);
 	});
 });

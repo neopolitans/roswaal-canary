@@ -22,6 +22,7 @@ import {
 	keyAction,
 	nudged,
 	readoutTop,
+	refusesTouchMove,
 	restText,
 	type Scrub,
 	scrubStep,
@@ -113,6 +114,21 @@ export function SliderField({
 		},
 		[],
 	);
+
+	// A finger's sideways move is the field's, not the panel's scroll, which
+	// would cancel the pointer mid-drag. Not passive, as React's own would be.
+	useEffect(() => {
+		const el = field.current;
+		if (!el) return;
+		const keep = (e: TouchEvent) => {
+			const d = drag.current;
+			const touch = e.changedTouches[0];
+			if (!d || !touch || !e.cancelable) return;
+			if (refusesTouchMove(touch.clientX - d.x0, touch.clientY - d.y0, d.moved)) e.preventDefault();
+		};
+		el.addEventListener("touchmove", keep, { passive: false });
+		return () => el.removeEventListener("touchmove", keep);
+	}, []);
 
 	/** Asks once whether the place may be changed; a refusal asks again next time. */
 	const mayChange = useCallback(() => {

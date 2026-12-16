@@ -10082,17 +10082,140 @@ select.place-edit-field {
 	}
 }
 
-/* A finger needs room: the field and the box are touch targets. */
+/* A finger needs room: every control is a target at least 44 px each way,
+   as Apple asks, and each row has room above and below it. */
 @media (pointer: coarse) {
+	.place-instance-groups .place-prop-editable,
+	.place-instance-groups .place-prop-readonly {
+		min-height: 44px;
+	}
+
+	.place-instance-groups .place-prop-editable {
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+
 	.place-edit,
 	.place-edit-field {
-		min-height: 32px;
+		min-height: 44px;
+	}
+
+	.place-bool.place-edit {
+		min-width: 44px;
+	}
+
+	.place-bool.place-edit > i {
+		width: 20px;
+		height: 20px;
+		font-size: 14px;
 	}
 
 	.place-colour {
-		width: 28px;
-		height: 28px;
+		width: 44px;
+		height: 44px;
 	}
+
+	.place-ref.place-ref-go,
+	.place-prop-remove {
+		min-width: 44px;
+		min-height: 44px;
+		justify-content: center;
+	}
+
+	.place-instance-groups .pane-toggle {
+		height: 44px;
+	}
+
+	.place-instance-groups .tb.pane-add {
+		height: 44px;
+		min-width: 44px;
+	}
+
+	/* A link, a reference to follow and a tag's ×, which keep their size: the
+	   target round them is 44 px. */
+	.place-asset,
+	.place-prop:not(.place-prop-editable) .place-ref,
+	.place-tag-remove {
+		position: relative;
+	}
+
+	.place-asset::before,
+	.place-prop:not(.place-prop-editable) .place-ref::before,
+	.place-tag-remove::before {
+		content: "";
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: max(100%, 44px);
+		height: max(100%, 44px);
+		transform: translate(-50%, -50%);
+	}
+
+	/* A vector, a CFrame's position or orientation, or a colour: its name
+	   above, its fields across the panel, wide enough for their digits. */
+	.place-instance-groups .place-prop.place-prop-fields {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 2px;
+		padding-bottom: 6px;
+	}
+
+	.place-instance-groups .place-prop.place-prop-fields.place-prop--removable {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.place-prop-fields .place-prop-value {
+		grid-column: 1 / -1;
+	}
+
+	.place-prop-sub.place-prop-fields .place-prop-value {
+		padding-left: 14px;
+	}
+
+	.place-prop-fields .place-prop-remove {
+		grid-row: 1;
+		grid-column: 2;
+	}
+
+	.place-prop-fields .place-fields-grid {
+		gap: 8px;
+	}
+
+	.place-prop-fields .place-field > span {
+		font-size: var(--text-sm);
+	}
+}
+
+/* A value Properties cannot change, beside ones it can: muted, with a lock
+   at the row's end, whatever kind of value it is. */
+.place-prop-readonly .place-prop-value {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	color: var(--fg-muted);
+	font-weight: 400;
+}
+
+.place-prop-readonly .place-prop-shown {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.place-lock {
+	flex: none;
+	display: inline-flex;
+	color: var(--fg-faint);
+}
+
+.place-prop-readonly .place-bool.on > i {
+	background: var(--fg-faint);
+	border-color: var(--fg-faint);
+}
+
+.place-prop-readonly .place-asset {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--fg-faint);
 }
 
 /* A number with a range is its own slider (SliderField.tsx): the field fills
@@ -10278,7 +10401,7 @@ select.place-edit-field {
 	}
 
 	.num-field {
-		height: 36px;
+		height: 44px;
 		padding: 0 12px;
 		font-size: var(--text-lg);
 	}

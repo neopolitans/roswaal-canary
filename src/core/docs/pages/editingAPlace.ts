@@ -92,7 +92,8 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"Turn on **Settings → Workspace → Modify DataModel Instances** and Properties changes " +
 					"values as well as showing them. Click a value to type over it, tick a box, pick from a " +
-					"list, or pick a colour from its swatch. `Enter` writes it; `Esc` puts it back.",
+					"list, or pick a colour from its swatch. `Enter` writes it; `Esc` puts it back. A " +
+					"value with a lock is read-only.",
 			},
 			{
 				t: "p",

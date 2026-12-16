@@ -61,6 +61,18 @@ export function gestureOf(dx: number, dy: number, finger: boolean): "wait" | "sc
 	return finger && Math.abs(dy) > Math.abs(dx) ? "scroll" : "scrub";
 }
 
+/**
+ * Whether a finger's touch-move on a pressed slider field is refused to the
+ * page: once it scrubs, and before that while it heads more sideways than up
+ * or down. iPadOS Safari can start a scroll of the panel under a move it is
+ * not refused, whatever the field's `touch-action`, and cancels the pointer
+ * when it does: the drag ended there and the value went back. A move up or down is
+ * left to scroll, as `gestureOf` leaves it.
+ */
+export function refusesTouchMove(dx: number, dy: number, scrubbing: boolean): boolean {
+	return scrubbing || (dx !== 0 && Math.abs(dx) >= Math.abs(dy));
+}
+
 /** A drag under way: the value it started from, the one it has reached unrounded, and its ends. */
 export interface Scrub {
 	start: number;

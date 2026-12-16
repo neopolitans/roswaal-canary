@@ -73,7 +73,7 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
-import { PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
+import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
 import { joinsBurst, type Press } from "./scrub.js";
 import {
@@ -1689,6 +1689,18 @@ function PropValue({ value }: { value: string }) {
 	return <>{value}</>;
 }
 
+/**
+ * Beside a value Properties cannot change while it changes the rest: a lock,
+ * named for a screen reader, with the value muted beside it.
+ */
+function ReadOnlyMark() {
+	return (
+		<span className="place-lock" role="img" aria-label="Read-only" title="Read-only">
+			<Icon name="lock" size={12} />
+		</span>
+	);
+}
+
 /** The class's own icon, or for a script or a Folder the glyph the project tree uses. */
 const ClassIcon = ExplorerIcon;
 
@@ -1733,11 +1745,14 @@ function dragOut(e: React.DragEvent, payload: PropertyDrag) {
 }
 
 /**
- * A press in a field selects its text, as in any field, rather than dragging
- * its row onto a graph: the row is not draggable until the press ends.
+ * A press in a field selects its text, as in any field, and a press on a
+ * slider scrubs it, rather than dragging its row onto a graph: the row is not
+ * draggable until the press ends. iPadOS Safari can lift the nearest
+ * draggable ancestor of a held finger, past a `draggable="false"` field, and
+ * cancels the finger's pointer when it does.
  */
 function holdStill(e: React.PointerEvent<HTMLElement>) {
-	if (!(e.target as Element).closest("input, select, textarea")) return;
+	if (!holdsRowStill(e.target as Element)) return;
 	const row = e.currentTarget;
 	row.draggable = false;
 	const back = () => {
@@ -1763,6 +1778,9 @@ interface Edits {
 	addTag?: () => Promise<void>;
 	removeTag?: (tag: string) => Promise<void>;
 }
+
+/** Values of several numbers, whose fields run across the panel on a touch screen. */
+const FIELDS_ACROSS: ReadonlySet<string> = new Set(["vector", "cframe", "color"]);
 
 /** The busy and refusal labels for changes that are not one property's. */
 const ATTRIBUTES = "::attributes";
@@ -1803,7 +1821,7 @@ function Properties({
 
 	if (groups.length === 0) return <p className="place-note">No properties Roswaal reads.</p>;
 	return (
-		<div className="place-groups">
+		<div className="place-groups place-instance-groups">
 			{groups.map(([category, list]) => (
 				<div className="place-group" key={category}>
 					<SectionHead
@@ -1873,6 +1891,8 @@ function Properties({
 									"place-prop",
 									p.sub && "place-prop-sub",
 									edits && p.edit && "place-prop-editable",
+									edits && !p.edit && "place-prop-readonly",
+									edits && FIELDS_ACROSS.has(p.edit?.kind ?? "") && "place-prop-fields",
 									edits && sliderOf(className, p) && "place-prop-slider",
 									category === "Attributes" &&
 										edits?.removeAttribute &&
@@ -1915,15 +1935,20 @@ function Properties({
 										/>
 									) : (
 										<>
-											{p.color && <span className="place-swatch" style={{ background: p.color }} />}
-											{p.ref !== undefined ? (
-												<button className="place-ref" onClick={() => onPick(p.ref!)}>
-													<Icon name="instance" size={12} />
-													{p.value}
-												</button>
-											) : (
-												<PropValue value={p.value} />
-											)}
+											<span className="place-prop-shown">
+												{p.color && (
+													<span className="place-swatch" style={{ background: p.color }} />
+												)}
+												{p.ref !== undefined ? (
+													<button className="place-ref" onClick={() => onPick(p.ref!)}>
+														<Icon name="instance" size={12} />
+														{p.value}
+													</button>
+												) : (
+													<PropValue value={p.value} />
+												)}
+											</span>
+											{edits && <ReadOnlyMark />}
 										</>
 									)}
 								</span>

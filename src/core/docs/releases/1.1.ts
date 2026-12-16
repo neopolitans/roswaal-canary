@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.381",
+		date: "2026-12-16",
+		headline:
+			"Properties is easier to use with a finger: bigger controls, sliders that stay where you leave them, and read-only values marked.",
+		changed: [
+			"On a touch screen, every control in Properties is at least 44 points square, rows have more room between them, and a vector, a CFrame's Position and Orientation, and a colour put their name above fields that run the panel's width, so their values show in full.",
+			"A value Properties cannot change has a lock beside it and muted text.",
+		],
+		fixed: [
+			"On an iPad, dragging a slider in Properties could end mid-drag and put the value back, as the row it sits in, or the panel's scroll, took the finger. A slider now holds its row still and keeps a sideways drag from scrolling the panel.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.380",
 		date: "2026-12-16",
 		headline: "Scripts are written into places saved by today's Studio again.",

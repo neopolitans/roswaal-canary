@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.383",
+		date: "2026-12-16",
+		headline: "The test switch Glow source in the place's pass is retired.",
+		changed: [
+			"Glow source in the place's pass (test) is gone from the 3D view's Rendering switches: measured on an iPad Pro (2018), it made no difference. It was off by default, so nothing changes in how places are drawn.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.382",
 		date: "2026-12-16",
 		headline:

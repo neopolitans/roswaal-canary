@@ -45,7 +45,6 @@ export interface RenderFeatures {
 	dofOverTest: boolean;
 	hdr32Test: boolean;
 	particlesGpuTest: boolean;
-	glowMrtTest: boolean;
 	gridOnceTest: boolean;
 	gridOnlyTest: boolean;
 	gridNarrowTest: boolean;
@@ -157,17 +156,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"On trial: while the camera moves the place is drawn straight into the canvas, which is made readable for it, and the depth of field blended over it. Turns itself off for the session if the canvas cannot be read, a frame is refused or takes too long. Off at every level. WebGPU.",
 				"depthOfField",
-				false,
-				true,
-			),
-			// The lean depth path's moving frames with Neon in view, to weigh the
-			// place's pass split for the glow's source against one that writes it.
-			f(
-				"glowMrtTest",
-				"Glow source in the place's pass (test)",
-				0,
-				"On trial: while the camera moves on the lean depth path, the place's pass draws Neon's glow source into a second target, rather than stopping for it and starting again. The picture is the same. Off at every level. WebGPU, one sample a pixel.",
-				"neonGlow",
 				false,
 				true,
 			),

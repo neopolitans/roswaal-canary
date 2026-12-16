@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.4",
+	version: "0.146.5",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.5",
+			roswaal: "1.1.0-canary.383",
+			date: "2026-12-16",
+			text: "Retired glowMrtTest (canary.306) as it was off: on the A12X, 24 A/B pairs and a hallway run showed no gain (GPU +0.07 ± 0.18 ms, the glow source step unchanged). Gone with it: glowMrt.ts (recordPipelines, GlowTwins, TwinPass), glowMrtShader and its three entry points, and the Live row 'Glow, source in pass'. The view's device no longer keeps pipeline descriptors. Its key is in the retired list a saved profile or benchmark result reads past.",
+		},
 		{
 			version: "0.146.4",
 			roswaal: "1.1.0-canary.382",

@@ -73,7 +73,6 @@ describe("the Rendering panel's switches", () => {
 			"dofDepthTest",
 			"dofSlightTest",
 			"dofOverTest",
-			"glowMrtTest",
 			"sunThroughThin",
 			"skyThroughWalls",
 			"occlusionCulling",
@@ -117,6 +116,8 @@ describe("the Rendering panel's switches", () => {
 			"refreshTest",
 			// canary.320's, now Shadow map precision (canary.331).
 			"sun16Test",
+			// canary.306's: no gain on the A12X (16 Dec 2026).
+			"glowMrtTest",
 		];
 		for (const key of retired) expect(isFeatureKey(key)).toBe(false);
 		const saved = {

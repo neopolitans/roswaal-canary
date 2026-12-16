@@ -1047,6 +1047,7 @@ export function App() {
 							editable={prefs.modifyDataModel}
 							confirmEdit={confirmPlaceEdit}
 							onWritten={(stamp, now) => pinWritten(pin.id, stamp, now)}
+							onRefused={(title, message) => notify(title, message, "warning")}
 							ask={ask}
 						/>
 					</DockedPin>
@@ -3734,6 +3735,7 @@ export function App() {
 									editable={prefs.modifyDataModel}
 									confirmEdit={confirmPlaceEdit}
 									onWritten={onPlaceWritten}
+									onRefused={(title, message) => notify(title, message, "warning")}
 									ask={ask}
 									onPin={() => pinProperties()}
 									onReadOnly={openReadOnlySetting}
@@ -4120,6 +4122,7 @@ export function App() {
 									editable={prefs.modifyDataModel}
 									confirmEdit={confirmPlaceEdit}
 									onWritten={(stamp, now) => pinWritten(pin.id, stamp, now)}
+									onRefused={(title, message) => notify(title, message, "warning")}
 									ask={ask}
 								/>
 							</PinnedWindow>

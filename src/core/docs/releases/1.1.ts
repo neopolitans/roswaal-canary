@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.386",
+		date: "2026-12-17",
+		headline:
+			"A change in Properties shows at once, and comes back with a warning if it could not be made.",
+		changed: [
+			"A value set in Properties shows in its field straight away, rather than when the place has been written, which on a large place took a moment. If the change could not be made, the field goes back to what it was and a warning says why.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.385",
 		date: "2026-12-17",
 		headline:

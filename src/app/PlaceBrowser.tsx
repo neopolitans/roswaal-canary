@@ -1188,6 +1188,8 @@ export interface PlacePropertiesProps {
 	pinned?: boolean;
 	/** The 1.2.0 layout's Read-only button: Settings, at Modify DataModel Instances. */
 	onReadOnly?: () => void;
+	/** A change the host refused, its value put back: for a warning that says so. */
+	onRefused?: (title: string, message: string) => void;
 }
 
 /** Roblox's reference page for a class. */
@@ -1199,7 +1201,7 @@ function classDocs(className: string): string {
 export const PlaceProperties = memo(function PlaceProperties(props: PlacePropertiesProps) {
 	const { target, onPick, onOpenFile, graphFor, onClose, editable, confirmEdit, onWritten, ask } =
 		props;
-	const { onPin, pinned, onReadOnly } = props;
+	const { onPin, pinned, onReadOnly, onRefused } = props;
 	const next = useNextLayout();
 	const [about, setAbout] = useState(false);
 	// What the panel adds to its card's menu, in the 1.2.0 layout: About and
@@ -1237,13 +1239,22 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	/** The property being written, and the last change refused, by property name. */
 	const [busy, setBusy] = useState<string | null>(null);
 	const [refused, setRefused] = useState<{ name: string; message: string } | null>(null);
+	/**
+	 * A value set and not yet written, shown in its field at once: a change on
+	 * a large place took a moment to come back, and the field showed the old
+	 * value meanwhile. Put back if the host refuses it (the author, 17 Dec 2026).
+	 */
+	const [shown, setShown] = useState<{ name: string; value: unknown } | null>(null);
 	// The version a change is made against: the last one written here, or the target's.
 	const stamp = useRef(target.stamp);
 	useEffect(() => {
 		stamp.current = target.stamp;
 	}, [target.stamp]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another instance clears the last refusal.
-	useEffect(() => setRefused(null), [target.index]);
+	useEffect(() => {
+		setRefused(null);
+		setShown(null);
+	}, [target.index]);
 
 	const begin = useCallback(
 		async () => (confirmEdit ? confirmEdit(target) : false),
@@ -1288,17 +1299,23 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				setInfo(answer.instance);
 				onWritten?.(answer.stamp, answer.instance);
 			} catch (err) {
-				setRefused({ name: label, message: errorMessage(err) });
+				const message = errorMessage(err);
+				setRefused({ name: label, message });
+				onRefused?.(`${target.name}.${label} was not changed`, `${message} It is back as it was.`);
 			} finally {
+				setShown(null);
 				setBusy(null);
 			}
 		},
-		[onWritten, info, target.name],
+		[onWritten, onRefused, info, target.name],
 	);
 	const commit = useCallback(
 		async (property: PlaceProperty, value: unknown, how?: SlideHow) => {
 			const edit = property.edit;
 			if (!edit) return;
+			// Shown at once where the value is of the field's own shape; a
+			// reference's pick and an attribute go by the host's answer.
+			if (!edit.attribute && sameShape(value, edit.value)) setShown({ name: property.name, value });
 			await run(
 				property.name,
 				(s) =>
@@ -1532,6 +1549,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 								? {
 										busy,
 										refused,
+										shown,
 										begin,
 										commit,
 										...(info.attributes && ask ? { addAttribute, removeAttribute } : {}),
@@ -1768,6 +1786,8 @@ function holdStill(e: React.PointerEvent<HTMLElement>) {
 interface Edits {
 	busy: string | null;
 	refused: { name: string; message: string } | null;
+	/** A value set and not yet written back, shown in its field meanwhile. */
+	shown: { name: string; value: unknown } | null;
 	begin: () => Promise<boolean>;
 	/** `how` a slider changed it: a run of key presses on one property is one step to undo. */
 	commit: (property: PlaceProperty, value: unknown, how?: SlideHow) => Promise<void>;
@@ -1777,6 +1797,21 @@ interface Edits {
 	/** Where the place keeps the instance's tags. */
 	addTag?: () => Promise<void>;
 	removeTag?: (tag: string) => Promise<void>;
+}
+
+/**
+ * Whether a value a field committed has the shape of the value it showed, so
+ * it can be shown in that field before the host answers: the same type, and
+ * as many numbers for a colour or a vector.
+ */
+export function sameShape(value: unknown, was: unknown): boolean {
+	if (Array.isArray(was))
+		return (
+			Array.isArray(value) &&
+			value.length === was.length &&
+			value.every((n) => typeof n === "number")
+		);
+	return value !== null && typeof value === typeof was && typeof was !== "object";
 }
 
 /** Values of several numbers, whose fields run across the panel on a touch screen. */
@@ -1924,9 +1959,17 @@ function Properties({
 									{edits && p.edit ? (
 										<PropEditor
 											// A slider keeps its field, and the keys, through a run of changes.
-											key={sliderOf(className, p) ? p.name : `${p.name}:${p.value}`}
+											key={
+												sliderOf(className, p)
+													? p.name
+													: `${p.name}:${p.value}:${edits.shown?.name === p.name ? JSON.stringify(edits.shown.value) : ""}`
+											}
 											property={p}
-											edit={p.edit}
+											edit={
+												edits.shown?.name === p.name
+													? { ...p.edit, value: edits.shown.value as typeof p.edit.value }
+													: p.edit
+											}
 											busy={edits.busy === p.name}
 											begin={edits.begin}
 											commit={(value, how) => edits.commit(p, value, how)}

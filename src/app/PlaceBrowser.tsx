@@ -227,26 +227,57 @@ function pathKeys(nodes: readonly [number, string, number, number][]): string[] 
  * Indices in an old outline, as the same instances' in a new one: by path,
  * and through a rename, so what was open stays open and the selection stays
  * on what was selected though a new name sorts it elsewhere.
+ *
+ * Siblings of one name are told apart by their order among themselves: by
+ * path alone, an edit to the second "Part" in a folder moved the selection to
+ * the first (the author, 16 Dec 2026). An edit that leaves every name and
+ * parent where it was, as a property's does, leaves every index as it was.
  */
-function renumber(
+export function renumber(
 	before: readonly [number, string, number, number][],
 	after: readonly [number, string, number, number][],
 	rename: { from: string[]; to: string[] } | undefined,
 ): (index: number) => number | undefined {
+	if (!rename && sameTree(before, after))
+		return (index) => (index >= 0 && index < after.length ? index : undefined);
 	const old = pathKeys(before);
+	const oldNth = nthKeys(old);
+	const first = new Map<string, number>();
 	const now = new Map<string, number>();
-	pathKeys(after).forEach((key, i) => {
-		if (!now.has(key)) now.set(key, i);
+	const afterKeys = pathKeys(after);
+	nthKeys(afterKeys).forEach((key, i) => {
+		now.set(key, i);
+		if (!first.has(afterKeys[i])) first.set(afterKeys[i], i);
 	});
 	const from = rename?.from.join("\0");
 	const to = rename?.to.join("\0");
 	return (index) => {
-		let key = old[index];
+		const key = old[index];
 		if (key === undefined) return undefined;
 		if (from !== undefined && to !== undefined && (key === from || key.startsWith(`${from}\0`)))
-			key = to + key.slice(from.length);
-		return now.get(key);
+			return first.get(to + key.slice(from.length));
+		return now.get(oldNth[index]) ?? first.get(key);
 	};
+}
+
+/** Whether two outlines hold the same names under the same parents, in the same order. */
+function sameTree(
+	a: readonly [number, string, number, number][],
+	b: readonly [number, string, number, number][],
+): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i][1] !== b[i][1] || a[i][2] !== b[i][2]) return false;
+	return true;
+}
+
+/** Each path key with how many came before it: the second "Part" in a folder is `…Part#1`. */
+function nthKeys(keys: readonly string[]): string[] {
+	const seen = new Map<string, number>();
+	return keys.map((key) => {
+		const n = seen.get(key) ?? 0;
+		seen.set(key, n + 1);
+		return `${key}\0#${n}`;
+	});
 }
 
 /** An instance the Properties panel is showing, by the version of the place it is in. */

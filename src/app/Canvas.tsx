@@ -715,7 +715,19 @@ export function Canvas({
 		[growth, script, registry],
 	);
 
+	/**
+	 * While a finger or the pointer moves the camera, the graph is one layer
+	 * the browser slides, not repainted each frame: Safari repainted every
+	 * node, wire and shadow on a pan, 8 to 19 frames a second for a large
+	 * graph zoomed out on an A12X (the author's recording, 16 Dec 2026). At
+	 * rest it is painted again, sharp. A class, not state: no render for it.
+	 */
+	const moving = useCallback((on: boolean) => {
+		surface.current?.classList.toggle("canvas--moving", on);
+	}, []);
+
 	const endGesture = useCallback(() => {
+		moving(false);
 		const g = gesture.current;
 		if (g.kind === "move" || g.kind === "resize") store.end();
 		gesture.current = { kind: "none" };
@@ -729,7 +741,7 @@ export function Canvas({
 		setMarquee(null);
 		setWireDrag(null);
 		setHoldAt(null);
-	}, [store]);
+	}, [store, moving]);
 
 	useEffect(() => {
 		const onMove = (e: PointerEvent) => {
@@ -754,6 +766,7 @@ export function Canvas({
 				const wy = (g.middle.y - g.startView.y) / g.startView.zoom;
 				const mx = (a.x + b.x) / 2 - box.left;
 				const my = (a.y + b.y) / 2 - box.top;
+				moving(true);
 				store.setView({ x: mx - wx * zoom, y: my - wy * zoom, zoom });
 				return;
 			}
@@ -803,6 +816,7 @@ export function Canvas({
 			switch (g.kind) {
 				case "pan": {
 					const box = surface.current!.getBoundingClientRect();
+					moving(true);
 					store.setView({
 						...g.startView,
 						x: g.startView.x + (e.clientX - box.left) - g.origin.x,
@@ -1863,7 +1877,10 @@ export function Canvas({
 									d={path}
 									stroke={wire.stroke}
 									strokeWidth={wire.width}
-									opacity={isExec ? 0.95 : 0.85}
+									// Stroke opacity, not opacity: each faded element was a layer of
+									// its own to paint and composite, a frame's main cost panning a
+									// large graph (the author's A12X, 16 Dec 2026).
+									strokeOpacity={isExec ? 0.95 : 0.85}
 									mask={span ? `url(#${maskId})` : undefined}
 								/>
 							</g>
@@ -1960,7 +1977,7 @@ export function Canvas({
 										// Square dash ends, over the stylesheet's round caps
 										// for wires, which would close up the gaps.
 										style={{ strokeLinecap: "butt" }}
-										opacity={UNDERPASS_STROKE.opacity}
+										strokeOpacity={UNDERPASS_STROKE.opacity}
 										clipPath={`url(#${clipId})`}
 									/>
 								</g>

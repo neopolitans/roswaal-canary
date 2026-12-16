@@ -486,7 +486,23 @@ export function writeProperties(
 				`${e.stored} did not read back as written, so the place was left as it was`,
 			);
 	}
+	readBack = { bytes: out, doc: again };
 	return out;
+}
+
+/**
+ * The place `writeProperties` last read back, by the bytes it read: the host
+ * loads those same bytes next, and parsed them a second time, a whole large
+ * place for each edit, undo and redo (the author's iPad, 16 Dec 2026).
+ */
+let readBack: { bytes: Uint8Array; doc: RbxDocument } | null = null;
+
+/** The document already read from exactly these bytes by a write, once; else undefined. */
+export function takeReadBack(bytes: Uint8Array): RbxDocument | undefined {
+	if (readBack?.bytes !== bytes) return undefined;
+	const { doc } = readBack;
+	readBack = null;
+	return doc;
 }
 
 /**

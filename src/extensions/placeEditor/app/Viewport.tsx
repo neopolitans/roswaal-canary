@@ -689,14 +689,8 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					disabled={!state.editable}
 					onClick={() => controller.setSpace(state.space === "world" ? "object" : "world")}
 				/>
-				<span className="vp-rule" />
-				<Tile icon="instance" label="Part" title={`Add a part: ${LATER}`} caret disabled />
-				<span className="vp-rule" />
-				<Tile icon="vpMaterial" label="Material" title={`Material: ${LATER}`} caret disabled />
-				<Tile icon="vpColor" label="Color" title={`Color: ${LATER}`} caret disabled />
-				<Tile icon="vpGroup" label="Group" title={`Group: ${LATER}`} disabled />
-				<Tile icon="vpLock" label="Lock" title={`Lock: ${LATER}`} disabled />
-				<Tile icon="vpAnchor" label="Anchor" title={`Anchor: ${LATER}`} disabled />
+				{/* Part, Material, Color, Group, Lock and Anchor come back here once
+				    they work: greyed, they crowded the bar (the author, 16 Dec 2026). */}
 				<span className="vp-rule" />
 				<Tile
 					icon="locate"

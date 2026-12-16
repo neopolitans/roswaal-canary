@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.1",
+	version: "0.146.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.2",
+			roswaal: "1.1.0-canary.369",
+			date: "2026-12-16",
+			text: "The bar leaves out the six tiles marked for later (Part, Material, Color, Group, Lock, Anchor). The host keeps the document writeProperties read back to check a write (takeReadBack) and loads it rather than reading the same bytes again: an edit, undo or redo to Exodus2 went from about 350 to 195 ms on a computer.",
+		},
 		{
 			version: "0.146.1",
 			roswaal: "1.1.0-canary.368",

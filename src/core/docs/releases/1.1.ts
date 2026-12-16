@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.369",
+		date: "2026-12-16",
+		headline:
+			"An edit to one of several same-named parts keeps it selected, and a large graph pans more lightly.",
+		fixed: [
+			"After an edit, the selection stays on the instance edited. With several siblings of one name, such as parts all called Part, it moved to the first of them.",
+			"An edit, undo or redo to a large place reads the place once, not twice: about 40% quicker on a large place.",
+			"A large graph slides as one picture while it is panned or pinched, and wires and the hidden + and − of operators no longer each need a layer of their own.",
+			"The 3D view's bar leaves out Part, Material, Color, Group, Lock and Anchor until they work.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.368",
 		date: "2026-12-15",
 		headline: "The 3D view's bar has Undo and Redo, and an edit to a part redraws less.",

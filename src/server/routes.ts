@@ -60,6 +60,7 @@ import {
 import {
 	type PropertyWrite,
 	storedValue,
+	takeReadBack,
 	unstoredValue,
 	withProperty,
 	writeProperties,
@@ -679,7 +680,8 @@ export class ApiSession {
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
 		const { bytes, stamp } = await this.placeBytes(project, file);
 		if (this.place?.root === project.root && this.place.stamp === stamp) return this.place;
-		const doc = readRbx(bytes);
+		// Just written here, and read back then: see takeReadBack.
+		const doc = takeReadBack(bytes) ?? readRbx(bytes);
 		const { outline, order } = outlinePlace(doc);
 		const index = new Map(order.map((inst, i) => [inst, i]));
 		this.place = { root: project.root, stamp, doc, outline, order, index };

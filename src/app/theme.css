@@ -2424,6 +2424,12 @@ button.tb.primary:hover:not(:disabled) {
 	height: 0;
 }
 
+/* A pan or a pinch under way: the graph slides as one layer (Canvas.tsx's
+   `moving`), and is painted again when it stops. */
+.canvas.canvas--moving .world {
+	will-change: transform;
+}
+
 /* What the canvas is showing, in its corner: the script's class and name, or
    the script and the function. One quiet line rather than a title across the
    work -- it is there to be found, not read -- with ink a little stronger
@@ -8714,7 +8720,9 @@ button.pathchip:hover {
 }
 
 .node.node--operator .operator-grow button:disabled {
-	opacity: 0.3;
+	color: color-mix(in srgb, var(--fg-muted) 30%, transparent);
+	border-color: color-mix(in srgb, var(--border) 30%, transparent);
+	background: color-mix(in srgb, var(--bg-input) 30%, transparent);
 	cursor: default;
 }
 
@@ -8725,21 +8733,33 @@ button.pathchip:hover {
    than removed, so the pill does not reflow; the ×, which sits beside a label
    with nothing after it that could move, appears outright. A touch screen has
    no hover; there, selecting the node with a tap shows them. */
+/* Hidden at rest rather than at opacity 0, and faded in by an animation that
+   leaves nothing behind: an element with an opacity is a layer to paint and
+   composite, and a large graph had one for every operator and Add row, each
+   pan frame (the author's A12X, 16 Dec 2026). */
 .node .add-row,
 .node.node--operator .operator-grow {
-	opacity: 0;
+	visibility: hidden;
 	pointer-events: none;
-	transition: opacity 0.12s ease;
 }
 
 .node:hover .add-row,
 .node.node--selected .add-row,
 .node .add-row:focus-visible,
+.node:focus-within .add-row,
+.node.node--operator:focus-within .operator-grow,
 .node.node--operator:hover .operator-grow,
 .node.node--operator.node--selected .operator-grow,
 .node.node--operator .operator-grow:focus-within {
-	opacity: 1;
+	visibility: visible;
 	pointer-events: auto;
+	animation: node-reveal 0.12s ease;
+}
+
+@keyframes node-reveal {
+	from {
+		opacity: 0;
+	}
 }
 
 .node:hover .pin-remove,
@@ -8753,7 +8773,7 @@ button.pathchip:hover {
 @media (prefers-reduced-motion: reduce) {
 	.node .add-row,
 	.node.node--operator .operator-grow {
-		transition: none;
+		animation: none;
 	}
 }
 

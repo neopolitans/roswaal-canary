@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.376",
+		date: "2026-12-16",
+		headline: "Graphs, scripts and instances drop into the Code Editor.",
+		changed: [
+			"A graph or a ModuleScript dragged from Project into a Luau file open in the Code Editor writes a `require` of it, and a Script its path; in a Lune file, a module is required by its path from the file. An instance or a property dragged from the DataModel or Properties writes the path that reaches it, as in Code Block. On a blank line the whole `local` is written.",
+			"A drop on an empty line, or past a line's end, in Code Block or the Code Editor lands on that line, not where the cursor was.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.375",
 		date: "2026-12-16",
 		headline:

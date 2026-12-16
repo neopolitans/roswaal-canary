@@ -94,6 +94,7 @@ import {
 } from "./edits.js";
 import { useExtension } from "./extensionSettings.js";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
+import { resolveDroppedFile } from "./fileDrop.js";
 import { chooseFolder } from "./folderDialog.js";
 import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
@@ -3906,6 +3907,24 @@ export function App() {
 										foot={codeAnalysis ? analysisPanel : undefined}
 										onProblems={setFileProblems}
 										jumpRef={sourceJump}
+										projectTarget={project.config.target}
+										onDropFile={async (dropped, target) => {
+											// Where the file lands, from the node maps, as a canvas drop asks.
+											try {
+												const answer = await resolveDroppedFile(dropped, {
+													from: source.path,
+													...(source.generatedFrom ? { graph: source.generatedFrom } : {}),
+													target,
+													tree: project.tree,
+													locate: async (path) => (await api.resolve(path)).location,
+												});
+												if ("file" in answer) return answer.file;
+												notify(answer.refused.title, answer.refused.message);
+											} catch (err) {
+												notify("Could not resolve that file", errorMessage(err));
+											}
+											return undefined;
+										}}
 										onSave={async (path, text) => {
 											await api.writeSource(path, text);
 											// The tab's copy follows, so coming back to it shows what was saved.

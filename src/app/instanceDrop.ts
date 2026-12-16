@@ -41,24 +41,26 @@ export function droppedText(
 
 /**
  * Takes instance drops; `kind` is read when one lands, and `known` asked
- * with the code and the point it lands at.
+ * with the code and the point it lands at. `takes` says whether the code is
+ * somewhere an instance means anything: not in a Lune program.
  */
 export function instanceDrop(
 	kind: () => LuauFragment,
 	known: (src: string, at: number) => readonly KnownInstance[] = () => [],
+	takes: () => boolean = () => true,
 ): Extension {
 	return [
 		dropCursor(),
 		EditorView.domEventHandlers({
 			dragover(event) {
-				if (!event.dataTransfer?.types.includes(PROPERTY_DRAG)) return false;
+				if (!event.dataTransfer?.types.includes(PROPERTY_DRAG) || !takes()) return false;
 				event.preventDefault();
 				event.dataTransfer.dropEffect = "copy";
 				return false;
 			},
 			drop(event, view) {
 				const raw = event.dataTransfer?.getData(PROPERTY_DRAG);
-				if (!raw) return false;
+				if (!raw || !takes()) return false;
 				let ref: InstanceReference;
 				try {
 					ref = JSON.parse(raw) as InstanceReference;
@@ -67,9 +69,9 @@ export function instanceDrop(
 				}
 				if (!Array.isArray(ref.path) || ref.path.length === 0) return false;
 				event.preventDefault();
-				const at =
-					view.posAtCoords({ x: event.clientX, y: event.clientY }) ??
-					view.state.selection.main.head;
+				// The nearest place, as CodeMirror drops text: on an empty line, or
+				// past a line's end, is that line's end, not wherever the cursor was.
+				const at = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
 				const { from, insert } = droppedText(
 					ref,
 					kind(),

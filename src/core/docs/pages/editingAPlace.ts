@@ -276,9 +276,10 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Drop an instance, a property or an attribute into **Code Block**'s editor and it " +
-					"writes the Luau that reaches it, where you let go. The DataModel and Properties " +
-					"stay above the editor while it is open, to drag from.",
+					"Drop an instance, a property or an attribute into **Code Block**'s editor, or into " +
+					"a Luau file open in the Code Editor, and it writes the Luau that reaches it, where " +
+					"you let go. The DataModel and Properties stay above the editor while it is open, " +
+					"to drag from.",
 			},
 			{
 				t: "table",
@@ -290,6 +291,14 @@ export function editingAPlacePage(): DocPage {
 					],
 					["Anywhere else, or a box that holds one value", "The path alone"],
 				],
+			},
+			{
+				t: "p",
+				text:
+					"From **Project**, a graph or a ModuleScript dropped into the Code Editor writes a " +
+					'`require` of it, `local Config = require(game:GetService("ReplicatedStorage").Tank.Config)`, ' +
+					"and a Script writes its path. In a Lune file, a module is required by its path from " +
+					'the file: `require("./Config")`.',
 			},
 
 			{ t: "h", level: 2, text: "Writing scripts into the place" },

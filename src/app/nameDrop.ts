@@ -100,9 +100,9 @@ export function nameDrop(script: () => NodeScript | null, registry: Registry) {
 				const name = droppedName(script(), registry, kind, payload);
 				if (!name) return false;
 				event.preventDefault();
-				const at =
-					view.posAtCoords({ x: event.clientX, y: event.clientY }) ??
-					view.state.selection.main.head;
+				// The nearest place, as CodeMirror drops text: on an empty line, or
+				// past a line's end, is that line's end, not wherever the cursor was.
+				const at = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
 				view.dispatch({
 					changes: { from: at, insert: name },
 					selection: { anchor: at + name.length },

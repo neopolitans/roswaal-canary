@@ -15,3 +15,13 @@ export function findTreeEntry(tree: readonly TreeEntry[], path: string): TreeEnt
 	}
 	return undefined;
 }
+
+/** The Luau file a graph writes, as the tree marks it, if it has been written. */
+export function generatedFileOf(tree: readonly TreeEntry[], graph: string): string | undefined {
+	for (const entry of tree) {
+		if (entry.kind === "luau" && entry.generatedFrom === graph) return entry.path;
+		const found = entry.children && generatedFileOf(entry.children, graph);
+		if (found) return found;
+	}
+	return undefined;
+}

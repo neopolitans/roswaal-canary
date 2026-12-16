@@ -37,14 +37,21 @@ import { errorMessage } from "../core/errorMessage.js";
 import { argumentProblems } from "../core/luau/argumentTypes.js";
 import type { ModuleInfo } from "../core/luau/hover.js";
 import type { TableMember } from "../core/luau/infer.js";
-import { type InstanceNode, indexFromOutline, instanceProblems } from "../core/luau/instances.js";
+import {
+	type InstanceNode,
+	indexFromOutline,
+	instanceLocalsAt,
+	instanceProblems,
+} from "../core/luau/instances.js";
 import type { Target } from "../core/schema.js";
 import { api } from "./api.js";
 import type { SourceDoc } from "./centreDocument.js";
 import { cx } from "./cx.js";
 import { ToolGroup } from "./FloatingTools.jsx";
+import { type DroppedFile, fileDrop } from "./fileDrop.js";
 import { NOT_HERE, useHostCan } from "./host.js";
 import { Icon } from "./icons.jsx";
+import { instanceDrop } from "./instanceDrop.js";
 import { keyboardInset, settleFrom } from "./keyboardSettle.js";
 import { luauCompletionSource } from "./luauCompletions.js";
 import { luauExtensions } from "./luauExtensions.js";
@@ -161,6 +168,14 @@ export interface SourceViewProps {
 	onProblems?: (problems: FileProblem[]) => void;
 	/** Set to a function that puts the cursor on a line: a problem picked in Script analysis. */
 	jumpRef?: MutableRefObject<((line: number) => void) | null>;
+	/** The project's target: a Lune project's files are Lune whatever they require. */
+	projectTarget?: Target;
+	/**
+	 * What a file dragged in from the Project tree writes, for code of `target`,
+	 * or undefined, having said why, when it writes nothing. Without it, the
+	 * tree's files are not taken.
+	 */
+	onDropFile?: (path: string, target: Target) => Promise<DroppedFile | undefined>;
 }
 
 export interface SourceOrphan {
@@ -251,6 +266,8 @@ export function SourceView({
 	foot,
 	onProblems,
 	jumpRef,
+	projectTarget,
+	onDropFile,
 }: SourceViewProps) {
 	// Both need a machine: an editor to hand the file to, and a file manager
 	// to show it in. Disabled rather than gone -- they describe what the tool
@@ -343,6 +360,10 @@ export function SourceView({
 	const [keyboard, setKeyboard] = useState(0);
 	const instancesRef = useRef(instances);
 	instancesRef.current = instances;
+	const dropFileRef = useRef(onDropFile);
+	dropFileRef.current = onDropFile;
+	const projectTargetRef = useRef(projectTarget);
+	projectTargetRef.current = projectTarget;
 	useEffect(() => {
 		members.current = new Map();
 		modules.current = new Map();
@@ -367,6 +388,8 @@ export function SourceView({
 	useEffect(() => {
 		if (!host.current) return;
 		const target = () => targetOfSource(view.current?.state.doc.toString() ?? latest.current.text);
+		// What drops are written for: the project's target, unless the file is plainly Lune.
+		const dropTarget = (): Target => (projectTargetRef.current === "lune" ? "lune" : target());
 		const editing = editable
 			? [
 					EditorView.updateListener.of((update) => {
@@ -407,6 +430,21 @@ export function SourceView({
 							return false;
 						},
 					}),
+					// Dragged in, as into Code Block: from the DataModel or Properties,
+					// a path from the nearest name that holds part of it; from the
+					// Project tree, a require of the module, or a script's path. Only
+					// where the file is edited here -- a read-only view takes no drop.
+					instanceDrop(
+						() => "block",
+						(src, at) => instanceLocalsAt(src, at, instancesRef.current?.self),
+						() => dropTarget() === "roblox",
+					),
+					fileDrop(
+						async (path) => dropFileRef.current?.(path, dropTarget()),
+						() => "block",
+						(src, at) => instanceLocalsAt(src, at, instancesRef.current?.self),
+						() => dropFileRef.current !== undefined,
+					),
 					Prec.high(
 						keymap.of([
 							{

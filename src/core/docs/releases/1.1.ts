@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.388",
+		date: "2026-12-17",
+		headline:
+			"True or false in Properties is a switch on a touch screen, and read-only rows sit a shade darker.",
+		changed: [
+			"On a touch screen, a property that is true or false is a switch across its value, with the word beside it, and the whole value is the target.",
+			"A row Properties cannot change is a shade darker than the rest until it is pointed at or touched.",
+			"MaterialVariant's field has a box like the fields beside it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.387",
 		date: "2026-12-17",
 		headline:

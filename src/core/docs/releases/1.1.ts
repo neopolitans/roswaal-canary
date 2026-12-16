@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.382",
+		date: "2026-12-16",
+		headline:
+			"Particles are worked out on the GPU by default, about a millisecond or two faster where they are in view.",
+		changed: [
+			"Particles on the GPU, tried since canary.305, is now on by default and sits under Performance in the 3D view's Rendering switches. With particles in view on an iPad Pro (2018), frames took 0.4–1.3 ms less on the GPU and 0.9–1.6 ms less on the CPU, and looked the same. It can still be turned off there.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.381",
 		date: "2026-12-16",
 		headline:

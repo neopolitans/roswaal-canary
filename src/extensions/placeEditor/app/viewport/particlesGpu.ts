@@ -1,5 +1,5 @@
 /**
- * Particles kept on the GPU: the test switch particlesGpuTest (WebGPU only).
+ * Particles kept on the GPU: particlesGpuTest, on by default since canary.382 (WebGPU only).
  *
  * EffectsSim moves every live particle on each frame, sorts each emitter's
  * by distance and lays them out as instances, 16 words each, sent to the GPU

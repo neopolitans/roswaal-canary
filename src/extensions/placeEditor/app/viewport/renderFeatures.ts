@@ -160,16 +160,6 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				false,
 				true,
 			),
-			// The effects' CPU step (simulating, sorting, laying out, sending), to weigh on an iPad.
-			f(
-				"particlesGpuTest",
-				"Particles kept on the GPU (test)",
-				0,
-				"On trial: particles are sent to the GPU once, when born, and moved there; each emitter's are drawn oldest or newest first rather than sorted. Particles start afresh when it is turned. Off at every level. WebGPU.",
-				"particles",
-				false,
-				true,
-			),
 			// The lean depth path's moving frames with Neon in view, to weigh the
 			// place's pass split for the glow's source against one that writes it.
 			f(
@@ -384,6 +374,17 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"32-bit glow targets",
 				0,
 				"Neon's glow is blurred in 32-bit targets rather than 64-bit: half their memory and traffic, the glow the same to the eye. Does nothing where the GPU cannot draw into them. WebGPU.",
+			),
+			// Tried as a Test in canary.305, on by default since canary.382 at the
+			// author's word: on an A12X, 0.4-1.3 ms less GPU and 0.9-1.6 ms less CPU
+			// with particles in view, nothing different to the eye, and no encoder
+			// error since canary.307. Its key keeps its test name.
+			f(
+				"particlesGpuTest",
+				"Particles on the GPU",
+				0,
+				"Particles are sent to the GPU once, when born, and moved there; each emitter's are drawn oldest or newest first rather than sorted. Particles start afresh when it is turned. WebGPU.",
+				"particles",
 			),
 			f(
 				"frustumCulling",

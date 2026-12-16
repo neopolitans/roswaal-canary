@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.3",
+	version: "0.146.4",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.4",
+			roswaal: "1.1.0-canary.382",
+			date: "2026-12-16",
+			text: "particlesGpuTest moves from Tests to Performance as \"Particles on the GPU\", on at every level, key kept. The author's A12X A/Bs on canary.379, 12 pairs each with Lower resolution while moving off: GPU -1.29 ms in the hallway with engines and vents in view, -0.52 at the dropship engines, -0.43 at the vents; CPU -0.9 to -1.6 ms; nothing different to the eye at the engines, the place's only emitters that do not add light, and no encoder error since canary.307.",
+		},
 		{
 			version: "0.146.3",
 			roswaal: "1.1.0-canary.379",

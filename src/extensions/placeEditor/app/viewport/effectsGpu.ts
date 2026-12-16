@@ -503,7 +503,7 @@ export class GpuEffects {
 		now: number,
 		half = false,
 	): void {
-		// The test switch particlesGpuTest: the particles kept on the GPU (particlesGpu.ts).
+		// particlesGpuTest, on by default since canary.382: the particles kept on the GPU (particlesGpu.ts).
 		const ring = render.features.particlesGpuTest === true;
 		if (ring !== this.ringOn) this.useRing(ring);
 		if (ring) {

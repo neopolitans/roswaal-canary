@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.379",
+		date: "2026-12-16",
+		headline: "On the website, moving a part while assets load no longer holds up the editor.",
+		fixed: [
+			"On the website, a part moved while a place's meshes and images were still downloading waited for the downloads to finish, and so did Undo, Properties, Clear and opening another project. Downloads now run beside everything else, and stop once another project is opened or Clear is pressed.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.378",
 		date: "2026-12-16",
 		headline:

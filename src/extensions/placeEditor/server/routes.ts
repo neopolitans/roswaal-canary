@@ -24,7 +24,12 @@ import type { AssetOutcome } from "./roblox/assets.js";
 
 /** The downloads' side of Sign in with Roblox, as the routes use it. */
 export interface RobloxAssets {
-	fetchAll(root: string, ids: readonly string[]): Promise<Record<string, AssetOutcome>>;
+	/** `open`: whether the project that asked is still open; once not, the rest stop. */
+	fetchAll(
+		root: string,
+		ids: readonly string[],
+		open?: () => boolean,
+	): Promise<Record<string, AssetOutcome>>;
 	held(root: string, ids: readonly string[]): Promise<Record<string, AssetOutcome>>;
 	summary(root: string): Promise<{ count: number; bytes: number }>;
 	clear(root: string): Promise<void>;
@@ -183,8 +188,15 @@ export function placeEditorRoutes(
 			}
 			const status = await ability("roblox").status();
 			if (!status.signedIn) throw new HttpError(409, "Sign in with Roblox first.");
+			// Another project opened meanwhile stops the rest: none of them is
+			// downloaded for a project that no longer asks.
+			const { root } = ctx.project();
 			return {
-				assets: await ability("robloxAssets").fetchAll(ctx.project().root, ids as string[]),
+				assets: await ability("robloxAssets").fetchAll(
+					root,
+					ids as string[],
+					() => ctx.current()?.root === root,
+				),
 			};
 		},
 

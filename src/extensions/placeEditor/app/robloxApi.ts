@@ -26,7 +26,10 @@ export const robloxApi = {
 			count: number;
 			bytes: number;
 		}>("/api/roblox/assets"),
-	/** Makes sure the open project has these assets: downloaded, or skipped as Roblox's own. */
+	/**
+	 * Makes sure the open project has these assets: downloaded, or skipped as
+	 * Roblox's own. Stopped: another project was opened, or Clear pressed.
+	 */
 	fetchAssets: (ids: string[]) =>
 		post<{
 			assets: Record<
@@ -34,6 +37,7 @@ export const robloxApi = {
 				| { state: "ready"; assetTypeId?: number }
 				| { state: "skipped"; reason: string }
 				| { state: "failed"; reason: string }
+				| { state: "stopped" }
 			>;
 		}>("/api/roblox/assets", { ids }),
 	/** Which of these are kept already, asking Roblox nothing: one not kept is left out. */

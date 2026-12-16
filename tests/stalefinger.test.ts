@@ -12,8 +12,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+// Line endings as Git checked them out: CRLF on Windows, LF elsewhere.
 const source = (file: string) =>
-	readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8");
+	readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("a primary finger clears fingers that never lifted", () => {
 	it("in the graph canvas, before the new finger is listed, ending any gesture left half-done", () => {

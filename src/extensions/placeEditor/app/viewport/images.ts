@@ -11,6 +11,7 @@
  * faces they have always had.
  */
 
+import { api } from "../../../../app/api.js";
 import { fromBase64 } from "../../../../core/base64.js";
 import { assetIdOf } from "../../../../core/rbx/browse.js";
 import { robloxApi } from "../robloxApi.js";
@@ -82,12 +83,17 @@ export function onDownloadFailures(listener: () => void): () => void {
  * downloaded in small batches. `landed` hears each stage as it comes, so a
  * loader draws as assets arrive rather than once all have. A batch the host
  * refuses as a whole fails its own ids, not the rest.
+ *
+ * Stops once another project is opened, or the host stops a batch (Clear):
+ * nothing more is asked for, and nothing that comes after is handed over.
  */
 export async function ensure(
 	ids: string[],
 	landed?: (ready: string[], from: Landed) => Promise<void>,
 ): Promise<Set<string>> {
 	const ready = new Set<string>();
+	const project = api.projectRoot();
+	const moved = () => api.projectRoot() !== project;
 	const settle = async (got: string[], from: Landed) => {
 		for (const id of got) {
 			ready.add(id);
@@ -98,9 +104,10 @@ export async function ensure(
 
 	// What is kept already, and Roblox's own, need no download.
 	const known = new Set<string>();
-	for (let at = 0; at < ids.length; at += HELD_BATCH) {
+	for (let at = 0; at < ids.length && !moved(); at += HELD_BATCH) {
 		try {
 			const { assets } = await robloxApi.heldAssets(ids.slice(at, at + HELD_BATCH));
+			if (moved()) return ready;
 			const here: string[] = [];
 			for (const [id, outcome] of Object.entries(assets)) {
 				known.add(id);
@@ -113,20 +120,24 @@ export async function ensure(
 	}
 
 	const missing = ids.filter((id) => !known.has(id));
-	for (let at = 0; at < missing.length; at += BATCH) {
+	for (let at = 0; at < missing.length && !moved(); at += BATCH) {
 		const batch = missing.slice(at, at + BATCH);
 		const got: string[] = [];
+		let stopped = false;
 		try {
 			const { assets } = await robloxApi.fetchAssets(batch);
 			for (const [id, outcome] of Object.entries(assets)) {
 				if (outcome.state === "ready") got.push(id);
 				else if (outcome.state === "failed") failures.set(id, generalReason(outcome.reason));
+				else if (outcome.state === "stopped") stopped = true;
 			}
 		} catch (err) {
 			const reason = generalReason(err instanceof Error ? err.message : String(err));
 			for (const id of batch) failures.set(id, reason);
 		}
+		if (moved()) return ready;
 		await settle(got, "downloaded");
+		if (stopped) break;
 	}
 	noteFailures();
 	if (failureList.length > 0)

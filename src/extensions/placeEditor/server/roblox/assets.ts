@@ -80,11 +80,18 @@ export interface AssetRecord {
 	used: number;
 }
 
-/** How one asked-for asset came out. */
+/**
+ * How one asked-for asset came out. Stopped: another project was opened, or
+ * Clear pressed, before it came; the editor asks for no more.
+ */
 export type AssetOutcome =
 	| { state: "ready"; assetTypeId?: number }
 	| { state: "skipped"; reason: "roblox-made" | "not-drawn" }
-	| { state: "failed"; reason: string };
+	| { state: "failed"; reason: string }
+	| { state: "stopped" };
+
+/** A download given up: see `fetchAll`'s `open`. */
+class Stopped extends Error {}
 
 /**
  * Where downloads are kept. `root` is the open project's: the daemon keeps
@@ -185,22 +192,40 @@ export class AssetCache {
 		return this.shelf.kept;
 	}
 
+	/** Clears so far: a download one overtook is neither kept nor carried on. */
+	private clears = 0;
+
 	/**
 	 * Makes sure each asset is here: downloaded unless it already is, or is
 	 * Roblox's own. Up to `ASSET_BUDGET` at once; one that fails is said so
-	 * and the rest go on.
+	 * and the rest go on. `open`: whether the project that asked is still
+	 * the open one. Once it is not, or once Clear is pressed, no more calls go
+	 * to Roblox for these, nothing more is kept, and the rest are stopped.
 	 */
-	async fetchAll(root: string, ids: readonly string[]): Promise<Record<string, AssetOutcome>> {
+	async fetchAll(
+		root: string,
+		ids: readonly string[],
+		open: () => boolean = () => true,
+	): Promise<Record<string, AssetOutcome>> {
 		if (ids.length > ASSET_BUDGET) {
 			throw new UserError(`At most ${ASSET_BUDGET} assets can be asked for at once.`);
 		}
 		await this.expire(root);
+		const clears = this.clears;
+		const going = () => this.clears === clears && open();
 		const out: Record<string, AssetOutcome> = {};
 		for (const id of new Set(ids)) {
+			if (!going()) {
+				out[id] = { state: "stopped" };
+				continue;
+			}
 			try {
-				out[id] = await this.fetchShared(root, id);
+				out[id] = await this.fetchShared(root, id, going);
 			} catch (err) {
-				out[id] = { state: "failed", reason: err instanceof Error ? err.message : String(err) };
+				out[id] =
+					err instanceof Stopped
+						? { state: "stopped" }
+						: { state: "failed", reason: err instanceof Error ? err.message : String(err) };
 			}
 		}
 		return out;
@@ -212,9 +237,16 @@ export class AssetCache {
 	 * (its security policy, a missing CORS header, the network), which names
 	 * neither. The host alone: a download address is a signed link.
 	 */
-	private async reach(what: string, url: string, headers?: HeadersInit): Promise<Response> {
+	private async reach(
+		what: string,
+		url: string,
+		going: () => boolean,
+		headers?: HeadersInit,
+	): Promise<Response> {
 		for (let attempt = 0; ; attempt++) {
 			const response = await this.paced(async () => {
+				// Stopped while it waited its turn: Roblox is not asked.
+				if (!going()) throw new Stopped();
 				try {
 					return await this.fetch(url, {
 						...(headers ? { headers } : {}),
@@ -291,17 +323,22 @@ export class AssetCache {
 		return out;
 	}
 
-	private fetchShared(root: string, id: string): Promise<AssetOutcome> {
+	private fetchShared(root: string, id: string, going: () => boolean): Promise<AssetOutcome> {
 		const key = `${root}\0${id}`;
 		const under = this.pending.get(key);
 		if (under) return under;
-		const started = this.fetchOne(root, id).finally(() => this.pending.delete(key));
+		const started = this.fetchOne(root, id, going).finally(() => this.pending.delete(key));
 		this.pending.set(key, started);
 		return started;
 	}
 
-	private async fetchOne(root: string, id: string): Promise<AssetOutcome> {
+	private async fetchOne(root: string, id: string, going: () => boolean): Promise<AssetOutcome> {
 		if (!isAssetId(id)) throw new UserError(`"${id.slice(0, 24)}" is not an asset id.`);
+		/** Kept only while still wanted: after a Clear, it would be back. */
+		const keep = (record: AssetRecord, bytes?: Uint8Array) => {
+			if (!going()) throw new Stopped();
+			return this.shelf.keep(root, record, bytes);
+		};
 		const known = await this.shelf.record(root, id);
 		if (known?.skipped) return { state: "skipped", reason: known.skipped };
 		if (known) {
@@ -311,7 +348,7 @@ export class AssetCache {
 
 		const bearer = { Authorization: `Bearer ${await this.token()}` };
 		// Who made it, first: Roblox's own assets are not downloaded.
-		const info = await this.reach("Roblox's Assets API", `${ASSETS_API}${id}`, bearer);
+		const info = await this.reach("Roblox's Assets API", `${ASSETS_API}${id}`, going, bearer);
 		if (!info.ok)
 			throw new HttpError(502, `Roblox would not say what asset ${id} is (${info.status}).`);
 		const about = (await info.json()) as {
@@ -324,7 +361,7 @@ export class AssetCache {
 			creatorUserId === ROBLOX_USER_ID ||
 			(creatorGroupId !== undefined && ROBLOX_GROUP_IDS.includes(String(creatorGroupId)))
 		) {
-			await this.shelf.keep(root, {
+			await keep({
 				assetId: id,
 				creatorUserId,
 				skipped: "roblox-made",
@@ -334,7 +371,12 @@ export class AssetCache {
 			return { state: "skipped", reason: "roblox-made" };
 		}
 
-		const delivery = await this.reach("Roblox's asset delivery", `${DELIVERY_API}${id}`, bearer);
+		const delivery = await this.reach(
+			"Roblox's asset delivery",
+			`${DELIVERY_API}${id}`,
+			going,
+			bearer,
+		);
 		if (!delivery.ok)
 			throw new HttpError(502, `Roblox would not hand over asset ${id} (${delivery.status}).`);
 		const { location, assetTypeId } = (await delivery.json()) as {
@@ -343,7 +385,7 @@ export class AssetCache {
 		};
 		// A type the Place Editor does not draw: never downloaded, and not asked for again.
 		if (typeof assetTypeId === "number" && !DRAWN_ASSET_TYPES.has(assetTypeId)) {
-			await this.shelf.keep(root, {
+			await keep({
 				assetId: id,
 				assetTypeId,
 				...(creatorUserId ? { creatorUserId } : {}),
@@ -361,7 +403,7 @@ export class AssetCache {
 			);
 		}
 		// The CDN gets no token, and wherever it redirects must be Roblox's too.
-		const download = await this.reach("The download", location);
+		const download = await this.reach("The download", location, going);
 		if (download.url && !isRobloxCdn(download.url)) {
 			await download.body?.cancel().catch(() => undefined);
 			throw new HttpError(502, `Asset ${id} was redirected away from Roblox.`);
@@ -369,8 +411,7 @@ export class AssetCache {
 		if (!download.ok)
 			throw new HttpError(502, `Asset ${id} could not be downloaded (${download.status}).`);
 		const bytes = await readLimited(download, LARGEST_ASSET, `Asset ${id}`);
-		await this.shelf.keep(
-			root,
+		await keep(
 			{
 				assetId: id,
 				...(typeof assetTypeId === "number" ? { assetTypeId } : {}),
@@ -428,13 +469,15 @@ export class AssetCache {
 		return gone;
 	}
 
-	/** Deletes the project's downloads: on the website, every download in this browser. */
+	/** Deletes the project's downloads: on the website, every download in this browser. Stops those under way. */
 	clear(root: string): Promise<void> {
+		this.clears++;
 		return this.shelf.clear(root);
 	}
 
-	/** Deletes every download kept anywhere: for signing out, and for lost access. */
+	/** Deletes every download kept anywhere: for signing out, and for lost access. Stops those under way. */
 	clearEverywhere(): Promise<void> {
+		this.clears++;
 		return this.shelf.clearEverywhere();
 	}
 }

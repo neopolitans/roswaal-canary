@@ -44,6 +44,7 @@ import type {
 	NewProjectMessage,
 	ToWorker,
 } from "./protocol.js";
+import { messageQueue, runsAlongside } from "./queue.js";
 import { browserVault, channelReceiver } from "./robloxSignIn.js";
 import { PLAYGROUND_ROOT, playgroundFiles } from "./seed.js";
 
@@ -230,8 +231,9 @@ async function request(message: ApiRequestMessage): Promise<void> {
 	// starts reporting on itself.
 	await dynamicCompile(message.method, message.path, message.body);
 	// Anything that is not a read may have changed the volume, and the
-	// compile above writes too. Debounced, so a burst costs one write.
-	if (message.method !== "GET" && usingVolume()) store.touch(snapshot);
+	// compile above writes too. Debounced, so a burst costs one write. Not a
+	// download, which runs beside the queue and keeps to the browser's storage.
+	if (message.method !== "GET" && usingVolume() && !runsAlongside(message)) store.touch(snapshot);
 }
 
 /**
@@ -403,13 +405,19 @@ async function receive(message: ToWorker): Promise<void> {
 }
 
 /**
- * Messages are handled one at a time, in the order they came.
+ * Messages are handled one at a time, in the order they came, but for
+ * downloads from Roblox: see `queue.ts`.
  *
  * Handled as they arrived, a request could be half-way through the project
  * when a mount swapped the filesystem under it, or a zip replaced the project
  * it was reading -- and answer from a mixture of the two.
+ *
+ * Every handler answers its own errors; `failed` is for a bug in one, which
+ * must not stop the queue for every message after it.
  */
-let queue: Promise<void> = Promise.resolve();
+const take = messageQueue(receive, (err: unknown) => {
+	console.error("Roswaal worker:", err);
+});
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
 	const message = event.data;
@@ -424,11 +432,5 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
 		void store.flush();
 		return;
 	}
-	// Every handler answers its own errors; this catch is for a bug in one,
-	// which must not stop the queue for every message after it.
-	queue = queue
-		.then(() => receive(message))
-		.catch((err: unknown) => {
-			console.error("Roswaal worker:", err);
-		});
+	take(message);
 };

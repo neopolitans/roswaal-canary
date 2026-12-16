@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.2",
+	version: "0.146.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.3",
+			roswaal: "1.1.0-canary.379",
+			date: "2026-12-16",
+			text: 'On the website, POST /roblox/assets runs beside the worker\'s queue (src/web/queue.ts), so an edit, its undo, Properties, Clear and opening a project no longer wait behind downloads. fetchAll takes whether the asking project is still open, and stops (state "stopped") on a project change or a Clear: no further Roblox call, nothing more kept. The loader in images.ts stops once the project changes or a batch comes back stopped.',
+		},
 		{
 			version: "0.146.2",
 			roswaal: "1.1.0-canary.369",

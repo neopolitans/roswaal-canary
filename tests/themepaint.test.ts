@@ -145,6 +145,50 @@ describe("the app shell", () => {
 	it("follows the base the site is mounted at", async () => {
 		expect(await inject("/Roswaal/")).toContain('src="/Roswaal/theme.js?v=');
 	});
+
+	/**
+	 * The script runs on its own, so it must carry no build constant Vite
+	 * fills in for the app: from canary.347 it threw on every load,
+	 * `__ROSWAAL_CHANNEL__ is not defined`, and the scheme came only with the
+	 * bundle. Run here as a browser would, with a page's few globals.
+	 */
+	it("runs, with no build constant left to fill in", async () => {
+		const script = await buildThemePaint();
+		expect(script).not.toMatch(/__ROSWAAL_[A-Z]+__/);
+		const stored = new Map<string, string>();
+		const root = {
+			style: { setProperty: () => {}, removeProperty: () => {} },
+			dataset: {},
+			classList: { toggle: () => {}, add: () => {}, remove: () => {} },
+			setAttribute: () => {},
+			removeAttribute: () => {},
+		};
+		const page = {
+			localStorage: {
+				getItem: (k: string) => stored.get(k) ?? null,
+				setItem: (k: string, v: string) => stored.set(k, v),
+				removeItem: (k: string) => stored.delete(k),
+			},
+			document: {
+				documentElement: root,
+				querySelector: () => null,
+				head: { appendChild: () => {} },
+				createElement: () => ({ setAttribute: () => {}, style: {} }),
+			},
+			matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+			addEventListener: () => {},
+		} as Record<string, unknown>;
+		page.window = page;
+		// The stand-in page is thin, so a missing method may stop it; what may
+		// not is a name nothing defines, as the channel was.
+		let thrown: unknown = null;
+		try {
+			new Function(...Object.keys(page), script)(...Object.values(page));
+		} catch (err) {
+			thrown = err;
+		}
+		expect(thrown).not.toBeInstanceOf(ReferenceError);
+	});
 });
 
 /**

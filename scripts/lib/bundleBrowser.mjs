@@ -38,6 +38,14 @@ export async function bundleBrowser(entry, options = {}) {
 		...(options.minify ? { minify: true } : {}),
 		write: false,
 		legalComments: "none",
+		// The build constants the app's modules read, as Vite's configs define
+		// them: without them a bundled module that asks the channel throws on
+		// load. `theme.js` did from canary.347, when preferences began to.
+		define: {
+			__ROSWAAL_CHANNEL__: JSON.stringify(
+				process.env.ROSWAAL_CHANNEL === "canary" ? "canary" : "stable",
+			),
+		},
 	});
 	return bundled.outputFiles[0].text;
 }

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.389",
+		date: "2026-12-17",
+		headline: "The colour scheme is applied before the page draws again.",
+		fixed: [
+			"From canary.347, the small script that applies the chosen colour scheme before anything is drawn failed on every load, so each page showed a moment of the wrong colours, and the documentation site's settings could fail to open. It runs again.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.388",
 		date: "2026-12-17",
 		headline:

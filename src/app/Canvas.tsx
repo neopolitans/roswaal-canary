@@ -2407,6 +2407,13 @@ function withFoundClass(script: NodeScript, nodeId: string, registry: Registry):
  * that renders as it pans: what it holds was made by `Canvas`, which does not
  * read the view, so React keeps it as it was.
  */
+/**
+ * Below this zoom nothing inside a node reads, and the nodes are drawn as
+ * their boxes and title bars: their contents were most of what a pan painted
+ * on a large graph, about three quarters of it (the author's A12X, 16 Dec 2026).
+ */
+const FAR_ZOOM = 0.4;
+
 function ViewWorld({ children }: { children: ReactNode }) {
 	const view = useView();
 	const worldStyle: CSSProperties = {
@@ -2414,7 +2421,7 @@ function ViewWorld({ children }: { children: ReactNode }) {
 		zIndex: LAYER.world,
 	};
 	return (
-		<div className="world" style={worldStyle}>
+		<div className={cx("world", view.zoom < FAR_ZOOM && "world--far")} style={worldStyle}>
 			{children}
 		</div>
 	);

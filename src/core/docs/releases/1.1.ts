@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.371",
+		date: "2026-12-16",
+		headline:
+			"Zoomed out below 40%, nodes show only their title bars, and a large graph pans far more lightly.",
+		changed: [
+			"Below 40% zoom, a node shows its box, its title bar and its flow arrows, an operator its symbol and a getter its name, and not its pins, labels or fields. Zoom in and they come back.",
+			"Zoomed out that far, a drag that starts on a pin moves its node rather than lifting the wire.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.370",
 		date: "2026-12-16",
 		headline: "Nodes drop their shadows while a graph is panned or pinched.",

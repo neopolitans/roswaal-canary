@@ -2438,6 +2438,31 @@ button.tb.primary:hover:not(:disabled) {
 	--node-shadow: 0 0 #0000;
 }
 
+/* Zoomed out past reading (Canvas.tsx's FAR_ZOOM): each node is its box, its
+   title bar and its flow arrows, and what is inside it -- pins, labels,
+   fields, chips -- is not drawn, nor reached by a finger, so a pan over a
+   large graph paints a quarter of what it did and a finger on a pin moves
+   the node rather than lifting its wire. An operator's symbol and a
+   getter's name stay, as they are all those pills say; a reroute knot is all
+   pin, and stays whole. */
+.canvas
+	.world.world--far
+	.node:not(.node--reroute)
+	> :not(.head):not(.head-pin):not(.operator-symbol):not(.capsule-label) {
+	visibility: hidden;
+}
+
+.canvas .world.world--far .node .operator-symbol,
+.canvas .world.world--far .node .capsule-label {
+	visibility: visible;
+}
+
+/* What a hover or a selection reveals stays out of it too. */
+.canvas .world.world--far .node .add-row,
+.canvas .world.world--far .node .operator-grow {
+	visibility: hidden;
+}
+
 /* What the canvas is showing, in its corner: the script's class and name, or
    the script and the function. One quiet line rather than a title across the
    work -- it is there to be found, not read -- with ink a little stronger

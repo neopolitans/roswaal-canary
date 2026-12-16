@@ -142,7 +142,10 @@ export function controlsPage(): DocPage {
 										"Open a graph from the tree, add a reroute knot, rename a comment",
 									],
 									["Double tap an instance in DataModel", "Slide Properties out with it"],
-									["Drag a node, or from a pin", "As with a mouse"],
+									[
+										"Drag a node, or from a pin",
+										"As with a mouse. Zoomed out below 40%, nodes show only their title bars, and a drag that starts on a pin moves the node",
+									],
 									[
 										"The Project and Inspector buttons: on the top row on a tablet, at the ends of the bottom bar on a phone",
 										"Slide those cards out over the graph, one side at a time",

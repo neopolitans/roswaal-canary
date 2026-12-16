@@ -115,7 +115,7 @@ export function controlsPage(): DocPage {
 									["Long press a node or a pin", "Its menu, as a right-click opens"],
 									[
 										"Press and hold a variable, a file or a tab, then drag",
-										"Drag it, as a mouse does — onto the graph, into a folder",
+										"Drag it, as a mouse does — onto the graph, into a folder. Once the drag leaves its drawer, the drawer slides aside to a strip, and back when you let go",
 									],
 									[
 										"Press and hold a variable, a file or a tab, then lift",

@@ -18602,6 +18602,41 @@ p.licence-meta,
 	}
 }
 
+/* ------------------------------------------------- a panel tucked aside */
+
+/* See `dragTuck.ts`: while something dragged out of a drawer, a floating card
+   or a pinned window is over the editor, the panel it came from slides off
+   toward its own edge but for a strip, and back when the drag ends. A
+   transform, by the distance worked out there, so nothing is laid out again
+   and the row being dragged stays in the page. The strip still takes the drag:
+   over it, the panel comes back. A drawer already eases its transform. */
+.float-panel {
+	transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.dock.drawer[data-drag-tucked],
+.float-panel[data-drag-tucked] {
+	transform: translate(var(--tuck-x, 0px), var(--tuck-y, 0px));
+}
+
+/* The dimming a drawer lays over the graph goes too, and lets the drop
+   through to what is under it. */
+.drawer-backdrop {
+	transition: opacity 160ms ease;
+}
+
+:root[data-drag-tucking] .drawer-backdrop {
+	opacity: 0;
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.float-panel,
+	.drawer-backdrop {
+		transition: none;
+	}
+}
+
 /* Node Design's node list, the same way: a drawer over the node editor on a
    phone or a tablet, opened from a bar that also names the node that is open. */
 .pack-view.compact {

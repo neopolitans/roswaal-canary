@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.375",
+		date: "2026-12-16",
+		headline:
+			"A panel you drag out of slides aside while the drag is over the editor, and back when it ends.",
+		changed: [
+			"Dragging a file, an instance or a variable out of a tablet's drawer, or a card floating over the graph, slides that panel aside to a strip once the drag leaves it, so the graph or the code it is headed for is in sight. It slides back when the drag ends, with its scroll, selection and open folders as they were, ready for the next. A drawer no longer closes as a drag leaves it.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.374",
 		date: "2026-12-16",
 		headline: "The bars along the foot of the screen keep clear of a tablet's gesture bar.",

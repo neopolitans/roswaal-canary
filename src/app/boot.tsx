@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
 import { DesignerPage } from "./DesignerPage.jsx";
 import { DocsPage } from "./DocsPage.jsx";
+import { installDragTuck } from "./dragTuck.js";
 import { ErrorBoundary } from "./ErrorBoundary.jsx";
 import { loadCapabilities } from "./host.js";
 import { installKeyboardSettle } from "./keyboardSettle.js";
@@ -60,6 +61,10 @@ export function bootEditor(): void {
 	// Long press and double tap, for the right-click and double-click every
 	// panel is built around. See `touch.ts`.
 	installTouchGestures();
+
+	// The panel something is dragged out of, tucked aside while the drag is
+	// over the editor it covered. See `dragTuck.ts`.
+	installDragTuck();
 
 	// The page put back where it was after the on-screen keyboard has gone.
 	// See `keyboardSettle.ts`.

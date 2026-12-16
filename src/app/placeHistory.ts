@@ -50,8 +50,12 @@ export interface PlaceHistory {
 
 export type Direction = "undo" | "redo";
 
-/** The most steps kept to undo. */
-export const LIMIT = 100;
+/**
+ * The most steps kept to undo. A step is the change that undoes it -- one
+ * value for a property, the frames for a drag, the instances for a deletion
+ * -- so a thousand cost little, where a hundred ran out in a session's work.
+ */
+export const LIMIT = 1000;
 
 export const EMPTY: PlaceHistory = { undo: [], redo: [], stamp: null, known: new Set() };
 

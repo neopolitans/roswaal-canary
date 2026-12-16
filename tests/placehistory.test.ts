@@ -72,7 +72,8 @@ describe("the place's history", () => {
 		expect(applied(t.rest, "undo", null, "s6").redo).toEqual([]);
 	});
 
-	it("keeps the last hundred", () => {
+	it("keeps the last thousand", () => {
+		expect(LIMIT).toBe(1000);
 		let h = seen(EMPTY, "s");
 		for (let i = 0; i < LIMIT + 5; i++) h = recorded(h, step(String(i)), `s${i}`);
 		expect(h.undo).toHaveLength(LIMIT);

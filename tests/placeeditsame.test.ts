@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { layoutOf } from "../src/core/rbx/binary.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import { documentDifference, sameBytes } from "../src/core/rbx/compare.js";
 import type { Prop, PropType, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
@@ -206,6 +207,10 @@ describe("a place written a property at a time", () => {
 				} else doc = readBack as RbxDocument;
 				expect(plain(doc)).toEqual(plain(again));
 				expect(documentDifference(doc, again)).toBeUndefined();
+				// Its index of the place's chunks too: where each one now is.
+				expect(layoutOf(doc)?.source).toBe(out);
+				expect(layoutOf(doc)?.at).toEqual(layoutOf(again)?.at);
+				expect(layoutOf(doc)?.sizes).toEqual(layoutOf(again)?.sizes);
 			};
 			// One of every type the place holds, a Name, then whatever comes.
 			for (const type of WRITTEN) {

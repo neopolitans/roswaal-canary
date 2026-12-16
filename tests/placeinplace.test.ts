@@ -11,7 +11,25 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The wait a first edit makes before it is kept -- for the links file, read
+ * to put back at a discard -- held where a test asks, so that two edits made
+ * at once are kept in an order the test chooses.
+ */
+const links = vi.hoisted(() => ({ held: null as (() => void)[] | null }));
+vi.mock("../src/server/place.js", async (original) => {
+	const real = await original<typeof import("../src/server/place.js")>();
+	return {
+		...real,
+		readLinksText: async (...args: Parameters<typeof real.readLinksText>) => {
+			const { held } = links;
+			if (held) await new Promise<void>((release) => held.push(release));
+			return real.readLinksText(...args);
+		},
+	};
+});
 
 import { fromBase64 } from "../src/core/base64.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
@@ -78,6 +96,7 @@ const inside = (session: ApiSession) =>
 
 let root = "";
 afterEach(async () => {
+	links.held = null;
 	if (root) await rm(root, { recursive: true, force: true });
 	root = "";
 });
@@ -398,48 +417,65 @@ describe("the document a session keeps through property changes", () => {
 	});
 
 	it("keeps one of two first changes made at once, and a document that is its place", async () => {
-		for (let round = 0; round < 6; round++) {
-			const { session, tree, at, post, bytesNow, inStep } = await open(written());
-			const first = inside(session).place?.doc;
-			const change = (name: string, property: string, value: unknown) =>
-				post("/place/property", { stamp: tree.stamp, index: at(tree, name), property, value });
-			// Both from the place as first read, neither waiting for the other;
-			// the odd rounds pair one kept in the document with one read back whole.
-			const second =
-				round % 2 === 0
-					? change("Barrel", "Transparency", 0.75)
-					: post("/place/tag", { stamp: tree.stamp, index: at(tree, "Barrel"), tag: "Loot" });
-			const [a, b] = (await Promise.all([
-				change("Crate", "Transparency", 0.5),
-				second,
-			])) as Written[];
-			const now = await inStep();
-			// Of two kept in the document, the second was written from a place the
-			// first had moved the document on from: it was not kept there, and its
-			// place was read instead.
-			expect(first).toBeDefined();
-			if (round % 2 === 0) expect(inside(session).place?.doc).not.toBe(first);
-			// The last to be kept is the place; the other's change is not in it.
-			expect([a.stamp, b.stamp]).toContain(now.stamp);
-			const read = readRbx(await bytesNow());
-			const value = (name: string, stored: string) =>
-				read.instances.find((i) => i.name === name)?.props.get(stored)?.value;
-			const crate = value("Crate", "Transparency") === 0.5;
-			const barrel =
-				round % 2 === 0
-					? value("Barrel", "Transparency") === 0.75
-					: (value("Barrel", "Tags") as Uint8Array | undefined)?.length === 4;
-			expect([crate, barrel].filter(Boolean)).toHaveLength(1);
-			// And the session goes on from there.
-			await post("/place/property", {
-				stamp: now.stamp,
-				index: at(now, "Chest"),
-				property: "Transparency",
-				value: 0.125,
-			});
-			await inStep();
-			await rm(root, { recursive: true, force: true });
-		}
+		// Two kept in the document, then one of them with one read back whole.
+		for (const whole of [false, true])
+			for (const order of ["as they came", "last first", "together"] as const) {
+				const { session, tree, at, post, bytesNow, inStep } = await open(written());
+				const first = inside(session).place?.doc;
+				const change = (name: string, property: string, value: unknown) =>
+					post("/place/property", { stamp: tree.stamp, index: at(tree, name), property, value });
+				// Both written from the place as first read, and both held where a
+				// first edit waits before it is kept.
+				links.held = [];
+				const made = [
+					change("Crate", "Transparency", 0.5),
+					whole
+						? post("/place/tag", { stamp: tree.stamp, index: at(tree, "Barrel"), tag: "Loot" })
+						: change("Barrel", "Transparency", 0.75),
+				] as Promise<Written>[];
+				await vi.waitFor(() => expect(links.held).toHaveLength(2));
+				const held =
+					order === "last first" ? [...(links.held ?? [])].reverse() : (links.held ?? []);
+				links.held = null;
+				held[0]();
+				// One kept and answered before the other goes on, or both let go at once.
+				const ahead =
+					order === "together"
+						? undefined
+						: await Promise.race(made.map((answer, i) => answer.then(() => i)));
+				held[1]();
+				const answers = await Promise.all(made);
+				const now = await inStep();
+				// The last to be kept is the place; the other's change is not in it.
+				expect(answers.map((answer) => answer.stamp)).toContain(now.stamp);
+				const read = readRbx(await bytesNow());
+				const value = (name: string, stored: string) =>
+					read.instances.find((i) => i.name === name)?.props.get(stored)?.value;
+				const kept = [
+					value("Crate", "Transparency") === 0.5,
+					whole
+						? (value("Barrel", "Tags") as Uint8Array | undefined)?.length === 4
+						: value("Barrel", "Transparency") === 0.75,
+				];
+				expect(kept.filter(Boolean)).toHaveLength(1);
+				if (ahead !== undefined) {
+					expect(kept[ahead]).toBe(false);
+					// The second was written from a place the first had moved the
+					// session on from: it was not kept in the first's document, and
+					// the place it wrote was read instead.
+					expect(first).toBeDefined();
+					expect(inside(session).place?.doc).not.toBe(first);
+				}
+				// And the session goes on from there.
+				await post("/place/property", {
+					stamp: now.stamp,
+					index: at(now, "Chest"),
+					property: "Transparency",
+					value: 0.125,
+				});
+				await inStep();
+				await rm(root, { recursive: true, force: true });
+			}
 	});
 });
 

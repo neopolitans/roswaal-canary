@@ -461,6 +461,35 @@ export interface BinaryLayout {
 	ids: ReadonlyMap<string, number>;
 	/** Each instance by its referent. */
 	byRef: ReadonlyMap<number, RbxInstance>;
+	/**
+	 * The index of the file's chunks: what each one through `END` is, in the
+	 * file's order. A write goes straight to the chunk it changes by this,
+	 * where it opened every chunk to find it.
+	 */
+	chunks: readonly ChunkEntry[];
+	/** Where each of `chunks` starts in `source`, and how many bytes it is, header and all. */
+	at: readonly number[];
+	sizes: readonly number[];
+	/** Which of `chunks` is each class's `INST`, by the class's id. */
+	insts: ReadonlyMap<number, number>;
+	/** Which of `chunks` is each column's `PROP`, by `columnKey`. */
+	columns: ReadonlyMap<string, number>;
+}
+
+/** One chunk of a binary file, as reading it found. */
+export interface ChunkEntry {
+	/** Four characters, as `Chunk.name`. */
+	name: string;
+	/** For an `INST` or a `PROP` chunk: its class's id. */
+	classId?: number;
+	/** For a `PROP` chunk: the property's name as stored, and the byte naming its type. */
+	prop?: string;
+	type?: number;
+}
+
+/** What a class's column of one property is filed under in `BinaryLayout.columns`. */
+export function columnKey(classId: number, prop: string): string {
+	return `${classId}\0${prop}`;
 }
 
 const layouts = new WeakMap<RbxDocument, BinaryLayout>();
@@ -526,10 +555,18 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 	// Whether each class, referent and column came once: see `BinaryLayout`.
 	let plain = true;
 	const ids = new Map<string, number>();
-	const columns = new Set<string>();
+	const entries: ChunkEntry[] = [];
+	const at: number[] = [];
+	const sizes: number[] = [];
+	const insts = new Map<number, number>();
+	const columns = new Map<string, number>();
 
 	for (const chunk of readChunks(bytes)) {
 		const { name } = chunk;
+		const entry: ChunkEntry = { name };
+		const ordinal = entries.push(entry) - 1;
+		at.push(chunk.whole.byteOffset - bytes.byteOffset);
+		sizes.push(chunk.whole.length);
 		if (name === "END\0") break;
 		const r = new Reader(chunkData(chunk));
 
@@ -538,6 +575,8 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 			const chunk: ClassChunk = { name: className, instances: [] };
 			if (classes.has(id) || ids.has(className)) plain = false;
 			ids.set(className, id);
+			entry.classId = id;
+			insts.set(id, ordinal);
 			for (const ref of refs) {
 				if (byRef.has(ref)) plain = false;
 				const inst: RbxInstance = {
@@ -561,9 +600,10 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 			const chunk = classes.get(id);
 			if (!chunk) throw new RbxError(`a property of class ${id}, which no INST chunk named`);
 			const count = chunk.instances.length;
-			const column = `${id}\0${prop}`;
+			const column = columnKey(id, prop);
 			if (columns.has(column)) plain = false;
-			columns.add(column);
+			columns.set(column, ordinal);
+			Object.assign(entry, { classId: id, prop, type });
 			const decoded = readValues(r, type, count, shared);
 			if (!decoded) {
 				const typeName = TYPE_NAMES[type] ?? `type ${type}`;
@@ -633,6 +673,17 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 	// An instance PRNT never mentions is still in the file; keep it at the top.
 	for (const inst of instances) if (!parented.has(inst)) roots.push(inst);
 	const doc: RbxDocument = { format: "binary", roots, instances, undecoded };
-	if (plain) layouts.set(doc, { source: bytes, classes, ids, byRef });
+	if (plain)
+		layouts.set(doc, {
+			source: bytes,
+			classes,
+			ids,
+			byRef,
+			chunks: entries,
+			at,
+			sizes,
+			insts,
+			columns,
+		});
 	return doc;
 }

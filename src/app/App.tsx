@@ -2439,6 +2439,23 @@ export function App() {
 		[setDraftOpen],
 	);
 
+	// The first project this page has: it holds no drafts yet, so any the host
+	// still holds are from before a reload, and their graphs' Dynamic compiles
+	// would wait for a draft nobody has. Let go of them, once a page.
+	const draftsReleased = useRef(false);
+	useEffect(() => {
+		if (!project || draftsReleased.current) return;
+		draftsReleased.current = true;
+		void api
+			.releaseDrafts()
+			.then(async ({ compiledAll }) => {
+				if (compiledAll.length === 0) return;
+				noteOutcomes(compiledAll, false);
+				await refreshTree();
+			})
+			.catch(() => undefined);
+	}, [project, noteOutcomes, refreshTree]);
+
 	/**
 	 * Apply to graph: what the draft changes is shown first, then patched into
 	 * the graph as one edit that Undo puts back, keeping every node the draft

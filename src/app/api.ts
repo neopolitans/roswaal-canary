@@ -850,6 +850,15 @@ export const api = {
 	 */
 	draft: (path: string, open: boolean) =>
 		post<{ open: boolean; compiled?: CompileOutcome }>("/api/script/draft", { path, open }),
+	/**
+	 * Every draft let go of, by a page that has just loaded and so holds none:
+	 * graphs it had drafts of before a reload compile in Dynamic mode again.
+	 */
+	releaseDrafts: () =>
+		post<{ open: boolean; released: number; compiledAll: CompileOutcome[] }>("/api/script/draft", {
+			all: true,
+			open: false,
+		}),
 	/** What applying a draft of a graph's Luau would do, and the graph it would make. */
 	draftPreview: (path: string, draft: string, script?: NodeScript) =>
 		post<{ script: NodeScript; preview: SyncbackPreview }>("/api/script/draft/preview", {

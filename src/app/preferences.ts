@@ -666,7 +666,12 @@ export function readPreferences(): Preferences {
 			typeof stored.modifyDataModel === "boolean"
 				? stored.modifyDataModel
 				: DEFAULTS.modifyDataModel,
-		nextLayout: typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout,
+		// Canary's alone: the daemon serves stable and canary from one address, so
+		// a choice stored under canary would otherwise turn the layout on in a
+		// stable build, which has no switch to turn it off.
+		nextLayout:
+			IS_CANARY &&
+			(typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout),
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

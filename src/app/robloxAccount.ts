@@ -8,6 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { errorMessage } from "../core/errorMessage.js";
 import { apiRequest } from "./api.js";
 
 /** Sign in with Roblox as the host tells it. See `server/roblox/signin.ts`. */
@@ -22,6 +23,8 @@ export interface RobloxStatus {
 	keptIn?: "computer" | "browser";
 	/** Whether this host downloads what the sign-in fetches: the website does not yet. */
 	downloads?: boolean;
+	/** Why the host could not be asked, when it could not: shown, so it can be reported. */
+	reason?: string;
 }
 
 const post = <T>(url: string, body: unknown) =>
@@ -55,8 +58,8 @@ export function setRobloxStatus(next: Omit<RobloxStatus, "available">): void {
 export async function refreshRobloxStatus(): Promise<void> {
 	try {
 		set(await robloxAccountApi.status());
-	} catch {
-		set({ available: false });
+	} catch (err) {
+		set({ available: false, reason: errorMessage(err) });
 	}
 }
 

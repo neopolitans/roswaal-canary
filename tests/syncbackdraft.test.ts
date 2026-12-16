@@ -436,6 +436,35 @@ describe("a draft and Dynamic mode", () => {
 		expect(await fileText(MAIN_OUT)).toBe(file);
 	});
 
+	it("lets every draft go for a page that has just loaded, compiling what waited (canary.378)", async () => {
+		const before = await get(MAIN);
+		const file = await fileText(MAIN_OUT);
+		await session.handle("POST", "/script/draft", { body: { path: MAIN, open: true } });
+		const changed = {
+			...before,
+			nodes: before.nodes.map((n) =>
+				n.id === "say" ? { ...n, literals: { value: { t: "string" as const, v: "after" } } } : n,
+			),
+			links: before.links.filter((l) => l.to.node !== "say" || l.to.pin !== "value"),
+		};
+		await put(MAIN, changed);
+		expect(await compileNow(MAIN, { force: false, dynamic: true })).toMatchObject({ paused: true });
+
+		// The page reloads: it holds no drafts, and says so.
+		const released = (await session.handle("POST", "/script/draft", {
+			body: { all: true, open: false },
+		})) as { released: number; compiledAll: CompileOutcome[] };
+		expect(released.released).toBe(1);
+		expect(released.compiledAll.map((c) => c.written)).toEqual([true]);
+		expect(await fileText(MAIN_OUT)).toContain('print("after")');
+		const resumed = await compileNow(MAIN, { force: false, dynamic: true });
+		expect(resumed.paused).toBeUndefined();
+
+		await put(MAIN, before);
+		await compileNow(MAIN, { force: true, dynamic: false });
+		expect(await fileText(MAIN_OUT)).toBe(file);
+	});
+
 	it("lets a draft go with nothing to compile when nothing waited", async () => {
 		await session.handle("POST", "/script/draft", { body: { path: MAIN, open: true } });
 		const closed = (await session.handle("POST", "/script/draft", {

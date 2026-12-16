@@ -2052,7 +2052,23 @@ export class ApiSession {
 			 */
 			"POST /script/draft": async (req) => {
 				const project = this.project();
-				const body = fields<{ path: string; open: boolean }>(req);
+				const body = fields<{ path: string; open: boolean; all: boolean }>(req);
+				// Every draft let go of at once, by a page that has just loaded:
+				// drafts live in the page, so one reloaded holds none, and without
+				// this the graphs it had drafts of stayed held until the project
+				// was opened again. Each that missed a compile gets it now.
+				if (body.all === true && body.open === false) {
+					const held = [...this.drafts.entries()];
+					this.drafts.clear();
+					const compiled: Awaited<ReturnType<typeof compileScript>>[] = [];
+					if (project.config.compileMode === "hot")
+						for (const [graph, draft] of held)
+							if (draft.missed)
+								compiled.push(
+									await compileScript(project, graph, { write: true, skipUnchanged: true }),
+								);
+					return { open: false, released: held.length, compiledAll: compiled };
+				}
 				const relPath = toPosix(need(body.path, "path"));
 				if (body.open === true) {
 					if (!this.drafts.has(relPath)) this.drafts.set(relPath, { missed: false });

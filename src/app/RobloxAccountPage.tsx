@@ -8,10 +8,15 @@
  * asked for. The sign-in itself is the daemon's; this never sees a token.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { pageHref } from "./pages.js";
-import { signOutOfRoblox, startRobloxSignIn, useRobloxStatus } from "./robloxAccount.js";
+import {
+	refreshRobloxStatus,
+	signOutOfRoblox,
+	startRobloxSignIn,
+	useRobloxStatus,
+} from "./robloxAccount.js";
 import { Group, Row } from "./settingsParts.jsx";
 
 export function RobloxAccountPage() {
@@ -19,19 +24,6 @@ export function RobloxAccountPage() {
 	const [explaining, setExplaining] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-
-	if (!status.available) {
-		return (
-			<Group title="Sign in with Roblox">
-				<Row
-					label="Not offered here"
-					help="This copy of Roswaal could not reach Sign in with Roblox. Meshes and images are drawn as stand-ins."
-				/>
-			</Group>
-		);
-	}
-
-	const browser = status.keptIn === "browser";
 	const run = async (action: () => Promise<void>) => {
 		setBusy(true);
 		setError(null);
@@ -43,6 +35,36 @@ export function RobloxAccountPage() {
 			setBusy(false);
 		}
 	};
+	// Asked again on opening the page: the first ask is made once, as the editor
+	// starts, and one that failed then said "not offered" for the whole visit.
+	useEffect(() => {
+		void refreshRobloxStatus();
+	}, []);
+
+	if (!status.available) {
+		return (
+			<Group title="Sign in with Roblox">
+				<Row
+					label="Not offered here"
+					help={
+						"This copy of Roswaal could not reach Sign in with Roblox. Meshes and images are drawn as stand-ins." +
+						(status.reason ? ` What it said: ${status.reason}` : "")
+					}
+				>
+					<button
+						type="button"
+						className="tb"
+						disabled={busy}
+						onClick={() => void run(refreshRobloxStatus)}
+					>
+						Try again
+					</button>
+				</Row>
+			</Group>
+		);
+	}
+
+	const browser = status.keptIn === "browser";
 
 	return (
 		<Group title="Sign in with Roblox">

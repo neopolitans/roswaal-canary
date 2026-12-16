@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.378",
+		date: "2026-12-16",
+		headline:
+			"Dynamic mode compiles again after a reload with a draft open, and Sign in with Roblox says why when it is not offered.",
+		fixed: [
+			"Reloading the editor while a graph's Luau was open as a draft left Roswaal on your machine holding that graph's Dynamic compiles until the project was opened again. A page that loads now lets go of any draft from before, and compiles what waited.",
+			'Settings › Roblox account said only "Not offered here" when the editor could not ask about the sign-in, and never asked again in that visit. It now says what went wrong, asks again each time the page opens, and has Try again.',
+			"A stable build no longer opens in the 1.2.0 layout because a canary build was used at the same address.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.377",
 		date: "2026-12-16",
 		headline:

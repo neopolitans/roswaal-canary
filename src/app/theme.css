@@ -2466,10 +2466,11 @@ button.tb.primary:hover:not(:disabled) {
 	visibility: hidden;
 }
 
-/* Between that and NEAR_ZOOM: what a node holds shows, and its pins take a
-   wire, but its fields, lists and buttons are not edited; a finger on one
-   moves the node. */
-.canvas .world.world--mid .node :is(input, select, textarea, button, [contenteditable]) {
+/* While the graph pans or pinches, no field, list or button in a node takes
+   a finger -- a pinch's second finger landing on one -- whatever the zoom;
+   at rest each is edited as ever (the author, 16 Dec 2026: locking them below
+   65% at rest was a nuisance). */
+.canvas.canvas--moving .world .node :is(input, select, textarea, button, [contenteditable]) {
 	pointer-events: none;
 }
 

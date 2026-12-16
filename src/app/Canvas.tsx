@@ -2411,8 +2411,8 @@ function withFoundClass(script: NodeScript, nodeId: string, registry: Registry):
  * How much of a node is drawn, by zoom (the author, 16 Dec 2026). Below
  * FAR_ZOOM nothing inside a node reads, and it is its box and title bar: its
  * contents were about three quarters of what a pan painted on a large graph.
- * Below NEAR_ZOOM its contents show, but its fields are not edited, so a
- * finger on one moves the node. From NEAR_ZOOM up, all of it.
+ * Below NEAR_ZOOM its contents show without their type chips. A node's
+ * fields are edited at any zoom from FAR_ZOOM up, except while the graph moves.
  */
 const FAR_ZOOM = 0.45;
 const NEAR_ZOOM = 0.65;

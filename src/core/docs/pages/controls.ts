@@ -144,7 +144,7 @@ export function controlsPage(): DocPage {
 									["Double tap an instance in DataModel", "Slide Properties out with it"],
 									[
 										"Drag a node, or from a pin",
-										"As with a mouse. Zoomed out below 45%, nodes show only their title bars, and a drag that starts on a pin moves the node. Below 65%, a node's fields show but are not edited",
+										"As with a mouse. Zoomed out below 45%, nodes show only their title bars, and a drag that starts on a pin moves the node. While the graph pans or pinches, a node's fields are not edited",
 									],
 									[
 										"The Project and Inspector buttons: on the top row on a tablet, at the ends of the bottom bar on a phone",

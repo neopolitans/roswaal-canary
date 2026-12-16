@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.373",
+		date: "2026-12-16",
+		headline: "A node's fields are edited at any zoom from 45% up, except while the graph moves.",
+		changed: [
+			"From 45% zoom up, a node's fields, lists and buttons take a tap again, as they did before canary.372. While the graph pans or pinches, they take none, so a finger landing on one does not edit it.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.372",
 		date: "2026-12-16",
 		headline: "Nodes simplify in two steps as a graph zooms out: below 65% and below 45%.",

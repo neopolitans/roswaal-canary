@@ -71,14 +71,8 @@ describe("quality levels", () => {
 	});
 
 	it("keep Fast (iPad)'s switches at Level 15", () => {
-		// Fast (iPad)'s, and Scene reflections, which came after it, under Sky reflections.
-		const fast: FeatureKey[] = [
-			"softEdges",
-			"skyReflections",
-			"sceneReflections",
-			"particles",
-			"blur",
-		];
+		// Fast (iPad)'s. Scene reflections, which came after it, are Level 22's since canary.385.
+		const fast: FeatureKey[] = ["softEdges", "skyReflections", "particles", "blur"];
 		expect(changedFrom(qualityLevel(15).features).sort()).toEqual([...fast].sort());
 	});
 
@@ -163,10 +157,20 @@ describe("quality levels", () => {
 				lavaHalo: true,
 				// Studio draws no sun shadow past about 600 studs: past its levels they go on.
 				farShadows: true,
+				// Studio's reflections show the sky alone: past its levels, the place too.
+				sceneReflections: true,
 			});
 		expect(qualityLevel(21).features.farShadows).toBe(false);
+		expect(qualityLevel(21).features.sceneReflections).toBe(false);
 		expect(changedFrom(qualityLevel(25).features).sort()).toEqual(
-			["farShadows", "lavaHalo", "matGrain", "seeThroughHighlights", "thinWallsBlockSky"].sort(),
+			[
+				"farShadows",
+				"lavaHalo",
+				"matGrain",
+				"sceneReflections",
+				"seeThroughHighlights",
+				"thinWallsBlockSky",
+			].sort(),
 		);
 		expect(qualityLevel(25).features.thinWallsBlockSky).toBe(true);
 	});

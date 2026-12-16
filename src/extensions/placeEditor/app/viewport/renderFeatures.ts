@@ -199,7 +199,7 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				"sceneReflections",
 				"Scene reflections",
 				2,
-				"The place round the camera seen in them too, drawn again as the camera moves.",
+				"The place round the camera seen in them too, drawn again as the camera moves. Roswaal's own, from Level 22: Studio shows the sky alone.",
 				"skyReflections",
 			),
 		],
@@ -469,7 +469,9 @@ export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
 	farShadows: REALTIME_REFLECTIONS,
 	softEdges: 18,
 	skyReflections: 19,
-	sceneReflections: 19,
+	// Roswaal's own: Studio's Reflectance, Metal and Glass show the sky alone at
+	// every level, Level 21 included (the author's Studio capture, 17 Dec 2026).
+	sceneReflections: REALTIME_REFLECTIONS,
 	blur: 20,
 };
 

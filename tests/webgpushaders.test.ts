@@ -2946,7 +2946,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			kinds: { ...scene.kinds, block: { data, count: blocks.count + 2 } },
 		};
 		const top = qualityLevel(TOP_LEVEL);
-		const features = onThisDevice(top.features);
+		// Scene reflections too, past Studio's levels since canary.385: the
+		// mirror's cube is one of the passes these tests build.
+		const features = onThisDevice({ ...top.features, sceneReflections: true });
 		const view = new WebGpuView("off");
 		view.buildCatchAll = catchAll;
 		view.traceShaders = traced;
@@ -3013,9 +3015,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 	 * changed draws meanwhile with the pipelines last built, with no error.
 	 */
 	it("builds the glow and reflection passes for the switches, and the coarse fill for every switch, alone", async () => {
-		expect(featureOn(onThisDevice(qualityLevel(TOP_LEVEL).features), "sceneReflections")).toBe(
-			true,
-		);
+		// Scene reflections are Level 22's; glowingStart turns them on.
+		expect(featureOn(qualityLevel(TOP_LEVEL).features, "sceneReflections")).toBe(false);
 		// Its pixels once the switches' pipelines are built, and enough frames
 		// for the coarse cells' fill, a few slices a frame.
 		const settle = async (s: Started, features = s.features) => {
@@ -3213,7 +3214,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 		});
 		view.resize(WIDTH, HEIGHT);
 		const top = qualityLevel(TOP_LEVEL);
-		const features = onThisDevice(top.features);
+		// With the reflection cube's passes, which are Level 22's since canary.385.
+		const features = onThisDevice({ ...top.features, sceneReflections: true });
 		view.setQuality(viewQuality(top, 1));
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setLighting(litFor(lighting, features));
@@ -5805,7 +5807,8 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			],
 		};
 		const top = qualityLevel(TOP_LEVEL);
-		const base = onThisDevice(top.features);
+		// With scene reflections, Level 22's since canary.385, so the cube's targets are in the frame.
+		const base = onThisDevice({ ...top.features, sceneReflections: true });
 		expect(featureOn(base, "sceneReflections")).toBe(true);
 		expect(featureOn(base, "neonGlow")).toBe(true);
 		const view = new WebGpuView("off");

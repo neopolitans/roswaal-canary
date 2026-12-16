@@ -63,7 +63,7 @@ describe("the Rendering panel's switches", () => {
 		// switches turned on by hand (Occlusion culling), which are off.
 		// Material grain, CrackedLava's glow and Far shadows too: Roswaal's own,
 		// which only levels past Studio's add.
-		const beyond = ["matGrain", "lavaHalo", "farShadows"];
+		const beyond = ["matGrain", "lavaHalo", "farShadows", "sceneReflections"];
 		expect(
 			FEATURES.every(
 				(i) => STUDIO_FEATURES[i.key] === (!i.fix && !i.optIn && !beyond.includes(i.key)),

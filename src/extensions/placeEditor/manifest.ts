@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.5",
+	version: "0.146.6",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.6",
+			roswaal: "1.1.0-canary.385",
+			date: "2026-12-17",
+			text: "sceneReflections is Level 22's (LEVEL_ADDS: REALTIME_REFLECTIONS), not 19's: Studio's Reflectance, Metal and Glass show the sky alone at every level, Level 21 included (the author's Studio capture of a Reflectance 1 cube beside the same view on an iPad, 17 Dec 2026). So Studio's levels and Automatic draw no reflection cube; Level 22's realtime reflections show the place. Sky reflections stay at 19.",
+		},
 		{
 			version: "0.146.5",
 			roswaal: "1.1.0-canary.383",

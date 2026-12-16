@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.385",
+		date: "2026-12-17",
+		headline:
+			"Reflections show the sky alone up to Level 21, as Studio's do; the place in them is Level 22's.",
+		changed: [
+			"Reflectance, Metal and Glass reflect only the sky at Levels 1 to 21 and on Automatic, as in Studio, which shows no part of the place in them at any level. The place round the camera in reflections comes with Level 22's Realtime reflections, or by turning on Scene reflections. Places with reflective parts are faster to draw at Studio's levels.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.384",
 		date: "2026-12-16",
 		headline:

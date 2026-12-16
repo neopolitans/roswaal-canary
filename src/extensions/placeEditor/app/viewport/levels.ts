@@ -13,9 +13,10 @@
 export const STUDIO_TOP = 21;
 
 /**
- * From here, reflections are drawn exactly every frame, not from a grid of
- * kept cubes, materials have Roswaal's own grain, which Studio draws at no
- * level, and the sun's shadows go on past where Studio's end.
+ * From here, reflections show the place as well as the sky, drawn exactly
+ * every frame; Studio's show the sky alone at every level. Materials have
+ * Roswaal's own grain, which Studio draws at no level, and the sun's shadows
+ * go on past where Studio's end.
  */
 export const REALTIME_REFLECTIONS = 22;
 /** From here, light objects are lit pixel by pixel, not from the light grid, whatever the LightingStyle. */

@@ -2459,8 +2459,18 @@ button.tb.primary:hover:not(:disabled) {
 
 /* What a hover or a selection reveals stays out of it too. */
 .canvas .world.world--far .node .add-row,
-.canvas .world.world--far .node .operator-grow {
+.canvas .world.world--far .node .operator-grow,
+.canvas .world.world--mid .node .add-row,
+.canvas .world.world--mid .node .operator-grow,
+.canvas .world.world--mid .node .type-chip {
 	visibility: hidden;
+}
+
+/* Between that and NEAR_ZOOM: what a node holds shows, and its pins take a
+   wire, but its fields, lists and buttons are not edited; a finger on one
+   moves the node. */
+.canvas .world.world--mid .node :is(input, select, textarea, button, [contenteditable]) {
+	pointer-events: none;
 }
 
 /* What the canvas is showing, in its corner: the script's class and name, or

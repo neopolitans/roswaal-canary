@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.372",
+		date: "2026-12-16",
+		headline: "Nodes simplify in two steps as a graph zooms out: below 65% and below 45%.",
+		changed: [
+			"Below 65% zoom, a node shows its pins, labels and values, without type chips, and its fields are not edited: a tap or a drag on one goes to the node. Below 45%, a node shows only its title bar, as below 40% did.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.371",
 		date: "2026-12-16",
 		headline:

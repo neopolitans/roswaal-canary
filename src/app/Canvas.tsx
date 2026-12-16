@@ -2408,11 +2408,14 @@ function withFoundClass(script: NodeScript, nodeId: string, registry: Registry):
  * read the view, so React keeps it as it was.
  */
 /**
- * Below this zoom nothing inside a node reads, and the nodes are drawn as
- * their boxes and title bars: their contents were most of what a pan painted
- * on a large graph, about three quarters of it (the author's A12X, 16 Dec 2026).
+ * How much of a node is drawn, by zoom (the author, 16 Dec 2026). Below
+ * FAR_ZOOM nothing inside a node reads, and it is its box and title bar: its
+ * contents were about three quarters of what a pan painted on a large graph.
+ * Below NEAR_ZOOM its contents show, but its fields are not edited, so a
+ * finger on one moves the node. From NEAR_ZOOM up, all of it.
  */
-const FAR_ZOOM = 0.4;
+const FAR_ZOOM = 0.45;
+const NEAR_ZOOM = 0.65;
 
 function ViewWorld({ children }: { children: ReactNode }) {
 	const view = useView();
@@ -2421,7 +2424,13 @@ function ViewWorld({ children }: { children: ReactNode }) {
 		zIndex: LAYER.world,
 	};
 	return (
-		<div className={cx("world", view.zoom < FAR_ZOOM && "world--far")} style={worldStyle}>
+		<div
+			className={cx(
+				"world",
+				view.zoom < FAR_ZOOM ? "world--far" : view.zoom < NEAR_ZOOM && "world--mid",
+			)}
+			style={worldStyle}
+		>
 			{children}
 		</div>
 	);

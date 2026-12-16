@@ -473,7 +473,8 @@ export class ApiSession {
 				if (!again) throw new RbxError(`"${inst.name}" was lost giving it ${stored}`);
 				target = again;
 			}
-			after = writeProperty(bytes, doc, target, stored, value);
+			// A place just given the property is read back whole, as it always was.
+			after = writeProperty(bytes, doc, target, stored, value, { whole: Boolean(missing) });
 		} catch (err) {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;

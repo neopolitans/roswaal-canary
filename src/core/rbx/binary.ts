@@ -80,7 +80,8 @@ const TYPE_NAMES: Record<number, string> = {
 	35: "AssetContentMap",
 };
 
-class Reader {
+/** A chunk's payload, read value by value. */
+export class Reader {
 	o = 0;
 	private readonly view: DataView;
 	constructor(readonly b: Uint8Array) {
@@ -208,8 +209,9 @@ function readInt64s(r: Reader, count: number): bigint[] {
 /**
  * Values of one property for `count` instances, or undefined for a type this
  * does not decode. Refs come back as referent numbers, resolved by the caller.
+ * A write's check reads the chunk it rewrote with this too (`edit.ts`).
  */
-function readValues(
+export function readValues(
 	r: Reader,
 	type: number,
 	count: number,
@@ -435,9 +437,67 @@ function readValues(
 	}
 }
 
-interface ClassChunk {
+/** One class of a binary file: its name, and its instances in its INST chunk's order. */
+export interface ClassChunk {
 	name: string;
 	instances: RbxInstance[];
+}
+
+/**
+ * How a binary file is laid out, as reading it found, kept for a write to
+ * that file and the check of what was written (`edit.ts`). Only for a file
+ * laid out as Studio and Rojo write one: each class, referent and property
+ * column once. Any other has none, and is written and checked whole.
+ */
+export interface BinaryLayout {
+	/** The bytes read: the layout is of these, and of no others. */
+	source: Uint8Array;
+	/**
+	 * Each class by its id, its instances in its INST chunk's order: the order
+	 * every PROP chunk of the class keeps its values in.
+	 */
+	classes: ReadonlyMap<number, ClassChunk>;
+	/** Each class's id, by its name. */
+	ids: ReadonlyMap<string, number>;
+	/** Each instance by its referent. */
+	byRef: ReadonlyMap<number, RbxInstance>;
+}
+
+const layouts = new WeakMap<RbxDocument, BinaryLayout>();
+
+/** The layout of the binary file `doc` was read from, where it has one. */
+export function layoutOf(doc: RbxDocument): BinaryLayout | undefined {
+	return layouts.get(doc);
+}
+
+/** `doc` as the document of a file laid out as `layout` says: for a write that changed it in step. */
+export function setLayout(doc: RbxDocument, layout: BinaryLayout): void {
+	layouts.set(doc, layout);
+}
+
+const slots = new WeakMap<ClassChunk, Map<RbxInstance, number>>();
+
+/** Where `inst` stands among its class's instances: its value's place in each PROP chunk. */
+export function slotIn(cls: ClassChunk, inst: RbxInstance): number | undefined {
+	let known = slots.get(cls);
+	if (!known) {
+		known = new Map(cls.instances.map((other, slot) => [other, slot]));
+		slots.set(cls, known);
+	}
+	return known.get(inst);
+}
+
+/** An INST chunk: its class's id and name, whether it is a service, and its instances' referents in order. */
+export function readInst(r: Reader): {
+	id: number;
+	className: string;
+	isService: boolean;
+	refs: number[];
+} {
+	const id = r.u32();
+	const className = text(r.string());
+	const isService = r.u8() === 1;
+	return { id, className, isService, refs: r.referents(r.u32()) };
 }
 
 /** Reads a binary place or model. Throws `RbxError` for a file it cannot read, and nothing else. */
@@ -463,6 +523,10 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 	const undecoded = new Map<string, number>();
 	const pendingRefs: { inst: RbxInstance; prop: string; ref: number }[] = [];
 	const parents: [number, number][] = [];
+	// Whether each class, referent and column came once: see `BinaryLayout`.
+	let plain = true;
+	const ids = new Map<string, number>();
+	const columns = new Set<string>();
 
 	for (const chunk of readChunks(bytes)) {
 		const { name } = chunk;
@@ -470,13 +534,12 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 		const r = new Reader(chunkData(chunk));
 
 		if (name === "INST") {
-			const id = r.u32();
-			const className = text(r.string());
-			const isService = r.u8() === 1;
-			const count = r.u32();
-			const refs = r.referents(count);
+			const { id, className, isService, refs } = readInst(r);
 			const chunk: ClassChunk = { name: className, instances: [] };
+			if (classes.has(id) || ids.has(className)) plain = false;
+			ids.set(className, id);
 			for (const ref of refs) {
+				if (byRef.has(ref)) plain = false;
 				const inst: RbxInstance = {
 					className,
 					name: className,
@@ -498,6 +561,9 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 			const chunk = classes.get(id);
 			if (!chunk) throw new RbxError(`a property of class ${id}, which no INST chunk named`);
 			const count = chunk.instances.length;
+			const column = `${id}\0${prop}`;
+			if (columns.has(column)) plain = false;
+			columns.add(column);
 			const decoded = readValues(r, type, count, shared);
 			if (!decoded) {
 				const typeName = TYPE_NAMES[type] ?? `type ${type}`;
@@ -566,5 +632,7 @@ function decodeBinary(bytes: Uint8Array): RbxDocument {
 	}
 	// An instance PRNT never mentions is still in the file; keep it at the top.
 	for (const inst of instances) if (!parented.has(inst)) roots.push(inst);
-	return { format: "binary", roots, instances, undecoded };
+	const doc: RbxDocument = { format: "binary", roots, instances, undecoded };
+	if (plain) layouts.set(doc, { source: bytes, classes, ids, byRef });
+	return doc;
 }

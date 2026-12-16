@@ -762,6 +762,15 @@ function listsAs(chunks: readonly Chunk[], classId: number, cls: ClassChunk): bo
  */
 let readBack: { bytes: Uint8Array; doc: RbxDocument } | null = null;
 
+/**
+ * Keeps `doc`, read from `bytes` to check a write made elsewhere, for
+ * `takeReadBack`: an instance added, moved or deleted reads its place back
+ * whole too (`instances.ts`), and the host parsed those bytes again after it.
+ */
+export function keepReadBack(bytes: Uint8Array, doc: RbxDocument): void {
+	readBack = { bytes, doc };
+}
+
 /** The document already read from exactly these bytes by a write, once; else undefined. */
 export function takeReadBack(bytes: Uint8Array): RbxDocument | undefined {
 	if (readBack?.bytes !== bytes) return undefined;

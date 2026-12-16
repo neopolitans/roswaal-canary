@@ -18,9 +18,10 @@ import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import { fingerprint, type PlaceInstanceInfo } from "../src/core/rbx/browse.js";
 import { documentDifference } from "../src/core/rbx/compare.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
-import type { EditKind, PropertyEdit } from "../src/core/rbx/edit.js";
+import { type EditKind, type PropertyEdit, takeReadBack } from "../src/core/rbx/edit.js";
 import { readRbx } from "../src/core/rbx/index.js";
-import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
+import { changeInstances, type InstanceChange } from "../src/core/rbx/instances.js";
+import { writeBinaryPlace, writeXmlPlace } from "../src/core/rbx/serialize.js";
 import { SCENE_KINDS, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
 import { HttpError } from "../src/server/errors.js";
 import { ApiSession, type LoadedPlace } from "../src/server/routes.js";
@@ -579,6 +580,74 @@ describe("edits leaving the session, for the file or a download", () => {
 		await post("/place/save", {});
 		expect(await disk()).toEqual(edits);
 		expect(await backups()).toHaveLength(1);
+		await inStep();
+	});
+});
+
+describe("the reading that checks an instance change", () => {
+	const xml = () => utf8.encode(writeXmlPlace(readRbx(written())));
+
+	it("is kept for the bytes written, whatever the change and the format", () => {
+		for (const make of [written, studio, xml]) {
+			let bytes = make();
+			const ref = (name: string) =>
+				readRbx(bytes).instances.find((i) => i.name === name || i.className === name)!.ref!;
+			const changes: (() => InstanceChange)[] = [
+				() => ({ kind: "add", parent: ref("Workspace"), className: "Folder", name: "Added" }),
+				() => ({ kind: "add", parent: ref("Added"), className: "Part", name: "Inside" }),
+				() => ({ kind: "duplicate", target: ref("Added") }),
+				() => ({ kind: "move", target: ref("Inside"), parent: ref("Lighting") }),
+				() => ({ kind: "delete", target: ref("Added") }),
+			];
+			for (const change of changes) {
+				const made = changeInstances(bytes, change());
+				const kept = takeReadBack(made.bytes);
+				expect(kept).toBeDefined();
+				expect(plain(kept!)).toEqual(plain(readRbx(made.bytes)));
+				// Once, and for those bytes alone.
+				expect(takeReadBack(made.bytes)).toBeUndefined();
+				bytes = made.bytes;
+			}
+		}
+	});
+
+	it("is the document the session has after one, each undone as well", async () => {
+		const { session, tree, at, post, bytesNow, inStep } = await open(written());
+		let now = tree;
+		const changed = async (body: Record<string, unknown>) => {
+			const before = inside(session).place?.doc;
+			const made = (await post("/place/instance", { stamp: now.stamp, ...body })) as Tree;
+			// Taken by the session: nothing is left for another to take, and it is a new document.
+			expect(takeReadBack(await bytesNow())).toBeUndefined();
+			expect(inside(session).place?.doc).not.toBe(before);
+			now = await inStep();
+			return made;
+		};
+		const added = await changed({
+			kind: "add",
+			index: at(now, "Workspace"),
+			className: "Folder",
+			name: "Added",
+		});
+		const copied = await changed({ kind: "duplicate", index: at(now, "Crate") });
+		const moved = await changed({
+			kind: "move",
+			index: at(now, "Barrel"),
+			parent: at(now, "Added"),
+		});
+		const deleted = await changed({ kind: "delete", index: at(now, "Chest") });
+		// Each undone, last first: a deletion's undo puts back every value it took.
+		for (const made of [deleted, moved, copied, added]) await changed(made.undo!);
+		expect(now.outline.nodes.map(([, n]) => n)).toEqual(tree.outline.nodes.map(([, n]) => n));
+		// And a property of the place as it now is, kept in that document.
+		const doc = inside(session).place?.doc;
+		await post("/place/property", {
+			stamp: now.stamp,
+			index: at(now, "Chest"),
+			property: "Transparency",
+			value: 0.5,
+		});
+		expect(inside(session).place?.doc).toBe(doc);
 		await inStep();
 	});
 });

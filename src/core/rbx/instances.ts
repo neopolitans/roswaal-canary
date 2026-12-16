@@ -35,7 +35,7 @@ import {
 } from "./chunks.js";
 import { baseDefaults, classDefaults } from "./classDefaults.js";
 import { type Prop, type RbxDocument, RbxError, type RbxInstance, walk } from "./dom.js";
-import { nameProblem, withSharedXml } from "./edit.js";
+import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
 import { readRbx } from "./index.js";
 import { classProblem, parentProblem, targetProblem } from "./instanceRules.js";
 import { Bytes, blank, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
@@ -442,7 +442,8 @@ export function changeInstances(
 		doc.format === "binary"
 			? writeBinary(bytes, before, doc, applied)
 			: utf8.encode(writeXml(text.decode(bytes), resolved, applied));
-	readsBack(out, doc);
+	// The reading that checked the write is the host's next one of these bytes.
+	keepReadBack(out, readsBack(out, doc));
 	// Read after writing: a binary place's referents may have moved to close a gap.
 	let undo: InstanceChange<RbxInstance>;
 	if (resolved.kind === "delete") {
@@ -905,8 +906,8 @@ function sameValue(a: unknown, b: unknown): boolean {
 	);
 }
 
-/** Throws unless `out` reads back as `doc`: the same instances, parents and values. */
-function readsBack(out: Uint8Array, doc: RbxDocument): void {
+/** Throws unless `out` reads back as `doc`: the same instances, parents and values. Answers that reading. */
+function readsBack(out: Uint8Array, doc: RbxDocument): RbxDocument {
 	const fail = (what: string): never => {
 		throw new RbxError(`${what} did not read back as written, so the place was left as it was`);
 	};
@@ -924,4 +925,5 @@ function readsBack(out: Uint8Array, doc: RbxDocument): void {
 			if (!read || !sameValue(prop.value, read.value)) fail(`${inst.name}.${name}`);
 		}
 	}
+	return again;
 }

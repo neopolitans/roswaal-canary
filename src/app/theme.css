@@ -9897,6 +9897,22 @@ button.tb.primary.danger:hover:not(:disabled) {
 	min-width: 0;
 }
 
+/* A part's MaterialVariant: the value across the row, and the list's arrow at its end. */
+.place-variant-edit {
+	width: 100%;
+}
+
+.place-variant.place-edit {
+	flex: 1;
+	justify-content: space-between;
+	cursor: pointer;
+}
+
+.place-edit-drop {
+	flex: none;
+	opacity: 0.6;
+}
+
 .place-ref.place-ref-go {
 	flex: none;
 	padding: 2px 4px;

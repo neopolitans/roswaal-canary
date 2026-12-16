@@ -98,6 +98,12 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
+					"A part's MaterialVariant lists the MaterialVariants in MaterialService, and None. " +
+					"Picking one sets Material to its base material too; one undo puts back both.",
+			},
+			{
+				t: "p",
+				text:
 					"Changes show at once and reach the place file when you save: `Ctrl` + `S`, or **Save** " +
 					"in the bar. Until then the place's tab has a dot, and closing it or leaving the page " +
 					"asks first. A save keeps a copy of the file as it was in `.roswaal/backups`, unless " +

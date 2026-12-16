@@ -52,12 +52,14 @@ import {
 	applied,
 	continued,
 	type Direction,
+	grouped,
 	historyOf,
 	type PlaceStep,
 	placeHasKeys,
 	recorded,
 	recordedEach,
 	seen,
+	sendGroup,
 	setHistory,
 	setPlaceStepper,
 	taken,
@@ -339,6 +341,9 @@ export interface PlaceBrowserProps {
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
+
+/** One change to the place, written against the version `stamp` names. */
+type Write = (stamp: string) => Promise<PlaceWritten>;
 
 export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps) {
 	const { file, refreshKey, onInspect, inspecting, reveal: revealRequest, written } = props;
@@ -782,6 +787,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					if (s.property === "Name" && nodes)
 						renamedAt.set(answer.stamp, { from: pathTo(nodes, s.index), to: answer.instance.path });
 					onChanged?.(answer.stamp);
+				} else if (s.kind === "group") {
+					const done = await sendGroup(s, stamp, async (at, part) => {
+						const answer = await api.placeRestoreProperty(at, part.index, part.property, part.raw);
+						writtenStamps.add(answer.stamp);
+						treeChanges.add(answer.stamp);
+						return {
+							stamp: answer.stamp,
+							inverse: answer.undo
+								? { ...part, index: answer.instance.index, ...answer.undo }
+								: null,
+						};
+					});
+					setHistory(key, applied(next.rest, which, done.inverse, done.stamp));
+					onChanged?.(done.stamp);
 				} else {
 					const c = s.change;
 					const was = nodes && c.kind === "move" ? pathTo(nodes, c.index) : null;
@@ -1265,24 +1284,53 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	/**
 	 * One change written, under `label` for its busy mark and its refusal. A
 	 * `press` names the slider a key press changed, whose run is one step to undo.
+	 * Several writes, each against the place the one before left, are one step
+	 * to undo too: as many of them as were written, if one is refused.
 	 */
 	const run = useCallback(
-		async (label: string, write: (stamp: string) => Promise<PlaceWritten>, press?: string) => {
+		async (
+			label: string,
+			write: Write | readonly { label: string; write: Write }[],
+			press?: string,
+		) => {
 			setBusy(label);
 			setRefused(null);
 			const at = performance.now();
 			const against = stamp.current;
+			const what = (name: string) =>
+				name === ATTRIBUTES
+					? `${target.name} attributes`
+					: name === TAGS
+						? `${target.name} tags`
+						: `${target.name}.${name}`;
+			const writes = typeof write === "function" ? [{ label, write }] : write;
+			const answers: PlaceWritten[] = [];
+			let failed: unknown = null;
+			for (const w of writes) {
+				try {
+					answers.push(await w.write(answers.at(-1)?.stamp ?? against));
+				} catch (err) {
+					failed = err;
+					break;
+				}
+			}
 			try {
-				const answer = await write(against);
-				const what =
-					label === ATTRIBUTES
-						? `${target.name} attributes`
-						: label === TAGS
-							? `${target.name} tags`
-							: `${target.name}.${label}`;
-				const step: PlaceStep | null = answer.undo
-					? { kind: "property", index: answer.instance.index, ...answer.undo, label: what }
-					: null;
+				const answer = answers.at(-1);
+				if (!answer) throw failed;
+				const step = grouped(
+					answers.map((a, i) =>
+						a.undo
+							? {
+									kind: "property" as const,
+									index: a.instance.index,
+									...a.undo,
+									label: what(writes[i].label),
+								}
+							: null,
+					),
+					what(label),
+				);
+				for (const a of answers) writtenStamps.add(a.stamp);
 				const history = historyOf(historyKey());
 				if (
 					press !== undefined &&
@@ -1292,12 +1340,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 					setHistory(historyKey(), continued(history, step, answer.stamp));
 				else remember(step, answer.stamp);
 				lastPress.current = press === undefined ? null : { key: press, at, stamp: answer.stamp };
-				writtenStamps.add(answer.stamp);
 				if (label === "Name" && info)
 					renamedAt.set(answer.stamp, { from: info.path, to: answer.instance.path });
 				stamp.current = answer.stamp;
 				setInfo(answer.instance);
 				onWritten?.(answer.stamp, answer.instance);
+				if (failed) throw failed;
 			} catch (err) {
 				const message = errorMessage(err);
 				setRefused({ name: label, message });
@@ -1316,6 +1364,24 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			// Shown at once where the value is of the field's own shape; a
 			// reference's pick and an attribute go by the host's answer.
 			if (!edit.attribute && sameShape(value, edit.value)) setShown({ name: property.name, value });
+			// A MaterialVariant picked sets the Material it is for too, which
+			// Studio leaves as it was: a variant shows only on its own material.
+			// One step to undo.
+			const variant = edit.variants?.find((v) => v.name === value);
+			const material = info?.properties.find((p) => p.edit?.stored === "Material")?.edit;
+			if (variant && material?.kind === "enum" && material.value !== variant.material) {
+				await run(property.name, [
+					{
+						label: "Material",
+						write: (s) => api.placeProperty(s, target.index, "Material", variant.material),
+					},
+					{
+						label: property.name,
+						write: (s) => api.placeProperty(s, target.index, edit.stored, value),
+					},
+				]);
+				return;
+			}
 			await run(
 				property.name,
 				(s) =>
@@ -1325,7 +1391,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				how === "keys" ? `${target.index}:${property.name}` : undefined,
 			);
 		},
-		[run, target.index],
+		[run, target.index, info],
 	);
 	const addAttribute = useCallback(async () => {
 		if (!ask || !(await begin())) return;
@@ -2251,6 +2317,45 @@ function RefPicker({
 	);
 }
 
+/** Where the MaterialVariant picker says a part uses none. */
+const NO_VARIANT = "\u0000none";
+
+/**
+ * A part's MaterialVariant, as Studio's dropdown has it: None, then each
+ * MaterialVariant in the place's MaterialService, narrowed as you type. Text
+ * that names none of them is kept as typed, as Studio keeps it.
+ */
+function VariantPicker({
+	edit,
+	onPick,
+	onClose,
+}: {
+	edit: PropertyEdit;
+	onPick: (name: string) => void;
+	onClose: () => void;
+}) {
+	const variants = edit.variants ?? [];
+	const by = new Map(variants.map((v) => [v.name, v]));
+	const current = edit.value as string;
+	return (
+		<ValuePicker
+			what="MaterialVariant"
+			options={[NO_VARIANT, ...variants.map((v) => v.name)]}
+			value={current === "" ? NO_VARIANT : current}
+			labelOf={(value) => (value === NO_VARIANT ? "<None>" : value)}
+			detailOf={(value) => {
+				if (value === NO_VARIANT) return "No MaterialVariant: the material as it is";
+				const v = by.get(value);
+				return v
+					? `For ${v.materialName}: Material is set to ${v.materialName} too`
+					: "Not in MaterialService";
+			}}
+			onPick={(value) => onPick(value === NO_VARIANT ? "" : value)}
+			onClose={onClose}
+		/>
+	);
+}
+
 /**
  * A value that can be changed, as its editor from the start, as Studio's
  * Properties has them: a box to tick, a list, a field to type in, a colour, a
@@ -2345,6 +2450,36 @@ function PropEditor({
 						onPick={(index) => {
 							setEditing(false);
 							if (index !== (property.ref ?? null)) void commit(index);
+						}}
+						onClose={() => setEditing(false)}
+					/>
+				)}
+			</span>
+		);
+	}
+
+	if (edit.variants) {
+		const name = edit.value as string;
+		return (
+			<span className="place-ref-edit place-variant-edit">
+				<button
+					className="place-edit place-variant"
+					disabled={busy}
+					aria-label={property.name}
+					aria-haspopup="dialog"
+					onClick={async () => {
+						if (await begin()) setEditing(true);
+					}}
+				>
+					{name === "" ? <span className="place-empty">{"<None>"}</span> : name}
+					<Icon name="chevron" size={12} className="place-edit-drop" />
+				</button>
+				{editing && (
+					<VariantPicker
+						edit={edit}
+						onPick={(picked) => {
+							setEditing(false);
+							if (picked !== name) void commit(picked);
 						}}
 						onClose={() => setEditing(false)}
 					/>

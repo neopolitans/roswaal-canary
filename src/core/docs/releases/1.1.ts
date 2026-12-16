@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.387",
+		date: "2026-12-17",
+		headline:
+			"A part's MaterialVariant is picked from the place's MaterialService, and sets its Material too.",
+		changed: [
+			"MaterialVariant in Properties opens a list of the MaterialVariants in the place's MaterialService, narrowed as you type, with <None>. Picking one also sets the part's Material to the variant's own, which Studio leaves as it was, so the variant shows; one Undo puts both back. A name typed that is not on the list sets MaterialVariant alone.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.386",
 		date: "2026-12-17",
 		headline:

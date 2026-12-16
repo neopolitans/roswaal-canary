@@ -482,7 +482,7 @@ export class ApiSession {
 		const index = now.order.findIndex((other) => other.ref === inst.ref);
 		return {
 			stamp: now.stamp,
-			instance: describeInstance(now.order[index], index, (other) => now.index.get(other)),
+			instance: describeInstance(now.order[index], index, (other) => now.index.get(other), now.doc),
 			...this.saveState(project, file),
 			...(undo ? { undo } : {}),
 		};
@@ -1552,7 +1552,7 @@ export class ApiSession {
 				const index = Number(query(req, "index"));
 				const inst = loaded.order[index];
 				if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
-				return describeInstance(inst, index, (other) => loaded.index.get(other));
+				return describeInstance(inst, index, (other) => loaded.index.get(other), loaded.doc);
 			},
 
 			/**

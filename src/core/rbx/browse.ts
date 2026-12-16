@@ -23,7 +23,13 @@ import {
 	SCRIPT_CLASSES,
 	text,
 } from "./dom.js";
-import { editFor, orientationOf, type PropertyEdit, unstoredValue } from "./edit.js";
+import {
+	editFor,
+	type MaterialVariantChoice,
+	orientationOf,
+	type PropertyEdit,
+	unstoredValue,
+} from "./edit.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -577,11 +583,46 @@ function shownProps(inst: RbxInstance): [string, Prop][] {
 	return out;
 }
 
-/** Everything the browser shows about one instance. */
+/**
+ * The MaterialVariants a part may use: those in the place's MaterialService,
+ * at any depth, by name, each with its BaseMaterial. The first of a name is
+ * the one listed, as a name is all a part keeps.
+ */
+export function materialVariants(doc: RbxDocument): MaterialVariantChoice[] {
+	const service = doc.roots.find((root) => root.className === "MaterialService");
+	if (!service) return [];
+	const materials = ENGINE.enums.Material?.items ?? [];
+	const plastic = materials.find((item) => item.name === "Plastic")?.value ?? 256;
+	const out = new Map<string, MaterialVariantChoice>();
+	const visit = (inst: RbxInstance) => {
+		for (const child of inst.children) {
+			if (child.className === "MaterialVariant" && !out.has(child.name)) {
+				const base = child.props.get("BaseMaterial");
+				// Not stored is Studio's default, Plastic.
+				const material = base?.type === "Enum" ? (base.value as number) : plastic;
+				const materialName = materials.find((item) => item.value === material)?.name;
+				out.set(child.name, {
+					name: child.name,
+					material,
+					materialName: materialName ?? String(material),
+				});
+			}
+			visit(child);
+		}
+	};
+	visit(service);
+	return [...out.values()].sort((a, b) => byName.compare(a.name, b.name));
+}
+
+/**
+ * Everything the browser shows about one instance. Given the place, a part's
+ * MaterialVariant lists the variants it may use (see `materialVariants`).
+ */
 export function describeInstance(
 	inst: RbxInstance,
 	index: number,
 	indexOf: (inst: RbxInstance) => number | undefined,
+	doc?: RbxDocument,
 ): PlaceInstanceInfo {
 	const properties: PlaceProperty[] = [];
 	for (const [stored, prop] of shownProps(inst)) {
@@ -590,7 +631,11 @@ export function describeInstance(
 		// which LightingStyle replaced, and the like. Kept in the file as it is.
 		if (engine?.deprecated) continue;
 		const name = engine?.name ?? RENAMED[stored] ?? stored;
-		const edit = fixedName(inst, stored) ? undefined : editFor(stored, prop, engine);
+		const plain = fixedName(inst, stored) ? undefined : editFor(stored, prop, engine);
+		const edit =
+			plain && stored === "MaterialVariantSerialized" && plain.kind === "string"
+				? { ...plain, variants: doc ? materialVariants(doc) : [] }
+				: plain;
 		const frame = prop.value as { position: number[]; rotation: number[] } | null;
 		if ((prop.type === "CFrame" || prop.type === "OptionalCFrame") && frame) {
 			// A CFrame as Studio shows one: its Position and its Orientation, each a

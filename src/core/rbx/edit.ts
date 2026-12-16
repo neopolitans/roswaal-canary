@@ -78,6 +78,13 @@ export interface CFrameEdit {
 	orientation: number[];
 }
 
+/** A MaterialVariant a part may use: its Name, and its BaseMaterial's value and name. */
+export interface MaterialVariantChoice {
+	name: string;
+	material: number;
+	materialName: string;
+}
+
 /** A property that may be changed, and its value as the editor edits it. */
 export interface PropertyEdit {
 	/** The name the file stores it under, which is what a change names. */
@@ -104,6 +111,12 @@ export interface PropertyEdit {
 	 * `value` is the name of what it points at now, or empty for nothing.
 	 */
 	refClass?: string;
+	/**
+	 * For a part's MaterialVariant: the MaterialVariants in the place's
+	 * MaterialService, by name, each with its BaseMaterial, which picking it
+	 * sets the part's Material to.
+	 */
+	variants?: MaterialVariantChoice[];
 	/** An attribute rather than a property: `stored` is its name, and the change goes to `AttributesSerialize`. */
 	attribute?: true;
 }

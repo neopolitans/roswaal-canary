@@ -20,10 +20,24 @@
 import type { RawProp } from "../core/rbx/rawValue.js";
 import type { PlaceInstanceChange } from "./api.js";
 
-/** One step: the request that makes it, and what it changes, for the notice. */
+/** One property put back as the file held it. */
+export interface PropertyStep {
+	kind: "property";
+	index: number;
+	property: string;
+	raw: RawProp;
+	label: string;
+}
+
+/**
+ * One step: the request that makes it, and what it changes, for the notice.
+ * A group is several property changes made as one -- a MaterialVariant picked
+ * with the Material it needs -- in the order made, undone together, last first.
+ */
 export type PlaceStep =
-	| { kind: "property"; index: number; property: string; raw: RawProp; label: string }
-	| { kind: "instance"; change: PlaceInstanceChange; label: string };
+	| PropertyStep
+	| { kind: "instance"; change: PlaceInstanceChange; label: string }
+	| { kind: "group"; steps: PropertyStep[]; label: string };
 
 export interface PlaceHistory {
 	undo: readonly PlaceStep[];
@@ -109,6 +123,44 @@ export function applied(
 		stamp,
 		known,
 	};
+}
+
+/**
+ * The step that undoes several property changes made as one, given each one's
+ * undo in the order made: a group, or the one step alone. Null when any of
+ * them has no undo, as a single change with none is.
+ */
+export function grouped(steps: readonly (PropertyStep | null)[], label: string): PlaceStep | null {
+	if (steps.length === 0 || steps.some((s) => s === null)) return null;
+	const all = steps as PropertyStep[];
+	return all.length === 1 ? all[0] : { kind: "group", steps: [...all], label };
+}
+
+/**
+ * Sends a group's steps, last first, each against the place the one before
+ * left: `send` writes one and answers with the place's stamp and the step
+ * that undoes it. Answers the group that undoes the whole, its steps in the
+ * order they were sent, so it too is sent last first.
+ */
+export async function sendGroup(
+	group: Extract<PlaceStep, { kind: "group" }>,
+	stamp: string,
+	send: (
+		stamp: string,
+		step: PropertyStep,
+	) => Promise<{ stamp: string; inverse: PropertyStep | null }>,
+): Promise<{ stamp: string; inverse: PlaceStep | null; stamps: string[] }> {
+	const inverses: (PropertyStep | null)[] = [];
+	const stamps: string[] = [];
+	let now = stamp;
+	for (const step of [...group.steps].reverse()) {
+		const answer = await send(now, step);
+		now = answer.stamp;
+		stamps.push(now);
+		inverses.push(answer.inverse);
+	}
+	const inverse = grouped(inverses, group.label);
+	return { stamp: now, inverse: inverse && { ...inverse, label: group.label }, stamps };
 }
 
 /** The history once the place is seen at `stamp`: emptied if something else wrote that version. */

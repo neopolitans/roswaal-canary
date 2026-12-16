@@ -597,6 +597,38 @@ export class ApiSession {
 		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index };
 	}
 
+	/**
+	 * Holds the place's edits to the document kept for them, before they leave
+	 * the session for a file or a download: the edits are read whole, which no
+	 * property change does any more, and must read as that document does, in
+	 * every part. Throws, the edits kept and nothing written, when they do not
+	 * or cannot be read; the document is let go, so the place is read again.
+	 */
+	private heldToKept(
+		project: OpenProject,
+		file: string,
+		edits: UnsavedPlace,
+		doing: "saved" | "exported",
+	): void {
+		let differs: string | undefined;
+		try {
+			const read = readRbx(edits.bytes);
+			const kept = this.place;
+			if (kept?.root === project.root && kept.stamp === edits.stamp)
+				differs = documentDifference(kept.doc, read);
+		} catch (err) {
+			if (!(err instanceof RbxError)) throw err;
+			differs = `whether they can be read at all: ${errorMessage(err)}`;
+		}
+		if (differs === undefined) return;
+		this.place = null;
+		throw new HttpError(
+			500,
+			`${file} was not ${doing}: its edits do not read back as the place shown. They differ in ${differs}. Reload the page to see the place as it is, then check it. Please report this.`,
+			{ code: "place-edits-differ" },
+		);
+	}
+
 	/** Whether the place has edits not saved, and whether the file changed on disk under them. */
 	private saveState(project: OpenProject, file: string): { unsaved?: true; diskChanged?: true } {
 		const edits = this.unsaved.get(path.join(project.root, file));
@@ -1514,6 +1546,8 @@ export class ApiSession {
 						throw new HttpError(409, `${file} changed on disk since your edits began.`, {
 							code: "place-changed-on-disk",
 						});
+					// Nothing reaches the file that has not been read whole.
+					this.heldToKept(project, file, read.edits, "saved");
 					const key = path.join(project.root, file);
 					backup = await writePlaceFile(
 						project,
@@ -2693,6 +2727,8 @@ export class ApiSession {
 				// The place as the editor shows it, unsaved edits and all.
 				const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
 				const unsaved = placeRead?.edits;
+				// Nor a download: the edits leave the session here as they do at a save.
+				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported");
 				if (placeFile && unsaved) binaries[placeFile] = toBase64(unsaved.bytes);
 				let place:
 					| {

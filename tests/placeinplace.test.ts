@@ -7,7 +7,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -442,24 +442,24 @@ describe("the document a session keeps through property changes", () => {
 	});
 });
 
-describe("the check a canary build makes of each change kept", () => {
-	/** A session whose document says a Barrel is see-through, which its place does not. */
-	async function drifted(checkPlaceEdits: boolean) {
-		const opened = await open(written(), checkPlaceEdits);
-		const { session, tree, at } = opened;
-		const barrel = inside(session).place!.order[at(tree, "Barrel")];
-		barrel.props.set("Transparency", { type: "Float32", value: 0.9 });
-		// A change to another column: the write's own check does not read this one.
-		const change = () =>
-			opened.post("/place/property", {
-				stamp: tree.stamp,
-				index: at(tree, "Crate"),
-				property: "CFrame",
-				value: { position: [0, 5, 0] },
-			});
-		return { ...opened, change };
-	}
+/** A session whose document says a Barrel is see-through, which its place does not. */
+async function drifted(checkPlaceEdits: boolean) {
+	const opened = await open(written(), checkPlaceEdits);
+	const { session, tree, at } = opened;
+	const barrel = inside(session).place!.order[at(tree, "Barrel")];
+	barrel.props.set("Transparency", { type: "Float32", value: 0.9 });
+	// A change to another column: the write's own check does not read this one.
+	const change = () =>
+		opened.post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "CFrame",
+			value: { position: [0, 5, 0] },
+		});
+	return { ...opened, change };
+}
 
+describe("the check a canary build makes of each change kept", () => {
 	it("fails a change kept in a document that is not the place written, and keeps nothing", async () => {
 		const { session, tree, change, inStep } = await drifted(true);
 		const failed = await change().then(
@@ -487,5 +487,98 @@ describe("the check a canary build makes of each change kept", () => {
 		expect(
 			inside(session).place?.order.some((i) => i.props.get("Transparency")?.value === 0.9),
 		).toBe(true);
+	});
+});
+
+describe("edits leaving the session, for the file or a download", () => {
+	const disk = async () => new Uint8Array(await readFile(path.join(root, "place.rbxl")));
+	const backups = () => readdir(path.join(root, ".roswaal", "backups")).catch(() => []);
+	/** The 500 a request fails with, or a failure of the test where it does not. */
+	const fault = async (request: Promise<unknown>) => {
+		const failed = await request.then(
+			() => undefined,
+			(err: unknown) => err,
+		);
+		expect(failed).toBeInstanceOf(HttpError);
+		expect((failed as HttpError).status).toBe(500);
+		expect((failed as HttpError).details.code).toBe("place-edits-differ");
+		return (failed as HttpError).message;
+	};
+
+	it("are refused at a save when they do not read as the document kept, and nothing is written", async () => {
+		// A release build: no change is held to a reading of its bytes as it is made.
+		const { session, change, post, inStep, bytesNow } = await drifted(false);
+		const original = await disk();
+		await change();
+		const edits = await bytesNow();
+		expect(await fault(post("/place/save", {}))).toMatch(
+			/place\.rbxl was not saved: .* differ in Barrel\.Transparency/,
+		);
+		// The file as it was, no backup made, and the edits still there to save.
+		expect(await disk()).toEqual(original);
+		expect(await backups()).toEqual([]);
+		expect(await bytesNow()).toBe(edits);
+		// The document was let go: the place is read again, and that reading saves.
+		expect(inside(session).place).toBeNull();
+		expect((await inStep()).unsaved).toBe(true);
+		const saved = (await post("/place/save", {})) as Tree & { backup?: string };
+		expect(saved.unsaved).toBeUndefined();
+		expect(saved.backup).toBeDefined();
+		expect(await disk()).toEqual(edits);
+		await inStep();
+	});
+
+	it("are refused at an export likewise", async () => {
+		// As they are, and with the project's scripts written in.
+		for (const query of [{}, { place: "modify" }]) {
+			const { session, change, bytesNow, inStep } = await drifted(false);
+			await change();
+			const edits = await bytesNow();
+			expect(await fault(session.handle("GET", "/export", { query }))).toMatch(
+				/place\.rbxl was not exported: .* differ in Barrel\.Transparency/,
+			);
+			// The document was let go: the next export reads the place, and has it.
+			await inStep();
+			const answer = (await session.handle("GET", "/export")) as {
+				binaries: Record<string, string>;
+			};
+			expect(fromBase64(answer.binaries["place.rbxl"])).toEqual(edits);
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+
+	it("are refused when they cannot be read at all", async () => {
+		const { session, tree, at, post } = await open(written(), false);
+		await post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "Transparency",
+			value: 0.5,
+		});
+		const original = await disk();
+		// The edits cut short, as no write leaves them.
+		const [edits] = [...inside(session).unsaved.values()];
+		edits.bytes = edits.bytes.subarray(0, edits.bytes.length - 40);
+		expect(await fault(post("/place/save", {}))).toMatch(/was not saved: .*can be read at all/);
+		expect(await disk()).toEqual(original);
+	});
+
+	it("are saved as they are when they read as the document kept, and a save with none writes nothing", async () => {
+		const { tree, at, post, bytesNow, inStep } = await open(written(), false);
+		const original = await disk();
+		expect(((await post("/place/save", {})) as Tree).stamp).toBe(tree.stamp);
+		expect(await disk()).toEqual(original);
+		expect(await backups()).toEqual([]);
+		await post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "Transparency",
+			value: 0.5,
+		});
+		const edits = await bytesNow();
+		await post("/place/save", {});
+		expect(await disk()).toEqual(edits);
+		expect(await backups()).toHaveLength(1);
+		await inStep();
 	});
 });

@@ -57,9 +57,13 @@ import {
 	type PlaceOutline,
 	propertyEdit,
 } from "../core/rbx/browse.js";
+import { documentDifference } from "../core/rbx/compare.js";
 import {
+	applyChecked,
+	type CheckedWrite,
 	type PropertyWrite,
 	storedValue,
+	takeChecked,
 	takeReadBack,
 	unstoredValue,
 	withProperty,
@@ -283,7 +287,22 @@ export interface SessionHooks {
 	 * and the runtime chips stay in core and only the paths come from here.
 	 */
 	demos?(): Promise<Record<string, string>>;
+	/**
+	 * CANARY ONLY, to go at the release candidate with `CHECKS_EVERY_EDIT`:
+	 * whether each place edit kept in the document is held to a reading of the
+	 * bytes written. A canary build's does unless told not to; a test says.
+	 */
+	checkPlaceEdits?: boolean;
 }
+
+/**
+ * CANARY ONLY, to go at the release candidate: a canary build reads the place
+ * written by every edit and holds the document it kept to that reading,
+ * failing the edit if they differ (`ApiSession.keep`). It costs the whole read
+ * an edit no longer makes, so a release build leaves it to Save and Export.
+ * The server has no channel of its own: a canary's version says it is one.
+ */
+const CHECKS_EVERY_EDIT = /-canary\b/.test(VERSION);
 
 /**
  * One project open at a time. The editor is a single window over a single
@@ -519,8 +538,16 @@ export class ApiSession {
 		read: PlaceRead,
 		after: Uint8Array,
 	): Promise<LoadedPlace> {
+		// Taken before anything waits: a write made meanwhile takes its place.
+		const written = takeChecked(after);
 		const key = path.join(project.root, file);
 		const stamp = `${file}:${fingerprint(after)}`;
+		const first = stamp !== read.disk && !read.edits;
+		const links = first ? await readLinksText(project) : (read.edits?.links ?? null);
+		// Nothing waits from here to the edits being set: they, their stamp and
+		// the document kept for them change together, or a request between them
+		// would find a document that is not the place its stamp names.
+		if (written) this.keep(project, read, stamp, after, written);
 		if (stamp === read.disk) this.unsaved.delete(key);
 		else
 			this.unsaved.set(key, {
@@ -528,9 +555,46 @@ export class ApiSession {
 				stamp,
 				base: read.edits?.base ?? read.disk,
 				seen: read.disk,
-				links: read.edits ? read.edits.links : await readLinksText(project),
+				links,
 			});
 		return this.loadPlace(project, file);
+	}
+
+	/**
+	 * Keeps the place just written, `after` at `stamp`, as the document it was
+	 * written from with the values written set in it: the place is not read
+	 * again for a property changed. Only while that document is still the one
+	 * kept, at the stamp the write was made from; otherwise nothing is kept,
+	 * and `loadPlace` reads `after`.
+	 *
+	 * A new `LoadedPlace` each time, though the document inside is the same
+	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
+	 * would stay the scene before the edit. The outline is made again only for
+	 * a new Name, which is all of a property change it shows.
+	 */
+	private keep(
+		project: OpenProject,
+		read: PlaceRead,
+		stamp: string,
+		after: Uint8Array,
+		written: CheckedWrite,
+	): void {
+		const was = this.place;
+		this.place = null;
+		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
+		const applied = applyChecked(written);
+		if (!applied) return;
+		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) {
+			const differs = documentDifference(was.doc, readRbx(after));
+			if (differs)
+				throw new Error(
+					`The place kept after an edit is not the place written: they differ in ${differs}. The edit was not made. Please report this.`,
+				);
+		}
+		const { outline, order } = applied.renamed ? outlinePlace(was.doc) : was;
+		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
+		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index };
 	}
 
 	/** Whether the place has edits not saved, and whether the file changed on disk under them. */

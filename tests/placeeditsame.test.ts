@@ -2,7 +2,9 @@
  * A place written one property at a time comes out as 1.1.0-canary.388 wrote
  * it, byte for byte, whatever is written and however the write is checked:
  * random writes of every kind, to places Studio, Rojo and Roswaal wrote, each
- * held to that version's writer (`placeedit388.ts`).
+ * held to that version's writer (`placeedit388.ts`). And the document written
+ * to, kept with each value written set in it, is what reading the place
+ * written gives, after every one of them.
  */
 
 import { readFileSync } from "node:fs";
@@ -11,11 +13,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
-import { sameBytes } from "../src/core/rbx/compare.js";
+import { documentDifference, sameBytes } from "../src/core/rbx/compare.js";
 import type { Prop, PropType, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import {
+	applyChecked,
 	checkWrite,
 	type PropertyWrite,
+	takeChecked,
 	takeReadBack,
 	unstoredValue,
 	withProperty,
@@ -172,6 +176,7 @@ describe("a place written a property at a time", () => {
 			let doc = readRbx(bytes);
 			const kinds = new Set<PropType>();
 			let refused = 0;
+			let kept = 0;
 			const step = (writes: PropertyWrite[]) => {
 				const types = writes.map((w) => w.inst.props.get(w.stored)!.type);
 				const out = sameAs388(bytes, doc, writes);
@@ -184,11 +189,23 @@ describe("a place written a property at a time", () => {
 				const shared = types.includes("SharedString");
 				expect(checkWrite(bytes, out, doc, writes)).toBe(!shared);
 				const readBack = takeReadBack(out);
+				const write = takeChecked(out);
 				expect(readBack !== undefined).toBe(shared);
+				expect(write !== undefined).toBe(!shared);
 				const again = readRbx(out);
-				if (readBack) expect(plain(readBack)).toEqual(plain(again));
 				bytes = out;
-				doc = again;
+				if (write) {
+					// The document written to, with what was written set in it, is the
+					// reading of the place written: to the order of every instance's
+					// properties, and its name.
+					expect(write.doc).toBe(doc);
+					expect(applyChecked(write)).toBeDefined();
+					kept++;
+					// Once: a document moved on is not moved again.
+					expect(applyChecked(write)).toBeUndefined();
+				} else doc = readBack as RbxDocument;
+				expect(plain(doc)).toEqual(plain(again));
+				expect(documentDifference(doc, again)).toBeUndefined();
 			};
 			// One of every type the place holds, a Name, then whatever comes.
 			for (const type of WRITTEN) {
@@ -207,7 +224,8 @@ describe("a place written a property at a time", () => {
 				step(next() < 0.35 ? randomBatch(doc, next) : [randomWrite(doc, next)!]);
 			// Every kind the place holds was written, and none of it refused.
 			expect([kinds.size, refused]).toEqual([holds, 0]);
-		});
+			expect(kept).toBeGreaterThan(100);
+		}, 60_000);
 	}
 
 	const LACKING: [string, () => Uint8Array, [string, string][]][] = [

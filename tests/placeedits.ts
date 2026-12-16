@@ -205,7 +205,7 @@ export function writesIn(
 export function plain(doc: RbxDocument): unknown {
 	const index = new Map(doc.instances.map((inst, i) => [inst, i]));
 	const value = (v: unknown): unknown => {
-		if (v instanceof Uint8Array) return { bytes: Buffer.from(v).toString("hex") };
+		if (v instanceof Uint8Array) return { bytes: Buffer.from(v).toString("base64") };
 		if (typeof v === "bigint") return { big: v.toString() };
 		if (typeof v === "number")
 			return Object.is(v, -0) ? { number: "-0" } : Number.isNaN(v) ? { number: "NaN" } : v;

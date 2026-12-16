@@ -7,6 +7,8 @@
  * read before, so anything less is a difference.
  */
 
+import type { Prop, RbxDocument, RbxInstance } from "./dom.js";
+
 /** Whether two byte runs hold the same bytes. */
 export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 	if (a === b) return true;
@@ -46,4 +48,46 @@ export function exactly(
 		if (!exactly(x, y, sameInstance)) return false;
 	}
 	return true;
+}
+
+/**
+ * Where two readings of a place differ, in words, or undefined when they are
+ * the same reading: the same instances in the same order, each with the same
+ * name, class, referent, parent and children, and the same properties in the
+ * same order, every value the same to its last part.
+ */
+export function documentDifference(a: RbxDocument, b: RbxDocument): string | undefined {
+	if (a.format !== b.format) return "the format";
+	if (a.instances.length !== b.instances.length) return "how many instances there are";
+	const inA = new Map(a.instances.map((inst, i) => [inst, i]));
+	const inB = new Map(b.instances.map((inst, i) => [inst, i]));
+	// The same instance: at the same place in each reading's list.
+	const sameInstance = (x: object | null, y: object | null) => {
+		if (x === null || y === null) return x === y;
+		const at = inA.get(x as RbxInstance);
+		return at !== undefined && at === inB.get(y as RbxInstance);
+	};
+	const sameList = (x: readonly RbxInstance[], y: readonly RbxInstance[]) =>
+		x.length === y.length && x.every((inst, i) => sameInstance(inst, y[i]));
+	if (!sameList(a.roots, b.roots)) return "the top of the tree";
+	for (let i = 0; i < a.instances.length; i++) {
+		const [x, y] = [a.instances[i], b.instances[i]];
+		if (x.className !== y.className || x.ref !== y.ref || x.service !== y.service)
+			return `which instance is number ${i}`;
+		if (x.name !== y.name) return `the name of ${x.name}`;
+		if (!sameInstance(x.parent, y.parent)) return `what ${x.name} is in`;
+		if (!sameList(x.children, y.children)) return `what is in ${x.name}`;
+		if (x.props.size !== y.props.size) return `which properties ${x.name} has`;
+		const others = y.props.entries();
+		for (const [stored, prop] of x.props) {
+			const [name, other] = others.next().value as [string, Prop];
+			if (name !== stored) return `the order of ${x.name}'s properties`;
+			if (prop.type !== other.type || !exactly(prop.value, other.value, sameInstance))
+				return `${x.name}.${stored}`;
+		}
+	}
+	if (a.undecoded.size !== b.undecoded.size) return "what was not decoded";
+	for (const [type, count] of a.undecoded)
+		if (b.undecoded.get(type) !== count) return "what was not decoded";
+	return undefined;
 }

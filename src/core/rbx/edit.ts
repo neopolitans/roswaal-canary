@@ -36,6 +36,7 @@ import {
 	Reader,
 	readInst,
 	readValues,
+	setLayout,
 	slotIn,
 } from "./binary.js";
 import {
@@ -504,7 +505,14 @@ export function writeProperties(
 		// Checked where it changed, when the document is the reading of these bytes.
 		const layout =
 			options.whole || edits.some((e) => e.type === "SharedString") ? undefined : layoutOf(doc);
-		if (layout && checkWritten(bytes, out, layout, edits)) return out;
+		const changes = layout && checkWritten(bytes, out, layout, edits);
+		if (layout && changes) {
+			checked = {
+				bytes: out,
+				write: { doc, changes, from: layout, to: { ...layout, source: out } },
+			};
+			return out;
+		}
 	} else {
 		out = writeXml(
 			new TextDecoder().decode(bytes),
@@ -559,7 +567,75 @@ export function checkWrite(
 ): boolean {
 	const edits = typed(writes);
 	const layout = edits.some((e) => e.type === "SharedString") ? undefined : layoutOf(doc);
-	return layout !== undefined && checkWritten(before, out, layout, edits);
+	return layout !== undefined && checkWritten(before, out, layout, edits) !== undefined;
+}
+
+/** One value a checked write wrote: the property as the written place reads. */
+export interface PropertyChange {
+	inst: RbxInstance;
+	stored: string;
+	prop: Prop;
+}
+
+/**
+ * A write `writeProperties` checked where the place changed: what the holder
+ * of the document needs to have it read as the written place does, without
+ * reading that place. See `applyChecked`.
+ */
+export interface CheckedWrite {
+	/** The document written to: the reading of the place as it was. */
+	doc: RbxDocument;
+	/**
+	 * Each value written, decoded from the chunk it was written into, so a
+	 * float is the 32 bits the file holds and a CFrame's rotation its matrix:
+	 * `doc` with these in place is what reading the written place gives.
+	 */
+	changes: readonly PropertyChange[];
+	/** `doc`'s layout when the write was checked: still its layout while nothing else has changed it. */
+	from: BinaryLayout;
+	/** The written place's layout. */
+	to: BinaryLayout;
+}
+
+/** The write `writeProperties` last checked where the place changed, by the bytes written. */
+let checked: { bytes: Uint8Array; write: CheckedWrite } | null = null;
+
+/**
+ * What a checked write changed, once, by the bytes `writeProperties` handed
+ * over; undefined for bytes it read back whole (`takeReadBack` has those) and
+ * for any others. To be taken as soon as the write returns: the next write
+ * takes its place.
+ */
+export function takeChecked(bytes: Uint8Array): CheckedWrite | undefined {
+	if (checked?.bytes !== bytes) return undefined;
+	const { write } = checked;
+	checked = null;
+	return write;
+}
+
+/**
+ * Makes `write.doc` the reading of the place written: each changed property
+ * a new `Prop` in the old one's place in its instance's map -- no value is
+ * changed where it stands, so whatever holds an old one keeps what it held --
+ * and a new Name the instance's name too, as the reader gives it. `renamed`
+ * says one was, which is when an outline made from the document is stale.
+ *
+ * Undefined, the document untouched, when it has changed since the write was
+ * checked: it is the reading of some other place by now, and the place
+ * written has to be read.
+ */
+export function applyChecked(write: CheckedWrite): { renamed: boolean } | undefined {
+	if (layoutOf(write.doc) !== write.from) return undefined;
+	let renamed = false;
+	for (const { inst, stored, prop } of write.changes) {
+		inst.props.set(stored, prop);
+		if (stored === "Name" && prop.type === "String") {
+			inst.name = text(prop.value);
+			renamed = true;
+		}
+	}
+	setLayout(write.doc, write.to);
+	return { renamed };
 }
 
 /** The edits to one column of a class: one PROP chunk's. */
@@ -583,21 +659,22 @@ interface CheckedColumn {
  *   `INST` chunk lists them: every edited value what was asked for, and every
  *   other what the document has.
  *
- * False, with nothing judged, when `layout` is not a reading of `before` or
- * the instances are not of it: the caller reads the file back whole.
+ * Answers each value written, as the written file reads. Undefined, with
+ * nothing judged, when `layout` is not a reading of `before` or the
+ * instances are not of it: the caller reads the file back whole.
  */
 function checkWritten(
 	before: Uint8Array,
 	out: Uint8Array,
 	layout: BinaryLayout,
 	edits: readonly TypedWrite[],
-): boolean {
-	if (!sameBytes(layout.source, before)) return false;
+): PropertyChange[] | undefined {
+	if (!sameBytes(layout.source, before)) return undefined;
 	const columns = new Map<string, CheckedColumn>();
 	for (const e of edits) {
 		const classId = layout.ids.get(e.inst.className);
 		const cls = classId === undefined ? undefined : layout.classes.get(classId);
-		if (!cls || slotIn(cls, e.inst) === undefined) return false;
+		if (!cls || slotIn(cls, e.inst) === undefined) return undefined;
 		const key = `${classId}\0${e.stored}`;
 		const column = columns.get(key) ?? { cls, edits: [] };
 		column.edits.push(e);
@@ -606,6 +683,7 @@ function checkWritten(
 	const fail = (what: string): never => {
 		throw new RbxError(`${what} did not read back as written, so the place was left as it was`);
 	};
+	const changes: PropertyChange[] = [];
 	try {
 		const was = readChunks(before);
 		const now = readChunks(out);
@@ -651,11 +729,12 @@ function checkWritten(
 					? values[slotIn(cls, e.inst) as number]
 					: e.inst.props.get(e.stored)?.value;
 				if (!same(e.type, value, e.value)) fail(e.stored);
+				if (values) changes.push({ inst: e.inst, stored: e.stored, prop: { type: e.type, value } });
 			}
 	} catch (error) {
 		throw asRbxError(error, "the file is damaged");
 	}
-	return true;
+	return changes;
 }
 
 /**

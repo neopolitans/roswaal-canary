@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.374",
+		date: "2026-12-16",
+		headline: "The bars along the foot of the screen keep clear of a tablet's gesture bar.",
+		fixed: [
+			"On an iPad, the 3D view's bar, the graph's bars and the code editor's strip sit above the gesture bar, so a tap on them is never taken as a swipe home. The page now covers the whole screen and keeps to its safe areas.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.373",
 		date: "2026-12-16",
 		headline: "A node's fields are edited at any zoom from 45% up, except while the graph moves.",

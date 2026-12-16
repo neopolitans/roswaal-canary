@@ -19747,6 +19747,10 @@ select:not(.literal):not([multiple]) {
    gone, so a canvas behind is never measured at nothing. See `pageHost.tsx`. */
 #root {
 	position: relative;
+	/* The pages cover the whole screen (viewport-fit=cover), so the bottom
+	   bars can clear a tablet's gesture bar by the safe area; a phone on its
+	   side keeps its notch's sides clear here. */
+	margin-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
 .page-layer {
@@ -24559,10 +24563,12 @@ textarea.tb:where(:disabled) {
 /* The bar along the bottom, centred in the window as the view is, with the
    axes and the readout over its right-hand end; a card opening or shutting
    moves none of them. */
+/* Clear of a tablet's gesture bar (the safe area), as the graph's bars are,
+   so a tap on the bar's foot is never a swipe home (the author, 16 Dec 2026). */
 .vp-dock {
 	position: absolute;
 	left: 50%;
-	bottom: var(--edge);
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
 	transform: translateX(-50%);
 	z-index: 4;
 	display: flex;

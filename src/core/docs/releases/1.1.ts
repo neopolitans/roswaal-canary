@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.370",
+		date: "2026-12-16",
+		headline: "Nodes drop their shadows while a graph is panned or pinched.",
+		changed: [
+			"While a graph is panned or pinched, nodes are drawn without their soft shadows, which come back when it stops. A selected node keeps its ring.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.369",
 		date: "2026-12-16",
 		headline:

@@ -2430,6 +2430,14 @@ button.tb.primary:hover:not(:disabled) {
 	will-change: transform;
 }
 
+/* And the nodes' blurred shadows go while it moves, the selection's rings
+   staying: a blurred shadow is among the dearest things to paint, and a large
+   graph has one a node (the author's A12X, 16 Dec 2026). An empty shadow, not
+   `none`, which would void the rings' lists it ends. */
+.canvas.canvas--moving {
+	--node-shadow: 0 0 #0000;
+}
+
 /* What the canvas is showing, in its corner: the script's class and name, or
    the script and the function. One quiet line rather than a title across the
    work -- it is there to be found, not read -- with ink a little stronger

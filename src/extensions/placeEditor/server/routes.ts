@@ -9,18 +9,15 @@
  */
 
 import { toBase64 } from "../../../core/base64.js";
-import type { PlaceOutline } from "../../../core/rbx/browse.js";
-import type { RbxInstance } from "../../../core/rbx/index.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { findPlaceFile } from "../../../server/project.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
 import type { RobloxAccount } from "../../../server/roblox/signin.js";
 import type { ExtensionContext } from "../../server.js";
 import { readLighting } from "../core/lighting.js";
-import { buildPlaceScene, type PlaceScene, SCENE_KINDS } from "../core/scene.js";
-import { diffScene } from "../core/sceneDiff.js";
-import { withUnions } from "../core/unions.js";
+import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import type { AssetOutcome } from "./roblox/assets.js";
+import { PlaceScenes } from "./scenes.js";
 
 /** The downloads' side of Sign in with Roblox, as the routes use it. */
 export interface RobloxAssets {
@@ -59,10 +56,7 @@ export function placeEditorRoutes(
 	ctx: ExtensionContext,
 	capabilities: PlaceEditorCapabilities = {},
 ): Record<string, RouteHandler> {
-	/** Scenes built lately, by project and stamp, for `GET /place/scene`'s `since`. */
-	const scenes = new Map<string, { scene: PlaceScene; outline: PlaceOutline }>();
-	/** Each parsed place's scene, built the first time it is asked for. */
-	const built = new WeakMap<object, PlaceScene>();
+	const scenes = new PlaceScenes(ctx);
 
 	function ability<K extends keyof PlaceEditorCapabilities>(
 		name: K,
@@ -89,6 +83,9 @@ export function placeEditorRoutes(
 		 * is a `patch`: the rows of the instances that changed, in `kinds`
 		 * and `translucent`, every id whose rows go in `changed`, and the
 		 * scene's other parts only where they differ. See `sceneDiff.ts`.
+		 *
+		 * After an edit made here the scene is not built again: the one
+		 * before is changed where the place was. See `scenes.ts`.
 		 */
 		"GET /place/scene": async (req) => {
 			const project = ctx.project();
@@ -97,22 +94,7 @@ export function placeEditorRoutes(
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
-			const workspace = loaded.doc.roots.find((r) => r.className === "Workspace");
-			const idOf = (inst: RbxInstance) => loaded.index.get(inst);
-			let scene = built.get(loaded);
-			if (!scene) {
-				scene = withUnions(buildPlaceScene(workspace, idOf), workspace, idOf);
-				built.set(loaded, scene);
-			}
-			const key = (stamp: string) => `${project.root}\0${stamp}`;
-			const since = scenes.get(key(text(req.query?.since) ?? ""));
-			scenes.delete(key(loaded.stamp));
-			scenes.set(key(loaded.stamp), { scene, outline: loaded.outline });
-			// The last few, for the viewer to ask what changed since.
-			for (const old of scenes.keys()) {
-				if (scenes.size <= 4) break;
-				scenes.delete(old);
-			}
+			const { scene, patch } = scenes.answer(loaded, text(req.query?.since) ?? "");
 			const encode = (from: PlaceScene["kinds"]) => {
 				const out: Record<string, { data: string; count: number }> = {};
 				for (const k of SCENE_KINDS) {
@@ -124,8 +106,7 @@ export function placeEditorRoutes(
 				}
 				return out;
 			};
-			if (since && sameOutline(since.outline, loaded.outline)) {
-				const patch = diffScene(since.scene, scene);
+			if (patch) {
 				return {
 					patch: true,
 					changed: patch.changed,
@@ -240,15 +221,4 @@ export function placeEditorRoutes(
 			return { ok: true };
 		},
 	};
-}
-
-/** Whether two outlines list the same instances in the same order, so an index names the same one in each. */
-function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
-	if (a === b) return true;
-	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
-	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
-	return a.nodes.every((n, i) => {
-		const m = b.nodes[i];
-		return n.length === m.length && n.every((v, j) => v === m[j]);
-	});
 }

@@ -67,12 +67,16 @@ const FIRST_WORD = 12;
  */
 export function instanceData(rows: readonly number[]): Float32Array {
 	const data = new Float32Array(rows.length);
-	const words = new Uint32Array(data.buffer);
-	rows.forEach((value, i) => {
-		if (i % SCENE_STRIDE < FIRST_WORD) data[i] = value;
-		else words[i] = value;
-	});
+	fillRows(rows, data, new Uint32Array(data.buffer));
 	return data;
+}
+
+/** `instanceData` into `data`, `words` the same bytes as whole numbers. */
+export function fillRows(rows: readonly number[], data: Float32Array, words: Uint32Array): void {
+	for (let i = 0; i < rows.length; i++) {
+		if (i % SCENE_STRIDE < FIRST_WORD) data[i] = rows[i];
+		else words[i] = rows[i];
+	}
 }
 
 export interface PlaceScene {
@@ -263,62 +267,72 @@ export function sceneLights(workspace: RbxInstance | undefined): number[] {
 	const out: number[] = [];
 	const visit = (inst: RbxInstance) => {
 		for (const child of inst.children) visit(child);
-		const kind =
-			inst.className === "PointLight"
-				? LIGHT_POINT
-				: inst.className === "SpotLight"
-					? LIGHT_SPOT
-					: inst.className === "SurfaceLight"
-						? LIGHT_SURFACE
-						: -1;
-		if (kind < 0 || inst.props.get("Enabled")?.value === false) return;
-		const holder = inst.parent;
-		if (!holder) return;
-		const brightness = numberProp(inst, "Brightness", 1);
-		const range = Math.min(numberProp(inst, "Range", 8), 60);
-		if (brightness <= 0 || range <= 0) return;
-		// The part it is in, and an Attachment's offset in that part.
-		let part = holder;
-		let offset = [0, 0, 0];
-		if (holder.className === "Attachment" && holder.parent) {
-			part = holder.parent;
-			const at = holder.props.get("CFrame")?.value as { position: number[] } | undefined;
-			offset = at?.position ?? [0, 0, 0];
-		}
-		const cf = part.props.get("CFrame")?.value as
-			| { position: number[]; rotation: number[] }
-			| undefined;
-		if (!cf) return;
-		const r = cf.rotation;
-		const axis = (a: number) => [r[a], r[3 + a], r[6 + a]];
-		const size = vec3(part, "size") ?? vec3(part, "Size") ?? [4, 1, 2];
-		const centre = [0, 1, 2].map(
-			(i) =>
-				cf.position[i] + r[i * 3] * offset[0] + r[i * 3 + 1] * offset[1] + r[i * 3 + 2] * offset[2],
-		);
-		// Brightness to the 1.25, as Studio's captures of 0.25, 1 and 2 show.
-		const colour = (vec3(inst, "Color") ?? [1, 1, 1]).map((c) => c ** 2.2 * brightness ** 1.25);
-		const half = (Math.min(Math.max(numberProp(inst, "Angle", 90), 0), 180) * Math.PI) / 360;
-		let at = centre;
-		let dir = [0, -1, 0];
-		let u = [0, 0, 0];
-		let v = [0, 0, 0];
-		let spread = 0;
-		if (kind !== LIGHT_POINT) {
-			const face = FACES[numberProp(inst, "Face", 5)] ?? FACES[5];
-			const n = axis(face.n[0]).map((x) => x * face.n[1]);
-			dir = n;
-			if (kind === LIGHT_SURFACE) {
-				at = centre.map((x, i) => x + n[i] * (size[face.n[0]] / 2));
-				u = axis(face.right[0]).map((x) => (x * size[face.right[0]]) / 2);
-				v = axis(face.up[0]).map((x) => (x * size[face.up[0]]) / 2);
-				spread = SURFACE_SPREAD * Math.sqrt((size[face.right[0]] / 2) * (size[face.up[0]] / 2));
-			}
-		}
-		out.push(...at, range, ...colour, kind, ...dir, half, ...u, spread, ...v, 0);
+		const light = lightOf(inst);
+		if (light) for (const value of light) out.push(value);
 	};
 	if (workspace) visit(workspace);
 	return out;
+}
+
+/**
+ * One light's five vec4s, as `sceneLights` lists them; none for a light that
+ * is off, and for anything else. It reads the part it is in, and where it is
+ * in an Attachment, the Attachment and the part that is in.
+ */
+export function lightOf(inst: RbxInstance): number[] | undefined {
+	const kind =
+		inst.className === "PointLight"
+			? LIGHT_POINT
+			: inst.className === "SpotLight"
+				? LIGHT_SPOT
+				: inst.className === "SurfaceLight"
+					? LIGHT_SURFACE
+					: -1;
+	if (kind < 0 || inst.props.get("Enabled")?.value === false) return undefined;
+	const holder = inst.parent;
+	if (!holder) return undefined;
+	const brightness = numberProp(inst, "Brightness", 1);
+	const range = Math.min(numberProp(inst, "Range", 8), 60);
+	if (brightness <= 0 || range <= 0) return undefined;
+	// The part it is in, and an Attachment's offset in that part.
+	let part = holder;
+	let offset = [0, 0, 0];
+	if (holder.className === "Attachment" && holder.parent) {
+		part = holder.parent;
+		const at = holder.props.get("CFrame")?.value as { position: number[] } | undefined;
+		offset = at?.position ?? [0, 0, 0];
+	}
+	const cf = part.props.get("CFrame")?.value as
+		| { position: number[]; rotation: number[] }
+		| undefined;
+	if (!cf) return undefined;
+	const r = cf.rotation;
+	const axis = (a: number) => [r[a], r[3 + a], r[6 + a]];
+	const size = vec3(part, "size") ?? vec3(part, "Size") ?? [4, 1, 2];
+	const centre = [0, 1, 2].map(
+		(i) =>
+			cf.position[i] + r[i * 3] * offset[0] + r[i * 3 + 1] * offset[1] + r[i * 3 + 2] * offset[2],
+	);
+	// Brightness to the 1.25, as Studio's captures of 0.25, 1 and 2 show.
+	const colour = (vec3(inst, "Color") ?? [1, 1, 1]).map((c) => c ** 2.2 * brightness ** 1.25);
+	const half = (Math.min(Math.max(numberProp(inst, "Angle", 90), 0), 180) * Math.PI) / 360;
+	let at = centre;
+	let dir = [0, -1, 0];
+	let u = [0, 0, 0];
+	let v = [0, 0, 0];
+	let spread = 0;
+	if (kind !== LIGHT_POINT) {
+		const face = FACES[numberProp(inst, "Face", 5)] ?? FACES[5];
+		const n = axis(face.n[0]).map((x) => x * face.n[1]);
+		dir = n;
+		if (kind === LIGHT_SURFACE) {
+			at = centre.map((x, i) => x + n[i] * (size[face.n[0]] / 2));
+			u = axis(face.right[0]).map((x) => (x * size[face.right[0]]) / 2);
+			v = axis(face.up[0]).map((x) => (x * size[face.up[0]]) / 2);
+			spread = SURFACE_SPREAD * Math.sqrt((size[face.right[0]] / 2) * (size[face.up[0]] / 2));
+		}
+	}
+	return [...at, range, ...colour, kind, ...dir, half, ...u, spread, ...v, 0];
 }
 
 /**
@@ -372,7 +386,8 @@ export interface SceneImage {
 	zIndex?: number;
 }
 
-const PARTS = new Set([
+/** The classes drawn as parts. */
+export const PARTS: ReadonlySet<string> = new Set([
 	"Part",
 	"WedgePart",
 	"CornerWedgePart",
@@ -525,180 +540,42 @@ export function buildPlaceScene(
 
 	const visit = (inst: RbxInstance) => {
 		for (const child of inst.children) visit(child);
-		if (inst.props.has("WorldPivotData") || inst.props.has("PrimaryPart")) {
+		const pivot = pivotOf(inst);
+		if (pivot) {
 			const id = idOf(inst);
-			const pivot = modelPivot(inst);
-			if (id !== undefined && pivot) pivots[id] = flat(pivot);
+			if (id !== undefined) pivots[id] = pivot;
 		}
 		if (!PARTS.has(inst.className)) return;
-		if (inst.props.get("Locked")?.value === true) {
-			const id = idOf(inst);
-			if (id !== undefined) locked.push(id);
-		}
-		const transparency = inst.props.get("Transparency")?.value;
-		const ghost = ghostParts.has(inst);
-		if (typeof transparency === "number" && transparency >= 0.999) {
-			transparent++;
-			// The part is not drawn, but its Decals and Textures still are, as
-			// in Studio: places hang an image in front of a light on one. With
-			// the solid parts' images, so see-through parts in front blend over them.
-			const id = idOf(inst);
-			const cf = inst.props.get("CFrame")?.value as
-				| { position: number[]; rotation: number[] }
-				| undefined;
-			const size = vec3(inst, "size") ?? vec3(inst, "Size");
-			const modified = inst.children.some(
-				(c) =>
-					c.className === "SpecialMesh" ||
-					c.className === "BlockMesh" ||
-					c.className === "CylinderMesh",
-			);
-			const kind = kindOf(inst, undefined);
-			if (id !== undefined && cf && size && !modified && (kind === "block" || kind === "mesh"))
-				for (const image of faceImages(inst, id, cf.rotation, cf.position, size))
-					images.push({ ...image, layer: "solid" });
-			// Drawn only into the highlights' mask, when Roswaal's switch asks for it.
-			if (!ghost) return;
-		}
 		const id = idOf(inst);
-		const cf = inst.props.get("CFrame")?.value as
-			| { position: number[]; rotation: number[] }
-			| undefined;
-		let size = vec3(inst, "size") ?? vec3(inst, "Size");
-		if (id === undefined || !cf || !size) return;
-		const rgb = vec3(inst, "Color3uint8") ?? [163, 162, 165];
-
-		const modifier = inst.children.find(
-			(c) =>
-				c.className === "SpecialMesh" ||
-				c.className === "BlockMesh" ||
-				c.className === "CylinderMesh",
-		);
-		const kind = kindOf(inst, modifier);
-		const offset = (modifier && vec3(modifier, "Offset")) ?? [0, 0, 0];
-		if (modifier && kind !== "mesh") {
-			const scale = vec3(modifier, "Scale") ?? [1, 1, 1];
-			size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
-		}
-		if (kind === "ball") {
-			const d = Math.min(size[0], size[1], size[2]);
-			size = [d, d, d];
-		}
-		// A cylinder part runs the length of X and is round across, as wide as
-		// the narrower of Y and Z: Studio never draws it oval. A CylinderMesh
-		// stands along Y and is round across X and Z the same way, as wide as
-		// the narrower (Studio, 25 Nov 2026: a 4 by 8 by 12 part's is 4 across).
-		if (kind === "cylinder" && !modifier) {
-			const d = Math.min(size[1], size[2]);
-			size = [size[0], d, d];
-		}
-		if (modifier?.className === "CylinderMesh") {
-			const d = Math.min(size[0], size[2]);
-			size = [d, size[1], d];
-		}
-
-		const r = cf.rotation;
-		let x = [r[0], r[3], r[6]];
-		let y = [r[1], r[4], r[7]];
-		const z = [r[2], r[5], r[8]];
-		let sx = size[0];
-		let sy = size[1];
-		// A CylinderMesh stands upright: its axis is the part's Y, which is the
-		// unit cylinder's X turned a quarter about Z.
-		if (modifier?.className === "CylinderMesh") {
-			const tx = x;
-			x = y;
-			y = [-tx[0], -tx[1], -tx[2]];
-			[sx, sy] = [sy, sx];
-		}
-		const p = [0, 1, 2].map(
-			(a) =>
-				cf.position[a] + r[a * 3] * offset[0] + r[a * 3 + 1] * offset[1] + r[a * 3 + 2] * offset[2],
-		);
-		const see = typeof transparency === "number" ? Math.max(0, Math.min(1, transparency)) : 0;
-		const alpha = Math.round((1 - see) * 255);
-		const colour = (rgb[0] & 255) | ((rgb[1] & 255) << 8) | ((rgb[2] & 255) << 16) | (alpha << 24);
-		const material = materialIndex(inst.props.get("Material")?.value);
-		// CastShadow off: it neither shades nor hides the sky from what is near it.
-		const casts = inst.props.get("CastShadow")?.value !== false;
-		const reflectance = inst.props.get("Reflectance")?.value;
-		const shine = Math.round(
-			Math.max(0, Math.min(1, typeof reflectance === "number" ? reflectance : 0)) * 255,
-		);
-		const through = alpha < 255 || MATERIALS[material].shade === MATERIAL_SHADE.forceField;
+		const own = partOwn(inst, id, ghostParts.has(inst));
+		if (own.locked && id !== undefined) locked.push(id);
+		if (own.transparent) transparent++;
+		for (const image of own.images) images.push(image);
+		const row = own.row;
+		if (!row) return;
 		// The mesh this row draws, once it is here: its place in `meshes`, plus one.
 		let mesh = 0;
-		if (kind === "mesh") {
-			const asset = sceneAssetOf((stringProp(modifier ?? inst, "MeshId") ?? "").trim());
-			const scale = modifier && (vec3(modifier, "Scale") ?? [1, 1, 1]).map((v, a) => v / size[a]);
-			// A MeshPart's own; a SpecialMesh has no DoubleSided.
-			const doubleSided =
-				!modifier && inst.className === "MeshPart" && inst.props.get("DoubleSided")?.value === true;
-			if (asset && (!scale || scale.every(Number.isFinite))) {
-				const key = `${scale ? `${asset}|${scale.map((v) => v.toFixed(6)).join(",")}` : asset}${doubleSided ? "|both" : ""}`;
-				let slot = meshSlots.get(key);
-				if (slot === undefined) {
-					slot = meshes.length;
-					meshSlots.set(key, slot);
-					meshes.push({
-						asset,
-						...(scale ? { scale } : {}),
-						...(doubleSided ? { doubleSided: true } : {}),
-					});
-				}
-				mesh = slot + 1;
+		if (row.mesh) {
+			let slot = meshSlots.get(row.mesh.key);
+			if (slot === undefined) {
+				slot = meshes.length;
+				meshSlots.set(row.mesh.key, slot);
+				meshes.push(row.mesh.mesh);
 			}
+			mesh = slot + 1;
 		}
-		// Decals and Textures: on a block or a mesh, which are drawn as their box.
-		if ((kind === "block" || kind === "mesh") && !modifier && !ghost) {
-			const layer: SceneImage["layer"] = through ? "seeThrough" : "solid";
-			for (const image of faceImages(inst, id, r, cf.position, size))
-				images.push({ ...image, layer });
-		}
-		(ghost ? ghostLists : through ? seeThrough : lists)[kind].push(
-			x[0] * sx,
-			x[1] * sx,
-			x[2] * sx,
-			y[0] * sy,
-			y[1] * sy,
-			y[2] * sy,
-			z[0] * size[2],
-			z[1] * size[2],
-			z[2] * size[2],
-			p[0],
-			p[1],
-			p[2],
-			colour,
-			id,
-			(material | (shine << 8)) + mesh * 65536 + (casts ? 0 : NO_SHADOW),
-		);
-		if (ghost) return;
-		positions.push(p[0], p[1], p[2]);
-		// The pivot, where it is not the drawn box's centre and axes.
-		const pivotOffset = inst.props.get("PivotOffset")?.value as Frame | undefined;
-		if (modifier || (pivotOffset && moves(pivotOffset))) {
-			const pivot = partPivot(inst);
-			if (pivot) pivots[id] = flat(pivot);
-		}
+		const to = (row.set === "ghost" ? ghostLists : row.set === "seeThrough" ? seeThrough : lists)[
+			row.kind
+		];
+		for (let w = 0; w < SCENE_STRIDE - 1; w++) to.push(row.words[w]);
+		to.push(row.words[SCENE_STRIDE - 1] + mesh * MESH_SLOT);
+		if (row.set === "ghost") return;
+		positions.push(row.words[9], row.words[10], row.words[11]);
+		if (own.pivot && id !== undefined) pivots[id] = own.pivot;
 	};
 	if (workspace) visit(workspace);
 
-	// The median of each axis, and a radius holding 95% of parts, so a skybox
-	// shell or a part left far out does not set the camera.
-	const n = positions.length / 3;
-	const axis = (a: number) => {
-		const v = Array.from({ length: n }, (_, i) => positions[i * 3 + a]).sort((p, q) => p - q);
-		return v[Math.floor(n / 2)] ?? 0;
-	};
-	const centre: [number, number, number] = [axis(0), axis(1), axis(2)];
-	const dist = Array.from({ length: n }, (_, i) =>
-		Math.hypot(
-			positions[i * 3] - centre[0],
-			positions[i * 3 + 1] - centre[1],
-			positions[i * 3 + 2] - centre[2],
-		),
-	).sort((p, q) => p - q);
-	const radius = Math.max(50, dist[Math.floor(n * 0.95)] ?? 100);
+	const { centre, radius } = sceneBounds(positions);
 
 	const pack = (from: Record<SceneKind, number[]>) => {
 		const out = {} as PlaceScene["kinds"];
@@ -727,31 +604,258 @@ export function buildPlaceScene(
 	if (effects.beams.length > 0 || effects.emitters.length > 0) scene.effects = effects;
 	const gizmos = sceneGizmos(workspace, idOf);
 	if (gizmos.attachments.length > 0 || gizmos.joints.length > 0) scene.gizmos = gizmos;
+	const camera = sceneCamera(workspace, idOf);
+	if (camera) scene.camera = camera;
+	return scene;
+}
+
+/** Workspace's Camera as a scene has it, or none: the first Camera directly in `workspace`. */
+export function sceneCamera(
+	workspace: RbxInstance | undefined,
+	idOf: (inst: RbxInstance) => number | undefined,
+): PlaceScene["camera"] {
 	const studio = workspace?.children.find((c) => c.className === "Camera");
 	const cf = studio?.props.get("CFrame")?.value as
 		| { position: number[]; rotation: number[] }
 		| undefined;
 	const camId = studio && idOf(studio);
-	if (cf && camId !== undefined) {
-		const fov = studio?.props.get("FieldOfView")?.value;
-		const num = (name: string) => {
-			const v = studio?.props.get(name)?.value;
-			return typeof v === "number" ? v : undefined;
-		};
-		const mode = num("FieldOfViewMode");
-		const diagonal = num("DiagonalFieldOfView");
-		const maxAxis = num("MaxAxisFieldOfView");
-		scene.camera = {
-			id: camId,
-			position: [...cf.position],
-			rotation: [...cf.rotation],
-			fieldOfView: typeof fov === "number" ? fov : 70,
-			...(mode !== undefined ? { fieldOfViewMode: mode } : {}),
-			...(diagonal !== undefined ? { diagonalFieldOfView: diagonal } : {}),
-			...(maxAxis !== undefined ? { maxAxisFieldOfView: maxAxis } : {}),
-		};
+	if (!cf || camId === undefined) return undefined;
+	const fov = studio?.props.get("FieldOfView")?.value;
+	const num = (name: string) => {
+		const v = studio?.props.get(name)?.value;
+		return typeof v === "number" ? v : undefined;
+	};
+	const mode = num("FieldOfViewMode");
+	const diagonal = num("DiagonalFieldOfView");
+	const maxAxis = num("MaxAxisFieldOfView");
+	return {
+		id: camId,
+		position: [...cf.position],
+		rotation: [...cf.rotation],
+		fieldOfView: typeof fov === "number" ? fov : 70,
+		...(mode !== undefined ? { fieldOfViewMode: mode } : {}),
+		...(diagonal !== undefined ? { diagonalFieldOfView: diagonal } : {}),
+		...(maxAxis !== undefined ? { maxAxisFieldOfView: maxAxis } : {}),
+	};
+}
+
+/**
+ * Where most of a place is, from its drawn parts' middles, x, y and z each:
+ * the median of each axis, and a radius holding 95% of parts, so a skybox
+ * shell or a part left far out does not set the camera.
+ */
+export function sceneBounds(positions: ArrayLike<number>): {
+	centre: [number, number, number];
+	radius: number;
+} {
+	const n = positions.length / 3;
+	const axis = (a: number) => {
+		const v = Array.from({ length: n }, (_, i) => positions[i * 3 + a]).sort((p, q) => p - q);
+		return v[Math.floor(n / 2)] ?? 0;
+	};
+	const centre: [number, number, number] = [axis(0), axis(1), axis(2)];
+	const dist = Array.from({ length: n }, (_, i) =>
+		Math.hypot(
+			positions[i * 3] - centre[0],
+			positions[i * 3 + 1] - centre[1],
+			positions[i * 3 + 2] - centre[2],
+		),
+	).sort((p, q) => p - q);
+	return { centre, radius: Math.max(50, dist[Math.floor(n * 0.95)] ?? 100) };
+}
+
+/** A Model's pivot as `pivots` holds it: for anything with a WorldPivot or a PrimaryPart, which it reads. */
+export function pivotOf(inst: RbxInstance): number[] | undefined {
+	if (!inst.props.has("WorldPivotData") && !inst.props.has("PrimaryPart")) return undefined;
+	const pivot = modelPivot(inst);
+	return pivot && flat(pivot);
+}
+
+/** One mesh slot in a row's look: a row's mesh is its slot plus one, times this. */
+export const MESH_SLOT = 65536;
+
+/** A part's row, before its mesh has a slot in `meshes`. */
+export interface PartRow {
+	/** Drawn with the solid parts, with the see-through ones, or only into the highlights' mask. */
+	set: "solid" | "seeThrough" | "ghost";
+	kind: SceneKind;
+	/** Its fifteen words as numbers, for `instanceData`; the look without a mesh. */
+	words: number[];
+	/** The mesh it draws, and what tells that mesh from every other. */
+	mesh?: { key: string; mesh: SceneMesh };
+}
+
+/**
+ * What one part adds to a scene. It reads its own properties and, of what is
+ * directly inside it, the first mesh modifier and each Decal and Texture;
+ * nothing else in the place.
+ */
+export interface PartOwn {
+	/** Locked on. */
+	locked: boolean;
+	/** Fully transparent, and so one of `transparent`. */
+	transparent: boolean;
+	/** Its Decals and Textures, each with its layer. */
+	images: SceneImage[];
+	/** Its row; none for a part not drawn. */
+	row?: PartRow;
+	/** Its pivot, where that is not its drawn box's centre and axes. */
+	pivot?: number[];
+}
+
+/**
+ * What the part `inst` adds to a scene, `id` its row in the DataModel browser.
+ * `ghost`: a fully transparent part a Highlight covers, kept for its mask.
+ */
+export function partOwn(inst: RbxInstance, id: number | undefined, ghost: boolean): PartOwn {
+	const own: PartOwn = {
+		locked: inst.props.get("Locked")?.value === true,
+		transparent: false,
+		images: [],
+	};
+	const transparency = inst.props.get("Transparency")?.value;
+	if (typeof transparency === "number" && transparency >= 0.999) {
+		own.transparent = true;
+		// The part is not drawn, but its Decals and Textures still are, as
+		// in Studio: places hang an image in front of a light on one. With
+		// the solid parts' images, so see-through parts in front blend over them.
+		const cf = inst.props.get("CFrame")?.value as
+			| { position: number[]; rotation: number[] }
+			| undefined;
+		const size = vec3(inst, "size") ?? vec3(inst, "Size");
+		const modified = inst.children.some(
+			(c) =>
+				c.className === "SpecialMesh" ||
+				c.className === "BlockMesh" ||
+				c.className === "CylinderMesh",
+		);
+		const kind = kindOf(inst, undefined);
+		if (id !== undefined && cf && size && !modified && (kind === "block" || kind === "mesh"))
+			for (const image of faceImages(inst, id, cf.rotation, cf.position, size))
+				own.images.push({ ...image, layer: "solid" });
+		// Drawn only into the highlights' mask, when Roswaal's switch asks for it.
+		if (!ghost) return own;
 	}
-	return scene;
+	const cf = inst.props.get("CFrame")?.value as
+		| { position: number[]; rotation: number[] }
+		| undefined;
+	let size = vec3(inst, "size") ?? vec3(inst, "Size");
+	if (id === undefined || !cf || !size) return own;
+	const rgb = vec3(inst, "Color3uint8") ?? [163, 162, 165];
+
+	const modifier = inst.children.find(
+		(c) =>
+			c.className === "SpecialMesh" ||
+			c.className === "BlockMesh" ||
+			c.className === "CylinderMesh",
+	);
+	const kind = kindOf(inst, modifier);
+	const offset = (modifier && vec3(modifier, "Offset")) ?? [0, 0, 0];
+	if (modifier && kind !== "mesh") {
+		const scale = vec3(modifier, "Scale") ?? [1, 1, 1];
+		size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
+	}
+	if (kind === "ball") {
+		const d = Math.min(size[0], size[1], size[2]);
+		size = [d, d, d];
+	}
+	// A cylinder part runs the length of X and is round across, as wide as
+	// the narrower of Y and Z: Studio never draws it oval. A CylinderMesh
+	// stands along Y and is round across X and Z the same way, as wide as
+	// the narrower (Studio, 25 Nov 2026: a 4 by 8 by 12 part's is 4 across).
+	if (kind === "cylinder" && !modifier) {
+		const d = Math.min(size[1], size[2]);
+		size = [size[0], d, d];
+	}
+	if (modifier?.className === "CylinderMesh") {
+		const d = Math.min(size[0], size[2]);
+		size = [d, size[1], d];
+	}
+
+	const r = cf.rotation;
+	let x = [r[0], r[3], r[6]];
+	let y = [r[1], r[4], r[7]];
+	const z = [r[2], r[5], r[8]];
+	let sx = size[0];
+	let sy = size[1];
+	// A CylinderMesh stands upright: its axis is the part's Y, which is the
+	// unit cylinder's X turned a quarter about Z.
+	if (modifier?.className === "CylinderMesh") {
+		const tx = x;
+		x = y;
+		y = [-tx[0], -tx[1], -tx[2]];
+		[sx, sy] = [sy, sx];
+	}
+	const p = [0, 1, 2].map(
+		(a) =>
+			cf.position[a] + r[a * 3] * offset[0] + r[a * 3 + 1] * offset[1] + r[a * 3 + 2] * offset[2],
+	);
+	const see = typeof transparency === "number" ? Math.max(0, Math.min(1, transparency)) : 0;
+	const alpha = Math.round((1 - see) * 255);
+	const colour = (rgb[0] & 255) | ((rgb[1] & 255) << 8) | ((rgb[2] & 255) << 16) | (alpha << 24);
+	const material = materialIndex(inst.props.get("Material")?.value);
+	// CastShadow off: it neither shades nor hides the sky from what is near it.
+	const casts = inst.props.get("CastShadow")?.value !== false;
+	const reflectance = inst.props.get("Reflectance")?.value;
+	const shine = Math.round(
+		Math.max(0, Math.min(1, typeof reflectance === "number" ? reflectance : 0)) * 255,
+	);
+	const through = alpha < 255 || MATERIALS[material].shade === MATERIAL_SHADE.forceField;
+	let mesh: PartRow["mesh"];
+	if (kind === "mesh") {
+		const asset = sceneAssetOf((stringProp(modifier ?? inst, "MeshId") ?? "").trim());
+		const scale = modifier && (vec3(modifier, "Scale") ?? [1, 1, 1]).map((v, a) => v / size[a]);
+		// A MeshPart's own; a SpecialMesh has no DoubleSided.
+		const doubleSided =
+			!modifier && inst.className === "MeshPart" && inst.props.get("DoubleSided")?.value === true;
+		if (asset && (!scale || scale.every(Number.isFinite))) {
+			const key = `${scale ? `${asset}|${scale.map((v) => v.toFixed(6)).join(",")}` : asset}${doubleSided ? "|both" : ""}`;
+			mesh = {
+				key,
+				mesh: {
+					asset,
+					...(scale ? { scale } : {}),
+					...(doubleSided ? { doubleSided: true } : {}),
+				},
+			};
+		}
+	}
+	// Decals and Textures: on a block or a mesh, which are drawn as their box.
+	if ((kind === "block" || kind === "mesh") && !modifier && !ghost) {
+		const layer: SceneImage["layer"] = through ? "seeThrough" : "solid";
+		for (const image of faceImages(inst, id, r, cf.position, size))
+			own.images.push({ ...image, layer });
+	}
+	own.row = {
+		set: ghost ? "ghost" : through ? "seeThrough" : "solid",
+		kind,
+		words: [
+			x[0] * sx,
+			x[1] * sx,
+			x[2] * sx,
+			y[0] * sy,
+			y[1] * sy,
+			y[2] * sy,
+			z[0] * size[2],
+			z[1] * size[2],
+			z[2] * size[2],
+			p[0],
+			p[1],
+			p[2],
+			colour,
+			id,
+			(material | (shine << 8)) + (casts ? 0 : NO_SHADOW),
+		],
+		...(mesh ? { mesh } : {}),
+	};
+	if (ghost) return own;
+	// The pivot, where it is not the drawn box's centre and axes.
+	const pivotOffset = inst.props.get("PivotOffset")?.value as Frame | undefined;
+	if (modifier || (pivotOffset && moves(pivotOffset))) {
+		const pivot = partPivot(inst);
+		if (pivot) own.pivot = flat(pivot);
+	}
+	return own;
 }
 
 /**

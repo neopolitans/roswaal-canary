@@ -639,27 +639,52 @@ export function withUnions(
 	workspace: RbxInstance | undefined,
 	idOf: (inst: RbxInstance) => number | undefined,
 ): PlaceScene {
+	const owns: UnionOwn[] = [];
+	const visit = (inst: RbxInstance) => {
+		for (const child of inst.children) visit(child);
+		const own = unionOwn(inst, idOf(inst));
+		if (own) owns.push(own);
+	};
+	if (workspace) visit(workspace);
+	return unionsInto(scene, owns);
+}
+
+/**
+ * What one union adds to a scene: that it is fully transparent, and so one of
+ * `transparent`, or how it is drawn, with its ChildData where it holds its own.
+ */
+export type UnionOwn = { transparent: true } | { use: SceneUnion; inline?: readonly RbxInstance[] };
+
+/**
+ * What the union `inst` adds to a scene, `id` its row in the DataModel
+ * browser; none for anything else, and for a union with nothing to draw it
+ * from. It reads its own properties alone.
+ */
+export function unionOwn(inst: RbxInstance, id: number | undefined): UnionOwn | undefined {
+	if (inst.className !== "UnionOperation") return undefined;
+	if (id === undefined) return undefined;
+	if (num(inst, "Transparency", 0) >= 0.999) return { transparent: true };
+	const own = inlineChildData(inst);
+	const asset = own ? `${INLINE}${id}` : unionAssetOf(inst);
+	if (!asset) return undefined;
+	const use = sceneUnion(inst, id, asset);
+	if (!use) return undefined;
+	return own ? { use, inline: own } : { use };
+}
+
+/** `scene` with the place's unions added, each as `unionOwn` gave it, in the place's order. */
+export function unionsInto(scene: PlaceScene, owns: readonly UnionOwn[]): PlaceScene {
 	const uses: SceneUnion[] = [];
 	const inline = new Map<string, readonly RbxInstance[]>();
 	let transparent = 0;
-	const visit = (inst: RbxInstance) => {
-		for (const child of inst.children) visit(child);
-		if (inst.className !== "UnionOperation") return;
-		const id = idOf(inst);
-		if (id === undefined) return;
-		if (num(inst, "Transparency", 0) >= 0.999) {
+	for (const own of owns) {
+		if ("transparent" in own) {
 			transparent++;
-			return;
+			continue;
 		}
-		const own = inlineChildData(inst);
-		const asset = own ? `${INLINE}${id}` : unionAssetOf(inst);
-		if (!asset) return;
-		const use = sceneUnion(inst, id, asset);
-		if (!use) return;
-		uses.push(use);
-		if (own) inline.set(asset, own);
-	};
-	if (workspace) visit(workspace);
+		uses.push(own.use);
+		if (own.inline) inline.set(own.use.asset, own.inline);
+	}
 	if (uses.length === 0 && transparent === 0) return scene;
 	const named = { ...scene, transparent: scene.transparent + transparent };
 	return uses.length > 0 ? addUnions({ ...named, unions: uses }, inline) : named;

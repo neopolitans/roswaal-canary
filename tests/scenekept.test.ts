@@ -17,14 +17,23 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { toBase64 } from "../src/core/base64.js";
+import { fromBase64, toBase64 } from "../src/core/base64.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
 import { writeBinaryPlace, writeXmlPlace } from "../src/core/rbx/serialize.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
-import { PARTS, type PlaceScene, SCENE_KINDS } from "../src/extensions/placeEditor/core/scene.js";
-import { diffScene } from "../src/extensions/placeEditor/core/sceneDiff.js";
+import {
+	PARTS,
+	type PlaceScene,
+	SCENE_KINDS,
+	SCENE_STRIDE,
+} from "../src/extensions/placeEditor/core/scene.js";
+import {
+	applyScenePatch,
+	diffScene,
+	type ScenePatch,
+} from "../src/extensions/placeEditor/core/sceneDiff.js";
 import { KeptScene } from "../src/extensions/placeEditor/core/sceneKeep.js";
 import { PlaceScenes } from "../src/extensions/placeEditor/server/scenes.js";
 import type { ExtensionContext } from "../src/extensions/server.js";
@@ -74,6 +83,72 @@ function encoded(from: PlaceScene["kinds"]) {
 	return out;
 }
 
+type WireRows = Record<string, { data: string; count: number }>;
+type WireScene = Record<string, unknown> & {
+	patch?: true;
+	changed?: number[];
+	fields?: Record<string, unknown>;
+	kinds: WireRows;
+	translucent?: WireRows;
+	ghosts?: WireRows | null;
+};
+
+/** Rows as sceneApi.ts decodes them. */
+function decodedRows(from: WireRows | undefined): PlaceScene["kinds"] {
+	const out = {} as PlaceScene["kinds"];
+	for (const kind of SCENE_KINDS) {
+		const { data, count } = from?.[kind] ?? { data: "", count: 0 };
+		out[kind] = { data: new Float32Array(fromBase64(data).buffer), count };
+	}
+	return out;
+}
+
+/** What a viewer holds after an answer, as sceneApi.ts makes it: a patch applied, or the scene whole. */
+function asViewer(got: WireScene, was: PlaceScene | null): PlaceScene {
+	const { lighting: _l, patch: _p, changed: _c, fields: _f, ghosts, ...rest } = got;
+	if (got.patch && was)
+		return applyScenePatch(was, {
+			changed: got.changed ?? [],
+			fields: (got.fields ?? {}) as ScenePatch["fields"],
+			kinds: decodedRows(got.kinds),
+			translucent: decodedRows(got.translucent),
+			...(ghosts === undefined ? {} : { ghosts: ghosts ? decodedRows(ghosts) : null }),
+		});
+	return {
+		...(rest as unknown as PlaceScene),
+		kinds: decodedRows(got.kinds),
+		translucent: decodedRows(got.translucent),
+		...(ghosts ? { ghosts: decodedRows(ghosts) } : {}),
+	};
+}
+
+/** A scene as the viewer draws it, comparable: rows by id, the rest as JSON, highlights and ghosts included. */
+function viewed(scene: PlaceScene | null): unknown {
+	if (!scene) return null;
+	const rows = (sets: PlaceScene["kinds"] | undefined) =>
+		sets
+			? SCENE_KINDS.map((kind) => {
+					const { data, count } = sets[kind];
+					const out: string[] = [];
+					for (let i = 0; i < count; i++)
+						out.push([...data.subarray(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE)].join(","));
+					return out.sort();
+				})
+			: null;
+	const { kinds, translucent, ghosts, ...rest } = scene;
+	const fields = Object.fromEntries(
+		Object.entries(rest)
+			.filter(([, v]) => v !== undefined)
+			.sort(([a], [b]) => a.localeCompare(b)),
+	);
+	return {
+		rows: rows(kinds),
+		translucent: rows(translucent),
+		ghosts: rows(ghosts),
+		fields: JSON.parse(JSON.stringify(fields)),
+	};
+}
+
 /** An answer as a viewer has it: what JSON carries of it. */
 const wire = (answer: unknown) => JSON.parse(JSON.stringify(answer)) as unknown;
 
@@ -102,6 +177,7 @@ async function open(
 	await session.openAt(root);
 	let stamp = ((await session.handle("GET", "/place")) as Answer).stamp;
 	let seen: { stamp: string; whole: PlaceScene; outline: PlaceOutline } | null = null;
+	let held: PlaceScene | null = null;
 	const loaded = () => inside(session).place as LoadedPlace;
 	const post = async (route: string, body: object) => {
 		const made = await attempt(
@@ -129,9 +205,15 @@ async function open(
 				wire({
 					patch: true,
 					changed: patch.changed,
-					fields: patch.fields,
+					fields:
+						"highlights" in patch.fields
+							? { ...patch.fields, highlights: patch.fields.highlights ?? null }
+							: patch.fields,
 					kinds: encoded(patch.kinds),
 					translucent: encoded(patch.translucent),
+					...(patch.ghosts === undefined
+						? {}
+						: { ghosts: patch.ghosts ? encoded(patch.ghosts) : null }),
 					lighting,
 				}),
 			);
@@ -141,9 +223,14 @@ async function open(
 					...whole,
 					kinds: encoded(whole.kinds),
 					translucent: encoded(whole.translucent),
+					...(whole.ghosts ? { ghosts: encoded(whole.ghosts) } : {}),
 					lighting,
 				}),
 			);
+		// What the viewer then holds, made from what it was sent, is the place's
+		// scene built whole: highlights and the ghosts under them too.
+		held = asViewer(wire(got) as WireScene, held);
+		expect(viewed(held), `${where}: the viewer's scene`).toEqual(viewed(whole));
 		seen = { stamp, whole, outline: place.outline };
 		return { patched, whole };
 	};

@@ -11542,6 +11542,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// they show the cells the picture lands on, and no face keeps a
 		// share of the old set once the ease is through.
 		this.reflBind = this.bindWith(this.reflBlank);
+		// A near refill under way reads what was just made again too: its group,
+		// made when it began, still names what was destroyed, and the frame
+		// would be refused (Safari: "Invalid CommandEncoder"). Drawn again once
+		// through, as what it drew so far was drawn with the old.
+		if (this.nearFill) {
+			this.nearFill.bind = this.bindWith(this.reflCube, this.skyUniformNext);
+			this.nearFill.again = true;
+		}
 	}
 
 	/**
@@ -12265,8 +12273,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	private noteGpuError(message: string): void {
 		const text = message.trim().replace(/\s+/g, " ").slice(0, 400);
+		// Each message once in the list, and how often it came: a refused frame
+		// again reads the same, and would otherwise be one where it was many.
+		this.errorTimes.set(text, (this.errorTimes.get(text) ?? 0) + 1);
 		if (this.seenErrors.length >= GPU_ERRORS || this.seenErrors.includes(text)) return;
 		this.seenErrors.push(text);
+	}
+
+	private readonly errorTimes = new Map<string, number>();
+
+	/** How many times each message in gpuErrors came. */
+	gpuErrorTimes(): ReadonlyMap<string, number> {
+		return this.errorTimes;
 	}
 
 	setAmbientGrid(on: boolean): void {

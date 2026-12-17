@@ -25,9 +25,10 @@ export async function placeScene(
 ): Promise<PlaceScene & { lighting: LightingParams }> {
 	type Wire = Record<string, { data: string; count: number }>;
 	const wire = await apiRequest<
-		Omit<PlaceScene, "kinds" | "translucent"> & {
+		Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
 			kinds: Wire;
 			translucent?: Wire;
+			ghosts?: Wire | null;
 			lighting: LightingParams;
 			patch?: true;
 			changed?: number[];
@@ -52,8 +53,15 @@ export async function placeScene(
 			fields: wire.fields ?? {},
 			kinds: decode(wire.kinds),
 			translucent: decode(wire.translucent),
+			...(wire.ghosts === undefined ? {} : { ghosts: wire.ghosts ? decode(wire.ghosts) : null }),
 		};
 		return { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
 	}
-	return { ...wire, kinds: decode(wire.kinds), translucent: decode(wire.translucent) };
+	const { ghosts, ...rest } = wire;
+	return {
+		...rest,
+		kinds: decode(wire.kinds),
+		translucent: decode(wire.translucent),
+		...(ghosts ? { ghosts: decode(ghosts) } : {}),
+	};
 }

@@ -187,7 +187,8 @@ export interface BenchmarkResult {
 	 * drawn when they were first seen: a pass the browser refused draws
 	 * nothing. WebGPU; absent where there were none.
 	 */
-	gpuErrors?: { at: string; message: string }[];
+	/** Each message where it was first seen, and how many times it came in the run where more than once. */
+	gpuErrors?: { at: string; message: string; times?: number }[];
 	date: string;
 	renderer: string;
 	/** Why WebGPU did not start, where the run fell back to WebGL2. */
@@ -407,7 +408,8 @@ export function benchmarkReport(result: BenchmarkResult): string {
 	);
 	if (result.gpuErrors?.length) {
 		lines.push(`GPU errors, each where it was first seen (what it stopped drew nothing):`);
-		for (const e of result.gpuErrors) lines.push(`  ${e.at}: ${e.message}`);
+		for (const e of result.gpuErrors)
+			lines.push(`  ${e.at}: ${e.message}${e.times && e.times > 1 ? ` (${e.times} times)` : ""}`);
 	}
 	if (result.measure === "shown") {
 		const fps = shownScore(result);

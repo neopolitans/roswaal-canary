@@ -174,6 +174,8 @@ export interface ViewRenderer {
 	setParticleAuto?(on: boolean): void;
 	/** The GPU's errors seen so far, each once, oldest first: see WebGpuView.gpuErrors. */
 	gpuErrors?(): readonly string[];
+	/** How many times each of gpuErrors' messages came. */
+	gpuErrorTimes?(): ReadonlyMap<string, number>;
 	/** The compile errors of the shaders built lately, each with its line: asked after a refused frame. */
 	shaderErrors?(): Promise<string[]>;
 	/** Ambient lighting's Grid: see FEATURE_BIT.skyGrid. */

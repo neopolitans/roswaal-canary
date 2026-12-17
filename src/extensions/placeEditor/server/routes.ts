@@ -110,9 +110,16 @@ export function placeEditorRoutes(
 				return {
 					patch: true,
 					changed: patch.changed,
-					fields: patch.fields,
+					// Highlights gone are null: JSON would drop an undefined, and the viewer keep the old.
+					fields:
+						"highlights" in patch.fields
+							? { ...patch.fields, highlights: patch.fields.highlights ?? null }
+							: patch.fields,
 					kinds: encode(patch.kinds),
 					translucent: encode(patch.translucent),
+					...(patch.ghosts === undefined
+						? {}
+						: { ghosts: patch.ghosts ? encode(patch.ghosts) : null }),
 					lighting: readLighting(loaded.doc),
 				};
 			}
@@ -120,6 +127,8 @@ export function placeEditorRoutes(
 				...scene,
 				kinds: encode(scene.kinds),
 				translucent: encode(scene.translucent),
+				// Rows too, so encoded: JSON would make each array an object of indices.
+				...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
 				lighting: readLighting(loaded.doc),
 			};
 		},

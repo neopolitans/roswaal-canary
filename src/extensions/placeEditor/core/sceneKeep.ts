@@ -67,7 +67,7 @@ import {
 	sceneHighlights,
 	workspaceHighlights,
 } from "./scene.js";
-import { SCENE_FIELDS, type SceneField, type ScenePatch } from "./sceneDiff.js";
+import { SCENE_FIELDS, type SceneField, type ScenePatch, sameGhosts } from "./sceneDiff.js";
 import { type UnionOwn, unionOwn, unionsInto } from "./unions.js";
 
 type IdOf = (inst: RbxInstance) => number | undefined;
@@ -157,7 +157,7 @@ const UNIONS = 64;
 const COUNT = 128;
 const BOUNDS = 256;
 const CAMERA = 512;
-/** `highlights`, and whether there are `ghosts`: in no patch, as `diffScene` leaves them out. */
+/** `highlights` and the `ghosts` they cover: a patch carries both when they change. */
 const HIGHLIGHTS = 1024;
 const ALL = 2047;
 
@@ -177,6 +177,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	unionCuts: 0,
 	effects: EFFECTS,
 	gizmos: GIZMOS,
+	highlights: HIGHLIGHTS,
 };
 
 /** One list of rows, and the place in the walk of the instance each row is. */
@@ -1125,6 +1126,9 @@ export class KeptScene {
 			kinds: sets[0],
 			translucent: sets[1],
 			fields,
+			...(sameGhosts(before.ghosts, this.scene.ghosts)
+				? {}
+				: { ghosts: this.scene.ghosts ?? null }),
 		};
 	}
 }

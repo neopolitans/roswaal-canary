@@ -3486,9 +3486,15 @@ export class ViewportController {
 		noteErrors();
 		// A frame refused: which of the shaders built lately did not compile,
 		// asked now, with nothing drawing, as the error itself does not say.
-		if (result.gpuErrors?.length)
+		if (result.gpuErrors?.length) {
+			const times = this.view?.gpuErrorTimes?.();
+			for (const e of result.gpuErrors) {
+				const n = times?.get(e.message) ?? 1;
+				if (n > 1) e.times = n;
+			}
 			for (const message of (await this.view?.shaderErrors?.()) ?? [])
 				result.gpuErrors.push({ at: "Shaders built before it", message });
+		}
 		if (run.cancelled()) result.cancelled = true;
 		return result;
 	}

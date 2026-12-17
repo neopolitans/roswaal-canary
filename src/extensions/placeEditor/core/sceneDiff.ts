@@ -30,6 +30,7 @@ export const SCENE_FIELDS = [
 	"unionCuts",
 	"effects",
 	"gizmos",
+	"highlights",
 ] as const;
 
 export type SceneField = (typeof SCENE_FIELDS)[number];
@@ -41,6 +42,24 @@ export interface ScenePatch {
 	translucent: RowSets;
 	/** The scene's other parts that changed, whole. */
 	fields: Partial<Pick<PlaceScene, SceneField>>;
+	/**
+	 * The fully transparent parts the highlights cover, whole, where they are
+	 * not as they were; null where there are none now. Rows, so not a field:
+	 * the wire carries them encoded, as it does `kinds`.
+	 */
+	ghosts?: RowSets | null;
+}
+
+/** Whether two scenes' ghost rows are the same, bit for bit. */
+export function sameGhosts(a: PlaceScene["ghosts"], b: PlaceScene["ghosts"]): boolean {
+	if (!a || !b) return !a === !b;
+	for (const kind of SCENE_KINDS) {
+		if (a[kind].count !== b[kind].count) return false;
+		const u = words(a[kind]);
+		const v = words(b[kind]);
+		for (let i = 0; i < u.length; i++) if (u[i] !== v[i]) return false;
+	}
+	return true;
 }
 
 /** Where one row is: solid or see-through, its kind, and its place in that list. */
@@ -125,6 +144,7 @@ export function diffScene(before: PlaceScene, after: PlaceScene): ScenePatch {
 		kinds: rowsOf(after, "kinds", changed),
 		translucent: rowsOf(after, "translucent", changed),
 		fields,
+		...(sameGhosts(before.ghosts, after.ghosts) ? {} : { ghosts: after.ghosts ?? null }),
 	};
 }
 
@@ -157,5 +177,17 @@ export function applyScenePatch(scene: PlaceScene, patch: ScenePatch): PlaceScen
 		}
 		return out;
 	};
-	return { ...scene, ...patch.fields, kinds: each("kinds"), translucent: each("translucent") };
+	const out: PlaceScene = {
+		...scene,
+		...patch.fields,
+		kinds: each("kinds"),
+		translucent: each("translucent"),
+	};
+	if (patch.ghosts !== undefined) {
+		if (patch.ghosts) out.ghosts = patch.ghosts;
+		else delete out.ghosts;
+	}
+	// Highlights a patch says are gone (none now; null on the wire) leave the scene without them.
+	if ("highlights" in patch.fields && !patch.fields.highlights) delete out.highlights;
+	return out;
 }

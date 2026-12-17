@@ -15,6 +15,9 @@ import {
 	memoryLine,
 	memoryParts,
 	memoryText,
+	SHADERS_KEPT,
+	type ShaderLog,
+	shaderErrors,
 	shareText,
 	textureBytes,
 	trackedDevice,
@@ -419,5 +422,48 @@ describe("the memory list", () => {
 		expect(lines[0]).toBe("GPU memory, each (largest first):");
 		expect(lines[2]).toContain("init · r8unorm 184×184×128 ×2");
 		expect(lines[3]).toContain("2 more, smaller");
+	});
+});
+
+/**
+ * Safari's WebGPU says "Invalid CommandEncoder" for a frame that used a
+ * shader that did not compile: the view keeps each module it made, and asks
+ * them why only once a frame is refused.
+ */
+describe("what the view's device keeps for a refused frame", () => {
+	it("keeps each shader module with its code, asks nothing as it is made, and names the line of an error", async () => {
+		let asked = 0;
+		const device = {
+			createTexture: () => ({}),
+			createBuffer: () => ({}),
+			createShaderModule: () => ({
+				getCompilationInfo: async () => {
+					asked++;
+					return {
+						messages: [
+							{ type: "warning", lineNum: 1, linePos: 1, message: "unused" },
+							{ type: "error", lineNum: 2, linePos: 9, message: "unresolved value 'tint'" },
+						],
+					};
+				},
+			}),
+			createRenderPipelineAsync: () => Promise.resolve({ pipe: true }),
+		};
+		const log: ShaderLog = [];
+		const d = trackedDevice(device as unknown as GPUDevice, new GpuMemory(), log);
+		d.createShaderModule({ code: "fn a() {}\n  let x = tint * 2.0;\n" });
+		await new Promise((r) => setTimeout(r, 0));
+		expect(log).toHaveLength(1);
+		expect(asked).toBe(0);
+		// A pipeline's promise is the device's own: nothing waits on another step.
+		expect(d.createRenderPipelineAsync).not.toBe(undefined);
+		expect(await shaderErrors(log)).toEqual([
+			"Shader error at line 2:9: unresolved value 'tint' | let x = tint * 2.0;",
+		]);
+		expect(asked).toBe(1);
+		// Only the latest are kept.
+		for (let i = 0; i < SHADERS_KEPT + 10; i++) d.createShaderModule({ code: `fn f${i}() {}` });
+		expect(log).toHaveLength(SHADERS_KEPT);
+		expect(log.at(-1)?.code).toBe(`fn f${SHADERS_KEPT + 9}() {}`);
 	});
 });

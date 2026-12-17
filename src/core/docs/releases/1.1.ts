@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.397",
+		date: "2026-12-17",
+		headline: "A benchmark that meets a GPU error names the shader behind it.",
+		changed: [
+			"Where a benchmark's frame was refused by the GPU, its results add the compile errors of the shaders built just before, each with its line, as Safari's own error does not say which.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.396",
 		date: "2026-12-17",
 		headline: "A Stats recording times each change to the place.",

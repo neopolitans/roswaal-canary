@@ -81,7 +81,14 @@ import {
 	sceneGrainy,
 } from "./geometry.js";
 import { type GlowSpan, glowReach, glowSpan, rectIn, rectShare, sameRect } from "./glowRect.js";
-import { canvasBytes, GpuMemory, memoryLabel, trackedDevice } from "./gpuMemory.js";
+import {
+	canvasBytes,
+	GpuMemory,
+	memoryLabel,
+	type ShaderLog,
+	shaderErrors,
+	trackedDevice,
+} from "./gpuMemory.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
 	type BoxRows,
@@ -5531,7 +5538,7 @@ export class WebGpuView implements ViewRenderer {
 		this.pageDevice = gpu.device;
 		// The page's device, what this view makes on it counted as its own, to
 		// give back when it goes (see destroy).
-		this.device = trackedDevice(gpu.device, this.memory);
+		this.device = trackedDevice(gpu.device, this.memory, this.shaderLog);
 		gpu.device.addEventListener("uncapturederror", this.onGpuError);
 		if (timed) {
 			const n = WebGpuView.STAMPS;
@@ -15225,6 +15232,14 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 
 	/** The page's device itself, which this view's `device` stands in for: see gpuForPage. */
 	private pageDevice: GPUDevice | null = null;
+	/** The shader modules this view built lately, for what a refused frame was: see shaderErrors. */
+	private readonly shaderLog: ShaderLog = [];
+
+	/** See ViewRenderer.shaderErrors: asked by a benchmark that saw a frame refused, never while drawing. */
+	shaderErrors(): Promise<string[]> {
+		return shaderErrors(this.shaderLog);
+	}
+
 	private readonly onGpuError = (event: Event) => {
 		this.noteGpuError((event as GPUUncapturedErrorEvent).error.message);
 		// A frame drawn with one of the depth of field's test paths may be the

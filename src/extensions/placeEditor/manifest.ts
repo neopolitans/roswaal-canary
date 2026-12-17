@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.147.2",
+	version: "0.147.3",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.147.3",
+			roswaal: "1.1.0-canary.397",
+			date: "2026-12-17",
+			text: "trackedDevice keeps the latest SHADERS_KEPT (48) shader modules with their code (ShaderLog); WebGpuView.shaderErrors reads their getCompilationInfo errors with the line each is on. A benchmark run that saw any GPU error asks once at its end and adds them to gpuErrors ('Shaders built before it'). Asking while frames drew (on the first uncaptured error) broke particle draws in the Dawn tests, so it is never done then. For Safari's bare 'Invalid CommandEncoder' at Level 21 · 2 Materials · Settling on canary.395.",
+		},
 		{
 			version: "0.147.2",
 			roswaal: "1.1.0-canary.396",

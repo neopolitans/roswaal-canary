@@ -164,6 +164,8 @@ export interface ViewRenderer {
 	setParticleAuto?(on: boolean): void;
 	/** The GPU's errors seen so far, each once, oldest first: see WebGpuView.gpuErrors. */
 	gpuErrors?(): readonly string[];
+	/** The compile errors of the shaders built lately, each with its line: asked after a refused frame. */
+	shaderErrors?(): Promise<string[]>;
 	/** Ambient lighting's Grid: see FEATURE_BIT.skyGrid. */
 	setAmbientGrid?(on: boolean): void;
 	/** Sky light reach, in studs from the eye; 0, unlimited: see skyLightReach. */

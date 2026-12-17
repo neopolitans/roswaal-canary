@@ -314,13 +314,19 @@ export function trackWebGpu(device: GPUDevice, memory: GpuMemory): void {
  * one device each count, and give back, their own (see WebGpuView.init).
  * Everything else is the device's own, called on it.
  */
-export function trackedDevice(device: GPUDevice, memory: GpuMemory): GPUDevice {
+export function trackedDevice(
+	device: GPUDevice,
+	memory: GpuMemory,
+	shaders?: ShaderLog,
+): GPUDevice {
 	const counting = countedMakers(device, memory);
+	const told = shaders ? loggedMakers(device, shaders) : null;
 	const bound = new Map<PropertyKey, unknown>();
 	return new Proxy(device, {
 		get(target, key) {
 			if (key === "createTexture") return counting.createTexture;
 			if (key === "createBuffer") return counting.createBuffer;
+			if (told && key in told) return told[key as keyof typeof told];
 			const value = Reflect.get(target, key, target);
 			if (typeof value !== "function") return value;
 			let fn = bound.get(key);
@@ -328,6 +334,51 @@ export function trackedDevice(device: GPUDevice, memory: GpuMemory): GPUDevice {
 			return fn;
 		},
 	});
+}
+
+/** The shader modules a device made lately, each with its code: asked why, once a frame is refused. */
+export type ShaderLog = { module: GPUShaderModule; code: string }[];
+
+/**
+ * How many of the latest modules are kept. Each holds its code and its
+ * compiled shader alive; keeping every one made -- thousands as the levels'
+ * pipelines warm -- ran a test's device out of memory. A refused frame's
+ * shader is one built just before it, as a station or a switch changed.
+ */
+export const SHADERS_KEPT = 48;
+
+/**
+ * Each shader module made, the latest kept with its code in `log`. Nothing is asked of
+ * it as it is made: its compile errors are read only after the GPU refuses a
+ * frame (see `shaderErrors`), as Safari's "Invalid CommandEncoder" does not
+ * name the shader that caused it.
+ */
+function loggedMakers(device: GPUDevice, log: ShaderLog): Pick<GPUDevice, "createShaderModule"> {
+	const makeModule = device.createShaderModule.bind(device);
+	return {
+		createShaderModule(desc: GPUShaderModuleDescriptor) {
+			const module = makeModule(desc);
+			log.push({ module, code: desc.code });
+			if (log.length > SHADERS_KEPT) log.splice(0, log.length - SHADERS_KEPT);
+			return module;
+		},
+	};
+}
+
+/** Every compile error of the modules in `log`, each with the line it is on. */
+export async function shaderErrors(log: ShaderLog): Promise<string[]> {
+	const out: string[] = [];
+	for (const { module, code } of log) {
+		const info = await module.getCompilationInfo?.().catch(() => null);
+		for (const m of info?.messages ?? []) {
+			if (m.type !== "error") continue;
+			const line = code.split("\n")[m.lineNum - 1]?.trim().slice(0, 160) ?? "";
+			out.push(
+				`Shader error at line ${m.lineNum}:${m.linePos}: ${m.message}${line ? ` | ${line}` : ""}`,
+			);
+		}
+	}
+	return out;
 }
 
 /** createTexture and createBuffer on `device`, each counted into `memory`. */

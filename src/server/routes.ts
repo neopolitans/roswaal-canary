@@ -325,7 +325,7 @@ export class ApiSession {
 	private place: LoadedPlace | null = null;
 	/** CANARY ONLY: the check waiting for edits to pause, and what one found. */
 	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
-	private drift: string | null = null;
+	private drift: { root: string; differs: string } | null = null;
 
 	/**
 	 * What `GET /place/services` found, kept between asks: the DataModel
@@ -344,6 +344,8 @@ export class ApiSession {
 	 * here -- is copied first.
 	 */
 	private placeWrites = new Map<string, string>();
+	/** Edits re-stamped by a failed check before a save (heldToKept), so each stamp is new. */
+	private rereadings = 0;
 
 	/**
 	 * Each place's edits not saved yet, by its file: the place as they leave
@@ -462,14 +464,7 @@ export class ApiSession {
 		change: (inst: RbxInstance, loaded: LoadedPlace) => { stored: string; value: unknown },
 	) {
 		const project = this.project();
-		// CANARY ONLY: what the check found after an earlier edit, said once.
-		if (this.drift) {
-			const differs = this.drift;
-			this.drift = null;
-			throw new Error(
-				`After an earlier change, the place Roswaal kept for edits was not the place written: they differed in ${differs}. It has read the place again, and this change was not made: make it again. Please report this.`,
-			);
-		}
+		this.reportDrift(project);
 		const file = await findPlaceFile(project.root, project.config);
 		if (!file) throw new HttpError(404, "The project has no place file.");
 		const stamp = need(text(body.stamp), "stamp");
@@ -619,17 +614,37 @@ export class ApiSession {
 			this.pendingCheck = null;
 			const kept = this.place;
 			if (kept?.stamp !== stamp) return;
-			const differs = documentDifference(kept.doc, readRbx(after));
+			let differs: string | undefined;
+			try {
+				differs = documentDifference(kept.doc, readRbx(after));
+			} catch (err) {
+				// In a timer nothing catches it: a daemon would stop.
+				differs = `whether it can be read at all: ${errorMessage(err)}`;
+			}
 			if (!differs) return;
 			// Read again from the file: the next request gets the place itself.
 			this.place = null;
-			this.drift = differs;
+			this.drift = { root: kept.root, differs };
 			console.error(
 				`Roswaal: the place kept for edits differs from the file written, in ${differs}.`,
 			);
 		};
 		const timer = setTimeout(run, this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS);
 		this.pendingCheck = { timer, run };
+	}
+
+	/**
+	 * CANARY ONLY: what the check found after an earlier edit to this project,
+	 * said once, at the next change of any kind; the change is not made.
+	 */
+	private reportDrift(project: OpenProject): void {
+		const drift = this.drift;
+		if (!drift) return;
+		this.drift = null;
+		if (drift.root !== project.root) return;
+		throw new Error(
+			`After an earlier change, the place Roswaal kept for edits was not the place written: they differed in ${drift.differs}. It has read the place again, and this change was not made: make it again. Please report this.`,
+		);
 	}
 
 	/** CANARY ONLY: the check now, if one is waiting; a test's way to wait for it. */
@@ -653,6 +668,7 @@ export class ApiSession {
 		doing: "saved" | "exported",
 	): void {
 		let differs: string | undefined;
+		let unreadable: string | undefined;
 		try {
 			const read = readRbx(edits.bytes);
 			const kept = this.place;
@@ -660,13 +676,22 @@ export class ApiSession {
 				differs = documentDifference(kept.doc, read);
 		} catch (err) {
 			if (!(err instanceof RbxError)) throw err;
-			differs = `whether they can be read at all: ${errorMessage(err)}`;
+			unreadable = errorMessage(err);
+			differs = "whether they can be read at all";
 		}
 		if (differs === undefined) return;
 		this.place = null;
+		// Every view of the place (outline, Properties, the 3D view) is kept
+		// by its stamp: a new one has each read the edits again, so what is
+		// shown is what a save would write. A reload would not do: on the
+		// website the edits live only in this session, and would be lost.
+		edits.stamp = `${edits.stamp}~${++this.rereadings}`;
+		const again = doing === "saved" ? "save" : "export";
 		throw new HttpError(
 			500,
-			`${file} was not ${doing}: its edits do not read back as the place shown. They differ in ${differs}. Reload the page to see the place as it is, then check it. Please report this.`,
+			unreadable
+				? `${file} was not ${doing}: its edits cannot be read (${unreadable}). They are still held, not saved; Revert lets them go. Please report this.`
+				: `${file} was not ${doing}: the place shown did not match its edits, in ${differs}. It now shows the edits as they are: check them, then ${again} again. They are still held. Please report this.`,
 			{ code: "place-edits-differ" },
 		);
 	}
@@ -1340,6 +1365,7 @@ export class ApiSession {
 					sets?: unknown;
 				}>(req);
 				const project = this.project();
+				this.reportDrift(project);
 				const file = await findPlaceFile(project.root, project.config);
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const stamp = need(text(body.stamp), "stamp");
@@ -1591,15 +1617,26 @@ export class ApiSession {
 					// Nothing reaches the file that has not been read whole.
 					this.heldToKept(project, file, read.edits, "saved");
 					const key = path.join(project.root, file);
+					const saving = read.edits;
 					backup = await writePlaceFile(
 						project,
 						file,
 						await readPlaceBytes(project, file),
-						read.edits.bytes,
+						saving.bytes,
 						this.placeWrites.get(key) !== read.disk,
 					);
-					this.unsaved.delete(key);
-					this.placeWrites.set(key, read.edits.stamp);
+					// The file's stamp now: the edits' own may be a re-reading's (heldToKept).
+					const saved = `${file}:${fingerprint(saving.bytes)}`;
+					// A change made while the file was written was made on top of
+					// what it now holds: it stays, unsaved, begun from the save.
+					const since = this.unsaved.get(key);
+					if (since === saving) this.unsaved.delete(key);
+					else if (since) {
+						since.base = saved;
+						since.seen = saved;
+						since.links = await readLinksText(project);
+					}
+					this.placeWrites.set(key, saved);
 				}
 				const now = await this.loadPlace(project, file);
 				return { ...(await this.placeAnswer(project, file, now)), ...(backup ? { backup } : {}) };

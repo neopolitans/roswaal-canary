@@ -7,7 +7,12 @@
  * (`takeChecked`): the host loads those bytes next, and asks then.
  */
 
-import { type InstanceChange, type InstanceRef, changeInstances as made } from "./instances.js";
+import {
+	type InstanceChange,
+	type InstanceRef,
+	type KeptDocument,
+	changeInstances as made,
+} from "./instances.js";
 
 /** What one `changeInstances` did, and to which bytes. */
 export interface InstanceNote {
@@ -24,8 +29,9 @@ let noted: { bytes: Uint8Array; note: InstanceNote } | null = null;
 export function changeInstances(
 	bytes: Uint8Array,
 	change: InstanceChange,
+	kept?: KeptDocument,
 ): ReturnType<typeof made> {
-	const out = made(bytes, change);
+	const out = made(bytes, change, kept);
 	noted = {
 		bytes: out.bytes,
 		note: {

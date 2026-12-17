@@ -27,6 +27,14 @@ interface Kept {
 	root: string;
 	stamp: string;
 	doc: RbxDocument;
+	/**
+	 * The document's list of instances as it was: an instance change is made
+	 * on the session's document now, so the same document at the same stamp
+	 * may hold other instances. A place comes back to a stamp through instance
+	 * changes only by way of a delete, which makes this list anew, so a list
+	 * not this one says the kept scene's instances may not be the place's.
+	 */
+	instances: RbxInstance[];
 	scene: KeptScene;
 }
 
@@ -97,7 +105,13 @@ export class PlaceScenes {
 		}
 		// Not kept, or it could not be: built whole, as it always was.
 		if (!scene) return withUnions(buildPlaceScene(workspace, idOf), workspace, idOf);
-		this.kept = { root: loaded.root, stamp: loaded.stamp, doc: loaded.doc, scene };
+		this.kept = {
+			root: loaded.root,
+			stamp: loaded.stamp,
+			doc: loaded.doc,
+			instances: loaded.doc.instances,
+			scene,
+		};
 		if (changed && this.ctx.checkEditsAfter !== undefined)
 			this.checkLater(loaded, this.ctx.checkEditsAfter);
 		return scene.scene;
@@ -134,10 +148,17 @@ export class PlaceScenes {
 			for (const inst of at.changed) changed.add(inst);
 			renamed ||= at.renamed;
 			if (at.from !== was.stamp) continue;
-			// The document the kept scene is of, or with the first of these
-			// changes read back whole, the same place in another: a write read
-			// back is the last noted, so every instance here is this document's.
-			if (at.reread ? !was.scene.rebound(workspace, idOf, renamed) : was.doc !== loaded.doc)
+			// The document the kept scene is of, holding the same instances
+			// (see Kept.instances). Or, with the first of these changes read
+			// back whole, the same place in another document: a write read back
+			// is the last noted, so every instance here is that document's, and
+			// the kept scene takes its instances by their places and referents,
+			// never by what the document it had holds now.
+			if (
+				at.reread
+					? !was.scene.rebound(workspace, idOf, renamed)
+					: was.doc !== loaded.doc || was.instances !== loaded.doc.instances
+			)
 				return undefined;
 			const before = was.scene.scene;
 			if (renamed) was.scene.renumbered(changed, idOf);

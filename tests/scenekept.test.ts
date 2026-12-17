@@ -552,6 +552,97 @@ describe("the scene a viewer is sent after each edit", () => {
 		expect(counts.whole).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * A delete and its undo bring the place back to the very bytes, and stamp,
+	 * the scene was kept at, but with a new instance in the deleted one's
+	 * place: a change to it, unasked between, must still reach the scene. The
+	 * final review of the combined branch found it did not (17 Dec 2026).
+	 */
+	it("is right for an instance put back at a stamp the scene was kept at", async () => {
+		for (const make of ["add", "duplicate"] as const) {
+			const { post, view, named, loaded } = await open(rich());
+			await view();
+			const first =
+				make === "add"
+					? await post("/place/instance", {
+							kind: "add",
+							index: named("Shapes"),
+							className: "Part",
+							name: "Back",
+						})
+					: await post("/place/instance", { kind: "duplicate", index: named("Shapes") });
+			const made = loaded().order[(first as { index: number }).index];
+			await view();
+			// Undone and done again, no scene asked between: the stamp is the kept one's.
+			const kept = loaded().stamp;
+			const gone = (await post("/place/instance", {
+				kind: "delete",
+				index: loaded().index.get(made),
+			})) as { undo: Record<string, unknown> };
+			await post("/place/instance", gone.undo);
+			expect(loaded().stamp).toBe(kept);
+			const back = loaded().order.find((i) => i.ref === made.ref)!;
+			expect(back).not.toBe(made);
+			await post("/place/property", {
+				index: loaded().index.get(back),
+				property: back.className === "Part" ? "CFrame" : "WorldPivot",
+				value: { position: [41, 42, 43] },
+			});
+			await view(`after ${make}, undo and redo`);
+		}
+	});
+
+	it("is right for an instance put back at a stamp the scene was kept at, then written to and read back whole", async () => {
+		for (const last of [true, false]) {
+			const counts = counted();
+			const { post, view, named, loaded } = await open(rich());
+			await view();
+			// The newest instance of the place, or one with others made after it:
+			// put back, the first has the referent it had, and the second another.
+			const first = (await post("/place/instance", {
+				kind: "add",
+				index: named("Shapes"),
+				className: "Part",
+				name: "Back",
+			})) as { index: number };
+			const made = loaded().order[first.index];
+			if (!last)
+				await post("/place/instance", {
+					kind: "add",
+					index: named("Shapes"),
+					className: "Part",
+					name: "Later",
+				});
+			await view();
+			const kept = loaded().stamp;
+			const gone = (await post("/place/instance", {
+				kind: "delete",
+				index: loaded().index.get(made),
+			})) as { undo: Record<string, unknown> };
+			await post("/place/instance", gone.undo);
+			// The very place the scene was kept at, where the referent is the same.
+			expect(loaded().stamp === kept).toBe(last);
+			const back = () => loaded().order.find((inst) => inst.name === "Back") as RbxInstance;
+			expect(back()).not.toBe(made);
+			expect(back().ref === made.ref).toBe(last);
+			counts.clear();
+			// A tag: every instance is another object, the one put back among them.
+			await post("/place/tag", { index: loaded().index.get(back()), tag: "Again" });
+			expect(loaded().edit).toMatchObject({ reread: true, from: loaded().edit?.from });
+			expect(loaded().edit?.from === kept).toBe(last);
+			await view(`a tag, ${last ? "the last" : "not the last"}`);
+			expect(counts.rebound).toHaveBeenCalledTimes(last ? 1 : 0);
+			// Then moved: the scene has it where it now is.
+			await post("/place/property", {
+				index: loaded().index.get(back()),
+				property: "CFrame",
+				value: { position: [41, 42, 43] },
+			});
+			const { whole } = await view(`moved, ${last ? "the last" : "not the last"}`);
+			expect([...new Float32Array(whole.kinds.block.data)].join()).toContain("41,42,43");
+		}
+	});
+
 	it("is right for a viewer several changes behind, and one that asks twice", async () => {
 		const counts = counted();
 		const { set, view, session, loaded } = await open(rich());

@@ -516,6 +516,47 @@ export function slotIn(cls: ClassChunk, inst: RbxInstance): number | undefined {
 	return known.get(inst);
 }
 
+/** One column of a class, gathered: its type, and each instance's value by its slot. */
+export interface GatheredColumn {
+	type: string;
+	values: unknown[];
+}
+
+const gathered = new WeakMap<ClassChunk, Map<string, GatheredColumn>>();
+
+/**
+ * A class's columns as an instance change last wrote them: every property
+ * but a reference, a value for each instance. A class of thousands of parts
+ * is written again whole for one more part, and asking each instance for each
+ * of its values again was a third of writing it. Kept with the class as the
+ * layout has it, and kept true by whatever sets a value in the document:
+ * `noteValue`. Never trusted to be: what is written from it is held to the
+ * file before (`instanceCheck.ts`), and a value it has wrong is found there.
+ */
+export function gatheredOf(cls: ClassChunk): ReadonlyMap<string, GatheredColumn> | undefined {
+	return gathered.get(cls);
+}
+
+/** `columns` as `cls`'s, a value for each of its instances in their order. */
+export function keepGathered(cls: ClassChunk, columns: Map<string, GatheredColumn>): void {
+	gathered.set(cls, columns);
+}
+
+/** `inst`'s `stored` is now `value` in the document `layout` is of: its class's columns, where kept, say so too. */
+export function noteValue(
+	layout: BinaryLayout,
+	inst: RbxInstance,
+	stored: string,
+	value: unknown,
+): void {
+	const id = layout.ids.get(inst.className);
+	const cls = id === undefined ? undefined : layout.classes.get(id);
+	const column = cls && gathered.get(cls)?.get(stored);
+	if (!cls || !column) return;
+	const slot = slotIn(cls, inst);
+	if (slot !== undefined) column.values[slot] = value;
+}
+
 /** An INST chunk: its class's id and name, whether it is a service, and its instances' referents in order. */
 export function readInst(r: Reader): {
 	id: number;

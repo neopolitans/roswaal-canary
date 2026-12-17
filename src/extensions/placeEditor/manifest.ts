@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.10",
+	version: "0.147.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.147.0",
+			roswaal: "1.1.0-canary.394",
+			date: "2026-12-17",
+			text: "The 3D view's scene is kept and changed by each edit (sceneKeep.ts, server/scenes.ts): partOwn, pivotOf, lightOf, gizmoOf, unionOwn and a dependents list rebuild only what an edit touched; whole rebuilds for Highlights, moves, whole-read writes and XML. Kept.instances guards a stamp that recurs after an instance change. On the large test place a scene after a property edit ~2-3 ms (from ~60), after an add or delete ~15-23 ms (from ~75). CANARY ONLY: the kept scene is held to a full rebuild once edits pause.",
+		},
 		{
 			version: "0.146.10",
 			roswaal: "1.1.0-canary.393",

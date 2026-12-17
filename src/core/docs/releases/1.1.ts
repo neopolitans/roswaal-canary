@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.394",
+		date: "2026-12-17",
+		headline: "Editing a place is much faster.",
+		changed: [
+			"A change to a property, its Undo and Redo, and a drag no longer read the whole place again, and the 3D view changes only what an edit touched. On a place of 22,000 instances a property change takes about 12 ms, down from about 280, and adding, deleting or duplicating about 130 ms, down from about 980.",
+			"Save and Export read the whole place before writing it, and refuse if it is not the place shown. Your edits stay held.",
+			"Undo keeps up to a thousand steps, held to a size on a touch screen or a device with 4 GB or less.",
+		],
+		fixed: ["A change made while a save was writing could be lost."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.393",
 		date: "2026-12-17",
 		headline: "Reflectance shows on each material as it does in Studio.",

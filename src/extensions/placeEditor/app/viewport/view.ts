@@ -120,6 +120,16 @@ export interface ViewRenderer {
 	 */
 	setScene(scene: PlaceScene, moving?: boolean): void;
 	/**
+	 * The scene given last with some of its rows moved (a drag): `scene` is
+	 * that scene but for the axes and middles of the rows whose id is in
+	 * `ids`, every row where it was in its set. Only those rows are written
+	 * into what was uploaded; nothing is made or sorted again, and as with
+	 * `setScene`'s `moving`, the sky's maps and the lighting cells wait.
+	 * False when it cannot (the scene is another, or a list could not be
+	 * followed): the caller then gives the scene whole, with `setScene`.
+	 */
+	moveRows?(scene: PlaceScene, ids: ReadonlySet<number>): boolean;
+	/**
 	 * Another place is given next (setScene): its lighting cells are read at
 	 * once when first filled, not eased over from the last place's (CellEase).
 	 */
@@ -3278,13 +3288,15 @@ export function backToFront(
 	});
 }
 
-type Instances = { data: Float32Array; count: number };
+/** Rows, and which row of the set they were taken from each was: none, the set's own, in its order. */
+type Instances = { data: Float32Array; count: number; rows?: Uint32Array };
 
 /**
  * A scene's see-through parts in the two sets they are drawn in: see-through
  * Glass, and the rest. Studio draws no see-through part behind see-through
  * Glass, and places are built for that; with `glassHides` off, every
  * see-through part shows through Glass instead, and the Glass set is empty.
+ * Each set's `rows` are its rows' places in the scene's.
  */
 export function seeThroughSets(
 	scene: PlaceScene,
@@ -3307,7 +3319,7 @@ export function seeThroughSets(
 			rows.forEach((from, to) => {
 				data.set(all.data.subarray(from * stride, (from + 1) * stride), to * stride);
 			});
-			return { data, count: rows.length };
+			return { data, count: rows.length, rows: Uint32Array.from(rows) };
 		};
 		clear[kind] = pick(false);
 		glass[kind] = pick(true);
@@ -3406,13 +3418,14 @@ export function madeGeometry(made: NonNullable<SceneMesh["made"]>): MeshGeometry
 /**
  * A set of rows split by the mesh each draws: the rows whose mesh `ready`
  * has, by its place in the scene's `meshes`, and the rest, which stay boxes.
+ * Each part's `rows` are its rows' places in `from`; none where it is `from`.
  */
 export function splitByMesh(
 	from: { data: Float32Array; count: number },
 	ready: (slot: number) => boolean,
 ): {
-	rest: { data: Float32Array; count: number };
-	meshes: Map<number, { data: Float32Array; count: number }>;
+	rest: Instances;
+	meshes: Map<number, Instances>;
 } {
 	const stride = SCENE_STRIDE;
 	const words = new Uint32Array(from.data.buffer, from.data.byteOffset, from.count * stride);
@@ -3426,15 +3439,15 @@ export function splitByMesh(
 			rows.set(slot, list);
 		} else rest.push(i);
 	}
-	const gather = (list: number[]) => {
+	const gather = (list: number[]): Instances => {
 		if (list.length === from.count) return from;
 		const data = new Float32Array(list.length * stride);
 		list.forEach((row, to) => {
 			data.set(from.data.subarray(row * stride, (row + 1) * stride), to * stride);
 		});
-		return { data, count: list.length };
+		return { data, count: list.length, rows: Uint32Array.from(list) };
 	};
-	const meshes = new Map<number, { data: Float32Array; count: number }>();
+	const meshes = new Map<number, Instances>();
 	for (const [slot, list] of rows) meshes.set(slot, gather(list));
 	return { rest: gather(rest), meshes };
 }

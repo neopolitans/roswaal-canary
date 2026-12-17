@@ -39,17 +39,30 @@ export function rayHit(
 ): RayHit | null {
 	let best = Infinity;
 	let found: { id: number; at: number; data: Float32Array; local: number[] } | null = null;
+	const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
 	for (const set of [scene.kinds, scene.translucent])
 		for (const kind of SCENE_KINDS) {
 			const { data, count } = set[kind];
 			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
 			for (let i = 0; i < count; i++) {
 				const at = i * SCENE_STRIDE;
-				if (skip?.(words[at + 13])) continue;
-				// Into the part's unit space: each column's share, over its length squared.
 				const ox = o[0] - data[at + 9];
 				const oy = o[1] - data[at + 10];
 				const oz = o[2] - data[at + 11];
+				// Most parts lie nowhere near the ray: one whose ball -- round its
+				// middle, out to its box's far corner and a little more -- the ray's
+				// line misses is left there, before its shape is asked. This runs on
+				// every pointer move over the view, and through a drag.
+				let reach = 0;
+				for (let a = at; a < at + 9; a += 3)
+					reach += Math.sqrt(
+						data[a] * data[a] + data[a + 1] * data[a + 1] + data[a + 2] * data[a + 2],
+					);
+				reach = reach * 0.5005 + 0.001;
+				const along = ox * d[0] + oy * d[1] + oz * d[2];
+				if (ox * ox + oy * oy + oz * oz - (along * along) / dd > reach * reach) continue;
+				if (skip?.(words[at + 13])) continue;
+				// Into the part's unit space: each column's share, over its length squared.
 				const lo = [0, 0, 0];
 				const ld = [0, 0, 0];
 				for (let a = 0; a < 3; a++) {
@@ -192,18 +205,71 @@ export function glowSpheres(scene: PlaceScene): { neon: Float32Array; lava: Floa
 				if (!m) continue;
 				const into = m.shade === MATERIAL_SHADE.neon ? neon : m.pattern === "lava" ? lava : null;
 				if (!into) continue;
-				const o = i * SCENE_STRIDE;
-				let sq = 0;
-				for (let a = 0; a < 9; a++) sq += data[o + a] * data[o + a];
-				into.push(
-					data[o + 9],
-					data[o + 10],
-					data[o + 11],
-					k === "mesh" ? Math.sqrt(sq) : Math.sqrt(sq) / 2,
-				);
+				glowSphere(data, i * SCENE_STRIDE, k === "mesh", into, into.length);
 			}
 		}
 	return { neon: new Float32Array(neon), lava: new Float32Array(lava) };
+}
+
+/** The row at `o` of `data` as glowSpheres lists it, four floats into `out` from `at`. */
+export function glowSphere(
+	data: Float32Array,
+	o: number,
+	mesh: boolean,
+	out: { [i: number]: number },
+	at: number,
+): void {
+	let sq = 0;
+	for (let a = 0; a < 9; a++) sq += data[o + a] * data[o + a];
+	out[at] = data[o + 9];
+	out[at + 1] = data[o + 10];
+	out[at + 2] = data[o + 11];
+	out[at + 3] = mesh ? Math.sqrt(sq) : Math.sqrt(sq) / 2;
+}
+
+/** The row at `o` of `data` as glowBoxes lists it, twelve floats into `out` from `at`. */
+export function glowBox(
+	data: Float32Array,
+	o: number,
+	mesh: boolean,
+	out: { [i: number]: number },
+	at: number,
+): void {
+	const grow = mesh ? 2 : 1;
+	for (let a = 0; a < 9; a++) out[at + a] = data[o + a] * grow;
+	out[at + 9] = data[o + 9];
+	out[at + 10] = data[o + 10];
+	out[at + 11] = data[o + 11];
+}
+
+/**
+ * Where the rows whose id is in `ids` are in glowSpheres' and glowBoxes'
+ * lists: for each that glows, whether it is CrackedLava's, its place in its
+ * list, and its set, kind and row in the scene. Those lists follow the
+ * scene's rows in order, so a row moved where it is keeps its place in them.
+ */
+export function glowPlaces(
+	scene: PlaceScene,
+	ids: ReadonlySet<number>,
+): { lava: boolean; place: number; set: "kinds" | "translucent"; kind: SceneKind; row: number }[] {
+	const out: ReturnType<typeof glowPlaces> = [];
+	let neon = 0;
+	let lava = 0;
+	for (const set of ["kinds", "translucent"] as const)
+		for (const kind of SCENE_KINDS) {
+			const { data, count } = scene[set][kind];
+			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+			for (let row = 0; row < count; row++) {
+				const m = MATERIALS[words[row * SCENE_STRIDE + 14] & 255];
+				if (!m) continue;
+				const isLava = m.shade !== MATERIAL_SHADE.neon;
+				if (isLava && m.pattern !== "lava") continue;
+				const place = isLava ? lava++ : neon++;
+				if (ids.has(words[row * SCENE_STRIDE + 13]))
+					out.push({ lava: isLava, place, set, kind, row });
+			}
+		}
+	return out;
 }
 
 /**
@@ -219,15 +285,12 @@ export function glowBoxes(scene: PlaceScene): { neon: Float32Array; lava: Float3
 		for (const k of SCENE_KINDS) {
 			const { data, count } = set[k];
 			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
-			const grow = k === "mesh" ? 2 : 1;
 			for (let i = 0; i < count; i++) {
 				const m = MATERIALS[words[i * SCENE_STRIDE + 14] & 255];
 				if (!m) continue;
 				const into = m.shade === MATERIAL_SHADE.neon ? neon : m.pattern === "lava" ? lava : null;
 				if (!into) continue;
-				const o = i * SCENE_STRIDE;
-				for (let a = 0; a < 9; a++) into.push(data[o + a] * grow);
-				into.push(data[o + 9], data[o + 10], data[o + 11]);
+				glowBox(data, i * SCENE_STRIDE, k === "mesh", into, into.length);
 			}
 		}
 	return { neon: new Float32Array(neon), lava: new Float32Array(lava) };
@@ -242,15 +305,17 @@ function rowGlows(words: Uint32Array, i: number): boolean {
 /**
  * The rows of `count` in `data` whose parts can glow, in a set of their own:
  * all the glow's source draws of the solid parts (see WebGpuView.drawGlow).
+ * `rows` is the row of `data` each was.
  */
 export function glowRows(
 	data: Float32Array,
 	count: number,
 	box = false,
-): { data: Float32Array; count: number } {
+): { data: Float32Array; count: number; rows: Uint32Array } {
 	const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
 	const out = new Float32Array(count * SCENE_STRIDE);
 	const marks = new Uint32Array(out.buffer);
+	const rows = new Uint32Array(count);
 	let n = 0;
 	for (let i = 0; i < count; i++) {
 		if (!rowGlows(words, i)) continue;
@@ -258,9 +323,10 @@ export function glowRows(
 		// Drawn with the box: its mesh slot, unread there, gives way to GLOW_BOX.
 		const look = n * SCENE_STRIDE + 14;
 		if (box) marks[look] = ((marks[look] & ~0x7fff0000) | GLOW_BOX) >>> 0;
+		rows[n] = i;
 		n++;
 	}
-	return { data: out.slice(0, n * SCENE_STRIDE), count: n };
+	return { data: out.slice(0, n * SCENE_STRIDE), count: n, rows: rows.slice(0, n) };
 }
 
 /**

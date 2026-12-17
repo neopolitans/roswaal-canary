@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
+import type { Chunk } from "../src/extensions/placeEditor/app/viewport/culling.js";
 import {
 	qualityLevel,
 	TOP_LEVEL,
@@ -5946,7 +5947,205 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			}
 		view.destroy();
 	}, 180_000);
+
+	/**
+	 * A drag's rows written where the view uploaded them (moveRows,
+	 * 1.1.0-canary.395), not the scene given again on every frame: after a
+	 * run of moves the view holds, list for list, the rows a view given each
+	 * moved scene whole holds -- the solid parts' and Glass's in chunks whose
+	 * boxes are round them, the see-through parts' as sorted for the camera,
+	 * what glows, and the Highlights' boxes -- and draws the same picture.
+	 * The place has every kind of part, meshes here and not, and a Highlight.
+	 */
+	it("moves a drag's rows where it uploaded them, to the lists and the picture of the scene given whole", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { movedScene, movingScene, sceneMoved } = await import(
+			"../src/extensions/placeEditor/app/viewport/drag.js"
+		);
+		const { boxChunk } = await import("../src/extensions/placeEditor/app/viewport/culling.js");
+		const { meshFor } = await import("../src/extensions/placeEditor/app/viewport/geometry.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { modelIds, place, random, someMove } = await import("./rowplaces.js");
+		const { lighting } = m103();
+		const MODELS = 8;
+		const rand = random(395);
+		const ids = modelIds(place(random(395), MODELS, 70), 2, MODELS);
+		const lit = [...ids].filter((id) => id % 2 === 0);
+		const base: PlaceScene = {
+			...place(rand, MODELS, 70),
+			// Four meshes the MeshParts name, made here so none is waited for.
+			meshes: [0, 1, 2, 3].map(() => ({ asset: "", made: { vertices: [], indices: [] } })),
+			highlights: [
+				{
+					parts: lit,
+					seeThrough: [],
+					fill: [1, 0.2, 0.1],
+					fillTransparency: 0.5,
+					outline: [1, 1, 1],
+					outlineTransparency: 0,
+					onTop: true,
+				},
+			],
+		};
+		// Two of the four meshes are here: a wedge's shape, as a mesh.
+		const wedge = meshFor("wedge");
+		const mesh = { vertices: wedge.vertices, indices: Uint32Array.from(wedge.indices) };
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		const start = async () => {
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas();
+			await view.init(canvas as unknown as HTMLCanvasElement, base);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			view.setMeshes(
+				new Map([
+					[0, mesh],
+					[2, mesh],
+				]),
+			);
+			view.setScene(base);
+			return { view, current };
+		};
+		const moved = await start();
+		const whole = await start();
+		const camera: Camera = { eye: [520, 420, 520], at: [0, 40, 0], near: 0.5, far: 5000 };
+		const frames = async (v: typeof moved, n: number) => {
+			for (let i = 0; i < n; i++) {
+				v.view.draw(camera);
+				await v.view.settled();
+			}
+		};
+		for (const v of [moved, whole]) {
+			const building = (v.view as unknown as DragLists).building;
+			for (let i = 0; i < 200 && building.size > 0; i++) await frames(v, 1);
+			await frames(v, 4);
+		}
+		const moving = movingScene(base, ids);
+		for (let step = 0; step < 12; step++) {
+			const m = someMove(rand);
+			// The drag's way, and the way before it: the scene whole, as a drag gave it.
+			expect(moved.view.moveRows(movedScene(moving, m), ids)).toBe(true);
+			whole.view.setScene(sceneMoved(base, ids, m), true);
+			await frames(moved, 2);
+			await frames(whole, 2);
+			sameDragLists(
+				moved.view as unknown as DragLists,
+				whole.view as unknown as DragLists,
+				SCENE_STRIDE,
+				boxChunk,
+			);
+			// The picture: the moved rows drawn where the scene given whole draws them.
+			const shotA = moved.current();
+			const shotB = whole.current();
+			expect(shotA && shotB).toBeTruthy();
+			if (!shotA || !shotB) return;
+			const pa = await pixels(shotA.device, shotA.texture);
+			const pb = await pixels(shotB.device, shotB.texture);
+			const shift = lumaShift(pa, pb, 2);
+			expect(shift.p99).toBeLessThanOrEqual(1);
+			expect(shift.max).toBeLessThanOrEqual(DRAG_MOST);
+			// Not black: a picture to compare.
+			expect((await frameFigures(shotA.device, shotA.texture)).mean).toBeGreaterThan(5);
+		}
+		// Not for other rows than the drag's, nor for a scene that is another: those are given whole.
+		const again = movedScene(moving, someMove(rand));
+		expect(moved.view.moveRows(again, new Set(ids))).toBe(false);
+		expect(moved.view.moveRows({ ...again, lights: [] }, ids)).toBe(false);
+		// Let go, the scene is given whole again: nothing of the drag is left in the view.
+		const last = sceneMoved(base, ids, someMove(rand));
+		moved.view.setScene(last);
+		whole.view.setScene(last);
+		expect((moved.view as unknown as { moved: unknown }).moved).toBeNull();
+		await frames(moved, 3);
+		await frames(whole, 3);
+		for (const v of [moved, whole]) {
+			await v.view.gone();
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+		}
+	}, 240_000);
 });
+
+/** The most a pixel's luminance may differ between a drag's rows moved and the scene given whole, of 255. */
+const DRAG_MOST = 8;
+
+type DragRows = { data: Float32Array; count: number; chunks?: Chunk[] };
+
+/** What a view holds of a scene's rows: its lists as uploaded, and what it finds from them. */
+type DragLists = {
+	draws: { rows: DragRows; chunks?: DragRows["chunks"] }[];
+	glass: { rows: DragRows; chunks?: DragRows["chunks"] }[];
+	glowDraws: { rows: DragRows }[];
+	clear: { rows: DragRows; source: Float32Array; sorted: Float32Array }[];
+	hlBoxes: Float32Array;
+	glowAt: { neon: Float32Array; lava: Float32Array };
+	glowBoxes: { neon: Float32Array; lava: Float32Array };
+	building: Set<string>;
+};
+
+/**
+ * View `a`, its drag's rows moved where they are, holds what `b`, given the
+ * moved scene whole, holds: list for list the same rows, the solid parts' and
+ * Glass's in chunks whose boxes are round them, the see-through parts' as
+ * sorted, what glows, and the Highlights' boxes.
+ */
+function sameDragLists(
+	a: DragLists,
+	b: DragLists,
+	stride: number,
+	boxChunk: (chunk: Chunk, data: Float32Array) => void,
+): void {
+	const bitsOf = (data: Float32Array) =>
+		Array.from(new Uint32Array(data.buffer, data.byteOffset, data.length));
+	const rowsOf = (list: DragRows) =>
+		Array.from({ length: list.count }, (_, i) =>
+			new Uint32Array(list.data.buffer, list.data.byteOffset + i * stride * 4, stride).join(","),
+		);
+	for (const name of ["draws", "glass"] as const) {
+		expect(a[name].length).toBe(b[name].length);
+		a[name].forEach((draw, n) => {
+			// In chunks, a list's order is its own: the same rows, each once.
+			expect(rowsOf(draw.rows).sort()).toEqual(rowsOf(b[name][n].rows).sort());
+			// The draw culls by the list's chunks, each one's box round its rows where they are.
+			expect(draw.chunks).toBe(draw.rows.chunks);
+			let next = 0;
+			for (const chunk of draw.chunks ?? []) {
+				expect(chunk.first).toBe(next);
+				next += chunk.count;
+				const tight: Chunk = {
+					first: chunk.first,
+					count: chunk.count,
+					min: [0, 0, 0],
+					max: [0, 0, 0],
+				};
+				boxChunk(tight, draw.rows.data);
+				expect([chunk.min, chunk.max]).toEqual([tight.min, tight.max]);
+			}
+			expect(next).toBe(draw.rows.count);
+		});
+	}
+	expect(a.glowDraws.length).toBe(b.glowDraws.length);
+	expect(a.glowDraws.length).toBeGreaterThan(0);
+	a.glowDraws.forEach((draw, n) => {
+		expect(bitsOf(draw.rows.data)).toEqual(bitsOf(b.glowDraws[n].rows.data));
+	});
+	expect(a.clear.length).toBe(b.clear.length);
+	expect(a.clear.length).toBeGreaterThan(0);
+	a.clear.forEach((draw, n) => {
+		expect(bitsOf(draw.source)).toEqual(bitsOf(b.clear[n].source));
+		// Sorted for the camera again, as the frames just drawn sorted them.
+		expect(bitsOf(draw.sorted)).toEqual(bitsOf(b.clear[n].sorted));
+	});
+	expect(a.hlBoxes.length).toBeGreaterThan(0);
+	expect(bitsOf(a.hlBoxes)).toEqual(bitsOf(b.hlBoxes));
+	for (const which of ["neon", "lava"] as const) {
+		expect(bitsOf(a.glowAt[which])).toEqual(bitsOf(b.glowAt[which]));
+		expect(bitsOf(a.glowBoxes[which])).toEqual(bitsOf(b.glowBoxes[which]));
+	}
+}
 
 /** hdr32Test's frame against the 16-bit targets': each channel's most and mean, in 8-bit steps. */
 const HDR32_MOST = 6;

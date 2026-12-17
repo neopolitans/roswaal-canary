@@ -52,7 +52,6 @@ import {
 	boxHidden,
 	boxInView,
 	type Chunk,
-	chunkRows,
 	type DepthImage,
 	depthCells,
 	depthFits,
@@ -71,6 +70,7 @@ import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
 	type BoxRows,
 	highlightBoxes,
+	highlightPlaces,
 	meshReach,
 	type PixelRect,
 	screenRect,
@@ -104,6 +104,16 @@ import {
 	OVERDRAW_GLSL,
 	VIEWS_GLSL,
 } from "./renderViews.js";
+import {
+	type BoxMove,
+	type ListMove,
+	listMove,
+	moveBoxes,
+	moveList,
+	partGroups,
+	type RowList,
+	sameRows,
+} from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
@@ -215,7 +225,6 @@ import {
 	SUN_GAIN,
 	sceneBox,
 	sceneFingerprint,
-	seeThroughSets,
 	sharesComposite,
 	sharesView,
 	skyBlock,
@@ -2452,6 +2461,8 @@ export class WebGl2View implements ViewRenderer {
 		wire: WireSource;
 		/** The solid parts' chunks, for culling: see culling.ts. */
 		chunks?: Chunk[];
+		/** The rows in its instances and where the scene has them, for a drag to move them there: see moveRows. */
+		rows?: RowList;
 	}[] = [];
 	private clear: {
 		vao: WebGLVertexArrayObject;
@@ -2463,6 +2474,9 @@ export class WebGl2View implements ViewRenderer {
 		instances: WebGLBuffer;
 		source: Float32Array;
 		sorted: Float32Array;
+		rows?: RowList;
+		/** Its rows have moved (moveRows): sorted again though the camera has not moved. */
+		resort?: boolean;
 	}[] = [];
 	private clearEye: number[] | null = null;
 	/** See-through Glass: its depth first, then its colour, so nothing see-through shows behind it. */
@@ -2473,6 +2487,9 @@ export class WebGl2View implements ViewRenderer {
 		count: number;
 		/** What a wireframe's edges are found from, and its edges once asked for. */
 		wire: WireSource;
+		/** Its chunks, as the solid parts': see culling.ts. */
+		chunks?: Chunk[];
+		rows?: RowList;
 	}[] = [];
 	private glassHides = true;
 	/**
@@ -3400,6 +3417,8 @@ export class WebGl2View implements ViewRenderer {
 			eye: number[];
 			cols: number;
 			rows: number;
+			/** rowMoves when it was drawn. */
+			moves: number;
 		} | null;
 	} | null = null;
 	private cullView: { vp: Float32Array; eye: number[] } | null = null;
@@ -3428,6 +3447,8 @@ export class WebGl2View implements ViewRenderer {
 		for (let r = 0; r < pend.rows; r++)
 			for (let c = 0; c < pend.cols; c++)
 				far[r * pend.cols + c] = rgba[((pend.rows - 1 - r) * pend.cols + c) * 4];
+		// Drawn before a drag last moved its rows: of parts where they no longer are.
+		if (pend.moves !== this.rowMoves) return;
 		this.depthImage = { cols: pend.cols, rows: pend.rows, far, viewProj: pend.vp, eye: pend.eye };
 	}
 
@@ -3531,7 +3552,15 @@ export class WebGl2View implements ViewRenderer {
 		gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.FLOAT, 0);
 		gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 		const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-		if (fence) f.pending = { fence, vp: this.cullView.vp, eye: this.cullView.eye, cols, rows };
+		if (fence)
+			f.pending = {
+				fence,
+				vp: this.cullView.vp,
+				eye: this.cullView.eye,
+				cols,
+				rows,
+				moves: this.rowMoves,
+			};
 		gl.enable(gl.DEPTH_TEST);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, this.width, this.height);
@@ -4323,75 +4352,52 @@ export class WebGl2View implements ViewRenderer {
 		this.clear = [];
 		this.glass = [];
 		this.clearEye = null;
+		this.moved = null;
 		this.glowing = sceneGlows(scene);
 		this.sceneBuffers = [];
 		this.hlDraws = [];
 		this.glowDraws = [];
 		this.glowChunks = new WeakSet();
-		const sets = seeThroughSets(scene, this.glassHides);
 		const lit = new Set<number>();
 		for (const h of scene.highlights ?? [])
 			for (const id of [...h.parts, ...h.seeThrough]) lit.add(id);
 		type Rows = { data: Float32Array; count: number };
-		const none: Rows = { data: new Float32Array(0), count: 0 };
-		const groups: {
-			mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array };
-			rows: Record<"solid" | "clear" | "glass", Rows>;
-		}[] = [];
-		for (const kind of SCENE_KINDS) {
-			if (kind !== "mesh") {
-				groups.push({
-					mesh: meshFor(kind),
-					rows: { solid: scene.kinds[kind], clear: sets.clear[kind], glass: sets.glass[kind] },
-				});
-				continue;
-			}
-			// A MeshPart or FileMesh whose mesh is here draws it; the rest, their box.
-			const ready = (slot: number) => this.meshes.has(slot);
-			const solid = splitByMesh(scene.kinds.mesh, ready);
-			const clear = splitByMesh(sets.clear.mesh, ready);
-			const glass = splitByMesh(sets.glass.mesh, ready);
-			groups.push({
-				mesh: meshFor("mesh"),
-				rows: { solid: solid.rest, clear: clear.rest, glass: glass.rest },
-			});
-			for (const [slot, mesh] of this.meshes)
-				groups.push({
-					mesh,
-					rows: {
-						solid: solid.meshes.get(slot) ?? none,
-						clear: clear.meshes.get(slot) ?? none,
-						glass: glass.meshes.get(slot) ?? none,
-					},
-				});
-		}
+		// Each kind's own shape; a MeshPart or FileMesh whose mesh is here draws it, the rest their box.
+		const groups = partGroups(scene, {
+			glassHides: this.glassHides,
+			slots: this.meshes.keys(),
+			glow: false,
+		});
 		// The highlighted parts' rows, each with its mesh's reach: see highlightRect.ts.
 		const hlSets: BoxRows[] = [];
-		for (const { mesh, rows } of groups) {
+		for (const group of groups) {
+			const mesh = group.slot === null ? meshFor(group.kind) : this.meshes.get(group.slot);
+			if (!mesh) continue;
 			if (lit.size > 0) {
 				const reach = meshReach(mesh.vertices);
-				for (const set of ["solid", "clear", "glass"] as const)
-					if (rows[set].count > 0) hlSets.push({ ...rows[set], reach });
+				for (const rows of group.sets) hlSets.push({ ...rows, reach });
 			}
 			const type = mesh.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
 			for (const set of ["solid", "clear", "glass"] as const) {
-				const { data, count } = rows[set];
-				const seeThrough = set === "clear";
-				if (count === 0) continue;
-				const vb = this.buffer(gl.ARRAY_BUFFER, mesh.vertices);
-				const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
 				// The solid parts sorted into chunks of nearby parts, for culling.
 				// Glass too; the see-through parts keep their order, and are culled one by one.
-				const chunked = set !== "clear" ? chunkRows(data, count) : null;
-				const ib = this.buffer(gl.ARRAY_BUFFER, chunked ? chunked.data : data);
+				const list = group[set];
+				if (!list) continue;
+				const { data, count, chunks } = list;
+				const seeThrough = set === "clear";
+				const vb = this.buffer(gl.ARRAY_BUFFER, mesh.vertices);
+				const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+				const ib = this.buffer(gl.ARRAY_BUFFER, data);
 				this.sceneBuffers.push(vb, eb, ib);
+				// The list's rows are kept with its draw (`rows`), for a drag to move them where they are.
 				const draw = {
 					vao: this.vao(vb, ib, eb),
 					indexCount: mesh.indices.length,
 					type,
 					count,
 					wire: { mesh, vertices: vb, instances: ib },
-					chunks: chunked?.chunks,
+					chunks,
+					rows: list,
 				};
 				const made = seeThrough
 					? { ...draw, instances: ib, source: data, sorted: new Float32Array(data.length) }
@@ -4399,12 +4405,8 @@ export class WebGl2View implements ViewRenderer {
 				if (seeThrough) this.clear.push(made as (typeof this.clear)[number]);
 				else if (set === "glass") this.glass.push(made);
 				else this.draws.push(made);
-				if (rowsIn(chunked ? chunked.data : data, count, lit)) this.hlDraws.push(made);
-				if (
-					set === "solid" &&
-					chunked &&
-					markGlowing(chunked.data, chunked.chunks, this.glowChunks)
-				)
+				if (rowsIn(data, count, lit)) this.hlDraws.push(made);
+				if (set === "solid" && chunks && markGlowing(data, chunks, this.glowChunks))
 					this.glowDraws.push(made);
 			}
 		}
@@ -4414,7 +4416,14 @@ export class WebGl2View implements ViewRenderer {
 			rows: Rows,
 		) => {
 			if (rows.count === 0) return;
-			if (lit.size > 0) hlSets.push({ ...rows, reach: meshReach(mesh.vertices) });
+			// In neither of the scene's sets: a drag leaves them where they are (`from` null).
+			if (lit.size > 0)
+				hlSets.push({
+					data: rows.data,
+					count: rows.count,
+					reach: meshReach(mesh.vertices),
+					from: null,
+				});
 			const vb = this.buffer(gl.ARRAY_BUFFER, mesh.vertices);
 			const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
 			const ib = this.buffer(gl.ARRAY_BUFFER, rows.data);
@@ -4442,7 +4451,84 @@ export class WebGl2View implements ViewRenderer {
 				}
 			}
 		this.hlBoxes = highlightBoxes(hlSets, lit);
+		this.hlSets = hlSets;
+		this.hlIds = lit;
 		this.setHighlights(scene.highlights);
+	}
+
+	/** The highlighted parts' rows and ids `hlBoxes` was made from, for a drag to move its boxes: see moveRows. */
+	private hlSets: BoxRows[] = [];
+	private hlIds: ReadonlySet<number> = new Set();
+
+	/**
+	 * The rows a drag moves, by the list each is in, and their places among
+	 * the Highlights' boxes: found at the drag's first move (moveRows), and
+	 * dropped when the scene is given whole (setScene).
+	 */
+	private moved: {
+		ids: ReadonlySet<number>;
+		lists: { move: ListMove; buffer: WebGLBuffer }[];
+		clear: { move: ListMove; draw: WebGl2View["clear"][number] }[];
+		boxes: BoxMove;
+	} | null = null;
+	/** How many times moveRows has moved rows: an occlusion image read back from before the last is not used. */
+	private rowMoves = 0;
+
+	moveRows(scene: PlaceScene, ids: ReadonlySet<number>): boolean {
+		const was = this.scene;
+		if (!was || !sameRows(was, scene)) return false;
+		let moved = this.moved;
+		// Other rows than those moved so far: the scene whole, which starts afresh.
+		if (moved && moved.ids !== ids) return false;
+		if (!moved) {
+			const boxes = highlightPlaces(this.hlSets, this.hlIds, ids);
+			// A highlighted row whose place in the scene is not known: the scene whole.
+			if (!boxes) return false;
+			const lists: NonNullable<WebGl2View["moved"]>["lists"] = [];
+			for (const draw of [...this.draws, ...this.glass]) {
+				const move = draw.rows ? listMove(draw.rows, ids) : null;
+				if (!move) continue;
+				lists.push({ move, buffer: draw.wire.instances });
+				// Its chunks cut round the moved rows (cutChunks): the draw's, and
+				// those of them that hold what glows marked again, being new.
+				const chunks = move.list.chunks;
+				if (!draw.chunks || !chunks) continue;
+				draw.chunks = chunks;
+				if (this.glowDraws.includes(draw)) markGlowing(move.list.data, chunks, this.glowChunks);
+			}
+			const clear: NonNullable<WebGl2View["moved"]>["clear"] = [];
+			for (const draw of this.clear) {
+				const move = draw.rows ? listMove(draw.rows, ids) : null;
+				if (move) clear.push({ move, draw });
+			}
+			moved = { ids, lists, clear, boxes };
+			this.moved = moved;
+		}
+		this.scene = scene;
+		// Occlusion's image is of the parts where they were: none until one of
+		// them as they now are is read back, as WebGpuView's moveRows.
+		this.rowMoves++;
+		this.depthImage = null;
+		const gl = this.gl;
+		for (const { move, buffer } of moved.lists) {
+			moveList(move, scene);
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+			for (let i = 0; i < move.runs.length; i += 2)
+				gl.bufferSubData(
+					gl.ARRAY_BUFFER,
+					move.runs[i] * SCENE_STRIDE * 4,
+					move.list.data,
+					move.runs[i] * SCENE_STRIDE,
+					move.runs[i + 1] * SCENE_STRIDE,
+				);
+		}
+		// The see-through parts are sorted for the view from their rows: sorted again (sortClear).
+		for (const { move, draw } of moved.clear) {
+			moveList(move, scene);
+			draw.resort = true;
+		}
+		moveBoxes(moved.boxes, this.hlBoxes, scene);
+		return true;
 	}
 
 	/** The highlighted parts' boxes, for the screen rectangle their passes keep to. */
@@ -4726,10 +4812,13 @@ export class WebGl2View implements ViewRenderer {
 	/** The see-through parts sorted again when the camera has moved. */
 	private sortClear(eye: number[]): void {
 		const was = this.clearEye;
-		if (was && Math.hypot(eye[0] - was[0], eye[1] - was[1], eye[2] - was[2]) < 0.01) return;
-		this.clearEye = [...eye];
+		// The camera where it was: only the lists a drag has moved rows of.
+		const same = !!was && Math.hypot(eye[0] - was[0], eye[1] - was[1], eye[2] - was[2]) < 0.01;
+		if (!same) this.clearEye = [...eye];
 		const gl = this.gl;
 		for (const c of this.clear) {
+			if (same && !c.resort) continue;
+			c.resort = false;
 			backToFront(c.source, c.count, eye, c.sorted);
 			gl.bindBuffer(gl.ARRAY_BUFFER, c.instances);
 			// Fresh storage, not written over: the last frame may still be reading it.

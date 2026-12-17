@@ -86,14 +86,15 @@ function instanceBox(data: Float32Array, i: number, min: number[], max: number[]
 /**
  * `count` instances sorted into chunks: by the CHUNK_CELL cell their middle
  * lies in, CHUNK_MOST at most a chunk. The rows are reordered to match; the
- * reordering keeps each row whole (its whole numbers as they were).
+ * reordering keeps each row whole (its whole numbers as they were). `order`
+ * is the row of `data` each row of the result was.
  */
 export function chunkRows(
 	data: Float32Array,
 	count: number,
 	cell: number = CHUNK_CELL,
 	most: number = CHUNK_MOST,
-): { data: Float32Array; chunks: Chunk[] } {
+): { data: Float32Array; chunks: Chunk[]; order: Uint32Array } {
 	const keys = new Array<string>(count);
 	const order = new Array<number>(count);
 	const lo = [0, 0, 0];
@@ -130,7 +131,66 @@ export function chunkRows(
 			if (hi[a] > chunk.max[a]) chunk.max[a] = hi[a];
 		}
 	}
-	return { data: out, chunks };
+	return { data: out, chunks, order: Uint32Array.from(order) };
+}
+
+/**
+ * `chunk`'s box again from its rows in `data`, where they now are: as
+ * chunkRows found it, the box round each of its instances.
+ */
+export function boxChunk(chunk: Chunk, data: Float32Array): void {
+	const { min, max } = chunk;
+	min[0] = min[1] = min[2] = Infinity;
+	max[0] = max[1] = max[2] = -Infinity;
+	for (let i = chunk.first; i < chunk.first + chunk.count; i++) {
+		const o = i * SCENE_STRIDE;
+		for (let a = 0; a < 3; a++) {
+			// instanceBox's own numbers.
+			const half =
+				0.55 * (Math.abs(data[o + a]) + Math.abs(data[o + 3 + a]) + Math.abs(data[o + 6 + a])) +
+				0.5;
+			const c = data[o + 9 + a];
+			if (c - half < min[a]) min[a] = c - half;
+			if (c + half > max[a]) max[a] = c + half;
+		}
+	}
+}
+
+/**
+ * `chunks` with each one holding a row `marked` names (1 at its place) cut
+ * where marked and unmarked rows meet, each piece with its own box: the
+ * marked rows then in chunks of their own, `own`, and every other row in a
+ * chunk no marked row is in. A drag moves the marked rows where they are in
+ * the list; only their chunks' boxes change with them (boxChunk), and a part
+ * dragged away no longer stretches the box of the parts it stood among.
+ * Chunks with no marked row are the same objects as before.
+ */
+export function cutChunks(
+	chunks: readonly Chunk[],
+	data: Float32Array,
+	marked: Uint8Array,
+): { chunks: Chunk[]; own: Chunk[] } {
+	const out: Chunk[] = [];
+	const own: Chunk[] = [];
+	for (const chunk of chunks) {
+		const end = chunk.first + chunk.count;
+		let any = false;
+		for (let i = chunk.first; i < end && !any; i++) any = marked[i] === 1;
+		if (!any) {
+			out.push(chunk);
+			continue;
+		}
+		let first = chunk.first;
+		for (let i = chunk.first + 1; i <= end; i++) {
+			if (i < end && marked[i] === marked[first]) continue;
+			const piece: Chunk = { first, count: i - first, min: [0, 0, 0], max: [0, 0, 0] };
+			boxChunk(piece, data);
+			out.push(piece);
+			if (marked[first] === 1) own.push(piece);
+			first = i;
+		}
+	}
+	return { chunks: out, own };
 }
 
 /**

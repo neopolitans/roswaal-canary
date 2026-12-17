@@ -608,9 +608,9 @@ describe("the timer the canary check waits on", () => {
 			property: "CFrame",
 			value: { position: [0, 5, 0] },
 		});
-		const waiting = inside(session).pendingCheck;
+		const waiting = inside(session).pendingCheck as { run: () => void } | null;
 		expect(waiting).not.toBeNull();
-		// An instance added: the place is read again, under a new stamp, and no check is set.
+		// An instance added, under a new stamp; it sets a check of its own, for its place.
 		const step = (await session.handle("GET", "/place")) as Tree;
 		await post("/place/instance", {
 			stamp: step.stamp,
@@ -622,11 +622,13 @@ describe("the timer the canary check waits on", () => {
 		const newer = inside(session).place;
 		expect(newer?.stamp).not.toBe(step.stamp);
 		expect(newer?.order.some((i) => i.name === "Extra")).toBe(true);
-		expect(inside(session).pendingCheck).toBe(waiting);
-		// The check set for the place before finds this one, and leaves it be.
+		// The add's own check finds the place it was set for; the one set for
+		// the place before finds this newer one, and leaves it be.
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			inside(session).checkKept();
+			expect(inside(session).place).toBe(newer);
+			waiting!.run();
 			expect(errors).not.toHaveBeenCalled();
 		} finally {
 			errors.mockRestore();
@@ -865,9 +867,10 @@ describe("the reading that checks an instance change", () => {
 		const changed = async (body: Record<string, unknown>) => {
 			const before = inside(session).place?.doc;
 			const made = (await post("/place/instance", { stamp: now.stamp, ...body })) as Tree;
-			// Taken by the session: nothing is left for another to take, and it is a new document.
+			// Taken by the session: nothing is left for another to take. And the
+			// document it had, the change made on it: the place was not read again.
 			expect(takeReadBack(await bytesNow())).toBeUndefined();
-			expect(inside(session).place?.doc).not.toBe(before);
+			expect(inside(session).place?.doc).toBe(before);
 			now = await inStep();
 			return made;
 		};

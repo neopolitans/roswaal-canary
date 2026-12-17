@@ -34,6 +34,7 @@ import {
 	columnKey,
 	isBinaryRbx,
 	layoutOf,
+	noteValue,
 	Reader,
 	readInst,
 	readValues,
@@ -635,6 +636,8 @@ export function applyChecked(write: CheckedWrite): { renamed: boolean } | undefi
 	let renamed = false;
 	for (const { inst, stored, prop } of write.changes) {
 		inst.props.set(stored, prop);
+		// Its class's columns, where an instance change keeps them, have it too.
+		noteValue(write.to, inst, stored, prop.value);
 		if (stored === "Name" && prop.type === "String") {
 			inst.name = text(prop.value);
 			renamed = true;

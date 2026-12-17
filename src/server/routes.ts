@@ -80,7 +80,12 @@ import {
 	walk,
 } from "../core/rbx/index.js";
 import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
-import { changeProblem, type InstanceChange, type InstanceRef } from "../core/rbx/instances.js";
+import {
+	changeProblem,
+	type InstanceChange,
+	type InstanceRef,
+	type KeptDocument,
+} from "../core/rbx/instances.js";
 import {
 	type LeftRow,
 	leftRows,
@@ -1457,6 +1462,12 @@ export class ApiSession {
 						);
 				}
 
+				// Where it is and where a move takes it, said before anything waits
+				// and before the change: the change is made on the document these
+				// are read from, and so is any other made meanwhile.
+				const from = pathOf(inst);
+				const to = change.kind === "move" ? [...pathOf(at(body.parent)), inst.name] : from;
+
 				// The scripts a deletion takes that the project's files write.
 				const owners = new Set<string>();
 				const ids = new Set<string>();
@@ -1486,21 +1497,36 @@ export class ApiSession {
 				let after: Uint8Array;
 				let focus: InstanceRef | undefined;
 				let undone: InstanceChange<RbxInstance>;
+				// The document kept is changed where it stands, where the place was
+				// read again for every change. Let go first: from its first touch
+				// until the edits and their stamp are set, it is the reading of
+				// neither place, and a request between must find none and read.
+				const kept: KeptDocument = { doc: loaded.doc };
+				const held = this.place === loaded;
+				if (held) this.place = null;
 				try {
-					({ bytes: after, ref: focus, undo: undone } = changeInstances(before, change));
+					({
+						bytes: after,
+						ref: focus,
+						undo: undone,
+					} = changeInstances(before, change, held ? kept : undefined));
 				} catch (err) {
+					// Refused before it was touched: still the reading of the place.
+					if (held && !kept.changed && this.place === null) this.place = loaded;
 					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 					// A tree put back holds what its writer cannot take: refused, not a crash.
 					if (change.kind === "restore")
 						throw new HttpError(422, `That could not be put back: ${errorMessage(err)}.`);
 					throw err;
 				}
-				const from = pathOf(inst);
 				const now = await this.stage(project, file, read, after);
+				// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+				// The document kept through the change is held to the place written.
+				if (now.doc === loaded.doc && (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT))
+					this.checkLater(now.stamp, after);
 				if (change.kind === "delete" && owners.size) links = await unlinkUnder(project, from, ids);
 				if (change.kind === "restore" && links.length) await relink(project, links);
-				if (change.kind === "move")
-					await renameInLinks(project, from, [...pathOf(at(body.parent)), inst.name]);
+				if (change.kind === "move") await renameInLinks(project, from, to);
 				const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
 				const index = focus === undefined ? -1 : (indexOf.get(focus) ?? -1);
 				// Undoing a restore deletes what the developer deleted once already, links and all.

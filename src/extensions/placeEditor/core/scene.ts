@@ -12,7 +12,8 @@
  * - colour: RGBA8, packed into one word, the alpha 1 - Transparency;
  * - id: the instance's place in the DataModel browser's order, so a click in
  *   the view and a row in the tree name the same instance;
- * - look: its row in `MATERIALS` in the low byte, Reflectance × 255 in the next,
+ * - look: its row in `MATERIALS` in the low byte, Reflectance × 255 in the next
+ *   (as much as its material shows: `reflectanceShown`),
  *   and in the top sixteen bits its mesh's place in `meshes` plus one, or 0.
  *
  * Parts that are seen through -- Transparency above 0, or ForceField -- are
@@ -49,7 +50,7 @@ function sceneAssetOf(raw: string): string | undefined {
 import { type RbxInstance, stringProp } from "../../../core/rbx/dom.js";
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
-import { MATERIAL_SHADE, MATERIALS, materialIndex } from "./materials.js";
+import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
 import type { SceneUnion } from "./unions.js";
 
 export const SCENE_KINDS = ["block", "wedge", "cornerWedge", "cylinder", "ball", "mesh"] as const;
@@ -622,8 +623,12 @@ export function buildPlaceScene(
 		// CastShadow off: it neither shades nor hides the sky from what is near it.
 		const casts = inst.props.get("CastShadow")?.value !== false;
 		const reflectance = inst.props.get("Reflectance")?.value;
+		// As much of it as the material shows: see reflectanceShown.
 		const shine = Math.round(
-			Math.max(0, Math.min(1, typeof reflectance === "number" ? reflectance : 0)) * 255,
+			reflectanceShown(
+				material,
+				Math.max(0, Math.min(1, typeof reflectance === "number" ? reflectance : 0)),
+			) * 255,
 		);
 		const through = alpha < 255 || MATERIALS[material].shade === MATERIAL_SHADE.forceField;
 		// The mesh this row draws, once it is here: its place in `meshes`, plus one.

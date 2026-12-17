@@ -1825,6 +1825,31 @@ export const METAL_SEEN = 0.75;
 export const PROBE_STEP = 8;
 
 /**
+ * Reflectance as each material shows it (see materials.ts's
+ * reflectanceShown), fitted to Studio's captures of test plates, same camera
+ * (17 Dec 2026), Level 21, seen from three heights:
+ * - Glass reflects GLASS_MIRROR[0] of what it faces square on, rising by
+ *   GLASS_MIRROR[1] times how far it is turned from the eye to the power
+ *   GLASS_MIRROR[2], and Reflectance mixes in the rest: Studio's reflected
+ *   about 0.08 square on and 0.5 at 76 degrees (ours 0.2 and 0.42 before).
+ * - A metal's sun highlight is dimmed to (1 - Reflectance) to the power
+ *   REFLECT_HIGHLIGHT; what it reflects is not mixed in.
+ * - A see-through Plastic or SmoothPlastic is more see-through the more it
+ *   reflects: its opacity times 1 - REFLECT_THROUGH × its Transparency ×
+ *   its Reflectance, taken up to REFLECT_THROUGH_MOST. At Transparency 0.5
+ *   and Reflectance 0.75, Studio's let through 0.59 of what was behind it,
+ *   where ours let through 0.5.
+ * - See-through Glass shows only what it reflects, over what is behind it at
+ *   its opacity to the power GLASS_THROUGH, whatever its Reflectance: at
+ *   Transparency 0.5, Studio's let through 0.68 of a lit floor behind it.
+ */
+export const GLASS_MIRROR = [0.07, 0.93, 2.5] as const;
+export const REFLECT_HIGHLIGHT = 2.5;
+export const REFLECT_THROUGH = 0.6;
+export const REFLECT_THROUGH_MOST = 0.8;
+export const GLASS_THROUGH = 1.8;
+
+/**
  * How many of the render's pixels across each pixel of the half-size pass
  * (light objects and the sky) stands for. Half is two; but where the render
  * has more pixels than the screen has points (`renderWidth` over

@@ -223,6 +223,29 @@ export const LIGHT_SHINE: Readonly<Record<string, number>> = {
 	Metal: 14,
 };
 
+/**
+ * How much of a part's Reflectance its material shows, fitted to Studio's
+ * captures of test plates, same camera (17 Dec 2026): 42 materials at
+ * Reflectance 0 to 1, Level 21, under the place's Sky, seen from three
+ * heights. Plastic, SmoothPlastic and Glass mix in what they reflect by it
+ * (Plastic and SmoothPlastic keep a trace of their own light at 1); every
+ * other material looks the same at 1 as at 0. A metal's Reflectance is kept
+ * whole for the shaders, which dim its sun highlight by it (REFLECT_HIGHLIGHT)
+ * and mix in none of what it reflects.
+ */
+export const REFLECTANCE_SHOWN: Readonly<Record<string, number>> = {
+	Plastic: 0.965,
+	SmoothPlastic: 0.99,
+	Glass: 1,
+};
+
+/** A part's Reflectance as its look carries it to the shaders: see REFLECTANCE_SHOWN. */
+export function reflectanceShown(material: number, reflectance: number): number {
+	const m = MATERIALS[material] ?? MATERIALS[0];
+	if (m.metal) return reflectance;
+	return reflectance * (REFLECTANCE_SHOWN[m.name] ?? 0);
+}
+
 export function materialBlock(
 	loaded: ReadonlySet<number> = new Set(),
 	slot: (layer: number) => number = (layer) => layer,

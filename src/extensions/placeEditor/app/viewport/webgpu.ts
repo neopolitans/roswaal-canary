@@ -161,6 +161,8 @@ import {
 	fadeShare,
 	farSkyCentre,
 	fingerprint,
+	GLASS_MIRROR,
+	GLASS_THROUGH,
 	GLOW_AREA_EDGE,
 	GLOW_AREA_WIDTH,
 	GLOW_NARROW,
@@ -224,6 +226,9 @@ import {
 	postActive,
 	probeFaces,
 	quadRuns,
+	REFLECT_HIGHLIGHT,
+	REFLECT_THROUGH,
+	REFLECT_THROUGH_MOST,
 	REFLECTION_CACHE,
 	type Redrawn,
 	type RenderSettings,
@@ -3140,6 +3145,8 @@ fn surface(i: VOut) -> vec4f {
 		let h = normalize(l + v);
 		var spec = 0.0;
 		if (has(${FEATURE_BIT.highlights}u)) { spec = pow(max(dot(n, h), 0.0), a.y) * a.x * pat.y; }
+		// A metal's Reflectance dims its sun highlight: see REFLECT_HIGHLIGHT.
+		if (a.z > 0.5) { spec = spec * pow(max(1.0 - shine, 1e-6), ${REFLECT_HIGHLIGHT.toFixed(2)}); }
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
 		// reaches, and the sun where it does. A switch off leaves its light out
 		// of the lighting (renderFeatures.ts's litFor) or its bit unset.
@@ -3154,9 +3161,23 @@ fn surface(i: VOut) -> vec4f {
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
 		c = albedo * ((1.0 - a.z * ${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(vec3f(1.0), albedo, a.z) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
 		if (has(${FEATURE_BIT.reflections}u)) {
-			// Reflectance, and glass's own, stronger at a glancing angle.
-			var mirror = shine;
-			if (b.y > 1.5) { let edge = 1.0 - abs(dot(n, v)); mirror = max(mirror, 0.2 + 0.5 * edge * edge * edge); }
+			// Reflectance as the material shows it (materials.ts's
+			// reflectanceShown; a metal mixes in none), and Glass's own, stronger
+			// at a glancing angle. See-through, Glass shows only what it reflects
+			// and a Plastic lets more through the more it reflects: see GLASS_MIRROR.
+			var mirror = select(shine, 0.0, a.z > 0.5);
+			if (b.y > 1.5) {
+				let edge = 1.0 - abs(dot(n, v));
+				let own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
+				if (alpha < 0.999) {
+					mirror = 1.0;
+					alpha = pow(max(alpha, 1e-6), ${GLASS_THROUGH.toFixed(2)});
+				} else {
+					mirror = own + (1.0 - own) * mirror;
+				}
+			} else if (alpha < 0.999) {
+				alpha = alpha * (1.0 - ${REFLECT_THROUGH.toFixed(2)} * (1.0 - alpha) * min(mirror, ${REFLECT_THROUGH_MOST.toFixed(2)}));
+			}
 			// Only what reflects reads what is round it: most parts reflect nothing,
 			// and reading the sky and the cube to mix in none of it was a pixel's
 			// costliest work on an iPad at Native (canary.84).

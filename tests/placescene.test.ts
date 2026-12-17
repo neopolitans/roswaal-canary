@@ -188,6 +188,19 @@ describe("A place's scene", () => {
 		expect(MATERIALS[unknown.look & 255].name).toBe("Plastic");
 	});
 
+	it("carries only as much Reflectance as the material shows", () => {
+		const scene = sceneOf(
+			part("Part", [1, 1, 1], { Material: ["Enum", 816], Reflectance: ["Float32", 1] }),
+			part("Part", [1, 1, 1], { Material: ["Enum", 272], Reflectance: ["Float32", 1] }),
+			part("Part", [1, 1, 1], { Material: ["Enum", 1568], Reflectance: ["Float32", 0.5] }),
+		);
+		const [concrete, smooth, glass] = rows(scene.kinds.block.data);
+		// Concrete looks the same at any Reflectance, as Studio's does.
+		expect(concrete.look >> 8).toBe(0);
+		expect(smooth.look >> 8).toBe(Math.round(0.99 * 255));
+		expect(glass.look >> 8).toBe(128);
+	});
+
 	it("keeps parts that are seen through apart, with their Transparency in the alpha", () => {
 		const scene = sceneOf(
 			part("Part", [1, 1, 1], { Transparency: ["Float32", 0.5] }),

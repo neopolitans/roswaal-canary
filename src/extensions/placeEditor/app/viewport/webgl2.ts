@@ -119,6 +119,8 @@ import {
 	FOV,
 	FULL_QUALITY,
 	fingerprint,
+	GLASS_MIRROR,
+	GLASS_THROUGH,
 	GLOW_NARROW,
 	GLOW_THIN,
 	GLOW_WIDE,
@@ -167,6 +169,9 @@ import {
 	planLightGrid,
 	postActive,
 	probeFaces,
+	REFLECT_HIGHLIGHT,
+	REFLECT_THROUGH,
+	REFLECT_THROUGH_MOST,
 	REFLECTION_CACHE,
 	type Redrawn,
 	type RenderSettings,
@@ -921,6 +926,8 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		float ndl = max(dot(n, l), 0.0);
 		vec3 h = normalize(l + v);
 		float spec = has(${FEATURE_BIT.highlights}) ? pow(max(dot(n, h), 0.0), a.y) * a.x * pat.y : 0.0;
+		// A metal's Reflectance dims its sun highlight, as WebGpuView's: see REFLECT_HIGHLIGHT.
+		if (a.z > 0.5) spec *= pow(max(1.0 - shine, 1e-6), ${REFLECT_HIGHLIGHT.toFixed(2)});
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
 		// reaches, and the sun where it does, as WebGpuView's surface; the
 		// switches as it leaves them out.
@@ -940,10 +947,16 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
 		c = albedo * ((1.0 - a.z * ${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
-			float mirror = shine;
+			// As WebGpuView's: Reflectance as the material shows it (a metal mixes
+			// in none), Glass's own by its angle, and what see-through parts let through.
+			float mirror = a.z > 0.5 ? 0.0 : shine;
 			if (b.y > 1.5) {
 				float edge = 1.0 - abs(dot(n, v));
-				mirror = max(mirror, 0.2 + 0.5 * edge * edge * edge);
+				float own = ${GLASS_MIRROR[0].toFixed(2)} + ${GLASS_MIRROR[1].toFixed(2)} * pow(max(edge, 1e-6), ${GLASS_MIRROR[2].toFixed(2)});
+				mirror = alpha < 0.999 ? 1.0 : own + (1.0 - own) * mirror;
+				if (alpha < 0.999) alpha = pow(max(alpha, 1e-6), ${GLASS_THROUGH.toFixed(2)});
+			} else if (alpha < 0.999) {
+				alpha *= 1.0 - ${REFLECT_THROUGH.toFixed(2)} * (1.0 - alpha) * min(mirror, ${REFLECT_THROUGH_MOST.toFixed(2)});
 			}
 			// Only what reflects reads what is round it: see the WebGPU shader.
 			vec3 r = reflect(-v, n);

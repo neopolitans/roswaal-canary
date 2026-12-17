@@ -59,11 +59,14 @@ import {
 	dragMove,
 	IDENTITY,
 	type Mat3,
+	type MovingScene,
+	movedScene,
 	moveRow,
+	movingScene,
 	type Rigid,
+	rowMoved,
 	STILL,
 	type Surface,
-	sceneMoved,
 	still,
 	turnedBy,
 } from "./drag.js";
@@ -465,6 +468,12 @@ interface Dragging {
 		words: Map<number, Float32Array>;
 		pivots: Map<number, number[]>;
 	};
+	/**
+	 * The base's place with the dragged rows in sets of their own, and those
+	 * rows' own copies for `words`: made once for a base and written again on
+	 * each move (showDrag), where each move copied every set and row before.
+	 */
+	moving: { scene: MovingScene; words: Map<number, Float32Array> } | null;
 }
 
 /** Studs a second at 1×: a walk across M103's tank in about half a second. */
@@ -1901,6 +1910,7 @@ export class ViewportController {
 			move: STILL,
 			at,
 			base: { place, words, pivots },
+			moving: null,
 		};
 		this.setHover(null);
 		this.dragLook();
@@ -1960,10 +1970,19 @@ export class ViewportController {
 		const drag = this.drag;
 		if (!drag) return;
 		const m = drag.move;
-		this.place = { ...drag.base.place, ...sceneMoved(drag.base.place, drag.ids, m) };
+		// Another base (the place edited under the drag): its rows, found again.
+		let moving = drag.moving;
+		if (!moving || moving.scene.base !== drag.base.place) {
+			const words = new Map<number, Float32Array>();
+			for (const [id, w] of drag.base.words) words.set(id, w.slice());
+			moving = { scene: movingScene(drag.base.place, drag.ids), words };
+			drag.moving = moving;
+		}
+		this.place = { ...drag.base.place, ...movedScene(moving.scene, m) };
 		for (const [id, w] of drag.base.words) {
-			const copy = w.slice();
-			moveRow(copy, m);
+			const copy = moving.words.get(id);
+			if (!copy) continue;
+			rowMoved(w, 0, copy, 0, m);
 			this.words.set(id, copy);
 		}
 		for (const [id, p] of drag.base.pivots) {
@@ -1977,7 +1996,10 @@ export class ViewportController {
 		requestAnimationFrame(() => {
 			this.sceneQueued = false;
 			// Rows only: the sky's maps and the shadows wait for the drag to be let go.
-			if (this.view && this.place && this.drag) this.view.setScene(this.place, true);
+			// Just the dragged rows written where the view can, the scene given whole where not.
+			if (this.view && this.place && this.drag) {
+				if (!this.view.moveRows?.(this.place, this.drag.ids)) this.view.setScene(this.place, true);
+			}
 			this.refreshSelection();
 		});
 	}

@@ -7,6 +7,7 @@
  */
 
 import { SCENE_STRIDE } from "../../core/scene.js";
+import type { RowsFrom } from "./rowMoves.js";
 
 /** Floats a box: its three axes, each a whole side, then its middle, as a scene row's first twelve words. */
 export const BOX_FLOATS = 12;
@@ -17,6 +18,12 @@ export interface BoxRows {
 	count: number;
 	/** Half the box's size, in the row's units: 0.5 each way for every built-in shape. */
 	reach?: readonly [number, number, number];
+	/**
+	 * Where in the scene the rows are from, for a moved row's box to follow it
+	 * (highlightPlaces); null for rows a move leaves where they are, which are
+	 * in neither of the scene's sets (a Highlight's fully transparent parts).
+	 */
+	from?: RowsFrom | null;
 }
 
 const reaches = new WeakMap<Float32Array, [number, number, number]>();
@@ -51,13 +58,56 @@ export function highlightBoxes(sets: Iterable<BoxRows>, ids: ReadonlySet<number>
 		for (let i = 0; i < count; i++) {
 			// A row's id: its 14th word (see scene.ts).
 			if (!ids.has(words[i * SCENE_STRIDE + 13])) continue;
-			const row = i * SCENE_STRIDE;
-			for (let a = 0; a < 3; a++)
-				for (let c = 0; c < 3; c++) out.push(data[row + a * 3 + c] * k[a]);
-			out.push(data[row + 9], data[row + 10], data[row + 11]);
+			highlightBox(data, i * SCENE_STRIDE, k, out, out.length);
 		}
 	}
 	return new Float32Array(out);
+}
+
+/** The row at `row` of `data` as highlightBoxes lists it, each axis times `k`'s: BOX_FLOATS into `out` from `at`. */
+export function highlightBox(
+	data: Float32Array,
+	row: number,
+	k: readonly number[],
+	out: { [i: number]: number },
+	at: number,
+): void {
+	for (let a = 0; a < 3; a++)
+		for (let c = 0; c < 3; c++) out[at + a * 3 + c] = data[row + a * 3 + c] * k[a];
+	out[at + 9] = data[row + 9];
+	out[at + 10] = data[row + 10];
+	out[at + 11] = data[row + 11];
+}
+
+/**
+ * Where the rows whose id is in `moved` are in highlightBoxes' list of the
+ * same `sets` and `ids`: each one's box, by its place among the boxes, its
+ * axes' stretch, and where its row is in the scene. Null where a set holding
+ * one does not say where its rows are from.
+ */
+export function highlightPlaces(
+	sets: Iterable<BoxRows>,
+	ids: ReadonlySet<number>,
+	moved: ReadonlySet<number>,
+): { place: number; k: number[]; from: RowsFrom; row: number }[] | null {
+	const out: NonNullable<ReturnType<typeof highlightPlaces>> = [];
+	if (ids.size === 0) return out;
+	let place = 0;
+	for (const { data, count, reach, from } of sets) {
+		if (count === 0) continue;
+		const k = reach ? reach.map((r) => 2 * r) : [1, 1, 1];
+		const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+		for (let i = 0; i < count; i++) {
+			const id = words[i * SCENE_STRIDE + 13];
+			if (!ids.has(id)) continue;
+			if (moved.has(id) && from !== null) {
+				if (!from) return null;
+				out.push({ place, k, from, row: from.rows ? from.rows[i] : i });
+			}
+			place++;
+		}
+	}
+	return out;
 }
 
 /** A rectangle of the canvas, in whole pixels from its top left; x1 and y1 not in it. */

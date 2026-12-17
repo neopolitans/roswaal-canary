@@ -20,12 +20,18 @@ export function boxAround(
 	const r = turn ?? IDENTITY;
 	const lo = [Infinity, Infinity, Infinity];
 	const hi = [-Infinity, -Infinity, -Infinity];
+	// Nothing made for a corner: the picked model's box is worked out again on
+	// every frame of a drag, eight corners a part.
 	for (const w of rows)
 		for (let c = 0; c < 8; c++) {
-			const s = [c & 1 ? 0.5 : -0.5, c & 2 ? 0.5 : -0.5, c & 4 ? 0.5 : -0.5];
-			const v = [0, 1, 2].map((a) => w[9 + a] + w[a] * s[0] + w[3 + a] * s[1] + w[6 + a] * s[2]);
+			const s0 = c & 1 ? 0.5 : -0.5;
+			const s1 = c & 2 ? 0.5 : -0.5;
+			const s2 = c & 4 ? 0.5 : -0.5;
+			const v0 = w[9] + w[0] * s0 + w[3] * s1 + w[6] * s2;
+			const v1 = w[10] + w[1] * s0 + w[4] * s1 + w[7] * s2;
+			const v2 = w[11] + w[2] * s0 + w[5] * s1 + w[8] * s2;
 			for (let j = 0; j < 3; j++) {
-				const along = v[0] * r[j] + v[1] * r[3 + j] + v[2] * r[6 + j];
+				const along = v0 * r[j] + v1 * r[3 + j] + v2 * r[6 + j];
 				lo[j] = Math.min(lo[j], along);
 				hi[j] = Math.max(hi[j], along);
 			}

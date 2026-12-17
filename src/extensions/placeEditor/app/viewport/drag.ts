@@ -192,13 +192,42 @@ export function moveRow(row: { [i: number]: number }, m: Rigid, pivot = false): 
 		turned.forEach((v, i) => {
 			row[i] = v;
 		});
-	} else
-		for (let j = 0; j < 3; j++) {
-			const col = apply(m.r, [row[j * 3], row[j * 3 + 1], row[j * 3 + 2]]);
-			for (let a = 0; a < 3; a++) row[j * 3 + a] = col[a];
+		const at = moved(m, [row[9], row[10], row[11]]);
+		for (let a = 0; a < 3; a++) row[9 + a] = at[a];
+	} else rowMoved(row, 0, row, 0, m);
+}
+
+/**
+ * The scene row at `f` of `from` moved by `m`, its twelve floats written at
+ * `t` of `to`: each axis turned, the middle turned and moved, by `apply`'s and
+ * `moved`'s own sums in their order. It makes nothing, as a drag moves
+ * hundreds of rows on every frame.
+ */
+export function rowMoved(
+	from: { [i: number]: number },
+	f: number,
+	to: { [i: number]: number },
+	t: number,
+	m: Rigid,
+): void {
+	const r = m.r;
+	for (let j = 0; j < 12; j += 3) {
+		const x = from[f + j];
+		const y = from[f + j + 1];
+		const z = from[f + j + 2];
+		const ax = r[0] * x + r[1] * y + r[2] * z;
+		const ay = r[3] * x + r[4] * y + r[5] * z;
+		const az = r[6] * x + r[7] * y + r[8] * z;
+		if (j < 9) {
+			to[t + j] = ax;
+			to[t + j + 1] = ay;
+			to[t + j + 2] = az;
+		} else {
+			to[t + 9] = ax + m.t[0];
+			to[t + 10] = ay + m.t[1];
+			to[t + 11] = az + m.t[2];
 		}
-	const at = moved(m, [row[9], row[10], row[11]]);
-	for (let a = 0; a < 3; a++) row[9 + a] = at[a];
+	}
 }
 
 /** The scene with the rows whose id `ids` holds moved by `m`; the rest as they were. */
@@ -219,6 +248,51 @@ export function sceneMoved(scene: PlaceScene, ids: ReadonlySet<number>, m: Rigid
 		return out;
 	};
 	return { ...scene, kinds: each(scene.kinds), translucent: each(scene.translucent) };
+}
+
+/**
+ * A scene whose dragged rows are moved again and again: the sets holding one
+ * copied once, when the drag begins, and each dragged row's place in them.
+ * `sceneMoved` copied every such set whole on each pointer move.
+ */
+export interface MovingScene {
+	base: PlaceScene;
+	kinds: PlaceScene["kinds"];
+	translucent: PlaceScene["translucent"];
+	/** For each set copied: the base's rows, the copy, and the dragged rows' first floats in both. */
+	rows: { from: Float32Array; to: Float32Array; at: Uint32Array }[];
+}
+
+/** `scene` ready for its rows whose id `ids` holds to be moved: see `movedScene`. */
+export function movingScene(scene: PlaceScene, ids: ReadonlySet<number>): MovingScene {
+	const rows: MovingScene["rows"] = [];
+	const each = (sets: PlaceScene["kinds"]) => {
+		const out = { ...sets };
+		for (const kind of SCENE_KINDS) {
+			const { data, count } = sets[kind];
+			const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+			const at: number[] = [];
+			for (let i = 0; i < count; i++)
+				if (ids.has(words[i * SCENE_STRIDE + 13])) at.push(i * SCENE_STRIDE);
+			if (at.length === 0) continue;
+			const copy = data.slice();
+			out[kind] = { data: copy, count };
+			rows.push({ from: data, to: copy, at: Uint32Array.from(at) });
+		}
+		return out;
+	};
+	return { base: scene, kinds: each(scene.kinds), translucent: each(scene.translucent), rows };
+}
+
+/**
+ * The scene with its dragged rows moved by `m` from where they were, as
+ * `sceneMoved` gives it. Its sets are the same arrays each time, written
+ * again: the scene it gave before is this one too.
+ */
+export function movedScene(moving: MovingScene, m: Rigid): PlaceScene {
+	for (const { from, to, at } of moving.rows)
+		for (let k = 0; k < at.length; k++) rowMoved(from, at[k], to, at[k], m);
+	return { ...moving.base, kinds: moving.kinds, translucent: moving.translucent };
 }
 
 /** Whether a move moves nothing. */

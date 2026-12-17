@@ -787,10 +787,9 @@ export class KeptScene {
 	private rehighlight(): number[] {
 		if (this.highlightCount === 0) return [];
 		const found = workspaceHighlights(this.workspace);
-		const slotOf = this.slots();
 		const ghost = new Uint8Array(this.nodes.length);
 		for (const part of highlightGhosts(found)) {
-			const slot = slotOf.get(part);
+			const slot = this.slots().get(part);
 			if (slot === undefined) throw new Error(`${part.name} is highlighted outside Workspace`);
 			ghost[slot] = 1;
 		}
@@ -808,8 +807,11 @@ export class KeptScene {
 
 	/** Each instance's place in `nodes`. */
 	private slots(): Map<RbxInstance, number> {
-		this.slotOf ??= new Map(this.nodes.map((inst, slot) => [inst, slot]));
-		return this.slotOf;
+		if (this.slotOf) return this.slotOf;
+		const slotOf = new Map<RbxInstance, number>();
+		for (let slot = 0; slot < this.nodes.length; slot++) slotOf.set(this.nodes[slot], slot);
+		this.slotOf = slotOf;
+		return slotOf;
 	}
 
 	/** Each instance's id, from the outline. */

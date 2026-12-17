@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.7",
+	version: "0.146.8",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.8",
+			roswaal: "1.1.0-canary.391",
+			date: "2026-12-17",
+			text: "Particles fitted to Studio's captures of test emitters, same camera: Size is the half width (vsParticle, VS_PARTICLE, particleShape, particleScreenShare), and a particle's output is fxCurve(light) x alpha rather than fxCurve(light x alpha), which drew 94-97% transparent particles near black. Region means within ~4 levels rms of Studio's, from ~20, in WebGPU (GPU and CPU paths) and WebGL2. Particles cover 4x the area, so Particle resolution Automatic goes to Half sooner. Open: banding in dense faint stacks (8-bit frame), stacks 10-20% dim; the implosion texture needs our own art.",
+		},
 		{
 			version: "0.146.7",
 			roswaal: "1.1.0-canary.390",

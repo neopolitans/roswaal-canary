@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.391",
+		date: "2026-12-17",
+		headline: "Particles are drawn as large and as bright as in Studio.",
+		fixed: [
+			"ParticleEmitters were drawn at half their Size across, and nearly see-through particles came out almost black, so most emitters were hard to see. Size is now each particle's half width, and faint particles add up to light as they do in Studio, in both renderers, with Particles on the GPU on or off. Fitted to Studio's captures of test emitters.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.390",
 		date: "2026-12-17",
 		headline: "ARM Chromebooks start the 3D view at Level 15.",

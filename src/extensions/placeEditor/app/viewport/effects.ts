@@ -1149,8 +1149,8 @@ export const FX_CURVE = { power: "3.4", knee: "0.33", lit: "0.5" } as const;
 // (white; Transparency 0.5 to 0.97, one to a hundred laid one over another;
 // LightEmission 0 and 1; LightInfluence 0 and 1): a particle's light goes
 // through the curve whole and is then scaled by its opacity, where a beam's
-// is scaled before it. Studio adds faint particles up before its curve, so a
-// hundred at 0.97 shine nearly white where one alone hardly shows; scaled
+// is scaled before it. In Studio's captures faint particles add up as if before
+// a curve, so a hundred at 0.97 shine nearly white where one alone hardly shows; scaled
 // before the curve each was all but black, and so was a stack of them.
 // Region means came within 4 levels rms of Studio's, from 20; lit at the
 // same 0.5 of effectLight. The shaders' fsFx and FS_FX.

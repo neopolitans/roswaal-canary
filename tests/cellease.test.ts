@@ -110,7 +110,8 @@ describe("the place's shader", () => {
 	 * SurfaceLight's spread onto faces turned from it was fitted (7 Dec 2026);
 	 * canary.289 took out the retired test switches' code, every frame the same;
 	 * Metal's light objects' share was fitted apart from the sun's (9 Dec 2026);
-	 * Reflectance was fitted per material (17 Dec 2026).
+	 * Reflectance was fitted per material, then each material's tint, a metal's
+	 * share of its light and its sun highlight (17 Dec 2026).
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -119,12 +120,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			93068,
-			"d2e25a37fd11a63dbbe3d3413ff3264f8e2a9ac3b0fa51bedbe2ceaa1c441480",
+			93937,
+			"095a3b6e083a642e60fdf6b78444259021d81b9a2af4a45fa512a4f07fc9a389",
 		]);
 		expect(hash(true)).toEqual([
-			93084,
-			"99ec226c20641b69008e70b3b2b5d97a9b9ee19124828d415f7382e7f77b97b5",
+			93953,
+			"8280dbbd0380658837edecbd3960dd3763ca9195c7474ef3faf619d86a8a8ee7",
 		]);
 	});
 });

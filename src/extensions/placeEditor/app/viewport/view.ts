@@ -1815,9 +1815,27 @@ export const PROBE_RADIUS = 300;
  * 0.10 (ours were 0.35), where a metal is lit by its reflections and hardly
  * at all by the lights. Under one SurfaceLight close by, Studio's were
  * brighter than ours, before and after.
+ *
+ * Refitted to Studio's captures of test plates, same camera (17 Dec 2026),
+ * every material sunlit from above and shaded at the side: the sun's light
+ * and the ambient's are cut apart, METAL_DIFFUSE_CUT of the sun's and
+ * METAL_FILL_CUT of the ambient's. Against Plastic, Studio's Metal was 0.29
+ * on top and 0.69 at the side, ours 0.30 and 0.30 before. How much of its
+ * light is a metal's is materials.ts's METAL_SHARE.
+ *
+ * A metal's sun highlight is METAL_SUN_SHINE times its `spec`, and
+ * METAL_SUN_GLOSS times as tight as its `gloss`, fitted to Studio's captures
+ * of wide plates of each metal under the sun, same camera, brightness against
+ * the angle of the sun's half vector: Studio's Metal clipped to white within
+ * 5 degrees of it and was back to its own colour by 20 (ours, 161 at its
+ * middle before); DiamondPlate and Foil spread wider. Light objects'
+ * highlights are as before (METAL_LIGHT_GLOSS, LIGHT_SHINE).
  */
-export const METAL_DIFFUSE_CUT = 0.7;
+export const METAL_DIFFUSE_CUT = 0.88;
+export const METAL_FILL_CUT = 0.31;
 export const METAL_LAMP_CUT = 0.9;
+export const METAL_SUN_SHINE = 13;
+export const METAL_SUN_GLOSS = 4.5;
 /** A light object's highlight's gloss against a material's own: twice it, and a metal's sharper (see LIGHT_SHINE). */
 export const LIGHT_GLOSS = 2;
 export const METAL_LIGHT_GLOSS = 6;
@@ -1832,8 +1850,10 @@ export const PROBE_STEP = 8;
  *   GLASS_MIRROR[1] times how far it is turned from the eye to the power
  *   GLASS_MIRROR[2], and Reflectance mixes in the rest: Studio's reflected
  *   about 0.08 square on and 0.5 at 76 degrees (ours 0.2 and 0.42 before).
- * - A metal's sun highlight is dimmed to (1 - Reflectance) to the power
- *   REFLECT_HIGHLIGHT; what it reflects is not mixed in.
+ * - A metal mixes in none of what it reflects, and its sun highlight is
+ *   the same at any Reflectance: Studio's plates along a row, each further
+ *   from the highlight, had looked dimmed by it; wide plates of each metal
+ *   showed the angle did it (17 Dec 2026).
  * - A see-through Plastic or SmoothPlastic is more see-through the more it
  *   reflects: its opacity times 1 - REFLECT_THROUGH × its Transparency ×
  *   its Reflectance, taken up to REFLECT_THROUGH_MOST. At Transparency 0.5
@@ -1844,7 +1864,6 @@ export const PROBE_STEP = 8;
  *   Transparency 0.5, Studio's let through 0.68 of a lit floor behind it.
  */
 export const GLASS_MIRROR = [0.07, 0.93, 2.5] as const;
-export const REFLECT_HIGHLIGHT = 2.5;
 export const REFLECT_THROUGH = 0.6;
 export const REFLECT_THROUGH_MOST = 0.8;
 export const GLASS_THROUGH = 1.8;

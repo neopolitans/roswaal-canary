@@ -183,7 +183,8 @@ describe("A place's scene", () => {
 		);
 		const [metal, unknown] = rows(scene.kinds.block.data);
 		expect(MATERIALS[metal.look & 255].name).toBe("Metal");
-		expect(metal.look >> 8).toBe(128);
+		// A metal looks the same at any Reflectance, as Studio's does: see reflectanceShown.
+		expect(metal.look >> 8).toBe(0);
 		// A material the table does not know is drawn as Plastic.
 		expect(MATERIALS[unknown.look & 255].name).toBe("Plastic");
 	});

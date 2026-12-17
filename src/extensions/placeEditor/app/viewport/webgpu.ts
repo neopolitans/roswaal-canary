@@ -15,7 +15,13 @@ import {
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
 } from "../../core/lighting.js";
-import { MATERIALS, materialBlock } from "../../core/materials.js";
+import {
+	MATERIALS,
+	materialBlock,
+	TINT_HUE,
+	TINT_LEAST,
+	TINT_LEVEL,
+} from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
 	IMAGE_LIFT,
@@ -203,9 +209,12 @@ import {
 	lightGridRank,
 	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
+	METAL_FILL_CUT,
 	METAL_LAMP_CUT,
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
+	METAL_SUN_GLOSS,
+	METAL_SUN_SHINE,
 	type MeshGeometry,
 	MOTION_COST,
 	MOTION_JUMP,
@@ -226,7 +235,6 @@ import {
 	postActive,
 	probeFaces,
 	quadRuns,
-	REFLECT_HIGHLIGHT,
 	REFLECT_THROUGH,
 	REFLECT_THROUGH_MOST,
 	REFLECTION_CACHE,
@@ -3067,6 +3075,12 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 const LAVA = vec3f(1.0, 0.1, 0.02);
 const LAVA_HOT = vec3f(1.0, 0.45, 0.1);
 fn lavaLight(m: f32) -> vec3f { return mix(LAVA, LAVA_HOT, m * m) * m; }
+// A material's tint of its part's Color, as materials.ts's packLook packs it
+// beside its texture's glow (bit 0): green's level, and red and blue against it.
+fn tintOf(bits: u32) -> vec3f {
+	let level = exp2(f32((bits >> 1u) & 255u) / ${TINT_LEVEL.toFixed(1)} - ${TINT_LEAST.toFixed(1)});
+	return level * vec3f(exp2(f32((bits >> 9u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0), 1.0, exp2(f32((bits >> 16u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0));
+}
 // A cheap value noise, for a material's grain.
 fn hash3(p: vec3f) -> f32 { let q = bitcast<vec3u>(vec3i(p)); return toUnit(mixBits(q.x ^ mixBits(q.y ^ mixBits(q.z)))); }
 fn noise3(p: vec3f) -> f32 {
@@ -3116,9 +3130,14 @@ fn surface(i: VOut) -> vec4f {
 		pat = pattern(u32(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain}u)) { pat = vec3f(1.0, 1.0, pat.z); }
 	}
+	// The texture's glow and the material's tint, packed: see tintOf.
+	let tintBits = u32(tex.z + 0.5);
 	if (textured) {
-		pat = vec3f(mix(1.0, look.r * 2.0, tex.y), 1.0, tex.z * look.g);
+		pat = vec3f(max(mix(1.0, look.r * 2.0, tex.y), 0.0), 1.0, f32(tintBits & 1u) * look.g);
 	}
+	albedo = albedo * tintOf(tintBits);
+	// Without its texture's light and dark, for a metal's ambient: see METAL_SHARE.
+	let plain = albedo;
 	albedo = albedo * pat.x;
 	var alpha = i.alpha;
 	var c: vec3f;
@@ -3144,9 +3163,9 @@ fn surface(i: VOut) -> vec4f {
 		let ndl = max(dot(n, l), 0.0);
 		let h = normalize(l + v);
 		var spec = 0.0;
-		if (has(${FEATURE_BIT.highlights}u)) { spec = pow(max(dot(n, h), 0.0), a.y) * a.x * pat.y; }
-		// A metal's Reflectance dims its sun highlight: see REFLECT_HIGHLIGHT.
-		if (a.z > 0.5) { spec = spec * pow(max(1.0 - shine, 1e-6), ${REFLECT_HIGHLIGHT.toFixed(2)}); }
+		if (has(${FEATURE_BIT.highlights}u)) { spec = pow(max(dot(n, h), 0.0), a.y * select(1.0, ${METAL_SUN_GLOSS.toFixed(2)}, a.z > 0.5)) * a.x * pat.y; }
+		// A metal's sun highlight, whatever its Reflectance: see METAL_SUN_SHINE.
+		if (a.z > 0.5) { spec = spec * ${METAL_SUN_SHINE.toFixed(2)}; }
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
 		// reaches, and the sun where it does. A switch off leaves its light out
 		// of the lighting (renderFeatures.ts's litFor) or its bit unset.
@@ -3159,7 +3178,9 @@ fn surface(i: VOut) -> vec4f {
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
 		if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = lampsAt(i, n, v, a.y * select(${LIGHT_GLOSS.toFixed(1)}, ${METAL_LIGHT_GLOSS.toFixed(1)}, a.z > 0.5)); }
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
-		c = albedo * ((1.0 - a.z * ${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(vec3f(1.0), albedo, a.z) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
+		// How much of a metal's light is a metal's: see METAL_DIFFUSE_CUT.
+		let metalShare = max(a.z * 2.0 - 1.0, 0.0);
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
 		if (has(${FEATURE_BIT.reflections}u)) {
 			// Reflectance as the material shows it (materials.ts's
 			// reflectanceShown; a metal mixes in none), and Glass's own, stronger
@@ -3188,7 +3209,7 @@ fn surface(i: VOut) -> vec4f {
 			// then the mirror's by how much of the colour it replaces.
 			let noted = u.debug.w > 4.5 && u.debug.w < 5.5;
 			if (a.z > 0.5) {
-				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * ${METAL_SEEN.toFixed(2)};
+				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)};
 				c = c + metal;
 				let lum = vec3f(0.2126, 0.7152, 0.0722);
 				if (noted) { reflSeen = 1.0 + dot(metal, lum) / max(dot(c, lum), 1e-4); }
@@ -3240,7 +3261,7 @@ fn glowNear(i: VOut, dim: f32) -> vec3f {
 		return (1.0 - exp(-max(e - u.bloom.y, vec3f(0.0)))) * smoothstep(u.bloom.x, u.bloom.x + 0.3, most) * fade;
 	}
 	if (!has(${FEATURE_BIT.lavaHalo}u)) { return vec3f(0.0); }
-	if (tex.z > 0.5 && layer >= 0) { return min(lavaLight(look.g), vec3f(1.0)) * 0.2; }
+	if ((u32(tex.z + 0.5) & 1u) == 1u && layer >= 0) { return min(lavaLight(look.g), vec3f(1.0)) * 0.2; }
 	if (u32(b.z) == 14u) { return min(lavaLight(pattern(14u, uv, b.x).z), vec3f(1.0)) * 0.2; }
 	return vec3f(0.0);
 }

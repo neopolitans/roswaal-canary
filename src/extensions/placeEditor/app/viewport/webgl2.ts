@@ -15,7 +15,14 @@ import {
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
 } from "../../core/lighting.js";
-import { MATERIAL_SHADE, MATERIALS, materialBlock } from "../../core/materials.js";
+import {
+	MATERIAL_SHADE,
+	MATERIALS,
+	materialBlock,
+	TINT_HUE,
+	TINT_LEAST,
+	TINT_LEVEL,
+} from "../../core/materials.js";
 import {
 	HIGHLIGHT_LIMIT,
 	LIGHT_STRIDE,
@@ -152,9 +159,12 @@ import {
 	lightGridFilling,
 	lightsOfKinds,
 	METAL_DIFFUSE_CUT,
+	METAL_FILL_CUT,
 	METAL_LAMP_CUT,
 	METAL_LIGHT_GLOSS,
 	METAL_SEEN,
+	METAL_SUN_GLOSS,
+	METAL_SUN_SHINE,
 	type MeshGeometry,
 	nearOpenGrow,
 	nearReadRect,
@@ -169,7 +179,6 @@ import {
 	planLightGrid,
 	postActive,
 	probeFaces,
-	REFLECT_HIGHLIGHT,
 	REFLECT_THROUGH,
 	REFLECT_THROUGH_MOST,
 	REFLECTION_CACHE,
@@ -874,6 +883,11 @@ float noise3(vec3 p) {
 	float x1 = mix(mix(hash3(i + vec3(0.0, 0.0, 1.0)), hash3(i + vec3(1.0, 0.0, 1.0)), w.x), mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), w.x), w.y);
 	return mix(x0, x1, w.z);
 }
+// A material's tint of its part's Color, as WebGpuView's tintOf.
+vec3 tintOf(uint bits) {
+	float level = exp2(float((bits >> 1u) & 255u) / ${TINT_LEVEL.toFixed(1)} - ${TINT_LEAST.toFixed(1)});
+	return level * vec3(exp2(float((bits >> 9u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0), 1.0, exp2(float((bits >> 16u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0));
+}
 vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local, vec3 ln) {
 	int row = int(look & 255u);
 	float shine = float((look >> 8u) & 255u) / 255.0;
@@ -901,7 +915,12 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		pat = pattern(int(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain})) pat = vec3(1.0, 1.0, pat.z);
 	}
-	if (textured) pat = vec3(mix(1.0, lk.r * 2.0, tex.y), 1.0, tex.z * lk.g);
+	// The texture's glow and the material's tint, packed: see tintOf.
+	uint tintBits = uint(tex.z + 0.5);
+	if (textured) pat = vec3(max(mix(1.0, lk.r * 2.0, tex.y), 0.0), 1.0, float(tintBits & 1u) * lk.g);
+	albedo *= tintOf(tintBits);
+	// Without its texture's light and dark, for a metal's ambient, as WebGpuView's.
+	vec3 plain = albedo;
 	albedo *= pat.x;
 	vec3 c;
 	// Neon in the haze is faded its own way, by neonAir.
@@ -925,9 +944,9 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		vec3 l = L[0].xyz;
 		float ndl = max(dot(n, l), 0.0);
 		vec3 h = normalize(l + v);
-		float spec = has(${FEATURE_BIT.highlights}) ? pow(max(dot(n, h), 0.0), a.y) * a.x * pat.y : 0.0;
-		// A metal's Reflectance dims its sun highlight, as WebGpuView's: see REFLECT_HIGHLIGHT.
-		if (a.z > 0.5) spec *= pow(max(1.0 - shine, 1e-6), ${REFLECT_HIGHLIGHT.toFixed(2)});
+		float spec = has(${FEATURE_BIT.highlights}) ? pow(max(dot(n, h), 0.0), a.y * (a.z > 0.5 ? ${METAL_SUN_GLOSS.toFixed(2)} : 1.0)) * a.x * pat.y : 0.0;
+		// A metal's sun highlight, whatever its Reflectance, as WebGpuView's.
+		if (a.z > 0.5) spec *= ${METAL_SUN_SHINE.toFixed(2)};
 		// Ambient everywhere, OutdoorAmbient and the sky as far as the sky
 		// reaches, and the sun where it does, as WebGpuView's surface; the
 		// switches as it leaves them out.
@@ -945,7 +964,9 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			else lamps = lampsAt(world, n, v, lampGloss, lampShine);
 		}
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
-		c = albedo * ((1.0 - a.z * ${METAL_DIFFUSE_CUT.toFixed(2)}) * (fill + lit) + (1.0 - a.z * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(vec3(1.0), albedo, a.z) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
+		// How much of a metal's light is a metal's, as WebGpuView's.
+		float metalShare = max(a.z * 2.0 - 1.0, 0.0);
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
 			// As WebGpuView's: Reflectance as the material shows it (a metal mixes
 			// in none), Glass's own by its angle, and what see-through parts let through.
@@ -961,7 +982,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 			// Only what reflects reads what is round it: see the WebGPU shader.
 			vec3 r = reflect(-v, n);
 			// A metal shows what is round it, blurred, in its own colour.
-			if (a.z > 0.5) c += envSees(world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * ${METAL_SEEN.toFixed(2)};
+			if (a.z > 0.5) c += envSees(world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)};
 			if (mirror > 0.001) c = mix(c, envSees(world, r, vis, 0.0), mirror);
 		}
 		if (has(${FEATURE_BIT.lava})) c += lavaLight(pat.z) * 2.2;
@@ -1824,7 +1845,7 @@ void main() {
 		e = (1.0 - exp(-max(lit - bloom.y, 0.0))) * smoothstep(bloom.x, bloom.x + 0.3, most) * fade;
 	}
 	else if (!has(${FEATURE_BIT.lavaHalo})) e = vec3(0.0);
-	else if (tex.z > 0.5 && layer >= 0) e = min(lavaLight(texture(looks, vec3(uv / tex.x, float(layer))).g), vec3(1.0)) * 0.2;
+	else if ((uint(tex.z + 0.5) & 1u) == 1u && layer >= 0) e = min(lavaLight(texture(looks, vec3(uv / tex.x, float(layer))).g), vec3(1.0)) * 0.2;
 	else if (int(b.z) == 14) e = min(lavaLight(pattern(14, uv, b.x).z), vec3(1.0)) * 0.2;
 	// A see-through part over what glows behind it, as WebGpuView's fsGlowSeen.
 	bool neon = b.y > 0.5 && b.y < 1.5;

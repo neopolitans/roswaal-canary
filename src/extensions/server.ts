@@ -20,6 +20,13 @@ export interface ExtensionContext {
 	current(): OpenProject | null;
 	/** The project's place, parsed, from the session's cache while its bytes are unchanged. */
 	loadPlace(project: OpenProject, file: string): Promise<LoadedPlace>;
+	/**
+	 * CANARY ONLY, to go at the release candidate with the session's own
+	 * check: how long after the last edit, in milliseconds, whatever an
+	 * extension kept between edits is held to the place itself. Undefined in a
+	 * build that does not check.
+	 */
+	checkEditsAfter?: number;
 }
 
 /** What a host gives each extension. */

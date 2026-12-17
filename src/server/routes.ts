@@ -79,12 +79,8 @@ import {
 	readRbx,
 	walk,
 } from "../core/rbx/index.js";
-import {
-	changeInstances,
-	changeProblem,
-	type InstanceChange,
-	type InstanceRef,
-} from "../core/rbx/instances.js";
+import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
+import { changeProblem, type InstanceChange, type InstanceRef } from "../core/rbx/instances.js";
 import {
 	type LeftRow,
 	leftRows,
@@ -557,6 +553,7 @@ export class ApiSession {
 	): Promise<LoadedPlace> {
 		// Taken before anything waits: a write made meanwhile takes its place.
 		const written = takeChecked(after);
+		const made = takeInstanceNote(after);
 		const key = path.join(project.root, file);
 		const stamp = `${file}:${fingerprint(after)}`;
 		const first = stamp !== read.disk && !read.edits;
@@ -574,7 +571,16 @@ export class ApiSession {
 				seen: read.disk,
 				links,
 			});
-		return this.loadPlace(project, file);
+		const now = await this.loadPlace(project, file);
+		// An instance change made from the place as it was read, and this the
+		// first reading of what it wrote: the 3D view's scene is changed by it.
+		if (made?.from === read.bytes && now.stamp === stamp && !now.edit)
+			now.edit = {
+				from: read.stamp,
+				instances: made.kind,
+				...(made.removed === undefined ? {} : { removed: made.removed }),
+			};
+		return now;
 	}
 
 	/**
@@ -603,7 +609,18 @@ export class ApiSession {
 		if (!applied) return;
 		const { outline, order } = applied.renamed ? outlinePlace(was.doc) : was;
 		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
-		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index };
+		// With the changes before this one, for a scene asked for after several:
+		// the last EDIT_RUN of them, as no 3D view may be asking at all.
+		const edit: PropertiesEdit = {
+			from: read.stamp,
+			changed: written.changes.map((change) => change.inst),
+			renamed: applied.renamed,
+			...(was.edit && "changed" in was.edit ? { earlier: was.edit } : {}),
+		};
+		let oldest = edit;
+		for (let n = 1; n < EDIT_RUN && oldest.earlier; n++) oldest = oldest.earlier;
+		oldest.earlier = undefined;
+		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index, edit };
 		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
 		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) this.checkLater(stamp, after);
 	}
@@ -843,6 +860,10 @@ export class ApiSession {
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
+					// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+					...((this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT)
+						? { checkEditsAfter: this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS }
+						: {}),
 				},
 				this.hooks.extensions,
 			),
@@ -2848,6 +2869,35 @@ export interface LoadedPlace {
 	outline: PlaceOutline;
 	order: RbxInstance[];
 	index: Map<RbxInstance, number>;
+	/** The change made here that this reading came of, where one did: see `PlaceEdit`. */
+	edit?: PlaceEdit;
+}
+
+/** The most property changes in a row noted for the scene to take together. */
+const EDIT_RUN = 64;
+
+/**
+ * How a reading of the place came of the one before it, by a change made in
+ * this session: what the 3D view's scene needs to change with the place
+ * rather than be built again (`GET /place/scene`). `from` is the stamp of the
+ * place before.
+ *
+ * - Properties set, in the same document: `changed` are the instances, and
+ *   `renamed` says the outline is another. `earlier` is the change before
+ *   this one, to the same document.
+ * - An instance added, deleted, moved, duplicated or put back, in another
+ *   reading of the place: `removed` is what a deletion took, by its referent
+ *   in the place before.
+ */
+export type PlaceEdit =
+	| PropertiesEdit
+	| { from: string; instances: InstanceChange["kind"]; removed?: InstanceRef };
+
+interface PropertiesEdit {
+	from: string;
+	changed: readonly RbxInstance[];
+	renamed: boolean;
+	earlier?: PropertiesEdit;
 }
 
 /** A place's edits not saved yet: see `ApiSession.unsaved`. */

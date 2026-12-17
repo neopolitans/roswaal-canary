@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.396",
+		date: "2026-12-17",
+		headline: "A Stats recording times each change to the place.",
+		added: [
+			"While a Stats recording runs, its events list each change to the place (a property, a drag, an add, a delete, a save) with how long it took, and the 3D view's update after it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.395",
 		date: "2026-12-17",
 		headline: "Each material looks closer to how it does in Studio.",

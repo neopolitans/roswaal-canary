@@ -1,0 +1,63 @@
+/**
+ * How long each change to the place took, as the page waited for it: the
+ * change itself, and the 3D view's scene after it. Said to whoever listens --
+ * the Stats recording, whose events column carries them -- so an edit's speed
+ * can be measured on a device with nothing but a recording.
+ */
+
+type Listener = (event: string) => void;
+
+const listeners = new Set<Listener>();
+
+/** Hears each place change's timing; returns the way to stop. */
+export function onPlaceRequest(listener: Listener): () => void {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
+}
+
+/** Whether anyone is listening: the request is timed only then. */
+export function placeRequestsHeard(): boolean {
+	return listeners.size > 0;
+}
+
+/** What a request to the place was, in words, or null for one not timed. */
+export function placeRequestLabel(
+	method: string,
+	url: string,
+	body: unknown,
+	answer: unknown,
+): string | null {
+	const route = url.split("?")[0];
+	// Reads are not changes: Properties asks for an instance as a GET.
+	if (route !== "/api/place/scene" && method !== "POST") return null;
+	const b = (body ?? {}) as {
+		kind?: string;
+		property?: string;
+		items?: unknown[];
+		sets?: unknown[];
+	};
+	switch (route) {
+		case "/api/place/property":
+			return `edit ${b.property ?? "property"}`;
+		case "/api/place/instance": {
+			const kind = b.kind ?? "change";
+			if (kind === "transform") return `drag ${b.items?.length ?? 0} item(s)`;
+			if (kind === "frames") return `drag put back (${b.sets?.length ?? 0} frames)`;
+			return kind;
+		}
+		case "/api/place/save":
+			return "save";
+		case "/api/place/scene":
+			return (answer as { patch?: boolean } | null)?.patch
+				? "3D update (changed)"
+				: "3D update (whole)";
+		default:
+			return null;
+	}
+}
+
+/** One request done: said to every listener, with its time. */
+export function notePlaceRequest(label: string, ms: number, failed: boolean): void {
+	const event = `${label} ${Math.round(ms)} ms${failed ? " (refused)" : ""}`;
+	for (const listener of listeners) listener(event);
+}

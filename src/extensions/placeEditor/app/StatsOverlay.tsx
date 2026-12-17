@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cx } from "../../../app/cx.js";
+import { onPlaceRequest } from "../../../app/editTimings.js";
 import { Icon } from "../../../app/icons.jsx";
 import { VERSION } from "../../../cli/version.js";
 import { saveFile } from "./saveFile.js";
@@ -104,10 +105,13 @@ export function StatsOverlay({ controller }: { controller: ViewportController })
 		};
 		// A timer stops while the page is hidden: the page's own event says when.
 		const shown = () => recording.current?.note(document.hidden ? "page hidden" : "page shown");
+		// Each change to the place, and the 3D view's update after it, timed.
+		const stopTiming = onPlaceRequest((event) => recording.current?.note(event));
 		tick();
 		const every = setInterval(tick, STATS_TICK_MS);
 		document.addEventListener("visibilitychange", shown);
 		return () => {
+			stopTiming();
 			clearInterval(every);
 			document.removeEventListener("visibilitychange", shown);
 			// Closed, or the tab left: the recording ends here, its files kept.

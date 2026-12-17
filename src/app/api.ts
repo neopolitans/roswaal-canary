@@ -6,6 +6,7 @@ import type { InstanceOutline } from "../core/luau/instances.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
+import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
 export interface WallyOutcome {
@@ -397,6 +398,35 @@ export function openEventStream(): EventStream {
  * as an error. Exported for extensions, whose routes join the same table.
  */
 export async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+	// A change to the place, timed for a Stats recording when one is listening.
+	if (placeRequestsHeard() && url.startsWith("/api/place/")) {
+		const from = performance.now();
+		let answer: unknown = null;
+		let failed = false;
+		try {
+			answer = await sendRequest<T>(url, init);
+			return answer as T;
+		} catch (err) {
+			failed = true;
+			throw err;
+		} finally {
+			const body = typeof init?.body === "string" ? safeJson(init.body) : null;
+			const label = placeRequestLabel(init?.method ?? "GET", url, body, answer);
+			if (label) notePlaceRequest(label, performance.now() - from, failed);
+		}
+	}
+	return sendRequest<T>(url, init);
+}
+
+function safeJson(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
 	const response = await transport(url, {
 		...init,
 		headers: {

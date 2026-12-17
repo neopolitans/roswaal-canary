@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.147.1",
+	version: "0.147.2",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.147.2",
+			roswaal: "1.1.0-canary.396",
+			date: "2026-12-17",
+			text: "StatsOverlay listens to editTimings (src/app): apiRequest times POST /place/property, /place/instance and /place/save and GET /place/scene while a listener is set, and the recording's events carry e.g. 'edit Transparency 12 ms', 'drag 200 item(s) 38 ms', '3D update (changed) 3 ms'. For measuring edits on a device.",
+		},
 		{
 			version: "0.147.1",
 			roswaal: "1.1.0-canary.395",

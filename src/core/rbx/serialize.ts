@@ -212,6 +212,43 @@ export class Bytes {
 	floats(values: readonly number[]) {
 		this.transposed(values.map(rotated));
 	}
+	/** `ints`, of the number at `k` in each of `tuples`: a UDim's offsets, with no list made of them first. */
+	intsAt(tuples: readonly (readonly number[])[], k: number) {
+		const n = tuples.length;
+		const at = this.room(n * 4);
+		const out = this.buf;
+		for (let i = 0; i < n; i++) {
+			const v = zigzag(tuples[i][k]);
+			out[at + i] = v >>> 24;
+			out[at + n + i] = (v >>> 16) & 255;
+			out[at + 2 * n + i] = (v >>> 8) & 255;
+			out[at + 3 * n + i] = v & 255;
+		}
+	}
+	/** `floats`, of the number at `k` in each of `tuples`: every X of a column of vectors. */
+	floatsAt(tuples: readonly (readonly number[])[], k: number) {
+		const n = tuples.length;
+		const at = this.room(n * 4);
+		const out = this.buf;
+		for (let i = 0; i < n; i++) {
+			const v = rotated(tuples[i][k]);
+			out[at + i] = v >>> 24;
+			out[at + n + i] = (v >>> 16) & 255;
+			out[at + 2 * n + i] = (v >>> 8) & 255;
+			out[at + 3 * n + i] = v & 255;
+		}
+	}
+	/** A byte for each of `values`: 1 for one that holds, 0 for one that does not. */
+	bools(values: readonly unknown[]) {
+		const at = this.room(values.length);
+		for (let i = 0; i < values.length; i++) this.buf[at + i] = values[i] ? 1 : 0;
+	}
+	/** A zero byte and nine little-endian floats: a CFrame's rotation, in full. */
+	rotation(matrix: readonly number[]) {
+		const at = this.room(1 + 4 * matrix.length);
+		this.buf[at] = 0;
+		for (let i = 0; i < matrix.length; i++) this.view.setFloat32(at + 1 + 4 * i, matrix[i], true);
+	}
 	/** Each the difference from the one before, as INST and PRNT list them. */
 	referents(refs: readonly number[]) {
 		let last = 0;
@@ -241,10 +278,7 @@ const IDENTITY: CFrameValue = { position: [0, 0, 0], rotation: [1, 0, 0, 0, 1, 0
 
 function cframes(w: Bytes, values: readonly (CFrameValue | null)[]) {
 	// Rotation id 0 and the whole matrix: always readable, if not the smallest.
-	for (const v of values) {
-		w.u8(0);
-		for (const c of (v ?? IDENTITY).rotation) w.f32(c);
-	}
+	for (const v of values) w.rotation((v ?? IDENTITY).rotation);
 	for (let k = 0; k < 3; k++) w.floats(values.map((v) => (v ?? IDENTITY).position[k]));
 }
 
@@ -264,7 +298,7 @@ export function binaryValues(
 			for (const v of vs) w.string(v as Uint8Array);
 			return;
 		case "Bool":
-			for (const v of vs) w.u8(v ? 1 : 0);
+			w.bools(vs);
 			return;
 		case "Int32":
 			w.ints(nums);
@@ -276,14 +310,14 @@ export function binaryValues(
 			for (const v of nums) w.f64(v);
 			return;
 		case "UDim":
-			w.floats(tuples.map((v) => v[0]));
-			w.ints(tuples.map((v) => v[1]));
+			w.floatsAt(tuples, 0);
+			w.intsAt(tuples, 1);
 			return;
 		case "UDim2":
-			w.floats(tuples.map((v) => v[0]));
-			w.floats(tuples.map((v) => v[2]));
-			w.ints(tuples.map((v) => v[1]));
-			w.ints(tuples.map((v) => v[3]));
+			w.floatsAt(tuples, 0);
+			w.floatsAt(tuples, 2);
+			w.intsAt(tuples, 1);
+			w.intsAt(tuples, 3);
 			return;
 		case "BrickColor":
 		case "Enum":
@@ -354,7 +388,7 @@ export function binaryValues(
 		}
 		case "Color3":
 		case "Vector3":
-			for (let k = 0; k < 3; k++) w.floats(tuples.map((v) => v[k]));
+			for (let k = 0; k < 3; k++) w.floatsAt(tuples, k);
 			return;
 		case "Ray":
 			for (const v of tuples) for (const n of v) w.f32(n);
@@ -367,10 +401,10 @@ export function binaryValues(
 			for (const v of tuples) for (const n of v) w.bytes([n & 255, (n >> 8) & 255]);
 			return;
 		case "Vector2":
-			for (let k = 0; k < 2; k++) w.floats(tuples.map((v) => v[k]));
+			for (let k = 0; k < 2; k++) w.floatsAt(tuples, k);
 			return;
 		case "Rect":
-			for (let k = 0; k < 4; k++) w.floats(tuples.map((v) => v[k]));
+			for (let k = 0; k < 4; k++) w.floatsAt(tuples, k);
 			return;
 		case "CFrame":
 			cframes(w, vs as CFrameValue[]);
@@ -550,7 +584,7 @@ function byClass(list: readonly RbxInstance[]): [string, RbxInstance[]][] {
 }
 
 /** One property of a class: its name and type, and each instance's value where it has one. */
-interface Column {
+export interface Column {
 	name: string;
 	type: string;
 	/** A value a member, by its place among them; undefined where a member has none. */
@@ -560,17 +594,38 @@ interface Column {
 }
 
 /**
+ * A class's columns as they were gathered before, for `classChunks` to take
+ * the values of the instances it had then from, in place of asking each
+ * instance for each again.
+ */
+export interface KnownColumns {
+	/** Where an instance stood among those the columns were gathered from; undefined for one that was not. */
+	slot(inst: RbxInstance): number | undefined;
+	/** Each column kept: its type, and a value for each of those instances. Never a column of references. */
+	columns: ReadonlyMap<string, { type: string; values: readonly unknown[] }>;
+}
+
+/**
  * Every property a class's instances hold, by name, with each instance's
  * value, read in one pass over the instances. A class's instances nearly
  * always hold the same properties in the same order, so each is tried at the
  * place the one before had it, and looked up by name only when it is not there.
+ *
+ * With `known`, an instance it has is not asked for what it holds: its values
+ * are `known`'s, and only a column `known` does not keep is asked of it, as
+ * the first such instance has them. Every other instance is read as above.
  */
-function columnsOf(insts: readonly RbxInstance[]): Column[] {
+function columnsOf(insts: readonly RbxInstance[], known?: KnownColumns): Column[] {
 	const columns: Column[] = [];
 	const byName = new Map<string, Column>();
 	let inst = insts[0];
 	let slot = 0;
 	let at = 0;
+	const differs = (name: string, type: string): never => {
+		throw new RbxError(
+			`${inst.className}.${name} is a ${byName.get(name)?.type} on one instance and a ${type} on another`,
+		);
+	};
 	// One function for every property of every instance, and no pair made for each.
 	const take = (prop: Prop, name: string) => {
 		let column: Column | undefined = columns[at++];
@@ -579,17 +634,51 @@ function columnsOf(insts: readonly RbxInstance[]): Column[] {
 			column = { name, type: prop.type, values: new Array(insts.length), held: 0 };
 			columns.push(column);
 			byName.set(name, column);
-		} else if (column.type !== prop.type)
-			throw new RbxError(
-				`${inst.className}.${name} is a ${column.type} on one instance and a ${prop.type} on another`,
-			);
+		} else if (column.type !== prop.type) differs(name, prop.type);
 		column.values[slot] = prop.value;
 		column.held++;
 	};
-	for (slot = 0; slot < insts.length; slot++) {
-		inst = insts[slot];
-		at = 0;
-		inst.props.forEach(take);
+
+	// Where each instance stood among the known ones, and those that did not.
+	const from = known ? insts.map((one) => known.slot(one) ?? -1) : [];
+	const first = from.findIndex((was) => was >= 0);
+	if (!known || first === -1) {
+		for (slot = 0; slot < insts.length; slot++) {
+			inst = insts[slot];
+			at = 0;
+			inst.props.forEach(take);
+		}
+	} else {
+		const kept = from.reduce((n, was) => (was >= 0 ? n + 1 : n), 0);
+		for (const [name, { type, values: had }] of known.columns) {
+			const values = new Array(insts.length);
+			for (let s = 0; s < insts.length; s++) if (from[s] >= 0) values[s] = had[from[s]];
+			const column = { name, type, values, held: kept };
+			columns.push(column);
+			byName.set(name, column);
+		}
+		// What is not kept, which is a reference: asked of each instance known.
+		for (const [name, prop] of insts[first].props) {
+			if (byName.has(name)) continue;
+			const column: Column = { name, type: prop.type, values: new Array(insts.length), held: 0 };
+			columns.push(column);
+			byName.set(name, column);
+			for (slot = 0; slot < insts.length; slot++) {
+				if (from[slot] < 0) continue;
+				inst = insts[slot];
+				const own = inst.props.get(name);
+				if (!own) continue;
+				if (own.type !== column.type) differs(name, own.type);
+				column.values[slot] = own.value;
+				column.held++;
+			}
+		}
+		for (slot = 0; slot < insts.length; slot++) {
+			if (from[slot] >= 0) continue;
+			inst = insts[slot];
+			at = 0;
+			inst.props.forEach(take);
+		}
 	}
 	return columns.sort(({ name: a }, { name: b }) => (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -597,7 +686,8 @@ function columnsOf(insts: readonly RbxInstance[]): Column[] {
 /**
  * One class's chunks: its INST, listing `members` by the referents `ref`
  * gives them, and a PROP for each property any of them holds, a blank where
- * one does not. Also what an instance change rewrites a class with.
+ * one does not. Also what an instance change rewrites a class with: that
+ * gives `known`, and takes `columns`, each as it was written, to give next time.
  */
 export function classChunks(
 	id: number,
@@ -605,7 +695,8 @@ export function classChunks(
 	members: readonly RbxInstance[],
 	ref: Map<RbxInstance, number>,
 	shared: SharedStrings,
-): { inst: Uint8Array; props: Uint8Array[] } {
+	known?: KnownColumns,
+): { inst: Uint8Array; props: Uint8Array[]; columns: Column[] } {
 	const service = members.some((inst) => inst.service);
 	const w = new Bytes();
 	w.u32(id);
@@ -615,7 +706,8 @@ export function classChunks(
 	w.referents(members.map((inst) => ref.get(inst)!));
 	if (service) for (const _ of members) w.u8(1);
 	const props: Uint8Array[] = [];
-	for (const { name, type, values, held } of columnsOf(members)) {
+	const columns = columnsOf(members, known);
+	for (const { name, type, values, held } of columns) {
 		const typeByte = TYPE_BYTE[type];
 		if (typeByte === undefined) refused(`${className}.${name}`, type);
 		const p = new Bytes();
@@ -628,7 +720,7 @@ export function classChunks(
 		binaryValues(p, `${className}.${name}`, type, values, ref, shared);
 		props.push(sealChunk("PROP", p.done()));
 	}
-	return { inst: sealChunk("INST", w.done()), props };
+	return { inst: sealChunk("INST", w.done()), props, columns };
 }
 
 /** The document as a binary place, every chunk LZ4-compressed as Rojo writes them. */

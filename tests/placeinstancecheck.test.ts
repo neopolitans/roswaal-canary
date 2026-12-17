@@ -39,15 +39,18 @@ import {
 	separateColumn,
 } from "../src/core/rbx/instanceCheck.js";
 import { changeInstances, type InstanceChange } from "../src/core/rbx/instances.js";
+import { lz4Decompress } from "../src/core/rbx/lz4.js";
 import {
 	Bytes,
 	binaryValues,
+	classChunks,
 	SharedStrings,
 	uniqueIdInto,
 	writeBinaryPlace,
 } from "../src/core/rbx/serialize.js";
 import { uniqueIdToBinary } from "../src/core/rbx/uniqueId.js";
 import { plain, seeded } from "./placeedits.js";
+import * as canary388 from "./placeserialize388.js";
 import { buildPlace, type Compression, type FixtureInstance, service } from "./rbxfixture.js";
 
 const utf8 = new TextEncoder();
@@ -353,6 +356,142 @@ describe("a column judged by its instances' bytes", () => {
 		}
 		for (const id of ["", "abc", "g".repeat(32), "0".repeat(33), `0x${"0".repeat(30)}`, 5, null])
 			expect(uniqueIdInto(out, id)).toBe(false);
+	});
+});
+
+describe("a column written", () => {
+	it("is the bytes canary.388 wrote for it, for every type and whatever it holds", () => {
+		const next = seeded(388);
+		const types: [number, string][] = [
+			...TYPES,
+			[19, "Ref"],
+			[30, "OptionalCFrame"],
+			[34, "Content"],
+		];
+		for (const [byte, type] of types) {
+			let made = 0;
+			for (let round = 0; round < 40 || made < 20; round++) {
+				const count = Math.floor(next() * 12);
+				const targets = Array.from(
+					{ length: 5 },
+					() => ({ children: [] }) as unknown as RbxInstance,
+				);
+				const refs = new Map(targets.map((inst, i) => [inst, 7 * i - 3]));
+				const value = () => {
+					if (type === "Ref") return next() < 0.3 ? null : targets[Math.floor(next() * 6)];
+					if (type === "OptionalCFrame") return next() < 0.4 ? null : valueOf("CFrame", next);
+					if (type === "Content")
+						return next() < 0.5 ? { source: 0 } : { source: 1, uri: `rbxassetid://${count}` };
+					// Now and then nothing where a value should be, and a number that is not whole.
+					if (type === "Int32" && next() < 0.1) return next() * 100;
+					return next() < 0.03 ? undefined : valueOf(type, next);
+				};
+				const values = Array.from({ length: count }, value);
+				const [mine, theirs] = [new Bytes(), new canary388.Bytes()];
+				const [a, b] = [new SharedStrings(), new canary388.SharedStrings()];
+				const written = (write: () => void): string => {
+					try {
+						write();
+						return "written";
+					} catch (err) {
+						return err instanceof Error ? err.message : String(err);
+					}
+				};
+				// Written the same, or refused the same: a value that is not the type's.
+				const wrote = written(() => binaryValues(mine, "Value", type, values, refs, a));
+				expect(wrote).toBe(
+					written(() => canary388.binaryValues(theirs, "Value", type, values, refs, b)),
+				);
+				if (wrote !== "written") continue;
+				made++;
+				expect(sameBytes(mine.done(), theirs.done()), `${type} (${byte})`).toBe(true);
+				expect(a.values.map((v) => v.key)).toEqual(b.values.map((v) => v.key));
+			}
+		}
+	});
+
+	it("is the bytes canary.388 wrote for a whole class, with and without its columns kept", () => {
+		const next = seeded(9);
+		for (let round = 0; round < 30; round++) {
+			const kinds = TYPES.filter(([byte]) => byte !== 29 && next() < 0.5);
+			const make = (name: string, lacking: boolean): RbxInstance => ({
+				className: "Thing",
+				name,
+				parent: null,
+				children: [],
+				service: false,
+				props: new Map<string, Prop>(
+					kinds
+						// Now and then an instance without one of them: a blank is written for it.
+						.filter(() => !lacking || next() < 0.9)
+						.map(([byte, type]) => [
+							`P${byte}`,
+							{ type: type as Prop["type"], value: valueOf(type, next) },
+						]),
+				),
+			});
+			const had = Array.from({ length: 1 + Math.floor(next() * 8) }, (_, i) =>
+				make(`Had${i}`, false),
+			);
+			const slots = new Map(had.map((inst, slot) => [inst, slot]));
+			const known = {
+				slot: (inst: RbxInstance) => slots.get(inst),
+				columns: new Map(
+					kinds.map(([byte, type]) => [
+						`P${byte}`,
+						{ type, values: had.map((inst) => inst.props.get(`P${byte}`)?.value) },
+					]),
+				),
+			};
+			// Some of those it had, in their order, and some new.
+			const members = [
+				...had.filter(() => next() < 0.8),
+				...Array.from({ length: Math.floor(next() * 3) }, (_, i) => make(`New${i}`, true)),
+			];
+			const refs = new Map(members.map((inst, i) => [inst, i]));
+			const expected = canary388.classChunks(
+				3,
+				"Thing",
+				members,
+				refs,
+				new canary388.SharedStrings(),
+			);
+			for (const given of [undefined, known]) {
+				const got = classChunks(3, "Thing", members, refs, new SharedStrings(), given);
+				expect(sameBytes(got.inst, expected.inst)).toBe(true);
+				expect(got.props.length).toBe(expected.props.length);
+				got.props.forEach((chunk, i) => expect(sameBytes(chunk, expected.props[i])).toBe(true));
+			}
+		}
+	});
+});
+
+describe("an LZ4 match", () => {
+	it("is copied as a byte at a time would copy it, whatever its offset and length", () => {
+		const next = seeded(4);
+		for (let offset = 1; offset <= 70; offset++)
+			for (const match of [4, 5, 15, 16, 17, 31, 64, 69, 70, 71, 140, 300, 1000]) {
+				// Some literals, a match that far back and that long, and five literals to end on.
+				const literals = Uint8Array.from({ length: offset + 3 }, () => Math.floor(next() * 256));
+				const tail = Uint8Array.from({ length: 5 }, () => Math.floor(next() * 256));
+				const block: number[] = [];
+				const lengths = (n: number) => {
+					for (; n >= 255; n -= 255) block.push(255);
+					block.push(n);
+				};
+				block.push((Math.min(literals.length, 15) << 4) | Math.min(match - 4, 15));
+				if (literals.length >= 15) lengths(literals.length - 15);
+				block.push(...literals, offset & 255, offset >> 8);
+				if (match - 4 >= 15) lengths(match - 4 - 15);
+				block.push(tail.length << 4, ...tail);
+				const expected = [...literals];
+				for (let i = 0; i < match; i++) expected.push(expected[expected.length - offset]);
+				expected.push(...tail);
+				const out = lz4Decompress(Uint8Array.from(block), expected.length);
+				expect(sameBytes(out, Uint8Array.from(expected)), `offset ${offset}, ${match} long`).toBe(
+					true,
+				);
+			}
 	});
 });
 

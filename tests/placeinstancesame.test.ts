@@ -16,13 +16,14 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type BinaryLayout, layoutOf } from "../src/core/rbx/binary.js";
+import { type BinaryLayout, layoutOf, setLayout } from "../src/core/rbx/binary.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import { documentDifference, sameBytes } from "../src/core/rbx/compare.js";
 import { type Prop, type RbxDocument, type RbxInstance, walk } from "../src/core/rbx/dom.js";
 import {
 	applyChecked,
+	type CheckedWrite,
 	type PropertyWrite,
 	takeChecked,
 	takeReadBack,
@@ -719,6 +720,44 @@ describe("a document that is not the reading of its place", () => {
 				expect((trail.props.get("Attachment0")?.value as RbxInstance).name).toBe("A0");
 				expect(named(reading, "Loose").props.get("Transparency")?.value).toBe(Math.fround(0.4));
 			}
+		}
+	});
+
+	it("is not written from columns kept for a class when a value was set past them", () => {
+		for (const told of [false, true]) {
+			let bytes = fixture("zstd");
+			const doc = readRbx(bytes);
+			// A change that writes the parts, and keeps their columns for the next.
+			const part: Step = {
+				kind: "add",
+				parent: at(doc, "Workspace"),
+				className: "Part",
+				name: "New",
+			};
+			const first = both(bytes, doc, part, 1);
+			expect(first.reading).toBe(doc);
+			bytes = first.got.bytes;
+			// A value written to the place and set in the document: as a property
+			// change does it, which tells the columns kept, and by hand, which does not.
+			const out = writeProperties(bytes, doc, [
+				{ inst: named(doc, "Loose"), stored: "Transparency", value: 0.75 },
+			]);
+			const write = takeChecked(out) as CheckedWrite;
+			if (told) expect(applyChecked(write)).toBeDefined();
+			else {
+				for (const { inst, stored, prop } of write.changes) inst.props.set(stored, prop);
+				setLayout(doc, write.to);
+			}
+			bytes = out;
+			expect(plain(doc)).toEqual(plain(readRbx(bytes)));
+			// The parts written again. From columns that have the value, the document
+			// is kept; from columns that do not, the check finds the part written
+			// as it was, and the change is made from the place alone.
+			const second = both(bytes, doc, { kind: "duplicate", target: at(doc, "Solo") }, 2);
+			expect(sameBytes(second.got.bytes, second.expected.bytes)).toBe(true);
+			expect(second.reading === doc).toBe(told);
+			expect(named(second.reading, "Loose").props.get("Transparency")?.value).toBe(0.75);
+			expect(plain(second.reading)).toEqual(plain(readRbx(second.got.bytes)));
 		}
 	});
 

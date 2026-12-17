@@ -27,7 +27,14 @@
  */
 
 import { classChain, isSubclassOf } from "../roblox.js";
-import { type BinaryLayout, layoutOf } from "./binary.js";
+import {
+	type BinaryLayout,
+	type GatheredColumn,
+	gatheredOf,
+	keepGathered,
+	layoutOf,
+	slotIn,
+} from "./binary.js";
 import {
 	type Chunk,
 	chunkData,
@@ -43,9 +50,9 @@ import { sameAsWritten, sameBytes } from "./compare.js";
 import { type Prop, type RbxDocument, RbxError, type RbxInstance, walk } from "./dom.js";
 import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
 import { readRbx } from "./index.js";
-import { applyChange, checkChange } from "./instanceCheck.js";
+import { applyChange, type CheckedChange, checkChange } from "./instanceCheck.js";
 import { classProblem, parentProblem, targetProblem } from "./instanceRules.js";
-import { Bytes, blank, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
+import { Bytes, blank, type Column, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
 /** An instance as the file names it: its referent. */
@@ -529,9 +536,10 @@ function changeDocument(
 		// From here the document kept is the reading of neither place, until
 		// the place written has been checked and the document made its reading.
 		own.kept.changed = true;
+		const columns = new Map<string, Column[]>();
 		try {
 			applied = apply(doc, resolved, idsFor(doc), refersBy(layout));
-			out = writeBinary(bytes, before, doc, applied, layout);
+			out = writeBinary(bytes, before, doc, applied, layout, columns);
 		} catch {
 			// Whatever it was, a new reading of the place meets it too, or does not.
 			return undefined;
@@ -545,6 +553,7 @@ function changeDocument(
 		);
 		if (!checked) return undefined;
 		applyChange(checked);
+		keepColumns(checked, columns);
 		keepReadBack(out, doc);
 	} else {
 		applied = apply(doc, resolved, idsFor(doc));
@@ -584,6 +593,36 @@ function joined(parts: readonly Uint8Array[]): Uint8Array {
 }
 
 /**
+ * Keeps the columns each class was just written from, for the next change to
+ * write it from (`gatheredOf`): all but its references, which a change sets,
+ * and each new instance's value as the file reads it, which the document now
+ * has.
+ */
+function keepColumns(checked: CheckedChange, columns: ReadonlyMap<string, Column[]>): void {
+	const { to } = checked;
+	const classOf = (className: string) => {
+		const id = to.ids.get(className);
+		return id === undefined ? undefined : to.classes.get(id);
+	};
+	for (const [className, written] of columns) {
+		const cls = classOf(className);
+		if (!cls) continue;
+		const kept = new Map<string, GatheredColumn>();
+		for (const { name, type, values } of written)
+			if (type !== "Ref" && values.length === cls.instances.length)
+				kept.set(name, { type, values });
+		keepGathered(cls, kept);
+	}
+	for (const inst of checked.names.keys()) {
+		const cls = classOf(inst.className);
+		const kept = cls && gatheredOf(cls);
+		const slot = cls && slotIn(cls, inst);
+		if (!kept || slot === undefined) continue;
+		for (const [name, column] of kept) column.values[slot] = inst.props.get(name)?.value;
+	}
+}
+
+/**
  * Whether an instance of a class may hold a reference, by the file's index:
  * its class has a column of them, or is not one the file has, which a new
  * instance's may be.
@@ -618,12 +657,18 @@ function indexOf(
 	return layout;
 }
 
+/**
+ * The binary place with the change `applied` to `doc` made in it. `layout`
+ * is the document's, where it came with one. `columns` is given each class
+ * written again, by name, with the columns it was written from.
+ */
 function writeBinary(
 	bytes: Uint8Array,
 	before: readonly RbxInstance[],
 	doc: RbxDocument,
 	applied: Applied,
 	layout?: BinaryLayout,
+	columns?: Map<string, Column[]>,
 ): Uint8Array {
 	const chunks = readChunks(bytes);
 	// What each chunk is, by the index where there is one: a chunk is opened
@@ -741,10 +786,21 @@ function writeBinary(
 
 	const ref = new Map(doc.instances.map((inst) => [inst, inst.ref as number]));
 	const written = new Map(
-		rewritten.map((name) => [
-			name,
-			classChunks(idOf.get(name)!, name, members.get(name)!, ref, shared),
-		]),
+		rewritten.map((name) => {
+			// The values of the instances the class had, where the last change kept them.
+			const was = index?.classes.get(idOfFile.get(name) ?? -1);
+			const kept = was && gatheredOf(was);
+			const chunks = classChunks(
+				idOf.get(name)!,
+				name,
+				members.get(name)!,
+				ref,
+				shared,
+				was && kept ? { slot: (inst) => slotIn(was, inst), columns: kept } : undefined,
+			);
+			columns?.set(name, chunks.columns);
+			return [name, chunks];
+		}),
 	);
 
 	let table: Uint8Array | undefined;

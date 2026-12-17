@@ -679,9 +679,10 @@ describe("the reading that checks an instance change", () => {
 		const changed = async (body: Record<string, unknown>) => {
 			const before = inside(session).place?.doc;
 			const made = (await post("/place/instance", { stamp: now.stamp, ...body })) as Tree;
-			// Taken by the session: nothing is left for another to take, and it is a new document.
+			// Taken by the session: nothing is left for another to take. And the
+			// document it had, the change made on it: the place was not read again.
 			expect(takeReadBack(await bytesNow())).toBeUndefined();
-			expect(inside(session).place?.doc).not.toBe(before);
+			expect(inside(session).place?.doc).toBe(before);
 			now = await inStep();
 			return made;
 		};

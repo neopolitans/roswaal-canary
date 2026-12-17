@@ -51,6 +51,38 @@ export function exactly(
 }
 
 /**
+ * Whether `read`, a value read from a file, is `meant`, the value a writer
+ * was given for it: a float as its 32 bits, which is all the file keeps of
+ * one, and an instance the same if the file names it the same.
+ */
+export function sameAsWritten(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (typeof a === "number" && typeof b === "number")
+		return (Number.isNaN(a) && Number.isNaN(b)) || Math.fround(a) === Math.fround(b);
+	if (a instanceof Uint8Array || b instanceof Uint8Array)
+		return (
+			a instanceof Uint8Array &&
+			b instanceof Uint8Array &&
+			a.length === b.length &&
+			a.every((x, i) => x === b[i])
+		);
+	if (Array.isArray(a) || Array.isArray(b))
+		return (
+			Array.isArray(a) &&
+			Array.isArray(b) &&
+			a.length === b.length &&
+			a.every((x, i) => sameAsWritten(x, b[i]))
+		);
+	if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+	// An instance, from a reference: the same one if the file names it the same.
+	if ("children" in a || "children" in b) return (a as RbxInstance).ref === (b as RbxInstance).ref;
+	const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+	return [...keys].every((k) =>
+		sameAsWritten((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+	);
+}
+
+/**
  * Where two readings of a place differ, in words, or undefined when they are
  * the same reading: the same instances in the same order, each with the same
  * name, class, referent, parent and children, and the same properties in the

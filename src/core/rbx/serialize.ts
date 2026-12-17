@@ -50,26 +50,53 @@ function refused(prop: string, type: string): never {
 export class SharedStrings {
 	readonly values: { bytes: Uint8Array; hash: Uint8Array; key: string }[] = [];
 	private index = new Map<string, number>();
+	/** Seeded values not yet in `index`: their own MD5s are worked out when one is first looked for. */
+	private unindexed: number[] = [];
+	/** A table to seed from when a value is first looked for: see `seedWhenAsked`. */
+	private source: (() => readonly { bytes: Uint8Array; hash: Uint8Array }[]) | undefined;
+	/** How many values `add` put in the table that were not in it. */
+	added = 0;
+	/** Where each value already asked for is: a column gives the same bytes object for most instances. */
+	private asked = new WeakMap<Uint8Array, number>();
 	/**
 	 * A table a file already has, in its order and with its own hashes, so the
 	 * indices its properties hold stay right and only new strings are added.
 	 */
 	seed(entries: readonly { bytes: Uint8Array; hash: Uint8Array }[]): void {
-		for (const { bytes, hash } of entries) {
-			const at = this.values.push({ bytes, hash, key: base64(hash) }) - 1;
-			const own = base64(md5(bytes));
-			if (!this.index.has(own)) this.index.set(own, at);
-		}
+		for (const { bytes, hash } of entries)
+			this.unindexed.push(this.values.push({ bytes, hash, key: base64(hash) }) - 1);
+	}
+	/**
+	 * `seed`, with what `entries` gives, put off until a value is looked for:
+	 * a write that holds no shared string never opens the file's table. Until
+	 * then `values` is empty.
+	 */
+	seedWhenAsked(entries: () => readonly { bytes: Uint8Array; hash: Uint8Array }[]): void {
+		this.source = entries;
 	}
 	/** Where `bytes` is in the table, adding it the first time. */
 	add(bytes: Uint8Array): number {
+		const before = this.asked.get(bytes);
+		if (before !== undefined) return before;
+		if (this.source) {
+			const entries = this.source;
+			this.source = undefined;
+			this.seed(entries());
+		}
+		for (const seeded of this.unindexed) {
+			const own = base64(md5(this.values[seeded].bytes));
+			if (!this.index.has(own)) this.index.set(own, seeded);
+		}
+		this.unindexed = [];
 		const hash = md5(bytes);
 		const key = base64(hash);
 		let at = this.index.get(key);
 		if (at === undefined) {
 			at = this.values.push({ bytes, hash, key }) - 1;
 			this.index.set(key, at);
+			this.added++;
 		}
+		this.asked.set(bytes, at);
 		return at;
 	}
 	key(bytes: Uint8Array): string {
@@ -119,25 +146,47 @@ export const TYPE_BYTE: Record<string, number> = {
 	UniqueId: 31,
 };
 
-/** A chunk's payload, built up a value at a time. */
+/**
+ * A chunk's payload, built up a value at a time, in one buffer that grows:
+ * a class of thousands of parts is some megabytes, and a list of its bytes as
+ * numbers was most of what writing one cost.
+ */
 export class Bytes {
-	private parts: number[] = [];
+	private buf = new Uint8Array(256);
+	private view = new DataView(this.buf.buffer);
+	private n = 0;
+	/** Room for `more` bytes at the end, and where they start. */
+	private room(more: number): number {
+		const at = this.n;
+		if (at + more > this.buf.length) {
+			const grown = new Uint8Array(Math.max(2 * this.buf.length, at + more));
+			grown.set(this.buf.subarray(0, at));
+			this.buf = grown;
+			this.view = new DataView(grown.buffer);
+		}
+		this.n = at + more;
+		return at;
+	}
 	u8(v: number) {
-		this.parts.push(v & 255);
+		const at = this.room(1);
+		this.buf[at] = v & 255;
 	}
 	u32(v: number) {
-		for (let i = 0; i < 4; i++) this.parts.push((v >>> (8 * i)) & 255);
+		const at = this.room(4);
+		for (let i = 0; i < 4; i++) this.buf[at + i] = (v >>> (8 * i)) & 255;
 	}
 	f32(v: number) {
-		scratch.setFloat32(0, v, true);
-		for (let i = 0; i < 4; i++) this.u8(scratch.getUint8(i));
+		const at = this.room(4);
+		this.view.setFloat32(at, v, true);
 	}
 	f64(v: number) {
-		scratch.setFloat64(0, v, true);
-		for (let i = 0; i < 8; i++) this.u8(scratch.getUint8(i));
+		const at = this.room(8);
+		this.view.setFloat64(at, v, true);
 	}
 	bytes(b: ArrayLike<number>) {
-		for (let i = 0; i < b.length; i++) this.parts.push(b[i]);
+		const at = this.room(b.length);
+		if (b instanceof Uint8Array) this.buf.set(b, at);
+		else for (let i = 0; i < b.length; i++) this.buf[at + i] = b[i];
 	}
 	string(s: string | Uint8Array) {
 		const b = typeof s === "string" ? utf8.encode(s) : s;
@@ -147,11 +196,15 @@ export class Bytes {
 	/** Big-endian u32s, transposed: every first byte, then every second. */
 	transposed(values: readonly number[]) {
 		const n = values.length;
-		const out = new Uint8Array(n * 4);
-		values.forEach((v, i) => {
-			for (let k = 0; k < 4; k++) out[k * n + i] = (v >>> (24 - 8 * k)) & 255;
-		});
-		this.bytes(out);
+		const at = this.room(n * 4);
+		const out = this.buf;
+		for (let i = 0; i < n; i++) {
+			const v = values[i];
+			out[at + i] = (v >>> 24) & 255;
+			out[at + n + i] = (v >>> 16) & 255;
+			out[at + 2 * n + i] = (v >>> 8) & 255;
+			out[at + 3 * n + i] = v & 255;
+		}
 	}
 	ints(values: readonly number[]) {
 		this.transposed(values.map(zigzag));
@@ -171,7 +224,7 @@ export class Bytes {
 		);
 	}
 	done(): Uint8Array {
-		return Uint8Array.from(this.parts);
+		return this.buf.slice(0, this.n);
 	}
 }
 
@@ -357,8 +410,9 @@ export function binaryValues(
 		case "UniqueId": {
 			const n = vs.length;
 			const out = new Uint8Array(n * 16);
+			const one = new Uint8Array(16);
 			vs.forEach((id, i) => {
-				const bytes = uniqueIdToBinary(id as string);
+				const bytes = uniqueIdInto(one, id) ? one : uniqueIdToBinary(id as string);
 				for (let k = 0; k < 16; k++) out[k * n + i] = bytes[k];
 			});
 			w.bytes(out);
@@ -366,6 +420,51 @@ export function binaryValues(
 		}
 	}
 	refused(name, type);
+}
+
+/** Each hex digit's value by its character code, and -1 for any other character. */
+const HEX = new Int8Array(128).fill(-1);
+for (let d = 0; d < 16; d++) {
+	HEX["0123456789abcdef".charCodeAt(d)] = d;
+	HEX["0123456789ABCDEF".charCodeAt(d)] = d;
+}
+
+const ID_BYTES = new Uint8Array(16);
+
+/**
+ * `uniqueIdToBinary(id)` into `out`, for an id of 32 hex digits, which is
+ * every one a place read here holds: the same 16 bytes, without the big
+ * numbers it works them out with, which were a fifth of writing a class of
+ * parts. False, `out` not to be used, for anything else.
+ */
+export function uniqueIdInto(out: Uint8Array, id: unknown): boolean {
+	if (typeof id !== "string" || id.length !== 32) return false;
+	// The id's own sixteen bytes: the random part, the time, the index.
+	const b = ID_BYTES;
+	for (let k = 0; k < 16; k++) {
+		const hi = id.charCodeAt(2 * k);
+		const lo = id.charCodeAt(2 * k + 1);
+		if (hi > 127 || lo > 127) return false;
+		const h = HEX[hi];
+		const l = HEX[lo];
+		if (h < 0 || l < 0) return false;
+		b[k] = (h << 4) | l;
+	}
+	// The index, the time, then the random part zigzagged as one 64-bit number.
+	for (let k = 0; k < 4; k++) {
+		out[k] = b[12 + k];
+		out[4 + k] = b[8 + k];
+	}
+	const high = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+	const low = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
+	const sign = high >> 31;
+	const zigHigh = ((high << 1) | (low >>> 31)) ^ sign;
+	const zigLow = (low << 1) ^ sign;
+	for (let k = 0; k < 4; k++) {
+		out[8 + k] = (zigHigh >>> (24 - 8 * k)) & 255;
+		out[12 + k] = (zigLow >>> (24 - 8 * k)) & 255;
+	}
+	return true;
 }
 
 /**
@@ -450,19 +549,49 @@ function byClass(list: readonly RbxInstance[]): [string, RbxInstance[]][] {
 	return [...by].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Every property a class's instances hold, by name, with its type. */
-function propsOf(insts: readonly RbxInstance[]): [string, string][] {
-	const types = new Map<string, string>();
-	for (const inst of insts)
-		for (const [name, prop] of inst.props) {
-			const was = types.get(name);
-			if (was && was !== prop.type)
-				throw new RbxError(
-					`${inst.className}.${name} is a ${was} on one instance and a ${prop.type} on another`,
-				);
-			types.set(name, prop.type);
-		}
-	return [...types].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+/** One property of a class: its name and type, and each instance's value where it has one. */
+interface Column {
+	name: string;
+	type: string;
+	/** A value a member, by its place among them; undefined where a member has none. */
+	values: unknown[];
+	/** How many members had one. */
+	held: number;
+}
+
+/**
+ * Every property a class's instances hold, by name, with each instance's
+ * value, read in one pass over the instances. A class's instances nearly
+ * always hold the same properties in the same order, so each is tried at the
+ * place the one before had it, and looked up by name only when it is not there.
+ */
+function columnsOf(insts: readonly RbxInstance[]): Column[] {
+	const columns: Column[] = [];
+	const byName = new Map<string, Column>();
+	let inst = insts[0];
+	let slot = 0;
+	let at = 0;
+	// One function for every property of every instance, and no pair made for each.
+	const take = (prop: Prop, name: string) => {
+		let column: Column | undefined = columns[at++];
+		if (column?.name !== name) column = byName.get(name);
+		if (!column) {
+			column = { name, type: prop.type, values: new Array(insts.length), held: 0 };
+			columns.push(column);
+			byName.set(name, column);
+		} else if (column.type !== prop.type)
+			throw new RbxError(
+				`${inst.className}.${name} is a ${column.type} on one instance and a ${prop.type} on another`,
+			);
+		column.values[slot] = prop.value;
+		column.held++;
+	};
+	for (slot = 0; slot < insts.length; slot++) {
+		inst = insts[slot];
+		at = 0;
+		inst.props.forEach(take);
+	}
+	return columns.sort(({ name: a }, { name: b }) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**
@@ -486,14 +615,16 @@ export function classChunks(
 	w.referents(members.map((inst) => ref.get(inst)!));
 	if (service) for (const _ of members) w.u8(1);
 	const props: Uint8Array[] = [];
-	for (const [name, type] of propsOf(members)) {
+	for (const { name, type, values, held } of columnsOf(members)) {
 		const typeByte = TYPE_BYTE[type];
 		if (typeByte === undefined) refused(`${className}.${name}`, type);
 		const p = new Bytes();
 		p.u32(id);
 		p.string(name);
 		p.u8(typeByte);
-		const values = members.map((inst) => inst.props.get(name)?.value ?? blank(type));
+		// A blank where a member has no value, or holds nothing.
+		if (held < members.length || values.includes(null) || values.includes(undefined))
+			for (let slot = 0; slot < values.length; slot++) values[slot] ??= blank(type);
 		binaryValues(p, `${className}.${name}`, type, values, ref, shared);
 		props.push(sealChunk("PROP", p.done()));
 	}

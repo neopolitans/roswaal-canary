@@ -19,12 +19,17 @@
  * parent are only put in one. A new instance takes what a fresh one starts
  * with in Studio (`classDefaults.ts`), and its own UniqueId.
  *
- * The file written is read back and compared with what was meant, instance by
- * instance and value by value, and refused unless the two agree.
+ * The file written is checked against what was meant before it is handed
+ * over, and refused unless the two agree: where the file changed, when the
+ * change was made on a document the caller keeps (`instanceCheck.ts`), and
+ * otherwise, or where that cannot say, read back whole and compared instance
+ * by instance and value by value.
  */
 
 import { classChain, isSubclassOf } from "../roblox.js";
+import { type BinaryLayout, layoutOf } from "./binary.js";
 import {
+	type Chunk,
 	chunkData,
 	FIRST_CHUNK,
 	putU32,
@@ -34,9 +39,11 @@ import {
 	u32,
 } from "./chunks.js";
 import { baseDefaults, classDefaults } from "./classDefaults.js";
+import { sameAsWritten, sameBytes } from "./compare.js";
 import { type Prop, type RbxDocument, RbxError, type RbxInstance, walk } from "./dom.js";
 import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
 import { readRbx } from "./index.js";
+import { applyChange, checkChange } from "./instanceCheck.js";
 import { classProblem, parentProblem, targetProblem } from "./instanceRules.js";
 import { Bytes, blank, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
 import { parseXml, type XmlElement } from "./xml.js";
@@ -154,10 +161,9 @@ interface Ids {
  */
 function idsFor(doc: RbxDocument): Ids {
 	const taken = new Set(doc.instances.map((inst) => inst.ref));
-	let last = Math.max(
-		-1,
-		...doc.instances.map((inst) => (typeof inst.ref === "number" ? inst.ref : -1)),
-	);
+	let last = -1;
+	for (const inst of doc.instances)
+		if (typeof inst.ref === "number" && inst.ref > last) last = inst.ref;
 	const since2021 = Math.floor((Date.now() - Date.UTC(2021, 0, 1)) / 1000);
 	const session = randomHex(8) + (since2021 >>> 0).toString(16).padStart(8, "0");
 	let index = 0;
@@ -257,7 +263,18 @@ function attach(inst: RbxInstance, parent: RbxInstance, before: RbxInstance | un
 	else parent.children.splice(at, 0, inst);
 }
 
-function apply(doc: RbxDocument, change: InstanceChange<RbxInstance>, ids: Ids): Applied {
+/**
+ * Makes `change` on `doc`. `refers` says whether an instance of a class may
+ * hold a reference, where the file's index knows: on a large place nearly
+ * none does, and every property of every instance was looked at to find the
+ * few that pointed at what a deletion took.
+ */
+function apply(
+	doc: RbxDocument,
+	change: InstanceChange<RbxInstance>,
+	ids: Ids,
+	refers: (className: string) => boolean = () => true,
+): Applied {
 	const applied: Applied = {
 		added: [],
 		removed: new Set(),
@@ -288,7 +305,8 @@ function apply(doc: RbxDocument, change: InstanceChange<RbxInstance>, ids: Ids):
 			applied.was = detach(change.target);
 			doc.instances = doc.instances.filter((inst) => !applied.removed.has(inst));
 			// As Studio does: what pointed at a deleted instance points at nothing.
-			for (const inst of doc.instances)
+			for (const inst of doc.instances) {
+				if (!refers(inst.className)) continue;
 				for (const [name, prop] of inst.props)
 					if (prop.type === "Ref" && applied.removed.has(prop.value as RbxInstance)) {
 						inst.props.set(name, { type: "Ref", value: null });
@@ -299,6 +317,7 @@ function apply(doc: RbxDocument, change: InstanceChange<RbxInstance>, ids: Ids):
 							target: prop.value as RbxInstance,
 						});
 					}
+			}
 			break;
 		}
 		case "move": {
@@ -380,17 +399,84 @@ function apply(doc: RbxDocument, change: InstanceChange<RbxInstance>, ids: Ids):
 // ---------------------------------------------------------------------------
 
 /**
+ * A document a caller keeps as the reading of a place, given to
+ * `changeInstances` with that place's bytes so the place is not read again
+ * to change it. The change is made on the document itself. `changed` is set
+ * once it has been touched: from then the caller keeps it no longer, whether
+ * `changeInstances` returns or throws. When it returns, `takeReadBack` has
+ * the reading of the place written: this document, where the write could be
+ * checked without reading the place, and otherwise a reading of it.
+ */
+export interface KeptDocument {
+	doc: RbxDocument;
+	changed?: boolean;
+}
+
+/** What `changeInstances` answers. */
+interface Made {
+	bytes: Uint8Array;
+	ref: InstanceRef | undefined;
+	undo: InstanceChange<RbxInstance>;
+}
+
+/** `doc`'s layout, when `doc` is the reading of these bytes. */
+function layoutFor(doc: RbxDocument, bytes: Uint8Array): BinaryLayout | undefined {
+	const layout = doc.format === "binary" ? layoutOf(doc) : undefined;
+	return layout && sameBytes(layout.source, bytes) ? layout : undefined;
+}
+
+/**
  * The place with `change` made, the referent of the instance it made or
  * moved, and the change that undoes it, naming instances as the new file
  * does. Throws `RbxError`, leaving nothing changed, for a change Studio would
  * not make or a place this cannot write it into.
+ *
+ * `kept`, the caller's reading of `bytes`, is changed in place of a new
+ * reading of them, where it is a binary place's and still the reading of
+ * these bytes: see `KeptDocument`. The place written from it is checked where
+ * it changed (`instanceCheck.ts`). Where that check says nothing, or the
+ * place could not be written from it, the document is let go and the change
+ * is made again from the bytes alone, as it is without one: read, written
+ * and read back whole.
  */
 export function changeInstances(
 	bytes: Uint8Array,
 	change: InstanceChange,
-): { bytes: Uint8Array; ref: InstanceRef | undefined; undo: InstanceChange<RbxInstance> } {
-	const doc = readRbx(bytes);
-	const byRef = new Map(doc.instances.map((inst) => [inst.ref, inst]));
+	kept?: KeptDocument,
+): Made {
+	const layout = kept ? layoutFor(kept.doc, bytes) : undefined;
+	if (kept && layout) {
+		// A tree put back is fitted to the document it goes into. Each of its
+		// instances is given a map of its own for that, and has the one it came
+		// with again if the change is to be made a second time.
+		const tree =
+			change.kind === "restore"
+				? [...walk([change.tree])].map((inst) => [inst, inst.props] as const)
+				: [];
+		for (const [inst, props] of tree) inst.props = new Map(props);
+		const made = changeDocument(bytes, change, kept.doc, { layout, kept });
+		if (made) return made;
+		for (const [inst, props] of tree) inst.props = props;
+	}
+	return changeDocument(bytes, change, readRbx(bytes)) as Made;
+}
+
+/**
+ * `change` made on `doc`, the reading of `bytes`, and in the place. With
+ * `own`, the document is one a caller keeps and `own.layout` its layout:
+ * undefined, the document spoilt, where the place could not be written from
+ * it or what was written could not be checked. Without, never undefined.
+ */
+function changeDocument(
+	bytes: Uint8Array,
+	change: InstanceChange,
+	doc: RbxDocument,
+	own?: { layout: BinaryLayout; kept: KeptDocument },
+): Made | undefined {
+	const layout = own?.layout;
+	const byRef: ReadonlyMap<InstanceRef, RbxInstance> = layout
+		? layout.byRef
+		: new Map(doc.instances.map((inst) => [inst.ref as InstanceRef, inst]));
 	const find = (ref: InstanceRef) => {
 		const inst = ref === undefined ? undefined : byRef.get(ref);
 		if (!inst) throw new RbxError("That instance is no longer in the place");
@@ -437,13 +523,38 @@ export function changeInstances(
 	if (problem) throw new RbxError(problem);
 
 	const before = [...doc.instances];
-	const applied = apply(doc, resolved, idsFor(doc));
-	const out =
-		doc.format === "binary"
-			? writeBinary(bytes, before, doc, applied)
-			: utf8.encode(writeXml(text.decode(bytes), resolved, applied));
-	// The reading that checked the write is the host's next one of these bytes.
-	keepReadBack(out, readsBack(out, doc));
+	let applied: Applied;
+	let out: Uint8Array;
+	if (own && layout) {
+		// From here the document kept is the reading of neither place, until
+		// the place written has been checked and the document made its reading.
+		own.kept.changed = true;
+		try {
+			applied = apply(doc, resolved, idsFor(doc), refersBy(layout));
+			out = writeBinary(bytes, before, doc, applied, layout);
+		} catch {
+			// Whatever it was, a new reading of the place meets it too, or does not.
+			return undefined;
+		}
+		const checked = checkChange(
+			bytes,
+			out,
+			doc,
+			layout,
+			resolved.kind === "move" ? resolved.target : undefined,
+		);
+		if (!checked) return undefined;
+		applyChange(checked);
+		keepReadBack(out, doc);
+	} else {
+		applied = apply(doc, resolved, idsFor(doc));
+		out =
+			doc.format === "binary"
+				? writeBinary(bytes, before, doc, applied)
+				: utf8.encode(writeXml(text.decode(bytes), resolved, applied));
+		// The reading that checked the write is the host's next one of these bytes.
+		keepReadBack(out, readsBack(out, doc));
+	}
 	// Read after writing: a binary place's referents may have moved to close a gap.
 	let undo: InstanceChange<RbxInstance>;
 	if (resolved.kind === "delete") {
@@ -472,18 +583,58 @@ function joined(parts: readonly Uint8Array[]): Uint8Array {
 	return out;
 }
 
+/**
+ * Whether an instance of a class may hold a reference, by the file's index:
+ * its class has a column of them, or is not one the file has, which a new
+ * instance's may be.
+ */
+function refersBy(layout: BinaryLayout): (className: string) => boolean {
+	const referring = new Set<string>();
+	for (const entry of layout.chunks)
+		if (entry.name === "PROP" && entry.type === 19) {
+			const cls = layout.classes.get(entry.classId as number);
+			if (cls) referring.add(cls.name);
+		}
+	return (className) => referring.has(className) || !layout.ids.has(className);
+}
+
+/**
+ * `layout`, the index of `bytes`' chunks that came with the document, when
+ * the file is framed as it says: the same chunks, each where it has it.
+ */
+function indexOf(
+	chunks: readonly Chunk[],
+	bytes: Uint8Array,
+	layout: BinaryLayout | undefined,
+): BinaryLayout | undefined {
+	if (layout?.chunks.length !== chunks.length) return undefined;
+	for (let at = 0; at < chunks.length; at++)
+		if (
+			chunks[at].name !== layout.chunks[at].name ||
+			chunks[at].whole.byteOffset - bytes.byteOffset !== layout.at[at] ||
+			chunks[at].whole.length !== layout.sizes[at]
+		)
+			return undefined;
+	return layout;
+}
+
 function writeBinary(
 	bytes: Uint8Array,
 	before: readonly RbxInstance[],
 	doc: RbxDocument,
 	applied: Applied,
+	layout?: BinaryLayout,
 ): Uint8Array {
 	const chunks = readChunks(bytes);
-	const opened = chunks.map((chunk) =>
-		chunk.name === "INST" || chunk.name === "PROP" || chunk.name === "PRNT" || chunk.name === "SSTR"
-			? chunkData(chunk)
-			: undefined,
-	);
+	// What each chunk is, by the index where there is one: a chunk is opened
+	// only where its payload is wanted, not every chunk of the place to find
+	// which class each is of.
+	const index = indexOf(chunks, bytes, layout);
+	const opened: (Uint8Array | undefined)[] = [];
+	const open = (at: number): Uint8Array => {
+		opened[at] ??= chunkData(chunks[at]);
+		return opened[at] as Uint8Array;
+	};
 	const label = (data: Uint8Array) => text.decode(data.subarray(8, 8 + u32(data, 4)));
 
 	// The file's classes by number, and a property of each the reader skipped.
@@ -491,12 +642,19 @@ function writeBinary(
 	const unread = new Map<string, string>();
 	const sample = new Map<string, RbxInstance>();
 	for (const inst of before) if (!sample.has(inst.className)) sample.set(inst.className, inst);
+	/** The class each INST and PROP chunk is of, by its number. */
+	const classIds: (number | undefined)[] = [];
 	chunks.forEach((chunk, at) => {
-		const data = opened[at];
-		if (chunk.name === "INST") classOf.set(u32(data!, 0), label(data!));
-		if (chunk.name !== "PROP") return;
-		const className = classOf.get(u32(data!, 0));
-		const prop = label(data!);
+		if (chunk.name !== "INST" && chunk.name !== "PROP") return;
+		const entry = index?.chunks[at];
+		const id = entry?.classId ?? u32(open(at), 0);
+		classIds[at] = id;
+		if (chunk.name === "INST") {
+			classOf.set(id, index?.classes.get(id)?.name ?? label(open(at)));
+			return;
+		}
+		const className = classOf.get(id);
+		const prop = entry?.prop ?? label(open(at));
 		const one = className === undefined ? undefined : sample.get(className);
 		if (className && one && !one.props.has(prop) && !unread.has(className))
 			unread.set(className, prop);
@@ -531,11 +689,17 @@ function writeBinary(
 			renumbered.add(inst);
 			touched.add(inst.className);
 		}
-	if (renumbered.size)
-		for (const inst of doc.instances)
+	if (renumbered.size) {
+		const refers = index ? refersBy(index) : () => true;
+		for (const inst of doc.instances) {
+			if (touched.has(inst.className) || !refers(inst.className)) continue;
 			for (const prop of inst.props.values())
-				if (prop.type === "Ref" && renumbered.has(prop.value as RbxInstance))
+				if (prop.type === "Ref" && renumbered.has(prop.value as RbxInstance)) {
 					touched.add(inst.className);
+					break;
+				}
+		}
+	}
 	const rewritten = [...touched].filter((name) => members.has(name));
 	for (const name of rewritten) {
 		const prop = unread.get(name);
@@ -558,21 +722,22 @@ function writeBinary(
 	for (const [name, id] of idOf) if (id >= total) idOf.set(name, holes.shift()!);
 
 	// The shared strings the file has, in its order, so the indices it holds stay right.
+	// Opened when a class written again holds a shared string, and not before.
 	const shared = new SharedStrings();
 	const tableAt = chunks.findIndex((chunk) => chunk.name === "SSTR");
-	if (tableAt !== -1) {
-		const data = opened[tableAt]!;
-		let p = 8;
-		const entries: { bytes: Uint8Array; hash: Uint8Array }[] = [];
-		for (let i = 0; i < u32(data, 4); i++) {
-			const hash = data.subarray(p, p + 16);
-			const length = u32(data, p + 16);
-			entries.push({ hash, bytes: data.subarray(p + 20, p + 20 + length) });
-			p += 20 + length;
-		}
-		shared.seed(entries);
-	}
-	const seeded = shared.values.length;
+	if (tableAt !== -1)
+		shared.seedWhenAsked(() => {
+			const data = open(tableAt);
+			let p = 8;
+			const entries: { bytes: Uint8Array; hash: Uint8Array }[] = [];
+			for (let i = 0; i < u32(data, 4); i++) {
+				const hash = data.subarray(p, p + 16);
+				const length = u32(data, p + 16);
+				entries.push({ hash, bytes: data.subarray(p + 20, p + 20 + length) });
+				p += 20 + length;
+			}
+			return entries;
+		});
 
 	const ref = new Map(doc.instances.map((inst) => [inst, inst.ref as number]));
 	const written = new Map(
@@ -583,9 +748,9 @@ function writeBinary(
 	);
 
 	let table: Uint8Array | undefined;
-	if (shared.values.length > seeded) {
+	if (shared.added > 0) {
 		const t = new Bytes();
-		t.u32(tableAt === -1 ? 0 : u32(opened[tableAt]!, 0));
+		t.u32(tableAt === -1 ? 0 : u32(open(tableAt), 0));
 		t.u32(shared.values.length);
 		for (const v of shared.values) {
 			t.bytes(v.hash);
@@ -594,14 +759,15 @@ function writeBinary(
 		table = sealChunk("SSTR", t.done());
 	}
 
-	const header = bytes.slice(0, FIRST_CHUNK);
+	// A copy: a Buffer's own `slice` is a view, and the counts were written
+	// into the caller's bytes, which a document kept is then not the reading of.
+	const header = new Uint8Array(bytes.subarray(0, FIRST_CHUNK));
 	putU32(header, 16, total);
 	putU32(header, 20, doc.instances.length);
 	const parts: Uint8Array[] = [header];
 	const lastInst = chunks.map((chunk) => chunk.name).lastIndexOf("INST");
 	let parented = false;
 	chunks.forEach((chunk, at) => {
-		const data = opened[at];
 		if (chunk.name === "SSTR") {
 			parts.push(table ?? chunk.whole);
 			table = undefined;
@@ -610,15 +776,16 @@ function writeBinary(
 				parts.push(table);
 				table = undefined;
 			}
-			const name = classOf.get(u32(data!, 0))!;
+			const was = classIds[at] as number;
+			const name = classOf.get(was)!;
 			const again = written.get(name);
 			const id = idOf.get(name);
 			if (chunk.name === "INST" && again) parts.push(again.inst);
 			else if (!again && id !== undefined) {
 				// A class this change left alone, renumbered if it moved.
-				if (id === u32(data!, 0)) parts.push(chunk.whole);
+				if (id === was) parts.push(chunk.whole);
 				else {
-					const copy = data!.slice();
+					const copy = open(at).slice();
 					putU32(copy, 0, id);
 					parts.push(sealChunk(chunk.name, copy));
 				}
@@ -626,7 +793,7 @@ function writeBinary(
 			if (at === lastInst) for (const name of newClasses) parts.push(written.get(name)!.inst);
 		} else if (chunk.name === "PRNT") {
 			for (const again of written.values()) parts.push(...again.props);
-			parts.push(parents(data!, byFileRef, applied));
+			parts.push(parents(open(at), byFileRef, applied));
 			parented = true;
 		} else parts.push(chunk.whole);
 	});
@@ -879,33 +1046,6 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 // Reading back
 // ---------------------------------------------------------------------------
 
-function sameValue(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	if (typeof a === "number" && typeof b === "number")
-		return (Number.isNaN(a) && Number.isNaN(b)) || Math.fround(a) === Math.fround(b);
-	if (a instanceof Uint8Array || b instanceof Uint8Array)
-		return (
-			a instanceof Uint8Array &&
-			b instanceof Uint8Array &&
-			a.length === b.length &&
-			a.every((x, i) => x === b[i])
-		);
-	if (Array.isArray(a) || Array.isArray(b))
-		return (
-			Array.isArray(a) &&
-			Array.isArray(b) &&
-			a.length === b.length &&
-			a.every((x, i) => sameValue(x, b[i]))
-		);
-	if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-	// An instance, from a reference: the same one if the file names it the same.
-	if ("children" in a || "children" in b) return (a as RbxInstance).ref === (b as RbxInstance).ref;
-	const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-	return [...keys].every((k) =>
-		sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
-	);
-}
-
 /** Throws unless `out` reads back as `doc`: the same instances, parents and values. Answers that reading. */
 function readsBack(out: Uint8Array, doc: RbxDocument): RbxDocument {
 	const fail = (what: string): never => {
@@ -922,7 +1062,7 @@ function readsBack(out: Uint8Array, doc: RbxDocument): RbxDocument {
 		if (now!.props.size !== inst.props.size) fail(inst.name);
 		for (const [name, prop] of inst.props) {
 			const read = now!.props.get(name);
-			if (!read || !sameValue(prop.value, read.value)) fail(`${inst.name}.${name}`);
+			if (!read || !sameAsWritten(prop.value, read.value)) fail(`${inst.name}.${name}`);
 		}
 	}
 	return again;

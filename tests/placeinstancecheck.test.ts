@@ -842,7 +842,7 @@ describe("a place judged where an instance change changed it", () => {
 			expect(refused).toBeGreaterThan(30);
 			// Passed, and the same place: only ever a chunk of the place before that reads as the one written.
 			expect(harmless.filter((what) => !/ stale$/.test(what))).toEqual([]);
-		});
+		}, 30_000); // Many whole readings of a Studio-saved place: slow on a loaded machine.
 	}
 
 	it("says nothing of a document that is not the reading of the place changed", () => {

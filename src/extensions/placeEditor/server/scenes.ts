@@ -27,6 +27,14 @@ interface Kept {
 	root: string;
 	stamp: string;
 	doc: RbxDocument;
+	/**
+	 * The document's list of instances as it was: an instance change is made
+	 * on the session's document now, so the same document at the same stamp
+	 * may hold other instances. A place comes back to a stamp through instance
+	 * changes only by way of a delete, which makes this list anew, so a list
+	 * not this one says the kept scene's instances may not be the place's.
+	 */
+	instances: RbxInstance[];
 	scene: KeptScene;
 }
 
@@ -97,7 +105,13 @@ export class PlaceScenes {
 		}
 		// Not kept, or it could not be: built whole, as it always was.
 		if (!scene) return withUnions(buildPlaceScene(workspace, idOf), workspace, idOf);
-		this.kept = { root: loaded.root, stamp: loaded.stamp, doc: loaded.doc, scene };
+		this.kept = {
+			root: loaded.root,
+			stamp: loaded.stamp,
+			doc: loaded.doc,
+			instances: loaded.doc.instances,
+			scene,
+		};
 		if (changed && this.ctx.checkEditsAfter !== undefined)
 			this.checkLater(loaded, this.ctx.checkEditsAfter);
 		return scene.scene;
@@ -127,7 +141,8 @@ export class PlaceScenes {
 			if (edit.from !== was.stamp || edit.instances === "move") return undefined;
 			return KeptScene.after(was.scene, workspace, idOf, edit.removed);
 		}
-		if (was.doc !== loaded.doc) return undefined;
+		// The same document, holding the same instances (see Kept.instances).
+		if (was.doc !== loaded.doc || was.instances !== loaded.doc.instances) return undefined;
 		// Every change since the scene was asked for, taken together: each
 		// instance's share is worked out from the document as it now is.
 		const changed = new Set<RbxInstance>();

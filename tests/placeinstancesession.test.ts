@@ -273,6 +273,53 @@ describe("the document a session keeps through instance changes", () => {
 			await inStep();
 		}, 120_000);
 
+	it("is kept through names changed between the changes, and a save", async () => {
+		const { session, tree, at, post, inStep } = await open(written());
+		const doc = inside(session).place?.doc;
+		let now = await post("/place/instance", {
+			stamp: tree.stamp,
+			kind: "duplicate",
+			index: at(tree, "Crate"),
+		});
+		// A name is a value of the class just written, and what the outline orders by.
+		for (const [from, to] of [
+			["Barrel", "Zebra"],
+			["Chest", "Aardvark"],
+		]) {
+			await post("/place/property", {
+				stamp: now.stamp,
+				index: at(now, from),
+				property: "Name",
+				value: to,
+			});
+			now = await inStep();
+			expect(at(now, to)).toBeGreaterThan(-1);
+		}
+		const copied = await post("/place/instance", {
+			stamp: now.stamp,
+			kind: "duplicate",
+			index: at(now, "Zebra"),
+		});
+		now = await inStep();
+		expect(now.outline.nodes.filter(([, n]) => n === "Zebra")).toHaveLength(2);
+		const deleted = await post("/place/instance", {
+			stamp: now.stamp,
+			kind: "delete",
+			index: at(now, "Aardvark"),
+		});
+		now = await inStep();
+		// Saved, the place is the file's bytes, read anew: and the document is kept through that too.
+		await post("/place/save", {});
+		now = await inStep();
+		for (const made of [deleted, copied]) {
+			await post("/place/instance", { stamp: now.stamp, ...made.undo });
+			now = await inStep();
+		}
+		expect(now.outline.nodes.filter(([, n]) => n === "Zebra")).toHaveLength(1);
+		expect(at(now, "Aardvark")).toBeGreaterThan(-1);
+		expect(inside(session).place?.doc).toBe(doc);
+	});
+
 	it("is kept through a change the place would not take, which touched nothing", async () => {
 		const { session, tree, at, post, inStep } = await open(written());
 		const doc = inside(session).place?.doc;

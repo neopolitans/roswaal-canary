@@ -496,7 +496,11 @@ describe("a place changed an instance at a time", () => {
 				} catch {
 					return;
 				}
+				// Checked where it changed, by the index of the place's chunks the
+				// document has after an instance change: all but a shared string.
 				const checked = takeChecked(out);
+				const shared = writes.some((w) => w.inst.props.get(w.stored)?.type === "SharedString");
+				expect(checked !== undefined).toBe(!shared);
 				if (checked) expect(applyChecked(checked)).toBeDefined();
 				else doc = takeReadBack(out) as RbxDocument;
 				bytes = out;

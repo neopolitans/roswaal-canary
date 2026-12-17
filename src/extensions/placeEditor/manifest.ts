@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.147.0",
+	version: "0.147.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.147.1",
+			roswaal: "1.1.0-canary.395",
+			date: "2026-12-17",
+			text: "Material base looks at Reflectance 0, Level 21, fitted to Studio's captures of test plates (grey, red and white grids, a shaded wall, wide metal plates), same camera: MATERIAL_TINT per material (37), texture strength refitted to each plate's spread (max(...,0) guard), METAL_DIFFUSE_CUT 0.88 for the sun and METAL_FILL_CUT 0.31 for the ambient, METAL_SHARE (DiamondPlate 0.6, CorrodedMetal 0.32), METAL_SUN_SHINE 13 / METAL_SUN_GLOSS 4.5. REFLECT_HIGHLIGHT removed: the wide plates showed the metal row's change was the angle, so reflectanceShown is 0 for metals. Sunlit plates within 0-3 levels of Studio's but Rubber. Open: CorrodedMetal and CrackedLava need coloured art; DiamondPlate and Foil relief; WebGL2 shaded faces ~8 levels darker.",
+		},
 		{
 			version: "0.147.0",
 			roswaal: "1.1.0-canary.394",

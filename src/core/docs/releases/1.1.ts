@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.395",
+		date: "2026-12-17",
+		headline: "Each material looks closer to how it does in Studio.",
+		changed: [
+			"Materials carry their own tint and show their texture as strongly as in Studio: Wood warmer, Marble bluer, Cardboard and the darker stones no longer pale.",
+			"Metal, DiamondPlate, Foil and CorrodedMetal keep their light on a shaded side, and Metal's sun highlight is brighter and tighter. A metal's Reflectance changes nothing, as in Studio.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.394",
 		date: "2026-12-17",
 		headline: "Editing a place is much faster.",

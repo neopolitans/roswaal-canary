@@ -122,7 +122,10 @@ async function open(bytes: Uint8Array, checkPlaceEdits = true, checkPlaceEditsAf
 		const now = await bytesNow();
 		const tree = (await session.handle("GET", "/place")) as Tree;
 		const kept = inside(session).place;
-		expect(kept?.stamp).toBe(`place.rbxl:${fingerprint(now)}`);
+		// The edits' own stamp, which a re-reading makes new (see heldToKept), or the file's.
+		const held = [...inside(session).unsaved.values()][0];
+		expect(kept?.stamp).toBe(held?.stamp ?? `place.rbxl:${fingerprint(now)}`);
+		expect(kept?.stamp.startsWith(`place.rbxl:${fingerprint(now)}`)).toBe(true);
 		expect(tree.stamp).toBe(kept?.stamp);
 		const read = readRbx(now);
 		expect(documentDifference(kept!.doc, read)).toBeUndefined();
@@ -543,6 +546,49 @@ describe("the check a canary build makes of each change kept", () => {
 		expect(inside(session).pendingCheck).toBeNull();
 	});
 
+	it("says so at a drag too, and only in the project it was found in", async () => {
+		const { session, tree, change, at, post } = await drifted(true);
+		await change();
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		inside(session).checkKept();
+		errors.mockRestore();
+		const step = (await session.handle("GET", "/place")) as Tree;
+		const drag = () =>
+			post("/place/instance", {
+				stamp: step.stamp,
+				kind: "transform",
+				items: [at(step, "Crate")],
+				by: { position: [0, 3, 0], rotation: IDENTITY },
+			});
+		await expect(drag()).rejects.toThrow(/differed in Barrel\.Transparency/);
+		await expect(drag()).resolves.toBeDefined();
+		expect(tree.stamp).toBeDefined();
+	});
+
+	it("is not said in another project than the one it was found in", async () => {
+		const { session, change } = await drifted(true);
+		await change();
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		inside(session).checkKept();
+		errors.mockRestore();
+		const other = await mkdtemp(path.join(os.tmpdir(), "roswaal-inplace-other-"));
+		try {
+			await writeFile(path.join(other, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+			await writeFile(path.join(other, "place.rbxl"), written());
+			await mkdir(path.join(other, ".roswaal"), { recursive: true });
+			await session.openAt(other);
+			const there = (await session.handle("GET", "/place")) as Tree;
+			const crate = there.outline.nodes.findIndex(([, n]) => n === "Crate");
+			await expect(
+				session.handle("POST", "/place/property", {
+					body: { stamp: there.stamp, index: crate, property: "Transparency", value: 0.5 },
+				}),
+			).resolves.toBeDefined();
+		} finally {
+			await rm(other, { recursive: true, force: true });
+		}
+	});
+
 	it("is not made by a release build", async () => {
 		const { session, change } = await drifted(false);
 		await expect(change()).resolves.toBeDefined();
@@ -550,6 +596,88 @@ describe("the check a canary build makes of each change kept", () => {
 		expect(
 			inside(session).place?.order.some((i) => i.props.get("Transparency")?.value === 0.9),
 		).toBe(true);
+	});
+});
+
+describe("the timer the canary check waits on", () => {
+	it("does nothing when it finds a newer place kept than the one it was set for", async () => {
+		const { session, tree, at, post } = await open(written(), true, 60_000);
+		await post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "CFrame",
+			value: { position: [0, 5, 0] },
+		});
+		const waiting = inside(session).pendingCheck;
+		expect(waiting).not.toBeNull();
+		// An instance added: the place is read again, under a new stamp, and no check is set.
+		const step = (await session.handle("GET", "/place")) as Tree;
+		await post("/place/instance", {
+			stamp: step.stamp,
+			kind: "add",
+			index: at(step, "Workspace"),
+			className: "Part",
+			name: "Extra",
+		});
+		const newer = inside(session).place;
+		expect(newer?.stamp).not.toBe(step.stamp);
+		expect(newer?.order.some((i) => i.name === "Extra")).toBe(true);
+		expect(inside(session).pendingCheck).toBe(waiting);
+		// The check set for the place before finds this one, and leaves it be.
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			inside(session).checkKept();
+			expect(errors).not.toHaveBeenCalled();
+		} finally {
+			errors.mockRestore();
+		}
+		expect(inside(session).pendingCheck).toBeNull();
+		expect(inside(session).place).toBe(newer);
+		// And nothing is said at the next change.
+		const now = (await session.handle("GET", "/place")) as Tree;
+		await expect(
+			post("/place/property", {
+				stamp: now.stamp,
+				index: at(now, "Chest"),
+				property: "Transparency",
+				value: 0.5,
+			}),
+		).resolves.toBeDefined();
+	});
+
+	it("is set again by each change, the one before cleared", async () => {
+		const { session, tree, at, post } = await open(written(), true, 1000);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const fade = async (value: number) => {
+				const now = (await session.handle("GET", "/place")) as Tree;
+				await post("/place/property", {
+					stamp: now.stamp,
+					index: at(tree, "Crate"),
+					property: "Transparency",
+					value,
+				});
+			};
+			await fade(0.25);
+			const first = inside(session).pendingCheck;
+			expect(first).not.toBeNull();
+			expect(vi.getTimerCount()).toBe(1);
+			vi.advanceTimersByTime(600);
+			await fade(0.5);
+			const second = inside(session).pendingCheck;
+			expect(second).not.toBe(first);
+			// One timer waits, the second change's: the first's is gone.
+			expect(vi.getTimerCount()).toBe(1);
+			// When the first would have run, the second still waits.
+			vi.advanceTimersByTime(600);
+			expect(inside(session).pendingCheck).toBe(second);
+			// And runs 1000 ms after the change that set it.
+			vi.advanceTimersByTime(400);
+			expect(inside(session).pendingCheck).toBeNull();
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
@@ -572,17 +700,27 @@ describe("edits leaving the session, for the file or a download", () => {
 		// A release build: no change is held to a reading of its bytes as it is made.
 		const { session, change, post, inStep, bytesNow } = await drifted(false);
 		const original = await disk();
-		await change();
+		const shown = (await change()) as { stamp: string };
 		const edits = await bytesNow();
-		expect(await fault(post("/place/save", {}))).toMatch(
-			/place\.rbxl was not saved: .* differ in Barrel\.Transparency/,
-		);
+		const message = await fault(post("/place/save", {}));
+		expect(message).toMatch(/place\.rbxl was not saved: .* in Barrel\.Transparency/);
+		// Nothing that would lose them: on the website a reload would.
+		expect(message).toMatch(/still held/);
+		expect(message).not.toMatch(/[Rr]eload/);
 		// The file as it was, no backup made, and the edits still there to save.
 		expect(await disk()).toEqual(original);
 		expect(await backups()).toEqual([]);
 		expect(await bytesNow()).toBe(edits);
 		// The document was let go: the place is read again, and that reading saves.
 		expect(inside(session).place).toBeNull();
+		// A new stamp, so every view reads the edits again rather than keep what it shows.
+		const again = (await session.handle("GET", "/place", {
+			query: { known: shown.stamp },
+		})) as Tree & {
+			unchanged?: true;
+		};
+		expect(again.unchanged).toBeUndefined();
+		expect(again.stamp).not.toBe(shown.stamp);
 		expect((await inStep()).unsaved).toBe(true);
 		const saved = (await post("/place/save", {})) as Tree & { backup?: string };
 		expect(saved.unsaved).toBeUndefined();
@@ -598,7 +736,7 @@ describe("edits leaving the session, for the file or a download", () => {
 			await change();
 			const edits = await bytesNow();
 			expect(await fault(session.handle("GET", "/export", { query }))).toMatch(
-				/place\.rbxl was not exported: .* differ in Barrel\.Transparency/,
+				/place\.rbxl was not exported: .* in Barrel\.Transparency\. .*export again/,
 			);
 			// The document was let go: the next export reads the place, and has it.
 			await inStep();
@@ -622,8 +760,56 @@ describe("edits leaving the session, for the file or a download", () => {
 		// The edits cut short, as no write leaves them.
 		const [edits] = [...inside(session).unsaved.values()];
 		edits.bytes = edits.bytes.subarray(0, edits.bytes.length - 40);
-		expect(await fault(post("/place/save", {}))).toMatch(/was not saved: .*can be read at all/);
+		expect(await fault(post("/place/save", {}))).toMatch(
+			/was not saved: its edits cannot be read .*Revert lets them go/,
+		);
 		expect(await disk()).toEqual(original);
+	});
+
+	/**
+	 * A change made while a save writes the file is kept: in the file, or held
+	 * unsaved and begun from the save, which the next save writes with no
+	 * question of the file changing on disk. canary.388 deleted the edits
+	 * after any save, so a change sent during one was answered and then lost.
+	 */
+	it("keep a change made while a save writes the file", async () => {
+		for (const delay of [0, 1, 3, 10, 30]) {
+			const { session, tree, at, post } = await open(written(), false);
+			const crate = at(tree, "Crate");
+			const first = (await post("/place/property", {
+				stamp: tree.stamp,
+				index: crate,
+				property: "Transparency",
+				value: 0.25,
+			})) as { stamp: string };
+			const saving = post("/place/save", {});
+			await new Promise((r) => setTimeout(r, delay));
+			const during = post("/place/property", {
+				stamp: first.stamp,
+				index: crate,
+				property: "Reflectance",
+				value: 0.75,
+			}).catch((err: unknown) => err);
+			await saving;
+			const made = await during;
+			const reflectance = async () =>
+				(readRbx(await disk())
+					.instances.find((i) => i.name === "Crate")
+					?.props.get("Reflectance")?.value as number | undefined) ?? 0;
+			// A refusal (409: the place moved under it) is fine; a change answered and then lost is not.
+			if (made instanceof Error) {
+				expect((made as HttpError).status).toBe(409);
+				await rm(root, { recursive: true, force: true });
+				continue;
+			}
+			if ((await reflectance()) !== 0.75) {
+				expect(inside(session).unsaved.size).toBe(1);
+				await post("/place/save", {});
+			}
+			expect(await reflectance()).toBe(0.75);
+			expect(inside(session).unsaved.size).toBe(0);
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 
 	it("are saved as they are when they read as the document kept, and a save with none writes nothing", async () => {

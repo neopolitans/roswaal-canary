@@ -14,10 +14,12 @@ import {
 	placeHasKeys,
 	placeSteps,
 	recorded,
+	STEPS_BUDGET,
 	seen,
 	setHistory,
 	setPlaceInFront,
 	setPlaceStepper,
+	setStepsBudget,
 	stepPlace,
 	taken,
 	undoKey,
@@ -79,6 +81,37 @@ describe("the place's history", () => {
 		expect(h.undo).toHaveLength(LIMIT);
 		expect(h.undo[0].label).toBe("5");
 		expect(taken(EMPTY, "undo")).toBeNull();
+	});
+
+	it("keeps steps to a size, the oldest let go and the newest always kept", () => {
+		const big = (label: string, chars: number): PlaceStep => ({
+			kind: "property",
+			index: 0,
+			property: "Name",
+			raw: { type: "String", value: "x".repeat(chars) } as never,
+			label,
+		});
+		setStepsBudget(10_000);
+		try {
+			let h = seen(EMPTY, "s");
+			for (let i = 0; i < 10; i++) h = recorded(h, big(String(i), 3_000), `s${i}`);
+			// About 3,100 characters each: three fit.
+			expect(h.undo.map((s) => s.label)).toEqual(["7", "8", "9"]);
+			// One bigger than the whole budget is still kept, alone.
+			h = recorded(h, big("huge", 50_000), "s10");
+			expect(h.undo.map((s) => s.label)).toEqual(["huge"]);
+			// Redo is held to it the same way.
+			let r = seen(EMPTY, "r");
+			for (let i = 0; i < 5; i++) r = recorded(r, big(String(i), 3_000), `r${i}`);
+			expect(r.undo).toHaveLength(3);
+			// Each undone step goes to redo, held to the budget as undo is.
+			r = { ...r, redo: [big("a", 3_000), big("b", 3_000), big("c", 3_000)] };
+			const t = taken(r, "undo")!;
+			r = applied(t.rest, "undo", t.step, "u");
+			expect(r.redo.map((s) => s.label)).toEqual(["b", "c", "4"]);
+		} finally {
+			setStepsBudget(STEPS_BUDGET);
+		}
 	});
 });
 

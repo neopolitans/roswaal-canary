@@ -205,7 +205,11 @@ export function sceneEffects(
 	return { beams, emitters };
 }
 
-function beamOf(inst: RbxInstance, id: number | undefined): SceneBeam | undefined {
+/**
+ * A Beam as the scene has it, or none for one that shows nothing. It reads
+ * its two Attachments, and what each of those is in.
+ */
+export function beamOf(inst: RbxInstance, id: number | undefined): SceneBeam | undefined {
 	if (id === undefined || !isEnabled(inst)) return undefined;
 	const a0 = inst.props.get("Attachment0")?.value as RbxInstance | null | undefined;
 	const a1 = inst.props.get("Attachment1")?.value as RbxInstance | null | undefined;
@@ -244,7 +248,11 @@ function beamOf(inst: RbxInstance, id: number | undefined): SceneBeam | undefine
 /** The flipbook grids Enum.ParticleFlipbookLayout names, columns by rows. */
 const FLIPBOOK_GRIDS: Record<number, number> = { 1: 2, 2: 4, 3: 8 };
 
-function emitterOf(inst: RbxInstance, id: number | undefined): SceneEmitter | undefined {
+/**
+ * A ParticleEmitter as the scene has it, or none for one that shows nothing.
+ * It reads the part it is in, or the Attachment it is in and what that is in.
+ */
+export function emitterOf(inst: RbxInstance, id: number | undefined): SceneEmitter | undefined {
 	if (id === undefined || !isEnabled(inst)) return undefined;
 	const holder = inst.parent;
 	if (!holder) return undefined;

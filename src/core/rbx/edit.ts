@@ -14,8 +14,13 @@
  * `Source` are left out: a name is what the project's files find an instance
  * by, and a script's source is its project file's to write.
  *
- * The file written is read back before it is handed over, and refused unless
- * it holds the new value and every instance the old one did.
+ * The file written is checked before it is handed over, and refused unless
+ * it holds the new value and everything else the old one did. A binary place
+ * is checked where it changed: every chunk the write left is the bytes it
+ * was, and the one it rewrote is read as the reader reads it, every value in
+ * it held to what was asked for or to what the document has. An XML place,
+ * a shared string, and a place whose document was read from other bytes are
+ * read back whole.
  */
 
 import { toBase64 } from "../base64.js";
@@ -23,8 +28,21 @@ import { md5 } from "../md5.js";
 import { isInstanceClass, isSubclassOf } from "../roblox.js";
 import type { EngineProperty } from "../robloxEngine.js";
 import { ENGINE } from "../robloxEngine.js";
-import { isBinaryRbx } from "./binary.js";
 import {
+	type BinaryLayout,
+	type ClassChunk,
+	columnKey,
+	isBinaryRbx,
+	layoutOf,
+	noteValue,
+	Reader,
+	readInst,
+	readValues,
+	setLayout,
+	slotIn,
+} from "./binary.js";
+import {
+	type Chunk,
 	chunkData,
 	FIRST_CHUNK,
 	putReferents,
@@ -36,13 +54,16 @@ import {
 	zigzag,
 } from "./chunks.js";
 import { defaultsOf } from "./classDefaults.js";
+import { exactly, sameBytes } from "./compare.js";
 import {
+	asRbxError,
 	type CFrameValue,
 	type Prop,
 	type PropType,
 	type RbxDocument,
 	RbxError,
 	type RbxInstance,
+	text,
 } from "./dom.js";
 import { readRbx } from "./index.js";
 import {
@@ -442,8 +463,15 @@ export function writeProperty(
 	inst: RbxInstance,
 	stored: string,
 	value: unknown,
+	options: WriteOptions = {},
 ): Uint8Array {
-	return writeProperties(bytes, doc, [{ inst, stored, value }]);
+	return writeProperties(bytes, doc, [{ inst, stored, value }], options);
+}
+
+/** How `writeProperties` checks what it wrote. */
+export interface WriteOptions {
+	/** Read the whole file back, whatever was written: for a place just given a property it lacked. */
+	whole?: boolean;
 }
 
 /** One value `writeProperties` writes: `inst`'s `stored`, in the form `storedValue` gives. */
@@ -456,30 +484,36 @@ export interface PropertyWrite {
 /**
  * The place with each of `writes` written, in one pass over the file: a drag
  * moves every part of a Model at once. Nothing else in the file changes, and
- * the file is read back once, every value checked. A shared string is written
+ * the file is checked once, every value in it. A shared string is written
  * alone.
  */
 export function writeProperties(
 	bytes: Uint8Array,
 	doc: RbxDocument,
 	writes: readonly PropertyWrite[],
+	options: WriteOptions = {},
 ): Uint8Array {
 	if (writes.length === 0) return bytes;
-	const edits = writes.map(({ inst, stored, value }) => {
-		if (inst.ref === undefined) throw new RbxError(`"${inst.name}" has no identity in the file`);
-		const prop = inst.props.get(stored);
-		if (!prop) throw new RbxError(`"${inst.name}" has no ${stored} in the file`);
-		return { ref: inst.ref, stored, type: prop.type, value };
-	});
+	const edits = typed(writes);
 	if (edits.length > 1 && edits.some((e) => e.type === "SharedString"))
 		throw new RbxError("a shared string is written on its own");
 	let out: Uint8Array;
 	if (doc.format === "binary") {
 		if (!isBinaryRbx(bytes)) throw new RbxError("the document was read from a different file");
+		// The document's layout, when the document is the reading of these bytes.
+		const layout = layoutFor(doc, bytes);
 		out = writeBinary(
 			bytes,
 			edits.map((e) => ({ ...e, ref: e.ref as number })),
+			layout,
 		);
+		// Checked where it changed, unless it is to be read back whole.
+		const whole = options.whole || edits.some((e) => e.type === "SharedString");
+		const write = layout && !whole ? checkWritten(bytes, out, doc, layout, edits) : undefined;
+		if (write) {
+			checked = { bytes: out, write };
+			return out;
+		}
 	} else {
 		out = writeXml(
 			new TextDecoder().decode(bytes),
@@ -503,12 +537,277 @@ export function writeProperties(
 	return out;
 }
 
+/** One value written: `PropertyWrite`'s, the instance's referent, and the type the document has the property as. */
+interface TypedWrite extends PropertyWrite {
+	ref: number | string;
+	type: PropType;
+}
+
+function typed(writes: readonly PropertyWrite[]): TypedWrite[] {
+	return writes.map(({ inst, stored, value }) => {
+		if (inst.ref === undefined) throw new RbxError(`"${inst.name}" has no identity in the file`);
+		const prop = inst.props.get(stored);
+		if (!prop) throw new RbxError(`"${inst.name}" has no ${stored} in the file`);
+		return { inst, ref: inst.ref, stored, type: prop.type, value };
+	});
+}
+
+/**
+ * Whether `out` is the binary place `before` with `writes` made and nothing
+ * else changed, judged where the two differ: `writeProperties`' own check of
+ * what it wrote. `doc` is the reading of `before`, as it was before the write.
+ * Throws `RbxError` for a file that is anything else. False when it cannot
+ * judge that way -- `doc` is not a reading of `before`, or a shared string
+ * was written -- which is when `writeProperties` reads the file back whole.
+ */
+export function checkWrite(
+	before: Uint8Array,
+	out: Uint8Array,
+	doc: RbxDocument,
+	writes: readonly PropertyWrite[],
+): boolean {
+	const edits = typed(writes);
+	const layout = edits.some((e) => e.type === "SharedString") ? undefined : layoutFor(doc, before);
+	return layout !== undefined && checkWritten(before, out, doc, layout, edits) !== undefined;
+}
+
+/** `doc`'s layout, when `doc` is the reading of `bytes`: of these bytes, or of others the same. */
+function layoutFor(doc: RbxDocument, bytes: Uint8Array): BinaryLayout | undefined {
+	const layout = layoutOf(doc);
+	return layout && sameBytes(layout.source, bytes) ? layout : undefined;
+}
+
+/** One value a checked write wrote: the property as the written place reads. */
+export interface PropertyChange {
+	inst: RbxInstance;
+	stored: string;
+	prop: Prop;
+}
+
+/**
+ * A write `writeProperties` checked where the place changed: what the holder
+ * of the document needs to have it read as the written place does, without
+ * reading that place. See `applyChecked`.
+ */
+export interface CheckedWrite {
+	/** The document written to: the reading of the place as it was. */
+	doc: RbxDocument;
+	/**
+	 * Each value written, decoded from the chunk it was written into, so a
+	 * float is the 32 bits the file holds and a CFrame's rotation its matrix:
+	 * `doc` with these in place is what reading the written place gives.
+	 */
+	changes: readonly PropertyChange[];
+	/** `doc`'s layout when the write was checked: still its layout while nothing else has changed it. */
+	from: BinaryLayout;
+	/** The written place's layout. */
+	to: BinaryLayout;
+}
+
+/** The write `writeProperties` last checked where the place changed, by the bytes written. */
+let checked: { bytes: Uint8Array; write: CheckedWrite } | null = null;
+
+/**
+ * What a checked write changed, once, by the bytes `writeProperties` handed
+ * over; undefined for bytes it read back whole (`takeReadBack` has those) and
+ * for any others. To be taken as soon as the write returns: the next write
+ * takes its place.
+ */
+export function takeChecked(bytes: Uint8Array): CheckedWrite | undefined {
+	if (checked?.bytes !== bytes) return undefined;
+	const { write } = checked;
+	checked = null;
+	return write;
+}
+
+/**
+ * Makes `write.doc` the reading of the place written: each changed property
+ * a new `Prop` in the old one's place in its instance's map -- no value is
+ * changed where it stands, so whatever holds an old one keeps what it held --
+ * and a new Name the instance's name too, as the reader gives it. `renamed`
+ * says one was, which is when an outline made from the document is stale.
+ *
+ * Undefined, the document untouched, when it has changed since the write was
+ * checked: it is the reading of some other place by now, and the place
+ * written has to be read.
+ */
+export function applyChecked(write: CheckedWrite): { renamed: boolean } | undefined {
+	if (layoutOf(write.doc) !== write.from) return undefined;
+	let renamed = false;
+	for (const { inst, stored, prop } of write.changes) {
+		inst.props.set(stored, prop);
+		// Its class's columns, where an instance change keeps them, have it too.
+		noteValue(write.to, inst, stored, prop.value);
+		if (stored === "Name" && prop.type === "String") {
+			inst.name = text(prop.value);
+			renamed = true;
+		}
+	}
+	setLayout(write.doc, write.to);
+	return { renamed };
+}
+
+/** The edits to one column of a class: one PROP chunk's. */
+interface CheckedColumn {
+	cls: ClassChunk;
+	edits: TypedWrite[];
+	/** The column as the written file has it, once its chunk is read: a value an instance. */
+	values?: unknown[];
+}
+
+/**
+ * Checks `out`, written from `before` with `edits` made, where it differs
+ * from `before`. `layout` is the reading of `before` the edits' instances are
+ * from. Throws `RbxError` unless `out` is `before` with each edit's value in
+ * place and nothing else changed:
+ *
+ * - the same chunks through `END`, and nothing after it;
+ * - the header, and every chunk no edit names, byte for byte what it was;
+ * - each chunk that differs a `PROP` chunk of an edited column, read with the
+ *   reader's own `readValues`, its instances in the order the written file's
+ *   `INST` chunk lists them: every edited value what was asked for, and every
+ *   other what the document has.
+ *
+ * Answers what was written, for the document to take: each value as the
+ * written file reads, and that file's layout, its chunks where they now are.
+ * Undefined, with nothing judged, when the instances are not of `layout`:
+ * the caller reads the file back whole.
+ */
+function checkWritten(
+	before: Uint8Array,
+	out: Uint8Array,
+	doc: RbxDocument,
+	layout: BinaryLayout,
+	edits: readonly TypedWrite[],
+): CheckedWrite | undefined {
+	const columns = new Map<string, CheckedColumn>();
+	for (const e of edits) {
+		const classId = layout.ids.get(e.inst.className);
+		const cls = classId === undefined ? undefined : layout.classes.get(classId);
+		if (!cls || slotIn(cls, e.inst) === undefined) return undefined;
+		const key = columnKey(classId as number, e.stored);
+		const column = columns.get(key) ?? { cls, edits: [] };
+		column.edits.push(e);
+		columns.set(key, column);
+	}
+	const fail = (what: string): never => {
+		throw new RbxError(`${what} did not read back as written, so the place was left as it was`);
+	};
+	const changes: PropertyChange[] = [];
+	try {
+		const was = readChunks(before);
+		const now = readChunks(out);
+		const end = now[now.length - 1].whole;
+		if (
+			now.length !== was.length ||
+			end.byteOffset - out.byteOffset + end.length !== out.length ||
+			!sameBytes(before.subarray(0, FIRST_CHUNK), out.subarray(0, FIRST_CHUNK))
+		)
+			fail("The place's chunks");
+		for (let i = 0; i < now.length; i++) {
+			if (sameBytes(was[i].whole, now[i].whole)) continue;
+			if (was[i].name !== "PROP" || now[i].name !== "PROP") fail(`A ${was[i].name.trim()} chunk`);
+			const r = new Reader(chunkData(now[i]));
+			const classId = r.u32();
+			const stored = text(r.string());
+			const typeByte = r.u8();
+			const column = columns.get(columnKey(classId, stored));
+			// A column no edit names, or the second chunk of one.
+			if (!column || column.values) return fail(stored);
+			// The chunk that was this column's: its header is as it was. By the
+			// index, and by the chunk as it was where the index says otherwise.
+			const entry = layout.chunks[i];
+			if (entry?.classId !== classId || entry.prop !== stored || entry.type !== typeByte) {
+				const old = new Reader(chunkData(was[i]));
+				if (old.u32() !== classId || text(old.string()) !== stored || old.u8() !== typeByte)
+					fail(stored);
+			}
+			const { cls } = column;
+			const type = column.edits[0].type;
+			if (typeByte !== TYPE_BYTE[type] || !listsAs(now, layout, classId, cls)) fail(stored);
+			const decoded = readValues(r, typeByte, cls.instances.length, []);
+			if (!decoded || decoded[0] !== type) return fail(stored);
+			const values =
+				type === "Ref"
+					? decoded[1].map((ref) => layout.byRef.get(ref as number) ?? null)
+					: decoded[1];
+			column.values = values;
+			const edited = new Set(column.edits.map((e) => slotIn(cls, e.inst)));
+			cls.instances.forEach((inst, slot) => {
+				if (edited.has(slot)) return;
+				const kept = inst.props.get(stored);
+				if (!kept || kept.type !== type || !exactly(kept.value, values[slot]))
+					fail(`${inst.name}.${stored}`);
+			});
+		}
+		for (const { cls, edits: asked, values } of columns.values())
+			for (const e of asked) {
+				// A chunk left byte for byte holds what the document has.
+				const value = values
+					? values[slotIn(cls, e.inst) as number]
+					: e.inst.props.get(e.stored)?.value;
+				if (!same(e.type, value, e.value)) fail(e.stored);
+				if (values) changes.push({ inst: e.inst, stored: e.stored, prop: { type: e.type, value } });
+			}
+		// The written file's index: what each chunk is has not changed, and
+		// where each is has, after a chunk rewritten to another length.
+		const to: BinaryLayout = {
+			...layout,
+			source: out,
+			at: now.map((chunk) => chunk.whole.byteOffset - out.byteOffset),
+			sizes: now.map((chunk) => chunk.whole.length),
+		};
+		return { doc, changes, from: layout, to };
+	} catch (error) {
+		throw asRbxError(error, "the file is damaged");
+	}
+}
+
+/**
+ * Whether the written file lists class `classId`'s instances as `cls` has
+ * them: its `INST` chunk, found by the index and read as the reader reads it.
+ */
+function listsAs(
+	chunks: readonly Chunk[],
+	layout: BinaryLayout,
+	classId: number,
+	cls: ClassChunk,
+): boolean {
+	const lists = (chunk: Chunk | undefined): boolean | undefined => {
+		if (chunk?.name !== "INST") return undefined;
+		const data = chunkData(chunk);
+		if (u32(data, 0) !== classId) return undefined;
+		const { refs } = readInst(new Reader(data));
+		return (
+			refs.length === cls.instances.length &&
+			refs.every((ref, slot) => cls.instances[slot].ref === ref)
+		);
+	};
+	const indexed = lists(chunks[layout.insts.get(classId) ?? -1]);
+	if (indexed !== undefined) return indexed;
+	// Not where the index has it: found as it was before there was an index.
+	for (const chunk of chunks) {
+		const found = lists(chunk);
+		if (found !== undefined) return found;
+	}
+	return false;
+}
+
 /**
  * The place `writeProperties` last read back, by the bytes it read: the host
  * loads those same bytes next, and parsed them a second time, a whole large
  * place for each edit, undo and redo (the author's iPad, 16 Dec 2026).
  */
 let readBack: { bytes: Uint8Array; doc: RbxDocument } | null = null;
+
+/**
+ * Keeps `doc`, read from `bytes` to check a write made elsewhere, for
+ * `takeReadBack`: an instance added, moved or deleted reads its place back
+ * whole too (`instances.ts`), and the host parsed those bytes again after it.
+ */
+export function keepReadBack(bytes: Uint8Array, doc: RbxDocument): void {
+	readBack = { bytes, doc };
+}
 
 /** The document already read from exactly these bytes by a write, once; else undefined. */
 export function takeReadBack(bytes: Uint8Array): RbxDocument | undefined {
@@ -782,6 +1081,7 @@ function putTransposed(out: Uint8Array, base: number, count: number, slot: numbe
 
 /** One value into a binary place: the instance by its referent. */
 interface BinaryEdit {
+	inst: RbxInstance;
 	ref: number;
 	stored: string;
 	type: PropType;
@@ -791,7 +1091,14 @@ interface BinaryEdit {
 	written?: boolean;
 }
 
-function writeBinary(bytes: Uint8Array, edits: BinaryEdit[]): Uint8Array {
+/**
+ * `bytes` with each of `edits` written. `layout`, when given, is the reading
+ * of `bytes` the edits' instances are from: its index says which chunk each
+ * edit is in, so only those are opened. Without one, or where the file is not
+ * as the index says, every `INST` and `PROP` chunk is opened to find them, as
+ * they always were: the bytes written are the same either way.
+ */
+function writeBinary(bytes: Uint8Array, edits: BinaryEdit[], layout?: BinaryLayout): Uint8Array {
 	for (const e of edits) {
 		if (TYPE_BYTE[e.type] === undefined)
 			throw new RbxError(`a ${e.type} value is not written here`);
@@ -800,13 +1107,31 @@ function writeBinary(bytes: Uint8Array, edits: BinaryEdit[]): Uint8Array {
 			const shared = withShared(bytes, e.value as Uint8Array);
 			bytes = shared.bytes;
 			e.value = shared.index;
+			// No longer the bytes the index is of.
+			layout = undefined;
 		}
 	}
+	const chunks = readChunks(bytes);
+	const found = layout && rewrittenByIndex(bytes, chunks, layout, edits);
+	if (found) {
+		const parts = [bytes.subarray(0, FIRST_CHUNK)];
+		chunks.forEach((chunk, i) => {
+			parts.push(found.get(i) ?? chunk.whole);
+		});
+		const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+		let o = 0;
+		for (const part of parts) {
+			out.set(part, o);
+			o += part.length;
+		}
+		return out;
+	}
+
 	const byRef = new Map<number, BinaryEdit[]>();
 	for (const e of edits) byRef.set(e.ref, [...(byRef.get(e.ref) ?? []), e]);
 	const parts: Uint8Array[] = [bytes.subarray(0, FIRST_CHUNK)];
 
-	for (const chunk of readChunks(bytes)) {
+	for (const chunk of chunks) {
 		const { name, whole } = chunk;
 		if (name !== "INST" && name !== "PROP") {
 			parts.push(whole);
@@ -829,20 +1154,7 @@ function writeBinary(bytes: Uint8Array, edits: BinaryEdit[]): Uint8Array {
 			parts.push(whole);
 			continue;
 		}
-		const at = 8 + nameLength;
-		const typeByte = TYPE_BYTE[here[0].type] as number;
-		if (data[at] !== typeByte) throw new RbxError(`${label} is not stored as a ${here[0].type}`);
-		let out = data;
-		// CFrames are rebuilt a chunk at a time, every value in it at once.
-		if (typeByte === 16 || typeByte === 30) {
-			const values = new Map(here.map((e) => [e.target!.slot, e.value as CFrameValue]));
-			const count = here[0].target!.count;
-			out =
-				typeByte === 16
-					? patchCFrame(data, at + 1, count, values)
-					: patchOptionalCFrame(data, at + 1, count, values);
-		} else for (const e of here) out = patch(out, at + 1, typeByte, e.target!, e.value);
-		parts.push(sealChunk("PROP", out));
+		parts.push(rewrittenChunk(data, 8 + nameLength, label, here));
 		for (const e of here) e.written = true;
 	}
 	const missed = edits.find((e) => !e.written);
@@ -853,6 +1165,106 @@ function writeBinary(bytes: Uint8Array, edits: BinaryEdit[]): Uint8Array {
 	for (const part of parts) {
 		out.set(part, o);
 		o += part.length;
+	}
+	return out;
+}
+
+/**
+ * A PROP chunk, sealed, with `here` written into it: the edits to its column,
+ * each with its `target`. `data` is the chunk's payload, `at` where its type
+ * byte is, and `label` its property's name.
+ */
+function rewrittenChunk(
+	data: Uint8Array,
+	at: number,
+	label: string,
+	here: readonly BinaryEdit[],
+): Uint8Array {
+	const typeByte = TYPE_BYTE[here[0].type] as number;
+	if (data[at] !== typeByte) throw new RbxError(`${label} is not stored as a ${here[0].type}`);
+	let out = data;
+	// CFrames are rebuilt a chunk at a time, every value in it at once.
+	if (typeByte === 16 || typeByte === 30) {
+		const values = new Map(here.map((e) => [e.target!.slot, e.value as CFrameValue]));
+		const count = here[0].target!.count;
+		out =
+			typeByte === 16
+				? patchCFrame(data, at + 1, count, values)
+				: patchOptionalCFrame(data, at + 1, count, values);
+	} else for (const e of here) out = patch(out, at + 1, typeByte, e.target!, e.value);
+	return sealChunk("PROP", out);
+}
+
+/**
+ * The chunks `edits` rewrite, each sealed, by where it stands among `chunks`:
+ * found by `layout`'s index, with only them and their classes' `INST` chunks
+ * opened. Undefined, nothing written, unless the file is as the index says:
+ * the same chunks at the same places; each edit's class's `INST` chunk where
+ * the index has it, listing the instance at the slot the layout gives it; and
+ * its column's `PROP` chunk where the index has it, its own header -- its
+ * class, its property's name and its type -- the index's. A stale index, or
+ * a wrong one, is found out here and costs the scan of every chunk: the
+ * chunk and the slot written to are the file's own word, never the index's.
+ */
+function rewrittenByIndex(
+	bytes: Uint8Array,
+	chunks: readonly Chunk[],
+	layout: BinaryLayout,
+	edits: readonly BinaryEdit[],
+): Map<number, Uint8Array> | undefined {
+	if (chunks.length !== layout.chunks.length) return undefined;
+	for (let i = 0; i < chunks.length; i++) {
+		const { name, whole } = chunks[i];
+		if (
+			name !== layout.chunks[i].name ||
+			whole.byteOffset - bytes.byteOffset !== layout.at[i] ||
+			whole.length !== layout.sizes[i]
+		)
+			return undefined;
+	}
+	// Each column's edits in the order given, as the scan takes them; the
+	// edits are copied, so a scan after this finds them as they came.
+	const columns = new Map<number, BinaryEdit[]>();
+	const listed = new Map<number, number[]>();
+	for (const e of edits) {
+		const classId = layout.ids.get(e.inst.className);
+		const cls = classId === undefined ? undefined : layout.classes.get(classId);
+		const slot = cls && slotIn(cls, e.inst);
+		const at = classId === undefined ? undefined : layout.columns.get(columnKey(classId, e.stored));
+		if (classId === undefined || slot === undefined || at === undefined) return undefined;
+		// The class's instances as the file lists them, read as the scan reads them.
+		let refs = listed.get(classId);
+		if (!refs) {
+			const chunk = chunks[layout.insts.get(classId) ?? -1];
+			if (chunk?.name !== "INST") return undefined;
+			const data = chunkData(chunk);
+			if (data.length < 8 || u32(data, 0) !== classId) return undefined;
+			const nameLength = u32(data, 4);
+			refs = readReferents(data, 8 + nameLength + 5, u32(data, 8 + nameLength + 1));
+			listed.set(classId, refs);
+		}
+		if (refs[slot] !== e.ref) return undefined;
+		const target = { classId, slot, count: refs.length };
+		columns.set(at, [...(columns.get(at) ?? []), { ...e, target }]);
+	}
+	const out = new Map<number, Uint8Array>();
+	for (const [at, here] of columns) {
+		const entry = layout.chunks[at];
+		if (chunks[at].name !== "PROP") return undefined;
+		const data = chunkData(chunks[at]);
+		if (data.length < 9) return undefined;
+		const nameLength = u32(data, 4);
+		const label = new TextDecoder().decode(data.subarray(8, 8 + nameLength));
+		// The chunk's own header, before anything is written into it.
+		if (
+			u32(data, 0) !== here[0].target?.classId ||
+			label !== here[0].stored ||
+			entry.classId !== u32(data, 0) ||
+			entry.prop !== label ||
+			entry.type !== data[8 + nameLength]
+		)
+			return undefined;
+		out.set(at, rewrittenChunk(data, 8 + nameLength, label, here));
 	}
 	return out;
 }

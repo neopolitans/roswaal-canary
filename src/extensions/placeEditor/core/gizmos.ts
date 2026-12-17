@@ -137,6 +137,19 @@ function apply(frame: EffectFrame, p: readonly number[]): number[] {
 const isAttachment = (inst: RbxInstance | undefined): inst is RbxInstance =>
 	inst?.className === "Attachment" || inst?.className === "Bone";
 
+/** The rows of `of`, each once, in their order: those the outline lists. */
+function rows(
+	idOf: (inst: RbxInstance) => number | undefined,
+	...of: (RbxInstance | null | undefined)[]
+): number[] {
+	const out: number[] = [];
+	for (const inst of of) {
+		const id = inst ? idOf(inst) : undefined;
+		if (id !== undefined && !out.includes(id)) out.push(id);
+	}
+	return out;
+}
+
 /** The Attachments, welds and constraints under `workspace`. */
 export function sceneGizmos(
 	workspace: RbxInstance | undefined,
@@ -144,107 +157,116 @@ export function sceneGizmos(
 ): SceneGizmos {
 	const attachments: SceneAttachment[] = [];
 	const joints: SceneJoint[] = [];
-	const rows = (...of: (RbxInstance | null | undefined)[]) => {
-		const out: number[] = [];
-		for (const inst of of) {
-			const id = inst ? idOf(inst) : undefined;
-			if (id !== undefined && !out.includes(id)) out.push(id);
-		}
-		return out;
-	};
 	const visit = (inst: RbxInstance) => {
 		for (const child of inst.children) visit(child);
-		const id = idOf(inst);
-		if (id === undefined) return;
-		const enabled = inst.props.get("Enabled")?.value !== false;
-		if (inst.className === "Attachment") {
-			const frame = attachmentFrame(inst);
-			const part = inst.parent ? idOf(inst.parent) : undefined;
-			if (frame)
-				attachments.push({
-					id,
-					...(part !== undefined && frameOf(inst.parent ?? undefined) ? { part } : {}),
-					frame: { rotation: [...frame.rotation], position: [...frame.position] },
-				});
-			return;
-		}
-		if (inst.className === "WeldConstraint") {
-			// Saved as Part0Internal and Part1Internal; Part0 and Part1 read the same.
-			const p0 = ref(inst, "Part0", "Part0Internal");
-			const p1 = ref(inst, "Part1", "Part1Internal");
-			const from = frameOf(p0);
-			const to = frameOf(p1);
-			if (!from || !to) return;
-			joints.push({
+		const gizmo = gizmoOf(inst, idOf);
+		if (gizmo?.attachment) attachments.push(gizmo.attachment);
+		if (gizmo?.joint) joints.push(gizmo.joint);
+	};
+	if (workspace) visit(workspace);
+	return { attachments, joints };
+}
+
+/**
+ * The gizmo one instance has, or none: an Attachment's, or a weld's or
+ * constraint's. An Attachment reads what it is in; a weld the two parts it
+ * names; a constraint its two Attachments and what each of those is in.
+ */
+export function gizmoOf(
+	inst: RbxInstance,
+	idOf: (inst: RbxInstance) => number | undefined,
+): { attachment?: SceneAttachment; joint?: SceneJoint } | undefined {
+	const id = idOf(inst);
+	if (id === undefined) return undefined;
+	const enabled = inst.props.get("Enabled")?.value !== false;
+	if (inst.className === "Attachment") {
+		const frame = attachmentFrame(inst);
+		const part = inst.parent ? idOf(inst.parent) : undefined;
+		if (!frame) return undefined;
+		return {
+			attachment: {
+				id,
+				...(part !== undefined && frameOf(inst.parent ?? undefined) ? { part } : {}),
+				frame: { rotation: [...frame.rotation], position: [...frame.position] },
+			},
+		};
+	}
+	if (inst.className === "WeldConstraint") {
+		// Saved as Part0Internal and Part1Internal; Part0 and Part1 read the same.
+		const p0 = ref(inst, "Part0", "Part0Internal");
+		const p1 = ref(inst, "Part1", "Part1Internal");
+		const from = frameOf(p0);
+		const to = frameOf(p1);
+		if (!from || !to) return undefined;
+		return {
+			joint: {
 				id,
 				kind: "weld",
 				className: inst.className,
-				ties: rows(p0, p1),
+				ties: rows(idOf, p0, p1),
 				from,
 				to,
 				colour: JOINT_COLOURS.weld,
 				enabled,
-			});
-			return;
-		}
-		if (JOINT_INSTANCES.has(inst.className)) {
-			const p0 = ref(inst, "Part0");
-			const p1 = ref(inst, "Part1");
-			const from = frameOf(p0);
-			if (!from) return;
-			const c0 = (inst.props.get("C0")?.value as EffectFrame | undefined)?.position;
-			const to = frameOf(p1);
-			joints.push({
+			},
+		};
+	}
+	if (JOINT_INSTANCES.has(inst.className)) {
+		const p0 = ref(inst, "Part0");
+		const p1 = ref(inst, "Part1");
+		const from = frameOf(p0);
+		if (!from) return undefined;
+		const c0 = (inst.props.get("C0")?.value as EffectFrame | undefined)?.position;
+		const to = frameOf(p1);
+		return {
+			joint: {
 				id,
 				kind: "joint",
 				className: inst.className,
-				ties: rows(p0, p1),
+				ties: rows(idOf, p0, p1),
 				from,
 				...(to ? { to } : {}),
 				at: apply(from, Array.isArray(c0) ? c0 : [0, 0, 0]),
 				colour: inst.className === "Motor6D" ? MOTOR_COLOUR : JOINT_COLOURS.joint,
 				enabled,
-			});
-			return;
-		}
-		if (!inst.className.endsWith("Constraint") || !inst.props.has("Attachment0")) return;
-		const a0 = ref(inst, "Attachment0");
-		const a1 = ref(inst, "Attachment1");
-		const ends = [a0, a1].filter(isAttachment);
-		if (ends.length === 0) return;
-		const from = attachmentFrame(ends[0]) ?? { rotation: IDENTITY, position: [0, 0, 0] };
-		const to = ends[1] ? attachmentFrame(ends[1]) : undefined;
-		const kind: JointKind = to ? (MECHANICAL[inst.className] ?? "other") : "other";
-		const brick = num(inst, "Color");
-		const joint: SceneJoint = {
-			id,
-			kind,
-			className: inst.className,
-			ties: rows(ends[0], ends[0].parent, ends[1], ends[1]?.parent),
-			from,
-			...(to ? { to } : {}),
-			colour: (brick !== undefined && brickColorRgb(brick)) || JOINT_COLOURS[kind],
-			enabled,
+			},
 		};
-		const take = (key: "length" | "radius" | "thickness" | "coils", name: string) => {
-			const v = num(inst, name);
-			if (v !== undefined) joint[key] = v;
-		};
-		take("length", kind === "spring" ? "FreeLength" : "Length");
-		take("radius", "Radius");
-		take("thickness", "Thickness");
-		take("coils", "Coils");
-		if (kind === "hinge" || kind === "ball") {
-			joint.limits = inst.props.get("LimitsEnabled")?.value === true;
-			if (kind === "hinge") {
-				const lower = num(inst, "LowerAngle");
-				if (lower !== undefined) joint.lower = lower;
-			}
-			const upper = num(inst, "UpperAngle");
-			if (upper !== undefined) joint.upper = upper;
-		}
-		joints.push(joint);
+	}
+	if (!inst.className.endsWith("Constraint") || !inst.props.has("Attachment0")) return undefined;
+	const a0 = ref(inst, "Attachment0");
+	const a1 = ref(inst, "Attachment1");
+	const ends = [a0, a1].filter(isAttachment);
+	if (ends.length === 0) return undefined;
+	const from = attachmentFrame(ends[0]) ?? { rotation: IDENTITY, position: [0, 0, 0] };
+	const to = ends[1] ? attachmentFrame(ends[1]) : undefined;
+	const kind: JointKind = to ? (MECHANICAL[inst.className] ?? "other") : "other";
+	const brick = num(inst, "Color");
+	const joint: SceneJoint = {
+		id,
+		kind,
+		className: inst.className,
+		ties: rows(idOf, ends[0], ends[0].parent, ends[1], ends[1]?.parent),
+		from,
+		...(to ? { to } : {}),
+		colour: (brick !== undefined && brickColorRgb(brick)) || JOINT_COLOURS[kind],
+		enabled,
 	};
-	if (workspace) visit(workspace);
-	return { attachments, joints };
+	const take = (key: "length" | "radius" | "thickness" | "coils", name: string) => {
+		const v = num(inst, name);
+		if (v !== undefined) joint[key] = v;
+	};
+	take("length", kind === "spring" ? "FreeLength" : "Length");
+	take("radius", "Radius");
+	take("thickness", "Thickness");
+	take("coils", "Coils");
+	if (kind === "hinge" || kind === "ball") {
+		joint.limits = inst.props.get("LimitsEnabled")?.value === true;
+		if (kind === "hinge") {
+			const lower = num(inst, "LowerAngle");
+			if (lower !== undefined) joint.lower = lower;
+		}
+		const upper = num(inst, "UpperAngle");
+		if (upper !== undefined) joint.upper = upper;
+	}
+	return { joint };
 }

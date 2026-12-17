@@ -50,8 +50,60 @@ export interface PlaceHistory {
 
 export type Direction = "undo" | "redo";
 
-/** The most steps kept to undo. */
-export const LIMIT = 100;
+/**
+ * The most steps kept to undo, a thousand where a hundred ran out in a
+ * session's work. A step is the change that undoes it: about 70 bytes for a
+ * property, but about 250 a part for a drag and about 4 KB an instance for a
+ * deletion, so the steps kept are held to a size as well (STEPS_BUDGET).
+ */
+export const LIMIT = 1000;
+
+/**
+ * The most the steps kept may come to, in characters of their JSON (about
+ * two thirds of what they hold in memory), oldest let go first; the newest is
+ * always kept. Less on a device with little memory, or a touch screen's,
+ * which does not say how much it has: a tab closed for want of memory takes
+ * the place's unsaved edits with it on the website.
+ */
+export const STEPS_BUDGET = 48_000_000;
+export const STEPS_BUDGET_SMALL = 16_000_000;
+
+const sizes = new WeakMap<PlaceStep, number>();
+function sizeOf(step: PlaceStep): number {
+	let n = sizes.get(step);
+	if (n === undefined) {
+		n = JSON.stringify(step).length;
+		sizes.set(step, n);
+	}
+	return n;
+}
+
+/** A touch screen, or 4 GB or less, as touchScreen and lowMemory in the place editor ask. */
+function smallDevice(): boolean {
+	const gb = (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+	if (typeof gb === "number" && gb > 0 && gb <= 4) return true;
+	return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+let budget = smallDevice() ? STEPS_BUDGET_SMALL : STEPS_BUDGET;
+/** The size the steps kept are held to; set once from the device (and by tests). */
+export function setStepsBudget(chars: number): void {
+	budget = chars;
+}
+
+/** `list` with `step` on top, the oldest let go past LIMIT or the budget. */
+function pushed(list: readonly PlaceStep[], step: PlaceStep): PlaceStep[] {
+	const all = [...list, step].slice(-LIMIT);
+	let total = 0;
+	let from = all.length;
+	while (from > 0) {
+		const next = total + sizeOf(all[from - 1]);
+		if (next > budget && from < all.length) break;
+		total = next;
+		from--;
+	}
+	return from === 0 ? all : all.slice(from);
+}
 
 export const EMPTY: PlaceHistory = { undo: [], redo: [], stamp: null, known: new Set() };
 
@@ -59,7 +111,7 @@ export const EMPTY: PlaceHistory = { undo: [], redo: [], stamp: null, known: new
 export function recorded(h: PlaceHistory, step: PlaceStep | null, stamp: string): PlaceHistory {
 	const known = new Set(h.known).add(stamp);
 	if (!step) return { undo: [], redo: [], stamp, known };
-	return { undo: [...h.undo, step].slice(-LIMIT), redo: [], stamp, known };
+	return { undo: pushed(h.undo, step), redo: [], stamp, known };
 }
 
 /**
@@ -119,7 +171,7 @@ export function applied(
 	const known = new Set(rest.known).add(stamp);
 	return {
 		...rest,
-		[other]: inverse ? [...rest[other], inverse].slice(-LIMIT) : [],
+		[other]: inverse ? pushed(rest[other], inverse) : [],
 		stamp,
 		known,
 	};

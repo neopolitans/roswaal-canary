@@ -57,9 +57,13 @@ import {
 	type PlaceOutline,
 	propertyEdit,
 } from "../core/rbx/browse.js";
+import { documentDifference } from "../core/rbx/compare.js";
 import {
+	applyChecked,
+	type CheckedWrite,
 	type PropertyWrite,
 	storedValue,
+	takeChecked,
 	takeReadBack,
 	unstoredValue,
 	withProperty,
@@ -75,11 +79,12 @@ import {
 	readRbx,
 	walk,
 } from "../core/rbx/index.js";
+import { changeInstances, takeInstanceNote } from "../core/rbx/instanceNote.js";
 import {
-	changeInstances,
 	changeProblem,
 	type InstanceChange,
 	type InstanceRef,
+	type KeptDocument,
 } from "../core/rbx/instances.js";
 import {
 	type LeftRow,
@@ -283,7 +288,28 @@ export interface SessionHooks {
 	 * and the runtime chips stay in core and only the paths come from here.
 	 */
 	demos?(): Promise<Record<string, string>>;
+	/**
+	 * CANARY ONLY, to go at the release candidate with `CHECKS_EVERY_EDIT`:
+	 * whether each place edit kept in the document is held to a reading of the
+	 * bytes written. A canary build's does unless told not to; a test says.
+	 */
+	checkPlaceEdits?: boolean;
+	/** CANARY ONLY: how long after the last edit that check runs; a test says 0. */
+	checkPlaceEditsAfter?: number;
 }
+
+/**
+ * CANARY ONLY, to go at the release candidate: a canary build reads the place
+ * written by its edits and holds the document it kept to that reading
+ * (`ApiSession.checkKept`). It costs the whole read an edit no longer makes,
+ * so it runs once edits pause, CHECK_AFTER_MS after the last, and an edit
+ * itself takes what a release build's does: timings on a canary stay true.
+ * Where they differ, the document is let go and the next property change is
+ * refused, saying so. A release build leaves the check to Save and Export.
+ * The server has no channel of its own: a canary's version says it is one.
+ */
+const CHECKS_EVERY_EDIT = /-canary\b/.test(VERSION);
+const CHECK_AFTER_MS = 1500;
 
 /**
  * One project open at a time. The editor is a single window over a single
@@ -298,6 +324,9 @@ export class ApiSession {
 	 * would cost more than every answer together.
 	 */
 	private place: LoadedPlace | null = null;
+	/** CANARY ONLY: the check waiting for edits to pause, and what one found. */
+	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
+	private drift: { root: string; differs: string } | null = null;
 
 	/**
 	 * What `GET /place/services` found, kept between asks: the DataModel
@@ -316,6 +345,8 @@ export class ApiSession {
 	 * here -- is copied first.
 	 */
 	private placeWrites = new Map<string, string>();
+	/** Edits re-stamped by a failed check before a save (heldToKept), so each stamp is new. */
+	private rereadings = 0;
 
 	/**
 	 * Each place's edits not saved yet, by its file: the place as they leave
@@ -434,6 +465,7 @@ export class ApiSession {
 		change: (inst: RbxInstance, loaded: LoadedPlace) => { stored: string; value: unknown },
 	) {
 		const project = this.project();
+		this.reportDrift(project);
 		const file = await findPlaceFile(project.root, project.config);
 		if (!file) throw new HttpError(404, "The project has no place file.");
 		const stamp = need(text(body.stamp), "stamp");
@@ -473,7 +505,8 @@ export class ApiSession {
 				if (!again) throw new RbxError(`"${inst.name}" was lost giving it ${stored}`);
 				target = again;
 			}
-			after = writeProperty(bytes, doc, target, stored, value);
+			// A place just given the property is read back whole, as it always was.
+			after = writeProperty(bytes, doc, target, stored, value, { whole: Boolean(missing) });
 		} catch (err) {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
@@ -518,8 +551,17 @@ export class ApiSession {
 		read: PlaceRead,
 		after: Uint8Array,
 	): Promise<LoadedPlace> {
+		// Taken before anything waits: a write made meanwhile takes its place.
+		const written = takeChecked(after);
+		const made = takeInstanceNote(after);
 		const key = path.join(project.root, file);
 		const stamp = `${file}:${fingerprint(after)}`;
+		const first = stamp !== read.disk && !read.edits;
+		const links = first ? await readLinksText(project) : (read.edits?.links ?? null);
+		// Nothing waits from here to the edits being set: they, their stamp and
+		// the document kept for them change together, or a request between them
+		// would find a document that is not the place its stamp names.
+		if (written) this.keep(project, read, stamp, after, written);
 		if (stamp === read.disk) this.unsaved.delete(key);
 		else
 			this.unsaved.set(key, {
@@ -527,9 +569,153 @@ export class ApiSession {
 				stamp,
 				base: read.edits?.base ?? read.disk,
 				seen: read.disk,
-				links: read.edits ? read.edits.links : await readLinksText(project),
+				links,
 			});
-		return this.loadPlace(project, file);
+		const now = await this.loadPlace(project, file);
+		// An instance change made from the place as it was read, and this the
+		// first reading of what it wrote: the 3D view's scene is changed by it.
+		if (made?.from === read.bytes && now.stamp === stamp && !now.edit)
+			now.edit = {
+				from: read.stamp,
+				instances: made.kind,
+				...(made.removed === undefined ? {} : { removed: made.removed }),
+			};
+		return now;
+	}
+
+	/**
+	 * Keeps the place just written, `after` at `stamp`, as the document it was
+	 * written from with the values written set in it: the place is not read
+	 * again for a property changed. Only while that document is still the one
+	 * kept, at the stamp the write was made from; otherwise nothing is kept,
+	 * and `loadPlace` reads `after`.
+	 *
+	 * A new `LoadedPlace` each time, though the document inside is the same
+	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
+	 * would stay the scene before the edit. The outline is made again only for
+	 * a new Name, which is all of a property change it shows.
+	 */
+	private keep(
+		project: OpenProject,
+		read: PlaceRead,
+		stamp: string,
+		after: Uint8Array,
+		written: CheckedWrite,
+	): void {
+		const was = this.place;
+		this.place = null;
+		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
+		const applied = applyChecked(written);
+		if (!applied) return;
+		const { outline, order } = applied.renamed ? outlinePlace(was.doc) : was;
+		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
+		// With the changes before this one, for a scene asked for after several:
+		// the last EDIT_RUN of them, as no 3D view may be asking at all.
+		const edit: PropertiesEdit = {
+			from: read.stamp,
+			changed: written.changes.map((change) => change.inst),
+			renamed: applied.renamed,
+			...(was.edit && "changed" in was.edit ? { earlier: was.edit } : {}),
+		};
+		let oldest = edit;
+		for (let n = 1; n < EDIT_RUN && oldest.earlier; n++) oldest = oldest.earlier;
+		oldest.earlier = undefined;
+		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index, edit };
+		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) this.checkLater(stamp, after);
+	}
+
+	/**
+	 * CANARY ONLY: once edits pause, the document kept held to a reading of
+	 * the place last written. Each edit puts it off again, so a run of them,
+	 * a drag's, is read once; an edit made since leaves it to that one's.
+	 */
+	private checkLater(stamp: string, after: Uint8Array): void {
+		if (this.pendingCheck) clearTimeout(this.pendingCheck.timer);
+		const run = () => {
+			this.pendingCheck = null;
+			const kept = this.place;
+			if (kept?.stamp !== stamp) return;
+			let differs: string | undefined;
+			try {
+				differs = documentDifference(kept.doc, readRbx(after));
+			} catch (err) {
+				// In a timer nothing catches it: a daemon would stop.
+				differs = `whether it can be read at all: ${errorMessage(err)}`;
+			}
+			if (!differs) return;
+			// Read again from the file: the next request gets the place itself.
+			this.place = null;
+			this.drift = { root: kept.root, differs };
+			console.error(
+				`Roswaal: the place kept for edits differs from the file written, in ${differs}.`,
+			);
+		};
+		const timer = setTimeout(run, this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS);
+		this.pendingCheck = { timer, run };
+	}
+
+	/**
+	 * CANARY ONLY: what the check found after an earlier edit to this project,
+	 * said once, at the next change of any kind; the change is not made.
+	 */
+	private reportDrift(project: OpenProject): void {
+		const drift = this.drift;
+		if (!drift) return;
+		this.drift = null;
+		if (drift.root !== project.root) return;
+		throw new Error(
+			`After an earlier change, the place Roswaal kept for edits was not the place written: they differed in ${drift.differs}. It has read the place again, and this change was not made: make it again. Please report this.`,
+		);
+	}
+
+	/** CANARY ONLY: the check now, if one is waiting; a test's way to wait for it. */
+	checkKept(): void {
+		if (!this.pendingCheck) return;
+		clearTimeout(this.pendingCheck.timer);
+		this.pendingCheck.run();
+	}
+
+	/**
+	 * Holds the place's edits to the document kept for them, before they leave
+	 * the session for a file or a download: the edits are read whole, which no
+	 * property change does any more, and must read as that document does, in
+	 * every part. Throws, the edits kept and nothing written, when they do not
+	 * or cannot be read; the document is let go, so the place is read again.
+	 */
+	private heldToKept(
+		project: OpenProject,
+		file: string,
+		edits: UnsavedPlace,
+		doing: "saved" | "exported",
+	): void {
+		let differs: string | undefined;
+		let unreadable: string | undefined;
+		try {
+			const read = readRbx(edits.bytes);
+			const kept = this.place;
+			if (kept?.root === project.root && kept.stamp === edits.stamp)
+				differs = documentDifference(kept.doc, read);
+		} catch (err) {
+			if (!(err instanceof RbxError)) throw err;
+			unreadable = errorMessage(err);
+			differs = "whether they can be read at all";
+		}
+		if (differs === undefined) return;
+		this.place = null;
+		// Every view of the place (outline, Properties, the 3D view) is kept
+		// by its stamp: a new one has each read the edits again, so what is
+		// shown is what a save would write. A reload would not do: on the
+		// website the edits live only in this session, and would be lost.
+		edits.stamp = `${edits.stamp}~${++this.rereadings}`;
+		const again = doing === "saved" ? "save" : "export";
+		throw new HttpError(
+			500,
+			unreadable
+				? `${file} was not ${doing}: its edits cannot be read (${unreadable}). They are still held, not saved; Revert lets them go. Please report this.`
+				: `${file} was not ${doing}: the place shown did not match its edits, in ${differs}. It now shows the edits as they are: check them, then ${again} again. They are still held. Please report this.`,
+			{ code: "place-edits-differ" },
+		);
 	}
 
 	/** Whether the place has edits not saved, and whether the file changed on disk under them. */
@@ -704,6 +890,10 @@ export class ApiSession {
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
+					// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+					...((this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT)
+						? { checkEditsAfter: this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS }
+						: {}),
 				},
 				this.hooks.extensions,
 			),
@@ -1201,6 +1391,7 @@ export class ApiSession {
 					sets?: unknown;
 				}>(req);
 				const project = this.project();
+				this.reportDrift(project);
 				const file = await findPlaceFile(project.root, project.config);
 				if (!file) throw new HttpError(404, "The project has no place file.");
 				const stamp = need(text(body.stamp), "stamp");
@@ -1271,6 +1462,12 @@ export class ApiSession {
 						);
 				}
 
+				// Where it is and where a move takes it, said before anything waits
+				// and before the change: the change is made on the document these
+				// are read from, and so is any other made meanwhile.
+				const from = pathOf(inst);
+				const to = change.kind === "move" ? [...pathOf(at(body.parent)), inst.name] : from;
+
 				// The scripts a deletion takes that the project's files write.
 				const owners = new Set<string>();
 				const ids = new Set<string>();
@@ -1300,21 +1497,36 @@ export class ApiSession {
 				let after: Uint8Array;
 				let focus: InstanceRef | undefined;
 				let undone: InstanceChange<RbxInstance>;
+				// The document kept is changed where it stands, where the place was
+				// read again for every change. Let go first: from its first touch
+				// until the edits and their stamp are set, it is the reading of
+				// neither place, and a request between must find none and read.
+				const kept: KeptDocument = { doc: loaded.doc };
+				const held = this.place === loaded;
+				if (held) this.place = null;
 				try {
-					({ bytes: after, ref: focus, undo: undone } = changeInstances(before, change));
+					({
+						bytes: after,
+						ref: focus,
+						undo: undone,
+					} = changeInstances(before, change, held ? kept : undefined));
 				} catch (err) {
+					// Refused before it was touched: still the reading of the place.
+					if (held && !kept.changed && this.place === null) this.place = loaded;
 					if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 					// A tree put back holds what its writer cannot take: refused, not a crash.
 					if (change.kind === "restore")
 						throw new HttpError(422, `That could not be put back: ${errorMessage(err)}.`);
 					throw err;
 				}
-				const from = pathOf(inst);
 				const now = await this.stage(project, file, read, after);
+				// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+				// The document kept through the change is held to the place written.
+				if (now.doc === loaded.doc && (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT))
+					this.checkLater(now.stamp, after);
 				if (change.kind === "delete" && owners.size) links = await unlinkUnder(project, from, ids);
 				if (change.kind === "restore" && links.length) await relink(project, links);
-				if (change.kind === "move")
-					await renameInLinks(project, from, [...pathOf(at(body.parent)), inst.name]);
+				if (change.kind === "move") await renameInLinks(project, from, to);
 				const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
 				const index = focus === undefined ? -1 : (indexOf.get(focus) ?? -1);
 				// Undoing a restore deletes what the developer deleted once already, links and all.
@@ -1449,16 +1661,29 @@ export class ApiSession {
 						throw new HttpError(409, `${file} changed on disk since your edits began.`, {
 							code: "place-changed-on-disk",
 						});
+					// Nothing reaches the file that has not been read whole.
+					this.heldToKept(project, file, read.edits, "saved");
 					const key = path.join(project.root, file);
+					const saving = read.edits;
 					backup = await writePlaceFile(
 						project,
 						file,
 						await readPlaceBytes(project, file),
-						read.edits.bytes,
+						saving.bytes,
 						this.placeWrites.get(key) !== read.disk,
 					);
-					this.unsaved.delete(key);
-					this.placeWrites.set(key, read.edits.stamp);
+					// The file's stamp now: the edits' own may be a re-reading's (heldToKept).
+					const saved = `${file}:${fingerprint(saving.bytes)}`;
+					// A change made while the file was written was made on top of
+					// what it now holds: it stays, unsaved, begun from the save.
+					const since = this.unsaved.get(key);
+					if (since === saving) this.unsaved.delete(key);
+					else if (since) {
+						since.base = saved;
+						since.seen = saved;
+						since.links = await readLinksText(project);
+					}
+					this.placeWrites.set(key, saved);
 				}
 				const now = await this.loadPlace(project, file);
 				return { ...(await this.placeAnswer(project, file, now)), ...(backup ? { backup } : {}) };
@@ -2628,6 +2853,8 @@ export class ApiSession {
 				// The place as the editor shows it, unsaved edits and all.
 				const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
 				const unsaved = placeRead?.edits;
+				// Nor a download: the edits leave the session here as they do at a save.
+				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported");
 				if (placeFile && unsaved) binaries[placeFile] = toBase64(unsaved.bytes);
 				let place:
 					| {
@@ -2705,6 +2932,35 @@ export interface LoadedPlace {
 	outline: PlaceOutline;
 	order: RbxInstance[];
 	index: Map<RbxInstance, number>;
+	/** The change made here that this reading came of, where one did: see `PlaceEdit`. */
+	edit?: PlaceEdit;
+}
+
+/** The most property changes in a row noted for the scene to take together. */
+const EDIT_RUN = 64;
+
+/**
+ * How a reading of the place came of the one before it, by a change made in
+ * this session: what the 3D view's scene needs to change with the place
+ * rather than be built again (`GET /place/scene`). `from` is the stamp of the
+ * place before.
+ *
+ * - Properties set, in the same document: `changed` are the instances, and
+ *   `renamed` says the outline is another. `earlier` is the change before
+ *   this one, to the same document.
+ * - An instance added, deleted, moved, duplicated or put back, in another
+ *   reading of the place: `removed` is what a deletion took, by its referent
+ *   in the place before.
+ */
+export type PlaceEdit =
+	| PropertiesEdit
+	| { from: string; instances: InstanceChange["kind"]; removed?: InstanceRef };
+
+interface PropertiesEdit {
+	from: string;
+	changed: readonly RbxInstance[];
+	renamed: boolean;
+	earlier?: PropertiesEdit;
 }
 
 /** A place's edits not saved yet: see `ApiSession.unsaved`. */

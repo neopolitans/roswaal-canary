@@ -43,7 +43,28 @@ export function lz4Decompress(src: Uint8Array, length: number): Uint8Array {
 		if (offset === 0 || offset > d || d + match > length)
 			throw new RbxError("an LZ4 match outside the block");
 		let from = d - offset;
-		for (let i = 0; i < match; i++) out[d++] = out[from++];
+		// A short match a byte at a time. A long one in as few copies as it
+		// takes: at once where it is clear of what it writes; where it runs
+		// into itself it repeats its `offset` bytes, so those are copied, then
+		// what has been written is copied after itself, twice as much each time.
+		// A column of a place's chunk is mostly such runs.
+		if (match < 16) for (let i = 0; i < match; i++) out[d++] = out[from++];
+		else if (offset >= match) {
+			out.copyWithin(d, from, from + match);
+			d += match;
+		} else if (offset === 1) {
+			out.fill(out[from], d, d + match);
+			d += match;
+		} else {
+			out.copyWithin(d, from, d);
+			let done = offset;
+			while (done < match) {
+				const more = Math.min(done, match - done);
+				out.copyWithin(d + done, d, d + more);
+				done += more;
+			}
+			d += match;
+		}
 	}
 	if (d !== length) throw new RbxError(`an LZ4 block of ${d} bytes where ${length} were promised`);
 	return out;

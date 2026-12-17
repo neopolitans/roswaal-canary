@@ -154,7 +154,9 @@ const union = (name: string, position: number[], more: Props) =>
  * modifiers and MeshParts, Decals and Textures, each light in a part and in
  * an Attachment, a Beam, ParticleEmitters, Models with and without a
  * PrimaryPart, welds and constraints, and unions drawn here, waiting for an
- * asset and unseen. With `highlight`, a Highlight over one of its Models.
+ * asset and unseen. With `highlight`, its Highlights: one over a Model it
+ * names, one over the Model it is in, one that is off over a folder with an
+ * unseen part in it, and one that names what is not in Workspace.
  */
 export function richPlace(options: { highlight?: boolean } = {}): RbxDocument {
 	const doc = blankPlace();
@@ -290,18 +292,29 @@ export function richPlace(options: { highlight?: boolean } = {}): RbxDocument {
 	]);
 
 	const added = [rig, shapes, unions];
-	if (options.highlight)
-		added.push(
-			make("Highlight", "Glow", {
-				Adornee: ["Ref", rig],
-				Enabled: ["Bool", true],
+	if (options.highlight) {
+		const highlight = (name: string, adornee: RbxInstance | null, on = true) =>
+			make("Highlight", name, {
+				Adornee: ["Ref", adornee],
+				Enabled: ["Bool", on],
 				FillColor: ["Color3", [1, 0, 0]],
 				FillTransparency: ["Float32", 0.5],
 				OutlineColor: ["Color3", [1, 1, 1]],
 				OutlineTransparency: ["Float32", 0],
 				DepthMode: ["Enum", 0],
-			}),
+			});
+		const within = (holder: RbxInstance, inst: RbxInstance) => {
+			inst.parent = holder;
+			holder.children.push(inst);
+		};
+		added.push(highlight("Glow", rig));
+		within(
+			shapes.children.find((inst) => inst.name === "Loose") as RbxInstance,
+			highlight("Aura", null),
 		);
+		within(shapes, highlight("Off", null, false));
+		added.push(highlight("Lost", doc.roots.find((r) => r.className === "Lighting") ?? null));
+	}
 	for (const inst of added) {
 		inst.parent = ws;
 		ws.children.push(inst);
@@ -402,6 +415,9 @@ const LIKELY: Record<string, (next: () => number) => unknown> = {
 	UsePartColor: either,
 	LimitsEnabled: either,
 	FaceCamera: either,
+	FillTransparency: pick(0, 0.5, 1),
+	OutlineTransparency: pick(0, 0.5),
+	DepthMode: pick(0, 1),
 	Brightness: pick(0, 0.5, 2),
 	Range: pick(0, 8, 30, 90),
 	Angle: pick(0, 45, 120, 200),
@@ -475,4 +491,30 @@ export function sceneEdit(
 		return { inst, stored, type: prop.type, value };
 	}
 	return { inst, stored, type: prop.type, value: any(prop.type, prop.value, stored) };
+}
+
+/**
+ * The place as another reading of it would be: other instances, each with
+ * the referent, the values and the place in the tree of the one it is a copy
+ * of, and each reference naming the copy of what it named. What a property
+ * write read back whole gives, before the write.
+ */
+export function rereadOf(doc: RbxDocument): RbxDocument {
+	const twin = new Map<RbxInstance, RbxInstance>();
+	const copy = (inst: RbxInstance, parent: RbxInstance | null): RbxInstance => {
+		const made: RbxInstance = { ...inst, parent, children: [], props: new Map() };
+		twin.set(inst, made);
+		made.children = inst.children.map((child) => copy(child, made));
+		return made;
+	};
+	const roots = doc.roots.map((root) => copy(root, null));
+	for (const [from, to] of twin)
+		for (const [name, prop] of from.props)
+			to.props.set(
+				name,
+				prop.type === "Ref" && prop.value
+					? { type: "Ref", value: twin.get(prop.value as RbxInstance) ?? null }
+					: prop,
+			);
+	return { ...doc, roots, instances: doc.instances.map((inst) => twin.get(inst) as RbxInstance) };
 }

@@ -1,8 +1,9 @@
 /**
  * The scene kept between edits (`sceneKeep.ts`), held to the scene built
  * whole from the same document: after properties are set, by the hundred and
- * of every kind, and after a rename. Changes of instances, which need the
- * place written and read, are in `scenekept.test.ts`, with the session.
+ * of every kind, in a place with Highlights and in one read again each time,
+ * and after a rename. Changes of instances, which need the place written and
+ * read, are in `scenekept.test.ts`, with the session.
  */
 
 import { readFileSync } from "node:fs";
@@ -12,10 +13,14 @@ import { describe, expect, it } from "vitest";
 
 import { toBase64, toBase64ByHand } from "../src/core/base64.js";
 import { blankPlaceBytes } from "../src/core/rbx/blankPlace.js";
-import type { RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
+import type { PropType, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
-import { type PlaceScene, sceneBounds } from "../src/extensions/placeEditor/core/scene.js";
+import {
+	HIGHLIGHT_LIMIT,
+	type PlaceScene,
+	sceneBounds,
+} from "../src/extensions/placeEditor/core/scene.js";
 import { diffScene, type ScenePatch } from "../src/extensions/placeEditor/core/sceneDiff.js";
 import {
 	KeptScene,
@@ -25,6 +30,7 @@ import {
 import { randomValue, seeded, WRITTEN } from "./placeedits.js";
 import {
 	reading,
+	rereadOf,
 	richPlace,
 	sceneBits,
 	sceneEdit,
@@ -39,6 +45,7 @@ const PLACES: Record<string, () => RbxDocument> = {
 	"the place Studio saved again": () =>
 		readRbx(new Uint8Array(readFileSync(path.join(EXAMPLE, "native", "place.rbxl")))),
 	"a blank place": () => readRbx(blankPlaceBytes()),
+	"a place with Highlights": () => readRbx(writeBinaryPlace(richPlace({ highlight: true }))),
 };
 
 function keep(doc: RbxDocument) {
@@ -89,6 +96,8 @@ describe("a scene kept between edits", () => {
 				const next = seeded(seed * 7919);
 				let patched = 0;
 				let moved = 0;
+				let ghosts = 0;
+				const lit = new Set<number>();
 				for (let step = 0; step < 400; step++) {
 					// Now and then several at once, as a drag's are.
 					const changed: RbxInstance[] = [];
@@ -108,6 +117,8 @@ describe("a scene kept between edits", () => {
 					expect(sceneDifference(kept.scene, whole), where).toBeUndefined();
 					expect(sceneBits(kept.scene), where).toEqual(sceneBits(whole));
 					if (kept.scene !== before) moved++;
+					if (kept.scene.ghosts) ghosts++;
+					lit.add(kept.scene.highlights?.length ?? 0);
 					if (!patch) continue;
 					patched++;
 					expect(patchBits(patch), where).toEqual(patchBits(diffScene(before, kept.scene)));
@@ -115,6 +126,11 @@ describe("a scene kept between edits", () => {
 				// The changes were taken as changes, and most of them did something.
 				expect(patched).toBeGreaterThan(name === "a blank place" ? 300 : 200);
 				if (name !== "a blank place") expect(moved).toBeGreaterThan(100);
+				// Highlights came and went, and unseen parts under them with them.
+				if (name === "a place with Highlights") {
+					expect(lit.size).toBeGreaterThan(2);
+					expect(ghosts).toBeGreaterThan(5);
+				} else expect([...lit]).toEqual([0]);
 			}
 		});
 
@@ -147,16 +163,191 @@ describe("a scene kept between edits", () => {
 		}
 	});
 
-	it("is not kept for a place with a Highlight in it", () => {
-		const doc = readRbx(writeBinaryPlace(richPlace({ highlight: true })));
-		const read = reading(doc);
-		expect(wholeScene(read).highlights?.length).toBe(1);
-		expect(KeptScene.of(workspaceOf(doc), (inst) => read.index.get(inst))).toBeUndefined();
-		// One that is off covers nothing now, and would once it is put on.
-		const off = [...doc.instances].find((inst) => inst.className === "Highlight");
-		off?.props.set("Enabled", { type: "Bool", value: false });
-		expect(wholeScene(read).highlights).toBeUndefined();
-		expect(KeptScene.of(workspaceOf(doc), (inst) => read.index.get(inst))).toBeUndefined();
+	it("finds again what its highlights cover, whatever of them a change touches", () => {
+		const doc = PLACES["a place with Highlights"]();
+		const { read, kept } = keep(doc);
+		const named = (name: string) =>
+			[...doc.instances].find((inst) => inst.name === name) as RbxInstance;
+		const set = (name: string, stored: string, type: PropType, value: unknown) => {
+			named(name).props.set(stored, { type, value });
+			const before = kept.scene;
+			const patch = kept.edited([named(name)]);
+			const whole = wholeScene(read);
+			expect(sceneBits(kept.scene), `${name}.${stored}`).toEqual(sceneBits(whole));
+			expect(patch && patchBits(patch), `${name}.${stored}`).toEqual(
+				patchBits(diffScene(before, kept.scene)),
+			);
+			return { patch, scene: kept.scene };
+		};
+		// Two are on: one over the Model it names, one over the Model it is in.
+		expect(kept.scene.highlights).toHaveLength(2);
+		expect(kept.scene.ghosts).toBeUndefined();
+		// A Highlight's own colour: nothing a patch carries, and the scene has it.
+		const glow = (scene: PlaceScene) => scene.highlights?.find((lit) => lit.fill[1] === 1);
+		expect(glow(set("Glow", "FillColor", "Color3", [0, 1, 0]).scene)?.parts).toHaveLength(2);
+		// A part under one made see-through, and one beside it that is under none.
+		expect(glow(set("Hull", "Transparency", "Float32", 0.5).scene)?.seeThrough).toHaveLength(2);
+		expect(set("Ball", "Transparency", "Float32", 0.5).patch?.changed).toHaveLength(1);
+		// Unseen under one, it is a ghost: a row of its own, out of the rows drawn.
+		const hull = set("Hull", "Transparency", "Float32", 1);
+		expect(hull.patch?.changed).toHaveLength(1);
+		expect(hull.scene.ghosts?.block.count).toBe(1);
+		// Moved while a ghost, it is in neither scene's rows: no change to send.
+		const moved = set("Hull", "CFrame", "CFrame", {
+			position: [900, 900, 900],
+			rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+		});
+		expect(moved.patch?.changed).toEqual([]);
+		expect(moved.scene.radius).toBe(hull.scene.radius);
+		// The one that was off put on: the unseen part in its folder is a ghost too.
+		const on = set("Off", "Enabled", "Bool", true);
+		expect(on.scene.highlights).toHaveLength(3);
+		expect(on.scene.ghosts?.block.count).toBe(2);
+		// What one adorns changed, to a Model and to nothing: then it is over what it is in.
+		expect(set("Glow", "Adornee", "Ref", named("Loose")).scene.ghosts?.block.count).toBe(1);
+		set("Glow", "Adornee", "Ref", null);
+		// All of them off: no highlights, and no ghosts.
+		for (const name of ["Glow", "Aura", "Off", "Lost"]) set(name, "Enabled", "Bool", false);
+		expect(kept.scene.highlights).toBeUndefined();
+		expect(kept.scene.ghosts).toBeUndefined();
+	});
+
+	it("draws the first of more Highlights than are drawn at once, as they change", () => {
+		const doc = PLACES["a place Roswaal wrote"]();
+		const parts = [...doc.instances].filter((inst) => /Part$/.test(inst.className));
+		const made: RbxInstance[] = [];
+		for (let n = 0; n < HIGHLIGHT_LIMIT + 6; n++) {
+			const part = parts[n % parts.length];
+			const highlight: RbxInstance = {
+				className: "Highlight",
+				name: `H${n}`,
+				parent: part,
+				children: [],
+				service: false,
+				props: new Map([["Enabled", { type: "Bool", value: true }]]),
+			};
+			part.children.push(highlight);
+			doc.instances.push(highlight);
+			made.push(highlight);
+		}
+		const { read, kept } = keep(doc);
+		expect(kept.scene.highlights).toHaveLength(HIGHLIGHT_LIMIT);
+		const next = seeded(8);
+		for (let step = 0; step < 60; step++) {
+			const one = made[Math.floor(next() * made.length)];
+			one.props.set("Enabled", { type: "Bool", value: next() < 0.5 });
+			kept.edited([one]);
+			expect(sceneBits(kept.scene), `step ${step}`).toEqual(sceneBits(wholeScene(read)));
+		}
+	});
+
+	it("is the scene built whole after each change to a place read again for it", () => {
+		for (const name of ["a place with Highlights", "Studio's place"]) {
+			let doc = PLACES[name]();
+			const { kept } = keep(doc);
+			const next = seeded(77);
+			let patched = 0;
+			for (let step = 0; step < 300; step++) {
+				// Another reading of the place, then what the write changed in it.
+				doc = rereadOf(doc);
+				const read = reading(doc);
+				const changed: RbxInstance[] = [];
+				let renamed = false;
+				for (let n = next() < 0.2 ? 3 : 1; n > 0; n--) {
+					const edit = sceneEdit(doc, next, WRITTEN, (type, was, stored) =>
+						randomValue(type, was, doc, next, stored),
+					);
+					if (!edit) continue;
+					edit.inst.props.set(edit.stored, { type: edit.type, value: edit.value });
+					if (edit.stored === "Name") {
+						edit.inst.name = new TextDecoder().decode(edit.value as Uint8Array);
+						renamed = true;
+					}
+					changed.push(edit.inst);
+				}
+				const again = reading(doc);
+				const idOf = (inst: RbxInstance) => again.index.get(inst);
+				const before = kept.scene;
+				expect(kept.rebound(workspaceOf(doc), idOf, renamed), `step ${step}`).toBe(true);
+				const patch = renamed ? (kept.renumbered(changed, idOf), undefined) : kept.edited(changed);
+				expect(sceneBits(kept.scene), `step ${step}`).toEqual(sceneBits(wholeScene(again)));
+				if (!patch) continue;
+				patched++;
+				expect(patchBits(patch), `step ${step}`).toEqual(patchBits(diffScene(before, kept.scene)));
+				// `read` was the outline before the write: the same, with no rename.
+				expect(read.order.length).toBe(again.order.length);
+			}
+			expect(patched).toBeGreaterThan(200);
+		}
+	});
+
+	it("takes no reading for the place it has that is not the same instances in the same places", () => {
+		const doc = PLACES["a place Roswaal wrote"]();
+		const { read, kept } = keep(doc);
+		const scene = kept.scene;
+		const named = (from: RbxDocument, name: string) =>
+			[...from.instances].find((inst) => inst.name === name) as RbxInstance;
+		const refused = (change: (copy: RbxDocument) => void, renamed = false) => {
+			const copy = rereadOf(doc);
+			change(copy);
+			const again = reading(copy);
+			return kept.rebound(workspaceOf(copy), (inst) => again.index.get(inst), renamed);
+		};
+		const out = (inst: RbxInstance) => {
+			const siblings = (inst.parent as RbxInstance).children;
+			siblings.splice(siblings.indexOf(inst), 1);
+		};
+		// One fewer, and one more.
+		expect(refused((copy) => out(named(copy, "Ball")))).toBe(false);
+		expect(
+			refused((copy) => {
+				const ball = named(copy, "Ball");
+				(ball.parent as RbxInstance).children.push({ ...ball, children: [], ref: 99999 });
+			}),
+		).toBe(false);
+		// Another class at a place, and another instance of the same class.
+		expect(
+			refused((copy) => {
+				named(copy, "Ball").className = "WedgePart";
+			}),
+		).toBe(false);
+		// Said to be renamed, so that no id is held to what it was: two parts
+		// alike in class change places, and only their referents tell.
+		expect(
+			refused((copy) => {
+				const siblings = (named(copy, "Plank").parent as RbxInstance).children;
+				siblings.reverse();
+			}, true),
+		).toBe(false);
+		// The same instances in the same order, one of them inside the next.
+		expect(
+			refused((copy) => {
+				const plank = named(copy, "Plank");
+				const post = named(copy, "Post");
+				out(plank);
+				plank.parent = post;
+				post.children.push(plank);
+			}, true),
+		).toBe(false);
+		// The first thing in Workspace alone, in Workspace's stead: every
+		// instance of it is where it was, and the rest of the place is not there.
+		const copy = rereadOf(doc);
+		const again = reading(copy);
+		const first = (workspaceOf(copy) as RbxInstance).children[0];
+		expect(kept.rebound(first, (inst) => again.index.get(inst), true)).toBe(false);
+		// Another name, and so another place in the outline, where none was said to change.
+		const rename = (copy: RbxDocument) => {
+			named(copy, "Rig").name = "Zebra";
+		};
+		expect(refused(rename)).toBe(false);
+		// Refused, the kept scene is as it was, and still takes a change to its own place.
+		expect(kept.scene).toBe(scene);
+		named(doc, "Ball").props.set("Transparency", { type: "Float32", value: 0.5 });
+		kept.edited([named(doc, "Ball")]);
+		expect(sceneBits(kept.scene)).toEqual(sceneBits(wholeScene(read)));
+		// And the reading that is the same place is taken, renamed or not.
+		expect(refused(() => undefined)).toBe(true);
+		expect(refused(rename, true)).toBe(true);
 	});
 
 	it("answers no patch where a mesh or a union changed, and is still the scene built whole", () => {

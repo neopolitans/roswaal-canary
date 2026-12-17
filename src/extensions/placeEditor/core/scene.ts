@@ -199,6 +199,17 @@ export function workspaceHighlights(
 	return out;
 }
 
+/** The fully transparent parts the highlights `found` cover: kept, for the highlights' mask alone. */
+export function highlightGhosts(found: readonly { parts: RbxInstance[] }[]): Set<RbxInstance> {
+	const ghosts = new Set<RbxInstance>();
+	for (const { parts } of found)
+		for (const part of parts) {
+			const t = part.props.get("Transparency")?.value;
+			if (typeof t === "number" && t >= 0.999) ghosts.add(part);
+		}
+	return ghosts;
+}
+
 /** The highlights as the renderers read them: see SceneHighlight. */
 export function sceneHighlights(
 	found: readonly { highlight: RbxInstance; parts: RbxInstance[] }[],
@@ -530,12 +541,7 @@ export function buildPlaceScene(
 	let transparent = 0;
 	// Fully transparent parts a Highlight covers: kept, for the highlights' mask alone.
 	const highlighted = workspaceHighlights(workspace);
-	const ghostParts = new Set<RbxInstance>();
-	for (const { parts } of highlighted)
-		for (const part of parts) {
-			const t = part.props.get("Transparency")?.value;
-			if (typeof t === "number" && t >= 0.999) ghostParts.add(part);
-		}
+	const ghostParts = highlightGhosts(highlighted);
 	const ghostLists = empty();
 
 	const visit = (inst: RbxInstance) => {

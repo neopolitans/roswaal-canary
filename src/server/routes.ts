@@ -59,6 +59,7 @@ import {
 } from "../core/rbx/browse.js";
 import { documentDifference } from "../core/rbx/compare.js";
 import {
+	ADDED_IF_MISSING,
 	applyChecked,
 	type CheckedWrite,
 	type PropertyWrite,
@@ -474,6 +475,8 @@ export class ApiSession {
 
 		let after: Uint8Array;
 		let undo: { property: string; raw: RawProp } | undefined;
+		// The property given to the place, where it kept none for the class.
+		let given: string | undefined;
 		try {
 			const { stored, value } = change(inst, loaded);
 			// A place that keeps no such property for the class -- attributes,
@@ -494,6 +497,7 @@ export class ApiSession {
 					},
 				};
 			if (missing) {
+				given = stored;
 				bytes = withProperty(before, loaded.doc, inst.className, stored, missing);
 				doc = readRbx(bytes);
 				const again = doc.instances.find((other) => other.ref === inst.ref);
@@ -506,7 +510,15 @@ export class ApiSession {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
-		const now = await this.stage(project, file, read, after);
+		// What was written, for a place read back whole: a property the place
+		// lacked was given to every instance of the class, each its default,
+		// which is not always what a reader took an instance without one to
+		// hold. Empty attributes and tags are what one without them has.
+		const classWide = given && !ADDED_IF_MISSING.has(given) ? inst.className : undefined;
+		const now = await this.stage(project, file, read, after, {
+			instances: [inst],
+			...(classWide ? { className: classWide } : {}),
+		});
 		const index = now.order.findIndex((other) => other.ref === inst.ref);
 		return {
 			stamp: now.stamp,
@@ -539,12 +551,17 @@ export class ApiSession {
 	 * edits: the file is left as it is, and the place as it now is answered.
 	 * `.roswaal/place.json` is kept as it was before the first edit, for a
 	 * discard to put back.
+	 *
+	 * `wrote` is what a property write changed, by the instances of the place
+	 * as `read` found it: all the write changed but, with `className`, a
+	 * property given to every instance of that class.
 	 */
 	private async stage(
 		project: OpenProject,
 		file: string,
 		read: PlaceRead,
 		after: Uint8Array,
+		wrote?: { instances: readonly RbxInstance[]; className?: string },
 	): Promise<LoadedPlace> {
 		// Taken before anything waits: a write made meanwhile takes its place.
 		const written = takeChecked(after);
@@ -575,6 +592,24 @@ export class ApiSession {
 				instances: made.kind,
 				...(made.removed === undefined ? {} : { removed: made.removed }),
 			};
+		// A property write read back whole: this reading is another document,
+		// the same instances in the same places, and what was written is
+		// found in it by referent, which no property write changes.
+		if (wrote && !written && !made && now.stamp === stamp && stamp !== read.stamp && !now.edit) {
+			const was = new Map(wrote.instances.map((inst) => [inst.ref, inst]));
+			const changed: RbxInstance[] = [];
+			let found = 0;
+			let renamed = false;
+			for (const inst of now.doc.instances) {
+				const before = was.get(inst.ref);
+				if (before) {
+					found++;
+					renamed ||= before.name !== inst.name;
+				}
+				if (before || inst.className === wrote.className) changed.push(inst);
+			}
+			if (found === was.size) now.edit = { from: read.stamp, changed, renamed, reread: true };
+		}
 		return now;
 	}
 
@@ -772,7 +807,9 @@ export class ApiSession {
 			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
 			throw err;
 		}
-		const now = await this.stage(project, file, read, after);
+		const now = await this.stage(project, file, read, after, {
+			instances: writes.map((w) => w.inst),
+		});
 		const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
 		const sets = was.flatMap((w) => {
 			const index = indexOf.get(w.inst.ref);
@@ -2922,6 +2959,9 @@ const EDIT_RUN = 64;
  * - Properties set, in the same document: `changed` are the instances, and
  *   `renamed` says the outline is another. `earlier` is the change before
  *   this one, to the same document.
+ * - Properties set, and the place read back whole (`reread`): another
+ *   document, of the same instances in the same places. `changed` are that
+ *   document's, and there is no `earlier`.
  * - An instance added, deleted, moved, duplicated or put back, in another
  *   reading of the place: `removed` is what a deletion took, by its referent
  *   in the place before.
@@ -2935,6 +2975,7 @@ interface PropertiesEdit {
 	changed: readonly RbxInstance[];
 	renamed: boolean;
 	earlier?: PropertiesEdit;
+	reread?: true;
 }
 
 /** A place's edits not saved yet: see `ApiSession.unsaved`. */

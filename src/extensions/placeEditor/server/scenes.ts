@@ -123,11 +123,10 @@ export class PlaceScenes {
 	 *
 	 * - the place was not made from that one by a change in this session, as
 	 *   one read again from its file, or with its edits discarded;
-	 * - properties were set in another reading of it: a write read back whole,
-	 *   as a shared string's is, a property's that the place lacked, and an
-	 *   XML place's;
 	 * - an instance was moved, or more than one change of instances was made;
-	 * - more changes were made since the scene was asked for than are noted.
+	 * - more changes were made since the scene was asked for than are noted,
+	 *   or more than one of them read the place back whole;
+	 * - a place read back whole is not the same instances in the same places.
 	 */
 	private stepped(
 		was: Kept,
@@ -141,8 +140,6 @@ export class PlaceScenes {
 			if (edit.from !== was.stamp || edit.instances === "move") return undefined;
 			return KeptScene.after(was.scene, workspace, idOf, edit.removed);
 		}
-		// The same document, holding the same instances (see Kept.instances).
-		if (was.doc !== loaded.doc || was.instances !== loaded.doc.instances) return undefined;
 		// Every change since the scene was asked for, taken together: each
 		// instance's share is worked out from the document as it now is.
 		const changed = new Set<RbxInstance>();
@@ -151,6 +148,18 @@ export class PlaceScenes {
 			for (const inst of at.changed) changed.add(inst);
 			renamed ||= at.renamed;
 			if (at.from !== was.stamp) continue;
+			// The document the kept scene is of, holding the same instances
+			// (see Kept.instances). Or, with the first of these changes read
+			// back whole, the same place in another document: a write read back
+			// is the last noted, so every instance here is that document's, and
+			// the kept scene takes its instances by their places and referents,
+			// never by what the document it had holds now.
+			if (
+				at.reread
+					? !was.scene.rebound(workspace, idOf, renamed)
+					: was.doc !== loaded.doc || was.instances !== loaded.doc.instances
+			)
+				return undefined;
 			const before = was.scene.scene;
 			if (renamed) was.scene.renumbered(changed, idOf);
 			else {

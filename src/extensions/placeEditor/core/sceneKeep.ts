@@ -23,19 +23,25 @@
  *
  * A function here that comes to read anything else needs `dependents` told.
  *
- * Three kinds of change are taken:
+ * A Highlight reaches further: every part under what it adorns, each kept
+ * for its mask alone where it is fully transparent. So in a place with a
+ * Highlight in it, what the highlights cover is found again at every change,
+ * by `workspaceHighlights` itself, and a part that comes under one or out
+ * from under one has its share worked out again.
+ *
+ * These changes are taken:
  *
  * - `edited`: properties set, the tree and the outline as they were. Rows are
  *   written over, taken out or put in where they stand, and the answer is the
  *   patch `diffScene` would find.
  * - `renumbered`: the same, where the outline changed (a rename), so every
  *   row's id may have.
+ * - `rebound`, before either: the place was read again after the write, so
+ *   its instances are other objects. Each is the one at the same place in
+ *   the walk, held to its class and its referent; the shares are as they were.
  * - `KeptScene.after`: another reading of the place, after an instance was
  *   added, deleted or duplicated. A part found again by its referent keeps
  *   its share; everything else is worked out.
- *
- * A place with a Highlight in it is not kept: what a Highlight covers reaches
- * every part under what it adorns.
  */
 
 import type { RbxInstance } from "../../../core/rbx/dom.js";
@@ -43,6 +49,7 @@ import { beamOf, emitterOf, type SceneBeam, type SceneEmitter } from "./effects.
 import { gizmoOf, type SceneAttachment, type SceneJoint } from "./gizmos.js";
 import {
 	fillRows,
+	highlightGhosts,
 	lightOf,
 	MESH_SLOT,
 	PARTS,
@@ -52,10 +59,13 @@ import {
 	pivotOf,
 	SCENE_KINDS,
 	SCENE_STRIDE,
+	type SceneHighlight,
 	type SceneImage,
 	type SceneMesh,
 	sceneBounds,
 	sceneCamera,
+	sceneHighlights,
+	workspaceHighlights,
 } from "./scene.js";
 import { SCENE_FIELDS, type SceneField, type ScenePatch } from "./sceneDiff.js";
 import { type UnionOwn, unionOwn, unionsInto } from "./unions.js";
@@ -66,8 +76,15 @@ type Rows = { data: Float32Array; count: number };
 type RowSets = PlaceScene["kinds"];
 
 const KINDS = SCENE_KINDS.length;
-/** The lists of rows: each kind's solid parts, then each kind's see-through ones. */
-const LISTS = KINDS * 2;
+/**
+ * The lists of rows: each kind's solid parts, then each kind's see-through
+ * ones, then each kind's ghosts, which are drawn into the highlights' mask
+ * alone and are in neither `kinds` nor `translucent`.
+ */
+const GHOSTS = KINDS * 2;
+const LISTS = KINDS * 3;
+/** Whether a row in list `code` is one of `kinds` or `translucent`'s: -1 is no row. */
+const seen = (code: number) => code >= 0 && code < GHOSTS;
 /** Where a row's id is, and its look. */
 const ID = 13;
 const LOOK = 14;
@@ -140,7 +157,9 @@ const UNIONS = 64;
 const COUNT = 128;
 const BOUNDS = 256;
 const CAMERA = 512;
-const ALL = 1023;
+/** `highlights`, and whether there are `ghosts`: in no patch, as `diffScene` leaves them out. */
+const HIGHLIGHTS = 1024;
+const ALL = 2047;
 
 /** Which of those each of a patch's fields is made from; none for what only a whole build changes. */
 const FIELD_FROM: Record<SceneField, number> = {
@@ -213,8 +232,25 @@ function extraDirt(a: Extra | undefined, b: Extra | undefined): number {
 	return dirt;
 }
 
-/** What `inst` adds to the scene, `id` its row in the DataModel browser. */
-function ownOf(inst: RbxInstance, id: number, idOf: IdOf): Own {
+/** The instances `inst` names in `REFERENCES`, and whether it holds any of them at all. */
+function namedBy(inst: RbxInstance): { named?: RbxInstance[]; references: boolean } {
+	let named: RbxInstance[] | undefined;
+	let references = inst.props.has("WorldPivotData");
+	for (const name of REFERENCES) {
+		const prop = inst.props.get(name);
+		if (!prop) continue;
+		references = true;
+		const to = prop.value as RbxInstance | null | undefined;
+		if (to && typeof to === "object" && "className" in to) (named ??= []).push(to);
+	}
+	return { ...(named ? { named } : {}), references };
+}
+
+/**
+ * What `inst` adds to the scene, `id` its row in the DataModel browser.
+ * `ghost`: a fully transparent part a Highlight covers.
+ */
+function ownOf(inst: RbxInstance, id: number, idOf: IdOf, ghost: boolean): Own {
 	const extra: Extra = {};
 	let row: PartRow | undefined;
 	let any = false;
@@ -225,7 +261,7 @@ function ownOf(inst: RbxInstance, id: number, idOf: IdOf): Own {
 	}
 	const part = PARTS.has(inst.className);
 	if (part) {
-		const own = partOwn(inst, id, false);
+		const own = partOwn(inst, id, ghost);
 		row = own.row;
 		if (own.locked) extra.locked = true;
 		if (own.transparent) extra.transparent = true;
@@ -260,15 +296,7 @@ function ownOf(inst: RbxInstance, id: number, idOf: IdOf): Own {
 	if (union) extra.union = union;
 	any ||= Boolean(gizmo?.attachment || gizmo?.joint || union);
 
-	let named: RbxInstance[] | undefined;
-	let references = inst.props.has("WorldPivotData");
-	for (const name of REFERENCES) {
-		const prop = inst.props.get(name);
-		if (!prop) continue;
-		references = true;
-		const to = prop.value as RbxInstance | null | undefined;
-		if (to && typeof to === "object" && "className" in to) (named ??= []).push(to);
-	}
+	const { named, references } = namedBy(inst);
 	return {
 		...(row ? { row } : {}),
 		...(any ? { extra } : {}),
@@ -454,7 +482,7 @@ export class KeptScene {
 	scene: PlaceScene = undefined as unknown as PlaceScene;
 
 	/** The instances under Workspace, what is inside each before it, Workspace last. */
-	private readonly nodes: RbxInstance[] = [];
+	private nodes: RbxInstance[] = [];
 	/** Each instance's place in `nodes`, made when an edit first asks. */
 	private slotOf: Map<RbxInstance, number> | undefined;
 	/** Where each instance's own tree starts: every slot from there to its own is inside it. */
@@ -496,18 +524,24 @@ export class KeptScene {
 	private camera: PlaceScene["camera"];
 	private layer: Layer | undefined;
 
+	/** How many Highlights are under Workspace, on or off: with none, nothing is looked for. */
+	private highlightCount = 0;
+	/** The highlights that are on, as the scene has them; none for none. */
+	private highlights: SceneHighlight[] | undefined;
+	/** Each part a highlight covers that is fully transparent, and how many. */
+	private ghost = new Uint8Array(0);
+	private ghosts = 0;
+
 	private constructor(
-		private readonly workspace: RbxInstance | undefined,
+		private workspace: RbxInstance | undefined,
 		private idOf: IdOf,
 	) {}
 
-	/**
-	 * The scene of `workspace`, kept. None for a place that is not kept: one
-	 * with a Highlight in it.
-	 */
-	static of(workspace: RbxInstance | undefined, idOf: IdOf): KeptScene | undefined {
+	/** The scene of `workspace`, kept. */
+	static of(workspace: RbxInstance | undefined, idOf: IdOf): KeptScene {
 		const kept = new KeptScene(workspace, idOf);
-		if (!kept.walk()) return undefined;
+		kept.walk();
+		kept.rehighlight();
 		for (let slot = 0; slot < kept.nodes.length; slot++) kept.work(slot);
 		kept.assemble();
 		return kept;
@@ -523,18 +557,19 @@ export class KeptScene {
 	 * A part is the part `old` has by the same referent, and keeps its share,
 	 * unless that referent was in what was deleted: a binary place moves its
 	 * last instances into the referents a deletion frees. A part with anything
-	 * else inside it than it had is worked out again, as is everything that is
-	 * not a part, or names another instance, or holds an image, whose row is
-	 * in it.
+	 * else inside it than it had is worked out again, as is one a highlight
+	 * covers now and did not, or did and does not, and everything that is not
+	 * a part, or names another instance, or holds an image, whose row is in it.
 	 */
 	static after(
 		old: KeptScene,
 		workspace: RbxInstance | undefined,
 		idOf: IdOf,
 		removed?: Ref,
-	): KeptScene | undefined {
+	): KeptScene {
 		const kept = new KeptScene(workspace, idOf);
-		if (!kept.walk()) return undefined;
+		kept.walk();
+		kept.rehighlight();
 		const slotOf = slotsByRef(old.refs);
 		const gone = slotOf(removed);
 		const goneFrom = gone === undefined ? -1 : old.first[gone];
@@ -552,7 +587,12 @@ export class KeptScene {
 				taken[from] = 1;
 			}
 			was[slot] = from ?? -1;
-			if (from === undefined || !old.plain[from] || old.extra[from]?.images) {
+			if (
+				from === undefined ||
+				!old.plain[from] ||
+				old.extra[from]?.images ||
+				old.ghost[from] !== kept.ghost[slot]
+			) {
 				kept.work(slot);
 				continue;
 			}
@@ -585,6 +625,53 @@ export class KeptScene {
 	}
 
 	/**
+	 * The place was read again, after a write that set properties and left
+	 * every instance where it was: `workspace` is that reading's, and `idOf`
+	 * its outline's. Each instance is taken for the one at its place in the
+	 * walk, and every share stays as it was: `edited` or `renumbered` is then
+	 * told what the write changed, by that reading's instances.
+	 *
+	 * False, and nothing changed, unless the reading is the same tree: as
+	 * many instances, each of the class and with the referent of the one at
+	 * its place, with as many inside it; and, unless the write `renamed` one,
+	 * each with the id it had.
+	 */
+	rebound(workspace: RbxInstance | undefined, idOf: IdOf, renamed: boolean): boolean {
+		const n = this.nodes.length;
+		const nodes: RbxInstance[] = [];
+		let same = true;
+		const visit = (inst: RbxInstance) => {
+			const start = nodes.length;
+			for (const child of inst.children) {
+				visit(child);
+				if (!same) return;
+			}
+			const slot = nodes.length;
+			same =
+				slot < n &&
+				this.first[slot] === start &&
+				this.nodes[slot].className === inst.className &&
+				this.refs[slot] === inst.ref &&
+				(renamed || this.ids[slot] === idOf(inst));
+			nodes.push(inst);
+		};
+		if (workspace) visit(workspace);
+		if (!same || nodes.length !== n) return false;
+		this.nodes = nodes;
+		this.workspace = workspace;
+		this.idOf = idOf;
+		this.slotOf = undefined;
+		// What each share reads through a reference, by that reading's instances.
+		this.readers.clear();
+		for (let slot = 0; slot < n; slot++) {
+			if (!this.named[slot]) continue;
+			this.named[slot] = namedBy(nodes[slot]).named;
+			for (const to of this.named[slot] ?? []) this.reads(slot, to);
+		}
+		return true;
+	}
+
+	/**
 	 * The properties of `changed` were set, and nothing else: the tree and the
 	 * outline are as they were. Answers what turns the scene before into the
 	 * scene now, as `diffScene` finds it; none where that was not worked out,
@@ -596,7 +683,12 @@ export class KeptScene {
 		let remesh = false;
 		const moved: { slot: number; was: number }[] = [];
 		const old = new Uint32Array(SCENE_STRIDE);
-		for (const slot of this.dependents(changed)) {
+		const again = this.dependents(changed);
+		const lit = this.highlights;
+		const ghosts = this.ghosts;
+		for (const slot of this.rehighlight()) again.add(slot);
+		if (!alike(lit, this.highlights) || ghosts > 0 !== this.ghosts > 0) dirt |= HIGHLIGHTS;
+		for (const slot of again) {
 			const code = this.code[slot];
 			const extra = this.extra[slot];
 			const at = slot * SCENE_STRIDE;
@@ -608,7 +700,7 @@ export class KeptScene {
 				row = w !== ID && old[w] !== this.words[at + w];
 			if (row) moved.push({ slot, was: code });
 			if (
-				code < 0 !== this.code[slot] < 0 ||
+				seen(code) !== seen(this.code[slot]) ||
 				!Object.is(x, this.pos[slot * 3]) ||
 				!Object.is(y, this.pos[slot * 3 + 1]) ||
 				!Object.is(z, this.pos[slot * 3 + 2])
@@ -642,6 +734,8 @@ export class KeptScene {
 	renumbered(changed: Iterable<RbxInstance>, idOf: IdOf): void {
 		this.idOf = idOf;
 		const again = this.dependents(changed);
+		this.number();
+		for (const slot of this.rehighlight()) again.add(slot);
 		// Whatever holds an id besides a row's own.
 		this.extra.forEach((extra, slot) => {
 			if (
@@ -655,25 +749,22 @@ export class KeptScene {
 			)
 				again.add(slot);
 		});
-		this.number();
 		for (const slot of again) this.work(slot);
 		this.assemble();
 	}
 
-	/** Each instance's place in the walk; false for a place that is not kept. */
-	private walk(): boolean {
+	/** Each instance's place in the walk. */
+	private walk(): void {
 		const first: number[] = [];
-		let kept = true;
 		const visit = (inst: RbxInstance) => {
 			const start = this.nodes.length;
 			for (const child of inst.children) visit(child);
-			if (inst.className === "Highlight") kept = false;
+			if (inst.className === "Highlight") this.highlightCount++;
 			first.push(start);
 			this.refs.push(inst.ref);
 			this.nodes.push(inst);
 		};
 		if (this.workspace) visit(this.workspace);
-		if (!kept) return false;
 		const n = this.nodes.length;
 		this.first = Int32Array.from(first);
 		this.ids = new Int32Array(n);
@@ -681,10 +772,46 @@ export class KeptScene {
 		this.words = new Uint32Array(n * SCENE_STRIDE);
 		this.pos = new Float64Array(n * 3);
 		this.plain = new Uint8Array(n);
+		this.ghost = new Uint8Array(n);
 		this.extra.length = n;
 		this.named.length = n;
 		this.number();
-		return true;
+	}
+
+	/**
+	 * What the place's highlights cover, found again: `highlights`, and the
+	 * fully transparent parts under them. Answers the slots of the parts that
+	 * are one of those now and were not, or were and are not: each has
+	 * another share. Nothing is looked for in a place with no Highlight.
+	 */
+	private rehighlight(): number[] {
+		if (this.highlightCount === 0) return [];
+		const found = workspaceHighlights(this.workspace);
+		const ghost = new Uint8Array(this.nodes.length);
+		for (const part of highlightGhosts(found)) {
+			const slot = this.slots().get(part);
+			if (slot === undefined) throw new Error(`${part.name} is highlighted outside Workspace`);
+			ghost[slot] = 1;
+		}
+		const turned: number[] = [];
+		let ghosts = 0;
+		for (let slot = 0; slot < ghost.length; slot++) {
+			ghosts += ghost[slot];
+			if (ghost[slot] !== this.ghost[slot]) turned.push(slot);
+		}
+		this.ghost = ghost;
+		this.ghosts = ghosts;
+		this.highlights = found.length > 0 ? sceneHighlights(found, this.idOf) : undefined;
+		return turned;
+	}
+
+	/** Each instance's place in `nodes`. */
+	private slots(): Map<RbxInstance, number> {
+		if (this.slotOf) return this.slotOf;
+		const slotOf = new Map<RbxInstance, number>();
+		for (let slot = 0; slot < this.nodes.length; slot++) slotOf.set(this.nodes[slot], slot);
+		this.slotOf = slotOf;
+		return slotOf;
 	}
 
 	/** Each instance's id, from the outline. */
@@ -698,10 +825,10 @@ export class KeptScene {
 
 	/** Works out the share of the instance at `slot`, and keeps it. */
 	private work(slot: number): void {
-		const own = ownOf(this.nodes[slot], this.ids[slot], this.idOf);
+		const own = ownOf(this.nodes[slot], this.ids[slot], this.idOf, this.ghost[slot] === 1);
 		const at = slot * SCENE_STRIDE;
 		if (own.row) {
-			const set = own.row.set === "seeThrough" ? 1 : 0;
+			const set = own.row.set === "ghost" ? 2 : own.row.set === "seeThrough" ? 1 : 0;
 			this.code[slot] = set * KINDS + SCENE_KINDS.indexOf(own.row.kind);
 			fillRows(own.row.words, ROW, ROW_WORDS);
 			this.words.set(ROW_WORDS, at);
@@ -717,11 +844,14 @@ export class KeptScene {
 		this.extra[slot] = own.extra;
 		for (const to of this.named[slot] ?? []) this.readers.get(to)?.delete(slot);
 		this.named[slot] = own.named;
-		for (const to of own.named ?? []) {
-			const set = this.readers.get(to);
-			if (set) set.add(slot);
-			else this.readers.set(to, new Set([slot]));
-		}
+		for (const to of own.named ?? []) this.reads(slot, to);
+	}
+
+	/** The share at `slot` reads `to` through a reference. */
+	private reads(slot: number, to: RbxInstance): void {
+		const set = this.readers.get(to);
+		if (set) set.add(slot);
+		else this.readers.set(to, new Set([slot]));
 	}
 
 	/**
@@ -732,8 +862,7 @@ export class KeptScene {
 	 */
 	private dependents(changed: Iterable<RbxInstance>): Set<number> {
 		const out = new Set<number>();
-		this.slotOf ??= new Map(this.nodes.map((inst, slot) => [inst, slot]));
-		const slotOf = this.slotOf;
+		const slotOf = this.slots();
 		const add = (inst: RbxInstance | null) => {
 			const slot = inst ? slotOf.get(inst) : undefined;
 			if (slot !== undefined) out.add(slot);
@@ -860,11 +989,11 @@ export class KeptScene {
 		if (dirt & CAMERA) this.camera = sceneCamera(this.workspace, this.idOf);
 		if (dirt & BOUNDS) {
 			let rows = 0;
-			for (let slot = 0; slot < n; slot++) if (this.code[slot] >= 0) rows++;
+			for (let slot = 0; slot < n; slot++) if (seen(this.code[slot])) rows++;
 			const positions = new Float64Array(rows * 3);
 			let at = 0;
 			for (let slot = 0; slot < n; slot++) {
-				if (this.code[slot] < 0) continue;
+				if (!seen(this.code[slot])) continue;
 				positions[at++] = this.pos[slot * 3];
 				positions[at++] = this.pos[slot * 3 + 1];
 				positions[at++] = this.pos[slot * 3 + 2];
@@ -939,6 +1068,10 @@ export class KeptScene {
 		if (this.attachments.length > 0 || this.joints.length > 0)
 			base.gizmos = { attachments: this.attachments, joints: this.joints };
 		if (this.camera) base.camera = this.camera;
+		if (this.highlights) {
+			base.highlights = this.highlights;
+			if (this.ghosts > 0) base.ghosts = pack(2);
+		}
 		if (this.unions.length === 0) {
 			this.scene = base;
 			return;
@@ -952,11 +1085,19 @@ export class KeptScene {
 	 * are the instances whose rows are not as they were, and `dirt` the other
 	 * parts of the scene that may not be.
 	 */
-	private patch(before: PlaceScene, moved: readonly { slot: number }[], dirt: number): ScenePatch {
+	private patch(
+		before: PlaceScene,
+		moved: readonly { slot: number; was: number }[],
+		dirt: number,
+	): ScenePatch {
 		const sets = [noRows(), noRows()];
-		const slots = moved.map((m) => m.slot).sort((a, b) => a - b);
+		// A row that was a ghost's and is one still is in neither scene's rows.
+		const slots = moved
+			.filter((m) => seen(m.was) || seen(this.code[m.slot]))
+			.map((m) => m.slot)
+			.sort((a, b) => a - b);
 		const counts = new Int32Array(LISTS);
-		for (const slot of slots) if (this.code[slot] >= 0) counts[this.code[slot]]++;
+		for (const slot of slots) if (seen(this.code[slot])) counts[this.code[slot]]++;
 		const words: Uint32Array[] = [];
 		SCENE_KINDS.forEach((kind, k) => {
 			for (let set = 0; set < 2; set++) {
@@ -969,7 +1110,7 @@ export class KeptScene {
 		counts.fill(0);
 		for (const slot of slots) {
 			const code = this.code[slot];
-			if (code < 0) continue;
+			if (!seen(code)) continue;
 			this.write(words[code], counts[code] * SCENE_STRIDE, slot);
 			counts[code]++;
 		}

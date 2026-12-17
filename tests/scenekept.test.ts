@@ -3,9 +3,11 @@
  * kept between edits (`scenes.ts`, `sceneKeep.ts`): held to what it was sent
  * when the scene was built whole each time and `diffScene` found the changes.
  * Through the session, with the place written and read as an editor's is:
- * properties of every kind, parts moved together, instances added, deleted
- * and duplicated, each undone and redone; then each kind of change the scene
- * is built whole for, and the check a canary build makes.
+ * properties of every kind, tags, attributes and properties the place
+ * lacked, parts moved together, instances added, deleted and duplicated, each
+ * undone and redone, in binary and XML places and under Highlights; then each
+ * kind of change the scene is built whole for, and the check a canary build
+ * makes.
  */
 
 import { readFileSync } from "node:fs";
@@ -161,15 +163,17 @@ function counted() {
 	const renumbered = vi.spyOn(KeptScene.prototype, "renumbered");
 	const after = vi.spyOn(KeptScene, "after");
 	const whole = vi.spyOn(KeptScene, "of");
+	const rebound = vi.spyOn(KeptScene.prototype, "rebound");
 	return {
 		edited,
 		renumbered,
 		after,
 		whole,
+		rebound,
 		stepped: () =>
 			edited.mock.calls.length + renumbered.mock.calls.length + after.mock.calls.length,
 		clear: () => {
-			for (const spy of [edited, renumbered, after, whole]) spy.mockClear();
+			for (const spy of [edited, renumbered, after, whole, rebound]) spy.mockClear();
 		},
 	};
 }
@@ -181,7 +185,22 @@ const PLACES: Record<string, () => Uint8Array | string> = {
 	"the place Studio saved again": () =>
 		new Uint8Array(readFileSync(path.join(EXAMPLE, "native", "place.rbxl"))),
 	"an XML place": () => writeXmlPlace({ ...richPlace(), format: "xml" }),
+	"a place with Highlights": () => writeBinaryPlace(richPlace({ highlight: true })),
 };
+
+/** Properties a place Roswaal wrote keeps for none of a class, some of them read by the scene. */
+const LACKED: [RegExp, string, unknown][] = [
+	[/Part$/, "CanCollide", false],
+	[/Part$/, "CanTouch", false],
+	[/^(Spot|Surface|Point)Light$/, "Shadows", true],
+	[/^Beam$/, "TextureSpeed", 3],
+	[/^Beam$/, "LightEmission", 0.5],
+	[/^Beam$/, "FaceCamera", true],
+	[/^ParticleEmitter$/, "Brightness", 2],
+	[/^ParticleEmitter$/, "EmissionDirection", 2],
+	[/^Attachment$/, "Visible", true],
+	[/^UnionOperation$/, "Locked", true],
+];
 
 /** Classes an editor adds under Workspace, each read by some part of the scene. */
 const ADDED = [
@@ -204,6 +223,7 @@ const ADDED = [
 	"WeldConstraint",
 	"RopeConstraint",
 	"Seat",
+	"Highlight",
 ];
 
 /** Every instance under Workspace, Workspace itself last. */
@@ -236,7 +256,7 @@ async function randomChange(
 	const whole = (span: number) => Math.floor(next() * span);
 	const route = "/place/instance";
 	const pick = next();
-	if (pick < 0.5) {
+	if (pick < 0.42) {
 		const edit = sceneEdit(doc, next, WRITTEN, (type, was, stored) =>
 			randomValue(type, was, doc, next, stored),
 		);
@@ -249,7 +269,40 @@ async function randomChange(
 		return { did: `set ${edit.inst.className}.${edit.stored}`, route: "/place/property", made };
 	}
 	const all = under(place);
-	if (pick < 0.6) {
+	const one = all[whole(all.length)];
+	// Changes read back whole: their undo is a property's, as they are one.
+	if (pick < 0.47) {
+		const tag = `Tag${whole(3)}`;
+		const made = await post("/place/tag", {
+			index: index.get(one),
+			tag,
+			...(next() < 0.4 ? { remove: true } : {}),
+		});
+		return { did: `tagged a ${one.className}`, route: "/place/property", made };
+	}
+	if (pick < 0.52) {
+		const name = `Attr${whole(3)}`;
+		const how = next();
+		const made = await post("/place/attribute", {
+			index: index.get(one),
+			name,
+			...(how < 0.5 ? { add: "number" } : how < 0.8 ? { value: whole(100) } : { remove: true }),
+		});
+		return { did: `attributed a ${one.className}`, route: "/place/property", made };
+	}
+	if (pick < 0.56) {
+		const [, property, value] = LACKED[whole(LACKED.length)];
+		const fits = all.filter(
+			(inst) =>
+				LACKED.some(([cls, stored]) => stored === property && cls.test(inst.className)) &&
+				!inst.props.has(property),
+		);
+		if (fits.length === 0) return undefined;
+		const inst = fits[whole(fits.length)];
+		const made = await post("/place/property", { index: index.get(inst), property, value });
+		return { did: `gave ${inst.className}.${property}`, route: "/place/property", made };
+	}
+	if (pick < 0.64) {
 		const parts = all.filter((inst) => PARTS.has(inst.className) || inst.className === "Model");
 		const items = Array.from(
 			{ length: 1 + whole(6) },
@@ -262,7 +315,7 @@ async function randomChange(
 		});
 		return { did: "moved together", route, made };
 	}
-	if (pick < 0.72) {
+	if (pick < 0.75) {
 		const parent = next() < 0.3 ? all[all.length - 1] : all[whole(all.length)];
 		const className = ADDED[whole(ADDED.length)];
 		const made = await post(route, {
@@ -273,7 +326,7 @@ async function randomChange(
 		});
 		return { did: `added a ${className} to a ${parent.className}`, route, made };
 	}
-	if (pick < 0.86) {
+	if (pick < 0.88) {
 		// Never Workspace, which is last.
 		const target = all[whole(all.length - 1)];
 		const kind = next() < 0.55 ? "delete" : "duplicate";
@@ -285,6 +338,8 @@ async function randomChange(
 }
 
 describe("the scene a viewer is sent after each edit", () => {
+	/** Whether any run met a Highlight over a part unseen. */
+	let seenLit = false;
 	for (const [name, place] of Object.entries(PLACES))
 		for (const seed of [1, 2])
 			it(`is the scene built whole, and its changes those diffScene finds: ${name}, run ${seed}`, async () => {
@@ -296,6 +351,7 @@ describe("the scene a viewer is sent after each edit", () => {
 				let last: Change | undefined;
 				let views = 0;
 				let patches = 0;
+				let lit = false;
 				const kinds = new Map<string, number>();
 				for (let step = 0; step < 260; step++) {
 					const change = await randomChange(loaded(), next, post, last, step);
@@ -310,19 +366,28 @@ describe("the scene a viewer is sent after each edit", () => {
 							: { route, body: made.undo };
 					// A viewer that is behind asks once for several changes.
 					if (next() < 0.15) continue;
-					const { patched } = await view(`run ${seed}, step ${step}: ${did}`);
+					const { patched, whole } = await view(`run ${seed}, step ${step}: ${did}`);
 					views++;
 					if (patched) patches++;
+					if (whole.highlights && whole.ghosts) lit = true;
 				}
-				// Every kind of change was made, most views were of a changed scene
-				// rather than one built whole, and an XML place's are after an
-				// instance change alone: its property writes are read back whole.
-				for (const kind of ["set", "moved", "added", "delete", "duplicate", "undid"])
-					expect(kinds.get(kind) ?? 0, kind).toBeGreaterThan(2);
+				// Every kind of change was made, and most views were of a changed
+				// scene rather than one built whole. An XML place's writes are all
+				// read back whole, and a viewer two of those behind has one built.
+				for (const kind of [
+					...["set", "tagged", "attributed", "moved", "added", "delete", "duplicate", "undid"],
+					...(name.startsWith("a") ? ["gave"] : []),
+				])
+					expect(kinds.get(kind) ?? 0, kind).toBeGreaterThan(name.startsWith("a") ? 1 : 2);
 				expect(views).toBeGreaterThan(120);
 				expect(patches).toBeGreaterThan(30);
-				if (name === "an XML place") expect(counts.after.mock.calls.length).toBeGreaterThan(20);
-				else expect(counts.stepped()).toBeGreaterThan(views * 0.7);
+				expect(counts.after.mock.calls.length).toBeGreaterThan(15);
+				expect(counts.rebound.mock.calls.length).toBeGreaterThan(name === "an XML place" ? 60 : 8);
+				expect(counts.rebound.mock.results.every((result) => result.value === true)).toBe(true);
+				expect(
+					counts.edited.mock.calls.length + counts.renumbered.mock.calls.length,
+				).toBeGreaterThan(views * (name === "an XML place" ? 0.4 : 0.5));
+				seenLit ||= lit;
 			}, 120_000);
 
 	it("is right after the last instance takes the referent of one deleted beside it", async () => {
@@ -355,6 +420,136 @@ describe("the scene a viewer is sent after each edit", () => {
 		expect(counts.whole).not.toHaveBeenCalled();
 		const row = [...new Float32Array(whole.kinds.block.data)].join();
 		expect(row).toContain("50,60,70");
+	});
+
+	it("met Highlights over unseen parts in those runs", () => {
+		expect(seenLit).toBe(true);
+	});
+
+	it("is changed, not built whole, in a place with Highlights: under one, beside one, and for one", async () => {
+		const counts = counted();
+		const { set, post, view, named } = await open(writeBinaryPlace(richPlace({ highlight: true })));
+		expect((await view()).whole.highlights).toHaveLength(2);
+		counts.clear();
+		// A part under one, a part under none, and a Highlight itself.
+		await set("Hull", "CFrame", { position: [0, 9, 0] });
+		expect((await view()).patched).toBe(true);
+		await set("Ball", "Transparency", 0.5);
+		await view();
+		await set("Hull", "Transparency", 1);
+		expect((await view()).whole.ghosts?.block.count).toBe(1);
+		await set("Off", "Enabled", true);
+		const on = await view();
+		expect(on.whole.highlights).toHaveLength(3);
+		expect(on.whole.ghosts?.block.count).toBe(2);
+		// A part with nothing in it, unseen under the same one: a ghost too.
+		await set("Ball", "Transparency", 1);
+		expect((await view()).whole.ghosts?.ball.count).toBe(1);
+		expect(counts.edited).toHaveBeenCalledTimes(5);
+		// That Highlight deleted, and put back: the parts under it were ghosts, and are again.
+		const off = await post("/place/instance", { kind: "delete", index: named("Off") });
+		const gone = (await view()).whole;
+		expect([gone.ghosts?.block.count, gone.ghosts?.ball.count]).toEqual([1, 0]);
+		await post("/place/instance", off?.undo as object);
+		const back = (await view()).whole;
+		expect([back.ghosts?.block.count, back.ghosts?.ball.count]).toEqual([2, 1]);
+		// And one added over the folder they are in, in its place.
+		await post("/place/instance", { kind: "delete", index: named("Off") });
+		await view();
+		await post("/place/instance", {
+			kind: "add",
+			index: named("Shapes"),
+			className: "Highlight",
+			name: "New",
+		});
+		const added = (await view()).whole;
+		expect(added.highlights).toHaveLength(3);
+		expect([added.ghosts?.block.count, added.ghosts?.ball.count]).toEqual([2, 1]);
+		expect(counts.after).toHaveBeenCalledTimes(4);
+		expect(counts.whole).not.toHaveBeenCalled();
+	});
+
+	it("is changed, not built whole, after a tag, an attribute, and a property the place lacked", async () => {
+		const counts = counted();
+		const { post, view, named, loaded } = await open(rich());
+		await view();
+		counts.clear();
+		const noted = () => loaded().edit as unknown as { changed: RbxInstance[]; reread?: true };
+		/** One change, which reads the place back whole or does not, and the scene after it. */
+		const change = async (route: string, body: object, whole: boolean) => {
+			const doc = loaded().doc;
+			expect(await post(route, body)).toBeDefined();
+			expect(loaded().doc === doc).toBe(!whole);
+			expect(noted().reread).toBe(whole ? true : undefined);
+			expect((await view()).patched).toBe(true);
+		};
+		// A tag where the place kept none for the class: every Decal is given
+		// the property, empty, which is what one without it has. One is noted.
+		await change("/place/tag", { index: named("Badge"), tag: "Loot" }, true);
+		expect(noted().changed.map((inst) => inst.name)).toEqual(["Badge"]);
+		// One more, now a shared string written over another.
+		await change("/place/tag", { index: named("Badge"), tag: "Heavy" }, true);
+		// An attribute where the place kept none for the class, then its value: a string in place.
+		await change("/place/attribute", { index: named("Lamp"), name: "Speed", add: "number" }, true);
+		await change("/place/attribute", { index: named("Lamp"), name: "Speed", value: 4 }, false);
+		// A property no part had: every part is given Studio's own, and every part is noted.
+		await change(
+			"/place/property",
+			{ index: named("Ball"), property: "CanCollide", value: false },
+			true,
+		);
+		const parts = loaded().order.filter((inst) => inst.className === "Part").length;
+		expect(noted().changed).toHaveLength(parts);
+		expect(counts.rebound).toHaveBeenCalledTimes(4);
+		expect(counts.edited).toHaveBeenCalledTimes(5);
+		expect(counts.whole).not.toHaveBeenCalled();
+	});
+
+	it("is right where a property given to one instance gives every other of its class a default the scene read otherwise", async () => {
+		// Two SpotLights with no Range: the scene takes 8, and Studio's own is 16.
+		const doc = richPlace();
+		const spot = doc.instances.find((inst) => inst.name === "Spot") as RbxInstance;
+		const lamp = doc.instances.find((inst) => inst.name === "Lamp") as RbxInstance;
+		spot.props.delete("Range");
+		const other: RbxInstance = { ...spot, name: "Spot2", props: new Map(spot.props), children: [] };
+		other.props.set("Name", { type: "String", value: new TextEncoder().encode("Spot2") });
+		other.parent = lamp.parent;
+		lamp.parent?.children.push(other);
+		doc.instances.push(other);
+		const counts = counted();
+		const { post, view, named } = await open(writeBinaryPlace(doc));
+		const before = (await view()).whole.lights as number[];
+		counts.clear();
+		expect(
+			await post("/place/property", { index: named("Spot"), property: "Range", value: 30 }),
+		).toBeDefined();
+		const after = (await view()).whole.lights as number[];
+		// Both lights' ranges are other than they were: the one set, and the one given 16.
+		const ranges = (lights: number[]) =>
+			lights.filter((_, i) => i % 20 === 3).sort((a, b) => a - b);
+		expect(ranges(before)).toEqual([8, 8, 12, 12]);
+		expect(ranges(after)).toEqual([12, 12, 16, 30]);
+		expect(counts.edited).toHaveBeenCalledTimes(1);
+		expect(counts.whole).not.toHaveBeenCalled();
+	});
+
+	it("is changed, not built whole, after each change to an XML place, a rename among them", async () => {
+		const counts = counted();
+		const { set, view, loaded } = await open(writeXmlPlace({ ...richPlace(), format: "xml" }));
+		await view();
+		counts.clear();
+		await set("Hull", "CFrame", { position: [0, 30, 0] });
+		expect(loaded().edit).toMatchObject({ reread: true, renamed: false });
+		expect((await view()).patched).toBe(true);
+		await set("Glass", "Transparency", 0);
+		expect((await view()).patched).toBe(true);
+		await set("Wheel", "Name", "Axle");
+		expect(loaded().edit).toMatchObject({ reread: true, renamed: true });
+		expect((await view()).patched).toBe(false);
+		expect(counts.rebound).toHaveBeenCalledTimes(3);
+		expect(counts.edited).toHaveBeenCalledTimes(2);
+		expect(counts.renumbered).toHaveBeenCalledTimes(1);
+		expect(counts.whole).not.toHaveBeenCalled();
 	});
 
 	/**
@@ -394,6 +589,57 @@ describe("the scene a viewer is sent after each edit", () => {
 				value: { position: [41, 42, 43] },
 			});
 			await view(`after ${make}, undo and redo`);
+		}
+	});
+
+	it("is right for an instance put back at a stamp the scene was kept at, then written to and read back whole", async () => {
+		for (const last of [true, false]) {
+			const counts = counted();
+			const { post, view, named, loaded } = await open(rich());
+			await view();
+			// The newest instance of the place, or one with others made after it:
+			// put back, the first has the referent it had, and the second another.
+			const first = (await post("/place/instance", {
+				kind: "add",
+				index: named("Shapes"),
+				className: "Part",
+				name: "Back",
+			})) as { index: number };
+			const made = loaded().order[first.index];
+			if (!last)
+				await post("/place/instance", {
+					kind: "add",
+					index: named("Shapes"),
+					className: "Part",
+					name: "Later",
+				});
+			await view();
+			const kept = loaded().stamp;
+			const gone = (await post("/place/instance", {
+				kind: "delete",
+				index: loaded().index.get(made),
+			})) as { undo: Record<string, unknown> };
+			await post("/place/instance", gone.undo);
+			// The very place the scene was kept at, where the referent is the same.
+			expect(loaded().stamp === kept).toBe(last);
+			const back = () => loaded().order.find((inst) => inst.name === "Back") as RbxInstance;
+			expect(back()).not.toBe(made);
+			expect(back().ref === made.ref).toBe(last);
+			counts.clear();
+			// A tag: every instance is another object, the one put back among them.
+			await post("/place/tag", { index: loaded().index.get(back()), tag: "Again" });
+			expect(loaded().edit).toMatchObject({ reread: true, from: loaded().edit?.from });
+			expect(loaded().edit?.from === kept).toBe(last);
+			await view(`a tag, ${last ? "the last" : "not the last"}`);
+			expect(counts.rebound).toHaveBeenCalledTimes(last ? 1 : 0);
+			// Then moved: the scene has it where it now is.
+			await post("/place/property", {
+				index: loaded().index.get(back()),
+				property: "CFrame",
+				value: { position: [41, 42, 43] },
+			});
+			const { whole } = await view(`moved, ${last ? "the last" : "not the last"}`);
+			expect([...new Float32Array(whole.kinds.block.data)].join()).toContain("41,42,43");
 		}
 	});
 
@@ -439,21 +685,6 @@ describe("the scene a viewer is sent after each edit", () => {
 });
 
 describe("the scene is built whole", () => {
-	it("each time, for a place with a Highlight in it", async () => {
-		const counts = counted();
-		const { set, view } = await open(writeBinaryPlace(richPlace({ highlight: true })));
-		const { whole } = await view();
-		expect(whole.highlights).toHaveLength(1);
-		for (const y of [9, 11]) {
-			await set("Hull", "CFrame", { position: [0, y, 0] });
-			expect((await view()).patched).toBe(true);
-		}
-		await set("Hull", "Transparency", 1);
-		expect((await view()).whole.ghosts).toBeDefined();
-		expect(counts.stepped()).toBe(0);
-		expect(counts.whole.mock.results.every((result) => result.value === undefined)).toBe(true);
-	});
-
 	it("after an instance is moved into another", async () => {
 		const counts = counted();
 		const { post, view, named } = await open(rich());
@@ -478,30 +709,26 @@ describe("the scene is built whole", () => {
 		expect(counts.edited).toHaveBeenCalledTimes(1);
 	});
 
-	it("after a property write that reads the place back whole", async () => {
+	it("after two writes that read the place back whole, with no scene asked for between", async () => {
 		const counts = counted();
-		const { post, view, named, loaded } = await open(rich());
+		const { post, view, named } = await open(rich());
 		await view();
 		counts.clear();
-		// A tag, where the place kept none for a part: every part is given the property.
-		const doc = loaded().doc;
-		expect(await post("/place/tag", { index: named("Hull"), tag: "Loot" })).toBeDefined();
-		expect(loaded().doc).not.toBe(doc);
-		expect(loaded().edit).toBeUndefined();
+		await post("/place/tag", { index: named("Hull"), tag: "Loot" });
+		await post("/place/tag", { index: named("Hull"), tag: "Heavy" });
 		await view();
 		expect(counts.stepped()).toBe(0);
 		expect(counts.whole).toHaveBeenCalledTimes(1);
-	});
-
-	it("after each property change to an XML place", async () => {
-		const counts = counted();
-		const { set, view, loaded } = await open(writeXmlPlace({ ...richPlace(), format: "xml" }));
-		await view();
-		counts.clear();
-		await set("Hull", "CFrame", { position: [0, 30, 0] });
-		expect(loaded().edit).toBeUndefined();
+		// One of them, then a change kept in the document it read: taken together.
+		await post("/place/tag", { index: named("Wheel"), tag: "Round" });
+		await post("/place/property", {
+			index: named("Wheel"),
+			property: "CFrame",
+			value: { position: [7, 7, 7] },
+		});
 		expect((await view()).patched).toBe(true);
-		expect(counts.stepped()).toBe(0);
+		expect(counts.rebound).toHaveBeenCalledTimes(1);
+		expect(counts.edited).toHaveBeenCalledTimes(1);
 		expect(counts.whole).toHaveBeenCalledTimes(1);
 	});
 
@@ -626,6 +853,28 @@ describe("the scenes of a session, asked without its routes", () => {
 		}
 		expect(counts.stepped()).toBe(0);
 		expect(counts.whole).toHaveBeenCalledTimes(4);
+	});
+
+	it("build the scene whole for a place read back whole that is not the same instances in the same places", async () => {
+		const counts = counted();
+		const { kept, loaded, post, named } = await scenes();
+		const first = loaded();
+		kept.answer(first, "");
+		// Another place altogether, said to be the first with a property written.
+		await post("/place/instance", { kind: "duplicate", index: named("Wheel") });
+		const second = loaded();
+		counts.clear();
+		const place = {
+			...second,
+			edit: { from: first.stamp, changed: [], renamed: false, reread: true as const },
+		};
+		const { scene, patch } = kept.answer(place, first.stamp);
+		expect(patch).toBeUndefined();
+		expect(counts.rebound).toHaveBeenCalledTimes(1);
+		expect(counts.rebound.mock.results[0].value).toBe(false);
+		expect(counts.edited).not.toHaveBeenCalled();
+		expect(counts.whole).toHaveBeenCalledTimes(1);
+		expect(wire(scene)).toEqual(wire(wholeScene(place)));
 	});
 
 	it("CANARY ONLY: hold the kept scene to the place once edits pause, and say nothing of one that is right", async () => {

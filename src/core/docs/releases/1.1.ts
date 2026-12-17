@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.392",
+		date: "2026-12-17",
+		headline: "A place saved by today's Studio keeps its sky.",
+		fixed: [
+			"A Sky saved by a recent Studio names its images in its Content properties (SkyboxBackContent, SunTextureContent and the rest), so the 3D view drew the made-up sky in its place. Both are read now, the Content first.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.391",
 		date: "2026-12-17",
 		headline: "Particles are drawn as large and as bright as in Studio.",

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.8",
+	version: "0.146.9",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.9",
+			roswaal: "1.1.0-canary.392",
+			date: "2026-12-17",
+			text: "lighting.ts reads a Sky's pictures from SkyboxBackContent/DownContent/FrontContent/LeftContent/RightContent/UpContent and SunTextureContent (source 1, a uri) before the string ids (SkyboxBk..., SunTextureId): a Sky saved by a recent Studio has only the Content values, and drew the made-up sky. imageText; ownSun reads the same. Found by the Reflectance fit, whose test place lost its sky.",
+		},
 		{
 			version: "0.146.8",
 			roswaal: "1.1.0-canary.391",

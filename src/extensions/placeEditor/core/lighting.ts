@@ -418,7 +418,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		workspace?.children.find((c) => c.className === "Camera"),
 	]);
 	const sunImage = prop<boolean>(sky, "CelestialBodiesShown", true)
-		? imageOf(sky, "SunTextureId")
+		? imageOf(sky, "SunTextureId", "SunTextureContent")
 		: undefined;
 	if (sky) notes.push(["Sky", skybox ? "Its images, once downloaded" : "Not all six images named"]);
 	const effects = effectNames(post);
@@ -465,26 +465,54 @@ export function readLighting(doc: RbxDocument): LightingParams {
 /** Whether a Sky shows Roblox's built-in sun: its celestial bodies on, and no sun image of its own. */
 export function ownSun(sky: RbxInstance | undefined): boolean {
 	if (prop<boolean>(sky, "CelestialBodiesShown", true) === false) return false;
-	const value = sky?.props.get("SunTextureId")?.value;
-	const text = value instanceof Uint8Array ? new TextDecoder().decode(value) : value;
-	return typeof text !== "string" || text.trim() === "" || /^rbxasset:\/\//i.test(text.trim());
+	const text = imageText(sky, "SunTextureId", "SunTextureContent");
+	return text === undefined || text.trim() === "" || /^rbxasset:\/\//i.test(text.trim());
 }
 
-/** The asset id a Sky's property names, or nothing for none or a built-in image (rbxasset://). */
-function imageOf(sky: RbxInstance | undefined, name: string): string | undefined {
-	const value = sky?.props.get(name)?.value;
+/**
+ * The image a Sky names for one of its pictures: in its Content property
+ * (`SkyboxBackContent`, `SunTextureContent`), as Studio has saved a Sky since
+ * the Content type, else in the string it had before (`SkyboxBk`,
+ * `SunTextureId`). A place saved by today's Studio has only the first.
+ */
+function imageText(
+	sky: RbxInstance | undefined,
+	legacy: string,
+	content: string,
+): string | undefined {
+	const held = sky?.props.get(content)?.value as { source?: number; uri?: string } | undefined;
+	if (held?.source === 1 && held.uri?.trim()) return held.uri;
+	const value = sky?.props.get(legacy)?.value;
 	const text = value instanceof Uint8Array ? new TextDecoder().decode(value) : value;
-	return typeof text === "string" ? assetIdOf(text) : undefined;
+	return typeof text === "string" ? text : undefined;
 }
+
+/** The asset id a Sky's picture names, or nothing for none or a built-in image (rbxasset://). */
+function imageOf(
+	sky: RbxInstance | undefined,
+	legacy: string,
+	content: string,
+): string | undefined {
+	const text = imageText(sky, legacy, content);
+	return text === undefined ? undefined : assetIdOf(text);
+}
+
+/** Each face's Content property, by the short name its string property has. */
+const FACE_CONTENT: Record<SkyFace, string> = {
+	Bk: "SkyboxBackContent",
+	Dn: "SkyboxDownContent",
+	Ft: "SkyboxFrontContent",
+	Lf: "SkyboxLeftContent",
+	Rt: "SkyboxRightContent",
+	Up: "SkyboxUpContent",
+};
 
 /** A Sky's six image ids, or nothing if any face names no image. */
 export function skyboxOf(sky: RbxInstance | undefined): Record<SkyFace, string> | undefined {
 	if (!sky) return undefined;
 	const faces = {} as Record<SkyFace, string>;
 	for (const face of SKY_FACES) {
-		const value = sky.props.get(`Skybox${face}`)?.value;
-		const text = value instanceof Uint8Array ? new TextDecoder().decode(value) : value;
-		const id = typeof text === "string" ? assetIdOf(text) : undefined;
+		const id = imageOf(sky, `Skybox${face}`, FACE_CONTENT[face]);
 		if (!id) return undefined;
 		faces[face] = id;
 	}

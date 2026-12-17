@@ -33,6 +33,34 @@ describe("a Sky's images", () => {
 		});
 	});
 
+	/** As today's Studio saves a Sky: Content values only, no string ids. */
+	it("are read from the Content properties a Sky saved by today's Studio has", () => {
+		const names = { Bk: "Back", Dn: "Down", Ft: "Front", Lf: "Left", Rt: "Right", Up: "Up" };
+		const props = new Map<string, unknown>(
+			SKY_FACES.map((face, i) => [
+				`Skybox${names[face]}Content`,
+				{
+					type: "Content",
+					value: { source: 1, uri: `http://www.roblox.com/asset/?id=${602430000 + i}` },
+				},
+			]),
+		);
+		const saved = { className: "Sky", props, children: [] } as unknown as RbxInstance;
+		expect(skyboxOf(saved)).toEqual({
+			Bk: "602430000",
+			Dn: "602430001",
+			Ft: "602430002",
+			Lf: "602430003",
+			Rt: "602430004",
+			Up: "602430005",
+		});
+		// A Content of None leaves the face to its string, as an older save has it.
+		props.set("SkyboxBackContent", { type: "Content", value: { source: 0 } });
+		expect(skyboxOf(saved)).toBeUndefined();
+		props.set("SkyboxBk", { type: "string", value: "rbxassetid://7" });
+		expect(skyboxOf(saved)?.Bk).toBe("7");
+	});
+
 	it("are left to the made-up sky unless all six are named", () => {
 		const five = Object.fromEntries(SKY_FACES.slice(1).map((face) => [face, "rbxassetid://1"]));
 		expect(skyboxOf(sky(five))).toBeUndefined();
@@ -86,5 +114,14 @@ describe("the sun over a Sky's images", () => {
 			false,
 		);
 		expect(ownSun(with_({ CelestialBodiesShown: false }))).toBe(false);
+		// Today's Studio saves the sun's image as Content.
+		expect(
+			ownSun(
+				with_({
+					SunTextureContent: { source: 1, uri: "http://www.roblox.com/asset/?id=4965878933" },
+				}),
+			),
+		).toBe(false);
+		expect(ownSun(with_({ SunTextureContent: { source: 0 } }))).toBe(true);
 	});
 });

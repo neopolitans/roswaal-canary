@@ -10,7 +10,14 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FIRST_CHUNK, readChunks, u32 } from "../src/core/rbx/chunks.js";
+import {
+	chunkData,
+	FIRST_CHUNK,
+	putReferents,
+	readChunks,
+	readReferents,
+	u32,
+} from "../src/core/rbx/chunks.js";
 import { sameBytes } from "../src/core/rbx/compare.js";
 import type { CFrameValue, RbxDocument, RbxInstance } from "../src/core/rbx/dom.js";
 import {
@@ -171,6 +178,49 @@ describe("a property write, checked where the place changed", () => {
 				.position,
 		).toEqual([1, 2, 3]);
 		refused(bytes, nudged, doc, move);
+	});
+
+	it("refuses another reference changed in a column of references", () => {
+		// Four ObjectValues, each pointing at a part: referents 1-4 are A-D, 6-9 the values.
+		const link = (name: string, to: number): FixtureInstance => ({
+			className: "ObjectValue",
+			name,
+			props: { Value: { type: 19, value: to } },
+		});
+		const bytes = buildPlace([
+			service("Workspace", [part("A", 1), part("B", 2), part("C", 3), part("D", 4)]),
+			{
+				className: "Folder",
+				name: "Links",
+				children: [link("L1", 1), link("L2", 2), link("L3", 3), link("L4", 4)],
+			},
+		]);
+		const doc = readRbx(bytes);
+		expect(named(doc, "L3").props.get("Value")?.value).toBe(named(doc, "C"));
+		const writes: PropertyWrite[] = [
+			{ inst: named(doc, "L2"), stored: "Value", value: named(doc, "D") },
+		];
+		const out = writeProperties(bytes, doc, writes);
+		expect(checkWrite(bytes, out, doc, writes)).toBe(true);
+		const [at] = rewritten(bytes, out);
+		const refs = (data: Uint8Array) => readReferents(data, valuesAt(data), 4);
+		expect(refs(chunkData(readChunks(out)[at]))).toEqual([1, 4, 3, 4]);
+		// L3, beside L2, pointed elsewhere: at A, at nothing, and at a referent no instance has.
+		for (const to of [1, -1, 99]) {
+			const bad = withChunk(out, at, (data) => {
+				const now = refs(data);
+				now[2] = to;
+				putReferents(data, valuesAt(data), now);
+				return data;
+			});
+			expect(refs(chunkData(readChunks(bad)[at]))).toEqual([1, 4, to, 4]);
+			// What canary.388 asked of the place read back: every instance, and the value written.
+			const again = readRbx(bad);
+			expect(again.instances.length).toBe(doc.instances.length);
+			expect(named(again, "L2").props.get("Value")?.value).toBe(named(again, "D"));
+			expect(named(again, "L3").props.get("Value")?.value).not.toBe(named(again, "C"));
+			refused(bytes, bad, doc, writes);
+		}
 	});
 
 	it("refuses a change to a chunk no edit names", () => {

@@ -26,7 +26,17 @@ vi.mock("../src/core/rbx/chunks.js", async (original) => {
 });
 
 import { type BinaryLayout, columnKey, layoutOf, setLayout } from "../src/core/rbx/binary.js";
-import { chunkData, readChunks, u32 } from "../src/core/rbx/chunks.js";
+import {
+	type Chunk,
+	chunkData,
+	FIRST_CHUNK,
+	putReferents,
+	putU32,
+	readChunks,
+	readReferents,
+	sealChunk,
+	u32,
+} from "../src/core/rbx/chunks.js";
 import { sameBytes } from "../src/core/rbx/compare.js";
 import type { RbxDocument } from "../src/core/rbx/dom.js";
 import {
@@ -36,9 +46,10 @@ import {
 	takeReadBack,
 	writeProperties,
 } from "../src/core/rbx/edit.js";
-import { readRbx } from "../src/core/rbx/index.js";
+import { RbxError, readRbx } from "../src/core/rbx/index.js";
 import * as canary388 from "./placeedit388.js";
 import { plain, randomWrite, seeded, writesIn } from "./placeedits.js";
+import { buildPlace, type FixtureInstance, folder, service } from "./rbxfixture.js";
 
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const studio = () => new Uint8Array(readFileSync(M103));
@@ -267,6 +278,26 @@ describe("the index of a binary place's chunks", () => {
 		});
 	}
 
+	it("is found wrong where the file lists another instance at the slot it gives", () => {
+		// The class's instances in another order than its INST chunk's: every
+		// chunk where the index has it, but the slot two instances' each other's.
+		const { bytes, doc, writes, expected, layout, classId } = aWrite();
+		const cls = layout.classes.get(classId)!;
+		const instances = [...cls.instances];
+		const slot = instances.indexOf(writes[0].inst);
+		[instances[slot], instances[slot + 1]] = [instances[slot + 1], instances[slot]];
+		setLayout(doc, {
+			...layout,
+			classes: new Map([...layout.classes, [classId, { name: cls.name, instances }]]),
+		});
+		expect(writes[0].inst.props.get("Transparency")?.value).not.toBe(0.375);
+		// Read back whole: the partial check would refuse this layout whatever was written.
+		const [out, scanned] = opens(() => writeProperties(bytes, doc, writes, { whole: true }));
+		expect(scanned).toBeGreaterThan(1000);
+		expect(sameBytes(out, expected)).toBe(true);
+		expect(plain(takeReadBack(out) as RbxDocument)).toEqual(plain(readRbx(expected)));
+	});
+
 	it("has no say where a file is not laid out as Studio writes one", () => {
 		// Two columns of one name for a class: no layout, so the scan and the whole read-back.
 		const bytes = studio();
@@ -293,5 +324,201 @@ describe("the index of a binary place's chunks", () => {
 		expect(sameBytes(out, expected)).toBe(true);
 		expect(takeChecked(out)).toBeUndefined();
 		expect(takeReadBack(out)).toBeDefined();
+	});
+});
+
+/** A Part, or another class's instance, with two columns of its own. */
+const fixturePart = (className: string, name: string, n: number): FixtureInstance => ({
+	className,
+	name,
+	props: {
+		Anchored: { type: 2, value: n % 2 === 0 },
+		Transparency: { type: 4, value: n / 10 },
+	},
+});
+
+/**
+ * Three Parts, two WedgeParts and two Folders, as Studio lays a place out:
+ * referents 0 Workspace, 1-3 A B C, 4-5 W1 W2, 6-7 F1 F2; class ids 0
+ * Workspace, 1 Part, 2 WedgePart, 3 Folder.
+ */
+const studioLaid = () =>
+	buildPlace([
+		service("Workspace", [
+			fixturePart("Part", "A", 1),
+			fixturePart("Part", "B", 2),
+			fixturePart("Part", "C", 3),
+			fixturePart("WedgePart", "W1", 4),
+			fixturePart("WedgePart", "W2", 5),
+		]),
+		folder("F1"),
+		folder("F2"),
+	]);
+
+/** An INST chunk's payload, read apart to be put together again. */
+interface InstPayload {
+	id: number;
+	name: string;
+	service: number;
+	refs: number[];
+	/** What follows the referents: a service's flags. */
+	tail: Uint8Array;
+}
+
+function instApart(data: Uint8Array): InstPayload {
+	const nameLength = u32(data, 4);
+	const count = u32(data, 8 + nameLength + 1);
+	return {
+		id: u32(data, 0),
+		name: text.decode(data.subarray(8, 8 + nameLength)),
+		service: data[8 + nameLength],
+		refs: readReferents(data, 8 + nameLength + 5, count),
+		tail: data.slice(8 + nameLength + 5 + 4 * count),
+	};
+}
+
+function instTogether({ id, name, service, refs, tail }: InstPayload): Uint8Array {
+	const label = new TextEncoder().encode(name);
+	const out = new Uint8Array(8 + label.length + 5 + 4 * refs.length + tail.length);
+	putU32(out, 0, id);
+	putU32(out, 4, label.length);
+	out.set(label, 8);
+	out[8 + label.length] = service;
+	putU32(out, 8 + label.length + 1, refs.length);
+	putReferents(out, 8 + label.length + 5, refs);
+	out.set(tail, 8 + label.length + 5 + 4 * refs.length);
+	return out;
+}
+
+/** `bytes` with each chunk put through `each`: the whole chunks to stand in its place. */
+function relaid(bytes: Uint8Array, each: (chunk: Chunk) => Uint8Array[]): Uint8Array {
+	const parts = [bytes.subarray(0, FIRST_CHUNK), ...readChunks(bytes).flatMap(each)];
+	const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+	let o = 0;
+	for (const p of parts) {
+		out.set(p, o);
+		o += p.length;
+	}
+	return out;
+}
+
+/** `bytes` with the INST chunk of class `className` changed by `change`. */
+function withInst(
+	bytes: Uint8Array,
+	className: string,
+	change: (inst: InstPayload) => InstPayload,
+): Uint8Array {
+	return relaid(bytes, (chunk) => {
+		if (chunk.name !== "INST") return [chunk.whole];
+		const inst = instApart(chunkData(chunk));
+		return [inst.name === className ? sealChunk("INST", instTogether(change(inst))) : chunk.whole];
+	});
+}
+
+const instCount = (bytes: Uint8Array) =>
+	readChunks(bytes).filter((c) => c.name === "INST" || c.name === "PROP").length;
+
+describe("a file not laid out as Studio writes one", () => {
+	/**
+	 * `writes`, made to `bytes`, read as `doc`: on the full-scan path, every
+	 * INST and PROP chunk opened and the place read back whole, and the bytes
+	 * canary.388's writer made, or refused as it refused them.
+	 */
+	function scannedAs388(bytes: Uint8Array, doc: RbxDocument, writes: PropertyWrite[]) {
+		expect(layoutOf(doc)).toBeUndefined();
+		const fresh = readRbx(bytes);
+		let expected: Uint8Array | undefined;
+		let refused: unknown;
+		try {
+			expected = canary388.writeProperties(bytes, fresh, writesIn(writes, doc, fresh));
+		} catch (err) {
+			refused = err;
+		}
+		if (refused) {
+			expect(refused).toBeInstanceOf(RbxError);
+			expect(() => writeProperties(bytes, doc, writes)).toThrow((refused as Error).message);
+			return undefined;
+		}
+		const [out, scanned] = opens(() => writeProperties(bytes, doc, writes));
+		expect(scanned).toBeGreaterThanOrEqual(instCount(bytes));
+		expect(sameBytes(out, expected!)).toBe(true);
+		expect(takeChecked(out)).toBeUndefined();
+		expect(takeReadBack(out)).toBeDefined();
+		return out;
+	}
+
+	const named = (doc: RbxDocument, name: string) => doc.instances.find((i) => i.name === name)!;
+
+	it("is the laid-out file these are made from, which the index takes", () => {
+		const bytes = studioLaid();
+		const doc = readRbx(bytes);
+		expect(layoutOf(doc)).toBeDefined();
+		const writes: PropertyWrite[] = [
+			{ inst: named(doc, "W1"), stored: "Transparency", value: 0.75 },
+		];
+		const [, direct] = opens(() => writeProperties(bytes, doc, writes));
+		expect(direct).toBe(4);
+	});
+
+	it("is written as canary.388 wrote it where two classes list one referent", () => {
+		// W2's referent made B's: the reader keeps both, B's referent the later's, W2's.
+		const bytes = withInst(studioLaid(), "WedgePart", (inst) => ({ ...inst, refs: [4, 2] }));
+		const doc = readRbx(bytes);
+		const b = named(doc, "B");
+		expect(b.className).toBe("Part");
+		expect(named(doc, "W2").ref).toBe(b.ref);
+		// canary.388 wrote B's value into the later class's column, at W2.
+		const out = scannedAs388(bytes, doc, [{ inst: b, stored: "Transparency", value: 0.75 }]);
+		expect(named(readRbx(out!), "B").props.get("Transparency")?.value).not.toBe(0.75);
+		expect(named(readRbx(out!), "W2").props.get("Transparency")?.value).toBe(0.75);
+	});
+
+	it("is refused as canary.388 refused it where the later class to list a referent lacks the column", () => {
+		// F2's referent made B's: the Folder class, later, has no Transparency.
+		const bytes = withInst(studioLaid(), "Folder", (inst) => ({ ...inst, refs: [6, 2] }));
+		const doc = readRbx(bytes);
+		const b = named(doc, "B");
+		expect(b.className).toBe("Part");
+		expect(scannedAs388(bytes, doc, [{ inst: b, stored: "Transparency", value: 0.75 }])).toBe(
+			undefined,
+		);
+		expect(() =>
+			writeProperties(bytes, doc, [{ inst: b, stored: "Transparency", value: 0.75 }]),
+		).toThrow(/stores no Transparency/);
+	});
+
+	it("is written by a scan where two classes have one name", () => {
+		// The WedgeParts' class called Part as well, under its own id.
+		const bytes = withInst(studioLaid(), "WedgePart", (inst) => ({ ...inst, name: "Part" }));
+		const doc = readRbx(bytes);
+		const w1 = named(doc, "W1");
+		expect(w1.className).toBe("Part");
+		scannedAs388(bytes, doc, [{ inst: w1, stored: "Transparency", value: 0.75 }]);
+		scannedAs388(bytes, doc, [{ inst: named(doc, "A"), stored: "Transparency", value: 0.75 }]);
+	});
+
+	it("is written by a scan where two INST chunks have one class id", () => {
+		// A class of another name under the Parts' id, listed before them.
+		const laid = studioLaid();
+		const parts = readChunks(laid).find(
+			(c) => c.name === "INST" && instApart(chunkData(c)).name === "Part",
+		)!;
+		const ghost = sealChunk(
+			"INST",
+			instTogether({
+				id: instApart(chunkData(parts)).id,
+				name: "Ghost",
+				service: 0,
+				refs: [99],
+				tail: new Uint8Array(0),
+			}),
+		);
+		const bytes = relaid(laid, (chunk) =>
+			sameBytes(chunk.whole, parts.whole) ? [ghost, chunk.whole] : [chunk.whole],
+		);
+		expect(bytes.length).toBe(laid.length + ghost.length);
+		const doc = readRbx(bytes);
+		expect(doc.instances.some((i) => i.className === "Ghost")).toBe(true);
+		scannedAs388(bytes, doc, [{ inst: named(doc, "B"), stored: "Transparency", value: 0.75 }]);
 	});
 });

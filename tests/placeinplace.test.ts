@@ -599,6 +599,88 @@ describe("the check a canary build makes of each change kept", () => {
 	});
 });
 
+describe("the timer the canary check waits on", () => {
+	it("does nothing when it finds a newer place kept than the one it was set for", async () => {
+		const { session, tree, at, post } = await open(written(), true, 60_000);
+		await post("/place/property", {
+			stamp: tree.stamp,
+			index: at(tree, "Crate"),
+			property: "CFrame",
+			value: { position: [0, 5, 0] },
+		});
+		const waiting = inside(session).pendingCheck;
+		expect(waiting).not.toBeNull();
+		// An instance added: the place is read again, under a new stamp, and no check is set.
+		const step = (await session.handle("GET", "/place")) as Tree;
+		await post("/place/instance", {
+			stamp: step.stamp,
+			kind: "add",
+			index: at(step, "Workspace"),
+			className: "Part",
+			name: "Extra",
+		});
+		const newer = inside(session).place;
+		expect(newer?.stamp).not.toBe(step.stamp);
+		expect(newer?.order.some((i) => i.name === "Extra")).toBe(true);
+		expect(inside(session).pendingCheck).toBe(waiting);
+		// The check set for the place before finds this one, and leaves it be.
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			inside(session).checkKept();
+			expect(errors).not.toHaveBeenCalled();
+		} finally {
+			errors.mockRestore();
+		}
+		expect(inside(session).pendingCheck).toBeNull();
+		expect(inside(session).place).toBe(newer);
+		// And nothing is said at the next change.
+		const now = (await session.handle("GET", "/place")) as Tree;
+		await expect(
+			post("/place/property", {
+				stamp: now.stamp,
+				index: at(now, "Chest"),
+				property: "Transparency",
+				value: 0.5,
+			}),
+		).resolves.toBeDefined();
+	});
+
+	it("is set again by each change, the one before cleared", async () => {
+		const { session, tree, at, post } = await open(written(), true, 1000);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const fade = async (value: number) => {
+				const now = (await session.handle("GET", "/place")) as Tree;
+				await post("/place/property", {
+					stamp: now.stamp,
+					index: at(tree, "Crate"),
+					property: "Transparency",
+					value,
+				});
+			};
+			await fade(0.25);
+			const first = inside(session).pendingCheck;
+			expect(first).not.toBeNull();
+			expect(vi.getTimerCount()).toBe(1);
+			vi.advanceTimersByTime(600);
+			await fade(0.5);
+			const second = inside(session).pendingCheck;
+			expect(second).not.toBe(first);
+			// One timer waits, the second change's: the first's is gone.
+			expect(vi.getTimerCount()).toBe(1);
+			// When the first would have run, the second still waits.
+			vi.advanceTimersByTime(600);
+			expect(inside(session).pendingCheck).toBe(second);
+			// And runs 1000 ms after the change that set it.
+			vi.advanceTimersByTime(400);
+			expect(inside(session).pendingCheck).toBeNull();
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
 describe("edits leaving the session, for the file or a download", () => {
 	const disk = async () => new Uint8Array(await readFile(path.join(root, "place.rbxl")));
 	const backups = () => readdir(path.join(root, ".roswaal", "backups")).catch(() => []);

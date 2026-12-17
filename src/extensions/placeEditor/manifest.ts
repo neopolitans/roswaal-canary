@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.147.3",
+	version: "0.148.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.148.0",
+			roswaal: "1.1.0-canary.398",
+			date: "2026-12-17",
+			text: "ViewRenderer.moveRows (rowMoves.ts, partGroups): a drag writes its rows into the lists already uploaded, chunks cut for the dragged rows; release and Esc still setScene whole. The kept scene rebinds after whole-read writes (tags, attributes, a lacked property, XML) and keeps Highlight places, re-running workspaceHighlights each change. Fixed: rebind() remakes the near fill's group (refused frames when looks, lights, sky faces or the sun image were remade mid-fill); ghosts encoded on the wire; highlights a patch field and ghosts in patches; benchmark GPU errors carry their count.",
+		},
 		{
 			version: "0.147.3",
 			roswaal: "1.1.0-canary.397",

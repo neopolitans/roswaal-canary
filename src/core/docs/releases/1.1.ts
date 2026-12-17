@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.398",
+		date: "2026-12-17",
+		headline: "Dragging a large model is fast.",
+		changed: [
+			"While a model is dragged in the 3D view, only its own parts are written to the GPU each frame, rather than the whole place: a 600-part model drags about as smoothly as the camera orbits.",
+			"Adding a tag or an attribute, an edit to a place in XML, and edits in a place with Highlights update the 3D view without building it again.",
+		],
+		fixed: [
+			"A place with a Highlight over a fully transparent part did not open in the 3D view.",
+			"A change to a Highlight, or to a part under one, did not show in the 3D view until the place was opened again.",
+			"In Safari, the 3D view could drop a frame when a place's materials, lights or sky changed while the sky's light was being worked out.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.397",
 		date: "2026-12-17",
 		headline: "A benchmark that meets a GPU error names the shader behind it.",

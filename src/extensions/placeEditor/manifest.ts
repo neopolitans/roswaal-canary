@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.146.9",
+	version: "0.146.10",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.146.10",
+			roswaal: "1.1.0-canary.393",
+			date: "2026-12-17",
+			text: "Reflectance per material, fitted to Studio's captures of test plates (42 materials, Reflectance 0-1, Level 21), same camera: reflectanceShown carries the share each material shows (Plastic 0.965, SmoothPlastic 0.99, Glass; 0 elsewhere); metals mix in no reflection and scale the sun highlight by (1-R)^2.5; Glass 0.07 + 0.93 edge^2.5; see-through Glass alpha^1.8 with a full mirror. Per-plate error 44-103 levels to 0-6 in both renderers. WebGL2 pow() floors at 1e-6 (pow(0, 2.5) was NaN on some drivers). Level 22's scene reflections unchanged. Open: base looks at R=0 and the metal highlight's strength.",
+		},
 		{
 			version: "0.146.9",
 			roswaal: "1.1.0-canary.392",

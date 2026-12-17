@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.393",
+		date: "2026-12-17",
+		headline: "Reflectance shows on each material as it does in Studio.",
+		fixed: [
+			"Only Plastic, SmoothPlastic and Glass mix in the sky's reflection as Reflectance rises. Metal, DiamondPlate, CorrodedMetal and Foil only dim the sun's highlight, and every other material looks the same at any Reflectance. Before, each turned into a dark sky mirror.",
+			"Glass reflects less square-on and more at a glancing angle, and see-through Glass and Plastic let through what is behind them as they do in Studio.",
+			"With WebGL2, a part with Reflectance 1 could come out black on some GPUs.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.392",
 		date: "2026-12-17",
 		headline: "A place saved by today's Studio keeps its sky.",

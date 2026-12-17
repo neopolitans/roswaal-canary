@@ -83,13 +83,13 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.146.2",
 			roswaal: "1.1.0-canary.369",
 			date: "2026-12-16",
-			text: "The bar leaves out the six tiles marked for later (Part, Material, Color, Group, Lock, Anchor). The host keeps the document writeProperties read back to check a write (takeReadBack) and loads it rather than reading the same bytes again: an edit, undo or redo to Exodus2 went from about 350 to 195 ms on a computer.",
+			text: "The bar leaves out the six tiles marked for later (Part, Material, Color, Group, Lock, Anchor). The host keeps the document writeProperties read back to check a write (takeReadBack) and loads it rather than reading the same bytes again: an edit, undo or redo to the large test place went from about 350 to 195 ms on a computer.",
 		},
 		{
 			version: "0.146.1",
 			roswaal: "1.1.0-canary.368",
 			date: "2026-12-15",
-			text: "From the author's iPad and a screen recording of Exodus2. The bar has Undo and Redo, which step the place's history through Explorer's DataModel view (setPlaceStepper in placeHistory). Part's subclasses (FlagStand, Platform, Seat, SkateboardPlatform, SpawnLocation) are drawn with their Shape (scene.ts SHAPED). updatePlace draws cached unions into the one scene it gives (unionsNow), so loadUnions no longer gives the scene again with its meshes, which WebGpuView.setMeshes rebuilt once more for each batch: up to four whole-scene builds an edit, now one. It gives the lighting, sky and sun image again only when the place's lighting changed, as setLighting made the reflections and light grid stale each time.",
+			text: "From the author's iPad and a screen recording of the large test place. The bar has Undo and Redo, which step the place's history through Explorer's DataModel view (setPlaceStepper in placeHistory). Part's subclasses (FlagStand, Platform, Seat, SkateboardPlatform, SpawnLocation) are drawn with their Shape (scene.ts SHAPED). updatePlace draws cached unions into the one scene it gives (unionsNow), so loadUnions no longer gives the scene again with its meshes, which WebGpuView.setMeshes rebuilt once more for each batch: up to four whole-scene builds an edit, now one. It gives the lighting, sky and sun image again only when the place's lighting changed, as setLighting made the reflections and light grid stale each time.",
 		},
 		{
 			version: "0.146.0",
@@ -137,7 +137,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			version: "0.144.0",
 			roswaal: "1.1.0-canary.331",
 			date: "2026-12-10",
-			text: "WebGpuView.sunMapsHalf, set by the controller from skyMapsHalf with skyHalf: Sky shadow precision becomes Shadow map precision (key skyMapPrecision kept) and holds the sun's maps too, depth16unorm on a touch screen or lowMemory when Automatic. The author's A12X in Exodus2 (10 Dec 2026, Grain off): makeSunMaps 50 MB to 25, the frame's GPU time and the shadows stage unchanged within noise, and the shadows looked the same. The test switch sun16Test is retired; a stored one is ignored (changedFrom counts FEATURES only). tests/gpumemcuts.test.ts sets the field in its place.",
+			text: "WebGpuView.sunMapsHalf, set by the controller from skyMapsHalf with skyHalf: Sky shadow precision becomes Shadow map precision (key skyMapPrecision kept) and holds the sun's maps too, depth16unorm on a touch screen or lowMemory when Automatic. The author's A12X in the large test place (10 Dec 2026, Grain off): makeSunMaps 50 MB to 25, the frame's GPU time and the shadows stage unchanged within noise, and the shadows looked the same. The test switch sun16Test is retired; a stored one is ignored (changedFrom counts FEATURES only). tests/gpumemcuts.test.ts sets the field in its place.",
 		},
 		{
 			version: "0.143.2",

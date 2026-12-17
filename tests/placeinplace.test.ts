@@ -92,6 +92,8 @@ const inside = (session: ApiSession) =>
 	session as unknown as {
 		place: LoadedPlace | null;
 		unsaved: Map<string, { bytes: Uint8Array; stamp: string }>;
+		pendingCheck: object | null;
+		checkKept(): void;
 	};
 
 let root = "";
@@ -101,12 +103,12 @@ afterEach(async () => {
 	root = "";
 });
 
-async function open(bytes: Uint8Array, checkPlaceEdits = true) {
+async function open(bytes: Uint8Array, checkPlaceEdits = true, checkPlaceEditsAfter = 0) {
 	root = await mkdtemp(path.join(os.tmpdir(), "roswaal-inplace-"));
 	await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
 	await writeFile(path.join(root, "place.rbxl"), bytes);
 	await mkdir(path.join(root, ".roswaal"), { recursive: true });
-	const session = new ApiSession({ checkPlaceEdits });
+	const session = new ApiSession({ checkPlaceEdits, checkPlaceEditsAfter });
 	await session.openAt(root);
 	const tree = (await session.handle("GET", "/place")) as Tree;
 	const at = (t: Tree, name: string) => t.outline.nodes.findIndex(([, n]) => n === name);
@@ -481,14 +483,15 @@ describe("the document a session keeps through property changes", () => {
 
 /** A session whose document says a Barrel is see-through, which its place does not. */
 async function drifted(checkPlaceEdits: boolean) {
-	const opened = await open(written(), checkPlaceEdits);
+	// Run by the test, not by a timer.
+	const opened = await open(written(), checkPlaceEdits, 60_000);
 	const { session, tree, at } = opened;
 	const barrel = inside(session).place!.order[at(tree, "Barrel")];
 	barrel.props.set("Transparency", { type: "Float32", value: 0.9 });
 	// A change to another column: the write's own check does not read this one.
-	const change = () =>
+	const change = (stamp = tree.stamp) =>
 		opened.post("/place/property", {
-			stamp: tree.stamp,
+			stamp,
 			index: at(tree, "Crate"),
 			property: "CFrame",
 			value: { position: [0, 5, 0] },
@@ -497,30 +500,53 @@ async function drifted(checkPlaceEdits: boolean) {
 }
 
 describe("the check a canary build makes of each change kept", () => {
-	it("fails a change kept in a document that is not the place written, and keeps nothing", async () => {
-		const { session, tree, change, inStep } = await drifted(true);
-		const failed = await change().then(
+	it("runs once edits pause, lets the document go, and says so at the next change", async () => {
+		const { session, change, inStep } = await drifted(true);
+		// The change itself is made at once, as a release build's is.
+		await expect(change()).resolves.toBeDefined();
+		expect(inside(session).place).not.toBeNull();
+		const staged = inside(session).unsaved.size;
+		expect(staged).toBe(1);
+		// Edits pause: the check reads the place written and finds the drift.
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		inside(session).checkKept();
+		expect(errors).toHaveBeenCalledWith(expect.stringMatching(/Barrel\.Transparency/));
+		errors.mockRestore();
+		// The document is let go; the change already made stays.
+		expect(inside(session).place).toBeNull();
+		expect(inside(session).unsaved.size).toBe(staged);
+		// The next change is refused once, saying why, and is not made.
+		const step = await inStep();
+		const failed = await change(step.stamp).then(
 			() => undefined,
 			(err: unknown) => err,
 		);
-		// A fault, not a refusal worded for the developer.
 		expect(failed).toBeInstanceOf(Error);
 		expect(failed).not.toBeInstanceOf(HttpError);
-		expect((failed as Error).message).toMatch(
-			/not the place written: they differ in Barrel\.Transparency/,
-		);
-		// The edit was not made, and the document was let go: the place is read again.
-		expect(inside(session).unsaved.size).toBe(0);
-		expect(inside(session).place).toBeNull();
-		expect((await inStep()).stamp).toBe(tree.stamp);
-		// From that reading the same change is made, and kept.
-		await expect(change()).resolves.toBeDefined();
-		await inStep();
+		expect((failed as Error).message).toMatch(/differed in Barrel\.Transparency/);
+		// Made again, it goes through, from the place read again.
+		await expect(change(step.stamp)).resolves.toBeDefined();
+		expect(
+			inside(session).place?.order.some((i) => i.props.get("Transparency")?.value === 0.9),
+		).toBe(false);
+	});
+
+	it("is put off by each change, and checks the last", async () => {
+		const { session, change } = await drifted(true);
+		await change();
+		const first = inside(session).pendingCheck;
+		expect(first).not.toBeNull();
+		const step = (await session.handle("GET", "/place")) as Tree;
+		await change(step.stamp);
+		expect(inside(session).pendingCheck).not.toBe(first);
+		inside(session).checkKept();
+		expect(inside(session).pendingCheck).toBeNull();
 	});
 
 	it("is not made by a release build", async () => {
 		const { session, change } = await drifted(false);
 		await expect(change()).resolves.toBeDefined();
+		expect(inside(session).pendingCheck).toBeNull();
 		expect(
 			inside(session).place?.order.some((i) => i.props.get("Transparency")?.value === 0.9),
 		).toBe(true);

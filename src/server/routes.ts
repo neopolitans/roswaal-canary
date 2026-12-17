@@ -293,16 +293,22 @@ export interface SessionHooks {
 	 * bytes written. A canary build's does unless told not to; a test says.
 	 */
 	checkPlaceEdits?: boolean;
+	/** CANARY ONLY: how long after the last edit that check runs; a test says 0. */
+	checkPlaceEditsAfter?: number;
 }
 
 /**
  * CANARY ONLY, to go at the release candidate: a canary build reads the place
- * written by every edit and holds the document it kept to that reading,
- * failing the edit if they differ (`ApiSession.keep`). It costs the whole read
- * an edit no longer makes, so a release build leaves it to Save and Export.
+ * written by its edits and holds the document it kept to that reading
+ * (`ApiSession.checkKept`). It costs the whole read an edit no longer makes,
+ * so it runs once edits pause, CHECK_AFTER_MS after the last, and an edit
+ * itself takes what a release build's does: timings on a canary stay true.
+ * Where they differ, the document is let go and the next property change is
+ * refused, saying so. A release build leaves the check to Save and Export.
  * The server has no channel of its own: a canary's version says it is one.
  */
 const CHECKS_EVERY_EDIT = /-canary\b/.test(VERSION);
+const CHECK_AFTER_MS = 1500;
 
 /**
  * One project open at a time. The editor is a single window over a single
@@ -317,6 +323,9 @@ export class ApiSession {
 	 * would cost more than every answer together.
 	 */
 	private place: LoadedPlace | null = null;
+	/** CANARY ONLY: the check waiting for edits to pause, and what one found. */
+	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
+	private drift: string | null = null;
 
 	/**
 	 * What `GET /place/services` found, kept between asks: the DataModel
@@ -453,6 +462,14 @@ export class ApiSession {
 		change: (inst: RbxInstance, loaded: LoadedPlace) => { stored: string; value: unknown },
 	) {
 		const project = this.project();
+		// CANARY ONLY: what the check found after an earlier edit, said once.
+		if (this.drift) {
+			const differs = this.drift;
+			this.drift = null;
+			throw new Error(
+				`After an earlier change, the place Roswaal kept for edits was not the place written: they differed in ${differs}. It has read the place again, and this change was not made: make it again. Please report this.`,
+			);
+		}
 		const file = await findPlaceFile(project.root, project.config);
 		if (!file) throw new HttpError(404, "The project has no place file.");
 		const stamp = need(text(body.stamp), "stamp");
@@ -584,17 +601,42 @@ export class ApiSession {
 		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
 		const applied = applyChecked(written);
 		if (!applied) return;
-		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
-		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) {
-			const differs = documentDifference(was.doc, readRbx(after));
-			if (differs)
-				throw new Error(
-					`The place kept after an edit is not the place written: they differ in ${differs}. The edit was not made. Please report this.`,
-				);
-		}
 		const { outline, order } = applied.renamed ? outlinePlace(was.doc) : was;
 		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
 		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index };
+		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) this.checkLater(stamp, after);
+	}
+
+	/**
+	 * CANARY ONLY: once edits pause, the document kept held to a reading of
+	 * the place last written. Each edit puts it off again, so a run of them,
+	 * a drag's, is read once; an edit made since leaves it to that one's.
+	 */
+	private checkLater(stamp: string, after: Uint8Array): void {
+		if (this.pendingCheck) clearTimeout(this.pendingCheck.timer);
+		const run = () => {
+			this.pendingCheck = null;
+			const kept = this.place;
+			if (kept?.stamp !== stamp) return;
+			const differs = documentDifference(kept.doc, readRbx(after));
+			if (!differs) return;
+			// Read again from the file: the next request gets the place itself.
+			this.place = null;
+			this.drift = differs;
+			console.error(
+				`Roswaal: the place kept for edits differs from the file written, in ${differs}.`,
+			);
+		};
+		const timer = setTimeout(run, this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS);
+		this.pendingCheck = { timer, run };
+	}
+
+	/** CANARY ONLY: the check now, if one is waiting; a test's way to wait for it. */
+	checkKept(): void {
+		if (!this.pendingCheck) return;
+		clearTimeout(this.pendingCheck.timer);
+		this.pendingCheck.run();
 	}
 
 	/**

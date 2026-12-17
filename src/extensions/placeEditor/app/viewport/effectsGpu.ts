@@ -68,6 +68,8 @@ struct FxOut {
 	@location(2) colour: vec4f, @location(3) look: vec3f,
 	// The air's share over the whole quad (fxAirFlat), or -1: worked out pixel by pixel.
 	@location(4) @interpolate(flat) air: f32,
+	// 1 for a particle, 0 for a beam: see fsFx.
+	@location(5) @interpolate(flat) particle: f32,
 };
 @vertex fn vsFx(@location(0) pos: vec3f, @location(1) uv: vec2f, @location(2) colour: vec4f, @location(3) look: vec3f) -> FxOut {
 	var o: FxOut;
@@ -78,6 +80,7 @@ struct FxOut {
 	o.look = look;
 	// A beam's: pixel by pixel, where there is air.
 	o.air = select(0.0, -1.0, fx.fogColour.w > 0.5);
+	o.particle = 0.0;
 	return o;
 }
 // The air's share over a point this far off: the fog's, or the haze's.
@@ -179,12 +182,14 @@ fn flipFrame(mode: f32, frames: f32, t: f32, run: f32, slot: u32) -> f32 {
 		o.uv = vec2f(0.0);
 		o.colour = vec4f(0.0);
 		o.look = look.xyz;
+		o.particle = 1.0;
 		return o;
 	}
 	let sq = seqAt(u32(h1.x), u32(h1.y), t, 0.0);
 	// Squash above 0 makes it narrower and taller, below 0 the other way.
 	let squash = select(vec2f(1.0 - sq, 1.0 / (1.0 - sq)), vec2f(1.0 / (1.0 + sq), 1.0 + sq), sq >= 0.0);
-	var extent = size * 0.5;
+	// Size is its half width, as Studio draws it.
+	var extent = size;
 	if (h3.x != 0.0) {
 		// Towards the camera by ZOffset, its size on screen kept.
 		let to = fx.camPos.xyz - p;
@@ -232,6 +237,7 @@ fn flipFrame(mode: f32, frames: f32, t: f32, run: f32, slot: u32) -> f32 {
 	o.uv = vec2f(select(rect.x + rect.z, rect.x, k.x < 0.0), select(rect.y + rect.w, rect.y, k.y > 0.0));
 	o.colour = vec4f(colourSeq(u32(h1.z), u32(h1.w), t), alpha);
 	o.look = look.xyz;
+	o.particle = 1.0;
 	// Its corners extent times the squash's length from p, however turned.
 	o.air = fxAirFlat(p, extent * length(squash));
 	return o;
@@ -256,10 +262,12 @@ fn fxCurve(x: vec3f) -> vec3f {
 	if (air < 0.0) { air = fxAirShare(length(fx.camPos.xyz - i.world)); }
 	let airColour = select(fx.hazeColour.rgb, fx.fogColour.rgb, fx.fog.z > 0.5);
 	// Its own light (Brightness, as its square root) or the place's, then the
-	// air; scaled by its opacity before the curve, not after.
+	// air. A beam's is scaled by its opacity before the curve; a particle's
+	// after it (see FX_CURVE), so that faint ones laid one over another add up.
 	let own = albedo * sqrt(max(i.look.z, 0.0));
 	let lit = albedo * fx.light.rgb * ${FX_CURVE.lit};
 	let light = mix(mix(own, lit, clamp(i.look.y, 0.0, 1.0)), airColour, air);
+	if (i.particle > 0.5) { return vec4f(fxCurve(light * fx.camPos.w) * a, a * (1.0 - added)); }
 	return vec4f(fxCurve(light * a * fx.camPos.w), a * (1.0 - added));
 }
 `;

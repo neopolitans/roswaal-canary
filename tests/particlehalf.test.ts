@@ -167,7 +167,7 @@ function maxDifference(a: Uint8Array, b: Uint8Array): number {
 	return most;
 }
 
-/** A large see-through particle emitter, its particles 10 to 14 studs across. */
+/** A large see-through particle emitter, its particles 10 to 14 studs across (Size 5 to 7). */
 function bigEmitter(id: number, position: number[], rate = 30): SceneEmitter {
 	return {
 		id,
@@ -186,9 +186,10 @@ function bigEmitter(id: number, position: number[], rate = 30): SceneEmitter {
 		drag: 0,
 		rotation: [0, 360],
 		rotSpeed: [0, 0],
+		// Size is the half width, as Studio draws it.
 		size: [
-			[0, 10, 2],
-			[1, 14, 0],
+			[0, 5, 1],
+			[1, 7, 0],
 		],
 		transparency: [
 			[0, 0.6, 0],
@@ -198,9 +199,12 @@ function bigEmitter(id: number, position: number[], rate = 30): SceneEmitter {
 			[0, 0, 0],
 			[1, 0, 0],
 		],
+		// Dim: since particles' light is scaled by their opacity after the curve,
+		// as Studio draws them, this cloud at full colour came out about 6 levels
+		// brighter at Half than at Full, over MEAN_BY_HALF.
 		color: [
-			[0, 1, 0.5, 0.2, 0],
-			[1, 0.4, 0.4, 1, 0],
+			[0, 0.4, 0.2, 0.08, 0],
+			[1, 0.16, 0.16, 0.4, 0],
 		],
 		lightEmission: 0.5,
 		lightInfluence: 0,

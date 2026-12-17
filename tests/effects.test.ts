@@ -365,15 +365,16 @@ describe("the simulation", () => {
 		expect(none.particles).toBe(0);
 		expect(none.moving).toBe(false);
 	});
-	it("draws a particle Size wide, facing the camera, in its colour and alpha", () => {
+	it("draws a particle twice its Size wide, facing the camera, in its colour and alpha", () => {
 		const e = emitter({
 			rate: 1,
 			lifetime: [100, 100],
 			speed: [0, 0],
 			box: undefined,
+			// Size is the half width, as Studio draws it: 2 studs across.
 			size: [
-				[0, 2, 0],
-				[1, 2, 0],
+				[0, 1, 0],
+				[1, 1, 0],
 			],
 			transparency: [
 				[0, 0.5, 0],
@@ -417,9 +418,18 @@ describe("the simulation", () => {
 			expect(frame.instances[i * PARTICLE_INSTANCE]).toBeCloseTo(kept.data[i * P], 4);
 	});
 	it("turns a particle by Orientation as the shaders do", () => {
-		// A particle at the origin, 1 stud across, moving up at 3 studs a second.
+		// A particle at the origin, 1 stud across (Size 0.5, its half width), moving up at 3 studs a second.
 		const table = (orientation: number, over: Partial<SceneEmitter> = {}) =>
-			emitterTable([emitter({ orientation, ...over })]);
+			emitterTable([
+				emitter({
+					orientation,
+					size: [
+						[0, 0.5, 0],
+						[1, 0.5, 0],
+					],
+					...over,
+				}),
+			]);
 		const at = (rotation = 0, age = 0) => {
 			const p = new Float32Array(PARTICLE_INSTANCE);
 			p.set([0, 0, 0, age, 0, 3, 0, rotation, 1, 0, 0, 0, 0]);
@@ -462,7 +472,8 @@ describe("the simulation", () => {
 		p.set([0, 0, 0, 0, 0, 0, 0, 0, 1]);
 		const shape = particleShape(p, [0, 0], t, [0, 0, 10]);
 		close(shape.centre, [0, 0, 2]);
-		expect(shape.half).toBeCloseTo(0.5 * 0.8, 6);
+		// Size 1 is a half width of 1, kept on screen.
+		expect(shape.half).toBeCloseTo(1 * 0.8, 6);
 	});
 	it("leaves out a particle wholly see-through at its age", () => {
 		const t = emitterTable([
@@ -767,7 +778,8 @@ describe("a particle's looks, worked out by the shaders", () => {
 				shape.squash,
 				squash >= 0 ? [1 / (1 + squash), 1 + squash] : [1 - squash, 1 / (1 - squash)],
 			);
-			let half = size / 2;
+			// Size is the half width, as Studio draws it.
+			let half = size;
 			let centre = pos.map(f32);
 			if (def.zOffset !== 0) {
 				const to = eye.map((v, k) => v - centre[k]);

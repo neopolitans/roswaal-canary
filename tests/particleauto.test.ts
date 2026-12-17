@@ -139,13 +139,14 @@ describe("a particle's share of the screen", () => {
 		particleScreenShare(t, 0, x, y, z, 0.5, 2, 0, 0, view);
 
 	it("is its square's share of the view at its depth, clipped to the view", () => {
+		// Half the view's height at 10 studs: Size is the half width, as Studio draws it.
 		const high = 10 * view.tanY;
 		// As tall as the view at 10 studs, centred: the whole of its height, 1/aspect of its width.
-		expect(share(table(high * 2), 0, 0, -10)).toBeCloseTo(1 / view.aspect, 6);
+		expect(share(table(high), 0, 0, -10)).toBeCloseTo(1 / view.aspect, 6);
 		// A tenth as tall: a hundredth over the aspect.
-		expect(share(table(high * 0.2), 0, 0, -10)).toBeCloseTo(0.01 / view.aspect, 6);
+		expect(share(table(high * 0.1), 0, 0, -10)).toBeCloseTo(0.01 / view.aspect, 6);
 		// Half off the top edge: half of it.
-		expect(share(table(high * 0.2), 0, high, -10)).toBeCloseTo(0.005 / view.aspect, 6);
+		expect(share(table(high * 0.1), 0, high, -10)).toBeCloseTo(0.005 / view.aspect, 6);
 		// Larger than the view: all of it, no more.
 		expect(share(table(1000), 0, 0, -1)).toBe(1);
 	});

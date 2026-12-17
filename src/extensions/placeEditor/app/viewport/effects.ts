@@ -123,7 +123,8 @@ export interface CoverView {
 
 /**
  * The share of the screen one particle covers, 0 to 1: its quad taken as a
- * square of its Size at its age, facing the camera (Squash keeps its area,
+ * square twice its Size across at its age (Size is its half width, as Studio
+ * draws it), facing the camera (Squash keeps its area,
  * and turned it covers about the same), clipped to the view. None behind
  * the camera, and none where the shaders draw none (wholly see-through or
  * no size). Given its emitter's row in `table`, where it is, its age and
@@ -156,8 +157,8 @@ export function particleScreenShare(
 	const wide = high * v.aspect;
 	const cx = (dx * v.right[0] + dy * v.right[1] + dz * v.right[2]) / wide;
 	const cy = (dx * v.up[0] + dy * v.up[1] + dz * v.up[2]) / high;
-	const hx = size / 2 / wide;
-	const hy = size / 2 / high;
+	const hx = size / wide;
+	const hy = size / high;
 	const across = Math.max(0, Math.min(1, cx + hx) - Math.max(-1, cx - hx));
 	const down = Math.max(0, Math.min(1, cy + hy) - Math.max(-1, cy - hy));
 	return (across * down) / 4;
@@ -213,7 +214,8 @@ export function particleShape(
 	if (alpha < 0.5 / 255 || size <= 0)
 		return { centre, half: 0, squash: [1, 1], rect: [0, 0, 1, 1], colour: [0, 0, 0, 0], look };
 	const squash = seqAt(table, squashAt, squashN, t, 0);
-	let half = size / 2;
+	// Size is its half width, as Studio draws it.
+	let half = size;
 	if (zOffset !== 0) {
 		// Towards the camera by ZOffset, its size on screen kept.
 		const to = [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]];
@@ -1143,6 +1145,15 @@ export function effectLight(l: {
  * As GLSL and WGSL float literals.
  */
 export const FX_CURVE = { power: "3.4", knee: "0.33", lit: "0.5" } as const;
+// Particles differ, fitted to Studio's captures of test emitters, same camera
+// (white; Transparency 0.5 to 0.97, one to a hundred laid one over another;
+// LightEmission 0 and 1; LightInfluence 0 and 1): a particle's light goes
+// through the curve whole and is then scaled by its opacity, where a beam's
+// is scaled before it. Studio adds faint particles up before its curve, so a
+// hundred at 0.97 shine nearly white where one alone hardly shows; scaled
+// before the curve each was all but black, and so was a stack of them.
+// Region means came within 4 levels rms of Studio's, from 20; lit at the
+// same 0.5 of effectLight. The shaders' fsFx and FS_FX.
 
 /** What a particle or beam pixel adds to the render heatmap, in its units: an image read, its colour, the air, the blend. */
 export const EFFECT_COST = 4;

@@ -33,13 +33,15 @@ precision highp float;
 layout(location = 0) in vec3 pos; layout(location = 1) in vec2 uv; layout(location = 2) in vec4 colour; layout(location = 3) in vec3 look;
 uniform vec4 FX[${EFFECT_BLOCK / 4}];
 out vec3 vWorld; out vec2 vUv; out vec4 vColour; out vec3 vLook;
+// 1 for a particle, 0 for a beam: see FS_FX.
+flat out float vParticle;
 #ifdef LOG_DEPTH
 out float vDepthW;
 #endif
 void main() {
 	mat4 viewProj = mat4(FX[0], FX[1], FX[2], FX[3]);
 	gl_Position = viewProj * vec4(pos, 1.0);
-	vWorld = pos; vUv = uv; vColour = colour; vLook = look;
+	vWorld = pos; vUv = uv; vColour = colour; vLook = look; vParticle = 0.0;
 #ifdef LOG_DEPTH
 	vDepthW = 1.0 + gl_Position.w;
 #endif
@@ -62,6 +64,7 @@ layout(location = 3) in float start; layout(location = 4) in uvec2 ids;
 uniform vec4 FX[${EFFECT_BLOCK / 4}];
 uniform highp sampler2D fxTable;
 out vec3 vWorld; out vec2 vUv; out vec4 vColour; out vec3 vLook;
+flat out float vParticle;
 #ifdef LOG_DEPTH
 out float vDepthW;
 #endif
@@ -128,6 +131,7 @@ void main() {
 	float size = max(0.0, seqAt(uint(h0.x), uint(h0.y), t, picks.y));
 	vec3 p = placed.xyz;
 	vLook = look.xyz;
+	vParticle = 1.0;
 	// Nothing shows: its six corners at one point, no pixels drawn.
 	if (alpha < ${(0.5 / 255).toFixed(8)} || size <= 0.0) {
 		gl_Position = viewProj * vec4(p, 1.0);
@@ -139,7 +143,8 @@ void main() {
 	}
 	float sq = seqAt(uint(h1.x), uint(h1.y), t, 0.0);
 	vec2 squash = sq >= 0.0 ? vec2(1.0 / (1.0 + sq), 1.0 + sq) : vec2(1.0 - sq, 1.0 / (1.0 - sq));
-	float extent = size * 0.5;
+	// Size is its half width, as Studio draws it.
+	float extent = size;
 	if (h3.x != 0.0) {
 		vec3 to = FX[4].xyz - p;
 		float dist = length(to);
@@ -189,6 +194,7 @@ void main() {
 const FS_FX = `#version 300 es
 precision highp float;
 in vec3 vWorld; in vec2 vUv; in vec4 vColour; in vec3 vLook;
+flat in float vParticle;
 #ifdef LOG_DEPTH
 in float vDepthW; uniform float logFar;
 #endif
@@ -215,10 +221,13 @@ void main() {
 	float added = clamp(vLook.x, 0.0, 1.0);
 	if (FX[5].w > 2.5) { o = vec4(pow(min(albedo, vec3(1.0)), vec3(1.0 / 2.2)) * a, a * (1.0 - added)); return; }
 	vec4 air = fxAir(length(FX[4].xyz - vWorld), vWorld.y);
+	// A beam's light is scaled by its opacity before the curve; a particle's
+	// after it (see FX_CURVE), so that faint ones laid one over another add up.
+	bool particle = vParticle > 0.5;
 	vec3 own = albedo * sqrt(max(vLook.z, 0.0));
 	vec3 lit = albedo * FX[5].rgb * ${FX_CURVE.lit};
 	vec3 light = mix(mix(own, lit, clamp(vLook.y, 0.0, 1.0)), air.rgb, air.a);
-	o = vec4(fxCurve(light * a * FX[4].w), a * (1.0 - added));
+	o = particle ? vec4(fxCurve(light * FX[4].w) * a, a * (1.0 - added)) : vec4(fxCurve(light * a * FX[4].w), a * (1.0 - added));
 }`;
 
 /** What the effects need of WebGl2View: its context, its depth, and its images. */

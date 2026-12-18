@@ -1074,6 +1074,11 @@ function ssrSeenWgsl(multisampled: boolean): string {
 	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
 }
 // A level from the one above: a texel's four, averaged by the sampler halfway between them.
+// The distance in alpha is averaged with them, SSR_FAR's "nothing drawn"
+// among it: a smaller level's alpha is no distance, and nothing reads it
+// (ssrBehind reads the first level alone). A march over the smaller levels
+// needs the nearest of what a texel covers written here instead, and of the
+// texels round it, since a level of an odd size does not halve evenly.
 @fragment fn fsHalve(@builtin(position) at: vec4f) -> @location(0) vec4f {
 	let size = vec2f(textureDimensions(src)) * 0.5;
 	return textureSampleLevel(src, srcSampler, at.xy / max(floor(size), vec2f(1.0)), 0.0);
@@ -9636,7 +9641,7 @@ fn at(c: vec2i) -> u32 {
 			// A held place is the kept frame's own, but for its effects: not kept again.
 			if (ssrOn && !placeHeld) {
 				this.keepSeen(encoder, camera);
-				encoder = this.cut(encoder, "reflections");
+				encoder = this.cut(encoder, "ssrFrame");
 			}
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.

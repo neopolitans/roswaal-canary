@@ -55,18 +55,27 @@ const lighting = (ssr?: SsrSettings) =>
 	}) as unknown as LightingParams;
 
 describe("SSREffect: which levels draw it", () => {
-	it("is not drawn below Level 10, and more finely the higher the level", () => {
+	it("is not drawn below Level 19, where Sky reflections starts, and more finely from Level 22", () => {
 		for (let level = 1; level < SSR_FROM_LEVEL; level++) expect(ssrQuality(level)).toBeNull();
 		expect(ssrQuality(Number.NaN)).toBeNull();
-		const tiers = [10, 16, 22].map((l) => ssrQuality(l)!);
-		expect(tiers.map((t) => t.steps)).toEqual([24, 48, 192]);
-		expect(tiers.map((t) => t.scale)).toEqual([4, 2, 1]);
+		const tiers = [19, 21, 22].map((l) => ssrQuality(l)!);
+		expect(tiers.map((t) => t.steps)).toEqual([48, 48, 192]);
+		expect(tiers.map((t) => t.scale)).toEqual([2, 2, 1]);
 		expect(tiers.map((t) => t.taps)).toEqual([1, 1, 3]);
 		for (let level = SSR_FROM_LEVEL; level < 25; level++) {
 			const [a, b] = [ssrQuality(level)!, ssrQuality(level + 1)!];
 			expect(b.steps).toBeGreaterThanOrEqual(a.steps);
 			expect(b.scale).toBeLessThanOrEqual(a.scale);
 		}
+	});
+
+	it("starts at the first level whose reflections are on, and no level below draws it", () => {
+		// The effect is left out without Sky reflections (litFor), so a level
+		// with a quality for it and no reflections would never draw one.
+		for (let level = 1; level <= TOP_LEVEL; level++)
+			expect(ssrQuality(level) !== null, `Level ${level}`).toBe(
+				qualityLevel(level).features.skyReflections,
+			);
 	});
 
 	it("reaches the view with its level, and a view told nothing draws none", () => {
@@ -77,7 +86,7 @@ describe("SSREffect: which levels draw it", () => {
 
 	it("keeps a frame the level's share of the view's size, with no level past a texel", () => {
 		expect(seenSize(1920, 1080, ssrQuality(21)!)).toEqual({ width: 960, height: 540, levels: 5 });
-		expect(seenSize(1921, 1081, ssrQuality(10)!)).toEqual({ width: 481, height: 271, levels: 3 });
+		expect(seenSize(1921, 1081, ssrQuality(19)!)).toEqual({ width: 961, height: 541, levels: 5 });
 		expect(seenSize(1920, 1080, ssrQuality(25)!)).toEqual({ width: 1920, height: 1080, levels: 6 });
 		expect(seenSize(6, 2, ssrQuality(21)!)).toEqual({ width: 3, height: 1, levels: 2 });
 		expect(seenSize(0, 0, ssrQuality(21)!)).toEqual({ width: 1, height: 1, levels: 1 });

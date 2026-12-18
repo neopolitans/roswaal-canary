@@ -315,8 +315,10 @@ export function Viewport({
 		read.current = run;
 		const stop = onPlaceServer((event) => {
 			if (event.project !== project()) return;
-			if (event.kind === "refused") run("whole", null);
-			else if (event.kind === "settled") run("settled", event.stamp);
+			// Refused with something of it on screen: read whole. With nothing on
+			// screen, the answers before it stand as a settled run's do.
+			if (event.kind === "refused" && event.ahead) run("whole", null);
+			else if (event.kind !== "answered") run("settled", event.stamp);
 		});
 		return () => {
 			live = false;

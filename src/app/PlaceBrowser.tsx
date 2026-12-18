@@ -58,7 +58,6 @@ import {
 } from "./PanelParts.jsx";
 import { useShowing } from "./pageHost.jsx";
 import {
-	continued,
 	type Direction,
 	grouped,
 	historyOf,
@@ -75,7 +74,13 @@ import {
 	undoSteps,
 } from "./placeHistory.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
-import { placeQueueAsked, placeQueueBusy, queueStep, stepWaits } from "./placeQueue.js";
+import {
+	placeQueueAsked,
+	placeQueueBusy,
+	queueChange,
+	queueStep,
+	stepWaits,
+} from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -1321,6 +1326,10 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	 * `press` names the slider a key press changed, whose run is one step to undo.
 	 * Several writes, each against the place the one before left, are one step
 	 * to undo too: as many of them as were written, if one is refused.
+	 *
+	 * Sent in its turn (placeQueue.ts): behind an undo or a drag still on its
+	 * way, it goes out against the version that one's answer gives, where it
+	 * was refused before for naming the version on screen.
 	 */
 	const run = useCallback(
 		async (
@@ -1331,7 +1340,6 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			setBusy(label);
 			setRefused(null);
 			const at = performance.now();
-			const against = stamp.current;
 			const what = (name: string) =>
 				name === ATTRIBUTES
 					? `${target.name} attributes`
@@ -1339,47 +1347,61 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						? `${target.name} tags`
 						: `${target.name}.${name}`;
 			const writes = typeof write === "function" ? [{ label, write }] : write;
-			const answers: PlaceWritten[] = [];
 			let failed: unknown = null;
-			for (const w of writes) {
-				try {
-					answers.push(await w.write(answers.at(-1)?.stamp ?? against));
-				} catch (err) {
-					failed = err;
-					break;
-				}
-			}
 			try {
-				const answer = answers.at(-1);
-				if (!answer) throw failed;
-				const step = grouped(
-					answers.map((a, i) =>
-						a.undo
-							? {
-									kind: "property" as const,
-									index: a.instance.index,
-									...a.undo,
-									label: what(writes[i].label),
-								}
-							: null,
-					),
-					what(label),
-				);
-				for (const a of answers) writtenStamps.add(a.stamp);
-				const history = historyOf(historyKey());
-				if (
-					press !== undefined &&
-					history.stamp === against &&
-					joinsBurst(lastPress.current, press, at, against)
-				)
-					setHistory(historyKey(), continued(history, step, answer.stamp));
-				else remember(step, answer.stamp);
-				lastPress.current = press === undefined ? null : { key: press, at, stamp: answer.stamp };
-				if (label === "Name" && info)
-					renamedAt.set(answer.stamp, { from: info.path, to: answer.instance.path });
-				stamp.current = answer.stamp;
-				setInfo(answer.instance);
-				onWritten?.(answer.stamp, answer.instance);
+				const made = await queueChange(historyKey(), {
+					at: stamp.current,
+					// A Name set sorts the instance elsewhere, and others with it.
+					renumbers: writes.some((w) => w.label === "Name"),
+					send: async (against) => {
+						const answers: PlaceWritten[] = [];
+						for (const w of writes) {
+							try {
+								answers.push(await w.write(answers.at(-1)?.stamp ?? against));
+							} catch (err) {
+								failed = err;
+								break;
+							}
+						}
+						const answer = answers.at(-1);
+						if (!answer) throw failed;
+						const step = grouped(
+							answers.map((a, i) =>
+								a.undo
+									? {
+											kind: "property" as const,
+											index: a.instance.index,
+											...a.undo,
+											label: what(writes[i].label),
+										}
+									: null,
+							),
+							what(label),
+						);
+						for (const a of answers) writtenStamps.add(a.stamp);
+						// What the next change of this panel is sent against and joins,
+						// set before the queue sends it: it may be waiting already.
+						const joins =
+							press !== undefined &&
+							historyOf(historyKey()).stamp === against &&
+							joinsBurst(lastPress.current, press, at, against);
+						lastPress.current =
+							press === undefined ? null : { key: press, at, stamp: answer.stamp };
+						if (label === "Name" && info)
+							renamedAt.set(answer.stamp, { from: info.path, to: answer.instance.path });
+						stamp.current = answer.stamp;
+						return {
+							stamp: answer.stamp,
+							step,
+							joins,
+							after: () => {
+								setInfo(answer.instance);
+								onWritten?.(answer.stamp, answer.instance);
+							},
+						};
+					},
+				});
+				if (made === null) throw new Error("The place was still changing.");
 				if (failed) throw failed;
 			} catch (err) {
 				const message = errorMessage(err);

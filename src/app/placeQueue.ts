@@ -1,5 +1,6 @@
 /**
- * The place's undo, redo and drags, sent in the order they were asked for.
+ * The place's undo, redo, drags and Properties' edits, sent in the order
+ * they were asked for.
  *
  * An undo used to show nothing until its answer came, and a press while one
  * was on its way was dropped: undoing a drag of 620 parts took 90 to 125 ms
@@ -26,6 +27,7 @@
 import { notePlaceShown } from "./editTimings.js";
 import {
 	applied,
+	continued,
 	type Direction,
 	historyOf,
 	type PlaceStep,
@@ -95,15 +97,43 @@ export interface StepHow {
 	failed?: (err: unknown) => void;
 }
 
-export interface ChangeHow {
-	/** The view as it was before the change, which shows its undo at once. */
-	kept?: unknown;
+/** What a change's request answers: the place's version after it, and the step that undoes it. */
+export interface ChangeSent {
+	stamp: string;
+	step: PlaceStep | null;
 	/**
-	 * Sends the change against `stamp`: the version the answer before it
-	 * gave, or null with none before it, where the asker's own is the one.
-	 * Answers the place's version after it and the step that undoes it.
+	 * The change carries on the step on top (a key press in a run on one
+	 * property, see `continued`): no step of its own.
 	 */
-	send: (stamp: string | null) => Promise<{ stamp: string; step: PlaceStep | null }>;
+	joins?: boolean;
+	/** Run once the history holds the answer: what follows it on screen. */
+	after?: () => void;
+}
+
+export interface ChangeHow {
+	/**
+	 * A drag let go: the view as it was before it, which shows its undo at
+	 * once. The 3D view shows a drag already; any other change it shows only
+	 * once answered.
+	 */
+	kept?: unknown;
+	/** The change may number the instances anew: a Name set. See `renumbers`. */
+	renumbers?: boolean;
+	/**
+	 * The version of the place the asker names its instance by: the one its
+	 * panel or the 3D view shows. With nothing waiting, the change is sent
+	 * against it, and the host refuses it if the place has moved on. Behind
+	 * others, it is sent only while every answer since that version left the
+	 * instances numbered as they were.
+	 */
+	at: string;
+	/**
+	 * Sends the change against `stamp`: `at`, or the version the answer
+	 * before it gave. A change made in part (the first of several writes)
+	 * answers with what was made; the refusal of the rest is the asker's to
+	 * tell.
+	 */
+	send: (stamp: string) => Promise<ChangeSent>;
 }
 
 /** A step on a stack, or the one a request not yet answered will put there. */
@@ -121,6 +151,8 @@ type Job =
 	| {
 			kind: "change";
 			makes: Slot;
+			/** On screen in the 3D view already: a drag. */
+			shown: boolean;
 			how: ChangeHow;
 			settle: (stamp: string | null) => void;
 			fail: (err: unknown) => void;
@@ -130,6 +162,12 @@ interface Queue {
 	/** In the order asked; the first is the one on its way. */
 	jobs: Job[];
 	running: boolean;
+	/**
+	 * The versions the place has been at while changes have been on their
+	 * way, back to the last answer that may have numbered the instances anew:
+	 * an index read at any of them names the same instance now.
+	 */
+	same: Set<string>;
 	/** How many have been asked for, ever. */
 	asked: number;
 	idle: (() => void)[];
@@ -140,7 +178,7 @@ const queues = new Map<string, Queue>();
 function queueOf(project: string): Queue {
 	let q = queues.get(project);
 	if (!q) {
-		q = { jobs: [], running: false, asked: 0, idle: [] };
+		q = { jobs: [], running: false, same: new Set(), asked: 0, idle: [] };
 		queues.set(project, q);
 	}
 	return q;
@@ -221,13 +259,16 @@ export function stepWaits(project: string, which: Direction): boolean {
  * - `answered`: a change was made, and others wait behind it. The view shows
  *   them already, so the place between two of them is not drawn.
  * - `settled`: made, and nothing waits. The place at `stamp` is what to draw.
- * - `refused`: one was not made, and those behind it were let go. What the
- *   view showed ahead of the place is to be let go too: read it again whole.
+ * - `refused`: one was not made, and those behind it were let go. `stamp` is
+ *   the last version an answer gave before it, if any. With `ahead`, some of
+ *   what was let go was on screen before its answer: what the view showed
+ *   ahead of the place is to be let go too, and the place read again whole.
  */
 export interface PlaceServerEvent {
 	project: string;
 	kind: "answered" | "settled" | "refused";
 	stamp: string | null;
+	ahead?: boolean;
 }
 
 const heard = new Set<(event: PlaceServerEvent) => void>();
@@ -245,6 +286,9 @@ function say(event: PlaceServerEvent): void {
 /** The history under a step waiting was emptied or changed by something else: there is nothing to send. */
 class Outdated extends Error {}
 
+/** A change's turn came with the instances numbered anew since the version it names its own by: not sent. */
+class Unsent extends Error {}
+
 /**
  * Takes the step on top of `which` stack: shown at once where it is a move
  * the view kept, and sent in its turn. False with no step to take.
@@ -256,7 +300,7 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 	const makes: Slot = { step: undefined, move: takes.move, renumbers: takes.renumbers };
 	let shown = false;
 	if (takes.move && takes.kept !== undefined && predictor) {
-		const waiting = q.jobs.filter((job) => job.kind === "step" && !job.shown);
+		const waiting = q.jobs.filter((job) => !job.shown);
 		const from = performance.now();
 		const back = waiting.some((job) => job.makes.renumbers)
 			? null
@@ -275,18 +319,26 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 }
 
 /**
- * A change the view has already shown -- a drag let go -- sent in its turn.
- * Resolves to the place's version once made; to null when it was not sent:
- * a step before it was refused, or one waiting may number the instances
- * anew under the change. Rejects when it was refused.
+ * A change made here -- a drag let go, a value set in Properties -- sent in
+ * its turn. Resolves to the place's version once made; to null when it was
+ * not sent: a change before it was refused, or one before it may have
+ * numbered the instances anew, and this one names its instance by the number
+ * on screen (`ChangeHow.at`). Rejects when it was refused.
  */
 export function queueChange(project: string, how: ChangeHow): Promise<string | null> {
 	const q = queueOf(project);
 	if (q.jobs.some((job) => job.makes.renumbers)) return Promise.resolve(null);
+	const drag = how.kept !== undefined;
 	return new Promise((settle, fail) => {
 		q.jobs.push({
 			kind: "change",
-			makes: { step: undefined, move: true, renumbers: false, kept: how.kept },
+			makes: {
+				step: undefined,
+				move: drag,
+				renumbers: how.renumbers === true,
+				kept: how.kept,
+			},
+			shown: drag,
 			how,
 			settle,
 			fail,
@@ -306,15 +358,25 @@ async function pump(project: string): Promise<void> {
 	while (q.jobs.length > 0) {
 		const job = q.jobs[0];
 		let after: () => void;
+		let refused: { ahead: boolean } | null = null;
 		try {
 			if (job.kind === "change") {
-				const sent = await job.how.send(chained);
+				if (chained === null) q.same = new Set([job.how.at]);
+				else if (!q.same.has(job.how.at)) throw new Unsent();
+				const sent = await job.how.send(chained ?? job.how.at);
+				if (job.makes.renumbers) q.same.clear();
+				q.same.add(sent.stamp);
 				chained = sent.stamp;
-				job.makes.step = sent.step;
 				if (sent.step && job.makes.kept !== undefined) keptBy.set(sent.step, job.makes.kept);
 				q.jobs.shift();
-				setHistory(project, recorded(historyOf(project), sent.step, sent.stamp));
-				after = () => job.settle(sent.stamp);
+				const record = sent.joins ? continued : recorded;
+				setHistory(project, record(historyOf(project), sent.step, sent.stamp));
+				// The step that undoes it now: its own, or the one it carried on.
+				job.makes.step = sent.step && (historyOf(project).undo.at(-1) ?? null);
+				after = () => {
+					sent.after?.();
+					job.settle(sent.stamp);
+				};
 			} else {
 				const history = historyOf(project);
 				const next = taken(history, job.which);
@@ -322,7 +384,10 @@ async function pump(project: string): Promise<void> {
 					throw new Outdated();
 				const stamp = chained ?? history.stamp ?? job.how.stamp();
 				if (!stamp) throw new Error("The place is not open.");
+				if (chained === null) q.same = new Set([stamp]);
 				const sent = await job.how.send(stamp, next.step);
+				if (job.makes.renumbers) q.same.clear();
+				q.same.add(sent.stamp);
 				chained = sent.stamp;
 				job.makes.step = sent.inverse;
 				if (sent.inverse && job.makes.kept !== undefined) keptBy.set(sent.inverse, job.makes.kept);
@@ -336,16 +401,18 @@ async function pump(project: string): Promise<void> {
 		} catch (err) {
 			// Refused: the history is as the last answer left it, and what was
 			// asked behind this would meet a place that is not the one it expects.
-			const behind = q.jobs.splice(0).filter((each) => each !== job);
+			const letGo = q.jobs.splice(0);
+			const behind = letGo.filter((each) => each !== job);
 			stepsChanged();
 			for (const each of behind) if (each.kind === "change") each.settle(null);
 			after = () => {
-				if (job.kind === "change") job.fail(err);
-				else if (!(err instanceof Outdated)) job.how.failed?.(err);
+				if (job.kind === "step") {
+					if (!(err instanceof Outdated)) job.how.failed?.(err);
+				} else if (err instanceof Unsent) job.settle(null);
+				else job.fail(err);
 			};
-			chained = null;
+			refused = { ahead: job.shown || behind.some((each) => each.shown) };
 		}
-		const made = chained;
 		// What follows an answer on screen is the asker's: a fault in it is its
 		// own, said as one, and the requests behind still go out.
 		try {
@@ -355,12 +422,11 @@ async function pump(project: string): Promise<void> {
 				throw err;
 			});
 		}
-		say({
-			project,
-			kind: made === null ? "refused" : q.jobs.length > 0 ? "answered" : "settled",
-			stamp: made,
-		});
+		if (refused) say({ project, kind: "refused", stamp: chained, ahead: refused.ahead });
+		else say({ project, kind: q.jobs.length > 0 ? "answered" : "settled", stamp: chained });
+		if (refused) chained = null;
 	}
 	q.running = false;
+	q.same.clear();
 	for (const resolve of q.idle.splice(0)) resolve();
 }

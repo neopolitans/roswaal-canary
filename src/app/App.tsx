@@ -913,8 +913,9 @@ export function App() {
 			try {
 				const made = await queueChange(api.projectRoot() ?? "", {
 					kept: before,
-					send: async (chained) => {
-						const answer = await api.placeChange(chained ?? stamp, {
+					at: stamp,
+					send: async (against) => {
+						const answer = await api.placeChange(against, {
 							kind: "transform",
 							index: items[0],
 							items,

@@ -35,6 +35,7 @@ import {
 import { diffLines, type ShownLine, shownLines } from "../core/lineDiff.js";
 import { instanceSpecifier } from "../core/modules.js";
 import { namedResultRef } from "../core/namedResults.js";
+import type { NameStyle } from "../core/naming.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import type { Registry } from "../core/nodes/index.js";
 import { isConstLocal } from "../core/nodes/variables.js";
@@ -56,6 +57,7 @@ import {
 	functionSignature,
 	localTypeOf,
 	moduleTableVariable,
+	serviceLocalOf,
 	servicesAndModules,
 	useCounts,
 	usesOf,
@@ -130,6 +132,8 @@ export interface VariablesPanelProps {
 	 * lands in the DataModel is the project's to say, so the caller resolves it.
 	 */
 	onModuleFile?: (path: string) => void;
+	/** The project's Services style: a service's local where the graph names none. */
+	serviceStyle?: NameStyle;
 }
 
 export function VariablesPanel({
@@ -141,6 +145,7 @@ export function VariablesPanel({
 	onModuleFile,
 	confirmMove,
 	confirmChange,
+	serviceStyle,
 }: VariablesPanelProps) {
 	// Deletes the node that declares a local or a function, as the canvas would.
 	//
@@ -476,29 +481,23 @@ export function VariablesPanel({
 						</button>
 					</Heading>
 					{servicesShown &&
-						outline.services.map(
-							(group) =>
-								(shows(group.name) || group.modules.some(showsModule)) && (
+						outline.services.map((group) => {
+							const local = serviceLocalOf(script, group.name, serviceStyle);
+							return (
+								(shows(group.name) || shows(local) || group.modules.some(showsModule)) && (
 									<div key={group.name} className="variable-group">
 										{(group.declared
 											? (row: ReactNode) => slot("service", group.name, row)
 											: (row: ReactNode) => row)(
 											<ServiceRow
 												name={group.name}
-												local={script.serviceNames?.[group.name]}
+												{...(local !== group.name ? { local } : {})}
 												declared={group.declared}
-												uses={
-													group.uses +
-													codeMentions(script, script.serviceNames?.[group.name] ?? group.name)
-														.length
-												}
+												uses={group.uses + codeMentions(script, local).length}
 												onFind={() =>
 													findUses([
 														...usesOf(script, group.name, true),
-														...codeMentions(
-															script,
-															script.serviceNames?.[group.name] ?? group.name,
-														),
+														...codeMentions(script, local),
 													])
 												}
 												onDeclare={() => store.edit((s) => addService(s, group.name))}
@@ -507,8 +506,9 @@ export function VariablesPanel({
 										)}
 										{group.modules.map((module) => moduleRow(module, true))}
 									</div>
-								),
-						)}
+								)
+							);
+						})}
 					{outline.throughScript.length > 0 && (
 						<div className="variable-group">
 							<div className="variable">

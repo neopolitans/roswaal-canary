@@ -34,6 +34,7 @@ import {
 } from "../src/core/naming.js";
 import { createRegistry } from "../src/core/nodes/index.js";
 import { defaultConfig, type NodeScript } from "../src/core/schema.js";
+import { syncbackDraft } from "../src/core/syncback.js";
 import { compileGraph } from "../src/server/compile.js";
 import { openProject, parseConfig } from "../src/server/config.js";
 import { collectScripts, readScript } from "../src/server/documents.js";
@@ -606,6 +607,52 @@ describe("a service's local, as the compiler derives it", () => {
 			compile(services({ asWritten: true }), registry, { serviceStyle: "snake_case" }).code,
 		);
 		expect(imported).toContain('local Players = game:GetService("Players")');
+	});
+
+	it("is not kept by a graph its Luau is applied back to, so As typed again is the service's own name", () => {
+		const graph = { ...services(), target: "roblox" as const };
+		const scream = (s: NodeScript) =>
+			compile(s, registry, { serviceStyle: "SCREAMING_SNAKE_CASE" });
+		const compiled = scream(graph);
+		expect(compiled.code).toContain(
+			'local REPLICATED_STORAGE = game:GetService("ReplicatedStorage")',
+		);
+		const draft = compiled.code.replace("print(PLAYERS)", 'print(PLAYERS, "!")');
+		const applied = syncbackDraft({
+			graph,
+			compiled,
+			draft,
+			registry,
+			compile: scream,
+			idPrefix: "sync",
+		});
+		if (!applied.ok) throw new Error(applied.error);
+		expect(applied.script.serviceNames).toBeUndefined();
+		expect(applied.script.asWritten).toBeUndefined();
+		const asTyped = body(compile(applied.script, registry, { serviceStyle: "asTyped" }).code);
+		expect(asTyped).toContain('local ReplicatedStorage = game:GetService("ReplicatedStorage")');
+		expect(asTyped).toContain('print(Players, "!")');
+	});
+
+	it("is kept where the Luau gives it a name of its own", () => {
+		const graph = { ...services(), target: "roblox" as const };
+		const scream = (s: NodeScript) =>
+			compile(s, registry, { serviceStyle: "SCREAMING_SNAKE_CASE" });
+		const compiled = scream(graph);
+		const draft = compiled.code.replace(
+			'local REPLICATED_STORAGE = game:GetService("ReplicatedStorage")',
+			'local RS = game:GetService("ReplicatedStorage")',
+		);
+		const applied = syncbackDraft({
+			graph,
+			compiled,
+			draft,
+			registry,
+			compile: scream,
+			idPrefix: "sync",
+		});
+		if (!applied.ok) throw new Error(applied.error);
+		expect(applied.script.serviceNames).toEqual({ ReplicatedStorage: "RS" });
 	});
 
 	it("keeps the service's own name where the style's is the file's already, rather than a number", () => {

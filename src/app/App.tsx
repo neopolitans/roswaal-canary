@@ -3628,6 +3628,7 @@ export function App() {
 											confirmLabel,
 										})) === true
 									}
+									serviceStyle={serviceStyle}
 									onModuleFile={async (dropped) => {
 										// Where the file lands, from the node maps, as a canvas drop asks.
 										const name = dropped.split("/").pop() ?? dropped;

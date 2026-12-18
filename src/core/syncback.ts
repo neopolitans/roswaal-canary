@@ -1722,6 +1722,19 @@ function mergeVariables(
 	return out;
 }
 
+/** Each service a file's body fetches at its top, and the local it is fetched into. */
+function serviceLocalsIn(body: readonly string[]): Map<string, string> {
+	const out = new Map<string, string>();
+	for (const line of body) {
+		const m =
+			/^local\s+([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*game:GetService\(\s*["']([A-Za-z]+)["']\s*\)/.exec(
+				line,
+			);
+		if (m && !out.has(m[2])) out.set(m[2], m[1]);
+	}
+	return out;
+}
+
 /** Services as the old graph declared them, and any the draft newly declares. */
 function mergeServices(
 	old: NodeScript,
@@ -1743,10 +1756,33 @@ function mergeServices(
 		const at = declaredAt.get(s);
 		if (!services.includes(s) && at !== undefined && changed.has(at)) services.push(s);
 	}
+	// The locals the compiler derives where the graph names none: the old
+	// file's, and for a service it did not declare, a compile's that does.
+	let derived: Map<string, string> | undefined;
+	const derivedLocal = (s: string): string | undefined => {
+		derived ??= serviceLocalsIn(ctx.oldBody);
+		if (!derived.has(s) && !old.serviceNames?.[s]) {
+			const { serviceNames: given, ...rest } = old;
+			const probe: NodeScript = { ...rest, services };
+			if (given) probe.serviceNames = given;
+			for (const [name, local] of serviceLocalsIn(splitDraft(ctx.input.compile(probe).code).body))
+				if (!derived.has(name)) derived.set(name, local);
+		}
+		return derived.get(s);
+	};
 	const serviceNames: Record<string, string> = {};
 	for (const s of services) {
-		const name = old.serviceNames?.[s] ?? fresh.serviceNames?.[s];
-		if (name && name !== s) serviceNames[s] = name;
+		const kept = old.serviceNames?.[s];
+		if (kept) {
+			if (kept !== s) serviceNames[s] = kept;
+			continue;
+		}
+		const typed = fresh.serviceNames?.[s];
+		if (!typed || typed === s) continue;
+		// The local the Services style derives is the convention's, not a
+		// name typed: kept, it would outlast the style it was derived in.
+		if (typed === derivedLocal(s)) continue;
+		serviceNames[s] = typed;
 	}
 	return {
 		...(services.length > 0 ? { services } : {}),
@@ -1892,8 +1928,10 @@ export function syncbackDraft(input: SyncbackInput): SyncbackResult {
 		for (const cascade of t.whole ? [true] : [true, false]) {
 			const made = attempt(ctx, t.changed, t.whole, cascade);
 			if (!made) continue;
-			// Names as written, as an import has them; then as the graph had them.
-			for (const asWritten of graph.asWritten ? [true] : [true, false]) {
+			// Names as the graph had them; then as written, as an import has them.
+			// A graph made in Roswaal stays one where it can: written as written,
+			// it would keep every name as typed, and no convention would reach it.
+			for (const asWritten of graph.asWritten ? [true] : [false, true]) {
 				const script: NodeScript = { ...made.script };
 				if (asWritten) script.asWritten = true;
 				else delete script.asWritten;

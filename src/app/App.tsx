@@ -17,7 +17,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toBase64 } from "../core/base64.js";
 import { compile, type Diagnostic } from "../core/compiler/index.js";
 import { offTargetNames, offTargetNodes } from "../core/compiler/validate.js";
 import { readDocText, tidyDoc } from "../core/docComments.js";
@@ -1845,7 +1844,7 @@ export function App() {
 			if (typeof answer !== "string") return;
 			setModifyDataModel((JSON.parse(answer) as FormAnswers).dataModel === "edit");
 			try {
-				const data = toBase64(new Uint8Array(await picked.arrayBuffer()));
+				const data = new Uint8Array(await picked.arrayBuffer());
 				const { file } = await api.addPlaceFile(picked.name, data);
 				await refreshTree();
 				setProjectView("datamodel");

@@ -13,6 +13,7 @@ import { errorMessage } from "../core/errorMessage.js";
 import { LuauParseError } from "../core/luauData.js";
 import { RbxError } from "../core/rbx/dom.js";
 import { ZipError } from "../core/unzip.js";
+import { WireError } from "../core/wire.js";
 
 /**
  * A mistake in what was asked: a name that is taken, a path outside the
@@ -81,7 +82,8 @@ const REQUEST_CODES: Readonly<Record<string, number>> = {
 export function errorResponse(err: unknown): { status: number; body: ErrorBody } {
 	const error = errorMessage(err);
 	if (err instanceof HttpError) return { status: err.status, body: { error, ...err.details } };
-	if (err instanceof UserError) return { status: 400, body: { error } };
+	// A request another version of the editor framed: its fault, and said so.
+	if (err instanceof UserError || err instanceof WireError) return { status: 400, body: { error } };
 	if (
 		err instanceof RbxError ||
 		err instanceof ZipError ||

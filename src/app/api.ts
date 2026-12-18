@@ -6,6 +6,7 @@ import type { InstanceOutline } from "../core/luau/instances.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
+import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
@@ -348,11 +349,46 @@ function noted<T extends object>(answer: T): T {
  * How a request reaches whatever is serving the API.
  *
  * `fetch` to the daemon on a developer's machine; a message to a worker holding
- * the project in memory on the hosted editor. It answers a `Response` either
- * way, which is not a formality — it means everything below this line, the
- * error shape and the project guard included, is the same code in both.
+ * the project in memory on the hosted editor. It answers with a status and a
+ * payload either way, which is not a formality — it means everything below
+ * this line, the error shape and the project guard included, is the same code
+ * in both.
+ *
+ * The daemon's answer is a `Response`: JSON, or where it carries binary, one
+ * framed body (`src/core/wire.ts`). The worker's is its message, the payload
+ * read from it with nothing made text and back on the way (`Answered`).
  */
-export type Transport = (url: string, init: RequestInit) => Promise<Response>;
+export type Transport = (url: string, init: ApiInit) => Promise<Response | Answered>;
+
+/** A request as a transport is given it: its body JSON text, or a value split for the wire. */
+export type ApiInit = Omit<RequestInit, "body"> & { body?: string | Packed };
+
+/** An answer that is not a `Response`: its status, and its payload once read. */
+export interface Answered {
+	ok: boolean;
+	status: number;
+	statusText: string;
+	/** The payload. Rejects where there is none to read, as `Response.json` does. */
+	payload(): Promise<unknown>;
+}
+
+/** `init` for `fetch`: a body split for the wire sent as one framed body. */
+function fetchInit(init: ApiInit): RequestInit {
+	const { body } = init;
+	if (body === undefined || typeof body === "string") return init as RequestInit;
+	return {
+		...init,
+		headers: { ...(init.headers as Record<string, string>), "Content-Type": WIRE_TYPE },
+		body: new Blob(frame(body) as BlobPart[]),
+	};
+}
+
+/** What a `Response` holds: a framed body read as it was framed, anything else as JSON. */
+async function readResponse(response: Response): Promise<unknown> {
+	if (response.headers.get("Content-Type")?.startsWith(WIRE_TYPE))
+		return unframe(new Uint8Array(await response.arrayBuffer()));
+	return response.json();
+}
 
 /** What the editor needs of the daemon's event stream. `EventSource` fits it. */
 export interface EventStream {
@@ -360,7 +396,7 @@ export interface EventStream {
 	close(): void;
 }
 
-let transport: Transport = (url, init) => fetch(url, init);
+let transport: Transport = (url, init) => fetch(url, fetchInit(init));
 let openStream: () => EventStream = () => new EventSource("/api/events");
 
 /**
@@ -381,11 +417,13 @@ export function useTransport(next: { request: Transport; events: () => EventStre
  * build's entry point. See `server/token.ts`.
  */
 export function sendDaemonKey(key: string): void {
-	transport = (url, init) =>
-		fetch(url, {
-			...init,
-			headers: { ...(init.headers as Record<string, string>), "X-Roswaal-Token": key },
+	transport = (url, init) => {
+		const sent = fetchInit(init);
+		return fetch(url, {
+			...sent,
+			headers: { ...(sent.headers as Record<string, string>), "X-Roswaal-Token": key },
 		});
+	};
 	openStream = () => keyedEventStream("/api/events", { "X-Roswaal-Token": key });
 }
 
@@ -395,10 +433,11 @@ export function openEventStream(): EventStream {
 }
 
 /**
- * A request to the API with the project's header, answered as JSON or thrown
- * as an error. Exported for extensions, whose routes join the same table.
+ * A request to the API with the project's header, answered with its payload
+ * or thrown as an error. Exported for extensions, whose routes join the same
+ * table. Binary in an answer arrives as binary: typed arrays, where they were.
  */
-export async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(url: string, init?: ApiInit): Promise<T> {
 	// A change to the place, timed for a Stats recording when one is listening.
 	if (placeRequestsHeard() && url.startsWith("/api/place/")) {
 		const from = performance.now();
@@ -427,7 +466,7 @@ function safeJson(text: string): unknown {
 	}
 }
 
-async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
+async function sendRequest<T>(url: string, init?: ApiInit): Promise<T> {
 	const response = await transport(url, {
 		...init,
 		headers: {
@@ -436,7 +475,13 @@ async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
 			...init?.headers,
 		},
 	});
-	const payload = await response.json().catch(() => ({ error: response.statusText }));
+	const payload = await ("payload" in response ? response.payload() : readResponse(response)).catch(
+		(err: unknown) => {
+			// Another version's bytes are never taken for an answer.
+			if (err instanceof WireError) throw err;
+			return { error: response.statusText };
+		},
+	);
 	if (!response.ok) {
 		const body = payload as { error?: string; code?: string; root?: string };
 		if (body.code === "project-changed") {
@@ -450,6 +495,12 @@ async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
 
 const post = <T>(url: string, body: unknown) =>
 	request<T>(url, { method: "POST", body: JSON.stringify(body) });
+
+/** A POST whose body holds binary, sent as binary (`src/core/wire.ts`). */
+const postBinary = <T>(url: string, body: unknown) => {
+	const packed = pack(body);
+	return request<T>(url, { method: "POST", body: packed.refs.length > 0 ? packed : packed.json });
+};
 
 const request = apiRequest;
 
@@ -544,10 +595,18 @@ export const api = {
 			...(alias ? { alias } : {}),
 			...(choose ? { choose } : {}),
 		}),
-	/** A package from a zip, base64: a Wally package installed, anything else vendored. */
-	wallyZip: (data: string, fileName: string, alias?: string, realm?: "shared" | "server" | "dev") =>
-		post<WallyOutcome>("/api/wally/zip", {
-			data,
+	/**
+	 * A package from a zip: a Wally package installed, anything else vendored.
+	 * The zip's bytes are given up: sent as they are, and empty afterwards.
+	 */
+	wallyZip: (
+		data: Uint8Array,
+		fileName: string,
+		alias?: string,
+		realm?: "shared" | "server" | "dev",
+	) =>
+		postBinary<WallyOutcome>("/api/wally/zip", {
+			data: handOver(data),
 			fileName,
 			...(alias ? { alias } : {}),
 			...(realm ? { realm } : {}),
@@ -587,9 +646,12 @@ export const api = {
 	/** Copies an instance of the place, `index` in its outline, out to a .rbxm model file. */
 	extractModel: (stamp: string, index: number, to: string) =>
 		post<{ path: string; leftOut: string[] }>("/api/place/extract", { stamp, index, to }),
-	/** A place file the developer has, as the project's place. */
-	addPlaceFile: (fileName: string, data: string) =>
-		post<{ file: string }>("/api/place/import", { fileName, data }),
+	/**
+	 * A place file the developer has, as the project's place. Its bytes are
+	 * given up: sent as they are, and empty afterwards.
+	 */
+	addPlaceFile: (fileName: string, data: Uint8Array) =>
+		postBinary<{ file: string }>("/api/place/import", { fileName, data: handOver(data) }),
 	/** The place as a tree of names and classes, for the DataModel browser. */
 	place: () =>
 		request<PlaceTree>("/api/place").then((tree) => {
@@ -763,7 +825,8 @@ export const api = {
 		return request<{
 			name: string;
 			files: Record<string, string>;
-			binaries?: Record<string, string>;
+			/** The project's places and models, each file's bytes. */
+			binaries?: Record<string, Uint8Array>;
 			place?: {
 				file: string;
 				/** The place as read, for `placeRemoveLeft`. */

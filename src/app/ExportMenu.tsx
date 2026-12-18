@@ -15,7 +15,6 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fromBase64 } from "../core/base64.js";
 import { errorMessage } from "../core/errorMessage.js";
 import { describePlaceReport, type PlaceReport } from "../core/rbx/placeExport.js";
 import type { ExportChoices, RoswaalConfig } from "../core/schema.js";
@@ -258,7 +257,7 @@ export function ExportMenu({
 			setBusy("exporting");
 			// Asked again: a compile, or a choice made since, changes what goes out.
 			const exported = await api.exportProject(!!place && modify, place ? chosen : undefined);
-			const bytesOf = (path: string) => fromBase64(exported.binaries?.[path] ?? "");
+			const bytesOf = (path: string) => exported.binaries?.[path] ?? new Uint8Array(0);
 			const base = name.trim() || "roswaal-project";
 			const placeOut = exported.place?.savedAs ?? exported.place?.file;
 			if (shape === "place" && placeOut) {

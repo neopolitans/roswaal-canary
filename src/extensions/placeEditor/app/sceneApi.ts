@@ -5,7 +5,6 @@
  */
 
 import { apiRequest } from "../../../app/api.js";
-import { fromBase64 } from "../../../core/base64.js";
 import type { LightingParams } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
@@ -16,7 +15,8 @@ export interface SceneSince {
 	scene: PlaceScene & { lighting: LightingParams };
 }
 
-type Wire = Record<string, { data: string; count: number }>;
+/** Rows as they arrive: each kind's own array (`src/core/wire.ts`), for the view to keep. */
+type Wire = Partial<PlaceScene["kinds"]>;
 
 /** A scene as the host answers it: whole, or what changed since the one the viewer named. */
 export type SceneAnswer = Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
@@ -56,8 +56,8 @@ export function sceneOf(
 	const decode = (from: Wire | undefined) => {
 		const out = {} as PlaceScene["kinds"];
 		for (const k of SCENE_KINDS) {
-			const { data, count } = from?.[k] ?? { data: "", count: 0 };
-			out[k] = { data: new Float32Array(fromBase64(data).buffer), count };
+			const { data, count } = from?.[k] ?? { data: new Float32Array(0), count: 0 };
+			out[k] = { data, count };
 		}
 		return out;
 	};

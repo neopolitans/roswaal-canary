@@ -6,6 +6,7 @@
  * same way whichever route it was sent to.
  */
 
+import { fromBase64 } from "../core/base64.js";
 import type { WallyRealm } from "../core/wally.js";
 import { HttpError } from "./errors.js";
 
@@ -32,6 +33,22 @@ export function need<T>(value: T | null | undefined, name: string, hint?: string
 		throw new HttpError(400, hint ?? `Missing "${name}".`);
 	}
 	return value;
+}
+
+/**
+ * A field that is a file's bytes, or a 400 with `hint`. The editor sends them
+ * as bytes (`src/core/wire.ts`); a caller that can only send JSON sends them
+ * as base64 text.
+ */
+export function bytes(value: unknown, name: string, hint: string): Uint8Array {
+	if (value instanceof Uint8Array) return value;
+	if (value instanceof ArrayBuffer) return new Uint8Array(value);
+	if (typeof value !== "string" || value === "") throw new HttpError(400, hint);
+	try {
+		return fromBase64(value);
+	} catch {
+		throw new HttpError(400, `"${name}" is not base64.`);
+	}
 }
 
 /** A value that is text, or undefined when it is anything else. */

@@ -193,19 +193,10 @@ function drawnAt(stamp: string, ids: number[]): Drawn {
 
 /** What a change's answer carries: a patch replacing `changed`'s rows with `now`'s. */
 function patch(changed: number[], now: number[]) {
+	// As it arrives: each kind's rows an array of its own (`src/core/wire.ts`).
 	const encode = (from: PlaceScene["kinds"]) =>
 		Object.fromEntries(
-			SCENE_KINDS.map((kind) => [
-				kind,
-				{
-					data: Buffer.from(
-						from[kind].data.buffer,
-						from[kind].data.byteOffset,
-						from[kind].data.byteLength,
-					).toString("base64"),
-					count: from[kind].count,
-				},
-			]),
+			SCENE_KINDS.map((kind) => [kind, { data: from[kind].data.slice(), count: from[kind].count }]),
 		);
 	return {
 		patch: true,

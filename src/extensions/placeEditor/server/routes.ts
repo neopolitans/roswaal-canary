@@ -8,7 +8,7 @@
  * daemon's, made in `../daemon.ts`, and need Node.
  */
 
-import { toBase64 } from "../../../core/base64.js";
+import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { findPlaceFile } from "../../../server/project.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
@@ -31,6 +31,7 @@ export interface RobloxAssets {
 	held(root: string, ids: readonly string[]): Promise<Record<string, AssetOutcome>>;
 	summary(root: string): Promise<{ count: number; bytes: number }>;
 	clear(root: string): Promise<void>;
+	/** `bytes` are read anew for each asking and kept by no one: the answer gives them away. */
 	read(root: string, id: string): Promise<{ assetTypeId?: number; bytes: Uint8Array } | null>;
 	/** Where copies are kept: the project's folder (the daemon), or this browser (the website). */
 	readonly kept: "project" | "browser";
@@ -72,15 +73,11 @@ export const PLACE_EDITS = [
  */
 function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 	const { scene, patch } = scenes.answer(loaded, since);
+	// Each kind's rows as they stand: sent as binary (`src/core/wire.ts`), and
+	// still the scene's own here, which is kept for the next change.
 	const encode = (from: PlaceScene["kinds"]) => {
-		const out: Record<string, { data: string; count: number }> = {};
-		for (const k of SCENE_KINDS) {
-			const { data, count } = from[k];
-			out[k] = {
-				data: toBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)),
-				count,
-			};
-		}
+		const out: Record<string, { data: Float32Array; count: number }> = {};
+		for (const k of SCENE_KINDS) out[k] = { data: from[k].data, count: from[k].count };
 		return out;
 	};
 	if (patch) {
@@ -109,7 +106,7 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 			...scene,
 			kinds: encode(scene.kinds),
 			translucent: encode(scene.translucent),
-			// Rows too, so encoded: JSON would make each array an object of indices.
+			// Rows too, so listed kind by kind as the others are.
 			...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
 			lighting: readLighting(loaded.doc),
 		},
@@ -190,7 +187,7 @@ export function placeEditorRoutes(
 	return {
 		/**
 		 * The place's Workspace for the viewport: one instance buffer per
-		 * shape, as base64, built once per version of the place, with its
+		 * shape, as binary (`src/core/wire.ts`), built once per version of the place, with its
 		 * lighting and Studio's saved camera. A 409 when the place has
 		 * changed since `stamp`, as for an instance.
 		 *
@@ -289,8 +286,8 @@ export function placeEditorRoutes(
 		},
 
 		/**
-		 * One downloaded asset's bytes, for the place editor to draw: base64,
-		 * as every answer is JSON. Reads only, and asks Roblox nothing; an
+		 * One downloaded asset's bytes, for the place editor to draw: as
+		 * binary (`src/core/wire.ts`). Reads only, and asks Roblox nothing; an
 		 * asset not downloaded yet is `found: false`.
 		 */
 		"GET /roblox/asset": async (req) => {
@@ -303,7 +300,8 @@ export function placeEditorRoutes(
 				available: true,
 				found: true,
 				...(held.assetTypeId !== undefined ? { assetTypeId: held.assetTypeId } : {}),
-				data: toBase64(held.bytes),
+				// Read for this answer and held nowhere else: moved, not copied.
+				data: handOver(held.bytes),
 			};
 		},
 

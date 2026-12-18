@@ -21,11 +21,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fromBase64, toBase64 } from "../src/core/base64.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
 import { writeBinaryPlace, writeXmlPlace } from "../src/core/rbx/serialize.js";
+import { fromMessage, toMessage } from "../src/core/wire.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
 import {
 	PARTS,
@@ -78,20 +78,14 @@ async function attempt<T>(change: () => Promise<T>): Promise<T | undefined> {
 	}
 }
 
-/** Rows as the route sends them. */
+/** Rows as the route sends them: each kind's own array, which the wire carries as binary. */
 function encoded(from: PlaceScene["kinds"]) {
-	const out: Record<string, { data: string; count: number }> = {};
-	for (const kind of SCENE_KINDS) {
-		const { data, count } = from[kind];
-		out[kind] = {
-			data: toBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)),
-			count,
-		};
-	}
+	const out: Record<string, { data: Float32Array; count: number }> = {};
+	for (const kind of SCENE_KINDS) out[kind] = { data: from[kind].data, count: from[kind].count };
 	return out;
 }
 
-type WireRows = Record<string, { data: string; count: number }>;
+type WireRows = Record<string, { data: Float32Array; count: number }>;
 type WireScene = Record<string, unknown> & {
 	patch?: true;
 	changed?: number[];
@@ -105,8 +99,8 @@ type WireScene = Record<string, unknown> & {
 function decodedRows(from: WireRows | undefined): PlaceScene["kinds"] {
 	const out = {} as PlaceScene["kinds"];
 	for (const kind of SCENE_KINDS) {
-		const { data, count } = from?.[kind] ?? { data: "", count: 0 };
-		out[kind] = { data: new Float32Array(fromBase64(data).buffer), count };
+		const { data, count } = from?.[kind] ?? { data: new Float32Array(0), count: 0 };
+		out[kind] = { data, count };
 	}
 	return out;
 }
@@ -157,8 +151,15 @@ function viewed(scene: PlaceScene | null): unknown {
 	};
 }
 
-/** An answer as a viewer has it: what JSON carries of it. */
-const wire = (answer: unknown) => JSON.parse(JSON.stringify(answer)) as unknown;
+/**
+ * An answer as a viewer has it: what crosses to the page (`src/core/wire.ts`),
+ * its JSON read and its rows arrays of their own. Each array as its values,
+ * for a comparison that says which differ.
+ */
+const wire = (answer: unknown): unknown => {
+	const { message, transfer } = toMessage(answer);
+	return fromMessage(structuredClone(message, { transfer }));
+};
 
 let root = "";
 afterEach(async () => {

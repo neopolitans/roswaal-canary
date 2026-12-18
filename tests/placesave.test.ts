@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { applied, EMPTY, recorded, seen, taken } from "../src/app/placeHistory.js";
 import { notePlaceSave, placeSaveState, saveKey } from "../src/app/placeSave.js";
-import { fromBase64 } from "../src/core/base64.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
@@ -320,12 +319,13 @@ function rowsOf(scene: PlaceScene): string[] {
 	return out.sort();
 }
 
-type Wire = Record<string, { data: string; count: number }>;
+type Wire = Record<string, { data: Float32Array; count: number }>;
 const decode = (from: Wire) => {
 	const out = {} as PlaceScene["kinds"];
 	for (const k of SCENE_KINDS) {
-		const { data, count } = from[k] ?? { data: "", count: 0 };
-		out[k] = { data: new Float32Array(fromBase64(data).buffer), count };
+		const { data, count } = from[k] ?? { data: new Float32Array(0), count: 0 };
+		// A copy, as the viewer's is its own.
+		out[k] = { data: data.slice(), count };
 	}
 	return out;
 };

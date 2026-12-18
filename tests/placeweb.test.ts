@@ -6,7 +6,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fromBase64 } from "../src/core/base64.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { planImport, surveyPlace } from "../src/core/rbx/placeImport.js";
 import { persistence, type SnapshotStore } from "../src/web/persist.js";
@@ -93,7 +92,7 @@ describe("a place imported in the browser", () => {
 		const project = await openProject(root);
 		const binaries = await collectBinaries(project);
 		expect(Object.keys(binaries)).toEqual(["Game.rbxl"]);
-		expect(Buffer.from(fromBase64(binaries["Game.rbxl"])).equals(Buffer.from(PLACE))).toBe(true);
+		expect(Buffer.from(binaries["Game.rbxl"]).equals(Buffer.from(PLACE))).toBe(true);
 		// The text export is unchanged: the place is not in it as a string.
 		expect(Object.keys(await collectProject(project))).not.toContain("Game.rbxl");
 	});

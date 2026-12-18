@@ -1,7 +1,9 @@
 /**
- * Bytes as base64 and back, for where binary data crosses JSON: a place or
- * model in a project export, a value an undo puts back, and the rows of a
- * place's scene. `atob` and `TextDecoder` exist in Node, the browser and a
+ * Bytes as base64 and back, for where bytes have to be text: a value an undo
+ * puts back, which the editor keeps and sends as JSON (`rbx/rawValue.ts`), an
+ * XML place's own binary values, and a file from a caller that can send JSON
+ * alone. What crosses between the editor and its host as bytes crosses as
+ * bytes: `wire.ts`. `atob` and `TextDecoder` exist in Node, the browser and a
  * worker alike.
  */
 
@@ -22,8 +24,8 @@ const ascii = new TextDecoder();
 /**
  * `toBase64` where there is no native encoder: the letters as bytes, read as
  * text once. `btoa` of a string built from the bytes in slices gave the same
- * text eight times slower, and a place's scene is over a megabyte of rows
- * (26 ms of an edit's answer, 17 Dec 2026). Exported for its test.
+ * text eight times slower (26 ms of an edit's answer, 17 Dec 2026, when a
+ * place's scene crossed as base64). Exported for its test.
  */
 export function toBase64ByHand(bytes: Uint8Array): string {
 	const n = bytes.length;

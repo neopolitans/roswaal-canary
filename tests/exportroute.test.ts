@@ -10,7 +10,6 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { fromBase64 } from "../src/core/base64.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { parseConfig } from "../src/server/config.js";
 import { createProject } from "../src/server/newProject.js";
@@ -18,7 +17,7 @@ import { ApiSession } from "../src/server/routes.js";
 
 type Exported = {
 	files: Record<string, string>;
-	binaries: Record<string, string>;
+	binaries: Record<string, Uint8Array>;
 	place?: {
 		file: string;
 		savedAs?: string;
@@ -66,7 +65,7 @@ describe("the export route", () => {
 		const out = await get({ place: "modify", format: "rbxlx" });
 		expect(Object.keys(out.binaries)).toEqual(["place.rbxlx"]);
 		expect(out.place).toMatchObject({ file: "place.rbxl", savedAs: "place.rbxlx", leftOut: [] });
-		const doc = readRbx(fromBase64(out.binaries["place.rbxlx"]!));
+		const doc = readRbx(out.binaries["place.rbxlx"]!);
 		expect(doc.format).toBe("xml");
 		expect(doc.instances.some((i) => i.className === "Script" && i.name === "Main")).toBe(true);
 	});

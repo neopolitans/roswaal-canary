@@ -31,7 +31,6 @@ vi.mock("../src/server/place.js", async (original) => {
 	};
 });
 
-import { fromBase64 } from "../src/core/base64.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import { fingerprint, type PlaceInstanceInfo } from "../src/core/rbx/browse.js";
 import { documentDifference } from "../src/core/rbx/compare.js";
@@ -377,14 +376,14 @@ describe("the document a session keeps through property changes", () => {
 		/** Each part's row of the scene, by its id: its transform, colour and look. */
 		const rows = async (stamp: string) => {
 			const scene = (await session.handle("GET", "/place/scene", { query: { stamp } })) as {
-				kinds: Record<string, { data: string; count: number }>;
-				translucent: Record<string, { data: string; count: number }>;
+				kinds: Record<string, { data: Float32Array; count: number }>;
+				translucent: Record<string, { data: Float32Array; count: number }>;
 			};
 			const out = new Map<number, string>();
 			for (const set of [scene.kinds, scene.translucent])
 				for (const kind of SCENE_KINDS) {
-					const data = new Float32Array(fromBase64(set[kind].data).buffer);
-					const words = new Uint32Array(data.buffer);
+					const data = set[kind].data;
+					const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
 					for (let n = 0; n < set[kind].count; n++)
 						out.set(
 							words[n * SCENE_STRIDE + 13],
@@ -743,9 +742,9 @@ describe("edits leaving the session, for the file or a download", () => {
 			// The document was let go: the next export reads the place, and has it.
 			await inStep();
 			const answer = (await session.handle("GET", "/export")) as {
-				binaries: Record<string, string>;
+				binaries: Record<string, Uint8Array>;
 			};
-			expect(fromBase64(answer.binaries["place.rbxl"])).toEqual(edits);
+			expect(new Uint8Array(answer.binaries["place.rbxl"])).toEqual(new Uint8Array(edits));
 			await rm(root, { recursive: true, force: true });
 		}
 	});

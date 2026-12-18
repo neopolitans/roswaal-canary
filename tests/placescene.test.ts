@@ -10,7 +10,6 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { fromBase64 } from "../src/core/base64.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { Prop, PropType, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
@@ -268,14 +267,15 @@ describe("The scene route", () => {
 		const answer = (await session.handle("GET", "/place/scene", {
 			query: { stamp: tree.stamp },
 		})) as {
-			kinds: Record<string, { data: string; count: number }>;
+			kinds: Record<string, { data: Float32Array; count: number }>;
 			transparent: number;
 		};
 		expect(answer.kinds.mesh.count).toBe(22);
 		expect(Object.keys((answer as { translucent?: object }).translucent ?? {})).toEqual([
 			...SCENE_KINDS,
 		]);
-		const block = new Float32Array(fromBase64(answer.kinds.block.data).buffer);
+		const block = answer.kinds.block.data;
+		expect(block).toBeInstanceOf(Float32Array);
 		expect(block.length).toBe(2 * SCENE_STRIDE);
 		expect(block[0]).toBe(2048);
 		const lighting = (answer as { lighting?: { sun: number[]; notes: [string, string][] } })

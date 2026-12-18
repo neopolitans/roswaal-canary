@@ -1,18 +1,23 @@
 /**
  * Turning the editor's HTTP calls into messages to the worker.
  *
- * The editor builds URLs and reads `Response` objects, and it goes on doing
- * exactly that here — this hands it a real `Response` built from the worker's
- * reply, so `response.ok`, `response.json()` and the project-changed guard in
- * `api.ts` are the same code on the web as on a developer's machine. The
- * alternative was a second client with its own error handling, which is the
- * kind of duplication that is invisible until the two disagree about what a
- * failure looks like.
+ * The editor builds URLs and reads a status and a payload, and it goes on
+ * doing exactly that here — this hands it the worker's reply as `api.ts` reads
+ * a daemon's, so `ok`, the payload and the project-changed guard are the same
+ * code on the web as on a developer's machine. The alternative was a second
+ * client with its own error handling, which is the kind of duplication that is
+ * invisible until the two disagree about what a failure looks like.
+ *
+ * It was a real `Response` once, built from the reply's JSON text, which the
+ * editor then parsed: the reply copied as an object, made text and read back,
+ * all on the page. Now the worker sends the text and the page reads it once
+ * (`src/core/wire.ts`), and binary in an answer arrives as buffers.
  */
 
-import type { EventStream, Transport } from "../app/api.js";
+import type { Answered, EventStream, Transport } from "../app/api.js";
 
 import type { Target } from "../core/schema.js";
+import { fromMessage, messageOf, WIRE_VERSION, type WireMessage } from "../core/wire.js";
 import type { ErrorBody } from "../server/errors.js";
 
 import type {
@@ -88,6 +93,13 @@ export function workerTransport(worker: Worker): WorkerTransport {
 			query[key] = value;
 		});
 
+		// The body as text is read by the worker; one with binary has its
+		// buffers moved there with the message.
+		let body: WireMessage | undefined;
+		let transfer: ArrayBuffer[] = [];
+		if (typeof init.body === "string") body = { wire: WIRE_VERSION, json: init.body };
+		else if (init.body) ({ message: body, transfer } = messageOf(init.body));
+
 		const message: ApiRequestMessage = {
 			kind: "request",
 			id: nextId++,
@@ -96,19 +108,12 @@ export function workerTransport(worker: Worker): WorkerTransport {
 			// daemon's own guard reads too.
 			path: parsed.pathname.replace(/^\/api/, ""),
 			query,
-			body: typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : undefined,
+			...(body ? { body } : {}),
 		};
 
-		return new Promise<Response>((resolve) => {
-			pending.set(message.id, (reply) => {
-				resolve(
-					new Response(JSON.stringify(reply.payload), {
-						status: reply.status,
-						headers: { "Content-Type": "application/json" },
-					}),
-				);
-			});
-			worker.postMessage(message);
+		return new Promise<Answered>((resolve) => {
+			pending.set(message.id, (reply) => resolve(answered(reply)));
+			worker.postMessage(message, transfer);
 		});
 	};
 
@@ -207,6 +212,24 @@ export function workerTransport(worker: Worker): WorkerTransport {
 	window.addEventListener("pagehide", flush);
 
 	return { request, events, mount, importProject, importPlace, newProject };
+}
+
+/**
+ * A worker's reply as `api.ts` reads an answer: its status, and its payload
+ * read from the message when asked for. An answer with nothing in it has no
+ * payload to read, as a `Response` with no body has no JSON.
+ */
+export function answered(reply: { status: number; packed?: WireMessage }): Answered {
+	return {
+		ok: reply.status >= 200 && reply.status < 300,
+		status: reply.status,
+		statusText: "",
+		payload: async () => {
+			const payload = fromMessage(reply.packed as WireMessage);
+			if (payload === undefined) throw new Error("The answer is empty.");
+			return payload;
+		},
+	};
 }
 
 /** The messages that hand the worker a project, answered like a request. */

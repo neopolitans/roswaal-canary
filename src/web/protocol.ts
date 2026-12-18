@@ -6,9 +6,14 @@
  * method, a path and a query; a reply carries a status and a payload. The
  * translation lives in `transport.ts` and is about fifteen lines, which is the
  * whole cost of the hosted editor speaking to a worker instead of a daemon.
+ *
+ * A request's body and a route's answer cross as `src/core/wire.ts` packs
+ * them: the JSON as text, read once where it arrives, and any binary in it as
+ * buffers moved with the message, never made text.
  */
 
 import type { Target } from "../core/schema.js";
+import type { WireMessage } from "../core/wire.js";
 
 export interface ApiRequestMessage {
 	kind: "request";
@@ -18,14 +23,18 @@ export interface ApiRequestMessage {
 	/** Relative to `/api`, matching the keys of the route table. */
 	path: string;
 	query: Record<string, string>;
-	body?: unknown;
+	/** The body, packed; absent for a request with none. */
+	body?: WireMessage;
 }
 
 export interface ApiResponseMessage {
 	kind: "response";
 	id: number;
 	status: number;
-	payload: unknown;
+	/** A route's answer, packed: what a request is answered with. */
+	packed?: WireMessage;
+	/** What a project handed over is answered with (a mount, an import): small, and copied as it is. */
+	payload?: unknown;
 }
 
 /**

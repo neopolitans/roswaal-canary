@@ -23,7 +23,6 @@
  */
 
 import { VERSION } from "../cli/version.js";
-import { fromBase64, toBase64 } from "../core/base64.js";
 import { foldToBlock, foldToExpression } from "../core/fold.js";
 import { graphNameOf, importLuau, LARGEST_IMPORT } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
@@ -188,7 +187,16 @@ import {
 	writeScript,
 	writeSource,
 } from "./project.js";
-import { fields, need, optionalQuery, query, type RouteRequest, realmOf, text } from "./request.js";
+import {
+	bytes as bytesOf,
+	fields,
+	need,
+	optionalQuery,
+	query,
+	type RouteRequest,
+	realmOf,
+	text,
+} from "./request.js";
 import { instancePathOf, modulesRequiredBy, projectInstances, requireCycles } from "./requires.js";
 import {
 	afterMove,
@@ -1257,11 +1265,11 @@ export class ApiSession {
 						"A Lune project has no place: there is no DataModel to put one in.",
 					);
 				const inUse = await findPlaceFile(project.root, project.config);
-				const { data, fileName } = fields<{ data: string; fileName: string }>(req);
+				const { data, fileName } = fields<{ data: unknown; fileName: string }>(req);
 				const name = path.basename(need(fileName, "fileName", "Pass the file's name.")).trim();
 				if (!/\.rbxlx?$/i.test(name))
 					throw new UserError(`${name} is not a place: choose a .rbxl or .rbxlx file.`);
-				const bytes = fromBase64(need(data, "data", "Pass the place as base64 `data`."));
+				const bytes = bytesOf(data, "data", "Pass the place's bytes as `data`.");
 				try {
 					readRbx(bytes);
 				} catch (error) {
@@ -1985,12 +1993,12 @@ export class ApiSession {
 			/** A package from a zip: a Wally package where `wally install` puts one, anything else vendored. */
 			"POST /wally/zip": async (req) => {
 				const { data, alias, realm, fileName } = fields<{
-					data: string;
+					data: unknown;
 					alias: string;
 					realm: string;
 					fileName: string;
 				}>(req);
-				const bytes = fromBase64(need(data, "data", "Pass the zip as base64 `data`."));
+				const bytes = bytesOf(data, "data", "Pass the zip's bytes as `data`.");
 				const added = await installZip(this.project(), bytes, {
 					alias,
 					realm: realmOf(realm),
@@ -2897,7 +2905,7 @@ export class ApiSession {
 				const unsaved = placeRead?.edits;
 				// Nor a download: the edits leave the session here as they do at a save.
 				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported");
-				if (placeFile && unsaved) binaries[placeFile] = toBase64(unsaved.bytes);
+				if (placeFile && unsaved) binaries[placeFile] = unsaved.bytes;
 				let place:
 					| {
 							file: string;
@@ -2911,7 +2919,7 @@ export class ApiSession {
 				if (placeFile && modify) {
 					const written = await exportPlace(project, unsaved?.bytes);
 					if (written) {
-						binaries[written.file] = toBase64(written.bytes);
+						binaries[written.file] = written.bytes;
 						place = {
 							file: written.file,
 							stamp: placeRead?.stamp,
@@ -2920,7 +2928,7 @@ export class ApiSession {
 					}
 				}
 				if (place && binaries[place.file] !== undefined) {
-					const bytes = fromBase64(binaries[place.file]!);
+					const bytes = binaries[place.file]!;
 					const own = placeFormatOf(place.file);
 					try {
 						place.convertLoses = leftOutOf(bytes);
@@ -2928,7 +2936,7 @@ export class ApiSession {
 							const converted = convertPlace(bytes, format);
 							const savedAs = place.file.replace(/\.rbxlx?$/i, `.${format}`);
 							delete binaries[place.file];
-							binaries[savedAs] = toBase64(converted.bytes);
+							binaries[savedAs] = converted.bytes;
 							place.savedAs = savedAs;
 							place.leftOut = converted.leftOut;
 						}

@@ -16,6 +16,7 @@ import { api } from "../src/app/api.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { CFrameValue, Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
+import { fromMessage, toMessage } from "../src/core/wire.js";
 import {
 	AssetCache,
 	type AssetRecord,
@@ -176,7 +177,7 @@ describe("the website's worker while assets download", () => {
 							status: 200,
 							payload: await session.handle(message.method, message.path, {
 								query: message.query,
-								body: message.body,
+								body: message.body === undefined ? undefined : fromMessage(message.body),
 							}),
 						};
 					} catch (err) {
@@ -200,7 +201,12 @@ describe("the website's worker while assets download", () => {
 				take({ kind: "request", id, ...message });
 			});
 		const call = (method: string, p: string, body?: unknown, query: Record<string, string> = {}) =>
-			ask({ method, path: p, query, body }).then((reply) => {
+			ask({
+				method,
+				path: p,
+				query,
+				...(body === undefined ? {} : { body: toMessage(body).message }),
+			}).then((reply) => {
 				if (reply.status !== 200) throw new Error(JSON.stringify(reply.payload));
 				return reply.payload as Record<string, unknown> & { stamp: string };
 			});
@@ -216,7 +222,7 @@ describe("the website's worker while assets download", () => {
 			method: "POST",
 			path: "/roblox/assets",
 			query: {},
-			body: { ids: ["11", "12", "13"] },
+			body: toMessage({ ids: ["11", "12", "13"] }).message,
 		});
 		await roblox.first;
 

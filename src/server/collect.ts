@@ -1,9 +1,8 @@
 /**
  * The whole project gathered up for an export: its text files, and its places
- * and models as base64.
+ * and models as their bytes.
  */
 
-import { toBase64 } from "../core/base64.js";
 import type { OpenProject } from "./config.js";
 import { walkFiles } from "./files.js";
 import { fs } from "./host.js";
@@ -39,19 +38,19 @@ export async function collectProject(project: OpenProject): Promise<Record<strin
 }
 
 /**
- * The places and models in a project, base64-encoded, for the export: the one
- * kind of binary file a project keeps, and the reason `collectProject` is not
- * the whole of it.
+ * The places and models in a project, each file's bytes, for the export: the
+ * one kind of binary file a project keeps, and the reason `collectProject` is
+ * not the whole of it. They leave as bytes (`src/core/wire.ts`).
  */
-export async function collectBinaries(project: OpenProject): Promise<Record<string, string>> {
-	const out: Record<string, string> = {};
+export async function collectBinaries(project: OpenProject): Promise<Record<string, Uint8Array>> {
+	const out: Record<string, Uint8Array> = {};
 	const accept = (name: string) => /\.rbx[lm]x?$/i.test(name);
 	for (const file of await walkFiles(project.root, { accept })) {
 		// Copies kept before a property change: the project's history, not part of it.
 		if (file.path.startsWith(`${PLACE_BACKUPS}/`)) continue;
 		// Gone since the walk listed it, as above.
 		const bytes = await fs.readFile(file.abs).catch(() => null);
-		if (bytes !== null) out[file.path] = toBase64(bytes);
+		if (bytes !== null) out[file.path] = bytes;
 	}
 	return out;
 }

@@ -21,6 +21,13 @@ export interface ExtensionContext {
 	/** The project's place, parsed, from the session's cache while its bytes are unchanged. */
 	loadPlace(project: OpenProject, file: string): Promise<LoadedPlace>;
 	/**
+	 * Calls `watch` each time the session's place is replaced or let go (null:
+	 * let go, for a moment while an edit is made, or for good with its project
+	 * closed), so that whatever an extension keeps of a place is not held
+	 * past it.
+	 */
+	watchPlace?(watch: (place: LoadedPlace | null) => void): void;
+	/**
 	 * CANARY ONLY, to go at the release candidate with the session's own
 	 * check: how long after the last edit, in milliseconds, whatever an
 	 * extension kept between edits is held to the place itself. Undefined in a

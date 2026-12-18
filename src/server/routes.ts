@@ -336,7 +336,19 @@ export class ApiSession {
 	 * browser asks for one instance at a time, and parsing the place for each
 	 * would cost more than every answer together.
 	 */
-	private place: LoadedPlace | null = null;
+	private get place(): LoadedPlace | null {
+		return this.placeHeld;
+	}
+	private set place(next: LoadedPlace | null) {
+		this.placeHeld = next;
+		for (const watch of this.placeWatchers) watch(next);
+	}
+	private placeHeld: LoadedPlace | null = null;
+	/**
+	 * Told each time the place above is replaced or let go, so that what an
+	 * extension keeps of one place is let go with it: see `ExtensionContext`.
+	 */
+	private readonly placeWatchers = new Set<(place: LoadedPlace | null) => void>();
 	/** TESTS ONLY: the check waiting for edits to pause, and what one found. */
 	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
 	private drift: { root: string; differs: string } | null = null;
@@ -435,8 +447,11 @@ export class ApiSession {
 
 	/** Opens a project and tells the host, which is the only way `current` moves. */
 	private async open(root: string, switched: boolean): Promise<OpenProject> {
+		const was = this.current?.root;
 		this.current = await openProject(root);
 		this.drafts.clear();
+		// Another project's place is not this one's: let go of it now, not when a place is read next.
+		if (was !== root) this.place = null;
 		// A project opened with a map of its own -- one imported from Rojo, one
 		// made elsewhere -- gets the graph folders its synced folders want, as a
 		// new project starts with. A folder that cannot be written opens anyway.
@@ -978,6 +993,9 @@ export class ApiSession {
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
+					watchPlace: (watch) => {
+						this.placeWatchers.add(watch);
+					},
 					// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 					...((this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT)
 						? { checkEditsAfter: this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS }

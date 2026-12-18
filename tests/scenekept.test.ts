@@ -1260,3 +1260,64 @@ describe("a session's own check and the scene's", () => {
 		await view();
 	});
 });
+
+describe("the kept scene let go with its place", () => {
+	/** The scenes kept for a session's place, told when the session's place changes. */
+	async function watched() {
+		const opened = await open(rich());
+		const { session } = opened;
+		const watchers = (session as unknown as { placeWatchers: Set<(p: LoadedPlace | null) => void> })
+			.placeWatchers;
+		const ctx: ExtensionContext = {
+			project: () => session.current as OpenProject,
+			current: () => session.current,
+			loadPlace: (project, file) => inside(session).loadPlace(project, file),
+			watchPlace: (watch) => watchers.add(watch),
+		};
+		const kept = new PlaceScenes(ctx);
+		const within = kept as unknown as { kept: object | null; held: Map<string, unknown> };
+		return { ...opened, kept, within };
+	}
+
+	it("is kept through an edit, which lets go of the place for a moment", async () => {
+		const counts = counted();
+		const { kept, within, loaded, set } = await watched();
+		const first = loaded();
+		kept.answer(first, "");
+		await set("Hull", "CFrame", { position: [0, 20, 0] });
+		await new Promise((done) => setTimeout(done, 20));
+		expect(within.kept).not.toBeNull();
+		counts.clear();
+		const { patch } = kept.answer(loaded(), first.stamp);
+		expect(patch).toBeDefined();
+		expect(counts.stepped()).toBe(1);
+		expect(counts.whole).not.toHaveBeenCalled();
+	});
+
+	it("is let go when the place is read again without a note, as after a revert", async () => {
+		const { session, kept, within, loaded, set, refresh } = await watched();
+		kept.answer(loaded(), "");
+		await set("Hull", "CFrame", { position: [0, 20, 0] });
+		await session.handle("POST", "/place/revert", { body: {} });
+		await refresh();
+		expect(loaded().edit).toBeUndefined();
+		await vi.waitFor(() => expect(within.kept).toBeNull());
+	});
+
+	it("is let go when another project is opened, and so are its scenes held for since", async () => {
+		const { session, kept, within, loaded } = await watched();
+		kept.answer(loaded(), "");
+		expect(within.held.size).toBe(1);
+		const other = await mkdtemp(path.join(os.tmpdir(), "roswaal-scene-other-"));
+		try {
+			await writeFile(path.join(other, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+			await mkdir(path.join(other, ".roswaal"), { recursive: true });
+			await session.openAt(other);
+			expect(inside(session).place).toBeNull();
+			expect(within.kept).toBeNull();
+			expect(within.held.size).toBe(0);
+		} finally {
+			await rm(other, { recursive: true, force: true });
+		}
+	});
+});

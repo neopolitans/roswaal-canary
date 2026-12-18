@@ -52,7 +52,47 @@ export class PlaceScenes {
 	/** TESTS ONLY: the check of the kept scene waiting for edits to pause. */
 	private pendingCheck: ReturnType<typeof setTimeout> | null = null;
 
-	constructor(private readonly ctx: ExtensionContext) {}
+	constructor(private readonly ctx: ExtensionContext) {
+		ctx.watchPlace?.((place) => this.placeIs(place));
+	}
+
+	/**
+	 * The session's place is `place` now: what is kept of another is let go,
+	 * so a place left behind is not held for the life of the session (a
+	 * second whole document, 182 MB of a large place, on a 4 GB tablet).
+	 *
+	 * Kept only where an edit could still step it (see `stepped`): the same
+	 * project, read with a note of how it came of the one before. The session
+	 * notes that just after it has the place, before anything else runs, so
+	 * the note is looked for a turn later. Without a place, it is kept while
+	 * its project is open: an edit lets go of the place for a moment before it
+	 * puts back the changed one.
+	 */
+	private placeIs(place: LoadedPlace | null): void {
+		this.latest = place;
+		const kept = this.kept;
+		if (!kept) return;
+		if (place ? place.root !== kept.root : this.ctx.current()?.root !== kept.root) {
+			this.letGo(place?.root ?? this.ctx.current()?.root);
+			return;
+		}
+		if (!place || place.edit) return;
+		setTimeout(() => {
+			if (this.kept === kept && this.latest === place && !place.edit) this.letGo(place.root);
+		}, 0);
+	}
+
+	/** The session's place, as it was last told. */
+	private latest: LoadedPlace | null = null;
+
+	/** The kept scene let go, and the scenes held for `since` of any project but `root`'s. */
+	private letGo(root: string | undefined): void {
+		this.kept = null;
+		if (this.pendingCheck) clearTimeout(this.pendingCheck);
+		this.pendingCheck = null;
+		for (const key of [...this.held.keys()])
+			if (!key.startsWith(`${root}\0`)) this.held.delete(key);
+	}
 
 	/**
 	 * The scene of `loaded`, and with `since` naming a version whose scene is

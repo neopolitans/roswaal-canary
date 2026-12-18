@@ -281,6 +281,13 @@ export interface Preferences {
 	 */
 	nextLayout: boolean;
 	/**
+	 * Roswaal's own objects in a place (`roswaalObjects.ts`): shown as their
+	 * class in the DataModel, added from the editor, and drawn. Canary's
+	 * alone while it is tried, as `nextLayout` is; off everywhere else, where
+	 * such a Folder is shown and kept as the Folder it is.
+	 */
+	roswaalObjects: boolean;
+	/**
 	 * The 1.2.0 layout has opened its DataModel panel once, after Project. It
 	 * starts shut in a stored layout; from then on it is the user's to close.
 	 */
@@ -507,6 +514,7 @@ export const DEFAULTS: Preferences = {
 	modifyDataModel: false,
 	fastExport: false,
 	nextLayout: IS_CANARY,
+	roswaalObjects: IS_CANARY,
 	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
@@ -680,6 +688,12 @@ export function readPreferences(): Preferences {
 		nextLayout:
 			IS_CANARY &&
 			(typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout),
+		// Canary's alone, as nextLayout is.
+		roswaalObjects:
+			IS_CANARY &&
+			(typeof stored.roswaalObjects === "boolean"
+				? stored.roswaalObjects
+				: DEFAULTS.roswaalObjects),
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

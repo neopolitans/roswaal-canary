@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.410",
+		date: "2026-12-18",
+		headline: "SSREffect costs less, and its edges are cleaner from Level 22.",
+		changed: [
+			"From Level 22, SSR follows a ray in up to 192 samples rather than 96, so a thin edge no longer speckles a reflection's border; a faint or rough reflection takes fewer.",
+			"With nothing in view that reflects, an SSREffect costs nothing.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.409",
 		date: "2026-12-18",
 		headline: "F2 renames in DataModel, and repeated names can be numbered.",

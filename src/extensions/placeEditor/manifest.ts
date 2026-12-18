@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.151.0",
+	version: "0.151.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.151.1",
+			roswaal: "1.1.0-canary.410",
+			date: "2026-12-18",
+			text: "SSR 22+ at 192 steps; per-pixel step budget steps × max(√weight × rough, 0.25), floor 48 (ssrSteps mirrors the shader); no kept frame or composite while no row in view can reflect (ssrReflects, 30-frame linger); SSR_FROM_LEVEL 19 (what Sky reflections allows); the kept frame's passes profiled as ssrFrame.",
+		},
 		{
 			version: "0.151.0",
 			roswaal: "1.1.0-canary.407",

@@ -55,6 +55,7 @@ import {
 	outlinePlace,
 	type PlaceOutline,
 	propertyEdit,
+	sameOutline,
 } from "../core/rbx/browse.js";
 import { documentDifference } from "../core/rbx/compare.js";
 import {
@@ -318,6 +319,9 @@ export interface SessionHooks {
  * The server has no channel of its own: a canary's version says it is one.
  */
 const CHECKS_EVERY_EDIT = /-canary\b/.test(VERSION);
+
+/** How many versions' outlines are held for an asker to be told its own still stands. */
+const OUTLINES_HELD = 4;
 const CHECK_AFTER_MS = 1500;
 
 /**
@@ -336,6 +340,16 @@ export class ApiSession {
 	/** CANARY ONLY: the check waiting for edits to pause, and what one found. */
 	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
 	private drift: { root: string; differs: string } | null = null;
+
+	/**
+	 * The outline of each version of the place lately read, by project and
+	 * stamp: the last OUTLINES_HELD. One who holds an earlier version's
+	 * outline and asks for the place (`GET /place`, `known` with
+	 * `outline=held`) is told when the outline is that one still, and is not
+	 * sent every instance's name again for a change that renamed, added,
+	 * moved and removed none: a value set, a drag.
+	 */
+	private outlines = new Map<string, PlaceOutline>();
 
 	/**
 	 * What `GET /place/services` found, kept between asks: the DataModel
@@ -910,12 +924,21 @@ export class ApiSession {
 	/** The project's place, parsed, from the cache while its bytes are unchanged. */
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
 		const { bytes, stamp } = await this.placeBytes(project, file);
-		if (this.place?.root === project.root && this.place.stamp === stamp) return this.place;
-		// Just written here, and read back then: see takeReadBack.
-		const doc = takeReadBack(bytes) ?? readRbx(bytes);
-		const { outline, order } = outlinePlace(doc);
-		const index = new Map(order.map((inst, i) => [inst, i]));
-		this.place = { root: project.root, stamp, doc, outline, order, index };
+		if (this.place?.root !== project.root || this.place.stamp !== stamp) {
+			// Just written here, and read back then: see takeReadBack.
+			const doc = takeReadBack(bytes) ?? readRbx(bytes);
+			const { outline, order } = outlinePlace(doc);
+			const index = new Map(order.map((inst, i) => [inst, i]));
+			this.place = { root: project.root, stamp, doc, outline, order, index };
+		}
+		// Every version passes here before the next is made: its outline, for `outlines`.
+		const key = `${project.root}\0${stamp}`;
+		this.outlines.delete(key);
+		this.outlines.set(key, this.place.outline);
+		for (const old of this.outlines.keys()) {
+			if (this.outlines.size <= OUTLINES_HELD) break;
+			this.outlines.delete(old);
+		}
 		return this.place;
 	}
 
@@ -1156,9 +1179,22 @@ export class ApiSession {
 				// The asker has this version's outline already (`known`): the rest
 				// without it, rather than every instance again for a change elsewhere
 				// in the project, which a compile makes every time.
-				if (text(req.query?.known) === loaded.stamp) {
+				const known = text(req.query?.known);
+				if (known === loaded.stamp) {
 					const { outline: _kept, ...rest } = answer;
 					return { ...rest, unchanged: true };
+				}
+				// Another version than the asker's, whose outline is the one the
+				// asker says it holds (`outline=held`): the rest, and `sameOutline`,
+				// rather than the outline again after a value was set or a model
+				// dragged, as it was after every one (467 kB of a place of 22,000).
+				const was =
+					known !== undefined && req.query?.outline === "held"
+						? this.outlines.get(`${project.root}\0${known}`)
+						: undefined;
+				if (was && sameOutline(was, loaded.outline)) {
+					const { outline: _kept, ...rest } = answer;
+					return { ...rest, sameOutline: true };
 				}
 				return answer;
 			},

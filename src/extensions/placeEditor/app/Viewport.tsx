@@ -241,7 +241,9 @@ export function Viewport({
 				// refresh's main-thread time with the 3D view open (22k instances,
 				// 9 Dec 2026).
 				const held = scenes.current;
-				const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+				const answer = held
+					? await api.placeIfChanged(held.stamp, held.outline)
+					: await api.place();
 				if ("unchanged" in answer && answer.file === held?.file) return;
 				const tree = "unchanged" in answer ? await api.place() : answer;
 				if (tree.file === null) throw new Error("The project has no place file.");

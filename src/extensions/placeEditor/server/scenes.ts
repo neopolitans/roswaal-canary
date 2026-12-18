@@ -10,7 +10,7 @@
  * built whole; so is it after anything thrown, never left half changed.
  */
 
-import type { PlaceOutline } from "../../../core/rbx/browse.js";
+import { type PlaceOutline, sameOutline } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/index.js";
 import { findPlaceFile } from "../../../server/project.js";
 import type { LoadedPlace } from "../../../server/routes.js";
@@ -208,15 +208,4 @@ export class PlaceScenes {
 		this.held.clear();
 		console.error(`Roswaal: the scene kept for edits differs from the place's own, in ${differs}.`);
 	}
-}
-
-/** Whether two outlines list the same instances in the same order, so an index names the same one in each. */
-function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
-	if (a === b) return true;
-	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
-	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
-	return a.nodes.every((n, i) => {
-		const m = b.nodes[i];
-		return n.length === m.length && n.every((v, j) => v === m[j]);
-	});
 }

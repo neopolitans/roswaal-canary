@@ -353,6 +353,24 @@ for (const [name, start] of [
 			);
 		});
 
+		it("is not sent the outline again after a change that left it as it was", async () => {
+			const tree = await api.place();
+			if (tree.file === null) throw new Error("no place");
+			const hull = tree.outline.nodes.findIndex((n) => n[1] === "Wheel");
+			const set = await api.placeProperty(tree.stamp, hull, "Transparency", 0.25);
+			const again = await api.placeIfChanged(tree.stamp, tree.outline);
+			// Another version, whole, with the very outline the asker held.
+			expect("unchanged" in again).toBe(false);
+			expect(again).toMatchObject({ file: tree.file, stamp: set.stamp, unsaved: true });
+			expect((again as typeof tree).outline).toBe(tree.outline);
+			expect("sameOutline" in again).toBe(false);
+			// Asked without it, the outline is sent: the same names, another object.
+			const sent = (await api.placeIfChanged(tree.stamp)) as typeof tree;
+			expect(sent.outline).not.toBe(tree.outline);
+			expect(sent.outline).toEqual(tree.outline);
+			expect(await api.placeIfChanged(set.stamp, tree.outline)).toMatchObject({ unchanged: true });
+		});
+
 		it("answers a refusal as it did", async () => {
 			const refused = api.placeProperty("place.rbxl:stale", 0, "Name", "x");
 			await expect(refused).rejects.toThrow("The place file has changed. Reload it.");

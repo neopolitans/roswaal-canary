@@ -440,7 +440,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const held = placeRef.current;
 		if (!held) setLoading(true);
 		try {
-			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
 			if (answer.file === null) {
 				setPlace(null);
 				setProblem("The project has no place file.");

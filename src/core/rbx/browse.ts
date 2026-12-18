@@ -121,6 +121,17 @@ function leading(parent: RbxInstance, child: RbxInstance): number {
 	return 2;
 }
 
+/** Whether two outlines list the same instances in the same order, so an index names the same one in each. */
+export function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
+	if (a === b) return true;
+	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
+	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
+	return a.nodes.every((n, i) => {
+		const m = b.nodes[i];
+		return n.length === m.length && n.every((v, j) => v === m[j]);
+	});
+}
+
 /** The outline, and the instances in the order its indices name them. */
 export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: RbxInstance[] } {
 	const classes: string[] = [];

@@ -157,6 +157,14 @@ export type PlaceSame = Omit<Extract<PlaceTree, { stamp: string }>, "outline"> &
 	unchanged: true;
 };
 
+/**
+ * `api.placeIfChanged(known, outline)` where the place is another version
+ * with the outline `known` had: all but the outline, which the asker holds.
+ */
+type PlaceSameOutline = Omit<Extract<PlaceTree, { stamp: string }>, "outline"> & {
+	sameOutline: true;
+};
+
 /** A node pack on disk. The daemon's copy is in `src/server/project.ts`. */
 /** What is at a path: whether it is a project, and if so what kind. */
 /** What a new project is for, and whether it starts with a place. */
@@ -660,10 +668,20 @@ export const api = {
 		}),
 	/**
 	 * The place again, for one that holds version `known` already: without its
-	 * outline (PlaceSame) where it is that version still.
+	 * outline (PlaceSame) where it is that version still. Given the `outline`
+	 * held, another version with the same outline is not sent it again
+	 * either: the place is answered whole, with the outline given.
 	 */
-	placeIfChanged: (known: string) =>
-		request<PlaceTree | PlaceSame>(`/api/place?known=${encodeURIComponent(known)}`).then((tree) => {
+	placeIfChanged: (known: string, outline?: PlaceOutline) =>
+		request<PlaceTree | PlaceSame | PlaceSameOutline>(
+			`/api/place?known=${encodeURIComponent(known)}${outline ? "&outline=held" : ""}`,
+		).then((answer): PlaceTree | PlaceSame => {
+			let tree: PlaceTree | PlaceSame;
+			// Another version with the outline held: the place whole, that outline in it.
+			if (outline && "sameOutline" in answer) {
+				const { sameOutline: _same, ...rest } = answer;
+				tree = { ...rest, outline };
+			} else tree = answer as PlaceTree | PlaceSame;
 			notePlaceSave(tree.file === null ? {} : tree);
 			return tree;
 		}),

@@ -20,9 +20,11 @@ import {
 } from "../src/core/rbx/browse.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { planImport, surveyPlace } from "../src/core/rbx/placeImport.js";
+import { writeBinaryPlace } from "../src/core/rbx/serialize.js";
 import { writePlaceImport } from "../src/server/project.js";
 import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, folder, script, service } from "./rbxfixture.js";
+import { richPlace } from "./sceneplaces.js";
 
 /** Attribute bytes as Studio writes them: a count, then name, type and value. */
 function attributes(list: [string, number, (view: DataView, at: number) => number][]): Uint8Array {
@@ -294,6 +296,99 @@ describe("the place routes", () => {
 		})) as Tree & { unchanged?: boolean };
 		expect(changed.unchanged).toBeUndefined();
 		expect(changed.outline.nodes.map(([, n]) => n)).toEqual(["Workspace"]);
+	});
+
+	it("leave the outline out for an asker that holds it, after a change that left it as it was", async () => {
+		root = await mkdtemp(path.join(os.tmpdir(), "roswaal-browse-"));
+		await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+		await writeFile(path.join(root, "place.rbxl"), writeBinaryPlace(richPlace()));
+		const session = new ApiSession({ checkPlaceEdits: false });
+		await session.openAt(root);
+		type Held = Tree & { sameOutline?: boolean; unchanged?: boolean };
+		const ask = (known: string, held = true) =>
+			session.handle("GET", "/place", {
+				query: { known, ...(held ? { outline: "held" } : {}) },
+			}) as Promise<Partial<Held> & { stamp: string }>;
+		const first = (await session.handle("GET", "/place")) as Tree;
+		const at = (tree: Tree, name: string) => tree.outline.nodes.findIndex(([, n]) => n === name);
+		const post = (route: string, stamp: string, body: object) =>
+			session.handle("POST", route, { body: { stamp, ...body } }) as Promise<{ stamp: string }>;
+
+		// A value set: another version, the same instances under the same names.
+		const set = await post("/place/property", first.stamp, {
+			index: at(first, "Hull"),
+			property: "Transparency",
+			value: 0.5,
+		});
+		const same = await ask(first.stamp);
+		expect(same.stamp).toBe(set.stamp);
+		expect(same.sameOutline).toBe(true);
+		expect(same.outline).toBeUndefined();
+		expect(same.unchanged).toBeUndefined();
+		expect(same.scripts).toEqual(first.scripts);
+		expect((same as { unsaved?: boolean }).unsaved).toBe(true);
+		// One that does not say it holds the outline is sent it, as before.
+		const whole = await ask(first.stamp, false);
+		expect(whole.sameOutline).toBeUndefined();
+		expect(whole.outline).toEqual(first.outline);
+		// Parts moved together, and a tag: the same again, from either version held.
+		const moved = await post("/place/instance", set.stamp, {
+			kind: "transform",
+			index: at(first, "Hull"),
+			items: [at(first, "Hull"), at(first, "Wheel")],
+			by: { position: [1, 2, 3], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+		});
+		const tagged = await post("/place/tag", moved.stamp, { index: at(first, "Hull"), tag: "Lit" });
+		for (const known of [first.stamp, set.stamp, moved.stamp]) {
+			const got = await ask(known);
+			expect(got.stamp).toBe(tagged.stamp);
+			expect(got.sameOutline, known).toBe(true);
+			expect(got.outline).toBeUndefined();
+		}
+		// The version itself is still said to be unchanged.
+		expect((await ask(tagged.stamp)).unchanged).toBe(true);
+
+		// A rename, and an instance added: the outline is another, and is sent.
+		const renamed = await post("/place/property", tagged.stamp, {
+			index: at(first, "Hull"),
+			property: "Name",
+			value: "Keel",
+		});
+		const afterRename = await ask(tagged.stamp);
+		expect(afterRename.stamp).toBe(renamed.stamp);
+		expect(afterRename.sameOutline).toBeUndefined();
+		expect(afterRename.outline?.nodes.some(([, n]) => n === "Keel")).toBe(true);
+		const now = afterRename as Tree;
+		const added = await post("/place/instance", renamed.stamp, {
+			kind: "add",
+			index: at(now, "Shapes"),
+			className: "Part",
+			name: "Spar",
+		});
+		const afterAdd = await ask(renamed.stamp);
+		expect(afterAdd.stamp).toBe(added.stamp);
+		expect(afterAdd.sameOutline).toBeUndefined();
+		expect(afterAdd.outline?.nodes.length).toBe(now.outline.nodes.length + 1);
+		// Undone: the outline is the renamed version's again, by what it holds.
+		const undone = await post("/place/instance", added.stamp, {
+			kind: "delete",
+			index: at(afterAdd as Tree, "Spar"),
+		});
+		const back = await ask(renamed.stamp);
+		expect(back.stamp).toBe(undone.stamp);
+		expect(back.sameOutline).toBe(true);
+		// A version never held, and one held too long ago, are sent the outline.
+		expect((await ask("place.rbxl:never")).outline).toBeDefined();
+		let stamp = undone.stamp;
+		for (let i = 0; i < 5; i++)
+			stamp = (
+				await post("/place/property", stamp, {
+					index: at(now, "Keel"),
+					property: "Transparency",
+					value: i / 10,
+				})
+			).stamp;
+		expect((await ask(undone.stamp)).outline).toBeDefined();
 	});
 
 	it("find the services the Luau reaches again when a file or the place changes, not otherwise", async () => {

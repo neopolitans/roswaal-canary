@@ -9,6 +9,25 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.411",
+		date: "2026-12-19",
+		headline: "SSREffect costs about a third as much from Level 22.",
+		changed: [
+			"SSR skips stretches of the screen a reflection cannot meet, and takes its samples only where it might: the same picture, at about a third of the cost from Level 22 and a fifth less at Levels 19 to 21.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.410",
+		date: "2026-12-18",
+		headline: "SSREffect costs less, and its edges are cleaner from Level 22.",
+		changed: [
+			"From Level 22, SSR follows a ray in up to 192 samples rather than 96, so a thin edge no longer speckles a reflection's border; a faint or rough reflection takes fewer.",
+			"With nothing in view that reflects, an SSREffect costs nothing.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.409",
 		date: "2026-12-18",
 		headline: "F2 renames in DataModel, and repeated names can be numbered.",
@@ -66,7 +85,7 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Roswaal objects, and SSREffect: screen-space reflections, as a canary test.",
 		added: [
 			"Roswaal objects: effects Roblox has no class for, kept in the place as a Folder tagged RoswaalInstance, with a RoswaalClass attribute and its settings as attributes. Studio opens, saves and publishes it as the Folder it is. Canary builds only, under Settings › Workspace › Roswaal objects.",
-			"SSREffect: shiny surfaces reflect what is on screen, rough ones broken up. Add it from the row menu of Lighting or a Sky. It is drawn inside Lighting, by WebGPU from Level 10. Materials lists materials that reflect at least so much, whatever their parts' Reflectance.",
+			"SSREffect: shiny surfaces reflect what is on screen, rough ones broken up. Add it from the row menu of Lighting or a Sky. It is drawn inside Lighting, by WebGPU from Level 19. Materials lists materials that reflect at least so much, whatever their parts' Reflectance.",
 			"A Roswaal object shows as its class with Roswaal's mark in the DataModel, and its settings as fields in Properties.",
 			"Graphs and code say when a Roswaal class is used as a Roblox class: Instance.new of one is an error, and IsA, FindFirstChildOfClass and a type naming one are warnings.",
 		],

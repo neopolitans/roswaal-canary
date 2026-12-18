@@ -13,7 +13,8 @@
  */
 
 import type { PostEffects, SsrSettings } from "../../core/lighting.js";
-import { MATERIALS } from "../../core/materials.js";
+import { MATERIAL_SHADE, MATERIALS } from "../../core/materials.js";
+import { SCENE_STRIDE } from "../../core/scene.js";
 
 /** How finely a quality level draws an SSREffect. */
 export interface SsrQuality {
@@ -27,27 +28,48 @@ export interface SsrQuality {
 	levels: number;
 	/** Reads of the kept frame where the ray lands: 1, or 3 spread along the ray, a streak. */
 	taps: number;
+	/**
+	 * The most samples taken as a group, which one read of a smaller level
+	 * passes over where the ray is in front of everything near them
+	 * (ssrSees): fewer where the samples are too far apart for the smallest
+	 * level to answer for so many. 1, each sample by itself. What is drawn
+	 * is the same whatever this is; only what it costs differs.
+	 */
+	group: number;
 }
 
-/** Below this level an SSREffect is not drawn: a phone's levels, where Studio has no shadow map either. */
-export const SSR_FROM_LEVEL = 10;
+/**
+ * Below this level an SSREffect is not drawn: it is one of the reflections,
+ * and Sky reflections is on from Level 19 (renderFeatures.ts), without
+ * which litFor leaves the effect out and no pipeline is built for it. A
+ * level below with the switch turned on by hand draws none either.
+ */
+export const SSR_FROM_LEVEL = 19;
 
 /**
- * A level's SSR; null where it is not drawn. Levels 10 to 15, a tablet's
- * and a built-in GPU's: a quarter-size picture and at most 24 samples a
- * ray. 16 to 21: half size and 48. Roswaal's own levels, from 22: the
+ * A level's SSR; null where it is not drawn. Levels 19 to 21: a half-size
+ * picture and at most 48 samples a ray. Roswaal's own levels, from 22: the
  * frame's own size, 192, and the streak's three reads. 96 left a ray
  * crossing 1080p's width about 6 pixels a sample, so a thin edge was caught
  * or missed by each pixel's start, a speckled fringe along a reflection's
  * border (the author, 18 Dec 2026); 192 halves the stride. A ray is never
  * sampled more often than once a texel of the picture, so a short one
- * takes fewer.
+ * takes fewer; nor a faint or a rough reflection as often as a mirror's
+ * (ssrSteps).
+ * Every level takes them eight to a group where the kept frame's levels
+ * reach that far (SsrQuality.group): the frame is the one drawn sample by
+ * sample, byte for byte, and a floor that is all mirror cost a third of what
+ * it did at Level 22 and three quarters at Level 21, whose half-size picture
+ * has a level fewer and its samples further apart (timings, 18 Dec 2026).
+ * Four to a group cost a little more, sixteen no less. With the samples a
+ * texel apart, 768 a ray, a mirror cost three fifths of what 192 one by one
+ * did, but a faint reflection and a place with little that reflects cost
+ * more than they had, so 192 stands.
  */
 export function ssrQuality(level: number): SsrQuality | null {
 	if (!(level >= SSR_FROM_LEVEL)) return null;
-	if (level <= 15) return { steps: 24, refine: 3, scale: 4, levels: 3, taps: 1 };
-	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1 };
-	return { steps: 192, refine: 5, scale: 1, levels: 6, taps: 3 };
+	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1, group: 8 };
+	return { steps: 192, refine: 5, scale: 1, levels: 6, taps: 3, group: 8 };
 }
 
 /** The kept frame's size for a view's, and how many levels it has: never past a level 1 texel across. */
@@ -99,15 +121,15 @@ export function ssrTints(
  * The weights' place in the block, in floats, a vec4 for every four
  * materials; the tints' after them, a vec4 each; and the block's length.
  */
-export const SSR_WEIGHTS_AT = 28;
+export const SSR_WEIGHTS_AT = 32;
 export const SSR_TINTS_AT = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
 export const SSR_BLOCK = SSR_TINTS_AT + MATERIALS.length * 4;
 
 /**
  * The shader's block (SsrU): the view-projection the kept frame was drawn
  * with, the eye it was drawn from and whether there is one, the effect's
- * settings, how finely it is followed, then the materials' weights and
- * their tints.
+ * settings, how finely it is followed and in what groups, then the
+ * materials' weights and their tints.
  * `seen` null: no frame kept yet, so nothing is read from one. `focal`: 1
  * over the tangent of half the camera's FieldOfView, which with the kept
  * frame's height turns a width in studs at a distance into its texels.
@@ -125,6 +147,7 @@ export function ssrBlock(
 	}
 	out.set([settings.intensity, settings.maxDistance, settings.thickness, quality.steps], 20);
 	out.set([quality.refine, Math.max(0, (seen?.levels ?? 1) - 1), quality.taps, focal], 24);
+	out[28] = quality.group;
 	out.set(ssrWeights(settings.materials), SSR_WEIGHTS_AT);
 	out.set(ssrTints(settings.tints), SSR_TINTS_AT);
 	return out;
@@ -152,6 +175,107 @@ export function ssrDrawn(
  */
 export function ssrSpread(gloss: number): number {
 	return 0.35 / (1 + Math.max(0, gloss) * 0.25);
+}
+
+/**
+ * The least of a level's samples a reflection is followed with, as a share
+ * of them, and in samples: Levels 19 to 21's own count, so those levels
+ * follow every reflection with all they have, and no level's faintest with
+ * fewer than they do. At a third of them, 16 across a half-size picture,
+ * a twentieth's reflection of a Neon block lost its top to the sky's and
+ * grew a speckled fringe below (captures, 18 Dec 2026): what Neon gives a
+ * reflection is many times a lit surface's, and faint it is still plain.
+ */
+export const SSR_STEPS_LEAST = 0.25;
+export const SSR_STEPS_FLOOR = 48;
+/**
+ * The spread up to which a reflection is a mirror's, followed with every
+ * sample: Plastic's and tighter. A wider one is followed with fewer, by as
+ * much as it is wider.
+ */
+export const SSR_MIRROR_SPREAD = 0.045;
+
+/**
+ * The most samples one pixel's ray is followed with, of the level's
+ * `steps`: fewer the fainter its reflection and the rougher its material.
+ * What more samples buy is a thin thing's reflection caught and a clean edge
+ * round it (see ssrQuality), and little of either shows in a reflection
+ * that is a twentieth of the pixel's colour, or one turned and blurred as
+ * Concrete's is; the samples were most of the effect's cost on a desktop
+ * GPU, the same for a faint reflection as for a mirror's (a timing, 18 Dec
+ * 2026: a 1080p floor reflecting a twentieth, 0.69 ms at Level 22). By the
+ * square root of `weight`, the share of the pixel that is its reflection
+ * (Intensity by the greater of what it reflects and its material's weight),
+ * so half the samples at a quarter; and by how far the material's spread
+ * (ssrSpread) is past a mirror's. A whole reflection in Plastic or anything
+ * glossier keeps them all, so a mirror is drawn as it was. Where the ray
+ * meets something is halved down as finely either way (SsrQuality.refine):
+ * fewer samples miss more, they place nothing worse.
+ * The shader's own arithmetic, in ssrSees.
+ */
+export function ssrSteps(steps: number, weight: number, gloss: number): number {
+	const rough = Math.min(1, SSR_MIRROR_SPREAD / ssrSpread(gloss));
+	const share = Math.max(Math.sqrt(Math.min(1, Math.max(0, weight))) * rough, SSR_STEPS_LEAST);
+	return Math.min(steps, Math.max(Math.ceil(steps * share), SSR_STEPS_FLOOR));
+}
+
+/**
+ * How many frames an SSREffect goes on being drawn in full after the last
+ * that drew a part which reflects: see ssrRowsBefore. A part at the view's
+ * edge, or one the occlusion test hides and shows by turns, would otherwise
+ * give up its kept frame and take a frame to have one again each time, its
+ * reflection the sky's and the cube's for that frame: a flicker. Half a
+ * second at 60 Hz, which the kept frame's passes cost for nothing once.
+ */
+export const SSR_LINGER_FRAMES = 30;
+
+/**
+ * Whether a part can show anything of an SSREffect: its look (a row's 15th
+ * word, the material's row in its low byte and its Reflectance as shown in
+ * the next), the effect's Intensity, and each material's weight
+ * (ssrWeights). As the shader has it (SSR_MIRROR), on the safe side: a
+ * Glass part always reflects something, a ForceField never, and a metal is
+ * taken at its Reflectance though most show none. A part this says no of
+ * draws no pixel that reads the kept frame.
+ */
+export function ssrReflects(look: number, intensity: number, weights: ArrayLike<number>): boolean {
+	const row = look & 255;
+	const m = MATERIALS[row];
+	if (!m) return true;
+	if (m.shade === MATERIAL_SHADE.forceField) return false;
+	const mirror = m.shade === MATERIAL_SHADE.glass ? 1 : ((look >>> 8) & 255) / 255;
+	// The shader's own least is 0.001, in 32-bit floats.
+	return intensity * Math.max(mirror, weights[row] ?? 0) > 0.0009;
+}
+
+/**
+ * For `count` rows of a list, how many of the rows before each can reflect
+ * (ssrReflects), and after the last, how many of them all: a run of rows
+ * holds one that reflects where the count after it is more than the count
+ * before. For the view to know, from the runs a frame draws, whether
+ * anything on screen reflects: where nothing does, the frame is drawn as
+ * without an SSREffect, none kept and none composited, which is what the
+ * effect cost a place whose reflecting parts are out of view.
+ */
+export function ssrRowsBefore(
+	data: Float32Array,
+	count: number,
+	intensity: number,
+	weights: ArrayLike<number>,
+): Uint32Array {
+	const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+	const before = new Uint32Array(count + 1);
+	for (let i = 0; i < count; i++)
+		before[i + 1] =
+			before[i] + (ssrReflects(words[i * SCENE_STRIDE + 14], intensity, weights) ? 1 : 0);
+	return before;
+}
+
+/** Whether any of a draw's runs (first row and count, by turns) holds a row that reflects. */
+export function ssrInRuns(before: Uint32Array, runs: readonly number[]): boolean {
+	for (let i = 0; i < runs.length; i += 2)
+		if (before[runs[i] + runs[i + 1]] > before[runs[i]]) return true;
+	return false;
 }
 
 /**

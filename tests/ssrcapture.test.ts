@@ -21,6 +21,10 @@ import { readRbx } from "../src/core/rbx/index.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	SSR_LINGER_FRAMES,
+	type SsrQuality,
+} from "../src/extensions/placeEditor/app/viewport/ssr.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import {
@@ -40,6 +44,7 @@ import { dawnGpu } from "./dawnGpu.js";
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const WIDTH = 480;
 const HEIGHT = 320;
+const SIZE: readonly [number, number] = [WIDTH, HEIGHT];
 const FOV_Y = (70 * Math.PI) / 180;
 const CAPTURES = process.env.SSR_CAPTURES;
 
@@ -60,16 +65,16 @@ async function dawn() {
 const found = await dawn();
 
 /** The page's canvas as the view uses it: see webgpushaders.test.ts's standInCanvas. */
-function standInCanvas() {
+function standInCanvas(width = WIDTH, height = HEIGHT) {
 	let texture: GPUTexture | null = null;
 	let device: GPUDevice | null = null;
 	let format: GPUTextureFormat = "bgra8unorm";
 	let usage: GPUTextureUsageFlags = 0x10;
 	const canvas = {
-		width: WIDTH,
-		height: HEIGHT,
-		clientWidth: WIDTH,
-		clientHeight: HEIGHT,
+		width,
+		height,
+		clientWidth: width,
+		clientHeight: height,
 		getContext: () => context,
 	};
 	const context = {
@@ -127,7 +132,7 @@ async function pixels(shown: {
 }
 
 /** A frame as a PNG, where SSR_CAPTURES names a folder. */
-function savePng(name: string, rgba: Uint8Array): void {
+function savePng(name: string, rgba: Uint8Array, [WIDTH, HEIGHT] = SIZE): void {
 	if (!CAPTURES) return;
 	const chunk = (type: string, data: Uint8Array) => {
 		const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
@@ -180,10 +185,14 @@ function tiles(): ImageBitmap {
  * A dark floor, the Neon block over it and a grey wall behind, lit as M103
  * is. `floor`: the floor's material, and its Reflectance from 0 to 1.
  * `textured`: the floor alone under the sky, a Texture of `tiles` on its top.
+ * `thin`: poles and rails a fifth of a stud across between the block and
+ * the wall, and a sheet edge on beside the camera: what a ray's samples
+ * step over, and pass behind.
  */
 function place(
 	floor: { material: string; reflectance: number },
 	textured = false,
+	thin = false,
 ): {
 	place: PlaceScene;
 	lighting: LightingParams;
@@ -202,6 +211,19 @@ function place(
 		[BLOCK.size, BLOCK.at, 7002, row("Neon"), 0xff00ffff],
 		[[60, 30, 2], [0, 15, -40], 7003, row("SmoothPlastic"), 0xff606060],
 	];
+	if (thin) {
+		for (let k = 0; k < 9; k++)
+			blocks.push([
+				[0.2, 12, 0.2],
+				[-16 + k * 4, 6, -20 - (k % 3) * 4],
+				7100 + k,
+				row("SmoothPlastic"),
+				k % 2 ? 0xff2060e0 : 0xffe0e0e0,
+			]);
+		for (let k = 0; k < 4; k++)
+			blocks.push([[40, 0.15, 0.15], [0, 2 + k * 2.5, -22 - k], 7200 + k, row("Neon"), 0xff40ff40]);
+		blocks.push([[0.1, 6, 8], [-6, 3, -8], 7300, row("SmoothPlastic"), 0xffc04040]);
+	}
 	const data = new Float32Array(blocks.length * SCENE_STRIDE);
 	blocks.forEach(([size, at, id, look, colour], k) => {
 		const part = template.slice();
@@ -516,19 +538,26 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 
 	/**
 	 * A view of the place at a level, and a way to draw it with a lighting
-	 * until it is settled and read the frame back. `taps`: the level's SSR
-	 * with that many reads where a ray lands, in place of its own.
+	 * until it is settled and read the frame back. `ssr`: what of the
+	 * level's SSR is otherwise, as its reads where a ray lands. `size`: the
+	 * view's, where not the file's.
 	 */
-	async function viewOf(scene: PlaceScene, level: number, image?: ImageBitmap, taps?: number) {
+	async function viewOf(
+		scene: PlaceScene,
+		level: number,
+		image?: ImageBitmap,
+		ssr?: Partial<SsrQuality>,
+		size = SIZE,
+	) {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
 		const view: WebGpuView = new WebGpuView("off");
-		const stand = standInCanvas();
+		const stand = standInCanvas(size[0], size[1]);
 		await view.init(stand.canvas as unknown as HTMLCanvasElement, scene);
-		view.resize(WIDTH, HEIGHT);
+		view.resize(size[0], size[1]);
 		const quality = viewQuality(q, 1);
-		view.setQuality(taps && quality.ssr ? { ...quality, ssr: { ...quality.ssr, taps } } : quality);
+		view.setQuality(ssr && quality.ssr ? { ...quality, ssr: { ...quality.ssr, ...ssr } } : quality);
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setScene(scene);
 		if (image) {
@@ -550,6 +579,12 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 			view,
 			inner,
 			features,
+			/** What the screen shows now. */
+			shown(): Promise<Uint8Array> {
+				const shown = stand.current();
+				if (!shown) throw new Error("nothing drawn");
+				return pixels(shown);
+			},
 			/** The frame once nothing is left building and its maps and its kept frame have settled. */
 			async drawn(lighting: LightingParams): Promise<Uint8Array> {
 				view.setLighting(lighting);
@@ -631,7 +666,13 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		const none = await v.drawn(litFor(lighting, v.features, true));
 		const on = await v.drawn(litFor(weighted, v.features, true));
 		// Another material's weight: the floor reflects nothing, as it did.
+		const keptBefore = v.view.redraws().ssrKept ?? 0;
 		const others = await v.drawn(litFor(other, v.features, true));
+		// And with no part in the place that can, no frame is kept for it past
+		// the first few, and the frame is the one without the effect, byte for byte.
+		expect((v.view.redraws().ssrKept ?? 0) - keptBefore).toBeLessThanOrEqual(SSR_LINGER_FRAMES);
+		expect(v.inner.ssrSeenFrom).toBeNull();
+		expect(differing(none, others)).toBe(0);
 		expect(v.view.gpuErrors()).toEqual([]);
 		savePng("weight-none", none);
 		savePng("weight-on", on);
@@ -761,7 +802,7 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		const withSsr = { ...lighting, post: { ...lighting.post, ssr: FAINT } };
 		const frames: Uint8Array[] = [];
 		for (const taps of [undefined, 1]) {
-			const v = await viewOf(scene, 25, tiles(), taps);
+			const v = await viewOf(scene, 25, tiles(), taps ? { taps } : undefined);
 			frames.push(await v.drawn(litFor(withSsr, v.features, true)));
 			expect(v.view.gpuErrors()).toEqual([]);
 			v.view.destroy();
@@ -832,4 +873,173 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		expect(changed, said).toBeLessThan(40);
 		expect(sum / n, said).toBeLessThan(0.0005);
 	}, 240_000);
+
+	/**
+	 * The effect's frame work, the frame kept and the composite, is done
+	 * only while a part that can reflect is drawn. The camera past the
+	 * floor's edge and turned away, every part behind it: no frame is kept
+	 * once the floor has been gone SSR_LINGER_FRAMES frames, and the frame
+	 * is the one a place without the effect draws. Back where it was, a
+	 * frame is kept at once and the reflection is there again. (Turned up
+	 * to the sky from above the floor would not do: a box that wide under
+	 * the eye is behind no one side of the view, so culling keeps it.)
+	 */
+	it("keeps no frame while no part in view reflects, and has its reflection back when one is", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const region = mirrored();
+		const v = await viewOf(scene, 21);
+		const kept = () => v.view.redraws().ssrKept ?? 0;
+		// Never still, so no frame is held and each is drawn: a hair's turn a frame.
+		let n = 0;
+		const look = async (from: Camera) => {
+			n++;
+			const at = [from.at[0] + Math.sin(n) * 0.01, from.at[1], from.at[2]];
+			v.view.draw({ ...from, at });
+			await v.view.settled();
+		};
+		const SKY: Camera = { ...CAMERA, eye: [0, 7, 300], at: [0, 7, 600] };
+		const DOWN = CAMERA;
+
+		// Without the effect: the sky, and the floor.
+		await v.drawn(litFor(lighting, v.features, true));
+		for (let i = 0; i < 4; i++) await look(SKY);
+		n = 1000;
+		await look(SKY);
+		const skyNone = await v.shown();
+		expect(kept()).toBe(0);
+
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		const withFloor = seenIn(on, region);
+		const start = kept();
+		expect(start).toBeGreaterThan(0);
+		// The floor in view and the camera moving: every frame kept.
+		for (let i = 0; i < 5; i++) await look(DOWN);
+		expect(kept() - start).toBe(5);
+
+		// Up to the sky: kept a while longer, then no more, and what was kept forgotten.
+		const up = kept();
+		for (let i = 0; i < SSR_LINGER_FRAMES + 20; i++) await look(SKY);
+		expect(kept() - up).toBe(SSR_LINGER_FRAMES - 1);
+		expect(v.inner.ssrSeenFrom).toBeNull();
+		expect(v.inner.ssrSeen).not.toBeNull();
+		n = 1000;
+		await look(SKY);
+		const skyOn = await v.shown();
+		expect(kept() - up).toBe(SSR_LINGER_FRAMES - 1);
+		// The frame a place without the effect draws there, byte for byte.
+		expect(differing(skyNone, skyOn)).toBe(0);
+
+		// Back down: kept from the first frame, which itself read none.
+		const back = kept();
+		await look(DOWN);
+		expect(kept() - back).toBe(1);
+		expect(v.inner.ssrSeenFrom).not.toBeNull();
+		for (let i = 0; i < 3; i++) await look(DOWN);
+		expect(kept() - back).toBe(4);
+		for (let i = 0; i < 6; i++) {
+			v.view.draw(CAMERA);
+			await v.view.settled();
+		}
+		const again = seenIn(await v.shown(), region);
+		const said = [
+			`the block's image in the floor: luminance ${withFloor.luminance.toFixed(3)} before the camera turned away,`,
+			`${again.luminance.toFixed(3)} once it turned back; bytes differing at the sky, with against without: ${differing(skyNone, skyOn)}`,
+		].join(" ");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "away.txt"), said);
+		expect(Math.abs(again.luminance - withFloor.luminance), said).toBeLessThan(0.01);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	}, 240_000);
+
+	/**
+	 * A faint reflection is followed with fewer samples than a mirror's
+	 * (ssrSteps): at Level 22 a floor reflecting a tenth, with a quarter of
+	 * them. The block's image is still in it.
+	 */
+	it("still shows the block in a floor that reflects a tenth", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 0.1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const region = mirrored();
+		const v = await viewOf(scene, 22);
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("faint-none", none);
+		savePng("faint-on", on);
+		const [was, now] = [seenIn(none, region), seenIn(on, region)];
+		const said = [
+			`the floor where the block's image lies, SmoothPlastic at Reflectance 0.1, Level 22:`,
+			`  without an SSREffect: luminance ${was.luminance.toFixed(3)}, colour ${was.colour}`,
+			`  with one:             luminance ${now.luminance.toFixed(3)}, colour ${now.colour}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "faint.txt"), said);
+		// Yellow Neon over the sky's blue: brighter, and its blue gone.
+		expect(now.luminance, said).toBeGreaterThan(was.luminance + 0.1);
+		expect(now.colour[2], said).toBeLessThan(was.colour[2] - 30);
+	}, 240_000);
+
+	/**
+	 * A ray's samples are taken in groups, each passed over where one read of
+	 * a smaller level of the kept frame says the ray is in front of
+	 * everything near it (ssrSees, fsHalve): the frame is to be the one the
+	 * samples drew one by one, byte for byte, or a group was passed over
+	 * that held what the ray met. A mirror of a floor, under the block and
+	 * under thin poles and rails, which a level's nearest distance must
+	 * still hold; at Level 22 and at Level 21, whose kept frame is half the
+	 * size with a level fewer; and at a size no level of which halves
+	 * evenly, where a level's last row and column are covered by no texel
+	 * of the next but through the ring round it.
+	 * Each view is taken the same way to the frame that is read: the place
+	 * drawn without the effect until settled, then with it, its pipelines
+	 * ready and ninety frames drawn (`drawn`). A view that drew the place
+	 * bare first and one that began with the effect came to frames two bytes
+	 * apart, by 1 of 255, at Level 21 (18 Dec 2026): what a frame holds over
+	 * from the ones before is part of it.
+	 */
+	it("draws the frame its samples drew one by one when they are taken in groups", async () => {
+		const ODD: readonly [number, number] = [477, 317];
+		const said: string[] = [];
+		for (const thin of [false, true]) {
+			const { place: scene, lighting } = place(
+				{ material: "SmoothPlastic", reflectance: 1 },
+				false,
+				thin,
+			);
+			const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+			for (const [level, size] of [
+				[22, SIZE],
+				[21, SIZE],
+				[22, ODD],
+				[21, ODD],
+			] as const) {
+				const frames: Uint8Array[] = [];
+				// One by one; the level's own groups; and more to a group than it takes.
+				for (const group of [1, undefined, 32]) {
+					const v = await viewOf(scene, level, undefined, group ? { group } : undefined, size);
+					const bare = await v.drawn(litFor(lighting, v.features, true));
+					if (group === 1) frames.push(bare);
+					else expect(differing(frames[0], bare)).toBe(0);
+					frames.push(await v.drawn(litFor(withSsr, v.features, true)));
+					expect(v.view.gpuErrors()).toEqual([]);
+					v.view.destroy();
+					await v.view.gone();
+				}
+				const [none, single, grouped, wide] = frames;
+				const name = `${thin ? "thin" : "block"}-L${level}-${size[0]}`;
+				savePng(`groups-${name}-single`, single, size);
+				savePng(`groups-${name}-grouped`, grouped, size);
+				const line = `${name}: bytes differing, in groups against one by one ${differing(single, grouped)}, 32 to a group ${differing(single, wide)}; one by one against no SSREffect ${differing(none, single)} of ${single.length}`;
+				said.push(line);
+				// Something is reflected: the comparison is of a reflection, not of two bare floors.
+				expect(differing(none, single), line).toBeGreaterThan(single.length / 50);
+				expect(differing(single, grouped), line).toBe(0);
+				expect(differing(single, wide), line).toBe(0);
+			}
+		}
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "groups.txt"), said.join("\n"));
+	}, 600_000);
 });

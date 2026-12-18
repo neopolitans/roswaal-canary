@@ -39,6 +39,7 @@ export const STAGES = [
 	"sky",
 	"place",
 	"effects",
+	"ssrFrame",
 	"depthOfField",
 	"composite",
 	"upscale",
@@ -61,6 +62,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	sky: "Sky",
 	place: "Parts and images",
 	effects: "Beams and particles",
+	ssrFrame: "Frame kept for SSR",
 	depthOfField: "Depth of field",
 	composite: "Glow, bloom and post",
 	upscale: "Upscaling",
@@ -82,6 +84,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	sky: "Sky",
 	place: "Parts",
 	effects: "Effects",
+	ssrFrame: "SSR frame",
 	depthOfField: "Depth",
 	composite: "Post",
 	upscale: "Upscale",
@@ -110,6 +113,8 @@ export const STAGE_HINTS: Record<Stage, string> = {
 	place:
 		"Solid parts, Decals and Textures, and see-through parts. On WebGPU, with the sky, beams and particles: one pass; while the camera moves, the glow laid over it at the pass's end as well.",
 	effects: "Beams and ParticleEmitters.",
+	ssrFrame:
+		"An SSREffect: the frame as drawn, kept with each pixel's distance and made smaller level by level, for the next frame's reflections. Following the reflections is in Parts and images.",
 	depthOfField:
 		"A DepthOfFieldEffect: the frame made half size with each pixel's blur from its depth, then blurred by it. Laid over the frame in the composite.",
 	composite:

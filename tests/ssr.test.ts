@@ -22,14 +22,22 @@ import {
 import {
 	SSR_BLOCK,
 	SSR_FROM_LEVEL,
+	SSR_LINGER_FRAMES,
+	SSR_MIRROR_SPREAD,
+	SSR_STEPS_FLOOR,
+	SSR_STEPS_LEAST,
 	SSR_TINTS_AT,
 	SSR_WEIGHTS_AT,
 	seenSize,
 	ssrBlock,
 	ssrDrawn,
+	ssrInRuns,
 	ssrNotes,
 	ssrQuality,
+	ssrReflects,
+	ssrRowsBefore,
 	ssrSpread,
+	ssrSteps,
 	ssrTints,
 	ssrWeights,
 } from "../src/extensions/placeEditor/app/viewport/ssr.js";
@@ -40,6 +48,7 @@ import type {
 	SsrSettings,
 } from "../src/extensions/placeEditor/core/lighting.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
+import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
 
 const SSR: SsrSettings = { intensity: 0.8, maxDistance: 256, thickness: 1.5, materials: {} };
 const post = (ssr?: SsrSettings): PostEffects => ({ notDrawn: [], ...(ssr ? { ssr } : {}) });
@@ -55,18 +64,29 @@ const lighting = (ssr?: SsrSettings) =>
 	}) as unknown as LightingParams;
 
 describe("SSREffect: which levels draw it", () => {
-	it("is not drawn below Level 10, and more finely the higher the level", () => {
+	it("is not drawn below Level 19, where Sky reflections starts, and more finely from Level 22", () => {
 		for (let level = 1; level < SSR_FROM_LEVEL; level++) expect(ssrQuality(level)).toBeNull();
 		expect(ssrQuality(Number.NaN)).toBeNull();
-		const tiers = [10, 16, 22].map((l) => ssrQuality(l)!);
-		expect(tiers.map((t) => t.steps)).toEqual([24, 48, 192]);
-		expect(tiers.map((t) => t.scale)).toEqual([4, 2, 1]);
+		const tiers = [19, 21, 22].map((l) => ssrQuality(l)!);
+		expect(tiers.map((t) => t.steps)).toEqual([48, 48, 192]);
+		expect(tiers.map((t) => t.scale)).toEqual([2, 2, 1]);
 		expect(tiers.map((t) => t.taps)).toEqual([1, 1, 3]);
+		// In groups at every level: the picture is the same, the reads fewer.
+		expect(tiers.every((t) => t.group > 1)).toBe(true);
 		for (let level = SSR_FROM_LEVEL; level < 25; level++) {
 			const [a, b] = [ssrQuality(level)!, ssrQuality(level + 1)!];
 			expect(b.steps).toBeGreaterThanOrEqual(a.steps);
 			expect(b.scale).toBeLessThanOrEqual(a.scale);
 		}
+	});
+
+	it("starts at the first level whose reflections are on, and no level below draws it", () => {
+		// The effect is left out without Sky reflections (litFor), so a level
+		// with a quality for it and no reflections would never draw one.
+		for (let level = 1; level <= TOP_LEVEL; level++)
+			expect(ssrQuality(level) !== null, `Level ${level}`).toBe(
+				qualityLevel(level).features.skyReflections,
+			);
 	});
 
 	it("reaches the view with its level, and a view told nothing draws none", () => {
@@ -77,7 +97,7 @@ describe("SSREffect: which levels draw it", () => {
 
 	it("keeps a frame the level's share of the view's size, with no level past a texel", () => {
 		expect(seenSize(1920, 1080, ssrQuality(21)!)).toEqual({ width: 960, height: 540, levels: 5 });
-		expect(seenSize(1921, 1081, ssrQuality(10)!)).toEqual({ width: 481, height: 271, levels: 3 });
+		expect(seenSize(1921, 1081, ssrQuality(19)!)).toEqual({ width: 961, height: 541, levels: 5 });
 		expect(seenSize(1920, 1080, ssrQuality(25)!)).toEqual({ width: 1920, height: 1080, levels: 6 });
 		expect(seenSize(6, 2, ssrQuality(21)!)).toEqual({ width: 3, height: 1, levels: 2 });
 		expect(seenSize(0, 0, ssrQuality(21)!)).toEqual({ width: 1, height: 1, levels: 1 });
@@ -118,6 +138,8 @@ describe("SSREffect: its materials and its block", () => {
 		expect([...block.subarray(21, 24)]).toEqual([256, 1.5, q.steps]);
 		expect([...block.subarray(24, 27)]).toEqual([q.refine, 4, q.taps]);
 		expect(block[27]).toBeCloseTo(1.43, 6);
+		expect([...block.subarray(28, 32)]).toEqual([q.group, 0, 0, 0]);
+		expect(SSR_WEIGHTS_AT).toBe(32);
 		// Plastic is row 0, Rubber the last.
 		expect(block[SSR_WEIGHTS_AT]).toBe(0.25);
 		expect(block[SSR_WEIGHTS_AT + MATERIALS.length - 1]).toBe(0.5);
@@ -159,6 +181,123 @@ describe("SSREffect: its materials and its block", () => {
 		expect(ssrSpread(gloss("SmoothPlastic"))).toBeLessThan(ssrSpread(gloss("Plastic")));
 		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(Math.tan((5 * Math.PI) / 180));
 		expect(ssrSpread(gloss("Concrete"))).toBeLessThan(Math.tan((10 * Math.PI) / 180));
+	});
+});
+
+describe("SSREffect: how many samples a reflection is followed with", () => {
+	const gloss = (name: string) => MATERIALS.find((m) => m.name === name)?.gloss ?? 0;
+
+	it("keeps every sample for a whole reflection in a mirror's material", () => {
+		for (const steps of [48, 192])
+			for (const name of ["Glass", "Ice", "Marble", "SmoothPlastic", "Plastic"])
+				expect(ssrSteps(steps, 1, gloss(name)), name).toBe(steps);
+		// Past 1, as a weight never is: no more than the level's.
+		expect(ssrSteps(192, 3, gloss("Glass"))).toBe(192);
+	});
+
+	it("follows a fainter reflection with fewer, by the square root of its share", () => {
+		const g = gloss("SmoothPlastic");
+		expect(ssrSteps(192, 0.25, g)).toBe(96);
+		expect(ssrSteps(192, 0.5, g)).toBe(Math.ceil(192 * Math.SQRT1_2));
+		let last = 0;
+		for (let w = 0; w <= 1.0001; w += 0.05) {
+			const n = ssrSteps(192, w, g);
+			expect(n).toBeGreaterThanOrEqual(last);
+			last = n;
+		}
+	});
+
+	it("follows a rough material's with fewer, by how far its spread is past a mirror's", () => {
+		expect(ssrSpread(gloss("Plastic"))).toBeLessThanOrEqual(SSR_MIRROR_SPREAD);
+		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(SSR_MIRROR_SPREAD * 2);
+		const concrete = ssrSteps(192, 1, gloss("Concrete"));
+		expect(concrete).toBe(Math.ceil((192 * SSR_MIRROR_SPREAD) / ssrSpread(gloss("Concrete"))));
+		expect(concrete).toBeLessThan(96);
+		expect(ssrSteps(192, 1, gloss("Wood"))).toBeGreaterThan(concrete);
+	});
+
+	it("never follows with under a quarter of them, or under Levels 19 to 21's own count", () => {
+		expect(SSR_STEPS_FLOOR).toBe(ssrQuality(SSR_FROM_LEVEL)?.steps);
+		for (const weight of [0, 0.001, 0.05]) {
+			expect(ssrSteps(192, weight, gloss("Concrete"))).toBe(192 * SSR_STEPS_LEAST);
+			// Those levels follow every reflection with all they have.
+			expect(ssrSteps(48, weight, gloss("Concrete"))).toBe(48);
+			expect(ssrSteps(400, weight, 0)).toBe(100);
+			expect(ssrSteps(24, weight, 0)).toBe(24);
+		}
+	});
+
+	it("is the shader's own arithmetic", async () => {
+		const { ssrShader } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const text = ssrShader(false);
+		expect(text).toContain(`let rough = min(${SSR_MIRROR_SPREAD} / spread, 1.0);`);
+		expect(text).toContain(
+			`let part = max(sqrt(clamp(weight, 0.0, 1.0)) * rough, ${SSR_STEPS_LEAST});`,
+		);
+		expect(text).toContain(
+			`let most = min(max(i32(ceil(ssrU.opt.w * part)), ${SSR_STEPS_FLOOR}), i32(ssrU.opt.w));`,
+		);
+		// The share of the pixel that is its reflection, as surface() has it.
+		expect(text).toContain("ssrSees(i, n, r, a.y, wet)");
+		expect(text).toContain("let spread = 0.35 / (1.0 + gloss * 0.25);");
+		// The block as ssrBlock lays it out, the samples a group after `how`.
+		expect(text).toContain("opt: vec4f, how: vec4f, more: vec4f, mats:");
+		expect(text).toContain("i32(ssrU.more.x)");
+	});
+});
+
+describe("SSREffect: which parts reflect", () => {
+	const row = (name: string) => MATERIALS.findIndex((m) => m.name === name);
+	const look = (name: string, reflectance = 0) => row(name) | (Math.round(reflectance * 255) << 8);
+	const none = ssrWeights({});
+
+	it("says a part reflects by its Reflectance or its material's weight, with Intensity", () => {
+		expect(ssrReflects(look("SmoothPlastic"), 1, none)).toBe(false);
+		expect(ssrReflects(look("SmoothPlastic", 0.2), 1, none)).toBe(true);
+		expect(ssrReflects(look("SmoothPlastic", 0.2), 0, none)).toBe(false);
+		expect(ssrReflects(look("Concrete"), 1, ssrWeights({ Concrete: 0.3 }))).toBe(true);
+		expect(ssrReflects(look("Concrete"), 1, ssrWeights({ Brick: 1 }))).toBe(false);
+		// Too little to be mixed in at all: the shader's own least.
+		expect(ssrReflects(look("Concrete"), 0.001, ssrWeights({ Concrete: 0.5 }))).toBe(false);
+		// The texture's layer and the rest of the look, above its two low bytes, say nothing.
+		expect(ssrReflects(look("SmoothPlastic") | (0x7fff << 16), 1, none)).toBe(false);
+	});
+
+	it("takes Glass as always reflecting, a ForceField as never, and an unknown row as reflecting", () => {
+		expect(ssrReflects(look("Glass"), 0.5, none)).toBe(true);
+		expect(ssrReflects(look("Glass"), 0, none)).toBe(false);
+		expect(ssrReflects(look("ForceField", 1), 1, ssrWeights({ ForceField: 1 }))).toBe(false);
+		expect(ssrReflects(250, 1, none)).toBe(true);
+	});
+
+	it("counts the rows that reflect before each, and finds one in a run", () => {
+		const looks = [
+			look("Concrete"),
+			look("SmoothPlastic", 1),
+			look("Brick"),
+			look("Brick"),
+			look("Glass"),
+			look("Concrete"),
+		];
+		// Rows with something before them in their buffer, as a list's may have.
+		const buffer = new Float32Array((looks.length + 1) * SCENE_STRIDE);
+		const data = buffer.subarray(SCENE_STRIDE);
+		const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+		looks.forEach((l, i) => {
+			words[i * SCENE_STRIDE + 14] = l;
+		});
+		const before = ssrRowsBefore(data, looks.length, 1, none);
+		expect([...before]).toEqual([0, 0, 1, 1, 1, 2, 2]);
+		expect(ssrInRuns(before, [])).toBe(false);
+		expect(ssrInRuns(before, [0, 1])).toBe(false);
+		expect(ssrInRuns(before, [0, 2])).toBe(true);
+		expect(ssrInRuns(before, [2, 2])).toBe(false);
+		expect(ssrInRuns(before, [0, 1, 2, 2, 5, 1])).toBe(false);
+		expect(ssrInRuns(before, [0, 1, 2, 2, 4, 1])).toBe(true);
+		// Another Intensity or weight is another count.
+		expect([...ssrRowsBefore(data, looks.length, 0, none)]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+		expect(ssrRowsBefore(data, looks.length, 1, ssrWeights({ Brick: 1 }))[6]).toBe(4);
+		expect(SSR_LINGER_FRAMES).toBeGreaterThan(2);
 	});
 });
 

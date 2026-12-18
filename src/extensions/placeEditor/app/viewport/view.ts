@@ -24,6 +24,7 @@ import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } f
 import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
+import type { SsrQuality } from "./ssr.js";
 import type { UpscaleMode } from "./upscale.js";
 
 export interface Camera {
@@ -1770,6 +1771,11 @@ export interface ViewQuality {
 	 * is measured in them (GLOW_THIN). Unset: the view's drawn height.
 	 */
 	screenHigh?: number;
+	/**
+	 * How finely an SSREffect, Roswaal's own, is drawn at this level; null or
+	 * unset, not at all (see ssr.ts). WebGPU's alone.
+	 */
+	ssr?: SsrQuality | null;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,
@@ -2022,6 +2028,8 @@ export interface Redrawn {
 	particlesHalf?: number;
 	/** Frames that blurred the place for a DepthOfFieldEffect: see WebGpuView.blurByDepth. */
 	depthOfField?: number;
+	/** Frames kept for an SSREffect's reflections to read: see WebGpuView.keepSeen. */
+	ssrKept?: number;
 	/** Of those, the frames whose blur was gathered, too wide for the half or quarter-size frame: see dofBlock. */
 	depthOfFieldGathered?: number;
 	sunMaps: number;

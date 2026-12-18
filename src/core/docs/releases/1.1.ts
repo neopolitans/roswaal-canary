@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.402",
+		date: "2026-12-18",
+		headline: "Up to date with Studio 0.751, Luau 0.750 and StyLua 2.7.0.",
+		changed: [
+			"The Roblox catalogue is Studio 0.751's: UIBlur and PluginService, SerializationService's SerializeValue and DeserializeValue, new properties such as Atmosphere.StartDistance and Player.Presence, and five new enums.",
+			"Luau 0.750's @noinline attribute is read. StyLua 2.7.0 formats while local and while const, which Bind writes; 2.6.0 does not.",
+			"The Lune catalogue is Lune 0.11.2's.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.401",
 		date: "2026-12-18",
 		headline: "The Panels menu opens Refactor, Code and Properties.",

@@ -23,6 +23,7 @@ import { LegalNotice } from "./LegalNotice.jsx";
 import { installLegacyShims } from "./legacyShims.js";
 import { installFavicon } from "./logo.jsx";
 import { PageHost } from "./pageHost.jsx";
+import { installPageZoomGuard } from "./pageZoom.js";
 import { readPreferences } from "./preferences.js";
 import { applyChrome, applyTheme, findTheme } from "./theme.js";
 import { installTouchGestures } from "./touch.js";
@@ -61,6 +62,9 @@ export function bootEditor(): void {
 	// Long press and double tap, for the right-click and double-click every
 	// panel is built around. See `touch.ts`.
 	installTouchGestures();
+
+	// No pinch zooms the page itself, outside the docs. See `pageZoom.ts`.
+	installPageZoomGuard();
 
 	// The panel something is dragged out of, tucked aside while the drag is
 	// over the editor it covered. See `dragTuck.ts`.

@@ -19,6 +19,7 @@ import {
 } from "../src/core/rbx/attributes.js";
 import { blankPlaceBytes, blankPlaceXml } from "../src/core/rbx/blankPlace.js";
 import {
+	describeInstance,
 	outlinePlace,
 	type PlaceInstanceInfo,
 	type PlaceOutline,
@@ -538,7 +539,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				source: 1,
 				uri: "rbxassetid://131271910473802",
 			});
-			// As Studio stores each: strings, a double, a Color3.
+			// Every setting, as Studio stores each: strings, a bool, a double, a Color3.
 			expect(
 				attributeEntries(folder.props.get("AttributesSerialize")!.value as Uint8Array)!.map((e) => [
 					e.name,
@@ -546,6 +547,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				]),
 			).toEqual([
 				[ROSWAAL_CLASS_ATTRIBUTE, 0x02],
+				["Enabled", 0x03],
 				["Material", 0x02],
 				["Reflectance", 0x06],
 				["Tint", 0x0f],
@@ -556,6 +558,30 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				materials: { Glass: 0.3 },
 				tints: { Glass: [1, 0, 0.2] },
 			});
+		});
+
+		it("is made with every setting written, at its default, for Studio and scripts to see", async () => {
+			const { session, place, at, onDisk, save } = await open();
+			await session.handle("POST", "/place/instance", {
+				body: {
+					stamp: place.stamp,
+					kind: "add",
+					index: at(place, "Lighting"),
+					roswaal: "SSREffect",
+				},
+			});
+			await save();
+			const folder = (await onDisk()).instances.find((i) => i.name === "SSREffect")!;
+			const names = attributeEntries(
+				folder.props.get("AttributesSerialize")!.value as Uint8Array,
+			)!.map((e) => e.name);
+			expect(names).toEqual([
+				ROSWAAL_CLASS_ATTRIBUTE,
+				...ROSWAAL_CLASSES.SSREffect.settings.map((setting) => setting.name),
+			]);
+			expect(
+				roswaalSection(describeInstance(folder, 0, () => undefined))?.fields.every((f) => f.stored),
+			).toBe(true);
 		});
 
 		it("refuses one where its class is not offered, or of a class unknown here", async () => {
@@ -571,7 +597,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				).rejects.toMatchObject({ status: 422 });
 		});
 
-		it("writes each setting as its attribute, added where there was none, and reads the place back whole", async () => {
+		it("writes each setting as its attribute, and reads the place back whole", async () => {
 			const { session, place, at, onDisk, save } = await open();
 			const added = (await session.handle("POST", "/place/instance", {
 				body: {
@@ -612,6 +638,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				["Enabled", 0x03],
 				["Intensity", 0x06],
 				["MaxDistance", 0x06],
+				["Thickness", 0x06],
 				["Materials", 0x02],
 			]);
 			expect(roswaalObject(folder)?.values).toEqual({
@@ -648,9 +675,9 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				},
 			})) as Answer;
 			const index = added.index!;
-			// Added by hand as text, as Studio's Attributes lets it be.
+			// Made text by hand, as Studio's Attributes lets it be.
 			const text = (await session.handle("POST", "/place/attribute", {
-				body: { stamp: added.stamp, index, name: "Thickness", add: "string" },
+				body: { stamp: added.stamp, index, name: "Thickness", set: "string", value: "deep" },
 			})) as { stamp: string };
 			await session.handle("POST", "/place/attribute", {
 				body: { stamp: text.stamp, index, ...settingWrite(SETTINGS.Thickness, 3) },

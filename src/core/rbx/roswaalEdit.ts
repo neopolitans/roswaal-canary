@@ -15,7 +15,13 @@
  */
 
 import { ENGINE } from "../robloxEngine.js";
-import { attributeValue, defaultAttribute, encodeAttributes, encodeTags } from "./attributes.js";
+import {
+	attributeValue,
+	defaultAttribute,
+	encodeAttributes,
+	encodeTags,
+	NEW_ATTRIBUTE_TYPES,
+} from "./attributes.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "./browse.js";
 import type { Prop } from "./dom.js";
 import {
@@ -87,6 +93,15 @@ export function newRoswaalObject(
 	if (!offeredUnder(known).includes(holder))
 		return `${known.name} is added in ${offeredUnder(known).join(" or ")}, not ${holder}.`;
 	const named = { name: ROSWAAL_CLASS_ATTRIBUTE, type: 0x02, value: defaultAttribute(0x02) };
+	// Every setting written, its default too: a script's GetAttribute and
+	// Studio's Attributes see the whole of it from the start, not nil for a
+	// setting left as it was (the author, 18 Dec 2026).
+	const settings = known.settings.map((setting) => {
+		const write = settingWrite(setting, setting.default);
+		const type = NEW_ATTRIBUTE_TYPES[write.set];
+		const blank = { name: write.name, type, value: defaultAttribute(type) };
+		return { ...blank, value: attributeValue(blank, write.value) };
+	});
 	return {
 		className: "Folder",
 		name: known.name,
@@ -96,7 +111,10 @@ export function newRoswaalObject(
 				"AttributesSerialize",
 				{
 					type: "String",
-					value: encodeAttributes([{ ...named, value: attributeValue(named, known.name) }]),
+					value: encodeAttributes([
+						{ ...named, value: attributeValue(named, known.name) },
+						...settings,
+					]),
 				},
 			],
 			[

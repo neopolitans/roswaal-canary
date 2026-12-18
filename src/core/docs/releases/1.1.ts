@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.411",
+		date: "2026-12-19",
+		headline: "SSREffect costs about a third as much from Level 22.",
+		changed: [
+			"SSR skips stretches of the screen a reflection cannot meet, and takes its samples only where it might: the same picture, at about a third of the cost from Level 22 and a fifth less at Levels 19 to 21.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.410",
 		date: "2026-12-18",
 		headline: "SSREffect costs less, and its edges are cleaner from Level 22.",

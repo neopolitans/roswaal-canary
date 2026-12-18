@@ -83,7 +83,14 @@ import {
 	stepWaits,
 	undoStepsInTurn,
 } from "./placeQueue.js";
-import { carried, type PanelRead, type PlaceRead, queueTreeChange, Reading } from "./placeRead.js";
+import {
+	carried,
+	type PanelRead,
+	type PlaceRead,
+	queueTreeChange,
+	Reading,
+	readOnceSettled,
+} from "./placeRead.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -469,6 +476,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[onInspect],
 	);
 
+	/** Notes a reading put off while changes were on their way. */
+	const skipped = useRef<(() => void) | null>(null);
 	const load = useCallback(async () => {
 		// Asked again for a change elsewhere in the project, as every compile
 		// makes: the version on screen is sent, and kept where it still is.
@@ -476,12 +485,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		// Not while steps wait their turn (placeQueue.ts): each one's answer is
 		// shown as it comes, and a reading between two of them may be of a
 		// version the history has not been told of yet, which would empty it.
+		// Made up for once they are answered: see `readOnceSettled`.
 		const asked = placeQueueAsked(historyKey());
-		if (held && placeQueueBusy(historyKey())) return;
+		if (held && placeQueueBusy(historyKey())) {
+			skipped.current?.();
+			return;
+		}
 		if (!held) setLoading(true);
 		try {
 			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
-			if (asked !== placeQueueAsked(historyKey())) return;
+			if (asked !== placeQueueAsked(historyKey())) {
+				skipped.current?.();
+				return;
+			}
 			if (answer.file === null) {
 				setPlace(null);
 				setProblem("The project has no place file.");
@@ -512,6 +528,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	useEffect(() => {
 		void load();
 	}, [load, file, refreshKey, written]);
+
+	// A reading put off is made once the changes are answered, and after any refusal.
+	useEffect(() => {
+		const again = readOnceSettled(historyKey, () => void load());
+		skipped.current = again.missed;
+		return () => {
+			skipped.current = null;
+			again.stop();
+		};
+	}, [load]);
 
 	// Not again for the place's own edits (`written`): they change instances,
 	// never which services the Luau reaches.

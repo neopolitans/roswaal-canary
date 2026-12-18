@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PlaceRefusal, queueChange } from "../src/app/placeQueue.js";
-import { carried, queueTreeChange, Reading } from "../src/app/placeRead.js";
+import { carried, queueTreeChange, Reading, readOnceSettled } from "../src/app/placeRead.js";
 
 let seq = 0;
 const project = () => `read-test-${++seq}`;
@@ -190,6 +190,72 @@ describe("the instance Properties shows, as its changes name it", () => {
 	});
 });
 
+describe("a reading of the place put off while changes were on their way", () => {
+	/** A change held until `release`, refused if `refuse`. */
+	function held(key: string, refuse = false) {
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const change = queueChange(key, {
+			at: "v",
+			send: async () => {
+				await gate;
+				if (refuse) throw new Error("Not as it was.");
+				return { stamp: "v.1", step: null };
+			},
+		});
+		return { release, change: refusal(change) };
+	}
+
+	it("is made once they are answered, and only once", async () => {
+		const key = project();
+		let reads = 0;
+		const again = readOnceSettled(
+			() => key,
+			() => reads++,
+		);
+		const first = held(key);
+		const second = held(key);
+		again.missed();
+		first.release();
+		await first.change;
+		// One still waits: the place between the two is not read.
+		expect(reads).toBe(0);
+		second.release();
+		await second.change;
+		expect(reads).toBe(1);
+		// Nothing was put off since: a change answered is shown by its own answer.
+		const third = held(key);
+		third.release();
+		await third.change;
+		expect(reads).toBe(1);
+		again.stop();
+	});
+
+	it("is made after a refusal, put off or not, and not for another project's", async () => {
+		const key = project();
+		let reads = 0;
+		const again = readOnceSettled(
+			() => key,
+			() => reads++,
+		);
+		const other = held(project(), true);
+		other.release();
+		expect(await other.change).toBe("refused");
+		expect(reads).toBe(0);
+		const refused = held(key, true);
+		refused.release();
+		expect(await refused.change).toBe("refused");
+		expect(reads).toBe(1);
+		again.stop();
+		const after = held(key, true);
+		after.release();
+		await after.change;
+		expect(reads).toBe(1);
+	});
+});
+
 describe("Explorer and Properties", () => {
 	const text = readFileSync(new URL("../src/app/PlaceBrowser.tsx", import.meta.url), "utf8");
 
@@ -203,6 +269,15 @@ describe("Explorer and Properties", () => {
 		expect(text).toContain("at: from.stamp,");
 		expect(text.split("queueTreeChange(").length - 1).toBe(1);
 		expect(text).toContain("queueTreeChange(historyKey(), read.stamp,");
+	});
+
+	it("make up for each reading put off while a change was on its way", () => {
+		const load = text.slice(text.indexOf("const load = useCallback("), text.indexOf("}, [show]);"));
+		// Both ways out of a reading that is not shown.
+		expect(load.split("return;").length - 1).toBe(3);
+		expect(load.split("skipped.current?.();\n\t\t\t\treturn;").length - 1).toBe(1);
+		expect(load.split("skipped.current?.();\n\t\t\treturn;").length - 1).toBe(1);
+		expect(text).toContain("readOnceSettled(historyKey, () => void load())");
 	});
 
 	it("hold a menu's row, the class picker's and a drag's with the version each was read in", () => {

@@ -13,7 +13,7 @@
  * here, and travel as one.
  */
 
-import { type ChangeSent, queueChange } from "./placeQueue.js";
+import { type ChangeSent, onPlaceServer, queueChange } from "./placeQueue.js";
 
 export interface PlaceRead {
 	/** The version of the place `index` is of. */
@@ -92,6 +92,40 @@ export class Reading {
 		if (read.showing !== this.showing) return;
 		this.now = { stamp: answer.stamp, index: answer.instance.index };
 	}
+}
+
+/**
+ * A panel's reading of the place, made up for once the place's changes have
+ * been answered.
+ *
+ * A panel does not read the place between two changes on their way: the
+ * version it would get is one the history has not been told of. So a
+ * reading asked for then is skipped -- and was never made up for. After a
+ * refusal, which leaves no answer to show, the panel stayed on a version the
+ * place had moved on from, and every change made from it was refused for
+ * that (the review of 18 Dec 2026).
+ *
+ * `missed` notes a reading skipped. `read` is then called once nothing
+ * waits; and after every refusal, skipped or not, since what the panel shows
+ * may be ahead of a place that refused it.
+ */
+export function readOnceSettled(
+	project: () => string,
+	read: () => void,
+): { missed: () => void; stop: () => void } {
+	let missed = false;
+	const stop = onPlaceServer((event) => {
+		if (event.project !== project() || event.kind === "answered") return;
+		if (!missed && event.kind !== "refused") return;
+		missed = false;
+		read();
+	});
+	return {
+		missed: () => {
+			missed = true;
+		},
+		stop,
+	};
 }
 
 /**

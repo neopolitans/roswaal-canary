@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.407",
+		date: "2026-12-18",
+		headline: "SSRMaterialProperties: a material's reflection, with a tint.",
+		added: [
+			"SSRMaterialProperties, added with Add Child… on an SSREffect: Material, Reflectance and Tint for one material's reflections. It takes precedence over the SSREffect's Materials, which stays as the fallback.",
+		],
+		fixed: [
+			"With an SSREffect, a see-through part's Texture broke into stripes.",
+			"At Levels 22 and above, a reflection showed as stepped copies of itself rather than one streak.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.406",
 		date: "2026-12-18",
 		headline: "Meshes draw again in places a recent Studio saved.",

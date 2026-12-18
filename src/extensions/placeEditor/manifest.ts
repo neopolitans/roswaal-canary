@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.150.1",
+	version: "0.151.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.151.0",
+			roswaal: "1.1.0-canary.407",
+			date: "2026-12-18",
+			text: "SsrSettings.tints (0-1, only where not white) beside the merged weights; the SSR block's tints array after the weights (SSR_TINTS_AT), multiplying a material's whole reflection, screen and probe. The kept frame's image depth keeps the constant bias and drops only the slope part (translucent faces z-fought their Texture). Streak reads at wide*0.5+1 texels.",
+		},
 		{
 			version: "0.150.1",
 			roswaal: "1.1.0-canary.406",

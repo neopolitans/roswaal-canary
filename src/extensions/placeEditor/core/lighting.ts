@@ -308,18 +308,18 @@ export interface SsrSettings {
 	materials: Readonly<Record<string, number>>;
 }
 
-export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
-	const post: PostEffects = { notDrawn: [] };
-	const num = (inst: RbxInstance, name: string, fallback: number) => {
-		const v = inst.props.get(name)?.value;
-		return typeof v === "number" ? v : fallback;
-	};
-	for (const holder of holders) {
-		for (const e of holder?.children ?? []) {
-			// Roswaal's own, a tagged Folder: in the holder its class names, enabled.
-			const own = e.className === "Folder" ? roswaalObject(e) : null;
+/**
+ * Roswaal's own effects within `holder`, at any depth, that apply there
+ * (`appliesWithin`): an SSREffect inside Lighting, or inside a Sky or a
+ * Folder in it. The first of each class found, enabled; a second is ignored,
+ * as a second Bloom is.
+ */
+function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
+	const walk = (inst: RbxInstance) => {
+		for (const child of inst.children) {
+			const own = child.className === "Folder" ? roswaalObject(child) : null;
 			const known = own?.known;
-			if (own && known?.holders.includes(holder?.className ?? "") && own.values.Enabled === true) {
+			if (own && known?.appliesWithin === holder.className && own.values.Enabled === true) {
 				if (known.name === "SSREffect")
 					post.ssr ??= {
 						intensity: own.values.Intensity as number,
@@ -327,8 +327,22 @@ export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffec
 						thickness: own.values.Thickness as number,
 						materials: own.values.Materials as Record<string, number>,
 					};
-				continue;
 			}
+			walk(child);
+		}
+	};
+	walk(holder);
+}
+
+export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
+	const post: PostEffects = { notDrawn: [] };
+	const num = (inst: RbxInstance, name: string, fallback: number) => {
+		const v = inst.props.get(name)?.value;
+		return typeof v === "number" ? v : fallback;
+	};
+	for (const holder of holders) {
+		if (holder) readOwnEffects(holder, post);
+		for (const e of holder?.children ?? []) {
 			if (!e.className.endsWith("Effect") || e.className === "Atmosphere") continue;
 			if (e.props.get("Enabled")?.value === false) continue;
 			if (!DRAWN_EFFECTS.has(e.className) && !post.notDrawn.includes(e.className))

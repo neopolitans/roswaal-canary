@@ -55,8 +55,16 @@ export type RoswaalValue = boolean | number | Readonly<Record<string, number>>;
 
 export interface RoswaalClass {
 	name: string;
-	/** The services it does something in: put anywhere else, it is read as nothing. */
-	holders: readonly string[];
+	/**
+	 * Where the editor offers to add one: the classes of the instances it is
+	 * listed under. One may be moved anywhere after, as any Folder may.
+	 */
+	offeredUnder: readonly string[];
+	/**
+	 * The service it does something within, at any depth: anywhere else it is
+	 * kept and shown, and does nothing.
+	 */
+	appliesWithin: string;
 	description: string;
 	settings: readonly RoswaalSetting[];
 }
@@ -64,7 +72,8 @@ export interface RoswaalClass {
 export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 	SSREffect: {
 		name: "SSREffect",
-		holders: ["Lighting"],
+		offeredUnder: ["Lighting", "Sky"],
+		appliesWithin: "Lighting",
 		description:
 			"Screen-space reflections: shiny surfaces reflect what is on screen near them, over the sky and the place round the camera.",
 		settings: [

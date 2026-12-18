@@ -122,6 +122,18 @@ describe("Roswaal objects in a place", () => {
 		expect(readPostEffects([off]).ssr).toBeUndefined();
 		const camera = inst("Camera", {}, [folder("SSREffect")]);
 		expect(readPostEffects([camera]).ssr).toBeUndefined();
+		// Inside Lighting at any depth, a Sky's or a Folder's: read. Roblox's own are not drawn from a Sky.
+		const sky = inst("Sky", {}, [folder("SSREffect"), inst("BloomEffect")]);
+		const fromSky = readPostEffects([inst("Lighting", {}, [sky])]);
+		expect(fromSky.ssr).toEqual({ intensity: 1, maxDistance: 256, thickness: 1.5, materials: {} });
+		expect(fromSky.bloom).toBeUndefined();
+		const deep = inst("Lighting", {}, [
+			inst("Folder", {}, [inst("Folder", {}, [folder("SSREffect")])]),
+		]);
+		expect(readPostEffects([deep]).ssr).toBeDefined();
+		// Anywhere else it is kept, and does nothing: a Sky kept in storage, the Workspace.
+		const stored = inst("ReplicatedStorage", {}, [inst("Sky", {}, [folder("SSREffect")])]);
+		expect(readPostEffects([inst("Lighting"), stored]).ssr).toBeUndefined();
 		// Not a post effect Roblox has, so never listed as one not drawn.
 		expect(readPostEffects([lighting]).notDrawn).toEqual([]);
 	});

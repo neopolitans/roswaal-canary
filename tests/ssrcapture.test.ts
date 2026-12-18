@@ -257,6 +257,169 @@ function place(
 	};
 }
 
+/** A part of `panels`: its size, where it is, and its turn about X in degrees. */
+interface Panel {
+	size: number[];
+	at: number[];
+	lean: number;
+}
+
+/** Two panels that carry `tiles` on the face toward the camera: one upright, one leaning back. */
+const UPRIGHT: Panel = { size: [10, 8, 1], at: [6, 4, -14], lean: 0 };
+const LEANING: Panel = { size: [10, 8, 1], at: [-7, 4, -14], lean: -40 };
+
+/** A panel's turn, row-major: its axes are the columns. */
+function turnOf(panel: Panel): number[] {
+	const turn = (panel.lean * Math.PI) / 180;
+	const [c, s] = [Math.cos(turn), Math.sin(turn)];
+	return [1, 0, 0, 0, c, -s, 0, s, c];
+}
+
+/**
+ * The two panels, Neon and textured, over a dark SmoothPlastic floor, lit
+ * as M103 is. `seeThrough`: the panels at Transparency 0.5, drawn with the
+ * see-through parts after their Textures.
+ */
+function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingParams } {
+	const doc = readRbx(new Uint8Array(readFileSync(M103)));
+	const { order } = outlinePlace(doc);
+	const index = new Map(order.map((inst, i) => [inst, i]));
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	const scene = buildPlaceScene(workspace, (i) => index.get(i));
+	const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+	const row = (name: string) => MATERIALS.findIndex((m) => m.name === name);
+	const part = (panel: Panel, id: number, look: number, colour: number) => {
+		const out = template.slice();
+		const words = new Uint32Array(out.buffer);
+		words[12] = colour >>> 0;
+		words[13] = id;
+		words[14] = look;
+		const r = turnOf(panel);
+		for (let axis = 0; axis < 3; axis++)
+			out.set(
+				[0, 1, 2].map((a) => r[a * 3 + axis] * panel.size[axis]),
+				axis * 3,
+			);
+		out.set(panel.at, 9);
+		return out;
+	};
+	const floor = part(
+		{ size: [200, 2, 200], at: [0, -1, 0], lean: 0 },
+		7001,
+		row("SmoothPlastic"),
+		0xff181818,
+	);
+	const lit = new Float32Array(2 * SCENE_STRIDE);
+	const images: NonNullable<PlaceScene["images"]> = [];
+	[UPRIGHT, LEANING].forEach((panel, k) => {
+		lit.set(
+			part(panel, 7002 + k, row("Neon"), seeThrough ? 0x80ff9020 : 0xffff9020),
+			k * SCENE_STRIDE,
+		);
+		const texture = {
+			className: "Texture",
+			children: [],
+			props: new Map<string, { value: unknown }>([
+				["Texture", { value: `rbxassetid://${TILES}` }],
+				// The back face, which is the one toward the camera.
+				["Face", { value: 2 }],
+				["StudsPerTileU", { value: 4 }],
+				["StudsPerTileV", { value: 4 }],
+			]),
+		} as unknown as RbxInstance;
+		for (const q of faceImages(
+			{ children: [texture] } as unknown as RbxInstance,
+			7002 + k,
+			turnOf(panel),
+			panel.at,
+			panel.size,
+		))
+			images.push({ ...q, layer: seeThrough ? "seeThrough" : "solid" });
+	});
+	const empty = Object.fromEntries(
+		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+	) as typeof scene.kinds;
+	const solid = new Float32Array((seeThrough ? 1 : 3) * SCENE_STRIDE);
+	solid.set(floor);
+	if (!seeThrough) solid.set(lit, SCENE_STRIDE);
+	return {
+		place: {
+			...scene,
+			kinds: { ...empty, block: { data: solid, count: seeThrough ? 1 : 3 } },
+			translucent: seeThrough ? { ...empty, block: { data: lit, count: 2 } } : empty,
+			lights: [],
+			effects: { beams: [], emitters: [] },
+			images,
+			meshes: [],
+			highlights: undefined,
+		},
+		lighting: readLighting(doc),
+	};
+}
+
+/**
+ * The rectangle a panel's textured face projects into, or with `inFloor`
+ * that of its mirror image in the floor's top at y 0: drawn in by `inset`
+ * of its width and height on every side.
+ */
+function faceOnScreen(
+	panel: Panel,
+	inFloor = false,
+	inset = 0.1,
+): { x0: number; y0: number; x1: number; y1: number } {
+	const vp = multiply(
+		perspective(FOV_Y, WIDTH / HEIGHT, CAMERA.near, CAMERA.far, true, true),
+		lookAt(CAMERA.eye, CAMERA.at),
+	);
+	const r = turnOf(panel);
+	const xs: number[] = [];
+	const ys: number[] = [];
+	for (const sx of [-1, 1])
+		for (const sy of [-1, 1]) {
+			const local = [(sx * panel.size[0]) / 2, (sy * panel.size[1]) / 2, panel.size[2] / 2];
+			const p = [0, 1, 2].map(
+				(a) =>
+					panel.at[a] + r[a * 3] * local[0] + r[a * 3 + 1] * local[1] + r[a * 3 + 2] * local[2],
+			);
+			if (inFloor) p[1] = -p[1];
+			const clip = [0, 1, 3].map(
+				(k) => vp[k] * p[0] + vp[4 + k] * p[1] + vp[8 + k] * p[2] + vp[12 + k],
+			);
+			xs.push((clip[0] / clip[2] / 2 + 0.5) * WIDTH);
+			ys.push((0.5 - clip[1] / clip[2] / 2) * HEIGHT);
+		}
+	const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	const [dx, dy] = [(x1 - x0) * inset, (y1 - y0) * inset];
+	return {
+		x0: Math.max(0, Math.ceil(x0 + dx)),
+		x1: Math.min(WIDTH, Math.floor(x1 - dx)),
+		y0: Math.max(0, Math.ceil(y0 + dy)),
+		y1: Math.min(HEIGHT, Math.floor(y1 - dy)),
+	};
+}
+
+/** How a rectangle's pixels moved between two frames: those whose luminance moved by over `by`, and the mean move. */
+function moved(
+	a: Uint8Array,
+	b: Uint8Array,
+	r: { x0: number; y0: number; x1: number; y1: number },
+	by: number,
+): { changed: number; mean: number; of: number } {
+	const luma = (p: Uint8Array, i: number) =>
+		(0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255;
+	let changed = 0;
+	let sum = 0;
+	let of = 0;
+	for (let y = r.y0; y < r.y1; y++)
+		for (let x = r.x0; x < r.x1; x++) {
+			const d = Math.abs(luma(a, (y * WIDTH + x) * 4) - luma(b, (y * WIDTH + x) * 4));
+			sum += d;
+			if (d > by) changed++;
+			of++;
+		}
+	return { changed, mean: sum / Math.max(1, of), of };
+}
+
 /**
  * Where the block's mirror image in the floor lies on the screen: the
  * rectangle its eight corners, mirrored in y 0, project into, drawn in by a
@@ -353,9 +516,10 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 
 	/**
 	 * A view of the place at a level, and a way to draw it with a lighting
-	 * until it is settled and read the frame back.
+	 * until it is settled and read the frame back. `taps`: the level's SSR
+	 * with that many reads where a ray lands, in place of its own.
 	 */
-	async function viewOf(scene: PlaceScene, level: number, image?: ImageBitmap) {
+	async function viewOf(scene: PlaceScene, level: number, image?: ImageBitmap, taps?: number) {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
@@ -363,7 +527,8 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		const stand = standInCanvas();
 		await view.init(stand.canvas as unknown as HTMLCanvasElement, scene);
 		view.resize(WIDTH, HEIGHT);
-		view.setQuality(viewQuality(q, 1));
+		const quality = viewQuality(q, 1);
+		view.setQuality(taps && quality.ssr ? { ...quality, ssr: { ...quality.ssr, taps } } : quality);
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setScene(scene);
 		if (image) {
@@ -535,6 +700,87 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		expect(Math.abs(now.colour[0] - was.colour[0]), said).toBeLessThan(12);
 		expect(differing(plain, other), said).toBe(0);
 		expect(differing(plain, white), said).toBe(0);
+	}, 240_000);
+
+	/** The author's SSREffect, 18 Dec 2026: faint, and deep. */
+	const FAINT: SsrSettings = {
+		intensity: 0.2,
+		maxDistance: 256,
+		thickness: 13,
+		materials: { SmoothPlastic: 0.31, Metal: 0.08 },
+	};
+
+	/**
+	 * A see-through part is drawn after its Textures, and is hidden under
+	 * them by the depth they wrote, a margin before its face. While an
+	 * SSREffect kept its frame the images' depth had no margin at all, so
+	 * the part's face and its Texture were at one depth to a rounding, and
+	 * the face came through the Texture in stripes, more the more the part
+	 * leaned. With the margin's fixed part alone the Texture is whole, as
+	 * without an SSREffect.
+	 */
+	it("leaves a see-through part's Texture whole", async () => {
+		const { place: scene, lighting } = panels(true);
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: FAINT } };
+		const v = await viewOf(scene, 25, tiles());
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.inner.ssrSeen).not.toBeNull();
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("seethrough-none", none);
+		savePng("seethrough-on", on);
+		// A tile against the Neon under it is half the range apart; what shows through the gaps moves little.
+		const [upright, leaning] = [UPRIGHT, LEANING].map((p) =>
+			moved(none, on, faceOnScreen(p), 0.15),
+		);
+		const said = [
+			`pixels of a see-through panel's textured face whose luminance moved by over 0.15 with an SSREffect:`,
+			`  upright: ${upright.changed} of ${upright.of}, mean move ${upright.mean.toFixed(4)}`,
+			`  leaning: ${leaning.changed} of ${leaning.of}, mean move ${leaning.mean.toFixed(4)}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "seethrough.txt"), said);
+		expect(upright.of, said).toBeGreaterThan(2000);
+		expect(leaning.of, said).toBeGreaterThan(2000);
+		// As it was: 1932 of the leaning panel's 6798, a mean move of 0.1448.
+		expect(upright.changed, said).toBe(0);
+		expect(leaning.changed, said).toBe(0);
+	}, 240_000);
+
+	/**
+	 * Roswaal's own levels read the kept frame three times where a ray
+	 * lands, along its way across the screen, to draw a reflection out into
+	 * a streak. The outer two were a level's texel and a half from the
+	 * middle one, too far for the three to run together: a Texture's
+	 * pattern was reflected as three copies of itself, a step apart. Half
+	 * a texel away, the streak is one read made softer.
+	 */
+	it("draws a reflection out into a streak, not into copies of itself", async () => {
+		const { place: scene, lighting } = panels(false);
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: FAINT } };
+		const frames: Uint8Array[] = [];
+		for (const taps of [undefined, 1]) {
+			const v = await viewOf(scene, 25, tiles(), taps);
+			frames.push(await v.drawn(litFor(withSsr, v.features, true)));
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+		}
+		const [streak, single] = frames;
+		savePng("streak-three", streak);
+		savePng("streak-one", single);
+		const image = faceOnScreen(UPRIGHT, true);
+		const by = moved(single, streak, image, 0.08);
+		const said = [
+			`the upright panel's image in the floor, x ${image.x0}-${image.x1}, y ${image.y0}-${image.y1}:`,
+			`  three reads against one: ${by.changed} of ${by.of} pixels' luminance apart by over 0.08, mean ${by.mean.toFixed(4)}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "streak.txt"), said);
+		expect(by.of, said).toBeGreaterThan(2000);
+		// As it was: 1170 of the 5073, a mean of 0.0521. Now 99, and 0.0193.
+		expect(by.changed / by.of, said).toBeLessThan(0.08);
+		expect(by.mean, said).toBeLessThan(0.03);
 	}, 240_000);
 
 	/**

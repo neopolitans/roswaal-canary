@@ -497,8 +497,11 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32) -> vec4f {
 	var light = textureSampleLevel(ssrSeen, reflSampler, at.xy, level).rgb;
 	if (ssrU.how.z > 1.5) {
 		// Twice more along the ray's way across the screen: the streak, drawn out.
+		// Half the level's texel from the middle read, so the three run together:
+		// a texel and a half apart, a Texture was reflected as three copies of
+		// itself, a step from one another (a capture, 18 Dec 2026).
 		let along = run * vec2f(0.5, -0.5);
-		let off = along / max(length(along), 1e-5) * (wide * 1.5 + 1.0) / size;
+		let off = along / max(length(along), 1e-5) * (wide * 0.5 + 1.0) / size;
 		light = 0.5 * light + 0.25 * (textureSampleLevel(ssrSeen, reflSampler, at.xy + off, level).rgb + textureSampleLevel(ssrSeen, reflSampler, at.xy - off, level).rgb);
 	}
 	let edge = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
@@ -10540,14 +10543,17 @@ fn at(c: vec2i) -> u32 {
 	private imageDepthDesc: GPURenderPipelineDescriptor | null = null;
 	/**
 	 * The images' depth as this frame writes it. Where the frame is kept for
-	 * an SSREffect (ssrKeeping), with no margin before the face: the kept
-	 * frame's distances are read from this depth (keepSeen), and the margin
-	 * (IMAGE_DEPTH_BIAS) grows with a face's slant, to studs on a floor seen
-	 * low. Under each Texture the floor was kept that much nearer than it
-	 * is, and a ray from the floor beside it went behind it at once: the
-	 * floor reflected its own Texture, in specks and broken bands (the
-	 * author's capture, 18 Dec 2026). With none, an image's depth is its
-	 * face's, to a rounding either way, and whichever is nearer stands.
+	 * an SSREffect (ssrKeeping), with the margin before the face that does
+	 * not grow with its slant, and no more: the kept frame's distances are
+	 * read from this depth (keepSeen), and the margin's other part
+	 * (IMAGE_DEPTH_BIAS's slope) grows to studs on a floor seen low. Under
+	 * each Texture the floor was kept that much nearer than it is, and a ray
+	 * from the floor beside it went behind it at once: the floor reflected
+	 * its own Texture, in specks and broken bands (the author's capture, 18
+	 * Dec 2026). The fixed part stays, and the floor reflects none of its
+	 * Texture for it: a see-through part is drawn after its Textures and
+	 * hidden under them by this depth, and with no margin at all its face
+	 * came through them in stripes, at one depth with them to a rounding.
 	 */
 	private imageDepthNow(): GPURenderPipeline {
 		return (this.ssrKeeping && this.ssrSeenPipes?.imageDepth) || this.imageDepth;
@@ -12179,7 +12185,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				fragment: { module, entryPoint, targets: [{ format: "rgba16float" }] },
 				primitive: { topology: "triangle-list" },
 			});
-		// The images' depth with no margin before the face: see imageDepthNow.
+		// The images' depth with the margin's fixed part alone: see imageDepthNow.
 		const images = this.imageDepthDesc;
 		const flat = images
 			? d.createRenderPipelineAsync({
@@ -12188,6 +12194,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 						format: "depth32float",
 						depthWriteEnabled: true,
 						depthCompare: "greater",
+						depthBias: IMAGE_DEPTH_BIAS.depthBias,
 					},
 				})
 			: null;

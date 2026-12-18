@@ -62,6 +62,7 @@ import {
 	addChoices,
 	addDetail,
 	addGroup,
+	numberedChange,
 	type RowMenuEntry,
 	roswaalChoice,
 	rowMenu,
@@ -120,6 +121,7 @@ import {
 	Reading,
 	readOnceSettled,
 } from "./placeRead.js";
+import { renamedTo, renameKey, renameProblem } from "./placeRename.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -128,6 +130,7 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
+import { readPreferences } from "./preferences.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { RoswaalIcon, useRoswaalObjects } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
@@ -450,6 +453,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const [menu, setMenu] = useState<({ at: MenuAnchor } & PlaceRead) | null>(null);
 	/** The instance a class is being picked to add to. */
 	const [adding, setAdding] = useState<PlaceRead | null>(null);
+	/** The instance whose name is being typed over in its row. */
+	const [renaming, setRenaming] = useState<PlaceRead | null>(null);
 	// A change to the place is waiting its turn or on its way: see placeQueue.ts.
 	const stepping = useSyncExternalStore(onPlaceSteps, () => placeQueueBusy(historyKey()));
 	const [refusal, setRefusal] = useState<string | null>(null);
@@ -499,6 +504,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				const map = followed;
 				setMenu((was) => carried(was, answer.stamp, map));
 				setAdding((was) => carried(was, answer.stamp, map));
+				setRenaming((was) => carried(was, answer.stamp, map));
 				dragging.current = carried(dragging.current, answer.stamp, map);
 			}
 			// A version written elsewhere leaves nothing here to undo.
@@ -1003,6 +1009,97 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[editable, confirmEdit, place?.studio],
 	);
 
+	/**
+	 * A name typed over in a row, written as Properties writes a Name: the
+	 * same request through the same queue, so it is the one step to undo, and
+	 * the tree and Properties follow the instance to where its name sorts it
+	 * as they do an undo's. `from` is its path as `read` had it.
+	 */
+	const rename = useCallback(
+		async (read: PlaceRead, from: readonly string[], name: string) => {
+			setRefusal(null);
+			const was = from[from.length - 1];
+			try {
+				await queueChange(historyKey(), {
+					at: read.stamp,
+					renumbers: true,
+					send: async (against) => {
+						const answer = await api.placeProperty(against, read.index, "Name", name);
+						writtenStamps.add(answer.stamp);
+						treeChanges.add(answer.stamp);
+						renamedAt.set(answer.stamp, { from: [...from], to: answer.instance.path });
+						return {
+							stamp: answer.stamp,
+							step: answer.undo
+								? {
+										kind: "property",
+										index: answer.instance.index,
+										...answer.undo,
+										label: `${was}.Name`,
+									}
+								: null,
+							after: () => onChanged?.(answer.stamp),
+						};
+					},
+				});
+			} catch (err) {
+				setRefusal(`${was} was not renamed. ${refusalText(err)}`);
+			}
+		},
+		[onChanged],
+	);
+
+	/** Opens the field on a row, once the first change to the place has been agreed to. */
+	const startRename = useCallback(
+		async (read: PlaceRead) => {
+			if (!editable) {
+				showToast({ title: "Could not rename", detail: TURN_ON, tone: "warn" });
+				return;
+			}
+			if (await begin()) setRenaming(read);
+		},
+		[editable, begin],
+	);
+
+	// Whether the rows have the keys: the last click or focus went to them.
+	// They take no focus themselves, so there is none to ask.
+	const inTree = useRef(false);
+	useEffect(() => {
+		const note = (e: Event) => {
+			inTree.current = e.target instanceof Node && treeRef.current?.contains(e.target) === true;
+		};
+		addEventListener("pointerdown", note, true);
+		addEventListener("focusin", note, true);
+		return () => {
+			removeEventListener("pointerdown", note, true);
+			removeEventListener("focusin", note, true);
+		};
+	}, []);
+
+	// F2 renames the row picked, as Studio's Explorer does: see `renameKey`.
+	// The row and its version are the ones drawn together, never the version
+	// last answered, which the row picked may not have been renumbered to yet.
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			const held = place;
+			const row =
+				held && selected !== null && held.outline.nodes[selected]
+					? { topLevel: held.outline.nodes[selected][2] === -1 }
+					: null;
+			const where = {
+				inTree: inTree.current && showingPage(),
+				typing: isTextEntry(e.target),
+				dialog: document.querySelector('[role="dialog"]') !== null,
+				row,
+			};
+			if (!held || selected === null || !renameKey(e, where)) return;
+			e.preventDefault();
+			void startRename({ stamp: held.stamp, index: selected });
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [place, selected, showingPage, startRename]);
+
 	const remove = useCallback(
 		async ({ index, stamp }: PlaceRead) => {
 			// The rows this was made with are the ones `index` was read from, or nothing is asked.
@@ -1143,6 +1240,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const roswaal = roswaalShownAt(place.outline, i, roswaalOn);
 					const kids = children.get(i)?.length ?? 0;
 					const isOpen = open.has(i);
+					const typing =
+						renaming !== null && renaming.stamp === place.stamp && renaming.index === i;
 					return (
 						<div
 							key={i}
@@ -1158,7 +1257,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							)}
 							style={depthStyle(row.depth)}
 							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}.`}
-							draggable
+							// Not while its name is typed over: a drag there selects text.
+							draggable={!typing}
 							onDragStart={(e) => {
 								dragOut(e, { path: pathTo(nodes!, i), className: cls });
 								if (!editable || targetProblem(cls, parent === -1)) return;
@@ -1225,7 +1325,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							) : (
 								<ClassIcon className={cls} service={parent === -1} open={isOpen} />
 							)}
-							<span className="label">{name}</span>
+							{typing ? (
+								<RenameField
+									name={name}
+									onDone={(typed) => {
+										setRenaming(null);
+										const to = typed === null ? undefined : renamedTo(name, typed);
+										if (to !== undefined)
+											void rename({ stamp: place.stamp, index: i }, pathTo(nodes!, i), to);
+									}}
+								/>
+							) : (
+								<span className="label">{name}</span>
+							)}
 							{row.match && parent !== -1 && (
 								<span className="place-where">{nodes![parent][1]}</span>
 							)}
@@ -1234,7 +1346,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, duplicate, delete"
+									title="Add a child, rename, duplicate, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -1285,9 +1397,17 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						const runs: Record<RowMenuEntry["action"], () => void> = {
 							add: () => setAdding({ stamp: place.stamp, index: i }),
 							pin: () => props.onPin?.(targetOf(i)),
+							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () =>
 								void (async () => {
-									if (await begin()) await change({ kind: "duplicate", index: i }, place);
+									if (await begin())
+										await change(
+											numberedChange(
+												{ kind: "duplicate", index: i },
+												readPreferences().numberRepeatedNames,
+											),
+											place,
+										);
 								})(),
 							delete: () => void remove({ stamp: place.stamp, index: i }),
 						};
@@ -1295,7 +1415,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							entries: entries.map(({ action, ...entry }) => ({
 								...entry,
 								// Pinning changes nothing, so it is there with editing off.
-								...(action === "pin" ? {} : off(action === "add" ? undefined : fixed)),
+								...(action === "pin"
+									? {}
+									: off(
+											action === "add"
+												? undefined
+												: action === "rename"
+													? renameProblem(nodes![i][2] === -1)
+													: fixed,
+										)),
 								run: runs[action],
 							})),
 						}));
@@ -1323,7 +1451,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
-						const added = addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent));
+						const added = numberedChange(
+							addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent)),
+							readPreferences().numberRepeatedNames,
+						);
 						setAdding(null);
 						void (async () => {
 							if (await begin()) await change(added, place);
@@ -1335,6 +1466,42 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		</div>
 	);
 });
+
+/**
+ * A row's name, typed over in place. Enter or leaving it gives `onDone` what
+ * was typed; Escape gives it null, and the name stays.
+ */
+function RenameField({ name, onDone }: { name: string; onDone: (typed: string | null) => void }) {
+	// Enter and Escape take the field away, and its blur follows: the first is the answer.
+	const done = useRef(false);
+	const finish = (typed: string | null) => {
+		if (done.current) return;
+		done.current = true;
+		onDone(typed);
+	};
+	// The row's own clicks pick it, open Properties and its menu: not from its field.
+	const own = (e: { stopPropagation: () => void }) => e.stopPropagation();
+	return (
+		<input
+			className="tb place-rename"
+			autoFocus
+			defaultValue={name}
+			spellCheck={false}
+			aria-label={`Rename ${name}`}
+			onFocus={(e) => e.currentTarget.select()}
+			onClick={own}
+			onDoubleClick={own}
+			onContextMenu={own}
+			onKeyDown={(e) => {
+				if (e.key !== "Enter" && e.key !== "Escape") return;
+				// Neither is anything else's while a name is typed.
+				e.stopPropagation();
+				finish(e.key === "Enter" ? e.currentTarget.value : null);
+			}}
+			onBlur={(e) => finish(e.currentTarget.value)}
+		/>
+	);
+}
 
 export interface PlacePropertiesProps {
 	target: PlaceTarget;

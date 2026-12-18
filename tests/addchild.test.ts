@@ -171,10 +171,26 @@ describe("a row's menu", () => {
 			.map((entry) => entry.label);
 
 	it("adds through Add Child… alone: no entry for a Roswaal class", () => {
-		expect(labels(true)).toEqual(["Add Child…", "Pin in a window", "Duplicate", "Delete"]);
-		expect(labels(false)).toEqual(["Add Child…", "Duplicate", "Delete"]);
+		expect(labels(true)).toEqual([
+			"Add Child…",
+			"Pin in a window",
+			"Rename",
+			"Duplicate",
+			"Delete",
+		]);
+		expect(labels(false)).toEqual(["Add Child…", "Rename", "Duplicate", "Delete"]);
 		for (const known of Object.values(ROSWAAL_CLASSES))
 			expect(labels(true).some((label) => label.includes(known.name))).toBe(false);
+	});
+
+	it("has Rename between Add Child… and Duplicate, for a screen with no F2", () => {
+		for (const canPin of [true, false]) {
+			const [first] = rowMenu(canPin);
+			const at = first.findIndex((entry) => entry.action === "rename");
+			expect(first[at]).toEqual({ label: "Rename", icon: "rename", action: "rename" });
+			expect(first.findIndex((entry) => entry.action === "add")).toBeLessThan(at);
+			expect(first[at + 1].action).toBe("duplicate");
+		}
 	});
 
 	it("keeps Delete apart, and marked", () => {

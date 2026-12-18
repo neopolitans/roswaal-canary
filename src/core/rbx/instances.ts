@@ -51,7 +51,7 @@ import { type Prop, type RbxDocument, RbxError, type RbxInstance, walk } from ".
 import { keepReadBack, nameProblem, withSharedXml } from "./edit.js";
 import { readRbx } from "./index.js";
 import { applyChange, type CheckedChange, checkChange } from "./instanceCheck.js";
-import { classProblem, parentProblem, targetProblem } from "./instanceRules.js";
+import { classProblem, nextFreeName, parentProblem, targetProblem } from "./instanceRules.js";
 import { Bytes, blank, type Column, classChunks, SharedStrings, xmlProperty } from "./serialize.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
@@ -61,6 +61,7 @@ export type InstanceRef = number | string;
 export {
 	addableClasses,
 	classProblem,
+	nextFreeName,
 	parentProblem,
 	targetProblem,
 } from "./instanceRules.js";
@@ -69,6 +70,11 @@ export {
  * One change to a place's tree, naming instances by `T`: a referent, or the
  * instance itself. A move or a restore with `before` puts the instance in
  * front of that child of `parent`, where an undo puts it back; without, last.
+ *
+ * An add or a duplicate that is `numbered` gives what it makes a name no
+ * sibling has (`nextFreeName`): asked for by the editor's Number repeated
+ * names. Nothing else is renamed by it, and no other change is numbered: a
+ * restore puts back the name that was taken.
  */
 export type InstanceChange<T = InstanceRef> =
 	| {
@@ -83,10 +89,11 @@ export type InstanceChange<T = InstanceRef> =
 			 * the type given where the place keeps none for the class.
 			 */
 			values?: ReadonlyMap<string, Prop>;
+			numbered?: boolean;
 	  }
 	| { kind: "delete"; target: T }
 	| { kind: "move"; target: T; parent: T; before?: T }
-	| { kind: "duplicate"; target: T }
+	| { kind: "duplicate"; target: T; numbered?: boolean }
 	| {
 			kind: "restore";
 			parent: T;
@@ -242,6 +249,13 @@ function newProps(doc: RbxDocument, className: string, name: string, ids: Ids): 
 	return props;
 }
 
+/** `name`, or `name` numbered where a child of `parent` has it already. */
+const freeNameIn = (parent: RbxInstance, name: string) =>
+	nextFreeName(
+		name,
+		parent.children.map((child) => child.name),
+	);
+
 /** What a change did to the document, which is then what the file should hold. */
 interface Applied {
 	/** Instances it made, each parent before its children. */
@@ -304,7 +318,8 @@ function apply(
 	};
 	switch (change.kind) {
 		case "add": {
-			const { parent, className, name } = change;
+			const { parent, className } = change;
+			const name = change.numbered ? freeNameIn(parent, change.name) : change.name;
 			const props = newProps(doc, className, name, ids);
 			for (const [key, given] of change.values ?? []) {
 				const held = props.get(key);
@@ -408,6 +423,16 @@ function apply(
 			const { target } = change;
 			const siblings = target.parent!.children;
 			const root = copy(target, target.parent!);
+			// The copy alone is numbered, never what is inside it: those have
+			// the siblings the originals have.
+			const name = change.numbered ? freeNameIn(target.parent!, target.name) : target.name;
+			if (name !== target.name) {
+				root.name = name;
+				root.props.set("Name", {
+					type: root.props.get("Name")?.type ?? "String",
+					value: utf8.encode(name),
+				});
+			}
 			siblings.splice(siblings.indexOf(target) + 1, 0, root);
 			// A reference inside the copied tree points into the copy.
 			for (const inst of applied.added)
@@ -939,6 +964,10 @@ function wholeLine(source: string, from: number, to: number, indent: string): [n
 	return source.slice(start, from).trim() === "" ? [start, to] : [from, to];
 }
 
+/** A name as XML text. It holds no control characters (`nameProblem`). */
+const escapeName = (name: string) =>
+	name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /** The source with `item(indent)` as the last child of the Item `parent` names. */
 function insertChild(
 	source: string,
@@ -1101,6 +1130,9 @@ function writeXml(source: string, change: InstanceChange<RbxInstance>, applied: 
 					const prop = el.attrs.name;
 					if (el.name === "Ref" && renamed.has(el.text.trim()))
 						edits.push({ from: el.start, to: el.end, text: renamed.get(el.text.trim())! });
+					// A copy numbered apart from its original: its own Name, the others' as copied.
+					else if (prop === "Name" && el.name === "string" && copy.name !== el.text)
+						edits.push({ from: el.start, to: el.end, text: escapeName(copy.name) });
 					else if ((prop === "UniqueId" || prop === "HistoryId") && el.name === "UniqueId")
 						edits.push({ from: el.start, to: el.end, text: String(copy.props.get(prop)!.value) });
 					else if (prop === "ScriptGuid" && copy.props.get(prop)?.type === "String")

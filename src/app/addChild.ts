@@ -89,11 +89,22 @@ export function addChange(
 		: { kind: "add", index, className: value, name: value };
 }
 
+/**
+ * `change` as it is sent with Number repeated names `on`: an add or a
+ * duplicate asks the host to number what it makes where a sibling has its
+ * name. Any other change, and every one with the setting off, as it is.
+ */
+export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceInstanceChange {
+	return on && (change.kind === "add" || change.kind === "duplicate")
+		? { ...change, numbered: true }
+		: change;
+}
+
 /** One entry of a row's menu: what it reads as, and which of the panel's actions it runs. */
 export interface RowMenuEntry {
 	label: string;
 	icon: IconName;
-	action: "add" | "pin" | "duplicate" | "delete";
+	action: "add" | "pin" | "rename" | "duplicate" | "delete";
 	danger?: boolean;
 }
 
@@ -110,6 +121,7 @@ export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 		[
 			{ label: "Add Child…", icon: "plus", action: "add" },
 			...pin,
+			{ label: "Rename", icon: "rename", action: "rename" },
 			{ label: "Duplicate", icon: "duplicate", action: "duplicate" },
 		],
 		[{ label: "Delete", icon: "remove", action: "delete", danger: true }],

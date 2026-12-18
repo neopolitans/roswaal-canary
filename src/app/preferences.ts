@@ -275,6 +275,12 @@ export interface Preferences {
 	 */
 	fastExport: boolean;
 	/**
+	 * An instance added or duplicated in DataModel whose name a sibling has
+	 * takes a number at its end ("Part2"). Off unless asked for: Studio
+	 * leaves the names the same.
+	 */
+	numberRepeatedNames: boolean;
+	/**
 	 * The editor's 1.2.0 layout: the Build button in place of the compile
 	 * group, and each tab's analysis dot. On by default in canary builds,
 	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
@@ -513,6 +519,7 @@ export const DEFAULTS: Preferences = {
 	analysisSize: null,
 	modifyDataModel: false,
 	fastExport: false,
+	numberRepeatedNames: false,
 	nextLayout: IS_CANARY,
 	roswaalObjects: IS_CANARY,
 	dataModelOffered: false,
@@ -682,6 +689,10 @@ export function readPreferences(): Preferences {
 				? stored.modifyDataModel
 				: DEFAULTS.modifyDataModel,
 		fastExport: typeof stored.fastExport === "boolean" ? stored.fastExport : DEFAULTS.fastExport,
+		numberRepeatedNames:
+			typeof stored.numberRepeatedNames === "boolean"
+				? stored.numberRepeatedNames
+				: DEFAULTS.numberRepeatedNames,
 		// Canary's alone: the daemon serves stable and canary from one address, so
 		// a choice stored under canary would otherwise turn the layout on in a
 		// stable build, which has no switch to turn it off.

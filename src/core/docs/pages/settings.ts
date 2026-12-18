@@ -274,6 +274,10 @@ export function settingsPage(): DocPage {
 						"Off by default. Save and Export read a binary place whole and check it matches the place shown before writing it. On, they check only that the file is whole: faster on a large place, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made. An XML place is always read whole.",
 					],
 					[
+						"Number repeated names",
+						"Off by default. On, an instance made with **Add Child…** or **Duplicate** whose name a sibling already has gets the lowest free number at the end, from 2: Part, Part2, Part3. A name ending in a number carries on from it. Nothing already in the place is renamed, and a name you type is kept as typed.",
+					],
+					[
 						"Show Negative-Impact Settings",
 						"Off by default. Choices that made frames slower on the devices Roswaal was tested on are hidden unless this is on: **Half** Sun shadow resolution and **Full** Bloom resolution. Shown, each is marked with a warning saying what it did. A choice already made stays shown.",
 					],

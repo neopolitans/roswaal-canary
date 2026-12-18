@@ -73,3 +73,30 @@ export function targetProblem(className: string, topLevel: boolean): string | un
 	if (classProblem(className)) return `Studio keeps a ${className} where it is`;
 	return undefined;
 }
+
+/** The longest name Studio gives an instance. */
+export const LONGEST_NAME = 100;
+
+/**
+ * The name a new instance takes among `siblings` where repeated names are
+ * numbered: `name` itself while no sibling has it, and otherwise `name` with
+ * the lowest free number at its end, from 2 ("Part", "Part2", "Part3"). A
+ * name that ends in digits carries on from them, at their width ("Part2"
+ * gives "Part3", "Door01" gives "Door02"). Names are told apart as Roblox
+ * tells them, by case too.
+ *
+ * `name` as it is where the numbered one would be longer than a name may be,
+ * or its digits are more than a number holds exactly.
+ */
+export function nextFreeName(name: string, siblings: Iterable<string>): string {
+	const taken = new Set(siblings);
+	if (!taken.has(name)) return name;
+	const digits = /\d+$/.exec(name)?.[0] ?? "";
+	if (digits.length > 15) return name;
+	const stem = name.slice(0, name.length - digits.length);
+	for (let n = digits ? Number(digits) + 1 : 2; ; n++) {
+		const numbered = stem + String(n).padStart(digits.length, "0");
+		if (numbered.length > LONGEST_NAME) return name;
+		if (!taken.has(numbered)) return numbered;
+	}
+}

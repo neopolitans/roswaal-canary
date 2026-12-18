@@ -1219,6 +1219,17 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						label={prefs.fastExport ? "Check that the file is whole" : "Check the whole place"}
 					/>
 				</Row>
+				<Row
+					label="Number repeated names"
+					setting="numberRepeatedNames"
+					help="An instance added or duplicated whose name a sibling has gets a number at the end: Part, Part2, Part3."
+				>
+					<Toggle
+						on={prefs.numberRepeatedNames}
+						onChange={(on) => onPrefs({ numberRepeatedNames: on })}
+						label={prefs.numberRepeatedNames ? "Numbered" : "Names left the same"}
+					/>
+				</Row>
 			</Group>
 
 			<Group title="Starting">

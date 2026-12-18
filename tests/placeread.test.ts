@@ -269,8 +269,11 @@ describe("Explorer and Properties", () => {
 		expect(text).not.toContain("stamp.current");
 		// A write names its instance by the number read with its version.
 		expect(text).not.toMatch(/api\.place(Property|Attribute|Tag)\([^)]*target\.index/);
-		expect(text.split("queueChange(").length - 1).toBe(1);
+		// Properties' values, and a name typed over in a row of the tree.
+		expect(text.split("queueChange(").length - 1).toBe(2);
 		expect(text).toContain("at: from.stamp,");
+		expect(text).toContain("at: read.stamp,");
+		expect(text).toContain('api.placeProperty(against, read.index, "Name", name)');
 		expect(text.split("queueTreeChange(").length - 1).toBe(1);
 		expect(text).toContain("queueTreeChange(historyKey(), read.stamp,");
 	});
@@ -287,6 +290,7 @@ describe("Explorer and Properties", () => {
 	it("hold a menu's row, the class picker's and a drag's with the version each was read in", () => {
 		expect(text).toContain("menu.stamp === place.stamp");
 		expect(text).toContain("adding.stamp === place.stamp");
+		expect(text).toContain("renaming.stamp === place.stamp");
 		expect(text.split("held.stamp !== place.stamp").length - 1).toBe(1);
 		expect(text.split("from.stamp !== place.stamp").length - 1).toBe(1);
 		for (const held of ["setMenu((was) =>", "setAdding((was) =>", "dragging.current = "])

@@ -827,6 +827,79 @@ describe("a service's local, as the compiler derives it", () => {
 		expect(applied.script.serviceNames).toEqual({ ReplicatedStorage: "RS" });
 	});
 
+	/** A made graph with both services declared, a variable printed, and a comment box. */
+	function declared(): NodeScript {
+		const b = new Builder("Main");
+		const start = b.node("script.begin");
+		const v = b.variable("count", "number", { t: "number", v: 0 });
+		const get = b.node("variable.get", { id: "get", config: { variable: v, name: "count" } });
+		const print = b.node("debug.print", { id: "print" });
+		b.link(start, "then", print, "in");
+		b.link(get, "value", print, "value");
+		const graph = b.build({ services: ["ReplicatedStorage", "Players"], target: "roblox" });
+		graph.comments = [{ id: "box", x: 0, y: 0, w: 200, h: 100, text: "Counting", color: "ff0000" }];
+		return graph;
+	}
+	const camel = (s: NodeScript) => compile(s, registry, { serviceStyle: "camelCase" });
+	const applyCamel = (graph: NodeScript, edit: (code: string) => string) => {
+		const compiled = camel(graph);
+		const draft = edit(compiled.code);
+		expect(draft).not.toBe(compiled.code);
+		const applied = syncbackDraft({
+			graph,
+			compiled,
+			draft,
+			registry,
+			compile: camel,
+			idPrefix: "sync",
+		});
+		if (!applied.ok) throw new Error(applied.error);
+		return { ...applied, draft };
+	};
+
+	it("is the draft's where an edit has the graph written as written, so the edit is a statement's patch", () => {
+		// A local typed in: not a name the Variables style gives, so the graph
+		// is written as written from here on. Its services were written
+		// `ReplicatedStorage` then, never read as the draft, and the graph was
+		// rebuilt, comment boxes and all (the review of 18 Dec 2026).
+		const { script, preview, draft } = applyCamel(declared(), (code) =>
+			code.replace("print(count)", "local z = 1\nprint(count, z)"),
+		);
+		expect(preview.level).toBe("statement");
+		expect(preview.removed).toEqual([]);
+		expect(script.asWritten).toBe(true);
+		expect(script.serviceNames).toEqual({
+			ReplicatedStorage: "replicatedStorage",
+			Players: "players",
+		});
+		expect(script.comments.map((c) => c.id)).toEqual(["box"]);
+		expect(preview.loses.comments).toBe(0);
+		// Whatever the style from here on, the file is the one typed.
+		const after = compile(script, registry, { serviceStyle: "SCREAMING_SNAKE_CASE" });
+		expect(body(after.code)).toBe(body(draft));
+	});
+
+	it("is still not kept by a graph an edit leaves as made, though the draft's would write it too", () => {
+		const { script, preview } = applyCamel(declared(), (code) =>
+			code.replace("print(count)", "print(count, 1)"),
+		);
+		expect(preview.level).toBe("statement");
+		expect(script.asWritten).toBeUndefined();
+		expect(script.serviceNames).toBeUndefined();
+	});
+
+	it("is the draft's for a service a Get Service fetches too, at the file's level and not a rebuild", () => {
+		const graph = { ...services(), target: "roblox" as const };
+		const { script, preview } = applyCamel(graph, (code) =>
+			code.replace("print(players)", "local z = 1\nprint(players, z)"),
+		);
+		expect(preview.level).toBe("file");
+		expect(script.serviceNames).toEqual({
+			ReplicatedStorage: "replicatedStorage",
+			Players: "players",
+		});
+	});
+
 	it("keeps the service's own name where the style's is the file's already, rather than a number", () => {
 		const b = new Builder();
 		const start = b.node("script.begin");

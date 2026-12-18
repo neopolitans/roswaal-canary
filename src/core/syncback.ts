@@ -1897,6 +1897,29 @@ function mergeServices(
 	};
 }
 
+/**
+ * A patched graph's service locals for being written as written: those it
+ * keeps, and for a service it names none for, the one the draft has. For
+ * every service the draft declares, a node's among them, not only those
+ * the graph lists.
+ *
+ * `mergeServices` leaves out a local the Services style derives, so the
+ * style goes on naming it. Written as written, no style names anything, and
+ * without the draft's local the service was written under its own name: the
+ * patch then never read as the draft, and an ordinary edit of a graph whose
+ * Services style is not As typed fell through to a rebuild (the review of
+ * 18 Dec 2026).
+ */
+function typedServiceNames(
+	script: NodeScript,
+	fresh: NodeScript,
+): Record<string, string> | undefined {
+	const names: Record<string, string> = { ...script.serviceNames };
+	for (const [s, typed] of Object.entries(fresh.serviceNames ?? {}))
+		if (names[s] === undefined && typed !== s) names[s] = typed;
+	return Object.keys(names).length > 0 ? names : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // The entry point
 // ---------------------------------------------------------------------------
@@ -2040,8 +2063,15 @@ export function syncbackDraft(input: SyncbackInput): SyncbackResult {
 			// it would keep every name as typed, and no convention would reach it.
 			for (const asWritten of graph.asWritten ? [true] : [false, true]) {
 				const script: NodeScript = { ...made.script };
-				if (asWritten) script.asWritten = true;
-				else delete script.asWritten;
+				if (asWritten) {
+					script.asWritten = true;
+					// A graph made in Roswaal has its services' locals from the
+					// Services style, which a graph written as written is not given.
+					if (!graph.asWritten) {
+						const names = typedServiceNames(script, ctx.imported.script);
+						if (names) script.serviceNames = names;
+					}
+				} else delete script.asWritten;
 				const out = check(script);
 				if (!out) continue;
 				return {

@@ -2051,7 +2051,8 @@ export class ViewportController {
 		// Where it was let go, with the sky's maps and the shadows drawn again once.
 		this.sceneQueued = false;
 		if (this.view && this.place) this.view.setScene(this.place);
-		this.ahead = true;
+		const wasAhead = this.ahead;
+		const shown = this.showAhead();
 		this.refreshSelection();
 		const { r, t } = drag.move;
 		const nodes = drag.base.place.outline.nodes;
@@ -2084,7 +2085,14 @@ export class ViewportController {
 		// Made: this copy is that version until the host's arrives, so a drag at
 		// once names it. Refused: back where it was, unless a drag is under way.
 		if (made) this.place = { ...now, stamp: made };
-		else if (this.drag === null) this.undoDrag(drag);
+		else if (this.drag === null) {
+			this.undoDrag(drag);
+			// Back as it was before the drag, ahead of the host or not, unless
+			// something was shown ahead since. A drag declined or not sent has no
+			// answer to clear this by: left set, the view went on taking itself
+			// for ahead of the place (the review of 18 Dec 2026).
+			if (this.aheadShown === shown) this.ahead = wasAhead;
+		}
 	}
 
 	// -- steps shown before the place answers ----------------------------------------
@@ -2095,6 +2103,13 @@ export class ViewportController {
 	 * (updatePlace), which is the one that stands.
 	 */
 	private ahead = false;
+	/** Counts what has been shown ahead, to know whether anything was since. */
+	private aheadShown = 0;
+	/** Marks the view as ahead of the host's place, and answers which showing this is. */
+	private showAhead(): number {
+		this.ahead = true;
+		return ++this.aheadShown;
+	}
 	/** The ids last shown by showKept: the same set again for the same ids, as moveRows follows a move by its set. */
 	private keptIds: ReadonlySet<number> | null = null;
 
@@ -2163,7 +2178,7 @@ export class ViewportController {
 			}
 		}
 		this.boxesMoved();
-		this.ahead = true;
+		this.showAhead();
 		// Just the rows where the view can; the scene whole, its rows only, where not.
 		if (!view.moveRows?.(this.place, ids)) view.setScene(this.place, true);
 		this.refreshSelection();

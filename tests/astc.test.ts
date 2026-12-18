@@ -15,6 +15,7 @@ import {
 	astcFits,
 	astcLayout,
 } from "../src/extensions/placeEditor/app/viewport/astc.js";
+import { dawnGpu } from "./dawnGpu.js";
 
 /** Dawn's GPU objects, held for the module's life: collected, Dawn's binding can crash the process. */
 const held: unknown[] = [];
@@ -23,8 +24,7 @@ async function dawn(): Promise<GPUDevice | null> {
 	try {
 		const { create, globals } = await import("webgpu");
 		Object.assign(globalThis, globals);
-		const gpu = create([]);
-		held.push(gpu);
+		const gpu = await dawnGpu(create, held);
 		const adapter = await gpu.requestAdapter();
 		held.push(adapter);
 		const device = (await adapter?.requestDevice()) ?? null;

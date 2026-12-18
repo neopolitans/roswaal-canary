@@ -152,6 +152,7 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
+import { SSR_BLOCK, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
@@ -349,6 +350,172 @@ export function placeShaderText(half: boolean): string {
 export function gridOnceShader(half: boolean): string {
 	const text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
 	if (text === SHADER) throw new Error("gridLamps is not in the place's shader");
+	return (half ? HALF.on : HALF.off) + text;
+}
+
+/**
+ * The mirror's share of a surface, as surface() mixes it in: what an
+ * SSREffect's shader has its own of (SSR_MIRROR).
+ */
+const MIRROR_WGSL = /* wgsl */ `			if (mirror > 0.001) {
+				c = mix(c, envSees(i.world, r, vis, 0.0), mirror);
+				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, mirror); }
+			}
+`;
+const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of what it does already and
+			// its material's weight, by Intensity, and that share of its
+			// reflection is the kept frame's where the ray meets it (ssrSees).
+			// With Intensity 0, the mirror's own share, of the sky and the cube, as ever.
+			let wet = ssrU.opt.x * max(mirror, ssrWeight(row));
+			let most = max(mirror, wet);
+			if (most > 0.001) {
+				var seen = envSees(i.world, r, vis, 0.0);
+				if (wet > 0.001) {
+					let s = ssrSees(i, n, r, a.y);
+					seen = mix(seen, s.rgb, s.a * wet / most);
+				}
+				c = mix(c, seen, most);
+				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, most); }
+			}
+`;
+/** Where an SSREffect's shader declares what it reads: after the cube's own read. */
+const SSR_AFTER = /* wgsl */ `	return textureSampleLevel(reflCube, reflSampler, o + dir * t, lod);
+}
+`;
+const SSR_WGSL = /* wgsl */ `// An SSREffect, Roswaal's own (ssr.ts): the frame the place was last drawn
+// into, kept small (WebGpuView.keepSeen), its light as surface() gives it
+// and in its alpha each pixel's distance from that frame's eye; SSR_FAR
+// where nothing was drawn. A blank one, a texel across, wherever none is
+// kept: the cube's faces, the lamps' pass, and until a frame has been.
+@group(0) @binding(27) var ssrSeen: texture_2d<f32>;
+// vp, eye: what the kept frame was drawn with and from; eye.w 0, none kept.
+// opt: Intensity, MaxDistance, Thickness, the samples along a ray.
+// how: the halvings after them, the kept frame's smallest level, the reads
+// where the ray lands, and the view's height over its distance (1 / tan of
+// half FieldOfView). mats: each material's weight, by its row (ssrWeights).
+struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_BLOCK - SSR_WEIGHTS_AT) / 4}> };
+@group(0) @binding(28) var<uniform> ssrU: SsrU;
+fn ssrWeight(row: u32) -> f32 { return ssrU.mats[row >> 2u][row & 3u]; }
+// A mirrored ray as the kept frame sees it: where it starts and the way it
+// goes, how far it is followed, and its two ends on that frame's screen
+// (-1 to 1) with 1 over their depths, between which a straight line on the
+// screen is the ray.
+struct SsrRay { origin: vec3f, dir: vec3f, reach: f32, s0: vec2f, s1: vec2f, k0: f32, k1: f32 };
+// The ray a share s of the way along its line on the screen: where that is
+// in the kept frame, 0 to 1 across and down; how far the ray is behind what
+// the frame shows there, in studs (under 0, in front); and how far along
+// the ray it is.
+fn ssrBehind(r: SsrRay, s: f32, size: vec2f) -> vec4f {
+	let t = r.reach * s * r.k1 / mix(r.k0, r.k1, s);
+	let ndc = mix(r.s0, r.s1, s);
+	let uv = clamp(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2f(0.0), vec2f(1.0) - 0.5 / size);
+	let there = textureLoad(ssrSeen, vec2i(uv * size), 0).a;
+	return vec4f(uv, distance(r.origin + r.dir * t, ssrU.eye.xyz) - there, t);
+}
+// What a reflecting pixel sees of the kept frame along its mirrored ray,
+// and in alpha how much of its reflection that is: 0 where the ray leaves
+// the frame, goes behind something deeper than Thickness, or meets nothing
+// within MaxDistance, and the reflection round the camera stands.
+// The ray is followed across the kept frame's screen, its samples evenly
+// apart there and no closer than a texel, so what a part stands on is found
+// as finely as what is far off; then the crossing is halved down. A rougher
+// material (a lower gloss) spreads the ray: it is turned a little by a
+// noise fixed to the part, so the reflection breaks up and, on a floor seen
+// at a low angle, runs into streaks toward the eye as a wet one's does; and
+// what it lands on is read from a smaller level of the kept frame, the
+// wider its spread there. The turn falls off faster than the spread, so
+// Glass and SmoothPlastic stay mirrors: at the spread's own width their
+// reflections' edges rippled like water's (a capture, 18 Dec 2026). Nothing
+// in it changes from frame to frame, so a still camera's reflection is still.
+fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32) -> vec4f {
+	let size = vec2f(textureDimensions(ssrSeen));
+	if (ssrU.eye.w < 0.5 || size.x < 1.5) { return vec4f(0.0); }
+	let spread = 0.35 / (1.0 + gloss * 0.25);
+	let q = i.local * 2.5;
+	let turn = vec3f(noise3(q), noise3(q.yzx + vec3f(19.7)), noise3(q.zxy + vec3f(47.3))) - vec3f(0.5);
+	var dir = normalize(mirrored + turn * min(spread * 2.0, spread * spread * 12.0));
+	// Never into its own surface.
+	dir = normalize(dir + n * max(0.03 - dot(dir, n), 0.0));
+	// Clear of its own surface, by what the kept distances can tell apart.
+	let slack = 0.02 + distance(i.world, u.camPos.xyz) * 0.004;
+	var ray: SsrRay;
+	ray.origin = i.world + n * slack;
+	ray.dir = dir;
+	let h0 = ssrU.vp * vec4f(ray.origin, 1.0);
+	if (h0.w <= 0.05) { return vec4f(0.0); }
+	let dh = ssrU.vp * vec4f(dir, 0.0);
+	// As far as MaxDistance, and never to behind the kept frame's eye.
+	ray.reach = ssrU.opt.y;
+	if (dh.w < 0.0) { ray.reach = min(ray.reach, (h0.w - 0.05) / -dh.w); }
+	let h1 = h0 + dh * ray.reach;
+	ray.k0 = 1.0 / h0.w;
+	ray.k1 = 1.0 / h1.w;
+	ray.s0 = h0.xy * ray.k0;
+	ray.s1 = h1.xy * ray.k1;
+	// Only as far as the frame's edge: past it there is nothing kept.
+	let run = ray.s1 - ray.s0;
+	var last = 1.0;
+	if (abs(run.x) > 1e-6) { last = min(last, (sign(run.x) - ray.s0.x) / run.x); }
+	if (abs(run.y) > 1e-6) { last = min(last, (sign(run.y) - ray.s0.y) / run.y); }
+	if (last <= 0.0) { return vec4f(0.0); }
+	let count = clamp(i32(ceil(length(run * last * size * 0.5))), 1, i32(ssrU.opt.w));
+	let stride = last / f32(count);
+	// Each pixel's samples begin a little apart, so where they miss is grain, not bands.
+	let start = stride * (0.25 + 0.75 * hash1(i.clip.xy));
+	var before = vec2f(0.0);
+	var found = -1.0;
+	for (var k = 0; k < count; k++) {
+		let s = start + stride * f32(k);
+		let at = ssrBehind(ray, s, size);
+		// Behind something no deeper than Thickness, or than the ray came since it was last in front.
+		if (at.z > slack && at.z < ssrU.opt.z + (at.w - before.y)) {
+			found = s;
+			break;
+		}
+		before = vec2f(s, at.w);
+	}
+	if (found < 0.0) { return vec4f(0.0); }
+	var near = before.x;
+	var far = found;
+	let halvings = i32(ssrU.how.x);
+	for (var k = 0; k < halvings; k++) {
+		let mid = 0.5 * (near + far);
+		if (ssrBehind(ray, mid, size).z > slack) { far = mid; } else { near = mid; }
+	}
+	let at = ssrBehind(ray, far, size);
+	// Halved down to an edge it passed behind, not onto a surface: nothing met.
+	if (at.z > ssrU.opt.z + slack) { return vec4f(0.0); }
+	// The spread where it lands, in the kept frame's texels, picks the level.
+	let landed = max(distance(ray.origin + dir * at.w, ssrU.eye.xyz), 0.1);
+	let wide = spread * at.w / landed * ssrU.how.w * size.y * 0.5;
+	let level = clamp(log2(max(wide, 1.0)), 0.0, ssrU.how.y);
+	var light = textureSampleLevel(ssrSeen, reflSampler, at.xy, level).rgb;
+	if (ssrU.how.z > 1.5) {
+		// Twice more along the ray's way across the screen: the streak, drawn out.
+		let along = run * vec2f(0.5, -0.5);
+		let off = along / max(length(along), 1e-5) * (wide * 1.5 + 1.0) / size;
+		light = 0.5 * light + 0.25 * (textureSampleLevel(ssrSeen, reflSampler, at.xy + off, level).rgb + textureSampleLevel(ssrSeen, reflSampler, at.xy - off, level).rgb);
+	}
+	let edge = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
+	let share = smoothstep(0.0, 0.06, edge) * (1.0 - smoothstep(0.75, 1.0, at.w / ssrU.opt.y));
+	return vec4f(light, share);
+}
+`;
+
+/**
+ * The place's shader with an SSREffect drawn (ssr.ts): the lit pipelines'
+ * module where the place has one and the level draws it (FEATURE_BIT.ssr),
+ * and no other's. The place's own shader is left as it is, text and
+ * bindings: an SSREffect's kept frame is one sampled texture more than the
+ * images' pipelines have room for beside their own (16 a stage), so only
+ * the parts' pipelines are built from this, with a layout of their own
+ * (WebGpuView.ssrLayouts). `once`: over gridOnceShader's text.
+ */
+export function ssrShader(half: boolean, once = false): string {
+	const base = once ? SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE) : SHADER;
+	const text = base.replace(SSR_AFTER, SSR_AFTER + SSR_WGSL).replace(MIRROR_WGSL, SSR_MIRROR);
+	if (!text.includes(SSR_WGSL) || !text.includes(SSR_MIRROR))
+		throw new Error("the mirror's read is not in the place's shader");
 	return (half ? HALF.on : HALF.off) + text;
 }
 
@@ -843,6 +1010,92 @@ ${
 		: "	let d = textureLoad(placeDepth, px, 0);"
 }
 	return Copied(d / (1.0 + cp.k.z), vec4f(0.0));
+}
+`;
+}
+
+/** Where the kept frame has nothing drawn, its distance: past any a half float's steps tell apart. */
+const SSR_FAR = 60000;
+
+/** A 3 by 3 matrix's inverse, nine numbers in the order given. */
+function inverse3(m: readonly number[]): number[] {
+	const [a, b, c, d, e, f, g, h, k] = m;
+	const det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+	return [
+		e * k - f * h,
+		c * h - b * k,
+		b * f - c * e,
+		f * g - d * k,
+		a * k - c * g,
+		c * d - a * f,
+		d * h - e * g,
+		b * g - a * h,
+		a * e - b * d,
+	].map((v) => v / det);
+}
+
+/** The ACES fit's two matrices as aces() writes them, undone: see ssrSeenWgsl's shownBack. */
+const ACES_IN_BACK = inverse3([
+	0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777,
+]);
+const ACES_OUT_BACK = inverse3([
+	1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602,
+]);
+
+/**
+ * An SSREffect's kept frame (ssr.ts): the frame the place was drawn into,
+ * made small, with each pixel's distance from the eye in its alpha, then
+ * each smaller level from the one above. The frame holds what the screen
+ * shows, after the display's curve; a reflection is mixed into a surface's
+ * light before that curve, so the curve is undone here (shownBack), and a
+ * mirror shows what it reflects as the screen shows it. The brightest the
+ * curve can give is held under its limit: undone, pure white is a light no
+ * number says, and just under it one about twelve times mid white. A colour
+ * the curve never gives, as Neon's, which is drawn past it, comes back with
+ * a channel under 0, and is kept so: put through the curve again it is
+ * the colour it was, where held at 0 it came out near white.
+ * Depth 0, nothing drawn: SSR_FAR, which no ray goes behind.
+ */
+function ssrSeenWgsl(multisampled: boolean): string {
+	const mat = (m: readonly number[]) => `mat3x3f(${m.map((v) => v.toFixed(7)).join(", ")})`;
+	return `
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var srcSampler: sampler;
+@vertex fn vsWhole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+// A level from the one above: a texel's four, averaged by the sampler halfway between them.
+@fragment fn fsHalve(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let size = vec2f(textureDimensions(src)) * 0.5;
+	return textureSampleLevel(src, srcSampler, at.xy / max(floor(size), vec2f(1.0)), 0.0);
+}
+@group(0) @binding(2) var placeDepth: ${multisampled ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
+// inv: the frame's view-projection, inverted. eye: the eye, and in w the
+// exposure the display's curve was drawn with. size: this target's.
+struct KeepU { inv: mat4x4f, eye: vec4f, size: vec4f };
+@group(0) @binding(3) var<uniform> ku: KeepU;
+fn shownBack(shown: vec3f) -> vec3f {
+	let y = clamp(${mat(ACES_OUT_BACK)} * pow(shown, vec3f(2.2)), vec3f(0.0), vec3f(0.98));
+	let p = vec3f(1.0) - 0.983729 * y;
+	let q = vec3f(0.0245786) - 0.4329510 * y;
+	let r = vec3f(0.000090537) + 0.238081 * y;
+	let v = (sqrt(q * q + 4.0 * p * r) - q) / (2.0 * p);
+	return ${mat(ACES_IN_BACK)} * v / max(ku.eye.w, 1e-4);
+}
+@fragment fn fsKeep(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let uv = at.xy / ku.size.xy;
+	let shown = textureSampleLevel(src, srcSampler, uv, 0.0).rgb;
+	let full = vec2f(textureDimensions(placeDepth));
+	let px = min(vec2i(uv * full), vec2i(full) - vec2i(1));
+	let depth = textureLoad(placeDepth, px, 0);
+	var away = ${SSR_FAR}.0;
+	if (depth > 0.0) {
+		let mid = (vec2f(px) + vec2f(0.5)) / full;
+		let w = ku.inv * vec4f(mid.x * 2.0 - 1.0, 1.0 - mid.y * 2.0, depth, 1.0);
+		away = min(distance(w.xyz / w.w, ku.eye.xyz), ${SSR_FAR}.0);
+	}
+	return vec4f(shownBack(shown), away);
 }
 `;
 }
@@ -5015,6 +5268,11 @@ export class WebGpuView implements ViewRenderer {
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
 		// first use: what is timed is drawn with them, not with what stands in.
+		// An SSREffect's kept frame's pipelines, where one is drawn.
+		if (bits & FEATURE_BIT.ssr) {
+			this.wantSeenPipes();
+			waits.push(this.ssrSeenPending ?? Promise.resolve());
+		}
 		for (const kind of this.passesWanted()) {
 			this.passFor(kind, bits);
 			waits.push(this.passPending.get(passKey(kind, bits)) ?? Promise.resolve());
@@ -5103,6 +5361,8 @@ export class WebGpuView implements ViewRenderer {
 		if (!this.glowing)
 			bits &= ~(FEATURE_BIT.neon | FEATURE_BIT.neonGlow | FEATURE_BIT.lava | FEATURE_BIT.lavaHalo);
 		if (!this.grainy) bits &= ~FEATURE_BIT.grain;
+		// An SSREffect drawn: a bit no switch has, as the grid's are.
+		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
 		return this.lampBit(bits);
 	}
 
@@ -5126,14 +5386,17 @@ export class WebGpuView implements ViewRenderer {
 			const kinds = Object.keys(this.litDescs) as LitKind[];
 			const pending = Promise.all(
 				kinds.map((kind) => {
-					const desc = this.litDescs[kind]!;
+					const desc = this.ssrDesc(kind, this.litDescs[kind]!, bits);
 					const fragment = desc.fragment!;
 					const built = {
 						...desc,
 						// As a u32: a bit at 2^31 would make the bits negative here.
 						fragment: {
 							...fragment,
-							module: this.litModule(fragment.module, bits),
+							module:
+								desc === this.litDescs[kind]
+									? this.litModule(fragment.module, bits)
+									: fragment.module,
 							constants: { ...fragment.constants, FEATURES: bits >>> 0 },
 						},
 					};
@@ -5148,6 +5411,11 @@ export class WebGpuView implements ViewRenderer {
 						LitKind,
 						GPURenderPipeline
 					>;
+					// An SSREffect's own draw with its group: see litGroup.
+					kinds.forEach((k, i) => {
+						if (this.ssrDesc(k, this.litDescs[k]!, bits) !== this.litDescs[k])
+							this.ssrPipes.add(pipes[i]);
+					});
 					this.litBuilt.set(bits, set);
 					this.litLast = set;
 					// The passes for the same switches next, after the set the
@@ -5596,50 +5864,55 @@ export class WebGpuView implements ViewRenderer {
 				],
 			},
 		];
-		const layout = d.createBindGroupLayout({
-			entries: [
-				{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} },
-				{ binding: 1, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
-				{ binding: 2, visibility: STAGE.FRAGMENT, sampler: {} },
-				{ binding: 3, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
-				{ binding: 4, visibility: STAGE.FRAGMENT, sampler: {} },
-				{ binding: 5, visibility: STAGE.FRAGMENT, texture: {} },
-				{
-					binding: 6,
-					visibility: STAGE.FRAGMENT,
-					texture: { sampleType: "depth", viewDimension: "2d-array" },
-				},
-				{ binding: 7, visibility: STAGE.FRAGMENT, sampler: { type: "comparison" } },
-				{ binding: 8, visibility: STAGE.FRAGMENT, buffer: {} },
-				{ binding: 9, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
-				{ binding: 10, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
-				{ binding: 11, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
-				{
-					binding: 12,
-					visibility: STAGE.FRAGMENT,
-					texture: { sampleType: "depth", viewDimension: "2d-array" },
-				},
-				{ binding: 13, visibility: STAGE.FRAGMENT, buffer: {} },
-				{ binding: 14, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
-				{ binding: 15, visibility: STAGE.FRAGMENT, sampler: {} },
-				{ binding: 16, visibility: STAGE.FRAGMENT, texture: { viewDimension: "cube" } },
-				{ binding: 17, visibility: STAGE.FRAGMENT, sampler: {} },
-				{ binding: 18, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
-				{ binding: 19, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
-				{ binding: 20, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
-				{ binding: 21, visibility: STAGE.FRAGMENT, buffer: {} },
-				{ binding: 22, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
-				{ binding: 23, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
-				{ binding: 24, visibility: STAGE.FRAGMENT, sampler: {} },
-				{ binding: 25, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
-				{
-					binding: 26,
-					visibility: STAGE.FRAGMENT,
-					texture: { sampleType: "depth", viewDimension: "2d-array" },
-				},
-			],
-		});
+		const groupEntries: GPUBindGroupLayoutEntry[] = [
+			{ binding: 0, visibility: STAGE.VERTEX | STAGE.FRAGMENT, buffer: {} },
+			{ binding: 1, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
+			{ binding: 2, visibility: STAGE.FRAGMENT, sampler: {} },
+			{ binding: 3, visibility: STAGE.FRAGMENT, texture: { viewDimension: "2d-array" } },
+			{ binding: 4, visibility: STAGE.FRAGMENT, sampler: {} },
+			{ binding: 5, visibility: STAGE.FRAGMENT, texture: {} },
+			{
+				binding: 6,
+				visibility: STAGE.FRAGMENT,
+				texture: { sampleType: "depth", viewDimension: "2d-array" },
+			},
+			{ binding: 7, visibility: STAGE.FRAGMENT, sampler: { type: "comparison" } },
+			{ binding: 8, visibility: STAGE.FRAGMENT, buffer: {} },
+			{ binding: 9, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
+			{ binding: 10, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
+			{ binding: 11, visibility: STAGE.FRAGMENT, buffer: { type: "read-only-storage" } },
+			{
+				binding: 12,
+				visibility: STAGE.FRAGMENT,
+				texture: { sampleType: "depth", viewDimension: "2d-array" },
+			},
+			{ binding: 13, visibility: STAGE.FRAGMENT, buffer: {} },
+			{ binding: 14, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+			{ binding: 15, visibility: STAGE.FRAGMENT, sampler: {} },
+			{ binding: 16, visibility: STAGE.FRAGMENT, texture: { viewDimension: "cube" } },
+			{ binding: 17, visibility: STAGE.FRAGMENT, sampler: {} },
+			{ binding: 18, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
+			{ binding: 19, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
+			{ binding: 20, visibility: STAGE.FRAGMENT, texture: { sampleType: "unfilterable-float" } },
+			{ binding: 21, visibility: STAGE.FRAGMENT, buffer: {} },
+			{ binding: 22, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+			{ binding: 23, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+			{ binding: 24, visibility: STAGE.FRAGMENT, sampler: {} },
+			{ binding: 25, visibility: STAGE.FRAGMENT, texture: { viewDimension: "3d" } },
+			{
+				binding: 26,
+				visibility: STAGE.FRAGMENT,
+				texture: { sampleType: "depth", viewDimension: "2d-array" },
+			},
+		];
+		const layout = d.createBindGroupLayout({ entries: groupEntries });
 		this.layout = layout;
+		// Kept for an SSREffect's own layout, these and two more: see ssrLayoutsNow.
+		this.layoutEntries = groupEntries;
+		this.ssrUniform = d.createBuffer({
+			size: SSR_BLOCK * 4,
+			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
+		});
 		// Bound where the half-size pass's targets are not held: see holdLampTargets.
 		this.lampBlank = d.createTexture({
 			size: [1, 1],
@@ -8426,6 +8699,9 @@ fn at(c: vec2i) -> u32 {
 		u.set(debug, 84);
 		u.set([this.lodBias + this.lookStep, ...this.glowLeast()], 88);
 		this.device.queue.writeBuffer(this.uniform, 0, u);
+		// For the frame kept for an SSREffect: zenith.w, and the view's height over its distance.
+		this.exposureNow = u[47];
+		this.focalNow = 1 / Math.tan((camera.fovY ?? FOV) / 2);
 	}
 
 	/**
@@ -8626,6 +8902,7 @@ fn at(c: vec2i) -> u32 {
 		const litBits = this.litBits();
 		// Before anything of the frame is encoded: see releaseIdle.
 		this.holdLampTargets(litBits);
+		this.holdSeen(litBits);
 		this.releaseIdle();
 		let encoder = this.device.createCommandEncoder();
 		this.clearNewGlow(encoder);
@@ -8916,7 +9193,12 @@ fn at(c: vec2i) -> u32 {
 		// none composited: Glow or Bloom alone cost the A12X 40 Hz in a corridor
 		// that held 60 without (3 Dec 2026). At rest the frame is kept, so the
 		// place is held (heldPlace), the composite laying the glow alike.
-		const moveBase = !post && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
+		// An SSREffect: the frame is kept for the next one's reflections, so
+		// the place is drawn into its own texture, moving or still, and its
+		// depth is kept to be read with it (keepSeen).
+		const ssrOn = (litBits & FEATURE_BIT.ssr) !== 0 && this.seenReady();
+		const moveBase =
+			!post && !ssrOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
 		// after the place but the glow: the place drawn straight into the
 		// canvas as without one, its pass ended to read it, and the depth of
@@ -8943,7 +9225,9 @@ fn at(c: vec2i) -> u32 {
 		// to it after: Neon's glow, or a post effect, or a depth of field not
 		// blended over it; or a heatmap's colours.
 		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat ? this.compositeGroup : undefined;
+			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn
+				? this.compositeGroup
+				: undefined;
 		const q = this.device.queue;
 		q.writeBuffer(
 			this.postParams[2],
@@ -9054,7 +9338,7 @@ fn at(c: vec2i) -> u32 {
 			halfFx ||
 			(!!glow && (this.handleDraws.length > 0 || (!!this.selection && this.hideBehind))) ||
 			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
-		const depthAfter = depthPast || dof;
+		const depthAfter = depthPast || dof || ssrOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
@@ -9124,7 +9408,10 @@ fn at(c: vec2i) -> u32 {
 			!up &&
 			!!this.frame &&
 			!!this.depth &&
-			!!this.frameVp;
+			!!this.frameVp &&
+			// Its reflections are a frame behind what they reflect: held only
+			// once two frames from this view have been kept, so they are this view's.
+			(!ssrOn || this.ssrSeenStill >= 2);
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -9221,18 +9508,21 @@ fn at(c: vec2i) -> u32 {
 					return lean ? use.solidWrite : use.solid;
 				};
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
-					pass.setPipeline(pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
+					this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
 					this.solids(pass);
 				} else {
-					pass.setPipeline(pick(grid));
+					this.setLit(pass, pick(grid));
 					this.solids(pass, this.steady, false, this.runsGrid, true);
-					pass.setPipeline(pick(this.darkFor(litBits)));
+					this.setLit(pass, pick(this.darkFor(litBits)));
 					this.solids(pass, this.steady, false, this.runsDark, true);
 					// The rest, and every draw no group has (one with no chunks), whole.
-					pass.setPipeline(pick(null));
+					this.setLit(pass, pick(null));
 					this.solids(pass, this.steady, false, this.runsRest);
 				}
+				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
+				// The place's own group again, for all that is drawn after the parts.
+				this.litDone(pass);
 				this.count(this.draws);
 				if (glowSplit)
 					({ pass, encoder } = this.glowBeforeCovers(
@@ -9265,14 +9555,16 @@ fn at(c: vec2i) -> u32 {
 					if (this.glass.length > 0) {
 						pass.setPipeline(this.glassDepth);
 						this.solids(pass, this.glass);
-						pass.setPipeline(lit.glassBlended);
+						this.setLit(pass, lit.glassBlended);
 						this.solids(pass, this.glass);
+						this.litDone(pass);
 						this.count(this.glass);
 					}
 					if (this.clear.length > 0) {
 						this.sortClear(camera.eye);
-						pass.setPipeline(lit.blended);
+						this.setLit(pass, lit.blended);
 						this.solids(pass, this.clear);
+						this.litDone(pass);
 						this.count(this.clear);
 					}
 				}
@@ -9330,6 +9622,11 @@ fn at(c: vec2i) -> u32 {
 				this.drawHalfEffects(encoder, camera);
 			}
 			encoder = this.cut(encoder, "place");
+			// A held place is the kept frame's own, but for its effects: not kept again.
+			if (ssrOn && !placeHeld) {
+				this.keepSeen(encoder, camera);
+				encoder = this.cut(encoder, "reflections");
+			}
 			if (glowing) {
 				// Its see-through parts sorted by the place's pass, for this frame's eye.
 				// Held: its full-size source as it was, made small again for the blur.
@@ -11536,6 +11833,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	/** The shaders' textures and samplers, made again when one is replaced. */
 	private rebind(): void {
 		this.bind = this.bindWith(this.reflCube, this.skyUniform, true, true);
+		this.ssrBind = null;
 		this.lampBind = this.bindWith(this.reflCube, this.skyUniform, false, true);
 		// The cube's own faces are drawn with a blank one in its place, and
 		// with the new cells, not an ease's: drawn at the swap, as before,
@@ -11565,47 +11863,373 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		lamps = false,
 		eased = false,
 	): GPUBindGroup {
+		return this.device.createBindGroup({
+			layout: this.layout,
+			entries: this.bindEntries(cube, sky, lamps, eased),
+		});
+	}
+
+	/** bindWith's group, entry by entry: an SSREffect's own group has these and two more (ssrBindNow). */
+	private bindEntries(
+		cube: GPUTexture,
+		sky: GPUBuffer,
+		lamps: boolean,
+		eased: boolean,
+	): GPUBindGroupEntry[] {
 		// Blank too where the half-size pass is not drawn and its targets are not held.
 		const light = (lamps && this.lampLight) || this.lampBlank;
 		const shine = (lamps && this.lampShine) || this.lampBlank;
 		const facing = (lamps && this.lampNormal) || this.lampBlank;
 		const nearEase = eased && this.easeNear.running ? this.easeSets.near : undefined;
 		const coarseEase = eased && this.easeCoarse.running ? this.easeSets.coarse : undefined;
-		return this.device.createBindGroup({
-			layout: this.layout,
+		return [
+			{ binding: 0, resource: { buffer: this.uniform } },
+			{ binding: 1, resource: this.looks.createView({ dimension: "2d-array" }) },
+			{ binding: 2, resource: this.lookSampler },
+			{ binding: 3, resource: this.skyImages!.createView({ dimension: "2d-array" }) },
+			{ binding: 4, resource: this.skySampler },
+			{ binding: 5, resource: viewOf(this.sunTexture!) },
+			{ binding: 6, resource: this.skyMaps.createView({ dimension: "2d-array" }) },
+			{ binding: 7, resource: this.skyCompare },
+			{ binding: 8, resource: { buffer: sky } },
+			{ binding: 9, resource: { buffer: this.lightBuffers.data } },
+			{ binding: 10, resource: { buffer: this.lightBuffers.table } },
+			{ binding: 11, resource: { buffer: this.lightBuffers.index } },
+			{ binding: 12, resource: this.sunMaps.createView({ dimension: "2d-array" }) },
+			{ binding: 13, resource: { buffer: this.cascadeUniform } },
+			{
+				binding: 14,
+				resource: (nearEase ?? this.cells[this.cellsRead]).createView({ dimension: "3d" }),
+			},
+			{ binding: 15, resource: this.cellSampler },
+			{ binding: 16, resource: cube.createView({ dimension: "cube" }) },
+			{ binding: 17, resource: this.reflSampler },
+			{ binding: 18, resource: viewOf(light) },
+			{ binding: 19, resource: viewOf(shine) },
+			{ binding: 20, resource: viewOf(facing) },
+			...this.gridEntries(),
+			{
+				binding: 25,
+				resource: (coarseEase ?? this.coarse[this.coarseRead]).createView({ dimension: "3d" }),
+			},
+			{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
+		];
+	}
+
+	// -- SSREffect, Roswaal's own: see ssr.ts and ssrShader --------------------------------
+
+	private ssrUniform!: GPUBuffer;
+	/** The place's group's layout, entry by entry: see init. */
+	private layoutEntries: GPUBindGroupLayoutEntry[] = [];
+	/**
+	 * An SSREffect's parts' pipelines read the place's group and two
+	 * bindings more, the kept frame and its block (ssrShader): a layout of
+	 * their own, made when the first is built, and no other pipeline's.
+	 */
+	private ssrLayouts: { group: GPUBindGroupLayout; pipeline: GPUPipelineLayout } | null = null;
+	private ssrLayoutsNow(): { group: GPUBindGroupLayout; pipeline: GPUPipelineLayout } {
+		if (this.ssrLayouts) return this.ssrLayouts;
+		const d = this.device;
+		const group = d.createBindGroupLayout({
 			entries: [
-				{ binding: 0, resource: { buffer: this.uniform } },
-				{ binding: 1, resource: this.looks.createView({ dimension: "2d-array" }) },
-				{ binding: 2, resource: this.lookSampler },
-				{ binding: 3, resource: this.skyImages!.createView({ dimension: "2d-array" }) },
-				{ binding: 4, resource: this.skySampler },
-				{ binding: 5, resource: viewOf(this.sunTexture!) },
-				{ binding: 6, resource: this.skyMaps.createView({ dimension: "2d-array" }) },
-				{ binding: 7, resource: this.skyCompare },
-				{ binding: 8, resource: { buffer: sky } },
-				{ binding: 9, resource: { buffer: this.lightBuffers.data } },
-				{ binding: 10, resource: { buffer: this.lightBuffers.table } },
-				{ binding: 11, resource: { buffer: this.lightBuffers.index } },
-				{ binding: 12, resource: this.sunMaps.createView({ dimension: "2d-array" }) },
-				{ binding: 13, resource: { buffer: this.cascadeUniform } },
-				{
-					binding: 14,
-					resource: (nearEase ?? this.cells[this.cellsRead]).createView({ dimension: "3d" }),
-				},
-				{ binding: 15, resource: this.cellSampler },
-				{ binding: 16, resource: cube.createView({ dimension: "cube" }) },
-				{ binding: 17, resource: this.reflSampler },
-				{ binding: 18, resource: viewOf(light) },
-				{ binding: 19, resource: viewOf(shine) },
-				{ binding: 20, resource: viewOf(facing) },
-				...this.gridEntries(),
-				{
-					binding: 25,
-					resource: (coarseEase ?? this.coarse[this.coarseRead]).createView({ dimension: "3d" }),
-				},
-				{ binding: 26, resource: this.skyWhole.createView({ dimension: "2d-array" }) },
+				...this.layoutEntries,
+				{ binding: 27, visibility: STAGE.FRAGMENT, texture: {} },
+				{ binding: 28, visibility: STAGE.FRAGMENT, buffer: {} },
 			],
 		});
+		this.ssrLayouts = { group, pipeline: d.createPipelineLayout({ bindGroupLayouts: [group] }) };
+		return this.ssrLayouts;
+	}
+	/** ssrShader's modules, by whether over gridOnceShader's text: made when a pipeline first asks. */
+	private ssrModules = new Map<boolean, GPUShaderModule>();
+	/** The pipelines built from them, which draw with ssrBindNow's group, not the place's. */
+	private ssrPipes = new WeakSet<GPURenderPipeline>();
+	/** That group as it is now: made again after the place's is (rebind). */
+	private ssrBind: GPUBindGroup | null = null;
+	/** Whether the pass being drawn has it at group 0: see litGroup. */
+	private ssrBound = false;
+
+	/**
+	 * A lit pipeline's descriptor for an SSREffect: the parts' four kinds
+	 * built from ssrShader's module with its layout. The lamps' pass and the
+	 * images, which read nothing of it, as they are.
+	 */
+	private ssrDesc(
+		kind: LitKind,
+		desc: GPURenderPipelineDescriptor,
+		bits: number,
+	): GPURenderPipelineDescriptor {
+		if ((bits & FEATURE_BIT.ssr) === 0 || kind === "lamps" || kind === "image") return desc;
+		const once = (bits & LIT_GRID_ONCE) !== 0;
+		let module = this.ssrModules.get(once);
+		if (!module) {
+			module = this.device.createShaderModule({ code: ssrShader(this.halfOn, once) });
+			this.ssrModules.set(once, module);
+		}
+		return {
+			...desc,
+			layout: this.ssrLayoutsNow().pipeline,
+			fragment: { ...desc.fragment!, module },
+		};
+	}
+
+	/** The group an SSREffect's pipelines draw with: the place's own entries, the kept frame and its block. */
+	private ssrBindNow(): GPUBindGroup {
+		this.ssrBind ??= this.device.createBindGroup({
+			layout: this.ssrLayoutsNow().group,
+			entries: [
+				...this.bindEntries(this.reflCube, this.skyUniform, true, true),
+				// A blank one where none is kept: a set built for an SSREffect drawn a moment after it went.
+				{ binding: 27, resource: viewOf(this.ssrSeen?.texture ?? this.lampBlank) },
+				{ binding: 28, resource: { buffer: this.ssrUniform } },
+			],
+		});
+		return this.ssrBind;
+	}
+
+	/** Group 0 as a lit pipeline reads it: an SSREffect's own for its pipelines, else the place's. */
+	private litGroup(pass: GPURenderPassEncoder, pipe: GPURenderPipeline): void {
+		const own = this.ssrPipes.has(pipe);
+		if (own === this.ssrBound) return;
+		pass.setBindGroup(0, own ? this.ssrBindNow() : this.bind);
+		this.ssrBound = own;
+	}
+	private setLit(pass: GPURenderPassEncoder, pipe: GPURenderPipeline): void {
+		this.litGroup(pass, pipe);
+		pass.setPipeline(pipe);
+	}
+	/** The place's group back at group 0, for what is drawn after the parts. */
+	private litDone(pass: GPURenderPassEncoder): void {
+		if (!this.ssrBound) return;
+		pass.setBindGroup(0, this.bind);
+		this.ssrBound = false;
+	}
+	/**
+	 * The frame kept for the next one's reflections: its levels' views, the
+	 * groups each is drawn from (the first from the frame and depth named),
+	 * and its pass's block.
+	 */
+	private ssrSeen: {
+		texture: GPUTexture;
+		levels: GPUTextureView[];
+		groups: (GPUBindGroup | null)[];
+		frame: GPUTexture | null;
+		depth: GPUTexture | null;
+		params: GPUBuffer;
+	} | null = null;
+	/** What the kept frame was drawn with and from; null, none kept yet. */
+	private ssrSeenFrom: { viewProj: Float32Array; eye: number[] } | null = null;
+	/** Frames in a row kept from the same view: see `holdable` in draw. */
+	private ssrSeenStill = 0;
+	/** The kept frame's two pipelines, for a depth of as many samples; null while they build. */
+	private ssrSeenPipes: {
+		layouts: [GPUBindGroupLayout, GPUBindGroupLayout];
+		keep: GPURenderPipeline;
+		halve: GPURenderPipeline;
+		samples: number;
+	} | null = null;
+	private ssrSeenBuilding = 0;
+	/** Their build, settled once built or failed: see pipelinesReady. */
+	private ssrSeenPending: Promise<void> | null = null;
+	/** The exposure the frame's display curve is drawn with: see setCamera. */
+	private exposureNow = 1;
+	/** 1 / tan of half the camera's FieldOfView: see ssrSees's how.w. */
+	private focalNow = 1;
+
+	/**
+	 * Whether an SSREffect is drawn: the place has one (and litFor left it
+	 * in), the level draws it, and the view is the picture itself, not a
+	 * debug view or a profile's probe.
+	 */
+	private ssrWanted(): boolean {
+		return (
+			ssrDrawn(this.lighting?.post, this.postOn, this.quality.ssr) &&
+			this.render.mode === "lit" &&
+			!this.probe
+		);
+	}
+
+	/**
+	 * The kept frame's texture held only while an SSREffect is drawn, at the
+	 * size its level and the view's give, and its pipelines asked for. Called
+	 * before anything of the frame is encoded, as holdLampTargets is.
+	 */
+	private holdSeen(bits: number): void {
+		const q = this.quality.ssr;
+		const settings = this.lighting?.post.ssr;
+		if ((bits & FEATURE_BIT.ssr) === 0 || !q || !settings) {
+			if (this.ssrSeen) {
+				this.dropSeen();
+				this.ssrBind = null;
+				// Intensity 0: a set built for it, drawn until the next is ready, mixes none in.
+				this.device.queue.writeBuffer(this.ssrUniform, 0, new Float32Array(SSR_BLOCK));
+			}
+			return;
+		}
+		this.wantSeenPipes();
+		const size = seenSize(this.width, this.height, q);
+		const was = this.ssrSeen?.texture;
+		if (
+			!was ||
+			was.width !== size.width ||
+			was.height !== size.height ||
+			was.mipLevelCount !== size.levels
+		) {
+			this.dropSeen();
+			const texture = this.device.createTexture({
+				size: [size.width, size.height],
+				mipLevelCount: size.levels,
+				format: "rgba16float",
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+				label: memoryLabel("frame", "the frame kept for SSR"),
+			});
+			this.ssrSeen = {
+				texture,
+				levels: Array.from({ length: size.levels }, (_, k) =>
+					texture.createView({ baseMipLevel: k, mipLevelCount: 1 }),
+				),
+				groups: Array.from({ length: size.levels }, () => null),
+				frame: null,
+				depth: null,
+				params: this.device.createBuffer({ size: 96, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }),
+			};
+			this.ssrBind = null;
+		}
+		const from = this.ssrSeenFrom;
+		this.device.queue.writeBuffer(
+			this.ssrUniform,
+			0,
+			ssrBlock(
+				settings,
+				q,
+				from && { ...from, levels: size.levels },
+				this.focalNow,
+			) as Float32Array<ArrayBuffer>,
+		);
+	}
+
+	private dropSeen(): void {
+		this.ssrSeen?.texture.destroy();
+		this.ssrSeen?.params.destroy();
+		this.ssrSeen = null;
+		this.ssrSeenFrom = null;
+		this.ssrSeenStill = 0;
+	}
+
+	/** The kept frame's pipelines, built once for the depth's samples: none drawn with till both are. */
+	private wantSeenPipes(): void {
+		const samples = this.samples;
+		if (this.ssrSeenPipes?.samples === samples || this.ssrSeenBuilding === samples) return;
+		this.ssrSeenPipes = null;
+		this.ssrSeenBuilding = samples;
+		const d = this.device;
+		const module = d.createShaderModule({ code: ssrSeenWgsl(samples > 1) });
+		const halveLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: STAGE.FRAGMENT, texture: {} },
+				{ binding: 1, visibility: STAGE.FRAGMENT, sampler: {} },
+			],
+		});
+		const keepLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: STAGE.FRAGMENT, texture: {} },
+				{ binding: 1, visibility: STAGE.FRAGMENT, sampler: {} },
+				{
+					binding: 2,
+					visibility: STAGE.FRAGMENT,
+					texture: { sampleType: "depth", multisampled: samples > 1 },
+				},
+				{ binding: 3, visibility: STAGE.FRAGMENT, buffer: {} },
+			],
+		});
+		const pipe = (layout: GPUBindGroupLayout, entryPoint: string) =>
+			d.createRenderPipelineAsync({
+				layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+				vertex: { module, entryPoint: "vsWhole" },
+				fragment: { module, entryPoint, targets: [{ format: "rgba16float" }] },
+				primitive: { topology: "triangle-list" },
+			});
+		// Not through `pipeline`: one that does not build leaves the effect out, said among the GPU's errors.
+		this.ssrSeenPending = Promise.all([
+			pipe(keepLayout, "fsKeep"),
+			pipe(halveLayout, "fsHalve"),
+		]).then(
+			([keep, halve]) => {
+				if (this.ssrSeenBuilding !== samples || this.destroyed) return;
+				this.ssrSeenBuilding = 0;
+				this.ssrSeenPipes = { layouts: [keepLayout, halveLayout], keep, halve, samples };
+				this.onRedraw?.();
+			},
+			(err) => this.noteGpuError(`SSR's kept frame did not build: ${String(err)}`),
+		);
+		this.compiling.push(this.ssrSeenPending);
+	}
+
+	/** Whether this frame can be kept, and so is drawn into the frame's own texture: see draw. */
+	private seenReady(): boolean {
+		return (
+			!!this.ssrSeen &&
+			!!this.frame &&
+			!!this.depth &&
+			!!this.compositeGroup &&
+			this.ssrSeenPipes?.samples === this.samples
+		);
+	}
+
+	/**
+	 * The frame, the place and its effects drawn into it, kept for the next
+	 * one's reflections: made small with each pixel's distance, then halved
+	 * level by level. Before the glow and the post effects are laid, so a
+	 * reflection has them laid over it once, as everything else has.
+	 */
+	private keepSeen(encoder: GPUCommandEncoder, camera: Camera): void {
+		const s = this.ssrSeen;
+		const pipes = this.ssrSeenPipes;
+		const frame = this.frame;
+		const depth = this.depth;
+		const vp = this.frameVp;
+		if (!s || !pipes || !frame || !depth || !vp) return;
+		const d = this.device;
+		if (s.frame !== frame || s.depth !== depth || !s.groups[0]) {
+			s.frame = frame;
+			s.depth = depth;
+			s.groups[0] = d.createBindGroup({
+				layout: pipes.layouts[0],
+				entries: [
+					{ binding: 0, resource: viewOf(frame) },
+					{ binding: 1, resource: this.reflSampler },
+					{ binding: 2, resource: viewOf(depth) },
+					{ binding: 3, resource: { buffer: s.params } },
+				],
+			});
+		}
+		const block = new Float32Array(24);
+		block.set(invert(vp), 0);
+		block.set([camera.eye[0], camera.eye[1], camera.eye[2], this.exposureNow], 16);
+		block.set([s.texture.width, s.texture.height, 0, 0], 20);
+		d.queue.writeBuffer(s.params, 0, block);
+		s.levels.forEach((view, k) => {
+			if (k > 0)
+				s.groups[k] ??= d.createBindGroup({
+					layout: pipes.layouts[1],
+					entries: [
+						{ binding: 0, resource: s.levels[k - 1] },
+						{ binding: 1, resource: this.reflSampler },
+					],
+				});
+			const pass = encoder.beginRenderPass({
+				timestampWrites: this.stamp(null),
+				colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }],
+			});
+			pass.setPipeline(k === 0 ? pipes.keep : pipes.halve);
+			pass.setBindGroup(0, s.groups[k]);
+			pass.draw(3);
+			pass.end();
+		});
+		const from = this.ssrSeenFrom;
+		this.ssrSeenStill = from && sameMatrix(from.viewProj, vp) ? this.ssrSeenStill + 1 : 0;
+		this.ssrSeenFrom = { viewProj: new Float32Array(vp), eye: [...camera.eye] };
+		this.redrawn.ssrKept++;
 	}
 
 	// -- the light grid: see gridLamps ---------------------------------------------------
@@ -11872,21 +12496,23 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (built !== undefined) return built;
 		this.solidPairs.set(features, null);
 		const make = (kind: "solid" | "solidWrite") => {
-			const desc = this.litDescs[kind];
-			if (!desc) return Promise.reject(new Error(`no ${kind}`));
+			const plain = this.litDescs[kind];
+			if (!plain) return Promise.reject(new Error(`no ${kind}`));
+			const desc = this.ssrDesc(kind, plain, features);
 			const fragment = desc.fragment!;
 			return this.device.createRenderPipelineAsync({
 				...desc,
 				// As a u32: see litFor.
 				fragment: {
 					...fragment,
-					module: this.litModule(fragment.module, features),
+					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
 					constants: { ...fragment.constants, FEATURES: features >>> 0 },
 				},
 			});
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
+				if (features & FEATURE_BIT.ssr) for (const p of [solid, solidWrite]) this.ssrPipes.add(p);
 				this.solidPairs.set(features, { solid, solidWrite });
 				this.onRedraw?.();
 			},
@@ -12511,6 +13137,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		particlesHalf: 0,
 		depthOfField: 0,
 		depthOfFieldGathered: 0,
+		ssrKept: 0,
 	};
 
 	redraws(): Redrawn {

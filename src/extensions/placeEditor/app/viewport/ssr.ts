@@ -1,0 +1,146 @@
+/**
+ * SSREffect, Roswaal's own (roswaalObjects.ts): screen-space reflections.
+ * What here is the renderer's arithmetic alone, so it is tested without a
+ * GPU: which quality levels draw it and how finely, each material's weight
+ * as the shader reads it, the uniform block, and what Properties says of it.
+ *
+ * How it is drawn (WebGPU; see webgpu.ts's SSR_SEEN and ssrSees): the frame
+ * the place was last drawn into is kept, made small, with each pixel's
+ * distance from the eye beside its light; a reflecting pixel of the next
+ * frame follows its mirrored ray through that picture, and where the ray
+ * goes behind something there, reflects it. Where it leaves the screen or
+ * meets nothing, the reflection is the one round the camera, as without it.
+ */
+
+import type { PostEffects, SsrSettings } from "../../core/lighting.js";
+import { MATERIALS } from "../../core/materials.js";
+
+/** How finely a quality level draws an SSREffect. */
+export interface SsrQuality {
+	/** The most samples along a reflected ray, evenly apart across the kept frame. */
+	steps: number;
+	/** Halvings between the last sample in front and the first behind. */
+	refine: number;
+	/** The kept frame's size, as the frame's divided by this. */
+	scale: number;
+	/** The kept frame's levels, each half the last: a rougher surface reads a smaller one. */
+	levels: number;
+	/** Reads of the kept frame where the ray lands: 1, or 3 spread along the ray, a streak. */
+	taps: number;
+}
+
+/** Below this level an SSREffect is not drawn: a phone's levels, where Studio has no shadow map either. */
+export const SSR_FROM_LEVEL = 10;
+
+/**
+ * A level's SSR; null where it is not drawn. Levels 10 to 15, a tablet's
+ * and a built-in GPU's: a quarter-size picture and at most 24 samples a
+ * ray. 16 to 21: half size and 48. Roswaal's own levels, from 22: the
+ * frame's own size, 96, and the streak's three reads. A ray is never
+ * sampled more often than once a texel of the picture, so a short one
+ * takes fewer.
+ */
+export function ssrQuality(level: number): SsrQuality | null {
+	if (!(level >= SSR_FROM_LEVEL)) return null;
+	if (level <= 15) return { steps: 24, refine: 3, scale: 4, levels: 3, taps: 1 };
+	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1 };
+	return { steps: 96, refine: 5, scale: 1, levels: 6, taps: 3 };
+}
+
+/** The kept frame's size for a view's, and how many levels it has: never past a level 1 texel across. */
+export function seenSize(
+	width: number,
+	height: number,
+	quality: SsrQuality,
+): { width: number; height: number; levels: number } {
+	const w = Math.max(1, Math.ceil(width / quality.scale));
+	const h = Math.max(1, Math.ceil(height / quality.scale));
+	const most = Math.floor(Math.log2(Math.max(w, h))) + 1;
+	return { width: w, height: h, levels: Math.max(1, Math.min(quality.levels, most)) };
+}
+
+/**
+ * Each material's weight, by its row in MATERIALS (the row a part's look
+ * names): what the SSREffect's Materials gives its name, within 0 and 1,
+ * and 0 for one not listed. A name MATERIALS has no row for does nothing.
+ */
+export function ssrWeights(materials: Readonly<Record<string, number>>): Float32Array {
+	const out = new Float32Array(MATERIALS.length);
+	MATERIALS.forEach((m, i) => {
+		const w = Object.hasOwn(materials, m.name) ? materials[m.name] : 0;
+		out[i] = Number.isFinite(w) ? Math.min(1, Math.max(0, w)) : 0;
+	});
+	return out;
+}
+
+/** The weights' place in the block, in floats, and the block's length: a vec4 for every four materials. */
+export const SSR_WEIGHTS_AT = 28;
+export const SSR_BLOCK = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
+
+/**
+ * The shader's block (SsrU): the view-projection the kept frame was drawn
+ * with, the eye it was drawn from and whether there is one, the effect's
+ * settings, how finely it is followed, then the materials' weights.
+ * `seen` null: no frame kept yet, so nothing is read from one. `focal`: 1
+ * over the tangent of half the camera's FieldOfView, which with the kept
+ * frame's height turns a width in studs at a distance into its texels.
+ */
+export function ssrBlock(
+	settings: SsrSettings,
+	quality: SsrQuality,
+	seen: { viewProj: ArrayLike<number>; eye: readonly number[]; levels: number } | null,
+	focal = 1,
+): Float32Array {
+	const out = new Float32Array(SSR_BLOCK);
+	if (seen) {
+		out.set(Array.from(seen.viewProj).slice(0, 16), 0);
+		out.set([seen.eye[0], seen.eye[1], seen.eye[2], 1], 16);
+	}
+	out.set([settings.intensity, settings.maxDistance, settings.thickness, quality.steps], 20);
+	out.set([quality.refine, Math.max(0, (seen?.levels ?? 1) - 1), quality.taps, focal], 24);
+	out.set(ssrWeights(settings.materials), SSR_WEIGHTS_AT);
+	return out;
+}
+
+/**
+ * Whether an SSREffect is drawn: one in the lighting the view was given
+ * (litFor leaves it out where Roswaal's own objects are off), post effects
+ * on, at a level that draws it, with something of it to see.
+ */
+export function ssrDrawn(
+	post: PostEffects | undefined,
+	on: boolean,
+	quality: SsrQuality | null | undefined,
+): boolean {
+	const s = on ? post?.ssr : undefined;
+	return !!s && !!quality && s.intensity > 0 && s.maxDistance > 0;
+}
+
+/**
+ * How wide a material's reflection is blurred, as the tangent of the
+ * angle its mirrored ray is spread by: Glass and Ice near a mirror (under a
+ * degree), SmoothPlastic a little soft, Concrete some seven degrees. From
+ * the material's gloss, the tightness of its highlight (MATERIALS).
+ */
+export function ssrSpread(gloss: number): number {
+	return 0.35 / (1 + Math.max(0, gloss) * 0.25);
+}
+
+/**
+ * Properties' notes with the SSREffect said among the post effects, where
+ * Roswaal's own objects are on and the place has one: by its name where it
+ * is drawn, and as not drawn yet under WebGL2, which leaves it out. Off, or
+ * with none, the notes as they are.
+ */
+export function ssrNotes(
+	notes: [string, string][],
+	post: PostEffects,
+	own: boolean,
+	backend: "WebGPU" | "WebGL2" | null,
+): [string, string][] {
+	if (!own || !post.ssr || backend === null) return notes;
+	const word = backend === "WebGPU" ? "SSR" : "SSR (not drawn yet)";
+	const at = notes.findIndex(([name]) => name === "Post effects");
+	if (at < 0) return [...notes, ["Post effects", word]];
+	return notes.map((n, i) => (i === at ? [n[0], `${n[1]}, ${word}`] : n));
+}

@@ -152,6 +152,7 @@ import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
+import { ssrNotes } from "./ssr.js";
 import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
 import {
 	frameFigures,
@@ -815,7 +816,7 @@ export class ViewportController {
 			this.view.setScene(place);
 			this.loadLooks(this.view, place);
 			this.loadImages(this.view, place);
-			this.view.setLighting(litFor(place.lighting, this.state.render.features));
+			this.view.setLighting(this.lit(place.lighting));
 			this.loadSky(this.view, place.lighting);
 			this.loadSunImage(this.view, place.lighting);
 			this.loadMeshes(this.view, place);
@@ -860,7 +861,7 @@ export class ViewportController {
 		// The lighting again only when the edit changed it: each time, it made
 		// the reflections and the light grid stale for an edit to a part.
 		if (JSON.stringify(place.lighting) !== JSON.stringify(was.lighting)) {
-			view.setLighting(litFor(place.lighting, this.state.render.features));
+			view.setLighting(this.lit(place.lighting));
 			this.loadSky(view, place.lighting);
 			this.loadSunImage(view, place.lighting);
 		}
@@ -915,7 +916,7 @@ export class ViewportController {
 				meshesDrawn: 0,
 				translucent: SCENE_KINDS.reduce((n, k) => n + place.translucent[k].count, 0),
 				transparent: place.transparent,
-				notes: place.lighting.notes,
+				notes: this.lightingNotes(place.lighting),
 			},
 		});
 	}
@@ -994,7 +995,7 @@ export class ViewportController {
 		const was = this.state.render;
 		this.set({ render });
 		if (render.features !== was.features && this.place)
-			this.view?.setLighting(litFor(this.place.lighting, render.features));
+			this.view?.setLighting(this.lit(this.place.lighting, render.features));
 		this.view?.setRender(this.withSavings(render));
 		this.applyLampMode();
 		if (render.lightRanges !== was.lightRanges) this.view?.setOverlay(this.overlayLines());
@@ -1013,6 +1014,27 @@ export class ViewportController {
 	/** The view drawn: the chosen one, or Final output while a measurement runs (withSavings). */
 	shownView(): RenderMode {
 		return this.state.profiling !== null ? "lit" : this.state.render.mode;
+	}
+
+	/**
+	 * The place's lighting as the view is given it (litFor), with Roswaal's
+	 * own objects drawn where their preference is on: read as the lighting is
+	 * given, so a change to it takes the place's next lighting or the view's
+	 * next start.
+	 */
+	private lit(
+		lighting: LightingParams,
+		features: RenderFeatures = this.state.render.features,
+	): LightingParams {
+		return litFor(lighting, features, readPreferences().roswaalObjects);
+	}
+
+	/** Properties' notes on the place's lighting, an SSREffect said by what this view's renderer does with it. */
+	private lightingNotes(
+		lighting: LightingParams,
+		backend: "WebGPU" | "WebGL2" | null = this.state.backend,
+	): [string, string][] {
+		return ssrNotes(lighting.notes, lighting.post, readPreferences().roswaalObjects, backend);
 	}
 
 	/** What the Atmosphere haze view has to show here: the place's air as the switches leave it. */
@@ -1371,7 +1393,7 @@ export class ViewportController {
 		if (held) held.mean = mean;
 		if (!mean || lighting.skyMean?.every((v, i) => v === mean[i])) return;
 		lighting.skyMean = mean;
-		if (this.view === view) view.setLighting(litFor(lighting, this.state.render.features));
+		if (this.view === view) view.setLighting(this.lit(lighting));
 	}
 
 	/**
@@ -2657,7 +2679,7 @@ export class ViewportController {
 			view.destroy();
 			return;
 		}
-		view.setLighting(litFor((this.place ?? place).lighting, this.state.render.features));
+		view.setLighting(this.lit((this.place ?? place).lighting));
 		view.setOverlay(this.overlayLines());
 		view.setOutline(this.options.outlineWidth, this.options.hideBehind);
 		view.setGlassHides(this.options.glassHides);
@@ -2685,6 +2707,11 @@ export class ViewportController {
 			error: null,
 			antialiasModes: view.antialiasModes(),
 		});
+		// An SSREffect is said by the renderer there now is: see lightingNotes.
+		const summary = this.state.summary;
+		const lit = (this.place ?? place).lighting;
+		if (summary && lit.post.ssr)
+			this.set({ summary: { ...summary, notes: this.lightingNotes(lit, view.backend) } });
 		if (this.place !== place) view.setScene(this.place ?? place);
 		this.tally.begin();
 		// The view's shaders first, then the place's assets: compiled while 122

@@ -1,0 +1,205 @@
+/**
+ * SSREffect's arithmetic (ssr.ts): which levels draw it and how finely, the
+ * materials' weights by their rows, the shader's block, and when it is
+ * drawn at all -- never without one in the lighting, without Roswaal's own
+ * objects on, or below the levels that draw it. WebGL2 draws none, and
+ * Properties says so.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+	qualityLevel,
+	TOP_LEVEL,
+	viewQuality,
+} from "../src/extensions/placeEditor/app/viewport/quality.js";
+import {
+	FEATURE_BIT,
+	featureBits,
+	litFor,
+	QUALITY_PRESETS,
+	STUDIO_FEATURES,
+} from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	SSR_BLOCK,
+	SSR_FROM_LEVEL,
+	SSR_WEIGHTS_AT,
+	seenSize,
+	ssrBlock,
+	ssrDrawn,
+	ssrNotes,
+	ssrQuality,
+	ssrSpread,
+	ssrWeights,
+} from "../src/extensions/placeEditor/app/viewport/ssr.js";
+import { FULL_QUALITY } from "../src/extensions/placeEditor/app/viewport/view.js";
+import type {
+	LightingParams,
+	PostEffects,
+	SsrSettings,
+} from "../src/extensions/placeEditor/core/lighting.js";
+import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
+
+const SSR: SsrSettings = { intensity: 0.8, maxDistance: 256, thickness: 1.5, materials: {} };
+const post = (ssr?: SsrSettings): PostEffects => ({ notDrawn: [], ...(ssr ? { ssr } : {}) });
+const lighting = (ssr?: SsrSettings) =>
+	({
+		sunColour: [1, 1, 1],
+		ambient: [0, 0, 0],
+		indoor: [0, 0, 0],
+		skyIndoor: [0, 0, 0],
+		fog: { start: 0, end: 1, colour: [0, 0, 0], on: false },
+		post: post(ssr),
+		notes: [],
+	}) as unknown as LightingParams;
+
+describe("SSREffect: which levels draw it", () => {
+	it("is not drawn below Level 10, and more finely the higher the level", () => {
+		for (let level = 1; level < SSR_FROM_LEVEL; level++) expect(ssrQuality(level)).toBeNull();
+		expect(ssrQuality(Number.NaN)).toBeNull();
+		const tiers = [10, 16, 22].map((l) => ssrQuality(l)!);
+		expect(tiers.map((t) => t.steps)).toEqual([24, 48, 96]);
+		expect(tiers.map((t) => t.scale)).toEqual([4, 2, 1]);
+		expect(tiers.map((t) => t.taps)).toEqual([1, 1, 3]);
+		for (let level = SSR_FROM_LEVEL; level < 25; level++) {
+			const [a, b] = [ssrQuality(level)!, ssrQuality(level + 1)!];
+			expect(b.steps).toBeGreaterThanOrEqual(a.steps);
+			expect(b.scale).toBeLessThanOrEqual(a.scale);
+		}
+	});
+
+	it("reaches the view with its level, and a view told nothing draws none", () => {
+		expect(viewQuality(qualityLevel(5)).ssr).toBeNull();
+		expect(viewQuality(qualityLevel(TOP_LEVEL)).ssr).toEqual(ssrQuality(TOP_LEVEL));
+		expect(FULL_QUALITY.ssr).toBeUndefined();
+	});
+
+	it("keeps a frame the level's share of the view's size, with no level past a texel", () => {
+		expect(seenSize(1920, 1080, ssrQuality(21)!)).toEqual({ width: 960, height: 540, levels: 5 });
+		expect(seenSize(1921, 1081, ssrQuality(10)!)).toEqual({ width: 481, height: 271, levels: 3 });
+		expect(seenSize(1920, 1080, ssrQuality(25)!)).toEqual({ width: 1920, height: 1080, levels: 6 });
+		expect(seenSize(6, 2, ssrQuality(21)!)).toEqual({ width: 3, height: 1, levels: 2 });
+		expect(seenSize(0, 0, ssrQuality(21)!)).toEqual({ width: 1, height: 1, levels: 1 });
+	});
+});
+
+describe("SSREffect: its materials and its block", () => {
+	it("gives each material's row its weight, within 0 and 1, and the rest none", () => {
+		const w = ssrWeights({ Glass: 1, SmoothPlastic: 0.4, Concrete: 7, Ice: -2, NoSuch: 1 });
+		const at = (name: string) => w[MATERIALS.findIndex((m) => m.name === name)];
+		expect(w.length).toBe(MATERIALS.length);
+		expect(at("Glass")).toBe(1);
+		expect(at("SmoothPlastic")).toBeCloseTo(0.4, 6);
+		expect(at("Concrete")).toBe(1);
+		expect(at("Ice")).toBe(0);
+		expect(at("Plastic")).toBe(0);
+		expect([...w].filter((v) => v > 0).length).toBe(3);
+		// A name an object has by inheritance is no material.
+		expect([...ssrWeights({ toString: 1 } as never)].every((v) => v === 0)).toBe(true);
+		expect([...ssrWeights({ Glass: Number.NaN })].every((v) => v === 0)).toBe(true);
+	});
+
+	it("lays the block out as SsrU reads it", () => {
+		const q = ssrQuality(21)!;
+		const vp = Array.from({ length: 16 }, (_, i) => i + 1);
+		const block = ssrBlock(
+			{ ...SSR, materials: { Plastic: 0.25, Rubber: 0.5 } },
+			q,
+			{ viewProj: vp, eye: [7, 8, 9], levels: 5 },
+			1.43,
+		);
+		expect(block.length).toBe(SSR_BLOCK);
+		expect(SSR_BLOCK % 4).toBe(0);
+		expect(SSR_BLOCK - SSR_WEIGHTS_AT).toBeGreaterThanOrEqual(MATERIALS.length);
+		expect([...block.subarray(0, 16)]).toEqual(vp);
+		expect([...block.subarray(16, 20)]).toEqual([7, 8, 9, 1]);
+		expect(block[20]).toBeCloseTo(0.8, 6);
+		expect([...block.subarray(21, 24)]).toEqual([256, 1.5, q.steps]);
+		expect([...block.subarray(24, 27)]).toEqual([q.refine, 4, q.taps]);
+		expect(block[27]).toBeCloseTo(1.43, 6);
+		// Plastic is row 0, Rubber the last.
+		expect(block[SSR_WEIGHTS_AT]).toBe(0.25);
+		expect(block[SSR_WEIGHTS_AT + MATERIALS.length - 1]).toBe(0.5);
+	});
+
+	it("says there is no kept frame until one is", () => {
+		const block = ssrBlock(SSR, ssrQuality(21)!, null);
+		expect([...block.subarray(0, 20)].every((v) => v === 0)).toBe(true);
+		expect(block[25]).toBe(0);
+	});
+
+	it("spreads a rough material's reflection wider than a glossy one's", () => {
+		const gloss = (name: string) => MATERIALS.find((m) => m.name === name)!.gloss;
+		expect(ssrSpread(gloss("Glass"))).toBeLessThan(Math.tan((1 * Math.PI) / 180));
+		expect(ssrSpread(gloss("SmoothPlastic"))).toBeLessThan(ssrSpread(gloss("Plastic")));
+		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(Math.tan((5 * Math.PI) / 180));
+		expect(ssrSpread(gloss("Concrete"))).toBeLessThan(Math.tan((10 * Math.PI) / 180));
+	});
+});
+
+describe("SSREffect: when it is drawn", () => {
+	const q = ssrQuality(21);
+
+	it("is drawn only with one in the lighting, post effects on, at a level that draws it", () => {
+		expect(ssrDrawn(post(SSR), true, q)).toBe(true);
+		expect(ssrDrawn(post(), true, q)).toBe(false);
+		expect(ssrDrawn(undefined, true, q)).toBe(false);
+		expect(ssrDrawn(post(SSR), false, q)).toBe(false);
+		expect(ssrDrawn(post(SSR), true, null)).toBe(false);
+		expect(ssrDrawn(post(SSR), true, undefined)).toBe(false);
+		expect(ssrDrawn(post({ ...SSR, intensity: 0 }), true, q)).toBe(false);
+	});
+
+	it("reaches the view only where Roswaal's own objects are on", () => {
+		const given = lighting(SSR);
+		expect(litFor(given, STUDIO_FEATURES).post.ssr).toBeUndefined();
+		expect(litFor(given, STUDIO_FEATURES, false).post.ssr).toBeUndefined();
+		expect(litFor(given, STUDIO_FEATURES, true).post.ssr).toEqual(SSR);
+		// Reflections switched off: it is one of them.
+		const noReflections = { ...STUDIO_FEATURES, skyReflections: false };
+		expect(litFor(given, noReflections, true).post.ssr).toBeUndefined();
+		// The place's own lighting is left as read, and one without an SSREffect gains no key.
+		expect(given.post.ssr).toEqual(SSR);
+		expect("ssr" in litFor(lighting(), STUDIO_FEATURES, true).post).toBe(false);
+		expect("ssr" in litFor(given, STUDIO_FEATURES).post).toBe(false);
+	});
+
+	it("has a bit of its own that no switch or level sets", () => {
+		const others = Object.entries(FEATURE_BIT).filter(([name]) => name !== "ssr");
+		for (const [, bit] of others) expect(bit & FEATURE_BIT.ssr).toBe(0);
+		// A float carries the bits exactly: see FEATURE_BIT.
+		expect(FEATURE_BIT.ssr).toBeLessThan(2 ** 24);
+		for (const preset of QUALITY_PRESETS)
+			expect(featureBits(preset.features) & FEATURE_BIT.ssr).toBe(0);
+	});
+});
+
+describe("SSREffect: what Properties says", () => {
+	const notes: [string, string][] = [
+		["Sky", "Its images, once downloaded"],
+		["Post effects", "Bloom, DepthOfField"],
+	];
+
+	it("names it where WebGPU draws it, and as not drawn yet under WebGL2", () => {
+		expect(ssrNotes(notes, post(SSR), true, "WebGPU")[1]).toEqual([
+			"Post effects",
+			"Bloom, DepthOfField, SSR",
+		]);
+		expect(ssrNotes(notes, post(SSR), true, "WebGL2")[1]).toEqual([
+			"Post effects",
+			"Bloom, DepthOfField, SSR (not drawn yet)",
+		]);
+		expect(ssrNotes([], post(SSR), true, "WebGL2")).toEqual([
+			["Post effects", "SSR (not drawn yet)"],
+		]);
+	});
+
+	it("leaves the notes as they are with none, with Roswaal's own off, or before a renderer", () => {
+		expect(ssrNotes(notes, post(), true, "WebGL2")).toBe(notes);
+		expect(ssrNotes(notes, post(SSR), false, "WebGL2")).toBe(notes);
+		expect(ssrNotes(notes, post(SSR), false, "WebGPU")).toBe(notes);
+		expect(ssrNotes(notes, post(SSR), true, null)).toBe(notes);
+		// Never written into: the lighting's own notes are the place's.
+		ssrNotes(notes, post(SSR), true, "WebGPU");
+		expect(notes[1][1]).toBe("Bloom, DepthOfField");
+	});
+});

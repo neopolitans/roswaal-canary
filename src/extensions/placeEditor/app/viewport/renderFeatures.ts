@@ -716,6 +716,12 @@ export const FEATURE_BIT = {
 	lavaHalo: 2097152,
 	/** The sun's shadow read from the half-size pass, not looked up at each pixel: see sunAt. */
 	halfSun: 4194304,
+	/**
+	 * An SSREffect, Roswaal's own, drawn: reflections read the frame kept
+	 * from the one before. No switch's: the view sets it where the place
+	 * has one and its level draws it (WebGpuView.ssrWanted).
+	 */
+	ssr: 8388608,
 } as const;
 
 export function featureBits(features: RenderFeatures): number {
@@ -767,11 +773,21 @@ export function litAtAll(features: RenderFeatures): boolean {
  * their softness, the air, the Sky's sun and the post effects. The Sky's
  * images are left to the view (see `featureOn(…, "skyImages")`), as they
  * arrive on their own.
+ *
+ * `own`: whether Roswaal's own objects are drawn (the `roswaalObjects`
+ * preference, canary's alone while they are tried). Without it an SSREffect
+ * is left out, and the view is given what it was before there were any.
  */
-export function litFor(lighting: LightingParams, features: RenderFeatures): LightingParams {
+export function litFor(
+	lighting: LightingParams,
+	features: RenderFeatures,
+	own = false,
+): LightingParams {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	const dark = [0, 0, 0];
 	const post = { ...lighting.post };
+	// Reflections off, no SSREffect either: it is one of them.
+	if (!own || !on("skyReflections")) delete post.ssr;
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
 	if (!on("blur")) post.blur = undefined;

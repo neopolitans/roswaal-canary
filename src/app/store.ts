@@ -113,6 +113,11 @@ export interface EditOptions {
 	 * names are converted in syncback's own preview (part B), not behind it.
 	 */
 	keepNames?: boolean;
+	/**
+	 * The edit brings nodes copied from elsewhere: a paste, or a duplicate. A
+	 * loop among them keeps its variables' names as the one copied had them.
+	 */
+	copied?: boolean;
 }
 
 /** One open file, and everything that belongs to the file rather than a tab. */
@@ -853,8 +858,8 @@ export class Store {
 	 * `after` with the names the edit from `before` entered converted, or null
 	 * where one was refused, having said so.
 	 */
-	private enteredNames(before: NodeScript, after: NodeScript): NodeScript | null {
-		const { script, refused } = convertEnteredNames(before, after, this.naming);
+	private enteredNames(before: NodeScript, after: NodeScript, copied = false): NodeScript | null {
+		const { script, refused } = convertEnteredNames(before, after, this.naming, { copied });
 		if (!refused) return script;
 		this.nameRefused?.(refused);
 		return null;
@@ -892,7 +897,12 @@ export class Store {
 	apply(fn: (script: NodeScript) => NodeScript, options: EditOptions = {}): void {
 		const doc = this.active();
 		if (!doc || this.locked) return;
-		this.applyTo(doc, fn, this.activeTab()!.graph, options.keepNames !== true);
+		this.applyTo(
+			doc,
+			fn,
+			this.activeTab()!.graph,
+			options.keepNames === true ? "keep" : options.copied === true ? "copied" : "convert",
+		);
 	}
 
 	/**
@@ -905,7 +915,7 @@ export class Store {
 		if (!doc || this.locked || doc.pending) return false;
 		// Names typed in the Luau are kept as typed until syncback converts
 		// them in its preview (naming conventions, part B).
-		this.applyTo(doc, fn, null, false);
+		this.applyTo(doc, fn, null, "keep");
 		return true;
 	}
 
@@ -929,15 +939,15 @@ export class Store {
 		doc: Doc,
 		fn: (script: NodeScript) => NodeScript,
 		graph: string | null,
-		convertNames: boolean,
+		names: "convert" | "copied" | "keep",
 	): void {
 		let next = fn(doc.script);
 		if (next === doc.script) return;
 		if (graph !== null) next = adopt(doc.script, next, graph);
 		// A name is entered when the edit that typed it is finished: this one,
 		// or, inside a transaction, the transaction (`end`).
-		if (convertNames && !doc.pending) {
-			const named = this.enteredNames(doc.script, next);
+		if (names !== "keep" && !doc.pending) {
+			const named = this.enteredNames(doc.script, next, names === "copied");
 			if (named === null) return;
 			next = named;
 		}

@@ -543,6 +543,18 @@ describe("names entered through the store", () => {
 		expect(current().variables[0].name).toBe("existing_name");
 	});
 
+	it("leaves a pasted loop's variables as copied, and converts one placed", () => {
+		store.setNaming({ loopVariables: "PascalCase" });
+		const loop = (id: string) => (s: NodeScript) => ({
+			...s,
+			nodes: [...s.nodes, { id, def: "flow.forEach", x: 0, y: 0 }],
+		});
+		store.edit(loop("pasted"), { copied: true });
+		store.edit(loop("placed"));
+		expect(nodeOf(current(), "pasted").config).toBeUndefined();
+		expect(nodeOf(current(), "placed").config).toEqual({ keyName: "Key", valueName: "Value" });
+	});
+
 	it("keeps the names of a graph's Luau applied back to it", () => {
 		store.edit((s) => updateVariable(s, "v_existing_name", { name: "hit_points" }), {
 			keepNames: true,
@@ -623,6 +635,27 @@ describe("a rename to a name its scope has", () => {
 		expect(
 			convertEnteredNames(two, renameParam(two, "fn", ["amount", "amount"]), undefined),
 		).toMatchObject({ refused: { typed: "amount", reason: "taken" } });
+	});
+
+	it("takes a declared service's local for the name the file gives it: the style's, or its own as written", () => {
+		const made = addVariable({ ...graph(), services: ["Players"] }, "speed").script;
+		const naming: NamingConfig = { services: "camelCase" };
+		const rename = (s: NodeScript, name: string) =>
+			convertEnteredNames(s, updateVariable(s, "v_existing_name", { name }), naming).refused;
+		// Made in Roswaal, the service's local is `players`.
+		expect(rename(made, "players")).toMatchObject({ reason: "taken" });
+		expect(rename(made, "Players")).toBeNull();
+		// Written as written it is `Players`, whatever the style: `players`
+		// was refused as taken, and `Players` let through beside the service.
+		const imported: NodeScript = { ...made, asWritten: true };
+		expect(body(compile(imported, registry, { serviceStyle: "camelCase" }).code)).toContain(
+			'local Players = game:GetService("Players")',
+		);
+		expect(rename(imported, "players")).toBeNull();
+		expect(rename(imported, "Players")).toMatchObject({ reason: "taken" });
+		// A local the graph gives the service is neither's to derive.
+		const named = { ...imported, serviceNames: { Players: "PlayerList" } };
+		expect(rename(named, "Players")).toBeNull();
 	});
 
 	it("is refused in an imported graph too", () => {
@@ -709,6 +742,75 @@ describe("a loop's variables", () => {
 		expect(placed("flow.forEach", { loopVariables: "camelCase" })).toEqual({});
 		// A loop already in the graph keeps its blank names.
 		expect(nodeOf(graph(), "loop").config).toEqual({ keyName: "k" });
+	});
+
+	it("are left as copied in a loop pasted or duplicated, blank or named", () => {
+		const before = graph();
+		const copies = [
+			{ id: "blank", def: "flow.forEach", x: 0, y: 0 },
+			{ id: "named", def: "flow.forEach", x: 0, y: 0, config: { keyName: "part_id" } },
+			{ id: "counted", def: "flow.forRange", x: 0, y: 0, label: "lap_no" },
+		];
+		const after = { ...before, nodes: [...before.nodes, ...copies] };
+		const naming: NamingConfig = { loopVariables: "PascalCase" };
+		// Placed from the palette, each is entered: `Key, Value`, `PartId`, `LapNo`.
+		const placed = convertEnteredNames(before, after, naming).script;
+		expect(nodeOf(placed, "blank").config).toEqual({ keyName: "Key", valueName: "Value" });
+		expect(nodeOf(placed, "named").config).toEqual({ keyName: "PartId", valueName: "Value" });
+		expect(nodeOf(placed, "counted").label).toBe("LapNo");
+		// Copied, each is written as the loop it copies.
+		const copied = convertEnteredNames(before, after, naming, { copied: true });
+		expect(copied.refused).toBeNull();
+		expect(copied.script.nodes).toEqual(after.nodes);
+		// A name typed into the copy afterwards is entered, as any is.
+		const typed = {
+			...copied.script,
+			nodes: copied.script.nodes.map((n) =>
+				n.id === "blank" ? { ...n, config: { keyName: "each_part" } } : n,
+			),
+		};
+		const entered = convertEnteredNames(copied.script, typed, naming).script;
+		expect(nodeOf(entered, "blank").config).toEqual({ keyName: "EachPart" });
+		// Anything else a paste brings is entered still.
+		const withLocal = {
+			...before,
+			nodes: [
+				...after.nodes,
+				{
+					id: "pasted",
+					def: "local.declare",
+					x: 0,
+					y: 0,
+					literals: { name: { t: "string" as const, v: "hit_count" } },
+				},
+			],
+		};
+		const both = convertEnteredNames(
+			before,
+			withLocal,
+			{ variables: "camelCase" },
+			{ copied: true },
+		);
+		expect(nodeOf(both.script, "pasted").literals?.name).toEqual({ t: "string", v: "hitCount" });
+		expect(nodeOf(both.script, "blank").config).toBeUndefined();
+	});
+
+	it("are left alone in a loop already there, whatever is edited afterwards", () => {
+		const before = graph();
+		const naming: NamingConfig = { loopVariables: "PascalCase", variables: "camelCase" };
+		// The loop has `k`, typed before the convention, and a blank value.
+		const b = new Builder();
+		b.node("debug.print", { id: "added" });
+		const edits = [
+			updateVariable(before, "v_existing_name", { name: "hit_points" }),
+			{ ...before, nodes: [...before.nodes, ...b.build().nodes] },
+			{ ...before, nodes: before.nodes.map((n) => (n.id === "loop" ? { ...n, x: 400 } : n)) },
+		];
+		for (const after of edits) {
+			const { script, refused } = convertEnteredNames(before, after, naming);
+			expect(refused).toBeNull();
+			expect(nodeOf(script, "loop").config).toEqual({ keyName: "k" });
+		}
 	});
 
 	it("give a For Loop's counter a name of its own, converted as it is entered", () => {

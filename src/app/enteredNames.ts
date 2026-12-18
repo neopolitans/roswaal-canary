@@ -45,7 +45,8 @@
  * already, are left to the compiler, which numbers the second.
  *
  * A loop's variables are entered with the loop: blank, they are its own
- * words (`key`, `value`, `i`), converted when it is placed.
+ * words (`key`, `value`, `i`), converted when it is placed. Not when it is
+ * pasted or duplicated (`copied`): a copy is written as what it copies.
  *
  * An imported graph (`asWritten`) is never converted.
  *
@@ -266,7 +267,8 @@ function entriesOf(script: NodeScript, naming: NamingConfig): NameEntry[] {
  * graph gives none, which the compiler derives in the Services style.
  */
 function derivedFileNames(script: NodeScript, naming: NamingConfig): string[] {
-	const style = styleFor(naming, "services");
+	// Written as written, no style names a service: its local is its own name.
+	const style = script.asWritten === true ? undefined : styleFor(naming, "services");
 	return (script.services ?? [])
 		.filter((service) => !script.serviceNames?.[service])
 		.map((service) => serviceLocal(service.trim(), style));
@@ -291,6 +293,13 @@ export function convertEnteredNames(
 	before: NodeScript,
 	after: NodeScript,
 	naming: NamingConfig | undefined,
+	/**
+	 * `copied`: the edit is a paste or a duplicate. A loop it brings keeps its
+	 * variables as they were copied, blank ones blank: converted as a loop
+	 * placed from the palette is, the copy of a loop written `for key, value`
+	 * was written `for Key, Value` (the review of 18 Dec 2026).
+	 */
+	how: { copied?: boolean } = {},
 ): EnteredNames {
 	if (after === before) return { script: after, refused: null };
 	const converting = naming !== undefined && after.asWritten !== true && !isAsTyped(naming);
@@ -320,6 +329,7 @@ export function convertEnteredNames(
 	for (const entry of entries) {
 		const old = was.get(entry.key);
 		if (old && old.name === entry.name && old.category === entry.category) continue;
+		if (how.copied && !old && entry.category === "loopVariables") continue;
 		const converted = converting
 			? convertName(entry.name, styleFor(config, entry.category))
 			: entry.name;

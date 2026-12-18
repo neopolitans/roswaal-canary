@@ -150,11 +150,15 @@ export function useGraphCommands(context: GraphCommandsContext) {
 	 */
 	const paste = useCallback((clip: Clipping) => {
 		const at = pointerAt.current ?? undefined;
-		store.edit((s) => {
-			const { script, ids } = pasteClipping(s, clip, { at });
-			queueMicrotask(() => store.select(ids));
-			return script;
-		});
+		store.edit(
+			(s) => {
+				const { script, ids } = pasteClipping(s, clip, { at });
+				queueMicrotask(() => store.select(ids));
+				return script;
+			},
+			// A loop copied keeps its variables' names: see `EditOptions.copied`.
+			{ copied: true },
+		);
 	}, []);
 
 	/**

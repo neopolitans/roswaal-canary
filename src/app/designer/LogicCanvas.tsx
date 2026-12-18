@@ -262,11 +262,14 @@ export function LogicCanvas({
 	const paste = useCallback(
 		(clip: Clipping) => {
 			const at = pointerAt.current ?? undefined;
-			store.edit((s) => {
-				const { script, ids } = pasteClipping(s, clip, { at });
-				queueMicrotask(() => store.select(ids));
-				return script;
-			});
+			store.edit(
+				(s) => {
+					const { script, ids } = pasteClipping(s, clip, { at });
+					queueMicrotask(() => store.select(ids));
+					return script;
+				},
+				{ copied: true },
+			);
 		},
 		[store],
 	);

@@ -13,7 +13,8 @@
  */
 
 import type { PostEffects, SsrSettings } from "../../core/lighting.js";
-import { MATERIALS } from "../../core/materials.js";
+import { MATERIAL_SHADE, MATERIALS } from "../../core/materials.js";
+import { SCENE_STRIDE } from "../../core/scene.js";
 
 /** How finely a quality level draws an SSREffect. */
 export interface SsrQuality {
@@ -198,6 +199,65 @@ export function ssrSteps(steps: number, weight: number, gloss: number): number {
 	const rough = Math.min(1, SSR_MIRROR_SPREAD / ssrSpread(gloss));
 	const share = Math.max(Math.sqrt(Math.min(1, Math.max(0, weight))) * rough, SSR_STEPS_LEAST);
 	return Math.min(steps, Math.max(Math.ceil(steps * share), SSR_STEPS_FLOOR));
+}
+
+/**
+ * How many frames an SSREffect goes on being drawn in full after the last
+ * that drew a part which reflects: see ssrRowsBefore. A part at the view's
+ * edge, or one the occlusion test hides and shows by turns, would otherwise
+ * give up its kept frame and take a frame to have one again each time, its
+ * reflection the sky's and the cube's for that frame: a flicker. Half a
+ * second at 60 Hz, which the kept frame's passes cost for nothing once.
+ */
+export const SSR_LINGER_FRAMES = 30;
+
+/**
+ * Whether a part can show anything of an SSREffect: its look (a row's 15th
+ * word, the material's row in its low byte and its Reflectance as shown in
+ * the next), the effect's Intensity, and each material's weight
+ * (ssrWeights). As the shader has it (SSR_MIRROR), on the safe side: a
+ * Glass part always reflects something, a ForceField never, and a metal is
+ * taken at its Reflectance though most show none. A part this says no of
+ * draws no pixel that reads the kept frame.
+ */
+export function ssrReflects(look: number, intensity: number, weights: ArrayLike<number>): boolean {
+	const row = look & 255;
+	const m = MATERIALS[row];
+	if (!m) return true;
+	if (m.shade === MATERIAL_SHADE.forceField) return false;
+	const mirror = m.shade === MATERIAL_SHADE.glass ? 1 : ((look >>> 8) & 255) / 255;
+	// The shader's own least is 0.001, in 32-bit floats.
+	return intensity * Math.max(mirror, weights[row] ?? 0) > 0.0009;
+}
+
+/**
+ * For `count` rows of a list, how many of the rows before each can reflect
+ * (ssrReflects), and after the last, how many of them all: a run of rows
+ * holds one that reflects where the count after it is more than the count
+ * before. For the view to know, from the runs a frame draws, whether
+ * anything on screen reflects: where nothing does, the frame is drawn as
+ * without an SSREffect, none kept and none composited, which is what the
+ * effect cost a place whose reflecting parts are out of view.
+ */
+export function ssrRowsBefore(
+	data: Float32Array,
+	count: number,
+	intensity: number,
+	weights: ArrayLike<number>,
+): Uint32Array {
+	const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+	const before = new Uint32Array(count + 1);
+	for (let i = 0; i < count; i++)
+		before[i + 1] =
+			before[i] + (ssrReflects(words[i * SCENE_STRIDE + 14], intensity, weights) ? 1 : 0);
+	return before;
+}
+
+/** Whether any of a draw's runs (first row and count, by turns) holds a row that reflects. */
+export function ssrInRuns(before: Uint32Array, runs: readonly number[]): boolean {
+	for (let i = 0; i < runs.length; i += 2)
+		if (before[runs[i] + runs[i + 1]] > before[runs[i]]) return true;
+	return false;
 }
 
 /**

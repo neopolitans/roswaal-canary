@@ -22,6 +22,7 @@ import {
 import {
 	SSR_BLOCK,
 	SSR_FROM_LEVEL,
+	SSR_LINGER_FRAMES,
 	SSR_MIRROR_SPREAD,
 	SSR_STEPS_FLOOR,
 	SSR_STEPS_LEAST,
@@ -30,8 +31,11 @@ import {
 	seenSize,
 	ssrBlock,
 	ssrDrawn,
+	ssrInRuns,
 	ssrNotes,
 	ssrQuality,
+	ssrReflects,
+	ssrRowsBefore,
 	ssrSpread,
 	ssrSteps,
 	ssrTints,
@@ -44,6 +48,7 @@ import type {
 	SsrSettings,
 } from "../src/extensions/placeEditor/core/lighting.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
+import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
 
 const SSR: SsrSettings = { intensity: 0.8, maxDistance: 256, thickness: 1.5, materials: {} };
 const post = (ssr?: SsrSettings): PostEffects => ({ notDrawn: [], ...(ssr ? { ssr } : {}) });
@@ -231,6 +236,61 @@ describe("SSREffect: how many samples a reflection is followed with", () => {
 		// The share of the pixel that is its reflection, as surface() has it.
 		expect(text).toContain("ssrSees(i, n, r, a.y, wet)");
 		expect(text).toContain("let spread = 0.35 / (1.0 + gloss * 0.25);");
+	});
+});
+
+describe("SSREffect: which parts reflect", () => {
+	const row = (name: string) => MATERIALS.findIndex((m) => m.name === name);
+	const look = (name: string, reflectance = 0) => row(name) | (Math.round(reflectance * 255) << 8);
+	const none = ssrWeights({});
+
+	it("says a part reflects by its Reflectance or its material's weight, with Intensity", () => {
+		expect(ssrReflects(look("SmoothPlastic"), 1, none)).toBe(false);
+		expect(ssrReflects(look("SmoothPlastic", 0.2), 1, none)).toBe(true);
+		expect(ssrReflects(look("SmoothPlastic", 0.2), 0, none)).toBe(false);
+		expect(ssrReflects(look("Concrete"), 1, ssrWeights({ Concrete: 0.3 }))).toBe(true);
+		expect(ssrReflects(look("Concrete"), 1, ssrWeights({ Brick: 1 }))).toBe(false);
+		// Too little to be mixed in at all: the shader's own least.
+		expect(ssrReflects(look("Concrete"), 0.001, ssrWeights({ Concrete: 0.5 }))).toBe(false);
+		// The texture's layer and the rest of the look, above its two low bytes, say nothing.
+		expect(ssrReflects(look("SmoothPlastic") | (0x7fff << 16), 1, none)).toBe(false);
+	});
+
+	it("takes Glass as always reflecting, a ForceField as never, and an unknown row as reflecting", () => {
+		expect(ssrReflects(look("Glass"), 0.5, none)).toBe(true);
+		expect(ssrReflects(look("Glass"), 0, none)).toBe(false);
+		expect(ssrReflects(look("ForceField", 1), 1, ssrWeights({ ForceField: 1 }))).toBe(false);
+		expect(ssrReflects(250, 1, none)).toBe(true);
+	});
+
+	it("counts the rows that reflect before each, and finds one in a run", () => {
+		const looks = [
+			look("Concrete"),
+			look("SmoothPlastic", 1),
+			look("Brick"),
+			look("Brick"),
+			look("Glass"),
+			look("Concrete"),
+		];
+		// Rows with something before them in their buffer, as a list's may have.
+		const buffer = new Float32Array((looks.length + 1) * SCENE_STRIDE);
+		const data = buffer.subarray(SCENE_STRIDE);
+		const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+		looks.forEach((l, i) => {
+			words[i * SCENE_STRIDE + 14] = l;
+		});
+		const before = ssrRowsBefore(data, looks.length, 1, none);
+		expect([...before]).toEqual([0, 0, 1, 1, 1, 2, 2]);
+		expect(ssrInRuns(before, [])).toBe(false);
+		expect(ssrInRuns(before, [0, 1])).toBe(false);
+		expect(ssrInRuns(before, [0, 2])).toBe(true);
+		expect(ssrInRuns(before, [2, 2])).toBe(false);
+		expect(ssrInRuns(before, [0, 1, 2, 2, 5, 1])).toBe(false);
+		expect(ssrInRuns(before, [0, 1, 2, 2, 4, 1])).toBe(true);
+		// Another Intensity or weight is another count.
+		expect([...ssrRowsBefore(data, looks.length, 0, none)]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+		expect(ssrRowsBefore(data, looks.length, 1, ssrWeights({ Brick: 1 }))[6]).toBe(4);
+		expect(SSR_LINGER_FRAMES).toBeGreaterThan(2);
 	});
 });
 

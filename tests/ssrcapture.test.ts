@@ -21,6 +21,7 @@ import { readRbx } from "../src/core/rbx/index.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { SSR_LINGER_FRAMES } from "../src/extensions/placeEditor/app/viewport/ssr.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import {
@@ -550,6 +551,12 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 			view,
 			inner,
 			features,
+			/** What the screen shows now. */
+			shown(): Promise<Uint8Array> {
+				const shown = stand.current();
+				if (!shown) throw new Error("nothing drawn");
+				return pixels(shown);
+			},
 			/** The frame once nothing is left building and its maps and its kept frame have settled. */
 			async drawn(lighting: LightingParams): Promise<Uint8Array> {
 				view.setLighting(lighting);
@@ -631,7 +638,13 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		const none = await v.drawn(litFor(lighting, v.features, true));
 		const on = await v.drawn(litFor(weighted, v.features, true));
 		// Another material's weight: the floor reflects nothing, as it did.
+		const keptBefore = v.view.redraws().ssrKept ?? 0;
 		const others = await v.drawn(litFor(other, v.features, true));
+		// And with no part in the place that can, no frame is kept for it past
+		// the first few, and the frame is the one without the effect, byte for byte.
+		expect((v.view.redraws().ssrKept ?? 0) - keptBefore).toBeLessThanOrEqual(SSR_LINGER_FRAMES);
+		expect(v.inner.ssrSeenFrom).toBeNull();
+		expect(differing(none, others)).toBe(0);
 		expect(v.view.gpuErrors()).toEqual([]);
 		savePng("weight-none", none);
 		savePng("weight-on", on);
@@ -831,6 +844,85 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		// As it was: 449 of the 56,000 moved, a mean move of 0.0024.
 		expect(changed, said).toBeLessThan(40);
 		expect(sum / n, said).toBeLessThan(0.0005);
+	}, 240_000);
+
+	/**
+	 * The effect's frame work, the frame kept and the composite, is done
+	 * only while a part that can reflect is drawn. The camera past the
+	 * floor's edge and turned away, every part behind it: no frame is kept
+	 * once the floor has been gone SSR_LINGER_FRAMES frames, and the frame
+	 * is the one a place without the effect draws. Back where it was, a
+	 * frame is kept at once and the reflection is there again. (Turned up
+	 * to the sky from above the floor would not do: a box that wide under
+	 * the eye is behind no one side of the view, so culling keeps it.)
+	 */
+	it("keeps no frame while no part in view reflects, and has its reflection back when one is", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const region = mirrored();
+		const v = await viewOf(scene, 21);
+		const kept = () => v.view.redraws().ssrKept ?? 0;
+		// Never still, so no frame is held and each is drawn: a hair's turn a frame.
+		let n = 0;
+		const look = async (from: Camera) => {
+			n++;
+			const at = [from.at[0] + Math.sin(n) * 0.01, from.at[1], from.at[2]];
+			v.view.draw({ ...from, at });
+			await v.view.settled();
+		};
+		const SKY: Camera = { ...CAMERA, eye: [0, 7, 300], at: [0, 7, 600] };
+		const DOWN = CAMERA;
+
+		// Without the effect: the sky, and the floor.
+		await v.drawn(litFor(lighting, v.features, true));
+		for (let i = 0; i < 4; i++) await look(SKY);
+		n = 1000;
+		await look(SKY);
+		const skyNone = await v.shown();
+		expect(kept()).toBe(0);
+
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		const withFloor = seenIn(on, region);
+		const start = kept();
+		expect(start).toBeGreaterThan(0);
+		// The floor in view and the camera moving: every frame kept.
+		for (let i = 0; i < 5; i++) await look(DOWN);
+		expect(kept() - start).toBe(5);
+
+		// Up to the sky: kept a while longer, then no more, and what was kept forgotten.
+		const up = kept();
+		for (let i = 0; i < SSR_LINGER_FRAMES + 20; i++) await look(SKY);
+		expect(kept() - up).toBe(SSR_LINGER_FRAMES - 1);
+		expect(v.inner.ssrSeenFrom).toBeNull();
+		expect(v.inner.ssrSeen).not.toBeNull();
+		n = 1000;
+		await look(SKY);
+		const skyOn = await v.shown();
+		expect(kept() - up).toBe(SSR_LINGER_FRAMES - 1);
+		// The frame a place without the effect draws there, byte for byte.
+		expect(differing(skyNone, skyOn)).toBe(0);
+
+		// Back down: kept from the first frame, which itself read none.
+		const back = kept();
+		await look(DOWN);
+		expect(kept() - back).toBe(1);
+		expect(v.inner.ssrSeenFrom).not.toBeNull();
+		for (let i = 0; i < 3; i++) await look(DOWN);
+		expect(kept() - back).toBe(4);
+		for (let i = 0; i < 6; i++) {
+			v.view.draw(CAMERA);
+			await v.view.settled();
+		}
+		const again = seenIn(await v.shown(), region);
+		const said = [
+			`the block's image in the floor: luminance ${withFloor.luminance.toFixed(3)} before the camera turned away,`,
+			`${again.luminance.toFixed(3)} once it turned back; bytes differing at the sky, with against without: ${differing(skyNone, skyOn)}`,
+		].join(" ");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "away.txt"), said);
+		expect(Math.abs(again.luminance - withFloor.luminance), said).toBeLessThan(0.01);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
 	}, 240_000);
 
 	/**

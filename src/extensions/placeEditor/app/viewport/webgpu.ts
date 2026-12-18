@@ -154,6 +154,7 @@ import {
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import {
 	SSR_BLOCK,
+	SSR_LINGER_FRAMES,
 	SSR_MIRROR_SPREAD,
 	SSR_STEPS_FLOOR,
 	SSR_STEPS_LEAST,
@@ -162,6 +163,8 @@ import {
 	seenSize,
 	ssrBlock,
 	ssrDrawn,
+	ssrInRuns,
+	ssrRowsBefore,
 } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
@@ -9226,7 +9229,10 @@ fn at(c: vec2i) -> u32 {
 		// An SSREffect: the frame is kept for the next one's reflections, so
 		// the place is drawn into its own texture, moving or still, and its
 		// depth is kept to be read with it (keepSeen).
-		const ssrOn = (litBits & FEATURE_BIT.ssr) !== 0 && this.seenReady();
+		// Only while a part that can reflect is drawn, or was a moment ago:
+		// with none on screen no pixel reads the kept frame, and the frame is
+		// drawn as without the effect (ssrShowing).
+		const ssrOn = (litBits & FEATURE_BIT.ssr) !== 0 && this.seenReady() && this.ssrShowing();
 		this.ssrKeeping = ssrOn;
 		const moveBase =
 			!post && !ssrOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
@@ -12152,16 +12158,78 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			this.ssrBind = null;
 		}
 		const from = this.ssrSeenFrom;
-		this.device.queue.writeBuffer(
-			this.ssrUniform,
-			0,
-			ssrBlock(
-				settings,
-				q,
-				from && { ...from, levels: size.levels },
-				this.focalNow,
-			) as Float32Array<ArrayBuffer>,
-		);
+		const block = ssrBlock(settings, q, from && { ...from, levels: size.levels }, this.focalNow);
+		this.device.queue.writeBuffer(this.ssrUniform, 0, block as Float32Array<ArrayBuffer>);
+		// What says which parts reflect, Intensity and the weights: kept apart,
+		// and numbered anew when either changes, for ssrRows.
+		const looks = this.ssrLooks;
+		let same = looks.intensity === block[20];
+		for (let i = 0; same && i < looks.weights.length; i++)
+			same = looks.weights[i] === block[SSR_WEIGHTS_AT + i];
+		if (!same) {
+			looks.intensity = block[20];
+			looks.weights.set(block.subarray(SSR_WEIGHTS_AT, SSR_WEIGHTS_AT + looks.weights.length));
+			looks.key++;
+		}
+	}
+
+	/** The effect's Intensity and each material's weight as last written, and a number for them: see holdSeen. */
+	private ssrLooks = { intensity: 0, weights: new Float32Array(MATERIALS.length), key: 0 };
+	/** Each list of rows' counts of those that reflect (ssrRowsBefore), for the settings `key` numbers. */
+	private ssrRows = new WeakMap<Float32Array, { key: number; before: Uint32Array }>();
+	/** Frames drawn since one drew a part that reflects; from SSR_LINGER_FRAMES, the effect's frame work is left out. */
+	private ssrQuiet = SSR_LINGER_FRAMES;
+
+	private ssrRowsOf(data: Float32Array, count: number): Uint32Array {
+		const { intensity, weights, key } = this.ssrLooks;
+		let kept = this.ssrRows.get(data);
+		if (!kept || kept.key !== key || kept.before.length !== count + 1) {
+			kept = { key, before: ssrRowsBefore(data, count, intensity, weights) };
+			this.ssrRows.set(data, kept);
+		}
+		return kept.before;
+	}
+
+	/** Whether this frame draws a part that can reflect: after cull, by the runs it left. */
+	private ssrSeesAny(): boolean {
+		for (const list of [this.draws, this.glass])
+			for (const draw of list) {
+				// No rows kept to tell by: taken as reflecting.
+				if (!draw.rows) return true;
+				const before = this.ssrRowsOf(draw.rows.data, draw.count);
+				if (before[draw.count] === 0) continue;
+				const runs = this.runs.get(draw);
+				if (!runs || ssrInRuns(before, runs)) return true;
+			}
+		// The see-through parts are drawn in another order each frame: any of a list's, with any drawn.
+		for (const draw of this.clear) {
+			if (this.ssrRowsOf(draw.source, draw.count)[draw.count] === 0) continue;
+			const runs = this.runs.get(draw);
+			if (!runs || runs.length > 0) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Whether an SSREffect's frame work is done this frame: the frame drawn
+	 * into its own texture and kept, as draw has it. Not where no part on
+	 * screen can reflect, when no pixel would read what was kept: a place
+	 * whose shiny parts are out of view then pays for the effect's shader
+	 * alone, which mixes none in (the kept frame's passes and the
+	 * composite were its whole cost there, 18 Dec 2026). It lingers
+	 * SSR_LINGER_FRAMES after the last such part, so one coming and going at
+	 * the view's edge does not flicker. Once left out, the kept frame is
+	 * forgotten: it is no longer the frame before, and the first frame a
+	 * part reflects again reads none, as the effect's first frame does.
+	 * Called once a frame, after cull.
+	 */
+	private ssrShowing(): boolean {
+		if (this.ssrSeesAny()) this.ssrQuiet = 0;
+		else if (this.ssrQuiet < SSR_LINGER_FRAMES) this.ssrQuiet++;
+		if (this.ssrQuiet < SSR_LINGER_FRAMES) return true;
+		this.ssrSeenFrom = null;
+		this.ssrSeenStill = 0;
+		return false;
 	}
 
 	private dropSeen(): void {
@@ -12170,6 +12238,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.ssrSeen = null;
 		this.ssrSeenFrom = null;
 		this.ssrSeenStill = 0;
+		this.ssrQuiet = SSR_LINGER_FRAMES;
 	}
 
 	/** The kept frame's pipelines, built once for the depth's samples: none drawn with till both are. */

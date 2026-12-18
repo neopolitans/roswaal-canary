@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.149.2",
+	version: "0.150.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.150.0",
+			roswaal: "1.1.0-canary.405",
+			date: "2026-12-18",
+			text: "Roswaal objects (core/rbx/roswaalObjects.ts; tagged Folder + RoswaalClass, offeredUnder Lighting/Sky, appliesWithin Lighting). SSREffect drawn by WebGPU (ssr.ts; ssrShader spliced into the four lit pipelines only with an SSREffect, the frame kept as rgba16float colour+distance, march + binary refine, gloss-driven roughness with fixed noise and mips; levels 10-15 quarter, 16-21 half, 22+ full). Byte-identical without one. relight() on the setting's change.",
+		},
 		{
 			version: "0.149.2",
 			roswaal: "1.1.0-canary.404",

@@ -101,7 +101,11 @@ export interface ValuePickerProps {
 	 * place holds.
 	 */
 	listOnly?: boolean;
-	/** What is drawn beside a value, in place of its class icon or dot. */
+	/**
+	 * What is drawn beside a value, in place of its class icon or dot. A value
+	 * it draws nothing for keeps its own, so a list of classes can hold a few
+	 * that are not the engine's.
+	 */
 	iconOf?: (value: string) => ReactNode;
 	/** A class of the picker's own, for a list styled apart: `value-picker-services`. */
 	variant?: string;
@@ -372,6 +376,7 @@ export function ValuePicker(props: ValuePickerProps) {
 		const script = props.classes && isScriptClass(name) && classGlyph(name, false, false);
 		const label = labelOf?.(name) ?? name;
 		const [head, sub] = splitLabel(label, subOf?.(name));
+		const own = props.iconOf?.(name);
 		return (
 			<button
 				key={name}
@@ -387,8 +392,8 @@ export function ValuePicker(props: ValuePickerProps) {
 				onPointerLeave={() => setHover((was) => (was === name ? null : was))}
 				onClick={() => commit(name)}
 			>
-				{props.iconOf ? (
-					props.iconOf(name)
+				{own ? (
+					own
 				) : script ? (
 					<Icon name={script.icon as IconName} size={14} className={script.tone} />
 				) : icon ? (

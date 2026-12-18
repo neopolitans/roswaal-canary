@@ -51,7 +51,7 @@ export function roswaalShown(mark: string | undefined, on: boolean): string | un
 }
 
 /**
- * The classes an instance's menu offers one of a Roswaal class under. Only
+ * The classes of the instances Add Child… offers a Roswaal class under. Only
  * where it is offered: once made it is a Folder, moved anywhere as one, and
  * shown by its class wherever it is. Read here alone, so that a class saying
  * so under another name is one line's change.

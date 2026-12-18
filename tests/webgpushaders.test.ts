@@ -6067,6 +6067,184 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 			v.view.destroy();
 		}
 	}, 240_000);
+
+	/**
+	 * A drag undone or redone is shown before the place answers
+	 * (rowsKept.ts): the rows the view kept written where it uploaded the
+	 * parts, as a drag's are. Then the place's scene comes, as what changed,
+	 * and is given whole. At each of the two the view holds, list for list,
+	 * what a view that was only ever given scenes whole holds, and draws its
+	 * picture: nothing of the step shown early is left once the place's scene
+	 * is in.
+	 */
+	it("shows a drag undone and redone at once, then holds the lists and the picture of the place's scene given whole", async () => {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { sceneMoved } = await import("../src/extensions/placeEditor/app/viewport/drag.js");
+		const { undone } = await import("../src/extensions/placeEditor/app/viewport/drag.js");
+		const { keepRows, stepShown } = await import(
+			"../src/extensions/placeEditor/app/viewport/rowsKept.js"
+		);
+		const { applyScenePatch, diffScene } = await import(
+			"../src/extensions/placeEditor/core/sceneDiff.js"
+		);
+		const { boxChunk } = await import("../src/extensions/placeEditor/app/viewport/culling.js");
+		const { meshFor } = await import("../src/extensions/placeEditor/app/viewport/geometry.js");
+		const { SCENE_STRIDE } = await import("../src/extensions/placeEditor/core/scene.js");
+		const { modelIds, place, random, someMove } = await import("./rowplaces.js");
+		type Kept = Parameters<typeof stepShown>[1];
+		const { lighting } = m103();
+		const MODELS = 8;
+		const rand = random(398);
+		const ids = modelIds(place(random(398), MODELS, 70), 5, MODELS);
+		const lit = [...ids].filter((id) => id % 2 === 0);
+		const base: PlaceScene = {
+			...place(rand, MODELS, 70),
+			meshes: [0, 1, 2, 3].map(() => ({ asset: "", made: { vertices: [], indices: [] } })),
+			highlights: [
+				{
+					parts: lit,
+					seeThrough: [],
+					fill: [0.1, 0.4, 1],
+					fillTransparency: 0.5,
+					outline: [1, 1, 1],
+					outlineTransparency: 0,
+					onTop: true,
+				},
+			],
+		};
+		const wedge = meshFor("wedge");
+		const mesh = { vertices: wedge.vertices, indices: Uint32Array.from(wedge.indices) };
+		const top = qualityLevel(TOP_LEVEL);
+		const features = onThisDevice(top.features);
+		const start = async () => {
+			const view = new WebGpuView("off");
+			const { canvas, current } = standInCanvas();
+			await view.init(canvas as unknown as HTMLCanvasElement, base);
+			view.resize(WIDTH, HEIGHT);
+			view.setQuality(viewQuality(top, 1));
+			view.setRender({ ...DEFAULT_RENDER, features });
+			view.setLighting(litFor(lighting, features));
+			view.setMeshes(
+				new Map([
+					[0, mesh],
+					[2, mesh],
+				]),
+			);
+			view.setScene(base);
+			return { view, current };
+		};
+		// `early` shows each step before its answer; `late` is only ever given the place's scenes.
+		const early = await start();
+		const late = await start();
+		const camera: Camera = { eye: [520, 420, 520], at: [0, 40, 0], near: 0.5, far: 5000 };
+		const frames = async (v: typeof early, n: number) => {
+			for (let i = 0; i < n; i++) {
+				v.view.draw(camera);
+				await v.view.settled();
+			}
+		};
+		for (const v of [early, late]) {
+			const building = (v.view as unknown as DragLists).building;
+			for (let i = 0; i < 200 && building.size > 0; i++) await frames(v, 1);
+			await frames(v, 4);
+		}
+		const same = async (most: number) => {
+			await frames(early, 3);
+			await frames(late, 3);
+			sameDragLists(
+				early.view as unknown as DragLists,
+				late.view as unknown as DragLists,
+				SCENE_STRIDE,
+				boxChunk,
+			);
+			const a = early.current();
+			const b = late.current();
+			expect(a && b).toBeTruthy();
+			if (!a || !b) return;
+			const shift = lumaShift(
+				await pixels(a.device, a.texture),
+				await pixels(b.device, b.texture),
+				2,
+			);
+			expect(shift.p99).toBeLessThanOrEqual(1);
+			expect(shift.max).toBeLessThanOrEqual(most);
+			expect((await frameFigures(a.device, a.texture)).mean).toBeGreaterThan(5);
+		};
+		/** The viewer's scene after the place's answer: what changed, patched in, its rows listed last. */
+		const answered = (was: PlaceScene, now: PlaceScene) =>
+			applyScenePatch(was, diffScene(was, now));
+
+		// Two drags of a model, each answered: the view holds the place's scene after each.
+		let host = base;
+		let viewer = base;
+		const steps: { kept: Kept; host: PlaceScene }[] = [];
+		for (let n = 0; n < 2; n++) {
+			const m = someMove(rand);
+			const kept: Kept = {
+				ids,
+				by: undone(m),
+				held: { rows: keepRows(viewer, ids), words: new Map(), pivots: new Map() },
+			};
+			steps.push({ kept, host });
+			host = sceneMoved(host, ids, m);
+			viewer = answered(viewer, host);
+			early.view.setScene(viewer);
+			late.view.setScene(viewer);
+		}
+		await same(0);
+
+		// Undo, twice before any answer: each written where the parts are, by the same set of ids.
+		const redo: { kept: Kept; host: PlaceScene }[] = [];
+		let shown = viewer;
+		for (const step of [...steps].reverse()) {
+			const next = stepShown(shown, step.kept);
+			expect(next.exact).toBe(true);
+			redo.push({
+				kept: {
+					ids,
+					by: undone(step.kept.by),
+					held: { rows: keepRows(shown, ids), words: new Map(), pivots: new Map() },
+				},
+				host,
+			});
+			shown = next.scene;
+			host = step.host;
+			expect(early.view.moveRows(shown, ids)).toBe(true);
+			// The same picture as that scene given whole, its rows only, as a drag's frame was.
+			late.view.setScene(shown, true);
+			await same(DRAG_MOST);
+		}
+		// The last answer: the place's scene, as what changed since the one the view was given.
+		expect(host).toBe(base);
+		const undoneScene = answered(viewer, host);
+		// What was shown early is the place's scene, row for row.
+		expect(diffScene(shown, undoneScene).changed).toEqual([]);
+		viewer = undoneScene;
+		early.view.setScene(viewer);
+		late.view.setScene(viewer);
+		expect((early.view as unknown as { moved: unknown }).moved).toBeNull();
+		await same(0);
+
+		// Redo one, shown at once from what its undo wrote over, then answered.
+		const again = redo.pop() as (typeof redo)[number];
+		const forward = stepShown(viewer, again.kept);
+		expect(forward.exact).toBe(true);
+		// Another set of the same ids is another move to the view: the controller gives it the one set.
+		expect(early.view.moveRows(forward.scene, new Set(ids))).toBe(true);
+		late.view.setScene(forward.scene, true);
+		await same(DRAG_MOST);
+		const redone = answered(viewer, sceneMoved(base, ids, undone(steps[0].kept.by)));
+		expect(diffScene(forward.scene, redone).changed).toEqual([]);
+		early.view.setScene(redone);
+		late.view.setScene(redone);
+		await same(0);
+
+		for (const v of [early, late]) {
+			await v.view.gone();
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+		}
+	}, 240_000);
 });
 
 /** The most a pixel's luminance may differ between a drag's rows moved and the scene given whole, of 255. */

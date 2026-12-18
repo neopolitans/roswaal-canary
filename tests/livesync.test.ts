@@ -6,10 +6,12 @@
  * and the stepped slider its pause is chosen on.
  */
 
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { stopAt } from "../src/app/StepSlider.jsx";
 import { store } from "../src/app/store.js";
+import { liveSyncSections } from "../src/app/Toolbar.jsx";
 import { compile } from "../src/core/compiler/index.js";
 import {
 	LIVE_SYNC_PAUSE_DEFAULT,
@@ -346,5 +348,27 @@ describe("Live Sync on a near-empty script (canary.399)", () => {
 		expect(dropped.preview.loses.variables).toEqual(["size"]);
 		const renamed = sync(graph, (code) => code.replace("local size = 2", "local scale = 2"));
 		expect(renamed.preview.loses.variables).toEqual([]);
+	});
+});
+
+describe("Live Sync in the code editor's compile-mode menu", () => {
+	it("is offered only where the editor gives it, and changes the project's setting", () => {
+		expect(liveSyncSections(undefined)).toEqual([]);
+		const changes: boolean[] = [];
+		const [section] = liveSyncSections({ on: true, onChange: (on) => changes.push(on) });
+		const entry = section.entries[0];
+		expect(entry).toMatchObject({ label: "Live Sync", checked: true });
+		if (!entry) throw new Error("no entry");
+		entry.run?.({} as never);
+		const [off] = liveSyncSections({ on: false, onChange: (on) => changes.push(on) });
+		off.entries[0] && off.entries[0].run?.({} as never);
+		expect(changes).toEqual([false, true]);
+	});
+
+	it("is in both compile-mode menus, and the editor gives it only with a graph's Luau in front", () => {
+		const toolbar = readFileSync("src/app/Toolbar.tsx", "utf8");
+		expect(toolbar.match(/\.\.\.liveSyncSections\(/g)).toHaveLength(2);
+		const app = readFileSync("src/app/App.tsx", "utf8");
+		expect(app).toMatch(/source\?\.generatedFrom\s*\?\s*\{\s*liveSync:/);
 	});
 });

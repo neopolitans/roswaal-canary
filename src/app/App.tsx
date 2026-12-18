@@ -3379,6 +3379,15 @@ export function App() {
 							onNewGraph={() => void createGraphIn(inDir(targetDir))}
 							onNewMap={() => void createMapIn(inDir(targetDir))}
 							onCompileMode={(mode) => void setConfig({ compileMode: mode })}
+							// The code editor's: a graph's Luau in front.
+							{...(source?.generatedFrom
+								? {
+										liveSync: {
+											on: project.config.liveSync === true,
+											onChange: (on: boolean) => void setConfig({ liveSync: on }),
+										},
+									}
+								: {})}
 							onCompileProject={() => void compileProject()}
 							onExport={() => setExportOpen(true)}
 							onOpenDocs={() => void switchMode("docs")}

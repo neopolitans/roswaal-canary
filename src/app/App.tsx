@@ -134,9 +134,9 @@ import {
 	type PlaceTarget,
 	rememberPlaceRename,
 	rememberRemoval,
-	rememberViewerChange,
 	targetAtPath,
 	undoRemoval,
+	viewerWrote,
 } from "./PlaceBrowser.jsx";
 import { PlaceEditorOff } from "./PlaceEditorOff.jsx";
 import { usePhone } from "./Popout.jsx";
@@ -162,6 +162,7 @@ import {
 	watchPlaceFocus,
 } from "./placeHistory.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
+import { queueChange, setPlacePredictor } from "./placeQueue.js";
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
@@ -903,30 +904,47 @@ export function App() {
 	}, []);
 
 	// A drag in the place editor, written into the place as Properties' changes
-	// are: the first asks, and Ctrl+Z takes it back.
+	// are: the first asks, and Ctrl+Z takes it back. Sent in its turn behind
+	// any undo or redo still on its way (placeQueue.ts), against the version
+	// the one before it left; `before` shows its own undo in the view at once.
 	useEffect(() => {
 		if (!viewport) return;
-		viewport.setMover(async ({ stamp, items, by, label }) => {
+		viewport.setMover(async ({ stamp, items, by, label, before }) => {
 			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
 			try {
-				const answer = await api.placeChange(stamp, {
-					kind: "transform",
-					index: items[0],
-					items,
-					by,
+				const made = await queueChange(api.projectRoot() ?? "", {
+					kept: before,
+					send: async (chained) => {
+						const answer = await api.placeChange(chained ?? stamp, {
+							kind: "transform",
+							index: items[0],
+							items,
+							by,
+						});
+						viewerWrote(answer.stamp);
+						return {
+							stamp: answer.stamp,
+							step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
+						};
+					},
 				});
-				rememberViewerChange(
-					answer.undo ? { kind: "instance", change: answer.undo, label } : null,
-					answer.stamp,
-				);
-				onPlaceWritten(answer.stamp);
-				return answer.stamp;
+				if (made) onPlaceWritten(made);
+				return made;
 			} catch (err) {
 				showToast({ title: "Could not move it", detail: errorMessage(err), tone: "warn" });
 				return null;
 			}
 		});
-		return () => viewport.setMover(null);
+		// An undo or redo of a drag, shown in the view while its request is on its way.
+		type Kept = Parameters<typeof viewport.showKept>[0];
+		setPlacePredictor({
+			show: (kept, sure) => viewport.showKept(kept as Kept, sure),
+			back: (kept) => viewport.keptBack(kept as Kept),
+		});
+		return () => {
+			viewport.setMover(null);
+			setPlacePredictor(null);
+		};
 	}, [viewport, prefs.modifyDataModel, confirmPlaceEdit, onPlaceWritten]);
 
 	/**

@@ -69,6 +69,7 @@ import {
 	type Surface,
 	still,
 	turnedBy,
+	undone,
 } from "./drag.js";
 import {
 	DYNAMIC_STEPS,
@@ -148,6 +149,7 @@ import {
 	upToStep,
 } from "./renderFeatures.js";
 import { DragResampler, type Step } from "./resample.js";
+import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { beginStart, endStart, logStep, startOpen, takeShaderTrace } from "./startLog.js";
@@ -443,6 +445,8 @@ export interface PlaceMove {
 	by: { position: number[]; rotation: number[] };
 	/** For the undo notice: Drag Crate, Drag 3 items. */
 	label: string;
+	/** What the view held of the dragged parts before the drag: what shows its undo at once (showKept). */
+	before: ViewKept;
 }
 
 /** What a press on a part or on the pivot would drag, once it moves far enough. */
@@ -795,6 +799,7 @@ export class ViewportController {
 			this.images.set(asset, Promise.resolve(image));
 		// A drag under way was of the place as it was: what is read now stands.
 		this.drag = null;
+		this.ahead = false;
 		// Another place: Automatic's depth path as this device's, or measured for it.
 		this.depthAfresh();
 		// The start log: another place into the view there is, or the view's own start.
@@ -841,6 +846,7 @@ export class ViewportController {
 		}
 		const drag = this.drag;
 		this.host = place;
+		this.ahead = false;
 		this.adopt(place);
 		// Its unions in the one scene given, where every one has been read
 		// already: given late, they built the whole scene again, and their
@@ -1626,8 +1632,9 @@ export class ViewportController {
 				if (this.unionModels.has(asset)) this.tally.arrive(`union:${asset}`);
 				else this.tally.fail(`union:${asset}`);
 			}
-			// A newer place, or a drag under way, which a union drawn now would undo.
-			if (this.view !== view || this.host !== place || this.drag) return;
+			// A newer place, or a drag under way or a step shown ahead of the host's
+			// place, which a union drawn now would undo: drawn with the next place.
+			if (this.view !== view || this.host !== place || this.drag || this.ahead) return;
 			if (drawnAlready) {
 				for (const asset of waiting) this.tally.give(`union:${asset}`);
 				return;
@@ -1985,6 +1992,7 @@ export class ViewportController {
 			rowMoved(w, 0, copy, 0, m);
 			this.words.set(id, copy);
 		}
+		this.ownPivots();
 		for (const [id, p] of drag.base.pivots) {
 			const copy = [...p];
 			moveRow(copy, m, true);
@@ -2043,6 +2051,7 @@ export class ViewportController {
 		// Where it was let go, with the sky's maps and the shadows drawn again once.
 		this.sceneQueued = false;
 		if (this.view && this.place) this.view.setScene(this.place);
+		this.ahead = true;
 		this.refreshSelection();
 		const { r, t } = drag.move;
 		const nodes = drag.base.place.outline.nodes;
@@ -2057,6 +2066,15 @@ export class ViewportController {
 				items: drag.items,
 				by: { position: [...t], rotation: [...r] },
 				label,
+				before: {
+					ids: drag.ids,
+					by: undone(drag.move),
+					held: {
+						rows: keepRows(drag.base.place, drag.ids),
+						words: drag.base.words,
+						pivots: drag.base.pivots,
+					},
+				},
 			});
 		} catch {
 			made = null;
@@ -2067,6 +2085,103 @@ export class ViewportController {
 		// once names it. Refused: back where it was, unless a drag is under way.
 		if (made) this.place = { ...now, stamp: made };
 		else if (this.drag === null) this.undoDrag(drag);
+	}
+
+	// -- steps shown before the place answers ----------------------------------------
+
+	/**
+	 * The view shows what the host has not given: a drag let go, or an undo
+	 * or redo of one shown at once (showKept). Until the host's place comes
+	 * (updatePlace), which is the one that stands.
+	 */
+	private ahead = false;
+	/** The ids last shown by showKept: the same set again for the same ids, as moveRows follows a move by its set. */
+	private keptIds: ReadonlySet<number> | null = null;
+
+	/** Whether the view shows a drag or a step the host's place has not been given for. */
+	isAhead(): boolean {
+		return this.ahead;
+	}
+
+	/** The pivots as the controller's own to write: the host's are left as it gave them. */
+	private ownPivots(): void {
+		if (this.pivots === this.host?.pivots || this.pivots === this.place?.pivots)
+			this.pivots = { ...this.pivots };
+	}
+
+	/**
+	 * A step that moves parts, shown at once: the undo or redo of a drag,
+	 * while its request is on its way. The parts go where the view held them
+	 * (`kept.held`), to the bit, where it still holds the same parts; else by
+	 * the step's own move from where they are, as a drag moves them. Their
+	 * rows are written where the view uploaded them, as a drag's are
+	 * (moveRows), and the outlines, the pivot and the handles follow. The
+	 * sky's maps, the shadows and the lights inside what moved wait for the
+	 * host's place, as in a drag.
+	 *
+	 * Answers what shows the way back: the step's move turned round, and what
+	 * the view held of those parts before. Not that with `sure` false: a step
+	 * asked for before this one is not on screen yet, so what the view holds
+	 * may not be what the place had. Null, with nothing changed, when there is
+	 * no view to show it in or a drag is under way.
+	 */
+	showKept(kept: ViewKept, sure = true): ViewKept | null {
+		const place = this.place;
+		const view = this.view;
+		if (!place || !view || this.drag) return null;
+		const ids = this.keptIds && sameIds(this.keptIds, kept.ids) ? this.keptIds : kept.ids;
+		this.keptIds = ids;
+		const words = new Map<number, Float32Array>();
+		const pivots = new Map<number, number[]>();
+		for (const id of ids) {
+			const w = this.words.get(id);
+			if (w) words.set(id, w);
+			const p = this.pivots[id];
+			if (p) pivots.set(id, p);
+		}
+		const back: ViewKept = {
+			ids,
+			by: undone(kept.by),
+			held: sure ? { rows: keepRows(place, ids), words, pivots } : null,
+		};
+		const shown = stepShown(place, kept);
+		this.place = { ...place, kinds: shown.scene.kinds, translucent: shown.scene.translucent };
+		this.ownPivots();
+		if (shown.exact && kept.held) {
+			for (const [id, w] of kept.held.words) this.words.set(id, w);
+			for (const [id, p] of kept.held.pivots) this.pivots[id] = p;
+		} else {
+			for (const [id, w] of words) {
+				const copy = w.slice();
+				rowMoved(w, 0, copy, 0, kept.by);
+				this.words.set(id, copy);
+			}
+			for (const [id, p] of pivots) {
+				const copy = [...p];
+				moveRow(copy, kept.by, true);
+				this.pivots[id] = copy;
+			}
+		}
+		this.boxesMoved();
+		this.ahead = true;
+		// Just the rows where the view can; the scene whole, its rows only, where not.
+		if (!view.moveRows?.(this.place, ids)) view.setScene(this.place, true);
+		this.refreshSelection();
+		return back;
+	}
+
+	/** What shows the way back from a step that was not shown: see `wayBack`. */
+	keptBack(kept: ViewKept): ViewKept {
+		return wayBack(kept);
+	}
+
+	/**
+	 * The host's place again, as it last gave it, where the view shows
+	 * anything ahead of it: the place came back to the version drawn (a drag
+	 * and its undo), so no scene is sent, and what was shown gives way.
+	 */
+	showHost(): void {
+		if (this.ahead && this.host && this.view) this.updatePlace(this.host);
 	}
 
 	// -- the camera ----------------------------------------------------------------

@@ -254,11 +254,28 @@ export function stepPlace(which: Direction): void {
 	stepper?.step(which);
 }
 
+/**
+ * How many steps each way a project has once those asked for and not yet
+ * answered are counted as taken (placeQueue.ts): a second press of Undo then
+ * takes the step under the first's, and Redo is there to press at once.
+ */
+let stepsAhead: ((project: string) => readonly [undo: number, redo: number]) | null = null;
+
+export function setStepsAhead(count: typeof stepsAhead): void {
+	stepsAhead = count;
+}
+
+/** What the buttons count changed without a history changing: heard as a history's change is. */
+export function stepsChanged(): void {
+	for (const heard of listeners) heard();
+}
+
 /** How many steps each way there are: "undo|redo", for a button to follow. */
 export function placeSteps(): string {
 	if (!stepper) return "0|0";
 	const h = historyOf(stepper.project);
-	return `${h.undo.length}|${h.redo.length}`;
+	const [undo, redo] = stepsAhead?.(stepper.project) ?? [h.undo.length, h.redo.length];
+	return `${undo}|${redo}`;
 }
 
 /** Hears every change to a history or to who holds the step. */

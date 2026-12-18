@@ -25,6 +25,7 @@ import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -177,6 +178,13 @@ const LATER = "comes with editing";
 /** Said by an editing tool while Modify DataModel Instances is off. */
 const EDITING_OFF = "Editing is off: turn on Modify DataModel Instances in Settings › Workspace";
 
+/**
+ * Why the host's place is read into the view: something may have `changed`
+ * it; the last of the changes queued was answered (`settled`); or one was
+ * refused, and it is read `whole`.
+ */
+type Reading = "changed" | "settled" | "whole";
+
 function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);
 }
@@ -203,43 +211,102 @@ export function Viewport({
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
 
+	/** Reads the host's place into the view: see `fromHost`. */
+	const read = useRef<((how: Reading) => void) | null>(null);
+
+	useEffect(() => {
+		let live = true;
+		let running = false;
+		let again: Reading | null = null;
+		/**
+		 * What the host says the place is, into the view: the one place a
+		 * change's answer reaches the 3D view, whoever made the change. It asks
+		 * the host what changed since the scene drawn (`placeScene`); an answer
+		 * that carries its own scene patch is to be applied here instead.
+		 *
+		 * An undo, a redo or a drag is on screen before its answer (placeQueue.ts).
+		 * While any waits, nothing is read: the place between two of them would
+		 * move the parts back for a moment. The last answer comes here, and its
+		 * scene stands, whatever the view had shown (`settled`). After a refusal
+		 * (`whole`): the outline and every row again, nothing kept of what was
+		 * drawn.
+		 */
+		const fromHost = async (how: Reading): Promise<void> => {
+			const project = api.projectRoot() ?? "";
+			if (placeQueueBusy(project)) return;
+			const whole = how === "whole";
+			// A change queued while this reads is on screen already, and this
+			// reading is of the place before it: let go, for its own answer's.
+			const asked = placeQueueAsked(project);
+			const current = () => live && asked === placeQueueAsked(project);
+			// The place is the version drawn, with steps shown ahead of it since
+			// (a drag and its undo): no scene to ask for, and the one drawn stands.
+			const same = () => {
+				if (how === "settled" && current()) controller.showHost();
+			};
+			// The version drawn, named: the host answers that it is the same
+			// without the outline. Every project refresh comes here -- each
+			// Dynamic compile -- and the whole outline sent again doubled a
+			// refresh's main-thread time with the 3D view open (22k instances,
+			// 9 Dec 2026).
+			const held = whole ? null : drawnScene.current;
+			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+			if (!live) return;
+			if ("unchanged" in answer && answer.file === held?.file) return same();
+			const tree = "unchanged" in answer ? await api.place() : answer;
+			if (tree.file === null) throw new Error("The project has no place file.");
+			const drawn = drawnScene.current?.file === tree.file ? drawnScene.current : null;
+			const was = whole ? null : drawn;
+			// The same version: nothing to draw again.
+			if (was?.stamp === tree.stamp) return same();
+			const scene = await placeScene(tree.stamp, was ?? undefined);
+			if (!live) return;
+			// The lights' grid off the page, so the place does not hold it.
+			await prepareScene(scene);
+			if (!current()) return;
+			const place = { ...scene, outline: tree.outline, stamp: tree.stamp };
+			// An edit, or the file saved elsewhere: drawn where it stands, the
+			// rows it changed replaced, rather than the place loaded again.
+			if (drawn) controller.updatePlace(place);
+			else controller.setPlace(place);
+			drawnScene.current = { file: tree.file, stamp: tree.stamp, scene };
+			setProblem(null);
+		};
+		// One reading at a time: asked for again meanwhile, it is read once more after.
+		const run = (how: Reading): void => {
+			if (running) {
+				// The most asked of the two: whole, else settled, else what changed.
+				if (again === null || how === "whole" || again === "changed") again = how;
+				return;
+			}
+			running = true;
+			void fromHost(how)
+				.catch((err) => {
+					if (live) setProblem(errorMessage(err));
+				})
+				.finally(() => {
+					running = false;
+					const next = again;
+					again = null;
+					if (next && live) run(next);
+				});
+		};
+		read.current = run;
+		const stop = onPlaceServer((event) => {
+			if (event.project !== (api.projectRoot() ?? "")) return;
+			if (event.kind === "refused") run("whole");
+			else if (event.kind === "settled") run("settled");
+		});
+		return () => {
+			live = false;
+			read.current = null;
+			stop();
+		};
+	}, [controller]);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and written are when to read the place again.
 	useEffect(() => {
-		let stale = false;
-		void (async () => {
-			try {
-				// The version drawn, named: the host answers that it is the same
-				// without the outline. Every project refresh comes here -- each
-				// Dynamic compile -- and the whole outline sent again doubled a
-				// refresh's main-thread time with the 3D view open (22k instances,
-				// 9 Dec 2026).
-				const held = drawnScene.current;
-				const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
-				if ("unchanged" in answer && answer.file === held?.file) return;
-				const tree = "unchanged" in answer ? await api.place() : answer;
-				if (tree.file === null) throw new Error("The project has no place file.");
-				const was = drawnScene.current?.file === tree.file ? drawnScene.current : null;
-				// The same version: nothing to draw again.
-				if (was?.stamp === tree.stamp) return;
-				const scene = await placeScene(tree.stamp, was ?? undefined);
-				if (stale) return;
-				// The lights' grid off the page, so the place does not hold it.
-				await prepareScene(scene);
-				if (stale) return;
-				const place = { ...scene, outline: tree.outline, stamp: tree.stamp };
-				// An edit, or the file saved elsewhere: drawn where it stands, the
-				// rows it changed replaced, rather than the place loaded again.
-				if (was) controller.updatePlace(place);
-				else controller.setPlace(place);
-				drawnScene.current = { file: tree.file, stamp: tree.stamp, scene };
-				setProblem(null);
-			} catch (err) {
-				if (!stale) setProblem(errorMessage(err));
-			}
-		})();
-		return () => {
-			stale = true;
-		};
+		read.current?.("changed");
 	}, [controller, refreshKey, written]);
 
 	const rise = useFade<HTMLSpanElement>();

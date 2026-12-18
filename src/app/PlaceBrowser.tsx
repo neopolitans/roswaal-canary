@@ -12,7 +12,16 @@
  * keeps each change until the place is saved (see `placeSave.ts`).
  */
 
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { classIconOf, purposeColor, wearsClassIcon } from "../core/classIcons.js";
 import { errorMessage } from "../core/errorMessage.js";
 import {
@@ -49,11 +58,11 @@ import {
 } from "./PanelParts.jsx";
 import { useShowing } from "./pageHost.jsx";
 import {
-	applied,
 	continued,
 	type Direction,
 	grouped,
 	historyOf,
+	onPlaceSteps,
 	type PlaceStep,
 	placeHasKeys,
 	recorded,
@@ -62,11 +71,11 @@ import {
 	sendGroup,
 	setHistory,
 	setPlaceStepper,
-	taken,
 	undoKey,
 	undoSteps,
 } from "./placeHistory.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
+import { placeQueueAsked, placeQueueBusy, queueStep, stepWaits } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -149,13 +158,13 @@ function remember(step: PlaceStep | null, stamp: string): void {
 }
 
 /**
- * A drag the place editor wrote, at `stamp`: on this history, so Ctrl+Z here
- * takes it back, and a version of the place this keeps the tree open and
- * picked through, as it does its own.
+ * A drag the place editor wrote, at `stamp`: a version of the place this
+ * keeps the tree open and picked through, as it does its own. Its step is on
+ * this history by the queue it was sent through (placeQueue.ts), so Ctrl+Z
+ * here takes it back.
  */
-export function rememberViewerChange(step: PlaceStep | null, stamp: string): void {
+export function viewerWrote(stamp: string): void {
 	writtenStamps.add(stamp);
-	remember(step, stamp);
 }
 
 /**
@@ -384,6 +393,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	/** The instance a class is being picked to add to. */
 	const [adding, setAdding] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
+	// An undo or redo is waiting its turn or on its way: see placeQueue.ts.
+	const stepping = useSyncExternalStore(onPlaceSteps, () => placeQueueBusy(historyKey()));
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const dragging = useRef<number | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
@@ -438,9 +449,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		// Asked again for a change elsewhere in the project, as every compile
 		// makes: the version on screen is sent, and kept where it still is.
 		const held = placeRef.current;
+		// Not while steps wait their turn (placeQueue.ts): each one's answer is
+		// shown as it comes, and a reading between two of them may be of a
+		// version the history has not been told of yet, which would empty it.
+		const asked = placeQueueAsked(historyKey());
+		if (held && placeQueueBusy(historyKey())) return;
 		if (!held) setLoading(true);
 		try {
 			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+			if (asked !== placeQueueAsked(historyKey())) return;
 			if (answer.file === null) {
 				setPlace(null);
 				setProblem("The project has no place file.");
@@ -732,7 +749,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const change = useCallback(
 		async (body: PlaceInstanceChange, moved?: { from: string[]; to: string[] }) => {
 			const now = placeRef.current;
-			if (!now || busy) return;
+			// Nor while a step waits its turn: it may number the instances anew.
+			if (!now || busy || placeQueueBusy(historyKey())) return;
 			setBusy(true);
 			setRefusal(null);
 			try {
@@ -756,76 +774,93 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	/**
 	 * Undoes or redoes the last change to the place, from wherever it was
 	 * made: what undoes it is sent as any change is, and what undoes that goes
-	 * on the other stack.
+	 * on the other stack. Each press is taken at once and sent in its turn
+	 * (placeQueue.ts), so a press while another is on its way is not lost, and
+	 * a drag undone moves in the 3D view before its answer.
 	 */
 	const step = useCallback(
-		async (which: Direction) => {
-			const now = placeRef.current;
+		(which: Direction) => {
 			const key = historyKey();
-			const history = historyOf(key);
-			const next = taken(history, which);
-			if (!now || busy || !next) return;
+			if (!placeRef.current || busy || !stepWaits(key, which)) return;
 			if (!editable) {
 				showToast({ title: `Could not ${which}`, detail: TURN_ON, tone: "warn" });
 				return;
 			}
-			const stamp = history.stamp ?? now.stamp;
-			// Paths the tree follows its own state by, read before the change.
-			const nodes = stamp === now.stamp ? now.outline.nodes : null;
-			const { step: s } = next;
-			setBusy(true);
 			setRefusal(null);
-			try {
-				if (s.kind === "property") {
-					const answer = await api.placeRestoreProperty(stamp, s.index, s.property, s.raw);
-					const inverse = answer.undo
-						? { ...s, index: answer.instance.index, ...answer.undo }
-						: null;
-					setHistory(key, applied(next.rest, which, inverse, answer.stamp));
-					writtenStamps.add(answer.stamp);
-					treeChanges.add(answer.stamp);
-					if (s.property === "Name" && nodes)
-						renamedAt.set(answer.stamp, { from: pathTo(nodes, s.index), to: answer.instance.path });
-					onChanged?.(answer.stamp);
-				} else if (s.kind === "group") {
-					const done = await sendGroup(s, stamp, async (at, part) => {
-						const answer = await api.placeRestoreProperty(at, part.index, part.property, part.raw);
-						writtenStamps.add(answer.stamp);
-						treeChanges.add(answer.stamp);
+			queueStep(key, which, {
+				stamp: () => placeRef.current?.stamp ?? null,
+				send: async (stamp, s) => {
+					const now = placeRef.current;
+					// Paths the tree follows its own state by, read before the change.
+					const nodes = now && stamp === now.stamp ? now.outline.nodes : null;
+					if (s.kind === "property") {
+						const answer = await api.placeRestoreProperty(stamp, s.index, s.property, s.raw);
 						return {
 							stamp: answer.stamp,
-							inverse: answer.undo
-								? { ...part, index: answer.instance.index, ...answer.undo }
-								: null,
+							inverse: answer.undo ? { ...s, index: answer.instance.index, ...answer.undo } : null,
+							after: () => {
+								writtenStamps.add(answer.stamp);
+								treeChanges.add(answer.stamp);
+								if (s.property === "Name" && nodes)
+									renamedAt.set(answer.stamp, {
+										from: pathTo(nodes, s.index),
+										to: answer.instance.path,
+									});
+								onChanged?.(answer.stamp);
+							},
 						};
-					});
-					setHistory(key, applied(next.rest, which, done.inverse, done.stamp));
-					onChanged?.(done.stamp);
-				} else {
+					}
+					if (s.kind === "group") {
+						const done = await sendGroup(s, stamp, async (at, part) => {
+							const answer = await api.placeRestoreProperty(
+								at,
+								part.index,
+								part.property,
+								part.raw,
+							);
+							writtenStamps.add(answer.stamp);
+							treeChanges.add(answer.stamp);
+							return {
+								stamp: answer.stamp,
+								inverse: answer.undo
+									? { ...part, index: answer.instance.index, ...answer.undo }
+									: null,
+							};
+						});
+						return {
+							stamp: done.stamp,
+							inverse: done.inverse,
+							after: () => onChanged?.(done.stamp),
+						};
+					}
 					const c = s.change;
 					const was = nodes && c.kind === "move" ? pathTo(nodes, c.index) : null;
 					const answer = await api.placeChange(stamp, c);
-					const inverse: PlaceStep | null = answer.undo ? { ...s, change: answer.undo } : null;
-					setHistory(key, applied(next.rest, which, inverse, answer.stamp));
-					followChange(
-						answer,
-						was && nodes && c.kind === "move"
-							? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
-							: undefined,
-					);
-					if (c.kind === "delete") setSelection(NO_SELECTION);
-					onChanged?.(answer.stamp);
-				}
-				showToast({ title: which === "undo" ? "Undo" : "Redo", detail: s.label, icon: which });
-			} catch (err) {
-				// Kept to try again. Read again: a place changed elsewhere empties it.
-				setHistory(key, history);
-				setRefusal(errorMessage(err));
-				showToast({ title: `Could not ${which}`, detail: errorMessage(err), tone: "warn" });
-				void load();
-			} finally {
-				setBusy(false);
-			}
+					return {
+						stamp: answer.stamp,
+						inverse: answer.undo ? { ...s, change: answer.undo } : null,
+						after: () => {
+							followChange(
+								answer,
+								was && nodes && c.kind === "move"
+									? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
+									: undefined,
+							);
+							if (c.kind === "delete") setSelection(NO_SELECTION);
+							onChanged?.(answer.stamp);
+						},
+					};
+				},
+				done: (s) =>
+					showToast({ title: which === "undo" ? "Undo" : "Redo", detail: s.label, icon: which }),
+				// Kept to try again, and the steps asked after it let go. Read
+				// again: a place changed elsewhere empties the history.
+				failed: (err) => {
+					setRefusal(errorMessage(err));
+					showToast({ title: `Could not ${which}`, detail: errorMessage(err), tone: "warn" });
+					void load();
+				},
+			});
 		},
 		[busy, editable, followChange, onChanged, load],
 	);
@@ -838,7 +873,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			if (!which || !showingPage() || isTextEntry(e.target) || !placeHasKeys(e.target)) return;
 			if (document.querySelector('[role="dialog"]')) return;
 			e.preventDefault();
-			void step(which);
+			step(which);
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
@@ -846,7 +881,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 
 	// And from the viewport bar's Undo and Redo, where a touch screen has no keys.
 	useEffect(() => {
-		setPlaceStepper({ project: historyKey(), step: (which) => void step(which) });
+		setPlaceStepper({ project: historyKey(), step });
 		return () => setPlaceStepper(null);
 	}, [step]);
 
@@ -1094,9 +1129,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					);
 				})}
 			</div>
-			{(busy || refusal) && (
+			{(busy || stepping || refusal) && (
 				<p className={cx("place-note", refusal && "place-refused")}>
-					{busy ? "Changing the place…" : refusal}
+					{busy || stepping ? "Changing the place…" : refusal}
 				</p>
 			)}
 

@@ -182,6 +182,12 @@ export function moved(m: Rigid, x: readonly number[]): number[] {
 	return add(apply(m.r, x), m.t);
 }
 
+/** The move that undoes `m`, a turn and a shift: each point back where `m` took it from. */
+export function undone(m: Rigid): Rigid {
+	const r = [m.r[0], m.r[3], m.r[6], m.r[1], m.r[4], m.r[7], m.r[2], m.r[5], m.r[8]];
+	return { r, t: apply(r, m.t).map((v) => 0 - v) };
+}
+
 /** A scene row (or a pivot: a row-major 3x3, then a position) moved by `m`, in place. */
 export function moveRow(row: { [i: number]: number }, m: Rigid, pivot = false): void {
 	if (pivot) {

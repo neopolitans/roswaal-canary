@@ -61,3 +61,14 @@ export function notePlaceRequest(label: string, ms: number, failed: boolean): vo
 	const event = `${label} ${Math.round(ms)} ms${failed ? " (refused)" : ""}`;
 	for (const listener of listeners) listener(event);
 }
+
+/**
+ * An undo or redo shown in the 3D view before its request was answered
+ * (placeQueue.ts): said with how long the showing took, so a recording tells
+ * a step that moved at once from one that waited for the two after it.
+ */
+export function notePlaceShown(which: string, ms: number): void {
+	if (listeners.size === 0) return;
+	const event = `${which} shown at once ${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`;
+	for (const listener of listeners) listener(event);
+}

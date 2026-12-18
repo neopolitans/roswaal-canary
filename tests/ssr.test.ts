@@ -59,7 +59,7 @@ describe("SSREffect: which levels draw it", () => {
 		for (let level = 1; level < SSR_FROM_LEVEL; level++) expect(ssrQuality(level)).toBeNull();
 		expect(ssrQuality(Number.NaN)).toBeNull();
 		const tiers = [10, 16, 22].map((l) => ssrQuality(l)!);
-		expect(tiers.map((t) => t.steps)).toEqual([24, 48, 96]);
+		expect(tiers.map((t) => t.steps)).toEqual([24, 48, 192]);
 		expect(tiers.map((t) => t.scale)).toEqual([4, 2, 1]);
 		expect(tiers.map((t) => t.taps)).toEqual([1, 1, 3]);
 		for (let level = SSR_FROM_LEVEL; level < 25; level++) {

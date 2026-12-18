@@ -36,7 +36,10 @@ export const SSR_FROM_LEVEL = 10;
  * A level's SSR; null where it is not drawn. Levels 10 to 15, a tablet's
  * and a built-in GPU's: a quarter-size picture and at most 24 samples a
  * ray. 16 to 21: half size and 48. Roswaal's own levels, from 22: the
- * frame's own size, 96, and the streak's three reads. A ray is never
+ * frame's own size, 192, and the streak's three reads. 96 left a ray
+ * crossing 1080p's width about 6 pixels a sample, so a thin edge was caught
+ * or missed by each pixel's start, a speckled fringe along a reflection's
+ * border (the author, 18 Dec 2026); 192 halves the stride. A ray is never
  * sampled more often than once a texel of the picture, so a short one
  * takes fewer.
  */
@@ -44,7 +47,7 @@ export function ssrQuality(level: number): SsrQuality | null {
 	if (!(level >= SSR_FROM_LEVEL)) return null;
 	if (level <= 15) return { steps: 24, refine: 3, scale: 4, levels: 3, taps: 1 };
 	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1 };
-	return { steps: 96, refine: 5, scale: 1, levels: 6, taps: 3 };
+	return { steps: 192, refine: 5, scale: 1, levels: 6, taps: 3 };
 }
 
 /** The kept frame's size for a view's, and how many levels it has: never past a level 1 texel across. */

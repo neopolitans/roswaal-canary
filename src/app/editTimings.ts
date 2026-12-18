@@ -20,13 +20,24 @@ export function placeRequestsHeard(): boolean {
 	return listeners.size > 0;
 }
 
-/** What a request to the place was, in words, or null for one not timed. */
+/**
+ * What a request to the place was, in words, or null for one not timed. A
+ * change whose answer carried the 3D view's scene (`sceneCarry.ts`) says so:
+ * its time is the change's and the scene's, and no "3D update" follows it.
+ */
 export function placeRequestLabel(
 	method: string,
 	url: string,
 	body: unknown,
 	answer: unknown,
 ): string | null {
+	const label = requestLabel(method, url, body, answer);
+	const scene = (answer as { carried?: { scene?: { patch?: boolean } } } | null)?.carried?.scene;
+	if (!label || !scene) return label;
+	return `${label} with 3D update (${scene.patch ? "changed" : "whole"})`;
+}
+
+function requestLabel(method: string, url: string, body: unknown, answer: unknown): string | null {
 	const route = url.split("?")[0];
 	// Reads are not changes: Properties asks for an instance as a GET.
 	if (route !== "/api/place/scene" && method !== "POST") return null;

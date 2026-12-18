@@ -913,7 +913,7 @@ export class ApiSession {
 
 	/** The route table, gathered from one method per area. */
 	private build(): Record<string, RouteHandler> {
-		return {
+		const core: Record<string, RouteHandler> = {
 			...this.projectRoutes(),
 			...this.placeRoutes(),
 			...this.luauRoutes(),
@@ -922,6 +922,10 @@ export class ApiSession {
 			...this.entryRoutes(),
 			...this.packRoutes(),
 			...this.compileRoutes(),
+		};
+		return {
+			...core,
+			// Given the routes above: an extension may add to what one answers.
 			...extensionRoutes(
 				{
 					project: () => this.project(),
@@ -933,6 +937,7 @@ export class ApiSession {
 						: {}),
 				},
 				this.hooks.extensions,
+				core,
 			),
 		};
 	}

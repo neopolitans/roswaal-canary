@@ -32,6 +32,22 @@ describe("the timing of changes to the place", () => {
 		expect(label("GET", "/api/place/scene?stamp=a", null, { kinds: {} })).toBe("3D update (whole)");
 	});
 
+	it("says when a change's answer carried the 3D view's update", () => {
+		const label = (url: string, body: unknown, answer: unknown) =>
+			placeRequestLabel("POST", url, body, answer);
+		const patch = { carried: { scene: { patch: true } } };
+		expect(label("/api/place/property?scene=a", { property: "Transparency" }, patch)).toBe(
+			"edit Transparency with 3D update (changed)",
+		);
+		expect(
+			label("/api/place/instance?scene=a", { kind: "add" }, { carried: { scene: { kinds: {} } } }),
+		).toBe("add with 3D update (whole)");
+		// Asked, and nothing carried: the change alone, and the view asks after it.
+		expect(label("/api/place/instance?scene=a", { kind: "transform", items: [1] }, {})).toBe(
+			"drag 1 item(s)",
+		);
+	});
+
 	it("leaves reads and other routes alone", () => {
 		expect(placeRequestLabel("GET", "/api/place/instance?stamp=a&index=3", null, {})).toBeNull();
 		expect(placeRequestLabel("GET", "/api/place", null, {})).toBeNull();

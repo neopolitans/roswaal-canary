@@ -25,6 +25,7 @@ import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
+import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -65,7 +66,8 @@ import { GizmoSection } from "./GizmoSection.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
-import { placeScene, type SceneSince } from "./sceneApi.js";
+import { placeScene } from "./sceneApi.js";
+import { DrawnScenes } from "./sceneDrawn.js";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
 	AB_ROUNDS,
@@ -110,7 +112,6 @@ import {
 import { type HeavyMesh, shortCount } from "./viewport/heaviest.js";
 import { downloadFailures, onDownloadFailures } from "./viewport/images.js";
 import { STUDIO_TOP } from "./viewport/levels.js";
-import { prepareScene } from "./viewport/prepare.js";
 import { probeCost } from "./viewport/probe.js";
 import {
 	areaText,
@@ -195,44 +196,66 @@ export function Viewport({
 	const holder = useRef<HTMLDivElement>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const state = useViewport(controller);
-	// The scene drawn, as the host sent it, and its file: an edit sends what changed since.
-	const drawnScene = useRef<(SceneSince & { file: string }) | null>(null);
+	// The scene drawn, as the host sent it, with its file and outline: an edit
+	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
+	const drawn = useRef<DrawnScenes | null>(null);
+	drawn.current ??= new DrawnScenes();
+	const scenes = drawn.current;
+	// What the place was last read for, so a version an edit's answer carried is not asked for again.
+	const readFor = useRef<{ controller: ViewportController; refreshKey: unknown } | null>(null);
 
 	useEffect(() => {
 		if (!holder.current) return;
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
 
+	// The one place a scene from the host reaches the view, asked for or carried.
+	useEffect(() => {
+		scenes.show = (next, from) => {
+			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
+			// An edit, or the file saved elsewhere: drawn where it stands, the
+			// rows it changed replaced, rather than the place loaded again.
+			if (from?.file === next.file) controller.updatePlace(place);
+			else controller.setPlace(place);
+			setProblem(null);
+		};
+		return setSceneTaker(scenes);
+	}, [controller, scenes]);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and written are when to read the place again.
 	useEffect(() => {
 		let stale = false;
+		// Told only of a change made here (`written`), not that the project was read again.
+		const edited =
+			readFor.current?.controller === controller && readFor.current.refreshKey === refreshKey;
+		readFor.current = { controller, refreshKey };
 		void (async () => {
 			try {
+				// A change whose answer carried its scene: drawn by now, and nothing to ask.
+				await scenes.settled();
+				if (stale) return;
+				if (edited && written && scenes.current?.stamp === written) return;
 				// The version drawn, named: the host answers that it is the same
 				// without the outline. Every project refresh comes here -- each
 				// Dynamic compile -- and the whole outline sent again doubled a
 				// refresh's main-thread time with the 3D view open (22k instances,
 				// 9 Dec 2026).
-				const held = drawnScene.current;
+				const held = scenes.current;
 				const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
 				if ("unchanged" in answer && answer.file === held?.file) return;
 				const tree = "unchanged" in answer ? await api.place() : answer;
 				if (tree.file === null) throw new Error("The project has no place file.");
-				const was = drawnScene.current?.file === tree.file ? drawnScene.current : null;
+				const from = scenes.current;
+				const was = from?.file === tree.file ? from : null;
 				// The same version: nothing to draw again.
 				if (was?.stamp === tree.stamp) return;
 				const scene = await placeScene(tree.stamp, was ?? undefined);
 				if (stale) return;
-				// The lights' grid off the page, so the place does not hold it.
-				await prepareScene(scene);
-				if (stale) return;
-				const place = { ...scene, outline: tree.outline, stamp: tree.stamp };
-				// An edit, or the file saved elsewhere: drawn where it stands, the
-				// rows it changed replaced, rather than the place loaded again.
-				if (was) controller.updatePlace(place);
-				else controller.setPlace(place);
-				drawnScene.current = { file: tree.file, stamp: tree.stamp, scene };
-				setProblem(null);
+				await scenes.draw(
+					from,
+					{ file: tree.file, stamp: tree.stamp, scene, outline: tree.outline },
+					() => !stale,
+				);
 			} catch (err) {
 				if (!stale) setProblem(errorMessage(err));
 			}

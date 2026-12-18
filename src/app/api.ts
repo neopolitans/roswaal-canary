@@ -42,6 +42,7 @@ import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
 import { notePlaceSave } from "./placeSave.js";
 import type { RenameTarget } from "./renameInPlace.js";
+import { askingForScene, sceneTaken } from "./sceneCarry.js";
 
 /**
  * A script with children that became a plain graph again when its last child
@@ -452,6 +453,15 @@ const post = <T>(url: string, body: unknown) =>
 
 const request = apiRequest;
 
+/**
+ * A change to the place: asked for the 3D view's scene after it where a view
+ * is open, which its answer then carries to the view. See `sceneCarry.ts`.
+ */
+const change = <T extends object>(url: string, body: unknown): Promise<T> => {
+	const asked = askingForScene(url);
+	return post<T>(asked.url, body).then((answer) => sceneTaken(answer, asked.since));
+};
+
 export const api = {
 	/** Called whenever a project is opened, so writes can be guarded. */
 	setProjectRoot: (root: string | null) => {
@@ -620,19 +630,19 @@ export const api = {
 	 * until `placeSave`. Answers with the place as it now is, and where the
 	 * instance made or moved now is.
 	 */
-	placeChange: (stamp: string, change: PlaceInstanceChange) =>
-		post<
+	placeChange: (stamp: string, made: PlaceInstanceChange) =>
+		change<
 			Extract<PlaceTree, { stamp: string }> & {
 				index?: number;
 				undo?: PlaceInstanceChange;
 			}
-		>("/api/place/instance", { stamp, ...change }).then(noted),
+		>("/api/place/instance", { stamp, ...made }).then(noted),
 	/**
 	 * Takes scripts an export reports as left in the place out of it, unsaved
 	 * until `placeSave`. `undo` has what undoes each deletion, in the order made.
 	 */
 	placeRemoveLeft: (stamp: string, scripts: Pick<LeftRow, "file" | "path" | "id">[]) =>
-		post<
+		change<
 			Extract<PlaceTree, { stamp: string }> & {
 				removed: number;
 				undo: (PlaceInstanceChange | null)[];
@@ -644,7 +654,7 @@ export const api = {
 	 * now is.
 	 */
 	placeProperty: (stamp: string, index: number, property: string, value: unknown) =>
-		post<PlaceWritten>("/api/place/property", {
+		change<PlaceWritten>("/api/place/property", {
 			stamp,
 			index,
 			property,
@@ -652,21 +662,21 @@ export const api = {
 		}).then(noted),
 	/** Puts back a value a change's `undo` gave, exactly as the file held it. */
 	placeRestoreProperty: (stamp: string, index: number, property: string, raw: RawProp) =>
-		post<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
+		change<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
 	/** Changes, adds or removes one attribute in the place: `value`, `add` with a type, or `remove`. */
 	placeAttribute: (
 		stamp: string,
 		index: number,
-		change: { name: string; value?: unknown; add?: string; remove?: boolean },
+		attribute: { name: string; value?: unknown; add?: string; remove?: boolean },
 	) =>
-		post<PlaceWritten>("/api/place/attribute", {
+		change<PlaceWritten>("/api/place/attribute", {
 			stamp,
 			index,
-			...change,
+			...attribute,
 		}).then(noted),
 	/** Adds or removes one tag in the place. */
 	placeTag: (stamp: string, index: number, tag: string, remove = false) =>
-		post<PlaceWritten>("/api/place/tag", {
+		change<PlaceWritten>("/api/place/tag", {
 			stamp,
 			index,
 			tag,

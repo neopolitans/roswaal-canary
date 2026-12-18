@@ -1,6 +1,7 @@
 /**
  * The Place Editor's side of the API: the scene it draws, from
- * `GET /place/scene` (`../server/routes.ts`).
+ * `GET /place/scene` (`../server/routes.ts`), or as a change's answer carried
+ * it (`src/app/sceneCarry.ts`).
  */
 
 import { apiRequest } from "../../../app/api.js";
@@ -15,6 +16,19 @@ export interface SceneSince {
 	scene: PlaceScene & { lighting: LightingParams };
 }
 
+type Wire = Record<string, { data: string; count: number }>;
+
+/** A scene as the host answers it: whole, or what changed since the one the viewer named. */
+export type SceneAnswer = Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
+	kinds: Wire;
+	translucent?: Wire;
+	ghosts?: Wire | null;
+	lighting: LightingParams;
+	patch?: true;
+	changed?: number[];
+	fields?: ScenePatch["fields"];
+};
+
 /**
  * The place's Workspace as the viewport draws it. Given the scene the viewer
  * has, only what changed since is sent, and put into a copy of it.
@@ -23,22 +37,22 @@ export async function placeScene(
 	stamp: string,
 	since?: SceneSince,
 ): Promise<PlaceScene & { lighting: LightingParams }> {
-	type Wire = Record<string, { data: string; count: number }>;
-	const wire = await apiRequest<
-		Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
-			kinds: Wire;
-			translucent?: Wire;
-			ghosts?: Wire | null;
-			lighting: LightingParams;
-			patch?: true;
-			changed?: number[];
-			fields?: ScenePatch["fields"];
-		}
-	>(
+	const wire = await apiRequest<SceneAnswer>(
 		`/api/place/scene?stamp=${encodeURIComponent(stamp)}${
 			since ? `&since=${encodeURIComponent(since.stamp)}` : ""
 		}`,
 	);
+	return sceneOf(wire, since);
+}
+
+/**
+ * The scene an answer holds: itself, or its changes put into a copy of
+ * `since`'s, which must be the scene it was asked as the changes since.
+ */
+export function sceneOf(
+	wire: SceneAnswer,
+	since?: SceneSince,
+): PlaceScene & { lighting: LightingParams } {
 	const decode = (from: Wire | undefined) => {
 		const out = {} as PlaceScene["kinds"];
 		for (const k of SCENE_KINDS) {

@@ -21,6 +21,7 @@ import {
 	addUnions,
 	childDataOf,
 	nestedUnionAssets,
+	unionAssetOf,
 	unionOutline,
 	unionsWaiting,
 	withUnions,
@@ -141,6 +142,24 @@ describe("a union's AssetId", () => {
 		expect(assetIdOf("http://www.roblox.com/asset/?id=12")).toBe("12");
 		expect(assetIdOf("http://roblox.com/asset?id=12")).toBe("12");
 		expect(assetIdOf("rbxassetid://12")).toBe("12");
+	});
+
+	/**
+	 * A place saved by today's Studio names a union's SolidModel in Content,
+	 * a Content value, and has no AssetId: read by the string alone, no union
+	 * of one was drawn as its parts (18 Dec 2026).
+	 */
+	it("is read from Content, as today's Studio saves it, before the string", () => {
+		const link = { source: 1, uri: "http://www.roblox.com//asset/?id=390950281" };
+		const saved = union({ Content: ["Content", link] });
+		saved.props.delete("AssetId");
+		expect(unionAssetOf(saved)).toBe("390950281");
+		expect(unionAssetOf(union({ Content: ["Content", link] }))).toBe("390950281");
+		// One that links nothing: the string it had before.
+		expect(unionAssetOf(union({ Content: ["Content", { source: 0 }] }))).toBe("55");
+		expect(unionAssetOf(union())).toBe("55");
+		// And the union is among those the scene has to draw.
+		expect(sceneOf(saved).unions?.map((u) => u.asset)).toEqual(["390950281"]);
 	});
 
 	it("is no other address", () => {

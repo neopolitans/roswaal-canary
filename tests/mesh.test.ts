@@ -229,4 +229,49 @@ describe("a place's meshes", () => {
 		expect(split.meshes.get(0)?.count).toBe(2);
 		expect(split.rest.count).toBe(2);
 	});
+
+	/**
+	 * A place saved by today's Studio names a MeshPart's and a FileMesh's
+	 * mesh in MeshContent, a Content value, and has no MeshId: read by the
+	 * string alone, each drew as its box (18 Dec 2026). The Content's link is
+	 * read first; one that links nothing leaves the string, or no mesh.
+	 */
+	it("reads a mesh named in MeshContent, as today's Studio saves it, before MeshId", () => {
+		const link = (id: number) => ({ source: 1, uri: `rbxassetid://${id}` });
+		const parts = [
+			inst("MeshPart", { CFrame: at, size: [2, 2, 2], MeshContent: link(11) }),
+			inst("Part", { CFrame: at, size: [2, 4, 8] }, [
+				inst("SpecialMesh", { MeshType: 5, MeshContent: link(12), Scale: [1, 1, 1] }),
+			]),
+			// Both, as a file carried over might hold them: the Content's.
+			inst("MeshPart", {
+				CFrame: at,
+				size: [2, 2, 2],
+				MeshContent: link(13),
+				MeshId: "rbxassetid://99",
+			}),
+			// A Content that links nothing: the string it had before.
+			inst("MeshPart", {
+				CFrame: at,
+				size: [2, 2, 2],
+				MeshContent: { source: 0 },
+				MeshId: "rbxassetid://14",
+			}),
+			inst("MeshPart", { CFrame: at, size: [1, 1, 1], MeshContent: { source: 0 } }),
+		];
+		const ids = new Map(parts.map((p, i) => [p, i]));
+		const scene = buildPlaceScene(inst("Workspace", {}, parts), (i) => ids.get(i));
+		expect(scene.meshes).toEqual([
+			{ asset: "11" },
+			{ asset: "12", scale: [0.5, 0.25, 0.125] },
+			{ asset: "13" },
+			{ asset: "14" },
+		]);
+		const words = new Uint32Array(scene.kinds.mesh.data.buffer);
+		const slots = Array.from(
+			{ length: scene.kinds.mesh.count },
+			(_, i) => words[i * SCENE_STRIDE + 14] >>> 16,
+		);
+		expect(slots).toEqual([1, 2, 3, 4, 0]);
+	});
 });

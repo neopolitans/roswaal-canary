@@ -31,6 +31,7 @@ import {
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	buildPlaceScene,
+	faceImages,
 	type PlaceScene,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
@@ -159,11 +160,31 @@ function savePng(name: string, rgba: Uint8Array): void {
 const BLOCK = { size: [4, 4, 4], at: [0, 4, -14] };
 const CAMERA: Camera = { eye: [0, 7, 6], at: [0, 0, -12], near: 0.5, far: 5000, fovY: FOV_Y };
 
+/** The floor's Texture, where it has one: the asset its image is given the view as. */
+const TILES = "78";
+
+/**
+ * A Texture's image: a checker of dark tiles and tiles seen through, so the
+ * floor under it shows between tiles that hide it.
+ */
+function tiles(): ImageBitmap {
+	const n = 64;
+	const data = new Uint8Array(n * n * 4);
+	for (let y = 0; y < n; y++)
+		for (let x = 0; x < n; x++)
+			data.set(((x >> 4) + (y >> 4)) & 1 ? [40, 44, 52, 255] : [0, 0, 0, 0], (y * n + x) * 4);
+	return { width: n, height: n, data } as unknown as ImageBitmap;
+}
+
 /**
  * A dark floor, the Neon block over it and a grey wall behind, lit as M103
  * is. `floor`: the floor's material, and its Reflectance from 0 to 1.
+ * `textured`: the floor alone under the sky, a Texture of `tiles` on its top.
  */
-function place(floor: { material: string; reflectance: number }): {
+function place(
+	floor: { material: string; reflectance: number },
+	textured = false,
+): {
 	place: PlaceScene;
 	lighting: LightingParams;
 } {
@@ -195,14 +216,40 @@ function place(floor: { material: string; reflectance: number }): {
 	const empty = Object.fromEntries(
 		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
 	) as typeof scene.kinds;
+	const texture = {
+		className: "Texture",
+		children: [],
+		props: new Map<string, { value: unknown }>([
+			["Texture", { value: `rbxassetid://${TILES}` }],
+			// The top face.
+			["Face", { value: 1 }],
+			["StudsPerTileU", { value: 8 }],
+			["StudsPerTileV", { value: 8 }],
+		]),
+	} as unknown as RbxInstance;
+	const [size, at, id] = blocks[0];
+	const images = textured
+		? faceImages(
+				{ children: [texture] } as unknown as RbxInstance,
+				id,
+				[1, 0, 0, 0, 1, 0, 0, 0, 1],
+				at,
+				size,
+			).map((q) => ({ ...q, layer: "solid" as const }))
+		: [];
 	return {
 		place: {
 			...scene,
-			kinds: { ...empty, block: { data, count: blocks.length } },
+			kinds: {
+				...empty,
+				block: textured
+					? { data: data.slice(0, SCENE_STRIDE), count: 1 }
+					: { data, count: blocks.length },
+			},
 			translucent: empty,
 			lights: [],
 			effects: { beams: [], emitters: [] },
-			images: [],
+			images,
 			meshes: [],
 			highlights: undefined,
 		},
@@ -308,7 +355,7 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 	 * A view of the place at a level, and a way to draw it with a lighting
 	 * until it is settled and read the frame back.
 	 */
-	async function viewOf(scene: PlaceScene, level: number) {
+	async function viewOf(scene: PlaceScene, level: number, image?: ImageBitmap) {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
@@ -319,6 +366,16 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		view.setQuality(viewQuality(q, 1));
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setScene(scene);
+		if (image) {
+			// Dawn copies no ImageBitmap: the image's bytes written as they are.
+			const queue = (view as unknown as { device: GPUDevice }).device.queue;
+			(queue as unknown as Record<string, unknown>).copyExternalImageToTexture = (
+				from: { source: { width: number; data: Uint8Array } },
+				to: Parameters<GPUQueue["writeTexture"]>[0],
+				size: [number, number],
+			) => queue.writeTexture(to, from.source.data, { bytesPerRow: from.source.width * 4 }, size);
+			view.setImage(TILES, image);
+		}
 		const inner = view as unknown as Inner;
 		const frame = async () => {
 			view.draw(CAMERA);
@@ -437,5 +494,55 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		expect(now.luminance, said).toBeGreaterThan(was.luminance + 0.1);
 		expect(Math.abs(same.luminance - was.luminance), said).toBeLessThan(0.01);
 		expect(differing(lowNone, lowOn), said).toBe(0);
+	}, 240_000);
+
+	/**
+	 * A mirror of a floor with a Texture on it, alone under the sky: no ray
+	 * from it meets anything, so with an SSREffect it shows what it shows
+	 * without one. An image writes its depth nearer than its face by a
+	 * margin that grows with the face's slant (IMAGE_DEPTH_BIAS), and the
+	 * kept frame's distances were read from that depth: under each tile the
+	 * floor was kept nearer than it is, a ray from the floor beside it went
+	 * behind that at once, and the floor reflected its own tiles in broken
+	 * bands (the author's capture, 18 Dec 2026).
+	 */
+	it("reflects nothing of a floor's own Texture in the floor", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 }, true);
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: { ...SSR, thickness: 4 } } };
+		const v = await viewOf(scene, 21, tiles());
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.inner.ssrSeen).not.toBeNull();
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("texture-none", none);
+		savePng("texture-on", on);
+		// The floor in view, clear of the frame's edges and of the horizon.
+		const floor = { x0: 40, x1: WIDTH - 40, y0: Math.round(HEIGHT * 0.5), y1: HEIGHT - 20 };
+		const luma = (p: Uint8Array, i: number) =>
+			(0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255;
+		let changed = 0;
+		let sum = 0;
+		let n = 0;
+		for (let y = floor.y0; y < floor.y1; y++)
+			for (let x = floor.x0; x < floor.x1; x++) {
+				const by = Math.abs(luma(on, (y * WIDTH + x) * 4) - luma(none, (y * WIDTH + x) * 4));
+				sum += by;
+				if (by > 0.03) changed++;
+				n++;
+			}
+		const [was, now] = [seenIn(none, floor), seenIn(on, floor)];
+		const said = [
+			`the textured floor, x ${floor.x0}-${floor.x1}, y ${floor.y0}-${floor.y1}:`,
+			`  without an SSREffect: luminance ${was.luminance.toFixed(3)}`,
+			`  with one:             luminance ${now.luminance.toFixed(3)}`,
+			`  pixels whose luminance moved by over 0.03: ${changed} of ${n} (${((100 * changed) / n).toFixed(2)}%)`,
+			`  mean move: ${(sum / n).toFixed(4)}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "texture.txt"), said);
+		// As it was: 449 of the 56,000 moved, a mean move of 0.0024.
+		expect(changed, said).toBeLessThan(40);
+		expect(sum / n, said).toBeLessThan(0.0005);
 	}, 240_000);
 });

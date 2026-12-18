@@ -122,6 +122,31 @@ const NO_FOLLOW = fsConstants.O_NOFOLLOW ?? 0;
  * cannot empty a file outside the project.
  */
 async function openConfined(target: string, flags: number): Promise<nodeFs.FileHandle> {
+	// A file replaced whole between the open and the check -- a save writing a
+	// copy and renaming it over the place while a change read it -- is opened
+	// again, every check made again. Only that: a link is refused at once
+	// (openConfinedOnce), and a file that keeps changing is still refused.
+	for (let tries = 1; ; tries++) {
+		try {
+			return await openConfinedOnce(target, flags);
+		} catch (err) {
+			if (!(err instanceof ReplacedWhileOpening)) throw err;
+			if (tries >= OPEN_TRIES) throw err.refusal;
+		}
+	}
+}
+
+/** How many times a file replaced while it was opened is opened again, in all. */
+const OPEN_TRIES = 3;
+
+/** The file at the path was another by the time it was checked: see openConfined. */
+class ReplacedWhileOpening extends Error {
+	constructor(readonly refusal: UserError) {
+		super(refusal.message);
+	}
+}
+
+async function openConfinedOnce(target: string, flags: number): Promise<nodeFs.FileHandle> {
 	await confined(target);
 	// Opened at where the path leads now, so a link inside the project is still
 	// followed; a link appearing at that place after this is not.
@@ -135,8 +160,14 @@ async function openConfined(target: string, flags: number): Promise<nodeFs.FileH
 	}
 	try {
 		await confined(target);
-		const [opened, now] = await Promise.all([handle.stat(), nodeFs.stat(target)]);
-		if (opened.dev !== now.dev || opened.ino !== now.ino) throw changedWhileOpening(target);
+		// File numbers whole, as bigints: on Windows they pass 2^53, and two
+		// files whose numbers differ only past that read as one as numbers.
+		const [opened, now] = await Promise.all([
+			handle.stat({ bigint: true }),
+			nodeFs.stat(target, { bigint: true }),
+		]);
+		if (opened.dev !== now.dev || opened.ino !== now.ino)
+			throw new ReplacedWhileOpening(changedWhileOpening(target));
 		return handle;
 	} catch (err) {
 		await handle.close();

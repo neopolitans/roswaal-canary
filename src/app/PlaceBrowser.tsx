@@ -34,12 +34,11 @@ import {
 	propertyCount,
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
-import { addableClasses, parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
 import {
 	materialNames,
 	materialRows,
 	type RoswaalSection,
-	roswaalClassesFor,
 	roswaalSection,
 	roswaalShown,
 	roswaalShownAt,
@@ -55,8 +54,17 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 } from "../core/rbx/roswaalObjects.js";
-import { classGroup, isSubclassOf } from "../core/roblox.js";
+import { isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
+import {
+	addChange,
+	addChoices,
+	addDetail,
+	addGroup,
+	type RowMenuEntry,
+	roswaalChoice,
+	rowMenu,
+} from "./addChild.js";
 import { api, type PlaceInstanceChange, type PlaceTree, type PlaceWritten } from "./api.js";
 import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
@@ -132,7 +140,7 @@ import {
 import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
-import { classDetail, ValuePicker } from "./ValuePicker.jsx";
+import { ValuePicker } from "./ValuePicker.jsx";
 
 /** Where the services added to Explorer by hand are kept: per project and place, in this browser. */
 const ADDED_SERVICES_KEY = "roswaal.explorerServices";
@@ -1271,56 +1279,23 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								: problem
 									? { disabled: true, title: problem }
 									: {};
-						return [
-							{
-								entries: [
-									{
-										label: "Add Child…",
-										icon: "plus",
-										...off(),
-										run: () => setAdding({ stamp: place.stamp, index: i }),
-									},
-									// Roswaal's own, where this instance holds them: Lighting's SSREffect.
-									...(roswaalOn ? roswaalClassesFor(cls) : []).map((known) => ({
-										label: `Add ${known.name}`,
-										icon: "plus" as const,
-										...off(),
-										title:
-											off().title ?? `${known.description} Roswaal's own: Studio sees a Folder.`,
-										run: () =>
-											void (async () => {
-												if (await begin())
-													await change({ kind: "add", index: i, roswaal: known.name }, place);
-											})(),
-									})),
-									props.onPin && {
-										label: "Pin in a window",
-										icon: "pin",
-										run: () => props.onPin?.(targetOf(i)),
-									},
-									{
-										label: "Duplicate",
-										icon: "duplicate",
-										...off(fixed),
-										run: () =>
-											void (async () => {
-												if (await begin()) await change({ kind: "duplicate", index: i }, place);
-											})(),
-									},
-								],
-							},
-							{
-								entries: [
-									{
-										label: "Delete",
-										icon: "remove",
-										danger: true,
-										...off(fixed),
-										run: () => void remove({ stamp: place.stamp, index: i }),
-									},
-								],
-							},
-						];
+						const runs: Record<RowMenuEntry["action"], () => void> = {
+							add: () => setAdding({ stamp: place.stamp, index: i }),
+							pin: () => props.onPin?.(targetOf(i)),
+							duplicate: () =>
+								void (async () => {
+									if (await begin()) await change({ kind: "duplicate", index: i }, place);
+								})(),
+							delete: () => void remove({ stamp: place.stamp, index: i }),
+						};
+						return rowMenu(props.onPin !== undefined).map((entries) => ({
+							entries: entries.map(({ action, ...entry }) => ({
+								...entry,
+								// Pinning changes nothing, so it is there with editing off.
+								...(action === "pin" ? {} : off(action === "add" ? undefined : fixed)),
+								run: runs[action],
+							})),
+						}));
 					})()}
 				/>
 			)}
@@ -1328,17 +1303,21 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			{adding !== null && adding.stamp === place.stamp && nodes![adding.index] && (
 				<ValuePicker
 					what="class"
-					options={addableClasses().filter((c) => !parentProblem(c, classOf(adding.index)))}
+					options={addChoices(classOf(adding.index), roswaalOn)}
 					value=""
-					groupOf={classGroup}
-					detailOf={classDetail}
+					groupOf={(value) => addGroup(value, classOf(adding.index), roswaalOn)}
+					detailOf={(value) => addDetail(value, classOf(adding.index), roswaalOn)}
+					// Roswaal's own wear its mark; every other keeps its class icon.
+					iconOf={(value) =>
+						roswaalChoice(value, classOf(adding.index), roswaalOn) && <RoswaalIcon />
+					}
 					classes
-					onPick={(className) => {
+					onPick={(value) => {
 						const parent = adding.index;
+						const added = addChange(parent, value, classOf(parent), roswaalOn);
 						setAdding(null);
 						void (async () => {
-							if (await begin())
-								await change({ kind: "add", index: parent, className, name: className }, place);
+							if (await begin()) await change(added, place);
 						})();
 					}}
 					onClose={() => setAdding(null)}

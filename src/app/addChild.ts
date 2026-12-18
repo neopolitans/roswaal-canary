@@ -1,0 +1,102 @@
+/**
+ * What DataModel's row menu holds, and what its Add Child… picker offers
+ * under an instance: the engine's classes that go there, and Roswaal's own
+ * (`roswaalObjects.ts`) where the instance is one they are offered under.
+ *
+ * A Roswaal class is picked as a class is, from the one list, so there is one
+ * place to look for what an instance may hold. What is made of it is not a
+ * class's instance: it is a Folder Roswaal tags, made whole by the server in
+ * one step, and its line under the list says so.
+ *
+ * Apart from the panel that draws them, so each can be tested without a page.
+ */
+
+import { addableClasses, parentProblem } from "../core/rbx/instanceRules.js";
+import { roswaalClassesFor } from "../core/rbx/roswaalEdit.js";
+import type { RoswaalClass } from "../core/rbx/roswaalObjects.js";
+import { classGroup, isInstanceClass } from "../core/roblox.js";
+import type { PlaceInstanceChange } from "./api.js";
+import type { IconName } from "./icons.jsx";
+import { serviceGroup } from "./servicePicker.js";
+import { classDetail } from "./ValuePicker.jsx";
+
+/**
+ * The Roswaal class a picked `value` names under a `parentClass`, with the
+ * Roswaal objects preference `on`: undefined for anything else, which is an
+ * engine class or a name typed by hand. A name the engine has too is the
+ * engine's, so a class Roblox adds later is never shadowed here.
+ */
+export function roswaalChoice(
+	value: string,
+	parentClass: string,
+	on: boolean,
+): RoswaalClass | undefined {
+	if (!on || isInstanceClass(value)) return undefined;
+	return roswaalClassesFor(parentClass).find((known) => known.name === value);
+}
+
+/** Every name Add Child… lists under a `parentClass`, by name: with `on` off, the engine's classes alone. */
+export function addChoices(parentClass: string, on: boolean): string[] {
+	const classes = addableClasses().filter((name) => !parentProblem(name, parentClass));
+	if (!on) return classes;
+	const own = roswaalClassesFor(parentClass)
+		.map((known) => known.name)
+		.filter((name) => !isInstanceClass(name));
+	return own.length === 0 ? classes : [...classes, ...own].sort();
+}
+
+/**
+ * The heading a choice sits under. A Roswaal class has no family to sit
+ * under, so it takes the purpose of the service it does something within:
+ * SSREffect, drawn inside Lighting, is under Lighting and sky.
+ */
+export function addGroup(value: string, parentClass: string, on: boolean): string {
+	const own = roswaalChoice(value, parentClass, on);
+	return own ? serviceGroup(own.appliesWithin) : classGroup(value);
+}
+
+/** The line under the list for a choice: a class's chain, or what a Roswaal class is made as. */
+export function addDetail(value: string, parentClass: string, on: boolean): string {
+	const own = roswaalChoice(value, parentClass, on);
+	return own ? `${own.name} › Roswaal object (Folder)` : classDetail(value);
+}
+
+/** The change that adds what was picked to the instance at `index`. */
+export function addChange(
+	index: number,
+	value: string,
+	parentClass: string,
+	on: boolean,
+): PlaceInstanceChange {
+	const own = roswaalChoice(value, parentClass, on);
+	return own
+		? { kind: "add", index, roswaal: own.name }
+		: { kind: "add", index, className: value, name: value };
+}
+
+/** One entry of a row's menu: what it reads as, and which of the panel's actions it runs. */
+export interface RowMenuEntry {
+	label: string;
+	icon: IconName;
+	action: "add" | "pin" | "duplicate" | "delete";
+	danger?: boolean;
+}
+
+/**
+ * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
+ * too, is added through Add Child…, so the menu is the same on every row.
+ * `canPin` is whether the panel has windows to pin an instance in.
+ */
+export function rowMenu(canPin: boolean): RowMenuEntry[][] {
+	const pin: RowMenuEntry[] = canPin
+		? [{ label: "Pin in a window", icon: "pin", action: "pin" }]
+		: [];
+	return [
+		[
+			{ label: "Add Child…", icon: "plus", action: "add" },
+			...pin,
+			{ label: "Duplicate", icon: "duplicate", action: "duplicate" },
+		],
+		[{ label: "Delete", icon: "remove", action: "delete", danger: true }],
+	];
+}

@@ -799,6 +799,54 @@ describe("edits leaving the session, for the file or a download", () => {
 	 * question of the file changing on disk. canary.388 deleted the edits
 	 * after any save, so a change sent during one was answered and then lost.
 	 */
+	/**
+	 * A change that read the place's edits before a save wrote them, and is
+	 * answered after it: begun from the save, so the next save writes it with
+	 * no question of the file having changed on disk. It was recorded as begun
+	 * from the file before the save, and the next save refused with "changed on
+	 * disk since your edits began" (the canary site's run, 18 Dec 2026).
+	 */
+	it("keep a change that read the edits before a save wrote them, answered after it", async () => {
+		const { session, tree, at, post } = await open(written(), false);
+		const crate = at(tree, "Crate");
+		const first = (await post("/place/property", {
+			stamp: tree.stamp,
+			index: crate,
+			property: "Transparency",
+			value: 0.25,
+		})) as { stamp: string };
+		// The change's own reading of the place: the save runs whole there, and
+		// then the change goes on, with the edits it read now in the file.
+		const loads = session as unknown as {
+			loadPlace(project: unknown, file: string): Promise<LoadedPlace>;
+		};
+		const real = loads.loadPlace.bind(session);
+		let saved: Promise<unknown> | null = null;
+		const spy = vi.spyOn(loads, "loadPlace").mockImplementation(async (project, file) => {
+			if (!saved) {
+				saved = post("/place/save", {});
+				await saved;
+			}
+			return real(project, file);
+		});
+		await post("/place/property", {
+			stamp: first.stamp,
+			index: crate,
+			property: "Reflectance",
+			value: 0.75,
+		});
+		spy.mockRestore();
+		expect(saved).not.toBeNull();
+		expect(inside(session).unsaved.size).toBe(1);
+		await post("/place/save", {});
+		const crateNow = readRbx(await readFile(path.join(root, "place.rbxl"))).instances.find(
+			(i) => i.name === "Crate",
+		);
+		expect(crateNow?.props.get("Reflectance")?.value).toBeCloseTo(0.75);
+		expect(crateNow?.props.get("Transparency")?.value).toBeCloseTo(0.25);
+		expect(inside(session).unsaved.size).toBe(0);
+	});
+
 	it("keep a change made while a save writes the file", async () => {
 		for (const delay of [0, 1, 3, 10, 30]) {
 			const { session, tree, at, post } = await open(written(), false);

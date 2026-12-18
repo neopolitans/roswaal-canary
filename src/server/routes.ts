@@ -384,6 +384,12 @@ export class ApiSession {
 	 * here -- is copied first.
 	 */
 	private placeWrites = new Map<string, string>();
+	/**
+	 * Edits a save has written, and the file's stamp it wrote them as: a
+	 * change begun from them that is answered after the save is begun from
+	 * the save (see `stage`), as one answered during it is (POST /place/save).
+	 */
+	private readonly savedAs = new WeakMap<NonNullable<PlaceRead["edits"]>, string>();
 	/** Edits re-stamped by a failed check before a save (heldToKept), so each stamp is new. */
 	private rereadings = 0;
 
@@ -614,19 +620,24 @@ export class ApiSession {
 		const made = takeInstanceNote(after);
 		const key = path.join(project.root, file);
 		const stamp = `${file}:${fingerprint(after)}`;
-		const first = stamp !== read.disk && !read.edits;
+		// Begun from edits a save wrote while this was made: begun from the
+		// save, the file as it now is. Otherwise the next save took the
+		// session's own write for the file changed on disk, and refused.
+		const savedAs = read.edits ? this.savedAs.get(read.edits) : undefined;
+		const disk = savedAs ?? read.disk;
+		const first = stamp !== disk && (!read.edits || savedAs !== undefined);
 		const links = first ? await readLinksText(project) : (read.edits?.links ?? null);
 		// Nothing waits from here to the edits being set: they, their stamp and
 		// the document kept for them change together, or a request between them
 		// would find a document that is not the place its stamp names.
 		if (written) this.keep(project, read, stamp, after, written);
-		if (stamp === read.disk) this.unsaved.delete(key);
+		if (stamp === disk) this.unsaved.delete(key);
 		else
 			this.unsaved.set(key, {
 				bytes: after,
 				stamp,
-				base: read.edits?.base ?? read.disk,
-				seen: read.disk,
+				base: savedAs ?? read.edits?.base ?? read.disk,
+				seen: disk,
 				links,
 			});
 		const now = await this.loadPlace(project, file);
@@ -1841,6 +1852,7 @@ export class ApiSession {
 						since.links = await readLinksText(project);
 					}
 					this.placeWrites.set(key, saved);
+					this.savedAs.set(saving, saved);
 				}
 				const now = await this.loadPlace(project, file);
 				return { ...(await this.placeAnswer(project, file, now)), ...(backup ? { backup } : {}) };

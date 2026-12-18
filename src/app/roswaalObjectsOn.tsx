@@ -45,13 +45,16 @@ export function useRoswaalObjects(): boolean {
  * starts where the others' do. A graphical effect (`icon: "effect"` in its
  * class) wears Roswaal's class icon, drawn by its author: a rounded square
  * turned on its corner, with the mark at its foot, tinted as the engine's
- * lighting effects are. Any other, and a class this Roswaal does not know,
+ * lighting effects are. A material's settings within one (`icon:
+ * "material"`) wear the icon drawn for them, tinted the same. Any other,
+ * and a class this Roswaal does not know,
  * wears the mark alone, which is wide, so it is as wide as the square and
  * sits in its middle.
  */
 export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	const known = of !== undefined && Object.hasOwn(ROSWAAL_CLASSES, of) ? ROSWAAL_CLASSES[of] : null;
 	if (known?.icon === "effect") return <EffectIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -88,12 +91,64 @@ function EffectIcon({ size, within }: { size: number; within: string }) {
 					<path d="M396.64,52.612C409.617,52.612 422.061,57.767 431.237,66.943C440.412,76.118 445.567,88.563 445.567,101.539L445.567,382.82C445.567,395.796 440.412,408.241 431.237,417.416C422.061,426.592 409.617,431.746 396.64,431.746L115.36,431.746C102.383,431.746 89.939,426.592 80.763,417.416C71.588,408.241 66.433,395.796 66.433,382.82L66.433,101.539C66.433,88.563 71.588,76.118 80.763,66.943C89.939,57.767 102.383,52.612 115.36,52.612L396.64,52.612ZM381.059,95.528L130.941,95.528C125.215,95.528 119.722,97.803 115.673,101.852C111.623,105.902 109.348,111.394 109.348,117.121L109.348,367.238C109.348,372.965 111.623,378.457 115.673,382.506C119.722,386.556 125.215,388.831 130.941,388.831L381.059,388.831C386.785,388.831 392.278,386.556 396.327,382.506C400.377,378.457 402.652,372.965 402.652,367.238L402.652,117.121C402.652,111.394 400.377,105.902 396.327,101.852C392.278,97.803 386.785,95.528 381.059,95.528Z" />
 				</g>
 			</g>
-			<g transform="matrix(0.697185,0,0,0.697185,322.692,383.841)">
-				<g transform="matrix(1,0,0,1,-256,-256)">
-					<g transform="matrix(0.98416,0,0,0.864893,-7.3658,-46.6692)">
-						<path d="M189.163,482.595L189.163,493.302L23.698,493.302L23.698,239.887L52.952,206.598L189.163,206.598L189.163,442.217L204.247,442.217L285.774,291.846C289.005,285.886 294.72,282.257 300.874,282.257L368.057,282.257C375.155,245.138 404.221,217.304 438.956,217.304C479.001,217.304 511.512,254.299 511.512,299.865C511.512,345.432 479.001,382.426 438.956,382.426C405.851,382.426 377.895,357.143 369.2,322.635L310.775,322.635L229.249,473.006C226.017,478.966 220.303,482.595 214.149,482.595L189.163,482.595ZM438.956,252.837C416.146,252.837 397.627,273.909 397.627,299.865C397.627,325.821 416.146,346.894 438.956,346.894C461.766,346.894 480.285,325.821 480.285,299.865C480.285,273.909 461.766,252.837 438.956,252.837Z" />
-					</g>
+			{MARK_AT_FOOT}
+		</svg>
+	);
+}
+
+/** The mark as both class icons carry it, at their foot: the same path, placed the same. */
+const MARK_AT_FOOT = (
+	<g transform="matrix(0.697185,0,0,0.697185,322.692,383.841)">
+		<g transform="matrix(1,0,0,1,-256,-256)">
+			<g transform="matrix(0.98416,0,0,0.864893,-7.3658,-46.6692)">
+				<path d="M189.163,482.595L189.163,493.302L23.698,493.302L23.698,239.887L52.952,206.598L189.163,206.598L189.163,442.217L204.247,442.217L285.774,291.846C289.005,285.886 294.72,282.257 300.874,282.257L368.057,282.257C375.155,245.138 404.221,217.304 438.956,217.304C479.001,217.304 511.512,254.299 511.512,299.865C511.512,345.432 479.001,382.426 438.956,382.426C405.851,382.426 377.895,357.143 369.2,322.635L310.775,322.635L229.249,473.006C226.017,478.966 220.303,482.595 214.149,482.595L189.163,482.595ZM438.956,252.837C416.146,252.837 397.627,273.909 397.627,299.865C397.627,325.821 416.146,346.894 438.956,346.894C461.766,346.894 480.285,325.821 480.285,299.865C480.285,273.909 461.766,252.837 438.956,252.837Z" />
+			</g>
+		</g>
+	</g>
+);
+
+/**
+ * Roswaal's icon for a material's settings in a graphical effect:
+ * assets/Roswaal_SSRMaterial.svg, its paths as drawn (a frame holding two
+ * squares of a checker and three lines of a sheen, cut away for the mark at
+ * its foot), in the colour of the classes of the service it works within.
+ */
+function MaterialIcon({ size, within }: { size: number; within: string }) {
+	// A clip is found by its id, and a list draws the same icon many times.
+	const clip = `rmi${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+	const sheen = [
+		"matrix(0.714875,0.714875,-0.353553,0.353553,346.473,346.746)",
+		"matrix(0.714875,0.714875,-0.353553,0.353553,380.916,381.189)",
+		"matrix(0.714875,0.714875,-0.353553,0.353553,415.359,415.632)",
+	];
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "light"}
+			viewBox="0 0 512 512"
+			width={size}
+			height={size}
+			fill="currentColor"
+			fillRule="evenodd"
+			aria-hidden
+		>
+			{MARK_AT_FOOT}
+			<clipPath id={clip}>
+				<path d="M146.02,436.778L79.503,436.778L79.503,83.784L432.497,83.784L432.497,285.666C432.497,285.666 233.772,285.366 167.349,285.266C161.695,285.258 156.27,287.498 152.269,291.493C148.268,295.488 146.02,300.91 146.02,306.563L146.02,436.778Z" />
+			</clipPath>
+			<g clipPath={`url(#${clip})`}>
+				<g transform="matrix(1,0,0,1,0,-25.1901)">
+					<path d="M411.017,108.974C422.88,108.974 432.497,118.591 432.497,130.454L432.497,440.489C432.497,452.352 422.88,461.968 411.017,461.968L100.983,461.968C89.12,461.968 79.503,452.352 79.503,440.489L79.503,130.454C79.503,118.591 89.12,108.974 100.983,108.974L411.017,108.974ZM111.503,429.968L400.497,429.968L400.497,140.974L111.503,140.974L111.503,429.968Z" />
 				</g>
+				<rect x="106.397" y="109.504" width="149.603" height="149.603" />
+				<g transform="matrix(1,0,0,1,150.778,150.778)">
+					<rect x="106.397" y="109.504" width="149.603" height="149.603" />
+				</g>
+				{sheen.map((transform) => (
+					<g key={transform} transform={transform}>
+						<rect x="5.558" y="-512" width="24.09" height="1024" />
+					</g>
+				))}
 			</g>
 		</svg>
 	);

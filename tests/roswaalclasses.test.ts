@@ -25,6 +25,7 @@ const ROSWAAL = /one of Roswaal's own objects/;
 describe("a Roswaal class name", () => {
 	it("is each class Roswaal has, and any other read from a place", () => {
 		expect(NAMES).toContain("SSREffect");
+		expect(NAMES).toContain("SSRMaterialProperties");
 		for (const name of NAMES) expect(isRoswaalClassName(name), name).toBe(true);
 		expect(isRoswaalClassName("RayTracedShadows")).toBe(false);
 		expect(isRoswaalClassName("RayTracedShadows", new Set(["RayTracedShadows"]))).toBe(true);

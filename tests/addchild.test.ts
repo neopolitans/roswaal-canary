@@ -27,9 +27,14 @@ const engineOnly = (parent: string) => addableClasses().filter((c) => !parentPro
 
 describe("what Add Child… lists", () => {
 	it("holds a Roswaal class under each class it is offered under, with the preference on", () => {
+		// A parent is named by its class, or by its Roswaal class where it is a Roswaal object (a Folder).
 		for (const known of Object.values(ROSWAAL_CLASSES))
 			for (const parent of known.offeredUnder)
-				expect(addChoices(parent, true)).toContain(known.name);
+				expect(
+					Object.hasOwn(ROSWAAL_CLASSES, parent)
+						? addChoices("Folder", true, parent)
+						: addChoices(parent, true),
+				).toContain(known.name);
 		expect(addChoices("Lighting", true)).toContain("SSREffect");
 		expect(addChoices("Sky", true)).toContain("SSREffect");
 	});
@@ -47,6 +52,44 @@ describe("what Add Child… lists", () => {
 		const listed = addChoices("Lighting", true);
 		expect(listed).toEqual([...listed].sort());
 		expect(listed.filter((name) => name !== "SSREffect")).toEqual(engineOnly("Lighting"));
+	});
+
+	it("holds SSRMaterialProperties under an SSREffect alone, with what a Folder takes", () => {
+		const listed = addChoices("Folder", true, "SSREffect");
+		expect(listed).toEqual([...listed].sort());
+		expect(listed.filter((name) => name !== "SSRMaterialProperties")).toEqual(engineOnly("Folder"));
+		expect(listed).not.toContain("SSREffect");
+		// Not in Lighting, a Sky, a plain Folder, or another SSRMaterialProperties.
+		for (const [parent, shownAs] of [
+			["Lighting", undefined],
+			["Sky", undefined],
+			["Folder", undefined],
+			["Folder", "SSRMaterialProperties"],
+		] as const)
+			expect(addChoices(parent, true, shownAs)).not.toContain("SSRMaterialProperties");
+		// Off, an SSREffect is the Folder it is.
+		expect(addChoices("Folder", false, "SSREffect")).toEqual(engineOnly("Folder"));
+		expect(roswaalChoice("SSRMaterialProperties", "Folder", true, "SSREffect")).toBe(
+			ROSWAAL_CLASSES.SSRMaterialProperties,
+		);
+		expect(roswaalChoice("SSRMaterialProperties", "Folder", true)).toBeUndefined();
+		expect(roswaalChoice("SSRMaterialProperties", "Folder", false, "SSREffect")).toBeUndefined();
+		expect(addGroup("SSRMaterialProperties", "Folder", true, "SSREffect")).toBe("Lighting and sky");
+		expect(addDetail("SSRMaterialProperties", "Folder", true, "SSREffect")).toBe(
+			"SSRMaterialProperties › Roswaal object (Folder)",
+		);
+		expect(addChange(3, "SSRMaterialProperties", "Folder", true, "SSREffect")).toEqual({
+			kind: "add",
+			index: 3,
+			roswaal: "SSRMaterialProperties",
+		});
+		// A Folder's own classes are added as ever under an SSREffect.
+		expect(addChange(3, "Folder", "Folder", true, "SSREffect")).toEqual({
+			kind: "add",
+			index: 3,
+			className: "Folder",
+			name: "Folder",
+		});
 	});
 });
 

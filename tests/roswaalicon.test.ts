@@ -20,6 +20,24 @@ describe("a Roswaal object's icon", () => {
 		expect(new Set(ids).size).toBe(2);
 	});
 
+	it("is the icon drawn for a material's settings, tinted the same, its clip its own", () => {
+		const html = renderToStaticMarkup(
+			createElement("div", null, [
+				createElement(RoswaalIcon, { of: "SSRMaterialProperties", size: 20, key: 1 }),
+				createElement(RoswaalIcon, { of: "SSRMaterialProperties", key: 2 }),
+			]),
+		);
+		expect(html).toContain('class="icon class-icon roswaal-class-icon"');
+		expect(html).toContain('data-purpose="light"');
+		expect(html).toContain('width="20"');
+		// The checker's two squares, which the effect's icon has none of.
+		expect(html.match(/<rect x="106.397"/g)?.length).toBe(4);
+		const effect = renderToStaticMarkup(createElement(RoswaalIcon, { of: "SSREffect" }));
+		expect(effect).not.toContain("<rect");
+		const ids = [...html.matchAll(/clipPath id="([^"]+)"/g)].map((m) => m[1]);
+		expect(new Set(ids).size).toBe(2);
+	});
+
 	it("is the mark alone for a class this Roswaal does not know, or none named", () => {
 		for (const of of ["PathTracingEffect", undefined]) {
 			const html = renderToStaticMarkup(createElement(RoswaalIcon, { of }));

@@ -188,6 +188,15 @@ export function editingAPlacePage(): DocPage {
 					"written. It moves anywhere, as a Folder does, and is drawn only while it is inside " +
 					"Lighting. Only Roswaal draws it.",
 			},
+			{
+				t: "p",
+				text:
+					"**SSRMaterialProperties** sets how one material reflects. **Add Child…** offers it " +
+					"under an SSREffect, one for each material: **Material**, **Reflectance** (the least " +
+					"that material reflects) and **Tint** (the colour its reflections are multiplied by). " +
+					"It stands for its material over the SSREffect's **Materials**, which holds for the " +
+					"rest. It works only directly inside an SSREffect.",
+			},
 
 			{ t: "h", level: 2, text: "Dragging onto a graph" },
 			{
@@ -416,6 +425,12 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"In a game nothing draws it: Roblox has no such effect. Its attributes change only " +
 					"what Roswaal's 3D view draws.",
+			},
+			{
+				t: "p",
+				text:
+					"An SSRMaterialProperties is a Folder inside the SSREffect's, found the same way. Its " +
+					"`Material` is the material's name as a string, such as `Glass`, and its `Tint` a Color3.",
 			},
 			{
 				t: "p",

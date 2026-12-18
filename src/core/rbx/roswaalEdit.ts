@@ -19,9 +19,9 @@ import { attributeValue, defaultAttribute, encodeAttributes, encodeTags } from "
 import type { PlaceInstanceInfo, PlaceOutline } from "./browse.js";
 import type { Prop } from "./dom.js";
 import {
+	explorerIconOf,
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
-	ROSWAAL_ICON,
 	ROSWAAL_TAG,
 	type RoswaalClass,
 	type RoswaalSetting,
@@ -51,7 +51,8 @@ export function roswaalShown(mark: string | undefined, on: boolean): string | un
 }
 
 /**
- * The classes of the instances Add Child… offers a Roswaal class under. Only
+ * What Add Child… offers a Roswaal class under: the classes of instances,
+ * and the Roswaal classes of Roswaal objects (`roswaalHolder`). Only
  * where it is offered: once made it is a Folder, moved anywhere as one, and
  * shown by its class wherever it is. Read here alone, so that a class saying
  * so under another name is one line's change.
@@ -60,7 +61,11 @@ function offeredUnder(known: RoswaalClass): readonly string[] {
 	return known.offeredUnder;
 }
 
-/** The Roswaal classes this Roswaal knows that are added under a `parent` of that class: Lighting's is SSREffect. */
+/**
+ * The Roswaal classes this Roswaal knows that are added under a `parent`:
+ * an instance's class, or the Roswaal class of a Roswaal object. Lighting's
+ * is SSREffect, and an SSREffect's is SSRMaterialProperties.
+ */
 export function roswaalClassesFor(parent: string): RoswaalClass[] {
 	return Object.values(ROSWAAL_CLASSES).filter((known) => offeredUnder(known).includes(parent));
 }
@@ -68,9 +73,10 @@ export function roswaalClassesFor(parent: string): RoswaalClass[] {
 /**
  * A new Roswaal object of `className` under a `holder`, as an `add` makes it:
  * a Folder named for its class, tagged, its class named in an attribute, and
- * Roswaal's mark as its Explorer icon. Its settings are left out, and read
- * as their defaults. In words why not, for a class this Roswaal does not
- * know or a holder it is not added under.
+ * its class's Explorer icon. Its settings are left out, and read as their
+ * defaults. `holder` is what it is added in, as `roswaalHolder` names it. In
+ * words why not, for a class this Roswaal does not know or a holder it is
+ * not added under.
  */
 export function newRoswaalObject(
 	className: string,
@@ -93,7 +99,10 @@ export function newRoswaalObject(
 					value: encodeAttributes([{ ...named, value: attributeValue(named, known.name) }]),
 				},
 			],
-			["ExplorerIconContent", { type: "Content", value: { source: 1, uri: ROSWAAL_ICON } }],
+			[
+				"ExplorerIconContent",
+				{ type: "Content", value: { source: 1, uri: explorerIconOf(known) } },
+			],
 		]),
 	};
 }
@@ -101,19 +110,31 @@ export function newRoswaalObject(
 /**
  * What writes `value` as `setting`, as `POST /place/attribute` takes it: the
  * attribute's name, the type it is left as, and the value. A number is held
- * to the setting's range, and materials are written as the one string.
+ * to the setting's range, materials are written as the one string, a
+ * material as its name, and a colour as a Color3.
  */
 export function settingWrite(
 	setting: RoswaalSetting,
 	value: RoswaalValue,
-): { name: string; set: "boolean" | "number" | "string"; value: boolean | number | string } {
+): {
+	name: string;
+	set: "boolean" | "number" | "string" | "Color3";
+	value: boolean | number | string | number[];
+} {
 	const { name } = setting;
 	if (setting.kind === "bool") return { name, set: "boolean", value: value === true };
 	if (setting.kind === "number") {
 		const n = typeof value === "number" && Number.isFinite(value) ? value : setting.default;
 		return { name, set: "number", value: Math.min(setting.max, Math.max(setting.min, n)) };
 	}
-	const weights = typeof value === "object" ? value : setting.default;
+	if (setting.kind === "material")
+		return { name, set: "string", value: roswaalValue(setting, value) as string };
+	if (setting.kind === "color")
+		return { name, set: "Color3", value: [...(roswaalValue(setting, value) as number[])] };
+	const weights =
+		typeof value === "object" && !Array.isArray(value)
+			? (value as Readonly<Record<string, number>>)
+			: setting.default;
 	return { name, set: "string", value: writeMaterialWeights(weights) };
 }
 
@@ -154,7 +175,8 @@ export function roswaalSection(
 			(edit.kind === "bool" ||
 				edit.kind === "number" ||
 				edit.kind === "int" ||
-				edit.kind === "string")
+				edit.kind === "string" ||
+				edit.kind === "color")
 		)
 			held.set(edit.stored, edit.value);
 	}
@@ -187,6 +209,20 @@ export function settingLabel(setting: RoswaalSetting): string {
 export interface MaterialRow {
 	material: string;
 	weight: number;
+}
+
+/**
+ * Enum.Material's items by name, as a material setting's list offers them:
+ * none deprecated, and `current` among them whatever it is, so the list shows
+ * what the place holds. Each has a number, which a list of names picks by:
+ * the item's own, or -1 for a name the enum has none for.
+ */
+export function materialChoices(current: string): { name: string; value: number }[] {
+	const items = (ENGINE.enums.Material?.items ?? [])
+		.filter((item) => !item.deprecated || item.name === current)
+		.map((item) => ({ name: item.name, value: item.value }));
+	if (!items.some((item) => item.name === current)) items.push({ name: current, value: -1 });
+	return items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /** Enum.Material's names, as a materials setting's rows offer them: none deprecated. */

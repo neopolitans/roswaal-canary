@@ -9,7 +9,7 @@
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
-import { roswaalObject } from "../../../core/rbx/roswaalObjects.js";
+import { type RoswaalObject, roswaalObject } from "../../../core/rbx/roswaalObjects.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -304,8 +304,45 @@ export interface SsrSettings {
 	/**
 	 * Materials, by Enum.Material name, and how much at least each reflects,
 	 * 0 to 1: a part of one reflects the more of this and its Reflectance.
+	 * An SSRMaterialProperties' Reflectance for its material, and the
+	 * SSREffect's own Materials for any other.
 	 */
 	materials: Readonly<Record<string, number>>;
+	/**
+	 * The colour a material's reflections are multiplied by, each part 0 to
+	 * 1, by Enum.Material name: an SSRMaterialProperties' Tint. Left out
+	 * where none tints, and a material without one is white.
+	 */
+	tints?: Readonly<Record<string, readonly [number, number, number]>>;
+}
+
+/**
+ * An SSREffect's settings with its SSRMaterialProperties read: each enabled
+ * one directly inside it stands for its material over the effect's own
+ * Materials, which is the shorthand for the rest. Two for one material: the
+ * first, as the first SSREffect is the one drawn.
+ */
+function ssrSettings(effect: RoswaalObject): SsrSettings {
+	const materials = { ...(effect.values.Materials as Record<string, number>) };
+	const tints: Record<string, readonly [number, number, number]> = {};
+	const said = new Set<string>();
+	for (const child of effect.inst.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
+		const material = own.values.Material as string;
+		if (said.has(material)) continue;
+		said.add(material);
+		materials[material] = own.values.Reflectance as number;
+		const [r, g, b] = own.values.Tint as number[];
+		if (r < 255 || g < 255 || b < 255) tints[material] = [r / 255, g / 255, b / 255];
+	}
+	return {
+		intensity: effect.values.Intensity as number,
+		maxDistance: effect.values.MaxDistance as number,
+		thickness: effect.values.Thickness as number,
+		materials,
+		...(Object.keys(tints).length > 0 ? { tints } : {}),
+	};
 }
 
 /**
@@ -320,13 +357,7 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 			const own = child.className === "Folder" ? roswaalObject(child) : null;
 			const known = own?.known;
 			if (own && known?.appliesWithin === holder.className && own.values.Enabled === true) {
-				if (known.name === "SSREffect")
-					post.ssr ??= {
-						intensity: own.values.Intensity as number,
-						maxDistance: own.values.MaxDistance as number,
-						thickness: own.values.Thickness as number,
-						materials: own.values.Materials as Record<string, number>,
-					};
+				if (known.name === "SSREffect") post.ssr ??= ssrSettings(own);
 			}
 			walk(child);
 		}

@@ -28,6 +28,7 @@ import {
 import { readRbx } from "../src/core/rbx/index.js";
 import { changeInstances } from "../src/core/rbx/instances.js";
 import {
+	materialChoices,
 	materialNames,
 	materialRows,
 	newRoswaalObject,
@@ -50,6 +51,7 @@ import {
 	roswaalObject,
 } from "../src/core/rbx/roswaalObjects.js";
 import { convertPlace } from "../src/core/rbx/serialize.js";
+import { readPostEffects } from "../src/extensions/placeEditor/core/lighting.js";
 import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, type FixtureInstance, service } from "./rbxfixture.js";
 
@@ -158,6 +160,33 @@ describe("a Roswaal object's settings, as written", () => {
 			set: "string",
 			value: "Glass=1, SmoothPlastic=0.4",
 		});
+	});
+
+	it("writes a material as its name and a colour as a Color3, each its default where it is neither", () => {
+		const own = Object.fromEntries(
+			ROSWAAL_CLASSES.SSRMaterialProperties.settings.map((setting) => [setting.name, setting]),
+		) as Record<string, RoswaalSetting>;
+		expect(settingWrite(own.Material, "Glass")).toEqual({
+			name: "Material",
+			set: "string",
+			value: "Glass",
+		});
+		expect(settingWrite(own.Material, 7).value).toBe("SmoothPlastic");
+		expect(settingWrite(own.Tint, [255, 127.6, -4])).toEqual({
+			name: "Tint",
+			set: "Color3",
+			value: [255, 128, 0],
+		});
+		expect(settingWrite(own.Tint, "red").value).toEqual([255, 255, 255]);
+		expect(settingWrite(own.Reflectance, 2).value).toBe(1);
+	});
+
+	it("lists a material's choices by name, with the one held among them", () => {
+		const names = materialChoices("SmoothPlastic").map((item) => item.name);
+		expect(names).toEqual([...materialNames()].sort());
+		expect(names.indexOf("Glass")).toBeLessThan(names.indexOf("Plastic"));
+		// A name the enum has none for is shown, and picks nothing else.
+		expect(materialChoices("Unheard")).toContainEqual({ name: "Unheard", value: -1 });
 	});
 
 	it("holds a number to its range", () => {
@@ -276,6 +305,24 @@ describe("a new Roswaal object", () => {
 	it("is offered under the classes its class names", () => {
 		expect(roswaalClassesFor("Lighting").map((c) => c.name)).toEqual(["SSREffect"]);
 		expect(roswaalClassesFor("Workspace")).toEqual([]);
+		// A Roswaal object is a parent by its Roswaal class, not the Folder it is.
+		expect(roswaalClassesFor("SSREffect").map((c) => c.name)).toEqual(["SSRMaterialProperties"]);
+		expect(roswaalClassesFor("Folder")).toEqual([]);
+	});
+
+	it("wears its class's Explorer icon, and is refused outside an SSREffect", () => {
+		const made = newRoswaalObject("SSRMaterialProperties", "SSREffect");
+		if (typeof made === "string") throw new Error(made);
+		expect(made.name).toBe("SSRMaterialProperties");
+		expect(made.values.get("ExplorerIconContent")?.value).toEqual({
+			source: 1,
+			uri: "rbxassetid://131271910473802",
+		});
+		expect(tagsOf(made.values.get("Tags")!.value as Uint8Array)).toEqual([ROSWAAL_TAG]);
+		for (const holder of ["Lighting", "Folder", "SSRMaterialProperties"])
+			expect(newRoswaalObject("SSRMaterialProperties", holder)).toMatch(
+				/is added in SSREffect, not/,
+			);
 	});
 
 	it("is refused for a class unknown here, or a parent it is not offered under", () => {
@@ -436,6 +483,79 @@ describe.each(["rbxl", "rbxlx"] as const)(
 			expect("roswaal" in undone.outline).toBe(false);
 			await save();
 			expect((await onDisk()).instances.some((i) => i.name === "SSREffect")).toBe(false);
+		});
+
+		it("adds an SSRMaterialProperties in an SSREffect alone, and writes its material and tint", async () => {
+			const { session, place, at, onDisk, save } = await open();
+			const add = (stamp: string, index: number, roswaal: string) =>
+				session.handle("POST", "/place/instance", {
+					body: { stamp, kind: "add", index, roswaal },
+				}) as Promise<Answer>;
+			// Not in Lighting, nor in a Folder that is no SSREffect.
+			for (const name of ["Lighting", "Old"])
+				await expect(
+					add(place.stamp, at(place, name), "SSRMaterialProperties"),
+				).rejects.toMatchObject({ status: 422 });
+			const effect = await add(place.stamp, at(place, "Lighting"), "SSREffect");
+			const added = await add(effect.stamp, effect.index!, "SSRMaterialProperties");
+			expect(added.outline.roswaal).toEqual({
+				[at(added, "SSREffect")]: "SSREffect",
+				[added.index!]: "SSRMaterialProperties",
+			});
+			const own = Object.fromEntries(
+				ROSWAAL_CLASSES.SSRMaterialProperties.settings.map((setting) => [setting.name, setting]),
+			) as Record<string, RoswaalSetting>;
+			let stamp = added.stamp;
+			let shown: PlaceInstanceInfo | undefined;
+			for (const [setting, value] of [
+				[own.Material, "Glass"],
+				[own.Reflectance, 0.3],
+				[own.Tint, [255, 0, 51]],
+			] as const) {
+				const answer = (await session.handle("POST", "/place/attribute", {
+					body: { stamp, index: added.index, ...settingWrite(setting, value) },
+				})) as { stamp: string; instance: PlaceInstanceInfo };
+				stamp = answer.stamp;
+				shown = answer.instance;
+			}
+			// Properties' section, of the instance as answered.
+			expect(
+				roswaalSection(shown!)?.fields.map(({ setting, value }) => [setting.name, value]),
+			).toEqual([
+				["Enabled", true],
+				["Material", "Glass"],
+				["Reflectance", 0.3],
+				["Tint", [255, 0, 51]],
+			]);
+
+			await save();
+			const doc = await onDisk();
+			const folder = doc.instances.find((i) => i.name === "SSRMaterialProperties")!;
+			expect(folder.className).toBe("Folder");
+			expect(roswaalObject(folder.parent!)?.className).toBe("SSREffect");
+			expect(tagsOf(folder.props.get("Tags")!.value as Uint8Array)).toEqual([ROSWAAL_TAG]);
+			expect(folder.props.get("ExplorerIconContent")?.value).toEqual({
+				source: 1,
+				uri: "rbxassetid://131271910473802",
+			});
+			// As Studio stores each: strings, a double, a Color3.
+			expect(
+				attributeEntries(folder.props.get("AttributesSerialize")!.value as Uint8Array)!.map((e) => [
+					e.name,
+					e.type,
+				]),
+			).toEqual([
+				[ROSWAAL_CLASS_ATTRIBUTE, 0x02],
+				["Material", 0x02],
+				["Reflectance", 0x06],
+				["Tint", 0x0f],
+			]);
+			// And the place read back draws it: Glass by these, tinted.
+			const lighting = doc.instances.find((i) => i.className === "Lighting")!;
+			expect(readPostEffects([lighting]).ssr).toMatchObject({
+				materials: { Glass: 0.3 },
+				tints: { Glass: [1, 0, 0.2] },
+			});
 		});
 
 		it("refuses one where its class is not offered, or of a class unknown here", async () => {

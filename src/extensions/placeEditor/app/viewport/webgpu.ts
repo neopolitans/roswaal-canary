@@ -152,7 +152,7 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
-import { SSR_BLOCK, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
+import { SSR_BLOCK, SSR_TINTS_AT, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
@@ -366,6 +366,9 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 			// its material's weight, by Intensity, and that share of its
 			// reflection is the kept frame's where the ray meets it (ssrSees).
 			// With Intensity 0, the mirror's own share, of the sky and the cube, as ever.
+			// What it reflects is multiplied by its material's tint (ssrTint), white
+			// for most: the sky's and the cube's with the kept frame's, so a
+			// reflection is one colour where a ray leaves the screen.
 			let wet = ssrU.opt.x * max(mirror, ssrWeight(row));
 			let most = max(mirror, wet);
 			if (most > 0.001) {
@@ -374,7 +377,7 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 					let s = ssrSees(i, n, r, a.y);
 					seen = mix(seen, s.rgb, s.a * wet / most);
 				}
-				c = mix(c, seen, most);
+				c = mix(c, seen * ssrTint(row), most);
 				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, most); }
 			}
 `;
@@ -393,9 +396,11 @@ const SSR_WGSL = /* wgsl */ `// An SSREffect, Roswaal's own (ssr.ts): the frame 
 // how: the halvings after them, the kept frame's smallest level, the reads
 // where the ray lands, and the view's height over its distance (1 / tan of
 // half FieldOfView). mats: each material's weight, by its row (ssrWeights).
-struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_BLOCK - SSR_WEIGHTS_AT) / 4}> };
+// tints: each material's tint, by its row (ssrTints).
+struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_BLOCK - SSR_TINTS_AT) / 4}> };
 @group(0) @binding(28) var<uniform> ssrU: SsrU;
 fn ssrWeight(row: u32) -> f32 { return ssrU.mats[row >> 2u][row & 3u]; }
+fn ssrTint(row: u32) -> vec3f { return ssrU.tints[row].rgb; }
 // A mirrored ray as the kept frame sees it: where it starts and the way it
 // goes, how far it is followed, and its two ends on that frame's screen
 // (-1 to 1) with 1 over their depths, between which a straight line on the
@@ -492,8 +497,11 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32) -> vec4f {
 	var light = textureSampleLevel(ssrSeen, reflSampler, at.xy, level).rgb;
 	if (ssrU.how.z > 1.5) {
 		// Twice more along the ray's way across the screen: the streak, drawn out.
+		// Half the level's texel from the middle read, so the three run together:
+		// a texel and a half apart, a Texture was reflected as three copies of
+		// itself, a step from one another (a capture, 18 Dec 2026).
 		let along = run * vec2f(0.5, -0.5);
-		let off = along / max(length(along), 1e-5) * (wide * 1.5 + 1.0) / size;
+		let off = along / max(length(along), 1e-5) * (wide * 0.5 + 1.0) / size;
 		light = 0.5 * light + 0.25 * (textureSampleLevel(ssrSeen, reflSampler, at.xy + off, level).rgb + textureSampleLevel(ssrSeen, reflSampler, at.xy - off, level).rgb);
 	}
 	let edge = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
@@ -10535,14 +10543,17 @@ fn at(c: vec2i) -> u32 {
 	private imageDepthDesc: GPURenderPipelineDescriptor | null = null;
 	/**
 	 * The images' depth as this frame writes it. Where the frame is kept for
-	 * an SSREffect (ssrKeeping), with no margin before the face: the kept
-	 * frame's distances are read from this depth (keepSeen), and the margin
-	 * (IMAGE_DEPTH_BIAS) grows with a face's slant, to studs on a floor seen
-	 * low. Under each Texture the floor was kept that much nearer than it
-	 * is, and a ray from the floor beside it went behind it at once: the
-	 * floor reflected its own Texture, in specks and broken bands (the
-	 * author's capture, 18 Dec 2026). With none, an image's depth is its
-	 * face's, to a rounding either way, and whichever is nearer stands.
+	 * an SSREffect (ssrKeeping), with the margin before the face that does
+	 * not grow with its slant, and no more: the kept frame's distances are
+	 * read from this depth (keepSeen), and the margin's other part
+	 * (IMAGE_DEPTH_BIAS's slope) grows to studs on a floor seen low. Under
+	 * each Texture the floor was kept that much nearer than it is, and a ray
+	 * from the floor beside it went behind it at once: the floor reflected
+	 * its own Texture, in specks and broken bands (the author's capture, 18
+	 * Dec 2026). The fixed part stays, and the floor reflects none of its
+	 * Texture for it: a see-through part is drawn after its Textures and
+	 * hidden under them by this depth, and with no margin at all its face
+	 * came through them in stripes, at one depth with them to a rounding.
 	 */
 	private imageDepthNow(): GPURenderPipeline {
 		return (this.ssrKeeping && this.ssrSeenPipes?.imageDepth) || this.imageDepth;
@@ -12174,7 +12185,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				fragment: { module, entryPoint, targets: [{ format: "rgba16float" }] },
 				primitive: { topology: "triangle-list" },
 			});
-		// The images' depth with no margin before the face: see imageDepthNow.
+		// The images' depth with the margin's fixed part alone: see imageDepthNow.
 		const images = this.imageDepthDesc;
 		const flat = images
 			? d.createRenderPipelineAsync({
@@ -12183,6 +12194,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 						format: "depth32float",
 						depthWriteEnabled: true,
 						depthCompare: "greater",
+						depthBias: IMAGE_DEPTH_BIAS.depthBias,
 					},
 				})
 			: null;

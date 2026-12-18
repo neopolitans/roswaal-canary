@@ -107,6 +107,7 @@ import {
 	type RawProp,
 } from "../core/rbx/rawValue.js";
 import { newRoswaalObject } from "../core/rbx/roswaalEdit.js";
+import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
@@ -1565,7 +1566,7 @@ export class ApiSession {
 				switch (body.kind) {
 					case "add":
 						if (body.roswaal !== undefined) {
-							const made = newRoswaalObject(text(body.roswaal) ?? "", inst.className);
+							const made = newRoswaalObject(text(body.roswaal) ?? "", roswaalHolder(inst));
 							if (typeof made === "string") throw new HttpError(422, made);
 							change = { kind: "add", parent: inst.ref!, ...made };
 							break;

@@ -73,14 +73,38 @@ export function ssrWeights(materials: Readonly<Record<string, number>>): Float32
 	return out;
 }
 
-/** The weights' place in the block, in floats, and the block's length: a vec4 for every four materials. */
+/**
+ * Each material's tint, by its row in MATERIALS, four floats a row (the
+ * fourth unused): what the SSREffect's SSRMaterialProperties give its name,
+ * each part within 0 and 1, and white for one with none.
+ */
+export function ssrTints(
+	tints: Readonly<Record<string, readonly number[]>> | undefined,
+): Float32Array {
+	const out = new Float32Array(MATERIALS.length * 4).fill(1);
+	MATERIALS.forEach((m, i) => {
+		const tint = tints && Object.hasOwn(tints, m.name) ? tints[m.name] : undefined;
+		for (let c = 0; c < 3; c++) {
+			const v = tint?.[c] ?? 1;
+			out[i * 4 + c] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+		}
+	});
+	return out;
+}
+
+/**
+ * The weights' place in the block, in floats, a vec4 for every four
+ * materials; the tints' after them, a vec4 each; and the block's length.
+ */
 export const SSR_WEIGHTS_AT = 28;
-export const SSR_BLOCK = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
+export const SSR_TINTS_AT = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
+export const SSR_BLOCK = SSR_TINTS_AT + MATERIALS.length * 4;
 
 /**
  * The shader's block (SsrU): the view-projection the kept frame was drawn
  * with, the eye it was drawn from and whether there is one, the effect's
- * settings, how finely it is followed, then the materials' weights.
+ * settings, how finely it is followed, then the materials' weights and
+ * their tints.
  * `seen` null: no frame kept yet, so nothing is read from one. `focal`: 1
  * over the tangent of half the camera's FieldOfView, which with the kept
  * frame's height turns a width in studs at a distance into its texels.
@@ -99,6 +123,7 @@ export function ssrBlock(
 	out.set([settings.intensity, settings.maxDistance, settings.thickness, quality.steps], 20);
 	out.set([quality.refine, Math.max(0, (seen?.levels ?? 1) - 1), quality.taps, focal], 24);
 	out.set(ssrWeights(settings.materials), SSR_WEIGHTS_AT);
+	out.set(ssrTints(settings.tints), SSR_TINTS_AT);
 	return out;
 }
 

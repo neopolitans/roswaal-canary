@@ -94,7 +94,7 @@ import {
 } from "./placeSelection.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
-import { joinsBurst, type Press } from "./scrub.js";
+import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import {
 	SERVICE_GROUPS_FIRST,
 	type ServiceChoice,
@@ -898,6 +898,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					showToast({ title: `Could not ${which}`, detail, tone: "warn" });
 					void load();
 				},
+				// Its step was gone by its turn: said, where the press did nothing.
+				dropped: (behind) => {
+					const detail = refusalText(
+						new PlaceRefusal("refused", `Nothing was left to ${which}.`, behind),
+					);
+					setRefusal(detail);
+					showToast({ title: `Could not ${which}`, detail, tone: "warn" });
+					void load();
+				},
 			});
 		},
 		[editable, followChange, onChanged, load],
@@ -1373,6 +1382,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	);
 	/** The last key press on a slider written here: the next on the same one soon after is the same change. */
 	const lastPress = useRef<Press | null>(null);
+	/** The last change asked for here, where it was a key press: for the queue to count a run as one step. */
+	const lastAsked = useRef<Pick<Press, "key" | "at"> | null>(null);
 	/**
 	 * One change written, under `label` for its busy mark and its refusal. A
 	 * `press` names the slider a key press changed, whose run is one step to undo.
@@ -1404,9 +1415,15 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						: `${target.name}.${name}`;
 			const writes = typeof write === "function" ? [{ label, write }] : write;
 			let failed: unknown = null;
+			const run =
+				press === undefined
+					? undefined
+					: { key: press, carries: carriesOn(lastAsked.current, press, at) };
+			lastAsked.current = press === undefined ? null : { key: press, at };
 			try {
 				await queueChange(historyKey(), {
 					at: from.stamp,
+					...(run ? { run } : {}),
 					// A Name set sorts the instance elsewhere, and others with it.
 					renumbers: writes.some((w) => w.label === "Name"),
 					send: async (against) => {

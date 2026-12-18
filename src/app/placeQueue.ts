@@ -102,6 +102,13 @@ export interface StepHow {
 	 * it was not made"; null with nothing behind.
 	 */
 	failed?: (err: unknown, behind: string | null) => void;
+	/**
+	 * Its turn came with no step to take: the history was emptied or changed
+	 * under it. Nothing was sent, and what was asked after it is let go, as
+	 * `behind` says. Not a failure of the place's, but said: a press that
+	 * does nothing is otherwise one the place seems to have lost.
+	 */
+	dropped?: (behind: string | null) => void;
 }
 
 /**
@@ -157,6 +164,17 @@ export interface ChangeHow {
 	/** The change may number the instances anew: a Name set. See `renumbers`. */
 	renumbers?: boolean;
 	/**
+	 * A key press in a run on one field, as a slider's arrow keys make them:
+	 * the field's `key`, and whether the asker takes this press for carrying
+	 * on the one before it (`carries`: the same field, soon enough after).
+	 * A run is one step to undo (`continued`), so its presses waiting here
+	 * count as one: counted each, three presses offered three undos, the
+	 * second found its step gone and was dropped with those behind it (the
+	 * review of 18 Dec 2026). The answer's `joins` still decides what the
+	 * history holds.
+	 */
+	run?: { key: string; carries: boolean };
+	/**
 	 * The version of the place the asker names its instance by: the one its
 	 * panel or the 3D view shows. With nothing waiting, the change is sent
 	 * against it, and the host refuses it if the place has moved on. Behind
@@ -188,6 +206,11 @@ type Job =
 	| {
 			kind: "change";
 			makes: Slot;
+			/**
+			 * Taken for carrying on the step under it, a run's (`ChangeHow.run`):
+			 * no step of its own to count. `makes` is then never on a stack.
+			 */
+			joins: boolean;
 			/** On screen in the 3D view already: a drag. */
 			shown: boolean;
 			how: ChangeHow;
@@ -208,6 +231,8 @@ interface Queue {
 	/** How many have been asked for, ever. */
 	asked: number;
 	idle: (() => void)[];
+	/** The run the last answer here was a press of, and the step that undoes it; null after anything else. */
+	ran: { key: string; step: PlaceStep } | null;
 }
 
 const queues = new Map<string, Queue>();
@@ -215,7 +240,7 @@ const queues = new Map<string, Queue>();
 function queueOf(project: string): Queue {
 	let q = queues.get(project);
 	if (!q) {
-		q = { jobs: [], running: false, same: new Set(), asked: 0, idle: [] };
+		q = { jobs: [], running: false, same: new Set(), asked: 0, idle: [], ran: null };
 		queues.set(project, q);
 	}
 	return q;
@@ -235,7 +260,7 @@ function ahead(project: string): Record<Direction, Slot[]> {
 	const now = { undo: h.undo.map(slot), redo: h.redo.map(slot) };
 	for (const job of queues.get(project)?.jobs ?? []) {
 		if (job.kind === "change") {
-			now.undo.push(job.makes);
+			if (!job.joins) now.undo.push(job.makes);
 			now.redo = [];
 		} else {
 			now[job.which].pop();
@@ -251,7 +276,7 @@ setStepsAhead((project) => {
 	let redo = h.redo.length;
 	for (const job of queues.get(project)?.jobs ?? []) {
 		if (job.kind === "change") {
-			undo++;
+			if (!job.joins) undo++;
 			redo = 0;
 		} else if (job.which === "undo") {
 			undo--;
@@ -395,9 +420,19 @@ export function queueChange(project: string, how: ChangeHow): Promise<string> {
 	if (q.jobs.some((job) => job.makes.renumbers))
 		return Promise.reject(new PlaceRefusal("changing", CHANGING));
 	const drag = how.kept !== undefined;
+	// A press that carries on a run: behind another of it still waiting, or
+	// on the step the last answer left on top, while that is still on top.
+	const last = q.jobs.at(-1);
+	const key = how.run?.carries ? how.run.key : undefined;
+	const joins =
+		key !== undefined &&
+		(last
+			? last.kind === "change" && last.how.run?.key === key
+			: q.ran?.key === key && q.ran.step === historyOf(project).undo.at(-1));
 	return new Promise((settle, fail) => {
 		q.jobs.push({
 			kind: "change",
+			joins,
 			makes: {
 				step: undefined,
 				move: drag,
@@ -439,6 +474,8 @@ async function pump(project: string): Promise<void> {
 				setHistory(project, record(historyOf(project), sent.step, sent.stamp));
 				// The step that undoes it now: its own, or the one it carried on.
 				job.makes.step = sent.step && (historyOf(project).undo.at(-1) ?? null);
+				q.ran =
+					job.how.run && job.makes.step ? { key: job.how.run.key, step: job.makes.step } : null;
 				after = () => {
 					sent.after?.();
 					job.settle(sent.stamp);
@@ -451,6 +488,7 @@ async function pump(project: string): Promise<void> {
 				const stamp = chained ?? history.stamp ?? job.how.stamp();
 				if (!stamp) throw new Error("The place is not open.");
 				if (chained === null) q.same = new Set([stamp]);
+				q.ran = null;
 				const sent = await job.how.send(stamp, next.step);
 				if (job.makes.renumbers) q.same.clear();
 				q.same.add(sent.stamp);
@@ -470,10 +508,12 @@ async function pump(project: string): Promise<void> {
 			const letGo = q.jobs.splice(0);
 			const behind = letGo.filter((each) => each !== job);
 			const lost = lostBehind(behind);
+			q.ran = null;
 			stepsChanged();
 			after = () => {
 				if (job.kind === "step") {
-					if (!(err instanceof Outdated)) job.how.failed?.(err, lost);
+					if (err instanceof Outdated) job.how.dropped?.(lost);
+					else job.how.failed?.(err, lost);
 				} else if (err instanceof Unsent) job.fail(new PlaceRefusal("changing", CHANGING, lost));
 				else job.fail(new PlaceRefusal("refused", errorMessage(err), lost));
 				// Those behind it, each told: the notice above has said what they were.

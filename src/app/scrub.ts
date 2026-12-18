@@ -224,5 +224,18 @@ export interface Press {
  * nothing else written in between.
  */
 export function joinsBurst(last: Press | null, key: string, at: number, stamp: string): boolean {
-	return last !== null && last.key === key && at - last.at < BURST_MS && last.stamp === stamp;
+	return carriesOn(last, key, at) && last?.stamp === stamp;
+}
+
+/**
+ * Whether a key press on `key` at `at` is one to take for carrying on the
+ * press before it, before either is written: the same field, soon enough
+ * after. What `joinsBurst` then asks of the place is not known yet.
+ */
+export function carriesOn(
+	last: Pick<Press, "key" | "at"> | null,
+	key: string,
+	at: number,
+): boolean {
+	return last !== null && last.key === key && at - last.at < BURST_MS;
 }

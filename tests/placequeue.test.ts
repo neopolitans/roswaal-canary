@@ -832,6 +832,123 @@ describe("the place's queue of changes", () => {
 		expect(place.failed).toEqual([]);
 	});
 
+	it("counts a run of key presses as the one step it is, waiting or answered, so no undo is taken for nothing", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		setPlaceStepper({ project: key, step: () => undefined });
+		made(key, "v", [edit("colour")]);
+		const first = edit("Size, as it was before the run");
+		let n = 0;
+		const press = (carries: boolean, field = "3:Size") => {
+			const k = ++n;
+			return queueChange(key, {
+				at: "v",
+				run: { key: field, carries },
+				send: async (stamp) => ({
+					stamp: await place.take(stamp, `press ${k}`),
+					step: carries ? edit(`press ${k}`) : first,
+					joins: carries,
+				}),
+			});
+		};
+		const run = [press(false), press(true), press(true)];
+		// Three presses, one step: counted each, the buttons said 4 to undo,
+		// and the second Undo of four found the run's step gone.
+		expect(placeSteps()).toBe("2|0");
+		const dropped: (string | null)[] = [];
+		const how: StepHow = { ...place.how, dropped: (behind) => dropped.push(behind) };
+		expect([1, 2, 3].map(() => queueStep(key, "undo", how))).toEqual([true, true, false]);
+		expect(placeSteps()).toBe("0|2");
+		for (let i = 0; i < 5; i++) await place.release();
+		await Promise.all(run);
+		expect(place.sent.map((s) => s.label)).toEqual([
+			"press 1",
+			"press 2",
+			"press 3",
+			"Size, as it was before the run",
+			"colour",
+		]);
+		expect(dropped).toEqual([]);
+		expect(place.failed).toEqual([]);
+		expect(historyOf(key).undo).toEqual([]);
+		expect(placeSteps()).toBe("0|2");
+	});
+
+	it("counts a press that carries on a run already answered, and one that starts another", async () => {
+		const key = project();
+		const place = host("v");
+		setPlaceStepper({ project: key, step: () => undefined });
+		// As Properties asks: a press joins the one before it on its own field.
+		let lastField = "";
+		const press = (label: string, carries: boolean, field = "3:Size") => {
+			const joins = carries && field === lastField;
+			lastField = field;
+			return queueChange(key, {
+				at: place.stamp(),
+				run: { key: field, carries },
+				send: async (stamp) => ({
+					stamp: await place.take(stamp, label),
+					step: edit(label),
+					joins,
+				}),
+			});
+		};
+		await press("first", false);
+		expect(placeSteps()).toBe("1|0");
+		// The next of the run, the first answered: still the one step, before its answer too.
+		const second = press("second", true);
+		expect(placeSteps()).toBe("1|0");
+		await second;
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["first"]);
+		// Another field's press, and one too late to carry on: steps of their own.
+		const other = press("other", true, "3:Transparency");
+		expect(placeSteps()).toBe("2|0");
+		await other;
+		const late = press("late", false, "3:Transparency");
+		expect(placeSteps()).toBe("3|0");
+		await late;
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["first", "other", "late"]);
+		// An undo between two presses ends the run: the press after it is a step again.
+		queueStep(key, "undo", place.how);
+		lastField = "";
+		const after = press("after", true, "3:Transparency");
+		expect(placeSteps()).toBe("3|0");
+		await after;
+		await settle();
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["first", "other", "after"]);
+	});
+
+	it("says a step was dropped where its turn found nothing to take, with what went behind it", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		setPlaceStepper({ project: key, step: () => undefined });
+		made(key, "v", [edit("colour")]);
+		const first = edit("run");
+		// Presses the asker did not name as a run: counted each, as before.
+		const press = (k: number) =>
+			queueChange(key, {
+				at: "v",
+				send: async (stamp) => ({
+					stamp: await place.take(stamp, `press ${k}`),
+					step: k === 1 ? first : edit(`press ${k}`),
+					joins: k > 1,
+				}),
+			});
+		const run = [press(1), press(2), press(3)];
+		expect(placeSteps()).toBe("4|0");
+		const dropped: (string | null)[] = [];
+		const how: StepHow = { ...place.how, dropped: (behind) => dropped.push(behind) };
+		for (let i = 0; i < 4; i++) queueStep(key, "undo", how);
+		for (let i = 0; i < 6; i++) await place.release();
+		await Promise.all(run);
+		expect(place.sent.map((s) => s.label)).toEqual(["press 1", "press 2", "press 3", "run"]);
+		// The second Undo's step was the run's, taken already. Not a failure of
+		// the place's, but said, with the two let go behind it.
+		expect(dropped).toEqual(["2 undos after it were not made"]);
+		expect(place.failed).toEqual([]);
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["colour"]);
+	});
+
 	it("does not send a change that names its instance by a number the place has since given another", async () => {
 		const key = project();
 		const place = host("v", { hold: true });

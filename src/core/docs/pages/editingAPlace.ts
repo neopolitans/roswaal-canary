@@ -182,8 +182,8 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**SSREffect** is the first: screen-space reflections in the 3D view. **Add " +
-					"SSREffect** is in the menu of Lighting and of a Sky. DataModel shows it by its class, " +
+					"**SSREffect** is the first: screen-space reflections in the 3D view. Add it with " +
+					"**Add Child…** on Lighting or a Sky, under Lighting and sky. DataModel shows it by its class, " +
 					"and Properties has its settings under that heading. Each one changed is its attribute " +
 					"written. It moves anywhere, as a Folder does, and is drawn only while it is inside " +
 					"Lighting. Only Roswaal draws it.",

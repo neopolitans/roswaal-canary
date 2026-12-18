@@ -23,7 +23,13 @@ const DAEMON = process.env.ROSWAAL_PORT ?? "4471";
  * answers is "is this the stable line", and running it yourself does not make it
  * one. See `src/app/previewMark.ts`.
  */
-const CHANNEL = process.env.ROSWAAL_CHANNEL === "canary" ? "canary" : "stable";
+// Under Vitest, stable, whatever the job building it: the test env below sets
+// ROSWAAL_CHANNEL for the code under test, but this constant is read before
+// that, from the job's own. The canary site's tests ran every module as a
+// canary build, and a canary-only default reached code a test had not set
+// up for it (canary.405's first deploy). Vitest marks its process first.
+const CHANNEL =
+	!process.env.VITEST && process.env.ROSWAAL_CHANNEL === "canary" ? "canary" : "stable";
 
 const legacyWarn = (m: string) => console.warn(`[legacy css] ${m}`);
 

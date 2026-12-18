@@ -78,7 +78,7 @@ function shown(rows: boolean | null = true) {
 		kinds: { ...none(), block: { data, count: 2 } },
 		translucent: none(),
 		pivots: { 1: pivot },
-		lighting: { notes: [] },
+		lighting: { notes: [], post: { notDrawn: [] } },
 	} as unknown as PlaceScene & { stamp: string };
 	const moveRows = vi.fn((_scene: PlaceScene, _ids: ReadonlySet<number>) => rows === true);
 	const setScene = vi.fn((_scene: PlaceScene, _moving?: boolean) => undefined);

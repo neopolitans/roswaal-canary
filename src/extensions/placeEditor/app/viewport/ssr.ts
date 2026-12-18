@@ -134,11 +134,13 @@ export function ssrSpread(gloss: number): number {
  */
 export function ssrNotes(
 	notes: [string, string][],
-	post: PostEffects,
+	post: PostEffects | undefined,
 	own: boolean,
 	backend: "WebGPU" | "WebGL2" | null,
 ): [string, string][] {
-	if (!own || !post.ssr || backend === null) return notes;
+	// A place's lighting always has its post effects; a stand-in may not, and a
+	// note is never worth the 3D view.
+	if (!own || !post?.ssr || backend === null) return notes;
 	const word = backend === "WebGPU" ? "SSR" : "SSR (not drawn yet)";
 	const at = notes.findIndex(([name]) => name === "Post effects");
 	if (at < 0) return [...notes, ["Post effects", word]];

@@ -57,6 +57,12 @@ export interface ProjectBarProps {
 	place?: boolean;
 	/** The panels the Panels menu offers: `panelsFor` what is open. */
 	panels: PanelId[];
+	/**
+	 * Opens a panel that is there only once something opens it -- Refactor as
+	 * its button does, Code and Properties with a note of how to fill them --
+	 * so the Panels menu opens it rather than greying it out.
+	 */
+	onOpenPanel?: Partial<Record<PanelId, () => void>>;
 	/** The left and right column buttons in the bar, as well as in the Panels menu. */
 	panelButtons: boolean;
 	/** The open document's primary action, at the end of the compile group. */
@@ -126,14 +132,20 @@ export function ProjectBar(props: ProjectBarProps) {
 	// Narrower than the whole row: the rarely used half folds into More.
 	const narrow = useNarrowBar();
 	const cards = useWorkspaceControls();
-	const panelEntries: MenuEntry[] = props.panels.map((id) => ({
-		label: PANEL_TITLES[id],
-		icon: PANEL_ICONS[id],
-		checked: cards.available(id) && cards.cardShown(id),
-		disabled: !cards.available(id),
-		title: cards.available(id) ? undefined : PANEL_EMPTY[id],
-		run: () => cards.toggleCard(id),
-	}));
+	const panelEntries: MenuEntry[] = props.panels.map((id) => {
+		// Not there until opened: the menu opens it (see onOpenPanel).
+		const open = props.onOpenPanel?.[id];
+		if (open && !cards.available(id))
+			return { label: PANEL_TITLES[id], icon: PANEL_ICONS[id], checked: false, run: open };
+		return {
+			label: PANEL_TITLES[id],
+			icon: PANEL_ICONS[id],
+			checked: cards.available(id) && cards.cardShown(id),
+			disabled: !cards.available(id),
+			title: cards.available(id) ? undefined : PANEL_EMPTY[id],
+			run: () => cards.toggleCard(id),
+		};
+	});
 	const scripting = !props.place;
 	const rightTitle = props.panels.includes("mapItem")
 		? "Instance and This map — the picked row's fields, and the map's own"

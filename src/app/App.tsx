@@ -411,6 +411,20 @@ export function App() {
 		});
 	}, [refactorShown, layout.panels.refactor.open, revealPanel, onLayout]);
 
+	/**
+	 * Code and Properties opened from the Panels menu with nothing in them yet:
+	 * each shows how to fill it, until it fills or is shut. A panel left open
+	 * in a layout does not linger empty; only one asked for does.
+	 */
+	const [askedPanels, setAskedPanels] = useState<ReadonlySet<PanelId>>(new Set());
+	const askPanel = useCallback(
+		(id: PanelId) => {
+			setAskedPanels((was) => new Set(was).add(id));
+			revealPanel(id);
+		},
+		[revealPanel],
+	);
+
 	/** The selection preview, which is opened deliberately and never sits open. */
 	const [previewOpen, setPreviewOpen] = useState(false);
 	// Where a Luau tab's tools and main action go in the top bar: see SourceSlots.
@@ -1246,6 +1260,15 @@ export function App() {
 			return { ...all, [path]: { tabs, active } };
 		});
 	};
+	// Code open, or Properties picked: an asked-for empty panel is a full one now.
+	useEffect(() => {
+		if (codeShown) setAskedPanels((was) => (was.has("code") ? without(was, "code") : was));
+	}, [codeShown]);
+	useEffect(() => {
+		if (placeInspect)
+			setAskedPanels((was) => (was.has("properties") ? without(was, "properties") : was));
+	}, [placeInspect]);
+	useEffect(() => setAskedPanels(new Set()), [project?.root]);
 	// With nothing left open, full view has nothing to show.
 	useEffect(() => {
 		if (!codeShown) setCodeFull(false);
@@ -3309,6 +3332,11 @@ export function App() {
 							busy={busy}
 							place={placeDoc !== null}
 							panels={panelChoices}
+							onOpenPanel={{
+								...(graphOpen && editor.script ? { refactor: toggleRefactor } : {}),
+								...(editor.path ? { code: () => askPanel("code") } : {}),
+								...(project?.place ? { properties: () => askPanel("properties") } : {}),
+							}}
 							panelButtons={prefs.barPanelButtons}
 							document={
 								<>
@@ -3801,6 +3829,14 @@ export function App() {
 								/>
 							) : project.place && placeDoc && viewer && viewport ? (
 								<viewer.PlaceSummary controller={viewport} file={project.place} />
+							) : project.place && askedPanels.has("properties") ? (
+								// Opened from the Panels menu with nothing picked: how to fill it.
+								<div className="inspector-body">
+									<p className="about-text">
+										Pick an instance in the DataModel for its properties, or open the place for its
+										summary.
+									</p>
+								</div>
 							) : undefined,
 						),
 						code:
@@ -3850,6 +3886,14 @@ export function App() {
 									full={codeFull}
 									onToggleFull={() => setCodeFull((full) => !full)}
 								/>
+							) : editor.path && askedPanels.has("code") ? (
+								// Opened from the Panels menu with no code open: how to fill it.
+								<div className="inspector-body">
+									<p className="about-text">
+										Select a Code Block, a Luau Expression or a type, then open its code to edit it
+										here.
+									</p>
+								</div>
 							) : undefined,
 						render:
 							placeDoc && viewer && viewport ? (
@@ -4310,4 +4354,11 @@ function StartingFrame() {
 			</div>
 		</div>
 	);
+}
+
+/** A set without one of its members. */
+function without<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
+	const out = new Set(set);
+	out.delete(item);
+	return out;
 }

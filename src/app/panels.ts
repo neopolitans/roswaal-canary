@@ -342,7 +342,7 @@ export const PANEL_EMPTY: Record<PanelId, string> = {
 	variables: "Open a graph first.",
 	inspector: "Open a graph first.",
 	properties: "Pick an instance in the DataModel first.",
-	refactor: "Open it with the Refactor button first.",
+	refactor: "Open a graph first.",
 	analysis: "Open a project first.",
 	code: "Open a Code Block, a Luau Expression or a type's code first.",
 	render: "Open the place first.",

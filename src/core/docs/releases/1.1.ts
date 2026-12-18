@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.401",
+		date: "2026-12-18",
+		headline: "The Panels menu opens Refactor, Code and Properties.",
+		fixed: [
+			"Refactor, Code and Properties were greyed out in the Panels menu until something else opened them. The menu opens each now: Refactor as its button does, and Code and Properties with a note of how to fill them.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.400",
 		date: "2026-12-18",
 		headline: "Undo is instant, and each edit is one request.",

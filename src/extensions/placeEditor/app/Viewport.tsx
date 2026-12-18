@@ -30,7 +30,6 @@ import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
-import { errorMessage } from "../../../core/errorMessage.js";
 import { shownChoices } from "../../manifest.js";
 import { startBenchmark } from "../benchmarkEvent.js";
 import {
@@ -64,6 +63,7 @@ import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
+import { hostReader, type Reading } from "./hostReader.js";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
@@ -179,13 +179,6 @@ const LATER = "comes with editing";
 /** Said by an editing tool while Modify DataModel Instances is off. */
 const EDITING_OFF = "Editing is off: turn on Modify DataModel Instances in Settings › Workspace";
 
-/**
- * Why the host's place is read into the view: something may have `changed`
- * it; the last of the changes queued was answered (`settled`); or one was
- * refused, and it is read `whole`.
- */
-type Reading = "changed" | "settled" | "whole";
-
 function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);
 }
@@ -217,14 +210,11 @@ export function Viewport({
 		return controller.mount({ holder: holder.current });
 	}, [controller]);
 
-	/** Reads the host's place into the view: see `fromHost`. */
+	/** Reads the host's place into the view: see `hostReader`. */
 	const read = useRef<((how: Reading, stamp: string | null) => void) | null>(null);
 
 	// The one place a scene from the host reaches the view, asked for or carried.
 	useEffect(() => {
-		let live = true;
-		let running = false;
-		let again: { how: Reading; stamp: string | null } | null = null;
 		const project = () => api.projectRoot() ?? "";
 		scenes.show = (next, from) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
@@ -239,89 +229,21 @@ export function Viewport({
 		// between two of them would move the parts back for a moment.
 		scenes.waits = () => placeQueueBusy(project());
 		const closeTaker = setSceneTaker(scenes);
-		/**
-		 * What the host says the place is, into the view: the one reader,
-		 * whoever made the change. `stamp` is the version the place is known to
-		 * be at, where one is: a change's answer carries the scene after it
-		 * (`sceneCarry.ts`), so that version is held already, and nothing is
-		 * asked. Otherwise the host is asked what changed since the scene held.
-		 *
-		 * Nothing is read while changes wait their turn. The last answer comes
-		 * here (`settled`), and its scene stands, whatever the view had shown.
-		 * After a refusal (`whole`): the outline and every row asked for again,
-		 * nothing kept of what was held.
-		 */
-		const fromHost = async (how: Reading, stamp: string | null): Promise<void> => {
-			if (placeQueueBusy(project())) return;
-			// A change queued while this reads is on screen already, and this
-			// reading is of the place before it: let go, for its own answer's.
-			const asked = placeQueueAsked(project());
-			const current = () => live && asked === placeQueueAsked(project());
-			// The scene held is the place's: on screen now, and anything shown
-			// ahead of the place gives way to it (a drag and its undo).
-			const same = () => {
-				if (!current()) return;
-				if (!scenes.showCurrent() && how === "settled") controller.showHost();
-			};
-			// A change whose answer carried its scene: held by now.
-			await scenes.settled();
-			if (!current()) return;
-			const whole = how === "whole";
-			if (!whole && stamp !== null && scenes.current?.stamp === stamp) return same();
-			// The version held, named: the host answers that it is the same
-			// without the outline. Every project refresh comes here -- each
-			// Dynamic compile -- and the whole outline sent again doubled a
-			// refresh's main-thread time with the 3D view open (22k instances,
-			// 9 Dec 2026).
-			const held = whole ? null : scenes.current;
-			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
-			if (!live) return;
-			if ("unchanged" in answer && answer.file === held?.file) return same();
-			const tree = "unchanged" in answer ? await api.place() : answer;
-			if (tree.file === null) throw new Error("The project has no place file.");
-			const from = scenes.current;
-			const was = !whole && from?.file === tree.file ? from : null;
-			// The same version: nothing to draw again.
-			if (was?.stamp === tree.stamp) return same();
-			const scene = await placeScene(tree.stamp, was ?? undefined);
-			if (!current()) return;
-			await scenes.draw(
-				from,
-				{ file: tree.file, stamp: tree.stamp, scene, outline: tree.outline },
-				current,
-			);
-		};
-		// One reading at a time: asked for again meanwhile, it is read once more after.
-		const run = (how: Reading, stamp: string | null): void => {
-			if (running) {
-				// The most asked of the two: whole, else settled, else what changed;
-				// and the later one's version, which is the place's now.
-				const most = again === null || how === "whole" || again.how === "changed" ? how : again.how;
-				again = { how: most, stamp };
-				return;
-			}
-			running = true;
-			void fromHost(how, stamp)
-				.catch((err) => {
-					if (live) setProblem(errorMessage(err));
-				})
-				.finally(() => {
-					running = false;
-					const next = again;
-					again = null;
-					if (next && live) run(next.how, next.stamp);
-				});
-		};
-		read.current = run;
-		const stop = onPlaceServer((event) => {
-			if (event.project !== project()) return;
-			// Refused with something of it on screen: read whole. With nothing on
-			// screen, the answers before it stand as a settled run's do.
-			if (event.kind === "refused" && event.ahead) run("whole", null);
-			else if (event.kind !== "answered") run("settled", event.stamp);
+		const reader = hostReader({
+			project,
+			busy: () => placeQueueBusy(project()),
+			asked: () => placeQueueAsked(project()),
+			scenes,
+			showHost: () => controller.showHost(),
+			placeIfChanged: (known, outline) => api.placeIfChanged(known, outline),
+			place: () => api.place(),
+			placeScene,
+			setProblem,
 		});
+		read.current = reader.run;
+		const stop = onPlaceServer(reader.heard);
 		return () => {
-			live = false;
+			reader.close();
 			read.current = null;
 			stop();
 			closeTaker();

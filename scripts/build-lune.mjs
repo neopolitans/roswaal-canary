@@ -46,7 +46,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
  * Lune it is built for, and this constant is quoted in the generated file so the
  * answer travels with the data.
  */
-const LUNE_VERSION = "0.11.1";
+const LUNE_VERSION = "0.11.2";
 const TAG = `v${LUNE_VERSION}`;
 
 /** The standard library, by the alias each is required under. */

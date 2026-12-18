@@ -1,0 +1,138 @@
+/**
+ * Roswaal's own objects in a place: what a place holds for an effect Roblox
+ * has no class for, kept as an ordinary Folder so Studio opens, saves and
+ * publishes it like any other.
+ *
+ * A Roswaal object is a Folder tagged `RoswaalInstance`, with a `RoswaalClass`
+ * attribute naming what it is, and its settings as attributes beside that.
+ * Its ExplorerIconContent is Roswaal's mark, uploaded by its author as a public
+ * image, so Studio's Explorer shows it as Roswaal's rather than as a folder.
+ * Nothing here is a Roblox class, and nothing reads like one: Studio sees a
+ * Folder, and Roswaal reads the tag.
+ *
+ * A setting missing, or of another type, is its default: a place made by an
+ * older Roswaal, or edited by hand in Studio, still reads.
+ */
+
+import { attributeEdit, attributeEntries, tagsOf } from "./attributes.js";
+import type { RbxInstance } from "./dom.js";
+
+/** The tag every Roswaal object carries. */
+export const ROSWAAL_TAG = "RoswaalInstance";
+/** The attribute naming which Roswaal class an object is. */
+export const ROSWAAL_CLASS_ATTRIBUTE = "RoswaalClass";
+/** Roswaal's mark, as the Explorer icon of every Roswaal object. */
+export const ROSWAAL_ICON = "rbxassetid://85353969439166";
+
+/** One setting of a Roswaal class, kept as an attribute of the same name. */
+export type RoswaalSetting =
+	| { name: string; kind: "bool"; default: boolean; description: string }
+	| {
+			name: string;
+			kind: "number";
+			default: number;
+			min: number;
+			max: number;
+			/** What the number counts, where it is a length or the like: "studs". */
+			unit?: string;
+			description: string;
+	  };
+
+export interface RoswaalClass {
+	name: string;
+	/** The services it does something in: put anywhere else, it is read as nothing. */
+	holders: readonly string[];
+	description: string;
+	settings: readonly RoswaalSetting[];
+}
+
+export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
+	SSREffect: {
+		name: "SSREffect",
+		holders: ["Lighting"],
+		description:
+			"Screen-space reflections: shiny surfaces reflect what is on screen near them, over the sky and the place round the camera.",
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
+			{
+				name: "Intensity",
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description:
+					"How much of a reflection comes from the screen, over the one round the camera.",
+			},
+			{
+				name: "MaxDistance",
+				kind: "number",
+				default: 256,
+				min: 1,
+				max: 1024,
+				unit: "studs",
+				description: "How far a reflected ray is followed.",
+			},
+			{
+				name: "Thickness",
+				kind: "number",
+				default: 1.5,
+				min: 0.05,
+				max: 20,
+				unit: "studs",
+				description: "How deep a surface on screen is taken to be, for a ray passing behind it.",
+			},
+		],
+	},
+};
+
+/** A Roswaal object found in a place: its class, where known, and its settings read. */
+export interface RoswaalObject {
+	inst: RbxInstance;
+	/** The `RoswaalClass` attribute as written: a class this Roswaal may not know. */
+	className: string;
+	/** The class, where this Roswaal knows it. */
+	known: RoswaalClass | null;
+	/** Each of the known class's settings: the attribute's value, or the default. */
+	values: Readonly<Record<string, boolean | number>>;
+}
+
+/** Whether `inst` is tagged as a Roswaal object, whatever its class says. */
+export function isRoswaalObject(inst: RbxInstance): boolean {
+	if (inst.className !== "Folder") return false;
+	const tags = inst.props.get("Tags")?.value;
+	return tags instanceof Uint8Array && tagsOf(tags).includes(ROSWAAL_TAG);
+}
+
+/** `inst` read as a Roswaal object, or null where it is not one. */
+export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
+	if (!isRoswaalObject(inst)) return null;
+	const blob = inst.props.get("AttributesSerialize")?.value;
+	const entries = (blob instanceof Uint8Array ? attributeEntries(blob) : []) ?? [];
+	const read = new Map<string, boolean | number | string>();
+	for (const entry of entries) {
+		const edit = attributeEdit(entry);
+		if (
+			edit &&
+			(edit.kind === "bool" ||
+				edit.kind === "number" ||
+				edit.kind === "int" ||
+				edit.kind === "string")
+		)
+			read.set(entry.name, edit.value as boolean | number | string);
+	}
+	const named = read.get(ROSWAAL_CLASS_ATTRIBUTE);
+	const className = typeof named === "string" ? named : "";
+	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
+	const values: Record<string, boolean | number> = {};
+	for (const setting of known?.settings ?? []) {
+		const value = read.get(setting.name);
+		if (setting.kind === "bool")
+			values[setting.name] = typeof value === "boolean" ? value : setting.default;
+		else
+			values[setting.name] =
+				typeof value === "number" && Number.isFinite(value)
+					? Math.min(setting.max, Math.max(setting.min, value))
+					: setting.default;
+	}
+	return { inst, className, known, values };
+}

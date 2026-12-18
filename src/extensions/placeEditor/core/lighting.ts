@@ -9,6 +9,7 @@
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
+import { roswaalObject } from "../../../core/rbx/roswaalObjects.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -272,6 +273,11 @@ export interface PostEffects {
 	bloom?: { intensity: number; size: number; threshold: number };
 	depthOfField?: { far: number; near: number; focus: number; radius: number };
 	sunRays?: { intensity: number; spread: number };
+	/**
+	 * Roswaal's SSREffect, enabled, in Lighting: see `roswaalObjects.ts`.
+	 * The first one found; a second is ignored, as a second Bloom is.
+	 */
+	ssr?: SsrSettings;
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -287,6 +293,16 @@ const DRAWN_EFFECTS = new Set([
 	"DepthOfFieldEffect",
 ]);
 
+/** An SSREffect's settings, each within its range: see `ROSWAAL_CLASSES.SSREffect`. */
+export interface SsrSettings {
+	/** 0 to 1: how much of a reflection the screen gives, over the probe's. */
+	intensity: number;
+	/** Studs a reflected ray is followed. */
+	maxDistance: number;
+	/** Studs deep a surface on screen is taken to be. */
+	thickness: number;
+}
+
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
 	const post: PostEffects = { notDrawn: [] };
 	const num = (inst: RbxInstance, name: string, fallback: number) => {
@@ -295,6 +311,18 @@ export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffec
 	};
 	for (const holder of holders) {
 		for (const e of holder?.children ?? []) {
+			// Roswaal's own, a tagged Folder: in the holder its class names, enabled.
+			const own = e.className === "Folder" ? roswaalObject(e) : null;
+			const known = own?.known;
+			if (own && known?.holders.includes(holder?.className ?? "") && own.values.Enabled === true) {
+				if (known.name === "SSREffect")
+					post.ssr ??= {
+						intensity: own.values.Intensity as number,
+						maxDistance: own.values.MaxDistance as number,
+						thickness: own.values.Thickness as number,
+					};
+				continue;
+			}
 			if (!e.className.endsWith("Effect") || e.className === "Atmosphere") continue;
 			if (e.props.get("Enabled")?.value === false) continue;
 			if (!DRAWN_EFFECTS.has(e.className) && !post.notDrawn.includes(e.className))

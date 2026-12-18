@@ -6152,7 +6152,8 @@ export class WebGpuView implements ViewRenderer {
 				multisample: { count: this.samples },
 			}),
 		);
-		this.pipeline((p) => (this.imageDepth = p), {
+		// Described once: an SSREffect's kept frame has one of its own from it (wantSeenPipes).
+		this.imageDepthDesc = {
 			layout: d.createPipelineLayout({ bindGroupLayouts: [layout, this.imageLayout] }),
 			vertex: {
 				module,
@@ -6182,7 +6183,8 @@ export class WebGpuView implements ViewRenderer {
 				...IMAGE_DEPTH_BIAS,
 			},
 			multisample: { count: this.samples },
-		});
+		};
+		this.pipeline((p) => (this.imageDepth = p), this.imageDepthDesc);
 		// The same images on the reflection cube's faces: its formats, and both
 		// sides, as the faces mirror some triangles' winding (see makeReflections).
 		if (this.reflFaceLayout)
@@ -9197,6 +9199,7 @@ fn at(c: vec2i) -> u32 {
 		// the place is drawn into its own texture, moving or still, and its
 		// depth is kept to be read with it (keepSeen).
 		const ssrOn = (litBits & FEATURE_BIT.ssr) !== 0 && this.seenReady();
+		this.ssrKeeping = ssrOn;
 		const moveBase =
 			!post && !ssrOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
@@ -10529,6 +10532,21 @@ fn at(c: vec2i) -> u32 {
 	private imageSampler!: GPUSampler;
 	private imagePipeline?: GPURenderPipeline;
 	private imageDepth!: GPURenderPipeline;
+	private imageDepthDesc: GPURenderPipelineDescriptor | null = null;
+	/**
+	 * The images' depth as this frame writes it. Where the frame is kept for
+	 * an SSREffect (ssrKeeping), with no margin before the face: the kept
+	 * frame's distances are read from this depth (keepSeen), and the margin
+	 * (IMAGE_DEPTH_BIAS) grows with a face's slant, to studs on a floor seen
+	 * low. Under each Texture the floor was kept that much nearer than it
+	 * is, and a ray from the floor beside it went behind it at once: the
+	 * floor reflected its own Texture, in specks and broken bands (the
+	 * author's capture, 18 Dec 2026). With none, an image's depth is its
+	 * face's, to a rounding either way, and whichever is nearer stands.
+	 */
+	private imageDepthNow(): GPURenderPipeline {
+		return (this.ssrKeeping && this.ssrSeenPipes?.imageDepth) || this.imageDepth;
+	}
 	private imageVertices: GPUBuffer | null = null;
 	private imageList: ImageQuad[] = [];
 	private imageGroups = new Map<string, ImageHeld>();
@@ -10954,7 +10972,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			// The see-through parts' images (imagesByTextureTest): farthest first
 			// where two may cover one pixel, else by texture; the depth by texture.
 			this.groupedDraws(pass, order, true);
-			pass.setPipeline(this.imageDepth);
+			pass.setPipeline(this.imageDepthNow());
 			this.groupedDraws(pass, order, false);
 			return;
 		}
@@ -10964,7 +10982,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		// first, as the colour is laid, it was a draw and often a texture bound
 		// for nearly every quad: 537 draws a frame for 541 quads at a showcase
 		// place's auditorium, where by texture it is 189 (6 Dec 2026).
-		pass.setPipeline(this.imageDepth);
+		pass.setPipeline(this.imageDepthNow());
 		this.imageDraws(pass, this.byTexture(order));
 	}
 
@@ -10999,7 +11017,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		zIndexOrder(batch, order);
 		this.groupedDraws(pass, order, true);
-		pass.setPipeline(this.imageDepth);
+		pass.setPipeline(this.imageDepthNow());
 		this.replayRuns(pass, batch, free);
 		this.groupedDraws(pass, order, false);
 	}
@@ -12021,13 +12039,20 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private ssrSeenFrom: { viewProj: Float32Array; eye: number[] } | null = null;
 	/** Frames in a row kept from the same view: see `holdable` in draw. */
 	private ssrSeenStill = 0;
-	/** The kept frame's two pipelines, for a depth of as many samples; null while they build. */
+	/**
+	 * The kept frame's two pipelines, for a depth of as many samples, and the
+	 * images' depth a kept frame is drawn with (imageDepthNow); null while
+	 * they build.
+	 */
 	private ssrSeenPipes: {
 		layouts: [GPUBindGroupLayout, GPUBindGroupLayout];
 		keep: GPURenderPipeline;
 		halve: GPURenderPipeline;
+		imageDepth: GPURenderPipeline | null;
 		samples: number;
 	} | null = null;
+	/** Whether the frame being drawn is kept for an SSREffect: see imageDepthNow. */
+	private ssrKeeping = false;
 	private ssrSeenBuilding = 0;
 	/** Their build, settled once built or failed: see pipelinesReady. */
 	private ssrSeenPending: Promise<void> | null = null;
@@ -12149,15 +12174,34 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				fragment: { module, entryPoint, targets: [{ format: "rgba16float" }] },
 				primitive: { topology: "triangle-list" },
 			});
+		// The images' depth with no margin before the face: see imageDepthNow.
+		const images = this.imageDepthDesc;
+		const flat = images
+			? d.createRenderPipelineAsync({
+					...images,
+					depthStencil: {
+						format: "depth32float",
+						depthWriteEnabled: true,
+						depthCompare: "greater",
+					},
+				})
+			: null;
 		// Not through `pipeline`: one that does not build leaves the effect out, said among the GPU's errors.
 		this.ssrSeenPending = Promise.all([
 			pipe(keepLayout, "fsKeep"),
 			pipe(halveLayout, "fsHalve"),
+			flat,
 		]).then(
-			([keep, halve]) => {
+			([keep, halve, imageDepth]) => {
 				if (this.ssrSeenBuilding !== samples || this.destroyed) return;
 				this.ssrSeenBuilding = 0;
-				this.ssrSeenPipes = { layouts: [keepLayout, halveLayout], keep, halve, samples };
+				this.ssrSeenPipes = {
+					layouts: [keepLayout, halveLayout],
+					keep,
+					halve,
+					imageDepth,
+					samples,
+				};
 				this.onRedraw?.();
 			},
 			(err) => this.noteGpuError(`SSR's kept frame did not build: ${String(err)}`),

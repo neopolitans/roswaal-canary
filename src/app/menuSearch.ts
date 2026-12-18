@@ -909,11 +909,16 @@ export function deprecatedDatatypeItems(
 	return out;
 }
 
+/** `CFrame.Position` or `Vector3:FuzzyEq()` in a deprecation note: the owner and the member. */
+const NOTED_MEMBER = /\b([A-Z]\w*)[.:]([A-Za-z_]\w*)/;
+
 /**
  * The member of a datatype in use in place of a deprecated one: the one
- * `legacyMembers.ts` names, or the one spelt the same in another case.
+ * `legacyMembers.ts` names, the one of the same datatype its deprecation note
+ * names (`CFrame.p`'s says `CFrame.Position`), or the one spelt the same in
+ * another case.
  */
-function replacementOf(owner: string, kind: "property" | "method", name: string): string {
+export function replacementOf(owner: string, kind: "property" | "method", name: string): string {
 	const legacy = LEGACY_MEMBERS.find(
 		(member) => member.owner === owner && member.kind === kind && member.name === name,
 	);
@@ -924,6 +929,12 @@ function replacementOf(owner: string, kind: "property" | "method", name: string)
 			: Object.hasOwn(ENGINE.datatypes, owner)
 				? ENGINE.datatypes[owner].methods
 				: [];
+	const inUse = (wanted: string) =>
+		members.find((member) => !member.deprecated && member.name === wanted)?.name;
+	const note = members.find((member) => member.deprecated && member.name === name)?.deprecatedNote;
+	const named = note ? NOTED_MEMBER.exec(note) : null;
+	const noted = named && named[1] === owner ? inUse(named[2]) : undefined;
+	if (noted) return noted;
 	const lower = name.toLowerCase();
 	return (
 		members.find((member) => !member.deprecated && member.name.toLowerCase() === lower)?.name ??

@@ -337,6 +337,7 @@ export const GLYPHS = {
 	UISizeConstraint: "fit_screen",
 	UITextSizeConstraint: "format_size",
 	UIShadow: "shadow",
+	UIBlur: "blur_on",
 	StarterGui: "dashboard",
 	StarterPlayer: "person",
 	Players: "group",

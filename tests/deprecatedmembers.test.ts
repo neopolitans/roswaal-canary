@@ -26,6 +26,7 @@ import {
 	type MenuSources,
 	memberItems,
 	namedItems,
+	replacementOf,
 	rowClass,
 	searchMenu,
 	serviceItems,
@@ -296,7 +297,8 @@ describe("the menus", () => {
 		expect(deprecated.find((i) => i.title === "CFrame.lookVector")).toMatchObject({
 			def: { id: "value.member" },
 			config: { member: "lookVector", type: "Vector3" },
-			deprecatedNote: "Use LookVector instead.",
+			// The documentation's own note, since Studio 0.751's catalogue lists the member.
+			deprecatedNote: "This property is functionally equivalent to CFrame.LookVector.",
 		});
 		const lerp = deprecated.find((i) => i.title === "Color3:lerp");
 		expect(lerp).toMatchObject({
@@ -317,7 +319,7 @@ describe("the menus", () => {
 		b.link(local, "ref", node, "object");
 		const warnings = validate(b.build(), registry).filter((d) => d.node === node);
 		expect(warnings.map((d) => d.message)).toEqual([
-			'"CFrame.lookVector" is deprecated. Use LookVector instead.',
+			'"CFrame.lookVector" is deprecated. This property is functionally equivalent to CFrame.LookVector.',
 		]);
 	});
 });
@@ -383,8 +385,12 @@ describe("a datatype's old spellings in a search", () => {
 		expect(drawn.map((i) => i.title)).toEqual([
 			"Vector3.Magnitude",
 			"Vector3.magnitude",
+			// Found by what the documentation says of them: each summary speaks of magnitude.
+			"Vector3.unit",
+			"Vector3:isClose",
 			"Vector2.Magnitude",
 			"Vector2.magnitude",
+			"Ray.unit",
 		]);
 		// Typed as code writes it, the member in use is found, and first.
 		const typed = searchMenu("Vector2.Magnitude", sources({ items, deprecated }), undefined);
@@ -682,17 +688,25 @@ describe("the legacy members", () => {
 		expect(new Set(names).size).toBe(names.length);
 	});
 
-	it("cover the datatypes' lowercase spellings, a property typed as what replaced it", () => {
+	it("leave the datatypes' lowercase spellings to the catalogue, which lists them again (Studio 0.751)", () => {
 		const names = LEGACY_MEMBERS.map((m) => `${m.owner}.${m.name}`);
-		expect(names).toEqual(
-			expect.arrayContaining([
-				"Vector3.magnitude",
-				"Vector3.unit",
-				"CFrame.p",
-				"CFrame.lookVector",
-				"CFrame.inverse",
-			]),
-		);
+		for (const [owner, kind, name] of [
+			["Vector3", "property", "magnitude"],
+			["Vector3", "property", "unit"],
+			["CFrame", "property", "p"],
+			["CFrame", "property", "lookVector"],
+			["CFrame", "method", "inverse"],
+			["Color3", "method", "lerp"],
+		] as const) {
+			expect(names).not.toContain(`${owner}.${name}`);
+			expect(listed(built, owner, kind).find((m) => m.name === name)?.deprecated).toBe(true);
+		}
+		// Beside the member in use: the one of another case, or the one the note names.
+		expect(replacementOf("Vector3", "property", "magnitude")).toBe("Magnitude");
+		expect(replacementOf("CFrame", "property", "p")).toBe("Position");
+		expect(replacementOf("CFrame", "method", "inverse")).toBe("Inverse");
+		expect(replacementOf("Vector3", "method", "isClose")).toBe("FuzzyEq");
+		expect(replacementOf("Vector3", "method", "notAMethod")).toBe("notAMethod");
 		const props = (owner: string) =>
 			listed(ENGINE, owner, "property") as unknown as {
 				name: string;

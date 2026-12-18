@@ -303,15 +303,16 @@ export class ProjectChangedError extends Error {
 
 /**
  * A change to the place's tree: see `POST /place/instance`. A restore puts
- * back what a delete took, as the delete's `undo` gives it.
+ * back what a delete took, as the delete's `undo` gives it. An add or a
+ * duplicate that is `numbered` gives what it makes a name no sibling has.
  */
 export type PlaceInstanceChange =
-	| { kind: "add"; index: number; className: string; name: string }
+	| { kind: "add"; index: number; className: string; name: string; numbered?: boolean }
 	/** A Roswaal object of the class `roswaal` names, made whole in the instance at `index`. */
-	| { kind: "add"; index: number; roswaal: string }
+	| { kind: "add"; index: number; roswaal: string; numbered?: boolean }
 	| { kind: "delete"; index: number; unlink?: boolean }
 	| { kind: "move"; index: number; parent: number; before?: number }
-	| { kind: "duplicate"; index: number }
+	| { kind: "duplicate"; index: number; numbered?: boolean }
 	| {
 			kind: "restore";
 			index: number;

@@ -1509,6 +1509,9 @@ export class ApiSession {
 			 * the instance made or moved now is. An add with `roswaal` makes a
 			 * Roswaal object of that class instead (`roswaalEdit.ts`): the tagged
 			 * Folder with its class and icon, made whole, so one undo takes it.
+			 * An add or a duplicate with `numbered` gives what it makes a number
+			 * at the end of its name where a sibling has the name already, the
+			 * lowest free from 2 (`nextFreeName`); nothing else is renamed.
 			 *
 			 * And with `undo`, the change to send back to undo it, naming
 			 * instances as the place now does: a delete for what was made, a
@@ -1533,6 +1536,7 @@ export class ApiSession {
 					className?: string;
 					name?: string;
 					roswaal?: string;
+					numbered?: boolean;
 					unlink?: boolean;
 					tree?: unknown;
 					repoint?: unknown;
@@ -1561,6 +1565,8 @@ export class ApiSession {
 					return this.moveFrames(project, file, read, loaded, at, body);
 				const inst = at(body.index);
 				const sibling = body.before === undefined ? {} : { before: at(body.before).ref! };
+				// Settings › DataModel › Number repeated names.
+				const numbered = body.numbered === true ? { numbered: true } : {};
 				let change: InstanceChange;
 				let links: LostLinks = [];
 				switch (body.kind) {
@@ -1568,7 +1574,7 @@ export class ApiSession {
 						if (body.roswaal !== undefined) {
 							const made = newRoswaalObject(text(body.roswaal) ?? "", roswaalHolder(inst));
 							if (typeof made === "string") throw new HttpError(422, made);
-							change = { kind: "add", parent: inst.ref!, ...made };
+							change = { kind: "add", parent: inst.ref!, ...made, ...numbered };
 							break;
 						}
 						change = {
@@ -1576,14 +1582,17 @@ export class ApiSession {
 							parent: inst.ref!,
 							className: need(text(body.className), "className"),
 							name: text(body.name) ?? "",
+							...numbered,
 						};
 						break;
 					case "move":
 						change = { kind: "move", target: inst.ref!, parent: at(body.parent).ref!, ...sibling };
 						break;
 					case "delete":
+						change = { kind: "delete", target: inst.ref! };
+						break;
 					case "duplicate":
-						change = { kind: body.kind, target: inst.ref! };
+						change = { kind: "duplicate", target: inst.ref!, ...numbered };
 						break;
 					case "restore": {
 						let tree: RbxInstance;

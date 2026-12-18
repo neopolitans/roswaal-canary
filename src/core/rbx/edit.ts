@@ -66,6 +66,7 @@ import {
 	text,
 } from "./dom.js";
 import { readRbx } from "./index.js";
+import { LONGEST_NAME } from "./instanceRules.js";
 import {
 	Bytes,
 	binaryValues,
@@ -148,9 +149,6 @@ export interface PropertyEdit {
  * `propertyEdit` and `describeInstance` decide, knowing the instance.
  */
 const KEPT = new Set(["Source"]);
-
-/** The longest name Studio gives an instance. */
-const LONGEST_NAME = 100;
 
 /** Why `name` cannot be an instance's, or undefined if it can. */
 export function nameProblem(name: string): string | undefined {

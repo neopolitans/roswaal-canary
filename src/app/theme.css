@@ -9580,6 +9580,15 @@ button.tb.primary.danger:hover:not(:disabled) {
 	min-width: 0;
 }
 
+/* A row's name being typed over (F2, or Rename in its menu): where the name was. */
+.place-row .place-rename {
+	flex: 1 1 auto;
+	min-width: 40px;
+	height: 20px;
+	padding: 0 4px;
+	font-size: inherit;
+}
+
 .place-class {
 	margin-left: auto;
 	padding-left: 8px;

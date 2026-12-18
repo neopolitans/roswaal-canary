@@ -133,8 +133,8 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"With the same setting on, an instance's menu in DataModel adds a child, duplicates it " +
-					"or deletes it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
+					"duplicates it or deletes it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
 					"another to move it there.",
 			},
 			{
@@ -144,6 +144,10 @@ export function editingAPlacePage(): DocPage {
 					[
 						"Add Child…",
 						"Pick a class. The new instance is named after it and starts with Studio's defaults for a fresh one",
+					],
+					[
+						"Rename",
+						"Type over its name in the row, as `F2` does for the instance picked. `Enter` or clicking away writes it, `Esc` leaves it. A service keeps its name",
 					],
 					[
 						"Duplicate",

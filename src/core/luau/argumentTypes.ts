@@ -9,6 +9,10 @@
  * cannot read, an enum, a class given where another class is taken (it may
  * be narrower than its type says) and a number for a string or the other way
  * round (the engine converts those) are all left alone.
+ *
+ * And a class name that is one of Roswaal's own objects, given or written
+ * where a Roblox class is meant: see `roswaalClasses.ts`. It is read from the
+ * same parse, so every place that lists these lists those.
  */
 
 import { isService } from "../roblox.js";
@@ -20,6 +24,7 @@ import { bareTypeName, isClassType, type NameType, typeOfExpr } from "./exprType
 import { luauFile } from "./file.js";
 import { classOfGlobal, heldBy } from "./infer.js";
 import { lineIndex } from "./lexer.js";
+import { type RoswaalClassOptions, roswaalClassProblems } from "./roswaalClasses.js";
 import { localsInFile } from "./scope.js";
 import { visitBlock } from "./visit.js";
 
@@ -76,15 +81,20 @@ export function fits(taken: string, given: string): boolean | undefined {
 	return false;
 }
 
+/** A problem with what a call is given. `error` marks one that fails when it runs, whatever else is so. */
+export type ArgumentProblem = SyntaxProblem & { error?: true };
+
 /**
  * The argument problems in `src`: a block of statements, or one expression.
- * `locals` is what the graph says names in scope hold, by type as written.
+ * `locals` is what the graph says names in scope hold, by type as written,
+ * and `roswaal` what it knows of Roswaal's classes and its own types.
  */
 export function argumentProblems(
 	src: string,
 	kind: "block" | "expression",
 	locals: ReadonlyMap<string, string> = new Map(),
-): SyntaxProblem[] {
+	roswaal: RoswaalClassOptions = {},
+): ArgumentProblem[] {
 	const shift = kind === "expression" ? AS_VALUE.length : 0;
 	const text = kind === "expression" ? `${AS_VALUE}${src}` : src;
 	const file = luauFile(text);
@@ -97,7 +107,7 @@ export function argumentProblems(
 		if (graph !== undefined) return bareTypeName(graph);
 		return classOfGlobal(name.name) ?? (name.name === "script" ? "LuaSourceContainer" : undefined);
 	};
-	const out: SyntaxProblem[] = [];
+	const out: ArgumentProblem[] = [];
 	const check = (call: Extract<Expr, { kind: "methodCall" }>) => {
 		const owner = typeOfExpr(call.object, text, nameType);
 		if (!owner || !(isClassType(owner) || isService(owner) || DATATYPE_SET.has(owner))) return;
@@ -126,5 +136,16 @@ export function argumentProblems(
 			if (e.kind === "methodCall") check(e);
 		},
 	});
+	for (const problem of roswaalClassProblems(file.block, roswaal)) {
+		const from = problem.start - shift;
+		out.push({
+			message: problem.message,
+			line: at(Math.max(0, from)).line,
+			from,
+			to: Math.max(problem.end - shift, from + 1),
+			// Instance.new throws on a class it does not have; the rest only never match.
+			...(problem.use === "make" ? { error: true as const } : {}),
+		});
+	}
 	return out;
 }

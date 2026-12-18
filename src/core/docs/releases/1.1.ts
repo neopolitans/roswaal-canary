@@ -9,6 +9,26 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.400",
+		date: "2026-12-18",
+		headline: "Undo is instant, and each edit is one request.",
+		changed: [
+			"Undo and Redo of a drag move the parts at once, before the place answers, and quick presses are all taken. Changes from Properties, Explorer and the 3D view go to the place in the order made.",
+			"Each change to the place answers with the 3D view's update, in one request rather than three, and the editor and its host send binary data as bytes rather than text.",
+			"Save, Export and Revert wait for changes still on their way. A change that could not be made says so, and what was let go after it.",
+			"Naming conventions cover Functions, a For Loop's index can be renamed, and a loop's default names follow Loop variables. A rename to a name already in use is refused.",
+			"Live Sync is in the code editor's compile menu, and a change that rebuilds the graph always waits for Apply.",
+		],
+		fixed: [
+			"A service used only by a Require Module node read as unused, and a service's local kept a converted name when Services went back to As typed.",
+			"Live Sync named the wrong line for a word half typed, and refused a half-typed table or call.",
+			"With a Services style set, an ordinary Live Sync edit could rebuild the graph.",
+			"A change chosen from a menu or a dialog could reach another instance if the place had changed meanwhile.",
+			"The Refactor panel could not be opened on a narrow screen.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.399",
 		date: "2026-12-18",
 		headline: "Fast Export, and no pause after edits on canary.",

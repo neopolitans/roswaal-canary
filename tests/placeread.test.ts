@@ -257,7 +257,11 @@ describe("a reading of the place put off while changes were on their way", () =>
 });
 
 describe("Explorer and Properties", () => {
-	const text = readFileSync(new URL("../src/app/PlaceBrowser.tsx", import.meta.url), "utf8");
+	// As LF, whatever the checkout: a Windows working copy has CRLF.
+	const text = readFileSync(
+		new URL("../src/app/PlaceBrowser.tsx", import.meta.url),
+		"utf8",
+	).replace(/\r\n/g, "\n");
 
 	it("send no change against a version read apart from its instance's number", () => {
 		// The version on screen as a change runs, and the panel's last version alone.

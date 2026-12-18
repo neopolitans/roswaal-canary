@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.148.0",
+	version: "0.149.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.149.0",
+			roswaal: "1.1.0-canary.400",
+			date: "2026-12-18",
+			text: "Edits answer with the scene (carried, ?scene=; DrawnScenes the one place a scene reaches the view, held while the queue waits); binary wire (src/core/wire.ts: worker transferables, application/x-roswaal-wire framing, WIRE_VERSION); outline=held; whole scenes keep unchanged lights. Undo/redo of a drag shown at once (rowsKept, showKept) through the page-side queue (placeQueue.ts) with a stale-index guard (placeRead.ts). Two reviews; fixes for wrong-instance writes, Save/Export/Revert waiting, ahead restored after a refused drag.",
+		},
 		{
 			version: "0.148.0",
 			roswaal: "1.1.0-canary.398",

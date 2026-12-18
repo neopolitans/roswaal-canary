@@ -265,6 +265,10 @@ export function settingsPage(): DocPage {
 						"Off by default. On, **Properties** changes values in the place file and **DataModel** adds, moves and deletes instances, after a backup. See Places and Rojo.",
 					],
 					[
+						"Fast Export",
+						"Off by default. Save and Export read a binary place whole and check it matches the place shown before writing it. On, they check only that the file is whole: faster on a large place, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made. An XML place is always read whole.",
+					],
+					[
 						"Show Negative-Impact Settings",
 						"Off by default. Choices that made frames slower on the devices Roswaal was tested on are hidden unless this is on: **Half** Sun shadow resolution and **Full** Bloom resolution. Shown, each is marked with a warning saying what it did. A choice already made stays shown.",
 					],

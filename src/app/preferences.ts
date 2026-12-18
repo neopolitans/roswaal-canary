@@ -269,6 +269,12 @@ export interface Preferences {
 	 */
 	modifyDataModel: boolean;
 	/**
+	 * Save and Export hold a binary place only to being whole -- every chunk
+	 * framed and opening -- rather than reading it whole and comparing it with
+	 * the place shown. Faster on a large place; off unless asked for.
+	 */
+	fastExport: boolean;
+	/**
 	 * The editor's 1.2.0 layout: the Build button in place of the compile
 	 * group, and each tab's analysis dot. On by default in canary builds,
 	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
@@ -499,6 +505,7 @@ export const DEFAULTS: Preferences = {
 	analysisScope: "script",
 	analysisSize: null,
 	modifyDataModel: false,
+	fastExport: false,
 	nextLayout: IS_CANARY,
 	dataModelOffered: false,
 	foundThemes: [],
@@ -666,6 +673,7 @@ export function readPreferences(): Preferences {
 			typeof stored.modifyDataModel === "boolean"
 				? stored.modifyDataModel
 				: DEFAULTS.modifyDataModel,
+		fastExport: typeof stored.fastExport === "boolean" ? stored.fastExport : DEFAULTS.fastExport,
 		// Canary's alone: the daemon serves stable and canary from one address, so
 		// a choice stored under canary would otherwise turn the layout on in a
 		// stable build, which has no switch to turn it off.

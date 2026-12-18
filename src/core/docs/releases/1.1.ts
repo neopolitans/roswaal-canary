@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.399",
+		date: "2026-12-18",
+		headline: "Fast Export, and no pause after edits on canary.",
+		added: [
+			"Settings › Workspace › DataModel › Fast Export: Save and Export check only that a binary place file is whole, rather than reading it whole and comparing it with the place shown. Off by default.",
+		],
+		changed: [
+			"Canary builds no longer read the whole place again once edits pause, which held up an edit made while it ran.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.398",
 		date: "2026-12-17",
 		headline: "Dragging a large model is fast.",

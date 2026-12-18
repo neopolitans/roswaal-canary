@@ -21,6 +21,7 @@ import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
 import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+import { dawnGpu } from "./dawnGpu.js";
 
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const WIDTH = 320;
@@ -30,8 +31,7 @@ const held: unknown[] = [];
 async function dawn() {
 	try {
 		const { create, globals } = await import("webgpu");
-		const gpu = create([]);
-		held.push(gpu);
+		const gpu = await dawnGpu(create, held);
 		const adapter = await gpu.requestAdapter();
 		held.push(adapter);
 		return adapter ? { gpu, globals } : null;

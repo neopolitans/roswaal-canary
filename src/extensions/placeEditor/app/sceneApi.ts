@@ -48,6 +48,7 @@ export async function placeScene(
 /**
  * The scene an answer holds: itself, or its changes put into a copy of
  * `since`'s, which must be the scene it was asked as the changes since.
+ * `since` is the scene the viewer has, whichever the answer is.
  */
 export function sceneOf(
 	wire: SceneAnswer,
@@ -72,10 +73,24 @@ export function sceneOf(
 		return { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
 	}
 	const { ghosts, ...rest } = wire;
-	return {
+	const whole = {
 		...rest,
 		kinds: decode(wire.kinds),
 		translucent: decode(wire.translucent),
 		...(ghosts ? { ghosts: decode(ghosts) } : {}),
 	};
+	// Lights as the viewer's scene has them keep its list, as a patch that
+	// does not name them does: the grid made for that list is theirs
+	// (`prepare.ts`), and need not be worked out again before the scene is
+	// drawn. A part added or deleted sends the scene whole, its lights as
+	// they were.
+	const lights = since?.scene.lights;
+	if (lights && whole.lights && sameNumbers(lights, whole.lights)) whole.lights = lights;
+	return whole;
+}
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
 }

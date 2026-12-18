@@ -18,6 +18,7 @@ import {
 	setSceneTaker,
 } from "../src/app/sceneCarry.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
+import { type SceneAnswer, sceneOf } from "../src/extensions/placeEditor/app/sceneApi.js";
 import { type Drawn, DrawnScenes } from "../src/extensions/placeEditor/app/sceneDrawn.js";
 import {
 	type PlaceScene,
@@ -361,5 +362,48 @@ describe("the scenes the 3D view draws", () => {
 		expect(askingForScene("/api/place/tag").since).toBe("z");
 		closeOther();
 		expect(askingForScene("/api/place/tag").since).toBeNull();
+	});
+});
+
+describe("a scene sent whole", () => {
+	/** A whole scene as it arrives, with these lights. */
+	const whole = (lights: number[] | undefined): SceneAnswer => {
+		const sets = (ids: number[]) =>
+			Object.fromEntries(
+				SCENE_KINDS.map((kind) => [kind, kind === "block" ? rows(...ids) : rows()]),
+			) as PlaceScene["kinds"];
+		return {
+			kinds: sets([1, 2, 3]),
+			translucent: sets([]),
+			centre: [0, 0, 0],
+			radius: 1,
+			transparent: 0,
+			lighting: LIGHTING,
+			...(lights ? { lights } : {}),
+		};
+	};
+
+	it("keeps the list of lights the view has where they are as they were, and no other", () => {
+		const held = drawnAt("a", [1, 2]);
+		held.scene.lights = [1, 2, 3, 4.5];
+		// A part added: the scene whole, its lights the same numbers in another list.
+		const same = sceneOf(whole([1, 2, 3, 4.5]), held);
+		expect(same.lights).toBe(held.scene.lights);
+		expect(blocks({ ...held, scene: same })).toEqual([1, 2, 3]);
+		// A light moved, added or gone: the list sent.
+		for (const lights of [
+			[1, 2, 3, 4],
+			[1, 2, 3, 4.5, 6],
+			[1, 2, 3],
+		]) {
+			const other = sceneOf(whole(lights), held);
+			expect(other.lights).not.toBe(held.scene.lights);
+			expect(other.lights).toEqual(lights);
+		}
+		expect(sceneOf(whole(undefined), held).lights).toBeUndefined();
+		// With no scene held, or one without lights, the list sent is the scene's.
+		const sent = [1, 2, 3, 4.5];
+		expect(sceneOf(whole(sent)).lights).toBe(sent);
+		expect(sceneOf(whole(sent), drawnAt("a", [1])).lights).toBe(sent);
 	});
 });

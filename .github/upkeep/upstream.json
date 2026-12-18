@@ -13,7 +13,7 @@
 		},
 		"stylua": {
 			"from": "github:JohnnyMorganz/StyLua",
-			"seen": "2.6.0",
+			"seen": "2.7.0",
 			"why": "Formats the Luau Roswaal writes, when installed. A release can format syntax the last could not."
 		},
 		"rojo": {

@@ -150,7 +150,7 @@ export function settingsPage(): DocPage {
 					[
 						"`conditionalBindings`",
 						"`true`",
-						"**Settings › Compiling**, under Luau syntax. On, a Branch or While Loop with Bind on writes `if local`, `elseif local` and `while local`, which Roblox released on 2 December 2026. Off, Bind writes plain Luau: the value in a local, then the test.",
+						"**Settings › Compiling**, under Luau syntax. On, a Branch or While Loop with Bind on writes `if local`, `elseif local` and `while local`, which Roblox released on 2 December 2026. Off, Bind writes plain Luau: the value in a local, then the test. StyLua formats `while local` from 2.7.0.",
 					],
 					[
 						"`naming`",

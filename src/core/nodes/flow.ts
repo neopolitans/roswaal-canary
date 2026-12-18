@@ -603,7 +603,8 @@ export const FLOW_NODES: NodeDef[] = [
 		title: "For Loop",
 		category: "Flow",
 		role: "flow",
-		summary: "Numeric for loop.",
+		summary:
+			"Numeric for loop. Index name in the Inspector names its counter; left blank it is `i`.",
 		inputs: [
 			exec("in", ""),
 			data("first", "First", "number", { t: "number", v: 1 }),

@@ -9,6 +9,7 @@
  */
 
 import { parseInstancePath } from "./modules.js";
+import { type NameStyle, serviceLocal } from "./naming.js";
 import { resolvePins } from "./nodeBox.js";
 import { typeDeclarationOf } from "./nodes/flow.js";
 import type { Registry } from "./nodes/index.js";
@@ -19,6 +20,9 @@ import { serviceOf } from "./serviceCalls.js";
 /** Nodes that name a service: Get Service by its pin, the Service Function nodes by config. */
 const SERVICE_FUNCTION_NODES = new Set(["roblox.serviceValue", "roblox.serviceCall"]);
 
+/** Nodes that reach an instance by a path from a root, which may be a service: Require Module, Instance. */
+const PATH_ROOT_NODES = new Set(["module.requirePath", "roblox.instancePath"]);
+
 /** The service a node reaches, if it reaches one. */
 export function serviceOfNode(node: GraphNode): string | undefined {
 	if (node.def === "roblox.getService") {
@@ -26,7 +30,27 @@ export function serviceOfNode(node: GraphNode): string | undefined {
 		return literal?.t === "string" ? literal.v.trim() || undefined : "Players";
 	}
 	if (SERVICE_FUNCTION_NODES.has(node.def)) return serviceOf(node.config) || undefined;
+	if (PATH_ROOT_NODES.has(node.def)) {
+		// Its In field, ReplicatedStorage until another is picked.
+		const literal = node.literals?.root;
+		const root = literal?.t === "string" ? literal.v.trim() : "ReplicatedStorage";
+		return isService(root) ? root : undefined;
+	}
 	return undefined;
+}
+
+/**
+ * The local a service is read by: the name the graph gives it, or else the
+ * one the compiler derives in the Services style.
+ */
+export function serviceLocalOf(
+	script: Pick<NodeScript, "serviceNames" | "asWritten">,
+	service: string,
+	style: NameStyle | undefined,
+): string {
+	const given = script.serviceNames?.[service]?.trim();
+	if (given) return given;
+	return script.asWritten === true ? service : serviceLocal(service, style);
 }
 
 /** One service row: declared up front, or only fetched where it is used; with the modules required through it. */

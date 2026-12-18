@@ -2546,6 +2546,13 @@ export const MORE_MENU_PHONE: ToolbarSpec = {
 						"Lays the graph out along its flow. With several nodes selected, only those " +
 						"move; a pinned node stays put.",
 				},
+				{
+					t: "button",
+					text: "Refactor",
+					icon: "straighten",
+					name: "Refactor",
+					what: "Opens the Refactor panel: Realign, Split into rows, and how Gets are shared.",
+				},
 				{ t: "button", text: "Preview", icon: "terminal", ...as(GRAPH_BAR, "Preview") },
 			],
 		},

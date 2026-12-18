@@ -153,6 +153,11 @@ export function settingsPage(): DocPage {
 						"**Settings › Compiling**, under Luau syntax. On, a Branch or While Loop with Bind on writes `if local`, `elseif local` and `while local`, which Roblox released on 2 December 2026. Off, Bind writes plain Luau: the value in a local, then the test.",
 					],
 					[
+						"`naming`",
+						"unset",
+						"**Settings › Compiling › Naming conventions**. The case each kind of name takes as you enter it: `constants`, `services`, `modules`, `variables`, `functions`, `parameters` and `loopVariables`, each `asTyped` (the default), `PascalCase`, `camelCase`, `snake_case` or `SCREAMING_SNAKE_CASE`. `parameters` and `loopVariables` follow `variables` unless set. `flowConstants: true` names a const local in a flow as a constant. Names already in a graph stay as they are. A name that would clash with another, or become a Luau keyword, is refused.",
+					],
+					[
 						"`indentStyle`",
 						`\`${defaults.indentStyle}\``,
 						"What one level of indentation is in the generated Luau: `tab`, or `space`. Handed to stylua as well when `format` is on, so this decides rather than whatever `stylua.toml` says.",

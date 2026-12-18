@@ -187,7 +187,7 @@ const INSPECTOR_SECTIONS: readonly SectionRule[] = [
 	},
 	{ applies: (def) => CAST_NODES.has(def.id), Section: CastLabel },
 	{ applies: (def) => CAST_NODES.has(def.id), Section: CastMode },
-	{ applies: ids("flow.forEach", "flow.forIndex"), Section: LoopNames },
+	{ applies: ids("flow.forEach", "flow.forIndex", "flow.forRange"), Section: LoopNames },
 	{ applies: ids("flow.branch", "flow.while"), Section: BindValue },
 	{ applies: ids("table.dictionary", "table.getKey", "table.setKey"), Section: KeyStyle },
 	{ applies: ids("table.pair"), Section: PairEditor },
@@ -1630,7 +1630,9 @@ function LuneCallPicker({ node }: { node: GraphNode }) {
  */
 function LoopNames({ node, def }: SectionProps) {
 	const typing = useEditBurst();
-	const array = def.id === "flow.forIndex";
+	// A For Loop's counter: one name, a number, nothing else to choose.
+	const counter = def.id === "flow.forRange";
+	const array = def.id === "flow.forIndex" || counter;
 	const keyName = configText(node, "keyName") ?? "";
 	const valueName = configText(node, "valueName") ?? "";
 	const types = loopTypes(node.config ?? {});
@@ -1638,17 +1640,22 @@ function LoopNames({ node, def }: SectionProps) {
 	const setType = (field: "keyType" | "valueType") => (type: string) =>
 		store.edit((s) => setConfig(s, node.id, { [field]: type === "any" ? undefined : type }));
 
+	const index = (
+		<Field label={array ? "Index name" : "Key name"}>
+			<input
+				className="tb"
+				value={keyName}
+				placeholder={array ? (counter && node.label?.trim()) || "i" : "key"}
+				onChange={(e) => typing.edit((s) => setConfig(s, node.id, { keyName: e.target.value }))}
+				{...typing.field}
+			/>
+		</Field>
+	);
+	if (counter) return index;
+
 	return (
 		<>
-			<Field label={array ? "Index name" : "Key name"}>
-				<input
-					className="tb"
-					value={keyName}
-					placeholder={array ? "i" : "key"}
-					onChange={(e) => typing.edit((s) => setConfig(s, node.id, { keyName: e.target.value }))}
-					{...typing.field}
-				/>
-			</Field>
+			{index}
 			{/* An array's index is a number and has nothing to choose, so the
 			    picker is only offered for a table's key. */}
 			{!array && (

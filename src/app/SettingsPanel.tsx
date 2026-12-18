@@ -511,7 +511,7 @@ function CompilingSettings({
 				</Row>
 				<Row
 					label="Large edits"
-					help="An edit that re-imports the whole file, or takes 10 or more nodes out of the graph: shown in Apply's preview, or applied too."
+					help="An edit that takes 10 or more nodes out, or re-imports the whole file and loses comment boxes, groups, variables or functions: shown in Apply's preview, or applied too."
 				>
 					<Toggle
 						on={config.liveSyncLarge === true}
@@ -625,6 +625,7 @@ const NAMING_ROWS: readonly {
 	},
 	{ key: "modules", label: "Module requires", help: "The local a required module is bound to." },
 	{ key: "variables", label: "Variables", help: "Script variables, and locals in a flow." },
+	{ key: "functions", label: "Functions", help: "A function's own name." },
 	{ key: "parameters", label: "Parameters", help: "A function's parameters." },
 	{ key: "loopVariables", label: "Loop variables", help: "A loop's counter, key and value." },
 ];

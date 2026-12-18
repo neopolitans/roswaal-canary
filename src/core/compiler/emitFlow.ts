@@ -761,7 +761,8 @@ function forRange(e: Emitter, r: ResolvedNode, scope: Scope): string | undefined
 	// The loop variable belongs to the body, so the next loop in the
 	// same block may call its own counter `i` as well.
 	e.names.push();
-	const idx = e.declareName(r.node.label || "i", "i", id);
+	// Index name in the Inspector, or an imported loop's label.
+	const idx = e.declareName(loopNamesOf(r.node.config).key ?? (r.node.label || "i"), "i", id);
 	body.bindings.set(`${id}/index`, idx);
 	const stepPart = step === "1" ? "" : `, ${step}`;
 	e.push(`for ${idx} = ${first}, ${last}${stepPart} do`, id);

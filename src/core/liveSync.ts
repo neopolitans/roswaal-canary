@@ -5,7 +5,8 @@
  * The author's decisions, 9 Dec 2026: off by default, behind a warning, in
  * Settings > Compiling; project-wide, never per graph; a pause of 0.8 s by
  * default, on a slider stepped at 0.5, 0.8, 1, 1.5, 2, 3, 4 and 5 s; an edit that would
- * re-import the whole file, or take 10 or more nodes out of the graph (a large
+ * take 10 or more nodes out of the graph, or re-import the whole file and lose
+ * something worth asking about (a large
  * edit), waits for Apply to graph and its preview unless "Apply large edits
  * too" is on.
  */
@@ -34,15 +35,27 @@ export function liveSyncPause(config: Pick<RoswaalConfig, "liveSyncPauseMs">): n
 export const LARGE_REMOVAL = 10;
 
 /**
- * Whether an edit is one Live Sync leaves for Apply and its preview: a patch
- * that re-imports the whole file, or one that takes LARGE_REMOVAL or more
- * nodes out of the graph.
+ * Whether an edit is one Live Sync leaves for Apply and its preview: one that
+ * takes LARGE_REMOVAL or more nodes out of the graph, or a patch that
+ * re-imports the whole file and would lose something worth asking about --
+ * a comment box and its colour, a group, or a variable or function not
+ * simply renamed. A whole-file patch of a near-empty script that loses
+ * nothing is applied (the author, 18 Dec 2026: renaming its only variable
+ * waited for Apply).
  */
-export function largeEdit(preview: Pick<SyncbackPreview, "level" | "removed">): boolean {
+export function largeEdit(
+	preview: Pick<SyncbackPreview, "level" | "removed"> & Partial<Pick<SyncbackPreview, "loses">>,
+): boolean {
+	if (preview.removed.length >= LARGE_REMOVAL) return true;
+	if (preview.level !== "file" && preview.level !== "rebuild") return false;
+	const loses = preview.loses;
+	// A preview that does not say: asked, as before.
+	if (!loses) return true;
 	return (
-		preview.level === "file" ||
-		preview.level === "rebuild" ||
-		preview.removed.length >= LARGE_REMOVAL
+		loses.comments > 0 ||
+		loses.groups.length > 0 ||
+		loses.variables.length > 0 ||
+		loses.functions.length > 0
 	);
 }
 
@@ -78,7 +91,9 @@ export function unreadLine(preview: Pick<SyncbackPreview, "code">): number | und
 export type LiveStep = "apply" | "same" | "wait-large" | "wait-unread";
 
 export function liveStep(
-	preview: Parameters<typeof changesNothing>[0] & Pick<SyncbackPreview, "level" | "code">,
+	preview: Parameters<typeof changesNothing>[0] &
+		Pick<SyncbackPreview, "level" | "code"> &
+		Partial<Pick<SyncbackPreview, "loses">>,
 	applyLarge: boolean,
 ): LiveStep {
 	if (unreadLine(preview) !== undefined) return "wait-unread";

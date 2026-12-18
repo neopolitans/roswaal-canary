@@ -13,6 +13,7 @@ import {
 	functionSignature,
 	localTypeOf,
 	moduleTableVariable,
+	serviceLocalOf,
 	servicesAndModules,
 	useCounts,
 	usesOf,
@@ -59,6 +60,40 @@ describe("services and modules", () => {
 		]);
 		expect(outline.throughScript.map((m) => m.name)).toEqual(["Config"]);
 		expect(outline.others.map((m) => m.name)).toEqual(["Signal"]);
+	});
+
+	it("counts a Require Module or an Instance whose In is a service as using it", () => {
+		const s = script({
+			target: "roblox",
+			services: ["ReplicatedStorage", "ServerStorage"],
+			nodes: [
+				node("req", "module.requirePath", {
+					literals: { root: { t: "string", v: "ReplicatedStorage" } },
+				}),
+				// Its In left as it was placed: ReplicatedStorage.
+				node("req2", "module.requirePath"),
+				node("inst", "roblox.instancePath", {
+					literals: { root: { t: "string", v: "ServerStorage" } },
+				}),
+				node("own", "module.requirePath", { literals: { root: { t: "string", v: "script" } } }),
+			],
+		});
+		const outline = servicesAndModules(s);
+		expect(outline.services.map((g) => [g.name, g.uses])).toEqual([
+			["ReplicatedStorage", 2],
+			["ServerStorage", 1],
+		]);
+		expect(usesOf(s, "ReplicatedStorage", true)).toEqual(["req", "req2"]);
+	});
+
+	it("names a service's local as the compiler does: the graph's name, else the Services style", () => {
+		const s = script({ serviceNames: { Players: "P" } });
+		expect(serviceLocalOf(s, "Players", "snake_case")).toBe("P");
+		expect(serviceLocalOf(s, "ReplicatedStorage", "SCREAMING_SNAKE_CASE")).toBe(
+			"REPLICATED_STORAGE",
+		);
+		expect(serviceLocalOf(s, "ReplicatedStorage", "asTyped")).toBe("ReplicatedStorage");
+		expect(serviceLocalOf({ asWritten: true }, "RunService", "snake_case")).toBe("RunService");
 	});
 });
 

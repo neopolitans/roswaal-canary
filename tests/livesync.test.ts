@@ -6,10 +6,13 @@
  * and the stepped slider its pause is chosen on.
  */
 
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { stopAt } from "../src/app/StepSlider.jsx";
 import { store } from "../src/app/store.js";
+import { liveSyncSections } from "../src/app/Toolbar.jsx";
+import { compile } from "../src/core/compiler/index.js";
 import {
 	LIVE_SYNC_PAUSE_DEFAULT,
 	LIVE_SYNC_PAUSES,
@@ -18,7 +21,9 @@ import {
 	liveSyncPause,
 	unreadLine,
 } from "../src/core/liveSync.js";
-import { defaultConfig } from "../src/core/schema.js";
+import { createRegistry } from "../src/core/nodes/index.js";
+import { defaultConfig, type NodeScript } from "../src/core/schema.js";
+import { syncbackDraft } from "../src/core/syncback.js";
 import { parseConfig } from "../src/server/config.js";
 import { Builder } from "./helpers.js";
 
@@ -258,5 +263,112 @@ end`,
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("Live Sync on a near-empty script (canary.399)", () => {
+	const registry = createRegistry();
+	/** A script with one variable, `local test = true`, and a Get Variable of it left unwired. */
+	function oneVariable(): NodeScript {
+		const b = new Builder("Main");
+		b.node("script.begin");
+		const v = b.variable("test", "any", { t: "boolean", v: true });
+		b.node("variable.get", { id: "get", config: { variable: v, name: "test" } });
+		return b.build();
+	}
+	const sync = (graph: NodeScript, edit: (code: string) => string) => {
+		const compiled = compile(graph, registry);
+		const draft = edit(compiled.code);
+		const result = syncbackDraft({
+			graph,
+			compiled,
+			draft,
+			registry,
+			compile: (s) => compile(s, registry),
+			idPrefix: "live",
+		});
+		if (!result.ok) throw new Error(result.error);
+		return { ...result, draft };
+	};
+
+	it("says the line a half-typed word is on, under a line just changed, as the editor numbers it", () => {
+		const { preview: p, draft } = sync(oneVariable(), (code) =>
+			code.replace("local test = true", "local test = false\nlo"),
+		);
+		const editorLine = draft.split("\n").indexOf("lo") + 1;
+		expect(liveStep(p, false)).toBe("wait-unread");
+		expect(unreadLine(p)).toBe(editorLine);
+		expect(p.code.items).toEqual([{ line: editorLine, text: "lo", why: "unparsed" }]);
+	});
+
+	it("renames a declared variable as a statement's patch, and applies it", () => {
+		const { preview: p, script } = sync(oneVariable(), (code) =>
+			code.replace("local test = true", "local testTankSpawned = false"),
+		);
+		expect(p.level).toBe("statement");
+		expect(p.declarations.variables).toEqual({
+			added: [],
+			removed: [],
+			changed: ["testTankSpawned"],
+		});
+		expect(script.variables.map((v) => [v.id, v.name])).toEqual([["v_test", "testTankSpawned"]]);
+		// The Get Variable reads it still, by its new name.
+		expect(script.nodes.find((n) => n.id === "get")?.config).toEqual({
+			variable: "v_test",
+			name: "testTankSpawned",
+		});
+		expect(liveStep(p, false)).toBe("apply");
+	});
+
+	it("applies a whole-file patch that loses nothing worth asking about", () => {
+		const nothing = { comments: 0, groups: [], variables: [], functions: [] };
+		for (const level of ["file", "rebuild"] as const) {
+			expect(liveStep(preview({ level, changed: [node], loses: nothing }), false)).toBe("apply");
+			for (const loses of [
+				{ ...nothing, comments: 1 },
+				{ ...nothing, groups: ["Tuning"] },
+				{ ...nothing, variables: ["speed"] },
+				{ ...nothing, functions: ["greet"] },
+			])
+				expect(liveStep(preview({ level, changed: [node], loses }), false)).toBe("wait-large");
+		}
+		const gone = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, title: "Print" }) as never);
+		expect(liveStep(preview({ level: "file", removed: gone, loses: nothing }), false)).toBe(
+			"wait-large",
+		);
+	});
+
+	it("counts a variable renamed as kept, and one taken away as lost", () => {
+		const b = new Builder("Main");
+		b.node("script.begin");
+		b.variable("speed", "any", { t: "number", v: 1 });
+		b.variable("size", "any", { t: "number", v: 2 });
+		const graph = b.build();
+		const dropped = sync(graph, (code) => code.replace(/local size = 2\n/, ""));
+		expect(dropped.preview.loses.variables).toEqual(["size"]);
+		const renamed = sync(graph, (code) => code.replace("local size = 2", "local scale = 2"));
+		expect(renamed.preview.loses.variables).toEqual([]);
+	});
+});
+
+describe("Live Sync in the code editor's compile-mode menu", () => {
+	it("is offered only where the editor gives it, and changes the project's setting", () => {
+		expect(liveSyncSections(undefined)).toEqual([]);
+		const changes: boolean[] = [];
+		const [section] = liveSyncSections({ on: true, onChange: (on) => changes.push(on) });
+		const entry = section.entries[0];
+		expect(entry).toMatchObject({ label: "Live Sync", checked: true });
+		if (!entry) throw new Error("no entry");
+		entry.run?.({} as never);
+		const [off] = liveSyncSections({ on: false, onChange: (on) => changes.push(on) });
+		off.entries[0] && off.entries[0].run?.({} as never);
+		expect(changes).toEqual([false, true]);
+	});
+
+	it("is in both compile-mode menus, and the editor gives it only with a graph's Luau in front", () => {
+		const toolbar = readFileSync("src/app/Toolbar.tsx", "utf8");
+		expect(toolbar.match(/\.\.\.liveSyncSections\(/g)).toHaveLength(2);
+		const app = readFileSync("src/app/App.tsx", "utf8");
+		expect(app).toMatch(/source\?\.generatedFrom\s*\?\s*\{\s*liveSync:/);
 	});
 });

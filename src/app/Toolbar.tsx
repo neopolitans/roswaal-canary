@@ -38,7 +38,7 @@ import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { Icon } from "./icons.jsx";
 import { MenuButton } from "./Menu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
-import type { MenuEntry } from "./menuModel.js";
+import type { MenuEntry, MenuSection } from "./menuModel.js";
 import { useNarrowBar, usePhone } from "./Popout.jsx";
 import { PANEL_EMPTY, PANEL_ICONS, PANEL_TITLES, type PanelId } from "./panels.js";
 import { WindowMark } from "./WindowMark.jsx";
@@ -74,6 +74,8 @@ export interface ProjectBarProps {
 	onNewGraph: () => void;
 	onNewMap: () => void;
 	onCompileMode: (mode: RoswaalConfig["compileMode"]) => void;
+	/** Live Sync in the compile-mode menu: given only while the code editor is in front. */
+	liveSync?: LiveSyncToggle;
 	onCompileProject: () => void;
 	onOpenDocs: () => void;
 	/** The node designer, in its own window: a form over a node definition. */
@@ -87,6 +89,36 @@ export interface ProjectBarProps {
 	 * windows that have nothing to anchor it to.
 	 */
 	onOpenIntro: () => void;
+}
+
+/** The project's Live Sync, as Settings › Compiling has it. */
+export interface LiveSyncToggle {
+	on: boolean;
+	onChange: (on: boolean) => void;
+}
+
+/**
+ * Live Sync, under the compile modes in their menu, in the code editor only
+ * (the author, 18 Dec 2026): the same setting as Settings › Compiling's.
+ */
+export function liveSyncSections(toggle: LiveSyncToggle | undefined): MenuSection[] {
+	if (!toggle) return [];
+	return [
+		{
+			label: "Code editor",
+			entries: [
+				{
+					label: "Live Sync",
+					hint: "as you pause",
+					title: toggle.on
+						? "Applies this Luau to its graph as you pause. Turn off to apply with Apply to graph."
+						: "Applies this Luau to its graph as you pause, with no preview. Undo from the graph.",
+					checked: toggle.on,
+					run: () => toggle.onChange(!toggle.on),
+				},
+			],
+		},
+	];
 }
 
 export function ProjectBar(props: ProjectBarProps) {
@@ -160,6 +192,7 @@ export function ProjectBar(props: ProjectBarProps) {
 						},
 					],
 				},
+				...liveSyncSections(props.liveSync),
 			]}
 		/>
 	);
@@ -169,6 +202,7 @@ export function ProjectBar(props: ProjectBarProps) {
 		mode: compileMode,
 		busy: props.busy,
 		action: props.action,
+		...(props.liveSync ? { liveSync: props.liveSync } : {}),
 		onCompileMode: props.onCompileMode,
 		onCompileProject: props.onCompileProject,
 		onExport: props.onExport,
@@ -426,6 +460,8 @@ interface BuildGroupProps {
 	busy: string | null;
 	/** The open document's own primary action, for anything but a graph. */
 	action?: ReactNode;
+	/** Live Sync, in the code editor: see `liveSyncSections`. */
+	liveSync?: LiveSyncToggle;
 	onCompileMode: (mode: RoswaalConfig["compileMode"]) => void;
 	onCompileProject: () => void;
 	onExport: () => void;
@@ -445,6 +481,7 @@ function BuildGroup({
 	mode,
 	busy,
 	action,
+	liveSync,
 	onCompileMode,
 	onCompileProject,
 	onExport,
@@ -547,6 +584,7 @@ function BuildGroup({
 							},
 						],
 					},
+					...liveSyncSections(liveSync),
 					{
 						entries: [
 							{
@@ -603,12 +641,13 @@ export type DocumentBarProps = {
 export function graphMenuEntries(
 	props: Pick<
 		Extract<DocumentBarProps, { kind: "graph" }>,
-		"locked" | "onAddNode" | "onRealign" | "onPreview"
+		"locked" | "onAddNode" | "onRealign" | "onRefactor" | "refactorOpen" | "onPreview"
 	>,
 ): MenuEntry[] {
 	return [
 		{ label: "Add node", icon: "search", disabled: props.locked, run: props.onAddNode },
 		{ label: "Realign", icon: "layout", disabled: props.locked, run: props.onRealign },
+		{ label: "Refactor", icon: "straighten", checked: props.refactorOpen, run: props.onRefactor },
 		{ label: "Preview", icon: "terminal", run: props.onPreview },
 	];
 }

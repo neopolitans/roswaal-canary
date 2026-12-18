@@ -228,6 +228,14 @@ interface Queue {
 	 * an index read at any of them names the same instance now.
 	 */
 	same: Set<string>;
+	/**
+	 * The version the last answer gave, kept while the queue is idle: a change
+	 * whose index was read at a version in `same` (one begun before a confirm
+	 * dialog, say) is sent against this, not refused for a version the place
+	 * has only moved on from by changes that kept the numbering. The host
+	 * still refuses it if the place is no longer at this version.
+	 */
+	last: string | null;
 	/** How many have been asked for, ever. */
 	asked: number;
 	idle: (() => void)[];
@@ -240,7 +248,7 @@ const queues = new Map<string, Queue>();
 function queueOf(project: string): Queue {
 	let q = queues.get(project);
 	if (!q) {
-		q = { jobs: [], running: false, same: new Set(), asked: 0, idle: [], ran: null };
+		q = { jobs: [], running: false, same: new Set(), last: null, asked: 0, idle: [], ran: null };
 		queues.set(project, q);
 	}
 	return q;
@@ -323,6 +331,18 @@ export function placeQueueIdle(project: string): Promise<void> {
 export async function placeSettled(project: string, waiting?: () => void): Promise<void> {
 	if (placeQueueBusy(project)) waiting?.();
 	while (placeQueueBusy(project)) await placeQueueIdle(project);
+}
+
+/**
+ * `placeSettled`, then the version to make a change of the place's whole at:
+ * the last answer's where there were changes to wait for, else `shown`, the
+ * version on screen. A menu opened before those changes were answered (the
+ * Export menu's "Remove from the place…") is not then refused for its own.
+ */
+export async function settledStamp(project: string, shown: string): Promise<string> {
+	const waited = placeQueueBusy(project);
+	await placeSettled(project);
+	return (waited ? historyOf(project).stamp : null) ?? shown;
 }
 
 /** Whether there is a step to take `which` way, those asked for already counted as taken. */
@@ -450,6 +470,16 @@ export function queueChange(project: string, how: ChangeHow): Promise<string> {
 	});
 }
 
+/** The most versions `same` holds: past it, only the last answer's is held. */
+const SAME_HELD = 256;
+
+/** `stamp` answered: in `same` with those before it, or alone where the change may have numbered the instances anew. */
+function answeredAt(q: Queue, stamp: string, renumbered: boolean): void {
+	if (renumbered || q.same.size >= SAME_HELD) q.same.clear();
+	q.same.add(stamp);
+	q.last = stamp;
+}
+
 async function pump(project: string): Promise<void> {
 	const q = queueOf(project);
 	if (q.running) return;
@@ -462,11 +492,12 @@ async function pump(project: string): Promise<void> {
 		let refused: { ahead: boolean } | null = null;
 		try {
 			if (job.kind === "change") {
-				if (chained === null) q.same = new Set([job.how.at]);
-				else if (!q.same.has(job.how.at)) throw new Unsent();
+				if (chained === null) {
+					if (q.last !== null && q.same.has(job.how.at)) chained = q.last;
+					else q.same = new Set([job.how.at]);
+				} else if (!q.same.has(job.how.at)) throw new Unsent();
 				const sent = await job.how.send(chained ?? job.how.at);
-				if (job.makes.renumbers) q.same.clear();
-				q.same.add(sent.stamp);
+				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
 				if (sent.step && job.makes.kept !== undefined) keptBy.set(sent.step, job.makes.kept);
 				q.jobs.shift();
@@ -487,11 +518,10 @@ async function pump(project: string): Promise<void> {
 					throw new Outdated();
 				const stamp = chained ?? history.stamp ?? job.how.stamp();
 				if (!stamp) throw new Error("The place is not open.");
-				if (chained === null) q.same = new Set([stamp]);
+				if (chained === null && stamp !== q.last) q.same = new Set([stamp]);
 				q.ran = null;
 				const sent = await job.how.send(stamp, next.step);
-				if (job.makes.renumbers) q.same.clear();
-				q.same.add(sent.stamp);
+				answeredAt(q, sent.stamp, job.makes.renumbers);
 				chained = sent.stamp;
 				job.makes.step = sent.inverse;
 				if (sent.inverse && job.makes.kept !== undefined) keptBy.set(sent.inverse, job.makes.kept);
@@ -506,6 +536,8 @@ async function pump(project: string): Promise<void> {
 			// Refused: the history is as the last answer left it, and what was
 			// asked behind this would meet a place that is not the one it expects.
 			const letGo = q.jobs.splice(0);
+			q.same.clear();
+			q.last = null;
 			const behind = letGo.filter((each) => each !== job);
 			const lost = lostBehind(behind);
 			q.ran = null;
@@ -537,7 +569,6 @@ async function pump(project: string): Promise<void> {
 		if (refused) chained = null;
 	}
 	q.running = false;
-	q.same.clear();
 	for (const resolve of q.idle.splice(0)) resolve();
 }
 

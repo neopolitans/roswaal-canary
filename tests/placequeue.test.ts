@@ -34,6 +34,7 @@ import {
 	renumbers,
 	type StepHow,
 	setPlacePredictor,
+	settledStamp,
 	stepWaits,
 	undoStepsInTurn,
 } from "../src/app/placeQueue.js";
@@ -722,6 +723,51 @@ describe("the place's queue of changes", () => {
 		expect(await refusal(bad)).toMatchObject({ reason: "refused", message: "no" });
 		expect(heard.at(-1)).toMatchObject({ kind: "refused", ahead: true });
 		stop();
+	});
+
+	it("sends a change begun before another was answered against the last answer's version, though the queue went idle between", async () => {
+		const key = project();
+		const place = host("v");
+		const change = (at: string, label: string, renumbers = false) =>
+			queueChange(key, {
+				at,
+				...(renumbers ? { renumbers } : {}),
+				send: async (stamp) => ({ stamp: await place.take(stamp, label), step: edit(label) }),
+			});
+		// A value set, answered, and the queue idle: then one whose index was
+		// read before it, as a change confirmed in a dialog opened before it.
+		expect(await change("v", "Transparency")).toBe("v.1");
+		await placeQueueIdle(key);
+		expect(await change("v", "confirmed")).toBe("v.2");
+		expect(place.sent.at(-1)).toEqual({ against: "v.1", label: "confirmed" });
+		// Behind one that may number the instances anew, its index may name
+		// another instance: sent at its own version, which the host refuses.
+		expect(await change("v.2", "Parent", true)).toBe("v.3");
+		await placeQueueIdle(key);
+		expect(await refusal(change("v.2", "late"))).toMatchObject({ reason: "refused" });
+		expect(place.sent.at(-1)).toEqual({ against: "v.2", label: "late" });
+		// And after a refusal nothing is assumed: the next is sent at its own.
+		expect(await change("v.3", "after")).toBe("v.4");
+		expect(place.sent.at(-1)).toEqual({ against: "v.3", label: "after" });
+	});
+
+	it("gives a change of the whole place the version on screen, or the last answer's after waiting for changes on their way", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		made(key, "old", []);
+		// Nothing on its way: the version on screen, whatever the history last noted.
+		expect(await settledStamp(key, "v")).toBe("v");
+		const change = queueChange(key, {
+			at: "v",
+			send: async (stamp) => ({
+				stamp: await place.take(stamp, "Transparency"),
+				step: edit("Transparency"),
+			}),
+		});
+		const stamp = settledStamp(key, "v");
+		await place.release();
+		await change;
+		expect(await stamp).toBe("v.1");
 	});
 
 	it("sends a value set in Properties in its turn, against the version the answer before it gave", async () => {

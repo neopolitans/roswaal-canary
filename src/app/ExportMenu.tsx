@@ -26,7 +26,7 @@ import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
 import type { PlaceStep } from "./placeHistory.js";
-import { placeSettled } from "./placeQueue.js";
+import { placeSettled, settledStamp } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import { Toggle } from "./settingsParts.jsx";
 import { download, zip } from "./zip.js";
@@ -197,10 +197,14 @@ export function ExportMenu({
 		if (typeof answer !== "string") return;
 		const { chosen, tops } = removeLeftChosen(left, JSON.parse(answer) as FormAnswers);
 		if (chosen.length === 0) return;
-		setBusy("removing");
 		try {
+			// Changes still on their way first: the removal is made to the place
+			// they leave, the version the last of them was answered with, not
+			// refused for the one the menu was opened at.
+			setBusy("removing");
+			const stamp = await settledStamp(api.projectRoot() ?? "", place.stamp);
 			const out = await api.placeRemoveLeft(
-				place.stamp,
+				stamp,
 				chosen.map(({ file, path, id }) => ({ file, path, ...(id ? { id } : {}) })),
 			);
 			const steps: (PlaceStep | null)[] = out.undo.map((change, i) =>

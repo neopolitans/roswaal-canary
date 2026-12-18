@@ -3371,6 +3371,8 @@ export function App() {
 											locked,
 											onAddNode: addNodeAtCentre,
 											onRealign: realign,
+											onRefactor: toggleRefactor,
+											refactorOpen: refactorShown && layout.panels.refactor.open,
 											onPreview: () => setPreviewOpen(true),
 										})
 									: undefined

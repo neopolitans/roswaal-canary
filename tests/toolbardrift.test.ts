@@ -259,6 +259,7 @@ describe("the check itself", () => {
 		expect(drawnFrom([GRAPH_MENU])).toEqual([
 			{ glyphs: ["search"], labels: ["Add node"] },
 			{ glyphs: ["layout"], labels: ["Realign"] },
+			{ glyphs: ["straighten"], labels: ["Refactor"] },
 			{ glyphs: ["terminal"], labels: ["Preview"] },
 		]);
 	});

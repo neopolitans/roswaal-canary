@@ -641,12 +641,13 @@ export type DocumentBarProps = {
 export function graphMenuEntries(
 	props: Pick<
 		Extract<DocumentBarProps, { kind: "graph" }>,
-		"locked" | "onAddNode" | "onRealign" | "onPreview"
+		"locked" | "onAddNode" | "onRealign" | "onRefactor" | "refactorOpen" | "onPreview"
 	>,
 ): MenuEntry[] {
 	return [
 		{ label: "Add node", icon: "search", disabled: props.locked, run: props.onAddNode },
 		{ label: "Realign", icon: "layout", disabled: props.locked, run: props.onRealign },
+		{ label: "Refactor", icon: "straighten", checked: props.refactorOpen, run: props.onRefactor },
 		{ label: "Preview", icon: "terminal", run: props.onPreview },
 	];
 }

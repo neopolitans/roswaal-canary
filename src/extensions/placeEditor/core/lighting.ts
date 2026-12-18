@@ -301,6 +301,11 @@ export interface SsrSettings {
 	maxDistance: number;
 	/** Studs deep a surface on screen is taken to be. */
 	thickness: number;
+	/**
+	 * Materials, by Enum.Material name, and how much at least each reflects,
+	 * 0 to 1: a part of one reflects the more of this and its Reflectance.
+	 */
+	materials: Readonly<Record<string, number>>;
 }
 
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
@@ -320,6 +325,7 @@ export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffec
 						intensity: own.values.Intensity as number,
 						maxDistance: own.values.MaxDistance as number,
 						thickness: own.values.Thickness as number,
+						materials: own.values.Materials as Record<string, number>,
 					};
 				continue;
 			}

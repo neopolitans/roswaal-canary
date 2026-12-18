@@ -6,7 +6,9 @@ import {
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
 	ROSWAAL_TAG,
+	readMaterialWeights,
 	roswaalObject,
+	writeMaterialWeights,
 } from "../src/core/rbx/roswaalObjects.js";
 import { readPostEffects } from "../src/extensions/placeEditor/core/lighting.js";
 
@@ -79,7 +81,26 @@ describe("Roswaal objects in a place", () => {
 			Intensity: 0.4,
 			MaxDistance: 1024,
 			Thickness: 1.5,
+			Materials: {},
 		});
+	});
+
+	it("reads materials' weights as written in Studio, each within 0 and 1, an entry it cannot read left out", () => {
+		const read = roswaalObject(
+			folder("SSREffect", {
+				Materials: text(" Glass=1, SmoothPlastic = 0.4,Metal=3, bad, Foil=x, Ice=-1"),
+			}),
+		);
+		expect(read?.values.Materials).toEqual({ Glass: 1, SmoothPlastic: 0.4, Metal: 1, Ice: 0 });
+		expect(writeMaterialWeights({ Glass: 1, SmoothPlastic: 0.4 })).toBe(
+			"Glass=1, SmoothPlastic=0.4",
+		);
+		expect(readMaterialWeights(writeMaterialWeights({ Marble: 0.25, Slate: 2 }))).toEqual({
+			Marble: 0.25,
+			Slate: 1,
+		});
+		const lighting = inst("Lighting", {}, [folder("SSREffect", { Materials: text("Glass=0.8") })]);
+		expect(readPostEffects([lighting]).ssr?.materials).toEqual({ Glass: 0.8 });
 	});
 
 	it("keeps a class this Roswaal does not know, with no settings read", () => {
@@ -95,6 +116,7 @@ describe("Roswaal objects in a place", () => {
 			intensity: 0.5,
 			maxDistance: 256,
 			thickness: 1.5,
+			materials: {},
 		});
 		const off = inst("Lighting", {}, [folder("SSREffect", { Enabled: bool(false) })]);
 		expect(readPostEffects([off]).ssr).toBeUndefined();

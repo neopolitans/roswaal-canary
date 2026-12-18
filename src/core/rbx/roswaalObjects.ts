@@ -36,7 +36,22 @@ export type RoswaalSetting =
 			/** What the number counts, where it is a length or the like: "studs". */
 			unit?: string;
 			description: string;
+	  }
+	/**
+	 * Materials and a weight from 0 to 1 for each, as one string attribute
+	 * Studio shows and lets be edited: `Glass=1, SmoothPlastic=0.4`.
+	 * Material names are Enum.Material's; one this Roswaal does not draw is
+	 * kept and does nothing.
+	 */
+	| {
+			name: string;
+			kind: "materials";
+			default: Readonly<Record<string, number>>;
+			description: string;
 	  };
+
+/** A setting's value as read: a materials setting's is its weights by material name. */
+export type RoswaalValue = boolean | number | Readonly<Record<string, number>>;
 
 export interface RoswaalClass {
 	name: string;
@@ -81,6 +96,13 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				unit: "studs",
 				description: "How deep a surface on screen is taken to be, for a ray passing behind it.",
 			},
+			{
+				name: "Materials",
+				kind: "materials",
+				default: {},
+				description:
+					"Materials that reflect at least this much (0 to 1), whatever their parts' Reflectance: Glass=1, SmoothPlastic=0.4.",
+			},
 		],
 	},
 };
@@ -93,7 +115,26 @@ export interface RoswaalObject {
 	/** The class, where this Roswaal knows it. */
 	known: RoswaalClass | null;
 	/** Each of the known class's settings: the attribute's value, or the default. */
-	values: Readonly<Record<string, boolean | number>>;
+	values: Readonly<Record<string, RoswaalValue>>;
+}
+
+/** `Glass=1, SmoothPlastic=0.4` read: each weight within 0 and 1, an entry not of that shape left out. */
+export function readMaterialWeights(text: string): Record<string, number> {
+	const out: Record<string, number> = {};
+	for (const part of text.split(",")) {
+		const match = /^\s*([A-Za-z]+)\s*=\s*(-?[0-9]*\.?[0-9]+)\s*$/.exec(part);
+		if (!match) continue;
+		const weight = Number(match[2]);
+		if (Number.isFinite(weight)) out[match[1]] = Math.min(1, Math.max(0, weight));
+	}
+	return out;
+}
+
+/** Weights written as `readMaterialWeights` reads them, in the order given. */
+export function writeMaterialWeights(weights: Readonly<Record<string, number>>): string {
+	return Object.entries(weights)
+		.map(([name, weight]) => `${name}=${+Math.min(1, Math.max(0, weight)).toFixed(3)}`)
+		.join(", ");
 }
 
 /** Whether `inst` is tagged as a Roswaal object, whatever its class says. */
@@ -123,10 +164,13 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	const named = read.get(ROSWAAL_CLASS_ATTRIBUTE);
 	const className = typeof named === "string" ? named : "";
 	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
-	const values: Record<string, boolean | number> = {};
+	const values: Record<string, RoswaalValue> = {};
 	for (const setting of known?.settings ?? []) {
 		const value = read.get(setting.name);
-		if (setting.kind === "bool")
+		if (setting.kind === "materials")
+			values[setting.name] =
+				typeof value === "string" ? readMaterialWeights(value) : setting.default;
+		else if (setting.kind === "bool")
 			values[setting.name] = typeof value === "boolean" ? value : setting.default;
 		else
 			values[setting.name] =

@@ -401,16 +401,19 @@ const SSR_AFTER = /* wgsl */ `	return textureSampleLevel(reflCube, reflSampler, 
 const SSR_WGSL = /* wgsl */ `// An SSREffect, Roswaal's own (ssr.ts): the frame the place was last drawn
 // into, kept small (WebGpuView.keepSeen), its light as surface() gives it
 // and in its alpha each pixel's distance from that frame's eye; SSR_FAR
-// where nothing was drawn. A blank one, a texel across, wherever none is
-// kept: the cube's faces, the lamps' pass, and until a frame has been.
+// where nothing was drawn. A smaller level's alpha is the nearest of the
+// distances it stands for and those round them (fsHalve). A blank one, a
+// texel across, wherever none is kept: the cube's faces, the lamps' pass,
+// and until a frame has been.
 @group(0) @binding(27) var ssrSeen: texture_2d<f32>;
 // vp, eye: what the kept frame was drawn with and from; eye.w 0, none kept.
 // opt: Intensity, MaxDistance, Thickness, the samples along a ray.
 // how: the halvings after them, the kept frame's smallest level, the reads
 // where the ray lands, and the view's height over its distance (1 / tan of
-// half FieldOfView). mats: each material's weight, by its row (ssrWeights).
+// half FieldOfView). more: the most samples a group of them has (1, each
+// taken by itself). mats: each material's weight, by its row (ssrWeights).
 // tints: each material's tint, by its row (ssrTints).
-struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_BLOCK - SSR_TINTS_AT) / 4}> };
+struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, more: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_BLOCK - SSR_TINTS_AT) / 4}> };
 @group(0) @binding(28) var<uniform> ssrU: SsrU;
 fn ssrWeight(row: u32) -> f32 { return ssrU.mats[row >> 2u][row & 3u]; }
 fn ssrTint(row: u32) -> vec3f { return ssrU.tints[row].rgb; }
@@ -485,17 +488,63 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32, weight: f32) -> vec4f
 	let stride = last / f32(count);
 	// Each pixel's samples begin a little apart, so where they miss is grain, not bands.
 	let start = stride * (0.25 + 0.75 * hash1(i.clip.xy));
+	// The samples are taken a group at a time. One read of a smaller level,
+	// which holds the nearest distance over its texels and those round them
+	// (fsHalve), says whether the ray can be behind anything at any of a
+	// group's samples: where it cannot, the group is passed over, and where it
+	// can, each of its samples is taken as it would have been. So the ray
+	// meets what it met sample by sample, at a share of the reads. per: the
+	// samples a group, no more than the smallest level reaches: a texel of
+	// level L answers for 2^L - 1 texels to every side of the one read, and a
+	// group's samples lie within half its length and a texel of its middle.
+	// A ray whose samples are too far apart for two to a group is followed
+	// sample by sample, as one group.
+	let apart = max(length(run * last * size * 0.5) / f32(count), 0.01);
+	let per = clamp(i32((exp2(ssrU.how.y) - 2.5) * 2.0 / apart) + 1, 1, i32(ssrU.more.x));
+	let small = i32(ceil(log2(0.5 * f32(per - 1) * apart + 2.0)));
+	let grouped = per > 1 && small <= i32(ssrU.how.y);
+	let each = select(count, per, grouped);
+	let groups = (count + each - 1) / each;
+	let cells = vec2i(textureDimensions(ssrSeen, select(0, small, grouped))) - vec2i(1);
 	var before = vec2f(0.0);
 	var found = -1.0;
-	for (var k = 0; k < count; k++) {
-		let s = start + stride * f32(k);
-		let at = ssrBehind(ray, s, size);
-		// Behind something no deeper than Thickness, or than the ray came since it was last in front.
-		if (at.z > slack && at.z < ssrU.opt.z + (at.w - before.y)) {
-			found = s;
-			break;
+	// How far from the eye the ray is where the group begins: where the last ended.
+	var begun = 0.0;
+	if (grouped) { begun = distance(ray.origin + ray.dir * (ray.reach * start * ray.k1 / mix(ray.k0, ray.k1, start)), ssrU.eye.xyz); }
+	for (var g = 0; g < groups; g++) {
+		let first = g * each;
+		let end = min(first + each, count);
+		if (grouped) {
+			// The ray is farthest from the eye at one end of the group or the
+			// other: from its first sample to the next group's, or the ray's end.
+			let sa = start + stride * f32(first);
+			let sb = min(start + stride * f32(end), last);
+			let tb = ray.reach * sb * ray.k1 / mix(ray.k0, ray.k1, sb);
+			let ended = distance(ray.origin + ray.dir * tb, ssrU.eye.xyz);
+			let farthest = max(begun, ended);
+			begun = ended;
+			let ndc = mix(ray.s0, ray.s1, 0.5 * (sa + start + stride * f32(end - 1)));
+			let uv = clamp(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2f(0.0), vec2f(1.0) - 0.5 / size);
+			let nearest = textureLoad(ssrSeen, min(vec2i(uv * size) >> vec2u(u32(small)), cells), small).a;
+			// A little under the samples' own test, for what the two sums round apart.
+			if (farthest - nearest < slack * 0.99) { continue; }
+			// The sample before the group's, as the last taken would have left it.
+			if (first > 0) {
+				let sp = start + stride * f32(first - 1);
+				before = vec2f(sp, ray.reach * sp * ray.k1 / mix(ray.k0, ray.k1, sp));
+			}
 		}
-		before = vec2f(s, at.w);
+		for (var k = first; k < end; k++) {
+			let s = start + stride * f32(k);
+			let at = ssrBehind(ray, s, size);
+			// Behind something no deeper than Thickness, or than the ray came since it was last in front.
+			if (at.z > slack && at.z < ssrU.opt.z + (at.w - before.y)) {
+				found = s;
+				break;
+			}
+			before = vec2f(s, at.w);
+		}
+		if (found >= 0.0) { break; }
 	}
 	if (found < 0.0) { return vec4f(0.0); }
 	var near = before.x;
@@ -1092,14 +1141,27 @@ function ssrSeenWgsl(multisampled: boolean): string {
 	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
 }
 // A level from the one above: a texel's four, averaged by the sampler halfway between them.
-// The distance in alpha is averaged with them, SSR_FAR's "nothing drawn"
-// among it: a smaller level's alpha is no distance, and nothing reads it
-// (ssrBehind reads the first level alone). A march over the smaller levels
-// needs the nearest of what a texel covers written here instead, and of the
-// texels round it, since a level of an odd size does not halve evenly.
+// Its alpha is not their average but the nearest distance among them and
+// the ring of texels round them, four across each way: so a texel of level
+// L holds the nearest of everything within 2^L - 1 of the first level's
+// texels it covers, to every side, and one read of it says how near
+// anything is to a run of a ray's samples (ssrSees). The ring is what lets
+// one texel answer for samples either side of its border, and takes in the
+// last row or column of a level of an odd size, which no texel below
+// covers. SSR_FAR's "nothing drawn" is the farthest there is, so the sky
+// only stays far where nothing nearer is beside it.
+// Four gathers, each a square of four texels read at their shared corner:
+// 2x-1 to 2x+2 across for the level's texel x, held at the edges.
 @fragment fn fsHalve(@builtin(position) at: vec4f) -> @location(0) vec4f {
-	let size = vec2f(textureDimensions(src)) * 0.5;
-	return textureSampleLevel(src, srcSampler, at.xy / max(floor(size), vec2f(1.0)), 0.0);
+	let dims = vec2f(textureDimensions(src));
+	let light = textureSampleLevel(src, srcSampler, at.xy / max(floor(dims * 0.5), vec2f(1.0)), 0.0).rgb;
+	let corner = floor(at.xy) * 2.0;
+	let a = textureGather(3, src, srcSampler, corner / dims);
+	let b = textureGather(3, src, srcSampler, (corner + vec2f(2.0, 0.0)) / dims);
+	let c = textureGather(3, src, srcSampler, (corner + vec2f(0.0, 2.0)) / dims);
+	let d = textureGather(3, src, srcSampler, (corner + vec2f(2.0, 2.0)) / dims);
+	let m = min(min(a, b), min(c, d));
+	return vec4f(light, min(min(m.x, m.y), min(m.z, m.w)));
 }
 @group(0) @binding(2) var placeDepth: ${multisampled ? "texture_depth_multisampled_2d" : "texture_depth_2d"};
 // inv: the frame's view-projection, inverted. eye: the eye, and in w the

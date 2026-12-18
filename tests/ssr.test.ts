@@ -71,6 +71,8 @@ describe("SSREffect: which levels draw it", () => {
 		expect(tiers.map((t) => t.steps)).toEqual([48, 48, 192]);
 		expect(tiers.map((t) => t.scale)).toEqual([2, 2, 1]);
 		expect(tiers.map((t) => t.taps)).toEqual([1, 1, 3]);
+		// In groups at every level: the picture is the same, the reads fewer.
+		expect(tiers.every((t) => t.group > 1)).toBe(true);
 		for (let level = SSR_FROM_LEVEL; level < 25; level++) {
 			const [a, b] = [ssrQuality(level)!, ssrQuality(level + 1)!];
 			expect(b.steps).toBeGreaterThanOrEqual(a.steps);
@@ -136,6 +138,8 @@ describe("SSREffect: its materials and its block", () => {
 		expect([...block.subarray(21, 24)]).toEqual([256, 1.5, q.steps]);
 		expect([...block.subarray(24, 27)]).toEqual([q.refine, 4, q.taps]);
 		expect(block[27]).toBeCloseTo(1.43, 6);
+		expect([...block.subarray(28, 32)]).toEqual([q.group, 0, 0, 0]);
+		expect(SSR_WEIGHTS_AT).toBe(32);
 		// Plastic is row 0, Rubber the last.
 		expect(block[SSR_WEIGHTS_AT]).toBe(0.25);
 		expect(block[SSR_WEIGHTS_AT + MATERIALS.length - 1]).toBe(0.5);
@@ -236,6 +240,9 @@ describe("SSREffect: how many samples a reflection is followed with", () => {
 		// The share of the pixel that is its reflection, as surface() has it.
 		expect(text).toContain("ssrSees(i, n, r, a.y, wet)");
 		expect(text).toContain("let spread = 0.35 / (1.0 + gloss * 0.25);");
+		// The block as ssrBlock lays it out, the samples a group after `how`.
+		expect(text).toContain("opt: vec4f, how: vec4f, more: vec4f, mats:");
+		expect(text).toContain("i32(ssrU.more.x)");
 	});
 });
 

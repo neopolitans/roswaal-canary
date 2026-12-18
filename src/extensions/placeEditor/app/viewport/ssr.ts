@@ -28,6 +28,14 @@ export interface SsrQuality {
 	levels: number;
 	/** Reads of the kept frame where the ray lands: 1, or 3 spread along the ray, a streak. */
 	taps: number;
+	/**
+	 * The most samples taken as a group, which one read of a smaller level
+	 * passes over where the ray is in front of everything near them
+	 * (ssrSees): fewer where the samples are too far apart for the smallest
+	 * level to answer for so many. 1, each sample by itself. What is drawn
+	 * is the same whatever this is; only what it costs differs.
+	 */
+	group: number;
 }
 
 /**
@@ -48,11 +56,20 @@ export const SSR_FROM_LEVEL = 19;
  * sampled more often than once a texel of the picture, so a short one
  * takes fewer; nor a faint or a rough reflection as often as a mirror's
  * (ssrSteps).
+ * Every level takes them eight to a group where the kept frame's levels
+ * reach that far (SsrQuality.group): the frame is the one drawn sample by
+ * sample, byte for byte, and a floor that is all mirror cost a third of what
+ * it did at Level 22 and three quarters at Level 21, whose half-size picture
+ * has a level fewer and its samples further apart (timings, 18 Dec 2026).
+ * Four to a group cost a little more, sixteen no less. With the samples a
+ * texel apart, 768 a ray, a mirror cost three fifths of what 192 one by one
+ * did, but a faint reflection and a place with little that reflects cost
+ * more than they had, so 192 stands.
  */
 export function ssrQuality(level: number): SsrQuality | null {
 	if (!(level >= SSR_FROM_LEVEL)) return null;
-	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1 };
-	return { steps: 192, refine: 5, scale: 1, levels: 6, taps: 3 };
+	if (level <= 21) return { steps: 48, refine: 4, scale: 2, levels: 5, taps: 1, group: 8 };
+	return { steps: 192, refine: 5, scale: 1, levels: 6, taps: 3, group: 8 };
 }
 
 /** The kept frame's size for a view's, and how many levels it has: never past a level 1 texel across. */
@@ -104,15 +121,15 @@ export function ssrTints(
  * The weights' place in the block, in floats, a vec4 for every four
  * materials; the tints' after them, a vec4 each; and the block's length.
  */
-export const SSR_WEIGHTS_AT = 28;
+export const SSR_WEIGHTS_AT = 32;
 export const SSR_TINTS_AT = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
 export const SSR_BLOCK = SSR_TINTS_AT + MATERIALS.length * 4;
 
 /**
  * The shader's block (SsrU): the view-projection the kept frame was drawn
  * with, the eye it was drawn from and whether there is one, the effect's
- * settings, how finely it is followed, then the materials' weights and
- * their tints.
+ * settings, how finely it is followed and in what groups, then the
+ * materials' weights and their tints.
  * `seen` null: no frame kept yet, so nothing is read from one. `focal`: 1
  * over the tangent of half the camera's FieldOfView, which with the kept
  * frame's height turns a width in studs at a distance into its texels.
@@ -130,6 +147,7 @@ export function ssrBlock(
 	}
 	out.set([settings.intensity, settings.maxDistance, settings.thickness, quality.steps], 20);
 	out.set([quality.refine, Math.max(0, (seen?.levels ?? 1) - 1), quality.taps, focal], 24);
+	out[28] = quality.group;
 	out.set(ssrWeights(settings.materials), SSR_WEIGHTS_AT);
 	out.set(ssrTints(settings.tints), SSR_TINTS_AT);
 	return out;

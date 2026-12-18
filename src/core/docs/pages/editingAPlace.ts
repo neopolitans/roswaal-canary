@@ -170,6 +170,25 @@ export function editingAPlacePage(): DocPage {
 					"they undo the graph. The 3D view's bar has **Undo** and **Redo** too, for a touch screen.",
 			},
 
+			{ t: "h", level: 2, text: "Roswaal objects" },
+			{
+				t: "p",
+				text:
+					"A test, in canary builds only, under **Settings → Workspace → Roswaal objects**. A " +
+					"Roswaal object is an effect Roblox has no class for. In the place file it is a Folder " +
+					"tagged `RoswaalInstance`, with a `RoswaalClass` attribute and its settings as " +
+					"attributes, so Studio opens and saves it as a Folder, and a script reads it as one.",
+			},
+			{
+				t: "p",
+				text:
+					"**SSREffect** is the first: screen-space reflections in the 3D view. **Add " +
+					"SSREffect** is in the menu of Lighting and of a Sky. DataModel shows it by its class, " +
+					"and Properties has its settings under that heading. Each one changed is its attribute " +
+					"written. It moves anywhere, as a Folder does, and is drawn only while it is inside " +
+					"Lighting. Only Roswaal draws it.",
+			},
+
 			{ t: "h", level: 2, text: "Dragging onto a graph" },
 			{
 				t: "table",

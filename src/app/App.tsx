@@ -176,6 +176,7 @@ import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
 import { setRobloxStatus } from "./robloxAccount.js";
+import { setRoswaalObjectsOn } from "./roswaalObjectsOn.jsx";
 import { SelectionBar } from "./SelectionBar.jsx";
 import { previewSelection } from "./SelectionPreview.jsx";
 import { type FileProblem, forgetDraft, type LiveResult, SourceView } from "./SourceView.jsx";
@@ -376,6 +377,8 @@ export function App() {
 	// Ctrl+Z undoes the place while its tab is in front, or Explorer or Properties was last clicked.
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
+	// Settings › Workspace › Roswaal objects, for DataModel and Properties.
+	useEffect(() => setRoswaalObjectsOn(prefs.roswaalObjects), [prefs.roswaalObjects]);
 	const layout = prefs.layout;
 	/**
 	 * The 1.2.0 layout's one bar for the graph: its tools in the strip, a bar

@@ -307,6 +307,8 @@ export class ProjectChangedError extends Error {
  */
 export type PlaceInstanceChange =
 	| { kind: "add"; index: number; className: string; name: string }
+	/** A Roswaal object of the class `roswaal` names, made whole in the instance at `index`. */
+	| { kind: "add"; index: number; roswaal: string }
 	| { kind: "delete"; index: number; unlink?: boolean }
 	| { kind: "move"; index: number; parent: number; before?: number }
 	| { kind: "duplicate"; index: number }
@@ -746,11 +748,15 @@ export const api = {
 	/** Puts back a value a change's `undo` gave, exactly as the file held it. */
 	placeRestoreProperty: (stamp: string, index: number, property: string, raw: RawProp) =>
 		change<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
-	/** Changes, adds or removes one attribute in the place: `value`, `add` with a type, or `remove`. */
+	/**
+	 * Changes, adds or removes one attribute in the place: `value`, `add` with
+	 * a type, or `remove`. `set` with a type and `value` leaves it of that type
+	 * with that value, added where there is none: a Roswaal object's setting.
+	 */
 	placeAttribute: (
 		stamp: string,
 		index: number,
-		attribute: { name: string; value?: unknown; add?: string; remove?: boolean },
+		attribute: { name: string; value?: unknown; add?: string; set?: string; remove?: boolean },
 	) =>
 		change<PlaceWritten>("/api/place/attribute", {
 			stamp,

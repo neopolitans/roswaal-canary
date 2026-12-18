@@ -1054,6 +1054,18 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						/>
 					</Row>
 				)}
+				{IS_CANARY && (
+					<Row
+						label="Roswaal objects"
+						help="Roswaal's own effects in a place, such as SSREffect: shown by their class, added and drawn. Off shows the Folder each is."
+					>
+						<Toggle
+							on={prefs.roswaalObjects}
+							onChange={(on) => onPrefs({ roswaalObjects: on })}
+							label={prefs.roswaalObjects ? "On" : "Off"}
+						/>
+					</Row>
+				)}
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

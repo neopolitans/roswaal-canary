@@ -35,6 +35,26 @@ import {
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { addableClasses, parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import {
+	materialNames,
+	materialRows,
+	type RoswaalSection,
+	roswaalClassesFor,
+	roswaalSection,
+	roswaalShown,
+	roswaalShownAt,
+	settingLabel,
+	settingWrite,
+	withMaterialAdded,
+	withMaterialNamed,
+	withMaterialWeight,
+	withoutMaterial,
+} from "../core/rbx/roswaalEdit.js";
+import {
+	ROSWAAL_CLASSES,
+	type RoswaalSetting,
+	type RoswaalValue,
+} from "../core/rbx/roswaalObjects.js";
 import { classGroup, isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import { api, type PlaceInstanceChange, type PlaceTree, type PlaceWritten } from "./api.js";
@@ -100,6 +120,7 @@ import {
 	type RowSelection,
 } from "./placeSelection.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
+import { RoswaalIcon, useRoswaalObjects } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import {
@@ -320,6 +341,12 @@ export interface PlaceTarget {
 	file?: string;
 	/** Studio had the place open when it was read. */
 	studio?: boolean;
+	/**
+	 * It is a Roswaal object: the `RoswaalClass` it names, as the outline has
+	 * it. `className` is still the Folder it is; what it is shown as is for
+	 * `roswaalShown` to say, by the preference.
+	 */
+	roswaal?: string;
 }
 
 export interface PlaceBrowserProps {
@@ -568,6 +595,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [nodes]);
 
 	const classOf = (i: number) => classes![nodes![i][0]];
+	const roswaalOn = useRoswaalObjects();
 
 	const targetOf = useCallback((index: number): PlaceTarget => targetIn(place!, index), [place]);
 
@@ -1100,6 +1128,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const i = row.index;
 					const [, name, parent] = nodes![i];
 					const cls = classOf(i);
+					// A Roswaal object is shown by its own class; it is dragged as the Folder it is.
+					const roswaal = roswaalShownAt(place.outline, i, roswaalOn);
 					const kids = children.get(i)?.length ?? 0;
 					const isOpen = open.has(i);
 					return (
@@ -1116,7 +1146,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								dropAt === i && "drop-target",
 							)}
 							style={depthStyle(row.depth)}
-							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${cls}). Double-click for its properties; drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}.`}
+							title={`${row.match ? pathTo(nodes!, i).join(".") : name} (${roswaal ?? cls}). Double-click for its properties; drag onto a graph for an Instance node${editable ? ", or onto another instance to move it there" : ""}.`}
 							draggable
 							onDragStart={(e) => {
 								dragOut(e, { path: pathTo(nodes!, i), className: cls });
@@ -1179,12 +1209,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							) : (
 								<span className="place-twist" />
 							)}
-							<ClassIcon className={cls} service={parent === -1} open={isOpen} />
+							{roswaal ? (
+								<RoswaalIcon />
+							) : (
+								<ClassIcon className={cls} service={parent === -1} open={isOpen} />
+							)}
 							<span className="label">{name}</span>
 							{row.match && parent !== -1 && (
 								<span className="place-where">{nodes![parent][1]}</span>
 							)}
-							<span className="place-class">{cls}</span>
+							<span className="place-class">{roswaal ?? cls}</span>
 							{selected === i && (
 								<button
 									type="button"
@@ -1246,6 +1280,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										...off(),
 										run: () => setAdding({ stamp: place.stamp, index: i }),
 									},
+									// Roswaal's own, where this instance holds them: Lighting's SSREffect.
+									...(roswaalOn ? roswaalClassesFor(cls) : []).map((known) => ({
+										label: `Add ${known.name}`,
+										icon: "plus" as const,
+										...off(),
+										title:
+											off().title ?? `${known.description} Roswaal's own: Studio sees a Folder.`,
+										run: () =>
+											void (async () => {
+												if (await begin())
+													await change({ kind: "add", index: i, roswaal: known.name }, place);
+											})(),
+									})),
 									props.onPin && {
 										label: "Pin in a window",
 										icon: "pin",
@@ -1341,6 +1388,11 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		props;
 	const { onPin, pinned, onReadOnly, onRefused } = props;
 	const next = useNextLayout();
+	const roswaalOn = useRoswaalObjects();
+	// A Roswaal object of a class known here is headed by that class; the
+	// instance dragged out, and Roblox's page for it, are the Folder's.
+	const shownAs = roswaalShown(target.roswaal, roswaalOn);
+	const shownClass = shownAs ?? target.className;
 	const [about, setAbout] = useState(false);
 	// What the panel adds to its card's menu, in the 1.2.0 layout: About and
 	// the docs, then Pin and Stop showing, which leave the heading.
@@ -1351,7 +1403,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						label: target.name,
 						entries: [
 							{
-								label: `About ${target.className}`,
+								label: `About ${shownClass}`,
 								icon: "help",
 								checked: about,
 								run: () => setAbout((was) => !was),
@@ -1556,6 +1608,22 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		},
 		[run, read, info],
 	);
+	/**
+	 * One setting of a Roswaal object written: its attribute, added where the
+	 * Folder has none yet, as one step to undo. A slider's key presses on one
+	 * setting are a run, as a property's are.
+	 */
+	const setRoswaal = useCallback(
+		async (setting: RoswaalSetting, value: RoswaalValue, how?: SlideHow) => {
+			const write = settingWrite(setting, value);
+			await run(
+				setting.name,
+				(s, index) => api.placeAttribute(s, index, write),
+				how === "keys" ? `${read().index}:roswaal:${setting.name}` : undefined,
+			);
+		},
+		[run, read],
+	);
 	const addAttribute = useCallback(async () => {
 		// Read before the dialogs: the instance they are asked about.
 		const from = read();
@@ -1636,8 +1704,16 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	}, [target.stamp, target.index]);
 
 	const graph = target.file ? graphFor(target.file) : undefined;
+	const shownInfo = info && info.index === target.index ? info : null;
+	const roswaal = roswaalOn && shownInfo ? roswaalSection(shownInfo) : null;
+	// A Roswaal object is described as what it is, where Roblox's line is the Folder's.
+	const summary = shownAs
+		? `${ROSWAAL_CLASSES[shownAs].description} Roswaal's own: Studio sees a Folder.`
+		: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
-		wearsClassIcon(target.className) ? (
+		shownAs ? (
+			<RoswaalIcon size={size} />
+		) : wearsClassIcon(target.className) ? (
 			<EngineIcon name={target.className} size={size} />
 		) : (
 			<span style={{ color: badgeColor(target.className, target.service), display: "inline-flex" }}>
@@ -1661,13 +1737,13 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						>
 							<Heading
 								name={target.name}
-								kind={target.className}
+								kind={shownClass}
 								color="var(--bg-input)"
 								glyph={classGlyphOf(15)}
 								readOnly={!editable}
 								onTile={() => setAbout((was) => !was)}
 								tileOn={about}
-								tileTitle={`About ${target.className}`}
+								tileTitle={`About ${shownClass}`}
 							/>
 						</span>
 					}
@@ -1709,11 +1785,9 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				{next && about && (
 					<AboutBox
 						docs={{ href: classDocs(target.className), target: "_blank" }}
-						note={headLine(target)}
+						note={headLine({ ...target, className: shownClass })}
 					>
-						{info?.summary && info.index === target.index && (
-							<p className="about-text">{withCode(info.summary)}</p>
-						)}
+						{summary && <p className="about-text">{withCode(summary)}</p>}
 						{!editable && (
 							<button
 								type="button"
@@ -1738,10 +1812,12 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						<Ident
 							className="place-ident"
 							name={target.name}
-							kind={headLine(target)}
+							kind={headLine({ ...target, className: shownClass })}
 							color="transparent"
 							glyph={
-								wearsClassIcon(target.className) ? (
+								shownAs ? (
+									<RoswaalIcon size={20} />
+								) : wearsClassIcon(target.className) ? (
 									<EngineIcon name={target.className} size={20} />
 								) : (
 									<span style={{ color: badgeColor(target.className, target.service) }}>
@@ -1755,9 +1831,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						/>
 					</div>
 				)}
-				{!next && info?.summary && info.index === target.index && (
-					<p className="place-summary">{withCode(info.summary)}</p>
-				)}
+				{!next && summary && <p className="place-summary">{withCode(summary)}</p>}
 				{!next && !editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
 				{target.file ? (
 					<div className="place-owner">
@@ -1788,6 +1862,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						onPick={onPick}
 						path={target.path}
 						className={target.className}
+						roswaal={roswaal}
 						edits={
 							editable
 								? {
@@ -1796,6 +1871,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 										shown,
 										begin,
 										commit,
+										setRoswaal,
 										...(info.attributes && ask ? { addAttribute, removeAttribute } : {}),
 										...(info.tags && ask ? { addTag, removeTag } : {}),
 									}
@@ -1844,6 +1920,9 @@ function targetIn(place: Loaded, index: number): PlaceTarget {
 		service: parent === -1,
 		...(owner ? { file: owner } : {}),
 		...(place.studio ? { studio: true } : {}),
+		...(place.outline.roswaal?.[index] === undefined
+			? {}
+			: { roswaal: place.outline.roswaal[index] }),
 	};
 }
 
@@ -1875,7 +1954,7 @@ function changeLabel(
 	const name = nodes[body.index]?.[1] ?? "";
 	switch (body.kind) {
 		case "add":
-			return `Add ${body.className}`;
+			return `Add ${"roswaal" in body ? body.roswaal : body.className}`;
 		case "delete":
 			return `Delete ${name}`;
 		case "move":
@@ -2035,6 +2114,8 @@ interface Edits {
 	begin: () => Promise<boolean>;
 	/** `how` a slider changed it: a run of key presses on one property is one step to undo. */
 	commit: (property: PlaceProperty, value: unknown, how?: SlideHow) => Promise<void>;
+	/** Writes one setting of a Roswaal object, as its attribute. */
+	setRoswaal: (setting: RoswaalSetting, value: RoswaalValue, how?: SlideHow) => Promise<void>;
 	/** Where the place keeps attributes Roswaal can rewrite: adding and removing them. */
 	addAttribute?: () => Promise<void>;
 	removeAttribute?: (name: string) => Promise<void>;
@@ -2077,12 +2158,15 @@ function Properties({
 	onPick,
 	path,
 	className,
+	roswaal,
 	edits,
 }: {
 	properties: PlaceProperty[];
 	onPick: (index: number) => void;
 	path: string[];
 	className: string;
+	/** The instance as a Roswaal object, where it is one and they are shown (`roswaalSection`). */
+	roswaal?: RoswaalSection | null;
 	edits?: Edits;
 }) {
 	const groups = useMemo(() => {
@@ -2098,9 +2182,11 @@ function Properties({
 	}, [properties, edits?.addAttribute, edits?.addTag]);
 	const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
 
-	if (groups.length === 0) return <p className="place-note">No properties Roswaal reads.</p>;
+	if (groups.length === 0 && !roswaal)
+		return <p className="place-note">No properties Roswaal reads.</p>;
 	return (
 		<div className="place-groups place-instance-groups">
+			{roswaal && <RoswaalSettings section={roswaal} edits={edits} />}
 			{groups.map(([category, list]) => (
 				<div className="place-group" key={category}>
 					<SectionHead
@@ -2260,6 +2346,209 @@ function Properties({
 					)}
 				</div>
 			))}
+		</div>
+	);
+}
+
+/** A setting's number as its row shows it: to the thousandth, which is what a weight is written to. */
+function settingText(value: number): string {
+	return String(+value.toFixed(3));
+}
+
+/**
+ * A Roswaal object's settings, above the Folder's own properties and headed
+ * by its class: a tick for a boolean, a slider across a number's range, and
+ * for materials a row each, the material picked from Enum.Material and its
+ * weight a slider. Each change is the one attribute written (`settingWrite`),
+ * which the Attributes section below goes on showing as it is.
+ *
+ * A class this Roswaal does not know has no settings to show: a line says so,
+ * and the Folder is shown as any other.
+ */
+function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: Edits }) {
+	const [open, setOpen] = useState(true);
+	const { known } = section;
+	if (!known)
+		return (
+			<p className="place-note">
+				{section.className
+					? `This Roswaal does not know the Roswaal class ${section.className}. It is shown as the Folder it is.`
+					: "A Roswaal object with no RoswaalClass. It is shown as the Folder it is."}
+			</p>
+		);
+	const refusal = (name: string) =>
+		edits?.refused?.name === name && (
+			<span className="place-prop-refused" role="alert">
+				{edits.refused.message}
+			</span>
+		);
+	/** A boolean's tick or a number's slider, drawn by the field a property of that kind has. */
+	const field = (
+		label: string,
+		busyAs: string,
+		value: boolean | number,
+		range: SliderRange | null,
+		write: (value: boolean | number, how?: SlideHow) => Promise<void>,
+	) => {
+		const text = typeof value === "number" ? settingText(value) : String(value);
+		if (!edits)
+			return (
+				<span className="place-prop-shown">
+					<PropValue value={text} />
+				</span>
+			);
+		const edit: PropertyEdit = {
+			stored: label,
+			attribute: true,
+			kind: typeof value === "number" ? "number" : "bool",
+			value,
+		};
+		return (
+			<PropEditor
+				// A slider keeps its field, and the keys, through a run of changes.
+				key={range ? label : `${label}:${text}`}
+				property={{ name: label, type: typeof value, value: text, category: known.name, edit }}
+				edit={edit}
+				busy={edits.busy === busyAs}
+				begin={edits.begin}
+				commit={(next, how) => write(next as boolean | number, how)}
+				range={range}
+			/>
+		);
+	};
+	return (
+		<div className="place-group">
+			<SectionHead
+				title={known.name}
+				count={known.settings.length}
+				hint={known.description}
+				open={open}
+				onToggle={() => setOpen((was) => !was)}
+			/>
+			{open &&
+				section.fields.flatMap(({ setting, value }) => {
+					if (setting.kind !== "materials") {
+						const range =
+							setting.kind === "number"
+								? { min: setting.min, max: setting.max, soft: false }
+								: null;
+						return [
+							<div
+								key={setting.name}
+								className={cx(
+									"place-prop",
+									edits ? "place-prop-editable" : "place-prop-readonly",
+									edits && range && "place-prop-slider",
+								)}
+								title={setting.description}
+							>
+								<span className="place-prop-name">{settingLabel(setting)}</span>
+								<span className="place-prop-value">
+									{field(
+										setting.name,
+										setting.name,
+										value as boolean | number,
+										range,
+										(next, how) => edits!.setRoswaal(setting, next, how),
+									)}
+								</span>
+								{refusal(setting.name)}
+							</div>,
+						];
+					}
+					const weights = value as Readonly<Record<string, number>>;
+					const names = materialNames();
+					const free = names.filter((name) => !Object.hasOwn(weights, name));
+					const busy = edits?.busy === setting.name;
+					return [
+						<div
+							key={setting.name}
+							className={cx("place-prop place-prop-group", edits && "place-prop-editable")}
+							title={setting.description}
+						>
+							<span className="place-prop-name">{setting.name}</span>
+							<span className="place-prop-value">
+								{edits && free.length > 0 && (
+									<AddButton
+										title="Add a material that reflects"
+										onClick={async () => {
+											if (!busy && (await edits.begin()))
+												await edits.setRoswaal(setting, withMaterialAdded(weights, names));
+										}}
+									/>
+								)}
+							</span>
+							{refusal(setting.name)}
+						</div>,
+						...materialRows(weights).map(({ material, weight }) => (
+							<div
+								key={`${setting.name}:${material}`}
+								className={cx(
+									"place-prop place-prop-sub",
+									edits
+										? "place-prop-editable place-prop-slider place-prop--removable"
+										: "place-prop-readonly",
+								)}
+								title={`${material}: reflects at least this much, from 0 to 1.`}
+							>
+								<span className="place-prop-name">
+									{edits ? (
+										<select
+											className="tb place-edit-field"
+											value={material}
+											disabled={busy}
+											aria-label={`Material, now ${material}`}
+											onChange={async (e) => {
+												const list = e.target;
+												const to = list.value;
+												if (await edits.begin())
+													await edits.setRoswaal(setting, withMaterialNamed(weights, material, to));
+												// Not allowed: the list shows what the place holds.
+												else list.value = material;
+											}}
+										>
+											{[material, ...free].map((name) => (
+												<option key={name} value={name}>
+													{name}
+												</option>
+											))}
+										</select>
+									) : (
+										material
+									)}
+								</span>
+								<span className="place-prop-value">
+									{field(
+										`${material} weight`,
+										setting.name,
+										weight,
+										{ min: 0, max: 1, soft: false },
+										(next, how) =>
+											edits!.setRoswaal(
+												setting,
+												withMaterialWeight(weights, material, next as number),
+												how,
+											),
+									)}
+								</span>
+								{edits && (
+									<button
+										className="place-prop-remove"
+										title={`Remove ${material}`}
+										aria-label={`Remove ${material}`}
+										disabled={edits.busy !== null}
+										onClick={async () => {
+											if (await edits.begin())
+												await edits.setRoswaal(setting, withoutMaterial(weights, material));
+										}}
+									>
+										<Icon name="close" size={11} />
+									</button>
+								)}
+							</div>
+						)),
+					];
+				})}
 		</div>
 	);
 }

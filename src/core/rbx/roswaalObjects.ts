@@ -146,6 +146,19 @@ export function writeMaterialWeights(weights: Readonly<Record<string, number>>):
 		.join(", ");
 }
 
+/**
+ * A setting's value from what its attribute holds: `value` where it is of the
+ * setting's kind, a number within its range; otherwise the default.
+ */
+export function roswaalValue(setting: RoswaalSetting, value: unknown): RoswaalValue {
+	if (setting.kind === "materials")
+		return typeof value === "string" ? readMaterialWeights(value) : setting.default;
+	if (setting.kind === "bool") return typeof value === "boolean" ? value : setting.default;
+	return typeof value === "number" && Number.isFinite(value)
+		? Math.min(setting.max, Math.max(setting.min, value))
+		: setting.default;
+}
+
 /** Whether `inst` is tagged as a Roswaal object, whatever its class says. */
 export function isRoswaalObject(inst: RbxInstance): boolean {
 	if (inst.className !== "Folder") return false;
@@ -174,18 +187,7 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	const className = typeof named === "string" ? named : "";
 	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
 	const values: Record<string, RoswaalValue> = {};
-	for (const setting of known?.settings ?? []) {
-		const value = read.get(setting.name);
-		if (setting.kind === "materials")
-			values[setting.name] =
-				typeof value === "string" ? readMaterialWeights(value) : setting.default;
-		else if (setting.kind === "bool")
-			values[setting.name] = typeof value === "boolean" ? value : setting.default;
-		else
-			values[setting.name] =
-				typeof value === "number" && Number.isFinite(value)
-					? Math.min(setting.max, Math.max(setting.min, value))
-					: setting.default;
-	}
+	for (const setting of known?.settings ?? [])
+		values[setting.name] = roswaalValue(setting, read.get(setting.name));
 	return { inst, className, known, values };
 }

@@ -56,7 +56,9 @@ import {
 	outlinePlace,
 	type PlaceOutline,
 	propertyEdit,
+	roswaalMark,
 	sameOutline,
+	withRoswaalMark,
 } from "../core/rbx/browse.js";
 import { chunkData, readChunks } from "../core/rbx/chunks.js";
 import { documentDifference } from "../core/rbx/compare.js";
@@ -104,6 +106,7 @@ import {
 	type Raw,
 	type RawProp,
 } from "../core/rbx/rawValue.js";
+import { newRoswaalObject } from "../core/rbx/roswaalEdit.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
@@ -665,7 +668,8 @@ export class ApiSession {
 	 * A new `LoadedPlace` each time, though the document inside is the same
 	 * one: the viewport's scene is kept by this object (`GET /place/scene`), and
 	 * would stay the scene before the edit. The outline is made again only for
-	 * a new Name, which is all of a property change it shows.
+	 * a new Name; a Folder's tags or attributes written change only whether it
+	 * is marked a Roswaal object, and as what (`withRoswaalMark`).
 	 */
 	private keep(
 		project: OpenProject,
@@ -679,8 +683,15 @@ export class ApiSession {
 		if (was?.root !== project.root || was.doc !== written.doc || was.stamp !== read.stamp) return;
 		const applied = applyChecked(written);
 		if (!applied) return;
-		const { outline, order } = applied.renamed ? outlinePlace(was.doc) : was;
+		const remade = applied.renamed ? outlinePlace(was.doc) : was;
+		const { order } = remade;
 		const index = applied.renamed ? new Map(order.map((inst, i) => [inst, i])) : was.index;
+		let { outline } = remade;
+		if (!applied.renamed)
+			for (const { inst, stored } of written.changes) {
+				const at = stored === "Tags" || stored === "AttributesSerialize" ? index.get(inst) : -1;
+				if (at !== undefined && at >= 0) outline = withRoswaalMark(outline, at, roswaalMark(inst));
+			}
 		// With the changes before this one, for a scene asked for after several:
 		// the last EDIT_RUN of them, as no 3D view may be asking at all.
 		const edit: PropertiesEdit = {
@@ -1402,6 +1413,10 @@ export class ApiSession {
 			/**
 			 * Changes, adds or removes one attribute, as an unsaved edit:
 			 * `value` for a new value, `add` with a type to add one, `remove`.
+			 * `set` with a type and `value` leaves it of that type holding that
+			 * value, whatever it was: added where there is none, and written
+			 * over where it is of another type. A Roswaal object's setting is
+			 * written so, since one not yet stored is shown at its default.
 			 * The whole list is written back, every other attribute as it was.
 			 */
 			"POST /place/attribute": async (req) => {
@@ -1411,6 +1426,7 @@ export class ApiSession {
 					name: string;
 					value?: unknown;
 					add?: string;
+					set?: string;
 					remove?: boolean;
 				}>(req);
 				const name = text(body.name) ?? "";
@@ -1438,6 +1454,17 @@ export class ApiSession {
 						if (entries.some((e) => e.name === name))
 							throw new HttpError(409, `${inst.name} has an attribute ${name} already.`);
 						next = [...entries, { name, type, value: defaultAttribute(type) }];
+					} else if (body.set !== undefined) {
+						const type = NEW_ATTRIBUTE_TYPES[body.set];
+						if (type === undefined)
+							throw new HttpError(422, `An attribute is not set as a ${body.set}.`);
+						const problem = attributeNameProblem(name);
+						if (problem) throw new HttpError(422, problem);
+						const blank = { name, type, value: defaultAttribute(type) };
+						const made = { ...blank, value: attributeValue(blank, body.value) };
+						next = entries.some((e) => e.name === name)
+							? entries.map((e) => (e.name === name ? made : e))
+							: [...entries, made];
 					} else {
 						const entry = entries.find((e) => e.name === name);
 						if (!entry) throw new HttpError(404, `No attribute ${name}.`);
@@ -1478,7 +1505,9 @@ export class ApiSession {
 			 * `linked-scripts` naming them, until asked again with `unlink`: their
 			 * links go, and the files stay. A move takes the links with it.
 			 * Answers with the place as `GET /place` does, and `index`, where
-			 * the instance made or moved now is.
+			 * the instance made or moved now is. An add with `roswaal` makes a
+			 * Roswaal object of that class instead (`roswaalEdit.ts`): the tagged
+			 * Folder with its class and icon, made whole, so one undo takes it.
 			 *
 			 * And with `undo`, the change to send back to undo it, naming
 			 * instances as the place now does: a delete for what was made, a
@@ -1502,6 +1531,7 @@ export class ApiSession {
 					before?: number;
 					className?: string;
 					name?: string;
+					roswaal?: string;
 					unlink?: boolean;
 					tree?: unknown;
 					repoint?: unknown;
@@ -1534,6 +1564,12 @@ export class ApiSession {
 				let links: LostLinks = [];
 				switch (body.kind) {
 					case "add":
+						if (body.roswaal !== undefined) {
+							const made = newRoswaalObject(text(body.roswaal) ?? "", inst.className);
+							if (typeof made === "string") throw new HttpError(422, made);
+							change = { kind: "add", parent: inst.ref!, ...made };
+							break;
+						}
 						change = {
 							kind: "add",
 							parent: inst.ref!,

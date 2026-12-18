@@ -1,0 +1,248 @@
+/**
+ * Making and changing Roswaal's own objects (`roswaalObjects.ts`) from the
+ * editor: what a new one holds, what Properties shows of one, and what each
+ * of its settings is written as.
+ *
+ * Nothing here writes a place. A new object is the values an `add` gives a
+ * Folder (`instances.ts`), and a setting is one attribute written by
+ * `POST /place/attribute`, so each is a change like any other: unsaved until
+ * the place is saved, and one step to undo.
+ *
+ * A setting is written as Studio would write an attribute of its kind: a
+ * boolean, a number (a double) or a string. One the Folder does not hold yet
+ * is added by the write, and one held as another type is written over: both
+ * are shown at the default until then, as they are read.
+ */
+
+import { ENGINE } from "../robloxEngine.js";
+import { attributeValue, defaultAttribute, encodeAttributes, encodeTags } from "./attributes.js";
+import type { PlaceInstanceInfo, PlaceOutline } from "./browse.js";
+import type { Prop } from "./dom.js";
+import {
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_ICON,
+	ROSWAAL_TAG,
+	type RoswaalClass,
+	type RoswaalSetting,
+	type RoswaalValue,
+	roswaalValue,
+	writeMaterialWeights,
+} from "./roswaalObjects.js";
+
+/**
+ * The Roswaal class the outline's instance at `index` is shown as, in the
+ * DataModel tree and wherever its class is named or drawn: undefined for
+ * anything shown as the instance it is. That is every instance while `on`,
+ * the Roswaal objects preference, is off, and a Roswaal object whose class
+ * this Roswaal does not know, which stays the Folder it is.
+ */
+export function roswaalShownAt(
+	outline: Pick<PlaceOutline, "roswaal">,
+	index: number,
+	on: boolean,
+): string | undefined {
+	return roswaalShown(outline.roswaal?.[index], on);
+}
+
+/** `roswaalShownAt`, for a mark already read from the outline: Properties' own instance. */
+export function roswaalShown(mark: string | undefined, on: boolean): string | undefined {
+	return on && mark !== undefined && Object.hasOwn(ROSWAAL_CLASSES, mark) ? mark : undefined;
+}
+
+/**
+ * The classes an instance's menu offers one of a Roswaal class under. Only
+ * where it is offered: once made it is a Folder, moved anywhere as one, and
+ * shown by its class wherever it is. Read here alone, so that a class saying
+ * so under another name is one line's change.
+ */
+function offeredUnder(known: RoswaalClass): readonly string[] {
+	return known.offeredUnder;
+}
+
+/** The Roswaal classes this Roswaal knows that are added under a `parent` of that class: Lighting's is SSREffect. */
+export function roswaalClassesFor(parent: string): RoswaalClass[] {
+	return Object.values(ROSWAAL_CLASSES).filter((known) => offeredUnder(known).includes(parent));
+}
+
+/**
+ * A new Roswaal object of `className` under a `holder`, as an `add` makes it:
+ * a Folder named for its class, tagged, its class named in an attribute, and
+ * Roswaal's mark as its Explorer icon. Its settings are left out, and read
+ * as their defaults. In words why not, for a class this Roswaal does not
+ * know or a holder it is not added under.
+ */
+export function newRoswaalObject(
+	className: string,
+	holder: string,
+): { className: "Folder"; name: string; values: Map<string, Prop> } | string {
+	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
+	if (!known) return `This Roswaal has no ${className || "class of that name"} to add.`;
+	if (!offeredUnder(known).includes(holder))
+		return `${known.name} is added in ${offeredUnder(known).join(" or ")}, not ${holder}.`;
+	const named = { name: ROSWAAL_CLASS_ATTRIBUTE, type: 0x02, value: defaultAttribute(0x02) };
+	return {
+		className: "Folder",
+		name: known.name,
+		values: new Map<string, Prop>([
+			["Tags", { type: "SharedString", value: encodeTags([ROSWAAL_TAG]) }],
+			[
+				"AttributesSerialize",
+				{
+					type: "String",
+					value: encodeAttributes([{ ...named, value: attributeValue(named, known.name) }]),
+				},
+			],
+			["ExplorerIconContent", { type: "Content", value: { source: 1, uri: ROSWAAL_ICON } }],
+		]),
+	};
+}
+
+/**
+ * What writes `value` as `setting`, as `POST /place/attribute` takes it: the
+ * attribute's name, the type it is left as, and the value. A number is held
+ * to the setting's range, and materials are written as the one string.
+ */
+export function settingWrite(
+	setting: RoswaalSetting,
+	value: RoswaalValue,
+): { name: string; set: "boolean" | "number" | "string"; value: boolean | number | string } {
+	const { name } = setting;
+	if (setting.kind === "bool") return { name, set: "boolean", value: value === true };
+	if (setting.kind === "number") {
+		const n = typeof value === "number" && Number.isFinite(value) ? value : setting.default;
+		return { name, set: "number", value: Math.min(setting.max, Math.max(setting.min, n)) };
+	}
+	const weights = typeof value === "object" ? value : setting.default;
+	return { name, set: "string", value: writeMaterialWeights(weights) };
+}
+
+/** One setting as Properties shows it. */
+export interface RoswaalField {
+	setting: RoswaalSetting;
+	/** What the attribute holds, read as the setting; the default where it holds nothing of its kind. */
+	value: RoswaalValue;
+	/** The Folder has an attribute of this name: without one, the value shown is the default. */
+	stored: boolean;
+}
+
+/** A Roswaal object as Properties shows it: its class, and each setting of a class this Roswaal knows. */
+export interface RoswaalSection {
+	/** The `RoswaalClass` attribute as written; empty where there is none. */
+	className: string;
+	/** The class, where this Roswaal knows it; null leaves the Folder shown as it is, with a note. */
+	known: RoswaalClass | null;
+	fields: RoswaalField[];
+}
+
+/**
+ * What Properties shows of an instance as a Roswaal object, from the rows
+ * the host answered for it; null for any other instance. Read as
+ * `roswaalObject` reads the place: a tagged Folder, each setting its
+ * attribute's value where that is of its kind.
+ */
+export function roswaalSection(
+	info: Pick<PlaceInstanceInfo, "className" | "properties">,
+): RoswaalSection | null {
+	if (info.className !== "Folder") return null;
+	if (!info.properties.some((p) => p.category === "Tags" && p.name === ROSWAAL_TAG)) return null;
+	const held = new Map<string, unknown>();
+	for (const p of info.properties) {
+		const edit = p.category === "Attributes" && p.edit?.attribute ? p.edit : undefined;
+		if (
+			edit &&
+			(edit.kind === "bool" ||
+				edit.kind === "number" ||
+				edit.kind === "int" ||
+				edit.kind === "string")
+		)
+			held.set(edit.stored, edit.value);
+	}
+	const named = held.get(ROSWAAL_CLASS_ATTRIBUTE);
+	const className = typeof named === "string" ? named : "";
+	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
+	return {
+		className,
+		known,
+		fields: (known?.settings ?? []).map((setting) => ({
+			setting,
+			value: roswaalValue(setting, held.get(setting.name)),
+			stored: held.has(setting.name),
+		})),
+	};
+}
+
+/** A setting's name as its row shows it, with what a number counts: `MaxDistance (studs)`. */
+export function settingLabel(setting: RoswaalSetting): string {
+	return setting.kind === "number" && setting.unit
+		? `${setting.name} (${setting.unit})`
+		: setting.name;
+}
+
+// ---------------------------------------------------------------------------
+// Materials: a row for each material and its weight
+// ---------------------------------------------------------------------------
+
+/** One row of a materials setting. */
+export interface MaterialRow {
+	material: string;
+	weight: number;
+}
+
+/** Enum.Material's names, as a materials setting's rows offer them: none deprecated. */
+export function materialNames(): string[] {
+	return (ENGINE.enums.Material?.items ?? [])
+		.filter((item) => !item.deprecated)
+		.map((item) => item.name);
+}
+
+/** The weights as rows, in the order they are written. */
+export function materialRows(weights: Readonly<Record<string, number>>): MaterialRow[] {
+	return Object.entries(weights).map(([material, weight]) => ({ material, weight }));
+}
+
+/**
+ * The weights with a row added: the first of `names` that has none, fully
+ * reflective, as a material is added to make it shine. The same weights
+ * where every name has a row.
+ */
+export function withMaterialAdded(
+	weights: Readonly<Record<string, number>>,
+	names: readonly string[] = materialNames(),
+): Record<string, number> {
+	const free = names.find((name) => !Object.hasOwn(weights, name));
+	return free === undefined ? { ...weights } : { ...weights, [free]: 1 };
+}
+
+/** The weights with `material`'s row holding `weight`, within 0 and 1; its place among the rows kept. */
+export function withMaterialWeight(
+	weights: Readonly<Record<string, number>>,
+	material: string,
+	weight: number,
+): Record<string, number> {
+	return { ...weights, [material]: Math.min(1, Math.max(0, weight)) };
+}
+
+/**
+ * The weights with `from`'s row naming `to` instead, where it stood and with
+ * its weight. The same weights where `to` has a row already: two rows for one
+ * material would be written as one.
+ */
+export function withMaterialNamed(
+	weights: Readonly<Record<string, number>>,
+	from: string,
+	to: string,
+): Record<string, number> {
+	if (from === to || Object.hasOwn(weights, to)) return { ...weights };
+	return Object.fromEntries(
+		Object.entries(weights).map(([name, weight]) => [name === from ? to : name, weight]),
+	);
+}
+
+/** The weights without `material`'s row. */
+export function withoutMaterial(
+	weights: Readonly<Record<string, number>>,
+	material: string,
+): Record<string, number> {
+	return Object.fromEntries(Object.entries(weights).filter(([name]) => name !== material));
+}

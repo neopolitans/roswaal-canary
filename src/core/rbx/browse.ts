@@ -30,6 +30,7 @@ import {
 	type PropertyEdit,
 	unstoredValue,
 } from "./edit.js";
+import { roswaalObject } from "./roswaalObjects.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -52,6 +53,13 @@ const FONT_WEIGHTS: Record<number, string> = {
 export interface PlaceOutline {
 	classes: string[];
 	nodes: [number, string, number, number][];
+	/**
+	 * The Roswaal objects among `nodes` (`roswaalObjects.ts`): each one's
+	 * index, and the `RoswaalClass` it names, empty where it names none. Left
+	 * out of a place with none. Its class in `classes` is the Folder it is;
+	 * whether it is shown as anything else is the editor's to say.
+	 */
+	roswaal?: Record<number, string>;
 }
 
 /** A service the Explorer keeps out of sight: empty and not one of its usual list. */
@@ -121,11 +129,17 @@ function leading(parent: RbxInstance, child: RbxInstance): number {
 	return 2;
 }
 
-/** Whether two outlines list the same instances in the same order, so an index names the same one in each. */
+/**
+ * Whether two outlines list the same instances in the same order, so an index
+ * names the same one in each, and mark the same Roswaal objects among them.
+ */
 export function sameOutline(a: PlaceOutline, b: PlaceOutline): boolean {
 	if (a === b) return true;
 	if (a.nodes.length !== b.nodes.length || a.classes.length !== b.classes.length) return false;
 	if (a.classes.some((c, i) => c !== b.classes[i])) return false;
+	const [marked, others] = [Object.entries(a.roswaal ?? {}), b.roswaal ?? {}];
+	if (marked.length !== Object.keys(others).length) return false;
+	if (marked.some(([i, name]) => others[Number(i)] !== name)) return false;
 	return a.nodes.every((n, i) => {
 		const m = b.nodes[i];
 		return n.length === m.length && n.every((v, j) => v === m[j]);
@@ -138,6 +152,7 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 	const classIndex = new Map<string, number>();
 	const nodes: PlaceOutline["nodes"] = [];
 	const order: RbxInstance[] = [];
+	const roswaal: Record<number, string> = {};
 
 	const visit = (inst: RbxInstance, parent: number, flags: number) => {
 		let cls = classIndex.get(inst.className);
@@ -147,6 +162,8 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		}
 		const index = nodes.push([cls, inst.name, parent, flags]) - 1;
 		order.push(inst);
+		const own = roswaalMark(inst);
+		if (own !== undefined) roswaal[index] = own;
 		const children = [...inst.children].sort(
 			(a, b) => leading(inst, a) - leading(inst, b) || byName.compare(a.name, b.name),
 		);
@@ -156,7 +173,34 @@ export function outlinePlace(doc: RbxDocument): { outline: PlaceOutline; order: 
 		const usual = EXPLORER_SERVICES.includes(root.className);
 		visit(root, -1, !usual && root.children.length === 0 ? TUCKED : 0);
 	}
-	return { outline: { classes, nodes }, order };
+	const marked = Object.keys(roswaal).length > 0;
+	return { outline: { classes, nodes, ...(marked ? { roswaal } : {}) }, order };
+}
+
+/**
+ * What the outline says of `inst` as a Roswaal object: the `RoswaalClass` it
+ * names, empty where it names none, or undefined for any other instance.
+ */
+export function roswaalMark(inst: RbxInstance): string | undefined {
+	return roswaalObject(inst)?.className;
+}
+
+/**
+ * `outline` with the instance at `index` marked as `mark` says (`roswaalMark`):
+ * the same outline where that is how it is marked already. For a change to one
+ * instance's tags or attributes, which is all of the outline it can change.
+ */
+export function withRoswaalMark(
+	outline: PlaceOutline,
+	index: number,
+	mark: string | undefined,
+): PlaceOutline {
+	if (outline.roswaal?.[index] === mark) return outline;
+	const { roswaal: was, ...rest } = outline;
+	const roswaal = { ...was };
+	if (mark === undefined) delete roswaal[index];
+	else roswaal[index] = mark;
+	return Object.keys(roswaal).length > 0 ? { ...rest, roswaal } : rest;
 }
 
 /**

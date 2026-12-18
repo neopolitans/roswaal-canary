@@ -71,7 +71,19 @@ export {
  * front of that child of `parent`, where an undo puts it back; without, last.
  */
 export type InstanceChange<T = InstanceRef> =
-	| { kind: "add"; parent: T; className: string; name: string }
+	| {
+			kind: "add";
+			parent: T;
+			className: string;
+			name: string;
+			/**
+			 * Values the new instance holds over what a fresh one starts with: a
+			 * Roswaal object's tag, class and icon, so that it is made whole and
+			 * one undo takes it. Each as the place's type for the property, and as
+			 * the type given where the place keeps none for the class.
+			 */
+			values?: ReadonlyMap<string, Prop>;
+	  }
 	| { kind: "delete"; target: T }
 	| { kind: "move"; target: T; parent: T; before?: T }
 	| { kind: "duplicate"; target: T }
@@ -293,12 +305,23 @@ function apply(
 	switch (change.kind) {
 		case "add": {
 			const { parent, className, name } = change;
+			const props = newProps(doc, className, name, ids);
+			for (const [key, given] of change.values ?? []) {
+				const held = props.get(key);
+				props.set(key, { type: held?.type ?? given.type, value: given.value });
+				// A binary place keeps one column for each property of a class: the
+				// others of the class hold nothing in one this instance brings.
+				if (!held && doc.format === "binary")
+					for (const other of doc.instances)
+						if (other.className === className && !other.props.has(key))
+							other.props.set(key, { type: given.type, value: blank(given.type) });
+			}
 			const inst: RbxInstance = {
 				className,
 				name,
 				parent,
 				children: [],
-				props: newProps(doc, className, name, ids),
+				props,
 				service: false,
 				ref: ids.ref(),
 			};

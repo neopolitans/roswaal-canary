@@ -9588,6 +9588,16 @@ button.tb.primary.danger:hover:not(:disabled) {
 	flex: none;
 }
 
+/* A Roswaal object's icon: Roswaal's mark, in the square a class icon has. */
+.roswaal-object-icon,
+.tree-row .kind.roswaal-object-icon {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	color: var(--accent);
+}
+
 /* A filter's match says what it is in, since it is listed out of the tree. */
 .place-where {
 	font-size: var(--text-sm);

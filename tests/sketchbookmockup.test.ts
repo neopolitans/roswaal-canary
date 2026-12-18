@@ -1,0 +1,807 @@
+/**
+ * SketchbookEffect's still mock-up (sketchbook.ts): frames of real places
+ * drawn on Dawn as the viewer draws them, their colour and depth kept, and
+ * the sketchbook's passes run over them, each result written as a PNG to
+ * look at. It answers one question before anything is built into the view:
+ * does the page read as an illustration, or as a photo filter?
+ *
+ * The drawing is not part of the suite. SKETCHBOOK_MOCKUP names the folder the
+ * images and a README listing them are written into; without it only the
+ * uniforms' arithmetic at the file's end is tested.
+ *
+ * SKETCHBOOK_SCENES: which scenes, by name with commas between; all without.
+ * SKETCHBOOK_PLACE: a place file of one's own to draw too, with
+ * SKETCHBOOK_ASSETS a folder of its meshes by asset id and SKETCHBOOK_CAMERA
+ * six numbers, the eye then what it looks at. Several, with `;` between.
+ * SKETCHBOOK_TIMES: each pass's GPU time on this machine as well, at two sizes.
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { outlinePlace } from "../src/core/rbx/browse.js";
+import type { RbxInstance } from "../src/core/rbx/dom.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import { STATIONS } from "../src/extensions/placeEditor/app/benchmark/stations.js";
+import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
+import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
+import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_LINES_ONLY,
+	type SketchbookFrame,
+	type SketchbookSettings,
+	type SketchbookStamp,
+	sketchbookUniforms,
+	sketchbookWashes,
+} from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
+import {
+	type Camera,
+	DEFAULT_RENDER,
+	type MeshGeometry,
+	madeGeometry,
+	meshGeometry,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
+import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
+import { type LightingParams, readLighting } from "../src/extensions/placeEditor/core/lighting.js";
+import { type FileMesh, readMesh } from "../src/extensions/placeEditor/core/mesh.js";
+import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+import { dawnGpu } from "./dawnGpu.js";
+
+const OUT = process.env.SKETCHBOOK_MOCKUP;
+const ONLY = process.env.SKETCHBOOK_SCENES?.split(",").map((s) => s.trim());
+const TIMES = !!process.env.SKETCHBOOK_TIMES;
+const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
+const FOV_Y = (70 * Math.PI) / 180;
+const WIDTH = 1920;
+const HEIGHT = 1080;
+/** Studio's top level: the frame a place's author sees. */
+const LEVEL = 21;
+
+/** Dawn's GPU objects, held for the module's life: collected, Dawn's binding can crash the process. */
+const held: unknown[] = [];
+
+async function dawn() {
+	if (!OUT) return null;
+	try {
+		const { create, globals } = await import("webgpu");
+		// Its timestamps as the GPU gives them, not rounded to a tenth of a millisecond.
+		const exact = (flags: string[]) => {
+			const off = flags
+				.filter((f) => f.startsWith("disable-dawn-features="))
+				.map((f) => f.slice("disable-dawn-features=".length));
+			return create([`disable-dawn-features=${["timestamp_quantization", ...off].join(",")}`]);
+		};
+		const gpu = await dawnGpu(exact, held);
+		const adapter = await gpu.requestAdapter();
+		held.push(adapter);
+		return adapter ? { gpu, globals, adapter } : null;
+	} catch {
+		return null;
+	}
+}
+const found = await dawn();
+
+/** The page's canvas as the view uses it, its texture one a shader can read too. */
+function standInCanvas(width: number, height: number) {
+	let texture: GPUTexture | null = null;
+	let device: GPUDevice | null = null;
+	let format: GPUTextureFormat = "bgra8unorm";
+	let usage: GPUTextureUsageFlags = 0x10;
+	const canvas = {
+		width,
+		height,
+		clientWidth: width,
+		clientHeight: height,
+		getContext: () => context,
+	};
+	const context = {
+		canvas,
+		configure(desc: GPUCanvasConfiguration) {
+			device = desc.device;
+			format = desc.format;
+			usage = desc.usage ?? 0x10;
+			texture?.destroy();
+			texture = null;
+		},
+		unconfigure: () => undefined,
+		getCurrentTexture() {
+			if (!device) throw new Error("not configured");
+			if (!texture)
+				texture = device.createTexture({
+					size: [canvas.width, canvas.height],
+					format,
+					// COPY_SRC and TEXTURE_BINDING besides the view's own.
+					usage: usage | 0x01 | 0x04,
+				});
+			return texture;
+		},
+	};
+	return { canvas, current: () => (device && texture ? { device, texture, format } : null) };
+}
+
+/** A texture's pixels as red, green, blue, alpha, rows packed. */
+async function pixels(device: GPUDevice, texture: GPUTexture): Promise<Uint8Array> {
+	const row = Math.ceil((texture.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({ size: row * texture.height, usage: 0x08 | 0x01 });
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+		texture.width,
+		texture.height,
+	]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(0x01);
+	const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+	buffer.unmap();
+	buffer.destroy();
+	const out = new Uint8Array(texture.width * texture.height * 4);
+	for (let y = 0; y < texture.height; y++)
+		out.set(bytes.subarray(y * row, y * row + texture.width * 4), y * texture.width * 4);
+	if (texture.format.startsWith("bgra"))
+		for (let i = 0; i < out.length; i += 4) [out[i], out[i + 2]] = [out[i + 2], out[i]];
+	return out;
+}
+
+/**
+ * The place's depth, copied out as the frame is drawn. The view keeps its
+ * depth only as long as something of its own reads it, and gives it up at
+ * the frame's end, so a finished frame has none left to read. Here every
+ * pass that stores a depth the size of the frame is followed, in the same
+ * commands, by a copy of that depth into `copy`: what the view draws is not
+ * touched. A view that draws the effect itself would keep its depth as it
+ * does for the depth of field, with no copy.
+ */
+const keeping: {
+	want: { width: number; height: number } | null;
+	device: GPUDevice | null;
+	copy: GPUTexture | null;
+} = { want: null, device: null, copy: null };
+
+function keepDepth(): void {
+	const g = globalThis as unknown as Record<string, { prototype: Record<string, unknown> }>;
+	const marked = g.GPUTexture.prototype as { sketchbookKept?: boolean };
+	if (marked.sketchbookKept) return;
+	marked.sketchbookKept = true;
+	const of = new WeakMap<object, GPUTexture>();
+	const stored = new WeakMap<object, { encoder: GPUCommandEncoder; depth: GPUTexture }>();
+	const createView = g.GPUTexture.prototype.createView as GPUTexture["createView"];
+	g.GPUTexture.prototype.createView = function (this: GPUTexture, desc?: GPUTextureViewDescriptor) {
+		const view = createView.call(this, desc);
+		of.set(view, this);
+		return view;
+	};
+	const begin = g.GPUCommandEncoder.prototype
+		.beginRenderPass as GPUCommandEncoder["beginRenderPass"];
+	g.GPUCommandEncoder.prototype.beginRenderPass = function (
+		this: GPUCommandEncoder,
+		desc: GPURenderPassDescriptor,
+	) {
+		const pass = begin.call(this, desc);
+		const at = desc.depthStencilAttachment;
+		const depth = at ? of.get(at.view as object) : undefined;
+		const want = keeping.want;
+		if (
+			at?.depthStoreOp === "store" &&
+			depth &&
+			want &&
+			depth.format === "depth32float" &&
+			depth.sampleCount === 1 &&
+			depth.width === want.width &&
+			depth.height === want.height
+		)
+			stored.set(pass, { encoder: this, depth });
+		return pass;
+	};
+	const end = g.GPURenderPassEncoder.prototype.end as GPURenderPassEncoder["end"];
+	g.GPURenderPassEncoder.prototype.end = function (this: GPURenderPassEncoder) {
+		end.call(this);
+		const kept = stored.get(this);
+		const device = keeping.device;
+		if (!kept || !device) return;
+		keeping.copy ??= device.createTexture({
+			size: [kept.depth.width, kept.depth.height],
+			format: "depth32float",
+			// COPY_DST, TEXTURE_BINDING and COPY_SRC.
+			usage: 0x02 | 0x04 | 0x01,
+		});
+		kept.encoder.copyTextureToTexture({ texture: kept.depth }, { texture: keeping.copy }, [
+			kept.depth.width,
+			kept.depth.height,
+		]);
+	};
+}
+
+/** Whether a depth texture holds anything but the sky: a frame whose depth was not kept holds none. */
+async function anyDepth(device: GPUDevice, depth: GPUTexture): Promise<boolean> {
+	const row = Math.ceil((depth.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({ size: row * depth.height, usage: 0x08 | 0x01 });
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer(
+		{ texture: depth, aspect: "depth-only" },
+		{ buffer, bytesPerRow: row },
+		[depth.width, depth.height],
+	);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(0x01);
+	const some = new Float32Array(buffer.getMappedRange().slice(0)).some((d) => d > 0);
+	buffer.unmap();
+	buffer.destroy();
+	return some;
+}
+
+function savePng(name: string, rgba: Uint8Array, width: number, height: number): void {
+	if (!OUT) return;
+	const chunk = (type: string, data: Uint8Array) => {
+		const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+		const out = Buffer.alloc(body.length + 8);
+		out.writeUInt32BE(data.length, 0);
+		body.copy(out, 4);
+		out.writeUInt32BE(crc32(body), body.length + 4);
+		return out;
+	};
+	const head = Buffer.alloc(13);
+	head.writeUInt32BE(width, 0);
+	head.writeUInt32BE(height, 4);
+	// Eight bits a channel, red green blue: no alpha, so a viewer shows the page whole.
+	head.set([8, 2, 0, 0, 0], 8);
+	const raw = Buffer.alloc((width * 3 + 1) * height);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++)
+			raw.set(
+				rgba.subarray((y * width + x) * 4, (y * width + x) * 4 + 3),
+				y * (width * 3 + 1) + 1 + x * 3,
+			);
+	mkdirSync(OUT, { recursive: true });
+	writeFileSync(
+		path.join(OUT, `${name}.png`),
+		Buffer.concat([
+			Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+			chunk("IHDR", head),
+			chunk("IDAT", deflateSync(raw)),
+			chunk("IEND", new Uint8Array(0)),
+		]),
+	);
+}
+
+/** Two frames of one size as one image: the left half of the first beside the right half of the second. */
+function split(a: Uint8Array, b: Uint8Array, width: number, height: number): Uint8Array {
+	const out = new Uint8Array(a.length);
+	for (let y = 0; y < height; y++) {
+		const row = y * width * 4;
+		const middle = row + (width >> 1) * 4;
+		out.set(a.subarray(row, middle), row);
+		out.set(b.subarray(middle, row + width * 4), middle);
+		// A rule between them.
+		out.set([255, 255, 255, 255, 40, 40, 40, 255], middle - 4);
+	}
+	return out;
+}
+
+/** Two frames of one size, each whole at half size, side by side: an image half as high. */
+function sideBySide(a: Uint8Array, b: Uint8Array, width: number, height: number): Uint8Array {
+	const w = width >> 1;
+	const h = height >> 1;
+	const out = new Uint8Array(w * 2 * h * 4);
+	[a, b].forEach((from, k) => {
+		for (let y = 0; y < h; y++)
+			for (let x = 0; x < w; x++)
+				for (let c = 0; c < 4; c++) {
+					const i = (y * 2 * width + x * 2) * 4 + c;
+					const sum = from[i] + from[i + 4] + from[i + width * 4] + from[i + width * 4 + 4];
+					out[(y * w * 2 + k * w + x) * 4 + c] = (sum + 2) >> 2;
+				}
+	});
+	return out;
+}
+
+/** A scene to draw: the place, what it carries, where it is seen from, and what is selected in it. */
+interface Scene {
+	name: string;
+	/** Not written into the folder's README by name: a place of one's own. */
+	own?: boolean;
+	place: () => Promise<{
+		scene: PlaceScene;
+		lighting: LightingParams;
+		meshes: Map<number, MeshGeometry>;
+	}>;
+	camera: Camera;
+	/** The selection for the variant that keeps one in colour. */
+	selection: { at: number[]; radius: number };
+	/** Past about how far the distance variant leaves the page a sketch. */
+	distance: number;
+}
+
+const camera = (eye: number[], at: number[]): Camera => ({
+	eye,
+	at,
+	near: 0.5,
+	far: 20000,
+	fovY: FOV_Y,
+});
+
+/** A place's meshes for the view: the ones made here, and those `read` has. */
+function geometry(
+	scene: PlaceScene,
+	read: (asset: string) => FileMesh | null,
+): Map<number, MeshGeometry> {
+	const out = new Map<number, MeshGeometry>();
+	(scene.meshes ?? []).forEach((use, slot) => {
+		const mesh = use.made ? null : read(use.asset);
+		if (use.made) out.set(slot, madeGeometry(use.made));
+		else if (mesh) out.set(slot, meshGeometry(mesh, use));
+	});
+	return out;
+}
+
+/** A place file as the viewer draws it; `assets` a folder of its meshes, named by asset id. */
+function fromFile(file: string, assets?: string) {
+	return async () => {
+		const doc = readRbx(new Uint8Array(readFileSync(file)));
+		const { order } = outlinePlace(doc);
+		const index = new Map(order.map((inst, i) => [inst, i]));
+		const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+		const scene = buildPlaceScene(workspace, (i) => index.get(i));
+		const read = (asset: string) => {
+			const id = /\d+/.exec(asset)?.[0];
+			const at = assets && id ? path.join(assets, id) : null;
+			if (!at || !existsSync(at)) return null;
+			try {
+				return readMesh(new Uint8Array(readFileSync(at)));
+			} catch {
+				return null;
+			}
+		};
+		return { scene, lighting: readLighting(doc), meshes: geometry(scene, read) };
+	};
+}
+
+/** One of the benchmark's stations: a place generated here, with the models it carries. */
+function fromStation(id: string) {
+	return async () => {
+		const station = STATIONS.find((s) => s.id === id);
+		if (!station) throw new Error(`no station ${id}`);
+		const place = await station.variants[0].place();
+		const carried = place.provided?.meshes;
+		return {
+			scene: place as PlaceScene,
+			lighting: place.lighting,
+			meshes: geometry(place, (asset) => carried?.get(asset) ?? null),
+		};
+	};
+}
+
+const pose = (id: string) => {
+	const p = STATIONS.find((s) => s.id === id)?.pose;
+	if (!p) throw new Error(`no station ${id}`);
+	return camera(p.eye, p.at);
+};
+
+function scenes(): Scene[] {
+	const out: Scene[] = [
+		{
+			name: "example",
+			place: fromFile(M103),
+			camera: camera([26, 14, 30], [0, 4, 0]),
+			selection: { at: [0, 4, 0], radius: 10 },
+			distance: 90,
+		},
+		{
+			name: "tanks",
+			place: fromStation("meshes"),
+			camera: camera([-74, 20, -66], [-30, 5, -35]),
+			selection: { at: [-30, 6, -35], radius: 16 },
+			distance: 140,
+		},
+		{
+			name: "tanks-field",
+			place: fromStation("meshes"),
+			camera: pose("meshes"),
+			selection: { at: [-30, 6, -35], radius: 40 },
+			distance: 420,
+		},
+		{
+			name: "shapes",
+			place: fromStation("shapes"),
+			camera: pose("shapes"),
+			selection: { at: [0, 6, 0], radius: 30 },
+			distance: 220,
+		},
+		{
+			name: "shadows",
+			place: fromStation("sunShadows"),
+			camera: pose("sunShadows"),
+			selection: { at: [120, 20, 0], radius: 60 },
+			distance: 380,
+		},
+		{
+			name: "materials",
+			place: fromStation("materials"),
+			camera: pose("materials"),
+			selection: { at: [0, 22, 0], radius: 30 },
+			distance: 200,
+		},
+	];
+	const files = process.env.SKETCHBOOK_PLACE?.split(";") ?? [];
+	const cameras = process.env.SKETCHBOOK_CAMERA?.split(";") ?? [];
+	files.forEach((file, i) => {
+		const n = (cameras[i] ?? "").split(",").map(Number);
+		if (n.length < 6 || n.some(Number.isNaN)) throw new Error("SKETCHBOOK_CAMERA: six numbers");
+		const eye = n.slice(0, 3);
+		const at = n.slice(3, 6);
+		const far = Math.hypot(...at.map((v, a) => v - eye[a]));
+		out.push({
+			name: `own${i + 1}`,
+			own: true,
+			place: fromFile(file.trim(), process.env.SKETCHBOOK_ASSETS),
+			camera: camera(eye, at),
+			// A seventh number: the selection's radius, about what is looked at.
+			selection: { at, radius: n[6] ?? far * 0.25 },
+			distance: n[7] ?? far * 2,
+		});
+	});
+	return out.filter((s) => !ONLY || ONLY.includes(s.name));
+}
+
+/** A variant of the page: its file's name, what it shows, and its settings beside the defaults. */
+interface Variant {
+	name: string;
+	shows: string;
+	settings: (scene: Scene) => Partial<SketchbookSettings>;
+}
+
+const VARIANTS: Variant[] = [
+	{
+		name: "lines",
+		shows: "The tablet's share: lines, paper and the edge fade over the frame's own colour",
+		settings: () => SKETCHBOOK_LINES_ONLY,
+	},
+	{ name: "full", shows: "Everything, at the defaults", settings: () => ({}) },
+	{
+		name: "distance",
+		shows: "Everything, left as a sketch with distance",
+		settings: (s) => ({ distanceFade: s.distance }),
+	},
+	{
+		name: "selection",
+		shows: "Everything, the selection alone kept in colour",
+		settings: (s) => ({ selection: s.selection }),
+	},
+	{
+		name: "linewidth-1",
+		shows: "Thin lines",
+		settings: () => ({ lineWidth: 1 }),
+	},
+	{
+		name: "linewidth-3",
+		shows: "Heavy lines",
+		settings: () => ({ lineWidth: 3 }),
+	},
+	{
+		name: "wash-light",
+		shows: "A light hand: little wash, pigment or lift",
+		settings: () => ({ wash: 0.25, pigment: 0.2, lift: 0.2, bands: 0.1 }),
+	},
+	{
+		name: "wash-heavy",
+		shows: "A heavy hand: flat, thin, grainy washes",
+		settings: () => ({ wash: 1, pigment: 0.8, lift: 0.8, bands: 0.6, saturation: -0.3 }),
+	},
+	{
+		name: "edgefade-0",
+		shows: "Painted to the screen's edges",
+		settings: () => ({ edgeFade: 0 }),
+	},
+	{
+		name: "edgefade-wide",
+		shows: "Much of the page left bare",
+		settings: () => ({ edgeFade: 0.7 }),
+	},
+	{
+		name: "ink",
+		shows: "A pen drawing: no wash kept, heavy hatching, the colour a tint",
+		settings: () => ({ hatching: 1, saturation: -0.7, lift: 1, lineTint: 0.1, pigment: 0.3 }),
+	},
+	{
+		name: "halfedges",
+		shows: "Everything, the lines' target at half size",
+		settings: () => ({ edgeScale: 0.5 }),
+	},
+];
+
+interface Inner {
+	device: GPUDevice;
+	frameVp: Float32Array | null;
+	building: Set<string>;
+}
+
+/** What was written, for the folder's README. */
+const written: { file: string; scene: string; shows: string; settings: string }[] = [];
+const timings: string[] = [];
+let adapterName = "";
+
+describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
+	// The benchmark's models, read from the repository rather than fetched.
+	beforeAll(() => {
+		vi.stubGlobal("fetch", async (url: string) => new Response(readFileSync(fileURLToPath(url))));
+		if (!found) return;
+		Object.assign(globalThis, found.globals);
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: { gpu: found.gpu, userAgent: "node" },
+		});
+		Object.defineProperty(globalThis, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				addEventListener: () => undefined,
+				removeEventListener: () => undefined,
+			}),
+		});
+		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+		const info = (found.adapter as unknown as { info?: Record<string, string> }).info;
+		adapterName = [info?.vendor, info?.device, info?.architecture, info?.description]
+			.filter(Boolean)
+			.join(", ");
+	});
+	afterAll(() => {
+		vi.unstubAllGlobals();
+		if (!OUT || written.length === 0) return;
+		const defaults = JSON.stringify(SKETCHBOOK_DEFAULTS, null, "\t");
+		const lines = [
+			"# SketchbookEffect: still mock-up",
+			"",
+			`Drawn on Dawn (${adapterName}) at ${WIDTH}×${HEIGHT}, Level ${LEVEL}, by`,
+			"`tests/sketchbookmockup.test.ts` from `sketchbook.ts`. Each `-plain` image is the",
+			"viewer's own frame; each `-split` is that frame on the left and the full page on",
+			"the right; each `-beside` is both whole. Without a Roblox sign-in the frames carry no material textures.",
+			"",
+			"| Image | Scene | What it shows | Settings beside the defaults |",
+			"|---|---|---|---|",
+			...written.map((w) => `| \`${w.file}\` | ${w.scene} | ${w.shows} | ${w.settings} |`),
+			"",
+			"## The defaults",
+			"",
+			"```json",
+			defaults,
+			"```",
+			...(timings.length > 0
+				? [
+						"",
+						"## GPU time a pass",
+						"",
+						`Desktop only: ${adapterName}, on Dawn, by timestamp queries, the median of`,
+						"60 frames. It says nothing of a tablet.",
+						"",
+						"| Size | Variant | Edges | Wash across | Wash down | Page | All |",
+						"|---|---|---|---|---|---|---|",
+						...timings,
+					]
+				: []),
+			"",
+		];
+		writeFileSync(path.join(OUT, "README.md"), lines.join("\n"));
+	});
+
+	/** A scene drawn at a size and held: its frame, its depth, and what the page needs of it. */
+	async function drawn(scene: Scene, width: number, height: number) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const { SketchbookPasses } = await import(
+			"../src/extensions/placeEditor/app/viewport/sketchbook.js"
+		);
+		const { scene: place, lighting, meshes } = await scene.place();
+		const q = qualityLevel(LEVEL);
+		const features = onThisDevice(q.features);
+		const view: WebGpuView = new WebGpuView("off");
+		const stand = standInCanvas(width, height);
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, place);
+		view.resize(width, height);
+		view.setQuality(viewQuality(q, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		// The view keeps its depth past the place's pass only for what reads it
+		// there. A depth of field is one such, and one in focus out to past the
+		// view's far end blurs nothing: the frame as it was, its depth left to read.
+		const focused = { far: 0.5, near: 0, focus: 1e6, radius: 1e6 };
+		const post = { ...lighting.post, depthOfField: lighting.post.depthOfField ?? focused };
+		view.setLighting(litFor({ ...lighting, post }, features));
+		keepDepth();
+		keeping.want = null;
+		keeping.copy = null;
+		keeping.device = (view as unknown as Inner).device;
+		if (meshes.size > 0) view.setMeshes(meshes);
+		view.setScene(place);
+		const inner = view as unknown as Inner;
+		const frame = async () => {
+			view.draw(scene.camera);
+			await view.settled();
+		};
+		for (let i = 0; i < 400 && (i < 2 || inner.building.size > 0); i++) await frame();
+		await view.pipelinesReady();
+		for (let i = 0; i < 60; i++) await frame();
+		// One frame more, its depth copied out as it is drawn.
+		keeping.want = { width, height };
+		await frame();
+		keeping.want = null;
+		const shown = stand.current();
+		const depth = keeping.copy as GPUTexture | null;
+		if (!shown || !depth || !inner.frameVp) throw new Error("nothing drawn");
+		const device = inner.device;
+		if (!(await anyDepth(device, depth))) throw new Error("the frame kept no depth");
+		const target = device.createTexture({
+			size: [width, height],
+			format: "rgba8unorm",
+			usage: 0x10 | 0x01,
+		});
+		// A shader that does not compile is the test's failure, not a blank image.
+		device.pushErrorScope("validation");
+		const passes = new SketchbookPasses(device, "rgba8unorm");
+		const wrong = await device.popErrorScope();
+		if (wrong) throw new Error(wrong.message);
+		const about: SketchbookFrame = {
+			viewProjection: inner.frameVp.slice(),
+			eye: scene.camera.eye,
+			sun: lighting.sun,
+			width,
+			height,
+		};
+		const from = {
+			colour: shown.texture.createView(),
+			depth: depth.createView({ aspect: "depth-only" }),
+		};
+		return {
+			device,
+			target,
+			passes,
+			about,
+			plain: () => pixels(device, shown.texture),
+			/** The page for some settings, read back. */
+			async page(settings: SketchbookSettings, stamp?: SketchbookStamp): Promise<Uint8Array> {
+				const encoder = device.createCommandEncoder();
+				passes.draw(encoder, from, target.createView(), settings, about, stamp);
+				device.queue.submit([encoder.finish()]);
+				return pixels(device, target);
+			},
+			/** The page drawn and not read back, for timing. */
+			draw(
+				settings: SketchbookSettings,
+				stamp?: SketchbookStamp,
+				after?: (e: GPUCommandEncoder) => void,
+			) {
+				const encoder = device.createCommandEncoder();
+				passes.draw(encoder, from, target.createView(), settings, about, stamp);
+				after?.(encoder);
+				device.queue.submit([encoder.finish()]);
+			},
+		};
+	}
+
+	for (const scene of scenes())
+		it(`draws ${scene.name}`, { timeout: 1_200_000 }, async () => {
+			const made = await drawn(scene, WIDTH, HEIGHT);
+			const plain = await made.plain();
+			const title = scene.own ? "A place of one's own" : scene.name;
+			savePng(`${scene.name}-plain`, plain, WIDTH, HEIGHT);
+			written.push({
+				file: `${scene.name}-plain.png`,
+				scene: title,
+				shows: "The frame",
+				settings: "",
+			});
+			for (const variant of VARIANTS) {
+				const beside = variant.settings(scene);
+				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside });
+				const file = `${scene.name}-${variant.name}`;
+				savePng(file, page, WIDTH, HEIGHT);
+				written.push({
+					file: `${file}.png`,
+					scene: title,
+					shows: variant.shows,
+					settings:
+						scene.own && variant.name === "selection" ? "selection" : JSON.stringify(beside),
+				});
+				if (variant.name !== "full") continue;
+				savePng(`${scene.name}-split`, split(plain, page, WIDTH, HEIGHT), WIDTH, HEIGHT);
+				written.push({
+					file: `${scene.name}-split.png`,
+					scene: title,
+					shows: "The frame's left half, the full page's right half",
+					settings: "{}",
+				});
+				const w = WIDTH >> 1;
+				savePng(`${scene.name}-beside`, sideBySide(plain, page, WIDTH, HEIGHT), w * 2, HEIGHT >> 1);
+				written.push({
+					file: `${scene.name}-beside.png`,
+					scene: title,
+					shows: "The frame and the full page, each whole at half size",
+					settings: "{}",
+				});
+			}
+		});
+
+	it.skipIf(!TIMES)("times each pass", { timeout: 1_200_000 }, async () => {
+		const scene = scenes().find((s) => s.name === "tanks") ?? scenes()[0];
+		if (!scene) return;
+		for (const [width, height] of [
+			[1920, 1080],
+			[2732, 1876],
+		]) {
+			const made = await drawn(scene, width, height);
+			const { device } = made;
+			if (!device.features.has("timestamp-query")) return;
+			const names = ["edges", "washAcross", "washDown", "page"] as const;
+			const queries = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
+			const resolved = device.createBuffer({ size: names.length * 16, usage: 0x200 | 0x04 });
+			const read = device.createBuffer({ size: names.length * 16, usage: 0x08 | 0x01 });
+			const stamp: SketchbookStamp = (pass) => ({
+				querySet: queries,
+				beginningOfPassWriteIndex: names.indexOf(pass) * 2,
+				endOfPassWriteIndex: names.indexOf(pass) * 2 + 1,
+			});
+			const configs: [string, Partial<SketchbookSettings>][] = [
+				["lines", SKETCHBOOK_LINES_ONLY],
+				["full", {}],
+				["full, edges at half size", { edgeScale: 0.5 }],
+			];
+			for (const [label, beside] of configs) {
+				const settings = { ...SKETCHBOOK_DEFAULTS, ...beside };
+				const washes = sketchbookWashes(settings);
+				const samples: number[][] = names.map(() => []);
+				for (let i = 0; i < 80; i++) {
+					made.draw(settings, stamp, (encoder) => {
+						encoder.resolveQuerySet(queries, 0, names.length * 2, resolved, 0);
+						encoder.copyBufferToBuffer(resolved, 0, read, 0, names.length * 16);
+					});
+					await read.mapAsync(0x01);
+					const stamps = new BigInt64Array(read.getMappedRange().slice(0));
+					read.unmap();
+					// The first frames compile and warm: left out.
+					if (i < 20) continue;
+					names.forEach((_, k) => samples[k].push(Number(stamps[k * 2 + 1] - stamps[k * 2]) / 1e6));
+				}
+				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+				const ms = names.map((name, k) =>
+					!washes && name.startsWith("wash") ? 0 : median(samples[k]),
+				);
+				const show = (v: number) => (v ? v.toFixed(3) : "–");
+				timings.push(
+					`| ${width}×${height} | ${label} | ${ms.map(show).join(" | ")} | ${ms
+						.reduce((a, b) => a + b, 0)
+						.toFixed(3)} ms |`,
+				);
+			}
+		}
+	});
+});
+
+// Not gated: what the shaders are told of a frame is arithmetic, and is in the suite.
+describe("sketchbookUniforms", () => {
+	const eye = [3, 9, 20];
+	const at = [0, 2, -5];
+	const view = lookAt(eye, at);
+	const vp = multiply(perspective(FOV_Y, WIDTH / HEIGHT, 0.5, 5000, true, true), view);
+	const frame = { viewProjection: vp, eye, sun: [0, 1, 0], width: WIDTH, height: HEIGHT };
+	const told = sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame);
+
+	it("turns a depth into one over the distance along the view", () => {
+		const toward = at.map((v, a) => v - eye[a]);
+		const length = Math.hypot(...toward);
+		for (const distance of [2, 40, 900]) {
+			const p = eye.map((v, a) => v + (toward[a] / length) * distance);
+			const w = vp[3] * p[0] + vp[7] * p[1] + vp[11] * p[2] + vp[15];
+			const depth = (vp[2] * p[0] + vp[6] * p[1] + vp[10] * p[2] + vp[14]) / w;
+			// To the matrix's single precision: a part in a thousand far out, and
+			// the same for every pixel, so no line comes of it.
+			expect((depth * told[26] + told[27]) * distance).toBeCloseTo(1, 2);
+		}
+	});
+
+	it("says the angle a pixel covers", () => {
+		expect(told[19]).toBeCloseTo((2 * Math.tan(FOV_Y / 2)) / HEIGHT, 6);
+	});
+
+	it("skips the wash's passes where nothing reads them", () => {
+		expect(sketchbookWashes(SKETCHBOOK_DEFAULTS)).toBe(true);
+		expect(sketchbookWashes({ ...SKETCHBOOK_DEFAULTS, ...SKETCHBOOK_LINES_ONLY })).toBe(false);
+	});
+});

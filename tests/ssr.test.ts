@@ -22,6 +22,9 @@ import {
 import {
 	SSR_BLOCK,
 	SSR_FROM_LEVEL,
+	SSR_MIRROR_SPREAD,
+	SSR_STEPS_FLOOR,
+	SSR_STEPS_LEAST,
 	SSR_TINTS_AT,
 	SSR_WEIGHTS_AT,
 	seenSize,
@@ -30,6 +33,7 @@ import {
 	ssrNotes,
 	ssrQuality,
 	ssrSpread,
+	ssrSteps,
 	ssrTints,
 	ssrWeights,
 } from "../src/extensions/placeEditor/app/viewport/ssr.js";
@@ -168,6 +172,65 @@ describe("SSREffect: its materials and its block", () => {
 		expect(ssrSpread(gloss("SmoothPlastic"))).toBeLessThan(ssrSpread(gloss("Plastic")));
 		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(Math.tan((5 * Math.PI) / 180));
 		expect(ssrSpread(gloss("Concrete"))).toBeLessThan(Math.tan((10 * Math.PI) / 180));
+	});
+});
+
+describe("SSREffect: how many samples a reflection is followed with", () => {
+	const gloss = (name: string) => MATERIALS.find((m) => m.name === name)?.gloss ?? 0;
+
+	it("keeps every sample for a whole reflection in a mirror's material", () => {
+		for (const steps of [48, 192])
+			for (const name of ["Glass", "Ice", "Marble", "SmoothPlastic", "Plastic"])
+				expect(ssrSteps(steps, 1, gloss(name)), name).toBe(steps);
+		// Past 1, as a weight never is: no more than the level's.
+		expect(ssrSteps(192, 3, gloss("Glass"))).toBe(192);
+	});
+
+	it("follows a fainter reflection with fewer, by the square root of its share", () => {
+		const g = gloss("SmoothPlastic");
+		expect(ssrSteps(192, 0.25, g)).toBe(96);
+		expect(ssrSteps(192, 0.5, g)).toBe(Math.ceil(192 * Math.SQRT1_2));
+		let last = 0;
+		for (let w = 0; w <= 1.0001; w += 0.05) {
+			const n = ssrSteps(192, w, g);
+			expect(n).toBeGreaterThanOrEqual(last);
+			last = n;
+		}
+	});
+
+	it("follows a rough material's with fewer, by how far its spread is past a mirror's", () => {
+		expect(ssrSpread(gloss("Plastic"))).toBeLessThanOrEqual(SSR_MIRROR_SPREAD);
+		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(SSR_MIRROR_SPREAD * 2);
+		const concrete = ssrSteps(192, 1, gloss("Concrete"));
+		expect(concrete).toBe(Math.ceil((192 * SSR_MIRROR_SPREAD) / ssrSpread(gloss("Concrete"))));
+		expect(concrete).toBeLessThan(96);
+		expect(ssrSteps(192, 1, gloss("Wood"))).toBeGreaterThan(concrete);
+	});
+
+	it("never follows with under a quarter of them, or under Levels 19 to 21's own count", () => {
+		expect(SSR_STEPS_FLOOR).toBe(ssrQuality(SSR_FROM_LEVEL)?.steps);
+		for (const weight of [0, 0.001, 0.05]) {
+			expect(ssrSteps(192, weight, gloss("Concrete"))).toBe(192 * SSR_STEPS_LEAST);
+			// Those levels follow every reflection with all they have.
+			expect(ssrSteps(48, weight, gloss("Concrete"))).toBe(48);
+			expect(ssrSteps(400, weight, 0)).toBe(100);
+			expect(ssrSteps(24, weight, 0)).toBe(24);
+		}
+	});
+
+	it("is the shader's own arithmetic", async () => {
+		const { ssrShader } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const text = ssrShader(false);
+		expect(text).toContain(`let rough = min(${SSR_MIRROR_SPREAD} / spread, 1.0);`);
+		expect(text).toContain(
+			`let part = max(sqrt(clamp(weight, 0.0, 1.0)) * rough, ${SSR_STEPS_LEAST});`,
+		);
+		expect(text).toContain(
+			`let most = min(max(i32(ceil(ssrU.opt.w * part)), ${SSR_STEPS_FLOOR}), i32(ssrU.opt.w));`,
+		);
+		// The share of the pixel that is its reflection, as surface() has it.
+		expect(text).toContain("ssrSees(i, n, r, a.y, wet)");
+		expect(text).toContain("let spread = 0.35 / (1.0 + gloss * 0.25);");
 	});
 });
 

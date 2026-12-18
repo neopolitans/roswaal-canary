@@ -45,7 +45,8 @@ export const SSR_FROM_LEVEL = 19;
  * or missed by each pixel's start, a speckled fringe along a reflection's
  * border (the author, 18 Dec 2026); 192 halves the stride. A ray is never
  * sampled more often than once a texel of the picture, so a short one
- * takes fewer.
+ * takes fewer; nor a faint or a rough reflection as often as a mirror's
+ * (ssrSteps).
  */
 export function ssrQuality(level: number): SsrQuality | null {
 	if (!(level >= SSR_FROM_LEVEL)) return null;
@@ -155,6 +156,48 @@ export function ssrDrawn(
  */
 export function ssrSpread(gloss: number): number {
 	return 0.35 / (1 + Math.max(0, gloss) * 0.25);
+}
+
+/**
+ * The least of a level's samples a reflection is followed with, as a share
+ * of them, and in samples: Levels 19 to 21's own count, so those levels
+ * follow every reflection with all they have, and no level's faintest with
+ * fewer than they do. At a third of them, 16 across a half-size picture,
+ * a twentieth's reflection of a Neon block lost its top to the sky's and
+ * grew a speckled fringe below (captures, 18 Dec 2026): what Neon gives a
+ * reflection is many times a lit surface's, and faint it is still plain.
+ */
+export const SSR_STEPS_LEAST = 0.25;
+export const SSR_STEPS_FLOOR = 48;
+/**
+ * The spread up to which a reflection is a mirror's, followed with every
+ * sample: Plastic's and tighter. A wider one is followed with fewer, by as
+ * much as it is wider.
+ */
+export const SSR_MIRROR_SPREAD = 0.045;
+
+/**
+ * The most samples one pixel's ray is followed with, of the level's
+ * `steps`: fewer the fainter its reflection and the rougher its material.
+ * What more samples buy is a thin thing's reflection caught and a clean edge
+ * round it (see ssrQuality), and little of either shows in a reflection
+ * that is a twentieth of the pixel's colour, or one turned and blurred as
+ * Concrete's is; the samples were most of the effect's cost on a desktop
+ * GPU, the same for a faint reflection as for a mirror's (a timing, 18 Dec
+ * 2026: a 1080p floor reflecting a twentieth, 0.69 ms at Level 22). By the
+ * square root of `weight`, the share of the pixel that is its reflection
+ * (Intensity by the greater of what it reflects and its material's weight),
+ * so half the samples at a quarter; and by how far the material's spread
+ * (ssrSpread) is past a mirror's. A whole reflection in Plastic or anything
+ * glossier keeps them all, so a mirror is drawn as it was. Where the ray
+ * meets something is halved down as finely either way (SsrQuality.refine):
+ * fewer samples miss more, they place nothing worse.
+ * The shader's own arithmetic, in ssrSees.
+ */
+export function ssrSteps(steps: number, weight: number, gloss: number): number {
+	const rough = Math.min(1, SSR_MIRROR_SPREAD / ssrSpread(gloss));
+	const share = Math.max(Math.sqrt(Math.min(1, Math.max(0, weight))) * rough, SSR_STEPS_LEAST);
+	return Math.min(steps, Math.max(Math.ceil(steps * share), SSR_STEPS_FLOOR));
 }
 
 /**

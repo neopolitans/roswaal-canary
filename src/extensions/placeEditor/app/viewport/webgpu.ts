@@ -152,7 +152,17 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
-import { SSR_BLOCK, SSR_TINTS_AT, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
+import {
+	SSR_BLOCK,
+	SSR_MIRROR_SPREAD,
+	SSR_STEPS_FLOOR,
+	SSR_STEPS_LEAST,
+	SSR_TINTS_AT,
+	SSR_WEIGHTS_AT,
+	seenSize,
+	ssrBlock,
+	ssrDrawn,
+} from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
@@ -374,7 +384,7 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 			if (most > 0.001) {
 				var seen = envSees(i.world, r, vis, 0.0);
 				if (wet > 0.001) {
-					let s = ssrSees(i, n, r, a.y);
+					let s = ssrSees(i, n, r, a.y, wet);
 					seen = mix(seen, s.rgb, s.a * wet / most);
 				}
 				c = mix(c, seen * ssrTint(row), most);
@@ -432,7 +442,9 @@ fn ssrBehind(r: SsrRay, s: f32, size: vec2f) -> vec4f {
 // Glass and SmoothPlastic stay mirrors: at the spread's own width their
 // reflections' edges rippled like water's (a capture, 18 Dec 2026). Nothing
 // in it changes from frame to frame, so a still camera's reflection is still.
-fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32) -> vec4f {
+// weight: the share of the pixel its reflection is. A faint or a rough one
+// is followed with fewer samples, a whole mirror's with them all (ssrSteps).
+fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32, weight: f32) -> vec4f {
 	let size = vec2f(textureDimensions(ssrSeen));
 	if (ssrU.eye.w < 0.5 || size.x < 1.5) { return vec4f(0.0); }
 	let spread = 0.35 / (1.0 + gloss * 0.25);
@@ -463,7 +475,10 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32) -> vec4f {
 	if (abs(run.x) > 1e-6) { last = min(last, (sign(run.x) - ray.s0.x) / run.x); }
 	if (abs(run.y) > 1e-6) { last = min(last, (sign(run.y) - ray.s0.y) / run.y); }
 	if (last <= 0.0) { return vec4f(0.0); }
-	let count = clamp(i32(ceil(length(run * last * size * 0.5))), 1, i32(ssrU.opt.w));
+	let rough = min(${SSR_MIRROR_SPREAD} / spread, 1.0);
+	let part = max(sqrt(clamp(weight, 0.0, 1.0)) * rough, ${SSR_STEPS_LEAST});
+	let most = min(max(i32(ceil(ssrU.opt.w * part)), ${SSR_STEPS_FLOOR}), i32(ssrU.opt.w));
+	let count = clamp(i32(ceil(length(run * last * size * 0.5))), 1, most);
 	let stride = last / f32(count);
 	// Each pixel's samples begin a little apart, so where they miss is grain, not bands.
 	let start = stride * (0.25 + 0.75 * hash1(i.clip.xy));

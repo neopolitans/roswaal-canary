@@ -832,4 +832,33 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		expect(changed, said).toBeLessThan(40);
 		expect(sum / n, said).toBeLessThan(0.0005);
 	}, 240_000);
+
+	/**
+	 * A faint reflection is followed with fewer samples than a mirror's
+	 * (ssrSteps): at Level 22 a floor reflecting a tenth, with a quarter of
+	 * them. The block's image is still in it.
+	 */
+	it("still shows the block in a floor that reflects a tenth", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 0.1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const region = mirrored();
+		const v = await viewOf(scene, 22);
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("faint-none", none);
+		savePng("faint-on", on);
+		const [was, now] = [seenIn(none, region), seenIn(on, region)];
+		const said = [
+			`the floor where the block's image lies, SmoothPlastic at Reflectance 0.1, Level 22:`,
+			`  without an SSREffect: luminance ${was.luminance.toFixed(3)}, colour ${was.colour}`,
+			`  with one:             luminance ${now.luminance.toFixed(3)}, colour ${now.colour}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "faint.txt"), said);
+		// Yellow Neon over the sky's blue: brighter, and its blue gone.
+		expect(now.luminance, said).toBeGreaterThan(was.luminance + 0.1);
+		expect(now.colour[2], said).toBeLessThan(was.colour[2] - 30);
+	}, 240_000);
 });

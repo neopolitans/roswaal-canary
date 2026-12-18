@@ -9,6 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.409",
+		date: "2026-12-18",
+		headline: "F2 renames in DataModel, and repeated names can be numbered.",
+		added: [
+			"F2 renames the instance picked in DataModel where it is, as Studio's Explorer does; Rename is in its menu too. Enter or leaving the field writes it, Escape puts it back.",
+			"Settings › Workspace › DataModel › Number repeated names: an instance added or duplicated beside one of the same name is numbered, Part2, Part3. Off by default.",
+		],
+		changed: [
+			"A new SSREffect or SSRMaterialProperties holds every setting as an attribute from the start, so Studio and scripts see them all.",
+		],
+		fixed: [
+			"A change made while a save wrote the file could be refused, or kept and then refused by the next save as the file changed on disk.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.408",
 		date: "2026-12-18",
 		headline: "A colour picked in Properties is written.",

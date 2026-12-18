@@ -18,7 +18,7 @@
 		},
 		"rojo": {
 			"from": "github:rojo-rbx/rojo",
-			"seen": "7.7.1",
+			"seen": "7.8.0",
 			"why": "The project file format node maps compile to."
 		},
 		"wally": {

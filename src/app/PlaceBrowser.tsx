@@ -83,6 +83,7 @@ import {
 	stepWaits,
 	undoStepsInTurn,
 } from "./placeQueue.js";
+import { carried, type PanelRead, type PlaceRead, queueTreeChange, Reading } from "./placeRead.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -359,8 +360,11 @@ export interface PlaceBrowserProps {
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
 
-/** One change to the place, written against the version `stamp` names. */
-type Write = (stamp: string) => Promise<PlaceWritten>;
+/**
+ * One change to the place, written against the version `stamp` names, to
+ * the instance numbered `index` in the version the change was begun at.
+ */
+type Write = (stamp: string, index: number) => Promise<PlaceWritten>;
 
 export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps) {
 	const { file, refreshKey, onInspect, inspecting, reveal: revealRequest, written } = props;
@@ -397,13 +401,16 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// What Properties shows, for following it through a change to the tree.
 	const inspectingRef = useRef(inspecting);
 	inspectingRef.current = inspecting;
-	const [menu, setMenu] = useState<{ at: MenuAnchor; index: number } | null>(null);
+	// Each of these holds a row across a menu, a picker or a drag: its number
+	// with the version it was read in (placeRead.ts), followed to the next
+	// version by `show` or let go there.
+	const [menu, setMenu] = useState<({ at: MenuAnchor } & PlaceRead) | null>(null);
 	/** The instance a class is being picked to add to. */
-	const [adding, setAdding] = useState<number | null>(null);
+	const [adding, setAdding] = useState<PlaceRead | null>(null);
 	// A change to the place is waiting its turn or on its way: see placeQueue.ts.
 	const stepping = useSyncExternalStore(onPlaceSteps, () => placeQueueBusy(historyKey()));
 	const [refusal, setRefusal] = useState<string | null>(null);
-	const dragging = useRef<number | null>(null);
+	const dragging = useRef<PlaceRead | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
 
 	/** A version of the place on screen, keeping what was open where it was written here. */
@@ -421,6 +428,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			}
 			// A version written here keeps the tree as it was, renumbered.
 			const previous = placeRef.current;
+			let followed: ((index: number) => number | undefined) | null = null;
 			if (previous && stampRef.current !== answer.stamp && writtenStamps.has(answer.stamp)) {
 				const map = renumber(
 					previous.outline.nodes,
@@ -440,6 +448,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const now = map(shown);
 					onInspect(now === undefined ? null : targetIn(answer, now), false);
 				}
+				followed = map;
+			}
+			// A row held by its menu, the class picker or a drag: renumbered with
+			// the rest, or let go where this version is not followed.
+			if (stampRef.current !== answer.stamp) {
+				const map = followed;
+				setMenu((was) => carried(was, answer.stamp, map));
+				setAdding((was) => carried(was, answer.stamp, map));
+				dragging.current = carried(dragging.current, answer.stamp, map);
 			}
 			// A version written elsewhere leaves nothing here to undo.
 			setHistory(historyKey(), seen(historyOf(historyKey()), answer.stamp));
@@ -758,29 +775,27 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	 * undo still on its way, where it was dropped before. Not sent where one
 	 * of those may number the instances anew, since it names its own by the
 	 * rows on screen: the note says so.
+	 *
+	 * `read` is the version `body`'s numbers were read from the rows of,
+	 * however long ago: a dialog, the menu, the class picker or a drag may lie
+	 * between, and a change answered meanwhile. Never the version on screen as
+	 * this runs, which those numbers may not be of (placeRead.ts).
 	 */
 	const change = useCallback(
-		async (body: PlaceInstanceChange, moved?: { from: string[]; to: string[] }) => {
-			const now = placeRef.current;
-			if (!now) return;
+		async (body: PlaceInstanceChange, read: Loaded, moved?: { from: string[]; to: string[] }) => {
 			setRefusal(null);
-			const label = changeLabel(body, now.outline.nodes);
+			const label = changeLabel(body, read.outline.nodes);
 			try {
-				await queueChange(historyKey(), {
-					at: now.stamp,
-					// Every change to the tree may number what follows it anew.
-					renumbers: true,
-					send: async (against) => {
-						const answer = await api.placeChange(against, body);
-						return {
-							stamp: answer.stamp,
-							step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
-							after: () => {
-								followChange(answer, moved);
-								onChanged?.(answer.stamp);
-							},
-						};
-					},
+				await queueTreeChange(historyKey(), read.stamp, async (against) => {
+					const answer = await api.placeChange(against, body);
+					return {
+						stamp: answer.stamp,
+						step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
+						after: () => {
+							followChange(answer, moved);
+							onChanged?.(answer.stamp);
+						},
+					};
 				});
 			} catch (err) {
 				setRefusal(
@@ -915,8 +930,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	);
 
 	const remove = useCallback(
-		async (index: number) => {
-			if (!nodes || !place || !ask || !(await begin())) return;
+		async ({ index, stamp }: PlaceRead) => {
+			// The rows this was made with are the ones `index` was read from, or nothing is asked.
+			if (!nodes || !place || place.stamp !== stamp || !ask || !(await begin())) return;
 			const inside: number[] = [];
 			const stack = [...(children.get(index) ?? [])];
 			while (stack.length) {
@@ -949,7 +965,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				danger: true,
 			});
 			if (yes === true)
-				await change({ kind: "delete", index, ...(owners.length ? { unlink: true } : {}) });
+				await change({ kind: "delete", index, ...(owners.length ? { unlink: true } : {}) }, place);
 		},
 		[nodes, place, ask, begin, children, file, change],
 	);
@@ -1073,7 +1089,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								// Copy for a graph, move for the tree: the drop picks which.
 								e.dataTransfer.setData(PLACE_MOVE, String(i));
 								e.dataTransfer.effectAllowed = "copyMove";
-								dragging.current = i;
+								dragging.current = { stamp: place.stamp, index: i };
 							}}
 							onDragEnd={() => {
 								dragging.current = null;
@@ -1081,32 +1097,33 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							}}
 							onDragOver={(e) => {
 								const from = dragging.current;
-								if (from === null || !canDrop(from, i)) return;
+								if (from === null || from.stamp !== place.stamp || !canDrop(from.index, i)) return;
 								e.preventDefault();
 								e.dataTransfer.dropEffect = "move";
 								setDropAt(i);
 							}}
 							onDragLeave={() => setDropAt((at) => (at === i ? null : at))}
 							onDrop={(e) => {
-								const from = dragging.current;
+								const held = dragging.current;
 								setDropAt(null);
-								if (from === null || !canDrop(from, i)) return;
+								// Both rows as this version numbers them: the one dragged is
+								// followed here by `show`, or the drag is let go.
+								if (held === null || held.stamp !== place.stamp || !canDrop(held.index, i)) return;
 								e.preventDefault();
 								dragging.current = null;
+								const from = held.index;
+								const was = pathTo(nodes!, from);
+								const to = [...pathTo(nodes!, i), was[was.length - 1]];
 								void (async () => {
 									if (!(await begin())) return;
-									const was = pathTo(nodes!, from);
-									await change(
-										{ kind: "move", index: from, parent: i },
-										{ from: was, to: [...pathTo(nodes!, i), was[was.length - 1]] },
-									);
+									await change({ kind: "move", index: from, parent: i }, place, { from: was, to });
 								})();
 							}}
 							onContextMenu={(e) => {
 								e.preventDefault();
 								// A row already picked keeps the rest picked with it.
 								if (!chosen.has(i)) pick(i, false);
-								setMenu({ at: { x: e.clientX, y: e.clientY }, index: i });
+								setMenu({ at: { x: e.clientX, y: e.clientY }, stamp: place.stamp, index: i });
 							}}
 							onClick={(e) => clickPick(i, e)}
 							onDoubleClick={() => (row.match ? reveal(i, true) : pick(i, true))}
@@ -1141,7 +1158,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
-										setMenu({ at: { element: e.currentTarget, align: "end" }, index: i });
+										setMenu({
+											at: { element: e.currentTarget, align: "end" },
+											stamp: place.stamp,
+											index: i,
+										});
 									}}
 									onDoubleClick={(e) => e.stopPropagation()}
 								>
@@ -1166,7 +1187,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				/>
 			)}
 
-			{menu && nodes![menu.index] && (
+			{menu && menu.stamp === place.stamp && nodes![menu.index] && (
 				<Menu
 					at={menu.at}
 					label={nodes![menu.index][1]}
@@ -1184,7 +1205,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						return [
 							{
 								entries: [
-									{ label: "Add Child…", icon: "plus", ...off(), run: () => setAdding(i) },
+									{
+										label: "Add Child…",
+										icon: "plus",
+										...off(),
+										run: () => setAdding({ stamp: place.stamp, index: i }),
+									},
 									props.onPin && {
 										label: "Pin in a window",
 										icon: "pin",
@@ -1196,7 +1222,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										...off(fixed),
 										run: () =>
 											void (async () => {
-												if (await begin()) await change({ kind: "duplicate", index: i });
+												if (await begin()) await change({ kind: "duplicate", index: i }, place);
 											})(),
 									},
 								],
@@ -1208,7 +1234,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										icon: "remove",
 										danger: true,
 										...off(fixed),
-										run: () => void remove(i),
+										run: () => void remove({ stamp: place.stamp, index: i }),
 									},
 								],
 							},
@@ -1217,20 +1243,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				/>
 			)}
 
-			{adding !== null && nodes![adding] && (
+			{adding !== null && adding.stamp === place.stamp && nodes![adding.index] && (
 				<ValuePicker
 					what="class"
-					options={addableClasses().filter((c) => !parentProblem(c, classOf(adding)))}
+					options={addableClasses().filter((c) => !parentProblem(c, classOf(adding.index)))}
 					value=""
 					groupOf={classGroup}
 					detailOf={classDetail}
 					classes
 					onPick={(className) => {
-						const parent = adding;
+						const parent = adding.index;
 						setAdding(null);
 						void (async () => {
 							if (await begin())
-								await change({ kind: "add", index: parent, className, name: className });
+								await change({ kind: "add", index: parent, className, name: className }, place);
 						})();
 					}}
 					onClose={() => setAdding(null)}
@@ -1322,11 +1348,19 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	 * value meanwhile. Put back if the host refuses it (the author, 17 Dec 2026).
 	 */
 	const [shown, setShown] = useState<{ name: string; value: unknown } | null>(null);
-	// The version a change is made against: the last one written here, or the target's.
-	const stamp = useRef(target.stamp);
+	// What a change names the instance by, number and version together: the
+	// target's, or the last answer's here (placeRead.ts).
+	const reading = useRef<Reading | null>(null);
+	reading.current ??= new Reading(target);
+	const here = reading.current;
 	useEffect(() => {
-		stamp.current = target.stamp;
-	}, [target.stamp]);
+		here.show({ stamp: target.stamp, index: target.index });
+	}, [here, target.stamp, target.index]);
+	/** The instance as a change begun now names it: read before anything is waited for. */
+	const read = useCallback(
+		() => here.read({ stamp: target.stamp, index: target.index }),
+		[here, target.stamp, target.index],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another instance clears the last refusal.
 	useEffect(() => {
 		setRefused(null);
@@ -1345,6 +1379,9 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 	 * Several writes, each against the place the one before left, are one step
 	 * to undo too: as many of them as were written, if one is refused.
 	 *
+	 * `from` is the instance as it was read before a dialog was asked; without
+	 * one it is read here, before anything is waited for.
+	 *
 	 * Sent in its turn (placeQueue.ts): behind an undo or a drag still on its
 	 * way, it goes out against the version that one's answer gives, where it
 	 * was refused before for naming the version on screen.
@@ -1354,6 +1391,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			label: string,
 			write: Write | readonly { label: string; write: Write }[],
 			press?: string,
+			from: PanelRead = read(),
 		) => {
 			setBusy(label);
 			setRefused(null);
@@ -1368,14 +1406,14 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			let failed: unknown = null;
 			try {
 				await queueChange(historyKey(), {
-					at: stamp.current,
+					at: from.stamp,
 					// A Name set sorts the instance elsewhere, and others with it.
 					renumbers: writes.some((w) => w.label === "Name"),
 					send: async (against) => {
 						const answers: PlaceWritten[] = [];
 						for (const w of writes) {
 							try {
-								answers.push(await w.write(answers.at(-1)?.stamp ?? against));
+								answers.push(await w.write(answers.at(-1)?.stamp ?? against, from.index));
 							} catch (err) {
 								failed = err;
 								break;
@@ -1407,7 +1445,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 							press === undefined ? null : { key: press, at, stamp: answer.stamp };
 						if (label === "Name" && info)
 							renamedAt.set(answer.stamp, { from: info.path, to: answer.instance.path });
-						stamp.current = answer.stamp;
+						here.wrote(from, answer);
 						return {
 							stamp: answer.stamp,
 							step,
@@ -1437,7 +1475,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				setBusy(null);
 			}
 		},
-		[onWritten, onRefused, info, target.name],
+		[here, read, onWritten, onRefused, info, target.name],
 	);
 	const commit = useCallback(
 		async (property: PlaceProperty, value: unknown, how?: SlideHow) => {
@@ -1455,27 +1493,29 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				await run(property.name, [
 					{
 						label: "Material",
-						write: (s) => api.placeProperty(s, target.index, "Material", variant.material),
+						write: (s, index) => api.placeProperty(s, index, "Material", variant.material),
 					},
 					{
 						label: property.name,
-						write: (s) => api.placeProperty(s, target.index, edit.stored, value),
+						write: (s, index) => api.placeProperty(s, index, edit.stored, value),
 					},
 				]);
 				return;
 			}
 			await run(
 				property.name,
-				(s) =>
+				(s, index) =>
 					edit.attribute
-						? api.placeAttribute(s, target.index, { name: edit.stored, value })
-						: api.placeProperty(s, target.index, edit.stored, value),
-				how === "keys" ? `${target.index}:${property.name}` : undefined,
+						? api.placeAttribute(s, index, { name: edit.stored, value })
+						: api.placeProperty(s, index, edit.stored, value),
+				how === "keys" ? `${read().index}:${property.name}` : undefined,
 			);
 		},
-		[run, target.index, info],
+		[run, read, info],
 	);
 	const addAttribute = useCallback(async () => {
+		// Read before the dialogs: the instance they are asked about.
+		const from = read();
 		if (!ask || !(await begin())) return;
 		const answer = await ask({
 			kind: "form",
@@ -1498,18 +1538,28 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		});
 		if (typeof answer !== "string") return;
 		const { name, type } = JSON.parse(answer) as { name?: string; type?: string };
-		await run(ATTRIBUTES, (s) =>
-			api.placeAttribute(s, target.index, { name: String(name ?? "").trim(), add: type }),
+		await run(
+			ATTRIBUTES,
+			(s, index) => api.placeAttribute(s, index, { name: String(name ?? "").trim(), add: type }),
+			undefined,
+			from,
 		);
-	}, [ask, begin, run, target.index, target.name]);
+	}, [ask, begin, run, read, target.name]);
 	const removeAttribute = useCallback(
 		async (name: string) => {
+			const from = read();
 			if (await begin())
-				await run(name, (s) => api.placeAttribute(s, target.index, { name, remove: true }));
+				await run(
+					name,
+					(s, index) => api.placeAttribute(s, index, { name, remove: true }),
+					undefined,
+					from,
+				);
 		},
-		[begin, run, target.index],
+		[begin, run, read],
 	);
 	const addTag = useCallback(async () => {
+		const from = read();
 		if (!ask || !(await begin())) return;
 		const tag = await ask({
 			kind: "prompt",
@@ -1518,13 +1568,16 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			hint: `Added to ${target.name} in the place file.`,
 			confirmLabel: "Add",
 		});
-		if (typeof tag === "string") await run(TAGS, (s) => api.placeTag(s, target.index, tag));
-	}, [ask, begin, run, target.index, target.name]);
+		if (typeof tag === "string")
+			await run(TAGS, (s, index) => api.placeTag(s, index, tag), undefined, from);
+	}, [ask, begin, run, read, target.name]);
 	const removeTag = useCallback(
 		async (tag: string) => {
-			if (await begin()) await run(TAGS, (s) => api.placeTag(s, target.index, tag, true));
+			const from = read();
+			if (await begin())
+				await run(TAGS, (s, index) => api.placeTag(s, index, tag, true), undefined, from);
 		},
-		[begin, run, target.index],
+		[begin, run, read],
 	);
 
 	useEffect(() => {

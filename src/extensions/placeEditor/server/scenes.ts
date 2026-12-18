@@ -49,7 +49,7 @@ export class PlaceScenes {
 	private kept: Kept | null = null;
 	/** What turned the scene before into each scene the kept one became. */
 	private readonly steps = new WeakMap<PlaceScene, { before: PlaceScene; patch: ScenePatch }>();
-	/** CANARY ONLY: the check of the kept scene waiting for edits to pause. */
+	/** TESTS ONLY: the check of the kept scene waiting for edits to pause. */
 	private pendingCheck: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(private readonly ctx: ExtensionContext) {}
@@ -172,8 +172,8 @@ export class PlaceScenes {
 	}
 
 	/**
-	 * CANARY ONLY, to go at the release candidate with the session's
-	 * `CHECKS_EVERY_EDIT`: once edits pause, the kept scene is held to the
+	 * TESTS ONLY, with the session's `CHECKS_EVERY_EDIT`: once edits pause,
+	 * the kept scene is held to the
 	 * scene built whole from the place. Each edit puts it off, so a drag's run
 	 * of them is built once. Where they differ it is logged, and the kept
 	 * scene and every scene made from it are let go: the next one asked for is
@@ -189,7 +189,7 @@ export class PlaceScenes {
 		}, after);
 	}
 
-	/** CANARY ONLY: see `checkLater`. */
+	/** TESTS ONLY: see `checkLater`. */
 	private async check(loaded: LoadedPlace): Promise<void> {
 		const project = this.ctx.current();
 		if (this.kept?.stamp !== loaded.stamp || project?.root !== loaded.root) return;

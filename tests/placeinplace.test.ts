@@ -750,6 +750,32 @@ describe("edits leaving the session, for the file or a download", () => {
 		}
 	});
 
+	/** Settings › DataModel › Fast Export: whole, not compared. */
+	it("are only held to being whole with Fast Export, and still refused when not", async () => {
+		// A release build's document that is not the place, saved with Fast Export: written as it is.
+		const { post, change, bytesNow } = await drifted(false);
+		await change();
+		const edits = await bytesNow();
+		await post("/place/save", { fast: true });
+		expect(await disk()).toEqual(edits);
+		await rm(root, { recursive: true, force: true });
+		// Edits cut short: refused with Fast Export too, and nothing written.
+		const opened = await open(written(), false);
+		await opened.post("/place/property", {
+			stamp: opened.tree.stamp,
+			index: opened.at(opened.tree, "Crate"),
+			property: "Transparency",
+			value: 0.5,
+		});
+		const original = await disk();
+		const [held] = [...inside(opened.session).unsaved.values()];
+		held.bytes = held.bytes.subarray(0, held.bytes.length - 40);
+		expect(await fault(opened.post("/place/save", { fast: true }))).toMatch(
+			/was not saved: its edits cannot be read/,
+		);
+		expect(await disk()).toEqual(original);
+	});
+
 	it("are refused when they cannot be read at all", async () => {
 		const { session, tree, at, post } = await open(written(), false);
 		await post("/place/property", {

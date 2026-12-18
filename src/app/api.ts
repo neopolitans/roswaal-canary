@@ -7,6 +7,7 @@ import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
+import { readPreferences } from "./preferences.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
 export interface WallyOutcome {
@@ -602,6 +603,8 @@ export const api = {
 	placeSave: (overwrite = false) =>
 		post<Extract<PlaceTree, { stamp: string }> & { backup?: string }>("/api/place/save", {
 			overwrite,
+			// Settings › DataModel › Fast Export.
+			fast: readPreferences().fastExport,
 		}).then(noted),
 	/** Lets the place's unsaved edits go: the place is the file again. */
 	placeRevert: () =>
@@ -749,7 +752,11 @@ export const api = {
 	 * its place holds the project's scripts.
 	 */
 	exportProject: (modify = false, format?: "rbxl" | "rbxlx") => {
-		const query = [modify ? "place=modify" : "", format ? `format=${format}` : ""].filter(Boolean);
+		const query = [
+			modify ? "place=modify" : "",
+			format ? `format=${format}` : "",
+			readPreferences().fastExport ? "fast=1" : "",
+		].filter(Boolean);
 		return request<{
 			name: string;
 			files: Record<string, string>;

@@ -1195,6 +1195,17 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						label={prefs.modifyDataModel ? "Properties can be changed" : "Properties are read-only"}
 					/>
 				</Row>
+				<Row
+					label="Fast Export"
+					setting="fastExport"
+					help="Save and Export check only that the place file is whole, not that it matches the place shown. Faster on large places, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made."
+				>
+					<Toggle
+						on={prefs.fastExport}
+						onChange={(on) => onPrefs({ fastExport: on })}
+						label={prefs.fastExport ? "Check that the file is whole" : "Check the whole place"}
+					/>
+				</Row>
 			</Group>
 
 			<Group title="Starting">

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.150.0",
+	version: "0.150.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.150.1",
+			roswaal: "1.1.0-canary.406",
+			date: "2026-12-18",
+			text: "scene.ts reads MeshContent before MeshId and unions' Content before AssetId (contentText): a recent Studio's save has only the Content, so every mesh and union was a box. SSR keeps image depth through an unbiased pipeline while it keeps its frame (IMAGE_DEPTH_BIAS's slope part put a Texture's floor nearer, and rays hit it at once).",
+		},
 		{
 			version: "0.150.0",
 			roswaal: "1.1.0-canary.405",

@@ -9,6 +9,20 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.406",
+		date: "2026-12-18",
+		headline: "Meshes draw again in places a recent Studio saved.",
+		fixed: [
+			"In a place saved by a recent Studio, every MeshPart and SpecialMesh was drawn as its box and every union as its box: their meshes are kept as MeshContent and Content there, which were not read.",
+			"MeshContent and TextureContent are under Properties' Mesh heading.",
+			"An SSREffect reflected a surface's own Texture in it as stripes.",
+		],
+		changed: [
+			"SSREffect is added from Add Child… on Lighting or a Sky, under Lighting and sky, rather than from the row menu. It wears Roswaal's class icon.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.405",
 		date: "2026-12-18",
 		headline: "Roswaal objects, and SSREffect: screen-space reflections, as a canary test.",

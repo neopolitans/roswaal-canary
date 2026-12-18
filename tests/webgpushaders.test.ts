@@ -6017,19 +6017,14 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				await v.view.settled();
 			}
 		};
-		for (const v of [moved, whole]) {
-			const building = (v.view as unknown as DragLists).building;
-			for (let i = 0; i < 200 && building.size > 0; i++) await frames(v, 1);
-			await frames(v, 4);
-		}
+		await bothBuilt([moved, whole], (v) => frames(v, 4));
 		const moving = movingScene(base, ids);
 		for (let step = 0; step < 12; step++) {
 			const m = someMove(rand);
 			// The drag's way, and the way before it: the scene whole, as a drag gave it.
 			expect(moved.view.moveRows(movedScene(moving, m), ids)).toBe(true);
 			whole.view.setScene(sceneMoved(base, ids, m), true);
-			await frames(moved, 2);
-			await frames(whole, 2);
+			await bothBuilt([moved, whole], (v) => frames(v, 2));
 			sameDragLists(
 				moved.view as unknown as DragLists,
 				whole.view as unknown as DragLists,
@@ -6142,14 +6137,9 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				await v.view.settled();
 			}
 		};
-		for (const v of [early, late]) {
-			const building = (v.view as unknown as DragLists).building;
-			for (let i = 0; i < 200 && building.size > 0; i++) await frames(v, 1);
-			await frames(v, 4);
-		}
+		await bothBuilt([early, late], (v) => frames(v, 4));
 		const same = async (most: number) => {
-			await frames(early, 3);
-			await frames(late, 3);
+			await bothBuilt([early, late], (v) => frames(v, 3));
 			sameDragLists(
 				early.view as unknown as DragLists,
 				late.view as unknown as DragLists,
@@ -6248,6 +6238,37 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 
 /** The most a pixel's luminance may differ between a drag's rows moved and the scene given whole, of 255. */
 const DRAG_MOST = 8;
+
+/** A view's pipelines, as the drag's tests wait for them. */
+type Building = { view: { pipelinesReady(): Promise<void>; pipelinesBuilding(): number } };
+
+/**
+ * `frames` drawn by each of two views to compare, with every pipeline either
+ * has asked for built: drawn again, both, until neither has one compiling.
+ *
+ * A view draws without a pipeline that is still compiling (a Highlight is
+ * left out, the catch-all lit pipelines stand in), and each view's are built
+ * on its own device, done when Dawn's compiler gets to them. Two views
+ * compared while they compile show the same picture only for as long as
+ * neither's has landed: a machine busy with the rest of the suite stretched
+ * the moves past the first view's, and its Highlight was in one picture and
+ * not the other (a luminance 128.86 apart, Dec 2026). A count of frames is
+ * no wait for them: Dawn draws two hundred in a tenth of a second.
+ */
+async function bothBuilt<V extends Building>(
+	views: [V, V],
+	frames: (v: V) => Promise<void>,
+): Promise<void> {
+	const until = performance.now() + 120_000;
+	for (;;) {
+		for (const v of views) await frames(v);
+		if (views.every((v) => v.view.pipelinesBuilding() === 0)) return;
+		expect(performance.now()).toBeLessThan(until);
+		// Those asked for by name, then a turn of the loop for the rest (buildLater's).
+		for (const v of views) await v.view.pipelinesReady();
+		await new Promise((r) => setTimeout(r, 10));
+	}
+}
 
 type DragRows = { data: Float32Array; count: number; chunks?: Chunk[] };
 

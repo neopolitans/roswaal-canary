@@ -161,7 +161,13 @@ import {
 	watchPlaceFocus,
 } from "./placeHistory.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
-import { PlaceRefusal, queueChange, refusalText, setPlacePredictor } from "./placeQueue.js";
+import {
+	PlaceRefusal,
+	placeSettled,
+	queueChange,
+	refusalText,
+	setPlacePredictor,
+} from "./placeQueue.js";
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
@@ -748,8 +754,13 @@ export function App() {
 	const placeSave = usePlaceSave();
 	const [placeSaving, setPlaceSaving] = useState(false);
 
-	/** The place's edits let go: the file's version again, with nothing to undo. */
+	/**
+	 * The place's edits let go: the file's version again, with nothing to undo.
+	 * After any still on their way, which would otherwise be made to the
+	 * file's version.
+	 */
 	const revertPlace = useCallback(async () => {
+		await placeSettled(api.projectRoot() ?? "");
 		const answer = await api.placeRevert();
 		setPlaceHistory(api.projectRoot() ?? "", seen(NO_PLACE_HISTORY, answer.stamp));
 		setPlaceWritten(answer.stamp);
@@ -759,10 +770,13 @@ export function App() {
 	 * Writes the place's edits into its file. When Studio saved the file since
 	 * they began, asks which to keep. Resolves to whether nothing is left
 	 * unsaved: saved, or let go for the file's version.
+	 *
+	 * Changes still on their way are on screen already, so they are saved too:
+	 * this waits for them (`placeSettled`), and says so.
 	 */
 	const savePlace = useCallback(async (): Promise<boolean> => {
 		const file = project?.place;
-		if (!file || !placeSaveState().unsaved) return true;
+		if (!file) return true;
 		const saved = (backup?: string) =>
 			showToast({
 				title: `Saved **${file.split("/").pop()}**`,
@@ -772,6 +786,14 @@ export function App() {
 			});
 		setPlaceSaving(true);
 		try {
+			await placeSettled(api.projectRoot() ?? "", () =>
+				showToast({
+					title: "Waiting for the place's changes",
+					detail: "Saved once they are made.",
+					icon: "save",
+				}),
+			);
+			if (!placeSaveState().unsaved) return true;
 			saved((await api.placeSave()).backup);
 			return true;
 		} catch (err) {
@@ -810,7 +832,10 @@ export function App() {
 	 */
 	const settlePlace = useCallback(async (): Promise<boolean> => {
 		const file = project?.place;
-		if (!file || !placeSaveState().unsaved) return true;
+		if (!file) return true;
+		// A change still on its way is not marked unsaved until it is answered.
+		await placeSettled(api.projectRoot() ?? "");
+		if (!placeSaveState().unsaved) return true;
 		const choice = await ask({
 			kind: "choice",
 			title: `Save changes to ${file.split("/").pop()}?`,

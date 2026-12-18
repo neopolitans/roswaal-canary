@@ -285,6 +285,21 @@ export function placeQueueIdle(project: string): Promise<void> {
 	return new Promise((resolve) => q.idle.push(resolve));
 }
 
+/**
+ * Resolves once nothing waits for `project`'s place, those asked for while
+ * this waited included: when the place is what the screen shows. Save,
+ * Export and Revert read or replace the place whole, and each waits here
+ * first. Asked for with changes still on their way, Save wrote the place
+ * with only those answered so far in it -- or nothing, with none answered
+ * yet -- and said it had saved (the review of 18 Dec 2026).
+ *
+ * `waiting` is told when there is something to wait for, to say so.
+ */
+export async function placeSettled(project: string, waiting?: () => void): Promise<void> {
+	if (placeQueueBusy(project)) waiting?.();
+	while (placeQueueBusy(project)) await placeQueueIdle(project);
+}
+
 /** Whether there is a step to take `which` way, those asked for already counted as taken. */
 export function stepWaits(project: string, which: Direction): boolean {
 	return ahead(project)[which].length > 0;

@@ -6,6 +6,7 @@
  * wait for their answers.
  */
 
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { notePlaceShown, onPlaceRequest } from "../src/app/editTimings.js";
 import {
@@ -26,6 +27,7 @@ import {
 	placeQueueAsked,
 	placeQueueBusy,
 	placeQueueIdle,
+	placeSettled,
 	queueChange,
 	queueStep,
 	refusalText,
@@ -1078,6 +1080,60 @@ describe("the place's queue of changes", () => {
 		expect(await undone).toEqual({ undone: 2, stamp: "v.3" });
 		expect(asked).toEqual(["restore at v.1", "restore at v.2"]);
 		expect(historyOf(key).undo).toEqual([]);
+	});
+
+	it("has Save, Export and Revert wait for every change on its way, those asked for meanwhile too", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		const set = (label: string) =>
+			queueChange(key, {
+				at: "v",
+				send: async (stamp) => ({ stamp: await place.take(stamp, label), step: edit(label) }),
+			});
+		const changes = [set("one"), set("two")];
+		// Ctrl+S with both still on their way: it saved the place as it was,
+		// or with only the first in it, and said it had saved.
+		const said: string[] = [];
+		let saved: string | null = null;
+		const save = placeSettled(key, () => said.push("waiting")).then(() => {
+			saved = place.stamp();
+		});
+		await settle();
+		expect(said).toEqual(["waiting"]);
+		expect(saved).toBeNull();
+		await place.release();
+		expect(saved).toBeNull();
+		// Another, asked for while Save waits: on screen too, so saved too.
+		changes.push(set("three"));
+		await place.release();
+		expect(saved).toBeNull();
+		await place.release();
+		await save;
+		expect(saved).toBe("v.3");
+		expect(await Promise.all(changes)).toEqual(["v.1", "v.2", "v.3"]);
+		// With nothing on its way there is nothing to wait for, or to say.
+		await placeSettled(key, () => said.push("waiting again"));
+		expect(said).toEqual(["waiting"]);
+	});
+
+	it("is waited for by the place's Save, its Revert, its closing and the Export menu", () => {
+		const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
+		const app = read("../src/app/App.tsx");
+		const before = (text: string, call: string, from: string) => {
+			const start = text.indexOf(from);
+			expect(start, from).toBeGreaterThan(-1);
+			const waits = text.indexOf("placeSettled(", start);
+			const calls = text.indexOf(call, start);
+			expect(waits, `${from} waits`).toBeGreaterThan(start);
+			expect(calls, `${from} calls ${call}`).toBeGreaterThan(waits);
+		};
+		before(app, "api.placeRevert()", "const revertPlace = useCallback(");
+		before(app, "placeSaveState().unsaved", "const savePlace = useCallback(");
+		before(app, "api.placeSave()", "const savePlace = useCallback(");
+		before(app, "placeSaveState().unsaved", "const settlePlace = useCallback(");
+		const menu = read("../src/app/ExportMenu.tsx");
+		before(menu, "api.exportProject(!!place && modify", "async function run()");
+		before(menu, "api.exportProject(true)", "let live = true;");
 	});
 
 	it("goes on to the next request when what follows an answer on screen throws", async () => {

@@ -26,6 +26,7 @@ import { removeLeftChosen, removeLeftRequest } from "./exportRemove.js";
 import { LAYER } from "./layers.js";
 import { ModalHead, ModalKeys } from "./ModalParts.jsx";
 import type { PlaceStep } from "./placeHistory.js";
+import { placeSettled } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import { Toggle } from "./settingsParts.jsx";
 import { download, zip } from "./zip.js";
@@ -121,7 +122,7 @@ export function ExportMenu({
 	const [remember, setRemember] = useState(true);
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState<
-		"compiling" | "exporting" | "removing" | "saving" | "undoing" | null
+		"compiling" | "waiting" | "exporting" | "removing" | "saving" | "undoing" | null
 	>(null);
 	/**
 	 * What the last "Remove from the place…" did: how many went and what undoes
@@ -138,15 +139,19 @@ export function ExportMenu({
 
 	useEffect(() => {
 		let live = true;
-		api.exportProject(true).then(
-			(result) => {
-				if (!live) return;
-				setDry(result);
-				setName(result.name || "roswaal-project");
-				if (result.place) setFormat((was) => was ?? formatOf(result.place!.file));
-			},
-			(err: Error) => live && setFailure(err.message),
-		);
+		// The place as the screen shows it: after any change still on its way.
+		const settled = placeSettled(api.projectRoot() ?? "");
+		settled
+			.then(() => api.exportProject(true))
+			.then(
+				(result) => {
+					if (!live) return;
+					setDry(result);
+					setName(result.name || "roswaal-project");
+					if (result.place) setFormat((was) => was ?? formatOf(result.place!.file));
+				},
+				(err: Error) => live && setFailure(err.message),
+			);
 		return () => {
 			live = false;
 		};
@@ -254,6 +259,8 @@ export function ExportMenu({
 				setBusy("compiling");
 				await onCompileProject();
 			}
+			// A change to the place still on its way goes out with the rest.
+			await placeSettled(api.projectRoot() ?? "", () => setBusy("waiting"));
 			setBusy("exporting");
 			// Asked again: a compile, or a choice made since, changes what goes out.
 			const exported = await api.exportProject(!!place && modify, place ? chosen : undefined);
@@ -543,7 +550,13 @@ export function ExportMenu({
 						disabled={!dry || busy !== null}
 						onClick={() => void run()}
 					>
-						{busy === "compiling" ? "Compiling…" : busy === "exporting" ? "Exporting…" : "Export"}
+						{busy === "compiling"
+							? "Compiling…"
+							: busy === "waiting"
+								? "Waiting for the place…"
+								: busy === "exporting"
+									? "Exporting…"
+									: "Export"}
 					</button>
 				</div>
 			</div>

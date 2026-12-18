@@ -9,7 +9,10 @@
  * caller passing it down, and all follow the setting at once.
  */
 
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
+
+import { classIconOf } from "../core/classIcons.js";
+import { ROSWAAL_CLASSES } from "../core/rbx/roswaalObjects.js";
 
 import { Logo, logoWidth } from "./logo.jsx";
 import { readPreferences } from "./preferences.js";
@@ -38,16 +41,60 @@ export function useRoswaalObjects(): boolean {
 }
 
 /**
- * Roswaal's mark as a class icon, for a Roswaal object: in a square of
- * `size`, as every class icon is, so a row's name starts where the others'
- * do. The mark is wide, so it is as wide as the square and sits in its middle.
+ * A Roswaal object's icon, in the square a class icon has, so a row's name
+ * starts where the others' do. A graphical effect (`icon: "effect"` in its
+ * class) wears Roswaal's class icon, drawn by its author: a rounded square
+ * turned on its corner, with the mark at its foot, tinted as the engine's
+ * lighting effects are. Any other, and a class this Roswaal does not know,
+ * wears the mark alone, which is wide, so it is as wide as the square and
+ * sits in its middle.
  */
-export function RoswaalIcon({ size = 15 }: { size?: number }) {
+export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
+	const known = of !== undefined && Object.hasOwn(ROSWAAL_CLASSES, of) ? ROSWAAL_CLASSES[of] : null;
+	if (known?.icon === "effect") return <EffectIcon size={size} within={known.appliesWithin} />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
 		<span className="kind roswaal-object-icon" style={{ width: size, height: size }}>
 			<Logo height={height} />
 		</span>
+	);
+}
+
+/**
+ * Roswaal's class icon for a graphical effect: assets/RoswaalClassIcon.svg,
+ * its paths as drawn, in the colour of the classes of the service it works
+ * within (Lighting's, as BloomEffect's).
+ */
+function EffectIcon({ size, within }: { size: number; within: string }) {
+	// A clip is found by its id, and a list draws the same icon many times.
+	const clip = `rci${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "light"}
+			viewBox="0 0 512 512"
+			width={size}
+			height={size}
+			fill="currentColor"
+			fillRule="evenodd"
+			aria-hidden
+		>
+			<g transform="matrix(0.541055,0.541055,-0.541055,0.541055,248.522,-27.3628)">
+				<clipPath id={clip}>
+					<path d="M268.772,-218.199L741.922,254.951L268.772,728.101L-204.378,254.951L268.772,-218.199ZM509.513,69.191L194.153,383.602L336.157,525.607L651.518,211.196L509.513,69.191Z" />
+				</clipPath>
+				<g clipPath={`url(#${clip})`}>
+					<path d="M396.64,52.612C409.617,52.612 422.061,57.767 431.237,66.943C440.412,76.118 445.567,88.563 445.567,101.539L445.567,382.82C445.567,395.796 440.412,408.241 431.237,417.416C422.061,426.592 409.617,431.746 396.64,431.746L115.36,431.746C102.383,431.746 89.939,426.592 80.763,417.416C71.588,408.241 66.433,395.796 66.433,382.82L66.433,101.539C66.433,88.563 71.588,76.118 80.763,66.943C89.939,57.767 102.383,52.612 115.36,52.612L396.64,52.612ZM381.059,95.528L130.941,95.528C125.215,95.528 119.722,97.803 115.673,101.852C111.623,105.902 109.348,111.394 109.348,117.121L109.348,367.238C109.348,372.965 111.623,378.457 115.673,382.506C119.722,386.556 125.215,388.831 130.941,388.831L381.059,388.831C386.785,388.831 392.278,386.556 396.327,382.506C400.377,378.457 402.652,372.965 402.652,367.238L402.652,117.121C402.652,111.394 400.377,105.902 396.327,101.852C392.278,97.803 386.785,95.528 381.059,95.528Z" />
+				</g>
+			</g>
+			<g transform="matrix(0.697185,0,0,0.697185,322.692,383.841)">
+				<g transform="matrix(1,0,0,1,-256,-256)">
+					<g transform="matrix(0.98416,0,0,0.864893,-7.3658,-46.6692)">
+						<path d="M189.163,482.595L189.163,493.302L23.698,493.302L23.698,239.887L52.952,206.598L189.163,206.598L189.163,442.217L204.247,442.217L285.774,291.846C289.005,285.886 294.72,282.257 300.874,282.257L368.057,282.257C375.155,245.138 404.221,217.304 438.956,217.304C479.001,217.304 511.512,254.299 511.512,299.865C511.512,345.432 479.001,382.426 438.956,382.426C405.851,382.426 377.895,357.143 369.2,322.635L310.775,322.635L229.249,473.006C226.017,478.966 220.303,482.595 214.149,482.595L189.163,482.595ZM438.956,252.837C416.146,252.837 397.627,273.909 397.627,299.865C397.627,325.821 416.146,346.894 438.956,346.894C461.766,346.894 480.285,325.821 480.285,299.865C480.285,273.909 461.766,252.837 438.956,252.837Z" />
+					</g>
+				</g>
+			</g>
+		</svg>
 	);
 }

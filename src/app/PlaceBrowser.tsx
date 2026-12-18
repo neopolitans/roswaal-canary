@@ -1218,7 +1218,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<span className="place-twist" />
 							)}
 							{roswaal ? (
-								<RoswaalIcon />
+								<RoswaalIcon of={roswaal} />
 							) : (
 								<ClassIcon className={cls} service={parent === -1} open={isOpen} />
 							)}
@@ -1309,7 +1309,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					detailOf={(value) => addDetail(value, classOf(adding.index), roswaalOn)}
 					// Roswaal's own wear its mark; every other keeps its class icon.
 					iconOf={(value) =>
-						roswaalChoice(value, classOf(adding.index), roswaalOn) && <RoswaalIcon />
+						roswaalChoice(value, classOf(adding.index), roswaalOn) && <RoswaalIcon of={value} />
 					}
 					classes
 					onPick={(value) => {
@@ -1691,7 +1691,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		: shownInfo?.summary;
 	const classGlyphOf = (size: number) =>
 		shownAs ? (
-			<RoswaalIcon size={size} />
+			<RoswaalIcon size={size} of={shownAs} />
 		) : wearsClassIcon(target.className) ? (
 			<EngineIcon name={target.className} size={size} />
 		) : (
@@ -1795,7 +1795,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 							color="transparent"
 							glyph={
 								shownAs ? (
-									<RoswaalIcon size={20} />
+									<RoswaalIcon size={20} of={shownAs} />
 								) : wearsClassIcon(target.className) ? (
 									<EngineIcon name={target.className} size={20} />
 								) : (

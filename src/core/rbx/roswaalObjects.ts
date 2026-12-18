@@ -65,6 +65,12 @@ export interface RoswaalClass {
 	 * kept and shown, and does nothing.
 	 */
 	appliesWithin: string;
+	/**
+	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
+	 * icon (a rounded square with the mark), tinted as Roblox's lighting
+	 * effects are. Without one, Roswaal's mark alone.
+	 */
+	icon?: "effect";
 	description: string;
 	settings: readonly RoswaalSetting[];
 }
@@ -74,6 +80,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		name: "SSREffect",
 		offeredUnder: ["Lighting", "Sky"],
 		appliesWithin: "Lighting",
+		icon: "effect",
 		description:
 			"Screen-space reflections: shiny surfaces reflect what is on screen near them, over the sky and the place round the camera.",
 		settings: [

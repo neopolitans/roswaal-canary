@@ -2847,6 +2847,12 @@ function VariantPicker({
 	);
 }
 
+/** `#rrggbb` as three 0–255 numbers, or null for anything else. */
+export function rgbOfHex(hex: string): number[] | null {
+	const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+	return match ? match.slice(1).map((h) => Number.parseInt(h, 16)) : null;
+}
+
 /**
  * A value that can be changed, as its editor from the start, as Studio's
  * Properties has them: a box to tick, a list, a field to type in, a colour, a
@@ -2878,6 +2884,11 @@ function PropEditor({
 	// A list's pick, shown while it is written.
 	const [picked, setPicked] = useState<number | null>(null);
 	const colour = useRef<HTMLInputElement>(null);
+	// The colour being picked, shown while the picker is open. The input's value
+	// is the place's otherwise: held to it alone, React put back the place's
+	// colour after every move in the picker, so the picker's close read the
+	// colour it opened with and nothing was ever written (since 0.190.0).
+	const [picking, setPicking] = useState<string | null>(null);
 	// A slider typed over: it takes the focus back when its field is done.
 	const typed = useRef(false);
 
@@ -2897,13 +2908,15 @@ function PropEditor({
 		const input = colour.current;
 		if (!input) return;
 		const picked = () => {
-			const hex = input.value.slice(1);
-			const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-			if (rgb.join() !== (edit.value as number[]).join()) void commit(rgb);
+			const rgb = rgbOfHex(input.value);
+			// Through `write`, which asks first where nothing has been changed yet.
+			if (rgb && rgb.join() !== (edit.value as number[]).join())
+				void write(rgb).finally(() => setPicking(null));
+			else setPicking(null);
 		};
 		input.addEventListener("change", picked);
 		return () => input.removeEventListener("change", picked);
-	}, [edit.value, commit]);
+	}, [edit.value, write]);
 
 	if (edit.kind === "ref") {
 		return (
@@ -3051,14 +3064,11 @@ function PropEditor({
 					ref={colour}
 					type="color"
 					className="place-colour"
-					value={hexOf(edit.value as number[])}
+					value={picking ?? hexOf(edit.value as number[])}
 					disabled={busy}
 					aria-label={`Pick ${property.name}`}
-					onClick={async (e) => {
-						// Asked first; the picker opens on the next click.
-						if (!(await begin())) e.preventDefault();
-					}}
-					onChange={() => {}}
+					// Each move in the picker shown; written once, as it closes (above).
+					onChange={(e) => setPicking(e.currentTarget.value)}
 				/>
 			)}
 			<TextEditor

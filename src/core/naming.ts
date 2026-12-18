@@ -3,9 +3,10 @@
  *
  * GitHub issue #1, and syncback phase 3. The author's decisions (9 Dec 2026):
  *
- * - Six categories, each with its own style: Constants, Services, Module
- *   requires, Variables, and Parameters and Loop variables, which follow
- *   Variables unless they are given a style of their own.
+ * - Seven categories, each with its own style: Constants, Services, Module
+ *   requires, Variables, Functions (18 Dec), and Parameters and Loop
+ *   variables, which follow Variables unless they are given a style of
+ *   their own.
  * - Constants are the file's constants. A const local inside a flow follows
  *   Variables unless `flowConstants` says it is a constant too.
  * - Five styles. As typed is the default and changes nothing, so a project
@@ -45,11 +46,18 @@ export type NameCategory =
 	| "services"
 	| "modules"
 	| "variables"
+	| "functions"
 	| "parameters"
 	| "loopVariables";
 
 /** The categories with a style of their own, and the two that may follow Variables. */
-export const OWN_STYLE_CATEGORIES = ["constants", "services", "modules", "variables"] as const;
+export const OWN_STYLE_CATEGORIES = [
+	"constants",
+	"services",
+	"modules",
+	"variables",
+	"functions",
+] as const;
 export const FOLLOWING_CATEGORIES = ["parameters", "loopVariables"] as const;
 
 /**
@@ -61,6 +69,7 @@ export interface NamingConfig {
 	services?: NameStyle;
 	modules?: NameStyle;
 	variables?: NameStyle;
+	functions?: NameStyle;
 	parameters?: NameStyle | typeof SAME_AS_VARIABLES;
 	loopVariables?: NameStyle | typeof SAME_AS_VARIABLES;
 	/** A const local inside a flow is a constant too. Off: it follows Variables. */
@@ -288,10 +297,20 @@ export function refusal(
 	return null;
 }
 
+/**
+ * A rename that was refused because its scope has the name already: a
+ * variable renamed to another's exact name. Not a conversion, so
+ * `converted` is what was typed.
+ */
+export function clash(typed: string): NameRefusal {
+	return { typed, converted: typed, reason: "taken" };
+}
+
 /** What a refused name says, in a line. */
 export function refusalMessage(r: NameRefusal): string {
-	return r.reason === "keyword"
-		? `"${r.typed}" would be "${r.converted}", a Luau keyword.`
+	if (r.reason === "keyword") return `"${r.typed}" would be "${r.converted}", a Luau keyword.`;
+	return r.converted === r.typed
+		? `"${r.typed}" is taken.`
 		: `"${r.typed}" would be "${r.converted}", which is taken.`;
 }
 

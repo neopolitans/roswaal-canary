@@ -1054,6 +1054,8 @@ function givenNames(script: NodeScript): string[] {
 				for (const name of resultNamesOf(node.config)) if (name) names.push(name);
 				break;
 			case "flow.forRange":
+				names.push(loopNamesOf(node.config).key ?? node.label ?? "");
+				break;
 			case "event.connect":
 			case "event.once":
 			case "task.thread":

@@ -561,6 +561,178 @@ describe("names entered through the store", () => {
 		store.edit((s) => updateVariable(s, "v_existing_name", { name: "hit points" }));
 		expect(current().variables[0].name).toBe("hit points");
 	});
+
+	it("refuses a rename to a name already taken, As typed too, and puts the name back", () => {
+		store.setNaming(undefined, (r) => refusals.push(r));
+		store.edit((s) => addVariable(s).script);
+		store.edit((s) => addVariable(s).script);
+		const [, first, second] = current().variables;
+		store.begin();
+		for (const typed of ["n", "newVariable", first.name])
+			store.edit((s) => updateVariable(s, second.id, { name: typed }));
+		store.end();
+		expect(refusals).toEqual([{ typed: first.name, converted: first.name, reason: "taken" }]);
+		expect(refusalMessage(refusals[0])).toBe(`"${first.name}" is taken.`);
+		expect(current().variables.map((v) => v.name)).toEqual([
+			"existing_name",
+			first.name,
+			second.name,
+		]);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Renames to a taken name, Functions, loops
+// ---------------------------------------------------------------------------
+
+describe("a rename to a name its scope has", () => {
+	const renameParam = (s: NodeScript, id: string, names: string[]) => ({
+		...s,
+		nodes: s.nodes.map((n) =>
+			n.id === id
+				? { ...n, config: { ...n.config, params: names.map((name) => ({ name, type: "any" })) } }
+				: n,
+		),
+	});
+
+	it("is refused for a variable, a module, a function and a parameter, whatever the styles", () => {
+		const before = addVariable(graph(), "speed").script;
+		for (const naming of [undefined, CAMEL]) {
+			const variable = updateVariable(before, "v_existing_name", { name: "speed" });
+			expect(convertEnteredNames(before, variable, naming)).toEqual({
+				script: before,
+				refused: { typed: "speed", converted: "speed", reason: "taken" },
+			});
+			const module = {
+				...before,
+				modules: [{ id: "m1", name: "speed", specifier: "./greeter" }],
+			};
+			// Modules are PascalCase under CAMEL: Speed, a name of its own.
+			expect(convertEnteredNames(before, module, naming).refused?.typed).toBe(
+				naming ? undefined : "speed",
+			);
+			const fn = {
+				...before,
+				nodes: before.nodes.map((n) =>
+					n.id === "fn" ? { ...n, config: { ...n.config, name: "speed" } } : n,
+				),
+			};
+			expect(convertEnteredNames(before, fn, naming).refused?.typed).toBe("speed");
+		}
+		const two = renameParam(graph(), "fn", ["amount", "target"]);
+		expect(
+			convertEnteredNames(two, renameParam(two, "fn", ["amount", "amount"]), undefined),
+		).toMatchObject({ refused: { typed: "amount", reason: "taken" } });
+	});
+
+	it("is refused in an imported graph too", () => {
+		const before = { ...addVariable(graph(), "speed").script, asWritten: true as const };
+		const after = updateVariable(before, "v_existing_name", { name: "speed" });
+		expect(convertEnteredNames(before, after, undefined).refused?.reason).toBe("taken");
+	});
+
+	it("leaves a graph that has two of a name already, and a parameter added beside one", () => {
+		const before = graph();
+		const twins = {
+			...before,
+			variables: [...before.variables, { ...before.variables[0], id: "v_twin" }],
+		};
+		const moved = { ...twins, nodes: twins.nodes.map((n) => ({ ...n, x: n.x + 1 })) };
+		expect(convertEnteredNames(twins, moved, undefined).refused).toBeNull();
+		// The compiler numbers the second, as it always has.
+		expect(body(compile(twins, registry).code)).toMatch(/local existing_name2\b/);
+		const one = renameParam(graph(), "fn", ["arg2"]);
+		const added = renameParam(one, "fn", ["arg2", "arg2"]);
+		expect(convertEnteredNames(one, added, undefined).refused).toBeNull();
+	});
+});
+
+describe("the Functions convention", () => {
+	it("is As typed unless set, and kept in roswaal.json", () => {
+		expect(styleFor(undefined, "functions")).toBe("asTyped");
+		expect(styleFor({ variables: "snake_case" }, "functions")).toBe("asTyped");
+		expect(isAsTyped({ functions: "camelCase" })).toBe(false);
+		expect(parseConfig({ ...defaultConfig(), naming: { functions: "PascalCase" } }).naming).toEqual(
+			{ functions: "PascalCase" },
+		);
+		expect(() =>
+			parseConfig({ ...defaultConfig(), naming: { functions: "sameAsVariables" } }),
+		).toThrow(/functions/);
+	});
+
+	it("names a function as it is entered, and the Get Function that reads it, not one already there", () => {
+		const b = new Builder();
+		b.node("function.entry", { id: "fn", config: { name: "heal_player", params: [] } });
+		b.node("function.get", { id: "get", config: { function: "fn", name: "heal_player" } });
+		b.node("function.declareHere", { id: "here", config: { name: "on_hit", params: [] } });
+		const before = b.build();
+		const naming: NamingConfig = { functions: "PascalCase" };
+		const typed = {
+			...before,
+			nodes: before.nodes.map((n) =>
+				n.id === "fn" ? { ...n, config: { ...n.config, name: "heal_all" } } : n,
+			),
+		};
+		const { script } = convertEnteredNames(before, typed, naming);
+		expect(nodeOf(script, "fn").config?.name).toBe("HealAll");
+		expect(nodeOf(script, "get").config?.name).toBe("HealAll");
+		expect(nodeOf(script, "here").config?.name).toBe("on_hit");
+		const moved = { ...before, nodes: before.nodes.map((n) => ({ ...n, x: n.x + 1 })) };
+		expect(convertEnteredNames(before, moved, naming).script).toBe(moved);
+	});
+});
+
+describe("a loop's variables", () => {
+	const placed = (def: string, naming: NamingConfig) => {
+		const before = graph();
+		const b = new Builder();
+		b.node(def, { id: "new" });
+		const after = { ...before, nodes: [...before.nodes, ...b.build().nodes] };
+		return nodeOf(convertEnteredNames(before, after, naming).script, "new").config ?? {};
+	};
+
+	it("are named in the Loop variables style when a loop is placed, or Variables' when unset", () => {
+		expect(placed("flow.forEach", { loopVariables: "PascalCase" })).toEqual({
+			keyName: "Key",
+			valueName: "Value",
+		});
+		expect(placed("flow.forEach", { variables: "SCREAMING_SNAKE_CASE" })).toEqual({
+			keyName: "KEY",
+			valueName: "VALUE",
+		});
+		expect(placed("flow.forIndex", { loopVariables: "PascalCase" })).toEqual({
+			keyName: "I",
+			valueName: "Value",
+		});
+		expect(placed("flow.forRange", { loopVariables: "PascalCase" })).toEqual({ keyName: "I" });
+		// Their own words already: nothing is written.
+		expect(placed("flow.forEach", { loopVariables: "camelCase" })).toEqual({});
+		// A loop already in the graph keeps its blank names.
+		expect(nodeOf(graph(), "loop").config).toEqual({ keyName: "k" });
+	});
+
+	it("give a For Loop's counter a name of its own, converted as it is entered", () => {
+		const b = new Builder();
+		const start = b.node("script.begin");
+		const loop = b.node("flow.forRange", { id: "count" });
+		const print = b.node("debug.print");
+		b.link(start, "then", loop, "in");
+		b.link(loop, "body", print, "in");
+		b.link(loop, "index", print, "value");
+		const before = b.build();
+		expect(body(compile(before, registry).code)).toContain("for i = 1, 10 do");
+		const typed = {
+			...before,
+			nodes: before.nodes.map((n) =>
+				n.id === "count" ? { ...n, config: { keyName: "lap_no" } } : n,
+			),
+		};
+		const { script } = convertEnteredNames(before, typed, { loopVariables: "camelCase" });
+		expect(nodeOf(script, "count").config).toEqual({ keyName: "lapNo" });
+		const out = body(compile(script, registry).code);
+		expect(out).toContain("for lapNo = 1, 10 do");
+		expect(out).toContain("print(lapNo)");
+	});
 });
 
 // ---------------------------------------------------------------------------

@@ -34,10 +34,18 @@
  *
  * A conversion that makes a name one its scope already has, or a Luau
  * keyword, refuses the whole edit with a message: never a number on the end.
- * Scopes: the file's own names (variables, modules, services' locals); one
- * function's parameters; one loop's two variables. A local inside a flow is
- * checked against keywords only, since locals in different blocks may share
- * a name, as hand-written Luau's do.
+ * Scopes: the file's own names (variables, modules, services' locals,
+ * hoisted functions); one function's parameters; one loop's two variables. A
+ * local inside a flow is checked against keywords only, since locals in
+ * different blocks may share a name, as hand-written Luau's do.
+ *
+ * A rename to a name its scope has already is refused the same way, As
+ * typed or not (18 Dec): two `newVariable2` compiled as `newVariable2` and
+ * `newVariable22`. Only a rename: an add, and a graph with two of a name
+ * already, are left to the compiler, which numbers the second.
+ *
+ * A loop's variables are entered with the loop: blank, they are its own
+ * words (`key`, `value`, `i`), converted when it is placed.
  *
  * An imported graph (`asWritten`) is never converted.
  *
@@ -48,6 +56,7 @@
  */
 
 import {
+	clash,
 	convertName,
 	isAsTyped,
 	localCategory,
@@ -61,7 +70,14 @@ import {
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
 import { isConstLocal } from "../core/nodes/variables.js";
 import type { NodeScript } from "../core/schema.js";
-import { setConfig, setLiteral, syncParamRefs, updateModule, updateVariable } from "./edits.js";
+import {
+	setConfig,
+	setLiteral,
+	syncFunctionRefs,
+	syncParamRefs,
+	updateModule,
+	updateVariable,
+} from "./edits.js";
 
 /** One name the graph holds, and how to give it another. */
 interface NameEntry {
@@ -72,6 +88,12 @@ interface NameEntry {
 	/** Names in one scope may not be converted into each other. Unscoped: keywords only. */
 	scope: string | null;
 	rename: (script: NodeScript, name: string) => NodeScript;
+	/**
+	 * Where a name keyed by its text sits -- a parameter, by function and
+	 * position, with how many the list has -- so a rename can be told from an
+	 * add or a delete.
+	 */
+	slot?: string;
 }
 
 type Param = { name?: unknown; type?: unknown };
@@ -90,6 +112,15 @@ function text(value: unknown): string | undefined {
 function setLabel(script: NodeScript, nodeId: string, label: string): NodeScript {
 	return { ...script, nodes: script.nodes.map((n) => (n.id === nodeId ? { ...n, label } : n)) };
 }
+
+type LoopField = "keyName" | "valueName";
+
+/** The loops' variables, and what each is called while its field is blank, as the compiler writes it. */
+const LOOP_DEFAULTS: Readonly<Record<string, Partial<Record<LoopField, string>>>> = {
+	"flow.forEach": { keyName: "key", valueName: "value" },
+	"flow.forIndex": { keyName: "i", valueName: "value" },
+	"flow.forRange": { keyName: "i" },
+};
 
 /** Every name the graph holds that a convention covers. */
 function entriesOf(script: NodeScript, naming: NamingConfig): NameEntry[] {
@@ -125,14 +156,30 @@ function entriesOf(script: NodeScript, naming: NamingConfig): NameEntry[] {
 	for (const node of script.nodes) {
 		const config = node.config;
 		const id = node.id;
+		const fnName = FUNCTION_NODES.has(node.def) ? text(config?.name) : undefined;
+		if (fnName) {
+			out.push({
+				key: `function:${id}`,
+				name: fnName,
+				category: "functions",
+				// A hoisted function is a local of the file's; a Declare Function
+				// is one of its block's, or a field of the table that owns it.
+				scope: node.def === "function.entry" ? "file" : null,
+				rename: (s, next) => syncFunctionRefs(setConfig(s, id, { name: next })),
+			});
+		}
 		if (FUNCTION_NODES.has(node.def) && Array.isArray(config?.params)) {
+			const seen = new Set<string>();
 			(config.params as Param[]).forEach((param, i) => {
 				const name = text(param?.name);
 				if (!name) return;
+				const first = !seen.has(name);
+				seen.add(name);
 				out.push({
 					// By name, not position: deleting the first parameter is not a
-					// rename of the second.
-					key: `param:${id}:${name}`,
+					// rename of the second. A second of one name is its own.
+					key: first ? `param:${id}:${name}` : `param:${id}:${name}#${i}`,
+					slot: `${id}:${i}/${(config.params as Param[]).length}`,
 					name,
 					category: "parameters",
 					scope: `params:${id}`,
@@ -149,28 +196,33 @@ function entriesOf(script: NodeScript, naming: NamingConfig): NameEntry[] {
 				});
 			});
 		}
-		if (node.def === "flow.forEach" || node.def === "flow.forIndex") {
-			for (const field of ["keyName", "valueName"] as const) {
-				const name = text(config?.[field]);
-				if (!name) continue;
+		const loop = LOOP_DEFAULTS[node.def];
+		if (loop) {
+			for (const [field, fallback] of Object.entries(loop) as [LoopField, string][]) {
+				// An imported For Loop's counter is named by its label.
+				if (field === "keyName" && node.def === "flow.forRange" && !text(config?.keyName)) {
+					const label = text(node.label);
+					if (label) {
+						out.push({
+							key: `loop:${id}:index`,
+							name: label,
+							category: "loopVariables",
+							scope: `loop:${id}`,
+							rename: (s, next) => setLabel(s, id, next),
+						});
+						continue;
+					}
+				}
+				// Blank is the loop's own word for it, which is entered with the
+				// node: a For Each placed under PascalCase names `Key` and `Value`.
 				out.push({
 					key: `loop:${id}:${field}`,
-					name,
+					name: text(config?.[field]) ?? fallback,
 					category: "loopVariables",
 					scope: `loop:${id}`,
 					rename: (s, next) => setConfig(s, id, { [field]: next }),
 				});
 			}
-		}
-		// A For Loop's counter is named by its label.
-		if (node.def === "flow.forRange" && text(node.label)) {
-			out.push({
-				key: `loop:${id}:index`,
-				name: node.label as string,
-				category: "loopVariables",
-				scope: `loop:${id}`,
-				rename: (s, next) => setLabel(s, id, next),
-			});
 		}
 		if (node.def === "local.declare") {
 			const literal = node.literals?.name;
@@ -229,17 +281,29 @@ export interface EnteredNames {
 /**
  * Converts the names an edit from `before` to `after` entered, each in its
  * category's style. Returns `after` itself when there is nothing to convert.
+ *
+ * A rename to a name its scope has already -- a variable renamed to another
+ * variable's exact name -- is refused too, whatever the styles and in an
+ * imported graph as well. Only a rename: a graph that has two of a name
+ * already keeps them, and the compiler numbers the second.
  */
 export function convertEnteredNames(
 	before: NodeScript,
 	after: NodeScript,
 	naming: NamingConfig | undefined,
 ): EnteredNames {
-	if (!naming || after === before || after.asWritten === true || isAsTyped(naming)) {
-		return { script: after, refused: null };
-	}
-	const was = new Map(entriesOf(before, naming).map((entry) => [entry.key, entry]));
-	const entries = entriesOf(after, naming);
+	if (after === before) return { script: after, refused: null };
+	const converting = naming !== undefined && after.asWritten !== true && !isAsTyped(naming);
+	const config = naming ?? {};
+	const earlier = entriesOf(before, config);
+	const was = new Map(earlier.map((entry) => [entry.key, entry]));
+	const slots = new Map(earlier.flatMap((entry) => (entry.slot ? [[entry.slot, entry]] : [])));
+	const entries = entriesOf(after, config);
+	// Renamed, rather than added: there before under another name.
+	const renamed = (entry: NameEntry) => {
+		const old = was.get(entry.key) ?? (entry.slot ? slots.get(entry.slot) : undefined);
+		return old !== undefined && old.name !== entry.name;
+	};
 
 	// What each scope holds now, kept up to date as names convert, so two names
 	// entered in one edit cannot become the same name either.
@@ -250,14 +314,15 @@ export function convertEnteredNames(
 		scope.set(entry.key, entry.name);
 		held.set(entry.scope, scope);
 	}
-	const fixed = derivedFileNames(after, naming);
+	const fixed = derivedFileNames(after, config);
 
 	let script = after;
 	for (const entry of entries) {
 		const old = was.get(entry.key);
 		if (old && old.name === entry.name && old.category === entry.category) continue;
-		const converted = convertName(entry.name, styleFor(naming, entry.category));
-		if (converted === entry.name) continue;
+		const converted = converting
+			? convertName(entry.name, styleFor(config, entry.category))
+			: entry.name;
 		const scope = entry.scope === null ? undefined : held.get(entry.scope);
 		const others = [
 			...[...(scope ?? new Map<string, string>())]
@@ -265,6 +330,11 @@ export function convertEnteredNames(
 				.map(([, name]) => name),
 			...(entry.scope === "file" ? fixed : []),
 		];
+		if (converted === entry.name) {
+			if (scope && renamed(entry) && others.includes(entry.name))
+				return { script: before, refused: clash(entry.name) };
+			continue;
+		}
 		const refused = refusal(entry.name, converted, others);
 		if (refused) return { script: before, refused };
 		script = entry.rename(script, converted);

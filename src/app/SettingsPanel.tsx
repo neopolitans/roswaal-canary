@@ -625,6 +625,7 @@ const NAMING_ROWS: readonly {
 	},
 	{ key: "modules", label: "Module requires", help: "The local a required module is bound to." },
 	{ key: "variables", label: "Variables", help: "Script variables, and locals in a flow." },
+	{ key: "functions", label: "Functions", help: "A function's own name." },
 	{ key: "parameters", label: "Parameters", help: "A function's parameters." },
 	{ key: "loopVariables", label: "Loop variables", help: "A loop's counter, key and value." },
 ];

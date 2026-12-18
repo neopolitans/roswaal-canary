@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.408",
+		date: "2026-12-18",
+		headline: "A colour picked in Properties is written.",
+		fixed: [
+			"A colour chosen with Properties' colour picker was never written: the picker showed it, and the place kept its colour.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.407",
 		date: "2026-12-18",
 		headline: "SSRMaterialProperties: a material's reflection, with a tint.",

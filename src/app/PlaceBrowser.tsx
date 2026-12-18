@@ -456,7 +456,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (held && placeQueueBusy(historyKey())) return;
 		if (!held) setLoading(true);
 		try {
-			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
 			if (asked !== placeQueueAsked(historyKey())) return;
 			if (answer.file === null) {
 				setPlace(null);

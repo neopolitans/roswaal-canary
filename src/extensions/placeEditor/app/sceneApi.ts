@@ -1,10 +1,10 @@
 /**
  * The Place Editor's side of the API: the scene it draws, from
- * `GET /place/scene` (`../server/routes.ts`).
+ * `GET /place/scene` (`../server/routes.ts`), or as a change's answer carried
+ * it (`src/app/sceneCarry.ts`).
  */
 
 import { apiRequest } from "../../../app/api.js";
-import { fromBase64 } from "../../../core/base64.js";
 import type { LightingParams } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
@@ -15,6 +15,20 @@ export interface SceneSince {
 	scene: PlaceScene & { lighting: LightingParams };
 }
 
+/** Rows as they arrive: each kind's own array (`src/core/wire.ts`), for the view to keep. */
+type Wire = Partial<PlaceScene["kinds"]>;
+
+/** A scene as the host answers it: whole, or what changed since the one the viewer named. */
+export type SceneAnswer = Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
+	kinds: Wire;
+	translucent?: Wire;
+	ghosts?: Wire | null;
+	lighting: LightingParams;
+	patch?: true;
+	changed?: number[];
+	fields?: ScenePatch["fields"];
+};
+
 /**
  * The place's Workspace as the viewport draws it. Given the scene the viewer
  * has, only what changed since is sent, and put into a copy of it.
@@ -23,27 +37,28 @@ export async function placeScene(
 	stamp: string,
 	since?: SceneSince,
 ): Promise<PlaceScene & { lighting: LightingParams }> {
-	type Wire = Record<string, { data: string; count: number }>;
-	const wire = await apiRequest<
-		Omit<PlaceScene, "kinds" | "translucent" | "ghosts"> & {
-			kinds: Wire;
-			translucent?: Wire;
-			ghosts?: Wire | null;
-			lighting: LightingParams;
-			patch?: true;
-			changed?: number[];
-			fields?: ScenePatch["fields"];
-		}
-	>(
+	const wire = await apiRequest<SceneAnswer>(
 		`/api/place/scene?stamp=${encodeURIComponent(stamp)}${
 			since ? `&since=${encodeURIComponent(since.stamp)}` : ""
 		}`,
 	);
+	return sceneOf(wire, since);
+}
+
+/**
+ * The scene an answer holds: itself, or its changes put into a copy of
+ * `since`'s, which must be the scene it was asked as the changes since.
+ * `since` is the scene the viewer has, whichever the answer is.
+ */
+export function sceneOf(
+	wire: SceneAnswer,
+	since?: SceneSince,
+): PlaceScene & { lighting: LightingParams } {
 	const decode = (from: Wire | undefined) => {
 		const out = {} as PlaceScene["kinds"];
 		for (const k of SCENE_KINDS) {
-			const { data, count } = from?.[k] ?? { data: "", count: 0 };
-			out[k] = { data: new Float32Array(fromBase64(data).buffer), count };
+			const { data, count } = from?.[k] ?? { data: new Float32Array(0), count: 0 };
+			out[k] = { data, count };
 		}
 		return out;
 	};
@@ -58,10 +73,24 @@ export async function placeScene(
 		return { ...applyScenePatch(since.scene, patch), lighting: wire.lighting };
 	}
 	const { ghosts, ...rest } = wire;
-	return {
+	const whole = {
 		...rest,
 		kinds: decode(wire.kinds),
 		translucent: decode(wire.translucent),
 		...(ghosts ? { ghosts: decode(ghosts) } : {}),
 	};
+	// Lights as the viewer's scene has them keep its list, as a patch that
+	// does not name them does: the grid made for that list is theirs
+	// (`prepare.ts`), and need not be worked out again before the scene is
+	// drawn. A part added or deleted sends the scene whole, its lights as
+	// they were.
+	const lights = since?.scene.lights;
+	if (lights && whole.lights && sameNumbers(lights, whole.lights)) whole.lights = lights;
+	return whole;
+}
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
 }

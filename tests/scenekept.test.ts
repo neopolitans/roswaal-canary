@@ -8,6 +8,10 @@
  * undone and redone, in binary and XML places and under Highlights; then each
  * kind of change the scene is built whole for, and the check a canary build
  * makes.
+ *
+ * And what an edit's own answer carries for the viewer, asked with `scene`:
+ * held to what `GET /place/scene` answers at that point, and to the scene
+ * built whole, as the viewer comes to hold it.
  */
 
 import { readFileSync } from "node:fs";
@@ -17,11 +21,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fromBase64, toBase64 } from "../src/core/base64.js";
 import type { PlaceOutline } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { encodeRaw } from "../src/core/rbx/rawValue.js";
 import { writeBinaryPlace, writeXmlPlace } from "../src/core/rbx/serialize.js";
+import { fromMessage, toMessage } from "../src/core/wire.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
 import {
 	PARTS,
@@ -35,6 +39,7 @@ import {
 	type ScenePatch,
 } from "../src/extensions/placeEditor/core/sceneDiff.js";
 import { KeptScene } from "../src/extensions/placeEditor/core/sceneKeep.js";
+import { PLACE_EDITS, placeEditorRoutes } from "../src/extensions/placeEditor/server/routes.js";
 import { PlaceScenes } from "../src/extensions/placeEditor/server/scenes.js";
 import type { ExtensionContext } from "../src/extensions/server.js";
 import { HttpError } from "../src/server/errors.js";
@@ -51,6 +56,9 @@ type Answer = {
 	instance?: { index: number };
 	index?: number;
 	undo?: Record<string, unknown>;
+	outline?: PlaceOutline;
+	/** What the answer carries for the 3D view, asked with `scene`. */
+	carried?: { scene: unknown; outline?: PlaceOutline };
 };
 
 /** What the session keeps, which no route shows. */
@@ -70,20 +78,14 @@ async function attempt<T>(change: () => Promise<T>): Promise<T | undefined> {
 	}
 }
 
-/** Rows as the route sends them. */
+/** Rows as the route sends them: each kind's own array, which the wire carries as binary. */
 function encoded(from: PlaceScene["kinds"]) {
-	const out: Record<string, { data: string; count: number }> = {};
-	for (const kind of SCENE_KINDS) {
-		const { data, count } = from[kind];
-		out[kind] = {
-			data: toBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)),
-			count,
-		};
-	}
+	const out: Record<string, { data: Float32Array; count: number }> = {};
+	for (const kind of SCENE_KINDS) out[kind] = { data: from[kind].data, count: from[kind].count };
 	return out;
 }
 
-type WireRows = Record<string, { data: string; count: number }>;
+type WireRows = Record<string, { data: Float32Array; count: number }>;
 type WireScene = Record<string, unknown> & {
 	patch?: true;
 	changed?: number[];
@@ -97,8 +99,8 @@ type WireScene = Record<string, unknown> & {
 function decodedRows(from: WireRows | undefined): PlaceScene["kinds"] {
 	const out = {} as PlaceScene["kinds"];
 	for (const kind of SCENE_KINDS) {
-		const { data, count } = from?.[kind] ?? { data: "", count: 0 };
-		out[kind] = { data: new Float32Array(fromBase64(data).buffer), count };
+		const { data, count } = from?.[kind] ?? { data: new Float32Array(0), count: 0 };
+		out[kind] = { data, count };
 	}
 	return out;
 }
@@ -149,8 +151,15 @@ function viewed(scene: PlaceScene | null): unknown {
 	};
 }
 
-/** An answer as a viewer has it: what JSON carries of it. */
-const wire = (answer: unknown) => JSON.parse(JSON.stringify(answer)) as unknown;
+/**
+ * An answer as a viewer has it: what crosses to the page (`src/core/wire.ts`),
+ * its JSON read and its rows arrays of their own. Each array as its values,
+ * for a comparison that says which differ.
+ */
+const wire = (answer: unknown): unknown => {
+	const { message, transfer } = toMessage(answer);
+	return fromMessage(structuredClone(message, { transfer }));
+};
 
 let root = "";
 afterEach(async () => {
@@ -163,10 +172,15 @@ afterEach(async () => {
  * A session on a project whose place is `bytes`, and a viewer of its scene:
  * `view` asks for the scene as the 3D view does, naming the version it has,
  * and holds the answer to the scene built whole from the session's document.
+ *
+ * With `asks`, each change asks for the scene as the 3D view's changes do,
+ * naming the version the viewer has, and `view` given the change's answer
+ * holds what it carried to what the viewer would have been sent for asking.
  */
 async function open(
 	bytes: Uint8Array | string,
 	hooks: ConstructorParameters<typeof ApiSession>[0] = {},
+	asks = false,
 ) {
 	root = await mkdtemp(path.join(os.tmpdir(), "roswaal-scene-"));
 	const file = typeof bytes === "string" ? "place.rbxlx" : "place.rbxl";
@@ -180,8 +194,13 @@ async function open(
 	let held: PlaceScene | null = null;
 	const loaded = () => inside(session).place as LoadedPlace;
 	const post = async (route: string, body: object) => {
+		const since = asks ? seen?.stamp : undefined;
 		const made = await attempt(
-			() => session.handle("POST", route, { body: { stamp, ...body } }) as Promise<Answer>,
+			() =>
+				session.handle("POST", route, {
+					body: { stamp, ...body },
+					...(since ? { query: { scene: since } } : {}),
+				}) as Promise<Answer>,
 		);
 		if (made) stamp = made.stamp;
 		return made;
@@ -190,12 +209,20 @@ async function open(
 	const refresh = async () => {
 		stamp = ((await session.handle("GET", "/place")) as Answer).stamp;
 	};
-	const view = async (where = "") => {
+	const view = async (where = "", made?: Answer) => {
 		const got = await session.handle("GET", "/place/scene", {
 			query: { stamp, ...(seen ? { since: seen.stamp } : {}) },
 		});
 		const place = loaded();
 		expect(place.stamp).toBe(stamp);
+		// What the change's answer carried is what the viewer is sent for
+		// asking, and the outline it then has is the place's.
+		if (made?.carried) {
+			expect(made.stamp).toBe(stamp);
+			expect(wire(made.carried.scene), `${where}: carried`).toEqual(wire(got));
+			const outline = made.outline ?? made.carried.outline ?? seen?.outline;
+			expect(wire(outline), `${where}: the viewer's outline`).toEqual(wire(place.outline));
+		}
 		const whole = wholeScene(place);
 		const lighting = readLighting(place.doc);
 		const patched = seen !== null && JSON.stringify(seen.outline) === JSON.stringify(place.outline);
@@ -229,7 +256,7 @@ async function open(
 			);
 		// What the viewer then holds, made from what it was sent, is the place's
 		// scene built whole: highlights and the ghosts under them too.
-		held = asViewer(wire(got) as WireScene, held);
+		held = asViewer(wire(made?.carried ? made.carried.scene : got) as WireScene, held);
 		expect(viewed(held), `${where}: the viewer's scene`).toEqual(viewed(whole));
 		seen = { stamp, whole, outline: place.outline };
 		return { patched, whole };
@@ -768,6 +795,185 @@ describe("the scene a viewer is sent after each edit", () => {
 		expect(got.changed).toEqual([]);
 		expect(got.fields).toEqual({});
 		expect(JSON.stringify(got.lighting)).toBe(JSON.stringify(readLighting(loaded().doc)));
+	});
+});
+
+describe("the scene an edit's answer carries", () => {
+	for (const [name, place] of Object.entries(PLACES))
+		it(`is what the viewer would be sent for asking, and leaves it the scene built whole: ${name}`, async () => {
+			const { post, view, loaded } = await open(place(), {}, true);
+			const next = seeded(7 * 104729);
+			await view("at first");
+			let last: Change | undefined;
+			let carried = 0;
+			let patches = 0;
+			let outlines = 0;
+			let behind = 0;
+			const kinds = new Map<string, number>();
+			for (let step = 0; step < 220; step++) {
+				const change = await randomChange(loaded(), next, post, last, step);
+				if (!change?.made) continue;
+				const { did, route, made } = change;
+				last = !made.undo
+					? undefined
+					: route === "/place/property"
+						? { route, body: { index: made.instance?.index, ...made.undo } }
+						: { route, body: made.undo };
+				// A viewer that could not use one answer asks with the next change
+				// for all that changed since the scene it holds.
+				if (next() < 0.12) {
+					behind++;
+					continue;
+				}
+				if (made.carried) {
+					carried++;
+					kinds.set(did.split(" ")[0], (kinds.get(did.split(" ")[0]) ?? 0) + 1);
+					if (made.carried.outline) outlines++;
+				}
+				const { patched } = await view(`step ${step}: ${did}`, made);
+				if (patched && made.carried) patches++;
+			}
+			// Every kind of change carried its scene, most as what changed.
+			for (const kind of ["set", "tagged", "attributed", "moved", "added", "delete", "duplicate"])
+				expect(kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
+			expect(carried).toBeGreaterThan(120);
+			expect(patches).toBeGreaterThan(30);
+			expect(behind).toBeGreaterThan(5);
+			// A rename is the one change whose answer has no outline of its own.
+			expect(outlines).toBeGreaterThan(0);
+		}, 120_000);
+
+	it("is there only when asked for, and beside an answer otherwise as it was", async () => {
+		const { session, set, loaded, view } = await open(rich(), {}, true);
+		// Nothing viewed yet, so nothing asked: the answer is the change's alone.
+		const plain = await set("Hull", "Transparency", 0.25);
+		expect(plain && "carried" in plain).toBe(false);
+		await view();
+		const since = loaded().stamp;
+		const asked = (await set("Hull", "Transparency", 0.5)) as Answer;
+		expect(Object.keys(asked).sort()).toEqual([...Object.keys(plain as object), "carried"].sort());
+		expect((asked.carried?.scene as { patch?: boolean }).patch).toBe(true);
+		// The outline is as it was: not sent again.
+		expect(asked.carried && "outline" in asked.carried).toBe(false);
+		await view("asked", asked);
+		// The same version named: there is nothing to draw, and nothing is carried.
+		const same = (await session.handle("POST", "/place/property", {
+			body: {
+				stamp: loaded().stamp,
+				index: loaded().order.findIndex((inst) => inst.name === "Hull"),
+				property: "Transparency",
+				value: 0.5,
+			},
+			query: { scene: loaded().stamp },
+		})) as Answer;
+		expect(same.stamp).toBe(asked.stamp);
+		expect("carried" in same).toBe(false);
+		expect(since).not.toBe(asked.stamp);
+	});
+
+	it("is the scene whole, with the outline, after a rename and for a version not held", async () => {
+		const { session, set, post, named, loaded, view } = await open(rich(), {}, true);
+		await view();
+		const renamed = (await set("Hull", "Name", "Keel")) as Answer;
+		expect((renamed.carried?.scene as { patch?: boolean }).patch).toBeUndefined();
+		expect(wire(renamed.carried?.outline)).toEqual(wire(loaded().outline));
+		await view("renamed", renamed);
+		// A change to the tree answers with the outline itself: not carried twice.
+		const added = (await post("/place/instance", {
+			kind: "add",
+			index: named("Shapes"),
+			className: "Part",
+			name: "Spar",
+		})) as Answer;
+		expect(added.outline).toBeDefined();
+		expect(added.carried && "outline" in added.carried).toBe(false);
+		await view("added", added);
+		// A version this session never held a scene of: whole, as a viewer asking would be sent.
+		const unknown = (await session.handle("POST", "/place/property", {
+			body: { stamp: loaded().stamp, index: named("Keel"), property: "Transparency", value: 0.75 },
+			query: { scene: "place.rbxl:never" },
+		})) as Answer;
+		const got = await session.handle("GET", "/place/scene", {
+			query: { stamp: unknown.stamp, since: "place.rbxl:never" },
+		});
+		expect((unknown.carried?.scene as { patch?: boolean }).patch).toBeUndefined();
+		expect(wire(unknown.carried?.scene)).toEqual(wire(got));
+		expect(wire(unknown.carried?.outline)).toEqual(wire(loaded().outline));
+	});
+
+	it("is added to every route that changes the place, and never fails the change", async () => {
+		const { session, loaded } = await open(rich());
+		const place = loaded();
+		const ctx: ExtensionContext = {
+			project: () => session.current as OpenProject,
+			current: () => session.current,
+			loadPlace: async () => place,
+		};
+		const asked: string[] = [];
+		const core = Object.fromEntries(
+			[...PLACE_EDITS, "POST /place/save", "GET /place"].map((route) => [
+				route,
+				async () => {
+					asked.push(route);
+					return { stamp: place.stamp, route };
+				},
+			]),
+		);
+		const routes = placeEditorRoutes(ctx, {}, core);
+		// Its own routes, and the session's that change the place: no others.
+		expect(
+			Object.keys(routes)
+				.filter((route) => route in core)
+				.sort(),
+		).toEqual([...PLACE_EDITS].sort());
+		for (const route of PLACE_EDITS) {
+			const answer = (await routes[route]({ query: { scene: "place.rbxl:before" } })) as Answer & {
+				route: string;
+			};
+			expect(answer.route).toBe(route);
+			expect(answer.carried?.scene, route).toBeDefined();
+			// Not asked: the session's answer, the very object.
+			const plain = await routes[route]({});
+			expect("carried" in (plain as object)).toBe(false);
+		}
+		expect(asked).toEqual(PLACE_EDITS.flatMap((route) => [route, route]));
+
+		// A change refused is refused as it was, and nothing is asked of the scene.
+		const loads = vi.fn(async () => place);
+		const refusing = placeEditorRoutes(
+			{ ...ctx, loadPlace: loads },
+			{},
+			{
+				"POST /place/property": async () => {
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				},
+				// An answer that names no version, and one of a version the place has left.
+				"POST /place/tag": async () => ({ ok: true }),
+				"POST /place/attribute": async () => ({ stamp: "place.rbxl:gone" }),
+			},
+		);
+		await expect(
+			refusing["POST /place/property"]({ query: { scene: "place.rbxl:before" } }),
+		).rejects.toThrow("The place file has changed");
+		expect(loads).not.toHaveBeenCalled();
+		const query = { scene: "place.rbxl:before" };
+		expect(await refusing["POST /place/tag"]({ query })).toEqual({ ok: true });
+		expect(await refusing["POST /place/attribute"]({ query })).toEqual({
+			stamp: "place.rbxl:gone",
+		});
+
+		// A scene that cannot be made leaves the answer as the change gave it.
+		const failing = placeEditorRoutes(
+			{
+				...ctx,
+				loadPlace: async () => {
+					throw new Error("unreadable");
+				},
+			},
+			{},
+			{ "POST /place/tag": async () => ({ stamp: place.stamp }) },
+		);
+		expect(await failing["POST /place/tag"]({ query })).toEqual({ stamp: place.stamp });
 	});
 });
 

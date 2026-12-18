@@ -32,6 +32,7 @@ import {
 } from "../server/project.js";
 import { RobloxSignIn } from "../server/roblox/signin.js";
 import { ApiSession, type ErrorBody, errorResponse } from "../server/routes.js";
+import { answerRequest } from "./answer.js";
 import { DirectoryFs, mountFor } from "./directoryFs.js";
 import { useFilesystem, usingVolume, volume } from "./host.js";
 import { opfsStore, persistence } from "./persist.js";
@@ -212,24 +213,21 @@ async function dynamicCompile(method: string, path: string, body: unknown): Prom
 	}
 }
 
-/** One route, answered as the daemon would answer it. */
+/**
+ * One route, answered as the daemon would answer it (`answer.ts`): the
+ * answer's JSON as text for the page to read once, and the binary in it as
+ * buffers moved to the page with the message.
+ */
 async function request(message: ApiRequestMessage): Promise<void> {
-	try {
+	const { reply, transfer, body, ok } = await answerRequest(async (method, path, req) => {
 		await ready;
-		const payload = await session.handle(message.method, message.path, {
-			query: message.query,
-			body: message.body,
-		});
-		post({ kind: "response", id: message.id, status: 200, payload });
-	} catch (err) {
-		// The same mapping `app.ts` makes for Express, so a failure reads the same
-		// whichever host answered it.
-		post({ kind: "response", id: message.id, ...answer(err) });
-		return;
-	}
+		return session.handle(method, path, req);
+	}, message);
+	self.postMessage(reply, transfer);
+	if (!ok) return;
 	// After the reply, so the save is confirmed before the compile it causes
 	// starts reporting on itself.
-	await dynamicCompile(message.method, message.path, message.body);
+	await dynamicCompile(message.method, message.path, body);
 	// Anything that is not a read may have changed the volume, and the
 	// compile above writes too. Debounced, so a burst costs one write. Not a
 	// download, which runs beside the queue and keeps to the browser's storage.

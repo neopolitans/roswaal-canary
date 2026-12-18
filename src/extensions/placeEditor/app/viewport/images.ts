@@ -12,7 +12,6 @@
  */
 
 import { api } from "../../../../app/api.js";
-import { fromBase64 } from "../../../../core/base64.js";
 import { assetIdOf } from "../../../../core/rbx/browse.js";
 import { robloxApi } from "../robloxApi.js";
 import type { NotAsked } from "./assetProgress.js";
@@ -162,7 +161,7 @@ export async function bytesOf(
 ): Promise<{ assetTypeId?: number; bytes: Uint8Array } | null> {
 	const answer = await robloxApi.asset(id);
 	if (!answer.found || !answer.data) return null;
-	return { assetTypeId: answer.assetTypeId, bytes: fromBase64(answer.data) };
+	return { assetTypeId: answer.assetTypeId, bytes: answer.data };
 }
 
 /**

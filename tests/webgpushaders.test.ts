@@ -19,7 +19,6 @@ import path from "node:path";
 import { types } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
@@ -45,6 +44,7 @@ import {
 import type { SceneEmitter } from "../src/extensions/placeEditor/core/effects.js";
 import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
 import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+import { dawnGpu } from "./dawnGpu.js";
 
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const WIDTH = 320;
@@ -57,8 +57,7 @@ const held: unknown[] = [];
 async function dawn() {
 	try {
 		const { create, globals } = await import("webgpu");
-		const gpu = create([]);
-		held.push(gpu);
+		const gpu = await dawnGpu(create, held);
 		const adapter = await gpu.requestAdapter();
 		held.push(adapter);
 		return adapter

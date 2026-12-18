@@ -28,6 +28,7 @@ import { CSP_HEADER } from "../core/csp.js";
 import { DEMO_PROJECTS } from "../core/demoProjects.js";
 import { ownTable } from "../core/ownTable.js";
 import type { Target } from "../core/schema.js";
+import { frame, frameLength, pack, unframe, WIRE_TYPE } from "../core/wire.js";
 import {
 	type DaemonExtensionOptions,
 	type DaemonExtensions,
@@ -297,6 +298,8 @@ export function createDaemon(
 	let trusted = trustedOrigins(DEFAULT_PORT);
 	guardConnections(app, () => trusted);
 	app.use(express.json({ limit: "32mb" }));
+	// A body with binary in it, framed (`src/core/wire.ts`): read in `route`.
+	app.use(express.raw({ type: WIRE_TYPE, limit: "32mb" }));
 	guardToken(app, token);
 	guardProject(app, session);
 	mountRoutes(app, session);
@@ -453,21 +456,57 @@ function mountRoutes(app: express.Express, session: ApiSession): void {
 /**
  * Wraps a handler so a thrown error becomes a clean JSON response, with the
  * status `errorResponse` gives it -- the same one the web worker answers with.
+ *
+ * A body framed with binary in it is read as it was framed, and an answer
+ * with binary in it is sent so (`src/core/wire.ts`); any other answer is JSON,
+ * as it always was.
  */
-function route(handler: (req: RouteRequest) => Promise<unknown>): express.RequestHandler {
+export function route(handler: (req: RouteRequest) => Promise<unknown>): express.RequestHandler {
 	return (req, res) => {
+		const failed = (err: unknown) => {
+			const { status, body } = errorResponse(err);
+			res.status(status).json(body);
+		};
+		let body: unknown = req.body;
+		try {
+			// A frame another version of the editor made is refused, saying so.
+			if (req.is(WIRE_TYPE) && body instanceof Uint8Array) body = unframe(body);
+		} catch (err) {
+			failed(err);
+			return;
+		}
 		const asRequest: RouteRequest = {
 			query: req.query as Record<string, string | undefined>,
-			body: req.body,
+			body,
 		};
-		handler(asRequest).then(
-			(value) => res.json(value),
-			(err: unknown) => {
-				const { status, body } = errorResponse(err);
-				res.status(status).json(body);
-			},
-		);
+		handler(asRequest).then((value) => {
+			try {
+				sendAnswer(res, value);
+			} catch (err) {
+				failed(err);
+			}
+		}, failed);
 	};
+}
+
+/**
+ * A route's answer on the socket: JSON, or with binary in it, one framed body
+ * whose parts are written from where they are, never made text or copied.
+ */
+function sendAnswer(res: express.Response, value: unknown): void {
+	const packed = pack(value);
+	if (packed.refs.length === 0) {
+		// Its JSON is made already: sent as `res.json` sends it.
+		if (packed.json === undefined) res.json(value);
+		else res.type("json").send(packed.json);
+		return;
+	}
+	const pieces = frame(packed);
+	res.status(200);
+	res.setHeader("Content-Type", WIRE_TYPE);
+	res.setHeader("Content-Length", frameLength(pieces));
+	for (const piece of pieces) res.write(piece);
+	res.end();
 }
 
 /** The routes only a daemon has: its event stream, and stopping it. */

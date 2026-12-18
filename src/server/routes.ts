@@ -23,7 +23,6 @@
  */
 
 import { VERSION } from "../cli/version.js";
-import { fromBase64, toBase64 } from "../core/base64.js";
 import { foldToBlock, foldToExpression } from "../core/fold.js";
 import { graphNameOf, importLuau, LARGEST_IMPORT } from "../core/import/fromLuau.js";
 import type { ImportMode, Rewrites, TopLevelLocals } from "../core/import/modes.js";
@@ -49,6 +48,7 @@ import {
 	tagProblem,
 	tagsOf,
 } from "../core/rbx/attributes.js";
+import { isBinaryRbx } from "../core/rbx/binary.js";
 import { blankPlaceBytes, blankPlaceXml } from "../core/rbx/blankPlace.js";
 import {
 	describeInstance,
@@ -56,7 +56,9 @@ import {
 	outlinePlace,
 	type PlaceOutline,
 	propertyEdit,
+	sameOutline,
 } from "../core/rbx/browse.js";
+import { chunkData, readChunks } from "../core/rbx/chunks.js";
 import { documentDifference } from "../core/rbx/compare.js";
 import {
 	ADDED_IF_MISSING,
@@ -188,7 +190,16 @@ import {
 	writeScript,
 	writeSource,
 } from "./project.js";
-import { fields, need, optionalQuery, query, type RouteRequest, realmOf, text } from "./request.js";
+import {
+	bytes as bytesOf,
+	fields,
+	need,
+	optionalQuery,
+	query,
+	type RouteRequest,
+	realmOf,
+	text,
+} from "./request.js";
 import { instancePathOf, modulesRequiredBy, projectInstances, requireCycles } from "./requires.js";
 import {
 	afterMove,
@@ -290,26 +301,27 @@ export interface SessionHooks {
 	 */
 	demos?(): Promise<Record<string, string>>;
 	/**
-	 * CANARY ONLY, to go at the release candidate with `CHECKS_EVERY_EDIT`:
+	 * TESTS ONLY (see `CHECKS_EVERY_EDIT`):
 	 * whether each place edit kept in the document is held to a reading of the
 	 * bytes written. A canary build's does unless told not to; a test says.
 	 */
 	checkPlaceEdits?: boolean;
-	/** CANARY ONLY: how long after the last edit that check runs; a test says 0. */
+	/** TESTS ONLY: how long after the last edit that check runs; a test says 0. */
 	checkPlaceEditsAfter?: number;
 }
 
 /**
- * CANARY ONLY, to go at the release candidate: a canary build reads the place
- * written by its edits and holds the document it kept to that reading
- * (`ApiSession.checkKept`). It costs the whole read an edit no longer makes,
- * so it runs once edits pause, CHECK_AFTER_MS after the last, and an edit
- * itself takes what a release build's does: timings on a canary stay true.
- * Where they differ, the document is let go and the next property change is
- * refused, saying so. A release build leaves the check to Save and Export.
- * The server has no channel of its own: a canary's version says it is one.
+ * Whether a session holds the document it keeps for edits to a reading of
+ * the place written, once edits pause (`ApiSession.checkLater`). No build
+ * does: canaries did until the 1.1.0 release candidate, and found nothing
+ * in the author's use; it cost the whole read an edit no longer makes. A
+ * test asks for it with `checkPlaceEdits`, as a second oracle for what it
+ * holds. Save and Export still read the place whole (heldToKept).
  */
-const CHECKS_EVERY_EDIT = /-canary\b/.test(VERSION);
+const CHECKS_EVERY_EDIT = false;
+
+/** How many versions' outlines are held for an asker to be told its own still stands. */
+const OUTLINES_HELD = 4;
 const CHECK_AFTER_MS = 1500;
 
 /**
@@ -325,9 +337,19 @@ export class ApiSession {
 	 * would cost more than every answer together.
 	 */
 	private place: LoadedPlace | null = null;
-	/** CANARY ONLY: the check waiting for edits to pause, and what one found. */
+	/** TESTS ONLY: the check waiting for edits to pause, and what one found. */
 	private pendingCheck: { timer: ReturnType<typeof setTimeout>; run: () => void } | null = null;
 	private drift: { root: string; differs: string } | null = null;
+
+	/**
+	 * The outline of each version of the place lately read, by project and
+	 * stamp: the last OUTLINES_HELD. One who holds an earlier version's
+	 * outline and asks for the place (`GET /place`, `known` with
+	 * `outline=held`) is told when the outline is that one still, and is not
+	 * sent every instance's name again for a change that renamed, added,
+	 * moved and removed none: a value set, a drag.
+	 */
+	private outlines = new Map<string, PlaceOutline>();
 
 	/**
 	 * What `GET /place/services` found, kept between asks: the DataModel
@@ -656,12 +678,12 @@ export class ApiSession {
 		for (let n = 1; n < EDIT_RUN && oldest.earlier; n++) oldest = oldest.earlier;
 		oldest.earlier = undefined;
 		this.place = { root: was.root, stamp, doc: was.doc, outline, order, index, edit };
-		// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+		// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 		if (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT) this.checkLater(stamp, after);
 	}
 
 	/**
-	 * CANARY ONLY: once edits pause, the document kept held to a reading of
+	 * TESTS ONLY: once edits pause, the document kept held to a reading of
 	 * the place last written. Each edit puts it off again, so a run of them,
 	 * a drag's, is read once; an edit made since leaves it to that one's.
 	 */
@@ -691,7 +713,7 @@ export class ApiSession {
 	}
 
 	/**
-	 * CANARY ONLY: what the check found after an earlier edit to this project,
+	 * TESTS ONLY: what the check found after an earlier edit to this project,
 	 * said once, at the next change of any kind; the change is not made.
 	 */
 	private reportDrift(project: OpenProject): void {
@@ -704,7 +726,7 @@ export class ApiSession {
 		);
 	}
 
-	/** CANARY ONLY: the check now, if one is waiting; a test's way to wait for it. */
+	/** TESTS ONLY: the check now, if one is waiting; a test's way to wait for it. */
 	checkKept(): void {
 		if (!this.pendingCheck) return;
 		clearTimeout(this.pendingCheck.timer);
@@ -723,19 +745,35 @@ export class ApiSession {
 		file: string,
 		edits: UnsavedPlace,
 		doing: "saved" | "exported",
+		fast = false,
 	): void {
 		let differs: string | undefined;
 		let unreadable: string | undefined;
-		try {
-			const read = readRbx(edits.bytes);
-			const kept = this.place;
-			if (kept?.root === project.root && kept.stamp === edits.stamp)
-				differs = documentDifference(kept.doc, read);
-		} catch (err) {
-			if (!(err instanceof RbxError)) throw err;
-			unreadable = errorMessage(err);
-			differs = "whether they can be read at all";
+		// Fast Export (the developer's choice): a binary place is held only to
+		// being whole -- every chunk framed and opening to its length, END last
+		// -- not read and compared. An XML place is read whole either way:
+		// reading it is the check.
+		if (fast && isBinaryRbx(edits.bytes)) {
+			try {
+				for (const chunk of readChunks(edits.bytes)) chunkData(chunk);
+				return;
+			} catch (err) {
+				if (!(err instanceof RbxError)) throw err;
+				unreadable = errorMessage(err);
+				differs = "whether they can be read at all";
+			}
 		}
+		if (differs === undefined)
+			try {
+				const read = readRbx(edits.bytes);
+				const kept = this.place;
+				if (kept?.root === project.root && kept.stamp === edits.stamp)
+					differs = documentDifference(kept.doc, read);
+			} catch (err) {
+				if (!(err instanceof RbxError)) throw err;
+				unreadable = errorMessage(err);
+				differs = "whether they can be read at all";
+			}
 		if (differs === undefined) return;
 		this.place = null;
 		// Every view of the place (outline, Properties, the 3D view) is kept
@@ -902,18 +940,27 @@ export class ApiSession {
 	/** The project's place, parsed, from the cache while its bytes are unchanged. */
 	private async loadPlace(project: OpenProject, file: string): Promise<LoadedPlace> {
 		const { bytes, stamp } = await this.placeBytes(project, file);
-		if (this.place?.root === project.root && this.place.stamp === stamp) return this.place;
-		// Just written here, and read back then: see takeReadBack.
-		const doc = takeReadBack(bytes) ?? readRbx(bytes);
-		const { outline, order } = outlinePlace(doc);
-		const index = new Map(order.map((inst, i) => [inst, i]));
-		this.place = { root: project.root, stamp, doc, outline, order, index };
+		if (this.place?.root !== project.root || this.place.stamp !== stamp) {
+			// Just written here, and read back then: see takeReadBack.
+			const doc = takeReadBack(bytes) ?? readRbx(bytes);
+			const { outline, order } = outlinePlace(doc);
+			const index = new Map(order.map((inst, i) => [inst, i]));
+			this.place = { root: project.root, stamp, doc, outline, order, index };
+		}
+		// Every version passes here before the next is made: its outline, for `outlines`.
+		const key = `${project.root}\0${stamp}`;
+		this.outlines.delete(key);
+		this.outlines.set(key, this.place.outline);
+		for (const old of this.outlines.keys()) {
+			if (this.outlines.size <= OUTLINES_HELD) break;
+			this.outlines.delete(old);
+		}
 		return this.place;
 	}
 
 	/** The route table, gathered from one method per area. */
 	private build(): Record<string, RouteHandler> {
-		return {
+		const core: Record<string, RouteHandler> = {
 			...this.projectRoutes(),
 			...this.placeRoutes(),
 			...this.luauRoutes(),
@@ -922,17 +969,22 @@ export class ApiSession {
 			...this.entryRoutes(),
 			...this.packRoutes(),
 			...this.compileRoutes(),
+		};
+		return {
+			...core,
+			// Given the routes above: an extension may add to what one answers.
 			...extensionRoutes(
 				{
 					project: () => this.project(),
 					current: () => this.current,
 					loadPlace: (project, file) => this.loadPlace(project, file),
-					// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+					// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 					...((this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT)
 						? { checkEditsAfter: this.hooks.checkPlaceEditsAfter ?? CHECK_AFTER_MS }
 						: {}),
 				},
 				this.hooks.extensions,
+				core,
 			),
 		};
 	}
@@ -1143,9 +1195,22 @@ export class ApiSession {
 				// The asker has this version's outline already (`known`): the rest
 				// without it, rather than every instance again for a change elsewhere
 				// in the project, which a compile makes every time.
-				if (text(req.query?.known) === loaded.stamp) {
+				const known = text(req.query?.known);
+				if (known === loaded.stamp) {
 					const { outline: _kept, ...rest } = answer;
 					return { ...rest, unchanged: true };
+				}
+				// Another version than the asker's, whose outline is the one the
+				// asker says it holds (`outline=held`): the rest, and `sameOutline`,
+				// rather than the outline again after a value was set or a model
+				// dragged, as it was after every one (467 kB of a place of 22,000).
+				const was =
+					known !== undefined && req.query?.outline === "held"
+						? this.outlines.get(`${project.root}\0${known}`)
+						: undefined;
+				if (was && sameOutline(was, loaded.outline)) {
+					const { outline: _kept, ...rest } = answer;
+					return { ...rest, sameOutline: true };
 				}
 				return answer;
 			},
@@ -1252,11 +1317,11 @@ export class ApiSession {
 						"A Lune project has no place: there is no DataModel to put one in.",
 					);
 				const inUse = await findPlaceFile(project.root, project.config);
-				const { data, fileName } = fields<{ data: string; fileName: string }>(req);
+				const { data, fileName } = fields<{ data: unknown; fileName: string }>(req);
 				const name = path.basename(need(fileName, "fileName", "Pass the file's name.")).trim();
 				if (!/\.rbxlx?$/i.test(name))
 					throw new UserError(`${name} is not a place: choose a .rbxl or .rbxlx file.`);
-				const bytes = fromBase64(need(data, "data", "Pass the place as base64 `data`."));
+				const bytes = bytesOf(data, "data", "Pass the place's bytes as `data`.");
 				try {
 					readRbx(bytes);
 				} catch (error) {
@@ -1557,7 +1622,7 @@ export class ApiSession {
 					throw err;
 				}
 				const now = await this.stage(project, file, read, after);
-				// CANARY ONLY, to go at the release candidate: see `CHECKS_EVERY_EDIT`.
+				// TESTS ONLY: see `CHECKS_EVERY_EDIT`.
 				// The document kept through the change is held to the place written.
 				if (now.doc === loaded.doc && (this.hooks.checkPlaceEdits ?? CHECKS_EVERY_EDIT))
 					this.checkLater(now.stamp, after);
@@ -1687,7 +1752,7 @@ export class ApiSession {
 			 * place as `GET /place` does, at the same stamp, and `backup`.
 			 */
 			"POST /place/save": async (req) => {
-				const { overwrite } = fields<{ overwrite?: boolean }>(req);
+				const { overwrite, fast } = fields<{ overwrite?: boolean; fast?: boolean }>(req);
 				const project = this.project();
 				const file = await findPlaceFile(project.root, project.config);
 				if (!file) throw new HttpError(404, "The project has no place file.");
@@ -1699,7 +1764,7 @@ export class ApiSession {
 							code: "place-changed-on-disk",
 						});
 					// Nothing reaches the file that has not been read whole.
-					this.heldToKept(project, file, read.edits, "saved");
+					this.heldToKept(project, file, read.edits, "saved", fast === true);
 					const key = path.join(project.root, file);
 					const saving = read.edits;
 					backup = await writePlaceFile(
@@ -1980,12 +2045,12 @@ export class ApiSession {
 			/** A package from a zip: a Wally package where `wally install` puts one, anything else vendored. */
 			"POST /wally/zip": async (req) => {
 				const { data, alias, realm, fileName } = fields<{
-					data: string;
+					data: unknown;
 					alias: string;
 					realm: string;
 					fileName: string;
 				}>(req);
-				const bytes = fromBase64(need(data, "data", "Pass the zip as base64 `data`."));
+				const bytes = bytesOf(data, "data", "Pass the zip's bytes as `data`.");
 				const added = await installZip(this.project(), bytes, {
 					alias,
 					realm: realmOf(realm),
@@ -2891,8 +2956,9 @@ export class ApiSession {
 				const placeRead = placeFile ? await this.placeBytes(project, placeFile) : undefined;
 				const unsaved = placeRead?.edits;
 				// Nor a download: the edits leave the session here as they do at a save.
-				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported");
-				if (placeFile && unsaved) binaries[placeFile] = toBase64(unsaved.bytes);
+				const fast = optionalQuery(req, "fast", ["1"]) === "1";
+				if (placeFile && unsaved) this.heldToKept(project, placeFile, unsaved, "exported", fast);
+				if (placeFile && unsaved) binaries[placeFile] = unsaved.bytes;
 				let place:
 					| {
 							file: string;
@@ -2906,7 +2972,7 @@ export class ApiSession {
 				if (placeFile && modify) {
 					const written = await exportPlace(project, unsaved?.bytes);
 					if (written) {
-						binaries[written.file] = toBase64(written.bytes);
+						binaries[written.file] = written.bytes;
 						place = {
 							file: written.file,
 							stamp: placeRead?.stamp,
@@ -2915,7 +2981,7 @@ export class ApiSession {
 					}
 				}
 				if (place && binaries[place.file] !== undefined) {
-					const bytes = fromBase64(binaries[place.file]!);
+					const bytes = binaries[place.file]!;
 					const own = placeFormatOf(place.file);
 					try {
 						place.convertLoses = leftOutOf(bytes);
@@ -2923,7 +2989,7 @@ export class ApiSession {
 							const converted = convertPlace(bytes, format);
 							const savedAs = place.file.replace(/\.rbxlx?$/i, `.${format}`);
 							delete binaries[place.file];
-							binaries[savedAs] = toBase64(converted.bytes);
+							binaries[savedAs] = converted.bytes;
 							place.savedAs = savedAs;
 							place.leftOut = converted.leftOut;
 						}

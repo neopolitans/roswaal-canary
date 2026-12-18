@@ -47,12 +47,18 @@ export function websiteExtensions(roblox: RobloxSignIn): {
 	return { capabilities: { placeEditor: placeEditor.capabilities }, forget: placeEditor.forget };
 }
 
-/** Every extension's routes, for one session. */
+/**
+ * Every extension's routes, for one session. `core` is the session's own
+ * routes, which know of no extension: one may answer a route of theirs under
+ * its own name, calling the session's and adding to what it answered, never
+ * answering in its place.
+ */
 export function extensionRoutes(
 	ctx: ExtensionContext,
 	capabilities: ExtensionCapabilities = {},
+	core: Readonly<Record<string, RouteHandler>> = {},
 ): Record<string, RouteHandler> {
-	return { ...placeEditorRoutes(ctx, capabilities.placeEditor) };
+	return { ...placeEditorRoutes(ctx, capabilities.placeEditor, core) };
 }
 
 /** The names of what a host gave the extensions, for `/health`'s capability list. */

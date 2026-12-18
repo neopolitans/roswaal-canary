@@ -8,11 +8,12 @@
  * daemon's, made in `../daemon.ts`, and need Node.
  */
 
-import { toBase64 } from "../../../core/base64.js";
+import { handOver } from "../../../core/wire.js";
 import { HttpError, UserError } from "../../../server/errors.js";
 import { findPlaceFile } from "../../../server/project.js";
 import { fields, query, type RouteRequest, text } from "../../../server/request.js";
 import type { RobloxAccount } from "../../../server/roblox/signin.js";
+import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
 import { readLighting } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
@@ -30,6 +31,7 @@ export interface RobloxAssets {
 	held(root: string, ids: readonly string[]): Promise<Record<string, AssetOutcome>>;
 	summary(root: string): Promise<{ count: number; bytes: number }>;
 	clear(root: string): Promise<void>;
+	/** `bytes` are read anew for each asking and kept by no one: the answer gives them away. */
 	read(root: string, id: string): Promise<{ assetTypeId?: number; bytes: Uint8Array } | null>;
 	/** Where copies are kept: the project's folder (the daemon), or this browser (the website). */
 	readonly kept: "project" | "browser";
@@ -51,12 +53,123 @@ export interface PlaceEditorCapabilities {
 
 type RouteHandler = (req: RouteRequest) => Promise<unknown>;
 
-/** The Place Editor's routes for one session. */
+/**
+ * The session's routes that change the place, each answering with the
+ * `stamp` of the version it made. Asked with `scene`, the version whose scene
+ * the 3D view holds, each answers with that version's scene too: see `carrying`.
+ */
+export const PLACE_EDITS = [
+	"POST /place/property",
+	"POST /place/attribute",
+	"POST /place/tag",
+	"POST /place/instance",
+	"POST /place/remove-left",
+] as const;
+
+/**
+ * What `GET /place/scene` answers for `loaded`, to a viewer holding the
+ * scene of the version `since` names. `patched` says whether it is that
+ * scene's changes, which only the same outline's are.
+ */
+function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
+	const { scene, patch } = scenes.answer(loaded, since);
+	// Each kind's rows as they stand: sent as binary (`src/core/wire.ts`), and
+	// still the scene's own here, which is kept for the next change.
+	const encode = (from: PlaceScene["kinds"]) => {
+		const out: Record<string, { data: Float32Array; count: number }> = {};
+		for (const k of SCENE_KINDS) out[k] = { data: from[k].data, count: from[k].count };
+		return out;
+	};
+	if (patch) {
+		return {
+			patched: true,
+			answer: {
+				patch: true,
+				changed: patch.changed,
+				// Highlights gone are null: JSON would drop an undefined, and the viewer keep the old.
+				fields:
+					"highlights" in patch.fields
+						? { ...patch.fields, highlights: patch.fields.highlights ?? null }
+						: patch.fields,
+				kinds: encode(patch.kinds),
+				translucent: encode(patch.translucent),
+				...(patch.ghosts === undefined
+					? {}
+					: { ghosts: patch.ghosts ? encode(patch.ghosts) : null }),
+				lighting: readLighting(loaded.doc),
+			},
+		};
+	}
+	return {
+		patched: false,
+		answer: {
+			...scene,
+			kinds: encode(scene.kinds),
+			translucent: encode(scene.translucent),
+			// Rows too, so listed kind by kind as the others are.
+			...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
+			lighting: readLighting(loaded.doc),
+		},
+	};
+}
+
+/**
+ * A route that changes the place, answering with the scene the change
+ * left when the request asks for it: `scene` in its query names the
+ * version whose scene the 3D view holds, as `since` does for
+ * `GET /place/scene`, and the answer's `carried.scene` is what that route
+ * would answer just then, so the view need not ask.
+ *
+ * `carried.outline` is the place's outline, where the scene is sent whole
+ * (the outline changed: a rename) and the answer does not hold it already.
+ *
+ * Never a reason for the change to fail: it is made by then. A scene that
+ * cannot be answered, or a place changed again meanwhile, is left for the
+ * view to ask for as it did.
+ */
+function carrying(ctx: ExtensionContext, scenes: PlaceScenes, edit: RouteHandler): RouteHandler {
+	return async (req) => {
+		const answer = await edit(req);
+		const since = text(req.query?.scene);
+		if (!since || typeof answer !== "object" || answer === null) return answer;
+		const stamp = (answer as { stamp?: unknown }).stamp;
+		// The same version: there is nothing to draw again.
+		if (typeof stamp !== "string" || stamp === since) return answer;
+		try {
+			const project = ctx.project();
+			const file = await findPlaceFile(project.root, project.config);
+			if (!file) return answer;
+			const loaded = await ctx.loadPlace(project, file);
+			if (loaded.stamp !== stamp) return answer;
+			const { answer: scene, patched } = sceneAnswer(scenes, loaded, since);
+			return {
+				...answer,
+				carried: {
+					scene,
+					...(patched || "outline" in answer ? {} : { outline: loaded.outline }),
+				},
+			};
+		} catch {
+			return answer;
+		}
+	};
+}
+
+/**
+ * The Place Editor's routes for one session. `core` is the session's own
+ * routes: those that change the place are answered here too, with the scene
+ * the change left.
+ */
 export function placeEditorRoutes(
 	ctx: ExtensionContext,
 	capabilities: PlaceEditorCapabilities = {},
+	core: Readonly<Record<string, RouteHandler>> = {},
 ): Record<string, RouteHandler> {
 	const scenes = new PlaceScenes(ctx);
+
+	const edits: Record<string, RouteHandler> = {};
+	for (const route of PLACE_EDITS)
+		if (Object.hasOwn(core, route)) edits[route] = carrying(ctx, scenes, core[route]);
 
 	function ability<K extends keyof PlaceEditorCapabilities>(
 		name: K,
@@ -74,7 +187,7 @@ export function placeEditorRoutes(
 	return {
 		/**
 		 * The place's Workspace for the viewport: one instance buffer per
-		 * shape, as base64, built once per version of the place, with its
+		 * shape, as binary (`src/core/wire.ts`), built once per version of the place, with its
 		 * lighting and Studio's saved camera. A 409 when the place has
 		 * changed since `stamp`, as for an instance.
 		 *
@@ -85,7 +198,8 @@ export function placeEditorRoutes(
 		 * scene's other parts only where they differ. See `sceneDiff.ts`.
 		 *
 		 * After an edit made here the scene is not built again: the one
-		 * before is changed where the place was. See `scenes.ts`.
+		 * before is changed where the place was. See `scenes.ts`. And the
+		 * edit's own answer carries this one, asked with `scene`: see `carrying`.
 		 */
 		"GET /place/scene": async (req) => {
 			const project = ctx.project();
@@ -94,44 +208,10 @@ export function placeEditorRoutes(
 			const loaded = await ctx.loadPlace(project, file);
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
-			const { scene, patch } = scenes.answer(loaded, text(req.query?.since) ?? "");
-			const encode = (from: PlaceScene["kinds"]) => {
-				const out: Record<string, { data: string; count: number }> = {};
-				for (const k of SCENE_KINDS) {
-					const { data, count } = from[k];
-					out[k] = {
-						data: toBase64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)),
-						count,
-					};
-				}
-				return out;
-			};
-			if (patch) {
-				return {
-					patch: true,
-					changed: patch.changed,
-					// Highlights gone are null: JSON would drop an undefined, and the viewer keep the old.
-					fields:
-						"highlights" in patch.fields
-							? { ...patch.fields, highlights: patch.fields.highlights ?? null }
-							: patch.fields,
-					kinds: encode(patch.kinds),
-					translucent: encode(patch.translucent),
-					...(patch.ghosts === undefined
-						? {}
-						: { ghosts: patch.ghosts ? encode(patch.ghosts) : null }),
-					lighting: readLighting(loaded.doc),
-				};
-			}
-			return {
-				...scene,
-				kinds: encode(scene.kinds),
-				translucent: encode(scene.translucent),
-				// Rows too, so encoded: JSON would make each array an object of indices.
-				...(scene.ghosts ? { ghosts: encode(scene.ghosts) } : {}),
-				lighting: readLighting(loaded.doc),
-			};
+			return sceneAnswer(scenes, loaded, text(req.query?.since) ?? "").answer;
 		},
+
+		...edits,
 
 		/** Whether anyone is signed in with Roblox, and who: never a token. */
 		"GET /roblox": async () => {
@@ -206,8 +286,8 @@ export function placeEditorRoutes(
 		},
 
 		/**
-		 * One downloaded asset's bytes, for the place editor to draw: base64,
-		 * as every answer is JSON. Reads only, and asks Roblox nothing; an
+		 * One downloaded asset's bytes, for the place editor to draw: as
+		 * binary (`src/core/wire.ts`). Reads only, and asks Roblox nothing; an
 		 * asset not downloaded yet is `found: false`.
 		 */
 		"GET /roblox/asset": async (req) => {
@@ -220,7 +300,8 @@ export function placeEditorRoutes(
 				available: true,
 				found: true,
 				...(held.assetTypeId !== undefined ? { assetTypeId: held.assetTypeId } : {}),
-				data: toBase64(held.bytes),
+				// Read for this answer and held nowhere else: moved, not copied.
+				data: handOver(held.bytes),
 			};
 		},
 

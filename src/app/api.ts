@@ -6,7 +6,9 @@ import type { InstanceOutline } from "../core/luau/instances.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "../core/rbx/browse.js";
 import type { LeftRow, PlaceReport } from "../core/rbx/placeExport.js";
 import type { RawItem, RawProp } from "../core/rbx/rawValue.js";
+import { frame, handOver, type Packed, pack, unframe, WIRE_TYPE, WireError } from "../core/wire.js";
 import { notePlaceRequest, placeRequestLabel, placeRequestsHeard } from "./editTimings.js";
+import { readPreferences } from "./preferences.js";
 
 /** What adding a package did. See `src/server/wally.ts`. */
 export interface WallyOutcome {
@@ -42,6 +44,7 @@ import type { TypeField } from "../core/typeFields.js";
 import { keyedEventStream } from "./keyedEvents.js";
 import { notePlaceSave } from "./placeSave.js";
 import type { RenameTarget } from "./renameInPlace.js";
+import { askingForScene, sceneTaken } from "./sceneCarry.js";
 
 /**
  * A script with children that became a plain graph again when its last child
@@ -153,6 +156,14 @@ export type PlaceTree =
  */
 export type PlaceSame = Omit<Extract<PlaceTree, { stamp: string }>, "outline"> & {
 	unchanged: true;
+};
+
+/**
+ * `api.placeIfChanged(known, outline)` where the place is another version
+ * with the outline `known` had: all but the outline, which the asker holds.
+ */
+type PlaceSameOutline = Omit<Extract<PlaceTree, { stamp: string }>, "outline"> & {
+	sameOutline: true;
 };
 
 /** A node pack on disk. The daemon's copy is in `src/server/project.ts`. */
@@ -347,11 +358,46 @@ function noted<T extends object>(answer: T): T {
  * How a request reaches whatever is serving the API.
  *
  * `fetch` to the daemon on a developer's machine; a message to a worker holding
- * the project in memory on the hosted editor. It answers a `Response` either
- * way, which is not a formality — it means everything below this line, the
- * error shape and the project guard included, is the same code in both.
+ * the project in memory on the hosted editor. It answers with a status and a
+ * payload either way, which is not a formality — it means everything below
+ * this line, the error shape and the project guard included, is the same code
+ * in both.
+ *
+ * The daemon's answer is a `Response`: JSON, or where it carries binary, one
+ * framed body (`src/core/wire.ts`). The worker's is its message, the payload
+ * read from it with nothing made text and back on the way (`Answered`).
  */
-export type Transport = (url: string, init: RequestInit) => Promise<Response>;
+export type Transport = (url: string, init: ApiInit) => Promise<Response | Answered>;
+
+/** A request as a transport is given it: its body JSON text, or a value split for the wire. */
+export type ApiInit = Omit<RequestInit, "body"> & { body?: string | Packed };
+
+/** An answer that is not a `Response`: its status, and its payload once read. */
+export interface Answered {
+	ok: boolean;
+	status: number;
+	statusText: string;
+	/** The payload. Rejects where there is none to read, as `Response.json` does. */
+	payload(): Promise<unknown>;
+}
+
+/** `init` for `fetch`: a body split for the wire sent as one framed body. */
+function fetchInit(init: ApiInit): RequestInit {
+	const { body } = init;
+	if (body === undefined || typeof body === "string") return init as RequestInit;
+	return {
+		...init,
+		headers: { ...(init.headers as Record<string, string>), "Content-Type": WIRE_TYPE },
+		body: new Blob(frame(body) as BlobPart[]),
+	};
+}
+
+/** What a `Response` holds: a framed body read as it was framed, anything else as JSON. */
+async function readResponse(response: Response): Promise<unknown> {
+	if (response.headers.get("Content-Type")?.startsWith(WIRE_TYPE))
+		return unframe(new Uint8Array(await response.arrayBuffer()));
+	return response.json();
+}
 
 /** What the editor needs of the daemon's event stream. `EventSource` fits it. */
 export interface EventStream {
@@ -359,7 +405,7 @@ export interface EventStream {
 	close(): void;
 }
 
-let transport: Transport = (url, init) => fetch(url, init);
+let transport: Transport = (url, init) => fetch(url, fetchInit(init));
 let openStream: () => EventStream = () => new EventSource("/api/events");
 
 /**
@@ -380,11 +426,13 @@ export function useTransport(next: { request: Transport; events: () => EventStre
  * build's entry point. See `server/token.ts`.
  */
 export function sendDaemonKey(key: string): void {
-	transport = (url, init) =>
-		fetch(url, {
-			...init,
-			headers: { ...(init.headers as Record<string, string>), "X-Roswaal-Token": key },
+	transport = (url, init) => {
+		const sent = fetchInit(init);
+		return fetch(url, {
+			...sent,
+			headers: { ...(sent.headers as Record<string, string>), "X-Roswaal-Token": key },
 		});
+	};
 	openStream = () => keyedEventStream("/api/events", { "X-Roswaal-Token": key });
 }
 
@@ -394,10 +442,11 @@ export function openEventStream(): EventStream {
 }
 
 /**
- * A request to the API with the project's header, answered as JSON or thrown
- * as an error. Exported for extensions, whose routes join the same table.
+ * A request to the API with the project's header, answered with its payload
+ * or thrown as an error. Exported for extensions, whose routes join the same
+ * table. Binary in an answer arrives as binary: typed arrays, where they were.
  */
-export async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(url: string, init?: ApiInit): Promise<T> {
 	// A change to the place, timed for a Stats recording when one is listening.
 	if (placeRequestsHeard() && url.startsWith("/api/place/")) {
 		const from = performance.now();
@@ -426,7 +475,7 @@ function safeJson(text: string): unknown {
 	}
 }
 
-async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
+async function sendRequest<T>(url: string, init?: ApiInit): Promise<T> {
 	const response = await transport(url, {
 		...init,
 		headers: {
@@ -435,7 +484,13 @@ async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
 			...init?.headers,
 		},
 	});
-	const payload = await response.json().catch(() => ({ error: response.statusText }));
+	const payload = await ("payload" in response ? response.payload() : readResponse(response)).catch(
+		(err: unknown) => {
+			// Another version's bytes are never taken for an answer.
+			if (err instanceof WireError) throw err;
+			return { error: response.statusText };
+		},
+	);
 	if (!response.ok) {
 		const body = payload as { error?: string; code?: string; root?: string };
 		if (body.code === "project-changed") {
@@ -450,7 +505,22 @@ async function sendRequest<T>(url: string, init?: RequestInit): Promise<T> {
 const post = <T>(url: string, body: unknown) =>
 	request<T>(url, { method: "POST", body: JSON.stringify(body) });
 
+/** A POST whose body holds binary, sent as binary (`src/core/wire.ts`). */
+const postBinary = <T>(url: string, body: unknown) => {
+	const packed = pack(body);
+	return request<T>(url, { method: "POST", body: packed.refs.length > 0 ? packed : packed.json });
+};
+
 const request = apiRequest;
+
+/**
+ * A change to the place: asked for the 3D view's scene after it where a view
+ * is open, which its answer then carries to the view. See `sceneCarry.ts`.
+ */
+const change = <T extends object>(url: string, body: unknown): Promise<T> => {
+	const asked = askingForScene(url);
+	return post<T>(asked.url, body).then((answer) => sceneTaken(answer, asked.since));
+};
 
 export const api = {
 	/** Called whenever a project is opened, so writes can be guarded. */
@@ -534,10 +604,18 @@ export const api = {
 			...(alias ? { alias } : {}),
 			...(choose ? { choose } : {}),
 		}),
-	/** A package from a zip, base64: a Wally package installed, anything else vendored. */
-	wallyZip: (data: string, fileName: string, alias?: string, realm?: "shared" | "server" | "dev") =>
-		post<WallyOutcome>("/api/wally/zip", {
-			data,
+	/**
+	 * A package from a zip: a Wally package installed, anything else vendored.
+	 * The zip's bytes are given up: sent as they are, and empty afterwards.
+	 */
+	wallyZip: (
+		data: Uint8Array,
+		fileName: string,
+		alias?: string,
+		realm?: "shared" | "server" | "dev",
+	) =>
+		postBinary<WallyOutcome>("/api/wally/zip", {
+			data: handOver(data),
 			fileName,
 			...(alias ? { alias } : {}),
 			...(realm ? { realm } : {}),
@@ -577,9 +655,12 @@ export const api = {
 	/** Copies an instance of the place, `index` in its outline, out to a .rbxm model file. */
 	extractModel: (stamp: string, index: number, to: string) =>
 		post<{ path: string; leftOut: string[] }>("/api/place/extract", { stamp, index, to }),
-	/** A place file the developer has, as the project's place. */
-	addPlaceFile: (fileName: string, data: string) =>
-		post<{ file: string }>("/api/place/import", { fileName, data }),
+	/**
+	 * A place file the developer has, as the project's place. Its bytes are
+	 * given up: sent as they are, and empty afterwards.
+	 */
+	addPlaceFile: (fileName: string, data: Uint8Array) =>
+		postBinary<{ file: string }>("/api/place/import", { fileName, data: handOver(data) }),
 	/** The place as a tree of names and classes, for the DataModel browser. */
 	place: () =>
 		request<PlaceTree>("/api/place").then((tree) => {
@@ -588,10 +669,20 @@ export const api = {
 		}),
 	/**
 	 * The place again, for one that holds version `known` already: without its
-	 * outline (PlaceSame) where it is that version still.
+	 * outline (PlaceSame) where it is that version still. Given the `outline`
+	 * held, another version with the same outline is not sent it again
+	 * either: the place is answered whole, with the outline given.
 	 */
-	placeIfChanged: (known: string) =>
-		request<PlaceTree | PlaceSame>(`/api/place?known=${encodeURIComponent(known)}`).then((tree) => {
+	placeIfChanged: (known: string, outline?: PlaceOutline) =>
+		request<PlaceTree | PlaceSame | PlaceSameOutline>(
+			`/api/place?known=${encodeURIComponent(known)}${outline ? "&outline=held" : ""}`,
+		).then((answer): PlaceTree | PlaceSame => {
+			let tree: PlaceTree | PlaceSame;
+			// Another version with the outline held: the place whole, that outline in it.
+			if (outline && "sameOutline" in answer) {
+				const { sameOutline: _same, ...rest } = answer;
+				tree = { ...rest, outline };
+			} else tree = answer as PlaceTree | PlaceSame;
 			notePlaceSave(tree.file === null ? {} : tree);
 			return tree;
 		}),
@@ -602,6 +693,8 @@ export const api = {
 	placeSave: (overwrite = false) =>
 		post<Extract<PlaceTree, { stamp: string }> & { backup?: string }>("/api/place/save", {
 			overwrite,
+			// Settings › DataModel › Fast Export.
+			fast: readPreferences().fastExport,
 		}).then(noted),
 	/** Lets the place's unsaved edits go: the place is the file again. */
 	placeRevert: () =>
@@ -620,19 +713,19 @@ export const api = {
 	 * until `placeSave`. Answers with the place as it now is, and where the
 	 * instance made or moved now is.
 	 */
-	placeChange: (stamp: string, change: PlaceInstanceChange) =>
-		post<
+	placeChange: (stamp: string, made: PlaceInstanceChange) =>
+		change<
 			Extract<PlaceTree, { stamp: string }> & {
 				index?: number;
 				undo?: PlaceInstanceChange;
 			}
-		>("/api/place/instance", { stamp, ...change }).then(noted),
+		>("/api/place/instance", { stamp, ...made }).then(noted),
 	/**
 	 * Takes scripts an export reports as left in the place out of it, unsaved
 	 * until `placeSave`. `undo` has what undoes each deletion, in the order made.
 	 */
 	placeRemoveLeft: (stamp: string, scripts: Pick<LeftRow, "file" | "path" | "id">[]) =>
-		post<
+		change<
 			Extract<PlaceTree, { stamp: string }> & {
 				removed: number;
 				undo: (PlaceInstanceChange | null)[];
@@ -644,7 +737,7 @@ export const api = {
 	 * now is.
 	 */
 	placeProperty: (stamp: string, index: number, property: string, value: unknown) =>
-		post<PlaceWritten>("/api/place/property", {
+		change<PlaceWritten>("/api/place/property", {
 			stamp,
 			index,
 			property,
@@ -652,21 +745,21 @@ export const api = {
 		}).then(noted),
 	/** Puts back a value a change's `undo` gave, exactly as the file held it. */
 	placeRestoreProperty: (stamp: string, index: number, property: string, raw: RawProp) =>
-		post<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
+		change<PlaceWritten>("/api/place/property", { stamp, index, property, raw }).then(noted),
 	/** Changes, adds or removes one attribute in the place: `value`, `add` with a type, or `remove`. */
 	placeAttribute: (
 		stamp: string,
 		index: number,
-		change: { name: string; value?: unknown; add?: string; remove?: boolean },
+		attribute: { name: string; value?: unknown; add?: string; remove?: boolean },
 	) =>
-		post<PlaceWritten>("/api/place/attribute", {
+		change<PlaceWritten>("/api/place/attribute", {
 			stamp,
 			index,
-			...change,
+			...attribute,
 		}).then(noted),
 	/** Adds or removes one tag in the place. */
 	placeTag: (stamp: string, index: number, tag: string, remove = false) =>
-		post<PlaceWritten>("/api/place/tag", {
+		change<PlaceWritten>("/api/place/tag", {
 			stamp,
 			index,
 			tag,
@@ -749,11 +842,16 @@ export const api = {
 	 * its place holds the project's scripts.
 	 */
 	exportProject: (modify = false, format?: "rbxl" | "rbxlx") => {
-		const query = [modify ? "place=modify" : "", format ? `format=${format}` : ""].filter(Boolean);
+		const query = [
+			modify ? "place=modify" : "",
+			format ? `format=${format}` : "",
+			readPreferences().fastExport ? "fast=1" : "",
+		].filter(Boolean);
 		return request<{
 			name: string;
 			files: Record<string, string>;
-			binaries?: Record<string, string>;
+			/** The project's places and models, each file's bytes. */
+			binaries?: Record<string, Uint8Array>;
 			place?: {
 				file: string;
 				/** The place as read, for `placeRemoveLeft`. */

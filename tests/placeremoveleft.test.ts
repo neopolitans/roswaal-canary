@@ -23,7 +23,6 @@ import {
 	taken,
 	undoSteps,
 } from "../src/app/placeHistory.js";
-import { fromBase64 } from "../src/core/base64.js";
 import { pathOf, stringProp } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import {
@@ -37,7 +36,7 @@ import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, folder, script, service } from "./rbxfixture.js";
 
 type Exported = {
-	binaries: Record<string, string>;
+	binaries: Record<string, Uint8Array>;
 	place?: { file: string; stamp?: string; report?: PlaceReport };
 };
 type Removed = {
@@ -176,7 +175,7 @@ describe("removing scripts left in the place", () => {
 		const links = async () =>
 			JSON.parse(await readFile(path.join(root, LINKS_FILE), "utf8")).scripts as typeof LINKS;
 		/** The place an export hands over, read back. */
-		const placeOf = (out: Exported) => readRbx(fromBase64(out.binaries["place.rbxl"]!));
+		const placeOf = (out: Exported) => readRbx(out.binaries["place.rbxl"]!);
 		return { session, exported, remove, links, placeOf };
 	}
 

@@ -26,6 +26,7 @@ import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
+import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
@@ -66,7 +67,8 @@ import { GizmoSection } from "./GizmoSection.jsx";
 import { StartLogSection } from "./StartLogSection.jsx";
 import { StatsOverlay } from "./StatsOverlay.jsx";
 import { saveFile } from "./saveFile.js";
-import { placeScene, type SceneSince } from "./sceneApi.js";
+import { placeScene } from "./sceneApi.js";
+import { DrawnScenes } from "./sceneDrawn.js";
 import { ModeLegends, ViewKeyOverlay, ViewTiles } from "./ViewParts.jsx";
 import {
 	AB_ROUNDS,
@@ -111,7 +113,6 @@ import {
 import { type HeavyMesh, shortCount } from "./viewport/heaviest.js";
 import { downloadFailures, onDownloadFailures } from "./viewport/images.js";
 import { STUDIO_TOP } from "./viewport/levels.js";
-import { prepareScene } from "./viewport/prepare.js";
 import { probeCost } from "./viewport/probe.js";
 import {
 	areaText,
@@ -203,8 +204,13 @@ export function Viewport({
 	const holder = useRef<HTMLDivElement>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const state = useViewport(controller);
-	// The scene drawn, as the host sent it, and its file: an edit sends what changed since.
-	const drawnScene = useRef<(SceneSince & { file: string }) | null>(null);
+	// The scene drawn, as the host sent it, with its file and outline: an edit
+	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
+	const drawn = useRef<DrawnScenes | null>(null);
+	drawn.current ??= new DrawnScenes();
+	const scenes = drawn.current;
+	// What the place was last read for, so a version an edit's answer carried is not asked for again.
+	const readFor = useRef<{ controller: ViewportController; refreshKey: unknown } | null>(null);
 
 	useEffect(() => {
 		if (!holder.current) return;
@@ -212,75 +218,90 @@ export function Viewport({
 	}, [controller]);
 
 	/** Reads the host's place into the view: see `fromHost`. */
-	const read = useRef<((how: Reading) => void) | null>(null);
+	const read = useRef<((how: Reading, stamp: string | null) => void) | null>(null);
 
+	// The one place a scene from the host reaches the view, asked for or carried.
 	useEffect(() => {
 		let live = true;
 		let running = false;
-		let again: Reading | null = null;
+		let again: { how: Reading; stamp: string | null } | null = null;
+		const project = () => api.projectRoot() ?? "";
+		scenes.show = (next, from) => {
+			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
+			// An edit, or the file saved elsewhere: drawn where it stands, the
+			// rows it changed replaced, rather than the place loaded again.
+			if (from?.file === next.file) controller.updatePlace(place);
+			else controller.setPlace(place);
+			setProblem(null);
+		};
+		// An undo, a redo or a drag is on screen before its answer (placeQueue.ts).
+		// While any waits, each answer's scene is held and not shown: the place
+		// between two of them would move the parts back for a moment.
+		scenes.waits = () => placeQueueBusy(project());
+		const closeTaker = setSceneTaker(scenes);
 		/**
-		 * What the host says the place is, into the view: the one place a
-		 * change's answer reaches the 3D view, whoever made the change. It asks
-		 * the host what changed since the scene drawn (`placeScene`); an answer
-		 * that carries its own scene patch is to be applied here instead.
+		 * What the host says the place is, into the view: the one reader,
+		 * whoever made the change. `stamp` is the version the place is known to
+		 * be at, where one is: a change's answer carries the scene after it
+		 * (`sceneCarry.ts`), so that version is held already, and nothing is
+		 * asked. Otherwise the host is asked what changed since the scene held.
 		 *
-		 * An undo, a redo or a drag is on screen before its answer (placeQueue.ts).
-		 * While any waits, nothing is read: the place between two of them would
-		 * move the parts back for a moment. The last answer comes here, and its
-		 * scene stands, whatever the view had shown (`settled`). After a refusal
-		 * (`whole`): the outline and every row again, nothing kept of what was
-		 * drawn.
+		 * Nothing is read while changes wait their turn. The last answer comes
+		 * here (`settled`), and its scene stands, whatever the view had shown.
+		 * After a refusal (`whole`): the outline and every row asked for again,
+		 * nothing kept of what was held.
 		 */
-		const fromHost = async (how: Reading): Promise<void> => {
-			const project = api.projectRoot() ?? "";
-			if (placeQueueBusy(project)) return;
-			const whole = how === "whole";
+		const fromHost = async (how: Reading, stamp: string | null): Promise<void> => {
+			if (placeQueueBusy(project())) return;
 			// A change queued while this reads is on screen already, and this
 			// reading is of the place before it: let go, for its own answer's.
-			const asked = placeQueueAsked(project);
-			const current = () => live && asked === placeQueueAsked(project);
-			// The place is the version drawn, with steps shown ahead of it since
-			// (a drag and its undo): no scene to ask for, and the one drawn stands.
+			const asked = placeQueueAsked(project());
+			const current = () => live && asked === placeQueueAsked(project());
+			// The scene held is the place's: on screen now, and anything shown
+			// ahead of the place gives way to it (a drag and its undo).
 			const same = () => {
-				if (how === "settled" && current()) controller.showHost();
+				if (!current()) return;
+				if (!scenes.showCurrent() && how === "settled") controller.showHost();
 			};
-			// The version drawn, named: the host answers that it is the same
+			// A change whose answer carried its scene: held by now.
+			await scenes.settled();
+			if (!current()) return;
+			const whole = how === "whole";
+			if (!whole && stamp !== null && scenes.current?.stamp === stamp) return same();
+			// The version held, named: the host answers that it is the same
 			// without the outline. Every project refresh comes here -- each
 			// Dynamic compile -- and the whole outline sent again doubled a
 			// refresh's main-thread time with the 3D view open (22k instances,
 			// 9 Dec 2026).
-			const held = whole ? null : drawnScene.current;
-			const answer = held ? await api.placeIfChanged(held.stamp) : await api.place();
+			const held = whole ? null : scenes.current;
+			const answer = held ? await api.placeIfChanged(held.stamp, held.outline) : await api.place();
 			if (!live) return;
 			if ("unchanged" in answer && answer.file === held?.file) return same();
 			const tree = "unchanged" in answer ? await api.place() : answer;
 			if (tree.file === null) throw new Error("The project has no place file.");
-			const drawn = drawnScene.current?.file === tree.file ? drawnScene.current : null;
-			const was = whole ? null : drawn;
+			const from = scenes.current;
+			const was = !whole && from?.file === tree.file ? from : null;
 			// The same version: nothing to draw again.
 			if (was?.stamp === tree.stamp) return same();
 			const scene = await placeScene(tree.stamp, was ?? undefined);
-			if (!live) return;
-			// The lights' grid off the page, so the place does not hold it.
-			await prepareScene(scene);
 			if (!current()) return;
-			const place = { ...scene, outline: tree.outline, stamp: tree.stamp };
-			// An edit, or the file saved elsewhere: drawn where it stands, the
-			// rows it changed replaced, rather than the place loaded again.
-			if (drawn) controller.updatePlace(place);
-			else controller.setPlace(place);
-			drawnScene.current = { file: tree.file, stamp: tree.stamp, scene };
-			setProblem(null);
+			await scenes.draw(
+				from,
+				{ file: tree.file, stamp: tree.stamp, scene, outline: tree.outline },
+				current,
+			);
 		};
 		// One reading at a time: asked for again meanwhile, it is read once more after.
-		const run = (how: Reading): void => {
+		const run = (how: Reading, stamp: string | null): void => {
 			if (running) {
-				// The most asked of the two: whole, else settled, else what changed.
-				if (again === null || how === "whole" || again === "changed") again = how;
+				// The most asked of the two: whole, else settled, else what changed;
+				// and the later one's version, which is the place's now.
+				const most = again === null || how === "whole" || again.how === "changed" ? how : again.how;
+				again = { how: most, stamp };
 				return;
 			}
 			running = true;
-			void fromHost(how)
+			void fromHost(how, stamp)
 				.catch((err) => {
 					if (live) setProblem(errorMessage(err));
 				})
@@ -288,25 +309,31 @@ export function Viewport({
 					running = false;
 					const next = again;
 					again = null;
-					if (next && live) run(next);
+					if (next && live) run(next.how, next.stamp);
 				});
 		};
 		read.current = run;
 		const stop = onPlaceServer((event) => {
-			if (event.project !== (api.projectRoot() ?? "")) return;
-			if (event.kind === "refused") run("whole");
-			else if (event.kind === "settled") run("settled");
+			if (event.project !== project()) return;
+			if (event.kind === "refused") run("whole", null);
+			else if (event.kind === "settled") run("settled", event.stamp);
 		});
 		return () => {
 			live = false;
 			read.current = null;
 			stop();
+			closeTaker();
 		};
-	}, [controller]);
+	}, [controller, scenes]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and written are when to read the place again.
 	useEffect(() => {
-		read.current?.("changed");
+		// Told only of a change made here (`written`), not that the project was
+		// read again: the version that change made is then the place's.
+		const edited =
+			readFor.current?.controller === controller && readFor.current.refreshKey === refreshKey;
+		readFor.current = { controller, refreshKey };
+		read.current?.("changed", edited && written ? written : null);
 	}, [controller, refreshKey, written]);
 
 	const rise = useFade<HTMLSpanElement>();

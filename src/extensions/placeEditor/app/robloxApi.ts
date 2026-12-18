@@ -50,9 +50,9 @@ export const robloxApi = {
 		}>("/api/roblox/assets/held", { ids }),
 	/** Deletes the open project's downloaded assets: on the website, this browser's. */
 	clearAssets: () => post<{ ok: boolean }>("/api/roblox/assets/clear", {}),
-	/** One downloaded asset's bytes, base64, for the viewer: never fetched from Roblox here. */
+	/** One downloaded asset's bytes, for the viewer: never fetched from Roblox here. */
 	asset: (id: string) =>
-		apiRequest<{ available: boolean; found: boolean; assetTypeId?: number; data?: string }>(
+		apiRequest<{ available: boolean; found: boolean; assetTypeId?: number; data?: Uint8Array }>(
 			`/api/roblox/asset?id=${encodeURIComponent(id)}`,
 		),
 };

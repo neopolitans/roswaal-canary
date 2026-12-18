@@ -6,7 +6,6 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toBase64 } from "../core/base64.js";
 import { errorMessage } from "../core/errorMessage.js";
 import type { ImportMode } from "../core/import/modes.js";
 import { detectTarget } from "../core/import/modes.js";
@@ -384,7 +383,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				const out =
 					answer.source === "zip" && answer.file
 						? await api.wallyZip(
-								toBase64(new Uint8Array(await answer.file.arrayBuffer())),
+								new Uint8Array(await answer.file.arrayBuffer()),
 								answer.file.name,
 								answer.alias,
 								answer.realm,
@@ -484,7 +483,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		async (file: File) => {
 			try {
 				const bytes = new Uint8Array(await file.arrayBuffer());
-				const out = await api.wallyZip(toBase64(bytes), file.name, packageZipFor.current);
+				const out = await api.wallyZip(bytes, file.name, packageZipFor.current);
 				await refreshTree();
 				reportPackage(out);
 			} catch (err) {

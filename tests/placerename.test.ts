@@ -12,7 +12,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renameAnswer, renameRequest } from "../src/app/renameInPlace.js";
-import { fromBase64 } from "../src/core/base64.js";
 import { pathOf, stringProp } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import type { PlaceReport } from "../src/core/rbx/placeExport.js";
@@ -25,7 +24,7 @@ const SSS = "ServerScriptService";
 const GRAPHS = ".roswaal/scripts/ServerScriptService";
 
 type Exported = {
-	binaries: Record<string, string>;
+	binaries: Record<string, Uint8Array>;
 	place?: { file: string; stamp?: string; report?: PlaceReport };
 };
 type Target = { file?: string; stamp?: string; index?: number; path?: string[] };
@@ -118,7 +117,7 @@ describe("renaming a graph with its script in the place", () => {
 			}) as Promise<Renamed>;
 		const exported = () =>
 			session.handle("GET", "/export", { query: { place: "modify" } }) as Promise<Exported>;
-		const placeOf = (out: Exported) => readRbx(fromBase64(out.binaries["place.rbxl"]!));
+		const placeOf = (out: Exported) => readRbx(out.binaries["place.rbxl"]!);
 		const links = async () =>
 			JSON.parse(await readFile(path.join(root, LINKS_FILE), "utf8")).scripts as { file: string }[];
 		return { session, target, rename, exported, placeOf, links, output: output! };

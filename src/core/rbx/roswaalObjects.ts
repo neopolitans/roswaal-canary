@@ -21,7 +21,10 @@ import type { RbxInstance } from "./dom.js";
 export const ROSWAAL_TAG = "RoswaalInstance";
 /** The attribute naming which Roswaal class an object is. */
 export const ROSWAAL_CLASS_ATTRIBUTE = "RoswaalClass";
-/** Roswaal's mark, as the Explorer icon of every Roswaal object. */
+/**
+ * Roswaal's mark, as the Explorer icon of a Roswaal object whose class has
+ * none of its own (`explorerIcon`).
+ */
 export const ROSWAAL_ICON = "rbxassetid://85353969439166";
 
 /** One setting of a Roswaal class, kept as an attribute of the same name. */
@@ -48,16 +51,38 @@ export type RoswaalSetting =
 			kind: "materials";
 			default: Readonly<Record<string, number>>;
 			description: string;
+	  }
+	/**
+	 * One of Enum.Material's items, kept by its name as a string attribute,
+	 * which Studio shows and lets be typed: `SmoothPlastic`. A name this
+	 * Roswaal does not draw is kept and does nothing.
+	 */
+	| { name: string; kind: "material"; default: string; description: string }
+	/** A Color3 attribute, read as `[r, g, b]` from 0 to 255, as Properties shows a colour. */
+	| {
+			name: string;
+			kind: "color";
+			default: readonly [number, number, number];
+			description: string;
 	  };
 
-/** A setting's value as read: a materials setting's is its weights by material name. */
-export type RoswaalValue = boolean | number | Readonly<Record<string, number>>;
+/**
+ * A setting's value as read: a materials setting's is its weights by material
+ * name, a material's its name, and a colour's its `[r, g, b]` from 0 to 255.
+ */
+export type RoswaalValue =
+	| boolean
+	| number
+	| string
+	| readonly number[]
+	| Readonly<Record<string, number>>;
 
 export interface RoswaalClass {
 	name: string;
 	/**
 	 * Where the editor offers to add one: the classes of the instances it is
-	 * listed under. One may be moved anywhere after, as any Folder may.
+	 * listed under, or the Roswaal class of a Roswaal object it is listed
+	 * under (`roswaalHolder`). One may be moved anywhere after, as any Folder may.
 	 */
 	offeredUnder: readonly string[];
 	/**
@@ -66,11 +91,23 @@ export interface RoswaalClass {
 	 */
 	appliesWithin: string;
 	/**
-	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
-	 * icon (a rounded square with the mark), tinted as Roblox's lighting
-	 * effects are. Without one, Roswaal's mark alone.
+	 * The Roswaal class it does something as a child of, where it is a part
+	 * of another's settings: directly inside one that itself applies. Anywhere
+	 * else it is kept and shown, and does nothing.
 	 */
-	icon?: "effect";
+	appliesUnder?: string;
+	/**
+	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
+	 * icon (a rounded square with the mark), and "material" for a material's
+	 * settings within one (a framed checker with the mark), each tinted as
+	 * Roblox's lighting effects are. Without one, Roswaal's mark alone.
+	 */
+	icon?: "effect" | "material";
+	/**
+	 * Its Explorer icon in Studio, an image its author uploaded: without one,
+	 * Roswaal's mark (`ROSWAAL_ICON`).
+	 */
+	explorerIcon?: string;
 	description: string;
 	settings: readonly RoswaalSetting[];
 }
@@ -121,7 +158,46 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 		],
 	},
+	SSRMaterialProperties: {
+		name: "SSRMaterialProperties",
+		offeredUnder: ["SSREffect"],
+		appliesWithin: "Lighting",
+		appliesUnder: "SSREffect",
+		icon: "material",
+		explorerIcon: "rbxassetid://131271910473802",
+		description:
+			"How one material reflects in the SSREffect it is in: how much, and in what colour. It stands for that material over the SSREffect's Materials.",
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Material",
+				kind: "material",
+				default: "SmoothPlastic",
+				description: "The material these settings are for.",
+			},
+			{
+				name: "Reflectance",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"The material reflects at least this much (0 to 1), whatever its parts' Reflectance.",
+			},
+			{
+				name: "Tint",
+				kind: "color",
+				default: [255, 255, 255],
+				description: "The colour the material's reflections are multiplied by.",
+			},
+		],
+	},
 };
+
+/** A class's Explorer icon in Studio: its own, or Roswaal's mark. */
+export function explorerIconOf(known: RoswaalClass): string {
+	return known.explorerIcon ?? ROSWAAL_ICON;
+}
 
 /** A Roswaal object found in a place: its class, where known, and its settings read. */
 export interface RoswaalObject {
@@ -161,6 +237,14 @@ export function roswaalValue(setting: RoswaalSetting, value: unknown): RoswaalVa
 	if (setting.kind === "materials")
 		return typeof value === "string" ? readMaterialWeights(value) : setting.default;
 	if (setting.kind === "bool") return typeof value === "boolean" ? value : setting.default;
+	if (setting.kind === "material")
+		return typeof value === "string" && /^[A-Za-z]+$/.test(value) ? value : setting.default;
+	if (setting.kind === "color")
+		return Array.isArray(value) &&
+			value.length === 3 &&
+			value.every((c) => typeof c === "number" && Number.isFinite(c))
+			? value.map((c) => Math.min(255, Math.max(0, Math.round(c))))
+			: setting.default;
 	return typeof value === "number" && Number.isFinite(value)
 		? Math.min(setting.max, Math.max(setting.min, value))
 		: setting.default;
@@ -178,7 +262,7 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	if (!isRoswaalObject(inst)) return null;
 	const blob = inst.props.get("AttributesSerialize")?.value;
 	const entries = (blob instanceof Uint8Array ? attributeEntries(blob) : []) ?? [];
-	const read = new Map<string, boolean | number | string>();
+	const read = new Map<string, boolean | number | string | number[]>();
 	for (const entry of entries) {
 		const edit = attributeEdit(entry);
 		if (
@@ -186,9 +270,10 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 			(edit.kind === "bool" ||
 				edit.kind === "number" ||
 				edit.kind === "int" ||
-				edit.kind === "string")
+				edit.kind === "string" ||
+				edit.kind === "color")
 		)
-			read.set(entry.name, edit.value as boolean | number | string);
+			read.set(entry.name, edit.value as boolean | number | string | number[]);
 	}
 	const named = read.get(ROSWAAL_CLASS_ATTRIBUTE);
 	const className = typeof named === "string" ? named : "";
@@ -197,4 +282,14 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	for (const setting of known?.settings ?? [])
 		values[setting.name] = roswaalValue(setting, read.get(setting.name));
 	return { inst, className, known, values };
+}
+
+/**
+ * What a class's `offeredUnder` is matched against for `inst` as a parent:
+ * the Roswaal class of a Roswaal object this Roswaal knows, and the class
+ * of anything else. No Roswaal class has a Roblox class's name, so the two
+ * are told apart by the name alone.
+ */
+export function roswaalHolder(inst: RbxInstance): string {
+	return roswaalObject(inst)?.known?.name ?? inst.className;
 }

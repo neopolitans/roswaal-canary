@@ -36,6 +36,7 @@ import {
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
 import {
+	materialChoices,
 	materialNames,
 	materialRows,
 	type RoswaalSection,
@@ -603,6 +604,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	}, [nodes]);
 
 	const classOf = (i: number) => classes![nodes![i][0]];
+	/** The Roswaal class the instance at `i` is shown as, which Add Child… offers its own under. */
+	const shownAt = (i: number) => (place ? roswaalShownAt(place.outline, i, roswaalOn) : undefined);
 	const roswaalOn = useRoswaalObjects();
 
 	const targetOf = useCallback((index: number): PlaceTarget => targetIn(place!, index), [place]);
@@ -1303,18 +1306,24 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			{adding !== null && adding.stamp === place.stamp && nodes![adding.index] && (
 				<ValuePicker
 					what="class"
-					options={addChoices(classOf(adding.index), roswaalOn)}
+					options={addChoices(classOf(adding.index), roswaalOn, shownAt(adding.index))}
 					value=""
-					groupOf={(value) => addGroup(value, classOf(adding.index), roswaalOn)}
-					detailOf={(value) => addDetail(value, classOf(adding.index), roswaalOn)}
+					groupOf={(value) =>
+						addGroup(value, classOf(adding.index), roswaalOn, shownAt(adding.index))
+					}
+					detailOf={(value) =>
+						addDetail(value, classOf(adding.index), roswaalOn, shownAt(adding.index))
+					}
 					// Roswaal's own wear its mark; every other keeps its class icon.
 					iconOf={(value) =>
-						roswaalChoice(value, classOf(adding.index), roswaalOn) && <RoswaalIcon of={value} />
+						roswaalChoice(value, classOf(adding.index), roswaalOn, shownAt(adding.index)) && (
+							<RoswaalIcon of={value} />
+						)
 					}
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
-						const added = addChange(parent, value, classOf(parent), roswaalOn);
+						const added = addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent));
 						setAdding(null);
 						void (async () => {
 							if (await begin()) await change(added, place);
@@ -2336,9 +2345,10 @@ function settingText(value: number): string {
 
 /**
  * A Roswaal object's settings, above the Folder's own properties and headed
- * by its class: a tick for a boolean, a slider across a number's range, and
- * for materials a row each, the material picked from Enum.Material and its
- * weight a slider. Each change is the one attribute written (`settingWrite`),
+ * by its class: a tick for a boolean, a slider across a number's range, a
+ * list of Enum.Material's names by name for a material, a colour's field for
+ * a colour, and for materials a row each, the material picked from
+ * Enum.Material and its weight a slider. Each change is the one attribute written (`settingWrite`),
  * which the Attributes section below goes on showing as it is.
  *
  * A class this Roswaal does not know has no settings to show: a line says so,
@@ -2361,36 +2371,71 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 				{edits.refused.message}
 			</span>
 		);
-	/** A boolean's tick or a number's slider, drawn by the field a property of that kind has. */
+	/**
+	 * A boolean's tick, a number's slider, a colour's field or a material's
+	 * list, drawn by the field a property of that kind has. A material is
+	 * listed as an enum is, by its items' numbers, and written as its name.
+	 */
 	const field = (
 		label: string,
 		busyAs: string,
-		value: boolean | number,
+		value: boolean | number | string | readonly number[],
 		range: SliderRange | null,
-		write: (value: boolean | number, how?: SlideHow) => Promise<void>,
+		write: (value: boolean | number | string | number[], how?: SlideHow) => Promise<void>,
 	) => {
-		const text = typeof value === "number" ? settingText(value) : String(value);
+		const text =
+			typeof value === "number"
+				? settingText(value)
+				: typeof value === "object"
+					? value.join(", ")
+					: String(value);
 		if (!edits)
 			return (
 				<span className="place-prop-shown">
 					<PropValue value={text} />
 				</span>
 			);
-		const edit: PropertyEdit = {
-			stored: label,
-			attribute: true,
-			kind: typeof value === "number" ? "number" : "bool",
-			value,
-		};
+		const items = typeof value === "string" ? materialChoices(value) : undefined;
+		const edit: PropertyEdit =
+			typeof value === "string"
+				? {
+						stored: label,
+						attribute: true,
+						kind: "enum",
+						enum: "Material",
+						value: items!.find((item) => item.name === value)!.value,
+						items,
+					}
+				: typeof value === "object"
+					? { stored: label, attribute: true, kind: "color", value: [...value] }
+					: {
+							stored: label,
+							attribute: true,
+							kind: typeof value === "number" ? "number" : "bool",
+							value,
+						};
 		return (
 			<PropEditor
 				// A slider keeps its field, and the keys, through a run of changes.
 				key={range ? label : `${label}:${text}`}
-				property={{ name: label, type: typeof value, value: text, category: known.name, edit }}
+				property={{
+					name: label,
+					type: typeof value === "object" ? "Color3" : typeof value,
+					value: text,
+					category: known.name,
+					edit,
+				}}
 				edit={edit}
 				busy={edits.busy === busyAs}
 				begin={edits.begin}
-				commit={(next, how) => write(next as boolean | number, how)}
+				commit={(next, how) =>
+					write(
+						items
+							? (items.find((item) => item.value === next)?.name ?? (value as string))
+							: (next as boolean | number | number[]),
+						how,
+					)
+				}
 				range={range}
 			/>
 		);
@@ -2426,7 +2471,7 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 									{field(
 										setting.name,
 										setting.name,
-										value as boolean | number,
+										value as boolean | number | string | readonly number[],
 										range,
 										(next, how) => edits!.setRoswaal(setting, next, how),
 									)}

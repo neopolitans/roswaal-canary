@@ -497,6 +497,47 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 	}, 240_000);
 
 	/**
+	 * An SSRMaterialProperties' Tint: what the floor's material reflects is
+	 * multiplied by it. The Neon block is yellow, so in a floor tinted red
+	 * its image keeps its red and loses its green; a tint on a material the
+	 * place has none of changes nothing.
+	 */
+	it("multiplies a material's reflection by its tint, and leaves the others' as they were", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const region = mirrored();
+		const lit = (tints?: SsrSettings["tints"]) =>
+			litFor(
+				{ ...lighting, post: { ...lighting.post, ssr: { ...SSR, ...(tints ? { tints } : {}) } } },
+				v.features,
+				true,
+			);
+		const v = await viewOf(scene, 21);
+		const plain = await v.drawn(lit());
+		const tinted = await v.drawn(lit({ SmoothPlastic: [1, 0, 0] }));
+		const other = await v.drawn(lit({ Concrete: [1, 0, 0] }));
+		const white = await v.drawn(lit({ SmoothPlastic: [1, 1, 1] }));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("tint-plain", plain);
+		savePng("tint-red", tinted);
+		const [was, now] = [seenIn(plain, region), seenIn(tinted, region)];
+		const said = [
+			`the floor where the block's image lies, a mirror of SmoothPlastic:`,
+			`  untinted:            luminance ${was.luminance.toFixed(3)}, colour ${was.colour}`,
+			`  Tint 255, 0, 0:      luminance ${now.luminance.toFixed(3)}, colour ${now.colour}`,
+			`bytes differing from untinted: Concrete tinted ${differing(plain, other)}, SmoothPlastic tinted white ${differing(plain, white)}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "tint.txt"), said);
+		// Yellow's red is kept and most of its green gone: as bright a red as Neon's shows some yet (113 of 253).
+		expect(was.colour[1], said).toBeGreaterThan(150);
+		expect(now.colour[1], said).toBeLessThan(was.colour[1] * 0.5);
+		expect(Math.abs(now.colour[0] - was.colour[0]), said).toBeLessThan(12);
+		expect(differing(plain, other), said).toBe(0);
+		expect(differing(plain, white), said).toBe(0);
+	}, 240_000);
+
+	/**
 	 * A mirror of a floor with a Texture on it, alone under the sky: no ray
 	 * from it meets anything, so with an SSREffect it shows what it shows
 	 * without one. An image writes its depth nearer than its face by a

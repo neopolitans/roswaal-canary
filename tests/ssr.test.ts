@@ -22,6 +22,7 @@ import {
 import {
 	SSR_BLOCK,
 	SSR_FROM_LEVEL,
+	SSR_TINTS_AT,
 	SSR_WEIGHTS_AT,
 	seenSize,
 	ssrBlock,
@@ -29,6 +30,7 @@ import {
 	ssrNotes,
 	ssrQuality,
 	ssrSpread,
+	ssrTints,
 	ssrWeights,
 } from "../src/extensions/placeEditor/app/viewport/ssr.js";
 import { FULL_QUALITY } from "../src/extensions/placeEditor/app/viewport/view.js";
@@ -119,6 +121,30 @@ describe("SSREffect: its materials and its block", () => {
 		// Plastic is row 0, Rubber the last.
 		expect(block[SSR_WEIGHTS_AT]).toBe(0.25);
 		expect(block[SSR_WEIGHTS_AT + MATERIALS.length - 1]).toBe(0.5);
+		// No tint said: every material's is white.
+		expect(SSR_TINTS_AT).toBeGreaterThanOrEqual(SSR_WEIGHTS_AT + MATERIALS.length);
+		expect(SSR_BLOCK - SSR_TINTS_AT).toBe(MATERIALS.length * 4);
+		expect([...block.subarray(SSR_TINTS_AT)].every((v) => v === 1)).toBe(true);
+	});
+
+	it("gives each material's row its tint, within 0 and 1, and the rest white", () => {
+		const t = ssrTints({ Glass: [1, 0.5, 0], Ice: [2, -1, Number.NaN], NoSuch: [0, 0, 0] });
+		const at = (name: string) => {
+			const row = MATERIALS.findIndex((m) => m.name === name);
+			return [...t.subarray(row * 4, row * 4 + 3)];
+		};
+		expect(t.length).toBe(MATERIALS.length * 4);
+		expect(at("Glass")).toEqual([1, 0.5, 0]);
+		expect(at("Ice")).toEqual([1, 0, 1]);
+		expect(at("Plastic")).toEqual([1, 1, 1]);
+		expect([...ssrTints(undefined)].every((v) => v === 1)).toBe(true);
+		expect([...ssrTints({ toString: [0, 0, 0] } as never)].every((v) => v === 1)).toBe(true);
+		const block = ssrBlock(
+			{ ...SSR, tints: { Plastic: [0.25, 0.5, 0.75] } },
+			ssrQuality(21)!,
+			null,
+		);
+		expect([...block.subarray(SSR_TINTS_AT, SSR_TINTS_AT + 3)]).toEqual([0.25, 0.5, 0.75]);
 	});
 
 	it("says there is no kept frame until one is", () => {

@@ -2,6 +2,9 @@
  * What DataModel's row menu holds, and what its Add Child… picker offers
  * under an instance: the engine's classes that go there, and Roswaal's own
  * (`roswaalObjects.ts`) where the instance is one they are offered under.
+ * That is by its class, or, for a Roswaal object, by the Roswaal class it is
+ * shown as (`shownAs`): an SSREffect is a Folder, and takes what a Folder
+ * does and SSRMaterialProperties besides.
  *
  * A Roswaal class is picked as a class is, from the one list, so there is one
  * place to look for what an instance may hold. What is made of it is not a
@@ -30,16 +33,17 @@ export function roswaalChoice(
 	value: string,
 	parentClass: string,
 	on: boolean,
+	shownAs?: string,
 ): RoswaalClass | undefined {
 	if (!on || isInstanceClass(value)) return undefined;
-	return roswaalClassesFor(parentClass).find((known) => known.name === value);
+	return roswaalClassesFor(shownAs ?? parentClass).find((known) => known.name === value);
 }
 
 /** Every name Add Child… lists under a `parentClass`, by name: with `on` off, the engine's classes alone. */
-export function addChoices(parentClass: string, on: boolean): string[] {
+export function addChoices(parentClass: string, on: boolean, shownAs?: string): string[] {
 	const classes = addableClasses().filter((name) => !parentProblem(name, parentClass));
 	if (!on) return classes;
-	const own = roswaalClassesFor(parentClass)
+	const own = roswaalClassesFor(shownAs ?? parentClass)
 		.map((known) => known.name)
 		.filter((name) => !isInstanceClass(name));
 	return own.length === 0 ? classes : [...classes, ...own].sort();
@@ -50,14 +54,24 @@ export function addChoices(parentClass: string, on: boolean): string[] {
  * under, so it takes the purpose of the service it does something within:
  * SSREffect, drawn inside Lighting, is under Lighting and sky.
  */
-export function addGroup(value: string, parentClass: string, on: boolean): string {
-	const own = roswaalChoice(value, parentClass, on);
+export function addGroup(
+	value: string,
+	parentClass: string,
+	on: boolean,
+	shownAs?: string,
+): string {
+	const own = roswaalChoice(value, parentClass, on, shownAs);
 	return own ? serviceGroup(own.appliesWithin) : classGroup(value);
 }
 
 /** The line under the list for a choice: a class's chain, or what a Roswaal class is made as. */
-export function addDetail(value: string, parentClass: string, on: boolean): string {
-	const own = roswaalChoice(value, parentClass, on);
+export function addDetail(
+	value: string,
+	parentClass: string,
+	on: boolean,
+	shownAs?: string,
+): string {
+	const own = roswaalChoice(value, parentClass, on, shownAs);
 	return own ? `${own.name} › Roswaal object (Folder)` : classDetail(value);
 }
 
@@ -67,8 +81,9 @@ export function addChange(
 	value: string,
 	parentClass: string,
 	on: boolean,
+	shownAs?: string,
 ): PlaceInstanceChange {
-	const own = roswaalChoice(value, parentClass, on);
+	const own = roswaalChoice(value, parentClass, on, shownAs);
 	return own
 		? { kind: "add", index, roswaal: own.name }
 		: { kind: "add", index, className: value, name: value };

@@ -152,7 +152,7 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
-import { SSR_BLOCK, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
+import { SSR_BLOCK, SSR_TINTS_AT, SSR_WEIGHTS_AT, seenSize, ssrBlock, ssrDrawn } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
@@ -366,6 +366,9 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 			// its material's weight, by Intensity, and that share of its
 			// reflection is the kept frame's where the ray meets it (ssrSees).
 			// With Intensity 0, the mirror's own share, of the sky and the cube, as ever.
+			// What it reflects is multiplied by its material's tint (ssrTint), white
+			// for most: the sky's and the cube's with the kept frame's, so a
+			// reflection is one colour where a ray leaves the screen.
 			let wet = ssrU.opt.x * max(mirror, ssrWeight(row));
 			let most = max(mirror, wet);
 			if (most > 0.001) {
@@ -374,7 +377,7 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 					let s = ssrSees(i, n, r, a.y);
 					seen = mix(seen, s.rgb, s.a * wet / most);
 				}
-				c = mix(c, seen, most);
+				c = mix(c, seen * ssrTint(row), most);
 				if (noted) { reflSeen = 1.0 + mix(max(reflSeen - 1.0, 0.0), 1.0, most); }
 			}
 `;
@@ -393,9 +396,11 @@ const SSR_WGSL = /* wgsl */ `// An SSREffect, Roswaal's own (ssr.ts): the frame 
 // how: the halvings after them, the kept frame's smallest level, the reads
 // where the ray lands, and the view's height over its distance (1 / tan of
 // half FieldOfView). mats: each material's weight, by its row (ssrWeights).
-struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_BLOCK - SSR_WEIGHTS_AT) / 4}> };
+// tints: each material's tint, by its row (ssrTints).
+struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_BLOCK - SSR_TINTS_AT) / 4}> };
 @group(0) @binding(28) var<uniform> ssrU: SsrU;
 fn ssrWeight(row: u32) -> f32 { return ssrU.mats[row >> 2u][row & 3u]; }
+fn ssrTint(row: u32) -> vec3f { return ssrU.tints[row].rgb; }
 // A mirrored ray as the kept frame sees it: where it starts and the way it
 // goes, how far it is followed, and its two ends on that frame's screen
 // (-1 to 1) with 1 over their depths, between which a straight line on the

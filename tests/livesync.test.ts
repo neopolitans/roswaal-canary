@@ -301,6 +301,67 @@ describe("Live Sync on a near-empty script (canary.399)", () => {
 		expect(p.code.items).toEqual([{ line: editorLine, text: "lo", why: "unparsed" }]);
 	});
 
+	/** A script that prints three times: lines to type between. */
+	function prints(): NodeScript {
+		const b = new Builder("Main");
+		let last = b.node("script.begin");
+		for (const word of ["a", "b", "c"]) {
+			const print = b.node("debug.print", { id: `print_${word}` });
+			b.lit(print, "value", { t: "string", v: word });
+			b.link(last, "then", print, "in");
+			last = print;
+		}
+		return b.build();
+	}
+	const typedUnder = (lines: string[]) => (code: string) =>
+		code.replace('print("a")', ['print("a")', ...lines].join("\n"));
+
+	it("waits on a table or a call half typed over several lines, at its first line, and refuses nothing", () => {
+		// The error is found on the line that closes what the one above left
+		// open. Taken alone, that line became the missing value, and the next
+		// statement was said not to parse: 'Line 13: Expected "}"…' of a line
+		// that was fine (the review of 18 Dec 2026).
+		for (const lines of [
+			["local t = {", "\ta = 1,", "\tb =", "}"],
+			["foo(1,", ")"],
+			["local t = {", "\ta = 1,", "\tb = {", "\t\tc =", "\t},", "}"],
+		]) {
+			const { preview: p, draft, script } = sync(prints(), typedUnder(lines));
+			const editorLine = draft.split("\n").indexOf(lines[0]) + 1;
+			expect(liveStep(p, false)).toBe("wait-unread");
+			expect(unreadLine(p)).toBe(editorLine);
+			expect(p.code.items).toEqual([{ line: editorLine, text: lines[0], why: "unparsed" }]);
+			// The lines are one Code Block as typed, and the prints are the nodes they were.
+			const code = script.nodes.filter((n) => n.def === "code.custom");
+			expect(code.map((n) => n.literals?.code)).toEqual([{ t: "raw", v: lines.join("\n") }]);
+			expect(p.removed).toEqual([]);
+		}
+	});
+
+	it("takes a line alone only where it stood as a statement, not as a value in a table", () => {
+		// `b c` in a table does not parse; a call in its place does, as the
+		// table's next value. It is not a statement, so the table is taken whole.
+		const lines = ["local t = {", "\ta = 1,", "\tb c", "}"];
+		const { preview: p, draft, script } = sync(prints(), typedUnder(lines));
+		expect(unreadLine(p)).toBe(draft.split("\n").indexOf(lines[0]) + 1);
+		expect(JSON.stringify(script)).not.toContain("__roswaal_unparsed");
+		expect(compile(script, registry).code).toContain("\tb c\n}");
+	});
+
+	it("still takes a half-typed word alone with a table half typed further down", () => {
+		const { preview: p, draft } = sync(prints(), (code) =>
+			code
+				.replace('print("a")', 'print("a")\nlo')
+				.replace('print("c")', 'local t = {\n\tb =\n}\nprint("c")'),
+		);
+		const at = (line: string) => draft.split("\n").indexOf(line) + 1;
+		expect(liveStep(p, false)).toBe("wait-unread");
+		expect(p.code.items.map((item) => [item.line, item.text])).toEqual([
+			[at("lo"), "lo"],
+			[at("local t = {"), "local t = {"],
+		]);
+	});
+
 	it("renames a declared variable as a statement's patch, and applies it", () => {
 		const { preview: p, script } = sync(oneVariable(), (code) =>
 			code.replace("local test = true", "local testTankSpawned = false"),

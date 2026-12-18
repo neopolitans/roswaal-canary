@@ -463,6 +463,19 @@ function importDraft(
 		const error = parseChunk(source).errors[0];
 		return error && { at: lineIndex(source)(error.start).line - 1 - head, error };
 	};
+	/** Whether line `at` of `lines`, which read without error, is a statement by itself. */
+	const standsAlone = (lines: readonly string[], at: number) => {
+		const source = [...draft.directives, ...lines].join("\n");
+		const lineOf = lineIndex(source);
+		let alone = false;
+		visitBlock(parseChunk(source).value, {
+			stat: (stat) => {
+				if (source.slice(stat.start, stat.end).trim() === lines[at].trim())
+					alone ||= lineOf(stat.start).line - 1 - head === at;
+			},
+		});
+		return alone;
+	};
 	for (let tries = 0; tries < 8; tries++) {
 		const found = errorLine(body);
 		if (!found) break;
@@ -475,14 +488,23 @@ function importDraft(
 				line: at + draft.offset + 1,
 			};
 		}
-		// The line alone, where the rest of its run reads without it: a word
-		// half typed under a line just changed is that line, not the run, and
-		// is said to be on its own line (canary.399 named the one above).
+		// The line alone, where the file reads without it: a word half typed
+		// under a line just changed is that line, not the run, and is said to
+		// be on its own line (canary.399 named the one above).
+		//
+		// Only where nothing is left unread, and the line stood as a statement.
+		// The line an error is found on may be one that closes what a line
+		// above left open: the `}` under a field with no value yet, the `)`
+		// under an argument list's last comma. Taken alone, it became that
+		// value, the table or the call stayed open, and the error moved to the
+		// statement after the run -- outside it, which was taken for the rest
+		// reading well: "Line 13: Expected "}"…" of a line that was fine, and
+		// the draft refused (the review of 18 Dec 2026). The run as one
+		// statement, below, reads such lines together.
 		if (!placeholders.has(at) && draft.body[at].trim() !== "") {
 			const trial = [...body];
 			trial[at] = `__roswaal_unparsed_${at}()`;
-			const next = errorLine(trial);
-			if (!next || next.at < hunk.dStart || next.at >= hunk.dEnd) {
+			if (!errorLine(trial) && standsAlone(trial, at)) {
 				placeholders.set(at, draft.body[at].trim());
 				body[at] = trial[at];
 				continue;

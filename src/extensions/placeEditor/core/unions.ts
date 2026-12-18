@@ -27,11 +27,12 @@
  */
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
-import { type RbxInstance, stringProp } from "../../../core/rbx/dom.js";
+import type { RbxInstance } from "../../../core/rbx/dom.js";
 import { readRbx } from "../../../core/rbx/index.js";
 import { addedRows, type CsgNode, type CutFace, cutFaces, takes } from "./csg.js";
 import {
 	buildPlaceScene,
+	contentText,
 	instanceData,
 	type PlaceScene,
 	SCENE_KINDS,
@@ -105,9 +106,9 @@ function bytes(inst: RbxInstance, name: string): Uint8Array | undefined {
 	return v instanceof Uint8Array && v.length > 0 ? v : undefined;
 }
 
-/** The SolidModel asset a union's AssetId names, or none. */
+/** The SolidModel asset a union names, or none: in its Content, else its AssetId (see contentText). */
 export function unionAssetOf(union: RbxInstance): string | undefined {
-	return assetIdOf((stringProp(union, "AssetId") ?? "").trim());
+	return assetIdOf(contentText(union, "AssetId", "Content"));
 }
 
 /** A union's ChildData, where the union itself holds it, read as a model's roots. */

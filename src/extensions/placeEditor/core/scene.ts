@@ -41,6 +41,20 @@ export function benchmarkAsset(name: string): string {
 	return `benchmark/${name}`;
 }
 
+/**
+ * What an instance names as an asset, as text: its Content property's link
+ * (source 1, a uri), as Studio has saved it since the Content type, else the
+ * string it had before. A place saved by today's Studio has only the first
+ * -- a MeshPart's MeshContent with no MeshId, a union's Content with no
+ * AssetId -- and read by the string alone, every MeshPart of one drew as
+ * its box and no union as its parts (18 Dec 2026).
+ */
+export function contentText(inst: RbxInstance, legacy: string, content: string): string {
+	const held = inst.props.get(content)?.value as { source?: number; uri?: unknown } | undefined;
+	if (held?.source === 1 && typeof held.uri === "string" && held.uri.trim()) return held.uri.trim();
+	return (stringProp(inst, legacy) ?? "").trim();
+}
+
 /** An asset id from a ContentId: Roblox's, or one of the benchmark's own. */
 function sceneAssetOf(raw: string): string | undefined {
 	const own = /^roswaal:\/\/benchmark\/([A-Za-z0-9_.-]+)$/.exec(raw);
@@ -814,7 +828,7 @@ export function partOwn(inst: RbxInstance, id: number | undefined, ghost: boolea
 	const through = alpha < 255 || MATERIALS[material].shade === MATERIAL_SHADE.forceField;
 	let mesh: PartRow["mesh"];
 	if (kind === "mesh") {
-		const asset = sceneAssetOf((stringProp(modifier ?? inst, "MeshId") ?? "").trim());
+		const asset = sceneAssetOf(contentText(modifier ?? inst, "MeshId", "MeshContent"));
 		const scale = modifier && (vec3(modifier, "Scale") ?? [1, 1, 1]).map((v, a) => v / size[a]);
 		// A MeshPart's own; a SpecialMesh has no DoubleSided.
 		const doubleSided =

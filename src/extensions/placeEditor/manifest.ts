@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.149.0",
+	version: "0.149.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.149.1",
+			roswaal: "1.1.0-canary.403",
+			date: "2026-12-18",
+			text: "PlaceScenes lets go of its kept scene, and the held scenes of other projects, when the session's place is of another project or read without an edit note (ExtensionContext.watchPlace; the note is looked for a turn later, as stage() attaches it after loadPlace). 182 MB held after a project switch on the large test place, against 44.",
+		},
 		{
 			version: "0.149.0",
 			roswaal: "1.1.0-canary.400",

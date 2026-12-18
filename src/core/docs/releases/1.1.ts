@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.403",
+		date: "2026-12-18",
+		headline: "No page zoom on iPad, and a place left behind is let go.",
+		fixed: [
+			"On iPad, a pinch on anything but the 3D view or a canvas zoomed the whole page. The documentation window still zooms.",
+			"After the 3D view was open, opening another project or reverting the place kept the old place in memory for the rest of the session.",
+			"A change confirmed in a dialog was refused as the place still changing when another change had been made meanwhile.",
+			"Export's Remove from the place could be refused while a change was still on its way. It now waits for it.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.402",
 		date: "2026-12-18",
 		headline: "Up to date with Studio 0.751, Luau 0.750 and StyLua 2.7.0.",

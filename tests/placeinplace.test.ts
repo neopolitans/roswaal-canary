@@ -825,7 +825,8 @@ describe("edits leaving the session, for the file or a download", () => {
 					?.props.get("Reflectance")?.value as number | undefined) ?? 0;
 			// A refusal (409: the place moved under it) is fine; a change answered and then lost is not.
 			if (made instanceof Error) {
-				expect((made as HttpError).status).toBe(409);
+				// Its words with it: a refusal of another kind says what it was.
+				expect((made as HttpError).status, `delay ${delay}: ${made.stack}`).toBe(409);
 				await rm(root, { recursive: true, force: true });
 				continue;
 			}

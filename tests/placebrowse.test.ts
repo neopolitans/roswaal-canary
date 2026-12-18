@@ -448,6 +448,28 @@ describe("A mesh in Properties", () => {
 		expect(mesh).not.toContain("Color");
 	});
 
+	it("keeps a recent Studio's MeshContent and TextureContent under Mesh too", () => {
+		const doc = readRbx(
+			new Uint8Array(
+				readFileSync(path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl")),
+			),
+		);
+		const { order } = outlinePlace(doc);
+		const at = order.findIndex((inst) => inst.className === "MeshPart");
+		const part = order[at];
+		// As a recent Studio saves one: a Content each, and no MeshId or TextureID beside.
+		part.props.delete("MeshId");
+		part.props.delete("TextureID");
+		part.props.set("MeshContent", {
+			type: "Content",
+			value: { source: 1, uri: "rbxassetid://3206642042" },
+		} as never);
+		part.props.set("TextureContent", { type: "Content", value: { source: 0 } } as never);
+		const groups = groupProperties(describeInstance(part, at, () => undefined).properties);
+		const mesh = groups.find(([category]) => category === "Mesh")?.[1].map((p) => p.name) ?? [];
+		expect(mesh).toEqual(expect.arrayContaining(["MeshContent", "TextureContent"]));
+	});
+
 	it("knows an asset id when it sees one", () => {
 		expect(assetIdOf("rbxassetid://83335352151146")).toBe("83335352151146");
 		expect(assetIdOf("http://www.roblox.com/asset/?id=1234")).toBe("1234");

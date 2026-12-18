@@ -360,6 +360,9 @@ const PIVOT_LABELS: Record<string, string> = ownTable({
 const MESH_CLASSES = new Set(["MeshPart", "SpecialMesh", "FileMesh", "BlockMesh", "CylinderMesh"]);
 const MESH_PROPERTIES = new Set([
 	"MeshId",
+	// What a recent Studio saves in their place: a Content each, no string beside.
+	"MeshContent",
+	"TextureContent",
 	"TextureID",
 	"TextureId",
 	"MeshType",

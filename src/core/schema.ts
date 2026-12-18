@@ -795,8 +795,8 @@ export interface RoswaalConfig {
 	/** Live Sync's pause before applying, in milliseconds: one of LIVE_SYNC_PAUSES. */
 	liveSyncPauseMs?: number;
 	/**
-	 * Live Sync applies large edits too: those that re-import the whole file.
-	 * Off, a large edit waits for Apply to graph and its preview.
+	 * Live Sync applies large edits too: see `largeEdit` (liveSync.ts). Off, a
+	 * large edit waits for Apply to graph and its preview.
 	 */
 	liveSyncLarge?: boolean;
 	/**

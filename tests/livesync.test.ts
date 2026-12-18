@@ -13,6 +13,7 @@ import { stopAt } from "../src/app/StepSlider.jsx";
 import { store } from "../src/app/store.js";
 import { liveSyncSections } from "../src/app/Toolbar.jsx";
 import { compile } from "../src/core/compiler/index.js";
+import { importLuau } from "../src/core/import/fromLuau.js";
 import {
 	LIVE_SYNC_PAUSE_DEFAULT,
 	LIVE_SYNC_PAUSES,
@@ -383,20 +384,33 @@ describe("Live Sync on a near-empty script (canary.399)", () => {
 
 	it("applies a whole-file patch that loses nothing worth asking about", () => {
 		const nothing = { comments: 0, groups: [], variables: [], functions: [] };
-		for (const level of ["file", "rebuild"] as const) {
-			expect(liveStep(preview({ level, changed: [node], loses: nothing }), false)).toBe("apply");
-			for (const loses of [
-				{ ...nothing, comments: 1 },
-				{ ...nothing, groups: ["Tuning"] },
-				{ ...nothing, variables: ["speed"] },
-				{ ...nothing, functions: ["greet"] },
-			])
-				expect(liveStep(preview({ level, changed: [node], loses }), false)).toBe("wait-large");
-		}
+		expect(liveStep(preview({ level: "file", changed: [node], loses: nothing }), false)).toBe(
+			"apply",
+		);
+		for (const loses of [
+			{ ...nothing, comments: 1 },
+			{ ...nothing, groups: ["Tuning"] },
+			{ ...nothing, variables: ["speed"] },
+			{ ...nothing, functions: ["greet"] },
+		])
+			expect(liveStep(preview({ level: "file", changed: [node], loses }), false)).toBe(
+				"wait-large",
+			);
 		const gone = Array.from({ length: 10 }, (_, i) => ({ id: `g${i}`, title: "Print" }) as never);
 		expect(liveStep(preview({ level: "file", removed: gone, loses: nothing }), false)).toBe(
 			"wait-large",
 		);
+	});
+
+	it("never rebuilds a graph unasked, whatever the rebuild says it loses", () => {
+		// Rebuilt, every node is placed afresh and every box is gone, though
+		// the names all come back (the author, 18 Dec 2026).
+		const nothing = { comments: 0, groups: [], variables: [], functions: [] };
+		const rebuild = preview({ level: "rebuild", changed: [node], loses: nothing });
+		expect(liveStep(rebuild, false)).toBe("wait-large");
+		expect(liveStep(preview({ level: "rebuild", added: [node] }), false)).toBe("wait-large");
+		// Asked: Large edits set to Applied too.
+		expect(liveStep(rebuild, true)).toBe("apply");
 	});
 
 	it("counts a variable renamed as kept, and one taken away as lost", () => {
@@ -409,6 +423,92 @@ describe("Live Sync on a near-empty script (canary.399)", () => {
 		expect(dropped.preview.loses.variables).toEqual(["size"]);
 		const renamed = sync(graph, (code) => code.replace("local size = 2", "local scale = 2"));
 		expect(renamed.preview.loses.variables).toEqual([]);
+	});
+
+	it("counts what is lost by name: one taken away is lost though an unrelated one is added", () => {
+		const b = new Builder("Main");
+		b.node("script.begin");
+		b.variable("speed", "any", { t: "number", v: 1 });
+		b.variable("size", "any", { t: "number", v: 2 });
+		// As many added as removed, which was taken for a rename.
+		const swapped = sync(b.build(), (code) =>
+			code
+				.replace(/local size = 2\n/, "")
+				.replace("local speed = 1", "local colour = 3\nlocal speed = 1"),
+		);
+		expect(swapped.preview.declarations.variables).toMatchObject({
+			added: ["colour"],
+			removed: ["size"],
+		});
+		expect(swapped.preview.loses.variables).toEqual(["size"]);
+	});
+
+	/** Two functions, each under a comment box, both called. */
+	function twoFunctions(): NodeScript {
+		const imported = importLuau(
+			[
+				"-- Greets",
+				"local function greet()",
+				'\tprint("hi")',
+				"end",
+				"",
+				"-- Parts",
+				"local function part()",
+				'\tprint("bye")',
+				"end",
+				"",
+				"greet()",
+				"part()",
+				"",
+			].join("\n"),
+			{ name: "Main", scriptClass: "Script", target: "roblox", idPrefix: "imp" },
+		);
+		if (!imported.ok) throw new Error(imported.error);
+		return imported.script;
+	}
+	const syncBoxes = (graph: NodeScript, edit: (code: string) => string) => {
+		const boxes = (s: NodeScript) => compile(s, registry, { comments: true });
+		const compiled = boxes(graph);
+		const result = syncbackDraft({
+			graph,
+			compiled,
+			draft: edit(compiled.code),
+			registry,
+			compile: boxes,
+			idPrefix: "live",
+		});
+		if (!result.ok) throw new Error(result.error);
+		return result;
+	};
+
+	it("counts a function taken away as lost though another is added, and one renamed as kept", () => {
+		const swapped = syncBoxes(twoFunctions(), (code) =>
+			code
+				.replace('local function part()\n\tprint("bye")\nend\n', "")
+				.replace("part()\n", "")
+				.replace(
+					"local function greet",
+					'local function other()\n\tprint("x")\nend\n\nlocal function greet',
+				),
+		);
+		expect(swapped.preview.loses.functions).toEqual(["part"]);
+		expect(liveStep(swapped.preview, false)).toBe("wait-large");
+		const renamed = syncBoxes(twoFunctions(), (code) =>
+			code
+				.replace("local function part()", "local function piece()")
+				.replace("part()\n", "piece()\n"),
+		);
+		expect(renamed.preview.loses.functions).toEqual([]);
+	});
+
+	it("counts a comment box the draft no longer has", () => {
+		const graph = twoFunctions();
+		expect(graph.comments.map((c) => c.text)).toEqual(["Greets", "Parts"]);
+		const dropped = syncBoxes(graph, (code) => code.replace("-- Parts\n", ""));
+		expect(dropped.preview.comments.removed).toEqual(["Parts"]);
+		expect(dropped.preview.loses.comments).toBe(1);
+		const kept = syncBoxes(graph, (code) => code.replace('print("hi")', 'print("hello")'));
+		expect(kept.preview.loses.comments).toBe(0);
 	});
 });
 

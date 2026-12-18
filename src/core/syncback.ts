@@ -132,8 +132,8 @@ export interface SyncbackPreview {
 	/**
 	 * What the patch takes away that is worth asking about before a
 	 * whole-file patch: comment boxes (with their colours), the Variables
-	 * panel's groups, and variables and functions it removes, not counting
-	 * one renamed (as many added as removed).
+	 * panel's groups, and the variables and functions it takes away, by
+	 * name. One renamed is kept: it is the one it was, under its new name.
 	 */
 	loses: { comments: number; groups: string[]; variables: string[]; functions: string[] };
 	/** What the patched graph's compile says about the nodes it adds or changes. */
@@ -1851,6 +1851,32 @@ function renamedVariables(ctx: Context, fresh: NodeScript): Map<string, Renamed>
 	return out;
 }
 
+/**
+ * The functions of `was` that `now` no longer has, by name. Not one renamed:
+ * its declaration changed, in the same run of changed lines, into that of a
+ * function the old graph does not have, one for one, as `renamedVariables`
+ * reads a variable's.
+ */
+function goneFunctions(ctx: Context, was: readonly string[], now: readonly string[]): string[] {
+	const gone = was.filter((name) => !now.includes(name));
+	const came = now.filter((name) => !was.includes(name));
+	if (gone.length === 0 || came.length === 0) return gone;
+	const lineOf = (lines: readonly string[], name: string) => {
+		const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const declares = new RegExp(`^\\s*(?:local\\s+)?function\\s+${word}\\s*[(<]`);
+		return lines.findIndex((line) => declares.test(line));
+	};
+	const renamed = new Set<string>();
+	for (const h of ctx.alignment.hunks) {
+		const inOld = (at: number) => at >= h.cStart && at < h.cEnd;
+		const inDraft = (at: number) => at >= h.dStart && at < h.dEnd;
+		const from = gone.filter((name) => inOld(lineOf(ctx.oldBody, name)));
+		const to = came.filter((name) => inDraft(lineOf(ctx.draft.body, name)));
+		if (from.length > 0 && from.length === to.length) for (const name of from) renamed.add(name);
+	}
+	return gone.filter((name) => !renamed.has(name));
+}
+
 /** Each service a file's body fetches at its top, and the local it is fetched into. */
 function serviceLocalsIn(body: readonly string[]): Map<string, string> {
 	const out = new Map<string, string>();
@@ -2241,19 +2267,24 @@ function previewOf(
 				: undefined;
 			return typeof name === "string" && name.trim() !== "" ? [name] : [];
 		});
-	const gone = (was: readonly string[], now: readonly string[]) => {
-		const removedNames = was.filter((n) => !now.includes(n));
-		const addedNames = now.filter((n) => !was.includes(n));
-		return removedNames.length > addedNames.length ? removedNames : [];
-	};
+	// Each by name, not by how many: counted, one taken away with an
+	// unrelated one added was a rename, and nothing was said to be lost (the
+	// review of 18 Dec 2026). A variable renamed is the one that keeps its id
+	// (`renamedVariables`); a function renamed, one whose declaration became
+	// the new one's in the same run of changed lines.
+	const newVarNames = new Set(names(script.variables));
+	const lostVariables = old.variables
+		.filter((v) => !newVars.has(v.id) && !newVarNames.has(v.name))
+		.map((v) => v.name);
+	const lostFunctions = goneFunctions(ctx, functionNames(old), functionNames(script));
 	const groupsOf = (s: NodeScript) => [
 		...new Set(s.variables.flatMap((v) => (v.group ? [v.group] : []))),
 	];
 	const loses: SyncbackPreview["loses"] = {
 		comments: old.comments.filter((c) => !keptComments.has(c.id)).length,
 		groups: groupsOf(old).filter((g) => !groupsOf(script).includes(g)),
-		variables: gone(names(old.variables), names(script.variables)),
-		functions: gone(functionNames(old), functionNames(script)),
+		variables: lostVariables,
+		functions: lostFunctions,
 	};
 	const spec = (m: ScriptModule) => `${m.name} = require(${m.specifier})`;
 	const oldMods = new Set((old.modules ?? []).map(spec));

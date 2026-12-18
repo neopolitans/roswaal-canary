@@ -382,6 +382,48 @@ export function editingAPlacePage(): DocPage {
 					"Renaming a graph or folder in Roswaal asks whether its script in the place takes the new name too. " +
 					"Yes, and the next export writes that same script. No, and the old one stays.",
 			},
+
+			{ t: "h", level: 2, text: "Scripting a Roswaal object" },
+			{
+				t: "note",
+				kind: "info",
+				text: "**A canary test.** Roswaal objects are on the canary only, and may change.",
+			},
+			{
+				t: "p",
+				text:
+					"A Roswaal object, such as an SSREffect, is an effect Roblox has no class for. In the " +
+					"place it is a Folder tagged `RoswaalInstance`, with a `RoswaalClass` attribute naming " +
+					"what it is and its settings as attributes. A script finds it by its tag, and reads " +
+					"and sets its attributes.",
+			},
+			{
+				t: "code",
+				lang: "luau",
+				text: code`
+				local CollectionService = game:GetService("CollectionService")
+
+				for _, object in CollectionService:GetTagged("RoswaalInstance") do
+					if object:GetAttribute("RoswaalClass") == "SSREffect" then
+						print(object:GetAttribute("Intensity"))
+						object:SetAttribute("Enabled", false)
+					end
+				end
+				`,
+			},
+			{
+				t: "p",
+				text:
+					"In a game nothing draws it: Roblox has no such effect. Its attributes change only " +
+					"what Roswaal's 3D view draws.",
+			},
+			{
+				t: "p",
+				text:
+					'`Instance.new("SSREffect")` is an error, since there is no such class to make. ' +
+					'`IsA("SSREffect")`, `FindFirstChildOfClass("SSREffect")` and a value typed ' +
+					"`SSREffect` are warnings, in a graph and in code: the object is a Folder.",
+			},
 		],
 	};
 }

@@ -28,12 +28,17 @@ import { bindsParameters } from "../functionBody.js";
 import { crossingLinks, graphExists } from "../functionGraph.js";
 import { argumentProblems } from "../luau/argumentTypes.js";
 import { checkLuau } from "../luau/check.js";
+import {
+	isRoswaalClassName,
+	roswaalClassesInType,
+	roswaalClassMessage,
+} from "../luau/roswaalClasses.js";
 import { LUNE_ROBLOX_DATATYPES } from "../luneApi.js";
 import { callOf, moduleOf, specifierFor } from "../luneCalls.js";
 import { instanceClassInto, typeInto } from "../members.js";
 import { FUNCTION_NODES, HANDLER_NODES, isMethod, RECEIVER, signatureOf } from "../nodes/flow.js";
 import { nodeTitle, REMOVED_NODES, type Registry } from "../nodes/index.js";
-import { memberNameOf } from "../nodes/library.js";
+import { CAST_NODES, memberNameOf } from "../nodes/library.js";
 import { isLuneCall } from "../nodes/lune.js";
 import {
 	functionRefOf,
@@ -43,7 +48,7 @@ import {
 	variableRefOf,
 } from "../nodes/variables.js";
 import { ownTable } from "../ownTable.js";
-import { isService, isSubclassOf } from "../roblox.js";
+import { CLASS_OPTIONS, isService, isSubclassOf } from "../roblox.js";
 import {
 	deprecatedMember,
 	deprecationMessage,
@@ -285,7 +290,19 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 			(literal?.t === "string" || literal?.t === "raw") && literalFits(literal)
 				? literal.v.trim()
 				: "";
-		if (name === "" || isCreatable(name)) continue;
+		if (name === "") continue;
+		// One of Roswaal's own objects is no class at all in a game: its own
+		// message, before a name the data does not know is given the benefit.
+		if (isRoswaalClassName(name)) {
+			out.push({
+				severity: "error",
+				message: roswaalClassMessage(name, "make"),
+				node: node.id,
+				pin: "className",
+			});
+			continue;
+		}
+		if (isCreatable(name)) continue;
 		const instead = creatableInstead(name);
 		out.push({
 			severity: "error",
@@ -298,6 +315,56 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 			node: node.id,
 			pin: "className",
 		});
+	}
+
+	// -- Roswaal's own objects, named as Roblox classes ----------------------
+	//
+	// An SSREffect is a Folder in a game, so a Class Name pin naming one finds
+	// nothing and a type naming one is no type Luau has. Warnings: the script
+	// runs, and does not do what it reads as doing. A type the graph declares
+	// under the same name is the graph's own.
+	const ownTypes = new Set(declaredTypeFields(script).keys());
+	for (const node of script.nodes) {
+		if (node.def === "roblox.instanceNew") continue;
+		for (const pin of registry.get(node.def)?.inputs ?? []) {
+			if (pin.options !== CLASS_OPTIONS) continue;
+			if (script.links.some((l) => l.to.node === node.id && l.to.pin === pin.id)) continue;
+			const literal = node.literals?.[pin.id];
+			const name = literal?.t === "string" && literalFits(literal) ? literal.v.trim() : "";
+			if (!isRoswaalClassName(name)) continue;
+			out.push({
+				severity: "warning",
+				message: roswaalClassMessage(name, "lookup"),
+				node: node.id,
+				pin: pin.id,
+				attention: true,
+			});
+		}
+	}
+	const typed = (text: unknown, at: Pick<Diagnostic, "node" | "pin">) => {
+		if (typeof text !== "string" || text.trim() === "") return;
+		for (const name of roswaalClassesInType(text, { types: ownTypes }))
+			out.push({
+				severity: "warning",
+				message: roswaalClassMessage(name, "type"),
+				...at,
+				...(at.node ? { attention: true } : {}),
+			});
+	};
+	for (const variable of script.variables) typed(variable.type, {});
+	for (const node of script.nodes) {
+		// A variable's type is said once, of the variable, not at each node reading it.
+		if (node.def === "variable.get" || node.def === "variable.set") continue;
+		const config = (node.config ?? {}) as { type?: unknown; params?: unknown };
+		typed(config.type, { node: node.id });
+		if (Array.isArray(config.params))
+			for (const param of config.params as { type?: unknown }[])
+				typed(param?.type, { node: node.id });
+		if (!CAST_NODES.has(node.def)) continue;
+		if (script.links.some((l) => l.to.node === node.id && l.to.pin === "type")) continue;
+		const literal = node.literals?.type;
+		if ((literal?.t === "string" || literal?.t === "raw") && literalFits(literal))
+			typed(literal.v, { node: node.id, pin: "type" });
 	}
 
 	// -- constants ---------------------------------------------------------
@@ -647,9 +714,9 @@ export function validate(script: NodeScript, registry: Registry): Diagnostic[] {
 			}
 			// A method given an argument of a type it does not take.
 			if (!named || problems.length > 0) continue;
-			for (const problem of argumentsOf(literal.v, kind, named)) {
+			for (const problem of argumentsOf(literal.v, kind, named, ownTypes)) {
 				out.push({
-					severity: "warning",
+					severity: problem.error ? "error" : "warning",
 					message: `${problem.message} (line ${problem.line} of this node's code)`,
 					node: node.id,
 					pin: pinId,
@@ -1116,9 +1183,10 @@ function argumentsOf(
 	src: string,
 	kind: "block" | "expression",
 	named: ReadonlyMap<string, string>,
+	types: ReadonlySet<string>,
 ): ReturnType<typeof argumentProblems> {
 	try {
-		return argumentProblems(src, kind, named);
+		return argumentProblems(src, kind, named, { types });
 	} catch (error) {
 		if (isStackOverflow(error)) return [];
 		throw error;

@@ -511,7 +511,7 @@ function CompilingSettings({
 				</Row>
 				<Row
 					label="Large edits"
-					help="An edit that re-imports the whole file, or takes 10 or more nodes out of the graph: shown in Apply's preview, or applied too."
+					help="An edit that takes 10 or more nodes out, or re-imports the whole file and loses comment boxes, groups, variables or functions: shown in Apply's preview, or applied too."
 				>
 					<Toggle
 						on={config.liveSyncLarge === true}

@@ -45,6 +45,7 @@ import { lineIndex, tokenize } from "./luau/lexer.js";
 import { parseChunk } from "./luau/parser.js";
 import { visitBlock } from "./luau/visit.js";
 import { nodeBounds, resolvePins } from "./nodeBox.js";
+import { FUNCTION_NODES } from "./nodes/flow.js";
 import { nodeTitle, type Registry } from "./nodes/index.js";
 import type {
 	Comment,
@@ -128,6 +129,13 @@ export interface SyncbackPreview {
 	comments: { added: string[]; removed: string[]; changed: string[] };
 	/** What Apply loses: comment boxes, colours, pins, layout. */
 	lost: string[];
+	/**
+	 * What the patch takes away that is worth asking about before a
+	 * whole-file patch: comment boxes (with their colours), the Variables
+	 * panel's groups, and variables and functions it removes, not counting
+	 * one renamed (as many added as removed).
+	 */
+	loses: { comments: number; groups: string[]; variables: string[]; functions: string[] };
 	/** What the patched graph's compile says about the nodes it adds or changes. */
 	diagnostics: { severity: "error" | "warning"; message: string; node?: string }[];
 	/**
@@ -449,19 +457,42 @@ function importDraft(
 	const head = draft.directives.length;
 	const body = [...draft.body];
 	const placeholders = new Map<number, string>();
+	const wholeRuns = new Set<number>();
+	const errorLine = (lines: readonly string[]) => {
+		const source = [...draft.directives, ...lines].join("\n");
+		const error = parseChunk(source).errors[0];
+		return error && { at: lineIndex(source)(error.start).line - 1 - head, error };
+	};
 	for (let tries = 0; tries < 8; tries++) {
-		const source = [...draft.directives, ...body].join("\n");
-		const parsed = parseChunk(source);
-		if (parsed.errors.length === 0) break;
-		const at = lineIndex(source)(parsed.errors[0].start).line - 1 - head;
+		const found = errorLine(body);
+		if (!found) break;
+		const { at, error } = found;
 		// The changed run the error is in, taken as one statement of code.
 		const hunk = alignment.hunks.find((h) => h.dEnd > h.dStart && at >= h.dStart && at < h.dEnd);
-		if (!hunk || placeholders.has(hunk.dStart)) {
+		if (!hunk || wholeRuns.has(hunk.dStart)) {
 			return {
-				error: `Line ${at + draft.offset + 1}: ${parsed.errors[0].message}`,
+				error: `Line ${at + draft.offset + 1}: ${error.message}`,
 				line: at + draft.offset + 1,
 			};
 		}
+		// The line alone, where the rest of its run reads without it: a word
+		// half typed under a line just changed is that line, not the run, and
+		// is said to be on its own line (canary.399 named the one above).
+		if (!placeholders.has(at) && draft.body[at].trim() !== "") {
+			const trial = [...body];
+			trial[at] = `__roswaal_unparsed_${at}()`;
+			const next = errorLine(trial);
+			if (!next || next.at < hunk.dStart || next.at >= hunk.dEnd) {
+				placeholders.set(at, draft.body[at].trim());
+				body[at] = trial[at];
+				continue;
+			}
+		}
+		for (let k = hunk.dStart; k < hunk.dEnd; k++) {
+			placeholders.delete(k);
+			body[k] = draft.body[k];
+		}
+		wholeRuns.add(hunk.dStart);
 		const text = draft.body.slice(hunk.dStart, hunk.dEnd);
 		const indent = Math.min(
 			...text.filter((l) => l.trim() !== "").map((l) => /^[ \t]*/.exec(l)?.[0].length ?? 0),
@@ -1088,6 +1119,9 @@ function attempt(
 		const was = oldVarByName.get(v.name);
 		if (was) ids.set(v.id, was);
 	}
+	// A declaration renamed where it stands is the old variable, renamed.
+	const renamed = renamedVariables(ctx, fresh);
+	for (const [f, { was }] of renamed) ids.set(f, was.id);
 	const oldModules = old.modules ?? [];
 	for (const m of fresh.modules ?? []) {
 		const was = oldModules.find((o) => o.name === m.name && o.specifier === m.specifier);
@@ -1641,7 +1675,21 @@ function attempt(
 	}
 
 	// -- declarations ---------------------------------------------------------
-	const variables = mergeVariables(old, fresh, ids, new Set(added), ctx.foldedVariables);
+	const variables = mergeVariables(old, fresh, ids, new Set(added), ctx.foldedVariables, renamed);
+	// What a Get or Set Variable shows of a renamed one.
+	const renamedTo = new Map(
+		[...renamed].flatMap(([f, { was }]) => {
+			const now = fresh.variables.find((v) => v.id === f);
+			return now ? [[was.id, now.name] as const] : [];
+		}),
+	);
+	if (renamedTo.size > 0)
+		for (const [i, node] of nodes.entries()) {
+			const ref = node.config as { variable?: unknown; name?: unknown } | undefined;
+			const name = typeof ref?.variable === "string" ? renamedTo.get(ref.variable) : undefined;
+			if (name !== undefined && typeof ref?.name === "string" && ref.name !== name)
+				nodes[i] = { ...node, config: { ...node.config, name } };
+		}
 	// The import has no word for a declared module -- a `require` it reads
 	// becomes a node -- so the graph's own stay while their lines do. One the
 	// draft newly requires is the node the import made of it: a require is
@@ -1692,6 +1740,8 @@ function mergeVariables(
 	ids: ReadonlyMap<string, string>,
 	added: ReadonlySet<string>,
 	folded: ReadonlySet<string>,
+	/** Draft variables that are old ones renamed where they are declared: see `renamedVariables`. */
+	renamed: ReadonlyMap<string, Renamed> = new Map(),
 ): ScriptVariable[] {
 	const oldByName = new Map(old.variables.map((v) => [v.name, v]));
 	const oldNames = new Set(old.variables.map((v) => v.name));
@@ -1700,16 +1750,27 @@ function mergeVariables(
 		if (n.def === "variable.init")
 			declaredBy.set(String((n.config as { variable?: unknown } | undefined)?.variable), n.id);
 	const out: ScriptVariable[] = fresh.variables
-		.filter((v) => oldNames.has(v.name) || added.has(declaredBy.get(v.id) ?? ""))
+		.filter(
+			(v) => oldNames.has(v.name) || renamed.has(v.id) || added.has(declaredBy.get(v.id) ?? ""),
+		)
 		// One the import could not fold back is the old graph's still.
-		.map((v) =>
-			oldByName.has(v.name) && !folded.has(v.id)
+		.map((v) => {
+			const rename = renamed.get(v.id);
+			if (rename) {
+				// Its description and group stay; what the line says is the draft's.
+				const { was, typed } = rename;
+				const now: ScriptVariable = { ...was, ...v, id: was.id, type: typed ? v.type : was.type };
+				if (v.const === undefined) delete now.const;
+				return now;
+			}
+			return oldByName.has(v.name) && !folded.has(v.id)
 				? (oldByName.get(v.name) as ScriptVariable)
-				: { ...v, id: ids.get(v.id) ?? v.id },
-		);
+				: { ...v, id: ids.get(v.id) ?? v.id };
+		});
 	const names = new Set(out.map((v) => v.name));
+	const renamedOld = new Set([...renamed.values()].map((r) => r.was.id));
 	for (const [i, v] of old.variables.entries()) {
-		if (names.has(v.name)) continue;
+		if (names.has(v.name) || renamedOld.has(v.id)) continue;
 		// Kept only where a node still reads it; otherwise the draft dropped it.
 		const read = old.nodes.some(
 			(n) => (n.config as { variable?: string } | undefined)?.variable === v.id,
@@ -1718,6 +1779,52 @@ function mergeVariables(
 		const before = old.variables[i - 1];
 		const at = before ? out.findIndex((o) => o.name === before.name) + 1 : 0;
 		out.splice(at, 0, v);
+	}
+	return out;
+}
+
+/** An old variable a draft's declaration renames, and whether the line writes its type. */
+interface Renamed {
+	was: ScriptVariable;
+	typed: boolean;
+}
+
+/** The line of `lines` declaring `name` at the top level, `local name` or `const name`, or -1. */
+function declarationLine(lines: readonly string[], name: string): number {
+	const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const declares = new RegExp(`^(?:local|const)\\s+${word}(?![A-Za-z0-9_])`);
+	return lines.findIndex((line) => declares.test(line));
+}
+
+/**
+ * Draft variables that are old ones renamed: an old variable's declaration
+ * changed, in the same run of changed lines, into one of a name the old
+ * graph does not have, one for one and in order. Kept under the old id, a
+ * node that reads it reads it still, and the rename is a statement's patch
+ * rather than a new variable beside one a node keeps.
+ */
+function renamedVariables(ctx: Context, fresh: NodeScript): Map<string, Renamed> {
+	const out = new Map<string, Renamed>();
+	const oldNames = new Set(ctx.old.variables.map((v) => v.name));
+	const freshNames = new Set(fresh.variables.map((v) => v.name));
+	const gone = ctx.old.variables
+		.filter((v) => !freshNames.has(v.name))
+		.map((v) => ({ v, at: declarationLine(ctx.oldBody, v.name) }))
+		.filter(({ at }) => at !== -1 && ctx.alignment.dOf[at] === -1);
+	const came = fresh.variables
+		.filter((v) => !oldNames.has(v.name))
+		.map((v) => ({ v, at: declarationLine(ctx.draft.body, v.name) }))
+		.filter(({ at }) => at !== -1 && ctx.alignment.cOf[at] === -1);
+	for (const h of ctx.alignment.hunks) {
+		const was = gone.filter(({ at }) => at >= h.cStart && at < h.cEnd).sort((a, b) => a.at - b.at);
+		const now = came.filter(({ at }) => at >= h.dStart && at < h.dEnd).sort((a, b) => a.at - b.at);
+		if (was.length === 0 || was.length !== now.length) continue;
+		for (const [i, { v, at }] of now.entries()) {
+			// A type the line does not write is the old one's, not what the
+			// import makes of the value.
+			const typed = /^(?:local|const)\s+[A-Za-z_]\w*\s*:/.test(ctx.draft.body[at]);
+			out.set(v.id, { was: was[i].v, typed });
+		}
 	}
 	return out;
 }
@@ -2075,6 +2182,27 @@ function previewOf(
 		),
 	};
 	for (const name of variables.removed) lost.push(`The variable ${name}`);
+	const functionNames = (s: NodeScript) =>
+		s.nodes.flatMap((n) => {
+			const name = FUNCTION_NODES.has(n.def)
+				? (n.config as { name?: unknown } | undefined)?.name
+				: undefined;
+			return typeof name === "string" && name.trim() !== "" ? [name] : [];
+		});
+	const gone = (was: readonly string[], now: readonly string[]) => {
+		const removedNames = was.filter((n) => !now.includes(n));
+		const addedNames = now.filter((n) => !was.includes(n));
+		return removedNames.length > addedNames.length ? removedNames : [];
+	};
+	const groupsOf = (s: NodeScript) => [
+		...new Set(s.variables.flatMap((v) => (v.group ? [v.group] : []))),
+	];
+	const loses: SyncbackPreview["loses"] = {
+		comments: old.comments.filter((c) => !keptComments.has(c.id)).length,
+		groups: groupsOf(old).filter((g) => !groupsOf(script).includes(g)),
+		variables: gone(names(old.variables), names(script.variables)),
+		functions: gone(functionNames(old), functionNames(script)),
+	};
 	const spec = (m: ScriptModule) => `${m.name} = require(${m.specifier})`;
 	const oldMods = new Set((old.modules ?? []).map(spec));
 	const newMods = new Set((script.modules ?? []).map(spec));
@@ -2108,6 +2236,7 @@ function previewOf(
 			variables,
 		},
 		lost,
+		loses,
 		diagnostics: diagnostics
 			.filter((d) => d.node === undefined || touched.has(d.node))
 			.map((d) => ({

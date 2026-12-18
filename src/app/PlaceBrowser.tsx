@@ -71,15 +71,17 @@ import {
 	setHistory,
 	setPlaceStepper,
 	undoKey,
-	undoSteps,
 } from "./placeHistory.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
 import {
+	PlaceRefusal,
 	placeQueueAsked,
 	placeQueueBusy,
 	queueChange,
 	queueStep,
+	refusalText,
 	stepWaits,
+	undoStepsInTurn,
 } from "./placeQueue.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
@@ -186,12 +188,13 @@ export function rememberRemoval(steps: readonly (PlaceStep | null)[], stamp: str
 /**
  * The Export menu's Undo: puts back what a removal there took, as Ctrl+Z here
  * would one at a time, and the tree follows each version as it does an undo
- * of its own. Stops at a change made since; see `undoSteps`.
+ * of its own. Stops at a change made since; see `undoSteps`. After whatever
+ * is still on its way to the place (placeQueue.ts).
  */
 export function undoRemoval(
 	steps: readonly (PlaceStep | null)[],
 ): Promise<{ undone: number; stamp: string | null }> {
-	return undoSteps(historyKey(), steps, async (stamp, change) => {
+	return undoStepsInTurn(historyKey(), steps, async (stamp, change) => {
 		const answer = await api.placeChange(stamp, change);
 		writtenStamps.add(answer.stamp);
 		treeChanges.add(answer.stamp);
@@ -397,8 +400,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const [menu, setMenu] = useState<{ at: MenuAnchor; index: number } | null>(null);
 	/** The instance a class is being picked to add to. */
 	const [adding, setAdding] = useState<number | null>(null);
-	const [busy, setBusy] = useState(false);
-	// An undo or redo is waiting its turn or on its way: see placeQueue.ts.
+	// A change to the place is waiting its turn or on its way: see placeQueue.ts.
 	const stepping = useSyncExternalStore(onPlaceSteps, () => placeQueueBusy(historyKey()));
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const dragging = useRef<number | null>(null);
@@ -750,30 +752,45 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		[show],
 	);
 
-	/** One change to the tree written, the tree following it and showing what it made or moved. */
+	/**
+	 * One change to the tree written, the tree following it and showing what
+	 * it made or moved. Sent in its turn (placeQueue.ts) behind a value or an
+	 * undo still on its way, where it was dropped before. Not sent where one
+	 * of those may number the instances anew, since it names its own by the
+	 * rows on screen: the note says so.
+	 */
 	const change = useCallback(
 		async (body: PlaceInstanceChange, moved?: { from: string[]; to: string[] }) => {
 			const now = placeRef.current;
-			// Nor while a step waits its turn: it may number the instances anew.
-			if (!now || busy || placeQueueBusy(historyKey())) return;
-			setBusy(true);
+			if (!now) return;
 			setRefusal(null);
+			const label = changeLabel(body, now.outline.nodes);
 			try {
-				const answer = await api.placeChange(now.stamp, body);
-				const label = changeLabel(body, now.outline.nodes);
-				remember(
-					answer.undo ? { kind: "instance", change: answer.undo, label } : null,
-					answer.stamp,
-				);
-				followChange(answer, moved);
-				onChanged?.(answer.stamp);
+				await queueChange(historyKey(), {
+					at: now.stamp,
+					// Every change to the tree may number what follows it anew.
+					renumbers: true,
+					send: async (against) => {
+						const answer = await api.placeChange(against, body);
+						return {
+							stamp: answer.stamp,
+							step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
+							after: () => {
+								followChange(answer, moved);
+								onChanged?.(answer.stamp);
+							},
+						};
+					},
+				});
 			} catch (err) {
-				setRefusal(errorMessage(err));
-			} finally {
-				setBusy(false);
+				setRefusal(
+					err instanceof PlaceRefusal && err.reason !== "refused"
+						? `${label} was not made. ${errorMessage(err)}`
+						: refusalText(err),
+				);
 			}
 		},
-		[busy, followChange, onChanged],
+		[followChange, onChanged],
 	);
 
 	/**
@@ -786,7 +803,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const step = useCallback(
 		(which: Direction) => {
 			const key = historyKey();
-			if (!placeRef.current || busy || !stepWaits(key, which)) return;
+			if (!placeRef.current || !stepWaits(key, which)) return;
 			if (!editable) {
 				showToast({ title: `Could not ${which}`, detail: TURN_ON, tone: "warn" });
 				return;
@@ -858,16 +875,17 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				},
 				done: (s) =>
 					showToast({ title: which === "undo" ? "Undo" : "Redo", detail: s.label, icon: which }),
-				// Kept to try again, and the steps asked after it let go. Read
-				// again: a place changed elsewhere empties the history.
-				failed: (err) => {
-					setRefusal(errorMessage(err));
-					showToast({ title: `Could not ${which}`, detail: errorMessage(err), tone: "warn" });
+				// Kept to try again, and what was asked after it let go, which the
+				// notice says. Read again: a place changed elsewhere empties the history.
+				failed: (err, behind) => {
+					const detail = refusalText(new PlaceRefusal("refused", errorMessage(err), behind));
+					setRefusal(detail);
+					showToast({ title: `Could not ${which}`, detail, tone: "warn" });
 					void load();
 				},
 			});
 		},
-		[busy, editable, followChange, onChanged, load],
+		[editable, followChange, onChanged, load],
 	);
 
 	// Ctrl+Z and Ctrl+Y, or Cmd, while the place has the keys: see `placeHasKeys`.
@@ -1134,9 +1152,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					);
 				})}
 			</div>
-			{(busy || stepping || refusal) && (
+			{(stepping || refusal) && (
 				<p className={cx("place-note", refusal && "place-refused")}>
-					{busy || stepping ? "Changing the place…" : refusal}
+					{stepping ? "Changing the place…" : refusal}
 				</p>
 			)}
 
@@ -1349,7 +1367,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			const writes = typeof write === "function" ? [{ label, write }] : write;
 			let failed: unknown = null;
 			try {
-				const made = await queueChange(historyKey(), {
+				await queueChange(historyKey(), {
 					at: stamp.current,
 					// A Name set sorts the instance elsewhere, and others with it.
 					renumbers: writes.some((w) => w.label === "Name"),
@@ -1401,12 +1419,19 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						};
 					},
 				});
-				if (made === null) throw new Error("The place was still changing.");
 				if (failed) throw failed;
 			} catch (err) {
 				const message = errorMessage(err);
 				setRefused({ name: label, message });
-				onRefused?.(`${target.name}.${label} was not changed`, `${message} It is back as it was.`);
+				const refusal = err instanceof PlaceRefusal ? err : null;
+				// Let go behind another change's refusal: that one's notice says so.
+				if (refusal?.reason !== "behind")
+					onRefused?.(
+						`${target.name}.${label} was not changed`,
+						refusal?.behind
+							? `${message} It is back as it was, and ${refusal.behind}.`
+							: `${message} It is back as it was.`,
+					);
 			} finally {
 				setShown(null);
 				setBusy(null);

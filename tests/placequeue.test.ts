@@ -21,16 +21,19 @@ import {
 import {
 	isMove,
 	onPlaceServer,
+	PlaceRefusal,
 	type PlaceServerEvent,
 	placeQueueAsked,
 	placeQueueBusy,
 	placeQueueIdle,
 	queueChange,
 	queueStep,
+	refusalText,
 	renumbers,
 	type StepHow,
 	setPlacePredictor,
 	stepWaits,
+	undoStepsInTurn,
 } from "../src/app/placeQueue.js";
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -99,7 +102,8 @@ function host(
 			return { stamp: now, inverse: { ...step, label: `~${step.label}` } };
 		},
 		done: (step) => done.push(step.label),
-		failed: (err) => failed.push((err as Error).message),
+		failed: (err, behind) =>
+			failed.push(behind ? `${(err as Error).message} [${behind}]` : (err as Error).message),
 	};
 	return {
 		how,
@@ -115,6 +119,19 @@ function host(
 		},
 	};
 }
+
+/**
+ * How a change ended, where it was not made: why, in what words, and what
+ * was let go after it. Null where it was made.
+ */
+const refusal = (change: Promise<unknown>) =>
+	change.then(
+		() => null,
+		(err: unknown) =>
+			err instanceof PlaceRefusal
+				? { reason: err.reason, message: err.message, behind: err.behind }
+				: { reason: "thrown", message: String(err), behind: null },
+	);
 
 /** The page's turn: what an answer set going has run. */
 const settle = async () => {
@@ -321,7 +338,7 @@ describe("the place's queue of changes", () => {
 		// e and d were made; c was refused; b and a were never sent.
 		expect(place.sent.map((s) => s.label)).toEqual(["e", "d", "c"]);
 		expect(place.done).toEqual(["e", "d"]);
-		expect(place.failed).toEqual(["c is not as it was."]);
+		expect(place.failed).toEqual(["c is not as it was. [2 undos after it were not made]"]);
 		const h = historyOf(key);
 		expect(h.undo.map((s) => s.label)).toEqual(["a", "b", "c"]);
 		expect(h.redo.map((s) => s.label)).toEqual(["~e", "~d"]);
@@ -351,7 +368,9 @@ describe("the place's queue of changes", () => {
 		queueStep(key, "undo", place.how);
 		await settle();
 		expect(place.sent.map((s) => s.label)).toEqual(["elsewhere", "b"]);
-		expect(place.failed).toEqual(["The place file has changed. Reload it."]);
+		expect(place.failed).toEqual([
+			"The place file has changed. Reload it. [1 undo after it was not made]",
+		]);
 		expect(historyOf(key).undo).toHaveLength(2);
 		expect(kinds()).toEqual(["refused"]);
 		stop();
@@ -528,17 +547,55 @@ describe("the place's queue of changes", () => {
 		made(key, "v", [rename("Name")]);
 		queueStep(key, "undo", place.how);
 		let sent = false;
-		const drag = await queueChange(key, {
+		const drag = queueChange(key, {
+			kept: "before",
 			at: "v",
 			send: async () => {
 				sent = true;
 				return { stamp: "never", step: null };
 			},
 		});
-		expect(drag).toBeNull();
+		// Not made, and its asker is told why at once, in words for its notice.
+		const why = await drag.catch((err: unknown) => err);
+		expect(why).toBeInstanceOf(PlaceRefusal);
+		expect(await refusal(drag)).toEqual({
+			reason: "changing",
+			message: "The place was still changing.",
+			behind: null,
+		});
+		expect(refusalText(why)).toBe("The place was still changing.");
 		expect(sent).toBe(false);
 		await place.release();
 		expect(place.done).toEqual(["Name"]);
+		// Nor one let go once that step is answered, by a view still showing the
+		// place as it was before it: told the same, at its turn.
+		made(key, "v.1", [move("earlier")]);
+		queueStep(key, "undo", place.how);
+		const late = refusal(
+			queueChange(key, {
+				kept: "before",
+				at: "v.1",
+				send: async (stamp) => ({ stamp: await place.take(stamp, "late"), step: null }),
+			}),
+		);
+		const stale = refusal(
+			queueChange(key, {
+				kept: "before",
+				at: "v",
+				send: async () => {
+					sent = true;
+					return { stamp: "never", step: null };
+				},
+			}),
+		);
+		await place.release();
+		await place.release();
+		expect(await late).toBeNull();
+		expect(await stale).toMatchObject({
+			reason: "changing",
+			message: "The place was still changing.",
+		});
+		expect(sent).toBe(false);
 	});
 
 	it("lets a drag go with the steps behind a refusal, and says so when it is the one refused", async () => {
@@ -548,24 +605,32 @@ describe("the place's queue of changes", () => {
 		const { kinds, stop } = events(key);
 		queueStep(key, "undo", place.how);
 		let sent = false;
-		const behind = queueChange(key, {
-			at: "v",
-			send: async () => {
-				sent = true;
-				return { stamp: "never", step: null };
-			},
-		});
+		const behind = refusal(
+			queueChange(key, {
+				at: "v",
+				send: async () => {
+					sent = true;
+					return { stamp: "never", step: null };
+				},
+			}),
+		);
 		await place.release();
-		expect(await behind).toBeNull();
+		expect(await behind).toMatchObject({ reason: "behind" });
 		expect(sent).toBe(false);
 		expect(kinds()).toEqual(["refused"]);
+		// The refused step's own notice says what went with it.
+		expect(place.failed).toEqual(["a is not as it was. [1 change after it was not made]"]);
 		const bad = queueChange(key, {
 			at: place.stamp(),
 			send: async (stamp) => ({ stamp: await place.take(stamp, "bad"), step: null }),
 		});
-		const caught = bad.catch((err: Error) => err.message);
+		const caught = refusal(bad);
 		await place.release();
-		expect(await caught).toBe("bad is not as it was.");
+		expect(await caught).toEqual({
+			reason: "refused",
+			message: "bad is not as it was.",
+			behind: null,
+		});
 		expect(kinds()).toEqual(["refused", "refused"]);
 		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["a"]);
 		stop();
@@ -652,7 +717,7 @@ describe("the place's queue of changes", () => {
 				throw new Error("no");
 			},
 		});
-		await bad.catch(() => undefined);
+		expect(await refusal(bad)).toMatchObject({ reason: "refused", message: "no" });
 		expect(heard.at(-1)).toMatchObject({ kind: "refused", ahead: true });
 		stop();
 	});
@@ -777,24 +842,32 @@ describe("the place's queue of changes", () => {
 		// Answered. A value is now set in a panel still showing the place as it
 		// was before either, while the drag's undo is on its way.
 		let sent = false;
-		const stale = queueChange(key, {
-			at: "v",
-			send: async () => {
-				sent = true;
-				return { stamp: "never", step: null };
-			},
-		});
+		const stale = refusal(
+			queueChange(key, {
+				at: "v",
+				send: async () => {
+					sent = true;
+					return { stamp: "never", step: null };
+				},
+			}),
+		);
 		// And one behind that, which would have met a place its asker did not expect.
-		const behind = queueChange(key, {
-			at: "v.1",
-			send: async () => {
-				sent = true;
-				return { stamp: "never", step: null };
-			},
-		});
+		const behind = refusal(
+			queueChange(key, {
+				at: "v.1",
+				send: async () => {
+					sent = true;
+					return { stamp: "never", step: null };
+				},
+			}),
+		);
 		await place.release();
-		expect(await stale).toBeNull();
-		expect(await behind).toBeNull();
+		expect(await stale).toEqual({
+			reason: "changing",
+			message: "The place was still changing.",
+			behind: "1 change after it was not made",
+		});
+		expect(await behind).toMatchObject({ reason: "behind" });
 		expect(sent).toBe(false);
 		expect(place.sent.map((s) => s.label)).toEqual(["Name", "drag"]);
 		expect(heard.map((e) => e.kind)).toEqual(["answered", "answered", "refused"]);
@@ -820,11 +893,13 @@ describe("the place's queue of changes", () => {
 			renumbers: true,
 			send: async (stamp) => ({ stamp: await place.take(stamp, "Name"), step: rename("Name") }),
 		});
-		const behind = await queueChange(key, {
-			at: "v",
-			send: async () => ({ stamp: "never", step: null }),
-		});
-		expect(behind).toBeNull();
+		const behind = await refusal(
+			queueChange(key, {
+				at: "v",
+				send: async () => ({ stamp: "never", step: null }),
+			}),
+		);
+		expect(behind).toMatchObject({ reason: "changing" });
 		await place.release();
 		expect(await named).toBe("v.1");
 		// Two writes as one change, the second refused: what was written is the
@@ -842,6 +917,167 @@ describe("the place's queue of changes", () => {
 		expect(await part).toBe("v.2");
 		expect(place.sent.at(-1)).toEqual({ against: "v.2", label: "Material" });
 		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["Name"]);
+	});
+
+	it("sends a change to the tree in its turn behind a value on its way, and says what it would not send behind it", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		setPlaceStepper({ project: key, step: () => undefined });
+		// A value set in Properties, on its way; then a part deleted in Explorer,
+		// which names its row by the tree on screen, v. Dropped before; sent now.
+		const set = queueChange(key, {
+			at: "v",
+			send: async (stamp) => ({ stamp: await place.take(stamp, "set"), step: edit("set") }),
+		});
+		const deleted: PlaceStep = {
+			kind: "instance",
+			change: { kind: "delete", index: 4 },
+			label: "Delete Crate",
+		};
+		const order: string[] = [];
+		const remove = queueChange(key, {
+			at: "v",
+			renumbers: true,
+			send: async (stamp) => ({
+				stamp: await place.take(stamp, "delete"),
+				step: deleted,
+				after: () => order.push(`tree follows, ${historyOf(key).undo.length} to undo`),
+			}),
+		});
+		// Undo, behind it: the deletion's, there to take before it is answered.
+		expect(placeSteps()).toBe("2|0");
+		queueStep(key, "undo", place.how);
+		// A value set behind the deletion names an instance by a number it may
+		// give another: not sent, and its panel is told so, as a drag is.
+		const behind = queueChange(key, {
+			at: "v",
+			send: async () => ({ stamp: "never", step: null }),
+		});
+		expect(await refusal(behind)).toEqual({
+			reason: "changing",
+			message: "The place was still changing.",
+			behind: null,
+		});
+		for (let i = 0; i < 3; i++) await place.release();
+		expect(await set).toBe("v.1");
+		expect(await remove).toBe("v.2");
+		expect(place.sent).toEqual([
+			{ against: "v", label: "set" },
+			{ against: "v.1", label: "delete" },
+			{ against: "v.2", label: "Delete Crate" },
+		]);
+		expect(order).toEqual(["tree follows, 2 to undo"]);
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["set"]);
+		expect(historyOf(key).redo.map((s) => s.label)).toEqual(["~Delete Crate"]);
+		expect(place.failed).toEqual([]);
+	});
+
+	it("says what was let go behind a refusal: a value's, with an undo after it", async () => {
+		const key = project();
+		const place = host("v", { hold: true, refuse: (label) => label === "Transparency" });
+		made(key, "v", [edit("colour")]);
+		setPlaceStepper({ project: key, step: () => undefined });
+		const set = queueChange(key, {
+			at: "v",
+			send: async (stamp) => ({
+				stamp: await place.take(stamp, "Transparency"),
+				step: edit("Transparency"),
+			}),
+		});
+		const told = set.catch((err: unknown) => err);
+		// Undo, pressed before the host has refused the value: it would have
+		// taken the value back, and is let go with it.
+		queueStep(key, "undo", place.how);
+		expect(placeSteps()).toBe("1|1");
+		await place.release();
+		expect(await refusal(set)).toEqual({
+			reason: "refused",
+			message: "Transparency is not as it was.",
+			behind: "1 undo after it was not made",
+		});
+		expect(refusalText(await told)).toBe(
+			"Transparency is not as it was. 1 undo after it was not made.",
+		);
+		// Nothing was sent after it, and the history is as it was before either.
+		expect(place.sent.map((s) => s.label)).toEqual(["Transparency"]);
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["colour"]);
+		expect(historyOf(key).redo).toEqual([]);
+		expect(placeSteps()).toBe("1|0");
+		// With nothing behind it, a refusal's words are its own.
+		const alone = queueChange(key, {
+			at: "v",
+			send: async (stamp) => ({
+				stamp: await place.take(stamp, "Transparency"),
+				step: null,
+			}),
+		});
+		const again = alone.catch((err: unknown) => err);
+		await place.release();
+		expect(refusalText(await again)).toBe("Transparency is not as it was.");
+	});
+
+	it("says what was let go behind an undo refused: the steps and changes after it, counted", async () => {
+		const key = project();
+		const place = host("v", { hold: true, refuse: (label) => label === "c" });
+		made(key, "v", [edit("a"), edit("b"), edit("c")]);
+		queueStep(key, "undo", place.how);
+		queueStep(key, "undo", place.how);
+		queueStep(key, "undo", place.how);
+		queueStep(key, "redo", place.how);
+		const value = refusal(
+			queueChange(key, {
+				at: "v",
+				send: async () => ({ stamp: "never", step: null }),
+			}),
+		);
+		await place.release();
+		expect(place.failed).toEqual([
+			"c is not as it was. [2 undos, 1 redo and 1 change after it were not made]",
+		]);
+		// The change let go is told it was, without the words of a refusal of its own.
+		expect(await value).toEqual({
+			reason: "behind",
+			message: "A change before it was not made.",
+			behind: null,
+		});
+		expect(place.sent.map((s) => s.label)).toEqual(["c"]);
+		expect(historyOf(key).undo.map((s) => s.label)).toEqual(["a", "b", "c"]);
+	});
+
+	it("takes back the Export menu's removals after what is still on its way, each against the version before it", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		const removal = (label: string): PlaceStep => ({
+			kind: "instance",
+			change: { kind: "restore", index: 2, tree: [] },
+			label,
+		});
+		const first = removal("Remove Main");
+		const second = removal("Remove Helper");
+		made(key, "v", [first]);
+		// The second removal is still on its way when Undo is pressed in the menu.
+		const removing = queueChange(key, {
+			at: "v",
+			renumbers: true,
+			send: async (stamp) => ({ stamp: await place.take(stamp, "remove"), step: second }),
+		});
+		const asked: string[] = [];
+		const undone = undoStepsInTurn(key, [first, second], async (stamp, change) => {
+			asked.push(`${change.kind} at ${stamp}`);
+			return { stamp: await place.take(stamp, "put back") };
+		});
+		await settle();
+		// Not sent beside it: two requests at once, the second against a version the first leaves behind.
+		expect(asked).toEqual([]);
+		await place.release();
+		expect(await removing).toBe("v.1");
+		await settle();
+		expect(asked).toEqual(["restore at v.1"]);
+		await place.release();
+		await place.release();
+		expect(await undone).toEqual({ undone: 2, stamp: "v.3" });
+		expect(asked).toEqual(["restore at v.1", "restore at v.2"]);
+		expect(historyOf(key).undo).toEqual([]);
 	});
 
 	it("goes on to the next request when what follows an answer on screen throws", async () => {

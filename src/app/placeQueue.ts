@@ -24,6 +24,8 @@
  * that step does.
  */
 
+import { errorMessage } from "../core/errorMessage.js";
+import type { PlaceInstanceChange } from "./api.js";
 import { notePlaceShown } from "./editTimings.js";
 import {
 	applied,
@@ -36,6 +38,7 @@ import {
 	setStepsAhead,
 	stepsChanged,
 	taken,
+	undoSteps,
 } from "./placeHistory.js";
 
 /** Whether a step moves parts and Models whole: a drag, or one put back. */
@@ -93,8 +96,42 @@ export interface StepHow {
 	send: (stamp: string, step: PlaceStep) => Promise<StepSent>;
 	/** The step was made. */
 	done?: (step: PlaceStep) => void;
-	/** It was refused: the history is as it was, and the steps asked after it are let go. */
-	failed?: (err: unknown) => void;
+	/**
+	 * It was refused: the history is as it was, and what was asked after it
+	 * is let go. `behind` says what that was, for the notice: "1 undo after
+	 * it was not made"; null with nothing behind.
+	 */
+	failed?: (err: unknown, behind: string | null) => void;
+}
+
+/**
+ * A change that was not made (`queueChange`), in words for its asker's
+ * notice.
+ *
+ * - `refused`: the host would not take it. `behind` says what was let go
+ *   after it, if anything was.
+ * - `changing`: not sent. A change before it may number the instances anew,
+ *   and this one names its instance by the number on screen.
+ * - `behind`: let go after another's refusal, whose own notice says so.
+ */
+export class PlaceRefusal extends Error {
+	constructor(
+		readonly reason: "refused" | "changing" | "behind",
+		message: string,
+		readonly behind: string | null = null,
+	) {
+		super(message);
+	}
+}
+
+/** What a change not sent while the place was still changing says. */
+const CHANGING = "The place was still changing.";
+
+/** A refusal's words with what was let go after it: one notice for both. */
+export function refusalText(err: unknown): string {
+	const message = errorMessage(err);
+	const behind = err instanceof PlaceRefusal ? err.behind : null;
+	return behind ? `${message} ${behind[0].toUpperCase()}${behind.slice(1)}.` : message;
 }
 
 /** What a change's request answers: the place's version after it, and the step that undoes it. */
@@ -154,8 +191,8 @@ type Job =
 			/** On screen in the 3D view already: a drag. */
 			shown: boolean;
 			how: ChangeHow;
-			settle: (stamp: string | null) => void;
-			fail: (err: unknown) => void;
+			settle: (stamp: string) => void;
+			fail: (err: PlaceRefusal) => void;
 	  };
 
 interface Queue {
@@ -289,6 +326,18 @@ class Outdated extends Error {}
 /** A change's turn came with the instances numbered anew since the version it names its own by: not sent. */
 class Unsent extends Error {}
 
+/** What was let go behind a refusal, in words: "2 undos and 1 change after it were not made". Null for nothing. */
+function lostBehind(behind: readonly Job[]): string | null {
+	const count = { undo: 0, redo: 0, change: 0 };
+	for (const job of behind) count[job.kind === "step" ? job.which : "change"]++;
+	const said = (["undo", "redo", "change"] as const)
+		.filter((what) => count[what] > 0)
+		.map((what) => `${count[what]} ${what}${count[what] > 1 ? "s" : ""}`);
+	if (said.length === 0) return null;
+	const list = said.length === 1 ? said[0] : `${said.slice(0, -1).join(", ")} and ${said.at(-1)}`;
+	return `${list} after it ${behind.length === 1 ? "was" : "were"} not made`;
+}
+
 /**
  * Takes the step on top of `which` stack: shown at once where it is a move
  * the view kept, and sent in its turn. False with no step to take.
@@ -320,14 +369,16 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 
 /**
  * A change made here -- a drag let go, a value set in Properties -- sent in
- * its turn. Resolves to the place's version once made; to null when it was
- * not sent: a change before it was refused, or one before it may have
- * numbered the instances anew, and this one names its instance by the number
- * on screen (`ChangeHow.at`). Rejects when it was refused.
+ * its turn. Resolves to the place's version once made. Rejects with a
+ * `PlaceRefusal` when it was not: refused by the host; let go behind
+ * another's refusal; or not sent, because a change before it may number the
+ * instances anew and this one names its instance by the number on screen
+ * (`ChangeHow.at`).
  */
-export function queueChange(project: string, how: ChangeHow): Promise<string | null> {
+export function queueChange(project: string, how: ChangeHow): Promise<string> {
 	const q = queueOf(project);
-	if (q.jobs.some((job) => job.makes.renumbers)) return Promise.resolve(null);
+	if (q.jobs.some((job) => job.makes.renumbers))
+		return Promise.reject(new PlaceRefusal("changing", CHANGING));
 	const drag = how.kept !== undefined;
 	return new Promise((settle, fail) => {
 		q.jobs.push({
@@ -403,13 +454,17 @@ async function pump(project: string): Promise<void> {
 			// asked behind this would meet a place that is not the one it expects.
 			const letGo = q.jobs.splice(0);
 			const behind = letGo.filter((each) => each !== job);
+			const lost = lostBehind(behind);
 			stepsChanged();
-			for (const each of behind) if (each.kind === "change") each.settle(null);
 			after = () => {
 				if (job.kind === "step") {
-					if (!(err instanceof Outdated)) job.how.failed?.(err);
-				} else if (err instanceof Unsent) job.settle(null);
-				else job.fail(err);
+					if (!(err instanceof Outdated)) job.how.failed?.(err, lost);
+				} else if (err instanceof Unsent) job.fail(new PlaceRefusal("changing", CHANGING, lost));
+				else job.fail(new PlaceRefusal("refused", errorMessage(err), lost));
+				// Those behind it, each told: the notice above has said what they were.
+				for (const each of behind)
+					if (each.kind === "change")
+						each.fail(new PlaceRefusal("behind", "A change before it was not made."));
 			};
 			refused = { ahead: job.shown || behind.some((each) => each.shown) };
 		}
@@ -429,4 +484,21 @@ async function pump(project: string): Promise<void> {
 	q.running = false;
 	q.same.clear();
 	for (const resolve of q.idle.splice(0)) resolve();
+}
+
+/**
+ * `undoSteps` once nothing waits for `project`'s place: how the Export menu
+ * takes back a removal it made. Its requests then follow those asked before
+ * it, against the version the last of them left.
+ */
+export async function undoStepsInTurn(
+	project: string,
+	steps: readonly (PlaceStep | null)[],
+	send: (
+		stamp: string,
+		change: PlaceInstanceChange,
+	) => Promise<{ stamp: string; undo?: PlaceInstanceChange }>,
+): Promise<{ undone: number; stamp: string | null }> {
+	await placeQueueIdle(project);
+	return undoSteps(project, steps, send);
 }

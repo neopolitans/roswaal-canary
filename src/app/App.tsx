@@ -161,7 +161,7 @@ import {
 	watchPlaceFocus,
 } from "./placeHistory.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
-import { queueChange, setPlacePredictor } from "./placeQueue.js";
+import { PlaceRefusal, queueChange, refusalText, setPlacePredictor } from "./placeQueue.js";
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
@@ -928,10 +928,14 @@ export function App() {
 						};
 					},
 				});
-				if (made) onPlaceWritten(made);
+				onPlaceWritten(made);
 				return made;
 			} catch (err) {
-				showToast({ title: "Could not move it", detail: errorMessage(err), tone: "warn" });
+				// Let go behind another change's refusal: that one's notice says so.
+				// Otherwise said here, not sent while the place was still changing
+				// included; the view puts the parts back either way.
+				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
+					showToast({ title: "Could not move it", detail: refusalText(err), tone: "warn" });
 				return null;
 			}
 		});

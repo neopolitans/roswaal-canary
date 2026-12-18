@@ -169,6 +169,19 @@ describe("statements", () => {
 		expect(stat.kind === "localFunction" && stat.attributes.map((a) => a.name)).toEqual(["native"]);
 	});
 
+	it("keeps @noinline, alone and beside another (Luau 0.749)", () => {
+		const [alone, both] = ok(
+			"@noinline function f() end\n@native @noinline local function g() end",
+		);
+		expect(alone.kind === "functionStat" && alone.attributes.map((a) => a.name)).toEqual([
+			"noinline",
+		]);
+		expect(both.kind === "localFunction" && both.attributes.map((a) => a.name)).toEqual([
+			"native",
+			"noinline",
+		]);
+	});
+
 	it("reads each attribute in @[ ], with its arguments as a call's", () => {
 		const [stat] = ok(
 			'@[native, deprecated {use = "neu", reason = "old"}, checked()] local function f() end',

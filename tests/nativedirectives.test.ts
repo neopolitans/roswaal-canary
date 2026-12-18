@@ -90,6 +90,9 @@ describe("@native and @deprecated on a function", () => {
 	it("keep a function as code when an attribute is another one, or its arguments are not use and reason", () => {
 		for (const src of [
 			"@checked\nlocal function go()\nend\n",
+			// Luau 0.749's attribute: no inlining, at compile time or run time.
+			"@noinline\nlocal function go()\nend\n",
+			"@[native, noinline]\nlocal function go()\nend\n",
 			'@[deprecated "neu"]\nlocal function go()\nend\n',
 			'@[deprecated {since = "2"}]\nlocal function go()\nend\n',
 			"@[deprecated {use = 1}]\nlocal function go()\nend\n",

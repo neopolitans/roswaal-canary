@@ -3,7 +3,7 @@
 	"sources": {
 		"luau": {
 			"from": "github:luau-lang/luau",
-			"seen": "0.746",
+			"seen": "0.750",
 			"why": "The language Roswaal writes and reads. New syntax needs the parser (src/core/luau) and the emitter, as if local did."
 		},
 		"lune": {

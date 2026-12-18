@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.404",
+		date: "2026-12-18",
+		headline: "The 3D view's reading of the place, tested on its own.",
+		changed: [
+			"How the 3D view reads the place after each change is its own part of the editor now, with tests, as is how an undo of a drag is shown at once. Nothing changes on screen.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.403",
 		date: "2026-12-18",
 		headline: "No page zoom on iPad, and a place left behind is let go.",

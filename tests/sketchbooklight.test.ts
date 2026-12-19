@@ -126,7 +126,7 @@ const told = (beside: Partial<typeof SKETCHBOOK_DEFAULTS> = {}, time?: number, s
 	sketchbookUniforms(
 		{ ...SKETCHBOOK_DEFAULTS, ...beside },
 		{ ...frame, time },
-		false,
+		0,
 		false,
 		null,
 		shadowed,
@@ -625,7 +625,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	ignoreSelection: false,
+	selection: "None",
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",

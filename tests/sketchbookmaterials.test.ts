@@ -432,7 +432,7 @@ describe("the paper's age and the bloom, as the shaders are told them", () => {
 	const told = (
 		beside: Partial<SketchbookSettings> = {},
 		glow?: Parameters<typeof sketchbookUniforms>[4],
-	) => sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...beside }, frame, false, false, glow);
+	) => sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...beside }, frame, 0, false, glow);
 	const glow = { gain: 0.8, rect: [10, 20, 300, 400] as const };
 
 	it("tells nothing of them at the defaults, and nothing before their place", () => {
@@ -865,7 +865,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	ignoreSelection: false,
+	selection: "None",
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",

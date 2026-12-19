@@ -177,6 +177,14 @@ export function roswaalObjectsPage(): DocPage {
 			{ t: "h", level: 2, text: "SketchbookEffect" },
 			{ t: "p", text: ROSWAAL_CLASSES.SketchbookEffect.description },
 			settingsTable("SketchbookEffect"),
+			{
+				t: "p",
+				text:
+					"Under a page, what a part reflects of the sky is one soft tone, not the Sky's images; " +
+					"**Reflections** says how much of its reflections is painted. **SkyStyle** leaves the " +
+					"sky as the place draws it, as bare paper, or as one wash. **FocusDistance** and " +
+					"**InFocusRadius** paint a band of the place and leave what is nearer and farther a drawing.",
+			},
 			{ t: "h", level: 3, text: "Presets" },
 			{
 				t: "p",
@@ -202,7 +210,8 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					`An instance tagged \`${DOCS_SKETCHBOOK_IGNORE_TAG}\`, and everything in it, is drawn as ` +
 					"the place draws it, not as the page. Add the tag under **Tags** in Properties, or in Studio. " +
-					"**Keep** on a SketchbookMaterialProperties does the same for a whole material.",
+					"**Keep** on a SketchbookMaterialProperties does the same for a whole material, and " +
+					"**Selection** set to `Ignore` for whatever is selected.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

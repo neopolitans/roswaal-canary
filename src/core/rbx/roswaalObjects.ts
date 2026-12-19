@@ -29,18 +29,7 @@ export const ROSWAAL_ICON = "rbxassetid://85353969439166";
 
 /** One setting of a Roswaal class, kept as an attribute of the same name. */
 export type RoswaalSetting =
-	| {
-			name: string;
-			kind: "bool";
-			default: boolean;
-			/**
-			 * The name it was written under before it was renamed: read where
-			 * the object has no attribute of its own name, and taken out when
-			 * the object's settings are next written (`withEverySetting`).
-			 */
-			was?: string;
-			description: string;
-	  }
+	| { name: string; kind: "bool"; default: boolean; description: string }
 	| {
 			name: string;
 			kind: "number";
@@ -86,8 +75,25 @@ export type RoswaalSetting =
 			kind: "enum";
 			items: readonly string[];
 			default: string;
+			/** What it was written as before: see `RoswaalWas` and `settingHeld`. */
+			was?: readonly RoswaalWas[];
 			description: string;
 	  };
+
+/**
+ * What a setting was written as before it was renamed, or one of its items
+ * was: the attribute's name then, and the item each of its values is now,
+ * by the value as text (`true`, `Blueprint`). A value not listed says
+ * nothing. Under another name it is read only where the object has no
+ * attribute of the setting's own; under the setting's own name it is an
+ * item's old name, read wherever it is held. Both are written as they now
+ * are when the object's settings are next written (`withEverySetting`),
+ * and an attribute under another name is taken out.
+ */
+export interface RoswaalWas {
+	name: string;
+	values: Readonly<Record<string, string>>;
+}
 
 /**
  * A setting's value as read: a materials setting's is its weights by material
@@ -321,15 +327,20 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description: "With a FocusDistance, how far either side of it is painted whole.",
 			},
 			{
-				name: "IgnoreSelection",
-				kind: "bool",
-				// KeepSelection on canary.417, where it painted the selection alone
-				// and left the rest a drawing: renamed, and what is selected is now
-				// what the page leaves alone, as a part tagged SketchbookIgnore is.
-				was: "KeepSelection",
-				default: false,
+				name: "Selection",
+				kind: "enum",
+				// None first: the author's call (19 Dec 2026). PaintOnly at every
+				// click leaves the rest of the page a drawing, striking but tiring
+				// for everyday editing. It was KeepSelection, a switch, on
+				// canary.417; Ignore was IgnoreSelection for a day after.
+				items: ["None", "PaintOnly", "Ignore"],
+				default: "None",
+				was: [
+					{ name: "IgnoreSelection", values: { true: "Ignore" } },
+					{ name: "KeepSelection", values: { true: "PaintOnly" } },
+				],
 				description:
-					"With something selected, it is left as the place draws it, as a part tagged SketchbookIgnore is, and the rest is the page.",
+					"What is made of the selection: nothing, as the rest of the page; it alone is painted and the rest left a drawing; or it is left as the place draws it, as a part tagged SketchbookIgnore is.",
 			},
 			{
 				name: "HatchStyle",
@@ -416,7 +427,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "Palette",
 				kind: "enum",
-				items: ["Natural", "Sepia", "Blueprint", "Duotone", "Monochrome"],
+				// Cyanotype: the photographic process blueprints were printed by.
+				items: ["Natural", "Sepia", "Cyanotype", "Duotone", "Monochrome"],
+				// The item's name on canary.418 and before.
+				was: [{ name: "Palette", values: { Blueprint: "Cyanotype" } }],
 				default: "Natural",
 				description:
 					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, or black ink and greys on white.",
@@ -680,6 +694,23 @@ export function roswaalValue(setting: RoswaalSetting, value: unknown): RoswaalVa
 		: setting.default;
 }
 
+/**
+ * What an object holds for `setting`, of its attributes' values by name:
+ * its own attribute's, or what it was written as before (`RoswaalWas`),
+ * the first of those that says anything. Its own name comes before any
+ * other it had.
+ */
+export function settingHeld(setting: RoswaalSetting, held: ReadonlyMap<string, unknown>): unknown {
+	const own = held.get(setting.name);
+	for (const was of setting.kind === "enum" ? (setting.was ?? []) : []) {
+		if (own !== undefined && was.name !== setting.name) continue;
+		const value = held.get(was.name);
+		if (value !== undefined && Object.hasOwn(was.values, String(value)))
+			return was.values[String(value)];
+	}
+	return own;
+}
+
 /** Whether `inst` is tagged as a Roswaal object, whatever its class says. */
 export function isRoswaalObject(inst: RbxInstance): boolean {
 	if (inst.className !== "Folder") return false;
@@ -709,11 +740,8 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	const className = typeof named === "string" ? named : "";
 	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
 	const values: Record<string, RoswaalValue> = {};
-	for (const setting of known?.settings ?? []) {
-		// Under the name it had before, where it has none of its own yet.
-		const was = setting.kind === "bool" && !read.has(setting.name) ? setting.was : undefined;
-		values[setting.name] = roswaalValue(setting, read.get(was ?? setting.name));
-	}
+	for (const setting of known?.settings ?? [])
+		values[setting.name] = roswaalValue(setting, settingHeld(setting, read));
 	return { inst, className, known, values };
 }
 

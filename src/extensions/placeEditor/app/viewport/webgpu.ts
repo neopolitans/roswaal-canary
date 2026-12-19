@@ -10340,10 +10340,10 @@ fn at(c: vec2i) -> u32 {
 				pass.end();
 				encoder = this.cut(encoder, "composite");
 				pageLaid = true;
-				// The picked parts' mask: for what the page leaves alone, and for an edge fade from them.
+				// The picked parts' mask: for what alone is painted or is left alone, and for an edge fade from them.
 				const fromPicked = drawnBy.edgeFadeShape === "Selection" && drawnBy.edgeFade > 0;
 				const kept =
-					drawnBy.ignoreSelection || fromPicked
+					drawnBy.selection !== "None" || fromPicked
 						? this.drawKept(encoder, sketch, sketch.sized)
 						: null;
 				this.sketchMoving = cameraMoved

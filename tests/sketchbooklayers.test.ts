@@ -96,7 +96,7 @@ const LAYERS = [
 const vp = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 1, 0, 0, 0.25, 0];
 const frame = { viewProjection: vp, eye: [0, 0, 0], sun: [0, 1, 0], width: 1920, height: 1080 };
 const told = (beside: Partial<typeof SKETCHBOOK_DEFAULTS> = {}, spreading = false) =>
-	sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...beside }, frame, false, spreading);
+	sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...beside }, frame, 0, spreading);
 const f = Math.fround;
 
 describe("SketchbookEffect's layers, as settings", () => {

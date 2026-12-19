@@ -714,7 +714,7 @@ const VARIANTS: Variant[] = [
 	{
 		name: "selection",
 		shows: "Everything, the selection left as the place draws it",
-		settings: () => ({ ignoreSelection: true }),
+		settings: () => ({ selection: "Ignore" }),
 		selected: true,
 	},
 	{
@@ -1044,14 +1044,14 @@ const PALETTE_VARIANTS: Variant[] = [
 	},
 	{
 		name: "palette-blueprint-technical",
-		shows: "A blueprint: Palette Blueprint, lines by a drafting pen",
-		settings: () => ({ palette: "Blueprint", lineStyle: "Technical" }),
+		shows: "A blueprint: Palette Cyanotype, lines by a drafting pen",
+		settings: () => ({ palette: "Cyanotype", lineStyle: "Technical" }),
 	},
 	{
 		name: "palette-blueprint-drawing",
 		shows: "A blueprint with no colour: a drafting pen's lines and its hatching, strokes one way",
 		settings: () => ({
-			palette: "Blueprint",
+			palette: "Cyanotype",
 			lineStyle: "Technical",
 			hatchStyle: "Parallel",
 			colorTransparency: 1,
@@ -1060,9 +1060,9 @@ const PALETTE_VARIANTS: Variant[] = [
 	},
 	{
 		name: "palette-blueprint-flat-toned",
-		shows: "Blueprint: flat coats on Toned paper, lines by a brush",
+		shows: "Cyanotype: flat coats on Toned paper, lines by a brush",
 		settings: () => ({
-			palette: "Blueprint",
+			palette: "Cyanotype",
 			shadingStyle: "Flat",
 			paperType: "Toned",
 			lineStyle: "Brush",
@@ -1252,7 +1252,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: SKETCHBOOK_DEFAULTS.paperColor as [number, number, number],
 	edgeFade: SKETCHBOOK_DEFAULTS.edgeFade,
 	distanceFade: 0,
-	ignoreSelection: true,
+	selection: "Ignore",
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -1349,7 +1349,7 @@ const VIEWED: {
 	{
 		name: "view-outlines-only",
 		shows: "The view's own frame, ColorTransparency and ShadingTransparency 1",
-		effect: { colorTransparency: 1, shadingTransparency: 1, ignoreSelection: false },
+		effect: { colorTransparency: 1, shadingTransparency: 1, selection: "None" },
 	},
 	{
 		name: "view-light",
@@ -1365,7 +1365,7 @@ const VIEWED: {
 		name: "view-from-selection",
 		shows:
 			"The view's own frame, EdgeFadeShape Selection, the part nearest the selection's middle selected",
-		effect: { edgeFadeShape: "Selection", edgeFade: 0.6, ignoreSelection: false },
+		effect: { edgeFadeShape: "Selection", edgeFade: 0.6, selection: "None" },
 		selected: true,
 	},
 ];
@@ -1803,7 +1803,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			);
 			contact(
 				"contact-palettes-mixed",
-				"Each palette over other papers, ways of laying colour and lines: Sepia twice, Blueprint twice (top); Duotone twice, Monochrome twice (bottom); each a third of its size",
+				"Each palette over other papers, ways of laying colour and lines: Sepia twice, Cyanotype twice (top); Duotone twice, Monochrome twice (bottom); each a third of its size",
 				[
 					"palette-sepia-coldpress-charcoal",
 					"palette-sepia-toned-pastel-torn",
@@ -1916,7 +1916,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			const configs: [string, Partial<SketchbookSettings>, boolean?][] = [
 				["lines", SKETCHBOOK_LINES_ONLY],
 				["full", {}],
-				["full, a selection ignored", { ignoreSelection: true }, true],
+				["full, a selection ignored", { selection: "Ignore" }, true],
 				["full, stippled", { hatchStyle: "Stipple" }],
 				["full, pencil", { shadingStyle: "Pencil" }],
 				["full, flat", { shadingStyle: "Flat" }],
@@ -1962,7 +1962,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				["full, FocusLines 0.6", { focusLines: 0.6 }],
 				["full, FocusLines 1", { focusLines: 1 }],
 				["a comic page", COMIC_PAGE],
-				["a blueprint, a drafting pen", { palette: "Blueprint", lineStyle: "Technical" }],
+				["a blueprint, a drafting pen", { palette: "Cyanotype", lineStyle: "Technical" }],
 				["the lines alone", { colorTransparency: 1, shadingTransparency: 1 }],
 				["a drawing, no colour", { colorTransparency: 1 }],
 				["no lines", { outlinesTransparency: 1 }],
@@ -2010,7 +2010,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 				// A pass not drawn leaves its queries as the last page wrote them.
 				const spread = selected && settings.edgeFadeShape === "Selection";
-				const masked = spread || (selected && settings.ignoreSelection);
+				const masked = spread || (selected && settings.selection !== "None");
 				const ms = names.map((name, k) =>
 					(!washes && name.startsWith("wash")) ||
 					(!masked && name === "kept") ||

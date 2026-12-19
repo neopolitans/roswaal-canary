@@ -472,7 +472,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	ignoreSelection: true,
+	selection: "Ignore",
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -690,6 +690,77 @@ describe.skipIf(!found)("SketchbookEffect in the view, on Dawn", () => {
 			said.push(`no part picked against nothing selected: ${differing(all, none)} bytes differ`);
 			expect(differing(all, none), said.join("\n")).toBe(0);
 			if (CAPTURES) writeFileSync(path.join(CAPTURES, `exact-${antialias}.txt`), said.join("\n"));
+			v.view.destroy();
+			await v.view.gone();
+		}, 240_000);
+
+	for (const antialias of ["off", "msaa4"] as const)
+		it(`paints the picked parts' own shapes alone, and nothing else in their boxes (${antialias})`, async () => {
+			const { place: scene, lighting, rows } = place();
+			const v = await viewOf(scene, antialias);
+			const all = await v.drawn(
+				litFor(withEffect(lighting, { selection: "PaintOnly" }), v.features, true, true),
+			);
+			// The ball alone.
+			v.view.setSelection(tintedOutline(rows.ball, 0), new Set([IDS.ball]));
+			const ball = await v.again();
+			// The two outer blocks, as a Model of them is picked: one box round both.
+			const round: Box = { size: [15, 4, 3], at: [9, 2, -14] };
+			v.view.setSelection(
+				tintedOutline(rowOf(rows.left, round, 0, 0), 0),
+				new Set([IDS.left, IDS.right]),
+			);
+			const pair = await v.again();
+			// Something picked that is no part: nothing is kept for it, and the page is whole.
+			v.view.setSelection(tintedOutline(rows.ball, 0), new Set());
+			const none = await v.again();
+			expect(v.view.gpuErrors()).toEqual([]);
+			savePng(CAPTURES, `paintonly-${antialias}-all`, all);
+			savePng(CAPTURES, `paintonly-${antialias}-ball`, ball);
+			savePng(CAPTURES, `paintonly-${antialias}-pair`, pair);
+
+			const box = onScreen(BALL);
+			const middle = about(BALL.at, 14);
+			// Within the ball's box on the screen, and outside the ball: its top corners.
+			const corners = [
+				{ x0: box.x0 + 2, x1: box.x0 + 14, y0: box.y0 + 2, y1: box.y0 + 14 },
+				{ x0: box.x1 - 14, x1: box.x1 - 2, y0: box.y0 + 2, y1: box.y0 + 14 },
+			];
+			// The floor inside the box's footprint, before the ball's foot.
+			const floor = about([BALL.at[0], 0, BALL.at[2] + 2.6], 10, 4);
+			const said: string[] = [];
+			const b = seenIn(ball, middle);
+			said.push(`the ball's middle, selected: chroma ${b.chroma.toFixed(1)}`);
+			expect(b.chroma, said.join("\n")).toBeGreaterThan(60);
+			for (const [name, r] of [
+				["its box's left corner", corners[0]],
+				["its box's right corner", corners[1]],
+				["the floor in its box", floor],
+			] as const) {
+				const [was, now] = [seenIn(all, r), seenIn(ball, r)];
+				said.push(
+					`${name}: chroma ${was.chroma.toFixed(1)} with nothing selected, ${now.chroma.toFixed(1)} with the ball; luminance ${was.luminance.toFixed(3)} and ${now.luminance.toFixed(3)}`,
+				);
+				expect(now.chroma, said.join("\n")).toBeLessThan(26);
+				expect(now.luminance, said.join("\n")).toBeGreaterThan(0.75);
+			}
+			// The floor was painted there before anything was selected.
+			expect(seenIn(all, floor).chroma, said.join("\n")).toBeGreaterThan(40);
+
+			const of = (frame: Uint8Array, at: Box) => seenIn(frame, inset(onScreen(at), 0.3));
+			const [l, r, m] = [of(pair, LEFT), of(pair, RIGHT), of(pair, BETWEEN)];
+			said.push(
+				`two blocks picked: chroma ${l.chroma.toFixed(1)} and ${r.chroma.toFixed(1)}; the block between them ${m.chroma.toFixed(1)} (${of(all, BETWEEN).chroma.toFixed(1)} with nothing selected), luminance ${m.luminance.toFixed(3)}`,
+			);
+			expect(l.chroma, said.join("\n")).toBeGreaterThan(60);
+			expect(r.chroma, said.join("\n")).toBeGreaterThan(60);
+			expect(of(all, BETWEEN).chroma, said.join("\n")).toBeGreaterThan(60);
+			expect(m.chroma, said.join("\n")).toBeLessThan(26);
+			expect(m.luminance, said.join("\n")).toBeGreaterThan(0.75);
+			said.push(`no part picked against nothing selected: ${differing(all, none)} bytes differ`);
+			expect(differing(all, none), said.join("\n")).toBe(0);
+			if (CAPTURES)
+				writeFileSync(path.join(CAPTURES, `paintonly-${antialias}.txt`), said.join("\n"));
 			v.view.destroy();
 			await v.view.gone();
 		}, 240_000);

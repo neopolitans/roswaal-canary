@@ -160,7 +160,11 @@ describe("SSRMaterialProperties, a material's settings in an SSREffect", () => {
 
 	it("is a class of its own, offered under an SSREffect, with its own Explorer icon", () => {
 		const known = ROSWAAL_CLASSES.SSRMaterialProperties;
-		expect(Object.keys(ROSWAAL_CLASSES)).toEqual(["SSREffect", "SSRMaterialProperties"]);
+		expect(Object.keys(ROSWAAL_CLASSES)).toEqual([
+			"SSREffect",
+			"SSRMaterialProperties",
+			"SketchbookEffect",
+		]);
 		expect(known.name).toBe("SSRMaterialProperties");
 		expect(known.offeredUnder).toEqual(["SSREffect"]);
 		expect(known.appliesUnder).toBe("SSREffect");

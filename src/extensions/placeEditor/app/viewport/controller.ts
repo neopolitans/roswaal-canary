@@ -150,6 +150,7 @@ import {
 } from "./renderFeatures.js";
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
+import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { ssrNotes } from "./ssr.js";
@@ -1043,12 +1044,18 @@ export class ViewportController {
 		if (summary) this.set({ summary: { ...summary, notes: this.lightingNotes(place.lighting) } });
 	}
 
-	/** Properties' notes on the place's lighting, an SSREffect said by what this view's renderer does with it. */
+	/** Properties' notes on the place's lighting, Roswaal's own effects said by what this view's renderer does with them. */
 	private lightingNotes(
 		lighting: LightingParams,
 		backend: "WebGPU" | "WebGL2" | null = this.state.backend,
 	): [string, string][] {
-		return ssrNotes(lighting.notes, lighting.post, readPreferences().roswaalObjects, backend);
+		const own = readPreferences().roswaalObjects;
+		return sketchbookNotes(
+			ssrNotes(lighting.notes, lighting.post, own, backend),
+			lighting.post,
+			own,
+			backend,
+		);
 	}
 
 	/** What the Atmosphere haze view has to show here: the place's air as the switches leave it. */

@@ -12,22 +12,43 @@
  * abstraction then pigment density (Bousseau et al. 2006). Its paper and its
  * strokes are made in the shaders here; nothing is a file.
  *
- * Nothing in the viewer draws this yet. It reads two textures any frame
- * already has (the finished colour and the place's depth, one sample a
- * pixel, reversed) and draws to a target it is given, so a test can run it
- * over a captured frame (tests/sketchbookmockup.test.ts) and a view could
- * run it after its composite. Three steps:
+ * It reads two textures any frame already has (the finished colour and the
+ * place's depth, reversed) and draws the page: into a target it is given, so
+ * a test can run it over a captured frame (tests/sketchbookmockup.test.ts),
+ * or into a pass the WebGPU view has begun, after its composite and under
+ * its selection lines and handles. The steps:
  *
  * - edges: the line strength and the surface's normal, both from depth alone,
- *   into a small target of its own, so the lines can be read back softened
- *   and offset, which is what makes them waver;
+ *   into a target of its own, so the lines can be read back softened and
+ *   offset, which is what makes them waver; and the depth beside them, one
+ *   sample a pixel, for the page to read while the depth itself is the
+ *   pass's own;
+ * - kept: where the selection's boxes hold the surface on screen, when the
+ *   selection alone is painted;
  * - wash: the frame at half size, blurred across then down within a surface,
  *   for the flat washes and for where a wash's border lies;
  * - page: everything else, in one pass over the output.
+ *
+ * The paper's tooth and the slow noises a page is uneven by are made once,
+ * by `sketchbookPaper`, into a small texture that repeats: worked out for
+ * every pixel they were most of the page's cost.
  */
 
-/** What a SketchbookEffect would carry: each from 0 to 1 unless it says otherwise. */
+import type {
+	SketchbookEffectSettings,
+	SketchbookHatchStyle,
+	SketchbookShadingStyle,
+} from "../../core/lighting.js";
+import { SCENE_STRIDE } from "../../core/scene.js";
+
+/**
+ * Everything a page is drawn by, each from 0 to 1 unless it says otherwise.
+ * A SketchbookEffect sets a few of these (`sketchbookSettings`); the rest
+ * are as SKETCHBOOK_DEFAULTS has them.
+ */
 export interface SketchbookSettings {
+	/** How much of the picture is the page, over the frame as it was. */
+	intensity: number;
 	/** A line's width in pixels of a view 1080 high; 0 draws none. */
 	lineWidth: number;
 	/** The ink, as red, green and blue from 0 to 1. */
@@ -48,6 +69,10 @@ export interface SketchbookSettings {
 	hatchSpacing: number;
 	/** How far a face turned from the sun is hatched whatever its paint: 0 hatches by tone alone. */
 	hatchByLight: number;
+	/** What shade is drawn in: crossed strokes, strokes one way, dots, or nothing. */
+	hatchStyle: SketchbookHatchStyle;
+	/** How colour is laid: thin uneven washes, flat fills, or coloured pencil. */
+	shadingStyle: SketchbookShadingStyle;
 	/** How far colour is flattened into washes; 0 skips the wash step and its two passes. */
 	wash: number;
 	/** The washes' colour, from -1 (grey) to 1, on top of the frame's own. */
@@ -66,13 +91,12 @@ export interface SketchbookSettings {
 	edgeFade: number;
 	/** Past about this many studs the page is left as a sketch; 0 never. */
 	distanceFade: number;
-	/** The selection kept in colour: its middle, and how far from it the colour is whole. */
-	selection: { at: number[]; radius: number } | null;
-	/** The edges' target beside the output: 1 its size, 0.5 half, for softer lines at a quarter of the cost. */
-	edgeScale: number;
+	/** With something selected, it alone is painted, and the rest left a drawing. */
+	keepSelection: boolean;
 }
 
 export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
+	intensity: 1,
 	lineWidth: 1.6,
 	lineColor: [46 / 255, 38 / 255, 34 / 255],
 	lineTint: 0.5,
@@ -83,6 +107,8 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	hatching: 0.6,
 	hatchSpacing: 7,
 	hatchByLight: 0.5,
+	hatchStyle: "Crosshatch",
+	shadingStyle: "Wash",
 	wash: 0.6,
 	saturation: -0.15,
 	lift: 0.6,
@@ -92,9 +118,91 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	paperColor: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
 	distanceFade: 0,
-	selection: null,
-	edgeScale: 1,
+	keepSelection: true,
 };
+
+/** The styles as the shaders are told them: each its place here. */
+export const SKETCHBOOK_HATCH_STYLES: readonly SketchbookHatchStyle[] = [
+	"Crosshatch",
+	"Parallel",
+	"Stipple",
+	"None",
+];
+export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
+	"Wash",
+	"Flat",
+	"Pencil",
+];
+
+/**
+ * A SketchbookEffect's settings as a page is drawn by them. Wash is the one
+ * hand: with it the colour is flattened, thinned toward the paper, gathered
+ * into steps and made grainy together, in the shares the defaults have them.
+ */
+export function sketchbookSettings(effect: SketchbookEffectSettings): SketchbookSettings {
+	const d = SKETCHBOOK_DEFAULTS;
+	const hand = effect.wash / d.wash;
+	return {
+		...d,
+		intensity: effect.intensity,
+		lineWidth: effect.lineWidth,
+		lineColor: [...effect.lineColor],
+		wash: effect.wash,
+		lift: Math.min(1, d.lift * hand),
+		bands: Math.min(1, d.bands * hand),
+		pigment: Math.min(1, d.pigment * hand),
+		paperColor: [...effect.paperTone],
+		edgeFade: effect.edgeFade,
+		distanceFade: effect.distanceFade,
+		keepSelection: effect.keepSelection,
+		hatchStyle: effect.hatchStyle,
+		shadingStyle: effect.shadingStyle,
+	};
+}
+
+/**
+ * Below this level a SketchbookEffect is not drawn: as an SSREffect, from
+ * the first level that is a desktop's alone (ssr.ts's SSR_FROM_LEVEL), while
+ * it is tried and has no time taken on a tablet.
+ */
+export const SKETCHBOOK_FROM_LEVEL = 19;
+
+/** Whether a level draws a SketchbookEffect. */
+export function sketchbookAtLevel(level: number): boolean {
+	return level >= SKETCHBOOK_FROM_LEVEL;
+}
+
+/**
+ * Whether a SketchbookEffect is drawn: one in the lighting the view was
+ * given (litFor leaves it out where Roswaal's own objects are off), post
+ * effects on, at a level that draws it, with something of it to see.
+ */
+export function sketchbookDrawn(
+	post: { sketchbook?: SketchbookEffectSettings } | undefined,
+	on: boolean,
+	atLevel: boolean | undefined,
+): boolean {
+	const s = on ? post?.sketchbook : undefined;
+	return !!s && atLevel === true && s.intensity > 0;
+}
+
+/**
+ * Properties' notes with the SketchbookEffect said among the post effects,
+ * as ssrNotes says an SSREffect: by its name where it is drawn, and as not
+ * drawn yet under WebGL2.
+ */
+export function sketchbookNotes(
+	notes: [string, string][],
+	post: { sketchbook?: SketchbookEffectSettings } | undefined,
+	own: boolean,
+	backend: "WebGPU" | "WebGL2" | null,
+): [string, string][] {
+	if (!own || !post?.sketchbook || backend === null) return notes;
+	const word = backend === "WebGPU" ? "Sketchbook" : "Sketchbook (not drawn yet)";
+	const at = notes.findIndex(([name]) => name === "Post effects");
+	if (at < 0) return [...notes, ["Post effects", word]];
+	return notes.map((n, i) => (i === at ? [n[0], `${n[1]}, ${word}`] : n));
+}
 
 /**
  * The tablet's share: lines, paper and the edge fade over the frame's own
@@ -120,7 +228,7 @@ export interface SketchbookFrame {
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 64;
+export const SKETCHBOOK_FLOATS = 72;
 
 /** A 4x4 matrix inverted, in doubles: the frame's own is kept in singles, too coarse to take lines from. */
 function inverse(m: ArrayLike<number>): Float64Array | null {
@@ -180,6 +288,8 @@ function unproject(inv: Float64Array, x: number, y: number, depth: number): numb
 export function sketchbookUniforms(
 	settings: SketchbookSettings,
 	frame: SketchbookFrame,
+	/** The selection alone is painted: there is one, and the settings keep it. */
+	keeping = false,
 ): Float32Array {
 	const out = new Float32Array(SKETCHBOOK_FLOATS);
 	const inv = inverse(frame.viewProjection);
@@ -203,9 +313,85 @@ export function sketchbookUniforms(
 	out.set([...s.lineColor, s.lineTint], 32);
 	out.set([s.lineWidth, s.lineWobble, s.creases, s.colorEdges], 36);
 	out.set([s.wash, s.saturation, s.pigment, s.lift], 40);
-	out.set([s.hatching, s.hatchSpacing, s.bands, s.lineReach], 44);
-	out.set([s.edgeFade, s.distanceFade, s.selection?.radius ?? 0, scale], 48);
-	out.set([...(s.selection?.at ?? [0, 0, 0]), s.edgeScale], 52);
+	// Never under five and a half of the view's own pixels: in a small view
+	// strokes closer than that are a grey, not strokes.
+	out.set([s.hatching, Math.max(s.hatchSpacing, 5.5 / scale), s.bands, s.lineReach], 44);
+	out.set([s.edgeFade, s.distanceFade, keeping ? 1 : 0, scale], 48);
+	out.set(
+		[
+			Math.max(0, SKETCHBOOK_HATCH_STYLES.indexOf(s.hatchStyle)),
+			Math.max(0, SKETCHBOOK_SHADING_STYLES.indexOf(s.shadingStyle)),
+			s.intensity,
+			0,
+		],
+		52,
+	);
+	out.set(Array.from(frame.viewProjection).slice(0, 16), 56);
+	return out;
+}
+
+/** One of a paper texture's sides, in texels: see `sketchbookPaper`. */
+export const SKETCHBOOK_PAPER_SIZE = 512;
+
+/** A whole-number lattice point's value from 0 to 1, the same for the same point and seed. */
+function latticeValue(x: number, y: number, seed: number): number {
+	let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1442695041);
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Smooth noise from 0 to 1, one feature a unit, that repeats every `px` by `py` units. */
+function tiledNoise(x: number, y: number, px: number, py: number, seed: number): number {
+	const xi = Math.floor(x);
+	const yi = Math.floor(y);
+	const fx = x - xi;
+	const fy = y - yi;
+	const ux = fx * fx * (3 - 2 * fx);
+	const uy = fy * fy * (3 - 2 * fy);
+	const at = (a: number, b: number) =>
+		latticeValue(((a % px) + px) % px, ((b % py) + py) % py, seed);
+	const top = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * ux;
+	const bottom = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * ux;
+	return top + (bottom - top) * uy;
+}
+
+/**
+ * The paper, made once: SKETCHBOOK_PAPER_SIZE texels a side of red, green,
+ * blue and alpha, repeating at every edge. Red is the paper's height: a
+ * tooth of a few texels, long fibres, and fine grain. Green is a slow
+ * cloud of three sizes, sixteen of its largest to a side, read much
+ * enlarged for what is uneven across a page. Blue and alpha are two plain
+ * noises, sixty-four features to a side, for where a line strays and where
+ * a pen lifts. Roswaal's own, from arithmetic alone: no file.
+ */
+export function sketchbookPaper(): Uint8Array {
+	const n = SKETCHBOOK_PAPER_SIZE;
+	const out = new Uint8Array(n * n * 4);
+	const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+	for (let y = 0; y < n; y++)
+		for (let x = 0; x < n; x++) {
+			const u = (x + 0.5) / n;
+			const v = (y + 0.5) / n;
+			const tooth =
+				tiledNoise(u * 215, v * 215, 215, 215, 1) * 0.55 +
+				tiledNoise(u * 461, v * 461, 461, 461, 2) * 0.3;
+			const fibre =
+				tiledNoise(u * 31 + tiledNoise(u * 10, v * 10, 10, 10, 3) * 2, v * 282, 31, 282, 4) * 0.15;
+			const grain = (latticeValue(x, y, 5) - 0.5) * 0.12;
+			const cloud =
+				tiledNoise(u * 16, v * 16, 16, 16, 6) * 0.5 +
+				tiledNoise(u * 32, v * 32, 32, 32, 7) * 0.3 +
+				tiledNoise(u * 64, v * 64, 64, 64, 8) * 0.2;
+			out.set(
+				[
+					byte(tooth + fibre + grain),
+					byte(cloud),
+					byte(tiledNoise(u * 64, v * 64, 64, 64, 9)),
+					byte(tiledNoise(u * 64, v * 64, 64, 64, 10)),
+				],
+				(y * n + x) * 4,
+			);
+		}
 	return out;
 }
 
@@ -234,10 +420,12 @@ struct Sketch {
 	wash: vec4f,
 	// Hatching, its spacing, bands, the creases' reach.
 	hatch: vec4f,
-	// Edge fade, distance fade, the selection's radius, pixels to one of a view 1080 high.
+	// Edge fade, distance fade, whether the selection alone is painted, pixels to one of a view 1080 high.
 	fade: vec4f,
-	// The selection's middle, and the edges' target beside the output.
-	chosen: vec4f,
+	// The hatching's style and the shading's, each its place in its list, and how much of the picture is the page.
+	style: vec4f,
+	// The frame's view and projection, for the selection's boxes.
+	viewProj: mat4x4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -284,9 +472,17 @@ fn luma(c: vec3f) -> f32 {
 }
 `;
 
+/** The place's depth as a step reads it: every sample kept, or one a pixel. Sample 0 is read either way. */
+function depthIn(samples: number): string {
+	return `@group(0) @binding(1) var depthIn: ${
+		samples > 1 ? "texture_depth_multisampled_2d" : "texture_depth_2d"
+	};`;
+}
+
 /**
  * The edges' target: red the line's strength, green and blue the surface's
- * normal folded onto a square, alpha 0 for the sky.
+ * normal folded onto a square, alpha 0 for the sky. Beside it, the depth
+ * itself, for the page.
  *
  * A line is drawn where the second difference of nearness (one over the
  * distance along the view) is not zero. On a flat face it is zero however
@@ -296,9 +492,15 @@ fn luma(c: vec3f) -> f32 {
  * crease at any distance and any size of view, small for a crease and large
  * for a silhouette, so one measure finds both and tells them apart.
  */
-export const SKETCHBOOK_EDGES_WGSL = /* wgsl */ `${SKETCHBOOK_COMMON}
-@group(0) @binding(1) var depthIn: texture_depth_2d;
+export function sketchbookEdgesWgsl(samples = 1): string {
+	return /* wgsl */ `${SKETCHBOOK_COMMON}
+${depthIn(samples)}
 @group(0) @binding(2) var colourIn: texture_2d<f32>;
+
+struct Edges {
+	@location(0) edge: vec4f,
+	@location(1) depth: vec4f,
+}
 
 fn depthAt(p: vec2i) -> f32 {
 	let most = vec2i(textureDimensions(depthIn)) - 1;
@@ -317,9 +519,8 @@ fn fold(n: vec3f) -> vec2f {
 	return select(low, m.xy, m.z >= 0.0) * 0.5 + 0.5;
 }
 
-@fragment fn fsEdges(@builtin(position) at: vec4f) -> @location(0) vec4f {
-	// The pixel of the frame under this one of the target, which may be half its size.
-	let p = vec2i(at.xy / sk.chosen.w);
+@fragment fn fsEdges(@builtin(position) at: vec4f) -> Edges {
+	let p = vec2i(at.xy);
 	let reach = max(1, i32(round(sk.line.x * sk.fade.w * 0.5)));
 	let dc = depthAt(p);
 	let dl = depthAt(p - vec2i(reach, 0));
@@ -333,7 +534,7 @@ fn fold(n: vec3f) -> vec2f {
 	let d = nearness(dd);
 	let most = max(max(max(l, r), max(u, d)), c);
 	if (most <= 0.0) {
-		return vec4f(0.0, 0.5, 0.5, 0.0);
+		return Edges(vec4f(0.0, 0.5, 0.5, 0.0), vec4f(0.0));
 	}
 	let bend = (abs(l + r - 2.0 * c) + abs(u + d - 2.0 * c)) / most / (sk.eye.w * f32(reach));
 	// A crease from where the slope changes by a third or so; a silhouette's
@@ -365,9 +566,85 @@ fn fold(n: vec3f) -> vec2f {
 		n = -n;
 	}
 	let line = select(max(max(crease, outline), painted), 0.0, sk.line.x <= 0.0);
-	return vec4f(line, fold(n), select(1.0, 0.0, dc <= 0.0));
+	return Edges(vec4f(line, fold(n), select(1.0, 0.0, dc <= 0.0)), vec4f(dc, 0.0, 0.0, 1.0));
 }
 `;
+}
+
+/**
+ * Where the selection holds the surface on screen: each of its boxes drawn
+ * whole, with no depth to hide it, and a pixel kept where the surface the
+ * frame shows there lies within that box. So a part behind another is not
+ * kept through it, and the floor a part stands on is not kept with it: the
+ * floor's top is the box's underside, which the part itself hides. A box is
+ * a row as the view's selection lines are drawn from (SCENE_STRIDE words:
+ * three axes with the size in them, the middle, and a colour whose alpha is
+ * whole for what is picked and less for what the pointer is only over).
+ * A Model's is its bounds, and a mesh's its box: what else lies in them is
+ * kept as well.
+ */
+export function sketchbookKeptWgsl(samples = 1): string {
+	return /* wgsl */ `${SKETCHBOOK_COMMON}
+${depthIn(samples)}
+
+struct Box {
+	@location(0) c0: vec3f,
+	@location(1) c1: vec3f,
+	@location(2) c2: vec3f,
+	@location(3) middle: vec3f,
+	@location(4) colour: vec4f,
+}
+struct Kept {
+	@builtin(position) clip: vec4f,
+	@location(0) @interpolate(flat) c0: vec3f,
+	@location(1) @interpolate(flat) c1: vec3f,
+	@location(2) @interpolate(flat) c2: vec3f,
+	@location(3) @interpolate(flat) middle: vec3f,
+}
+
+// A cube's twelve triangles, each corner three bits: which end of each axis.
+const CORNERS = array<u32, 36>(
+	0u, 1u, 3u, 0u, 3u, 2u, 4u, 6u, 7u, 4u, 7u, 5u,
+	0u, 4u, 5u, 0u, 5u, 1u, 2u, 3u, 7u, 2u, 7u, 6u,
+	0u, 2u, 6u, 0u, 6u, 4u, 1u, 5u, 7u, 1u, 7u, 3u,
+);
+
+@vertex fn vsKept(box: Box, @builtin(vertex_index) i: u32) -> Kept {
+	let corner = CORNERS[i];
+	let local = vec3f(f32(corner & 1u), f32((corner >> 1u) & 1u), f32((corner >> 2u) & 1u)) - 0.5;
+	// A little past the box, so its own faces' pixels are all inside what is drawn.
+	let world = mat3x3f(box.c0, box.c1, box.c2) * (local * 1.02) + box.middle;
+	var out: Kept;
+	out.clip = sk.viewProj * vec4f(world, 1.0);
+	// What the pointer is only over is not the selection.
+	if (box.colour.a < 0.99) {
+		out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+	}
+	out.c0 = box.c0;
+	out.c1 = box.c1;
+	out.c2 = box.c2;
+	out.middle = box.middle;
+	return out;
+}
+
+@fragment fn fsKept(in: Kept) -> @location(0) vec4f {
+	let depth = textureLoad(depthIn, vec2i(in.clip.xy), 0);
+	if (depth <= 0.0) {
+		discard;
+	}
+	let here = placeAt(in.clip.xy, depth);
+	let off = here - in.middle;
+	let sizes = vec3f(dot(in.c0, in.c0), dot(in.c1, in.c1), dot(in.c2, in.c2));
+	let local = vec3f(dot(off, in.c0), dot(off, in.c1), dot(off, in.c2)) / max(sizes, vec3f(1e-12));
+	// As far out of the box as a depth can place a surface that is on it.
+	let slack = (0.03 + distance(here, sk.eye.xyz) * 0.002) / sqrt(max(sizes, vec3f(1e-12)));
+	if (any(abs(local) > 0.5 + slack)) {
+		discard;
+	}
+	return vec4f(1.0);
+}
+`;
+}
 
 /**
  * The wash, one way: seven taps of a blur along `STEP`, each weighed by how
@@ -375,9 +652,9 @@ fn fold(n: vec3f) -> vec2f {
  * and a tower's colour is not laid over the sky behind it. Across reads the
  * frame, two of its pixels to one; down reads what across drew.
  */
-function washWgsl(across: boolean): string {
+export function sketchbookWashWgsl(across: boolean, samples = 1): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
-@group(0) @binding(1) var depthIn: texture_depth_2d;
+${depthIn(samples)}
 @group(0) @binding(2) var colourIn: texture_2d<f32>;
 @group(0) @binding(3) var filtered: sampler;
 
@@ -415,28 +692,48 @@ fn tap(uv: vec2f, offset: f32, weight: f32, middle: f32) -> vec4f {
 `;
 }
 
-export const SKETCHBOOK_WASH_ACROSS_WGSL = washWgsl(true);
-export const SKETCHBOOK_WASH_DOWN_WGSL = washWgsl(false);
-
 /**
  * The page. In order: the paper; the colour, flattened toward the wash and
  * thinned; pigment gathered by the paper's valleys, by slow unevenness and
- * at a wash's borders; hatching in shade; the lines over it; and how much of
- * all that is painted here at all.
+ * at a wash's borders; shade drawn in the hatching's style; the lines over
+ * it; and how much of all that is painted here at all.
+ *
+ * The shading's style is how the colour is laid. Wash: thin, uneven, pooled
+ * at its borders. Flat: one even coat that hides the paper, its tones in
+ * hard steps. Pencil: laid in fine strokes one way that the paper's tooth
+ * shows through, harder where the tone is darker.
+ *
+ * The hatching's style is what shade is drawn in. Crosshatch: strokes one
+ * way, and across them in the darkest tones, the crossing arriving a patch
+ * at a time so a dark place is not one even lattice. Parallel: one way
+ * alone, more strokes between the first in the darkest. Stipple: dots, more
+ * and larger with the dark.
  */
 export const SKETCHBOOK_PAGE_WGSL = /* wgsl */ `${SKETCHBOOK_COMMON}
-@group(0) @binding(1) var depthIn: texture_depth_2d;
-@group(0) @binding(2) var colourIn: texture_2d<f32>;
-@group(0) @binding(3) var filtered: sampler;
-@group(0) @binding(4) var edgesIn: texture_2d<f32>;
-@group(0) @binding(5) var washIn: texture_2d<f32>;
+@group(0) @binding(1) var colourIn: texture_2d<f32>;
+@group(0) @binding(2) var filtered: sampler;
+@group(0) @binding(3) var edgesIn: texture_2d<f32>;
+@group(0) @binding(4) var washIn: texture_2d<f32>;
+@group(0) @binding(5) var depthKept: texture_2d<f32>;
+@group(0) @binding(6) var keptIn: texture_2d<f32>;
+@group(0) @binding(7) var paperIn: texture_2d<f32>;
+@group(0) @binding(8) var tiled: sampler;
 
-/** The paper's height from 0 to 1: a tooth of a few pixels, long fibres, and fine grain. */
-fn paperHeight(p: vec2f) -> f32 {
-	let q = p / sk.fade.w;
-	let tooth = valueNoise(q * 0.42) * 0.55 + valueNoise(q * 0.9 + 31.7) * 0.3;
-	let fibre = valueNoise(vec2f(q.x * 0.06 + valueNoise(q * 0.02) * 2.0, q.y * 0.55)) * 0.15;
-	return clamp(tooth + fibre + (hash1(floor(q)) - 0.5) * 0.12, 0.0, 1.0);
+const PAPER_SIZE = ${SKETCHBOOK_PAPER_SIZE}.0;
+
+/** The paper's height from 0 to 1, a texel of it to a pixel of a view 1080 high. */
+fn paperHeight(q: vec2f) -> f32 {
+	return textureSampleLevel(paperIn, tiled, q / PAPER_SIZE, 0.0).r;
+}
+
+/** The slow cloud, from 0 to 1, one of its largest features a unit. */
+fn slowCloud(c: vec2f) -> f32 {
+	return textureSampleLevel(paperIn, tiled, c / 16.0, 0.0).g;
+}
+
+/** Two plain noises from 0 to 1, one feature a unit. */
+fn twoNoises(c: vec2f) -> vec2f {
+	return textureSampleLevel(paperIn, tiled, c / 64.0, 0.0).ba;
 }
 
 fn unfold(e: vec2f) -> vec3f {
@@ -458,7 +755,7 @@ fn turn(p: vec2f, angle: f32) -> vec2f {
  * Pencil strokes along x, one to a unit of y, for a darkness from 0 to 1.
  * Each row has a place in the order they are drawn in, so a darker tone has
  * every stroke of a lighter one and more: tones nest, and a stroke comes in
- * or goes out alone as the tone changes. \`grain\` is how many rows a pixel
+ * or goes out alone as the tone changes. grain is how many rows a pixel
  * covers: past about a third the strokes are too fine to draw, and their
  * mean tone is drawn instead.
  */
@@ -477,31 +774,67 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 	return mix(drawn * kept * stroke, mean, smoothstep(0.2, 0.4, grain));
 }
 
+/**
+ * Dots, one to a cell a unit and a quarter across and off its middle, for a
+ * darkness from 0 to 1. Each cell has its place in the order, as a stroke's
+ * row has, so tones nest; a dot is larger in a darker tone.
+ */
+fn dots(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let g = q * 0.8;
+	let cell = floor(g);
+	let order = hash1(cell + 3.0);
+	let middle = 0.5 + (vec2f(hash1(cell + 17.0), hash1(cell + 41.0)) - 0.5) * 0.44;
+	let drawn = smoothstep(order * 0.85, order * 0.85 + 0.1, dark);
+	let radius = mix(0.16, 0.34, dark);
+	let fine = grain * 0.8;
+	let soft = clamp(fine * 0.7, 0.03, 0.5);
+	let spot = 1.0 - smoothstep(radius - soft, radius + soft, distance(fract(g), middle));
+	return mix(drawn * spot, dark * 0.4, smoothstep(0.2, 0.4, fine));
+}
+
+/** The shade's marks in the hatching's style: dark the tone's darkness, over what of it is darkest. */
+fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
+	if (sk.style.x > 1.5) {
+		return max(dots(q, dark, grain), dots(turn(q, 0.7) * 1.31 + 7.3, over, grain * 1.31));
+	}
+	if (sk.style.x > 0.5) {
+		// The strokes between, the same way: nearly twice as many in the darkest.
+		return max(strokes(q, dark, grain), strokes(q * vec2f(1.0, 1.83) + vec2f(3.0, 0.37), over, grain * 1.83));
+	}
+	// The crossing a patch at a time: whole only where the tone is darkest.
+	let clump = valueNoise(q * 0.09 + 4.7);
+	let crossing = clamp(over * 2.2 - clump * 1.2, 0.0, 1.0);
+	return max(strokes(q, dark, grain), strokes(turn(q, 1.25) + 13.0, crossing, grain));
+}
+
 @fragment fn fsPage(@builtin(position) at: vec4f) -> @location(0) vec4f {
 	let p = at.xy;
 	let uv = p / sk.size.xy;
 	let unit = sk.fade.w;
-	let height = paperHeight(p);
+	let q = p / unit;
+	let height = paperHeight(q);
 	let tooth = (height - 0.5) * sk.paper.w;
-	let slow = cloud(p / unit * 0.006);
-	let slower = cloud(p / unit * 0.0023 + 9.1);
+	let slow = slowCloud(q * 0.006);
+	let slower = slowCloud(q * 0.0023 + 9.1);
+	let coat = sk.style.y > 0.5 && sk.style.y < 1.5;
+	let pencil = sk.style.y > 1.5;
 
 	// The surface here.
 	let pixel = vec2i(p);
-	let depth = textureLoad(depthIn, pixel, 0);
+	let depth = textureLoad(depthKept, pixel, 0).r;
 	let sky = depth <= 0.0;
 	let here = placeAt(p, depth);
 	let away = select(distance(here, sk.eye.xyz), 1e9, sky);
-	let edge = textureLoad(edgesIn, vec2i(p * sk.chosen.w), 0);
+	let edge = textureLoad(edgesIn, pixel, 0);
 	let normal = unfold(edge.yz);
 
 	// How much is painted here: less toward the screen's edges (the border
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
-	// less with distance, less away from the selection.
+	// less with distance; or, with a selection kept, the selection alone.
 	let outward = abs(uv * 2.0 - 1.0);
 	let inward = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
 	let band = max(sk.fade.x * 0.6, 1e-4);
-	let ragged = inward + (cloud(turn(p / unit, 0.5) * vec2f(0.004, 0.011)) - 0.5) * band * 1.3
+	let ragged = inward + (slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5) * band * 1.3
 		+ (slow - 0.5) * band * 0.5;
 	// A wash ends at a hard edge, not a gradient: narrow, and dry at its rim.
 	let brushed = ragged + tooth * band * 0.35;
@@ -512,21 +845,21 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
 	}
 	if (sk.fade.z > 0.0) {
-		let off = distance(here, sk.chosen.xyz) * (1.0 + (slow - 0.5) * 0.6);
-		// Let down with water away from it, not cut off: the selection has no edge of its own.
-		let around = off + tooth * sk.fade.z * 0.3;
-		paint *= select(1.0 - smoothstep(sk.fade.z, sk.fade.z * 1.7, around), 0.0, sky);
+		// Whole wherever it is on the page: it is what is being worked on.
+		paint = textureLoad(keptIn, pixel, 0).r;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a
 	// little off its place, the other way from the lines, so colour stops
 	// short of a line here and runs over it there.
-	let warp = vec2f(valueNoise(p / unit * 0.035), valueNoise(p / unit * 0.035 + 71.3)) - 0.5;
+	let warp = twoNoises(q * 0.035) - 0.5;
 	let stray = warp * sk.line.y * 5.0 * unit;
 	let frame = textureLoad(colourIn, pixel, 0).rgb;
 	let washUv = uv - stray * 0.6 / sk.size.xy;
 	let washed = textureSampleLevel(washIn, filtered, washUv, 0.0).rgb;
-	var colour = mix(frame, washed, sk.wash.x);
+	// A flat coat and pencil half as far: their edges are their own, not a wash's.
+	let flatten = select(sk.wash.x, sk.wash.x * 0.5, coat || pencil);
+	var colour = mix(frame, washed, flatten);
 	let lit = luma(washed);
 	// A wash's border: where the blurred frame changes across a few pixels.
 	let span = 3.0 * unit / sk.size.xy;
@@ -535,24 +868,32 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 		+ abs(luma(textureSampleLevel(washIn, filtered, washUv + vec2f(0.0, span.y), 0.0).rgb)
 			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(0.0, span.y), 0.0).rgb));
 
-	// Tones gathered into a few steps, softly.
+	// Tones gathered into a few steps: softly in a wash, hard and whole in a
+	// flat coat, not at all in pencil.
 	let tone = max(luma(colour), 1e-4);
-	let steps = 5.0;
-	let stepped = (floor(tone * steps) + smoothstep(0.35, 0.65, fract(tone * steps))) / steps;
-	colour *= mix(1.0, stepped / tone, sk.hatch.z);
+	let steps = select(5.0, 4.0, coat);
+	let within = fract(tone * steps);
+	let rise = select(smoothstep(0.35, 0.65, within), smoothstep(0.44, 0.56, within), coat);
+	let stepped = (floor(tone * steps) + rise) / steps;
+	let gathered = select(select(sk.hatch.z, 0.0, pencil), max(sk.hatch.z, 0.8), coat);
+	colour *= mix(1.0, max(stepped, 0.5 / steps) / tone, gathered);
 	// Thinned: dark tones most, as paint let down with water (its hue kept,
 	// the hatching left to say how dark it was), then every tone a little
-	// toward white, which is the paper showing through.
-	let thinned = mix(tone, 0.42 + 0.58 * tone, sk.wash.w);
+	// toward white, which is the paper showing through. A flat coat is not
+	// thinned at all; pencil is always light.
+	let thin = select(select(sk.wash.w, max(sk.wash.w, 0.5), pencil), 0.0, coat);
+	let thinned = mix(tone, 0.42 + 0.58 * tone, thin);
 	colour = min(colour * (thinned / tone), vec3f(1.0));
-	colour = mix(colour, vec3f(1.0), 0.1 * sk.wash.w);
-	colour = clamp(mix(vec3f(luma(colour)), colour, 1.0 + sk.wash.y), vec3f(0.0), vec3f(1.0));
+	colour = mix(colour, vec3f(1.0), 0.1 * thin);
+	let chroma = select(select(sk.wash.y, sk.wash.y - 0.1, pencil), 0.1, coat);
+	colour = clamp(mix(vec3f(luma(colour)), colour, 1.0 + chroma), vec3f(0.0), vec3f(1.0));
 
 	// Pigment: a density about 1, more in the paper's valleys (most in dark
 	// tones), uneven across the page, and gathered at a wash's border and at
-	// the edge of what is painted.
+	// the edge of what is painted. A wash's alone.
 	let rim = smoothstep(0.0, 0.5, paint) * (1.0 - smoothstep(0.5, 1.0, paint));
-	let density = 1.0 + sk.wash.z * (
+	let pigment = select(sk.wash.z, 0.0, coat || pencil);
+	let density = 1.0 + pigment * (
 		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9
 		+ (slower - 0.5) * 1.5 + (slow - 0.5) * 0.7
 		+ smoothstep(0.015, 0.12, border) * 0.9
@@ -560,15 +901,29 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 	);
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
 
+	let lifted = twoNoises(q * 0.05 + 3.3).x * 0.6 + twoNoises(q * 0.21).y * 0.4;
 	let paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
 	var page = mix(paper, paper * colour, paint);
+	if (coat) {
+		// One coat that hides the paper: its white is white, and only a little of the tooth shows.
+		page = mix(paper, colour * (1.0 + tooth * 0.05), paint);
+	}
+	if (pencil) {
+		// Strokes one way, wavering, three or so pixels apart; the pencil
+		// skips the paper's valleys, and is pressed harder for a darker tone.
+		let along = turn(q, -0.62);
+		let ridge = abs(fract(along.y * 0.3 + (lifted - 0.5) * 0.8 + slow * 3.0) - 0.5) * 2.0;
+		let pressed = 1.0 - tone;
+		let laid = smoothstep(0.7 - pressed * 0.6, 1.0 - pressed * 0.45, ridge * 0.7 + height * 0.6);
+		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, laid));
+	}
 
-	// Hatching: by how dark the frame is here, and by a face turned from the
-	// sun whatever its paint. Mapped on the place, on the plane the surface
-	// faces, each way of facing with its own direction of stroke; the strokes
+	// Shade: by how dark the frame is here, and by a face turned from the sun
+	// whatever its paint. Mapped on the place, on the plane the surface
+	// faces, each way of facing with its own direction of stroke; the marks
 	// twice as far apart with each doubling of distance, one set fading into
 	// the next, so they are about as far apart on the page anywhere.
-	if (sk.hatch.x > 0.0 && !sky) {
+	if (sk.hatch.x > 0.0 && sk.style.x < 2.5 && !sky) {
 		let facing = dot(normal, sk.sun.xyz);
 		let shade = max(
 			1.0 - smoothstep(0.08, 0.36, lit),
@@ -586,18 +941,14 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 		let octave = log2(max(wanted, 1e-6));
 		let spacing = exp2(floor(octave));
 		let blend = fract(octave);
-		let q = plane / spacing;
+		let on = plane / spacing;
 		// How many rows a pixel covers: more on a surface seen edge-on. Worked
 		// out, not asked of the GPU, whose answer breaks at every silhouette.
 		let leaning = max(dot(normal, normalize(sk.eye.xyz - here)), 0.25);
 		let grain = exp2(blend) / (sk.hatch.y * unit) / leaning;
-		let crossed = turn(q, 1.25) + 13.0;
 		let over = clamp(dark * 2.0 - 1.0, 0.0, 1.0);
-		let fine = max(strokes(q, dark, grain), strokes(crossed, over, grain));
-		let coarse = max(
-			strokes(q * 0.5, dark, grain * 0.5),
-			strokes(crossed * 0.5 + 5.0, over, grain * 0.5),
-		);
+		let fine = marks(on, dark, over, grain);
+		let coarse = marks(on * 0.5 + 5.0, dark, over, grain * 0.5);
 		let hatch = mix(fine, coarse, blend) * sk.hatch.x;
 		// A pencil skips the paper's valleys.
 		let held = hatch * (1.0 - smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6));
@@ -616,37 +967,61 @@ fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
 		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, -spread.y), 0.0).r
 		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, -spread.y), 0.0).r
 	) * 0.25;
-	let lifted = valueNoise(p / unit * 0.05 + 3.3) * 0.6 + valueNoise(p / unit * 0.21) * 0.4;
 	let pressure = strength * (1.0 - sk.line.y * 0.9 * smoothstep(0.45, 0.8, lifted));
 	let ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
 	let lineColour = mix(sk.ink.rgb, colour * colour * 0.45, sk.ink.a);
 	page = mix(page, lineColour, ink * 0.92 * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
-	return vec4f(page, 1.0);
+	return vec4f(mix(frame, page, sk.style.z), 1.0);
 }
 `;
 
-/** A pass's GPU time asked for: what `SketchbookPasses.draw` is given to have each pass timed. */
+/** A pass's GPU time asked for: what `SketchbookPasses` is given to have each pass timed. */
 export type SketchbookStamp = (
-	pass: "edges" | "washAcross" | "washDown" | "page",
+	pass: "edges" | "kept" | "washAcross" | "washDown" | "page",
 ) => GPURenderPassTimestampWrites | undefined;
+
+/** The selection's boxes: rows as the view's selection lines are drawn from. See `sketchbookKeptWgsl`. */
+export interface SketchbookSelection {
+	buffer: GPUBuffer;
+	count: number;
+}
 
 const TARGET = "rgba8unorm" as const;
 /** GPUTextureUsage's RENDER_ATTACHMENT and TEXTURE_BINDING: the constants are not there before a GPU is. */
 const DRAWN_AND_READ = 0x10 | 0x04;
+/** GPUShaderStage's FRAGMENT. */
+const FRAGMENT = 0x2;
 
-/** The three steps' pipelines and their targets, for one device and one output format. */
+/**
+ * The steps' pipelines and their targets, for one device, one output format
+ * and one count of samples a pixel of the depth read.
+ *
+ * `within`: the page is drawn in a pass of the caller's, begun with that
+ * many samples a pixel and that depth attached (the view's, with its
+ * selection lines and handles drawn after in the same pass). Without it,
+ * `draw` begins a pass of its own into a target.
+ */
 export class SketchbookPasses {
 	private readonly uniforms: GPUBuffer;
 	private readonly sampler: GPUSampler;
+	private readonly tiled: GPUSampler;
+	private readonly paper: GPUTexture;
+	/** What the page reads where no selection is kept: one texel. */
+	private readonly blank: GPUTexture;
 	private readonly edges: GPURenderPipeline;
+	private readonly kept: GPURenderPipeline;
 	private readonly washAcross: GPURenderPipeline;
 	private readonly washDown: GPURenderPipeline;
 	private readonly page: GPURenderPipeline;
+	private readonly pageLayout: GPUBindGroupLayout;
+	private pageGroup: GPUBindGroup | null = null;
 	private targets: {
 		key: string;
 		edges: GPUTexture;
+		depth: GPUTexture;
+		kept: GPUTexture;
 		across: GPUTexture;
 		down: GPUTexture;
 	} | null = null;
@@ -654,6 +1029,8 @@ export class SketchbookPasses {
 	constructor(
 		private readonly device: GPUDevice,
 		format: GPUTextureFormat,
+		samples = 1,
+		within?: { samples: number; depth: GPUTextureFormat },
 	) {
 		this.uniforms = device.createBuffer({
 			size: SKETCHBOOK_FLOATS * 4,
@@ -661,34 +1038,113 @@ export class SketchbookPasses {
 			usage: 0x40 | 0x08,
 		});
 		this.sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
-		const pipeline = (code: string, entry: string, to: GPUTextureFormat) => {
+		this.tiled = device.createSampler({
+			magFilter: "linear",
+			minFilter: "linear",
+			addressModeU: "repeat",
+			addressModeV: "repeat",
+		});
+		const side = SKETCHBOOK_PAPER_SIZE;
+		this.paper = device.createTexture({
+			size: [side, side],
+			format: TARGET,
+			// TEXTURE_BINDING and COPY_DST.
+			usage: 0x04 | 0x02,
+		});
+		device.queue.writeTexture(
+			{ texture: this.paper },
+			sketchbookPaper() as Uint8Array<ArrayBuffer>,
+			{ bytesPerRow: side * 4 },
+			[side, side],
+		);
+		this.blank = device.createTexture({ size: [1, 1], format: "r8unorm", usage: 0x04 | 0x02 });
+		const pipeline = (
+			code: string,
+			entry: string,
+			to: GPUTextureFormat[],
+			more: Partial<GPURenderPipelineDescriptor> = {},
+			vertex = "vsSketch",
+			buffers?: GPUVertexBufferLayout[],
+		) => {
 			const module = device.createShaderModule({ code });
 			return device.createRenderPipeline({
 				layout: "auto",
-				vertex: { module, entryPoint: "vsSketch" },
-				fragment: { module, entryPoint: entry, targets: [{ format: to }] },
+				vertex: { module, entryPoint: vertex, buffers },
+				fragment: { module, entryPoint: entry, targets: to.map((f) => ({ format: f })) },
+				...more,
 			});
 		};
-		this.edges = pipeline(SKETCHBOOK_EDGES_WGSL, "fsEdges", TARGET);
-		this.washAcross = pipeline(SKETCHBOOK_WASH_ACROSS_WGSL, "fsWash", TARGET);
-		this.washDown = pipeline(SKETCHBOOK_WASH_DOWN_WGSL, "fsWash", TARGET);
-		this.page = pipeline(SKETCHBOOK_PAGE_WGSL, "fsPage", format);
+		this.edges = pipeline(sketchbookEdgesWgsl(samples), "fsEdges", [TARGET, "r32float"]);
+		this.kept = pipeline(sketchbookKeptWgsl(samples), "fsKept", ["r8unorm"], {}, "vsKept", [
+			{
+				arrayStride: SCENE_STRIDE * 4,
+				stepMode: "instance",
+				attributes: [
+					{ shaderLocation: 0, offset: 0, format: "float32x3" },
+					{ shaderLocation: 1, offset: 12, format: "float32x3" },
+					{ shaderLocation: 2, offset: 24, format: "float32x3" },
+					{ shaderLocation: 3, offset: 36, format: "float32x3" },
+					{ shaderLocation: 4, offset: 48, format: "unorm8x4" },
+				],
+			},
+		]);
+		this.washAcross = pipeline(sketchbookWashWgsl(true, samples), "fsWash", [TARGET]);
+		this.washDown = pipeline(sketchbookWashWgsl(false, samples), "fsWash", [TARGET]);
+		// The page's layout said, not left to be worked out: the depth beside
+		// the edges is 32-bit floats, which no sampler filters.
+		const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
+			binding,
+			visibility: FRAGMENT,
+			texture: { sampleType },
+		});
+		this.pageLayout = device.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: FRAGMENT, buffer: {} },
+				texture(1),
+				{ binding: 2, visibility: FRAGMENT, sampler: {} },
+				texture(3),
+				texture(4),
+				texture(5, "unfilterable-float"),
+				texture(6),
+				texture(7),
+				{ binding: 8, visibility: FRAGMENT, sampler: {} },
+			],
+		});
+		const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
+		this.page = device.createRenderPipeline({
+			layout: device.createPipelineLayout({ bindGroupLayouts: [this.pageLayout] }),
+			vertex: { module, entryPoint: "vsSketch" },
+			fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
+			...(within
+				? {
+						// Under the selection and the handles, in their pass.
+						depthStencil: {
+							format: within.depth,
+							depthWriteEnabled: false,
+							depthCompare: "always" as const,
+						},
+						multisample: { count: within.samples },
+					}
+				: {}),
+		});
 	}
 
-	private sized(width: number, height: number, edgeScale: number) {
-		const key = `${width}x${height}@${edgeScale}`;
+	private sized(width: number, height: number) {
+		const key = `${width}x${height}`;
 		if (this.targets?.key === key) return this.targets;
 		this.destroyTargets();
-		const make = (w: number, h: number) =>
+		const make = (w: number, h: number, format: GPUTextureFormat = TARGET) =>
 			this.device.createTexture({
 				size: [Math.max(1, w), Math.max(1, h)],
-				format: TARGET,
+				format,
 				usage: DRAWN_AND_READ,
 			});
 		const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
 		this.targets = {
 			key,
-			edges: make(Math.ceil(width * edgeScale), Math.ceil(height * edgeScale)),
+			edges: make(width, height),
+			depth: make(width, height, "r32float"),
+			kept: make(width, height, "r8unorm"),
 			across: make(half[0], half[1]),
 			down: make(half[0], half[1]),
 		};
@@ -696,33 +1152,42 @@ export class SketchbookPasses {
 	}
 
 	/**
-	 * A page drawn into `target` from a frame's colour and depth, both the
-	 * output's size and one sample a pixel. `uniforms` is `sketchbookUniforms`'
-	 * answer for the same settings and frame.
+	 * Everything but the page, each in a pass of its own, from a frame's
+	 * colour (one sample a pixel) and its depth (as many as this was made
+	 * for), both the output's size. `selection`: the boxes of what is
+	 * selected, where there is something picked among them; it is kept in
+	 * colour alone where the settings say so. Then `lay` draws the page.
 	 */
-	draw(
+	prepare(
 		encoder: GPUCommandEncoder,
 		from: { colour: GPUTextureView; depth: GPUTextureView },
-		target: GPUTextureView,
 		settings: SketchbookSettings,
 		frame: SketchbookFrame,
+		selection?: SketchbookSelection | null,
 		stamp?: SketchbookStamp,
 	): void {
 		const d = this.device;
-		const t = this.sized(frame.width, frame.height, settings.edgeScale);
+		const t = this.sized(frame.width, frame.height);
+		const keeping = settings.keepSelection && !!selection && selection.count > 0;
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
-			sketchbookUniforms(settings, frame) as Float32Array<ArrayBuffer>,
+			sketchbookUniforms(settings, frame, keeping) as Float32Array<ArrayBuffer>,
 		);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
 			pipeline: GPURenderPipeline,
-			to: GPUTextureView,
+			to: GPUTextureView[],
 			entries: GPUBindGroupEntry[],
+			boxes?: SketchbookSelection,
 		) => {
 			const drawn = encoder.beginRenderPass({
-				colorAttachments: [{ view: to, loadOp: "clear", storeOp: "store" }],
+				colorAttachments: to.map((view) => ({
+					view,
+					clearValue: { r: 0, g: 0, b: 0, a: 0 },
+					loadOp: "clear" as const,
+					storeOp: "store" as const,
+				})),
 				timestampWrites: stamp?.(name),
 			});
 			drawn.setPipeline(pipeline);
@@ -733,44 +1198,91 @@ export class SketchbookPasses {
 					entries: [{ binding: 0, resource: { buffer: this.uniforms } }, ...entries],
 				}),
 			);
-			drawn.draw(3);
+			if (boxes) {
+				drawn.setVertexBuffer(0, boxes.buffer);
+				drawn.draw(36, boxes.count);
+			} else drawn.draw(3);
 			drawn.end();
 		};
 		const depth = { binding: 1, resource: from.depth };
 		const filtered = { binding: 3, resource: this.sampler };
-		pass("edges", this.edges, t.edges.createView(), [depth, { binding: 2, resource: from.colour }]);
+		pass(
+			"edges",
+			this.edges,
+			[t.edges.createView(), t.depth.createView()],
+			[depth, { binding: 2, resource: from.colour }],
+		);
+		if (keeping && selection) pass("kept", this.kept, [t.kept.createView()], [depth], selection);
 		const washes = sketchbookWashes(settings);
 		if (washes) {
-			pass("washAcross", this.washAcross, t.across.createView(), [
-				depth,
-				{ binding: 2, resource: from.colour },
-				filtered,
-			]);
-			pass("washDown", this.washDown, t.down.createView(), [
-				depth,
-				{ binding: 2, resource: t.across.createView() },
-				filtered,
-			]);
+			pass(
+				"washAcross",
+				this.washAcross,
+				[t.across.createView()],
+				[depth, { binding: 2, resource: from.colour }, filtered],
+			);
+			pass(
+				"washDown",
+				this.washDown,
+				[t.down.createView()],
+				[depth, { binding: 2, resource: t.across.createView() }, filtered],
+			);
 		}
-		pass("page", this.page, target, [
-			depth,
-			{ binding: 2, resource: from.colour },
-			filtered,
-			{ binding: 4, resource: t.edges.createView() },
-			// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
-			{ binding: 5, resource: washes ? t.down.createView() : from.colour },
-		]);
+		this.pageGroup = d.createBindGroup({
+			layout: this.pageLayout,
+			entries: [
+				{ binding: 0, resource: { buffer: this.uniforms } },
+				{ binding: 1, resource: from.colour },
+				{ binding: 2, resource: this.sampler },
+				{ binding: 3, resource: t.edges.createView() },
+				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
+				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
+				{ binding: 5, resource: t.depth.createView() },
+				{ binding: 6, resource: keeping ? t.kept.createView() : this.blank.createView() },
+				{ binding: 7, resource: this.paper.createView() },
+				{ binding: 8, resource: this.tiled },
+			],
+		});
+	}
+
+	/** The page, over the whole of a pass begun: what `prepare` made ready. */
+	lay(pass: GPURenderPassEncoder): void {
+		if (!this.pageGroup) return;
+		pass.setPipeline(this.page);
+		pass.setBindGroup(0, this.pageGroup);
+		pass.draw(3);
+	}
+
+	/** A page drawn into `target`, in a pass of its own: `prepare`, then `lay`. */
+	draw(
+		encoder: GPUCommandEncoder,
+		from: { colour: GPUTextureView; depth: GPUTextureView },
+		target: GPUTextureView,
+		settings: SketchbookSettings,
+		frame: SketchbookFrame,
+		selection?: SketchbookSelection | null,
+		stamp?: SketchbookStamp,
+	): void {
+		this.prepare(encoder, from, settings, frame, selection, stamp);
+		const pass = encoder.beginRenderPass({
+			colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }],
+			timestampWrites: stamp?.("page"),
+		});
+		this.lay(pass);
+		pass.end();
 	}
 
 	private destroyTargets(): void {
-		this.targets?.edges.destroy();
-		this.targets?.across.destroy();
-		this.targets?.down.destroy();
+		const t = this.targets;
+		for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down] : []) texture.destroy();
 		this.targets = null;
+		this.pageGroup = null;
 	}
 
 	destroy(): void {
 		this.destroyTargets();
 		this.uniforms.destroy();
+		this.paper.destroy();
+		this.blank.destroy();
 	}
 }

@@ -13,6 +13,7 @@
 import type { AntialiasMode } from "./antialias.js";
 import { ROSWAAL_TOP, STUDIO_TOP } from "./levels.js";
 import { featuresAtLevel, type RenderFeatures } from "./renderFeatures.js";
+import { sketchbookAtLevel } from "./sketchbook.js";
 import { ssrQuality } from "./ssr.js";
 import { GLOW_COARSE_RATIO, type ViewQuality } from "./view.js";
 
@@ -164,6 +165,7 @@ export function viewQuality(q: QualityLevel, pixelRatio = 1): ViewQuality {
 		glowHalf: q.level <= 12,
 		glowCoarse: pixelRatio >= GLOW_COARSE_RATIO,
 		ssr: ssrQuality(q.level),
+		sketchbook: sketchbookAtLevel(q.level),
 	};
 }
 

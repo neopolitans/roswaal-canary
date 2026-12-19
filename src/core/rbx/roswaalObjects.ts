@@ -64,11 +64,24 @@ export type RoswaalSetting =
 			kind: "color";
 			default: readonly [number, number, number];
 			description: string;
+	  }
+	/**
+	 * One of a list of names of Roswaal's own, kept as a string attribute,
+	 * which Studio shows and lets be typed: `Crosshatch`. A name not in the
+	 * list reads as the default, as a place made by a newer Roswaal may hold.
+	 */
+	| {
+			name: string;
+			kind: "enum";
+			items: readonly string[];
+			default: string;
+			description: string;
 	  };
 
 /**
  * A setting's value as read: a materials setting's is its weights by material
- * name, a material's its name, and a colour's its `[r, g, b]` from 0 to 255.
+ * name, a material's its name, an enum's the item's name, and a colour's its
+ * `[r, g, b]` from 0 to 255.
  */
 export type RoswaalValue =
 	| boolean
@@ -192,6 +205,90 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 		],
 	},
+	SketchbookEffect: {
+		name: "SketchbookEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "effect",
+		description:
+			"The place drawn as a page from a sketchbook: ink lines, hatched shade and thin washes on paper.",
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
+			{
+				name: "Intensity",
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description: "How much of the picture is the page, over the frame as it was.",
+			},
+			{
+				name: "LineWidth",
+				kind: "number",
+				default: 1.6,
+				min: 0,
+				max: 6,
+				description: "The lines' width in pixels of a view 1080 high; 0 draws none.",
+			},
+			{
+				name: "LineColor",
+				kind: "color",
+				default: [46, 38, 34],
+				description: "The ink.",
+			},
+			{
+				name: "Wash",
+				kind: "number",
+				default: 0.6,
+				min: 0,
+				max: 1,
+				description: "How heavy the hand that paints: flatter, thinner, grainier colour.",
+			},
+			{
+				name: "PaperTone",
+				kind: "color",
+				default: [244, 238, 226],
+				description: "The bare paper.",
+			},
+			{
+				name: "EdgeFade",
+				kind: "number",
+				default: 0.3,
+				min: 0,
+				max: 1,
+				description: "How far in from the screen's edges the page is left unpainted.",
+			},
+			{
+				name: "DistanceFade",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 4096,
+				unit: "studs",
+				description: "Past this distance the page is left a drawing; 0 paints it all.",
+			},
+			{
+				name: "KeepSelection",
+				kind: "bool",
+				default: true,
+				description: "With something selected, it alone is painted and the rest left a drawing.",
+			},
+			{
+				name: "HatchStyle",
+				kind: "enum",
+				items: ["Crosshatch", "Parallel", "Stipple", "None"],
+				default: "Crosshatch",
+				description: "How shade is drawn: crossed strokes, strokes one way, dots, or not at all.",
+			},
+			{
+				name: "ShadingStyle",
+				kind: "enum",
+				items: ["Wash", "Flat", "Pencil"],
+				default: "Wash",
+				description: "How colour is laid: thin uneven washes, flat fills, or coloured pencil.",
+			},
+		],
+	},
 };
 
 /** A class's Explorer icon in Studio: its own, or Roswaal's mark. */
@@ -239,6 +336,8 @@ export function roswaalValue(setting: RoswaalSetting, value: unknown): RoswaalVa
 	if (setting.kind === "bool") return typeof value === "boolean" ? value : setting.default;
 	if (setting.kind === "material")
 		return typeof value === "string" && /^[A-Za-z]+$/.test(value) ? value : setting.default;
+	if (setting.kind === "enum")
+		return typeof value === "string" && setting.items.includes(value) ? value : setting.default;
 	if (setting.kind === "color")
 		return Array.isArray(value) &&
 			value.length === 3 &&

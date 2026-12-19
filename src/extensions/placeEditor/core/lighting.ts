@@ -278,6 +278,11 @@ export interface PostEffects {
 	 * The first one found; a second is ignored, as a second Bloom is.
 	 */
 	ssr?: SsrSettings;
+	/**
+	 * Roswaal's SketchbookEffect, enabled, in Lighting: see `roswaalObjects.ts`.
+	 * The first one found.
+	 */
+	sketchbook?: SketchbookEffectSettings;
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -345,6 +350,48 @@ function ssrSettings(effect: RoswaalObject): SsrSettings {
 	};
 }
 
+/** A SketchbookEffect's settings, each within its range: see `ROSWAAL_CLASSES.SketchbookEffect`. */
+export interface SketchbookEffectSettings {
+	/** 0 to 1: how much of the picture is the page. */
+	intensity: number;
+	/** Pixels of a view 1080 high. */
+	lineWidth: number;
+	/** The ink, each part 0 to 1. */
+	lineColor: readonly [number, number, number];
+	/** 0 to 1: how heavy the hand that paints. */
+	wash: number;
+	/** The bare paper, each part 0 to 1. */
+	paperTone: readonly [number, number, number];
+	/** 0 to 1: how far in from the screen's edges the page is left unpainted. */
+	edgeFade: number;
+	/** Studs past which the page is left a drawing; 0 never. */
+	distanceFade: number;
+	/** With something selected, it alone is painted. */
+	keepSelection: boolean;
+	hatchStyle: SketchbookHatchStyle;
+	shadingStyle: SketchbookShadingStyle;
+}
+export type SketchbookHatchStyle = "Crosshatch" | "Parallel" | "Stipple" | "None";
+export type SketchbookShadingStyle = "Wash" | "Flat" | "Pencil";
+
+function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
+	const v = effect.values;
+	const colour = (c: unknown) =>
+		(c as number[]).map((part) => part / 255) as [number, number, number];
+	return {
+		intensity: v.Intensity as number,
+		lineWidth: v.LineWidth as number,
+		lineColor: colour(v.LineColor),
+		wash: v.Wash as number,
+		paperTone: colour(v.PaperTone),
+		edgeFade: v.EdgeFade as number,
+		distanceFade: v.DistanceFade as number,
+		keepSelection: v.KeepSelection === true,
+		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
+		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
+	};
+}
+
 /**
  * Roswaal's own effects within `holder`, at any depth, that apply there
  * (`appliesWithin`): an SSREffect inside Lighting, or inside a Sky or a
@@ -358,6 +405,7 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 			const known = own?.known;
 			if (own && known?.appliesWithin === holder.className && own.values.Enabled === true) {
 				if (known.name === "SSREffect") post.ssr ??= ssrSettings(own);
+				if (known.name === "SketchbookEffect") post.sketchbook ??= sketchbookEffectSettings(own);
 			}
 			walk(child);
 		}

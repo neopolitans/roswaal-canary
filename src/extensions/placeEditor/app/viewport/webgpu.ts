@@ -151,6 +151,7 @@ import {
 	type RowList,
 	sameRows,
 } from "./rowMoves.js";
+import { SketchbookPasses, sketchbookDrawn, sketchbookSettings } from "./sketchbook.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import {
 	SSR_BLOCK,
@@ -8748,6 +8749,65 @@ fn at(c: vec2i) -> u32 {
 		this.selection?.buffer.destroy();
 		const count = boxes.length / SCENE_STRIDE;
 		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
+		// A box's colour is its thirteenth word, the alpha its top byte: whole for what is picked.
+		const words = new Uint32Array(boxes.buffer, boxes.byteOffset, boxes.length);
+		this.selectionPicked = 0;
+		for (let i = 0; i < count; i++)
+			if (words[i * SCENE_STRIDE + 12] >>> 24 === 255) this.selectionPicked++;
+	}
+
+	// -- SketchbookEffect, Roswaal's own: see sketchbook.ts --------------------------
+
+	/**
+	 * A SketchbookEffect's passes and the frame they read (the composite's,
+	 * drawn into it and not the screen), made the first time one is drawn,
+	 * for the view's samples and size, and given back once none is.
+	 */
+	private sketch: { passes: SketchbookPasses; samples: number; frame: GPUTexture } | null = null;
+	/** How many of the selection's boxes are picked, and not only pointed at: see setSelection. */
+	private selectionPicked = 0;
+
+	/**
+	 * Whether a SketchbookEffect is drawn: the place has one (and litFor left
+	 * it in), the level draws it, and the view is the picture itself.
+	 * `postOn`: the frame's own, off for a debug view or a profile's probe.
+	 */
+	private sketchWanted(postOn: boolean): boolean {
+		return (
+			sketchbookDrawn(this.lighting?.post, postOn, this.quality.sketchbook) &&
+			this.render.mode === "lit"
+		);
+	}
+
+	private sketchNow(): NonNullable<WebGpuView["sketch"]> {
+		const was = this.sketch;
+		const sized = !!was && was.frame.width === this.width && was.frame.height === this.height;
+		if (was && sized && was.samples === this.samples) return was;
+		if (was && was.samples !== this.samples) was.passes.destroy();
+		if (was) was.frame.destroy();
+		this.sketch = {
+			passes:
+				was && was.samples === this.samples
+					? was.passes
+					: new SketchbookPasses(this.device, this.format, this.samples, {
+							samples: this.samples,
+							depth: "depth32float",
+						}),
+			samples: this.samples,
+			frame: this.device.createTexture({
+				size: [this.width, this.height],
+				format: this.format,
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+				label: memoryLabel("frame", "the frame a SketchbookEffect reads"),
+			}),
+		};
+		return this.sketch;
+	}
+
+	private dropSketch(): void {
+		this.sketch?.passes.destroy();
+		this.sketch?.frame.destroy();
+		this.sketch = null;
 	}
 
 	/** The textures' mip bias: see U.lod. */
@@ -9296,8 +9356,13 @@ fn at(c: vec2i) -> u32 {
 		// drawn as without the effect (ssrShowing).
 		const ssrOn = (litBits & FEATURE_BIT.ssr) !== 0 && this.seenReady() && this.ssrShowing();
 		this.ssrKeeping = ssrOn;
+		// A SketchbookEffect: the page is drawn from the composite's frame and
+		// the place's depth, so the place is drawn into its own texture, moving
+		// or still, and its depth kept (sketchbook.ts).
+		const sketchOn = this.sketchWanted(postOn) && !!this.compositeGroup;
+		if (!sketchOn && this.sketch) this.dropSketch();
 		const moveBase =
-			!post && !ssrOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
+			!post && !ssrOn && !sketchOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
 		// after the place but the glow: the place drawn straight into the
 		// canvas as without one, its pass ended to read it, and the depth of
@@ -9324,7 +9389,7 @@ fn at(c: vec2i) -> u32 {
 		// to it after: Neon's glow, or a post effect, or a depth of field not
 		// blended over it; or a heatmap's colours.
 		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn
+			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn || sketchOn
 				? this.compositeGroup
 				: undefined;
 		const q = this.device.queue;
@@ -9437,7 +9502,7 @@ fn at(c: vec2i) -> u32 {
 			halfFx ||
 			(!!glow && (this.handleDraws.length > 0 || (!!this.selection && this.hideBehind))) ||
 			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
-		const depthAfter = depthPast || dof || ssrOn;
+		const depthAfter = depthPast || dof || ssrOn || sketchOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
@@ -9745,11 +9810,15 @@ fn at(c: vec2i) -> u32 {
 			const dofLaid = dof && this.blurByDepth(encoder, camera, dofTests.slight);
 			if (dofLaid) encoder = this.cut(encoder, "depthOfField");
 			if (post) this.blurTheFrame(encoder);
+			// With a SketchbookEffect the composite goes into a frame of its own
+			// for the page to be drawn from, and the depth is kept past it.
+			const drawnBy = sketchOn ? this.lighting?.post.sketchbook : undefined;
+			const sketch = drawnBy && this.frameVp ? this.sketchNow() : null;
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [
 					{
-						...this.into(screen),
+						...this.into(sketch ? viewOf(sketch.frame) : screen),
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
 						loadOp: "clear",
 					},
@@ -9757,8 +9826,8 @@ fn at(c: vec2i) -> u32 {
 				depthStencilAttachment: {
 					view: viewOf(this.depth!),
 					depthClearValue: 0,
-					depthLoadOp: depthLater ? "load" : "clear",
-					depthStoreOp: hlOn ? "store" : "discard",
+					depthLoadOp: depthLater || sketch ? "load" : "clear",
+					depthStoreOp: hlOn || sketch ? "store" : "discard",
 				},
 			});
 			// A blur not gathered (dofSlightTest) is laid by the composite that reads
@@ -9768,6 +9837,43 @@ fn at(c: vec2i) -> u32 {
 			pass.setBindGroup(0, glow);
 			pass.setBindGroup(1, dofLaid && this.dofGroup ? this.dofGroup : this.dofOff);
 			pass.draw(3);
+			if (sketch && drawnBy && this.frameVp) {
+				// The composite's pass ends here, and the page's steps read what
+				// it drew and the depth; the page itself is then the first thing
+				// in the pass the selection's lines and the handles are drawn in,
+				// so they lie over it as they do over any frame.
+				pass.end();
+				sketch.passes.prepare(
+					encoder,
+					{ colour: viewOf(sketch.frame), depth: viewOf(this.depth!) },
+					sketchbookSettings(drawnBy),
+					{
+						viewProjection: this.frameVp,
+						eye: camera.eye,
+						sun: this.lighting.sun,
+						width: this.width,
+						height: this.height,
+					},
+					this.selection && this.selectionPicked > 0 ? this.selection : null,
+					() => this.stamp("post"),
+				);
+				pass = encoder.beginRenderPass({
+					timestampWrites: this.stamp("post"),
+					colorAttachments: [
+						{
+							...this.into(screen),
+							clearValue: { r: 0, g: 0, b: 0, a: 1 },
+							loadOp: "clear",
+						},
+					],
+					depthStencilAttachment: {
+						view: viewOf(this.depth!),
+						depthLoadOp: "load",
+						depthStoreOp: hlOn ? "store" : "discard",
+					},
+				});
+				sketch.passes.lay(pass);
+			}
 			pass.setBindGroup(0, this.bind);
 		}
 		if (this.selection) {

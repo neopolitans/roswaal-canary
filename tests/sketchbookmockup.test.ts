@@ -32,6 +32,7 @@ import {
 	SKETCHBOOK_DEFAULTS,
 	SKETCHBOOK_LINES_ONLY,
 	type SketchbookFrame,
+	type SketchbookSelection,
 	type SketchbookSettings,
 	type SketchbookStamp,
 	sketchbookUniforms,
@@ -43,11 +44,20 @@ import {
 	type MeshGeometry,
 	madeGeometry,
 	meshGeometry,
+	tintedOutline,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
-import { type LightingParams, readLighting } from "../src/extensions/placeEditor/core/lighting.js";
+import {
+	type LightingParams,
+	readLighting,
+	type SketchbookEffectSettings,
+} from "../src/extensions/placeEditor/core/lighting.js";
 import { type FileMesh, readMesh } from "../src/extensions/placeEditor/core/mesh.js";
-import { buildPlaceScene, type PlaceScene } from "../src/extensions/placeEditor/core/scene.js";
+import {
+	buildPlaceScene,
+	type PlaceScene,
+	SCENE_STRIDE,
+} from "../src/extensions/placeEditor/core/scene.js";
 import { dawnGpu } from "./dawnGpu.js";
 
 const OUT = process.env.SKETCHBOOK_MOCKUP;
@@ -307,7 +317,7 @@ interface Scene {
 		meshes: Map<number, MeshGeometry>;
 	}>;
 	camera: Camera;
-	/** The selection for the variant that keeps one in colour. */
+	/** The selection for the variant that keeps one in colour: a box about `at`, `radius` to each face. */
 	selection: { at: number[]; radius: number };
 	/** Past about how far the distance variant leaves the page a sketch. */
 	distance: number;
@@ -449,6 +459,8 @@ interface Variant {
 	name: string;
 	shows: string;
 	settings: (scene: Scene) => Partial<SketchbookSettings>;
+	/** Drawn with the scene's selection. */
+	selected?: boolean;
 }
 
 const VARIANTS: Variant[] = [
@@ -466,7 +478,8 @@ const VARIANTS: Variant[] = [
 	{
 		name: "selection",
 		shows: "Everything, the selection alone kept in colour",
-		settings: (s) => ({ selection: s.selection }),
+		settings: () => ({ keepSelection: true }),
+		selected: true,
 	},
 	{
 		name: "linewidth-1",
@@ -504,11 +517,119 @@ const VARIANTS: Variant[] = [
 		settings: () => ({ hatching: 1, saturation: -0.7, lift: 1, lineTint: 0.1, pigment: 0.3 }),
 	},
 	{
-		name: "halfedges",
-		shows: "Everything, the lines' target at half size",
-		settings: () => ({ edgeScale: 0.5 }),
+		name: "hatch-parallel",
+		shows: "Shade in strokes one way",
+		settings: () => ({ hatchStyle: "Parallel" }),
+	},
+	{
+		name: "hatch-stipple",
+		shows: "Shade in dots",
+		settings: () => ({ hatchStyle: "Stipple" }),
+	},
+	{
+		name: "hatch-none",
+		shows: "No shade drawn",
+		settings: () => ({ hatchStyle: "None" }),
+	},
+	{
+		name: "shading-flat",
+		shows: "Colour in flat coats",
+		settings: () => ({ shadingStyle: "Flat" }),
+	},
+	{
+		name: "shading-pencil",
+		shows: "Colour in pencil",
+		settings: () => ({ shadingStyle: "Pencil" }),
 	},
 ];
+
+/** A SketchbookEffect as a place's own reads at its defaults, for the frames the view draws itself. */
+const EFFECT: SketchbookEffectSettings = {
+	intensity: 1,
+	lineWidth: SKETCHBOOK_DEFAULTS.lineWidth,
+	lineColor: SKETCHBOOK_DEFAULTS.lineColor as [number, number, number],
+	wash: SKETCHBOOK_DEFAULTS.wash,
+	paperTone: SKETCHBOOK_DEFAULTS.paperColor as [number, number, number],
+	edgeFade: SKETCHBOOK_DEFAULTS.edgeFade,
+	distanceFade: 0,
+	keepSelection: true,
+	hatchStyle: "Crosshatch",
+	shadingStyle: "Wash",
+};
+
+/** What the view draws itself with a SketchbookEffect in the place: its file's name, what it shows, and the effect. */
+const VIEWED: {
+	name: string;
+	shows: string;
+	effect: Partial<SketchbookEffectSettings>;
+	selected?: boolean;
+}[] = [
+	{
+		name: "view",
+		shows: "The view's own frame with a SketchbookEffect at its defaults",
+		effect: {},
+	},
+	{
+		name: "view-selection",
+		shows: "The view's own frame, the part nearest the selection's middle selected and kept",
+		effect: {},
+		selected: true,
+	},
+	{
+		name: "view-parallel",
+		shows: "The view's own frame, HatchStyle Parallel",
+		effect: { hatchStyle: "Parallel" },
+	},
+	{
+		name: "view-stipple",
+		shows: "The view's own frame, HatchStyle Stipple",
+		effect: { hatchStyle: "Stipple" },
+	},
+	{
+		name: "view-flat",
+		shows: "The view's own frame, ShadingStyle Flat",
+		effect: { shadingStyle: "Flat" },
+	},
+	{
+		name: "view-pencil",
+		shows: "The view's own frame, ShadingStyle Pencil",
+		effect: { shadingStyle: "Pencil" },
+	},
+	{
+		name: "view-pencil-stipple",
+		shows: "The view's own frame, ShadingStyle Pencil and HatchStyle Stipple",
+		effect: { shadingStyle: "Pencil", hatchStyle: "Stipple" },
+	},
+];
+
+/** The row of the part whose middle is nearest a point: what a click there would select. */
+function nearestRow(place: PlaceScene, at: number[]): Float32Array | null {
+	let best: Float32Array | null = null;
+	let least = Number.POSITIVE_INFINITY;
+	for (const lists of [place.kinds, place.translucent])
+		for (const { data, count } of Object.values(lists ?? {}))
+			for (let i = 0; i < count; i++) {
+				const row = data.subarray(i * SCENE_STRIDE, (i + 1) * SCENE_STRIDE);
+				const apart = Math.hypot(row[9] - at[0], row[10] - at[1], row[11] - at[2]);
+				if (apart < least) {
+					least = apart;
+					best = row;
+				}
+			}
+	return best;
+}
+
+/** A selection's box as the view gives the page one: a row of SCENE_STRIDE words, picked. */
+function selectionBox(device: GPUDevice, { at, radius }: Scene["selection"]): SketchbookSelection {
+	const row = new Float32Array(SCENE_STRIDE);
+	const side = radius * 2;
+	row.set([side, 0, 0, 0, side, 0, 0, 0, side, ...at]);
+	new Uint32Array(row.buffer)[12] = 0xffffffff;
+	// VERTEX and COPY_DST.
+	const buffer = device.createBuffer({ size: row.byteLength, usage: 0x20 | 0x08 });
+	device.queue.writeBuffer(buffer, 0, row);
+	return { buffer, count: 1 };
+}
 
 interface Inner {
 	device: GPUDevice;
@@ -574,8 +695,8 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 						`Desktop only: ${adapterName}, on Dawn, by timestamp queries, the median of`,
 						"60 frames. It says nothing of a tablet.",
 						"",
-						"| Size | Variant | Edges | Wash across | Wash down | Page | All |",
-						"|---|---|---|---|---|---|---|",
+						"| Size | Variant | Edges | Selection | Wash across | Wash down | Page | All |",
+						"|---|---|---|---|---|---|---|---|",
 						...timings,
 					]
 				: []),
@@ -649,27 +770,59 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			colour: shown.texture.createView(),
 			depth: depth.createView({ aspect: "depth-only" }),
 		};
+		const selection = selectionBox(device, scene.selection);
 		return {
 			device,
 			target,
 			passes,
 			about,
 			plain: () => pixels(device, shown.texture),
-			/** The page for some settings, read back. */
-			async page(settings: SketchbookSettings, stamp?: SketchbookStamp): Promise<Uint8Array> {
+			/**
+			 * The view's own frame with a SketchbookEffect in its lighting, read
+			 * from the canvas: what the editor shows. The canvas is the frame
+			 * `page` reads, so this comes after every page.
+			 */
+			async viewed(effect: SketchbookEffectSettings, selected: boolean): Promise<Uint8Array> {
+				const sketchbook = { ...lighting.post, sketchbook: effect };
+				view.setLighting(litFor({ ...lighting, post: sketchbook }, features, true));
+				const row = selected ? nearestRow(place, scene.selection.at) : null;
+				view.setSelection(row ? tintedOutline(row, 255) : new Float32Array(0));
+				for (let i = 0; i < 8; i++) await frame();
+				const refused = view.gpuErrors();
+				if (refused.length > 0) throw new Error(refused.join("\n"));
+				return pixels(device, shown.texture);
+			},
+			/** The page for some settings, read back; `selected`, with the scene's selection. */
+			async page(settings: SketchbookSettings, selected = false): Promise<Uint8Array> {
 				const encoder = device.createCommandEncoder();
-				passes.draw(encoder, from, target.createView(), settings, about, stamp);
+				passes.draw(
+					encoder,
+					from,
+					target.createView(),
+					settings,
+					about,
+					selected ? selection : null,
+				);
 				device.queue.submit([encoder.finish()]);
 				return pixels(device, target);
 			},
 			/** The page drawn and not read back, for timing. */
 			draw(
 				settings: SketchbookSettings,
+				selected: boolean,
 				stamp?: SketchbookStamp,
 				after?: (e: GPUCommandEncoder) => void,
 			) {
 				const encoder = device.createCommandEncoder();
-				passes.draw(encoder, from, target.createView(), settings, about, stamp);
+				passes.draw(
+					encoder,
+					from,
+					target.createView(),
+					settings,
+					about,
+					selected ? selection : null,
+					stamp,
+				);
 				after?.(encoder);
 				device.queue.submit([encoder.finish()]);
 			},
@@ -690,15 +843,14 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			});
 			for (const variant of VARIANTS) {
 				const beside = variant.settings(scene);
-				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside });
+				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside }, variant.selected);
 				const file = `${scene.name}-${variant.name}`;
 				savePng(file, page, WIDTH, HEIGHT);
 				written.push({
 					file: `${file}.png`,
 					scene: title,
 					shows: variant.shows,
-					settings:
-						scene.own && variant.name === "selection" ? "selection" : JSON.stringify(beside),
+					settings: JSON.stringify(beside),
 				});
 				if (variant.name !== "full") continue;
 				savePng(`${scene.name}-split`, split(plain, page, WIDTH, HEIGHT), WIDTH, HEIGHT);
@@ -717,6 +869,16 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					settings: "{}",
 				});
 			}
+			for (const viewed of VIEWED) {
+				const frame = await made.viewed({ ...EFFECT, ...viewed.effect }, !!viewed.selected);
+				savePng(`${scene.name}-${viewed.name}`, frame, WIDTH, HEIGHT);
+				written.push({
+					file: `${scene.name}-${viewed.name}.png`,
+					scene: title,
+					shows: viewed.shows,
+					settings: JSON.stringify(viewed.effect),
+				});
+			}
 		});
 
 	it.skipIf(!TIMES)("times each pass", { timeout: 1_200_000 }, async () => {
@@ -729,7 +891,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			const made = await drawn(scene, width, height);
 			const { device } = made;
 			if (!device.features.has("timestamp-query")) return;
-			const names = ["edges", "washAcross", "washDown", "page"] as const;
+			const names = ["edges", "kept", "washAcross", "washDown", "page"] as const;
 			const queries = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
 			const resolved = device.createBuffer({ size: names.length * 16, usage: 0x200 | 0x04 });
 			const read = device.createBuffer({ size: names.length * 16, usage: 0x08 | 0x01 });
@@ -738,17 +900,20 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				beginningOfPassWriteIndex: names.indexOf(pass) * 2,
 				endOfPassWriteIndex: names.indexOf(pass) * 2 + 1,
 			});
-			const configs: [string, Partial<SketchbookSettings>][] = [
+			const configs: [string, Partial<SketchbookSettings>, boolean?][] = [
 				["lines", SKETCHBOOK_LINES_ONLY],
 				["full", {}],
-				["full, edges at half size", { edgeScale: 0.5 }],
+				["full, a selection kept", {}, true],
+				["full, stippled", { hatchStyle: "Stipple" }],
+				["full, pencil", { shadingStyle: "Pencil" }],
+				["full, flat", { shadingStyle: "Flat" }],
 			];
-			for (const [label, beside] of configs) {
+			for (const [label, beside, selected = false] of configs) {
 				const settings = { ...SKETCHBOOK_DEFAULTS, ...beside };
 				const washes = sketchbookWashes(settings);
 				const samples: number[][] = names.map(() => []);
 				for (let i = 0; i < 80; i++) {
-					made.draw(settings, stamp, (encoder) => {
+					made.draw(settings, selected, stamp, (encoder) => {
 						encoder.resolveQuerySet(queries, 0, names.length * 2, resolved, 0);
 						encoder.copyBufferToBuffer(resolved, 0, read, 0, names.length * 16);
 					});
@@ -761,7 +926,9 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				}
 				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 				const ms = names.map((name, k) =>
-					!washes && name.startsWith("wash") ? 0 : median(samples[k]),
+					(!washes && name.startsWith("wash")) || (!selected && name === "kept")
+						? 0
+						: median(samples[k]),
 				);
 				const show = (v: number) => (v ? v.toFixed(3) : "–");
 				timings.push(

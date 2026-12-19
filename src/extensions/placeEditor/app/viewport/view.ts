@@ -1776,6 +1776,8 @@ export interface ViewQuality {
 	 * unset, not at all (see ssr.ts). WebGPU's alone.
 	 */
 	ssr?: SsrQuality | null;
+	/** Whether a SketchbookEffect, Roswaal's own, is drawn at this level (see sketchbook.ts). WebGPU's alone. */
+	sketchbook?: boolean;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,

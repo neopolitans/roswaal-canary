@@ -129,7 +129,7 @@ export function newRoswaalObject(
  * What writes `value` as `setting`, as `POST /place/attribute` takes it: the
  * attribute's name, the type it is left as, and the value. A number is held
  * to the setting's range, materials are written as the one string, a
- * material as its name, and a colour as a Color3.
+ * material or an enum's item as its name, and a colour as a Color3.
  */
 export function settingWrite(
 	setting: RoswaalSetting,
@@ -145,7 +145,7 @@ export function settingWrite(
 		const n = typeof value === "number" && Number.isFinite(value) ? value : setting.default;
 		return { name, set: "number", value: Math.min(setting.max, Math.max(setting.min, n)) };
 	}
-	if (setting.kind === "material")
+	if (setting.kind === "material" || setting.kind === "enum")
 		return { name, set: "string", value: roswaalValue(setting, value) as string };
 	if (setting.kind === "color")
 		return { name, set: "Color3", value: [...(roswaalValue(setting, value) as number[])] };
@@ -241,6 +241,16 @@ export function materialChoices(current: string): { name: string; value: number 
 		.map((item) => ({ name: item.name, value: item.value }));
 	if (!items.some((item) => item.name === current)) items.push({ name: current, value: -1 });
 	return items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/**
+ * An enum setting's items as its list offers them, in the setting's own
+ * order: each picked by its place in it, and written as its name.
+ */
+export function enumChoices(
+	setting: Extract<RoswaalSetting, { kind: "enum" }>,
+): { name: string; value: number }[] {
+	return setting.items.map((name, value) => ({ name, value }));
 }
 
 /** Enum.Material's names, as a materials setting's rows offer them: none deprecated. */

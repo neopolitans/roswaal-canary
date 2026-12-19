@@ -1429,6 +1429,8 @@ export class ApiSession {
 			 * value, whatever it was: added where there is none, and written
 			 * over where it is of another type. A Roswaal object's setting is
 			 * written so, since one not yet stored is shown at its default.
+			 * `sets` is several of those at once, each with its own name, as
+			 * the one change: a preset applied, and one step to undo.
 			 * The whole list is written back, every other attribute as it was.
 			 */
 			"POST /place/attribute": async (req) => {
@@ -1440,6 +1442,7 @@ export class ApiSession {
 					add?: string;
 					set?: string;
 					remove?: boolean;
+					sets?: { name?: unknown; set?: unknown; value?: unknown }[];
 				}>(req);
 				const name = text(body.name) ?? "";
 				return this.changePlace(body, (inst) => {
@@ -1451,6 +1454,36 @@ export class ApiSession {
 							`The place keeps no attributes Roswaal can rewrite for ${inst.name}.`,
 						);
 					let next: AttributeEntry[];
+					/** `entries` with the attribute `name` left of `type` holding `value`. */
+					const withSet = (
+						entries: AttributeEntry[],
+						name: string,
+						set: string,
+						value: unknown,
+					): AttributeEntry[] => {
+						if (robloxOwn(name))
+							throw new HttpError(422, `${name} is Roblox’s own, and is left as it is.`);
+						const type = NEW_ATTRIBUTE_TYPES[set];
+						if (type === undefined)
+							throw new HttpError(422, `An attribute is not set as a ${set}.`);
+						const problem = attributeNameProblem(name);
+						if (problem) throw new HttpError(422, problem);
+						const blank = { name, type, value: defaultAttribute(type) };
+						const made = { ...blank, value: attributeValue(blank, value) };
+						return entries.some((e) => e.name === name)
+							? entries.map((e) => (e.name === name ? made : e))
+							: [...entries, made];
+					};
+					if (Array.isArray(body.sets)) {
+						if (body.sets.length === 0) throw new HttpError(422, "No attributes to set.");
+						next = entries;
+						for (const one of body.sets)
+							next = withSet(next, text(one?.name) ?? "", text(one?.set) ?? "", one?.value);
+						return {
+							stored: "AttributesSerialize",
+							value: encodeAttributes(withEverySetting(inst, next)),
+						};
+					}
 					if (robloxOwn(name))
 						throw new HttpError(422, `${name} is Roblox’s own, and is left as it is.`);
 					if (body.remove === true) {
@@ -1467,16 +1500,7 @@ export class ApiSession {
 							throw new HttpError(409, `${inst.name} has an attribute ${name} already.`);
 						next = [...entries, { name, type, value: defaultAttribute(type) }];
 					} else if (body.set !== undefined) {
-						const type = NEW_ATTRIBUTE_TYPES[body.set];
-						if (type === undefined)
-							throw new HttpError(422, `An attribute is not set as a ${body.set}.`);
-						const problem = attributeNameProblem(name);
-						if (problem) throw new HttpError(422, problem);
-						const blank = { name, type, value: defaultAttribute(type) };
-						const made = { ...blank, value: attributeValue(blank, body.value) };
-						next = entries.some((e) => e.name === name)
-							? entries.map((e) => (e.name === name ? made : e))
-							: [...entries, made];
+						next = withSet(entries, name, body.set, body.value);
 					} else {
 						const entry = entries.find((e) => e.name === name);
 						if (!entry) throw new HttpError(404, `No attribute ${name}.`);

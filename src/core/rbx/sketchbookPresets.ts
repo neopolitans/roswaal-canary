@@ -1,0 +1,188 @@
+/**
+ * Presets for a Roswaal object (`roswaalObjects.ts`): a named look, as the
+ * few settings that make it, applied in one step and changed freely after.
+ *
+ * A preset is an action and not a setting: the place keeps no record of
+ * which was applied, only the attributes it wrote. Applying one writes every
+ * setting of the class, each at its default unless the preset names it, so
+ * the result is the same whatever the object held before, and a setting a
+ * later Roswaal adds is at its default in every preset written before it.
+ * `Enabled` alone is left as it is: a look is no reason to switch an effect
+ * on or off.
+ */
+
+import { settingWrite } from "./roswaalEdit.js";
+import { ROSWAAL_CLASSES, type RoswaalValue } from "./roswaalObjects.js";
+
+/** A named look for a Roswaal class. */
+export interface RoswaalPreset {
+	name: string;
+	/** One line, for the list that offers it. */
+	description: string;
+	/** The settings that make it, by name: every other is its default. */
+	values: Readonly<Record<string, RoswaalValue>>;
+}
+
+/** The settings a preset leaves as the object has them. */
+export const PRESET_KEEPS: readonly string[] = ["Enabled"];
+
+/**
+ * SketchbookEffect's presets. Each was drawn over the test scenes and tuned
+ * by eye, so a value here is a judgement and not a derivation.
+ */
+export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
+	{
+		name: "Watercolour",
+		description: "Loose washes on rough paper, under a soft pencil line.",
+		values: {
+			ShadingStyle: "Wash",
+			PaperType: "ColdPress",
+			PaperTone: [250, 246, 236],
+			LineStyle: "Pencil",
+			LineWidth: 1,
+			LineColor: [96, 84, 78],
+			LineDetail: 0.3,
+			Wash: 0.65,
+			HatchStyle: "None",
+			EdgeStyle: "Ragged",
+			EdgeFade: 0.3,
+			AerialPerspective: 0.5,
+		},
+	},
+	{
+		name: "Ink and wash",
+		description: "A brush's black line over grey ink washes.",
+		values: {
+			ShadingStyle: "InkWash",
+			Palette: "Duotone",
+			DuotoneDark: [26, 24, 28],
+			DuotoneLight: [244, 238, 224],
+			PaperType: "HotPress",
+			LineStyle: "Brush",
+			LineWidth: 3,
+			LineColor: [22, 20, 20],
+			LineDetail: 0.4,
+			Wash: 0.7,
+			HatchStyle: "None",
+			SpotBlacks: 0.15,
+			EdgeStyle: "Brushed",
+			EdgeFade: 0.35,
+			AerialPerspective: 0.6,
+		},
+	},
+	{
+		name: "Manga",
+		description: "A comic's page: a nib's line, tone sheets and solid blacks.",
+		values: {
+			ShadingStyle: "Screentone",
+			Palette: "Monochrome",
+			PaperType: "HotPress",
+			PaperTone: [255, 255, 255],
+			LineStyle: "GPen",
+			LineWidth: 2,
+			LineColor: [12, 12, 14],
+			LineDetail: 0.6,
+			HatchStyle: "Parallel",
+			HatchBy: "Light",
+			SpotBlacks: 0.5,
+			FocusLines: 0.15,
+			EdgeFade: 0,
+		},
+	},
+	{
+		name: "Pencil sketch",
+		description: "Graphite alone: grey tones and crossed strokes, with no colour.",
+		values: {
+			ShadingStyle: "Pencil",
+			Palette: "Duotone",
+			DuotoneDark: [48, 48, 56],
+			DuotoneLight: [244, 242, 236],
+			ColorTransparency: 0.3,
+			PaperType: "Sketchbook",
+			LineStyle: "Pencil",
+			LineWidth: 2.2,
+			LineColor: [44, 44, 50],
+			LineDetail: 0.7,
+			HatchStyle: "Crosshatch",
+			EdgeStyle: "Soft",
+			EdgeFade: 0.25,
+			AerialPerspective: 0.5,
+		},
+	},
+	{
+		name: "Sepia",
+		description: "An old study in warm browns, on a sheet that has aged.",
+		values: {
+			ShadingStyle: "InkWash",
+			Palette: "Sepia",
+			PaperType: "Sketchbook",
+			LineStyle: "Ink",
+			LineWidth: 1.4,
+			LineDetail: 0.6,
+			Wash: 0.5,
+			HatchStyle: "Crosshatch",
+			EdgeStyle: "Torn",
+			EdgeFade: 0.3,
+			Age: 0.6,
+			Fold: true,
+			AerialPerspective: 0.3,
+		},
+	},
+	{
+		name: "Blueprint",
+		description: "A drafting pen's white lines on blue paper.",
+		values: {
+			ShadingStyle: "Flat",
+			Palette: "Blueprint",
+			PaperType: "HotPress",
+			LineStyle: "Technical",
+			LineWidth: 1.4,
+			LineDetail: 0.9,
+			ColorTransparency: 0.8,
+			HatchStyle: "Parallel",
+			HatchBy: "Light",
+			ShadingTransparency: 0.4,
+			EdgeStyle: "Soft",
+			EdgeFadeShape: "Margins",
+			EdgeFade: 0.15,
+			Fold: true,
+		},
+	},
+];
+
+/** The presets offered for a Roswaal class, by its name: none for most. */
+export function presetsFor(className: string): readonly RoswaalPreset[] {
+	return className === "SketchbookEffect" ? SKETCHBOOK_PRESETS : [];
+}
+
+/**
+ * Every setting of `className` as `preset` leaves it: the preset's value
+ * where it names one, and the default otherwise. A value the preset names
+ * for no setting of the class is left out.
+ */
+export function presetValues(
+	className: string,
+	preset: RoswaalPreset,
+): Record<string, RoswaalValue> {
+	const out: Record<string, RoswaalValue> = {};
+	for (const setting of ROSWAAL_CLASSES[className]?.settings ?? [])
+		out[setting.name] = Object.hasOwn(preset.values, setting.name)
+			? preset.values[setting.name]
+			: setting.default;
+	return out;
+}
+
+/**
+ * What applies `preset` to an object of `className`, as `POST
+ * /place/attribute` takes its `sets`: every setting but those a preset
+ * keeps (`PRESET_KEEPS`), written in the class's own order.
+ */
+export function presetWrites(
+	className: string,
+	preset: RoswaalPreset,
+): ReturnType<typeof settingWrite>[] {
+	const values = presetValues(className, preset);
+	return (ROSWAAL_CLASSES[className]?.settings ?? [])
+		.filter((setting) => !PRESET_KEEPS.includes(setting.name))
+		.map((setting) => settingWrite(setting, values[setting.name]));
+}

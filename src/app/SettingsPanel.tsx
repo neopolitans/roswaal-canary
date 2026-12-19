@@ -1066,6 +1066,18 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						/>
 					</Row>
 				)}
+				{IS_CANARY && (
+					<Row
+						label="Capture"
+						help="A Capture button in the 3D view's bar: a screenshot or a video of the place, without the editor's marks."
+					>
+						<Toggle
+							on={prefs.capture}
+							onChange={(on) => onPrefs({ capture: on })}
+							label={prefs.capture ? "On" : "Off"}
+						/>
+					</Row>
+				)}
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

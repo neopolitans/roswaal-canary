@@ -66,6 +66,39 @@ export function placeIn3dPage(): DocPage {
 					],
 				],
 			},
+			{ t: "h", level: 2, text: "Capturing your place" },
+			{
+				t: "note",
+				kind: "info",
+				text: "**A canary test.** Capture is on the canary only, under **Settings › Workspace › Capture**, and may change.",
+			},
+			{
+				t: "p",
+				text:
+					"**Capture** in the bar takes a screenshot or a video of the place as the view draws " +
+					"it, effects and all. The selection, handles, pivot and gizmos are left out.",
+			},
+			{
+				t: "table",
+				head: ["To", "Do"],
+				rows: [
+					[
+						"Save a picture",
+						"**Capture Screenshot**: a PNG as shown, at 2×, at 4K, or at a size you type",
+					],
+					["Copy a picture", "**Copy**, where the browser allows it"],
+					[
+						"Record a video",
+						"**Capture Video**, at 30 or 60 frames a second; **Stop** saves it, as WebM or MP4",
+					],
+				],
+			},
+			{
+				t: "p",
+				text:
+					"A screenshot waits for the view to settle first. Files are named for the place and " +
+					"the time. A larger size needs more GPU memory: if one fails, try a smaller.",
+			},
 			{ t: "h", level: 2, text: "Turning it off" },
 			{
 				t: "p",

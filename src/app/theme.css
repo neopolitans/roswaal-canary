@@ -25271,6 +25271,89 @@ textarea.tb:where(:disabled) {
 	font-size: var(--text-sm);
 }
 
+/* Capture: the tile, and its menu over it, held to the bar's right-hand side
+   so it stays in the window. See CaptureMenu.tsx. */
+.vp-bar .vp-capture {
+	position: relative;
+	display: inline-flex;
+}
+
+.vp-capture-pop {
+	position: absolute;
+	right: 0;
+	bottom: calc(100% + 12px);
+	z-index: 5;
+	display: grid;
+	gap: 8px;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: min(340px, calc(100vw - 24px));
+	padding: 10px 12px;
+	background: var(--bg-panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	color: var(--fg);
+	font-size: var(--text-sm);
+}
+
+.vp-capture-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+}
+
+.vp-capture-name {
+	min-width: 76px;
+	font-weight: 600;
+}
+
+.vp-capture-custom {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.vp-capture-pop .vp-step {
+	width: 68px;
+	height: 26px;
+	font-size: var(--text-sm);
+}
+
+.vp-capture-size,
+.vp-capture-said {
+	color: var(--fg-muted);
+}
+
+.vp-capture-said {
+	justify-content: space-between;
+	overflow-wrap: anywhere;
+}
+
+/* While a video is recorded: over the view, beside the badge, never in the video. */
+.vp-recording {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 6px 5px 10px;
+	background: var(--card-head);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-raised);
+	color: var(--fg);
+	font-size: var(--text-sm);
+	font-variant-numeric: tabular-nums;
+	pointer-events: auto;
+}
+
+.vp-recording-dot {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--danger);
+}
+
 @media (max-width: 1499px) {
 	.vp-bar .vp-snaps {
 		display: none;

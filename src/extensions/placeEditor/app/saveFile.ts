@@ -1,15 +1,15 @@
 /**
  * A file the Place Editor hands over: a benchmark's results, a settings
- * profile. To the downloads; on a touch screen, where a download is not
+ * profile, a capture of the view. To the downloads; on a touch screen, where a download is not
  * offered (iPad, iPhone), the share sheet.
  */
 
 export async function saveFile(
 	name: string,
-	text: string,
+	body: string | Blob,
 	type = "application/json",
 ): Promise<void> {
-	const file = new File([text], name, { type });
+	const file = new File([body], name, { type });
 	const touch = typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1;
 	if (touch && navigator.canShare?.({ files: [file] })) {
 		try {

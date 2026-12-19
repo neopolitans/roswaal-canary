@@ -42,10 +42,20 @@ import {
 	abChanges,
 	stageMedians,
 } from "./ab.js";
-import { type AntialiasMode, antialiasInfo } from "./antialias.js";
+import { type AntialiasMode, antialiasInfo, TAA_FRAMES } from "./antialias.js";
 import { type AssetGaps, type AssetProgress, AssetTally, assetsPending } from "./assetProgress.js";
 import type { AutomaticChoices } from "./automaticLines.js";
 import { boxAround } from "./box.js";
+import {
+	CAPTURE_HIDES,
+	type CaptureHidden,
+	type CaptureSize,
+	captureStill,
+	type VideoRate,
+	type VideoType,
+	videoBitrate,
+	videoType,
+} from "./capture.js";
 import {
 	DepthChoice,
 	keepDepth,
@@ -397,6 +407,8 @@ export interface ViewportState {
 	probe: { armed: boolean; result: ProbeReport | null };
 	/** The stats overlay over the view (Shift+F2, or the Rendering panel), kept between visits. */
 	statsOverlay: boolean;
+	/** A screenshot being taken, or a video being recorded and since when (Date.now()): see capture.ts. */
+	capture: { kind: "still" } | { kind: "video"; since: number } | null;
 }
 
 /** What the probe found, with the part's name and class as the tree shows them. */
@@ -679,6 +691,13 @@ const SETTLE_LIMIT_MS = 45_000;
  * before it goes on: a 64-stud cascade whole is 256 frames of its budget.
  */
 const GRID_SETTLE_MS = 15_000;
+/**
+ * A screenshot's waits, shorter than a profile's: someone is waiting for the
+ * picture. Past them it is taken as the view then is.
+ */
+const CAPTURE_ASSETS_MS = 5000;
+const CAPTURE_PIPELINES_MS = 15_000;
+const CAPTURE_GRID_MS = 8000;
 
 /** The longest a start waits for its shaders before loading the place's assets anyway. */
 const SHADERS_FIRST_MS = 20000;
@@ -712,6 +731,7 @@ export class ViewportController {
 		assets: null,
 		probe: { armed: false, result: null },
 		statsOverlay: overlayKept(),
+		capture: null,
 	};
 	private listeners = new Set<() => void>();
 	private place: ViewportPlace | null = null;
@@ -958,8 +978,9 @@ export class ViewportController {
 			if (box.length < SCENE_STRIDE) return;
 			boxes.push(tintedOutline(box, alpha));
 		};
-		for (const index of this.selection) add(index, PICKED_ALPHA);
-		if (this.hover !== null && !this.selection.includes(this.hover)) add(this.hover, HOVER_ALPHA);
+		if (!this.hidden("selection")) for (const index of this.selection) add(index, PICKED_ALPHA);
+		if (!this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover))
+			add(this.hover, HOVER_ALPHA);
 		const out = new Float32Array(boxes.length * SCENE_STRIDE);
 		boxes.forEach((b, i) => {
 			out.set(b, i * SCENE_STRIDE);
@@ -2277,7 +2298,13 @@ export class ViewportController {
 	/** The vertical field of view the place's Camera gives the view as it is now: see viewFovY. */
 	private fovY(): number {
 		const c = this.canvas;
-		const aspect = c && c.clientHeight > 0 ? c.clientWidth / c.clientHeight : 16 / 9;
+		// A screenshot's own shape, where its size is not the view's.
+		const shot = this.shotSize;
+		const aspect = shot
+			? shot.width / shot.height
+			: c && c.clientHeight > 0
+				? c.clientWidth / c.clientHeight
+				: 16 / 9;
 		return viewFovY(this.place?.camera, aspect);
 	}
 
@@ -2552,6 +2579,7 @@ export class ViewportController {
 			this.sticks = { move: [0, 0], look: [0, 0] };
 			this.rise = 0;
 			this.hideMarquee();
+			this.dropRecording();
 			this.view?.destroy();
 			this.view = null;
 			this.canvas?.remove();
@@ -3815,7 +3843,8 @@ export class ViewportController {
 		gpu: { shadows: number; scene: number; post: number } | null | undefined,
 	): void {
 		const auto = this.auto;
-		if (!auto || this.state.profiling || this.starting) return;
+		// Nor a screenshot's frames: their size is not the view's.
+		if (!auto || this.state.profiling || this.starting || this.stillShot) return;
 		// A fast move's smaller frame is cheaper for its pixels, not a sign of room.
 		if (this.motion.low) return;
 		// Dynamic moves first: the level only once it is at either end of its steps.
@@ -3872,19 +3901,22 @@ export class ViewportController {
 		const dpr = this.drawRatio();
 		const across = els.holder.clientWidth;
 		const down = els.holder.clientHeight;
-		const w = Math.max(1, Math.round(across * dpr));
-		const h = Math.max(1, Math.round(down * dpr));
+		// A screenshot's size while one is taken (captureScreenshot): the canvas
+		// itself that size, nothing upscaled into it.
+		const shot = this.shotSize;
+		const w = shot?.width ?? Math.max(1, Math.round(across * dpr));
+		const h = shot?.height ?? Math.max(1, Math.round(down * dpr));
 		// Upscaled: the canvas the screen's own pixels, the place drawn at w x h into it.
 		const native = Math.min(2, devicePixelRatio || 1);
 		// Dynamic's steps are gathered back up to the screen's pixels while still.
 		const asked = this.options.upscale ?? "off";
 		const mode = asked === "off" && this.options.renderScale === "dynamic" ? "still" : asked;
-		const upscales = mode !== "off" && !!view.setUpscale && base < native - 1e-3;
+		const upscales = !shot && mode !== "off" && !!view.setUpscale && base < native - 1e-3;
 		// Lower resolution while moving, on: the canvas stays the render scale's
 		// size and is always the upscaler's output, so going down and back up
 		// changes only the size drawn. Each frame is stretched (or sharpened,
 		// Always), nothing gathered: no history kept for it.
-		const lowers = this.options.motionResolution === true && !!view.setUpscale;
+		const lowers = !shot && this.options.motionResolution === true && !!view.setUpscale;
 		const out =
 			upscales || lowers
 				? {
@@ -3920,7 +3952,7 @@ export class ViewportController {
 		// The glow sized for the screen at this scale: see ViewQuality.glowCoarse.
 		// The render scale's, never a fast move's: the drop is a moment's, and
 		// another quality would make the glow's targets again each way.
-		view.setQuality(this.viewQualityFor(this.level(), base));
+		view.setQuality(this.viewQualityFor(this.level(), shot && down > 0 ? h / down : base));
 		view.resize(w, h);
 		// Another size: the depth path as this device's, or measured afresh.
 		this.depthAfresh();
@@ -3956,6 +3988,8 @@ export class ViewportController {
 	private motionAllowed(): boolean {
 		const view = this.view;
 		if (this.options.motionResolution !== true || !view?.setUpscale) return false;
+		// A screenshot is its own size throughout.
+		if (this.shotSize) return false;
 		if (this.state.profiling !== null && !this.motionMeasured) return false;
 		return view.upscaleReady?.() === true;
 	}
@@ -4354,13 +4388,13 @@ export class ViewportController {
 	 */
 	private redraw(still = false): void {
 		if (!still) this.stillNext = false;
-		if (this.pending || !this.view || this.suspended || this.ownFrames) return;
+		if (this.pending || !this.view || this.suspended || this.ownFrames || this.stillShot) return;
 		this.pending = true;
 		this.stillNext = still;
 		this.wantedAt = performance.now();
 		const draw = (now: number) => {
-			// No view, or a profile drawing its own frames (waitedFrames): not drawn.
-			if (!this.view || this.ownFrames) {
+			// No view, or a profile drawing its own frames (waitedFrames), or a screenshot its: not drawn.
+			if (!this.view || this.ownFrames || this.stillShot) {
 				this.pending = false;
 				return;
 			}
@@ -4396,7 +4430,8 @@ export class ViewportController {
 			// Counted in display frames, not timed against the refresh, which
 			// is measured from the frames drawn: halving them doubled it.
 			const still = this.stillNext;
-			const skip = still ? stillSkip(this.options.stillFrames, touchScreen()) : 0;
+			// A video takes every frame: its particles move at its own rate.
+			const skip = still && !this.recorder ? stillSkip(this.options.stillFrames, touchScreen()) : 0;
 			if (this.stillSkipped < skip) {
 				this.stillSkipped++;
 				this.nextFrame(draw);
@@ -4503,6 +4538,9 @@ export class ViewportController {
 			if (this.view.animates() && !document.hidden && !this.state.profiling) this.redraw(true);
 			// Still flying, or a drag's camera behind its pointer: the next frame, to step again.
 			if (this.flying || catching) this.redraw();
+			// A video being recorded: a frame every time, where a still view draws
+			// none, so the file's time runs on. Still frames, so TAA's average holds.
+			if (this.recorder && !document.hidden) this.redraw(true);
 		};
 		this.nextFrame(draw);
 	}
@@ -5675,15 +5713,17 @@ export class ViewportController {
 					? this.worldBox(this.selection)
 					: this.boxRound(this.selection)
 				: null;
-		const frame = pivot
-			? { c: pivot.at, axes: world ? WORLD : pivot.axes, half: [0, 0, 0] }
-			: b && b.length >= SCENE_STRIDE
-				? {
-						c: [b[9], b[10], b[11]],
-						axes: [0, 1, 2].map((j) => unit([b[j * 3], b[j * 3 + 1], b[j * 3 + 2]], j)),
-						half: [0, 1, 2].map((j) => Math.hypot(b[j * 3], b[j * 3 + 1], b[j * 3 + 2]) / 2),
-					}
-				: null;
+		const frame = this.hidden("handles")
+			? null
+			: pivot
+				? { c: pivot.at, axes: world ? WORLD : pivot.axes, half: [0, 0, 0] }
+				: b && b.length >= SCENE_STRIDE
+					? {
+							c: [b[9], b[10], b[11]],
+							axes: [0, 1, 2].map((j) => unit([b[j * 3], b[j * 3 + 1], b[j * 3 + 2]], j)),
+							half: [0, 1, 2].map((j) => Math.hypot(b[j * 3], b[j * 3 + 1], b[j * 3 + 2]) / 2),
+						}
+					: null;
 		if (frame) {
 			const { c, axes, half } = frame;
 			const from = eye ?? this.camera().eye;
@@ -5731,7 +5771,8 @@ export class ViewportController {
 	private drawPivot(): void {
 		const canvas = this.canvas;
 		const holder = canvas?.parentElement;
-		const pivot = this.selection.length === 1 ? this.pivotOf(this.selection[0]) : null;
+		const pivot =
+			this.selection.length === 1 && !this.hidden("pivot") ? this.pivotOf(this.selection[0]) : null;
 		if (!canvas || !holder || !pivot) {
 			this.pivotMark?.remove();
 			this.pivotMark = null;
@@ -5863,6 +5904,11 @@ export class ViewportController {
 	 * `eye`, and the gizmos that are on (see `visualGizmos.ts`).
 	 */
 	private overlayLines(eye: number[] = this.eye()): Float32Array {
+		if (this.hidden("overlay")) {
+			// Found again when shown: followGizmos has nothing to follow meanwhile.
+			this.gizmoAt = this.overlayFollows() ? gizmoCell(eye) : null;
+			return new Float32Array();
+		}
 		const probe = this.probeLines();
 		const lines = this.overlayWithout(eye);
 		if (probe.length === 0) return lines;
@@ -5903,6 +5949,196 @@ export class ViewportController {
 	private followGizmos(eye: number[]): void {
 		if (!this.view || !this.overlayFollows() || this.gizmoAt === gizmoCell(eye)) return;
 		this.view.setOverlay(this.overlayLines(eye));
+	}
+
+	// -- capture: see capture.ts ---------------------------------------------------
+
+	/** The editor's marks are not drawn: a screenshot is being taken, or a video recorded. */
+	private clean = false;
+	/** A screenshot's size while it is taken: see fitTargets. */
+	private shotSize: CaptureSize | null = null;
+	/**
+	 * A screenshot is drawing its own frames, from its first to the one read
+	 * back: none is drawn for anything else meanwhile, as during a profile's
+	 * (ownFrames), since a frame between two of them starts TAA's average again.
+	 */
+	private stillShot = false;
+	/** The place's file, for a capture's name: told by the Viewport as it shows one. */
+	placeFile = "";
+
+	private hidden(what: CaptureHidden): boolean {
+		return this.clean && CAPTURE_HIDES.includes(what);
+	}
+
+	/** Hides the editor's marks (CAPTURE_HIDES), or draws them again as they now are. */
+	private setClean(on: boolean): void {
+		if (this.clean === on) return;
+		this.clean = on;
+		if (on) this.hideMarquee();
+		this.view?.setSelection(this.outlines());
+		this.drawHandles();
+		this.view?.setOverlay(this.overlayLines());
+		this.drawPivot();
+		this.redraw();
+	}
+
+	/** The view's canvas in pixels, which a screenshot's sizes go by; null with nothing drawn. */
+	captureView(): CaptureSize | null {
+		const c = this.canvas;
+		return this.view && c ? { width: c.width, height: c.height } : null;
+	}
+
+	/**
+	 * A screenshot of the place at `size`, as a PNG: the camera and the
+	 * Rendering panel's settings as they are, none of the editor's marks. The
+	 * canvas is that size while it is taken, since the view draws into its
+	 * canvas alone, and the view's size after.
+	 */
+	async captureScreenshot(size: CaptureSize): Promise<Blob> {
+		if (!this.view || !this.canvas) throw new Error("Nothing is drawn yet");
+		if (this.state.capture || this.state.profiling) throw new Error("The view is busy");
+		const errorsWere = this.view.gpuErrors?.().length ?? 0;
+		this.set({ capture: { kind: "still" } });
+		this.stillShot = true;
+		try {
+			return await captureStill<Blob>(
+				{
+					hide: (on) => this.setClean(on),
+					resize: (to) => {
+						this.shotSize = to;
+						this.fitTargets();
+					},
+					settle: () => this.shotSettled(),
+					read: async () => {
+						const { view, canvas } = this;
+						if (!view || !canvas) throw new Error("The view was lost");
+						this.stillNext = true;
+						this.drawOnce(performance.now());
+						// Asked before anything is waited for: the canvas holds a frame
+						// only until the page's turn ends.
+						const read = new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+						await view.finished();
+						const blob = await read;
+						if (!blob || (view.gpuErrors?.().length ?? 0) > errorsWere)
+							throw new Error("The GPU could not draw that size");
+						return blob;
+					},
+				},
+				size,
+			);
+		} finally {
+			this.stillShot = false;
+			this.set({ capture: null });
+			this.redraw();
+		}
+	}
+
+	/**
+	 * Frames drawn until a screenshot's view has settled: the place's assets
+	 * in, the pipelines for its switches built, the light grid filled, each
+	 * for no longer than its limit, then still frames until TAA's average is
+	 * whole. Particles and beams never settle: the frames end at the average's count.
+	 */
+	private async shotSettled(): Promise<void> {
+		const waited = async (until: () => boolean, ms: number, step: () => Promise<unknown>) => {
+			const from = performance.now();
+			while (!until() && performance.now() - from < ms) await step();
+		};
+		await waited(
+			() => this.state.assets === null || assetsPending(this.state.assets) <= 0,
+			CAPTURE_ASSETS_MS,
+			() => new Promise((r) => setTimeout(r, 200)),
+		);
+		let ready = false;
+		void this.view?.pipelinesReady().then(() => {
+			ready = true;
+		});
+		await waited(
+			() => ready || !this.view,
+			CAPTURE_PIPELINES_MS,
+			() => this.waitedFrames(1, 1000),
+		);
+		await this.waitedFrames(3, 2000);
+		await waited(
+			() => !this.view?.lightGridFilling?.(),
+			CAPTURE_GRID_MS,
+			() => this.waitedFrames(10, 2000),
+		);
+		const still = () => {
+			this.stillNext = true;
+		};
+		for (let i = 0; i < TAA_FRAMES + 2; i++) {
+			await this.waitedFrames(1, 1000, still);
+			if (!this.view?.animates()) break;
+		}
+	}
+
+	/** The video being recorded: see startRecording. */
+	private recorder: {
+		rec: MediaRecorder;
+		stream: MediaStream;
+		type: VideoType;
+		done: Promise<Blob>;
+	} | null = null;
+
+	/** What this browser records the view as; null where it records none. */
+	videoType(): VideoType | null {
+		if (typeof MediaRecorder === "undefined") return null;
+		if (typeof HTMLCanvasElement.prototype.captureStream !== "function") return null;
+		return videoType((mime) => MediaRecorder.isTypeSupported(mime));
+	}
+
+	/**
+	 * Records the view as it is drawn, at the canvas's size and `rate` frames
+	 * a second, the editor's marks hidden, until stopRecording. A frame is
+	 * drawn every time meanwhile (see redraw's callback): a still view draws
+	 * none otherwise, and the stream would hold one frame.
+	 */
+	startRecording(rate: VideoRate): void {
+		const { canvas } = this;
+		const type = this.videoType();
+		if (!this.view || !canvas) throw new Error("Nothing is drawn yet");
+		if (!type) throw new Error("This browser records no video");
+		if (this.state.capture || this.state.profiling) throw new Error("The view is busy");
+		const stream = canvas.captureStream(rate);
+		const rec = new MediaRecorder(stream, {
+			mimeType: type.mime,
+			videoBitsPerSecond: videoBitrate({ width: canvas.width, height: canvas.height }, rate),
+		});
+		const chunks: Blob[] = [];
+		rec.ondataavailable = (e) => {
+			if (e.data.size > 0) chunks.push(e.data);
+		};
+		const done = new Promise<Blob>((resolve) => {
+			const end = () => resolve(new Blob(chunks, { type: type.mime.split(";")[0] }));
+			rec.onstop = end;
+			// What was recorded until then is still a file.
+			rec.onerror = end;
+		});
+		this.setClean(true);
+		// A piece a second, so a long video is not one piece held by the recorder.
+		rec.start(1000);
+		this.recorder = { rec, stream, type, done };
+		this.set({ capture: { kind: "video", since: Date.now() } });
+		this.redraw(true);
+	}
+
+	/** Ends the recording: the video, and what it was recorded as. Null with none under way. */
+	async stopRecording(): Promise<{ blob: Blob; type: VideoType } | null> {
+		const r = this.recorder;
+		if (!r) return null;
+		this.recorder = null;
+		if (r.rec.state !== "inactive") r.rec.stop();
+		const blob = await r.done;
+		for (const track of r.stream.getTracks()) track.stop();
+		this.setClean(false);
+		this.set({ capture: null });
+		return { blob, type: r.type };
+	}
+
+	/** The view is going: a recording under way ends, kept by no one. */
+	private dropRecording(): void {
+		if (this.recorder) void this.stopRecording();
 	}
 
 	// -- input -------------------------------------------------------------------
@@ -6014,7 +6250,7 @@ export class ViewportController {
 		};
 		const drawBox = (from: { x: number; y: number }, e: PointerEvent) => {
 			const holder = el.parentElement;
-			if (!holder) return;
+			if (!holder || this.hidden("marquee")) return;
 			if (!this.marquee) {
 				this.marquee = document.createElement("div");
 				this.marquee.className = "vp-marquee";

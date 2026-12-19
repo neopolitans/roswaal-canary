@@ -74,6 +74,7 @@ import { CanvasStrip, frameNode } from "./CanvasStrip.jsx";
 import { PanelHead } from "./Cards.jsx";
 import { CodePanel, type CodeTab, codeTabKey, codeValue } from "./CodePanel.jsx";
 import { CompileToast } from "./CompileToast.jsx";
+import { setCaptureOn } from "./captureOn.js";
 import { type CodeOpenRequest, onCodeEditRequest } from "./codeEditRequests.js";
 import { cx } from "./cx.js";
 import { DataModelEmpty } from "./DataModelEmpty.jsx";
@@ -379,6 +380,8 @@ export function App() {
 	useEffect(() => watchPlaceFocus(), []);
 	// Settings › Workspace › Roswaal objects, for DataModel and Properties.
 	useEffect(() => setRoswaalObjectsOn(prefs.roswaalObjects), [prefs.roswaalObjects]);
+	// Settings › Workspace › Capture, for the 3D view's bar.
+	useEffect(() => setCaptureOn(prefs.capture), [prefs.capture]);
 	const layout = prefs.layout;
 	/**
 	 * The 1.2.0 layout's one bar for the graph: its tools in the strip, a bar

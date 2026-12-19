@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.413",
+		date: "2026-12-19",
+		headline: "A pinned Properties window moves again on a computer.",
+		fixed: [
+			"Dragging a pinned Properties window by its heading slid it aside rather than moving it. Its whole header moves it now.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.412",
 		date: "2026-12-19",
 		headline: "Older Roswaal objects are made whole when changed.",

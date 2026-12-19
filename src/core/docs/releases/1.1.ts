@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.412",
+		date: "2026-12-19",
+		headline: "Older Roswaal objects are made whole when changed.",
+		fixed: [
+			"An SSREffect or SSRMaterialProperties made before canary.409 kept only the settings changed on it, so Studio and scripts saw the rest missing. Changing any of its settings now stores them all, and Properties offers Store all settings.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.411",
 		date: "2026-12-19",
 		headline: "SSREffect costs about a third as much from Level 22.",

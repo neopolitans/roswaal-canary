@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.151.2",
+	version: "0.152.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.152.0",
+			roswaal: "1.1.0-canary.417",
+			date: "2026-12-19",
+			text: "SketchbookEffect (viewport/sketchbook.ts): edges pass (second difference of 1/distance), wash blur pair, page pass with baked papers; drawn after the composite with the place's depth kept; picked-parts mask (fsPicked) and material slots (fsSlot) only when used; sun shadow maps read for HatchBy Light; async pipelines; own canary switch `sketchbookEffect`. Frames without one byte-identical.",
+		},
 		{
 			version: "0.151.2",
 			roswaal: "1.1.0-canary.411",

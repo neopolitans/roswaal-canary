@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.417",
+		date: "2026-12-19",
+		headline: "SketchbookEffect: the 3D view as an illustration, as a canary test.",
+		added: [
+			"SketchbookEffect, a Roswaal object added with Add Child… on Lighting: the 3D view drawn as an illustration, with ink lines, hatching and washes on paper. Canary builds only, under Settings › Workspace › Sketchbook effect, by WebGPU from Level 19.",
+			"Its settings choose the paper, how colour is laid (watercolour, gouache, ink wash, marker, pastel, pencil, screentone and more), the line and hatching styles, a palette, how far each layer shows, how the page fades at its edges, hatching by light, aerial perspective and a deliberate boil.",
+			"SketchbookMaterialProperties sets the look of one material; parts tagged SketchbookIgnore are drawn as they are.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.416",
 		date: "2026-12-19",
 		headline: "A lit place no longer carries SSR's shader, and edits under a Sky stay light.",

@@ -472,6 +472,11 @@ const EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
 };
 
 const withEffect = (lighting: LightingParams, effect: Partial<SketchbookEffectSettings> = {}) => ({

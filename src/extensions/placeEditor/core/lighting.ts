@@ -383,6 +383,14 @@ export interface SketchbookEffectSettings {
 	shadingTransparency: number;
 	/** 0 to 1: how far the colour is left out, the paper under it left. */
 	colorTransparency: number;
+	palette: SketchbookPalette;
+	/** Palette Duotone's two colours, each part 0 to 1. */
+	duotoneDark: readonly [number, number, number];
+	duotoneLight: readonly [number, number, number];
+	/** 0 to 1: how much of the shade is filled with solid ink. */
+	spotBlacks: number;
+	/** 0 to 1: how many lines run in toward the selection or the middle. */
+	focusLines: number;
 }
 export type SketchbookHatchStyle =
 	| "Crosshatch"
@@ -393,7 +401,7 @@ export type SketchbookHatchStyle =
 	| "Halftone"
 	| "Woodcut"
 	| "None";
-export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical";
+export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical" | "GPen";
 /** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
 export type SketchbookShadingStyle =
 	| "Wash"
@@ -402,11 +410,14 @@ export type SketchbookShadingStyle =
 	| "Gouache"
 	| "InkWash"
 	| "Marker"
-	| "Pastel";
+	| "Pastel"
+	| "Screentone";
 export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
 export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
+/** The finished page's colours. Natural is the page's own. */
+export type SketchbookPalette = "Natural" | "Sepia" | "Blueprint" | "Duotone" | "Monochrome";
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
 	const v = effect.values;
@@ -431,6 +442,11 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		outlinesTransparency: v.OutlinesTransparency as number,
 		shadingTransparency: v.ShadingTransparency as number,
 		colorTransparency: v.ColorTransparency as number,
+		palette: v.Palette as SketchbookPalette,
+		duotoneDark: colour(v.DuotoneDark),
+		duotoneLight: colour(v.DuotoneLight),
+		spotBlacks: v.SpotBlacks as number,
+		focusLines: v.FocusLines as number,
 	};
 }
 

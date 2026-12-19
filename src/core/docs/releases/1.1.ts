@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.414",
+		date: "2026-12-19",
+		headline: "Undo and Redo select what they changed.",
+		changed: [
+			"Undo and Redo in the place editor select what the step changed, as Studio does: the instance a value was put back on, the parts a drag moved, or what was restored or made. The camera stays where it is.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.413",
 		date: "2026-12-19",
 		headline: "A pinned Properties window moves again on a computer.",

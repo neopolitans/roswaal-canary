@@ -88,9 +88,9 @@ const setting = (name: string) =>
 	ROSWAAL_CLASSES.SketchbookEffect.settings.find((s) => s.name === name) as RoswaalSetting;
 
 const LAYERS = [
-	{ name: "OutlinesTransparency", key: "outlinesTransparency", told: 76 },
-	{ name: "ShadingTransparency", key: "shadingTransparency", told: 77 },
-	{ name: "ColorTransparency", key: "colorTransparency", told: 78 },
+	{ name: "OutlinesTransparency", key: "outlinesTransparency", told: 80 },
+	{ name: "ShadingTransparency", key: "shadingTransparency", told: 81 },
+	{ name: "ColorTransparency", key: "colorTransparency", told: 82 },
 ] as const;
 
 const vp = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 1, 0, 0, 0.25, 0];
@@ -155,8 +155,8 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(84);
-		expect(Array.from(page.subarray(76, 84))).toEqual([1, 1, 1, 0, 0, 0, 0, 0]);
+		expect(SKETCHBOOK_FLOATS).toBe(88);
+		expect(Array.from(page.subarray(80, 88))).toEqual([1, 1, 1, 0, 0, 0, 0, 0]);
 		// What the layers and the fade are worked into, each as it was told before them:
 		// the line's tint, the hatching's strength, the edge fade's border.
 		expect(page[35]).toBe(f(0.5));
@@ -236,7 +236,7 @@ describe("SketchbookEffect's edge fade, as an amount", () => {
 			const page = told({ edgeFade });
 			const fade = sketchbookEdgeFade(edgeFade);
 			expect(page[48]).toBe(f(fade.border));
-			expect(page[79]).toBe(f(fade.push));
+			expect(page[83]).toBe(f(fade.push));
 		}
 		// None: the page reads 0 as no fade at all, whatever its shape.
 		expect(told({ edgeFade: 0, edgeFadeShape: "Corners" })[48]).toBe(0);
@@ -280,15 +280,15 @@ describe("SketchbookEffect's edge fade, its shape", () => {
 
 	it("tells the shaders a shape by its place, and from the selection only with one to fade from", () => {
 		SKETCHBOOK_EDGE_FADE_SHAPES.forEach((edgeFadeShape, place) => {
-			expect(told({ edgeFadeShape }, true)[80]).toBe(place);
+			expect(told({ edgeFadeShape }, true)[84]).toBe(place);
 		});
 		// Nothing picked: as the first shape.
-		expect(told({ edgeFadeShape: "Selection" })[80]).toBe(0);
-		expect(told({ edgeFadeShape: "Selection" }, true)[80]).toBe(4);
+		expect(told({ edgeFadeShape: "Selection" })[84]).toBe(0);
+		expect(told({ edgeFadeShape: "Selection" }, true)[84]).toBe(4);
 		// The others are theirs with something picked or not.
-		expect(told({ edgeFadeShape: "Bands" })[80]).toBe(3);
+		expect(told({ edgeFadeShape: "Bands" })[84]).toBe(3);
 		// A shape that is none of them, as a test's may be: the first.
-		expect(told({ edgeFadeShape: "Star" as never }, true)[80]).toBe(0);
+		expect(told({ edgeFadeShape: "Star" as never }, true)[84]).toBe(0);
 	});
 
 	it("spreads the selection through a few rows of square texels, whatever the view's size", () => {

@@ -42,12 +42,14 @@ import {
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_STYLES,
+	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PAPER_SIZE,
 	SKETCHBOOK_PAPER_TYPES,
 	SKETCHBOOK_PAPERS,
 	SKETCHBOOK_SHADING_STYLES,
 	sketchbookAtLevel,
 	sketchbookDrawn,
+	sketchbookLineDetail,
 	sketchbookNotes,
 	sketchbookPaper,
 	sketchbookPaperLater,
@@ -114,6 +116,8 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	intensity: 1,
 	lineWidth: 1.6,
 	lineColor: [46 / 255, 38 / 255, 34 / 255],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
 	wash: 0.6,
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
@@ -134,7 +138,7 @@ describe("an enum setting of a Roswaal class", () => {
 		expect(HATCH.kind).toBe("enum");
 		for (const item of HATCH.items) expect(roswaalValue(HATCH, item)).toBe(item);
 		// A name a newer Roswaal may write, another case, and another type.
-		for (const other of ["Scribble", "crosshatch", "", 2, true, null, undefined, ["Stipple"]])
+		for (const other of ["Etching", "crosshatch", "", 2, true, null, undefined, ["Stipple"]])
 			expect(roswaalValue(HATCH, other)).toBe("Crosshatch");
 	});
 
@@ -144,7 +148,7 @@ describe("an enum setting of a Roswaal class", () => {
 			set: "string",
 			value: "Stipple",
 		});
-		expect(settingWrite(HATCH, "Scribble").value).toBe("Crosshatch");
+		expect(settingWrite(HATCH, "Etching").value).toBe("Crosshatch");
 		expect(settingWrite(HATCH, 3).value).toBe("Crosshatch");
 	});
 
@@ -153,7 +157,11 @@ describe("an enum setting of a Roswaal class", () => {
 			{ name: "Crosshatch", value: 0 },
 			{ name: "Parallel", value: 1 },
 			{ name: "Stipple", value: 2 },
-			{ name: "None", value: 3 },
+			{ name: "Scribble", value: 3 },
+			{ name: "Contour", value: 4 },
+			{ name: "Halftone", value: 5 },
+			{ name: "Woodcut", value: 6 },
+			{ name: "None", value: 7 },
 		]);
 	});
 
@@ -161,8 +169,15 @@ describe("an enum setting of a Roswaal class", () => {
 		const read = (style: { type: number; value: Uint8Array }) =>
 			roswaalObject(folder("SketchbookEffect", { HatchStyle: style }))?.values.HatchStyle;
 		expect(read(text("Parallel"))).toBe("Parallel");
-		expect(read(text("Scribble"))).toBe("Crosshatch");
+		expect(read(text("Woodcut"))).toBe("Woodcut");
+		expect(read(text("Etching"))).toBe("Crosshatch");
 		expect(read(double(2))).toBe("Crosshatch");
+		const line = (style: { type: number; value: Uint8Array }) =>
+			roswaalObject(folder("SketchbookEffect", { LineStyle: style }))?.values.LineStyle;
+		for (const name of SKETCHBOOK_LINE_STYLES) expect(line(text(name))).toBe(name);
+		expect(line(text("Crayon"))).toBe("Ink");
+		expect(line(double(1))).toBe("Ink");
+		expect(roswaalObject(folder("SketchbookEffect"))?.values.LineStyle).toBe("Ink");
 		expect(roswaalObject(folder("SketchbookEffect"))?.values.ShadingStyle).toBe("Wash");
 	});
 
@@ -195,6 +210,8 @@ describe("SketchbookEffect, the class", () => {
 			"Intensity:number",
 			"LineWidth:number",
 			"LineColor:color",
+			"LineStyle:enum",
+			"LineDetail:number",
 			"Wash:number",
 			"PaperTone:color",
 			"EdgeFade:number",
@@ -211,6 +228,7 @@ describe("SketchbookEffect, the class", () => {
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
+			[...SKETCHBOOK_LINE_STYLES],
 			[...SKETCHBOOK_HATCH_STYLES],
 			[...SKETCHBOOK_SHADING_STYLES],
 			[...SKETCHBOOK_PAPER_TYPES],
@@ -230,6 +248,8 @@ describe("SketchbookEffect, the class", () => {
 		]);
 		expect(written.HatchStyle).toBe("Crosshatch");
 		expect(written.ShadingStyle).toBe("Wash");
+		expect(written.LineStyle).toBe("Ink");
+		expect(written.LineDetail).toBe(0.5);
 		expect(written.PaperType).toBe("Sketchbook");
 		expect(written.EdgeStyle).toBe("Ragged");
 		expect(written.KeepSelection).toBe(false);
@@ -252,6 +272,8 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.keepSelection).toBe(false);
 		expect(effect.hatchStyle).toBe("Crosshatch");
 		expect(effect.shadingStyle).toBe("Wash");
+		expect(effect.lineStyle).toBe("Ink");
+		expect(effect.lineDetail).toBe(0.5);
 		expect(effect.paperType).toBe("Sketchbook");
 		expect(effect.edgeStyle).toBe("Ragged");
 		effect.lineColor.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
@@ -267,6 +289,8 @@ describe("a place's SketchbookEffect, as read", () => {
 				KeepSelection: bool(false),
 				HatchStyle: text("Stipple"),
 				ShadingStyle: text("Pencil"),
+				LineStyle: text("Brush"),
+				LineDetail: double(7),
 			}),
 		)!;
 		expect(effect).toMatchObject({
@@ -276,6 +300,8 @@ describe("a place's SketchbookEffect, as read", () => {
 			keepSelection: false,
 			hatchStyle: "Stipple",
 			shadingStyle: "Pencil",
+			lineStyle: "Brush",
+			lineDetail: 1,
 		});
 	});
 
@@ -616,6 +642,51 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 		expect(sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame, true)[50]).toBe(1);
 		// The frame's own view and projection, for the selection's boxes.
 		expect(Array.from(told.subarray(56, 72))).toEqual(vp);
+	});
+
+	it("tells the shaders the lines' style by its place, and the defaults as they were drawn before there were any", () => {
+		SKETCHBOOK_LINE_STYLES.forEach((lineStyle, place) => {
+			expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineStyle }, frame)[76]).toBe(place);
+		});
+		// At the defaults: a pen, the creases and the colour edges as they
+		// are set, a fold's threshold its own, and a fold seen edge-on whole.
+		const told = sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame);
+		expect(SKETCHBOOK_DEFAULTS.lineStyle).toBe("Ink");
+		expect(SKETCHBOOK_DEFAULTS.hatchStyle).toBe("Crosshatch");
+		expect(Array.from(told.subarray(36, 40))).toEqual(
+			Array.from(new Float32Array([1.6, 0.4, 0.7, 0.25])),
+		);
+		expect(Array.from(told.subarray(76, 80))).toEqual([0, 1, 1, 1]);
+		expect(told[52]).toBe(0);
+		expect(sketchbookLineDetail(SKETCHBOOK_DEFAULTS)).toEqual({
+			creases: SKETCHBOOK_DEFAULTS.creases,
+			colorEdges: SKETCHBOOK_DEFAULTS.colorEdges,
+			bend: 1,
+			folds: 1,
+		});
+		// Thin parts drawn as any other: the eight taps more are not taken.
+		expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, thinParts: 0 }, frame)[78]).toBe(0);
+	});
+
+	it("draws no crease at LineDetail 0, and more of them past a half", () => {
+		const none = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineDetail: 0 }, frame);
+		expect([none[38], none[39], none[79]]).toEqual([0, 0, 0]);
+		expect(none[77]).toBeGreaterThan(1);
+		const all = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineDetail: 1 }, frame);
+		expect(all[38]).toBe(1);
+		expect(all[39]).toBe(0.5);
+		expect(all[77]).toBeLessThan(1);
+		expect(all[79]).toBe(1);
+		// Each way from a half it moves steadily, and out of range is the range's end.
+		let last = -1;
+		for (let detail = 0; detail <= 1.001; detail += 0.125) {
+			const { creases } = sketchbookLineDetail({ ...SKETCHBOOK_DEFAULTS, lineDetail: detail });
+			expect(creases).toBeGreaterThan(last);
+			last = creases;
+		}
+		expect(sketchbookLineDetail({ ...SKETCHBOOK_DEFAULTS, lineDetail: 9 })).toEqual(
+			sketchbookLineDetail({ ...SKETCHBOOK_DEFAULTS, lineDetail: 1 }),
+		);
 	});
 
 	it("keeps the strokes five and a half pixels apart or more in a small view", () => {

@@ -237,6 +237,23 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description: "The ink.",
 			},
 			{
+				name: "LineStyle",
+				kind: "enum",
+				items: ["Ink", "Pencil", "Charcoal", "Brush", "Technical"],
+				default: "Ink",
+				description:
+					"What the lines are drawn with: a pen, a grainy graphite pencil, soft smudged charcoal, a brush that swells and runs dry, or a drafting pen of one even width.",
+			},
+			{
+				name: "LineDetail",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"How many creases are drawn beside the silhouettes: 0 draws the silhouettes alone, 1 every fold and change of colour.",
+			},
+			{
 				name: "Wash",
 				kind: "number",
 				default: 0.6,
@@ -281,9 +298,19 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "HatchStyle",
 				kind: "enum",
-				items: ["Crosshatch", "Parallel", "Stipple", "None"],
+				items: [
+					"Crosshatch",
+					"Parallel",
+					"Stipple",
+					"Scribble",
+					"Contour",
+					"Halftone",
+					"Woodcut",
+					"None",
+				],
 				default: "Crosshatch",
-				description: "How shade is drawn: crossed strokes, strokes one way, dots, or not at all.",
+				description:
+					"How shade is drawn: crossed strokes, strokes one way, dots, loose loops, strokes that wrap round a form, a print's screen of dots, bold tapering cuts, or not at all.",
 			},
 			{
 				name: "ShadingStyle",

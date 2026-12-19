@@ -1068,6 +1068,19 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				)}
 				{IS_CANARY && (
 					<Row
+						label="Sketchbook effect"
+						help="A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on."
+					>
+						<Toggle
+							on={prefs.sketchbookEffect && prefs.roswaalObjects}
+							onChange={(on) => onPrefs({ sketchbookEffect: on })}
+							label={prefs.sketchbookEffect && prefs.roswaalObjects ? "On" : "Off"}
+							disabled={!prefs.roswaalObjects}
+						/>
+					</Row>
+				)}
+				{IS_CANARY && (
+					<Row
 						label="Capture"
 						help="A Capture button in the 3D view's bar: a screenshot or a video of the place, without the editor's marks."
 					>

@@ -294,6 +294,13 @@ export interface Preferences {
 	 */
 	roswaalObjects: boolean;
 	/**
+	 * A SketchbookEffect in a place is drawn. Its own switch, canary's alone
+	 * and read as off in every other build whatever is stored, so it stays in
+	 * canary while Roswaal's other objects go on to a release. Nothing of it
+	 * is drawn without `roswaalObjects` as well.
+	 */
+	sketchbookEffect: boolean;
+	/**
 	 * The 3D view's Capture button: a screenshot or a video of the place
 	 * (`viewport/capture.ts`). Canary's alone while it is tried, as
 	 * `nextLayout` is; off everywhere else, where the bar has no such button.
@@ -528,6 +535,7 @@ export const DEFAULTS: Preferences = {
 	numberRepeatedNames: false,
 	nextLayout: IS_CANARY,
 	roswaalObjects: IS_CANARY,
+	sketchbookEffect: IS_CANARY,
 	capture: IS_CANARY,
 	dataModelOffered: false,
 	foundThemes: [],
@@ -712,6 +720,12 @@ export function readPreferences(): Preferences {
 			(typeof stored.roswaalObjects === "boolean"
 				? stored.roswaalObjects
 				: DEFAULTS.roswaalObjects),
+		// Canary's alone, whatever becomes of roswaalObjects.
+		sketchbookEffect:
+			IS_CANARY &&
+			(typeof stored.sketchbookEffect === "boolean"
+				? stored.sketchbookEffect
+				: DEFAULTS.sketchbookEffect),
 		// Canary's alone, likewise.
 		capture: IS_CANARY && (typeof stored.capture === "boolean" ? stored.capture : DEFAULTS.capture),
 		dataModelOffered:

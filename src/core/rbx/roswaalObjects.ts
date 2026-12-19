@@ -64,11 +64,24 @@ export type RoswaalSetting =
 			kind: "color";
 			default: readonly [number, number, number];
 			description: string;
+	  }
+	/**
+	 * One of a list of names of Roswaal's own, kept as a string attribute,
+	 * which Studio shows and lets be typed: `Crosshatch`. A name not in the
+	 * list reads as the default, as a place made by a newer Roswaal may hold.
+	 */
+	| {
+			name: string;
+			kind: "enum";
+			items: readonly string[];
+			default: string;
+			description: string;
 	  };
 
 /**
  * A setting's value as read: a materials setting's is its weights by material
- * name, a material's its name, and a colour's its `[r, g, b]` from 0 to 255.
+ * name, a material's its name, an enum's the item's name, and a colour's its
+ * `[r, g, b]` from 0 to 255.
  */
 export type RoswaalValue =
 	| boolean
@@ -192,6 +205,364 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 		],
 	},
+	SketchbookEffect: {
+		name: "SketchbookEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "effect",
+		description:
+			"The place drawn as a page from a sketchbook: ink lines, hatched shade and thin washes on paper.",
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
+			{
+				name: "Intensity",
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description: "How much of the picture is the page, over the frame as it was.",
+			},
+			{
+				name: "LineWidth",
+				kind: "number",
+				default: 1.6,
+				min: 0,
+				max: 6,
+				description: "The lines' width in pixels of a view 1080 high; 0 draws none.",
+			},
+			{
+				name: "LineColor",
+				kind: "color",
+				default: [46, 38, 34],
+				description: "The ink.",
+			},
+			{
+				name: "LineStyle",
+				kind: "enum",
+				items: ["Ink", "Pencil", "Charcoal", "Brush", "Technical", "GPen"],
+				default: "Ink",
+				description:
+					"What the lines are drawn with: a pen, a grainy graphite pencil, soft smudged charcoal, a brush that swells and runs dry, a drafting pen of one even width, or a flexible nib that swells on near outlines and tapers to a hair.",
+			},
+			{
+				name: "LineDetail",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"How many creases are drawn beside the silhouettes: 0 draws the silhouettes alone, 1 every fold and change of colour.",
+			},
+			{
+				name: "Wash",
+				kind: "number",
+				default: 0.6,
+				min: 0,
+				max: 1,
+				description: "How heavy the hand that paints: flatter, thinner, grainier colour.",
+			},
+			{
+				name: "PaperTone",
+				kind: "color",
+				default: [244, 238, 226],
+				description: "The bare paper.",
+			},
+			{
+				name: "EdgeFade",
+				kind: "number",
+				default: 0.3,
+				min: 0,
+				max: 1,
+				// An amount: nothing left bare at 0, the whole page at 1, and at its
+				// default the border the page was first drawn with.
+				description:
+					"How much of the page is left unpainted, in from the edge EdgeFadeShape gives it: none at 0, all of it at 1.",
+			},
+			{
+				name: "DistanceFade",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 4096,
+				unit: "studs",
+				description: "Past this distance the page is left a drawing; 0 paints it all.",
+			},
+			{
+				name: "KeepSelection",
+				kind: "bool",
+				// Off: the author's call (19 Dec 2026). On, every click leaves the
+				// rest of the page a drawing, striking but tiring for everyday editing.
+				default: false,
+				description: "With something selected, it alone is painted and the rest left a drawing.",
+			},
+			{
+				name: "HatchStyle",
+				kind: "enum",
+				items: [
+					"Crosshatch",
+					"Parallel",
+					"Stipple",
+					"Scribble",
+					"Contour",
+					"Halftone",
+					"Woodcut",
+					"None",
+				],
+				default: "Crosshatch",
+				description:
+					"How shade is drawn: crossed strokes, strokes one way, dots, loose loops, strokes that wrap round a form, a print's screen of dots, bold tapering cuts, or not at all.",
+			},
+			{
+				name: "ShadingStyle",
+				kind: "enum",
+				// One setting for what the colour is laid in, a wash or not: a
+				// WashStyle beside it would have had to say which of the two a page
+				// goes by. Wash is watercolour, under the name places already keep.
+				items: ["Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel", "Screentone"],
+				default: "Wash",
+				description:
+					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, pastel, or a comic's tone sheets of dots and lines in the ink.",
+			},
+			{
+				name: "PaperType",
+				kind: "enum",
+				items: ["Sketchbook", "ColdPress", "HotPress", "Toned", "Newsprint"],
+				default: "Sketchbook",
+				description:
+					"The paper: a sketchbook's, rough or smooth watercolour paper, a mid-tone paper whose lights are added in white, or newsprint. PaperTone tints each.",
+			},
+			{
+				name: "EdgeStyle",
+				kind: "enum",
+				items: ["Ragged", "Torn", "Brushed", "Soft"],
+				default: "Ragged",
+				description:
+					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, dry brush strokes, or a soft fade.",
+			},
+			{
+				name: "EdgeFadeShape",
+				kind: "enum",
+				items: ["Ellipse", "Margins", "Corners", "Bands", "Selection"],
+				default: "Ellipse",
+				description:
+					"What EdgeFade leaves unpainted: round the screen's edges, an even margin, the corners, the top and bottom, or everything away from the selection (with nothing selected, as Ellipse).",
+			},
+			// Roblox's Transparency: 0 is all there, 1 is gone. All three at 0
+			// is the page; colour gone is a drawing, and shading too its lines alone.
+			{
+				name: "OutlinesTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description: "How far the lines are left out: 0 draws them whole, 1 draws none.",
+			},
+			{
+				name: "ShadingTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description: "How far the hatching is left out: 0 draws it whole, 1 draws none.",
+			},
+			{
+				name: "ColorTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the colour is left out: 0 paints it whole, 1 leaves the paper, the lines and the hatching.",
+			},
+			// The finished page's colours changed for a few of its own: over
+			// every paper and every way of laying colour, which are drawn as they
+			// were and then read by how dark they are.
+			{
+				name: "Palette",
+				kind: "enum",
+				items: ["Natural", "Sepia", "Blueprint", "Duotone", "Monochrome"],
+				default: "Natural",
+				description:
+					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, or black ink and greys on white.",
+			},
+			{
+				name: "DuotoneDark",
+				kind: "color",
+				default: [38, 34, 84],
+				description: "With Palette Duotone, the colour of the ink and the darkest tones.",
+			},
+			{
+				name: "DuotoneLight",
+				kind: "color",
+				default: [250, 226, 196],
+				description: "With Palette Duotone, the colour of the bare paper and the lightest tones.",
+			},
+			{
+				name: "SpotBlacks",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How much of the shade is filled with solid ink, the darkest first: 0 fills none.",
+			},
+			{
+				name: "FocusLines",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How many thin tapering lines run in from the screen's edges toward the selection, or the middle with nothing selected: 0 draws none.",
+			},
+			{
+				name: "HatchBy",
+				kind: "enum",
+				// Tone first: the page as it was drawn before there was a choice.
+				items: ["Tone", "Light"],
+				default: "Tone",
+				description:
+					"What shade is hatched by: how dark the picture is, or the sun's light alone, so its shadows and the faces turned from it are hatched whatever their paint.",
+			},
+			{
+				name: "AerialPerspective",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the drawing lightens with distance: lines thinner and paler, washes nearer the paper, hatching looser. 0 draws the far as the near.",
+			},
+			{
+				name: "Boil",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the lines and the hatching are drawn anew at each step of BoilRate, as a hand-drawn film's are from one drawing to the next. 0 holds them still.",
+			},
+			{
+				name: "BoilRate",
+				kind: "number",
+				default: 8,
+				min: 1,
+				max: 30,
+				unit: "a second",
+				description: "How many times a second a boiling page is drawn anew.",
+			},
+			{
+				name: "Age",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How old the paper is: foxing, faint stains, and yellowing toward its edges; 0 is a new sheet.",
+			},
+			{
+				name: "Fold",
+				kind: "bool",
+				default: false,
+				description: "Whether the sheet was once folded: a soft crease across it.",
+			},
+			{
+				name: "NeonBloom",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far Neon's glow is painted instead, its colour bled into the wet paper round it; 0 leaves the glow as it is.",
+			},
+		],
+	},
+	SketchbookMaterialProperties: {
+		name: "SketchbookMaterialProperties",
+		offeredUnder: ["SketchbookEffect"],
+		appliesWithin: "Lighting",
+		appliesUnder: "SketchbookEffect",
+		icon: "material",
+		description:
+			"How one material is drawn in the SketchbookEffect it is in: its own ink, hatching, colour and wash, or left as it was.",
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Material",
+				kind: "material",
+				default: "SmoothPlastic",
+				description: "The material these settings are for.",
+			},
+			{
+				name: "Keep",
+				kind: "bool",
+				default: false,
+				description: "The material is left as the place draws it, not as the page.",
+			},
+			// A switch beside each of the two that have no item to say "the
+			// effect's": a colour and a number are always some colour and some number.
+			{
+				name: "OverrideLineColor",
+				kind: "bool",
+				default: false,
+				description: "Whether LineColor is used over the effect's.",
+			},
+			{
+				name: "LineColor",
+				kind: "color",
+				default: [46, 38, 34],
+				description: "The ink on this material, with OverrideLineColor on.",
+			},
+			{
+				name: "HatchStyle",
+				kind: "enum",
+				items: [
+					"Inherit",
+					"Crosshatch",
+					"Parallel",
+					"Stipple",
+					"Scribble",
+					"Contour",
+					"Halftone",
+					"Woodcut",
+					"None",
+				],
+				default: "Inherit",
+				description: "How this material's shade is drawn; Inherit is the effect's.",
+			},
+			{
+				name: "ShadingStyle",
+				kind: "enum",
+				items: [
+					"Inherit",
+					"Wash",
+					"Flat",
+					"Pencil",
+					"Gouache",
+					"InkWash",
+					"Marker",
+					"Pastel",
+					"Screentone",
+				],
+				default: "Inherit",
+				description: "What this material's colour is laid in; Inherit is the effect's.",
+			},
+			{
+				name: "OverrideWash",
+				kind: "bool",
+				default: false,
+				description: "Whether Wash is used over the effect's.",
+			},
+			{
+				name: "Wash",
+				kind: "number",
+				default: 0.6,
+				min: 0,
+				max: 1,
+				description: "How heavy the hand that paints this material, with OverrideWash on.",
+			},
+		],
+	},
 };
 
 /** A class's Explorer icon in Studio: its own, or Roswaal's mark. */
@@ -239,6 +610,8 @@ export function roswaalValue(setting: RoswaalSetting, value: unknown): RoswaalVa
 	if (setting.kind === "bool") return typeof value === "boolean" ? value : setting.default;
 	if (setting.kind === "material")
 		return typeof value === "string" && /^[A-Za-z]+$/.test(value) ? value : setting.default;
+	if (setting.kind === "enum")
+		return typeof value === "string" && setting.items.includes(value) ? value : setting.default;
 	if (setting.kind === "color")
 		return Array.isArray(value) &&
 			value.length === 3 &&

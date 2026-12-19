@@ -776,18 +776,25 @@ export function litAtAll(features: RenderFeatures): boolean {
  *
  * `own`: whether Roswaal's own objects are drawn (the `roswaalObjects`
  * preference, canary's alone while they are tried). Without it an SSREffect
- * is left out, and the view is given what it was before there were any.
+ * and a SketchbookEffect are left out, and the view is given what it was
+ * before there were any.
+ *
+ * `sketchbook`: whether a SketchbookEffect is drawn besides (the
+ * `sketchbookEffect` preference, canary's alone, its own so that it is
+ * tried apart from the rest). Where it is not said it goes with `own`.
  */
 export function litFor(
 	lighting: LightingParams,
 	features: RenderFeatures,
 	own = false,
+	sketchbook = own,
 ): LightingParams {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	const dark = [0, 0, 0];
 	const post = { ...lighting.post };
 	// Reflections off, no SSREffect either: it is one of them.
 	if (!own || !on("skyReflections")) delete post.ssr;
+	if (!own || !sketchbook) delete post.sketchbook;
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
 	if (!on("blur")) post.blur = undefined;

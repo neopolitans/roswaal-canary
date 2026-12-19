@@ -304,7 +304,11 @@ describe("what Properties shows of a Roswaal object", () => {
 
 describe("a new Roswaal object", () => {
 	it("is offered under the classes its class names", () => {
-		expect(roswaalClassesFor("Lighting").map((c) => c.name)).toEqual(["SSREffect"]);
+		expect(roswaalClassesFor("Lighting").map((c) => c.name)).toEqual([
+			"SSREffect",
+			"SketchbookEffect",
+		]);
+		expect(roswaalClassesFor("Sky").map((c) => c.name)).toEqual(["SSREffect"]);
 		expect(roswaalClassesFor("Workspace")).toEqual([]);
 		// A Roswaal object is a parent by its Roswaal class, not the Folder it is.
 		expect(roswaalClassesFor("SSREffect").map((c) => c.name)).toEqual(["SSRMaterialProperties"]);

@@ -160,6 +160,7 @@ import {
 } from "./renderFeatures.js";
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
+import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { ssrNotes } from "./ssr.js";
@@ -978,10 +979,30 @@ export class ViewportController {
 	}
 
 	private refreshSelection(): void {
-		this.view?.setSelection(this.outlines());
+		this.view?.setSelection(this.outlines(), this.pickedParts());
 		this.drawHandles();
 		this.redraw();
 	}
+
+	/**
+	 * Every drawn part in what is picked, by its row's id: what a
+	 * SketchbookEffect that keeps the selection leaves in colour. The same
+	 * set until the selection or the parts change, as the pointer moving
+	 * over something else asks again.
+	 */
+	private pickedParts(): ReadonlySet<number> {
+		const kept = this.partsKept;
+		if (kept && kept.of === this.selection) return kept.parts;
+		const parts = new Set<number>();
+		const visit = (i: number) => {
+			if (this.words.has(i)) parts.add(i);
+			for (const k of this.kids[i] ?? []) visit(k);
+		};
+		for (const index of this.selection) visit(index);
+		this.partsKept = { of: this.selection, parts };
+		return parts;
+	}
+	private partsKept: { of: readonly number[]; parts: ReadonlySet<number> } | null = null;
 
 	/** Each thing picked, solid, and what the pointer is over, faint, each in the selection's blue. */
 	private outlines(): Float32Array {
@@ -1061,12 +1082,13 @@ export class ViewportController {
 		lighting: LightingParams,
 		features: RenderFeatures = this.state.render.features,
 	): LightingParams {
-		return litFor(lighting, features, readPreferences().roswaalObjects);
+		const prefs = readPreferences();
+		return litFor(lighting, features, prefs.roswaalObjects, prefs.sketchbookEffect);
 	}
 
 	/**
 	 * The place's lighting given again, and its notes said again, for the
-	 * Roswaal objects setting turned on or off: what `lit` and `lightingNotes`
+	 * Roswaal objects setting or the Sketchbook effect's turned on or off: what `lit` and `lightingNotes`
 	 * read from it changes, and nothing else would ask before the place's
 	 * next lighting.
 	 */
@@ -1078,12 +1100,19 @@ export class ViewportController {
 		if (summary) this.set({ summary: { ...summary, notes: this.lightingNotes(place.lighting) } });
 	}
 
-	/** Properties' notes on the place's lighting, an SSREffect said by what this view's renderer does with it. */
+	/** Properties' notes on the place's lighting, Roswaal's own effects said by what this view's renderer does with them. */
 	private lightingNotes(
 		lighting: LightingParams,
 		backend: "WebGPU" | "WebGL2" | null = this.state.backend,
 	): [string, string][] {
-		return ssrNotes(lighting.notes, lighting.post, readPreferences().roswaalObjects, backend);
+		const prefs = readPreferences();
+		const own = prefs.roswaalObjects;
+		return sketchbookNotes(
+			ssrNotes(lighting.notes, lighting.post, own, backend),
+			lighting.post,
+			own && prefs.sketchbookEffect,
+			backend,
+		);
 	}
 
 	/** What the Atmosphere haze view has to show here: the place's air as the switches leave it. */
@@ -1811,6 +1840,7 @@ export class ViewportController {
 	/** The parts' boxes or pivots changed: the selection's is worked out again. */
 	private boxesMoved(): void {
 		this.boxKept = null;
+		this.partsKept = null;
 	}
 
 	/** The box round these, square to the world: the handles' in global space. */

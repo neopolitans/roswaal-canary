@@ -278,6 +278,11 @@ export interface PostEffects {
 	 * The first one found; a second is ignored, as a second Bloom is.
 	 */
 	ssr?: SsrSettings;
+	/**
+	 * Roswaal's SketchbookEffect, enabled, in Lighting: see `roswaalObjects.ts`.
+	 * The first one found.
+	 */
+	sketchbook?: SketchbookEffectSettings;
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -345,6 +350,170 @@ function ssrSettings(effect: RoswaalObject): SsrSettings {
 	};
 }
 
+/** A SketchbookEffect's settings, each within its range: see `ROSWAAL_CLASSES.SketchbookEffect`. */
+export interface SketchbookEffectSettings {
+	/** 0 to 1: how much of the picture is the page. */
+	intensity: number;
+	/** Pixels of a view 1080 high. */
+	lineWidth: number;
+	/** The ink, each part 0 to 1. */
+	lineColor: readonly [number, number, number];
+	/** What the lines are drawn with. */
+	lineStyle: SketchbookLineStyle;
+	/** 0 to 1: how many creases are drawn beside the silhouettes; a half is the hand's own share. */
+	lineDetail: number;
+	/** 0 to 1: how heavy the hand that paints. */
+	wash: number;
+	/** The bare paper, each part 0 to 1. */
+	paperTone: readonly [number, number, number];
+	/** 0 to 1: how much of the page is left unpainted, none to all of it. */
+	edgeFade: number;
+	/** Studs past which the page is left a drawing; 0 never. */
+	distanceFade: number;
+	/** With something selected, it alone is painted. */
+	keepSelection: boolean;
+	hatchStyle: SketchbookHatchStyle;
+	shadingStyle: SketchbookShadingStyle;
+	paperType: SketchbookPaperType;
+	edgeStyle: SketchbookEdgeStyle;
+	edgeFadeShape: SketchbookEdgeFadeShape;
+	/** 0 to 1, as Roblox's Transparency: how far the lines are left out. */
+	outlinesTransparency: number;
+	/** 0 to 1: how far the hatching is left out. */
+	shadingTransparency: number;
+	/** 0 to 1: how far the colour is left out, the paper under it left. */
+	colorTransparency: number;
+	palette: SketchbookPalette;
+	/** Palette Duotone's two colours, each part 0 to 1. */
+	duotoneDark: readonly [number, number, number];
+	duotoneLight: readonly [number, number, number];
+	/** 0 to 1: how much of the shade is filled with solid ink. */
+	spotBlacks: number;
+	/** 0 to 1: how many lines run in toward the selection or the middle. */
+	focusLines: number;
+	/** What shade is hatched by: the frame's own tone, or the sun's light on the surface. */
+	hatchBy: SketchbookHatchBy;
+	/** 0 to 1: how far the drawing lightens with distance. */
+	aerialPerspective: number;
+	/** 0 to 1: how far the lines are drawn anew each step of BoilRate; 0 holds them still. */
+	boil: number;
+	/** The boil's steps a second. */
+	boilRate: number;
+	/** 0 to 1: how old the paper is. Left out, a new sheet. */
+	age?: number;
+	/** The sheet was once folded. */
+	fold?: boolean;
+	/** 0 to 1: how far Neon's glow is painted as a bloom in the paper instead. */
+	neonBloom?: number;
+	/**
+	 * How a material is drawn over the rest, by Enum.Material name: each
+	 * enabled SketchbookMaterialProperties directly inside the effect, the
+	 * first for a material. Left out where there is none.
+	 */
+	materials?: Readonly<Record<string, SketchbookMaterialSettings>>;
+}
+/** A SketchbookMaterialProperties' settings: each left out is the effect's own. */
+export interface SketchbookMaterialSettings {
+	/** The material is left as the place draws it. */
+	keep?: boolean;
+	/** The ink, each part 0 to 1. */
+	lineColor?: readonly [number, number, number];
+	hatchStyle?: SketchbookHatchStyle;
+	shadingStyle?: SketchbookShadingStyle;
+	/** 0 to 1: how heavy the hand that paints it. */
+	wash?: number;
+}
+/**
+ * What says where shade is hatched. Tone is the frame's own darkness, as the
+ * page was first drawn: dark paint is hatched in full sun. Light is the
+ * sun's share alone: its shadow and the faces turned from it, whatever
+ * their paint.
+ */
+export type SketchbookHatchBy = "Tone" | "Light";
+export type SketchbookHatchStyle =
+	| "Crosshatch"
+	| "Parallel"
+	| "Stipple"
+	| "Scribble"
+	| "Contour"
+	| "Halftone"
+	| "Woodcut"
+	| "None";
+export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical" | "GPen";
+/** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
+export type SketchbookShadingStyle =
+	| "Wash"
+	| "Flat"
+	| "Pencil"
+	| "Gouache"
+	| "InkWash"
+	| "Marker"
+	| "Pastel"
+	| "Screentone";
+export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
+export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
+/** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
+export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
+/** The finished page's colours. Natural is the page's own. */
+export type SketchbookPalette = "Natural" | "Sepia" | "Blueprint" | "Duotone" | "Monochrome";
+
+function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
+	const v = effect.values;
+	const colour = (c: unknown) =>
+		(c as number[]).map((part) => part / 255) as [number, number, number];
+	// Its materials, as an SSREffect's are read: the first enabled one for each.
+	const materials: Record<string, SketchbookMaterialSettings> = {};
+	for (const child of effect.inst.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
+		const material = own.values.Material as string;
+		if (Object.hasOwn(materials, material)) continue;
+		const m = own.values;
+		materials[material] = {
+			...(m.Keep === true ? { keep: true } : {}),
+			...(m.OverrideLineColor === true ? { lineColor: colour(m.LineColor) } : {}),
+			...(m.HatchStyle !== "Inherit" ? { hatchStyle: m.HatchStyle as SketchbookHatchStyle } : {}),
+			...(m.ShadingStyle !== "Inherit"
+				? { shadingStyle: m.ShadingStyle as SketchbookShadingStyle }
+				: {}),
+			...(m.OverrideWash === true ? { wash: m.Wash as number } : {}),
+		};
+	}
+	return {
+		intensity: v.Intensity as number,
+		lineWidth: v.LineWidth as number,
+		lineColor: colour(v.LineColor),
+		lineStyle: v.LineStyle as SketchbookLineStyle,
+		lineDetail: v.LineDetail as number,
+		wash: v.Wash as number,
+		paperTone: colour(v.PaperTone),
+		edgeFade: v.EdgeFade as number,
+		distanceFade: v.DistanceFade as number,
+		keepSelection: v.KeepSelection === true,
+		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
+		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
+		paperType: v.PaperType as SketchbookPaperType,
+		edgeStyle: v.EdgeStyle as SketchbookEdgeStyle,
+		edgeFadeShape: v.EdgeFadeShape as SketchbookEdgeFadeShape,
+		outlinesTransparency: v.OutlinesTransparency as number,
+		shadingTransparency: v.ShadingTransparency as number,
+		colorTransparency: v.ColorTransparency as number,
+		palette: v.Palette as SketchbookPalette,
+		duotoneDark: colour(v.DuotoneDark),
+		duotoneLight: colour(v.DuotoneLight),
+		spotBlacks: v.SpotBlacks as number,
+		focusLines: v.FocusLines as number,
+		hatchBy: v.HatchBy as SketchbookHatchBy,
+		aerialPerspective: v.AerialPerspective as number,
+		boil: v.Boil as number,
+		boilRate: v.BoilRate as number,
+		age: v.Age as number,
+		fold: v.Fold === true,
+		neonBloom: v.NeonBloom as number,
+		...(Object.keys(materials).length > 0 ? { materials } : {}),
+	};
+}
+
 /**
  * Roswaal's own effects within `holder`, at any depth, that apply there
  * (`appliesWithin`): an SSREffect inside Lighting, or inside a Sky or a
@@ -358,6 +527,7 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 			const known = own?.known;
 			if (own && known?.appliesWithin === holder.className && own.values.Enabled === true) {
 				if (known.name === "SSREffect") post.ssr ??= ssrSettings(own);
+				if (known.name === "SketchbookEffect") post.sketchbook ??= sketchbookEffectSettings(own);
 			}
 			walk(child);
 		}

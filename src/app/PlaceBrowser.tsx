@@ -36,6 +36,7 @@ import {
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
 import {
+	enumChoices,
 	materialChoices,
 	materialNames,
 	materialRows,
@@ -2645,7 +2646,8 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 	/**
 	 * A boolean's tick, a number's slider, a colour's field or a material's
 	 * list, drawn by the field a property of that kind has. A material is
-	 * listed as an enum is, by its items' numbers, and written as its name.
+	 * listed as an enum is, by its items' numbers, and written as its name;
+	 * an enum setting's own items (`choices`) the same way.
 	 */
 	const field = (
 		label: string,
@@ -2653,6 +2655,7 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 		value: boolean | number | string | readonly number[],
 		range: SliderRange | null,
 		write: (value: boolean | number | string | number[], how?: SlideHow) => Promise<void>,
+		choices?: { name: string; value: number }[],
 	) => {
 		const text =
 			typeof value === "number"
@@ -2666,14 +2669,14 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 					<PropValue value={text} />
 				</span>
 			);
-		const items = typeof value === "string" ? materialChoices(value) : undefined;
+		const items = typeof value === "string" ? (choices ?? materialChoices(value)) : undefined;
 		const edit: PropertyEdit =
 			typeof value === "string"
 				? {
 						stored: label,
 						attribute: true,
 						kind: "enum",
-						enum: "Material",
+						enum: choices ? label : "Material",
 						value: items!.find((item) => item.name === value)!.value,
 						items,
 					}
@@ -2763,6 +2766,7 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 										value as boolean | number | string | readonly number[],
 										range,
 										(next, how) => edits!.setRoswaal(setting, next, how),
+										setting.kind === "enum" ? enumChoices(setting) : undefined,
 									)}
 								</span>
 								{refusal(setting.name)}

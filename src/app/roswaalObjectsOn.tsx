@@ -41,6 +41,32 @@ export function useRoswaalObjects(): boolean {
 }
 
 /**
+ * Whether a SketchbookEffect is drawn (Settings › Workspace › Sketchbook
+ * effect): its own setting, canary's alone, told and asked as the one above
+ * is, so the 3D view follows it at once.
+ */
+let sketchbookOn: boolean | undefined;
+const sketchbookListeners = new Set<() => void>();
+
+function sketchbookCurrent(): boolean {
+	sketchbookOn ??= readPreferences().sketchbookEffect;
+	return sketchbookOn;
+}
+
+export function setSketchbookEffectOn(next: boolean): void {
+	if (sketchbookCurrent() === next) return;
+	sketchbookOn = next;
+	for (const listener of sketchbookListeners) listener();
+}
+
+export function useSketchbookEffect(): boolean {
+	return useSyncExternalStore((listener) => {
+		sketchbookListeners.add(listener);
+		return () => sketchbookListeners.delete(listener);
+	}, sketchbookCurrent);
+}
+
+/**
  * A Roswaal object's icon, in the square a class icon has, so a row's name
  * starts where the others' do. A graphical effect (`icon: "effect"` in its
  * class) wears Roswaal's class icon, drawn by its author: a rounded square

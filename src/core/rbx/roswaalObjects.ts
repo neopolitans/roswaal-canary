@@ -312,9 +312,29 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "ShadingStyle",
 				kind: "enum",
-				items: ["Wash", "Flat", "Pencil"],
+				// One setting for what the colour is laid in, a wash or not: a
+				// WashStyle beside it would have had to say which of the two a page
+				// goes by. Wash is watercolour, under the name places already keep.
+				items: ["Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel"],
 				default: "Wash",
-				description: "How colour is laid: thin uneven washes, flat fills, or coloured pencil.",
+				description:
+					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, or pastel.",
+			},
+			{
+				name: "PaperType",
+				kind: "enum",
+				items: ["Sketchbook", "ColdPress", "HotPress", "Toned", "Newsprint"],
+				default: "Sketchbook",
+				description:
+					"The paper: a sketchbook's, rough or smooth watercolour paper, a mid-tone paper whose lights are added in white, or newsprint. PaperTone tints each.",
+			},
+			{
+				name: "EdgeStyle",
+				kind: "enum",
+				items: ["Ragged", "Torn", "Brushed", "Soft"],
+				default: "Ragged",
+				description:
+					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, dry brush strokes, or a soft fade.",
 			},
 		],
 	},

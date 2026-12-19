@@ -151,7 +151,14 @@ import {
 	type RowList,
 	sameRows,
 } from "./rowMoves.js";
-import { SketchbookPasses, sketchbookDrawn, sketchbookSettings } from "./sketchbook.js";
+import {
+	destroySketchbookTargets,
+	SketchbookPasses,
+	type SketchbookTargets,
+	sketchbookDrawn,
+	sketchbookSettings,
+	sketchbookTargets,
+} from "./sketchbook.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import {
 	SSR_BLOCK,
@@ -3158,6 +3165,9 @@ struct MOut { @builtin(position) @invariant clip: vec4f, @location(0) @interpola
 	return o;
 }
 @fragment fn fsMask(i: MOut) -> @location(0) u32 { return i.slot; }
+// The picked parts for a SketchbookEffect that keeps the selection, found as a
+// Highlight's are, hlRows 1 for each: see WebGpuView.drawKept.
+@fragment fn fsPicked(i: MOut) -> @location(0) vec4f { return vec4f(1.0); }
 // The parts' transform, shared by the parts and the handles: an entry point cannot call another.
 fn shade(v: VIn) -> VOut {
 	let m = mat3x3f(v.c0, v.c1, v.c2);
@@ -5367,6 +5377,9 @@ export class WebGpuView implements ViewRenderer {
 			this.wantSeenPipes();
 			waits.push(this.ssrSeenPending ?? Promise.resolve());
 		}
+		// A SketchbookEffect's passes, where one is asked for.
+		if (this.sketchWanted(this.postOn) && !this.sketchReady())
+			waits.push(this.sketchPending ?? Promise.resolve());
 		for (const kind of this.passesWanted()) {
 			this.passFor(kind, bits);
 			waits.push(this.passPending.get(passKey(kind, bits)) ?? Promise.resolve());
@@ -7712,6 +7725,8 @@ fn at(c: vec2i) -> u32 {
 		this.makeAaTargets();
 		this.makeUpTargets();
 		this.dropDof(this.frame);
+		// A SketchbookEffect's are made at this size when one is next drawn.
+		this.dropSketchSized();
 		for (const t of [
 			this.msaa,
 			this.depth,
@@ -7822,6 +7837,7 @@ fn at(c: vec2i) -> u32 {
 			fxLayerDepth: this.fxLayerDepth,
 			placeKept: this.placeKept,
 			farSmall: this.farSmall,
+			sketch: this.sketchSized,
 		};
 	}
 
@@ -7853,6 +7869,7 @@ fn at(c: vec2i) -> u32 {
 			fxLayerDepth: null,
 			placeKept: null,
 			farSmall: null,
+			sketch: null,
 		});
 	}
 
@@ -7881,6 +7898,7 @@ fn at(c: vec2i) -> u32 {
 		this.fxLayerDepth = s.fxLayerDepth;
 		this.placeKept = s.placeKept;
 		this.farSmall = s.farSmall;
+		this.sketchSized = s.sketch;
 		if (!this.frame) return;
 		// The highlights' groups name the old size's mask and depth.
 		this.hlGroups = null;
@@ -7925,6 +7943,7 @@ fn at(c: vec2i) -> u32 {
 			s.farSmall,
 		])
 			t?.destroy();
+		this.dropSketchSized(s.sketch);
 	}
 
 	/** The glow's targets, half the view's size, and what reads them. */
@@ -8745,31 +8764,70 @@ fn at(c: vec2i) -> u32 {
 		}
 	}
 
-	setSelection(boxes: Float32Array): void {
+	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>): void {
 		this.selection?.buffer.destroy();
 		const count = boxes.length / SCENE_STRIDE;
 		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
-		// A box's colour is its thirteenth word, the alpha its top byte: whole for what is picked.
-		const words = new Uint32Array(boxes.buffer, boxes.byteOffset, boxes.length);
-		this.selectionPicked = 0;
-		for (let i = 0; i < count; i++)
-			if (words[i * SCENE_STRIDE + 12] >>> 24 === 255) this.selectionPicked++;
+		this.pickedIds = parts && parts.size > 0 ? parts : null;
 	}
 
 	// -- SketchbookEffect, Roswaal's own: see sketchbook.ts --------------------------
 
 	/**
-	 * A SketchbookEffect's passes and the frame they read (the composite's,
-	 * drawn into it and not the screen), made the first time one is drawn,
-	 * for the view's samples and size, and given back once none is.
+	 * A SketchbookEffect's passes, and the pipeline its selection is drawn
+	 * with, for the view's samples: built away from the frame the first time
+	 * one is asked for (sketchReady), and given back once none is.
 	 */
-	private sketch: { passes: SketchbookPasses; samples: number; frame: GPUTexture } | null = null;
-	/** How many of the selection's boxes are picked, and not only pointed at: see setSelection. */
-	private selectionPicked = 0;
+	private sketch: {
+		passes: SketchbookPasses;
+		kept: GPURenderPipeline;
+		keptLayout: GPUBindGroupLayout;
+		samples: number;
+	} | null = null;
+	/** Their build, settled once built or failed: see pipelinesReady. */
+	private sketchPending: Promise<void> | null = null;
+	/**
+	 * What of a SketchbookEffect is the drawn size's: the frame its steps
+	 * read (the composite's, drawn into it and not the screen), the steps'
+	 * own targets, and the selection's mask, with its samples where the view
+	 * has several a pixel. Kept aside with the size's other targets while
+	 * the view draws smaller for a fast move (sizedNow), so coming back makes
+	 * none of them again.
+	 */
+	private sketchSized: {
+		frame: GPUTexture;
+		targets: SketchbookTargets;
+		kept: GPUTexture | null;
+		keptFlat: GPUTexture | null;
+	} | null = null;
+	/**
+	 * How far a SketchbookEffect's hand is steadied for the camera moving,
+	 * from 0 to 1 (SketchbookFrame.moving): up over three frames of a move,
+	 * and down over twenty at rest, each of which asks for the next. Counted
+	 * in frames, so the same frames drawn again are the same pictures.
+	 */
+	private sketchMoving = 0;
+	/** The parts picked, by their rows' ids: see setSelection. Null, none. */
+	private pickedIds: ReadonlySet<number> | null = null;
+	/**
+	 * The picked parts as the selection's mask is drawn from them: each row's
+	 * id marked, as a Highlight's are, and the draws that hold any of them.
+	 * Made when a SketchbookEffect first keeps the selection, and again when
+	 * the selection or the scene's draws are others.
+	 */
+	private pickedGpu: {
+		ids: ReadonlySet<number>;
+		rows: GPUBuffer;
+		params: GPUBuffer;
+		group: GPUBindGroup | null;
+		layout: GPUBindGroupLayout | null;
+		draws: Draw[] | null;
+		lists: Draw[][];
+	} | null = null;
 
 	/**
-	 * Whether a SketchbookEffect is drawn: the place has one (and litFor left
-	 * it in), the level draws it, and the view is the picture itself.
+	 * Whether a SketchbookEffect is asked for: the place has one (and litFor
+	 * left it in), the level draws it, and the view is the picture itself.
 	 * `postOn`: the frame's own, off for a debug view or a profile's probe.
 	 */
 	private sketchWanted(postOn: boolean): boolean {
@@ -8779,35 +8837,209 @@ fn at(c: vec2i) -> u32 {
 		);
 	}
 
-	private sketchNow(): NonNullable<WebGpuView["sketch"]> {
+	/**
+	 * The effect's passes for the view's samples; null while they build, when
+	 * nothing of the effect is drawn and the frame is the one drawn without
+	 * it. Built as every pipeline made on first need is (buildLater): made
+	 * where they were first wanted, five shaders and the paper held the
+	 * frame that asked.
+	 */
+	private sketchReady(): NonNullable<WebGpuView["sketch"]> | null {
 		const was = this.sketch;
-		const sized = !!was && was.frame.width === this.width && was.frame.height === this.height;
-		if (was && sized && was.samples === this.samples) return was;
-		if (was && was.samples !== this.samples) was.passes.destroy();
-		if (was) was.frame.destroy();
-		this.sketch = {
-			passes:
-				was && was.samples === this.samples
-					? was.passes
-					: new SketchbookPasses(this.device, this.format, this.samples, {
-							samples: this.samples,
-							depth: "depth32float",
-						}),
-			samples: this.samples,
+		if (was && was.samples === this.samples) return was;
+		const samples = this.samples;
+		const key = `SketchbookEffect's pipelines (${samples} samples)`;
+		if (this.building.has(key)) return null;
+		const module = this.partModule;
+		const buffers = this.partBuffers;
+		if (!module || !buffers) return null;
+		const d = this.device;
+		const keptLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 2, visibility: STAGE.VERTEX, buffer: { type: "read-only-storage" } },
+				{ binding: 3, visibility: STAGE.VERTEX, buffer: {} },
+			],
+		});
+		const made = Promise.all([
+			SketchbookPasses.build(d, this.format, samples, { samples, depth: "depth32float" }),
+			// The picked parts' own shapes, where each is the nearest thing drawn: the
+			// Highlights' mask's vertices (vsMask), into a mask of whole and none.
+			d.createRenderPipelineAsync({
+				layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout, keptLayout] }),
+				vertex: { module, entryPoint: "vsMask", buffers, constants: { HL_ON_TOP: 0 } },
+				fragment: { module, entryPoint: "fsPicked", targets: [{ format: "r8unorm" }] },
+				primitive: { topology: "triangle-list", cullMode: "back" },
+				depthStencil: {
+					format: "depth32float",
+					depthWriteEnabled: false,
+					depthCompare: "greater-equal",
+				},
+				multisample: { count: samples },
+			}),
+		]);
+		this.buildLater(
+			key,
+			() => made,
+			([passes, kept]) => {
+				if (this.samples !== samples || this.destroyed) {
+					passes.destroy();
+					return;
+				}
+				this.sketch?.passes.destroy();
+				this.sketch = { passes, kept, keptLayout, samples };
+			},
+		);
+		this.sketchPending = made.then(
+			() => undefined,
+			() => undefined,
+		);
+		return null;
+	}
+
+	/** The drawn size's frame and targets for the effect, made when one is first drawn at it. */
+	private sketchSizedNow(): NonNullable<WebGpuView["sketchSized"]> {
+		const was = this.sketchSized;
+		if (was && was.frame.width === this.width && was.frame.height === this.height) return was;
+		this.dropSketchSized(was);
+		this.sketchSized = {
 			frame: this.device.createTexture({
 				size: [this.width, this.height],
 				format: this.format,
 				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 				label: memoryLabel("frame", "the frame a SketchbookEffect reads"),
 			}),
+			targets: sketchbookTargets(this.device, this.width, this.height),
+			kept: null,
+			keptFlat: null,
 		};
-		return this.sketch;
+		return this.sketchSized;
 	}
 
+	/** A size's frame and targets for the effect given back: the drawn size's, unless told another's. */
+	private dropSketchSized(sized = this.sketchSized): void {
+		if (sized) {
+			sized.frame.destroy();
+			sized.kept?.destroy();
+			sized.keptFlat?.destroy();
+			destroySketchbookTargets(sized.targets);
+		}
+		if (sized === this.sketchSized) this.sketchSized = null;
+	}
+
+	/** Everything of the effect given back, this size's and any kept aside: none is drawn. */
 	private dropSketch(): void {
 		this.sketch?.passes.destroy();
-		this.sketch?.frame.destroy();
 		this.sketch = null;
+		this.dropSketchSized();
+		const aside = this.aside;
+		if (aside?.sketch) {
+			this.dropSketchSized(aside.sketch);
+			aside.sketch = null;
+		}
+		this.pickedGpu?.rows.destroy();
+		this.pickedGpu?.params.destroy();
+		this.pickedGpu = null;
+		this.sketchMoving = 0;
+	}
+
+	/**
+	 * The selection's mask for a SketchbookEffect that keeps it: the picked
+	 * parts' own shapes, drawn against the place's depth, so a pixel is kept
+	 * where one of them is what the frame shows there. A mesh keeps its own
+	 * pixels and not its box's, a Model its parts' and not what else stands
+	 * within its bounds, and the floor under either is no part of it. With
+	 * several samples a pixel the mask is their share, so its rim is as
+	 * smooth as the part's own. Null where nothing picked is a part.
+	 */
+	private drawKept(
+		encoder: GPUCommandEncoder,
+		sketch: NonNullable<WebGpuView["sketch"]>,
+		sized: NonNullable<WebGpuView["sketchSized"]>,
+	): GPUTextureView | null {
+		const ids = this.pickedIds;
+		if (!ids || !this.depth) return null;
+		const d = this.device;
+		let gpu = this.pickedGpu;
+		if (!gpu || gpu.ids !== ids) {
+			gpu?.rows.destroy();
+			gpu?.params.destroy();
+			let top = 0;
+			for (const id of ids) top = Math.max(top, id);
+			const rows = new Uint32Array(top + 1);
+			for (const id of ids) rows[id] = 1;
+			gpu = {
+				ids,
+				rows: this.make(rows, BUFFER.STORAGE),
+				// The Highlights' own block, which their vertices read: nothing in it is asked of.
+				params: this.make(new Float32Array(32 * 8 + 4), BUFFER.UNIFORM),
+				group: null,
+				layout: null,
+				draws: null,
+				lists: [],
+			};
+			this.pickedGpu = gpu;
+		}
+		if (!gpu.group || gpu.layout !== sketch.keptLayout) {
+			gpu.layout = sketch.keptLayout;
+			gpu.group = d.createBindGroup({
+				layout: sketch.keptLayout,
+				entries: [
+					{ binding: 2, resource: { buffer: gpu.rows } },
+					{ binding: 3, resource: { buffer: gpu.params } },
+				],
+			});
+		}
+		// Only the draws that hold a picked part: found once for a selection and a scene.
+		if (gpu.draws !== this.draws) {
+			gpu.draws = this.draws;
+			gpu.lists = [this.draws, this.glass, this.clear].map((list) =>
+				list.filter((draw) => !!draw.rows && rowsIn(draw.rows.data, draw.rows.count, ids)),
+			);
+		}
+		const size = [this.width, this.height];
+		const many = this.samples > 1;
+		sized.keptFlat ??= d.createTexture({
+			size,
+			format: "r8unorm",
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
+		if (many && sized.kept?.sampleCount !== this.samples) {
+			sized.kept?.destroy();
+			sized.kept = d.createTexture({
+				size,
+				format: "r8unorm",
+				sampleCount: this.samples,
+				usage: TEXTURE.RENDER_ATTACHMENT,
+			});
+		}
+		const flat = viewOf(sized.keptFlat);
+		const clearValue = { r: 0, g: 0, b: 0, a: 0 };
+		const pass = encoder.beginRenderPass({
+			timestampWrites: this.stamp("post"),
+			colorAttachments: [
+				many && sized.kept
+					? {
+							view: viewOf(sized.kept),
+							resolveTarget: flat,
+							clearValue,
+							loadOp: "clear",
+							storeOp: "discard",
+						}
+					: { view: flat, clearValue, loadOp: "clear", storeOp: "store" },
+			],
+			// The page's pass reads the depth after: kept.
+			depthStencilAttachment: {
+				view: viewOf(this.depth),
+				depthLoadOp: "load",
+				depthStoreOp: "store",
+			},
+		});
+		pass.setPipeline(sketch.kept);
+		pass.setBindGroup(0, this.bind);
+		pass.setBindGroup(1, gpu.group);
+		for (const list of gpu.lists) this.solids(pass, list, true);
+		pass.end();
+		return flat;
 	}
 
 	/** The textures' mip bias: see U.lod. */
@@ -9359,8 +9591,12 @@ fn at(c: vec2i) -> u32 {
 		// A SketchbookEffect: the page is drawn from the composite's frame and
 		// the place's depth, so the place is drawn into its own texture, moving
 		// or still, and its depth kept (sketchbook.ts).
-		const sketchOn = this.sketchWanted(postOn) && !!this.compositeGroup;
-		if (!sketchOn && this.sketch) this.dropSketch();
+		const sketchAsked = this.sketchWanted(postOn) && !!this.compositeGroup;
+		if (!sketchAsked && (this.sketch || this.sketchSized)) this.dropSketch();
+		// Its passes are built away from the frame: until they are, nothing of
+		// it is drawn, and the frame is the one drawn without it.
+		const sketchBuilt = sketchAsked ? this.sketchReady() : null;
+		const sketchOn = !!sketchBuilt;
 		const moveBase =
 			!post && !ssrOn && !sketchOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
@@ -9779,6 +10015,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		// The glow is part of the place, added once the place is drawn; what
 		// marks the place goes over it, against the place's own depth.
+		let pageLaid = false;
 		if (glow) {
 			pass.end();
 			if (this.fxLater) {
@@ -9813,12 +10050,15 @@ fn at(c: vec2i) -> u32 {
 			// With a SketchbookEffect the composite goes into a frame of its own
 			// for the page to be drawn from, and the depth is kept past it.
 			const drawnBy = sketchOn ? this.lighting?.post.sketchbook : undefined;
-			const sketch = drawnBy && this.frameVp ? this.sketchNow() : null;
+			const sketch =
+				drawnBy && sketchBuilt && this.frameVp
+					? { ...sketchBuilt, sized: this.sketchSizedNow() }
+					: null;
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [
 					{
-						...this.into(sketch ? viewOf(sketch.frame) : screen),
+						...this.into(sketch ? viewOf(sketch.sized.frame) : screen),
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
 						loadOp: "clear",
 					},
@@ -9841,11 +10081,19 @@ fn at(c: vec2i) -> u32 {
 				// The composite's pass ends here, and the page's steps read what
 				// it drew and the depth; the page itself is then the first thing
 				// in the pass the selection's lines and the handles are drawn in,
-				// so they lie over it as they do over any frame.
+				// so they lie over it as they do over any frame. A stage of its
+				// own from here, the selection's lines and the handles with it.
 				pass.end();
+				encoder = this.cut(encoder, "composite");
+				pageLaid = true;
+				const kept = drawnBy.keepSelection ? this.drawKept(encoder, sketch, sketch.sized) : null;
+				this.sketchMoving = cameraMoved
+					? Math.min(1, this.sketchMoving + 1 / 3)
+					: Math.max(0, this.sketchMoving - 1 / 20);
+				if (!cameraMoved && this.sketchMoving > 0) this.onRedraw?.();
 				sketch.passes.prepare(
 					encoder,
-					{ colour: viewOf(sketch.frame), depth: viewOf(this.depth!) },
+					{ colour: viewOf(sketch.sized.frame), depth: viewOf(this.depth!) },
 					sketchbookSettings(drawnBy),
 					{
 						viewProjection: this.frameVp,
@@ -9853,9 +10101,11 @@ fn at(c: vec2i) -> u32 {
 						sun: this.lighting.sun,
 						width: this.width,
 						height: this.height,
+						moving: this.sketchMoving,
 					},
-					this.selection && this.selectionPicked > 0 ? this.selection : null,
+					kept ? { mask: kept } : null,
 					() => this.stamp("post"),
+					sketch.sized.targets,
 				);
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),
@@ -9901,7 +10151,13 @@ fn at(c: vec2i) -> u32 {
 		pass.end();
 		if (aaOn) this.antialiasPasses(encoder, final);
 		if (hlOn) this.drawHighlights(encoder, final);
-		let last: Stage = glow ? "composite" : dofOver ? "depthOfField" : "place";
+		let last: Stage = pageLaid
+			? "sketchbook"
+			: glow
+				? "composite"
+				: dofOver
+					? "depthOfField"
+					: "place";
 		if (up) {
 			this.stampsAre(last);
 			encoder = this.cut(encoder, last);

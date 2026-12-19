@@ -110,6 +110,9 @@ function frame(): { colour: Uint8Array; depth: Float32Array; shown: Int16Array }
 	const aspect = WIDTH / HEIGHT;
 	const sun = SUN.map((v) => v / Math.hypot(...SUN));
 	const turns = SCENE.map((b) => [Math.cos(b.turn), Math.sin(b.turn)]);
+	// Where each block can be on the page, so a pixel asks only the blocks
+	// over it; the floor, which passes behind the eye, is asked by every one.
+	const over = SCENE.map((b, k) => (k === 0 ? null : blockOnPage(b)));
 	for (let y = 0; y < HEIGHT; y++)
 		for (let x = 0; x < WIDTH; x++) {
 			const ray = [
@@ -122,6 +125,8 @@ function frame(): { colour: Uint8Array; depth: Float32Array; shown: Int16Array }
 			let normal = [0, 0, 0];
 			for (let k = 0; k < SCENE.length; k++) {
 				const b = SCENE[k];
+				const r = over[k];
+				if (r && (x < r.x0 - 1 || x > r.x1 + 1 || y < r.y0 - 1 || y > r.y1 + 1)) continue;
 				const [c, s] = turns[k];
 				// The ray in the block's own frame: turned back about y.
 				const from = [EYE[0] - b.at[0], EYE[1] - b.at[1], EYE[2] - b.at[2]];

@@ -10,6 +10,8 @@
  * uniforms' arithmetic at the file's end is tested.
  *
  * SKETCHBOOK_SCENES: which scenes, by name with commas between; all without.
+ * SKETCHBOOK_VARIANTS: which of the harness's pages, by the start of their
+ * names with commas between; all without.
  * SKETCHBOOK_PLACE: a place file of one's own to draw too, with
  * SKETCHBOOK_ASSETS a folder of its meshes by asset id and SKETCHBOOK_CAMERA
  * six numbers, the eye then what it looks at. Several, with `;` between.
@@ -30,7 +32,9 @@ import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/vie
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_LINES_ONLY,
+	SKETCHBOOK_PAPER_TYPES,
 	type SketchbookFrame,
 	type SketchbookSelection,
 	type SketchbookSettings,
@@ -63,6 +67,7 @@ import { dawnGpu } from "./dawnGpu.js";
 
 const OUT = process.env.SKETCHBOOK_MOCKUP;
 const ONLY = process.env.SKETCHBOOK_SCENES?.split(",").map((s) => s.trim());
+const WANTED = process.env.SKETCHBOOK_VARIANTS?.split(",").map((s) => s.trim());
 const TIMES = !!process.env.SKETCHBOOK_TIMES;
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const FOV_Y = (70 * Math.PI) / 180;
@@ -772,6 +777,106 @@ const LINES_AND_HATCHING: Variant[] = [
 	},
 ];
 
+/** The ways of laying colour a sheet of every paper is drawn in: the washes, and what covers. */
+const SHEET_STYLES = ["Wash", "Gouache", "InkWash", "Marker", "Pastel"] as const;
+
+/**
+ * Every paper in each of SHEET_STYLES, every edge, and a few of the three
+ * together. Painted to the edge fade's default but for the edges, which
+ * are given more of the page to end in.
+ */
+const PAPER_VARIANTS: Variant[] = [
+	...SKETCHBOOK_PAPER_TYPES.flatMap((paperType) =>
+		SHEET_STYLES.map((shadingStyle) => ({
+			name: `paper-${paperType}-${shadingStyle}`.toLowerCase(),
+			shows: `${paperType} paper, colour in ${shadingStyle}`,
+			settings: () => ({ paperType, shadingStyle }),
+		})),
+	),
+	...SKETCHBOOK_EDGE_STYLES.map((edgeStyle) => ({
+		name: `edge-${edgeStyle}`.toLowerCase(),
+		shows: `The painting ended ${edgeStyle}`,
+		settings: () => ({ edgeStyle, edgeFade: 0.45 }),
+	})),
+	{
+		name: "sheet-toned-pastel-torn",
+		shows: "Pastel on Toned paper, torn",
+		settings: () => ({
+			paperType: "Toned",
+			shadingStyle: "Pastel",
+			edgeStyle: "Torn",
+			edgeFade: 0.45,
+		}),
+	},
+	{
+		name: "sheet-coldpress-wash-brushed",
+		shows: "A heavy wash on ColdPress paper, ended in dry brush",
+		settings: () => ({
+			paperType: "ColdPress",
+			edgeStyle: "Brushed",
+			edgeFade: 0.45,
+			wash: 1,
+			pigment: 0.75,
+			lift: 0.8,
+			bands: 0.5,
+		}),
+	},
+	{
+		name: "sheet-newsprint-inkwash-soft",
+		shows: "Ink wash on Newsprint, let fade",
+		settings: () => ({
+			paperType: "Newsprint",
+			shadingStyle: "InkWash",
+			edgeStyle: "Soft",
+			edgeFade: 0.45,
+		}),
+	},
+	{
+		name: "sheet-hotpress-marker-torn",
+		shows: "Marker on HotPress paper, torn",
+		settings: () => ({
+			paperType: "HotPress",
+			shadingStyle: "Marker",
+			edgeStyle: "Torn",
+			edgeFade: 0.45,
+		}),
+	},
+	{
+		name: "sheet-toned-gouache-brushed",
+		shows: "Gouache on Toned paper, ended in dry brush",
+		settings: () => ({
+			paperType: "Toned",
+			shadingStyle: "Gouache",
+			edgeStyle: "Brushed",
+			edgeFade: 0.45,
+		}),
+	},
+];
+
+/**
+ * Pages of one size as one image: each a `by`th of its size, `across` to a
+ * row, in the order given.
+ */
+function sheet(pages: Uint8Array[], width: number, height: number, across: number, by: number) {
+	const w = Math.floor(width / by);
+	const h = Math.floor(height / by);
+	const rows = Math.ceil(pages.length / across);
+	const out = new Uint8Array(w * across * h * rows * 4).fill(255);
+	pages.forEach((page, k) => {
+		const left = (k % across) * w;
+		const top = Math.floor(k / across) * h;
+		for (let y = 0; y < h; y++)
+			for (let x = 0; x < w; x++)
+				for (let c = 0; c < 3; c++) {
+					let sum = 0;
+					for (let j = 0; j < by; j++)
+						for (let i = 0; i < by; i++) sum += page[((y * by + j) * width + x * by + i) * 4 + c];
+					out[((top + y) * w * across + left + x) * 4 + c] = Math.round(sum / (by * by));
+				}
+	});
+	return { rgba: out, width: w * across, height: h * rows };
+}
+
 /** A SketchbookEffect as a place's own reads at its defaults, for the frames the view draws itself. */
 const EFFECT: SketchbookEffectSettings = {
 	intensity: 1,
@@ -786,6 +891,8 @@ const EFFECT: SketchbookEffectSettings = {
 	keepSelection: true,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
 };
 
 /** What the view draws itself with a SketchbookEffect in the place: its file's name, what it shows, and the effect. */
@@ -830,6 +937,16 @@ const VIEWED: {
 		name: "view-pencil-stipple",
 		shows: "The view's own frame, ShadingStyle Pencil and HatchStyle Stipple",
 		effect: { shadingStyle: "Pencil", hatchStyle: "Stipple" },
+	},
+	{
+		name: "view-toned-pastel-torn",
+		shows: "The view's own frame, ShadingStyle Pastel on PaperType Toned, EdgeStyle Torn",
+		effect: { shadingStyle: "Pastel", paperType: "Toned", edgeStyle: "Torn" },
+	},
+	{
+		name: "view-coldpress",
+		shows: "The view's own frame, PaperType ColdPress",
+		effect: { paperType: "ColdPress" },
 	},
 ];
 
@@ -1017,7 +1134,15 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const sketchbook = { ...lighting.post, sketchbook: effect };
 				view.setLighting(litFor({ ...lighting, post: sketchbook }, features, true));
 				const row = selected ? nearestRow(place, scene.selection.at) : null;
-				view.setSelection(row ? tintedOutline(row, 255) : new Float32Array(0));
+				// The part's id is its row's fourteenth word: what the view keeps in colour.
+				const id = row ? new Uint32Array(row.buffer, row.byteOffset, SCENE_STRIDE)[13] : -1;
+				view.setSelection(
+					row ? tintedOutline(row, 255) : new Float32Array(0),
+					row ? new Set([id]) : undefined,
+				);
+				// The effect's passes are built away from the frame: drawn once they are.
+				await frame();
+				await view.pipelinesReady();
 				for (let i = 0; i < 8; i++) await frame();
 				const refused = view.gpuErrors();
 				if (refused.length > 0) throw new Error(refused.join("\n"));
@@ -1025,6 +1150,8 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			},
 			/** The page for some settings, read back; `selected`, with the scene's selection. */
 			async page(settings: SketchbookSettings, selected = false): Promise<Uint8Array> {
+				// On its own paper from the one frame drawn: a paper is made a part at a time.
+				await passes.papered(settings.paperType);
 				const encoder = device.createCommandEncoder();
 				passes.draw(
 					encoder,
@@ -1072,10 +1199,14 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				shows: "The frame",
 				settings: "",
 			});
-			for (const variant of [...VARIANTS, ...LINES_AND_HATCHING]) {
+			const pages = new Map<string, Uint8Array>();
+			for (const variant of [...VARIANTS, ...PAPER_VARIANTS, ...LINES_AND_HATCHING].filter(
+				(v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)),
+			)) {
 				const beside = variant.settings(scene);
 				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside }, variant.selected);
 				const file = `${scene.name}-${variant.name}`;
+				pages.set(variant.name, page);
 				savePng(file, page, WIDTH, HEIGHT);
 				written.push({
 					file: `${file}.png`,
@@ -1100,6 +1231,40 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					settings: "{}",
 				});
 			}
+			// The papers down, the ways of laying colour across; then the edges
+			// and the few of all three, in a row or two.
+			const contact = (name: string, shows: string, of: string[], across: number, by: number) => {
+				const all = sheet(
+					of.map((v) => pages.get(v) as Uint8Array),
+					WIDTH,
+					HEIGHT,
+					across,
+					by,
+				);
+				savePng(`${scene.name}-${name}`, all.rgba, all.width, all.height);
+				written.push({ file: `${scene.name}-${name}.png`, scene: title, shows, settings: "" });
+			};
+			contact(
+				"contact-papers",
+				`Every paper (down: ${SKETCHBOOK_PAPER_TYPES.join(", ")}) in each way of laying colour (across: ${SHEET_STYLES.join(", ")}), each a quarter of its size`,
+				PAPER_VARIANTS.filter((v) => v.name.startsWith("paper-")).map((v) => v.name),
+				SHEET_STYLES.length,
+				4,
+			);
+			contact(
+				"contact-edges",
+				`Each edge (${SKETCHBOOK_EDGE_STYLES.join(", ")}), each half its size`,
+				PAPER_VARIANTS.filter((v) => v.name.startsWith("edge-")).map((v) => v.name),
+				2,
+				2,
+			);
+			contact(
+				"contact-sheets",
+				"A few papers, ways of laying colour and edges together, each a third of its size",
+				PAPER_VARIANTS.filter((v) => v.name.startsWith("sheet-")).map((v) => v.name),
+				3,
+				3,
+			);
 			for (const viewed of VIEWED) {
 				const frame = await made.viewed({ ...EFFECT, ...viewed.effect }, !!viewed.selected);
 				savePng(`${scene.name}-${viewed.name}`, frame, WIDTH, HEIGHT);
@@ -1138,6 +1303,25 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				["full, stippled", { hatchStyle: "Stipple" }],
 				["full, pencil", { shadingStyle: "Pencil" }],
 				["full, flat", { shadingStyle: "Flat" }],
+				["full, gouache", { shadingStyle: "Gouache" }],
+				["full, ink wash", { shadingStyle: "InkWash" }],
+				["full, marker", { shadingStyle: "Marker" }],
+				["full, pastel", { shadingStyle: "Pastel" }],
+				["full, on ColdPress", { paperType: "ColdPress" }],
+				["full, on HotPress", { paperType: "HotPress" }],
+				["full, on Toned", { paperType: "Toned" }],
+				["full, on Newsprint", { paperType: "Newsprint" }],
+				["full, torn", { edgeStyle: "Torn" }],
+				["full, brushed", { edgeStyle: "Brushed" }],
+				["full, soft", { edgeStyle: "Soft" }],
+				[
+					"full, pastel on Toned, torn",
+					{ shadingStyle: "Pastel", paperType: "Toned", edgeStyle: "Torn" },
+				],
+				[
+					"full, marker on ColdPress, brushed",
+					{ shadingStyle: "Marker", paperType: "ColdPress", edgeStyle: "Brushed" },
+				],
 				["full, thin parts as any other", { thinParts: 0 }],
 				...(["Pencil", "Charcoal", "Brush", "Technical"] as const).map(
 					(lineStyle): [string, Partial<SketchbookSettings>] => [
@@ -1157,6 +1341,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const washes = sketchbookWashes(settings);
 				const samples: number[][] = names.map(() => []);
 				for (let i = 0; i < 80; i++) {
+					await made.passes.papered(settings.paperType);
 					made.draw(settings, selected, stamp, (encoder) => {
 						encoder.resolveQuerySet(queries, 0, names.length * 2, resolved, 0);
 						encoder.copyBufferToBuffer(resolved, 0, read, 0, names.length * 16);

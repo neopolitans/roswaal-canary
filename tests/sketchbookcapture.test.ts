@@ -4,7 +4,8 @@
  * with Roswaal's own objects off, or at a level that draws none, the frame
  * is the very frame drawn before there was such an effect. With it, the
  * page: bare paper at the screen's edges, the selection alone in colour
- * when one is kept, and each style of hatching and of shading its own.
+ * when one is kept, and each style of hatching and of shading, each paper
+ * and each edge its own.
  * What changes is said by luminance and by how coloured a region is.
  * Without an adapter the tests are skipped.
  *
@@ -22,7 +23,12 @@ import type { AntialiasMode } from "../src/extensions/placeEditor/app/viewport/a
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
-import { SKETCHBOOK_FROM_LEVEL } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
+import {
+	SKETCHBOOK_EDGE_STYLES,
+	SKETCHBOOK_FROM_LEVEL,
+	SKETCHBOOK_PAPER_TYPES,
+	SKETCHBOOK_SHADING_STYLES,
+} from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import {
 	type Camera,
 	DEFAULT_RENDER,
@@ -316,7 +322,22 @@ const EFFECT: SketchbookEffectSettings = {
 	keepSelection: true,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
 };
+
+/** The mean move of red, green and blue between two frames over a rectangle, from 0 to 1. */
+function moved(a: Uint8Array, b: Uint8Array, r: Rect): number {
+	let sum = 0;
+	let n = 0;
+	for (let y = r.y0; y < r.y1; y++)
+		for (let x = r.x0; x < r.x1; x++) {
+			const i = (y * WIDTH + x) * 4;
+			sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+			n++;
+		}
+	return sum / Math.max(1, n) / (3 * 255);
+}
 
 type Inner = { building: Set<string>; sketch: unknown };
 
@@ -497,7 +518,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const v = await viewOf(scene, 21);
 		const lit = litFor(withEffect(lighting), v.features, true);
 		const all = await v.drawn(lit);
-		v.view.setSelection(tintedOutline(rows[1], 255));
+		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const picked = await v.again();
 		// Pointed at and not picked: nothing is kept for it.
 		v.view.setSelection(tintedOutline(rows[1], 105));
@@ -506,7 +527,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const cleared = await v.again();
 		// KeepSelection off: the selection changes nothing but its outline.
 		await v.drawn(litFor(withEffect(lighting, { keepSelection: false }), v.features, true));
-		v.view.setSelection(tintedOutline(rows[1], 255));
+		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const outlined = await v.again();
 		expect(v.view.gpuErrors()).toEqual([]);
 		savePng("selection-none", all);
@@ -608,4 +629,101 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		v.view.destroy();
 		await v.view.gone();
 	}, 360_000);
+
+	it("draws each paper, each way of laying colour and each edge its own way", async () => {
+		const { place: scene, lighting } = place();
+		const v = await viewOf(scene, 21);
+		const whole = { x0: 0, x1: WIDTH, y0: 0, y1: HEIGHT };
+		const corner = { x0: 4, x1: 28, y0: 4, y1: 28 };
+		const floor = { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: HEIGHT - 160, y1: HEIGHT - 100 };
+		const frames = new Map<string, Uint8Array>();
+		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
+			frames.set(name, await v.drawn(litFor(withEffect(lighting, effect), v.features, true)));
+			savePng(`sheet-${name}`, frames.get(name)!);
+		};
+		// Within an edge fade, so the corner is bare paper and there is an edge to end at.
+		const base = { edgeFade: 0.4 };
+		await draw("Sketchbook", base);
+		for (const paperType of SKETCHBOOK_PAPER_TYPES.slice(1))
+			await draw(paperType, { ...base, paperType });
+		for (const shadingStyle of SKETCHBOOK_SHADING_STYLES.slice(1))
+			await draw(shadingStyle, { ...base, shadingStyle });
+		for (const edgeStyle of SKETCHBOOK_EDGE_STYLES.slice(1))
+			await draw(edgeStyle, { ...base, edgeStyle });
+		// The first of each is the one page: the defaults.
+		for (const first of ["Wash", "Ragged"]) frames.set(first, frames.get("Sketchbook")!);
+		// Set back to its defaults, the page is the page it was: nothing of a paper is left behind.
+		const again = await v.drawn(litFor(withEffect(lighting, base), v.features, true));
+		expect(v.view.gpuErrors()).toEqual([]);
+
+		const said: string[] = [];
+		const each = (names: readonly string[], least: number, what: string) => {
+			for (let i = 0; i < names.length; i++)
+				for (let j = i + 1; j < names.length; j++) {
+					const by = moved(frames.get(names[i])!, frames.get(names[j])!, whole);
+					said.push(`${names[i]} against ${names[j]}, ${what}: ${by.toFixed(4)}`);
+					expect(by, said.join("\n")).toBeGreaterThan(least);
+				}
+		};
+		each(SKETCHBOOK_PAPER_TYPES, 0.004, "the frame's colour");
+		each(SKETCHBOOK_SHADING_STYLES, 0.004, "the frame's colour");
+		each(SKETCHBOOK_EDGE_STYLES, 0.004, "the frame's colour");
+		said.push(
+			`bytes differing: the defaults again against the defaults ${differing(frames.get("Sketchbook")!, again)}`,
+		);
+		expect(differing(frames.get("Sketchbook")!, again), said.join("\n")).toBe(0);
+
+		// Bare paper: a mid-tone sheet much the darkest, newsprint greyer than the sketchbook's.
+		const bare = Object.fromEntries(
+			SKETCHBOOK_PAPER_TYPES.map((type) => [type, seenIn(frames.get(type)!, corner)]),
+		);
+		said.push(
+			...SKETCHBOOK_PAPER_TYPES.map(
+				(type) =>
+					`bare ${type} paper: luminance ${bare[type].luminance.toFixed(3)}, colour ${bare[type].colour}`,
+			),
+		);
+		for (const type of SKETCHBOOK_PAPER_TYPES.filter((t) => t !== "Toned"))
+			expect(bare.Toned.luminance, said.join("\n")).toBeLessThan(bare[type].luminance - 0.15);
+		expect(bare.Newsprint.luminance, said.join("\n")).toBeLessThan(
+			bare.Sketchbook.luminance - 0.04,
+		);
+		// How rough the painted floor is: the mean step in luminance from a pixel to the next.
+		const rough = (frame: Uint8Array) => {
+			let sum = 0;
+			let n = 0;
+			const luma = (i: number) => 0.2126 * frame[i] + 0.7152 * frame[i + 1] + 0.0722 * frame[i + 2];
+			for (let y = floor.y0; y < floor.y1; y++)
+				for (let x = floor.x0; x < floor.x1; x++) {
+					sum += Math.abs(luma((y * WIDTH + x) * 4) - luma((y * WIDTH + x + 1) * 4));
+					n++;
+				}
+			return sum / n / 255;
+		};
+		const grain = Object.fromEntries(
+			SKETCHBOOK_PAPER_TYPES.map((type) => [type, rough(frames.get(type)!)]),
+		);
+		said.push(
+			`the painted floor's grain: ${SKETCHBOOK_PAPER_TYPES.map((t) => `${t} ${grain[t].toFixed(4)}`).join(", ")}`,
+		);
+		// Pigment granulates on rough paper and lies even on smooth.
+		expect(grain.ColdPress, said.join("\n")).toBeGreaterThan(grain.Sketchbook * 1.3);
+		expect(grain.HotPress, said.join("\n")).toBeLessThan(grain.Sketchbook * 0.8);
+
+		// Ink wash is the tones alone; a marker's colour is stronger than a
+		// wash's; gouache is not thinned as a wash is, so its floor is darker.
+		const laid = Object.fromEntries(
+			SKETCHBOOK_SHADING_STYLES.map((style) => [style, seenIn(frames.get(style)!, floor)]),
+		);
+		said.push(
+			`the floor's chroma: ${SKETCHBOOK_SHADING_STYLES.map((s) => `${s} ${laid[s].chroma.toFixed(1)}`).join(", ")}`,
+			`the floor's luminance: ${SKETCHBOOK_SHADING_STYLES.map((s) => `${s} ${laid[s].luminance.toFixed(3)}`).join(", ")}`,
+		);
+		expect(laid.InkWash.chroma, said.join("\n")).toBeLessThan(laid.Wash.chroma * 0.5);
+		expect(laid.Gouache.luminance, said.join("\n")).toBeLessThan(laid.Wash.luminance - 0.03);
+		expect(laid.Marker.chroma, said.join("\n")).toBeGreaterThan(laid.Wash.chroma);
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "sheets.txt"), said.join("\n"));
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
 });

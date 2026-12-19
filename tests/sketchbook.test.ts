@@ -37,17 +37,21 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PAPER_SIZE,
+	SKETCHBOOK_PAPER_TYPES,
+	SKETCHBOOK_PAPERS,
 	SKETCHBOOK_SHADING_STYLES,
 	sketchbookAtLevel,
 	sketchbookDrawn,
 	sketchbookLineDetail,
 	sketchbookNotes,
 	sketchbookPaper,
+	sketchbookPaperLater,
 	sketchbookSettings,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
@@ -120,6 +124,8 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	keepSelection: false,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
 };
 
 describe("an enum setting of a Roswaal class", () => {
@@ -208,12 +214,16 @@ describe("SketchbookEffect, the class", () => {
 			"KeepSelection:bool",
 			"HatchStyle:enum",
 			"ShadingStyle:enum",
+			"PaperType:enum",
+			"EdgeStyle:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
 			[...SKETCHBOOK_LINE_STYLES],
 			[...SKETCHBOOK_HATCH_STYLES],
 			[...SKETCHBOOK_SHADING_STYLES],
+			[...SKETCHBOOK_PAPER_TYPES],
+			[...SKETCHBOOK_EDGE_STYLES],
 		]);
 	});
 
@@ -230,6 +240,8 @@ describe("SketchbookEffect, the class", () => {
 		expect(written.ShadingStyle).toBe("Wash");
 		expect(written.LineStyle).toBe("Ink");
 		expect(written.LineDetail).toBe(0.5);
+		expect(written.PaperType).toBe("Sketchbook");
+		expect(written.EdgeStyle).toBe("Ragged");
 		expect(written.KeepSelection).toBe(false);
 		expect(written.LineWidth).toBeCloseTo(1.6, 6);
 		expect(newRoswaalObject("SketchbookEffect", "Workspace")).toMatch(/is added in Lighting/);
@@ -252,6 +264,8 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.shadingStyle).toBe("Wash");
 		expect(effect.lineStyle).toBe("Ink");
 		expect(effect.lineDetail).toBe(0.5);
+		expect(effect.paperType).toBe("Sketchbook");
+		expect(effect.edgeStyle).toBe("Ragged");
 		effect.lineColor.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
 		effect.paperTone.forEach((c, k) => expect(c).toBeCloseTo([244, 238, 226][k] / 255, 6));
 	});
@@ -302,6 +316,138 @@ describe("a place's SketchbookEffect, as read", () => {
 		]);
 		expect(post.ssr).toBeDefined();
 		expect(post.sketchbook).toBeDefined();
+	});
+});
+
+describe("SketchbookEffect's paper, what its colour is laid in, and its edge", () => {
+	const setting = (name: string) =>
+		ROSWAAL_CLASSES.SketchbookEffect.settings.find((s) => s.name === name) as Extract<
+			RoswaalSetting,
+			{ kind: "enum" }
+		>;
+	const each = [
+		{ name: "PaperType", items: SKETCHBOOK_PAPER_TYPES, first: "Sketchbook", key: "paperType" },
+		{ name: "ShadingStyle", items: SKETCHBOOK_SHADING_STYLES, first: "Wash", key: "shadingStyle" },
+		{ name: "EdgeStyle", items: SKETCHBOOK_EDGE_STYLES, first: "Ragged", key: "edgeStyle" },
+	] as const;
+
+	it("lists the papers, the ways of laying colour and the edges, the first of each the page as it was", () => {
+		expect(SKETCHBOOK_PAPER_TYPES).toEqual([
+			"Sketchbook",
+			"ColdPress",
+			"HotPress",
+			"Toned",
+			"Newsprint",
+		]);
+		// The first three as places already keep them, in their places.
+		expect(SKETCHBOOK_SHADING_STYLES).toEqual([
+			"Wash",
+			"Flat",
+			"Pencil",
+			"Gouache",
+			"InkWash",
+			"Marker",
+			"Pastel",
+		]);
+		expect(SKETCHBOOK_EDGE_STYLES).toEqual(["Ragged", "Torn", "Brushed", "Soft"]);
+		for (const { name, items, first } of each) {
+			expect(setting(name).kind).toBe("enum");
+			expect(setting(name).items).toEqual([...items]);
+			expect(setting(name).default).toBe(first);
+		}
+	});
+
+	it("reads each item, and anything else as the first", () => {
+		for (const { name, items, first } of each) {
+			for (const item of items) expect(roswaalValue(setting(name), item)).toBe(item);
+			// A name a newer Roswaal may write, another case, another setting's item, another type.
+			for (const other of [
+				"Vellum",
+				first.toLowerCase(),
+				"Crosshatch",
+				"",
+				1,
+				true,
+				null,
+				undefined,
+			])
+				expect(roswaalValue(setting(name), other)).toBe(first);
+		}
+		// No second setting for a wash's style: one would say the same thing twice.
+		expect(ROSWAAL_CLASSES.SketchbookEffect.settings.some((s) => s.name === "WashStyle")).toBe(
+			false,
+		);
+	});
+
+	it("writes each as a string attribute of the item's name, the first for what is not one", () => {
+		for (const { name, items, first } of each) {
+			for (const item of items)
+				expect(settingWrite(setting(name), item)).toEqual({ name, set: "string", value: item });
+			expect(settingWrite(setting(name), "Vellum").value).toBe(first);
+			expect(settingWrite(setting(name), 2).value).toBe(first);
+			expect(enumChoices(setting(name))).toEqual(
+				items.map((item, value) => ({ name: item, value })),
+			);
+		}
+	});
+
+	it("is read from a place, a name not listed or a setting not there the first", () => {
+		const read = (attrs: Record<string, { type: number; value: Uint8Array }>) =>
+			readPostEffects([inst("Lighting", {}, [folder("SketchbookEffect", attrs)])]).sketchbook!;
+		for (const { name, items, first, key } of each) {
+			for (const item of items) expect(read({ [name]: text(item) })[key]).toBe(item);
+			expect(read({ [name]: text("Vellum") })[key]).toBe(first);
+			expect(read({ [name]: double(3) })[key]).toBe(first);
+			// One made before there was such a setting.
+			expect(read({})[key]).toBe(first);
+		}
+		expect(
+			read({ PaperType: text("Toned"), ShadingStyle: text("Pastel"), EdgeStyle: text("Torn") }),
+		).toMatchObject({ paperType: "Toned", shadingStyle: "Pastel", edgeStyle: "Torn" });
+	});
+
+	it("reaches the page's settings as it is set", () => {
+		const s = sketchbookSettings({
+			...DEFAULT_EFFECT,
+			paperType: "ColdPress",
+			shadingStyle: "Marker",
+			edgeStyle: "Brushed",
+		});
+		expect(s).toMatchObject({
+			paperType: "ColdPress",
+			shadingStyle: "Marker",
+			edgeStyle: "Brushed",
+		});
+	});
+
+	it("has a paper for each type, the sketchbook's leaving the page as it was", () => {
+		expect(Object.keys(SKETCHBOOK_PAPERS)).toEqual([...SKETCHBOOK_PAPER_TYPES]);
+		expect(SKETCHBOOK_PAPERS.Sketchbook).toEqual({
+			tint: [1, 1, 1],
+			tooth: 1,
+			granulation: 1,
+			heighten: 0,
+			dull: 0,
+		});
+		const p = SKETCHBOOK_PAPERS;
+		// Rough paper has the most tooth and granulates most; smooth the least of both.
+		for (const other of SKETCHBOOK_PAPER_TYPES.filter((t) => t !== "ColdPress")) {
+			expect(p.ColdPress.tooth).toBeGreaterThan(p[other].tooth);
+			expect(p.ColdPress.granulation).toBeGreaterThan(p[other].granulation);
+		}
+		for (const other of SKETCHBOOK_PAPER_TYPES.filter((t) => t !== "HotPress")) {
+			expect(p.HotPress.tooth).toBeLessThan(p[other].tooth);
+			expect(p.HotPress.granulation).toBeLessThan(p[other].granulation);
+		}
+		// The mid-tone paper alone has its lights laid on, and is the darkest.
+		const tone = (t: (typeof SKETCHBOOK_PAPER_TYPES)[number]) =>
+			0.2126 * p[t].tint[0] + 0.7152 * p[t].tint[1] + 0.0722 * p[t].tint[2];
+		for (const type of SKETCHBOOK_PAPER_TYPES) {
+			expect(p[type].heighten > 0).toBe(type === "Toned");
+			expect(p[type].dull > 0).toBe(type === "Newsprint");
+			if (type !== "Toned") expect(tone(type)).toBeGreaterThan(tone("Toned") + 0.15);
+		}
+		expect(tone("Newsprint")).toBeLessThan(1);
 	});
 });
 
@@ -385,6 +531,81 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 		}
 	});
 
+	it("is the page first drawn at its defaults: each number as it was, and nothing told of a paper or an edge", () => {
+		// The settings the first page was drawn by, set down here and not read from the source.
+		expect(SKETCHBOOK_DEFAULTS).toMatchObject({
+			intensity: 1,
+			lineWidth: 1.6,
+			lineTint: 0.5,
+			lineWobble: 0.4,
+			creases: 0.7,
+			colorEdges: 0.25,
+			lineReach: 400,
+			hatching: 0.6,
+			hatchSpacing: 7,
+			hatchByLight: 0.5,
+			hatchStyle: "Crosshatch",
+			shadingStyle: "Wash",
+			wash: 0.6,
+			saturation: -0.15,
+			lift: 0.6,
+			bands: 0.3,
+			pigment: 0.45,
+			paperTexture: 0.5,
+			edgeFade: 0.3,
+			distanceFade: 0,
+			paperType: "Sketchbook",
+			edgeStyle: "Ragged",
+		});
+		expect(SKETCHBOOK_DEFAULTS.paperColor).toEqual([244 / 255, 238 / 255, 226 / 255]);
+		expect(SKETCHBOOK_DEFAULTS.lineColor).toEqual([46 / 255, 38 / 255, 34 / 255]);
+		const told = sketchbookUniforms(sketchbookSettings(DEFAULT_EFFECT), frame);
+		// The paper's colour and tooth as set, with nothing of the paper's own on them.
+		const f = Math.fround;
+		expect(Array.from(told.subarray(28, 32))).toEqual(
+			[244 / 255, 238 / 255, 226 / 255, 0.5].map(f),
+		);
+		// The first way of laying colour; granulation whole, no white laid on, no dulling; the first edge.
+		expect(told[53]).toBe(0);
+		expect(Array.from(told.subarray(72, 76))).toEqual([1, 0, 0, 0]);
+	});
+
+	it("tells the shaders a paper by its colour, its tooth and how it takes paint, and an edge by its place", () => {
+		for (const paperType of SKETCHBOOK_PAPER_TYPES) {
+			const paper = SKETCHBOOK_PAPERS[paperType];
+			const told = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, paperType }, frame);
+			SKETCHBOOK_DEFAULTS.paperColor.forEach((c, k) =>
+				expect(told[28 + k]).toBeCloseTo(Math.min(1, c * paper.tint[k]), 6),
+			);
+			expect(told[31]).toBeCloseTo(0.5 * paper.tooth, 6);
+			expect(told[72]).toBeCloseTo(paper.granulation, 6);
+			expect(told[73]).toBe(paper.heighten);
+			expect(told[74]).toBeCloseTo(paper.dull, 6);
+		}
+		// PaperTone still tints a paper: a toned sheet of a blue tone is blue, and darker than the tone.
+		const blue = sketchbookUniforms(
+			{ ...SKETCHBOOK_DEFAULTS, paperType: "Toned", paperColor: [0.5, 0.6, 1] },
+			frame,
+		);
+		expect(blue[30]).toBeGreaterThan(blue[28]);
+		expect(blue[30]).toBeLessThan(1);
+		// No paper is brighter than white, whatever its own colour.
+		const white = sketchbookUniforms(
+			{ ...SKETCHBOOK_DEFAULTS, paperType: "ColdPress", paperColor: [1, 1, 1] },
+			frame,
+		);
+		expect(Array.from(white.subarray(28, 31))).toEqual([1, 1, 1]);
+		SKETCHBOOK_EDGE_STYLES.forEach((edgeStyle, place) => {
+			expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, edgeStyle }, frame)[75]).toBe(place);
+		});
+		// A paper or an edge that is none of them, as a test's may be: the first.
+		const odd = sketchbookUniforms(
+			{ ...SKETCHBOOK_DEFAULTS, paperType: "Vellum" as never, edgeStyle: "Cut" as never },
+			frame,
+		);
+		expect(Array.from(odd.subarray(72, 76))).toEqual([1, 0, 0, 0]);
+	});
+
 	it("moves the wash's thinning, steps and grain with Wash, and never past whole", () => {
 		const none = sketchbookSettings({ ...DEFAULT_EFFECT, wash: 0 });
 		expect([none.wash, none.lift, none.bands, none.pigment]).toEqual([0, 0, 0, 0]);
@@ -415,7 +636,7 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 
 	it("tells the shaders the lines' style by its place, and the defaults as they were drawn before there were any", () => {
 		SKETCHBOOK_LINE_STYLES.forEach((lineStyle, place) => {
-			expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineStyle }, frame)[72]).toBe(place);
+			expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineStyle }, frame)[76]).toBe(place);
 		});
 		// At the defaults: a pen, the creases and the colour edges as they
 		// are set, a fold's threshold its own, and a fold seen edge-on whole.
@@ -425,7 +646,7 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 		expect(Array.from(told.subarray(36, 40))).toEqual(
 			Array.from(new Float32Array([1.6, 0.4, 0.7, 0.25])),
 		);
-		expect(Array.from(told.subarray(72, 76))).toEqual([0, 1, 1, 1]);
+		expect(Array.from(told.subarray(76, 80))).toEqual([0, 1, 1, 1]);
 		expect(told[52]).toBe(0);
 		expect(sketchbookLineDetail(SKETCHBOOK_DEFAULTS)).toEqual({
 			creases: SKETCHBOOK_DEFAULTS.creases,
@@ -434,18 +655,18 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 			folds: 1,
 		});
 		// Thin parts drawn as any other: the eight taps more are not taken.
-		expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, thinParts: 0 }, frame)[74]).toBe(0);
+		expect(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, thinParts: 0 }, frame)[78]).toBe(0);
 	});
 
 	it("draws no crease at LineDetail 0, and more of them past a half", () => {
 		const none = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineDetail: 0 }, frame);
-		expect([none[38], none[39], none[75]]).toEqual([0, 0, 0]);
-		expect(none[73]).toBeGreaterThan(1);
+		expect([none[38], none[39], none[79]]).toEqual([0, 0, 0]);
+		expect(none[77]).toBeGreaterThan(1);
 		const all = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, lineDetail: 1 }, frame);
 		expect(all[38]).toBe(1);
 		expect(all[39]).toBe(0.5);
-		expect(all[73]).toBeLessThan(1);
-		expect(all[75]).toBe(1);
+		expect(all[77]).toBeLessThan(1);
+		expect(all[79]).toBe(1);
 		// Each way from a half it moves steadily, and out of range is the range's end.
 		let last = -1;
 		for (let detail = 0; detail <= 1.001; detail += 0.125) {
@@ -468,6 +689,8 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 
 describe("the sketchbook's paper", () => {
 	const paper = sketchbookPaper();
+	/** See "is the sketchbook's unless another is asked for". */
+	const PAPER_SUM = 1667659143;
 	const n = SKETCHBOOK_PAPER_SIZE;
 	const channel = (k: number) => {
 		let sum = 0;
@@ -492,6 +715,79 @@ describe("the sketchbook's paper", () => {
 			expect(c.mean).toBeGreaterThan(0.35);
 			expect(c.mean).toBeLessThan(0.65);
 			expect(c.most - c.least).toBeGreaterThan(120);
+		}
+	});
+
+	it("is the sketchbook's unless another is asked for, and each type's height is its own", () => {
+		expect(sketchbookPaper("Sketchbook")).toEqual(paper);
+		// The first paper made, texel for texel: a sum over its bytes, taken when pages were first drawn on it.
+		let sum = 0;
+		for (let i = 0; i < paper.length; i++) sum = (Math.imul(sum, 31) + paper[i]) >>> 0;
+		expect(sum).toBe(PAPER_SUM);
+		const heights = SKETCHBOOK_PAPER_TYPES.map((type) => {
+			const made = sketchbookPaper(type);
+			expect(made.length).toBe(n * n * 4);
+			expect(sketchbookPaper(type)).toEqual(made);
+			// The cloud and the two noises are every paper's: a page changes paper and nothing else.
+			for (let i = 0; i < made.length; i += 4 * 97)
+				expect([made[i + 1], made[i + 2], made[i + 3]]).toEqual([
+					paper[i + 1],
+					paper[i + 2],
+					paper[i + 3],
+				]);
+			let mean = 0;
+			for (let i = 0; i < made.length; i += 4) mean += made[i] / 255;
+			mean /= n * n;
+			let spread = 0;
+			for (let i = 0; i < made.length; i += 4) spread += (made[i] / 255 - mean) ** 2;
+			return { type, made, mean, spread: Math.sqrt(spread / (n * n)) };
+		});
+		for (const h of heights) {
+			expect(h.mean, h.type).toBeGreaterThan(0.38);
+			expect(h.mean, h.type).toBeLessThan(0.62);
+		}
+		// No two the same paper: a good share of their texels differ.
+		for (let a = 0; a < heights.length; a++)
+			for (let b = a + 1; b < heights.length; b++) {
+				let differ = 0;
+				for (let i = 0; i < paper.length; i += 4)
+					if (Math.abs(heights[a].made[i] - heights[b].made[i]) > 8) differ++;
+				expect(differ, `${heights[a].type} and ${heights[b].type}`).toBeGreaterThan(n * n * 0.4);
+			}
+		// Rough paper's height is spread the widest, smooth paper's the least.
+		const spread = Object.fromEntries(heights.map((h) => [h.type, h.spread]));
+		for (const type of SKETCHBOOK_PAPER_TYPES) {
+			if (type !== "ColdPress") expect(spread.ColdPress).toBeGreaterThan(spread[type]);
+			if (type !== "HotPress") expect(spread.HotPress).toBeLessThan(spread[type]);
+		}
+	});
+
+	it("is the same paper made a few rows at a time, whatever its type", async () => {
+		for (const type of ["Sketchbook", "Toned"] as const)
+			expect(await sketchbookPaperLater(type)).toEqual(sketchbookPaper(type));
+		// Rows asked for alone are written into the paper given, the rest left.
+		const part = sketchbookPaper("ColdPress", new Uint8Array(n * n * 4), 8, 10);
+		const whole = sketchbookPaper("ColdPress");
+		expect(part.subarray(8 * n * 4, 10 * n * 4)).toEqual(whole.subarray(8 * n * 4, 10 * n * 4));
+		expect(part.subarray(0, 8 * n * 4).every((b) => b === 0)).toBe(true);
+	});
+
+	it("repeats with no seam on any paper: its height's step across an edge is no more than within", () => {
+		for (const type of SKETCHBOOK_PAPER_TYPES) {
+			const made = sketchbookPaper(type);
+			let across = 0;
+			let down = 0;
+			let within = 0;
+			for (let y = 0; y < n; y++) {
+				const row = y * n * 4;
+				across = Math.max(across, Math.abs(made[row + (n - 1) * 4] - made[row]));
+				for (let x = 0; x + 1 < n; x++)
+					within = Math.max(within, Math.abs(made[row + (x + 1) * 4] - made[row + x * 4]));
+			}
+			for (let x = 0; x < n; x++)
+				down = Math.max(down, Math.abs(made[(n - 1) * n * 4 + x * 4] - made[x * 4]));
+			expect(across, type).toBeLessThanOrEqual(within);
+			expect(down, type).toBeLessThanOrEqual(within);
 		}
 	});
 

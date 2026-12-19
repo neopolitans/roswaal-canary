@@ -374,6 +374,8 @@ export interface SketchbookEffectSettings {
 	keepSelection: boolean;
 	hatchStyle: SketchbookHatchStyle;
 	shadingStyle: SketchbookShadingStyle;
+	paperType: SketchbookPaperType;
+	edgeStyle: SketchbookEdgeStyle;
 }
 export type SketchbookHatchStyle =
 	| "Crosshatch"
@@ -385,7 +387,17 @@ export type SketchbookHatchStyle =
 	| "Woodcut"
 	| "None";
 export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical";
-export type SketchbookShadingStyle = "Wash" | "Flat" | "Pencil";
+/** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
+export type SketchbookShadingStyle =
+	| "Wash"
+	| "Flat"
+	| "Pencil"
+	| "Gouache"
+	| "InkWash"
+	| "Marker"
+	| "Pastel";
+export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
+export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
 	const v = effect.values;
@@ -404,6 +416,8 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		keepSelection: v.KeepSelection === true,
 		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
 		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
+		paperType: v.PaperType as SketchbookPaperType,
+		edgeStyle: v.EdgeStyle as SketchbookEdgeStyle,
 	};
 }
 

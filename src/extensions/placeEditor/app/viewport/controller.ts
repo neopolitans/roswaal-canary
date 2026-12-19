@@ -702,6 +702,19 @@ const CAPTURE_GRID_MS = 8000;
 /** The longest a start waits for its shaders before loading the place's assets anyway. */
 const SHADERS_FIRST_MS = 20000;
 
+/**
+ * The Sky's mean colour the view read from its images (skyHaze), carried
+ * from the lighting before an edit to the place's new lighting where the Sky
+ * is the same: the host never sends it. Without it every edit read as a
+ * lighting change once the images were in, and gave the lighting again
+ * (stale reflections and light grid each time), and the haze took
+ * Atmosphere's colour for the moment before the images' mean was put back.
+ */
+export function carrySkyMean(was: LightingParams, next: LightingParams): void {
+	if (was.skyMean && !next.skyMean && JSON.stringify(next.skybox) === JSON.stringify(was.skybox))
+		next.skyMean = was.skyMean;
+}
+
 export class ViewportController {
 	private state: ViewportState = {
 		tool: "select",
@@ -880,6 +893,7 @@ export class ViewportController {
 		this.loadImages(view, place);
 		// The lighting again only when the edit changed it: each time, it made
 		// the reflections and the light grid stale for an edit to a part.
+		carrySkyMean(was.lighting, place.lighting);
 		if (JSON.stringify(place.lighting) !== JSON.stringify(was.lighting)) {
 			view.setLighting(this.lit(place.lighting));
 			this.loadSky(view, place.lighting);
@@ -1422,7 +1436,13 @@ export class ViewportController {
 	 * The haze's colour under a Sky's images, into the lighting and the view
 	 * once they are in: their mean, read once a Sky (see litFor).
 	 */
-	private skyHaze(view: ViewRenderer, lighting: LightingParams, faces: ImageBitmap[]): void {
+	private skyHaze(view: ViewRenderer, asked: LightingParams, faces: ImageBitmap[]): void {
+		// The place's lighting now, where an edit has given it since the images
+		// were asked for under the same Sky: the older one given after it
+		// would put the view back to the place before the edit.
+		const now = this.host?.lighting;
+		const lighting =
+			now && JSON.stringify(now.skybox) === JSON.stringify(asked.skybox) ? now : asked;
 		const held = this.sky;
 		const mean = held && held.mean !== undefined ? held.mean : meanOfSky(faces);
 		if (held) held.mean = mean;

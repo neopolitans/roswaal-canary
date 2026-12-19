@@ -36,7 +36,23 @@ export interface PropertyStep {
  */
 export type PlaceStep =
 	| PropertyStep
-	| { kind: "instance"; change: PlaceInstanceChange; label: string }
+	| {
+			kind: "instance";
+			change: PlaceInstanceChange;
+			label: string;
+			/**
+			 * On a duplicate's step, the instance copied, by its number in the
+			 * place without the copy: where it is again each time the copy is
+			 * taken away, for the undo to pick (placeReselect.ts).
+			 */
+			copyOf?: number;
+			/**
+			 * On a drag's step, the parts and Models that were dragged. Its
+			 * frames name every part moved, but a Model only where it has a
+			 * pivot stored, so they do not say a Model was what was picked.
+			 */
+			moved?: readonly number[];
+	  }
 	| { kind: "group"; steps: PropertyStep[]; label: string };
 
 export interface PlaceHistory {

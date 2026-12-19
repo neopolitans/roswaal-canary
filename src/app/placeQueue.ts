@@ -94,6 +94,14 @@ export interface StepHow {
 	stamp: () => string | null;
 	/** Sends `step` against `stamp`. */
 	send: (stamp: string, step: PlaceStep) => Promise<StepSent>;
+	/**
+	 * The step is in the 3D view ahead of its answer, a move shown from what
+	 * the view kept: said as it is asked for, so what follows a step on screen
+	 * (the parts it moved, picked) need not wait for the place either. Not
+	 * said of a step whose own request is not answered yet, which there is no
+	 * step to give for.
+	 */
+	shown?: (step: PlaceStep) => void;
 	/** The step was made. */
 	done?: (step: PlaceStep) => void;
 	/**
@@ -345,6 +353,21 @@ export async function settledStamp(project: string, shown: string): Promise<stri
 	return (waited ? historyOf(project).stamp : null) ?? shown;
 }
 
+/**
+ * Whether an index read at `stamp` names the same instance at the version
+ * the last answer gave: `stamp` is that version, or every answer since it
+ * left the instances numbered as they were (`Queue.same`). The DataModel tree
+ * stays at the version it last drew while values change under it, and asks
+ * this before it picks a row by a number an answer gave.
+ */
+export function numberedAsAnswered(project: string, stamp: string): boolean {
+	const at = historyOf(project).stamp;
+	if (at === null) return false;
+	if (stamp === at) return true;
+	const q = queues.get(project);
+	return q !== undefined && q.last === at && q.same.has(stamp);
+}
+
 /** Whether there is a step to take `which` way, those asked for already counted as taken. */
 export function stepWaits(project: string, which: Direction): boolean {
 	return ahead(project)[which].length > 0;
@@ -423,6 +446,7 @@ export function queueStep(project: string, which: Direction, how: StepHow): bool
 	q.jobs.push({ kind: "step", which, takes, makes, shown, how });
 	q.asked++;
 	stepsChanged();
+	if (shown && takes.step) how.shown?.(takes.step);
 	void pump(project);
 	return true;
 }

@@ -966,7 +966,10 @@ export function App() {
 						viewerWrote(answer.stamp);
 						return {
 							stamp: answer.stamp,
-							step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
+							// With what was dragged, for its undo to pick again (placeReselect.ts).
+							step: answer.undo
+								? { kind: "instance", change: answer.undo, label, moved: [...items] }
+								: null,
 						};
 					},
 				});

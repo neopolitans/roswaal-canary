@@ -18,6 +18,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
@@ -63,7 +64,7 @@ import {
 import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
-import { CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
+import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
@@ -595,6 +596,9 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		return () => removeEventListener("pointerdown", away);
 	}, [captureOpen]);
 	const recording = state.capture?.kind === "video";
+	const counting = state.capture?.kind === "countdown";
+	// Over the view, not in the bar: the countdown in its middle, the badge at its top.
+	const captureHost = recording || counting ? controller.captureHost() : null;
 	const snapTitle = "Snapping, for dragging the handles, which comes with editing";
 	const popTitle = "Snapping, and the camera's speed";
 	return (
@@ -602,11 +606,22 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		// readout standing on its right-hand end: none of them moves when a card
 		// opens or shuts.
 		<div className="vp-dock">
+			{captureHost &&
+				createPortal(
+					<>
+						<RecordingBadge
+							state={state.capture}
+							said={capture.recordingAs}
+							onStop={() => void capture.stop()}
+						/>
+						<CaptureCountdown at={counting ? capture.counting : null} onCancel={capture.cancel} />
+					</>,
+					captureHost,
+				)}
 			<div className="vp-above">
 				<div className="vp-above-left">
 					<AssetCard assets={state.assets} />
 					<RenderBadge render={state.render} />
-					<RecordingBadge state={state.capture} onStop={() => void capture.stop()} />
 				</div>
 				<div className="vp-cluster">
 					<div className="vp-gizmo" ref={gizmo}>
@@ -769,9 +784,17 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					on={cards.cardShown("properties")}
 					onClick={() => cards.toggleCard("properties")}
 				/>
-				{(captureOn || recording) && (
+				{(captureOn || recording || counting) && (
 					<span className="vp-capture" ref={captureWrap}>
-						{recording ? (
+						{counting ? (
+							<Tile
+								icon="close"
+								label="Cancel"
+								title="Cancel the countdown: nothing is recorded"
+								on
+								onClick={capture.cancel}
+							/>
+						) : recording ? (
 							<Tile
 								icon="close"
 								label="Stop"
@@ -790,7 +813,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 								onClick={() => setCaptureOpen((was) => !was)}
 							/>
 						)}
-						{captureOpen && !recording && (
+						{captureOpen && !recording && !counting && (
 							<CapturePop
 								controller={controller}
 								capture={capture}

@@ -84,20 +84,34 @@ export function placeIn3dPage(): DocPage {
 				rows: [
 					[
 						"Save a picture",
-						"**Capture Screenshot**: a PNG as shown, at 2×, at 4K, or at a size you type",
+						"**Screenshot › Save image**: the view's size, 2×, 4K, or **Custom**, as PNG or JPEG",
 					],
-					["Copy a picture", "**Copy**, where the browser allows it"],
+					[
+						"Type a size without stretching",
+						"**Custom** with **Keep shape** on: the other side follows the view's shape",
+					],
+					["Copy a picture", "**Copy**, where the browser allows it: always a PNG"],
 					[
 						"Record a video",
-						"**Capture Video**, at 30 or 60 frames a second; **Stop** saves it, as WebM or MP4",
+						"**Video › Start recording**: the view's size or 720p to 4K, at 24, 30 or 60 frames " +
+							"a second, at Standard, High or Max quality",
 					],
+					["Stop and save a video", "**Stop and save** on the badge, or **Stop** in the bar"],
+					["Cancel a countdown", "**Cancel**, or Escape"],
 				],
 			},
 			{
 				t: "p",
 				text:
-					"A screenshot waits for the view to settle first. Files are named for the place and " +
-					"the time. A larger size needs more GPU memory: if one fails, try a smaller.",
+					"A screenshot waits for the view to settle first. A video is drawn at its own size " +
+					"while it records: the view keeps its size, with bars where the shapes differ. The " +
+					"menu says what the browser records, WebM or MP4, and a rate above the display's " +
+					"becomes the display's. Files are named for the place and the time.",
+			},
+			{
+				t: "note",
+				kind: "info",
+				text: "A larger size needs more GPU memory: if one fails, try a smaller. Video sizes other than the view's need the WebGPU renderer.",
 			},
 			{ t: "h", level: 2, text: "Turning it off" },
 			{

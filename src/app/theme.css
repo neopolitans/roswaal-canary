@@ -25287,7 +25287,7 @@ textarea.tb:where(:disabled) {
 	gap: 8px;
 	box-sizing: border-box;
 	width: max-content;
-	max-width: min(340px, calc(100vw - 24px));
+	max-width: min(360px, calc(100vw - 24px));
 	padding: 10px 12px;
 	background: var(--bg-panel);
 	border: 1px solid var(--border);
@@ -25304,15 +25304,63 @@ textarea.tb:where(:disabled) {
 	gap: 6px 8px;
 }
 
-.vp-capture-name {
-	min-width: 76px;
+/* Screenshot and Video, across the menu's top. */
+.vp-capture-tabs {
+	display: flex;
+}
+
+.vp-capture-tabs button {
+	flex: 1;
+	padding-block: 5px;
 	font-weight: 600;
 }
 
-.vp-capture-custom {
+/* A row of choices under its name: Size, Format, Resolution, Frame rate, Quality. */
+.vp-capture-field {
+	display: grid;
+	gap: 4px;
+	justify-items: start;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.vp-capture-field legend {
+	padding: 0;
+	margin-bottom: 4px;
+	color: var(--fg-muted);
+	font-size: var(--text-xs);
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.vp-capture-field .segmented {
+	flex-wrap: wrap;
+}
+
+.vp-capture-field .segmented button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.vp-capture-side,
+.vp-capture-check {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 6px;
+}
+
+.vp-capture-sum {
+	min-height: 1.3em;
+	font-variant-numeric: tabular-nums;
+}
+
+.vp-capture-note {
+	margin: 0;
+	color: var(--fg-muted);
+	font-size: var(--text-xs);
 }
 
 .vp-capture-pop .vp-step {
@@ -25321,7 +25369,6 @@ textarea.tb:where(:disabled) {
 	font-size: var(--text-sm);
 }
 
-.vp-capture-size,
 .vp-capture-said {
 	color: var(--fg-muted);
 }
@@ -25331,8 +25378,14 @@ textarea.tb:where(:disabled) {
 	overflow-wrap: anywhere;
 }
 
-/* While a video is recorded: over the view, beside the badge, never in the video. */
+/* While a video is recorded: over the view at its top, never in the video. */
 .vp-recording {
+	position: absolute;
+	top: var(--chrome-top);
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 4;
+	max-width: calc(100% - 24px);
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -25348,10 +25401,82 @@ textarea.tb:where(:disabled) {
 }
 
 .vp-recording-dot {
+	flex: none;
 	width: 9px;
 	height: 9px;
 	border-radius: 50%;
 	background: var(--danger);
+}
+
+.vp-recording-time {
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.vp-recording-said {
+	overflow: hidden;
+	color: var(--fg-muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The countdown before a recording: the number in the view's middle, white
+   with a dark edge so it reads over any place, and Cancel under it. Only
+   Cancel takes a touch. See CaptureCountdown. */
+.vp-countdown {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	pointer-events: none;
+}
+
+.vp-countdown-number {
+	color: #fff;
+	font-size: clamp(96px, 28vh, 240px);
+	font-weight: 700;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+	text-shadow:
+		0 0 2px #000,
+		0 4px 24px rgb(0 0 0 / 0.6);
+	animation: vp-countdown-in 1s ease-out both;
+}
+
+.vp-countdown .tb {
+	pointer-events: auto;
+}
+
+@keyframes vp-countdown-in {
+	from {
+		opacity: 0;
+		transform: scale(1.35);
+	}
+
+	25% {
+		opacity: 1;
+		transform: scale(1);
+	}
+
+	80% {
+		opacity: 1;
+	}
+
+	to {
+		opacity: 0.35;
+		transform: scale(0.92);
+	}
+}
+
+/* Reduced motion: the numbers change, and nothing moves or fades. */
+@media (prefers-reduced-motion: reduce) {
+	.vp-countdown-number {
+		animation: none;
+	}
 }
 
 @media (max-width: 1499px) {

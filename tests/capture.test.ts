@@ -1,25 +1,38 @@
 /**
  * Capturing the 3D view (viewport/capture.ts): the pixels a size choice
- * comes to, a capture's file name, the container a browser records, what
- * is hidden meanwhile, and the order a screenshot's steps go in. The
+ * comes to, with Keep shape and under the limits, a capture's file name,
+ * the container and bits a browser records, a video's size and rate, the
+ * countdown, the choices remembered, what is hidden meanwhile, and the
+ * order a screenshot's steps go in. The
  * `capture` setting is canary's alone, as the 1.2.0 layout is.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { IS_CANARY } from "../src/app/channel.js";
 import { readPreferences } from "../src/app/preferences.js";
 import {
+	CAPTURE_DEFAULTS,
 	CAPTURE_HIDES,
 	CAPTURE_LONGEST,
 	CAPTURE_MOST,
 	captureFileName,
 	captureSize,
 	captureStill,
+	containScale,
+	countdown,
+	customSize,
+	JPEG_QUALITY,
+	readCaptureChoices,
 	type StillHost,
 	sizeText,
+	stillType,
 	videoBitrate,
+	videoRate,
+	videoSaid,
+	videoSize,
 	videoType,
+	videoTypeText,
 } from "../src/extensions/placeEditor/app/viewport/capture.js";
 
 describe("a screenshot's size", () => {
@@ -61,6 +74,34 @@ describe("a screenshot's size", () => {
 		expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(CAPTURE_LONGEST);
 	});
 
+	it("follows the view's shape from the side typed last, with Keep shape on", () => {
+		const custom = { width: 3200, height: 500, keep: true, lead: "width" as const };
+		expect(customSize(custom, view)).toEqual({ width: 3200, height: 1800 });
+		expect(customSize({ ...custom, lead: "height" }, view)).toEqual({ width: 889, height: 500 });
+		// A tall view: the same width, taller.
+		expect(customSize(custom, { width: 900, height: 1600 })).toEqual({
+			width: 3200,
+			height: 5689,
+		});
+		// Off: as typed, whatever the view's shape.
+		expect(customSize({ ...custom, keep: false }, view)).toEqual({ width: 3200, height: 500 });
+	});
+
+	it("keeps the shape Keep shape gave it under the limits", () => {
+		const custom = { width: 12000, height: 1, keep: true, lead: "width" as const };
+		const size = captureSize("custom", view, customSize(custom, view));
+		expect(size.width / size.height).toBeCloseTo(16 / 9, 2);
+		expect(Math.max(size.width, size.height)).toBeLessThanOrEqual(CAPTURE_LONGEST);
+		expect(size.width * size.height).toBeLessThanOrEqual(CAPTURE_MOST * 1.001);
+	});
+
+	it("is saved as a PNG, or a JPEG at the quality browsers use", () => {
+		expect(stillType("png")).toEqual({ mime: "image/png", ext: "png" });
+		expect(stillType("jpeg")).toEqual({ mime: "image/jpeg", ext: "jpg", quality: JPEG_QUALITY });
+		expect(JPEG_QUALITY).toBeGreaterThan(0.85);
+		expect(JPEG_QUALITY).toBeLessThanOrEqual(1);
+	});
+
 	it("reads as width by height", () => {
 		expect(sizeText({ width: 3840, height: 2160 })).toBe("3840 × 2160");
 	});
@@ -76,6 +117,9 @@ describe("a capture's file name", () => {
 		);
 		expect(captureFileName("C:\\games\\Tower.rbxl", at, "mp4")).toBe(
 			"Tower 2026-12-19 09.05.07.mp4",
+		);
+		expect(captureFileName("place.rbxl", at, stillType("jpeg").ext)).toBe(
+			"place 2026-12-19 09.05.07.jpg",
 		);
 	});
 
@@ -124,6 +168,181 @@ describe("what a video is recorded as", () => {
 		expect(videoBitrate({ width: 1920, height: 1080 }, 60)).toBe(12_441_600);
 		expect(videoBitrate({ width: 640, height: 360 }, 30)).toBe(4_000_000);
 		expect(videoBitrate({ width: 5120, height: 2880 }, 60)).toBe(40_000_000);
+	});
+
+	it("has half the bits at Standard and twice at Max, bounds and all", () => {
+		const hd = { width: 1920, height: 1080 };
+		expect(videoBitrate(hd, 60, "high")).toBe(12_441_600);
+		expect(videoBitrate(hd, 60, "standard")).toBe(6_220_800);
+		expect(videoBitrate(hd, 60, "max")).toBe(24_883_200);
+		expect(videoBitrate({ width: 640, height: 360 }, 30, "standard")).toBe(2_000_000);
+		expect(videoBitrate({ width: 3840, height: 2160 }, 60, "max")).toBe(80_000_000);
+		// Fewer frames, fewer bits.
+		expect(videoBitrate(hd, 24, "high")).toBe(4_976_640);
+	});
+
+	it("is named by its container and the codec asked for", () => {
+		expect(videoTypeText({ mime: "video/webm;codecs=vp9", ext: "webm" })).toBe("WebM, VP9");
+		expect(videoTypeText({ mime: "video/webm;codecs=vp8", ext: "webm" })).toBe("WebM, VP8");
+		expect(videoTypeText({ mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" })).toBe("MP4, H.264");
+		// The browser's own pick: the container alone.
+		expect(videoTypeText({ mime: "video/webm", ext: "webm" })).toBe("WebM");
+		expect(videoTypeText({ mime: "video/mp4", ext: "mp4" })).toBe("MP4");
+	});
+});
+
+describe("a video's size and rate", () => {
+	const view = { width: 1600, height: 1000 };
+
+	it("is the view's, or the named size exactly", () => {
+		expect(videoSize("view", view)).toEqual(view);
+		expect(videoSize("720p", view)).toEqual({ width: 1280, height: 720 });
+		expect(videoSize("1080p", view)).toEqual({ width: 1920, height: 1080 });
+		expect(videoSize("1440p", view)).toEqual({ width: 2560, height: 1440 });
+		expect(videoSize("4k", view)).toEqual({ width: 3840, height: 2160 });
+	});
+
+	it("stands on end for a view taller than it is wide", () => {
+		expect(videoSize("1080p", { width: 820, height: 1180 })).toEqual({
+			width: 1080,
+			height: 1920,
+		});
+		expect(videoSize("1080p", { width: 1000, height: 1000 })).toEqual({
+			width: 1920,
+			height: 1080,
+		});
+	});
+
+	it("is the rate chosen, or the display's where that is lower", () => {
+		expect(videoRate(60, 60)).toBe(60);
+		expect(videoRate(60, 120)).toBe(60);
+		expect(videoRate(24, 60)).toBe(24);
+		expect(videoRate(60, 50)).toBe(50);
+		expect(videoRate(60, 30)).toBe(30);
+		// Measured a little short of the rate: the rate.
+		expect(videoRate(60, 59.94)).toBe(60);
+		expect(videoRate(30, 29.6)).toBe(30);
+		// Nothing measured: the rate.
+		expect(videoRate(60, Number.NaN)).toBe(60);
+		expect(videoRate(60, 0)).toBe(60);
+	});
+
+	it("is said with its rate, quality and what the browser records", () => {
+		const type = { mime: "video/webm;codecs=vp9", ext: "webm" as const };
+		const size = { width: 1920, height: 1080 };
+		expect(videoSaid({ size, rate: 60, display: 60, quality: "high", type })).toBe(
+			"1920 × 1080 · 60 fps · High · WebM, VP9",
+		);
+		expect(videoSaid({ size, rate: 60, display: 50, quality: "max", type })).toBe(
+			"1920 × 1080 · 50 fps, this display's rate · Max · WebM, VP9",
+		);
+	});
+
+	it("is fitted whole inside a view of another shape", () => {
+		// The same shape: the frame fills the canvas.
+		expect(containScale({ width: 800, height: 450 }, { width: 1920, height: 1080 })).toEqual([
+			1, 1,
+		]);
+		// A squarer view: the frame fills it across, with bars above and below.
+		const [sx, sy] = containScale({ width: 1600, height: 1200 }, { width: 1920, height: 1080 });
+		expect(sx).toBe(1);
+		expect(sy).toBeCloseTo(16 / 9 / (4 / 3), 6);
+		// A wider view: bars at the sides.
+		const [wx, wy] = containScale({ width: 2400, height: 1000 }, { width: 1920, height: 1080 });
+		expect(wx).toBeCloseTo(2.4 / (16 / 9), 6);
+		expect(wy).toBe(1);
+		expect(containScale({ width: 0, height: 0 }, { width: 1920, height: 1080 })).toEqual([1, 1]);
+	});
+});
+
+describe("the countdown before a recording", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("says 3 at once, then 2 and 1 a second apart, and is done a second after 1", () => {
+		vi.useFakeTimers();
+		const heard: (number | string)[] = [];
+		countdown(3, { tick: (n) => heard.push(n), done: () => heard.push("done") });
+		expect(heard).toEqual([3]);
+		vi.advanceTimersByTime(999);
+		expect(heard).toEqual([3]);
+		vi.advanceTimersByTime(1);
+		expect(heard).toEqual([3, 2]);
+		vi.advanceTimersByTime(1000);
+		expect(heard).toEqual([3, 2, 1]);
+		vi.advanceTimersByTime(999);
+		expect(heard).toEqual([3, 2, 1]);
+		vi.advanceTimersByTime(1);
+		expect(heard).toEqual([3, 2, 1, "done"]);
+		vi.advanceTimersByTime(10_000);
+		expect(heard).toEqual([3, 2, 1, "done"]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("says nothing more once cancelled, and never begins", () => {
+		vi.useFakeTimers();
+		const heard: (number | string)[] = [];
+		const cancel = countdown(3, { tick: (n) => heard.push(n), done: () => heard.push("done") });
+		vi.advanceTimersByTime(1500);
+		expect(heard).toEqual([3, 2]);
+		cancel();
+		expect(vi.getTimerCount()).toBe(0);
+		vi.advanceTimersByTime(10_000);
+		expect(heard).toEqual([3, 2]);
+		// Again: nothing.
+		cancel();
+	});
+
+	it("is done at once with nothing to count", () => {
+		vi.useFakeTimers();
+		const heard: (number | string)[] = [];
+		countdown(0, { tick: (n) => heard.push(n), done: () => heard.push("done") });
+		expect(heard).toEqual(["done"]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+describe("the menu's choices, remembered", () => {
+	it("are the defaults with nothing stored, the countdown on", () => {
+		expect(readCaptureChoices(null)).toEqual(CAPTURE_DEFAULTS);
+		expect(CAPTURE_DEFAULTS.countdown).toBe(true);
+		expect(readCaptureChoices("not json")).toEqual(CAPTURE_DEFAULTS);
+		expect(readCaptureChoices("[1,2]")).toEqual(CAPTURE_DEFAULTS);
+	});
+
+	it("come back as they were stored", () => {
+		const chosen = {
+			tab: "video" as const,
+			size: "custom" as const,
+			custom: { width: 1080, height: 1350, keep: false, lead: "height" as const },
+			format: "jpeg" as const,
+			video: "1440p" as const,
+			rate: 24 as const,
+			quality: "max" as const,
+			countdown: false,
+		};
+		expect(readCaptureChoices(JSON.stringify(chosen))).toEqual(chosen);
+	});
+
+	it("take the default for anything that is no longer a choice", () => {
+		const got = readCaptureChoices(
+			JSON.stringify({
+				tab: "gif",
+				size: "8k",
+				custom: { width: -4, height: 99999, keep: "yes", lead: "depth" },
+				format: "webp",
+				video: "1080p",
+				rate: 120,
+				quality: 3,
+				countdown: "on",
+			}),
+		);
+		expect(got).toEqual({
+			...CAPTURE_DEFAULTS,
+			custom: { ...CAPTURE_DEFAULTS.custom, height: CAPTURE_LONGEST },
+			video: "1080p",
+		});
 	});
 });
 

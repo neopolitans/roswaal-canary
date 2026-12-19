@@ -41,6 +41,7 @@ import {
 	StillFrames,
 } from "./antialias.js";
 import { ASTC_ENCODE, ASTC_UNIFORM_STEP, astcFits, astcLayout } from "./astc.js";
+import { containScale, RECORD_WGSL } from "./capture.js";
 import {
 	anyBoxIn,
 	boxesOf,
@@ -9502,15 +9503,22 @@ fn at(c: vec2i) -> u32 {
 		// place drawn straight into the canvas (dofOver, below): the canvas is
 		// made readable while a place has one, and configured as before once it
 		// has none. Never otherwise.
-		const canvasRead = dofTests.over && !up && dofActive(this.lighting?.post, postOn);
+		// Not while a video is recorded: the frame is then another canvas's.
+		const rec = this.recTo;
+		const canvasRead = dofTests.over && !up && !rec && dofActive(this.lighting?.post, postOn);
 		if (canvasRead !== this.canvasRead) this.readCanvas(canvasRead);
-		const canvasView = this.context.getCurrentTexture().createView();
+		const shown = this.context.getCurrentTexture();
+		// A video's frame is its own canvas's, the video's size, and the view's
+		// canvas is drawn from it last of all (recordPass).
+		const recFrame = rec ? rec.context.getCurrentTexture() : null;
+		const canvasView = (recFrame ?? shown).createView();
+		const toShown = recFrame ? { frame: recFrame, shown } : null;
 		// Everything is drawn into the frame the render scale's size; upscaled, that is not the canvas.
 		const final = up ? viewOf(this.upIn!) : canvasView;
 		// No lit pipelines yet (buildCatchAll off, the switches' set compiling):
 		// an empty frame, drawn again once the set is built (onRedraw).
 		if (this.probe === "empty" || !lit) {
-			this.drawEmpty(encoder, started, final, up ? canvasView : null);
+			this.drawEmpty(encoder, started, final, up ? canvasView : null, toShown);
 			return;
 		}
 		// Images and meshes arriving, a step further in: before any pass draws them.
@@ -10403,6 +10411,7 @@ fn at(c: vec2i) -> u32 {
 			this.upscalePasses(encoder, canvasView, upStep);
 			last = "upscale";
 		}
+		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
 		this.stampsAre(last);
 		const read = this.readStamps(encoder);
 		this.device.queue.submit([encoder.finish()]);
@@ -10468,6 +10477,7 @@ fn at(c: vec2i) -> u32 {
 		started: number,
 		target: GPUTextureView,
 		upTo: GPUTextureView | null,
+		toShown: { frame: GPUTexture; shown: GPUTexture } | null = null,
 	): void {
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp(null),
@@ -10487,6 +10497,7 @@ fn at(c: vec2i) -> u32 {
 		});
 		pass.end();
 		if (upTo) this.upscalePasses(encoder, upTo, { fresh: true, settled: false, moving: false });
+		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
 		this.device.queue.submit([encoder.finish()]);
 		if (this.clock) {
 			this.clock.submitted("place", this.device.queue.onSubmittedWorkDone());
@@ -12339,6 +12350,97 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		run(this.aaPipes.taa, viewOf(into), group({ colour, history: from }), true);
 		this.aaHistoryRead = 1 - this.aaHistoryRead;
 		run(this.aaPipes.copy, canvas, group({ colour: into }), true);
+	}
+
+	// -- recording: the frame drawn into a video's canvas; see capture.ts -------------------
+
+	/** The canvas a video is recorded from, while one is: see setRecordTarget. */
+	private recTo: { context: GPUCanvasContext } | null = null;
+	private recPipe: {
+		pipeline: GPURenderPipeline;
+		layout: GPUBindGroupLayout;
+		uniform: GPUBuffer;
+		linear: GPUSampler;
+	} | null = null;
+
+	/**
+	 * A video's canvas: every frame is drawn into it, the size it is, which
+	 * resize is then told, and shown in the view's own canvas from there,
+	 * fitted whole inside it with bars where the shapes differ. So the video
+	 * is its own size whatever the view's is, the view's canvas stays the
+	 * size it was, and the place is drawn once a frame, not twice. The canvas
+	 * is configured to be read, for that last pass. Null: the view's own
+	 * canvas again.
+	 */
+	setRecordTarget(canvas: HTMLCanvasElement | null): void {
+		const was = this.recTo;
+		this.recTo = null;
+		try {
+			was?.context.unconfigure();
+		} catch {
+			// Its device already gone.
+		}
+		if (!canvas) return;
+		const device = this.pageDevice;
+		if (!device) throw new Error("no device");
+		const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
+		if (!context) throw new Error("no WebGPU context");
+		// The device itself, as the view's own canvas: configure takes no stand-in.
+		context.configure({
+			device,
+			format: this.format,
+			alphaMode: "opaque",
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
+		this.recTo = { context };
+	}
+
+	/** The video's frame into the view's canvas: see RECORD_WGSL. */
+	private recordPass(encoder: GPUCommandEncoder, frame: GPUTexture, shown: GPUTexture): void {
+		const d = this.device;
+		if (!this.recPipe) {
+			const module = d.createShaderModule({ code: RECORD_WGSL });
+			const layout = d.createBindGroupLayout({
+				entries: [
+					{ binding: 0, visibility: STAGE.FRAGMENT, buffer: {} },
+					{ binding: 1, visibility: STAGE.FRAGMENT, texture: {} },
+					{ binding: 2, visibility: STAGE.FRAGMENT, sampler: {} },
+				],
+			});
+			this.recPipe = {
+				layout,
+				// Built at once, not behind the others: a frame without it would
+				// leave the view's canvas blank.
+				pipeline: d.createRenderPipeline({
+					layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
+					vertex: { module, entryPoint: "vs" },
+					fragment: { module, entryPoint: "fs", targets: [{ format: this.format }] },
+					primitive: { topology: "triangle-list" },
+				}),
+				uniform: d.createBuffer({ size: 16, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }),
+				linear: d.createSampler({ magFilter: "linear", minFilter: "linear" }),
+			};
+		}
+		const { pipeline, layout, uniform, linear } = this.recPipe;
+		const [sx, sy] = containScale(shown, frame);
+		d.queue.writeBuffer(uniform, 0, new Float32Array([sx, sy, 1 / shown.width, 1 / shown.height]));
+		const pass = encoder.beginRenderPass({
+			colorAttachments: [{ view: shown.createView(), loadOp: "clear", storeOp: "store" }],
+		});
+		pass.setPipeline(pipeline);
+		pass.setBindGroup(
+			0,
+			d.createBindGroup({
+				layout,
+				entries: [
+					{ binding: 0, resource: { buffer: uniform } },
+					{ binding: 1, resource: frame.createView() },
+					{ binding: 2, resource: linear },
+				],
+			}),
+		);
+		pass.draw(3);
+		pass.end();
 	}
 
 	// -- upscaling: the frame brought up to the screen's pixels; see upscale.ts -----------
@@ -16781,6 +16883,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		} catch {
 			// Never configured, or its device already gone.
 		}
+		this.setRecordTarget(null);
 		// Every texture and buffer it made, each given back now: see destroyAll.
 		// The device is the page's, and stays for the next view.
 		this.memory.destroyAll();

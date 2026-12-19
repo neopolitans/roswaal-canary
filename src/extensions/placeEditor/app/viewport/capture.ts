@@ -5,13 +5,18 @@
  * what is hidden meanwhile, and the order a screenshot's steps go in. The
  * controller (`captureScreenshot`, `startRecording`) and the bar's Capture
  * menu do the rest.
+ *
+ * A video is drawn at its own size, not the view's: into a second canvas
+ * that size, which the recorder reads, and from there into the view's
+ * canvas, fitted inside it (`containScale`). The view on screen keeps its
+ * size, and shows what the video holds.
  */
 
 /** A screenshot's size, as the menu offers it. */
 export type CaptureChoice = "view" | "double" | "4k" | "custom";
 
 export const CAPTURE_CHOICES: readonly (readonly [CaptureChoice, string])[] = [
-	["view", "As shown"],
+	["view", "View"],
 	["double", "2×"],
 	["4k", "4K"],
 	["custom", "Custom"],
@@ -59,6 +64,53 @@ export function captureSize(
 	}
 	const k = Math.min(1, CAPTURE_LONGEST / Math.max(w, h), Math.sqrt(CAPTURE_MOST / (w * h)));
 	return k < 1 ? { width: whole(w * k), height: whole(h * k) } : { width: w, height: h };
+}
+
+/**
+ * A custom size as the menu holds it. `keep` (Keep shape): the side typed
+ * last, `lead`, stands, and the other follows the view's shape, so nothing
+ * is stretched and nothing more or less of the place is in the picture.
+ */
+export interface CustomSize extends CaptureSize {
+	keep: boolean;
+	lead: "width" | "height";
+}
+
+/** The custom size's pixels for a view of `view`: as typed, or one side following the view's shape. */
+export function customSize(custom: CustomSize, view: CaptureSize): CaptureSize {
+	const whole = (n: number) => Math.max(1, Math.round(Number.isFinite(n) ? n : 1));
+	const [w, h] = [whole(custom.width), whole(custom.height)];
+	if (!custom.keep) return { width: w, height: h };
+	const shape = whole(view.width) / whole(view.height);
+	return custom.lead === "width"
+		? { width: w, height: whole(w / shape) }
+		: { width: whole(h * shape), height: h };
+}
+
+/** A screenshot's file: PNG, exact, or JPEG, smaller. */
+export type StillFormat = "png" | "jpeg";
+
+export const STILL_FORMATS: readonly (readonly [StillFormat, string])[] = [
+	["png", "PNG"],
+	["jpeg", "JPEG"],
+];
+
+/**
+ * JPEG's quality, 0 to 1, as `canvas.toBlob` takes it: 0.92 is what
+ * browsers use when none is given, and about a tenth of a PNG's size for a
+ * place's picture, with nothing to see of it at full size.
+ */
+export const JPEG_QUALITY = 0.92;
+
+/** A format's type for `toBlob`, its quality there, and its file's extension. */
+export function stillType(format: StillFormat): {
+	mime: string;
+	ext: "png" | "jpg";
+	quality?: number;
+} {
+	return format === "jpeg"
+		? { mime: "image/jpeg", ext: "jpg", quality: JPEG_QUALITY }
+		: { mime: "image/png", ext: "png" };
 }
 
 /** "1920 × 1080", for the menu. */
@@ -114,17 +166,250 @@ export function videoType(supported: (mime: string) => boolean): VideoType | nul
 	return null;
 }
 
-export const VIDEO_RATES = [30, 60] as const;
+/** "WebM, VP9": the container and the codec asked for, or the container alone where the browser picks. */
+export function videoTypeText(type: VideoType): string {
+	const container = type.ext === "mp4" ? "MP4" : "WebM";
+	const codec = /codecs=([a-z0-9]+)/i.exec(type.mime)?.[1].toLowerCase() ?? "";
+	const named = codec.startsWith("avc1")
+		? "H.264"
+		: codec === "vp9"
+			? "VP9"
+			: codec === "vp8"
+				? "VP8"
+				: "";
+	return named ? `${container}, ${named}` : container;
+}
+
+/** A video's size, as the menu offers it. */
+export type VideoChoice = "view" | "720p" | "1080p" | "1440p" | "4k";
+
+export const VIDEO_CHOICES: readonly (readonly [VideoChoice, string])[] = [
+	["view", "View"],
+	["720p", "720p"],
+	["1080p", "1080p"],
+	["1440p", "1440p"],
+	["4k", "4K"],
+];
+
+const VIDEO_SIZES: Record<Exclude<VideoChoice, "view">, CaptureSize> = {
+	"720p": { width: 1280, height: 720 },
+	"1080p": { width: 1920, height: 1080 },
+	"1440p": { width: 2560, height: 1440 },
+	"4k": { width: 3840, height: 2160 },
+};
+
+/**
+ * The pixels a video's choice comes to for a view of `view` canvas pixels:
+ * the view's own, or the named size exactly, 16:9, which is what players
+ * and sites expect of the name. Stood on end for a view taller than it is
+ * wide (a tablet held upright), so the video is the way up the view is.
+ */
+export function videoSize(choice: VideoChoice, view: CaptureSize): CaptureSize {
+	const whole = (n: number) => Math.max(1, Math.round(Number.isFinite(n) ? n : 1));
+	const [w, h] = [whole(view.width), whole(view.height)];
+	if (choice === "view") return { width: w, height: h };
+	const named = VIDEO_SIZES[choice];
+	return h > w ? { width: named.height, height: named.width } : { ...named };
+}
+
+export const VIDEO_RATES = [24, 30, 60] as const;
 export type VideoRate = (typeof VIDEO_RATES)[number];
 
 /**
- * A video's bits a second: a tenth of a bit for each pixel of each frame,
- * which is 12 Mbit/s at 1920 x 1080 and 60 frames a second, kept between 4
- * and 40. A browser's own default is 2.5 Mbit/s whatever the size.
+ * The frames a second a video gets: the rate chosen, or the display's
+ * where that is lower, since the view is drawn once for each of the
+ * display's frames and no oftener. A rate measured a frame or two short
+ * (59.94 for 60) is the rate chosen.
  */
-export function videoBitrate(size: CaptureSize, rate: number): number {
-	const bits = size.width * size.height * rate * 0.1;
-	return Math.round(Math.min(40_000_000, Math.max(4_000_000, bits)));
+export function videoRate(chosen: number, display: number): number {
+	const shown = Math.round(display);
+	return Number.isFinite(shown) && shown > 0 && shown < chosen - 2 ? shown : chosen;
+}
+
+/** How many bits a video is given: Standard for sharing, High for keeping, Max for editing after. */
+export type VideoQuality = "standard" | "high" | "max";
+
+export const VIDEO_QUALITIES: readonly (readonly [VideoQuality, string])[] = [
+	["standard", "Standard"],
+	["high", "High"],
+	["max", "Max"],
+];
+
+/** Bits for each pixel of each frame. */
+const QUALITY_BITS: Record<VideoQuality, number> = { standard: 0.05, high: 0.1, max: 0.2 };
+
+/**
+ * A video's bits a second. High is a tenth of a bit for each pixel of each
+ * frame, which is 12 Mbit/s at 1920 x 1080 and 60 frames a second, kept
+ * between 4 and 40; Standard is half of all that, and Max twice. A
+ * browser's own default is 2.5 Mbit/s whatever the size.
+ */
+export function videoBitrate(
+	size: CaptureSize,
+	rate: number,
+	quality: VideoQuality = "high",
+): number {
+	const share = QUALITY_BITS[quality];
+	const k = share / QUALITY_BITS.high;
+	const bits = size.width * size.height * rate * share;
+	return Math.round(Math.min(40_000_000 * k, Math.max(4_000_000 * k, bits)));
+}
+
+/** "1920 × 1080 · 60 fps · High · WebM, VP9": what a recording is, for the menu and the badge. */
+export function videoSaid(of: {
+	size: CaptureSize;
+	rate: number;
+	/** The display's frames a second, as measured. */
+	display: number;
+	quality: VideoQuality;
+	type: VideoType;
+}): string {
+	const rate = videoRate(of.rate, of.display);
+	const quality = VIDEO_QUALITIES.find(([id]) => id === of.quality)?.[1] ?? "";
+	return [
+		sizeText(of.size),
+		rate < of.rate ? `${rate} fps, this display's rate` : `${rate} fps`,
+		quality,
+		videoTypeText(of.type),
+	].join(" · ");
+}
+
+/**
+ * How far across a frame one step across the canvas goes, each way, when
+ * the frame is fitted whole inside a canvas of another shape and centred:
+ * 1 along the side that fills it, more along the other, where bars are
+ * left. The view's shader turns a canvas position p (0 to 1) into the
+ * frame's (p - 0.5) * scale + 0.5, and anything outside 0 to 1 is a bar.
+ */
+export function containScale(canvas: CaptureSize, frame: CaptureSize): [number, number] {
+	const c = canvas.width / Math.max(1, canvas.height);
+	const f = frame.width / Math.max(1, frame.height);
+	if (!(c > 0) || !(f > 0)) return [1, 1];
+	return [Math.max(1, c / f), Math.max(1, f / c)];
+}
+
+/**
+ * The pass that shows a video's frame in the view's canvas: one triangle
+ * over the canvas, each pixel the frame's where containScale puts it, and
+ * black where that is outside the frame. `fit`: the scale, then one over
+ * the canvas's size.
+ */
+export const RECORD_WGSL = /* wgsl */ `
+struct Fit { scale: vec2f, perPixel: vec2f }
+@group(0) @binding(0) var<uniform> fit: Fit;
+@group(0) @binding(1) var frame: texture_2d<f32>;
+@group(0) @binding(2) var bilinear: sampler;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+	return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let uv = (at.xy * fit.perPixel - 0.5) * fit.scale + 0.5;
+	let seen = textureSampleLevel(frame, bilinear, uv, 0.0);
+	let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
+	return select(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(seen.rgb, 1.0), inside);
+}
+`;
+
+/** Seconds counted before a recording begins, where the menu's checkbox is on. */
+export const COUNTDOWN_SECONDS = 3;
+
+/**
+ * Counts down: `tick` hears `seconds` at once, then each number below it a
+ * second apart, and `done` is called a second after 1. The function
+ * returned cancels it: nothing more is heard. None to count: done at once.
+ */
+export function countdown(
+	seconds: number,
+	on: { tick: (left: number) => void; done: () => void },
+): () => void {
+	let left = Math.max(0, Math.floor(seconds));
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let over = false;
+	const step = () => {
+		timer = null;
+		if (over) return;
+		if (left <= 0) {
+			over = true;
+			on.done();
+			return;
+		}
+		on.tick(left--);
+		timer = setTimeout(step, 1000);
+	};
+	step();
+	return () => {
+		over = true;
+		if (timer !== null) clearTimeout(timer);
+	};
+}
+
+/** The Capture menu's choices, remembered by the browser under CAPTURE_KEY. */
+export interface CaptureChoices {
+	tab: "screenshot" | "video";
+	size: CaptureChoice;
+	custom: CustomSize;
+	format: StillFormat;
+	video: VideoChoice;
+	rate: VideoRate;
+	quality: VideoQuality;
+	countdown: boolean;
+}
+
+export const CAPTURE_KEY = "roswaal.capture";
+
+export const CAPTURE_DEFAULTS: CaptureChoices = {
+	tab: "screenshot",
+	size: "view",
+	custom: { width: 1920, height: 1080, keep: true, lead: "width" },
+	format: "png",
+	video: "view",
+	rate: 60,
+	quality: "high",
+	countdown: true,
+};
+
+/**
+ * The choices as stored (`localStorage`'s text, or null): each one that is
+ * still a choice the menu offers, and the default for any that is not, so
+ * a later version's or a damaged store never leaves the menu without one.
+ */
+export function readCaptureChoices(text: string | null): CaptureChoices {
+	let got: Record<string, unknown> = {};
+	try {
+		const parsed: unknown = text === null ? null : JSON.parse(text);
+		if (typeof parsed === "object" && parsed !== null) got = parsed as Record<string, unknown>;
+	} catch {
+		// Not JSON: the defaults.
+	}
+	const d = CAPTURE_DEFAULTS;
+	const among = <T>(value: unknown, all: readonly T[], or: T): T =>
+		all.includes(value as T) ? (value as T) : or;
+	const ids = <T>(pairs: readonly (readonly [T, string])[]) => pairs.map(([id]) => id);
+	const c = (typeof got.custom === "object" && got.custom !== null ? got.custom : {}) as Record<
+		string,
+		unknown
+	>;
+	const side = (value: unknown, or: number) =>
+		typeof value === "number" && Number.isFinite(value) && value >= 1
+			? Math.min(CAPTURE_LONGEST, Math.round(value))
+			: or;
+	return {
+		tab: among(got.tab, ["screenshot", "video"] as const, d.tab),
+		size: among(got.size, ids(CAPTURE_CHOICES), d.size),
+		custom: {
+			width: side(c.width, d.custom.width),
+			height: side(c.height, d.custom.height),
+			keep: typeof c.keep === "boolean" ? c.keep : d.custom.keep,
+			lead: among(c.lead, ["width", "height"] as const, d.custom.lead),
+		},
+		format: among(got.format, ids(STILL_FORMATS), d.format),
+		video: among(got.video, ids(VIDEO_CHOICES), d.video),
+		rate: among(got.rate, VIDEO_RATES, d.rate),
+		quality: among(got.quality, ids(VIDEO_QUALITIES), d.quality),
+		countdown: typeof got.countdown === "boolean" ? got.countdown : d.countdown,
+	};
 }
 
 /**

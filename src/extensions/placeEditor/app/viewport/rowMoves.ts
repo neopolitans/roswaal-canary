@@ -266,6 +266,7 @@ export function sameRows(was: PlaceScene, scene: PlaceScene): boolean {
 		was.lights === scene.lights &&
 		was.effects === scene.effects &&
 		was.highlights === scene.highlights &&
+		was.sketchIgnore === scene.sketchIgnore &&
 		was.ghosts === scene.ghosts &&
 		was.unions === scene.unions
 	);

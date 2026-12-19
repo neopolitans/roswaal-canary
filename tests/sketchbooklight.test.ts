@@ -128,6 +128,7 @@ const told = (beside: Partial<typeof SKETCHBOOK_DEFAULTS> = {}, time?: number, s
 		{ ...frame, time },
 		false,
 		false,
+		null,
 		shadowed,
 	);
 const f = Math.fround;

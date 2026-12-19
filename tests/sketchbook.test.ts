@@ -245,6 +245,9 @@ describe("SketchbookEffect, the class", () => {
 			"AerialPerspective:number",
 			"Boil:number",
 			"BoilRate:number",
+			"Age:number",
+			"Fold:bool",
+			"NeonBloom:number",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([

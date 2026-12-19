@@ -65,6 +65,8 @@ import {
 	sceneBounds,
 	sceneCamera,
 	sceneHighlights,
+	sketchbookIgnored,
+	sketchbookIgnores,
 	workspaceHighlights,
 } from "./scene.js";
 import { SCENE_FIELDS, type SceneField, type ScenePatch, sameGhosts } from "./sceneDiff.js";
@@ -159,7 +161,9 @@ const BOUNDS = 256;
 const CAMERA = 512;
 /** `highlights` and the `ghosts` they cover: a patch carries both when they change. */
 const HIGHLIGHTS = 1024;
-const ALL = 2047;
+/** `sketchIgnore`: the parts a SketchbookEffect leaves as they are. */
+const IGNORED = 2048;
+const ALL = 4095;
 
 /** Which of those each of a patch's fields is made from; none for what only a whole build changes. */
 const FIELD_FROM: Record<SceneField, number> = {
@@ -178,6 +182,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	effects: EFFECTS,
 	gizmos: GIZMOS,
 	highlights: HIGHLIGHTS,
+	sketchIgnore: IGNORED,
 };
 
 /** One list of rows, and the place in the walk of the instance each row is. */
@@ -533,6 +538,11 @@ export class KeptScene {
 	private ghost = new Uint8Array(0);
 	private ghosts = 0;
 
+	/** How many instances carry SketchbookIgnore: with none, and none tagged by a change, nothing is looked for. */
+	private ignoreTagged = 0;
+	/** The parts a SketchbookEffect leaves as they are, as the scene has them; none for none. */
+	private ignored: number[] | undefined;
+
 	private constructor(
 		private workspace: RbxInstance | undefined,
 		private idOf: IdOf,
@@ -543,6 +553,7 @@ export class KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
 		kept.rehighlight();
+		kept.reignore();
 		for (let slot = 0; slot < kept.nodes.length; slot++) kept.work(slot);
 		kept.assemble();
 		return kept;
@@ -571,6 +582,7 @@ export class KeptScene {
 		const kept = new KeptScene(workspace, idOf);
 		kept.walk();
 		kept.rehighlight();
+		kept.reignore();
 		const slotOf = slotsByRef(old.refs);
 		const gone = slotOf(removed);
 		const goneFrom = gone === undefined ? -1 : old.first[gone];
@@ -684,11 +696,13 @@ export class KeptScene {
 		let remesh = false;
 		const moved: { slot: number; was: number }[] = [];
 		const old = new Uint32Array(SCENE_STRIDE);
-		const again = this.dependents(changed);
+		const set = [...changed];
+		const again = this.dependents(set);
 		const lit = this.highlights;
 		const ghosts = this.ghosts;
 		for (const slot of this.rehighlight()) again.add(slot);
 		if (!alike(lit, this.highlights) || ghosts > 0 !== this.ghosts > 0) dirt |= HIGHLIGHTS;
+		if (this.reignore(set)) dirt |= IGNORED;
 		for (const slot of again) {
 			const code = this.code[slot];
 			const extra = this.extra[slot];
@@ -737,6 +751,7 @@ export class KeptScene {
 		const again = this.dependents(changed);
 		this.number();
 		for (const slot of this.rehighlight()) again.add(slot);
+		this.reignore();
 		// Whatever holds an id besides a row's own.
 		this.extra.forEach((extra, slot) => {
 			if (
@@ -804,6 +819,21 @@ export class KeptScene {
 		this.ghosts = ghosts;
 		this.highlights = found.length > 0 ? sceneHighlights(found, this.idOf) : undefined;
 		return turned;
+	}
+
+	/**
+	 * The parts a SketchbookEffect leaves as they are, found again, and
+	 * whether they are others than they were. After `changed` alone were
+	 * set, nothing is looked for unless the place had a tagged instance or
+	 * one of them is tagged now.
+	 */
+	private reignore(changed?: readonly RbxInstance[]): boolean {
+		if (changed && this.ignoreTagged === 0 && !changed.some(sketchbookIgnores)) return false;
+		const was = this.ignored;
+		const found = sketchbookIgnored(this.workspace, this.idOf);
+		this.ignoreTagged = found.tagged;
+		this.ignored = found.parts.length > 0 ? found.parts : undefined;
+		return !alike(was, this.ignored);
 	}
 
 	/** Each instance's place in `nodes`. */
@@ -1073,6 +1103,7 @@ export class KeptScene {
 			base.highlights = this.highlights;
 			if (this.ghosts > 0) base.ghosts = pack(2);
 		}
+		if (this.ignored) base.sketchIgnore = this.ignored;
 		if (this.unions.length === 0) {
 			this.scene = base;
 			return;

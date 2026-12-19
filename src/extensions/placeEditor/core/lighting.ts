@@ -399,6 +399,29 @@ export interface SketchbookEffectSettings {
 	boil: number;
 	/** The boil's steps a second. */
 	boilRate: number;
+	/** 0 to 1: how old the paper is. Left out, a new sheet. */
+	age?: number;
+	/** The sheet was once folded. */
+	fold?: boolean;
+	/** 0 to 1: how far Neon's glow is painted as a bloom in the paper instead. */
+	neonBloom?: number;
+	/**
+	 * How a material is drawn over the rest, by Enum.Material name: each
+	 * enabled SketchbookMaterialProperties directly inside the effect, the
+	 * first for a material. Left out where there is none.
+	 */
+	materials?: Readonly<Record<string, SketchbookMaterialSettings>>;
+}
+/** A SketchbookMaterialProperties' settings: each left out is the effect's own. */
+export interface SketchbookMaterialSettings {
+	/** The material is left as the place draws it. */
+	keep?: boolean;
+	/** The ink, each part 0 to 1. */
+	lineColor?: readonly [number, number, number];
+	hatchStyle?: SketchbookHatchStyle;
+	shadingStyle?: SketchbookShadingStyle;
+	/** 0 to 1: how heavy the hand that paints it. */
+	wash?: number;
 }
 /**
  * What says where shade is hatched. Tone is the frame's own darkness, as the
@@ -438,6 +461,24 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 	const v = effect.values;
 	const colour = (c: unknown) =>
 		(c as number[]).map((part) => part / 255) as [number, number, number];
+	// Its materials, as an SSREffect's are read: the first enabled one for each.
+	const materials: Record<string, SketchbookMaterialSettings> = {};
+	for (const child of effect.inst.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
+		const material = own.values.Material as string;
+		if (Object.hasOwn(materials, material)) continue;
+		const m = own.values;
+		materials[material] = {
+			...(m.Keep === true ? { keep: true } : {}),
+			...(m.OverrideLineColor === true ? { lineColor: colour(m.LineColor) } : {}),
+			...(m.HatchStyle !== "Inherit" ? { hatchStyle: m.HatchStyle as SketchbookHatchStyle } : {}),
+			...(m.ShadingStyle !== "Inherit"
+				? { shadingStyle: m.ShadingStyle as SketchbookShadingStyle }
+				: {}),
+			...(m.OverrideWash === true ? { wash: m.Wash as number } : {}),
+		};
+	}
 	return {
 		intensity: v.Intensity as number,
 		lineWidth: v.LineWidth as number,
@@ -466,6 +507,10 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		aerialPerspective: v.AerialPerspective as number,
 		boil: v.Boil as number,
 		boilRate: v.BoilRate as number,
+		age: v.Age as number,
+		fold: v.Fold === true,
+		neonBloom: v.NeonBloom as number,
+		...(Object.keys(materials).length > 0 ? { materials } : {}),
 	};
 }
 

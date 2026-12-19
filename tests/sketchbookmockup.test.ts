@@ -944,6 +944,26 @@ const VIEWED: {
 		effect: { shadingStyle: "Pastel", paperType: "Toned", edgeStyle: "Torn" },
 	},
 	{
+		name: "view-brush-woodcut",
+		shows: "The view's own frame, LineStyle Brush, HatchStyle Woodcut and ShadingStyle Flat",
+		effect: { lineStyle: "Brush", hatchStyle: "Woodcut", shadingStyle: "Flat" },
+	},
+	{
+		name: "view-technical-halftone",
+		shows: "The view's own frame, LineStyle Technical and HatchStyle Halftone",
+		effect: { lineStyle: "Technical", hatchStyle: "Halftone" },
+	},
+	{
+		name: "view-pencil-scribble",
+		shows: "The view's own frame, LineStyle Pencil, HatchStyle Scribble and ShadingStyle Pencil",
+		effect: { lineStyle: "Pencil", hatchStyle: "Scribble", shadingStyle: "Pencil" },
+	},
+	{
+		name: "view-charcoal-contour",
+		shows: "The view's own frame, LineStyle Charcoal, HatchStyle Contour and LineDetail 0.2",
+		effect: { lineStyle: "Charcoal", hatchStyle: "Contour", lineDetail: 0.2 },
+	},
+	{
 		name: "view-coldpress",
 		shows: "The view's own frame, PaperType ColdPress",
 		effect: { paperType: "ColdPress" },
@@ -1234,6 +1254,8 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			// The papers down, the ways of laying colour across; then the edges
 			// and the few of all three, in a row or two.
 			const contact = (name: string, shows: string, of: string[], across: number, by: number) => {
+				// Only where every page of it was drawn: SKETCHBOOK_VARIANTS may leave some out.
+				if (of.some((v) => !pages.has(v))) return;
 				const all = sheet(
 					of.map((v) => pages.get(v) as Uint8Array),
 					WIDTH,
@@ -1265,7 +1287,32 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				3,
 				3,
 			);
-			for (const viewed of VIEWED) {
+			contact(
+				"contact-lines",
+				"The lines: Ink (the defaults), Pencil, Charcoal above; Brush, Technical, LineDetail 0 below; each half its size",
+				["full", "line-pencil", "line-charcoal", "line-brush", "line-technical", "detail-0"],
+				3,
+				2,
+			);
+			contact(
+				"contact-hatching",
+				"The hatching: Crosshatch (the defaults), Parallel, Stipple, Scribble above; Contour, Halftone, Woodcut, None below; each half its size",
+				[
+					"full",
+					"hatch-parallel",
+					"hatch-stipple",
+					"hatch-scribble",
+					"hatch-contour",
+					"hatch-halftone",
+					"hatch-woodcut",
+					"hatch-none",
+				],
+				4,
+				2,
+			);
+			for (const viewed of VIEWED.filter(
+				(v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)),
+			)) {
 				const frame = await made.viewed({ ...EFFECT, ...viewed.effect }, !!viewed.selected);
 				savePng(`${scene.name}-${viewed.name}`, frame, WIDTH, HEIGHT);
 				written.push({

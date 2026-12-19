@@ -31,12 +31,17 @@
  *
  * The paper's tooth and the slow noises a page is uneven by are made once,
  * by `sketchbookPaper`, into a small texture that repeats: worked out for
- * every pixel they were most of the page's cost.
+ * every pixel they were most of the page's cost. Each type of paper is a
+ * texture of its own, made when a page first asks for it, and a few numbers
+ * for how it takes paint (SKETCHBOOK_PAPERS): the page reads one paper as it
+ * reads another, so a type of paper costs a frame nothing.
  */
 
 import type {
+	SketchbookEdgeStyle,
 	SketchbookEffectSettings,
 	SketchbookHatchStyle,
+	SketchbookPaperType,
 	SketchbookShadingStyle,
 } from "../../core/lighting.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
@@ -71,8 +76,12 @@ export interface SketchbookSettings {
 	hatchByLight: number;
 	/** What shade is drawn in: crossed strokes, strokes one way, dots, or nothing. */
 	hatchStyle: SketchbookHatchStyle;
-	/** How colour is laid: thin uneven washes, flat fills, or coloured pencil. */
+	/** What colour is laid in: see SKETCHBOOK_PAGE_WGSL for each. */
 	shadingStyle: SketchbookShadingStyle;
+	/** The paper: its own tooth, its own colour under the tone, and how it takes paint. */
+	paperType: SketchbookPaperType;
+	/** How the painting ends within the edge fade. */
+	edgeStyle: SketchbookEdgeStyle;
 	/** How far colour is flattened into washes; 0 skips the wash step and its two passes. */
 	wash: number;
 	/** The washes' colour, from -1 (grey) to 1, on top of the frame's own. */
@@ -109,6 +118,8 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	hatchByLight: 0.5,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
 	wash: 0.6,
 	saturation: -0.15,
 	lift: 0.6,
@@ -132,7 +143,55 @@ export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"Wash",
 	"Flat",
 	"Pencil",
+	"Gouache",
+	"InkWash",
+	"Marker",
+	"Pastel",
 ];
+export const SKETCHBOOK_PAPER_TYPES: readonly SketchbookPaperType[] = [
+	"Sketchbook",
+	"ColdPress",
+	"HotPress",
+	"Toned",
+	"Newsprint",
+];
+export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
+	"Ragged",
+	"Torn",
+	"Brushed",
+	"Soft",
+];
+
+/** How a type of paper takes what is laid on it, beside its own texture. */
+export interface SketchbookPaperKind {
+	/** What the paper's tone is multiplied by: 1 leaves it as it is set. */
+	tint: readonly [number, number, number];
+	/** How much more of its tooth shows, in the bare paper and in what skips over it. */
+	tooth: number;
+	/** How much more pigment settles in its valleys; under 1, a wash's borders dry crisper too. */
+	granulation: number;
+	/** A mid-tone paper: how far the lights are laid on in white, not left as paper. */
+	heighten: number;
+	/** How far it drinks the colour, leaving it greyer and its darks weaker. */
+	dull: number;
+}
+
+/**
+ * The papers. Sketchbook is cartridge paper, as the page was first drawn:
+ * every number here leaves that page as it was. ColdPress is rough
+ * watercolour paper, its tooth deep, where pigment granulates and pools.
+ * HotPress is the smooth one: little tooth, even washes with crisp borders.
+ * Toned is a mid-tone paper, the tone itself the middle value: paint only
+ * darkens it, so the lights are put on in white. Newsprint is thin and
+ * grey, of fine fibres, and drinks colour.
+ */
+export const SKETCHBOOK_PAPERS: Readonly<Record<SketchbookPaperType, SketchbookPaperKind>> = {
+	Sketchbook: { tint: [1, 1, 1], tooth: 1, granulation: 1, heighten: 0, dull: 0 },
+	ColdPress: { tint: [1.02, 1.03, 1.05], tooth: 1.5, granulation: 1.9, heighten: 0, dull: 0 },
+	HotPress: { tint: [1.02, 1.02, 1.03], tooth: 0.3, granulation: 0.25, heighten: 0, dull: 0 },
+	Toned: { tint: [0.74, 0.66, 0.56], tooth: 1.15, granulation: 1, heighten: 1, dull: 0 },
+	Newsprint: { tint: [0.9, 0.9, 0.89], tooth: 0.8, granulation: 0.6, heighten: 0, dull: 0.3 },
+};
 
 /**
  * A SketchbookEffect's settings as a page is drawn by them. Wash is the one
@@ -157,6 +216,8 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		keepSelection: effect.keepSelection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
+		paperType: effect.paperType,
+		edgeStyle: effect.edgeStyle,
 	};
 }
 
@@ -228,7 +289,7 @@ export interface SketchbookFrame {
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 72;
+export const SKETCHBOOK_FLOATS = 76;
 
 /** A 4x4 matrix inverted, in doubles: the frame's own is kept in singles, too coarse to take lines from. */
 function inverse(m: ArrayLike<number>): Float64Array | null {
@@ -306,10 +367,18 @@ export function sketchbookUniforms(
 	// A view 1080 high is the one the widths and spacings are given for.
 	const scale = frame.height / 1080;
 	const s = settings;
+	// A paper not in the list is the sketchbook's: a setting is one of them, a test's may not be.
+	const paper = SKETCHBOOK_PAPERS[s.paperType] ?? SKETCHBOOK_PAPERS.Sketchbook;
 	out.set([...frame.eye, pixel], 16);
 	out.set([...frame.sun, s.hatchByLight], 20);
 	out.set([frame.width, frame.height, slope, base], 24);
-	out.set([...s.paperColor, s.paperTexture], 28);
+	// The paper's own colour under its tone, and its own share of tooth:
+	// told as the one colour and the one tooth, so lines and hatching skip
+	// over a rough paper more with nothing said to them.
+	out.set(
+		[...s.paperColor.map((c, k) => Math.min(1, c * paper.tint[k])), s.paperTexture * paper.tooth],
+		28,
+	);
 	out.set([...s.lineColor, s.lineTint], 32);
 	out.set([s.lineWidth, s.lineWobble, s.creases, s.colorEdges], 36);
 	out.set([s.wash, s.saturation, s.pigment, s.lift], 40);
@@ -327,6 +396,15 @@ export function sketchbookUniforms(
 		52,
 	);
 	out.set(Array.from(frame.viewProjection).slice(0, 16), 56);
+	out.set(
+		[
+			paper.granulation,
+			paper.heighten,
+			paper.dull,
+			Math.max(0, SKETCHBOOK_EDGE_STYLES.indexOf(s.edgeStyle)),
+		],
+		72,
+	);
 	return out;
 }
 
@@ -356,42 +434,93 @@ function tiledNoise(x: number, y: number, px: number, py: number, seed: number):
 }
 
 /**
- * The paper, made once: SKETCHBOOK_PAPER_SIZE texels a side of red, green,
- * blue and alpha, repeating at every edge. Red is the paper's height: a
- * tooth of a few texels, long fibres, and fine grain. Green is a slow
- * cloud of three sizes, sixteen of its largest to a side, read much
- * enlarged for what is uneven across a page. Blue and alpha are two plain
- * noises, sixty-four features to a side, for where a line strays and where
- * a pen lifts. Roswaal's own, from arithmetic alone: no file.
+ * A paper's height at a texel, from 0 to 1 and about the middle: what its
+ * type is to the eye. Sketchbook: a tooth of a few texels, long fibres, and
+ * fine grain. ColdPress: the felt's mark, hollows five or so texels across
+ * with flat tops between, on a slow swell. HotPress: the sketchbook's grain
+ * pressed nearly flat. Toned: a wrapping paper's long fibres both ways, and
+ * a fleck here and there. Newsprint: grain and short fibres, hardly a tooth.
  */
-export function sketchbookPaper(): Uint8Array {
+function paperHeight(type: SketchbookPaperType, x: number, y: number): number {
 	const n = SKETCHBOOK_PAPER_SIZE;
-	const out = new Uint8Array(n * n * 4);
+	const u = (x + 0.5) / n;
+	const v = (y + 0.5) / n;
+	const noise = (across: number, down: number, seed: number) =>
+		tiledNoise(u * across, v * down, across, down, seed);
+	if (type === "ColdPress") {
+		// Read a little off its place by a slower noise, or the hollows lie
+		// in the rows and columns the noise is made on.
+		const offX = noise(53, 53, 15) * 1.7;
+		const offY = noise(53, 53, 16) * 1.7;
+		const hollows =
+			tiledNoise(u * 83 + offX, v * 83 + offY, 83, 83, 11) * 0.5 +
+			tiledNoise(u * 191 + offY, v * 191 + offX, 191, 191, 12) * 0.22 +
+			noise(29, 29, 13) * 0.28;
+		// Steepened about the middle: tops and hollows, less between.
+		const felt = 0.5 + (hollows - 0.5) * 1.7;
+		return Math.min(1, Math.max(0, felt)) * 0.94 + (latticeValue(x, y, 14) - 0.5) * 0.06 + 0.03;
+	}
+	if (type === "HotPress") {
+		const fine = noise(461, 461, 2) * 0.6 + noise(215, 215, 1) * 0.4;
+		return 0.5 + (fine - 0.5) * 0.45 + (latticeValue(x, y, 5) - 0.5) * 0.05;
+	}
+	if (type === "Toned") {
+		const laid = noise(23, 340, 21) * 0.22 + noise(301, 41, 22) * 0.1;
+		const body = noise(215, 215, 1) * 0.42 + noise(461, 461, 2) * 0.26;
+		const fleck = latticeValue(x >> 1, y, 23);
+		return laid + body + (fleck > 0.985 ? 0.3 : fleck < 0.012 ? -0.3 : 0);
+	}
+	if (type === "Newsprint") {
+		const fibres = noise(149, 419, 31) * 0.3 + noise(419, 167, 32) * 0.2;
+		return fibres + noise(461, 461, 2) * 0.22 + latticeValue(x, y, 33) * 0.28;
+	}
+	const tooth = noise(215, 215, 1) * 0.55 + noise(461, 461, 2) * 0.3;
+	const fibre =
+		tiledNoise(u * 31 + tiledNoise(u * 10, v * 10, 10, 10, 3) * 2, v * 282, 31, 282, 4) * 0.15;
+	const grain = (latticeValue(x, y, 5) - 0.5) * 0.12;
+	return tooth + fibre + grain;
+}
+
+/** What every paper holds besides its height: green, blue and alpha, as `sketchbookPaper` says. */
+let paperShared: Uint8Array | null = null;
+
+/**
+ * A paper, made once: SKETCHBOOK_PAPER_SIZE texels a side of red, green,
+ * blue and alpha, repeating at every edge. Red is the paper's height, each
+ * type's its own (`paperHeight`). Green is a slow cloud of three sizes,
+ * sixteen of its largest to a side, read much enlarged for what is uneven
+ * across a page. Blue and alpha are two plain noises, sixty-four features
+ * to a side, for where a line strays and where a pen lifts; the three are
+ * the same on every paper, so a page of one type is a page of another with
+ * the paper changed under it. Roswaal's own, from arithmetic alone: no file.
+ */
+export function sketchbookPaper(type: SketchbookPaperType = "Sketchbook"): Uint8Array {
+	const n = SKETCHBOOK_PAPER_SIZE;
 	const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+	if (!paperShared) {
+		paperShared = new Uint8Array(n * n * 4);
+		for (let y = 0; y < n; y++)
+			for (let x = 0; x < n; x++) {
+				const u = (x + 0.5) / n;
+				const v = (y + 0.5) / n;
+				const cloud =
+					tiledNoise(u * 16, v * 16, 16, 16, 6) * 0.5 +
+					tiledNoise(u * 32, v * 32, 32, 32, 7) * 0.3 +
+					tiledNoise(u * 64, v * 64, 64, 64, 8) * 0.2;
+				paperShared.set(
+					[
+						0,
+						byte(cloud),
+						byte(tiledNoise(u * 64, v * 64, 64, 64, 9)),
+						byte(tiledNoise(u * 64, v * 64, 64, 64, 10)),
+					],
+					(y * n + x) * 4,
+				);
+			}
+	}
+	const out = paperShared.slice();
 	for (let y = 0; y < n; y++)
-		for (let x = 0; x < n; x++) {
-			const u = (x + 0.5) / n;
-			const v = (y + 0.5) / n;
-			const tooth =
-				tiledNoise(u * 215, v * 215, 215, 215, 1) * 0.55 +
-				tiledNoise(u * 461, v * 461, 461, 461, 2) * 0.3;
-			const fibre =
-				tiledNoise(u * 31 + tiledNoise(u * 10, v * 10, 10, 10, 3) * 2, v * 282, 31, 282, 4) * 0.15;
-			const grain = (latticeValue(x, y, 5) - 0.5) * 0.12;
-			const cloud =
-				tiledNoise(u * 16, v * 16, 16, 16, 6) * 0.5 +
-				tiledNoise(u * 32, v * 32, 32, 32, 7) * 0.3 +
-				tiledNoise(u * 64, v * 64, 64, 64, 8) * 0.2;
-			out.set(
-				[
-					byte(tooth + fibre + grain),
-					byte(cloud),
-					byte(tiledNoise(u * 64, v * 64, 64, 64, 9)),
-					byte(tiledNoise(u * 64, v * 64, 64, 64, 10)),
-				],
-				(y * n + x) * 4,
-			);
-		}
+		for (let x = 0; x < n; x++) out[(y * n + x) * 4] = byte(paperHeight(type, x, y));
 	return out;
 }
 
@@ -426,6 +555,9 @@ struct Sketch {
 	style: vec4f,
 	// The frame's view and projection, for the selection's boxes.
 	viewProj: mat4x4f,
+	// The paper's: how much pigment settles in it, how far lights are laid on
+	// in white, how far it dulls colour. Then the edge's style, its place in its list.
+	sheet: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -701,7 +833,25 @@ fn tap(uv: vec2f, offset: f32, weight: f32, middle: f32) -> vec4f {
  * The shading's style is how the colour is laid. Wash: thin, uneven, pooled
  * at its borders. Flat: one even coat that hides the paper, its tones in
  * hard steps. Pencil: laid in fine strokes one way that the paper's tooth
- * shows through, harder where the tone is darker.
+ * shows through, harder where the tone is darker. Gouache: opaque and
+ * matte, its shapes flat, a little lighter where one meets the next, the
+ * brush's unevenness in it. InkWash: the tones alone, in the ink let down
+ * with water, in a few dilutions. Marker: clear strong colour in strokes
+ * one way across the page, darker where two overlap, a second coat the
+ * other way in the darks, its tones in hard steps. Pastel: chalk that
+ * covers where it catches the paper's peaks and leaves the valleys bare.
+ *
+ * The paper is under all of it. A wash's pigment settles in its valleys by
+ * as much as the paper granulates; lines, hatching, pencil and pastel skip
+ * by as much as it has tooth. On a mid-tone paper what is laid thin only
+ * darkens it, so where the frame is light white is put on, catching the
+ * peaks as chalk does; what covers the paper needs none.
+ *
+ * The edge's style is how the painting ends inside the edge fade. Ragged:
+ * a wash's hard broken border. Torn: the painted sheet torn away there, its
+ * white core at the tear, over the page beneath and its shadow on it.
+ * Brushed: the ends of dry brush strokes, long streaks one way that break
+ * over the tooth. Soft: a wash let fade into the paper.
  *
  * The hatching's style is what shade is drawn in. Crosshatch: strokes one
  * way, and across them in the darkest tones, the crossing arriving a patch
@@ -817,7 +967,13 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let slow = slowCloud(q * 0.006);
 	let slower = slowCloud(q * 0.0023 + 9.1);
 	let coat = sk.style.y > 0.5 && sk.style.y < 1.5;
-	let pencil = sk.style.y > 1.5;
+	let pencil = sk.style.y > 1.5 && sk.style.y < 2.5;
+	let gouache = sk.style.y > 2.5 && sk.style.y < 3.5;
+	let inkWash = sk.style.y > 3.5 && sk.style.y < 4.5;
+	let marker = sk.style.y > 4.5 && sk.style.y < 5.5;
+	let pastel = sk.style.y > 5.5;
+	// What covers the paper, and what is laid thin enough to be its colour over the paper's.
+	let covers = coat || gouache || pastel;
 
 	// The surface here.
 	let pixel = vec2i(p);
@@ -834,12 +990,43 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let outward = abs(uv * 2.0 - 1.0);
 	let inward = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
 	let band = max(sk.fade.x * 0.6, 1e-4);
-	let ragged = inward + (slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5) * band * 1.3
-		+ (slow - 0.5) * band * 0.5;
+	let broken = slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5;
+	let ragged = inward + broken * band * 1.3 + (slow - 0.5) * band * 0.5;
 	// A wash ends at a hard edge, not a gradient: narrow, and dry at its rim.
 	let brushed = ragged + tooth * band * 0.35;
 	var paint = select(1.0, smoothstep(band * 0.6, band * 0.72, brushed), sk.fade.x > 0.0);
 	var drawnTo = select(1.0, smoothstep(band * 0.05, band * 0.5, ragged), sk.fade.x > 0.0);
+	// The other ways a painting ends. past: pixels of a view 1080 high into
+	// the torn sheet from its tear, and 1e9 where nothing is torn.
+	var past = 1e9;
+	let edging = select(0.0, sk.sheet.w, sk.fade.x > 0.0);
+	if (edging > 2.5) {
+		// Soft: let fade, with only the page's slow unevenness in it.
+		let faded = inward + (slow - 0.5) * band * 0.5;
+		paint = smoothstep(band * 0.15, band * 1.2, faded);
+		drawnTo = smoothstep(0.0, band * 0.6, faded);
+	} else if (edging > 1.5) {
+		// Brushed: long streaks along the stroke, fine ones within them, and
+		// the tooth, which a brush nearly dry rides over.
+		let along = turn(q, 0.12);
+		let streak = slowCloud(vec2f(along.x * 0.0011, along.y * 0.043) + 3.7);
+		let bristle = paperHeight(vec2f(along.x * 0.035, along.y * 1.1));
+		let dry = inward + (streak - 0.5) * band * 1.5 + (bristle - 0.5) * band * 0.8
+			+ tooth * band * 0.6;
+		paint = smoothstep(band * 0.5, band * 0.8, dry);
+	} else if (edging > 0.5) {
+		// Torn: the border's slow shape, gentler, with a fine jag on it. How
+		// far a pixel is past the tear is that measure over how fast it
+		// changes a pixel here; where it hardly changes, nothing is near.
+		let jag = (twoNoises(q * 0.017 + 1.9).x - 0.5) * 0.32 + (twoNoises(q * 0.08 + 5.0).y - 0.5) * 0.06;
+		let tear = inward + (broken * 0.7 + jag) * band - band * 0.6;
+		let slope = max(length(vec2f(dpdx(tear), dpdy(tear))), 2.0 / sk.size.y);
+		past = tear / slope / unit;
+		// The painted face comes away short of the tear in places, by a width of its own.
+		let core = max(13.0 * twoNoises(q * 0.022 + 8.3).y - 4.0, 0.0) + (height - 0.5) * 2.0;
+		paint = smoothstep(core, core + 1.5, past);
+		drawnTo = paint;
+	}
 	if (sk.fade.y > 0.0) {
 		let reach = away * (1.0 + (slow - 0.5) * 0.5);
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
@@ -857,8 +1044,15 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let frame = textureLoad(colourIn, pixel, 0).rgb;
 	let washUv = uv - stray * 0.6 / sk.size.xy;
 	let washed = textureSampleLevel(washIn, filtered, washUv, 0.0).rgb;
-	// A flat coat and pencil half as far: their edges are their own, not a wash's.
-	let flatten = select(sk.wash.x, sk.wash.x * 0.5, coat || pencil);
+	// A flat coat and pencil half as far: their edges are their own, not a
+	// wash's. A marker less still, its edges crisp; gouache further, its shapes flat.
+	var flatten = select(sk.wash.x, sk.wash.x * 0.5, coat || pencil);
+	if (marker) {
+		flatten = sk.wash.x * 0.3;
+	}
+	if (gouache) {
+		flatten = min(sk.wash.x * 1.4, 1.0);
+	}
 	var colour = mix(frame, washed, flatten);
 	let lit = luma(washed);
 	// A wash's border: where the blurred frame changes across a few pixels.
@@ -869,44 +1063,121 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 			- luma(textureSampleLevel(washIn, filtered, washUv - vec2f(0.0, span.y), 0.0).rgb));
 
 	// Tones gathered into a few steps: softly in a wash, hard and whole in a
-	// flat coat, not at all in pencil.
+	// flat coat, not at all in pencil. A marker's are as hard, each a pen of
+	// its own; ink is let down to a few dilutions; gouache is mixed to a
+	// few; pastel is rubbed, and has none.
 	let tone = max(luma(colour), 1e-4);
-	let steps = select(5.0, 4.0, coat);
+	let hard = coat || marker;
+	let steps = select(5.0, 4.0, hard || inkWash);
 	let within = fract(tone * steps);
-	let rise = select(smoothstep(0.35, 0.65, within), smoothstep(0.44, 0.56, within), coat);
+	let rise = select(smoothstep(0.35, 0.65, within), smoothstep(0.44, 0.56, within), hard);
 	let stepped = (floor(tone * steps) + rise) / steps;
-	let gathered = select(select(sk.hatch.z, 0.0, pencil), max(sk.hatch.z, 0.8), coat);
+	var gathered = select(select(sk.hatch.z, 0.0, pencil || pastel), max(sk.hatch.z, 0.8), hard);
+	if (inkWash || gouache) {
+		gathered = max(sk.hatch.z, 0.55);
+	}
 	colour *= mix(1.0, max(stepped, 0.5 / steps) / tone, gathered);
 	// Thinned: dark tones most, as paint let down with water (its hue kept,
 	// the hatching left to say how dark it was), then every tone a little
 	// toward white, which is the paper showing through. A flat coat is not
-	// thinned at all; pencil is always light.
-	let thin = select(select(sk.wash.w, max(sk.wash.w, 0.5), pencil), 0.0, coat);
+	// thinned at all, nor gouache; pencil is always light. Ink keeps more
+	// of its darks, being all a study in it has; a marker nearly all.
+	var thin = select(select(sk.wash.w, max(sk.wash.w, 0.5), pencil), 0.0, coat || gouache);
+	if (inkWash || pastel) {
+		thin = sk.wash.w * 0.5;
+	}
+	if (marker) {
+		thin = sk.wash.w * 0.3;
+	}
 	let thinned = mix(tone, 0.42 + 0.58 * tone, thin);
 	colour = min(colour * (thinned / tone), vec3f(1.0));
 	colour = mix(colour, vec3f(1.0), 0.1 * thin);
-	let chroma = select(select(sk.wash.y, sk.wash.y - 0.1, pencil), 0.1, coat);
+	var chroma = select(select(sk.wash.y, sk.wash.y - 0.1, pencil), 0.1, coat);
+	if (marker) {
+		chroma = sk.wash.y + 0.35;
+	}
+	if (gouache) {
+		chroma = sk.wash.y + 0.2;
+	}
+	// A paper that drinks colour leaves it greyer.
+	chroma -= sk.sheet.z * 0.6;
 	colour = clamp(mix(vec3f(luma(colour)), colour, 1.0 + chroma), vec3f(0.0), vec3f(1.0));
+	if (inkWash) {
+		// The tones alone, in the ink: as dark as the ink where the tone is
+		// black, as clear as water where it is white.
+		colour = mix(sk.ink.rgb, vec3f(1.0), luma(colour));
+	}
+	if (gouache) {
+		// Matte: its darks chalky, its lights short of white. Lighter where
+		// one shape meets the next, the paint thinner at a stroke's side; and
+		// uneven as a brush leaves it, in long streaks.
+		let stroke = slowCloud(turn(q, -0.4) * vec2f(0.0016, 0.021) + 6.1);
+		colour = colour * 0.84 + 0.09;
+		colour = mix(colour, vec3f(1.0), smoothstep(0.015, 0.12, border) * 0.2 * sk.wash.x);
+		colour *= 1.0 + (stroke - 0.5) * 0.14 + (slow - 0.5) * 0.06;
+	}
+	if (pastel) {
+		// Chalk: every colour has white in it.
+		colour = mix(colour, vec3f(1.0), 0.1);
+	}
+	// And leaves its darks weaker.
+	colour = mix(colour, vec3f(1.0), sk.sheet.z * 0.22);
 
 	// Pigment: a density about 1, more in the paper's valleys (most in dark
 	// tones), uneven across the page, and gathered at a wash's border and at
 	// the edge of what is painted. A wash's alone.
-	let rim = smoothstep(0.0, 0.5, paint) * (1.0 - smoothstep(0.5, 1.0, paint));
-	let pigment = select(sk.wash.z, 0.0, coat || pencil);
-	let density = 1.0 + pigment * (
-		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9
+	// A wash let fade has no edge to gather at. The paper says how much
+	// settles in its valleys; one that granulates little dries crisper at
+	// a wash's border, the pigment carried there and not caught on the way.
+	let rim = smoothstep(0.0, 0.5, paint) * (1.0 - smoothstep(0.5, 1.0, paint))
+		* select(1.0, 0.0, edging > 2.5);
+	let pigment = select(sk.wash.z, 0.0, coat || pencil || gouache || marker || pastel);
+	var density = 1.0 + pigment * (
+		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9 * sk.sheet.x
 		+ (slower - 0.5) * 1.5 + (slow - 0.5) * 0.7
-		+ smoothstep(0.015, 0.12, border) * 0.9
+		+ smoothstep(0.015, 0.12, border) * 0.9 * mix(1.6, 1.0, min(sk.sheet.x, 1.0))
 		+ rim * 0.5
 	);
+	if (marker) {
+		// Strokes one way across the whole page, a nib wide, each a little
+		// heavier or lighter than the last and darker where it laps the one
+		// before. In the darks a second coat the other way, lapped as the first.
+		let nib = 27.0;
+		let stroked = turn(q, -0.5);
+		// Not ruled: a hand's strokes drift, closer here and wider there.
+		let first = stroked.y / nib + slow * 0.5 + broken * 0.7;
+		let second = turn(q, 0.72).y / nib + slower * 0.5 - broken * 0.7;
+		// A lap is the nib's width less the stroke's step: a sixth of it or so.
+		let lap = smoothstep(0.66, 0.72, abs(fract(first) - 0.5) * 2.0);
+		let lapped = smoothstep(0.66, 0.72, abs(fract(second) - 0.5) * 2.0);
+		// The ink runs uneven along a stroke: fine streaks its own way.
+		let streaks = paperHeight(vec2f(stroked.x * 0.018, stroked.y * 0.55) + 23.0);
+		let again = 1.0 - smoothstep(0.24, 0.32, tone);
+		density = 1.0 + (0.35 + sk.wash.z) * (
+			lap * 0.28 + (hash1(vec2f(floor(first), 5.0)) - 0.5) * 0.26 + (streaks - 0.5) * 0.3
+			+ again * (0.4 + lapped * 0.3 + (hash1(vec2f(floor(second), 9.0)) - 0.5) * 0.2)
+		);
+	}
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
 
 	let lifted = twoNoises(q * 0.05 + 3.3).x * 0.6 + twoNoises(q * 0.21).y * 0.4;
 	let paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
 	var page = mix(paper, paper * colour, paint);
-	if (coat) {
+	if (coat || gouache) {
 		// One coat that hides the paper: its white is white, and only a little of the tooth shows.
 		page = mix(paper, colour * (1.0 + tooth * 0.05), paint);
+	}
+	if (pastel) {
+		// Chalk catches the paper's peaks, and is pressed into its valleys
+		// only for a dark tone; where it lies it covers. The grain twice: the
+		// tooth, and the same paper read larger, for a stick's broad side. A
+		// smooth paper takes it nearly even.
+		let broad = paperHeight(q * 0.31 + 37.0);
+		let pressed = 1.0 - tone;
+		let caught = smoothstep(0.42 - pressed * 0.42, 0.6 - pressed * 0.35, height * 0.65 + broad * 0.35);
+		let rubbed = 0.86 + (slow - 0.5) * 0.28;
+		let cover = mix(1.0, caught, clamp(sk.paper.w * 1.7, 0.0, 1.0)) * rubbed;
+		page = mix(paper, colour, paint * clamp(cover, 0.0, 1.0));
 	}
 	if (pencil) {
 		// Strokes one way, wavering, three or so pixels apart; the pencil
@@ -916,6 +1187,13 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let pressed = 1.0 - tone;
 		let laid = smoothstep(0.7 - pressed * 0.6, 1.0 - pressed * 0.45, ridge * 0.7 + height * 0.6);
 		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, laid));
+	}
+	if (sk.sheet.y > 0.0 && !covers) {
+		// A mid-tone paper under thin colour: white laid on where the frame
+		// is light, on the paper's peaks and thinner in its valleys.
+		let light = smoothstep(0.5, 0.86, lit) * sk.sheet.y;
+		let chalked = light * smoothstep(0.3, 0.62, height + light * 0.25);
+		page = mix(page, vec3f(0.98, 0.97, 0.94), chalked * 0.85 * paint);
 	}
 
 	// Shade: by how dark the frame is here, and by a face turned from the sun
@@ -973,6 +1251,15 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// brown between its two lines.
 	let lineColour = mix(sk.ink.rgb, colour * colour * 0.45, sk.ink.a);
 	page = mix(page, lineColour, ink * 0.92 * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
+	if (past < 1e8) {
+		// Torn: the sheet's white core where its face came away, fibres in
+		// it; and past the tear the page beneath, in the sheet's shadow.
+		let onSheet = smoothstep(-0.7, 0.7, past);
+		let fibres = paperHeight(q * 1.7 + 19.0);
+		let core = min(paper * 1.5 + 0.2, vec3f(1.0)) * (0.93 + fibres * 0.09);
+		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2));
+		page = mix(beneath, mix(core, page, paint), onSheet);
+	}
 	return vec4f(mix(frame, page, sk.style.z), 1.0);
 }
 `;
@@ -1007,7 +1294,8 @@ export class SketchbookPasses {
 	private readonly uniforms: GPUBuffer;
 	private readonly sampler: GPUSampler;
 	private readonly tiled: GPUSampler;
-	private readonly paper: GPUTexture;
+	/** Each type of paper a page has asked for. */
+	private readonly papers = new Map<SketchbookPaperType, GPUTexture>();
 	/** What the page reads where no selection is kept: one texel. */
 	private readonly blank: GPUTexture;
 	private readonly edges: GPURenderPipeline;
@@ -1044,19 +1332,7 @@ export class SketchbookPasses {
 			addressModeU: "repeat",
 			addressModeV: "repeat",
 		});
-		const side = SKETCHBOOK_PAPER_SIZE;
-		this.paper = device.createTexture({
-			size: [side, side],
-			format: TARGET,
-			// TEXTURE_BINDING and COPY_DST.
-			usage: 0x04 | 0x02,
-		});
-		device.queue.writeTexture(
-			{ texture: this.paper },
-			sketchbookPaper() as Uint8Array<ArrayBuffer>,
-			{ bytesPerRow: side * 4 },
-			[side, side],
-		);
+		this.paperOf(SKETCHBOOK_DEFAULTS.paperType);
 		this.blank = device.createTexture({ size: [1, 1], format: "r8unorm", usage: 0x04 | 0x02 });
 		const pipeline = (
 			code: string,
@@ -1127,6 +1403,28 @@ export class SketchbookPasses {
 					}
 				: {}),
 		});
+	}
+
+	/** A type of paper's texture: made the first time a page is on it, and kept. */
+	private paperOf(type: SketchbookPaperType): GPUTexture {
+		const known = SKETCHBOOK_PAPER_TYPES.includes(type) ? type : SKETCHBOOK_DEFAULTS.paperType;
+		const made = this.papers.get(known);
+		if (made) return made;
+		const side = SKETCHBOOK_PAPER_SIZE;
+		const paper = this.device.createTexture({
+			size: [side, side],
+			format: TARGET,
+			// TEXTURE_BINDING and COPY_DST.
+			usage: 0x04 | 0x02,
+		});
+		this.device.queue.writeTexture(
+			{ texture: paper },
+			sketchbookPaper(known) as Uint8Array<ArrayBuffer>,
+			{ bytesPerRow: side * 4 },
+			[side, side],
+		);
+		this.papers.set(known, paper);
+		return paper;
 	}
 
 	private sized(width: number, height: number) {
@@ -1239,7 +1537,7 @@ export class SketchbookPasses {
 				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
 				{ binding: 5, resource: t.depth.createView() },
 				{ binding: 6, resource: keeping ? t.kept.createView() : this.blank.createView() },
-				{ binding: 7, resource: this.paper.createView() },
+				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 			],
 		});
@@ -1282,7 +1580,8 @@ export class SketchbookPasses {
 	destroy(): void {
 		this.destroyTargets();
 		this.uniforms.destroy();
-		this.paper.destroy();
+		for (const paper of this.papers.values()) paper.destroy();
+		this.papers.clear();
 		this.blank.destroy();
 	}
 }

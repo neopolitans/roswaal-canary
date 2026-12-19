@@ -42,9 +42,17 @@ function inReach(frame: PinnedFrame): PinnedFrame {
 	};
 }
 
-/** Whether a press is on something in the header that is a control of its own. */
-const onControl = (target: Element) =>
-	target.closest("button, input, select, textarea, a, [draggable='true']") !== null;
+/**
+ * Whether a press is on something in the header that is a control of its own.
+ * The heading a panel puts in the header (`data-drag`: its instance, to drag
+ * onto a graph) is not one here: in a window the header is what moves it, and
+ * a press on the heading started a drag instead, which since canary.375 also
+ * tucked the window aside (the author, 19 Dec 2026). The instance is still
+ * dragged out from the docked panel and from DataModel.
+ */
+export const onControl = (target: Pick<Element, "closest">) =>
+	target.closest("button, input, select, textarea, a, [draggable='true']:not([data-drag])") !==
+	null;
 
 export function PinnedWindow({
 	title,
@@ -140,7 +148,15 @@ export function PinnedWindow({
 			style={{ left: shown.x, top: shown.y, width: shown.w, height: shown.h }}
 			onPointerDown={move}
 		>
-			<header className="card-head" title="Drag to move">
+			<header
+				className="card-head"
+				title="Drag to move"
+				// The heading's own drag, refused: the press moves the window instead,
+				// and a refused drag is not one the panel tucks aside for (dragTuck.ts).
+				onDragStart={(e) => {
+					if (e.target instanceof Element && e.target.closest("[data-drag]")) e.preventDefault();
+				}}
+			>
 				<span className="card-title">{title}</span>
 				<span className="card-slot" ref={setSlot} />
 				<button

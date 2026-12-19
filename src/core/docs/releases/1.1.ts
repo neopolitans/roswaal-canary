@@ -9,6 +9,25 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.420",
+		date: "2026-12-19",
+		headline: "SketchbookEffect: presets, quieter reflections, a sky style and a focus.",
+		added: [
+			"Presets for SketchbookEffect in Properties: Watercolour, Ink and wash, Manga, Pencil sketch, Sepia and Cyanotype, applied as one step and then edited freely.",
+			"Reflections sets how much reflected light a page keeps, 0.3 to start; under a page, reflections show a soft tone of the sky instead of its images.",
+			"SkyStyle leaves the sky as paper, paints it as a soft wash, or keeps it as the scene has it.",
+			"FocusDistance and InFocusRadius paint the page fully only within a band ahead of the camera, ending in a broken wash edge nearer and farther.",
+			"Selection: PaintOnly paints the selection alone, as KeepSelection did; Ignore leaves the selection as it is and paints the rest.",
+			"A Roswaal objects page in the docs, with every setting.",
+		],
+		changed: [
+			"The blue palette and its preset are named Cyanotype; places saved with the old names open as before.",
+			"Flat, Gouache and Marker no longer push colour past the scene's own.",
+		],
+		fixed: ["NeonBloom no longer paints the bare paper past the page's edge."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.419",
 		date: "2026-12-19",
 		headline: "Capture: video at a size and frame rate you choose, with a countdown.",

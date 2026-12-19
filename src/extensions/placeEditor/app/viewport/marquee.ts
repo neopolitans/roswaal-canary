@@ -83,6 +83,13 @@ export interface ViewShot {
 	tan: number;
 	width: number;
 	height: number;
+	/**
+	 * Where the picture starts in the canvas, when it does not fill it (a
+	 * video's frame fitted inside: capture.ts's fittedRect): `width` and
+	 * `height` are then the picture's, and points are from the canvas's corner.
+	 */
+	left?: number;
+	top?: number;
 }
 
 /** The box between two corners, either way round. */
@@ -104,7 +111,10 @@ export function screenPoint(shot: ViewShot, point: ArrayLike<number>): [number, 
 	const aspect = shot.width / shot.height;
 	const sx = dot(shot.right) / z / (shot.tan * aspect);
 	const sy = dot(shot.up) / z / shot.tan;
-	return [((sx + 1) / 2) * shot.width, ((1 - sy) / 2) * shot.height];
+	const at: [number, number] = [((sx + 1) / 2) * shot.width, ((1 - sy) / 2) * shot.height];
+	if (shot.left) at[0] += shot.left;
+	if (shot.top) at[1] += shot.top;
+	return at;
 }
 
 /**

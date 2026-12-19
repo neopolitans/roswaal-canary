@@ -51,6 +51,7 @@ import {
 	type CaptureHidden,
 	type CaptureSize,
 	captureStill,
+	fittedRect,
 	type StillFormat,
 	stillType,
 	type VideoQuality,
@@ -59,6 +60,8 @@ import {
 	videoBitrate,
 	videoRate,
 	videoType,
+	viewNdc,
+	viewPixel,
 } from "./capture.js";
 import {
 	DepthChoice,
@@ -1936,6 +1939,7 @@ export class ViewportController {
 	): Grip | null {
 		if (!this.state.editable || !this.mover || !this.place?.stamp || !picks(this.state.tool))
 			return null;
+		if (!this.onPicture(x, y, box)) return null;
 		const eye = this.eye();
 		const d = this.rayAt(x, y, box);
 		const pivot = this.pivotGrip(x, y, box);
@@ -1961,7 +1965,7 @@ export class ViewportController {
 			return null;
 		const one = this.selection.length === 1 ? this.selection[0] : null;
 		const pivot = one !== null && this.movable(one) ? this.pivotOf(one) : null;
-		if (one === null || !pivot) return null;
+		if (one === null || !pivot || !this.onPicture(x, y, box)) return null;
 		const mark = screenPoint(this.shot(box), pivot.at);
 		return mark && Math.hypot(mark[0] - x, mark[1] - y) <= PIVOT_GRIP
 			? { index: one, at: pivot.at }
@@ -2326,7 +2330,22 @@ export class ViewportController {
 		return this.cam.target.map((v, a) => v + this.cam.dist * b[a]);
 	}
 
-	/** The way into the view through a point on it, in CSS pixels from its corner. */
+	/**
+	 * Whether a point on the canvas, in CSS pixels from its corner, is on the
+	 * picture: always, but in the bars beside a video's frame of another
+	 * shape (fittedRect). Nothing is picked, held or probed there.
+	 */
+	private onPicture(x: number, y: number, box: { width: number; height: number }): boolean {
+		return !this.recSize || viewNdc(x, y, box, this.recSize).inside;
+	}
+
+	/**
+	 * The way into the view through a point on it, in CSS pixels from its
+	 * corner: through the picture as it lies in the canvas (viewNdc), so
+	 * through a video's frame fitted inside it while one is recorded. A point
+	 * off the picture is the way on past its edge, which a drag that leaves
+	 * the frame follows.
+	 */
 	private rayAt(x: number, y: number, box: { width: number; height: number }): number[] {
 		const b = this.back();
 		const forward = b.map((v) => -v);
@@ -2337,8 +2356,10 @@ export class ViewportController {
 			right[0] * forward[1] - right[1] * forward[0],
 		];
 		const tan = Math.tan(this.fovY() / 2);
-		const sx = ((x / box.width) * 2 - 1) * tan * (box.width / box.height);
-		const sy = (1 - (y / box.height) * 2) * tan;
+		const picture = fittedRect(box, this.recSize);
+		const at = viewNdc(x, y, box, this.recSize);
+		const sx = at.x * tan * (picture.width / picture.height);
+		const sy = at.y * tan;
 		return [0, 1, 2].map((a) => forward[a] + right[a] * sx + up[a] * sy);
 	}
 
@@ -2380,8 +2401,8 @@ export class ViewportController {
 			right,
 			up,
 			tan: Math.tan(this.fovY() / 2),
-			width: box.width,
-			height: box.height,
+			// The picture's own size and place where a video's frame is fitted in the canvas.
+			...(this.recSize ? fittedRect(box, this.recSize) : { width: box.width, height: box.height }),
 		};
 	}
 
@@ -4288,6 +4309,7 @@ export class ViewportController {
 		const place = this.place;
 		if (!canvas || !place) return;
 		const box = canvas.getBoundingClientRect();
+		if (!this.onPicture(clientX - box.left, clientY - box.top, box)) return;
 		const found = probeAt(
 			place,
 			this.eye(),
@@ -6459,8 +6481,9 @@ export class ViewportController {
 		};
 		const idAt = (x: number, y: number) => {
 			const box = el.getBoundingClientRect();
-			const dpr = el.width / box.width;
-			return this.pickId(Math.floor((x - box.left) * dpr), Math.floor((y - box.top) * dpr));
+			// The pixel of what is drawn: the canvas's, or a video's frame's.
+			const at = viewPixel(x - box.left, y - box.top, box, el, this.recSize);
+			return at ? this.pickId(at[0], at[1]) : Promise.resolve(-1);
 		};
 		// The mouse over the view outlines, faintly, what a click there would pick:
 		// a ray against the parts' own shapes, once a frame while it moves.
@@ -6579,7 +6602,10 @@ export class ViewportController {
 				aiming = 0;
 				if (!aim || !this.place || pointers.size > 0 || !picks(this.state.tool)) return;
 				const box = el.getBoundingClientRect();
-				aimed = rayPick(this.place, this.eye(), this.rayAt(aim.x - box.left, aim.y - box.top, box));
+				const [x, y] = [aim.x - box.left, aim.y - box.top];
+				aimed = this.onPicture(x, y, box)
+					? rayPick(this.place, this.eye(), this.rayAt(x, y, box))
+					: -1;
 				hoverAimed();
 			});
 		});

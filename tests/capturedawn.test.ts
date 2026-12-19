@@ -26,7 +26,10 @@ import {
 	captureSize,
 	captureStill,
 	containScale,
+	fittedRect,
+	viewPixel,
 } from "../src/extensions/placeEditor/app/viewport/capture.js";
+import { screenPoint } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
@@ -406,6 +409,43 @@ describe.skipIf(!found)("a screenshot on Dawn", () => {
 		expect(barLight, fitted).toBe(0);
 		expect(filmLight / within, fitted).toBeGreaterThan(0.02);
 		expect(away / within, fitted).toBeLessThan(0.02);
+
+		// A click on the view while it shows the frame (the controller's id
+		// pick, by viewPixel): on the block where the view draws it, the block;
+		// at the picture's centre, what the frame's centre pixel holds; in a
+		// bar, nothing to ask the view for.
+		const forward = CAMERA.at.map((v, a) => v - CAMERA.eye[a]);
+		const long = Math.hypot(...forward);
+		const f = forward.map((v) => v / long);
+		const right = [-f[2] / Math.hypot(f[0], f[2]), 0, f[0] / Math.hypot(f[0], f[2])];
+		const up = [
+			right[1] * f[2] - right[2] * f[1],
+			right[2] * f[0] - right[0] * f[2],
+			right[0] * f[1] - right[1] * f[0],
+		];
+		const shot = {
+			eye: CAMERA.eye,
+			forward: f,
+			right,
+			up,
+			tan: Math.tan((CAMERA.fovY as number) / 2),
+			...fittedRect(VIEW, size),
+		};
+		const onBlock = screenPoint(shot, [0, 2, -14]) as [number, number];
+		expect(onBlock[0]).toBeCloseTo(VIEW.width / 2, 6);
+		const blockAt = viewPixel(onBlock[0], onBlock[1], VIEW, VIEW, size) as [number, number];
+		expect(await view.pick(CAMERA, blockAt[0], blockAt[1])).toBe(7002);
+		// Where the canvas's own pixel there would be asked for, without the fit: not the block's.
+		expect(blockAt[1]).not.toBe(Math.floor(onBlock[1]));
+		const centre = viewPixel(VIEW.width / 2, VIEW.height / 2, VIEW, VIEW, size);
+		expect(centre).toEqual([size.width / 2, size.height / 2]);
+		const atCentre = await view.pick(CAMERA, size.width / 2, size.height / 2);
+		expect([7001, 7002]).toContain(atCentre);
+		expect(viewPixel(VIEW.width / 2, bar / 2, VIEW, VIEW, size)).toBeNull();
+		// The frame's top row is the wall's or the sky's, never the block's or the floor's.
+		const top = viewPixel(VIEW.width / 2, bar + 0.5, VIEW, VIEW, size) as [number, number];
+		expect(top[1]).toBe(0);
+		expect([7003, -1]).toContain(await view.pick(CAMERA, top[0], top[1]));
 
 		// The outline is in the video only when it is not hidden: shown again,
 		// it moves the frame where it is; hidden, the frame is as before.

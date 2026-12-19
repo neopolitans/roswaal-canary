@@ -288,6 +288,77 @@ export function containScale(canvas: CaptureSize, frame: CaptureSize): [number, 
 	return [Math.max(1, c / f), Math.max(1, f / c)];
 }
 
+/** Where the picture is in the view's canvas, in the canvas's own units from its corner. */
+export interface FittedRect {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/**
+ * The picture's place in a canvas of `box`: all of it, or, while a video of
+ * another shape is recorded (`frame`), the rectangle the frame is fitted
+ * into, centred, as the view's shader draws it (containScale).
+ */
+export function fittedRect(box: CaptureSize, frame: CaptureSize | null): FittedRect {
+	if (!frame) return { left: 0, top: 0, width: box.width, height: box.height };
+	const [sx, sy] = containScale(box, frame);
+	const width = box.width / sx;
+	const height = box.height / sy;
+	return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
+}
+
+/**
+ * A point on the view's canvas (`x`, `y` from its corner, in `box`'s
+ * units) as the camera sees it: -1 to 1 across the picture, left to right,
+ * and -1 to 1 up it, with `inside` false for a point off the picture: in
+ * the bars beside a video's frame. Everything that turns a pointer into a
+ * ray or a pixel goes by this, so a click lands on what is drawn under it
+ * whether or not the picture fills the canvas. With no `frame` it is the
+ * sum it always was.
+ */
+export function viewNdc(
+	x: number,
+	y: number,
+	box: CaptureSize,
+	frame: CaptureSize | null,
+): { x: number; y: number; inside: boolean } {
+	if (!frame) {
+		const nx = (x / box.width) * 2 - 1;
+		const ny = 1 - (y / box.height) * 2;
+		return { x: nx, y: ny, inside: Math.abs(nx) <= 1 && Math.abs(ny) <= 1 };
+	}
+	const r = fittedRect(box, frame);
+	const nx = ((x - r.left) / r.width) * 2 - 1;
+	const ny = 1 - ((y - r.top) / r.height) * 2;
+	return { x: nx, y: ny, inside: Math.abs(nx) <= 1 && Math.abs(ny) <= 1 };
+}
+
+/**
+ * The pixel of the frame drawn that a point on the view's canvas is over,
+ * for picking by id: of `drawn`, the canvas's own pixels or a video's
+ * frame's. Null in the bars beside a video's frame, where nothing is.
+ */
+export function viewPixel(
+	x: number,
+	y: number,
+	box: CaptureSize,
+	drawn: CaptureSize,
+	frame: CaptureSize | null,
+): [number, number] | null {
+	if (!frame) {
+		const dpr = drawn.width / box.width;
+		return [Math.floor(x * dpr), Math.floor(y * dpr)];
+	}
+	const p = viewNdc(x, y, box, frame);
+	if (!p.inside) return null;
+	return [
+		Math.min(frame.width - 1, Math.floor(((p.x + 1) / 2) * frame.width)),
+		Math.min(frame.height - 1, Math.floor(((1 - p.y) / 2) * frame.height)),
+	];
+}
+
 /**
  * The pass that shows a video's frame in the view's canvas: one triangle
  * over the canvas, each pixel the frame's where containScale puts it, and

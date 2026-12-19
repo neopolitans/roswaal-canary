@@ -22,6 +22,7 @@ import {
 	containScale,
 	countdown,
 	customSize,
+	fittedRect,
 	JPEG_QUALITY,
 	readCaptureChoices,
 	type StillHost,
@@ -33,7 +34,10 @@ import {
 	videoSize,
 	videoType,
 	videoTypeText,
+	viewNdc,
+	viewPixel,
 } from "../src/extensions/placeEditor/app/viewport/capture.js";
+import { screenPoint } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 
 describe("a screenshot's size", () => {
 	const view = { width: 1600, height: 900 };
@@ -252,6 +256,99 @@ describe("a video's size and rate", () => {
 		expect(wx).toBeCloseTo(2.4 / (16 / 9), 6);
 		expect(wy).toBe(1);
 		expect(containScale({ width: 0, height: 0 }, { width: 1920, height: 1080 })).toEqual([1, 1]);
+	});
+});
+
+describe("a pointer on the view while a video of another shape is recorded", () => {
+	// A 3:2 view, in CSS pixels, its canvas twice that; a 16:9 video.
+	const box = { width: 900, height: 600 };
+	const canvas = { width: 1800, height: 1200 };
+	const frame = { width: 1920, height: 1080 };
+
+	it("is on the picture where the frame is fitted, with bars above and below", () => {
+		expect(fittedRect(box, frame)).toEqual({ left: 0, top: 46.875, width: 900, height: 506.25 });
+		// A wider view: bars at the sides.
+		const wide = fittedRect({ width: 1600, height: 450 }, frame);
+		expect(wide).toEqual({ left: 400, top: 0, width: 800, height: 450 });
+		// The same shape, or no video: all of the canvas.
+		expect(fittedRect({ width: 960, height: 540 }, frame)).toEqual({
+			left: 0,
+			top: 0,
+			width: 960,
+			height: 540,
+		});
+		expect(fittedRect(box, null)).toEqual({ left: 0, top: 0, width: 900, height: 600 });
+	});
+
+	it("maps the picture's corners to the frame's, and its centre to the centre", () => {
+		const r = fittedRect(box, frame);
+		const at = (x: number, y: number) => viewNdc(x, y, box, frame);
+		expect(at(r.left, r.top)).toEqual({ x: -1, y: 1, inside: true });
+		expect(at(r.left + r.width, r.top)).toEqual({ x: 1, y: 1, inside: true });
+		expect(at(r.left, r.top + r.height)).toEqual({ x: -1, y: -1, inside: true });
+		expect(at(r.left + r.width, r.top + r.height)).toEqual({ x: 1, y: -1, inside: true });
+		expect(at(450, 300)).toEqual({ x: 0, y: 0, inside: true });
+	});
+
+	it("is off the picture in the bars", () => {
+		expect(viewNdc(450, 20, box, frame).inside).toBe(false);
+		expect(viewNdc(450, 590, box, frame).inside).toBe(false);
+		expect(viewNdc(450, 60, box, frame).inside).toBe(true);
+		// The way on past the edge, for a drag that leaves the frame.
+		expect(viewNdc(450, 0, box, frame).y).toBeCloseTo(600 / 506.25, 9);
+		expect(viewPixel(450, 20, box, canvas, frame)).toBeNull();
+	});
+
+	it("picks the frame's pixel under the pointer, not the canvas's", () => {
+		const r = fittedRect(box, frame);
+		expect(viewPixel(450, 300, box, canvas, frame)).toEqual([960, 540]);
+		expect(viewPixel(r.left, r.top, box, canvas, frame)).toEqual([0, 0]);
+		// The far corner is the frame's last pixel, not one past it.
+		expect(viewPixel(r.left + r.width, r.top + r.height, box, canvas, frame)).toEqual([1919, 1079]);
+	});
+
+	it("is as it always was with no video", () => {
+		for (const [x, y] of [
+			[0, 0],
+			[450, 300],
+			[123.4, 567.8],
+			[900, 600],
+			[-30, 640],
+		]) {
+			const p = viewNdc(x, y, box, null);
+			// The sums rayAt and the id pick made before there was a frame to fit.
+			expect(p.x).toBe((x / box.width) * 2 - 1);
+			expect(p.y).toBe(1 - (y / box.height) * 2);
+			const dpr = canvas.width / box.width;
+			expect(viewPixel(x, y, box, canvas, null)).toEqual([
+				Math.floor(x * dpr),
+				Math.floor(y * dpr),
+			]);
+		}
+		expect(viewNdc(-30, 640, box, null).inside).toBe(false);
+	});
+
+	it("puts a point in the world where the frame shows it, and back", () => {
+		const shot = {
+			eye: [0, 0, 0],
+			forward: [0, 0, -1],
+			right: [1, 0, 0],
+			up: [0, 1, 0],
+			tan: Math.tan((35 * Math.PI) / 180),
+		};
+		const r = fittedRect(box, frame);
+		// Straight ahead: the picture's centre, which is the canvas's.
+		expect(screenPoint({ ...shot, ...r }, [0, 0, -10])).toEqual([450, 300]);
+		// The frame's top right corner: the picture's, below the canvas's own.
+		const corner = [shot.tan * (16 / 9) * 10, shot.tan * 10, -10];
+		const on = screenPoint({ ...shot, ...r }, corner) as [number, number];
+		expect(on[0]).toBeCloseTo(900, 9);
+		expect(on[1]).toBeCloseTo(46.875, 9);
+		const back = viewNdc(on[0], on[1], box, frame);
+		expect(back.x).toBeCloseTo(1, 9);
+		expect(back.y).toBeCloseTo(1, 9);
+		// With no video, the canvas's own size and corner, as before.
+		expect(screenPoint({ ...shot, ...box }, [0, 0, -10])).toEqual([450, 300]);
 	});
 });
 

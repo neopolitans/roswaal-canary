@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.416",
+		date: "2026-12-19",
+		headline: "A lit place no longer carries SSR's shader, and edits under a Sky stay light.",
+		fixed: [
+			"A place with lights had its parts drawn by shaders that carried SSR's code, unused, on every device. They no longer do.",
+			"Once a Sky's images were in, each edit gave the 3D view its lighting again, redrawing reflections and the light grid. Only a real lighting change does now.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.415",
 		date: "2026-12-19",
 		headline: "Capture: screenshots and videos of the 3D view.",

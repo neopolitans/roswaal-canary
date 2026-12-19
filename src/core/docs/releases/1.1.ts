@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.419",
+		date: "2026-12-19",
+		headline: "Capture: video at a size and frame rate you choose, with a countdown.",
+		added: [
+			"Capture has a Screenshot tab and a Video tab. Screenshot: the view's size, 2×, 4K or a size of your own, which can keep the view's shape; PNG or JPEG; Save image or Copy.",
+			"Video: 720p to 4K, 24, 30 or 60 fps, and Standard, High or Max quality, recorded at that size while the view on screen stays as it is. Sizes other than the view's need WebGPU. A 3-second countdown over the view, not in the video, comes first unless switched off.",
+			"While recording, a badge at the top shows the time and settings, with Stop and save. The choices are remembered.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.418",
 		date: "2026-12-19",
 		headline:

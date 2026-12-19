@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.153.0",
+	version: "0.154.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.154.0",
+			roswaal: "1.1.0-canary.419",
+			date: "2026-12-19",
+			text: "Capture v2 (capture.ts, CaptureMenu.tsx): Screenshot and Video tabs; WebGPU records into a hidden canvas at the video's size (setRecordTarget, recordPass fits it into the view with bars); videoRate capped at the display's rate; countdown() portalled over the view; viewNdc/viewPixel map pointers through the fitted picture while recording; choices in localStorage roswaal.capture.",
+		},
 		{
 			version: "0.153.0",
 			roswaal: "1.1.0-canary.418",

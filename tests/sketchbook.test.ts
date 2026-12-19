@@ -227,6 +227,8 @@ describe("SketchbookEffect, the class", () => {
 			"PaperTone:color",
 			"EdgeFade:number",
 			"DistanceFade:number",
+			"FocusDistance:number",
+			"InFocusRadius:number",
 			"KeepSelection:bool",
 			"HatchStyle:enum",
 			"ShadingStyle:enum",
@@ -248,6 +250,7 @@ describe("SketchbookEffect, the class", () => {
 			"Age:number",
 			"Fold:bool",
 			"NeonBloom:number",
+			"Reflections:number",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([

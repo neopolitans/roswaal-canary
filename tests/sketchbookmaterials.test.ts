@@ -904,6 +904,7 @@ type Inner = {
 
 function withDawn() {
 	const kept: Record<string, PropertyDescriptor | undefined> = {};
+	let createTexture: GPUDevice["createTexture"] | null = null;
 	beforeAll(() => {
 		if (!found) return;
 		Object.assign(globalThis, found.globals);
@@ -922,8 +923,22 @@ function withDawn() {
 			}),
 		});
 		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+		// The frame a page is drawn from, made so that it can be read back
+		// (viewOf's `under`): by every device, before a view has one.
+		const made = GPUDevice.prototype;
+		createTexture = made.createTexture;
+		const create = createTexture;
+		made.createTexture = function (this: GPUDevice, desc: GPUTextureDescriptor) {
+			return create.call(
+				this,
+				desc.label?.includes("the frame a SketchbookEffect reads")
+					? { ...desc, usage: desc.usage | 0x01 }
+					: desc,
+			);
+		};
 	});
 	afterAll(() => {
+		if (createTexture) GPUDevice.prototype.createTexture = createTexture;
 		for (const [key, was] of Object.entries(kept)) {
 			if (was) Object.defineProperty(globalThis, key, was);
 			else delete (globalThis as Record<string, unknown>)[key];
@@ -990,6 +1005,16 @@ async function viewOf(
 			await view.pipelinesReady();
 			for (let i = 0; i < 60; i++) await frame();
 			return shown();
+		},
+		/**
+		 * The frame the page last drawn was drawn from: the place as it is
+		 * drawn under a page, with the page's reflections (webgpu.ts's U.page),
+		 * which is what a part left alone is left as.
+		 */
+		async under(): Promise<Uint8Array> {
+			const now = stand.current();
+			if (!now || !inner.sketchSized) throw new Error("no page drawn");
+			return pixels(now.device, inner.sketchSized.frame);
 		},
 		async close() {
 			view.destroy();
@@ -1064,9 +1089,11 @@ describe.skipIf(!found)("SketchbookEffect's materials on Dawn", () => {
 		const kept = await v.drawn(
 			litFor(withEffect(lighting, { materials: { Metal: { keep: true } } }), v.features, true),
 		);
+		const keptFrom = await v.under();
 		// The same part by its tag, with no material kept.
 		await v.drawn(litFor(withEffect(lighting), v.features, true));
 		const tagged = await v.with(place(blocks, [RED.id]).place);
+		const taggedFrom = await v.under();
 		if (OUT) {
 			savePng(OUT, "test-keep-plain", plain, W, H);
 			savePng(OUT, "test-keep", kept, W, H);
@@ -1076,15 +1103,16 @@ describe.skipIf(!found)("SketchbookEffect's materials on Dawn", () => {
 		const face = faceOf(RED, W, H);
 		const said = [
 			`the red block's face, x ${face.x0}-${face.x1}, y ${face.y0}-${face.y1}`,
-			`bytes differing from the frame there: the page ${differing(plain, page, W, { inside: face })}, Metal kept ${differing(plain, kept, W, { inside: face })}, the part tagged ${differing(plain, tagged, W, { inside: face })}`,
+			`bytes differing from the frame there: the page ${differing(plain, page, W, { inside: face })}, Metal kept ${differing(keptFrom, kept, W, { inside: face })}, the part tagged ${differing(taggedFrom, tagged, W, { inside: face })}`,
 			`bytes differing from the page outside the block: kept ${differing(page, kept, W, { outside: [grown(red, 1)] })}, tagged ${differing(page, tagged, W, { outside: [grown(red, 1)] })}`,
 			`chroma there: the frame ${seenIn(plain, W, face).chroma.toFixed(1)}, the page ${seenIn(page, W, face).chroma.toFixed(1)}, kept ${seenIn(kept, W, face).chroma.toFixed(1)}`,
 		].join("\n");
 		if (OUT) writeFileSync(path.join(OUT, "test-keep.txt"), said);
 		expect(face.x1 - face.x0, said).toBeGreaterThan(20);
 		expect(differing(plain, page, W, { inside: face }), said).toBeGreaterThan(1000);
-		expect(differing(plain, kept, W, { inside: face }), said).toBe(0);
-		expect(differing(plain, tagged, W, { inside: face }), said).toBe(0);
+		// The frame the page was drawn from: the place with the page's reflections.
+		expect(differing(keptFrom, kept, W, { inside: face }), said).toBe(0);
+		expect(differing(taggedFrom, tagged, W, { inside: face }), said).toBe(0);
 		// Everything else is the page as it was.
 		expect(differing(page, kept, W, { outside: [grown(red, 1)] }), said).toBe(0);
 		expect(differing(page, tagged, W, { outside: [grown(red, 1)] }), said).toBe(0);
@@ -1104,10 +1132,11 @@ describe.skipIf(!found)("SketchbookEffect's materials on Dawn", () => {
 				true,
 			),
 		);
+		const taggedFrom = await v.under();
 		const page = await v.with(place(blocks).place);
 		if (OUT) savePng(OUT, "test-ignore-msaa4", tagged, W, H);
 		const face = faceOf(RED, W, H);
-		expect(differing(plain, tagged, W, { inside: face })).toBe(0);
+		expect(differing(taggedFrom, tagged, W, { inside: face })).toBe(0);
 		expect(differing(plain, page, W, { inside: face })).toBeGreaterThan(1000);
 		// The other material's settings are its own still, the tag set or not.
 		expect(differing(page, tagged, W, { inside: faceOf(DARK, W, H) })).toBe(0);

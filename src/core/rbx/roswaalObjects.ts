@@ -287,6 +287,28 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				unit: "studs",
 				description: "Past this distance the page is left a drawing; 0 paints it all.",
 			},
+			// As a DepthOfFieldEffect's two: a band of the place about a
+			// distance from the camera. DistanceFade is left a far cut of its
+			// own beside them, so a place that has one is drawn as it was.
+			{
+				name: "FocusDistance",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 4096,
+				unit: "studs",
+				description:
+					"The distance from the camera the page is painted about: nearer and farther than InFocusRadius from it, the page is left a drawing. 0 paints it all.",
+			},
+			{
+				name: "InFocusRadius",
+				kind: "number",
+				default: 10,
+				min: 0,
+				max: 2048,
+				unit: "studs",
+				description: "With a FocusDistance, how far either side of it is painted whole.",
+			},
 			{
 				name: "KeepSelection",
 				kind: "bool",
@@ -474,6 +496,18 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How far Neon's glow is painted instead, its colour bled into the wet paper round it; 0 leaves the glow as it is.",
+			},
+			{
+				name: "Reflections",
+				kind: "number",
+				// Under 1: a mirror's whole reflection is a second picture inside
+				// the first, and a page reads better with metals that only catch
+				// the light (captures, 19 Dec 2026).
+				default: 0.3,
+				min: 0,
+				max: 1,
+				description:
+					"How much of what the place reflects is painted: the sky, the place round the camera and an SSREffect's reflections. 1 paints them as the place has them, 0 none. The sky they show is the page's own soft tone, not the Sky's images.",
 			},
 		],
 	},

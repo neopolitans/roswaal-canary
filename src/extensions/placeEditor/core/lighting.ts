@@ -406,6 +406,15 @@ export interface SketchbookEffectSettings {
 	/** 0 to 1: how far Neon's glow is painted as a bloom in the paper instead. */
 	neonBloom?: number;
 	/**
+	 * 0 to 1: how much of what the place reflects is painted. Left out, all
+	 * of it, as a page was drawn before there was the setting.
+	 */
+	reflections?: number;
+	/** Studs from the camera the page is painted about; 0 or left out, all of it. */
+	focusDistance?: number;
+	/** Studs either side of `focusDistance` painted whole. */
+	inFocusRadius?: number;
+	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
 	 * first for a material. Left out where there is none.
@@ -510,6 +519,9 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		age: v.Age as number,
 		fold: v.Fold === true,
 		neonBloom: v.NeonBloom as number,
+		reflections: v.Reflections as number,
+		focusDistance: v.FocusDistance as number,
+		inFocusRadius: v.InFocusRadius as number,
 		...(Object.keys(materials).length > 0 ? { materials } : {}),
 	};
 }

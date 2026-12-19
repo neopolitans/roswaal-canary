@@ -114,7 +114,10 @@ describe("the place's shader", () => {
 	 * share of its light and its sun highlight (17 Dec 2026);
 	 * a SketchbookEffect's mask of the picked parts took an entry point beside
 	 * the Highlights' (fsPicked, 19 Dec 2026), which no lit pipeline runs,
-	 * and its slots another (fsSlot), as little run.
+	 * and its slots another (fsSlot), as little run;
+	 * a SketchbookEffect's page took a share of a part's reflections and
+	 * its own tone for the sky they see (U.page, 19 Dec 2026): with no page a
+	 * multiply by 1 and the sky as it was.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -123,12 +126,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			94426,
-			"6e11a79542f75a599f08489c28f4ce1c7d1f550b30a4424ee7279a221aea1bbe",
+			95151,
+			"08b8450d539ef9423a1ef51923951a004cd24b61807aed94e56077e3d806cff5",
 		]);
 		expect(hash(true)).toEqual([
-			94442,
-			"3cff361c75d52c9b917c5ba663beb8cbc31978ec1a54da10e3b5472e8c3a0538",
+			95167,
+			"22c90cb2ad8164f220453a31f10dfaf7d36b8088e9a871ac3184b96e94c2b8a6",
 		]);
 	});
 });

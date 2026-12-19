@@ -113,7 +113,7 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
 	distanceFade: 0,
-	keepSelection: true,
+	keepSelection: false,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 };
@@ -210,7 +210,7 @@ describe("SketchbookEffect, the class", () => {
 		]);
 		expect(written.HatchStyle).toBe("Crosshatch");
 		expect(written.ShadingStyle).toBe("Wash");
-		expect(written.KeepSelection).toBe(true);
+		expect(written.KeepSelection).toBe(false);
 		expect(written.LineWidth).toBeCloseTo(1.6, 6);
 		expect(newRoswaalObject("SketchbookEffect", "Workspace")).toMatch(/is added in Lighting/);
 	});
@@ -227,7 +227,7 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.wash).toBe(0.6);
 		expect(effect.edgeFade).toBe(0.3);
 		expect(effect.distanceFade).toBe(0);
-		expect(effect.keepSelection).toBe(true);
+		expect(effect.keepSelection).toBe(false);
 		expect(effect.hatchStyle).toBe("Crosshatch");
 		expect(effect.shadingStyle).toBe("Wash");
 		effect.lineColor.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));

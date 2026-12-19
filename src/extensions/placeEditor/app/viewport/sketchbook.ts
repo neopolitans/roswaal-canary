@@ -118,7 +118,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	paperColor: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
 	distanceFade: 0,
-	keepSelection: true,
+	keepSelection: false,
 };
 
 /** The styles as the shaders are told them: each its place here. */

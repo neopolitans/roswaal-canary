@@ -270,7 +270,9 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "KeepSelection",
 				kind: "bool",
-				default: true,
+				// Off: the author's call (19 Dec 2026). On, every click leaves the
+				// rest of the page a drawing, striking but tiring for everyday editing.
+				default: false,
 				description: "With something selected, it alone is painted and the rest left a drawing.",
 			},
 			{

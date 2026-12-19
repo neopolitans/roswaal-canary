@@ -21,6 +21,7 @@ import {
 } from "../src/app/placeHistory.js";
 import {
 	isMove,
+	numberedAsAnswered,
 	onPlaceServer,
 	PlaceRefusal,
 	type PlaceServerEvent,
@@ -1319,5 +1320,58 @@ describe("the place's queue of changes", () => {
 		expect(place.sent.map((s) => s.label)).toEqual(["b", "a"]);
 		expect(historyOf(key).redo).toHaveLength(2);
 		expect(thrown.map((err) => (err as Error).message)).toEqual(["a fault in the asker"]);
+	});
+
+	it("says a move was shown ahead of its answer, with its step, and not one that waits for its answer", async () => {
+		const key = project();
+		const place = host("v", { hold: true });
+		view();
+		const drag = move("drag");
+		const dragged = queueChange(key, {
+			kept: "before the drag",
+			at: "v",
+			send: async () => ({ stamp: await place.take("v", "drag"), step: drag }),
+		});
+		await place.release();
+		await dragged;
+		made(key, "v.1", [edit("a"), ...historyOf(key).undo]);
+		const said: string[] = [];
+		const how: StepHow = { ...place.how, shown: (step) => said.push(step.label) };
+		// The drag's undo is on screen as it is pressed: said then, before its answer.
+		queueStep(key, "undo", how);
+		expect(said).toEqual(["drag"]);
+		// A value's undo is not shown ahead, and neither is said.
+		queueStep(key, "undo", how);
+		expect(said).toEqual(["drag"]);
+		await place.release();
+		await place.release();
+		expect(place.done).toEqual(["drag", "a"]);
+	});
+
+	it("knows which versions number the instances as the last answer's does", async () => {
+		const key = project();
+		const place = host("v");
+		made(key, "v", [rename("Name"), edit("a"), edit("b")]);
+		// Nothing answered yet: only the history's own version.
+		expect(numberedAsAnswered(key, "v")).toBe(true);
+		expect(numberedAsAnswered(key, "u")).toBe(false);
+		// Values put back leave every number as it was, whatever version the rows were read at.
+		queueStep(key, "undo", place.how);
+		await settle();
+		queueStep(key, "undo", place.how);
+		await settle();
+		expect(historyOf(key).stamp).toBe("v.2");
+		for (const stamp of ["v", "v.1", "v.2"]) expect(numberedAsAnswered(key, stamp)).toBe(true);
+		// A Name put back sorts its instance elsewhere: only the answer's own version holds.
+		queueStep(key, "undo", place.how);
+		await settle();
+		expect(numberedAsAnswered(key, "v.3")).toBe(true);
+		for (const stamp of ["v", "v.1", "v.2"]) expect(numberedAsAnswered(key, stamp)).toBe(false);
+		// A history something else wrote on is at a version no answer here gave.
+		setHistory(key, recorded(historyOf(key), edit("c"), "elsewhere"));
+		expect(numberedAsAnswered(key, "v.3")).toBe(false);
+		expect(numberedAsAnswered(key, "elsewhere")).toBe(true);
+		// And a project with no history has no version to be numbered as.
+		expect(numberedAsAnswered(project(), "v")).toBe(false);
 	});
 });

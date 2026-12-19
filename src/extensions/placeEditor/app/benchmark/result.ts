@@ -154,6 +154,26 @@ export interface BenchmarkLevelResult {
 	pixels?: true;
 }
 
+/**
+ * The stations of Roswaal's own effects (stations.ts's EFFECT_STATIONS), as
+ * a level's are kept: a row a variant, each station's first its place
+ * without the effect. Apart from the levels, so never in a score nor
+ * compared as the benchmark's stations are.
+ */
+export interface BenchmarkEffectsResult {
+	/** EFFECT_STATIONS_VERSION: which scenes and variants these are. */
+	version: number;
+	/** "Level 19", or "Level 19 (the run's is Level 13)" where the run's own draws neither effect. */
+	label: string;
+	/** The level the variants were drawn at: the run's, or the first that draws the effects. */
+	level: number;
+	canvas: { width: number; height: number };
+	antialias: string;
+	stations: BenchmarkStationResult[];
+	/** The stations nothing was measured for, and why each effect is not drawn here. */
+	notDrawn: { n: number; id: string; name: string; why: string }[];
+}
+
 export interface BenchmarkResult {
 	benchmark: number;
 	seed: number;
@@ -198,6 +218,12 @@ export interface BenchmarkResult {
 	pixelRatio: number;
 	userAgent: string;
 	levels: BenchmarkLevelResult[];
+	/**
+	 * Roswaal's own effects, measured after the levels in a Current settings
+	 * run that was given their stations. Absent in every other kind of run,
+	 * and in a file from before them.
+	 */
+	effects?: BenchmarkEffectsResult;
 	/** Stopped before the end: what was measured so far. */
 	cancelled?: boolean;
 }
@@ -489,7 +515,96 @@ export function benchmarkReport(result: BenchmarkResult): string {
 			}
 		}
 	}
+	if (result.effects) lines.push(...effectsReport(result.effects, result));
 	return lines.join("\n");
+}
+
+/** A column for "19 Sketchbook · SketchbookEffect", the longest of the effects' rows. */
+const EFFECT_NAME = 34;
+
+/** The stages an effect's own work is in, beside the place's pass its reflections are followed in. */
+const EFFECT_STAGES: readonly StageRow["stage"][] = [
+	"ssrFrame",
+	"sketchbook",
+	"place",
+	"composite",
+];
+
+/**
+ * What an effect's variant costs over its station's first, the place
+ * without it: by the GPU's own time where the run has it, else by the
+ * frame. NaN for the first itself, and where either was not measured.
+ */
+export function effectCost(
+	effects: BenchmarkEffectsResult,
+	row: BenchmarkStationResult,
+	gpu: boolean,
+): number {
+	const without = effects.stations.find((s) => s.n === row.n);
+	if (!without || without === row) return Number.NaN;
+	return stationTime(row.still, gpu) - stationTime(without.still, gpu);
+}
+
+/**
+ * The effects in a line, for the run's end: what each variant costs, and
+ * each station not drawn with why.
+ */
+export function effectsSummary(result: BenchmarkResult): string {
+	const effects = result.effects;
+	if (!effects) return "";
+	const costs = effects.stations
+		.map((s) => [s, effectCost(effects, s, result.gpuTimers)] as const)
+		.filter(([, cost]) => Number.isFinite(cost))
+		.map(([s, cost]) => `${s.variant} ${cost >= 0 ? "+" : "−"}${msText(Math.abs(cost))}`);
+	const not = effects.notDrawn.map((s) => `${s.name} not drawn here (${s.why})`);
+	return [
+		...(costs.length > 0 ? [`Roswaal's effects at ${effects.label}: ${costs.join(", ")}`] : []),
+		...not,
+	].join(". ");
+}
+
+/** The effects' section of a report: a line a variant with what it costs, the stations not drawn, then the stages. */
+function effectsReport(effects: BenchmarkEffectsResult, result: BenchmarkResult): string[] {
+	const lines = [""];
+	const measured = effects.stations.length > 0;
+	lines.push(
+		`Roswaal's effects${measured ? ` · ${effects.label} · ${effects.canvas.width}×${effects.canvas.height} · ${effects.antialias}` : ""} · not in the score`,
+	);
+	if (measured)
+		lines.push(
+			`  ${"Station".padEnd(EFFECT_NAME)}${"GPU".padStart(10)}${(result.measure === "busy" ? "Interval" : "Waited").padStart(10)}${"CPU".padStart(10)}${"Orbit".padStart(10)}${"Costs".padStart(11)}`,
+		);
+	for (const s of effects.stations) {
+		const orbit = s.moving[0];
+		const cost = effectCost(effects, s, result.gpuTimers);
+		const costs = Number.isFinite(cost) ? `${cost >= 0 ? "+" : "−"}${msText(Math.abs(cost))}` : "";
+		lines.push(
+			`  ${`${String(s.n).padStart(2)} ${s.name} · ${s.variant}`.padEnd(EFFECT_NAME)}${msText(s.still.gpuMs ?? Number.NaN).padStart(10)}${msText(s.still.median).padStart(10)}${msText(s.still.cpuMs ?? Number.NaN).padStart(10)}${msText(orbit ? (orbit.gpu.length > 0 ? orbit.gpuTotal.median : orbit.median) : Number.NaN).padStart(10)}${costs.padStart(11)}`,
+		);
+	}
+	for (const s of effects.notDrawn)
+		lines.push(`  ${String(s.n).padStart(2)} ${s.name}: not drawn here (${s.why})`);
+	if (measured)
+		lines.push(
+			`  Costs: each variant's ${result.gpuTimers ? "GPU time" : "frame"} over its station's place without the effect.`,
+		);
+	const staged = effects.stations.filter((s) => s.gpu.length > 0);
+	if (staged.length > 0) {
+		lines.push("");
+		lines.push("  Each variant's GPU stages for the effect:");
+		for (const s of staged)
+			lines.push(
+				`  ${`${String(s.n).padStart(2)} ${s.name} · ${s.variant}`.padEnd(EFFECT_NAME)}${EFFECT_STAGES.map(
+					(stage) => {
+						const row = s.gpu.find((r) => r.stage === stage);
+						return row ? `${STAGE_SHORT[stage]} ${msText(row.median)}` : "";
+					},
+				)
+					.filter(Boolean)
+					.join(" · ")}`,
+			);
+	}
+	return lines;
 }
 
 /** A station's time by the GPU, where it has timers, else by the frame. */

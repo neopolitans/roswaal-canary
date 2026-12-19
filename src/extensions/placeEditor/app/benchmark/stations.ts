@@ -12,16 +12,38 @@
  * A benchmark is frozen once released: a changed scene, or a change in how
  * it is measured, is the next one, so a score always says what it measured.
  * Change BENCHMARK_VERSION with it.
+ *
+ * Roswaal's own effects have stations of their own (EFFECT_STATIONS), kept
+ * out of the benchmark's seventeen and its score: an SSREffect and a
+ * SketchbookEffect are canary's tests, drawn by WebGPU alone and from Level
+ * 19, so a run measures them only where they are drawn (effectGate.ts) and
+ * a score from before them still compares.
  */
 
+import {
+	type AttributeEntry,
+	attributeValue,
+	defaultAttribute,
+	encodeAttributes,
+	encodeTags,
+	NEW_ATTRIBUTE_TYPES,
+} from "../../../../core/rbx/attributes.js";
 import { outlinePlace } from "../../../../core/rbx/browse.js";
 import type { Prop, PropType, RbxDocument, RbxInstance } from "../../../../core/rbx/dom.js";
+import {
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_TAG,
+	type RoswaalValue,
+	writeMaterialWeights,
+} from "../../../../core/rbx/roswaalObjects.js";
 import { readLighting } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import type { FileMesh } from "../../core/mesh.js";
 import { benchmarkAsset, benchmarkContent, buildPlaceScene } from "../../core/scene.js";
 import type { ViewportPlace } from "../viewport/controller.js";
 import { loadTanks, loadTextures, TANK_NAMES, TEXTURE_NAMES } from "./assets.js";
+import type { StationEffect } from "./effectGate.js";
 
 /**
  * 2: Benchmark 1's scenes, measured with the GPU kept busy (two frames in
@@ -74,6 +96,12 @@ export interface Station {
 	variants: StationVariant[];
 	/** Each of the controls' motions measured, rather than one orbit: the Moving station. */
 	allMotions?: boolean;
+	/**
+	 * The effect of Roswaal's own it measures: one of EFFECT_STATIONS, whose
+	 * first variant is its place without the effect, for the rest to be
+	 * set against.
+	 */
+	effect?: StationEffect;
 }
 
 // -- making instances ---------------------------------------------------------------
@@ -110,6 +138,53 @@ function inst(
 	};
 	for (const child of children) child.parent = made;
 	return made;
+}
+
+/**
+ * One of Roswaal's own objects as a place holds it (`roswaalObjects.ts`): a
+ * tagged Folder with its class and every setting as attributes, each
+ * written as the editor writes one of its kind. `settings` are those not
+ * left at their defaults.
+ */
+function roswaal(
+	className: string,
+	settings: Readonly<Record<string, RoswaalValue>> = {},
+	children: RbxInstance[] = [],
+): RbxInstance {
+	const known = ROSWAAL_CLASSES[className];
+	const attribute = (name: string, kind: string, value: unknown): AttributeEntry => {
+		const type = NEW_ATTRIBUTE_TYPES[kind];
+		const blank = { name, type, value: defaultAttribute(type) };
+		return { ...blank, value: attributeValue(blank, value) };
+	};
+	const entries = [attribute(ROSWAAL_CLASS_ATTRIBUTE, "string", known.name)];
+	for (const setting of known.settings) {
+		const value = Object.hasOwn(settings, setting.name) ? settings[setting.name] : setting.default;
+		entries.push(
+			setting.kind === "bool"
+				? attribute(setting.name, "boolean", value)
+				: setting.kind === "number"
+					? attribute(setting.name, "number", value)
+					: setting.kind === "color"
+						? attribute(setting.name, "Color3", value)
+						: setting.kind === "materials"
+							? attribute(
+									setting.name,
+									"string",
+									writeMaterialWeights(value as Readonly<Record<string, number>>),
+								)
+							: attribute(setting.name, "string", value),
+		);
+	}
+	return inst(
+		"Folder",
+		known.name,
+		{
+			Tags: ["SharedString", encodeTags([ROSWAAL_TAG])],
+			AttributesSerialize: ["String", encodeAttributes(entries)],
+		},
+		children,
+	);
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -223,7 +298,8 @@ function materialsPlace(): ViewportPlace {
 	return placeOf(parts);
 }
 
-function shapesPlace(): ViewportPlace {
+/** The Shapes station's parts: 200 of each of six shapes over a baseplate. */
+function shapeParts(): RbxInstance[] {
 	const rand = seeded(BENCHMARK_SEED + 3);
 	const parts = [baseplate()];
 	const kinds: { className?: string; shape?: number; mesh?: number }[] = [
@@ -257,7 +333,11 @@ function shapesPlace(): ViewportPlace {
 			);
 		}
 	});
-	return placeOf(parts);
+	return parts;
+}
+
+function shapesPlace(): ViewportPlace {
+	return placeOf(shapeParts());
 }
 
 function skyLightPlace(): ViewportPlace {
@@ -896,5 +976,148 @@ export const STATIONS: readonly Station[] = [
 		pose: { eye: [-500, 380, -500], at: [0, 0, 0] },
 		variants: one(densePlace),
 		allMotions: true,
+	},
+];
+
+// -- Roswaal's own effects: see EFFECT_STATIONS ---------------------------------------
+
+/**
+ * The SSR station's place: a floor that reflects, as the Reflections
+ * station's does, and what an SSREffect has to find on screen for it: a wall
+ * of coloured blocks, Neon posts, plain blocks, Metal ones, and balls more
+ * reflective along their row. `effect`: the SSREffect's settings, or none of it.
+ */
+function ssrPlace(effect?: Readonly<Record<string, RoswaalValue>>): ViewportPlace {
+	const parts = [
+		part({ at: [0, -0.5, 0], size: [400, 1, 400], colour: [60, 62, 70], reflectance: 0.3 }),
+	];
+	for (let i = 0; i < 12; i++)
+		parts.push(part({ at: [-66 + i * 12, 12, -44], size: [12, 24, 2], colour: hue(i / 12) }));
+	for (let i = 0; i < 6; i++)
+		parts.push(
+			part({ at: [-50 + i * 20, 7, -26], size: [2, 14, 2], material: "Neon", colour: hue(i / 6) }),
+		);
+	for (let x = 0; x < 8; x++) {
+		parts.push(
+			part({ at: [-42 + x * 12, 3, -10], size: [6, 6, 6], colour: hue(x / 8, 0.6, 0.9) }),
+			part({
+				at: [-42 + x * 12, 3, 6],
+				size: [6, 6, 6],
+				material: "Metal",
+				colour: [200 - x * 12, 200, 210],
+			}),
+			part({
+				at: [-42 + x * 12, 3, 22],
+				size: [6, 6, 6],
+				shape: 0,
+				reflectance: 0.25 + (x / 7) * 0.75,
+				colour: [90, 95, 105],
+			}),
+		);
+	}
+	return placeOf(parts, effect ? [roswaal("SSREffect", effect)] : []);
+}
+
+/**
+ * The Sketchbook station's place: the Shapes station's 1,200 parts, whose
+ * edges are the page's lines, with a row of Neon blocks for NeonBloom and a
+ * row of Metal balls for a material's own settings. `effect`: the
+ * SketchbookEffect's settings, or none of it; `materials`, its
+ * SketchbookMaterialProperties.
+ */
+function sketchbookPlace(
+	effect?: Readonly<Record<string, RoswaalValue>>,
+	materials: readonly Readonly<Record<string, RoswaalValue>>[] = [],
+): ViewportPlace {
+	const parts = shapeParts();
+	for (let i = 0; i < 10; i++)
+		parts.push(
+			part({
+				at: [-54 + i * 12, 12, 60],
+				size: [5, 5, 5],
+				material: "Neon",
+				colour: hue(i / 10),
+			}),
+			part({
+				at: [-54 + i * 12, 12, 76],
+				size: [6, 6, 6],
+				shape: 0,
+				material: "Metal",
+				colour: [190, 195, 205],
+			}),
+		);
+	return placeOf(
+		parts,
+		effect
+			? [
+					roswaal(
+						"SketchbookEffect",
+						effect,
+						materials.map((m) => roswaal("SketchbookMaterialProperties", m)),
+					),
+				]
+			: [],
+	);
+}
+
+/**
+ * 1: the effect stations as first made. Their scenes and variants change
+ * with this, as the benchmark's do with BENCHMARK_VERSION: a run says which
+ * it measured.
+ */
+export const EFFECT_STATIONS_VERSION = 1;
+
+/** A variant's label where it is its station's place without the effect. */
+export const WITHOUT_EFFECT = "Without";
+
+/**
+ * A station for each effect of Roswaal's own, after the benchmark's: its
+ * place without the effect first, then with it as it is added, then
+ * heavier and lighter settings, so what the effect costs is one variant's
+ * time less another's on the same device, level and frame.
+ */
+export const EFFECT_STATIONS: readonly Station[] = [
+	{
+		n: 18,
+		id: "ssr",
+		name: "SSR",
+		measures: "An SSREffect over a reflective floor: the frame kept, and the rays followed",
+		pose: { eye: [0, 22, 70], at: [0, 3, 0] },
+		effect: "ssr",
+		variants: [
+			{ label: WITHOUT_EFFECT, place: () => ssrPlace() },
+			{ label: "SSREffect", place: () => ssrPlace({}) },
+			// Every SmoothPlastic and Metal part reflecting, not the floor and the balls alone.
+			{
+				label: "Materials",
+				place: () => ssrPlace({ Materials: { SmoothPlastic: 0.5, Metal: 1 } }),
+			},
+		],
+	},
+	{
+		n: 19,
+		id: "sketchbook",
+		name: "Sketchbook",
+		measures: "A SketchbookEffect over many shapes: its edges, washes and page",
+		pose: { eye: [0, 90, 170], at: [0, 0, 0] },
+		effect: "sketchbook",
+		variants: [
+			{ label: WITHOUT_EFFECT, place: () => sketchbookPlace() },
+			{ label: "SketchbookEffect", place: () => sketchbookPlace({}) },
+			// What asks most of a page: the sun's own shade read, the far drawn
+			// lighter, Neon bled into the paper, and a material with its own styles.
+			{
+				label: "Heavier",
+				place: () =>
+					sketchbookPlace({ HatchBy: "Light", AerialPerspective: 0.6, NeonBloom: 0.8 }, [
+						{ Material: "Metal", HatchStyle: "Stipple", ShadingStyle: "Gouache" },
+					]),
+			},
+			// And least: no colour and no hatching, the lines on the paper alone.
+			{
+				label: "Lines only",
+				place: () => sketchbookPlace({ ColorTransparency: 1, ShadingTransparency: 1 }),
+			},
+		],
 	},
 ];

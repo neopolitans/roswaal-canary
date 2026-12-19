@@ -516,7 +516,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const v = await viewOf(scene, 21);
 		const lit = litFor(withEffect(lighting), v.features, true);
 		const all = await v.drawn(lit);
-		v.view.setSelection(tintedOutline(rows[1], 255));
+		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const picked = await v.again();
 		// Pointed at and not picked: nothing is kept for it.
 		v.view.setSelection(tintedOutline(rows[1], 105));
@@ -525,7 +525,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const cleared = await v.again();
 		// KeepSelection off: the selection changes nothing but its outline.
 		await v.drawn(litFor(withEffect(lighting, { keepSelection: false }), v.features, true));
-		v.view.setSelection(tintedOutline(rows[1], 255));
+		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const outlined = await v.again();
 		expect(v.view.gpuErrors()).toEqual([]);
 		savePng("selection-none", all);

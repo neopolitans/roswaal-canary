@@ -1066,6 +1066,19 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						/>
 					</Row>
 				)}
+				{IS_CANARY && (
+					<Row
+						label="Sketchbook effect"
+						help="A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on."
+					>
+						<Toggle
+							on={prefs.sketchbookEffect && prefs.roswaalObjects}
+							onChange={(on) => onPrefs({ sketchbookEffect: on })}
+							label={prefs.sketchbookEffect && prefs.roswaalObjects ? "On" : "Off"}
+							disabled={!prefs.roswaalObjects}
+						/>
+					</Row>
+				)}
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

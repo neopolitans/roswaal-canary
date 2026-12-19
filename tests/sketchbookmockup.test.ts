@@ -900,7 +900,15 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const sketchbook = { ...lighting.post, sketchbook: effect };
 				view.setLighting(litFor({ ...lighting, post: sketchbook }, features, true));
 				const row = selected ? nearestRow(place, scene.selection.at) : null;
-				view.setSelection(row ? tintedOutline(row, 255) : new Float32Array(0));
+				// The part's id is its row's fourteenth word: what the view keeps in colour.
+				const id = row ? new Uint32Array(row.buffer, row.byteOffset, SCENE_STRIDE)[13] : -1;
+				view.setSelection(
+					row ? tintedOutline(row, 255) : new Float32Array(0),
+					row ? new Set([id]) : undefined,
+				);
+				// The effect's passes are built away from the frame: drawn once they are.
+				await frame();
+				await view.pipelinesReady();
 				for (let i = 0; i < 8; i++) await frame();
 				const refused = view.gpuErrors();
 				if (refused.length > 0) throw new Error(refused.join("\n"));
@@ -908,6 +916,8 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			},
 			/** The page for some settings, read back; `selected`, with the scene's selection. */
 			async page(settings: SketchbookSettings, selected = false): Promise<Uint8Array> {
+				// On its own paper from the one frame drawn: a paper is made a part at a time.
+				await passes.papered(settings.paperType);
 				const encoder = device.createCommandEncoder();
 				passes.draw(
 					encoder,
@@ -1082,6 +1092,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const washes = sketchbookWashes(settings);
 				const samples: number[][] = names.map(() => []);
 				for (let i = 0; i < 80; i++) {
+					await made.passes.papered(settings.paperType);
 					made.draw(settings, selected, stamp, (encoder) => {
 						encoder.resolveQuerySet(queries, 0, names.length * 2, resolved, 0);
 						encoder.copyBufferToBuffer(resolved, 0, read, 0, names.length * 16);

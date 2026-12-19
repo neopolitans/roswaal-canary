@@ -49,6 +49,7 @@ import {
 	sketchbookDrawn,
 	sketchbookNotes,
 	sketchbookPaper,
+	sketchbookPaperLater,
 	sketchbookSettings,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
@@ -688,6 +689,16 @@ describe("the sketchbook's paper", () => {
 			if (type !== "ColdPress") expect(spread.ColdPress).toBeGreaterThan(spread[type]);
 			if (type !== "HotPress") expect(spread.HotPress).toBeLessThan(spread[type]);
 		}
+	});
+
+	it("is the same paper made a few rows at a time, whatever its type", async () => {
+		for (const type of ["Sketchbook", "Toned"] as const)
+			expect(await sketchbookPaperLater(type)).toEqual(sketchbookPaper(type));
+		// Rows asked for alone are written into the paper given, the rest left.
+		const part = sketchbookPaper("ColdPress", new Uint8Array(n * n * 4), 8, 10);
+		const whole = sketchbookPaper("ColdPress");
+		expect(part.subarray(8 * n * 4, 10 * n * 4)).toEqual(whole.subarray(8 * n * 4, 10 * n * 4));
+		expect(part.subarray(0, 8 * n * 4).every((b) => b === 0)).toBe(true);
 	});
 
 	it("repeats with no seam on any paper: its height's step across an edge is no more than within", () => {

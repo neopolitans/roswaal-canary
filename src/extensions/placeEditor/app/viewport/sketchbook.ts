@@ -102,6 +102,8 @@ export interface SketchbookSettings {
 	distanceFade: number;
 	/** With something selected, it alone is painted, and the rest left a drawing. */
 	keepSelection: boolean;
+	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
+	steadyHand: number;
 }
 
 export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
@@ -130,6 +132,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	edgeFade: 0.3,
 	distanceFade: 0,
 	keepSelection: false,
+	steadyHand: 0.7,
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -286,6 +289,15 @@ export interface SketchbookFrame {
 	/** The output's size in pixels, which is the colour's and the depth's too. */
 	width: number;
 	height: number;
+	/**
+	 * How far the camera is moving, from 0 (at rest) to 1. The lines' waver
+	 * and the pen's lifts are read from the screen, so a line crossing it
+	 * changes shape and breaks as it goes: moving, the hand is steadied (the
+	 * waver and the lifts eased most of the way out, and pencil's strokes
+	 * evened), and is its own again at rest. The paper stays where it is, as
+	 * paper does, and the hatching is on the surfaces either way.
+	 */
+	moving?: number;
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
@@ -391,7 +403,7 @@ export function sketchbookUniforms(
 			Math.max(0, SKETCHBOOK_HATCH_STYLES.indexOf(s.hatchStyle)),
 			Math.max(0, SKETCHBOOK_SHADING_STYLES.indexOf(s.shadingStyle)),
 			s.intensity,
-			0,
+			Math.min(1, Math.max(0, frame.moving ?? 0)) * s.steadyHand,
 		],
 		52,
 	);
@@ -481,9 +493,6 @@ function paperHeight(type: SketchbookPaperType, x: number, y: number): number {
 	return tooth + fibre + grain;
 }
 
-/** What every paper holds besides its height: green, blue and alpha, as `sketchbookPaper` says. */
-let paperShared: Uint8Array | null = null;
-
 /**
  * A paper, made once: SKETCHBOOK_PAPER_SIZE texels a side of red, green,
  * blue and alpha, repeating at every edge. Red is the paper's height, each
@@ -493,34 +502,56 @@ let paperShared: Uint8Array | null = null;
  * to a side, for where a line strays and where a pen lifts; the three are
  * the same on every paper, so a page of one type is a page of another with
  * the paper changed under it. Roswaal's own, from arithmetic alone: no file.
+ *
+ * `into`, `from` and `to`: rows `from` up to `to` alone, written into a paper
+ * begun before, for `sketchbookPaperLater` to make it a part at a time.
  */
-export function sketchbookPaper(type: SketchbookPaperType = "Sketchbook"): Uint8Array {
+export function sketchbookPaper(
+	type: SketchbookPaperType = "Sketchbook",
+	into?: Uint8Array,
+	from = 0,
+	to = SKETCHBOOK_PAPER_SIZE,
+): Uint8Array {
 	const n = SKETCHBOOK_PAPER_SIZE;
+	const out = into ?? new Uint8Array(n * n * 4);
 	const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
-	if (!paperShared) {
-		paperShared = new Uint8Array(n * n * 4);
-		for (let y = 0; y < n; y++)
-			for (let x = 0; x < n; x++) {
-				const u = (x + 0.5) / n;
-				const v = (y + 0.5) / n;
-				const cloud =
-					tiledNoise(u * 16, v * 16, 16, 16, 6) * 0.5 +
-					tiledNoise(u * 32, v * 32, 32, 32, 7) * 0.3 +
-					tiledNoise(u * 64, v * 64, 64, 64, 8) * 0.2;
-				paperShared.set(
-					[
-						0,
-						byte(cloud),
-						byte(tiledNoise(u * 64, v * 64, 64, 64, 9)),
-						byte(tiledNoise(u * 64, v * 64, 64, 64, 10)),
-					],
-					(y * n + x) * 4,
-				);
-			}
+	for (let y = from; y < to; y++)
+		for (let x = 0; x < n; x++) {
+			const u = (x + 0.5) / n;
+			const v = (y + 0.5) / n;
+			const cloud =
+				tiledNoise(u * 16, v * 16, 16, 16, 6) * 0.5 +
+				tiledNoise(u * 32, v * 32, 32, 32, 7) * 0.3 +
+				tiledNoise(u * 64, v * 64, 64, 64, 8) * 0.2;
+			out.set(
+				[
+					byte(paperHeight(type, x, y)),
+					byte(cloud),
+					byte(tiledNoise(u * 64, v * 64, 64, 64, 9)),
+					byte(tiledNoise(u * 64, v * 64, 64, 64, 10)),
+				],
+				(y * n + x) * 4,
+			);
+		}
+	return out;
+}
+
+/** How many of the paper's rows `sketchbookPaperLater` makes at a time: a few milliseconds' work. */
+const PAPER_ROWS_A_TURN = 24;
+
+/**
+ * The paper, made a few rows at a time with the page's other work let in
+ * between: made at once it held a desktop's page for about 80 ms, a frame
+ * dropped five times over, the first time an effect was drawn.
+ */
+export async function sketchbookPaperLater(
+	type: SketchbookPaperType = "Sketchbook",
+): Promise<Uint8Array> {
+	const out = new Uint8Array(SKETCHBOOK_PAPER_SIZE * SKETCHBOOK_PAPER_SIZE * 4);
+	for (let from = 0; from < SKETCHBOOK_PAPER_SIZE; from += PAPER_ROWS_A_TURN) {
+		sketchbookPaper(type, out, from, Math.min(SKETCHBOOK_PAPER_SIZE, from + PAPER_ROWS_A_TURN));
+		await new Promise((done) => setTimeout(done, 0));
 	}
-	const out = paperShared.slice();
-	for (let y = 0; y < n; y++)
-		for (let x = 0; x < n; x++) out[(y * n + x) * 4] = byte(paperHeight(type, x, y));
 	return out;
 }
 
@@ -551,7 +582,7 @@ struct Sketch {
 	hatch: vec4f,
 	// Edge fade, distance fade, whether the selection alone is painted, pixels to one of a view 1080 high.
 	fade: vec4f,
-	// The hatching's style and the shading's, each its place in its list, and how much of the picture is the page.
+	// The hatching's style and the shading's, each its place in its list, how much of the picture is the page, and how far the hand is steadied for the camera moving.
 	style: vec4f,
 	// The frame's view and projection, for the selection's boxes.
 	viewProj: mat4x4f,
@@ -1040,7 +1071,9 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// little off its place, the other way from the lines, so colour stops
 	// short of a line here and runs over it there.
 	let warp = twoNoises(q * 0.035) - 0.5;
-	let stray = warp * sk.line.y * 5.0 * unit;
+	// The waver and the lifts are the screen's: steadied while the camera moves (Sketch.style.w).
+	let hand = sk.line.y * (1.0 - sk.style.w);
+	let stray = warp * hand * 5.0 * unit;
 	let frame = textureLoad(colourIn, pixel, 0).rgb;
 	let washUv = uv - stray * 0.6 / sk.size.xy;
 	let washed = textureSampleLevel(washIn, filtered, washUv, 0.0).rgb;
@@ -1129,11 +1162,15 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// A wash let fade has no edge to gather at. The paper says how much
 	// settles in its valleys; one that granulates little dries crisper at
 	// a wash's border, the pigment carried there and not caught on the way.
+	// The grain is the paper's, still on the screen while the place slides
+	// under it: most of what shimmers in a wash as the camera moves, so it
+	// is let down then with the hand's steadying, and whole at rest.
+	let settled = sk.sheet.x * (1.0 - 0.75 * sk.style.w);
 	let rim = smoothstep(0.0, 0.5, paint) * (1.0 - smoothstep(0.5, 1.0, paint))
 		* select(1.0, 0.0, edging > 2.5);
 	let pigment = select(sk.wash.z, 0.0, coat || pencil || gouache || marker || pastel);
 	var density = 1.0 + pigment * (
-		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9 * sk.sheet.x
+		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9 * settled
 		+ (slower - 0.5) * 1.5 + (slow - 0.5) * 0.7
 		+ smoothstep(0.015, 0.12, border) * 0.9 * mix(1.6, 1.0, min(sk.sheet.x, 1.0))
 		+ rim * 0.5
@@ -1186,7 +1223,8 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let ridge = abs(fract(along.y * 0.3 + (lifted - 0.5) * 0.8 + slow * 3.0) - 0.5) * 2.0;
 		let pressed = 1.0 - tone;
 		let laid = smoothstep(0.7 - pressed * 0.6, 1.0 - pressed * 0.45, ridge * 0.7 + height * 0.6);
-		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, laid));
+		// The strokes are the screen's too: evened toward their mean while the camera moves.
+		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, mix(laid, 0.5, sk.style.w)));
 	}
 	if (sk.sheet.y > 0.0 && !covers) {
 		// A mid-tone paper under thin colour: white laid on where the frame
@@ -1245,7 +1283,7 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, -spread.y), 0.0).r
 		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, -spread.y), 0.0).r
 	) * 0.25;
-	let pressure = strength * (1.0 - sk.line.y * 0.9 * smoothstep(0.45, 0.8, lifted));
+	let pressure = strength * (1.0 - hand * 0.9 * smoothstep(0.45, 0.8, lifted));
 	let ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
@@ -1275,6 +1313,154 @@ export interface SketchbookSelection {
 	count: number;
 }
 
+/**
+ * The selection as the caller drew it: one sample a pixel, the output's
+ * size, red whole where the selection is what the frame shows. The view's
+ * own is its selected parts' shapes against the place's depth
+ * (WebGpuView.drawKept), so a mesh keeps its own pixels and a Model its
+ * parts', and nothing else that lies in their boxes.
+ */
+export interface SketchbookKeptMask {
+	mask: GPUTextureView;
+}
+
+/**
+ * The steps' targets for one size of output. `SketchbookPasses` makes and
+ * keeps its own for the size it last drew; a caller that draws at more than
+ * one size and comes back (the view, drawing smaller while the camera moves
+ * fast) makes them with `sketchbookTargets`, keeps each size's with its own
+ * targets of that size, and hands `prepare` the ones to draw into.
+ */
+export interface SketchbookTargets {
+	width: number;
+	height: number;
+	edges: GPUTexture;
+	depth: GPUTexture;
+	/** The selection's boxes' mask: made the first time boxes are kept. */
+	kept: GPUTexture | null;
+	across: GPUTexture;
+	down: GPUTexture;
+}
+
+export function sketchbookTargets(
+	device: GPUDevice,
+	width: number,
+	height: number,
+): SketchbookTargets {
+	const make = (w: number, h: number, format: GPUTextureFormat = TARGET) =>
+		device.createTexture({
+			size: [Math.max(1, w), Math.max(1, h)],
+			format,
+			usage: DRAWN_AND_READ,
+		});
+	const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
+	return {
+		width,
+		height,
+		edges: make(width, height),
+		depth: make(width, height, "r32float"),
+		kept: null,
+		across: make(half[0], half[1]),
+		down: make(half[0], half[1]),
+	};
+}
+
+export function destroySketchbookTargets(t: SketchbookTargets | null | undefined): void {
+	for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down] : []) texture?.destroy();
+}
+
+/** The steps' pipelines, and the layout of the page's group. */
+interface SketchbookPipelines {
+	edges: GPURenderPipeline;
+	kept: GPURenderPipeline;
+	washAcross: GPURenderPipeline;
+	washDown: GPURenderPipeline;
+	page: GPURenderPipeline;
+	pageLayout: GPUBindGroupLayout;
+}
+
+type Within = { samples: number; depth: GPUTextureFormat };
+
+/** The pipelines as described, for `SketchbookPasses` to build at once or away from the frame. */
+function sketchbookPipelines(
+	device: GPUDevice,
+	format: GPUTextureFormat,
+	samples: number,
+	within: Within | undefined,
+) {
+	const described = (
+		code: string,
+		entry: string,
+		to: GPUTextureFormat[],
+		vertex = "vsSketch",
+		buffers?: GPUVertexBufferLayout[],
+	): GPURenderPipelineDescriptor => {
+		const module = device.createShaderModule({ code });
+		return {
+			layout: "auto",
+			vertex: { module, entryPoint: vertex, buffers },
+			fragment: { module, entryPoint: entry, targets: to.map((f) => ({ format: f })) },
+		};
+	};
+	// The page's layout said, not left to be worked out: the depth beside
+	// the edges is 32-bit floats, which no sampler filters.
+	const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
+		binding,
+		visibility: FRAGMENT,
+		texture: { sampleType },
+	});
+	const pageLayout = device.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: FRAGMENT, buffer: {} },
+			texture(1),
+			{ binding: 2, visibility: FRAGMENT, sampler: {} },
+			texture(3),
+			texture(4),
+			texture(5, "unfilterable-float"),
+			texture(6),
+			texture(7),
+			{ binding: 8, visibility: FRAGMENT, sampler: {} },
+		],
+	});
+	const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
+	const page: GPURenderPipelineDescriptor = {
+		layout: device.createPipelineLayout({ bindGroupLayouts: [pageLayout] }),
+		vertex: { module, entryPoint: "vsSketch" },
+		fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
+		...(within
+			? {
+					// Under the selection and the handles, in their pass.
+					depthStencil: {
+						format: within.depth,
+						depthWriteEnabled: false,
+						depthCompare: "always" as const,
+					},
+					multisample: { count: within.samples },
+				}
+			: {}),
+	};
+	return {
+		pageLayout,
+		edges: described(sketchbookEdgesWgsl(samples), "fsEdges", [TARGET, "r32float"]),
+		kept: described(sketchbookKeptWgsl(samples), "fsKept", ["r8unorm"], "vsKept", [
+			{
+				arrayStride: SCENE_STRIDE * 4,
+				stepMode: "instance",
+				attributes: [
+					{ shaderLocation: 0, offset: 0, format: "float32x3" },
+					{ shaderLocation: 1, offset: 12, format: "float32x3" },
+					{ shaderLocation: 2, offset: 24, format: "float32x3" },
+					{ shaderLocation: 3, offset: 36, format: "float32x3" },
+					{ shaderLocation: 4, offset: 48, format: "unorm8x4" },
+				],
+			},
+		]),
+		washAcross: described(sketchbookWashWgsl(true, samples), "fsWash", [TARGET]),
+		washDown: described(sketchbookWashWgsl(false, samples), "fsWash", [TARGET]),
+		page,
+	};
+}
+
 const TARGET = "rgba8unorm" as const;
 /** GPUTextureUsage's RENDER_ATTACHMENT and TEXTURE_BINDING: the constants are not there before a GPU is. */
 const DRAWN_AND_READ = 0x10 | 0x04;
@@ -1289,6 +1475,10 @@ const FRAGMENT = 0x2;
  * many samples a pixel and that depth attached (the view's, with its
  * selection lines and handles drawn after in the same pass). Without it,
  * `draw` begins a pass of its own into a target.
+ *
+ * `new` builds everything where it stands, which holds the page while five
+ * shaders compile and the paper is made: a test's way. `SketchbookPasses.build`
+ * does both away from the frame, and is the view's.
  */
 export class SketchbookPasses {
 	private readonly uniforms: GPUBuffer;
@@ -1296,6 +1486,10 @@ export class SketchbookPasses {
 	private readonly tiled: GPUSampler;
 	/** Each type of paper a page has asked for. */
 	private readonly papers = new Map<SketchbookPaperType, GPUTexture>();
+	/** Each type of paper being made, or made: see `papered`. */
+	private readonly papering = new Map<SketchbookPaperType, Promise<void>>();
+	/** Destroyed: a paper still being made is not kept. */
+	private gone = false;
 	/** What the page reads where no selection is kept: one texel. */
 	private readonly blank: GPUTexture;
 	private readonly edges: GPURenderPipeline;
@@ -1305,20 +1499,40 @@ export class SketchbookPasses {
 	private readonly page: GPURenderPipeline;
 	private readonly pageLayout: GPUBindGroupLayout;
 	private pageGroup: GPUBindGroup | null = null;
-	private targets: {
-		key: string;
-		edges: GPUTexture;
-		depth: GPUTexture;
-		kept: GPUTexture;
-		across: GPUTexture;
-		down: GPUTexture;
-	} | null = null;
+	private targets: SketchbookTargets | null = null;
+
+	/**
+	 * The passes with their pipelines compiled and their paper made away from
+	 * the frame: nothing here waits on a shader. Rejects where one does not build.
+	 */
+	static async build(
+		device: GPUDevice,
+		format: GPUTextureFormat,
+		samples = 1,
+		within?: Within,
+	): Promise<SketchbookPasses> {
+		const d = sketchbookPipelines(device, format, samples, within);
+		const [edges, kept, washAcross, washDown, page, paper] = await Promise.all([
+			device.createRenderPipelineAsync(d.edges),
+			device.createRenderPipelineAsync(d.kept),
+			device.createRenderPipelineAsync(d.washAcross),
+			device.createRenderPipelineAsync(d.washDown),
+			device.createRenderPipelineAsync(d.page),
+			sketchbookPaperLater(),
+		]);
+		return new SketchbookPasses(device, format, samples, within, {
+			pipelines: { edges, kept, washAcross, washDown, page, pageLayout: d.pageLayout },
+			paper,
+		});
+	}
 
 	constructor(
 		private readonly device: GPUDevice,
 		format: GPUTextureFormat,
 		samples = 1,
-		within?: { samples: number; depth: GPUTextureFormat },
+		within?: Within,
+		/** Built already: see `build`. */
+		built?: { pipelines: SketchbookPipelines; paper: Uint8Array },
 	) {
 		this.uniforms = device.createBuffer({
 			size: SKETCHBOOK_FLOATS * 4,
@@ -1332,84 +1546,33 @@ export class SketchbookPasses {
 			addressModeU: "repeat",
 			addressModeV: "repeat",
 		});
-		this.paperOf(SKETCHBOOK_DEFAULTS.paperType);
+		this.paperMade(
+			SKETCHBOOK_DEFAULTS.paperType,
+			built?.paper ?? sketchbookPaper(SKETCHBOOK_DEFAULTS.paperType),
+		);
 		this.blank = device.createTexture({ size: [1, 1], format: "r8unorm", usage: 0x04 | 0x02 });
-		const pipeline = (
-			code: string,
-			entry: string,
-			to: GPUTextureFormat[],
-			more: Partial<GPURenderPipelineDescriptor> = {},
-			vertex = "vsSketch",
-			buffers?: GPUVertexBufferLayout[],
-		) => {
-			const module = device.createShaderModule({ code });
-			return device.createRenderPipeline({
-				layout: "auto",
-				vertex: { module, entryPoint: vertex, buffers },
-				fragment: { module, entryPoint: entry, targets: to.map((f) => ({ format: f })) },
-				...more,
-			});
-		};
-		this.edges = pipeline(sketchbookEdgesWgsl(samples), "fsEdges", [TARGET, "r32float"]);
-		this.kept = pipeline(sketchbookKeptWgsl(samples), "fsKept", ["r8unorm"], {}, "vsKept", [
-			{
-				arrayStride: SCENE_STRIDE * 4,
-				stepMode: "instance",
-				attributes: [
-					{ shaderLocation: 0, offset: 0, format: "float32x3" },
-					{ shaderLocation: 1, offset: 12, format: "float32x3" },
-					{ shaderLocation: 2, offset: 24, format: "float32x3" },
-					{ shaderLocation: 3, offset: 36, format: "float32x3" },
-					{ shaderLocation: 4, offset: 48, format: "unorm8x4" },
-				],
-			},
-		]);
-		this.washAcross = pipeline(sketchbookWashWgsl(true, samples), "fsWash", [TARGET]);
-		this.washDown = pipeline(sketchbookWashWgsl(false, samples), "fsWash", [TARGET]);
-		// The page's layout said, not left to be worked out: the depth beside
-		// the edges is 32-bit floats, which no sampler filters.
-		const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
-			binding,
-			visibility: FRAGMENT,
-			texture: { sampleType },
-		});
-		this.pageLayout = device.createBindGroupLayout({
-			entries: [
-				{ binding: 0, visibility: FRAGMENT, buffer: {} },
-				texture(1),
-				{ binding: 2, visibility: FRAGMENT, sampler: {} },
-				texture(3),
-				texture(4),
-				texture(5, "unfilterable-float"),
-				texture(6),
-				texture(7),
-				{ binding: 8, visibility: FRAGMENT, sampler: {} },
-			],
-		});
-		const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
-		this.page = device.createRenderPipeline({
-			layout: device.createPipelineLayout({ bindGroupLayouts: [this.pageLayout] }),
-			vertex: { module, entryPoint: "vsSketch" },
-			fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
-			...(within
-				? {
-						// Under the selection and the handles, in their pass.
-						depthStencil: {
-							format: within.depth,
-							depthWriteEnabled: false,
-							depthCompare: "always" as const,
-						},
-						multisample: { count: within.samples },
-					}
-				: {}),
-		});
+		let pipes = built?.pipelines;
+		if (!pipes) {
+			const d = sketchbookPipelines(device, format, samples, within);
+			pipes = {
+				edges: device.createRenderPipeline(d.edges),
+				kept: device.createRenderPipeline(d.kept),
+				washAcross: device.createRenderPipeline(d.washAcross),
+				washDown: device.createRenderPipeline(d.washDown),
+				page: device.createRenderPipeline(d.page),
+				pageLayout: d.pageLayout,
+			};
+		}
+		this.edges = pipes.edges;
+		this.kept = pipes.kept;
+		this.washAcross = pipes.washAcross;
+		this.washDown = pipes.washDown;
+		this.page = pipes.page;
+		this.pageLayout = pipes.pageLayout;
 	}
 
-	/** A type of paper's texture: made the first time a page is on it, and kept. */
-	private paperOf(type: SketchbookPaperType): GPUTexture {
-		const known = SKETCHBOOK_PAPER_TYPES.includes(type) ? type : SKETCHBOOK_DEFAULTS.paperType;
-		const made = this.papers.get(known);
-		if (made) return made;
+	/** A paper's texels as a texture, kept for every page on that type of paper. */
+	private paperMade(type: SketchbookPaperType, texels: Uint8Array): GPUTexture {
 		const side = SKETCHBOOK_PAPER_SIZE;
 		const paper = this.device.createTexture({
 			size: [side, side],
@@ -1419,33 +1582,50 @@ export class SketchbookPasses {
 		});
 		this.device.queue.writeTexture(
 			{ texture: paper },
-			sketchbookPaper(known) as Uint8Array<ArrayBuffer>,
+			texels as Uint8Array<ArrayBuffer>,
 			{ bytesPerRow: side * 4 },
 			[side, side],
 		);
-		this.papers.set(known, paper);
+		this.papers.set(type, paper);
 		return paper;
 	}
 
-	private sized(width: number, height: number) {
-		const key = `${width}x${height}`;
-		if (this.targets?.key === key) return this.targets;
+	/**
+	 * A type of paper made, a few rows at a time as the first is
+	 * (`sketchbookPaperLater`): begun the first time a page is on it. A test
+	 * waits on this to draw a page on its own paper at once.
+	 */
+	papered(type: SketchbookPaperType): Promise<void> {
+		const known = SKETCHBOOK_PAPER_TYPES.includes(type) ? type : SKETCHBOOK_DEFAULTS.paperType;
+		let making = this.papering.get(known);
+		if (!making) {
+			making = this.papers.has(known)
+				? Promise.resolve()
+				: sketchbookPaperLater(known).then((texels) => {
+						if (!this.gone) this.paperMade(known, texels);
+					});
+			this.papering.set(known, making);
+		}
+		return making;
+	}
+
+	/**
+	 * A type of paper's texture; until it is made, the first paper's, so a
+	 * page whose paper is changed is on the old sheet for the few frames the
+	 * new one takes and never waits for it.
+	 */
+	private paperOf(type: SketchbookPaperType): GPUTexture {
+		const made = this.papers.get(type);
+		if (made) return made;
+		void this.papered(type);
+		return this.papers.get(SKETCHBOOK_DEFAULTS.paperType) as GPUTexture;
+	}
+
+	private sized(width: number, height: number): SketchbookTargets {
+		const t = this.targets;
+		if (t && t.width === width && t.height === height) return t;
 		this.destroyTargets();
-		const make = (w: number, h: number, format: GPUTextureFormat = TARGET) =>
-			this.device.createTexture({
-				size: [Math.max(1, w), Math.max(1, h)],
-				format,
-				usage: DRAWN_AND_READ,
-			});
-		const half = [Math.ceil(width / 2), Math.ceil(height / 2)];
-		this.targets = {
-			key,
-			edges: make(width, height),
-			depth: make(width, height, "r32float"),
-			kept: make(width, height, "r8unorm"),
-			across: make(half[0], half[1]),
-			down: make(half[0], half[1]),
-		};
+		this.targets = sketchbookTargets(this.device, width, height);
 		return this.targets;
 	}
 
@@ -1453,20 +1633,25 @@ export class SketchbookPasses {
 	 * Everything but the page, each in a pass of its own, from a frame's
 	 * colour (one sample a pixel) and its depth (as many as this was made
 	 * for), both the output's size. `selection`: the boxes of what is
-	 * selected, where there is something picked among them; it is kept in
-	 * colour alone where the settings say so. Then `lay` draws the page.
+	 * selected, where there is something picked among them, or a mask of it
+	 * the caller drew; it is kept in colour alone where the settings say so.
+	 * `into`: the targets to draw into, the output's size, where the caller
+	 * keeps them (`sketchbookTargets`). Then `lay` draws the page.
 	 */
 	prepare(
 		encoder: GPUCommandEncoder,
 		from: { colour: GPUTextureView; depth: GPUTextureView },
 		settings: SketchbookSettings,
 		frame: SketchbookFrame,
-		selection?: SketchbookSelection | null,
+		selection?: SketchbookSelection | SketchbookKeptMask | null,
 		stamp?: SketchbookStamp,
+		into?: SketchbookTargets,
 	): void {
 		const d = this.device;
-		const t = this.sized(frame.width, frame.height);
-		const keeping = settings.keepSelection && !!selection && selection.count > 0;
+		const t = into ?? this.sized(frame.width, frame.height);
+		const mask = selection && "mask" in selection ? selection.mask : null;
+		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
+		const keeping = settings.keepSelection && (!!mask || !!boxes);
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
@@ -1510,7 +1695,16 @@ export class SketchbookPasses {
 			[t.edges.createView(), t.depth.createView()],
 			[depth, { binding: 2, resource: from.colour }],
 		);
-		if (keeping && selection) pass("kept", this.kept, [t.kept.createView()], [depth], selection);
+		let kept = mask;
+		if (keeping && boxes) {
+			t.kept ??= d.createTexture({
+				size: [Math.max(1, t.width), Math.max(1, t.height)],
+				format: "r8unorm",
+				usage: DRAWN_AND_READ,
+			});
+			kept = t.kept.createView();
+			pass("kept", this.kept, [kept], [depth], boxes);
+		}
 		const washes = sketchbookWashes(settings);
 		if (washes) {
 			pass(
@@ -1536,7 +1730,7 @@ export class SketchbookPasses {
 				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
 				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
 				{ binding: 5, resource: t.depth.createView() },
-				{ binding: 6, resource: keeping ? t.kept.createView() : this.blank.createView() },
+				{ binding: 6, resource: keeping && kept ? kept : this.blank.createView() },
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 			],
@@ -1558,7 +1752,7 @@ export class SketchbookPasses {
 		target: GPUTextureView,
 		settings: SketchbookSettings,
 		frame: SketchbookFrame,
-		selection?: SketchbookSelection | null,
+		selection?: SketchbookSelection | SketchbookKeptMask | null,
 		stamp?: SketchbookStamp,
 	): void {
 		this.prepare(encoder, from, settings, frame, selection, stamp);
@@ -1571,8 +1765,7 @@ export class SketchbookPasses {
 	}
 
 	private destroyTargets(): void {
-		const t = this.targets;
-		for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down] : []) texture.destroy();
+		destroySketchbookTargets(this.targets);
 		this.targets = null;
 		this.pageGroup = null;
 	}
@@ -1580,6 +1773,7 @@ export class SketchbookPasses {
 	destroy(): void {
 		this.destroyTargets();
 		this.uniforms.destroy();
+		this.gone = true;
 		for (const paper of this.papers.values()) paper.destroy();
 		this.papers.clear();
 		this.blank.destroy();

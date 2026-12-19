@@ -37,6 +37,7 @@
 import type {
 	SketchbookEffectSettings,
 	SketchbookHatchStyle,
+	SketchbookLineStyle,
 	SketchbookShadingStyle,
 } from "../../core/lighting.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
@@ -57,6 +58,20 @@ export interface SketchbookSettings {
 	lineTint: number;
 	/** How far lines waver from the edge they follow, and how often they lift off the paper. */
 	lineWobble: number;
+	/** What the lines are drawn with: a pen, a pencil, charcoal, a brush, or a drafting pen. */
+	lineStyle: SketchbookLineStyle;
+	/**
+	 * How many creases are drawn beside the silhouettes. A half is `creases`
+	 * and `colorEdges` as they are; less, fewer and only the sharper folds,
+	 * down to the silhouettes alone; more, gentler folds too.
+	 */
+	lineDetail: number;
+	/**
+	 * How far a part too thin on the page for its two outlines and a crease
+	 * is drawn with less: its own pixels alone, and no crease. 0 draws it as
+	 * any other part, a post a dark band of three lines run together.
+	 */
+	thinParts: number;
 	/** How strongly a crease is drawn beside a silhouette's full line. */
 	creases: number;
 	/** How strongly a change of colour alone draws a line: between parts that lie in one plane. */
@@ -101,6 +116,9 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	lineColor: [46 / 255, 38 / 255, 34 / 255],
 	lineTint: 0.5,
 	lineWobble: 0.4,
+	lineStyle: "Ink",
+	lineDetail: 0.5,
+	thinParts: 1,
 	creases: 0.7,
 	colorEdges: 0.25,
 	lineReach: 400,
@@ -126,7 +144,18 @@ export const SKETCHBOOK_HATCH_STYLES: readonly SketchbookHatchStyle[] = [
 	"Crosshatch",
 	"Parallel",
 	"Stipple",
+	"Scribble",
+	"Contour",
+	"Halftone",
+	"Woodcut",
 	"None",
+];
+export const SKETCHBOOK_LINE_STYLES: readonly SketchbookLineStyle[] = [
+	"Ink",
+	"Pencil",
+	"Charcoal",
+	"Brush",
+	"Technical",
 ];
 export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"Wash",
@@ -147,6 +176,8 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		intensity: effect.intensity,
 		lineWidth: effect.lineWidth,
 		lineColor: [...effect.lineColor],
+		lineStyle: effect.lineStyle,
+		lineDetail: effect.lineDetail,
 		wash: effect.wash,
 		lift: Math.min(1, d.lift * hand),
 		bands: Math.min(1, d.bands * hand),
@@ -228,7 +259,39 @@ export interface SketchbookFrame {
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 72;
+export const SKETCHBOOK_FLOATS = 76;
+
+/**
+ * What a LineDetail makes of the creases: how strongly a fold and a change
+ * of colour are drawn; how sharp a fold must be to be drawn at all, beside
+ * what the settings have (`bend` multiplies the edges' thresholds); and how
+ * far a fold seen nearly edge-on is drawn whole, as a silhouette (`folds`).
+ * A half leaves all four as they are.
+ */
+export function sketchbookLineDetail(settings: SketchbookSettings): {
+	creases: number;
+	colorEdges: number;
+	bend: number;
+	folds: number;
+} {
+	const detail = Math.min(1, Math.max(0, settings.lineDetail));
+	if (detail <= 0.5) {
+		const share = detail * 2;
+		return {
+			creases: settings.creases * share,
+			colorEdges: settings.colorEdges * share,
+			bend: 1 + (1 - share) * 1.5,
+			folds: share,
+		};
+	}
+	const more = (detail - 0.5) * 2;
+	return {
+		creases: settings.creases + (1 - settings.creases) * more,
+		colorEdges: settings.colorEdges * (1 + more),
+		bend: 1 - 0.2 * more,
+		folds: 1,
+	};
+}
 
 /** A 4x4 matrix inverted, in doubles: the frame's own is kept in singles, too coarse to take lines from. */
 function inverse(m: ArrayLike<number>): Float64Array | null {
@@ -306,12 +369,13 @@ export function sketchbookUniforms(
 	// A view 1080 high is the one the widths and spacings are given for.
 	const scale = frame.height / 1080;
 	const s = settings;
+	const detail = sketchbookLineDetail(s);
 	out.set([...frame.eye, pixel], 16);
 	out.set([...frame.sun, s.hatchByLight], 20);
 	out.set([frame.width, frame.height, slope, base], 24);
 	out.set([...s.paperColor, s.paperTexture], 28);
 	out.set([...s.lineColor, s.lineTint], 32);
-	out.set([s.lineWidth, s.lineWobble, s.creases, s.colorEdges], 36);
+	out.set([s.lineWidth, s.lineWobble, detail.creases, detail.colorEdges], 36);
 	out.set([s.wash, s.saturation, s.pigment, s.lift], 40);
 	// Never under five and a half of the view's own pixels: in a small view
 	// strokes closer than that are a grey, not strokes.
@@ -327,6 +391,15 @@ export function sketchbookUniforms(
 		52,
 	);
 	out.set(Array.from(frame.viewProjection).slice(0, 16), 56);
+	out.set(
+		[
+			Math.max(0, SKETCHBOOK_LINE_STYLES.indexOf(s.lineStyle)),
+			detail.bend,
+			Math.min(1, Math.max(0, s.thinParts)),
+			detail.folds,
+		],
+		72,
+	);
 	return out;
 }
 
@@ -426,6 +499,8 @@ struct Sketch {
 	style: vec4f,
 	// The frame's view and projection, for the selection's boxes.
 	viewProj: mat4x4f,
+	// The lines' style, its place in its list; how sharp a fold must be beside the usual; how far thin parts are drawn with less; how far a fold seen edge-on is a silhouette.
+	pen: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -481,8 +556,10 @@ function depthIn(samples: number): string {
 
 /**
  * The edges' target: red the line's strength, green and blue the surface's
- * normal folded onto a square, alpha 0 for the sky. Beside it, the depth
- * itself, for the page.
+ * normal folded onto a square, alpha how near the nearest surface its taps
+ * found is (whole at a dozen studs, a half at four dozen, 0 for the sky),
+ * which a brush's line is as thick as. Beside it, the depth itself, for the
+ * page.
  *
  * A line is drawn where the second difference of nearness (one over the
  * distance along the view) is not zero. On a flat face it is zero however
@@ -491,6 +568,15 @@ function depthIn(samples: number): string {
  * surface's slope changes between them: about the same number for the same
  * crease at any distance and any size of view, small for a crease and large
  * for a silhouette, so one measure finds both and tells them apart.
+ *
+ * A part thin on the page (a post, a rail) is drawn with less. Each of its
+ * outlines is a line on its own pixels and on those beside it, and it may
+ * have a crease between: three lines in the width of one, a dark band its
+ * colour is lost under. Eight taps more, two line widths out and five,
+ * find it: a pixel with something behind it both ways is on such a part,
+ * and draws no crease; a pixel beside a nearer surface that ends within
+ * those five widths is beside one, and draws nothing. What is left is the
+ * part's own edge pixels: two fine lines, or one where it is narrower still.
  */
 export function sketchbookEdgesWgsl(samples = 1): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
@@ -519,6 +605,11 @@ fn fold(n: vec3f) -> vec2f {
 	return select(low, m.xy, m.z >= 0.0) * 0.5 + 0.5;
 }
 
+/** How surely \`b\` lies behind \`a\`, each a nearness: by the step that draws a silhouette's line. */
+fn behind(a: f32, b: f32, by: f32) -> f32 {
+	return smoothstep(4.0, 14.0, (a - b) * by);
+}
+
 @fragment fn fsEdges(@builtin(position) at: vec4f) -> Edges {
 	let p = vec2i(at.xy);
 	let reach = max(1, i32(round(sk.line.x * sk.fade.w * 0.5)));
@@ -540,8 +631,55 @@ fn fold(n: vec3f) -> vec2f {
 	// A crease from where the slope changes by a third or so; a silhouette's
 	// line whole. Far creases thin out, or a far street is a black mass.
 	let far = clamp(sk.hatch.w * most, 0.0, 1.0);
-	let crease = smoothstep(0.35, 1.1, bend) * sk.line.z * mix(0.25, 1.0, far);
-	let outline = smoothstep(4.0, 14.0, bend) * mix(0.55, 1.0, far);
+	var crease = smoothstep(0.35 * sk.pen.y, 1.1 * sk.pen.y, bend) * sk.line.z * mix(0.25, 1.0, far);
+	var beside = 0.0;
+	var stepped = 1.0;
+	if (sk.pen.z > 0.0 || sk.pen.w < 1.0) {
+		// Two line widths out and five: the nearer finds a bar among bars, where
+		// the further lands on the next one.
+		let close = reach + max(2, i32(round(sk.line.x * sk.fade.w * 2.0)));
+		let wide = reach + max(4, i32(round(sk.line.x * sk.fade.w * 5.0)));
+		let by = 1.0 / most / (sk.eye.w * f32(reach));
+		let l1 = nearness(depthAt(p - vec2i(close, 0)));
+		let r1 = nearness(depthAt(p + vec2i(close, 0)));
+		let u1 = nearness(depthAt(p - vec2i(0, close)));
+		let d1 = nearness(depthAt(p + vec2i(0, close)));
+		let l2 = nearness(depthAt(p - vec2i(wide, 0)));
+		let r2 = nearness(depthAt(p + vec2i(wide, 0)));
+		let u2 = nearness(depthAt(p - vec2i(0, wide)));
+		let d2 = nearness(depthAt(p + vec2i(0, wide)));
+		let slim = max(
+			behind(c, min(l1, l2), by) * behind(c, min(r1, r2), by),
+			behind(c, min(u1, u2), by) * behind(c, min(d1, d2), by),
+		);
+		crease *= 1.0 - slim * sk.pen.z;
+		// Nothing beside a part that ends within the nearer taps; a faint line,
+		// which keeps its own firm, beside one that ends within the further.
+		let ends = vec4f(
+			max(behind(l, l1, by), behind(l, l2, by) * 0.6),
+			max(behind(r, r1, by), behind(r, r2, by) * 0.6),
+			max(behind(u, u1, by), behind(u, u2, by) * 0.6),
+			max(behind(d, d1, by), behind(d, d2, by) * 0.6),
+		) * vec4f(behind(l, c, by), behind(r, c, by), behind(u, c, by), behind(d, c, by));
+		beside = max(max(ends.x, ends.y), max(ends.z, ends.w)) * sk.pen.z;
+		if (sk.pen.w < 1.0) {
+			// With less LineDetail a silhouette is a step in depth and nothing
+			// else: a fold with one face seen nearly edge-on bends as far, and
+			// was drawn as one. Nearness lies in a line across a flat face, so
+			// each side's two taps say what it would be here if the face came
+			// this far; on a fold both are right to within what the two slopes
+			// differ by over a pixel, and at a step one is out by the step.
+			let span = f32(wide - close);
+			let reachTo = f32(close);
+			let slopes = vec4f(l1 - l2, r2 - r1, u1 - u2, d2 - d1) / span;
+			let out = max(
+				max(abs(c - (l1 + slopes.x * reachTo)), abs(c - (r1 - slopes.y * reachTo))) - abs(slopes.x - slopes.y),
+				max(abs(c - (u1 + slopes.z * reachTo)), abs(c - (d1 - slopes.w * reachTo))) - abs(slopes.z - slopes.w),
+			);
+			stepped = mix(smoothstep(4.0, 14.0, out * by), 1.0, sk.pen.w);
+		}
+	}
+	let outline = smoothstep(4.0, 14.0, bend) * mix(0.55, 1.0, far) * stepped;
 	// A change of colour with no change of shape: two parts in one plane, a
 	// shadow's edge. Light, since a texture's pattern draws it too.
 	let shade = abs(tone(p - vec2i(reach, 0)) - tone(p + vec2i(reach, 0)))
@@ -565,8 +703,8 @@ fn fold(n: vec3f) -> vec2f {
 	if (dot(n, sk.eye.xyz - here) < 0.0) {
 		n = -n;
 	}
-	let line = select(max(max(crease, outline), painted), 0.0, sk.line.x <= 0.0);
-	return Edges(vec4f(line, fold(n), select(1.0, 0.0, dc <= 0.0)), vec4f(dc, 0.0, 0.0, 1.0));
+	let line = select(max(max(crease, outline), painted) * (1.0 - beside), 0.0, sk.line.x <= 0.0);
+	return Edges(vec4f(line, fold(n), clamp(sqrt(most * 12.0), 0.0, 1.0)), vec4f(dc, 0.0, 0.0, 1.0));
 }
 `;
 }
@@ -707,9 +845,26 @@ fn tap(uv: vec2f, offset: f32, weight: f32, middle: f32) -> vec4f {
  * way, and across them in the darkest tones, the crossing arriving a patch
  * at a time so a dark place is not one even lattice. Parallel: one way
  * alone, more strokes between the first in the darkest. Stipple: dots, more
- * and larger with the dark.
+ * and larger with the dark. Scribble: rows of leaning loops run together, as
+ * a hand fills a shape without lifting. Contour: Parallel's strokes, laid
+ * along where a world axis holds its value on the surface, so they ring
+ * what stands and wrap round a form. Halftone: a print's screen, dots on
+ * the page's own grid, each as large as the tone is dark. Woodcut: bold
+ * cuts one way that swell with the dark and taper to a point at each end.
+ *
+ * The lines' style is what they are drawn with. Ink: a pen, wavering, lifted
+ * here and there. Pencil: graphite, grey and grainy on the paper's peaks,
+ * broken, its pressure coming and going along a long edge. Charcoal: thick
+ * and soft, smudged out from the surface it bounds. Brush: as thick as the
+ * line is strong and near, so a silhouette is bold and a crease tapers out,
+ * and dry in places. Technical: a drafting pen, of one width and unwavering.
  */
+const styleConstants = (prefix: string, names: readonly string[]) =>
+	names.map((name, place) => `const ${prefix}_${name.toUpperCase()} = ${place};`).join("\n");
+
 export const SKETCHBOOK_PAGE_WGSL = /* wgsl */ `${SKETCHBOOK_COMMON}
+${styleConstants("HATCH", SKETCHBOOK_HATCH_STYLES)}
+${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
 @group(0) @binding(1) var colourIn: texture_2d<f32>;
 @group(0) @binding(2) var filtered: sampler;
 @group(0) @binding(3) var edgesIn: texture_2d<f32>;
@@ -792,14 +947,121 @@ fn dots(q: vec2f, dark: f32, grain: f32) -> f32 {
 	return mix(drawn * spot, dark * 0.4, smoothstep(0.2, 0.4, fine));
 }
 
+/**
+ * One loop of a scribble: how far a point of a row is from an ellipse's
+ * outline, the ellipse leaning as a hand's loops do and wider than its
+ * cell, so each runs into the next. k is which cell's, beside the point's.
+ */
+fn loopAt(f: vec2f, cell: vec2f, k: f32) -> f32 {
+	let id = cell + vec2f(k, 0.0);
+	let a = hash1(id + 5.0);
+	let b = hash1(id + 23.0);
+	let d = f - vec2f(k + 0.5 + (a - 0.5) * 0.5, 0.5 + (b - 0.5) * 0.2);
+	let radii = vec2f(mix(0.55, 0.9, b), mix(0.28, 0.42, a));
+	return abs(length(vec2f(d.x - d.y * 0.6, d.y) / radii) - 1.0) * radii.y;
+}
+
+/**
+ * Loops in rows, for a darkness from 0 to 1: each row its place in the
+ * order, as a stroke's has, so tones nest; the rows pushed about by a slow
+ * noise, which is what makes them loose, and left off where it lifts the
+ * pencil.
+ */
+fn scribble(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let push = twoNoises(q * 0.17) - 0.5;
+	let g = q * vec2f(0.5, 0.36) + push * vec2f(0.9, 0.7);
+	let row = floor(g.y);
+	let order = hash1(vec2f(row, 11.0));
+	let drawn = smoothstep(order * 0.6, order * 0.6 + 0.15, dark);
+	let x = g.x + order * 9.7;
+	let cell = vec2f(floor(x), row);
+	let f = vec2f(fract(x), fract(g.y));
+	let near = min(loopAt(f, cell, 0.0), min(loopAt(f, cell, -1.0), loopAt(f, cell, 1.0)));
+	let width = mix(0.04, 0.065, dark);
+	let fine = grain * 0.45;
+	let soft = clamp(fine * 0.6, 0.012, 0.5);
+	let stroke = 1.0 - smoothstep(width - soft, width + soft, near);
+	let kept = smoothstep(0.22, 0.42, push.y + 0.5 + dark * 0.4);
+	return mix(drawn * kept * stroke, dark * 0.45, smoothstep(0.2, 0.4, fine));
+}
+
+/**
+ * A woodcut's cuts along x, for a darkness from 0 to 1: lens-shaped, each
+ * pointed at both ends, in rows a unit and two thirds apart. A cut is as
+ * wide as the tone is dark, and in the darkest nearly meets the next row's,
+ * a hair of paper left between; in a light tone the cuts thin, and some go.
+ */
+fn woodcut(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let g = q * vec2f(0.12, 0.6);
+	let y = g.y + (valueNoise(q * vec2f(0.05, 0.21)) - 0.5) * 0.5;
+	let row = floor(y);
+	let x = g.x + hash1(vec2f(row, 19.0)) * 13.0;
+	let id = vec2f(floor(x), row);
+	let order = hash1(id + 2.0);
+	let along = fract(x);
+	// A cut's length is its own; its outline a parabola each side of its middle.
+	let reach = mix(0.7, 1.0, hash1(id + 31.0));
+	let lens = max(1.0 - pow(abs(along * 2.0 - 1.0) / reach, 2.0), 0.0);
+	let drawn = smoothstep(order * 0.45, order * 0.45 + 0.1, dark);
+	let breadth = mix(0.03, 0.42, pow(dark, 1.3)) * lens * drawn;
+	let fine = grain * 0.6;
+	let soft = clamp(fine * 0.35, 0.012, 0.5);
+	let cut = smoothstep(breadth + soft, breadth - soft, abs(fract(y) - 0.5)) * step(1e-4, breadth);
+	return mix(cut, dark * 0.6, smoothstep(0.3, 0.5, fine));
+}
+
+/**
+ * A print's screen, for a darkness from 0 to 1: a dot to each cell of a
+ * grid on the page itself, an eighth of a turn round, the dot's area as
+ * the tone's darkness: nearly half its cell in the darkest, which is about
+ * the ink the other styles lay. On the page and not on the place, as a
+ * screen is: the dots stay where they are while the picture moves under them.
+ */
+fn screenDots(p: vec2f, dark: f32) -> f32 {
+	let cell = sk.hatch.y * 0.9 * sk.fade.w;
+	let g = turn(p, 0.7854) / cell;
+	let radius = sqrt(dark) * 0.39;
+	let soft = 0.6 / cell;
+	let spot = smoothstep(radius + soft, radius - soft, distance(fract(g), vec2f(0.5)));
+	return spot * smoothstep(0.0, 0.06, dark);
+}
+
+/**
+ * Contour's plane: strokes run where one of the place's axes holds its
+ * value on the surface, the axis the surface is most nearly along. That is
+ * up for anything that stands, so a wall's strokes are level and a column's
+ * ring it; a floor's run one way, and a barrel lying along x or z is
+ * ringed too. The other number is how far along a stroke, taken off the
+ * axes so that few walls hold it still.
+ */
+fn contourPlane(here: vec3f, normal: vec3f) -> vec2f {
+	let a = abs(normal);
+	// Up first and then x, by a little, so a flat face's rebuilt normal does not choose between two.
+	if (a.y - 0.06 <= a.x && a.y - 0.06 <= a.z) {
+		return vec2f(here.x * 0.94 + here.z * 0.34, here.y);
+	}
+	if (a.x - 0.03 <= a.z) {
+		return vec2f(here.z * 0.94 + here.y * 0.34, here.x);
+	}
+	return vec2f(here.x * 0.94 + here.y * 0.34, here.z);
+}
+
 /** The shade's marks in the hatching's style: dark the tone's darkness, over what of it is darkest. */
 fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
-	if (sk.style.x > 1.5) {
+	let style = i32(sk.style.x + 0.5);
+	if (style == HATCH_STIPPLE) {
 		return max(dots(q, dark, grain), dots(turn(q, 0.7) * 1.31 + 7.3, over, grain * 1.31));
 	}
-	if (sk.style.x > 0.5) {
+	if (style == HATCH_PARALLEL || style == HATCH_CONTOUR) {
 		// The strokes between, the same way: nearly twice as many in the darkest.
 		return max(strokes(q, dark, grain), strokes(q * vec2f(1.0, 1.83) + vec2f(3.0, 0.37), over, grain * 1.83));
+	}
+	if (style == HATCH_SCRIBBLE) {
+		// A second layer across the first, smaller, in the darkest.
+		return max(scribble(q, dark, grain), scribble(turn(q, 1.9) * 1.3 + 9.0, over, grain * 1.3));
+	}
+	if (style == HATCH_WOODCUT) {
+		return woodcut(q, dark, grain);
 	}
 	// The crossing a patch at a time: whole only where the tone is darkest.
 	let clump = valueNoise(q * 0.09 + 4.7);
@@ -923,7 +1185,8 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// faces, each way of facing with its own direction of stroke; the marks
 	// twice as far apart with each doubling of distance, one set fading into
 	// the next, so they are about as far apart on the page anywhere.
-	if (sk.hatch.x > 0.0 && sk.style.x < 2.5 && !sky) {
+	let hatching = i32(sk.style.x + 0.5);
+	if (sk.hatch.x > 0.0 && hatching != HATCH_NONE && !sky) {
 		let facing = dot(normal, sk.sun.xyz);
 		let shade = max(
 			1.0 - smoothstep(0.08, 0.36, lit),
@@ -937,6 +1200,9 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		} else if (axes.z > axes.y) {
 			plane = turn(here.xy, -0.8);
 		}
+		if (hatching == HATCH_CONTOUR) {
+			plane = contourPlane(here, normal);
+		}
 		let wanted = sk.hatch.y * unit * away * sk.eye.w;
 		let octave = log2(max(wanted, 1e-6));
 		let spacing = exp2(floor(octave));
@@ -947,19 +1213,29 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let leaning = max(dot(normal, normalize(sk.eye.xyz - here)), 0.25);
 		let grain = exp2(blend) / (sk.hatch.y * unit) / leaning;
 		let over = clamp(dark * 2.0 - 1.0, 0.0, 1.0);
-		let fine = marks(on, dark, over, grain);
-		let coarse = marks(on * 0.5 + 5.0, dark, over, grain * 0.5);
-		let hatch = mix(fine, coarse, blend) * sk.hatch.x;
+		// A print's marks are ink pressed on: whole, and over the paper's valleys too.
+		let printed = hatching == HATCH_HALFTONE || hatching == HATCH_WOODCUT;
+		var hatch = 0.0;
+		if (hatching == HATCH_HALFTONE) {
+			hatch = screenDots(p, dark) * sk.hatch.x;
+		} else {
+			let fine = marks(on, dark, over, grain);
+			let coarse = marks(on * 0.5 + 5.0, dark, over, grain * 0.5);
+			hatch = mix(fine, coarse, blend) * sk.hatch.x;
+		}
 		// A pencil skips the paper's valleys.
-		let held = hatch * (1.0 - smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6));
-		let lead = mix(sk.ink.rgb, page * 0.45, 0.4);
-		page = mix(page, lead, clamp(held * 0.7 * mix(0.3, 1.0, paint) * drawnTo, 0.0, 1.0));
+		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
+		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
+		let pressed = select(0.7, 0.9, printed);
+		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, paint) * drawnTo, 0.0, 1.0));
 	}
 
 	// The lines: read softened, and off their place by a slow noise so they
 	// waver as a hand does. Lighter where a second noise lifts the pen, and
 	// where the paper is rough.
-	let lineAt = (p + stray) / sk.size.xy;
+	let pen = i32(sk.pen.x + 0.5);
+	// A drafting pen follows a rule: it does not stray.
+	let lineAt = (p + select(stray, vec2f(0.0), pen == PEN_TECHNICAL)) / sk.size.xy;
 	let spread = 0.5 / sk.size.xy;
 	let strength = (
 		textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, spread.y), 0.0).r
@@ -968,11 +1244,78 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, -spread.y), 0.0).r
 	) * 0.25;
 	let pressure = strength * (1.0 - sk.line.y * 0.9 * smoothstep(0.45, 0.8, lifted));
-	let ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
+	var ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
-	let lineColour = mix(sk.ink.rgb, colour * colour * 0.45, sk.ink.a);
-	page = mix(page, lineColour, ink * 0.92 * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
+	let under = colour * colour * 0.45;
+	var lineColour = mix(sk.ink.rgb, under, sk.ink.a);
+	var laid = 0.92;
+	// How rough the paper is here whatever of its tooth is shown: what graphite, charcoal and a dry brush catch on.
+	let rough = (0.5 - height) * (0.6 + sk.paper.w);
+	if (pen == PEN_PENCIL) {
+		// Graphite: grey whatever the ink, light, on the paper's peaks and not
+		// in its valleys; lifted more often, and its pressure coming and going
+		// along an edge, so a long one is not one even line.
+		let press = mix(0.62, 1.0, smoothstep(0.3, 0.62, twoNoises(q * 0.013 + 7.7).x));
+		let drawn = strength * press * (1.0 - (0.2 + sk.line.y * 0.9) * smoothstep(0.45, 0.8, lifted));
+		ink = smoothstep(0.05, 0.42, drawn * (1.0 - rough * 2.6));
+		lineColour = mix(mix(sk.ink.rgb, vec3f(0.3, 0.3, 0.32), 0.6), under, sk.ink.a * 0.3);
+		laid = 0.82;
+	} else if (pen == PEN_CHARCOAL) {
+		// Charcoal: the line again from further out, which is its thickness and
+		// its softness, and that further ring pushed toward what lies behind,
+		// as a finger smudges it off the form. Which way is behind is the way
+		// nearness falls, from four of the depth's pixels.
+		let most = vec2i(textureDimensions(depthKept)) - 1;
+		let k = max(1, i32(round(2.0 * unit)));
+		let nl = nearness(textureLoad(depthKept, clamp(pixel - vec2i(k, 0), vec2i(0), most), 0).r);
+		let nr = nearness(textureLoad(depthKept, clamp(pixel + vec2i(k, 0), vec2i(0), most), 0).r);
+		let nu = nearness(textureLoad(depthKept, clamp(pixel - vec2i(0, k), vec2i(0), most), 0).r);
+		let nd = nearness(textureLoad(depthKept, clamp(pixel + vec2i(0, k), vec2i(0), most), 0).r);
+		let fall = vec2f(nl - nr, nu - nd);
+		let outward = fall / max(length(fall), max(max(nl, nr), max(nu, nd)) * 0.01 + 1e-12);
+		let ring = (1.4 + sk.line.x) * unit;
+		// Read from the other way: the smudge lies where the line is back toward the form.
+		let back = lineAt - outward * ring * 0.8 / sk.size.xy;
+		let w = ring / sk.size.xy;
+		let smudge = (
+			textureSampleLevel(edgesIn, filtered, back + vec2f(w.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, back - vec2f(w.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, back + vec2f(0.0, w.y), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, back - vec2f(0.0, w.y), 0.0).r
+		) * 0.25;
+		let drawn = (strength * 0.75 + smudge * 1.15) * (1.0 - sk.line.y * 0.5 * smoothstep(0.5, 0.85, lifted));
+		ink = smoothstep(0.03, 0.8, drawn * (1.0 - rough * 2.8));
+		lineColour = mix(sk.ink.rgb * 0.8, under, sk.ink.a * 0.4);
+		laid = 0.86;
+	} else if (pen == PEN_BRUSH) {
+		// A brush: the line again from further out, and inked where the two
+		// together pass a mark, so a line is as wide as it is strong: a
+		// silhouette bold, a crease fine and tapering out where it weakens.
+		// Wider too for what is near (the edges' alpha), and as the brush is
+		// pressed and let up along the stroke. Where it runs dry it leaves
+		// ink on the paper's peaks alone.
+		let nearby = textureSampleLevel(edgesIn, filtered, lineAt, 0.0).a;
+		let ring = (1.0 + sk.line.x) * unit * mix(0.6, 1.25, nearby) / sk.size.xy;
+		let about = (
+			textureSampleLevel(edgesIn, filtered, lineAt + vec2f(ring.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt - vec2f(ring.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(0.0, ring.y), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt - vec2f(0.0, ring.y), 0.0).r
+		) * 0.25;
+		let swell = twoNoises(q * 0.017 + 5.1).y;
+		let load = (strength * 0.6 + about * 1.5) * mix(0.75, 1.15, nearby) * mix(0.7, 1.3, swell);
+		let dry = smoothstep(0.5, 0.78, lifted) * sk.line.y * 2.5;
+		ink = smoothstep(0.36, 0.5, load - max(rough + 0.12, 0.0) * dry * 1.6);
+		laid = 0.96;
+	} else if (pen == PEN_TECHNICAL) {
+		// A drafting pen: every line whole or not there, a crease as a
+		// silhouette, in the ink's own colour, whatever the paper.
+		ink = smoothstep(0.3, 0.46, strength);
+		lineColour = sk.ink.rgb;
+		laid = 1.0;
+	}
+	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
 	return vec4f(mix(frame, page, sk.style.z), 1.0);
 }
 `;

@@ -358,6 +358,10 @@ export interface SketchbookEffectSettings {
 	lineWidth: number;
 	/** The ink, each part 0 to 1. */
 	lineColor: readonly [number, number, number];
+	/** What the lines are drawn with. */
+	lineStyle: SketchbookLineStyle;
+	/** 0 to 1: how many creases are drawn beside the silhouettes; a half is the hand's own share. */
+	lineDetail: number;
 	/** 0 to 1: how heavy the hand that paints. */
 	wash: number;
 	/** The bare paper, each part 0 to 1. */
@@ -371,7 +375,16 @@ export interface SketchbookEffectSettings {
 	hatchStyle: SketchbookHatchStyle;
 	shadingStyle: SketchbookShadingStyle;
 }
-export type SketchbookHatchStyle = "Crosshatch" | "Parallel" | "Stipple" | "None";
+export type SketchbookHatchStyle =
+	| "Crosshatch"
+	| "Parallel"
+	| "Stipple"
+	| "Scribble"
+	| "Contour"
+	| "Halftone"
+	| "Woodcut"
+	| "None";
+export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical";
 export type SketchbookShadingStyle = "Wash" | "Flat" | "Pencil";
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
@@ -382,6 +395,8 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		intensity: v.Intensity as number,
 		lineWidth: v.LineWidth as number,
 		lineColor: colour(v.LineColor),
+		lineStyle: v.LineStyle as SketchbookLineStyle,
+		lineDetail: v.LineDetail as number,
 		wash: v.Wash as number,
 		paperTone: colour(v.PaperTone),
 		edgeFade: v.EdgeFade as number,

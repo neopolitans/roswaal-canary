@@ -52,6 +52,7 @@ import {
 	readLighting,
 	type SketchbookEffectSettings,
 } from "../src/extensions/placeEditor/core/lighting.js";
+import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import { type FileMesh, readMesh } from "../src/extensions/placeEditor/core/mesh.js";
 import {
 	buildPlaceScene,
@@ -382,6 +383,161 @@ function fromStation(id: string) {
 	};
 }
 
+/** A part made here: its three axes with its size in them, its middle, and its colour (red, green, blue and alpha from the least). */
+interface Made {
+	kind: "block" | "cylinder" | "ball";
+	axes: number[];
+	at: number[];
+	colour: number;
+}
+
+/** A block, leaning about z by an angle. */
+const box = (size: number[], at: number[], colour: number, lean = 0): Made => {
+	const [c, s] = [Math.cos(lean), Math.sin(lean)];
+	return {
+		kind: "block",
+		axes: [size[0] * c, size[0] * s, 0, -size[1] * s, size[1] * c, 0, 0, 0, size[2]],
+		at,
+		colour,
+	};
+};
+
+/** A cylinder along a direction, so long and so far across. */
+const rod = (
+	along: number[],
+	length: number,
+	across: number,
+	at: number[],
+	colour: number,
+): Made => {
+	const n = Math.hypot(...along);
+	const a = along.map((v) => v / n);
+	const side = Math.abs(a[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+	const cross = (p: number[], q: number[]) => [
+		p[1] * q[2] - p[2] * q[1],
+		p[2] * q[0] - p[0] * q[2],
+		p[0] * q[1] - p[1] * q[0],
+	];
+	const u = cross(a, side);
+	const un = Math.hypot(...u);
+	const v = cross(
+		a,
+		u.map((x) => x / un),
+	);
+	return {
+		kind: "cylinder",
+		axes: [
+			...a.map((x) => x * length),
+			...u.map((x) => (x / un) * across),
+			...v.map((x) => x * across),
+		],
+		at,
+		colour,
+	};
+};
+
+const ball = (across: number, at: number[], colour: number): Made => ({
+	kind: "ball",
+	axes: [across, 0, 0, 0, across, 0, 0, 0, across],
+	at,
+	colour,
+});
+
+/** A place of parts made here, lit as the example is. */
+function fromParts(parts: () => Made[]) {
+	return async () => {
+		const doc = readRbx(new Uint8Array(readFileSync(M103)));
+		const { order } = outlinePlace(doc);
+		const index = new Map(order.map((inst, i) => [inst, i]));
+		const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+		const scene = buildPlaceScene(workspace, (i) => index.get(i));
+		const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+		const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+		const made = parts();
+		const kinds = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		for (const kind of ["block", "cylinder", "ball"] as const) {
+			const of = made.filter((m) => m.kind === kind);
+			const data = new Float32Array(of.length * SCENE_STRIDE);
+			of.forEach((m, k) => {
+				const part = template.slice();
+				const words = new Uint32Array(part.buffer);
+				words[12] = m.colour >>> 0;
+				words[13] = 7000 + made.indexOf(m);
+				words[14] = plastic;
+				part.set(m.axes, 0);
+				part.set(m.at, 9);
+				data.set(part, k * SCENE_STRIDE);
+			});
+			kinds[kind] = { data, count: of.length };
+		}
+		const empty = Object.fromEntries(
+			Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as typeof scene.kinds;
+		const place: PlaceScene = {
+			...scene,
+			kinds,
+			translucent: empty,
+			lights: [],
+			effects: { beams: [], emitters: [] },
+			images: [],
+			meshes: [],
+			highlights: undefined,
+		};
+		return { scene: place, lighting: readLighting(doc), meshes: new Map<number, MeshGeometry>() };
+	};
+}
+
+/**
+ * Thin parts: a fence of posts and rails, a ladder against a block, lamp
+ * posts going off into the distance, and a railing's bars. What two
+ * outlines and a crease crowd.
+ */
+function thinParts(): Made[] {
+	const wood = 0xff3f6f9a;
+	const iron = 0xff504640;
+	const out = [
+		box([240, 2, 240], [0, -1, 0], 0xff7fa08a),
+		box([10, 9, 8], [14, 4.5, -6], 0xffb8c4cc),
+	];
+	// The fence: posts four studs apart, two rails through them.
+	for (let k = 0; k < 9; k++) out.push(box([0.5, 4, 0.5], [-18 + k * 4, 2, 4], wood));
+	out.push(box([32.6, 0.3, 0.3], [-2, 3.2, 4], wood), box([32.6, 0.3, 0.3], [-2, 1.6, 4], wood));
+	// The ladder, leaning on the block.
+	for (const z of [-7.2, -4.8]) out.push(box([0.3, 10.4, 0.3], [7.6, 4.9, z], wood, -0.26));
+	for (let k = 0; k < 8; k++)
+		out.push(box([0.2, 0.2, 2.4], [6.5 + k * 0.307, 0.9 + k * 1.15, -6], wood, -0.26));
+	// Lamp posts off into the distance, each with an arm.
+	for (let k = 0; k < 7; k++) {
+		const z = -4 - k * 14;
+		out.push(box([0.4, 14, 0.4], [-10, 7, z], iron), box([3, 0.3, 0.3], [-8.6, 13.8, z], iron));
+	}
+	// A railing: bars a stud apart under a hand rail.
+	for (let k = 0; k < 14; k++) out.push(box([0.15, 3, 0.15], [0.5 + k, 1.5, 9], iron));
+	out.push(box([13.4, 0.25, 0.25], [7, 3.1, 9], iron));
+	return out;
+}
+
+/**
+ * Round and square forms, near: a column, barrels lying along x, along z
+ * and between the two, a ball, and blocks. What hatching wraps round, and
+ * what a line's weight is seen on.
+ */
+function forms(): Made[] {
+	return [
+		box([240, 2, 240], [0, -1, 0], 0xff8f9aa0),
+		rod([0, 1, 0], 12, 4, [-9, 6, -4], 0xff5a78c8),
+		rod([1, 0, 0], 9, 4, [0, 2, 2], 0xff4a9a6a),
+		rod([0, 0, 1], 9, 4, [9, 2, -2], 0xffb07a4a),
+		rod([1, 0, -1], 9, 3, [-2, 1.5, 9], 0xff8a5aa8),
+		ball(6, [1, 3, -8], 0xff5a5ad0),
+		box([5, 7, 5], [10, 3.5, -11], 0xffc8c8c0),
+		box([4, 2, 6], [-10, 1, 6], 0xff3a3a44, 0),
+		box([0.4, 8, 0.4], [5, 4, 8], 0xff3f6f9a),
+	];
+}
+
 const pose = (id: string) => {
 	const p = STATIONS.find((s) => s.id === id)?.pose;
 	if (!p) throw new Error(`no station ${id}`);
@@ -431,6 +587,20 @@ function scenes(): Scene[] {
 			camera: pose("materials"),
 			selection: { at: [0, 22, 0], radius: 30 },
 			distance: 200,
+		},
+		{
+			name: "thin",
+			place: fromParts(thinParts),
+			camera: camera([-4, 7, 26], [0, 4, -8]),
+			selection: { at: [14, 4.5, -6], radius: 6 },
+			distance: 90,
+		},
+		{
+			name: "forms",
+			place: fromParts(forms),
+			camera: camera([-3, 11, 24], [0, 2.5, -2]),
+			selection: { at: [1, 3, -8], radius: 4 },
+			distance: 60,
 		},
 	];
 	const files = process.env.SKETCHBOOK_PLACE?.split(";") ?? [];
@@ -543,11 +713,72 @@ const VARIANTS: Variant[] = [
 	},
 ];
 
+/** The lines' styles and detail, the hatching's newer styles, and thin parts drawn as any other. */
+const LINES_AND_HATCHING: Variant[] = [
+	{
+		name: "line-pencil",
+		shows: "Lines in pencil: grey, grainy, broken",
+		settings: () => ({ lineStyle: "Pencil" }),
+	},
+	{
+		name: "line-charcoal",
+		shows: "Lines in charcoal: thick, soft, smudged outward",
+		settings: () => ({ lineStyle: "Charcoal" }),
+	},
+	{
+		name: "line-brush",
+		shows: "Lines by a brush: bold silhouettes, tapering creases, dry in places",
+		settings: () => ({ lineStyle: "Brush" }),
+	},
+	{
+		name: "line-technical",
+		shows: "Lines by a drafting pen: one width, no waver",
+		settings: () => ({ lineStyle: "Technical" }),
+	},
+	{
+		name: "detail-0",
+		shows: "LineDetail 0: the silhouettes alone",
+		settings: () => ({ lineDetail: 0 }),
+	},
+	{
+		name: "detail-1",
+		shows: "LineDetail 1: every fold and change of colour",
+		settings: () => ({ lineDetail: 1 }),
+	},
+	{
+		name: "thin-off",
+		shows: "Thin parts drawn as any other, as before",
+		settings: () => ({ thinParts: 0 }),
+	},
+	{
+		name: "hatch-scribble",
+		shows: "Shade in loose loops",
+		settings: () => ({ hatchStyle: "Scribble" }),
+	},
+	{
+		name: "hatch-contour",
+		shows: "Shade in strokes that wrap round a form",
+		settings: () => ({ hatchStyle: "Contour" }),
+	},
+	{
+		name: "hatch-halftone",
+		shows: "Shade in a print's screen of dots",
+		settings: () => ({ hatchStyle: "Halftone" }),
+	},
+	{
+		name: "hatch-woodcut",
+		shows: "Shade in bold tapering cuts",
+		settings: () => ({ hatchStyle: "Woodcut" }),
+	},
+];
+
 /** A SketchbookEffect as a place's own reads at its defaults, for the frames the view draws itself. */
 const EFFECT: SketchbookEffectSettings = {
 	intensity: 1,
 	lineWidth: SKETCHBOOK_DEFAULTS.lineWidth,
 	lineColor: SKETCHBOOK_DEFAULTS.lineColor as [number, number, number],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
 	wash: SKETCHBOOK_DEFAULTS.wash,
 	paperTone: SKETCHBOOK_DEFAULTS.paperColor as [number, number, number],
 	edgeFade: SKETCHBOOK_DEFAULTS.edgeFade,
@@ -841,7 +1072,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				shows: "The frame",
 				settings: "",
 			});
-			for (const variant of VARIANTS) {
+			for (const variant of [...VARIANTS, ...LINES_AND_HATCHING]) {
 				const beside = variant.settings(scene);
 				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside }, variant.selected);
 				const file = `${scene.name}-${variant.name}`;
@@ -907,6 +1138,19 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				["full, stippled", { hatchStyle: "Stipple" }],
 				["full, pencil", { shadingStyle: "Pencil" }],
 				["full, flat", { shadingStyle: "Flat" }],
+				["full, thin parts as any other", { thinParts: 0 }],
+				...(["Pencil", "Charcoal", "Brush", "Technical"] as const).map(
+					(lineStyle): [string, Partial<SketchbookSettings>] => [
+						`full, LineStyle ${lineStyle}`,
+						{ lineStyle },
+					],
+				),
+				...(["Parallel", "Scribble", "Contour", "Halftone", "Woodcut", "None"] as const).map(
+					(hatchStyle): [string, Partial<SketchbookSettings>] => [
+						`full, HatchStyle ${hatchStyle}`,
+						{ hatchStyle },
+					],
+				),
 			];
 			for (const [label, beside, selected = false] of configs) {
 				const settings = { ...SKETCHBOOK_DEFAULTS, ...beside };

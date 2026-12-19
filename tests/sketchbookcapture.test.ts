@@ -307,6 +307,8 @@ const EFFECT: SketchbookEffectSettings = {
 	intensity: 1,
 	lineWidth: 1.6,
 	lineColor: [46 / 255, 38 / 255, 34 / 255],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
 	wash: 0.6,
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,

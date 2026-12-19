@@ -26,7 +26,7 @@ import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
-import { useRoswaalObjects } from "../../../app/roswaalObjectsOn.jsx";
+import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
@@ -200,12 +200,14 @@ export function Viewport({
 	const state = useViewport(controller);
 	// Roswaal's own objects drawn or not as the setting changes, not at the place's next lighting.
 	const roswaalObjects = useRoswaalObjects();
-	const roswaalWas = useRef(roswaalObjects);
+	const sketchbookEffect = useSketchbookEffect();
+	const roswaalWas = useRef([roswaalObjects, sketchbookEffect]);
 	useEffect(() => {
-		if (roswaalWas.current === roswaalObjects) return;
-		roswaalWas.current = roswaalObjects;
+		const [objects, sketchbook] = roswaalWas.current;
+		if (objects === roswaalObjects && sketchbook === sketchbookEffect) return;
+		roswaalWas.current = [roswaalObjects, sketchbookEffect];
 		controller.relight();
-	}, [controller, roswaalObjects]);
+	}, [controller, roswaalObjects, sketchbookEffect]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnScenes | null>(null);

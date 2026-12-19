@@ -42,6 +42,7 @@ export const STAGES = [
 	"ssrFrame",
 	"depthOfField",
 	"composite",
+	"sketchbook",
 	"upscale",
 	"marks",
 ] as const;
@@ -65,6 +66,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	ssrFrame: "Frame kept for SSR",
 	depthOfField: "Depth of field",
 	composite: "Glow, bloom and post",
+	sketchbook: "Sketchbook page",
 	upscale: "Upscaling",
 	marks: "Selection and handles",
 };
@@ -87,6 +89,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	ssrFrame: "SSR frame",
 	depthOfField: "Depth",
 	composite: "Post",
+	sketchbook: "Sketchbook",
 	upscale: "Upscale",
 	marks: "Marks",
 };
@@ -119,6 +122,8 @@ export const STAGE_HINTS: Record<Stage, string> = {
 		"A DepthOfFieldEffect: the frame made half size with each pixel's blur from its depth, then blurred by it. Laid over the frame in the composite.",
 	composite:
 		"Neon's glow laid over the frame inside its rectangle, post effects, and the finished frame onto the screen.",
+	sketchbook:
+		"A SketchbookEffect: the finished frame's edges, its washes and the picked parts' mask, then the page drawn over the frame, with the selection and handles drawn on it.",
 	upscale:
 		"The frame drawn at the render scale brought up to the screen's pixels: still frames' samples gathered, a moving one stretched.",
 	marks: "The selection, handles and lines drawn over the place.",

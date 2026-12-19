@@ -786,7 +786,15 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const sketchbook = { ...lighting.post, sketchbook: effect };
 				view.setLighting(litFor({ ...lighting, post: sketchbook }, features, true));
 				const row = selected ? nearestRow(place, scene.selection.at) : null;
-				view.setSelection(row ? tintedOutline(row, 255) : new Float32Array(0));
+				// The part's id is its row's fourteenth word: what the view keeps in colour.
+				const id = row ? new Uint32Array(row.buffer, row.byteOffset, SCENE_STRIDE)[13] : -1;
+				view.setSelection(
+					row ? tintedOutline(row, 255) : new Float32Array(0),
+					row ? new Set([id]) : undefined,
+				);
+				// The effect's passes are built away from the frame: drawn once they are.
+				await frame();
+				await view.pipelinesReady();
 				for (let i = 0; i < 8; i++) await frame();
 				const refused = view.gpuErrors();
 				if (refused.length > 0) throw new Error(refused.join("\n"));

@@ -16,6 +16,8 @@
 
 import { ENGINE } from "../robloxEngine.js";
 import {
+	type AttributeEntry,
+	attributeEdit,
 	attributeValue,
 	defaultAttribute,
 	encodeAttributes,
@@ -23,9 +25,10 @@ import {
 	NEW_ATTRIBUTE_TYPES,
 } from "./attributes.js";
 import type { PlaceInstanceInfo, PlaceOutline } from "./browse.js";
-import type { Prop } from "./dom.js";
+import type { Prop, RbxInstance } from "./dom.js";
 import {
 	explorerIconOf,
+	isRoswaalObject,
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
 	ROSWAAL_TAG,
@@ -96,12 +99,7 @@ export function newRoswaalObject(
 	// Every setting written, its default too: a script's GetAttribute and
 	// Studio's Attributes see the whole of it from the start, not nil for a
 	// setting left as it was (the author, 18 Dec 2026).
-	const settings = known.settings.map((setting) => {
-		const write = settingWrite(setting, setting.default);
-		const type = NEW_ATTRIBUTE_TYPES[write.set];
-		const blank = { name: write.name, type, value: defaultAttribute(type) };
-		return { ...blank, value: attributeValue(blank, write.value) };
-	});
+	const settings = defaultSettings(known);
 	return {
 		className: "Folder",
 		name: known.name,
@@ -123,6 +121,36 @@ export function newRoswaalObject(
 			],
 		]),
 	};
+}
+
+/** Each of `known`'s settings as the attribute that holds its default. */
+function defaultSettings(known: RoswaalClass): AttributeEntry[] {
+	return known.settings.map((setting) => {
+		const write = settingWrite(setting, setting.default);
+		const type = NEW_ATTRIBUTE_TYPES[write.set];
+		const blank = { name: write.name, type, value: defaultAttribute(type) };
+		return { ...blank, value: attributeValue(blank, write.value) };
+	});
+}
+
+/**
+ * `entries`, the attributes `inst` is given, with each setting of the
+ * Roswaal class they name that none holds added at its default: a Roswaal
+ * object made before every setting was written (canary.409) is made whole
+ * the first time one of its attributes is written, in that one step. The
+ * values read are the same, a missing setting reading as its default, so
+ * nothing it does changes. A Folder that is no Roswaal object, or one of a
+ * class unknown here, keeps `entries` as they are.
+ */
+export function withEverySetting(inst: RbxInstance, entries: AttributeEntry[]): AttributeEntry[] {
+	if (!isRoswaalObject(inst)) return entries;
+	const named = entries.find((e) => e.name === ROSWAAL_CLASS_ATTRIBUTE);
+	const edit = named ? attributeEdit(named) : undefined;
+	const className = edit?.kind === "string" ? String(edit.value) : "";
+	if (!Object.hasOwn(ROSWAAL_CLASSES, className)) return entries;
+	const held = new Set(entries.map((e) => e.name));
+	const missing = defaultSettings(ROSWAAL_CLASSES[className]).filter((e) => !held.has(e.name));
+	return missing.length === 0 ? entries : [...entries, ...missing];
 }
 
 /**

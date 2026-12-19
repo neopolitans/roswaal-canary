@@ -692,6 +692,58 @@ describe.each(["rbxl", "rbxlx"] as const)(
 			).rejects.toMatchObject({ status: 409 });
 		});
 
+		it("makes a Roswaal object made before every setting was written whole, the first time one is written", async () => {
+			const { session, place, at } = await open();
+			const index = at(place, "Old");
+			type Wrote = { stamp: string; instance: PlaceInstanceInfo; undo: object };
+			const write = (stamp: string, body: object) =>
+				session.handle("POST", "/place/attribute", {
+					body: { stamp, index, ...body },
+				}) as Promise<Wrote>;
+			// As Properties lists them: by name.
+			const names = (answer: { instance: PlaceInstanceInfo }) =>
+				answer.instance.properties
+					.filter((p) => p.category === "Attributes")
+					.map((p) => p.name)
+					.sort();
+			// A plain Folder's attribute: nothing added.
+			const plain = await write(place.stamp, { name: "Note", set: "string", value: "kept" });
+			expect(names(plain)).toEqual(["Note"]);
+			// Tagged and classed by hand, as an older Roswaal left one: the class and nothing else.
+			const tagged = (await session.handle("POST", "/place/tag", {
+				body: { stamp: plain.stamp, index, tag: ROSWAAL_TAG },
+			})) as { stamp: string };
+			const classed = await write(tagged.stamp, {
+				name: ROSWAAL_CLASS_ATTRIBUTE,
+				set: "string",
+				value: "SSRMaterialProperties",
+			});
+			// The class written is itself a write: every setting comes with it.
+			const own = ROSWAAL_CLASSES.SSRMaterialProperties.settings.map((setting) => setting.name);
+			expect(names(classed)).toEqual(["Note", ROSWAAL_CLASS_ATTRIBUTE, ...own].sort());
+			// Taken away by hand: it stays away, not put back at once.
+			const removed = await write(classed.stamp, { name: "Tint", remove: true });
+			expect(names(removed)).not.toContain("Tint");
+			// The next setting written brings it back, at its default, in the one step.
+			const set = await write(
+				removed.stamp,
+				settingWrite(
+					ROSWAAL_CLASSES.SSRMaterialProperties.settings.find((x) => x.name === "Reflectance")!,
+					0.7,
+				),
+			);
+			expect(names(set)).toContain("Tint");
+			const fields = roswaalSection(set.instance)?.fields ?? [];
+			expect(fields.every((f) => f.stored)).toBe(true);
+			expect(fields.find((f) => f.setting.name === "Reflectance")?.value).toBe(0.7);
+			expect(fields.find((f) => f.setting.name === "Tint")?.value).toEqual([255, 255, 255]);
+			// One undo takes back the setting and the ones it brought.
+			const back = (await session.handle("POST", "/place/property", {
+				body: { stamp: set.stamp, index, ...set.undo },
+			})) as { instance: PlaceInstanceInfo };
+			expect(names(back)).toEqual(names(removed));
+		});
+
 		it("marks a Folder in the outline as it is tagged and classed by hand, and unmarks it", async () => {
 			const { session, place, at } = await open();
 			const index = at(place, "Old");

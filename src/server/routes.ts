@@ -106,7 +106,7 @@ import {
 	type Raw,
 	type RawProp,
 } from "../core/rbx/rawValue.js";
-import { newRoswaalObject } from "../core/rbx/roswaalEdit.js";
+import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
@@ -1484,6 +1484,9 @@ export class ApiSession {
 							e === entry ? { ...e, value: attributeValue(e, body.value) } : e,
 						);
 					}
+					// A Roswaal object made whole as it is written: see withEverySetting.
+					// Not for a removal, which would put back what was taken.
+					if (body.remove !== true) next = withEverySetting(inst, next);
 					return { stored: "AttributesSerialize", value: encodeAttributes(next) };
 				});
 			},

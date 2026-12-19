@@ -2524,6 +2524,8 @@ function settingText(value: number): string {
 function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: Edits }) {
 	const [open, setOpen] = useState(true);
 	const { known } = section;
+	// The first setting the place holds no attribute for, if any.
+	const unstored = section.fields.find((field) => !field.stored);
 	if (!known)
 		return (
 			<p className="place-note">
@@ -2616,6 +2618,24 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 				open={open}
 				onToggle={() => setOpen((was) => !was)}
 			/>
+			{open && edits && unstored && (
+				// One made before every setting was written (canary.409): writing
+				// one at its default writes the rest too (withEverySetting).
+				<p className="place-note">
+					{unstored.setting.name} and others are not stored yet, and read as their defaults.{" "}
+					<button
+						type="button"
+						className="tb"
+						disabled={edits.busy !== null}
+						title="Write each setting as an attribute, at the value shown, for Studio and scripts"
+						onClick={async () => {
+							if (await edits.begin()) await edits.setRoswaal(unstored.setting, unstored.value);
+						}}
+					>
+						Store all settings
+					</button>
+				</p>
+			)}
 			{open &&
 				section.fields.flatMap(({ setting, value }) => {
 					if (setting.kind !== "materials") {

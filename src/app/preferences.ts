@@ -301,6 +301,12 @@ export interface Preferences {
 	 */
 	sketchbookEffect: boolean;
 	/**
+	 * The 3D view's Capture button: a screenshot or a video of the place
+	 * (`viewport/capture.ts`). Canary's alone while it is tried, as
+	 * `nextLayout` is; off everywhere else, where the bar has no such button.
+	 */
+	capture: boolean;
+	/**
 	 * The 1.2.0 layout has opened its DataModel panel once, after Project. It
 	 * starts shut in a stored layout; from then on it is the user's to close.
 	 */
@@ -530,6 +536,7 @@ export const DEFAULTS: Preferences = {
 	nextLayout: IS_CANARY,
 	roswaalObjects: IS_CANARY,
 	sketchbookEffect: IS_CANARY,
+	capture: IS_CANARY,
 	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
@@ -719,6 +726,8 @@ export function readPreferences(): Preferences {
 			(typeof stored.sketchbookEffect === "boolean"
 				? stored.sketchbookEffect
 				: DEFAULTS.sketchbookEffect),
+		// Canary's alone, likewise.
+		capture: IS_CANARY && (typeof stored.capture === "boolean" ? stored.capture : DEFAULTS.capture),
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

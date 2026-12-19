@@ -9,6 +9,52 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.416",
+		date: "2026-12-19",
+		headline: "A lit place no longer carries SSR's shader, and edits under a Sky stay light.",
+		fixed: [
+			"A place with lights had its parts drawn by shaders that carried SSR's code, unused, on every device. They no longer do.",
+			"Once a Sky's images were in, each edit gave the 3D view its lighting again, redrawing reflections and the light grid. Only a real lighting change does now.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.415",
+		date: "2026-12-19",
+		headline: "Capture: screenshots and videos of the 3D view.",
+		added: [
+			"A Capture button in the 3D view's bar, canary builds only: Capture Screenshot saves a PNG of the place alone, without outlines or handles, at the view's size, 2x, 4K or a size of your own, once the picture has settled; Capture Video records the view until Stop.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
+		version: "1.1.0-canary.414",
+		date: "2026-12-19",
+		headline: "Undo and Redo select what they changed.",
+		changed: [
+			"Undo and Redo in the place editor select what the step changed, as Studio does: the instance a value was put back on, the parts a drag moved, or what was restored or made. The camera stays where it is.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.413",
+		date: "2026-12-19",
+		headline: "A pinned Properties window moves again on a computer.",
+		fixed: [
+			"Dragging a pinned Properties window by its heading slid it aside rather than moving it. Its whole header moves it now.",
+		],
+		affects: ["editor"],
+	},
+	{
+		version: "1.1.0-canary.412",
+		date: "2026-12-19",
+		headline: "Older Roswaal objects are made whole when changed.",
+		fixed: [
+			"An SSREffect or SSRMaterialProperties made before canary.409 kept only the settings changed on it, so Studio and scripts saw the rest missing. Changing any of its settings now stores them all, and Properties offers Store all settings.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.411",
 		date: "2026-12-19",
 		headline: "SSREffect costs about a third as much from Level 22.",

@@ -20,6 +20,7 @@ import {
 } from "react";
 import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
+import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
@@ -62,6 +63,7 @@ import {
 import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
+import { CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
 import { hostReader, type Reading } from "./hostReader.js";
@@ -229,6 +231,8 @@ export function Viewport({
 		const project = () => api.projectRoot() ?? "";
 		scenes.show = (next, from) => {
 			const place = { ...next.scene, outline: next.outline, stamp: next.stamp };
+			// A capture's file is named for the place's.
+			controller.placeFile = next.file;
 			// An edit, or the file saved elsewhere: drawn where it stands, the
 			// rows it changed replaced, rather than the place loaded again.
 			if (from?.file === next.file) controller.updatePlace(place);
@@ -577,6 +581,20 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 	const [undoCount, redoCount] = useSyncExternalStore(onPlaceSteps, placeSteps).split("|");
 	const canUndo = undoCount !== "0";
 	const canRedo = redoCount !== "0";
+	// Capture, where Settings has it on: a canary test.
+	const captureOn = useCaptureOn();
+	const capture = useCapture(controller);
+	const [captureOpen, setCaptureOpen] = useState(false);
+	const captureWrap = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (!captureOpen) return;
+		const away = (e: PointerEvent) => {
+			if (!captureWrap.current?.contains(e.target as Element)) setCaptureOpen(false);
+		};
+		addEventListener("pointerdown", away);
+		return () => removeEventListener("pointerdown", away);
+	}, [captureOpen]);
+	const recording = state.capture?.kind === "video";
 	const snapTitle = "Snapping, for dragging the handles, which comes with editing";
 	const popTitle = "Snapping, and the camera's speed";
 	return (
@@ -588,6 +606,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<div className="vp-above-left">
 					<AssetCard assets={state.assets} />
 					<RenderBadge render={state.render} />
+					<RecordingBadge state={state.capture} onStop={() => void capture.stop()} />
 				</div>
 				<div className="vp-cluster">
 					<div className="vp-gizmo" ref={gizmo}>
@@ -750,6 +769,37 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					on={cards.cardShown("properties")}
 					onClick={() => cards.toggleCard("properties")}
 				/>
+				{(captureOn || recording) && (
+					<span className="vp-capture" ref={captureWrap}>
+						{recording ? (
+							<Tile
+								icon="close"
+								label="Stop"
+								title="Stop recording, and save the video"
+								on
+								onClick={() => void capture.stop()}
+							/>
+						) : (
+							<Tile
+								icon="vpCapture"
+								label="Capture"
+								title="A screenshot or a video of the place"
+								caret
+								on={captureOpen}
+								aria-pressed={captureOpen}
+								onClick={() => setCaptureOpen((was) => !was)}
+							/>
+						)}
+						{captureOpen && !recording && (
+							<CapturePop
+								controller={controller}
+								capture={capture}
+								busy={state.capture !== null || state.profiling !== null}
+								onClose={() => setCaptureOpen(false)}
+							/>
+						)}
+					</span>
+				)}
 				<span className="vp-rule" />
 				<span className="vp-speed">
 					<SpeedField speed={state.speed} controller={controller} />

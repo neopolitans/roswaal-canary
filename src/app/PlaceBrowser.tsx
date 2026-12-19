@@ -105,6 +105,8 @@ import {
 } from "./placeHistory.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
 import {
+	isMove,
+	numberedAsAnswered,
 	PlaceRefusal,
 	placeQueueAsked,
 	placeQueueBusy,
@@ -123,6 +125,7 @@ import {
 	readOnceSettled,
 } from "./placeRead.js";
 import { renamedTo, renameKey, renameProblem } from "./placeRename.js";
+import { movedItems, selectionAfterStep } from "./placeReselect.js";
 import { usePlaceSave } from "./placeSave.js";
 import {
 	clickMode,
@@ -461,6 +464,43 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const dragging = useRef<PlaceRead | null>(null);
 	const [dropAt, setDropAt] = useState<number | null>(null);
+	const placeOpenRef = useRef(placeOpen);
+	placeOpenRef.current = placeOpen;
+
+	/**
+	 * Picks rows of `inPlace` as a click on them would, for an undo or a redo
+	 * that changed them: shown in the tree with what is above them open, in
+	 * the place's view, and in Properties while it is showing something.
+	 * Nothing else moves: not the camera, not the keys, and no panel comes out.
+	 */
+	const pickRows = useCallback(
+		(items: readonly number[], inPlace: Loaded) => {
+			const all = inPlace.outline.nodes;
+			const last = items[items.length - 1];
+			if (last === undefined) return;
+			setSelection({ items: [...items], anchor: last });
+			const above = new Set<number>();
+			for (const index of items)
+				for (let p = all[index][2]; p !== -1 && !above.has(p); p = all[p][2]) above.add(p);
+			setOpen((prev) => new Set([...prev, ...above]));
+			setShowAll((prev) => new Set([...prev, ...above]));
+			const services = items.filter((i) => all[i][2] === -1);
+			if (services.length) setRevealed((prev) => new Set([...prev, ...services]));
+			if (inspectingRef.current !== null || placeOpenRef.current)
+				onInspect(targetIn(inPlace, last), false);
+		},
+		[onInspect],
+	);
+
+	/**
+	 * What an undo or a redo is to pick once the tree is at the version its
+	 * answer gave: the rows are chosen from that version's outline, which is
+	 * not the one on screen after a step that numbered the instances anew.
+	 */
+	const toPick = useRef<{
+		stamp: string;
+		choose: (nodes: Loaded["outline"]["nodes"]) => number[] | null;
+	} | null>(null);
 
 	/** A version of the place on screen, keeping what was open where it was written here. */
 	const show = useCallback(
@@ -508,6 +548,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				setRenaming((was) => carried(was, answer.stamp, map));
 				dragging.current = carried(dragging.current, answer.stamp, map);
 			}
+			// What an undo answered at this version picks, now that its rows are these.
+			const wanted = toPick.current;
+			if (wanted && (wanted.stamp === answer.stamp || stampRef.current !== answer.stamp)) {
+				toPick.current = null;
+				const items = wanted.stamp === answer.stamp ? wanted.choose(answer.outline.nodes) : null;
+				if (items) pickRows(items, answer);
+			}
 			// A version written elsewhere leaves nothing here to undo.
 			setHistory(historyKey(), seen(historyOf(historyKey()), answer.stamp));
 			stampRef.current = answer.stamp;
@@ -516,7 +563,28 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			rememberOutline(answer.outline);
 			setProblem(null);
 		},
-		[onInspect],
+		[onInspect, pickRows],
+	);
+
+	/**
+	 * Picks what a step answered at `stamp` changed (placeReselect.ts), by
+	 * that version's numbers: at once where the rows on screen are numbered
+	 * as it is, and otherwise when the tree shows it. False where nothing was
+	 * picked yet. `choose` answers null to leave what is picked.
+	 */
+	const pickAfter = useCallback(
+		(stamp: string, choose: (nodes: Loaded["outline"]["nodes"]) => number[] | null): boolean => {
+			const now = placeRef.current;
+			if (!now || !numberedAsAnswered(historyKey(), now.stamp)) {
+				toPick.current = { stamp, choose };
+				return false;
+			}
+			toPick.current = null;
+			const items = choose(now.outline.nodes);
+			if (items) pickRows(items, now);
+			return items !== null;
+		},
+		[pickRows],
 	);
 
 	/** Notes a reading put off while changes were on their way. */
@@ -862,7 +930,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					const answer = await api.placeChange(against, body);
 					return {
 						stamp: answer.stamp,
-						step: answer.undo ? { kind: "instance", change: answer.undo, label } : null,
+						step: answer.undo
+							? {
+									kind: "instance",
+									change: answer.undo,
+									label,
+									// Sent as `body` names it, so numbered as the place was before the copy.
+									...(body.kind === "duplicate" ? { copyOf: body.index } : {}),
+								}
+							: null,
 						after: () => {
 							followChange(answer, moved);
 							onChanged?.(answer.stamp);
@@ -896,8 +972,18 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				return;
 			}
 			setRefusal(null);
+			// The parts a drag moved were picked as the view showed them moved.
+			let pickedAhead = false;
 			queueStep(key, which, {
 				stamp: () => placeRef.current?.stamp ?? null,
+				shown: (s) => {
+					const now = placeRef.current;
+					if (s.kind !== "instance" || !now || !numberedAsAnswered(key, now.stamp)) return;
+					const items = movedItems(s.change, now.outline.nodes, s.moved);
+					if (!items) return;
+					pickRows(items, now);
+					pickedAhead = true;
+				},
 				send: async (stamp, s) => {
 					const now = placeRef.current;
 					// Paths the tree follows its own state by, read before the change.
@@ -915,11 +1001,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 										from: pathTo(nodes, s.index),
 										to: answer.instance.path,
 									});
+								pickAfter(answer.stamp, (all) =>
+									selectionAfterStep(s, { instances: [answer.instance.index] }, all),
+								);
 								onChanged?.(answer.stamp);
 							},
 						};
 					}
 					if (s.kind === "group") {
+						const instances: number[] = [];
 						const done = await sendGroup(s, stamp, async (at, part) => {
 							const answer = await api.placeRestoreProperty(
 								at,
@@ -929,6 +1019,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							);
 							writtenStamps.add(answer.stamp);
 							treeChanges.add(answer.stamp);
+							instances.push(answer.instance.index);
 							return {
 								stamp: answer.stamp,
 								inverse: answer.undo
@@ -939,7 +1030,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						return {
 							stamp: done.stamp,
 							inverse: done.inverse,
-							after: () => onChanged?.(done.stamp),
+							after: () => {
+								pickAfter(done.stamp, (all) => selectionAfterStep(s, { instances }, all));
+								onChanged?.(done.stamp);
+							},
 						};
 					}
 					const c = s.change;
@@ -955,7 +1049,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									? { from: was, to: [...pathTo(nodes, c.parent), was[was.length - 1]] }
 									: undefined,
 							);
-							if (c.kind === "delete") setSelection(NO_SELECTION);
+							// The tree is at the answer's version now: what the step changed
+							// is picked by its numbers. A drag picked as it was shown is left
+							// as it is, whatever was picked since.
+							const picked =
+								(pickedAhead && isMove(s)) ||
+								pickAfter(answer.stamp, (all) =>
+									selectionAfterStep(s, { index: answer.index, undo: answer.undo }, all),
+								);
+							if (!picked && c.kind === "delete") setSelection(NO_SELECTION);
 							onChanged?.(answer.stamp);
 						},
 					};
@@ -981,7 +1083,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				},
 			});
 		},
-		[editable, followChange, onChanged, load],
+		[editable, followChange, onChanged, load, pickAfter, pickRows],
 	);
 
 	// Ctrl+Z and Ctrl+Y, or Cmd, while the place has the keys: see `placeHasKeys`.
@@ -2525,6 +2627,8 @@ function settingText(value: number): string {
 function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: Edits }) {
 	const [open, setOpen] = useState(true);
 	const { known } = section;
+	// The first setting the place holds no attribute for, if any.
+	const unstored = section.fields.find((field) => !field.stored);
 	if (!known)
 		return (
 			<p className="place-note">
@@ -2619,6 +2723,24 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 				open={open}
 				onToggle={() => setOpen((was) => !was)}
 			/>
+			{open && edits && unstored && (
+				// One made before every setting was written (canary.409): writing
+				// one at its default writes the rest too (withEverySetting).
+				<p className="place-note">
+					{unstored.setting.name} and others are not stored yet, and read as their defaults.{" "}
+					<button
+						type="button"
+						className="tb"
+						disabled={edits.busy !== null}
+						title="Write each setting as an attribute, at the value shown, for Studio and scripts"
+						onClick={async () => {
+							if (await edits.begin()) await edits.setRoswaal(unstored.setting, unstored.value);
+						}}
+					>
+						Store all settings
+					</button>
+				</p>
+			)}
 			{open &&
 				section.fields.flatMap(({ setting, value }) => {
 					if (setting.kind !== "materials") {

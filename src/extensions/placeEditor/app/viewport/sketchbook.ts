@@ -1904,7 +1904,12 @@ const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 			let most = max(shone.r, max(shone.g, shone.b));
 			let pooled = slowCloud(q * 0.009 + 5.5);
 			let feathered = twoNoises(q * 0.06 + 14.1).y;
-			let wet = clamp(pow(most, 0.6) * sk.aged.z * (0.6 + (pooled - 0.5) * 1.5 + (feathered - 0.5) * 0.5), 0.0, 1.0);
+			// Only where the glow itself reaches: the far tail of its wide blur,
+			// a few hundredths of the display's range across a whole frame,
+			// was raised by the root below and the page's noises into tide
+			// marks far from any Neon.
+			let reached = smoothstep(0.03, 0.12, most);
+			let wet = clamp(pow(most, 0.6) * sk.aged.z * reached * (0.6 + (pooled - 0.5) * 1.5 + (feathered - 0.5) * 0.5), 0.0, 1.0);
 			let rim = smoothstep(0.05, 0.13, wet) * (1.0 - smoothstep(0.13, 0.3, wet));
 			let grains = 1.0 + (0.5 - height) * 1.8 * sk.sheet.x;
 			let laid = clamp(smoothstep(0.08, 0.75, wet) * grains, 0.0, 1.0);

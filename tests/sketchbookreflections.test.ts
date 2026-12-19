@@ -26,7 +26,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
@@ -36,6 +37,7 @@ import {
 	ROSWAAL_CLASSES,
 	ROSWAAL_TAG,
 } from "../src/core/rbx/roswaalObjects.js";
+import { STATIONS } from "../src/extensions/placeEditor/app/benchmark/stations.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
@@ -48,6 +50,9 @@ import {
 import {
 	type Camera,
 	DEFAULT_RENDER,
+	type MeshGeometry,
+	madeGeometry,
+	meshGeometry,
 	SKY_GAIN,
 } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
@@ -618,6 +623,8 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 	const kept: Record<string, PropertyDescriptor | undefined> = {};
 	let createTexture: GPUDevice["createTexture"] | null = null;
 	beforeAll(() => {
+		// The benchmark's models, read from the repository rather than fetched.
+		vi.stubGlobal("fetch", async (url: string) => new Response(readFileSync(fileURLToPath(url))));
 		if (!found) return;
 		Object.assign(globalThis, found.globals);
 		for (const key of ["navigator", "matchMedia", "devicePixelRatio"])
@@ -650,6 +657,7 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		};
 	});
 	afterAll(() => {
+		vi.unstubAllGlobals();
 		if (createTexture) GPUDevice.prototype.createTexture = createTexture;
 		for (const [key, was] of Object.entries(kept)) {
 			if (was) Object.defineProperty(globalThis, key, was);
@@ -661,7 +669,7 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 	 * A view of the hall at a level under the space Sky, and ways to draw it
 	 * and read back the frame, and the frame a page was drawn from.
 	 */
-	async function viewOf(scene: PlaceScene, level = 21) {
+	async function viewOf(scene: PlaceScene, level = 21, meshes?: Map<number, MeshGeometry>) {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
@@ -680,6 +688,7 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		view.resize(WIDTH, HEIGHT);
 		view.setQuality(viewQuality(q, 1));
 		view.setRender({ ...DEFAULT_RENDER, features });
+		if (meshes?.size) view.setMeshes(meshes);
 		view.setScene(scene);
 		const frame = async (camera: Camera) => {
 			view.draw(camera);
@@ -975,6 +984,74 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		expect(blue(bare, false), said.join("\n")).toBe(0);
 		expect(differing(bare, none), said.join("\n")).toBe(0);
 		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
+
+	it("blooms only round Neon on the benchmark's materials, and nowhere on bare paper", async () => {
+		const station = STATIONS.find((st) => st.id === "materials");
+		if (!station) throw new Error("no materials station");
+		const made = await station.variants[0].place();
+		const meshes = new Map<number, MeshGeometry>();
+		(made.meshes ?? []).forEach((use, slot) => {
+			const mesh = use.made ? null : (made.provided?.meshes?.get(use.asset) ?? null);
+			if (use.made) meshes.set(slot, madeGeometry(use.made));
+			else if (mesh) meshes.set(slot, meshGeometry(mesh, use));
+		});
+		const v = await viewOf(made as PlaceScene, 21, meshes);
+		const camera: Camera = { ...station.pose, near: 0.5, far: 5000, fovY: FOV_Y };
+		// With a BloomEffect besides, whose blurs the glow's are made beside.
+		const lighting = {
+			...made.lighting,
+			post: { ...made.lighting.post, bloom: { intensity: 1, size: 24, threshold: 0.8 } },
+		};
+		const page = (effect: Partial<SketchbookEffectSettings>) =>
+			v.drawn(lit(lighting, v.features, { edgeFade: 0.3, ...effect }, null), camera);
+		const plain = await v.drawn(lit(lighting, v.features, null, null), camera);
+		const none = await page({});
+		const bloomed = await page({ neonBloom: 0.6 });
+		// Nothing painted anywhere: the bare paper, pixel for pixel.
+		const bare = await page({ edgeFade: 1, neonBloom: 0.6 });
+		savePng("materials-plain", plain);
+		savePng("materials-bloom-0", none);
+		savePng("materials-bloom-0.6", bloomed);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// Where the bloom changed the page: by more than a byte or two of each colour.
+		let [changed, left, right, top, bottom] = [0, WIDTH, 0, HEIGHT, 0];
+		for (let y = 0; y < HEIGHT; y++)
+			for (let x = 0; x < WIDTH; x++) {
+				const i = (y * WIDTH + x) * 4;
+				let by = 0;
+				for (let k = 0; k < 3; k++) by += Math.abs(none[i + k] - bloomed[i + k]);
+				if (by <= 12) continue;
+				changed++;
+				[left, right, top, bottom] = [
+					Math.min(left, x),
+					Math.max(right, x),
+					Math.min(top, y),
+					Math.max(bottom, y),
+				];
+			}
+		// The page's four corners, past its edge fade.
+		const corners = [
+			{ x0: 0, x1: 60, y0: 0, y1: 40 },
+			{ x0: WIDTH - 60, x1: WIDTH, y0: 0, y1: 40 },
+			{ x0: 0, x1: 60, y0: HEIGHT - 40, y1: HEIGHT },
+			{ x0: WIDTH - 60, x1: WIDTH, y0: HEIGHT - 40, y1: HEIGHT },
+		];
+		const off = corners.map((r) => differing(crop(bloomed, r), crop(bare, r)));
+		const said = [
+			`${changed} of ${WIDTH * HEIGHT} pixels changed by the bloom, within x ${left}-${right}, y ${top}-${bottom}`,
+			`bytes of the corners from the bare paper: ${off.join(", ")}`,
+		];
+		saveText("materials-bloom", said);
+		// A bloom, and only round the Neon: one column of the wall, a small part of the page.
+		expect(changed, said.join("\n")).toBeGreaterThan(500);
+		expect(changed, said.join("\n")).toBeLessThan(WIDTH * HEIGHT * 0.03);
+		expect(right - left, said.join("\n")).toBeLessThan(WIDTH * 0.2);
+		expect(bottom - top, said.join("\n")).toBeLessThan(HEIGHT * 0.4);
+		// Past the edge the paper is the bare paper, the very pixels.
+		expect(off, said.join("\n")).toEqual([0, 0, 0, 0]);
 		v.view.destroy();
 		await v.view.gone();
 	}, 480_000);

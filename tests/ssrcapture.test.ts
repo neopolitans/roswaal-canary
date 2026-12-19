@@ -36,6 +36,8 @@ import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	buildPlaceScene,
 	faceImages,
+	LIGHT_POINT,
+	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
@@ -506,7 +508,13 @@ function differing(a: Uint8Array, b: Uint8Array): number {
 
 const SSR: SsrSettings = { intensity: 1, maxDistance: 256, thickness: 1.5, materials: {} };
 
-type Inner = { building: Set<string>; ssrSeen: unknown; ssrSeenFrom: unknown };
+type Inner = {
+	building: Set<string>;
+	ssrSeen: unknown;
+	ssrSeenFrom: unknown;
+	/** ssrShader's modules, by whether over gridOnceShader's text: none until a pipeline asks. */
+	ssrModules: Map<boolean, unknown>;
+};
 
 describe.skipIf(!found)("SSREffect on Dawn", () => {
 	const kept: Record<string, PropertyDescriptor | undefined> = {};
@@ -1042,4 +1050,47 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		}
 		if (CAPTURES) writeFileSync(path.join(CAPTURES, "groups.txt"), said.join("\n"));
 	}, 600_000);
+
+	/**
+	 * A place with a light in the light grid and no SSREffect is drawn by
+	 * the place's own pipelines: none is built from ssrShader. The bit that
+	 * keeps the grid's once-read pipelines apart (LIT_GRID_ONCE) was the
+	 * SSREffect's own (FEATURE_BIT.ssr), so every such place had its parts
+	 * drawn by an SSREffect's shader, with its ray's code compiled in and its
+	 * group bound, whether Roswaal's own objects were on or not. With an
+	 * SSREffect the same place is drawn by its shader, over the once-read
+	 * text, and the floor shows the block.
+	 */
+	it("builds none of its shader for a lit place that has no SSREffect", async () => {
+		const { place: bare, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const light = new Array(LIGHT_STRIDE).fill(0);
+		light.splice(0, 8, 0, 10, -14, 30, 3, 3, 3, LIGHT_POINT);
+		const scene = { ...bare, lights: light };
+		const v = await viewOf(scene, 21);
+		v.view.setLightGrid(4);
+		expect(v.features.gridOnceTest).toBe(true);
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const region = mirrored();
+
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		expect([...v.inner.ssrModules.keys()]).toEqual([]);
+		// One in the place, and Roswaal's own objects off: as a stable build draws it.
+		const off = await v.drawn(litFor(withSsr, v.features));
+		expect([...v.inner.ssrModules.keys()]).toEqual([]);
+		expect(v.inner.ssrSeen).toBeNull();
+		expect(differing(none, off)).toBe(0);
+
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		// Over gridOnceShader's text, as the place's own pipelines are with a light in the grid.
+		expect([...v.inner.ssrModules.keys()]).toEqual([true]);
+		expect(v.inner.ssrSeen).not.toBeNull();
+		expect(v.view.gpuErrors()).toEqual([]);
+		const [was, now] = [seenIn(none, region), seenIn(on, region)];
+		expect(
+			now.luminance,
+			`the floor where the block's image lies: luminance ${was.luminance.toFixed(3)} without an SSREffect, ${now.luminance.toFixed(3)} with one`,
+		).toBeGreaterThan(was.luminance + 0.1);
+		v.view.destroy();
+		await v.view.gone();
+	}, 120_000);
 });

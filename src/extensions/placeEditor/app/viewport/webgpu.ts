@@ -1678,8 +1678,14 @@ const LIT_SUN_SIMPLE = 1 << 24;
  * The switch gridOnceTest (on by default), with the light grid on: the lit pipelines
  * are built from gridOnceShader's module, not the place's (see
  * GRID_LAMPS_ONCE). No code reads the bit; it keeps their pipelines apart.
+ *
+ * The top bit, the one left: at 1 << 23 it was FEATURE_BIT.ssr's own, and
+ * every place with a light in the grid was drawn as one with an SSREffect,
+ * its parts' pipelines built from ssrShader and bound with its group,
+ * Roswaal's own objects on or off. It makes the bits negative here, which
+ * the pipelines' FEATURES takes as a u32 (`>>> 0`).
  */
-const LIT_GRID_ONCE = 1 << 23;
+const LIT_GRID_ONCE = 1 << 31;
 
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;

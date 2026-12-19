@@ -31,6 +31,7 @@ export const SCENE_FIELDS = [
 	"effects",
 	"gizmos",
 	"highlights",
+	"sketchIgnore",
 ] as const;
 
 export type SceneField = (typeof SCENE_FIELDS)[number];
@@ -189,5 +190,7 @@ export function applyScenePatch(scene: PlaceScene, patch: ScenePatch): PlaceScen
 	}
 	// Highlights a patch says are gone (none now; null on the wire) leave the scene without them.
 	if ("highlights" in patch.fields && !patch.fields.highlights) delete out.highlights;
+	// And the parts a SketchbookEffect leaves alone, as they go.
+	if ("sketchIgnore" in patch.fields && !patch.fields.sketchIgnore) delete out.sketchIgnore;
 	return out;
 }

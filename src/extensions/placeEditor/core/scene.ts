@@ -61,6 +61,7 @@ function sceneAssetOf(raw: string): string | undefined {
 	return own ? benchmarkAsset(own[1]) : assetIdOf(raw);
 }
 
+import { tagsOf } from "../../../core/rbx/attributes.js";
 import { type RbxInstance, stringProp } from "../../../core/rbx/dom.js";
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
@@ -157,6 +158,47 @@ export interface PlaceScene {
 	 * Highlight" on.
 	 */
 	ghosts?: Record<SceneKind, { data: Float32Array; count: number }>;
+	/**
+	 * The parts a SketchbookEffect leaves as the place draws them, by row,
+	 * rising: see `sketchbookIgnored`. Left out where there are none.
+	 */
+	sketchIgnore?: number[];
+}
+
+/** The tag that leaves an instance, and everything in it, out of a SketchbookEffect's page. */
+export const SKETCHBOOK_IGNORE_TAG = "SketchbookIgnore";
+
+/** Whether `inst` itself carries SKETCHBOOK_IGNORE_TAG. */
+export function sketchbookIgnores(inst: RbxInstance): boolean {
+	const tags = inst.props.get("Tags")?.value;
+	return (
+		tags instanceof Uint8Array && tags.length > 0 && tagsOf(tags).includes(SKETCHBOOK_IGNORE_TAG)
+	);
+}
+
+/**
+ * The parts under `workspace` tagged SKETCHBOOK_IGNORE_TAG, or inside
+ * anything that is (a character's Model, a sign's Folder), by row and
+ * rising; and how many instances carry the tag, so a place with none is
+ * not walked again at every change.
+ */
+export function sketchbookIgnored(
+	workspace: RbxInstance | undefined,
+	idOf: (inst: RbxInstance) => number | undefined,
+): { parts: number[]; tagged: number } {
+	const parts: number[] = [];
+	let tagged = 0;
+	const visit = (inst: RbxInstance, within: boolean) => {
+		const own = sketchbookIgnores(inst);
+		if (own) tagged++;
+		if ((own || within) && PARTS.has(inst.className)) {
+			const id = idOf(inst);
+			if (id !== undefined) parts.push(id);
+		}
+		for (const child of inst.children) visit(child, own || within);
+	};
+	if (workspace) visit(workspace, false);
+	return { parts: parts.sort((a, b) => a - b), tagged };
 }
 
 /**
@@ -627,6 +669,8 @@ export function buildPlaceScene(
 	if (gizmos.attachments.length > 0 || gizmos.joints.length > 0) scene.gizmos = gizmos;
 	const camera = sceneCamera(workspace, idOf);
 	if (camera) scene.camera = camera;
+	const ignored = sketchbookIgnored(workspace, idOf).parts;
+	if (ignored.length > 0) scene.sketchIgnore = ignored;
 	return scene;
 }
 

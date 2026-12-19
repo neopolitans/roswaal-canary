@@ -31,6 +31,12 @@
  *   fade is from the selection;
  * - page: everything else, in one pass over the output.
  *
+ * A material may be drawn its own way, or left as the frame has it, and a
+ * part left so: the caller says which each pixel is (a slot, see
+ * SKETCHBOOK_SLOTS), and may hand Neon's glow to be painted as a bloom in
+ * the paper. Both are read by a page of their own (`sketchbookPageWgsl`),
+ * made when one is first asked for, so the page without them is as it was.
+ *
  * The paper's tooth and the slow noises a page is uneven by are made once,
  * by `sketchbookPaper`, into a small texture that repeats: worked out for
  * every pixel they were most of the page's cost. Each type of paper is a
@@ -48,7 +54,9 @@ import type {
 	SketchbookPaperType,
 	SketchbookShadingStyle,
 } from "../../core/lighting.js";
+import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
+import { GLOW_NARROW, GLOW_WIDE } from "./view.js";
 
 /**
  * Everything a page is drawn by, each from 0 to 1 unless it says otherwise.
@@ -130,6 +138,31 @@ export interface SketchbookSettings {
 	keepSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
+	/** How old the paper is: foxing, stains, and yellowing toward its edges. 0 is a new sheet. */
+	age: number;
+	/** The sheet was once folded: a crease down it, one side lit and one in shade. */
+	fold: boolean;
+	/** How far Neon's glow is painted as a bloom in the wet paper: read where the caller hands the glow (SketchbookExtras). */
+	neonBloom: number;
+	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
+	materials?: readonly SketchbookMaterial[];
+}
+
+/**
+ * A material's own way of being drawn, each part left out the page's own.
+ * Read where the caller hands each pixel's slot (SketchbookExtras.slots).
+ */
+export interface SketchbookMaterial {
+	/** The material's row in MATERIALS: what a part's look names. */
+	row: number;
+	/** Left as the frame has it, not as the page. */
+	keep?: boolean;
+	/** The ink on it, as red, green and blue from 0 to 1. */
+	lineColor?: readonly number[];
+	hatchStyle?: SketchbookHatchStyle;
+	shadingStyle?: SketchbookShadingStyle;
+	/** How heavy the hand that paints it: as SketchbookEffect's Wash. */
+	wash?: number;
 }
 
 export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
@@ -166,6 +199,9 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	keepSelection: false,
 	steadyHand: 0.7,
+	age: 0,
+	fold: false,
+	neonBloom: 0,
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -255,8 +291,18 @@ export const SKETCHBOOK_PAPERS: Readonly<Record<SketchbookPaperType, SketchbookP
 export function sketchbookSettings(effect: SketchbookEffectSettings): SketchbookSettings {
 	const d = SKETCHBOOK_DEFAULTS;
 	const hand = effect.wash / d.wash;
+	// Each material by its row; one this Roswaal does not draw, or with nothing of its own, is left out.
+	const materials: SketchbookMaterial[] = [];
+	for (const [name, own] of Object.entries(effect.materials ?? {})) {
+		const row = MATERIALS.findIndex((m) => m.name === name);
+		if (row >= 0 && Object.keys(own).length > 0) materials.push({ row, ...own });
+	}
 	return {
 		...d,
+		age: effect.age ?? d.age,
+		fold: effect.fold ?? d.fold,
+		neonBloom: effect.neonBloom ?? d.neonBloom,
+		...(materials.length > 0 ? { materials } : {}),
 		intensity: effect.intensity,
 		lineWidth: effect.lineWidth,
 		lineColor: [...effect.lineColor],
@@ -376,7 +422,86 @@ export interface SketchbookFrame {
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 88;
+export const SKETCHBOOK_FLOATS = 112;
+
+/**
+ * A pixel's slot says which material's settings it is drawn by: 0 none, the
+ * page's own; 1 up to SKETCHBOOK_KEPT_SLOT, a SketchbookMaterial's; and
+ * SKETCHBOOK_KEPT_SLOT itself, left as the frame has it (a material kept, or
+ * a part tagged to be). So thirty materials have settings of their own, and
+ * any number are kept.
+ *
+ * The slots' target holds a slot as SKETCHBOOK_SLOT_STEP times it over 255,
+ * in red, with alpha whole: where the view has several samples a pixel the
+ * two resolve to their share of the pixel, and red over alpha is the slot
+ * again, which eight apart survives the rounding of a quarter's share.
+ */
+export const SKETCHBOOK_SLOTS = 32;
+export const SKETCHBOOK_KEPT_SLOT = SKETCHBOOK_SLOTS - 1;
+export const SKETCHBOOK_SLOT_STEP = 8;
+/** The floats a slot's settings take: see `Slot` in the page's shader. */
+const SLOT_FLOATS = 12;
+
+/** What Wash makes of the hand's other shares, each as the defaults have them at the default Wash. */
+function washHand(wash: number): { lift: number; bands: number; pigment: number } {
+	const d = SKETCHBOOK_DEFAULTS;
+	const hand = wash / d.wash;
+	return {
+		lift: Math.min(1, d.lift * hand),
+		bands: Math.min(1, d.bands * hand),
+		pigment: Math.min(1, d.pigment * hand),
+	};
+}
+
+/**
+ * The materials' slots: each material's by its row (`byRow`, 0 for one with
+ * none), the slots' settings as the page's shader is told them (`block`),
+ * and whether any material has a slot at all. The first thirty materials
+ * with settings of their own take a slot each, in the order given; one
+ * past that is drawn as the page.
+ */
+export function sketchbookSlots(settings: SketchbookSettings): {
+	byRow: Uint8Array;
+	block: Float32Array;
+	any: boolean;
+} {
+	const byRow = new Uint8Array(256);
+	const block = new Float32Array(SKETCHBOOK_SLOTS * SLOT_FLOATS);
+	// The kept slot: nothing of it is read but that it is kept.
+	block[SKETCHBOOK_KEPT_SLOT * SLOT_FLOATS + 7] = 1;
+	let next = 1;
+	let any = false;
+	for (const m of settings.materials ?? []) {
+		if (m.row < 0 || m.row > 255 || byRow[m.row] !== 0) continue;
+		if (m.keep) {
+			byRow[m.row] = SKETCHBOOK_KEPT_SLOT;
+			any = true;
+			continue;
+		}
+		if (next >= SKETCHBOOK_KEPT_SLOT) continue;
+		const at = next * SLOT_FLOATS;
+		if (m.lineColor) block.set([...m.lineColor.slice(0, 3), 1], at);
+		const hatch = m.hatchStyle ? SKETCHBOOK_HATCH_STYLES.indexOf(m.hatchStyle) : -1;
+		const shading = m.shadingStyle ? SKETCHBOOK_SHADING_STYLES.indexOf(m.shadingStyle) : -1;
+		block.set([hatch, shading, m.wash === undefined ? 0 : 1, 0], at + 4);
+		if (m.wash !== undefined) {
+			const wash = Math.min(1, Math.max(0, m.wash));
+			const hand = washHand(wash);
+			block.set([wash, hand.bands, hand.pigment, hand.lift], at + 8);
+		}
+		byRow[m.row] = next++;
+		any = true;
+	}
+	return { byRow, block, any };
+}
+
+/** Neon's glow as the page's bloom reads it: see SketchbookExtras.glow. */
+export interface SketchbookGlow {
+	/** What the two blurs' sum is multiplied by, as the view's composite lays it. */
+	gain: number;
+	/** The pixels the blurs hold a glow in, from one corner to past the other: outside it they hold nothing to read. */
+	rect: readonly [number, number, number, number];
+}
 
 /**
  * What a LineDetail makes of the creases: how strongly a fold and a change
@@ -472,6 +597,8 @@ export function sketchbookUniforms(
 	keeping = false,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
+	/** Neon's glow, where the page is handed it: without, no bloom is painted. */
+	glow?: SketchbookGlow | null,
 ): Float32Array {
 	const out = new Float32Array(SKETCHBOOK_FLOATS);
 	const inv = inverse(frame.viewProjection);
@@ -557,6 +684,12 @@ export function sketchbookUniforms(
 	// From the selection only with one to fade from: without, the first shape.
 	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
 	out.set([s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape), 0, 0, 0], 84);
+	// 88 to 103 are other parts of the effect's. The paper's age and its
+	// fold; then the bloom, told as none where there is no glow to read.
+	const unit = (v: number) => Math.min(1, Math.max(0, v || 0));
+	const bloom = glow && glow.gain > 0 ? unit(s.neonBloom) : 0;
+	out.set([unit(s.age), s.fold ? 1 : 0, bloom, bloom > 0 && glow ? glow.gain : 0], 104);
+	if (bloom > 0 && glow) out.set(glow.rect, 108);
 	return out;
 }
 
@@ -713,7 +846,12 @@ export async function sketchbookPaperLater(
 
 /** Whether the wash step is drawn: its two passes are skipped where nothing reads them. */
 export function sketchbookWashes(settings: SketchbookSettings): boolean {
-	return settings.wash > 0 || settings.pigment > 0;
+	return (
+		settings.wash > 0 ||
+		settings.pigment > 0 ||
+		// A material washed on its own page reads them too.
+		(settings.materials ?? []).some((m) => !m.keep && (m.wash ?? 0) > 0)
+	);
 }
 
 /** The uniform block, a triangle over the target, and the noise every step draws on. */
@@ -752,6 +890,16 @@ struct Sketch {
 	layers: vec4f,
 	// The edge fade's shape, its place in its list.
 	shape: vec4f,
+	// Floats 88 to 103: other parts of the effect's.
+	held0: vec4f,
+	held1: vec4f,
+	held2: vec4f,
+	held3: vec4f,
+	// How old the paper is; whether it was folded; how far Neon's glow is
+	// painted as a bloom, and what the glow's blurs are multiplied by.
+	aged: vec4f,
+	// The pixels the glow's blurs hold a glow in, from one corner to past the other.
+	glow: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -1203,7 +1351,133 @@ const REACH = ${Math.ceil(reach)};
 const styleConstants = (prefix: string, names: readonly string[]) =>
 	names.map((name, place) => `const ${prefix}_${name.toUpperCase()} = ${place};`).join("\n");
 
-export const SKETCHBOOK_PAGE_WGSL = /* wgsl */ `${SKETCHBOOK_COMMON}
+/**
+ * What the extended page reads beside the rest: each pixel's slot
+ * (SKETCHBOOK_SLOTS), the slots' settings, and Neon's glow, blurred narrow
+ * and wide as the view's composite reads it.
+ */
+const PAGE_EXTENDED_BINDINGS = /* wgsl */ `
+struct Slot {
+	// The ink, and whether it is this material's own.
+	ink: vec4f,
+	// The hatching's style and the shading's, each under 0 for the page's own; whether the wash is its own; whether it is kept as the frame has it.
+	style: vec4f,
+	// Wash, bands, pigment, lift.
+	wash: vec4f,
+}
+@group(0) @binding(10) var slotIn: texture_2d<f32>;
+@group(0) @binding(11) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
+@group(0) @binding(12) var glowIn: texture_2d<f32>;
+@group(0) @binding(13) var glowWide: texture_2d<f32>;
+`;
+
+/**
+ * The extended page's first lines: this pixel's slot, and the settings a
+ * material may have of its own, each the page's unless its slot says
+ * otherwise. A pixel a material holds half of or more is drawn its way;
+ * what is kept is kept by its share.
+ */
+const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy), vec2i(textureDimensions(slotIn)) - 1), 0);
+	let slot = i32(tagged.r / max(tagged.a, 1e-4) * ${(255 / SKETCHBOOK_SLOT_STEP).toFixed(4)} + 0.5);
+	var inkNow = sk.ink.rgb;
+	var styleNow = sk.style.xy;
+	var washNow = sk.wash;
+	var bandsNow = sk.hatch.z;
+	var keptHere = 0.0;
+	if (slot > 0 && slot < ${SKETCHBOOK_SLOTS} && tagged.r > 0.0) {
+		let mine = slots[slot];
+		if (mine.style.w > 0.5) {
+			keptHere = tagged.a;
+		} else if (tagged.a >= 0.5) {
+			if (mine.ink.a > 0.5) {
+				inkNow = mine.ink.rgb;
+			}
+			if (mine.style.x >= 0.0) {
+				styleNow.x = mine.style.x;
+			}
+			if (mine.style.y >= 0.0) {
+				styleNow.y = mine.style.y;
+			}
+			if (mine.style.z > 0.5) {
+				washNow = vec4f(mine.wash.x, washNow.y, mine.wash.z, mine.wash.w);
+				bandsNow = mine.wash.y;
+			}
+		}
+	}
+`;
+
+/**
+ * The page's own lines reading a pixel's settings where they read the
+ * page's: each of the five a material may have of its own, by the name
+ * PAGE_SLOT gives it. Said to the text and not by a copy of the settings
+ * under their own name, which is shorter: a copy is one value to the
+ * compiler, so the torn edge's slope, which is asked of the GPU and so may
+ * be reached only by what is the same at every pixel, would be refused for
+ * being reached through the edge's style, a material's or not.
+ */
+const PAGE_OWN: readonly [string, string][] = [
+	["sk.ink.rgb", "inkNow"],
+	["sk.style.x", "styleNow.x"],
+	["sk.style.y", "styleNow.y"],
+	["sk.wash.", "washNow."],
+	["sk.hatch.z", "bandsNow"],
+];
+
+/**
+ * Neon's glow as a bloom: its colour bled into the wet paper round it. Read
+ * off its place by the page's slow noises, so its edge is no even ring;
+ * more of it where the paper pools; and grainy in the paper's valleys as
+ * the paper granulates. Dropped into a wash still wet, a colour pushes
+ * what was there aside: so the page goes toward the glow's hue on the bare
+ * paper, lighter than a dark wash round it, and not toward light added to
+ * it. At its rim, where a bloom dries last, the pigment gathers in a tide mark.
+ */
+const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
+		let run = (twoNoises(q * 0.012 + 2.7) - 0.5) * 34.0 * unit + (vec2f(slow, slower) - 0.5) * 40.0 * unit;
+		let off = p + run;
+		if (all(off >= sk.glow.xy) && all(off < sk.glow.zw)) {
+			let to = off / sk.size.xy;
+			let light = (textureSampleLevel(glowIn, filtered, to, 0.0).rgb * ${GLOW_NARROW.weight}
+				+ textureSampleLevel(glowWide, filtered, to, 0.0).rgb * ${GLOW_WIDE.weight}) * sk.aged.w;
+			let shone = pow(clamp(light, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+			let most = max(shone.r, max(shone.g, shone.b));
+			let pooled = slowCloud(q * 0.009 + 5.5);
+			let feathered = twoNoises(q * 0.06 + 14.1).y;
+			let wet = clamp(pow(most, 0.6) * sk.aged.z * (0.6 + (pooled - 0.5) * 1.5 + (feathered - 0.5) * 0.5), 0.0, 1.0);
+			let rim = smoothstep(0.05, 0.13, wet) * (1.0 - smoothstep(0.13, 0.3, wet));
+			let grains = 1.0 + (0.5 - height) * 1.8 * sk.sheet.x;
+			let laid = clamp(smoothstep(0.08, 0.75, wet) * grains, 0.0, 1.0);
+			let hue = shone / max(most, 1e-3);
+			page = mix(page, paper * mix(vec3f(1.0), hue, 0.85), laid * 0.9);
+			page *= mix(vec3f(1.0), mix(hue, hue * hue, 0.5), rim * 0.45 * grains);
+		}
+	}
+`;
+
+/** The extended page's last lines: what is kept is the frame's own pixel, to the bit where it is wholly kept. */
+const PAGE_KEPT = /* wgsl */ `	let shown = mix(frame, page, sk.style.z * (1.0 - keptHere));
+	return vec4f(select(shown, frame, keptHere >= 1.0), 1.0);`;
+
+/**
+ * The page's shader. `extended`: the page that reads each pixel's slot, and
+ * so draws a material its own way or leaves it as the frame has it, and
+ * that reads Neon's glow for its bloom. A module of its own, made the first
+ * time a page asks for either: the page without them reads no texture more
+ * and does no work more than it did before there were any.
+ */
+export function sketchbookPageWgsl(extended = false): string {
+	const page = pageWgsl(extended);
+	if (!extended) return page;
+	// Everything after the slot is read: see PAGE_OWN.
+	const from = page.indexOf(PAGE_SLOT) + PAGE_SLOT.length;
+	return (
+		page.slice(0, from) +
+		PAGE_OWN.reduce((text, [was, now]) => text.replaceAll(was, now), page.slice(from))
+	);
+}
+
+function pageWgsl(extended: boolean): string {
+	return /* wgsl */ `${SKETCHBOOK_COMMON}
 ${styleConstants("HATCH", SKETCHBOOK_HATCH_STYLES)}
 ${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
 @group(0) @binding(1) var colourIn: texture_2d<f32>;
@@ -1215,6 +1489,9 @@ ${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
 @group(0) @binding(7) var paperIn: texture_2d<f32>;
 @group(0) @binding(8) var tiled: sampler;
 @group(0) @binding(9) var spreadIn: texture_2d<f32>;
+${extended ? PAGE_EXTENDED_BINDINGS : ""}
+/** The hatching's style at this pixel: the page's, or its material's own. */
+var<private> hatchNow: i32;
 
 const PAPER_SIZE = ${SKETCHBOOK_PAPER_SIZE}.0;
 
@@ -1390,7 +1667,7 @@ fn contourPlane(here: vec3f, normal: vec3f) -> vec2f {
 
 /** The shade's marks in the hatching's style: dark the tone's darkness, over what of it is darkest. */
 fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
-	let style = i32(sk.style.x + 0.5);
+	let style = hatchNow;
 	if (style == HATCH_STIPPLE) {
 		return max(dots(q, dark, grain), dots(turn(q, 0.7) * 1.31 + 7.3, over, grain * 1.31));
 	}
@@ -1411,7 +1688,53 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	return max(strokes(q, dark, grain), strokes(turn(q, 1.25) + 13.0, crossing, grain));
 }
 
+/**
+ * Paper that has aged, for a page-anchored place q and where on the screen
+ * it is. Yellowed all over a little and most toward its edges, where air
+ * and light reach a sheet first; a few faint stains with a tide mark at
+ * their rims, as tea dries; and foxing, small rust-brown spots, each cell
+ * of the page with one or none, more of them the older the sheet.
+ */
+fn agedPaper(paper: vec3f, q: vec2f, uv: vec2f, height: f32) -> vec3f {
+	let age = sk.aged.x;
+	let outward = abs(uv * 2.0 - 1.0);
+	let uneven = slowCloud(q * 0.0027 + vec2f(21.7, 3.1));
+	let rim = smoothstep(0.45, 1.05, max(outward.x, outward.y) + (uneven - 0.5) * 0.5);
+	var tone = mix(vec3f(1.0), vec3f(0.96, 0.9, 0.76), age * (0.3 + 0.7 * rim));
+	let blot = slowCloud(q * 0.0014 + vec2f(40.3, 12.9)) + (twoNoises(q * 0.02 + 11.0).x - 0.5) * 0.03;
+	let level = mix(0.74, 0.65, age);
+	let within = smoothstep(level, level + 0.015, blot);
+	let tide = within * (1.0 - smoothstep(level + 0.015, level + 0.045, blot));
+	tone *= mix(vec3f(1.0), vec3f(0.84, 0.72, 0.52), age * (within * 0.1 + tide * 0.2));
+	// Foxing comes in patches, where the sheet was damp: few spots between them.
+	let damp = smoothstep(0.42, 0.62, slowCloud(q * 0.0041 + vec2f(7.9, 27.3)));
+	let cell = floor(q / 31.0);
+	let middle = (cell + 0.5 + (vec2f(hash1(cell + 7.0), hash1(cell + 53.0)) - 0.5) * 0.8) * 31.0;
+	let wide = hash1(cell + 29.0);
+	let across = mix(1.2, 5.0, wide * wide * wide);
+	let spot = (1.0 - smoothstep(across * 0.25, across, distance(q, middle) + (height - 0.5) * 3.0))
+		* step(hash1(cell + 91.0), age * (0.04 + 0.3 * damp));
+	tone *= mix(vec3f(1.0), vec3f(0.78, 0.56, 0.36), spot * mix(0.25, 0.5, hash1(cell + 61.0)));
+	return paper * tone;
+}
+
+/**
+ * A sheet once folded down its middle and opened again: the crease a
+ * little off upright and not quite straight, the paper rising to it from
+ * both sides, so one side is lit and the other in shade; and along the
+ * crease itself the fibres pressed dark, broken to white on the peaks.
+ */
+fn foldShade(q: vec2f, height: f32) -> f32 {
+	let size = sk.size.xy / sk.fade.w;
+	let d = (q.x - size.x * 0.5) - (q.y - size.y * 0.5) * 0.03
+		+ (slowCloud(vec2f(q.y * 0.003, 3.3)) - 0.5) * 5.0;
+	let rise = exp(-abs(d) / 26.0) * select(-0.085, 0.05, d > 0.0);
+	let pressed = exp(-d * d / 2.2) * (0.1 - smoothstep(0.55, 0.8, height) * 0.16);
+	return 1.0 + rise - pressed;
+}
+
 @fragment fn fsPage(@builtin(position) at: vec4f) -> @location(0) vec4f {
+${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let p = at.xy;
 	let uv = p / sk.size.xy;
 	let unit = sk.fade.w;
@@ -1635,7 +1958,10 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
 
 	let lifted = twoNoises(q * 0.05 + 3.3).x * 0.6 + twoNoises(q * 0.21).y * 0.4;
-	let paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
+	var paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
+	if (sk.aged.x > 0.0) {
+		paper = agedPaper(paper, q, uv, height);
+	}
 	var page = mix(paper, paper * colour, paint);
 	if (coat || gouache) {
 		// One coat that hides the paper: its white is white, and only a little of the tooth shows.
@@ -1670,7 +1996,7 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let chalked = light * smoothstep(0.3, 0.62, height + light * 0.25);
 		page = mix(page, vec3f(0.98, 0.97, 0.94), chalked * 0.85 * paint);
 	}
-	// The colour's layer, let down toward the bare paper. Whole, it is left
+${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare paper. Whole, it is left
 	// as it is and not mixed: a mix by 1 is not the same number to the last bit.
 	page = select(mix(paper, page, sk.layers.z), page, sk.layers.z >= 1.0);
 	let uncoloured = page;
@@ -1826,9 +2152,16 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2));
 		page = mix(beneath, mix(core, page, paint), onSheet);
 	}
-	return vec4f(mix(frame, page, sk.style.z), 1.0);
+	if (sk.aged.y > 0.5) {
+		page = min(page * foldShade(q, height), vec3f(1.0));
+	}
+${extended ? PAGE_KEPT : "\treturn vec4f(mix(frame, page, sk.style.z), 1.0);"}
 }
 `;
+}
+
+/** The page's shader as a page without a material's settings or a bloom is drawn by it. */
+export const SKETCHBOOK_PAGE_WGSL = sketchbookPageWgsl();
 
 /** A pass's GPU time asked for: what `SketchbookPasses` is given to have each pass timed. */
 export type SketchbookStamp = (
@@ -1858,6 +2191,24 @@ export interface SketchbookSelection {
  */
 export interface SketchbookKeptMask {
 	mask: GPUTextureView;
+}
+
+/**
+ * What the extended page reads of the frame beside its colour and depth,
+ * each where the caller has it. With neither, the page is the one drawn
+ * before there was either.
+ */
+export interface SketchbookExtras {
+	/**
+	 * Each pixel's slot, the output's size and one sample a pixel, as
+	 * SKETCHBOOK_SLOTS says a slot is held: a material's from
+	 * `sketchbookSlots`, or SKETCHBOOK_KEPT_SLOT for what is left as the
+	 * frame has it. The view's is its parts drawn again against the place's
+	 * depth (WebGpuView.drawSlots).
+	 */
+	slots?: GPUTextureView | null;
+	/** Neon's glow, blurred narrow and wide, in linear light: what a bloom is painted from. */
+	glow?: (SketchbookGlow & { narrow: GPUTextureView; wide: GPUTextureView }) | null;
 }
 
 /**
@@ -1923,6 +2274,63 @@ interface SketchbookPipelines {
 
 type Within = { samples: number; depth: GPUTextureFormat };
 
+/**
+ * The page's pipeline as described, and its group's layout: said, not left
+ * to be worked out, since the depth beside the edges is 32-bit floats,
+ * which no sampler filters. `extended`: the page that reads slots and a glow.
+ */
+function pageDescribed(
+	device: GPUDevice,
+	format: GPUTextureFormat,
+	within: Within | undefined,
+	extended: boolean,
+): { layout: GPUBindGroupLayout; pipeline: GPURenderPipelineDescriptor } {
+	const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
+		binding,
+		visibility: FRAGMENT,
+		texture: { sampleType },
+	});
+	const layout = device.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: FRAGMENT, buffer: {} },
+			texture(1),
+			{ binding: 2, visibility: FRAGMENT, sampler: {} },
+			texture(3),
+			texture(4),
+			texture(5, "unfilterable-float"),
+			texture(6),
+			texture(7),
+			{ binding: 8, visibility: FRAGMENT, sampler: {} },
+			texture(9),
+			...(extended
+				? [texture(10), { binding: 11, visibility: FRAGMENT, buffer: {} }, texture(12), texture(13)]
+				: []),
+		],
+	});
+	const module = device.createShaderModule({
+		code: extended ? sketchbookPageWgsl(true) : SKETCHBOOK_PAGE_WGSL,
+	});
+	return {
+		layout,
+		pipeline: {
+			layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+			vertex: { module, entryPoint: "vsSketch" },
+			fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
+			...(within
+				? {
+						// Under the selection and the handles, in their pass.
+						depthStencil: {
+							format: within.depth,
+							depthWriteEnabled: false,
+							depthCompare: "always" as const,
+						},
+						multisample: { count: within.samples },
+					}
+				: {}),
+		},
+	};
+}
+
 /** The pipelines as described, for `SketchbookPasses` to build at once or away from the frame. */
 function sketchbookPipelines(
 	device: GPUDevice,
@@ -1944,44 +2352,7 @@ function sketchbookPipelines(
 			fragment: { module, entryPoint: entry, targets: to.map((f) => ({ format: f })) },
 		};
 	};
-	// The page's layout said, not left to be worked out: the depth beside
-	// the edges is 32-bit floats, which no sampler filters.
-	const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
-		binding,
-		visibility: FRAGMENT,
-		texture: { sampleType },
-	});
-	const pageLayout = device.createBindGroupLayout({
-		entries: [
-			{ binding: 0, visibility: FRAGMENT, buffer: {} },
-			texture(1),
-			{ binding: 2, visibility: FRAGMENT, sampler: {} },
-			texture(3),
-			texture(4),
-			texture(5, "unfilterable-float"),
-			texture(6),
-			texture(7),
-			{ binding: 8, visibility: FRAGMENT, sampler: {} },
-			texture(9),
-		],
-	});
-	const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
-	const page: GPURenderPipelineDescriptor = {
-		layout: device.createPipelineLayout({ bindGroupLayouts: [pageLayout] }),
-		vertex: { module, entryPoint: "vsSketch" },
-		fragment: { module, entryPoint: "fsPage", targets: [{ format }] },
-		...(within
-			? {
-					// Under the selection and the handles, in their pass.
-					depthStencil: {
-						format: within.depth,
-						depthWriteEnabled: false,
-						depthCompare: "always" as const,
-					},
-					multisample: { count: within.samples },
-				}
-			: {}),
-	};
+	const { layout: pageLayout, pipeline: page } = pageDescribed(device, format, within, false);
 	return {
 		pageLayout,
 		edges: described(sketchbookEdgesWgsl(samples), "fsEdges", [TARGET, "r32float"]),
@@ -2050,7 +2421,19 @@ export class SketchbookPasses {
 	private readonly spreadAcross: GPURenderPipeline;
 	private readonly spreadDown: GPURenderPipeline;
 	private pageGroup: GPUBindGroup | null = null;
+	/** The pipeline `pageGroup` is for: the page's, or the extended page's. */
+	private pageNow: GPURenderPipeline | null = null;
 	private targets: SketchbookTargets | null = null;
+	/** What the page's pipelines are made for, kept for the extended page's. */
+	private readonly made: { format: GPUTextureFormat; within?: Within; later: boolean };
+	/** The extended page (`sketchbookPageWgsl`), its layout and the slots' settings: made when a page first asks. */
+	private wide: {
+		pipeline: GPURenderPipeline;
+		layout: GPUBindGroupLayout;
+		slots: GPUBuffer;
+	} | null = null;
+	/** The extended page being made away from the frame: see `extended`. */
+	private widening: Promise<void> | null = null;
 
 	/**
 	 * The passes with their pipelines compiled and their paper made away from
@@ -2110,6 +2493,7 @@ export class SketchbookPasses {
 			built?.paper ?? sketchbookPaper(SKETCHBOOK_DEFAULTS.paperType),
 		);
 		this.blank = device.createTexture({ size: [1, 1], format: "r8unorm", usage: 0x04 | 0x02 });
+		this.made = { format, within, later: !!built };
 		let pipes = built?.pipelines;
 		if (!pipes) {
 			const d = sketchbookPipelines(device, format, samples, within);
@@ -2134,6 +2518,36 @@ export class SketchbookPasses {
 		this.seed = pipes.seed;
 		this.spreadAcross = pipes.spreadAcross;
 		this.spreadDown = pipes.spreadDown;
+	}
+
+	/**
+	 * The extended page's pipeline; null while it builds, when the page drawn
+	 * is the one without a material's settings or a bloom. Built where it
+	 * stands by passes that were (`new`), and away from the frame by passes
+	 * that were built so (`build`).
+	 */
+	private extended(): NonNullable<SketchbookPasses["wide"]> | null {
+		if (this.wide || this.widening) return this.wide;
+		const d = this.device;
+		const described = pageDescribed(d, this.made.format, this.made.within, true);
+		const ready = (pipeline: GPURenderPipeline) => {
+			if (this.gone) return;
+			this.wide = {
+				pipeline,
+				layout: described.layout,
+				// UNIFORM and COPY_DST.
+				slots: d.createBuffer({ size: SKETCHBOOK_SLOTS * SLOT_FLOATS * 4, usage: 0x40 | 0x08 }),
+			};
+		};
+		if (this.made.later)
+			this.widening = d.createRenderPipelineAsync(described.pipeline).then(ready, () => undefined);
+		else ready(d.createRenderPipeline(described.pipeline));
+		return this.wide;
+	}
+
+	/** Whatever of the passes is being made away from the frame, made: the extended page. */
+	settled(): Promise<void> {
+		return this.widening ?? Promise.resolve();
 	}
 
 	/** A paper's texels as a texture, kept for every page on that type of paper. */
@@ -2256,6 +2670,7 @@ export class SketchbookPasses {
 		selection?: SketchbookSelection | SketchbookKeptMask | null,
 		stamp?: SketchbookStamp,
 		into?: SketchbookTargets,
+		extras?: SketchbookExtras | null,
 	): void {
 		const d = this.device;
 		const t = into ?? this.sized(frame.width, frame.height);
@@ -2264,10 +2679,27 @@ export class SketchbookPasses {
 		const keeping = settings.keepSelection && (!!mask || !!boxes);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
+		// The extended page, where there are slots to read or a glow to paint.
+		const slotted = extras?.slots ?? null;
+		const glow =
+			settings.neonBloom > 0 && extras?.glow && extras.glow.gain > 0 ? extras.glow : null;
+		const wide = slotted || glow ? this.extended() : null;
+		if (wide && slotted)
+			d.queue.writeBuffer(
+				wide.slots,
+				0,
+				sketchbookSlots(settings).block as Float32Array<ArrayBuffer>,
+			);
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
-			sketchbookUniforms(settings, frame, keeping, spreading) as Float32Array<ArrayBuffer>,
+			sketchbookUniforms(
+				settings,
+				frame,
+				keeping,
+				spreading,
+				wide ? glow : null,
+			) as Float32Array<ArrayBuffer>,
 		);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
@@ -2333,8 +2765,9 @@ export class SketchbookPasses {
 				[depth, { binding: 2, resource: t.across.createView() }, filtered],
 			);
 		}
+		this.pageNow = wide?.pipeline ?? this.page;
 		this.pageGroup = d.createBindGroup({
-			layout: this.pageLayout,
+			layout: wide?.layout ?? this.pageLayout,
 			entries: [
 				{ binding: 0, resource: { buffer: this.uniforms } },
 				{ binding: 1, resource: from.colour },
@@ -2347,6 +2780,14 @@ export class SketchbookPasses {
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 				{ binding: 9, resource: spread ?? this.blank.createView() },
+				...(wide
+					? [
+							{ binding: 10, resource: slotted ?? this.blank.createView() },
+							{ binding: 11, resource: { buffer: wide.slots } },
+							{ binding: 12, resource: glow?.narrow ?? this.blank.createView() },
+							{ binding: 13, resource: glow?.wide ?? this.blank.createView() },
+						]
+					: []),
 			],
 		});
 	}
@@ -2354,7 +2795,7 @@ export class SketchbookPasses {
 	/** The page, over the whole of a pass begun: what `prepare` made ready. */
 	lay(pass: GPURenderPassEncoder): void {
 		if (!this.pageGroup) return;
-		pass.setPipeline(this.page);
+		pass.setPipeline(this.pageNow ?? this.page);
 		pass.setBindGroup(0, this.pageGroup);
 		pass.draw(3);
 	}
@@ -2368,8 +2809,9 @@ export class SketchbookPasses {
 		frame: SketchbookFrame,
 		selection?: SketchbookSelection | SketchbookKeptMask | null,
 		stamp?: SketchbookStamp,
+		extras?: SketchbookExtras | null,
 	): void {
-		this.prepare(encoder, from, settings, frame, selection, stamp);
+		this.prepare(encoder, from, settings, frame, selection, stamp, undefined, extras);
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }],
 			timestampWrites: stamp?.("page"),
@@ -2391,5 +2833,7 @@ export class SketchbookPasses {
 		for (const paper of this.papers.values()) paper.destroy();
 		this.papers.clear();
 		this.blank.destroy();
+		this.wide?.slots.destroy();
+		this.wide = null;
 	}
 }

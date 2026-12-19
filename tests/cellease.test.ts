@@ -113,7 +113,8 @@ describe("the place's shader", () => {
 	 * Reflectance was fitted per material, then each material's tint, a metal's
 	 * share of its light and its sun highlight (17 Dec 2026);
 	 * a SketchbookEffect's mask of the picked parts took an entry point beside
-	 * the Highlights' (fsPicked, 19 Dec 2026), which no lit pipeline runs.
+	 * the Highlights' (fsPicked, 19 Dec 2026), which no lit pipeline runs,
+	 * and its slots another (fsSlot), as little run.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -122,12 +123,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			94157,
-			"da71a72c37e4f1b9e69374e938326badddc154142ce1c9a4a75621b1a593a2fa",
+			94426,
+			"6e11a79542f75a599f08489c28f4ce1c7d1f550b30a4424ee7279a221aea1bbe",
 		]);
 		expect(hash(true)).toEqual([
-			94173,
-			"497f2ec277a7caf5557519adf0913c2faf65bcab561703dbbdbce0327f69f2ee",
+			94442,
+			"3cff361c75d52c9b917c5ba663beb8cbc31978ec1a54da10e3b5472e8c3a0538",
 		]);
 	});
 });

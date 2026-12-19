@@ -43,6 +43,7 @@ import {
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
+	SKETCHBOOK_PALETTES,
 	SKETCHBOOK_PAPER_SIZE,
 	SKETCHBOOK_PAPER_TYPES,
 	SKETCHBOOK_PAPERS,
@@ -131,6 +132,11 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
 };
 
 describe("an enum setting of a Roswaal class", () => {
@@ -225,6 +231,11 @@ describe("SketchbookEffect, the class", () => {
 			"OutlinesTransparency:number",
 			"ShadingTransparency:number",
 			"ColorTransparency:number",
+			"Palette:enum",
+			"DuotoneDark:color",
+			"DuotoneLight:color",
+			"SpotBlacks:number",
+			"FocusLines:number",
 			"Age:number",
 			"Fold:bool",
 			"NeonBloom:number",
@@ -237,6 +248,7 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_PAPER_TYPES],
 			[...SKETCHBOOK_EDGE_STYLES],
 			[...SKETCHBOOK_EDGE_FADE_SHAPES],
+			[...SKETCHBOOK_PALETTES],
 		]);
 	});
 
@@ -361,6 +373,7 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"InkWash",
 			"Marker",
 			"Pastel",
+			"Screentone",
 		]);
 		expect(SKETCHBOOK_EDGE_STYLES).toEqual(["Ragged", "Torn", "Brushed", "Soft"]);
 		for (const { name, items, first } of each) {

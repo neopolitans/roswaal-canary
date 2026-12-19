@@ -239,10 +239,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "LineStyle",
 				kind: "enum",
-				items: ["Ink", "Pencil", "Charcoal", "Brush", "Technical"],
+				items: ["Ink", "Pencil", "Charcoal", "Brush", "Technical", "GPen"],
 				default: "Ink",
 				description:
-					"What the lines are drawn with: a pen, a grainy graphite pencil, soft smudged charcoal, a brush that swells and runs dry, or a drafting pen of one even width.",
+					"What the lines are drawn with: a pen, a grainy graphite pencil, soft smudged charcoal, a brush that swells and runs dry, a drafting pen of one even width, or a flexible nib that swells on near outlines and tapers to a hair.",
 			},
 			{
 				name: "LineDetail",
@@ -318,10 +318,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				// One setting for what the colour is laid in, a wash or not: a
 				// WashStyle beside it would have had to say which of the two a page
 				// goes by. Wash is watercolour, under the name places already keep.
-				items: ["Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel"],
+				items: ["Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel", "Screentone"],
 				default: "Wash",
 				description:
-					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, or pastel.",
+					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, pastel, or a comic's tone sheets of dots and lines in the ink.",
 			},
 			{
 				name: "PaperType",
@@ -373,6 +373,47 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How far the colour is left out: 0 paints it whole, 1 leaves the paper, the lines and the hatching.",
+			},
+			// The finished page's colours changed for a few of its own: over
+			// every paper and every way of laying colour, which are drawn as they
+			// were and then read by how dark they are.
+			{
+				name: "Palette",
+				kind: "enum",
+				items: ["Natural", "Sepia", "Blueprint", "Duotone", "Monochrome"],
+				default: "Natural",
+				description:
+					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, or black ink and greys on white.",
+			},
+			{
+				name: "DuotoneDark",
+				kind: "color",
+				default: [38, 34, 84],
+				description: "With Palette Duotone, the colour of the ink and the darkest tones.",
+			},
+			{
+				name: "DuotoneLight",
+				kind: "color",
+				default: [250, 226, 196],
+				description: "With Palette Duotone, the colour of the bare paper and the lightest tones.",
+			},
+			{
+				name: "SpotBlacks",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How much of the shade is filled with solid ink, the darkest first: 0 fills none.",
+			},
+			{
+				name: "FocusLines",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How many thin tapering lines run in from the screen's edges toward the selection, or the middle with nothing selected: 0 draws none.",
 			},
 			{
 				name: "Age",
@@ -456,7 +497,17 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "ShadingStyle",
 				kind: "enum",
-				items: ["Inherit", "Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel"],
+				items: [
+					"Inherit",
+					"Wash",
+					"Flat",
+					"Pencil",
+					"Gouache",
+					"InkWash",
+					"Marker",
+					"Pastel",
+					"Screentone",
+				],
 				default: "Inherit",
 				description: "What this material's colour is laid in; Inherit is the effect's.",
 			},

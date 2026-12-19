@@ -51,6 +51,7 @@ import type {
 	SketchbookEffectSettings,
 	SketchbookHatchStyle,
 	SketchbookLineStyle,
+	SketchbookPalette,
 	SketchbookPaperType,
 	SketchbookShadingStyle,
 } from "../../core/lighting.js";
@@ -138,6 +139,15 @@ export interface SketchbookSettings {
 	keepSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
+	/** The finished page's colours: see SKETCHBOOK_PALETTE_COLOURS. */
+	palette: SketchbookPalette;
+	/** Duotone's two colours, each as red, green and blue from 0 to 1: the ink and darkest tones, and the bare paper. */
+	duotoneDark: number[];
+	duotoneLight: number[];
+	/** How much of the shade is filled with solid ink, the darkest first; 0 fills none. */
+	spotBlacks: number;
+	/** How many lines run in from the screen's edges toward SketchbookFrame.focus; 0 draws none. */
+	focusLines: number;
 	/** How old the paper is: foxing, stains, and yellowing toward its edges. 0 is a new sheet. */
 	age: number;
 	/** The sheet was once folded: a crease down it, one side lit and one in shade. */
@@ -199,6 +209,11 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	keepSelection: false,
 	steadyHand: 0.7,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
 	age: 0,
 	fold: false,
 	neonBloom: 0,
@@ -221,6 +236,7 @@ export const SKETCHBOOK_LINE_STYLES: readonly SketchbookLineStyle[] = [
 	"Charcoal",
 	"Brush",
 	"Technical",
+	"GPen",
 ];
 export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"Wash",
@@ -230,6 +246,7 @@ export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"InkWash",
 	"Marker",
 	"Pastel",
+	"Screentone",
 ];
 export const SKETCHBOOK_PAPER_TYPES: readonly SketchbookPaperType[] = [
 	"Sketchbook",
@@ -251,6 +268,44 @@ export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Bands",
 	"Selection",
 ];
+export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
+	"Natural",
+	"Sepia",
+	"Blueprint",
+	"Duotone",
+	"Monochrome",
+];
+
+/**
+ * A palette's two colours, each part from 0 to 255: `dark` what the ink and
+ * the darkest tones become, `light` the bare paper. Sepia is old brown ink
+ * on a page gone yellow. Blueprint is the other way up, as a print of a
+ * drawing is: `dark` is its blue paper and `light` its lines. Monochrome is
+ * black ink on white. Natural has none, and Duotone's are the settings'.
+ */
+export const SKETCHBOOK_PALETTE_COLOURS: Readonly<
+	Record<
+		Exclude<SketchbookPalette, "Natural" | "Duotone">,
+		{ dark: readonly [number, number, number]; light: readonly [number, number, number] }
+	>
+> = {
+	Sepia: { dark: [54, 32, 18], light: [240, 225, 194] },
+	Blueprint: { dark: [22, 58, 118], light: [236, 243, 252] },
+	Monochrome: { dark: [8, 8, 8], light: [255, 255, 255] },
+};
+
+/** The two colours a page's palette changes it for, each part a whole number from 0 to 255; null for Natural. */
+export function sketchbookPalette(
+	settings: Pick<SketchbookSettings, "palette" | "duotoneDark" | "duotoneLight">,
+): { dark: number[]; light: number[] } | null {
+	const bytes = (c: readonly number[]) =>
+		[0, 1, 2].map((k) => Math.round(Math.min(1, Math.max(0, c[k] ?? 0)) * 255));
+	if (settings.palette === "Duotone")
+		return { dark: bytes(settings.duotoneDark), light: bytes(settings.duotoneLight) };
+	const known =
+		SKETCHBOOK_PALETTE_COLOURS[settings.palette as keyof typeof SKETCHBOOK_PALETTE_COLOURS];
+	return known ? { dark: [...known.dark], light: [...known.light] } : null;
+}
 
 /** How a type of paper takes what is laid on it, beside its own texture. */
 export interface SketchbookPaperKind {
@@ -324,6 +379,11 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		outlinesTransparency: effect.outlinesTransparency,
 		shadingTransparency: effect.shadingTransparency,
 		colorTransparency: effect.colorTransparency,
+		palette: effect.palette,
+		duotoneDark: [...effect.duotoneDark],
+		duotoneLight: [...effect.duotoneLight],
+		spotBlacks: effect.spotBlacks,
+		focusLines: effect.focusLines,
 	};
 }
 
@@ -419,7 +479,79 @@ export interface SketchbookFrame {
 	 * paper does, and the hatching is on the surfaces either way.
 	 */
 	moving?: number;
+	/**
+	 * Where focus lines run to, and how far round it they stop short: x and y
+	 * as shares of the width and the height from the top left, the radius in
+	 * the view's half heights. The selection's, from `sketchbookFocus`;
+	 * without, the middle of the screen.
+	 */
+	focus?: SketchbookFocus | null;
 }
+
+export interface SketchbookFocus {
+	x: number;
+	y: number;
+	radius: number;
+}
+
+/** What focus lines run to with nothing picked: the middle, a little over half the height left clear round it. */
+export const SKETCHBOOK_FOCUS_MIDDLE: SketchbookFocus = { x: 0.5, y: 0.5, radius: 0.55 };
+
+/**
+ * What focus lines run to for a selection: the middle of its boxes on the
+ * screen, and round it as far as they reach and a little more left clear,
+ * never less than a third of the view's half height nor more than all of
+ * it. `boxes` are rows as the view's selection lines are drawn from
+ * (`sketchbookKeptWgsl`); what the pointer is only over is not the selection.
+ * Null with nothing picked in front of the camera.
+ */
+export function sketchbookFocus(
+	boxes: Float32Array | null | undefined,
+	viewProjection: ArrayLike<number>,
+	width: number,
+	height: number,
+): SketchbookFocus | null {
+	if (!boxes) return null;
+	const m = viewProjection;
+	const alpha = new Uint8Array(boxes.buffer, boxes.byteOffset, boxes.byteLength);
+	let [left, right, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+	for (let row = 0; row + SCENE_STRIDE <= boxes.length; row += SCENE_STRIDE) {
+		if (alpha[(row + 12) * 4 + 3] < 253) continue;
+		for (let corner = 0; corner < 8; corner++) {
+			const local = [(corner & 1) - 0.5, ((corner >> 1) & 1) - 0.5, ((corner >> 2) & 1) - 0.5];
+			const at = [0, 1, 2].map(
+				(a) =>
+					boxes[row + a] * local[0] +
+					boxes[row + 3 + a] * local[1] +
+					boxes[row + 6 + a] * local[2] +
+					boxes[row + 9 + a],
+			);
+			const w = m[3] * at[0] + m[7] * at[1] + m[11] * at[2] + m[15];
+			// Behind the camera: no place on the screen.
+			if (w <= 1e-6) continue;
+			const x = (m[0] * at[0] + m[4] * at[1] + m[8] * at[2] + m[12]) / w;
+			const y = (m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13]) / w;
+			left = Math.min(left, x);
+			right = Math.max(right, x);
+			low = Math.min(low, y);
+			high = Math.max(high, y);
+		}
+	}
+	if (left > right) return null;
+	// What of it is on the screen, or its nearest edge where none is.
+	const held = (v: number) => Math.min(1, Math.max(-1, v));
+	[left, right, low, high] = [left, right, low, high].map(held);
+	const aspect = width / Math.max(1, height);
+	const reach = Math.max(((right - left) / 2) * aspect, (high - low) / 2);
+	return {
+		x: (left + right) / 4 + 0.5,
+		y: 0.5 - (low + high) / 4,
+		radius: Math.min(1, Math.max(1 / 3, reach * 1.15 + 0.12)),
+	};
+}
+
+/** A colour of three whole numbers from 0 to 255 as one number a single float holds exactly. */
+const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
 export const SKETCHBOOK_FLOATS = 112;
@@ -684,7 +816,39 @@ export function sketchbookUniforms(
 	// From the selection only with one to fade from: without, the first shape.
 	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
 	out.set([s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape), 0, 0, 0], 84);
-	// 88 to 103 are other parts of the effect's. The paper's age and its
+	const within = (v: number) => Math.min(1, Math.max(0, v));
+	// The palette's two colours, and what luminance it reads as bare paper:
+	// the paper's as it is set, so a darker type of paper is a darker sheet in
+	// the palette's colours too. A blueprint's paper is its blue whatever the
+	// type, so its measure is the type's own.
+	const colours = sketchbookPalette(s);
+	const luminance = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+	const bare = luminance(
+		s.palette === "Blueprint" ? Array.from(out.subarray(28, 31)) : s.paperColor,
+	);
+	out.set(
+		colours
+			? [SKETCHBOOK_PALETTES.indexOf(s.palette), packed(colours.dark), packed(colours.light)]
+			: [0, 0, 0],
+		88,
+	);
+	out[91] = within(s.spotBlacks);
+	// Where the focus lines run to, x and y each twelve bits of one number,
+	// from half a screen before the screen to half a screen past it: in 4094
+	// steps, so the middle of the screen is one of them.
+	const lines = within(s.focusLines);
+	const focus = frame.focus ?? SKETCHBOOK_FOCUS_MIDDLE;
+	const twelve = (v: number) => Math.round(within((v + 0.5) / 2) * 4094);
+	out.set(
+		[
+			lines,
+			lines > 0 ? twelve(focus.x) * 4096 + twelve(focus.y) : 0,
+			lines > 0 ? focus.radius : 0,
+			colours ? Math.max(bare, 0.05) : 0,
+		],
+		92,
+	);
+	// 96 to 103 are another part of the effect's. The paper's age and its
 	// fold; then the bloom, told as none where there is no glow to read.
 	const unit = (v: number) => Math.min(1, Math.max(0, v || 0));
 	const bloom = glow && glow.gain > 0 ? unit(s.neonBloom) : 0;
@@ -890,9 +1054,15 @@ struct Sketch {
 	layers: vec4f,
 	// The edge fade's shape, its place in its list.
 	shape: vec4f,
-	// Floats 88 to 103: other parts of the effect's.
-	held0: vec4f,
-	held1: vec4f,
+	// The palette, its place in its list (0 the page's own colours); its dark
+	// colour and its light, each three bytes in one number; and how much of
+	// the shade is filled with solid ink.
+	palette: vec4f,
+	// How many focus lines; where they run to, x and y twelve bits each of one
+	// number; how far round it is left clear, in half heights; and the
+	// luminance the palette reads as bare paper.
+	focus: vec4f,
+	// Floats 96 to 103: another part of the effect's.
 	held2: vec4f,
 	held3: vec4f,
 	// How old the paper is; whether it was folded; how far Neon's glow is
@@ -1347,6 +1517,22 @@ const REACH = ${Math.ceil(reach)};
  * and soft, smudged out from the surface it bounds. Brush: as thick as the
  * line is strong and near, so a silhouette is bold and a crease tapers out,
  * and dry in places. Technical: a drafting pen, of one width and unwavering.
+ * GPen: a flexible nib, bold where it is pressed and a hair where it is not.
+ *
+ * A comic page's own ways, each a general technique of ink on paper. Tone
+ * sheets (the shading's Screentone): the tones in printed sheets of dots and
+ * lines, a few fixed densities and nothing between, laid on the place's
+ * surfaces as the hatching is. Spot blacks: the
+ * darkest shade filled with ink. Focus lines: strokes from the page's edges
+ * toward what it is about. All three are in the ink, so they are a
+ * palette's dark colour with everything else drawn in it.
+ *
+ * The palette is last, over the finished page: Natural leaves it; the rest
+ * read how dark each pixel is beside the bare paper and give it one of two
+ * colours' mix. Nothing before it knows of it, so every paper, every way
+ * of laying colour and every line is in every palette. Blueprint turns the
+ * page over, white on blue, and keeps what is drawn whole and what is
+ * painted faint.
  */
 const styleConstants = (prefix: string, names: readonly string[]) =>
 	names.map((name, place) => `const ${prefix}_${name.toUpperCase()} = ${place};`).join("\n");
@@ -1480,6 +1666,7 @@ function pageWgsl(extended: boolean): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
 ${styleConstants("HATCH", SKETCHBOOK_HATCH_STYLES)}
 ${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
+${styleConstants("PALETTE", SKETCHBOOK_PALETTES)}
 @group(0) @binding(1) var colourIn: texture_2d<f32>;
 @group(0) @binding(2) var filtered: sampler;
 @group(0) @binding(3) var edgesIn: texture_2d<f32>;
@@ -1665,6 +1852,70 @@ fn contourPlane(here: vec3f, normal: vec3f) -> vec2f {
 	return vec2f(here.x * 0.94 + here.y * 0.34, here.z);
 }
 
+/**
+ * A tone sheet's pattern, for a tone from 0 (black) to 1 (white): how far
+ * inside its ink a point of the sheet is, in cells, and under 0 outside it.
+ * Four sheets, each of one density and nothing between them: dots a tenth
+ * of the sheet, dots a quarter, ruled lines two fifths, and for the darkest
+ * a sheet three fifths black with white dots left in it. Which sheet is
+ * the tone's alone, so one ends and the next begins at a hard edge where
+ * the tone passes a mark. The lights have no sheet: see where it is laid.
+ *
+ * \`blend\` takes the pattern to the same one twice the size, with no grey
+ * on the way: one dot in four grows to the larger's as the other three
+ * close, by as much each as keeps the ink they cover between them the
+ * same; a ruled sheet's every other line widens as the rest thin.
+ */
+fn toneSheet(g: vec2f, tone: f32, blend: f32) -> f32 {
+	let cell = floor(g);
+	// Which cells' marks close: all but those even both ways, where the larger pattern's lie.
+	let odd = cell - 2.0 * floor(cell * 0.5);
+	if (tone >= 0.2 && tone < 0.34) {
+		let grown = 0.2 * (1.0 + blend) - abs(fract(g.y * 0.5 + 0.25) - 0.5) * 2.0;
+		let closed = 0.2 * (1.0 - blend) - abs(fract(g.y) - 0.5);
+		return max(grown, select(-1.0, closed, odd.y > 0.5));
+	}
+	var radius = select(0.178, 0.282, tone < 0.5);
+	if (tone < 0.2) {
+		radius = 0.357;
+	}
+	let grown = radius * sqrt(1.0 + 3.0 * blend) - distance(fract(g * 0.5 + 0.25), vec2f(0.5)) * 2.0;
+	let closed = radius * sqrt(1.0 - blend) - distance(fract(g), vec2f(0.5));
+	let spot = max(grown, select(-1.0, closed, odd.x + odd.y > 0.5));
+	return select(spot, -spot, tone < 0.2);
+}
+
+/**
+ * Focus lines: thin strokes from the screen's edges toward a point, each a
+ * wedge that narrows to nothing where it stops short of it. A ring round
+ * the point cut into \`count\` parts, one stroke at most to a part: which
+ * parts have one, where in the part it lies, how wide it is and how far in
+ * it runs are the part's own, and none of them the frame's, so the strokes
+ * stand still. \`off\` is the pixel from the point, in half heights.
+ */
+fn focusStrokes(off: vec2f, count: f32, seed: f32, breadth: f32) -> f32 {
+	let far = length(off);
+	let round = (atan2(off.y, off.x) / 6.2831853 + 0.5) * count;
+	let part = floor(round);
+	let drawn = step(hash1(vec2f(part, seed)), sk.focus.x * 0.85);
+	let lies = hash1(vec2f(part, seed + 3.0));
+	let begins = sk.focus.z * (1.0 + hash1(vec2f(part, seed + 5.0)) * 0.9);
+	// As wide as its part's share of the ring where it is whole, a wedge
+	// toward the point; narrowed again to its tip over half a height.
+	let wide = breadth * mix(0.35, 1.0, lies) * clamp((far - begins) / 0.5, 0.0, 1.0);
+	let across = abs(fract(round) - 0.5 - (lies - 0.5) * 0.5);
+	// A pixel, in parts of the ring here.
+	let pixel = count / (6.2831853 * max(far, 1e-3) * sk.size.y * 0.5);
+	return drawn * clamp((wide - across) / pixel + 0.5, 0.0, 1.0) * step(begins, far);
+}
+
+/** A colour of three bytes kept in one number (red lowest), each part from 0 to 1. */
+fn threeBytes(c: f32) -> vec3f {
+	let blue = floor(c / 65536.0);
+	let green = floor((c - blue * 65536.0) / 256.0);
+	return vec3f(c - blue * 65536.0 - green * 256.0, green, blue) / 255.0;
+}
+
 /** The shade's marks in the hatching's style: dark the tone's darkness, over what of it is darkest. */
 fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let style = hatchNow;
@@ -1748,7 +1999,8 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let gouache = sk.style.y > 2.5 && sk.style.y < 3.5;
 	let inkWash = sk.style.y > 3.5 && sk.style.y < 4.5;
 	let marker = sk.style.y > 4.5 && sk.style.y < 5.5;
-	let pastel = sk.style.y > 5.5;
+	let pastel = sk.style.y > 5.5 && sk.style.y < 6.5;
+	let screentone = sk.style.y > 6.5;
 	// What covers the paper, and what is laid thin enough to be its colour over the paper's.
 	let covers = coat || gouache || pastel;
 
@@ -1843,7 +2095,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	if (marker) {
 		flatten = sk.wash.x * 0.3;
 	}
-	if (gouache) {
+	if (gouache || screentone) {
 		flatten = min(sk.wash.x * 1.4, 1.0);
 	}
 	var colour = mix(frame, washed, flatten);
@@ -1989,6 +2241,47 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		// The strokes are the screen's too: evened toward their mean while the camera moves.
 		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, mix(laid, 0.5, sk.style.w)));
 	}
+	if (screentone) {
+		// Tone sheets: no colour, the tone alone in sheets of dots and lines
+		// printed in the ink, cut to the shapes a wash would be laid in. A
+		// lighter hand (the lift) leaves more of the page without one; the sky
+		// has none, as a page's does unless it is drawn.
+		//
+		// On the place and not on the page, as the hatching is: on the plane
+		// the surface faces, a cell twice as wide with each doubling of
+		// distance, so a cell is four to eight pixels of a view 1080 high
+		// anywhere and stays on its surface as the camera moves; wider still
+		// on a surface seen edge-on, a floor's far side, or its dots would
+		// close to a grey there. Between two sizes the pattern is not faded
+		// into the next, which would grey it too: see toneSheet.
+		let key = tone + sk.wash.w * 0.1;
+		var cover = 0.0;
+		if (!sky && key < 0.68) {
+			let axes = abs(normal);
+			var plane = here.xz;
+			if (axes.x > axes.y && axes.x > axes.z) {
+				plane = here.zy;
+			} else if (axes.z > axes.y) {
+				plane = here.xy;
+			}
+			let leaning = max(dot(normal, normalize(sk.eye.xyz - here)), 0.2);
+			let wider = pow(leaning, -0.75);
+			// Never finer than three of the view's own pixels: in a small view a screen closer than that is a grey.
+			let across = max(4.0 * unit, 3.0);
+			let octave = log2(max(across * away * sk.eye.w * wider, 1e-6));
+			let blend = fract(octave);
+			let inside = toneSheet(turn(plane, 0.7854) / exp2(floor(octave)), key, blend);
+			// A pixel, in cells, the way the surface leans: where that is most
+			// of a cell the pattern is too fine to draw, and its mean tone is laid.
+			let fine = exp2(blend) / (across * wider * leaning);
+			var mean = select(0.1, 0.25, key < 0.5);
+			if (key < 0.34) {
+				mean = select(0.6, 0.4, key >= 0.2);
+			}
+			cover = mix(clamp(inside / fine + 0.5, 0.0, 1.0), mean, smoothstep(0.7, 1.1, fine));
+		}
+		page = mix(paper, sk.ink.rgb, cover * 0.94 * paint);
+	}
 	if (sk.sheet.y > 0.0 && !covers) {
 		// A mid-tone paper under thin colour: white laid on where the frame
 		// is light, on the paper's peaks and thinner in its valleys.
@@ -2051,6 +2344,16 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, paint) * drawnTo, 0.0, 1.0));
 	}
 
+	if (sk.palette.w > 0.0 && !sky) {
+		// Spot blacks: the darkest of the shade filled with ink and not
+		// hatched, to a hard edge. The tone is the wash's, even within a
+		// surface, so a fill has a shape and no speckle; a face turned from
+		// the sun is filled a little sooner. Part of the shade's layer.
+		let deep = 1.0 - lit + 0.12 * (1.0 - smoothstep(-0.25, 0.2, dot(normal, sk.sun.xyz)));
+		let mark = mix(1.02, 0.56, sk.palette.w) + (slow - 0.5) * 0.03;
+		page = mix(page, sk.ink.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
+	}
+
 	// The hatching's layer, over the colour's.
 	page = select(mix(uncoloured, page, sk.layers.y), page, sk.layers.y >= 1.0);
 	let unlined = page;
@@ -2072,7 +2375,8 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	var ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
-	let under = colour * colour * 0.45;
+	// Under tone sheets there is no colour to take.
+	let under = select(colour * colour * 0.45, sk.ink.rgb, screentone);
 	var lineColour = mix(sk.ink.rgb, under, sk.ink.a);
 	var laid = 0.92;
 	// How rough the paper is here whatever of its tooth is shown: what graphite, charcoal and a dry brush catch on.
@@ -2139,6 +2443,28 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		ink = smoothstep(0.3, 0.46, strength);
 		lineColour = sk.ink.rgb;
 		laid = 1.0;
+	} else if (pen == PEN_GPEN) {
+		// A flexible nib: its tines spread as it is pressed, so the line
+		// swells, and close to a hair's width as it is let up. Read as a
+		// brush's is, from further out and inked past a mark, but to a hard
+		// edge and wider by far for what is near and for a silhouette than
+		// for a crease, whose line is the hair alone and tapers out to
+		// nothing. Wet ink: whole over the paper's tooth, never dry, and
+		// darker than the ink's own colour laid thin.
+		let nearby = textureSampleLevel(edgesIn, filtered, lineAt, 0.0).a;
+		let ring = (0.7 + sk.line.x) * unit * mix(0.4, 1.35, nearby) / sk.size.xy;
+		let about = (
+			textureSampleLevel(edgesIn, filtered, lineAt + vec2f(ring.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt - vec2f(ring.x, 0.0), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(0.0, ring.y), 0.0).r
+			+ textureSampleLevel(edgesIn, filtered, lineAt - vec2f(0.0, ring.y), 0.0).r
+		) * 0.25;
+		let press = twoNoises(q * 0.011 + 2.3).x;
+		let load = (strength * 0.45 + about * 1.75) * mix(0.45, 1.2, nearby) * mix(0.8, 1.2, press);
+		let hair = smoothstep(0.52, 0.66, strength) * 0.85;
+		ink = max(smoothstep(0.45, 0.52, load), hair);
+		lineColour = sk.ink.rgb * 0.55;
+		laid = 1.0;
 	}
 	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
 	// The lines' layer, over the other two.
@@ -2151,6 +2477,37 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let core = min(paper * 1.5 + 0.2, vec3f(1.0)) * (0.93 + fibres * 0.09);
 		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2));
 		page = mix(beneath, mix(core, page, paint), onSheet);
+	}
+	if (sk.focus.x > 0.0) {
+		// Focus lines, in the ink over everything: many fine and a few broad.
+		let twelve = floor(sk.focus.y / 4096.0);
+		let to = vec2f(twelve, sk.focus.y - twelve * 4096.0) / 4094.0 * 2.0 - 0.5;
+		let off = (p - to * sk.size.xy) / (sk.size.y * 0.5);
+		let strokes = max(focusStrokes(off, 331.0, 2.0, 0.16), focusStrokes(off, 113.0, 9.0, 0.085));
+		page = mix(page, sk.ink.rgb * 0.55, strokes);
+	}
+	if (sk.palette.x > 0.5) {
+		// The palette: the page as it was drawn, read by how dark it is beside
+		// its bare paper, in two colours. From the ink's own darkness, so a
+		// line is the dark colour whole; lighter than the paper (a torn
+		// sheet's core, chalk) goes on toward white, but for Duotone, which
+		// has its two colours and no third.
+		let kind = i32(sk.palette.x + 0.5);
+		let dark = threeBytes(sk.palette.y);
+		let light = threeBytes(sk.palette.z);
+		let least = min(luma(sk.ink.rgb), sk.focus.w * 0.5);
+		let value = (luma(page) - least) / (sk.focus.w - least);
+		var share = clamp(value, 0.0, 1.0);
+		if (kind == PALETTE_BLUEPRINT) {
+			// White on blue: what is drawn (the lines, the hatching, anything in
+			// the ink) whole, and the colour under it a faint wash of the same
+			// white. What of a pixel's darkness is drawn is how far it is darker
+			// than its colour alone was.
+			let drawn = clamp(1.0 - luma(page) / max(luma(uncoloured), 1e-3), 0.0, 1.0);
+			share = (1.0 - share) * mix(0.3, 1.0, smoothstep(0.1, 0.5, drawn));
+		}
+		let above = select(clamp((value - 1.0) * 2.0, 0.0, 1.0), 0.0, kind == PALETTE_DUOTONE || kind == PALETTE_BLUEPRINT);
+		page = mix(mix(dark, light, share), vec3f(1.0), above);
 	}
 	if (sk.aged.y > 0.5) {
 		page = min(page * foldShade(q, height), vec3f(1.0));

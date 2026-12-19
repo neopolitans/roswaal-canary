@@ -159,6 +159,7 @@ import {
 	type SketchbookSettings,
 	type SketchbookTargets,
 	sketchbookDrawn,
+	sketchbookFocus,
 	sketchbookSettings,
 	sketchbookSlots,
 	sketchbookTargets,
@@ -8777,6 +8778,7 @@ fn at(c: vec2i) -> u32 {
 		this.selection?.buffer.destroy();
 		const count = boxes.length / SCENE_STRIDE;
 		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
+		this.selectionBoxes = count > 0 ? boxes : null;
 		this.pickedIds = parts && parts.size > 0 ? parts : null;
 	}
 
@@ -8821,6 +8823,8 @@ fn at(c: vec2i) -> u32 {
 	 * in frames, so the same frames drawn again are the same pictures.
 	 */
 	private sketchMoving = 0;
+	/** The selection's boxes as they were given, for where a SketchbookEffect's focus lines run to. */
+	private selectionBoxes: Float32Array | null = null;
 	/** The parts picked, by their rows' ids: see setSelection. Null, none. */
 	private pickedIds: ReadonlySet<number> | null = null;
 	/**
@@ -10296,6 +10300,10 @@ fn at(c: vec2i) -> u32 {
 						width: this.width,
 						height: this.height,
 						moving: this.sketchMoving,
+						focus:
+							drawnBy.focusLines > 0
+								? sketchbookFocus(this.selectionBoxes, this.frameVp, this.width, this.height)
+								: null,
 					},
 					kept ? { mask: kept } : null,
 					() => this.stamp("post"),

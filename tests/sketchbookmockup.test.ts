@@ -35,11 +35,13 @@ import {
 	SKETCHBOOK_EDGE_FADE_SHAPES,
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_LINES_ONLY,
+	SKETCHBOOK_PALETTES,
 	SKETCHBOOK_PAPER_TYPES,
 	type SketchbookFrame,
 	type SketchbookSelection,
 	type SketchbookSettings,
 	type SketchbookStamp,
+	sketchbookFocus,
 	sketchbookUniforms,
 	sketchbookWashes,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
@@ -996,6 +998,163 @@ const LAYER_VARIANTS: Variant[] = [
 	},
 ];
 
+/** A comic page: tone sheets, a flexible nib, spot blacks and focus lines, in black on white. */
+const COMIC_PAGE: Partial<SketchbookSettings> = {
+	palette: "Monochrome",
+	shadingStyle: "Screentone",
+	lineStyle: "GPen",
+	spotBlacks: 0.5,
+	focusLines: 0.6,
+};
+
+/** The palettes, and a comic page's own ways: tone sheets, a flexible nib, spot blacks, focus lines. */
+const PALETTE_VARIANTS: Variant[] = [
+	...SKETCHBOOK_PALETTES.slice(1).map((palette) => ({
+		name: `palette-${palette.toLowerCase()}`,
+		shows: `Palette ${palette}`,
+		settings: () => ({ palette }),
+	})),
+	{
+		name: "palette-duotone-teal",
+		shows: "Palette Duotone in two colours of one's own: deep teal and pale yellow",
+		settings: () => ({
+			palette: "Duotone",
+			duotoneDark: [12 / 255, 74 / 255, 82 / 255],
+			duotoneLight: [248 / 255, 240 / 255, 200 / 255],
+		}),
+	},
+	// Each palette over a paper, a way of laying colour and a line other than the defaults.
+	{
+		name: "palette-sepia-coldpress-charcoal",
+		shows: "Sepia: a wash on ColdPress paper, lines in charcoal",
+		settings: () => ({ palette: "Sepia", paperType: "ColdPress", lineStyle: "Charcoal" }),
+	},
+	{
+		name: "palette-sepia-toned-pastel-torn",
+		shows: "Sepia: pastel on Toned paper, torn",
+		settings: () => ({
+			palette: "Sepia",
+			paperType: "Toned",
+			shadingStyle: "Pastel",
+			edgeStyle: "Torn",
+			edgeFade: 0.45,
+		}),
+	},
+	{
+		name: "palette-blueprint-technical",
+		shows: "A blueprint: Palette Blueprint, lines by a drafting pen",
+		settings: () => ({ palette: "Blueprint", lineStyle: "Technical" }),
+	},
+	{
+		name: "palette-blueprint-drawing",
+		shows: "A blueprint with no colour: a drafting pen's lines and its hatching, strokes one way",
+		settings: () => ({
+			palette: "Blueprint",
+			lineStyle: "Technical",
+			hatchStyle: "Parallel",
+			colorTransparency: 1,
+			edgeFade: 0,
+		}),
+	},
+	{
+		name: "palette-blueprint-flat-toned",
+		shows: "Blueprint: flat coats on Toned paper, lines by a brush",
+		settings: () => ({
+			palette: "Blueprint",
+			shadingStyle: "Flat",
+			paperType: "Toned",
+			lineStyle: "Brush",
+		}),
+	},
+	{
+		name: "palette-duotone-marker-hotpress",
+		shows: "Duotone: marker on HotPress paper, a halftone's dots for shade",
+		settings: () => ({
+			palette: "Duotone",
+			shadingStyle: "Marker",
+			paperType: "HotPress",
+			hatchStyle: "Halftone",
+		}),
+	},
+	{
+		name: "palette-monochrome-newsprint-inkwash",
+		shows: "Monochrome: ink wash on Newsprint, lines in pencil",
+		settings: () => ({
+			palette: "Monochrome",
+			shadingStyle: "InkWash",
+			paperType: "Newsprint",
+			lineStyle: "Pencil",
+		}),
+	},
+	{
+		name: "palette-monochrome-gouache-woodcut",
+		shows: "Monochrome: gouache, a woodcut's cuts for shade",
+		settings: () => ({ palette: "Monochrome", shadingStyle: "Gouache", hatchStyle: "Woodcut" }),
+	},
+	{
+		name: "shading-screentone",
+		shows: "Colour in tone sheets: dots and lines in the ink",
+		settings: () => ({ shadingStyle: "Screentone" }),
+	},
+	{
+		name: "shading-screentone-plain",
+		shows: "Tone sheets alone: no hatching, a drafting pen's lines, painted to the edges",
+		settings: () => ({
+			shadingStyle: "Screentone",
+			hatchStyle: "None",
+			lineStyle: "Technical",
+			edgeFade: 0,
+		}),
+	},
+	{
+		name: "line-gpen",
+		shows: "Lines by a flexible nib: bold near silhouettes, creases a hair that tapers out",
+		settings: () => ({ lineStyle: "GPen" }),
+	},
+	{
+		name: "line-gpen-drawing",
+		shows: "A flexible nib's lines alone",
+		settings: () => ({ lineStyle: "GPen", colorTransparency: 1, shadingTransparency: 1 }),
+	},
+	...[0.25, 0.5, 0.75, 1].map((spotBlacks) => ({
+		name: `spot-${Math.round(spotBlacks * 100)}`,
+		shows: `SpotBlacks ${spotBlacks}`,
+		settings: () => ({ spotBlacks }),
+	})),
+	...[0.3, 0.6, 1].map((focusLines) => ({
+		name: `focus-${Math.round(focusLines * 100)}`,
+		shows: `FocusLines ${focusLines}, toward the middle`,
+		settings: () => ({ focusLines }),
+	})),
+	{
+		name: "focus-selection",
+		shows: "FocusLines 0.6, toward the selection",
+		settings: () => ({ focusLines: 0.6 }),
+		selected: true,
+	},
+	{
+		name: "comic-page",
+		shows: "A comic page: Monochrome, tone sheets, a flexible nib, spot blacks and focus lines",
+		settings: () => COMIC_PAGE,
+	},
+	{
+		name: "comic-page-selection",
+		shows: "The comic page, its focus lines toward the selection, painted to the edges",
+		settings: () => ({ ...COMIC_PAGE, edgeFade: 0 }),
+		selected: true,
+	},
+	{
+		name: "comic-page-drawn",
+		shows: "The comic page with no focus lines, hatched one way, more of the shade filled",
+		settings: () => ({ ...COMIC_PAGE, focusLines: 0, spotBlacks: 0.7, hatchStyle: "Parallel" }),
+	},
+	{
+		name: "comic-page-sepia",
+		shows: "The comic page in Sepia",
+		settings: () => ({ ...COMIC_PAGE, palette: "Sepia" }),
+	},
+];
+
 /**
  * Pages of one size as one image: each a `by`th of its size, `across` to a
  * row, in the order given.
@@ -1100,6 +1259,11 @@ const EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
 	hatchBy: "Tone",
 	aerialPerspective: 0,
 	boil: 0,
@@ -1383,6 +1547,12 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			},
 		};
 		const selection = selectionBox(device, scene.selection);
+		// Where focus lines run to with the scene's selection: its box's place on the screen.
+		const side = scene.selection.radius * 2;
+		const row = new Float32Array(SCENE_STRIDE);
+		row.set([side, 0, 0, 0, side, 0, 0, 0, side, ...scene.selection.at]);
+		new Uint32Array(row.buffer)[12] = 0xffffffff;
+		const toward = { ...about, focus: sketchbookFocus(row, about.viewProjection, width, height) };
 		return {
 			device,
 			target,
@@ -1422,7 +1592,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					from,
 					target.createView(),
 					settings,
-					{ ...about, time },
+					{ ...(selected ? toward : about), time },
 					selected ? selection : null,
 				);
 				device.queue.submit([encoder.finish()]);
@@ -1469,6 +1639,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				...PAPER_VARIANTS,
 				...LINES_AND_HATCHING,
 				...LAYER_VARIANTS,
+				...PALETTE_VARIANTS,
 				...LIGHT_VARIANTS,
 			].filter((v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)))) {
 				const beside = variant.settings(scene);
@@ -1586,6 +1757,65 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				2,
 			);
 			contact(
+				"contact-palettes",
+				`Each palette (${SKETCHBOOK_PALETTES.join(", ")}) and a comic page, each a third of its size`,
+				[
+					"full",
+					...SKETCHBOOK_PALETTES.slice(1).map((p) => `palette-${p.toLowerCase()}`),
+					"comic-page",
+				],
+				3,
+				3,
+			);
+			contact(
+				"contact-palettes-mixed",
+				"Each palette over other papers, ways of laying colour and lines: Sepia twice, Blueprint twice (top); Duotone twice, Monochrome twice (bottom); each a third of its size",
+				[
+					"palette-sepia-coldpress-charcoal",
+					"palette-sepia-toned-pastel-torn",
+					"palette-blueprint-technical",
+					"palette-blueprint-flat-toned",
+					"palette-duotone-teal",
+					"palette-duotone-marker-hotpress",
+					"palette-monochrome-newsprint-inkwash",
+					"palette-monochrome-gouache-woodcut",
+				],
+				4,
+				3,
+			);
+			contact(
+				"contact-comic",
+				"Tone sheets, a flexible nib, SpotBlacks 0.5, FocusLines 0.6 (top); the comic page, toward the selection, with no focus lines, in Sepia (bottom); each a third of its size",
+				[
+					"shading-screentone",
+					"line-gpen",
+					"spot-50",
+					"focus-60",
+					"comic-page",
+					"comic-page-selection",
+					"comic-page-drawn",
+					"comic-page-sepia",
+				],
+				4,
+				3,
+			);
+			contact(
+				"contact-spot-focus",
+				"SpotBlacks 0.25, 0.5, 0.75, 1 (top); FocusLines 0.3, 0.6, 1, and 0.6 toward the selection (bottom); each a third of its size",
+				[
+					"spot-25",
+					"spot-50",
+					"spot-75",
+					"spot-100",
+					"focus-30",
+					"focus-60",
+					"focus-100",
+					"focus-selection",
+				],
+				4,
+				3,
+			);
+			contact(
 				"contact-light",
 				"Hatched by tone (the defaults) and by light above; the same as drawings with no colour below; each half its size",
 				["full", "hatchby-light", "hatchby-tone-drawing", "hatchby-light-drawing"],
@@ -1680,6 +1910,17 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 						{ hatchStyle },
 					],
 				),
+				...SKETCHBOOK_PALETTES.slice(1).map((palette): [string, Partial<SketchbookSettings>] => [
+					`full, Palette ${palette}`,
+					{ palette },
+				]),
+				["full, Screentone", { shadingStyle: "Screentone" }],
+				["full, LineStyle GPen", { lineStyle: "GPen" }],
+				["full, SpotBlacks 0.5", { spotBlacks: 0.5 }],
+				["full, FocusLines 0.6", { focusLines: 0.6 }],
+				["full, FocusLines 1", { focusLines: 1 }],
+				["a comic page", COMIC_PAGE],
+				["a blueprint, a drafting pen", { palette: "Blueprint", lineStyle: "Technical" }],
 				["the lines alone", { colorTransparency: 1, shadingTransparency: 1 }],
 				["a drawing, no colour", { colorTransparency: 1 }],
 				["no lines", { outlinesTransparency: 1 }],

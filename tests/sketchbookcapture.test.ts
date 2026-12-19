@@ -5,7 +5,8 @@
  * is the very frame drawn before there was such an effect. With it, the
  * page: bare paper at the screen's edges, the selection alone in colour
  * when one is kept, and each style of hatching and of shading, each paper
- * and each edge its own.
+ * and each edge its own; its lines, hatching and colour each left out; and
+ * its edge fade from none of the page to all of it, in each shape.
  * What changes is said by luminance and by how coloured a region is.
  * Without an adapter the tests are skipped.
  *
@@ -24,6 +25,7 @@ import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
+	SKETCHBOOK_EDGE_FADE_SHAPES,
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_PAPER_TYPES,
@@ -322,6 +324,10 @@ const EFFECT: SketchbookEffectSettings = {
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
 	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
 };
 
 /** The mean move of red, green and blue between two frames over a rectangle, from 0 to 1. */
@@ -724,4 +730,271 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		v.view.destroy();
 		await v.view.gone();
 	}, 480_000);
+
+	/** Pixels of a frame darker than a luminance from 0 to 1: a line's, or a dark tone's. */
+	const darker = (frame: Uint8Array, than: number) => {
+		let n = 0;
+		for (let i = 0; i < frame.length; i += 4)
+			if ((0.2126 * frame[i] + 0.7152 * frame[i + 1] + 0.0722 * frame[i + 2]) / 255 < than) n++;
+		return n;
+	};
+	/** Pixels of a frame with colour in them: more between the most and the least of red, green and blue than paper or ink has. */
+	const coloured = (frame: Uint8Array) => {
+		let n = 0;
+		for (let i = 0; i < frame.length; i += 4)
+			if (
+				Math.max(frame[i], frame[i + 1], frame[i + 2]) -
+					Math.min(frame[i], frame[i + 1], frame[i + 2]) >
+				40
+			)
+				n++;
+		return n;
+	};
+
+	it("lays its lines, its hatching and its colour as three layers, each left out by its transparency", async () => {
+		const { place: scene, lighting } = place();
+		const v = await viewOf(scene, 21);
+		const frames = new Map<string, Uint8Array>();
+		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
+			const lit = withEffect(lighting, { keepSelection: false, ...effect });
+			frames.set(name, await v.drawn(litFor(lit, v.features, true)));
+			savePng(`layers-${name}`, frames.get(name)!);
+			return frames.get(name)!;
+		};
+		const all = await draw("all", {});
+		const noColour = await draw("no-colour", { colorTransparency: 1 });
+		const noShading = await draw("no-shading", { shadingTransparency: 1 });
+		const noLines = await draw("no-lines", { outlinesTransparency: 1 });
+		const lines = await draw("lines-alone", { colorTransparency: 1, shadingTransparency: 1 });
+		const shading = await draw("shading-alone", { colorTransparency: 1, outlinesTransparency: 1 });
+		const gone = { colorTransparency: 1, shadingTransparency: 1, outlinesTransparency: 1 };
+		const none = await draw("none", gone);
+		const halfColour = await draw("half-colour", { colorTransparency: 0.5 });
+		const halfShading = await draw("half-shading", { shadingTransparency: 0.5 });
+		const halfLines = await draw("half-lines", { ...gone, outlinesTransparency: 0.5 });
+		const unhatched = await draw("hatch-none", { hatchStyle: "None" });
+		const again = await draw("all-again", {});
+		expect(v.view.gpuErrors()).toEqual([]);
+
+		const whole = { x0: 0, x1: WIDTH, y0: 0, y1: HEIGHT };
+		const block = inset(onScreen(RED), 0.25);
+		const dark = inset(onScreen(DARK), 0.2);
+		const floor = { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: HEIGHT - 160, y1: HEIGHT - 100 };
+		const chroma = (frame: Uint8Array, r: Rect) => seenIn(frame, r).chroma;
+		const luminance = (frame: Uint8Array, r: Rect) => seenIn(frame, r).luminance;
+		const said = [
+			`the red block's chroma: all ${chroma(all, block).toFixed(1)}, colour half left out ${chroma(halfColour, block).toFixed(1)}, colour left out ${chroma(noColour, block).toFixed(1)}`,
+			`the floor's chroma: all ${chroma(all, floor).toFixed(1)}, colour left out ${chroma(noColour, floor).toFixed(1)}; the frame's: ${chroma(all, whole).toFixed(1)} and ${chroma(noColour, whole).toFixed(1)}`,
+			`pixels with colour in them: all ${coloured(all)}, colour left out ${coloured(noColour)}, the lines alone ${coloured(lines)}, nothing laid ${coloured(none)}`,
+			`pixels darker than 0.5: the lines alone ${darker(lines, 0.5)}, lines half left out ${darker(halfLines, 0.5)}, the hatching alone ${darker(shading, 0.5)}, nothing laid ${darker(none, 0.5)}; darker than 0.8, nothing laid: ${darker(none, 0.8)}`,
+			`the frame's luminance: the lines alone ${luminance(lines, whole).toFixed(4)}, lines half left out ${luminance(halfLines, whole).toFixed(4)}, nothing laid ${luminance(none, whole).toFixed(4)}`,
+			`the dark block's luminance: all ${luminance(all, dark).toFixed(3)}, hatching half left out ${luminance(halfShading, dark).toFixed(3)}, hatching left out ${luminance(noShading, dark).toFixed(3)}`,
+			`the dark block, colour left out: luminance ${luminance(noColour, dark).toFixed(3)} with hatching, ${luminance(lines, dark).toFixed(3)} without`,
+			`bytes differing: hatching left out against HatchStyle None ${differing(noShading, unhatched)}, all again against all ${differing(all, again)}`,
+			`the frame's move: no lines against all ${moved(all, noLines, whole).toFixed(4)}`,
+		].join("\n");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "layers.txt"), said);
+
+		// The colour left out: no pixel has more colour than paper and ink have, where a quarter of the frame had.
+		expect(coloured(all), said).toBeGreaterThan((WIDTH * HEIGHT) / 4);
+		expect(coloured(noColour), said).toBe(0);
+		expect(chroma(all, block), said).toBeGreaterThan(60);
+		expect(chroma(noColour, block), said).toBeLessThan(24);
+		// Half left out is between the two.
+		expect(chroma(halfColour, block), said).toBeGreaterThan(chroma(noColour, block) + 15);
+		expect(chroma(halfColour, block), said).toBeLessThan(chroma(all, block) - 15);
+		// A drawing still: its lines, and its hatching on the dark block.
+		expect(darker(lines, 0.5), said).toBeGreaterThan(300);
+		expect(luminance(noColour, dark), said).toBeLessThan(luminance(lines, dark) - 0.02);
+		// The hatching left out is the page with no hatching drawn, to the byte.
+		expect(differing(noShading, unhatched), said).toBe(0);
+		expect(luminance(noShading, dark), said).toBeGreaterThan(luminance(all, dark) + 0.02);
+		expect(luminance(halfShading, dark), said).toBeGreaterThan(luminance(all, dark) + 0.008);
+		expect(luminance(halfShading, dark), said).toBeLessThan(luminance(noShading, dark) - 0.008);
+		// The lines left out with the rest: bare paper, not one dark pixel in it.
+		expect(darker(none, 0.8), said).toBe(0);
+		expect(coloured(none), said).toBe(0);
+		// And with the hatching kept, no pixel as dark as a line.
+		expect(darker(shading, 0.5), said).toBeLessThan(darker(lines, 0.5) / 20);
+		// Half left out: the lines lighter, none of them as dark.
+		expect(darker(halfLines, 0.5), said).toBe(0);
+		expect(luminance(halfLines, whole), said).toBeGreaterThan(luminance(lines, whole));
+		expect(luminance(halfLines, whole), said).toBeLessThan(luminance(none, whole));
+		// With the colour kept, the lines left out change the page where they were.
+		expect(moved(all, noLines, whole), said).toBeGreaterThan(0.001);
+		// Set back, the page is the page it was.
+		expect(differing(all, again), said).toBe(0);
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
+
+	it("fades from none of the page to all of it, in each shape", async () => {
+		const { place: scene, lighting, rows } = place();
+		const v = await viewOf(scene, 21);
+		const frames = new Map<string, Uint8Array>();
+		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
+			const lit = withEffect(lighting, { keepSelection: false, ...effect });
+			frames.set(name, await v.drawn(litFor(lit, v.features, true)));
+			savePng(`fade-${name}`, frames.get(name)!);
+			return frames.get(name)!;
+		};
+		const shapes = SKETCHBOOK_EDGE_FADE_SHAPES;
+		const pick = () => v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
+		const unpick = () => v.view.setSelection(new Float32Array(0));
+		// None of the page, in each shape; then some of it, with the red block picked for Selection.
+		for (const edgeFadeShape of shapes)
+			await draw(`${edgeFadeShape}-0`, { edgeFade: 0, edgeFadeShape });
+		for (const edgeFadeShape of shapes.slice(0, 4))
+			await draw(edgeFadeShape, { edgeFade: 0.4, edgeFadeShape });
+		const unpicked = await draw("Selection-unpicked", {
+			edgeFade: 0.4,
+			edgeFadeShape: "Selection",
+		});
+		pick();
+		frames.set("Selection", await v.again());
+		savePng("fade-Selection", frames.get("Selection")!);
+		// All of it: from the selection, then (nothing picked) in each other shape and ended each way.
+		const allFromPicked = await draw("Selection-1", { edgeFade: 1, edgeFadeShape: "Selection" });
+		unpick();
+		for (const edgeFadeShape of shapes.slice(0, 4))
+			await draw(`${edgeFadeShape}-1`, { edgeFade: 1, edgeFadeShape });
+		for (const edgeStyle of SKETCHBOOK_EDGE_STYLES.slice(1))
+			await draw(`${edgeStyle}-1`, { edgeFade: 1, edgeStyle });
+		// And more of it, by steps.
+		const steps = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1];
+		for (const edgeFade of steps.slice(1, -1)) await draw(`Ellipse-at-${edgeFade}`, { edgeFade });
+		frames.set("Ellipse-at-0", frames.get("Ellipse-0")!);
+		frames.set("Ellipse-at-1", frames.get("Ellipse-1")!);
+		expect(v.view.gpuErrors()).toEqual([]);
+
+		const whole = { x0: 0, x1: WIDTH, y0: 0, y1: HEIGHT };
+		const places: Record<string, Rect> = {
+			corner: { x0: 4, x1: 28, y0: 4, y1: 28 },
+			top: { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: 3, y1: 15 },
+			bottom: { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: HEIGHT - 15, y1: HEIGHT - 3 },
+			left: { x0: 3, x1: 15, y0: HEIGHT - 300, y1: HEIGHT - 200 },
+			right: { x0: WIDTH - 15, x1: WIDTH - 3, y0: HEIGHT - 300, y1: HEIGHT - 200 },
+			farCorner: { x0: WIDTH - 28, x1: WIDTH - 4, y0: HEIGHT - 28, y1: HEIGHT - 4 },
+			floor: { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: HEIGHT - 160, y1: HEIGHT - 100 },
+		};
+		const unfaded = frames.get("Ellipse-0")!;
+		/** How far a place of a frame is from the bare paper's tone: the most of red, green and blue's. */
+		const offPaper = (frame: Uint8Array, r: Rect) =>
+			Math.max(...seenIn(frame, r).colour.map((c, k) => Math.abs(c - [244, 238, 226][k])));
+		/** Bare paper there, and not as the page is with no fade. */
+		const bare = (name: string, at: string) => offPaper(frames.get(name)!, places[at]) < 14;
+		/** Painted there as the page is with no fade. */
+		const painted = (name: string, at: string) =>
+			moved(frames.get(name)!, unfaded, places[at]) < 0.03;
+		const said: string[] = [];
+		for (const [at, r] of Object.entries(places))
+			said.push(`with no fade, ${at} is ${offPaper(unfaded, r).toFixed(0)} off the paper's tone`);
+		for (const shape of shapes)
+			said.push(
+				`${shape} at 0.4, off the paper's tone and moved from the page with no fade: ${Object.entries(
+					places,
+				)
+					.map(
+						([at, r]) =>
+							`${at} ${offPaper(frames.get(shape)!, r).toFixed(0)} and ${moved(frames.get(shape)!, unfaded, r).toFixed(3)}`,
+					)
+					.join(", ")}`,
+			);
+		const report = () => said.join("\n");
+
+		// No fade: the same frame whatever the shape, painted to every edge.
+		for (const shape of shapes) {
+			said.push(
+				`bytes differing, ${shape} at 0 against Ellipse at 0: ${differing(unfaded, frames.get(`${shape}-0`)!)}`,
+			);
+			expect(differing(unfaded, frames.get(`${shape}-0`)!), report()).toBe(0);
+		}
+		for (const at of Object.keys(places))
+			expect(offPaper(unfaded, places[at]), report()).toBeGreaterThan(20);
+
+		// Each shape leaves its own part of the page bare, and paints the rest.
+		const leaves: Record<string, { bare: string[]; painted: string[] }> = {
+			Ellipse: {
+				bare: ["corner", "top", "bottom", "left", "right", "farCorner"],
+				painted: ["floor"],
+			},
+			Margins: {
+				bare: ["corner", "top", "bottom", "left", "right", "farCorner"],
+				painted: ["floor"],
+			},
+			Corners: {
+				bare: ["corner", "farCorner"],
+				painted: ["top", "bottom", "left", "right", "floor"],
+			},
+			Bands: {
+				bare: ["corner", "top", "bottom", "farCorner"],
+				painted: ["left", "right", "floor"],
+			},
+		};
+		for (const [shape, each] of Object.entries(leaves)) {
+			for (const at of each.bare)
+				expect(bare(shape, at), `${shape}, ${at}\n${report()}`).toBe(true);
+			for (const at of each.painted)
+				expect(painted(shape, at), `${shape}, ${at}\n${report()}`).toBe(true);
+		}
+		for (let i = 0; i < shapes.length; i++)
+			for (let j = i + 1; j < shapes.length; j++) {
+				const by = moved(frames.get(shapes[i])!, frames.get(shapes[j])!, whole);
+				said.push(`${shapes[i]} against ${shapes[j]}, the frame's colour: ${by.toFixed(4)}`);
+				expect(by, report()).toBeGreaterThan(0.004);
+			}
+
+		// From the selection: the picked block painted and the floor before it,
+		// the far corner bare; with nothing picked, the first shape's page.
+		const picked = frames.get("Selection")!;
+		const box = onScreen(RED);
+		const block = inset(box, 0.25);
+		const before = { x0: block.x0, x1: block.x1, y0: box.y1 + 8, y1: box.y1 + 50 };
+		said.push(
+			`from the selection: the block's chroma ${seenIn(picked, block).chroma.toFixed(1)}, the floor before it ${seenIn(picked, before).chroma.toFixed(1)} (${seenIn(unfaded, before).chroma.toFixed(1)} with no fade), the far corner ${offPaper(picked, places.farCorner).toFixed(0)} off the paper's tone`,
+			`bytes differing, Selection with nothing picked against Ellipse: ${differing(unpicked, frames.get("Ellipse")!)}`,
+		);
+		expect(seenIn(picked, block).chroma, report()).toBeGreaterThan(60);
+		expect(seenIn(picked, before).chroma, report()).toBeGreaterThan(40);
+		expect(offPaper(picked, places.farCorner), report()).toBeLessThan(14);
+		expect(differing(unpicked, frames.get("Ellipse")!), report()).toBe(0);
+
+		// All of the page: no colour and no line left, in any shape or ended any way.
+		const names = [...shapes.slice(0, 4), ...SKETCHBOOK_EDGE_STYLES.slice(1)].map((n) => `${n}-1`);
+		for (const name of names) {
+			const frame = frames.get(name)!;
+			said.push(
+				`${name}: ${coloured(frame)} pixels with colour in them, ${darker(frame, 0.7)} darker than 0.7`,
+			);
+			expect(coloured(frame), report()).toBe(0);
+			expect(darker(frame, 0.7), report()).toBe(0);
+		}
+		// From the selection the block is as bare. The selection's own outline
+		// is drawn over the page, and is blue: the block's red is what is counted.
+		const red = (frame: Uint8Array) => {
+			let n = 0;
+			for (let y = block.y0; y < block.y1; y++)
+				for (let x = block.x0; x < block.x1; x++) {
+					const i = (y * WIDTH + x) * 4;
+					if (frame[i] - Math.max(frame[i + 1], frame[i + 2]) > 40) n++;
+				}
+			return n;
+		};
+		said.push(
+			`Selection-1: ${red(allFromPicked)} of the block's pixels red (${red(picked)} at 0.4), the floor before it ${offPaper(allFromPicked, before).toFixed(0)} off the paper's tone`,
+		);
+		expect(red(picked), report()).toBeGreaterThan(1000);
+		expect(red(allFromPicked), report()).toBe(0);
+		expect(offPaper(allFromPicked, before), report()).toBeLessThan(14);
+
+		// More of it leaves less painted, at every step.
+		const counts = steps.map((s) => coloured(frames.get(`Ellipse-at-${s}`)!));
+		said.push(`pixels with colour in them at EdgeFade ${steps.join(", ")}: ${counts.join(", ")}`);
+		for (let k = 1; k < counts.length; k++)
+			expect(counts[k], report()).toBeLessThan(counts[k - 1] || 1);
+		expect(counts[counts.length - 1], report()).toBe(0);
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "fades.txt"), report());
+		v.view.destroy();
+		await v.view.gone();
+	}, 600_000);
 });

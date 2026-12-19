@@ -256,7 +256,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: 0.3,
 				min: 0,
 				max: 1,
-				description: "How far in from the screen's edges the page is left unpainted.",
+				// An amount: nothing left bare at 0, the whole page at 1, and at its
+				// default the border the page was first drawn with.
+				description:
+					"How much of the page is left unpainted, in from the edge EdgeFadeShape gives it: none at 0, all of it at 1.",
 			},
 			{
 				name: "DistanceFade",
@@ -308,6 +311,41 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "Ragged",
 				description:
 					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, dry brush strokes, or a soft fade.",
+			},
+			{
+				name: "EdgeFadeShape",
+				kind: "enum",
+				items: ["Ellipse", "Margins", "Corners", "Bands", "Selection"],
+				default: "Ellipse",
+				description:
+					"What EdgeFade leaves unpainted: round the screen's edges, an even margin, the corners, the top and bottom, or everything away from the selection (with nothing selected, as Ellipse).",
+			},
+			// Roblox's Transparency: 0 is all there, 1 is gone. All three at 0
+			// is the page; colour gone is a drawing, and shading too its lines alone.
+			{
+				name: "OutlinesTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description: "How far the lines are left out: 0 draws them whole, 1 draws none.",
+			},
+			{
+				name: "ShadingTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description: "How far the hatching is left out: 0 draws it whole, 1 draws none.",
+			},
+			{
+				name: "ColorTransparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the colour is left out: 0 paints it whole, 1 leaves the paper, the lines and the hatching.",
 			},
 		],
 	},

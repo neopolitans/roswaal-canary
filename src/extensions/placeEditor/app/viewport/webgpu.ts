@@ -10086,7 +10086,10 @@ fn at(c: vec2i) -> u32 {
 				pass.end();
 				encoder = this.cut(encoder, "composite");
 				pageLaid = true;
-				const kept = drawnBy.keepSelection ? this.drawKept(encoder, sketch, sketch.sized) : null;
+				// The picked parts' mask: for what is kept in colour, and for an edge fade from them.
+				const fromPicked = drawnBy.edgeFadeShape === "Selection" && drawnBy.edgeFade > 0;
+				const kept =
+					drawnBy.keepSelection || fromPicked ? this.drawKept(encoder, sketch, sketch.sized) : null;
 				this.sketchMoving = cameraMoved
 					? Math.min(1, this.sketchMoving + 1 / 3)
 					: Math.max(0, this.sketchMoving - 1 / 20);

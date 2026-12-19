@@ -27,6 +27,8 @@
  *   selection alone is painted;
  * - wash: the frame at half size, blurred across then down within a surface,
  *   for the flat washes and for where a wash's border lies;
+ * - spread: how near the selection each part of the page is, when the edge
+ *   fade is from the selection;
  * - page: everything else, in one pass over the output.
  *
  * The paper's tooth and the slow noises a page is uneven by are made once,
@@ -38,6 +40,7 @@
  */
 
 import type {
+	SketchbookEdgeFadeShape,
 	SketchbookEdgeStyle,
 	SketchbookEffectSettings,
 	SketchbookHatchStyle,
@@ -96,8 +99,16 @@ export interface SketchbookSettings {
 	paperTexture: number;
 	/** Bare paper, as red, green and blue from 0 to 1. */
 	paperColor: number[];
-	/** How far in from the screen's edges the page is left unpainted. */
+	/** How much of the page is left unpainted: none at 0, all of it at 1. See `sketchbookEdgeFade`. */
 	edgeFade: number;
+	/** What the edge fade leaves unpainted: see SKETCHBOOK_PAGE_WGSL for each. */
+	edgeFadeShape: SketchbookEdgeFadeShape;
+	/** How far the lines are left out, as Roblox's Transparency: 0 draws them whole, 1 none. */
+	outlinesTransparency: number;
+	/** How far the hatching is left out. */
+	shadingTransparency: number;
+	/** How far the colour is left out, the paper under it left: at 1 the page is a drawing. */
+	colorTransparency: number;
 	/** Past about this many studs the page is left as a sketch; 0 never. */
 	distanceFade: number;
 	/** With something selected, it alone is painted, and the rest left a drawing. */
@@ -130,6 +141,10 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	paperTexture: 0.5,
 	paperColor: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
 	distanceFade: 0,
 	keepSelection: false,
 	steadyHand: 0.7,
@@ -163,6 +178,13 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Torn",
 	"Brushed",
 	"Soft",
+];
+export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
+	"Ellipse",
+	"Margins",
+	"Corners",
+	"Bands",
+	"Selection",
 ];
 
 /** How a type of paper takes what is laid on it, beside its own texture. */
@@ -221,7 +243,29 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		shadingStyle: effect.shadingStyle,
 		paperType: effect.paperType,
 		edgeStyle: effect.edgeStyle,
+		edgeFadeShape: effect.edgeFadeShape,
+		outlinesTransparency: effect.outlinesTransparency,
+		shadingTransparency: effect.shadingTransparency,
+		colorTransparency: effect.colorTransparency,
 	};
+}
+
+/** The edge fade at which its border is as wide as it grows: the default, the page as it was first drawn. */
+export const SKETCHBOOK_EDGE_FADE_BORDER = 0.3;
+
+/**
+ * An edge fade's amount as the page is told it. Up to
+ * SKETCHBOOK_EDGE_FADE_BORDER the border widens from nothing, as it always
+ * did. Past it the border keeps that width and is moved in from its edge
+ * (`push`, in the measure every shape is told by: 0 its edge, 1 the furthest
+ * from it), slowly at first so nothing jumps where the two meet, until at 1
+ * nothing of the page is painted: 1.3 is the whole measure and as far again
+ * as the border's breaks reach past it.
+ */
+export function sketchbookEdgeFade(amount: number): { border: number; push: number } {
+	const a = Math.min(1, Math.max(0, amount));
+	const past = Math.max(0, a - SKETCHBOOK_EDGE_FADE_BORDER) / (1 - SKETCHBOOK_EDGE_FADE_BORDER);
+	return { border: Math.min(a, SKETCHBOOK_EDGE_FADE_BORDER), push: 1.3 * past ** 1.5 };
 }
 
 /**
@@ -301,7 +345,7 @@ export interface SketchbookFrame {
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 76;
+export const SKETCHBOOK_FLOATS = 84;
 
 /** A 4x4 matrix inverted, in doubles: the frame's own is kept in singles, too coarse to take lines from. */
 function inverse(m: ArrayLike<number>): Float64Array | null {
@@ -363,6 +407,8 @@ export function sketchbookUniforms(
 	frame: SketchbookFrame,
 	/** The selection alone is painted: there is one, and the settings keep it. */
 	keeping = false,
+	/** The edge fade is from the selection: there is one, and its spread is drawn. */
+	spreading = false,
 ): Float32Array {
 	const out = new Float32Array(SKETCHBOOK_FLOATS);
 	const inv = inverse(frame.viewProjection);
@@ -417,7 +463,44 @@ export function sketchbookUniforms(
 		],
 		72,
 	);
+	// The layers, each told as how much of it is laid. Hatching wholly left
+	// out is told as none, so its strokes are not worked out to be thrown
+	// away; and a line takes less of the colour under it as that colour
+	// goes, or a drawing with no colour would have coloured lines.
+	const laid = (transparency: number) => 1 - Math.min(1, Math.max(0, transparency));
+	const fade = sketchbookEdgeFade(s.edgeFade);
+	if (laid(s.shadingTransparency) <= 0) out[44] = 0;
+	out[35] *= laid(s.colorTransparency);
+	out[48] = fade.border;
+	out.set(
+		[
+			laid(s.outlinesTransparency),
+			laid(s.shadingTransparency),
+			laid(s.colorTransparency),
+			fade.push,
+		],
+		76,
+	);
+	// From the selection only with one to fade from: without, the first shape.
+	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
+	out.set([s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape), 0, 0, 0], 80);
 	return out;
+}
+
+/** The rows of the selection's spread: see `sketchbookSpreadWgsl`. */
+export const SKETCHBOOK_SPREAD_ROWS = 64;
+
+/**
+ * How far from the selection an edge fade from it reaches before its push,
+ * in the view's half heights: the border lies a little short of this at
+ * EdgeFade's default.
+ */
+export const SKETCHBOOK_SPREAD_REACH = 1;
+
+/** The spread's size for an output's: SKETCHBOOK_SPREAD_ROWS high, its texels square. */
+export function sketchbookSpreadSize(width: number, height: number): [number, number] {
+	const across = Math.round((SKETCHBOOK_SPREAD_ROWS * width) / Math.max(1, height));
+	return [Math.max(1, across), SKETCHBOOK_SPREAD_ROWS];
 }
 
 /** One of a paper texture's sides, in texels: see `sketchbookPaper`. */
@@ -589,6 +672,11 @@ struct Sketch {
 	// The paper's: how much pigment settles in it, how far lights are laid on
 	// in white, how far it dulls colour. Then the edge's style, its place in its list.
 	sheet: vec4f,
+	// How much of the lines, of the hatching and of the colour is laid, each
+	// from 0 to 1; then how far the edge fade is moved in from its edge.
+	layers: vec4f,
+	// The edge fade's shape, its place in its list.
+	shape: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -856,6 +944,62 @@ fn tap(uv: vec2f, offset: f32, weight: f32, middle: f32) -> vec4f {
 }
 
 /**
+ * How near the selection each part of the page is, for an edge fade from it:
+ * 1 on the selection, less by the square of the distance from it, and 0 from
+ * SKETCHBOOK_SPREAD_REACH out. Three steps into targets a few rows high,
+ * since what is read from them is slow across the page. seed: the
+ * selection's mask brought down, a texel whole where a sixteenth of it is
+ * picked, so a part a few pixels wide still counts. across, then down: each
+ * texel the most of its row's (then its column's) less the square of how
+ * far off each is. Taken one way then the other, the squares add to the
+ * distance's own, so the two give the nearest picked texel by a straight
+ * line, and what is read is round a part, not square.
+ */
+export function sketchbookSpreadWgsl(step: "seed" | "across" | "down"): string {
+	if (step === "seed")
+		return /* wgsl */ `${SKETCHBOOK_COMMON}
+@group(0) @binding(1) var maskIn: texture_2d<f32>;
+@group(0) @binding(2) var filtered: sampler;
+
+@fragment fn fsSeed(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let rows = ${SKETCHBOOK_SPREAD_ROWS}.0;
+	let cells = vec2f(max(round(rows * sk.size.x / sk.size.y), 1.0), rows);
+	// Eight taps each way over the texel, each the sampler's blend of four of the mask's.
+	var sum = 0.0;
+	for (var j = 0; j < 8; j++) {
+		for (var i = 0; i < 8; i++) {
+			let within = (vec2f(f32(i), f32(j)) + 0.5) / 8.0 - 0.5;
+			sum += textureSampleLevel(maskIn, filtered, (at.xy + within) / cells, 0.0).r;
+		}
+	}
+	return vec4f(clamp(sum / 4.0, 0.0, 1.0), 0.0, 0.0, 1.0);
+}
+`;
+	const reach = (SKETCHBOOK_SPREAD_ROWS / 2) * SKETCHBOOK_SPREAD_REACH;
+	return /* wgsl */ `${SKETCHBOOK_COMMON}
+@group(0) @binding(1) var nearIn: texture_2d<f32>;
+
+const STEP = vec2i(${step === "across" ? "1, 0" : "0, 1"});
+const REACH = ${Math.ceil(reach)};
+
+@fragment fn fsSpread(@builtin(position) at: vec4f) -> @location(0) vec4f {
+	let most = vec2i(textureDimensions(nearIn)) - 1;
+	let p = vec2i(at.xy);
+	var best = 0.0;
+	for (var i = -REACH; i <= REACH; i++) {
+		let q = p + STEP * i;
+		if (any(q < vec2i(0)) || any(q > most)) {
+			continue;
+		}
+		let off = f32(i) / ${reach.toFixed(4)};
+		best = max(best, textureLoad(nearIn, q, 0).r - off * off);
+	}
+	return vec4f(best, 0.0, 0.0, 1.0);
+}
+`;
+}
+
+/**
  * The page. In order: the paper; the colour, flattened toward the wash and
  * thinned; pigment gathered by the paper's valleys, by slow unevenness and
  * at a wash's borders; shade drawn in the hatching's style; the lines over
@@ -884,6 +1028,22 @@ fn tap(uv: vec2f, offset: f32, weight: f32, middle: f32) -> vec4f {
  * Brushed: the ends of dry brush strokes, long streaks one way that break
  * over the tooth. Soft: a wash let fade into the paper.
  *
+ * The edge fade's shape is what is left unpainted, each a measure from 0 at
+ * its edge to 1 at the furthest from it, which the edge's style then ends
+ * the painting along. Ellipse: round the screen's edges, squarer than a
+ * circle. Margins: a border as wide at the sides as at the top. Corners:
+ * the four corners, each a quarter circle. Bands: the top and the bottom.
+ * Selection: everything away from what is picked (the spread, and the
+ * selection's own pixels whole). The edge fade's amount is that border's
+ * width, and past its widest how far it is moved in (Sketch.layers.w),
+ * until nothing is painted.
+ *
+ * The lines, the hatching and the colour are three layers, each laid by as
+ * much as it is asked for (Sketch.layers) over what is under it: the colour
+ * over the bare paper, the hatching over that, the lines last. None of them
+ * changes where the page is painted, so the edge fade ends a drawing with
+ * no colour where it would end the painting.
+ *
  * The hatching's style is what shade is drawn in. Crosshatch: strokes one
  * way, and across them in the darkest tones, the crossing arriving a patch
  * at a time so a dark place is not one even lattice. Parallel: one way
@@ -899,6 +1059,7 @@ export const SKETCHBOOK_PAGE_WGSL = /* wgsl */ `${SKETCHBOOK_COMMON}
 @group(0) @binding(6) var keptIn: texture_2d<f32>;
 @group(0) @binding(7) var paperIn: texture_2d<f32>;
 @group(0) @binding(8) var tiled: sampler;
+@group(0) @binding(9) var spreadIn: texture_2d<f32>;
 
 const PAPER_SIZE = ${SKETCHBOOK_PAPER_SIZE}.0;
 
@@ -1019,7 +1180,21 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
 	// less with distance; or, with a selection kept, the selection alone.
 	let outward = abs(uv * 2.0 - 1.0);
-	let inward = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
+	var field = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
+	// The other shapes: how far in from the screen's edges, in half heights
+	// each way, so a margin is as wide at the sides as at the top.
+	let margin = (1.0 - outward) * vec2f(sk.size.x / sk.size.y, 1.0);
+	if (sk.shape.x > 3.5) {
+		let near = textureSampleLevel(spreadIn, filtered, uv, 0.0).r;
+		field = max(1.0 - sqrt(clamp(1.0 - near, 0.0, 1.0)), textureLoad(keptIn, pixel, 0).r);
+	} else if (sk.shape.x > 2.5) {
+		field = min(margin.y, 1.0);
+	} else if (sk.shape.x > 1.5) {
+		field = min(length(margin) * 0.4, 1.0);
+	} else if (sk.shape.x > 0.5) {
+		field = min(min(margin.x, margin.y), 1.0);
+	}
+	let inward = field - sk.layers.w;
 	let band = max(sk.fade.x * 0.6, 1e-4);
 	let broken = slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5;
 	let ragged = inward + broken * band * 1.3 + (slow - 0.5) * band * 0.5;
@@ -1233,6 +1408,10 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let chalked = light * smoothstep(0.3, 0.62, height + light * 0.25);
 		page = mix(page, vec3f(0.98, 0.97, 0.94), chalked * 0.85 * paint);
 	}
+	// The colour's layer, let down toward the bare paper. Whole, it is left
+	// as it is and not mixed: a mix by 1 is not the same number to the last bit.
+	page = select(mix(paper, page, sk.layers.z), page, sk.layers.z >= 1.0);
+	let uncoloured = page;
 
 	// Shade: by how dark the frame is here, and by a face turned from the sun
 	// whatever its paint. Mapped on the place, on the plane the surface
@@ -1272,6 +1451,10 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		page = mix(page, lead, clamp(held * 0.7 * mix(0.3, 1.0, paint) * drawnTo, 0.0, 1.0));
 	}
 
+	// The hatching's layer, over the colour's.
+	page = select(mix(uncoloured, page, sk.layers.y), page, sk.layers.y >= 1.0);
+	let unlined = page;
+
 	// The lines: read softened, and off their place by a slow noise so they
 	// waver as a hand does. Lighter where a second noise lifts the pen, and
 	// where the paper is rough.
@@ -1289,6 +1472,8 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// brown between its two lines.
 	let lineColour = mix(sk.ink.rgb, colour * colour * 0.45, sk.ink.a);
 	page = mix(page, lineColour, ink * 0.92 * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
+	// The lines' layer, over the other two.
+	page = select(mix(unlined, page, sk.layers.x), page, sk.layers.x >= 1.0);
 	if (past < 1e8) {
 		// Torn: the sheet's white core where its face came away, fibres in
 		// it; and past the tear the page beneath, in the sheet's shadow.
@@ -1304,7 +1489,15 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 
 /** A pass's GPU time asked for: what `SketchbookPasses` is given to have each pass timed. */
 export type SketchbookStamp = (
-	pass: "edges" | "kept" | "washAcross" | "washDown" | "page",
+	pass:
+		| "edges"
+		| "kept"
+		| "washAcross"
+		| "washDown"
+		| "page"
+		| "seed"
+		| "spreadAcross"
+		| "spreadDown",
 ) => GPURenderPassTimestampWrites | undefined;
 
 /** The selection's boxes: rows as the view's selection lines are drawn from. See `sketchbookKeptWgsl`. */
@@ -1340,6 +1533,8 @@ export interface SketchbookTargets {
 	kept: GPUTexture | null;
 	across: GPUTexture;
 	down: GPUTexture;
+	/** The selection's spread and what it is spread through: made the first time an edge fade is from the selection. */
+	spread?: [GPUTexture, GPUTexture] | null;
 }
 
 export function sketchbookTargets(
@@ -1366,7 +1561,8 @@ export function sketchbookTargets(
 }
 
 export function destroySketchbookTargets(t: SketchbookTargets | null | undefined): void {
-	for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down] : []) texture?.destroy();
+	for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down, ...(t.spread ?? [])] : [])
+		texture?.destroy();
 }
 
 /** The steps' pipelines, and the layout of the page's group. */
@@ -1377,6 +1573,9 @@ interface SketchbookPipelines {
 	washDown: GPURenderPipeline;
 	page: GPURenderPipeline;
 	pageLayout: GPUBindGroupLayout;
+	seed: GPURenderPipeline;
+	spreadAcross: GPURenderPipeline;
+	spreadDown: GPURenderPipeline;
 }
 
 type Within = { samples: number; depth: GPUTextureFormat };
@@ -1420,6 +1619,7 @@ function sketchbookPipelines(
 			texture(6),
 			texture(7),
 			{ binding: 8, visibility: FRAGMENT, sampler: {} },
+			texture(9),
 		],
 	});
 	const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
@@ -1458,10 +1658,15 @@ function sketchbookPipelines(
 		washAcross: described(sketchbookWashWgsl(true, samples), "fsWash", [TARGET]),
 		washDown: described(sketchbookWashWgsl(false, samples), "fsWash", [TARGET]),
 		page,
+		seed: described(sketchbookSpreadWgsl("seed"), "fsSeed", [SPREAD]),
+		spreadAcross: described(sketchbookSpreadWgsl("across"), "fsSpread", [SPREAD]),
+		spreadDown: described(sketchbookSpreadWgsl("down"), "fsSpread", [SPREAD]),
 	};
 }
 
 const TARGET = "rgba8unorm" as const;
+/** The spread's: a nearness read back through a square root, which eight bits would step. */
+const SPREAD = "r16float" as const;
 /** GPUTextureUsage's RENDER_ATTACHMENT and TEXTURE_BINDING: the constants are not there before a GPU is. */
 const DRAWN_AND_READ = 0x10 | 0x04;
 /** GPUShaderStage's FRAGMENT. */
@@ -1498,6 +1703,9 @@ export class SketchbookPasses {
 	private readonly washDown: GPURenderPipeline;
 	private readonly page: GPURenderPipeline;
 	private readonly pageLayout: GPUBindGroupLayout;
+	private readonly seed: GPURenderPipeline;
+	private readonly spreadAcross: GPURenderPipeline;
+	private readonly spreadDown: GPURenderPipeline;
 	private pageGroup: GPUBindGroup | null = null;
 	private targets: SketchbookTargets | null = null;
 
@@ -1512,16 +1720,24 @@ export class SketchbookPasses {
 		within?: Within,
 	): Promise<SketchbookPasses> {
 		const d = sketchbookPipelines(device, format, samples, within);
-		const [edges, kept, washAcross, washDown, page, paper] = await Promise.all([
-			device.createRenderPipelineAsync(d.edges),
-			device.createRenderPipelineAsync(d.kept),
-			device.createRenderPipelineAsync(d.washAcross),
-			device.createRenderPipelineAsync(d.washDown),
-			device.createRenderPipelineAsync(d.page),
-			sketchbookPaperLater(),
-		]);
+		const [edges, kept, washAcross, washDown, page, paper, seed, spreadAcross, spreadDown] =
+			await Promise.all([
+				device.createRenderPipelineAsync(d.edges),
+				device.createRenderPipelineAsync(d.kept),
+				device.createRenderPipelineAsync(d.washAcross),
+				device.createRenderPipelineAsync(d.washDown),
+				device.createRenderPipelineAsync(d.page),
+				sketchbookPaperLater(),
+				device.createRenderPipelineAsync(d.seed),
+				device.createRenderPipelineAsync(d.spreadAcross),
+				device.createRenderPipelineAsync(d.spreadDown),
+			]);
+		const pageLayout = d.pageLayout;
 		return new SketchbookPasses(device, format, samples, within, {
-			pipelines: { edges, kept, washAcross, washDown, page, pageLayout: d.pageLayout },
+			pipelines: {
+				...{ edges, kept, washAcross, washDown, page, pageLayout },
+				...{ seed, spreadAcross, spreadDown },
+			},
 			paper,
 		});
 	}
@@ -1561,6 +1777,9 @@ export class SketchbookPasses {
 				washDown: device.createRenderPipeline(d.washDown),
 				page: device.createRenderPipeline(d.page),
 				pageLayout: d.pageLayout,
+				seed: device.createRenderPipeline(d.seed),
+				spreadAcross: device.createRenderPipeline(d.spreadAcross),
+				spreadDown: device.createRenderPipeline(d.spreadDown),
 			};
 		}
 		this.edges = pipes.edges;
@@ -1569,6 +1788,9 @@ export class SketchbookPasses {
 		this.washDown = pipes.washDown;
 		this.page = pipes.page;
 		this.pageLayout = pipes.pageLayout;
+		this.seed = pipes.seed;
+		this.spreadAcross = pipes.spreadAcross;
+		this.spreadDown = pipes.spreadDown;
 	}
 
 	/** A paper's texels as a texture, kept for every page on that type of paper. */
@@ -1630,11 +1852,56 @@ export class SketchbookPasses {
 	}
 
 	/**
+	 * The selection's spread for an edge fade from it, from its mask: three
+	 * small passes (`sketchbookSpreadWgsl`), and what the page reads of them.
+	 */
+	private spread(
+		encoder: GPUCommandEncoder,
+		t: SketchbookTargets,
+		mask: GPUTextureView,
+		stamp?: SketchbookStamp,
+	): GPUTextureView {
+		const d = this.device;
+		t.spread ??= [0, 1].map(() =>
+			d.createTexture({
+				size: sketchbookSpreadSize(t.width, t.height),
+				format: SPREAD,
+				usage: DRAWN_AND_READ,
+			}),
+		) as [GPUTexture, GPUTexture];
+		const [first, second] = t.spread.map((texture) => texture.createView());
+		const step = (
+			name: Parameters<SketchbookStamp>[0],
+			pipeline: GPURenderPipeline,
+			to: GPUTextureView,
+			entries: GPUBindGroupEntry[],
+		) => {
+			const drawn = encoder.beginRenderPass({
+				colorAttachments: [{ view: to, loadOp: "clear", storeOp: "store" }],
+				timestampWrites: stamp?.(name),
+			});
+			drawn.setPipeline(pipeline);
+			drawn.setBindGroup(0, d.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }));
+			drawn.draw(3);
+			drawn.end();
+		};
+		step("seed", this.seed, first, [
+			{ binding: 0, resource: { buffer: this.uniforms } },
+			{ binding: 1, resource: mask },
+			{ binding: 2, resource: this.sampler },
+		]);
+		step("spreadAcross", this.spreadAcross, second, [{ binding: 1, resource: first }]);
+		step("spreadDown", this.spreadDown, first, [{ binding: 1, resource: second }]);
+		return first;
+	}
+
+	/**
 	 * Everything but the page, each in a pass of its own, from a frame's
 	 * colour (one sample a pixel) and its depth (as many as this was made
 	 * for), both the output's size. `selection`: the boxes of what is
 	 * selected, where there is something picked among them, or a mask of it
-	 * the caller drew; it is kept in colour alone where the settings say so.
+	 * the caller drew; it is kept in colour alone where the settings say so,
+	 * and is what an edge fade shaped by the selection fades from.
 	 * `into`: the targets to draw into, the output's size, where the caller
 	 * keeps them (`sketchbookTargets`). Then `lay` draws the page.
 	 */
@@ -1652,10 +1919,12 @@ export class SketchbookPasses {
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
 		const keeping = settings.keepSelection && (!!mask || !!boxes);
+		const spreading =
+			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
-			sketchbookUniforms(settings, frame, keeping) as Float32Array<ArrayBuffer>,
+			sketchbookUniforms(settings, frame, keeping, spreading) as Float32Array<ArrayBuffer>,
 		);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
@@ -1696,7 +1965,7 @@ export class SketchbookPasses {
 			[depth, { binding: 2, resource: from.colour }],
 		);
 		let kept = mask;
-		if (keeping && boxes) {
+		if ((keeping || spreading) && boxes) {
 			t.kept ??= d.createTexture({
 				size: [Math.max(1, t.width), Math.max(1, t.height)],
 				format: "r8unorm",
@@ -1705,6 +1974,7 @@ export class SketchbookPasses {
 			kept = t.kept.createView();
 			pass("kept", this.kept, [kept], [depth], boxes);
 		}
+		const spread = spreading && kept ? this.spread(encoder, t, kept, stamp) : null;
 		const washes = sketchbookWashes(settings);
 		if (washes) {
 			pass(
@@ -1730,9 +2000,10 @@ export class SketchbookPasses {
 				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
 				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
 				{ binding: 5, resource: t.depth.createView() },
-				{ binding: 6, resource: keeping && kept ? kept : this.blank.createView() },
+				{ binding: 6, resource: (keeping || spread) && kept ? kept : this.blank.createView() },
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
+				{ binding: 9, resource: spread ?? this.blank.createView() },
 			],
 		});
 	}

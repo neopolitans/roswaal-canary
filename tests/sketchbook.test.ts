@@ -37,6 +37,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_EDGE_FADE_SHAPES,
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
@@ -122,6 +123,10 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
 	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
 };
 
 describe("an enum setting of a Roswaal class", () => {
@@ -199,6 +204,10 @@ describe("SketchbookEffect, the class", () => {
 			"ShadingStyle:enum",
 			"PaperType:enum",
 			"EdgeStyle:enum",
+			"EdgeFadeShape:enum",
+			"OutlinesTransparency:number",
+			"ShadingTransparency:number",
+			"ColorTransparency:number",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -206,6 +215,7 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_SHADING_STYLES],
 			[...SKETCHBOOK_PAPER_TYPES],
 			[...SKETCHBOOK_EDGE_STYLES],
+			[...SKETCHBOOK_EDGE_FADE_SHAPES],
 		]);
 	});
 

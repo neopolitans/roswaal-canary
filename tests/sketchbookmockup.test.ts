@@ -30,6 +30,7 @@ import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/vie
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_EDGE_FADE_SHAPES,
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_LINES_ONLY,
 	SKETCHBOOK_PAPER_TYPES,
@@ -621,6 +622,92 @@ const PAPER_VARIANTS: Variant[] = [
 	},
 ];
 
+/** The edges each shape of edge fade is drawn ended in. */
+const SHAPE_EDGES = ["Ragged", "Torn", "Soft"] as const;
+
+/**
+ * The three layers, each left out and half left out; the edge fade from none
+ * to all of the page; and each of its shapes ended a few ways. A shape from
+ * the selection is drawn with the scene's.
+ */
+const LAYER_VARIANTS: Variant[] = [
+	{
+		name: "layers-outlines-only",
+		shows: "The lines alone: no colour and no hatching",
+		settings: () => ({ colorTransparency: 1, shadingTransparency: 1 }),
+	},
+	{
+		name: "layers-drawing",
+		shows: "A drawing: lines and hatching, no colour",
+		settings: () => ({ colorTransparency: 1 }),
+	},
+	{
+		name: "layers-no-outlines",
+		shows: "Colour and hatching, no lines",
+		settings: () => ({ outlinesTransparency: 1 }),
+	},
+	{
+		name: "layers-colour-only",
+		shows: "The colour alone: no lines and no hatching",
+		settings: () => ({ outlinesTransparency: 1, shadingTransparency: 1 }),
+	},
+	{
+		name: "layers-outlines-half",
+		shows: "The lines half left out",
+		settings: () => ({ outlinesTransparency: 0.5 }),
+	},
+	{
+		name: "layers-shading-half",
+		shows: "The hatching half left out",
+		settings: () => ({ shadingTransparency: 0.5 }),
+	},
+	{
+		name: "layers-colour-half",
+		shows: "The colour half left out",
+		settings: () => ({ colorTransparency: 0.5 }),
+	},
+	...[0, 0.15, 0.3, 0.5, 0.75, 1].map((edgeFade) => ({
+		name: `fade-${Math.round(edgeFade * 100)}`,
+		shows: `EdgeFade ${edgeFade}`,
+		settings: () => ({ edgeFade }),
+	})),
+	...SKETCHBOOK_EDGE_FADE_SHAPES.flatMap((edgeFadeShape) =>
+		SHAPE_EDGES.map((edgeStyle) => ({
+			name: `shape-${edgeFadeShape}-${edgeStyle}`.toLowerCase(),
+			shows: `EdgeFadeShape ${edgeFadeShape}, ended ${edgeStyle}`,
+			settings: () => ({ edgeFadeShape, edgeStyle, edgeFade: 0.4 }),
+			selected: edgeFadeShape === "Selection",
+		})),
+	),
+	...[0.3, 0.6, 0.75].map((edgeFade) => ({
+		name: `shape-selection-fade-${Math.round(edgeFade * 100)}`,
+		shows: `EdgeFadeShape Selection at EdgeFade ${edgeFade}`,
+		settings: () => ({ edgeFadeShape: "Selection" as const, edgeFade }),
+		selected: true,
+	})),
+	{
+		name: "drawing-margins-torn",
+		shows: "A drawing with no colour, in even margins, torn",
+		settings: () => ({
+			colorTransparency: 1,
+			edgeFadeShape: "Margins",
+			edgeStyle: "Torn",
+			edgeFade: 0.4,
+		}),
+	},
+	{
+		name: "outlines-bands-soft",
+		shows: "The lines alone between a band top and bottom, let fade",
+		settings: () => ({
+			colorTransparency: 1,
+			shadingTransparency: 1,
+			edgeFadeShape: "Bands",
+			edgeStyle: "Soft",
+			edgeFade: 0.45,
+		}),
+	},
+];
+
 /**
  * Pages of one size as one image: each a `by`th of its size, `across` to a
  * row, in the order given.
@@ -645,6 +732,13 @@ function sheet(pages: Uint8Array[], width: number, height: number, across: numbe
 	return { rgba: out, width: w * across, height: h * rows };
 }
 
+/** Each of the three layers half left out. */
+const HALF_LAYERS: Partial<SketchbookSettings> = {
+	outlinesTransparency: 0.5,
+	shadingTransparency: 0.5,
+	colorTransparency: 0.5,
+};
+
 /** A SketchbookEffect as a place's own reads at its defaults, for the frames the view draws itself. */
 const EFFECT: SketchbookEffectSettings = {
 	intensity: 1,
@@ -659,6 +753,10 @@ const EFFECT: SketchbookEffectSettings = {
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
 	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
 };
 
 /** What the view draws itself with a SketchbookEffect in the place: its file's name, what it shows, and the effect. */
@@ -713,6 +811,18 @@ const VIEWED: {
 		name: "view-coldpress",
 		shows: "The view's own frame, PaperType ColdPress",
 		effect: { paperType: "ColdPress" },
+	},
+	{
+		name: "view-outlines-only",
+		shows: "The view's own frame, ColorTransparency and ShadingTransparency 1",
+		effect: { colorTransparency: 1, shadingTransparency: 1, keepSelection: false },
+	},
+	{
+		name: "view-from-selection",
+		shows:
+			"The view's own frame, EdgeFadeShape Selection, the part nearest the selection's middle selected",
+		effect: { edgeFadeShape: "Selection", edgeFade: 0.6, keepSelection: false },
+		selected: true,
 	},
 ];
 
@@ -809,8 +919,8 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 						`Desktop only: ${adapterName}, on Dawn, by timestamp queries, the median of`,
 						"60 frames. It says nothing of a tablet.",
 						"",
-						"| Size | Variant | Edges | Selection | Wash across | Wash down | Page | All |",
-						"|---|---|---|---|---|---|---|---|",
+						"| Size | Variant | Edges | Selection | Wash across | Wash down | Page | Seed | Spread across | Spread down | All |",
+						"|---|---|---|---|---|---|---|---|---|---|---|",
 						...timings,
 					]
 				: []),
@@ -966,7 +1076,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				settings: "",
 			});
 			const pages = new Map<string, Uint8Array>();
-			for (const variant of [...VARIANTS, ...PAPER_VARIANTS]) {
+			for (const variant of [...VARIANTS, ...PAPER_VARIANTS, ...LAYER_VARIANTS]) {
 				const beside = variant.settings(scene);
 				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside }, variant.selected);
 				const file = `${scene.name}-${variant.name}`;
@@ -1029,6 +1139,29 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				3,
 				3,
 			);
+			contact(
+				"contact-layers",
+				"The lines alone, a drawing, no lines, the colour alone (top); the lines, the hatching and the colour each half left out, and the page (bottom); each a third of its size",
+				[...LAYER_VARIANTS.filter((v) => v.name.startsWith("layers-")).map((v) => v.name), "full"],
+				4,
+				3,
+			);
+			contact(
+				"contact-fades",
+				"EdgeFade 0, 0.15, 0.3 (top), 0.5, 0.75, 1 (bottom), each a third of its size",
+				LAYER_VARIANTS.filter((v) => v.name.startsWith("fade-")).map((v) => v.name),
+				3,
+				3,
+			);
+			contact(
+				"contact-shapes",
+				`Each shape of edge fade (down: ${SKETCHBOOK_EDGE_FADE_SHAPES.join(", ")}) ended each way (across: ${SHAPE_EDGES.join(", ")}), each a third of its size`,
+				SKETCHBOOK_EDGE_FADE_SHAPES.flatMap((shape) =>
+					SHAPE_EDGES.map((edge) => `shape-${shape}-${edge}`.toLowerCase()),
+				),
+				SHAPE_EDGES.length,
+				3,
+			);
 			for (const viewed of VIEWED) {
 				const frame = await made.viewed({ ...EFFECT, ...viewed.effect }, !!viewed.selected);
 				savePng(`${scene.name}-${viewed.name}`, frame, WIDTH, HEIGHT);
@@ -1051,7 +1184,16 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			const made = await drawn(scene, width, height);
 			const { device } = made;
 			if (!device.features.has("timestamp-query")) return;
-			const names = ["edges", "kept", "washAcross", "washDown", "page"] as const;
+			const names = [
+				"edges",
+				"kept",
+				"washAcross",
+				"washDown",
+				"page",
+				"seed",
+				"spreadAcross",
+				"spreadDown",
+			] as const;
 			const queries = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
 			const resolved = device.createBuffer({ size: names.length * 16, usage: 0x200 | 0x04 });
 			const read = device.createBuffer({ size: names.length * 16, usage: 0x08 | 0x01 });
@@ -1063,7 +1205,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			const configs: [string, Partial<SketchbookSettings>, boolean?][] = [
 				["lines", SKETCHBOOK_LINES_ONLY],
 				["full", {}],
-				["full, a selection kept", {}, true],
+				["full, a selection kept", { keepSelection: true }, true],
 				["full, stippled", { hatchStyle: "Stipple" }],
 				["full, pencil", { shadingStyle: "Pencil" }],
 				["full, flat", { shadingStyle: "Flat" }],
@@ -1086,6 +1228,21 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					"full, marker on ColdPress, brushed",
 					{ shadingStyle: "Marker", paperType: "ColdPress", edgeStyle: "Brushed" },
 				],
+				["the lines alone", { colorTransparency: 1, shadingTransparency: 1 }],
+				["a drawing, no colour", { colorTransparency: 1 }],
+				["no lines", { outlinesTransparency: 1 }],
+				["every layer half left out", HALF_LAYERS],
+				["full, EdgeFade 0", { edgeFade: 0 }],
+				["full, EdgeFade 1", { edgeFade: 1 }],
+				["full, Margins", { edgeFadeShape: "Margins" }],
+				["full, Corners", { edgeFadeShape: "Corners" }],
+				["full, Bands", { edgeFadeShape: "Bands" }],
+				["full, from the selection", { edgeFadeShape: "Selection" }, true],
+				[
+					"full, from the selection, torn, every layer half left out",
+					{ ...HALF_LAYERS, edgeFadeShape: "Selection", edgeStyle: "Torn", edgeFade: 0.6 },
+					true,
+				],
 			];
 			for (const [label, beside, selected = false] of configs) {
 				const settings = { ...SKETCHBOOK_DEFAULTS, ...beside };
@@ -1105,8 +1262,13 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					names.forEach((_, k) => samples[k].push(Number(stamps[k * 2 + 1] - stamps[k * 2]) / 1e6));
 				}
 				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+				// A pass not drawn leaves its queries as the last page wrote them.
+				const spread = selected && settings.edgeFadeShape === "Selection";
+				const masked = spread || (selected && settings.keepSelection);
 				const ms = names.map((name, k) =>
-					(!washes && name.startsWith("wash")) || (!selected && name === "kept")
+					(!washes && name.startsWith("wash")) ||
+					(!masked && name === "kept") ||
+					(!spread && (name === "seed" || name.startsWith("spread")))
 						? 0
 						: median(samples[k]),
 				);

@@ -362,7 +362,7 @@ export interface SketchbookEffectSettings {
 	wash: number;
 	/** The bare paper, each part 0 to 1. */
 	paperTone: readonly [number, number, number];
-	/** 0 to 1: how far in from the screen's edges the page is left unpainted. */
+	/** 0 to 1: how much of the page is left unpainted, none to all of it. */
 	edgeFade: number;
 	/** Studs past which the page is left a drawing; 0 never. */
 	distanceFade: number;
@@ -372,6 +372,13 @@ export interface SketchbookEffectSettings {
 	shadingStyle: SketchbookShadingStyle;
 	paperType: SketchbookPaperType;
 	edgeStyle: SketchbookEdgeStyle;
+	edgeFadeShape: SketchbookEdgeFadeShape;
+	/** 0 to 1, as Roblox's Transparency: how far the lines are left out. */
+	outlinesTransparency: number;
+	/** 0 to 1: how far the hatching is left out. */
+	shadingTransparency: number;
+	/** 0 to 1: how far the colour is left out, the paper under it left. */
+	colorTransparency: number;
 }
 export type SketchbookHatchStyle = "Crosshatch" | "Parallel" | "Stipple" | "None";
 /** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
@@ -385,6 +392,8 @@ export type SketchbookShadingStyle =
 	| "Pastel";
 export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
 export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
+/** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
+export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
 	const v = effect.values;
@@ -403,6 +412,10 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
 		paperType: v.PaperType as SketchbookPaperType,
 		edgeStyle: v.EdgeStyle as SketchbookEdgeStyle,
+		edgeFadeShape: v.EdgeFadeShape as SketchbookEdgeFadeShape,
+		outlinesTransparency: v.OutlinesTransparency as number,
+		shadingTransparency: v.ShadingTransparency as number,
+		colorTransparency: v.ColorTransparency as number,
 	};
 }
 

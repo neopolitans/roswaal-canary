@@ -466,6 +466,10 @@ const EFFECT: SketchbookEffectSettings = {
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
 	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
 };
 
 const withEffect = (lighting: LightingParams, effect: Partial<SketchbookEffectSettings> = {}) => ({

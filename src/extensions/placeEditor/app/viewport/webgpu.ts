@@ -9028,7 +9028,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * The selection's mask for a SketchbookEffect that keeps it: the picked
+	 * The selection's mask for a SketchbookEffect that leaves it alone: the picked
 	 * parts' own shapes, drawn against the place's depth, so a pixel is kept
 	 * where one of them is what the frame shows there. A mesh keeps its own
 	 * pixels and not its box's, a Model its parts' and not what else stands
@@ -10330,10 +10330,12 @@ fn at(c: vec2i) -> u32 {
 				pass.end();
 				encoder = this.cut(encoder, "composite");
 				pageLaid = true;
-				// The picked parts' mask: for what is kept in colour, and for an edge fade from them.
+				// The picked parts' mask: for what the page leaves alone, and for an edge fade from them.
 				const fromPicked = drawnBy.edgeFadeShape === "Selection" && drawnBy.edgeFade > 0;
 				const kept =
-					drawnBy.keepSelection || fromPicked ? this.drawKept(encoder, sketch, sketch.sized) : null;
+					drawnBy.ignoreSelection || fromPicked
+						? this.drawKept(encoder, sketch, sketch.sized)
+						: null;
 				this.sketchMoving = cameraMoved
 					? Math.min(1, this.sketchMoving + 1 / 3)
 					: Math.max(0, this.sketchMoving - 1 / 20);

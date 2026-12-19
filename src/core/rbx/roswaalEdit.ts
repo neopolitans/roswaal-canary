@@ -139,7 +139,9 @@ function defaultSettings(known: RoswaalClass): AttributeEntry[] {
  * object made before every setting was written (canary.409) is made whole
  * the first time one of its attributes is written, in that one step. The
  * values read are the same, a missing setting reading as its default, so
- * nothing it does changes. A Folder that is no Roswaal object, or one of a
+ * nothing it does changes. A setting still under the name it had before
+ * (`was`) is written under its own with the value it held, and the old
+ * attribute is taken out. A Folder that is no Roswaal object, or one of a
  * class unknown here, keeps `entries` as they are.
  */
 export function withEverySetting(inst: RbxInstance, entries: AttributeEntry[]): AttributeEntry[] {
@@ -148,9 +150,22 @@ export function withEverySetting(inst: RbxInstance, entries: AttributeEntry[]): 
 	const edit = named ? attributeEdit(named) : undefined;
 	const className = edit?.kind === "string" ? String(edit.value) : "";
 	if (!Object.hasOwn(ROSWAAL_CLASSES, className)) return entries;
+	const known = ROSWAAL_CLASSES[className];
 	const held = new Set(entries.map((e) => e.name));
-	const missing = defaultSettings(ROSWAAL_CLASSES[className]).filter((e) => !held.has(e.name));
-	return missing.length === 0 ? entries : [...entries, ...missing];
+	// Each old name the object still holds, and the setting's own.
+	const renamed = new Map<string, string>();
+	for (const setting of known.settings)
+		if (setting.kind === "bool" && setting.was && held.has(setting.was))
+			renamed.set(setting.was, setting.name);
+	const moved = entries.flatMap((e) => {
+		const name = renamed.get(e.name);
+		if (name === undefined) return [e];
+		// Its own name beside the old one: the old one is only dropped.
+		return held.has(name) ? [] : [{ ...e, name }];
+	});
+	const now = new Set(moved.map((e) => e.name));
+	const missing = defaultSettings(known).filter((e) => !now.has(e.name));
+	return missing.length === 0 && renamed.size === 0 ? entries : [...moved, ...missing];
 }
 
 /**

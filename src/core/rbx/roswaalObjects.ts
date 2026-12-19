@@ -29,7 +29,18 @@ export const ROSWAAL_ICON = "rbxassetid://85353969439166";
 
 /** One setting of a Roswaal class, kept as an attribute of the same name. */
 export type RoswaalSetting =
-	| { name: string; kind: "bool"; default: boolean; description: string }
+	| {
+			name: string;
+			kind: "bool";
+			default: boolean;
+			/**
+			 * The name it was written under before it was renamed: read where
+			 * the object has no attribute of its own name, and taken out when
+			 * the object's settings are next written (`withEverySetting`).
+			 */
+			was?: string;
+			description: string;
+	  }
 	| {
 			name: string;
 			kind: "number";
@@ -310,12 +321,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description: "With a FocusDistance, how far either side of it is painted whole.",
 			},
 			{
-				name: "KeepSelection",
+				name: "IgnoreSelection",
 				kind: "bool",
-				// Off: the author's call (19 Dec 2026). On, every click leaves the
-				// rest of the page a drawing, striking but tiring for everyday editing.
+				// KeepSelection on canary.417, where it painted the selection alone
+				// and left the rest a drawing: renamed, and what is selected is now
+				// what the page leaves alone, as a part tagged SketchbookIgnore is.
+				was: "KeepSelection",
 				default: false,
-				description: "With something selected, it alone is painted and the rest left a drawing.",
+				description:
+					"With something selected, it is left as the place draws it, as a part tagged SketchbookIgnore is, and the rest is the page.",
 			},
 			{
 				name: "HatchStyle",
@@ -686,8 +700,11 @@ export function roswaalObject(inst: RbxInstance): RoswaalObject | null {
 	const className = typeof named === "string" ? named : "";
 	const known = Object.hasOwn(ROSWAAL_CLASSES, className) ? ROSWAAL_CLASSES[className] : null;
 	const values: Record<string, RoswaalValue> = {};
-	for (const setting of known?.settings ?? [])
-		values[setting.name] = roswaalValue(setting, read.get(setting.name));
+	for (const setting of known?.settings ?? []) {
+		// Under the name it had before, where it has none of its own yet.
+		const was = setting.kind === "bool" && !read.has(setting.name) ? setting.was : undefined;
+		values[setting.name] = roswaalValue(setting, read.get(was ?? setting.name));
+	}
 	return { inst, className, known, values };
 }
 

@@ -24,7 +24,7 @@
  *   sample a pixel, for the page to read while the depth itself is the
  *   pass's own;
  * - kept: where the selection's boxes hold the surface on screen, when the
- *   selection alone is painted;
+ *   selection is left as the frame has it;
  * - wash: the frame at half size, blurred across then down within a surface,
  *   for the flat washes and for where a wash's border lies;
  * - spread: how near the selection each part of the page is, when the edge
@@ -146,8 +146,8 @@ export interface SketchbookSettings {
 	focusDistance: number;
 	/** The studs either side of `focusDistance` painted whole. */
 	inFocusRadius: number;
-	/** With something selected, it alone is painted, and the rest left a drawing. */
-	keepSelection: boolean;
+	/** With something selected, it is left as the frame has it, and the rest is the page. */
+	ignoreSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
 	/** The finished page's colours: see SKETCHBOOK_PALETTE_COLOURS. */
@@ -251,7 +251,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	focusDistance: 0,
 	inFocusRadius: 10,
-	keepSelection: false,
+	ignoreSelection: false,
 	steadyHand: 0.7,
 	palette: "Natural",
 	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
@@ -423,7 +423,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		distanceFade: effect.distanceFade,
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
-		keepSelection: effect.keepSelection,
+		ignoreSelection: effect.ignoreSelection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
 		paperType: effect.paperType,
@@ -880,7 +880,7 @@ function unproject(inv: Float64Array, x: number, y: number, depth: number): numb
 export function sketchbookUniforms(
 	settings: SketchbookSettings,
 	frame: SketchbookFrame,
-	/** The selection alone is painted: there is one, and the settings keep it. */
+	/** The selection is left as the frame has it: there is one, and the settings say so. */
 	keeping = false,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
@@ -1223,7 +1223,7 @@ struct Sketch {
 	wash: vec4f,
 	// Hatching, its spacing, bands, the creases' reach.
 	hatch: vec4f,
-	// Edge fade, distance fade, whether the selection alone is painted, pixels to one of a view 1080 high.
+	// Edge fade, distance fade, whether the selection is left as the frame has it, pixels to one of a view 1080 high.
 	fade: vec4f,
 	// The hatching's style and the shading's, each its place in its list, how much of the picture is the page, and how far the hand is steadied for the camera moving.
 	style: vec4f,
@@ -1851,6 +1851,7 @@ const PAGE_OWN: readonly [string, string][] = [
  * what was there aside: so the page goes toward the glow's hue on the bare
  * paper, lighter than a dark wash round it, and not toward light added to
  * it. At its rim, where a bloom dries last, the pigment gathers in a tide mark.
+ * Laid by as much as the page is painted there, as its colour is.
  */
 const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 		let run = (twoNoises(q * 0.012 + 2.7) - 0.5) * 34.0 * unit + (vec2f(slow, slower) - 0.5) * 40.0 * unit;
@@ -1868,15 +1869,19 @@ const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 			let grains = 1.0 + (0.5 - height) * 1.8 * sk.sheet.x;
 			let laid = clamp(smoothstep(0.08, 0.75, wet) * grains, 0.0, 1.0);
 			let hue = shone / max(most, 1e-3);
-			page = mix(page, paper * mix(vec3f(1.0), hue, 0.85), laid * 0.9);
-			page *= mix(vec3f(1.0), mix(hue, hue * hue, 0.5), rim * 0.45 * grains);
+			// Only where the page is painted: past its edge, a distance or a
+			// focus the paper is bare, and a bloom there was colour on a sheet
+			// with none (a capture, 19 Dec 2026).
+			page = mix(page, paper * mix(vec3f(1.0), hue, 0.85), laid * 0.9 * paint);
+			page *= mix(vec3f(1.0), mix(hue, hue * hue, 0.5), rim * 0.45 * grains * paint);
 		}
 	}
 `;
 
 /** The extended page's last lines: what is kept is the frame's own pixel, to the bit where it is wholly kept. */
-const PAGE_KEPT = /* wgsl */ `	let shown = mix(frame, page, sk.style.z * (1.0 - keptHere));
-	return vec4f(select(shown, frame, keptHere >= 1.0), 1.0);`;
+const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere, alone);
+	let shown = mix(frame, page, sk.style.z * (1.0 - left));
+	return vec4f(select(shown, frame, left >= 1.0), 1.0);`;
 
 /**
  * The page's shader. `extended`: the page that reads each pixel's slot, and
@@ -2338,7 +2343,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 
 	// How much is painted here: less toward the screen's edges (the border
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
-	// less with distance; or, with a selection kept, the selection alone.
+	// less with distance.
 	let outward = abs(uv * 2.0 - 1.0);
 	var field = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
 	// The other shapes: how far in from the screen's edges, in half heights
@@ -2408,9 +2413,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
 		paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
 	}
+	// The selection, where the page leaves it alone: what is being worked on
+	// is seen as the place draws it, by as much of the pixel as is its own.
+	var alone = 0.0;
 	if (sk.fade.z > 0.0) {
-		// Whole wherever it is on the page: it is what is being worked on.
-		paint = textureLoad(keptIn, pixel, 0).r;
+		alone = textureLoad(keptIn, pixel, 0).r;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a
@@ -2917,7 +2924,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	if (sk.aged.y > 0.5) {
 		page = min(page * foldShade(q, height), vec3f(1.0));
 	}
-${extended ? PAGE_KEPT : "\treturn vec4f(mix(frame, page, sk.style.z), 1.0);"}
+${extended ? PAGE_KEPT : "\treturn vec4f(mix(frame, page, sk.style.z * (1.0 - alone)), 1.0);"}
 }
 `;
 }
@@ -3440,7 +3447,7 @@ export class SketchbookPasses {
 	 * for), both the output's size, and the sun's shadow maps where the
 	 * caller has them, for a page hatched by light. `selection`: the boxes of what is
 	 * selected, where there is something picked among them, or a mask of it
-	 * the caller drew; it is kept in colour alone where the settings say so,
+	 * the caller drew; it is left as the frame has it where the settings say so,
 	 * and is what an edge fade shaped by the selection fades from.
 	 * `into`: the targets to draw into, the output's size, where the caller
 	 * keeps them (`sketchbookTargets`). Then `lay` draws the page.
@@ -3459,7 +3466,7 @@ export class SketchbookPasses {
 		const t = into ?? this.sized(frame.width, frame.height);
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
-		const keeping = settings.keepSelection && (!!mask || !!boxes);
+		const keeping = settings.ignoreSelection && (!!mask || !!boxes);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		// The sun's maps only for a page that reads them: any other is given the blank.

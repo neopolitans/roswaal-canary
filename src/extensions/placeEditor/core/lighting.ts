@@ -370,8 +370,8 @@ export interface SketchbookEffectSettings {
 	edgeFade: number;
 	/** Studs past which the page is left a drawing; 0 never. */
 	distanceFade: number;
-	/** With something selected, it alone is painted. */
-	keepSelection: boolean;
+	/** With something selected, it is left as the place draws it. */
+	ignoreSelection: boolean;
 	hatchStyle: SketchbookHatchStyle;
 	shadingStyle: SketchbookShadingStyle;
 	paperType: SketchbookPaperType;
@@ -498,7 +498,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		paperTone: colour(v.PaperTone),
 		edgeFade: v.EdgeFade as number,
 		distanceFade: v.DistanceFade as number,
-		keepSelection: v.KeepSelection === true,
+		ignoreSelection: v.IgnoreSelection === true,
 		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
 		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
 		paperType: v.PaperType as SketchbookPaperType,

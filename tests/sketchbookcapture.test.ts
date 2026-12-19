@@ -3,10 +3,11 @@
  * green floor, a red block, a dark block and a wall. Without the effect,
  * with Roswaal's own objects off, or at a level that draws none, the frame
  * is the very frame drawn before there was such an effect. With it, the
- * page: bare paper at the screen's edges, the selection alone in colour
- * when one is kept, and each style of hatching and of shading, each paper
- * and each edge its own; its lines, hatching and colour each left out; and
- * its edge fade from none of the page to all of it, in each shape.
+ * page: bare paper at the screen's edges, the selection left as the place
+ * draws it where the effect ignores it, and each style of hatching and of
+ * shading, each paper and each edge its own; its lines, hatching and colour
+ * each left out; and its edge fade from none of the page to all of it, in
+ * each shape.
  * What changes is said by luminance and by how coloured a region is.
  * Without an adapter the tests are skipped.
  *
@@ -321,7 +322,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	keepSelection: true,
+	ignoreSelection: true,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -528,26 +529,27 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		await lowered.view.gone();
 	}, 240_000);
 
-	it("keeps the selection in colour, and not the floor under it", async () => {
+	it("leaves the selection as the place draws it, and the page round it as it was", async () => {
 		const { place: scene, lighting, rows } = place();
 		const v = await viewOf(scene, 21);
+		const plain = await v.drawn(litFor(lighting, v.features, true));
 		const lit = litFor(withEffect(lighting), v.features, true);
 		const all = await v.drawn(lit);
 		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const picked = await v.again();
-		// Pointed at and not picked: nothing is kept for it.
+		// Pointed at and not picked: nothing is left alone for it.
 		v.view.setSelection(tintedOutline(rows[1], 105));
 		const pointed = await v.again();
 		v.view.setSelection(new Float32Array(0));
 		const cleared = await v.again();
-		// KeepSelection off: the selection changes nothing but its outline.
-		await v.drawn(litFor(withEffect(lighting, { keepSelection: false }), v.features, true));
+		// IgnoreSelection off: the selection changes nothing but its outline.
+		await v.drawn(litFor(withEffect(lighting, { ignoreSelection: false }), v.features, true));
 		v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const outlined = await v.again();
 		expect(v.view.gpuErrors()).toEqual([]);
 		savePng("selection-none", all);
-		savePng("selection-kept", picked);
-		savePng("selection-not-kept", outlined);
+		savePng("selection-ignored", picked);
+		savePng("selection-not-ignored", outlined);
 
 		const box = onScreen(RED);
 		const block = inset(box, 0.25);
@@ -561,27 +563,27 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 			floor: seenIn(frame, before),
 			other: seenIn(frame, other),
 		});
-		const [a, p, o, h] = [of(all), of(picked), of(outlined), of(pointed)];
+		const [f, a, p, o, h] = [of(plain), of(all), of(picked), of(outlined), of(pointed)];
+		const apart = (x: number[], y: number[]) => Math.max(...x.map((c, k) => Math.abs(c - y[k])));
 		const said = [
-			`the red block, x ${block.x0}-${block.x1}, y ${block.y0}-${block.y1}: chroma ${a.block.chroma.toFixed(1)} with nothing selected, ${p.block.chroma.toFixed(1)} selected, ${o.block.chroma.toFixed(1)} selected and not kept`,
-			`the floor before it: chroma ${a.floor.chroma.toFixed(1)}, ${p.floor.chroma.toFixed(1)}, ${o.floor.chroma.toFixed(1)}; luminance ${a.floor.luminance.toFixed(3)}, ${p.floor.luminance.toFixed(3)}, ${o.floor.luminance.toFixed(3)}`,
-			`the dark block: luminance ${a.other.luminance.toFixed(3)}, ${p.other.luminance.toFixed(3)}, ${o.other.luminance.toFixed(3)}`,
-			`pointed at and not picked: the floor's chroma ${h.floor.chroma.toFixed(1)}`,
+			`the red block, x ${block.x0}-${block.x1}, y ${block.y0}-${block.y1}: colour ${f.block.colour} in the place, ${a.block.colour} on the page, ${p.block.colour} selected, ${o.block.colour} selected and not ignored`,
+			`the floor before it: colour ${a.floor.colour} on the page, ${p.floor.colour} with the block selected`,
+			`the dark block: colour ${a.other.colour} on the page, ${p.other.colour} with the red one selected`,
+			`pointed at and not picked: the block's colour ${h.block.colour}`,
 			`bytes differing: cleared against nothing selected ${differing(all, cleared)}`,
 		].join("\n");
 		if (CAPTURES) writeFileSync(path.join(CAPTURES, "selection.txt"), said);
-		// The block still red, under its outline; the floor before it left bare paper.
-		expect(p.block.chroma, said).toBeGreaterThan(60);
-		expect(p.block.colour[0], said).toBeGreaterThan(p.block.colour[1] + 60);
-		expect(a.floor.chroma, said).toBeGreaterThan(40);
-		expect(p.floor.chroma, said).toBeLessThan(26);
-		expect(p.floor.luminance, said).toBeGreaterThan(0.8);
-		// And what else stood in colour is a drawing now: lighter.
-		expect(p.other.luminance, said).toBeGreaterThan(a.other.luminance + 0.1);
-		expect(Math.abs(h.floor.chroma - a.floor.chroma), said).toBeLessThan(3);
+		// The block as the place draws it, under the selection's tint, which the page of it is not.
+		expect(apart(a.block.colour, f.block.colour), said).toBeGreaterThan(40);
+		expect(apart(p.block.colour, f.block.colour), said).toBeLessThan(25);
+		expect(apart(p.block.colour, a.block.colour), said).toBeGreaterThan(40);
+		// The floor before it and the block beside it are the page's still.
+		expect(apart(p.floor.colour, a.floor.colour), said).toBeLessThanOrEqual(1);
+		expect(apart(p.other.colour, a.other.colour), said).toBeLessThanOrEqual(1);
+		expect(apart(h.block.colour, a.block.colour), said).toBeLessThan(25);
 		expect(differing(all, cleared), said).toBe(0);
-		// Not kept: the floor painted as with nothing selected.
-		expect(Math.abs(o.floor.chroma - a.floor.chroma), said).toBeLessThan(3);
+		// Not ignored: the block painted as with nothing selected.
+		expect(apart(o.block.colour, a.block.colour), said).toBeLessThan(25);
 		v.view.destroy();
 		await v.view.gone();
 	}, 240_000);
@@ -767,7 +769,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const v = await viewOf(scene, 21);
 		const frames = new Map<string, Uint8Array>();
 		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
-			const lit = withEffect(lighting, { keepSelection: false, ...effect });
+			const lit = withEffect(lighting, { ignoreSelection: false, ...effect });
 			frames.set(name, await v.drawn(litFor(lit, v.features, true)));
 			savePng(`layers-${name}`, frames.get(name)!);
 			return frames.get(name)!;
@@ -844,7 +846,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const v = await viewOf(scene, 21);
 		const frames = new Map<string, Uint8Array>();
 		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
-			const lit = withEffect(lighting, { keepSelection: false, ...effect });
+			const lit = withEffect(lighting, { ignoreSelection: false, ...effect });
 			frames.set(name, await v.drawn(litFor(lit, v.features, true)));
 			savePng(`fade-${name}`, frames.get(name)!);
 			return frames.get(name)!;

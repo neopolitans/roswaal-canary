@@ -1,12 +1,13 @@
 /**
  * SketchbookEffect in the view, past the page itself (webgpu.ts,
- * sketchbook.ts): what it keeps of a selection, when it is first drawn, what
+ * sketchbook.ts): what it leaves of a selection, when it is first drawn, what
  * it holds across sizes, its own setting, and how steady it is while the
  * camera moves. Drawn on Dawn; without an adapter those tests are skipped.
  *
- * - The selection is its parts' own shapes: a ball keeps its own pixels and
- *   not its box's corners, two parts picked together keep theirs and not
- *   the part that stands between them, and the floor under each is bare.
+ * - The selection is its parts' own shapes: a ball is left its own pixels
+ *   as the place draws them and not its box's corners, two parts picked
+ *   together theirs and not the part that stands between them, and the
+ *   floor under each is the page's still.
  * - Its passes are built away from the frame: the frame that first asks is
  *   the frame drawn without it, byte for byte, and no frame is refused.
  * - Drawn smaller for a fast move and back, its targets are the ones it had.
@@ -263,6 +264,14 @@ function differing(a: Uint8Array, b: Uint8Array): number {
 	return n;
 }
 
+/** Bytes that differ between two frames within a rectangle. */
+function differingIn(a: Uint8Array, b: Uint8Array, r: Rect): number {
+	let n = 0;
+	for (let y = r.y0; y < r.y1; y++)
+		for (let i = (y * WIDTH + r.x0) * 4; i < (y * WIDTH + r.x1) * 4; i++) if (a[i] !== b[i]) n++;
+	return n;
+}
+
 /** A frame's luminance a pixel, from 0 to 1. */
 function luminances(rgba: Uint8Array): Float32Array {
 	const out = new Float32Array(rgba.length / 4);
@@ -463,7 +472,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	keepSelection: true,
+	ignoreSelection: true,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -619,9 +628,10 @@ describe.skipIf(!found)("SketchbookEffect in the view, on Dawn", () => {
 	}
 
 	for (const antialias of ["off", "msaa4"] as const)
-		it(`keeps the picked parts' own shapes and nothing else in their boxes (${antialias})`, async () => {
+		it(`leaves the picked parts' own shapes as the place draws them, and nothing else in their boxes (${antialias})`, async () => {
 			const { place: scene, lighting, rows } = place();
 			const v = await viewOf(scene, antialias);
+			const plain = await v.drawn(litFor(lighting, v.features, true, true));
 			const all = await v.drawn(litFor(withEffect(lighting), v.features, true, true));
 			// The ball alone.
 			v.view.setSelection(tintedOutline(rows.ball, 0), new Set([IDS.ball]));
@@ -633,7 +643,7 @@ describe.skipIf(!found)("SketchbookEffect in the view, on Dawn", () => {
 				new Set([IDS.left, IDS.right]),
 			);
 			const pair = await v.again();
-			// Something picked that is no part: nothing is kept for it, and the page is whole.
+			// Something picked that is no part: nothing is left alone for it, and the page is whole.
 			v.view.setSelection(tintedOutline(rows.ball, 0), new Set());
 			const none = await v.again();
 			expect(v.view.gpuErrors()).toEqual([]);
@@ -651,34 +661,32 @@ describe.skipIf(!found)("SketchbookEffect in the view, on Dawn", () => {
 			// The floor inside the box's footprint, before the ball's foot.
 			const floor = about([BALL.at[0], 0, BALL.at[2] + 2.6], 10, 4);
 			const said: string[] = [];
-			const b = seenIn(ball, middle);
-			said.push(`the ball's middle, selected: chroma ${b.chroma.toFixed(1)}`);
-			expect(b.chroma, said.join("\n")).toBeGreaterThan(60);
+			said.push(
+				`the ball's middle: ${differingIn(plain, ball, middle)} bytes from the place selected, ${differingIn(plain, all, middle)} with nothing selected`,
+			);
+			// The ball as the place draws it, which the page of it is not.
+			expect(differingIn(plain, ball, middle), said.join("\n")).toBe(0);
+			expect(differingIn(plain, all, middle), said.join("\n")).toBeGreaterThan(500);
 			for (const [name, r] of [
 				["its box's left corner", corners[0]],
 				["its box's right corner", corners[1]],
 				["the floor in its box", floor],
 			] as const) {
-				const [was, now] = [seenIn(all, r), seenIn(ball, r)];
 				said.push(
-					`${name}: chroma ${was.chroma.toFixed(1)} with nothing selected, ${now.chroma.toFixed(1)} with the ball; luminance ${was.luminance.toFixed(3)} and ${now.luminance.toFixed(3)}`,
+					`${name}: ${differingIn(all, ball, r)} bytes from the page with nothing selected`,
 				);
-				expect(now.chroma, said.join("\n")).toBeLessThan(26);
-				expect(now.luminance, said.join("\n")).toBeGreaterThan(0.75);
+				// The page's own still.
+				expect(differingIn(all, ball, r), said.join("\n")).toBe(0);
 			}
-			// The floor was painted there before anything was selected.
-			expect(seenIn(all, floor).chroma, said.join("\n")).toBeGreaterThan(40);
 
-			const of = (frame: Uint8Array, at: Box) => seenIn(frame, inset(onScreen(at), 0.3));
-			const [l, r, m] = [of(pair, LEFT), of(pair, RIGHT), of(pair, BETWEEN)];
+			const of = (at: Box) => inset(onScreen(at), 0.3);
 			said.push(
-				`two blocks picked: chroma ${l.chroma.toFixed(1)} and ${r.chroma.toFixed(1)}; the block between them ${m.chroma.toFixed(1)} (${of(all, BETWEEN).chroma.toFixed(1)} with nothing selected), luminance ${m.luminance.toFixed(3)}`,
+				`two blocks picked: ${differingIn(plain, pair, of(LEFT))} and ${differingIn(plain, pair, of(RIGHT))} bytes from the place; the block between them ${differingIn(all, pair, of(BETWEEN))} bytes from the page`,
 			);
-			expect(l.chroma, said.join("\n")).toBeGreaterThan(60);
-			expect(r.chroma, said.join("\n")).toBeGreaterThan(60);
-			expect(of(all, BETWEEN).chroma, said.join("\n")).toBeGreaterThan(60);
-			expect(m.chroma, said.join("\n")).toBeLessThan(26);
-			expect(m.luminance, said.join("\n")).toBeGreaterThan(0.75);
+			expect(differingIn(plain, pair, of(LEFT)), said.join("\n")).toBe(0);
+			expect(differingIn(plain, pair, of(RIGHT)), said.join("\n")).toBe(0);
+			expect(differingIn(plain, all, of(LEFT)), said.join("\n")).toBeGreaterThan(500);
+			expect(differingIn(all, pair, of(BETWEEN)), said.join("\n")).toBe(0);
 			said.push(`no part picked against nothing selected: ${differing(all, none)} bytes differ`);
 			expect(differing(all, none), said.join("\n")).toBe(0);
 			if (CAPTURES) writeFileSync(path.join(CAPTURES, `exact-${antialias}.txt`), said.join("\n"));

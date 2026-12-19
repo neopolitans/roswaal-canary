@@ -82,7 +82,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0,
 	distanceFade: 0,
-	keepSelection: false,
+	ignoreSelection: false,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -461,7 +461,7 @@ const NAVY = [9, 2.5, -8];
  * Reflectance, a low wall at its far end with the Sky above it, a ball that
  * reflects, an orange block and a navy one, under a dim sun.
  */
-function hall(): { place: PlaceScene; lighting: LightingParams } {
+function hall(neon = false): { place: PlaceScene; lighting: LightingParams } {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
 	const index = new Map(order.map((inst, i) => [inst, i]));
@@ -501,6 +501,31 @@ function hall(): { place: PlaceScene; lighting: LightingParams } {
 				0xff605c58,
 			),
 		);
+	// Cyan Neon strips along the walls and across the floor, out to the screen's edges.
+	if (neon)
+		for (const [size, at] of [
+			[
+				[0.6, 0.6, 120],
+				[-32.6, 20, -30],
+			],
+			[
+				[0.6, 0.6, 120],
+				[32.6, 20, -30],
+			],
+			[
+				[0.6, 0.6, 120],
+				[-32.6, 2, -30],
+			],
+			[
+				[0.6, 0.6, 120],
+				[32.6, 2, -30],
+			],
+			[
+				[60, 0.4, 0.6],
+				[0, 0.2, 9],
+			],
+		])
+			blocks.push(part(size, at, 7040 + blocks.length, look("Neon"), 0xffffff00));
 	const list = (of: Float32Array[]) => {
 		const data = new Float32Array(of.length * SCENE_STRIDE);
 		of.forEach((made, k) => {
@@ -651,6 +676,9 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 				for (let i = 0; i < 300 && (i < 2 || inner.building.size > 0); i++) await frame(camera);
 				await view.pipelinesReady();
 				for (let i = 0; i < 90; i++) await frame(camera);
+				// A page with a bloom is asked for by a frame, and built away from it.
+				await view.pipelinesReady();
+				for (let i = 0; i < 4; i++) await frame(camera);
 				return read();
 			},
 			/** The frame the page last drawn was drawn from. */
@@ -869,6 +897,55 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		// A DistanceFade beside it is still a far cut: the band's far side goes, its near side stays.
 		expect(chroma(cut, 44), said.join("\n")).toBeLessThan(26);
 		expect(apartIn(whole, cut, at(30)), said.join("\n")).toBeLessThan(apartIn(whole, cut, at(44)));
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
+
+	it("leaves the paper past the edge clean of Neon's glow", async () => {
+		const { place: scene, lighting } = hall(true);
+		const v = await viewOf(scene);
+		const said: string[] = [];
+		const page = (effect: Partial<SketchbookEffectSettings>) =>
+			v.drawn(lit(lighting, v.features, { shadingStyle: "InkWash", ...effect }));
+		/** Pixels bluer than they are red by more than the paper's grain, in the whole page or its border alone. */
+		const blue = (frame: Uint8Array, border: boolean) => {
+			let n = 0;
+			for (let y = 0; y < HEIGHT; y++)
+				for (let x = 0; x < WIDTH; x++) {
+					if (border && x > 110 && x < WIDTH - 110 && y > 80 && y < HEIGHT - 80) continue;
+					const i = (y * WIDTH + x) * 4;
+					if (frame[i + 2] - frame[i] > 6) n++;
+				}
+			return n;
+		};
+		// Painted to the screen's edges, a bloom is painted wherever the glow reaches.
+		const whole = await page({ edgeFade: 0, neonBloom: 1 });
+		savePng("neon-edgefade-0", whole);
+		said.push(
+			`EdgeFade 0: ${blue(whole, false)} pixels bluer than red, ${blue(whole, true)} of them in the border`,
+		);
+		expect(blue(whole, true), said.join("\n")).toBeGreaterThan(5000);
+		// Within an edge fade the border is bare paper, however the painting ends.
+		for (const edgeStyle of ["Ragged", "Torn", "Brushed", "Soft"] as const) {
+			const faded = await page({ edgeFade: 0.6, edgeStyle, neonBloom: 1 });
+			savePng(`neon-edgefade-0.6-${edgeStyle.toLowerCase()}`, faded);
+			said.push(
+				`EdgeFade 0.6, ${edgeStyle}: ${blue(faded, false)} pixels bluer than red, ${blue(faded, true)} of them in the border`,
+			);
+			expect(blue(faded, true), said.join("\n")).toBe(0);
+			expect(blue(faded, false), said.join("\n")).toBeGreaterThan(500);
+		}
+		// With nothing painted there is no bloom anywhere: the page with none asked for.
+		const bare = await page({ edgeFade: 1, neonBloom: 1 });
+		const none = await page({ edgeFade: 1, neonBloom: 0 });
+		savePng("neon-edgefade-1", bare);
+		said.push(
+			`EdgeFade 1: ${blue(bare, false)} pixels bluer than red; ${differing(bare, none)} bytes from the page with no NeonBloom`,
+		);
+		saveText("neon", said);
+		expect(blue(bare, false), said.join("\n")).toBe(0);
+		expect(differing(bare, none), said.join("\n")).toBe(0);
+		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();
 	}, 480_000);

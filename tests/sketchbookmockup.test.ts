@@ -711,8 +711,8 @@ const VARIANTS: Variant[] = [
 	},
 	{
 		name: "selection",
-		shows: "Everything, the selection alone kept in colour",
-		settings: () => ({ keepSelection: true }),
+		shows: "Everything, the selection left as the place draws it",
+		settings: () => ({ ignoreSelection: true }),
 		selected: true,
 	},
 	{
@@ -1250,7 +1250,7 @@ const EFFECT: SketchbookEffectSettings = {
 	paperTone: SKETCHBOOK_DEFAULTS.paperColor as [number, number, number],
 	edgeFade: SKETCHBOOK_DEFAULTS.edgeFade,
 	distanceFade: 0,
-	keepSelection: true,
+	ignoreSelection: true,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -1284,7 +1284,8 @@ const VIEWED: {
 	},
 	{
 		name: "view-selection",
-		shows: "The view's own frame, the part nearest the selection's middle selected and kept",
+		shows:
+			"The view's own frame, the part nearest the selection's middle selected and left as the place draws it",
 		effect: {},
 		selected: true,
 	},
@@ -1346,7 +1347,7 @@ const VIEWED: {
 	{
 		name: "view-outlines-only",
 		shows: "The view's own frame, ColorTransparency and ShadingTransparency 1",
-		effect: { colorTransparency: 1, shadingTransparency: 1, keepSelection: false },
+		effect: { colorTransparency: 1, shadingTransparency: 1, ignoreSelection: false },
 	},
 	{
 		name: "view-light",
@@ -1362,7 +1363,7 @@ const VIEWED: {
 		name: "view-from-selection",
 		shows:
 			"The view's own frame, EdgeFadeShape Selection, the part nearest the selection's middle selected",
-		effect: { edgeFadeShape: "Selection", edgeFade: 0.6, keepSelection: false },
+		effect: { edgeFadeShape: "Selection", edgeFade: 0.6, ignoreSelection: false },
 		selected: true,
 	},
 ];
@@ -1874,7 +1875,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 			const configs: [string, Partial<SketchbookSettings>, boolean?][] = [
 				["lines", SKETCHBOOK_LINES_ONLY],
 				["full", {}],
-				["full, a selection kept", { keepSelection: true }, true],
+				["full, a selection ignored", { ignoreSelection: true }, true],
 				["full, stippled", { hatchStyle: "Stipple" }],
 				["full, pencil", { shadingStyle: "Pencil" }],
 				["full, flat", { shadingStyle: "Flat" }],
@@ -1968,7 +1969,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 				// A pass not drawn leaves its queries as the last page wrote them.
 				const spread = selected && settings.edgeFadeShape === "Selection";
-				const masked = spread || (selected && settings.keepSelection);
+				const masked = spread || (selected && settings.ignoreSelection);
 				const ms = names.map((name, k) =>
 					(!washes && name.startsWith("wash")) ||
 					(!masked && name === "kept") ||

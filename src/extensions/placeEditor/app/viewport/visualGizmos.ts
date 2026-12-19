@@ -37,6 +37,8 @@ export interface GizmoSettings {
 	welds: boolean;
 	/** What is picked, and what is in it, shows its own with the rest off. */
 	picked: boolean;
+	/** Where Studio's camera was when the place was saved, as a frustum. */
+	studioCamera: boolean;
 }
 
 export const DEFAULT_GIZMOS: GizmoSettings = {
@@ -44,6 +46,7 @@ export const DEFAULT_GIZMOS: GizmoSettings = {
 	constraints: false,
 	welds: false,
 	picked: true,
+	studioCamera: true,
 };
 
 /** Each switch's label, in the order shown. */
@@ -52,6 +55,7 @@ export const GIZMO_SWITCHES: readonly (readonly [keyof GizmoSettings, string])[]
 	["constraints", "Constraints"],
 	["welds", "Welds"],
 	["picked", "With the selection"],
+	["studioCamera", "Studio's camera"],
 ];
 
 /** How far from the camera a gizmo may be and still be drawn, in studs. */

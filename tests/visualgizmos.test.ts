@@ -48,8 +48,20 @@ const joint = (over: Partial<SceneJoint>): SceneJoint => ({
 	...over,
 });
 
-const ALL: GizmoSettings = { attachments: true, constraints: true, welds: true, picked: true };
-const NONE: GizmoSettings = { attachments: false, constraints: false, welds: false, picked: true };
+const ALL: GizmoSettings = {
+	attachments: true,
+	constraints: true,
+	welds: true,
+	picked: true,
+	studioCamera: true,
+};
+const NONE: GizmoSettings = {
+	attachments: false,
+	constraints: false,
+	welds: false,
+	picked: true,
+	studioCamera: true,
+};
 
 describe("an Attachment's lines", () => {
 	it("are a ball, then its Axis and SecondaryAxis as arrows", () => {

@@ -101,7 +101,10 @@ export function Benchmark({
 			try {
 				const done = await controller.runBenchmark({
 					stations: STATIONS,
-					effects: { version: EFFECT_STATIONS_VERSION, stations: EFFECT_STATIONS },
+					// Stable builds can't draw Roswaal's effects, so their reports leave the section out.
+					...(IS_CANARY
+						? { effects: { version: EFFECT_STATIONS_VERSION, stations: EFFECT_STATIONS } }
+						: {}),
 					kind,
 					passes,
 					...(switches ? { features: switches } : {}),

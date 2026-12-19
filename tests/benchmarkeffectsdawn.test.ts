@@ -260,7 +260,8 @@ describe.skipIf(!found)("the effects' stations in a benchmark's run, on Dawn", (
 					(r) => r.stage === (row.id === "ssr" ? "ssrFrame" : "sketchbook"),
 				);
 				if (without) expect(stage, name).toBeUndefined();
-				else expect(stage?.median, name).toBeGreaterThan(0);
+				// A pass this small can time at zero, as timestamps are coarser than it: present is the point.
+				else expect(stage?.median, name).toBeGreaterThanOrEqual(0);
 				if (effects) expect(Number.isFinite(effectCost(effects, row, true)), name).toBe(!without);
 			}
 		}

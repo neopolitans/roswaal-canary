@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.418",
+		date: "2026-12-19",
+		headline:
+			"Benchmark stations for SSREffect and SketchbookEffect, and a switch for Studio's camera.",
+		added: [
+			"Benchmark › Current settings, canary builds only: two stations after the seventeen measure SSREffect and SketchbookEffect, each against the same scene without it, from Level 19 by WebGPU. Their costs appear in a section of the report and the results file, outside the score.",
+			"Rendering › Gizmos › Studio's camera shows or hides the frame marking where Studio's camera was when the place was saved.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-canary.417",
 		date: "2026-12-19",
 		headline: "SketchbookEffect: the 3D view as an illustration, as a canary test.",

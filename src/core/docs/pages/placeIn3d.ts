@@ -467,7 +467,7 @@ export function placeEditorRenderingPage(): DocPage {
 				rows: [
 					[
 						"**Gizmos**",
-						"Draws Attachments, welds and constraints over the view, and those of what is picked",
+						"Draws Attachments, welds and constraints over the view, and those of what is picked. Studio's camera shows where Studio's camera was when the place was saved",
 					],
 					[
 						"**Performance**",

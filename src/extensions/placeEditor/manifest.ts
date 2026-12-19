@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.152.0",
+	version: "0.153.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.153.0",
+			roswaal: "1.1.0-canary.418",
+			date: "2026-12-19",
+			text: "Benchmark effect stations (benchmark/stations.ts EFFECT_STATIONS, effectGate.ts): 18 SSR and 19 Sketchbook, each with a Without variant, in Current settings runs on canary; raised to Level 19 when the run is lower, restored after; an `effects` key in the results file, outside the score and compare.",
+		},
 		{
 			version: "0.152.0",
 			roswaal: "1.1.0-canary.417",

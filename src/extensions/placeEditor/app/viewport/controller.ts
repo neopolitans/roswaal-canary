@@ -5986,7 +5986,7 @@ export class ViewportController {
 	 */
 	private frustumLines(): Float32Array {
 		const studio = this.place?.camera;
-		if (!studio) return new Float32Array();
+		if (!studio || !this.state.gizmos.studioCamera) return new Float32Array();
 		const fov = studio.fieldOfView * (Math.PI / 180);
 		const r = studio.rotation;
 		const right = [r[0], r[3], r[6]];

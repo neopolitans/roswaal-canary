@@ -53,10 +53,17 @@ import {
 	type CaptureHidden,
 	type CaptureSize,
 	captureStill,
+	fittedRect,
+	type StillFormat,
+	stillType,
+	type VideoQuality,
 	type VideoRate,
 	type VideoType,
 	videoBitrate,
+	videoRate,
 	videoType,
+	viewNdc,
+	viewPixel,
 } from "./capture.js";
 import {
 	DepthChoice,
@@ -411,8 +418,11 @@ export interface ViewportState {
 	probe: { armed: boolean; result: ProbeReport | null };
 	/** The stats overlay over the view (Shift+F2, or the Rendering panel), kept between visits. */
 	statsOverlay: boolean;
-	/** A screenshot being taken, or a video being recorded and since when (Date.now()): see capture.ts. */
-	capture: { kind: "still" } | { kind: "video"; since: number } | null;
+	/**
+	 * A screenshot being taken, a video about to be recorded (its countdown),
+	 * or one being recorded and since when (Date.now()): see capture.ts.
+	 */
+	capture: { kind: "still" } | { kind: "countdown" } | { kind: "video"; since: number } | null;
 }
 
 /** What the probe found, with the part's name and class as the tree shows them. */
@@ -1932,6 +1942,7 @@ export class ViewportController {
 	): Grip | null {
 		if (!this.state.editable || !this.mover || !this.place?.stamp || !picks(this.state.tool))
 			return null;
+		if (!this.onPicture(x, y, box)) return null;
 		const eye = this.eye();
 		const d = this.rayAt(x, y, box);
 		const pivot = this.pivotGrip(x, y, box);
@@ -1957,7 +1968,7 @@ export class ViewportController {
 			return null;
 		const one = this.selection.length === 1 ? this.selection[0] : null;
 		const pivot = one !== null && this.movable(one) ? this.pivotOf(one) : null;
-		if (one === null || !pivot) return null;
+		if (one === null || !pivot || !this.onPicture(x, y, box)) return null;
 		const mark = screenPoint(this.shot(box), pivot.at);
 		return mark && Math.hypot(mark[0] - x, mark[1] - y) <= PIVOT_GRIP
 			? { index: one, at: pivot.at }
@@ -2322,7 +2333,22 @@ export class ViewportController {
 		return this.cam.target.map((v, a) => v + this.cam.dist * b[a]);
 	}
 
-	/** The way into the view through a point on it, in CSS pixels from its corner. */
+	/**
+	 * Whether a point on the canvas, in CSS pixels from its corner, is on the
+	 * picture: always, but in the bars beside a video's frame of another
+	 * shape (fittedRect). Nothing is picked, held or probed there.
+	 */
+	private onPicture(x: number, y: number, box: { width: number; height: number }): boolean {
+		return !this.recSize || viewNdc(x, y, box, this.recSize).inside;
+	}
+
+	/**
+	 * The way into the view through a point on it, in CSS pixels from its
+	 * corner: through the picture as it lies in the canvas (viewNdc), so
+	 * through a video's frame fitted inside it while one is recorded. A point
+	 * off the picture is the way on past its edge, which a drag that leaves
+	 * the frame follows.
+	 */
 	private rayAt(x: number, y: number, box: { width: number; height: number }): number[] {
 		const b = this.back();
 		const forward = b.map((v) => -v);
@@ -2333,8 +2359,10 @@ export class ViewportController {
 			right[0] * forward[1] - right[1] * forward[0],
 		];
 		const tan = Math.tan(this.fovY() / 2);
-		const sx = ((x / box.width) * 2 - 1) * tan * (box.width / box.height);
-		const sy = (1 - (y / box.height) * 2) * tan;
+		const picture = fittedRect(box, this.recSize);
+		const at = viewNdc(x, y, box, this.recSize);
+		const sx = at.x * tan * (picture.width / picture.height);
+		const sy = at.y * tan;
 		return [0, 1, 2].map((a) => forward[a] + right[a] * sx + up[a] * sy);
 	}
 
@@ -2351,8 +2379,8 @@ export class ViewportController {
 	/** The vertical field of view the place's Camera gives the view as it is now: see viewFovY. */
 	private fovY(): number {
 		const c = this.canvas;
-		// A screenshot's own shape, where its size is not the view's.
-		const shot = this.shotSize;
+		// A screenshot's own shape, or a video's, where its size is not the view's.
+		const shot = this.shotSize ?? this.recSize;
 		const aspect = shot
 			? shot.width / shot.height
 			: c && c.clientHeight > 0
@@ -2376,8 +2404,8 @@ export class ViewportController {
 			right,
 			up,
 			tan: Math.tan(this.fovY() / 2),
-			width: box.width,
-			height: box.height,
+			// The picture's own size and place where a video's frame is fitted in the canvas.
+			...(this.recSize ? fittedRect(box, this.recSize) : { width: box.width, height: box.height }),
 		};
 	}
 
@@ -4034,8 +4062,11 @@ export class ViewportController {
 		const across = els.holder.clientWidth;
 		const down = els.holder.clientHeight;
 		// A screenshot's size while one is taken (captureScreenshot): the canvas
-		// itself that size, nothing upscaled into it.
-		const shot = this.shotSize;
+		// itself that size, nothing upscaled into it. A video's (armRecording):
+		// the place drawn that size into the video's own canvas, and this one
+		// left the size the view is.
+		const rec = this.shotSize ? null : this.recSize;
+		const shot = this.shotSize ?? rec;
 		const w = shot?.width ?? Math.max(1, Math.round(across * dpr));
 		const h = shot?.height ?? Math.max(1, Math.round(down * dpr));
 		// Upscaled: the canvas the screen's own pixels, the place drawn at w x h into it.
@@ -4063,8 +4094,8 @@ export class ViewportController {
 					? "always"
 					: "still"
 				: "off";
-		const cw = out?.width ?? w;
-		const ch = out?.height ?? h;
+		const cw = rec ? Math.max(1, Math.round(across * dpr)) : (out?.width ?? w);
+		const ch = rec ? Math.max(1, Math.round(down * dpr)) : (out?.height ?? h);
 		const upKey = out ? `${upMode} ${cw}x${ch} ${upscales}` : "";
 		if (
 			this.drawn.width === w &&
@@ -4120,8 +4151,8 @@ export class ViewportController {
 	private motionAllowed(): boolean {
 		const view = this.view;
 		if (this.options.motionResolution !== true || !view?.setUpscale) return false;
-		// A screenshot is its own size throughout.
-		if (this.shotSize) return false;
+		// A screenshot is its own size throughout, and a video.
+		if (this.shotSize || this.recSize) return false;
 		if (this.state.profiling !== null && !this.motionMeasured) return false;
 		return view.upscaleReady?.() === true;
 	}
@@ -4360,6 +4391,7 @@ export class ViewportController {
 		const place = this.place;
 		if (!canvas || !place) return;
 		const box = canvas.getBoundingClientRect();
+		if (!this.onPicture(clientX - box.left, clientY - box.top, box)) return;
 		const found = probeAt(
 			place,
 			this.eye(),
@@ -4535,7 +4567,12 @@ export class ViewportController {
 			// The camera drags, moved once a frame to where the pointers were: see resample.ts.
 			const catching = this.cameraStep?.(now) ?? false;
 			// Capped, or Steady halved: not yet this frame's turn, so the next one is asked again.
-			const rate = this.options.frameRate;
+			// A video's own rate where the cap is under it: its frames are the view's.
+			const capped = this.options.frameRate;
+			const rate =
+				this.recorder && typeof capped === "number" && capped < this.recorder.rate
+					? this.recorder.rate
+					: capped;
 			// Steady measures the display's refresh from every frame it offers.
 			if (rate === "steady") this.steady.offered(now);
 			if (
@@ -6121,12 +6158,12 @@ export class ViewportController {
 	}
 
 	/**
-	 * A screenshot of the place at `size`, as a PNG: the camera and the
+	 * A screenshot of the place at `size`, as a PNG or a JPEG: the camera and the
 	 * Rendering panel's settings as they are, none of the editor's marks. The
 	 * canvas is that size while it is taken, since the view draws into its
 	 * canvas alone, and the view's size after.
 	 */
-	async captureScreenshot(size: CaptureSize): Promise<Blob> {
+	async captureScreenshot(size: CaptureSize, format: StillFormat = "png"): Promise<Blob> {
 		if (!this.view || !this.canvas) throw new Error("Nothing is drawn yet");
 		if (this.state.capture || this.state.profiling) throw new Error("The view is busy");
 		const errorsWere = this.view.gpuErrors?.().length ?? 0;
@@ -6148,7 +6185,8 @@ export class ViewportController {
 						this.drawOnce(performance.now());
 						// Asked before anything is waited for: the canvas holds a frame
 						// only until the page's turn ends.
-						const read = new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+						const as = stillType(format);
+						const read = new Promise<Blob | null>((r) => canvas.toBlob(r, as.mime, as.quality));
 						await view.finished();
 						const blob = await read;
 						if (!blob || (view.gpuErrors?.().length ?? 0) > errorsWere)
@@ -6210,8 +6248,100 @@ export class ViewportController {
 		rec: MediaRecorder;
 		stream: MediaStream;
 		type: VideoType;
+		/** Frames a second, as recorded. */
+		rate: number;
 		done: Promise<Blob>;
 	} | null = null;
+	/** A video's size while it is counted down to and recorded, where it is not the view's: see fitTargets. */
+	private recSize: CaptureSize | null = null;
+	/** The canvas a video that size is drawn into and recorded from: see armRecording. */
+	private recCanvas: HTMLCanvasElement | null = null;
+
+	/**
+	 * The element over the view that a countdown and the recording's badge
+	 * are put in (the canvas's holder's own): in the page, so in no video.
+	 */
+	captureHost(): HTMLElement | null {
+		return this.els?.holder.parentElement ?? null;
+	}
+
+	/** Whether a video can be another size than the view: the renderer draws into a second canvas (WebGPU). */
+	recordsAtSize(): boolean {
+		return !!this.view?.setRecordTarget;
+	}
+
+	/** The display's frames a second, as seen from the frames drawn: 60 until some are. */
+	displayRate(): number {
+		return Math.round(1000 / this.refresh.period());
+	}
+
+	/**
+	 * The view as a video will hold it, before one is recorded: the editor's
+	 * marks hidden and, with a `size` that is not the view's, the place drawn
+	 * that size. The renderer draws into a second canvas of that size, which
+	 * the recorder reads, and shows it in the view's own, fitted inside it;
+	 * the view's canvas is never resized, as a screenshot's is for its one
+	 * frame. The camera takes the video's shape. Held through the countdown,
+	 * so the targets that size are made and the picture settled before the
+	 * first frame is recorded. Null, or a renderer with one canvas (WebGL2):
+	 * the view's size.
+	 */
+	armRecording(size: CaptureSize | null): void {
+		const { view, canvas, els } = this;
+		if (!view || !canvas || !els) throw new Error("Nothing is drawn yet");
+		if (this.state.capture || this.state.profiling) throw new Error("The view is busy");
+		const own =
+			size && view.setRecordTarget && (size.width !== canvas.width || size.height !== canvas.height)
+				? size
+				: null;
+		if (own) {
+			const to = document.createElement("canvas");
+			to.width = own.width;
+			to.height = own.height;
+			// In the page, where every browser presents a canvas's frames to its
+			// stream, and out of sight and of the way.
+			to.setAttribute("aria-hidden", "true");
+			to.style.cssText =
+				"position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+			els.holder.appendChild(to);
+			try {
+				view.setRecordTarget?.(to);
+			} catch (err) {
+				to.remove();
+				throw err;
+			}
+			this.recCanvas = to;
+			this.recSize = own;
+		}
+		this.setClean(true);
+		this.set({ capture: { kind: "countdown" } });
+		this.fitTargets();
+		this.redraw();
+	}
+
+	/** The view as it was before armRecording: a countdown cancelled, or a recording over. */
+	private disarm(): void {
+		const to = this.recCanvas;
+		this.recCanvas = null;
+		if (this.recSize) {
+			this.recSize = null;
+			try {
+				this.view?.setRecordTarget?.(null);
+			} catch {
+				// The view already gone.
+			}
+			this.fitTargets();
+		}
+		to?.remove();
+		this.setClean(false);
+		this.set({ capture: null });
+		this.redraw();
+	}
+
+	/** A countdown cancelled: nothing is recorded, and the view is as it was. */
+	cancelRecording(): void {
+		if (this.state.capture?.kind === "countdown") this.disarm();
+	}
 
 	/** What this browser records the view as; null where it records none. */
 	videoType(): VideoType | null {
@@ -6221,22 +6351,41 @@ export class ViewportController {
 	}
 
 	/**
-	 * Records the view as it is drawn, at the canvas's size and `rate` frames
-	 * a second, the editor's marks hidden, until stopRecording. A frame is
-	 * drawn every time meanwhile (see redraw's callback): a still view draws
-	 * none otherwise, and the stream would hold one frame.
+	 * Records the view as it is drawn, the editor's marks hidden, until
+	 * stopRecording: at `size` (armRecording, done here unless a countdown
+	 * already has), at `rate` frames a second or the display's where that is
+	 * fewer, with `quality`'s bits. A frame is drawn every time meanwhile
+	 * (see redraw's callback), at the video's rate at least whatever Frame
+	 * rate caps the view to: a still view draws none otherwise, and the
+	 * stream would hold one frame.
 	 */
-	startRecording(rate: VideoRate): void {
-		const { canvas } = this;
+	startRecording(asked: {
+		rate: VideoRate;
+		size?: CaptureSize | null;
+		quality?: VideoQuality;
+	}): void {
 		const type = this.videoType();
-		if (!this.view || !canvas) throw new Error("Nothing is drawn yet");
+		if (!this.view || !this.canvas) throw new Error("Nothing is drawn yet");
 		if (!type) throw new Error("This browser records no video");
-		if (this.state.capture || this.state.profiling) throw new Error("The view is busy");
-		const stream = canvas.captureStream(rate);
-		const rec = new MediaRecorder(stream, {
-			mimeType: type.mime,
-			videoBitsPerSecond: videoBitrate({ width: canvas.width, height: canvas.height }, rate),
-		});
+		if (this.state.capture?.kind !== "countdown") this.armRecording(asked.size ?? null);
+		const canvas = this.recCanvas ?? this.canvas;
+		const rate = videoRate(asked.rate, this.displayRate());
+		let stream: MediaStream;
+		let rec: MediaRecorder;
+		try {
+			stream = canvas.captureStream(rate);
+			rec = new MediaRecorder(stream, {
+				mimeType: type.mime,
+				videoBitsPerSecond: videoBitrate(
+					{ width: canvas.width, height: canvas.height },
+					rate,
+					asked.quality,
+				),
+			});
+		} catch (err) {
+			this.disarm();
+			throw err;
+		}
 		const chunks: Blob[] = [];
 		rec.ondataavailable = (e) => {
 			if (e.data.size > 0) chunks.push(e.data);
@@ -6247,10 +6396,9 @@ export class ViewportController {
 			// What was recorded until then is still a file.
 			rec.onerror = end;
 		});
-		this.setClean(true);
 		// A piece a second, so a long video is not one piece held by the recorder.
 		rec.start(1000);
-		this.recorder = { rec, stream, type, done };
+		this.recorder = { rec, stream, type, rate, done };
 		this.set({ capture: { kind: "video", since: Date.now() } });
 		this.redraw(true);
 	}
@@ -6261,16 +6409,19 @@ export class ViewportController {
 		if (!r) return null;
 		this.recorder = null;
 		if (r.rec.state !== "inactive") r.rec.stop();
+		// The view at its own size again at once, not after the file is put
+		// together: the view may be going (dropRecording), and its next frame
+		// must be one its own canvas takes.
+		this.disarm();
 		const blob = await r.done;
 		for (const track of r.stream.getTracks()) track.stop();
-		this.setClean(false);
-		this.set({ capture: null });
 		return { blob, type: r.type };
 	}
 
-	/** The view is going: a recording under way ends, kept by no one. */
+	/** The view is going: a recording under way ends, kept by no one, and a countdown's view is put back. */
 	private dropRecording(): void {
 		if (this.recorder) void this.stopRecording();
+		else this.cancelRecording();
 	}
 
 	// -- input -------------------------------------------------------------------
@@ -6412,8 +6563,9 @@ export class ViewportController {
 		};
 		const idAt = (x: number, y: number) => {
 			const box = el.getBoundingClientRect();
-			const dpr = el.width / box.width;
-			return this.pickId(Math.floor((x - box.left) * dpr), Math.floor((y - box.top) * dpr));
+			// The pixel of what is drawn: the canvas's, or a video's frame's.
+			const at = viewPixel(x - box.left, y - box.top, box, el, this.recSize);
+			return at ? this.pickId(at[0], at[1]) : Promise.resolve(-1);
 		};
 		// The mouse over the view outlines, faintly, what a click there would pick:
 		// a ray against the parts' own shapes, once a frame while it moves.
@@ -6532,7 +6684,10 @@ export class ViewportController {
 				aiming = 0;
 				if (!aim || !this.place || pointers.size > 0 || !picks(this.state.tool)) return;
 				const box = el.getBoundingClientRect();
-				aimed = rayPick(this.place, this.eye(), this.rayAt(aim.x - box.left, aim.y - box.top, box));
+				const [x, y] = [aim.x - box.left, aim.y - box.top];
+				aimed = this.onPicture(x, y, box)
+					? rayPick(this.place, this.eye(), this.rayAt(x, y, box))
+					: -1;
 				hoverAimed();
 			});
 		});

@@ -6,6 +6,12 @@
  * size, frames until settled, one read back), and then the view is as it
  * was. Its picture, halved, is the view's without the outline: where the
  * outline was, it shows the place. Said by luminance.
+ *
+ * And a video's frames (WebGpuView.setRecordTarget): the place drawn into
+ * a second canvas of the video's size, 16:9, while the view's canvas stays
+ * 3:2 and the size it was, showing that frame fitted inside it with bars
+ * above and below; the outline is in neither while it is hidden, and the
+ * view is as it was after.
  * Without an adapter the tests are skipped.
  */
 
@@ -19,7 +25,11 @@ import {
 	type CaptureSize,
 	captureSize,
 	captureStill,
+	containScale,
+	fittedRect,
+	viewPixel,
 } from "../src/extensions/placeEditor/app/viewport/capture.js";
+import { screenPoint } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
@@ -244,7 +254,12 @@ describe.skipIf(!found)("a screenshot on Dawn", () => {
 		}
 	});
 
-	it("is the place at twice the size without the outline, and leaves the view as it was", async () => {
+	/**
+	 * The view as the editor shows it, drawn and read both with the block
+	 * picked (`outlined`) and with nothing picked (`bare`), and left with it
+	 * picked; `outline` is where the two differ by a tenth or more.
+	 */
+	async function begun() {
 		const { scene, lighting, block } = place();
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(21);
@@ -277,18 +292,21 @@ describe.skipIf(!found)("a screenshot on Dawn", () => {
 			return pixels(now);
 		};
 
-		// The view as the editor shows it, the block picked; and with nothing picked.
 		view.setSelection(new Float32Array(0));
 		await settle();
 		const bare = await shown();
 		view.setSelection(picked);
 		await settle();
 		const outlined = await shown();
-		// Where the outline is: the pixels it moved by a tenth or more.
 		const outline: number[] = [];
 		for (let i = 0; i < VIEW.width * VIEW.height; i++)
 			if (Math.abs(luma(outlined, i) - luma(bare, i)) > 0.1) outline.push(i);
 		expect(outline.length).toBeGreaterThan(100);
+		return { view, stand, q, picked, frame, settle, shown, bare, outlined, outline };
+	}
+
+	it("is the place at twice the size without the outline, and leaves the view as it was", async () => {
+		const { view, stand, q, picked, settle, shown, bare, outlined, outline } = await begun();
 
 		// The screenshot, by the controller's steps.
 		const size = captureSize("double", VIEW);
@@ -332,6 +350,130 @@ describe.skipIf(!found)("a screenshot on Dawn", () => {
 		expect([after.width, after.height]).toEqual([VIEW.width, VIEW.height]);
 		expect(apart(after, outlined), said).toBeLessThan(0.002);
 		expect(apart(after, outlined, outline), said).toBeLessThan(0.01);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+		await view.gone();
+	}, 240_000);
+
+	it("draws a video's frames at the video's size in a second canvas, the view's own left its size", async () => {
+		const { view, stand, q, picked, frame, settle, shown, outlined, outline } = await begun();
+		// 16:9 for a 3:2 view, and larger: the frame fills the view across.
+		const size: CaptureSize = { width: 640, height: 360 };
+		const video = standInCanvas(size);
+		const recorded = async () => {
+			await frame();
+			const now = video.current();
+			if (!now) throw new Error("nothing recorded");
+			return pixels(now);
+		};
+
+		// The controller's steps (armRecording): the marks hidden, the second
+		// canvas the view's target, and the view told its size.
+		view.setSelection(new Float32Array(0));
+		view.setRecordTarget(video.canvas as unknown as HTMLCanvasElement);
+		view.setQuality(viewQuality(q, size.height / VIEW.height));
+		view.resize(size.width, size.height);
+		await settle();
+		const film = await recorded();
+		const seen = await shown();
+		expect([film.width, film.height]).toEqual([640, 360]);
+		expect([seen.width, seen.height]).toEqual([VIEW.width, VIEW.height]);
+		expect([stand.canvas.width, stand.canvas.height]).toEqual([VIEW.width, VIEW.height]);
+
+		// The view's canvas shows the video's frame fitted inside it: bars
+		// above and below, and between them the frame, each pixel where
+		// containScale puts it.
+		const [sx, sy] = containScale(VIEW, size);
+		expect(sx).toBe(1);
+		const bar = Math.floor((VIEW.height * (1 - 1 / sy)) / 2);
+		expect(bar).toBe(25);
+		let barLight = 0;
+		let filmLight = 0;
+		let away = 0;
+		let within = 0;
+		for (let y = 0; y < VIEW.height; y++)
+			for (let x = 0; x < VIEW.width; x++) {
+				const i = y * VIEW.width + x;
+				const v = ((y + 0.5) / VIEW.height - 0.5) * sy + 0.5;
+				// A row off the bar's edge, where the two meet within a pixel.
+				if (y < bar - 1 || y >= VIEW.height - bar + 1) barLight = Math.max(barLight, luma(seen, i));
+				if (y < bar + 1 || y >= VIEW.height - bar - 1) continue;
+				const fx = Math.min(size.width - 1, Math.floor(((x + 0.5) / VIEW.width) * size.width));
+				const fy = Math.min(size.height - 1, Math.floor(v * size.height));
+				const l = luma(film, fy * size.width + fx);
+				filmLight += l;
+				away += Math.abs(luma(seen, i) - l);
+				within++;
+			}
+		const fitted = `the view's canvas against the video's frame fitted in it: mean luminance apart ${(away / within).toFixed(4)} of 1 over ${within} pixels (the frame's mean ${(filmLight / within).toFixed(4)}); the bars' brightest ${barLight.toFixed(4)}`;
+		expect(barLight, fitted).toBe(0);
+		expect(filmLight / within, fitted).toBeGreaterThan(0.02);
+		expect(away / within, fitted).toBeLessThan(0.02);
+
+		// A click on the view while it shows the frame (the controller's id
+		// pick, by viewPixel): on the block where the view draws it, the block;
+		// at the picture's centre, what the frame's centre pixel holds; in a
+		// bar, nothing to ask the view for.
+		const forward = CAMERA.at.map((v, a) => v - CAMERA.eye[a]);
+		const long = Math.hypot(...forward);
+		const f = forward.map((v) => v / long);
+		const right = [-f[2] / Math.hypot(f[0], f[2]), 0, f[0] / Math.hypot(f[0], f[2])];
+		const up = [
+			right[1] * f[2] - right[2] * f[1],
+			right[2] * f[0] - right[0] * f[2],
+			right[0] * f[1] - right[1] * f[0],
+		];
+		const shot = {
+			eye: CAMERA.eye,
+			forward: f,
+			right,
+			up,
+			tan: Math.tan((CAMERA.fovY as number) / 2),
+			...fittedRect(VIEW, size),
+		};
+		const onBlock = screenPoint(shot, [0, 2, -14]) as [number, number];
+		expect(onBlock[0]).toBeCloseTo(VIEW.width / 2, 6);
+		const blockAt = viewPixel(onBlock[0], onBlock[1], VIEW, VIEW, size) as [number, number];
+		expect(await view.pick(CAMERA, blockAt[0], blockAt[1])).toBe(7002);
+		// Where the canvas's own pixel there would be asked for, without the fit: not the block's.
+		expect(blockAt[1]).not.toBe(Math.floor(onBlock[1]));
+		const centre = viewPixel(VIEW.width / 2, VIEW.height / 2, VIEW, VIEW, size);
+		expect(centre).toEqual([size.width / 2, size.height / 2]);
+		const atCentre = await view.pick(CAMERA, size.width / 2, size.height / 2);
+		expect([7001, 7002]).toContain(atCentre);
+		expect(viewPixel(VIEW.width / 2, bar / 2, VIEW, VIEW, size)).toBeNull();
+		// The frame's top row is the wall's or the sky's, never the block's or the floor's.
+		const top = viewPixel(VIEW.width / 2, bar + 0.5, VIEW, VIEW, size) as [number, number];
+		expect(top[1]).toBe(0);
+		expect([7003, -1]).toContain(await view.pick(CAMERA, top[0], top[1]));
+
+		// The outline is in the video only when it is not hidden: shown again,
+		// it moves the frame where it is; hidden, the frame is as before.
+		view.setSelection(picked);
+		await settle();
+		const marked = await recorded();
+		const moved: number[] = [];
+		for (let i = 0; i < size.width * size.height; i++)
+			if (Math.abs(luma(marked, i) - luma(film, i)) > 0.1) moved.push(i);
+		view.setSelection(new Float32Array(0));
+		await settle();
+		const again = await recorded();
+		const hid = `the outline moved ${moved.length} of the video's pixels by a tenth or more; hidden again, those are ${apart(again, film, moved).toFixed(4)} from the first frame, and ${apart(again, marked, moved).toFixed(4)} from the marked one`;
+		expect(moved.length, hid).toBeGreaterThan(100);
+		expect(apart(again, film, moved), hid).toBeLessThan(0.01);
+		expect(apart(again, marked, moved), hid).toBeGreaterThan(0.1);
+
+		// After (stopRecording): the view's own canvas the target again, at its
+		// size, and its frame the outlined one it showed before.
+		view.setRecordTarget(null);
+		view.setQuality(viewQuality(q, 1));
+		view.resize(VIEW.width, VIEW.height);
+		view.setSelection(picked);
+		await settle();
+		const after = await shown();
+		expect([after.width, after.height]).toEqual([VIEW.width, VIEW.height]);
+		expect(apart(after, outlined), hid).toBeLessThan(0.002);
+		expect(apart(after, outlined, outline), hid).toBeLessThan(0.01);
 		expect(view.gpuErrors()).toEqual([]);
 		view.destroy();
 		await view.gone();

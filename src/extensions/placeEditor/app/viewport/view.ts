@@ -88,6 +88,13 @@ export interface ViewRenderer {
 		mode: UpscaleMode,
 		gather?: boolean,
 	): void;
+	/**
+	 * A video's canvas, where the renderer draws into one: the place is drawn
+	 * into `canvas`, at its size (resize's is then that size), and from there
+	 * into the view's own canvas, fitted inside it. Null: into the view's own
+	 * again. See WebGpuView.setRecordTarget.
+	 */
+	setRecordTarget?(canvas: HTMLCanvasElement | null): void;
 	/** Whether upscaling's passes are built, building them the first time it is asked. */
 	upscaleReady?(): boolean;
 	/**

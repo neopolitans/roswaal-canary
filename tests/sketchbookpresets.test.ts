@@ -55,7 +55,7 @@ describe("SketchbookEffect's presets", () => {
 			"Manga",
 			"Pencil sketch",
 			"Sepia",
-			"Blueprint",
+			"Cyanotype",
 		]);
 		for (const preset of SKETCHBOOK_PRESETS) expect(preset.description).toMatch(/\.$/);
 	});
@@ -156,7 +156,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 			for (const [name, value] of [
 				["Enabled", false],
 				["Boil", 0.7],
-				["Palette", "Blueprint"],
+				["Palette", "Cyanotype"],
 				["LineColor", [200, 10, 10]],
 			] as const) {
 				const wrote = await post(
@@ -172,7 +172,7 @@ describe.each(["rbxl", "rbxlx"] as const)(
 				...DEFAULTS,
 				Enabled: false,
 				Boil: 0.7,
-				Palette: "Blueprint",
+				Palette: "Cyanotype",
 				LineColor: [200, 10, 10],
 			});
 

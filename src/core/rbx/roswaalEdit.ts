@@ -36,6 +36,7 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 	roswaalValue,
+	settingHeld,
 	writeMaterialWeights,
 } from "./roswaalObjects.js";
 
@@ -123,14 +124,17 @@ export function newRoswaalObject(
 	};
 }
 
+/** `setting` as the attribute that holds `value`. */
+function settingEntry(setting: RoswaalSetting, value: RoswaalValue): AttributeEntry {
+	const write = settingWrite(setting, value);
+	const type = NEW_ATTRIBUTE_TYPES[write.set];
+	const blank = { name: write.name, type, value: defaultAttribute(type) };
+	return { ...blank, value: attributeValue(blank, write.value) };
+}
+
 /** Each of `known`'s settings as the attribute that holds its default. */
 function defaultSettings(known: RoswaalClass): AttributeEntry[] {
-	return known.settings.map((setting) => {
-		const write = settingWrite(setting, setting.default);
-		const type = NEW_ATTRIBUTE_TYPES[write.set];
-		const blank = { name: write.name, type, value: defaultAttribute(type) };
-		return { ...blank, value: attributeValue(blank, write.value) };
-	});
+	return known.settings.map((setting) => settingEntry(setting, setting.default));
 }
 
 /**
@@ -139,10 +143,11 @@ function defaultSettings(known: RoswaalClass): AttributeEntry[] {
  * object made before every setting was written (canary.409) is made whole
  * the first time one of its attributes is written, in that one step. The
  * values read are the same, a missing setting reading as its default, so
- * nothing it does changes. A setting still under the name it had before
- * (`was`) is written under its own with the value it held, and the old
- * attribute is taken out. A Folder that is no Roswaal object, or one of a
- * class unknown here, keeps `entries` as they are.
+ * nothing it does changes. A setting still written as it was before a
+ * rename (`RoswaalWas`) is written as it now is, with what it read as, and
+ * an attribute under a name it had before is taken out. A Folder that is
+ * no Roswaal object, or one of a class unknown here, keeps `entries` as
+ * they are.
  */
 export function withEverySetting(inst: RbxInstance, entries: AttributeEntry[]): AttributeEntry[] {
 	if (!isRoswaalObject(inst)) return entries;
@@ -151,21 +156,28 @@ export function withEverySetting(inst: RbxInstance, entries: AttributeEntry[]): 
 	const className = edit?.kind === "string" ? String(edit.value) : "";
 	if (!Object.hasOwn(ROSWAAL_CLASSES, className)) return entries;
 	const known = ROSWAAL_CLASSES[className];
-	const held = new Set(entries.map((e) => e.name));
-	// Each old name the object still holds, and the setting's own.
-	const renamed = new Map<string, string>();
-	for (const setting of known.settings)
-		if (setting.kind === "bool" && setting.was && held.has(setting.was))
-			renamed.set(setting.was, setting.name);
-	const moved = entries.flatMap((e) => {
-		const name = renamed.get(e.name);
-		if (name === undefined) return [e];
-		// Its own name beside the old one: the old one is only dropped.
-		return held.has(name) ? [] : [{ ...e, name }];
-	});
-	const now = new Set(moved.map((e) => e.name));
-	const missing = defaultSettings(known).filter((e) => !now.has(e.name));
-	return missing.length === 0 && renamed.size === 0 ? entries : [...moved, ...missing];
+	const held = new Map<string, unknown>();
+	for (const e of entries) held.set(e.name, attributeEdit(e)?.value);
+	// What was written as it was before: the names to take out, and each
+	// such setting as it now is.
+	const gone = new Set<string>();
+	const now = new Map<string, AttributeEntry>();
+	for (const setting of known.settings) {
+		if (setting.kind !== "enum" || !setting.was) continue;
+		const read = settingHeld(setting, held);
+		if (read !== held.get(setting.name))
+			now.set(setting.name, settingEntry(setting, roswaalValue(setting, read)));
+		for (const was of setting.was)
+			if (was.name !== setting.name && held.has(was.name)) gone.add(was.name);
+	}
+	const kept = entries.filter((e) => !gone.has(e.name)).map((e) => now.get(e.name) ?? e);
+	const names = new Set(kept.map((e) => e.name));
+	const added = [...now.values()].filter((e) => !names.has(e.name));
+	for (const e of added) names.add(e.name);
+	const missing = defaultSettings(known).filter((e) => !names.has(e.name));
+	return missing.length === 0 && gone.size === 0 && now.size === 0
+		? entries
+		: [...kept, ...added, ...missing];
 }
 
 /**
@@ -249,7 +261,8 @@ export function roswaalSection(
 		known,
 		fields: (known?.settings ?? []).map((setting) => ({
 			setting,
-			value: roswaalValue(setting, held.get(setting.name)),
+			// As it is read, a name or an item it had before with it.
+			value: roswaalValue(setting, settingHeld(setting, held)),
 			stored: held.has(setting.name),
 		})),
 	};

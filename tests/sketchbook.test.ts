@@ -43,6 +43,7 @@ import {
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
+	SKETCHBOOK_SELECTION_STYLES,
 	SKETCHBOOK_SKY_STYLES,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
@@ -126,7 +127,7 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
 	distanceFade: 0,
-	ignoreSelection: false,
+	selection: "None",
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -231,7 +232,7 @@ describe("SketchbookEffect, the class", () => {
 			"DistanceFade:number",
 			"FocusDistance:number",
 			"InFocusRadius:number",
-			"IgnoreSelection:bool",
+			"Selection:enum",
 			"HatchStyle:enum",
 			"ShadingStyle:enum",
 			"PaperType:enum",
@@ -258,6 +259,7 @@ describe("SketchbookEffect, the class", () => {
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
 			[...SKETCHBOOK_LINE_STYLES],
+			[...SKETCHBOOK_SELECTION_STYLES],
 			[...SKETCHBOOK_HATCH_STYLES],
 			[...SKETCHBOOK_SHADING_STYLES],
 			[...SKETCHBOOK_PAPER_TYPES],
@@ -284,7 +286,7 @@ describe("SketchbookEffect, the class", () => {
 		expect(written.LineDetail).toBe(0.5);
 		expect(written.PaperType).toBe("Sketchbook");
 		expect(written.EdgeStyle).toBe("Ragged");
-		expect(written.IgnoreSelection).toBe(false);
+		expect(written.Selection).toBe("None");
 		expect(written.LineWidth).toBeCloseTo(1.6, 6);
 		expect(newRoswaalObject("SketchbookEffect", "Workspace")).toMatch(/is added in Lighting/);
 	});
@@ -301,7 +303,7 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.wash).toBe(0.6);
 		expect(effect.edgeFade).toBe(0.3);
 		expect(effect.distanceFade).toBe(0);
-		expect(effect.ignoreSelection).toBe(false);
+		expect(effect.selection).toBe("None");
 		expect(effect.hatchStyle).toBe("Crosshatch");
 		expect(effect.shadingStyle).toBe("Wash");
 		expect(effect.lineStyle).toBe("Ink");
@@ -312,40 +314,82 @@ describe("a place's SketchbookEffect, as read", () => {
 		effect.paperTone.forEach((c, k) => expect(c).toBeCloseTo([244, 238, 226][k] / 255, 6));
 	});
 
-	it("reads KeepSelection, the name IgnoreSelection had, where it has none of its own", () => {
-		expect(read(folder("SketchbookEffect", { KeepSelection: bool(true) }))?.ignoreSelection).toBe(
-			true,
-		);
-		// Its own name beside the old one: its own.
+	it("reads Selection, then IgnoreSelection, then KeepSelection: the names it had as switches", () => {
+		const of = (attrs: Parameters<typeof folder>[1]) =>
+			read(folder("SketchbookEffect", attrs))?.selection;
+		expect(of({ Selection: text("PaintOnly") })).toBe("PaintOnly");
+		expect(of({ IgnoreSelection: bool(true) })).toBe("Ignore");
+		expect(of({ KeepSelection: bool(true) })).toBe("PaintOnly");
+		// A switch that was off says nothing.
+		expect(of({ IgnoreSelection: bool(false) })).toBe("None");
+		expect(of({ KeepSelection: bool(false) })).toBe("None");
+		expect(of({ IgnoreSelection: bool(false), KeepSelection: bool(true) })).toBe("PaintOnly");
+		// The later name before the earlier, and its own before both.
+		expect(of({ IgnoreSelection: bool(true), KeepSelection: bool(true) })).toBe("Ignore");
 		expect(
-			read(folder("SketchbookEffect", { KeepSelection: bool(true), IgnoreSelection: bool(false) }))
-				?.ignoreSelection,
-		).toBe(false);
+			of({ Selection: text("None"), IgnoreSelection: bool(true), KeepSelection: bool(true) }),
+		).toBe("None");
+		// An item not in the list is the default, as any enum's.
+		expect(of({ Selection: text("Everything") })).toBe("None");
 	});
 
-	it("writes IgnoreSelection for KeepSelection when its settings are completed, and no KeepSelection", () => {
-		const old = folder("SketchbookEffect", { KeepSelection: bool(true) });
-		const blob = old.props.get("AttributesSerialize")?.value as Uint8Array;
-		const written = withEverySetting(old, attributeEntries(blob) ?? []);
-		const names = written.map((e) => e.name);
-		expect(names).not.toContain("KeepSelection");
-		expect(names.filter((n) => n === "IgnoreSelection")).toHaveLength(1);
-		// Read back from what was written: the value it held.
-		const again = folder("SketchbookEffect");
-		again.props.set("AttributesSerialize", {
-			type: "x",
-			value: encodeAttributes(written),
-		} as never);
-		expect(read(again)?.ignoreSelection).toBe(true);
-		expect(roswaalObject(again)?.values.Intensity).toBe(1);
-		// One with nothing of the old name is completed as ever.
-		const fresh = folder("SketchbookEffect");
-		const whole = withEverySetting(
-			fresh,
-			attributeEntries(fresh.props.get("AttributesSerialize")?.value as Uint8Array) ?? [],
+	it("reads a Palette of Blueprint, the item's name before, as Cyanotype", () => {
+		expect(read(folder("SketchbookEffect", { Palette: text("Blueprint") }))?.palette).toBe(
+			"Cyanotype",
 		);
-		expect(whole.map((e) => e.name)).not.toContain("KeepSelection");
-		expect(whole.find((e) => e.name === "IgnoreSelection")).toBeDefined();
+		expect(read(folder("SketchbookEffect", { Palette: text("Cyanotype") }))?.palette).toBe(
+			"Cyanotype",
+		);
+	});
+
+	it("writes Selection and Cyanotype when its settings are completed, and neither old switch", () => {
+		const completed = (attrs: Parameters<typeof folder>[1]) => {
+			const old = folder("SketchbookEffect", attrs);
+			const blob = old.props.get("AttributesSerialize")?.value as Uint8Array;
+			const written = withEverySetting(old, attributeEntries(blob) ?? []);
+			// Read back from what was written.
+			const again = folder("SketchbookEffect");
+			again.props.set("AttributesSerialize", {
+				type: "x",
+				value: encodeAttributes(written),
+			} as never);
+			return { names: written.map((e) => e.name), values: roswaalObject(again)?.values };
+		};
+		for (const [attrs, selection] of [
+			[{ KeepSelection: bool(true) }, "PaintOnly"],
+			[{ IgnoreSelection: bool(true) }, "Ignore"],
+			[{ KeepSelection: bool(false), IgnoreSelection: bool(false) }, "None"],
+			[{ Selection: text("Ignore"), KeepSelection: bool(true) }, "Ignore"],
+		] as const) {
+			const { names, values } = completed(attrs);
+			expect(names).not.toContain("KeepSelection");
+			expect(names).not.toContain("IgnoreSelection");
+			expect(names.filter((n) => n === "Selection")).toHaveLength(1);
+			expect(values?.Selection).toBe(selection);
+			expect(values?.Intensity).toBe(1);
+		}
+		const print = completed({ Palette: text("Blueprint"), Wash: double(0.2) });
+		expect(print.names.filter((n) => n === "Palette")).toHaveLength(1);
+		expect(print.values?.Palette).toBe("Cyanotype");
+		expect(print.values?.Wash).toBe(0.2);
+		// What is written is the item's own name: nothing is left to read as it was.
+		const old = folder("SketchbookEffect", { Palette: text("Blueprint") });
+		const written = withEverySetting(
+			old,
+			attributeEntries(old.props.get("AttributesSerialize")?.value as Uint8Array) ?? [],
+		);
+		const palette = written.find((e) => e.name === "Palette");
+		expect(palette && attributeEdit(palette)?.value).toBe("Cyanotype");
+		// One with nothing of the old names is completed as ever, and one whole is left as it is.
+		const fresh = completed({});
+		expect(fresh.names).not.toContain("KeepSelection");
+		expect(fresh.values?.Selection).toBe("None");
+		const whole = folder("SketchbookEffect");
+		const entries = withEverySetting(
+			whole,
+			attributeEntries(whole.props.get("AttributesSerialize")?.value as Uint8Array) ?? [],
+		);
+		expect(withEverySetting(whole, entries)).toBe(entries);
 	});
 
 	it("reads what is set, each number within its range", () => {
@@ -354,7 +398,7 @@ describe("a place's SketchbookEffect, as read", () => {
 				Intensity: double(0.4),
 				LineWidth: double(40),
 				Wash: double(-1),
-				IgnoreSelection: bool(false),
+				Selection: text("None"),
 				HatchStyle: text("Stipple"),
 				ShadingStyle: text("Pencil"),
 				LineStyle: text("Brush"),
@@ -365,7 +409,7 @@ describe("a place's SketchbookEffect, as read", () => {
 			intensity: 0.4,
 			lineWidth: 6,
 			wash: 0,
-			ignoreSelection: false,
+			selection: "None",
 			hatchStyle: "Stipple",
 			shadingStyle: "Pencil",
 			lineStyle: "Brush",
@@ -708,7 +752,8 @@ describe("SketchbookEffect: what a page is drawn by", () => {
 		const told = sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, intensity: 0.25 }, frame);
 		expect(told[54]).toBe(0.25);
 		expect(told[50]).toBe(0);
-		expect(sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame, true)[50]).toBe(1);
+		expect(sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame, 1)[50]).toBe(1);
+		expect(sketchbookUniforms(SKETCHBOOK_DEFAULTS, frame, 2)[50]).toBe(2);
 		// The frame's own view and projection, for the selection's boxes.
 		expect(Array.from(told.subarray(56, 72))).toEqual(vp);
 	});

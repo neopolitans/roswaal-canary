@@ -370,8 +370,8 @@ export interface SketchbookEffectSettings {
 	edgeFade: number;
 	/** Studs past which the page is left a drawing; 0 never. */
 	distanceFade: number;
-	/** With something selected, it is left as the place draws it. */
-	ignoreSelection: boolean;
+	/** What is made of the selection. */
+	selection: SketchbookSelectionStyle;
 	hatchStyle: SketchbookHatchStyle;
 	shadingStyle: SketchbookShadingStyle;
 	paperType: SketchbookPaperType;
@@ -472,7 +472,13 @@ export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands
  */
 export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
 /** The finished page's colours. Natural is the page's own. */
-export type SketchbookPalette = "Natural" | "Sepia" | "Blueprint" | "Duotone" | "Monochrome";
+export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
+/**
+ * What a page makes of the selection. None: nothing, it is drawn as the
+ * rest. PaintOnly: it alone is painted, and the rest left a drawing.
+ * Ignore: it is left as the place draws it, and the rest is the page.
+ */
+export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore";
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
 	const v = effect.values;
@@ -506,7 +512,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		paperTone: colour(v.PaperTone),
 		edgeFade: v.EdgeFade as number,
 		distanceFade: v.DistanceFade as number,
-		ignoreSelection: v.IgnoreSelection === true,
+		selection: v.Selection as SketchbookSelectionStyle,
 		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
 		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
 		paperType: v.PaperType as SketchbookPaperType,

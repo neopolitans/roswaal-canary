@@ -54,6 +54,7 @@ import type {
 	SketchbookLineStyle,
 	SketchbookPalette,
 	SketchbookPaperType,
+	SketchbookSelectionStyle,
 	SketchbookShadingStyle,
 	SketchbookSkyStyle,
 } from "../../core/lighting.js";
@@ -154,8 +155,12 @@ export interface SketchbookSettings {
 	 * for a sky (`sketchbookSkyTone`, of SketchbookFrame.sky).
 	 */
 	skyStyle: SketchbookSkyStyle;
-	/** With something selected, it is left as the frame has it, and the rest is the page. */
-	ignoreSelection: boolean;
+	/**
+	 * What is made of the selection. None: nothing. PaintOnly: it alone is
+	 * painted, and the rest left a drawing. Ignore: it is left as the frame
+	 * has it, and the rest is the page.
+	 */
+	selection: SketchbookSelectionStyle;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
 	/** The finished page's colours: see SKETCHBOOK_PALETTE_COLOURS. */
@@ -260,7 +265,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	focusDistance: 0,
 	inFocusRadius: 10,
 	skyStyle: "Scene",
-	ignoreSelection: false,
+	selection: "None",
 	steadyHand: 0.7,
 	palette: "Natural",
 	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
@@ -321,6 +326,11 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Soft",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+export const SKETCHBOOK_SELECTION_STYLES: readonly SketchbookSelectionStyle[] = [
+	"None",
+	"PaintOnly",
+	"Ignore",
+];
 export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
@@ -332,7 +342,7 @@ export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
 	"Natural",
 	"Sepia",
-	"Blueprint",
+	"Cyanotype",
 	"Duotone",
 	"Monochrome",
 ];
@@ -340,8 +350,9 @@ export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
 /**
  * A palette's two colours, each part from 0 to 255: `dark` what the ink and
  * the darkest tones become, `light` the bare paper. Sepia is old brown ink
- * on a page gone yellow. Blueprint is the other way up, as a print of a
- * drawing is: `dark` is its blue paper and `light` its lines. Monochrome is
+ * on a page gone yellow. Cyanotype, the photographic process blueprints
+ * were printed by, is the other way up, as a print of a drawing is: `dark`
+ * is its blue paper and `light` its lines. Monochrome is
  * black ink on white. Natural has none, and Duotone's are the settings'.
  */
 export const SKETCHBOOK_PALETTE_COLOURS: Readonly<
@@ -351,7 +362,7 @@ export const SKETCHBOOK_PALETTE_COLOURS: Readonly<
 	>
 > = {
 	Sepia: { dark: [54, 32, 18], light: [240, 225, 194] },
-	Blueprint: { dark: [22, 58, 118], light: [236, 243, 252] },
+	Cyanotype: { dark: [22, 58, 118], light: [236, 243, 252] },
 	Monochrome: { dark: [8, 8, 8], light: [255, 255, 255] },
 };
 
@@ -434,7 +445,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
 		skyStyle: effect.skyStyle ?? d.skyStyle,
-		ignoreSelection: effect.ignoreSelection,
+		selection: effect.selection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
 		paperType: effect.paperType,
@@ -911,8 +922,11 @@ function unproject(inv: Float64Array, x: number, y: number, depth: number): numb
 export function sketchbookUniforms(
 	settings: SketchbookSettings,
 	frame: SketchbookFrame,
-	/** The selection is left as the frame has it: there is one, and the settings say so. */
-	keeping = false,
+	/**
+	 * What is made of the selection, where there is one: 0 nothing, 1 it
+	 * alone is painted, 2 it is left as the frame has it.
+	 */
+	keeping: 0 | 1 | 2 = 0,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
 	/** Neon's glow, where the page is handed it: without, no bloom is painted. */
@@ -954,7 +968,7 @@ export function sketchbookUniforms(
 	// Never under five and a half of the view's own pixels: in a small view
 	// strokes closer than that are a grey, not strokes.
 	out.set([s.hatching, Math.max(s.hatchSpacing, 5.5 / scale), s.bands, s.lineReach], 44);
-	out.set([s.edgeFade, s.distanceFade, keeping ? 1 : 0, scale], 48);
+	out.set([s.edgeFade, s.distanceFade, keeping, scale], 48);
 	out.set(
 		[
 			Math.max(0, SKETCHBOOK_HATCH_STYLES.indexOf(s.hatchStyle)),
@@ -1015,12 +1029,12 @@ export function sketchbookUniforms(
 	const within = (v: number) => Math.min(1, Math.max(0, v));
 	// The palette's two colours, and what luminance it reads as bare paper:
 	// the paper's as it is set, so a darker type of paper is a darker sheet in
-	// the palette's colours too. A blueprint's paper is its blue whatever the
+	// the palette's colours too. A cyanotype's paper is its blue whatever the
 	// type, so its measure is the type's own.
 	const colours = sketchbookPalette(s);
 	const luminance = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 	const bare = luminance(
-		s.palette === "Blueprint" ? Array.from(out.subarray(28, 31)) : s.paperColor,
+		s.palette === "Cyanotype" ? Array.from(out.subarray(28, 31)) : s.paperColor,
 	);
 	out.set(
 		colours
@@ -1260,7 +1274,7 @@ struct Sketch {
 	wash: vec4f,
 	// Hatching, its spacing, bands, the creases' reach.
 	hatch: vec4f,
-	// Edge fade, distance fade, whether the selection is left as the frame has it, pixels to one of a view 1080 high.
+	// Edge fade, distance fade, what is made of the selection (1 it alone is painted, 2 it is left as the frame has it), pixels to one of a view 1080 high.
 	fade: vec4f,
 	// The hatching's style and the shading's, each its place in its list, how much of the picture is the page, and how far the hand is steadied for the camera moving.
 	style: vec4f,
@@ -1783,7 +1797,7 @@ const REACH = ${Math.ceil(reach)};
  * The palette is last, over the finished page: Natural leaves it; the rest
  * read how dark each pixel is beside the bare paper and give it one of two
  * colours' mix. Nothing before it knows of it, so every paper, every way
- * of laying colour and every line is in every palette. Blueprint turns the
+ * of laying colour and every line is in every palette. Cyanotype turns the
  * page over, white on blue, and keeps what is drawn whole and what is
  * painted faint.
  *
@@ -2388,7 +2402,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 
 	// How much is painted here: less toward the screen's edges (the border
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
-	// less with distance.
+	// less with distance; or, with the selection alone painted, the selection alone.
 	let outward = abs(uv * 2.0 - 1.0);
 	var field = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
 	// The other shapes: how far in from the screen's edges, in half heights
@@ -2465,8 +2479,12 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// The selection, where the page leaves it alone: what is being worked on
 	// is seen as the place draws it, by as much of the pixel as is its own.
 	var alone = 0.0;
-	if (sk.fade.z > 0.0) {
+	if (sk.fade.z > 1.5) {
 		alone = textureLoad(keptIn, pixel, 0).r;
+	} else if (sk.fade.z > 0.5) {
+		// The selection alone painted: whole wherever it is on the page, as
+		// it is what is being worked on, and the rest a drawing.
+		paint = textureLoad(keptIn, pixel, 0).r;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a
@@ -2963,7 +2981,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let least = min(luma(sk.ink.rgb), sk.focus.w * 0.5);
 		let value = (luma(page) - least) / (sk.focus.w - least);
 		var share = clamp(value, 0.0, 1.0);
-		if (kind == PALETTE_BLUEPRINT) {
+		if (kind == PALETTE_CYANOTYPE) {
 			// White on blue: what is drawn (the lines, the hatching, anything in
 			// the ink) whole, and the colour under it a faint wash of the same
 			// white. What of a pixel's darkness is drawn is how far it is darker
@@ -2971,7 +2989,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 			let drawn = clamp(1.0 - luma(page) / max(luma(uncoloured), 1e-3), 0.0, 1.0);
 			share = (1.0 - share) * mix(0.3, 1.0, smoothstep(0.1, 0.5, drawn));
 		}
-		let above = select(clamp((value - 1.0) * 2.0, 0.0, 1.0), 0.0, kind == PALETTE_DUOTONE || kind == PALETTE_BLUEPRINT);
+		let above = select(clamp((value - 1.0) * 2.0, 0.0, 1.0), 0.0, kind == PALETTE_DUOTONE || kind == PALETTE_CYANOTYPE);
 		page = mix(mix(dark, light, share), vec3f(1.0), above);
 	}
 	if (sk.aged.y > 0.5) {
@@ -3519,7 +3537,9 @@ export class SketchbookPasses {
 		const t = into ?? this.sized(frame.width, frame.height);
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
-		const keeping = settings.ignoreSelection && (!!mask || !!boxes);
+		const picked = !!mask || !!boxes;
+		const keeping =
+			!picked || settings.selection === "None" ? 0 : settings.selection === "Ignore" ? 2 : 1;
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		// The sun's maps only for a page that reads them: any other is given the blank.
@@ -3586,7 +3606,7 @@ export class SketchbookPasses {
 			[depth, { binding: 2, resource: from.colour }],
 		);
 		let kept = mask;
-		if ((keeping || spreading) && boxes) {
+		if ((keeping > 0 || spreading) && boxes) {
 			t.kept ??= d.createTexture({
 				size: [Math.max(1, t.width), Math.max(1, t.height)],
 				format: "r8unorm",
@@ -3622,7 +3642,7 @@ export class SketchbookPasses {
 				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
 				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
 				{ binding: 5, resource: t.depth.createView() },
-				{ binding: 6, resource: (keeping || spread) && kept ? kept : this.blank.createView() },
+				{ binding: 6, resource: (keeping > 0 || spread) && kept ? kept : this.blank.createView() },
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 				{ binding: 9, resource: spread ?? this.blank.createView() },

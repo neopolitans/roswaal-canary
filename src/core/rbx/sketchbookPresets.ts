@@ -129,11 +129,11 @@ export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
 		},
 	},
 	{
-		name: "Blueprint",
+		name: "Cyanotype",
 		description: "A drafting pen's white lines on blue paper.",
 		values: {
 			ShadingStyle: "Flat",
-			Palette: "Blueprint",
+			Palette: "Cyanotype",
 			PaperType: "HotPress",
 			LineStyle: "Technical",
 			LineWidth: 1.4,

@@ -122,7 +122,7 @@ const luminanceOf = (c: readonly number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.11
 
 describe("SketchbookEffect's palette and comic settings", () => {
 	it("lists the palettes, the first the page's own colours, and the two new styles last in their lists", () => {
-		expect(SKETCHBOOK_PALETTES).toEqual(["Natural", "Sepia", "Blueprint", "Duotone", "Monochrome"]);
+		expect(SKETCHBOOK_PALETTES).toEqual(["Natural", "Sepia", "Cyanotype", "Duotone", "Monochrome"]);
 		expect(listed("Palette")).toMatchObject({
 			kind: "enum",
 			items: [...SKETCHBOOK_PALETTES],
@@ -166,7 +166,7 @@ describe("SketchbookEffect's palette and comic settings", () => {
 				value: item,
 			});
 		}
-		for (const other of ["Cyanotype", "sepia", "", 2, true, null, undefined])
+		for (const other of ["Lithograph", "sepia", "", 2, true, null, undefined])
 			expect(roswaalValue(listed("Palette"), other)).toBe("Natural");
 		expect(read({ Palette: double(2) }).palette).toBe("Natural");
 		// One made before there were such settings.
@@ -238,7 +238,7 @@ describe("SketchbookEffect's palette and comic settings, as the shaders are told
 
 	it("tells a palette by its place and its two colours, three bytes to a number", () => {
 		expect(sketchbookPalette(SKETCHBOOK_DEFAULTS)).toBeNull();
-		for (const palette of ["Sepia", "Blueprint", "Monochrome"] as const) {
+		for (const palette of ["Sepia", "Cyanotype", "Monochrome"] as const) {
 			const page = told({ palette });
 			const { dark, light } = SKETCHBOOK_PALETTE_COLOURS[palette];
 			expect(page[88]).toBe(SKETCHBOOK_PALETTES.indexOf(palette));
@@ -264,7 +264,7 @@ describe("SketchbookEffect's palette and comic settings, as the shaders are told
 		// A darker type of paper is a darker sheet in a palette's colours.
 		expect(told({ palette: "Monochrome", paperType: "Toned" })[95]).toBeCloseTo(set, 6);
 		const toned = SKETCHBOOK_DEFAULTS.paperColor.map((c, k) => c * SKETCHBOOK_PAPERS.Toned.tint[k]);
-		expect(told({ palette: "Blueprint", paperType: "Toned" })[95]).toBeCloseTo(
+		expect(told({ palette: "Cyanotype", paperType: "Toned" })[95]).toBeCloseTo(
 			luminanceOf(toned),
 			6,
 		);
@@ -667,8 +667,8 @@ describe.skipIf(!device)("SketchbookEffect's palettes and comic page on Dawn", (
 		paper.forEach((v, k) => expect(Math.abs(v - light[k])).toBeLessThan(0.04));
 	}, 120_000);
 
-	it("draws Blueprint's paper blue and its lines light on it", async () => {
-		const print = await page({ palette: "Blueprint" });
+	it("draws Cyanotype's paper blue and its lines light on it", async () => {
+		const print = await page({ palette: "Cyanotype" });
 		const paper = mean(print, corner);
 		expect(paper.rgb[2]).toBeGreaterThan(paper.rgb[0] * 3);
 		expect(paper.rgb[2]).toBeGreaterThan(paper.rgb[1] * 1.5);
@@ -676,8 +676,8 @@ describe.skipIf(!device)("SketchbookEffect's palettes and comic page on Dawn", (
 		// Lines alone, by a drafting pen: where the page's own are darker than its paper, a blueprint's are lighter.
 		const lines = { ...LINES_ALONE, lineStyle: "Technical" as const };
 		const own = await page(lines);
-		const blue = await page({ ...lines, palette: "Blueprint" });
-		const none = await page({ ...lines, palette: "Blueprint", lineWidth: 0 });
+		const blue = await page({ ...lines, palette: "Cyanotype" });
+		const none = await page({ ...lines, palette: "Cyanotype", lineWidth: 0 });
 		// The pixels the page's own lines ink outright.
 		const inked = (_x: number, _y: number, i: number) => luma(own, i * 4) < 0.35;
 		const count = mean(own, inked).pixels;

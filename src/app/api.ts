@@ -764,6 +764,16 @@ export const api = {
 			index,
 			...attribute,
 		}).then(noted),
+	/**
+	 * Sets several attributes in the place as one change, each left of its
+	 * type with its value as `placeAttribute`'s `set` leaves one: a preset
+	 * applied to a Roswaal object, and one step to undo.
+	 */
+	placeAttributes: (
+		stamp: string,
+		index: number,
+		sets: { name: string; set: string; value: unknown }[],
+	) => change<PlaceWritten>("/api/place/attribute", { stamp, index, sets }).then(noted),
 	/** Adds or removes one tag in the place. */
 	placeTag: (stamp: string, index: number, tag: string, remove = false) =>
 		change<PlaceWritten>("/api/place/tag", {

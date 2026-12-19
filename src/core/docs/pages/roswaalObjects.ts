@@ -1,0 +1,245 @@
+/**
+ * Roswaal objects: the effects Roswaal draws that Roblox has no class for,
+ * what each is in the place file, and every setting of each.
+ *
+ * The settings' tables and the presets' are built from the tables the editor
+ * itself reads (`ROSWAAL_CLASSES`, `SKETCHBOOK_PRESETS`), so a setting added,
+ * renamed or given another default is on this page as it is in Properties.
+ */
+
+import {
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_TAG,
+	type RoswaalSetting,
+} from "../../rbx/roswaalObjects.js";
+import {
+	PRESET_KEEPS,
+	type RoswaalPreset,
+	SKETCHBOOK_PRESETS,
+} from "../../rbx/sketchbookPresets.js";
+import type { Block, DocPage } from "../site.js";
+import { code } from "./blocks.js";
+
+/**
+ * The tag a part carries to be left as it is under a SketchbookEffect, and
+ * the level both effects are drawn from: the Place Editor's own
+ * (`SKETCHBOOK_IGNORE_TAG`, `SKETCHBOOK_FROM_LEVEL`), which the core does not
+ * read from an extension. tests/roswaalobjectsdocs.test.ts holds them equal.
+ */
+export const DOCS_SKETCHBOOK_IGNORE_TAG = "SketchbookIgnore";
+export const DOCS_EFFECTS_FROM_LEVEL = 19;
+
+/** A number as the page writes it: to the thousandth, as Properties shows one. */
+const number = (n: number) => String(+n.toFixed(3));
+
+/** What a setting's attribute holds, for its row. */
+function holds(setting: RoswaalSetting): string {
+	switch (setting.kind) {
+		case "bool":
+			return "boolean";
+		case "number":
+			return `number, ${number(setting.min)} to ${number(setting.max)}${setting.unit ? ` ${setting.unit}` : ""}`;
+		case "color":
+			return "Color3";
+		case "material":
+			return "string: a material's name";
+		case "materials":
+			return "string: materials and weights";
+		case "enum":
+			return `string: ${setting.items.map((item) => `\`${item}\``).join(", ")}`;
+	}
+}
+
+/** A setting's value as its row writes it. */
+function shown(setting: RoswaalSetting, value: unknown): string {
+	if (setting.kind === "number") return number(value as number);
+	if (setting.kind === "color") return (value as number[]).join(", ");
+	if (setting.kind === "materials") {
+		const weights = Object.entries(value as Record<string, number>);
+		return weights.length === 0
+			? "none"
+			: `\`${weights.map(([name, weight]) => `${name}=${number(weight)}`).join(", ")}\``;
+	}
+	if (setting.kind === "bool") return String(value);
+	return `\`${String(value)}\``;
+}
+
+/** Every setting of a Roswaal class, a row each, in the order Properties lists them. */
+export function settingsTable(className: string): Block {
+	return {
+		t: "table",
+		head: ["Setting", "Attribute", "Default", "What it sets"],
+		rows: ROSWAAL_CLASSES[className].settings.map((setting) => [
+			`**${setting.name}**`,
+			holds(setting),
+			shown(setting, setting.default),
+			setting.description,
+		]),
+	};
+}
+
+/** The presets of a class, a row each: what it looks like, and the settings it names. */
+export function presetsTable(className: string, presets: readonly RoswaalPreset[]): Block {
+	const settings = new Map(ROSWAAL_CLASSES[className].settings.map((s) => [s.name, s]));
+	return {
+		t: "table",
+		head: ["Preset", "The look", "Settings beside the defaults"],
+		rows: presets.map((preset) => [
+			`**${preset.name}**`,
+			preset.description,
+			Object.entries(preset.values)
+				.map(([name, value]) => {
+					const setting = settings.get(name);
+					return `${name} ${setting ? shown(setting, value) : String(value)}`;
+				})
+				.join("; "),
+		]),
+	};
+}
+
+export function roswaalObjectsPage(): DocPage {
+	return {
+		slug: "roswaal-objects",
+		title: "Roswaal objects",
+		summary:
+			"Effects Roswaal draws that Roblox has no class for: SSREffect and SketchbookEffect, and every setting of each.",
+		blocks: [
+			{
+				t: "note",
+				kind: "info",
+				text:
+					"**A canary test.** Roswaal objects are on the canary only, under **Settings › " +
+					"Workspace › Roswaal objects** and **Sketchbook effect**, and may change.",
+			},
+			{
+				t: "p",
+				text:
+					"A Roswaal object is an effect Roblox has no class for. Only Roswaal's 3D view draws " +
+					"it: in Studio and in a game it does nothing.",
+			},
+
+			{ t: "h", level: 2, text: "What one is" },
+			{
+				t: "p",
+				text:
+					`In the place file a Roswaal object is a Folder tagged \`${ROSWAAL_TAG}\`, with a ` +
+					`\`${ROSWAAL_CLASS_ATTRIBUTE}\` attribute naming what it is and each setting as an ` +
+					"attribute beside it. Studio opens, saves and publishes it as a Folder, with Roswaal's " +
+					"icon in its Explorer, and its settings show under **Attributes**.",
+			},
+			{
+				t: "p",
+				text:
+					"In Roswaal, DataModel shows it by its class, and Properties has its settings under " +
+					"that heading. Each one changed is its attribute written, and one step to undo.",
+			},
+
+			{ t: "h", level: 2, text: "Adding one" },
+			{
+				t: "table",
+				head: ["Class", "Add Child… offers it on", "It is drawn"],
+				rows: Object.values(ROSWAAL_CLASSES).map((known) => [
+					`**${known.name}**`,
+					known.offeredUnder.join(" or "),
+					known.appliesUnder
+						? `Directly inside an enabled ${known.appliesUnder} that is itself drawn`
+						: `Anywhere inside ${known.appliesWithin}, at any depth`,
+				]),
+			},
+			{
+				t: "p",
+				text:
+					"An effect is under **Lighting and sky** in **Add Child…**. Once made it moves " +
+					"anywhere, as a Folder does: outside the places above it is kept and shown, and does " +
+					"nothing. With two of one effect, the first is drawn.",
+			},
+			{
+				t: "p",
+				text:
+					`Both effects are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
+					"[Quality](place-editor-rendering).",
+			},
+
+			{ t: "h", level: 2, text: "SSREffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.SSREffect.description },
+			settingsTable("SSREffect"),
+			{ t: "h", level: 3, text: "SSRMaterialProperties" },
+			{
+				t: "p",
+				text:
+					"How one material reflects, one object for each material. It stands for its material " +
+					"over the SSREffect's **Materials**, which holds for the rest. With two for one " +
+					"material, the first is used.",
+			},
+			settingsTable("SSRMaterialProperties"),
+
+			{ t: "h", level: 2, text: "SketchbookEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.SketchbookEffect.description },
+			settingsTable("SketchbookEffect"),
+			{ t: "h", level: 3, text: "Presets" },
+			{
+				t: "p",
+				text:
+					"**Preset** at the top of a SketchbookEffect's settings applies a look in one step: " +
+					`every setting but ${PRESET_KEEPS.map((name) => `**${name}**`).join(" and ")} is ` +
+					"written, the preset's value or the default. Change any setting after. One undo puts " +
+					"back what was there. The place keeps no record of which preset was applied.",
+			},
+			presetsTable("SketchbookEffect", SKETCHBOOK_PRESETS),
+			{ t: "h", level: 3, text: "SketchbookMaterialProperties" },
+			{
+				t: "p",
+				text:
+					"How one material is drawn, one object for each material. A setting left at " +
+					"`Inherit`, or with its **Override** switch off, is the effect's own. With two for " +
+					"one material, the first is used.",
+			},
+			settingsTable("SketchbookMaterialProperties"),
+			{ t: "h", level: 3, text: "Leaving parts as they are" },
+			{
+				t: "p",
+				text:
+					`An instance tagged \`${DOCS_SKETCHBOOK_IGNORE_TAG}\`, and everything in it, is drawn as ` +
+					"the place draws it, not as the page. Add the tag under **Tags** in Properties, or in Studio. " +
+					"**Keep** on a SketchbookMaterialProperties does the same for a whole material.",
+			},
+
+			{ t: "h", level: 2, text: "Scripting one" },
+			{
+				t: "p",
+				text:
+					"A script sees a Folder. It finds a Roswaal object by its tag, and reads and sets its " +
+					"attributes: a number, a boolean, a string or a Color3, as the tables above say.",
+			},
+			{
+				t: "code",
+				lang: "luau",
+				text: code`
+				local CollectionService = game:GetService("CollectionService")
+
+				for _, object in CollectionService:GetTagged("${ROSWAAL_TAG}") do
+					if object:GetAttribute("${ROSWAAL_CLASS_ATTRIBUTE}") == "SSREffect" then
+						print(object:GetAttribute("Intensity"))
+						object:SetAttribute("Enabled", false)
+					end
+				end
+				`,
+			},
+			{
+				t: "p",
+				text:
+					'`Instance.new("SSREffect")` is an error, since there is no such class to make. ' +
+					'`IsA("SSREffect")`, `FindFirstChildOfClass("SSREffect")` and a value typed ' +
+					"`SSREffect` are warnings, in a graph and in code: the object is a Folder. The same " +
+					"holds for every class on this page.",
+			},
+			{
+				t: "p",
+				text:
+					"A setting's attribute missing, or of another type, reads as its default. A name not " +
+					"in a setting's list reads as the default too.",
+			},
+		],
+	};
+}

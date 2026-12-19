@@ -56,6 +56,7 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 } from "../core/rbx/roswaalObjects.js";
+import { presetsFor, presetWrites, type RoswaalPreset } from "../core/rbx/sketchbookPresets.js";
 import { isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import {
@@ -1882,6 +1883,18 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		},
 		[run, read],
 	);
+	/**
+	 * A preset applied to a Roswaal object of `className`: every setting but
+	 * Enabled written at once, the preset's value or the default, as one
+	 * step to undo.
+	 */
+	const applyPreset = useCallback(
+		async (className: string, preset: RoswaalPreset) => {
+			const sets = presetWrites(className, preset);
+			await run(PRESET, (s, index) => api.placeAttributes(s, index, sets));
+		},
+		[run],
+	);
 	const addAttribute = useCallback(async () => {
 		// Read before the dialogs: the instance they are asked about.
 		const from = read();
@@ -2130,6 +2143,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 										begin,
 										commit,
 										setRoswaal,
+										applyPreset,
 										...(info.attributes && ask ? { addAttribute, removeAttribute } : {}),
 										...(info.tags && ask ? { addTag, removeTag } : {}),
 									}
@@ -2374,6 +2388,8 @@ interface Edits {
 	commit: (property: PlaceProperty, value: unknown, how?: SlideHow) => Promise<void>;
 	/** Writes one setting of a Roswaal object, as its attribute. */
 	setRoswaal: (setting: RoswaalSetting, value: RoswaalValue, how?: SlideHow) => Promise<void>;
+	/** Applies a preset to a Roswaal object of a class: its settings written in one step. */
+	applyPreset: (className: string, preset: RoswaalPreset) => Promise<void>;
 	/** Where the place keeps attributes Roswaal can rewrite: adding and removing them. */
 	addAttribute?: () => Promise<void>;
 	removeAttribute?: (name: string) => Promise<void>;
@@ -2403,6 +2419,8 @@ const FIELDS_ACROSS: ReadonlySet<string> = new Set(["vector", "cframe", "color"]
 /** The busy and refusal labels for changes that are not one property's. */
 const ATTRIBUTES = "::attributes";
 const TAGS = "::tags";
+/** The same for a preset applied to a Roswaal object, and its row's name: no setting has it. */
+const PRESET = "Preset";
 
 /** The range a property's field fills across when it is drawn as a slider; null for any other. */
 function sliderOf(className: string, p: PlaceProperty): SliderRange | null {
@@ -2627,6 +2645,7 @@ function settingText(value: number): string {
 function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: Edits }) {
 	const [open, setOpen] = useState(true);
 	const { known } = section;
+	const presets = known ? presetsFor(known.name) : [];
 	// The first setting the place holds no attribute for, if any.
 	const unstored = section.fields.find((field) => !field.stored);
 	if (!known)
@@ -2740,6 +2759,36 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 						Store all settings
 					</button>
 				</p>
+			)}
+			{open && edits && presets.length > 0 && (
+				// An action and not a setting: the list goes back to its prompt, and
+				// the place keeps only the attributes written.
+				<div
+					className="place-prop place-prop-editable"
+					title="Sets every setting but Enabled: the preset's values, and the default for the rest"
+				>
+					<span className="place-prop-name">{PRESET}</span>
+					<span className="place-prop-value">
+						<select
+							className="tb place-edit-field"
+							value=""
+							disabled={edits.busy !== null}
+							aria-label="Apply a preset"
+							onChange={async (e) => {
+								const preset = presets.find((p) => p.name === e.target.value);
+								if (preset && (await edits.begin())) await edits.applyPreset(known.name, preset);
+							}}
+						>
+							<option value="">Apply a preset…</option>
+							{presets.map((preset) => (
+								<option key={preset.name} value={preset.name} title={preset.description}>
+									{preset.name}
+								</option>
+							))}
+						</select>
+					</span>
+					{refusal(PRESET)}
+				</div>
 			)}
 			{open &&
 				section.fields.flatMap(({ setting, value }) => {

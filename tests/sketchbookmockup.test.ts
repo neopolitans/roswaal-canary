@@ -26,6 +26,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
+import type { RoswaalValue } from "../src/core/rbx/roswaalObjects.js";
+import { presetValues, SKETCHBOOK_PRESETS } from "../src/core/rbx/sketchbookPresets.js";
 import { STATIONS } from "../src/extensions/placeEditor/app/benchmark/stations.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
@@ -1367,6 +1369,37 @@ const VIEWED: {
 	},
 ];
 
+/**
+ * A SketchbookEffect's settings as the place's attributes would read
+ * (`sketchbookEffectSettings`): each setting under its name with a small
+ * first letter, and a colour's parts from 0 to 1.
+ */
+function asEffect(values: Readonly<Record<string, RoswaalValue>>): SketchbookEffectSettings {
+	return Object.fromEntries(
+		Object.entries(values).map(([name, value]) => [
+			name[0].toLowerCase() + name.slice(1),
+			Array.isArray(value) ? value.map((part) => part / 255) : value,
+		]),
+	) as unknown as SketchbookEffectSettings;
+}
+
+/**
+ * Each of SketchbookEffect's presets as the view draws it, and the effect as
+ * it is added beside them: SKETCHBOOK_VARIANTS=preset draws these alone.
+ */
+const PRESETS_VIEWED: typeof VIEWED = [
+	{
+		name: "preset-defaults",
+		shows: "A SketchbookEffect as it is added: every setting its default",
+		effect: asEffect(presetValues("SketchbookEffect", { name: "", description: "", values: {} })),
+	},
+	...SKETCHBOOK_PRESETS.map((preset) => ({
+		name: `preset-${preset.name.toLowerCase().replaceAll(" ", "-")}`,
+		shows: `The preset ${preset.name}: ${preset.description}`,
+		effect: asEffect(presetValues("SketchbookEffect", preset)),
+	})),
+];
+
 /** The row of the part whose middle is nearest a point: what a click there would select. */
 function nearestRow(place: PlaceScene, at: number[]): Float32Array | null {
 	let best: Float32Array | null = null;
@@ -1633,7 +1666,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				shows: "The frame",
 				settings: "",
 			});
-			const pages = new Map<string, Uint8Array>();
+			const pages = new Map<string, Uint8Array>([["plain", plain]]);
 			for (const variant of [
 				...VARIANTS,
 				...PAPER_VARIANTS,
@@ -1829,10 +1862,11 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				3,
 				3,
 			);
-			for (const viewed of VIEWED.filter(
+			for (const viewed of [...VIEWED, ...PRESETS_VIEWED].filter(
 				(v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)),
 			)) {
 				const frame = await made.viewed({ ...EFFECT, ...viewed.effect }, !!viewed.selected);
+				pages.set(viewed.name, frame);
 				savePng(`${scene.name}-${viewed.name}`, frame, WIDTH, HEIGHT);
 				written.push({
 					file: `${scene.name}-${viewed.name}.png`,
@@ -1841,6 +1875,13 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					settings: JSON.stringify(viewed.effect),
 				});
 			}
+			contact(
+				"contact-presets",
+				`The frame, the effect as it is added, and each preset (${SKETCHBOOK_PRESETS.map((p) => p.name).join(", ")}), each a third of its size`,
+				["plain", ...PRESETS_VIEWED.map((v) => v.name)],
+				4,
+				3,
+			);
 		});
 
 	it.skipIf(!TIMES)("times each pass", { timeout: 1_200_000 }, async () => {

@@ -179,27 +179,11 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"A test, in canary builds only, under **Settings → Workspace → Roswaal objects**. A " +
-					"Roswaal object is an effect Roblox has no class for. In the place file it is a Folder " +
-					"tagged `RoswaalInstance`, with a `RoswaalClass` attribute and its settings as " +
-					"attributes, so Studio opens and saves it as a Folder, and a script reads it as one.",
-			},
-			{
-				t: "p",
-				text:
-					"**SSREffect** is the first: screen-space reflections in the 3D view. Add it with " +
-					"**Add Child…** on Lighting or a Sky, under Lighting and sky. DataModel shows it by its class, " +
-					"and Properties has its settings under that heading. Each one changed is its attribute " +
-					"written. It moves anywhere, as a Folder does, and is drawn only while it is inside " +
-					"Lighting. Only Roswaal draws it.",
-			},
-			{
-				t: "p",
-				text:
-					"**SSRMaterialProperties** sets how one material reflects. **Add Child…** offers it " +
-					"under an SSREffect, one for each material: **Material**, **Reflectance** (the least " +
-					"that material reflects) and **Tint** (the colour its reflections are multiplied by). " +
-					"It stands for its material over the SSREffect's **Materials**, which holds for the " +
-					"rest. It works only directly inside an SSREffect.",
+					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
+					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so " +
+					"Studio opens and saves it as a Folder. Add one with **Add Child…** on Lighting, under " +
+					"Lighting and sky. [Roswaal objects](roswaal-objects) has each, its settings, and how " +
+					"a script reads one.",
 			},
 
 			{ t: "h", level: 2, text: "Dragging onto a graph" },
@@ -394,54 +378,6 @@ export function editingAPlacePage(): DocPage {
 				text:
 					"Renaming a graph or folder in Roswaal asks whether its script in the place takes the new name too. " +
 					"Yes, and the next export writes that same script. No, and the old one stays.",
-			},
-
-			{ t: "h", level: 2, text: "Scripting a Roswaal object" },
-			{
-				t: "note",
-				kind: "info",
-				text: "**A canary test.** Roswaal objects are on the canary only, and may change.",
-			},
-			{
-				t: "p",
-				text:
-					"A Roswaal object, such as an SSREffect, is an effect Roblox has no class for. In the " +
-					"place it is a Folder tagged `RoswaalInstance`, with a `RoswaalClass` attribute naming " +
-					"what it is and its settings as attributes. A script finds it by its tag, and reads " +
-					"and sets its attributes.",
-			},
-			{
-				t: "code",
-				lang: "luau",
-				text: code`
-				local CollectionService = game:GetService("CollectionService")
-
-				for _, object in CollectionService:GetTagged("RoswaalInstance") do
-					if object:GetAttribute("RoswaalClass") == "SSREffect" then
-						print(object:GetAttribute("Intensity"))
-						object:SetAttribute("Enabled", false)
-					end
-				end
-				`,
-			},
-			{
-				t: "p",
-				text:
-					"In a game nothing draws it: Roblox has no such effect. Its attributes change only " +
-					"what Roswaal's 3D view draws.",
-			},
-			{
-				t: "p",
-				text:
-					"An SSRMaterialProperties is a Folder inside the SSREffect's, found the same way. Its " +
-					"`Material` is the material's name as a string, such as `Glass`, and its `Tint` a Color3.",
-			},
-			{
-				t: "p",
-				text:
-					'`Instance.new("SSREffect")` is an error, since there is no such class to make. ' +
-					'`IsA("SSREffect")`, `FindFirstChildOfClass("SSREffect")` and a value typed ' +
-					"`SSREffect` are warnings, in a graph and in code: the object is a Folder.",
 			},
 		],
 	};

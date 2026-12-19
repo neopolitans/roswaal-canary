@@ -374,6 +374,42 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description:
 					"How far the colour is left out: 0 paints it whole, 1 leaves the paper, the lines and the hatching.",
 			},
+			{
+				name: "HatchBy",
+				kind: "enum",
+				// Tone first: the page as it was drawn before there was a choice.
+				items: ["Tone", "Light"],
+				default: "Tone",
+				description:
+					"What shade is hatched by: how dark the picture is, or the sun's light alone, so its shadows and the faces turned from it are hatched whatever their paint.",
+			},
+			{
+				name: "AerialPerspective",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the drawing lightens with distance: lines thinner and paler, washes nearer the paper, hatching looser. 0 draws the far as the near.",
+			},
+			{
+				name: "Boil",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the lines and the hatching are drawn anew at each step of BoilRate, as a hand-drawn film's are from one drawing to the next. 0 holds them still.",
+			},
+			{
+				name: "BoilRate",
+				kind: "number",
+				default: 8,
+				min: 1,
+				max: 30,
+				unit: "a second",
+				description: "How many times a second a boiling page is drawn anew.",
+			},
 		],
 	},
 };

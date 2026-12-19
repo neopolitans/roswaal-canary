@@ -43,6 +43,7 @@ import type {
 	SketchbookEdgeFadeShape,
 	SketchbookEdgeStyle,
 	SketchbookEffectSettings,
+	SketchbookHatchBy,
 	SketchbookHatchStyle,
 	SketchbookLineStyle,
 	SketchbookPaperType,
@@ -130,6 +131,37 @@ export interface SketchbookSettings {
 	keepSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
+	/**
+	 * What shade is hatched by. Tone: how dark the frame is, and a face
+	 * turned from the sun by `hatchByLight`, as the page was first drawn.
+	 * Light: the sun's share alone, its shadow (SketchbookSunMaps) and the
+	 * faces turned from it, so dark paint in full sun is left clear and
+	 * light paint in shade is hatched.
+	 */
+	hatchBy: SketchbookHatchBy;
+	/**
+	 * How far the drawing lightens with distance, as an illustrator says
+	 * depth: lines thinner and paler, washes nearer the paper, hatching
+	 * looser and sparser. Gradual, where `distanceFade` cuts to a drawing.
+	 */
+	aerialPerspective: number;
+	/**
+	 * The studs over which `aerialPerspective` comes to about two thirds of
+	 * its whole. With a `distanceFade`, half of that instead, so the far is
+	 * pale by where it is left a drawing: see `sketchbookAerialReach`.
+	 */
+	aerialReach: number;
+	/**
+	 * How far the lines and the hatching are drawn anew at each step of
+	 * `boilRate`, as a hand-drawn film's drawings differ from one to the
+	 * next: the waver stronger, and where it lies moved further at each
+	 * step. 0 holds them still. See `sketchbookBoil`.
+	 */
+	boil: number;
+	/** The boil's steps a second: a film on twos is 12, on threes 8. */
+	boilRate: number;
+	/** The hatching's share of the boil beside the lines': shade drawn anew as far would be the loudest thing on the page. */
+	boilHatching: number;
 }
 
 export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
@@ -166,6 +198,12 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	keepSelection: false,
 	steadyHand: 0.7,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	aerialReach: 320,
+	boil: 0,
+	boilRate: 8,
+	boilHatching: 0.5,
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -208,6 +246,7 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Brushed",
 	"Soft",
 ];
+export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
 	"Margins",
@@ -278,7 +317,56 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		outlinesTransparency: effect.outlinesTransparency,
 		shadingTransparency: effect.shadingTransparency,
 		colorTransparency: effect.colorTransparency,
+		hatchBy: effect.hatchBy,
+		aerialPerspective: effect.aerialPerspective,
+		boil: effect.boil,
+		boilRate: effect.boilRate,
 	};
+}
+
+/**
+ * The studs over which a page's aerial perspective comes on: its own reach,
+ * or half its DistanceFade where it has one, so what is about to be left a
+ * drawing is pale already.
+ */
+export function sketchbookAerialReach(settings: SketchbookSettings): number {
+	const reach = settings.distanceFade > 0 ? settings.distanceFade * 0.5 : settings.aerialReach;
+	return Math.max(reach, 1);
+}
+
+/** How far a whole boil moves where the lines' waver lies at a step, in the waver's own features each way. */
+const BOIL_REACH = 3;
+
+/**
+ * A boil at a time. A hand-drawn film is not drawn anew every frame of the
+ * projector but every second or third, so the boil goes in steps: `step`
+ * counts them from the clock's start, and `shift` is where that step's
+ * drawing reads its waver, each of its two numbers a step's own from a hash
+ * of the count alone. So a time is always the same drawing, every frame
+ * within a step is that drawing again, and the next step's is another.
+ * A boil of nothing is no shift at any time.
+ */
+export function sketchbookBoil(
+	settings: SketchbookSettings,
+	time: number,
+): { step: number; shift: [number, number] } {
+	const amount = Math.min(1, Math.max(0, settings.boil));
+	if (amount <= 0) return { step: 0, shift: [0, 0] };
+	const step = Math.floor(Math.max(0, time) * Math.max(settings.boilRate, 0.01));
+	const way = (k: number) => (latticeValue(step, k, 77) * 2 - 1) * BOIL_REACH * amount;
+	return { step, shift: [way(1), way(2)] };
+}
+
+/**
+ * How long until a boiling page is another drawing, in milliseconds: what
+ * the view waits before it draws a page at rest again. Null where nothing
+ * boils, and a page at rest is drawn once and left.
+ */
+export function sketchbookBoilWait(settings: SketchbookSettings, time: number): number | null {
+	if (settings.boil <= 0) return null;
+	const rate = Math.max(settings.boilRate, 0.01);
+	const next = (Math.floor(Math.max(0, time) * rate) + 1) / rate;
+	return Math.max(0, (next - Math.max(0, time)) * 1000);
 }
 
 /** The edge fade at which its border is as wide as it grows: the default, the page as it was first drawn. */
@@ -368,15 +456,34 @@ export interface SketchbookFrame {
 	 * How far the camera is moving, from 0 (at rest) to 1. The lines' waver
 	 * and the pen's lifts are read from the screen, so a line crossing it
 	 * changes shape and breaks as it goes: moving, the hand is steadied (the
-	 * waver and the lifts eased most of the way out, and pencil's strokes
-	 * evened), and is its own again at rest. The paper stays where it is, as
+	 * waver and the lifts eased most of the way out, and a pencilled sky's
+	 * strokes evened), and is its own again at rest. The paper stays where it is, as
 	 * paper does, and the hatching is on the surfaces either way.
 	 */
 	moving?: number;
+	/** The time in seconds, from any start: what a boil steps by (`sketchbookBoil`). Not read where nothing boils. */
+	time?: number;
 }
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 88;
+export const SKETCHBOOK_FLOATS = 104;
+
+/**
+ * The sun's shadow maps as the view draws and reads them, for a page
+ * hatched by light: the cascades, a layer each, as one view of them all;
+ * the block its own shaders read them by (view.ts's cascadeBlock, of
+ * SKETCHBOOK_SUN_BLOCK floats); and a sampler that compares, less or equal.
+ * The page reads the place's own maps where it stands, so the light costs
+ * no target and no pass: one lookup a pixel that is hatched.
+ */
+export interface SketchbookSunMaps {
+	maps: GPUTextureView;
+	block: GPUBuffer;
+	compare: GPUSampler;
+}
+
+/** The floats in the sun maps' block: view.ts's CASCADE_BLOCK, said here so this module needs nothing of the view's. */
+export const SKETCHBOOK_SUN_BLOCK = 84;
 
 /**
  * What a LineDetail makes of the creases: how strongly a fold and a change
@@ -472,6 +579,8 @@ export function sketchbookUniforms(
 	keeping = false,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
+	/** The sun's shadow maps are given: a page hatched by light reads them. */
+	shadowed = false,
 ): Float32Array {
 	const out = new Float32Array(SKETCHBOOK_FLOATS);
 	const inv = inverse(frame.viewProjection);
@@ -557,6 +666,27 @@ export function sketchbookUniforms(
 	// From the selection only with one to fade from: without, the first shape.
 	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
 	out.set([s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape), 0, 0, 0], 84);
+	// Floats 88 to 95 are told elsewhere. By light, and with the sun's maps
+	// only where it is by light: by tone the page reads none of them.
+	const byLight = s.hatchBy === "Light";
+	const boil = sketchbookBoil(s, frame.time ?? 0);
+	out.set(
+		[
+			byLight ? 1 : 0,
+			byLight && shadowed ? 1 : 0,
+			Math.min(1, Math.max(0, s.aerialPerspective)),
+			1 / sketchbookAerialReach(s),
+		],
+		96,
+	);
+	out.set(
+		[
+			Math.min(1, Math.max(0, s.boil)),
+			...boil.shift,
+			s.boil > 0 ? Math.min(1, Math.max(0, s.boilHatching)) : 0,
+		],
+		100,
+	);
 	return out;
 }
 
@@ -752,6 +882,16 @@ struct Sketch {
 	layers: vec4f,
 	// The edge fade's shape, its place in its list.
 	shape: vec4f,
+	// Floats 88 to 95: told elsewhere.
+	spare0: vec4f,
+	spare1: vec4f,
+	// Whether shade is hatched by the sun's light and not the frame's tone;
+	// whether the sun's shadow maps are there to read; how far the drawing
+	// lightens with distance; and one over the studs that comes on in.
+	light: vec4f,
+	// How far the page boils; where this step's drawing reads its waver, in
+	// the waver's features each way; and the hatching's share of both.
+	boil: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -1190,7 +1330,7 @@ const REACH = ${Math.ceil(reach)};
  * a hand fills a shape without lifting. Contour: Parallel's strokes, laid
  * along where a world axis holds its value on the surface, so they ring
  * what stands and wrap round a form. Halftone: a print's screen, dots on
- * the page's own grid, each as large as the tone is dark. Woodcut: bold
+ * a grid laid on the place, each as large as the tone is dark. Woodcut: bold
  * cuts one way that swell with the dark and taper to a point at each end.
  *
  * The lines' style is what they are drawn with. Ink: a pen, wavering, lifted
@@ -1199,6 +1339,27 @@ const REACH = ${Math.ceil(reach)};
  * and soft, smudged out from the surface it bounds. Brush: as thick as the
  * line is strong and near, so a silhouette is bold and a crease tapers out,
  * and dry in places. Technical: a drafting pen, of one width and unwavering.
+ *
+ * What shade is hatched by (Sketch.light). By tone, the frame's own
+ * darkness says where: dark paint is hatched in full sun, and pale paint in
+ * shadow is not. By light, the sun's share says: nothing of it on a face
+ * turned away, and nothing in its shadow, which is read from the place's own
+ * shadow maps at the surface the depth gives (`sunReaches`), so no target
+ * is drawn for it. Past the maps' reach only the turn of a face is known.
+ *
+ * Aerial perspective (Sketch.light.z) is how an illustrator says depth
+ * without drawing it: with distance the pen is pressed less, so lines thin
+ * and pale and the faint ones go; the washes are let down toward the paper;
+ * and the hatching is fewer strokes further apart. A line is as far as the
+ * nearer of the two surfaces it parts, or a near thing's outline against
+ * the sky would be the sky's.
+ *
+ * A boil (Sketch.boil) is the page drawn anew: the lines' waver and the
+ * pen's lifts read from another place at each step, and stronger, and the
+ * hatching's strokes wavering and lifting elsewhere by its share. The
+ * paper, the washes' grain and a pencil's colour are the sheet's and stay.
+ * A drafting pen's lines do not stray, so they do not boil; a print's
+ * screen of dots is the plate's, and does not either.
  */
 const styleConstants = (prefix: string, names: readonly string[]) =>
 	names.map((name, place) => `const ${prefix}_${name.toUpperCase()} = ${place};`).join("\n");
@@ -1215,6 +1376,25 @@ ${styleConstants("PEN", SKETCHBOOK_LINE_STYLES)}
 @group(0) @binding(7) var paperIn: texture_2d<f32>;
 @group(0) @binding(8) var tiled: sampler;
 @group(0) @binding(9) var spreadIn: texture_2d<f32>;
+// The sun's shadow maps as the view reads them (SketchbookSunMaps): each
+// cascade's matrix, how far from the eye each reaches, a texel's width in
+// each with whether they are on, and where the shadows fade out. The soft
+// cascade's part is the view's alone.
+struct SunMaps {
+	views: array<mat4x4f, 3>,
+	far: vec4f,
+	texel: vec4f,
+	softView: mat4x4f,
+	soft: vec4f,
+	soft2: vec4f,
+	fade: vec4f,
+}
+@group(0) @binding(16) var sunMaps: texture_depth_2d_array;
+@group(0) @binding(17) var sunCompare: sampler_comparison;
+@group(0) @binding(18) var<uniform> sunU: SunMaps;
+
+/** Where this step of a boil reads the hatching's waver from: set once a pixel, nothing where nothing boils. */
+var<private> boilAt: vec2f;
 
 const PAPER_SIZE = ${SKETCHBOOK_PAPER_SIZE}.0;
 
@@ -1249,6 +1429,30 @@ fn turn(p: vec2f, angle: f32) -> vec2f {
 }
 
 /**
+ * How much of the sun reaches a surface, 1 in its light and 0 in its
+ * shadow, from the place's own maps: the map that holds this distance,
+ * looked up once, the point pushed out along the normal as the view's own
+ * lookup pushes it (webgpu.ts's cascadeSees). The map's one compare is four
+ * texels blended, which is edge enough under strokes. turned: the normal
+ * along the sun. Whole past the maps, eased in so their end is no line.
+ */
+fn sunReaches(p: vec3f, n: vec3f, turned: f32, away: f32) -> f32 {
+	let on = sk.light.y > 0.5 && sunU.texel.w > 0.5 && sunU.texel.w < 1.5;
+	let ends = select(sunU.far.z, min(sunU.far.z, sunU.fade.y), sunU.fade.y > 0.0);
+	if (!on || away >= ends) {
+		return 1.0;
+	}
+	let k = select(select(2, 1, away < sunU.far.y), 0, away < sunU.far.x);
+	let texel = sunU.texel[k];
+	let slope = sqrt(max(1.0 - turned * turned, 0.0));
+	let c = sunU.views[k] * vec4f(p + n * texel * (0.5 + slope), 1.0);
+	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+	let seen = textureSampleCompareLevel(sunMaps, sunCompare, uv, k, c.z - 0.00005);
+	let eases = select(ends * 0.85, min(sunU.fade.x, ends * 0.85), sunU.fade.y > 0.0);
+	return mix(seen, 1.0, smoothstep(eases, ends, away));
+}
+
+/**
  * Pencil strokes along x, one to a unit of y, for a darkness from 0 to 1.
  * Each row has a place in the order they are drawn in, so a darker tone has
  * every stroke of a lighter one and more: tones nest, and a stroke comes in
@@ -1257,12 +1461,12 @@ fn turn(p: vec2f, angle: f32) -> vec2f {
  * mean tone is drawn instead.
  */
 fn strokes(q: vec2f, dark: f32, grain: f32) -> f32 {
-	let y = q.y + (valueNoise(q * vec2f(0.11, 0.6)) - 0.5) * 0.9;
+	let y = q.y + (valueNoise(q * vec2f(0.11, 0.6) + boilAt) - 0.5) * 0.9;
 	let row = floor(y);
 	let order = hash1(vec2f(row, 7.0));
 	let drawn = smoothstep(order * 0.8, order * 0.8 + 0.15, dark);
 	// Where the pencil lifts: more of the stroke left in a darker tone.
-	let lifts = valueNoise(vec2f(q.x * 0.09 + order * 41.0, row * 3.7));
+	let lifts = valueNoise(vec2f(q.x * 0.09 + order * 41.0, row * 3.7) + boilAt);
 	let kept = smoothstep(0.3, 0.5, lifts + dark * 0.45);
 	let width = mix(0.13, 0.3, dark);
 	let soft = clamp(grain * 0.6, 0.02, 0.5);
@@ -1280,7 +1484,12 @@ fn dots(q: vec2f, dark: f32, grain: f32) -> f32 {
 	let g = q * 0.8;
 	let cell = floor(g);
 	let order = hash1(cell + 3.0);
-	let middle = 0.5 + (vec2f(hash1(cell + 17.0), hash1(cell + 41.0)) - 0.5) * 0.44;
+	var middle = 0.5 + (vec2f(hash1(cell + 17.0), hash1(cell + 41.0)) - 0.5) * 0.44;
+	if (sk.boil.w > 0.0) {
+		// A boil: each dot a little off its place, elsewhere at each step.
+		let moved = cell * 0.71 + boilAt;
+		middle += (vec2f(valueNoise(moved), valueNoise(moved + 31.7)) - 0.5) * 0.4 * sk.boil.x;
+	}
 	let drawn = smoothstep(order * 0.85, order * 0.85 + 0.1, dark);
 	let radius = mix(0.16, 0.34, dark);
 	let fine = grain * 0.8;
@@ -1310,7 +1519,7 @@ fn loopAt(f: vec2f, cell: vec2f, k: f32) -> f32 {
  * pencil.
  */
 fn scribble(q: vec2f, dark: f32, grain: f32) -> f32 {
-	let push = twoNoises(q * 0.17) - 0.5;
+	let push = twoNoises(q * 0.17 + boilAt) - 0.5;
 	let g = q * vec2f(0.5, 0.36) + push * vec2f(0.9, 0.7);
 	let row = floor(g.y);
 	let order = hash1(vec2f(row, 11.0));
@@ -1335,7 +1544,7 @@ fn scribble(q: vec2f, dark: f32, grain: f32) -> f32 {
  */
 fn woodcut(q: vec2f, dark: f32, grain: f32) -> f32 {
 	let g = q * vec2f(0.12, 0.6);
-	let y = g.y + (valueNoise(q * vec2f(0.05, 0.21)) - 0.5) * 0.5;
+	let y = g.y + (valueNoise(q * vec2f(0.05, 0.21) + boilAt) - 0.5) * 0.5;
 	let row = floor(y);
 	let x = g.x + hash1(vec2f(row, 19.0)) * 13.0;
 	let id = vec2f(floor(x), row);
@@ -1353,19 +1562,57 @@ fn woodcut(q: vec2f, dark: f32, grain: f32) -> f32 {
 }
 
 /**
- * A print's screen, for a darkness from 0 to 1: a dot to each cell of a
- * grid on the page itself, an eighth of a turn round, the dot's area as
- * the tone's darkness: nearly half its cell in the darkest, which is about
- * the ink the other styles lay. On the page and not on the place, as a
- * screen is: the dots stay where they are while the picture moves under them.
+ * A print's screen, for a darkness from 0 to 1: a dot at each crossing of a
+ * grid, an eighth of a turn round, the dot's area as the tone's darkness:
+ * nearly half its cell in the darkest, which is about the ink the other
+ * styles lay. The grid is on the place as the other marks are. On the page
+ * itself, as a printer's screen is, the dots stood still while the picture
+ * moved under them, and every surface swam through them as the camera went.
+ * A dot is at each whole number, so the grid twice as coarse has every
+ * other dot of this one where it is: as the distance doubles, half the dots
+ * go and the rest grow, and none moves. Too fine to draw, their mean tone.
  */
-fn screenDots(p: vec2f, dark: f32) -> f32 {
-	let cell = sk.hatch.y * 0.9 * sk.fade.w;
-	let g = turn(p, 0.7854) / cell;
+fn screenDots(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let g = turn(q, 0.7854) / 0.9;
 	let radius = sqrt(dark) * 0.39;
-	let soft = 0.6 / cell;
-	let spot = smoothstep(radius + soft, radius - soft, distance(fract(g), vec2f(0.5)));
-	return spot * smoothstep(0.0, 0.06, dark);
+	let fine = grain / 0.9;
+	let soft = clamp(fine * 0.6, 0.02, 0.5);
+	let spot = smoothstep(radius + soft, radius - soft, distance(fract(g + 0.5), vec2f(0.5)));
+	return mix(spot, dark * 0.48, smoothstep(0.3, 0.5, fine)) * smoothstep(0.0, 0.06, dark);
+}
+
+/**
+ * The plane a surface's marks are laid on, by the axis it most nearly
+ * faces, each way of facing with its own direction of stroke.
+ */
+fn markPlane(here: vec3f, normal: vec3f) -> vec2f {
+	let axes = abs(normal);
+	var plane = turn(here.xz, 0.35);
+	if (axes.x > axes.y && axes.x > axes.z) {
+		plane = turn(here.zy, 0.9);
+	} else if (axes.z > axes.y) {
+		plane = turn(here.xy, -0.8);
+	}
+	return plane;
+}
+
+/** Across a coloured pencil's strokes on a surface: the place's measure that counts them, studs to one. */
+fn pencilAcross(p: vec3f, normal: vec3f) -> f32 {
+	return turn(markPlane(p, normal), 1.1).y;
+}
+
+/**
+ * A coloured pencil's ridge from 0 to 1 across strokes along x, one to a
+ * unit of y, wavering as a hand's. blend: how far toward the strokes twice
+ * as far apart, which are every other one of these where it lies, so with
+ * distance half the strokes go and none moves; their waver goes over to the
+ * coarser set's with them.
+ */
+fn pencilRidge(q: vec2f, blend: f32) -> f32 {
+	let slow = vec2f(0.07, 0.2);
+	let waver = mix(valueNoise(q * slow) - 0.5, (valueNoise(q * 0.5 * slow) - 0.5) * 2.0, blend) * 0.6;
+	let y = q.y + waver;
+	return mix(abs(fract(y) - 0.5), abs(fract(y * 0.5) - 0.5), blend) * 2.0;
 }
 
 /**
@@ -1437,6 +1684,9 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let away = select(distance(here, sk.eye.xyz), 1e9, sky);
 	let edge = textureLoad(edgesIn, pixel, 0);
 	let normal = unfold(edge.yz);
+	// Aerial perspective: how far what is here is lightened for its distance, the sky wholly.
+	let air = sk.light.z * (1.0 - exp(-away * sk.light.w));
+	boilAt = sk.boil.yz * sk.boil.w;
 
 	// How much is painted here: less toward the screen's edges (the border
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
@@ -1507,9 +1757,12 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// The colour: the frame's, flattened toward the wash. The wash is read a
 	// little off its place, the other way from the lines, so colour stops
 	// short of a line here and runs over it there.
-	let warp = twoNoises(q * 0.035) - 0.5;
+	let warp = twoNoises(q * 0.035 + sk.boil.yz) - 0.5;
 	// The waver and the lifts are the screen's: steadied while the camera moves (Sketch.style.w).
-	let hand = sk.line.y * (1.0 - sk.style.w);
+	// A boil's share of them is not. Steadying is for a waver that stands
+	// on the screen while a line crosses it; a boil's is drawn anew at every
+	// step wherever the line is, which is what was asked for, moving or not.
+	let hand = sk.line.y * (1.0 - sk.style.w) + sk.boil.x * 0.3;
 	let stray = warp * hand * 5.0 * unit;
 	let frame = textureLoad(colourIn, pixel, 0).rgb;
 	let washUv = uv - stray * 0.6 / sk.size.xy;
@@ -1634,7 +1887,7 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	}
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
 
-	let lifted = twoNoises(q * 0.05 + 3.3).x * 0.6 + twoNoises(q * 0.21).y * 0.4;
+	let lifted = twoNoises(q * 0.05 + 3.3 + sk.boil.yz).x * 0.6 + twoNoises(q * 0.21 + sk.boil.yz).y * 0.4;
 	let paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
 	var page = mix(paper, paper * colour, paint);
 	if (coat || gouache) {
@@ -1657,11 +1910,47 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		// Strokes one way, wavering, three or so pixels apart; the pencil
 		// skips the paper's valleys, and is pressed harder for a darker tone.
 		let along = turn(q, -0.62);
-		let ridge = abs(fract(along.y * 0.3 + (lifted - 0.5) * 0.8 + slow * 3.0) - 0.5) * 2.0;
+		// The sky's strokes are the page's, and are held while the lines boil.
+		var wavered = lifted;
+		if (sk.boil.x > 0.0) {
+			wavered = twoNoises(q * 0.05 + 3.3).x * 0.6 + twoNoises(q * 0.21).y * 0.4;
+		}
+		var ridge = abs(fract(along.y * 0.3 + (wavered - 0.5) * 0.8 + slow * 3.0) - 0.5) * 2.0;
+		// Evened toward their mean while the camera moves, where they are the screen's.
+		var evened = sk.style.w;
+		if (!sky) {
+			// On a surface the strokes are on the place, as the hatching's are,
+			// and across them: they stay where they were laid while the camera
+			// moves, so they are not evened for it. About as far apart on the
+			// page at any distance, one set fading into the next.
+			//
+			// How far apart they are on the page is worked out for the way they
+			// run, not for the surface's lean alone: a floor seen low squeezes
+			// strokes that run across the view and leaves those that run away
+			// from it as they were. squeeze is how many times more strokes a
+			// pixel crosses than on a surface seen square on: the measure across
+			// them, slid along the view's ray onto the surface.
+			let rows = 3.8 * unit;
+			let ray = normalize(here - sk.eye.xyz);
+			let across = vec3f(
+				pencilAcross(vec3f(1.0, 0.0, 0.0), normal),
+				pencilAcross(vec3f(0.0, 1.0, 0.0), normal),
+				pencilAcross(vec3f(0.0, 0.0, 1.0), normal),
+			);
+			let squeezed = length(across - normal * (dot(across, ray) / min(dot(normal, ray), -0.08)));
+			let octave = log2(max(rows * away * sk.eye.w * clamp(squeezed, 0.5, 8.0), 1e-6));
+			let on = turn(markPlane(here, normal), 1.1) / exp2(floor(octave));
+			ridge = pencilRidge(on, fract(octave));
+			// Squeezed past drawing, toward a floor's horizon: evened, as the sky's are moving.
+			evened = smoothstep(5.0, 8.0, squeezed);
+		}
 		let pressed = 1.0 - tone;
-		let laid = smoothstep(0.7 - pressed * 0.6, 1.0 - pressed * 0.45, ridge * 0.7 + height * 0.6);
-		// The strokes are the screen's too: evened toward their mean while the camera moves.
-		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, mix(laid, 0.5, sk.style.w)));
+		// The tooth the strokes skip over is the paper's, and stays on the
+		// screen while they go with the place: most of what a pencilled wall
+		// shimmers by as the camera moves. Let down then, as a wash's grain is.
+		let skipped = mix(height, 0.5, select(0.0, sk.style.w, !sky));
+		let laid = smoothstep(0.7 - pressed * 0.6, 1.0 - pressed * 0.45, ridge * 0.7 + skipped * 0.6);
+		page = mix(paper, paper * colour, paint * mix(0.25, 1.0, mix(laid, 0.5, evened)));
 	}
 	if (sk.sheet.y > 0.0 && !covers) {
 		// A mid-tone paper under thin colour: white laid on where the frame
@@ -1669,6 +1958,10 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let light = smoothstep(0.5, 0.86, lit) * sk.sheet.y;
 		let chalked = light * smoothstep(0.3, 0.62, height + light * 0.25);
 		page = mix(page, vec3f(0.98, 0.97, 0.94), chalked * 0.85 * paint);
+	}
+	if (sk.light.z > 0.0) {
+		// Aerial perspective: the far is painted thinner, nearer the paper.
+		page = mix(page, paper, air * 0.75);
 	}
 	// The colour's layer, let down toward the bare paper. Whole, it is left
 	// as it is and not mixed: a mix by 1 is not the same number to the last bit.
@@ -1683,22 +1976,27 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	let hatching = i32(sk.style.x + 0.5);
 	if (sk.hatch.x > 0.0 && hatching != HATCH_NONE && !sky) {
 		let facing = dot(normal, sk.sun.xyz);
-		let shade = max(
+		var shade = max(
 			1.0 - smoothstep(0.08, 0.36, lit),
 			sk.sun.w * (1.0 - smoothstep(-0.25, 0.2, facing)) * 0.75,
 		);
-		let dark = clamp(shade * (0.4 + sk.hatch.x), 0.0, 1.0);
-		let axes = abs(normal);
-		var plane = turn(here.xz, 0.35);
-		if (axes.x > axes.y && axes.x > axes.z) {
-			plane = turn(here.zy, 0.9);
-		} else if (axes.z > axes.y) {
-			plane = turn(here.xy, -0.8);
+		if (sk.light.x > 0.5) {
+			// By light: what of the sun reaches the surface, by how it is turned
+			// and by what stands between, and nothing of its paint. Short of the
+			// darkest, which is kept for where two shadows would be.
+			let turned = dot(normal, normalize(sk.sun.xyz));
+			let reached = smoothstep(-0.05, 0.3, turned) * sunReaches(here, normal, turned, away);
+			shade = (1.0 - reached) * 0.85;
 		}
+		// With aerial perspective, fewer strokes for the same shade.
+		let dark = clamp(shade * (0.4 + sk.hatch.x) * (1.0 - air * 0.6), 0.0, 1.0);
+		var plane = markPlane(here, normal);
 		if (hatching == HATCH_CONTOUR) {
 			plane = contourPlane(here, normal);
 		}
-		let wanted = sk.hatch.y * unit * away * sk.eye.w;
+		// And further apart.
+		let apart = sk.hatch.y * unit * (1.0 + air);
+		let wanted = apart * away * sk.eye.w;
 		let octave = log2(max(wanted, 1e-6));
 		let spacing = exp2(floor(octave));
 		let blend = fract(octave);
@@ -1706,13 +2004,14 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		// How many rows a pixel covers: more on a surface seen edge-on. Worked
 		// out, not asked of the GPU, whose answer breaks at every silhouette.
 		let leaning = max(dot(normal, normalize(sk.eye.xyz - here)), 0.25);
-		let grain = exp2(blend) / (sk.hatch.y * unit) / leaning;
+		let grain = exp2(blend) / apart / leaning;
 		let over = clamp(dark * 2.0 - 1.0, 0.0, 1.0);
 		// A print's marks are ink pressed on: whole, and over the paper's valleys too.
 		let printed = hatching == HATCH_HALFTONE || hatching == HATCH_WOODCUT;
 		var hatch = 0.0;
 		if (hatching == HATCH_HALFTONE) {
-			hatch = screenDots(p, dark) * sk.hatch.x;
+			// The coarser grid with no step aside: its dots are every other one of the finer.
+			hatch = mix(screenDots(on, dark, grain), screenDots(on * 0.5, dark, grain * 0.5), blend) * sk.hatch.x;
 		} else {
 			let fine = marks(on, dark, over, grain);
 			let coarse = marks(on * 0.5 + 5.0, dark, over, grain * 0.5);
@@ -1722,7 +2021,7 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
 		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
 		let pressed = select(0.7, 0.9, printed);
-		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, paint) * drawnTo, 0.0, 1.0));
+		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, paint) * drawnTo * (1.0 - air * 0.4), 0.0, 1.0));
 	}
 
 	// The hatching's layer, over the colour's.
@@ -1736,12 +2035,23 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	// A drafting pen follows a rule: it does not stray.
 	let lineAt = (p + select(stray, vec2f(0.0), pen == PEN_TECHNICAL)) / sk.size.xy;
 	let spread = 0.5 / sk.size.xy;
-	let strength = (
-		textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, spread.y), 0.0).r
-		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, spread.y), 0.0).r
-		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, -spread.y), 0.0).r
-		+ textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, -spread.y), 0.0).r
-	) * 0.25;
+	let tap0 = textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, spread.y), 0.0).ra;
+	let tap1 = textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, spread.y), 0.0).ra;
+	let tap2 = textureSampleLevel(edgesIn, filtered, lineAt + vec2f(spread.x, -spread.y), 0.0).ra;
+	let tap3 = textureSampleLevel(edgesIn, filtered, lineAt + vec2f(-spread.x, -spread.y), 0.0).ra;
+	let found = (tap0.x + tap1.x + tap2.x + tap3.x) * 0.25;
+	// Aerial perspective for a line: as far as the nearer of the surfaces it
+	// parts (the edges' alpha where the line is), so a near thing's outline
+	// against the sky is not the sky's. The pen pressed less: thinner, the
+	// faint lines gone, and what is left paler.
+	var lineAir = 0.0;
+	if (sk.light.z > 0.0) {
+		let nearby = (tap0.x * tap0.y + tap1.x * tap1.y + tap2.x * tap2.y + tap3.x * tap3.y)
+			/ max(tap0.x + tap1.x + tap2.x + tap3.x, 1e-4);
+		let nearest = min(away, 12.0 / max(nearby * nearby, 1e-6));
+		lineAir = sk.light.z * (1.0 - exp(-nearest * sk.light.w));
+	}
+	let strength = max(found - lineAir * 0.22, 0.0);
 	let pressure = strength * (1.0 - hand * 0.9 * smoothstep(0.45, 0.8, lifted));
 	var ink = smoothstep(0.08, 0.55, pressure - (1.0 - height) * sk.paper.w * 0.22);
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
@@ -1814,7 +2124,7 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 		lineColour = sk.ink.rgb;
 		laid = 1.0;
 	}
-	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo));
+	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo) * (1.0 - lineAir * 0.6));
 	// The lines' layer, over the other two.
 	page = select(mix(unlined, page, sk.layers.x), page, sk.layers.x >= 1.0);
 	if (past < 1e8) {
@@ -1963,6 +2273,14 @@ function sketchbookPipelines(
 			texture(7),
 			{ binding: 8, visibility: FRAGMENT, sampler: {} },
 			texture(9),
+			// The sun's shadow maps, for a page hatched by light: see SketchbookSunMaps.
+			{
+				binding: 16,
+				visibility: FRAGMENT,
+				texture: { sampleType: "depth" as const, viewDimension: "2d-array" as const },
+			},
+			{ binding: 17, visibility: FRAGMENT, sampler: { type: "comparison" as const } },
+			{ binding: 18, visibility: FRAGMENT, buffer: {} },
 		],
 	});
 	const module = device.createShaderModule({ code: SKETCHBOOK_PAGE_WGSL });
@@ -2040,6 +2358,8 @@ export class SketchbookPasses {
 	private gone = false;
 	/** What the page reads where no selection is kept: one texel. */
 	private readonly blank: GPUTexture;
+	/** What the page is given where it reads no shadow maps: one texel, and a block that says there are none. */
+	private readonly noSun: { maps: GPUTexture; block: GPUBuffer; compare: GPUSampler };
 	private readonly edges: GPURenderPipeline;
 	private readonly kept: GPURenderPipeline;
 	private readonly washAcross: GPURenderPipeline;
@@ -2110,6 +2430,16 @@ export class SketchbookPasses {
 			built?.paper ?? sketchbookPaper(SKETCHBOOK_DEFAULTS.paperType),
 		);
 		this.blank = device.createTexture({ size: [1, 1], format: "r8unorm", usage: 0x04 | 0x02 });
+		this.noSun = {
+			maps: device.createTexture({ size: [1, 1, 1], format: "depth16unorm", usage: 0x04 }),
+			// UNIFORM: zeroes, which is the maps off.
+			block: device.createBuffer({ size: SKETCHBOOK_SUN_BLOCK * 4, usage: 0x40 }),
+			compare: device.createSampler({
+				compare: "less-equal",
+				magFilter: "linear",
+				minFilter: "linear",
+			}),
+		};
 		let pipes = built?.pipelines;
 		if (!pipes) {
 			const d = sketchbookPipelines(device, format, samples, within);
@@ -2241,7 +2571,8 @@ export class SketchbookPasses {
 	/**
 	 * Everything but the page, each in a pass of its own, from a frame's
 	 * colour (one sample a pixel) and its depth (as many as this was made
-	 * for), both the output's size. `selection`: the boxes of what is
+	 * for), both the output's size, and the sun's shadow maps where the
+	 * caller has them, for a page hatched by light. `selection`: the boxes of what is
 	 * selected, where there is something picked among them, or a mask of it
 	 * the caller drew; it is kept in colour alone where the settings say so,
 	 * and is what an edge fade shaped by the selection fades from.
@@ -2250,7 +2581,7 @@ export class SketchbookPasses {
 	 */
 	prepare(
 		encoder: GPUCommandEncoder,
-		from: { colour: GPUTextureView; depth: GPUTextureView },
+		from: { colour: GPUTextureView; depth: GPUTextureView; sun?: SketchbookSunMaps | null },
 		settings: SketchbookSettings,
 		frame: SketchbookFrame,
 		selection?: SketchbookSelection | SketchbookKeptMask | null,
@@ -2264,10 +2595,12 @@ export class SketchbookPasses {
 		const keeping = settings.keepSelection && (!!mask || !!boxes);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
+		// The sun's maps only for a page that reads them: any other is given the blank.
+		const sun = settings.hatchBy === "Light" ? (from.sun ?? null) : null;
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
-			sketchbookUniforms(settings, frame, keeping, spreading) as Float32Array<ArrayBuffer>,
+			sketchbookUniforms(settings, frame, keeping, spreading, !!sun) as Float32Array<ArrayBuffer>,
 		);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
@@ -2347,6 +2680,12 @@ export class SketchbookPasses {
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 				{ binding: 9, resource: spread ?? this.blank.createView() },
+				{
+					binding: 16,
+					resource: sun?.maps ?? this.noSun.maps.createView({ dimension: "2d-array" }),
+				},
+				{ binding: 17, resource: sun?.compare ?? this.noSun.compare },
+				{ binding: 18, resource: { buffer: sun?.block ?? this.noSun.block } },
 			],
 		});
 	}
@@ -2362,7 +2701,7 @@ export class SketchbookPasses {
 	/** A page drawn into `target`, in a pass of its own: `prepare`, then `lay`. */
 	draw(
 		encoder: GPUCommandEncoder,
-		from: { colour: GPUTextureView; depth: GPUTextureView },
+		from: { colour: GPUTextureView; depth: GPUTextureView; sun?: SketchbookSunMaps | null },
 		target: GPUTextureView,
 		settings: SketchbookSettings,
 		frame: SketchbookFrame,
@@ -2391,5 +2730,7 @@ export class SketchbookPasses {
 		for (const paper of this.papers.values()) paper.destroy();
 		this.papers.clear();
 		this.blank.destroy();
+		this.noSun.maps.destroy();
+		this.noSun.block.destroy();
 	}
 }

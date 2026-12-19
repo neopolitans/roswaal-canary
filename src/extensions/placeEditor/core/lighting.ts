@@ -383,7 +383,22 @@ export interface SketchbookEffectSettings {
 	shadingTransparency: number;
 	/** 0 to 1: how far the colour is left out, the paper under it left. */
 	colorTransparency: number;
+	/** What shade is hatched by: the frame's own tone, or the sun's light on the surface. */
+	hatchBy: SketchbookHatchBy;
+	/** 0 to 1: how far the drawing lightens with distance. */
+	aerialPerspective: number;
+	/** 0 to 1: how far the lines are drawn anew each step of BoilRate; 0 holds them still. */
+	boil: number;
+	/** The boil's steps a second. */
+	boilRate: number;
 }
+/**
+ * What says where shade is hatched. Tone is the frame's own darkness, as the
+ * page was first drawn: dark paint is hatched in full sun. Light is the
+ * sun's share alone: its shadow and the faces turned from it, whatever
+ * their paint.
+ */
+export type SketchbookHatchBy = "Tone" | "Light";
 export type SketchbookHatchStyle =
 	| "Crosshatch"
 	| "Parallel"
@@ -431,6 +446,10 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		outlinesTransparency: v.OutlinesTransparency as number,
 		shadingTransparency: v.ShadingTransparency as number,
 		colorTransparency: v.ColorTransparency as number,
+		hatchBy: v.HatchBy as SketchbookHatchBy,
+		aerialPerspective: v.AerialPerspective as number,
+		boil: v.Boil as number,
+		boilRate: v.BoilRate as number,
 	};
 }
 

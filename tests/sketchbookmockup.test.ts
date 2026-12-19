@@ -544,6 +544,53 @@ function forms(): Made[] {
 	];
 }
 
+/**
+ * Light and paint at odds, laid out by the sun's own direction: a tall
+ * screen with pale things in its shadow (a block, a column, a ball), and
+ * things painted dark standing clear of it in full sun, on a pale floor.
+ * What hatching by tone and hatching by light draw differently.
+ */
+function sunOverExample(): { toward: number[]; beside: number[]; rise: number } {
+	const sun = readLighting(readRbx(new Uint8Array(readFileSync(M103)))).sun;
+	const level = Math.hypot(sun[0], sun[2]);
+	return {
+		toward: [sun[0] / level, 0, sun[2] / level],
+		beside: [sun[2] / level, 0, -sun[0] / level],
+		rise: sun[1] / level,
+	};
+}
+
+/** A point so far toward the sun along the ground, so far across, and so high. */
+function bySun(along: number, across: number, up: number): number[] {
+	const { toward, beside } = sunOverExample();
+	return [toward[0] * along + beside[0] * across, up, toward[2] * along + beside[2] * across];
+}
+
+function lightAndPaint(): Made[] {
+	const { toward, beside, rise } = sunOverExample();
+	const high = 6 + 16 * rise + 6;
+	const pale = 0xffe8ecee;
+	const dark = 0xff181010;
+	return [
+		box([600, 2, 600], [0, -1, 0], 0xffd0d8d0),
+		// The screen, square to the sun.
+		{
+			kind: "block",
+			axes: [...beside.map((v) => v * 26), 0, high, 0, ...toward],
+			at: bySun(10, 0, high / 2),
+			colour: 0xffa8b0a8,
+		},
+		// In its shadow, pale.
+		box([6, 5, 6], bySun(0, -6, 2.5), pale),
+		rod([0, 1, 0], 9, 4, bySun(-1, 2, 4.5), 0xffd8e4f0),
+		ball(5, bySun(-5, -1, 2.5), 0xffe0f0e0),
+		// In the sun, dark.
+		box([6, 5, 6], bySun(0, 22, 2.5), dark),
+		rod([0, 1, 0], 9, 4, bySun(-1, 30, 4.5), 0xff401810),
+		ball(5, bySun(-6, 25, 2.5), 0xff102818),
+	];
+}
+
 const pose = (id: string) => {
 	const p = STATIONS.find((s) => s.id === id)?.pose;
 	if (!p) throw new Error(`no station ${id}`);
@@ -608,6 +655,13 @@ function scenes(): Scene[] {
 			selection: { at: [1, 3, -8], radius: 4 },
 			distance: 60,
 		},
+		{
+			name: "light",
+			place: fromParts(lightAndPaint),
+			camera: camera(bySun(-34, 12, 16), bySun(0, 12, 3)),
+			selection: { at: bySun(0, -6, 2.5), radius: 4 },
+			distance: 90,
+		},
 	];
 	const files = process.env.SKETCHBOOK_PLACE?.split(";") ?? [];
 	const cameras = process.env.SKETCHBOOK_CAMERA?.split(";") ?? [];
@@ -637,6 +691,8 @@ interface Variant {
 	settings: (scene: Scene) => Partial<SketchbookSettings>;
 	/** Drawn with the scene's selection. */
 	selected?: boolean;
+	/** The time it is drawn at, in seconds: a boil's step. */
+	time?: number;
 }
 
 const VARIANTS: Variant[] = [
@@ -964,6 +1020,59 @@ function sheet(pages: Uint8Array[], width: number, height: number, across: numbe
 	return { rgba: out, width: w * across, height: h * rows };
 }
 
+/** How many of a boil's steps are drawn, at its default rate: a second of it. */
+const BOIL_STEPS = 8;
+
+/**
+ * Light, depth and boil: shade hatched by the sun's light beside the
+ * frame's tone; the drawing lightened with distance, a half and wholly; and
+ * a boil's steps, each the page at the middle of one.
+ */
+const LIGHT_VARIANTS: Variant[] = [
+	{
+		name: "hatchby-light",
+		shows: "HatchBy Light: shade where the sun does not reach, whatever the paint",
+		settings: () => ({ hatchBy: "Light" }),
+	},
+	{
+		name: "hatchby-tone-drawing",
+		shows: "A drawing with no colour, hatched by tone",
+		settings: () => ({ colorTransparency: 1, hatching: 1 }),
+	},
+	{
+		name: "hatchby-light-drawing",
+		shows: "A drawing with no colour, hatched by light",
+		settings: () => ({ hatchBy: "Light", colorTransparency: 1, hatching: 1 }),
+	},
+	...[0.5, 1].map((aerialPerspective) => ({
+		name: `aerial-${aerialPerspective * 100}`,
+		shows: `AerialPerspective ${aerialPerspective}`,
+		settings: () => ({ aerialPerspective }),
+	})),
+	{
+		name: "aerial-100-light",
+		shows: "AerialPerspective 1 and HatchBy Light",
+		settings: () => ({ aerialPerspective: 1, hatchBy: "Light" }),
+	},
+	{
+		name: "aerial-100-distance",
+		shows: "AerialPerspective 1 before a DistanceFade: pale by where it is left a drawing",
+		settings: (s) => ({ aerialPerspective: 1, distanceFade: s.distance }),
+	},
+	...Array.from({ length: BOIL_STEPS }, (_, step) => ({
+		name: `boil-${step}`,
+		shows: `Boil 0.6 at 8 a second, step ${step}`,
+		settings: () => ({ boil: 0.6 }),
+		time: (step + 0.5) / SKETCHBOOK_DEFAULTS.boilRate,
+	})),
+	...Array.from({ length: BOIL_STEPS }, (_, step) => ({
+		name: `boil-pencil-${step}`,
+		shows: `Boil 1 at 8 a second with LineStyle Pencil and HatchStyle Scribble, step ${step}`,
+		settings: () => ({ boil: 1, lineStyle: "Pencil" as const, hatchStyle: "Scribble" as const }),
+		time: (step + 0.5) / SKETCHBOOK_DEFAULTS.boilRate,
+	})),
+];
+
 /** Each of the three layers half left out. */
 const HALF_LAYERS: Partial<SketchbookSettings> = {
 	outlinesTransparency: 0.5,
@@ -991,6 +1100,10 @@ const EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
 };
 
 /** What the view draws itself with a SketchbookEffect in the place: its file's name, what it shows, and the effect. */
@@ -1072,6 +1185,16 @@ const VIEWED: {
 		effect: { colorTransparency: 1, shadingTransparency: 1, keepSelection: false },
 	},
 	{
+		name: "view-light",
+		shows: "The view's own frame, HatchBy Light",
+		effect: { hatchBy: "Light" },
+	},
+	{
+		name: "view-aerial",
+		shows: "The view's own frame, AerialPerspective 1",
+		effect: { aerialPerspective: 1 },
+	},
+	{
 		name: "view-from-selection",
 		shows:
 			"The view's own frame, EdgeFadeShape Selection, the part nearest the selection's middle selected",
@@ -1113,6 +1236,10 @@ interface Inner {
 	device: GPUDevice;
 	frameVp: Float32Array | null;
 	building: Set<string>;
+	/** The sun's shadow maps as the view keeps them, for a page hatched by light. */
+	sunMaps: GPUTexture;
+	cascadeUniform: GPUBuffer;
+	skyCompare: GPUSampler;
 }
 
 /** What was written, for the folder's README. */
@@ -1247,6 +1374,13 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 		const from = {
 			colour: shown.texture.createView(),
 			depth: depth.createView({ aspect: "depth-only" }),
+			// The sun's maps as the frame's own pass read them: the view gives
+			// the page its own the same way.
+			sun: {
+				maps: inner.sunMaps.createView({ dimension: "2d-array" }),
+				block: inner.cascadeUniform,
+				compare: inner.skyCompare,
+			},
 		};
 		const selection = selectionBox(device, scene.selection);
 		return {
@@ -1279,7 +1413,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				return pixels(device, shown.texture);
 			},
 			/** The page for some settings, read back; `selected`, with the scene's selection. */
-			async page(settings: SketchbookSettings, selected = false): Promise<Uint8Array> {
+			async page(settings: SketchbookSettings, selected = false, time = 0): Promise<Uint8Array> {
 				// On its own paper from the one frame drawn: a paper is made a part at a time.
 				await passes.papered(settings.paperType);
 				const encoder = device.createCommandEncoder();
@@ -1288,7 +1422,7 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 					from,
 					target.createView(),
 					settings,
-					about,
+					{ ...about, time },
 					selected ? selection : null,
 				);
 				device.queue.submit([encoder.finish()]);
@@ -1335,9 +1469,14 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				...PAPER_VARIANTS,
 				...LINES_AND_HATCHING,
 				...LAYER_VARIANTS,
+				...LIGHT_VARIANTS,
 			].filter((v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)))) {
 				const beside = variant.settings(scene);
-				const page = await made.page({ ...SKETCHBOOK_DEFAULTS, ...beside }, variant.selected);
+				const page = await made.page(
+					{ ...SKETCHBOOK_DEFAULTS, ...beside },
+					variant.selected,
+					variant.time,
+				);
 				const file = `${scene.name}-${variant.name}`;
 				pages.set(variant.name, page);
 				savePng(file, page, WIDTH, HEIGHT);
@@ -1446,6 +1585,20 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				4,
 				2,
 			);
+			contact(
+				"contact-light",
+				"Hatched by tone (the defaults) and by light above; the same as drawings with no colour below; each half its size",
+				["full", "hatchby-light", "hatchby-tone-drawing", "hatchby-light-drawing"],
+				2,
+				2,
+			);
+			contact(
+				"contact-aerial",
+				"AerialPerspective 0 (the defaults), 0.5 and 1, each a third of its size",
+				["full", "aerial-50", "aerial-100"],
+				3,
+				3,
+			);
 			for (const viewed of VIEWED.filter(
 				(v) => !WANTED || WANTED.some((w) => v.name.startsWith(w)),
 			)) {
@@ -1536,6 +1689,17 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's mock-up", () => {
 				["full, Margins", { edgeFadeShape: "Margins" }],
 				["full, Corners", { edgeFadeShape: "Corners" }],
 				["full, Bands", { edgeFadeShape: "Bands" }],
+				["full, HatchBy Light", { hatchBy: "Light" }],
+				["full, AerialPerspective 1", { aerialPerspective: 1 }],
+				["full, Boil 1", { boil: 1 }],
+				[
+					"full, HatchBy Light, AerialPerspective 1, Boil 1",
+					{ hatchBy: "Light", aerialPerspective: 1, boil: 1 },
+				],
+				[
+					"full, by light, aerial, boiling, stippled",
+					{ hatchBy: "Light", aerialPerspective: 1, boil: 1, hatchStyle: "Stipple" },
+				],
 				["full, from the selection", { edgeFadeShape: "Selection" }, true],
 				[
 					"full, from the selection, torn, every layer half left out",

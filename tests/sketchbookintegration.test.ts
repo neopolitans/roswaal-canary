@@ -472,6 +472,10 @@ const EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
 };
 
 const withEffect = (lighting: LightingParams, effect: Partial<SketchbookEffectSettings> = {}) => ({

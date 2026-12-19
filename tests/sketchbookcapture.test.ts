@@ -330,6 +330,10 @@ const EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
 };
 
 /** The mean move of red, green and blue between two frames over a rectangle, from 0 to 1. */

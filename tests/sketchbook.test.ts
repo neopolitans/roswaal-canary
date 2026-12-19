@@ -41,6 +41,7 @@ import {
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
+	SKETCHBOOK_HATCH_BY,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PAPER_SIZE,
@@ -131,6 +132,10 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	outlinesTransparency: 0,
 	shadingTransparency: 0,
 	colorTransparency: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
 };
 
 describe("an enum setting of a Roswaal class", () => {
@@ -225,6 +230,10 @@ describe("SketchbookEffect, the class", () => {
 			"OutlinesTransparency:number",
 			"ShadingTransparency:number",
 			"ColorTransparency:number",
+			"HatchBy:enum",
+			"AerialPerspective:number",
+			"Boil:number",
+			"BoilRate:number",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -234,6 +243,7 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_PAPER_TYPES],
 			[...SKETCHBOOK_EDGE_STYLES],
 			[...SKETCHBOOK_EDGE_FADE_SHAPES],
+			[...SKETCHBOOK_HATCH_BY],
 		]);
 	});
 

@@ -691,33 +691,40 @@ describe.skipIf(!device)("SketchbookEffect's lines and hatching on Dawn", () => 
 		expect(contour, lines.join("\n")).toBeGreaterThan(parallel * 1.4);
 	}, 120_000);
 
-	it("lays a halftone's dots on a grid of the page's own, an eighth of a turn round", async () => {
-		// The screen's cells are 0.9 of the hatching's spacing across, so two
-		// of them along the grid are nine pixels across and nine down, near
-		// enough, and half of one is two and two. A screen repeats at the
-		// first and is at its opposite at the second, whatever the surface
-		// under it; dots that lie on the place do neither.
+	it("lays a halftone's dots on a grid, and the grid on the place", async () => {
+		// A screen repeats: moved along by one of its cells, the page is the
+		// page again, and by no other move. So some move of a few pixels
+		// leaves a halftone far more alike than most do, and none does a
+		// stipple, whose dots are each off their place. The grid is on the
+		// surface, so which move it is is the surface's and not the page's.
 		const dark = inset(blockOnPage(SCENE[DARK]), 0.3);
-		expect(SKETCHBOOK_DEFAULTS.hatchSpacing * 0.9 * Math.SQRT2).toBeCloseTo(9, 0);
-		const repeats = (rgba: Uint8Array) => {
-			let same = 0;
-			let other = 0;
-			for (let y = dark.y0; y < dark.y1 - 9; y++)
-				for (let x = dark.x0; x < dark.x1 - 9; x++) {
-					const here = luma(rgba, (y * WIDTH + x) * 4);
-					same += Math.abs(here - luma(rgba, ((y + 9) * WIDTH + x + 9) * 4));
-					other += Math.abs(here - luma(rgba, ((y + 2) * WIDTH + x + 2) * 4));
+		const alike = (rgba: Uint8Array) => {
+			const moves: { dx: number; dy: number; by: number }[] = [];
+			for (let dy = 0; dy <= 16; dy++)
+				for (let dx = -16; dx <= 16; dx++) {
+					if (Math.hypot(dx, dy) < 5 || (dy === 0 && dx < 0)) continue;
+					let sum = 0;
+					let n = 0;
+					for (let y = dark.y0; y < dark.y1 - 16; y += 2)
+						for (let x = dark.x0 + 16; x < dark.x1 - 16; x += 2) {
+							sum += Math.abs(
+								luma(rgba, (y * WIDTH + x) * 4) - luma(rgba, ((y + dy) * WIDTH + x + dx) * 4),
+							);
+							n++;
+						}
+					moves.push({ dx, dy, by: sum / n });
 				}
-			return other / Math.max(same, 1e-9);
+			moves.sort((p, q) => p.by - q.by);
+			return { best: moves[0], ratio: moves[moves.length >> 1].by / moves[0].by };
 		};
-		const halftone = repeats(await page({ hatchStyle: "Halftone", hatching: 1 }));
-		const stipple = repeats(await page({ hatchStyle: "Stipple", hatching: 1 }));
+		const halftone = alike(await page({ hatchStyle: "Halftone", hatching: 1 }));
+		const stipple = alike(await page({ hatchStyle: "Stipple", hatching: 1 }));
 		const lines = [
-			`change half a cell along over change two cells along: Halftone ${halftone.toFixed(2)}, Stipple ${stipple.toFixed(2)}`,
+			`the usual change under a move over the least: Halftone ${halftone.ratio.toFixed(2)} (least at ${halftone.best.dx}, ${halftone.best.dy}), Stipple ${stipple.ratio.toFixed(2)}`,
 		];
 		said("halftone", lines);
-		expect(halftone, lines.join("\n")).toBeGreaterThan(1.5);
-		expect(halftone, lines.join("\n")).toBeGreaterThan(stipple * 1.4);
+		expect(halftone.ratio, lines.join("\n")).toBeGreaterThan(1.5);
+		expect(halftone.ratio, lines.join("\n")).toBeGreaterThan(stipple.ratio * 1.25);
 	}, 120_000);
 
 	it("draws a thin part with less: less ink, no crease, and a wide part as it was", async () => {

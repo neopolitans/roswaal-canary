@@ -155,6 +155,7 @@ import {
 	destroySketchbookTargets,
 	SketchbookPasses,
 	type SketchbookTargets,
+	sketchbookBoilWait,
 	sketchbookDrawn,
 	sketchbookSettings,
 	sketchbookTargets,
@@ -8807,6 +8808,15 @@ fn at(c: vec2i) -> u32 {
 	 * in frames, so the same frames drawn again are the same pictures.
 	 */
 	private sketchMoving = 0;
+	/** The clock a SketchbookEffect's boil steps by, in ms: a test's own where it sets one. */
+	private sketchClock = () => performance.now();
+	/**
+	 * The frame asked for at a boiling page's next step. A page at rest is
+	 * drawn once and left; one that boils is another drawing a few times a
+	 * second, so it asks for a frame when the next is due and no sooner, and
+	 * with no boil asks for none.
+	 */
+	private sketchTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The parts picked, by their rows' ids: see setSelection. Null, none. */
 	private pickedIds: ReadonlySet<number> | null = null;
 	/**
@@ -8940,6 +8950,8 @@ fn at(c: vec2i) -> u32 {
 		this.pickedGpu?.params.destroy();
 		this.pickedGpu = null;
 		this.sketchMoving = 0;
+		clearTimeout(this.sketchTimer);
+		this.sketchTimer = undefined;
 	}
 
 	/**
@@ -10094,10 +10106,28 @@ fn at(c: vec2i) -> u32 {
 					? Math.min(1, this.sketchMoving + 1 / 3)
 					: Math.max(0, this.sketchMoving - 1 / 20);
 				if (!cameraMoved && this.sketchMoving > 0) this.onRedraw?.();
+				const drawnAs = sketchbookSettings(drawnBy);
+				// A boil steps by the clock: this frame is its step's drawing, and
+				// the next step's is asked for when it is due. Nothing boiling, no
+				// clock is read and no frame asked for.
+				const time = drawnAs.boil > 0 ? this.sketchClock() / 1000 : 0;
+				const wait = sketchbookBoilWait(drawnAs, time);
+				clearTimeout(this.sketchTimer);
+				this.sketchTimer =
+					wait === null ? undefined : setTimeout(() => this.onRedraw?.(), wait + 1);
 				sketch.passes.prepare(
 					encoder,
-					{ colour: viewOf(sketch.sized.frame), depth: viewOf(this.depth!) },
-					sketchbookSettings(drawnBy),
+					{
+						colour: viewOf(sketch.sized.frame),
+						depth: viewOf(this.depth!),
+						// The sun's own maps, as the place's pass read them this frame.
+						sun: {
+							maps: this.sunMaps.createView({ dimension: "2d-array" }),
+							block: this.cascadeUniform,
+							compare: this.skyCompare,
+						},
+					},
+					drawnAs,
 					{
 						viewProjection: this.frameVp,
 						eye: camera.eye,
@@ -10105,6 +10135,7 @@ fn at(c: vec2i) -> u32 {
 						width: this.width,
 						height: this.height,
 						moving: this.sketchMoving,
+						time,
 					},
 					kept ? { mask: kept } : null,
 					() => this.stamp("post"),
@@ -16535,6 +16566,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	destroy(): void {
 		this.destroyed = true;
 		clearTimeout(this.reflTimer);
+		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();
 		// The canvas's own textures, which Safari holds until the canvas is
 		// collected otherwise: a profile builds the view again about ten times,

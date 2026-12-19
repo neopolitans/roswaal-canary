@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { IS_CANARY } from "../../../app/channel.js";
 import type { BenchmarkKind } from "../benchmarkEvent.js";
 import { CompareView, readResultFiles } from "./benchmark/CompareView.jsx";
 import { keepRun, runBefore } from "./benchmark/history.js";
@@ -18,6 +19,7 @@ import {
 	benchmarkFileName,
 	benchmarkJson,
 	benchmarkReport,
+	effectsSummary,
 	runScore,
 	shownScore,
 } from "./benchmark/result.js";
@@ -25,6 +27,8 @@ import {
 	BENCHMARK_MEASURE,
 	BENCHMARK_SEED,
 	BENCHMARK_VERSION,
+	EFFECT_STATIONS,
+	EFFECT_STATIONS_VERSION,
 	STATIONS,
 } from "./benchmark/stations.js";
 import { FileButton } from "./FileButton.jsx";
@@ -97,6 +101,7 @@ export function Benchmark({
 			try {
 				const done = await controller.runBenchmark({
 					stations: STATIONS,
+					effects: { version: EFFECT_STATIONS_VERSION, stations: EFFECT_STATIONS },
 					kind,
 					passes,
 					...(switches ? { features: switches } : {}),
@@ -193,6 +198,8 @@ export function Benchmark({
 							results file say each.
 						</span>
 					) : null}
+					{/* A canary build's alone: a stable one has no effect of these to turn on, and its report says so. */}
+					{IS_CANARY && result.effects && <span>{effectsSummary(result)}</span>}
 					{result.fellBack && (
 						<span>
 							Drawn by WebGL2: WebGPU did not start ({result.fellBack}). These times do not compare

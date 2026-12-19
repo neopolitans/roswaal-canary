@@ -23,7 +23,9 @@ import {
 	reportShaders,
 	shadersNew,
 } from "../../shaderEvent.js";
+import { effectLevel, effectNotDrawn } from "../benchmark/effectGate.js";
 import {
+	type BenchmarkEffectsResult,
 	type BenchmarkKind,
 	type BenchmarkResult,
 	type BenchmarkStationResult,
@@ -31,7 +33,7 @@ import {
 	PIXEL_SCALES,
 	type PixelPoint,
 } from "../benchmark/result.js";
-import type { Station } from "../benchmark/stations.js";
+import type { Station, StationVariant } from "../benchmark/stations.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -334,6 +336,7 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
+import { IS_CANARY } from "../../../../app/channel.js";
 import { readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
@@ -3468,9 +3471,16 @@ export class ViewportController {
 	 * the GPU's stages, and an orbit (each control's motion, for the Moving
 	 * station). Automatic's steps are held while it runs. Partial when
 	 * `cancelled` says stop.
+	 *
+	 * A Current settings run ends with the stations of Roswaal's own effects,
+	 * where it is given them: measured where the effects are drawn, at the
+	 * run's level or the first that draws them, and named with why where
+	 * they are not (see effectGate.ts).
 	 */
 	async runBenchmark(run: {
 		stations: readonly Station[];
+		/** The stations of Roswaal's own effects, each with its `effect`: stations.ts's EFFECT_STATIONS. */
+		effects?: { version: number; stations: readonly Station[] };
 		kind: BenchmarkKind;
 		/** 2: a second pass over each level's stations, still frames again: the device warm. */
 		passes?: 1 | 2;
@@ -3521,6 +3531,30 @@ export class ViewportController {
 		const timeStill = (label: string) =>
 			shown ? this.timeShown(label) : busy ? this.timeBusy(label, 60) : this.timeWaited(label, 60);
 		const variants = run.stations.reduce((n, s) => n + s.variants.length, 0) * passes;
+		// The effects' stations: a Current settings run's alone, as a sweep's
+		// levels, an A/B's switch and a render scale are not what they ask.
+		const effects = run.kind === "current" && !run.ab ? run.effects : undefined;
+		const prefs = readPreferences();
+		const effectsLevel = (effects?.stations ?? []).reduce(
+			(most, s) => (s.effect ? effectLevel(s.effect, most) : most),
+			startLevel,
+		);
+		const whyNot = (station: Station) =>
+			station.effect
+				? effectNotDrawn(station.effect, {
+						canary: IS_CANARY,
+						roswaalObjects: prefs.roswaalObjects,
+						sketchbookEffect: prefs.sketchbookEffect,
+						backend: this.view?.backend ?? null,
+						level: effectsLevel,
+						// A level gone up to is drawn with its own switches, as a sweep's are.
+						features:
+							effectsLevel === startLevel ? base : this.levelFeatures(qualityLevel(effectsLevel)),
+					})
+				: "no effect of Roswaal's";
+		const effectsDrawn = (effects?.stations ?? []).filter((s) => whyNot(s) === null);
+		const steps =
+			levels.length * variants + effectsDrawn.reduce((n, s) => n + s.variants.length, 0);
 		const facts = this.view.deviceFacts();
 		const result: BenchmarkResult = {
 			benchmark: run.benchmark,
@@ -3565,15 +3599,61 @@ export class ViewportController {
 		const report = (level: string, station: Station | null, variant: string, phase: string) => {
 			noteErrors();
 			drawing = `${level}${station ? ` · ${station.n} ${station.name}${variant ? ` · ${variant}` : ""}` : ""} · ${phase}`;
-			this.set({ profiling: { phase, done, of: levels.length * variants } });
+			this.set({ profiling: { phase, done, of: steps } });
 			run.onProgress({
 				level,
 				station: station ? `${station.n} ${station.name}${variant ? ` · ${variant}` : ""}` : "",
 				phase,
 				done,
-				of: levels.length * variants,
+				of: steps,
 				frameMs: lastFrame,
 			});
+		};
+		/** A variant's place in the view at its station's pose, and its first frames drawn. */
+		const stand = async (label: string, station: Station, variant: StationVariant) => {
+			report(label, station, variant.label, "Building");
+			this.setPlace(await variant.place());
+			this.pose(station.pose.eye, station.pose.at);
+			await this.viewSettled();
+			report(label, station, variant.label, "Settling");
+			await this.waitedFrames(10, 2000);
+			if (variant.settleMs) {
+				const until = performance.now() + variant.settleMs;
+				while (performance.now() < until && !run.cancelled()) await this.waitedFrames(1, 1000);
+			}
+		};
+		/** The variant standing in the view measured: still frames, the GPU's stages, and its motion. Null with the view gone. */
+		const measure = async (
+			label: string,
+			station: Station,
+			variant: StationVariant,
+		): Promise<BenchmarkStationResult | null> => {
+			// Dynamic starts each station afresh: Native, no savings taken.
+			this.resetDynamic();
+			report(label, station, variant.label, "Still");
+			const still = await timeStill(station.name);
+			lastFrame = still.median;
+			report(label, station, variant.label, "Stages");
+			if (!this.view) return null;
+			const gpuFrames = shown ? [] : await this.stageFrames(busy);
+			report(label, station, variant.label, station.allMotions ? "Each control's motion" : "Orbit");
+			const moving = await this.timeMoving(
+				(name) => report(label, station, variant.label, name),
+				station.allMotions ? undefined : ["Orbit drag"],
+				busy,
+				shown,
+			);
+			return {
+				n: station.n,
+				id: station.id,
+				name: station.name,
+				variant: variant.label,
+				still,
+				gpu: stageRows(gpuFrames, busy ? steady : undefined),
+				gpuTotal: stagesTotal(gpuFrames, busy ? steady : undefined),
+				moving,
+				counts: this.benchCounts(),
+			};
 		};
 		beginStart("Benchmark", `${run.stations.length} stations`);
 		try {
@@ -3594,17 +3674,7 @@ export class ViewportController {
 				for (const station of run.stations)
 					for (const variant of station.variants) {
 						if (run.cancelled()) break;
-						report(label, station, variant.label, "Building");
-						this.setPlace(await variant.place());
-						this.pose(station.pose.eye, station.pose.at);
-						await this.viewSettled();
-						report(label, station, variant.label, "Settling");
-						await this.waitedFrames(10, 2000);
-						if (variant.settleMs) {
-							const until = performance.now() + variant.settleMs;
-							while (performance.now() < until && !run.cancelled())
-								await this.waitedFrames(1, 1000);
-						}
+						await stand(label, station, variant);
 						if (pixels) {
 							rows.push(
 								await this.pixelCost(station, variant.label, busy, timeStill, run.cancelled, (p) =>
@@ -3656,37 +3726,9 @@ export class ViewportController {
 							done++;
 							continue;
 						}
-						// Dynamic starts each station afresh: Native, no savings taken.
-						this.resetDynamic();
-						report(label, station, variant.label, "Still");
-						const still = await timeStill(station.name);
-						lastFrame = still.median;
-						report(label, station, variant.label, "Stages");
-						if (!this.view) break;
-						const gpuFrames = shown ? [] : await this.stageFrames(busy);
-						report(
-							label,
-							station,
-							variant.label,
-							station.allMotions ? "Each control's motion" : "Orbit",
-						);
-						const moving = await this.timeMoving(
-							(name) => report(label, station, variant.label, name),
-							station.allMotions ? undefined : ["Orbit drag"],
-							busy,
-							shown,
-						);
-						rows.push({
-							n: station.n,
-							id: station.id,
-							name: station.name,
-							variant: variant.label,
-							still,
-							gpu: stageRows(gpuFrames, busy ? steady : undefined),
-							gpuTotal: stagesTotal(gpuFrames, busy ? steady : undefined),
-							moving,
-							counts: this.benchCounts(),
-						});
+						const row = await measure(label, station, variant);
+						if (!row) break;
+						rows.push(row);
 						done++;
 					}
 				// Again, still frames only, after the whole first pass: what changed
@@ -3720,6 +3762,46 @@ export class ViewportController {
 					...(sweep && pixels ? { pixels: true as const } : {}),
 				});
 			}
+			if (effects && !run.cancelled()) {
+				// Up to the first level that draws them, where the run's is below:
+				// with that level's own switches, and the place without the effect
+				// measured there too, so the two are a like for like.
+				if (effectsDrawn.length > 0 && effectsLevel !== startLevel) {
+					const made: ViewRenderer | null = this.view;
+					await this.toLevel(effectsLevel, true);
+					if (this.view !== made) await this.viewSettled();
+				}
+				// Asked again: a view built again for the level may be WebGL2's, where
+				// WebGPU did not start a second time.
+				const drawn = effectsDrawn.filter((s) => whyNot(s) === null);
+				const level = this.state.quality.level;
+				const label =
+					level === startLevel
+						? `Level ${level}${auto ? " (Automatic's)" : ""}`
+						: `Level ${level} (the run's is Level ${startLevel})`;
+				const rows: BenchmarkStationResult[] = [];
+				for (const station of drawn)
+					for (const variant of station.variants) {
+						if (run.cancelled()) break;
+						await stand(label, station, variant);
+						const row = await measure(label, station, variant);
+						if (!row) break;
+						rows.push(row);
+						done++;
+					}
+				const section: BenchmarkEffectsResult = {
+					version: effects.version,
+					label,
+					level,
+					canvas: { ...this.drawn },
+					antialias: this.view ? antialiasInfo(this.view.antialias).label : "",
+					stations: rows,
+					notDrawn: effects.stations
+						.filter((s) => !drawn.includes(s))
+						.map((s) => ({ n: s.n, id: s.id, name: s.name, why: whyNot(s) ?? "" })),
+				};
+				result.effects = section;
+			}
 		} finally {
 			endStart(run.cancelled() ? "Benchmark stopped" : "Benchmark finished");
 			this.quietTimers = false;
@@ -3729,8 +3811,8 @@ export class ViewportController {
 			this.auto = auto;
 			if (levels.some((l) => l.pixels) || sweep) this.fit();
 			if (this.state.render.features !== renderWas.features) this.setRender(renderWas);
-			if (levels[0].want !== null && this.state.quality.level !== startLevel)
-				await this.toLevel(startLevel, false);
+			// A sweep's last level, or the one the effects' stations went up to.
+			if (this.state.quality.level !== startLevel) await this.toLevel(startLevel, false);
 		}
 		noteErrors();
 		// A frame refused: which of the shaders built lately did not compile,

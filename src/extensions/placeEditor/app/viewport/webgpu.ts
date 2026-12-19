@@ -162,6 +162,7 @@ import {
 	sketchbookBoilWait,
 	sketchbookDrawn,
 	sketchbookFocus,
+	sketchbookReflected,
 	sketchbookSettings,
 	sketchbookSlots,
 	sketchbookTargets,
@@ -1758,7 +1759,7 @@ interface GlowPipes {
 	exact: boolean;
 }
 /** Where the material table starts in the frame's uniforms, in bytes: after `U`'s two matrices and fifteen vec4s. */
-const UNIFORM_MATERIALS = 368;
+const UNIFORM_MATERIALS = 384;
 /**
  * Half precision: the shader's colour arithmetic (the tone curve, the
  * lights' sums) in f16 where the device has shader-f16, which on Apple's
@@ -2249,6 +2250,11 @@ struct U {
 	// y: the pixels of the glow's source a thin Neon part is drawn no
 	// thinner than; zw, the source's size (see vsGlow).
 	lod: vec4f,
+	// A SketchbookEffect's page drawn over the frame (bloom.w 1, and 0 with
+	// none): the tone its reflections see for a sky, in linear light, and
+	// how much of its reflections a part is drawn with (1 with no page). See
+	// sketchbook.ts's sketchbookReflected.
+	page: vec4f,
 	// The material table: two rows a material, as \`materialBlock\` writes it.
 	mats: array<vec4f, ${MATERIALS.length * 3}>,
 };
@@ -3215,7 +3221,11 @@ fn shade(v: VIn) -> VOut {
 // alone, so a part reflects what is beside it rather than what the camera
 // would see that way (see PROBE_RADIUS).
 fn envSees(p: vec3f, dir: vec3f, vis: f32, lod: f32) -> vec3f {
-	let s = skyLight(dir) * max(vis, 0.05);
+	// Under a SketchbookEffect's page the sky is the page's own tone for one,
+	// not a Sky's images nor the sky made here: see U.page.
+	var above = u.page.rgb;
+	if (u.bloom.w < 0.5) { above = skyLight(dir); }
+	let s = above * max(vis, 0.05);
 	if (!has(${FEATURE_BIT.sceneReflect}u)) { return s; }
 	let e = sceneSees(p, dir, lod);
 	return s * (1.0 - e.a) + e.rgb;
@@ -3590,6 +3600,10 @@ fn surface(i: VOut) -> vec4f {
 			} else if (alpha < 0.999) {
 				alpha = alpha * (1.0 - ${REFLECT_THROUGH.toFixed(2)} * (1.0 - alpha) * min(mirror, ${REFLECT_THROUGH_MOST.toFixed(2)}));
 			}
+			// Less of a mirror under a SketchbookEffect's page, by its Reflections
+			// (U.page.w, 1 with no page): the metal's share below with it, and an
+			// SSREffect's by its Intensity (WebGpuView.holdSeen).
+			mirror = mirror * u.page.w;
 			// Only what reflects reads what is round it: most parts reflect nothing,
 			// and reading the sky and the cube to mix in none of it was a pixel's
 			// costliest work on an iPad at Native (canary.84).
@@ -3600,7 +3614,7 @@ fn surface(i: VOut) -> vec4f {
 			// then the mirror's by how much of the colour it replaces.
 			let noted = u.debug.w > 4.5 && u.debug.w < 5.5;
 			if (a.z > 0.5) {
-				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)};
+				let metal = envSees(i.world, r, vis, ${PROBE_ROUGH.toFixed(1)}) * albedo * a.x * metalShare * ${METAL_SEEN.toFixed(2)} * u.page.w;
 				c = c + metal;
 				let lum = vec3f(0.2126, 0.7152, 0.0722);
 				if (noted) { reflSeen = 1.0 + dot(metal, lum) / max(dot(c, lum), 1e-4); }
@@ -9015,7 +9029,7 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * The selection's mask for a SketchbookEffect that keeps it: the picked
+	 * The selection's mask for a SketchbookEffect that leaves it alone: the picked
 	 * parts' own shapes, drawn against the place's depth, so a pixel is kept
 	 * where one of them is what the frame shows there. A mesh keeps its own
 	 * pixels and not its box's, a Model its parts' and not what else stands
@@ -9240,6 +9254,14 @@ fn at(c: vec2i) -> u32 {
 
 	/** The textures' mip bias: see U.lod. */
 	private lodBias = 0;
+	/**
+	 * How much of its reflections the place is drawn with under a
+	 * SketchbookEffect's page (its Reflections: sketchbookReflected); null
+	 * while no page is drawn over the frame, and the place is as it ever was.
+	 */
+	private pageShare: number | null = null;
+	/** The sky's colour as a page reads it, linear: a Sky's images' mean where they are drawn, else the made sky's two colours'. */
+	private skyAbove: number[] = [1, 1, 1];
 	/** Texture resolution's levels smaller, added to the bias: see setTextureDetail. */
 	private lookStep = 0;
 
@@ -9281,6 +9303,18 @@ fn at(c: vec2i) -> u32 {
 		debug[1] = this.lampBit(debug[1]);
 		u.set(debug, 84);
 		u.set([this.lodBias + this.lookStep, ...this.glowLeast()], 88);
+		// A page's reflections: see U.page. The sky they see is a Sky's images'
+		// mean where those are drawn, and else the made sky's own two colours'.
+		const page = this.pageShare === null ? null : this.lighting.post.sketchbook;
+		const l = this.lighting;
+		this.skyAbove =
+			skyImages && l.skyMean ? l.skyMean : l.zenith.map((c, k) => (c + l.horizon[k]) / 2);
+		if (page) {
+			u[83] = 1;
+			u.set([...sketchbookReflected(page, this.skyAbove).tone, this.pageShare ?? 1], 92);
+		} else {
+			u[95] = 1;
+		}
 		this.device.queue.writeBuffer(this.uniform, 0, u);
 		// For the frame kept for an SSREffect: zenith.w, and the view's height over its distance.
 		this.exposureNow = u[47];
@@ -9481,6 +9515,18 @@ fn at(c: vec2i) -> u32 {
 		// A probe is the parts alone: no glow or post pass over them.
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted && !this.probe;
 		this.shape = glowShape(this.lighting?.post, postOn);
+		// Whether a SketchbookEffect's page is drawn over this frame, as is found
+		// again below: the place is drawn for it with less of its reflections
+		// (pageShare), so what was drawn or kept with another share is drawn anew.
+		const paged = this.sketchWanted(postOn) && !!this.compositeGroup && !!this.sketchReady();
+		const pageDrawn = paged ? this.lighting?.post.sketchbook : undefined;
+		const pageShare = pageDrawn ? sketchbookReflected(pageDrawn, [0, 0, 0]).share : null;
+		if (pageShare !== this.pageShare) {
+			this.pageShare = pageShare;
+			this.glowHeld = false;
+			this.placeHeld = false;
+			this.reflStale();
+		}
 		this.setCamera(camera);
 		const litBits = this.litBits();
 		// Before anything of the frame is encoded: see releaseIdle.
@@ -10294,10 +10340,12 @@ fn at(c: vec2i) -> u32 {
 				pass.end();
 				encoder = this.cut(encoder, "composite");
 				pageLaid = true;
-				// The picked parts' mask: for what is kept in colour, and for an edge fade from them.
+				// The picked parts' mask: for what the page leaves alone, and for an edge fade from them.
 				const fromPicked = drawnBy.edgeFadeShape === "Selection" && drawnBy.edgeFade > 0;
 				const kept =
-					drawnBy.keepSelection || fromPicked ? this.drawKept(encoder, sketch, sketch.sized) : null;
+					drawnBy.ignoreSelection || fromPicked
+						? this.drawKept(encoder, sketch, sketch.sized)
+						: null;
 				this.sketchMoving = cameraMoved
 					? Math.min(1, this.sketchMoving + 1 / 3)
 					: Math.max(0, this.sketchMoving - 1 / 20);
@@ -10343,6 +10391,7 @@ fn at(c: vec2i) -> u32 {
 						width: this.width,
 						height: this.height,
 						moving: this.sketchMoving,
+						sky: this.skyAbove,
 						focus:
 							drawnBy.focusLines > 0
 								? sketchbookFocus(this.selectionBoxes, this.frameVp, this.width, this.height)
@@ -12923,7 +12972,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			this.ssrBind = null;
 		}
 		const from = this.ssrSeenFrom;
-		const block = ssrBlock(settings, q, from && { ...from, levels: size.levels }, this.focalNow);
+		// Under a SketchbookEffect's page, less of it by the page's Reflections.
+		const shown =
+			this.pageShare === null
+				? settings
+				: { ...settings, intensity: settings.intensity * this.pageShare };
+		const block = ssrBlock(shown, q, from && { ...from, levels: size.levels }, this.focalNow);
 		this.device.queue.writeBuffer(this.ssrUniform, 0, block as Float32Array<ArrayBuffer>);
 		// What says which parts reflect, Intensity and the weights: kept apart,
 		// and numbered anew when either changes, for ssrRows.

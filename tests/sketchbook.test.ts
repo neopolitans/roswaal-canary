@@ -19,6 +19,7 @@ import {
 	newRoswaalObject,
 	roswaalClassesFor,
 	settingWrite,
+	withEverySetting,
 } from "../src/core/rbx/roswaalEdit.js";
 import {
 	explorerIconOf,
@@ -42,6 +43,7 @@ import {
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
+	SKETCHBOOK_SKY_STYLES,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PALETTES,
@@ -124,7 +126,7 @@ const DEFAULT_EFFECT: SketchbookEffectSettings = {
 	paperTone: [244 / 255, 238 / 255, 226 / 255],
 	edgeFade: 0.3,
 	distanceFade: 0,
-	keepSelection: false,
+	ignoreSelection: false,
 	hatchStyle: "Crosshatch",
 	shadingStyle: "Wash",
 	paperType: "Sketchbook",
@@ -227,7 +229,9 @@ describe("SketchbookEffect, the class", () => {
 			"PaperTone:color",
 			"EdgeFade:number",
 			"DistanceFade:number",
-			"KeepSelection:bool",
+			"FocusDistance:number",
+			"InFocusRadius:number",
+			"IgnoreSelection:bool",
 			"HatchStyle:enum",
 			"ShadingStyle:enum",
 			"PaperType:enum",
@@ -248,6 +252,8 @@ describe("SketchbookEffect, the class", () => {
 			"Age:number",
 			"Fold:bool",
 			"NeonBloom:number",
+			"Reflections:number",
+			"SkyStyle:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -259,6 +265,7 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_EDGE_FADE_SHAPES],
 			[...SKETCHBOOK_PALETTES],
 			[...SKETCHBOOK_HATCH_BY],
+			[...SKETCHBOOK_SKY_STYLES],
 		]);
 	});
 
@@ -277,7 +284,7 @@ describe("SketchbookEffect, the class", () => {
 		expect(written.LineDetail).toBe(0.5);
 		expect(written.PaperType).toBe("Sketchbook");
 		expect(written.EdgeStyle).toBe("Ragged");
-		expect(written.KeepSelection).toBe(false);
+		expect(written.IgnoreSelection).toBe(false);
 		expect(written.LineWidth).toBeCloseTo(1.6, 6);
 		expect(newRoswaalObject("SketchbookEffect", "Workspace")).toMatch(/is added in Lighting/);
 	});
@@ -294,7 +301,7 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.wash).toBe(0.6);
 		expect(effect.edgeFade).toBe(0.3);
 		expect(effect.distanceFade).toBe(0);
-		expect(effect.keepSelection).toBe(false);
+		expect(effect.ignoreSelection).toBe(false);
 		expect(effect.hatchStyle).toBe("Crosshatch");
 		expect(effect.shadingStyle).toBe("Wash");
 		expect(effect.lineStyle).toBe("Ink");
@@ -305,13 +312,49 @@ describe("a place's SketchbookEffect, as read", () => {
 		effect.paperTone.forEach((c, k) => expect(c).toBeCloseTo([244, 238, 226][k] / 255, 6));
 	});
 
+	it("reads KeepSelection, the name IgnoreSelection had, where it has none of its own", () => {
+		expect(read(folder("SketchbookEffect", { KeepSelection: bool(true) }))?.ignoreSelection).toBe(
+			true,
+		);
+		// Its own name beside the old one: its own.
+		expect(
+			read(folder("SketchbookEffect", { KeepSelection: bool(true), IgnoreSelection: bool(false) }))
+				?.ignoreSelection,
+		).toBe(false);
+	});
+
+	it("writes IgnoreSelection for KeepSelection when its settings are completed, and no KeepSelection", () => {
+		const old = folder("SketchbookEffect", { KeepSelection: bool(true) });
+		const blob = old.props.get("AttributesSerialize")?.value as Uint8Array;
+		const written = withEverySetting(old, attributeEntries(blob) ?? []);
+		const names = written.map((e) => e.name);
+		expect(names).not.toContain("KeepSelection");
+		expect(names.filter((n) => n === "IgnoreSelection")).toHaveLength(1);
+		// Read back from what was written: the value it held.
+		const again = folder("SketchbookEffect");
+		again.props.set("AttributesSerialize", {
+			type: "x",
+			value: encodeAttributes(written),
+		} as never);
+		expect(read(again)?.ignoreSelection).toBe(true);
+		expect(roswaalObject(again)?.values.Intensity).toBe(1);
+		// One with nothing of the old name is completed as ever.
+		const fresh = folder("SketchbookEffect");
+		const whole = withEverySetting(
+			fresh,
+			attributeEntries(fresh.props.get("AttributesSerialize")?.value as Uint8Array) ?? [],
+		);
+		expect(whole.map((e) => e.name)).not.toContain("KeepSelection");
+		expect(whole.find((e) => e.name === "IgnoreSelection")).toBeDefined();
+	});
+
 	it("reads what is set, each number within its range", () => {
 		const effect = read(
 			folder("SketchbookEffect", {
 				Intensity: double(0.4),
 				LineWidth: double(40),
 				Wash: double(-1),
-				KeepSelection: bool(false),
+				IgnoreSelection: bool(false),
 				HatchStyle: text("Stipple"),
 				ShadingStyle: text("Pencil"),
 				LineStyle: text("Brush"),
@@ -322,7 +365,7 @@ describe("a place's SketchbookEffect, as read", () => {
 			intensity: 0.4,
 			lineWidth: 6,
 			wash: 0,
-			keepSelection: false,
+			ignoreSelection: false,
 			hatchStyle: "Stipple",
 			shadingStyle: "Pencil",
 			lineStyle: "Brush",

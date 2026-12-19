@@ -370,8 +370,8 @@ export interface SketchbookEffectSettings {
 	edgeFade: number;
 	/** Studs past which the page is left a drawing; 0 never. */
 	distanceFade: number;
-	/** With something selected, it alone is painted. */
-	keepSelection: boolean;
+	/** With something selected, it is left as the place draws it. */
+	ignoreSelection: boolean;
 	hatchStyle: SketchbookHatchStyle;
 	shadingStyle: SketchbookShadingStyle;
 	paperType: SketchbookPaperType;
@@ -405,6 +405,17 @@ export interface SketchbookEffectSettings {
 	fold?: boolean;
 	/** 0 to 1: how far Neon's glow is painted as a bloom in the paper instead. */
 	neonBloom?: number;
+	/**
+	 * 0 to 1: how much of what the place reflects is painted. Left out, all
+	 * of it, as a page was drawn before there was the setting.
+	 */
+	reflections?: number;
+	/** Studs from the camera the page is painted about; 0 or left out, all of it. */
+	focusDistance?: number;
+	/** Studs either side of `focusDistance` painted whole. */
+	inFocusRadius?: number;
+	/** What the sky is on the page. Left out, Scene. */
+	skyStyle?: SketchbookSkyStyle;
 	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
@@ -454,6 +465,12 @@ export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Ton
 export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
+/**
+ * What the sky is on the page. Scene is the sky as the place draws it,
+ * painted as the rest is, and the page as it was first drawn; Paper leaves
+ * it bare; Wash lays one soft tone for it.
+ */
+export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
 /** The finished page's colours. Natural is the page's own. */
 export type SketchbookPalette = "Natural" | "Sepia" | "Blueprint" | "Duotone" | "Monochrome";
 
@@ -489,7 +506,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		paperTone: colour(v.PaperTone),
 		edgeFade: v.EdgeFade as number,
 		distanceFade: v.DistanceFade as number,
-		keepSelection: v.KeepSelection === true,
+		ignoreSelection: v.IgnoreSelection === true,
 		hatchStyle: v.HatchStyle as SketchbookHatchStyle,
 		shadingStyle: v.ShadingStyle as SketchbookShadingStyle,
 		paperType: v.PaperType as SketchbookPaperType,
@@ -510,6 +527,10 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		age: v.Age as number,
 		fold: v.Fold === true,
 		neonBloom: v.NeonBloom as number,
+		reflections: v.Reflections as number,
+		focusDistance: v.FocusDistance as number,
+		inFocusRadius: v.InFocusRadius as number,
+		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		...(Object.keys(materials).length > 0 ? { materials } : {}),
 	};
 }

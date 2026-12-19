@@ -24,7 +24,7 @@
  *   sample a pixel, for the page to read while the depth itself is the
  *   pass's own;
  * - kept: where the selection's boxes hold the surface on screen, when the
- *   selection alone is painted;
+ *   selection is left as the frame has it;
  * - wash: the frame at half size, blurred across then down within a surface,
  *   for the flat washes and for where a wash's border lies;
  * - spread: how near the selection each part of the page is, when the edge
@@ -55,6 +55,7 @@ import type {
 	SketchbookPalette,
 	SketchbookPaperType,
 	SketchbookShadingStyle,
+	SketchbookSkyStyle,
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
@@ -136,8 +137,25 @@ export interface SketchbookSettings {
 	colorTransparency: number;
 	/** Past about this many studs the page is left as a sketch; 0 never. */
 	distanceFade: number;
-	/** With something selected, it alone is painted, and the rest left a drawing. */
-	keepSelection: boolean;
+	/**
+	 * The studs from the eye the page is painted about, as a
+	 * DepthOfFieldEffect's FocusDistance: nearer and farther than
+	 * `inFocusRadius` from it the page is left as a sketch. 0 paints it all.
+	 * Beside `distanceFade`, which stays a far cut of its own: a page with
+	 * both is painted where neither leaves it out.
+	 */
+	focusDistance: number;
+	/** The studs either side of `focusDistance` painted whole. */
+	inFocusRadius: number;
+	/**
+	 * What the sky is on the page, the sky being wherever the frame's depth
+	 * holds no part. Scene: the frame's sky, painted as the rest is. Paper:
+	 * left bare. Wash: one soft tone laid for it, the tone a reflection sees
+	 * for a sky (`sketchbookSkyTone`, of SketchbookFrame.sky).
+	 */
+	skyStyle: SketchbookSkyStyle;
+	/** With something selected, it is left as the frame has it, and the rest is the page. */
+	ignoreSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
 	steadyHand: number;
 	/** The finished page's colours: see SKETCHBOOK_PALETTE_COLOURS. */
@@ -239,7 +257,10 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	shadingTransparency: 0,
 	colorTransparency: 0,
 	distanceFade: 0,
-	keepSelection: false,
+	focusDistance: 0,
+	inFocusRadius: 10,
+	skyStyle: "Scene",
+	ignoreSelection: false,
 	steadyHand: 0.7,
 	palette: "Natural",
 	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
@@ -300,6 +321,7 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Soft",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
 	"Margins",
@@ -409,7 +431,10 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		paperColor: [...effect.paperTone],
 		edgeFade: effect.edgeFade,
 		distanceFade: effect.distanceFade,
-		keepSelection: effect.keepSelection,
+		focusDistance: effect.focusDistance ?? d.focusDistance,
+		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
+		skyStyle: effect.skyStyle ?? d.skyStyle,
+		ignoreSelection: effect.ignoreSelection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
 		paperType: effect.paperType,
@@ -427,6 +452,55 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		aerialPerspective: effect.aerialPerspective,
 		boil: effect.boil,
 		boilRate: effect.boilRate,
+	};
+}
+
+/** How much of a sky's own colour is taken out of the tone a page's reflections see for it. */
+export const SKETCHBOOK_SKY_GREYED = 0.6;
+/** How far that tone is then taken toward the bare paper. */
+export const SKETCHBOOK_SKY_PAPER = 0.5;
+
+/**
+ * A page's own tone for a sky, in linear light: `sky` (a Sky's images'
+ * mean, or the made sky's own colours' mean, linear) with most of its
+ * colour taken out, then half way to the bare paper `paper` (each part 0 to
+ * 1, as it is set), which lightens a dark sky's. What a reflection sees
+ * for a sky under a page, and what SkyStyle Wash lays for one.
+ */
+export function sketchbookSkyTone(
+	paper: readonly number[],
+	sky: readonly number[],
+): [number, number, number] {
+	const unit = (v: number) => Math.min(1, Math.max(0, v));
+	const grey = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2];
+	return [0, 1, 2].map((k) => {
+		const soft = sky[k] + (grey - sky[k]) * SKETCHBOOK_SKY_GREYED;
+		return soft + (unit(paper[k]) ** 2.2 - soft) * SKETCHBOOK_SKY_PAPER;
+	}) as [number, number, number];
+}
+
+/**
+ * What the place reflects while a page is drawn of it, for the place's own
+ * shader (webgpu.ts's U.page).
+ *
+ * `tone`: the sky as a reflection sees it, in place of the sky itself. A
+ * Sky's images in a metal are a second picture inside the page, and a dark,
+ * strongly coloured one floods every metal with its colour (a space Sky's
+ * blue, a capture of 19 Dec 2026). So a reflection sees one soft tone that
+ * belongs on the page: `sketchbookSkyTone`.
+ *
+ * `share`: how much of its reflections a part is drawn with, Reflections;
+ * and by Intensity, as the frame under a faint page is the place's own.
+ */
+export function sketchbookReflected(
+	effect: Pick<SketchbookEffectSettings, "reflections" | "intensity" | "paperTone">,
+	sky: readonly number[],
+): { tone: [number, number, number]; share: number } {
+	const unit = (v: number) => Math.min(1, Math.max(0, v));
+	const reflections = unit(effect.reflections ?? 1);
+	return {
+		tone: sketchbookSkyTone(effect.paperTone, sky),
+		share: 1 + (reflections - 1) * unit(effect.intensity),
 	};
 }
 
@@ -568,6 +642,11 @@ export interface SketchbookFrame {
 	 */
 	moving?: number;
 	/**
+	 * The sky's colour, linear: a Sky's images' mean, or the made sky's own
+	 * colours'. What SkyStyle Wash makes its tone of; without, white.
+	 */
+	sky?: readonly number[];
+	/**
 	 * Where focus lines run to, and how far round it they stop short: x and y
 	 * as shares of the width and the height from the top left, the radius in
 	 * the view's half heights. The selection's, from `sketchbookFocus`;
@@ -644,7 +723,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 112;
+export const SKETCHBOOK_FLOATS = 116;
 
 /**
  * The sun's shadow maps as the view draws and reads them, for a page
@@ -832,7 +911,7 @@ function unproject(inv: Float64Array, x: number, y: number, depth: number): numb
 export function sketchbookUniforms(
 	settings: SketchbookSettings,
 	frame: SketchbookFrame,
-	/** The selection alone is painted: there is one, and the settings keep it. */
+	/** The selection is left as the frame has it: there is one, and the settings say so. */
 	keeping = false,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
@@ -924,7 +1003,15 @@ export function sketchbookUniforms(
 	);
 	// From the selection only with one to fade from: without, the first shape.
 	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
-	out.set([s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape), 0, 0, 0], 84);
+	out.set(
+		[
+			s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape),
+			Math.max(0, s.focusDistance),
+			s.focusDistance > 0 ? Math.max(0, s.inFocusRadius) : 0,
+			0,
+		],
+		84,
+	);
 	const within = (v: number) => Math.min(1, Math.max(0, v));
 	// The palette's two colours, and what luminance it reads as bare paper:
 	// the paper's as it is set, so a darker type of paper is a darker sheet in
@@ -983,6 +1070,12 @@ export function sketchbookUniforms(
 	const bloom = glow && glow.gain > 0 ? unit(s.neonBloom) : 0;
 	out.set([unit(s.age), s.fold ? 1 : 0, bloom, bloom > 0 && glow ? glow.gain : 0], 104);
 	if (bloom > 0 && glow) out.set(glow.rect, 108);
+	// The sky's style, and for a wash its tone as the frame's colours are: the display's.
+	const skyStyle = Math.max(0, SKETCHBOOK_SKY_STYLES.indexOf(s.skyStyle));
+	if (skyStyle > 0) {
+		const tone = sketchbookSkyTone(s.paperColor, frame.sky ?? [1, 1, 1]);
+		out.set([...tone.map((c) => within(c) ** (1 / 2.2)), skyStyle], 112);
+	}
 	return out;
 }
 
@@ -1167,7 +1260,7 @@ struct Sketch {
 	wash: vec4f,
 	// Hatching, its spacing, bands, the creases' reach.
 	hatch: vec4f,
-	// Edge fade, distance fade, whether the selection alone is painted, pixels to one of a view 1080 high.
+	// Edge fade, distance fade, whether the selection is left as the frame has it, pixels to one of a view 1080 high.
 	fade: vec4f,
 	// The hatching's style and the shading's, each its place in its list, how much of the picture is the page, and how far the hand is steadied for the camera moving.
 	style: vec4f,
@@ -1181,7 +1274,9 @@ struct Sketch {
 	// How much of the lines, of the hatching and of the colour is laid, each
 	// from 0 to 1; then how far the edge fade is moved in from its edge.
 	layers: vec4f,
-	// The edge fade's shape, its place in its list.
+	// The edge fade's shape, its place in its list; then the studs from the
+	// eye the page is painted about (0, all of it), and the studs either side
+	// of that painted whole.
 	shape: vec4f,
 	// The palette, its place in its list (0 the page's own colours); its dark
 	// colour and its light, each three bytes in one number; and how much of
@@ -1203,6 +1298,9 @@ struct Sketch {
 	aged: vec4f,
 	// The pixels the glow's blurs hold a glow in, from one corner to past the other.
 	glow: vec4f,
+	// The page's own tone for a sky, as the frame's colours are; and the sky's
+	// style, its place in its list (0 the frame's own sky).
+	sky: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -1246,6 +1344,28 @@ fn placeAt(pixel: vec2f, depth: f32) -> vec3f {
 
 fn luma(c: vec3f) -> f32 {
 	return dot(c, vec3f(0.299, 0.587, 0.114));
+}
+
+// A colour held to what it was made from: no more of colour than base
+// has (its most part less its least), and no more saturated (that over its
+// most). Taken toward its own grey, so its tone is the one it was given.
+fn heldTo(c: vec3f, base: vec3f) -> vec3f {
+	let most = max(c.r, max(c.g, c.b));
+	let now = most - min(c.r, min(c.g, c.b));
+	if (now <= 1e-5) {
+		return c;
+	}
+	let baseMost = max(base.r, max(base.g, base.b));
+	let was = baseMost - min(base.r, min(base.g, base.b));
+	let grey = luma(c);
+	var keep = min(1.0, was / now);
+	// With a share k of its colour kept it is k * now over grey + k * (most - grey) saturated.
+	let saturated = was / max(baseMost, 1e-5);
+	let room = now - saturated * (most - grey);
+	if (room > 1e-6) {
+		keep = min(keep, saturated * grey / room);
+	}
+	return mix(vec3f(grey), c, keep);
 }
 `;
 
@@ -1771,6 +1891,7 @@ const PAGE_OWN: readonly [string, string][] = [
  * what was there aside: so the page goes toward the glow's hue on the bare
  * paper, lighter than a dark wash round it, and not toward light added to
  * it. At its rim, where a bloom dries last, the pigment gathers in a tide mark.
+ * Laid by as much as the page is painted there, as its colour is.
  */
 const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 		let run = (twoNoises(q * 0.012 + 2.7) - 0.5) * 34.0 * unit + (vec2f(slow, slower) - 0.5) * 40.0 * unit;
@@ -1783,20 +1904,29 @@ const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 			let most = max(shone.r, max(shone.g, shone.b));
 			let pooled = slowCloud(q * 0.009 + 5.5);
 			let feathered = twoNoises(q * 0.06 + 14.1).y;
-			let wet = clamp(pow(most, 0.6) * sk.aged.z * (0.6 + (pooled - 0.5) * 1.5 + (feathered - 0.5) * 0.5), 0.0, 1.0);
+			// Only where the glow itself reaches: the far tail of its wide blur,
+			// a few hundredths of the display's range across a whole frame,
+			// was raised by the root below and the page's noises into tide
+			// marks far from any Neon.
+			let reached = smoothstep(0.03, 0.12, most);
+			let wet = clamp(pow(most, 0.6) * sk.aged.z * reached * (0.6 + (pooled - 0.5) * 1.5 + (feathered - 0.5) * 0.5), 0.0, 1.0);
 			let rim = smoothstep(0.05, 0.13, wet) * (1.0 - smoothstep(0.13, 0.3, wet));
 			let grains = 1.0 + (0.5 - height) * 1.8 * sk.sheet.x;
 			let laid = clamp(smoothstep(0.08, 0.75, wet) * grains, 0.0, 1.0);
 			let hue = shone / max(most, 1e-3);
-			page = mix(page, paper * mix(vec3f(1.0), hue, 0.85), laid * 0.9);
-			page *= mix(vec3f(1.0), mix(hue, hue * hue, 0.5), rim * 0.45 * grains);
+			// Only where the page is painted: past its edge, a distance or a
+			// focus the paper is bare, and a bloom there was colour on a sheet
+			// with none (a capture, 19 Dec 2026).
+			page = mix(page, paper * mix(vec3f(1.0), hue, 0.85), laid * 0.9 * paint);
+			page *= mix(vec3f(1.0), mix(hue, hue * hue, 0.5), rim * 0.45 * grains * paint);
 		}
 	}
 `;
 
 /** The extended page's last lines: what is kept is the frame's own pixel, to the bit where it is wholly kept. */
-const PAGE_KEPT = /* wgsl */ `	let shown = mix(frame, page, sk.style.z * (1.0 - keptHere));
-	return vec4f(select(shown, frame, keptHere >= 1.0), 1.0);`;
+const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere, alone);
+	let shown = mix(frame, page, sk.style.z * (1.0 - left));
+	return vec4f(select(shown, frame, left >= 1.0), 1.0);`;
 
 /**
  * The page's shader. `extended`: the page that reads each pixel's slot, and
@@ -2258,7 +2388,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 
 	// How much is painted here: less toward the screen's edges (the border
 	// broken as a loaded brush leaves it, and dry over the paper's peaks),
-	// less with distance; or, with a selection kept, the selection alone.
+	// less with distance.
 	let outward = abs(uv * 2.0 - 1.0);
 	var field = 1.0 - pow(pow(outward.x, 4.0) + pow(outward.y, 4.0), 0.25);
 	// The other shapes: how far in from the screen's edges, in half heights
@@ -2317,9 +2447,26 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		let reach = away * (1.0 + (slow - 0.5) * 0.5);
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
 	}
+	if (sk.shape.y > 0.0) {
+		// A focus: painted whole within its radius of the distance, and left
+		// a drawing nearer and farther. It ends as a wash does, at a hard
+		// broken edge and not a gradient, about a tenth as far again past the
+		// band as the band's far side is from the eye, and nowhere inside
+		// it. The sky is past any focus.
+		let outside = max(abs(away - sk.shape.y) - sk.shape.z, 0.0);
+		let over = max((sk.shape.y + sk.shape.z) * 0.25, 1.0);
+		let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
+		paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
+	}
+	if (sky && sk.sky.w > 0.5 && sk.sky.w < 1.5) {
+		// The sky left bare paper.
+		paint = 0.0;
+	}
+	// The selection, where the page leaves it alone: what is being worked on
+	// is seen as the place draws it, by as much of the pixel as is its own.
+	var alone = 0.0;
 	if (sk.fade.z > 0.0) {
-		// Whole wherever it is on the page: it is what is being worked on.
-		paint = textureLoad(keptIn, pixel, 0).r;
+		alone = textureLoad(keptIn, pixel, 0).r;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a
@@ -2345,6 +2492,12 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		flatten = min(sk.wash.x * 1.4, 1.0);
 	}
 	var colour = mix(frame, washed, flatten);
+	if (sky && sk.sky.w > 1.5) {
+		// The sky one soft wash of its tone, laid as any colour is.
+		colour = sk.sky.rgb;
+	}
+	// What the colour is made from, for a coat's limit: see heldTo.
+	let given = colour;
 	let lit = luma(washed);
 	// A wash's border: where the blurred frame changes across a few pixels.
 	let span = 3.0 * unit / sk.size.xy;
@@ -2454,6 +2607,15 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		);
 	}
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
+	if (coat || gouache || marker) {
+		// What steps tone into opaque coats is no more coloured than the frame
+		// under it. A dark, strongly coloured surface (a deep blue has a
+		// tenth of a grey's tone) was raised whole to its step, every part
+		// by as much, and came out at full strength: flat electric blue
+		// where the place was nearly black (a capture, 19 Dec 2026). Now the
+		// step is raised in grey past the colour the frame has there.
+		colour = heldTo(colour, given);
+	}
 
 	let lifted = twoNoises(q * 0.05 + 3.3 + sk.boil.yz).x * 0.6 + twoNoises(q * 0.21 + sk.boil.yz).y * 0.4;
 	var paper = sk.paper.rgb * (1.0 + tooth * 0.14) * (0.985 + (slower - 0.5) * 0.03);
@@ -2815,7 +2977,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	if (sk.aged.y > 0.5) {
 		page = min(page * foldShade(q, height), vec3f(1.0));
 	}
-${extended ? PAGE_KEPT : "\treturn vec4f(mix(frame, page, sk.style.z), 1.0);"}
+${extended ? PAGE_KEPT : "\treturn vec4f(mix(frame, page, sk.style.z * (1.0 - alone)), 1.0);"}
 }
 `;
 }
@@ -3338,7 +3500,7 @@ export class SketchbookPasses {
 	 * for), both the output's size, and the sun's shadow maps where the
 	 * caller has them, for a page hatched by light. `selection`: the boxes of what is
 	 * selected, where there is something picked among them, or a mask of it
-	 * the caller drew; it is kept in colour alone where the settings say so,
+	 * the caller drew; it is left as the frame has it where the settings say so,
 	 * and is what an edge fade shaped by the selection fades from.
 	 * `into`: the targets to draw into, the output's size, where the caller
 	 * keeps them (`sketchbookTargets`). Then `lay` draws the page.
@@ -3357,7 +3519,7 @@ export class SketchbookPasses {
 		const t = into ?? this.sized(frame.width, frame.height);
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
-		const keeping = settings.keepSelection && (!!mask || !!boxes);
+		const keeping = settings.ignoreSelection && (!!mask || !!boxes);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		// The sun's maps only for a page that reads them: any other is given the blank.

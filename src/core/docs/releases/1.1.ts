@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-canary.415",
+		date: "2026-12-19",
+		headline: "Capture: screenshots and videos of the 3D view.",
+		added: [
+			"A Capture button in the 3D view's bar, canary builds only: Capture Screenshot saves a PNG of the place alone, without outlines or handles, at the view's size, 2x, 4K or a size of your own, once the picture has settled; Capture Video records the view until Stop.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.414",
 		date: "2026-12-19",
 		headline: "Undo and Redo select what they changed.",

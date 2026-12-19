@@ -214,6 +214,9 @@ export const ICONS = {
 	/** Edit Pivot: the pivot's ring, with its three axes going out from it. */
 	vpPivot:
 		"M400-480A80 80 0 1 0 560-480A80 80 0 1 0 400-480M480-560V-840M560-480H840M424-424L240-240",
+	/** Capture: a camera, its lens in the middle. */
+	vpCapture:
+		"M160-680H320L380-760H580L640-680H800V-200H160ZM360-440A120 120 0 1 0 600-440A120 120 0 1 0 360-440",
 	vpProperties:
 		"M200-760H760V-200H200ZM280-640H360M440-640H680M280-480H360M440-480H680M280-320H360M440-320H680",
 	// Material Symbols' speed: the Rendering panel.
@@ -305,5 +308,6 @@ export const STROKED: Partial<Record<string, number>> = {
 	vpProperties: 64,
 	vpSnap: 64,
 	vpPivot: 64,
+	vpCapture: 64,
 	vpGlobe: 64,
 };

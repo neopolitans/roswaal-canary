@@ -155,7 +155,7 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(112);
+		expect(SKETCHBOOK_FLOATS).toBe(116);
 		expect(Array.from(page.subarray(80, 88))).toEqual([1, 1, 1, 0, 0, 0, 0, 0]);
 		// What the layers and the fade are worked into, each as it was told before them:
 		// the line's tint, the hatching's strength, the edge fade's border.

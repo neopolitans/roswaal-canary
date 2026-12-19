@@ -9259,6 +9259,8 @@ fn at(c: vec2i) -> u32 {
 	 * while no page is drawn over the frame, and the place is as it ever was.
 	 */
 	private pageShare: number | null = null;
+	/** The sky's colour as a page reads it, linear: a Sky's images' mean where they are drawn, else the made sky's two colours'. */
+	private skyAbove: number[] = [1, 1, 1];
 	/** Texture resolution's levels smaller, added to the bias: see setTextureDetail. */
 	private lookStep = 0;
 
@@ -9303,12 +9305,12 @@ fn at(c: vec2i) -> u32 {
 		// A page's reflections: see U.page. The sky they see is a Sky's images'
 		// mean where those are drawn, and else the made sky's own two colours'.
 		const page = this.pageShare === null ? null : this.lighting.post.sketchbook;
+		const l = this.lighting;
+		this.skyAbove =
+			skyImages && l.skyMean ? l.skyMean : l.zenith.map((c, k) => (c + l.horizon[k]) / 2);
 		if (page) {
-			const l = this.lighting;
-			const above =
-				skyImages && l.skyMean ? l.skyMean : l.zenith.map((c, k) => (c + l.horizon[k]) / 2);
 			u[83] = 1;
-			u.set([...sketchbookReflected(page, above).tone, this.pageShare ?? 1], 92);
+			u.set([...sketchbookReflected(page, this.skyAbove).tone, this.pageShare ?? 1], 92);
 		} else {
 			u[95] = 1;
 		}
@@ -10381,6 +10383,7 @@ fn at(c: vec2i) -> u32 {
 						width: this.width,
 						height: this.height,
 						moving: this.sketchMoving,
+						sky: this.skyAbove,
 						focus:
 							drawnBy.focusLines > 0
 								? sketchbookFocus(this.selectionBoxes, this.frameVp, this.width, this.height)

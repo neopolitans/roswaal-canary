@@ -414,6 +414,8 @@ export interface SketchbookEffectSettings {
 	focusDistance?: number;
 	/** Studs either side of `focusDistance` painted whole. */
 	inFocusRadius?: number;
+	/** What the sky is on the page. Left out, Scene. */
+	skyStyle?: SketchbookSkyStyle;
 	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
@@ -463,6 +465,12 @@ export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Ton
 export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
+/**
+ * What the sky is on the page. Scene is the sky as the place draws it,
+ * painted as the rest is, and the page as it was first drawn; Paper leaves
+ * it bare; Wash lays one soft tone for it.
+ */
+export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
 /** The finished page's colours. Natural is the page's own. */
 export type SketchbookPalette = "Natural" | "Sepia" | "Blueprint" | "Duotone" | "Monochrome";
 
@@ -522,6 +530,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		reflections: v.Reflections as number,
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
+		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		...(Object.keys(materials).length > 0 ? { materials } : {}),
 	};
 }

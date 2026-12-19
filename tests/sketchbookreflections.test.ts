@@ -16,6 +16,8 @@
  * - A coat (Flat, Gouache, Marker) is nowhere more coloured than the frame
  *   under it, pixel by pixel.
  * - A focus paints its band whole and leaves the near and the far a drawing.
+ * - A bloom of Neon's glow is laid only where the page is painted.
+ * - SkyStyle: the sky as the frame has it, bare paper, or one soft wash.
  *
  * Drawn on Dawn; without an adapter those tests are skipped.
  * SKETCHBOOK_CAPTURES names a folder to write the frames into as PNGs.
@@ -190,6 +192,22 @@ describe("SketchbookEffect's Reflections and focus, the settings", () => {
 		expect(told({})).toEqual([0, 0, 0, 0]);
 		expect(told({ focusDistance: 0, inFocusRadius: 25 })).toEqual([0, 0, 0, 0]);
 		expect(told({ focusDistance: 40, inFocusRadius: 6 })).toEqual([0, 40, 6, 0]);
+		// The sky's style and its wash's tone: nothing told for the frame's own sky.
+		const sky = (effect: Partial<SketchbookEffectSettings>) =>
+			Array.from(
+				sketchbookUniforms(sketchbookSettings({ ...EFFECT, ...effect }), {
+					...frame,
+					sky: [0.004, 0.02, 0.5],
+				}).subarray(112, 116),
+			);
+		expect(sky({})).toEqual([0, 0, 0, 0]);
+		expect(sky({ skyStyle: "Scene" })).toEqual([0, 0, 0, 0]);
+		expect(sky({ skyStyle: "Paper" })[3]).toBe(1);
+		const wash = sky({ skyStyle: "Wash" });
+		expect(wash[3]).toBe(2);
+		// Light, and a little blue: the display's values of sketchbookSkyTone.
+		expect(Math.min(...wash.slice(0, 3))).toBeGreaterThan(0.6);
+		expect(wash[2]).toBeGreaterThan(wash[0]);
 		// An effect from before there was a focus: none.
 		expect(sketchbookSettings(EFFECT).focusDistance).toBe(SKETCHBOOK_DEFAULTS.focusDistance);
 		expect(SKETCHBOOK_DEFAULTS.focusDistance).toBe(0);
@@ -401,6 +419,17 @@ function apartIn(a: Uint8Array, b: Uint8Array, r: Rect): number {
 			n += 3;
 		}
 	return sum / Math.max(1, n);
+}
+
+/** A rectangle's bytes of a frame, rows packed. */
+function crop(frame: Uint8Array, r: Rect): Uint8Array {
+	const out = new Uint8Array((r.x1 - r.x0) * (r.y1 - r.y0) * 4);
+	for (let y = r.y0; y < r.y1; y++)
+		out.set(
+			frame.subarray((y * WIDTH + r.x0) * 4, (y * WIDTH + r.x1) * 4),
+			(y - r.y0) * (r.x1 - r.x0) * 4,
+		);
+	return out;
 }
 
 /** Bytes that differ between two frames. */
@@ -946,6 +975,59 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		expect(blue(bare, false), said.join("\n")).toBe(0);
 		expect(differing(bare, none), said.join("\n")).toBe(0);
 		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
+
+	it("draws the sky as the frame has it, as bare paper, or as one soft wash", async () => {
+		const { place: scene, lighting } = hall();
+		const v = await viewOf(scene);
+		// The made sky, strongly blue.
+		const blue = { ...lighting, zenith: [0.05, 0.2, 0.9], horizon: [0.2, 0.4, 0.9] };
+		const page = (effect: Partial<SketchbookEffectSettings>) =>
+			v.drawn(lit(blue, v.features, effect, null));
+		const left = await page({});
+		const asScene = await page({ skyStyle: "Scene" });
+		const paper = await page({ skyStyle: "Paper" });
+		const wash = await page({ skyStyle: "Wash" });
+		// Nothing painted anywhere: the bare paper, pixel for pixel.
+		const bare = await page({ edgeFade: 1 });
+		for (const [name, frame] of [
+			["scene", asScene],
+			["paper", paper],
+			["wash", wash],
+		] as const)
+			savePng(`sky-style-${name}`, frame);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// The sky over the far wall, between the pillars, and the floor before the eye.
+		const above = { x0: 400, x1: 560, y0: 20, y1: 90 };
+		const floor = FLOOR();
+		const colour = (frame: Uint8Array, r: Rect) => {
+			const sum = [0, 0, 0];
+			for (let y = r.y0; y < r.y1; y++)
+				for (let x = r.x0; x < r.x1; x++)
+					for (let k = 0; k < 3; k++) sum[k] += frame[(y * WIDTH + x) * 4 + k];
+			return sum.map((c) => Math.round(c / ((r.x1 - r.x0) * (r.y1 - r.y0))));
+		};
+		const said = [
+			`the sky: ${colour(asScene, above)} as the frame has it (chroma ${seenIn(asScene, above).chroma.toFixed(1)}), ${colour(paper, above)} as paper, ${colour(wash, above)} as a wash (chroma ${seenIn(wash, above).chroma.toFixed(1)}); the bare paper there ${colour(bare, above)}`,
+			`bytes of the sky from the bare paper: ${differing(crop(paper, above), crop(bare, above))} as paper`,
+			`bytes of the floor from the frame's own sky's page: ${differing(crop(paper, floor), crop(asScene, floor))} as paper, ${differing(crop(wash, floor), crop(asScene, floor))} as a wash`,
+		];
+		saveText("sky-style", said);
+		// Scene is the page as it was.
+		expect(differing(left, asScene), said.join("\n")).toBe(0);
+		expect(seenIn(asScene, above).chroma, said.join("\n")).toBeGreaterThan(60);
+		// Paper: the bare paper, the very pixels.
+		expect(differing(crop(paper, above), crop(bare, above)), said.join("\n")).toBe(0);
+		// Wash: neither, and little of the sky's colour.
+		expect(apartIn(wash, bare, above), said.join("\n")).toBeGreaterThan(4);
+		expect(seenIn(wash, above).chroma, said.join("\n")).toBeLessThan(
+			seenIn(asScene, above).chroma * 0.4,
+		);
+		// What is no sky is painted as it was, whatever the sky's style.
+		expect(differing(crop(paper, floor), crop(asScene, floor)), said.join("\n")).toBe(0);
+		expect(differing(crop(wash, floor), crop(asScene, floor)), said.join("\n")).toBe(0);
 		v.view.destroy();
 		await v.view.gone();
 	}, 480_000);

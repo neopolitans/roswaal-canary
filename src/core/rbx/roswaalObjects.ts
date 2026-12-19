@@ -523,6 +523,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description:
 					"How much of what the place reflects is painted: the sky, the place round the camera and an SSREffect's reflections. 1 paints them as the place has them, 0 none. The sky they show is the page's own soft tone, not the Sky's images.",
 			},
+			{
+				name: "SkyStyle",
+				kind: "enum",
+				// Scene first: the page as it was drawn before there was a choice.
+				items: ["Scene", "Paper", "Wash"],
+				default: "Scene",
+				description:
+					"What the sky is on the page: the sky as the place draws it, painted as everything else is; bare paper; or one soft wash of its tone.",
+			},
 		],
 	},
 	SketchbookMaterialProperties: {

@@ -55,6 +55,7 @@ import type {
 	SketchbookPalette,
 	SketchbookPaperType,
 	SketchbookShadingStyle,
+	SketchbookSkyStyle,
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
@@ -146,6 +147,13 @@ export interface SketchbookSettings {
 	focusDistance: number;
 	/** The studs either side of `focusDistance` painted whole. */
 	inFocusRadius: number;
+	/**
+	 * What the sky is on the page, the sky being wherever the frame's depth
+	 * holds no part. Scene: the frame's sky, painted as the rest is. Paper:
+	 * left bare. Wash: one soft tone laid for it, the tone a reflection sees
+	 * for a sky (`sketchbookSkyTone`, of SketchbookFrame.sky).
+	 */
+	skyStyle: SketchbookSkyStyle;
 	/** With something selected, it is left as the frame has it, and the rest is the page. */
 	ignoreSelection: boolean;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
@@ -251,6 +259,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	focusDistance: 0,
 	inFocusRadius: 10,
+	skyStyle: "Scene",
 	ignoreSelection: false,
 	steadyHand: 0.7,
 	palette: "Natural",
@@ -312,6 +321,7 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Soft",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
 	"Margins",
@@ -423,6 +433,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		distanceFade: effect.distanceFade,
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
+		skyStyle: effect.skyStyle ?? d.skyStyle,
 		ignoreSelection: effect.ignoreSelection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
@@ -450,16 +461,33 @@ export const SKETCHBOOK_SKY_GREYED = 0.6;
 export const SKETCHBOOK_SKY_PAPER = 0.5;
 
 /**
+ * A page's own tone for a sky, in linear light: `sky` (a Sky's images'
+ * mean, or the made sky's own colours' mean, linear) with most of its
+ * colour taken out, then half way to the bare paper `paper` (each part 0 to
+ * 1, as it is set), which lightens a dark sky's. What a reflection sees
+ * for a sky under a page, and what SkyStyle Wash lays for one.
+ */
+export function sketchbookSkyTone(
+	paper: readonly number[],
+	sky: readonly number[],
+): [number, number, number] {
+	const unit = (v: number) => Math.min(1, Math.max(0, v));
+	const grey = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2];
+	return [0, 1, 2].map((k) => {
+		const soft = sky[k] + (grey - sky[k]) * SKETCHBOOK_SKY_GREYED;
+		return soft + (unit(paper[k]) ** 2.2 - soft) * SKETCHBOOK_SKY_PAPER;
+	}) as [number, number, number];
+}
+
+/**
  * What the place reflects while a page is drawn of it, for the place's own
  * shader (webgpu.ts's U.page).
  *
- * `tone`: the sky as a reflection sees it, in linear light, in place of the
- * sky itself. A Sky's images in a metal are a second picture inside the
- * page, and a dark, strongly coloured one floods every metal with its
- * colour (a space Sky's blue, a capture of 19 Dec 2026). So a reflection
- * sees one soft tone that belongs on the page: `sky` (a Sky's images' mean,
- * or the made sky's own colours' mean, linear) with most of its colour
- * taken out, then half way to the bare paper, which lightens a dark sky's.
+ * `tone`: the sky as a reflection sees it, in place of the sky itself. A
+ * Sky's images in a metal are a second picture inside the page, and a dark,
+ * strongly coloured one floods every metal with its colour (a space Sky's
+ * blue, a capture of 19 Dec 2026). So a reflection sees one soft tone that
+ * belongs on the page: `sketchbookSkyTone`.
  *
  * `share`: how much of its reflections a part is drawn with, Reflections;
  * and by Intensity, as the frame under a faint page is the place's own.
@@ -469,13 +497,11 @@ export function sketchbookReflected(
 	sky: readonly number[],
 ): { tone: [number, number, number]; share: number } {
 	const unit = (v: number) => Math.min(1, Math.max(0, v));
-	const grey = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2];
-	const tone = [0, 1, 2].map((k) => {
-		const soft = sky[k] + (grey - sky[k]) * SKETCHBOOK_SKY_GREYED;
-		return soft + (unit(effect.paperTone[k]) ** 2.2 - soft) * SKETCHBOOK_SKY_PAPER;
-	}) as [number, number, number];
 	const reflections = unit(effect.reflections ?? 1);
-	return { tone, share: 1 + (reflections - 1) * unit(effect.intensity) };
+	return {
+		tone: sketchbookSkyTone(effect.paperTone, sky),
+		share: 1 + (reflections - 1) * unit(effect.intensity),
+	};
 }
 
 /**
@@ -616,6 +642,11 @@ export interface SketchbookFrame {
 	 */
 	moving?: number;
 	/**
+	 * The sky's colour, linear: a Sky's images' mean, or the made sky's own
+	 * colours'. What SkyStyle Wash makes its tone of; without, white.
+	 */
+	sky?: readonly number[];
+	/**
 	 * Where focus lines run to, and how far round it they stop short: x and y
 	 * as shares of the width and the height from the top left, the radius in
 	 * the view's half heights. The selection's, from `sketchbookFocus`;
@@ -692,7 +723,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 112;
+export const SKETCHBOOK_FLOATS = 116;
 
 /**
  * The sun's shadow maps as the view draws and reads them, for a page
@@ -1039,6 +1070,12 @@ export function sketchbookUniforms(
 	const bloom = glow && glow.gain > 0 ? unit(s.neonBloom) : 0;
 	out.set([unit(s.age), s.fold ? 1 : 0, bloom, bloom > 0 && glow ? glow.gain : 0], 104);
 	if (bloom > 0 && glow) out.set(glow.rect, 108);
+	// The sky's style, and for a wash its tone as the frame's colours are: the display's.
+	const skyStyle = Math.max(0, SKETCHBOOK_SKY_STYLES.indexOf(s.skyStyle));
+	if (skyStyle > 0) {
+		const tone = sketchbookSkyTone(s.paperColor, frame.sky ?? [1, 1, 1]);
+		out.set([...tone.map((c) => within(c) ** (1 / 2.2)), skyStyle], 112);
+	}
 	return out;
 }
 
@@ -1261,6 +1298,9 @@ struct Sketch {
 	aged: vec4f,
 	// The pixels the glow's blurs hold a glow in, from one corner to past the other.
 	glow: vec4f,
+	// The page's own tone for a sky, as the frame's colours are; and the sky's
+	// style, its place in its list (0 the frame's own sky).
+	sky: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -2413,6 +2453,10 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
 		paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
 	}
+	if (sky && sk.sky.w > 0.5 && sk.sky.w < 1.5) {
+		// The sky left bare paper.
+		paint = 0.0;
+	}
 	// The selection, where the page leaves it alone: what is being worked on
 	// is seen as the place draws it, by as much of the pixel as is its own.
 	var alone = 0.0;
@@ -2443,6 +2487,10 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		flatten = min(sk.wash.x * 1.4, 1.0);
 	}
 	var colour = mix(frame, washed, flatten);
+	if (sky && sk.sky.w > 1.5) {
+		// The sky one soft wash of its tone, laid as any colour is.
+		colour = sk.sky.rgb;
+	}
 	// What the colour is made from, for a coat's limit: see heldTo.
 	let given = colour;
 	let lit = luma(washed);

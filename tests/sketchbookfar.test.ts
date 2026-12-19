@@ -387,6 +387,9 @@ describe.skipIf(!found)("SketchbookEffect on what is far off, on Dawn", () => {
 		for (let i = 0; i < 300 && (i < 2 || inner.building.size > 0); i++) await frame(camera(0));
 		await view.pipelinesReady();
 		for (let i = 0; i < 60; i++) await frame(camera(0));
+		// A page with slots is asked for by a frame, and built away from it.
+		await view.pipelinesReady();
+		for (let i = 0; i < 4; i++) await frame(camera(0));
 		const frames: Uint8Array[] = [];
 		const drawn: boolean[] = [];
 		if (lowers) {
@@ -461,6 +464,104 @@ describe.skipIf(!found)("SketchbookEffect on what is far off, on Dawn", () => {
 			const least = Math.min(...series);
 			expect(least, lines.join("\n")).toBeGreaterThan(most * 0.5);
 		}
+	}, 600_000);
+
+	/**
+	 * The eye nudged two thousandths of a pixel a frame, as a hand resting on
+	 * a mouse moves it: towers from 760 studs off to 1540, one of them tagged
+	 * to be left alone. Written for the same report as the test above.
+	 *
+	 * No tower goes in or out of the page: as much of each is the page's in
+	 * every frame, and the tagged one is the frame's own in every frame, byte
+	 * for byte. What tells the page from the frame at a pixel is the part's
+	 * own slot, drawn at the place's own depths (webgpu.ts's vsMask, invariant
+	 * as the place's is), and every measure of distance or of an edge in the
+	 * page is a ramp.
+	 *
+	 * What does change is a line's own pixels. A line is found from the depth,
+	 * one sample a pixel, so where a silhouette crosses a pixel's middle the
+	 * line steps a pixel with it, though the picture under it hardly changes
+	 * in the haze: a pixel inked in one frame and bare in the next, a handful
+	 * of a tower's eight hundred over the run. Counted here where the frame
+	 * itself did not change within a line's reach, and held to that handful.
+	 */
+	it("takes no far tower in or out of the page while the eye is nudged", async () => {
+		const { scene, lighting } = place();
+		// The third tower's own block, by its id: see place().
+		const alone = 6;
+		const tagged = { ...scene, sketchIgnore: [7003 + alone] };
+		const [step, frames] = [0.004, 24];
+		const plain = await run(lighting, step, frames, 0, tagged);
+		const page = await run(
+			{ ...lighting, post: { ...lighting.post, sketchbook: EFFECT } },
+			step,
+			frames,
+			0,
+			tagged,
+		);
+		expect(page.refused).toEqual([]);
+		expect(page.drawn.every(Boolean)).toBe(true);
+		const lines: string[] = [];
+		for (const k of [3, 9, 12]) {
+			const r = onScreen(TOWERS[k]);
+			const away = Math.round(MIDDLE[2] - TOWERS[k].at[2]);
+			let [flips, most, n] = [0, 0, 0];
+			// The pixels the page has made something of, frame by frame.
+			const styled = page.frames.map(() => 0);
+			for (let y = r.y0; y < r.y1; y++)
+				for (let x = r.x0; x < r.x1; x++) {
+					const i = (y * WIDTH + x) * 4;
+					// How far the page is from the frame here, frame by frame.
+					const made = page.frames.map((f, t) => Math.abs(luma(f, i) - luma(plain.frames[t], i)));
+					made.forEach((v, t) => {
+						if (v > 0.1) styled[t]++;
+					});
+					for (let t = 1; t < frames; t++) {
+						most = Math.max(most, Math.abs(luma(page.frames[t], i) - luma(page.frames[t - 1], i)));
+						if (Math.max(made[t], made[t - 1]) <= 0.1 || Math.min(made[t], made[t - 1]) >= 0.02)
+							continue;
+						// The frame's own doing where the frame itself changed within a line's reach.
+						let own = true;
+						for (let dy = -4; dy <= 4 && own; dy++)
+							for (let dx = -4; dx <= 4 && own; dx++) {
+								const j = ((y + dy) * WIDTH + x + dx) * 4;
+								if (j < 0 || j >= plain.frames[t].length) continue;
+								if (Math.abs(luma(plain.frames[t], j) - luma(plain.frames[t - 1], j)) > 0.004)
+									own = false;
+							}
+						if (own) flips++;
+					}
+					n++;
+				}
+			const [least, greatest] = [Math.min(...styled), Math.max(...styled)];
+			lines.push(
+				`the tower ${away} studs off, ${n} pixels: ${least} to ${greatest} of them the page's in a frame; ${flips} pixels the page's in one frame and the frame's in the next, over ${frames} frames; a pixel's most from a frame to the next ${most.toFixed(3)} of the range`,
+			);
+			expect(least, lines.join("\n")).toBeGreaterThan(200);
+			expect(least, lines.join("\n")).toBeGreaterThan(greatest * 0.97);
+			expect(flips, lines.join("\n")).toBeLessThan(least * 0.02);
+		}
+		// The tagged tower's middle, under the slab across it: the frame's own
+		// in every frame, and the tower before it the page's.
+		const middle = (box: Rect) => ({
+			x0: box.x0 + Math.ceil((box.x1 - box.x0) * 0.3),
+			x1: box.x1 - Math.ceil((box.x1 - box.x0) * 0.3),
+			y0: box.y0 + Math.ceil((box.y1 - box.y0) * 0.45),
+			y1: box.y1 - Math.ceil((box.y1 - box.y0) * 0.1),
+		});
+		const [left, painted] = [middle(onScreen(TOWERS[alone])), middle(onScreen(TOWERS[3]))];
+		const from = (r: Rect) => page.frames.map((f, t) => apart(f, plain.frames[t], r));
+		lines.push(
+			`the tagged tower's middle, x ${left.x0}-${left.x1}, y ${left.y0}-${left.y1}: at the most ${Math.max(...from(left)).toFixed(4)} of the range from the frame in a frame; the tower before it at the least ${Math.min(...from(painted)).toFixed(4)}`,
+		);
+		if (CAPTURES) {
+			mkdirSync(CAPTURES, { recursive: true });
+			writeFileSync(path.join(CAPTURES, "nudged.txt"), lines.join("\n"));
+			savePng("nudged-page-00", page.frames[0]);
+		}
+		expect((left.x1 - left.x0) * (left.y1 - left.y0), lines.join("\n")).toBeGreaterThan(20);
+		expect(Math.max(...from(left)), lines.join("\n")).toBeLessThan(0.01);
+		expect(Math.min(...from(painted)), lines.join("\n")).toBeGreaterThan(0.03);
 	}, 600_000);
 
 	// A place of one's own, not in the repository: SKETCHBOOK_PLACE its file,

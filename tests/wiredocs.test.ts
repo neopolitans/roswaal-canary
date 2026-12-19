@@ -78,6 +78,14 @@ describe("naming other engines", () => {
 	 * one only by its title.
 	 */
 	const ALLOWED = new Set(["coming-from-blueprints", "attributions"]);
+	/**
+	 * Roswaal objects lists SketchbookEffect's settings from the editor's own
+	 * table, and one of Palette's items, with the preset that uses it, is
+	 * `Blueprint`: a draughtsman's print, white lines on blue paper. That
+	 * word alone, as the item is written, is left out there; the plural and
+	 * the rest are held to as on any page.
+	 */
+	const OWN_ITEM: Record<string, RegExp> = { "roswaal-objects": /\bBlueprint\b/g };
 
 	it("keeps Unreal and Blueprint to the pages that are about them", () => {
 		for (const page of allPages(site)) {
@@ -85,7 +93,8 @@ describe("naming other engines", () => {
 			const words = [page.title, page.summary, ...page.blocks.map(blockText)]
 				.join(" ")
 				.replaceAll("Coming from Blueprints", "")
-				.replaceAll("coming-from-blueprints", "");
+				.replaceAll("coming-from-blueprints", "")
+				.replaceAll(OWN_ITEM[page.slug] ?? "Coming from Blueprints", "");
 			expect(words, page.slug).not.toMatch(/unreal|blueprint|epic games/i);
 		}
 	});

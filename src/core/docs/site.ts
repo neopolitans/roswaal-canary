@@ -69,6 +69,7 @@ import { readingLuauPage } from "./pages/readingLuau.js";
 import { releaseNotesPages } from "./pages/releaseNotes.js";
 import { robloxDemosPage } from "./pages/robloxDemos.js";
 import { rojoProjectsPage } from "./pages/rojoProjects.js";
+import { roswaalObjectsPage } from "./pages/roswaalObjects.js";
 import { servicesPage } from "./pages/services.js";
 import { settingsPage } from "./pages/settings.js";
 import { theInterfacePage } from "./pages/theInterface.js";
@@ -757,6 +758,7 @@ export function buildSite(registry: Registry, builtinIds: ReadonlySet<string>): 
 		rojoProjectsPage,
 		compilingForRobloxPage,
 		editingAPlacePage,
+		roswaalObjectsPage,
 		wallyPackagesPage,
 		readingLuauPage,
 		robloxDemosPage,

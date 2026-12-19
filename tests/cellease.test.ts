@@ -111,7 +111,9 @@ describe("the place's shader", () => {
 	 * canary.289 took out the retired test switches' code, every frame the same;
 	 * Metal's light objects' share was fitted apart from the sun's (9 Dec 2026);
 	 * Reflectance was fitted per material, then each material's tint, a metal's
-	 * share of its light and its sun highlight (17 Dec 2026).
+	 * share of its light and its sun highlight (17 Dec 2026);
+	 * a SketchbookEffect's mask of the picked parts took an entry point beside
+	 * the Highlights' (fsPicked, 19 Dec 2026), which no lit pipeline runs.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -120,12 +122,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			93937,
-			"095a3b6e083a642e60fdf6b78444259021d81b9a2af4a45fa512a4f07fc9a389",
+			94157,
+			"da71a72c37e4f1b9e69374e938326badddc154142ce1c9a4a75621b1a593a2fa",
 		]);
 		expect(hash(true)).toEqual([
-			93953,
-			"8280dbbd0380658837edecbd3960dd3763ca9195c7474ef3faf619d86a8a8ee7",
+			94173,
+			"497f2ec277a7caf5557519adf0913c2faf65bcab561703dbbdbce0327f69f2ee",
 		]);
 	});
 });

@@ -101,9 +101,11 @@ export interface ViewRenderer {
 	/**
 	 * The boxes to outline, in the scene's own instance layout, each in the
 	 * colour and alpha its colour word holds: what is picked, and what the
-	 * pointer is over.
+	 * pointer is over. `parts`: every drawn part in what is picked, by its
+	 * row's id, for what is drawn of the selection's own shapes (WebGPU's
+	 * SketchbookEffect keeps them in colour).
 	 */
-	setSelection(boxes: Float32Array): void;
+	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>): void;
 	/** How wide the outline is, in CSS pixels, and whether what is in front of it hides it. */
 	setOutline(width: number, hideBehind: boolean): void;
 	/** Whether see-through Glass hides the see-through parts behind it, as it does in Studio. */

@@ -379,6 +379,18 @@ import {
 	wholeSkyBlock,
 } from "./view.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
+import {
+	WEATHER_COVER_BLOCK,
+	WEATHER_INKED,
+	weatherBlock,
+	weatherCount,
+	weatherCoverBlock,
+	weatherCovers,
+	weatherFalls,
+	weatherShader,
+	weatherSplashes,
+} from "./weather.js";
+import { WeatherGpu, type WeatherTarget } from "./weatherGpu.js";
 
 /**
  * The WebGPU shaders' fingerprint: their text, hashed. The browser keeps what
@@ -669,6 +681,8 @@ export function ssrShader(half: boolean, once = false): string {
 
 /** The place's uniform's struct as it ends: its material table, then its close. */
 const U_END = `\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n};`;
+/** Its end with the clouds' shadows' words (ownShader's `shade`). */
+const SHADE_END = "\tcloudShade: array<vec4f, 2>,\n};";
 /** The sun's share as the parts' lighting reads it, and as the images' does. */
 const SUN_OF_PARTS = "if (ndl > 0.0) { sunK = sunAt(i, n); }";
 const SUN_OF_IMAGES = "if (ndl > 0.0) { sunK = sunSees(i.world, n); }";
@@ -685,7 +699,13 @@ const SUN_OF_IMAGES = "if (ndl > 0.0) { sunK = sunSees(i.world, n); }";
  * place's layout serves (WebGpuView.ownGroup). `once`: over
  * gridOnceShader's text.
  */
-export function ownShader(half: boolean, once: boolean, ssr: boolean, shade: boolean): string {
+export function ownShader(
+	half: boolean,
+	once: boolean,
+	ssr: boolean,
+	shade: boolean,
+	weather = false,
+): string {
 	let text = once ? SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE) : SHADER;
 	if (ssr) {
 		text = text.replace(SSR_AFTER, SSR_AFTER + SSR_WGSL).replace(MIRROR_WGSL, SSR_MIRROR);
@@ -710,6 +730,8 @@ export function ownShader(half: boolean, once: boolean, ssr: boolean, shade: boo
 			throw new Error("the sun's share is not in the place's shader as the clouds' shadows expect");
 		text = shaded + CLOUD_SHADE_WGSL;
 	}
+	// A WeatherEffect's surfaces, wet or under snow: weather.ts's weatherShader.
+	if (weather) text = weatherShader(text, U_END, SHADE_END, shade);
 	return (half ? HALF.on : HALF.off) + text;
 }
 
@@ -1867,18 +1889,27 @@ interface GlowPipes {
 const UNIFORM_MATERIALS = 384;
 /** Where a CloudEffect's shadows' words are in the place's uniform, bytes: after its material table (see ownShader). */
 const CLOUD_SHADE_AT = UNIFORM_MATERIALS + MATERIALS.length * 48;
+/** Where a WeatherEffect's surfaces' words are, bytes: after the shadows' room (see weather.ts's weatherShader). */
+const WEATHER_AT = CLOUD_SHADE_AT + CLOUD_SHADE_BLOCK * 4;
 /**
  * A lit set's key with a CloudEffect's shadows: past a u32's bits, as
  * WebGL2's terrain is, so `&`, `|` and `>>> 0` read the switches as they
  * were. See cloudShaded and keepShade.
  */
 const LIT_CLOUD_SHADE = 2 ** 33;
+/** A lit set's key with a WeatherEffect's surfaces, wet or under snow: past the shadows'. */
+const LIT_WEATHER = 2 ** 34;
+/** What of a lit key is past a u32's bits: the clouds' shadows and the weather. */
+const pastBits = (bits: number) => (bits >= 2 ** 32 ? Math.floor(bits / 2 ** 32) * 2 ** 32 : 0);
 /** Whether a lit key is built with the clouds' shadows. */
-const cloudShaded = (bits: number) => bits >= 2 ** 32;
-/** `to`, bits worked out from the key `from`, with its shadows kept. */
-const keepShade = (from: number, to: number) => (cloudShaded(from) ? to + LIT_CLOUD_SHADE : to);
-/** A key's switches without the shadows: what the other passes are built for. */
-const plainBits = (bits: number) => (cloudShaded(bits) ? bits - LIT_CLOUD_SHADE : bits);
+const cloudShaded = (bits: number) =>
+	((pastBits(bits) / 2 ** 32) & (LIT_CLOUD_SHADE / 2 ** 32)) !== 0;
+/** Whether a lit key is built with a WeatherEffect's surfaces. */
+const weathered = (bits: number) => ((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
+/** `to`, bits worked out from the key `from`, with its shadows and weather kept. */
+const keepShade = (from: number, to: number) => to + pastBits(from);
+/** A key's switches without the shadows or the weather: what the other passes are built for. */
+const plainBits = (bits: number) => bits - pastBits(bits);
 /**
  * Half precision: the shader's colour arithmetic (the tone curve, the
  * lights' sums) in f16 where the device has shader-f16, which on Apple's
@@ -5024,6 +5055,7 @@ export class WebGpuView implements ViewRenderer {
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
 		this.grass.quality = quality.grass ?? null;
+		this.weatherQ = quality.weather ?? null;
 		if (hasSoftCascade(quality) !== this.softLayer) this.remakeSunMaps();
 		if (this.device && (this.glowHalf() !== was || (quality.glowCoarse === true) !== coarse))
 			this.makeGlowSource();
@@ -5794,7 +5826,9 @@ export class WebGpuView implements ViewRenderer {
 		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
 		const out = this.lampBit(bits);
 		// A CloudEffect's shadows: past the bits, see LIT_CLOUD_SHADE.
-		return this.cloudShadeWanted(features) ? out + LIT_CLOUD_SHADE : out;
+		const shaded = this.cloudShadeWanted(features) ? out + LIT_CLOUD_SHADE : out;
+		// A WeatherEffect's surfaces: past those, see LIT_WEATHER.
+		return this.weatherCoverWanted() ? shaded + LIT_WEATHER : shaded;
 	}
 
 	private lit(kind: LitKind, desc: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
@@ -7051,7 +7085,7 @@ export class WebGpuView implements ViewRenderer {
 		this.makeDofPipelines(halfTarget);
 		this.uniform = d.createBuffer({
 			// With room after it for a CloudEffect's shadows: see CLOUD_SHADE_AT.
-			size: CLOUD_SHADE_AT + CLOUD_SHADE_BLOCK * 4,
+			size: WEATHER_AT + WEATHER_COVER_BLOCK * 4,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
 		d.queue.writeBuffer(this.uniform, UNIFORM_MATERIALS, materialBlock());
@@ -10436,6 +10470,7 @@ fn at(c: vec2i) -> u32 {
 		this.holdLampTargets(litBits);
 		this.holdSeen(litBits);
 		if (cloudShaded(litBits)) this.writeCloudShade();
+		if (weathered(litBits)) this.writeWeatherCover();
 		this.releaseIdle();
 		let encoder = this.device.createCommandEncoder();
 		this.clearNewGlow(encoder);
@@ -10750,6 +10785,8 @@ fn at(c: vec2i) -> u32 {
 		// it is drawn, and the frame is the one drawn without it.
 		const sketchBuilt = sketchAsked ? this.sketchReady() : null;
 		const sketchOn = !!sketchBuilt;
+		// A WeatherEffect's falling then drawn as ink over the page, not into the place.
+		this.weatherInked = sketchOn && !!this.lighting?.post.sketchbook;
 		// How far it paints Neon's glow itself (NeonBloom), the composite laying the rest.
 		const bloomed = sketchOn
 			? Math.min(1, Math.max(0, this.lighting?.post.sketchbook?.neonBloom ?? 0))
@@ -10975,7 +11012,9 @@ fn at(c: vec2i) -> u32 {
 			// Moving waves are drawn again each frame, the place under them with them.
 			!this.water.moving() &&
 			// Swaying grass too.
-			!this.grass.swaying();
+			!this.grass.swaying() &&
+			// Rain ringing wet surfaces.
+			!(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather));
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -11365,6 +11404,8 @@ fn at(c: vec2i) -> u32 {
 					},
 				});
 				sketch.passes.lay(pass);
+				// A WeatherEffect's rain and snow in the page's ink: see drawWeather.
+				this.drawWeather(pass, camera, "ink");
 			}
 			pass.setBindGroup(0, this.bind);
 		}
@@ -11546,6 +11587,8 @@ fn at(c: vec2i) -> u32 {
 	private effects?: GpuEffects;
 
 	private drawEffects(pass: GPURenderPassEncoder, camera: Camera, half = false): void {
+		// A WeatherEffect's falling, before the place's own effects: see drawWeather.
+		this.drawWeather(pass, camera, half ? "half" : "full");
 		const fx = this.effects;
 		if (!fx) return;
 		const show = passesOf(this.render.features);
@@ -11878,8 +11921,115 @@ fn at(c: vec2i) -> u32 {
 			this.water.moving() ||
 			// Grass swaying in the GlobalWind preview: so does it.
 			this.grass.swaying() ||
+			// A WeatherEffect falling, or ringing wet surfaces.
+			this.weatherMoving() ||
 			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
+	}
+
+	// -- A WeatherEffect: see weather.ts and weatherGpu.ts --------------------------
+
+	/** How a WeatherEffect is drawn at this level on this device: setQuality's. */
+	private weatherQ: ViewQuality["weather"] = null;
+	/** Its falling's pipelines and uniform, made the first time a place has one falling. */
+	private weatherGpu?: WeatherGpu;
+	/** When the view was made: what falls, and the splashes, are timed from it. */
+	private weatherFrom = performance.now();
+	/** This frame's is drawn as ink on a SketchbookEffect's page, after it, not in the place. */
+	private weatherInked = false;
+
+	/** Seconds since the view was made, as the weather counts them. */
+	private weatherSeconds(): number {
+		return (performance.now() - this.weatherFrom) / 1000;
+	}
+
+	/**
+	 * Whether the lit pipelines take a WeatherEffect's surfaces (ownShader):
+	 * some Wetness or SnowCover, a level that draws them (weather.ts's
+	 * WEATHER_COVER_FROM_LEVEL), and the place lit.
+	 */
+	private weatherCoverWanted(): boolean {
+		return (
+			weatherCovers(this.lighting?.weather) &&
+			!!this.weatherQ?.cover &&
+			this.render.mode === "lit" &&
+			!this.probe
+		);
+	}
+
+	/** The surfaces' words for this frame, in the place's uniform past the shadows' room: see WEATHER_AT. */
+	private writeWeatherCover(): void {
+		const w = this.lighting?.weather;
+		if (!w) return;
+		this.device.queue.writeBuffer(
+			this.uniform,
+			WEATHER_AT,
+			weatherCoverBlock(w, this.weatherSeconds()) as BufferSource,
+		);
+	}
+
+	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
+	private weatherMoving(): boolean {
+		const w = this.lighting?.weather;
+		const mode = this.render.mode;
+		const falling =
+			weatherFalls(w) && !!this.weatherQ && (mode === "lit" || mode === "glowArea") && !this.probe;
+		return falling || (this.weatherCoverWanted() && weatherSplashes(w));
+	}
+
+	/**
+	 * What falls, into `pass`: the frame's, the half-size effects' layer, or
+	 * as ink over a SketchbookEffect's page (`target`). Under a page it is
+	 * drawn as ink alone: drawn into the place too, the page painted it.
+	 * Leaves the place's group bound.
+	 */
+	private drawWeather(pass: GPURenderPassEncoder, camera: Camera, target: WeatherTarget): void {
+		const w = this.lighting?.weather;
+		const q = this.weatherQ;
+		if (!weatherFalls(w) || !q || !this.lighting || this.probe) return;
+		if (this.render.mode !== "lit" && this.render.mode !== "glowArea") return;
+		if (this.weatherInked !== (target === "ink")) return;
+		// As ink, fewer: a page with every streak inked is more ink than page.
+		const count = Math.round(weatherCount(w, q) * (target === "ink" ? WEATHER_INKED : 1));
+		if (count <= 0) return;
+		this.weatherGpu ??= new WeatherGpu({
+			device: this.device,
+			format: this.format,
+			samples: this.samples,
+			later: (key, make, done) => this.buildLater(key, make, done),
+		});
+		const fovY = camera.fovY ?? FOV;
+		const viewProj =
+			this.frameVp ??
+			multiply(
+				perspective(fovY, this.width / this.height, camera.near, camera.far, true, true),
+				lookAt(camera.eye, camera.at),
+			);
+		const f = [0, 1, 2].map((k) => camera.at[k] - camera.eye[k]);
+		const fl = Math.hypot(f[0], f[1], f[2]) || 1;
+		const fw = f.map((x) => x / fl);
+		let right = [-fw[2], 0, fw[0]];
+		const rl = Math.hypot(right[0], right[2]);
+		right = rl > 1e-6 ? right.map((x) => x / rl) : [1, 0, 0];
+		const up = [
+			right[1] * fw[2] - right[2] * fw[1],
+			right[2] * fw[0] - right[0] * fw[2],
+			right[0] * fw[1] - right[1] * fw[0],
+		];
+		const ink =
+			target === "ink" ? (this.lighting.post.sketchbook?.lineColor ?? [0.18, 0.15, 0.13]) : null;
+		const block = weatherBlock(
+			w,
+			q,
+			this.lighting,
+			{ viewProj, eye: camera.eye, right, up, height: this.height, fovY },
+			this.weatherSeconds(),
+			ink,
+		);
+		if (!this.weatherGpu.draw(pass, target, block, count)) return;
+		pass.setBindGroup(0, this.bind);
+		this.tally.draws += 1;
+		this.tally.triangles += count * 2;
 	}
 
 	// -- Terrain's Clouds: see clouds.ts and cloudsGpu.ts ------------------------
@@ -13950,14 +14100,18 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		bits: number,
 	): GPURenderPipelineDescriptor {
 		const own = this.ownGroupOf(kind, bits);
-		if (!own) return desc;
+		// A WeatherEffect's surfaces: the parts' and terrain's, with the place's group.
+		const weather = weathered(bits) && kind !== "lamps" && kind !== "image";
+		if (!own && !weather) return desc;
 		const once = (bits & LIT_GRID_ONCE) !== 0;
 		const ssr = own === "ssr" || own === "ssrShade";
 		const shade = own === "shade" || own === "ssrShade";
-		const key = `${once} ${ssr} ${shade}`;
+		const key = `${once} ${ssr} ${shade}${weather ? " weather" : ""}`;
 		let module = this.ownModules.get(key);
 		if (!module) {
-			module = this.device.createShaderModule({ code: ownShader(this.halfOn, once, ssr, shade) });
+			module = this.device.createShaderModule({
+				code: ownShader(this.halfOn, once, ssr, shade, weather),
+			});
 			this.ownModules.set(key, module);
 		}
 		return {
@@ -14178,6 +14332,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** Whether this frame draws a part that can reflect: after cull, by the runs it left. */
 	private ssrSeesAny(): boolean {
+		// A WeatherEffect's wet surfaces: any flat one may hold a puddle that mirrors.
+		if (this.weatherCoverWanted() && (this.lighting?.weather?.wetness ?? 0) > 0) return true;
 		for (const list of [this.draws, this.glass])
 			for (const draw of list) {
 				// No rows kept to tell by: taken as reflecting.
@@ -18165,6 +18321,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		clearTimeout(this.reflTimer);
 		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();
+		this.weatherGpu?.destroy();
 		// The canvas's own textures, which Safari holds until the canvas is
 		// collected otherwise: a profile builds the view again about ten times,
 		// and at Native those piled up until the page was closed for its memory.

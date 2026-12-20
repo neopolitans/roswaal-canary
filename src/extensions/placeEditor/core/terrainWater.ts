@@ -1196,7 +1196,9 @@ export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[])
  * whose whole numbers of crests across fit the tile, so it tiles, each of a
  * fixed random direction and phase, larger waves steeper. x and y slopes in
  * red and green (0.5 flat), every mip level made by averaging, for a mipmapped
- * RGBA8 texture.
+ * RGBA8 texture. Blue is a grain that tiles too, value noise at two sizes over
+ * a little white noise, for a WaterEffect's foam and paper (waterStyle.ts):
+ * the water as drawn without one reads red and green alone.
  */
 export function waveSlopeMaps(size = 128): Uint8Array[] {
 	let seed = 0x5eed1234;
@@ -1230,16 +1232,18 @@ export function waveSlopeMaps(size = 128): Uint8Array[] {
 			sy[y * size + x] = dy;
 			most = Math.max(most, Math.abs(dx), Math.abs(dy));
 		}
+	const grain = grainMap(size);
 	const levels: Uint8Array[] = [];
 	let n = size;
 	let lx = sx;
 	let ly = sy;
+	let lg = grain;
 	for (;;) {
 		const out = new Uint8Array(n * n * 4);
 		for (let i = 0; i < n * n; i++) {
 			out[i * 4] = Math.round((lx[i] / most) * 127.5 + 127.5);
 			out[i * 4 + 1] = Math.round((ly[i] / most) * 127.5 + 127.5);
-			out[i * 4 + 2] = 128;
+			out[i * 4 + 2] = Math.round(lg[i] * 255);
 			out[i * 4 + 3] = 255;
 		}
 		levels.push(out);
@@ -1247,15 +1251,53 @@ export function waveSlopeMaps(size = 128): Uint8Array[] {
 		const h = n / 2;
 		const nx = new Float32Array(h * h);
 		const ny = new Float32Array(h * h);
+		const ng = new Float32Array(h * h);
 		for (let y = 0; y < h; y++)
 			for (let x = 0; x < h; x++) {
 				const i = y * 2 * n + x * 2;
 				nx[y * h + x] = (lx[i] + lx[i + 1] + lx[i + n] + lx[i + n + 1]) / 4;
 				ny[y * h + x] = (ly[i] + ly[i + 1] + ly[i + n] + ly[i + n + 1]) / 4;
+				ng[y * h + x] = (lg[i] + lg[i + 1] + lg[i + n] + lg[i + n + 1]) / 4;
 			}
 		lx = nx;
 		ly = ny;
+		lg = ng;
 		n = h;
 	}
 	return levels;
+}
+
+/** The wave texture's grain, 0 to 1 a texel, tiling: see waveSlopeMaps. */
+function grainMap(size: number): Float32Array {
+	const hash = (x: number, y: number, k: number) => {
+		let t = Math.imul(x * 374761393 + y * 668265263 + k * 2246822519, 1274126177) | 0;
+		t = Math.imul(t ^ (t >>> 13), 1103515245);
+		return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
+	};
+	// Value noise of `cells` a side across the tile, so it tiles.
+	const value = (x: number, y: number, cells: number, k: number) => {
+		const fx = (x / size) * cells;
+		const fy = (y / size) * cells;
+		const x0 = Math.floor(fx);
+		const y0 = Math.floor(fy);
+		const ease = (t: number) => t * t * (3 - 2 * t);
+		const u = ease(fx - x0);
+		const v = ease(fy - y0);
+		const at = (cx: number, cy: number) => hash(cx % cells, cy % cells, k);
+		const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * u;
+		const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * u;
+		return a + (b - a) * v;
+	};
+	const out = new Float32Array(size * size);
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			const g = 0.55 * value(x, y, 8, 1) + 0.3 * value(x, y, 32, 2) + 0.15 * hash(x, y, 3);
+			out[y * size + x] = g;
+			lo = Math.min(lo, g);
+			hi = Math.max(hi, g);
+		}
+	for (let i = 0; i < out.length; i++) out[i] = (out[i] - lo) / Math.max(hi - lo, 1e-6);
+	return out;
 }

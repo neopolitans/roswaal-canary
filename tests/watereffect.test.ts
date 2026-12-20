@@ -1,0 +1,388 @@
+/**
+ * A WaterEffect away from the GPU: its settings as lighting.ts reads them
+ * (waterEffect.ts) and litFor keeps or leaves them; why Properties says one
+ * is not drawn (roswaalDrawn.ts's placeWater); the foam field round the
+ * camera (waterFoam.ts): its distances from the shore and from a post in
+ * the water, when it is made again; and the water's uniforms, the same as
+ * ever without one (water.ts), and its style's (waterStyle.ts).
+ */
+
+import { describe, expect, it } from "vitest";
+import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
+import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
+import { effectNotDrawn, notDrawnText, placeWater } from "../src/core/rbx/roswaalDrawn.js";
+import {
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_TAG,
+} from "../src/core/rbx/roswaalObjects.js";
+import {
+	AIR,
+	CHUNK_SIZE,
+	CHUNK_VOXELS,
+	encodeSmoothGrid,
+	TERRAIN_MATERIALS,
+	type TerrainChunk,
+	voxelIndex,
+	WATER,
+} from "../src/core/rbx/terrain.js";
+import { litFor } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import { WaterState } from "../src/extensions/placeEditor/app/viewport/water.js";
+import {
+	FOAM_REACH,
+	FOAM_RECENTRE,
+	FOAM_SIDE,
+	FOAM_STUDS,
+	FoamKeeper,
+	foamField,
+	SHORE_SLOPE,
+} from "../src/extensions/placeEditor/app/viewport/waterFoam.js";
+import {
+	WATER_STYLE_FS_GLSL,
+	WATER_STYLE_WGSL,
+	waterStyleUniforms,
+} from "../src/extensions/placeEditor/app/viewport/waterStyle.js";
+import type { LightingParams } from "../src/extensions/placeEditor/core/lighting.js";
+import {
+	type PlaceScene,
+	SCENE_KINDS,
+	SCENE_STRIDE,
+} from "../src/extensions/placeEditor/core/scene.js";
+import {
+	packTerrainLook,
+	TerrainMesher,
+	terrainLooks,
+} from "../src/extensions/placeEditor/core/terrainScene.js";
+import {
+	WATER_DEFAULT,
+	type WaterBlock,
+	WaterMesher,
+} from "../src/extensions/placeEditor/core/terrainWater.js";
+import {
+	readWaterEffect,
+	type WaterEffectSettings,
+} from "../src/extensions/placeEditor/core/waterEffect.js";
+
+const utf8 = new TextEncoder();
+const text = (v: string) => {
+	const bytes = utf8.encode(v);
+	const out = new Uint8Array(4 + bytes.length);
+	new DataView(out.buffer).setUint32(0, bytes.length, true);
+	out.set(bytes, 4);
+	return { type: 0x02, value: out };
+};
+const double = (n: number) => {
+	const out = new Uint8Array(8);
+	new DataView(out.buffer).setFloat64(0, n, true);
+	return { type: 0x06, value: out };
+};
+const bool = (b: boolean) => ({ type: 0x03, value: Uint8Array.of(b ? 1 : 0) });
+
+/** A Roswaal object of `className` as Roswaal writes one, `attrs` beside its class. */
+function own(
+	className: string,
+	attrs: Record<string, { type: number; value: Uint8Array }> = {},
+): RbxInstance {
+	return {
+		className: "Folder",
+		name: className,
+		parent: null,
+		children: [],
+		service: false,
+		props: new Map<string, Prop>([
+			["Tags", { type: "String", value: encodeTags([ROSWAAL_TAG]) }],
+			[
+				"AttributesSerialize",
+				{
+					type: "String",
+					value: encodeAttributes(
+						Object.entries({ [ROSWAAL_CLASS_ATTRIBUTE]: text(className), ...attrs }).map(
+							([n, v]) => ({ name: n, ...v }),
+						),
+					),
+				},
+			],
+		]),
+	};
+}
+
+const SAND = TERRAIN_MATERIALS.indexOf("Sand");
+/** The lake's water level, voxels: 64 studs. */
+const LEVEL = 16;
+
+/** A grid of chunks `lo` to `hi`, each voxel as `field` has it. */
+function gridOf(
+	lo: number[],
+	hi: number[],
+	field: (x: number, y: number, z: number) => { m: number; q: number },
+): Uint8Array {
+	const chunks: TerrainChunk[] = [];
+	for (let cx = lo[0]; cx <= hi[0]; cx++)
+		for (let cy = lo[1]; cy <= hi[1]; cy++)
+			for (let cz = lo[2]; cz <= hi[2]; cz++) {
+				const material = new Uint8Array(CHUNK_VOXELS);
+				const occupancy = new Uint8Array(CHUNK_VOXELS);
+				for (let y = 0; y < CHUNK_SIZE; y++)
+					for (let z = 0; z < CHUNK_SIZE; z++)
+						for (let x = 0; x < CHUNK_SIZE; x++) {
+							const v = field(cx * CHUNK_SIZE + x, cy * CHUNK_SIZE + y, cz * CHUNK_SIZE + z);
+							const i = voxelIndex(x, y, z);
+							material[i] = v.m;
+							occupancy[i] = v.m === AIR ? 0 : v.q;
+						}
+				chunks.push({ x: cx, y: cy, z: cz, uniform: null, material, occupancy, liquid: null });
+			}
+	return encodeSmoothGrid({ version: 1, chunkShift: 5, chunks });
+}
+
+/** watercapture.test.ts's lake: a beach at low x, the floor falling away past it. */
+function lakeGrid(): Uint8Array {
+	const floor = (x: number) =>
+		x < 10 ? LEVEL - 1 + (10 - x) * 0.8 : Math.max(3, LEVEL - 1 - (x - 10) * 0.25);
+	return gridOf([0, 0, 0], [1, 0, 1], (x, y) => {
+		const h = floor(x);
+		if (y + 1 <= h) return { m: SAND, q: 255 };
+		if (y < h) return { m: SAND, q: Math.max(0, Math.round((h - y) * 255) - 1) };
+		if (y < LEVEL) return { m: WATER, q: 255 };
+		return { m: AIR, q: 0 };
+	});
+}
+
+function lakeWater(): WaterBlock[] {
+	const bytes = lakeGrid();
+	const solid = new TerrainMesher(
+		bytes,
+		Uint32Array.from(terrainLooks(null, null), packTerrainLook),
+	);
+	const water = new WaterMesher(solid.source, solid.cache);
+	return [...water.blocks.keys()].flatMap((k) => water.mesh(k) ?? []) as WaterBlock[];
+}
+
+/** A scene of blocks alone: each [size, position]. */
+function blocks(parts: [number[], number[]][]): PlaceScene {
+	const kinds = Object.fromEntries(
+		SCENE_KINDS.map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+	) as PlaceScene["kinds"];
+	const data = new Float32Array(parts.length * SCENE_STRIDE);
+	parts.forEach(([size, at], k) => {
+		data.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2], ...at], k * SCENE_STRIDE);
+	});
+	kinds.block = { data, count: parts.length };
+	return { kinds } as unknown as PlaceScene;
+}
+
+/** The field's distance at world (x, z), studs. */
+function at(field: { bytes: Uint8Array; origin: [number, number] }, x: number, z: number): number {
+	const i = Math.floor((x - field.origin[0]) / FOAM_STUDS);
+	const k = Math.floor((z - field.origin[1]) / FOAM_STUDS);
+	return (field.bytes[k * FOAM_SIDE + i] / 255) * FOAM_REACH;
+}
+
+const DEFAULTS: WaterEffectSettings = {
+	style: "Anime",
+	bands: 3,
+	outline: 0.5,
+	foamColor: [1, 1, 1],
+	foamWidth: 1.5,
+	still: false,
+	waveSpeed: 1,
+};
+
+describe("a WaterEffect's settings", () => {
+	it("reads Lighting's first enabled one, its defaults where it holds none", () => {
+		const lighting = {
+			className: "Lighting",
+			name: "Lighting",
+			props: new Map(),
+			children: [],
+		} as unknown as RbxInstance;
+		expect(readWaterEffect(lighting)).toBeUndefined();
+		lighting.children.push(
+			own("WaterEffect", { Enabled: bool(false), WaterStyle: text("Painted") }),
+		);
+		expect(readWaterEffect(lighting)).toBeUndefined();
+		lighting.children.push(
+			own("WaterEffect", {
+				WaterStyle: text("Cartoon"),
+				Bands: double(9),
+				OverrideWaterColor: bool(true),
+				WaveStyle: text("Still"),
+			}),
+		);
+		lighting.children.push(own("WaterEffect", { WaterStyle: text("Sketched") }));
+		const read = readWaterEffect(lighting);
+		expect(read?.style).toBe("Cartoon");
+		expect(read?.bands).toBe(5);
+		expect(read?.still).toBe(true);
+		expect(read?.colors?.shallow).toEqual([112 / 255, 214 / 255, 214 / 255]);
+		expect(read?.foamWidth).toBe(1.5);
+		const only = { ...lighting, children: [own("WaterEffect")] } as RbxInstance;
+		expect(readWaterEffect(only)).toEqual(DEFAULTS);
+	});
+
+	it("is a Roswaal effect under Lighting whose every setting has a heading", () => {
+		const known = ROSWAAL_CLASSES.WaterEffect;
+		expect(known.offeredUnder).toEqual(["Lighting"]);
+		const listed = known.categories?.flatMap((c) => c.settings) ?? [];
+		expect([...listed].sort()).toEqual(known.settings.map((s) => s.name).sort());
+	});
+
+	it("is left out without Roswaal's objects, as the rest are", () => {
+		const lighting = { post: { notDrawn: [] }, water: DEFAULTS } as unknown as LightingParams;
+		const features = DEFAULT_RENDER.features;
+		expect(litFor(lighting, features, true).water).toEqual(DEFAULTS);
+		expect(litFor(lighting, features, false).water).toBeUndefined();
+		expect(
+			"water" in litFor({ post: { notDrawn: [] } } as unknown as LightingParams, features, false),
+		).toBe(false);
+	});
+
+	it("says why it is not drawn: no Terrain, or no water in it", () => {
+		const workspace = (children: RbxInstance[]) =>
+			({ className: "Workspace", props: new Map(), children }) as unknown as RbxInstance;
+		const terrain = (grid?: Uint8Array) =>
+			({
+				className: "Terrain",
+				props: new Map(grid ? [["SmoothGrid", { type: "BinaryString", value: grid }]] : []),
+				children: [],
+			}) as unknown as RbxInstance;
+		expect(placeWater(workspace([]))).toBe("noTerrain");
+		expect(placeWater(workspace([terrain()]))).toBe("dry");
+		const dry = gridOf([0, 0, 0], [0, 0, 0], (_x, y) =>
+			y < 4 ? { m: SAND, q: 255 } : { m: AIR, q: 0 },
+		);
+		expect(placeWater(workspace([terrain(dry)]))).toBe("dry");
+		expect(placeWater(workspace([terrain(lakeGrid())]))).toBe("drawn");
+		const switches = { roswaalObjects: true, sketchbookEffect: true };
+		const values = { Enabled: true };
+		const why = effectNotDrawn("WaterEffect", switches, null, { values, water: "dry" });
+		expect(why).toEqual({ why: "water", water: "dry" });
+		expect(notDrawnText("WaterEffect", why!)).toBe("Not drawn: Terrain has no water.");
+		expect(effectNotDrawn("WaterEffect", switches, null, { values, water: "drawn" })).toBeNull();
+		// Drawn by either renderer at any level.
+		const view = {
+			backend: "WebGL2" as const,
+			level: 1,
+			auto: false,
+			skyReflections: false,
+			postEffects: false,
+			clouds: false,
+			fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1, WaterEffect: 1 },
+		};
+		expect(effectNotDrawn("WaterEffect", switches, view, { values })).toBeNull();
+	});
+});
+
+describe("the foam field", () => {
+	const water = lakeWater();
+
+	it("counts from the shore out over the water, and from a post standing in it", () => {
+		const post = blocks([
+			[
+				[2, 14, 2],
+				[128, 60, 128],
+			],
+			// A deck over the water, clear of it: no foam of its own.
+			[
+				[40, 1, 8],
+				[180, 67, 60],
+			],
+		]);
+		const field = foamField(water, post, [128, 128]);
+		// The shore is at about x = 35 (the beach's floor meets the water there).
+		expect(at(field, 20, 128)).toBe(0);
+		expect(at(field, 40, 128)).toBeLessThan(at(field, 60, 128));
+		// Round the post (x 127 to 129): nothing in it, then its distance, each texel's middle.
+		expect(at(field, 128.5, 128)).toBe(0);
+		expect(at(field, 129.5, 128)).toBeCloseTo(0.5, 1);
+		expect(at(field, 131.5, 128)).toBeCloseTo(2.5, 1);
+		expect(at(field, 128.5, 133.5)).toBeCloseTo(4.5, 1);
+		// Deep, open water: as far as it counts.
+		expect(at(field, 200, 200)).toBe(FOAM_REACH);
+		// Under the deck, which the water's top does not reach: open water too.
+		expect(at(field, 180, 60)).toBe(FOAM_REACH);
+		// Its shore from the water's depth: the beach's run for its rise.
+		expect(SHORE_SLOPE).toBe(2);
+	});
+
+	it("is made again as the camera moves past FOAM_RECENTRE, or the water or the parts change", () => {
+		const keeper = new FoamKeeper();
+		const scene = blocks([]);
+		const first = keeper.update([128, 80, 128], water, scene, 0);
+		expect(first).not.toBeNull();
+		expect(keeper.update([140, 80, 140], water, scene, 1000)).toBeNull();
+		expect(keeper.update([128 + FOAM_RECENTRE + 1, 80, 128], water, scene, 1000)).not.toBeNull();
+		// A change within FOAM_EVERY waits, but not for a capture's frame.
+		const moved = blocks([
+			[
+				[2, 14, 2],
+				[100, 60, 100],
+			],
+		]);
+		expect(keeper.update([200, 80, 128], water, moved, 1010)).toBeNull();
+		expect(keeper.update([200, 80, 128], water, moved, 1010, true)).not.toBeNull();
+		const timing = keeper.current!.took;
+		expect(timing).toBeGreaterThanOrEqual(0);
+	});
+});
+
+describe("the water's uniforms", () => {
+	const state = () => {
+		const w = new WaterState();
+		w.look = { ...WATER_DEFAULT };
+		w.setBlocks(lakeWater());
+		w.clock = 7;
+		return w;
+	};
+
+	it("are as ever without a WaterEffect, and with Realistic at a WaveSpeed of 1", () => {
+		const a = state();
+		const none = a.uniforms([100, 80, 100]);
+		expect(a.style()).toBe(0);
+		a.effect = { ...DEFAULTS, style: "Realistic" };
+		expect(a.style()).toBe(0);
+		expect([...a.uniforms([100, 80, 100])]).toEqual([...none]);
+		// WaveStyle Still: no waves and no scroll; WaveSpeed 2: the scroll at twice the time.
+		a.effect = { ...DEFAULTS, style: "Realistic", still: true };
+		expect(a.uniforms([100, 80, 100])[4]).toBe(0);
+		expect(a.moving()).toBe(false);
+		a.effect = { ...DEFAULTS, style: "Realistic", waveSpeed: 2 };
+		const twice = a.uniforms([100, 80, 100]);
+		a.effect = null;
+		a.clock = 14;
+		expect([...twice]).toEqual([...a.uniforms([100, 80, 100])]);
+	});
+
+	it("give a style its colours, its foam and where the field lies", () => {
+		const a = state();
+		a.effect = { ...DEFAULTS, style: "Sketched" };
+		expect(a.style()).toBe(3);
+		expect(a.moving()).toBe(true);
+		expect(a.foamFor([128, 80, 128], null)).not.toBeNull();
+		const u = waterStyleUniforms(a, null);
+		expect(u[3]).toBe(3);
+		expect(u[11]).toBe(1.5);
+		// No page: the default paper; a page's: its own.
+		const page = waterStyleUniforms(a, { paper: [1, 0, 0], ink: [0, 0, 1] });
+		expect(u[15]).toBe(0);
+		expect(page[15]).toBe(1);
+		expect([...page.slice(16, 19)]).toEqual([1, 0, 0]);
+		expect([...page.slice(12, 15)]).toEqual([0, 0, 1]);
+		// The field's corner and one over its width.
+		expect(u[22]).toBeCloseTo(1 / (FOAM_SIDE * FOAM_STUDS), 8);
+		expect(u[23]).toBe(1);
+		// The clock: seconds at WaveSpeed 10 times WaveSpeed; none with Still.
+		expect(u[19]).toBeCloseTo(7, 5);
+		a.effect = { ...DEFAULTS, style: "Sketched", still: true };
+		expect(waterStyleUniforms(a, null)[19]).toBe(0);
+	});
+
+	it("read each heavy lookup from one place a style, and none in a loop", () => {
+		for (const src of [WATER_STYLE_WGSL, WATER_STYLE_FS_GLSL]) {
+			expect(src).not.toMatch(/\bfor\s*\(|\bloop\b|\bwhile\b/);
+			// The field once; the wave texture's two layers once; the grain once in each style that reads it.
+			expect(src.split("foamField,").length - 1).toBe(1);
+		}
+	});
+});

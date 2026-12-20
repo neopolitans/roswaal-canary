@@ -265,6 +265,8 @@ import {
 	WaterState,
 	waveLevels,
 } from "./water.js";
+import { FOAM_SIDE } from "./waterFoam.js";
+import { WATER_STYLE_FS_GLSL, waterStyleUniforms } from "./waterStyle.js";
 
 /**
  * A bit of the main program's FEATURES that no Rendering panel switch has:
@@ -278,6 +280,12 @@ const CLOUD_NOISE_UNIT = 30;
 const CLOUD_LAYER_UNIT = 31;
 /** The cells-worth-filling mask's unit, while a fill reads it: see cellSpans. */
 const MASK_UNIT = 29;
+/**
+ * A WaterEffect's foam field's unit (waterStyle.ts): the images' own, used by
+ * no program the water's draw is between; its texture there before is bound
+ * again after.
+ */
+const WATER_FIELD_UNIT = 2;
 /** The most errors a view keeps: see WebGl2View.gpuErrors. */
 const GPU_ERRORS = 8;
 
@@ -1717,6 +1725,13 @@ ${LAMP_READ}
 ${SURFACE}
 ${LOG_DEPTH}
 ${WATER_FS_GLSL}`;
+// A WaterEffect's style (waterStyle.ts), as WebGpuView's fsWaterStyled: the
+// same, the water's own part swapped for the style's, a program a style.
+const fsWaterStyled = (style: number) =>
+	FS_WATER.replace(
+		"#version 300 es\n",
+		() => `#version 300 es\n#define WATER_STYLE ${style}\n`,
+	).replace(WATER_FS_GLSL, () => WATER_STYLE_FS_GLSL);
 // Wireframe only: each part's edges, as WebGpuView's fsWire.
 const FS_WIRE = `#version 300 es
 precision highp float;
@@ -2251,8 +2266,16 @@ function quarterOf(w: number, h: number): [number, number] {
 }
 
 /** The water's program's sources and the sky's, as the view links them: for tests. */
-export function waterSources(): { vs: string; fs: string; skyVs: string; skyFs: string } {
-	return { vs: WATER_VS_GLSL, fs: FS_WATER, skyVs: VS_SKY, skyFs: FS_SKY };
+export function waterSources(): {
+	vs: string;
+	fs: string;
+	skyVs: string;
+	skyFs: string;
+	/** A WaterEffect's styles' programs, Anime to Painted. */
+	styled: string[];
+} {
+	const styled = [1, 2, 3, 4].map(fsWaterStyled);
+	return { vs: WATER_VS_GLSL, fs: FS_WATER, skyVs: VS_SKY, skyFs: FS_SKY, styled };
 }
 
 /** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
@@ -4573,6 +4596,8 @@ export class WebGl2View implements ViewRenderer {
 
 	setLighting(lighting: LightingParams): void {
 		this.lighting = lighting;
+		// A WaterEffect's style for Terrain's water: see waterStyle.ts.
+		this.water.effect = lighting.water ?? null;
 		this.reflStale();
 		this.applyLightGrid();
 		const sun = lighting.sun.join(",");
@@ -7744,7 +7769,10 @@ void main() {
 	 */
 	private drawWater(camera: Camera): boolean {
 		if (!this.water.on || this.waterDraws.size === 0) return false;
-		const prog = this.waterReady();
+		const own = this.waterReady();
+		// In a WaterEffect's style; as without one where its program did not link.
+		const styled = own && this.water.style() > 0 ? this.waterStyledReady(this.water.style()) : null;
+		const prog = styled ?? own;
 		if (!prog) return false;
 		const gl = this.gl;
 		this.use(prog, camera, false);
@@ -7753,6 +7781,7 @@ void main() {
 		gl.uniform4fv(this.loc(prog.program, "W[0]"), this.water.uniforms(camera.eye));
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, this.waveTexture);
+		const held = styled ? this.waterStyleBind(styled, camera) : null;
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		const culled = gl.isEnabled(gl.CULL_FACE);
@@ -7767,7 +7796,88 @@ void main() {
 		gl.cullFace(face);
 		if (!culled) gl.disable(gl.CULL_FACE);
 		gl.disable(gl.BLEND);
+		if (held !== null) {
+			gl.activeTexture(gl.TEXTURE0 + WATER_FIELD_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, held);
+		}
 		return true;
+	}
+
+	/** A WaterEffect's styles' programs, by style, each linked the first time it is drawn; null if it did not link. */
+	private waterStyled = new Map<number, Program | null>();
+	/** Its foam field (waterFoam.ts), made the first time a style is drawn. */
+	private foamTexture: WebGLTexture | null = null;
+
+	private waterStyledReady(style: number): Program | null {
+		const had = this.waterStyled.get(style);
+		if (had !== undefined) return had;
+		const gl = this.gl;
+		let prog: Program | null = null;
+		try {
+			prog = this.link(WATER_VS_GLSL, fsWaterStyled(style));
+			gl.useProgram(prog.program);
+			gl.uniform1i(gl.getUniformLocation(prog.program, "reflSky"), 4);
+			gl.uniform1i(gl.getUniformLocation(prog.program, "reflCube"), 14);
+			gl.uniform1i(gl.getUniformLocation(prog.program, "waveMap"), 0);
+			gl.uniform1i(gl.getUniformLocation(prog.program, "foamField"), WATER_FIELD_UNIT);
+		} catch (err) {
+			prog = null;
+			this.noteGpuError(`The water's style did not build: ${String(err)}`);
+		}
+		this.waterStyled.set(style, prog);
+		if (prog && !this.foamTexture) {
+			this.foamTexture = gl.createTexture();
+			gl.activeTexture(gl.TEXTURE0 + WATER_FIELD_UNIT);
+			const was = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+			gl.bindTexture(gl.TEXTURE_2D, this.foamTexture);
+			gl.texImage2D(
+				gl.TEXTURE_2D,
+				0,
+				gl.R8,
+				FOAM_SIDE,
+				FOAM_SIDE,
+				0,
+				gl.RED,
+				gl.UNSIGNED_BYTE,
+				null,
+			);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+			gl.bindTexture(gl.TEXTURE_2D, was);
+		}
+		return prog;
+	}
+
+	/**
+	 * A style's uniforms, and its foam field (made again where due) bound to
+	 * WATER_FIELD_UNIT, whose texture before is given back to be bound again.
+	 */
+	private waterStyleBind(prog: Program, camera: Camera): WebGLTexture | null {
+		const gl = this.gl;
+		gl.activeTexture(gl.TEXTURE0 + WATER_FIELD_UNIT);
+		const was = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+		gl.bindTexture(gl.TEXTURE_2D, this.foamTexture);
+		const field = this.water.foamFor(camera.eye, this.scene ?? null);
+		if (field) {
+			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+			gl.texSubImage2D(
+				gl.TEXTURE_2D,
+				0,
+				0,
+				0,
+				FOAM_SIDE,
+				FOAM_SIDE,
+				gl.RED,
+				gl.UNSIGNED_BYTE,
+				field.bytes,
+			);
+			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+		}
+		// After the field, whose place they say.
+		gl.uniform4fv(this.loc(prog.program, "WS[0]"), waterStyleUniforms(this.water, null));
+		return was;
 	}
 
 	/** The meshes rows name, by their place in the scene's list. */
@@ -8042,6 +8152,7 @@ void main() {
 
 	destroy(): void {
 		this.effects?.destroy();
+		if (this.foamTexture) this.gl?.deleteTexture(this.foamTexture);
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
 	}
 

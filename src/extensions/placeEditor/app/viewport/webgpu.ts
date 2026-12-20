@@ -379,6 +379,7 @@ import {
 	wholeSkyBlock,
 } from "./view.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
+import { WaterStyleGpu } from "./waterStyleGpu.js";
 
 /**
  * The WebGPU shaders' fingerprint: their text, hashed. The browser keeps what
@@ -7096,6 +7097,8 @@ export class WebGpuView implements ViewRenderer {
 		this.glowHeld = false;
 		this.placeHeld = false;
 		this.lighting = lighting;
+		// A WaterEffect's style for Terrain's water: see waterStyle.ts.
+		this.water.effect = lighting.water ?? null;
 		// What an effect no longer there drew with, given back: made again if one comes back.
 		if ((lighting.post.blur ?? 0) <= 0) this.dropFrameAcross();
 		if (!dofActive(lighting.post, true)) this.dropAllDof();
@@ -8134,6 +8137,8 @@ fn at(c: vec2i) -> u32 {
 	/** The water into `pass`, over the solid parts and under the see-through ones. */
 	private drawWater(pass: GPURenderPassEncoder, eye: readonly number[]): void {
 		if (!this.water.on || this.waterDraws.size === 0) return;
+		// In a WaterEffect's style; as without one while its pipelines build.
+		if (this.water.style() > 0 && this.drawWaterStyled(pass, eye)) return;
 		const pipes = this.waterPipesNow();
 		if (!pipes || !this.waterGroup) return;
 		this.device.queue.writeBuffer(this.waterGroup.uniform, 0, this.water.uniforms(eye));
@@ -8145,6 +8150,38 @@ fn at(c: vec2i) -> u32 {
 			pass.setIndexBuffer(w.indices, "uint32");
 			pass.drawIndexed(w.count);
 		}
+	}
+
+	/** A WaterEffect's styles' pipelines and textures: see waterStyleGpu.ts. */
+	private waterStyled: WaterStyleGpu | null = null;
+
+	/** The water in its WaterEffect's style, with a SketchbookEffect's page's paper and ink where one is drawn. Whether it drew. */
+	private drawWaterStyled(pass: GPURenderPassEncoder, eye: readonly number[]): boolean {
+		this.waterStyled ??= new WaterStyleGpu(
+			this.device,
+			(message) => {
+				this.buildsFailed++;
+				this.noteGpuError(message);
+			},
+			() => this.onRedraw?.(),
+		);
+		const page = this.pageShare === null ? undefined : this.lighting?.post.sketchbook;
+		return this.waterStyled.draw(
+			pass,
+			{
+				code: (this.halfOn ? HALF.on : HALF.off) + SHADER,
+				variant: this.halfOn ? "f16" : "f32",
+				layout: this.layout,
+				bind: this.bind,
+				samples: this.samples,
+				format: this.format,
+			},
+			this.water,
+			eye,
+			this.scene ?? null,
+			page ? { paper: page.paperTone, ink: page.lineColor } : null,
+			this.waterDraws.values(),
+		);
 	}
 
 	/** The meshes rows name, by their place in the scene's list. */
@@ -18162,6 +18199,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	destroy(): void {
 		this.destroyed = true;
 		this.clouds?.destroy();
+		this.waterStyled?.destroy();
 		clearTimeout(this.reflTimer);
 		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();

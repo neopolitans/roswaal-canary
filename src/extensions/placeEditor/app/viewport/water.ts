@@ -16,14 +16,17 @@
  */
 
 import type { LightingParams } from "../../core/lighting.js";
+import type { PlaceScene } from "../../core/scene.js";
 import {
 	underWater,
 	type WaterBlock,
 	type WaterLook,
 	waveSlopeMaps,
 } from "../../core/terrainWater.js";
+import { WATER_STYLES, type WaterEffectSettings } from "../../core/waterEffect.js";
 import { FEATURE_BIT } from "./renderFeatures.js";
 import { SKY_GAIN } from "./view.js";
+import { type FoamField, FoamKeeper } from "./waterFoam.js";
 
 /** Floats in the water's uniform block: four vec4s. */
 export const WATER_UNIFORM = 16;
@@ -70,6 +73,39 @@ export class WaterState {
 	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
 	/** Set for a capture: the time, seconds, the waves are drawn at. */
 	clock: number | null = null;
+	/** Lighting's WaterEffect, where one is drawn (waterStyle.ts); null draws the water as without one. */
+	effect: WaterEffectSettings | null = null;
+	/** Where its foam goes: the field round the camera (waterFoam.ts). */
+	readonly foam = new FoamKeeper();
+
+	/**
+	 * The WaterEffect's style's number (waterEffect.ts's WATER_STYLES): 0,
+	 * Realistic, with none, drawn by the water's own shader.
+	 */
+	style(): number {
+		return this.effect ? WATER_STYLES.indexOf(this.effect.style) : 0;
+	}
+
+	/** The waves' size and speed as drawn: Terrain's, or as a WaterEffect's WaveStyle and WaveSpeed say. */
+	private waves(): { size: number; speed: number } {
+		const look = this.look!;
+		const e = this.effect;
+		if (!e) return { size: look.waveSize, speed: look.waveSpeed };
+		return e.still
+			? { size: 0, speed: 0 }
+			: { size: look.waveSize, speed: look.waveSpeed * e.waveSpeed };
+	}
+
+	/**
+	 * A new foam field for a styled water's frame from `eye`, where one is
+	 * due (waterFoam.ts's FoamKeeper); null where the last stands or no
+	 * style draws one. Made at once for a capture's clock.
+	 */
+	foamFor(eye: readonly number[], scene: PlaceScene | null): FoamField | null {
+		if (!this.on || this.style() === 0) return null;
+		const now = typeof performance === "undefined" ? 0 : performance.now();
+		return this.foam.update(eye, this.blocks, scene, now, this.clock !== null);
+	}
 
 	/** Whether there is water to draw. */
 	get on(): boolean {
@@ -83,7 +119,10 @@ export class WaterState {
 
 	/** Whether the waves move, so each frame differs from the last. */
 	moving(): boolean {
-		return this.on && this.look!.waveSize > 0 && this.look!.waveSpeed > 0;
+		if (!this.on) return false;
+		const { size, speed } = this.waves();
+		// A style's foam and lines move with the waves' clock, calm or not.
+		return speed > 0 && (size > 0 || this.style() > 0);
 	}
 
 	/** Whether `eye` is under the water, worked out again only as it moves. */
@@ -112,16 +151,17 @@ export class WaterState {
 		const look = this.look;
 		if (!look) return out;
 		out.set([...look.colour.map(lin), look.transparency], 0);
+		const waves = this.waves();
 		out.set(
 			[
-				Math.min(1.2, look.waveSize * 1.6),
+				Math.min(1.2, waves.size * 1.6),
 				look.reflectance,
 				this.isUnder(eye) ? 1 : 0,
 				waterReach(look.transparency),
 			],
 			4,
 		);
-		const t = this.time() * look.waveSpeed;
+		const t = this.time() * waves.speed;
 		LAYERS.forEach((l, k) => {
 			// Each layer's offset in its own tiles, kept within one so it stays exact.
 			const along = (t * l.speed) / l.studs;

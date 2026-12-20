@@ -96,6 +96,8 @@ import {
 	screenRect,
 } from "./highlightRect.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
+import { mistMoves, mistShown } from "./mist.js";
+import { MistGl } from "./mistGl.js";
 import {
 	OCC_CELL,
 	OCC_COARSE_SIZE,
@@ -3100,6 +3102,8 @@ export class WebGl2View implements ViewRenderer {
 			this.water.moving() ||
 			// Grass swaying in the GlobalWind preview: so does it.
 			this.grass.swaying() ||
+			// A MistEffect's wisps drifting.
+			mistMoves(this.lighting?.mist) ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
@@ -6858,10 +6862,19 @@ void main() {
 		// after: Neon's glow, or a post effect; and always where depth is
 		// reversed, which needs the float depth only a target of its own has.
 		const post = postActive(this.lighting?.post, postOn);
+		// A MistEffect reads the place's depth: the place drawn into a frame of its own (drawMist).
+		const mistOn =
+			mistShown(this.lighting?.mist) &&
+			(mode === "lit" || mode === "glowArea") &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe;
 		// MSAA other than the canvas's own 4x is drawn in the scene's target.
 		const composite =
 			glowing ||
 			post ||
+			mistOn ||
 			heat ||
 			this.clipControl !== null ||
 			(this.samples !== 1 && this.samples !== 4);
@@ -6893,6 +6906,8 @@ void main() {
 		else if (mode === "overdraw") this.drawOverdraw(camera);
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat, skyBehind);
+		// The mist over the place and what is seen through, before its beams and particles.
+		if (mistOn) this.drawMist(camera);
 		clock?.mark("place");
 		// What glows, against the place's depth just drawn: only the parts that
 		// glow, not the whole place again. None over the debugging views, which
@@ -8042,7 +8057,30 @@ void main() {
 
 	destroy(): void {
 		this.effects?.destroy();
+		this.mistGl?.destroy();
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+	}
+
+	// -- A MistEffect: see mist.ts and mistGl.ts ------------------------------------
+
+	private mistGl: MistGl | null = null;
+
+	/** The mist laid over the scene's frame, the place drawn into it: see MistGl. */
+	private drawMist(camera: Camera): void {
+		const mist = this.lighting?.mist;
+		if (!mist) return;
+		this.mistGl ??= new MistGl(this.gl, (fs) => this.link(VS_FULL, fs).program, this.depthFormat());
+		this.mistGl.draw(
+			this.sceneFbo,
+			this.width,
+			this.height,
+			mist,
+			this.lighting,
+			this.viewProj(camera),
+			camera.eye,
+			(2 * Math.tan((camera.fovY ?? FOV) / 2)) / this.height,
+			this.clipControl !== null,
+		);
 	}
 
 	// -- Terrain's Clouds: see clouds.ts ------------------------------------------

@@ -1757,7 +1757,8 @@ const REACH = ${Math.ceil(reach)};
  * circle. Margins: a border as wide at the sides as at the top. Corners:
  * the four corners, each a quarter circle. Bands: the top and the bottom.
  * Selection: everything away from what is picked (the spread, and the
- * selection's own pixels whole). The edge fade's amount is that border's
+ * selection's own pixels whole), and the margin too, so what is picked by
+ * the screen's edge fades there as well. The edge fade's amount is that border's
  * width, and past its widest how far it is moved in (Sketch.layers.w),
  * until nothing is painted.
  *
@@ -2413,8 +2414,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// each way, so a margin is as wide at the sides as at the top.
 	let margin = (1.0 - outward) * vec2f(sk.size.x / sk.size.y, 1.0);
 	if (sk.shape.x > 3.5) {
+		// Away from the selection, and in from the screen's edges as Margins
+		// is, so a page about something by the frame's edge does not run into it.
 		let near = textureSampleLevel(spreadIn, filtered, uv, 0.0).r;
-		field = max(1.0 - sqrt(clamp(1.0 - near, 0.0, 1.0)), textureLoad(keptIn, pixel, 0).r);
+		let about = max(1.0 - sqrt(clamp(1.0 - near, 0.0, 1.0)), textureLoad(keptIn, pixel, 0).r);
+		field = min(about, min(min(margin.x, margin.y), 1.0));
 	} else if (sk.shape.x > 2.5) {
 		field = min(margin.y, 1.0);
 	} else if (sk.shape.x > 1.5) {

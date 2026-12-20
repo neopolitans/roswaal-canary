@@ -1150,6 +1150,13 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		expect(seenIn(picked, before).chroma, report()).toBeGreaterThan(40);
 		expect(offPaper(picked, places.farCorner), report()).toBeLessThan(14);
 		expect(differing(unpicked, frames.get("Ellipse")!), report()).toBe(0);
+		// And bare at the screen's edges near it, as every other shape is: the
+		// floor before the block does not run into the frame's bottom.
+		said.push(
+			`from the selection: the bottom edge ${offPaper(picked, places.bottom).toFixed(0)} off the paper's tone, moved ${moved(picked, unfaded, places.floor).toFixed(3)} from no fade on the floor above it`,
+		);
+		expect(bare("Selection", "bottom"), report()).toBe(true);
+		expect(painted("Selection", "floor"), report()).toBe(true);
 
 		// All of the page: no colour and no line left, in any shape or ended any way.
 		const names = [...shapes.slice(0, 4), ...SKETCHBOOK_EDGE_STYLES.slice(1)].map((n) => `${n}-1`);

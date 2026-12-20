@@ -23,7 +23,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
 	slotFloats: 24,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
-	uniformFloats: 136,
+	uniformFloats: 140,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
 	textureSize: 512,
 	/** Studs past which creases thin and strokes let go (SKETCHBOOK_DEFAULTS.lineReach). */
@@ -469,7 +469,7 @@ export function sketchbookPage(): DocPage {
 				t: "ul",
 				items: [
 					"**DistanceFade** stops the painting past about that many studs, at a broken edge, and leaves the drawing.",
-					"**FocusDistance** and **InFocusRadius** paint a band of distances whole and leave nearer and farther a drawing. The band ends as a wash does, at a hard broken edge.",
+					"**FocusDistance** and **InFocusRadius** paint a ball whole round the point FocusDistance straight ahead, on the view's middle ray, and leave the rest a drawing. **FocusShape** `Band` paints every distance within the radius instead, whichever way. Either ends as a wash does, at a hard broken edge.",
 					"**AerialPerspective** lightens gradually: lines thinner and paler, washes nearer the paper, hatching sparser. It comes to about two thirds of its whole over 320 studs, or over half the DistanceFade where there is one, so the far is pale before it is cut. A line is as far as the nearer of the two surfaces it parts, or a tower's outline against the sky would be the sky's.",
 					"**SkyStyle** paints the sky as the rest, leaves it bare paper, or lays one soft wash of its tone.",
 				],

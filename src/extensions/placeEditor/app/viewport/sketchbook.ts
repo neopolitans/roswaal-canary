@@ -50,6 +50,7 @@ import type {
 	SketchbookEdgeFadeShape,
 	SketchbookEdgeStyle,
 	SketchbookEffectSettings,
+	SketchbookFocusShape,
 	SketchbookHatchBy,
 	SketchbookHatchStyle,
 	SketchbookLineFade,
@@ -144,14 +145,21 @@ export interface SketchbookSettings {
 	distanceFade: number;
 	/**
 	 * The studs from the eye the page is painted about, as a
-	 * DepthOfFieldEffect's FocusDistance: nearer and farther than
-	 * `inFocusRadius` from it the page is left as a sketch. 0 paints it all.
+	 * DepthOfFieldEffect's FocusDistance: further than `inFocusRadius` from
+	 * it (`focusShape`) the page is left as a sketch. 0 paints it all.
 	 * Beside `distanceFade`, which stays a far cut of its own: a page with
 	 * both is painted where neither leaves it out.
 	 */
 	focusDistance: number;
-	/** The studs either side of `focusDistance` painted whole. */
+	/** The studs from the focus painted whole: a ball's radius, or either side of the distance. */
 	inFocusRadius: number;
+	/**
+	 * What is painted about the focus. Sphere: a ball of `inFocusRadius`
+	 * about the point `focusDistance` straight ahead of the eye, on the
+	 * view's middle ray. Band: every distance from the eye within
+	 * `inFocusRadius` of `focusDistance`, whichever way.
+	 */
+	focusShape: SketchbookFocusShape;
 	/**
 	 * What the sky is on the page, the sky being wherever the frame's depth
 	 * holds no part. Scene: the frame's sky, painted as the rest is. Paper:
@@ -280,6 +288,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	distanceFade: 0,
 	focusDistance: 0,
 	inFocusRadius: 10,
+	focusShape: "Sphere",
 	skyStyle: "Scene",
 	selection: "None",
 	steadyHand: 0.7,
@@ -382,6 +391,7 @@ export function sketchbookKeeping(
 				: 0;
 }
 export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
+export const SKETCHBOOK_FOCUS_SHAPES: readonly SketchbookFocusShape[] = ["Sphere", "Band"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
 	"Margins",
@@ -498,6 +508,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		distanceFade: effect.distanceFade,
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
+		focusShape: effect.focusShape ?? d.focusShape,
 		skyStyle: effect.skyStyle ?? d.skyStyle,
 		...(effect.seed !== undefined ? { seed: effect.seed } : {}),
 		selection: effect.selection,
@@ -795,7 +806,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 136;
+export const SKETCHBOOK_FLOATS = 140;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1329,6 +1340,12 @@ export function sketchbookUniforms(
 		const tone = sketchbookSkyTone(s.paperColor, frame.sky ?? [1, 1, 1]);
 		out.set([...tone.map((c) => within(c) ** (1 / 2.2)), skyStyle], 112);
 	}
+	// A focus that is a ball: its middle, FocusDistance along the view's
+	// middle ray; and 1 to say it is one. Nothing for a band or no focus.
+	if (s.focusDistance > 0 && s.focusShape !== "Band") {
+		const ahead = Math.hypot(...looking) || 1;
+		out.set([...frame.eye.map((v, a) => v + (looking[a] / ahead) * s.focusDistance), 1], 136);
+	}
 	return out;
 }
 
@@ -1651,6 +1668,8 @@ struct Sketch {
 	before: mat4x4f,
 	// How much of a line is the frame before's, 0 at rest.
 	trail: vec4f,
+	// A focus that is a ball: its middle, and 1; all 0 for a band.
+	focal: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -3021,12 +3040,15 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
 	}
 	if (sk.shape.y > 0.0) {
-		// A focus: painted whole within its radius of the distance, and left
-		// a drawing nearer and farther. It ends as a wash does, at a hard
-		// broken edge and not a gradient, about a tenth as far again past the
-		// band as the band's far side is from the eye, and nowhere inside
-		// it. The sky is past any focus.
-		let outside = max(abs(away - sk.shape.y) - sk.shape.z, 0.0);
+		// A focus: painted whole within its radius of the point ahead (a
+		// ball), or of the distance (a band), and left a drawing outside. It
+		// ends as a wash does, at a hard broken edge and not a gradient,
+		// about a tenth as far again past it as its far side is from the
+		// eye, and nowhere inside it. The sky is past any focus.
+		var outside = max(abs(away - sk.shape.y) - sk.shape.z, 0.0);
+		if (sk.focal.w > 0.5) {
+			outside = select(max(distance(here, sk.focal.xyz) - sk.shape.z, 0.0), 1e9, sky);
+		}
 		let over = max((sk.shape.y + sk.shape.z) * 0.25, 1.0);
 		let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
 		paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);

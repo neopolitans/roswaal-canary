@@ -216,7 +216,8 @@ export function roswaalObjectsPage(): DocPage {
 					"Under a page, what a part reflects of the sky is one soft tone, not the Sky's images; " +
 					"**Reflections** says how much of its reflections is painted. **SkyStyle** leaves the " +
 					"sky as the place draws it, as bare paper, or as one wash. **FocusDistance** and " +
-					"**InFocusRadius** paint a band of the place and leave what is nearer and farther a drawing.",
+					"**InFocusRadius** paint a ball round the point ahead (or, with **FocusShape** `Band`, " +
+					"a band of distances) and leave the rest a drawing.",
 			},
 			{
 				t: "p",

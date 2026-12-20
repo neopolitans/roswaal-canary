@@ -18,18 +18,25 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
+import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
-import { ROSWAAL_CLASSES } from "../src/core/rbx/roswaalObjects.js";
+import {
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_TAG,
+} from "../src/core/rbx/roswaalObjects.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_FOCUS_SHAPES,
 	SKETCHBOOK_SELECTION_STYLES,
 	type SketchbookPasses,
 	sketchbookKeeping,
+	sketchbookSettings,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import {
@@ -41,6 +48,7 @@ import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webg
 import {
 	type LightingParams,
 	readLighting,
+	readPostEffects,
 	type SketchbookEffectSettings,
 } from "../src/extensions/placeEditor/core/lighting.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
@@ -336,6 +344,22 @@ const camera = (eye: number[], at: number[]): Camera => ({
 });
 const BLOCKS_AT = camera([0, 9, 26], [0, 3, -6]);
 
+/**
+ * A floor and a grid of posts, nine across and seven deep, eight studs apart:
+ * a ball about a point ahead and a band of distances paint different posts.
+ * Post (i, j) is made[1 + j * 9 + i], i from the left, j from the front.
+ */
+function posts(): Made[] {
+	const colours = [0xff3a8ac0, 0xff4040d0, 0xffc07a30, 0xff50b050, 0xffb050b0];
+	const made = [box([600, 2, 600], [0, -1, 0], 0xff8ab0c8)];
+	for (let j = 0; j < 7; j++)
+		for (let i = 0; i < 9; i++)
+			made.push(box([2, 6, 2], [(i - 4) * 8, 3, -j * 8], colours[(i + j) % colours.length]));
+	return made;
+}
+const POSTS_AT = camera([0, 14, 22], [0, 0, -16]);
+const POST = (i: number, j: number) => 1 + j * 9 + i;
+
 /** A made part's rectangle on the screen, from its eight corners. */
 function onScreen(
 	m: Made,
@@ -538,6 +562,80 @@ describe("SketchbookEffect's Selection PaintExcept, as a setting", () => {
 	});
 });
 
+describe("SketchbookEffect's FocusShape, as a setting", () => {
+	it("is a ball by default, listed under Depth after InFocusRadius, and does nothing with no focus", () => {
+		const shape = setting("FocusShape");
+		expect(shape.items).toEqual(["Sphere", "Band"]);
+		expect(shape.default).toBe("Sphere");
+		expect([...SKETCHBOOK_FOCUS_SHAPES]).toEqual(shape.items);
+		const depth = ROSWAAL_CLASSES.SketchbookEffect.categories?.find((c) => c.name === "Depth");
+		expect(depth?.settings.slice(0, 3)).toEqual(["FocusDistance", "InFocusRadius", "FocusShape"]);
+		expect(
+			ROSWAAL_CLASSES.SketchbookEffect.settings.find((s) => s.name === "FocusShape")?.appliesWhen,
+		).toEqual([{ setting: "FocusDistance", above: 0 }]);
+		// An effect that says nothing of it: a ball.
+		expect(sketchbookSettings(EFFECT).focusShape).toBe("Sphere");
+		expect(sketchbookSettings({ ...EFFECT, focusShape: "Band" }).focusShape).toBe("Band");
+	});
+
+	it("is read from a place: a ball where it says nothing, a band where it says Band", () => {
+		const text = (value: string) => {
+			const bytes = new TextEncoder().encode(value);
+			const out = new Uint8Array(4 + bytes.length);
+			new DataView(out.buffer).setUint32(0, bytes.length, true);
+			out.set(bytes, 4);
+			return { type: 0x02, value: out };
+		};
+		const inst = (className: string, props: Record<string, unknown>, children: RbxInstance[]) =>
+			({
+				className,
+				name: className,
+				ref: className,
+				props: new Map(Object.entries(props).map(([k, value]) => [k, { type: "x", value }])),
+				children,
+				parent: null,
+			}) as unknown as RbxInstance;
+		const lightingWith = (attrs: Record<string, { type: number; value: Uint8Array }>) =>
+			inst("Lighting", {}, [
+				inst(
+					"Folder",
+					{
+						Tags: encodeTags([ROSWAAL_TAG]),
+						AttributesSerialize: encodeAttributes(
+							Object.entries({ [ROSWAAL_CLASS_ATTRIBUTE]: text("SketchbookEffect"), ...attrs }).map(
+								([name, v]) => ({ name, ...v }),
+							),
+						),
+					},
+					[],
+				),
+			]);
+		expect(readPostEffects([lightingWith({})]).sketchbook?.focusShape).toBe("Sphere");
+		expect(
+			readPostEffects([lightingWith({ FocusShape: text("Band") })]).sketchbook?.focusShape,
+		).toBe("Band");
+	});
+
+	it("tells the page the ball's middle, FocusDistance along the view's middle ray, and nothing for a band", () => {
+		const told = (more: Partial<typeof SKETCHBOOK_DEFAULTS>) =>
+			Array.from(sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...more }, FRAME).subarray(136, 140));
+		expect(told({})).toEqual([0, 0, 0, 0]);
+		expect(told({ focusDistance: 20, focusShape: "Band" })).toEqual([0, 0, 0, 0]);
+		const ball = told({ focusDistance: 20 });
+		const look = [0, 3 - 9, -6 - 26];
+		const n = Math.hypot(...look);
+		const middle = FRAME.eye.map((v, a) => v + (look[a] / n) * 20);
+		for (let a = 0; a < 3; a++) expect(ball[a]).toBeCloseTo(middle[a], 3);
+		expect(ball[3]).toBe(1);
+		// The band's numbers as they were: the distance and the radius.
+		const band = sketchbookUniforms(
+			{ ...SKETCHBOOK_DEFAULTS, focusDistance: 20, inFocusRadius: 6, focusShape: "Band" },
+			FRAME,
+		);
+		expect([band[85], band[86]]).toEqual([20, 6]);
+	});
+});
+
 // ---------------------------------------------------------------------------
 // On Dawn.
 
@@ -689,6 +787,48 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 		v.view.destroy();
 	});
 
+	it("paints a ball about the point ahead for a Sphere, and every distance for a Band", {
+		timeout: 600_000,
+	}, async () => {
+		const [W, H] = [960, 640];
+		const made = posts();
+		const v = await viewOf(made, W, H);
+		// The middle post of the fourth row is about 47 studs ahead.
+		const ahead = Math.hypot(...[0, 3 - 14, -24 - 22]);
+		const focus = { focusDistance: ahead, inFocusRadius: 7, edgeFade: 0 };
+		const sphere = await v.drawn(focus, POSTS_AT);
+		const band = await v.drawn({ ...focus, focusShape: "Band" }, POSTS_AT);
+		const none = await v.drawn({ edgeFade: 0 }, POSTS_AT);
+		expect(v.view.gpuErrors()).toEqual([]);
+		const middleOf = (k: number) => {
+			const r = onScreen(made[k], POSTS_AT, W, H);
+			const [dx, dy] = [(r.x1 - r.x0) * 0.3, (r.y1 - r.y0) * 0.3];
+			return inRect({ x0: r.x0 + dx, x1: r.x1 - dx, y0: r.y0 + dy, y1: r.y1 - dy });
+		};
+		// The middle post, in the ball and the band; one at the side the same
+		// distance from the camera, in the band and not the ball; and the
+		// front middle one, nearer than either.
+		const centre = middleOf(POST(4, 3));
+		const side = middleOf(POST(0, 2));
+		const front = middleOf(POST(4, 0));
+		const c = (page: Uint8Array, at: Within) => seen(page, W, H, at).chroma;
+		const said = [
+			`Focus ${ahead.toFixed(1)} studs, radius 7. Chroma of a post's middle (painted ≈ None's): ` +
+				`centre None ${c(none, centre).toFixed(3)} Sphere ${c(sphere, centre).toFixed(3)} Band ${c(band, centre).toFixed(3)}; ` +
+				`side None ${c(none, side).toFixed(3)} Sphere ${c(sphere, side).toFixed(3)} Band ${c(band, side).toFixed(3)}; ` +
+				`front None ${c(none, front).toFixed(3)} Sphere ${c(sphere, front).toFixed(3)} Band ${c(band, front).toFixed(3)}`,
+		];
+		note(said.join("\n"));
+		const report = said.join("\n");
+		expect(c(sphere, centre), report).toBeGreaterThan(c(none, centre) * 0.8);
+		expect(c(band, centre), report).toBeGreaterThan(c(none, centre) * 0.8);
+		expect(c(band, side), report).toBeGreaterThan(c(none, side) * 0.8);
+		expect(c(sphere, side), report).toBeLessThan(c(none, side) * 0.4);
+		expect(c(sphere, front), report).toBeLessThan(c(none, front) * 0.4);
+		expect(c(band, front), report).toBeLessThan(c(none, front) * 0.4);
+		v.view.destroy();
+	});
+
 	// -------------------------------------------------------------------------
 	// For the folder: sheets, byte for byte against an earlier tree.
 
@@ -708,6 +848,31 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 		v.view.destroy();
 	});
 
+	it.skipIf(!OUT)("draws the Sphere and Band sheet", { timeout: 1_800_000 }, async () => {
+		const [W, H] = [1920, 1080];
+		const v = await viewOf(posts(), W, H);
+		const ahead = Math.hypot(...[0, 3 - 14, -24 - 22]);
+		const tiles: Tile[] = [];
+		const lines = [
+			`Focus: FocusDistance ${ahead.toFixed(1)} (the middle post of the fourth row), EdgeFade 0. Whole-frame mean L / chroma.`,
+		];
+		for (const radius of [4, 10, 20])
+			for (const focusShape of ["Sphere", "Band"] as const) {
+				const page = await v.drawn(
+					{ focusDistance: ahead, inFocusRadius: radius, focusShape, edgeFade: 0 },
+					POSTS_AT,
+				);
+				const all = seen(page, W, H, () => true);
+				lines.push(
+					`${focusShape}, radius ${radius}: L ${all.luma.toFixed(3)}, chroma ${all.chroma.toFixed(3)}`,
+				);
+				tiles.push({ page, width: W, height: H, text: `${focusShape}, InFocusRadius ${radius}` });
+			}
+		sheet("focus-sphere-band", tiles);
+		note(lines.join("\n"));
+		v.view.destroy();
+	});
+
 	it.skipIf(!BASE)(
 		"draws the earlier tree's frames byte for byte at the defaults and with each earlier Selection",
 		{ timeout: 3_600_000 },
@@ -718,7 +883,14 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 			]) {
 				const base = await viewOf(blocks(), width, height, BASE);
 				const ours = await viewOf(blocks(), width, height);
-				const runs: [string, Partial<SketchbookEffectSettings> | undefined, boolean][] = [
+				// Each: a name, the effect, whether the block is picked, and what this
+				// tree is told beside the effect to draw as the earlier did.
+				const runs: [
+					string,
+					Partial<SketchbookEffectSettings> | undefined,
+					boolean,
+					Partial<SketchbookEffectSettings>?,
+				][] = [
 					["no effect", undefined, false],
 					["the effect at its defaults", {}, false],
 					["no effect, the block picked", undefined, true],
@@ -731,13 +903,25 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 						true,
 					],
 					["DistanceFade 30", { distanceFade: 30 }, false],
+					[
+						"FocusDistance 18, InFocusRadius 6, FocusShape Band",
+						{ focusDistance: 18, inFocusRadius: 6 },
+						false,
+						{ focusShape: "Band" },
+					],
+					[
+						"FocusDistance 30, InFocusRadius 2, DistanceFade 40, FocusShape Band",
+						{ focusDistance: 30, inFocusRadius: 2, distanceFade: 40 },
+						false,
+						{ focusShape: "Band" },
+					],
 				];
 				let same = 0;
-				for (const [name, effect, picked] of runs) {
+				for (const [name, effect, picked, more] of runs) {
 					base.pick(picked ? PICKED : null);
 					ours.pick(picked ? PICKED : null);
 					const a = await base.drawn(effect, BLOCKS_AT);
-					const b = await ours.drawn(effect, BLOCKS_AT);
+					const b = await ours.drawn(effect && { ...effect, ...more }, BLOCKS_AT);
 					const by = differing(a, b);
 					if (by === 0) same++;
 					else note(`NOT byte-identical ${width}×${height}, ${name}: ${by} bytes differ`);

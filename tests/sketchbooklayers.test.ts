@@ -156,9 +156,9 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(136);
-		// Nothing of the frame before: that is read only while the camera moves.
-		expect(Array.from(page.subarray(116, 136)).every((v) => v === 0)).toBe(true);
+		expect(SKETCHBOOK_FLOATS).toBe(140);
+		// Nothing of the frame before (read only while the camera moves), nor a focus.
+		expect(Array.from(page.subarray(116, 140)).every((v) => v === 0)).toBe(true);
 		// Moving: the view it was drawn with, and how much of a line is its.
 		const before = Array.from({ length: 16 }, (_, k) => k + 1);
 		const moving = sketchbookTrail(told(), { viewProjection: before, weight: 0.8 });

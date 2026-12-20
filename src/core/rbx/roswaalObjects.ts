@@ -571,7 +571,13 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "Depth",
-				settings: ["FocusDistance", "InFocusRadius", "DistanceFade", "AerialPerspective"],
+				settings: [
+					"FocusDistance",
+					"InFocusRadius",
+					"FocusShape",
+					"DistanceFade",
+					"AerialPerspective",
+				],
 			},
 			{ name: "Motion", settings: ["Boil", "BoilRate"] },
 		],
@@ -670,7 +676,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 4096,
 				unit: "studs",
 				description:
-					"The distance from the camera the page is painted about: nearer and farther than InFocusRadius from it, the page is left a drawing. 0 paints it all.",
+					"How far ahead of the camera the page is painted about: further than InFocusRadius from there (FocusShape), the page is left a drawing. 0 paints it all.",
 			},
 			{
 				name: "InFocusRadius",
@@ -680,7 +686,8 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: 0,
 				max: 2048,
 				unit: "studs",
-				description: "With a FocusDistance, how far either side of it is painted whole.",
+				description:
+					"With a FocusDistance, how far from it is painted whole: a ball's radius, or either side of the distance.",
 			},
 			{
 				name: "Selection",
@@ -980,6 +987,19 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "Smooth",
 				description:
 					"The brush's stroke: smooth, dry and streaked, or wet with ink pooled at its ends.",
+			},
+			// A ball about the point ahead is what a focus was meant to be; Band
+			// is how it was first drawn (1.1.0-rc.3), every distance within the
+			// radius whichever way. A place with a focus is drawn as a ball from
+			// here, unless it says Band.
+			{
+				name: "FocusShape",
+				appliesWhen: [{ setting: "FocusDistance", above: 0 }],
+				kind: "enum",
+				items: ["Sphere", "Band"],
+				default: "Sphere",
+				description:
+					"What is painted about the focus: a ball of InFocusRadius round the point FocusDistance straight ahead of the camera, or every distance from the camera within InFocusRadius of FocusDistance.",
 			},
 		],
 	},

@@ -411,8 +411,10 @@ export interface SketchbookEffectSettings {
 	reflections?: number;
 	/** Studs from the camera the page is painted about; 0 or left out, all of it. */
 	focusDistance?: number;
-	/** Studs either side of `focusDistance` painted whole. */
+	/** Studs from the focus painted whole: a ball's radius, or either side of the distance. */
 	inFocusRadius?: number;
+	/** What is painted about the focus: a ball about the point ahead, or a band of distances. Left out, Sphere. */
+	focusShape?: SketchbookFocusShape;
 	/** What the sky is on the page. Left out, Scene. */
 	skyStyle?: SketchbookSkyStyle;
 	/**
@@ -585,6 +587,13 @@ export type SketchbookEdgeFadeShape =
  * it bare; Wash lays one soft tone for it.
  */
 export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
+/**
+ * What SketchbookEffect paints about its focus. Sphere: a ball about the
+ * point FocusDistance straight ahead of the camera. Band: every distance
+ * from the camera within InFocusRadius of FocusDistance, as the page was
+ * first drawn.
+ */
+export type SketchbookFocusShape = "Sphere" | "Band";
 /** The finished page's colours. Natural is the page's own. */
 export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
 /**
@@ -656,6 +665,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		reflections: v.Reflections as number,
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
+		focusShape: v.FocusShape as SketchbookFocusShape,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		seed: sketchbookSeed(effect.inst),
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),

@@ -156,6 +156,7 @@ describe("when a setting does anything", () => {
 			SpotBlacks: "Used when ShadingTransparency is below 1.",
 			HatchBy: "Used when HatchStyle is not None and ShadingTransparency is below 1.",
 			BoilRate: "Used when Boil is above 0.",
+			FocusShape: "Used when FocusDistance is above 0.",
 		});
 		const perPart = {
 			LineStyle: "Used when Keep is not Keep.",
@@ -205,6 +206,7 @@ describe("when a setting does anything", () => {
 			"BrushTexture",
 			"DuotoneDark",
 			"DuotoneLight",
+			"FocusShape",
 			"InFocusRadius",
 			"LineFadeLength",
 		]);

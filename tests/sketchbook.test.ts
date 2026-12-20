@@ -41,6 +41,7 @@ import {
 	SKETCHBOOK_EDGE_FADE_SHAPES,
 	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_FLOATS,
+	SKETCHBOOK_FOCUS_SHAPES,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
 	SKETCHBOOK_HATCH_STYLES,
@@ -261,6 +262,7 @@ describe("SketchbookEffect, the class", () => {
 			"LineOvershoot:number",
 			"LinePressure:enum",
 			"BrushTexture:enum",
+			"FocusShape:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -277,6 +279,7 @@ describe("SketchbookEffect, the class", () => {
 			["None", "Ends", "Centre"],
 			["Even", "Taper", "Swell"],
 			["Smooth", "Dry", "Wet"],
+			[...SKETCHBOOK_FOCUS_SHAPES],
 		]);
 	});
 

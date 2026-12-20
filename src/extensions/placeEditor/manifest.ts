@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.157.1",
+	version: "0.158.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.158.0",
+			roswaal: "1.1.0-rc.4",
+			date: "2026-12-20",
+			text: "SketchbookEffect: Selection PaintExcept; FocusShape Sphere (ball of InFocusRadius round the view ray's point at FocusDistance) / Band; TransitionStyle Automatic/Soft/Ragged/Hard/Hatched + TransitionWidth at the selection (spread texture), focus and DistanceFade (uniform block 144 floats); HatchStyle Wavy/Zigzag/Engraving/CrossContour/Dashed; Palette Sanguine/Risograph/Pastel/Moonlight/Vintage + presets; LineFade Centre mirrors Ends in strokeKept and the stroke WGSL. Wash sky guard test (sketchbooksky) is load-sensitive: frame-time-dependent change at rest under load, lead = dynamic resolution.",
+		},
 		{
 			version: "0.157.1",
 			roswaal: "1.1.0-rc.3",

@@ -9,6 +9,27 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.4",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 4: SketchbookEffect paints all but the selection, focuses on a point, and gains hatch styles, palettes and softer region borders.",
+		added: [
+			"Selection PaintExcept: the selection is drawn as the sketch alone and everything else is painted.",
+			"FocusShape: Sphere paints a ball round the point FocusDistance ahead of the camera; Band keeps the earlier band of distances.",
+			"TransitionStyle and TransitionWidth, under Transitions: how painted areas meet sketched ones at the selection, the focus and DistanceFade, from Automatic (as before) to Soft, Ragged, Hard or Hatched.",
+			"HatchStyle Wavy, Zigzag, Engraving, CrossContour and Dashed.",
+			"Palette Sanguine, Risograph, Pastel, Moonlight and Vintage, and the presets Red chalk and Moonlit.",
+		],
+		changed: [
+			"LineFade Centre is solid at both ends and fades toward the middle; Ends still fades at the ends.",
+		],
+		watch: [
+			"A SketchbookEffect focus now paints a ball round the point FocusDistance ahead of the camera. Places that already use FocusDistance are drawn this way unless FocusShape is set to Band, which keeps the earlier band of distances.",
+			"Lines set to LineFade Centre in rc.2 or rc.3 now fade at their middles instead of their ends.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.3",
 		date: "2026-12-20",
 		headline:

@@ -397,3 +397,22 @@ describe("the public terrain fixture", () => {
 		expect(materials.map((e) => e.id)).toEqual(Array.from({ length: 21 }, (_, i) => i + 2));
 	});
 });
+
+describe("a sheet a voxel thick", () => {
+	it("is drawn as thick as it is full, even under half full, and closed", () => {
+		const rock = TERRAIN_MATERIALS.indexOf("Rock");
+		for (const q of [63, 127, 191]) {
+			// One layer of voxels at y 12, `q` full, over a chunk, nothing above or below.
+			const meshes = meshAll(
+				gridOf([0, 0, 0], [0, 0, 0], (_x, y) => (y === 12 ? { m: rock, q } : { m: AIR, q: 0 })),
+			);
+			expect(meshes.length).toBeGreaterThan(0);
+			const ys = meshes.flatMap((m) => [...m.positions].filter((_, i) => i % 3 === 1));
+			const thick = Math.max(...ys) - Math.min(...ys);
+			const full = Math.min(1, (q + 1) / 255);
+			expect(thick).toBeGreaterThan(full * VOXEL_STUDS * 0.8);
+			expect(thick).toBeLessThan(full * VOXEL_STUDS * 1.2);
+			expect(openEdges(weld(meshes).tris)).toBe(0);
+		}
+	});
+});

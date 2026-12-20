@@ -205,6 +205,10 @@ const OCCUPANCY = Float32Array.from({ length: 256 }, (_, q) => Math.min(1, (q + 
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);
 const material = new Uint8Array(W * W * W);
+/** Under this a sample is empty, for thinSheets: a stored byte of 0 is 1/255 full. */
+const EMPTY = 0.01;
+/** Each sample's occupancy as filled, for thinSheets to read its neighbours' before any is changed. */
+const sheetFrom = new Float32Array(W * W * W);
 /** 1 where a sample is past half full, else 0: the samples' sides, read by cells and edges. */
 const inside = new Uint8Array(W * W * W);
 const cellVertex = new Int32Array(CELLS * CELLS * CELLS);
@@ -296,6 +300,33 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 }
 
 /**
+ * A sheet one voxel thick, under half full (an ocean floor at a quarter):
+ * no sample past half full, so no surface, and it was dropped. A sample
+ * with something in it whose samples above and below are both empty is a
+ * sheet (only empty: a steep slope's voxels stacked under half full are
+ * not, and are left as they are), drawn as thick as it is full: d voxels thick for
+ * occupancy d, its crossings d / 2 of a voxel either side of it, which
+ * linear interpolation to the empty samples round it gives for
+ * 0.5 / (1 - d / 2). A full one is as it was (1), a quarter-full one a
+ * quarter of a voxel thick. One pass over the samples, each changed from its
+ * own and its two neighbours' alone, before any vertex is placed.
+ */
+function thinSheets(): void {
+	const up = W;
+	sheetFrom.set(density);
+	for (let z = 0; z < W; z++)
+		for (let y = 1; y < W - 1; y++) {
+			let i = (z * W + y) * W;
+			for (let x = 0; x < W; x++, i++) {
+				const d = sheetFrom[i];
+				if (d <= 0 || d >= 1) continue;
+				if (sheetFrom[i - up] <= EMPTY && sheetFrom[i + up] <= EMPTY)
+					density[i] = ISO / (1 - d / 2);
+			}
+		}
+}
+
+/**
  * The surface through WINDOW as it was filled, for chunk (cx, cy, cz) of
  * samples `voxel` studs apart: VOXEL_STUDS for a chunk's own, more for a
  * coarser level's. Null where it has none. Each vertex's material is its
@@ -310,6 +341,7 @@ export function meshWindow(
 	voxel: number,
 	nearest = false,
 ): ChunkMesh | null {
+	thinSheets();
 	for (let i = 0; i < inside.length; i++) inside[i] = density[i] > ISO ? 1 : 0;
 	const step = [1, W, W * W];
 	cellVertex.fill(-1);

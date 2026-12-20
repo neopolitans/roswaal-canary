@@ -1,7 +1,8 @@
 /**
  * Terrain's Clouds, drawn by Roswaal as one layer of the sky.
  *
- * The layer is a flat sheet at CLOUD_HEIGHT studs, far above any place: its
+ * The layer is a sheet at CLOUD_HEIGHT studs, far above any place, curving
+ * down toward the horizon (CLOUD_CURVE): its
  * look and its height were fitted to Studio's captures (20 Dec 2026), in
  * which the clouds barely moved as the camera crossed 300 studs and grew a
  * little as it rose 4,200, which is what a sheet some 20,000 studs up does.
@@ -11,9 +12,11 @@
  * a tablet could not afford. Cover sets how much of the sheet the clouds
  * fill, by a level read off the noise's own spread (cloudThreshold), so the
  * share filled is the share asked for; Density how thick and opaque they
- * are; Color tints them. They are lit by the sun (or the moon): brighter on
- * the side towards it and round its disc, darker where they are thick, and
- * fade into the horizon's colour with distance.
+ * are; Color tints them. They are lit by the sun (or the moon): one more
+ * read along the sheet towards it finds the cloud in its way, so edges the
+ * sun reaches are bright and the rest grey beneath, with a silver lining
+ * round its disc; near overcast they close into one even grey sheet; and
+ * they fade into the horizon's colour with distance.
  *
  * The layer is drawn at half the view's size (a quarter below Level 10,
  * without the sun-side read: cloudDetail) into a texture of its own, and
@@ -27,13 +30,20 @@ import type { CloudsParams, LightingParams } from "../../core/lighting.js";
 /** The sheet's height, in studs: see the module's note. */
 export const CLOUD_HEIGHT = 20000;
 /** Studs across the noise texture, once round: its largest shapes are a quarter of it. */
-export const CLOUD_TILE = 60000;
+export const CLOUD_TILE = 80000;
 /** How many times finer the detail is read than the shapes: its tile, CLOUD_TILE over this. */
-export const CLOUD_DETAIL = 3.3;
-/** How far along a ray the sheet is read, studs: past it, the horizon's. */
-export const CLOUD_REACH = 400000;
-/** How far the sheet's clouds are seen before they are gone into the horizon, studs. */
-export const CLOUD_FADE = 330000;
+export const CLOUD_DETAIL = 4;
+/**
+ * The sheet is not flat but a shell this many studs round about a point
+ * below the camera, so it curves down to meet the horizon some 128,000
+ * studs off: seen near the horizon it is foreshortened as a sky is, not
+ * smeared into endless streaks as a flat sheet would be.
+ */
+export const CLOUD_CURVE = 400000;
+/** How far along a ray the sheet is read, studs, at most: past it, the horizon's. */
+export const CLOUD_REACH = 260000;
+/** How far off the shell's clouds are gone into the horizon, studs: its horizon's distance. */
+export const CLOUD_FADE = 128000;
 /** Studs the sheet drifts a second for each stud a second of GlobalWind: far off, it would seem still at one. */
 export const CLOUD_WIND = 40;
 /** One of the noise texture's sides, in texels. */
@@ -52,8 +62,8 @@ const COVER_SHARE: readonly (readonly [number, number])[] = [
 	[0.5, 0.07],
 	[0.6, 0.22],
 	[0.7, 0.5],
-	[0.8, 0.8],
-	[0.9, 0.985],
+	[0.8, 0.82],
+	[0.9, 0.995],
 	[1, 1],
 ];
 
@@ -133,7 +143,7 @@ function texel(x: number, y: number): [number, number, number] {
 	// The shapes bent a little by a slower noise, so none lies along the lattice.
 	const bentU = u + fbm(u, v, 2, 3, 101) * 0.09;
 	const bentV = v + fbm(u, v, 2, 3, 131) * 0.09;
-	const shape = 0.5 + fbm(bentU, bentV, 3, 6, 11) * 1.25;
+	const shape = 0.5 + fbm(bentU, bentV, 3, 5, 11) * 1.3;
 	// Fine detail for the edges, read CLOUD_DETAIL times finer.
 	const fine = 0.5 + fbm(u, v, 8, 4, 41) * 1.3;
 	const slow = 0.5 + gradient(u * 2, v * 2, 2, 71) * 1.2;
@@ -197,8 +207,8 @@ export function cloudMips(top: Uint8Array): Uint8Array[] {
 }
 
 /** How the shader makes one number of cloud from the noise: the same weights as CLOUD_WGSL's cloudOf. */
-const SLOW_WEIGHT = 0.5;
-const FINE_WEIGHT = 0.16;
+const SLOW_WEIGHT = 0.6;
+const FINE_WEIGHT = 0.12;
 function cloudOf(shape: number, slow: number, fine: number): number {
 	return (shape + (slow - 0.5) * SLOW_WEIGHT) * (1 - FINE_WEIGHT) + fine * FINE_WEIGHT;
 }
@@ -268,10 +278,11 @@ export function cloudBlock(
 	const level = cloudThreshold(spread, share);
 	const top = spread[256];
 	const drift = cloudDrift(clouds, seconds);
-	// A step of 1,400 studs along the sheet towards the sun, as a share of the tile.
-	const [sx, , sz] = lighting.sun;
+	// A step along the sheet towards the sun, as a share of the tile: the
+	// further, the lower the sun, as its light crosses more of the sheet.
+	const [sx, sy, sz] = lighting.sun;
 	const flat = Math.hypot(sx, sz) || 1;
-	const step = 1400 / CLOUD_TILE;
+	const step = Math.min(5000, 1500 / Math.max(0.3, Math.abs(sy))) / CLOUD_TILE;
 	return new Float32Array([
 		level,
 		EDGE,
@@ -340,42 +351,54 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 @fragment fn fsCloudLayer(i: SOut) -> @location(0) vec4f {
 	let far = u.invViewProj * vec4f(i.ndc, 1.0, 1.0);
 	let dir = normalize(far.xyz / far.w - u.camPos.xyz);
-	let rise = cloudU.place.z - u.camPos.y;
-	let dy = select(dir.y, 1e-5, abs(dir.y) < 1e-5);
-	let t = rise / dy;
-	let reach = select(${CLOUD_REACH}.0, min(t, ${CLOUD_REACH}.0), t > 0.0);
+	// Where the ray meets the shell (CLOUD_CURVE): its two roots' product is
+	// c, so each is found without taking one large number from another.
+	let b = (u.camPos.y + ${CLOUD_CURVE}.0) * dir.y;
+	let c = (u.camPos.y - cloudU.place.z) * (u.camPos.y + ${2 * CLOUD_CURVE}.0 + cloudU.place.z);
+	let disc = b * b - c;
+	let s = sqrt(max(disc, 0.0));
+	let inside = c < 0.0;
+	let t = select(c / max(s - b, 1e-3), c / min(-b - s, -1e-3), inside);
+	let hit = inside || (b < 0.0 && disc > 0.0);
+	let reach = select(${CLOUD_REACH}.0, clamp(t, 0.0, ${CLOUD_REACH}.0), hit);
 	let at = (u.camPos.xz + dir.xz * reach + cloudU.place.xy) * cloudU.place.w;
 	let here = textureSample(cloudNoise, cloudRepeat, at);
 	let fine = textureSample(cloudNoise, cloudRepeat, at * cloudU.light.z + vec2f(0.31, 0.17)).g;
 	let d = cloudOf(here, fine);
-	var side = 0.5;
-	if (CLOUD_SIDE) {
-		// Less cloud towards the sun: this is its sunlit side.
-		let toward = textureSample(cloudNoise, cloudRepeat, at + cloudU.light.xy);
-		side = clamp(0.5 + (d - cloudOf(toward, fine)) * 5.0, 0.0, 1.0);
-	}
 	let level = cloudU.shape.x;
 	let density = cloudU.shape.w;
-	let cover = smoothstep(level - cloudU.shape.y, level + cloudU.shape.y, d);
 	let overcast = cloudU.tint.w;
-	let thick = mix(clamp((d - level) * cloudU.shape.z, 0.0, 1.0), 0.75, overcast * 0.5);
-	let alpha = cover * max(1.0 - exp(-(0.3 + 4.5 * density) * (0.25 + thick)), overcast);
-	// Light: the sun's, less through thick cloud and on the side away from
-	// it, more round its disc where the cloud is thin; and the sky's.
-	let left = exp(-thick * (0.6 + 3.4 * density));
-	let rim = pow(max(dot(dir, u.sun.xyz), 0.0), 8.0) * (1.0 - thick);
-	let skyLit = (u.zenith.rgb * 0.6 + u.horizon.rgb * 0.4) * 0.9;
+	let cover = smoothstep(level - cloudU.shape.y, level + cloudU.shape.y, d);
+	// Thicker inside, and near overcast one even sheet.
+	let thick = mix(clamp((d - level) * cloudU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
+	// The cloud between here and the sun: one read along the sheet towards
+	// it. Where there is more, this is a shaded underside; where less, the
+	// edge the sun lights.
+	var toward = thick;
+	var side = 0.5;
+	if (CLOUD_SIDE) {
+		let there = cloudOf(textureSample(cloudNoise, cloudRepeat, at + cloudU.light.xy), fine);
+		toward = mix(clamp((there - level) * cloudU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
+		side = mix(clamp(0.5 + (d - there) * 6.0, 0.0, 1.0), 0.5, overcast);
+	}
+	let alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * density) * (0.3 + thick)), overcast);
+	let shadow = exp(-(thick * 1.0 + toward * 1.5) * (1.0 + 1.2 * density));
+	// A silver lining round the sun where the cloud is thin.
+	let rim = pow(max(dot(dir, u.sun.xyz), 0.0), 6.0) * (1.0 - thick) * (1.0 - overcast);
+	// The sky's light, greyer under an overcast sheet, which hides the blue.
+	let blue = (u.zenith.rgb * 0.6 + u.horizon.rgb * 0.4) * 0.9;
+	let skyLit = mix(blue, vec3f(dot(blue, vec3f(0.2126, 0.7152, 0.0722))), overcast * 0.65);
 	// The sun on the horizon lights them less, as Studio's dusk does.
 	let low = clamp(0.35 + u.sun.y * 7.0, 0.0, 1.0);
 	// Color tints the sunlight they scatter, and the sky's light on them a little less.
-	let sunLit = 0.55 * mix(0.38, 1.0, left) * mix(0.62, 1.22, side) * mix(1.0, 0.32, overcast);
-	let lit = u.sunColour.rgb * cloudU.tint.rgb * low * (sunLit + rim * 1.2)
-		+ skyLit * mix(vec3f(1.0), cloudU.tint.rgb, 0.7) * mix(1.0, 0.7, thick) * mix(1.0, 0.8, overcast);
-	// Far off, into the horizon's colour, then gone.
+	let sunLit = (0.1 + 0.72 * shadow) * mix(0.7, 1.3, side) * mix(1.0, 0.32, overcast);
+	let lit = u.sunColour.rgb * cloudU.tint.rgb * low * (sunLit + rim * 1.6)
+		+ skyLit * mix(vec3f(1.0), cloudU.tint.rgb, 0.7) * mix(1.0, 0.75, thick) * mix(1.0, 0.72, overcast);
+	// Far off, into the horizon's colour, then gone at the shell's horizon.
 	let off = clamp(reach / cloudU.light.w, 0.0, 1.0);
 	let horizon = mix(u.zenith.rgb, u.horizon.rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
-	let seen = mix(lit, horizon, off * 0.55);
-	let a = select(0.0, alpha * (1.0 - smoothstep(0.35, 1.0, off)), t > 0.0);
+	let seen = mix(lit, horizon, off * 0.5);
+	let a = select(0.0, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit);
 	return vec4f(display(seen) * a, a);
 }
 // The sky with the cloud layer over it: fsSky's own (skyShownOf, see
@@ -403,38 +426,45 @@ float cloudOf(vec4 t, float fine) {
 void main() {
 	vec4 far = invViewProj * vec4(ndc, 1.0, 1.0);
 	vec3 dir = normalize(far.xyz / far.w - L[6].xyz);
-	float rise = cloudU[2].z - L[6].y;
-	float dy = abs(dir.y) < 1e-5 ? 1e-5 : dir.y;
-	float t = rise / dy;
-	float reach = t > 0.0 ? min(t, ${CLOUD_REACH}.0) : ${CLOUD_REACH}.0;
+	float b = (L[6].y + ${CLOUD_CURVE}.0) * dir.y;
+	float c = (L[6].y - cloudU[2].z) * (L[6].y + ${2 * CLOUD_CURVE}.0 + cloudU[2].z);
+	float disc = b * b - c;
+	float s = sqrt(max(disc, 0.0));
+	bool inside = c < 0.0;
+	float t = inside ? c / min(-b - s, -1e-3) : c / max(s - b, 1e-3);
+	bool hit = inside || (b < 0.0 && disc > 0.0);
+	float reach = hit ? clamp(t, 0.0, ${CLOUD_REACH}.0) : ${CLOUD_REACH}.0;
 	vec2 at = (L[6].xz + dir.xz * reach + cloudU[2].xy) * cloudU[2].w;
 	vec4 here = texture(cloudNoise, at);
 	float fine = texture(cloudNoise, at * cloudU[3].z + vec2(0.31, 0.17)).g;
 	float d = cloudOf(here, fine);
+	float level = cloudU[0].x;
+	float density = cloudU[0].w;
+	float overcast = cloudU[1].w;
+	float cover = smoothstep(level - cloudU[0].y, level + cloudU[0].y, d);
+	float thick = mix(clamp((d - level) * cloudU[0].z, 0.0, 1.0), 0.7, overcast * 0.65);
+	float toward = thick;
 	float side = 0.5;
 ${
 	side
-		? `	vec4 toward = texture(cloudNoise, at + cloudU[3].xy);
-	side = clamp(0.5 + (d - cloudOf(toward, fine)) * 5.0, 0.0, 1.0);
+		? `	float there = cloudOf(texture(cloudNoise, at + cloudU[3].xy), fine);
+	toward = mix(clamp((there - level) * cloudU[0].z, 0.0, 1.0), 0.7, overcast * 0.65);
+	side = mix(clamp(0.5 + (d - there) * 6.0, 0.0, 1.0), 0.5, overcast);
 `
 		: ""
-}	float level = cloudU[0].x;
-	float density = cloudU[0].w;
-	float cover = smoothstep(level - cloudU[0].y, level + cloudU[0].y, d);
-	float overcast = cloudU[1].w;
-	float thick = mix(clamp((d - level) * cloudU[0].z, 0.0, 1.0), 0.75, overcast * 0.5);
-	float alpha = cover * max(1.0 - exp(-(0.3 + 4.5 * density) * (0.25 + thick)), overcast);
-	float left = exp(-thick * (0.6 + 3.4 * density));
-	float rim = pow(max(dot(dir, L[0].xyz), 0.0), 8.0) * (1.0 - thick);
-	vec3 skyLit = (L[3].rgb * 0.6 + L[4].rgb * 0.4) * 0.9;
+}	float alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * density) * (0.3 + thick)), overcast);
+	float shadow = exp(-(thick * 1.0 + toward * 1.5) * (1.0 + 1.2 * density));
+	float rim = pow(max(dot(dir, L[0].xyz), 0.0), 6.0) * (1.0 - thick) * (1.0 - overcast);
+	vec3 blue = (L[3].rgb * 0.6 + L[4].rgb * 0.4) * 0.9;
+	vec3 skyLit = mix(blue, vec3(dot(blue, vec3(0.2126, 0.7152, 0.0722))), overcast * 0.65);
 	float low = clamp(0.35 + L[0].y * 7.0, 0.0, 1.0);
-	float sunLit = 0.55 * mix(0.38, 1.0, left) * mix(0.62, 1.22, side) * mix(1.0, 0.32, overcast);
-	vec3 lit = L[1].rgb * cloudU[1].rgb * low * (sunLit + rim * 1.2)
-		+ skyLit * mix(vec3(1.0), cloudU[1].rgb, 0.7) * mix(1.0, 0.7, thick) * mix(1.0, 0.8, overcast);
+	float sunLit = (0.1 + 0.72 * shadow) * mix(0.7, 1.3, side) * mix(1.0, 0.32, overcast);
+	vec3 lit = L[1].rgb * cloudU[1].rgb * low * (sunLit + rim * 1.6)
+		+ skyLit * mix(vec3(1.0), cloudU[1].rgb, 0.7) * mix(1.0, 0.75, thick) * mix(1.0, 0.72, overcast);
 	float off = clamp(reach / cloudU[3].w, 0.0, 1.0);
 	vec3 horizon = mix(L[3].rgb, L[4].rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
-	lit = mix(lit, horizon, off * 0.55);
-	float a = t > 0.0 ? alpha * (1.0 - smoothstep(0.35, 1.0, off)) : 0.0;
-	o = vec4(display(lit) * a, a);
+	vec3 seen = mix(lit, horizon, off * 0.5);
+	float a = hit ? alpha * (1.0 - smoothstep(0.72, 0.97, off)) : 0.0;
+	o = vec4(display(seen) * a, a);
 }`;
 }

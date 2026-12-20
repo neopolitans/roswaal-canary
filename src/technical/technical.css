@@ -1,12 +1,13 @@
-/* The technical specification's own stylesheet, for spec.roswaal.app.
+/* Roswaal Technical's own stylesheet, for technical.roswaal.app.
 
-   Small on purpose: a page of the specification loads this and its own text,
-   not the editor's stylesheet. The colour tokens above this comment are
-   written by `scripts/build-spec.mjs` from Roswaal's built-in light and dark
-   themes, so the site and the editor share one palette; what follows uses
-   only those names. The class names inside an article are the docs' block
-   renderer's (`docs-note`, `docs-table`, `docs-preview`), because the same
-   renderer draws both. */
+   Small on purpose: a page loads this and its own text, not the editor's
+   stylesheet. The colour tokens above this comment are written by
+   `scripts/build-technical.mjs` from Roswaal's built-in light and dark themes,
+   so the site and the editor share one palette; what follows uses only those
+   names. The chrome's classes begin `site-`; the class names inside an
+   article are the docs' block renderer's (`docs-note`, `docs-table`,
+   `docs-preview`), because the same renderer draws both, and the
+   specification's own begin `spec-`. */
 
 * {
 	box-sizing: border-box;
@@ -37,7 +38,7 @@ code {
 	background: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 
-.spec-skip {
+.site-skip {
 	position: absolute;
 	left: 12px;
 	top: -48px;
@@ -47,13 +48,13 @@ code {
 	background: var(--bg-panel);
 }
 
-.spec-skip:focus {
+.site-skip:focus {
 	top: 12px;
 }
 
 /* ---------------------------------------------------------------- the bar */
 
-.spec-bar {
+.site-bar {
 	position: sticky;
 	top: 0;
 	z-index: 5;
@@ -66,7 +67,7 @@ code {
 	border-bottom: 1px solid var(--border);
 }
 
-.spec-home {
+.site-home {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -75,14 +76,41 @@ code {
 	font-weight: 700;
 }
 
-.spec-home svg {
+.site-home svg {
 	height: 22px;
 	width: auto;
 }
 
-.spec-home .what {
+.site-home .what {
 	font-weight: 500;
 	color: var(--fg-muted);
+}
+
+/* The three kinds of article, always in reach: the bar's middle. */
+.site-kinds {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	font-size: 14px;
+}
+
+.site-kinds a {
+	padding: 6px 12px;
+	border-radius: 8px;
+	color: var(--fg);
+	text-decoration: none;
+	font-weight: 550;
+	white-space: nowrap;
+}
+
+.site-kinds a:hover {
+	background: var(--bg-hover);
+}
+
+.site-kinds a[aria-current] {
+	background: color-mix(in srgb, var(--accent) 18%, transparent);
+	color: color-mix(in srgb, var(--accent) 70%, var(--fg));
+	font-weight: 650;
 }
 
 .spec-drafts {
@@ -131,14 +159,14 @@ code {
 	background: var(--bg-hover);
 }
 
-.spec-search {
+.site-search {
 	position: relative;
 	flex: 1 1 220px;
 	max-width: 420px;
 	margin-left: auto;
 }
 
-.spec-search input {
+.site-search input {
 	width: 100%;
 	height: 34px;
 	padding: 0 12px;
@@ -150,7 +178,7 @@ code {
 	font-size: 14px;
 }
 
-.spec-results {
+.site-results {
 	position: absolute;
 	top: calc(100% + 6px);
 	left: 0;
@@ -164,7 +192,7 @@ code {
 	box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
 }
 
-.spec-results a {
+.site-results a {
 	display: block;
 	padding: 7px 10px;
 	border-radius: 6px;
@@ -174,25 +202,25 @@ code {
 	line-height: 1.4;
 }
 
-.spec-results a .where {
+.site-results a .where {
 	display: block;
 	color: var(--fg-muted);
 	font-size: 12.5px;
 }
 
-.spec-results a:hover,
-.spec-results a.active {
+.site-results a:hover,
+.site-results a.active {
 	background: var(--bg-hover);
 }
 
-.spec-results .none {
+.site-results .none {
 	padding: 7px 10px;
 	color: var(--fg-muted);
 	font-size: 14px;
 }
 
 /* Into the editor: the one call to action, as the docs' own "Try it" is. */
-.spec-try {
+.site-try {
 	display: inline-flex;
 	align-items: center;
 	height: 34px;
@@ -206,13 +234,13 @@ code {
 	white-space: nowrap;
 }
 
-.spec-try:hover {
+.site-try:hover {
 	background: color-mix(in srgb, var(--accent) 85%, #000);
 }
 
 /* --------------------------------------------------------------- the body */
 
-.spec-body {
+.site-body {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-start;
@@ -220,7 +248,7 @@ code {
 	margin: 0 auto;
 }
 
-.spec-nav {
+.site-nav {
 	flex: 1 1 240px;
 	max-width: 280px;
 	position: sticky;
@@ -234,11 +262,11 @@ code {
 
 /* Open on a wide screen, where the summary is hidden; folded on a phone, where
    the chapters would push the text a screen down (`spec.js` folds it there). */
-.spec-nav-fold > summary {
+.site-nav-fold > summary {
 	display: none;
 }
 
-.spec-nav-part {
+.site-nav-part {
 	margin: 18px 0 6px;
 	font-size: 11px;
 	font-weight: 700;
@@ -247,17 +275,17 @@ code {
 	color: var(--fg-muted);
 }
 
-.spec-nav-part:first-child {
+.site-nav-part:first-child {
 	margin-top: 0;
 }
 
-.spec-nav ol {
+.site-nav ol {
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.spec-nav a {
+.site-nav a {
 	display: block;
 	padding: 4px 10px;
 	border-radius: 6px;
@@ -265,50 +293,50 @@ code {
 	text-decoration: none;
 }
 
-.spec-nav a:hover {
+.site-nav a:hover {
 	background: var(--bg-hover);
 }
 
-.spec-nav li.on > a {
+.site-nav li.on > a {
 	background: color-mix(in srgb, var(--accent) 18%, transparent);
 	color: color-mix(in srgb, var(--accent) 70%, var(--fg));
 	font-weight: 650;
 }
 
-.spec-nav-sections {
+.site-nav-sections {
 	margin: 2px 0 6px 10px !important;
 	border-left: 1px solid var(--border);
 }
 
-.spec-nav-sections a {
+.site-nav-sections a {
 	padding: 2px 10px;
 	font-size: 13px;
 	color: var(--fg-muted);
 }
 
-.spec-main {
+.site-main {
 	flex: 999 1 560px;
 	min-width: 0;
 	padding: 28px 28px 64px;
 }
 
-.spec-article {
+.site-article {
 	max-width: 74ch;
 }
 
-.spec-part {
+.site-part {
 	margin: 0;
 	font-size: 13px;
 	color: var(--fg-muted);
 }
 
-.spec-article h1 {
+.site-article h1 {
 	margin: 4px 0 8px;
 	font-size: 34px;
 	line-height: 1.2;
 }
 
-.spec-summary {
+.site-summary {
 	margin: 0 0 12px;
 	font-size: 18px;
 	color: var(--fg-muted);
@@ -359,34 +387,34 @@ code {
 	color: var(--accent);
 }
 
-.spec-article h2 {
+.site-article h2 {
 	margin: 44px 0 12px;
 	padding-top: 8px;
 	font-size: 25px;
 	line-height: 1.25;
 }
 
-.spec-article h3 {
+.site-article h3 {
 	margin: 28px 0 8px;
 	font-size: 19px;
 }
 
-.spec-article p,
-.spec-article ul,
-.spec-article ol {
+.site-article p,
+.site-article ul,
+.site-article ol {
 	margin: 0 0 14px;
 }
 
-.spec-article li {
+.site-article li {
 	margin: 4px 0;
 }
 
-.spec-article strong {
+.site-article strong {
 	font-weight: 650;
 }
 
 /* The specification's own neighbours, Back and Next, a book's way round. */
-.spec-neighbours {
+.site-neighbours {
 	display: flex;
 	justify-content: space-between;
 	gap: 16px;
@@ -395,7 +423,7 @@ code {
 	border-top: 1px solid var(--border);
 }
 
-.spec-neighbour {
+.site-neighbour {
 	display: flex;
 	flex-direction: column;
 	padding: 10px 14px;
@@ -405,20 +433,20 @@ code {
 	text-decoration: none;
 }
 
-.spec-neighbour.next {
+.site-neighbour.next {
 	text-align: right;
 }
 
-.spec-neighbour .which {
+.site-neighbour .which {
 	font-size: 12px;
 	color: var(--fg-muted);
 }
 
-.spec-neighbour:hover {
+.site-neighbour:hover {
 	border-color: var(--accent);
 }
 
-.spec-foot {
+.site-foot {
 	padding: 20px;
 	border-top: 1px solid var(--border);
 	color: var(--fg-muted);
@@ -598,11 +626,21 @@ code {
 		scroll-padding-top: 12px;
 	}
 
-	.spec-bar {
+	.site-bar {
 		position: static;
 	}
 
-	.spec-nav {
+	/* A row of its own under the name, so the three kinds are the first thing
+	   under a thumb. */
+	.site-kinds {
+		order: 3;
+		flex: 1 1 100%;
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		margin: 0 -8px;
+	}
+
+	.site-nav {
 		position: static;
 		max-width: none;
 		max-height: none;
@@ -611,11 +649,11 @@ code {
 		border-bottom: 1px solid var(--border);
 	}
 
-	.spec-nav-sections {
+	.site-nav-sections {
 		display: none;
 	}
 
-	.spec-nav-fold > summary {
+	.site-nav-fold > summary {
 		display: block;
 		padding: 8px 12px;
 		border: 1px solid var(--border);
@@ -624,28 +662,28 @@ code {
 		cursor: pointer;
 	}
 
-	.spec-nav-fold[open] > summary {
+	.site-nav-fold[open] > summary {
 		margin-bottom: 12px;
 	}
 
-	.spec-nav {
+	.site-nav {
 		padding-bottom: 16px;
 	}
 
-	.spec-main {
+	.site-main {
 		padding: 20px 16px 48px;
 	}
 
-	.spec-article h1 {
+	.site-article h1 {
 		font-size: 28px;
 	}
 }
 
 @media print {
-	.spec-bar,
-	.spec-nav,
-	.spec-neighbours,
-	.spec-skip {
+	.site-bar,
+	.site-nav,
+	.site-neighbours,
+	.site-skip {
 		display: none;
 	}
 

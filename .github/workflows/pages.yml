@@ -97,8 +97,8 @@ jobs:
       - name: Build the documentation
         run: npm run build:docs
 
-      - name: Build the specification
-        run: npm run build:spec
+      - name: Build Roswaal Technical
+        run: npm run build:technical
 
       - name: Assemble the site
         run: npm run build:pages

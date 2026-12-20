@@ -1,12 +1,13 @@
 /**
  * Puts the site's Content-Security-Policy into every page under a folder:
  *
- *     npm run build:policy -- dist-spec
+ *     npm run build:policy -- dist-technical
  *
- * For pages that no build of this repository wrote. The specification's
- * workflow lays the archived drafts, as published, into `dist-spec/` after
- * `build-spec.mjs` has run, and this gives them the policy the current draft's
- * pages already carry. Pages that have it are left as they are.
+ * For pages that no build of this repository wrote. Roswaal Technical's
+ * workflow lays the specification's archived drafts, as published, into
+ * `dist-technical/specification/` after `build-technical.mjs` has run, and
+ * this gives them the policy the site's own pages already carry. Pages that
+ * have it are left as they are.
  */
 
 import { resolve } from "node:path";

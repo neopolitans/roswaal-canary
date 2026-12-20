@@ -126,14 +126,30 @@ async function main() {
 	]) {
 		await writeFile(join(out, `${slug}.html`), shortcut(`docs/${slug}.html`, title), "utf8");
 	}
-	// `/technical/`: the specification as its own site, as spec.roswaal.app
-	// serves it -- the canary's preview of it, and a copy on roswaal.app for the
-	// address it was first given. Every page names spec.roswaal.app as its
-	// canonical address, so search engines index the one. Built by
-	// `build-spec.mjs`; without that build, a redirect to the published site.
-	const spec = join(root, "dist-spec");
-	if ((await readdir(spec).catch(() => [])).length > 0) {
-		await cp(spec, join(out, "technical"), { recursive: true });
+	// `/technical/`: Roswaal Technical as technical.roswaal.app serves it -- the
+	// canary's preview of it, and a copy on roswaal.app for the address the
+	// specification was first given. Every page names technical.roswaal.app as
+	// its canonical address, so search engines index the one. Built by
+	// `build-technical.mjs`; without that build, a redirect to the published site.
+	const technical = join(root, "dist-technical");
+	if ((await readdir(technical).catch(() => [])).length > 0) {
+		await cp(technical, join(out, "technical"), { recursive: true });
+		// The specification's chapters were at `/technical/<chapter>/` before
+		// it moved under `/specification/`: each old address leads on.
+		for (const page of await readdir(join(technical, "specification"), { recursive: true })) {
+			const at = page.replace(/\\/g, "/");
+			if (!at.endsWith("index.html") || at === "index.html") continue;
+			const folder = at.slice(0, -"index.html".length);
+			const old = join(out, "technical", folder);
+			if ((await readdir(old).catch(() => [])).length > 0) continue;
+			await mkdir(old, { recursive: true });
+			const up = "../".repeat(folder.split("/").filter(Boolean).length);
+			await writeFile(
+				join(old, "index.html"),
+				shortcut(`${up}specification/${folder}`, "Technical specification"),
+				"utf8",
+			);
+		}
 	} else {
 		await mkdir(join(out, "technical"), { recursive: true });
 		await writeFile(join(out, "technical", "index.html"), technicalRedirect(), "utf8");
@@ -181,9 +197,9 @@ function shortcut(to, title) {
 `;
 }
 
-/** The page at `/technical/` when the specification was not built: on to its site. */
+/** The page at `/technical/` when Roswaal Technical was not built: on to its site. */
 function technicalRedirect() {
-	const to = "https://spec.roswaal.app/";
+	const to = "https://technical.roswaal.app/";
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -191,10 +207,10 @@ function technicalRedirect() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="0; url=${to}">
 <link rel="canonical" href="${to}">
-<title>Technical specification · Roswaal</title>
+<title>Roswaal Technical</title>
 </head>
 <body>
-<p><a href="${to}">Roswaal's technical specification</a></p>
+<p><a href="${to}">Roswaal Technical</a></p>
 </body>
 </html>
 `;

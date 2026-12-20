@@ -3,7 +3,7 @@
  *
  * GitHub Pages sends no headers, so a `<meta>` tag is the one way a page there
  * can say it. `build-pages.mjs` runs this over the website as it assembles it,
- * `build-spec.mjs` over the specification, and the specification's workflow
+ * `build-technical.mjs` over Roswaal Technical, and that site's workflow
  * once more over the finished tree, archived drafts included, through
  * `build-policy.mjs`. A page that has the policy already is left as it is, so
  * running it twice changes nothing.

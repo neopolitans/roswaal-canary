@@ -1,13 +1,13 @@
-// The technical specification's one script, for spec.roswaal.app.
+// Roswaal Technical's one script, for technical.roswaal.app.
 //
-// Search over the specification alone, fetched the first time the box is
-// used rather than with every page, and the Copy button on code samples. The
-// pages read and work without it.
+// Search over this site alone, fetched the first time the box is used rather
+// than with every page, and the Copy button on code samples. The pages read
+// and work without it.
 
 (() => {
 	const root = document.documentElement.dataset.root || "./";
-	const box = document.getElementById("spec-search");
-	const results = document.getElementById("spec-results");
+	const box = document.getElementById("site-search");
+	const results = document.getElementById("site-results");
 	let index = null;
 	let loading = null;
 	let active = -1;
@@ -55,7 +55,7 @@
 		if (hits.length === 0) {
 			const none = document.createElement("p");
 			none.className = "none";
-			none.textContent = "Nothing in the specification matches.";
+			none.textContent = "Nothing here matches.";
 			results.append(none);
 		}
 		for (const hit of hits) {
@@ -92,14 +92,14 @@
 			}
 		});
 		document.addEventListener("click", (event) => {
-			if (!event.target.closest(".spec-search")) results.hidden = true;
+			if (!event.target.closest(".site-search")) results.hidden = true;
 		});
 	}
 
-	// The chapters fold away on a phone, where they would push the text down a
+	// The contents fold away on a phone, where they would push the text down a
 	// screen; open on anything wider. Open without this script, so nothing is
 	// ever out of reach.
-	const fold = document.querySelector(".spec-nav-fold");
+	const fold = document.querySelector(".site-nav-fold");
 	if (fold && window.matchMedia("(max-width: 860px)").matches) fold.open = false;
 
 	for (const button of document.querySelectorAll("[data-copy]")) {

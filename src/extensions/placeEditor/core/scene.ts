@@ -154,6 +154,8 @@ export interface PlaceScene {
 	unionsDrawn?: number[];
 	/** The unions drawn without a cut that could not be made (from a mesh, or an IntersectOperation's), by row. */
 	unionCuts?: number[];
+	/** The unions in `unionsDrawn` drawn as their boxes, past what a tab can build: see UNION_BUDGET. */
+	unionBoxes?: number[];
 	/** The place's Beams and ParticleEmitters, animated by the viewer: see `effects.ts`. */
 	effects?: SceneEffects;
 	/** The place's Attachments, welds and constraints, for the viewer's gizmos: see `gizmos.ts`. */

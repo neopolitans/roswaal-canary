@@ -65,6 +65,12 @@ export function assetWords(
 	return { head, notes };
 }
 
+/** The note for unions drawn as their boxes, past what the tab can build (see UNION_BUDGET); null for none. */
+export function unionBoxesText(n: number): string | null {
+	if (n <= 0) return null;
+	return `${n.toLocaleString()} ${n === 1 ? "union drawn as a box" : "unions drawn as boxes"}: too many to build in this tab`;
+}
+
 /** Of each kind the place needs, how many are not in the view: see notLoadedText. */
 export interface AssetGaps {
 	meshes: { needed: number; missing: number };

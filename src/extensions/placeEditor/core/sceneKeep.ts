@@ -184,6 +184,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	unions: 0,
 	unionsDrawn: 0,
 	unionCuts: 0,
+	unionBoxes: 0,
 	effects: EFFECTS,
 	gizmos: GIZMOS,
 	highlights: HIGHLIGHTS,
@@ -401,6 +402,7 @@ function layerOf(base: PlaceScene, owns: readonly UnionOwn[]): Layer {
 	if (made.meshes !== bare.meshes) over.meshes = made.meshes;
 	if (made.unionsDrawn !== bare.unionsDrawn) over.unionsDrawn = made.unionsDrawn;
 	if (made.unionCuts !== bare.unionCuts) over.unionCuts = made.unionCuts;
+	if (made.unionBoxes !== bare.unionBoxes) over.unionBoxes = made.unionBoxes;
 	return {
 		transparent: made.transparent - bare.transparent,
 		over,

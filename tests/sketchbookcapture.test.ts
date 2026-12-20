@@ -646,6 +646,94 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		await v.view.gone();
 	}, 240_000);
 
+	it("keeps what the selection makes of the page in a capture, which hides its outline alone", async () => {
+		const { place: scene, lighting, rows } = place();
+		const v = await viewOf(scene, 21);
+		const outline = tintedOutline(rows[1], 255);
+		const parts = new Set([7002]);
+		const box = onScreen(RED);
+		const block = inset(box, 0.25);
+		// The floor before the block, a few pixels clear of its foot.
+		const floor = { x0: block.x0, x1: block.x1, y0: box.y1 + 8, y1: box.y1 + 50 };
+		// Where the outline can be: the block's rectangle on the screen and a few pixels round it.
+		const reach = { x0: box.x0 - 8, x1: box.x1 + 8, y0: box.y0 - 8, y1: box.y1 + 8 };
+		const luma = (p: Uint8Array, i: number) =>
+			(0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]) / 255;
+		const said: string[] = [];
+		for (const [name, effect] of [
+			["PaintOnly", { selection: "PaintOnly" }],
+			["PaintExcept", { selection: "PaintExcept" }],
+			["Ignore", { selection: "Ignore" }],
+			["Selection fade", { selection: "None", edgeFade: 0.4, edgeFadeShape: "Selection" }],
+			["FocusLines", { selection: "None", focusLines: 0.6 }],
+		] as const) {
+			v.view.setSelection(new Float32Array(0));
+			// Nothing picked: as a capture drew the page before, whatever was.
+			const bare = await v.drawn(litFor(withEffect(lighting, effect), v.features, true));
+			v.view.setSelection(outline, parts);
+			const shown = await v.again();
+			// As the controller tells the view in a capture: no outline, the parts and their boxes.
+			v.view.setSelection(new Float32Array(0), parts, outline);
+			const captured = await v.again();
+			// The page on the screen less its outline: one drawn with nothing of it seen.
+			v.view.setSelection(tintedOutline(rows[1], 0), parts, outline);
+			const unoutlined = await v.again();
+			// Nothing picked in a capture: as nothing picked anywhere.
+			v.view.setSelection(new Float32Array(0), new Set(), new Float32Array(0));
+			const none = await v.again();
+			expect(v.view.gpuErrors()).toEqual([]);
+			savePng(`capture-${name}-shown`, shown);
+			savePng(`capture-${name}-captured`, captured);
+
+			let lines = 0;
+			let astray = 0;
+			for (let y = 0; y < HEIGHT; y++)
+				for (let x = 0; x < WIDTH; x++) {
+					const i = (y * WIDTH + x) * 4;
+					if (Math.abs(luma(shown, i) - luma(captured, i)) <= 0.1) continue;
+					lines++;
+					if (x < reach.x0 || x >= reach.x1 || y < reach.y0 || y >= reach.y1) astray++;
+				}
+			const [s, c, b] = [seenIn(shown, block), seenIn(captured, block), seenIn(bare, block)];
+			const [sf, cf, bf] = [seenIn(shown, floor), seenIn(captured, floor), seenIn(bare, floor)];
+			said.push(
+				[
+					`${name}: the outline's pixels ${lines}, ${astray} of them outside the block's reach`,
+					`  captured against the page less its outline: ${differing(captured, unoutlined)} bytes differ; against nothing picked ${differing(captured, bare)}`,
+					`  the red block: luminance ${s.luminance.toFixed(3)} shown, ${c.luminance.toFixed(3)} captured, ${b.luminance.toFixed(3)} nothing picked; chroma ${s.chroma.toFixed(1)}, ${c.chroma.toFixed(1)}, ${b.chroma.toFixed(1)}`,
+					`  the floor before it: chroma ${sf.chroma.toFixed(1)}, ${cf.chroma.toFixed(1)}, ${bf.chroma.toFixed(1)}`,
+					`  nothing picked in a capture against nothing picked: ${differing(none, bare)} bytes`,
+				].join("\n"),
+			);
+			const text = said.join("\n");
+			// The capture is the page on the screen, its outline alone left out.
+			expect(lines, text).toBeGreaterThan(100);
+			expect(astray, text).toBe(0);
+			expect(differing(captured, unoutlined), text).toBe(0);
+			// And not the page with nothing picked, which a capture drew before.
+			expect(differing(captured, bare), text).toBeGreaterThan(2000);
+			expect(differing(none, bare), text).toBe(0);
+			if (name === "PaintOnly") {
+				// The block alone in colour: the floor before it bare paper, as on the screen.
+				expect(c.chroma, text).toBeGreaterThan(60);
+				expect(cf.chroma, text).toBeLessThan(26);
+				expect(bf.chroma, text).toBeGreaterThan(40);
+			}
+			if (name === "Ignore") {
+				// The block as the place draws it, as on the screen; with nothing picked, the page's.
+				const apart = Math.max(...c.colour.map((k, i) => Math.abs(k - b.colour[i])));
+				expect(apart, text).toBeGreaterThan(40);
+			}
+			if (name === "PaintExcept") {
+				// The block a drawing, as on the screen; with nothing picked, all of the page in colour.
+				expect(b.chroma, text).toBeGreaterThan(c.chroma + 20);
+			}
+		}
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "capture-selection.txt"), said.join("\n"));
+		v.view.destroy();
+		await v.view.gone();
+	}, 480_000);
+
 	it("ends what it leaves as the place draws it where the page ends", async () => {
 		const { place: scene, lighting, rows } = place();
 		// A block across each side of the screen, its inner face a fifth of the

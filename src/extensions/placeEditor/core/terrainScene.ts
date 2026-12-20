@@ -20,6 +20,7 @@ import {
 } from "../../../core/rbx/terrain.js";
 import { MATERIALS, materialIndex } from "./materials.js";
 import { SCENE_STRIDE } from "./scene.js";
+import { type WaterLook, waterLook } from "./terrainWater.js";
 
 /** What a scene says of its Terrain. */
 export interface SceneTerrain {
@@ -36,6 +37,8 @@ export interface SceneTerrain {
 	kind: "voxels" | "empty" | "expanded" | "legacy";
 	/** The grid's bytes. */
 	bytes: number;
+	/** Its water's colour, transparency and waves (terrainWater.ts), for a grid drawn. */
+	water?: WaterLook;
 }
 
 /** Each property's bytes, hashed once a value: edits elsewhere hold the same arrays. */
@@ -84,7 +87,12 @@ export function sceneTerrain(workspace: RbxInstance | undefined): SceneTerrain |
 		const legacy = LEGACY_GRIDS.some((name) => (bytesProp(terrain, name)?.length ?? 0) > 0);
 		kind = legacy ? "legacy" : "empty";
 	}
-	return { key, kind, bytes: grid.length };
+	return {
+		key,
+		kind,
+		bytes: grid.length,
+		...(kind === "voxels" ? { water: waterLook(terrain) } : {}),
+	};
 }
 
 /** What the viewer is sent to draw a Terrain: its grid and the colours of its materials. */

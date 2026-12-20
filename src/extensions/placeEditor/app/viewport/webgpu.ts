@@ -33,6 +33,7 @@ import {
 	type SceneHighlight,
 } from "../../core/scene.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
+import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
 	AA_WGSL,
@@ -55,6 +56,8 @@ import {
 	lightKeepBits,
 	unionSpan,
 } from "./cellSpans.js";
+import { CLOUD_WGSL, cloudsDrift, cloudsShown, cloudySky } from "./clouds.js";
+import { CloudsGpu } from "./cloudsGpu.js";
 import {
 	boxHidden,
 	boxInView,
@@ -70,8 +73,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import { CLOUD_WGSL, cloudsDrift, cloudsShown, cloudySky } from "./clouds.js";
-import { CloudsGpu } from "./cloudsGpu.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -364,6 +365,7 @@ import {
 	type ViewRenderer,
 	wholeSkyBlock,
 } from "./view.js";
+import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
 
 /**
  * The WebGPU shaders' fingerprint: their text, hashed. The browser keeps what
@@ -4002,6 +4004,8 @@ fn skyLight(dir: vec3f) -> vec3f {
 	return pow(c, vec3f(2.2)) * ${SKY_GAIN} + select(vec3f(0.0), sunLight(dir), u.screen.w > 1.5);
 }
 @fragment fn fsSky(i: SOut) -> @location(0) vec4f {
+	// Under terrain's water (fog.z 2, water.ts's underFog): its fog all the way.
+	if (u.fog.z > 1.5) { return vec4f(display(u.fogColour.rgb), 1.0); }
 	let far = u.invViewProj * vec4f(i.ndc, 1.0, 1.0);
 	let dir = normalize(far.xyz / far.w - u.camPos.xyz);
 	if (u.screen.w > 0.5) {
@@ -5502,6 +5506,11 @@ export class WebGpuView implements ViewRenderer {
 		if ((bits & DARK_BITS) !== 0) {
 			this.darkFor(bits);
 			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
+		}
+		// The water's, where there is water.
+		if (this.waterDraws.size > 0) {
+			this.waterPipesNow();
+			waits.push(this.waterPending ?? Promise.resolve());
 		}
 		// Terrain's own, where the place has terrain (terrainPairFor).
 		if (this.terrainOwn.size > 0) {
@@ -7672,6 +7681,187 @@ fn at(c: vec2i) -> u32 {
 		this.onRedraw?.();
 	}
 
+	// -- terrain's water: see water.ts ------------------------------------------------
+
+	/** The water's blocks and look, and whether the eye is under it. */
+	readonly water = new WaterState();
+	/** Each water block's buffers, by block. */
+	private waterDraws = new Map<
+		string,
+		{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
+	>();
+	/** The water's pipelines, from above (back faces left out) and from under (front faces), for these samples. */
+	private waterPipes: {
+		samples: number;
+		above: GPURenderPipeline;
+		under: GPURenderPipeline;
+	} | null = null;
+	private waterPending: Promise<unknown> | null = null;
+	private waterGroup: { group: GPUBindGroup; uniform: GPUBuffer } | null = null;
+
+	setWater(blocks: readonly WaterBlock[]): void {
+		if (!this.device) return;
+		const next = new Map<
+			string,
+			{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
+		>();
+		for (const block of blocks) {
+			const had = this.waterDraws.get(block.key);
+			if (had && had.block === block) {
+				next.set(block.key, had);
+				continue;
+			}
+			next.set(block.key, {
+				block,
+				vertices: this.make(block.vertices, BUFFER.VERTEX),
+				indices: this.make(block.indices, BUFFER.INDEX),
+				count: block.indices.length,
+			});
+		}
+		for (const [key, had] of this.waterDraws) {
+			if (next.get(key) === had) continue;
+			had.vertices.destroy();
+			had.indices.destroy();
+		}
+		this.waterDraws = next;
+		this.water.setBlocks(blocks);
+		if (blocks.length > 0) this.waterPipesNow();
+		this.onRedraw?.();
+	}
+
+	setWaterLook(look: WaterLook | null): void {
+		this.water.look = look;
+		this.onRedraw?.();
+	}
+
+	/**
+	 * The water's pipelines, built the first time there is water, in a
+	 * module of their own: the place's shader and the water's (water.ts),
+	 * so no part's pipeline carries the water's code. Null while compiling.
+	 */
+	private waterPipesNow(): typeof this.waterPipes {
+		const samples = this.samples;
+		if (this.waterPipes?.samples === samples) return this.waterPipes;
+		if (this.waterPending) return null;
+		const d = this.device;
+		const module = d.createShaderModule({
+			code: (this.halfOn ? HALF.on : HALF.off) + SHADER + WATER_WGSL,
+		});
+		const waterLayout = d.createBindGroupLayout({
+			entries: [
+				{ binding: 0, visibility: STAGE.FRAGMENT, buffer: {} },
+				{ binding: 1, visibility: STAGE.FRAGMENT, texture: {} },
+				{ binding: 2, visibility: STAGE.FRAGMENT, sampler: {} },
+			],
+		});
+		if (!this.waterGroup) {
+			const levels = waveLevels();
+			const texture = d.createTexture({
+				size: [WAVE_SIZE, WAVE_SIZE],
+				format: "rgba8unorm",
+				mipLevelCount: levels.length,
+				usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST,
+			});
+			levels.forEach((data, mip) => {
+				const side = Math.max(1, WAVE_SIZE >> mip);
+				d.queue.writeTexture({ texture, mipLevel: mip }, data, { bytesPerRow: side * 4 }, [
+					side,
+					side,
+				]);
+			});
+			const uniform = d.createBuffer({
+				size: WATER_UNIFORM * 4,
+				usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
+			});
+			const sampler = d.createSampler({
+				addressModeU: "repeat",
+				addressModeV: "repeat",
+				magFilter: "linear",
+				minFilter: "linear",
+				mipmapFilter: "linear",
+				maxAnisotropy: 4,
+			});
+			this.waterGroup = {
+				uniform,
+				group: d.createBindGroup({
+					layout: waterLayout,
+					entries: [
+						{ binding: 0, resource: { buffer: uniform } },
+						{ binding: 1, resource: texture.createView() },
+						{ binding: 2, resource: sampler },
+					],
+				}),
+			};
+		}
+		const desc = (cullMode: GPUCullMode): GPURenderPipelineDescriptor => ({
+			layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout, waterLayout] }),
+			vertex: {
+				module,
+				entryPoint: "vsWater",
+				buffers: [
+					{
+						arrayStride: WATER_VERTEX * 4,
+						attributes: [
+							{ shaderLocation: 0, offset: 0, format: "float32x3" },
+							{ shaderLocation: 1, offset: 12, format: "float32x3" },
+						],
+					},
+				],
+			},
+			fragment: {
+				module,
+				entryPoint: "fsWater",
+				targets: [
+					{
+						format: this.format,
+						blend: {
+							color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+							alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+						},
+					},
+				],
+			},
+			primitive: { topology: "triangle-list", cullMode },
+			// Into the depth: what is drawn after it and under it is hidden, and
+			// the passes that read the depth (a SketchbookEffect's page, the
+			// depth of field) take it as the surface it is.
+			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
+			multisample: { count: samples },
+		});
+		this.waterPending = Promise.all([
+			d.createRenderPipelineAsync(desc("back")),
+			d.createRenderPipelineAsync(desc("front")),
+		]).then(
+			([above, under]) => {
+				this.waterPending = null;
+				// The samples changed while they were built: built again for these.
+				this.waterPipes = { samples, above, under };
+				this.onRedraw?.();
+			},
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`The water's pipelines did not build: ${String(err)}`);
+			},
+		);
+		return null;
+	}
+
+	/** The water into `pass`, over the solid parts and under the see-through ones. */
+	private drawWater(pass: GPURenderPassEncoder, eye: readonly number[]): void {
+		if (!this.water.on || this.waterDraws.size === 0) return;
+		const pipes = this.waterPipesNow();
+		if (!pipes || !this.waterGroup) return;
+		this.device.queue.writeBuffer(this.waterGroup.uniform, 0, this.water.uniforms(eye));
+		pass.setPipeline(this.water.isUnder(eye) ? pipes.under : pipes.above);
+		pass.setBindGroup(0, this.bind);
+		pass.setBindGroup(1, this.waterGroup.group);
+		for (const w of this.waterDraws.values()) {
+			pass.setVertexBuffer(0, w.vertices);
+			pass.setIndexBuffer(w.indices, "uint32");
+			pass.drawIndexed(w.count);
+		}
+	}
+
 	/** The meshes rows name, by their place in the scene's list. */
 	private meshes: ReadonlyMap<number, MeshGeometry> = new Map();
 
@@ -9710,7 +9900,10 @@ fn at(c: vec2i) -> u32 {
 		const u = new Float32Array(UNIFORM_MATERIALS / 4);
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
-		u.set(lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA), 32);
+		const block = lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA);
+		// Under the water: its fog round the camera (water.ts's underFog).
+		this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
+		u.set(block, 32);
 		const skyImages = this.skyOn && passesOf(this.render.features).skyImages;
 		const sky = skyImages ? (this.lighting.skyboxSun ? 2 : 1) : 0;
 		u.set([this.width, this.height, this.band(), sky], 76);
@@ -10486,7 +10679,9 @@ fn at(c: vec2i) -> u32 {
 			// once two frames from this view have been kept, so they are this view's.
 			(!ssrOn || this.ssrSeenStill >= 2) &&
 			// Clouds drifting in the wind are the place changing.
-			!cloudsDrift(this.lighting?.clouds);
+			!cloudsDrift(this.lighting?.clouds) &&
+			// Moving waves are drawn again each frame, the place under them with them.
+			!this.water.moving();
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -10632,6 +10827,8 @@ fn at(c: vec2i) -> u32 {
 					this.drawImages(pass, "solid", camera.eye, lit.image);
 					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
 				}
+				// Terrain's water, before what is seen through: a part over it blends over it.
+				if (!heat) this.drawWater(pass, camera.eye);
 				if (show.seeThrough && heat) {
 					// Each see-through layer adds its own share, Glass's included:
 					// once its pipeline is built (deferPipeline).
@@ -11380,6 +11577,8 @@ fn at(c: vec2i) -> u32 {
 			(this.effects?.last.moving ?? false) ||
 			(passesOf(this.render.features).clouds && cloudsDrift(this.lighting?.clouds)) ||
 			this.occlusionStale ||
+			// Waves moving: each frame differs from the last.
+			this.water.moving() ||
 			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
 	}

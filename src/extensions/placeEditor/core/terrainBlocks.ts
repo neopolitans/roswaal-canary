@@ -123,8 +123,8 @@ export function packBlock(
  * worker, and on the page where there is no worker.
  */
 export class TerrainMesher {
-	private readonly source: TerrainSource;
-	private readonly cache: ChunkCache;
+	readonly source: TerrainSource;
+	readonly cache: ChunkCache;
 	/** Each block's surface chunks, [x, y, z] triples, by the block's key. */
 	readonly blocks = new Map<string, { at: [number, number, number]; chunks: number[] }>();
 

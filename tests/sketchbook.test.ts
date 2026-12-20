@@ -481,7 +481,17 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"Pastel",
 			"Screentone",
 		]);
-		expect(SKETCHBOOK_EDGE_STYLES).toEqual(["Ragged", "Torn", "Brushed", "Soft"]);
+		expect(SKETCHBOOK_EDGE_STYLES).toEqual([
+			"Ragged",
+			"Torn",
+			"Brushed",
+			"Soft",
+			"Bleed",
+			"Taped",
+			"Dry",
+			"Hatched",
+			"Stipple",
+		]);
 		for (const { name, items, first } of each) {
 			expect(setting(name).kind).toBe("enum");
 			expect(setting(name).items).toEqual([...items]);

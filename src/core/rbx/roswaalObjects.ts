@@ -739,10 +739,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				name: "EdgeStyle",
 				appliesWhen: [{ setting: "EdgeFade", above: 0 }],
 				kind: "enum",
-				items: ["Ragged", "Torn", "Brushed", "Soft"],
+				items: ["Ragged", "Torn", "Brushed", "Soft", "Bleed", "Taped", "Dry", "Hatched", "Stipple"],
 				default: "Ragged",
 				description:
-					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, dry brush strokes, or a soft fade.",
+					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, brush strokes' streaky ends, a soft fade, a wash bled into wet paper and darker at its rim, a crisp edge where tape was peeled away, a brush run dry along the paper's grain, hatching carried on past the colour, or scattered dots.",
 			},
 			{
 				name: "EdgeFadeShape",

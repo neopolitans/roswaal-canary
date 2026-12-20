@@ -553,7 +553,16 @@ export type SketchbookShadingStyle =
 	| "Pastel"
 	| "Screentone";
 export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
-export type SketchbookEdgeStyle = "Ragged" | "Torn" | "Brushed" | "Soft";
+export type SketchbookEdgeStyle =
+	| "Ragged"
+	| "Torn"
+	| "Brushed"
+	| "Soft"
+	| "Bleed"
+	| "Taped"
+	| "Dry"
+	| "Hatched"
+	| "Stipple";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
 /**

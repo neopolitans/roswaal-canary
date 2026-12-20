@@ -343,6 +343,11 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Torn",
 	"Brushed",
 	"Soft",
+	"Bleed",
+	"Taped",
+	"Dry",
+	"Hatched",
+	"Stipple",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
 export const SKETCHBOOK_SELECTION_STYLES: readonly SketchbookSelectionStyle[] = [
@@ -1456,6 +1461,61 @@ export async function sketchbookPaperLater(
 	return out;
 }
 
+/** One of the bleed texture's sides, in texels: see `sketchbookBleed`. */
+export const SKETCHBOOK_BLEED_SIZE = 512;
+
+/** The edge styles that read the bleed texture: Bleed's fringe, and the seeps under Taped's tape. */
+export const SKETCHBOOK_BLEEDING: readonly SketchbookEdgeStyle[] = ["Bleed", "Taped"];
+
+/**
+ * Where a wash wicks into damp paper, made once as the paper is: one byte a
+ * texel, SKETCHBOOK_BLEED_SIZE a side, repeating at every edge. High along
+ * a network of thin winding channels, three sizes of them, each the line
+ * where a smooth noise crosses its middle (so a channel forks where two
+ * meet), the whole bent by a slower noise so no channel runs straight. Read
+ * against a level that rises with the distance past a wash's edge, the
+ * strongest channels reach furthest and taper as they go: the branching
+ * fringe a wash leaves on wet paper. Roswaal's own, from arithmetic alone.
+ *
+ * `into`, `from` and `to`: rows `from` up to `to` alone, as `sketchbookPaper`.
+ */
+export function sketchbookBleed(
+	into?: Uint8Array,
+	from = 0,
+	to = SKETCHBOOK_BLEED_SIZE,
+): Uint8Array {
+	const n = SKETCHBOOK_BLEED_SIZE;
+	const out = into ?? new Uint8Array(n * n);
+	const ridge = (x: number, y: number, period: number, seed: number) =>
+		1 - Math.abs(2 * tiledNoise(x, y, period, period, seed) - 1);
+	for (let y = from; y < to; y++)
+		for (let x = 0; x < n; x++) {
+			const u = (x + 0.5) / n;
+			const v = (y + 0.5) / n;
+			const bendX = (tiledNoise(u * 6, v * 6, 6, 6, 41) - 0.5) * 2.4;
+			const bendY = (tiledNoise(u * 6, v * 6, 6, 6, 42) - 0.5) * 2.4;
+			const [a, b] = [u * 14 + bendX, v * 14 + bendY];
+			// Each size turned by a whole-numbered step, so it still repeats with
+			// the texture and its noise's grid lies no way the others' does.
+			const veins =
+				ridge(a + b, b - a, 14, 43) ** 4 * 0.55 +
+				ridge(2 * a + b + 0.37, 2 * b - a + 0.61, 14, 44) ** 4 * 0.3 +
+				ridge(4 * a - b + 0.13, a + 4 * b + 0.29, 14, 45) ** 3 * 0.15;
+			out[y * n + x] = Math.round(Math.min(1, Math.max(0, veins)) * 255);
+		}
+	return out;
+}
+
+/** The bleed texture made a few rows at a time, as `sketchbookPaperLater` makes a paper. */
+export async function sketchbookBleedLater(): Promise<Uint8Array> {
+	const out = new Uint8Array(SKETCHBOOK_BLEED_SIZE * SKETCHBOOK_BLEED_SIZE);
+	for (let from = 0; from < SKETCHBOOK_BLEED_SIZE; from += PAPER_ROWS_A_TURN * 2) {
+		sketchbookBleed(out, from, Math.min(SKETCHBOOK_BLEED_SIZE, from + PAPER_ROWS_A_TURN * 2));
+		await new Promise((done) => setTimeout(done, 0));
+	}
+	return out;
+}
+
 /** Whether the wash step is drawn: its two passes are skipped where nothing reads them. */
 export function sketchbookWashes(settings: SketchbookSettings): boolean {
 	return (
@@ -2296,6 +2356,7 @@ ${styleConstants("PALETTE", SKETCHBOOK_PALETTES)}
 @group(0) @binding(7) var paperIn: texture_2d<f32>;
 @group(0) @binding(8) var tiled: sampler;
 @group(0) @binding(9) var spreadIn: texture_2d<f32>;
+@group(0) @binding(14) var bleedIn: texture_2d<f32>;
 // The sun's shadow maps as the view reads them (SketchbookSunMaps): each
 // cascade's matrix, how far from the eye each reaches, a texel's width in
 // each with whether they are on, and where the shadows fade out. The soft
@@ -2690,6 +2751,9 @@ fn foldShade(q: vec2f, height: f32) -> f32 {
 	return 1.0 + rise - pressed;
 }
 
+/** How many of a view 1080 high's pixels the bleed texture is across: one to a texel. */
+const BLEED_ACROSS = ${SKETCHBOOK_BLEED_SIZE}.0;
+
 @fragment fn fsPage(@builtin(position) at: vec4f) -> @location(0) vec4f {
 ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let p = at.xy;
@@ -2754,8 +2818,84 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// The other ways a painting ends. past: pixels of a view 1080 high into
 	// the torn sheet from its tear, and 1e9 where nothing is torn.
 	var past = 1e9;
+	// How far a wash's colour is darkened where it dried last (Bleed, Taped);
+	// how far past the colour's edge the pen goes on, from 0 there to 1 where
+	// it stops (Hatched); and what of the page a kept part ends by, where not
+	// by what is painted (under 0).
+	var dried = 0.0;
+	var penOut = 0.0;
+	var edgedAt = -1.0;
 	let edging = select(0.0, sk.sheet.w, sk.fade.x > 0.0);
-	if (edging > 2.5) {
+	if (edging > 3.5) {
+		// The later styles. Each ends about where Ragged's edge lies, by its
+		// slow breaks: e is how far in from there, in the band's widths.
+		let e = (ragged - band * 0.66) / band;
+		let solid = smoothstep(band * 0.6, band * 0.72, ragged);
+		if (edging > 7.5) {
+			// Stipple: the colour breaks into dots toward its edge, fewer and
+			// smaller the further out, until there are none. One dot a cell or
+			// none, wholly within its cell.
+			let g = q / 6.5;
+			let cell = floor(g);
+			let centre = cell + 0.5 + (vec2f(hash1(cell + 3.1), hash1(cell + 17.7)) - 0.5) * 0.36;
+			let left = clamp((e + 0.9) / 1.2, 0.0, 1.0);
+			let radius = mix(0.13, 0.32, left);
+			let dotted = select(0.0, 1.0, hash1(cell + 41.3) < left * left) * clamp((radius - distance(g, centre)) * 6.5 * unit + 0.5, 0.0, 1.0);
+			let whole = smoothstep(0.15, 0.35, e);
+			paint = max(whole, dotted);
+			edgedAt = whole;
+		} else if (edging > 6.5) {
+			// Hatched: the colour ends at Ragged's edge, and the pen goes on past
+			// it, the hatching (the page's own, in its style) laid over a light
+			// tone of its own there and thinning away over a band's width.
+			penOut = clamp(-e / 1.1 + (slow - 0.5) * 0.25, 0.0, 1.0);
+			drawnTo = 1.0 - smoothstep(0.55, 0.95, penOut + (twoNoises(q * 0.02 + 6.4).x - 0.5) * 0.3);
+		} else if (edging > 5.5) {
+			// Dry: a brush running out of paint as it nears the edge. The colour
+			// skips, caught only on the tooth's peaks, in streaks along the
+			// paper's grain across the screen, and more of the paper shows the
+			// further out until the brush is dry.
+			let grain = paperHeight(vec2f(q.x * 0.07, q.y * 0.85) + 17.0) * 0.75 + height * 0.25;
+			let load = slowCloud(vec2f(q.x * 0.0021, q.y * 0.045) + 8.2);
+			let left = e * 1.4 + 0.45 + (load - 0.5) * 1.1;
+			paint = smoothstep(0.0, 0.2, left - (1.0 - grain) * 0.8);
+			edgedAt = solid;
+		} else if (edging > 4.5) {
+			// Taped: masking tape laid along the edge and peeled away after. A
+			// crisp edge where the tape's was, its slow breaks and the tooth not
+			// in it; the wash a little darker where it stood against the tape;
+			// and here and there, where the tape did not hold, a seep wicked a
+			// few pixels under it. px: the view's pixels in from the tape's edge.
+			let slope = max(length(vec2f(dpdx(inward), dpdy(inward))), 1e-6);
+			let px = (inward - band * 0.66) / slope;
+			let tape = clamp(px + 0.5, 0.0, 1.0);
+			let loose = smoothstep(0.68, 0.86, twoNoises(q * 0.018 + 4.1).x);
+			let veins = textureSampleLevel(bleedIn, tiled, q / BLEED_ACROSS, 0.0).r;
+			let seep = loose * smoothstep(0.0, 0.2, veins * 1.4 - 0.2 + px / unit / 9.0);
+			paint = max(tape, seep * 0.7);
+			dried = (1.0 - smoothstep(0.5, 3.0, px / unit)) * tape * 0.6 + seep * (1.0 - tape) * 0.5;
+			drawnTo = tape;
+			edgedAt = tape;
+		} else {
+			// Bleed: the wash run into wet paper. Its own edge Ragged's, the
+			// tooth not in it, as the paper was wet; past it the colour wicked
+			// out along the paper's fibres in branching channels (the bleed
+			// texture), the strongest furthest, paler and softer the further
+			// they go; and darker at the rim, where the wash dried last: most
+			// where the wash itself ends, little at the channels' tips.
+			let veins = textureSampleLevel(bleedIn, tiled, q / BLEED_ACROSS, 0.0).r;
+			let wet = e + max(veins * 0.7 - 0.12, 0.0);
+			let out = smoothstep(0.0, 0.6, -e);
+			// The view's pixels in from where it is wet to.
+			let px = wet / max(length(vec2f(dpdx(wet), dpdy(wet))), 1e-6);
+			paint = smoothstep(-0.5, 0.5 + out * 7.0 * unit, px) * mix(1.0, 0.5, out);
+			// Near its edge by the measure too: within, where a channel's steep
+			// sides make the pixels' measure short, is not near it.
+			dried = clamp(px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 5.0, px / unit))
+				* (1.0 - smoothstep(0.02, 0.06, wet)) * (1.0 - out * 0.75);
+			edgedAt = solid;
+		}
+	} else if (edging > 2.5) {
 		// Soft: let fade, with only the page's slow unevenness in it.
 		let faded = inward + (slow - 0.5) * band * 0.5;
 		paint = smoothstep(band * 0.15, band * 1.2, faded);
@@ -2784,7 +2924,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	}
 	// How much of the page is here by its edge alone: what is left as the
 	// place draws it, or painted alone, ends where the page does.
-	let edged = paint;
+	let edged = select(paint, edgedAt, edgedAt >= 0.0);
 	if (sk.fade.y > 0.0) {
 		let reach = away * (1.0 + (slow - 0.5) * 0.5);
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
@@ -2954,6 +3094,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		);
 	}
 	colour = clamp(colour * (1.0 - (1.0 - colour) * (density - 1.0)), vec3f(0.0), vec3f(1.0));
+	if (dried > 0.0) {
+		// Where a wash dried last its pigment gathered: darker in its own hue,
+		// and a little darker whatever its hue.
+		colour = clamp(colour * (1.0 - (1.0 - colour) * dried * 1.1) * (1.0 - dried * 0.09), vec3f(0.0), vec3f(1.0));
+	}
 	if (coat || gouache || marker) {
 		// What steps tone into opaque coats is no more coloured than the frame
 		// under it. A dark, strongly coloured surface (a deep blue has a
@@ -3120,7 +3265,13 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 			shade = (1.0 - reached) * 0.85;
 		}
 		// With aerial perspective, fewer strokes for the same shade.
-		let dark = clamp(shade * (0.4 + sk.hatch.x) * (1.0 - air * 0.6), 0.0, 1.0);
+		var dark = clamp(shade * (0.4 + sk.hatch.x) * (1.0 - air * 0.6), 0.0, 1.0);
+		if (penOut > 0.0) {
+			// Past the colour's edge (EdgeStyle Hatched): a light tone of its own
+			// hatched just past it, and the shade's thinning away.
+			let near = smoothstep(0.0, 0.12, penOut) * (1.0 - smoothstep(0.25, 0.9, penOut));
+			dark = max(dark * (1.0 - smoothstep(0.35, 1.0, penOut)), 0.5 * near);
+		}
 		var plane = markPlane(here, normal);
 		if (hatching == HATCH_CONTOUR) {
 			plane = contourPlane(here, normal);
@@ -3152,7 +3303,9 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
 		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
 		let pressed = select(0.7, 0.9, printed);
-		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, paint) * drawnTo * (1.0 - air * 0.4), 0.0, 1.0));
+		// Past the colour's edge, Hatched's pen as whole as within it.
+		let inked = max(paint, select(0.0, 1.0, penOut > 0.0));
+		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, inked) * drawnTo * (1.0 - air * 0.4), 0.0, 1.0));
 	}
 
 	if (sk.palette.w > 0.0 && !sky) {
@@ -3506,6 +3659,8 @@ function pageDescribed(
 			texture(7),
 			{ binding: 8, visibility: FRAGMENT, sampler: {} },
 			texture(9),
+			// Where a wash wicks into wet paper: see sketchbookBleed.
+			texture(14),
 			...(extended
 				? [texture(10), { binding: 11, visibility: FRAGMENT, buffer: {} }, texture(12), texture(13)]
 				: []),
@@ -3621,6 +3776,15 @@ export class SketchbookPasses {
 	private readonly papering = new Map<SketchbookPaperType, Promise<void>>();
 	/** Destroyed: a paper still being made is not kept. */
 	private gone = false;
+	/** The bleed texture (`sketchbookBleed`), made the first time an edge asks for it; and its making. */
+	private bleedMade: GPUTexture | null = null;
+	private bleeding: Promise<void> | null = null;
+	/**
+	 * Told when a texture a page asked for is made, a few frames after it
+	 * asked (a paper, the bleed texture): until then the page is drawn without
+	 * it, and a page at rest is not drawn again unless something asks.
+	 */
+	onMade?: () => void;
 	/** What the page reads where no selection is kept: one texel. */
 	private readonly blank: GPUTexture;
 	/** What the page is given where it reads no shadow maps: one texel, and a block that says there are none. */
@@ -3807,7 +3971,9 @@ export class SketchbookPasses {
 			making = this.papers.has(known)
 				? Promise.resolve()
 				: sketchbookPaperLater(known).then((texels) => {
-						if (!this.gone) this.paperMade(known, texels);
+						if (this.gone) return;
+						this.paperMade(known, texels);
+						this.onMade?.();
 					});
 			this.papering.set(known, making);
 		}
@@ -3824,6 +3990,39 @@ export class SketchbookPasses {
 		if (made) return made;
 		void this.papered(type);
 		return this.papers.get(SKETCHBOOK_DEFAULTS.paperType) as GPUTexture;
+	}
+
+	/**
+	 * The bleed texture made, a few rows at a time as a paper is: begun the
+	 * first time an edge reads it. A test waits on this to draw one at once.
+	 */
+	bled(): Promise<void> {
+		this.bleeding ??= sketchbookBleedLater().then((texels) => {
+			if (this.gone) return;
+			const side = SKETCHBOOK_BLEED_SIZE;
+			const made = this.device.createTexture({
+				size: [side, side],
+				format: "r8unorm",
+				// TEXTURE_BINDING and COPY_DST.
+				usage: 0x04 | 0x02,
+			});
+			this.device.queue.writeTexture(
+				{ texture: made },
+				texels as Uint8Array<ArrayBuffer>,
+				{ bytesPerRow: side },
+				[side, side],
+			);
+			this.bleedMade = made;
+			this.onMade?.();
+		});
+		return this.bleeding;
+	}
+
+	/** The bleed texture for an edge that reads it, the blank while it is made; for any other, the blank. */
+	private bleedOf(style: SketchbookEdgeStyle): GPUTexture {
+		if (!SKETCHBOOK_BLEEDING.includes(style)) return this.blank;
+		if (!this.bleedMade) void this.bled();
+		return this.bleedMade ?? this.blank;
 	}
 
 	private sized(width: number, height: number): SketchbookTargets {
@@ -4037,6 +4236,7 @@ export class SketchbookPasses {
 				{ binding: 7, resource: this.paperOf(settings.paperType).createView() },
 				{ binding: 8, resource: this.tiled },
 				{ binding: 9, resource: spread ?? this.blank.createView() },
+				{ binding: 14, resource: this.bleedOf(settings.edgeStyle).createView() },
 				{
 					binding: 16,
 					resource: sun?.maps ?? this.noSun.maps.createView({ dimension: "2d-array" }),
@@ -4095,6 +4295,8 @@ export class SketchbookPasses {
 		this.gone = true;
 		for (const paper of this.papers.values()) paper.destroy();
 		this.papers.clear();
+		this.bleedMade?.destroy();
+		this.bleedMade = null;
 		this.blank.destroy();
 		this.noSun.maps.destroy();
 		this.noSun.block.destroy();

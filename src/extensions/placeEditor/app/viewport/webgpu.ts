@@ -9016,6 +9016,8 @@ fn at(c: vec2i) -> u32 {
 					return;
 				}
 				this.sketch?.passes.destroy();
+				// A paper or the bleed texture made after it was asked for: the page again with it.
+				passes.onMade = () => this.onRedraw?.();
 				this.sketch = { passes, kept, slots, keptLayout, samples };
 			},
 		);

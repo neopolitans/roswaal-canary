@@ -143,7 +143,7 @@ export function editingAPlacePage(): DocPage {
 				rows: [
 					[
 						"Add Child…",
-						"Pick a class. The new instance is named after it and starts with Studio's defaults for a fresh one",
+						"Pick a class. The new instance is named after it and starts with Studio's defaults for a fresh one. With the place's 3D view open, a part or a Model goes in front of the camera",
 					],
 					[
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",

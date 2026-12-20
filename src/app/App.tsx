@@ -577,10 +577,13 @@ export function App() {
 		(indices: readonly number[]) => viewport?.select(indices),
 		[viewport],
 	);
-	// Insert Object's spot for a new part, in front of the 3D view's camera.
+	// Add Child…'s spot for a new part, in front of the 3D view's camera while
+	// the place's view is open; none otherwise, and it is made where a fresh one is.
+	const placeViewOpen = placeDoc !== null;
 	const placeInFront = useCallback(
-		async (size: readonly number[]) => (viewport ? viewport.insertSpot(size) : null),
-		[viewport],
+		async (size: readonly number[]) =>
+			placeViewOpen && viewport ? viewport.insertSpot(size) : null,
+		[viewport, placeViewOpen],
 	);
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): heard here rather
 	// than by the tree, so it works from the 3D view before DataModel was ever

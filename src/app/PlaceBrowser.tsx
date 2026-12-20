@@ -95,10 +95,9 @@ import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
 	insertParent,
-	insertSize,
 	type PlaceInserter,
-	placedInFront,
 	setPlaceInserter,
+	spotFor,
 	takePendingInsert,
 } from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
@@ -455,7 +454,8 @@ export interface PlaceBrowserProps {
 	onPin?: (target: PlaceTarget) => void;
 	/**
 	 * Where a new part of `size` goes in front of the 3D view's camera, for
-	 * Insert Object (`insertObject.ts`); null, or none, where there is no view.
+	 * Add Child… and Insert Object (`insertObject.ts`); null, or none, where
+	 * the place's view is not open.
 	 */
 	placeInFront?: (size: readonly number[]) => Promise<number[] | null>;
 }
@@ -507,8 +507,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// with the version it was read in (placeRead.ts), followed to the next
 	// version by `show` or let go there.
 	const [menu, setMenu] = useState<({ at: MenuAnchor } & PlaceRead) | null>(null);
-	/** The instance a class is being picked to add to; `inFront` for Insert Object's. */
-	const [adding, setAdding] = useState<(PlaceRead & { inFront?: boolean }) | null>(null);
+	/** The instance a class is being picked to add to. */
+	const [adding, setAdding] = useState<PlaceRead | null>(null);
 	/** The instance whose name is being typed over in its row. */
 	const [renaming, setRenaming] = useState<PlaceRead | null>(null);
 	// A change to the place is waiting its turn or on its way: see placeQueue.ts.
@@ -1270,7 +1270,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		const all = held.outline.nodes;
 		const given = picked !== null && all[picked] ? picked : null;
 		const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected ?? given);
-		if (parent !== null) setAdding({ stamp: held.stamp, index: parent, inFront: true });
+		if (parent !== null) setAdding({ stamp: held.stamp, index: parent });
 		return true;
 	};
 	useEffect(() => setPlaceInserter((picked) => insertNow.current(picked)), []);
@@ -1631,13 +1631,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
-						const inFront = adding.inFront && placedInFront(value);
 						setAdding(null);
 						void (async () => {
-							// Insert Object's part or Model: in front of the camera, where there is a view.
-							const at = inFront
-								? await props.placeInFront?.(insertSize(value)).catch(() => null)
-								: null;
+							// A part or a Model goes in front of the camera while the place's
+							// 3D view is open (insertObject.ts); otherwise where a fresh one is.
+							const at = await spotFor(value, props.placeInFront);
 							const added = numberedChange(
 								addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
 								readPreferences().numberRepeatedNames,

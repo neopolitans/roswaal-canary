@@ -9,7 +9,8 @@
  * editor or a graph. Not on a touch screen, which has the Add buttons.
  * The editor listens, not the tree: from the 3D view with DataModel never
  * opened, the press waits while the tree is brought out and reads the
- * place (`requestInsert`).
+ * place (`requestInsert`). Add Child… from a row's menu places the same way
+ * while the place's 3D view is open.
  *
  * Apart from the panel that runs it, so each decision can be tested without
  * a page.
@@ -78,6 +79,24 @@ export function insertSize(className: string): number[] {
 	if (!isSubclassOf(className, "BasePart")) return [0, 0, 0];
 	const size = defaultsOf(className).get("size")?.value;
 	return Array.isArray(size) && size.length === 3 ? [...(size as number[])] : [4, 1, 2];
+}
+
+/**
+ * Where Add Child… puts a new `className`: for a part or a Model, the spot
+ * `inFront` gives for its size (the 3D view's camera, while the place's
+ * view is open); null for anything else, with no view, or where asking fails,
+ * and it is made where a fresh one is.
+ */
+export async function spotFor(
+	className: string,
+	inFront?: (size: readonly number[]) => Promise<number[] | null>,
+): Promise<number[] | null> {
+	if (!inFront || !placedInFront(className)) return null;
+	try {
+		return await inFront(insertSize(className));
+	} catch {
+		return null;
+	}
 }
 
 // -- who opens the picker --------------------------------------------------------

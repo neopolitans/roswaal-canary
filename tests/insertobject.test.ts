@@ -21,6 +21,7 @@ import {
 	placedInFront,
 	requestInsert,
 	setPlaceInserter,
+	spotFor,
 	takePendingInsert,
 } from "../src/app/insertObject.js";
 import { pathOf } from "../src/core/rbx/dom.js";
@@ -291,5 +292,33 @@ describe("Insert Object before DataModel has read the place", () => {
 		second();
 		expect(requestInsert(null)).toBe("waiting");
 		takePendingInsert();
+	});
+});
+
+describe("Add Child… from a row's menu", () => {
+	it("asks the open 3D view where a part or a Model goes, at its size", async () => {
+		const asked: number[][] = [];
+		const view = async (size: readonly number[]) => {
+			asked.push([...size]);
+			return [1, 2, 3];
+		};
+		expect(await spotFor("Part", view)).toEqual([1, 2, 3]);
+		expect(await spotFor("Model", view)).toEqual([1, 2, 3]);
+		expect(asked).toEqual([
+			[4, 1.2, 2],
+			[0, 0, 0],
+		]);
+	});
+
+	it("leaves it where a fresh one is made with no view open, for other classes, or if asking fails", async () => {
+		const view = async () => [1, 2, 3];
+		expect(await spotFor("Part", undefined)).toBeNull();
+		expect(await spotFor("Part", async () => null)).toBeNull();
+		expect(await spotFor("Folder", view)).toBeNull();
+		expect(
+			await spotFor("Part", async () => {
+				throw new Error("409");
+			}),
+		).toBeNull();
 	});
 });

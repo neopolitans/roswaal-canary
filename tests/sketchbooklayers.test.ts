@@ -263,6 +263,10 @@ describe("SketchbookEffect's edge fade, its shape", () => {
 			"Corners",
 			"Bands",
 			"Selection",
+			"Splash",
+			"Diagonal",
+			"Horizon",
+			"Grounded",
 		]);
 		expect(shape.kind).toBe("enum");
 		expect(shape.items).toEqual([...SKETCHBOOK_EDGE_FADE_SHAPES]);

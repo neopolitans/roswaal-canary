@@ -230,6 +230,8 @@ export interface SketchbookSettings {
 	brushTexture: SketchbookBrushTexture;
 	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
 	materials?: readonly SketchbookMaterial[];
+	/** The effect's own number from 0 to 1, what EdgeFadeShape Splash is drawn from. Left out, 0. */
+	seed?: number;
 }
 
 /**
@@ -362,6 +364,10 @@ export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Corners",
 	"Bands",
 	"Selection",
+	"Splash",
+	"Diagonal",
+	"Horizon",
+	"Grounded",
 ];
 export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
 	"Natural",
@@ -469,6 +475,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
 		skyStyle: effect.skyStyle ?? d.skyStyle,
+		...(effect.seed !== undefined ? { seed: effect.seed } : {}),
 		selection: effect.selection,
 		hatchStyle: effect.hatchStyle,
 		shadingStyle: effect.shadingStyle,
@@ -1217,13 +1224,19 @@ export function sketchbookUniforms(
 		80,
 	);
 	// From the selection only with one to fade from: without, the first shape.
+	// Its last number is a shape's own: Splash's seed, Horizon's line.
 	const shape = SKETCHBOOK_EDGE_FADE_SHAPES.indexOf(s.edgeFadeShape);
+	const looking = near.map((v, a) => v - frame.eye[a]);
 	out.set(
 		[
 			s.edgeFadeShape === "Selection" && !spreading ? 0 : Math.max(0, shape),
 			Math.max(0, s.focusDistance),
 			s.focusDistance > 0 ? Math.max(0, s.inFocusRadius) : 0,
-			0,
+			s.edgeFadeShape === "Splash"
+				? Math.min(1, Math.max(0, s.seed ?? 0))
+				: s.edgeFadeShape === "Horizon"
+					? sketchbookHorizon(frame.viewProjection, looking)
+					: 0,
 		],
 		84,
 	);
@@ -1292,6 +1305,27 @@ export function sketchbookUniforms(
 		out.set([...tone.map((c) => within(c) ** (1 / 2.2)), skyStyle], 112);
 	}
 	return out;
+}
+
+/**
+ * Where the horizon crosses the screen's middle for a view looking along
+ * `looking`: as a share of the height from the top, what EdgeFadeShape
+ * Horizon holds its band about. The horizon is where the level ways the
+ * camera looks lie on the screen, so it is the level way ahead's point at
+ * infinity. Looking straight down (or up), nothing level is ahead: far above
+ * the screen (or below), as a camera pitched toward it has it. Held within
+ * four screens of the middle.
+ */
+export function sketchbookHorizon(viewProjection: ArrayLike<number>, looking: number[]): number {
+	const m = viewProjection;
+	const level = Math.hypot(looking[0], looking[2]);
+	const away = looking[1] < 0 ? -4 : 5;
+	if (level < 1e-6 * Math.hypot(...looking)) return away;
+	const [x, z] = [looking[0] / level, looking[2] / level];
+	const w = m[3] * x + m[11] * z;
+	if (w <= 1e-9) return away;
+	const y = (m[1] * x + m[9] * z) / w;
+	return Math.min(5, Math.max(-4, 0.5 - y / 2));
 }
 
 /**
@@ -2754,6 +2788,36 @@ fn foldShade(q: vec2f, height: f32) -> f32 {
 /** How many of a view 1080 high's pixels the bleed texture is across: one to a texel. */
 const BLEED_ACROSS = ${SKETCHBOOK_BLEED_SIZE}.0;
 
+/**
+ * The edge fade's shapes after Selection, each a measure from 0 at its edge
+ * to 1 at the furthest from it. Splash: a blob, as a quick sketch's
+ * vignette is, its lobes the effect's own (Sketch.shape.w) and still on the
+ * screen. Diagonal: painted in from the lower left, toward the upper right,
+ * across the screen's own diagonal. Horizon: about the horizon's line
+ * (Sketch.shape.w), fading sooner up into the sky than down to the ground
+ * before the camera. Grounded: from the bottom up, toward the top.
+ */
+fn laterShape(uv: vec2f) -> f32 {
+	if (sk.shape.x > 7.5) {
+		return uv.y;
+	}
+	if (sk.shape.x > 6.5) {
+		let below = uv.y - sk.shape.w;
+		return 1.0 - select(-below * 2.8, below * 1.8, below > 0.0);
+	}
+	if (sk.shape.x > 5.5) {
+		let wide = sk.size.x / sk.size.y;
+		return clamp(((1.0 - uv.x) * wide * wide + uv.y) / (wide * wide + 1.0), 0.0, 1.0);
+	}
+	let seed = sk.shape.w * 16.0;
+	let off = uv * 2.0 - 1.0;
+	let round = length(off);
+	let lobes = slowCloud(off / max(round, 1e-4) * 0.85 + vec2f(seed, seed * 0.618 + 3.1));
+	let wobble = slowCloud(off * 1.6 + vec2f(seed * 0.618 + 7.7, seed));
+	let reach = 0.8 + (lobes - 0.5) * 1.6 + (wobble - 0.5) * 0.5;
+	return 1.0 - round / max(reach, 0.2);
+}
+
 @fragment fn fsPage(@builtin(position) at: vec4f) -> @location(0) vec4f {
 ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let p = at.xy;
@@ -2794,7 +2858,9 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// The other shapes: how far in from the screen's edges, in half heights
 	// each way, so a margin is as wide at the sides as at the top.
 	let margin = (1.0 - outward) * vec2f(sk.size.x / sk.size.y, 1.0);
-	if (sk.shape.x > 3.5) {
+	if (sk.shape.x > 4.5) {
+		field = laterShape(uv);
+	} else if (sk.shape.x > 3.5) {
 		// Away from the selection, and in from the screen's edges as Margins
 		// is, so a page about something by the frame's edge does not run into it.
 		let near = textureSampleLevel(spreadIn, filtered, uv, 0.0).r;

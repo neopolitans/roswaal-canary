@@ -1031,14 +1031,16 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 			return frames.get(name)!;
 		};
 		const shapes = SKETCHBOOK_EDGE_FADE_SHAPES;
+		// Each shape but Selection, which is drawn with the block picked.
+		const unpicked = shapes.filter((s) => s !== "Selection");
 		const pick = () => v.view.setSelection(tintedOutline(rows[1], 255), new Set([7002]));
 		const unpick = () => v.view.setSelection(new Float32Array(0));
 		// None of the page, in each shape; then some of it, with the red block picked for Selection.
 		for (const edgeFadeShape of shapes)
 			await draw(`${edgeFadeShape}-0`, { edgeFade: 0, edgeFadeShape });
-		for (const edgeFadeShape of shapes.slice(0, 4))
+		for (const edgeFadeShape of unpicked)
 			await draw(edgeFadeShape, { edgeFade: 0.4, edgeFadeShape });
-		const unpicked = await draw("Selection-unpicked", {
+		const nothingPicked = await draw("Selection-unpicked", {
 			edgeFade: 0.4,
 			edgeFadeShape: "Selection",
 		});
@@ -1048,7 +1050,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		// All of it: from the selection, then (nothing picked) in each other shape and ended each way.
 		const allFromPicked = await draw("Selection-1", { edgeFade: 1, edgeFadeShape: "Selection" });
 		unpick();
-		for (const edgeFadeShape of shapes.slice(0, 4))
+		for (const edgeFadeShape of unpicked)
 			await draw(`${edgeFadeShape}-1`, { edgeFade: 1, edgeFadeShape });
 		for (const edgeStyle of SKETCHBOOK_EDGE_STYLES.slice(1))
 			await draw(`${edgeStyle}-1`, { edgeFade: 1, edgeStyle });
@@ -1122,6 +1124,10 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 				bare: ["corner", "top", "bottom", "farCorner"],
 				painted: ["left", "right", "floor"],
 			},
+			Grounded: {
+				bare: ["corner", "top"],
+				painted: ["bottom", "floor"],
+			},
 		};
 		for (const [shape, each] of Object.entries(leaves)) {
 			for (const at of each.bare)
@@ -1144,12 +1150,12 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const before = { x0: block.x0, x1: block.x1, y0: box.y1 + 8, y1: box.y1 + 50 };
 		said.push(
 			`from the selection: the block's chroma ${seenIn(picked, block).chroma.toFixed(1)}, the floor before it ${seenIn(picked, before).chroma.toFixed(1)} (${seenIn(unfaded, before).chroma.toFixed(1)} with no fade), the far corner ${offPaper(picked, places.farCorner).toFixed(0)} off the paper's tone`,
-			`bytes differing, Selection with nothing picked against Ellipse: ${differing(unpicked, frames.get("Ellipse")!)}`,
+			`bytes differing, Selection with nothing picked against Ellipse: ${differing(nothingPicked, frames.get("Ellipse")!)}`,
 		);
 		expect(seenIn(picked, block).chroma, report()).toBeGreaterThan(60);
 		expect(seenIn(picked, before).chroma, report()).toBeGreaterThan(40);
 		expect(offPaper(picked, places.farCorner), report()).toBeLessThan(14);
-		expect(differing(unpicked, frames.get("Ellipse")!), report()).toBe(0);
+		expect(differing(nothingPicked, frames.get("Ellipse")!), report()).toBe(0);
 		// And bare at the screen's edges near it, as every other shape is: the
 		// floor before the block does not run into the frame's bottom.
 		said.push(
@@ -1159,7 +1165,7 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		expect(painted("Selection", "floor"), report()).toBe(true);
 
 		// All of the page: no colour and no line left, in any shape or ended any way.
-		const names = [...shapes.slice(0, 4), ...SKETCHBOOK_EDGE_STYLES.slice(1)].map((n) => `${n}-1`);
+		const names = [...unpicked, ...SKETCHBOOK_EDGE_STYLES.slice(1)].map((n) => `${n}-1`);
 		for (const name of names) {
 			const frame = frames.get(name)!;
 			said.push(

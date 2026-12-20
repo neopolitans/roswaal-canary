@@ -416,6 +416,11 @@ export interface SketchbookEffectSettings {
 	/** What the sky is on the page. Left out, Scene. */
 	skyStyle?: SketchbookSkyStyle;
 	/**
+	 * 0 to 1, the same for the same effect: what EdgeFadeShape Splash's shape
+	 * is drawn from. Left out, 0.
+	 */
+	seed?: number;
+	/**
 	 * How each line is drawn along its edge (heading Lines): see
 	 * SketchbookLineControls. Each left out is its default, which draws the
 	 * lines as they were before there were these.
@@ -564,7 +569,16 @@ export type SketchbookEdgeStyle =
 	| "Hatched"
 	| "Stipple";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
-export type SketchbookEdgeFadeShape = "Ellipse" | "Margins" | "Corners" | "Bands" | "Selection";
+export type SketchbookEdgeFadeShape =
+	| "Ellipse"
+	| "Margins"
+	| "Corners"
+	| "Bands"
+	| "Selection"
+	| "Splash"
+	| "Diagonal"
+	| "Horizon"
+	| "Grounded";
 /**
  * What the sky is on the page. Scene is the sky as the place draws it,
  * painted as the rest is, and the page as it was first drawn; Paper leaves
@@ -579,6 +593,20 @@ export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | 
  * Ignore: it is left as the place draws it, and the rest is the page.
  */
 export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore";
+
+/**
+ * An effect's own number from 0 to 1: from its UniqueId, which a place keeps
+ * for it across saves and no other instance has, or its name where it has
+ * none. So a Splash is the same shape every time the place is opened, and
+ * another effect's is another.
+ */
+function sketchbookSeed(inst: RbxInstance): number {
+	const id = inst.props.get("UniqueId")?.value;
+	const text = typeof id === "string" && id !== "" ? id : inst.name;
+	let h = 2166136261;
+	for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 16777619);
+	return (h >>> 0) / 4294967296;
+}
 
 function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettings {
 	const v = effect.values;
@@ -628,6 +656,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
+		seed: sketchbookSeed(effect.inst),
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),
 		...(lines.lineFade ? { lineFade: lines.lineFade } : {}),
 		...(lines.lineFadeLength !== undefined ? { lineFadeLength: lines.lineFadeLength } : {}),

@@ -218,6 +218,12 @@ export function roswaalObjectsPage(): DocPage {
 					"sky as the place draws it, as bare paper, or as one wash. **FocusDistance** and " +
 					"**InFocusRadius** paint a band of the place and leave what is nearer and farther a drawing.",
 			},
+			{
+				t: "p",
+				text:
+					"**EdgeFadeShape** `Splash` is the effect's own shape, the same each time the place is " +
+					"opened; a copy of the effect has another. `Horizon` moves with the camera's pitch.",
+			},
 			{ t: "h", level: 3, text: "Presets" },
 			{
 				t: "p",

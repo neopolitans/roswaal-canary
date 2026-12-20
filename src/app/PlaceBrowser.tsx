@@ -2919,6 +2919,7 @@ export function RoswaalSettings({
 		...(section.drawnInstead ? { drawnInstead: section.drawnInstead } : {}),
 		...(place?.parentInstanceClass ? { parentInstanceClass: place.parentInstanceClass } : {}),
 		...(section.clouds ? { clouds: section.clouds } : {}),
+		...(section.cloudLayer !== undefined ? { cloudLayer: section.cloudLayer } : {}),
 		...(section.drawnEffect !== undefined
 			? { effect: section.drawnEffect && { values: section.drawnEffect.values } }
 			: {}),

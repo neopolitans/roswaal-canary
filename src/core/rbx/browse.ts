@@ -31,6 +31,7 @@ import {
 	unstoredValue,
 } from "./edit.js";
 import {
+	drawnCloudLayers,
 	drawnEffects,
 	drawnInstead,
 	isRoswaalEffect,
@@ -286,8 +287,13 @@ export interface PlaceInstanceInfo {
 	 * service, its path and settings, or null where none is.
 	 */
 	drawnEffect?: { path: string[]; values: Record<string, RoswaalValue> } | null;
-	/** For a CloudEffect: the place's Clouds, which it works on (roswaalDrawn.ts's `placeClouds`). */
+	/** For a CloudEffect or a CloudLayer: the place's Clouds, which it works on (roswaalDrawn.ts's `placeClouds`). */
 	clouds?: PlaceClouds;
+	/**
+	 * For a CloudLayer its CloudEffect draws: where it is among those, from 1
+	 * (roswaalDrawn.ts's `drawnCloudLayers`), for a view's cap.
+	 */
+	cloudLayer?: number;
 }
 
 /**
@@ -792,10 +798,16 @@ export function describeInstance(
 	const summary = ENGINE.classes[inst.className]?.summary;
 	const instead = inst.className === "Folder" ? drawnInstead(inst) : undefined;
 	const effect = inst.className === "Folder" && doc ? neededEffect(inst, doc) : undefined;
+	const ownClass = inst.className === "Folder" ? roswaalObject(inst)?.known?.name : undefined;
 	const clouds =
-		inst.className === "Folder" && doc && roswaalObject(inst)?.known?.name === "CloudEffect"
+		doc && (ownClass === "CloudEffect" || ownClass === "CloudLayer")
 			? placeClouds(doc.roots.find((root) => root.className === "Workspace"))
 			: undefined;
+	const parent = ownClass === "CloudLayer" && inst.parent ? roswaalObject(inst.parent) : null;
+	const cloudLayer =
+		parent?.known?.name === "CloudEffect"
+			? drawnCloudLayers(parent).findIndex((layer) => layer.inst === inst) + 1
+			: 0;
 	return {
 		index,
 		className: inst.className,
@@ -808,6 +820,7 @@ export function describeInstance(
 		...(instead ? { drawnInstead: instead } : {}),
 		...(effect !== undefined ? { drawnEffect: effect } : {}),
 		...(clouds ? { clouds } : {}),
+		...(cloudLayer > 0 ? { cloudLayer } : {}),
 	};
 }
 

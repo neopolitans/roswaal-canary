@@ -167,6 +167,7 @@ describe("SSRMaterialProperties, a material's settings in an SSREffect", () => {
 			"SketchbookMaterialProperties",
 			"SketchbookStyle",
 			"CloudEffect",
+			"CloudLayer",
 		]);
 		expect(known.name).toBe("SSRMaterialProperties");
 		expect(known.offeredUnder).toEqual(["SSREffect"]);

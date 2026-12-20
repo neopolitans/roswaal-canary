@@ -120,12 +120,26 @@ export function presetsTable(className: string, presets: readonly RoswaalPreset[
 	};
 }
 
+/**
+ * A CloudLayer's CloudTypes, their look in a line and their own height:
+ * the Place Editor's (clouds.ts's CLOUD_LOOKS), which the core does not
+ * read from an extension. tests/cloudlayer.test.ts holds them equal.
+ */
+export const DOCS_CLOUD_TYPES: readonly (readonly [string, string, number])[] = [
+	["Cumulus", "Puffy heaps apart, flat darker bases, bright edges.", 16000],
+	["Stratocumulus", "A lumpy sheet of rolls lying across the drift, with gaps.", 13000],
+	["Stratus", "A low, even, grey sheet.", 9000],
+	["Altocumulus", "Small rounded patches in rows, higher up.", 30000],
+	["Cirrus", "High wisps drawn out into streaks along the drift.", 52000],
+	["Cirrostratus", "A thin, high, milky veil with a ring round the sun.", 56000],
+];
+
 export function roswaalObjectsPage(): DocPage {
 	return {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials' and parts' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials', parts' and cloud layers' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -337,6 +351,38 @@ export function roswaalObjectsPage(): DocPage {
 					"**Shadows** fall on terrain and parts, from Level 10 of Quality, where " +
 					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
+			},
+
+			{ t: "h", level: 3, text: "CloudLayer" },
+			{ t: "p", text: ROSWAAL_CLASSES.CloudLayer.description },
+			...settingsTables("CloudLayer"),
+			{
+				t: "table",
+				head: ["CloudType", "The look", "Height"],
+				rows: DOCS_CLOUD_TYPES.map(([type, look, height]) => [
+					`\`${type}\``,
+					look,
+					`${height.toLocaleString("en-GB")} studs`,
+				]),
+			},
+			{
+				t: "p",
+				text:
+					"Add one with **Add Child…** on a CloudEffect. Each is a layer of the sky beside the " +
+					"Clouds, which stay some 20,000 studs up: lower layers cover higher ones. Cover 0.25 or " +
+					"less draws none, as for the Clouds; a sheet fills more of the sky than heaps at the same Cover.",
+			},
+			{
+				t: "p",
+				text:
+					"A desktop draws the first 5 enabled layers, a touch screen or a device with 4 GB of " +
+					"memory or less the first 3. Properties says which are not drawn.",
+			},
+			{
+				t: "p",
+				text:
+					"With the CloudEffect's **Shadows**, the densest Cumulus, Stratocumulus or Stratus " +
+					"layer below the Clouds casts shadows too. Higher and thinner layers cast none.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

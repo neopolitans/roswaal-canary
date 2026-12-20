@@ -168,6 +168,13 @@ export interface RoswaalClass {
 	 */
 	appliesUnder?: string;
 	/**
+	 * Of a class that applies under another (`appliesUnder`): several are
+	 * each drawn, one over another (a CloudLayer), rather than the first for
+	 * a material, so none is passed over for another, and none stands in
+	 * for its parent's settings.
+	 */
+	layer?: boolean;
+	/**
 	 * The classes of the instances it does something directly inside, where
 	 * it is the settings of what it is in (a SketchbookStyle in a Part or a
 	 * Model). Anywhere else it is kept and shown, and does nothing.
@@ -247,6 +254,15 @@ const SKETCHBOOK_SHADING_STYLES = [
 	"Pastel",
 	"Screentone",
 ];
+/** A CloudLayer's CloudType's items, lowest-looking to thinnest: see clouds.ts's CLOUD_LOOKS. */
+export const CLOUD_TYPES = [
+	"Cumulus",
+	"Stratocumulus",
+	"Stratus",
+	"Altocumulus",
+	"Cirrus",
+	"Cirrostratus",
+] as const;
 const LINE_FADES = ["None", "Ends", "Centre"];
 const LINE_PRESSURES = ["Even", "Taper", "Swell"];
 const BRUSH_TEXTURES = ["Smooth", "Dry", "Wet"];
@@ -1201,6 +1217,130 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
+			},
+		],
+	},
+	CloudLayer: {
+		name: "CloudLayer",
+		offeredUnder: ["CloudEffect"],
+		appliesWithin: "Lighting",
+		appliesUnder: "CloudEffect",
+		layer: true,
+		icon: "cloud",
+		description:
+			"Another layer of cloud in the sky over Terrain's Clouds, of one type: its height, cover, colours and drift. Several may be stacked, lower over higher.",
+		categories: [
+			{ name: "Layer", open: true, settings: ["Enabled", "CloudType", "Cover", "Density"] },
+			{ name: "Height", settings: ["OverrideHeight", "Height"] },
+			{
+				name: "Colour",
+				settings: ["OverrideColor", "Color", "OverrideShadeColor", "ShadeColor"],
+			},
+			{ name: "Motion", settings: ["Wind", "Drift", "Speed", "Direction"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
+			{
+				name: "CloudType",
+				kind: "enum",
+				items: CLOUD_TYPES,
+				default: "Cumulus",
+				description:
+					"Its kind of cloud: Cumulus puffy with flat bases, Stratocumulus a lumpy sheet of rolls, Stratus a low even grey sheet, Altocumulus small patches in rows, Cirrus high wispy streaks, Cirrostratus a thin high veil.",
+			},
+			{
+				name: "Cover",
+				kind: "number",
+				default: 0.6,
+				min: 0,
+				max: 1,
+				description: "How much of the sky it covers, as the Clouds' Cover counts it.",
+			},
+			{
+				name: "Density",
+				kind: "number",
+				default: 0.7,
+				min: 0,
+				max: 1,
+				description: "How thick and opaque it is.",
+			},
+			{
+				name: "OverrideHeight",
+				kind: "bool",
+				default: false,
+				description: "Whether Height is used over its type's own height.",
+			},
+			{
+				name: "Height",
+				appliesWhen: [{ setting: "OverrideHeight", on: true }],
+				kind: "number",
+				default: 16000,
+				min: 1000,
+				max: 80000,
+				unit: "studs",
+				description: "How high it is, with OverrideHeight on. The Clouds are some 20,000 studs up.",
+			},
+			{
+				name: "OverrideColor",
+				kind: "bool",
+				default: false,
+				description: "Whether Color is used over its type's own.",
+			},
+			{
+				name: "Color",
+				appliesWhen: [{ setting: "OverrideColor", on: true }],
+				kind: "color",
+				default: [255, 255, 255],
+				description: "The colour of its sunlit tops, with OverrideColor on.",
+			},
+			{
+				name: "OverrideShadeColor",
+				kind: "bool",
+				default: false,
+				description: "Whether ShadeColor is used over its type's own.",
+			},
+			{
+				name: "ShadeColor",
+				appliesWhen: [{ setting: "OverrideShadeColor", on: true }],
+				kind: "color",
+				default: [150, 156, 170],
+				description: "The colour of its shaded undersides, with OverrideShadeColor on.",
+			},
+			{
+				name: "Wind",
+				kind: "enum",
+				items: ["Preview", "Always", "Off"],
+				default: "Preview",
+				description:
+					"Whether it drifts with Workspace.GlobalWind: Preview while Settings' Preview GlobalWind is on, Always even with it off, Off never.",
+			},
+			{
+				name: "Drift",
+				kind: "enum",
+				items: ["None", "Custom"],
+				default: "None",
+				description:
+					"A drift of its own: Custom moves it at Speed towards Direction, beside any wind. Its streaks and rolls lie along it.",
+			},
+			{
+				name: "Speed",
+				appliesWhen: [{ setting: "Drift", is: ["Custom"] }],
+				kind: "number",
+				default: 10,
+				min: 0,
+				max: 200,
+				unit: "studs/s",
+				description: "How fast it drifts, as GlobalWind counts it.",
+			},
+			{
+				name: "Direction",
+				appliesWhen: [{ setting: "Drift", is: ["Custom"] }],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 360,
+				unit: "degrees",
+				description: "The way it drifts: 0 towards +X, 90 towards +Z.",
 			},
 		],
 	},

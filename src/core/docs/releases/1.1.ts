@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.3",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 3: large places with thousands of unions load, and SketchbookEffect keeps dark colours true.",
+		fixed: [
+			"A place with thousands of unions no longer stops the web editor's tab after Sign in with Roblox: each union asset is built once for all its copies, a slice at a time, and an edit reuses them.",
+			"Past what a tab can hold, the rest of a place's unions are drawn as boxes in their colour and material, and the asset card says how many.",
+			"SketchbookEffect no longer turns dark surfaces cyan, deep blue or magenta. Near-black tones are lightened in grey and keep the scene's hue.",
+		],
+		watch: [
+			"Very dark surfaces under SketchbookEffect are a little paler and greyer than in rc.2.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.2",
 		date: "2026-12-20",
 		headline:

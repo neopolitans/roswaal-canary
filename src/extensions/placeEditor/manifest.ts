@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.157.0",
+	version: "0.157.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.157.1",
+			roswaal: "1.1.0-rc.3",
+			date: "2026-12-20",
+			text: "Unions: addUnions builds each SolidModel asset's local result once per paint key and places it per instance (byte-identical output); the controller draws unions in ~12 ms slices on the main thread and keeps them across edits; past a budget (400k rows / 16M mesh numbers; half on touch or ≤4 GB devices) the rest are scene.unionBoxes, said on the asset card and in Live. Sketchbook fsPage: below the first tone step the stepped tone is thinned in grey and the colour lift capped at the first step's gain (the bands × thinning lifts had compounded on near-black colour).",
+		},
 		{
 			version: "0.157.0",
 			roswaal: "1.1.0-rc.2",

@@ -1463,11 +1463,32 @@ fn behind(a: f32, b: f32, by: f32) -> f32 {
 	if (most <= 0.0) {
 		return Edges(vec4f(0.0, 0.5, 0.5, 0.0), vec4f(0.0));
 	}
-	let bend = (abs(l + r - 2.0 * c) + abs(u + d - 2.0 * c)) / most / (sk.eye.w * f32(reach));
+	let bentAcross = l + r - 2.0 * c;
+	let bentDown = u + d - 2.0 * c;
+	let by = 1.0 / most / (sk.eye.w * f32(reach));
+	let bend = (abs(bentAcross) + abs(bentDown)) * by;
 	// A crease from where the slope changes by a third or so; a silhouette's
 	// line whole. Far creases thin out, or a far street is a black mass.
 	let far = clamp(sk.hatch.w * most, 0.0, 1.0);
-	var crease = smoothstep(0.35 * sk.pen.y, 1.1 * sk.pen.y, bend) * sk.line.z * mix(0.25, 1.0, far);
+	// A fold between two taps bends the second difference at each of them,
+	// each by as much as it is near it, and the two add up to the whole fold
+	// wherever it lies: so the crease is found from both, and drawn at each
+	// by its share. Taken at this pixel alone, a fold half way between two
+	// was half as sharp at each, under the mark at both, and its line came
+	// and went as the camera moved it across a pixel (on a far wall, a line
+	// popping in and out). The tap beside bent the same way is the one that
+	// shares it; a silhouette's, far past a fold, shares nothing.
+	let l0 = nearness(depthAt(p - vec2i(2 * reach, 0)));
+	let r0 = nearness(depthAt(p + vec2i(2 * reach, 0)));
+	let u0 = nearness(depthAt(p - vec2i(0, 2 * reach)));
+	let d0 = nearness(depthAt(p + vec2i(0, 2 * reach)));
+	let besideAcross = max(max(l0 + c - 2.0 * l, c + r0 - 2.0 * r) * sign(bentAcross), 0.0);
+	let besideDown = max(max(u0 + c - 2.0 * u, c + d0 - 2.0 * d) * sign(bentDown), 0.0);
+	let sharing = besideAcross * (1.0 - smoothstep(4.0, 14.0, besideAcross * by))
+		+ besideDown * (1.0 - smoothstep(4.0, 14.0, besideDown * by));
+	let whole = bend + sharing * by;
+	let share = bend / max(whole, 1e-6);
+	var crease = smoothstep(0.35 * sk.pen.y, 1.1 * sk.pen.y, whole) * share * sk.line.z * mix(0.25, 1.0, far);
 	var beside = 0.0;
 	var stepped = 1.0;
 	if (sk.pen.z > 0.0 || sk.pen.w < 1.0) {
@@ -1475,7 +1496,6 @@ fn behind(a: f32, b: f32, by: f32) -> f32 {
 		// the further lands on the next one.
 		let close = reach + max(2, i32(round(sk.line.x * sk.fade.w * 2.0)));
 		let wide = reach + max(4, i32(round(sk.line.x * sk.fade.w * 5.0)));
-		let by = 1.0 / most / (sk.eye.w * f32(reach));
 		let l1 = nearness(depthAt(p - vec2i(close, 0)));
 		let r1 = nearness(depthAt(p + vec2i(close, 0)));
 		let u1 = nearness(depthAt(p - vec2i(0, close)));

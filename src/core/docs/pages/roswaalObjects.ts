@@ -30,6 +30,12 @@ import { code } from "./blocks.js";
  */
 export const DOCS_SKETCHBOOK_IGNORE_TAG = "SketchbookIgnore";
 export const DOCS_EFFECTS_FROM_LEVEL = 19;
+/**
+ * The levels a WeatherEffect's surfaces are drawn from, on a computer and on
+ * a touch screen: weather.ts's WEATHER_COVER_FROM_LEVEL and
+ * WEATHER_COVER_TOUCH_LEVEL. tests/weathereffect.test.ts holds them equal.
+ */
+export const DOCS_WEATHER_COVER_LEVELS = [10, 13] as const;
 
 /** A number as the page writes it: to the thousandth, as Properties shows one. */
 const number = (n: number) => String(+n.toFixed(3));
@@ -125,7 +131,7 @@ export function roswaalObjectsPage(): DocPage {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials' and parts' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect, CloudEffect and WeatherEffect, their materials' and parts' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -192,7 +198,7 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
 					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
-					"drawn, by WebGPU or WebGL2.",
+					"drawn, by WebGPU or WebGL2. WeatherEffect is drawn by both, at any level.",
 			},
 
 			{ t: "h", level: 2, text: "SSREffect" },
@@ -337,6 +343,30 @@ export function roswaalObjectsPage(): DocPage {
 					"**Shadows** fall on terrain and parts, from Level 10 of Quality, where " +
 					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
+			},
+
+			{ t: "h", level: 2, text: "WeatherEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.WeatherEffect.description },
+			...settingsTables("WeatherEffect"),
+			{
+				t: "p",
+				text:
+					"Rain, snow and sleet fall round the camera at every level of Quality, fewer at the " +
+					"lower ones and on a touch screen. They fall through roofs.",
+			},
+			{
+				t: "p",
+				text:
+					`**Wetness**, **SnowCover** and **Splashes** are drawn from **Level ${DOCS_WEATHER_COVER_LEVELS[0]}**, ` +
+					`**Level ${DOCS_WEATHER_COVER_LEVELS[1]}** on a touch screen, where the sky reaches a surface: ` +
+					"under a roof it stays dry. With an SSREffect too, wet ground and puddles " +
+					"reflect the place.",
+			},
+			{
+				t: "p",
+				text:
+					"**Wind** follows GlobalWind as a CloudEffect's does, with **Settings › Workspace › " +
+					"Preview GlobalWind**. Under a SketchbookEffect, rain is inked as dashes and snow as rings.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

@@ -29,6 +29,7 @@ import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatu
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
+import type { WeatherQuality } from "./weather.js";
 
 export interface Camera {
 	eye: number[];
@@ -1837,6 +1838,8 @@ export interface ViewQuality {
 	sketchbook?: boolean;
 	/** How terrain's grass is drawn at this level on this device (see grass.ts); null or unset, none. */
 	grass?: GrassQuality | null;
+	/** How a WeatherEffect, Roswaal's own, is drawn at this level on this device (see weather.ts); null or unset, not at all. */
+	weather?: WeatherQuality | null;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,

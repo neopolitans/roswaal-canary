@@ -24,6 +24,7 @@ import {
 import { featureOn, passesOf, type RenderFeatures } from "../viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../viewport/sketchbook.js";
 import { SSR_FROM_LEVEL } from "../viewport/ssr.js";
+import { WEATHER_FROM_LEVEL } from "../viewport/weather.js";
 
 export type StationEffect = "ssr" | "sketchbook";
 
@@ -74,6 +75,8 @@ export function effectsViewOf(
 			SSREffect: SSR_FROM_LEVEL,
 			SketchbookEffect: SKETCHBOOK_FROM_LEVEL,
 			CloudEffect: 1,
+			// What falls; its surfaces from weather.ts's WEATHER_COVER_FROM_LEVEL.
+			WeatherEffect: WEATHER_FROM_LEVEL,
 		},
 	};
 }

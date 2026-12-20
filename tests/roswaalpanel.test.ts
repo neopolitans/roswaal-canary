@@ -412,7 +412,7 @@ describe("why an effect is not drawn", () => {
 		skyReflections: true,
 		postEffects: true,
 		clouds: true,
-		fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1 },
+		fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1, WeatherEffect: 1 },
 	};
 	const on = { roswaalObjects: true, sketchbookEffect: true };
 	const here = (className: string, over: Record<string, RoswaalValue> = {}) => ({

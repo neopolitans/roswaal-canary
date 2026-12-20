@@ -185,9 +185,10 @@ export interface RoswaalClass {
 	 * an instance's own settings for one (a page with a turned corner), each
 	 * tinted as the classes of the service it applies within are; "cloud"
 	 * for more of Terrain's Clouds, which wears the Clouds class's own icon
-	 * in that tint. Without one, Roswaal's mark alone.
+	 * in that tint; "weather" for rain and snow, Material Symbols' rainy in
+	 * that tint. Without one, Roswaal's mark alone.
 	 */
-	icon?: "effect" | "material" | "style" | "cloud";
+	icon?: "effect" | "material" | "style" | "cloud" | "weather";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -1201,6 +1202,104 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
+			},
+		],
+	},
+	WeatherEffect: {
+		name: "WeatherEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "weather",
+		description:
+			"Rain, snow or sleet falling round the camera, and surfaces wet or under snow: drawn in the 3D view alone.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled"] },
+			{ name: "Precipitation", open: true, settings: ["Precipitation", "Intensity", "Color"] },
+			{ name: "Wind", settings: ["Wind", "Angle", "Direction"] },
+			{ name: "Surfaces", settings: ["Wetness", "SnowCover", "Splashes"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Precipitation",
+				kind: "enum",
+				items: ["None", "Rain", "Snow", "Sleet"],
+				default: "Rain",
+				description:
+					"What falls: rain in streaks, snow in flakes, sleet as both; None, only the surfaces' settings.",
+			},
+			{
+				name: "Intensity",
+				appliesWhen: [{ setting: "Precipitation", isNot: ["None"] }],
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description: "How heavily it falls: 0 none, 1 a downpour or a blizzard.",
+			},
+			{
+				name: "Color",
+				appliesWhen: [{ setting: "Precipitation", isNot: ["None"] }],
+				kind: "color",
+				default: [255, 255, 255],
+				description: "A tint over what falls, and over the snow lying on surfaces.",
+			},
+			{
+				name: "Wind",
+				appliesWhen: [{ setting: "Precipitation", isNot: ["None"] }],
+				kind: "enum",
+				items: ["Preview", "Always", "Off"],
+				default: "Preview",
+				description:
+					"Whether it is blown by Workspace.GlobalWind: Preview while Settings' Preview GlobalWind is on, Always even with it off, Off never. With no wind blowing, it falls at Angle.",
+			},
+			{
+				name: "Angle",
+				appliesWhen: [{ setting: "Precipitation", isNot: ["None"] }],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 60,
+				unit: "degrees",
+				description: "How far from straight down it falls where no wind blows it.",
+			},
+			{
+				name: "Direction",
+				appliesWhen: [
+					{ setting: "Precipitation", isNot: ["None"] },
+					{ setting: "Angle", above: 0 },
+				],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 360,
+				unit: "degrees",
+				description: "The way it slants at Angle: 0 towards +X, 90 towards +Z.",
+			},
+			{
+				name: "Wetness",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How wet surfaces are: darker and glossier, with puddles on flat ground that an SSREffect reflects in. Not under a roof.",
+			},
+			{
+				name: "SnowCover",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How much snow lies on what faces up, terrain and parts, thinning on slopes. Not under a roof.",
+			},
+			{
+				name: "Splashes",
+				appliesWhen: [{ setting: "Precipitation", is: ["Rain", "Sleet"] }],
+				kind: "bool",
+				default: true,
+				description: "Rings where rain lands on wet, flat surfaces near the camera.",
 			},
 		],
 	},

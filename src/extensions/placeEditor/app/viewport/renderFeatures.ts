@@ -19,6 +19,7 @@ import {
 	ROSWAAL_TOP,
 	STUDIO_TOP,
 } from "./levels.js";
+import { weatherAsDrawn } from "./weather.js";
 
 export interface RenderFeatures {
 	matTextures: boolean;
@@ -834,6 +835,8 @@ export function litFor(
 			on("clouds") && lighting.clouds
 				? cloudsAsDrawn(lighting.clouds, own, previewWind)
 				: undefined,
+		// A WeatherEffect, with Roswaal's own objects, blown as the clouds are: weather.ts.
+		weather: own && lighting.weather ? weatherAsDrawn(lighting.weather, previewWind) : undefined,
 		post,
 	};
 }

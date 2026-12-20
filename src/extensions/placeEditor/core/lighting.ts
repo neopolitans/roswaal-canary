@@ -80,6 +80,8 @@ export interface LightingParams {
 	skyboxSun: boolean;
 	/** Terrain's Clouds, where there are some and they are Enabled: see readClouds. */
 	clouds?: CloudsParams;
+	/** Lighting's WeatherEffect, where one is drawn there: see readWeatherEffect. */
+	weather?: WeatherSettings;
 	/** The place's post effects that are on, from Lighting and from the Camera. */
 	post: PostEffects;
 	/** What lights the place, for the Properties summary: a name and what it is. */
@@ -125,6 +127,31 @@ export interface CloudEffectSettings {
 	height: number;
 	/** Shadows, 0 to 1: how dark their shadows on the place are. */
 	shadows: number;
+}
+
+/** A WeatherEffect's Precipitation. */
+export type WeatherFall = "None" | "Rain" | "Snow" | "Sleet";
+
+/** A WeatherEffect's settings as the view draws them (Roswaal's own: roswaalObjects.ts). */
+export interface WeatherSettings {
+	precipitation: WeatherFall;
+	/** 0 to 1: how heavily it falls. */
+	intensity: number;
+	/** Color, linear. */
+	colour: number[];
+	/** Whether it is blown by Workspace.GlobalWind, as a CloudEffect's Wind. */
+	wind: CloudWind;
+	/** Angle towards Direction, as x and z studs across a stud fallen (its tangent): where no wind blows. */
+	slant: [number, number];
+	/** 0 to 1. */
+	wetness: number;
+	/** 0 to 1. */
+	snowCover: number;
+	splashes: boolean;
+	/** Workspace.GlobalWind's x and z, studs a second: what it is blown by where the wind is previewed. */
+	globalWind: [number, number];
+	/** The wind it is blown by as drawn (viewport/weather.ts's weatherAsDrawn): none as read. */
+	blown?: [number, number];
 }
 
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -912,6 +939,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	const read = readClouds(workspace);
 	const cloudEffect = read && lighting ? readCloudEffect(lighting) : undefined;
 	const clouds = read && cloudEffect ? { ...read, effect: cloudEffect } : read;
+	const weather = lighting ? readWeatherEffect(lighting, workspace) : undefined;
 	if (clouds)
 		notes.push([
 			"Clouds",
@@ -952,8 +980,38 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		...(sunImage && !moon ? { sunImage: { asset: sunImage, size } } : {}),
 		skyboxSun: ownSun(sky),
 		...(clouds ? { clouds } : {}),
+		...(weather ? { weather } : {}),
 		post,
 		notes,
+	};
+}
+
+/**
+ * Lighting's WeatherEffect, where one is drawn (roswaalDrawn.ts's
+ * drawnEffects: the first enabled, at any depth), its settings as the view
+ * draws them, with Workspace.GlobalWind beside them.
+ */
+export function readWeatherEffect(
+	lighting: RbxInstance,
+	workspace: RbxInstance | undefined,
+): WeatherSettings | undefined {
+	const effect = drawnEffects(lighting).get("WeatherEffect");
+	if (!effect) return undefined;
+	const v = effect.values;
+	const angle = ((v.Angle as number) * Math.PI) / 180;
+	const turn = ((v.Direction as number) * Math.PI) / 180;
+	const lean = Math.tan(angle);
+	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
+	return {
+		precipitation: v.Precipitation as WeatherFall,
+		intensity: v.Intensity as number,
+		colour: (v.Color as number[]).map((c) => lin(c / 255)),
+		wind: v.Wind as CloudWind,
+		slant: lean > 0 ? [lean * Math.cos(turn), lean * Math.sin(turn)] : [0, 0],
+		wetness: v.Wetness as number,
+		snowCover: v.SnowCover as number,
+		splashes: v.Splashes as boolean,
+		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
 	};
 }
 

@@ -4175,6 +4175,13 @@ const DRAWN_AND_READ = 0x10 | 0x04;
 /** GPUShaderStage's FRAGMENT. */
 const FRAGMENT = 0x2;
 
+/** What `SketchbookPasses.build` makes away from the frame, and the extended page once made: see `reusable`. */
+export interface SketchbookBuilt {
+	pipelines: SketchbookPipelines;
+	paper: Uint8Array;
+	wide?: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout };
+}
+
 /**
  * The steps' pipelines and their targets, for one device, one output format
  * and one count of samples a pixel of the depth read.
@@ -4226,6 +4233,21 @@ export class SketchbookPasses {
 	private targets: SketchbookTargets | null = null;
 	/** What the page's pipelines are made for, kept for the extended page's. */
 	private readonly made: { format: GPUTextureFormat; within?: Within; later: boolean };
+	/** What `build` made away from the frame: see `reusable`. */
+	private readonly builtWith: SketchbookBuilt | null;
+	/**
+	 * The pipelines and the first paper's texels these passes were built
+	 * with (by `build`), for passes made again from them once these are
+	 * destroyed: nothing compiled or made again. Null for passes made by `new`.
+	 */
+	reusable(): SketchbookBuilt | null {
+		const built = this.builtWith;
+		if (!built) return null;
+		const wide = this.wide
+			? { pipeline: this.wide.pipeline, layout: this.wide.layout }
+			: built.wide;
+		return wide ? { ...built, wide } : built;
+	}
 	/** The extended page (`sketchbookPageWgsl`), its layout and the slots' settings: made when a page first asks. */
 	private wide: {
 		pipeline: GPURenderPipeline;
@@ -4276,7 +4298,7 @@ export class SketchbookPasses {
 		samples = 1,
 		within?: Within,
 		/** Built already: see `build`. */
-		built?: { pipelines: SketchbookPipelines; paper: Uint8Array },
+		built?: SketchbookBuilt,
 	) {
 		this.uniforms = device.createBuffer({
 			size: SKETCHBOOK_FLOATS * 4,
@@ -4306,6 +4328,16 @@ export class SketchbookPasses {
 			}),
 		};
 		this.made = { format, within, later: !!built };
+		this.builtWith = built ?? null;
+		if (built?.wide)
+			this.wide = {
+				...built.wide,
+				// UNIFORM and COPY_DST.
+				slots: device.createBuffer({
+					size: SKETCHBOOK_SLOTS * SLOT_FLOATS * 4,
+					usage: 0x40 | 0x08,
+				}),
+			};
 		let pipes = built?.pipelines;
 		if (!pipes) {
 			const d = sketchbookPipelines(device, format, samples, within);

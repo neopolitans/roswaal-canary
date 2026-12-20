@@ -65,6 +65,7 @@ import {
 import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
+import { BrowserCapHint } from "./BrowserCapHint.jsx";
 import { effectsViewOf } from "./benchmark/effectGate.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { FileButton } from "./FileButton.jsx";
@@ -908,7 +909,13 @@ export function terrainText(t: TerrainState | null): string | null {
 	const shown = t.overBudget
 		? `${t.drawn.toLocaleString()} blocks nearest the camera, ${tris}: the rest past this device's budget`
 		: `${t.drawn.toLocaleString()} blocks, ${tris}`;
-	return t.busy ? `${shown}, meshing…` : shown;
+	const w = t.water;
+	const water = !w
+		? ""
+		: w.overBudget
+			? `; water: ${w.drawn.toLocaleString()} of ${w.blocks.toLocaleString()} blocks nearest the camera, ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`
+			: `; water: ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`;
+	return t.busy ? `${shown}${water}, meshing…` : `${shown}${water}`;
 }
 
 function Rows({ rows }: { rows: [string, string][] }) {
@@ -1457,10 +1464,13 @@ function paintFrameGraph(canvas: HTMLCanvasElement, history: FrameHistory): void
 /** The frame-time graph, drawn four times a second at most, and only when frames were drawn. */
 function FrameGraph({ controller, timed }: { controller: ViewportController; timed: boolean }) {
 	const ref = useRef<HTMLCanvasElement>(null);
+	// The browser holding frames at 30 Hz (Low Power Mode), read as the graph is.
+	const [capped, setCapped] = useState(() => controller.browserCapped());
 	useEffect(() => {
 		let drawn = -1;
 		let wide = 0;
 		const paint = () => {
+			setCapped(controller.browserCapped());
 			const canvas = ref.current;
 			const history = controller.frameHistory();
 			if (!canvas || (history.version === drawn && canvas.clientWidth === wide)) return;
@@ -1499,6 +1509,7 @@ function FrameGraph({ controller, timed }: { controller: ViewportController; tim
 					</span>
 				))}
 			</div>
+			<BrowserCapHint capped={capped} />
 		</div>
 	);
 }

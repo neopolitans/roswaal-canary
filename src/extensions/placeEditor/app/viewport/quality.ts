@@ -271,3 +271,17 @@ export class AutoQuality {
 		return level;
 	}
 }
+
+/**
+ * A frame's time for Automatic where the GPU is not timed: the gap since the
+ * last frame, unless frames are held at 30 Hz while costing well under it
+ * (`held`: the browser's Low Power Mode, or a 30 Hz display; see
+ * browserCap.ts). Then the gap is that pace, not their cost, and every
+ * level would read as slow: the frame's own cost instead where WebGPU says
+ * when the GPU is done (`work`), and otherwise 0, a pause, as nothing then
+ * says what a frame costs.
+ */
+export function autoTime(interval: number, held: boolean, work: number): number {
+	if (!held) return interval;
+	return Number.isFinite(work) && work > 0 ? work : 0;
+}

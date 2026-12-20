@@ -11,11 +11,13 @@
 /// <reference lib="webworker" />
 
 import { listLevels, type TerrainBlock, TerrainMesher } from "../../core/terrainBlocks.js";
+import { type WaterBlock, WaterMesher } from "../../core/terrainWater.js";
 
 export type TerrainJob =
 	| { id: number; type: "grid"; grid: Uint8Array; packed: Uint32Array }
 	| { id: number; type: "block"; key: string }
-	| { id: number; type: "fill"; chunks: number[] };
+	| { id: number; type: "fill"; chunks: number[] }
+	| { id: number; type: "water"; key: string };
 
 /** Each level's nodes: x, y, z and chunks, four numbers a node. */
 export type LevelLists = Int32Array[];
@@ -27,25 +29,31 @@ export type TerrainAnswer =
 			chunks: number;
 			materials: number[];
 			levels: LevelLists;
+			/** The water's blocks, meshed apart (terrainWater.ts). */
+			water: { key: string; at: number[]; chunks: number }[];
 	  }
 	| { id: number; type: "block"; block: TerrainBlock | null }
 	| { id: number; type: "fill"; chunks: number[]; fills: (Uint8Array | number)[] }
+	| { id: number; type: "water"; water: WaterBlock | null }
 	| { id: number; failed: string };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let mesher: TerrainMesher | null = null;
+let water: WaterMesher | null = null;
 
 scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 	const job = e.data;
 	try {
 		if (job.type === "grid") {
 			mesher = new TerrainMesher(job.grid, job.packed);
+			water = new WaterMesher(mesher.source, mesher.cache);
 			const answer: TerrainAnswer = {
 				id: job.id,
 				type: "grid",
 				chunks: mesher.chunks,
 				materials: mesher.materials(),
 				levels: listLevels(mesher),
+				water: water.list(),
 			};
 			scope.postMessage(
 				answer,
@@ -54,6 +62,12 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 			return;
 		}
 		if (!mesher) throw new Error("no terrain grid was given");
+		if (job.type === "water") {
+			const block = water?.mesh(job.key) ?? null;
+			const answer: TerrainAnswer = { id: job.id, type: "water", water: block };
+			scope.postMessage(answer, block ? [block.vertices.buffer, block.indices.buffer] : []);
+			return;
+		}
 		if (job.type === "fill") {
 			const fills: (Uint8Array | number)[] = [];
 			for (let i = 0; i < job.chunks.length; i += 3)

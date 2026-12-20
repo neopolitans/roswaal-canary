@@ -112,9 +112,11 @@ export interface ViewRenderer {
 	 * colour and alpha its colour word holds: what is picked, and what the
 	 * pointer is over. `parts`: every drawn part in what is picked, by its
 	 * row's id, for what is drawn of the selection's own shapes (WebGPU's
-	 * SketchbookEffect keeps them in colour).
+	 * SketchbookEffect keeps them in colour). `picked`: what is picked, as
+	 * `boxes` gives it, where the outline is not drawn (a capture), for where
+	 * a SketchbookEffect's focus lines run to; `boxes` by default.
 	 */
-	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>): void;
+	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked?: Float32Array): void;
 	/** How wide the outline is, in CSS pixels, and whether what is in front of it hides it. */
 	setOutline(width: number, hideBehind: boolean): void;
 	/** Whether see-through Glass hides the see-through parts behind it, as it does in Studio. */

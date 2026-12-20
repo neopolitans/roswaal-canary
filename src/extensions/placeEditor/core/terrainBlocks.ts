@@ -321,8 +321,9 @@ export function packBlock(
  * editor's terrain worker, and on the page where there is no worker.
  */
 export class TerrainMesher {
-	private readonly source: TerrainSource;
-	private readonly cache: ChunkCache;
+	/** The grid indexed, and its chunks unpacked a while: the water's mesher reads them too (terrainWater.ts). */
+	readonly source: TerrainSource;
+	readonly cache: ChunkCache;
 	private readonly pyramid: ChunkPyramid;
 	/** Each level's nodes (terrainLod.ts's levelNodes): their surface chunks, [x, y, z] triples, by key. */
 	readonly levels: LevelNodes[];

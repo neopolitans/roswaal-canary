@@ -122,6 +122,8 @@ describe("the place's shader", () => {
 	 * normal reaches (a normal's z below -1.5), and its textures from three
 	 * sides behind the TERRAIN override, off in every other pipeline
 	 * (1.1.0-rc.7, 20 Dec 2026): a place without terrain draws as it did.
+	 * Under terrain's water the fog takes the whole pixel (u.fog.z 2, set
+	 * only with the eye below the water; 1.1.0-rc.8): elsewhere as it was.
 	 * Terrain's own vertex entry (vsTerrain), a flat blend varying, and its
 	 * materials blended across a triangle and its skirts lit as the ground,
 	 * behind the TERRAIN override (terrain/lod, 20 Dec 2026); the parts'
@@ -134,12 +136,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			101195,
-			"eeeaf296fe67c8fec21615d41f0e21609f62e3e2879565e6e4d6b4f18c03ef31",
+			101343,
+			"1a83dbb842815e5aa88ccd3133ff1910091428a74c38106c7e8e4dbf447b9454",
 		]);
 		expect(hash(true)).toEqual([
-			101211,
-			"8d4daf583918e293c962f7fc650d6a02365b83fdf3adb12ec8b638267bfa9a6d",
+			101359,
+			"32b7ec543565229f45add23cbae6d54a69f9f2ea1d11781865b7708ce7cdac4b",
 		]);
 	});
 });

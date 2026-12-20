@@ -9,6 +9,24 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.8",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 8: Terrain's water, steadier settings changes, a 30 Hz browser cap named, and captures that keep the selection's look.",
+		added: [
+			"Terrain's water, from WaterColor, WaterTransparency, WaterReflectance, WaterWaveSize and WaterWaveSpeed, with shorelines and a view from under it, by WebGPU and WebGL2.",
+			'Live, the Profiler and the frame rate say when the browser holds the 3D view at 30 Hz: "Capped at 30 Hz by the browser: Low Power Mode may be on." Automatic doesn\'t step down for it, and a Benchmark run under it is marked.',
+		],
+		changed: [
+			"Clouds stay still, as Studio's editor shows them; GlobalWind moves them only in a running experience.",
+		],
+		fixed: [
+			"Changing antialiasing, half-size effects or adding a SketchbookEffect again no longer builds shaders it already has, and switching to SMAA no longer leaves its tables behind each time.",
+			"A screenshot or video keeps what SketchbookEffect makes of the selection, and the view keeps it after the capture.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.7",
 		date: "2026-12-20",
 		headline: "Release candidate 7: the 3D view draws Terrain and Clouds.",

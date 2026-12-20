@@ -15,6 +15,7 @@
 
 import {
 	chooseNodes,
+	GUESS_PER_CHUNK,
 	heldNodes,
 	LOD_LEVELS,
 	type NodeInfo,
@@ -24,6 +25,7 @@ import {
 	sameGround,
 } from "../../core/terrainLod.js";
 import {
+	BLOCK_STUDS,
 	listLevels,
 	packTerrainLook,
 	type SceneTerrain,
@@ -32,6 +34,7 @@ import {
 	TerrainMesher,
 	terrainLooks,
 } from "../../core/terrainScene.js";
+import { type WaterBlock, type WaterLook, WaterMesher } from "../../core/terrainWater.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { type ChunkFill, TerrainFill } from "./terrainFill.js";
 import type { TerrainAnswer, TerrainJob } from "./terrainWorker.js";
@@ -57,6 +60,14 @@ export function terrainBudget(): number {
 	return small() ? TERRAIN_TRIANGLES_TOUCH : TERRAIN_TRIANGLES_DESKTOP;
 }
 
+/** Triangles of water drawn at most, apart from the ground's: blended, each costs more. */
+export const WATER_TRIANGLES_TOUCH = 150_000;
+export const WATER_TRIANGLES_DESKTOP = 600_000;
+
+export function waterTriangles(): number {
+	return small() ? WATER_TRIANGLES_TOUCH : WATER_TRIANGLES_DESKTOP;
+}
+
 /** What the view is told of the terrain, for Properties. */
 export interface TerrainState {
 	kind: SceneTerrain["kind"];
@@ -72,6 +83,8 @@ export interface TerrainState {
 	failed?: string;
 	/** The rows in MATERIALS its materials are drawn as, for their textures. */
 	rows: number[];
+	/** Its water's blocks, how many are drawn, and their triangles; none with no water. */
+	water?: { blocks: number; drawn: number; triangles: number; overBudget: boolean };
 }
 
 /**
@@ -83,6 +96,17 @@ export interface TerrainTarget {
 	/** What terrain fills of the light grid's cells: see terrainFill.ts. */
 	setTerrainFill?(fill: TerrainFill | null): void;
 	terrainFillChanged?(): void;
+	/** The water's blocks, as setTerrain's (see terrainWater.ts). */
+	setWater?(blocks: readonly WaterBlock[]): void;
+	/** Terrain's water properties, or none with no Terrain. */
+	setWaterLook?(look: WaterLook | null): void;
+}
+
+/** One block of the water, as the worker listed it: water is drawn in blocks, nearest first (blocksWithin). */
+export interface BlockInfo {
+	key: string;
+	centre: [number, number, number];
+	chunks: number;
 }
 
 /** Meshing on the page, a node a turn, where there is no worker. */
@@ -94,7 +118,13 @@ class PageMesher {
 			chunks: this.mesher.chunks,
 			materials: this.mesher.materials(),
 			levels: listLevels(this.mesher),
+			water: (this.water = new WaterMesher(this.mesher.source, this.mesher.cache)).list(),
 		};
+	}
+	private water: WaterMesher | null = null;
+	async waterBlock(key: string): Promise<WaterBlock | null> {
+		await new Promise((wait) => setTimeout(wait, 0));
+		return this.water?.mesh(key) ?? null;
 	}
 	async block(key: string): Promise<TerrainBlock | null> {
 		// A turn of its own, so the page answers between blocks.
@@ -110,6 +140,7 @@ class PageMesher {
 	}
 	stop() {
 		this.mesher = null;
+		this.water = null;
 	}
 }
 
@@ -146,6 +177,12 @@ class WorkerMesher {
 		if (a.type !== "block") throw new Error("the terrain worker answered out of turn");
 		return a.block;
 	}
+	async waterBlock(key: string): Promise<WaterBlock | null> {
+		const a = await this.ask({ id: ++this.jobs, type: "water", key });
+		if ("failed" in a) throw new Error(a.failed);
+		if (a.type !== "water") throw new Error("the terrain worker answered out of turn");
+		return a.water;
+	}
 	async fill(chunks: number[]): Promise<ChunkFill[]> {
 		const a = await this.ask({ id: ++this.jobs, type: "fill", chunks });
 		if ("failed" in a) throw new Error(a.failed);
@@ -173,6 +210,43 @@ function newMesher(): Mesher {
 	} catch {
 		return new PageMesher();
 	}
+}
+
+/**
+ * The water's blocks to draw from `eye`: nearest first while their
+ * triangles, known (`known`, by key; 0 for a block with no surface) or
+ * guessed from those known so far, fit `budget`. The nearest is always drawn.
+ */
+export function blocksWithin(
+	blocks: readonly BlockInfo[],
+	eye: readonly number[],
+	budget: number,
+	known: ReadonlyMap<string, number>,
+): BlockInfo[] {
+	let triangles = 0;
+	let chunks = 0;
+	for (const b of blocks) {
+		const t = known.get(b.key);
+		if (t === undefined) continue;
+		triangles += t;
+		chunks += b.chunks;
+	}
+	const perChunk = chunks > 0 ? triangles / chunks : GUESS_PER_CHUNK;
+	const by = blocks
+		.map((b) => ({
+			b,
+			d: Math.hypot(b.centre[0] - eye[0], b.centre[1] - eye[1], b.centre[2] - eye[2]),
+		}))
+		.sort((x, y) => x.d - y.d || (x.b.key < y.b.key ? -1 : 1));
+	const out: BlockInfo[] = [];
+	let total = 0;
+	for (const { b } of by) {
+		const t = known.get(b.key) ?? perChunk * b.chunks;
+		if (total + t > budget && out.length > 0) break;
+		total += t;
+		out.push(b);
+	}
+	return out;
 }
 
 /** How far the camera moves from where the nodes were chosen before they are chosen again, studs. */
@@ -217,10 +291,17 @@ export class TerrainLoader {
 		readonly budget = terrainBudget(),
 		readonly draws = small() ? TERRAIN_DRAWS_TOUCH : TERRAIN_DRAWS_DESKTOP,
 		readonly keep = small() ? TERRAIN_KEPT_TOUCH : TERRAIN_KEPT_DESKTOP,
+		readonly waterBudget: number = waterTriangles(),
 	) {}
 
 	/** The scene's terrain now, from the place at `stamp`; `eye` where the camera is. */
 	show(terrain: SceneTerrain | undefined, stamp: string | undefined, eye: readonly number[]): void {
+		// The water's look as the scene has it: its colour and waves change with no meshing.
+		const look = terrain?.water ?? null;
+		if (JSON.stringify(look) !== JSON.stringify(this.waterLook)) {
+			this.waterLook = look;
+			this.target()?.setWaterLook?.(look);
+		}
 		const key = terrain && terrain.kind === "voxels" ? terrain.key : null;
 		if (terrain && terrain.kind !== "voxels")
 			this.tell({
@@ -270,6 +351,9 @@ export class TerrainLoader {
 		if (Math.hypot(eye[0] - f[0], eye[1] - f[1], eye[2] - f[2]) < TERRAIN_REFOCUS) return;
 		this.focus = [...eye];
 		if (!this.meshing) void this.fill(this.run);
+		const water = this.water;
+		if (!water.meshing && water.blocks.length > 0 && water.drawn.size < water.blocks.length)
+			void this.fillWater(this.run);
 	}
 
 	/** Everything let go: the view's nodes too. */
@@ -290,8 +374,10 @@ export class TerrainLoader {
 		this.key = null;
 		this.surfaceChunks = 0;
 		this.fillCells = null;
+		this.water = { blocks: [], drawn: new Map(), triangles: new Map(), meshing: false };
 		this.target()?.setTerrain?.([]);
 		this.target()?.setTerrainFill?.(null);
+		this.target()?.setWater?.([]);
 	}
 
 	/** The view's nodes given again: a new view, or one that was given none. */
@@ -299,6 +385,8 @@ export class TerrainLoader {
 		const view = this.target();
 		view?.setTerrain?.(this.blocksShown());
 		view?.setTerrainFill?.(this.fillCells);
+		view?.setWaterLook?.(this.waterLook);
+		view?.setWater?.([...this.water.drawn.values()]);
 	}
 
 	private blocksShown(): TerrainBlock[] {
@@ -317,6 +405,19 @@ export class TerrainLoader {
 	}
 
 	private tell(state: TerrainState | null): void {
+		if (state && this.water.blocks.length > 0) {
+			let triangles = 0;
+			for (const b of this.water.drawn.values()) triangles += b.triangles;
+			state = {
+				...state,
+				water: {
+					blocks: this.water.blocks.length,
+					drawn: this.water.drawn.size,
+					triangles,
+					overBudget: this.water.over ?? false,
+				},
+			};
+		}
 		this.state = state;
 		this.told(state);
 	}
@@ -373,6 +474,11 @@ export class TerrainLoader {
 			return nodes;
 		});
 		this.surfaceChunks = this.levels[0]?.size ?? 0;
+		this.water.blocks = (listed.water ?? []).map((b) => ({
+			key: b.key,
+			centre: [0, 1, 2].map((a) => (b.at[a] + 0.5) * BLOCK_STUDS) as [number, number, number],
+			chunks: b.chunks,
+		}));
 		// Its voxels in the light grid's paths to lights, asked for as the window reaches them.
 		const mesher = this.mesher;
 		const cells: TerrainFill = new TerrainFill(
@@ -392,6 +498,69 @@ export class TerrainLoader {
 		this.target()?.setTerrainFill?.(cells);
 		this.focus = [...eye];
 		await this.fill(run);
+		await this.fillWater(run);
+	}
+
+	/** Terrain's water: its blocks, those drawn, each one's triangles once meshed. */
+	private water: {
+		blocks: BlockInfo[];
+		drawn: Map<string, WaterBlock>;
+		triangles: Map<string, number>;
+		meshing: boolean;
+		over?: boolean;
+	} = { blocks: [], drawn: new Map(), triangles: new Map(), meshing: false };
+	private waterLook: WaterLook | null = null;
+
+	/**
+	 * The water's blocks for the camera where it is: nearest first within
+	 * the water's own budget (blocksWithin). Its levels of detail are to come:
+	 * see rings.
+	 */
+	private async fillWater(run: number): Promise<void> {
+		const water = this.water;
+		if (water.meshing || water.blocks.length === 0) return;
+		water.meshing = true;
+		try {
+			for (;;) {
+				const eye = this.focus;
+				const mesher = this.mesher;
+				if (!eye || run !== this.run || !mesher) return;
+				const want = blocksWithin(water.blocks, eye, this.waterBudget, water.triangles);
+				water.over = want.length < water.blocks.length;
+				const keep = new Set(want.map((b) => b.key));
+				let dropped = false;
+				for (const key of [...water.drawn.keys()])
+					if (!keep.has(key)) {
+						water.drawn.delete(key);
+						dropped = true;
+					}
+				if (dropped) this.target()?.setWater?.([...water.drawn.values()]);
+				const missing = want.filter(
+					(b) => !water.drawn.has(b.key) && water.triangles.get(b.key) !== 0,
+				);
+				if (missing.length === 0) return;
+				let shown = performance.now();
+				for (const b of missing) {
+					const block = await mesher.waterBlock(b.key);
+					if (run !== this.run) return;
+					if (block) {
+						water.drawn.set(b.key, block);
+						water.triangles.set(b.key, block.triangles);
+					} else water.triangles.set(b.key, 0);
+					const now = performance.now();
+					if (now - shown > 120) {
+						shown = now;
+						this.target()?.setWater?.([...water.drawn.values()]);
+					}
+					if (this.focus !== eye) break;
+				}
+				this.target()?.setWater?.([...water.drawn.values()]);
+				if (this.state) this.tell({ ...this.state });
+				if (this.focus === eye) return;
+			}
+		} finally {
+			if (run === this.run) water.meshing = false;
+		}
 	}
 
 	/** A node's mesh kept, the oldest not drawn nor chosen let go past the bytes kept. */

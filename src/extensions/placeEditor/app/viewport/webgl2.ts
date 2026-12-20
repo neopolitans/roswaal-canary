@@ -32,6 +32,7 @@ import {
 	type SceneHighlight,
 } from "../../core/scene.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
+import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import {
 	AA_GLSL,
 	AA_VS,
@@ -51,6 +52,18 @@ import {
 	lightKeepLayers,
 } from "./cellSpans.js";
 import {
+	CLOUD_BLOCK,
+	CLOUD_NOISE_SIZE,
+	cloudBlock,
+	cloudLayerGlsl,
+	cloudMips,
+	cloudNoiseLater,
+	cloudSpread,
+	cloudsDrift,
+	cloudsShown,
+} from "./clouds.js";
+import { cloudLayerSize } from "./cloudsGpu.js";
+import {
 	boxHidden,
 	boxInView,
 	type Chunk,
@@ -65,18 +78,6 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
-import {
-	CLOUD_BLOCK,
-	CLOUD_NOISE_SIZE,
-	cloudBlock,
-	cloudLayerGlsl,
-	cloudMips,
-	cloudNoiseLater,
-	cloudSpread,
-	cloudsDrift,
-	cloudsShown,
-} from "./clouds.js";
-import { cloudLayerSize } from "./cloudsGpu.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
@@ -251,6 +252,14 @@ import {
 	type ViewQuality,
 	type ViewRenderer,
 } from "./view.js";
+import {
+	FOG_AT,
+	WATER_FS_GLSL,
+	WATER_VS_GLSL,
+	WAVE_SIZE,
+	WaterState,
+	waveLevels,
+} from "./water.js";
 
 /**
  * A bit of the main program's FEATURES that no Rendering panel switch has:
@@ -1690,6 +1699,19 @@ void main() {
 	}
 }
 #endif`;
+// Terrain's water, as WebGpuView's fsWater (water.ts): the place's sky,
+// reflections, air and display curve, and the water's own shading.
+const FS_WATER = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 vWorld;
+${COMMON}
+${SKY_VIS}
+${GRID_READ}
+${LAMP_READ}
+${SURFACE}
+${LOG_DEPTH}
+${WATER_FS_GLSL}`;
 // Wireframe only: each part's edges, as WebGpuView's fsWire.
 const FS_WIRE = `#version 300 es
 precision highp float;
@@ -1789,6 +1811,11 @@ vec3 sunImageLight(vec3 dir) {
 	return pow(t.rgb, vec3(2.2)) * t.a * ${SUN_GAIN.toFixed(3)} * L[3].w;
 }
 void main() {
+	// Under terrain's water (L[8].z 2, water.ts's underFog): its fog all the way.
+	if (L[8].z > 1.5) {
+		o = vec4(display(L[9].rgb), 1.0);
+		return;
+	}
 	vec4 far = invViewProj * vec4(ndc, 1.0, 1.0);
 	vec3 dir = normalize(far.xyz / far.w - L[6].xyz);
 	vec3 seen;
@@ -2215,6 +2242,11 @@ interface WireSource {
 /** The wide glow blur's size: a quarter of the view's, from the glow's half. */
 function quarterOf(w: number, h: number): [number, number] {
 	return [Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))];
+}
+
+/** The water's program's sources and the sky's, as the view links them: for tests. */
+export function waterSources(): { vs: string; fs: string; skyVs: string; skyFs: string } {
+	return { vs: WATER_VS_GLSL, fs: FS_WATER, skyVs: VS_SKY, skyFs: FS_SKY };
 }
 
 /** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
@@ -3030,6 +3062,8 @@ export class WebGl2View implements ViewRenderer {
 			(this.effects?.last.moving ?? false) ||
 			this.occlusionStale ||
 			(passesOf(this.render.features).clouds && cloudsDrift(this.lighting?.clouds)) ||
+			// Waves moving: each frame differs from the last.
+			this.water.moving() ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
@@ -6224,8 +6258,12 @@ export class WebGl2View implements ViewRenderer {
 		// The sky's rays through the usual projection's far plane, the same in either depth.
 		if (prog.invViewProj)
 			gl.uniformMatrix4fv(prog.invViewProj, false, invert(reversed ? projection(false) : vp));
-		if (prog.block)
-			gl.uniform4fv(prog.block, lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA));
+		if (prog.block) {
+			const block = lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA);
+			// Under the water: its fog round the camera (water.ts's underFog).
+			this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
+			gl.uniform4fv(prog.block, block);
+		}
 		const sky = this.skyAt(prog.program);
 		if (sky.views) {
 			gl.uniformMatrix4fv(sky.views, false, this.skyData.subarray(0, 16 * SKY_LAYERS));
@@ -7137,6 +7175,8 @@ void main() {
 			this.drawSky(camera, true);
 			this.use(this.main, camera, false);
 		}
+		// Terrain's water, before what is seen through: a part over it blends over it.
+		if (!heat && this.drawWater(camera)) this.use(this.main, camera, false);
 		if (!seeThrough) return;
 		if (heat) {
 			this.use(this.main, camera, false);
@@ -7426,6 +7466,123 @@ void main() {
 		if (!swap) this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		this.depthImage = null;
 		this.onRedraw?.();
+	}
+
+	// -- terrain's water: see water.ts ------------------------------------------------
+
+	/** The water's blocks and look, and whether the eye is under it. */
+	readonly water = new WaterState();
+	private waterDraws = new Map<
+		string,
+		{ block: WaterBlock; vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number }
+	>();
+	/** The water's program, linked the first time there is water; null if it did not link. */
+	private waterProgram: Program | null | undefined;
+	private waveTexture: WebGLTexture | null = null;
+
+	setWater(blocks: readonly WaterBlock[]): void {
+		const gl = this.gl;
+		if (!gl) return;
+		const next = new Map<
+			string,
+			{ block: WaterBlock; vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number }
+		>();
+		for (const block of blocks) {
+			const had = this.waterDraws.get(block.key);
+			if (had && had.block === block) {
+				next.set(block.key, had);
+				continue;
+			}
+			const vb = this.buffer(gl.ARRAY_BUFFER, block.vertices);
+			const vao = gl.createVertexArray()!;
+			gl.bindVertexArray(vao);
+			gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+			gl.enableVertexAttribArray(0);
+			gl.vertexAttribPointer(0, 3, gl.FLOAT, false, WATER_VERTEX * 4, 0);
+			gl.enableVertexAttribArray(1);
+			gl.vertexAttribPointer(1, 3, gl.FLOAT, false, WATER_VERTEX * 4, 12);
+			const eb = gl.createBuffer()!;
+			gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
+			gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, block.indices, gl.STATIC_DRAW);
+			gl.bindVertexArray(null);
+			next.set(block.key, { block, vao, buffers: [vb, eb], count: block.indices.length });
+		}
+		for (const [key, had] of this.waterDraws) {
+			if (next.get(key) === had) continue;
+			gl.deleteVertexArray(had.vao);
+			for (const b of had.buffers) gl.deleteBuffer(b);
+		}
+		this.waterDraws = next;
+		this.water.setBlocks(blocks);
+		this.onRedraw?.();
+	}
+
+	setWaterLook(look: WaterLook | null): void {
+		this.water.look = look;
+		this.onRedraw?.();
+	}
+
+	/** The water's program and wave texture, made the first time they are drawn. */
+	private waterReady(): Program | null {
+		if (this.waterProgram !== undefined) return this.waterProgram;
+		const gl = this.gl;
+		try {
+			this.waterProgram = this.link(WATER_VS_GLSL, FS_WATER);
+			gl.useProgram(this.waterProgram.program);
+			gl.uniform1i(gl.getUniformLocation(this.waterProgram.program, "reflSky"), 4);
+			gl.uniform1i(gl.getUniformLocation(this.waterProgram.program, "reflCube"), 14);
+			gl.uniform1i(gl.getUniformLocation(this.waterProgram.program, "waveMap"), 0);
+		} catch (err) {
+			this.waterProgram = null;
+			this.noteGpuError(`The water's program did not build: ${String(err)}`);
+			return null;
+		}
+		const levels = waveLevels();
+		this.waveTexture = gl.createTexture();
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, this.waveTexture);
+		levels.forEach((data, mip) => {
+			const side = Math.max(1, WAVE_SIZE >> mip);
+			gl.texImage2D(gl.TEXTURE_2D, mip, gl.RGBA8, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+		});
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+		return this.waterProgram;
+	}
+
+	/**
+	 * The water, over the solid parts and under the see-through ones, as
+	 * WebGpuView's drawWater: blended, into the depth, back faces left out
+	 * from above and front ones from under it. Whether it drew.
+	 */
+	private drawWater(camera: Camera): boolean {
+		if (!this.water.on || this.waterDraws.size === 0) return false;
+		const prog = this.waterReady();
+		if (!prog) return false;
+		const gl = this.gl;
+		this.use(prog, camera, false);
+		const c = this.reflCentre ?? camera.eye;
+		gl.uniform3f(this.loc(prog.program, "reflCentre"), c[0], c[1], c[2]);
+		gl.uniform4fv(this.loc(prog.program, "W[0]"), this.water.uniforms(camera.eye));
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, this.waveTexture);
+		gl.enable(gl.BLEND);
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		const culled = gl.isEnabled(gl.CULL_FACE);
+		const face = gl.getParameter(gl.CULL_FACE_MODE) as number;
+		gl.enable(gl.CULL_FACE);
+		gl.cullFace(this.water.isUnder(camera.eye) ? gl.FRONT : gl.BACK);
+		for (const w of this.waterDraws.values()) {
+			gl.bindVertexArray(w.vao);
+			gl.drawElements(gl.TRIANGLES, w.count, gl.UNSIGNED_INT, 0);
+		}
+		gl.bindVertexArray(null);
+		gl.cullFace(face);
+		if (!culled) gl.disable(gl.CULL_FACE);
+		gl.disable(gl.BLEND);
+		return true;
 	}
 
 	/** The meshes rows name, by their place in the scene's list. */

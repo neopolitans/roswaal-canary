@@ -213,6 +213,12 @@ export interface BenchmarkResult {
 	renderer: string;
 	/** Why WebGPU did not start, where the run fell back to WebGL2. */
 	fellBack?: string;
+	/**
+	 * 30 where the browser held the page at 30 Hz before or after the run, as
+	 * Safari's Low Power Mode does (see browserCap.ts): the device may have been
+	 * held back too. Absent otherwise, and before 1.1.0.
+	 */
+	browserCap?: 30;
 	gpu: string;
 	gpuTimers: boolean;
 	pixelRatio: number;
@@ -227,6 +233,10 @@ export interface BenchmarkResult {
 	/** Stopped before the end: what was measured so far. */
 	cancelled?: boolean;
 }
+
+/** What a run made while the browser held the page at 30 Hz says, in its report and at its end. */
+export const BROWSER_CAP_RUN =
+	"Capped at 30 Hz by the browser: Low Power Mode may have been on, so these times may be slower than the device's.";
 
 /** Frames a second from a frame's milliseconds: NaN where it was not measured. */
 const rate = (ms: number | undefined) =>
@@ -413,6 +423,7 @@ export function benchmarkReport(result: BenchmarkResult): string {
 			`WebGPU did not start (${result.fellBack}), so this run was drawn by WebGL2: its times do not compare with WebGPU's.`,
 		);
 	lines.push(`Browser: ${result.userAgent}`);
+	if (result.browserCap) lines.push(BROWSER_CAP_RUN);
 	if (result.switchedOff?.length)
 		lines.push(`Switched off in the Rendering panel: ${result.switchedOff.join(", ")}`);
 	if (result.settings)

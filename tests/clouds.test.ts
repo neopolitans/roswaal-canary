@@ -66,7 +66,7 @@ describe("reading a place's Clouds", () => {
 		});
 	});
 
-	it("reads Cover, Density, Color and the wind, and none when off or absent", () => {
+	it("reads Cover, Density and Color, still whatever GlobalWind is, and none when off or absent", () => {
 		const { workspace, doc } = placeWith(
 			{
 				Cover: float(0.9),
@@ -80,7 +80,8 @@ describe("reading a place's Clouds", () => {
 		expect(c?.density).toBeCloseTo(0.3);
 		expect(c?.colour[0]).toBeCloseTo(1);
 		expect(c?.colour[1]).toBeCloseTo(0.214, 2);
-		expect(c?.wind).toEqual([4, -2]);
+		// Studio's editor shows them still; GlobalWind moves them only in a running experience.
+		expect(c?.wind).toEqual([0, 0]);
 		expect(readLighting(doc).notes).toContainEqual(["Clouds", "Cover 0.9, Density 0.3"]);
 		expect(readClouds(placeWith({ Enabled: { type: "Bool", value: false } }).workspace)).toBe(
 			undefined,

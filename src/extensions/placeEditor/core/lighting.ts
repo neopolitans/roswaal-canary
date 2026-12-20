@@ -929,20 +929,21 @@ export function readLighting(doc: RbxDocument): LightingParams {
 /**
  * The Clouds under Workspace's Terrain, where there are some and they are
  * Enabled: Cover, Density and Color as Studio's defaults have them where the
- * file leaves one out (Cover 0.5, Density 0.7, white, read from Studio), and
- * GlobalWind's x and z.
+ * file leaves one out (Cover 0.5, Density 0.7, white, read from Studio).
+ * Still, as Studio's editor shows them: GlobalWind moves them only in a
+ * running experience, so `wind` stays zero here (a drift of Roswaal's own
+ * would set it).
  */
 export function readClouds(workspace: RbxInstance | undefined): CloudsParams | undefined {
 	const terrain = workspace?.children.find((c) => c.className === "Terrain");
 	const clouds = terrain?.children.find((c) => c.className === "Clouds");
 	if (!clouds || !prop(clouds, "Enabled", true)) return undefined;
 	const unit = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
-	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
 	return {
 		cover: unit(prop(clouds, "Cover", 0.5)),
 		density: unit(prop(clouds, "Density", 0.7)),
 		colour: linRgb(prop(clouds, "Color", [1, 1, 1])),
-		wind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
+		wind: [0, 0],
 	};
 }
 

@@ -11,6 +11,7 @@
  */
 
 import type { LightingParams } from "../../core/lighting.js";
+import { cloudsAsDrawn } from "./clouds.js";
 import {
 	FIXES_LEVEL,
 	levelLabel,
@@ -793,12 +794,17 @@ export function litAtAll(features: RenderFeatures): boolean {
  * `sketchbook`: whether a SketchbookEffect is drawn besides (the
  * `sketchbookEffect` preference, canary's alone, its own so that it is
  * tried apart from the rest). Where it is not said it goes with `own`.
+ *
+ * `previewWind`: Settings' Preview GlobalWind: Terrain's Clouds drift with
+ * Workspace.GlobalWind (clouds.ts's cloudsAsDrawn, with a CloudEffect's
+ * say, which goes with `own`). Off, as Studio's editor, they are still.
  */
 export function litFor(
 	lighting: LightingParams,
 	features: RenderFeatures,
 	own = false,
 	sketchbook = own,
+	previewWind = false,
 ): LightingParams {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	const dark = [0, 0, 0];
@@ -824,7 +830,10 @@ export function litFor(
 		hazeColour: lighting.skyMean && on("skyImages") ? lighting.skyMean : lighting.hazeColour,
 		fog: on("fog") ? lighting.fog : { ...lighting.fog, on: false },
 		sunImage: on("sunImage") ? lighting.sunImage : undefined,
-		clouds: on("clouds") ? lighting.clouds : undefined,
+		clouds:
+			on("clouds") && lighting.clouds
+				? cloudsAsDrawn(lighting.clouds, own, previewWind)
+				: undefined,
 		post,
 	};
 }

@@ -21,7 +21,7 @@ import {
 } from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect";
+export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -127,6 +127,8 @@ export interface EffectsView {
 	skyReflections: boolean;
 	/** Any of the post effects on, whose pass a page is drawn over. */
 	postEffects: boolean;
+	/** The Rendering panel's Clouds, with the Sky they are part of: what a CloudEffect works on. */
+	clouds: boolean;
 	/** The first level that draws each effect. */
 	fromLevel: Readonly<Record<RoswaalEffect, number>>;
 }
@@ -140,6 +142,8 @@ export interface EffectSwitches {
 /** An effect's object as Properties shows it: its settings, and the service it is in. */
 export interface EffectHere {
 	values: Readonly<Record<string, RoswaalValue>>;
+	/** For a CloudEffect, the place's Clouds (`placeClouds`); left out where they are not known. */
+	clouds?: PlaceClouds;
 	/** The class of the service it is in, at any depth; left out where that is not known. */
 	within?: string;
 	/** The one of its class drawn in its place, where that is another (`drawnInstead`). */
@@ -156,7 +160,36 @@ export type NotDrawn =
 	| { why: "renderer"; backend: string | null; from: number }
 	| { why: "level"; level: number; auto: boolean; from: number }
 	| { why: "skyReflections" }
-	| { why: "postEffects" };
+	| { why: "postEffects" }
+	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
+	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
+	| { why: "cloudsSwitch" };
+
+/**
+ * A place's Clouds, as a CloudEffect asks: none under Workspace's Terrain
+ * (or no Terrain), there and not Enabled, Enabled with too little Cover to
+ * draw any, or drawn.
+ */
+export type PlaceClouds = "none" | "off" | "clear" | "drawn";
+
+/**
+ * Cover at or below which Terrain's Clouds draw nothing: the Place
+ * Editor's own (clouds.ts's coverShare is 0 up to it), which the core does
+ * not read from an extension. tests/cloudeffect.test.ts holds them equal.
+ */
+export const CLOUDS_CLEAR_COVER = 0.25;
+
+/** The Clouds under `workspace`'s Terrain, as a CloudEffect asks (`PlaceClouds`). */
+export function placeClouds(workspace: RbxInstance | undefined): PlaceClouds {
+	const terrain = workspace?.children.find((c) => c.className === "Terrain");
+	const clouds = terrain?.children.find((c) => c.className === "Clouds");
+	if (!clouds) return "none";
+	if (clouds.props.get("Enabled")?.value === false) return "off";
+	const cover = clouds.props.get("Cover")?.value;
+	// Studio's default, where the file leaves it out.
+	const c = typeof cover === "number" && Number.isFinite(cover) ? cover : 0.5;
+	return c <= CLOUDS_CLEAR_COVER ? "clear" : "drawn";
+}
 
 /**
  * Why `effect` is not drawn; null where it is, or where nothing known says
@@ -180,8 +213,12 @@ export function effectNotDrawn(
 		// Both are left out at none: ssr.ts's ssrDrawn and sketchbook.ts's sketchbookDrawn.
 		const intensity = here.values.Intensity;
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
+		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn")
+			return { why: "clouds", clouds: here.clouds };
 	}
 	if (!view) return null;
+	// Drawn wherever the place's Clouds are, by either renderer at any level.
+	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
 	const from = view.fromLevel[effect];
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
@@ -295,7 +332,9 @@ export function styleNotUsed(
 
 /** Whether a Roswaal class is one of the effects a view draws. */
 export function isRoswaalEffect(className: string): className is RoswaalEffect {
-	return className === "SSREffect" || className === "SketchbookEffect";
+	return (
+		className === "SSREffect" || className === "SketchbookEffect" || className === "CloudEffect"
+	);
 }
 
 /** Where an object Properties shows is, as far as it is known. */
@@ -311,6 +350,8 @@ export interface ObjectWhere {
 	parentDrawnInstead?: readonly string[];
 	/** Its parent's class, for a style: what it is directly in. */
 	parentInstanceClass?: string;
+	/** For a CloudEffect, the place's Clouds (`placeClouds`). */
+	clouds?: PlaceClouds;
 	/**
 	 * For a style, the effect it needs as drawn in that effect's service
 	 * (`drawnEffects`): its settings, or null where none is.
@@ -335,6 +376,7 @@ export function objectNotDrawn(
 			values,
 			...(where.within !== undefined ? { within: where.within } : {}),
 			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
+			...(where.clouds !== undefined ? { clouds: where.clouds } : {}),
 		});
 	const inside = ROSWAAL_CLASSES[className]?.appliesInside;
 	const needs = ROSWAAL_CLASSES[className]?.needsEffect;
@@ -404,6 +446,14 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return "Not drawn: Sky reflections is off in Rendering.";
 		case "postEffects":
 			return "Not drawn: Post effects are off in Rendering.";
+		case "clouds":
+			return reason.clouds === "none"
+				? "Not drawn: no Clouds under Terrain. Add Clouds to Workspace's Terrain."
+				: reason.clouds === "off"
+					? "Not drawn: Terrain's Clouds are not Enabled."
+					: "Not drawn: the Clouds' Cover is too low to draw any.";
+		case "cloudsSwitch":
+			return "Not drawn: Clouds is off in Rendering.";
 		case "notUnder":
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":

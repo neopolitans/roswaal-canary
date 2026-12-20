@@ -517,7 +517,8 @@ type Inner = {
 	ssrSeen: unknown;
 	ssrSeenFrom: unknown;
 	/** ssrShader's modules, by whether over gridOnceShader's text: none until a pipeline asks. */
-	ssrModules: Map<boolean, unknown>;
+	/** ownShader's modules, by "once ssr shade". */
+	ownModules: Map<string, unknown>;
 };
 
 describe.skipIf(!found)("SSREffect on Dawn", () => {
@@ -1169,16 +1170,16 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		const region = mirrored();
 
 		const none = await v.drawn(litFor(lighting, v.features, true));
-		expect([...v.inner.ssrModules.keys()]).toEqual([]);
+		expect([...v.inner.ownModules.keys()]).toEqual([]);
 		// One in the place, and Roswaal's own objects off: as a stable build draws it.
 		const off = await v.drawn(litFor(withSsr, v.features));
-		expect([...v.inner.ssrModules.keys()]).toEqual([]);
+		expect([...v.inner.ownModules.keys()]).toEqual([]);
 		expect(v.inner.ssrSeen).toBeNull();
 		expect(differing(none, off)).toBe(0);
 
 		const on = await v.drawn(litFor(withSsr, v.features, true));
 		// Over gridOnceShader's text, as the place's own pipelines are with a light in the grid.
-		expect([...v.inner.ssrModules.keys()]).toEqual([true]);
+		expect([...v.inner.ownModules.keys()]).toEqual(["true true false"]);
 		expect(v.inner.ssrSeen).not.toBeNull();
 		expect(v.view.gpuErrors()).toEqual([]);
 		const [was, now] = [seenIn(none, region), seenIn(on, region)];

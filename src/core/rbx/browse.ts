@@ -30,7 +30,13 @@ import {
 	type PropertyEdit,
 	unstoredValue,
 } from "./edit.js";
-import { drawnEffects, drawnInstead, isRoswaalEffect } from "./roswaalDrawn.js";
+import {
+	drawnEffects,
+	drawnInstead,
+	isRoswaalEffect,
+	type PlaceClouds,
+	placeClouds,
+} from "./roswaalDrawn.js";
 import { ROSWAAL_CLASSES, type RoswaalValue, roswaalObject } from "./roswaalObjects.js";
 
 /** Enum.FontWeight's names, by value. */
@@ -280,6 +286,8 @@ export interface PlaceInstanceInfo {
 	 * service, its path and settings, or null where none is.
 	 */
 	drawnEffect?: { path: string[]; values: Record<string, RoswaalValue> } | null;
+	/** For a CloudEffect: the place's Clouds, which it works on (roswaalDrawn.ts's `placeClouds`). */
+	clouds?: PlaceClouds;
 }
 
 /**
@@ -784,6 +792,10 @@ export function describeInstance(
 	const summary = ENGINE.classes[inst.className]?.summary;
 	const instead = inst.className === "Folder" ? drawnInstead(inst) : undefined;
 	const effect = inst.className === "Folder" && doc ? neededEffect(inst, doc) : undefined;
+	const clouds =
+		inst.className === "Folder" && doc && roswaalObject(inst)?.known?.name === "CloudEffect"
+			? placeClouds(doc.roots.find((root) => root.className === "Workspace"))
+			: undefined;
 	return {
 		index,
 		className: inst.className,
@@ -795,6 +807,7 @@ export function describeInstance(
 		tags: true as const,
 		...(instead ? { drawnInstead: instead } : {}),
 		...(effect !== undefined ? { drawnEffect: effect } : {}),
+		...(clouds ? { clouds } : {}),
 	};
 }
 

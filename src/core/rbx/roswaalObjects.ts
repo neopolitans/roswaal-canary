@@ -183,10 +183,11 @@ export interface RoswaalClass {
 	 * icon (a rounded square with the mark), "material" for a material's
 	 * settings within one (a framed checker with the mark), and "style" for
 	 * an instance's own settings for one (a page with a turned corner), each
-	 * tinted as the classes of the service it applies within are. Without
-	 * one, Roswaal's mark alone.
+	 * tinted as the classes of the service it applies within are; "cloud"
+	 * for more of Terrain's Clouds, which wears the Clouds class's own icon
+	 * in that tint. Without one, Roswaal's mark alone.
 	 */
-	icon?: "effect" | "material" | "style";
+	icon?: "effect" | "material" | "style" | "cloud";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -1089,6 +1090,85 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
 			...perPartSettings("its parts", "its parts'", "what holds round it"),
+		],
+	},
+	CloudEffect: {
+		name: "CloudEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "cloud",
+		description:
+			"More for Terrain's Clouds: whether they follow Workspace.GlobalWind, a drift of their own, shapes that change, their height and their shadows.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled"] },
+			{ name: "Motion", open: true, settings: ["Wind", "Drift", "Speed", "Direction", "Evolve"] },
+			{ name: "Layer", settings: ["Height", "Shadows"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Wind",
+				kind: "enum",
+				items: ["Preview", "Always", "Off"],
+				default: "Preview",
+				description:
+					"Whether the clouds drift with Workspace.GlobalWind: Preview while Settings' Preview GlobalWind is on, Always even with it off, Off never.",
+			},
+			{
+				name: "Drift",
+				kind: "enum",
+				items: ["None", "Custom"],
+				default: "None",
+				description:
+					"A drift of their own: Custom moves them at Speed towards Direction, beside any wind.",
+			},
+			{
+				name: "Speed",
+				appliesWhen: [{ setting: "Drift", is: ["Custom"] }],
+				kind: "number",
+				default: 10,
+				min: 0,
+				max: 200,
+				unit: "studs/s",
+				description: "How fast they drift, as GlobalWind counts it.",
+			},
+			{
+				name: "Direction",
+				appliesWhen: [{ setting: "Drift", is: ["Custom"] }],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 360,
+				unit: "degrees",
+				description: "The way they drift: 0 towards +X, 90 towards +Z.",
+			},
+			{
+				name: "Evolve",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How quickly their shapes change where they are, drifting or not: 0 never, 1 reformed about every ten seconds.",
+			},
+			{
+				name: "Height",
+				kind: "number",
+				default: 0,
+				min: -15000,
+				max: 20000,
+				unit: "studs",
+				description: "How far above or below their usual height, some 20,000 studs up, they are.",
+			},
+			{
+				name: "Shadows",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
+			},
 		],
 	},
 };

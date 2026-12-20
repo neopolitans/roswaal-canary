@@ -1093,6 +1093,16 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 					/>
 				</Row>
 				<Row
+					label="Preview GlobalWind"
+					help="Clouds drift and grass sways with Workspace.GlobalWind, as in a running experience."
+				>
+					<Toggle
+						on={prefs.previewGlobalWind}
+						onChange={(on) => onPrefs({ previewGlobalWind: on })}
+						label={prefs.previewGlobalWind ? "On" : "Off"}
+					/>
+				</Row>
+				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."
 				>

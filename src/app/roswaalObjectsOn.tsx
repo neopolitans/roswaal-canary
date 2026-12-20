@@ -10,7 +10,7 @@
 
 import { useId, useSyncExternalStore } from "react";
 
-import { classIconOf } from "../core/classIcons.js";
+import { classIconMarkup, classIconOf } from "../core/classIcons.js";
 import { ROSWAAL_CLASSES } from "../core/rbx/roswaalObjects.js";
 
 import { Logo, logoWidth } from "./logo.jsx";
@@ -82,7 +82,9 @@ export function useSketchbookEffect(): boolean {
  * lighting effects are. A material's settings within one (`icon:
  * "material"`) wear the icon drawn for them, tinted the same, and an
  * instance's own settings for one (`icon: "style"`) theirs, tinted as the
- * classes of the service they apply within. Any other,
+ * classes of the service they apply within. More of Terrain's Clouds
+ * (`icon: "cloud"`) wears the Clouds class's own icon, tinted as the
+ * classes of the service it applies within. Any other,
  * and a class this Roswaal does not know,
  * wears the mark alone, which is wide, so it is as wide as the square and
  * sits in its middle.
@@ -92,12 +94,37 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "effect") return <EffectIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
 		<span className="kind roswaal-object-icon" style={{ width: size, height: size }}>
 			<Logo height={height} />
 		</span>
+	);
+}
+
+/**
+ * The Clouds class's icon (Material Symbols' cloud, as the class catalogue
+ * has it), in the colour of the classes of the service it works within.
+ */
+function CloudIcon({ size, within }: { size: number; within: string }) {
+	// A mask is found by its id, and a list draws the same icon many times.
+	const id = `rci${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+	const body = classIconOf("Clouds")?.body;
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "light"}
+			viewBox="0 -960 960 960"
+			width={size}
+			height={size}
+			fill="currentColor"
+			aria-hidden
+			// Generated markup from our own data, never from a document or a place.
+			// biome-ignore lint/security/noDangerouslySetInnerHtml: see above
+			dangerouslySetInnerHTML={{ __html: body === undefined ? "" : classIconMarkup(body, id) }}
+		/>
 	);
 }
 

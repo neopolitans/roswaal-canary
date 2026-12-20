@@ -63,6 +63,7 @@ describe("reading a place's Clouds", () => {
 			density: 0.7,
 			colour: [1, 1, 1],
 			wind: [0, 0],
+			globalWind: [0, 0],
 		});
 	});
 
@@ -195,8 +196,12 @@ describe("the skies the layer is laid over", () => {
 		expect(sky.replace(/\n\s*vec4 c = textureLod\(cloudLayer[^\n]*\n[^\n]*\n/, "\n")).toBe(
 			bare.replace("out vec4 o;", "out vec4 o;\nuniform sampler2D cloudLayer;"),
 		);
-		// The sun-side read in the detailed layer alone: three reads against two.
-		expect(side.split("texture(cloudNoise").length - 1).toBe(3);
-		expect(flat.split("texture(cloudNoise").length - 1).toBe(2);
+		// The sun-side read in the detailed layer alone: three reads against two,
+		// the shapes' through cloudShapes, one read each without Evolve.
+		const reads = (glsl: string) =>
+			glsl.split("cloudShapes(at").length - 1 + glsl.split("texture(cloudNoise, at *").length - 1;
+		expect(reads(side)).toBe(3);
+		expect(reads(flat)).toBe(2);
+		expect(side.split("texture(cloudNoise").length - 1).toBe(2);
 	});
 });

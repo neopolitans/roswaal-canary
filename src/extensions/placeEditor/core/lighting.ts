@@ -545,7 +545,12 @@ export type SketchbookHatchStyle =
 	| "Contour"
 	| "Halftone"
 	| "Woodcut"
-	| "None";
+	| "None"
+	| "Wavy"
+	| "Zigzag"
+	| "Engraving"
+	| "CrossContour"
+	| "Dashed";
 export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical" | "GPen";
 /** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
 export type SketchbookShadingStyle =

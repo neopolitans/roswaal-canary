@@ -314,6 +314,11 @@ export const SKETCHBOOK_HATCH_STYLES: readonly SketchbookHatchStyle[] = [
 	"Halftone",
 	"Woodcut",
 	"None",
+	"Wavy",
+	"Zigzag",
+	"Engraving",
+	"CrossContour",
+	"Dashed",
 ];
 export const SKETCHBOOK_LINE_STYLES: readonly SketchbookLineStyle[] = [
 	"Ink",
@@ -2132,6 +2137,11 @@ const REACH = ${Math.ceil(reach)};
  * what stands and wrap round a form. Halftone: a print's screen, dots on
  * a grid laid on the place, each as large as the tone is dark. Woodcut: bold
  * cuts one way that swell with the dark and taper to a point at each end.
+ * Wavy: Parallel's strokes in one gentle wave. Zigzag: each row sharp back
+ * and forth. Engraving: every line there, each as wide as the tone is dark,
+ * crossed in the darkest. CrossContour: Contour's strokes, and along the
+ * form too in the darker tones. Dashed: Parallel's broken into dashes that
+ * lengthen with the dark.
  *
  * The lines' style is what they are drawn with. Ink: a pen, wavering, lifted
  * here and there. Pencil: graphite, grey and grainy on the paper's peaks,
@@ -2580,6 +2590,83 @@ fn woodcut(q: vec2f, dark: f32, grain: f32) -> f32 {
 }
 
 /**
+ * Strokes along rows a style bends, for a darkness from 0 to 1: as
+ * \`strokes\`, each row its place in the order so tones nest, but the row's
+ * middle where \`bent\` (q.y bent by the style) is a half, and a pixel's
+ * distance across a stroke its distance in rows times \`across\`, so a steep
+ * stroke is as wide on the surface as a level one. \`dash\`: the share of
+ * each row's length laid, in dashes a row's own; 1, unbroken but where the
+ * pen lifts. Too fine to draw, their mean tone.
+ */
+fn bentStrokes(q: vec2f, bent: f32, across: f32, dark: f32, grain: f32, dash: f32) -> f32 {
+	let y = bent + (valueNoise(q * vec2f(0.11, 0.6) + boilAt) - 0.5) * 0.5;
+	let row = floor(y);
+	let order = hash1(vec2f(row, 7.0));
+	let drawn = smoothstep(order * 0.8, order * 0.8 + 0.15, dark);
+	// Rows a pixel, across the stroke.
+	let fine = grain / across;
+	var kept = 1.0;
+	if (dash < 1.0) {
+		// Dashes two units and a half apart with their gaps, the row's own way
+		// along; a darker tone's the lighter's lengthened, so tones nest.
+		let along = q.x / 2.6 + hash1(vec2f(row, 23.0)) * 7.0;
+		let blur = clamp(grain / 2.6 * 0.6, 0.01, 0.5);
+		kept = clamp((dash * 0.5 - abs(fract(along) - 0.5)) / (2.0 * blur) + 0.5, 0.0, 1.0);
+	} else {
+		let lifts = valueNoise(vec2f(q.x * 0.09 + order * 41.0, row * 3.7) + boilAt);
+		kept = smoothstep(0.3, 0.5, lifts + dark * 0.45);
+	}
+	let width = mix(0.13, 0.3, dark) * mix(0.55, 1.0, across);
+	let soft = clamp(fine * 0.6, 0.02, 0.5);
+	let stroke = 1.0 - smoothstep(width - soft, width + soft, abs(fract(y) - 0.5) * across);
+	return mix(drawn * kept * stroke, dark * 0.5 * dash, smoothstep(0.2, 0.4, fine));
+}
+
+/**
+ * Wavy strokes: Parallel's, each row bent in one gentle wave along it, all
+ * the rows alike so they stay parallel. \`rows\` and \`shift\`: the rows that
+ * many to a unit and moved, the wave the same on the surface.
+ */
+fn wavy(q: vec2f, rows: f32, shift: f32, dark: f32, grain: f32) -> f32 {
+	let bend = sin(q.x * 0.6 + sin(q.y * 0.05) * 1.3) * 0.4;
+	return bentStrokes(vec2f(q.x, q.y * rows), (q.y + bend) * rows + shift, 1.0, dark, grain * rows, 1.0);
+}
+
+/**
+ * Zigzag strokes: rows nine units apart in five, each sharp back and forth,
+ * a turn every eleven tenths of a row and nineteen twentieths of a row
+ * high: each leg steep across its row whichever way the rows run on the
+ * page, so no pair of legs lies along the screen's rows and columns as a
+ * staircase.
+ */
+fn zigzag(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let g = q / 1.8;
+	let tooth = abs(fract(g.x / 1.1) - 0.5) * 2.0;
+	// The stroke's slope along the row, the same on every leg.
+	let steep = 0.95 * 2.0 / 1.1;
+	return bentStrokes(g, g.y + (tooth - 0.5) * 0.95, inverseSqrt(1.0 + steep * steep), dark, grain / 1.8, 1.0);
+}
+
+/**
+ * An engraving's lines along x, for a darkness from 0 to 1: rows two thirds
+ * of a unit apart, every one of them there and each as wide as the tone is
+ * dark, a hair in the lights and nearly closed in the darkest, as a burin's
+ * cut swells as it is pressed. Gently curved, and on the plate: a boil
+ * leaves them. Each line is taken over a pixel's width across it, so a thin
+ * one is a faint grey and not a broken one; too fine to draw, their mean.
+ */
+fn engraving(q: vec2f, dark: f32, grain: f32) -> f32 {
+	let g = q / 0.66;
+	let y = g.y + sin(g.x * 0.09 + sin(g.y * 0.07) * 1.1) * 0.35;
+	let fine = grain / 0.66;
+	let d = abs(fract(y) - 0.5);
+	let spread = 0.44 * pow(dark, 1.2);
+	let soft = clamp(fine * 0.5, 0.02, 0.5);
+	let line = clamp((min(d + soft, spread) - max(d - soft, -spread)) / (2.0 * soft), 0.0, 1.0);
+	return mix(line, min(2.0 * spread, 1.0), smoothstep(0.25, 0.45, fine));
+}
+
+/**
  * A print's screen, for a darkness from 0 to 1: a dot at each crossing of a
  * grid, an eighth of a turn round, the dot's area as the tone's darkness:
  * nearly half its cell in the darkest, which is about the ink the other
@@ -2733,6 +2820,30 @@ fn marks(q: vec2f, dark: f32, over: f32, grain: f32) -> f32 {
 	}
 	if (style == HATCH_WOODCUT) {
 		return woodcut(q, dark, grain);
+	}
+	if (style == HATCH_WAVY) {
+		// The strokes between, as Parallel's, bent the same way.
+		return max(wavy(q, 1.0, 0.0, dark, grain), wavy(q, 1.83, 0.37, over, grain));
+	}
+	if (style == HATCH_ZIGZAG) {
+		// A second zigzag across the first in the darkest.
+		return max(zigzag(q, dark, grain), zigzag(turn(q, 1.2) + 7.0, over, grain));
+	}
+	if (style == HATCH_ENGRAVING) {
+		// Crossed in the darkest by a second set, lighter, as a plate's shadows are.
+		return max(engraving(q, dark, grain), engraving(turn(q, 0.55) + 3.0, over * 0.8, grain));
+	}
+	if (style == HATCH_CROSSCONTOUR) {
+		// Round the form, then along it too from a third of the dark on.
+		let along = clamp((dark - 0.3) * 1.45, 0.0, 1.0);
+		return max(strokes(q, dark, grain), strokes(q.yx + vec2f(13.0, 5.0), along, grain));
+	}
+	if (style == HATCH_DASHED) {
+		// Parallel's rows, broken into dashes; the rows between in the darkest, dashed too.
+		return max(
+			bentStrokes(q, q.y, 1.0, dark, grain, mix(0.5, 0.82, dark)),
+			bentStrokes(q * vec2f(1.0, 1.83), q.y * 1.83 + 0.37, 1.0, over, grain * 1.83, mix(0.5, 0.82, over)),
+		);
 	}
 	// The crossing a patch at a time: whole only where the tone is darkest.
 	let clump = valueNoise(q * 0.09 + 4.7);
@@ -3352,7 +3463,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 			dark = max(dark * (1.0 - smoothstep(0.35, 1.0, penOut)), 0.5 * near);
 		}
 		var plane = markPlane(here, normal);
-		if (hatching == HATCH_CONTOUR) {
+		if (hatching == HATCH_CONTOUR || hatching == HATCH_CROSSCONTOUR) {
 			plane = contourPlane(here, normal);
 		}
 		// And further apart.
@@ -3368,7 +3479,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let grain = exp2(blend) / apart / leaning;
 		let over = clamp(dark * 2.0 - 1.0, 0.0, 1.0);
 		// A print's marks are ink pressed on: whole, and over the paper's valleys too.
-		let printed = hatching == HATCH_HALFTONE || hatching == HATCH_WOODCUT;
+		let printed = hatching == HATCH_HALFTONE || hatching == HATCH_WOODCUT || hatching == HATCH_ENGRAVING;
 		var hatch = 0.0;
 		if (hatching == HATCH_HALFTONE) {
 			// The coarser grid with no step aside: its dots are every other one of the finer.

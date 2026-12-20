@@ -176,6 +176,11 @@ describe("an enum setting of a Roswaal class", () => {
 			{ name: "Halftone", value: 5 },
 			{ name: "Woodcut", value: 6 },
 			{ name: "None", value: 7 },
+			{ name: "Wavy", value: 8 },
+			{ name: "Zigzag", value: 9 },
+			{ name: "Engraving", value: 10 },
+			{ name: "CrossContour", value: 11 },
+			{ name: "Dashed", value: 12 },
 		]);
 	});
 

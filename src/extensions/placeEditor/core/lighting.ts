@@ -331,6 +331,12 @@ export interface PostEffects {
 	 * The first one found.
 	 */
 	sketchbook?: SketchbookEffectSettings;
+	/**
+	 * A ColorGradingEffect's TonemapperPreset, the first one on: Retro draws
+	 * the place with the pre-2019 curve (colorGrading.ts). None, or Default,
+	 * is the curve the place is always drawn with.
+	 */
+	tonemapper?: "Default" | "Retro";
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -344,6 +350,7 @@ const DRAWN_EFFECTS = new Set([
 	"BlurEffect",
 	"BloomEffect",
 	"DepthOfFieldEffect",
+	"ColorGradingEffect",
 ]);
 
 /** An SSREffect's settings, each within its range: see `ROSWAAL_CLASSES.SSREffect`. */
@@ -815,6 +822,10 @@ export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffec
 						radius: num(e, "InFocusRadius", 30),
 					};
 					break;
+				case "ColorGradingEffect":
+					// Enum.TonemapperPreset: Default 0, Retro 1.
+					post.tonemapper ??= num(e, "TonemapperPreset", 0) === 1 ? "Retro" : "Default";
+					break;
 				case "SunRaysEffect":
 					post.sunRays ??= { intensity: num(e, "Intensity", 0.25), spread: num(e, "Spread", 1) };
 					break;
@@ -831,6 +842,7 @@ function effectNames(post: PostEffects): string {
 		post.blur !== undefined && "Blur",
 		post.bloom && "Bloom",
 		post.depthOfField && "DepthOfField",
+		post.tonemapper && "ColorGrading",
 	].filter(Boolean) as string[];
 	const later = post.notDrawn.map((c) => `${c.replace(/Effect$/, "")} (not drawn yet)`);
 	return [...on, ...later].join(", ");

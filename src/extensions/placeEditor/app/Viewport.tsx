@@ -65,6 +65,7 @@ import {
 import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
+import { BrowserCapHint } from "./BrowserCapHint.jsx";
 import { effectsViewOf } from "./benchmark/effectGate.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { FileButton } from "./FileButton.jsx";
@@ -1439,10 +1440,13 @@ function paintFrameGraph(canvas: HTMLCanvasElement, history: FrameHistory): void
 /** The frame-time graph, drawn four times a second at most, and only when frames were drawn. */
 function FrameGraph({ controller, timed }: { controller: ViewportController; timed: boolean }) {
 	const ref = useRef<HTMLCanvasElement>(null);
+	// The browser holding frames at 30 Hz (Low Power Mode), read as the graph is.
+	const [capped, setCapped] = useState(() => controller.browserCapped());
 	useEffect(() => {
 		let drawn = -1;
 		let wide = 0;
 		const paint = () => {
+			setCapped(controller.browserCapped());
 			const canvas = ref.current;
 			const history = controller.frameHistory();
 			if (!canvas || (history.version === drawn && canvas.clientWidth === wide)) return;
@@ -1481,6 +1485,7 @@ function FrameGraph({ controller, timed }: { controller: ViewportController; tim
 					</span>
 				))}
 			</div>
+			<BrowserCapHint capped={capped} />
 		</div>
 	);
 }

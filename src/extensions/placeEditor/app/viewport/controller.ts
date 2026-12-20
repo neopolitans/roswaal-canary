@@ -57,6 +57,7 @@ import { type AntialiasMode, antialiasInfo, TAA_FRAMES } from "./antialias.js";
 import { type AssetGaps, type AssetProgress, AssetTally, assetsPending } from "./assetProgress.js";
 import type { AutomaticChoices } from "./automaticLines.js";
 import { boxAround } from "./box.js";
+import { BROWSER_CAP_HINT, BrowserCapWatch, cappedGaps } from "./browserCap.js";
 import {
 	CAPTURE_HIDES,
 	type CaptureHidden,
@@ -152,6 +153,7 @@ import {
 } from "./profile.js";
 import {
 	AutoQuality,
+	autoTime,
 	levelPreset,
 	presetLevel,
 	type QualityLevel,
@@ -709,6 +711,37 @@ function keptTrail(): ProfileTrail | null {
 	}
 }
 
+/** Where the display's fastest pace is kept, in ms a frame: what tells the browser's 30 Hz from the display's. */
+const DISPLAY_PACE_KEY = "roswaal.displayPace";
+
+/** The display's fastest pace kept from an earlier visit on this device, or null. */
+function readDisplayPace(): number | null {
+	try {
+		const v = Number(localStorage.getItem(DISPLAY_PACE_KEY));
+		return Number.isFinite(v) && v > 0 ? v : null;
+	} catch {
+		return null;
+	}
+}
+
+/** The display's fastest pace kept for later visits. */
+function keepDisplayPace(ms: number): void {
+	try {
+		localStorage.setItem(DISPLAY_PACE_KEY, ms.toFixed(2));
+	} catch {
+		// Kept for this visit alone.
+	}
+}
+
+/** A look at the display's pace with nothing drawn (lookAtPace): how long, and how often at most. */
+const LOOK_MS = 2000;
+const LOOK_EVERY_MS = 15_000;
+/** The most calls a look takes: two seconds at 240 Hz, and some. */
+const LOOK_CALLS = 600;
+/** A benchmark's look at the pace before and after it runs: gaps, and the longest it waits for them. */
+const CAP_LOOK_GAPS = 40;
+const IDLE_GAPS_MS = 3000;
+
 /** How long a profile waits for a view's shaders before it goes on: see viewSettledWithin. */
 const SETTLE_LIMIT_MS = 45_000;
 /**
@@ -825,7 +858,9 @@ export class ViewportController {
 		// Effects stop drawing while the tab is hidden: see `redraw`.
 		if (typeof document !== "undefined")
 			document.addEventListener("visibilitychange", () => {
-				if (!document.hidden) this.redraw();
+				// A hidden page's frames stop: what held them says nothing once it is shown.
+				if (document.hidden) this.pace.reset();
+				else this.redraw();
 			});
 	}
 
@@ -1202,6 +1237,7 @@ export class ViewportController {
 		return {
 			at: now,
 			hidden: typeof document !== "undefined" && document.hidden,
+			browserCap: this.pace.capped,
 			renderer: view.backend,
 			frame: { fps, ...frameFigures(recent) },
 			timers: facts.timers ? this.timerModeNow() : "none",
@@ -3586,6 +3622,8 @@ export class ViewportController {
 		// nothing else says when the GPU is done (see WebGl2View.finished).
 		const busy = run.measure === "busy" && !shown && this.view.deviceFacts().timers;
 		this.quietTimers = shown;
+		// Whether the browser holds the page at 30 Hz (Low Power Mode), nothing drawn: marked on the result.
+		const paceBefore = await this.idleGaps(CAP_LOOK_GAPS);
 		// The display's own refresh, nothing drawn, for the frames a Smoothness
 		// run's stations miss: taken from their own gaps, a run of late frames
 		// set it, and the late frames read as on time.
@@ -3879,6 +3917,10 @@ export class ViewportController {
 			// A sweep's last level, or the one the effects' stations went up to.
 			if (this.state.quality.level !== startLevel) await this.toLevel(startLevel, false);
 		}
+		// And after, nothing drawn: Low Power Mode may have come on as it ran.
+		const paceAfter = run.cancelled() ? [] : await this.idleGaps(CAP_LOOK_GAPS);
+		if (cappedGaps(paceBefore, this.pace.fastest) || cappedGaps(paceAfter, this.pace.fastest))
+			result.browserCap = 30;
 		noteErrors();
 		// A frame refused: which of the shaders built lately did not compile,
 		// asked now, with nothing drawing, as the error itself does not say.
@@ -4052,9 +4094,16 @@ export class ViewportController {
 		if (presetLevel(render.preset) !== auto.level) return;
 		if (changedFrom(render.features, this.levelFeatures(this.level())).length > 0) return;
 		const gpuMs = gpu ? gpu.shadows + gpu.scene + gpu.post : Number.NaN;
-		const ms = !run ? 0 : Number.isFinite(gpuMs) && gpuMs > 0 ? gpuMs : interval;
+		const ms = !run ? 0 : Number.isFinite(gpuMs) && gpuMs > 0 ? gpuMs : this.paced(interval);
 		const next = auto.frame(ms);
 		if (next !== null) void this.toLevel(next, true);
+	}
+
+	/** A frame's time for Automatic where the GPU is not timed: see autoTime. */
+	private paced(interval: number): number {
+		// A cost from a view since replaced, or long ago, is none.
+		const fresh = performance.now() - this.workAt < 500;
+		return autoTime(interval, this.pace.held, fresh ? this.workMs : Number.NaN);
 	}
 
 	/**
@@ -4561,6 +4610,59 @@ export class ViewportController {
 	private gpuQueue = new GpuQueue();
 	/** Display frames let go because the GPU was two frames behind, counted for the stats overlay. */
 	private behindFrames = 0;
+	/** Whether frames are held at 30 Hz, and whether by the browser (Low Power Mode): see browserCap.ts. */
+	private pace = new BrowserCapWatch(readDisplayPace());
+	/** The display's fastest pace as last kept for this device: see keepDisplayPace. */
+	private keptPace = readDisplayPace();
+	/** What the last WebGPU frame cost, from its start to the GPU being done: Automatic's reading while frames are held. */
+	private workMs = Number.NaN;
+	private workAt = Number.NEGATIVE_INFINITY;
+	/** A look at the display's pace with nothing drawn, under way, and when the last began: see lookAtPace. */
+	private looking = false;
+	private lookedAt = Number.NEGATIVE_INFINITY;
+	/** Frames drawn since the view was made: a look at the pace stops at the next. */
+	private drawnCount = 0;
+
+	/** Whether the browser holds the view at 30 Hz, as Safari's Low Power Mode does. */
+	browserCapped(): boolean {
+		return this.pace.capped;
+	}
+
+	/**
+	 * Once the view stops drawing, requestAnimationFrame alone for LOOK_MS,
+	 * nothing drawn, at most once in LOOK_EVERY_MS: the display's pace with
+	 * no frame's cost in it, so the 30 Hz hold is told from a slow GPU
+	 * where the GPU is not timed (WebGL2), and is seen to end. Stops at once
+	 * when a frame is drawn, whose own calls say the pace.
+	 */
+	private lookAtPace(): void {
+		if (this.looking || typeof document === "undefined" || document.hidden) return;
+		if (!this.view || this.ownFrames || this.state.profiling || this.pending) return;
+		if (this.options.frameRate === "unlimited") return;
+		const from = performance.now();
+		if (from - this.lookedAt < LOOK_EVERY_MS) return;
+		this.looking = true;
+		this.lookedAt = from;
+		const drawn = this.drawnCount;
+		// A bound on the calls as well as the time, should the clock given stand still.
+		let left = LOOK_CALLS;
+		const look = (now: number) => {
+			if (
+				!this.view ||
+				this.pending ||
+				this.ownFrames ||
+				document.hidden ||
+				this.drawnCount !== drawn
+			) {
+				this.looking = false;
+				return;
+			}
+			this.pace.offered(now, true);
+			if (--left > 0 && now - from < LOOK_MS) requestAnimationFrame(look);
+			else this.looking = false;
+		};
+		requestAnimationFrame(look);
+	}
 
 	/**
 	 * The next frame: the display's, or when the rate is Unlimited, as soon as
@@ -4612,6 +4714,9 @@ export class ViewportController {
 					: capped;
 			// Steady measures the display's refresh from every frame it offers.
 			if (rate === "steady") this.steady.offered(now);
+			// And the 30 Hz hold is read from them too: Unlimited's are not the display's.
+			if (rate === "unlimited") this.pace.reset();
+			else this.pace.offered(now);
 			if (
 				(typeof rate === "number" && !this.cap.allows(now, rate)) ||
 				(rate === "steady" && !this.steady.allows(now))
@@ -4692,6 +4797,10 @@ export class ViewportController {
 					const done = performance.now();
 					const ms = done - Math.max(started, this.lastDone);
 					this.lastDone = done;
+					// What the frame cost, for the 30 Hz hold and Automatic while frames are held.
+					this.workMs = ms;
+					this.workAt = done;
+					this.pace.worked(now, ms);
 					if (!wanted) return;
 					if (rate === "steady") steady.worked(ms, now);
 					if (dynamic && moving) this.dynamicFrame(now, ms, true);
@@ -4747,6 +4856,8 @@ export class ViewportController {
 			// A video being recorded: a frame every time, where a still view draws
 			// none, so the file's time runs on. Still frames, so TAA's average holds.
 			if (this.recorder && !document.hidden) this.redraw(true);
+			// Nothing more to draw: a look at the display's pace without frames in it.
+			if (!this.pending) this.lookAtPace();
 		};
 		this.nextFrame(draw);
 	}
@@ -4789,6 +4900,7 @@ export class ViewportController {
 		this.drawPivot();
 		this.overlayMs += performance.now() - pivot;
 		this.frames.push(now);
+		this.drawnCount++;
 		this.recordFrame(now);
 		if (this.firstFrameLog) {
 			this.firstFrameLog = false;
@@ -5749,6 +5861,36 @@ export class ViewportController {
 	/** The display's refresh as a Smoothness run found it, nothing drawn: see idleRefresh. */
 	private shownRefresh: number | null = null;
 
+	/**
+	 * The gaps between `n` + 1 requestAnimationFrame calls, for the browser's
+	 * 30 Hz cap: only those with no frame drawn between them, whose cost would
+	 * be in the gap; those so far after IDLE_GAPS_MS, as a hidden page's calls stop.
+	 */
+	private idleGaps(n: number): Promise<number[]> {
+		return new Promise((resolve) => {
+			const stamps: number[] = [];
+			const counts: number[] = [];
+			let done = false;
+			const finish = () => {
+				if (done) return;
+				done = true;
+				const gaps: number[] = [];
+				for (let i = 1; i < stamps.length; i++)
+					if (counts[i] === counts[i - 1]) gaps.push(stamps[i] - stamps[i - 1]);
+				resolve(gaps);
+			};
+			const tick = (at: number) => {
+				if (done) return;
+				stamps.push(at);
+				counts.push(this.drawnCount);
+				if (stamps.length <= n) requestAnimationFrame(tick);
+				else finish();
+			};
+			requestAnimationFrame(tick);
+			setTimeout(finish, IDLE_GAPS_MS);
+		});
+	}
+
 	/** The gap between the display's frames with nothing drawn: the median of 40 requestAnimationFrame gaps. */
 	private idleRefresh(): Promise<number> {
 		return new Promise((resolve) => {
@@ -5803,10 +5945,24 @@ export class ViewportController {
 		while (this.frames.length && now - this.frames[0] > 1000) this.frames.shift();
 		const last = this.frames.at(-1);
 		const idle = last === undefined || now - last > 400;
-		if (this.corner)
+		// The browser holding frames at 30 Hz, said beside the rate.
+		const capped = !idle && !this.startup && this.pace.capped;
+		if (this.corner) {
 			this.corner.rate.textContent = this.startup
 				? startingText(this.startup.backend, this.startup.shaders, this.startup.updated)
-				: `${idle ? "Idle" : `${this.frames.length}Hz`} (${this.state.backend ?? "…"})`;
+				: `${idle ? "Idle" : `${this.frames.length}Hz`}${capped ? ", browser cap" : ""} (${this.state.backend ?? "…"})`;
+			// Its own title back once the cap is gone.
+			const rate = this.corner.rate;
+			rate.dataset.title ??= rate.title;
+			const title = capped ? BROWSER_CAP_HINT : rate.dataset.title;
+			if (rate.title !== title) rate.title = title;
+		}
+		// The display's pace seen faster than kept: kept for later visits.
+		const fastest = this.pace.fastest;
+		if (fastest !== null && (this.keptPace === null || fastest < this.keptPace - 0.5)) {
+			this.keptPace = fastest;
+			keepDisplayPace(fastest);
+		}
 	}
 
 	/**

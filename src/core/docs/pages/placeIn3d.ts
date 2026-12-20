@@ -540,6 +540,10 @@ export function placeEditorPerformancePage(): DocPage {
 					"a second. Where the browser times the GPU, each frame splits into its passes: " +
 					"shadows, the place and effects. Otherwise the graph shows the page's own time.",
 			},
+			{
+				t: "p",
+				text: "If the frame rate sits at 30 Hz on a Mac or iPad, turn off Low Power Mode.",
+			},
 			{ t: "h", level: 3, text: "The last frame" },
 			{
 				t: "table",

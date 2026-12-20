@@ -8981,11 +8981,11 @@ fn at(c: vec2i) -> u32 {
 		}
 	}
 
-	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>): void {
+	setSelection(boxes: Float32Array, parts?: ReadonlySet<number>, picked = boxes): void {
 		this.selection?.buffer.destroy();
 		const count = boxes.length / SCENE_STRIDE;
 		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
-		this.selectionBoxes = count > 0 ? boxes : null;
+		this.selectionBoxes = picked.length >= SCENE_STRIDE ? picked : null;
 		this.pickedIds = parts && parts.size > 0 ? parts : null;
 	}
 

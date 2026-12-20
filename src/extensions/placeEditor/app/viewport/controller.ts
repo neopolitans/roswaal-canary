@@ -1031,9 +1031,22 @@ export class ViewportController {
 	}
 
 	private refreshSelection(): void {
-		this.view?.setSelection(this.outlines(), this.pickedParts());
+		this.showSelection();
 		this.drawHandles();
 		this.redraw();
+	}
+
+	/**
+	 * The selection as the view is told it: its outline, drawn or hidden for a
+	 * capture, and what a SketchbookEffect makes of what is picked, which a
+	 * capture keeps, as it is the page's and no mark of the editor's.
+	 */
+	private showSelection(): void {
+		this.view?.setSelection(
+			this.outlines(),
+			this.pickedParts(),
+			this.hidden("selection") ? this.boxesOf(this.selection, PICKED_ALPHA) : undefined,
+		);
 	}
 
 	/**
@@ -1058,16 +1071,25 @@ export class ViewportController {
 
 	/** Each thing picked, solid, and what the pointer is over, faint, each in the selection's blue. */
 	private outlines(): Float32Array {
+		const picked = this.hidden("selection") ? [] : this.selection;
+		const over =
+			!this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover)
+				? this.boxesOf([this.hover], HOVER_ALPHA)
+				: new Float32Array(0);
+		const solid = this.boxesOf(picked, PICKED_ALPHA);
+		const out = new Float32Array(solid.length + over.length);
+		out.set(solid);
+		out.set(over, solid.length);
+		return out;
+	}
+
+	/** Each of `indices`' boxes, in the selection's blue at `alpha`. */
+	private boxesOf(indices: readonly number[], alpha: number): Float32Array {
 		const boxes: Float32Array[] = [];
-		const add = (index: number | null, alpha: number) => {
-			if (index === null) return;
+		for (const index of indices) {
 			const box = this.boxFor(index);
-			if (box.length < SCENE_STRIDE) return;
-			boxes.push(tintedOutline(box, alpha));
-		};
-		if (!this.hidden("selection")) for (const index of this.selection) add(index, PICKED_ALPHA);
-		if (!this.hidden("hover") && this.hover !== null && !this.selection.includes(this.hover))
-			add(this.hover, HOVER_ALPHA);
+			if (box.length >= SCENE_STRIDE) boxes.push(tintedOutline(box, alpha));
+		}
 		const out = new Float32Array(boxes.length * SCENE_STRIDE);
 		boxes.forEach((b, i) => {
 			out.set(b, i * SCENE_STRIDE);
@@ -6221,7 +6243,7 @@ export class ViewportController {
 		if (this.clean === on) return;
 		this.clean = on;
 		if (on) this.hideMarquee();
-		this.view?.setSelection(this.outlines());
+		this.showSelection();
 		this.drawHandles();
 		this.view?.setOverlay(this.overlayLines());
 		this.drawPivot();

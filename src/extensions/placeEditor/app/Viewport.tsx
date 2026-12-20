@@ -908,7 +908,13 @@ export function terrainText(t: TerrainState | null): string | null {
 	const shown = t.overBudget
 		? `${t.drawn.toLocaleString()} of ${t.blocks.toLocaleString()} blocks nearest the camera, ${tris}: the rest past this device's budget`
 		: `${t.drawn.toLocaleString()} blocks, ${tris}`;
-	return t.busy ? `${shown}, meshing…` : shown;
+	const w = t.water;
+	const water = !w
+		? ""
+		: w.overBudget
+			? `; water: ${w.drawn.toLocaleString()} of ${w.blocks.toLocaleString()} blocks nearest the camera, ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`
+			: `; water: ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`;
+	return t.busy ? `${shown}${water}, meshing…` : `${shown}${water}`;
 }
 
 function Rows({ rows }: { rows: [string, string][] }) {

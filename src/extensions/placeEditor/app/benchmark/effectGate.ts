@@ -21,6 +21,7 @@ import {
 	type RoswaalEffect,
 	effectNotDrawn as roswaalEffectNotDrawn,
 } from "../../../../core/rbx/roswaalDrawn.js";
+import { LENS_FROM_LEVEL } from "../viewport/lens.js";
 import { featureOn, passesOf, type RenderFeatures } from "../viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../viewport/sketchbook.js";
 import { SSR_FROM_LEVEL } from "../viewport/ssr.js";
@@ -74,6 +75,7 @@ export function effectsViewOf(
 			SSREffect: SSR_FROM_LEVEL,
 			SketchbookEffect: SKETCHBOOK_FROM_LEVEL,
 			CloudEffect: 1,
+			LensEffect: LENS_FROM_LEVEL,
 		},
 	};
 }

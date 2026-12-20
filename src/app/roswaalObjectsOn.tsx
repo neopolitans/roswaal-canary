@@ -95,6 +95,8 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "camera")
+		return <CloudIcon size={size} within={known.appliesWithin} of="Camera" />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -108,10 +110,19 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
  * The Clouds class's icon (Material Symbols' cloud, as the class catalogue
  * has it), in the colour of the classes of the service it works within.
  */
-function CloudIcon({ size, within }: { size: number; within: string }) {
+function CloudIcon({
+	size,
+	within,
+	of = "Clouds",
+}: {
+	size: number;
+	within: string;
+	/** Another class whose icon it wears: a camera's look wears the Camera's. */
+	of?: string;
+}) {
 	// A mask is found by its id, and a list draws the same icon many times.
 	const id = `rci${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
-	const body = classIconOf("Clouds")?.body;
+	const body = classIconOf(of)?.body;
 	return (
 		<svg
 			className="icon class-icon roswaal-class-icon"

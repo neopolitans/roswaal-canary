@@ -339,6 +339,23 @@ export function roswaalObjectsPage(): DocPage {
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
 			},
 
+			{ t: "h", level: 2, text: "LensEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.LensEffect.description },
+			...settingsTables("LensEffect"),
+			{
+				t: "p",
+				text:
+					"Drawn last, over the post effects, a SketchbookEffect's page and the selection, by " +
+					"WebGPU or WebGL2 at any level, while Post effects are on in Rendering. A screenshot " +
+					"and a video's frames have it.",
+			},
+			{
+				t: "p",
+				text:
+					"**Grain** holds still while the camera does, so a still frame stays still. " +
+					"**Distortion** moves the picture, not what a click picks.",
+			},
+
 			{ t: "h", level: 2, text: "Scripting one" },
 			{
 				t: "p",

@@ -21,7 +21,7 @@ import {
 } from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect";
+export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "LensEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -163,7 +163,9 @@ export type NotDrawn =
 	| { why: "postEffects" }
 	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
-	| { why: "cloudsSwitch" };
+	| { why: "cloudsSwitch" }
+	/** A LensEffect whose every amount is none and LetterBox None. */
+	| { why: "lensNothing" };
 
 /**
  * A place's Clouds, as a CloudEffect asks: none under Workspace's Terrain
@@ -192,6 +194,22 @@ export function placeClouds(workspace: RbxInstance | undefined): PlaceClouds {
 }
 
 /**
+ * Whether a LensEffect's settings draw anything (the view's own test is
+ * lens.ts's lensDoesAnything, on the settings as it reads them).
+ */
+function lensDoes(v: Readonly<Record<string, RoswaalValue>>): boolean {
+	const above = (name: string) => typeof v[name] === "number" && (v[name] as number) > 0;
+	return (
+		above("Vignette") ||
+		above("Grain") ||
+		above("ChromaticAberration") ||
+		above("LensDirt") ||
+		(typeof v.Distortion === "number" && v.Distortion !== 0) ||
+		(v.LetterBox !== undefined && v.LetterBox !== "None")
+	);
+}
+
+/**
  * Why `effect` is not drawn; null where it is, or where nothing known says
  * it is not: with no `view` only Settings and the object are asked, and with
  * no `here` only Settings and the view.
@@ -215,10 +233,17 @@ export function effectNotDrawn(
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
 		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn")
 			return { why: "clouds", clouds: here.clouds };
+		if (effect === "LensEffect" && !lensDoes(here.values)) return { why: "lensNothing" };
 	}
 	if (!view) return null;
 	// Drawn wherever the place's Clouds are, by either renderer at any level.
 	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
+	// Drawn by either renderer, over the finished picture, with the post effects.
+	if (effect === "LensEffect") {
+		const from = view.fromLevel.LensEffect;
+		if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
+		return view.postEffects ? null : { why: "postEffects" };
+	}
 	const from = view.fromLevel[effect];
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
@@ -333,7 +358,10 @@ export function styleNotUsed(
 /** Whether a Roswaal class is one of the effects a view draws. */
 export function isRoswaalEffect(className: string): className is RoswaalEffect {
 	return (
-		className === "SSREffect" || className === "SketchbookEffect" || className === "CloudEffect"
+		className === "SSREffect" ||
+		className === "SketchbookEffect" ||
+		className === "CloudEffect" ||
+		className === "LensEffect"
 	);
 }
 
@@ -454,6 +482,8 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 					: "Not drawn: the Clouds' Cover is too low to draw any.";
 		case "cloudsSwitch":
 			return "Not drawn: Clouds is off in Rendering.";
+		case "lensNothing":
+			return "Draws nothing: every amount is 0 and LetterBox is None.";
 		case "notUnder":
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":

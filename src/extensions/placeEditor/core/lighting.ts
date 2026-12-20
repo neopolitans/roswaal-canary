@@ -15,6 +15,7 @@ import {
 	ROSWAAL_CLASSES,
 	type RoswaalObject,
 } from "../../../core/rbx/roswaalObjects.js";
+import { type LensEffectSettings, lensEffectSettings } from "./lens.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -337,6 +338,8 @@ export interface PostEffects {
 	 * is the curve the place is always drawn with.
 	 */
 	tonemapper?: "Default" | "Retro";
+	/** Roswaal's LensEffect, enabled, in Lighting: see `lens.ts`. The first one found. */
+	lens?: LensEffectSettings;
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -777,6 +780,8 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 	const sketchbook = drawn.get("SketchbookEffect");
 	if (ssr) post.ssr ??= ssrSettings(ssr);
 	if (sketchbook) post.sketchbook ??= sketchbookEffectSettings(sketchbook);
+	const lens = drawn.get("LensEffect");
+	if (lens) post.lens ??= lensEffectSettings(lens);
 }
 
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {

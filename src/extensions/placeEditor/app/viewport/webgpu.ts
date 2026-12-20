@@ -9,6 +9,7 @@
  * read.
  */
 
+import { lensDoesAnything } from "../../core/lens.js";
 import {
 	type LightingParams,
 	lightingBlock,
@@ -126,6 +127,8 @@ import {
 	unitPlanes,
 	zIndexOrder,
 } from "./imageBatch.js";
+import { grainSeed, lensBlock, sunLight, sunOnScreen } from "./lens.js";
+import { LensGpu } from "./lensGpu.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
 import {
 	OCC_CELL,
@@ -10488,8 +10491,14 @@ fn at(c: vec2i) -> u32 {
 		const recFrame = rec ? rec.context.getCurrentTexture() : null;
 		const canvasView = (recFrame ?? shown).createView();
 		const toShown = recFrame ? { frame: recFrame, shown } : null;
+		// A LensEffect: everything is drawn into its frame, the canvas's size,
+		// in the canvas's place, and its pass lays that into the canvas last
+		// (lensPass). Not over an empty frame, nor a view of the Rendering panel's.
+		const lensFrame =
+			lit && this.probe !== "empty" ? this.lensFrameFor(postOn, recFrame ?? shown) : null;
+		const pictureView = lensFrame ? lensFrame.createView() : canvasView;
 		// Everything is drawn into the frame the render scale's size; upscaled, that is not the canvas.
-		const final = up ? viewOf(this.upIn!) : canvasView;
+		const final = up ? viewOf(this.upIn!) : pictureView;
 		// No lit pipelines yet (buildCatchAll off, the switches' set compiling):
 		// an empty frame, drawn again once the set is built (onRedraw).
 		if (this.probe === "empty" || !lit) {
@@ -10791,6 +10800,7 @@ fn at(c: vec2i) -> u32 {
 		const dofOver =
 			dof &&
 			moveBase &&
+			!lensFrame &&
 			this.canvasRead &&
 			!aaOn &&
 			!up &&
@@ -11437,9 +11447,15 @@ fn at(c: vec2i) -> u32 {
 		if (up) {
 			this.stampsAre(last);
 			encoder = this.cut(encoder, last);
-			this.upscalePasses(encoder, canvasView, upStep);
+			this.upscalePasses(encoder, pictureView, upStep);
 			last = "upscale";
 		}
+		if (lensFrame)
+			this.lensPass(encoder, canvasView, lensFrame, {
+				moved: cameraMoved,
+				paged: pageLaid,
+				glow: glowing && laid && this.glow ? { tex: this.glow.c, rect: laid } : null,
+			});
 		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
 		this.stampsAre(last);
 		const read = this.readStamps(encoder);
@@ -11943,6 +11959,80 @@ fn at(c: vec2i) -> u32 {
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
 		const block = this.clouds.shadeBlock(clouds, seconds);
 		if (block) this.device.queue.writeBuffer(this.uniform, CLOUD_SHADE_AT, block);
+	}
+
+	// -- LensEffect: a camera's look over the finished picture; see lens.ts -----------
+
+	/** Made the first time a place has a LensEffect that draws anything. */
+	private lens?: LensGpu;
+	/** Frames the grain has stepped: one a frame while the camera moves or a video is recorded. */
+	private lensStep = 0;
+
+	/**
+	 * The frame everything is drawn into in the canvas's place this frame, the
+	 * canvas's size: where the place has a LensEffect that draws anything,
+	 * the post effects are on, the view is the picture itself and the pass is
+	 * built (asked for here the first time). Null otherwise, when the frame is
+	 * drawn as without one, and a frame kept from before is given back.
+	 */
+	private lensFrameFor(postOn: boolean, canvas: GPUTexture): GPUTexture | null {
+		const lens = postOn && this.render.mode === "lit" ? this.lighting?.post.lens : undefined;
+		if (!lensDoesAnything(lens)) {
+			this.lens?.dropFrame();
+			return null;
+		}
+		this.lens ??= new LensGpu(this.device, this.format);
+		const gpu = this.lens;
+		if (!gpu.pipeline) {
+			this.buildLater(
+				"LensEffect's pass",
+				() => gpu.build(),
+				(p) => gpu.use(p),
+			);
+			return null;
+		}
+		return gpu.frame(canvas.width, canvas.height);
+	}
+
+	/**
+	 * The LensEffect's pass: its frame laid into the canvas. The grain steps
+	 * only while the camera moves or a video is recorded, so a frame at rest
+	 * is the same frame. The dirt is lit by the sun where it is on the screen
+	 * and by the glow's wide blur where this frame lays one; no grain over a
+	 * SketchbookEffect's page, whose paper has its own tooth.
+	 */
+	private lensPass(
+		encoder: GPUCommandEncoder,
+		into: GPUTextureView,
+		frame: GPUTexture,
+		at: {
+			moved: boolean;
+			paged: boolean;
+			glow: { tex: GPUTexture; rect: { x0: number; y0: number; x1: number; y1: number } } | null;
+		},
+	): void {
+		const lens = this.lighting?.post.lens;
+		if (!this.lens || !lens) return;
+		if (at.moved || this.recTo) this.lensStep++;
+		const vp = this.frameVp;
+		const sunAt = vp && this.lighting ? sunOnScreen(vp, this.lighting.sun) : null;
+		// The glow's rectangle is in the drawn frame's pixels; the lens's are the canvas's.
+		const k = frame.width / this.width;
+		const g = at.glow;
+		const block = lensBlock(lens, {
+			width: frame.width,
+			height: frame.height,
+			seed: grainSeed(this.lensStep),
+			paged: at.paged,
+			sun: sunAt && this.lighting ? { at: sunAt, light: sunLight(this.lighting.sunColour) } : null,
+			glow: g
+				? {
+						gain: this.shape.gain,
+						rect: [g.rect.x0 * k, g.rect.y0 * k, g.rect.x1 * k, g.rect.y1 * k],
+					}
+				: null,
+		});
+		this.lens.draw(encoder, into, block, g && lens.lensDirt > 0 ? g.tex : null, this.stamp("post"));
 	}
 
 	private clouds?: CloudsGpu;
@@ -18196,6 +18286,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	destroy(): void {
 		this.destroyed = true;
 		this.clouds?.destroy();
+		this.lens?.destroy();
 		clearTimeout(this.reflTimer);
 		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();

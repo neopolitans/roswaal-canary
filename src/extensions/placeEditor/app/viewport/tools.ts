@@ -70,6 +70,7 @@ export type WheelScroll =
  * two-finger click held: so scrolling orbits, Shift with it pans and Alt
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
+ * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
  */
 export function wheelScroll(
 	e: Pick<
@@ -97,4 +98,39 @@ export function wheelScroll(
 	// The fingers' way, as a drag: content follows them.
 	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
 	return { kind: "orbit", dx: -dx * 0.6, dy: -dy * 0.6 };
+}
+
+/**
+ * A trackpad pinch in Safari on a Mac, read from its gesture events.
+ *
+ * Safari sends gesturestart, gesturechange and gestureend for a pinch, and
+ * after each one that is not cancelled a Ctrl+wheel. The page cancels
+ * gesturestart and gesturechange everywhere (pageZoom.ts), so the 3D view
+ * saw one wheel a pinch, from gestureend: a step, not the fingers. `scale`
+ * runs from 1 at the start; the camera's distance changes by its ratio to
+ * the last, so a pinch stopped at the nearest distance turns back at once.
+ */
+export class GesturePinch {
+	private last: number | null = null;
+
+	/** Whether a pinch is under way: its wheels, if any come, are the same pinch. */
+	get active(): boolean {
+		return this.last !== null;
+	}
+
+	start(scale = 1): void {
+		this.last = scale > 0 && Number.isFinite(scale) ? scale : 1;
+	}
+
+	/** The factor on the camera's distance for a gesturechange's `scale`: 1 outside a pinch. */
+	change(scale: number): number {
+		if (this.last === null || !(scale > 0) || !Number.isFinite(scale)) return 1;
+		const factor = this.last / scale;
+		this.last = scale;
+		return factor;
+	}
+
+	end(): void {
+		this.last = null;
+	}
 }

@@ -359,7 +359,7 @@ import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { wheelScroll } from "./tools.js";
+import { GesturePinch, wheelScroll } from "./tools.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -6861,10 +6861,35 @@ export class ViewportController {
 		// What scrolling does: Settings' "Scrolling the graph", read again after a pause.
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
+		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
+		// no Ctrl+wheel follows it and the page does not zoom. Fingers on the
+		// glass pinch by their pointers, above, so a gesture with any pointer
+		// pressed (an iPad's two fingers) moves nothing here.
+		const pinch = new GesturePinch();
+		type SafariGesture = Event & { scale: number };
+		el.addEventListener("gesturestart", (e) => {
+			e.preventDefault();
+			if (pointers.size > 0) pinch.end();
+			else pinch.start((e as SafariGesture).scale);
+		});
+		el.addEventListener("gesturechange", (e) => {
+			e.preventDefault();
+			if (pointers.size > 0) return;
+			const factor = pinch.change((e as SafariGesture).scale);
+			if (factor === 1) return;
+			this.cam.dist = Math.max(2, this.cam.dist * factor);
+			this.redraw();
+		});
+		el.addEventListener("gestureend", (e) => {
+			e.preventDefault();
+			pinch.end();
+		});
 		el.addEventListener(
 			"wheel",
 			(e) => {
 				e.preventDefault();
+				// The pinch's own wheels, should any come: the gesture events have it.
+				if (pinch.active) return;
 				if (e.timeStamp - scrollAt > 500)
 					scrollPans = wheelAction(readPreferences().wheel) === "pan";
 				scrollAt = e.timeStamp;

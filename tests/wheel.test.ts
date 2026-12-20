@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { COMPACT_QUERY } from "../src/app/panels.js";
 import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
-import { wheelScroll } from "../src/extensions/placeEditor/app/viewport/tools.js";
+import { GesturePinch, wheelScroll } from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 describe("scrolling the graph", () => {
 	it("pans on Apple's platforms and zooms elsewhere, when left automatic", () => {
@@ -117,5 +117,65 @@ describe("scrolling the 3D view", () => {
 		expect(wheelScroll(ev({ deltaY: 100 }), 600, true).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: -120 }), 600, true).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: 3, deltaMode: 1 }), 600, true).kind).toBe("zoom");
+	});
+	/**
+	 * What each browser sends. Chrome, Edge and Firefox: a pinch is Ctrl+wheel
+	 * with small fractional pixel deltas. Safari on a Mac: gesturestart,
+	 * gesturechange and gestureend, each followed by a Ctrl+wheel of deltaY
+	 * -100 times that event's magnification unless the gesture event was
+	 * cancelled (WebKit's fast/events/gesture/wheel-from-gesture.html). A mouse
+	 * wheel: 100 or 120 pixels a notch, or 3 lines in Firefox.
+	 */
+	const zoomOf = (s: ReturnType<typeof wheelScroll>) => (s.kind === "zoom" ? s.factor : Number.NaN);
+
+	it("follows a Chrome or Safari pinch's small deltas, and steps a mouse's notch", () => {
+		// Chrome's pinch, and Safari's wheel after a gesture event left alone.
+		for (const deltaY of [2.3, -0.7, -1.5, 4]) {
+			expect(zoomOf(wheelScroll(ev({ deltaY, ctrlKey: true }), 600, true))).toBeCloseTo(
+				Math.exp(deltaY * 0.01),
+			);
+		}
+		// A notch with Ctrl: one step, whatever its size.
+		const step = Math.exp(0.12);
+		expect(zoomOf(wheelScroll(ev({ deltaY: 100, ctrlKey: true }), 600, true))).toBeCloseTo(step);
+		expect(zoomOf(wheelScroll(ev({ deltaY: -120, ctrlKey: true }), 600, false))).toBeCloseTo(
+			1 / step,
+		);
+		expect(
+			zoomOf(wheelScroll(ev({ deltaY: 3, deltaMode: 1, ctrlKey: true }), 600, true)),
+		).toBeCloseTo(step);
+	});
+
+	it("follows Safari's pinch frame by frame from its gesture events", () => {
+		const pinch = new GesturePinch();
+		expect(pinch.active).toBe(false);
+		// Outside a pinch a gesturechange moves nothing.
+		expect(pinch.change(1.5)).toBe(1);
+		pinch.start(1);
+		expect(pinch.active).toBe(true);
+		let dist = 40;
+		const scales = [1.02, 1.05, 1.09, 1.14, 1.2, 1.25];
+		for (const scale of scales) {
+			const factor = pinch.change(scale);
+			// Every frame moves, and none by a step's worth.
+			expect(factor).toBeLessThan(1);
+			expect(factor).toBeGreaterThan(Math.exp(-0.12));
+			dist *= factor;
+		}
+		// Spread to 1.25 times: the camera is 1.25 times nearer.
+		expect(dist).toBeCloseTo(40 / 1.25);
+		// Pinched back in, it goes back out.
+		expect(pinch.change(1)).toBeCloseTo(1.25);
+		pinch.end();
+		expect(pinch.active).toBe(false);
+		expect(pinch.change(2)).toBe(1);
+	});
+
+	it("ignores a gesture scale that is no scale", () => {
+		const pinch = new GesturePinch();
+		pinch.start(Number.NaN);
+		expect(pinch.change(0)).toBe(1);
+		expect(pinch.change(Number.POSITIVE_INFINITY)).toBe(1);
+		expect(pinch.change(2)).toBeCloseTo(0.5);
 	});
 });

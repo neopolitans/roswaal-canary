@@ -32,6 +32,13 @@ function appliesText(known: RoswaalClass): string {
 	return `Anywhere inside ${known.appliesWithin}, at any depth.`;
 }
 
+/**
+ * Old item names the docs don't print: a palette once named after another
+ * engine's product was renamed so that name stays off pages that aren't about
+ * it (tests/wiredocs.test.ts), and the page that records the rename keeps it off too.
+ */
+const UNPRINTED = /unreal|blueprint|epic games/i;
+
 /** Every setting that was once written another way, a row each. */
 function renamedRows(): string[][] {
 	const rows: string[][] = [];
@@ -40,7 +47,11 @@ function renamedRows(): string[][] {
 			if (setting.kind !== "enum") continue;
 			for (const was of setting.was ?? []) {
 				const values = Object.entries(was.values)
-					.map(([from, to]) => `\`${from}\` reads as \`${to}\``)
+					.map(([from, to]) =>
+						UNPRINTED.test(from)
+							? `its former name reads as \`${to}\``
+							: `\`${from}\` reads as \`${to}\``,
+					)
 					.join("; ");
 				rows.push([
 					`${known.name}.**${setting.name}**`,

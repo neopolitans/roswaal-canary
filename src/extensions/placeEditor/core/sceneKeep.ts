@@ -73,6 +73,7 @@ import {
 	workspaceHighlights,
 } from "./scene.js";
 import { SCENE_FIELDS, type SceneField, type ScenePatch, sameGhosts } from "./sceneDiff.js";
+import { sceneTerrain } from "./terrainScene.js";
 import { type UnionOwn, unionOwn, unionsInto } from "./unions.js";
 
 type IdOf = (inst: RbxInstance) => number | undefined;
@@ -168,7 +169,9 @@ const HIGHLIGHTS = 1024;
 const IGNORED = 2048;
 /** `sketchStyles`: each part's own SketchbookStyle overrides. */
 const STYLED = 4096;
-const ALL = 8191;
+/** `terrain`: what the scene says of Workspace's Terrain. */
+const TERRAIN = 8192;
+const ALL = 16383;
 
 /** Which of those each of a patch's fields is made from; none for what only a whole build changes. */
 const FIELD_FROM: Record<SceneField, number> = {
@@ -190,6 +193,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	highlights: HIGHLIGHTS,
 	sketchIgnore: IGNORED,
 	sketchStyles: STYLED,
+	terrain: TERRAIN,
 };
 
 /** One list of rows, and the place in the walk of the instance each row is. */
@@ -536,6 +540,7 @@ export class KeptScene {
 		radius: 100,
 	};
 	private camera: PlaceScene["camera"];
+	private terrain: PlaceScene["terrain"];
 	private layer: Layer | undefined;
 
 	/** How many Highlights are under Workspace, on or off: with none, nothing is looked for. */
@@ -744,6 +749,7 @@ export class KeptScene {
 		}
 		const camera = sceneCamera(this.workspace, this.idOf);
 		if (!alike(camera, this.camera)) dirt |= CAMERA;
+		if (!alike(sceneTerrain(this.workspace), this.terrain)) dirt |= TERRAIN;
 		// A mesh come or gone moves the slots of the meshes after it.
 		if (remesh) {
 			this.assemble();
@@ -1057,6 +1063,7 @@ export class KeptScene {
 	private gather(dirt: number): void {
 		const n = this.nodes.length;
 		if (dirt & CAMERA) this.camera = sceneCamera(this.workspace, this.idOf);
+		if (dirt & TERRAIN) this.terrain = sceneTerrain(this.workspace);
 		if (dirt & BOUNDS) {
 			let rows = 0;
 			for (let slot = 0; slot < n; slot++) if (seen(this.code[slot])) rows++;
@@ -1138,6 +1145,7 @@ export class KeptScene {
 		if (this.attachments.length > 0 || this.joints.length > 0)
 			base.gizmos = { attachments: this.attachments, joints: this.joints };
 		if (this.camera) base.camera = this.camera;
+		if (this.terrain) base.terrain = this.terrain;
 		if (this.highlights) {
 			base.highlights = this.highlights;
 			if (this.ghosts > 0) base.ghosts = pack(2);

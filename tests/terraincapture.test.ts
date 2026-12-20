@@ -1,0 +1,518 @@
+/**
+ * Terrain drawn on Dawn (terrainScene.ts, webgpu.ts's shade): the public
+ * fixture's hills, meshed as the place editor's worker meshes them, lit as
+ * M103 is. Each frame is said by luminance: the terrain is drawn where the
+ * camera looks, lit by the sun and shaded where it faces away; it casts a
+ * shadow onto a part beside it and takes one from a part over it; a
+ * SketchbookEffect and an SSREffect draw over it; and a place whose terrain
+ * is taken away draws the very frame it drew before terrain was given.
+ * Without an adapter the tests are skipped.
+ *
+ * TERRAIN_CAPTURES names a folder to write each frame into as a PNG, to look at.
+ */
+
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { outlinePlace } from "../src/core/rbx/browse.js";
+import type { RbxInstance } from "../src/core/rbx/dom.js";
+import { readRbx, walk } from "../src/core/rbx/index.js";
+import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
+import { onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { TEXTURE_SIZE } from "../src/extensions/placeEditor/app/viewport/textures.js";
+import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
+import {
+	type LightingParams,
+	readLighting,
+	type SketchbookEffectSettings,
+	type SsrSettings,
+} from "../src/extensions/placeEditor/core/lighting.js";
+import { MATERIAL_TEXTURES, MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
+import {
+	buildPlaceScene,
+	type PlaceScene,
+	SCENE_STRIDE,
+} from "../src/extensions/placeEditor/core/scene.js";
+import {
+	packTerrainLook,
+	type TerrainBlock,
+	TerrainMesher,
+	terrainLooks,
+} from "../src/extensions/placeEditor/core/terrainScene.js";
+import { dawnGpu } from "./dawnGpu.js";
+
+const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
+const FIXTURE = path.join(import.meta.dirname, "fixtures", "terrain-region.rbxl");
+const FOV_Y = (70 * Math.PI) / 180;
+const CAPTURES = process.env.TERRAIN_CAPTURES;
+
+/** Dawn's GPU objects, held for the module's life: collected, Dawn's binding can crash the process. */
+const held: unknown[] = [];
+async function dawn() {
+	try {
+		const { create, globals } = await import("webgpu");
+		const gpu = await dawnGpu(create, held);
+		const adapter = await gpu.requestAdapter();
+		held.push(adapter);
+		return adapter ? { gpu, globals } : null;
+	} catch {
+		return null;
+	}
+}
+const found = await dawn();
+
+/** The page's canvas as the view uses it: see webgpushaders.test.ts's standInCanvas. */
+function standInCanvas(width: number, height: number) {
+	let texture: GPUTexture | null = null;
+	let device: GPUDevice | null = null;
+	let format: GPUTextureFormat = "bgra8unorm";
+	let usage: GPUTextureUsageFlags = 0x10;
+	const canvas = {
+		width,
+		height,
+		clientWidth: width,
+		clientHeight: height,
+		getContext: () => context,
+	};
+	const context = {
+		canvas,
+		configure(desc: GPUCanvasConfiguration) {
+			device = desc.device;
+			format = desc.format;
+			usage = desc.usage ?? 0x10;
+			texture?.destroy();
+			texture = null;
+		},
+		unconfigure: () => undefined,
+		getCurrentTexture() {
+			if (!device) throw new Error("not configured");
+			if (!texture)
+				texture = device.createTexture({
+					size: [canvas.width, canvas.height],
+					format,
+					usage: usage | 0x01,
+				});
+			return texture;
+		},
+	};
+	return { canvas, current: () => (device && texture ? { device, texture, format } : null) };
+}
+
+/** The canvas's pixels read back as red, green, blue, alpha, rows packed. */
+async function pixels(shown: {
+	device: GPUDevice;
+	texture: GPUTexture;
+	format: GPUTextureFormat;
+}): Promise<Uint8Array> {
+	const { device, texture, format } = shown;
+	const row = Math.ceil((texture.width * 4) / 256) * 256;
+	const buffer = device.createBuffer({ size: row * texture.height, usage: 0x08 | 0x01 });
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+		texture.width,
+		texture.height,
+	]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(0x01);
+	const bytes = new Uint8Array(buffer.getMappedRange().slice(0));
+	buffer.unmap();
+	buffer.destroy();
+	const out = new Uint8Array(texture.width * texture.height * 4);
+	for (let y = 0; y < texture.height; y++)
+		out.set(bytes.subarray(y * row, y * row + texture.width * 4), y * texture.width * 4);
+	if (format.startsWith("bgra"))
+		for (let i = 0; i < out.length; i += 4) [out[i], out[i + 2]] = [out[i + 2], out[i]];
+	return out;
+}
+
+/** A frame as a PNG, where TERRAIN_CAPTURES names a folder. */
+function savePng(name: string, rgba: Uint8Array, width: number, height: number): void {
+	if (!CAPTURES) return;
+	const chunk = (type: string, data: Uint8Array) => {
+		const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+		const out = Buffer.alloc(body.length + 8);
+		out.writeUInt32BE(data.length, 0);
+		body.copy(out, 4);
+		out.writeUInt32BE(crc32(body), body.length + 4);
+		return out;
+	};
+	const head = Buffer.alloc(13);
+	head.writeUInt32BE(width, 0);
+	head.writeUInt32BE(height, 4);
+	head.set([8, 6, 0, 0, 0], 8);
+	const raw = Buffer.alloc((width * 4 + 1) * height);
+	for (let y = 0; y < height; y++)
+		raw.set(rgba.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
+	mkdirSync(CAPTURES, { recursive: true });
+	writeFileSync(
+		path.join(CAPTURES, `${name}.png`),
+		Buffer.concat([
+			Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+			chunk("IHDR", head),
+			chunk("IDAT", deflateSync(raw)),
+			chunk("IEND", new Uint8Array(0)),
+		]),
+	);
+}
+
+const lum = (rgba: Uint8Array, i: number) =>
+	(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]) / 255;
+
+/** Mean luminance, 0 to 1, of the pixels in a rectangle (fractions of the frame). */
+function luminance(rgba: Uint8Array, w: number, h: number, rect = [0, 0, 1, 1]): number {
+	let sum = 0;
+	let n = 0;
+	for (let y = Math.floor(rect[1] * h); y < Math.floor(rect[3] * h); y++)
+		for (let x = Math.floor(rect[0] * w); x < Math.floor(rect[2] * w); x++) {
+			sum += lum(rgba, (y * w + x) * 4);
+			n++;
+		}
+	return sum / Math.max(n, 1);
+}
+
+/** The fixture's terrain, meshed block by block as the worker meshes it, and its box. */
+function fixtureTerrain(): { blocks: TerrainBlock[]; min: number[]; max: number[] } {
+	const doc = readRbx(new Uint8Array(readFileSync(FIXTURE)));
+	const terrain = [...walk(doc.roots)].find((i) => i.className === "Terrain")!;
+	const bytes = (name: string) => terrain.props.get(name)?.value as Uint8Array;
+	const looks = terrainLooks(bytes("MaterialColors"), bytes("Materials"));
+	const mesher = new TerrainMesher(bytes("SmoothGrid"), Uint32Array.from(looks, packTerrainLook));
+	const blocks = [...mesher.blocks.keys()].flatMap((k) => mesher.mesh(k) ?? []);
+	const min = [0, 1, 2].map((a) => Math.min(...blocks.map((b) => b.min[a])));
+	const max = [0, 1, 2].map((a) => Math.max(...blocks.map((b) => b.max[a])));
+	return { blocks, min, max };
+}
+
+/** M103's lighting, and a scene of `parts`: each [size, position, colour, material], as blocks. */
+function scene(parts: [number[], number[], number, string][]): {
+	place: PlaceScene;
+	lighting: LightingParams;
+} {
+	const doc = readRbx(new Uint8Array(readFileSync(M103)));
+	const { order } = outlinePlace(doc);
+	const index = new Map(order.map((inst, i) => [inst, i]));
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	const built = buildPlaceScene(workspace, (i) => index.get(i));
+	const template = built.kinds.block.data.slice(0, SCENE_STRIDE);
+	const data = new Float32Array(parts.length * SCENE_STRIDE);
+	parts.forEach(([size, at, colour, material], k) => {
+		const part = template.slice();
+		const words = new Uint32Array(part.buffer);
+		words[12] = colour >>> 0;
+		words[13] = 9000 + k;
+		words[14] = MATERIALS.findIndex((m) => m.name === material);
+		part.set([size[0], 0, 0, 0, size[1], 0, 0, 0, size[2]], 0);
+		part.set(at, 9);
+		data.set(part, k * SCENE_STRIDE);
+	});
+	const empty = Object.fromEntries(
+		Object.keys(built.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+	) as typeof built.kinds;
+	return {
+		place: {
+			...built,
+			kinds: { ...empty, block: { data, count: parts.length } },
+			translucent: empty,
+			lights: [],
+			effects: { beams: [], emitters: [] },
+			images: [],
+			meshes: [],
+			highlights: undefined,
+		},
+		lighting: readLighting(doc),
+	};
+}
+
+/**
+ * A grey detail map of our own, ripples over value noise, each mip the one
+ * above averaged four pixels to one, as the browser's are: Dawn reads no
+ * image files.
+ */
+function noiseLevels(seed: number): ImageBitmap[] {
+	const levels: ImageBitmap[] = [];
+	let size = TEXTURE_SIZE;
+	let grey = new Float32Array(size * size);
+	for (let y = 0; y < size; y++)
+		for (let x = 0; x < size; x++) {
+			const u = (x / size) * 6.283;
+			const v = (y / size) * 6.283;
+			grey[y * size + x] =
+				128 +
+				40 * Math.sin(2 * u + seed) * Math.cos(3 * v - seed) +
+				25 * Math.sin(9 * u + 7 * v + seed * 3) +
+				15 * Math.sin(31 * u - 17 * v + seed);
+		}
+	for (;;) {
+		const data = new Uint8Array(size * size * 4);
+		for (let i = 0; i < size * size; i++) {
+			const c = Math.max(0, Math.min(255, Math.round(grey[i])));
+			data.set([c, c, c, 255], i * 4);
+		}
+		levels.push({ width: size, height: size, data } as unknown as ImageBitmap);
+		if (size === 1) break;
+		const half = size / 2;
+		const next = new Float32Array(half * half);
+		for (let y = 0; y < half; y++)
+			for (let x = 0; x < half; x++)
+				next[y * half + x] =
+					(grey[2 * y * size + 2 * x] +
+						grey[2 * y * size + 2 * x + 1] +
+						grey[(2 * y + 1) * size + 2 * x] +
+						grey[(2 * y + 1) * size + 2 * x + 1]) /
+					4;
+		grey = next;
+		size = half;
+	}
+	return levels;
+}
+
+const SSR: SsrSettings = { intensity: 1, maxDistance: 256, thickness: 1.5, materials: {} };
+
+/** A SketchbookEffect at its defaults, painted to the screen's edges: as sketchbookcapture.test.ts's. */
+const SKETCH: SketchbookEffectSettings = {
+	intensity: 1,
+	lineWidth: 1.6,
+	lineColor: [46 / 255, 38 / 255, 34 / 255],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
+	wash: 0.6,
+	paperTone: [244 / 255, 238 / 255, 226 / 255],
+	edgeFade: 0,
+	distanceFade: 0,
+	selection: "Ignore",
+	hatchStyle: "Crosshatch",
+	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
+};
+
+describe.skipIf(!found)("terrain on Dawn", () => {
+	const kept: Record<string, PropertyDescriptor | undefined> = {};
+	beforeAll(() => {
+		if (!found) return;
+		Object.assign(globalThis, found.globals);
+		for (const key of ["navigator", "matchMedia", "devicePixelRatio"])
+			kept[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: { gpu: found.gpu, userAgent: "node" },
+		});
+		Object.defineProperty(globalThis, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				addEventListener: () => undefined,
+				removeEventListener: () => undefined,
+			}),
+		});
+		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
+	});
+	afterAll(() => {
+		for (const [key, was] of Object.entries(kept)) {
+			if (was) Object.defineProperty(globalThis, key, was);
+			else delete (globalThis as Record<string, unknown>)[key];
+		}
+	});
+
+	const terrain = fixtureTerrain();
+	const centre = terrain.min.map((v, a) => (v + terrain.max[a]) / 2);
+	/** Looking down on the hills from a corner. */
+	const CAMERA: Camera = {
+		eye: [centre[0] + 150, terrain.max[1] + 30, centre[2] + 150],
+		at: [centre[0], (terrain.min[1] + terrain.max[1]) / 2, centre[2]],
+		near: 0.5,
+		far: 5000,
+		fovY: FOV_Y,
+	};
+
+	async function viewOf(place: PlaceScene, size: [number, number], textured = false) {
+		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
+		const q = qualityLevel(21);
+		const features = onThisDevice(q.features);
+		const view: WebGpuView = new WebGpuView("off");
+		const stand = standInCanvas(size[0], size[1]);
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, place);
+		view.resize(size[0], size[1]);
+		view.setQuality(viewQuality(q, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		view.setScene(place);
+		if (textured) {
+			// Dawn copies no ImageBitmap: each level's bytes written as they are.
+			const queue = (view as unknown as { device: GPUDevice }).device.queue;
+			(queue as unknown as Record<string, unknown>).copyExternalImageToTexture = (
+				from: { source: { width: number; data: Uint8Array } },
+				to: Parameters<GPUQueue["writeTexture"]>[0],
+				s: [number, number],
+			) => queue.writeTexture(to, from.source.data, { bytesPerRow: from.source.width * 4 }, s);
+			const layers = MATERIAL_TEXTURES.map((_, i) => i);
+			view.setLookLayers?.(layers);
+			for (const layer of layers) view.setLook(layer, noiseLevels(layer));
+		}
+		const inner = view as unknown as { building: Set<string> };
+		return {
+			view,
+			/** The frame once nothing is left building and its maps have settled. */
+			async drawn(lighting: LightingParams, camera = CAMERA): Promise<Uint8Array> {
+				view.setLighting(lighting);
+				const frame = async () => {
+					view.draw(camera);
+					await view.settled();
+				};
+				for (let i = 0; i < 300 && (i < 2 || inner.building.size > 0); i++) await frame();
+				await view.pipelinesReady();
+				for (let i = 0; i < 60; i++) await frame();
+				const shown = stand.current();
+				if (!shown) throw new Error("nothing drawn");
+				return pixels(shown);
+			},
+		};
+	}
+
+	it("draws the fixture's hills lit and shaded, at 1080p and at an iPad Pro's 2732 x 2048", async () => {
+		const { place, lighting } = scene([]);
+		for (const size of [
+			[1920, 1080],
+			[2732, 2048],
+		] as [number, number][]) {
+			const [w, h] = size;
+			const v = await viewOf(place, size, true);
+			const bare = await v.drawn(lighting);
+			v.view.setTerrain(terrain.blocks);
+			const shown = await v.drawn(lighting);
+			savePng(`terrain-${w}x${h}`, shown, w, h);
+			expect(v.view.gpuErrors()).toEqual([]);
+			// A good share of the frame is the hills now, not the sky.
+			let changed = 0;
+			let dark = 0;
+			let light = 0;
+			let sum = 0;
+			for (let i = 0; i < shown.length; i += 4) {
+				if (Math.abs(lum(shown, i) - lum(bare, i)) < 0.02) continue;
+				changed++;
+				sum += lum(shown, i);
+			}
+			const hills = sum / Math.max(changed, 1);
+			expect(changed / (w * h)).toBeGreaterThan(0.1);
+			expect(hills).toBeGreaterThan(0.08);
+			expect(hills).toBeLessThan(0.9);
+			// Not flat: faces to the sun and faces from it.
+			for (let i = 0; i < shown.length; i += 16) {
+				if (Math.abs(lum(shown, i) - lum(bare, i)) < 0.02) continue;
+				if (lum(shown, i) < hills * 0.8) dark++;
+				if (lum(shown, i) > hills * 1.2) light++;
+			}
+			expect(dark).toBeGreaterThan(200);
+			expect(light).toBeGreaterThan(200);
+			// Taken away again: the very frame it drew without it.
+			v.view.setTerrain([]);
+			const again = await v.drawn(lighting);
+			expect(Buffer.from(again).equals(Buffer.from(bare))).toBe(true);
+			v.view.destroy();
+		}
+	}, 600_000);
+
+	it("casts the sun's shadow onto a part, and takes one from a part over it", async () => {
+		const size: [number, number] = [960, 540];
+		// A pale slab under the hills, wider than them: their shadow falls on it.
+		const floorY = terrain.min[1] - 1;
+		const { place: slab, lighting } = scene([
+			[[900, 2, 900], [centre[0], floorY, centre[2]], 0xffd8d8d8, "SmoothPlastic"],
+		]);
+		const wide: Camera = {
+			eye: [centre[0] + 330, terrain.max[1] + 260, centre[2] + 330],
+			at: [centre[0], floorY, centre[2]],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		};
+		const v = await viewOf(slab, size);
+		const before = await v.drawn(lighting, wide);
+		v.view.setTerrain(terrain.blocks);
+		const after = await v.drawn(lighting, wide);
+		savePng("terrain-casts-before", before, ...size);
+		savePng("terrain-casts", after, ...size);
+		// Pixels of the pale slab, still grey, now darker: the hills' shadow on it.
+		let shaded = 0;
+		for (let i = 0; i < before.length; i += 4) {
+			const a = lum(before, i);
+			const b = lum(after, i);
+			const grey = Math.abs(after[i] - after[i + 2]) < 24;
+			if (a > 0.45 && b < a * 0.75 && grey) shaded++;
+		}
+		expect(shaded).toBeGreaterThan(150);
+		v.view.destroy();
+
+		// A wide roof high over the hills, seen from under it: the ground is in its shade.
+		const top: Camera = {
+			eye: [centre[0] + 40, terrain.max[1] + 25, centre[2] + 40],
+			at: [centre[0] - 40, terrain.min[1], centre[2] - 40],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		};
+		const shadeOf = async (parts: [number[], number[], number, string][]) => {
+			const { place } = scene(parts);
+			const w = await viewOf(place, size);
+			w.view.setTerrain(terrain.blocks);
+			const frame = await w.drawn(lighting, top);
+			w.view.destroy();
+			return frame;
+		};
+		const away: [number[], number[], number, string] = [
+			[1, 1, 1],
+			[0, -3000, 0],
+			0xff404040,
+			"SmoothPlastic",
+		];
+		const open = await shadeOf([away]);
+		const roofed = await shadeOf([
+			away,
+			[[1200, 4, 1200], [centre[0], terrain.max[1] + 120, centre[2]], 0xff404040, "SmoothPlastic"],
+		]);
+		savePng("terrain-receives-open", open, ...size);
+		savePng("terrain-receives", roofed, ...size);
+		const region = [0.1, 0.5, 0.9, 0.95];
+		expect(luminance(roofed, ...size, region)).toBeLessThan(
+			luminance(open, ...size, region) * 0.85,
+		);
+	}, 600_000);
+
+	it("is drawn over by a SketchbookEffect and an SSREffect as a surface", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size, true);
+		v.view.setTerrain(terrain.blocks);
+		const plain = await v.drawn(lighting);
+		const paged = await v.drawn({ ...lighting, post: { ...lighting.post, sketchbook: SKETCH } });
+		const ssr = await v.drawn({ ...lighting, post: { ...lighting.post, ssr: SSR } });
+		savePng("terrain-plain", plain, ...size);
+		savePng("terrain-sketchbook", paged, ...size);
+		savePng("terrain-ssr", ssr, ...size);
+		expect(v.view.gpuErrors()).toEqual([]);
+		const region = [0, 0.55, 1, 0.95];
+		// The page over the hills: paper-light, with their edges inked in.
+		expect(luminance(paged, ...size, region)).toBeGreaterThan(luminance(plain, ...size, region));
+		let inked = 0;
+		for (let i = 0; i < paged.length; i += 4) if (lum(paged, i) < 0.3) inked++;
+		expect(inked).toBeGreaterThan(200);
+		// An SSREffect over rough ground: much as it was, nothing broken.
+		const d = Math.abs(luminance(ssr, ...size, region) - luminance(plain, ...size, region));
+		expect(d).toBeLessThan(0.08);
+		v.view.destroy();
+	}, 600_000);
+});

@@ -291,6 +291,9 @@ export function rememberPlaceRename(answer: PlaceWritten, from: readonly string[
 const PLACE_MOVE = "application/x-roswaal-place-move";
 
 /** Properties, while Modify DataModel Instances is off. */
+/** Terrain in Properties: drawn, but not picked or changed in the 3D view yet. */
+const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited there yet.";
+
 const READ_ONLY =
 	"Read-only. Settings › Workspace › Modify DataModel Instances lets you change values.";
 
@@ -2173,6 +2176,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 				)}
 				{!next && summary && <p className="place-summary">{withCode(summary)}</p>}
 				{!next && !editable && <p className="place-note place-readonly">{READ_ONLY}</p>}
+				{!next && target.className === "Terrain" && <p className="place-note">{TERRAIN_NOTE}</p>}
 				{target.file ? (
 					<div className="place-owner">
 						<button className="tb" onClick={() => onOpenFile(target.file!)} title={target.file}>

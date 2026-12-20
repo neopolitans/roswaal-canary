@@ -17,6 +17,7 @@ import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
 import { readLighting } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
+import { terrainData } from "../core/terrainScene.js";
 import type { AssetOutcome } from "./roblox/assets.js";
 import { PlaceScenes } from "./scenes.js";
 
@@ -216,6 +217,34 @@ export function placeEditorRoutes(
 			if (query(req, "stamp") !== loaded.stamp)
 				throw new HttpError(409, "The place file has changed. Reload it.");
 			return sceneAnswer(scenes, loaded, text(req.query?.since) ?? "").answer;
+		},
+
+		/**
+		 * Workspace's Terrain for the viewport: its voxel grid and its
+		 * materials' colours, as binary, with the `key` the scene names it by
+		 * (`../core/terrainScene.ts`). The viewer asks once for each key, so an
+		 * edit elsewhere never sends the grid again. A 409 when the place has
+		 * changed since `stamp`; null where the place has no Terrain.
+		 */
+		"GET /place/terrain": async (req) => {
+			const project = ctx.project();
+			const file = await findPlaceFile(project.root, project.config);
+			if (!file) throw new HttpError(404, "The project has no place file.");
+			const loaded = await ctx.loadPlace(project, file);
+			if (query(req, "stamp") !== loaded.stamp)
+				throw new HttpError(409, "The place file has changed. Reload it.");
+			const workspace = loaded.doc.roots.find((r) => r.className === "Workspace");
+			const data = terrainData(workspace);
+			if (!data) return { terrain: null };
+			// Copies made for this answer alone: moved, not copied again.
+			return {
+				terrain: {
+					key: data.key,
+					grid: handOver(data.grid),
+					colors: data.colors && handOver(data.colors),
+					materials: data.materials && handOver(data.materials),
+				},
+			};
 		},
 
 		...edits,

@@ -74,6 +74,7 @@ import {
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
 import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
+import { type SceneTerrain, sceneTerrain } from "./terrainScene.js";
 import type { SceneUnion } from "./unions.js";
 
 export const SCENE_KINDS = ["block", "wedge", "cornerWedge", "cylinder", "ball", "mesh"] as const;
@@ -180,6 +181,8 @@ export interface PlaceScene {
 	 * `SketchStyles`. Left out where no part has any.
 	 */
 	sketchStyles?: SketchStyles;
+	/** Workspace's Terrain, where it has one: see `terrainScene.ts`. Its grid is asked for apart. */
+	terrain?: SceneTerrain;
 }
 
 /**
@@ -778,6 +781,8 @@ export function buildPlaceScene(
 	if (ignored.length > 0) scene.sketchIgnore = ignored;
 	const styled = sketchbookStyled(workspace, idOf).styles;
 	if (styled) scene.sketchStyles = styled;
+	const terrain = sceneTerrain(workspace);
+	if (terrain) scene.terrain = terrain;
 	return scene;
 }
 

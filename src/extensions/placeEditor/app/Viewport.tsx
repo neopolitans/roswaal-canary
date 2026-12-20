@@ -166,6 +166,7 @@ import {
 } from "./viewport/soak.js";
 import { readSpeed, SPEED_MAX, SPEED_MIN, SPEED_STEP, speedText } from "./viewport/speed.js";
 import { startRuns, startText } from "./viewport/startLog.js";
+import type { TerrainState } from "./viewport/terrain.js";
 import {
 	heatStyled,
 	RENDER_HEAT,
@@ -895,6 +896,21 @@ function MemoryBar({ use }: { use: MemoryUse }) {
 	);
 }
 
+/** Properties' line for the place's Terrain; none with none. */
+export function terrainText(t: TerrainState | null): string | null {
+	if (!t) return null;
+	if (t.kind === "empty") return null;
+	if (t.kind === "expanded") return "Not drawn: Expanded Terrain is not read yet";
+	if (t.kind === "legacy") return "Not drawn: pre-2015 terrain";
+	if (t.failed) return `Not drawn: ${t.failed}`;
+	if (t.blocks === 0) return t.busy ? "Loading…" : "None";
+	const tris = `${Math.round(t.triangles / 1000).toLocaleString()}k triangles`;
+	const shown = t.overBudget
+		? `${t.drawn.toLocaleString()} of ${t.blocks.toLocaleString()} blocks nearest the camera, ${tris}: the rest past this device's budget`
+		: `${t.drawn.toLocaleString()} blocks, ${tris}`;
+	return t.busy ? `${shown}, meshing…` : shown;
+}
+
 function Rows({ rows }: { rows: [string, string][] }) {
 	return rows.map(([name, value]) => (
 		<div className="place-prop" key={name}>
@@ -916,8 +932,9 @@ export function PlaceSummary({
 	controller: ViewportController;
 	file: string;
 }) {
-	const { summary } = useViewport(controller);
+	const { summary, terrain } = useViewport(controller);
 	const name = file.split("/").pop() ?? file;
+	const terrainLine = terrainText(terrain);
 	return (
 		<div className="place-properties">
 			<PanelHead sub={name} />
@@ -953,6 +970,7 @@ export function PlaceSummary({
 												],
 											]
 										: []) as [string, string][]),
+									...((terrainLine ? [["Terrain", terrainLine]] : []) as [string, string][]),
 									["Seen through", `${summary.translucent.toLocaleString()}, blended`],
 									["Left out", `${summary.transparent.toLocaleString()} fully transparent`],
 								]}

@@ -34,6 +34,7 @@ export const SCENE_FIELDS = [
 	"highlights",
 	"sketchIgnore",
 	"sketchStyles",
+	"terrain",
 ] as const;
 
 export type SceneField = (typeof SCENE_FIELDS)[number];

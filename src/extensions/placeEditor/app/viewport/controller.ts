@@ -43,6 +43,7 @@ import {
 	type PixelPoint,
 } from "../benchmark/result.js";
 import type { Station, StationVariant } from "../benchmark/stations.js";
+import { placeTerrain } from "../sceneApi.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -190,6 +191,7 @@ import {
 	overlayKept,
 	type StatsSnapshot,
 } from "./statsOverlay.js";
+import { TerrainLoader, type TerrainState } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
 import {
 	type DragMode,
@@ -385,6 +387,8 @@ export interface ViewportState {
 		unionBoxes: number;
 		notes: [string, string][];
 	} | null;
+	/** Workspace's Terrain as drawn: see `terrain.ts`. Null with none. */
+	terrain: TerrainState | null;
 	/** The steps a drag of the handles keeps to, in studs and degrees, each on or off. */
 	snap: Snap;
 	/** Something is picked, for the bar's Clear. */
@@ -741,6 +745,24 @@ export function carrySkyMean(was: LightingParams, next: LightingParams): void {
 }
 
 export class ViewportController {
+	/** The place's Terrain, meshed off the page and handed to the view: see terrain.ts. */
+	private readonly terrain = new TerrainLoader(
+		() => this.view,
+		placeTerrain,
+		(state) => {
+			const rows = state?.rows.join() ?? "";
+			const before = this.state.terrain?.rows.join() ?? "";
+			this.set({ terrain: state });
+			// Its materials' textures, once it is known which they are.
+			if (rows !== before && this.view && this.place) this.loadLooks(this.view, this.place);
+		},
+	);
+
+	/** The place's Terrain shown as the scene now says, from where the camera is. */
+	private showTerrain(place: ViewportPlace): void {
+		this.terrain.show(place.terrain, place.stamp, this.view ? this.camera().eye : [0, 0, 0]);
+	}
+
 	private state: ViewportState = {
 		tool: "select",
 		speed: 1,
@@ -748,6 +770,7 @@ export class ViewportController {
 		fellBack: false,
 		error: null,
 		summary: null,
+		terrain: null,
 		snap: { move: 0.5, moveOn: true, rotate: 5, rotateOn: true },
 		picked: false,
 		pivotEdit: false,
@@ -868,6 +891,7 @@ export class ViewportController {
 		this.place = place;
 		this.host = place;
 		this.adopt(place);
+		this.showTerrain(place);
 		if (this.view) {
 			this.tally.begin();
 			this.view.placeOpened?.();
@@ -907,6 +931,7 @@ export class ViewportController {
 		this.host = place;
 		this.ahead = false;
 		this.adopt(place);
+		this.showTerrain(place);
 		// Its unions in the one scene given, where every one has been read
 		// already: given late, they built the whole scene again, and their
 		// meshes again with it, up to four times an edit on a large place (the
@@ -1319,7 +1344,7 @@ export class ViewportController {
 	 * until then a material is drawn in its own pattern.
 	 */
 	private loadLooks(view: ViewRenderer, place: PlaceScene): void {
-		const used = layersUsed(place);
+		const used = layersUsed(place, this.state.terrain?.rows);
 		// The view's array holds the place's materials alone; made again, it is empty.
 		if (view.setLookLayers?.(used)) {
 			const had = this.given.get(view);
@@ -2699,6 +2724,7 @@ export class ViewportController {
 			this.rise = 0;
 			this.hideMarquee();
 			this.dropRecording();
+			this.terrain.stop();
 			this.view?.destroy();
 			this.view = null;
 			this.canvas?.remove();
@@ -2849,6 +2875,9 @@ export class ViewportController {
 		view.setTextureDetail(TEXTURE_STEPS[this.options.textureResolution ?? "full"]);
 		view.setRender(this.withSavings(this.state.render));
 		this.view = view;
+		// The terrain's blocks into the new view, or asked for where none were.
+		if (this.host) this.showTerrain(this.host);
+		this.terrain.reshow();
 		// A new view starts at the render scale: its canvas was made at it.
 		this.motion.reset();
 		// A new view: the depth path this device kept, or measured afresh.
@@ -4783,6 +4812,7 @@ export class ViewportController {
 		this.followGizmos(camera.eye);
 		this.overlayMs += performance.now() - overlays;
 		view.setTimers?.(this.timerModeNow());
+		this.terrain.look(camera.eye);
 		view.draw(camera, this.stillNext);
 		this.stillNext = false;
 		const pivot = performance.now();

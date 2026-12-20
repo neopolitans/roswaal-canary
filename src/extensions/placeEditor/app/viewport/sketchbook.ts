@@ -2738,21 +2738,31 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			} else if (axes.z > axes.y) {
 				plane = here.xy;
 			}
-			let leaning = max(dot(normal, normalize(sk.eye.xyz - here)), 0.2);
+			let facing = dot(normal, normalize(sk.eye.xyz - here));
+			let leaning = max(facing, 0.2);
 			let wider = pow(leaning, -0.75);
 			// Never finer than three of the view's own pixels: in a small view a screen closer than that is a grey.
 			let across = max(4.0 * unit, 3.0);
 			let octave = log2(max(across * away * sk.eye.w * wider, 1e-6));
 			let blend = fract(octave);
 			let inside = toneSheet(turn(plane, 0.7854) / exp2(floor(octave)), key, blend);
-			// A pixel, in cells, the way the surface leans: where that is most
-			// of a cell the pattern is too fine to draw, and its mean tone is laid.
-			let fine = exp2(blend) / (across * wider * leaning);
+			// A pixel, in cells, the way the surface leans, by how far it truly
+			// leans: past the cells' widening a floor's far side packs them
+			// tighter still, toward none to a pixel at its horizon.
+			let fine = exp2(blend) / (across * wider * max(facing, 1e-3));
+			// What is seen of the sheet is its cells while the sizes are near,
+			// and the larger's, twice as wide, as their dots take over: so a
+			// pixel's share of what is seen changes little between two sizes.
+			// Where a pixel nears half of one, two pixels to a cell, the dots
+			// and the pixels beat in bands that swim as the camera moves
+			// (moiré): the pattern is let go to its mean tone from a little
+			// before that.
+			let seen = fine * (1.0 - 0.5 * blend);
 			var mean = select(0.1, 0.25, key < 0.5);
 			if (key < 0.34) {
 				mean = select(0.6, 0.4, key >= 0.2);
 			}
-			cover = mix(clamp(inside / fine + 0.5, 0.0, 1.0), mean, smoothstep(0.7, 1.1, fine));
+			cover = mix(clamp(inside / fine + 0.5, 0.0, 1.0), mean, smoothstep(0.45, 0.7, seen));
 		}
 		page = mix(paper, sk.ink.rgb, cover * 0.94 * paint);
 	}

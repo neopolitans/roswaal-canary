@@ -880,6 +880,42 @@ describe.skipIf(!device)("SketchbookEffect's palettes and comic page on Dawn", (
 		expect(moved).toBeGreaterThan(floorPixels * 0.05);
 	}, 120_000);
 
+	it("lets a tone sheet go to its mean tone where a floor packs its cells finer than a pixel", async () => {
+		const toned = await page({
+			shadingStyle: "Screentone",
+			hatching: 0,
+			lineWidth: 0,
+			edgeFade: 0,
+			paperTexture: 0,
+		});
+		const [white, black] = [SKETCHBOOK_DEFAULTS.paperColor, SKETCHBOOK_DEFAULTS.lineColor].map(
+			(c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
+		);
+		// Along each row of the floor its tone is one, so what changes along a
+		// row is the sheet's dots: whole dots near, and toward the floor's far
+		// edge, seen nearly edge-on with several cells to a pixel up and down,
+		// what was left of them beat with the pixels in bands (moiré).
+		const uneven = (y0: number, y1: number) => {
+			let [sum, rows] = [0, 0];
+			for (let y = y0; y < y1; y++) {
+				const row: number[] = [];
+				for (let x = 0; x < WIDTH; x++)
+					if (made.shown[y * WIDTH + x] === FLOOR)
+						row.push((white - luma(toned, (y * WIDTH + x) * 4)) / (white - black));
+				if (row.length < WIDTH / 2) continue;
+				const middle = row.reduce((a, b) => a + b, 0) / row.length;
+				sum += row.reduce((a, t) => a + Math.abs(t - middle), 0) / row.length;
+				rows++;
+			}
+			return sum / rows;
+		};
+		const [edgeOn, leaning, near] = [uneven(278, 292), uneven(292, 320), uneven(440, 540)];
+		const said = `along a row, the mean move from the row's tone: ${edgeOn.toFixed(3)} where the floor is nearly edge-on, ${leaning.toFixed(3)} a little nearer, ${near.toFixed(3)} near`;
+		expect(near, said).toBeGreaterThan(0.12);
+		expect(edgeOn, said).toBeLessThan(0.02);
+		expect(leaning, said).toBeLessThan(0.05);
+	}, 120_000);
+
 	it("draws a flexible nib's line in whole ink, bolder near a silhouette than a pen's", async () => {
 		const bare = await page({ ...LINES_ALONE, lineWidth: 0 });
 		const nib = await page({ ...LINES_ALONE, lineStyle: "GPen" });

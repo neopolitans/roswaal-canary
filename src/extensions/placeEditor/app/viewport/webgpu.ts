@@ -69,6 +69,8 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import { CLOUD_WGSL, cloudsDrift, cloudsShown, cloudySky } from "./clouds.js";
+import { CloudsGpu } from "./cloudsGpu.js";
 import { EFFECT_SHADER, GpuEffects, HALF_LAYER } from "./effectsGpu.js";
 import {
 	boxEdges,
@@ -394,6 +396,22 @@ export function gridOnceShader(half: boolean): string {
 	const text = SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE);
 	if (text === SHADER) throw new Error("gridLamps is not in the place's shader");
 	return (half ? HALF.on : HALF.off) + text;
+}
+
+/**
+ * The place's shader with Terrain's Clouds' entry points (clouds.ts's
+ * CLOUD_WGSL), a module of its own made only for a place with Clouds: the
+ * place's own, and every pipeline that has no Clouds, are as they were. Its
+ * sky is fsSky's own text, taken as it is and made a function (skyShownOf)
+ * that fsSkyClouds lays the layer over, so the two skies cannot part.
+ */
+export function cloudShader(half: boolean): string {
+	const head = "@fragment fn fsSky(i: SOut) -> @location(0) vec4f {";
+	const start = SHADER.indexOf(head);
+	const end = SHADER.indexOf("\n}\n", start);
+	if (start < 0 || end < 0) throw new Error("fsSky is not in the place's shader");
+	const sky = SHADER.slice(start, end + 3).replace(head, "fn skyShownOf(i: SOut) -> vec4f {");
+	return `${half ? HALF.on : HALF.off}${SHADER}${sky}${CLOUD_WGSL}`;
 }
 
 /**
@@ -9539,6 +9557,9 @@ fn at(c: vec2i) -> u32 {
 		const l = this.lighting;
 		this.skyAbove =
 			skyImages && l.skyMean ? l.skyMean : l.zenith.map((c, k) => (c + l.horizon[k]) / 2);
+		// Clouds are part of the sky: its tone has them in it.
+		if (cloudsShown(l.clouds) && passesOf(this.render.features).clouds)
+			this.skyAbove = cloudySky(this.skyAbove, l.clouds, l);
 		if (page) {
 			u[83] = 1;
 			u.set([...sketchbookReflected(page, this.skyAbove).tone, this.pageShare ?? 1], 92);
@@ -10295,7 +10316,9 @@ fn at(c: vec2i) -> u32 {
 			!!this.frameVp &&
 			// Its reflections are a frame behind what they reflect: held only
 			// once two frames from this view have been kept, so they are this view's.
-			(!ssrOn || this.ssrSeenStill >= 2);
+			(!ssrOn || this.ssrSeenStill >= 2) &&
+			// Clouds drifting in the wind are the place changing.
+			!cloudsDrift(this.lighting?.clouds);
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -10309,6 +10332,11 @@ fn at(c: vec2i) -> u32 {
 			(!sourced || held);
 		const capture = holdable && resting && !placeHeld && !this.genericFrame;
 		if (!placeHeld && !capture) this.placeHeld = false;
+		// Terrain's Clouds: their layer drawn before the place's pass, for its sky to lay over.
+		const cloudOver =
+			!placeHeld && show.sky && show.clouds && !heat && !wire
+				? this.cloudLayer(encoder, show.cloudDetail)
+				: null;
 		let pass: GPURenderPassEncoder;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter);
@@ -10346,7 +10374,10 @@ fn at(c: vec2i) -> u32 {
 			});
 			pass.setBindGroup(0, this.bind);
 			if (show.sky && !heat && !wire) {
-				pass.setPipeline(this.skyPipeline);
+				if (cloudOver) {
+					pass.setPipeline(cloudOver.pipeline);
+					pass.setBindGroup(1, cloudOver.group);
+				} else pass.setPipeline(this.skyPipeline);
 				pass.draw(3);
 			}
 			if (wire) {
@@ -11165,9 +11196,86 @@ fn at(c: vec2i) -> u32 {
 	animates(): boolean {
 		return (
 			(this.effects?.last.moving ?? false) ||
+			(passesOf(this.render.features).clouds && cloudsDrift(this.lighting?.clouds)) ||
 			this.occlusionStale ||
 			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
+	}
+
+	// -- Terrain's Clouds: see clouds.ts and cloudsGpu.ts ------------------------
+
+	private clouds?: CloudsGpu;
+	/** cloudShader's module and its pipelines, made the first time a place has Clouds. */
+	private cloudModule?: GPUShaderModule;
+	private cloudPipes: {
+		layer?: GPURenderPipeline;
+		flat?: GPURenderPipeline;
+		over?: GPURenderPipeline;
+	} = {};
+	/** When the view was made: the clouds' drift is counted from it. */
+	private readonly cloudsFrom = performance.now();
+
+	/**
+	 * The clouds' layer drawn for this frame where the place has Clouds and
+	 * all they need is made (their noise, a few rows at a time, and their
+	 * pipelines, asked here the first time): the sky's pipeline and group to
+	 * lay it over the sky with. Null with no Clouds, or until then: the sky
+	 * is drawn bare, as with none.
+	 */
+	private cloudLayer(
+		encoder: GPUCommandEncoder,
+		detail: boolean,
+	): { pipeline: GPURenderPipeline; group: GPUBindGroup } | null {
+		const clouds = this.lighting?.clouds;
+		if (!cloudsShown(clouds) || !this.frameVp) return null;
+		this.clouds ??= new CloudsGpu(this.device);
+		const gpu = this.clouds;
+		if (!this.cloudModule) {
+			const module = this.device.createShaderModule({ code: cloudShader(this.halfOn) });
+			this.cloudModule = module;
+			const ready = () => this.onRedraw?.();
+			this.pipeline(
+				(p) => {
+					this.cloudPipes.layer = p;
+					ready();
+				},
+				gpu.layerDesc(module, this.layout, true),
+			);
+			this.pipeline(
+				(p) => {
+					this.cloudPipes.flat = p;
+					ready();
+				},
+				gpu.layerDesc(module, this.layout, false),
+			);
+			this.pipeline(
+				(p) => {
+					this.cloudPipes.over = p;
+					ready();
+				},
+				gpu.overDesc(module, this.layout, this.format, this.samples),
+			);
+		}
+		const made = gpu.ready(() => {
+			this.placeHeld = false;
+			this.onRedraw?.();
+		});
+		const layer = detail ? this.cloudPipes.layer : this.cloudPipes.flat;
+		const over = this.cloudPipes.over;
+		if (!made || !layer || !over) return null;
+		const seconds = (performance.now() - this.cloudsFrom) / 1000;
+		const drawn = gpu.drawLayer(
+			encoder,
+			layer,
+			this.bind,
+			{ width: this.width, height: this.height, viewProj: this.frameVp },
+			detail,
+			clouds,
+			this.lighting,
+			cloudsDrift(clouds) ? seconds : 0,
+		);
+		const group = gpu.overGroup();
+		return drawn && group ? { pipeline: over, group } : null;
 	}
 
 	// -- occlusion: the solid parts' depth, small, read back a frame late ----------
@@ -17171,6 +17279,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 
 	destroy(): void {
 		this.destroyed = true;
+		this.clouds?.destroy();
 		clearTimeout(this.reflTimer);
 		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();

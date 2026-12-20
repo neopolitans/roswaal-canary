@@ -24194,8 +24194,8 @@ textarea.tb:where(:disabled) {
 /* ---------------------------------------------- specification blocks */
 /* The technical specification's own blocks: requirement rows, key words as
    pins, cards side by side, and framed examples. Drawn the same in the Docs
-   panel, the static docs and spec.roswaal.app: `scripts/build-spec.mjs` copies
-   this section, from here to its end marker, into the specification site's
+   panel, the static docs and technical.roswaal.app: `scripts/build-technical.mjs`
+   copies this section, from here to its end marker, into that site's
    stylesheet, so the two cannot drift apart. Only tokens a theme sets. */
 
 /* A key word of RFC 2119, as a pin coloured by how hard it binds. */

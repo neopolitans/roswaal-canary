@@ -65,6 +65,9 @@ the graph you are reading about.
 
 Published copy: <https://roswaal.app/docs/>.
 
+How Roswaal works, the concepts behind it, and its specification:
+[Roswaal Technical](https://technical.roswaal.app/).
+
 ```sh
 npm run dev        # daemon on :4471, editor on :4470 with hot reload
 npm test           # the compiler, the emitter, and the editor's pure parts

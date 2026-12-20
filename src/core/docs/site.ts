@@ -614,12 +614,13 @@ export const GROUPS = {
 	conversions: "Conversions",
 	project: "Project nodes",
 	/**
-	 * The technical specification: Roswaal's design written as a standard
-	 * another implementation can follow. A heading of its own, after the guides
-	 * and before the node reference, because it is read by a different person
-	 * for a different reason: someone building an editor, not using one.
+	 * Roswaal Technical: how Roswaal works, the concepts behind it, and the
+	 * specification, Roswaal's design written as a standard another
+	 * implementation can follow. A heading of its own, after the guides and
+	 * before the node reference, because it is read by a different person for
+	 * a different reason: someone building on Roswaal or beside it, not using it.
 	 */
-	technical: "Technical specification",
+	technical: "Technical",
 	/**
 	 * Attributions, the Privacy Policy and the Terms of Service: read for what
 	 * Roswaal owes, keeps and promises rather than for how to use it, so last,

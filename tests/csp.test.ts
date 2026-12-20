@@ -2,9 +2,9 @@
  * The policy every page runs under, and the pages it is put into.
  *
  * The daemon sends it as a header; the website carries it as a `<meta>` tag,
- * added to every page as the site is assembled (`build-pages.mjs`), and the
- * specification the same way (`build-spec.mjs`, and `build-policy.mjs` for
- * the archived drafts). One policy, so they cannot drift apart.
+ * added to every page as the site is assembled (`build-pages.mjs`), and Roswaal
+ * Technical the same way (`build-technical.mjs`, and `build-policy.mjs` for
+ * the specification's archived drafts). One policy, so they cannot drift apart.
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

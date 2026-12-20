@@ -1,14 +1,15 @@
 /**
  * The front page of the technical specification: what it is, how far along,
- * and its three parts.
+ * and its three parts. At technical.roswaal.app/specification/, under
+ * Roswaal Technical's home (`home.ts`).
  */
 
 import type { DocPage } from "../site.js";
 import { informative, SPEC_DRAFT } from "./spec.js";
 
-export function technicalPage(): DocPage {
+export function specificationPage(): DocPage {
 	return {
-		slug: "technical",
+		slug: "technical/specification",
 		title: "Technical specification",
 		summary: `Roswaal's design as an open standard for visual scripting: the principles first, then each language's profile. Draft ${SPEC_DRAFT}.`,
 		blurb:
@@ -90,10 +91,11 @@ export function technicalPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"At [spec.roswaal.app](https://spec.roswaal.app/), a site of its own that loads " +
-					"nothing of the editor's, and here in Roswaal's documentation, offline in the Docs " +
-					"panel. Both are built from the same pages. On the site, the latest draft is at the " +
-					`root and each draft also keeps an address of its own, such as spec.roswaal.app/${SPEC_DRAFT}/, ` +
+					"On [Roswaal Technical](https://technical.roswaal.app/specification/), a site " +
+					"that loads nothing of the editor's, and here in Roswaal's documentation, offline in " +
+					"the Docs panel. Both are built from the same pages. On the site, the latest draft is " +
+					"at technical.roswaal.app/specification/, and each draft also keeps an address of its " +
+					`own, such as technical.roswaal.app/specification/${SPEC_DRAFT}/, ` +
 					"which does not change once a newer draft is the latest: cite that one.",
 			},
 		],

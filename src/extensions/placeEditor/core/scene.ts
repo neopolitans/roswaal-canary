@@ -63,6 +63,7 @@ function sceneAssetOf(raw: string): string | undefined {
 
 import { tagsOf } from "../../../core/rbx/attributes.js";
 import { type RbxInstance, stringProp } from "../../../core/rbx/dom.js";
+import type { RoswaalValue } from "../../../core/rbx/roswaalObjects.js";
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
 import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
@@ -163,6 +164,31 @@ export interface PlaceScene {
 	 * rising: see `sketchbookIgnored`. Left out where there are none.
 	 */
 	sketchIgnore?: number[];
+	/**
+	 * Each drawn part's own SketchbookStyle overrides, worked out through the
+	 * Part and the Models round it (the nearest wins, setting by setting; the
+	 * SketchbookIgnore tag counts as `Keep: "Keep"` at its own level): see
+	 * `SketchStyles`. Left out where no part has any.
+	 */
+	sketchStyles?: SketchStyles;
+}
+
+/**
+ * The per-part SketchbookStyle overrides of a scene: the contract between the
+ * scene's builder (which walks each part's Part and Models) and the view
+ * (which merges a set with the part's SketchbookMaterialProperties and the
+ * effect's own settings into a drawn slot).
+ *
+ * `sets` holds each distinct chain once, as setting name to value, with only
+ * the settings some level overrides: an Override switch on, or an enum not
+ * `Inherit` (`{ LineExtent: 0.7, LineFade: "Ends", Keep: "Keep" }`). The
+ * switches themselves are not in it. `rows` is flat pairs, `[row, set, row,
+ * set, ...]`, rising by row, for every drawn row whose chain overrides
+ * anything.
+ */
+export interface SketchStyles {
+	sets: Record<string, RoswaalValue>[];
+	rows: number[];
 }
 
 /** The tag that leaves an instance, and everything in it, out of a SketchbookEffect's page. */

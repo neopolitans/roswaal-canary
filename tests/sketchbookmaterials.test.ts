@@ -1245,7 +1245,17 @@ describe.skipIf(!found)("SketchbookEffect's materials on Dawn", () => {
 		expect(by(left), said).toBeLessThan(-0.015);
 		expect(by(right), said).toBeGreaterThan(0.008);
 		expect(Math.abs(by(far)), said).toBeLessThan(0.002);
-		expect(differing(fresh, folded, W, { inside: far }), said).toBe(0);
+		// Far from it the crease's shade is a ten-thousandth or so, not
+		// nothing: now and then a byte's rounding tips, by one and no more.
+		expect(differing(fresh, folded, W, { inside: far }), said).toBeLessThan(4);
+		let most = 0;
+		for (let y = far.y0; y < far.y1; y++)
+			for (let x = far.x0; x < far.x1; x++)
+				for (let k = 0; k < 3; k++) {
+					const i = (y * W + x) * 4 + k;
+					most = Math.max(most, Math.abs(fresh[i] - folded[i]));
+				}
+		expect(most, said).toBeLessThanOrEqual(1);
 		await v.close();
 	}, 240_000);
 

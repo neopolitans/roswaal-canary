@@ -3088,6 +3088,19 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	}
 	let thinned = mix(tone, 0.42 + 0.58 * tone, thin);
 	colour = min(colour * (thinned / tone), vec3f(1.0));
+	let firstStep = 0.5 / steps;
+	if (tone < firstStep) {
+		// Below the first step the two lifts above, each by its share of the
+		// tone, came to hundreds of times a near-black's colour: the frame's
+		// last bits of it (0, 1, 1 of 255) were raised whole to full cyan,
+		// blue or magenta, and a darker pixel came out lighter than one less
+		// dark (a capture, 20 Dec 2026). Here the step's tone is thinned, and
+		// raised in grey: the colour by no more than at the first step, so
+		// it is as continuous there and its hue the frame's.
+		let toned = mix(tone, firstStep, gathered);
+		let raised = mix(toned, 0.42 + 0.58 * toned, thin);
+		colour = clamp(vec3f(raised) + (given - vec3f(luma(given))) * (raised / firstStep), vec3f(0.0), vec3f(1.0));
+	}
 	colour = mix(colour, vec3f(1.0), 0.1 * thin);
 	var chroma = select(select(sk.wash.y, sk.wash.y - 0.1, pencil), 0.1, coat);
 	if (marker) {

@@ -402,6 +402,8 @@ export interface SketchbookEffectSettings {
 	duotoneLight: readonly [number, number, number];
 	/** 0 to 1: how much of the shade is filled with solid ink. */
 	spotBlacks: number;
+	/** The spot blacks' ink, each part 0 to 1. Left out, the default's. */
+	spotColor?: readonly [number, number, number];
 	/** 0 to 1: how many lines run in toward the selection or the middle. */
 	focusLines: number;
 	/** What shade is hatched by: the frame's own tone, or the sun's light on the surface. */
@@ -692,6 +694,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		duotoneDark: colour(v.DuotoneDark),
 		duotoneLight: colour(v.DuotoneLight),
 		spotBlacks: v.SpotBlacks as number,
+		spotColor: colour(v.SpotColor),
 		focusLines: v.FocusLines as number,
 		hatchBy: v.HatchBy as SketchbookHatchBy,
 		aerialPerspective: v.AerialPerspective as number,

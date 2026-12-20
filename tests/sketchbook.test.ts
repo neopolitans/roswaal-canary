@@ -271,6 +271,7 @@ describe("SketchbookEffect, the class", () => {
 			"FocusShape:enum",
 			"TransitionStyle:enum",
 			"TransitionWidth:number",
+			"SpotColor:color",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -332,6 +333,8 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.paperType).toBe("Sketchbook");
 		expect(effect.edgeStyle).toBe("Ragged");
 		effect.lineColor.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
+		expect(effect.spotColor).toHaveLength(3);
+		effect.spotColor?.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
 		effect.paperTone.forEach((c, k) => expect(c).toBeCloseTo([244, 238, 226][k] / 255, 6));
 	});
 

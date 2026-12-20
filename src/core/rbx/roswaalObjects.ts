@@ -553,7 +553,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "Hatching",
-				settings: ["HatchStyle", "HatchBy", "SpotBlacks", "ShadingTransparency"],
+				settings: ["HatchStyle", "HatchBy", "SpotBlacks", "SpotColor", "ShadingTransparency"],
 			},
 			{
 				name: "Colour",
@@ -1045,6 +1045,18 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How wide the meeting is: a share of how far it is from the camera (the focus's far side, DistanceFade), or of half the screen's height round the selection.",
+			},
+			// The spot blacks' own ink (1.1.0-rc.8): they were in LineColor, so a
+			// light LineColor lightened them too. Its default is LineColor's.
+			{
+				name: "SpotColor",
+				appliesWhen: [
+					{ setting: "SpotBlacks", above: 0 },
+					{ setting: "ShadingTransparency", below: 1 },
+				],
+				kind: "color",
+				default: [46, 38, 34],
+				description: "The ink SpotBlacks fills the darkest shade with.",
 			},
 		],
 	},

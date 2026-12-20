@@ -198,6 +198,8 @@ export interface SketchbookSettings {
 	duotoneLight: number[];
 	/** How much of the shade is filled with solid ink, the darkest first; 0 fills none. */
 	spotBlacks: number;
+	/** The spot blacks' ink, as red, green and blue from 0 to 1: its own, not the lines'. */
+	spotColor: number[];
 	/** How many lines run in from the screen's edges toward SketchbookFrame.focus; 0 draws none. */
 	focusLines: number;
 	/**
@@ -313,6 +315,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
 	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
 	spotBlacks: 0,
+	spotColor: [46 / 255, 38 / 255, 34 / 255],
 	focusLines: 0,
 	hatchBy: "Tone",
 	aerialPerspective: 0,
@@ -588,6 +591,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		duotoneDark: [...effect.duotoneDark],
 		duotoneLight: [...effect.duotoneLight],
 		spotBlacks: effect.spotBlacks,
+		spotColor: [...(effect.spotColor ?? d.spotColor)],
 		focusLines: effect.focusLines,
 		hatchBy: effect.hatchBy,
 		aerialPerspective: effect.aerialPerspective,
@@ -870,7 +874,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 144;
+export const SKETCHBOOK_FLOATS = 148;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1417,6 +1421,8 @@ export function sketchbookUniforms(
 			[joining, Math.min(1, Math.max(0, s.transitionWidth)), sketchbookHaloed(s, keeping) ? 1 : 0],
 			140,
 		);
+	// The spot blacks' own ink.
+	out.set(s.spotColor.slice(0, 3), 144);
 	return out;
 }
 
@@ -1745,6 +1751,8 @@ struct Sketch {
 	// its list (0 Automatic, each border as it was); the width, a share; and
 	// whether the selection's spread is there to meet the selection by.
 	blend: vec4f,
+	// The spot blacks' ink.
+	spot: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -3704,13 +3712,14 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	}
 
 	if (sk.palette.w > 0.0 && !sky) {
-		// Spot blacks: the darkest of the shade filled with ink and not
-		// hatched, to a hard edge. The tone is the wash's, even within a
-		// surface, so a fill has a shape and no speckle; a face turned from
-		// the sun is filled a little sooner. Part of the shade's layer.
+		// Spot blacks: the darkest of the shade filled with ink, their own
+		// (SpotColor), and not hatched, to a hard edge. The tone is the
+		// wash's, even within a surface, so a fill has a shape and no speckle;
+		// a face turned from the sun is filled a little sooner. Part of the
+		// shade's layer.
 		let deep = 1.0 - lit + 0.12 * (1.0 - smoothstep(-0.25, 0.2, dot(normal, sk.sun.xyz)));
 		let mark = mix(1.02, 0.56, sk.palette.w) + (slow - 0.5) * 0.03;
-		page = mix(page, sk.ink.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
+		page = mix(page, sk.spot.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
 	}
 
 	// The hatching's layer, over the colour's.

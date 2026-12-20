@@ -1,0 +1,113 @@
+/**
+ * SketchbookEffect's inks (sketchbook.ts, 1.1.0-rc.8): SpotColor, the spot
+ * blacks' own ink beside LineColor. As a setting, as the page is told it,
+ * and as its shader reads it.
+ *
+ * What the page looks like with each is drawn on Dawn by the harness the
+ * author keeps outside the suite; here, what the code says.
+ */
+
+import { describe, expect, it } from "vitest";
+import { ROSWAAL_CLASSES, type RoswaalSetting } from "../src/core/rbx/roswaalObjects.js";
+import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
+import {
+	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_PAGE_WGSL,
+	type SketchbookSettings,
+	sketchbookPageWgsl,
+	sketchbookSettings,
+	sketchbookUniforms,
+} from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
+import type { SketchbookEffectSettings } from "../src/extensions/placeEditor/core/lighting.js";
+
+const EFFECT = ROSWAAL_CLASSES.SketchbookEffect;
+const setting = (name: string) => EFFECT.settings.find((s) => s.name === name) as RoswaalSetting;
+const heading = (name: string) => EFFECT.categories?.find((c) => c.settings.includes(name));
+
+const frame = {
+	viewProjection: multiply(
+		perspective((70 * Math.PI) / 180, 16 / 9, 0.5, 5000, true, true),
+		lookAt([0, 9, 26], [0, 3, -6]),
+	),
+	eye: [0, 9, 26],
+	sun: [0.3, 0.8, 0.4],
+	width: 1920,
+	height: 1080,
+};
+const told = (beside: Partial<SketchbookSettings> = {}) =>
+	sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...beside }, frame);
+const f = Math.fround;
+
+/** An effect as a place reads one with every setting its default. */
+const EFFECT_DEFAULTS: SketchbookEffectSettings = {
+	intensity: 1,
+	lineWidth: 1.6,
+	lineColor: [46 / 255, 38 / 255, 34 / 255],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
+	wash: 0.6,
+	paperTone: [244 / 255, 238 / 255, 226 / 255],
+	edgeFade: 0.3,
+	distanceFade: 0,
+	selection: "None",
+	hatchStyle: "Crosshatch",
+	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
+};
+
+describe("SketchbookEffect's SpotColor", () => {
+	it("is a colour under the spot blacks' heading, LineColor's default, used with spot blacks", () => {
+		expect(setting("SpotColor")).toMatchObject({ kind: "color", default: [46, 38, 34] });
+		expect(setting("SpotColor").default).toEqual(setting("LineColor").default);
+		const hatching = heading("SpotColor");
+		expect(hatching?.name).toBe("Hatching");
+		const at = hatching?.settings.indexOf("SpotColor") ?? -1;
+		expect(hatching?.settings[at - 1]).toBe("SpotBlacks");
+		expect(setting("SpotColor").appliesWhen).toEqual([
+			{ setting: "SpotBlacks", above: 0 },
+			{ setting: "ShadingTransparency", below: 1 },
+		]);
+	});
+
+	it("is LineColor's default as the page has it, and the effect's own when it has one", () => {
+		expect(SKETCHBOOK_DEFAULTS.spotColor).toEqual(SKETCHBOOK_DEFAULTS.lineColor);
+		expect(sketchbookSettings(EFFECT_DEFAULTS).spotColor).toEqual(SKETCHBOOK_DEFAULTS.lineColor);
+		const white = sketchbookSettings({ ...EFFECT_DEFAULTS, spotColor: [1, 1, 1] });
+		expect(white.spotColor).toEqual([1, 1, 1]);
+		// The lines' ink is not the spot blacks'.
+		expect(white.lineColor).toEqual(SKETCHBOOK_DEFAULTS.lineColor);
+	});
+
+	it("is told to the page in a block of its own, apart from the lines' ink", () => {
+		const page = told({ spotColor: [0.9, 0.2, 0.1], lineColor: [0.1, 0.2, 0.3] });
+		expect(Array.from(page.subarray(144, 147))).toEqual([f(0.9), f(0.2), f(0.1)]);
+		expect(Array.from(page.subarray(32, 35))).toEqual([f(0.1), f(0.2), f(0.3)]);
+		// At the defaults, the very numbers the lines' ink is told as.
+		const d = told();
+		expect(Array.from(d.subarray(144, 147))).toEqual(Array.from(d.subarray(32, 35)));
+	});
+
+	it("is what the page fills spot blacks with, in every page, whatever a part's own LineColor", () => {
+		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
+			expect(wgsl).toContain("spot: vec4f,");
+			const fill = wgsl.slice(wgsl.indexOf("// Spot blacks:"), wgsl.indexOf("// The hatching's layer"));
+			expect(fill).toContain("sk.spot.rgb");
+			expect(fill).not.toContain("sk.ink.rgb");
+			expect(fill).not.toContain("inkNow");
+		}
+	});
+});

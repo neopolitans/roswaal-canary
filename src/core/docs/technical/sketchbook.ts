@@ -23,7 +23,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
 	slotFloats: 24,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
-	uniformFloats: 144,
+	uniformFloats: 148,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
 	textureSize: 512,
 	/** Studs past which creases thin and strokes let go (SKETCHBOOK_DEFAULTS.lineReach). */

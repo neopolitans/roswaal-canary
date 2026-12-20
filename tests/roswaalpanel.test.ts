@@ -158,6 +158,7 @@ describe("when a setting does anything", () => {
 			BoilRate: "Used when Boil is above 0.",
 			FocusShape: "Used when FocusDistance is above 0.",
 			TransitionWidth: "Used when TransitionStyle is not Automatic or Hard.",
+			SpotColor: "Used when SpotBlacks is above 0 and ShadingTransparency is below 1.",
 		});
 		const perPart = {
 			LineStyle: "Used when Keep is not Keep.",
@@ -210,6 +211,7 @@ describe("when a setting does anything", () => {
 			"FocusShape",
 			"InFocusRadius",
 			"LineFadeLength",
+			"SpotColor",
 			"TransitionWidth",
 		]);
 		// Turned on, each is used.
@@ -221,6 +223,7 @@ describe("when a setting does anything", () => {
 			LineStyle: "Brush",
 			LineFade: "Ends",
 			TransitionStyle: "Soft",
+			SpotBlacks: 0.5,
 		};
 		expect(SKETCH.settings.filter((s) => unmetConditions(s, on).length > 0)).toEqual([]);
 	});

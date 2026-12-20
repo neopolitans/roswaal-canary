@@ -17,6 +17,7 @@ import {
 	type SceneKind,
 	type SceneMesh,
 } from "../../core/scene.js";
+import type { TerrainBlock } from "../../core/terrainScene.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
 import type { Handles } from "./handles.js";
@@ -211,6 +212,12 @@ export interface ViewRenderer {
 	 * them: rows naming one are drawn as it from then on, the rest as boxes.
 	 */
 	setMeshes(meshes: ReadonlyMap<number, MeshGeometry>): void;
+	/**
+	 * Terrain's blocks, each drawn as a part is (see `terrainScene.ts`),
+	 * given whole each time: a block the view holds already, the same
+	 * object, is kept as it is. Kept across `setScene`.
+	 */
+	setTerrain?(blocks: readonly TerrainBlock[]): void;
 	/** Whether the place's post effects are drawn: Settings › Graphics. */
 	setPostEffects(on: boolean): void;
 	/** The quality level's render distance and sun shadows: see quality.ts. */
@@ -1083,6 +1090,28 @@ export function skyDirections(): number[][] {
 }
 
 /** The box round every solid part, or null for a place with none. */
+/** Two boxes' box; either may be none. */
+export function unionBox(
+	a: { min: number[]; max: number[] } | null,
+	b: { min: readonly number[]; max: readonly number[] } | null,
+): { min: number[]; max: number[] } | null {
+	if (!a) return b ? { min: [...b.min], max: [...b.max] } : null;
+	if (!b) return a;
+	return {
+		min: a.min.map((v, i) => Math.min(v, b.min[i])),
+		max: a.max.map((v, i) => Math.max(v, b.max[i])),
+	};
+}
+
+/** The box round terrain's blocks; none for none. */
+export function terrainBox(
+	blocks: Iterable<TerrainBlock>,
+): { min: number[]; max: number[] } | null {
+	let box: { min: number[]; max: number[] } | null = null;
+	for (const b of blocks) box = unionBox(box, b);
+	return box;
+}
+
 export function sceneBox(scene: PlaceScene): { min: number[]; max: number[] } | null {
 	const min = [Infinity, Infinity, Infinity];
 	const max = [-Infinity, -Infinity, -Infinity];

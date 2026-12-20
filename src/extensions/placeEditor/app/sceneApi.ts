@@ -8,6 +8,7 @@ import { apiRequest } from "../../../app/api.js";
 import type { LightingParams } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
 import { applyScenePatch, type ScenePatch } from "../core/sceneDiff.js";
+import type { TerrainData } from "../core/terrainScene.js";
 
 /** The place's scene as the viewer was last sent it, which `placeScene` can be sent the changes to. */
 export interface SceneSince {
@@ -93,4 +94,12 @@ function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
+}
+
+/** What `GET /place/terrain` answers: Workspace's Terrain's grid and colours, or none. */
+export async function placeTerrain(stamp: string): Promise<TerrainData | null> {
+	const answer = await apiRequest<{ terrain: TerrainData | null }>(
+		`/api/place/terrain?stamp=${encodeURIComponent(stamp)}`,
+	);
+	return answer.terrain;
 }

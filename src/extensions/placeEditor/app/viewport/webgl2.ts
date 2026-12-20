@@ -31,6 +31,7 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
+import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import {
 	AA_GLSL,
 	AA_VS,
@@ -230,6 +231,8 @@ import {
 	skyBlock,
 	splitByMesh,
 	TEXTURE_FILTER,
+	terrainBox,
+	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
 } from "./view.js";
@@ -455,6 +458,25 @@ vec2 faceUv(vec3 local, vec3 ln) {
 	if (a.x >= a.z) return local.zy;
 	return local.xy;
 }
+#ifdef TERRAIN
+// Terrain's texture from three sides, each looked up only where it shows:
+// as WebGpuView's terrainLook. Gradients given, the branches not uniform.
+vec4 terrainLook(vec3 p, vec3 n, float studs, float layer) {
+	vec3 w = abs(n);
+	w = w * w;
+	w = w * w;
+	w /= w.x + w.y + w.z;
+	w = mix(vec3(0.0), w, step(vec3(0.03), w));
+	vec3 q = p / studs;
+	vec3 dx = dFdx(p) / studs;
+	vec3 dy = dFdy(p) / studs;
+	vec4 c = vec4(0.0);
+	if (w.y > 0.0) c += w.y * textureGrad(looks, vec3(q.xz, layer), dx.xz, dy.xz);
+	if (w.x > 0.0) c += w.x * textureGrad(looks, vec3(q.zy, layer), dx.zy, dy.zy);
+	if (w.z > 0.0) c += w.z * textureGrad(looks, vec3(q.xy, layer), dx.xy, dy.xy);
+	return c / max(w.x + w.y + w.z, 1e-4);
+}
+#endif
 const vec3 LAVA = vec3(1.0, 0.1, 0.02);
 const vec3 LAVA_HOT = vec3(1.0, 0.45, 0.1);
 vec3 lavaLight(float m) { return mix(LAVA, LAVA_HOT, m * m) * m; }
@@ -914,7 +936,11 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	// A texture once its layer has loaded; the material's own pattern until then.
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
+#ifdef TERRAIN
+	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)));
+#else
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
+#endif
 	// The pattern only where something reads it, as WebGPU's: its x and y for
 	// grain, its z for CrackedLava's light, which only CrackedLava's (14) gives.
 	// Every pixel worked out its material's pattern, whatever the switches.
@@ -1108,6 +1134,22 @@ void main() {
 	vLook = look;
 	vLocal = pos * s;
 	vLNormal = nrm;
+	// A terrain vertex: its normal, material and colour in its normal's slot,
+	// as WebGpuView's shade reads them (terrainScene.ts's packTerrainLook).
+	if (nrm.z < -1.5) {
+		uint k = uint(-nrm.z - 1.5);
+		vec3 tn = vec3(nrm.xy, 1.0 - abs(nrm.x) - abs(nrm.y));
+		float t = max(-tn.z, 0.0);
+		tn.x += tn.x >= 0.0 ? -t : t;
+		tn.y += tn.y >= 0.0 ? -t : t;
+		tn = normalize(tn);
+		vNormal = tn;
+		vLNormal = tn;
+		vLook = k & 63u;
+		// Not over triangle density's share.
+		if (tris < 0.5) vColour = pow(vec3(float((k >> 6u) & 63u), float((k >> 12u) & 63u), float((k >> 18u) & 63u)) / 63.0, vec3(2.2));
+		vLocal = vWorld;
+	}
 	// A handle's depth squeezed into the front hundredth, as in WebGpuView:
 	// by 1 where depth is reversed.
 #ifdef LOG_DEPTH
@@ -2058,13 +2100,16 @@ function quarterOf(w: number, h: number): [number, number] {
 }
 
 /** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
-export function mainSources(bits?: number): { vs: string; fs: string } {
+export function mainSources(bits?: number, terrain = false): { vs: string; fs: string } {
 	return {
 		vs: VS,
 		fs:
 			bits === undefined
 				? FS
-				: FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`),
+				: FS.replace(
+						"#version 300 es\n",
+						`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
+					),
 	};
 }
 
@@ -4326,6 +4371,8 @@ export class WebGl2View implements ViewRenderer {
 	setScene(scene: PlaceScene, moving = false): void {
 		const gl = this.gl;
 		for (const d of [...this.draws, ...this.clear, ...this.glass, ...this.ghosts]) {
+			// Terrain's are kept, as they are not the scene's: see setTerrain.
+			if (this.terrainOwn.has(d)) continue;
 			gl.deleteVertexArray(d.vao);
 			if (d.wire.edges) gl.deleteVertexArray(d.wire.edges.vao);
 		}
@@ -4337,7 +4384,7 @@ export class WebGl2View implements ViewRenderer {
 		if (!moving && key !== this.skyKey) {
 			this.skyKey = key;
 			this.skyDirty = true;
-			this.box = sceneBox(scene);
+			this.box = this.placeBounds();
 			// What parts fill, again, and every cascade with it, as which of their
 			// cells are filled follows the parts: not while a drag moves them.
 			this.occ = null;
@@ -4410,6 +4457,8 @@ export class WebGl2View implements ViewRenderer {
 					this.glowDraws.push(made);
 			}
 		}
+		// Terrain's blocks after the parts, drawn by every pass as they are.
+		for (const d of this.terrainOwn) this.draws.push(d);
 		this.ghosts = [];
 		const ghost = (
 			mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array },
@@ -5828,7 +5877,7 @@ export class WebGl2View implements ViewRenderer {
 		this.nearCentre = centre;
 		if (which.near) this.redrawn.nearMaps++;
 		if (which.far) this.redrawn.farMaps++;
-		const box = this.scene ? sceneBox(this.scene) : null;
+		const box = this.placeBounds();
 		this.skyData = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], false);
 		if (box) nearSkyInto(this.skyData, box, centre, false);
 		if (!box || !this.skyMaps) return;
@@ -6700,6 +6749,10 @@ void main() {
 		const bits = this.litBits();
 		while (this.mainFor(bits) === this.generic && this.mainsBuilding.has(bits))
 			await new Promise((resolve) => setTimeout(resolve, 8));
+		// Terrain's own, where the place has terrain.
+		if (this.terrainOwn.size > 0)
+			while (this.mainFor(bits, true) === this.generic && this.mainsBuilding.has(bits + 2 ** 32))
+				await new Promise((resolve) => setTimeout(resolve, 8));
 	}
 
 	/**
@@ -6726,16 +6779,21 @@ void main() {
 	 * view is drawn again once it has. Linked in the background where the
 	 * browser can (KHR_parallel_shader_compile); otherwise here, once a set.
 	 */
-	private mainFor(bits: number): Program {
-		const built = this.mains.get(bits);
+	private mainFor(bits: number, terrain = false): Program {
+		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a u32's bits.
+		const key = terrain ? bits + 2 ** 32 : bits;
+		const built = this.mains.get(key);
 		if (built) return built;
 		const gl = this.gl;
-		const fs = FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`);
+		const fs = FS.replace(
+			"#version 300 es\n",
+			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
+		);
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
 			COMPLETION_STATUS_KHR: number;
 		} | null;
-		if (parallel && !this.mainsBuilding.has(bits)) {
-			this.mainsBuilding.add(bits);
+		if (parallel && !this.mainsBuilding.has(key)) {
+			this.mainsBuilding.add(key);
 			const program = gl.createProgram()!;
 			const shaders = (
 				[
@@ -6761,7 +6819,7 @@ void main() {
 		const job = this.linked.get(`${VS}\0${fs}`);
 		if (parallel && job && !gl.getProgramParameter(job.program, parallel.COMPLETION_STATUS_KHR))
 			return this.generic;
-		this.mainsBuilding.delete(bits);
+		this.mainsBuilding.delete(key);
 		let prog = this.generic;
 		try {
 			prog = this.link(VS, fs);
@@ -6775,7 +6833,7 @@ void main() {
 			console.warn("Place Editor: the main program for these switches did not build.", err);
 			this.noteGpuError(`The program for switches ${bits} did not build: ${String(err)}`);
 		}
-		this.mains.set(bits, prog);
+		this.mains.set(key, prog);
 		return prog;
 	}
 
@@ -6888,20 +6946,28 @@ void main() {
 		sky = false,
 	): void {
 		const gl = this.gl;
+		// Terrain with its own program once linked (mainFor's TERRAIN); with the parts' until then.
+		const terrain = this.terrainOwn.size > 0 ? this.mainFor(this.litBits(), true) : this.generic;
+		const own = terrain !== this.generic;
+		const parts = own ? this.draws.filter((d) => !this.terrainOwn.has(d)) : this.draws;
+		const shade = () => {
+			this.use(this.main, camera, false);
+			this.solids(parts);
+			if (!own) return;
+			this.use(terrain, camera, false);
+			this.solids([...this.terrainOwn]);
+			this.use(this.main, camera, false);
+		};
 		if (this.pre) {
 			// The solid parts' depth first, then lit only where nearest: each
 			// pixel shaded once, for the surface it shows.
 			this.depthOnly(camera, this.draws);
-			this.use(this.main, camera, false);
 			gl.depthFunc(gl.EQUAL);
 			gl.depthMask(false);
-			this.solids();
+			shade();
 			gl.depthMask(true);
 			gl.depthFunc(this.nearer);
-		} else {
-			this.use(this.main, camera, false);
-			this.solids();
-		}
+		} else shade();
 		this.count(this.draws);
 		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera, false);
 		// What glows among the solid parts, against their depth and their
@@ -7110,6 +7176,76 @@ void main() {
 	private skyImages!: WebGLTexture;
 	private skyOn = false;
 	private sunTexture!: WebGLTexture;
+
+	/** Terrain's blocks and their draws, by block: see setTerrain. */
+	private terrainDraws = new Map<
+		string,
+		{ block: TerrainBlock; draw: WebGl2View["draws"][number]; buffers: WebGLBuffer[] }
+	>();
+	/** The terrain's draws, kept across setScene, which leaves them to setTerrain to delete. */
+	private terrainOwn = new Set<WebGl2View["draws"][number]>();
+	/** The box round terrain's blocks. */
+	private terrainBounds: { min: number[]; max: number[] } | null = null;
+
+	/** The place's box, its parts' and its terrain's. */
+	private placeBounds(): { min: number[]; max: number[] } | null {
+		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
+	}
+
+	setTerrain(blocks: readonly TerrainBlock[]): void {
+		const gl = this.gl;
+		if (!gl) return;
+		const next = new Map<
+			string,
+			{ block: TerrainBlock; draw: WebGl2View["draws"][number]; buffers: WebGLBuffer[] }
+		>();
+		for (const block of blocks) {
+			const had = this.terrainDraws.get(block.key);
+			if (had && had.block === block) {
+				next.set(block.key, had);
+				continue;
+			}
+			const vb = this.buffer(gl.ARRAY_BUFFER, block.vertices);
+			const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, block.indices);
+			const ib = this.buffer(gl.ARRAY_BUFFER, terrainRow(block.origin));
+			next.set(block.key, {
+				block,
+				buffers: [vb, eb, ib],
+				draw: {
+					vao: this.vao(vb, ib, eb),
+					indexCount: block.indices.length,
+					type: gl.UNSIGNED_INT,
+					count: 1,
+					wire: {
+						mesh: { vertices: block.vertices, indices: block.indices },
+						vertices: vb,
+						instances: ib,
+					},
+					chunks: [{ first: 0, count: 1, min: [...block.min], max: [...block.max] }],
+				},
+			});
+		}
+		for (const [key, had] of this.terrainDraws) {
+			if (next.get(key) === had) continue;
+			gl.deleteVertexArray(had.draw.vao);
+			if (had.draw.wire.edges) gl.deleteVertexArray(had.draw.wire.edges.vao);
+			for (const b of had.buffers) gl.deleteBuffer(b);
+		}
+		const old = this.terrainOwn;
+		this.terrainDraws = next;
+		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
+		this.terrainBounds = terrainBox(blocks);
+		// Into the scene's draws where the old ones were: no part's buffers made again.
+		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
+		// The sky's and sun's maps, the light's and the reflections, as for parts moved.
+		this.box = this.placeBounds();
+		this.skyDirty = true;
+		this.occ = null;
+		this.occAt = null;
+		this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+		this.depthImage = null;
+		this.onRedraw?.();
+	}
 
 	/** The meshes rows name, by their place in the scene's list. */
 	private meshes: ReadonlyMap<number, MeshGeometry> = new Map();

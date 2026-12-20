@@ -32,6 +32,7 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
+import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { shaderHash } from "../../shaderEvent.js";
 import {
 	AA_WGSL,
@@ -355,6 +356,8 @@ import {
 	TEXTURE_FILTER,
 	TIMER_SAMPLE,
 	type TimerMode,
+	terrainBox,
+	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
 	wholeSkyBlock,
@@ -2293,6 +2296,9 @@ struct U {
 // read from debug.y. The two agree whenever a built one is drawn with, as
 // litBits and debug.y both come from the same switches through lampBit.
 override FEATURES: u32 = 0xffffffffu;
+// Terrain's own pipelines (WebGpuView.terrainPairFor): its textures mapped
+// from three sides. False in every other, so none of its code is in theirs.
+override TERRAIN: bool = false;
 fn has(bit: u32) -> bool {
 	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
 	return (FEATURES & bit) != 0u;
@@ -3230,7 +3236,28 @@ fn shade(v: VIn) -> VOut {
 	// Where on the part, in studs from its middle, for its material's pattern.
 	o.local = v.pos * s;
 	o.lnormal = v.nrm;
+	// A terrain vertex (terrainScene.ts's packTerrainLook): its normal folded
+	// into x and y, its material and colour in a z below -1.5, which no
+	// part's unit normal reaches. Its pattern by where it is in the world, so
+	// one block's meets the next's.
+	if (v.nrm.z < -1.5) {
+		let k = u32(-v.nrm.z - 1.5);
+		let n = terrainNormal(v.nrm.xy);
+		o.normal = n;
+		o.lnormal = n;
+		o.look = k & 63u;
+		o.colour = pow(vec3f(f32((k >> 6u) & 63u), f32((k >> 12u) & 63u), f32((k >> 18u) & 63u)) / 63.0, vec3f(2.2));
+		o.local = o.world;
+	}
 	return o;
+}
+// A normal folded onto an octahedron (terrainScene.ts's octahedron), unfolded.
+fn terrainNormal(e: vec2f) -> vec3f {
+	var n = vec3f(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+	let t = max(-n.z, 0.0);
+	n.x = n.x + select(t, -t, n.x >= 0.0);
+	n.y = n.y + select(t, -t, n.y >= 0.0);
+	return normalize(n);
 }
 // Scene reflections: the place round the camera, its alpha 0 where nothing
 // was drawn and the sky shows. A blank cube while the cube itself is drawn.
@@ -3497,6 +3524,27 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 	if (a.x >= a.z) { return local.zy; }
 	return local.xy;
 }
+// Terrain's texture, mapped from the three sides (triplanar): each side's
+// map weighted by how squarely the surface faces it, so a slope blends from
+// one to the next where a part's face takes one. Each side looked up only
+// where it shows: a flat field one lookup, a slope two, a corner three.
+// Gradients given, as the branches are not uniform, the mip bias in them.
+fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32) -> vec4f {
+	let a = abs(n);
+	var w = a * a;
+	w = w * w;
+	w = w / (w.x + w.y + w.z);
+	let w0 = select(vec3f(0.0), w, w > vec3f(0.03));
+	let q = p / studs;
+	let k = exp2(u.lod.x) / studs;
+	let dx = dpdx(p) * k;
+	let dy = dpdy(p) * k;
+	var c = vec4f(0.0);
+	if (w0.y > 0.0) { c = c + w0.y * textureSampleGrad(looks, lookSampler, q.xz, layer, dx.xz, dy.xz); }
+	if (w0.x > 0.0) { c = c + w0.x * textureSampleGrad(looks, lookSampler, q.zy, layer, dx.zy, dy.zy); }
+	if (w0.z > 0.0) { c = c + w0.z * textureSampleGrad(looks, lookSampler, q.xy, layer, dx.xy, dy.xy); }
+	return c / max(w0.x + w0.y + w0.z, 1e-4);
+}
 // CrackedLava's light, where its cracks are: deep red at their edges, orange at their hearts.
 const LAVA = vec3f(1.0, 0.1, 0.02);
 const LAVA_HOT = vec3f(1.0, 0.45, 0.1);
@@ -3542,7 +3590,12 @@ fn surface(i: VOut) -> vec4f {
 	// A texture once its layer has loaded; the material's own pattern until then.
 	let uv = faceUv(i.local, i.lnormal);
 	let layer = i32(b.w) - 1;
-	let look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
+	var look: vec4f;
+	if (TERRAIN) {
+		look = terrainLook(i.local, i.lnormal, tex.x, max(layer, 0));
+	} else {
+		look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
+	}
 	// The pattern only where something reads it: its x and y for grain, its z
 	// for CrackedLava's light, which only CrackedLava's own (14) gives. Left
 	// out of a place with neither, and with grain off out of every material
@@ -5432,6 +5485,11 @@ export class WebGpuView implements ViewRenderer {
 			this.darkFor(bits);
 			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
 		}
+		// Terrain's own, where the place has terrain (terrainPairFor).
+		if (this.terrainOwn.size > 0) {
+			this.terrainPairFor(bits);
+			waits.push(this.terrainPending.get(bits) ?? Promise.resolve());
+		}
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
 		// first use: what is timed is drawn with them, not with what stands in.
@@ -5531,8 +5589,15 @@ export class WebGpuView implements ViewRenderer {
 				FEATURE_BIT.lightHighlights
 			);
 		if (!this.glowing)
-			bits &= ~(FEATURE_BIT.neon | FEATURE_BIT.neonGlow | FEATURE_BIT.lava | FEATURE_BIT.lavaHalo);
-		if (!this.grainy) bits &= ~FEATURE_BIT.grain;
+			bits &= ~(
+				FEATURE_BIT.neon |
+				FEATURE_BIT.neonGlow |
+				// CrackedLava's own light kept for terrain's: its halo is the parts' alone.
+				(this.terrainLava ? 0 : FEATURE_BIT.lava) |
+				FEATURE_BIT.lavaHalo
+			);
+		// Every terrain material has a grain.
+		if (!this.grainy && this.terrainOwn.size === 0) bits &= ~FEATURE_BIT.grain;
 		// An SSREffect drawn: a bit no switch has, as the grid's are.
 		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
 		return this.lampBit(bits);
@@ -6883,6 +6948,8 @@ export class WebGpuView implements ViewRenderer {
 			...this.ghosts,
 			...this.glowDraws,
 		]) {
+			// Terrain's are kept, as they are not the scene's: see setTerrain.
+			if (this.terrainOwn.has(d)) continue;
 			for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
 			d.edges?.buffer.destroy();
 		}
@@ -6899,7 +6966,7 @@ export class WebGpuView implements ViewRenderer {
 		if (!moving && key !== this.skyKey) {
 			this.skyKey = key;
 			this.skyDirty = true;
-			this.box = sceneBox(scene);
+			this.box = this.placeBounds();
 			// What parts fill, again, and every cascade with it, as which of their
 			// cells are filled follows the parts: not while a drag moves them.
 			this.occ = null;
@@ -7011,6 +7078,8 @@ export class WebGpuView implements ViewRenderer {
 			if (drawn && fade && from !== undefined)
 				this.fades.push(this.meshFade(slot, from, drawn, fade.layout));
 		}
+		// Terrain's blocks after the parts, drawn by every pass as they are.
+		for (const d of this.terrainOwn) this.draws.push(d);
 		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
 		this.ghosts = [];
 		const ghost = (
@@ -7518,6 +7587,71 @@ fn at(c: vec2i) -> u32 {
 		over.setBindGroup(0, this.hlGroups.overlay);
 		over.draw(3);
 		over.end();
+	}
+
+	/** Terrain's blocks and their draws, by block: see setTerrain. */
+	private terrainDraws = new Map<string, { block: TerrainBlock; draw: Draw }>();
+	/** The terrain's draws, kept across setScene, which leaves them to setTerrain to destroy. */
+	private terrainOwn = new Set<Draw>();
+	/** The box round terrain's blocks. */
+	private terrainBounds: { min: number[]; max: number[] } | null = null;
+	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
+	private terrainLava = false;
+
+	/** The place's box, its parts' and its terrain's. */
+	private placeBounds(): { min: number[]; max: number[] } | null {
+		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
+	}
+
+	setTerrain(blocks: readonly TerrainBlock[]): void {
+		if (!this.device) return;
+		const next = new Map<string, { block: TerrainBlock; draw: Draw }>();
+		for (const block of blocks) {
+			const had = this.terrainDraws.get(block.key);
+			if (had && had.block === block) {
+				next.set(block.key, had);
+				continue;
+			}
+			const mesh = { vertices: block.vertices, indices: block.indices };
+			next.set(block.key, {
+				block,
+				draw: {
+					mesh,
+					vertices: this.make(block.vertices, BUFFER.VERTEX),
+					indices: this.make(block.indices, BUFFER.INDEX),
+					indexCount: block.indices.length,
+					format: "uint32",
+					instances: this.make(terrainRow(block.origin), BUFFER.VERTEX),
+					count: 1,
+					chunks: [{ first: 0, count: 1, min: [...block.min], max: [...block.max] }],
+				},
+			});
+		}
+		for (const [key, had] of this.terrainDraws) {
+			if (next.get(key) === had) continue;
+			for (const b of [had.draw.vertices, had.draw.indices, had.draw.instances]) b.destroy();
+			had.draw.edges?.buffer.destroy();
+		}
+		const old = this.terrainOwn;
+		this.terrainDraws = next;
+		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
+		this.terrainBounds = terrainBox(blocks);
+		const lava = MATERIALS.findIndex((m) => m.name === "CrackedLava");
+		this.terrainLava = blocks.some((b) => b.rows.includes(lava));
+		// Into the scene's draws where the old ones were: no part's buffers made again.
+		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
+		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
+		// The sky's and sun's maps, the light's and the reflections, as for parts moved.
+		this.box = this.placeBounds();
+		this.skyDirty = true;
+		this.occ = null;
+		this.occAt = null;
+		this.spreadAt = null;
+		this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+		this.glowHeld = false;
+		this.placeHeld = false;
+		this.depthImage = null;
+		this.onRedraw?.();
 	}
 
 	/** The meshes rows name, by their place in the scene's list. */
@@ -9854,7 +9988,7 @@ fn at(c: vec2i) -> u32 {
 		// first comes within the box's reach of a part, or leaves every one.
 		const frozen = this.render.freezeShadows;
 		if (partsMoved || this.placeBox === undefined) {
-			this.placeBox = this.scene ? sceneBox(this.scene) : null;
+			this.placeBox = this.placeBounds();
 			this.farAsked = null;
 			this.coarseStale = true;
 		}
@@ -10391,17 +10525,25 @@ fn at(c: vec2i) -> u32 {
 					const use = p ?? lit;
 					return lean ? use.solidWrite : use.solid;
 				};
+				// Terrain with its own texture lookups once they are built (see
+				// terrainPairFor); with the parts' until then.
+				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairFor(litBits) : null;
+				const parts = terrainPipes ? this.steadyParts() : this.steady;
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
 					this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
-					this.solids(pass);
+					this.solids(pass, parts);
 				} else {
 					this.setLit(pass, pick(grid));
-					this.solids(pass, this.steady, false, this.runsGrid, true);
+					this.solids(pass, parts, false, this.runsGrid, true);
 					this.setLit(pass, pick(this.darkFor(litBits)));
-					this.solids(pass, this.steady, false, this.runsDark, true);
+					this.solids(pass, parts, false, this.runsDark, true);
 					// The rest, and every draw no group has (one with no chunks), whole.
 					this.setLit(pass, pick(null));
-					this.solids(pass, this.steady, false, this.runsRest);
+					this.solids(pass, parts, false, this.runsRest);
+				}
+				if (terrainPipes) {
+					this.setLit(pass, pick(terrainPipes));
+					this.solids(pass, [...this.terrainOwn]);
 				}
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
@@ -13735,6 +13877,61 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		return null;
 	}
 
+	/** Terrain's lit pipelines, by the switches' bits: see terrainPairFor. */
+	private terrainPairs = new Map<number, SolidPair | null>();
+	private terrainPending = new Map<number, Promise<unknown>>();
+
+	/**
+	 * Terrain's solid pipelines for these switches: the parts' own, built
+	 * with TERRAIN, which maps its textures from three sides (terrainLook)
+	 * where the parts' map from one. Null while compiling. Only a place with
+	 * terrain asks; the parts' pipelines never carry its lookups.
+	 */
+	private terrainPairFor(features: number): SolidPair | null {
+		const built = this.terrainPairs.get(features);
+		if (built !== undefined) return built;
+		this.terrainPairs.set(features, null);
+		const make = (kind: "solid" | "solidWrite") => {
+			const plain = this.litDescs[kind];
+			if (!plain) return Promise.reject(new Error(`no ${kind}`));
+			const desc = this.ssrDesc(kind, plain, features);
+			const fragment = desc.fragment!;
+			return this.device.createRenderPipelineAsync({
+				...desc,
+				fragment: {
+					...fragment,
+					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
+					constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
+				},
+			});
+		};
+		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
+			([solid, solidWrite]) => {
+				if (features & FEATURE_BIT.ssr) for (const p of [solid, solidWrite]) this.ssrPipes.add(p);
+				this.terrainPairs.set(features, { solid, solidWrite });
+				this.onRedraw?.();
+			},
+			// Not built: terrain goes on drawing with the parts' pipelines.
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`Terrain's pipelines for ${features} did not build: ${String(err)}`);
+			},
+		);
+		this.terrainPending.set(features, pending);
+		return null;
+	}
+
+	/** The camera's draws without terrain's, kept for the list they were taken from. */
+	private partsOf: { from: Draw[]; parts: Draw[] } | null = null;
+	private steadyParts(): Draw[] {
+		if (this.partsOf?.from !== this.steady)
+			this.partsOf = {
+				from: this.steady,
+				parts: this.steady.filter((d) => !this.terrainOwn.has(d)),
+			};
+		return this.partsOf.parts;
+	}
+
 	/** gridOnceShader's module, made the first time a pipeline asks for it. */
 	private gridOnceModule?: GPUShaderModule;
 
@@ -16887,7 +17084,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		eyeY: number,
 	): GPUCommandEncoder {
 		if (this.render.freezeShadows) return encoder;
-		const box = this.scene ? sceneBox(this.scene) : null;
+		const box = this.placeBounds();
 		if (!box) return encoder;
 		const q = this.device.queue;
 		const other = (1 - this.nearSet) * SKY_VIEWS;
@@ -17036,7 +17233,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		this.skyDirty = false;
 		this.sunDirty = false;
 		const q = this.device.queue;
-		const box = this.scene ? sceneBox(this.scene) : null;
+		const box = this.placeBounds();
 		this.placeBox = box;
 		const reach = skyReachAt(eyeY);
 		if (partsChanged) this.wholeDrawn = false;

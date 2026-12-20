@@ -61,9 +61,12 @@ const URLS: Record<string, string> = {
 	Snow: new URL("./textures/Snow.jpg", import.meta.url).href,
 };
 
-/** The texture layers the place's parts use, so only those are fetched. */
-export function layersUsed(scene: PlaceScene): number[] {
-	const rows = new Set<number>();
+/**
+ * The texture layers the place's parts use, so only those are fetched, and
+ * those of `more` rows in MATERIALS: terrain's materials.
+ */
+export function layersUsed(scene: PlaceScene, more: Iterable<number> = []): number[] {
+	const rows = new Set<number>(more);
 	for (const set of [scene.kinds, scene.translucent])
 		for (const k of SCENE_KINDS) {
 			const { data, count } = set[k];

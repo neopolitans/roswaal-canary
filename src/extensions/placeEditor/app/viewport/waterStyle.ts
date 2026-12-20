@@ -149,7 +149,9 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 	let cosv = clamp(dot(n, v), 0.0, 1.0);
 	let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
 	let e = waterEdge(i.world, i.depth);
-	// Every derivative here, before any branch.
+	// Every derivative here, before any branch. fe also keeps each line along
+	// the edge a few pixels wide where the water is seen edge on: there a
+	// stud of foam is less than a pixel tall.
 	let fe = max(fwidth(e), 1e-3);
 	// How deep it looks, 0 to 1: by the water under it, lighter as the eye looks across it.
 	let glance = 1.0 - clamp(abs(v.y), 0.0, 1.0);
@@ -190,9 +192,9 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		// tilt would spread it over much of the view.
 		let glint = spec * (0.3 + 1.4 * textureSample(waveMap, waveSampler, i.world.xz * 0.9).b) * mix(0.7, 1.0, smoothstep(15.0, 80.0, d));
 		let ew = e + raw.x * w * 0.18;
-		let band = inkLine(ew, w * 0.5, fe);
+		let band = inkLine(ew, max(w * 0.7, fe * 2.5), fe);
 		let ph = fract(time * 0.2);
-		let ring = inkLine(abs(ew - w * (0.8 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
+		let ring = inkLine(abs(ew - w * (1.0 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
 		let foam = max(band, ring) * hasFoam;
 		col = mix(col, ws.foam.rgb, foam);
 		// Laid over the bands, not mixed into them: near white, and lit by the sun past the shading.
@@ -210,11 +212,11 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let fcr = fr.x * 0.8 + fr.y * 0.6;
 		// Each crossing's one side alone: arcs, not rings.
 		let crest = inkLine(abs(cr - 0.9), 0.05, fcr) * smoothstep(0.0, 0.25, raw.y - raw.x * 0.3) * (1.0 - smoothstep(0.15, 0.4, fcr)) * smoothstep(0.0, 0.12, wu.look.x);
-		let edge = ow + w * (0.45 + 0.9 * blob);
+		let edge = max(ow, fe * 1.5) + max(w * (0.45 + 0.9 * blob), fe * 2.5);
 		let bubbles = smoothstep(0.8, 0.84, blob) * inkLine(e, edge + w * 0.8, fe);
 		let foam = max(inkLine(e, edge, fe), bubbles) * hasFoam;
 		col = mix(col, ws.foam.rgb, max(foam, crest * 0.9));
-		ink = inkLine(e, ow, fe) * step(0.001, ow);
+		ink = inkLine(e, max(ow, fe * 1.5), fe) * step(0.001, ow);
 		cover = max(mix(0.85, 1.0, a), max(foam, ink));
 	} else if (WATER_STYLE == 3u) {
 		col = mix(ws.paper.rgb, S, 0.12);
@@ -234,7 +236,7 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let ph = fract(time * 0.2);
 		let r1 = inkLine(abs(e - ow - w * (0.7 + ph)), 0.06 + fe * 0.5, fe);
 		let r2 = inkLine(abs(e - ow - w * (1.7 + ph)), 0.05 + fe * 0.5, fe) * (1.0 - ph);
-		let edge = inkLine(e, ow, fe) * step(0.001, ow);
+		let edge = inkLine(e, max(ow, fe * 1.2), fe) * step(0.001, ow);
 		ink = max(max(max(h1, h2) * 0.85, rip * 0.9), max(max(r1, r2 * 0.7) * hasFoam, edge));
 		cover = max(mix(0.88, 1.0, a), ink);
 	} else {
@@ -245,7 +247,7 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let glaze = smoothstep(0.55 - ft, 0.55 + ft, tt);
 		col = col * (1.0 - 0.2 * glaze - 0.18 * inkLine(abs(tt - 0.55), 0.03, ft * 2.0));
 		// Paper left at the edge, the pigment pooled darker along it.
-		let stop = w * (0.5 + 0.5 * g);
+		let stop = max(w * (0.5 + 0.5 * g), fe * 2.0);
 		let paper = inkLine(e, stop, fe) * hasFoam;
 		col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
 		// Lifted to the paper where the sky or the sun shows, the sun's broken by the grain.
@@ -347,9 +349,9 @@ void main() {
 	col = mix(col, mix(S, vec3(1.0), 0.5), smoothstep(0.28, 0.32, sheenAt) * 0.7);
 	float glint = spec * (0.3 + 1.4 * texture(waveMap, vWorld.xz * 0.9).b) * mix(0.7, 1.0, smoothstep(15.0, 80.0, d));
 	float ew = e + raw.x * w * 0.18;
-	float band = inkLine(ew, w * 0.5, fe);
+	float band = inkLine(ew, max(w * 0.7, fe * 2.5), fe);
 	float ph = fract(time * 0.2);
-	float outLine = inkLine(abs(ew - w * (0.8 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
+	float outLine = inkLine(abs(ew - w * (1.0 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
 	float foam = max(band, outLine) * hasFoam;
 	col = mix(col, WS[2].rgb, foam);
 	float outer = smoothstep(0.75, 0.8, glint) * (1.0 - foam);
@@ -364,11 +366,11 @@ void main() {
 	float cr = raw.x * 0.8 + raw.y * 0.6;
 	float fcr = fr.x * 0.8 + fr.y * 0.6;
 	float crest = inkLine(abs(cr - 0.9), 0.05, fcr) * smoothstep(0.0, 0.25, raw.y - raw.x * 0.3) * (1.0 - smoothstep(0.15, 0.4, fcr)) * smoothstep(0.0, 0.12, W[1].x);
-	float edge = ow + w * (0.45 + 0.9 * blob);
+	float edge = max(ow, fe * 1.5) + max(w * (0.45 + 0.9 * blob), fe * 2.5);
 	float bubbles = smoothstep(0.8, 0.84, blob) * inkLine(e, edge + w * 0.8, fe);
 	float foam = max(inkLine(e, edge, fe), bubbles) * hasFoam;
 	col = mix(col, WS[2].rgb, max(foam, crest * 0.9));
-	ink = inkLine(e, ow, fe) * step(0.001, ow);
+	ink = inkLine(e, max(ow, fe * 1.5), fe) * step(0.001, ow);
 	cover = max(mix(0.85, 1.0, a), max(foam, ink));
 #elif WATER_STYLE == 3
 	col = mix(WS[4].rgb, S, 0.12);
@@ -384,7 +386,7 @@ void main() {
 	float ph = fract(time * 0.2);
 	float r1 = inkLine(abs(e - ow - w * (0.7 + ph)), 0.06 + fe * 0.5, fe);
 	float r2 = inkLine(abs(e - ow - w * (1.7 + ph)), 0.05 + fe * 0.5, fe) * (1.0 - ph);
-	float edge = inkLine(e, ow, fe) * step(0.001, ow);
+	float edge = inkLine(e, max(ow, fe * 1.2), fe) * step(0.001, ow);
 	ink = max(max(max(h1, h2) * 0.85, rip * 0.9), max(max(r1, r2 * 0.7) * hasFoam, edge));
 	cover = max(mix(0.88, 1.0, a), ink);
 #else
@@ -393,7 +395,7 @@ void main() {
 	col = mix(mix(S, D, smoothstep(0.05, 0.95, tt)), WS[4].rgb, 0.15);
 	float glaze = smoothstep(0.55 - ft, 0.55 + ft, tt);
 	col = col * (1.0 - 0.2 * glaze - 0.18 * inkLine(abs(tt - 0.55), 0.03, ft * 2.0));
-	float stop = w * (0.5 + 0.5 * g);
+	float stop = max(w * (0.5 + 0.5 * g), fe * 2.0);
 	float paper = inkLine(e, stop, fe) * hasFoam;
 	col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
 	col = mix(col, WS[4].rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5 * (0.3 + 1.4 * g)) * 0.6);

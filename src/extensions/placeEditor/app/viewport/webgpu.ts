@@ -7820,6 +7820,8 @@ fn at(c: vec2i) -> u32 {
 
 	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {
 		if (!this.device) return;
+		// The ground a WaterEffect's foam takes the shore from (waterFoam.ts).
+		this.water.terrain = blocks;
 		const next = new Map<string, { block: TerrainBlock; draw: Draw }>();
 		for (const block of blocks) {
 			const had = this.terrainDraws.get(block.key);

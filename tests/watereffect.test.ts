@@ -49,6 +49,7 @@ import {
 	SCENE_KINDS,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import type { TerrainBlock } from "../src/extensions/placeEditor/core/terrainBlocks.js";
 import {
 	packTerrainLook,
 	TerrainMesher,
@@ -304,6 +305,47 @@ describe("the foam field", () => {
 		expect(at(field, 180, 60)).toBe(FOAM_REACH);
 		// Its shore from the water's depth: the beach's run for its rise.
 		expect(SHORE_SLOPE).toBe(2);
+		// At the steep bank (the ground crosses the water's top at x 37.3, the
+		// water's surface starts at 38): the first texel of water half a stud
+		// out, so the foam is not under the ground.
+		expect(at(field, 37.5, 128)).toBe(0);
+		expect(at(field, 38.5, 128)).toBeCloseTo(0.5, 1);
+	});
+
+	it("takes the shore from the ground where it stands over the water's top", () => {
+		// A flat sheet of water 10 studs deep, x and z 0 to 40, and ground a stud
+		// over it from x 0 to 10: the water under the ground is shore.
+		const quad = (y: number, x1: number, extra: number) => [
+			[0, y, 0, 0, 0, extra],
+			[x1, y, 0, 0, 0, extra],
+			[x1, y, 40, 0, 0, extra],
+			[0, y, 40, 0, 0, extra],
+		];
+		const sheet: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array(quad(10, 40, 10).flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2),
+			min: [0, 10, 0],
+			max: [40, 10, 40],
+			triangles: 2,
+			border: new Int32Array(0),
+		};
+		const ground = {
+			key: "g",
+			level: 0,
+			origin: [0, 0, 0],
+			vertices: new Float32Array(quad(11, 10, 0).flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2),
+			min: [0, 11, 0],
+			max: [10, 11, 40],
+		} as unknown as TerrainBlock;
+		const open = foamField([sheet], null, [20, 20]);
+		const banked = foamField([sheet], null, [20, 20], [ground]);
+		expect(at(open, 5.5, 20)).toBeGreaterThan(5);
+		expect(at(banked, 5.5, 20)).toBe(0);
+		expect(at(banked, 10.5, 20)).toBeCloseTo(0.5, 1);
+		expect(at(banked, 12.5, 20)).toBeCloseTo(2.5, 1);
 	});
 
 	it("is made again as the camera moves past FOAM_RECENTRE, or the water or the parts change", () => {

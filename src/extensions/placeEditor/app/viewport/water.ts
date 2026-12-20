@@ -17,6 +17,7 @@
 
 import type { LightingParams } from "../../core/lighting.js";
 import type { PlaceScene } from "../../core/scene.js";
+import type { TerrainBlock } from "../../core/terrainBlocks.js";
 import {
 	underWater,
 	type WaterBlock,
@@ -77,6 +78,8 @@ export class WaterState {
 	effect: WaterEffectSettings | null = null;
 	/** Where its foam goes: the field round the camera (waterFoam.ts). */
 	readonly foam = new FoamKeeper();
+	/** Terrain's ground as drawn, which the foam field takes the shore from where it stands over the water. */
+	terrain: readonly TerrainBlock[] = [];
 
 	/**
 	 * The WaterEffect's style's number (waterEffect.ts's WATER_STYLES): 0,
@@ -104,7 +107,7 @@ export class WaterState {
 	foamFor(eye: readonly number[], scene: PlaceScene | null): FoamField | null {
 		if (!this.on || this.style() === 0) return null;
 		const now = typeof performance === "undefined" ? 0 : performance.now();
-		return this.foam.update(eye, this.blocks, scene, now, this.clock !== null);
+		return this.foam.update(eye, this.blocks, scene, now, this.clock !== null, this.terrain);
 	}
 
 	/** Whether there is water to draw. */

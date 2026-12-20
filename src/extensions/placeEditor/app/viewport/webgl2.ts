@@ -7516,6 +7516,8 @@ void main() {
 	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {
 		const gl = this.gl;
 		if (!gl) return;
+		// The ground a WaterEffect's foam takes the shore from (waterFoam.ts).
+		this.water.terrain = blocks;
 		const next = new Map<
 			string,
 			{ block: TerrainBlock; draw: WebGl2View["draws"][number]; buffers: WebGLBuffer[] }

@@ -487,7 +487,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				items: ["Ellipse", "Margins", "Corners", "Bands", "Selection"],
 				default: "Ellipse",
 				description:
-					"What EdgeFade leaves unpainted: round the screen's edges, an even margin, the corners, the top and bottom, or everything away from the selection (with nothing selected, as Ellipse).",
+					"What EdgeFade leaves unpainted: round the screen's edges, an even margin, the corners, the top and bottom, or everything away from the selection and the screen's edges (with nothing selected, as Ellipse).",
 			},
 			// Roblox's Transparency: 0 is all there, 1 is gone. All three at 0
 			// is the page; colour gone is a drawing, and shading too its lines alone.

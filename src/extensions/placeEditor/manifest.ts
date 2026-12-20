@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.155.0",
+	version: "0.156.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.156.0",
+			roswaal: "1.1.0-rc.1",
+			date: "2026-12-20",
+			text: "Roswaal objects on in every build. Properties: roswaalDrawn.ts (drawnEffects/usedMaterials shared with lighting.ts readOwnEffects; why-not reasons incl. the view's renderer/level/switches via app/effectsView.ts), categories and appliesWhen on Roswaal classes, preset match, reset to defaults. SSR: SSR_EDGE_FADE 0.15 of height with Thickness fade; SSR_SMOOTH per-material spreads, streak narrowed and skipped under a quarter texel. Sketchbook: kept/ignored/selected pixels scaled by the edge-fade measure; Selection shape min'd with Margins; screentone footprint unclamped; crease AA (4 depth reads) and SKETCHBOOK_TRAIL temporal lines while moving (one view-sized texture, made on first move).",
+		},
 		{
 			version: "0.155.0",
 			roswaal: "1.1.0-canary.420",

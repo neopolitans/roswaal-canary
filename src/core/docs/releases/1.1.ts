@@ -9,6 +9,32 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.1",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 1 for 1.1.0: Capture, SSREffect and SketchbookEffect in every build, and their Properties finished.",
+		added: [
+			"Capture, SSREffect and SketchbookEffect are on in every build, stable included. Settings › Workspace turns each off.",
+			"A Roswaal effect's Properties say when the 3D view does not draw it, and what would: WebGPU, a higher Quality level, a setting in Settings, Enabled, or a place inside Lighting.",
+			"With two effects of one kind, the first in Lighting is drawn and the others say which one it is. The same for two material objects for one material.",
+			"SketchbookEffect's settings are under headings: Effect, Lines, Hatching, Colour, Paper, Framing, Depth and Motion. A closed heading shows a dot when a setting in it is changed.",
+			"A setting that does nothing with the others as they are is dimmed, with when it is used written under it.",
+			"The preset row names the preset the settings match, or Custom. Reset puts every setting but Enabled back in one step; a changed setting's name is bold, with a reset of its own.",
+		],
+		changed: [
+			"SSREffect reflects sharply in Glass, Water, Ice, Marble, CeramicTiles, SmoothPlastic, Glacier and Foil.",
+			"SSREffect's reflections fade out over a wider band toward the screen's edges instead of ending in a line.",
+			"Versions can be release candidates: 1.1.0-rc.1 comes after every canary build and before 1.1.0.",
+		],
+		fixed: [
+			"Parts left as they are by SketchbookIgnore or Keep, and an Ignore or PaintOnly selection, end at the page's edge instead of showing in the bare margin.",
+			"The Selection fade shape fades at the screen's edges too.",
+			"Screentone no longer shimmers on large floors in the distance.",
+			"Lines on far and creased parts flicker less while the camera moves.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-canary.420",
 		date: "2026-12-19",
 		headline: "SketchbookEffect: presets, quieter reflections, a sky style and a focus.",

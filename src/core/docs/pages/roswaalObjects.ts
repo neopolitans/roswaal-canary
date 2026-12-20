@@ -243,7 +243,8 @@ export function roswaalObjectsPage(): DocPage {
 					`An instance tagged \`${DOCS_SKETCHBOOK_IGNORE_TAG}\`, and everything in it, is drawn as ` +
 					"the place draws it, not as the page. Add the tag under **Tags** in Properties, or in Studio. " +
 					"**Keep** on a SketchbookMaterialProperties does the same for a whole material, and " +
-					"**Selection** set to `Ignore` for whatever is selected.",
+					"**Selection** set to `Ignore` for whatever is selected. Past **EdgeFade** they fade to " +
+					"paper with the rest of the page.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

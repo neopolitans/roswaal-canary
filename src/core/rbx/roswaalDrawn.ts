@@ -21,7 +21,13 @@ import {
 } from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "WeatherEffect";
+export type RoswaalEffect =
+	| "SSREffect"
+	| "SketchbookEffect"
+	| "CloudEffect"
+	| "LensEffect"
+	| "MistEffect"
+	| "WeatherEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -129,8 +135,10 @@ export interface EffectsView {
 	postEffects: boolean;
 	/** The Rendering panel's Clouds, with the Sky they are part of: what a CloudEffect works on. */
 	clouds: boolean;
-	/** The first level that draws each effect. */
-	fromLevel: Readonly<Record<RoswaalEffect, number>>;
+	/** The Rendering panel's Mist, which a MistEffect is drawn under; left out, on. */
+	mist?: boolean;
+	/** The first level that draws each effect: a MistEffect is drawn at every level. */
+	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect">, number>>;
 }
 
 /** Settings › Workspace's switches for Roswaal's own objects. */
@@ -164,6 +172,9 @@ export type NotDrawn =
 	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
 	| { why: "cloudsSwitch" }
+	/** A LensEffect whose every amount is none and LetterBox None. */
+	| { why: "lensNothing" }
+	| { why: "mistSwitch" }
 	/** A WeatherEffect with nothing falling and no surface wet or under snow (`weatherDoes`). */
 	| { why: "weatherNone" };
 
@@ -191,6 +202,22 @@ export function placeClouds(workspace: RbxInstance | undefined): PlaceClouds {
 	// Studio's default, where the file leaves it out.
 	const c = typeof cover === "number" && Number.isFinite(cover) ? cover : 0.5;
 	return c <= CLOUDS_CLEAR_COVER ? "clear" : "drawn";
+}
+
+/**
+ * Whether a LensEffect's settings draw anything (the view's own test is
+ * lens.ts's lensDoesAnything, on the settings as it reads them).
+ */
+function lensDoes(v: Readonly<Record<string, RoswaalValue>>): boolean {
+	const above = (name: string) => typeof v[name] === "number" && (v[name] as number) > 0;
+	return (
+		above("Vignette") ||
+		above("Grain") ||
+		above("ChromaticAberration") ||
+		above("LensDirt") ||
+		(typeof v.Distortion === "number" && v.Distortion !== 0) ||
+		(v.LetterBox !== undefined && v.LetterBox !== "None")
+	);
 }
 
 /**
@@ -231,10 +258,19 @@ export function effectNotDrawn(
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
 		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn")
 			return { why: "clouds", clouds: here.clouds };
+		if (effect === "LensEffect" && !lensDoes(here.values)) return { why: "lensNothing" };
 	}
 	if (!view) return null;
 	// Drawn wherever the place's Clouds are, by either renderer at any level.
 	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
+	// Drawn by either renderer, over the finished picture, with the post effects.
+	if (effect === "LensEffect") {
+		const from = view.fromLevel.LensEffect;
+		if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
+		return view.postEffects ? null : { why: "postEffects" };
+	}
+	// A MistEffect too, by either renderer at any level, under Rendering's Mist.
+	if (effect === "MistEffect") return view.mist === false ? { why: "mistSwitch" } : null;
 	const from = view.fromLevel[effect];
 	// Drawn by either renderer from its level: weather.ts's weatherAtLevel.
 	if (effect === "WeatherEffect")
@@ -355,6 +391,8 @@ export function isRoswaalEffect(className: string): className is RoswaalEffect {
 		className === "SSREffect" ||
 		className === "SketchbookEffect" ||
 		className === "CloudEffect" ||
+		className === "LensEffect" ||
+		className === "MistEffect" ||
 		className === "WeatherEffect"
 	);
 }
@@ -476,6 +514,10 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 					: "Not drawn: the Clouds' Cover is too low to draw any.";
 		case "cloudsSwitch":
 			return "Not drawn: Clouds is off in Rendering.";
+		case "lensNothing":
+			return "Draws nothing: every amount is 0 and LetterBox is None.";
+		case "mistSwitch":
+			return "Not drawn: Mist is off in Rendering.";
 		case "weatherNone":
 			return "Not drawn: nothing falls, and no surface is wet or under snow.";
 		case "notUnder":

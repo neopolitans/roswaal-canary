@@ -15,6 +15,7 @@ import {
 	ROSWAAL_CLASSES,
 	type RoswaalObject,
 } from "../../../core/rbx/roswaalObjects.js";
+import { type LensEffectSettings, lensEffectSettings } from "./lens.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -80,6 +81,8 @@ export interface LightingParams {
 	skyboxSun: boolean;
 	/** Terrain's Clouds, where there are some and they are Enabled: see readClouds. */
 	clouds?: CloudsParams;
+	/** Lighting's MistEffect, where one is drawn there (readMistEffect; viewport/mist.ts). */
+	mist?: MistSettings;
 	/** Lighting's WeatherEffect, where one is drawn there: see readWeatherEffect. */
 	weather?: WeatherSettings;
 	/** The place's post effects that are on, from Lighting and from the Camera. */
@@ -127,6 +130,36 @@ export interface CloudEffectSettings {
 	height: number;
 	/** Shadows, 0 to 1: how dark their shadows on the place are. */
 	shadows: number;
+}
+
+/** A MistEffect's settings as the view draws them (Roswaal's own: roswaalObjects.ts; viewport/mist.ts). */
+export interface MistSettings {
+	/** Height, studs: the mist's top, world Y, where it is half as thick. */
+	height: number;
+	/** Falloff, studs: how far above and below Height it thins from thick to none. */
+	falloff: number;
+	/** Density, 0 to 1: the share of what lies Distance away inside it that it hides. */
+	density: number;
+	/** Distance, studs: how far from the camera it thickens. */
+	distance: number;
+	/** Color and SunColor, linear; Glow, 0 to 1: how much brighter it is toward the sun. */
+	colour: number[];
+	sunColour: number[];
+	glow: number;
+	/** Patchiness, 0 to 1, and WispSize, studs: how it breaks into wisps, and how big they are. */
+	patchiness: number;
+	wispSize: number;
+	/** Wind, and Speed towards Direction as x and z, studs a second. */
+	wind: CloudWind;
+	drift: [number, number];
+	/** Workspace.GlobalWind's x and z, studs a second. */
+	globalWind: [number, number];
+	/**
+	 * What the wisps move with, x and z, studs a second: none as read. The
+	 * view's (mist.ts's mistAsDrawn) is the drift, with GlobalWind where Wind
+	 * says so.
+	 */
+	motion: [number, number];
 }
 
 /** A WeatherEffect's Precipitation. */
@@ -358,6 +391,14 @@ export interface PostEffects {
 	 * The first one found.
 	 */
 	sketchbook?: SketchbookEffectSettings;
+	/**
+	 * A ColorGradingEffect's TonemapperPreset, the first one on: Retro draws
+	 * the place with the pre-2019 curve (colorGrading.ts). None, or Default,
+	 * is the curve the place is always drawn with.
+	 */
+	tonemapper?: "Default" | "Retro";
+	/** Roswaal's LensEffect, enabled, in Lighting: see `lens.ts`. The first one found. */
+	lens?: LensEffectSettings;
 	/** Class names of effects that are on but not drawn yet, for Properties. */
 	notDrawn: string[];
 }
@@ -371,6 +412,7 @@ const DRAWN_EFFECTS = new Set([
 	"BlurEffect",
 	"BloomEffect",
 	"DepthOfFieldEffect",
+	"ColorGradingEffect",
 ]);
 
 /** An SSREffect's settings, each within its range: see `ROSWAAL_CLASSES.SSREffect`. */
@@ -797,6 +839,8 @@ function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
 	const sketchbook = drawn.get("SketchbookEffect");
 	if (ssr) post.ssr ??= ssrSettings(ssr);
 	if (sketchbook) post.sketchbook ??= sketchbookEffectSettings(sketchbook);
+	const lens = drawn.get("LensEffect");
+	if (lens) post.lens ??= lensEffectSettings(lens);
 }
 
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {
@@ -842,6 +886,10 @@ export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffec
 						radius: num(e, "InFocusRadius", 30),
 					};
 					break;
+				case "ColorGradingEffect":
+					// Enum.TonemapperPreset: Default 0, Retro 1.
+					post.tonemapper ??= num(e, "TonemapperPreset", 0) === 1 ? "Retro" : "Default";
+					break;
 				case "SunRaysEffect":
 					post.sunRays ??= { intensity: num(e, "Intensity", 0.25), spread: num(e, "Spread", 1) };
 					break;
@@ -858,6 +906,7 @@ function effectNames(post: PostEffects): string {
 		post.blur !== undefined && "Blur",
 		post.bloom && "Bloom",
 		post.depthOfField && "DepthOfField",
+		post.tonemapper && "ColorGrading",
 	].filter(Boolean) as string[];
 	const later = post.notDrawn.map((c) => `${c.replace(/Effect$/, "")} (not drawn yet)`);
 	return [...on, ...later].join(", ");
@@ -945,6 +994,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 			"Clouds",
 			`Cover ${+clouds.cover.toFixed(2)}, Density ${+clouds.density.toFixed(2)}`,
 		]);
+	const mist = lighting ? readMistEffect(lighting, workspace) : undefined;
 
 	return {
 		sun,
@@ -980,6 +1030,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		...(sunImage && !moon ? { sunImage: { asset: sunImage, size } } : {}),
 		skyboxSun: ownSun(sky),
 		...(clouds ? { clouds } : {}),
+		...(mist ? { mist } : {}),
 		...(weather ? { weather } : {}),
 		post,
 		notes,
@@ -1055,6 +1106,39 @@ export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | un
 		evolve: v.Evolve as number,
 		height: v.Height as number,
 		shadows: v.Shadows as number,
+	};
+}
+
+/**
+ * Lighting's MistEffect, where one is drawn (roswaalDrawn.ts's drawnEffects:
+ * the first enabled, at any depth), its settings as the view draws them,
+ * with `workspace`'s GlobalWind for its Wind.
+ */
+export function readMistEffect(
+	lighting: RbxInstance,
+	workspace: RbxInstance | undefined,
+): MistSettings | undefined {
+	const effect = drawnEffects(lighting).get("MistEffect");
+	if (!effect) return undefined;
+	const v = effect.values;
+	const speed = v.Speed as number;
+	const angle = ((v.Direction as number) * Math.PI) / 180;
+	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
+	const colour = (c: unknown) => linRgb((c as number[]).map((x) => x / 255));
+	return {
+		height: v.Height as number,
+		falloff: v.Falloff as number,
+		density: v.Density as number,
+		distance: v.Distance as number,
+		colour: colour(v.Color),
+		sunColour: colour(v.SunColor),
+		glow: v.Glow as number,
+		patchiness: v.Patchiness as number,
+		wispSize: v.WispSize as number,
+		wind: v.Wind as CloudWind,
+		drift: speed > 0 ? [speed * Math.cos(angle), speed * Math.sin(angle)] : [0, 0],
+		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
+		motion: [0, 0],
 	};
 }
 

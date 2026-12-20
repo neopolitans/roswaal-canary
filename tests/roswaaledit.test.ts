@@ -308,6 +308,8 @@ describe("a new Roswaal object", () => {
 			"SSREffect",
 			"SketchbookEffect",
 			"CloudEffect",
+			"LensEffect",
+			"MistEffect",
 			"WeatherEffect",
 		]);
 		expect(roswaalClassesFor("Sky").map((c) => c.name)).toEqual(["SSREffect"]);

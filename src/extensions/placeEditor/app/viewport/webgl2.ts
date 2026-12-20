@@ -9,6 +9,7 @@
  * read.
  */
 
+import { lensDoesAnything } from "../../core/lens.js";
 import {
 	type LightingParams,
 	lightingBlock,
@@ -67,6 +68,7 @@ import {
 	cloudsShown,
 } from "./clouds.js";
 import { cloudLayerSize } from "./cloudsGpu.js";
+import { RETRO_GLSL } from "./colorGrading.js";
 import {
 	boxHidden,
 	boxInView,
@@ -95,7 +97,11 @@ import {
 	type PixelRect,
 	screenRect,
 } from "./highlightRect.js";
+import { grainSeed, lensBlock, sunLight, sunOnScreen } from "./lens.js";
+import { LensGl } from "./lensGl.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
+import { mistMoves, mistShown } from "./mist.js";
+import { MistGl } from "./mistGl.js";
 import {
 	OCC_CELL,
 	OCC_COARSE_SIZE,
@@ -1978,6 +1984,7 @@ in vec2 uv; uniform sampler2D tex; uniform sampler2D frame; uniform sampler2D wi
 uniform vec4 grade0; uniform vec4 grade1; out vec4 o;
 ${HEAT_GLSL}
 ${OVERDRAW_GLSL}
+${RETRO_GLSL}
 void main() {
 	// Glow source (p.w 5): the glow alone, over black, as WebGpuView's fsComposite.
 	if (p.w > 4.5) {
@@ -2008,6 +2015,8 @@ void main() {
 	float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 	vec3 s = clamp(pow(min(g, vec3(1.0)), vec3(1.0 / 2.2)) + n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b))), 0.0, 1.0);
 	vec3 c = f + s * (1.0 - f);
+	// A ColorGradingEffect's Retro (grade1.w), as WebGpuView's retro composite lays it.
+	if (grade1.w > 0.5) { c = retroGrade(c); }
 	// ColorCorrection, as WebGpuView's fsComposite applies it.
 	if (grade0.w > 0.5) {
 		c = clamp(c + grade0.x, 0.0, 1.0);
@@ -3120,6 +3129,8 @@ export class WebGl2View implements ViewRenderer {
 			this.water.moving() ||
 			// Grass swaying in the GlobalWind preview: so does it.
 			this.grass.swaying() ||
+			// A MistEffect's wisps drifting.
+			mistMoves(this.lighting?.mist) ||
 			// A WeatherEffect falling, or ringing wet surfaces.
 			this.weatherMoving() ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
@@ -3318,9 +3329,11 @@ export class WebGl2View implements ViewRenderer {
 		};
 		const p = this.aaPrograms;
 		const colour = this.aaColour;
-		const copy = () => run(p.copy, null, [colour]);
+		// The canvas, or the LensEffect's frame in its place.
+		const shown = this.shownFbo;
+		const copy = () => run(p.copy, shown, [colour]);
 		if (pass === "fxaa") {
-			if (!run(p.fxaa, null, [colour])) copy();
+			if (!run(p.fxaa, shown, [colour])) copy();
 		} else if (pass === "smaa") {
 			if (
 				!p.edges ||
@@ -3341,7 +3354,7 @@ export class WebGl2View implements ViewRenderer {
 					this.aaArea,
 					this.aaSearch,
 				]);
-				run(p.blend, null, [colour, null, this.aaWeights.tex]);
+				run(p.blend, shown, [colour, null, this.aaWeights.tex]);
 			}
 		} else {
 			const from = this.aaHistory[this.aaHistoryRead];
@@ -3350,7 +3363,7 @@ export class WebGl2View implements ViewRenderer {
 			else {
 				run(p.taa, into.fbo, [colour, null, null, null, null, from.tex]);
 				this.aaHistoryRead = 1 - this.aaHistoryRead;
-				run(p.copy, null, [into.tex]);
+				run(p.copy, shown, [into.tex]);
 			}
 		}
 		bind([null, null, null, null, null, null]);
@@ -5072,7 +5085,7 @@ export class WebGl2View implements ViewRenderer {
 				this.noteHighlightCheck("the mask drawn, but nothing in the outline's rows");
 			this.hlChecked = "done";
 		}
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.shownFbo);
 		gl.useProgram(progs.over);
 		gl.activeTexture(gl.TEXTURE12);
 		gl.bindTexture(gl.TEXTURE_2D, t.rows);
@@ -6801,6 +6814,10 @@ void main() {
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted;
 		// A BloomEffect is Neon's glow's strength and spread alone, as WebGpuView's (glowShape).
 		const glowing = this.glowing && show.glow && !heat && !wire && !tinted;
+		// A LensEffect: everything drawn into its frame in the canvas's place,
+		// and laid into the canvas last (lensPass), as WebGpuView's.
+		this.shownFbo = this.lensFrameFor(postOn, mode);
+		if (this.shownFbo && !this.outFbo) this.outFbo = this.shownFbo;
 		const partsMoved = this.skyDirty;
 		const clock = this.clock;
 		clock?.start();
@@ -6889,13 +6906,24 @@ void main() {
 		// after: Neon's glow, or a post effect; and always where depth is
 		// reversed, which needs the float depth only a target of its own has.
 		const post = postActive(this.lighting?.post, postOn);
+		// A MistEffect reads the place's depth: the place drawn into a frame of its own (drawMist).
+		const mistOn =
+			mistShown(this.lighting?.mist) &&
+			(mode === "lit" || mode === "glowArea") &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe;
 		// MSAA other than the canvas's own 4x is drawn in the scene's target.
 		const composite =
 			glowing ||
 			post ||
+			mistOn ||
 			heat ||
 			this.clipControl !== null ||
-			(this.samples !== 1 && this.samples !== 4);
+			(this.samples !== 1 && this.samples !== 4) ||
+			// The canvas's own 4x is not the lens's frame's: drawn in the scene's target.
+			(!!this.shownFbo && this.samples === 4);
 		// Terrain's Clouds: their layer drawn before the place, for its sky to lay over.
 		this.cloudsOver =
 			show.sky && show.clouds && !heat && !wire && this.drawCloudLayer(camera, show.cloudDetail);
@@ -6924,6 +6952,8 @@ void main() {
 		else if (mode === "overdraw") this.drawOverdraw(camera);
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat, skyBehind);
+		// The mist over the place and what is seen through, before its beams and particles.
+		if (mistOn) this.drawMist(camera);
 		clock?.mark("place");
 		// What glows, against the place's depth just drawn: only the parts that
 		// glow, not the whole place again. None over the debugging views, which
@@ -6971,9 +7001,10 @@ void main() {
 			clock?.mark("composite");
 		}
 		this.drawMarks(camera);
-		if (this.outFbo) this.antialiasPasses();
+		if (this.outFbo && this.outFbo !== this.shownFbo) this.antialiasPasses();
 		// Over the finished frame, as Studio draws them.
 		if (hlOn) this.drawHighlightOver();
+		if (this.shownFbo) this.lensPass(camera, glowing);
 		clock?.mark("marks");
 		clock?.end();
 		this.lastTally = this.tally;
@@ -8079,7 +8110,81 @@ void main() {
 	destroy(): void {
 		this.effects?.destroy();
 		if (this.weatherVao) this.gl?.deleteVertexArray(this.weatherVao);
+		this.lens?.destroy();
+		this.mistGl?.destroy();
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+	}
+
+	// -- LensEffect: a camera's look over the finished picture; see lens.ts -------
+
+	private lens?: LensGl;
+	/** The LensEffect's frame, drawn into in the canvas's place this frame; null for the canvas. */
+	private shownFbo: WebGLFramebuffer | null = null;
+	/** Frames the grain has stepped, and the camera it last stepped for: see lensPass. */
+	private lensStep = 0;
+	private lensCamera = "";
+
+	/**
+	 * The LensEffect's frame for this frame: where the place has one that
+	 * draws anything, the post effects are on and the view is the picture
+	 * itself. Null otherwise, when the frame is drawn as without one, and a
+	 * frame kept from before is given back.
+	 */
+	private lensFrameFor(postOn: boolean, mode: string): WebGLFramebuffer | null {
+		const lens = postOn && mode === "lit" ? this.lighting?.post.lens : undefined;
+		if (!lensDoesAnything(lens)) {
+			this.lens?.dropFrame();
+			return null;
+		}
+		this.lens ??= new LensGl(this.gl, (message) => this.noteGpuError(message));
+		return this.lens.ready() ? this.lens.frame(this.width, this.height) : null;
+	}
+
+	/**
+	 * The LensEffect's pass, as WebGpuView's lensPass: the grain steps only
+	 * while the camera moves; the dirt is lit by the sun on the screen and by
+	 * the glow's wide blur where the frame lays one.
+	 */
+	private lensPass(camera: Camera, glowing: boolean): void {
+		const lens = this.lighting?.post.lens;
+		if (!this.lens || !lens) return;
+		const key = `${camera.eye.join(",")} ${camera.at.join(",")} ${camera.fovY ?? ""}`;
+		if (key !== this.lensCamera) this.lensStep++;
+		this.lensCamera = key;
+		const sunAt = this.lighting ? sunOnScreen(this.viewProj(camera), this.lighting.sun) : null;
+		const glow = glowing && lens.lensDirt > 0 ? (this.glowTex[4] ?? null) : null;
+		const block = lensBlock(lens, {
+			width: this.width,
+			height: this.height,
+			seed: grainSeed(this.lensStep),
+			paged: false,
+			sun: sunAt && this.lighting ? { at: sunAt, light: sunLight(this.lighting.sunColour) } : null,
+			glow: glow ? { gain: this.shape.gain, rect: [0, 0, this.width, this.height] } : null,
+		});
+		this.lens.draw(block, glow);
+		this.shownFbo = null;
+	}
+
+	// -- A MistEffect: see mist.ts and mistGl.ts ------------------------------------
+
+	private mistGl: MistGl | null = null;
+
+	/** The mist laid over the scene's frame, the place drawn into it: see MistGl. */
+	private drawMist(camera: Camera): void {
+		const mist = this.lighting?.mist;
+		if (!mist) return;
+		this.mistGl ??= new MistGl(this.gl, (fs) => this.link(VS_FULL, fs).program, this.depthFormat());
+		this.mistGl.draw(
+			this.sceneFbo,
+			this.width,
+			this.height,
+			mist,
+			this.lighting,
+			this.viewProj(camera),
+			camera.eye,
+			(2 * Math.tan((camera.fovY ?? FOV) / 2)) / this.height,
+			this.clipControl !== null,
+		);
 	}
 
 	// -- A WeatherEffect: see weather.ts -------------------------------------------

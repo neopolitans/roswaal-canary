@@ -185,10 +185,12 @@ export interface RoswaalClass {
 	 * an instance's own settings for one (a page with a turned corner), each
 	 * tinted as the classes of the service it applies within are; "cloud"
 	 * for more of Terrain's Clouds, which wears the Clouds class's own icon
-	 * in that tint; "weather" for rain and snow, Material Symbols' rainy in
-	 * that tint. Without one, Roswaal's mark alone.
+	 * in that tint, "camera" for a camera's look, the Camera class's, and
+	 * "mist" for low fog, which wears the Atmosphere class's own;
+	 * "weather" for rain and snow, Material Symbols' rainy in that tint.
+	 * Without one, Roswaal's mark alone.
 	 */
-	icon?: "effect" | "material" | "style" | "cloud" | "weather";
+	icon?: "effect" | "material" | "style" | "cloud" | "camera" | "mist" | "weather";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -1202,6 +1204,225 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
+			},
+		],
+	},
+	LensEffect: {
+		name: "LensEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "camera",
+		description:
+			"A camera's look over the finished picture: a vignette, film grain, colour fringes, a lens's bulge, dirt on the lens and bars for a wide picture. Screenshots and videos have it too.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled"] },
+			{ name: "Vignette", open: true, settings: ["Vignette", "VignetteColor", "VignetteShape"] },
+			{ name: "Film", settings: ["Grain", "GrainSize"] },
+			{ name: "Lens", settings: ["ChromaticAberration", "Distortion", "LensDirt"] },
+			{ name: "Frame", settings: ["LetterBox"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Vignette",
+				kind: "number",
+				default: 0.35,
+				min: 0,
+				max: 1,
+				description: "How far the corners darken to VignetteColor: 0 none, 1 the corners wholly.",
+			},
+			{
+				name: "VignetteColor",
+				appliesWhen: [{ setting: "Vignette", above: 0 }],
+				kind: "color",
+				default: [0, 0, 0],
+				description: "The colour the corners go to.",
+			},
+			{
+				name: "VignetteShape",
+				appliesWhen: [{ setting: "Vignette", above: 0 }],
+				kind: "enum",
+				items: ["Round", "Wide"],
+				default: "Round",
+				description:
+					"Round: a circle, darker at the sides of a wide picture. Wide: an oval that follows the picture's shape.",
+			},
+			{
+				name: "Grain",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How strong the film's grain is. It moves while the camera does or a video is recorded, and holds still at rest. None over a SketchbookEffect's page.",
+			},
+			{
+				name: "GrainSize",
+				appliesWhen: [{ setting: "Grain", above: 0 }],
+				kind: "enum",
+				items: ["Fine", "Coarse"],
+				default: "Fine",
+				description: "Fine: a grain a pixel. Coarse: soft grains about two pixels across.",
+			},
+			{
+				name: "ChromaticAberration",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description: "How far red and blue part towards the picture's edges: none in the middle.",
+			},
+			{
+				name: "Distortion",
+				kind: "number",
+				default: 0,
+				min: -1,
+				max: 1,
+				description:
+					"A lens's bulge: above 0 barrel, the middle swelling; below 0 pincushion. Clicks still pick what is under the pointer without it.",
+			},
+			{
+				name: "LensDirt",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"Smudges and specks on the lens, lit where bright light is: the sun, Neon's glow, bright sky.",
+			},
+			{
+				name: "LetterBox",
+				kind: "enum",
+				items: ["None", "2.35", "2.39", "1.85", "Square"],
+				default: "None",
+				description:
+					"Black bars that leave the picture this shape, its width over its height: above and below for a wider one, at the sides for a narrower one.",
+			},
+		],
+	},
+	MistEffect: {
+		name: "MistEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "mist",
+		description:
+			"Fog that lies low: thick below a height and thinning above it, filling valleys and lying on water, lit brighter toward the sun, broken into drifting wisps.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled"] },
+			{ name: "Layer", open: true, settings: ["Height", "Falloff", "Density", "Distance"] },
+			{ name: "Colour", settings: ["Color", "Glow", "SunColor"] },
+			{ name: "Wisps", settings: ["Patchiness", "WispSize", "Wind", "Speed", "Direction"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "Height",
+				kind: "number",
+				default: 20,
+				min: -10000,
+				max: 20000,
+				unit: "studs",
+				description: "The mist's top, as a height in the world: thick below it, thinning above.",
+			},
+			{
+				name: "Falloff",
+				kind: "number",
+				default: 16,
+				min: 1,
+				max: 2000,
+				unit: "studs",
+				description:
+					"How softly it thins round Height: the height over which it goes from thick to none.",
+			},
+			{
+				name: "Density",
+				kind: "number",
+				default: 0.7,
+				min: 0,
+				max: 1,
+				description:
+					"How thick it is: the share of something Distance away, inside the mist, that it hides. 0 none.",
+			},
+			{
+				name: "Distance",
+				kind: "number",
+				default: 250,
+				min: 1,
+				max: 50000,
+				unit: "studs",
+				description:
+					"How far one sees into it: something this far away inside it is hidden as much as Density says.",
+			},
+			{
+				name: "Color",
+				kind: "color",
+				default: [214, 222, 230],
+				description: "Its colour, lit by the sky.",
+			},
+			{
+				name: "Glow",
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description: "How much brighter it is looking toward the sun, lit from behind. 0 none.",
+			},
+			{
+				name: "SunColor",
+				appliesWhen: [{ setting: "Glow", above: 0 }],
+				kind: "color",
+				default: [255, 214, 170],
+				description: "The colour it glows toward the sun.",
+			},
+			{
+				name: "Patchiness",
+				kind: "number",
+				default: 0.35,
+				min: 0,
+				max: 1,
+				description: "How much it breaks into wisps with clear gaps between: 0 even.",
+			},
+			{
+				name: "WispSize",
+				appliesWhen: [{ setting: "Patchiness", above: 0 }],
+				kind: "number",
+				default: 60,
+				min: 4,
+				max: 2000,
+				unit: "studs",
+				description: "About how far across a wisp is.",
+			},
+			{
+				name: "Wind",
+				appliesWhen: [{ setting: "Patchiness", above: 0 }],
+				kind: "enum",
+				items: ["Preview", "Always", "Off"],
+				default: "Preview",
+				description:
+					"Whether the wisps drift with Workspace.GlobalWind: Preview while Settings' Preview GlobalWind is on, Always even with it off, Off never.",
+			},
+			{
+				name: "Speed",
+				appliesWhen: [{ setting: "Patchiness", above: 0 }],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 100,
+				unit: "studs/s",
+				description: "A slow drift of their own, beside any wind: 0 none.",
+			},
+			{
+				name: "Direction",
+				appliesWhen: [
+					{ setting: "Patchiness", above: 0 },
+					{ setting: "Speed", above: 0 },
+				],
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 360,
+				unit: "degrees",
+				description: "The way they drift: 0 towards +X, 90 towards +Z.",
 			},
 		],
 	},

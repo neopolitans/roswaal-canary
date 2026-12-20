@@ -353,7 +353,13 @@ describe("why a WeatherEffect is not drawn", () => {
 		skyReflections: true,
 		postEffects: true,
 		clouds: true,
-		fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1, WeatherEffect: 1 },
+		fromLevel: {
+			SSREffect: 19,
+			SketchbookEffect: 19,
+			CloudEffect: 1,
+			LensEffect: 1,
+			WeatherEffect: 1,
+		},
 	};
 	it("says when nothing falls and no surface is wet or white; drawn by WebGL2 from Level 1", () => {
 		const values = roswaalObject(weatherEffect())!.values;

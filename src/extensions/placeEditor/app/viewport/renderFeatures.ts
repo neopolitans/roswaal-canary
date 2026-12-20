@@ -19,6 +19,7 @@ import {
 	ROSWAAL_TOP,
 	STUDIO_TOP,
 } from "./levels.js";
+import { mistAsDrawn } from "./mist.js";
 import { weatherAsDrawn } from "./weather.js";
 
 export interface RenderFeatures {
@@ -71,6 +72,7 @@ export interface RenderFeatures {
 	cloudDetail: boolean;
 	atmosphere: boolean;
 	fog: boolean;
+	mist: boolean;
 	bloom: boolean;
 	colourCorrection: boolean;
 	blur: boolean;
@@ -314,13 +316,19 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 			),
 			f("atmosphere", "Atmosphere", 9, "Atmosphere's haze: far parts fade into the sky."),
 			f("fog", "Fog", 9, "Lighting's fog."),
+			f("mist", "Mist", 9, "A MistEffect's low fog and its wisps. Both renderers."),
 		],
 	},
 	{
 		title: "Post effects",
 		features: [
 			f("bloom", "Bloom", 10, "A BloomEffect's Intensity, Size and Threshold on Neon's glow."),
-			f("colourCorrection", "Colour correction", 10, "A ColorCorrectionEffect."),
+			f(
+				"colourCorrection",
+				"Colour correction",
+				10,
+				"A ColorCorrectionEffect, and a ColorGradingEffect.",
+			),
 			f("blur", "Blur", 10, "A BlurEffect."),
 			f(
 				"depthOfField",
@@ -813,8 +821,11 @@ export function litFor(
 	// Reflections off, no SSREffect either: it is one of them.
 	if (!own || !on("skyReflections")) delete post.ssr;
 	if (!own || !sketchbook) delete post.sketchbook;
+	if (!own) delete post.lens;
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
+	// A ColorGradingEffect is colour too: the same switch.
+	if (!on("colourCorrection")) post.tonemapper = undefined;
 	if (!on("blur")) post.blur = undefined;
 	if (!on("depthOfField")) post.depthOfField = undefined;
 	return {
@@ -835,6 +846,8 @@ export function litFor(
 			on("clouds") && lighting.clouds
 				? cloudsAsDrawn(lighting.clouds, own, previewWind)
 				: undefined,
+		// A MistEffect, with Roswaal's own objects and Rendering's Mist: its wisps' motion resolved.
+		mist: own && on("mist") && lighting.mist ? mistAsDrawn(lighting.mist, previewWind) : undefined,
 		// A WeatherEffect, with Roswaal's own objects, blown as the clouds are: weather.ts.
 		weather: own && lighting.weather ? weatherAsDrawn(lighting.weather, previewWind) : undefined,
 		post,

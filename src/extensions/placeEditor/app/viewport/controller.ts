@@ -43,7 +43,7 @@ import {
 	type PixelPoint,
 } from "../benchmark/result.js";
 import type { Station, StationVariant } from "../benchmark/stations.js";
-import { placeTerrain } from "../sceneApi.js";
+import { placeTerrain, placeTerrainHit } from "../sceneApi.js";
 import {
 	AB_FRAMES,
 	AB_ROUNDS,
@@ -115,6 +115,7 @@ import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
+import { INSERT_DISTANCE, type InsertHit, insertSpot, nearerHit } from "./insertSpot.js";
 import {
 	boxTargets,
 	outermostModel,
@@ -2592,6 +2593,40 @@ export class ViewportController {
 
 	setSnap(patch: Partial<Snap>): void {
 		this.set({ snap: { ...this.state.snap, ...patch } });
+	}
+
+	/** What is picked in the view, the last picked: Insert Object's parent before DataModel has read the place. */
+	picked(): number | null {
+		return this.selection.at(-1) ?? null;
+	}
+
+	/**
+	 * Where Insert Object puts a new part of `size`: in front of the camera,
+	 * on the first part or Terrain the centre ray meets if it is near, kept
+	 * to the Move snap where that is on (insertSpot.ts). Terrain is asked of
+	 * the host, which holds the grid (`GET /place/terrain/hit`); without an
+	 * answer the parts alone are. Null before the view has a place.
+	 */
+	async insertSpot(size: readonly number[]): Promise<number[] | null> {
+		const place = this.place;
+		if (!place) return null;
+		const eye = this.eye();
+		const forward = this.back().map((v) => -v);
+		const { move, moveOn } = this.state.snap;
+		const part = rayHit(place, eye, forward);
+		let ground: InsertHit | null = null;
+		if (place.terrain?.kind === "voxels" && place.stamp)
+			try {
+				ground = await placeTerrainHit(
+					place.stamp,
+					eye,
+					forward,
+					Math.min(part?.t ?? Infinity, INSERT_DISTANCE),
+				);
+			} catch {
+				// A place changed meanwhile, or no host: the parts alone.
+			}
+		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0);
 	}
 
 	/** A touch stick, pushed `x` across and `y` down, each -1 to 1: moving, or looking round. */

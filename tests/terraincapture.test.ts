@@ -6,6 +6,8 @@
  * shadow onto a part beside it and takes one from a part over it; a
  * SketchbookEffect and an SSREffect draw over it; and a place whose terrain
  * is taken away draws the very frame it drew before terrain was given.
+ * Synthetic ground too: a border between two materials blended rather than
+ * stepped, and wide hills drawn in levels of detail without a hole.
  * Without an adapter the tests are skipped.
  *
  * TERRAIN_CAPTURES names a folder to write each frame into as a PNG, to look at.
@@ -18,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
+import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import { TEXTURE_SIZE } from "../src/extensions/placeEditor/app/viewport/textures.js";
@@ -35,13 +38,17 @@ import {
 	type PlaceScene,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { chooseNodes, type NodeInfo } from "../src/extensions/placeEditor/core/terrainLod.js";
 import {
+	BLEND_ONE,
+	BLEND_SHIFT,
 	packTerrainLook,
 	type TerrainBlock,
 	TerrainMesher,
 	terrainLooks,
 } from "../src/extensions/placeEditor/core/terrainScene.js";
 import { dawnGpu } from "./dawnGpu.js";
+import { gridOf } from "./terrainGrids.js";
 
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const FIXTURE = path.join(import.meta.dirname, "fixtures", "terrain-region.rbxl");
@@ -515,4 +522,204 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		expect(d).toBeLessThan(0.08);
 		v.view.destroy();
 	}, 600_000);
+
+	const material = (name: (typeof TERRAIN_MATERIALS)[number]) => TERRAIN_MATERIALS.indexOf(name);
+
+	it("blends a border between two materials instead of stepping along the triangles", async () => {
+		// Flat ground, Grass to x 128 studs and Sand past it, a little rolling so triangles show.
+		const grid = gridOf([0, 0, 0], [1, 0, 1], (x, y, z) => {
+			const top = 10.5 + Math.sin(z / 5) * 0.6;
+			if (y >= top) return { m: AIR, q: 0 };
+			const f = Math.min(1, top - y);
+			const q = f >= 1 ? 255 : Math.max(0, Math.round(f * 255) - 1);
+			return { m: x + Math.sin(z / 3) * 1.5 < 32 ? material("Grass") : material("Sand"), q };
+		});
+		// Green grass, pale sand: MaterialColors' 23 colours by grid id.
+		const colors = new Uint8Array(69);
+		colors.set([70, 140, 50], material("Grass") * 3);
+		colors.set([225, 205, 150], material("Sand") * 3);
+		const looks = Uint32Array.from(terrainLooks(colors, null), packTerrainLook);
+		const mesher = new TerrainMesher(grid, looks);
+		const blocks = [...mesher.levels[0].keys()].flatMap((k) => mesher.mesh(k) ?? []);
+		// The same, each triangle in its first vertex's material alone: stepped.
+		const hard = blocks.map((b) => {
+			const blend = b.blend.slice();
+			for (let v = 0; v < blend.length; v += 2)
+				blend[v] = (blend[v] & 0xffffff) | (BLEND_ONE << BLEND_SHIFT);
+			return { ...b, key: `${b.key}-hard`, blend };
+		});
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const camera: Camera = {
+			eye: [128, 120, 168],
+			at: [128, 42, 128],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		};
+		const between = async (given: TerrainBlock[], name: string) => {
+			const v = await viewOf(place, size, false);
+			v.view.setTerrain(given);
+			const frame = await v.drawn(lighting, camera);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			savePng(name, frame, ...size);
+			// Each side's mean hue, red against green whatever the texture's light
+			// and dark, well away from the border; then the pixels near it between.
+			const hue = (i: number) =>
+				(frame[i] - frame[i + 1]) / (frame[i] + frame[i + 1] + frame[i + 2] + 1);
+			const mean = (x0: number, x1: number) => {
+				let sum = 0;
+				let n = 0;
+				for (let y = 100; y < 440; y++)
+					for (let x = Math.floor(x0 * 960); x < Math.floor(x1 * 960); x++) {
+						sum += hue((y * 960 + x) * 4);
+						n++;
+					}
+				return sum / n;
+			};
+			const left = mean(0.05, 0.2);
+			const right = mean(0.8, 0.95);
+			const apart = Math.abs(right - left);
+			let unlike = 0;
+			for (let y = 100; y < 440; y++)
+				for (let x = 300; x < 660; x++) {
+					const t = (hue((y * 960 + x) * 4) - left) / (right - left);
+					if (t > 0.2 && t < 0.8) unlike++;
+				}
+			return { unlike, apart };
+		};
+		const soft = await between(blocks, "terrain-blend");
+		const stepped = await between(hard, "terrain-blend-hard");
+		expect(soft.apart).toBeGreaterThan(0.1);
+		expect(soft.unlike).toBeGreaterThan(stepped.unlike * 1.5 + 200);
+	}, 600_000);
+
+	it("draws wide hills in levels of detail, coarser away from the camera, without a hole", async () => {
+		// 12 x 12 chunks of rolling hills, Grass with Sand in stripes, Rock under them.
+		const grid = gridOf([0, 0, 0], [11, 1, 11], (x, y, z) => {
+			const top = 28 + 14 * Math.sin(x / 37) * Math.cos(z / 29) + 6 * Math.sin(x / 9 + z / 13);
+			if (y >= top) return { m: AIR, q: 0 };
+			const f = Math.min(1, top - y);
+			const q = f >= 1 ? 255 : Math.max(0, Math.round(f * 255) - 1);
+			const skin = Math.floor((x + z) / 40) % 3 === 0 ? material("Sand") : material("Grass");
+			return { m: y > top - 3 ? skin : material("Rock"), q };
+		});
+		const looks = Uint32Array.from(terrainLooks(null, null), packTerrainLook);
+		const mesher = new TerrainMesher(grid, looks);
+		const levels = mesher.levels.map(
+			(l) =>
+				new Map(
+					[...l].map(([key, n]) => [
+						key,
+						{ key, level: n.level, at: n.at, chunks: n.chunks.length / 3 } as NodeInfo,
+					]),
+				),
+		);
+		const camera: Camera = {
+			eye: [90, 230, 90],
+			at: [900, 40, 900],
+			near: 0.5,
+			far: 8000,
+			fovY: FOV_Y,
+		};
+		// Chosen as a tablet's loader chooses: meshed, then chosen again with what is known.
+		const known = new Map<string, number>();
+		const meshes = new Map<string, TerrainBlock | null>();
+		let pick = chooseNodes(levels, camera.eye, 400_000, known, undefined, 128);
+		for (let round = 0; round < 6; round++) {
+			for (const n of pick.nodes)
+				if (!meshes.has(n.key)) {
+					const b = mesher.mesh(n.key);
+					meshes.set(n.key, b);
+					known.set(n.key, b?.triangles ?? 0);
+				}
+			pick = chooseNodes(levels, camera.eye, 400_000, known, undefined, 128);
+		}
+		const lod = pick.nodes.flatMap((n) => meshes.get(n.key) ?? []);
+		const full = [...mesher.levels[0].keys()].flatMap((k) => mesher.mesh(k) ?? []);
+		const tris = (bs: TerrainBlock[]) => bs.reduce((s, b) => s + b.triangles, 0);
+		expect(new Set(lod.map((b) => b.level)).size).toBeGreaterThanOrEqual(3);
+		expect(tris(lod)).toBeLessThan(400_000);
+		expect(tris(lod)).toBeLessThan(tris(full) / 2);
+		// Each level in its own colour, to see the bands.
+		const palette = [0xff3a8f3a, 0xff2f6fd6, 0xffd6a32f, 0xffc0392b, 0xff8e44ad, 0xff16a085];
+		const banded = pick.nodes.flatMap((n) => {
+			const tinted = Uint32Array.from(looks, (k, i) =>
+				i < 2
+					? k
+					: packTerrainLook({
+							row: k & 63,
+							color: [
+								palette[n.level] & 255,
+								(palette[n.level] >> 8) & 255,
+								(palette[n.level] >> 16) & 255,
+							],
+						}),
+			);
+			const b = new TerrainMesher(grid, tinted).mesh(n.key);
+			return b ? [b] : [];
+		});
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [1280, 720];
+		// Untextured: a texture's fine light and dark would differ pixel by pixel between any two meshes.
+		const frameOf = async (
+			given: TerrainBlock[],
+			name: string,
+			mode: "lit" | "wireframe" = "lit",
+		) => {
+			const v = await viewOf(place, size, false);
+			if (mode !== "lit")
+				v.view.setRender({
+					...DEFAULT_RENDER,
+					mode,
+					features: onThisDevice(qualityLevel(21).features),
+				});
+			v.view.setTerrain(given);
+			const frame = await v.drawn(lighting, camera);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			savePng(name, frame, ...size);
+			return frame;
+		};
+		const bare = await frameOf([], "terrain-lod-none");
+		const whole = await frameOf(full, "terrain-lod-full");
+		const shown = await frameOf(lod, "terrain-lod");
+		await frameOf(banded, "terrain-lod-bands");
+		await frameOf(lod, "terrain-lod-wireframe", "wireframe");
+		// Ground wherever the full detail has ground, but along the far hills'
+		// outlines, which coarser levels draw a little lower and the haze all
+		// but hides: the sky through the ground, ground over and under it,
+		// would be a hole.
+		const ground = (f: Uint8Array, i: number) => Math.abs(lum(f, i) - lum(bare, i)) > 0.02;
+		const [w, h] = size;
+		let covered = 0;
+		let holes = 0;
+		const seen = shown.slice();
+		for (let y = 4; y < h - 4; y++)
+			for (let x = 0; x < w; x++) {
+				const i = (y * w + x) * 4;
+				if (!ground(whole, i)) continue;
+				covered++;
+				// Far off, in the haze, ground and sky come within a hair: outlines, not holes.
+				if (Math.abs(lum(whole, i) - lum(bare, i)) < 0.08) continue;
+				if (!ground(shown, i) && ground(shown, i - 4 * w * 4) && ground(shown, i + 4 * w * 4)) {
+					holes++;
+					seen.set([255, 255, 0, 255], i);
+				}
+			}
+		savePng("terrain-lod-holes", seen, ...size);
+		expect(covered).toBeGreaterThan(w * h * 0.3);
+		expect(holes).toBeLessThan(covered * 0.0005);
+		// Nor a skirt's shade through a crack: pixels much darker than the full detail's there.
+		let dark = 0;
+		const marked = shown.slice();
+		for (let i = 0; i < shown.length; i += 4)
+			if (ground(whole, i) && lum(shown, i) < lum(whole, i) * 0.6) {
+				dark++;
+				marked.set([255, 0, 255, 255], i);
+			}
+		savePng("terrain-lod-dark", marked, ...size);
+		expect(dark).toBeLessThan(covered * 0.002);
+	}, 900_000);
 });

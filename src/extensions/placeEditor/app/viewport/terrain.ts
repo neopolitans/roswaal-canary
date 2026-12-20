@@ -183,6 +183,8 @@ export class TerrainLoader {
 	private chosen: NodeInfo[] = [];
 	private shown = new Set<string>();
 	private over = false;
+	/** The last choice's eye and reach (chooseNodes): see rings. */
+	private choice: { eye: number[]; reach: number } | null = null;
 	private focus: number[] | null = null;
 	private meshing = false;
 	private state: TerrainState | null = null;
@@ -263,6 +265,7 @@ export class TerrainLoader {
 		this.chosen = [];
 		this.shown = new Set();
 		this.over = false;
+		this.choice = null;
 		this.focus = null;
 		this.meshing = false;
 		this.key = null;
@@ -298,6 +301,17 @@ export class TerrainLoader {
 	/** What Properties shows of the terrain. */
 	now(): TerrainState | null {
 		return this.state;
+	}
+
+	/**
+	 * Where the levels were last chosen from and how far each level's ring
+	 * reached (in its nodes' sides): for another surface drawn in rings of
+	 * its own (water), to choose with the same reach as its most
+	 * (`chooseNodes(its levels, eye, its budget, its known, reach)`), so
+	 * its rings fall where the ground's do. Null before the first choice.
+	 */
+	rings(): { eye: readonly number[]; reach: number } | null {
+		return this.choice;
 	}
 
 	/** The nodes drawn now, by level: for the tests and the numbers. */
@@ -395,6 +409,7 @@ export class TerrainLoader {
 				);
 				this.chosen = pick.nodes;
 				this.over = pick.over;
+				this.choice = { eye: [...eye], reach: pick.reach };
 				this.showNow();
 				const missing = pick.nodes
 					.filter((n) => !this.meshes.has(n.key))

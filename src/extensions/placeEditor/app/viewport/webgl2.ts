@@ -463,20 +463,24 @@ vec2 faceUv(vec3 local, vec3 ln) {
 #ifdef TERRAIN
 // Terrain's texture from three sides, each looked up only where it shows:
 // as WebGpuView's terrainLook. Gradients given, the branches not uniform.
-vec4 terrainLook(vec3 p, vec3 n, float studs, float layer) {
+vec4 terrainLook(vec3 p, vec3 n, float studs, float layer, vec3 dpx, vec3 dpy) {
 	vec3 w = abs(n);
 	w = w * w;
 	w = w * w;
 	w /= w.x + w.y + w.z;
 	w = mix(vec3(0.0), w, step(vec3(0.03), w));
 	vec3 q = p / studs;
-	vec3 dx = dFdx(p) / studs;
-	vec3 dy = dFdy(p) / studs;
+	vec3 dx = dpx / studs;
+	vec3 dy = dpy / studs;
 	vec4 c = vec4(0.0);
 	if (w.y > 0.0) c += w.y * textureGrad(looks, vec3(q.xz, layer), dx.xz, dy.xz);
 	if (w.x > 0.0) c += w.x * textureGrad(looks, vec3(q.zy, layer), dx.zy, dy.zy);
 	if (w.z > 0.0) c += w.z * textureGrad(looks, vec3(q.xy, layer), dx.xy, dy.xy);
 	return c / max(w.x + w.y + w.z, 1e-4);
+}
+// A terrain look's colour (terrainScene.ts's packTerrainLook), in linear light.
+vec3 terrainColour(uint k) {
+	return pow(vec3(float((k >> 6u) & 63u), float((k >> 12u) & 63u), float((k >> 18u) & 63u)) / 63.0, vec3(2.2));
 }
 #endif
 const vec3 LAVA = vec3(1.0, 0.1, 0.02);
@@ -922,6 +926,40 @@ vec3 tintOf(uint bits) {
 	return level * vec3(exp2(float((bits >> 9u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0), 1.0, exp2(float((bits >> 16u) & 127u) / ${TINT_HUE.toFixed(1)} - 1.0));
 }
 vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local, vec3 ln) {
+#ifdef TERRAIN
+	// Terrain: its two strongest materials here, by how near each corner of a
+	// triangle whose materials differ (ln holds the weights), the second
+	// blended in below: as WebGpuView's terrainMix.
+	uint mixRow2 = look & 255u;
+	vec3 mixColour2 = colour;
+	float mixW2 = 0.0;
+	if ((vBlend.x >> 24u) != 0u) {
+		vec3 w = ln;
+		uint k1 = vBlend.x & 0xffffffu;
+		uint k2 = vBlend.y & 0xffffffu;
+		int ia = 0;
+		if (w.y > w.x) ia = 1;
+		if (w.z > w[ia]) ia = 2;
+		int ib = ia == 0 ? 1 : 0;
+		int ic = 3 - ia - ib;
+		if (w[ic] > w[ib]) ib = ic;
+		uint ka = ia == 1 ? k1 : k2;
+		uint kb = ib == 1 ? k1 : k2;
+		if (ia != 0) {
+			look = ka & 63u;
+			colour = terrainColour(ka);
+		}
+		if (ib != 0) {
+			mixRow2 = kb & 63u;
+			mixColour2 = terrainColour(kb);
+		}
+		mixW2 = w[ib] / max(w[ia] + w[ib], 1e-4);
+	}
+	// Its own normal for its textures' sides.
+	ln = n;
+	vec3 dwx = dFdx(world);
+	vec3 dwy = dFdy(world);
+#endif
 	int row = int(look & 255u);
 	float shine = float((look >> 8u) & 255u) / 255.0;
 	vec4 a = M[row * 3];
@@ -931,15 +969,17 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	float d = length(toEye);
 	vec3 v = toEye / max(d, 1e-4);
 	vec3 albedo = colour;
+	float grain = 0.0;
 	if (a.w > 0.0 && has(${FEATURE_BIT.grain})) {
 		float g = noise3(local / b.x) * 0.65 + noise3(local / b.x * 3.1) * 0.35;
-		albedo *= 1.0 + a.w * (g - 0.5) * 2.0;
+		grain = (g - 0.5) * 2.0;
+		albedo *= 1.0 + a.w * grain;
 	}
 	// A texture once its layer has loaded; the material's own pattern until then.
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
 #ifdef TERRAIN
-	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)));
+	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)), dwx, dwy);
 #else
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
 #endif
@@ -959,6 +999,25 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	// Without its texture's light and dark, for a metal's ambient, as WebGpuView's.
 	vec3 plain = albedo;
 	albedo *= pat.x;
+#ifdef TERRAIN
+	// Terrain's second material, where a triangle's differ, as WebGpuView's.
+	if (mixW2 > 0.004) {
+		int row2 = int(mixRow2);
+		vec4 a2 = M[row2 * 3];
+		vec4 b2 = M[row2 * 3 + 1];
+		vec4 tex2 = M[row2 * 3 + 2];
+		uint tint2 = uint(tex2.z + 0.5);
+		int layer2 = int(b2.w) - 1;
+		vec3 pat2 = vec3(1.0, 1.0, 0.0);
+		if (layer2 >= 0 && has(${FEATURE_BIT.textures})) {
+			vec4 lk2 = terrainLook(local, ln, tex2.x, float(layer2), dwx, dwy);
+			pat2 = vec3(max(mix(1.0, lk2.r * 2.0, tex2.y), 0.0), 1.0, float(tint2 & 1u) * lk2.g);
+		}
+		vec3 other = mixColour2 * (1.0 + a2.w * grain) * tintOf(tint2) * pat2.x;
+		albedo = mix(albedo, other, mixW2);
+		pat.z = mix(pat.z, pat2.z, mixW2);
+	}
+#endif
 	vec3 c;
 	// Neon in the haze is faded its own way, by neonAir.
 	bool faded = false;
@@ -1037,6 +1096,11 @@ uniform mat4 viewProj; uniform float outline; uniform float handle; uniform vec3
 uniform float tris;
 out vec3 vColour; out vec3 vWorld; out vec3 vNormal; flat out uint vId; out float vAlpha; flat out uint vLook; out vec3 vLocal; out vec3 vLNormal;
 out float vDepthW;
+#ifdef TERRAIN
+// Terrain's blend words (terrainBlocks.ts's packBlock), as WebGpuView's vsTerrain reads them.
+layout(location=9) in uvec2 blend;
+flat out uvec2 vBlend;
+#endif
 ${DENSITY_GLSL}
 #ifndef LOG_DEPTH
 // Invariant: the depth pre-pass and the lit pass must land on the very same depths.
@@ -1151,6 +1215,18 @@ void main() {
 		// Not over triangle density's share.
 		if (tris < 0.5) vColour = pow(vec3(float((k >> 6u) & 63u), float((k >> 12u) & 63u), float((k >> 18u) & 63u)) / 63.0, vec3(2.2));
 		vLocal = vWorld;
+#ifdef TERRAIN
+		// A skirt's lower vertex lit as the surface above it, as WebGpuView's vsTerrain.
+		uint skirt = blend.y >> 24u;
+		if (skirt > 0u) {
+			vWorld += vNormal * float(8u << (skirt - 1u));
+			vLocal = vWorld;
+		}
+		// Its corner of a triangle whose materials differ, as a weight, and the triangle's other looks.
+		uint corner = blend.x >> 24u;
+		vLNormal = vec3(corner == 0u || corner == 3u ? 1.0 : 0.0, corner == 1u ? 1.0 : 0.0, corner == 2u ? 1.0 : 0.0);
+		vBlend = uvec2((blend.x & 0xffffffu) | (corner == 3u ? 0u : (1u << 24u)), blend.y);
+#endif
 	}
 	// A handle's depth squeezed into the front hundredth, as in WebGpuView:
 	// by 1 where depth is reversed.
@@ -1502,6 +1578,9 @@ const FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec3 vColour; in vec3 vWorld; in vec3 vNormal; flat in uint vId; in float vAlpha; flat in uint vLook; in vec3 vLocal; in vec3 vLNormal;
+#ifdef TERRAIN
+flat in uvec2 vBlend;
+#endif
 uniform float outline; uniform vec3 select; uniform float handle; uniform float alpha;
 ${COMMON}
 ${SKY_VIS}
@@ -2102,9 +2181,13 @@ function quarterOf(w: number, h: number): [number, number] {
 }
 
 /** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
+/** The main program's vertex shader for terrain's own: TERRAIN, its blend words read. */
+const terrainVs = (): string =>
+	VS.replace("#version 300 es\n", "#version 300 es\n#define TERRAIN\n");
+
 export function mainSources(bits?: number, terrain = false): { vs: string; fs: string } {
 	return {
-		vs: VS,
+		vs: terrain ? terrainVs() : VS,
 		fs:
 			bits === undefined
 				? FS
@@ -6791,6 +6874,8 @@ void main() {
 			"#version 300 es\n",
 			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 		);
+		// Terrain's reads its blend words too: the parts' is left as it is.
+		const vs = terrain ? terrainVs() : VS;
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
 			COMPLETION_STATUS_KHR: number;
 		} | null;
@@ -6799,7 +6884,7 @@ void main() {
 			const program = gl.createProgram()!;
 			const shaders = (
 				[
-					[gl.VERTEX_SHADER, VS],
+					[gl.VERTEX_SHADER, vs],
 					[gl.FRAGMENT_SHADER, fs],
 				] as const
 			).map(([type, src]) => {
@@ -6810,7 +6895,7 @@ void main() {
 				return s;
 			});
 			gl.linkProgram(program);
-			this.linked.set(`${VS}\0${fs}`, { program, shaders });
+			this.linked.set(`${vs}\0${fs}`, { program, shaders });
 			const look = () => {
 				if (gl.isContextLost()) return;
 				if (gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) this.onRedraw?.();
@@ -6818,13 +6903,13 @@ void main() {
 			};
 			setTimeout(look, 16);
 		}
-		const job = this.linked.get(`${VS}\0${fs}`);
+		const job = this.linked.get(`${vs}\0${fs}`);
 		if (parallel && job && !gl.getProgramParameter(job.program, parallel.COMPLETION_STATUS_KHR))
 			return this.generic;
 		this.mainsBuilding.delete(key);
 		let prog = this.generic;
 		try {
-			prog = this.link(VS, fs);
+			prog = this.link(vs, fs);
 			gl.useProgram(prog.program);
 			gl.uniform4fv(gl.getUniformLocation(prog.program, "M[0]"), this.lookBlock ?? materialBlock());
 			gl.uniform1i(gl.getUniformLocation(prog.program, "looks"), 1);
@@ -7212,11 +7297,19 @@ void main() {
 			const vb = this.buffer(gl.ARRAY_BUFFER, block.vertices);
 			const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, block.indices);
 			const ib = this.buffer(gl.ARRAY_BUFFER, terrainRow(block.origin));
+			const bb = this.buffer(gl.ARRAY_BUFFER, block.blend);
+			const vao = this.vao(vb, ib, eb);
+			// Its blend words, read by terrain's own program alone (TERRAIN).
+			gl.bindVertexArray(vao);
+			gl.bindBuffer(gl.ARRAY_BUFFER, bb);
+			gl.enableVertexAttribArray(9);
+			gl.vertexAttribIPointer(9, 2, gl.UNSIGNED_INT, 8, 0);
+			gl.bindVertexArray(null);
 			next.set(block.key, {
 				block,
-				buffers: [vb, eb, ib],
+				buffers: [vb, eb, ib, bb],
 				draw: {
-					vao: this.vao(vb, ib, eb),
+					vao,
 					indexCount: block.indices.length,
 					type: gl.UNSIGNED_INT,
 					count: 1,

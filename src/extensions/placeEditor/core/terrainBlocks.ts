@@ -91,6 +91,14 @@ export interface TerrainBlock {
 export const BLEND_ONE = 3;
 /** The corner's place in the blend's first word, past the look's 24 bits. */
 export const BLEND_SHIFT = 24;
+/**
+ * A skirt's lower vertex: its level plus one in the blend's second word,
+ * past the look's 24 bits; 0 for every other vertex. Terrain's own shaders
+ * light it as the surface vertex above it, `skirtStuds(level)` up its
+ * normal: a skirt seen through a crack between levels was in the ground's
+ * shadow and its sky's, and showed as dark dots along the border.
+ */
+export const SKIRT_SHIFT = 24;
 
 /** Positions welded to whole eighths of a stud, for finding edges two chunks share. */
 const WELD = 8;
@@ -262,7 +270,14 @@ export function packBlock(
 			[next, a],
 			[next + 1, b],
 		]) {
-			put(to, source[from], 0, blend[from * 2], blend[from * 2 + 1], skirt);
+			put(
+				to,
+				source[from],
+				0,
+				blend[from * 2],
+				(blend[from * 2 + 1] & 0xffffff) | ((level + 1) << SKIRT_SHIFT),
+				skirt,
+			);
 			// Its look as the vertex's above it.
 			vertices[to * 6 + 5] = vertices[from * 6 + 5];
 		}
@@ -383,7 +398,11 @@ export class TerrainMesher {
 	}
 }
 
-/** How far a level's skirts hang: two of its voxels, past where a coarser neighbour's surface may lie. */
+/**
+ * How far a level's skirts hang: two of its voxels, past where a coarser
+ * neighbour's surface may lie. The shaders' vsTerrain works it out again
+ * from the level as 8 << level.
+ */
 export const skirtStuds = (level: number): number => 2 * voxelStuds(level);
 
 /** Each level's nodes as the worker sends them to the page: x, y, z and chunks, four numbers a node. */

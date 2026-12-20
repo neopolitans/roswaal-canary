@@ -3157,8 +3157,30 @@ struct VOut {
 	@location(2) world: vec3f, @location(3) normal: vec3f,
 	@location(4) alpha: f32, @location(5) @interpolate(flat) look: u32,
 	@location(6) local: vec3f, @location(7) lnormal: vec3f,
+	// Terrain's (vsTerrain): its triangle's second and third looks, the first
+	// word's bit 24 set where they differ from its own. 0 for a part.
+	@location(8) @interpolate(flat) blend: vec2u,
 };
 @vertex fn vs(v: VIn) -> VOut { return shade(v); }
+// Terrain in its own pipelines (WebGpuView.terrainPairFor): each vertex's
+// blend words (terrainBlocks.ts's packBlock), its corner of a triangle whose
+// materials differ as a weight in lnormal, which terrain's own surface does
+// not read, and the triangle's other looks, flat. Terrain's local is its
+// world; a skirt's moved world is lit, its true one is drawn.
+@vertex fn vsTerrain(v: VIn, @location(9) blend: vec2u) -> VOut {
+	var o = shade(v);
+	// A skirt's lower vertex (SKIRT_SHIFT): lit as the surface above it, where
+	// it hangs from, not in the ground's shadow. Its depth is the clip's alone.
+	let skirt = blend.y >> 24u;
+	if (skirt > 0u) {
+		o.world = o.world + o.normal * f32(8u << (skirt - 1u));
+		o.local = o.world;
+	}
+	let corner = blend.x >> 24u;
+	o.lnormal = vec3f(select(0.0, 1.0, corner == 0u || corner == 3u), select(0.0, 1.0, corner == 1u), select(0.0, 1.0, corner == 2u));
+	o.blend = vec2u((blend.x & 0xffffffu) | select(1u << 24u, 0u, corner == 3u), blend.y);
+	return o;
+}
 // A face of the reflection cube: the parts as the camera's view lights them,
 // seen from the cube's middle. See drawReflections.
 struct ReflU { viewProj: mat4x4f };
@@ -3531,7 +3553,7 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 // one to the next where a part's face takes one. Each side looked up only
 // where it shows: a flat field one lookup, a slope two, a corner three.
 // Gradients given, as the branches are not uniform, the mip bias in them.
-fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32) -> vec4f {
+fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32, dpx: vec3f, dpy: vec3f) -> vec4f {
 	let a = abs(n);
 	var w = a * a;
 	w = w * w;
@@ -3539,13 +3561,48 @@ fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32) -> vec4f {
 	let w0 = select(vec3f(0.0), w, w > vec3f(0.03));
 	let q = p / studs;
 	let k = exp2(u.lod.x) / studs;
-	let dx = dpdx(p) * k;
-	let dy = dpdy(p) * k;
+	let dx = dpx * k;
+	let dy = dpy * k;
 	var c = vec4f(0.0);
 	if (w0.y > 0.0) { c = c + w0.y * textureSampleGrad(looks, lookSampler, q.xz, layer, dx.xz, dy.xz); }
 	if (w0.x > 0.0) { c = c + w0.x * textureSampleGrad(looks, lookSampler, q.zy, layer, dx.zy, dy.zy); }
 	if (w0.z > 0.0) { c = c + w0.z * textureSampleGrad(looks, lookSampler, q.xy, layer, dx.xy, dy.xy); }
 	return c / max(w0.x + w0.y + w0.z, 1e-4);
+}
+// A terrain look's colour (terrainScene.ts's packTerrainLook), in linear light.
+fn terrainColour(k: u32) -> vec3f {
+	return pow(vec3f(f32((k >> 6u) & 63u), f32((k >> 12u) & 63u), f32((k >> 18u) & 63u)) / 63.0, vec3f(2.2));
+}
+// A terrain pixel's two strongest materials, its rows and colours, and the
+// second's share: by how near the pixel is to each corner of a triangle
+// whose materials differ (vsTerrain's weights in lnormal). Only two of the
+// three, so no pixel looks up more than two textures.
+struct TerrainMix { row: u32, colour: vec3f, row2: u32, colour2: vec3f, w2: f32 };
+fn terrainMix(i: VOut) -> TerrainMix {
+	var m: TerrainMix;
+	m.row = i.look & 255u;
+	m.colour = i.colour;
+	m.row2 = m.row;
+	m.colour2 = m.colour;
+	m.w2 = 0.0;
+	if ((i.blend.x >> 24u) == 0u) { return m; }
+	let w = i.lnormal;
+	let k1 = i.blend.x & 0xffffffu;
+	let k2 = i.blend.y & 0xffffffu;
+	// The strongest slot, then the stronger of the other two.
+	var ia = 0u;
+	if (w.y > w.x) { ia = 1u; }
+	if (w.z > w[ia]) { ia = 2u; }
+	var ib = select(0u, 1u, ia == 0u);
+	let ic = 3u - ia - ib;
+	if (w[ic] > w[ib]) { ib = ic; }
+	// Slot 0 is the vertex's own look; 1 and 2 the blend's.
+	let ka = select(k2, k1, ia == 1u);
+	let kb = select(k2, k1, ib == 1u);
+	if (ia != 0u) { m.row = ka & 63u; m.colour = terrainColour(ka); }
+	if (ib != 0u) { m.row2 = kb & 63u; m.colour2 = terrainColour(kb); }
+	m.w2 = w[ib] / max(w[ia] + w[ib], 1e-4);
+	return m;
 }
 // CrackedLava's light, where its cracks are: deep red at their edges, orange at their hearts.
 const LAVA = vec3f(1.0, 0.1, 0.02);
@@ -3572,29 +3629,43 @@ fn noise3(p: vec3f) -> f32 {
 // air in front of it. Neon is lit by neonLevel, below; ForceField glows at
 // its rim.
 fn surface(i: VOut) -> vec4f {
-	let row = i.look & 255u;
+	// Terrain: its strongest material here, and the next blended in below.
+	var row = i.look & 255u;
+	var colour = i.colour;
+	var mix2 = TerrainMix(row, colour, row, colour, 0.0);
+	if (TERRAIN) {
+		mix2 = terrainMix(i);
+		row = mix2.row;
+		colour = mix2.colour;
+	}
 	let shine = f32((i.look >> 8u) & 255u) / 255.0;
 	let a = u.mats[row * 3u];
 	let b = u.mats[row * 3u + 1u];
 	let tex = u.mats[row * 3u + 2u];
 	// Smooth shading off: each triangle's own face, turned the way its normal is.
-	let faceN = normalize(cross(dpdx(i.world), dpdy(i.world)));
+	let dwx = dpdx(i.world);
+	let dwy = dpdy(i.world);
+	let faceN = normalize(cross(dwx, dwy));
 	var n = normalize(i.normal);
 	if (!has(${FEATURE_BIT.smooth}u)) { n = select(-faceN, faceN, dot(faceN, n) >= 0.0); }
 	let toEye = u.camPos.xyz - i.world;
 	let d = length(toEye);
 	let v = toEye / max(d, 1e-4);
-	var albedo = i.colour;
+	var albedo = colour;
+	var grain = 0.0;
 	if (a.w > 0.0 && has(${FEATURE_BIT.grain}u)) {
 		let g = noise3(i.local / b.x) * 0.65 + noise3(i.local / b.x * 3.1) * 0.35;
-		albedo = albedo * (1.0 + a.w * (g - 0.5) * 2.0);
+		grain = (g - 0.5) * 2.0;
+		albedo = albedo * (1.0 + a.w * grain);
 	}
+	// Terrain's lnormal holds its blend's weights: its own normal is i.normal.
+	let ln = select(i.lnormal, i.normal, TERRAIN);
 	// A texture once its layer has loaded; the material's own pattern until then.
-	let uv = faceUv(i.local, i.lnormal);
+	let uv = faceUv(i.local, ln);
 	let layer = i32(b.w) - 1;
 	var look: vec4f;
 	if (TERRAIN) {
-		look = terrainLook(i.local, i.lnormal, tex.x, max(layer, 0));
+		look = terrainLook(i.local, ln, tex.x, max(layer, 0), dwx, dwy);
 	} else {
 		look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
 	}
@@ -3620,6 +3691,24 @@ fn surface(i: VOut) -> vec4f {
 	// Without its texture's light and dark, for a metal's ambient: see METAL_SHARE.
 	let plain = albedo;
 	albedo = albedo * pat.x;
+	// Terrain's second material, where a triangle's differ: its own texture,
+	// tint and grain, blended in by its share. One more texture's lookups,
+	// only on such triangles' pixels; its light is the first's.
+	if (TERRAIN && mix2.w2 > 0.004) {
+		let a2 = u.mats[mix2.row2 * 3u];
+		let b2 = u.mats[mix2.row2 * 3u + 1u];
+		let tex2 = u.mats[mix2.row2 * 3u + 2u];
+		let tint2 = u32(tex2.z + 0.5);
+		let layer2 = i32(b2.w) - 1;
+		var pat2 = vec3f(1.0, 1.0, 0.0);
+		if (layer2 >= 0 && has(${FEATURE_BIT.textures}u)) {
+			let look2 = terrainLook(i.local, ln, tex2.x, layer2, dwx, dwy);
+			pat2 = vec3f(max(mix(1.0, look2.r * 2.0, tex2.y), 0.0), 1.0, f32(tint2 & 1u) * look2.g);
+		}
+		let other = mix2.colour2 * (1.0 + a2.w * grain) * tintOf(tint2) * pat2.x;
+		albedo = mix(albedo, other, mix2.w2);
+		pat.z = mix(pat.z, pat2.z, mix2.w2);
+	}
 	var alpha = i.alpha;
 	var c: vec3f;
 	// Neon in the haze is faded its own way, by neonAir.
@@ -4196,6 +4285,8 @@ interface Draw {
 	highlighted?: boolean;
 	/** The rows in `instances` and where the scene has them, for a drag to move them there: see moveRows. */
 	rows?: RowList;
+	/** Terrain's blend words, two a vertex, read by its own pipelines alone (vsTerrain). */
+	blend?: GPUBuffer;
 }
 
 /**
@@ -7626,6 +7717,7 @@ fn at(c: vec2i) -> u32 {
 					indexCount: block.indices.length,
 					format: "uint32",
 					instances: this.make(terrainRow(block.origin), BUFFER.VERTEX),
+					blend: this.make(block.blend, BUFFER.VERTEX),
 					count: 1,
 					chunks: [{ first: 0, count: 1, min: [...block.min], max: [...block.max] }],
 				},
@@ -7634,6 +7726,7 @@ fn at(c: vec2i) -> u32 {
 		for (const [key, had] of this.terrainDraws) {
 			if (next.get(key) === had) continue;
 			for (const b of [had.draw.vertices, had.draw.indices, had.draw.instances]) b.destroy();
+			had.draw.blend?.destroy();
 			had.draw.edges?.buffer.destroy();
 		}
 		const old = this.terrainOwn;
@@ -9719,6 +9812,7 @@ fn at(c: vec2i) -> u32 {
 		if (runs && runs.length === 0) return;
 		pass.setVertexBuffer(0, draw.vertices);
 		pass.setVertexBuffer(1, draw.instances);
+		if (draw.blend) pass.setVertexBuffer(2, draw.blend);
 		pass.setIndexBuffer(draw.indices, draw.format);
 		if (!runs) {
 			pass.drawIndexed(draw.indexCount, draw.count);
@@ -13906,6 +14000,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			const fragment = desc.fragment!;
 			return this.device.createRenderPipelineAsync({
 				...desc,
+				// Its blend words, a third buffer the parts' pipelines have none of.
+				vertex: {
+					...desc.vertex,
+					entryPoint: "vsTerrain",
+					buffers: [
+						...(desc.vertex.buffers ?? []),
+						{ arrayStride: 8, attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }] },
+					],
+				},
 				fragment: {
 					...fragment,
 					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,

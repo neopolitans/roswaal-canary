@@ -199,6 +199,8 @@ const OCCUPANCY = Float32Array.from({ length: 256 }, (_, q) => Math.min(1, (q + 
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);
 const material = new Uint8Array(W * W * W);
+/** 1 where a sample is past half full, else 0: the samples' sides, read by cells and edges. */
+const inside = new Uint8Array(W * W * W);
 const cellVertex = new Int32Array(CELLS * CELLS * CELLS);
 const outPositions = new Float32Array(CELLS * CELLS * CELLS * 3);
 const outNormals = new Float32Array(CELLS * CELLS * CELLS * 3);
@@ -276,6 +278,7 @@ const OTHER = [
  */
 export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number): ChunkMesh | null {
 	if (!fillWindow(cache, cx, cy, cz)) return null;
+	for (let i = 0; i < inside.length; i++) inside[i] = density[i] > ISO ? 1 : 0;
 	const step = [1, W, W * W];
 	cellVertex.fill(-1);
 	let vertices = 0;
@@ -285,13 +288,16 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 		for (let y = -1; y < CHUNK_SIZE; y++)
 			for (let x = -1; x < CHUNK_SIZE; x++) {
 				const base = at(x, y, z);
-				let inside = 0;
-				for (let k = 0; k < 8; k++) {
-					const c = CORNER[k];
-					if (density[base + c[0] * step[0] + c[1] * step[1] + c[2] * step[2]] > ISO)
-						inside |= 1 << k;
-				}
-				if (inside === 0 || inside === 255) continue;
+				const mask =
+					inside[base] |
+					(inside[base + 1] << 1) |
+					(inside[base + W] << 2) |
+					(inside[base + W + 1] << 3) |
+					(inside[base + W * W] << 4) |
+					(inside[base + W * W + 1] << 5) |
+					(inside[base + W * W + W] << 6) |
+					(inside[base + W * W + W + 1] << 7);
+				if (mask === 0 || mask === 255) continue;
 				// The mean of the edges' crossings, each found once along its edge.
 				let px = 0;
 				let py = 0;
@@ -302,7 +308,7 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 					for (let k = 0; k < 8; k++) {
 						if (k & bit) continue;
 						const j = k | bit;
-						if (((inside >> k) & 1) === ((inside >> j) & 1)) continue;
+						if (((mask >> k) & 1) === ((mask >> j) & 1)) continue;
 						const ck = CORNER[k];
 						const d0 = density[base + ck[0] + ck[1] * W + ck[2] * W * W];
 						const d1 = density[base + ck[0] + ck[1] * W + ck[2] * W * W + step[a]];
@@ -333,7 +339,7 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 					ny += w * g[k * 3 + 1];
 					nz += w * g[k * 3 + 2];
 					// The fullest solid corner gives the material; the first of equals.
-					if ((inside >> k) & 1 && density[i] > fullest) {
+					if ((mask >> k) & 1 && density[i] > fullest) {
 						fullest = density[i];
 						best = material[i];
 					}
@@ -344,7 +350,7 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 					// A gradient that cancels out: the corners' own sides instead.
 					nx = ny = nz = 0;
 					for (let k = 0; k < 8; k++) {
-						const s = (inside >> k) & 1 ? 1 : -1;
+						const s = (mask >> k) & 1 ? 1 : -1;
 						nx += s * (CORNER[k][0] - 0.5);
 						ny += s * (CORNER[k][1] - 0.5);
 						nz += s * (CORNER[k][2] - 0.5);
@@ -365,38 +371,43 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 	if (vertices === 0) return null;
 	// A quad round each edge from a voxel of this chunk that crosses half full.
 	let n = 0;
-	const cell = (x: number, y: number, z: number) =>
-		cellVertex[((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1)];
-	const v = [0, 0, 0];
+	// A cell's place in cellVertex, and the steps to the cell before on each axis.
+	const cellAt = (x: number, y: number, z: number) => ((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1);
+	const cellStep = [1, CELLS, CELLS * CELLS];
 	for (let z = 0; z < CHUNK_SIZE; z++)
 		for (let y = 0; y < CHUNK_SIZE; y++)
 			for (let x = 0; x < CHUNK_SIZE; x++) {
 				const i = at(x, y, z);
-				const here = density[i] > ISO;
+				const here = inside[i];
 				for (let a = 0; a < 3; a++) {
-					if (here === density[i + step[a]] > ISO) continue;
+					if (here === inside[i + step[a]]) continue;
 					const [b, c] = OTHER[a];
-					v[0] = x;
-					v[1] = y;
-					v[2] = z;
 					// The four cells, counter-clockwise seen from +a: v - b - c, v - c, v, v - b.
-					const corner = (db: number, dc: number) => {
-						const p = [v[0], v[1], v[2]];
-						p[b] -= db;
-						p[c] -= dc;
-						return cell(p[0], p[1], p[2]);
-					};
-					const q0 = corner(1, 1);
-					const q1 = corner(0, 1);
-					const q2 = corner(0, 0);
-					const q3 = corner(1, 0);
+					const v = cellAt(x, y, z);
+					const q0 = cellVertex[v - cellStep[b] - cellStep[c]];
+					const q1 = cellVertex[v - cellStep[c]];
+					const q2 = cellVertex[v];
+					const q3 = cellVertex[v - cellStep[b]];
 					// Facing +a where the inside is here, -a where it is past the edge.
-					const [p0, p1, p2, p3] = here ? [q0, q1, q2, q3] : [q0, q3, q2, q1];
+					const p0 = q0;
+					const p1 = here ? q1 : q3;
+					const p2 = q2;
+					const p3 = here ? q3 : q1;
 					// Split along the shorter diagonal.
 					if (dist2(p0, p2) <= dist2(p1, p3)) {
-						outIndices.set([p0, p1, p2, p0, p2, p3], n);
+						outIndices[n] = p0;
+						outIndices[n + 1] = p1;
+						outIndices[n + 2] = p2;
+						outIndices[n + 3] = p0;
+						outIndices[n + 4] = p2;
+						outIndices[n + 5] = p3;
 					} else {
-						outIndices.set([p0, p1, p3, p1, p2, p3], n);
+						outIndices[n] = p0;
+						outIndices[n + 1] = p1;
+						outIndices[n + 2] = p3;
+						outIndices[n + 3] = p1;
+						outIndices[n + 4] = p2;
+						outIndices[n + 5] = p3;
 					}
 					n += 6;
 				}

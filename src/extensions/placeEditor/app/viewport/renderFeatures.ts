@@ -19,6 +19,7 @@ import {
 	ROSWAAL_TOP,
 	STUDIO_TOP,
 } from "./levels.js";
+import { mistAsDrawn } from "./mist.js";
 
 export interface RenderFeatures {
 	matTextures: boolean;
@@ -70,6 +71,7 @@ export interface RenderFeatures {
 	cloudDetail: boolean;
 	atmosphere: boolean;
 	fog: boolean;
+	mist: boolean;
 	bloom: boolean;
 	colourCorrection: boolean;
 	blur: boolean;
@@ -313,6 +315,7 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 			),
 			f("atmosphere", "Atmosphere", 9, "Atmosphere's haze: far parts fade into the sky."),
 			f("fog", "Fog", 9, "Lighting's fog."),
+			f("mist", "Mist", 9, "A MistEffect's low fog and its wisps. Both renderers."),
 		],
 	},
 	{
@@ -834,6 +837,8 @@ export function litFor(
 			on("clouds") && lighting.clouds
 				? cloudsAsDrawn(lighting.clouds, own, previewWind)
 				: undefined,
+		// A MistEffect, with Roswaal's own objects and Rendering's Mist: its wisps' motion resolved.
+		mist: own && on("mist") && lighting.mist ? mistAsDrawn(lighting.mist, previewWind) : undefined,
 		post,
 	};
 }

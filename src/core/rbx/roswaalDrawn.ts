@@ -21,7 +21,7 @@ import {
 } from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect";
+export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "MistEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -129,8 +129,10 @@ export interface EffectsView {
 	postEffects: boolean;
 	/** The Rendering panel's Clouds, with the Sky they are part of: what a CloudEffect works on. */
 	clouds: boolean;
-	/** The first level that draws each effect. */
-	fromLevel: Readonly<Record<RoswaalEffect, number>>;
+	/** The Rendering panel's Mist, which a MistEffect is drawn under; left out, on. */
+	mist?: boolean;
+	/** The first level that draws each effect: a MistEffect is drawn at every level. */
+	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect">, number>>;
 }
 
 /** Settings › Workspace's switches for Roswaal's own objects. */
@@ -163,7 +165,8 @@ export type NotDrawn =
 	| { why: "postEffects" }
 	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
-	| { why: "cloudsSwitch" };
+	| { why: "cloudsSwitch" }
+	| { why: "mistSwitch" };
 
 /**
  * A place's Clouds, as a CloudEffect asks: none under Workspace's Terrain
@@ -219,6 +222,8 @@ export function effectNotDrawn(
 	if (!view) return null;
 	// Drawn wherever the place's Clouds are, by either renderer at any level.
 	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
+	// A MistEffect too, by either renderer at any level, under Rendering's Mist.
+	if (effect === "MistEffect") return view.mist === false ? { why: "mistSwitch" } : null;
 	const from = view.fromLevel[effect];
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
@@ -333,7 +338,10 @@ export function styleNotUsed(
 /** Whether a Roswaal class is one of the effects a view draws. */
 export function isRoswaalEffect(className: string): className is RoswaalEffect {
 	return (
-		className === "SSREffect" || className === "SketchbookEffect" || className === "CloudEffect"
+		className === "SSREffect" ||
+		className === "SketchbookEffect" ||
+		className === "CloudEffect" ||
+		className === "MistEffect"
 	);
 }
 
@@ -454,6 +462,8 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 					: "Not drawn: the Clouds' Cover is too low to draw any.";
 		case "cloudsSwitch":
 			return "Not drawn: Clouds is off in Rendering.";
+		case "mistSwitch":
+			return "Not drawn: Mist is off in Rendering.";
 		case "notUnder":
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":

@@ -125,7 +125,7 @@ export function roswaalObjectsPage(): DocPage {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials' and parts' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect, CloudEffect and MistEffect, their materials' and parts' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -192,7 +192,7 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
 					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
-					"drawn, by WebGPU or WebGL2.",
+					"drawn, by WebGPU or WebGL2. MistEffect is drawn by both at every level.",
 			},
 
 			{ t: "h", level: 2, text: "SSREffect" },
@@ -337,6 +337,25 @@ export function roswaalObjectsPage(): DocPage {
 					"**Shadows** fall on terrain and parts, from Level 10 of Quality, where " +
 					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
+			},
+
+			{ t: "h", level: 2, text: "MistEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.MistEffect.description },
+			...settingsTables("MistEffect"),
+			{
+				t: "p",
+				text:
+					"Atmosphere's haze is the same at every height. A MistEffect is thick below " +
+					"**Height** and thins above it, so it fills valleys and lies on water while " +
+					"hilltops stand clear. **Density** says how much of something **Distance** away, " +
+					"inside the mist, it hides.",
+			},
+			{
+				t: "p",
+				text:
+					"It is laid over the place before beams, particles and the post effects. A " +
+					"SketchbookEffect paints it as a wash. **Rendering › Mist** turns it off. The wisps " +
+					"move only with **Speed** or **Wind**, as CloudEffect's clouds do.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

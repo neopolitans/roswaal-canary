@@ -69,6 +69,8 @@ export function effectsViewOf(
 		skyReflections: featureOn(features, "skyReflections"),
 		postEffects: passesOf(features).post,
 		clouds: passesOf(features).sky && passesOf(features).clouds,
+		// A MistEffect is drawn at every level, under Rendering's Mist.
+		mist: featureOn(features, "mist"),
 		// A CloudEffect is drawn wherever Clouds are: Level 1's Clouds switch on.
 		fromLevel: {
 			SSREffect: SSR_FROM_LEVEL,

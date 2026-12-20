@@ -1828,12 +1828,13 @@ void main() {
 	o = vec4(pow(min(seen + sunImageLight(dir), vec3(1.0)), vec3(1.0 / 2.2)), 1.0);
 }`;
 // Terrain's Clouds' layer (clouds.ts): drawn at half or a quarter size into
-// its own texture before the place, \`side\` with the sun-side read.
-const FS_CLOUD_LAYER = (side: boolean) => `#version 300 es
+// its own texture before the place, \`side\` with the sun-side read,
+// \`evolve\` with a CloudEffect's Evolve.
+const FS_CLOUD_LAYER = (side: boolean, evolve = false) => `#version 300 es
 precision highp float;
 in vec2 ndc; uniform mat4 invViewProj;
 ${COMMON}
-${cloudLayerGlsl(side)}`;
+${cloudLayerGlsl(side, evolve)}`;
 // The sky with the layer laid over it: FS_SKY's own text, its last line
 // taking the layer, so the two skies cannot part (as WebGpuView's cloudShader).
 const SKY_SHOWN =
@@ -7870,7 +7871,12 @@ void main() {
 	private cloudTex: WebGLTexture | null = null;
 	private cloudFbo: WebGLFramebuffer | null = null;
 	private cloudSize: [number, number] = [0, 0];
-	private cloudProgs: { side?: Program; flat?: Program } = {};
+	private cloudProgs: {
+		side?: Program;
+		flat?: Program;
+		sideEvolve?: Program;
+		flatEvolve?: Program;
+	} = {};
 	private skyClouds?: Program;
 	private cloudKey = "";
 	private readonly cloudsFrom = performance.now();
@@ -7922,9 +7928,14 @@ void main() {
 			return false;
 		}
 		const spread = this.cloudSpreadKept!;
+		const evolve = (clouds.effect?.evolve ?? 0) > 0;
 		const prog = detail
-			? (this.cloudProgs.side ??= this.cloudProgram(true))
-			: (this.cloudProgs.flat ??= this.cloudProgram(false));
+			? evolve
+				? (this.cloudProgs.sideEvolve ??= this.cloudProgram(true, true))
+				: (this.cloudProgs.side ??= this.cloudProgram(true))
+			: evolve
+				? (this.cloudProgs.flatEvolve ??= this.cloudProgram(false, true))
+				: (this.cloudProgs.flat ??= this.cloudProgram(false));
 		if (!this.skyClouds) {
 			this.skyClouds = this.link(VS_SKY, skyCloudsGlsl());
 			gl.useProgram(this.skyClouds.program);
@@ -7978,9 +7989,9 @@ void main() {
 		return true;
 	}
 
-	/** The layer's program, with or without the sun-side read. */
-	private cloudProgram(side: boolean): Program {
-		const prog = this.link(VS_SKY, FS_CLOUD_LAYER(side));
+	/** The layer's program, with or without the sun-side read, and with or without Evolve's reads. */
+	private cloudProgram(side: boolean, evolve = false): Program {
+		const prog = this.link(VS_SKY, FS_CLOUD_LAYER(side, evolve));
 		this.gl.useProgram(prog.program);
 		this.gl.uniform1i(this.gl.getUniformLocation(prog.program, "cloudNoise"), CLOUD_NOISE_UNIT);
 		return prog;

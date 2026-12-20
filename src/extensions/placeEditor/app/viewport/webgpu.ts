@@ -11710,7 +11710,11 @@ fn at(c: vec2i) -> u32 {
 		layer?: GPURenderPipeline;
 		flat?: GPURenderPipeline;
 		over?: GPURenderPipeline;
+		/** With a CloudEffect's Evolve: asked the first time one has it. */
+		layerEvolve?: GPURenderPipeline;
+		flatEvolve?: GPURenderPipeline;
 	} = {};
+	private cloudEvolveAsked = false;
 	/** When the view was made: the clouds' drift is counted from it. */
 	private readonly cloudsFrom = performance.now();
 
@@ -11759,7 +11763,24 @@ fn at(c: vec2i) -> u32 {
 			this.placeHeld = false;
 			this.onRedraw?.();
 		});
-		const layer = detail ? this.cloudPipes.layer : this.cloudPipes.flat;
+		const evolve = (clouds.effect?.evolve ?? 0) > 0;
+		if (evolve && !this.cloudEvolveAsked) {
+			this.cloudEvolveAsked = true;
+			const module = this.cloudModule;
+			for (const side of [true, false])
+				this.pipeline(
+					(p) => {
+						if (side) this.cloudPipes.layerEvolve = p;
+						else this.cloudPipes.flatEvolve = p;
+						this.onRedraw?.();
+					},
+					gpu.layerDesc(module, this.layout, side, true),
+				);
+		}
+		// Until Evolve's are built, the clouds without it: still shapes, not none.
+		const layer =
+			(evolve ? (detail ? this.cloudPipes.layerEvolve : this.cloudPipes.flatEvolve) : undefined) ??
+			(detail ? this.cloudPipes.layer : this.cloudPipes.flat);
 		const over = this.cloudPipes.over;
 		if (!made || !layer || !over) return null;
 		const seconds = (performance.now() - this.cloudsFrom) / 1000;

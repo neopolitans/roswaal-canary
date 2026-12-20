@@ -29,6 +29,7 @@ import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
+import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
@@ -209,13 +210,16 @@ export function Viewport({
 	// Roswaal's own objects drawn or not as the setting changes, not at the place's next lighting.
 	const roswaalObjects = useRoswaalObjects();
 	const sketchbookEffect = useSketchbookEffect();
-	const roswaalWas = useRef([roswaalObjects, sketchbookEffect]);
+	// And the clouds drifting or still as Preview GlobalWind changes.
+	const previewWind = usePreviewGlobalWind();
+	const roswaalWas = useRef([roswaalObjects, sketchbookEffect, previewWind]);
 	useEffect(() => {
-		const [objects, sketchbook] = roswaalWas.current;
-		if (objects === roswaalObjects && sketchbook === sketchbookEffect) return;
-		roswaalWas.current = [roswaalObjects, sketchbookEffect];
+		const [objects, sketchbook, wind] = roswaalWas.current;
+		if (objects === roswaalObjects && sketchbook === sketchbookEffect && wind === previewWind)
+			return;
+		roswaalWas.current = [roswaalObjects, sketchbookEffect, previewWind];
 		controller.relight();
-	}, [controller, roswaalObjects, sketchbookEffect]);
+	}, [controller, roswaalObjects, sketchbookEffect, previewWind]);
 	// What Properties says of Roswaal's effects follows the view: its
 	// renderer, its level as Automatic moves it, and the Rendering switches.
 	const effects = effectsViewOf(state.backend, state.quality, state.render.features);

@@ -309,6 +309,13 @@ export interface Preferences {
 	 */
 	capture: boolean;
 	/**
+	 * The 3D view moves what Workspace.GlobalWind moves in a running
+	 * experience: Terrain's Clouds drift and its grass sways. Off by default,
+	 * as Studio's editor holds them still; a CloudEffect may say otherwise
+	 * for its clouds (its Wind).
+	 */
+	previewGlobalWind: boolean;
+	/**
 	 * The 1.2.0 layout has opened its DataModel panel once, after Project. It
 	 * starts shut in a stored layout; from then on it is the user's to close.
 	 */
@@ -545,6 +552,7 @@ export const DEFAULTS: Preferences = {
 	roswaalObjects: true,
 	sketchbookEffect: true,
 	capture: true,
+	previewGlobalWind: false,
 	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
@@ -731,6 +739,10 @@ export function readPreferences(): Preferences {
 				? stored.sketchbookEffect
 				: DEFAULTS.sketchbookEffect,
 		capture: typeof stored.capture === "boolean" ? stored.capture : DEFAULTS.capture,
+		previewGlobalWind:
+			typeof stored.previewGlobalWind === "boolean"
+				? stored.previewGlobalWind
+				: DEFAULTS.previewGlobalWind,
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

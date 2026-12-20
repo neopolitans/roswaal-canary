@@ -699,7 +699,8 @@ describe("why a style is not used", () => {
 			auto: false,
 			skyReflections: true,
 			postEffects: true,
-			fromLevel: { SSREffect: 19, SketchbookEffect: 19 },
+			clouds: true,
+			fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1 },
 		};
 		const effect = Object.fromEntries(EFFECT.settings.map((s) => [s.name, s.default]));
 		const where = { within: "Workspace", parentClass: "", parentInstanceClass: "Model" };

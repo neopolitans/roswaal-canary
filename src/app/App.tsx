@@ -172,6 +172,7 @@ import {
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
 import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
+import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
@@ -383,6 +384,8 @@ export function App() {
 	useEffect(() => setSketchbookEffectOn(prefs.sketchbookEffect), [prefs.sketchbookEffect]);
 	// Settings › Workspace › Capture, for the 3D view's bar.
 	useEffect(() => setCaptureOn(prefs.capture), [prefs.capture]);
+	// Settings › Workspace › Preview GlobalWind, for the 3D view.
+	useEffect(() => setPreviewGlobalWindOn(prefs.previewGlobalWind), [prefs.previewGlobalWind]);
 	const layout = prefs.layout;
 	/**
 	 * The 1.2.0 layout's one bar for the graph: its tools in the strip, a bar

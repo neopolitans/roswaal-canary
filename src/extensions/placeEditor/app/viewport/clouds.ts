@@ -21,11 +21,15 @@
  * The layer is drawn at half the view's size (a quarter below Level 10,
  * without the sun-side read: cloudDetail) into a texture of its own, and
  * the sky's pass lays it over the sky, so the parts drawn after cover it
- * and nothing reads the depth. Still where Workspace.GlobalWind is still,
- * as Studio's are; drifting with it otherwise.
+ * and nothing reads the depth. Still, as Studio's editor shows them,
+ * unless the wind is previewed (Settings' Preview GlobalWind, or a
+ * CloudEffect's Wind Always): then they drift with Workspace.GlobalWind.
+ * A CloudEffect (cloudsAsDrawn) adds a drift of its own, shapes that
+ * change in place (Evolve: the noise read at two places and cross-faded,
+ * cloudBlock), another height, and shadows on the place (cloudShadeBlock).
  */
 
-import type { CloudsParams, LightingParams } from "../../core/lighting.js";
+import type { CloudEffectSettings, CloudsParams, LightingParams } from "../../core/lighting.js";
 
 /** The sheet's height, in studs: see the module's note. */
 export const CLOUD_HEIGHT = 20000;
@@ -49,7 +53,13 @@ export const CLOUD_WIND = 40;
 /** One of the noise texture's sides, in texels. */
 export const CLOUD_NOISE_SIZE = 512;
 /** Words in the layer's uniform: see cloudBlock. */
-export const CLOUD_BLOCK = 16;
+export const CLOUD_BLOCK = 24;
+/**
+ * How often, at Evolve 1, each of the two places the noise is read at for
+ * changing shapes is moved, a second: each is seen fade in and out again
+ * over ten seconds. Evolve scales it.
+ */
+export const CLOUD_EVOLVE_RATE = 0.1;
 
 /**
  * How much of the sheet is cloud, by Cover: fitted to Studio's captures of
@@ -257,16 +267,73 @@ export function cloudDrift(clouds: CloudsParams, seconds: number): [number, numb
 	return [-clouds.wind[0] * CLOUD_WIND * seconds, -clouds.wind[1] * CLOUD_WIND * seconds];
 }
 
-/** Whether the clouds move with time alone: some wind. */
+/** Whether the clouds move with time alone: some wind or drift, or shapes that change (Evolve). */
 export function cloudsDrift(clouds: CloudsParams | undefined): boolean {
-	return cloudsShown(clouds) && (clouds.wind[0] !== 0 || clouds.wind[1] !== 0);
+	return (
+		cloudsShown(clouds) &&
+		(clouds.wind[0] !== 0 || clouds.wind[1] !== 0 || (clouds.effect?.evolve ?? 0) > 0)
+	);
+}
+
+/**
+ * A place's Clouds as the view draws them: `own`, Roswaal's own objects
+ * drawn (the `roswaalObjects` preference), else a CloudEffect is left out;
+ * `preview`, Settings' Preview GlobalWind. They follow GlobalWind where the
+ * preview is on, unless the CloudEffect's Wind says otherwise (Always even
+ * with it off, Off never), and drift by the effect's own Drift beside it.
+ * With neither, they are as read: still.
+ */
+export function cloudsAsDrawn(clouds: CloudsParams, own: boolean, preview: boolean): CloudsParams {
+	const { effect: read, ...rest } = clouds;
+	const effect = own ? read : undefined;
+	const mode = effect?.wind ?? "Preview";
+	const follows = mode === "Always" || (mode === "Preview" && preview);
+	const global = follows ? (clouds.globalWind ?? [0, 0]) : [0, 0];
+	const drift = effect?.drift ?? [0, 0];
+	const wind: [number, number] = [global[0] + drift[0], global[1] + drift[1]];
+	if (!effect && wind[0] === 0 && wind[1] === 0) return { ...rest, wind: clouds.wind };
+	return { ...rest, wind, ...(effect ? { effect } : {}) };
+}
+
+/** The sheet's height, studs, with a CloudEffect's Height. */
+export function cloudHeight(effect: CloudEffectSettings | undefined): number {
+	return CLOUD_HEIGHT + (effect?.height ?? 0);
+}
+
+/** A whole number's two shares of the tile, 0 to 1, for Evolve's places: the same for the same number. */
+function evolvePlace(k: number, seed: number): [number, number] {
+	return [hash(k, 7, seed), hash(k, 13, seed)];
+}
+
+/**
+ * Where Evolve reads the noise, by `seconds`: two places on it, each faded
+ * in and out again in turn (a triangle), and moved to another only while
+ * it is faded out, so the shapes change where they are and never jump.
+ * The two are weighed so that their sum spreads as either alone does, and
+ * the sheet stays as cloudy as Cover asks as they cross. The second place
+ * is none at first, so a sky with Evolve starts as one without. Without
+ * Evolve, nothing: the noise read where it is.
+ */
+export function cloudEvolve(evolve: number, seconds: number): Float32Array {
+	const out = new Float32Array(8);
+	if (!(evolve > 0)) return out;
+	const phase = seconds * evolve * CLOUD_EVOLVE_RATE;
+	const a = 1 - Math.abs(2 * (phase - Math.floor(phase)) - 1);
+	const b = 1 - a;
+	const kb = Math.floor(phase + 0.5);
+	const [ax, ay] = evolvePlace(Math.floor(phase), 3);
+	const [bx, by] = kb === 0 ? [0, 0] : evolvePlace(kb, 5);
+	const spread = 1 / Math.hypot(a, b);
+	out.set([ax, ay, bx, by, a * spread, b * spread, 0, 0]);
+	return out;
 }
 
 /**
  * The layer's uniform, CLOUD_BLOCK words: the level and edge, the cloud's
  * thickness scale and Density; Color (linear); the drift, the sheet's
- * height and one over the tile; and the step towards the sun for the
- * sun-side read, the detail's scale and the fade's distance.
+ * height and one over the tile; the step towards the sun for the
+ * sun-side read, the detail's scale and the fade's distance; and Evolve's
+ * two places and their weights (cloudEvolve), none without it.
  */
 export function cloudBlock(
 	clouds: CloudsParams,
@@ -278,6 +345,7 @@ export function cloudBlock(
 	const level = cloudThreshold(spread, share);
 	const top = spread[256];
 	const drift = cloudDrift(clouds, seconds);
+	const evolve = cloudEvolve(clouds.effect?.evolve ?? 0, seconds);
 	// A step along the sheet towards the sun, as a share of the tile: the
 	// further, the lower the sun, as its light crosses more of the sheet.
 	const [sx, sy, sz] = lighting.sun;
@@ -293,12 +361,13 @@ export function cloudBlock(
 		Math.min(1, Math.max(0, (share - 0.55) / 0.4)),
 		drift[0],
 		drift[1],
-		CLOUD_HEIGHT,
+		cloudHeight(clouds.effect),
 		1 / CLOUD_TILE,
 		(sx / flat) * step,
 		(sz / flat) * step,
 		CLOUD_DETAIL,
 		CLOUD_FADE,
+		...evolve,
 	]);
 }
 
@@ -330,16 +399,27 @@ export function cloudySky(
  * over the sky. Group 1 is the layer's: the noise, its sampler and the
  * uniform for the one; the layer and its sampler for the other.
  * CLOUD_SIDE: the sun-side read (cloudDetail); off, the clouds are lit by
- * their thickness alone, a read fewer.
+ * their thickness alone, a read fewer. CLOUD_EVOLVE: a CloudEffect's
+ * Evolve, each read of the shapes made at two places and cross-faded
+ * (cloudEvolve), a read more for each.
  */
 export const CLOUD_WGSL = /* wgsl */ `
-struct CloudU { shape: vec4f, tint: vec4f, place: vec4f, light: vec4f };
+struct CloudU { shape: vec4f, tint: vec4f, place: vec4f, light: vec4f, evolve: vec4f, blend: vec4f };
 @group(1) @binding(0) var cloudNoise: texture_2d<f32>;
 @group(1) @binding(1) var cloudRepeat: sampler;
 @group(1) @binding(2) var<uniform> cloudU: CloudU;
 @group(1) @binding(3) var cloudLayer: texture_2d<f32>;
 @group(1) @binding(4) var cloudEdge: sampler;
 override CLOUD_SIDE: bool = true;
+override CLOUD_EVOLVE: bool = false;
+// The noise's shapes at a point: with Evolve, read at its two places and
+// cross-faded as they change (see clouds.ts's cloudEvolve).
+fn cloudShapes(p: vec2f) -> vec4f {
+	let a = textureSample(cloudNoise, cloudRepeat, p + cloudU.evolve.xy);
+	if (!CLOUD_EVOLVE) { return a; }
+	let b = textureSample(cloudNoise, cloudRepeat, p + cloudU.evolve.zw);
+	return 0.5 + (a - 0.5) * cloudU.blend.x + (b - 0.5) * cloudU.blend.y;
+}
 // The cloud at a point: its shape and the slow swell from one read, the detail from another.
 fn cloudOf(t: vec4f, fine: f32) -> f32 {
 	return (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + fine * ${FINE_WEIGHT};
@@ -362,7 +442,7 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 	let hit = inside || (b < 0.0 && disc > 0.0);
 	let reach = select(${CLOUD_REACH}.0, clamp(t, 0.0, ${CLOUD_REACH}.0), hit);
 	let at = (u.camPos.xz + dir.xz * reach + cloudU.place.xy) * cloudU.place.w;
-	let here = textureSample(cloudNoise, cloudRepeat, at);
+	let here = cloudShapes(at);
 	let fine = textureSample(cloudNoise, cloudRepeat, at * cloudU.light.z + vec2f(0.31, 0.17)).g;
 	let d = cloudOf(here, fine);
 	let level = cloudU.shape.x;
@@ -377,7 +457,7 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 	var toward = thick;
 	var side = 0.5;
 	if (CLOUD_SIDE) {
-		let there = cloudOf(textureSample(cloudNoise, cloudRepeat, at + cloudU.light.xy), fine);
+		let there = cloudOf(cloudShapes(at + cloudU.light.xy), fine);
 		toward = mix(clamp((there - level) * cloudU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
 		side = mix(clamp(0.5 + (d - there) * 6.0, 0.0, 1.0), 0.5, overcast);
 	}
@@ -413,13 +493,24 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 /**
  * The layer's fragment shader for WebGL2, after its version line, precision,
  * `ndc` and `invViewProj`, and webgl2.ts's COMMON (L, display): the same
- * arithmetic as fsCloudLayer, line for line. `side`: with the sun-side read.
- * The noise is `cloudNoise`, the uniform's four vec4s `cloudU`.
+ * arithmetic as fsCloudLayer, line for line. `side`: with the sun-side read;
+ * `evolve`: with Evolve's second reads (CLOUD_EVOLVE). The noise is
+ * `cloudNoise`, the uniform's six vec4s `cloudU`.
  */
-export function cloudLayerGlsl(side: boolean): string {
+export function cloudLayerGlsl(side: boolean, evolve = false): string {
 	return `
-uniform sampler2D cloudNoise; uniform vec4 cloudU[4];
+uniform sampler2D cloudNoise; uniform vec4 cloudU[${CLOUD_BLOCK / 4}];
 out vec4 o;
+vec4 cloudShapes(vec2 p) {
+	vec4 a = texture(cloudNoise, p + cloudU[4].xy);
+${
+	evolve
+		? `	vec4 b = texture(cloudNoise, p + cloudU[4].zw);
+	return 0.5 + (a - 0.5) * cloudU[5].x + (b - 0.5) * cloudU[5].y;
+`
+		: `	return a;
+`
+}}
 float cloudOf(vec4 t, float fine) {
 	return (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + fine * ${FINE_WEIGHT};
 }
@@ -435,7 +526,7 @@ void main() {
 	bool hit = inside || (b < 0.0 && disc > 0.0);
 	float reach = hit ? clamp(t, 0.0, ${CLOUD_REACH}.0) : ${CLOUD_REACH}.0;
 	vec2 at = (L[6].xz + dir.xz * reach + cloudU[2].xy) * cloudU[2].w;
-	vec4 here = texture(cloudNoise, at);
+	vec4 here = cloudShapes(at);
 	float fine = texture(cloudNoise, at * cloudU[3].z + vec2(0.31, 0.17)).g;
 	float d = cloudOf(here, fine);
 	float level = cloudU[0].x;
@@ -447,7 +538,7 @@ void main() {
 	float side = 0.5;
 ${
 	side
-		? `	float there = cloudOf(texture(cloudNoise, at + cloudU[3].xy), fine);
+		? `	float there = cloudOf(cloudShapes(at + cloudU[3].xy), fine);
 	toward = mix(clamp((there - level) * cloudU[0].z, 0.0, 1.0), 0.7, overcast * 0.65);
 	side = mix(clamp(0.5 + (d - there) * 6.0, 0.0, 1.0), 0.5, overcast);
 `

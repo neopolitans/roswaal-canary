@@ -22,7 +22,8 @@ const VIEW = {
 	auto: false,
 	skyReflections: true,
 	postEffects: true,
-	fromLevel: { SSREffect: 19, SketchbookEffect: 19 },
+	clouds: true,
+	fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1 },
 };
 const TELLER = {};
 

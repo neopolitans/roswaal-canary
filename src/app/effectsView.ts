@@ -25,8 +25,10 @@ function same(a: EffectsView | null, b: EffectsView | null): boolean {
 		a.auto === b.auto &&
 		a.skyReflections === b.skyReflections &&
 		a.postEffects === b.postEffects &&
+		a.clouds === b.clouds &&
 		a.fromLevel.SSREffect === b.fromLevel.SSREffect &&
-		a.fromLevel.SketchbookEffect === b.fromLevel.SketchbookEffect
+		a.fromLevel.SketchbookEffect === b.fromLevel.SketchbookEffect &&
+		a.fromLevel.CloudEffect === b.fromLevel.CloudEffect
 	);
 }
 

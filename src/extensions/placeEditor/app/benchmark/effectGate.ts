@@ -68,7 +68,13 @@ export function effectsViewOf(
 		auto: quality.auto,
 		skyReflections: featureOn(features, "skyReflections"),
 		postEffects: passesOf(features).post,
-		fromLevel: { SSREffect: SSR_FROM_LEVEL, SketchbookEffect: SKETCHBOOK_FROM_LEVEL },
+		clouds: passesOf(features).sky && passesOf(features).clouds,
+		// A CloudEffect is drawn wherever Clouds are: Level 1's Clouds switch on.
+		fromLevel: {
+			SSREffect: SSR_FROM_LEVEL,
+			SketchbookEffect: SKETCHBOOK_FROM_LEVEL,
+			CloudEffect: 1,
+		},
 	};
 }
 

@@ -125,7 +125,7 @@ export function roswaalObjectsPage(): DocPage {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect and SketchbookEffect, their materials' and parts' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials' and parts' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -190,8 +190,9 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					`Both effects are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
-					"[Quality](place-editor-rendering).",
+					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
+					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
+					"drawn, by WebGPU or WebGL2.",
 			},
 
 			{ t: "h", level: 2, text: "SSREffect" },
@@ -311,6 +312,28 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					"The tag counts as **Keep** `Keep` on the instance it is on. A SketchbookStyle with " +
 					"**Keep** `Paint` deeper inside draws its part as the page again; a tag cannot.",
+			},
+
+			{ t: "h", level: 2, text: "CloudEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.CloudEffect.description },
+			...settingsTables("CloudEffect"),
+			{
+				t: "p",
+				text:
+					"It works on the Clouds under Workspace's Terrain. With none there, or none Enabled, it " +
+					"does nothing.",
+			},
+			{
+				t: "p",
+				text:
+					"GlobalWind moves clouds only in a running experience, so Studio's editor and Roswaal " +
+					"show them still. **Settings › Workspace › Preview GlobalWind** moves them in the 3D " +
+					"view as a running experience would. **Wind** `Off` keeps this effect's clouds still " +
+					"with the preview on, and `Always` moves them with it off.",
+			},
+			{
+				t: "p",
+				text: "**Shadows** follow the clouds' drift and **Height**, not **Evolve**.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

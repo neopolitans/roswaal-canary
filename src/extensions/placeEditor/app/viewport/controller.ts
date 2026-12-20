@@ -1192,12 +1192,19 @@ export class ViewportController {
 		features: RenderFeatures = this.state.render.features,
 	): LightingParams {
 		const prefs = readPreferences();
-		return litFor(lighting, features, prefs.roswaalObjects, prefs.sketchbookEffect);
+		return litFor(
+			lighting,
+			features,
+			prefs.roswaalObjects,
+			prefs.sketchbookEffect,
+			prefs.previewGlobalWind,
+		);
 	}
 
 	/**
 	 * The place's lighting given again, and its notes said again, for the
-	 * Roswaal objects setting or the Sketchbook effect's turned on or off: what `lit` and `lightingNotes`
+	 * Roswaal objects setting, the Sketchbook effect's or Preview GlobalWind
+	 * turned on or off: what `lit` and `lightingNotes`
 	 * read from it changes, and nothing else would ask before the place's
 	 * next lighting.
 	 */

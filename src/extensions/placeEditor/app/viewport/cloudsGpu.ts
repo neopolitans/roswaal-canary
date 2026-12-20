@@ -127,11 +127,15 @@ export class CloudsGpu {
 		this.drawnFor = "";
 	}
 
-	/** The layer pass's pipeline: `detail` with the sun-side read (CLOUD_SIDE). */
+	/**
+	 * The layer pass's pipeline: `detail` with the sun-side read
+	 * (CLOUD_SIDE), `evolve` with a CloudEffect's Evolve (CLOUD_EVOLVE).
+	 */
 	layerDesc(
 		module: GPUShaderModule,
 		group0: GPUBindGroupLayout,
 		detail: boolean,
+		evolve = false,
 	): GPURenderPipelineDescriptor {
 		return {
 			layout: this.device.createPipelineLayout({ bindGroupLayouts: [group0, this.layerLayout] }),
@@ -140,7 +144,7 @@ export class CloudsGpu {
 				module,
 				entryPoint: "fsCloudLayer",
 				targets: [{ format: CLOUD_LAYER_FORMAT }],
-				constants: { CLOUD_SIDE: detail ? 1 : 0 },
+				constants: { CLOUD_SIDE: detail ? 1 : 0, ...(evolve ? { CLOUD_EVOLVE: 1 } : {}) },
 			},
 			primitive: { topology: "triangle-list" },
 		};

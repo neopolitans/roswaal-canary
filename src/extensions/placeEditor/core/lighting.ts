@@ -94,8 +94,37 @@ export interface CloudsParams {
 	density: number;
 	/** Color, linear. */
 	colour: number[];
-	/** Workspace.GlobalWind's x and z, studs a second: they drift with it. */
+	/**
+	 * The wind they drift with, x and z, studs a second as GlobalWind counts
+	 * them. None as read: Studio's editor holds them still, and GlobalWind
+	 * moves them only in a running experience. The view's (clouds.ts's
+	 * cloudsAsDrawn) is GlobalWind's where it is previewed, with a
+	 * CloudEffect's drift beside it.
+	 */
 	wind: [number, number];
+	/** Workspace.GlobalWind's x and z, studs a second: what they follow where the wind is previewed. */
+	globalWind?: [number, number];
+	/** Lighting's CloudEffect, where one is drawn there (readCloudEffect). */
+	effect?: CloudEffectSettings;
+}
+
+/** A CloudEffect's Wind: follow GlobalWind while the preview is on, even with it off, or never. */
+export type CloudWind = "Preview" | "Always" | "Off";
+
+/** A CloudEffect's settings as the view draws them (Roswaal's own: roswaalObjects.ts). */
+export interface CloudEffectSettings {
+	wind: CloudWind;
+	/**
+	 * Drift Custom's Speed towards Direction, x and z, studs a second as
+	 * GlobalWind counts them; none with Drift None.
+	 */
+	drift: [number, number];
+	/** Evolve, 0 to 1: how quickly the shapes change where they are. */
+	evolve: number;
+	/** Height, studs above (or below) the sheet's own CLOUD_HEIGHT. */
+	height: number;
+	/** Shadows, 0 to 1: how dark their shadows on the place are. */
+	shadows: number;
 }
 
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -871,7 +900,9 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	if (sky) notes.push(["Sky", skybox ? "Its images, once downloaded" : "Not all six images named"]);
 	const effects = effectNames(post);
 	if (effects) notes.push(["Post effects", effects]);
-	const clouds = readClouds(workspace);
+	const read = readClouds(workspace);
+	const cloudEffect = read && lighting ? readCloudEffect(lighting) : undefined;
+	const clouds = read && cloudEffect ? { ...read, effect: cloudEffect } : read;
 	if (clouds)
 		notes.push([
 			"Clouds",
@@ -930,11 +961,33 @@ export function readClouds(workspace: RbxInstance | undefined): CloudsParams | u
 	const clouds = terrain?.children.find((c) => c.className === "Clouds");
 	if (!clouds || !prop(clouds, "Enabled", true)) return undefined;
 	const unit = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
 	return {
 		cover: unit(prop(clouds, "Cover", 0.5)),
 		density: unit(prop(clouds, "Density", 0.7)),
 		colour: linRgb(prop(clouds, "Color", [1, 1, 1])),
 		wind: [0, 0],
+		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
+	};
+}
+
+/**
+ * Lighting's CloudEffect, where one is drawn (roswaalDrawn.ts's
+ * drawnEffects: the first enabled, at any depth), its settings as the
+ * view draws them.
+ */
+export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | undefined {
+	const effect = drawnEffects(lighting).get("CloudEffect");
+	if (!effect) return undefined;
+	const v = effect.values;
+	const speed = v.Drift === "Custom" ? (v.Speed as number) : 0;
+	const angle = ((v.Direction as number) * Math.PI) / 180;
+	return {
+		wind: v.Wind as CloudWind,
+		drift: speed > 0 ? [speed * Math.cos(angle), speed * Math.sin(angle)] : [0, 0],
+		evolve: v.Evolve as number,
+		height: v.Height as number,
+		shadows: v.Shadows as number,
 	};
 }
 

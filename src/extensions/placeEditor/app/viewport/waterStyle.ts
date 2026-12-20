@@ -11,12 +11,13 @@
  *   past its edge the vertex's depth times SHORE_SLOPE;
  * - the wave texture's two layers, as the water's own reads them, their
  *   slopes also drawing Cartoon's crests and Sketched's ripples;
- * - Cartoon's and Painted's grain: the wave texture's blue, read once more.
+ * - the grain: the wave texture's blue, read once more (Anime's sparkles,
+ *   Cartoon's foam, Sketched's strokes, Painted's granulation).
  * No noise is worked out per pixel, and no lookup is in a loop.
  *
  * Anime: two to five flat colours by depth, a lighter band at a glancing
- * look where the sky would show, the sun's highlight cut in two bands with
- * sparkles where the waves turn it most, and foam: a band at the edge and a
+ * look where the sky would show, the sun's highlight broken by the grain
+ * into sparkles in two flat steps, laid over the bands, and foam: a band at the edge and a
  * line going out from it as the waves' clock runs.
  * Cartoon: two flat colours, a lighter glancing band, an outline at the
  * edge, bubbly foam past it (its edge the grain), and white crests where the
@@ -184,17 +185,21 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let bands = ws.shallow.w;
 		col = mix(S, D, min(floor(t * bands), bands - 1.0) / max(bands - 1.0, 1.0));
 		col = mix(col, mix(S, vec3f(1.0), 0.5), smoothstep(0.28, 0.32, sheenAt) * 0.7);
-		// The sun's highlight in two flat bands; the inner one a sparkle.
-		col = mix(col, mix(col, vec3f(1.0), 0.45), smoothstep(0.35, 0.4, spec));
-		let spark = smoothstep(0.8, 0.85, spec);
+		// The sun's highlight broken by the grain into sparkles a fraction of a
+		// stud across, in two flat steps; fewer close by, where the waves'
+		// tilt would spread it over much of the view.
+		let glint = spec * (0.3 + 1.4 * textureSample(waveMap, waveSampler, i.world.xz * 0.9).b) * mix(0.7, 1.0, smoothstep(15.0, 80.0, d));
 		let ew = e + raw.x * w * 0.18;
 		let band = inkLine(ew, w * 0.5, fe);
 		let ph = fract(time * 0.2);
 		let ring = inkLine(abs(ew - w * (0.8 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
 		let foam = max(band, ring) * hasFoam;
 		col = mix(col, ws.foam.rgb, foam);
-		col = mix(col, vec3f(1.0), spark * (1.0 - foam));
-		glow = u.sunColour.rgb * spark * (1.0 - foam) * 0.6;
+		// Laid over the bands, not mixed into them: near white, and lit by the sun past the shading.
+		let outer = smoothstep(0.75, 0.8, glint) * (1.0 - foam);
+		let inner = smoothstep(1.1, 1.15, glint) * (1.0 - foam);
+		col = mix(mix(col, vec3f(0.9, 0.97, 1.0), outer), vec3f(1.0), inner);
+		glow = u.sunColour.rgb * (outer * 0.4 + inner * 0.8);
 		cover = max(mix(0.8, 1.0, a), foam);
 	} else if (WATER_STYLE == 2u) {
 		col = mix(S, D, smoothstep(0.5 - ft, 0.5 + ft, t));
@@ -243,7 +248,8 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let stop = w * (0.5 + 0.5 * g);
 		let paper = inkLine(e, stop, fe) * hasFoam;
 		col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
-		col = mix(col, ws.paper.rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5) * 0.6);
+		// Lifted to the paper where the sky or the sun shows, the sun's broken by the grain.
+		col = mix(col, ws.paper.rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5 * (0.3 + 1.4 * g)) * 0.6);
 		col = col * (1.0 - 0.1 * (g - 0.5));
 		col = mix(col, mix(ws.paper.rgb, ws.foam.rgb, 0.5), paper);
 		cover = max(mix(0.55, 0.95, a), paper);
@@ -339,16 +345,17 @@ void main() {
 	float bands = WS[0].w;
 	col = mix(S, D, min(floor(t * bands), bands - 1.0) / max(bands - 1.0, 1.0));
 	col = mix(col, mix(S, vec3(1.0), 0.5), smoothstep(0.28, 0.32, sheenAt) * 0.7);
-	col = mix(col, mix(col, vec3(1.0), 0.45), smoothstep(0.35, 0.4, spec));
-	float spark = smoothstep(0.8, 0.85, spec);
+	float glint = spec * (0.3 + 1.4 * texture(waveMap, vWorld.xz * 0.9).b) * mix(0.7, 1.0, smoothstep(15.0, 80.0, d));
 	float ew = e + raw.x * w * 0.18;
 	float band = inkLine(ew, w * 0.5, fe);
 	float ph = fract(time * 0.2);
 	float outLine = inkLine(abs(ew - w * (0.8 + 1.4 * ph)), w * 0.1 * (1.0 - ph) + fe * 0.5, fe) * (1.0 - ph * ph);
 	float foam = max(band, outLine) * hasFoam;
 	col = mix(col, WS[2].rgb, foam);
-	col = mix(col, vec3(1.0), spark * (1.0 - foam));
-	glow = L[1].rgb * spark * (1.0 - foam) * 0.6;
+	float outer = smoothstep(0.75, 0.8, glint) * (1.0 - foam);
+	float inner = smoothstep(1.1, 1.15, glint) * (1.0 - foam);
+	col = mix(mix(col, vec3(0.9, 0.97, 1.0), outer), vec3(1.0), inner);
+	glow = L[1].rgb * (outer * 0.4 + inner * 0.8);
 	cover = max(mix(0.8, 1.0, a), foam);
 #elif WATER_STYLE == 2
 	col = mix(S, D, smoothstep(0.5 - ft, 0.5 + ft, t));
@@ -389,7 +396,7 @@ void main() {
 	float stop = w * (0.5 + 0.5 * g);
 	float paper = inkLine(e, stop, fe) * hasFoam;
 	col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
-	col = mix(col, WS[4].rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5) * 0.6);
+	col = mix(col, WS[4].rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5 * (0.3 + 1.4 * g)) * 0.6);
 	col = col * (1.0 - 0.1 * (g - 0.5));
 	col = mix(col, mix(WS[4].rgb, WS[2].rgb, 0.5), paper);
 	cover = max(mix(0.55, 0.95, a), paper);

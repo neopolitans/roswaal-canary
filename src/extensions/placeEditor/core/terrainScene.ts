@@ -215,6 +215,8 @@ export interface TerrainBlock {
 	min: [number, number, number];
 	max: [number, number, number];
 	triangles: number;
+	/** The rows in MATERIALS its vertices are drawn as. */
+	rows: number[];
 }
 
 /** A terrain row's id: none of the place's, so a click on terrain picks nothing. */
@@ -284,7 +286,10 @@ export function packBlock(
 		}
 		for (let k = 0; k < m.indices.length; k++) indices[i++] = m.indices[k] + first;
 	}
-	return { key, origin, vertices, indices, min, max, triangles: indexCount / 3 };
+	const ids = new Set<number>();
+	for (const m of meshes) for (const id of m.materials) ids.add(id);
+	const rows = [...new Set([...ids].map((id) => (packed[id] ?? 0) & 63))].sort((a, b) => a - b);
+	return { key, origin, vertices, indices, min, max, triangles: indexCount / 3, rows };
 }
 
 /**

@@ -5589,8 +5589,15 @@ export class WebGpuView implements ViewRenderer {
 				FEATURE_BIT.lightHighlights
 			);
 		if (!this.glowing)
-			bits &= ~(FEATURE_BIT.neon | FEATURE_BIT.neonGlow | FEATURE_BIT.lava | FEATURE_BIT.lavaHalo);
-		if (!this.grainy) bits &= ~FEATURE_BIT.grain;
+			bits &= ~(
+				FEATURE_BIT.neon |
+				FEATURE_BIT.neonGlow |
+				// CrackedLava's own light kept for terrain's: its halo is the parts' alone.
+				(this.terrainLava ? 0 : FEATURE_BIT.lava) |
+				FEATURE_BIT.lavaHalo
+			);
+		// Every terrain material has a grain.
+		if (!this.grainy && this.terrainOwn.size === 0) bits &= ~FEATURE_BIT.grain;
 		// An SSREffect drawn: a bit no switch has, as the grid's are.
 		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
 		return this.lampBit(bits);
@@ -7588,6 +7595,8 @@ fn at(c: vec2i) -> u32 {
 	private terrainOwn = new Set<Draw>();
 	/** The box round terrain's blocks. */
 	private terrainBounds: { min: number[]; max: number[] } | null = null;
+	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
+	private terrainLava = false;
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
@@ -7627,6 +7636,8 @@ fn at(c: vec2i) -> u32 {
 		this.terrainDraws = next;
 		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
 		this.terrainBounds = terrainBox(blocks);
+		const lava = MATERIALS.findIndex((m) => m.name === "CrackedLava");
+		this.terrainLava = blocks.some((b) => b.rows.includes(lava));
 		// Into the scene's draws where the old ones were: no part's buffers made again.
 		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
 		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;

@@ -73,14 +73,26 @@ export function terrainSource(bytes: Uint8Array): TerrainSource {
 	return { bytes, index, chunks, states };
 }
 
-/** A chunk's solid state, from its runs alone. */
+/**
+ * A chunk's solid state, from its runs alone: one pass over them, nothing
+ * unpacked. Water and Air are empty to the solid surface.
+ */
 function stateOf(bytes: Uint8Array, entry: ChunkEntry): ChunkState {
 	if (entry.kind === "air") return "empty";
 	if (entry.kind === "solid") return "full";
-	if (entry.runs !== 1) return "mixed";
-	// One run: all water, or one solid material at one part-full occupancy.
-	const m = bytes[entry.start] & 0x3f;
-	return m === AIR || m === WATER ? "empty" : "mixed";
+	let solid = false;
+	let o = entry.start;
+	while (o < entry.end) {
+		const lead = bytes[o++];
+		const m = lead & 0x3f;
+		if (m !== AIR && m !== WATER) {
+			solid = true;
+			break;
+		}
+		if (lead & 0x40) o++;
+		if (lead & 0x80 && bytes[o++] === 0) o++;
+	}
+	return solid ? "mixed" : "empty";
 }
 
 /** A chunk's state where it is; a place with no chunk there is empty. */

@@ -90,6 +90,7 @@ import {
 	type InstanceChange,
 	type InstanceRef,
 	type KeptDocument,
+	placedAt,
 } from "../core/rbx/instances.js";
 import {
 	type LeftRow,
@@ -1549,7 +1550,9 @@ export class ApiSession {
 			 * Folder with its class and icon, made whole, so one undo takes it.
 			 * An add or a duplicate with `numbered` gives what it makes a number
 			 * at the end of its name where a sibling has the name already, the
-			 * lowest free from 2 (`nextFreeName`); nothing else is renamed.
+			 * lowest free from 2 (`nextFreeName`); nothing else is renamed. An
+			 * add of a part or a Model with `at` (X Y Z) puts it there, square
+			 * to the world (`placedAt`): Insert Object's spot in front of the camera.
 			 *
 			 * And with `undo`, the change to send back to undo it, naming
 			 * instances as the place now does: a delete for what was made, a
@@ -1575,6 +1578,7 @@ export class ApiSession {
 					name?: string;
 					roswaal?: string;
 					numbered?: boolean;
+					at?: unknown;
 					unlink?: boolean;
 					tree?: unknown;
 					repoint?: unknown;
@@ -1615,13 +1619,19 @@ export class ApiSession {
 							change = { kind: "add", parent: inst.ref!, ...made, ...numbered };
 							break;
 						}
-						change = {
-							kind: "add",
-							parent: inst.ref!,
-							className: need(text(body.className), "className"),
-							name: text(body.name) ?? "",
-							...numbered,
-						};
+						{
+							const className = need(text(body.className), "className");
+							// Insert Object's: a part or a Model in front of the camera.
+							const values = placedAt(className, body.at);
+							change = {
+								kind: "add",
+								parent: inst.ref!,
+								className,
+								name: text(body.name) ?? "",
+								...(values ? { values } : {}),
+								...numbered,
+							};
+						}
 						break;
 					case "move":
 						change = { kind: "move", target: inst.ref!, parent: at(body.parent).ref!, ...sibling };

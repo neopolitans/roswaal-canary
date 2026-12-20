@@ -75,18 +75,23 @@ export function addDetail(
 	return own ? `${own.name} › Roswaal object (Folder)` : classDetail(value);
 }
 
-/** The change that adds what was picked to the instance at `index`. */
+/**
+ * The change that adds what was picked to the instance at `index`. `at`,
+ * for Insert Object, is where a part or a Model goes; a Roswaal object has
+ * nowhere to go.
+ */
 export function addChange(
 	index: number,
 	value: string,
 	parentClass: string,
 	on: boolean,
 	shownAs?: string,
+	at?: number[] | null,
 ): PlaceInstanceChange {
 	const own = roswaalChoice(value, parentClass, on, shownAs);
 	return own
 		? { kind: "add", index, roswaal: own.name }
-		: { kind: "add", index, className: value, name: value };
+		: { kind: "add", index, className: value, name: value, ...(at ? { at } : {}) };
 }
 
 /**

@@ -183,23 +183,24 @@ function fire(
 			speed: [lift * 0.22 * scale + 0.4, lift * 0.36 * scale + 0.6],
 			spread: [14, 14],
 			acceleration: [0, up * lift * 0.35 * Math.sqrt(reach), 0],
-			rotation: [-12, 12],
-			rotSpeed: [-40, 40],
+			rotation: [-8, 8],
+			rotSpeed: [-30, 30],
 			size: [
-				[0, size * 0.2 * scale, size * 0.03],
-				[0.3, size * 0.27 * scale, size * 0.03],
-				[1, size * 0.05 * scale, 0],
+				[0, size * 0.28 * scale, size * 0.04],
+				[0.3, size * 0.36 * scale, size * 0.04],
+				[1, size * 0.08 * scale, 0],
 			],
 			transparency: [
 				[0, 0.75, 0],
 				[0.12, 0.2, 0.08],
-				[0.6, 0.45, 0.08],
+				[0.55, 0.5, 0.08],
+				[0.85, 0.85, 0],
 				[1, 1, 0],
 			],
 			// Taller than wide, upright to the world.
 			squash: [
-				[0, 0.35, 0],
-				[1, 0.8, 0],
+				[0, 0.3, 0],
+				[1, 0.55, 0],
 			],
 			orientation: 1,
 			color: flat(c),
@@ -207,8 +208,8 @@ function fire(
 			lightEmission: 1,
 		});
 	return [
-		layer(0, outer, 1, [0.65, 1.05], 34 + size * 3),
-		layer(1, inner, 0.6, [0.45, 0.75], 24 + size * 2),
+		layer(0, outer, 1, [0.8, 1.25], 34 + size * 3),
+		layer(1, inner, 0.6, [0.55, 0.9], 24 + size * 2),
 	];
 }
 
@@ -285,7 +286,7 @@ function sparkles(
 			box,
 			shape: 1,
 			shapeStyle: 1,
-			rate: 22,
+			rate: 30,
 			lifetime: [1.1, 1.8],
 			speed: [0.4, 1.4],
 			acceleration: [0, 1.2, 0],
@@ -293,15 +294,15 @@ function sparkles(
 			rotation: [0, 360],
 			rotSpeed: [-200, 200],
 			size: [
-				[0, 0.1, 0],
-				[0.25, 0.55, 0.12],
-				[1, 0.2, 0.05],
+				[0, 0.15, 0],
+				[0.25, 0.85, 0.2],
+				[1, 0.3, 0.08],
 			],
 			transparency: twinkle,
 			color: flat(c),
 			texture: SPARKLE_TEXTURE,
 			lightEmission: 1,
-			brightness: 2,
+			brightness: 3,
 		}),
 	];
 }

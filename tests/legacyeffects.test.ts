@@ -261,7 +261,8 @@ describe("Properties of a Fire and a Smoke from a place file", () => {
 			riseVelocity_xml: ["Float32", 2],
 		});
 		part([0, 0, 0], [fire, smoke]);
-		const names = (inst: RbxInstance) => describeInstance(inst, 0, () => undefined).properties.map((p) => p.name);
+		const names = (inst: RbxInstance) =>
+			describeInstance(inst, 0, () => undefined).properties.map((p) => p.name);
 		expect(names(fire)).toEqual(
 			expect.arrayContaining(["Heat", "Size", "Color", "SecondaryColor"]),
 		);

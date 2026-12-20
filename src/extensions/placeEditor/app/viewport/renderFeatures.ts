@@ -319,7 +319,12 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 		title: "Post effects",
 		features: [
 			f("bloom", "Bloom", 10, "A BloomEffect's Intensity, Size and Threshold on Neon's glow."),
-			f("colourCorrection", "Colour correction", 10, "A ColorCorrectionEffect."),
+			f(
+				"colourCorrection",
+				"Colour correction",
+				10,
+				"A ColorCorrectionEffect, and a ColorGradingEffect.",
+			),
 			f("blur", "Blur", 10, "A BlurEffect."),
 			f(
 				"depthOfField",
@@ -814,6 +819,8 @@ export function litFor(
 	if (!own || !sketchbook) delete post.sketchbook;
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
+	// A ColorGradingEffect is colour too: the same switch.
+	if (!on("colourCorrection")) post.tonemapper = undefined;
 	if (!on("blur")) post.blur = undefined;
 	if (!on("depthOfField")) post.depthOfField = undefined;
 	return {

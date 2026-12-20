@@ -411,8 +411,14 @@ export interface SketchbookEffectSettings {
 	reflections?: number;
 	/** Studs from the camera the page is painted about; 0 or left out, all of it. */
 	focusDistance?: number;
-	/** Studs either side of `focusDistance` painted whole. */
+	/** Studs from the focus painted whole: a ball's radius, or either side of the distance. */
 	inFocusRadius?: number;
+	/** What is painted about the focus: a ball about the point ahead, or a band of distances. Left out, Sphere. */
+	focusShape?: SketchbookFocusShape;
+	/** How a painted region meets one left a drawing. Left out, Automatic: each border as it was. */
+	transitionStyle?: SketchbookTransitionStyle;
+	/** 0 to 1: how wide that meeting is, a share of the border's distance or of half the view's height. */
+	transitionWidth?: number;
 	/** What the sky is on the page. Left out, Scene. */
 	skyStyle?: SketchbookSkyStyle;
 	/**
@@ -585,14 +591,27 @@ export type SketchbookEdgeFadeShape =
  * it bare; Wash lays one soft tone for it.
  */
 export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
+/**
+ * What SketchbookEffect paints about its focus. Sphere: a ball about the
+ * point FocusDistance straight ahead of the camera. Band: every distance
+ * from the camera within InFocusRadius of FocusDistance, as the page was
+ * first drawn.
+ */
+export type SketchbookFocusShape = "Sphere" | "Band";
+/**
+ * How SketchbookEffect's painted regions meet those left a drawing.
+ * Automatic is each border as it was first drawn.
+ */
+export type SketchbookTransitionStyle = "Automatic" | "Soft" | "Ragged" | "Hard" | "Hatched";
 /** The finished page's colours. Natural is the page's own. */
 export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
 /**
  * What a page makes of the selection. None: nothing, it is drawn as the
  * rest. PaintOnly: it alone is painted, and the rest left a drawing.
  * Ignore: it is left as the place draws it, and the rest is the page.
+ * PaintExcept: it alone is left a drawing, and the rest is painted.
  */
-export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore";
+export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore" | "PaintExcept";
 
 /**
  * An effect's own number from 0 to 1: from its UniqueId, which a place keeps
@@ -655,6 +674,9 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		reflections: v.Reflections as number,
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
+		focusShape: v.FocusShape as SketchbookFocusShape,
+		transitionStyle: v.TransitionStyle as SketchbookTransitionStyle,
+		transitionWidth: v.TransitionWidth as number,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		seed: sketchbookSeed(effect.inst),
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),

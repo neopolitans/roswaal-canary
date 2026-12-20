@@ -571,8 +571,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "Depth",
-				settings: ["FocusDistance", "InFocusRadius", "DistanceFade", "AerialPerspective"],
+				settings: [
+					"FocusDistance",
+					"InFocusRadius",
+					"FocusShape",
+					"DistanceFade",
+					"AerialPerspective",
+				],
 			},
+			{ name: "Transitions", settings: ["TransitionStyle", "TransitionWidth"] },
 			{ name: "Motion", settings: ["Boil", "BoilRate"] },
 		],
 		settings: [
@@ -670,7 +677,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 4096,
 				unit: "studs",
 				description:
-					"The distance from the camera the page is painted about: nearer and farther than InFocusRadius from it, the page is left a drawing. 0 paints it all.",
+					"How far ahead of the camera the page is painted about: further than InFocusRadius from there (FocusShape), the page is left a drawing. 0 paints it all.",
 			},
 			{
 				name: "InFocusRadius",
@@ -680,7 +687,8 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: 0,
 				max: 2048,
 				unit: "studs",
-				description: "With a FocusDistance, how far either side of it is painted whole.",
+				description:
+					"With a FocusDistance, how far from it is painted whole: a ball's radius, or either side of the distance.",
 			},
 			{
 				name: "Selection",
@@ -689,14 +697,14 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				// click leaves the rest of the page a drawing, striking but tiring
 				// for everyday editing. It was KeepSelection, a switch, on
 				// canary.417; Ignore was IgnoreSelection for a day after.
-				items: ["None", "PaintOnly", "Ignore"],
+				items: ["None", "PaintOnly", "Ignore", "PaintExcept"],
 				default: "None",
 				was: [
 					{ name: "IgnoreSelection", values: { true: "Ignore" } },
 					{ name: "KeepSelection", values: { true: "PaintOnly" } },
 				],
 				description:
-					"What is made of the selection: nothing, as the rest of the page; it alone is painted and the rest left a drawing; or it is left as the place draws it, as a part tagged SketchbookIgnore is.",
+					"What is made of the selection: nothing, as the rest of the page; it alone is painted and the rest left a drawing; it is left as the place draws it, as a part tagged SketchbookIgnore is; or it alone is left a drawing and the rest painted.",
 			},
 			{
 				name: "HatchStyle",
@@ -980,6 +988,42 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "Smooth",
 				description:
 					"The brush's stroke: smooth, dry and streaked, or wet with ink pooled at its ends.",
+			},
+			// A ball about the point ahead is what a focus was meant to be; Band
+			// is how it was first drawn (1.1.0-rc.3), every distance within the
+			// radius whichever way. A place with a focus is drawn as a ball from
+			// here, unless it says Band.
+			{
+				name: "FocusShape",
+				appliesWhen: [{ setting: "FocusDistance", above: 0 }],
+				kind: "enum",
+				items: ["Sphere", "Band"],
+				default: "Sphere",
+				description:
+					"What is painted about the focus: a ball of InFocusRadius round the point FocusDistance straight ahead of the camera, or every distance from the camera within InFocusRadius of FocusDistance.",
+			},
+			// Where a painted region meets one left a drawing: at the selection
+			// (PaintOnly, PaintExcept), a focus and DistanceFade. Not the edge
+			// fade, which has EdgeStyle; not a kept part, which is the place's
+			// own pixels to its outline. Automatic is each as it was drawn
+			// before there was the setting.
+			{
+				name: "TransitionStyle",
+				kind: "enum",
+				items: ["Automatic", "Soft", "Ragged", "Hard", "Hatched"],
+				default: "Automatic",
+				description:
+					"How what is painted meets what is left a drawing, at the selection (PaintOnly, PaintExcept), the focus and DistanceFade: each its own way (a broken wash edge, the selection a cut), a soft fade, a broken wash edge, a crisp cut, or the colour cut and the hatching carried on past it, thinning.",
+			},
+			{
+				name: "TransitionWidth",
+				appliesWhen: [{ setting: "TransitionStyle", isNot: ["Automatic", "Hard"] }],
+				kind: "number",
+				default: 0.25,
+				min: 0,
+				max: 1,
+				description:
+					"How wide the meeting is: a share of how far it is from the camera (the focus's far side, DistanceFade), or of half the screen's height round the selection.",
 			},
 		],
 	},

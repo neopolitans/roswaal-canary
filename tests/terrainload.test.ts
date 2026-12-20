@@ -5,7 +5,14 @@
  * on the page's mesher, as where there is no worker.
  */
 
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readRbx, walk } from "../src/core/rbx/index.js";
 
 import { AIR } from "../src/core/rbx/terrain.js";
 import {
@@ -15,7 +22,10 @@ import {
 	type TerrainState,
 } from "../src/extensions/placeEditor/app/viewport/terrain.js";
 import type { TerrainBlock, TerrainData } from "../src/extensions/placeEditor/core/terrainScene.js";
+import { ApiSession } from "../src/server/routes.js";
 import { gridOf } from "./terrainGrids.js";
+
+const FIXTURE = path.join(import.meta.dirname, "fixtures", "terrain-region.rbxl");
 
 const info = (key: string, centre: number[], chunks = 1): BlockInfo => ({
 	key,
@@ -125,5 +135,39 @@ describe("the terrain loader", () => {
 		t.l.show({ key: "x", kind: "expanded", bytes: 3 }, "s", [0, 0, 0]);
 		expect(t.l.now()?.kind).toBe("expanded");
 		expect(t.fetched()).toBe(0);
+	});
+});
+
+describe("the terrain route", () => {
+	let root: string | undefined;
+	afterEach(async () => {
+		if (root) await rm(root, { recursive: true, force: true });
+		root = undefined;
+	});
+
+	it("names the grid in the scene by key, and sends it once asked", async () => {
+		root = await mkdtemp(path.join(os.tmpdir(), "roswaal-terrain-"));
+		await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+		await copyFile(FIXTURE, path.join(root, "place.rbxl"));
+		const session = new ApiSession({});
+		await session.openAt(root);
+		const tree = (await session.handle("GET", "/place")) as { stamp: string };
+		const scene = (await session.handle("GET", "/place/scene", {
+			query: { stamp: tree.stamp },
+		})) as { terrain?: { key: string; kind: string } };
+		expect(scene.terrain?.kind).toBe("voxels");
+		const answer = (await session.handle("GET", "/place/terrain", {
+			query: { stamp: tree.stamp },
+		})) as { terrain: TerrainData };
+		expect(answer.terrain.key).toBe(scene.terrain?.key);
+		const doc = readRbx(new Uint8Array(readFileSync(FIXTURE)));
+		const grid = [...walk(doc.roots)]
+			.find((i) => i.className === "Terrain")
+			?.props.get("SmoothGrid")?.value as Uint8Array;
+		expect(Buffer.from(answer.terrain.grid).equals(Buffer.from(grid))).toBe(true);
+		expect(answer.terrain.colors?.length).toBe(69);
+		await expect(
+			session.handle("GET", "/place/terrain", { query: { stamp: "old" } }),
+		).rejects.toThrow(/changed/);
 	});
 });

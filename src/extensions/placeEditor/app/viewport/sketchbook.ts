@@ -1937,8 +1937,12 @@ const PAGE_BLOOM = /* wgsl */ `	if (sk.aged.z > 0.0 && sk.aged.w > 0.0) {
 	}
 `;
 
-/** The extended page's last lines: what is kept is the frame's own pixel, to the bit where it is wholly kept. */
-const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere, alone);
+/**
+ * The extended page's last lines: what is kept is the frame's own pixel, to
+ * the bit where it is wholly kept. Within the page alone: past its edge a
+ * kept part fades to the paper with everything else.
+ */
+const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere * edged, alone);
 	let shown = mix(frame, page, sk.style.z * (1.0 - left));
 	return vec4f(select(shown, frame, left >= 1.0), 1.0);`;
 
@@ -2457,6 +2461,9 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		paint = smoothstep(core, core + 1.5, past);
 		drawnTo = paint;
 	}
+	// How much of the page is here by its edge alone: what is left as the
+	// place draws it, or painted alone, ends where the page does.
+	let edged = paint;
 	if (sk.fade.y > 0.0) {
 		let reach = away * (1.0 + (slow - 0.5) * 0.5);
 		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
@@ -2478,13 +2485,14 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	}
 	// The selection, where the page leaves it alone: what is being worked on
 	// is seen as the place draws it, by as much of the pixel as is its own.
+	// Past the page's edge it is the bare paper as the rest is.
 	var alone = 0.0;
 	if (sk.fade.z > 1.5) {
-		alone = textureLoad(keptIn, pixel, 0).r;
+		alone = textureLoad(keptIn, pixel, 0).r * edged;
 	} else if (sk.fade.z > 0.5) {
 		// The selection alone painted: whole wherever it is on the page, as
 		// it is what is being worked on, and the rest a drawing.
-		paint = textureLoad(keptIn, pixel, 0).r;
+		paint = textureLoad(keptIn, pixel, 0).r * edged;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a

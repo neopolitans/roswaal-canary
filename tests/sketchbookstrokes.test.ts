@@ -662,6 +662,17 @@ describe("SketchbookEffect's line controls, worked out", () => {
 		expect(strokeKept(f, 0)).toBe(0);
 		expect(strokeKept(f, 0.5)).toBe(1);
 		expect(strokeKept(f, 0.1)).toBeCloseTo(0.5, 5);
+		// Centre the other way about: whole at both ends, clear at the middle,
+		// fading over its share of each half either side of it.
+		const c2 = controls({ lineFade: "Centre", lineFadeLength: 0.2 });
+		expect(strokeKept(c2, 0)).toBe(1);
+		expect(strokeKept(c2, 1)).toBe(1);
+		expect(strokeKept(c2, 0.5)).toBe(0);
+		expect(strokeKept(c2, 0.3)).toBe(1);
+		expect(strokeKept(c2, 0.45)).toBeCloseTo(0.5, 5);
+		const long = controls({ lineFade: "Centre", lineFadeLength: 0.8 });
+		expect(strokeKept(long, 0.05)).toBeGreaterThan(0.95);
+		expect(strokeKept(long, 0.35)).toBeLessThan(0.4);
 		// Held to the settings' ranges.
 		expect(controls({ lineExtent: 0 }).extent).toBe(0.05);
 		expect(controls({ lineOvershoot: 99 }).overshoot).toBe(24);
@@ -1143,6 +1154,38 @@ describe.skipIf(!found)("SketchbookEffect's line controls, drawn by the view on 
 				note(`controls-${width}x${height}.png — ${CONTROLS.map((c) => c[0]).join(" / ")}`);
 				v.view.destroy();
 			}
+		},
+	);
+
+	it.skipIf(!OUT || !wants("centre"))(
+		"draws LineFade Centre's sheet",
+		{ timeout: 1_800_000 },
+		async () => {
+			const [width, height] = SIZES[0];
+			const v = await viewOf(shapes(), width, height);
+			const crop: [number, number, number, number] = [
+				Math.round(width * 0.25),
+				Math.round(height * 0.25),
+				Math.round(width * 0.5),
+				Math.round(height * 0.5),
+			];
+			const runs: [string, Partial<SketchbookEffectSettings>][] = [
+				["Today Ink", ONE({})],
+				["Ends 0.3", ONE({ lineFade: "Ends", lineFadeLength: 0.3 })],
+				["Centre 0.2", ONE({ lineFade: "Centre", lineFadeLength: 0.2 })],
+				["Centre 0.5", ONE({ lineFade: "Centre", lineFadeLength: 0.5 })],
+				["Centre 0.8", ONE({ lineFade: "Centre", lineFadeLength: 0.8 })],
+			];
+			const tiles: Tile[] = [];
+			note("");
+			note(`LineFade Centre on the shapes, lines alone, ${width}×${height}: mean luminance`);
+			for (const [name, effect] of runs) {
+				const page = await v.drawn(effect, SHAPES_AT);
+				note(`| ${name} | ${luminance(page).mean.toFixed(2)} |`);
+				tiles.push({ page, text: name, crop });
+			}
+			contact(`centre-${width}x${height}`, tiles, 3, width);
+			v.view.destroy();
 		},
 	);
 

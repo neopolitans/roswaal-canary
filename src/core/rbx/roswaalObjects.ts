@@ -230,6 +230,11 @@ const SKETCHBOOK_HATCH_STYLES = [
 	"Halftone",
 	"Woodcut",
 	"None",
+	"Wavy",
+	"Zigzag",
+	"Engraving",
+	"CrossContour",
+	"Dashed",
 ];
 const SKETCHBOOK_SHADING_STYLES = [
 	"Wash",
@@ -324,7 +329,7 @@ function perPartSettings(noun: string, whose: string, inherited: string): Roswaa
 			default: 0.15,
 			min: 0,
 			max: 1,
-			description: `How much of ${whose} lines fades, with OverrideLineFadeLength on.`,
+			description: `How much of ${whose} lines fades (with Ends, the share at each end; with Centre, the share either side of the middle), with OverrideLineFadeLength on.`,
 		},
 		override("LineOvershoot"),
 		{
@@ -719,10 +724,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					"Halftone",
 					"Woodcut",
 					"None",
+					"Wavy",
+					"Zigzag",
+					"Engraving",
+					"CrossContour",
+					"Dashed",
 				],
 				default: "Crosshatch",
 				description:
-					"How shade is drawn: crossed strokes, strokes one way, dots, loose loops, strokes that wrap round a form, a print's screen of dots, bold tapering cuts, or not at all.",
+					"How shade is drawn: crossed strokes, strokes one way, dots, loose loops, strokes that wrap round a form, a print's screen of dots, bold tapering cuts, not at all, strokes in a gentle wave, sharp zigzags, engraved lines that swell with the dark, strokes round a form both ways, or dashes.",
 			},
 			{
 				name: "ShadingStyle",
@@ -805,12 +815,23 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				name: "Palette",
 				kind: "enum",
 				// Cyanotype: the photographic process blueprints were printed by.
-				items: ["Natural", "Sepia", "Cyanotype", "Duotone", "Monochrome"],
+				items: [
+					"Natural",
+					"Sepia",
+					"Cyanotype",
+					"Duotone",
+					"Monochrome",
+					"Sanguine",
+					"Risograph",
+					"Pastel",
+					"Moonlight",
+					"Vintage",
+				],
 				// The item's name on canary.418 and before.
 				was: [{ name: "Palette", values: { Blueprint: "Cyanotype" } }],
 				default: "Natural",
 				description:
-					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, or black ink and greys on white.",
+					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, black ink and greys on white, red-brown chalk, pink and teal inks printed one over the other, soft chalky colour, moonlit blues and silver, or a faded print gone yellow.",
 			},
 			{
 				name: "DuotoneDark",
@@ -948,7 +969,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				kind: "enum",
 				items: LINE_FADES,
 				default: "None",
-				description: "Where the lines fade: nowhere, toward their ends, or out from their middles.",
+				description: "Where the lines fade: nowhere, at their ends, or at their middles.",
 			},
 			{
 				name: "LineFadeLength",
@@ -958,7 +979,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: 0,
 				max: 1,
 				description:
-					"How much of a line fades: with Ends, the share at each end; with Centre, how soon it starts from the middle.",
+					"How much of a line fades: with Ends, the share at each end; with Centre, the share either side of the middle.",
 			},
 			{
 				name: "LineOvershoot",

@@ -551,7 +551,12 @@ export type SketchbookHatchStyle =
 	| "Contour"
 	| "Halftone"
 	| "Woodcut"
-	| "None";
+	| "None"
+	| "Wavy"
+	| "Zigzag"
+	| "Engraving"
+	| "CrossContour"
+	| "Dashed";
 export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical" | "GPen";
 /** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
 export type SketchbookShadingStyle =
@@ -604,7 +609,17 @@ export type SketchbookFocusShape = "Sphere" | "Band";
  */
 export type SketchbookTransitionStyle = "Automatic" | "Soft" | "Ragged" | "Hard" | "Hatched";
 /** The finished page's colours. Natural is the page's own. */
-export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
+export type SketchbookPalette =
+	| "Natural"
+	| "Sepia"
+	| "Cyanotype"
+	| "Duotone"
+	| "Monochrome"
+	| "Sanguine"
+	| "Risograph"
+	| "Pastel"
+	| "Moonlight"
+	| "Vintage";
 /**
  * What a page makes of the selection. None: nothing, it is drawn as the
  * rest. PaintOnly: it alone is painted, and the rest left a drawing.

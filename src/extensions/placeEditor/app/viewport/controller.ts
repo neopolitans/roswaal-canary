@@ -115,6 +115,7 @@ import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
+import { insertSpot } from "./insertSpot.js";
 import {
 	boxTargets,
 	outermostModel,
@@ -2592,6 +2593,19 @@ export class ViewportController {
 
 	setSnap(patch: Partial<Snap>): void {
 		this.set({ snap: { ...this.state.snap, ...patch } });
+	}
+
+	/**
+	 * Where Insert Object puts a new part of `size`: in front of the camera,
+	 * on the first part the centre ray meets if it is near, kept to the Move
+	 * snap where that is on (insertSpot.ts). Null before the view has a place.
+	 */
+	insertSpot(size: readonly number[]): number[] | null {
+		if (!this.place) return null;
+		const eye = this.eye();
+		const forward = this.back().map((v) => -v);
+		const { move, moveOn } = this.state.snap;
+		return insertSpot(eye, forward, rayHit(this.place, eye, forward), size, moveOn ? move : 0);
 	}
 
 	/** A touch stick, pushed `x` across and `y` down, each -1 to 1: moving, or looking round. */

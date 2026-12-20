@@ -1,0 +1,255 @@
+/**
+ * Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): Add Child… under the
+ * instance picked or Workspace, from DataModel or the 3D view, a part put in
+ * front of the camera as one step to undo.
+ */
+
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { addChange, numberedChange } from "../src/app/addChild.js";
+import {
+	INSERT_SURFACES,
+	inInsertSurface,
+	insertKey,
+	insertParent,
+	insertSize,
+	placedInFront,
+} from "../src/app/insertObject.js";
+import { pathOf } from "../src/core/rbx/dom.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import { placedAt } from "../src/core/rbx/instances.js";
+import {
+	INSERT_DISTANCE,
+	insertSpot,
+} from "../src/extensions/placeEditor/app/viewport/insertSpot.js";
+import { ApiSession } from "../src/server/routes.js";
+import { buildPlace, service } from "./rbxfixture.js";
+
+const key = (
+	k: string,
+	mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>,
+) => ({
+	key: k,
+	ctrlKey: false,
+	metaKey: false,
+	altKey: false,
+	shiftKey: false,
+	...mods,
+});
+const here = { inSurface: true, typing: false, dialog: false, touch: false };
+
+describe("the Insert Object key", () => {
+	it("is Ctrl+I, or Cmd+I on a Mac, with the place's rows or view having the keys", () => {
+		expect(insertKey(key("i", { ctrlKey: true }), here)).toBe(true);
+		expect(insertKey(key("i", { metaKey: true }), here)).toBe(true);
+		// Caps Lock on.
+		expect(insertKey(key("I", { ctrlKey: true }), here)).toBe(true);
+	});
+
+	it("is not I alone, nor with Shift or Alt as well", () => {
+		expect(insertKey(key("i", {}), here)).toBe(false);
+		expect(insertKey(key("I", { ctrlKey: true, shiftKey: true }), here)).toBe(false);
+		expect(insertKey(key("i", { ctrlKey: true, altKey: true }), here)).toBe(false);
+		expect(insertKey(key("u", { ctrlKey: true }), here)).toBe(false);
+	});
+
+	it("is left to a field, a dialog, a touch screen and anywhere outside DataModel and the view", () => {
+		const press = key("i", { ctrlKey: true });
+		expect(insertKey(press, { ...here, typing: true })).toBe(false);
+		expect(insertKey(press, { ...here, dialog: true })).toBe(false);
+		expect(insertKey(press, { ...here, touch: true })).toBe(false);
+		expect(insertKey(press, { ...here, inSurface: false })).toBe(false);
+	});
+
+	it("takes the keys from DataModel's rows and the 3D view, not from Properties, a graph or code", () => {
+		// No DOM here: an element that answers `closest` from the selectors it sits in.
+		const was = (globalThis as { Element?: unknown }).Element;
+		class Fake {
+			constructor(private within: string[]) {}
+			closest(selectors: string) {
+				return selectors.split(",").some((s) => this.within.includes(s.trim())) ? this : null;
+			}
+		}
+		(globalThis as { Element?: unknown }).Element = Fake;
+		try {
+			expect(INSERT_SURFACES.split(", ")).toEqual([".place-browser", ".viewport", ".vp-dock"]);
+			expect(inInsertSurface(new Fake([".place-browser"]) as never)).toBe(true);
+			expect(inInsertSurface(new Fake([".viewport"]) as never)).toBe(true);
+			expect(inInsertSurface(new Fake([".vp-dock"]) as never)).toBe(true);
+			expect(inInsertSurface(new Fake([".place-browser", ".place-properties"]) as never)).toBe(
+				false,
+			);
+			expect(inInsertSurface(new Fake([".graph", ".cm-editor"]) as never)).toBe(false);
+			expect(inInsertSurface(null)).toBe(false);
+		} finally {
+			(globalThis as { Element?: unknown }).Element = was;
+		}
+	});
+});
+
+describe("where Insert Object adds", () => {
+	// DataModel's rows: class number, name, parent.
+	const classes = ["Workspace", "Part", "Lighting"];
+	const nodes: [number, string, number, number][] = [
+		[2, "Lighting", -1, 0],
+		[0, "Workspace", -1, 0],
+		[1, "Floor", 1, 0],
+		[1, "Wall", 1, 0],
+	];
+	const classOf = (i: number) => classes[nodes[i][0]];
+
+	it("adds under the row picked, the last of several, which Properties shows", () => {
+		expect(insertParent(nodes, classOf, 2)).toBe(2);
+		expect(insertParent(nodes, classOf, 0)).toBe(0);
+	});
+
+	it("adds under Workspace with nothing picked, and nowhere in a place without one", () => {
+		expect(insertParent(nodes, classOf, null)).toBe(1);
+		expect(insertParent(nodes.slice(0, 1), classOf, null)).toBe(null);
+	});
+
+	it("puts parts and Models in front of the camera, at their own size; nothing else", () => {
+		for (const cls of ["Part", "WedgePart", "MeshPart", "TrussPart", "SpawnLocation", "Model"])
+			expect(placedInFront(cls)).toBe(true);
+		for (const cls of ["Folder", "Script", "PointLight", "Workspace", "Attachment"])
+			expect(placedInFront(cls)).toBe(false);
+		expect(insertSize("Part")).toEqual([4, 1.2, 2]);
+		expect(insertSize("TrussPart")).toEqual([2, 2, 2]);
+		expect(insertSize("Model")).toEqual([0, 0, 0]);
+	});
+});
+
+describe("the spot in front of the camera", () => {
+	const eye = [0, 10, 0];
+	const ahead = [0, 0, -1];
+
+	it("is out along the centre ray where nothing is near", () => {
+		expect(insertSpot(eye, ahead, null, [4, 1, 2], 0)).toEqual([0, 10, -INSERT_DISTANCE]);
+		// A part met past it is too far to rest on.
+		const far = { t: INSERT_DISTANCE + 5, normal: [0, 0, 1] };
+		expect(insertSpot(eye, ahead, far, [4, 1, 2], 0)).toEqual([0, 10, -INSERT_DISTANCE]);
+	});
+
+	it("sits on a floor the centre ray meets nearer, its box on the face", () => {
+		const down = [0, -Math.SQRT1_2, -Math.SQRT1_2];
+		// The floor's top at y 0: met 10 * sqrt 2 along, at 0, 0, -10.
+		const hit = { t: 10 * Math.SQRT2, normal: [0, 1, 0] };
+		const at = insertSpot(eye, down, hit, [4, 1.2, 2], 0);
+		expect(at[0]).toBeCloseTo(0, 9);
+		expect(at[1]).toBeCloseTo(0.6, 9);
+		expect(at[2]).toBeCloseTo(-10, 9);
+	});
+
+	it("stands off a wall by half its depth", () => {
+		const hit = { t: 6, normal: [0, 0, 1] };
+		expect(insertSpot(eye, ahead, hit, [4, 1, 2], 0)).toEqual([0, 10, -5]);
+	});
+
+	it("keeps to the Move snap, but never off the face it rests on", () => {
+		const slant = [0.6, 0, -0.8];
+		const free = insertSpot([0.3, 10.2, 0], slant, null, [4, 1, 2], 1);
+		expect(free).toEqual([9, 10, -12]);
+		const hit = { t: 5, normal: [0, 1, 0] };
+		const rest = insertSpot([0.3, 10.2, 0], slant, hit, [4, 1.2, 2], 1);
+		// X and Z to whole studs; Y on the face, 0.6 above where it was met.
+		expect(rest[0]).toBe(3);
+		expect(rest[2]).toBe(-4);
+		expect(rest[1]).toBeCloseTo(10.8, 9);
+	});
+});
+
+describe("an Insert Object add", () => {
+	it("sends where the part goes with the add Add Child… sends, a Roswaal object nowhere", () => {
+		const change = numberedChange(
+			addChange(4, "Part", "Workspace", false, undefined, [1, 2, 3]),
+			true,
+		);
+		expect(change).toEqual({
+			kind: "add",
+			index: 4,
+			className: "Part",
+			name: "Part",
+			at: [1, 2, 3],
+			numbered: true,
+		});
+		expect(addChange(4, "Part", "Workspace", false)).not.toHaveProperty("at");
+		expect(addChange(4, "SSREffect", "Lighting", true, undefined, [1, 2, 3])).not.toHaveProperty(
+			"at",
+		);
+	});
+
+	it("puts a part's CFrame or a Model's pivot there, square to the world; nothing else", () => {
+		const frame = { position: [1, 2, 3], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+		expect(placedAt("WedgePart", [1, 2, 3])).toEqual(
+			new Map([["CFrame", { type: "CFrame", value: frame }]]),
+		);
+		expect(placedAt("Model", [1, 2, 3])).toEqual(
+			new Map([["WorldPivotData", { type: "OptionalCFrame", value: frame }]]),
+		);
+		expect(placedAt("Folder", [1, 2, 3])).toBeUndefined();
+		expect(placedAt("Part", [1, Number.NaN, 3])).toBeUndefined();
+		expect(placedAt("Part", "1,2,3")).toBeUndefined();
+	});
+});
+
+describe("Insert Object through the instance route", () => {
+	let root = "";
+	afterEach(async () => {
+		if (root) await rm(root, { recursive: true, force: true });
+	});
+
+	type Outline = {
+		stamp: string;
+		outline: { nodes: [number, string, number, number][] };
+		index?: number;
+		undo?: { kind: string; index: number };
+	};
+
+	it("makes the part where it was sent, picked, as one step that one undo takes", async () => {
+		root = await mkdtemp(path.join(os.tmpdir(), "roswaal-insert-"));
+		await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+		await writeFile(
+			path.join(root, "place.rbxl"),
+			buildPlace([
+				service("Workspace", [{ className: "Part", name: "Floor" }]),
+				service("Lighting"),
+			]),
+		);
+		const session = new ApiSession({});
+		await session.openAt(root);
+		const place = (await session.handle("GET", "/place")) as Outline;
+		const at = (p: Outline, name: string) => p.outline.nodes.findIndex(([, n]) => n === name);
+		const answer = (await session.handle("POST", "/place/instance", {
+			body: {
+				stamp: place.stamp,
+				kind: "add",
+				index: at(place, "Workspace"),
+				className: "Part",
+				name: "Part",
+				at: [3, 0.6, -10],
+			},
+		})) as Outline;
+		// What the tree picks after an add.
+		expect(answer.index).toBe(at(answer, "Part"));
+		expect(answer.undo).toEqual({ kind: "delete", index: answer.index });
+		await session.handle("POST", "/place/save", { body: {} });
+		const saved = readRbx(await readFile(path.join(root, "place.rbxl")));
+		const part = saved.instances.find((i) => i.name === "Part")!;
+		expect(pathOf(part)).toEqual(["Workspace", "Part"]);
+		expect(part.props.get("CFrame")?.value).toEqual({
+			position: [3, expect.closeTo(0.6, 5), -10],
+			rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+		});
+		// The one undo the add answered takes it all back.
+		const now = (await session.handle("GET", "/place")) as Outline;
+		const undone = (await session.handle("POST", "/place/instance", {
+			body: { stamp: now.stamp, ...answer.undo },
+		})) as Outline;
+		expect(at(undone, "Part")).toBe(-1);
+		expect(at(undone, "Floor")).not.toBe(-1);
+	});
+});

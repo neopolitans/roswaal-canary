@@ -575,6 +575,11 @@ export function App() {
 		(indices: readonly number[]) => viewport?.select(indices),
 		[viewport],
 	);
+	// Insert Object's spot for a new part, in front of the 3D view's camera.
+	const placeInFront = useCallback(
+		(size: readonly number[]) => viewport?.insertSpot(size) ?? null,
+		[viewport],
+	);
 	// The same function while the place is: a new one each render undid the
 	// DataModel tree's memo, and every row was drawn again with the shell.
 	const placeFile = project?.place ?? null;
@@ -3575,6 +3580,7 @@ export function App() {
 											confirmEdit={confirmTreeEdit}
 											ask={ask}
 											onChanged={setPlaceWritten}
+											placeInFront={placeInFront}
 											onPin={(target) => pinProperties(target)}
 										/>
 									</div>
@@ -3625,6 +3631,7 @@ export function App() {
 											confirmEdit={confirmTreeEdit}
 											ask={ask}
 											onChanged={setPlaceWritten}
+											placeInFront={placeInFront}
 											onPin={prefs.nextLayout ? (target) => pinProperties(target) : undefined}
 										/>
 									</div>

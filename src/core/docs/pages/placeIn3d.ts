@@ -238,6 +238,10 @@ export function placeEditorEditingPage(): DocPage {
 						"Turn what is dragged",
 						"`R` turns it, `T` tilts it, a quarter each; `Esc` puts it back",
 					],
+					[
+						"Add a part in front of the camera",
+						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Child… under what is picked, or Workspace",
+					],
 					["Take a drag back", "`Ctrl` + `Z`"],
 					["Put the handles on the pivot", "**Pivot** in the bar: Edit Pivot"],
 					[

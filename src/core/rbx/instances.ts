@@ -115,6 +115,23 @@ export interface Outside {
 const isOutside = (v: unknown): v is Outside =>
 	typeof v === "object" && v !== null && "outside" in v && !("children" in v);
 
+/**
+ * The values that put a new `className` at `at` (X Y Z, studs), square to
+ * the world: a part's CFrame, or a Model's pivot. Undefined for any other
+ * class, and for `at` that is not three finite numbers: it is made where a
+ * fresh one is. What Insert Object sends with an add (`insertObject.ts`).
+ */
+export function placedAt(className: string, at: unknown): ReadonlyMap<string, Prop> | undefined {
+	if (!Array.isArray(at) || at.length !== 3 || !at.every((n) => Number.isFinite(n)))
+		return undefined;
+	const frame = { position: at.map(Number), rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
+	if (isSubclassOf(className, "BasePart"))
+		return new Map([["CFrame", { type: "CFrame", value: frame }]]);
+	if (isSubclassOf(className, "Model") && !isSubclassOf(className, "WorldRoot"))
+		return new Map([["WorldPivotData", { type: "OptionalCFrame", value: frame }]]);
+	return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Studio's rules
 // ---------------------------------------------------------------------------

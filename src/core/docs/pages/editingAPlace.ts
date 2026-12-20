@@ -146,6 +146,10 @@ export function editingAPlacePage(): DocPage {
 						"Pick a class. The new instance is named after it and starts with Studio's defaults for a fresh one",
 					],
 					[
+						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
+						"Add Child… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part if one is near, kept to the Move snap",
+					],
+					[
 						"Rename",
 						"Type over its name in the row, as `F2` does for the instance picked. `Enter` or clicking away writes it, `Esc` leaves it. A service keeps its name",
 					],

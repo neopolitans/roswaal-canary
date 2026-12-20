@@ -93,6 +93,13 @@ import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
+import {
+	inInsertSurface,
+	insertKey,
+	insertParent,
+	insertSize,
+	placedInFront,
+} from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -299,6 +306,8 @@ const READ_ONLY =
 
 /** Said on an instance change while Modify DataModel Instances is off. */
 const TURN_ON = "Turn on Modify DataModel Instances in Settings to change the place.";
+/** A touch screen, which inserts with its Add buttons rather than Ctrl+I (see panels.ts's COMPACT_QUERY). */
+const TOUCH_SCREEN = "(hover: none) and (pointer: coarse)";
 
 /** Each node's path, names from the service down, as one key. */
 function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
@@ -445,6 +454,11 @@ export interface PlaceBrowserProps {
 	onChanged?: (stamp: string) => void;
 	/** The 1.2.0 layout: a row's menu pins its instance in a window. */
 	onPin?: (target: PlaceTarget) => void;
+	/**
+	 * Where a new part of `size` goes in front of the 3D view's camera, for
+	 * Insert Object (`insertObject.ts`); null, or none, where there is no view.
+	 */
+	placeInFront?: (size: readonly number[]) => number[] | null;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -494,8 +508,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// with the version it was read in (placeRead.ts), followed to the next
 	// version by `show` or let go there.
 	const [menu, setMenu] = useState<({ at: MenuAnchor } & PlaceRead) | null>(null);
-	/** The instance a class is being picked to add to. */
-	const [adding, setAdding] = useState<PlaceRead | null>(null);
+	/** The instance a class is being picked to add to; `inFront` for Insert Object's. */
+	const [adding, setAdding] = useState<(PlaceRead & { inFront?: boolean }) | null>(null);
 	/** The instance whose name is being typed over in its row. */
 	const [renaming, setRenaming] = useState<PlaceRead | null>(null);
 	// A change to the place is waiting its turn or on its way: see placeQueue.ts.
@@ -1242,6 +1256,45 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return () => removeEventListener("keydown", onKey);
 	}, [place, selected, showingPage, startRename]);
 
+	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): Add Child… under the
+	// row picked, or Workspace, for a part put in front of the camera. Taken
+	// from the browser where the place has the keys: Safari's is Email This Page.
+	const inInsert = useRef(false);
+	useEffect(() => {
+		const note = (e: Event) => {
+			inInsert.current = inInsertSurface(e.target);
+		};
+		addEventListener("pointerdown", note, true);
+		addEventListener("focusin", note, true);
+		return () => {
+			removeEventListener("pointerdown", note, true);
+			removeEventListener("focusin", note, true);
+		};
+	}, []);
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			const held = place;
+			const where = {
+				inSurface: inInsert.current && showingPage(),
+				typing: isTextEntry(e.target),
+				dialog: document.querySelector('[role="dialog"]') !== null,
+				touch: typeof matchMedia === "function" && matchMedia(TOUCH_SCREEN).matches,
+			};
+			if (!held || !insertKey(e, where)) return;
+			e.preventDefault();
+			if (e.repeat) return;
+			if (!editable) {
+				showToast({ title: "Could not insert", detail: TURN_ON, tone: "warn" });
+				return;
+			}
+			const all = held.outline.nodes;
+			const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected);
+			if (parent !== null) setAdding({ stamp: held.stamp, index: parent, inFront: true });
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [place, selected, editable, showingPage]);
+
 	const remove = useCallback(
 		async ({ index, stamp }: PlaceRead) => {
 			// The rows this was made with are the ones `index` was read from, or nothing is asked.
@@ -1593,8 +1646,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
+						// Insert Object's part or Model: in front of the camera, where there is a view.
+						const at =
+							adding.inFront && placedInFront(value)
+								? (props.placeInFront?.(insertSize(value)) ?? null)
+								: null;
 						const added = numberedChange(
-							addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent)),
+							addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
 							readPreferences().numberRepeatedNames,
 						);
 						setAdding(null);

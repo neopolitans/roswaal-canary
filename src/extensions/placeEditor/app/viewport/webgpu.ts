@@ -48,6 +48,7 @@ import { containScale, RECORD_WGSL } from "./capture.js";
 import {
 	anyBoxIn,
 	boxesOf,
+	boxesWith,
 	CELL_PAD,
 	COARSE_PAD,
 	cellBlock,
@@ -357,6 +358,7 @@ import {
 	TIMER_SAMPLE,
 	type TimerMode,
 	terrainBox,
+	terrainBoxesOf,
 	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
@@ -7595,6 +7597,8 @@ fn at(c: vec2i) -> u32 {
 	private terrainOwn = new Set<Draw>();
 	/** The box round terrain's blocks. */
 	private terrainBounds: { min: number[]; max: number[] } | null = null;
+	/** Each drawn block's box, six numbers: where the light grid's cells are lit for it (boxesWith). */
+	private terrainBoxes: Float32Array | null = null;
 	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
 	private terrainLava = false;
 
@@ -7603,7 +7607,7 @@ fn at(c: vec2i) -> u32 {
 		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
 	}
 
-	setTerrain(blocks: readonly TerrainBlock[]): void {
+	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {
 		if (!this.device) return;
 		const next = new Map<string, { block: TerrainBlock; draw: Draw }>();
 		for (const block of blocks) {
@@ -7641,13 +7645,17 @@ fn at(c: vec2i) -> u32 {
 		// Into the scene's draws where the old ones were: no part's buffers made again.
 		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
 		this.steady = this.fades.length > 0 ? this.draws.filter((d) => !this.fading(d)) : this.draws;
-		// The sky's and sun's maps, the light's and the reflections, as for parts moved.
+		this.terrainBoxes = terrainBoxesOf(blocks);
+		// The sky's and sun's maps and the reflections, as for parts moved. The
+		// light grid's cells too, unless the same ground is drawn at other
+		// levels of detail only (swap): what the cells keep follows the ground,
+		// not its triangles. What parts fill is the parts' alone.
 		this.box = this.placeBounds();
 		this.skyDirty = true;
-		this.occ = null;
-		this.occAt = null;
-		this.spreadAt = null;
-		this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+		if (!swap) {
+			this.spreadAt = null;
+			this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+		}
 		this.glowHeld = false;
 		this.placeHeld = false;
 		this.depthImage = null;
@@ -14166,7 +14174,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 					usage: BUFFER.STORAGE | BUFFER.COPY_DST,
 				}),
 			);
-		const boxes = this.scene ? boxesOf(this.scene) : null;
+		const boxes = this.scene ? boxesWith(this.scene, this.terrainBoxes) : null;
 		const bits = this.render ? renderDebug(this.render)[1] : 0;
 		const soft = this.lighting?.soft ? 1 : 0;
 		// Timed as its own stage (lightGrid), as the sky's compute pass is: a

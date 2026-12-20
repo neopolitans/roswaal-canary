@@ -96,6 +96,26 @@ export function boxesOf(scene: PlaceScene): BoxIndex {
 	return index;
 }
 
+const withKept = new WeakMap<PlaceScene, { extra: Float32Array; index: BoxIndex }>();
+
+/**
+ * A scene's boxes and `extra` boxes (six numbers each: terrain's drawn
+ * nodes), in buckets, worked out once for each pair; the scene's alone
+ * where there are none.
+ */
+export function boxesWith(scene: PlaceScene, extra: Float32Array | null): BoxIndex {
+	if (!extra || extra.length === 0) return boxesOf(scene);
+	const had = withKept.get(scene);
+	if (had && had.extra === extra) return had.index;
+	const own = boxesOf(scene).boxes;
+	const all = new Float32Array(own.length + extra.length);
+	all.set(own);
+	all.set(extra, own.length);
+	const index = boxIndex(all);
+	withKept.set(scene, { extra, index });
+	return index;
+}
+
 /** Whether any part's box reaches into the box from `min` to `max`. */
 export function anyBoxIn(index: BoxIndex, min: readonly number[], max: readonly number[]): boolean {
 	const b = index.boxes;

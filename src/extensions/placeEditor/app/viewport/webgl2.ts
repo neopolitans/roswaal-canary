@@ -43,6 +43,7 @@ import {
 } from "./antialias.js";
 import {
 	boxesOf,
+	boxesWith,
 	CELL_PAD,
 	COARSE_PAD,
 	cellBlock,
@@ -232,6 +233,7 @@ import {
 	splitByMesh,
 	TEXTURE_FILTER,
 	terrainBox,
+	terrainBoxesOf,
 	unionBox,
 	type ViewQuality,
 	type ViewRenderer,
@@ -4328,7 +4330,7 @@ export class WebGl2View implements ViewRenderer {
 		gl.disable(gl.BLEND);
 		gl.bindVertexArray(this.gridVao);
 		const soft = this.lighting?.soft ? 1 : 0;
-		const boxes = this.scene ? boxesOf(this.scene) : null;
+		const boxes = this.scene ? boxesWith(this.scene, this.terrainBoxes) : null;
 		for (const { k, region } of jobs) {
 			const size = cell * 2 ** k;
 			const keep = lightKeepLayers(boxes, region.min, region.count, size, n);
@@ -7186,13 +7188,15 @@ void main() {
 	private terrainOwn = new Set<WebGl2View["draws"][number]>();
 	/** The box round terrain's blocks. */
 	private terrainBounds: { min: number[]; max: number[] } | null = null;
+	/** Each drawn block's box, six numbers: where the light grid's cells are lit for it (boxesWith). */
+	private terrainBoxes: Float32Array | null = null;
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
 		return unionBox(this.scene ? sceneBox(this.scene) : null, this.terrainBounds);
 	}
 
-	setTerrain(blocks: readonly TerrainBlock[]): void {
+	setTerrain(blocks: readonly TerrainBlock[], swap = false): void {
 		const gl = this.gl;
 		if (!gl) return;
 		const next = new Map<
@@ -7237,12 +7241,13 @@ void main() {
 		this.terrainBounds = terrainBox(blocks);
 		// Into the scene's draws where the old ones were: no part's buffers made again.
 		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
-		// The sky's and sun's maps, the light's and the reflections, as for parts moved.
+		this.terrainBoxes = terrainBoxesOf(blocks);
+		// The sky's and sun's maps and the reflections, as for parts moved; the
+		// light grid's cells too, unless the same ground is drawn at other
+		// levels only (swap). What parts fill is the parts' alone.
 		this.box = this.placeBounds();
 		this.skyDirty = true;
-		this.occ = null;
-		this.occAt = null;
-		this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
+		if (!swap) this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		this.depthImage = null;
 		this.onRedraw?.();
 	}

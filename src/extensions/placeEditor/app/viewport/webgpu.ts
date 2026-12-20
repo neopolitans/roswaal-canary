@@ -57,7 +57,15 @@ import {
 	lightKeepBits,
 	unionSpan,
 } from "./cellSpans.js";
-import { CLOUD_WGSL, cloudsDrift, cloudsShown, cloudySky } from "./clouds.js";
+import {
+	CLOUD_SHADE_BLOCK,
+	CLOUD_SHADE_WGSL,
+	CLOUD_WGSL,
+	cloudsDrift,
+	cloudsShade,
+	cloudsShown,
+	cloudySky,
+} from "./clouds.js";
 import { CloudsGpu } from "./cloudsGpu.js";
 import {
 	boxHidden,
@@ -654,10 +662,52 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, spread: f32, weight: f32) -> vec4
  * (WebGpuView.ssrLayouts). `once`: over gridOnceShader's text.
  */
 export function ssrShader(half: boolean, once = false): string {
-	const base = once ? SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE) : SHADER;
-	const text = base.replace(SSR_AFTER, SSR_AFTER + SSR_WGSL).replace(MIRROR_WGSL, SSR_MIRROR);
-	if (!text.includes(SSR_WGSL) || !text.includes(SSR_MIRROR))
-		throw new Error("the mirror's read is not in the place's shader");
+	return ownShader(half, once, true, false);
+}
+
+/** The place's uniform's struct as it ends: its material table, then its close. */
+const U_END = `\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n};`;
+/** The sun's share as the parts' lighting reads it, and as the images' does. */
+const SUN_OF_PARTS = "if (ndl > 0.0) { sunK = sunAt(i, n); }";
+const SUN_OF_IMAGES = "if (ndl > 0.0) { sunK = sunSees(i.world, n); }";
+
+/**
+ * A lit pipeline's module where it is not the place's own: with an
+ * SSREffect (`ssr`, see ssrShader), and where a CloudEffect's clouds cast
+ * shadows (`shade`): the sun's share on parts, terrain and images taken
+ * down by the clouds where its light crosses them (clouds.ts's
+ * CLOUD_SHADE_WGSL), one read more. The place's own shader is left as it
+ * is, text and bindings: the shadows' few words are read past the end of
+ * its uniform's struct (CLOUD_SHADE_AT), and the noise is bound in the
+ * Sky's sun image's place, which only the sky's pipelines read, so the
+ * place's layout serves (WebGpuView.ownGroup). `once`: over
+ * gridOnceShader's text.
+ */
+export function ownShader(half: boolean, once: boolean, ssr: boolean, shade: boolean): string {
+	let text = once ? SHADER.replace(GRID_LAMPS, GRID_LAMPS_ONCE) : SHADER;
+	if (ssr) {
+		text = text.replace(SSR_AFTER, SSR_AFTER + SSR_WGSL).replace(MIRROR_WGSL, SSR_MIRROR);
+		if (!text.includes(SSR_WGSL) || !text.includes(SSR_MIRROR))
+			throw new Error("the mirror's read is not in the place's shader");
+	}
+	if (shade) {
+		const shaded = text
+			.replace(
+				U_END,
+				`\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n\tcloudShade: array<vec4f, 2>,\n};`,
+			)
+			.replace(SUN_OF_PARTS, "if (ndl > 0.0) { sunK = sunAt(i, n) * cloudShadeAt(i.world); }")
+			.replace(
+				SUN_OF_IMAGES,
+				"if (ndl > 0.0) { sunK = sunSees(i.world, n) * cloudShadeAt(i.world); }",
+			);
+		if (
+			shaded.split("cloudShadeAt(i.world)").length !== 3 ||
+			!shaded.includes("cloudShade: array<vec4f, 2>")
+		)
+			throw new Error("the sun's share is not in the place's shader as the clouds' shadows expect");
+		text = shaded + CLOUD_SHADE_WGSL;
+	}
 	return (half ? HALF.on : HALF.off) + text;
 }
 
@@ -1780,6 +1830,8 @@ const IMAGE_INDEX_LISTS = 16;
 
 /** The pipelines built again for one set of switches: see WebGpuView.litFor. */
 type LitKind = "solid" | "solidWrite" | "blended" | "glassBlended" | "lamps" | "image";
+/** The group a lit pipeline draws with in the place's stead: see WebGpuView.ownGroupOf. */
+type OwnGroup = "ssr" | "shade" | "ssrShade";
 /**
  * The other passes whose shaders read the switches (FEATURES, through the
  * lighting and glow functions they share with the lit shader): the reflection
@@ -1793,7 +1845,7 @@ type PassKind = "refl" | "reflImage" | "coarse" | "glowSolid" | "glowOnDepth" | 
  * every switch set (see everySwitch): its key ignores the bits.
  */
 const passKey = (kind: PassKind, bits: number) =>
-	everySwitch(kind) ? `${kind} every` : `${kind} ${bits}`;
+	everySwitch(kind) ? `${kind} every` : `${kind} ${plainBits(bits)}`;
 /**
  * The passes built with FEATURES left for every switch, not fixed to the
  * frame's. The cells' fill: fixed, its sixteen-map sky loop lost the switch
@@ -1811,6 +1863,20 @@ interface GlowPipes {
 }
 /** Where the material table starts in the frame's uniforms, in bytes: after `U`'s two matrices and fifteen vec4s. */
 const UNIFORM_MATERIALS = 384;
+/** Where a CloudEffect's shadows' words are in the place's uniform, bytes: after its material table (see ownShader). */
+const CLOUD_SHADE_AT = UNIFORM_MATERIALS + MATERIALS.length * 48;
+/**
+ * A lit set's key with a CloudEffect's shadows: past a u32's bits, as
+ * WebGL2's terrain is, so `&`, `|` and `>>> 0` read the switches as they
+ * were. See cloudShaded and keepShade.
+ */
+const LIT_CLOUD_SHADE = 2 ** 33;
+/** Whether a lit key is built with the clouds' shadows. */
+const cloudShaded = (bits: number) => bits >= 2 ** 32;
+/** `to`, bits worked out from the key `from`, with its shadows kept. */
+const keepShade = (from: number, to: number) => (cloudShaded(from) ? to + LIT_CLOUD_SHADE : to);
+/** A key's switches without the shadows: what the other passes are built for. */
+const plainBits = (bits: number) => (cloudShaded(bits) ? bits - LIT_CLOUD_SHADE : bits);
 /**
  * Half precision: the shader's colour arithmetic (the tone curve, the
  * lights' sums) in f16 where the device has shader-f16, which on Apple's
@@ -5721,7 +5787,9 @@ export class WebGpuView implements ViewRenderer {
 		if (!this.grainy && this.terrainOwn.size === 0) bits &= ~FEATURE_BIT.grain;
 		// An SSREffect drawn: a bit no switch has, as the grid's are.
 		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
-		return this.lampBit(bits);
+		const out = this.lampBit(bits);
+		// A CloudEffect's shadows: past the bits, see LIT_CLOUD_SHADE.
+		return this.cloudShadeWanted(features) ? out + LIT_CLOUD_SHADE : out;
 	}
 
 	private lit(kind: LitKind, desc: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
@@ -5744,7 +5812,7 @@ export class WebGpuView implements ViewRenderer {
 			const kinds = Object.keys(this.litDescs) as LitKind[];
 			const pending = Promise.all(
 				kinds.map((kind) => {
-					const desc = this.ssrDesc(kind, this.litDescs[kind]!, bits);
+					const desc = this.ownDesc(kind, this.litDescs[kind]!, bits);
 					const fragment = desc.fragment!;
 					const built = {
 						...desc,
@@ -5769,10 +5837,10 @@ export class WebGpuView implements ViewRenderer {
 						LitKind,
 						GPURenderPipeline
 					>;
-					// An SSREffect's own draw with its group: see litGroup.
+					// An SSREffect's own, and the clouds' shadows', draw with their group: see litGroup.
 					kinds.forEach((k, i) => {
-						if (this.ssrDesc(k, this.litDescs[k]!, bits) !== this.litDescs[k])
-							this.ssrPipes.add(pipes[i]);
+						const own = this.ownGroupOf(k, bits);
+						if (own) this.ownPipes.set(pipes[i], own);
 					});
 					this.litBuilt.set(bits, set);
 					this.litLast = set;
@@ -6003,7 +6071,7 @@ export class WebGpuView implements ViewRenderer {
 
 	/** A pass's own pipeline built: what was drawn with a stand-in for these switches, drawn again. */
 	private passLanded(kind: PassKind, bits: number): void {
-		if (bits !== this.litBits()) return;
+		if (plainBits(bits) !== plainBits(this.litBits())) return;
 		if ((kind === "refl" || kind === "reflImage") && this.reflStandIn) {
 			this.reflStandIn = false;
 			this.reflStale();
@@ -6977,7 +7045,8 @@ export class WebGpuView implements ViewRenderer {
 		});
 		this.makeDofPipelines(halfTarget);
 		this.uniform = d.createBuffer({
-			size: UNIFORM_MATERIALS + MATERIALS.length * 48,
+			// With room after it for a CloudEffect's shadows: see CLOUD_SHADE_AT.
+			size: CLOUD_SHADE_AT + CLOUD_SHADE_BLOCK * 4,
 			usage: BUFFER.UNIFORM | BUFFER.COPY_DST,
 		});
 		d.queue.writeBuffer(this.uniform, UNIFORM_MATERIALS, materialBlock());
@@ -10262,6 +10331,7 @@ fn at(c: vec2i) -> u32 {
 		// Before anything of the frame is encoded: see releaseIdle.
 		this.holdLampTargets(litBits);
 		this.holdSeen(litBits);
+		if (cloudShaded(litBits)) this.writeCloudShade();
 		this.releaseIdle();
 		let encoder = this.device.createCommandEncoder();
 		this.clearNewGlow(encoder);
@@ -10942,8 +11012,11 @@ fn at(c: vec2i) -> u32 {
 				// behind them, stays under them. Drawn after them all, an image on
 				// a see-through part showed through every see-through part nearer.
 				if (images) {
+					// With the clouds' shadows, the images' own group: see ownGroupOf.
+					this.litGroup(pass, lit.image);
 					this.drawImages(pass, "solid", camera.eye, lit.image);
 					this.drawImages(pass, "seeThrough", camera.eye, lit.image);
+					this.litDone(pass);
 				}
 				// Terrain's water, before what is seen through: a part over it blends over it.
 				if (!heat) this.drawWater(pass, camera.eye);
@@ -11702,6 +11775,33 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	// -- Terrain's Clouds: see clouds.ts and cloudsGpu.ts ------------------------
+
+	/**
+	 * Whether the lit pipelines take a CloudEffect's shadows (ownShader):
+	 * some Shadows, the clouds drawn in detail (from Level 10, Cloud detail),
+	 * the place lit, and the noise made.
+	 */
+	private cloudShadeWanted(features: RenderFeatures = this.render.features): boolean {
+		const passes = passesOf(features);
+		return (
+			passes.sky &&
+			passes.clouds &&
+			passes.cloudDetail &&
+			cloudsShade(this.lighting?.clouds) &&
+			this.render.mode === "lit" &&
+			!this.probe &&
+			!!this.clouds?.noiseView()
+		);
+	}
+
+	/** The shadows' words for this frame, in the place's uniform past its struct: see CLOUD_SHADE_AT. */
+	private writeCloudShade(): void {
+		const clouds = this.lighting?.clouds;
+		if (!clouds || !this.clouds) return;
+		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
+		const block = this.clouds.shadeBlock(clouds, seconds);
+		if (block) this.device.queue.writeBuffer(this.uniform, CLOUD_SHADE_AT, block);
+	}
 
 	private clouds?: CloudsGpu;
 	/** cloudShader's module and its pipelines, made the first time a place has Clouds. */
@@ -13596,6 +13696,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private rebind(): void {
 		this.bind = this.bindWith(this.reflCube, this.skyUniform, true, true);
 		this.ssrBind = null;
+		this.ssrShadeBind = null;
+		this.shadeBind = null;
 		this.lampBind = this.bindWith(this.reflCube, this.skyUniform, false, true);
 		// The cube's own faces are drawn with a blank one in its place, and
 		// with the new cells, not an ease's: drawn at the swap, as before,
@@ -13702,35 +13804,57 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		this.ssrLayouts = { group, pipeline: d.createPipelineLayout({ bindGroupLayouts: [group] }) };
 		return this.ssrLayouts;
 	}
-	/** ssrShader's modules, by whether over gridOnceShader's text: made when a pipeline first asks. */
-	private ssrModules = new Map<boolean, GPUShaderModule>();
-	/** The pipelines built from them, which draw with ssrBindNow's group, not the place's. */
-	private ssrPipes = new WeakSet<GPURenderPipeline>();
-	/** That group as it is now: made again after the place's is (rebind). */
+	/** ownShader's modules, by what they hold (ownModuleKey): made when a pipeline first asks. */
+	private ownModules = new Map<string, GPUShaderModule>();
+	/** The pipelines built from them, and the group each draws with in the place's stead: see litGroup. */
+	private ownPipes = new WeakMap<GPURenderPipeline, OwnGroup>();
+	/** The SSREffect's group as it is now: made again after the place's is (rebind). */
 	private ssrBind: GPUBindGroup | null = null;
-	/** Whether the pass being drawn has it at group 0: see litGroup. */
-	private ssrBound = false;
+	/** The clouds' shadows' groups, the place's and the SSREffect's with the noise: as ssrBind. */
+	private shadeBind: GPUBindGroup | null = null;
+	private ssrShadeBind: GPUBindGroup | null = null;
+	/** The noise view those were made with: made again when it is another. */
+	private shadeNoise: GPUTextureView | null = null;
+	/** Which own group the pass being drawn has at group 0, null for the place's: see litGroup. */
+	private ownBound: OwnGroup | null = null;
 
 	/**
-	 * A lit pipeline's descriptor for an SSREffect: the parts' four kinds
-	 * built from ssrShader's module with its layout. The lamps' pass and the
-	 * images, which read nothing of it, as they are.
+	 * The group a lit pipeline of `kind` built for `bits` draws with in the
+	 * place's stead, or null for the place's: an SSREffect's for the parts'
+	 * four kinds (the lamps' pass and the images read nothing of it), and
+	 * the clouds' shadows' for those and the images (the lamps' pass, which
+	 * works out no sun on a face, as it is).
 	 */
-	private ssrDesc(
+	private ownGroupOf(kind: LitKind, bits: number): OwnGroup | null {
+		const ssr = (bits & FEATURE_BIT.ssr) !== 0 && kind !== "lamps" && kind !== "image";
+		const shade = cloudShaded(bits) && kind !== "lamps";
+		return ssr ? (shade ? "ssrShade" : "ssr") : shade ? "shade" : null;
+	}
+
+	/**
+	 * A lit pipeline's descriptor where it is not the place's own: built
+	 * from ownShader's module, with the SSREffect's layout where it reads
+	 * the kept frame. As it is for any other (ownGroupOf).
+	 */
+	private ownDesc(
 		kind: LitKind,
 		desc: GPURenderPipelineDescriptor,
 		bits: number,
 	): GPURenderPipelineDescriptor {
-		if ((bits & FEATURE_BIT.ssr) === 0 || kind === "lamps" || kind === "image") return desc;
+		const own = this.ownGroupOf(kind, bits);
+		if (!own) return desc;
 		const once = (bits & LIT_GRID_ONCE) !== 0;
-		let module = this.ssrModules.get(once);
+		const ssr = own === "ssr" || own === "ssrShade";
+		const shade = own === "shade" || own === "ssrShade";
+		const key = `${once} ${ssr} ${shade}`;
+		let module = this.ownModules.get(key);
 		if (!module) {
-			module = this.device.createShaderModule({ code: ssrShader(this.halfOn, once) });
-			this.ssrModules.set(once, module);
+			module = this.device.createShaderModule({ code: ownShader(this.halfOn, once, ssr, shade) });
+			this.ownModules.set(key, module);
 		}
 		return {
 			...desc,
-			layout: this.ssrLayoutsNow().pipeline,
+			...(ssr ? { layout: this.ssrLayoutsNow().pipeline } : {}),
 			fragment: { ...desc.fragment!, module },
 		};
 	}
@@ -13749,12 +13873,52 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		return this.ssrBind;
 	}
 
-	/** Group 0 as a lit pipeline reads it: an SSREffect's own for its pipelines, else the place's. */
+	/**
+	 * The group the clouds' shadows' pipelines draw with, `ssr` the
+	 * SSREffect's: its own entries with the clouds' noise in the Sky's sun
+	 * image's place (see ownShader). The sun image where there is no noise
+	 * yet: a set built for them drawn a moment before it is made.
+	 */
+	private shadeBindNow(ssr: boolean): GPUBindGroup {
+		const noise = this.clouds?.noiseView() ?? null;
+		if (noise !== this.shadeNoise) {
+			this.shadeNoise = noise;
+			this.shadeBind = null;
+			this.ssrShadeBind = null;
+		}
+		const swap = (entries: GPUBindGroupEntry[]) =>
+			entries.map((e) => (e.binding === 5 && noise ? { binding: 5, resource: noise } : e));
+		if (ssr) {
+			this.ssrShadeBind ??= this.device.createBindGroup({
+				layout: this.ssrLayoutsNow().group,
+				entries: swap([
+					...this.bindEntries(this.reflCube, this.skyUniform, true, true),
+					{ binding: 27, resource: viewOf(this.ssrSeen?.texture ?? this.lampBlank) },
+					{ binding: 28, resource: { buffer: this.ssrUniform } },
+				]),
+			});
+			return this.ssrShadeBind;
+		}
+		this.shadeBind ??= this.device.createBindGroup({
+			layout: this.layout,
+			entries: swap(this.bindEntries(this.reflCube, this.skyUniform, true, true)),
+		});
+		return this.shadeBind;
+	}
+
+	/** Group 0 as a lit pipeline reads it: its own where it has one (ownGroupOf), else the place's. */
 	private litGroup(pass: GPURenderPassEncoder, pipe: GPURenderPipeline): void {
-		const own = this.ssrPipes.has(pipe);
-		if (own === this.ssrBound) return;
-		pass.setBindGroup(0, own ? this.ssrBindNow() : this.bind);
-		this.ssrBound = own;
+		const own = this.ownPipes.get(pipe) ?? null;
+		if (own === this.ownBound) return;
+		pass.setBindGroup(
+			0,
+			own === "ssr"
+				? this.ssrBindNow()
+				: own === "shade" || own === "ssrShade"
+					? this.shadeBindNow(own === "ssrShade")
+					: this.bind,
+		);
+		this.ownBound = own;
 	}
 	private setLit(pass: GPURenderPassEncoder, pipe: GPURenderPipeline): void {
 		this.litGroup(pass, pipe);
@@ -13762,9 +13926,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	}
 	/** The place's group back at group 0, for what is drawn after the parts. */
 	private litDone(pass: GPURenderPassEncoder): void {
-		if (!this.ssrBound) return;
+		if (this.ownBound === null) return;
 		pass.setBindGroup(0, this.bind);
-		this.ssrBound = false;
+		this.ownBound = null;
 	}
 	/**
 	 * The frame kept for the next one's reflections: its levels' views, the
@@ -13830,6 +13994,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			if (this.ssrSeen) {
 				this.dropSeen();
 				this.ssrBind = null;
+				this.ssrShadeBind = null;
 				// Intensity 0: a set built for it, drawn until the next is ready, mixes none in.
 				this.device.queue.writeBuffer(this.ssrUniform, 0, new Float32Array(SSR_BLOCK));
 			}
@@ -13863,6 +14028,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				params: this.device.createBuffer({ size: 96, usage: BUFFER.UNIFORM | BUFFER.COPY_DST }),
 			};
 			this.ssrBind = null;
+			this.ssrShadeBind = null;
 		}
 		const from = this.ssrSeenFrom;
 		// Under a SketchbookEffect's page, less of it by the page's Reflections.
@@ -14355,7 +14521,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const make = (kind: "solid" | "solidWrite") => {
 			const plain = this.litDescs[kind];
 			if (!plain) return Promise.reject(new Error(`no ${kind}`));
-			const desc = this.ssrDesc(kind, plain, features);
+			const desc = this.ownDesc(kind, plain, features);
 			const fragment = desc.fragment!;
 			return this.device.createRenderPipelineAsync({
 				...desc,
@@ -14369,7 +14535,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
-				if (features & FEATURE_BIT.ssr) for (const p of [solid, solidWrite]) this.ssrPipes.add(p);
+				const own = this.ownGroupOf("solid", features);
+				if (own) for (const p of [solid, solidWrite]) this.ownPipes.set(p, own);
 				this.solidPairs.set(features, { solid, solidWrite });
 				this.onRedraw?.();
 			},
@@ -14400,7 +14567,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const make = (kind: "solid" | "solidWrite") => {
 			const plain = this.litDescs[kind];
 			if (!plain) return Promise.reject(new Error(`no ${kind}`));
-			const desc = this.ssrDesc(kind, plain, features);
+			const desc = this.ownDesc(kind, plain, features);
 			const fragment = desc.fragment!;
 			return this.device.createRenderPipelineAsync({
 				...desc,
@@ -14422,7 +14589,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
-				if (features & FEATURE_BIT.ssr) for (const p of [solid, solidWrite]) this.ssrPipes.add(p);
+				const own = this.ownGroupOf("solid", features);
+				if (own) for (const p of [solid, solidWrite]) this.ownPipes.set(p, own);
 				this.terrainPairs.set(features, { solid, solidWrite });
 				this.onRedraw?.();
 			},
@@ -14465,12 +14633,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	/** The solid parts' pipelines for these switches, grid-only (LIT_GRID_ONLY); null with no grid or while compiling. */
 	private gridOnlyFor(bits: number): SolidPair | null {
-		return (bits & LIT_GRID) === 0 ? null : this.solidPairFor(bits | LIT_GRID_ONLY);
+		return (bits & LIT_GRID) === 0
+			? null
+			: this.solidPairFor(keepShade(bits, bits | LIT_GRID_ONLY));
 	}
 
 	/** The solid parts' pipelines for these switches less every light object's code; null while compiling. */
 	private darkFor(bits: number): SolidPair | null {
-		return this.solidPairFor(bits & ~DARK_BITS);
+		return this.solidPairFor(keepShade(bits, bits & ~DARK_BITS));
 	}
 
 	/** Where each light can light (lightBounds), before the grid's spread. */

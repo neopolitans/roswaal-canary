@@ -371,6 +371,83 @@ export function cloudBlock(
 	]);
 }
 
+/** Words of a CloudEffect's shadows in the place's uniform, after its material table: see cloudShadeBlock. */
+export const CLOUD_SHADE_BLOCK = 8;
+/** The noise's mip level the shadows read: soft, a texel some 310 studs across. */
+const SHADE_LOD = 1;
+/** How many times softer the shadows' edges are than the clouds' own. */
+const SHADE_SOFT = 1.5;
+
+/** Whether the clouds cast shadows on the place: some drawn, and a CloudEffect's Shadows above none. */
+export function cloudsShade(clouds: CloudsParams | undefined): clouds is CloudsParams {
+	return cloudsShown(clouds) && (clouds.effect?.shadows ?? 0) > 0;
+}
+
+/**
+ * A CloudEffect's shadows' uniform, CLOUD_SHADE_BLOCK words: the drift,
+ * the sheet's height and one over the tile, as the layer has them; the
+ * level and a softer edge; how dark (Shadows, the thinner for less
+ * Density); and the mip level read. The shadow is the sheet's cloud where
+ * the sun's light through a point crosses it, its shapes and slow swell
+ * alone (the detail is too fine to be seen in a shadow), and Evolve's
+ * cross-fade left out: one read in the lit shaders (CLOUD_SHADE_WGSL).
+ */
+export function cloudShadeBlock(
+	clouds: CloudsParams,
+	spread: Float32Array,
+	seconds: number,
+): Float32Array {
+	const level = cloudThreshold(spread, coverShare(clouds.cover));
+	const drift = cloudDrift(clouds, seconds);
+	const shadows = Math.min(1, Math.max(0, clouds.effect?.shadows ?? 0));
+	const density = Math.min(1, Math.max(0, clouds.density));
+	return new Float32Array([
+		drift[0],
+		drift[1],
+		cloudHeight(clouds.effect),
+		1 / CLOUD_TILE,
+		level,
+		EDGE * SHADE_SOFT,
+		shadows * (0.5 + 0.5 * density),
+		SHADE_LOD,
+	]);
+}
+
+/**
+ * The shadows' WGSL, for a lit pipeline's module where a CloudEffect casts
+ * them (webgpu.ts's cloudShadeShader): `u.cloudShade` the uniform above,
+ * the clouds' noise bound in the Sky's sun image's place (`sunImage`, which
+ * no lit pipeline reads), read with the materials' repeating sampler.
+ */
+export const CLOUD_SHADE_WGSL = /* wgsl */ `
+// Terrain's Clouds' shadow on a point, 1 for none: a CloudEffect's
+// Shadows. See clouds.ts's cloudShadeBlock.
+fn cloudShadeAt(p: vec3f) -> f32 {
+	let s = u.cloudShade[0];
+	let k = u.cloudShade[1];
+	let at = (p.xz + u.sun.xz * ((s.z - p.y) / max(u.sun.y, 0.05)) + s.xy) * s.w;
+	let t = textureSampleLevel(sunImage, lookSampler, at, k.w);
+	let d = (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + ${0.5 * FINE_WEIGHT};
+	return 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+}
+`;
+
+/**
+ * The shadows' GLSL, for WebGL2's main program where a CloudEffect casts
+ * them: the same arithmetic, the uniform `cloudShade`, the noise `cloudShadeNoise`.
+ */
+export const CLOUD_SHADE_GLSL = `
+uniform vec4 cloudShade[2]; uniform sampler2D cloudShadeNoise;
+float cloudShadeAt(vec3 p) {
+	vec4 s = cloudShade[0];
+	vec4 k = cloudShade[1];
+	vec2 at = (p.xz + L[0].xz * ((s.z - p.y) / max(L[0].y, 0.05)) + s.xy) * s.w;
+	vec4 t = textureLod(cloudShadeNoise, at, k.w);
+	float d = (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + ${0.5 * FINE_WEIGHT};
+	return 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+}
+`;
+
 /**
  * The sky's mean colour with the clouds in it, linear: `sky` toward the
  * clouds' own lit colour by the share they cover and how opaque Density

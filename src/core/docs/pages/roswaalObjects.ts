@@ -333,7 +333,10 @@ export function roswaalObjectsPage(): DocPage {
 			},
 			{
 				t: "p",
-				text: "**Shadows** follow the clouds' drift and **Height**, not **Evolve**.",
+				text:
+					"**Shadows** fall on terrain and parts, from Level 10 of Quality, where " +
+					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
+					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

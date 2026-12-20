@@ -13,6 +13,7 @@ import {
 	cloudBlock,
 	cloudMips,
 	cloudNoiseLater,
+	cloudShadeBlock,
 	cloudSpread,
 } from "./clouds.js";
 
@@ -115,6 +116,7 @@ export class CloudsGpu {
 		});
 		this.noise?.destroy();
 		this.noise = noise;
+		this.noiseShown = undefined;
 		this.spread = cloudSpread(top);
 		this.layerGroup = d.createBindGroup({
 			layout: this.layerLayout,
@@ -227,6 +229,19 @@ export class CloudsGpu {
 		pass.end();
 		this.drawn++;
 		return true;
+	}
+
+	/** The noise, for a CloudEffect's shadows in the lit pipelines; null until it is made. */
+	noiseView(): GPUTextureView | null {
+		if (!this.noise) return null;
+		this.noiseShown ??= this.noise.createView();
+		return this.noiseShown;
+	}
+	private noiseShown?: GPUTextureView;
+
+	/** A CloudEffect's shadows' words (cloudShadeBlock), once the noise is made. */
+	shadeBlock(clouds: CloudsParams, seconds: number): Float32Array | null {
+		return this.spread ? cloudShadeBlock(clouds, this.spread, seconds) : null;
 	}
 
 	/** The group the sky with the layer over it is drawn with; none before a layer is drawn. */

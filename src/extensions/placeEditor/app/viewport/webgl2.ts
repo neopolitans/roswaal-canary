@@ -54,12 +54,15 @@ import {
 import {
 	CLOUD_BLOCK,
 	CLOUD_NOISE_SIZE,
+	CLOUD_SHADE_GLSL,
 	cloudBlock,
 	cloudLayerGlsl,
 	cloudMips,
 	cloudNoiseLater,
+	cloudShadeBlock,
 	cloudSpread,
 	cloudsDrift,
+	cloudsShade,
 	cloudsShown,
 } from "./clouds.js";
 import { cloudLayerSize } from "./cloudsGpu.js";
@@ -2255,28 +2258,51 @@ export function waterSources(): { vs: string; fs: string; skyVs: string; skyFs: 
 const terrainVs = (): string =>
 	VS.replace("#version 300 es\n", "#version 300 es\n#define TERRAIN\n");
 
-export function mainSources(bits?: number, terrain = false): { vs: string; fs: string } {
-	return {
-		vs: terrain ? terrainVs() : VS,
-		fs:
-			bits === undefined
-				? FS
-				: FS.replace(
-						"#version 300 es\n",
-						`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
-					),
-	};
+export function mainSources(
+	bits?: number,
+	terrain = false,
+	shade = false,
+): { vs: string; fs: string } {
+	const fs =
+		bits === undefined
+			? FS
+			: FS.replace(
+					"#version 300 es\n",
+					`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
+				);
+	return { vs: terrain ? terrainVs() : VS, fs: shade ? cloudShadeFs(fs) : fs };
+}
+
+/** The sun's share as the main program's lighting reads it, and the function it calls. */
+const SUN_OF_MAIN = "if (ndl > 0.0) sunK = sunSees(world, n);";
+const SUN_SEES_FN = "float sunSees(vec3 p, vec3 n) {";
+
+/**
+ * The main program's fragment shader where a CloudEffect's clouds cast
+ * shadows, as WebGpuView's ownShader: the sun's share taken down by the
+ * clouds where its light crosses them (clouds.ts's CLOUD_SHADE_GLSL), one
+ * read more. FS itself is left as it is.
+ */
+function cloudShadeFs(fs: string): string {
+	const out = fs
+		.replace(SUN_SEES_FN, CLOUD_SHADE_GLSL + SUN_SEES_FN)
+		.replace(SUN_OF_MAIN, "if (ndl > 0.0) sunK = sunSees(world, n) * cloudShadeAt(world);");
+	if (out.split("cloudShadeAt(").length !== 3)
+		throw new Error("the sun's share is not in the main program as the clouds' shadows expect");
+	return out;
 }
 
 /**
  * Terrain's Clouds' GLSL, as WebGl2View links it: the sky's vertex shader,
- * the layer's with and without the sun-side read, and the sky with the layer
- * over it beside the bare sky's. For tests, and for a browser to compile.
+ * the layer's with and without the sun-side read (and each with a
+ * CloudEffect's Evolve), and the sky with the layer over it beside the bare sky's. For tests, and for a browser to compile.
  */
 export function cloudSources(): {
 	vs: string;
 	side: string;
 	flat: string;
+	sideEvolve: string;
+	flatEvolve: string;
 	sky: string;
 	bare: string;
 } {
@@ -2284,6 +2310,8 @@ export function cloudSources(): {
 		vs: VS_SKY,
 		side: FS_CLOUD_LAYER(true),
 		flat: FS_CLOUD_LAYER(false),
+		sideEvolve: FS_CLOUD_LAYER(true, true),
+		flatEvolve: FS_CLOUD_LAYER(false, true),
 		sky: skyCloudsGlsl(),
 		bare: FS_SKY,
 	};
@@ -6306,6 +6334,15 @@ export class WebGl2View implements ViewRenderer {
 			gl.uniform1i(grid.b, 23);
 			gl.uniform4fv(grid.c, this.gridBlock.subarray(0, 4 * LIGHT_GRID_CASCADES));
 		}
+		// A CloudEffect's shadows, in a program built for them: the clouds' noise on its own unit.
+		const shadeAt = this.shadeNow && this.loc(prog.program, "cloudShade");
+		if (shadeAt && this.shadeNow) {
+			gl.uniform4fv(shadeAt, this.shadeNow);
+			gl.uniform1i(this.loc(prog.program, "cloudShadeNoise"), CLOUD_NOISE_UNIT);
+			gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
+			gl.activeTexture(gl.TEXTURE0);
+		}
 		if (prog === this.main) {
 			this.lampUnits(prog);
 			const c = this.reflCentre ?? camera.eye;
@@ -6691,7 +6728,8 @@ void main() {
 		const gl = this.gl;
 		const started = performance.now();
 		// The main program built for this frame's switches, once linked: see mainFor.
-		this.main = this.mainFor(this.litBits());
+		this.shadeNow = this.cloudShadeNow();
+		this.main = this.mainFor(this.litBits(), false, this.shadeNow !== null);
 		this.genericFrame = this.main === this.generic;
 		// Still-frame TAA, as WebGpuView's.
 		const aaPass = antialiasInfo(this.antialias).pass;
@@ -6934,12 +6972,42 @@ void main() {
 	/** Resolves once the main program for the switches as they are now has linked: see mainFor. */
 	async pipelinesReady(): Promise<void> {
 		const bits = this.litBits();
-		while (this.mainFor(bits) === this.generic && this.mainsBuilding.has(bits))
+		const shade = this.cloudShadeNow() !== null;
+		const more = shade ? 2 ** 33 : 0;
+		while (this.mainFor(bits, false, shade) === this.generic && this.mainsBuilding.has(bits + more))
 			await new Promise((resolve) => setTimeout(resolve, 8));
 		// Terrain's own, where the place has terrain.
 		if (this.terrainOwn.size > 0)
-			while (this.mainFor(bits, true) === this.generic && this.mainsBuilding.has(bits + 2 ** 32))
+			while (
+				this.mainFor(bits, true, shade) === this.generic &&
+				this.mainsBuilding.has(bits + 2 ** 32 + more)
+			)
 				await new Promise((resolve) => setTimeout(resolve, 8));
+	}
+
+	/** A CloudEffect's shadows' words for this frame (cloudShadeBlock), as the main program reads them. */
+	private shadeNow: Float32Array | null = null;
+
+	/**
+	 * The shadows' words where the main program takes them, as WebGpuView's
+	 * cloudShadeWanted: some Shadows, the clouds drawn in detail, the place
+	 * lit and the noise made. Null otherwise.
+	 */
+	private cloudShadeNow(): Float32Array | null {
+		const clouds = this.lighting?.clouds;
+		const passes = passesOf(this.render.features);
+		if (
+			!passes.sky ||
+			!passes.clouds ||
+			!passes.cloudDetail ||
+			!cloudsShade(clouds) ||
+			this.render.mode !== "lit" ||
+			!this.cloudNoise ||
+			!this.cloudSpreadKept
+		)
+			return null;
+		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
+		return cloudShadeBlock(clouds, this.cloudSpreadKept, seconds);
 	}
 
 	/**
@@ -6966,16 +7034,18 @@ void main() {
 	 * view is drawn again once it has. Linked in the background where the
 	 * browser can (KHR_parallel_shader_compile); otherwise here, once a set.
 	 */
-	private mainFor(bits: number, terrain = false): Program {
-		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a u32's bits.
-		const key = terrain ? bits + 2 ** 32 : bits;
+	private mainFor(bits: number, terrain = false, shade = false): Program {
+		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a
+		// u32's bits; a CloudEffect's shadows' past those.
+		const key = (terrain ? bits + 2 ** 32 : bits) + (shade ? 2 ** 33 : 0);
 		const built = this.mains.get(key);
 		if (built) return built;
 		const gl = this.gl;
-		const fs = FS.replace(
+		const plain = FS.replace(
 			"#version 300 es\n",
 			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 		);
+		const fs = shade ? cloudShadeFs(plain) : plain;
 		// Terrain's reads its blend words too: the parts' is left as it is.
 		const vs = terrain ? terrainVs() : VS;
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
@@ -7141,7 +7211,10 @@ void main() {
 	): void {
 		const gl = this.gl;
 		// Terrain with its own program once linked (mainFor's TERRAIN); with the parts' until then.
-		const terrain = this.terrainOwn.size > 0 ? this.mainFor(this.litBits(), true) : this.generic;
+		const terrain =
+			this.terrainOwn.size > 0
+				? this.mainFor(this.litBits(), true, this.shadeNow !== null)
+				: this.generic;
 		const own = terrain !== this.generic;
 		const parts = own ? this.draws.filter((d) => !this.terrainOwn.has(d)) : this.draws;
 		const shade = () => {

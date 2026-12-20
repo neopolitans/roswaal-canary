@@ -40,14 +40,18 @@ import {
 	cloudEvolve,
 	cloudLayerGlsl,
 	cloudNoise,
+	cloudShadeBlock,
 	cloudSpread,
 	cloudsDrift,
+	cloudsShade,
 	coverShare,
 } from "../src/extensions/placeEditor/app/viewport/clouds.js";
 import {
 	featuresAtLevel,
 	litFor,
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { mainSources } from "../src/extensions/placeEditor/app/viewport/webgl2.js";
+import { ownShader, placeShaderText } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import {
 	type CloudsParams,
 	readCloudEffect,
@@ -323,6 +327,45 @@ describe("a CloudEffect", () => {
 		expect(reads(cloudLayerGlsl(true, true))).toBe(reads(cloudLayerGlsl(true)) + 1);
 		expect(cloudLayerGlsl(false, true)).toContain("cloudU[5]");
 		expect(cloudLayerGlsl(false)).not.toContain("cloudU[5]");
+	});
+});
+
+describe("a CloudEffect's shadows", () => {
+	it("are cast only with Shadows above none, as dark as Shadows and Density say, where the sheet is", () => {
+		const spread = cloudSpread(cloudNoise(new Uint8Array(512 * 512 * 4), 0, 4));
+		const none = drawn(place({}, null, [cloudEffect()]).doc, false);
+		expect(cloudsShade(none)).toBe(false);
+		const shaded = drawn(
+			place({ Density: { type: "Float32", value: 1 } }, null, [
+				cloudEffect({ Shadows: double(0.5), Height: double(-6000) }),
+			]).doc,
+			false,
+		)!;
+		expect(cloudsShade(shaded)).toBe(true);
+		const block = cloudShadeBlock(shaded, spread, 0);
+		expect(block[2]).toBe(CLOUD_HEIGHT - 6000);
+		expect(block[6]).toBeCloseTo(0.5, 6);
+		// Roswaal's objects off: none.
+		expect(
+			cloudsShade(drawn(place({}, null, [cloudEffect({ Shadows: double(1) })]).doc, false, false)),
+		).toBe(false);
+	});
+
+	it("leave the place's shader as it is, and take one read more in the lit pipelines built for them", () => {
+		const own = ownShader(false, false, false, true);
+		expect(own.split("cloudShadeAt(i.world)").length - 1).toBe(2);
+		expect(own).toContain("cloudShade: array<vec4f, 2>");
+		expect(placeShaderText(false)).not.toContain("cloudShade");
+		// With an SSREffect's too.
+		const both = ownShader(true, true, true, true);
+		expect(both).toContain("cloudShadeAt(i.world)");
+		expect(both).toContain("ssrSeen");
+		const reads = (t: string) => t.split("textureSampleLevel(sunImage, lookSampler").length - 1;
+		expect(reads(own) - reads(placeShaderText(false))).toBe(1);
+		// WebGL2's main program the same way.
+		expect(mainSources(0x7fffffff).fs).not.toContain("cloudShadeAt");
+		expect(mainSources(0x7fffffff, false, true).fs.split("cloudShadeAt(").length - 1).toBe(2);
+		expect(mainSources(0x7fffffff, true, true).fs).toContain("#define TERRAIN");
 	});
 });
 

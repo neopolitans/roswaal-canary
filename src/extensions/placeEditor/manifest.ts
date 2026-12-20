@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.161.0",
+	version: "0.162.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.162.0",
+			roswaal: "1.1.0-rc.9",
+			date: "2026-12-20",
+			text: "Terrain LOD: 6 levels (1×–32×), node split within 1.5× width, caps 400k tris/128 draws touch, 1.5M/320 desktop, skirts, ground first, held swaps; two-material blend; terrain occupancy in the light grid; one-voxel sheets drawn. Water LOD via chooseNodes/rings, stitched (no skirts), coplanar tops merged. Grass: hashed 4-blade tufts instanced through terrain pipelines from Level 6, sway with previewGlobalWind. CloudEffect (Wind/Drift/Speed/Direction/Evolve/Height/Shadows; own shader module). Sketchbook: SpotColor, light-ink over-blend, LineInk Contrast, EdgeFade scaled from zero, EdgeStyle Watercolour; uniform block 152 floats.",
+		},
 		{
 			version: "0.161.0",
 			roswaal: "1.1.0-rc.8",

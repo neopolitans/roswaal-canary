@@ -9,6 +9,27 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.9",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 9: Terrain at every distance with its grass, Preview GlobalWind, CloudEffect, and SketchbookEffect's SpotColor, light inks and Watercolour edge.",
+		added: [
+			"Terrain and its water draw at every distance in coarser levels, so a whole map fits a tablet; materials blend softly into each other, and terrain blocks point lights.",
+			"Grass on Grass terrain where Terrain.Decoration is on, near the camera.",
+			"Settings › Workspace › Preview GlobalWind: clouds drift and grass sways with Workspace.GlobalWind, as in a running experience.",
+			"CloudEffect, a Roswaal object in Lighting: Wind (Preview, Always or Off), a Drift of its own, Evolve, Height and soft cloud Shadows on terrain and parts.",
+			"SketchbookEffect: SpotColor for spot blacks, LineInk Contrast (light lines over dark paint), and the EdgeStyle Watercolour.",
+		],
+		fixed: [
+			"A light LineColor, SpotColor or hatching ink shows on the page instead of vanishing.",
+			"A small EdgeFade leaves a thin border instead of a wide band, with every EdgeStyle and EdgeFadeShape.",
+		],
+		watch: [
+			"Grass is not drawn under a SketchbookEffect yet. SpotBlacks no longer take LineColor: set SpotColor for a coloured fill.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.8",
 		date: "2026-12-20",
 		headline:

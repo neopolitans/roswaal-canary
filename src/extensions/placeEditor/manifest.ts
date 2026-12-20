@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.162.0",
+	version: "0.163.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.163.0",
+			roswaal: "1.1.0-rc.10",
+			date: "2026-12-20",
+			text: "Legacy Fire/Smoke/Sparkles as fixed-look particle emitters (own baked textures; *_xml stored names read and written); ColorGradingEffect Retro after glow, before ColorCorrection. Roswaal objects CloudLayer (6 types from the baked noise, cap 5 desktop / 3 touch, densest low layer shadows; cloud-shadow block 6 vec4s), WeatherEffect (instanced precipitation from Level 1, wet/snow pipeline variants from Level 10 / 13 touch, key bit 2^34), MistEffect (closed-form height fog, Rendering › Mist), LensEffect (last pass into its own frame, captures included), WaterEffect (per-style water pipelines, 512² foam distance field on the CPU). Ctrl+I insert, /place/terrain/hit ray route, Clouds/GlobalWind class defaults.",
+		},
 		{
 			version: "0.162.0",
 			roswaal: "1.1.0-rc.9",

@@ -9,6 +9,27 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.10",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 10: Fire, Smoke and Sparkles, ColorGradingEffect, cloud layers, weather, mist, a lens and styled water, and Ctrl+I to insert.",
+		added: [
+			"Fire, Smoke and Sparkles are drawn, and ColorGradingEffect's Retro tonemapper.",
+			"CloudLayer, inside a CloudEffect: stack more clouds of six types (Cumulus, Stratocumulus, Stratus, Altocumulus, Cirrus, Cirrostratus), each with its own height, colours and drift.",
+			"WeatherEffect: rain, snow or sleet, wet ground with puddles, settling snow and splashes.",
+			"MistEffect: mist that lies low in valleys and on water, glows toward the sun and drifts in wisps.",
+			"LensEffect: vignette, film grain, colour fringes, lens dirt, distortion and letterbox bars, in screenshots and videos too.",
+			"WaterEffect: Anime, Cartoon, Sketched and Painted terrain water, with foam at shores and round parts.",
+			"Ctrl+I (Cmd+I on a Mac) in the 3D view or the DataModel tree adds an object to the selection, or Workspace; a new part lands in front of the camera, on a part or the terrain. Add Child does the same while a 3D view is open.",
+		],
+		fixed: [
+			"A Clouds shows Cover, Density, Color and Enabled in Properties, and Workspace shows GlobalWind.",
+			"Fire, Smoke and Sparkles show Heat, Size, Opacity and RiseVelocity in Properties.",
+		],
+		watch: ["Rain falls through roofs; the ground under them stays dry."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.9",
 		date: "2026-12-20",
 		headline:

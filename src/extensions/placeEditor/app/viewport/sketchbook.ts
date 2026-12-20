@@ -54,6 +54,7 @@ import type {
 	SketchbookHatchBy,
 	SketchbookHatchStyle,
 	SketchbookLineFade,
+	SketchbookLineInk,
 	SketchbookLinePressure,
 	SketchbookLineStyle,
 	SketchbookMaterialSettings,
@@ -198,6 +199,16 @@ export interface SketchbookSettings {
 	duotoneLight: number[];
 	/** How much of the shade is filled with solid ink, the darkest first; 0 fills none. */
 	spotBlacks: number;
+	/** The spot blacks' ink, as red, green and blue from 0 to 1: its own, not the lines'. */
+	spotColor: number[];
+	/**
+	 * What the lines and the hatching are inked in. Fixed: LineColor. Contrast:
+	 * LineColor where the page's colour under them is light, and its light
+	 * counterpart (its luminance mirrored, its hue kept) where it is dark,
+	 * crossing over softly about the middle; the darker of the two on the
+	 * light, so a light LineColor goes dark there. Spot blacks keep SpotColor.
+	 */
+	lineInk: SketchbookLineInk;
 	/** How many lines run in from the screen's edges toward SketchbookFrame.focus; 0 draws none. */
 	focusLines: number;
 	/**
@@ -313,6 +324,8 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
 	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
 	spotBlacks: 0,
+	spotColor: [46 / 255, 38 / 255, 34 / 255],
+	lineInk: "Fixed",
 	focusLines: 0,
 	hatchBy: "Tone",
 	aerialPerspective: 0,
@@ -382,8 +395,10 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Dry",
 	"Hatched",
 	"Stipple",
+	"Watercolour",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+export const SKETCHBOOK_LINE_INKS: readonly SketchbookLineInk[] = ["Fixed", "Contrast"];
 export const SKETCHBOOK_SELECTION_STYLES: readonly SketchbookSelectionStyle[] = [
 	"None",
 	"PaintOnly",
@@ -588,6 +603,8 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		duotoneDark: [...effect.duotoneDark],
 		duotoneLight: [...effect.duotoneLight],
 		spotBlacks: effect.spotBlacks,
+		spotColor: [...(effect.spotColor ?? d.spotColor)],
+		lineInk: effect.lineInk ?? d.lineInk,
 		focusLines: effect.focusLines,
 		hatchBy: effect.hatchBy,
 		aerialPerspective: effect.aerialPerspective,
@@ -707,11 +724,23 @@ export const SKETCHBOOK_EDGE_FADE_BORDER = 0.3;
  * from it), slowly at first so nothing jumps where the two meet, until at 1
  * nothing of the page is painted: 1.3 is the whole measure and as far again
  * as the border's breaks reach past it.
+ *
+ * `grow`: how far the border has grown, from 0 at none to 1 at
+ * SKETCHBOOK_EDGE_FADE_BORDER and past. Under 1, a shape whose measure is
+ * under 0 inside the screen (Ellipse's corners, Splash's blob, Horizon's
+ * far sky and near ground, what is away from the selection) is drawn out
+ * toward the screen's edges by as much as it falls short, and an edge's
+ * own widths in pixels (a tear's, a seep's, a bleed's) shrink with it: so a
+ * little is a thin border, and nothing is none.
  */
-export function sketchbookEdgeFade(amount: number): { border: number; push: number } {
+export function sketchbookEdgeFade(amount: number): { border: number; push: number; grow: number } {
 	const a = Math.min(1, Math.max(0, amount));
 	const past = Math.max(0, a - SKETCHBOOK_EDGE_FADE_BORDER) / (1 - SKETCHBOOK_EDGE_FADE_BORDER);
-	return { border: Math.min(a, SKETCHBOOK_EDGE_FADE_BORDER), push: 1.3 * past ** 1.5 };
+	return {
+		border: Math.min(a, SKETCHBOOK_EDGE_FADE_BORDER),
+		push: 1.3 * past ** 1.5,
+		grow: Math.min(1, a / SKETCHBOOK_EDGE_FADE_BORDER),
+	};
 }
 
 /**
@@ -870,7 +899,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 144;
+export const SKETCHBOOK_FLOATS = 152;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1417,6 +1446,10 @@ export function sketchbookUniforms(
 			[joining, Math.min(1, Math.max(0, s.transitionWidth)), sketchbookHaloed(s, keeping) ? 1 : 0],
 			140,
 		);
+	// The spot blacks' own ink, and what the lines and hatching are inked in.
+	out.set([...s.spotColor.slice(0, 3), Math.max(0, SKETCHBOOK_LINE_INKS.indexOf(s.lineInk))], 144);
+	// How far the edge fade's border has grown: see sketchbookEdgeFade.
+	out[148] = fade.grow;
 	return out;
 }
 
@@ -1663,6 +1696,149 @@ export async function sketchbookBleedLater(): Promise<Uint8Array> {
 	return out;
 }
 
+/** One of the droplet texture's sides, in texels: see `sketchbookDroplets`. */
+export const SKETCHBOOK_DROPLETS_SIZE = 512;
+
+/** The droplet texture's cells, a side: one large drop to a cell or none, and smaller ones beside it. */
+const DROPLET_CELLS = 16;
+
+/** The highest a drop stands, in texels: the largest's radius with its wobble, what the red channel's 1 is. */
+export const SKETCHBOOK_DROPLET_HEIGHT = 34;
+
+interface Droplet {
+	x: number;
+	y: number;
+	r: number;
+	/** Its rim's three wobbles: each a phase and a share of the radius. */
+	phase: [number, number, number];
+	share: [number, number, number];
+	/** How much pigment its water held, 0 to 1. */
+	pigment: number;
+}
+
+/** The drops, by their cell: made once, the same for every page. */
+let dropletCells: Droplet[][] | null = null;
+
+function droplets(): Droplet[][] {
+	if (dropletCells) return dropletCells;
+	const n = SKETCHBOOK_DROPLETS_SIZE;
+	const cells = DROPLET_CELLS;
+	const size = n / cells;
+	const out: Droplet[][] = Array.from({ length: cells * cells }, () => []);
+	for (let cy = 0; cy < cells; cy++)
+		for (let cx = 0; cx < cells; cx++)
+			// A large drop most cells have, a middling one about half, and a speck.
+			for (let k = 0; k < 3; k++) {
+				const v = (s: number) => latticeValue(cx, cy, 300 + k * 17 + s);
+				if (v(0) > [0.9, 0.55, 0.45][k]) continue;
+				const r = k === 0 ? 9 + 25 * v(1) ** 1.6 : k === 1 ? 5 + 9 * v(1) : 2 + 4 * v(1);
+				const x = (cx + v(2)) * size;
+				const y = (cy + v(3)) * size;
+				out[Math.min(cells - 1, Math.floor(y / size)) * cells + Math.min(cells - 1, Math.floor(x / size))].push({
+					x,
+					y,
+					r,
+					phase: [v(4) * Math.PI * 2, v(5) * Math.PI * 2, v(6) * Math.PI * 2],
+					share: [0.05 + 0.06 * v(7), 0.03 + 0.05 * v(8), 0.015 + 0.02 * v(9)],
+					pigment: v(10),
+				});
+			}
+	dropletCells = out;
+	return out;
+}
+
+/**
+ * Drops of water along a wash's edge (EdgeStyle Watercolour), made once as
+ * the paper is: SKETCHBOOK_DROPLETS_SIZE texels a side of red, green, blue
+ * and alpha, repeating at every edge. Drops of many sizes scattered over it,
+ * some overlapping, each round with a slightly wavering rim. Red: how high
+ * the drops stand there as half balls, the highest of them, in
+ * SKETCHBOOK_DROPLET_HEIGHT's: how far past the wash's edge a drop carries
+ * it, so its edge is a run of round lobes. Green: each drop's rim, a ring
+ * just inside its edge, where it is not under a drop standing much higher:
+ * the lines where one bloom dried against another. Blue: the pigment the
+ * highest drop held. Alpha: how near that drop's middle, 1 there and 0 at
+ * its rim. Roswaal's own, from arithmetic alone.
+ *
+ * `into`, `from` and `to`: rows `from` up to `to` alone, as `sketchbookPaper`.
+ */
+export function sketchbookDroplets(
+	into?: Uint8Array,
+	from = 0,
+	to = SKETCHBOOK_DROPLETS_SIZE,
+): Uint8Array {
+	const n = SKETCHBOOK_DROPLETS_SIZE;
+	const out = into ?? new Uint8Array(n * n * 4);
+	const cells = DROPLET_CELLS;
+	const size = n / cells;
+	const byCell = droplets();
+	const smooth = (a: number, b: number, v: number) => {
+		const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+		return t * t * (3 - 2 * t);
+	};
+	const heights: number[] = [];
+	const rings: number[] = [];
+	for (let y = from; y < to; y++)
+		for (let x = 0; x < n; x++) {
+			const cx = Math.floor(x / size);
+			const cy = Math.floor(y / size);
+			let top = 0;
+			let pigment = 0;
+			let middle = 0;
+			heights.length = 0;
+			rings.length = 0;
+			// The drops of the cells about this one: none is wider than two cells' reach.
+			for (let j = -2; j <= 2; j++)
+				for (let i = -2; i <= 2; i++) {
+					const cell = byCell[((cy + j + cells) % cells) * cells + ((cx + i + cells) % cells)];
+					for (const d of cell) {
+						let dx = x + 0.5 - d.x;
+						let dy = y + 0.5 - d.y;
+						dx -= Math.round(dx / n) * n;
+						dy -= Math.round(dy / n) * n;
+						const apart = Math.hypot(dx, dy);
+						if (apart >= d.r * 1.2) continue;
+						const angle = Math.atan2(dy, dx);
+						const rim =
+							d.r *
+							(1 +
+								d.share[0] * Math.sin(3 * angle + d.phase[0]) +
+								d.share[1] * Math.sin(5 * angle + d.phase[1]) +
+								d.share[2] * Math.sin(9 * angle + d.phase[2]));
+						const s = apart / rim;
+						if (s >= 1) continue;
+						const high = rim * Math.sqrt(1 - s * s);
+						heights.push(high);
+						rings.push(smooth(0.74, 0.93, s) * (1 - smooth(0.95, 1, s)));
+						if (high > top) {
+							top = high;
+							pigment = d.pigment;
+							middle = 1 - s;
+						}
+					}
+				}
+			let ring = 0;
+			for (let k = 0; k < heights.length; k++)
+				if (heights[k] >= top * 0.35) ring = Math.max(ring, rings[k]);
+			const at = (y * n + x) * 4;
+			out[at] = Math.round(Math.min(1, top / SKETCHBOOK_DROPLET_HEIGHT) * 255);
+			out[at + 1] = Math.round(ring * 255);
+			out[at + 2] = Math.round(pigment * 255);
+			out[at + 3] = Math.round(middle * 255);
+		}
+	return out;
+}
+
+/** The droplet texture made a few rows at a time, as `sketchbookPaperLater` makes a paper. */
+export async function sketchbookDropletsLater(): Promise<Uint8Array> {
+	const out = new Uint8Array(SKETCHBOOK_DROPLETS_SIZE * SKETCHBOOK_DROPLETS_SIZE * 4);
+	for (let from = 0; from < SKETCHBOOK_DROPLETS_SIZE; from += PAPER_ROWS_A_TURN) {
+		sketchbookDroplets(out, from, Math.min(SKETCHBOOK_DROPLETS_SIZE, from + PAPER_ROWS_A_TURN));
+		await new Promise((done) => setTimeout(done, 0));
+	}
+	return out;
+}
+
 /** Whether the wash step is drawn: its two passes are skipped where nothing reads them. */
 export function sketchbookWashes(settings: SketchbookSettings): boolean {
 	return (
@@ -1745,6 +1921,11 @@ struct Sketch {
 	// its list (0 Automatic, each border as it was); the width, a share; and
 	// whether the selection's spread is there to meet the selection by.
 	blend: vec4f,
+	// The spot blacks' ink; and what the lines and hatching are inked in (LineInk: 0 Fixed, 1 Contrast).
+	spot: vec4f,
+	// How far the edge fade's border has grown, from 0 to 1: under 1 a shape
+	// is drawn out toward the screen's edges and an edge's widths are less.
+	edge: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -1788,6 +1969,27 @@ fn placeAt(pixel: vec2f, depth: f32) -> vec3f {
 
 fn luma(c: vec3f) -> f32 {
 	return dot(c, vec3f(0.299, 0.587, 0.114));
+}
+
+// How far a light ink is laid over the page beneath as it is, by how much
+// lighter than the page it is: whole for one clearly lighter, which the
+// darkening a dark ink is laid with would leave grey. None for an ink darker
+// than the page, or itself dark (LineColor's default and the like), which is
+// laid as it always was, darkened by what it lies on, even on a page darker
+// still: a nib's or a hatch's own darker line beneath.
+fn lighterInk(ink: vec3f, beneath: vec3f) -> f32 {
+	return smoothstep(0.04, 0.16, luma(ink) - luma(beneath)) * smoothstep(0.2, 0.35, luma(ink));
+}
+
+// LineInk Contrast: an ink and its light counterpart (or dark, for a light
+// ink), its luminance mirrored and its hue kept, the darker of the two where
+// the page's colour beneath (tone, its luminance) is light and the lighter
+// where it is dark, crossing over softly about the middle so a tone near it
+// does not flicker between the two.
+fn contrastInk(ink: vec3f, tone: f32) -> vec3f {
+	let mirrored = clamp(ink + vec3f(1.0 - 2.0 * luma(ink)), vec3f(0.0), vec3f(1.0));
+	let inkDarker = luma(ink) <= luma(mirrored);
+	return mix(select(ink, mirrored, inkDarker), select(mirrored, ink, inkDarker), smoothstep(0.36, 0.5, tone));
 }
 
 // A colour held to what it was made from: no more of colour than base
@@ -3012,6 +3214,10 @@ fn foldShade(q: vec2f, height: f32) -> f32 {
 
 /** How many of a view 1080 high's pixels the bleed texture is across: one to a texel. */
 const BLEED_ACROSS = ${SKETCHBOOK_BLEED_SIZE}.0;
+/** And the droplet texture: a texel and a quarter to each, so the largest drop is some forty pixels across its middle. */
+const DROPLETS_ACROSS = ${SKETCHBOOK_DROPLETS_SIZE * 1.25}.0;
+/** How high red's 1 is in the droplet texture, in pixels of a view 1080 high. */
+const DROPLET_HEIGHT = ${SKETCHBOOK_DROPLET_HEIGHT * 1.25};
 
 /**
  * The edge fade's shapes after Selection, each a measure from 0 at its edge
@@ -3126,6 +3332,16 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	} else if (sk.shape.x > 0.5) {
 		field = min(min(margin.x, margin.y), 1.0);
 	}
+	if (sk.edge.x < 1.0 && (sk.shape.x < 0.5 || (sk.shape.x > 3.5 && sk.shape.x < 5.5) || (sk.shape.x > 6.5 && sk.shape.x < 7.5))) {
+		// A border not yet at its full width, of a shape whose measure is under
+		// 0 within the screen (Ellipse's corners, what is away from the
+		// selection, Splash's blob, Horizon's sky and ground): its measure taken
+		// toward one that is 0 only at the screen's edges, Margins' (Bands' for
+		// Horizon), by as much as the border falls short. So a little of it is a
+		// thin border round the screen, and the shape comes in as it grows.
+		let rim = select(min(min(margin.x, margin.y), 1.0), min(margin.y, 1.0), sk.shape.x > 6.5);
+		field = mix(rim, max(field, -sk.edge.x), sk.edge.x);
+	}
 	let inward = field - sk.layers.w;
 	let band = max(sk.fade.x * 0.6, 1e-4);
 	let broken = slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5;
@@ -3150,7 +3366,45 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		// slow breaks: e is how far in from there, in the band's widths.
 		let e = (ragged - band * 0.66) / band;
 		let solid = smoothstep(band * 0.6, band * 0.72, ragged);
-		if (edging > 7.5) {
+		if (edging > 8.5) {
+			// Watercolour: drops of water let fall along the wash's edge
+			// (Ragged's) while it was wet, each a bloom. A drop carries the wash
+			// past the edge by as much as it stands high there (the droplet
+			// texture's red), so the edge is a run of round lobes of every size,
+			// overlapping; and as far inside it, so a bloom is whole across the
+			// edge. Its water pushed the pigment out: its middle paler, its rim
+			// darker where the pigment dried, and a line where it met another
+			// bloom (green); and a little colour run on past the rim, paler as
+			// it goes. Fixed to the screen as the paper is, and its widths those
+			// of the border as it has grown (Sketch.edge).
+			let drop = textureSampleLevel(bleedIn, tiled, q / DROPLETS_ACROSS, 0.0);
+			// The view's pixels in from the edge, and how far a drop stands past
+			// it. The finer derivatives: a coarse one is a quad's, and steps the
+			// rim of a lobe in blocks of two pixels.
+			let inPx = e / max(length(vec2f(dpdxFine(e), dpdyFine(e))), 1e-6);
+			// Drops stand only along the edge: none where the border has been
+			// moved in past everything (EdgeFade toward 1), a band's width and
+			// more from where it was.
+			let lobe = drop.r * DROPLET_HEIGHT * unit * sk.edge.x * smoothstep(-1.5, -1.0, e);
+			let wet = inPx + lobe;
+			// A pixel's width of softening, in the measure as it changes here: a
+			// drop's side is steep, more than a pixel's worth of wet to a pixel.
+			// Held to four: where the edge's own measure barely changes (a
+			// shape's middle) a pixel is millions of pixels from it, and its
+			// neighbour's softening would take that whole.
+			let across = clamp(length(vec2f(dpdxFine(wet), dpdyFine(wet))), 1.0, 4.0);
+			let inside = smoothstep(-0.5, 0.5, wet / across);
+			// The bloom: inside, as far in as the drop stands out.
+			let bloom = select(0.0, 1.0 - smoothstep(lobe * 0.7, lobe + 1.0, inPx), lobe > 0.5);
+			let pale = bloom * smoothstep(0.1, 0.85, drop.a) * mix(0.3, 0.6, drop.b);
+			let run = (1.0 - smoothstep(0.0, (2.0 + 6.0 * drop.b) * unit * sk.edge.x + 0.5, -wet)) * (1.0 - inside);
+			paint = max(inside * (1.0 - pale), run * (0.3 + height * 0.3));
+			// Darker where the water's pigment dried: at the lobes' rim, a few
+			// pixels in from it, and along a bloom's lines.
+			let atRim = clamp(wet + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.5, 3.5 * unit * sk.edge.x + 0.6, wet));
+			dried = max(atRim * (0.7 + (height - 0.5) * 0.4), drop.g * bloom * 0.55);
+			edgedAt = solid;
+		} else if (edging > 7.5) {
 			// Stipple: the colour breaks into dots toward its edge, fewer and
 			// smaller the further out, until there are none. One dot a cell or
 			// none, wholly within its cell.
@@ -3190,9 +3444,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			let tape = clamp(px + 0.5, 0.0, 1.0);
 			let loose = smoothstep(0.68, 0.86, twoNoises(q * 0.018 + 4.1).x);
 			let veins = textureSampleLevel(bleedIn, tiled, q / BLEED_ACROSS, 0.0).r;
-			let seep = loose * smoothstep(0.0, 0.2, veins * 1.4 - 0.2 + px / unit / 9.0);
+			// Its widths in pixels as wide as the border has grown.
+			let grown = px / unit / max(sk.edge.x, 1e-3);
+			let seep = loose * smoothstep(0.0, 0.2, veins * 1.4 - 0.2 + grown / 9.0);
 			paint = max(tape, seep * 0.7);
-			dried = (1.0 - smoothstep(0.5, 3.0, px / unit)) * tape * 0.6 + seep * (1.0 - tape) * 0.5;
+			dried = (1.0 - smoothstep(0.5, 3.0, grown)) * tape * 0.6 + seep * (1.0 - tape) * 0.5;
 			drawnTo = tape;
 			edgedAt = tape;
 		} else {
@@ -3207,10 +3463,10 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			let out = smoothstep(0.0, 0.6, -e);
 			// The view's pixels in from where it is wet to.
 			let px = wet / max(length(vec2f(dpdx(wet), dpdy(wet))), 1e-6);
-			paint = smoothstep(-0.5, 0.5 + out * 7.0 * unit, px) * mix(1.0, 0.5, out);
+			paint = smoothstep(-0.5, 0.5 + out * 7.0 * unit * sk.edge.x, px) * mix(1.0, 0.5, out);
 			// Near its edge by the measure too: within, where a channel's steep
 			// sides make the pixels' measure short, is not near it.
-			dried = clamp(px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 5.0, px / unit))
+			dried = clamp(px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 5.0, px / unit / max(sk.edge.x, 1e-3)))
 				* (1.0 - smoothstep(0.02, 0.06, wet)) * (1.0 - out * 0.75);
 			edgedAt = solid;
 		}
@@ -3237,7 +3493,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		let slope = max(length(vec2f(dpdx(tear), dpdy(tear))), 2.0 / sk.size.y);
 		past = tear / slope / unit;
 		// The painted face comes away short of the tear in places, by a width of its own.
-		let core = max(13.0 * twoNoises(q * 0.022 + 8.3).y - 4.0, 0.0) + (height - 0.5) * 2.0;
+		let core = (max(13.0 * twoNoises(q * 0.022 + 8.3).y - 4.0, 0.0) + (height - 0.5) * 2.0) * sk.edge.x;
 		paint = smoothstep(core, core + 1.5, past);
 		drawnTo = paint;
 	}
@@ -3696,7 +3952,16 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		}
 		// A pencil skips the paper's valleys.
 		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
-		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
+		var hatchInk = sk.ink.rgb;
+		if (sk.spot.w > 0.5) {
+			hatchInk = contrastInk(hatchInk, luma(uncoloured));
+		}
+		var lead = mix(hatchInk, page * 0.45, select(0.4, 0.12, printed));
+		// A light ink is laid over the page, not darkened by it.
+		let leadOver = lighterInk(hatchInk, page);
+		if (leadOver > 0.0) {
+			lead = mix(lead, hatchInk, leadOver);
+		}
 		let pressed = select(0.7, 0.9, printed);
 		// Past the colour's edge, Hatched's pen as whole as within it.
 		let inked = max(max(paint, carried), select(0.0, 1.0, penOut > 0.0));
@@ -3704,13 +3969,14 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	}
 
 	if (sk.palette.w > 0.0 && !sky) {
-		// Spot blacks: the darkest of the shade filled with ink and not
-		// hatched, to a hard edge. The tone is the wash's, even within a
-		// surface, so a fill has a shape and no speckle; a face turned from
-		// the sun is filled a little sooner. Part of the shade's layer.
+		// Spot blacks: the darkest of the shade filled with ink, their own
+		// (SpotColor), and not hatched, to a hard edge. The tone is the
+		// wash's, even within a surface, so a fill has a shape and no speckle;
+		// a face turned from the sun is filled a little sooner. Part of the
+		// shade's layer.
 		let deep = 1.0 - lit + 0.12 * (1.0 - smoothstep(-0.25, 0.2, dot(normal, sk.sun.xyz)));
 		let mark = mix(1.02, 0.56, sk.palette.w) + (slow - 0.5) * 0.03;
-		page = mix(page, sk.ink.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
+		page = mix(page, sk.spot.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
 	}
 
 	// The hatching's layer, over the colour's.
@@ -3721,6 +3987,11 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	// waver as a hand does. Lighter where a second noise lifts the pen, and
 	// where the paper is rough.
 	let pen = i32(sk.pen.x + 0.5);
+	// The lines' ink: LineColor, or by LineInk Contrast its counterpart where the page is dark.
+	var lineHere = sk.ink.rgb;
+	if (sk.spot.w > 0.5) {
+		lineHere = contrastInk(lineHere, luma(uncoloured));
+	}
 	// A drafting pen follows a rule: it does not stray.
 	let lineAt = (p + select(stray, vec2f(0.0), pen == PEN_TECHNICAL)) / sk.size.xy;
 	let spread = 0.5 / sk.size.xy;
@@ -3746,8 +4017,8 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
 	// Under tone sheets there is no colour to take.
-	let under = select(colour * colour * 0.45, sk.ink.rgb, screentone);
-	var lineColour = mix(sk.ink.rgb, under, sk.ink.a);
+	let under = select(colour * colour * 0.45, lineHere, screentone);
+	var lineColour = mix(lineHere, under, sk.ink.a);
 	var laid = 0.92;
 	// How rough the paper is here whatever of its tooth is shown: what graphite, charcoal and a dry brush catch on.
 	let rough = (0.5 - height) * (0.6 + sk.paper.w);
@@ -3758,7 +4029,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let press = mix(0.62, 1.0, smoothstep(0.3, 0.62, twoNoises(q * 0.013 + 7.7).x));
 		let drawn = strength * press * (1.0 - (0.2 + hand * 0.9) * smoothstep(0.45, 0.8, lifted));
 		ink = smoothstep(0.05, 0.42, drawn * (1.0 - rough * 2.6));
-		lineColour = mix(mix(sk.ink.rgb, vec3f(0.3, 0.3, 0.32), 0.6), under, sk.ink.a * 0.3);
+		lineColour = mix(mix(lineHere, vec3f(0.3, 0.3, 0.32), 0.6), under, sk.ink.a * 0.3);
 		laid = 0.82;
 	} else if (pen == PEN_CHARCOAL) {
 		// Charcoal: the line again from further out, which is its thickness and
@@ -3785,7 +4056,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		) * 0.25;
 		let drawn = (strength * 0.75 + smudge * 1.15) * (1.0 - hand * 0.5 * smoothstep(0.5, 0.85, lifted));
 		ink = smoothstep(0.03, 0.8, drawn * (1.0 - rough * 2.8));
-		lineColour = mix(sk.ink.rgb * 0.8, under, sk.ink.a * 0.4);
+		lineColour = mix(lineHere * 0.8, under, sk.ink.a * 0.4);
 		laid = 0.86;
 	} else if (pen == PEN_BRUSH) {
 		// A brush: the line again from further out, and inked where the two
@@ -3811,7 +4082,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		// A drafting pen: every line whole or not there, a crease as a
 		// silhouette, in the ink's own colour, whatever the paper.
 		ink = smoothstep(0.3, 0.46, strength);
-		lineColour = sk.ink.rgb;
+		lineColour = lineHere;
 		laid = 1.0;
 	} else if (pen == PEN_GPEN) {
 		// A flexible nib: its tines spread as it is pressed, so the line
@@ -3833,8 +4104,14 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let load = (strength * 0.45 + about * 1.75) * mix(0.45, 1.2, nearby) * mix(0.8, 1.2, press);
 		let hair = smoothstep(0.52, 0.66, strength) * 0.85;
 		ink = max(smoothstep(0.45, 0.52, load), hair);
-		lineColour = sk.ink.rgb * 0.55;
+		lineColour = lineHere * 0.55;
 		laid = 1.0;
+	}
+	// A light ink is laid over what is beneath as it is: the darkening above
+	// (the colour under it, a pen's own) is for an ink darker than the page.
+	let lineOver = lighterInk(lineHere, unlined);
+	if (lineOver > 0.0) {
+		lineColour = mix(lineColour, lineHere, lineOver);
 	}
 	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo) * (1.0 - lineAir * 0.6));
 	// The lines' layer, over the other two.
@@ -3845,7 +4122,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let onSheet = smoothstep(-0.7, 0.7, past);
 		let fibres = paperHeight(q * 1.7 + 19.0);
 		let core = min(paper * 1.5 + 0.2, vec3f(1.0)) * (0.93 + fibres * 0.09);
-		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2));
+		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2 / max(sk.edge.x, 1e-3)));
 		page = mix(beneath, mix(core, page, paint), onSheet);
 	}
 	if (sk.focus.x > 0.0) {
@@ -3854,7 +4131,12 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let to = vec2f(twelve, sk.focus.y - twelve * 4096.0) / 4094.0 * 2.0 - 0.5;
 		let off = (p - to * sk.size.xy) / (sk.size.y * 0.5);
 		let strokes = max(focusStrokes(off, 331.0, 2.0, 0.16), focusStrokes(off, 113.0, 9.0, 0.085));
-		page = mix(page, sk.ink.rgb * 0.55, strokes);
+		var focusInk = sk.ink.rgb * 0.55;
+		let focusOver = lighterInk(sk.ink.rgb, page);
+		if (focusOver > 0.0) {
+			focusInk = mix(focusInk, sk.ink.rgb, focusOver);
+		}
+		page = mix(page, focusInk, strokes);
 	}
 	if (sk.palette.x > 0.5) {
 		// The palette: the page as it was drawn, read by how dark it is beside
@@ -4208,6 +4490,9 @@ export class SketchbookPasses {
 	/** The bleed texture (`sketchbookBleed`), made the first time an edge asks for it; and its making. */
 	private bleedMade: GPUTexture | null = null;
 	private bleeding: Promise<void> | null = null;
+	/** The droplet texture (`sketchbookDroplets`), made the first time Watercolour asks for it; and its making. */
+	private dropletsMade: GPUTexture | null = null;
+	private wetting: Promise<void> | null = null;
 	/**
 	 * Told when a texture a page asked for is made, a few frames after it
 	 * asked (a paper, the bleed texture): until then the page is drawn without
@@ -4472,8 +4757,42 @@ export class SketchbookPasses {
 		return this.bleeding;
 	}
 
-	/** The bleed texture for an edge that reads it, the blank while it is made; for any other, the blank. */
+	/**
+	 * The droplet texture (`sketchbookDroplets`) made, a few rows at a time as
+	 * the bleed texture is: begun the first time Watercolour reads it.
+	 */
+	wetted(): Promise<void> {
+		this.wetting ??= sketchbookDropletsLater().then((texels) => {
+			if (this.gone) return;
+			const side = SKETCHBOOK_DROPLETS_SIZE;
+			const made = this.device.createTexture({
+				size: [side, side],
+				format: "rgba8unorm",
+				// TEXTURE_BINDING and COPY_DST.
+				usage: 0x04 | 0x02,
+			});
+			this.device.queue.writeTexture(
+				{ texture: made },
+				texels as Uint8Array<ArrayBuffer>,
+				{ bytesPerRow: side * 4 },
+				[side, side],
+			);
+			this.dropletsMade = made;
+			this.onMade?.();
+		});
+		return this.wetting;
+	}
+
+	/**
+	 * The edge's own texture: the bleed texture for an edge that reads it, the
+	 * droplets for Watercolour, each the blank while it is made; for any
+	 * other, the blank.
+	 */
 	private bleedOf(style: SketchbookEdgeStyle): GPUTexture {
+		if (style === "Watercolour") {
+			if (!this.dropletsMade) void this.wetted();
+			return this.dropletsMade ?? this.blank;
+		}
 		if (!SKETCHBOOK_BLEEDING.includes(style)) return this.blank;
 		if (!this.bleedMade) void this.bled();
 		return this.bleedMade ?? this.blank;
@@ -4751,6 +5070,8 @@ export class SketchbookPasses {
 		this.papers.clear();
 		this.bleedMade?.destroy();
 		this.bleedMade = null;
+		this.dropletsMade?.destroy();
+		this.dropletsMade = null;
 		this.blank.destroy();
 		this.noSun.maps.destroy();
 		this.noSun.block.destroy();

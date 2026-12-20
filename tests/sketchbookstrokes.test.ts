@@ -856,11 +856,14 @@ describe("SketchbookEffect's line controls, worked out", () => {
 		const wide = sketchbookPageWgsl(true);
 		const lines = wide.slice(wide.indexOf("let pen = i32("), wide.indexOf("// The lines' layer"));
 		expect(lines).toContain("i32(penNow + 0.5)");
-		expect(lines).toContain("mix(lineInk, under, sk.ink.a)");
+		// The owner's ink, as LineInk has it (lineHere), is the lines' throughout.
+		expect(lines).toContain("var lineHere = lineInk;");
+		expect(lines).toContain("mix(lineHere, under, sk.ink.a)");
 		expect(lines).not.toContain("sk.ink.rgb");
 		expect(lines).not.toContain("inkNow");
-		// The hatching's lead is the pixel's own ink.
-		expect(wide).toContain("let lead = mix(inkNow,");
+		// The hatching's ink is the pixel's own.
+		expect(wide).toContain("var hatchInk = inkNow;");
+		expect(wide).toContain("var lead = mix(hatchInk,");
 		// The page with no slots reads neither.
 		expect(sketchbookPageWgsl(false)).not.toContain("penNow");
 	});

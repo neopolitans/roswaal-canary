@@ -45,6 +45,7 @@ import {
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
 	SKETCHBOOK_HATCH_STYLES,
+	SKETCHBOOK_LINE_INKS,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PALETTES,
 	SKETCHBOOK_PAPER_SIZE,
@@ -271,6 +272,8 @@ describe("SketchbookEffect, the class", () => {
 			"FocusShape:enum",
 			"TransitionStyle:enum",
 			"TransitionWidth:number",
+			"SpotColor:color",
+			"LineInk:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -289,6 +292,7 @@ describe("SketchbookEffect, the class", () => {
 			["Smooth", "Dry", "Wet"],
 			[...SKETCHBOOK_FOCUS_SHAPES],
 			[...SKETCHBOOK_TRANSITION_STYLES],
+			[...SKETCHBOOK_LINE_INKS],
 		]);
 	});
 
@@ -332,6 +336,8 @@ describe("a place's SketchbookEffect, as read", () => {
 		expect(effect.paperType).toBe("Sketchbook");
 		expect(effect.edgeStyle).toBe("Ragged");
 		effect.lineColor.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
+		expect(effect.spotColor).toHaveLength(3);
+		effect.spotColor?.forEach((c, k) => expect(c).toBeCloseTo([46, 38, 34][k] / 255, 6));
 		effect.paperTone.forEach((c, k) => expect(c).toBeCloseTo([244, 238, 226][k] / 255, 6));
 	});
 
@@ -503,6 +509,7 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"Dry",
 			"Hatched",
 			"Stipple",
+			"Watercolour",
 		]);
 		for (const { name, items, first } of each) {
 			expect(setting(name).kind).toBe("enum");

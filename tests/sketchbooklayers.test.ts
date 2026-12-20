@@ -156,7 +156,7 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(144);
+		expect(SKETCHBOOK_FLOATS).toBe(152);
 		// Nothing of the frame before (read only while the camera moves), a focus or a transition.
 		expect(Array.from(page.subarray(116, 144)).every((v) => v === 0)).toBe(true);
 		// Moving: the view it was drawn with, and how much of a line is its.
@@ -208,9 +208,9 @@ describe("SketchbookEffect's edge fade, as an amount", () => {
 		expect(setting("EdgeFade")).toMatchObject({ kind: "number", default: 0.3, min: 0, max: 1 });
 		expect(SKETCHBOOK_DEFAULTS.edgeFade).toBe(0.3);
 		expect(SKETCHBOOK_EDGE_FADE_BORDER).toBe(0.3);
-		expect(sketchbookEdgeFade(0)).toEqual({ border: 0, push: 0 });
+		expect(sketchbookEdgeFade(0)).toEqual({ border: 0, push: 0, grow: 0 });
 		// The default: the border as wide as it was, moved in by nothing.
-		expect(sketchbookEdgeFade(0.3)).toEqual({ border: 0.3, push: 0 });
+		expect(sketchbookEdgeFade(0.3)).toEqual({ border: 0.3, push: 0, grow: 1 });
 		const all = sketchbookEdgeFade(1);
 		expect(all.border).toBe(0.3);
 		// Past the furthest any shape's measure reaches (1) by more than the

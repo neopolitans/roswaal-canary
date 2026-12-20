@@ -542,6 +542,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					"LineStyle",
 					"LineWidth",
 					"LineColor",
+					"LineInk",
 					"LineDetail",
 					"OutlinesTransparency",
 					"LineExtent",
@@ -554,7 +555,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "Hatching",
-				settings: ["HatchStyle", "HatchBy", "SpotBlacks", "ShadingTransparency"],
+				settings: ["HatchStyle", "HatchBy", "SpotBlacks", "SpotColor", "ShadingTransparency"],
 			},
 			{
 				name: "Colour",
@@ -758,10 +759,21 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				name: "EdgeStyle",
 				appliesWhen: [{ setting: "EdgeFade", above: 0 }],
 				kind: "enum",
-				items: ["Ragged", "Torn", "Brushed", "Soft", "Bleed", "Taped", "Dry", "Hatched", "Stipple"],
+				items: [
+					"Ragged",
+					"Torn",
+					"Brushed",
+					"Soft",
+					"Bleed",
+					"Taped",
+					"Dry",
+					"Hatched",
+					"Stipple",
+					"Watercolour",
+				],
 				default: "Ragged",
 				description:
-					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, brush strokes' streaky ends, a soft fade, a wash bled into wet paper and darker at its rim, a crisp edge where tape was peeled away, a brush run dry along the paper's grain, hatching carried on past the colour, or scattered dots.",
+					"Where the painting ends within EdgeFade: a wash's ragged edge, a torn sheet over the page beneath, brush strokes' streaky ends, a soft fade, a wash bled into wet paper and darker at its rim, a crisp edge where tape was peeled away, a brush run dry along the paper's grain, hatching carried on past the colour, scattered dots, or drops of water along the edge, each a round bloom paler within, its pigment pushed out to a darker rim and bled past it.",
 			},
 			{
 				name: "EdgeFadeShape",
@@ -1046,6 +1058,27 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How wide the meeting is: a share of how far it is from the camera (the focus's far side, DistanceFade), or of half the screen's height round the selection.",
+			},
+			// The spot blacks' own ink (1.1.0-rc.8): they were in LineColor, so a
+			// light LineColor lightened them too. Its default is LineColor's.
+			{
+				name: "SpotColor",
+				appliesWhen: [
+					{ setting: "SpotBlacks", above: 0 },
+					{ setting: "ShadingTransparency", below: 1 },
+				],
+				kind: "color",
+				default: [46, 38, 34],
+				description: "The ink SpotBlacks fills the darkest shade with.",
+			},
+			// Fixed first: the lines as they were drawn before there was a choice.
+			{
+				name: "LineInk",
+				kind: "enum",
+				items: ["Fixed", "Contrast"],
+				default: "Fixed",
+				description:
+					"What the lines and hatching are inked in: LineColor everywhere, or LineColor on light paint and its light counterpart, the same hue, on dark paint, so lines show on both.",
 			},
 		],
 	},

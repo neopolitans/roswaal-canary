@@ -431,6 +431,10 @@ export interface SketchbookEffectSettings {
 	duotoneLight: readonly [number, number, number];
 	/** 0 to 1: how much of the shade is filled with solid ink. */
 	spotBlacks: number;
+	/** The spot blacks' ink, each part 0 to 1. Left out, the default's. */
+	spotColor?: readonly [number, number, number];
+	/** What the lines and hatching are inked in: LineColor, or by the page's tone beneath. Left out, Fixed. */
+	lineInk?: SketchbookLineInk;
 	/** 0 to 1: how many lines run in toward the selection or the middle. */
 	focusLines: number;
 	/** What shade is hatched by: the frame's own tone, or the sun's light on the surface. */
@@ -508,6 +512,8 @@ export interface SketchbookMaterialSettings {
 	linePressure?: SketchbookLinePressure;
 	brushTexture?: SketchbookBrushTexture;
 }
+/** LineInk: LineColor as it is (Fixed), or it and its light counterpart by the page's tone beneath (Contrast). */
+export type SketchbookLineInk = "Fixed" | "Contrast";
 /** LineFade: how a line fades along its edge. */
 export type SketchbookLineFade = "None" | "Ends" | "Centre";
 /** LinePressure: how the hand presses along a line. */
@@ -621,7 +627,8 @@ export type SketchbookEdgeStyle =
 	| "Taped"
 	| "Dry"
 	| "Hatched"
-	| "Stipple";
+	| "Stipple"
+	| "Watercolour";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape =
 	| "Ellipse"
@@ -721,6 +728,8 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		duotoneDark: colour(v.DuotoneDark),
 		duotoneLight: colour(v.DuotoneLight),
 		spotBlacks: v.SpotBlacks as number,
+		spotColor: colour(v.SpotColor),
+		lineInk: v.LineInk as SketchbookLineInk,
 		focusLines: v.FocusLines as number,
 		hatchBy: v.HatchBy as SketchbookHatchBy,
 		aerialPerspective: v.AerialPerspective as number,

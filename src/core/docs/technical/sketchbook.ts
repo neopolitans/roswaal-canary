@@ -23,7 +23,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
 	slotFloats: 24,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
-	uniformFloats: 144,
+	uniformFloats: 152,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
 	textureSize: 512,
 	/** Studs past which creases thin and strokes let go (SKETCHBOOK_DEFAULTS.lineReach). */
@@ -411,7 +411,11 @@ export function sketchbookPage(): DocPage {
 				text:
 					"EdgeFadeShape gives every pixel a measure: 0 at the shape's edge, 1 at the furthest " +
 					"from it. EdgeFade's amount sets a border on that measure. Up to 0.3 the border " +
-					"widens. Past 0.3 it keeps its width and moves in, until at 1 nothing is painted.",
+					"widens. Past 0.3 it keeps its width and moves in, until at 1 nothing is painted. " +
+					"Under 0.3, a shape whose measure falls below 0 inside the screen (Ellipse's corners, " +
+					"Selection, Splash, Horizon) is drawn out toward the screen's edges by as much as the " +
+					"border falls short, and each EdgeStyle's widths in pixels narrow with it, so a little " +
+					"is a thin border and none is none.",
 			},
 			{
 				t: "table",
@@ -454,6 +458,16 @@ export function sketchbookPage(): DocPage {
 					"past the edge, the strongest channels reach furthest and taper. The rim is darker, " +
 					"where the wash dried last. Taped reads the same texture for the rare seep under its " +
 					"tape. It is made the first time either style asks for it.",
+			},
+			{
+				t: "p",
+				text:
+					"Watercolour drops water along the wash's edge. A third baked texture, " +
+					`${F.textureSize} texels a side in four bytes, holds drops of many sizes, some overlapping: ` +
+					"how high they stand as half balls, their rims, each drop's pigment, and how near its " +
+					"middle. Each drop carries the wash past the edge as far as it stands high, so the edge " +
+					"is a run of round lobes, paler within and darker at the rim where the pigment dried, " +
+					"with a little colour run on past it. It is made the first time the style asks for it.",
 			},
 			{
 				t: "ul",

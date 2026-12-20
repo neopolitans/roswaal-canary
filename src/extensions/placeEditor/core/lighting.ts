@@ -10,7 +10,11 @@
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
 import { drawnEffects, usedMaterials } from "../../../core/rbx/roswaalDrawn.js";
-import type { RoswaalObject } from "../../../core/rbx/roswaalObjects.js";
+import {
+	overriddenSettings,
+	ROSWAAL_CLASSES,
+	type RoswaalObject,
+} from "../../../core/rbx/roswaalObjects.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -412,22 +416,114 @@ export interface SketchbookEffectSettings {
 	/** What the sky is on the page. Left out, Scene. */
 	skyStyle?: SketchbookSkyStyle;
 	/**
+	 * How each line is drawn along its edge (heading Lines): see
+	 * SketchbookLineControls. Each left out is its default, which draws the
+	 * lines as they were before there were these.
+	 */
+	lineExtent?: number;
+	lineFade?: SketchbookLineFade;
+	lineFadeLength?: number;
+	lineOvershoot?: number;
+	linePressure?: SketchbookLinePressure;
+	brushTexture?: SketchbookBrushTexture;
+	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
 	 * first for a material. Left out where there is none.
 	 */
 	materials?: Readonly<Record<string, SketchbookMaterialSettings>>;
 }
-/** A SketchbookMaterialProperties' settings: each left out is the effect's own. */
+/**
+ * A SketchbookMaterialProperties' or a SketchbookStyle's settings: each left
+ * out is the next level's (the effect's own at the last).
+ */
 export interface SketchbookMaterialSettings {
-	/** The material is left as the place draws it. */
+	/** Keep: true, left as the place draws it; false, painted (Paint), whatever a level further out says. */
 	keep?: boolean;
 	/** The ink, each part 0 to 1. */
 	lineColor?: readonly [number, number, number];
+	lineStyle?: SketchbookLineStyle;
 	hatchStyle?: SketchbookHatchStyle;
 	shadingStyle?: SketchbookShadingStyle;
 	/** 0 to 1: how heavy the hand that paints it. */
 	wash?: number;
+	lineExtent?: number;
+	lineFade?: SketchbookLineFade;
+	lineFadeLength?: number;
+	lineOvershoot?: number;
+	linePressure?: SketchbookLinePressure;
+	brushTexture?: SketchbookBrushTexture;
+}
+/** LineFade: how a line fades along its edge. */
+export type SketchbookLineFade = "None" | "Ends" | "Centre";
+/** LinePressure: how the hand presses along a line. */
+export type SketchbookLinePressure = "Even" | "Taper" | "Swell";
+/** BrushTexture: a brush's texture along its line (LineStyle Brush). */
+export type SketchbookBrushTexture = "Smooth" | "Dry" | "Wet";
+
+const LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
+const LINE_PRESSURES: readonly SketchbookLinePressure[] = ["Even", "Taper", "Swell"];
+const BRUSH_TEXTURES: readonly SketchbookBrushTexture[] = ["Smooth", "Dry", "Wet"];
+const LINE_STYLES: readonly SketchbookLineStyle[] = [
+	"Ink",
+	"Pencil",
+	"Charcoal",
+	"Brush",
+	"Technical",
+	"GPen",
+];
+
+/**
+ * A per-part level's settings as the renderer reads them, from what it
+ * overrides (roswaalObjects.ts's `overriddenSettings`, or a set of the
+ * scene's SketchStyles, which is the same shape: plain names, only what is
+ * overridden, colours 0 to 255). An enum counts where it is an item this
+ * Roswaal knows; a setting of another kind is not there. Keep reads "Keep"
+ * (or SketchbookMaterialProperties' older bool) as kept and "Paint" as
+ * painted, where `paints`: on a material Paint is Inherit, as the effect paints.
+ */
+export function sketchbookStyleOf(
+	values: Readonly<Record<string, unknown>>,
+	paints = true,
+): SketchbookMaterialSettings {
+	const out: SketchbookMaterialSettings = {};
+	const num = (name: string) => {
+		const v = values[name];
+		return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+	};
+	const item = <T extends string>(name: string, items: readonly T[]) => {
+		const v = values[name];
+		return typeof v === "string" && (items as readonly string[]).includes(v) ? (v as T) : undefined;
+	};
+	const keep = values.Keep;
+	if (keep === true || keep === "Keep") out.keep = true;
+	else if (keep === "Paint" && paints) out.keep = false;
+	const ink = values.LineColor;
+	if (Array.isArray(ink) && ink.length >= 3)
+		out.lineColor = [ink[0] / 255, ink[1] / 255, ink[2] / 255];
+	const lineStyle = item("LineStyle", LINE_STYLES);
+	if (lineStyle) out.lineStyle = lineStyle;
+	const hatch = values.HatchStyle;
+	if (typeof hatch === "string" && hatch !== "Inherit")
+		out.hatchStyle = hatch as SketchbookHatchStyle;
+	const shading = values.ShadingStyle;
+	if (typeof shading === "string" && shading !== "Inherit")
+		out.shadingStyle = shading as SketchbookShadingStyle;
+	const wash = num("Wash");
+	if (wash !== undefined) out.wash = wash;
+	const extent = num("LineExtent");
+	if (extent !== undefined) out.lineExtent = extent;
+	const fade = item("LineFade", LINE_FADES);
+	if (fade) out.lineFade = fade;
+	const fadeLength = num("LineFadeLength");
+	if (fadeLength !== undefined) out.lineFadeLength = fadeLength;
+	const overshoot = num("LineOvershoot");
+	if (overshoot !== undefined) out.lineOvershoot = overshoot;
+	const pressure = item("LinePressure", LINE_PRESSURES);
+	if (pressure) out.linePressure = pressure;
+	const brush = item("BrushTexture", BRUSH_TEXTURES);
+	if (brush) out.brushTexture = brush;
+	return out;
 }
 /**
  * What says where shade is hatched. Tone is the frame's own darkness, as the
@@ -481,18 +577,13 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		(c as number[]).map((part) => part / 255) as [number, number, number];
 	// Its materials, as an SSREffect's are read: the first enabled one for each.
 	const materials: Record<string, SketchbookMaterialSettings> = {};
-	for (const [material, own] of usedMaterials(effect)) {
-		const m = own.values;
-		materials[material] = {
-			...(m.Keep === true ? { keep: true } : {}),
-			...(m.OverrideLineColor === true ? { lineColor: colour(m.LineColor) } : {}),
-			...(m.HatchStyle !== "Inherit" ? { hatchStyle: m.HatchStyle as SketchbookHatchStyle } : {}),
-			...(m.ShadingStyle !== "Inherit"
-				? { shadingStyle: m.ShadingStyle as SketchbookShadingStyle }
-				: {}),
-			...(m.OverrideWash === true ? { wash: m.Wash as number } : {}),
-		};
-	}
+	const known = ROSWAAL_CLASSES.SketchbookMaterialProperties;
+	for (const [material, own] of usedMaterials(effect))
+		materials[material] = sketchbookStyleOf(overriddenSettings(known, own.values), false);
+	// The Lines heading's settings, each by its name; only where there are
+	// lines to draw, which is where the class applies them.
+	const lined = (v.LineWidth as number) > 0 && (v.OutlinesTransparency as number) < 1;
+	const lines = lined ? sketchbookStyleOf(v) : {};
 	return {
 		intensity: v.Intensity as number,
 		lineWidth: v.LineWidth as number,
@@ -528,6 +619,12 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
+		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),
+		...(lines.lineFade ? { lineFade: lines.lineFade } : {}),
+		...(lines.lineFadeLength !== undefined ? { lineFadeLength: lines.lineFadeLength } : {}),
+		...(lines.lineOvershoot !== undefined ? { lineOvershoot: lines.lineOvershoot } : {}),
+		...(lines.linePressure ? { linePressure: lines.linePressure } : {}),
+		...(lines.brushTexture ? { brushTexture: lines.brushTexture } : {}),
 		...(Object.keys(materials).length > 0 ? { materials } : {}),
 	};
 }

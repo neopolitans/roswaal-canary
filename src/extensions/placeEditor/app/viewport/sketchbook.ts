@@ -46,12 +46,16 @@
  */
 
 import type {
+	SketchbookBrushTexture,
 	SketchbookEdgeFadeShape,
 	SketchbookEdgeStyle,
 	SketchbookEffectSettings,
 	SketchbookHatchBy,
 	SketchbookHatchStyle,
+	SketchbookLineFade,
+	SketchbookLinePressure,
 	SketchbookLineStyle,
+	SketchbookMaterialSettings,
 	SketchbookPalette,
 	SketchbookPaperType,
 	SketchbookSelectionStyle,
@@ -209,25 +213,34 @@ export interface SketchbookSettings {
 	fold: boolean;
 	/** How far Neon's glow is painted as a bloom in the wet paper: read where the caller hands the glow (SketchbookExtras). */
 	neonBloom: number;
+	/**
+	 * How each line is drawn along its edge: the share of the edge drawn,
+	 * about its middle (1 the whole edge); how it fades (None, Ends, Centre)
+	 * and over how much of it; pixels of a view 1080 high it runs on past
+	 * each corner; how the hand presses along it (Even, Taper, Swell); and a
+	 * brush's texture (Smooth, Dry, Wet), for LineStyle Brush. At their
+	 * defaults a line is the edges' own, whole, and no stroke is drawn
+	 * (sketchStrokes.ts).
+	 */
+	lineExtent: number;
+	lineFade: SketchbookLineFade;
+	lineFadeLength: number;
+	lineOvershoot: number;
+	linePressure: SketchbookLinePressure;
+	brushTexture: SketchbookBrushTexture;
 	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
 	materials?: readonly SketchbookMaterial[];
 }
 
 /**
- * A material's own way of being drawn, each part left out the page's own.
- * Read where the caller hands each pixel's slot (SketchbookExtras.slots).
+ * A material's own way of being drawn, each part left out the page's own:
+ * a SketchbookMaterialProperties' settings (lighting.ts's
+ * SketchbookMaterialSettings), by the material's row. Read where the caller
+ * hands each pixel's slot (SketchbookExtras.slots).
  */
-export interface SketchbookMaterial {
+export interface SketchbookMaterial extends SketchbookMaterialSettings {
 	/** The material's row in MATERIALS: what a part's look names. */
 	row: number;
-	/** Left as the frame has it, not as the page. */
-	keep?: boolean;
-	/** The ink on it, as red, green and blue from 0 to 1. */
-	lineColor?: readonly number[];
-	hatchStyle?: SketchbookHatchStyle;
-	shadingStyle?: SketchbookShadingStyle;
-	/** How heavy the hand that paints it: as SketchbookEffect's Wash. */
-	wash?: number;
 }
 
 export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
@@ -281,6 +294,12 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	age: 0,
 	fold: false,
 	neonBloom: 0,
+	lineExtent: 1,
+	lineFade: "None",
+	lineFadeLength: 0.15,
+	lineOvershoot: 0,
+	linePressure: "Even",
+	brushTexture: "Smooth",
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -463,6 +482,12 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		aerialPerspective: effect.aerialPerspective,
 		boil: effect.boil,
 		boilRate: effect.boilRate,
+		lineExtent: effect.lineExtent ?? d.lineExtent,
+		lineFade: effect.lineFade ?? d.lineFade,
+		lineFadeLength: effect.lineFadeLength ?? d.lineFadeLength,
+		lineOvershoot: effect.lineOvershoot ?? d.lineOvershoot,
+		linePressure: effect.linePressure ?? d.linePressure,
+		brushTexture: effect.brushTexture ?? d.brushTexture,
 	};
 }
 
@@ -761,11 +786,12 @@ export interface SketchbookSunMaps {
 export const SKETCHBOOK_SUN_BLOCK = 84;
 
 /**
- * A pixel's slot says which material's settings it is drawn by: 0 none, the
- * page's own; 1 up to SKETCHBOOK_KEPT_SLOT, a SketchbookMaterial's; and
- * SKETCHBOOK_KEPT_SLOT itself, left as the frame has it (a material kept, or
- * a part tagged to be). So thirty materials have settings of their own, and
- * any number are kept.
+ * A pixel's slot says what it is drawn by where that is not the page's own:
+ * 0 none, the page's; 1 up to SKETCHBOOK_KEPT_SLOT, a look of its own (a
+ * SketchbookMaterialProperties' settings, a SketchbookStyle's, or both
+ * worked out together: see SketchbookSlotTable); and SKETCHBOOK_KEPT_SLOT
+ * itself, left as the frame has it (Keep, or the SketchbookIgnore tag). So
+ * thirty looks of their own are drawn, and any number of parts kept.
  *
  * The slots' target holds a slot as SKETCHBOOK_SLOT_STEP times it over 255,
  * in red, with alpha whole: where the view has several samples a pixel the
@@ -776,7 +802,78 @@ export const SKETCHBOOK_SLOTS = 32;
 export const SKETCHBOOK_KEPT_SLOT = SKETCHBOOK_SLOTS - 1;
 export const SKETCHBOOK_SLOT_STEP = 8;
 /** The floats a slot's settings take: see `Slot` in the page's shader. */
-const SLOT_FLOATS = 12;
+export const SKETCHBOOK_SLOT_FLOATS = 24;
+const SLOT_FLOATS = SKETCHBOOK_SLOT_FLOATS;
+
+/** The line controls' items as the shaders are told them: each its place here. */
+export const SKETCHBOOK_LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
+export const SKETCHBOOK_LINE_PRESSURES: readonly SketchbookLinePressure[] = [
+	"Even",
+	"Taper",
+	"Swell",
+];
+export const SKETCHBOOK_BRUSH_TEXTURES: readonly SketchbookBrushTexture[] = [
+	"Smooth",
+	"Dry",
+	"Wet",
+];
+
+/** How a line is drawn along its edge, worked out: see SketchbookSettings.lineExtent. */
+export interface SketchbookLineControls {
+	extent: number;
+	fade: SketchbookLineFade;
+	fadeLength: number;
+	overshoot: number;
+	pressure: SketchbookLinePressure;
+	brush: SketchbookBrushTexture;
+	/** The line style they are drawn in: a brush's texture is a brush's alone. */
+	lineStyle: SketchbookLineStyle;
+}
+
+/** The line controls a page draws by, a part's own (a level's settings) over the page's. */
+export function sketchbookLineControls(
+	settings: SketchbookSettings,
+	own: SketchbookMaterialSettings = {},
+): SketchbookLineControls {
+	return {
+		extent: Math.min(1, Math.max(0.05, own.lineExtent ?? settings.lineExtent)),
+		fade: own.lineFade ?? settings.lineFade,
+		fadeLength: Math.min(1, Math.max(0, own.lineFadeLength ?? settings.lineFadeLength)),
+		overshoot: Math.min(24, Math.max(0, own.lineOvershoot ?? settings.lineOvershoot)),
+		pressure: own.linePressure ?? settings.linePressure,
+		brush: own.brushTexture ?? settings.brushTexture,
+		lineStyle: own.lineStyle ?? settings.lineStyle,
+	};
+}
+
+/**
+ * Whether lines so drawn are the edges' own, whole: a page whose every part
+ * draws so needs no stroke (sketchStrokes.ts). A brush's texture counts only
+ * under LineStyle Brush.
+ */
+export function sketchbookLinesWhole(c: SketchbookLineControls): boolean {
+	return (
+		c.extent >= 1 &&
+		c.fade === "None" &&
+		c.overshoot <= 0 &&
+		c.pressure === "Even" &&
+		(c.brush === "Smooth" || c.lineStyle !== "Brush")
+	);
+}
+
+/** A slot's line controls, as its last eight floats: see `Slot` in the page's shader. */
+function linesBlock(c: SketchbookLineControls): number[] {
+	return [
+		c.extent,
+		Math.max(0, SKETCHBOOK_LINE_FADES.indexOf(c.fade)),
+		c.fadeLength,
+		c.overshoot,
+		Math.max(0, SKETCHBOOK_LINE_PRESSURES.indexOf(c.pressure)),
+		c.lineStyle === "Brush" ? Math.max(0, SKETCHBOOK_BRUSH_TEXTURES.indexOf(c.brush)) : 0,
+		sketchbookLinesWhole(c) ? 0 : 1,
+		0,
+	];
+}
 
 /** What Wash makes of the hand's other shares, each as the defaults have them at the default Wash. */
 function washHand(wash: number): { lift: number; bands: number; pigment: number } {
@@ -790,45 +887,137 @@ function washHand(wash: number): { lift: number; bands: number; pigment: number 
 }
 
 /**
- * The materials' slots: each material's by its row (`byRow`, 0 for one with
- * none), the slots' settings as the page's shader is told them (`block`),
- * and whether any material has a slot at all. The first thirty materials
- * with settings of their own take a slot each, in the order given; one
- * past that is drawn as the page.
+ * The slots a page's parts are drawn by: each part's look worked out from
+ * its own SketchbookStyle overrides (`sets`, the scene's SketchStyles read
+ * by lighting.ts's sketchbookStyleOf, a part's and its Models' already one
+ * set), then its material's SketchbookMaterialProperties, then the page's
+ * own settings, setting by setting, the most specific first; each distinct
+ * look given a slot once, as it is first asked for.
+ *
+ * A part whose look is the page's is slot 0. One kept (Keep at the most
+ * specific level that says, or the SketchbookIgnore tag where its set says
+ * nothing of Keep) is SKETCHBOOK_KEPT_SLOT; Paint at a level nearer it than
+ * the tag or its material's Keep paints it. Past thirty looks a part is
+ * drawn as the page and counted in `over`.
+ *
+ * A slot holds what of the page it changes (the ink, the line style, the
+ * hatching, the shading, the wash, each marked its own or the page's) and
+ * its line controls worked out whole; slot 0's line controls are the
+ * page's, which the strokes read for a part with no slot.
+ */
+export class SketchbookSlotTable {
+	/** The slots' settings as the shaders are told them. */
+	readonly block = new Float32Array(SKETCHBOOK_SLOTS * SLOT_FLOATS);
+	/** Looks refused a slot, past the thirtieth. */
+	over = 0;
+	/** Slots handed out, the page's and the kept one not counted. */
+	looks = 0;
+	private readonly materials = new Map<number, SketchbookMaterialSettings>();
+	private readonly seen = new Map<number, number>();
+	private readonly keys = new Map<string, number>();
+	private readonly overKeys = new Set<string>();
+
+	constructor(
+		private readonly settings: SketchbookSettings,
+		private readonly sets: readonly SketchbookMaterialSettings[] = [],
+	) {
+		for (const m of settings.materials ?? [])
+			if (m.row >= 0 && m.row <= 255 && !this.materials.has(m.row)) this.materials.set(m.row, m);
+		const page = sketchbookLineControls(settings);
+		this.block.set([0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, ...linesBlock(page)], 0);
+		// The kept slot: nothing of it is read but that it is kept.
+		this.block[SKETCHBOOK_KEPT_SLOT * SLOT_FLOATS + 7] = 1;
+	}
+
+	/** Whether the page itself draws strokes: every part without a slot of its own does. */
+	get pageStrokes(): boolean {
+		return this.block[22] > 0.5;
+	}
+
+	/** Whether a slot's parts draw strokes. */
+	strokes(slot: number): boolean {
+		return slot !== SKETCHBOOK_KEPT_SLOT && this.block[slot * SLOT_FLOATS + 22] > 0.5;
+	}
+
+	/**
+	 * A part's slot: by its set (-1 for none), its material's row, and
+	 * whether the SketchbookIgnore tag leaves it alone.
+	 */
+	slotFor(set: number, materialRow: number, tagged = false): number {
+		const key = ((set + 1) * 256 + (materialRow & 255)) * 2 + (tagged ? 1 : 0);
+		let slot = this.seen.get(key);
+		if (slot === undefined) {
+			slot = this.resolve(this.sets[set], this.materials.get(materialRow & 255), tagged);
+			this.seen.set(key, slot);
+		}
+		return slot;
+	}
+
+	private resolve(
+		own: SketchbookMaterialSettings | undefined,
+		material: SketchbookMaterialSettings | undefined,
+		tagged: boolean,
+	): number {
+		const merged: SketchbookMaterialSettings = { ...material };
+		for (const [name, value] of Object.entries(own ?? {}))
+			if (value !== undefined) (merged as Record<string, unknown>)[name] = value;
+		const kept = own?.keep ?? (tagged ? true : merged.keep);
+		if (kept === true) return SKETCHBOOK_KEPT_SLOT;
+		const m = merged;
+		const out = new Array<number>(SLOT_FLOATS).fill(0);
+		if (m.lineColor) out.splice(0, 4, ...m.lineColor.slice(0, 3), 1);
+		const hatch = m.hatchStyle ? SKETCHBOOK_HATCH_STYLES.indexOf(m.hatchStyle) : -1;
+		const shading = m.shadingStyle ? SKETCHBOOK_SHADING_STYLES.indexOf(m.shadingStyle) : -1;
+		out.splice(4, 4, hatch, shading, m.wash === undefined ? 0 : 1, 0);
+		if (m.wash !== undefined) {
+			const wash = Math.min(1, Math.max(0, m.wash));
+			const hand = washHand(wash);
+			out.splice(8, 4, wash, hand.bands, hand.pigment, hand.lift);
+		}
+		out[12] = m.lineStyle ? SKETCHBOOK_LINE_STYLES.indexOf(m.lineStyle) : -1;
+		out.splice(16, 8, ...linesBlock(sketchbookLineControls(this.settings, m)));
+		// The page's own look: no slot.
+		let page = true;
+		for (let k = 0; k < SLOT_FLOATS && page; k++) page = Math.fround(out[k]) === this.block[k];
+		if (page) return 0;
+		const key = out.join(",");
+		const known = this.keys.get(key);
+		if (known !== undefined) return known;
+		const next = this.looks + 1;
+		if (next >= SKETCHBOOK_KEPT_SLOT) {
+			if (!this.overKeys.has(key)) {
+				this.overKeys.add(key);
+				this.over++;
+			}
+			return 0;
+		}
+		this.block.set(out, next * SLOT_FLOATS);
+		this.keys.set(key, next);
+		this.looks = next;
+		return next;
+	}
+}
+
+/**
+ * The materials' slots alone, with no part's own style: each material's by
+ * its row (`byRow`, 0 for one drawn as the page), the slots' settings as
+ * the page's shader is told them (`block`), and whether any material has a
+ * slot at all. In the order the materials are given; materials alike share one.
  */
 export function sketchbookSlots(settings: SketchbookSettings): {
 	byRow: Uint8Array;
 	block: Float32Array;
 	any: boolean;
 } {
+	const table = new SketchbookSlotTable(settings);
 	const byRow = new Uint8Array(256);
-	const block = new Float32Array(SKETCHBOOK_SLOTS * SLOT_FLOATS);
-	// The kept slot: nothing of it is read but that it is kept.
-	block[SKETCHBOOK_KEPT_SLOT * SLOT_FLOATS + 7] = 1;
-	let next = 1;
 	let any = false;
 	for (const m of settings.materials ?? []) {
-		if (m.row < 0 || m.row > 255 || byRow[m.row] !== 0) continue;
-		if (m.keep) {
-			byRow[m.row] = SKETCHBOOK_KEPT_SLOT;
-			any = true;
-			continue;
-		}
-		if (next >= SKETCHBOOK_KEPT_SLOT) continue;
-		const at = next * SLOT_FLOATS;
-		if (m.lineColor) block.set([...m.lineColor.slice(0, 3), 1], at);
-		const hatch = m.hatchStyle ? SKETCHBOOK_HATCH_STYLES.indexOf(m.hatchStyle) : -1;
-		const shading = m.shadingStyle ? SKETCHBOOK_SHADING_STYLES.indexOf(m.shadingStyle) : -1;
-		block.set([hatch, shading, m.wash === undefined ? 0 : 1, 0], at + 4);
-		if (m.wash !== undefined) {
-			const wash = Math.min(1, Math.max(0, m.wash));
-			const hand = washHand(wash);
-			block.set([wash, hand.bands, hand.pigment, hand.lift], at + 8);
-		}
-		byRow[m.row] = next++;
-		any = true;
+		if (m.row < 0 || m.row > 255) continue;
+		byRow[m.row] = table.slotFor(-1, m.row);
+		any ||= byRow[m.row] !== 0;
 	}
-	return { byRow, block, any };
+	return { byRow, block: table.block, any };
 }
 
 /** Neon's glow as the page's bloom reads it: see SketchbookExtras.glow. */
@@ -1904,12 +2093,18 @@ const styleConstants = (prefix: string, names: readonly string[]) =>
  */
 const PAGE_EXTENDED_BINDINGS = /* wgsl */ `
 struct Slot {
-	// The ink, and whether it is this material's own.
+	// The ink, and whether it is this look's own.
 	ink: vec4f,
 	// The hatching's style and the shading's, each under 0 for the page's own; whether the wash is its own; whether it is kept as the frame has it.
 	style: vec4f,
 	// Wash, bands, pigment, lift.
 	wash: vec4f,
+	// The line style, under 0 for the page's own.
+	pen: vec4f,
+	// The line controls, read by the strokes (sketchStrokes.ts): extent, fade, its length, overshoot.
+	lines: vec4f,
+	// Pressure, a brush's texture, whether its parts draw strokes.
+	press: vec4f,
 }
 @group(0) @binding(10) var slotIn: texture_2d<f32>;
 @group(0) @binding(11) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
@@ -1919,9 +2114,17 @@ struct Slot {
 
 /**
  * The extended page's first lines: this pixel's slot, and the settings a
- * material may have of its own, each the page's unless its slot says
- * otherwise. A pixel a material holds half of or more is drawn its way;
- * what is kept is kept by its share.
+ * look may have of its own, each the page's unless its slot says
+ * otherwise. A pixel a look holds half of or more is drawn its way; what
+ * is kept is kept by its share.
+ *
+ * A line's own settings (its ink, its style) are its owner's: the nearer of
+ * the two surfaces it parts, as the edges have it (sketchbookEdgesWgsl's
+ * lineDepth). So the line round a part on the floor is the part's, though
+ * half its pixels are the floor's. The owner is found again here from the
+ * kept depth at the edges' own reach, four loads, where the edges pass would
+ * need a target more (its four channels are full) and a second pipeline;
+ * at the very depths the edges read, sample 0's, so it is the same surface.
  */
 const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy), vec2i(textureDimensions(slotIn)) - 1), 0);
 	let slot = i32(tagged.r / max(tagged.a, 1e-4) * ${(255 / SKETCHBOOK_SLOT_STEP).toFixed(4)} + 0.5);
@@ -1947,6 +2150,37 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 			if (mine.style.z > 0.5) {
 				washNow = vec4f(mine.wash.x, washNow.y, mine.wash.z, mine.wash.w);
 				bandsNow = mine.wash.y;
+			}
+		}
+	}
+	var lineInk = sk.ink.rgb;
+	var penNow = sk.pen.x;
+	{
+		let most = vec2i(textureDimensions(depthKept)) - 1;
+		let here = vec2i(at.xy);
+		let r = max(1, i32(round(sk.line.x * sk.fade.w * 0.5)));
+		var owner = here;
+		var nearest = textureLoad(depthKept, here, 0).r;
+		let dl = textureLoad(depthKept, clamp(here - vec2i(r, 0), vec2i(0), most), 0).r;
+		let dr = textureLoad(depthKept, clamp(here + vec2i(r, 0), vec2i(0), most), 0).r;
+		let du = textureLoad(depthKept, clamp(here - vec2i(0, r), vec2i(0), most), 0).r;
+		let dd = textureLoad(depthKept, clamp(here + vec2i(0, r), vec2i(0), most), 0).r;
+		if (dl > nearest) { nearest = dl; owner = here - vec2i(r, 0); }
+		if (dr > nearest) { nearest = dr; owner = here + vec2i(r, 0); }
+		if (du > nearest) { nearest = du; owner = here - vec2i(0, r); }
+		if (dd > nearest) { nearest = dd; owner = here + vec2i(0, r); }
+		var ownerTag = tagged;
+		if (any(owner != here)) {
+			ownerTag = textureLoad(slotIn, clamp(owner, vec2i(0), vec2i(textureDimensions(slotIn)) - 1), 0);
+		}
+		let ownerSlot = i32(ownerTag.r / max(ownerTag.a, 1e-4) * ${(255 / SKETCHBOOK_SLOT_STEP).toFixed(4)} + 0.5);
+		if (ownerSlot > 0 && ownerSlot < ${SKETCHBOOK_KEPT_SLOT} && ownerTag.a >= 0.5) {
+			let theirs = slots[ownerSlot];
+			if (theirs.ink.a > 0.5) {
+				lineInk = theirs.ink.rgb;
+			}
+			if (theirs.pen.x >= 0.0) {
+				penNow = theirs.pen.x;
 			}
 		}
 	}
@@ -2028,13 +2262,25 @@ const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere * edged, alone);
 export function sketchbookPageWgsl(extended = false): string {
 	const page = pageWgsl(extended);
 	if (!extended) return page;
-	// Everything after the slot is read: see PAGE_OWN.
+	// Everything after the slot is read: see PAGE_OWN. The lines' own part
+	// first, whose ink and style are their owner's (PAGE_SLOT).
 	const from = page.indexOf(PAGE_SLOT) + PAGE_SLOT.length;
+	const linesFrom = page.indexOf(PAGE_LINES_FROM, from);
+	const linesTo = page.indexOf(PAGE_LINES_TO, linesFrom);
+	const own = (text: string) =>
+		PAGE_OWN.reduce((done, [was, now]) => done.replaceAll(was, now), text);
+	const lines = page
+		.slice(linesFrom, linesTo)
+		.replace("i32(sk.pen.x + 0.5)", "i32(penNow + 0.5)")
+		.replaceAll("sk.ink.rgb", "lineInk");
 	return (
-		page.slice(0, from) +
-		PAGE_OWN.reduce((text, [was, now]) => text.replaceAll(was, now), page.slice(from))
+		page.slice(0, from) + own(page.slice(from, linesFrom)) + own(lines) + own(page.slice(linesTo))
 	);
 }
+
+/** Where the page's lines begin and end: their ink and style read at their owner (PAGE_SLOT). */
+const PAGE_LINES_FROM = "\tlet pen = i32(sk.pen.x + 0.5);";
+const PAGE_LINES_TO = "\t// The lines' layer, over the other two.";
 
 function pageWgsl(extended: boolean): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
@@ -3140,9 +3386,28 @@ export interface SketchbookExtras {
 	 * depth (WebGpuView.drawSlots).
 	 */
 	slots?: GPUTextureView | null;
+	/**
+	 * The slots' settings, where the caller worked them out with its parts'
+	 * own styles (SketchbookSlotTable). Without, the materials' alone
+	 * (`sketchbookSlots`).
+	 */
+	block?: Float32Array | null;
 	/** Neon's glow, blurred narrow and wide, in linear light: what a bloom is painted from. */
 	glow?: (SketchbookGlow & { narrow: GPUTextureView; wide: GPUTextureView }) | null;
+	/**
+	 * The lines shaped along their edges (sketchStrokes.ts), after the edges
+	 * are found and before anything reads them: given the edges, the depth
+	 * beside them and the frame's uniforms (`Sketch`), what the page reads
+	 * for its lines in their place; null to read the edges as they are.
+	 */
+	lines?: SketchbookLines | null;
 }
+
+/** See SketchbookExtras.lines. */
+export type SketchbookLines = (
+	encoder: GPUCommandEncoder,
+	from: { edges: GPUTexture; depth: GPUTexture; uniforms: GPUBuffer },
+) => GPUTextureView | null;
 
 /**
  * The steps' targets for one size of output. `SketchbookPasses` makes and
@@ -3670,7 +3935,7 @@ export class SketchbookPasses {
 			d.queue.writeBuffer(
 				wide.slots,
 				0,
-				sketchbookSlots(settings).block as Float32Array<ArrayBuffer>,
+				(extras?.block ?? sketchbookSlots(settings).block) as Float32Array<ArrayBuffer>,
 			);
 		d.queue.writeBuffer(
 			this.uniforms,
@@ -3726,6 +3991,11 @@ export class SketchbookPasses {
 				{ binding: 4, resource: this.sampler },
 			],
 		);
+		// The lines shaped along their edges, where the caller draws any: the
+		// page reads them in the edges' place, which stay as found for the
+		// frame after's trail.
+		const shaped =
+			extras?.lines?.(encoder, { edges: t.edges, depth: t.depth, uniforms: this.uniforms }) ?? null;
 		let kept = mask;
 		if ((keeping > 0 || spreading) && boxes) {
 			t.kept ??= d.createTexture({
@@ -3759,7 +4029,7 @@ export class SketchbookPasses {
 				{ binding: 0, resource: { buffer: this.uniforms } },
 				{ binding: 1, resource: from.colour },
 				{ binding: 2, resource: this.sampler },
-				{ binding: 3, resource: t.edges.createView() },
+				{ binding: 3, resource: shaped ?? t.edges.createView() },
 				// With no wash drawn the frame stands in: every wash it reads is the frame's own colour.
 				{ binding: 4, resource: washes ? t.down.createView() : from.colour },
 				{ binding: 5, resource: t.depth.createView() },

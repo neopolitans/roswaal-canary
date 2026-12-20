@@ -56,6 +56,7 @@ import {
 	SKETCHBOOK_KEPT_SLOT,
 	SKETCHBOOK_PAGE_WGSL,
 	SKETCHBOOK_SHADING_STYLES,
+	SKETCHBOOK_SLOT_FLOATS,
 	SKETCHBOOK_SLOT_STEP,
 	SKETCHBOOK_SLOTS,
 	type SketchbookExtras,
@@ -374,39 +375,42 @@ describe("a page's slots", () => {
 		expect(byRow[rowOf("Brick")]).toBe(2);
 		expect(byRow[rowOf("Wood")]).toBe(SKETCHBOOK_KEPT_SLOT);
 		expect(byRow.filter((slot) => slot !== 0).length).toBe(3);
-		expect(block.length).toBe(SKETCHBOOK_SLOTS * 12);
-		// Metal's: no ink of its own, Woodcut, the page's shading and wash.
-		expect(Array.from(block.subarray(12, 24))).toEqual([
+		expect(block.length).toBe(SKETCHBOOK_SLOTS * SKETCHBOOK_SLOT_FLOATS);
+		// Metal's: no ink of its own, Woodcut, the page's shading, wash and line style.
+		const at = (slot: number) => slot * SKETCHBOOK_SLOT_FLOATS;
+		expect(Array.from(block.subarray(at(1), at(1) + 16))).toEqual([
 			...[0, 0, 0, 0],
 			...[SKETCHBOOK_HATCH_STYLES.indexOf("Woodcut"), -1, 0, 0],
 			...[0, 0, 0, 0],
+			...[-1, 0, 0, 0],
 		]);
 		// Brick's: its own wash, and the hand's other shares with it, as the effect's Wash makes them.
 		const whole = sketchbookSettings({ ...read(), wash: 0.3 });
 		const f = Math.fround;
-		expect(Array.from(block.subarray(24, 36))).toEqual([
+		expect(Array.from(block.subarray(at(2), at(2) + 12))).toEqual([
 			...[0, 0, 0, 0],
 			...[-1, -1, 1, 0],
 			...[f(0.3), f(whole.bands), f(whole.pigment), f(whole.lift)],
 		]);
 		// The kept slot says only that it is kept.
-		expect(block[SKETCHBOOK_KEPT_SLOT * 12 + 7]).toBe(1);
+		expect(block[at(SKETCHBOOK_KEPT_SLOT) + 7]).toBe(1);
 	});
 
 	it("tells a slot its ink and its shading by their places", () => {
 		const { block } = sketchbookSlots(
 			page([{ row: 3, lineColor: [0.5, 0.25, 1], shadingStyle: "Marker" }]),
 		);
-		expect(Array.from(block.subarray(12, 20))).toEqual([
+		expect(Array.from(block.subarray(SKETCHBOOK_SLOT_FLOATS, SKETCHBOOK_SLOT_FLOATS + 8))).toEqual([
 			...[0.5, 0.25, 1, 1],
 			...[-1, SKETCHBOOK_SHADING_STYLES.indexOf("Marker"), 0, 0],
 		]);
 	});
 
-	it("has none with no materials, gives thirty their own, and keeps any number", () => {
+	it("has none with no materials, gives thirty looks their own, and keeps any number", () => {
 		expect(sketchbookSlots(SKETCHBOOK_DEFAULTS).any).toBe(false);
 		expect(sketchbookSlots(page([])).any).toBe(false);
-		const many = Array.from({ length: 40 }, (_, row) => ({ row, hatchStyle: "Stipple" as const }));
+		// Forty looks, each its own wash: materials alike would share one.
+		const many = Array.from({ length: 40 }, (_, row) => ({ row, wash: row / 40 }));
 		const kept = Array.from({ length: 20 }, (_, k) => ({ row: 100 + k, keep: true }));
 		const { byRow } = sketchbookSlots(page([...many, ...kept]));
 		expect(Array.from(byRow.subarray(0, 30))).toEqual(Array.from({ length: 30 }, (_, k) => k + 1));
@@ -1074,7 +1078,9 @@ describe.skipIf(!found)("SketchbookEffect's materials on Dawn", () => {
 		}
 		const red = onScreen(RED, W, H);
 		const dark = onScreen(DARK, W, H);
-		const outside = differing(base, over, W, { outside: [grown(red, 1), grown(dark, 1)] });
+		// A line is its owner's, the nearer surface's: the dark block's ink lies
+		// on the floor beside it too, as far as a line and its waver reach.
+		const outside = differing(base, over, W, { outside: [grown(red, 1), grown(dark, 6)] });
 		const [inRed, inDark] = [faceOf(RED, W, H), faceOf(DARK, W, H)];
 		const said = [
 			`bytes differing outside the two blocks: ${outside}`,

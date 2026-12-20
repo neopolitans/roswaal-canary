@@ -300,11 +300,15 @@ function turnOf(panel: Panel): number[] {
 }
 
 /**
- * The two panels, Neon and textured, over a dark SmoothPlastic floor, lit
- * as M103 is. `seeThrough`: the panels at Transparency 0.5, drawn with the
- * see-through parts after their Textures.
+ * The two panels, Neon and textured, over a dark floor, lit as M103 is.
+ * `seeThrough`: the panels at Transparency 0.5, drawn with the see-through
+ * parts after their Textures. `floor`: the floor's material, and its
+ * Reflectance from 0 to 1; SmoothPlastic at 0 where not said.
  */
-function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingParams } {
+function panels(
+	seeThrough: boolean,
+	floor = { material: "SmoothPlastic", reflectance: 0 },
+): { place: PlaceScene; lighting: LightingParams } {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
 	const index = new Map(order.map((inst, i) => [inst, i]));
@@ -327,10 +331,10 @@ function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingPar
 		out.set(panel.at, 9);
 		return out;
 	};
-	const floor = part(
+	const ground = part(
 		{ size: [200, 2, 200], at: [0, -1, 0], lean: 0 },
 		7001,
-		row("SmoothPlastic"),
+		row(floor.material) | (Math.round(floor.reflectance * 255) << 8),
 		0xff181818,
 	);
 	const lit = new Float32Array(2 * SCENE_STRIDE);
@@ -364,7 +368,7 @@ function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingPar
 		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
 	) as typeof scene.kinds;
 	const solid = new Float32Array((seeThrough ? 1 : 3) * SCENE_STRIDE);
-	solid.set(floor);
+	solid.set(ground);
 	if (!seeThrough) solid.set(lit, SCENE_STRIDE);
 	return {
 		place: {
@@ -830,6 +834,52 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		// As it was: 1170 of the 5073, a mean of 0.0521. Now 99, and 0.0193.
 		expect(by.changed / by.of, said).toBeLessThan(0.08);
 		expect(by.mean, said).toBeLessThan(0.03);
+	}, 240_000);
+
+	/**
+	 * A smooth material's reflection is as sharp as a mirror's (SSR_SMOOTH):
+	 * the upright panel's checker in a SmoothPlastic floor at Reflectance 1
+	 * has as much detail, the luminance step from each pixel to the next, as
+	 * in a Glass floor; in Concrete, rough, it is blurred. By its gloss,
+	 * SmoothPlastic's spread read the kept frame's third level and turned
+	 * its rays enough to ripple: soft blots.
+	 */
+	it("reflects as sharply in a smooth material as in Glass, and softly in a rough one", async () => {
+		const detail: Record<string, number> = {};
+		const region = faceOnScreen(UPRIGHT, true);
+		for (const material of ["Glass", "SmoothPlastic", "Concrete"]) {
+			const { place: scene, lighting } = panels(false, { material, reflectance: 1 });
+			const v = await viewOf(scene, 22, tiles());
+			const on = await v.drawn(
+				litFor({ ...lighting, post: { ...lighting.post, ssr: SSR } }, v.features, true),
+			);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			savePng(`sharp-${material}`, on);
+			const luma = (x: number, y: number) => {
+				const i = (y * WIDTH + x) * 4;
+				return (0.2126 * on[i] + 0.7152 * on[i + 1] + 0.0722 * on[i + 2]) / 255;
+			};
+			let sum = 0;
+			let n = 0;
+			for (let y = region.y0; y < region.y1 - 1; y++)
+				for (let x = region.x0; x < region.x1 - 1; x++) {
+					const l = luma(x, y);
+					sum += Math.abs(luma(x + 1, y) - l) + Math.abs(luma(x, y + 1) - l);
+					n++;
+				}
+			detail[material] = sum / n;
+		}
+		const said = `the upright panel's image, x ${region.x0}-${region.x1}, y ${region.y0}-${region.y1}: mean luminance step to the next pixel ${Object.entries(
+			detail,
+		)
+			.map(([m, d]) => `${m} ${d.toFixed(4)}`)
+			.join(", ")}`;
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "sharp.txt"), said);
+		// As it was: SmoothPlastic 0.0894, 0.69 of Glass's 0.1287. Now both 0.1494.
+		expect(detail.SmoothPlastic / detail.Glass, said).toBeGreaterThan(0.95);
+		expect(detail.Concrete / detail.Glass, said).toBeLessThan(0.5);
 	}, 240_000);
 
 	/**

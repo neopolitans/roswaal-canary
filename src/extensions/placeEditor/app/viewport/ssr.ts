@@ -119,17 +119,19 @@ export function ssrTints(
 
 /**
  * The weights' place in the block, in floats, a vec4 for every four
- * materials; the tints' after them, a vec4 each; and the block's length.
+ * materials; the tints' after them, a vec4 each; the spreads' after those,
+ * a vec4 for every four (ssrSpreads); and the block's length.
  */
 export const SSR_WEIGHTS_AT = 32;
 export const SSR_TINTS_AT = SSR_WEIGHTS_AT + Math.ceil(MATERIALS.length / 4) * 4;
-export const SSR_BLOCK = SSR_TINTS_AT + MATERIALS.length * 4;
+export const SSR_SPREADS_AT = SSR_TINTS_AT + MATERIALS.length * 4;
+export const SSR_BLOCK = SSR_SPREADS_AT + Math.ceil(MATERIALS.length / 4) * 4;
 
 /**
  * The shader's block (SsrU): the view-projection the kept frame was drawn
  * with, the eye it was drawn from and whether there is one, the effect's
  * settings, how finely it is followed and in what groups, then the
- * materials' weights and their tints.
+ * materials' weights, their tints and their spreads.
  * `seen` null: no frame kept yet, so nothing is read from one. `focal`: 1
  * over the tangent of half the camera's FieldOfView, which with the kept
  * frame's height turns a width in studs at a distance into its texels.
@@ -150,6 +152,7 @@ export function ssrBlock(
 	out[28] = quality.group;
 	out.set(ssrWeights(settings.materials), SSR_WEIGHTS_AT);
 	out.set(ssrTints(settings.tints), SSR_TINTS_AT);
+	out.set(ssrSpreads(), SSR_SPREADS_AT);
 	return out;
 }
 
@@ -168,14 +171,52 @@ export function ssrDrawn(
 }
 
 /**
- * How wide a material's reflection is blurred, as the tangent of the
- * angle its mirrored ray is spread by: Glass and Ice near a mirror (under a
- * degree), SmoothPlastic a little soft, Concrete some seven degrees. From
- * the material's gloss, the tightness of its highlight (MATERIALS).
+ * How wide a rough material's reflection is blurred, as the tangent of the
+ * angle its mirrored ray is spread by, from its gloss, the tightness of its
+ * highlight (MATERIALS): Plastic some two degrees, Concrete some seven.
+ * The smooth materials have their own (SSR_SMOOTH).
  */
 export function ssrSpread(gloss: number): number {
 	return 0.35 / (1 + Math.max(0, gloss) * 0.25);
 }
+
+/**
+ * The smooth materials' spreads, which are mirrors' or near them: what
+ * ssrSpread gives for a gloss is the width of a highlight, and a reflection
+ * that wide was soft where a pane of Glass or a polished floor is sharp.
+ * By its gloss of 40 SmoothPlastic's was 0.032, near two degrees: read
+ * from the kept frame's third or fourth level, its rays turned enough to
+ * ripple, a Neon panel's checker came out of a SmoothPlastic floor as soft
+ * blots, with some two thirds of the detail the same floor in Glass showed;
+ * Foil's, at 0.08, a smear. With these, a sharp reflection in all of them
+ * (captures, 20 Dec 2026). Glass and Water are mirrors; Ice and Marble near
+ * them; glazed CeramicTiles and SmoothPlastic a hair softer; Glacier and
+ * Foil a little more. Mostly under a texel at 1080p, so the kept frame's
+ * own level is read, and the streak is not drawn (ssrSees).
+ */
+export const SSR_SMOOTH: Readonly<Record<string, number>> = {
+	Glass: 0.0005,
+	Water: 0.0005,
+	Ice: 0.001,
+	Marble: 0.0015,
+	CeramicTiles: 0.002,
+	SmoothPlastic: 0.002,
+	Glacier: 0.003,
+	Foil: 0.004,
+};
+
+/** A material's spread by its name: SSR_SMOOTH's, or else ssrSpread's of its gloss. */
+export function ssrSpreadOf(name: string): number {
+	if (Object.hasOwn(SSR_SMOOTH, name)) return SSR_SMOOTH[name];
+	return ssrSpread(MATERIALS.find((m) => m.name === name)?.gloss ?? 0);
+}
+
+/** Each material's spread, by its row in MATERIALS (ssrSpreadOf), as the shader reads them; worked out once. */
+export function ssrSpreads(): Float32Array {
+	spreads ??= Float32Array.from(MATERIALS, (m) => ssrSpreadOf(m.name));
+	return spreads;
+}
+let spreads: Float32Array | undefined;
 
 /**
  * How far from the kept frame's edges a reflection begins to give way to
@@ -221,14 +262,14 @@ export const SSR_MIRROR_SPREAD = 0.045;
  * square root of `weight`, the share of the pixel that is its reflection
  * (Intensity by the greater of what it reflects and its material's weight),
  * so half the samples at a quarter; and by how far the material's spread
- * (ssrSpread) is past a mirror's. A whole reflection in Plastic or anything
+ * (ssrSpreadOf) is past a mirror's. A whole reflection in Plastic or anything
  * glossier keeps them all, so a mirror is drawn as it was. Where the ray
  * meets something is halved down as finely either way (SsrQuality.refine):
  * fewer samples miss more, they place nothing worse.
  * The shader's own arithmetic, in ssrSees.
  */
-export function ssrSteps(steps: number, weight: number, gloss: number): number {
-	const rough = Math.min(1, SSR_MIRROR_SPREAD / ssrSpread(gloss));
+export function ssrSteps(steps: number, weight: number, spread: number): number {
+	const rough = Math.min(1, SSR_MIRROR_SPREAD / Math.max(spread, 1e-6));
 	const share = Math.max(Math.sqrt(Math.min(1, Math.max(0, weight))) * rough, SSR_STEPS_LEAST);
 	return Math.min(steps, Math.max(Math.ceil(steps * share), SSR_STEPS_FLOOR));
 }

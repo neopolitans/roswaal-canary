@@ -173,6 +173,7 @@ import {
 	SSR_EDGE_FADE,
 	SSR_LINGER_FRAMES,
 	SSR_MIRROR_SPREAD,
+	SSR_SPREADS_AT,
 	SSR_STEPS_FLOOR,
 	SSR_STEPS_LEAST,
 	SSR_TINTS_AT,
@@ -404,7 +405,7 @@ const SSR_MIRROR = /* wgsl */ `			// An SSREffect: a part reflects the more of w
 			if (most > 0.001) {
 				var seen = envSees(i.world, r, vis, 0.0);
 				if (wet > 0.001) {
-					let s = ssrSees(i, n, r, a.y, wet);
+					let s = ssrSees(i, n, r, ssrSpreadOf(row), wet);
 					seen = mix(seen, s.rgb, s.a * wet / most);
 				}
 				c = mix(c, seen * ssrTint(row), most);
@@ -429,11 +430,13 @@ const SSR_WGSL = /* wgsl */ `// An SSREffect, Roswaal's own (ssr.ts): the frame 
 // where the ray lands, and the view's height over its distance (1 / tan of
 // half FieldOfView). more: the most samples a group of them has (1, each
 // taken by itself). mats: each material's weight, by its row (ssrWeights).
-// tints: each material's tint, by its row (ssrTints).
-struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, more: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_BLOCK - SSR_TINTS_AT) / 4}> };
+// tints: each material's tint, by its row (ssrTints). spreads: each
+// material's spread, by its row (ssrSpreads).
+struct SsrU { vp: mat4x4f, eye: vec4f, opt: vec4f, how: vec4f, more: vec4f, mats: array<vec4f, ${(SSR_TINTS_AT - SSR_WEIGHTS_AT) / 4}>, tints: array<vec4f, ${(SSR_SPREADS_AT - SSR_TINTS_AT) / 4}>, spreads: array<vec4f, ${(SSR_BLOCK - SSR_SPREADS_AT) / 4}> };
 @group(0) @binding(28) var<uniform> ssrU: SsrU;
 fn ssrWeight(row: u32) -> f32 { return ssrU.mats[row >> 2u][row & 3u]; }
 fn ssrTint(row: u32) -> vec3f { return ssrU.tints[row].rgb; }
+fn ssrSpreadOf(row: u32) -> f32 { return ssrU.spreads[row >> 2u][row & 3u]; }
 // A mirrored ray as the kept frame sees it: where it starts and the way it
 // goes, how far it is followed, and its two ends on that frame's screen
 // (-1 to 1) with 1 over their depths, between which a straight line on the
@@ -457,7 +460,7 @@ fn ssrBehind(r: SsrRay, s: f32, size: vec2f) -> vec4f {
 // The ray is followed across the kept frame's screen, its samples evenly
 // apart there and no closer than a texel, so what a part stands on is found
 // as finely as what is far off; then the crossing is halved down. A rougher
-// material (a lower gloss) spreads the ray: it is turned a little by a
+// material (a wider spread, ssrSpreadOf) spreads the ray: it is turned a little by a
 // noise fixed to the part, so the reflection breaks up and, on a floor seen
 // at a low angle, runs into streaks toward the eye as a wet one's does; and
 // what it lands on is read from a smaller level of the kept frame, the
@@ -467,10 +470,9 @@ fn ssrBehind(r: SsrRay, s: f32, size: vec2f) -> vec4f {
 // in it changes from frame to frame, so a still camera's reflection is still.
 // weight: the share of the pixel its reflection is. A faint or a rough one
 // is followed with fewer samples, a whole mirror's with them all (ssrSteps).
-fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32, weight: f32) -> vec4f {
+fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, spread: f32, weight: f32) -> vec4f {
 	let size = vec2f(textureDimensions(ssrSeen));
 	if (ssrU.eye.w < 0.5 || size.x < 1.5) { return vec4f(0.0); }
-	let spread = 0.35 / (1.0 + gloss * 0.25);
 	let q = i.local * 2.5;
 	let turn = vec3f(noise3(q), noise3(q.yzx + vec3f(19.7)), noise3(q.zxy + vec3f(47.3))) - vec3f(0.5);
 	var dir = normalize(mirrored + turn * min(spread * 2.0, spread * spread * 12.0));
@@ -579,13 +581,15 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32, weight: f32) -> vec4f
 	let wide = spread * at.w / landed * ssrU.how.w * size.y * 0.5;
 	let level = clamp(log2(max(wide, 1.0)), 0.0, ssrU.how.y);
 	var light = textureSampleLevel(ssrSeen, reflSampler, at.xy, level).rgb;
-	if (ssrU.how.z > 1.5) {
+	if (ssrU.how.z > 1.5 && wide > 0.25) {
 		// Twice more along the ray's way across the screen: the streak, drawn out.
 		// Half the level's texel from the middle read, so the three run together:
 		// a texel and a half apart, a Texture was reflected as three copies of
-		// itself, a step from one another (a capture, 18 Dec 2026).
+		// itself, a step from one another (a capture, 18 Dec 2026). Narrower
+		// where the spread is under a texel, and none where it is a mirror's:
+		// a texel either side blurred Glass's reflection when nothing else did.
 		let along = run * vec2f(0.5, -0.5);
-		let off = along / max(length(along), 1e-5) * (wide * 0.5 + 1.0) / size;
+		let off = along / max(length(along), 1e-5) * (wide * 0.5 + min(wide, 1.0)) / size;
 		light = 0.5 * light + 0.25 * (textureSampleLevel(ssrSeen, reflSampler, at.xy + off, level).rgb + textureSampleLevel(ssrSeen, reflSampler, at.xy - off, level).rgb);
 	}
 	// Given back to the reflection round the camera as what it met nears the

@@ -10966,12 +10966,15 @@ fn at(c: vec2i) -> u32 {
 				alpha: { srcFactor: "zero", dstFactor: "one" },
 			},
 		};
+		// Each shader made in its build, which buildLater calls once: made
+		// here, each frame while they built made three more (680 in a Dawn
+		// test's few seconds, Dec 2026), each parsed and checked by Safari.
 		if (!this.fxOverPipe || this.fxOverSamples !== samples) {
-			const module = d.createShaderModule({ code: FX_UP });
 			this.buildLater(
 				`Half-size effects' layer in the place's pass (${samples} samples)`,
-				() =>
-					d.createRenderPipelineAsync({
+				() => {
+					const module = d.createShaderModule({ code: FX_UP });
+					return d.createRenderPipelineAsync({
 						layout: "auto",
 						vertex: { module, entryPoint: "vsUp" },
 						fragment: { module, entryPoint: "fsUp", targets: [laid] },
@@ -10982,7 +10985,8 @@ fn at(c: vec2i) -> u32 {
 							depthCompare: "always",
 						},
 						multisample: { count: samples },
-					}),
+					});
+				},
 				(pipe) => {
 					if (this.samples !== samples) return;
 					this.fxOverPipe = pipe;
@@ -10991,11 +10995,11 @@ fn at(c: vec2i) -> u32 {
 			);
 		}
 		if (!this.fxDepthPipe || this.fxDepthSamples !== samples) {
-			const module = d.createShaderModule({ code: fxHalfDepth(samples) });
 			this.buildLater(
 				`Half-size effects' depth (${samples} samples)`,
-				() =>
-					d.createRenderPipelineAsync({
+				() => {
+					const module = d.createShaderModule({ code: fxHalfDepth(samples) });
+					return d.createRenderPipelineAsync({
 						layout: "auto",
 						vertex: { module, entryPoint: "vsUp" },
 						fragment: { module, entryPoint: "fsDepth", targets: [] },
@@ -11005,7 +11009,8 @@ fn at(c: vec2i) -> u32 {
 							depthWriteEnabled: true,
 							depthCompare: "always",
 						},
-					}),
+					});
+				},
 				(pipe) => {
 					if (this.samples !== samples) return;
 					this.fxDepthPipe = pipe;
@@ -11014,11 +11019,11 @@ fn at(c: vec2i) -> u32 {
 			);
 		}
 		if (!this.fxUpPipe) {
-			const module = d.createShaderModule({ code: FX_UP });
 			this.buildLater(
 				"Half-size effects' layer",
-				() =>
-					d.createRenderPipelineAsync({
+				() => {
+					const module = d.createShaderModule({ code: FX_UP });
+					return d.createRenderPipelineAsync({
 						layout: "auto",
 						vertex: { module, entryPoint: "vsUp" },
 						fragment: {
@@ -11027,7 +11032,8 @@ fn at(c: vec2i) -> u32 {
 							targets: [laid],
 						},
 						primitive: { topology: "triangle-list" },
-					}),
+					});
+				},
 				(pipe) => {
 					this.fxUpPipe = pipe;
 				},
@@ -12399,6 +12405,17 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private aaHistoryRead = 0;
 	private aaArea: GPUTexture | null = null;
 	private aaSearch: GPUTexture | null = null;
+	/**
+	 * The passes' shader and pipelines asked for, and SMAA's tables: each
+	 * made once a view and kept, so switching modes back and forth builds
+	 * nothing again. Made at every switch, each SMAA switch uploaded its
+	 * tables again (180 KB) and dropped the last undestroyed, and each mode
+	 * compiled its pipelines again (Dec 2026).
+	 */
+	private aaModule: GPUShaderModule | null = null;
+	private aaPipeLayout: GPUPipelineLayout | null = null;
+	private aaAsked = new Set<string>();
+	private aaTablesAsked = false;
 	private aaBlank: GPUTexture | null = null;
 	private still = new StillFrames();
 	private jitter: [number, number] = [0, 0];
@@ -12490,24 +12507,33 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const pass = antialiasInfo(mode).pass;
 		if (pass === "none") return;
 		const d = this.device;
-		const module = d.createShaderModule({ code: AA_WGSL });
 		const tex = { texture: {} } as const;
 		if (!this.aaLayout) this.makeAaShared(tex);
-		const layout = d.createPipelineLayout({ bindGroupLayouts: [this.aaLayout!] });
-		const make = (entry: string, format: GPUTextureFormat, key: keyof WebGpuView["aaPipes"]) =>
+		this.aaModule ??= d.createShaderModule({ code: AA_WGSL });
+		this.aaPipeLayout ??= d.createPipelineLayout({ bindGroupLayouts: [this.aaLayout!] });
+		const module = this.aaModule;
+		const layout = this.aaPipeLayout;
+		const make = (entry: string, format: GPUTextureFormat, key: keyof WebGpuView["aaPipes"]) => {
+			if (this.aaAsked.has(key)) return;
+			this.aaAsked.add(key);
 			this.pipeline((p) => (this.aaPipes[key] = p), {
 				layout,
 				vertex: { module, entryPoint: "vs" },
 				fragment: { module, entryPoint: entry, targets: [{ format }] },
 				primitive: { topology: "triangle-list" },
 			});
+		};
 		make("fsCopy", this.format, "copy");
 		if (pass === "fxaa") make("fsFxaa", this.format, "fxaa");
 		if (pass === "smaa") {
 			make("fsEdges", "rg8unorm", "edges");
 			make("fsWeights", "rgba8unorm", "weights");
 			make("fsBlend", this.format, "blend");
+		}
+		if (pass === "smaa" && !this.aaTablesAsked) {
+			this.aaTablesAsked = true;
 			void smaaTables().then(({ area, search }) => {
+				if (this.destroyed) return;
 				const upload = (
 					bytes: Uint8Array,
 					size: { width: number; height: number; channels: number },

@@ -14,7 +14,8 @@ import { listLevels, type TerrainBlock, TerrainMesher } from "../../core/terrain
 
 export type TerrainJob =
 	| { id: number; type: "grid"; grid: Uint8Array; packed: Uint32Array }
-	| { id: number; type: "block"; key: string };
+	| { id: number; type: "block"; key: string }
+	| { id: number; type: "fill"; chunks: number[] };
 
 /** Each level's nodes: x, y, z and chunks, four numbers a node. */
 export type LevelLists = Int32Array[];
@@ -28,6 +29,7 @@ export type TerrainAnswer =
 			levels: LevelLists;
 	  }
 	| { id: number; type: "block"; block: TerrainBlock | null }
+	| { id: number; type: "fill"; chunks: number[]; fills: (Uint8Array | number)[] }
 	| { id: number; failed: string };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -52,6 +54,17 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 			return;
 		}
 		if (!mesher) throw new Error("no terrain grid was given");
+		if (job.type === "fill") {
+			const fills: (Uint8Array | number)[] = [];
+			for (let i = 0; i < job.chunks.length; i += 3)
+				fills.push(mesher.fill(job.chunks[i], job.chunks[i + 1], job.chunks[i + 2]));
+			const answer: TerrainAnswer = { id: job.id, type: "fill", chunks: job.chunks, fills };
+			scope.postMessage(
+				answer,
+				fills.flatMap((f) => (typeof f === "number" ? [] : [f.buffer])),
+			);
+			return;
+		}
 		const block = mesher.mesh(job.key);
 		const answer: TerrainAnswer = { id: job.id, type: "block", block };
 		scope.postMessage(

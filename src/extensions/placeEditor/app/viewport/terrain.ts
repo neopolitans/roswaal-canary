@@ -33,6 +33,7 @@ import {
 	terrainLooks,
 } from "../../core/terrainScene.js";
 import { lowMemory, touchScreen } from "../../touch.js";
+import { type ChunkFill, TerrainFill } from "./terrainFill.js";
 import type { TerrainAnswer, TerrainJob } from "./terrainWorker.js";
 
 /**
@@ -79,6 +80,9 @@ export interface TerrainState {
  */
 export interface TerrainTarget {
 	setTerrain?(blocks: readonly TerrainBlock[], swap?: boolean): void;
+	/** What terrain fills of the light grid's cells: see terrainFill.ts. */
+	setTerrainFill?(fill: TerrainFill | null): void;
+	terrainFillChanged?(): void;
 }
 
 /** Meshing on the page, a node a turn, where there is no worker. */
@@ -96,6 +100,13 @@ class PageMesher {
 		// A turn of its own, so the page answers between blocks.
 		await new Promise((wait) => setTimeout(wait, 0));
 		return this.mesher?.mesh(key) ?? null;
+	}
+	async fill(chunks: number[]): Promise<ChunkFill[]> {
+		await new Promise((wait) => setTimeout(wait, 0));
+		const out: ChunkFill[] = [];
+		for (let i = 0; i < chunks.length; i += 3)
+			out.push(this.mesher?.fill(chunks[i], chunks[i + 1], chunks[i + 2]) ?? 0);
+		return out;
 	}
 	stop() {
 		this.mesher = null;
@@ -134,6 +145,12 @@ class WorkerMesher {
 		if ("failed" in a) throw new Error(a.failed);
 		if (a.type !== "block") throw new Error("the terrain worker answered out of turn");
 		return a.block;
+	}
+	async fill(chunks: number[]): Promise<ChunkFill[]> {
+		const a = await this.ask({ id: ++this.jobs, type: "fill", chunks });
+		if ("failed" in a) throw new Error(a.failed);
+		if (a.type !== "fill") throw new Error("the terrain worker answered out of turn");
+		return a.fills;
 	}
 	stop() {
 		this.worker.terminate();
@@ -189,6 +206,8 @@ export class TerrainLoader {
 	private meshing = false;
 	private state: TerrainState | null = null;
 	private rows: number[] = [];
+	/** What the grid fills of the light grid's cells, given the view once the grid is read. */
+	private fillCells: TerrainFill | null = null;
 	private surfaceChunks = 0;
 
 	constructor(
@@ -270,12 +289,16 @@ export class TerrainLoader {
 		this.meshing = false;
 		this.key = null;
 		this.surfaceChunks = 0;
+		this.fillCells = null;
 		this.target()?.setTerrain?.([]);
+		this.target()?.setTerrainFill?.(null);
 	}
 
 	/** The view's nodes given again: a new view, or one that was given none. */
 	reshow(): void {
-		this.target()?.setTerrain?.(this.blocksShown());
+		const view = this.target();
+		view?.setTerrain?.(this.blocksShown());
+		view?.setTerrainFill?.(this.fillCells);
 	}
 
 	private blocksShown(): TerrainBlock[] {
@@ -350,6 +373,23 @@ export class TerrainLoader {
 			return nodes;
 		});
 		this.surfaceChunks = this.levels[0]?.size ?? 0;
+		// Its voxels in the light grid's paths to lights, asked for as the window reaches them.
+		const mesher = this.mesher;
+		const cells: TerrainFill = new TerrainFill(
+			(chunks) => {
+				void mesher.fill(chunks).then(
+					(fills) => {
+						if (run === this.run) cells.put(chunks, fills);
+					},
+					() => undefined,
+				);
+			},
+			() => {
+				if (run === this.run) this.target()?.terrainFillChanged?.();
+			},
+		);
+		this.fillCells = cells;
+		this.target()?.setTerrainFill?.(cells);
 		this.focus = [...eye];
 		await this.fill(run);
 	}

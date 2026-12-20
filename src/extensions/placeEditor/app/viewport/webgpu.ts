@@ -199,6 +199,7 @@ import {
 	ssrRowsBefore,
 } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
+import type { TerrainFill } from "./terrainFill.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -7690,6 +7691,21 @@ fn at(c: vec2i) -> u32 {
 	private terrainBounds: { min: number[]; max: number[] } | null = null;
 	/** Each drawn block's box, six numbers: where the light grid's cells are lit for it (boxesWith). */
 	private terrainBoxes: Float32Array | null = null;
+	/** What terrain fills of the light grid's cells, for its paths to lights: see terrainFill.ts. */
+	private terrainFill: TerrainFill | null = null;
+
+	setTerrainFill(fill: TerrainFill | null): void {
+		this.terrainFill = fill;
+		if (this.occ) this.occ.terrain = fill;
+		this.terrainFillChanged();
+	}
+
+	terrainFillChanged(): void {
+		// The window uploaded whole again, and the finest cascade filled again with it.
+		this.occAt = null;
+		this.gridRefill[0] = true;
+		this.onRedraw?.();
+	}
 	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
 	private terrainLava = false;
 
@@ -13735,7 +13751,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				setTimeout(() => {
 					this.occBuilding = false;
 					if (this.scene !== scene) return;
-					this.occ = Occupancy.fromScene(scene);
+					this.occ = Occupancy.fromScene(scene, this.terrainFill);
 					this.occAt = null;
 					this.gridRefill[0] = true;
 				}, 0);
@@ -15256,7 +15272,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			setTimeout(() => {
 				this.occBuilding = false;
 				if (this.scene !== scene) return;
-				this.occ = Occupancy.fromScene(scene);
+				this.occ = Occupancy.fromScene(scene, this.terrainFill);
 				this.occAt = null;
 				this.gridRefill[0] = true;
 				this.spreadAt = null;

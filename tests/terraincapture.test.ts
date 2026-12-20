@@ -23,6 +23,10 @@ import { readRbx, walk } from "../src/core/rbx/index.js";
 import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	type ChunkFill,
+	TerrainFill,
+} from "../src/extensions/placeEditor/app/viewport/terrainFill.js";
 import { TEXTURE_SIZE } from "../src/extensions/placeEditor/app/viewport/textures.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
@@ -35,6 +39,7 @@ import {
 import { MATERIAL_TEXTURES, MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	buildPlaceScene,
+	LIGHT_STRIDE,
 	type PlaceScene,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
@@ -722,4 +727,66 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		savePng("terrain-lod-dark", marked, ...size);
 		expect(dark).toBeLessThan(covered * 0.002);
 	}, 900_000);
+
+	it("keeps a point light from shining through a hill, in the light grid", async () => {
+		// Ground 16 studs deep, a ridge along z from x 112 to 144 studs, 64 high.
+		const grid = gridOf([0, 0, 0], [2, 0, 1], (x, y) => {
+			const top = x >= 28 && x < 36 ? 16 : 4;
+			return y < top ? { m: material("Rock"), q: 255 } : { m: AIR, q: 0 };
+		});
+		const looks = Uint32Array.from(terrainLooks(null, null), packTerrainLook);
+		const mesher = new TerrainMesher(grid, looks);
+		const blocks = [...mesher.levels[0].keys()].flatMap((k) => mesher.mesh(k) ?? []);
+		const { place: plain, lighting } = scene([]);
+		// A warm point light west of the ridge, 8 studs over the ground, Range 60.
+		const light = new Array(LIGHT_STRIDE).fill(0);
+		light.splice(0, 8, 96, 24, 128, 60, 4, 2.4, 1.2, 0);
+		const place = { ...plain, lights: light };
+		// Night: the light alone, and a little fill to see the ground by.
+		const night: LightingParams = {
+			...lighting,
+			sunColour: [0, 0, 0],
+			ambient: [0.02, 0.02, 0.02],
+			indoor: [0.02, 0.02, 0.02],
+			skyFill: 0,
+		};
+		const size: [number, number] = [960, 540];
+		// From the east, near the ridge's far face: the finest cascade, the one
+		// that reads what is filled, round the camera, the face within it.
+		const camera: Camera = {
+			eye: [176, 56, 128],
+			at: [140, 30, 128],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		};
+		const frameOf = async (blocked: boolean, name: string) => {
+			const v = await viewOf(place, size, false);
+			v.view.setLightGrid(4);
+			v.view.setTerrain(blocks);
+			const cells: TerrainFill = new TerrainFill(
+				(chunks) => {
+					const fills: ChunkFill[] = [];
+					for (let i = 0; i < chunks.length; i += 3)
+						fills.push(mesher.fill(chunks[i], chunks[i + 1], chunks[i + 2]));
+					queueMicrotask(() => cells.put(chunks, fills));
+				},
+				() => v.view.terrainFillChanged(),
+			);
+			if (blocked) v.view.setTerrainFill(cells);
+			const frame = await v.drawn(night, camera);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			savePng(name, frame, ...size);
+			return frame;
+		};
+		const through = await frameOf(false, "terrain-light-through");
+		const blocked = await frameOf(true, "terrain-light-blocked");
+		// The ground east of the ridge, under the camera: lit through the hill, then not.
+		const region = [0.2, 0.62, 0.8, 0.98];
+		const lit = luminance(through, ...size, region);
+		const dark = luminance(blocked, ...size, region);
+		expect(lit).toBeGreaterThan(dark * 1.5);
+		expect(lit - dark).toBeGreaterThan(0.03);
+	}, 600_000);
 });

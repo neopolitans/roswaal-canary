@@ -26,6 +26,7 @@ import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
 import type { SsrQuality } from "./ssr.js";
+import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
 
 export interface Camera {
@@ -219,6 +220,12 @@ export interface ViewRenderer {
 	 * draw the same ground as before, at other levels of detail only.
 	 */
 	setTerrain?(blocks: readonly TerrainBlock[], swap?: boolean): void;
+	/**
+	 * What terrain fills of the light grid's cells (terrainFill.ts), for its
+	 * paths to lights; `terrainFillChanged` when more of it has come in.
+	 */
+	setTerrainFill?(fill: TerrainFill | null): void;
+	terrainFillChanged?(): void;
 	/** Whether the place's post effects are drawn: Settings › Graphics. */
 	setPostEffects(on: boolean): void;
 	/** The quality level's render distance and sun shadows: see quality.ts. */

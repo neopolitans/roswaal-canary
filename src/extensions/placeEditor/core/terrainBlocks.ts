@@ -4,6 +4,7 @@
  * from the scene's modules so the worker carries only the mesher.
  */
 
+import { AIR, WATER } from "../../../core/rbx/terrain.js";
 import {
 	ChunkPyramid,
 	type LevelNodes,
@@ -362,6 +363,24 @@ export class TerrainMesher {
 	/** How many chunks the grid holds. */
 	get chunks(): number {
 		return this.source.index.chunks.length;
+	}
+
+	/**
+	 * Chunk (x, y, z)'s solid occupancy, a byte a voxel (0 to 255; Air and
+	 * Water 0) in the grid's order, or one byte for a chunk all alike: what
+	 * the light grid's cells are filled with (app/viewport/terrainFill.ts).
+	 */
+	fill(x: number, y: number, z: number): Uint8Array | number {
+		const chunk = this.cache.get(x, y, z);
+		if (!chunk) return 0;
+		const solid = (m: number, q: number) =>
+			m === AIR || m === WATER ? 0 : Math.round(Math.min(1, (q + 1) / 255) * 255);
+		if (chunk.uniform) return solid(chunk.uniform.material, chunk.uniform.occupancy);
+		const out = new Uint8Array(chunk.material!.length);
+		const mats = chunk.material!;
+		const occ = chunk.occupancy!;
+		for (let i = 0; i < out.length; i++) out[i] = solid(mats[i], occ[i]);
+		return out;
 	}
 
 	/** Bytes the coarser levels' samples take (terrainLod.ts's ChunkPyramid). */

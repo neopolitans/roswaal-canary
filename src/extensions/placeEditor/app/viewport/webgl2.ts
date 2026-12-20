@@ -117,6 +117,7 @@ import {
 	sameRows,
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
+import type { TerrainFill } from "./terrainFill.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
 	autoLightGrid,
@@ -4296,7 +4297,7 @@ export class WebGl2View implements ViewRenderer {
 				setTimeout(() => {
 					this.occBuilding = false;
 					if (this.scene !== scene) return;
-					this.occ = Occupancy.fromScene(scene);
+					this.occ = Occupancy.fromScene(scene, this.terrainFill);
 					this.occAt = null;
 					this.gridRefill[0] = true;
 					this.onRedraw?.();
@@ -7275,6 +7276,21 @@ void main() {
 	private terrainBounds: { min: number[]; max: number[] } | null = null;
 	/** Each drawn block's box, six numbers: where the light grid's cells are lit for it (boxesWith). */
 	private terrainBoxes: Float32Array | null = null;
+	/** What terrain fills of the light grid's cells, for its paths to lights: see terrainFill.ts. */
+	private terrainFill: TerrainFill | null = null;
+
+	setTerrainFill(fill: TerrainFill | null): void {
+		this.terrainFill = fill;
+		if (this.occ) this.occ.terrain = fill;
+		this.terrainFillChanged();
+	}
+
+	terrainFillChanged(): void {
+		// The window uploaded whole again, and the finest cascade filled again with it.
+		this.occAt = null;
+		this.gridRefill[0] = true;
+		this.onRedraw?.();
+	}
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {

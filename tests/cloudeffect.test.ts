@@ -148,7 +148,14 @@ const VIEW: EffectsView = {
 	skyReflections: true,
 	postEffects: true,
 	clouds: true,
-	fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1, WaterEffect: 1 },
+	fromLevel: {
+		SSREffect: 19,
+		SketchbookEffect: 19,
+		CloudEffect: 1,
+		LensEffect: 1,
+		WeatherEffect: 1,
+		WaterEffect: 1,
+	},
 };
 const ON = { roswaalObjects: true, sketchbookEffect: true };
 
@@ -354,14 +361,17 @@ describe("a CloudEffect's shadows", () => {
 	it("leave the place's shader as it is, and take one read more in the lit pipelines built for them", () => {
 		const own = ownShader(false, false, false, true);
 		expect(own.split("cloudShadeAt(i.world)").length - 1).toBe(2);
-		expect(own).toContain("cloudShade: array<vec4f, 2>");
+		// The Clouds' eight words, and a CloudLayer's sixteen (cloudlayer.test.ts).
+		expect(own).toContain("cloudShade: array<vec4f, 6>");
 		expect(placeShaderText(false)).not.toContain("cloudShade");
 		// With an SSREffect's too.
 		const both = ownShader(true, true, true, true);
 		expect(both).toContain("cloudShadeAt(i.world)");
 		expect(both).toContain("ssrSeen");
 		const reads = (t: string) => t.split("textureSampleLevel(sunImage, lookSampler").length - 1;
-		expect(reads(own) - reads(placeShaderText(false))).toBe(1);
+		// One, and a CloudLayer's behind its darkness where one casts.
+		expect(reads(own) - reads(placeShaderText(false))).toBe(2);
+		expect(own).toContain("if (lk.z > 0.0)");
 		// WebGL2's main program the same way.
 		expect(mainSources(0x7fffffff).fs).not.toContain("cloudShadeAt");
 		expect(mainSources(0x7fffffff, false, true).fs.split("cloudShadeAt(").length - 1).toBe(2);

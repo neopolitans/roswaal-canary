@@ -30,6 +30,12 @@ import { code } from "./blocks.js";
  */
 export const DOCS_SKETCHBOOK_IGNORE_TAG = "SketchbookIgnore";
 export const DOCS_EFFECTS_FROM_LEVEL = 19;
+/**
+ * The levels a WeatherEffect's surfaces are drawn from, on a computer and on
+ * a touch screen: weather.ts's WEATHER_COVER_FROM_LEVEL and
+ * WEATHER_COVER_TOUCH_LEVEL. tests/weathereffect.test.ts holds them equal.
+ */
+export const DOCS_WEATHER_COVER_LEVELS = [10, 13] as const;
 
 /** A number as the page writes it: to the thousandth, as Properties shows one. */
 const number = (n: number) => String(+n.toFixed(3));
@@ -120,12 +126,26 @@ export function presetsTable(className: string, presets: readonly RoswaalPreset[
 	};
 }
 
+/**
+ * A CloudLayer's CloudTypes, their look in a line and their own height:
+ * the Place Editor's (clouds.ts's CLOUD_LOOKS), which the core does not
+ * read from an extension. tests/cloudlayer.test.ts holds them equal.
+ */
+export const DOCS_CLOUD_TYPES: readonly (readonly [string, string, number])[] = [
+	["Cumulus", "Puffy heaps apart, flat darker bases, bright edges.", 16000],
+	["Stratocumulus", "A lumpy sheet of rolls lying across the drift, with gaps.", 13000],
+	["Stratus", "A low, even, grey sheet.", 9000],
+	["Altocumulus", "Small rounded patches in rows, higher up.", 30000],
+	["Cirrus", "High wisps drawn out into streaks along the drift.", 52000],
+	["Cirrostratus", "A thin, high, milky veil with a ring round the sun.", 56000],
+];
+
 export function roswaalObjectsPage(): DocPage {
 	return {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect and CloudEffect, their materials' and parts' own settings, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect, SketchbookEffect, CloudEffect, LensEffect, MistEffect, WeatherEffect and WaterEffect, their materials', parts' and cloud layers' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -192,7 +212,7 @@ export function roswaalObjectsPage(): DocPage {
 				text:
 					`SSREffect and SketchbookEffect are drawn by WebGPU, from **Level ${DOCS_EFFECTS_FROM_LEVEL}** of ` +
 					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
-					"drawn, by WebGPU or WebGL2.",
+					"drawn, by WebGPU or WebGL2. MistEffect and WeatherEffect are drawn by both at every level.",
 			},
 
 			{ t: "h", level: 2, text: "SSREffect" },
@@ -337,6 +357,98 @@ export function roswaalObjectsPage(): DocPage {
 					"**Shadows** fall on terrain and parts, from Level 10 of Quality, where " +
 					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
+			},
+
+			{ t: "h", level: 3, text: "CloudLayer" },
+			{ t: "p", text: ROSWAAL_CLASSES.CloudLayer.description },
+			...settingsTables("CloudLayer"),
+			{
+				t: "table",
+				head: ["CloudType", "The look", "Height"],
+				rows: DOCS_CLOUD_TYPES.map(([type, look, height]) => [
+					`\`${type}\``,
+					look,
+					`${height.toLocaleString("en-GB")} studs`,
+				]),
+			},
+			{
+				t: "p",
+				text:
+					"Add one with **Add Child…** on a CloudEffect. Each is a layer of the sky beside the " +
+					"Clouds, which stay some 20,000 studs up: lower layers cover higher ones. Cover 0.25 or " +
+					"less draws none, as for the Clouds; a sheet fills more of the sky than heaps at the same Cover.",
+			},
+			{
+				t: "p",
+				text:
+					"A desktop draws the first 5 enabled layers, a touch screen or a device with 4 GB of " +
+					"memory or less the first 3. Properties says which are not drawn.",
+			},
+			{
+				t: "p",
+				text:
+					"With the CloudEffect's **Shadows**, the densest Cumulus, Stratocumulus or Stratus " +
+					"layer below the Clouds casts shadows too. Higher and thinner layers cast none.",
+			},
+
+			{ t: "h", level: 2, text: "LensEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.LensEffect.description },
+			...settingsTables("LensEffect"),
+			{
+				t: "p",
+				text:
+					"Drawn last, over the post effects, a SketchbookEffect's page and the selection, by " +
+					"WebGPU or WebGL2 at any level, while Post effects are on in Rendering. A screenshot " +
+					"and a video's frames have it.",
+			},
+			{
+				t: "p",
+				text:
+					"**Grain** holds still while the camera does, so a still frame stays still. " +
+					"**Distortion** moves the picture, not what a click picks.",
+			},
+
+			{ t: "h", level: 2, text: "MistEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.MistEffect.description },
+			...settingsTables("MistEffect"),
+			{
+				t: "p",
+				text:
+					"Atmosphere's haze is the same at every height. A MistEffect is thick below " +
+					"**Height** and thins above it, so it fills valleys and lies on water while " +
+					"hilltops stand clear. **Density** says how much of something **Distance** away, " +
+					"inside the mist, it hides.",
+			},
+			{
+				t: "p",
+				text:
+					"It is laid over the place before beams, particles and the post effects. A " +
+					"SketchbookEffect paints it as a wash. **Rendering › Mist** turns it off. The wisps " +
+					"move only with **Speed** or **Wind**, as CloudEffect's clouds do.",
+			},
+
+			{ t: "h", level: 2, text: "WeatherEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.WeatherEffect.description },
+			...settingsTables("WeatherEffect"),
+			{
+				t: "p",
+				text:
+					"Rain, snow and sleet fall round the camera at every level of Quality, fewer at the " +
+					"lower ones and on a touch screen. They fall through roofs.",
+			},
+			{
+				t: "p",
+				text:
+					`**Wetness**, **SnowCover** and **Splashes** are drawn from **Level ${DOCS_WEATHER_COVER_LEVELS[0]}**, ` +
+					`**Level ${DOCS_WEATHER_COVER_LEVELS[1]}** on a touch screen, where the sky reaches a surface: ` +
+					"under a roof it stays dry. With an SSREffect too, wet ground and puddles " +
+					"reflect the place.",
+			},
+			{
+				t: "p",
+				text:
+					"**Wind** follows GlobalWind as a CloudEffect's does, with **Settings › Workspace › " +
+					"Preview GlobalWind**. Under a SketchbookEffect, rain is inked as dashes and snow as rings.",
 			},
 
 			{ t: "h", level: 2, text: "WaterEffect" },

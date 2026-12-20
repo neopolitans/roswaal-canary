@@ -93,6 +93,13 @@ import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
+import {
+	insertParent,
+	type PlaceInserter,
+	setPlaceInserter,
+	spotFor,
+	takePendingInsert,
+} from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
 import type { MenuAnchor } from "./menuPlace.js";
@@ -445,6 +452,12 @@ export interface PlaceBrowserProps {
 	onChanged?: (stamp: string) => void;
 	/** The 1.2.0 layout: a row's menu pins its instance in a window. */
 	onPin?: (target: PlaceTarget) => void;
+	/**
+	 * Where a new part of `size` goes in front of the 3D view's camera, for
+	 * Add Child… and Insert Object (`insertObject.ts`); null, or none, where
+	 * the place's view is not open.
+	 */
+	placeInFront?: (size: readonly number[]) => Promise<number[] | null>;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -1242,6 +1255,31 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return () => removeEventListener("keydown", onKey);
 	}, [place, selected, showingPage, startRename]);
 
+	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): the editor hears the
+	// key (insertObject.ts) and this opens Add Child… under the row picked,
+	// else the 3D view's pick, else Workspace. A press made before the place
+	// was read here waits for it.
+	const insertNow = useRef<PlaceInserter>(() => false);
+	insertNow.current = (picked) => {
+		const held = place;
+		if (!held) return false;
+		if (!editable) {
+			showToast({ title: "Could not insert", detail: TURN_ON, tone: "warn" });
+			return true;
+		}
+		const all = held.outline.nodes;
+		const given = picked !== null && all[picked] ? picked : null;
+		const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected ?? given);
+		if (parent !== null) setAdding({ stamp: held.stamp, index: parent });
+		return true;
+	};
+	useEffect(() => setPlaceInserter((picked) => insertNow.current(picked)), []);
+	useEffect(() => {
+		if (!place) return;
+		const waiting = takePendingInsert();
+		if (waiting) insertNow.current(waiting.picked);
+	}, [place]);
+
 	const remove = useCallback(
 		async ({ index, stamp }: PlaceRead) => {
 			// The rows this was made with are the ones `index` was read from, or nothing is asked.
@@ -1593,12 +1631,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
-						const added = numberedChange(
-							addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent)),
-							readPreferences().numberRepeatedNames,
-						);
 						setAdding(null);
 						void (async () => {
+							// A part or a Model goes in front of the camera while the place's
+							// 3D view is open (insertObject.ts); otherwise where a fresh one is.
+							const at = await spotFor(value, props.placeInFront);
+							const added = numberedChange(
+								addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
+								readPreferences().numberRepeatedNames,
+							);
 							if (await begin()) await change(added, place);
 						})();
 					}}
@@ -2919,6 +2960,7 @@ export function RoswaalSettings({
 		...(section.drawnInstead ? { drawnInstead: section.drawnInstead } : {}),
 		...(place?.parentInstanceClass ? { parentInstanceClass: place.parentInstanceClass } : {}),
 		...(section.clouds ? { clouds: section.clouds } : {}),
+		...(section.cloudLayer !== undefined ? { cloudLayer: section.cloudLayer } : {}),
 		...(section.water ? { water: section.water } : {}),
 		...(section.drawnEffect !== undefined
 			? { effect: section.drawnEffect && { values: section.drawnEffect.values } }

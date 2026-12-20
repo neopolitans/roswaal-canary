@@ -315,6 +315,19 @@ const CLASSES: Record<string, Record<string, Prop>> = {
 	Folder: {
 		IconTint: color(0, 0, 0),
 	},
+	// Read from the binary model Studio writes for a fresh one: Color is a
+	// Color3, a float a channel, not a part's byte a channel.
+	Clouds: {
+		Color: color(1, 1, 1),
+		Cover: float(0.5),
+		Density: float(0.7),
+		Enabled: bool(true),
+	},
+	// A service is never added; its entry is what Properties shows where a
+	// place Roswaal wrote stores none, so the preview's wind can be set there.
+	Workspace: {
+		GlobalWind: vector3(0, 0, 0),
+	},
 	Configuration: {},
 	Script: {},
 	LocalScript: {},
@@ -497,6 +510,29 @@ const CLASSES: Record<string, Record<string, Prop>> = {
 		TextureMode: token(0) /* TextureMode.Stretch */,
 		Transparency: numbers([0, 0.5, 0], [1, 0.5, 0]),
 		WidthScale: numbers([0, 1, 0], [1, 1, 0]),
+	},
+	// Heat, Size, Opacity and RiseVelocity under the names a place file stores
+	// them by (heat_xml and the rest), as Studio saves them.
+	Fire: {
+		Color: color(236 / 255, 139 / 255, 70 / 255),
+		Enabled: bool(true),
+		heat_xml: float(9),
+		SecondaryColor: color(139 / 255, 80 / 255, 55 / 255),
+		size_xml: float(5),
+		TimeScale: float(1),
+	},
+	Smoke: {
+		Color: color(1, 1, 1),
+		Enabled: bool(true),
+		opacity_xml: float(0.5),
+		riseVelocity_xml: float(1),
+		size_xml: float(1),
+		TimeScale: float(1),
+	},
+	Sparkles: {
+		Enabled: bool(true),
+		SparkleColor: color(144 / 255, 25 / 255, 1),
+		TimeScale: float(1),
 	},
 	ProximityPrompt: {
 		ActionText: text("Interact"),

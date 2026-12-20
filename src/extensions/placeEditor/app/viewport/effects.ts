@@ -605,7 +605,10 @@ export class EffectsSim {
 			const grow = Math.max(...def.size.map((k) => k[1] + Math.abs(k[2])));
 			this.emitters.push({
 				def,
-				random: seeded(Math.imul(def.id + 1, 0x9e3779b1) ^ seed),
+				// A Fire's second layer its own numbers: a ParticleEmitter's (no layer) as ever.
+				random: seeded(
+					Math.imul(def.id + 1, 0x9e3779b1) ^ seed ^ Math.imul(def.layer ?? 0, 0x85ebca6b),
+				),
 				data: new Float32Array(cap * P),
 				count: 0,
 				cap,

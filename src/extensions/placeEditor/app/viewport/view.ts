@@ -29,6 +29,7 @@ import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatu
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
+import type { WeatherQuality } from "./weather.js";
 
 export interface Camera {
 	eye: number[];
@@ -1837,6 +1838,8 @@ export interface ViewQuality {
 	sketchbook?: boolean;
 	/** How terrain's grass is drawn at this level on this device (see grass.ts); null or unset, none. */
 	grass?: GrassQuality | null;
+	/** How a WeatherEffect, Roswaal's own, is drawn at this level on this device (see weather.ts); null or unset, not at all. */
+	weather?: WeatherQuality | null;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,
@@ -3695,14 +3698,18 @@ export const DOF_PART = 1.25;
  */
 export function gradeBlock(post: PostEffects | undefined, on: boolean): Float32Array {
 	const c = on ? post?.colour : undefined;
+	// The tint's fourth: a ColorGradingEffect's Retro (colorGrading.ts), for WebGL2's composite.
+	const retro = on && post?.tonemapper === "Retro" ? 1 : 0;
 	return new Float32Array(
-		c ? [c.brightness, c.contrast, c.saturation, 1, ...c.tint, 0] : [0, 0, 0, 0, 1, 1, 1, 0],
+		c
+			? [c.brightness, c.contrast, c.saturation, 1, ...c.tint, retro]
+			: [0, 0, 0, 0, 1, 1, 1, retro],
 	);
 }
 
 /** Whether anything in the composite's post chain is on. */
 export function postActive(post: PostEffects | undefined, on: boolean): boolean {
-	return on && !!post && (!!post.colour || (post.blur ?? 0) > 0);
+	return on && !!post && (!!post.colour || (post.blur ?? 0) > 0 || post.tonemapper === "Retro");
 }
 
 /** How wide the outline round what is picked is drawn, in CSS pixels. */

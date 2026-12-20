@@ -68,7 +68,15 @@ describe("what Add Child… lists", () => {
 	it("adds to the engine's classes, in name order, and takes none away", () => {
 		const listed = addChoices("Lighting", true);
 		expect(listed).toEqual([...listed].sort());
-		const own = ["SSREffect", "SketchbookEffect", "CloudEffect", "WaterEffect"];
+		const own = [
+			"SSREffect",
+			"SketchbookEffect",
+			"CloudEffect",
+			"LensEffect",
+			"MistEffect",
+			"WeatherEffect",
+			"WaterEffect",
+		];
 		expect(listed.filter((name) => !own.includes(name))).toEqual(engineOnly("Lighting"));
 		for (const name of own) expect(listed).toContain(name);
 	});

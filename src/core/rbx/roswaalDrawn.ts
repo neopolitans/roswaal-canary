@@ -22,7 +22,14 @@ import {
 import { indexSmoothGrid, WATER } from "./terrain.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "WaterEffect";
+export type RoswaalEffect =
+	| "SSREffect"
+	| "SketchbookEffect"
+	| "CloudEffect"
+	| "LensEffect"
+	| "MistEffect"
+	| "WeatherEffect"
+	| "WaterEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -64,10 +71,28 @@ export function usedMaterials(effect: RoswaalObject): Map<string, RoswaalObject>
 	for (const child of effect.inst.children) {
 		const own = child.className === "Folder" ? roswaalObject(child) : null;
 		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
+		// Layers are each drawn (`drawnCloudLayers`), none the first for a material.
+		if (own.known.layer) continue;
 		const material = own.values.Material as string;
 		if (!used.has(material)) used.set(material, own);
 	}
 	return used;
+}
+
+/**
+ * The CloudLayers a CloudEffect draws, in the order the file keeps them: each
+ * enabled one directly inside it with Cover enough to draw some (above
+ * CLOUDS_CLEAR_COVER, as Terrain's Clouds). A view draws the first so many
+ * of them (EffectsView's `cloudLayers`), the rest not.
+ */
+export function drawnCloudLayers(effect: RoswaalObject): RoswaalObject[] {
+	const layers: RoswaalObject[] = [];
+	for (const child of effect.inst.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.name !== "CloudLayer" || own.values.Enabled !== true) continue;
+		if ((own.values.Cover as number) > CLOUDS_CLEAR_COVER) layers.push(own);
+	}
+	return layers;
 }
 
 /**
@@ -97,6 +122,8 @@ export function drawnInstead(inst: RbxInstance): string[] | undefined {
 	const known = own?.known;
 	if (!own || !known || own.values.Enabled !== true) return undefined;
 	let chosen: RoswaalObject | undefined;
+	// Each layer is drawn: none instead of another.
+	if (known.layer) return undefined;
 	if (isRoswaalEffect(known.name)) {
 		let root = inst;
 		while (root.parent) root = root.parent;
@@ -130,8 +157,12 @@ export interface EffectsView {
 	postEffects: boolean;
 	/** The Rendering panel's Clouds, with the Sky they are part of: what a CloudEffect works on. */
 	clouds: boolean;
-	/** The first level that draws each effect. */
-	fromLevel: Readonly<Record<RoswaalEffect, number>>;
+	/** The Rendering panel's Mist, which a MistEffect is drawn under; left out, on. */
+	mist?: boolean;
+	/** The first level that draws each effect: a MistEffect is drawn at every level. */
+	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect">, number>>;
+	/** How many of a CloudEffect's CloudLayers it draws at most (`drawnCloudLayers`); left out, no cap known. */
+	cloudLayers?: number;
 }
 
 /** Settings › Workspace's switches for Roswaal's own objects. */
@@ -167,6 +198,11 @@ export type NotDrawn =
 	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
 	| { why: "cloudsSwitch" }
+	/** A LensEffect whose every amount is none and LetterBox None. */
+	| { why: "lensNothing" }
+	| { why: "mistSwitch" }
+	/** A WeatherEffect with nothing falling and no surface wet or under snow (`weatherDoes`). */
+	| { why: "weatherNone" }
 	/** A WaterEffect with no water of Terrain's to draw (`placeWater`). */
 	| { why: "water"; water: Exclude<PlaceWater, "drawn"> };
 
@@ -229,6 +265,34 @@ export function placeClouds(workspace: RbxInstance | undefined): PlaceClouds {
 }
 
 /**
+ * Whether a LensEffect's settings draw anything (the view's own test is
+ * lens.ts's lensDoesAnything, on the settings as it reads them).
+ */
+function lensDoes(v: Readonly<Record<string, RoswaalValue>>): boolean {
+	const above = (name: string) => typeof v[name] === "number" && (v[name] as number) > 0;
+	return (
+		above("Vignette") ||
+		above("Grain") ||
+		above("ChromaticAberration") ||
+		above("LensDirt") ||
+		(typeof v.Distortion === "number" && v.Distortion !== 0) ||
+		(v.LetterBox !== undefined && v.LetterBox !== "None")
+	);
+}
+
+/**
+ * Whether a WeatherEffect's settings draw anything: something falling
+ * (Precipitation not None, some Intensity), or surfaces wet or under snow.
+ */
+export function weatherDoes(values: Readonly<Record<string, RoswaalValue>>): boolean {
+	const falls =
+		values.Precipitation !== "None" && typeof values.Intensity === "number" && values.Intensity > 0;
+	const wet = typeof values.Wetness === "number" && values.Wetness > 0;
+	const snow = typeof values.SnowCover === "number" && values.SnowCover > 0;
+	return falls || wet || snow;
+}
+
+/**
  * Why `effect` is not drawn; null where it is, or where nothing known says
  * it is not: with no `view` only Settings and the object are asked, and with
  * no `here` only Settings and the view.
@@ -247,20 +311,34 @@ export function effectNotDrawn(
 		const within = ROSWAAL_CLASSES[effect].appliesWithin;
 		if (here.within !== undefined && here.within !== within) return { why: "outside", within };
 		if (here.drawnInstead) return { why: "second", first: here.drawnInstead };
+		// Nothing falling, no surface wet or white: weather.ts's weatherShown.
+		if (effect === "WeatherEffect" && !weatherDoes(here.values)) return { why: "weatherNone" };
 		// Both are left out at none: ssr.ts's ssrDrawn and sketchbook.ts's sketchbookDrawn.
-		const intensity = here.values.Intensity;
+		const intensity = effect === "WeatherEffect" ? undefined : here.values.Intensity;
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
 		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn")
 			return { why: "clouds", clouds: here.clouds };
+		if (effect === "LensEffect" && !lensDoes(here.values)) return { why: "lensNothing" };
 		if (effect === "WaterEffect" && here.water !== undefined && here.water !== "drawn")
 			return { why: "water", water: here.water };
 	}
 	if (!view) return null;
 	// Drawn wherever the place's Clouds are, by either renderer at any level.
 	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
+	// Drawn by either renderer, over the finished picture, with the post effects.
+	if (effect === "LensEffect") {
+		const from = view.fromLevel.LensEffect;
+		if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
+		return view.postEffects ? null : { why: "postEffects" };
+	}
+	// A MistEffect too, by either renderer at any level, under Rendering's Mist.
+	if (effect === "MistEffect") return view.mist === false ? { why: "mistSwitch" } : null;
 	// Drawn wherever Terrain's water is, by either renderer at any level.
 	if (effect === "WaterEffect") return null;
 	const from = view.fromLevel[effect];
+	// Drawn by either renderer from its level: weather.ts's weatherAtLevel.
+	if (effect === "WeatherEffect")
+		return view.level < from ? { why: "level", level: view.level, auto: view.auto, from } : null;
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
 	// An SSREffect is one of the reflections: litFor leaves it out without them.
@@ -290,7 +368,11 @@ export type NotUsed =
 	| { why: "notInside"; underEffect: boolean }
 	| { why: "secondStyle"; first: readonly string[] }
 	/** No effect of the class a style needs is drawn in its service: none there, or none enabled. */
-	| { why: "noEffect"; effect: string; within: string };
+	| { why: "noEffect"; effect: string; within: string }
+	/** A CloudLayer with Cover too low to draw any. */
+	| { why: "layerCover" }
+	/** A CloudLayer past the view's cap (EffectsView's `cloudLayers`): `position` among those drawn. */
+	| { why: "layerCap"; cap: number; position: number };
 
 /**
  * Why a material's object (`appliesUnder`) is not used, the first reason
@@ -309,6 +391,9 @@ export function materialNotUsed(
 		return { why: "sketchbookEffect" };
 	if (here.values.Enabled === false) return { why: "enabled" };
 	if (here.parentClass !== under) return { why: "notUnder", under };
+	const cover = here.values.Cover;
+	if (ROSWAAL_CLASSES[className].layer && typeof cover === "number" && cover <= CLOUDS_CLEAR_COVER)
+		return { why: "layerCover" };
 	if (here.drawnInstead)
 		return {
 			why: "secondMaterial",
@@ -377,6 +462,9 @@ export function isRoswaalEffect(className: string): className is RoswaalEffect {
 		className === "SSREffect" ||
 		className === "SketchbookEffect" ||
 		className === "CloudEffect" ||
+		className === "LensEffect" ||
+		className === "MistEffect" ||
+		className === "WeatherEffect" ||
 		className === "WaterEffect"
 	);
 }
@@ -394,8 +482,10 @@ export interface ObjectWhere {
 	parentDrawnInstead?: readonly string[];
 	/** Its parent's class, for a style: what it is directly in. */
 	parentInstanceClass?: string;
-	/** For a CloudEffect, the place's Clouds (`placeClouds`). */
+	/** For a CloudEffect, or a CloudLayer's, the place's Clouds (`placeClouds`). */
 	clouds?: PlaceClouds;
+	/** For a CloudLayer, where it is among those its CloudEffect draws, from 1 (`drawnCloudLayers`). */
+	cloudLayer?: number;
 	/** For a WaterEffect, the place's water (`placeWater`). */
 	water?: PlaceWater;
 	/**
@@ -451,14 +541,34 @@ export function objectNotDrawn(
 					values: where.parentValues,
 					...(where.within !== undefined ? { within: where.within } : {}),
 					...(where.parentDrawnInstead ? { drawnInstead: where.parentDrawnInstead } : {}),
+					// A CloudLayer's CloudEffect works on the place's Clouds, as the layer does.
+					...(where.clouds !== undefined ? { clouds: where.clouds } : {}),
 				})
 			: undefined;
-	return materialNotUsed(className, switches, {
+	const used = materialNotUsed(className, switches, {
 		values,
 		parentClass: where.parentClass ?? under,
 		parentNotDrawn,
 		...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
 	});
+	// Past the view's cap, last: what is drawn of the rest says which.
+	const cap = view?.cloudLayers;
+	if (
+		!used &&
+		ROSWAAL_CLASSES[className]?.layer &&
+		cap !== undefined &&
+		where.cloudLayer !== undefined &&
+		where.cloudLayer > cap
+	)
+		return { why: "layerCap", cap, position: where.cloudLayer };
+	return used;
+}
+
+/** 4 as "4th", 22 as "22nd". */
+function ordinal(n: number): string {
+	const teen = Math.floor(n / 10) % 10 === 1;
+	const suffix = teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+	return `${n}${suffix}`;
 }
 
 /**
@@ -469,7 +579,8 @@ export function objectNotDrawn(
 export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string {
 	// A material's object and a style are used or not; an effect is drawn or not.
 	const known = ROSWAAL_CLASSES[effect];
-	const verb = known?.appliesUnder || known?.appliesInside ? "used" : "drawn";
+	// A layer is drawn, as an effect is.
+	const verb = !known?.layer && (known?.appliesUnder || known?.appliesInside) ? "used" : "drawn";
 	switch (reason.why) {
 		case "roswaalObjects":
 			return `Not ${verb}: Roswaal objects is off in Settings.`;
@@ -501,14 +612,23 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 					: "Not drawn: the Clouds' Cover is too low to draw any.";
 		case "cloudsSwitch":
 			return "Not drawn: Clouds is off in Rendering.";
+		case "lensNothing":
+			return "Draws nothing: every amount is 0 and LetterBox is None.";
+		case "mistSwitch":
+			return "Not drawn: Mist is off in Rendering.";
+		case "weatherNone":
+			return "Not drawn: nothing falls, and no surface is wet or under snow.";
 		case "water":
 			return reason.water === "noTerrain"
 				? "Not drawn: Workspace has no Terrain."
 				: "Not drawn: Terrain has no water.";
 		case "notUnder":
-			return `Not used outside a ${reason.under}. Move it directly into one.`;
+			return `Not ${verb} outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":
-			return `Not used: its ${reason.effect} is not drawn.`;
+			// What the place's Clouds or Rendering lack is said as the CloudEffect says it.
+			if (reason.because.why === "clouds" || reason.because.why === "cloudsSwitch")
+				return notDrawnText(reason.effect, reason.because);
+			return `Not ${verb}: its ${reason.effect} is not drawn.`;
 		case "notInside":
 			return reason.underEffect
 				? "Not used: the effect's own settings are the default. Move it into a Part or Model."
@@ -517,5 +637,9 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return `Not used: only the first in ${reason.first[reason.first.length - 2] ?? "it"} is used (${reason.first.join(".")}).`;
 		case "noEffect":
 			return `Not used: no ${reason.effect} is drawn. Add one to ${reason.within}.`;
+		case "layerCover":
+			return "Not drawn: Cover is too low to draw any.";
+		case "layerCap":
+			return `Not drawn: this device draws ${reason.cap} CloudLayers at most, and this is the ${ordinal(reason.position)}.`;
 	}
 }

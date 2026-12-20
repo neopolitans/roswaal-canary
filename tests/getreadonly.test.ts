@@ -73,6 +73,10 @@ const SAMPLES: [
 	["GET /place/instance", (a) => ({ stamp: stampOf(a), index: "0" })],
 	["GET /place/scene", (a) => ({ stamp: stampOf(a) })],
 	["GET /place/terrain", (a) => ({ stamp: stampOf(a) })],
+	[
+		"GET /place/terrain/hit",
+		(a) => ({ stamp: stampOf(a), from: "0,50,0", dir: "0,-1,0", max: "15" }),
+	],
 	["GET /place/services", () => ({})],
 	[
 		"GET /place/rename-target",

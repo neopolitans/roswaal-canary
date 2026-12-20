@@ -232,8 +232,10 @@ export interface RoswaalSection {
 	drawnInstead?: string[];
 	/** The effect it needs drawn, as the host found it, or null for none (`drawnEffect`). */
 	drawnEffect?: PlaceInstanceInfo["drawnEffect"];
-	/** For a CloudEffect, the place's Clouds, as the host found them (`clouds`). */
+	/** For a CloudEffect or a CloudLayer, the place's Clouds, as the host found them (`clouds`). */
 	clouds?: PlaceInstanceInfo["clouds"];
+	/** For a CloudLayer, where it is among those its CloudEffect draws (`cloudLayer`). */
+	cloudLayer?: PlaceInstanceInfo["cloudLayer"];
 	/** For a WaterEffect, the place's water, as the host found it (`water`). */
 	water?: PlaceInstanceInfo["water"];
 }
@@ -247,7 +249,7 @@ export interface RoswaalSection {
 export function roswaalSection(
 	info: Pick<
 		PlaceInstanceInfo,
-		"className" | "properties" | "drawnInstead" | "drawnEffect" | "clouds" | "water"
+		"className" | "properties" | "drawnInstead" | "drawnEffect" | "clouds" | "cloudLayer" | "water"
 	>,
 ): RoswaalSection | null {
 	if (info.className !== "Folder") return null;
@@ -280,6 +282,7 @@ export function roswaalSection(
 		...(info.drawnInstead ? { drawnInstead: info.drawnInstead } : {}),
 		...(info.drawnEffect !== undefined ? { drawnEffect: info.drawnEffect } : {}),
 		...(info.clouds ? { clouds: info.clouds } : {}),
+		...(info.cloudLayer !== undefined ? { cloudLayer: info.cloudLayer } : {}),
 		...(info.water ? { water: info.water } : {}),
 	};
 }
@@ -363,6 +366,8 @@ export function standInsFor(known: RoswaalClass, childClasses: readonly string[]
 	for (const name of new Set(childClasses)) {
 		const child = Object.hasOwn(ROSWAAL_CLASSES, name) ? ROSWAAL_CLASSES[name] : null;
 		if (child?.appliesUnder !== known.name && child?.needsEffect !== known.name) continue;
+		// A layer is drawn beside its parent's own, never in place of its settings.
+		if (child.layer) continue;
 		for (const setting of child.settings) names.add(setting.name);
 	}
 	return names;

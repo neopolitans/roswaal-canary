@@ -27,9 +27,23 @@
  * A CloudEffect (cloudsAsDrawn) adds a drift of its own, shapes that
  * change in place (Evolve: the noise read at two places and cross-faded,
  * cloudBlock), another height, and shadows on the place (cloudShadeBlock).
+ *
+ * Its CloudLayers are more sheets of one type each (CLOUD_LOOKS), read
+ * from the same noise at their own scale and stretch (fsCloudSheet), each
+ * one more half-size pass into the same texture, farthest from the eye
+ * first (cloudStack), so the sky lays them all over itself at once. A view
+ * draws the first few (cloudLayerCap); the densest low one casts shadows
+ * beside the Clouds' (cloudShadeCaster).
  */
 
-import type { CloudEffectSettings, CloudsParams, LightingParams } from "../../core/lighting.js";
+import type {
+	CloudEffectSettings,
+	CloudLayerDrawn,
+	CloudsParams,
+	CloudType,
+	CloudWind,
+	LightingParams,
+} from "../../core/lighting.js";
 
 /** The sheet's height, in studs: see the module's note. */
 export const CLOUD_HEIGHT = 20000;
@@ -267,11 +281,17 @@ export function cloudDrift(clouds: CloudsParams, seconds: number): [number, numb
 	return [-clouds.wind[0] * CLOUD_WIND * seconds, -clouds.wind[1] * CLOUD_WIND * seconds];
 }
 
-/** Whether the clouds move with time alone: some wind or drift, or shapes that change (Evolve). */
+/**
+ * Whether the clouds move with time alone: some wind or drift, shapes that
+ * change (Evolve), or a CloudLayer drifting.
+ */
 export function cloudsDrift(clouds: CloudsParams | undefined): boolean {
 	return (
 		cloudsShown(clouds) &&
-		(clouds.wind[0] !== 0 || clouds.wind[1] !== 0 || (clouds.effect?.evolve ?? 0) > 0)
+		(clouds.wind[0] !== 0 ||
+			clouds.wind[1] !== 0 ||
+			(clouds.effect?.evolve ?? 0) > 0 ||
+			(clouds.layers ?? []).some((layer) => layer.motion[0] !== 0 || layer.motion[1] !== 0))
 	);
 }
 
@@ -284,15 +304,20 @@ export function cloudsDrift(clouds: CloudsParams | undefined): boolean {
  * With neither, they are as read: still.
  */
 export function cloudsAsDrawn(clouds: CloudsParams, own: boolean, preview: boolean): CloudsParams {
-	const { effect: read, ...rest } = clouds;
+	const { effect: read, layers: _drawn, ...rest } = clouds;
 	const effect = own ? read : undefined;
-	const mode = effect?.wind ?? "Preview";
-	const follows = mode === "Always" || (mode === "Preview" && preview);
-	const global = follows ? (clouds.globalWind ?? [0, 0]) : [0, 0];
-	const drift = effect?.drift ?? [0, 0];
-	const wind: [number, number] = [global[0] + drift[0], global[1] + drift[1]];
+	const windOf = (mode: CloudWind, drift: readonly number[]): [number, number] => {
+		const follows = mode === "Always" || (mode === "Preview" && preview);
+		const global = follows ? (clouds.globalWind ?? [0, 0]) : [0, 0];
+		return [global[0] + drift[0], global[1] + drift[1]];
+	};
+	const wind = windOf(effect?.wind ?? "Preview", effect?.drift ?? [0, 0]);
 	if (!effect && wind[0] === 0 && wind[1] === 0) return { ...rest, wind: clouds.wind };
-	return { ...rest, wind, ...(effect ? { effect } : {}) };
+	// Each CloudLayer by its own Wind and Drift, as the effect by its.
+	const layers = effect?.layers?.map(
+		(layer): CloudLayerDrawn => ({ ...layer, motion: windOf(layer.wind, layer.drift) }),
+	);
+	return { ...rest, wind, ...(effect ? { effect } : {}), ...(layers ? { layers } : {}) };
 }
 
 /** The sheet's height, studs, with a CloudEffect's Height. */
@@ -371,8 +396,12 @@ export function cloudBlock(
 	]);
 }
 
-/** Words of a CloudEffect's shadows in the place's uniform, after its material table: see cloudShadeBlock. */
-export const CLOUD_SHADE_BLOCK = 8;
+/**
+ * Words of a CloudEffect's shadows in the place's uniform, after its
+ * material table: the Clouds' eight, and a CloudLayer's sixteen (see
+ * cloudShadeBlock).
+ */
+export const CLOUD_SHADE_BLOCK = 24;
 /** The noise's mip level the shadows read: soft, a texel some 310 studs across. */
 const SHADE_LOD = 1;
 /** How many times softer the shadows' edges are than the clouds' own. */
@@ -391,17 +420,25 @@ export function cloudsShade(clouds: CloudsParams | undefined): clouds is CloudsP
  * the sun's light through a point crosses it, its shapes and slow swell
  * alone (the detail is too fine to be seen in a shadow), and Evolve's
  * cross-fade left out: one read in the lit shaders (CLOUD_SHADE_WGSL).
+ *
+ * `caster`, the CloudLayer that casts too (cloudShadeCaster) and its
+ * words (cloudSheetBlock): its shapes' read, where the drift has taken
+ * it, its height and mip level; its weights; its level, a softer edge and
+ * how dark, by Shadows, its Density and how opaque its type is. A read
+ * more where it casts; none, and its darkness 0, without.
  */
 export function cloudShadeBlock(
 	clouds: CloudsParams,
 	spread: Float32Array,
 	seconds: number,
+	caster?: { layer: CloudLayerDrawn; sheet: Float32Array },
 ): Float32Array {
 	const level = cloudThreshold(spread, coverShare(clouds.cover));
 	const drift = cloudDrift(clouds, seconds);
 	const shadows = Math.min(1, Math.max(0, clouds.effect?.shadows ?? 0));
 	const density = Math.min(1, Math.max(0, clouds.density));
-	return new Float32Array([
+	const out = new Float32Array(CLOUD_SHADE_BLOCK);
+	out.set([
 		drift[0],
 		drift[1],
 		cloudHeight(clouds.effect),
@@ -411,6 +448,54 @@ export function cloudShadeBlock(
 		shadows * (0.5 + 0.5 * density),
 		SHADE_LOD,
 	]);
+	if (caster) {
+		// The layer's own read as fsCloudSheet makes it, its shapes and swell
+		// alone (the detail at its mean), as soft in studs as the Clouds'.
+		const { layer, sheet } = caster;
+		const look = CLOUD_LOOKS[layer.type];
+		const [wr, wb, wg, wf] = look.weights;
+		const layerDensity = Math.min(1, Math.max(0, layer.density));
+		out.set(
+			[
+				...sheet.subarray(12, 16),
+				sheet[20],
+				sheet[21],
+				sheet[32],
+				Math.max(0, SHADE_LOD + Math.log2(CLOUD_TILE / look.tile)),
+				wr,
+				wb,
+				0.5 * (wg + wf),
+				0,
+				sheet[0],
+				sheet[1] * SHADE_SOFT,
+				shadows * (0.5 + 0.5 * layerDensity) * look.veil,
+				0,
+			],
+			8,
+		);
+	}
+	return out;
+}
+
+/**
+ * The CloudLayer that casts shadows beside the Clouds, of the first `cap`
+ * drawn: the densest of those below the Clouds' sheet that are not a thin
+ * veil (Cumulus, Stratocumulus, Stratus), its index; -1 for none. One
+ * only, so a shadowed pixel makes two reads at most.
+ */
+export function cloudShadeCaster(clouds: CloudsParams, cap: number): number {
+	let best = -1;
+	let most = 0;
+	(clouds.layers ?? []).slice(0, Math.max(0, cap)).forEach((layer, k) => {
+		const look = CLOUD_LOOKS[layer.type];
+		if (look.veil < 0.96 || cloudLayerHeight(layer) >= cloudHeight(clouds.effect)) return;
+		const weight = cloudLayerShare(layer) * (0.5 + 0.5 * layer.density);
+		if (weight > most) {
+			most = weight;
+			best = k;
+		}
+	});
+	return best;
 }
 
 /**
@@ -428,7 +513,19 @@ fn cloudShadeAt(p: vec3f) -> f32 {
 	let at = (p.xz + u.sun.xz * ((s.z - p.y) / max(u.sun.y, 0.05)) + s.xy) * s.w;
 	let t = textureSampleLevel(sunImage, lookSampler, at, k.w);
 	let d = (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + ${0.5 * FINE_WEIGHT};
-	return 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+	var shade = 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+	// A CloudLayer's too, where one casts (cloudShadeCaster): its own read.
+	let lk = u.cloudShade[5];
+	if (lk.z > 0.0) {
+		let m = u.cloudShade[2];
+		let o = u.cloudShade[3];
+		let wv = u.cloudShade[4];
+		let g = p.xz + u.sun.xz * ((o.z - p.y) / max(u.sun.y, 0.05));
+		let t2 = textureSampleLevel(sunImage, lookSampler, vec2f(dot(m.xy, g), dot(m.zw, g)) + o.xy, o.w);
+		let d2 = t2.r * wv.x + (t2.b - 0.5) * wv.y + wv.z;
+		shade *= 1.0 - lk.z * smoothstep(lk.x - lk.y, lk.x + lk.y, d2);
+	}
+	return shade;
 }
 `;
 
@@ -437,14 +534,25 @@ fn cloudShadeAt(p: vec3f) -> f32 {
  * them: the same arithmetic, the uniform `cloudShade`, the noise `cloudShadeNoise`.
  */
 export const CLOUD_SHADE_GLSL = `
-uniform vec4 cloudShade[2]; uniform sampler2D cloudShadeNoise;
+uniform vec4 cloudShade[${CLOUD_SHADE_BLOCK / 4}]; uniform sampler2D cloudShadeNoise;
 float cloudShadeAt(vec3 p) {
 	vec4 s = cloudShade[0];
 	vec4 k = cloudShade[1];
 	vec2 at = (p.xz + L[0].xz * ((s.z - p.y) / max(L[0].y, 0.05)) + s.xy) * s.w;
 	vec4 t = textureLod(cloudShadeNoise, at, k.w);
 	float d = (t.r + (t.b - 0.5) * ${SLOW_WEIGHT}) * ${1 - FINE_WEIGHT} + ${0.5 * FINE_WEIGHT};
-	return 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+	float shade = 1.0 - k.z * smoothstep(k.x - k.y, k.x + k.y, d);
+	vec4 lk = cloudShade[5];
+	if (lk.z > 0.0) {
+		vec4 m = cloudShade[2];
+		vec4 o = cloudShade[3];
+		vec4 wv = cloudShade[4];
+		vec2 g = p.xz + L[0].xz * ((o.z - p.y) / max(L[0].y, 0.05));
+		vec4 t2 = textureLod(cloudShadeNoise, vec2(dot(m.xy, g), dot(m.zw, g)) + o.xy, o.w);
+		float d2 = t2.r * wv.x + (t2.b - 0.5) * wv.y + wv.z;
+		shade *= 1.0 - lk.z * smoothstep(lk.x - lk.y, lk.x + lk.y, d2);
+	}
+	return shade;
 }
 `;
 
@@ -461,13 +569,23 @@ export function cloudySky(
 ): number[] {
 	if (!cloudsShown(clouds)) return [...sky];
 	const share = coverShare(clouds.cover) * (0.55 + 0.45 * clouds.density);
-	const lit = [0, 1, 2].map(
-		(k) =>
-			(lighting.sunColour[k] * 0.55 +
-				(lighting.zenith[k] * 0.6 + lighting.horizon[k] * 0.4) * 0.9) *
-			clouds.colour[k],
-	);
-	return sky.map((c, k) => c + (lit[k] - c) * share);
+	const litBy = (colour: readonly number[]) =>
+		[0, 1, 2].map(
+			(k) =>
+				(lighting.sunColour[k] * 0.55 +
+					(lighting.zenith[k] * 0.6 + lighting.horizon[k] * 0.4) * 0.9) *
+				colour[k],
+		);
+	const lit = litBy(clouds.colour);
+	let out = sky.map((c, k) => c + (lit[k] - c) * share);
+	// Each CloudLayer over it in turn, by its share and how opaque its type is.
+	for (const layer of clouds.layers ?? []) {
+		const look = CLOUD_LOOKS[layer.type];
+		const by = cloudLayerShare(layer) * (0.55 + 0.45 * layer.density) * look.veil;
+		const own = litBy(layer.colour ?? look.colour.map(srgbToLinear));
+		out = out.map((c, k) => c + (own[k] - c) * by);
+	}
+	return out;
 }
 
 /**
@@ -630,6 +748,484 @@ ${
 	vec3 lit = L[1].rgb * cloudU[1].rgb * low * (sunLit + rim * 1.6)
 		+ skyLit * mix(vec3(1.0), cloudU[1].rgb, 0.7) * mix(1.0, 0.75, thick) * mix(1.0, 0.72, overcast);
 	float off = clamp(reach / cloudU[3].w, 0.0, 1.0);
+	vec3 horizon = mix(L[3].rgb, L[4].rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
+	vec3 seen = mix(lit, horizon, off * 0.5);
+	float a = hit ? alpha * (1.0 - smoothstep(0.72, 0.97, off)) : 0.0;
+	o = vec4(display(seen) * a, a);
+}`;
+}
+
+// -- CloudLayers: more sheets of cloud, of a type each ------------------------
+
+/**
+ * A CloudType's look: what one layer of cloud of the type is made of from
+ * the same baked noise as the Clouds' sheet (cloudNoise), read twice, never
+ * worked out per pixel. Studs and shares, fitted by eye against the general
+ * appearance of each type in photographs of the sky and against the Clouds
+ * beside them; Roswaal's own.
+ */
+export interface CloudLook {
+	/** Studs up, where the layer's Height is not overridden: the Clouds are CLOUD_HEIGHT. */
+	height: number;
+	/** Its sunlit tops' and shaded undersides' colours, where not overridden: sRGB, 0 to 255. */
+	colour: readonly [number, number, number];
+	shade: readonly [number, number, number];
+	/** Studs across the noise's tile for the shapes' read, and how many times longer along the drift and across it. */
+	tile: number;
+	stretch: readonly [number, number];
+	/** How many times finer the detail's read is than the shapes', and its own stretch, along and across. */
+	detail: number;
+	detailStretch: readonly [number, number];
+	/**
+	 * The cloud's sum: the shapes' red, the slow swell's blue (less a half),
+	 * the detail's green (billowed) and the detail's red. Only how they are
+	 * weighed one against another counts: the level is read off their own
+	 * spread (cloudLookSpread), so Cover holds.
+	 */
+	weights: readonly [number, number, number, number];
+	/** How soft an edge is, as a share of the cloud's spread between its tenth and ninetieth hundredths. */
+	edge: number;
+	/** How quickly it thickens inside its edge: larger, thinner for longer. */
+	thick: number;
+	/** How strongly the cloud between a point and the sun shades it: flat dark bases at 1 and more. */
+	selfShade: number;
+	/** How strongly the sun-side read lights the edges it reaches. */
+	side: number;
+	/** How bright it is about the sun, as thin ice cloud is. */
+	forward: number;
+	/** How much more of the sky it covers than the Clouds at the same Cover: a sheet's more. */
+	fill: number;
+	/** How opaque it can be, at most: a veil below 1. */
+	veil: number;
+	/** A ring some 22 degrees round the sun, as ice cloud makes. */
+	halo: number;
+}
+
+/** Each CloudType's look: see CloudLook. */
+export const CLOUD_LOOKS: Readonly<Record<CloudType, CloudLook>> = {
+	// Heaps apart, with darker flat bases and bright billowed edges.
+	Cumulus: {
+		height: 16000,
+		colour: [255, 255, 255],
+		shade: [196, 202, 214],
+		fill: 0,
+		tile: 48000,
+		stretch: [1, 1],
+		detail: 5,
+		detailStretch: [1, 1],
+		weights: [1, 0.3, 0.32, 0],
+		edge: 0.07,
+		thick: 0.45,
+		selfShade: 1.4,
+		side: 1.2,
+		forward: 0,
+		veil: 1,
+		halo: 0,
+	},
+	// A lumpy sheet of rolls lying across the drift, grey between them.
+	Stratocumulus: {
+		height: 13000,
+		colour: [246, 246, 248],
+		shade: [178, 183, 194],
+		fill: 0.12,
+		tile: 46000,
+		stretch: [1, 2.2],
+		detail: 4,
+		detailStretch: [1, 1.5],
+		weights: [0.8, 0.45, 0.35, 0],
+		edge: 0.1,
+		thick: 0.5,
+		selfShade: 1.2,
+		side: 0.9,
+		forward: 0,
+		veil: 1,
+		halo: 0,
+	},
+	// A low, even, grey sheet with soft thinner patches.
+	Stratus: {
+		height: 9000,
+		colour: [222, 224, 228],
+		shade: [184, 187, 193],
+		fill: 0.24,
+		tile: 140000,
+		stretch: [1.6, 1],
+		detail: 3,
+		detailStretch: [2, 1],
+		weights: [0.3, 1, 0.08, 0],
+		edge: 0.4,
+		thick: 1.2,
+		selfShade: 0.5,
+		side: 0.25,
+		forward: 0,
+		veil: 0.97,
+		halo: 0,
+	},
+	// Small rounded patches, higher, in rows across the drift.
+	Altocumulus: {
+		height: 30000,
+		colour: [255, 255, 255],
+		shade: [196, 202, 216],
+		fill: 0.05,
+		tile: 70000,
+		stretch: [1, 3],
+		detail: 5,
+		detailStretch: [1, 1],
+		weights: [0.45, 0.25, 0.85, 0],
+		edge: 0.08,
+		thick: 0.5,
+		selfShade: 1,
+		side: 1,
+		forward: 0.15,
+		veil: 0.95,
+		halo: 0,
+	},
+	// High wisps drawn out into streaks along the drift, in patches.
+	Cirrus: {
+		height: 52000,
+		colour: [255, 255, 255],
+		shade: [222, 227, 238],
+		fill: -0.02,
+		tile: 90000,
+		stretch: [4, 1],
+		detail: 4,
+		detailStretch: [8, 1],
+		weights: [0.7, 0.6, 0, 0.5],
+		edge: 0.3,
+		thick: 1.5,
+		selfShade: 0.25,
+		side: 0.3,
+		forward: 0.6,
+		veil: 0.55,
+		halo: 0,
+	},
+	// A thin, high, milky veil, faintly fibrous, with a ring round the sun.
+	Cirrostratus: {
+		height: 56000,
+		colour: [255, 255, 255],
+		shade: [228, 232, 240],
+		fill: 0.24,
+		tile: 220000,
+		stretch: [3, 1],
+		detail: 10,
+		detailStretch: [8, 1],
+		weights: [0.2, 1, 0, 0.18],
+		edge: 0.6,
+		thick: 2,
+		selfShade: 0.1,
+		side: 0,
+		forward: 0.5,
+		veil: 0.32,
+		halo: 0.5,
+	},
+};
+
+/** The share of the sky a layer covers: its Cover as the Clouds' (coverShare), moved by its type's fill. */
+export function cloudLayerShare(layer: Pick<CloudLayerDrawn, "type" | "cover">): number {
+	// None where the Clouds would draw none, whatever its type.
+	if (coverShare(layer.cover) === 0) return 0;
+	return coverShare(Math.min(1, layer.cover + CLOUD_LOOKS[layer.type].fill));
+}
+
+/** The most CloudLayers a view draws, on a desktop, and on a touch screen or with little memory. */
+export const CLOUD_LAYERS_MOST = 5;
+export const CLOUD_LAYERS_SMALL = 3;
+
+/** How many CloudLayers a view draws at most: `small`, a touch screen or a device short of memory. */
+export function cloudLayerCap(small: boolean): number {
+	return small ? CLOUD_LAYERS_SMALL : CLOUD_LAYERS_MOST;
+}
+
+const srgbToLinear = (c: number) => {
+	const v = c / 255;
+	return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+
+/** A layer's height, studs: its own where overridden, else its type's. */
+export function cloudLayerHeight(layer: Pick<CloudLayerDrawn, "type" | "height">): number {
+	return layer.height ?? CLOUD_LOOKS[layer.type].height;
+}
+
+/**
+ * Where a shell `height` studs up meets the horizon, studs off: its clouds
+ * are gone into the horizon there. The Clouds' own is CLOUD_FADE.
+ */
+export function cloudLayerFade(height: number): number {
+	return Math.sqrt(Math.max(1, height) * (2 * CLOUD_CURVE + Math.max(1, height)));
+}
+
+/**
+ * A look's cloud's spread, as cloudSpread's: its value at each 256th of
+ * the way from the least to the most, as fsCloudSheet sums it from the two
+ * reads (each at a point of its own, as the stretched reads are).
+ */
+export function cloudLookSpread(noise: Uint8Array, look: CloudLook): Float32Array {
+	const n = CLOUD_NOISE_SIZE;
+	// A quarter of cloudSpread's samples: made as a type is first drawn, in a frame.
+	const side = 128;
+	const samples = side * side;
+	const values = new Float32Array(samples);
+	const at = (uu: number, vv: number, c: number) => {
+		const x = Math.floor((((uu % 1) + 1) % 1) * n);
+		const y = Math.floor((((vv % 1) + 1) % 1) * n);
+		return noise[(y * n + x) * 4 + c] / 255;
+	};
+	const [wr, wb, wg, wf] = look.weights;
+	for (let k = 0; k < samples; k++) {
+		const u = ((k % side) + hash(k, 1, 5)) / side;
+		const v = (Math.floor(k / side) + hash(k, 2, 5)) / side;
+		const u2 = hash(k, 3, 9);
+		const v2 = hash(k, 4, 9);
+		values[k] =
+			at(u, v, 0) * wr + (at(u, v, 2) - 0.5) * wb + at(u2, v2, 1) * wg + at(u2, v2, 0) * wf;
+	}
+	values.sort();
+	const out = new Float32Array(257);
+	for (let i = 0; i <= 256; i++)
+		out[i] = values[Math.min(samples - 1, Math.round((i / 256) * (samples - 1)))];
+	return out;
+}
+
+/** Words in a CloudLayer's uniform: see cloudSheetBlock. */
+export const CLOUD_SHEET_BLOCK = 40;
+
+/** A whole number's fractional part, kept in [0, 1). */
+const fract = (x: number) => x - Math.floor(x);
+
+/**
+ * The way a layer's streaks and rolls lie, x and z, a unit: its Drift
+ * Custom's, else Workspace.GlobalWind's (whether previewed or not, so it
+ * does not turn as the preview does), else +X.
+ */
+export function cloudLayerAxis(
+	layer: Pick<CloudLayerDrawn, "drift">,
+	globalWind: readonly number[] | undefined,
+): [number, number] {
+	for (const v of [layer.drift, globalWind ?? [0, 0]]) {
+		const len = Math.hypot(v[0], v[1]);
+		if (len > 1e-6) return [v[0] / len, v[1] / len];
+	}
+	return [1, 0];
+}
+
+/**
+ * A CloudLayer's uniform, CLOUD_SHEET_BLOCK words: the level, edge,
+ * thickness scale and Density; its tops' colour (linear) and how
+ * overcast; its undersides' colour; the shapes' read and the detail's,
+ * each a 2x2 from studs to the noise's tile (its type's size, stretched
+ * along the axis: cloudLayerAxis); where the drift has taken each read,
+ * kept within a tile; the cloud's weights; the step towards the sun on the
+ * shapes' read, how much the sun-side read lights and how bright it is
+ * about the sun; its height, its fade's distance, how opaque it may be and
+ * its halo; and how strongly it shades itself.
+ */
+export function cloudSheetBlock(
+	layer: CloudLayerDrawn,
+	clouds: Pick<CloudsParams, "globalWind">,
+	lighting: Pick<LightingParams, "sun">,
+	spread: Float32Array,
+	seconds: number,
+): Float32Array {
+	const look = CLOUD_LOOKS[layer.type];
+	const share = cloudLayerShare(layer);
+	const level = cloudThreshold(spread, share);
+	const top = spread[256];
+	const range = Math.max(1e-3, spread[230] - spread[26]);
+	const [ax, az] = cloudLayerAxis(layer, clouds.globalWind);
+	const matrix = (tile: number, [along, across]: readonly number[]) => {
+		const a = 1 / (tile * along);
+		const c = 1 / (tile * across);
+		return [ax * a, az * a, -az * c, ax * c];
+	};
+	const m1 = matrix(look.tile, look.stretch);
+	const m2 = matrix(look.tile / look.detail, look.detailStretch);
+	const drift = [-layer.motion[0] * CLOUD_WIND * seconds, -layer.motion[1] * CLOUD_WIND * seconds];
+	const read = (m: number[]) => [
+		fract(m[0] * drift[0] + m[1] * drift[1]),
+		fract(m[2] * drift[0] + m[3] * drift[1]),
+	];
+	const [sx, sy, sz] = lighting.sun;
+	const flat = Math.hypot(sx, sz) || 1;
+	const step = Math.min(5000, 1500 / Math.max(0.3, Math.abs(sy))) * (look.tile / CLOUD_TILE);
+	const toSun = [(sx / flat) * step, (sz / flat) * step];
+	const colour = layer.colour ?? look.colour.map(srgbToLinear);
+	const shade = layer.shade ?? look.shade.map(srgbToLinear);
+	const height = cloudLayerHeight(layer);
+	return new Float32Array([
+		level,
+		look.edge * range,
+		1 / Math.max(0.03, (top - level) * look.thick),
+		Math.min(1, Math.max(0, layer.density)),
+		...colour,
+		Math.min(1, Math.max(0, (share - 0.55) / 0.4)),
+		...shade,
+		0,
+		...m1,
+		...m2,
+		...read(m1),
+		...read(m2),
+		...look.weights,
+		m1[0] * toSun[0] + m1[1] * toSun[1],
+		m1[2] * toSun[0] + m1[3] * toSun[1],
+		(look.side * 1.8) / range,
+		look.forward,
+		height,
+		cloudLayerFade(height),
+		look.veil,
+		look.halo,
+		look.selfShade,
+		0,
+		0,
+		0,
+	]);
+}
+
+/** What a frame's cloud layer is drawn from, farthest first: the Clouds' sheet, or a CloudLayer (its index). */
+export type CloudStackEntry = { base: true } | { base: false; layer: number };
+
+/**
+ * The order the Clouds' sheet and the first `cap` CloudLayers are drawn in
+ * for an eye `eyeY` studs up: the farthest from the eye's height first, so
+ * each is laid over those beyond it (lower over higher, from beneath).
+ */
+export function cloudStack(clouds: CloudsParams, eyeY: number, cap: number): CloudStackEntry[] {
+	const entries: { entry: CloudStackEntry; height: number }[] = [
+		{ entry: { base: true }, height: cloudHeight(clouds.effect) },
+	];
+	(clouds.layers ?? []).slice(0, Math.max(0, cap)).forEach((layer, k) => {
+		entries.push({ entry: { base: false, layer: k }, height: cloudLayerHeight(layer) });
+	});
+	// Stable: of two as far off, the file's order.
+	return entries
+		.map((e, k) => ({ ...e, k }))
+		.sort((a, b) => Math.abs(b.height - eyeY) - Math.abs(a.height - eyeY) || a.k - b.k)
+		.map((e) => e.entry);
+}
+
+/**
+ * The CloudLayers' WGSL, appended to CLOUD_WGSL in the clouds' module:
+ * fsCloudSheet draws one layer into the clouds' own texture, over what is
+ * there (the pipeline blends), with fsCloudLayer's shell, light and fade.
+ * Group 1 is the noise and its sampler, as the Clouds' sheet has them, and
+ * the layer's uniform at binding 5. CLOUD_SIDE as for the sheet.
+ */
+export const CLOUD_SHEET_WGSL = /* wgsl */ `
+struct CloudSheetU { shape: vec4f, tint: vec4f, shade: vec4f, m1: vec4f, m2: vec4f, offs: vec4f, weights: vec4f, light: vec4f, look: vec4f, more: vec4f };
+@group(1) @binding(5) var<uniform> sheetU: CloudSheetU;
+// A layer's cloud from its two reads: see clouds.ts's CloudLook's weights.
+fn sheetOf(t: vec4f, f: vec4f) -> f32 {
+	return dot(vec4f(t.r, t.b - 0.5, f.g, f.r), sheetU.weights);
+}
+@fragment fn fsCloudSheet(i: SOut) -> @location(0) vec4f {
+	let far = u.invViewProj * vec4f(i.ndc, 1.0, 1.0);
+	let dir = normalize(far.xyz / far.w - u.camPos.xyz);
+	let height = sheetU.look.x;
+	let b = (u.camPos.y + ${CLOUD_CURVE}.0) * dir.y;
+	let c = (u.camPos.y - height) * (u.camPos.y + ${2 * CLOUD_CURVE}.0 + height);
+	let disc = b * b - c;
+	let s = sqrt(max(disc, 0.0));
+	let inside = c < 0.0;
+	let t = select(c / max(s - b, 1e-3), c / min(-b - s, -1e-3), inside);
+	let hit = inside || (b < 0.0 && disc > 0.0);
+	let reach = select(${CLOUD_REACH}.0, clamp(t, 0.0, ${CLOUD_REACH}.0), hit);
+	let w = u.camPos.xz + dir.xz * reach;
+	let p = vec2f(dot(sheetU.m1.xy, w), dot(sheetU.m1.zw, w)) + sheetU.offs.xy;
+	let q = vec2f(dot(sheetU.m2.xy, w), dot(sheetU.m2.zw, w)) + sheetU.offs.zw + vec2f(0.31, 0.17);
+	let here = textureSample(cloudNoise, cloudRepeat, p);
+	let fine = textureSample(cloudNoise, cloudRepeat, q);
+	let d = sheetOf(here, fine);
+	let level = sheetU.shape.x;
+	let density = sheetU.shape.w;
+	let overcast = sheetU.tint.w;
+	let cover = smoothstep(level - sheetU.shape.y, level + sheetU.shape.y, d);
+	let thick = mix(clamp((d - level) * sheetU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
+	var toward = thick;
+	var side = 0.5;
+	if (CLOUD_SIDE) {
+		let there = sheetOf(textureSample(cloudNoise, cloudRepeat, p + sheetU.light.xy), fine);
+		toward = mix(clamp((there - level) * sheetU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
+		side = mix(clamp(0.5 + (d - there) * sheetU.light.z, 0.0, 1.0), 0.5, overcast);
+	}
+	let alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * density) * (0.3 + thick)), overcast) * sheetU.look.z;
+	let shadow = exp(-(thick * 1.0 + toward * 1.5) * (1.0 + 1.2 * density) * sheetU.more.x);
+	let toSun = dot(dir, u.sun.xyz);
+	let rim = pow(max(toSun, 0.0), 6.0) * (1.0 - thick) * (1.0 - overcast);
+	// Thin ice cloud bright about the sun, and its ring some 22 degrees out.
+	let glow = pow(max(toSun, 0.0), 12.0) * sheetU.light.w;
+	let ringAt = (toSun - 0.927) * 90.0;
+	let ring = sheetU.look.w * exp(-ringAt * ringAt);
+	let blue = (u.zenith.rgb * 0.6 + u.horizon.rgb * 0.4) * 0.9;
+	let skyLit = mix(blue, vec3f(dot(blue, vec3f(0.2126, 0.7152, 0.0722))), overcast * 0.65);
+	let low = clamp(0.35 + u.sun.y * 7.0, 0.0, 1.0);
+	let sunLit = (0.1 + 0.72 * shadow) * mix(0.7, 1.3, side) * mix(1.0, 0.32, overcast);
+	// Color the sunlight on its tops; ShadeColor the sky's light, all its undersides see.
+	let lit = u.sunColour.rgb * sheetU.tint.rgb * low * (sunLit + rim * 1.6 + glow + ring)
+		+ skyLit * sheetU.shade.rgb * mix(1.0, 0.75, thick) * mix(1.0, 0.72, overcast);
+	let off = clamp(reach / sheetU.look.y, 0.0, 1.0);
+	let horizon = mix(u.zenith.rgb, u.horizon.rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
+	let seen = mix(lit, horizon, off * 0.5);
+	let a = select(0.0, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit);
+	return vec4f(display(seen) * a, a);
+}
+`;
+
+/**
+ * A CloudLayer's fragment shader for WebGL2, after the same head as
+ * cloudLayerGlsl's: fsCloudSheet's arithmetic, line for line. The uniform's
+ * ten vec4s are `sheetU`, the noise `cloudNoise`.
+ */
+export function cloudSheetGlsl(side: boolean): string {
+	return `
+uniform sampler2D cloudNoise; uniform vec4 sheetU[${CLOUD_SHEET_BLOCK / 4}];
+out vec4 o;
+float sheetOf(vec4 t, vec4 f) {
+	return dot(vec4(t.r, t.b - 0.5, f.g, f.r), sheetU[6]);
+}
+void main() {
+	vec4 far = invViewProj * vec4(ndc, 1.0, 1.0);
+	vec3 dir = normalize(far.xyz / far.w - L[6].xyz);
+	float height = sheetU[8].x;
+	float b = (L[6].y + ${CLOUD_CURVE}.0) * dir.y;
+	float c = (L[6].y - height) * (L[6].y + ${2 * CLOUD_CURVE}.0 + height);
+	float disc = b * b - c;
+	float s = sqrt(max(disc, 0.0));
+	bool inside = c < 0.0;
+	float t = inside ? c / min(-b - s, -1e-3) : c / max(s - b, 1e-3);
+	bool hit = inside || (b < 0.0 && disc > 0.0);
+	float reach = hit ? clamp(t, 0.0, ${CLOUD_REACH}.0) : ${CLOUD_REACH}.0;
+	vec2 w = L[6].xz + dir.xz * reach;
+	vec2 p = vec2(dot(sheetU[3].xy, w), dot(sheetU[3].zw, w)) + sheetU[5].xy;
+	vec2 q = vec2(dot(sheetU[4].xy, w), dot(sheetU[4].zw, w)) + sheetU[5].zw + vec2(0.31, 0.17);
+	vec4 here = texture(cloudNoise, p);
+	vec4 fine = texture(cloudNoise, q);
+	float d = sheetOf(here, fine);
+	float level = sheetU[0].x;
+	float density = sheetU[0].w;
+	float overcast = sheetU[1].w;
+	float cover = smoothstep(level - sheetU[0].y, level + sheetU[0].y, d);
+	float thick = mix(clamp((d - level) * sheetU[0].z, 0.0, 1.0), 0.7, overcast * 0.65);
+	float toward = thick;
+	float side = 0.5;
+${
+	side
+		? `	float there = sheetOf(texture(cloudNoise, p + sheetU[7].xy), fine);
+	toward = mix(clamp((there - level) * sheetU[0].z, 0.0, 1.0), 0.7, overcast * 0.65);
+	side = mix(clamp(0.5 + (d - there) * sheetU[7].z, 0.0, 1.0), 0.5, overcast);
+`
+		: ""
+}	float alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * density) * (0.3 + thick)), overcast) * sheetU[8].z;
+	float shadow = exp(-(thick * 1.0 + toward * 1.5) * (1.0 + 1.2 * density) * sheetU[9].x);
+	float toSun = dot(dir, L[0].xyz);
+	float rim = pow(max(toSun, 0.0), 6.0) * (1.0 - thick) * (1.0 - overcast);
+	float glow = pow(max(toSun, 0.0), 12.0) * sheetU[7].w;
+	float ringAt = (toSun - 0.927) * 90.0;
+	float ring = sheetU[8].w * exp(-ringAt * ringAt);
+	vec3 blue = (L[3].rgb * 0.6 + L[4].rgb * 0.4) * 0.9;
+	vec3 skyLit = mix(blue, vec3(dot(blue, vec3(0.2126, 0.7152, 0.0722))), overcast * 0.65);
+	float low = clamp(0.35 + L[0].y * 7.0, 0.0, 1.0);
+	float sunLit = (0.1 + 0.72 * shadow) * mix(0.7, 1.3, side) * mix(1.0, 0.32, overcast);
+	vec3 lit = L[1].rgb * sheetU[1].rgb * low * (sunLit + rim * 1.6 + glow + ring)
+		+ skyLit * sheetU[2].rgb * mix(1.0, 0.75, thick) * mix(1.0, 0.72, overcast);
+	float off = clamp(reach / sheetU[8].y, 0.0, 1.0);
 	vec3 horizon = mix(L[3].rgb, L[4].rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
 	vec3 seen = mix(lit, horizon, off * 0.5);
 	float a = hit ? alpha * (1.0 - smoothstep(0.72, 0.97, off)) : 0.0;

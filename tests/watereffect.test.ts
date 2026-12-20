@@ -269,7 +269,14 @@ describe("a WaterEffect's settings", () => {
 			skyReflections: false,
 			postEffects: false,
 			clouds: false,
-			fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1, WaterEffect: 1 },
+			fromLevel: {
+				SSREffect: 19,
+				SketchbookEffect: 19,
+				CloudEffect: 1,
+				LensEffect: 1,
+				WeatherEffect: 1,
+				WaterEffect: 1,
+			},
 		};
 		expect(effectNotDrawn("WaterEffect", switches, view, { values })).toBeNull();
 	});

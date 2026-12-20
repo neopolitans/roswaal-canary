@@ -26,9 +26,13 @@ function same(a: EffectsView | null, b: EffectsView | null): boolean {
 		a.skyReflections === b.skyReflections &&
 		a.postEffects === b.postEffects &&
 		a.clouds === b.clouds &&
+		a.cloudLayers === b.cloudLayers &&
+		a.mist === b.mist &&
 		a.fromLevel.SSREffect === b.fromLevel.SSREffect &&
 		a.fromLevel.SketchbookEffect === b.fromLevel.SketchbookEffect &&
 		a.fromLevel.CloudEffect === b.fromLevel.CloudEffect &&
+		a.fromLevel.LensEffect === b.fromLevel.LensEffect &&
+		a.fromLevel.WeatherEffect === b.fromLevel.WeatherEffect &&
 		a.fromLevel.WaterEffect === b.fromLevel.WaterEffect
 	);
 }

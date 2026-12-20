@@ -9,7 +9,9 @@
  * read.
  */
 
+import { lensDoesAnything } from "../../core/lens.js";
 import {
+	type CloudType,
 	type LightingParams,
 	lightingBlock,
 	NEON_LIGHT,
@@ -54,19 +56,28 @@ import {
 } from "./cellSpans.js";
 import {
 	CLOUD_BLOCK,
+	CLOUD_LAYERS_MOST,
+	CLOUD_LOOKS,
 	CLOUD_NOISE_SIZE,
 	CLOUD_SHADE_GLSL,
+	CLOUD_SHEET_BLOCK,
 	cloudBlock,
 	cloudLayerGlsl,
+	cloudLookSpread,
 	cloudMips,
 	cloudNoiseLater,
 	cloudShadeBlock,
+	cloudShadeCaster,
+	cloudSheetBlock,
+	cloudSheetGlsl,
 	cloudSpread,
+	cloudStack,
 	cloudsDrift,
 	cloudsShade,
 	cloudsShown,
 } from "./clouds.js";
 import { cloudLayerSize } from "./cloudsGpu.js";
+import { RETRO_GLSL } from "./colorGrading.js";
 import {
 	boxHidden,
 	boxInView,
@@ -95,7 +106,11 @@ import {
 	type PixelRect,
 	screenRect,
 } from "./highlightRect.js";
+import { grainSeed, lensBlock, sunLight, sunOnScreen } from "./lens.js";
+import { LensGl } from "./lensGl.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
+import { mistMoves, mistShown } from "./mist.js";
+import { MistGl } from "./mistGl.js";
 import {
 	OCC_CELL,
 	OCC_COARSE_SIZE,
@@ -267,6 +282,17 @@ import {
 } from "./water.js";
 import { FOAM_SIDE } from "./waterFoam.js";
 import { WATER_STYLE_FS_GLSL, waterStyleUniforms } from "./waterStyle.js";
+import {
+	WEATHER_FS_GLSL,
+	WEATHER_VS_GLSL,
+	weatherBlock,
+	weatherCount,
+	weatherCoverBlock,
+	weatherCovers,
+	weatherFalls,
+	weatherGlsl,
+	weatherSplashes,
+} from "./weather.js";
 
 /**
  * A bit of the main program's FEATURES that no Rendering panel switch has:
@@ -1855,6 +1881,12 @@ precision highp float;
 in vec2 ndc; uniform mat4 invViewProj;
 ${COMMON}
 ${cloudLayerGlsl(side, evolve)}`;
+// A CloudLayer (clouds.ts's cloudSheetGlsl): drawn over the layer's texture.
+const FS_CLOUD_SHEET = (side: boolean) => `#version 300 es
+precision highp float;
+in vec2 ndc; uniform mat4 invViewProj;
+${COMMON}
+${cloudSheetGlsl(side)}`;
 // The sky with the layer laid over it: FS_SKY's own text, its last line
 // taking the layer, so the two skies cannot part (as WebGpuView's cloudShader).
 const SKY_SHOWN =
@@ -1982,6 +2014,7 @@ in vec2 uv; uniform sampler2D tex; uniform sampler2D frame; uniform sampler2D wi
 uniform vec4 grade0; uniform vec4 grade1; out vec4 o;
 ${HEAT_GLSL}
 ${OVERDRAW_GLSL}
+${RETRO_GLSL}
 void main() {
 	// Glow source (p.w 5): the glow alone, over black, as WebGpuView's fsComposite.
 	if (p.w > 4.5) {
@@ -2012,6 +2045,8 @@ void main() {
 	float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 	vec3 s = clamp(pow(min(g, vec3(1.0)), vec3(1.0 / 2.2)) + n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b))), 0.0, 1.0);
 	vec3 c = f + s * (1.0 - f);
+	// A ColorGradingEffect's Retro (grade1.w), as WebGpuView's retro composite lays it.
+	if (grade1.w > 0.5) { c = retroGrade(c); }
 	// ColorCorrection, as WebGpuView's fsComposite applies it.
 	if (grade0.w > 0.5) {
 		c = clamp(c + grade0.x, 0.0, 1.0);
@@ -2287,6 +2322,7 @@ export function mainSources(
 	bits?: number,
 	terrain = false,
 	shade = false,
+	weather = false,
 ): { vs: string; fs: string } {
 	const fs =
 		bits === undefined
@@ -2295,12 +2331,17 @@ export function mainSources(
 					"#version 300 es\n",
 					`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 				);
-	return { vs: terrain ? terrainVs() : VS, fs: shade ? cloudShadeFs(fs) : fs };
+	const shaded = shade ? cloudShadeFs(fs) : fs;
+	// A WeatherEffect's surfaces: weather.ts's weatherGlsl.
+	return { vs: terrain ? terrainVs() : VS, fs: weather ? weatherGlsl(shaded, SURFACE_FN) : shaded };
 }
 
 /** The sun's share as the main program's lighting reads it, and the function it calls. */
 const SUN_OF_MAIN = "if (ndl > 0.0) sunK = sunSees(world, n);";
 const SUN_SEES_FN = "float sunSees(vec3 p, vec3 n) {";
+/** The main program's surface function: a WeatherEffect's surfaces' function goes before it, after the noise. */
+const SURFACE_FN =
+	"vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local, vec3 ln) {";
 
 /**
  * The main program's fragment shader where a CloudEffect's clouds cast
@@ -2328,6 +2369,8 @@ export function cloudSources(): {
 	flat: string;
 	sideEvolve: string;
 	flatEvolve: string;
+	sheetSide: string;
+	sheetFlat: string;
 	sky: string;
 	bare: string;
 } {
@@ -2337,6 +2380,8 @@ export function cloudSources(): {
 		flat: FS_CLOUD_LAYER(false),
 		sideEvolve: FS_CLOUD_LAYER(true, true),
 		flatEvolve: FS_CLOUD_LAYER(false, true),
+		sheetSide: FS_CLOUD_SHEET(true),
+		sheetFlat: FS_CLOUD_SHEET(false),
 		sky: skyCloudsGlsl(),
 		bare: FS_SKY,
 	};
@@ -2845,6 +2890,7 @@ export class WebGl2View implements ViewRenderer {
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
 		this.grass.quality = quality.grass ?? null;
+		this.weatherQ = quality.weather ?? null;
 		if (hasSoftCascade(quality) !== this.softLayer) this.remakeCascades();
 		// The glow's targets sized again for the screen: see ViewQuality.glowCoarse.
 		if (this.gl && (quality.glowCoarse === true) !== coarse) {
@@ -3094,6 +3140,8 @@ export class WebGl2View implements ViewRenderer {
 	}
 
 	private drawEffects(camera: Camera): void {
+		// A WeatherEffect's falling, before the place's own effects: see drawWeather.
+		this.drawWeather(camera);
 		const fx = this.effects;
 		if (!fx) return;
 		const show = passesOf(this.render.features);
@@ -3123,6 +3171,10 @@ export class WebGl2View implements ViewRenderer {
 			this.water.moving() ||
 			// Grass swaying in the GlobalWind preview: so does it.
 			this.grass.swaying() ||
+			// A MistEffect's wisps drifting.
+			mistMoves(this.lighting?.mist) ||
+			// A WeatherEffect falling, or ringing wet surfaces.
+			this.weatherMoving() ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
@@ -3319,9 +3371,11 @@ export class WebGl2View implements ViewRenderer {
 		};
 		const p = this.aaPrograms;
 		const colour = this.aaColour;
-		const copy = () => run(p.copy, null, [colour]);
+		// The canvas, or the LensEffect's frame in its place.
+		const shown = this.shownFbo;
+		const copy = () => run(p.copy, shown, [colour]);
 		if (pass === "fxaa") {
-			if (!run(p.fxaa, null, [colour])) copy();
+			if (!run(p.fxaa, shown, [colour])) copy();
 		} else if (pass === "smaa") {
 			if (
 				!p.edges ||
@@ -3342,7 +3396,7 @@ export class WebGl2View implements ViewRenderer {
 					this.aaArea,
 					this.aaSearch,
 				]);
-				run(p.blend, null, [colour, null, this.aaWeights.tex]);
+				run(p.blend, shown, [colour, null, this.aaWeights.tex]);
 			}
 		} else {
 			const from = this.aaHistory[this.aaHistoryRead];
@@ -3351,7 +3405,7 @@ export class WebGl2View implements ViewRenderer {
 			else {
 				run(p.taa, into.fbo, [colour, null, null, null, null, from.tex]);
 				this.aaHistoryRead = 1 - this.aaHistoryRead;
-				run(p.copy, null, [into.tex]);
+				run(p.copy, shown, [into.tex]);
 			}
 		}
 		bind([null, null, null, null, null, null]);
@@ -5075,7 +5129,7 @@ export class WebGl2View implements ViewRenderer {
 				this.noteHighlightCheck("the mask drawn, but nothing in the outline's rows");
 			this.hlChecked = "done";
 		}
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.shownFbo);
 		gl.useProgram(progs.over);
 		gl.activeTexture(gl.TEXTURE12);
 		gl.bindTexture(gl.TEXTURE_2D, t.rows);
@@ -6375,6 +6429,9 @@ export class WebGl2View implements ViewRenderer {
 			gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
 			gl.activeTexture(gl.TEXTURE0);
 		}
+		// A WeatherEffect's surfaces, in a program built for them.
+		const weatherAt = this.weatherCoverNow && this.loc(prog.program, "weather");
+		if (weatherAt && this.weatherCoverNow) gl.uniform4fv(weatherAt, this.weatherCoverNow);
 		if (prog === this.main) {
 			this.lampUnits(prog);
 			const c = this.reflCentre ?? camera.eye;
@@ -6764,7 +6821,13 @@ void main() {
 		this.grassFrame(camera.eye);
 		// The main program built for this frame's switches, once linked: see mainFor.
 		this.shadeNow = this.cloudShadeNow();
-		this.main = this.mainFor(this.litBits(), false, this.shadeNow !== null);
+		this.weatherCoverNow = this.weatherCoverBlockNow();
+		this.main = this.mainFor(
+			this.litBits(),
+			false,
+			this.shadeNow !== null,
+			this.weatherCoverNow !== null,
+		);
 		this.genericFrame = this.main === this.generic;
 		// Still-frame TAA, as WebGpuView's.
 		const aaPass = antialiasInfo(this.antialias).pass;
@@ -6795,6 +6858,10 @@ void main() {
 		const postOn = this.postOn && show.post && !heat && !wire && !tinted;
 		// A BloomEffect is Neon's glow's strength and spread alone, as WebGpuView's (glowShape).
 		const glowing = this.glowing && show.glow && !heat && !wire && !tinted;
+		// A LensEffect: everything drawn into its frame in the canvas's place,
+		// and laid into the canvas last (lensPass), as WebGpuView's.
+		this.shownFbo = this.lensFrameFor(postOn, mode);
+		if (this.shownFbo && !this.outFbo) this.outFbo = this.shownFbo;
 		const partsMoved = this.skyDirty;
 		const clock = this.clock;
 		clock?.start();
@@ -6883,13 +6950,24 @@ void main() {
 		// after: Neon's glow, or a post effect; and always where depth is
 		// reversed, which needs the float depth only a target of its own has.
 		const post = postActive(this.lighting?.post, postOn);
+		// A MistEffect reads the place's depth: the place drawn into a frame of its own (drawMist).
+		const mistOn =
+			mistShown(this.lighting?.mist) &&
+			(mode === "lit" || mode === "glowArea") &&
+			!heat &&
+			!wire &&
+			!tinted &&
+			!this.probe;
 		// MSAA other than the canvas's own 4x is drawn in the scene's target.
 		const composite =
 			glowing ||
 			post ||
+			mistOn ||
 			heat ||
 			this.clipControl !== null ||
-			(this.samples !== 1 && this.samples !== 4);
+			(this.samples !== 1 && this.samples !== 4) ||
+			// The canvas's own 4x is not the lens's frame's: drawn in the scene's target.
+			(!!this.shownFbo && this.samples === 4);
 		// Terrain's Clouds: their layer drawn before the place, for its sky to lay over.
 		this.cloudsOver =
 			show.sky && show.clouds && !heat && !wire && this.drawCloudLayer(camera, show.cloudDetail);
@@ -6918,6 +6996,8 @@ void main() {
 		else if (mode === "overdraw") this.drawOverdraw(camera);
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat, skyBehind);
+		// The mist over the place and what is seen through, before its beams and particles.
+		if (mistOn) this.drawMist(camera);
 		clock?.mark("place");
 		// What glows, against the place's depth just drawn: only the parts that
 		// glow, not the whole place again. None over the debugging views, which
@@ -6965,9 +7045,10 @@ void main() {
 			clock?.mark("composite");
 		}
 		this.drawMarks(camera);
-		if (this.outFbo) this.antialiasPasses();
+		if (this.outFbo && this.outFbo !== this.shownFbo) this.antialiasPasses();
 		// Over the finished frame, as Studio draws them.
 		if (hlOn) this.drawHighlightOver();
+		if (this.shownFbo) this.lensPass(camera, glowing);
 		clock?.mark("marks");
 		clock?.end();
 		this.lastTally = this.tally;
@@ -7008,13 +7089,17 @@ void main() {
 	async pipelinesReady(): Promise<void> {
 		const bits = this.litBits();
 		const shade = this.cloudShadeNow() !== null;
-		const more = shade ? 2 ** 33 : 0;
-		while (this.mainFor(bits, false, shade) === this.generic && this.mainsBuilding.has(bits + more))
+		const wet = this.weatherCoverBlockNow() !== null;
+		const more = (shade ? 2 ** 33 : 0) + (wet ? 2 ** 34 : 0);
+		while (
+			this.mainFor(bits, false, shade, wet) === this.generic &&
+			this.mainsBuilding.has(bits + more)
+		)
 			await new Promise((resolve) => setTimeout(resolve, 8));
 		// Terrain's own, where the place has terrain.
 		if (this.terrainOwn.size > 0)
 			while (
-				this.mainFor(bits, true, shade) === this.generic &&
+				this.mainFor(bits, true, shade, wet) === this.generic &&
 				this.mainsBuilding.has(bits + 2 ** 32 + more)
 			)
 				await new Promise((resolve) => setTimeout(resolve, 8));
@@ -7042,7 +7127,15 @@ void main() {
 		)
 			return null;
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
-		return cloudShadeBlock(clouds, this.cloudSpreadKept, seconds);
+		// A CloudLayer's too, where one casts.
+		const k = cloudShadeCaster(clouds, WebGl2View.cloudLayers);
+		const layer = k >= 0 ? clouds.layers?.[k] : undefined;
+		const spread = layer && this.lookSpread(layer.type);
+		const caster =
+			layer && spread
+				? { layer, sheet: cloudSheetBlock(layer, clouds, this.lighting!, spread, seconds) }
+				: undefined;
+		return cloudShadeBlock(clouds, this.cloudSpreadKept, seconds, caster);
 	}
 
 	/**
@@ -7069,10 +7162,10 @@ void main() {
 	 * view is drawn again once it has. Linked in the background where the
 	 * browser can (KHR_parallel_shader_compile); otherwise here, once a set.
 	 */
-	private mainFor(bits: number, terrain = false, shade = false): Program {
+	private mainFor(bits: number, terrain = false, shade = false, weather = false): Program {
 		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a
-		// u32's bits; a CloudEffect's shadows' past those.
-		const key = (terrain ? bits + 2 ** 32 : bits) + (shade ? 2 ** 33 : 0);
+		// u32's bits; a CloudEffect's shadows' past those, and a WeatherEffect's surfaces'.
+		const key = (terrain ? bits + 2 ** 32 : bits) + (shade ? 2 ** 33 : 0) + (weather ? 2 ** 34 : 0);
 		const built = this.mains.get(key);
 		if (built) return built;
 		const gl = this.gl;
@@ -7080,7 +7173,8 @@ void main() {
 			"#version 300 es\n",
 			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 		);
-		const fs = shade ? cloudShadeFs(plain) : plain;
+		const shaded = shade ? cloudShadeFs(plain) : plain;
+		const fs = weather ? weatherGlsl(shaded, SURFACE_FN) : shaded;
 		// Terrain's reads its blend words too: the parts' is left as it is.
 		const vs = terrain ? terrainVs() : VS;
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
@@ -7248,7 +7342,7 @@ void main() {
 		// Terrain with its own program once linked (mainFor's TERRAIN); with the parts' until then.
 		const terrain =
 			this.terrainOwn.size > 0
-				? this.mainFor(this.litBits(), true, this.shadeNow !== null)
+				? this.mainFor(this.litBits(), true, this.shadeNow !== null, this.weatherCoverNow !== null)
 				: this.generic;
 		const own = terrain !== this.generic;
 		const parts = own ? this.draws.filter((d) => !this.terrainOwn.has(d)) : this.draws;
@@ -8154,8 +8248,175 @@ void main() {
 
 	destroy(): void {
 		this.effects?.destroy();
+		if (this.weatherVao) this.gl?.deleteVertexArray(this.weatherVao);
+		this.lens?.destroy();
+		this.mistGl?.destroy();
 		if (this.foamTexture) this.gl?.deleteTexture(this.foamTexture);
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+	}
+
+	// -- LensEffect: a camera's look over the finished picture; see lens.ts -------
+
+	private lens?: LensGl;
+	/** The LensEffect's frame, drawn into in the canvas's place this frame; null for the canvas. */
+	private shownFbo: WebGLFramebuffer | null = null;
+	/** Frames the grain has stepped, and the camera it last stepped for: see lensPass. */
+	private lensStep = 0;
+	private lensCamera = "";
+
+	/**
+	 * The LensEffect's frame for this frame: where the place has one that
+	 * draws anything, the post effects are on and the view is the picture
+	 * itself. Null otherwise, when the frame is drawn as without one, and a
+	 * frame kept from before is given back.
+	 */
+	private lensFrameFor(postOn: boolean, mode: string): WebGLFramebuffer | null {
+		const lens = postOn && mode === "lit" ? this.lighting?.post.lens : undefined;
+		if (!lensDoesAnything(lens)) {
+			this.lens?.dropFrame();
+			return null;
+		}
+		this.lens ??= new LensGl(this.gl, (message) => this.noteGpuError(message));
+		return this.lens.ready() ? this.lens.frame(this.width, this.height) : null;
+	}
+
+	/**
+	 * The LensEffect's pass, as WebGpuView's lensPass: the grain steps only
+	 * while the camera moves; the dirt is lit by the sun on the screen and by
+	 * the glow's wide blur where the frame lays one.
+	 */
+	private lensPass(camera: Camera, glowing: boolean): void {
+		const lens = this.lighting?.post.lens;
+		if (!this.lens || !lens) return;
+		const key = `${camera.eye.join(",")} ${camera.at.join(",")} ${camera.fovY ?? ""}`;
+		if (key !== this.lensCamera) this.lensStep++;
+		this.lensCamera = key;
+		const sunAt = this.lighting ? sunOnScreen(this.viewProj(camera), this.lighting.sun) : null;
+		const glow = glowing && lens.lensDirt > 0 ? (this.glowTex[4] ?? null) : null;
+		const block = lensBlock(lens, {
+			width: this.width,
+			height: this.height,
+			seed: grainSeed(this.lensStep),
+			paged: false,
+			sun: sunAt && this.lighting ? { at: sunAt, light: sunLight(this.lighting.sunColour) } : null,
+			glow: glow ? { gain: this.shape.gain, rect: [0, 0, this.width, this.height] } : null,
+		});
+		this.lens.draw(block, glow);
+		this.shownFbo = null;
+	}
+
+	// -- A MistEffect: see mist.ts and mistGl.ts ------------------------------------
+
+	private mistGl: MistGl | null = null;
+
+	/** The mist laid over the scene's frame, the place drawn into it: see MistGl. */
+	private drawMist(camera: Camera): void {
+		const mist = this.lighting?.mist;
+		if (!mist) return;
+		this.mistGl ??= new MistGl(this.gl, (fs) => this.link(VS_FULL, fs).program, this.depthFormat());
+		this.mistGl.draw(
+			this.sceneFbo,
+			this.width,
+			this.height,
+			mist,
+			this.lighting,
+			this.viewProj(camera),
+			camera.eye,
+			(2 * Math.tan((camera.fovY ?? FOV) / 2)) / this.height,
+			this.clipControl !== null,
+		);
+	}
+
+	// -- A WeatherEffect: see weather.ts -------------------------------------------
+
+	/** How a WeatherEffect is drawn at this level on this device: setQuality's. */
+	private weatherQ: ViewQuality["weather"] = null;
+	/** Its surfaces' words for this frame (weatherCoverBlock), as the main program reads them; null without. */
+	private weatherCoverNow: Float32Array | null = null;
+	/** Its falling's program and an empty vertex array, made the first time a place has one falling. */
+	private weatherProg: Program | null = null;
+	private weatherVao: WebGLVertexArrayObject | null = null;
+	/** When the view was made: what falls, and the splashes, are timed from it. */
+	private weatherFrom = performance.now();
+
+	private weatherSeconds(): number {
+		return (performance.now() - this.weatherFrom) / 1000;
+	}
+
+	/**
+	 * The surfaces' words where the main program takes them, as WebGpuView's
+	 * weatherCoverWanted: some Wetness or SnowCover, a level that draws them,
+	 * the place lit. Null otherwise.
+	 */
+	private weatherCoverBlockNow(): Float32Array | null {
+		const w = this.lighting?.weather;
+		if (!weatherCovers(w) || !this.weatherQ?.cover || this.render.mode !== "lit") return null;
+		return weatherCoverBlock(w, this.weatherSeconds());
+	}
+
+	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
+	private weatherMoving(): boolean {
+		const w = this.lighting?.weather;
+		const mode = this.render.mode;
+		const falling = weatherFalls(w) && !!this.weatherQ && (mode === "lit" || mode === "glowArea");
+		return falling || (this.weatherCoverBlockNow() !== null && weatherSplashes(w));
+	}
+
+	/** What falls, into the framebuffer bound, against its depth: as WebGpuView's drawWeather. */
+	private drawWeather(camera: Camera): void {
+		const w = this.lighting?.weather;
+		const q = this.weatherQ;
+		const mode = this.render.mode;
+		if (!weatherFalls(w) || !q || !this.lighting || (mode !== "lit" && mode !== "glowArea")) return;
+		const count = weatherCount(w, q);
+		if (count <= 0) return;
+		const gl = this.gl;
+		this.weatherProg ??= this.link(WEATHER_VS_GLSL, WEATHER_FS_GLSL);
+		this.weatherVao ??= gl.createVertexArray();
+		const reversed = this.clipControl !== null;
+		const fovY = camera.fovY ?? FOV;
+		const viewProj = multiply(
+			perspective(fovY, this.width / this.height, camera.near, camera.far, reversed, reversed),
+			lookAt(camera.eye, camera.at),
+		);
+		const f = [0, 1, 2].map((k) => camera.at[k] - camera.eye[k]);
+		const fl = Math.hypot(f[0], f[1], f[2]) || 1;
+		const fw = f.map((x) => x / fl);
+		let right = [-fw[2], 0, fw[0]];
+		const rl = Math.hypot(right[0], right[2]);
+		right = rl > 1e-6 ? right.map((x) => x / rl) : [1, 0, 0];
+		const up = [
+			right[1] * fw[2] - right[2] * fw[1],
+			right[2] * fw[0] - right[0] * fw[2],
+			right[0] * fw[1] - right[1] * fw[0],
+		];
+		const block = weatherBlock(
+			w,
+			q,
+			this.lighting,
+			{ viewProj, eye: camera.eye, right, up, height: this.height, fovY },
+			this.weatherSeconds(),
+			null,
+		);
+		const program = this.weatherProg.program;
+		gl.useProgram(program);
+		gl.uniform4fv(this.loc(program, "WU"), block);
+		const logFar = this.loc(program, "logFar");
+		if (logFar) gl.uniform1f(logFar, 1 / Math.log2(camera.far + 1));
+		gl.bindVertexArray(this.weatherVao);
+		gl.enable(gl.BLEND);
+		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(this.nearer);
+		gl.depthMask(false);
+		gl.disable(gl.CULL_FACE);
+		gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+		gl.bindVertexArray(null);
+		gl.enable(gl.CULL_FACE);
+		gl.depthMask(true);
+		gl.disable(gl.BLEND);
+		this.tally.draws += 1;
+		this.tally.triangles += count * 2;
 	}
 
 	// -- Terrain's Clouds: see clouds.ts ------------------------------------------
@@ -8177,6 +8438,15 @@ void main() {
 	private skyClouds?: Program;
 	private cloudKey = "";
 	private readonly cloudsFrom = performance.now();
+	/** CloudLayers' programs, with and without the sun-side read; the noise's texels, for each type's spread. */
+	private sheetProgs: { side?: Program; flat?: Program } = {};
+	private cloudTop: Uint8Array | null = null;
+	private readonly lookSpreads = new Map<CloudType, Float32Array>();
+	/**
+	 * The most CloudLayers a view draws (clouds.ts's cloudLayerCap): the
+	 * controller sets it for a touch screen or a device short of memory.
+	 */
+	static cloudLayers = CLOUD_LAYERS_MOST;
 
 	/**
 	 * The clouds' layer drawn for this frame, where the place has Clouds and
@@ -8219,6 +8489,7 @@ void main() {
 					gl.activeTexture(gl.TEXTURE0);
 					this.cloudNoise = noise;
 					this.cloudSpreadKept = cloudSpread(top);
+					this.cloudTop = top;
 					this.onRedraw?.();
 				});
 			}
@@ -8266,7 +8537,14 @@ void main() {
 		}
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
 		const block = cloudBlock(clouds, this.lighting, spread, seconds);
-		const key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		// CloudLayers, the first so many: their words in the file's order, drawn farthest first.
+		const top = this.cloudTop;
+		const layers = top ? (clouds.layers ?? []).slice(0, WebGl2View.cloudLayers) : [];
+		const sheets = layers.map((layer) =>
+			cloudSheetBlock(layer, clouds, this.lighting!, this.lookSpread(layer.type)!, seconds),
+		);
+		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		if (sheets.length > 0) key += `|${sheets.map((b) => Array.from(b).join(",")).join("|")}`;
 		if (key === this.cloudKey) return true;
 		this.cloudKey = key;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFbo);
@@ -8275,15 +8553,64 @@ void main() {
 		gl.disable(gl.BLEND);
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);
-		this.use(prog, camera, false);
-		gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
-		gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
-		gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
-		gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
-		gl.activeTexture(gl.TEXTURE0);
-		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		// The noise bound after each program is taken up, as rc.9 drew the Clouds alone.
+		const noise = () => {
+			gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
+			gl.activeTexture(gl.TEXTURE0);
+		};
+		const drawBase = () => {
+			this.use(prog, camera, false);
+			gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
+			gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
+			noise();
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+		};
+		if (sheets.length === 0) drawBase();
+		else {
+			// Farthest first, each laid over those before it (premultiplied).
+			gl.enable(gl.BLEND);
+			gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			const sheet = detail
+				? (this.sheetProgs.side ??= this.sheetProgram(true))
+				: (this.sheetProgs.flat ??= this.sheetProgram(false));
+			for (const entry of cloudStack(clouds, camera.eye[1], WebGl2View.cloudLayers)) {
+				if (entry.base) {
+					drawBase();
+					continue;
+				}
+				this.use(sheet, camera, false);
+				gl.uniform1f(this.loc(sheet.program, "skyZ"), 0);
+				gl.uniform4fv(
+					this.loc(sheet.program, "sheetU"),
+					sheets[entry.layer].subarray(0, CLOUD_SHEET_BLOCK),
+				);
+				noise();
+				gl.drawArrays(gl.TRIANGLES, 0, 3);
+			}
+			gl.disable(gl.BLEND);
+		}
 		gl.enable(gl.DEPTH_TEST);
 		return true;
+	}
+
+	/** A CloudType's spread (cloudLookSpread), made the first time; none before the noise is. */
+	private lookSpread(type: CloudType): Float32Array | undefined {
+		if (!this.cloudTop) return undefined;
+		let spread = this.lookSpreads.get(type);
+		if (!spread) {
+			spread = cloudLookSpread(this.cloudTop, CLOUD_LOOKS[type]);
+			this.lookSpreads.set(type, spread);
+		}
+		return spread;
+	}
+
+	/** A CloudLayer's program, with or without the sun-side read. */
+	private sheetProgram(side: boolean): Program {
+		const prog = this.link(VS_SKY, FS_CLOUD_SHEET(side));
+		this.gl.useProgram(prog.program);
+		this.gl.uniform1i(this.gl.getUniformLocation(prog.program, "cloudNoise"), CLOUD_NOISE_UNIT);
+		return prog;
 	}
 
 	/** The layer's program, with or without the sun-side read, and with or without Evolve's reads. */

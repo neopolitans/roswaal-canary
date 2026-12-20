@@ -1,0 +1,393 @@
+/**
+ * A WeatherEffect (Roswaal's own, roswaalObjects.ts): its class and
+ * settings, how the view reads and draws them (weather.ts), and why
+ * Properties says one is not drawn. Its frames are drawn on Dawn in
+ * tests/weathercapture.test.ts.
+ */
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { RoswaalIcon } from "../src/app/roswaalObjectsOn.jsx";
+import { DOCS_WEATHER_COVER_LEVELS } from "../src/core/docs/pages/roswaalObjects.js";
+import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
+import { blankPlace } from "../src/core/rbx/blankPlace.js";
+import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
+import {
+	type EffectsView,
+	effectNotDrawn,
+	notDrawnText,
+	weatherDoes,
+} from "../src/core/rbx/roswaalDrawn.js";
+import { settingGroups } from "../src/core/rbx/roswaalEdit.js";
+import {
+	explorerIconOf,
+	ROSWAAL_CLASS_ATTRIBUTE,
+	ROSWAAL_CLASSES,
+	ROSWAAL_ICON,
+	ROSWAAL_TAG,
+	roswaalObject,
+} from "../src/core/rbx/roswaalObjects.js";
+import { effectsViewOf } from "../src/extensions/placeEditor/app/benchmark/effectGate.js";
+import {
+	featuresAtLevel,
+	litFor,
+} from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import {
+	RAIN_FALL,
+	SNOW_FALL,
+	WEATHER_BLOCK,
+	WEATHER_COVER_BLOCK,
+	WEATHER_COVER_FROM_LEVEL,
+	WEATHER_COVER_TOUCH_LEVEL,
+	WEATHER_FROM_LEVEL,
+	WEATHER_FS_GLSL,
+	WEATHER_VS_GLSL,
+	WEATHER_WGSL,
+	weatherAtLevel,
+	weatherBlock,
+	weatherCount,
+	weatherCoverBlock,
+	weatherCovers,
+	weatherFalls,
+	weatherSplashes,
+} from "../src/extensions/placeEditor/app/viewport/weather.js";
+import { mainSources } from "../src/extensions/placeEditor/app/viewport/webgl2.js";
+import { ownShader, placeShaderText } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
+import { readLighting, type WeatherSettings } from "../src/extensions/placeEditor/core/lighting.js";
+
+const utf8 = new TextEncoder();
+const text = (s: string) => {
+	const bytes = utf8.encode(s);
+	const out = new Uint8Array(4 + bytes.length);
+	new DataView(out.buffer).setUint32(0, bytes.length, true);
+	out.set(bytes, 4);
+	return { type: 0x02, value: out };
+};
+const double = (n: number) => {
+	const out = new Uint8Array(8);
+	new DataView(out.buffer).setFloat64(0, n, true);
+	return { type: 0x06, value: out };
+};
+const bool = (b: boolean) => ({ type: 0x03, value: Uint8Array.of(b ? 1 : 0) });
+
+/** A WeatherEffect as Roswaal writes one, `attrs` beside its class. */
+function weatherEffect(
+	attrs: Record<string, { type: number; value: Uint8Array }> = {},
+): RbxInstance {
+	return {
+		className: "Folder",
+		name: "WeatherEffect",
+		parent: null,
+		children: [],
+		service: false,
+		props: new Map<string, Prop>([
+			["Tags", { type: "String", value: encodeTags([ROSWAAL_TAG]) }],
+			[
+				"AttributesSerialize",
+				{
+					type: "String",
+					value: encodeAttributes(
+						Object.entries({ [ROSWAAL_CLASS_ATTRIBUTE]: text("WeatherEffect"), ...attrs }).map(
+							([n, v]) => ({ name: n, ...v }),
+						),
+					),
+				},
+			],
+		]),
+	};
+}
+
+/** A blank place with GlobalWind and `effects` in Lighting. */
+function place(wind: number[] | null, effects: RbxInstance[] = []) {
+	const doc = blankPlace();
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	const lighting = doc.roots.find((r) => r.className === "Lighting") as RbxInstance;
+	if (wind) workspace.props.set("GlobalWind", { type: "Vector3", value: wind });
+	for (const e of effects) {
+		e.parent = lighting;
+		lighting.children.push(e);
+	}
+	return doc;
+}
+
+const level21 = featuresAtLevel(21);
+/** The weather as the view is given it: Roswaal's objects on, the preview as said. */
+const drawn = (doc: ReturnType<typeof place>, preview: boolean, own = true) =>
+	litFor(readLighting(doc), level21, own, own, preview).weather;
+
+const ON = { roswaalObjects: true, sketchbookEffect: true };
+
+describe("a WeatherEffect", () => {
+	it("is offered under Lighting, applies within it, and wears Material Symbols' rainy", () => {
+		const known = ROSWAAL_CLASSES.WeatherEffect;
+		expect(known.offeredUnder).toEqual(["Lighting"]);
+		expect(known.appliesWithin).toBe("Lighting");
+		expect(explorerIconOf(known)).toBe(ROSWAAL_ICON);
+		expect(known.settings.map((s) => [s.name, s.kind])).toEqual([
+			["Enabled", "bool"],
+			["Precipitation", "enum"],
+			["Intensity", "number"],
+			["Color", "color"],
+			["Wind", "enum"],
+			["Angle", "number"],
+			["Direction", "number"],
+			["Wetness", "number"],
+			["SnowCover", "number"],
+			["Splashes", "bool"],
+		]);
+		const groups = settingGroups(known);
+		expect(groups.map((g) => g.category)).toEqual(["Effect", "Precipitation", "Wind", "Surfaces"]);
+		expect(groups.flatMap((g) => g.settings.map((s) => s.name)).sort()).toEqual(
+			known.settings.map((s) => s.name).sort(),
+		);
+		const html = renderToStaticMarkup(
+			createElement(RoswaalIcon, { of: "WeatherEffect", size: 20 }),
+		);
+		expect(html).toContain("roswaal-class-icon");
+		expect(html).toContain('data-purpose="light"');
+		expect(html).toContain("M558-83q");
+	});
+
+	it("reads its settings: rain at a half by default, surfaces dry", () => {
+		const values = roswaalObject(weatherEffect())!.values;
+		expect(values).toMatchObject({
+			Enabled: true,
+			Precipitation: "Rain",
+			Intensity: 0.5,
+			Color: [255, 255, 255],
+			Wind: "Preview",
+			Angle: 0,
+			Direction: 0,
+			Wetness: 0,
+			SnowCover: 0,
+			Splashes: true,
+		});
+		const w = drawn(place(null, [weatherEffect()]), false)!;
+		expect(w.precipitation).toBe("Rain");
+		expect(w.slant).toEqual([0, 0]);
+		expect(weatherFalls(w)).toBe(true);
+		expect(weatherCovers(w)).toBe(false);
+		// Angle towards Direction: tan 45° along +Z at 90.
+		const slanted = drawn(
+			place(null, [weatherEffect({ Angle: double(45), Direction: double(90) })]),
+			false,
+		)!;
+		expect(slanted.slant[0]).toBeCloseTo(0, 6);
+		expect(slanted.slant[1]).toBeCloseTo(1, 6);
+		// Color in linear light.
+		const c3 = new Uint8Array(12);
+		const dv = new DataView(c3.buffer);
+		[1, 0.5, 0].forEach((v, k) => {
+			dv.setFloat32(k * 4, v, true);
+		});
+		const tinted = drawn(
+			place(null, [weatherEffect({ Color: { type: 0x0f, value: c3 } })]),
+			false,
+		)!;
+		expect(tinted.colour[0]).toBeCloseTo(1, 5);
+		expect(tinted.colour[1]).toBeCloseTo(0.2158, 3);
+		expect(tinted.colour[2]).toBe(0);
+	});
+
+	it("is left out without Roswaal's objects, and with none in the place", () => {
+		expect(drawn(place(null, [weatherEffect()]), false, false)).toBeUndefined();
+		expect(drawn(place(null), false)).toBeUndefined();
+		// The first enabled one is drawn.
+		const off = weatherEffect({ Enabled: bool(false), Precipitation: text("Snow") });
+		expect(drawn(place(null, [off, weatherEffect()]), false)?.precipitation).toBe("Rain");
+	});
+
+	it("is blown by GlobalWind as a CloudEffect's clouds are: Preview with the preview, Always without, Off never", () => {
+		const wind = [20, 0, 10];
+		const blown = (mode: string, preview: boolean) =>
+			drawn(place(wind, [weatherEffect({ Wind: text(mode) })]), preview)?.blown;
+		expect(blown("Preview", false)).toEqual([0, 0]);
+		expect(blown("Preview", true)).toEqual([20, 10]);
+		expect(blown("Always", false)).toEqual([20, 10]);
+		expect(blown("Off", true)).toEqual([0, 0]);
+	});
+});
+
+describe("what falls", () => {
+	const rain: WeatherSettings = {
+		precipitation: "Rain",
+		intensity: 1,
+		colour: [1, 1, 1],
+		wind: "Off",
+		slant: [0, 0],
+		wetness: 0,
+		snowCover: 0,
+		splashes: true,
+		globalWind: [0, 0],
+		blown: [0, 0],
+	};
+	const lit = readLighting(place(null));
+	const view = {
+		viewProj: new Float32Array(16),
+		eye: [0, 5, 0],
+		right: [1, 0, 0],
+		up: [0, 1, 0],
+		height: 1080,
+		fovY: (70 * Math.PI) / 180,
+	};
+
+	it("is drawn from Level 1, fewer and nearer on a touch screen; the surfaces from Level 10, 13 on one", () => {
+		expect(WEATHER_FROM_LEVEL).toBe(1);
+		expect(weatherAtLevel(0, false)).toBeNull();
+		const at = (level: number, touch = false) => weatherAtLevel(level, touch)!;
+		expect(at(1).cover).toBe(false);
+		expect(at(WEATHER_COVER_FROM_LEVEL - 1).cover).toBe(false);
+		expect(at(WEATHER_COVER_FROM_LEVEL).cover).toBe(true);
+		expect(at(WEATHER_COVER_FROM_LEVEL, true).cover).toBe(false);
+		expect(at(WEATHER_COVER_TOUCH_LEVEL, true).cover).toBe(true);
+		expect(at(21, true).most).toBe(at(21).most / 2);
+		expect(at(21, true).reach).toBeLessThan(at(21).reach);
+		for (let level = 2; level <= 25; level++)
+			expect(at(level).most).toBeGreaterThanOrEqual(at(level - 1).most);
+		// The documentation's levels are the view's.
+		expect(DOCS_WEATHER_COVER_LEVELS).toEqual([
+			WEATHER_COVER_FROM_LEVEL,
+			WEATHER_COVER_TOUCH_LEVEL,
+		]);
+		// Properties' level is the view's.
+		expect(
+			effectsViewOf("WebGL2", { level: 1, auto: false }, level21).fromLevel.WeatherEffect,
+		).toBe(WEATHER_FROM_LEVEL);
+	});
+
+	it("is as many as Intensity says, snow and sleet fewer, none with nothing falling", () => {
+		const q = weatherAtLevel(21, false)!;
+		expect(weatherCount(rain, q)).toBe(q.most);
+		expect(weatherCount({ ...rain, intensity: 0.25 }, q)).toBe(Math.round(q.most / 4));
+		expect(weatherCount({ ...rain, precipitation: "Snow" }, q)).toBe(Math.round(q.most * 0.6));
+		expect(weatherCount({ ...rain, precipitation: "Sleet" }, q)).toBe(Math.round(q.most * 0.8));
+		expect(weatherCount({ ...rain, precipitation: "None" }, q)).toBe(0);
+		expect(weatherCount({ ...rain, intensity: 0 }, q)).toBe(0);
+	});
+
+	it("falls straight down still, at its slant without wind, with the wind blowing, never past 70°", () => {
+		const q = weatherAtLevel(21, false)!;
+		const words = (w: WeatherSettings) => weatherBlock(w, q, lit, view, 12.5, null);
+		const still = words(rain);
+		expect(still.length).toBe(WEATHER_BLOCK);
+		expect([...still.subarray(20, 23)]).toEqual([0, -RAIN_FALL, 0]);
+		expect(still[19]).toBeCloseTo(12.5, 5);
+		// Wrapped within a float's room.
+		expect(words(rain).subarray(19, 20)[0]).toBeLessThan(600);
+		expect(weatherBlock(rain, q, lit, view, 612.5, null)[19]).toBeCloseTo(12.5, 3);
+		const slanted = words({ ...rain, slant: [1, 0] });
+		expect(slanted[20]).toBeCloseTo(RAIN_FALL, 4);
+		const blown = words({ ...rain, blown: [10, 0], slant: [1, 0] });
+		expect(blown[20]).toBeCloseTo(6, 4);
+		const gale = words({ ...rain, blown: [1000, 0] });
+		expect(Math.atan2(gale[20], -gale[21]) * (180 / Math.PI)).toBeCloseTo(70, 3);
+		// Snow: its own, slower fall, as the second kind.
+		const snow = words({ ...rain, precipitation: "Snow" });
+		expect(snow[27]).toBe(1);
+		expect(snow[25]).toBeCloseTo(-SNOW_FALL, 5);
+		// Its cube is nearer than rain's.
+		expect(snow[28]).toBeLessThan(still[28]);
+		// No ink but on a page.
+		expect(still[51]).toBe(0);
+		expect(weatherBlock(rain, q, lit, view, 0, [0.1, 0.1, 0.1])[51]).toBe(1);
+	});
+
+	it("rings wet surfaces only with rain or sleet falling, Splashes on and some Wetness", () => {
+		const wet = { ...rain, wetness: 1 };
+		expect(weatherSplashes(wet)).toBe(true);
+		expect(weatherSplashes(rain)).toBe(false);
+		expect(weatherSplashes({ ...wet, splashes: false })).toBe(false);
+		expect(weatherSplashes({ ...wet, precipitation: "Snow" })).toBe(false);
+		expect(weatherSplashes({ ...wet, precipitation: "None" })).toBe(false);
+		const block = weatherCoverBlock(wet, 3);
+		expect(block.length).toBe(WEATHER_COVER_BLOCK);
+		expect(block[0]).toBe(1);
+		expect(block[2]).toBeGreaterThan(0);
+		expect(weatherCoverBlock({ ...wet, precipitation: "None" }, 3)[2]).toBe(0);
+	});
+});
+
+describe("its shaders", () => {
+	it("leave the place's shader as it is, and wet and whiten surface() in pipelines built for them", () => {
+		expect(placeShaderText(false)).not.toContain("weather");
+		const own = ownShader(false, false, false, false, true);
+		expect(own).toContain("weather: array<vec4f, 3>");
+		// The clouds' shadows' room (the Clouds' words and a CloudLayer's) kept before the weather's words, read or not.
+		expect(own).toContain("cloudShade: array<vec4f, 6>,\n\tweather: array<vec4f, 3>,\n};");
+		expect(own.split("weatherCover(i.world, n, v, vis, d)").length - 1).toBe(1);
+		expect(own).toContain("reflect(-v, normalize(n + weatherBend))");
+		expect(own).toContain("* (1.0 - weatherSnow)");
+		// With the clouds' shadows and an SSREffect's too.
+		const all = ownShader(true, true, true, true, true);
+		expect(all).toContain("cloudShadeAt(i.world)");
+		expect(all).toContain("ssrSeen");
+		expect(all.split("weather: array<vec4f, 3>").length - 1).toBe(1);
+		// No more texture reads: its patches are worked out.
+		const reads = (t: string) => t.split("textureSample").length - 1;
+		expect(reads(own)).toBe(reads(ownShader(false, false, false, false)));
+		// WebGL2's main program the same way.
+		expect(mainSources(0x7fffffff).fs).not.toContain("weatherCover");
+		const gl = mainSources(0x7fffffff, true, true, true).fs;
+		expect(gl.split("weatherCover(world, n, v, vis, d)").length - 1).toBe(1);
+		expect(gl).toContain("#define TERRAIN");
+		expect(gl).toContain("cloudShadeAt(");
+		// Its function after the noise it reads.
+		expect(gl.indexOf("vec4 weatherCover(")).toBeGreaterThan(gl.indexOf("float noise2(vec2 p)"));
+	});
+
+	it("draw what falls in both renderers, and as ink on a page", () => {
+		expect(WEATHER_WGSL).toContain("@vertex fn vsWeather");
+		expect(WEATHER_WGSL).toContain("@fragment fn fsWeather(");
+		expect(WEATHER_WGSL).toContain("@fragment fn fsWeatherInk(");
+		expect(WEATHER_VS_GLSL).toContain("gl_InstanceID");
+		expect(WEATHER_FS_GLSL).toContain("gl_FragDepth");
+	});
+});
+
+describe("why a WeatherEffect is not drawn", () => {
+	const VIEW: EffectsView = {
+		backend: "WebGL2",
+		level: 1,
+		auto: false,
+		skyReflections: true,
+		postEffects: true,
+		clouds: true,
+		fromLevel: {
+			SSREffect: 19,
+			SketchbookEffect: 19,
+			CloudEffect: 1,
+			LensEffect: 1,
+			WeatherEffect: 1,
+			WaterEffect: 1,
+		},
+	};
+	it("says when nothing falls and no surface is wet or white; drawn by WebGL2 from Level 1", () => {
+		const values = roswaalObject(weatherEffect())!.values;
+		expect(weatherDoes(values)).toBe(true);
+		expect(effectNotDrawn("WeatherEffect", ON, VIEW, { values, within: "Lighting" })).toBeNull();
+		const none = { ...values, Precipitation: "None" };
+		const why = effectNotDrawn("WeatherEffect", ON, VIEW, { values: none });
+		expect(notDrawnText("WeatherEffect", why!)).toBe(
+			"Not drawn: nothing falls, and no surface is wet or under snow.",
+		);
+		// Intensity 0 with Wetness: drawn, its surfaces.
+		expect(
+			effectNotDrawn("WeatherEffect", ON, VIEW, {
+				values: { ...values, Intensity: 0, Wetness: 0.5 },
+			}),
+		).toBeNull();
+		expect(effectNotDrawn("WeatherEffect", ON, { ...VIEW, level: 0 }, { values })?.why).toBe(
+			"level",
+		);
+		expect(effectNotDrawn("WeatherEffect", { ...ON, roswaalObjects: false }, VIEW)?.why).toBe(
+			"roswaalObjects",
+		);
+		expect(
+			notDrawnText(
+				"WeatherEffect",
+				effectNotDrawn("WeatherEffect", ON, VIEW, { values, within: "Workspace" })!,
+			),
+		).toBe("Not drawn outside Lighting. Move it into Lighting.");
+	});
+});

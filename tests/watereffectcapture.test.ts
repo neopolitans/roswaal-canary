@@ -18,9 +18,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
-import type { RbxInstance } from "../src/core/rbx/dom.js";
+import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
+import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
 import {
 	AIR,
 	CHUNK_SIZE,
@@ -434,6 +436,37 @@ function differ(a: Uint8Array, b: Uint8Array, w: number, h: number, rect = [0, 0
 
 /** The fixture's water level, studs. */
 const FIXTURE_LEVEL = 40;
+/** M103's lighting with Roswaal objects of `classes` in its Lighting, each at its defaults. */
+function lightingWithOwn(classes: string[]): LightingParams {
+	const doc = readRbx(new Uint8Array(readFileSync(M103)));
+	const lighting = doc.roots.find((r) => r.className === "Lighting") as RbxInstance;
+	const utf8 = new TextEncoder();
+	for (const className of classes) {
+		const bytes = utf8.encode(className);
+		const name = new Uint8Array(4 + bytes.length);
+		new DataView(name.buffer).setUint32(0, bytes.length, true);
+		name.set(bytes, 4);
+		lighting.children.push({
+			className: "Folder",
+			name: className,
+			parent: lighting,
+			children: [],
+			service: false,
+			props: new Map<string, Prop>([
+				["Tags", { type: "String", value: encodeTags([ROSWAAL_TAG]) }],
+				[
+					"AttributesSerialize",
+					{
+						type: "String",
+						value: encodeAttributes([{ name: ROSWAAL_CLASS_ATTRIBUTE, type: 0x02, value: name }]),
+					},
+				],
+			]),
+		});
+	}
+	return readLighting(doc);
+}
+
 /** A WaterEffect's settings at its defaults, in `style`, `over` them. */
 function effect(style: WaterStyle, over: Partial<WaterEffectSettings> = {}): WaterEffectSettings {
 	return {
@@ -689,6 +722,33 @@ describe.skipIf(!found)("WaterEffect on Dawn", () => {
 		}
 		v.view.destroy();
 	}, 900_000);
+
+	it("is drawn under a WeatherEffect's rain and a MistEffect", async () => {
+		const { place } = scene(PIER);
+		const size: [number, number] = [1280, 720];
+		const v = await viewOf(place, size);
+		v.view.setTerrain(lake.blocks);
+		v.view.setWaterLook(WATER_DEFAULT);
+		v.view.water.clock = 7;
+		v.view.setWater(lake.water);
+		const both = lightingWithOwn(["WeatherEffect", "MistEffect"]);
+		expect(both.weather).toBeDefined();
+		expect(both.mist).toBeDefined();
+		for (const style of ["Anime", "Painted"] as const) {
+			const plain = await v.drawn({
+				...both,
+				weather: undefined,
+				mist: undefined,
+				water: effect(style),
+			});
+			const wet = await v.drawn({ ...both, water: effect(style) });
+			savePng(`pier-${style.toLowerCase()}-rain-mist`, wet, ...size);
+			expect(v.view.gpuErrors()).toEqual([]);
+			// The rain's streaks over the water, and the mist in the distance.
+			expect(differ(wet, plain, ...size)).toBeGreaterThan(0.002);
+		}
+		v.view.destroy();
+	}, 600_000);
 
 	it("moves its foam with the waves' clock, smoothly, and holds it with WaveStyle Still", async () => {
 		const { place, lighting } = scene(PIER);

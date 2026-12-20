@@ -83,7 +83,7 @@ describe("SketchbookEffect's headings", () => {
 	});
 
 	it("leave the smaller classes flat, in their own order", () => {
-		for (const name of ["SSREffect", "SSRMaterialProperties", "SketchbookMaterialProperties"]) {
+		for (const name of ["SSREffect", "SSRMaterialProperties"]) {
 			const known = ROSWAAL_CLASSES[name];
 			expect(known.categories).toBeUndefined();
 			expect(settingGroups(known)).toEqual([{ category: null, settings: [...known.settings] }]);
@@ -139,6 +139,14 @@ describe("when a setting does anything", () => {
 			LineWidth: "Used when OutlinesTransparency is below 1.",
 			LineStyle: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
 			LineDetail: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
+			LineExtent: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
+			LineFade: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
+			LineFadeLength:
+				"Used when LineFade is not None and LineWidth is above 0 and OutlinesTransparency is below 1.",
+			LineOvershoot: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
+			LinePressure: "Used when LineWidth is above 0 and OutlinesTransparency is below 1.",
+			BrushTexture:
+				"Used when LineStyle is Brush and LineWidth is above 0 and OutlinesTransparency is below 1.",
 			InFocusRadius: "Used when FocusDistance is above 0.",
 			HatchStyle: "Used when ShadingTransparency is below 1.",
 			EdgeStyle: "Used when EdgeFade is above 0.",
@@ -149,14 +157,27 @@ describe("when a setting does anything", () => {
 			HatchBy: "Used when HatchStyle is not None and ShadingTransparency is below 1.",
 			BoilRate: "Used when Boil is above 0.",
 		});
-		expect(said("SketchbookMaterialProperties")).toEqual({
-			OverrideLineColor: "Used when Keep is off.",
-			LineColor: "Used when Keep is off and OverrideLineColor is on.",
-			HatchStyle: "Used when Keep is off.",
-			ShadingStyle: "Used when Keep is off.",
-			OverrideWash: "Used when Keep is off.",
-			Wash: "Used when Keep is off and OverrideWash is on.",
-		});
+		const perPart = {
+			LineStyle: "Used when Keep is not Keep.",
+			OverrideLineColor: "Used when Keep is not Keep.",
+			LineColor: "Used when Keep is not Keep and OverrideLineColor is on.",
+			OverrideLineExtent: "Used when Keep is not Keep.",
+			LineExtent: "Used when Keep is not Keep and OverrideLineExtent is on.",
+			LineFade: "Used when Keep is not Keep.",
+			OverrideLineFadeLength: "Used when Keep is not Keep and LineFade is not None.",
+			LineFadeLength:
+				"Used when Keep is not Keep and LineFade is not None and OverrideLineFadeLength is on.",
+			OverrideLineOvershoot: "Used when Keep is not Keep.",
+			LineOvershoot: "Used when Keep is not Keep and OverrideLineOvershoot is on.",
+			LinePressure: "Used when Keep is not Keep.",
+			BrushTexture: "Used when Keep is not Keep and LineStyle is Inherit or Brush.",
+			HatchStyle: "Used when Keep is not Keep.",
+			ShadingStyle: "Used when Keep is not Keep.",
+			OverrideWash: "Used when Keep is not Keep.",
+			Wash: "Used when Keep is not Keep and OverrideWash is on.",
+		};
+		expect(said("SketchbookMaterialProperties")).toEqual(perPart);
+		expect(said("SketchbookStyle")).toEqual(perPart);
 		expect(said("SSREffect")).toEqual({});
 		expect(said("SSRMaterialProperties")).toEqual({});
 	});
@@ -179,9 +200,23 @@ describe("when a setting does anything", () => {
 		const idle = SKETCH.settings
 			.filter((s) => unmetConditions(s, values).length > 0)
 			.map((s) => s.name);
-		expect(idle.sort()).toEqual(["BoilRate", "DuotoneDark", "DuotoneLight", "InFocusRadius"]);
+		expect(idle.sort()).toEqual([
+			"BoilRate",
+			"BrushTexture",
+			"DuotoneDark",
+			"DuotoneLight",
+			"InFocusRadius",
+			"LineFadeLength",
+		]);
 		// Turned on, each is used.
-		const on = { ...values, Boil: 0.5, Palette: "Duotone", FocusDistance: 40 };
+		const on = {
+			...values,
+			Boil: 0.5,
+			Palette: "Duotone",
+			FocusDistance: 40,
+			LineStyle: "Brush",
+			LineFade: "Ends",
+		};
 		expect(SKETCH.settings.filter((s) => unmetConditions(s, on).length > 0)).toEqual([]);
 	});
 

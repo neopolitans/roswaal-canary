@@ -26,8 +26,14 @@ const VIEW = {
 };
 const TELLER = {};
 
-function section(className: string, over: Record<string, RoswaalValue> = {}): RoswaalSection {
-	const known = ROSWAAL_CLASSES[className];
+function section(
+	className: string,
+	over: Record<string, RoswaalValue> = {},
+	flat = false,
+): RoswaalSection {
+	const own = ROSWAAL_CLASSES[className];
+	// Flat: every setting drawn, none under a heading shut.
+	const known = flat ? { ...own, categories: undefined } : own;
 	return {
 		className,
 		known,
@@ -55,6 +61,17 @@ const place: RoswaalPlace = { within: "Lighting", parent: 0, childClasses: [] };
 function draw(className: string, over: Record<string, RoswaalValue> = {}, at = place): string {
 	return renderToStaticMarkup(
 		createElement(RoswaalSettings, { section: section(className, over), edits, place: at }),
+	);
+}
+
+/** As `draw`, every setting drawn: none under a heading shut. */
+function drawFlat(
+	className: string,
+	over: Record<string, RoswaalValue> = {},
+	at: RoswaalPlace = place,
+): string {
+	return renderToStaticMarkup(
+		createElement(RoswaalSettings, { section: section(className, over, true), edits, place: at }),
 	);
 }
 
@@ -121,12 +138,15 @@ describe("a SketchbookEffect's settings in Properties", () => {
 
 describe("a SketchbookMaterialProperties' settings in Properties", () => {
 	it("dim what Keep leaves doing nothing, saying when each is used", () => {
-		const kept = draw("SketchbookMaterialProperties", { Keep: true, OverrideWash: true });
+		const kept = drawFlat("SketchbookMaterialProperties", { Keep: "Keep", OverrideWash: true });
 		const wash = rowOf(kept, "Wash");
 		expect(wash).toContain("place-prop--idle");
-		expect(wash).toContain('title="Used when Keep is off. How heavy');
+		expect(wash).toContain('title="Used when Keep is not Keep. How heavy');
 		expect(rowOf(kept, "Material")).not.toContain("place-prop--idle");
-		const drawn = draw("SketchbookMaterialProperties");
+		// Paint draws it as the page, as Inherit does here.
+		const painted = drawFlat("SketchbookMaterialProperties", { Keep: "Paint", OverrideWash: true });
+		expect(rowOf(painted, "Wash")).not.toContain("place-prop--idle");
+		const drawn = drawFlat("SketchbookMaterialProperties");
 		expect(rowOf(drawn, "Wash")).toContain('title="Used when OverrideWash is on.');
 		expect(rowOf(drawn, "HatchStyle")).not.toContain("place-prop--idle");
 	});
@@ -153,10 +173,10 @@ describe("an SSREffect's settings in Properties", () => {
 
 describe("what Properties says in the rows themselves, for touch as for a mouse", () => {
 	it("says when a dimmed setting is used under it, not only in its title", () => {
-		const kept = draw("SketchbookMaterialProperties", { Keep: true });
+		const kept = drawFlat("SketchbookMaterialProperties", { Keep: "Keep" });
 		expect(rowOf(kept, "Wash")).toBeDefined();
 		expect(kept).toContain(
-			'<span class="place-prop-why">Used when Keep is off and OverrideWash is on.</span>',
+			'<span class="place-prop-why">Used when Keep is not Keep and OverrideWash is on.</span>',
 		);
 		expect(draw("SketchbookEffect", {}, place)).not.toContain('class="place-prop-why"');
 	});

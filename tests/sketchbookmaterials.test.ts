@@ -181,9 +181,19 @@ describe("SketchbookMaterialProperties, the class", () => {
 		expect(known.settings.map((s) => `${s.name}:${s.kind}`)).toEqual([
 			"Enabled:bool",
 			"Material:material",
-			"Keep:bool",
+			"Keep:enum",
+			"LineStyle:enum",
 			"OverrideLineColor:bool",
 			"LineColor:color",
+			"OverrideLineExtent:bool",
+			"LineExtent:number",
+			"LineFade:enum",
+			"OverrideLineFadeLength:bool",
+			"LineFadeLength:number",
+			"OverrideLineOvershoot:bool",
+			"LineOvershoot:number",
+			"LinePressure:enum",
+			"BrushTexture:enum",
 			"HatchStyle:enum",
 			"ShadingStyle:enum",
 			"OverrideWash:bool",
@@ -196,7 +206,14 @@ describe("SketchbookMaterialProperties, the class", () => {
 				RoswaalSetting,
 				{ kind: "enum" }
 			>;
-		for (const name of ["HatchStyle", "ShadingStyle"]) {
+		for (const name of [
+			"HatchStyle",
+			"ShadingStyle",
+			"LineStyle",
+			"LineFade",
+			"LinePressure",
+			"BrushTexture",
+		]) {
 			expect(of(name)).toMatchObject({ kind: "enum", default: "Inherit" });
 			expect((of(name) as Extract<RoswaalSetting, { kind: "enum" }>).items).toEqual([
 				"Inherit",
@@ -204,7 +221,7 @@ describe("SketchbookMaterialProperties, the class", () => {
 			]);
 		}
 		// Nothing of its own until it is said: a new one changes no page.
-		expect(of("Keep")).toMatchObject({ default: false });
+		expect(of("Keep")).toMatchObject({ default: "Inherit", items: ["Inherit", "Keep", "Paint"] });
 		expect(of("OverrideLineColor")).toMatchObject({ default: false });
 		expect(of("OverrideWash")).toMatchObject({ default: false });
 		expect(of("Wash")).toMatchObject({ kind: "number", min: 0, max: 1, default: 0.6 });

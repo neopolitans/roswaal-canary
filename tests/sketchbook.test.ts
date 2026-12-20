@@ -43,15 +43,15 @@ import {
 	SKETCHBOOK_FLOATS,
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
-	SKETCHBOOK_SELECTION_STYLES,
-	SKETCHBOOK_SKY_STYLES,
 	SKETCHBOOK_HATCH_STYLES,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PALETTES,
 	SKETCHBOOK_PAPER_SIZE,
 	SKETCHBOOK_PAPER_TYPES,
 	SKETCHBOOK_PAPERS,
+	SKETCHBOOK_SELECTION_STYLES,
 	SKETCHBOOK_SHADING_STYLES,
+	SKETCHBOOK_SKY_STYLES,
 	sketchbookAtLevel,
 	sketchbookDrawn,
 	sketchbookLineDetail,
@@ -255,6 +255,12 @@ describe("SketchbookEffect, the class", () => {
 			"NeonBloom:number",
 			"Reflections:number",
 			"SkyStyle:enum",
+			"LineExtent:number",
+			"LineFade:enum",
+			"LineFadeLength:number",
+			"LineOvershoot:number",
+			"LinePressure:enum",
+			"BrushTexture:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -268,6 +274,9 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_PALETTES],
 			[...SKETCHBOOK_HATCH_BY],
 			[...SKETCHBOOK_SKY_STYLES],
+			["None", "Ends", "Centre"],
+			["Even", "Taper", "Swell"],
+			["Smooth", "Dry", "Wet"],
 		]);
 	});
 

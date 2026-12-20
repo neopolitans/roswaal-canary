@@ -166,12 +166,25 @@ export interface RoswaalClass {
 	 */
 	appliesUnder?: string;
 	/**
-	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
-	 * icon (a rounded square with the mark), and "material" for a material's
-	 * settings within one (a framed checker with the mark), each tinted as
-	 * Roblox's lighting effects are. Without one, Roswaal's mark alone.
+	 * The classes of the instances it does something directly inside, where
+	 * it is the settings of what it is in (a SketchbookStyle in a Part or a
+	 * Model). Anywhere else it is kept and shown, and does nothing.
 	 */
-	icon?: "effect" | "material";
+	appliesInside?: readonly string[];
+	/**
+	 * The effect it does something for, where it is not inside that effect: a
+	 * SketchbookStyle is used only while a SketchbookEffect is drawn.
+	 */
+	needsEffect?: string;
+	/**
+	 * Its icon: "effect" for a graphical effect, which wears Roswaal's class
+	 * icon (a rounded square with the mark), "material" for a material's
+	 * settings within one (a framed checker with the mark), and "style" for
+	 * an instance's own settings for one (a page with a turned corner), each
+	 * tinted as the classes of the service it applies within are. Without
+	 * one, Roswaal's mark alone.
+	 */
+	icon?: "effect" | "material" | "style";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -184,6 +197,241 @@ export interface RoswaalClass {
 	 * class with few is listed flat, in the order of `settings`.
 	 */
 	categories?: readonly RoswaalCategory[];
+}
+
+/**
+ * What a SketchbookStyle is the settings of: the parts the Place Editor
+ * draws (scene.ts's PARTS, and unions), and Models, whose style holds for
+ * every part in them.
+ */
+export const STYLE_HOSTS: readonly string[] = [
+	"Part",
+	"WedgePart",
+	"CornerWedgePart",
+	"TrussPart",
+	"SpawnLocation",
+	"Seat",
+	"VehicleSeat",
+	"MeshPart",
+	"UnionOperation",
+	"IntersectOperation",
+	"Model",
+];
+
+const SKETCHBOOK_LINE_STYLES = ["Ink", "Pencil", "Charcoal", "Brush", "Technical", "GPen"];
+const SKETCHBOOK_HATCH_STYLES = [
+	"Crosshatch",
+	"Parallel",
+	"Stipple",
+	"Scribble",
+	"Contour",
+	"Halftone",
+	"Woodcut",
+	"None",
+];
+const SKETCHBOOK_SHADING_STYLES = [
+	"Wash",
+	"Flat",
+	"Pencil",
+	"Gouache",
+	"InkWash",
+	"Marker",
+	"Pastel",
+	"Screentone",
+];
+const LINE_FADES = ["None", "Ends", "Centre"];
+const LINE_PRESSURES = ["Even", "Taper", "Swell"];
+const BRUSH_TEXTURES = ["Smooth", "Dry", "Wet"];
+
+/** A SketchbookEffect's line settings do nothing without lines. */
+const WITH_LINES: readonly RoswaalCondition[] = [
+	{ setting: "LineWidth", above: 0 },
+	{ setting: "OutlinesTransparency", below: 1 },
+];
+
+/**
+ * The settings a SketchbookStyle and a SketchbookMaterialProperties both
+ * hold, the same names, kinds and items for both: `noun` is what they are
+ * the settings of, `whose` its possessive, and `inherited` what a setting
+ * left to inherit is. An enum's first item and default is `Inherit`; a
+ * number or a colour has an `Override` switch before it, off by default.
+ * Everything here does nothing while Keep leaves it as the place draws it.
+ */
+function perPartSettings(noun: string, whose: string, inherited: string): RoswaalSetting[] {
+	const notKept: RoswaalCondition = { setting: "Keep", isNot: ["Keep"] };
+	const override = (name: string, also: readonly RoswaalCondition[] = []): RoswaalSetting => ({
+		name: `Override${name}`,
+		appliesWhen: [notKept, ...also],
+		kind: "bool",
+		default: false,
+		description: `Whether ${name} is used over ${inherited}.`,
+	});
+	const overridden = (name: string, also: readonly RoswaalCondition[] = []) => [
+		notKept,
+		...also,
+		{ setting: `Override${name}`, on: true },
+	];
+	const inherit = `Inherit is ${inherited}`;
+	return [
+		{
+			name: "Keep",
+			kind: "enum",
+			items: ["Inherit", "Keep", "Paint"],
+			default: "Inherit",
+			description: `Keep leaves ${noun} as the place draws it; Paint draws it as the page, inside something kept. ${inherit}.`,
+		},
+		{
+			name: "LineStyle",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...SKETCHBOOK_LINE_STYLES],
+			default: "Inherit",
+			description: `What ${whose} lines are drawn with; ${inherit}.`,
+		},
+		override("LineColor"),
+		{
+			name: "LineColor",
+			appliesWhen: overridden("LineColor"),
+			kind: "color",
+			default: [46, 38, 34],
+			description: `The ink on ${noun}, with OverrideLineColor on.`,
+		},
+		override("LineExtent"),
+		{
+			name: "LineExtent",
+			appliesWhen: overridden("LineExtent"),
+			kind: "number",
+			default: 1,
+			min: 0.05,
+			max: 1,
+			description: `How much of each of ${whose} edges its line covers, with OverrideLineExtent on.`,
+		},
+		{
+			name: "LineFade",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...LINE_FADES],
+			default: "Inherit",
+			description: `Where ${whose} lines fade; ${inherit}.`,
+		},
+		override("LineFadeLength", [{ setting: "LineFade", isNot: ["None"] }]),
+		{
+			name: "LineFadeLength",
+			appliesWhen: overridden("LineFadeLength", [{ setting: "LineFade", isNot: ["None"] }]),
+			kind: "number",
+			default: 0.15,
+			min: 0,
+			max: 1,
+			description: `How much of ${whose} lines fades, with OverrideLineFadeLength on.`,
+		},
+		override("LineOvershoot"),
+		{
+			name: "LineOvershoot",
+			appliesWhen: overridden("LineOvershoot"),
+			kind: "number",
+			default: 0,
+			min: 0,
+			max: 24,
+			unit: "px",
+			description: `How far ${whose} lines run past their corners, with OverrideLineOvershoot on.`,
+		},
+		{
+			name: "LinePressure",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...LINE_PRESSURES],
+			default: "Inherit",
+			description: `How ${whose} lines' weight runs along them; ${inherit}.`,
+		},
+		{
+			name: "BrushTexture",
+			appliesWhen: [notKept, { setting: "LineStyle", is: ["Inherit", "Brush"] }],
+			kind: "enum",
+			items: ["Inherit", ...BRUSH_TEXTURES],
+			default: "Inherit",
+			description: `The stroke of ${whose} brush lines; ${inherit}.`,
+		},
+		{
+			name: "HatchStyle",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...SKETCHBOOK_HATCH_STYLES],
+			default: "Inherit",
+			description: `How ${whose} shade is drawn; ${inherit}.`,
+		},
+		{
+			name: "ShadingStyle",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...SKETCHBOOK_SHADING_STYLES],
+			default: "Inherit",
+			description: `What ${whose} colour is laid in; ${inherit}.`,
+		},
+		override("Wash"),
+		{
+			name: "Wash",
+			appliesWhen: overridden("Wash"),
+			kind: "number",
+			default: 0.6,
+			min: 0,
+			max: 1,
+			description: `How heavy the hand that paints ${noun}, with OverrideWash on.`,
+		},
+	];
+}
+
+/** The headings both per-part classes list their settings under: the effect's, as far as they go. */
+function perPartCategories(effect: readonly string[]): RoswaalCategory[] {
+	return [
+		{ name: "Effect", settings: effect },
+		{
+			name: "Lines",
+			settings: [
+				"LineStyle",
+				"OverrideLineColor",
+				"LineColor",
+				"OverrideLineExtent",
+				"LineExtent",
+				"LineFade",
+				"OverrideLineFadeLength",
+				"LineFadeLength",
+				"OverrideLineOvershoot",
+				"LineOvershoot",
+				"LinePressure",
+				"BrushTexture",
+			],
+		},
+		{ name: "Hatching", settings: ["HatchStyle"] },
+		{ name: "Colour", settings: ["ShadingStyle", "OverrideWash", "Wash"] },
+	];
+}
+
+/**
+ * The settings an object of the per-part classes overrides (a
+ * SketchbookStyle's or a SketchbookMaterialProperties'), by name: an enum
+ * not `Inherit`, and the value of each setting whose `Override` switch is
+ * on, under its own name. The switches themselves, Enabled and Material are
+ * left out. In the class's order, so two alike are written alike.
+ */
+export function overriddenSettings(
+	known: RoswaalClass,
+	values: Readonly<Record<string, RoswaalValue>>,
+): Record<string, RoswaalValue> {
+	const out: Record<string, RoswaalValue> = {};
+	const names = new Set(known.settings.map((setting) => setting.name));
+	for (const setting of known.settings) {
+		const value = values[setting.name];
+		if (setting.kind === "enum" && setting.items[0] === "Inherit") {
+			if (typeof value === "string" && value !== "Inherit") out[setting.name] = value;
+		} else if (
+			setting.kind !== "bool" &&
+			names.has(`Override${setting.name}`) &&
+			values[`Override${setting.name}`] === true &&
+			value !== undefined
+		)
+			out[setting.name] = value;
+	}
+	return out;
 }
 
 export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
@@ -280,7 +528,19 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{ name: "Effect", settings: ["Enabled", "Intensity"] },
 			{
 				name: "Lines",
-				settings: ["LineStyle", "LineWidth", "LineColor", "LineDetail", "OutlinesTransparency"],
+				settings: [
+					"LineStyle",
+					"LineWidth",
+					"LineColor",
+					"LineDetail",
+					"OutlinesTransparency",
+					"LineExtent",
+					"LineFade",
+					"LineFadeLength",
+					"LineOvershoot",
+					"LinePressure",
+					"BrushTexture",
+				],
 			},
 			{
 				name: "Hatching",
@@ -649,6 +909,64 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description:
 					"What the sky is on the page: the sky as the place draws it, painted as everything else is; bare paper; or one soft wash of its tone.",
 			},
+			// How each line runs along its edge (1.1.0-rc.2). At their defaults
+			// the lines are drawn as they were before there were any.
+			{
+				name: "LineExtent",
+				appliesWhen: WITH_LINES,
+				kind: "number",
+				default: 1,
+				min: 0.05,
+				max: 1,
+				description: "How much of each edge its line covers, from its middle: 1 draws it whole.",
+			},
+			{
+				name: "LineFade",
+				appliesWhen: WITH_LINES,
+				kind: "enum",
+				items: LINE_FADES,
+				default: "None",
+				description: "Where the lines fade: nowhere, toward their ends, or out from their middles.",
+			},
+			{
+				name: "LineFadeLength",
+				appliesWhen: [{ setting: "LineFade", isNot: ["None"] }, ...WITH_LINES],
+				kind: "number",
+				default: 0.15,
+				min: 0,
+				max: 1,
+				description:
+					"How much of a line fades: with Ends, the share at each end; with Centre, how soon it starts from the middle.",
+			},
+			{
+				name: "LineOvershoot",
+				appliesWhen: WITH_LINES,
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 24,
+				unit: "px",
+				description:
+					"How far lines run past their corners, in pixels of a view 1080 high, as construction lines do; 0 stops them there.",
+			},
+			{
+				name: "LinePressure",
+				appliesWhen: WITH_LINES,
+				kind: "enum",
+				items: LINE_PRESSURES,
+				default: "Even",
+				description:
+					"How a line's weight runs along it: even, tapering to a point, or swelling in the middle.",
+			},
+			{
+				name: "BrushTexture",
+				appliesWhen: [{ setting: "LineStyle", is: ["Brush"] }, ...WITH_LINES],
+				kind: "enum",
+				items: BRUSH_TEXTURES,
+				default: "Smooth",
+				description:
+					"The brush's stroke: smooth, dry and streaked, or wet with ink pooled at its ends.",
+			},
 		],
 	},
 	SketchbookMaterialProperties: {
@@ -658,7 +976,8 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		appliesUnder: "SketchbookEffect",
 		icon: "material",
 		description:
-			"How one material is drawn in the SketchbookEffect it is in: its own ink, hatching, colour and wash, or left as it was.",
+			"How one material is drawn in the SketchbookEffect it is in: its own lines, hatching, colour and wash, or left as it was.",
+		categories: perPartCategories(["Enabled", "Material", "Keep"]),
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
 			{
@@ -667,86 +986,30 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "SmoothPlastic",
 				description: "The material these settings are for.",
 			},
-			{
-				name: "Keep",
-				kind: "bool",
-				default: false,
-				description: "The material is left as the place draws it, not as the page.",
-			},
-			// A switch beside each of the two that have no item to say "the
-			// effect's": a colour and a number are always some colour and some number.
-			{
-				name: "OverrideLineColor",
-				appliesWhen: [{ setting: "Keep", on: false }],
-				kind: "bool",
-				default: false,
-				description: "Whether LineColor is used over the effect's.",
-			},
-			{
-				name: "LineColor",
-				appliesWhen: [
-					{ setting: "Keep", on: false },
-					{ setting: "OverrideLineColor", on: true },
-				],
-				kind: "color",
-				default: [46, 38, 34],
-				description: "The ink on this material, with OverrideLineColor on.",
-			},
-			{
-				name: "HatchStyle",
-				appliesWhen: [{ setting: "Keep", on: false }],
-				kind: "enum",
-				items: [
-					"Inherit",
-					"Crosshatch",
-					"Parallel",
-					"Stipple",
-					"Scribble",
-					"Contour",
-					"Halftone",
-					"Woodcut",
-					"None",
-				],
-				default: "Inherit",
-				description: "How this material's shade is drawn; Inherit is the effect's.",
-			},
-			{
-				name: "ShadingStyle",
-				appliesWhen: [{ setting: "Keep", on: false }],
-				kind: "enum",
-				items: [
-					"Inherit",
-					"Wash",
-					"Flat",
-					"Pencil",
-					"Gouache",
-					"InkWash",
-					"Marker",
-					"Pastel",
-					"Screentone",
-				],
-				default: "Inherit",
-				description: "What this material's colour is laid in; Inherit is the effect's.",
-			},
-			{
-				name: "OverrideWash",
-				appliesWhen: [{ setting: "Keep", on: false }],
-				kind: "bool",
-				default: false,
-				description: "Whether Wash is used over the effect's.",
-			},
-			{
-				name: "Wash",
-				appliesWhen: [
-					{ setting: "Keep", on: false },
-					{ setting: "OverrideWash", on: true },
-				],
-				kind: "number",
-				default: 0.6,
-				min: 0,
-				max: 1,
-				description: "How heavy the hand that paints this material, with OverrideWash on.",
-			},
+			...perPartSettings("this material", "this material's", "the effect's").map(
+				(setting): RoswaalSetting =>
+					// A switch until 1.1.0-rc.2: on kept the material, and off was the
+					// effect's, which painted it.
+					setting.name === "Keep" && setting.kind === "enum"
+						? { ...setting, was: [{ name: "Keep", values: { true: "Keep", false: "Inherit" } }] }
+						: setting,
+			),
+		],
+	},
+	SketchbookStyle: {
+		name: "SketchbookStyle",
+		offeredUnder: STYLE_HOSTS,
+		appliesWithin: "Workspace",
+		appliesInside: STYLE_HOSTS,
+		needsEffect: "SketchbookEffect",
+		icon: "style",
+		explorerIcon: "rbxassetid://118337787755587",
+		description:
+			"How the part it is in, or every part in the Model it is in, is drawn by the SketchbookEffect: its own lines, hatching and colour, or left as it was.",
+		categories: perPartCategories(["Enabled", "Keep"]),
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			...perPartSettings("its parts", "its parts'", "what holds round it"),
 		],
 	},
 };

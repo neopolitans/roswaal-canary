@@ -42,10 +42,27 @@ describe("what Add Child… lists", () => {
 	it("is the engine's classes alone with the preference off, and under any other parent", () => {
 		expect(addChoices("Lighting", false)).toEqual(engineOnly("Lighting"));
 		expect(addChoices("Sky", false)).toEqual(engineOnly("Sky"));
-		for (const parent of ["Workspace", "Folder", "Part", "ReplicatedStorage"]) {
+		for (const parent of ["Workspace", "Folder", "ReplicatedStorage"]) {
 			expect(roswaalClassesFor(parent)).toEqual([]);
 			expect(addChoices(parent, true)).toEqual(engineOnly(parent));
 		}
+	});
+
+	it("offers SketchbookStyle on a part, a union or a Model alone, under Parts and the world", () => {
+		for (const parent of ["Part", "WedgePart", "MeshPart", "UnionOperation", "Model", "Seat"]) {
+			expect(roswaalClassesFor(parent).map((known) => known.name)).toEqual(["SketchbookStyle"]);
+			const listed = addChoices(parent, true);
+			expect(listed).toContain("SketchbookStyle");
+			expect(listed.filter((name) => name !== "SketchbookStyle")).toEqual(engineOnly(parent));
+			expect(addChoices(parent, false)).not.toContain("SketchbookStyle");
+			expect(addGroup("SketchbookStyle", parent, true)).toBe("Parts and the world");
+			expect(addChange(4, "SketchbookStyle", parent, true)).toEqual({
+				kind: "add",
+				index: 4,
+				roswaal: "SketchbookStyle",
+			});
+		}
+		expect(addChoices("Lighting", true)).not.toContain("SketchbookStyle");
 	});
 
 	it("adds to the engine's classes, in name order, and takes none away", () => {

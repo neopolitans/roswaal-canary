@@ -165,6 +165,7 @@ describe("SSRMaterialProperties, a material's settings in an SSREffect", () => {
 			"SSRMaterialProperties",
 			"SketchbookEffect",
 			"SketchbookMaterialProperties",
+			"SketchbookStyle",
 		]);
 		expect(known.name).toBe("SSRMaterialProperties");
 		expect(known.offeredUnder).toEqual(["SSREffect"]);

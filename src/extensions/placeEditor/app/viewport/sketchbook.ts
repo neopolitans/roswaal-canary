@@ -162,7 +162,8 @@ export interface SketchbookSettings {
 	/**
 	 * What is made of the selection. None: nothing. PaintOnly: it alone is
 	 * painted, and the rest left a drawing. Ignore: it is left as the frame
-	 * has it, and the rest is the page.
+	 * has it, and the rest is the page. PaintExcept: it alone is left a
+	 * drawing, and the rest painted.
 	 */
 	selection: SketchbookSelectionStyle;
 	/** How far the hand is steadied while the camera moves: see SketchbookFrame.moving. 0 leaves it as at rest. */
@@ -356,7 +357,30 @@ export const SKETCHBOOK_SELECTION_STYLES: readonly SketchbookSelectionStyle[] = 
 	"None",
 	"PaintOnly",
 	"Ignore",
+	"PaintExcept",
 ];
+
+/**
+ * What is made of the selection, as the page is told it: 0 nothing (None, or
+ * nothing picked), 1 it alone is painted (PaintOnly), 2 it is left as the
+ * frame has it (Ignore), 3 it alone is left a drawing (PaintExcept).
+ */
+export type SketchbookKeeping = 0 | 1 | 2 | 3;
+
+/** What is made of the selection, as `sketchbookUniforms` is told it: see SketchbookKeeping. */
+export function sketchbookKeeping(
+	selection: SketchbookSelectionStyle,
+	picked: boolean,
+): SketchbookKeeping {
+	if (!picked) return 0;
+	return selection === "PaintOnly"
+		? 1
+		: selection === "Ignore"
+			? 2
+			: selection === "PaintExcept"
+				? 3
+				: 0;
+}
 export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
@@ -1132,9 +1156,10 @@ export function sketchbookUniforms(
 	frame: SketchbookFrame,
 	/**
 	 * What is made of the selection, where there is one: 0 nothing, 1 it
-	 * alone is painted, 2 it is left as the frame has it.
+	 * alone is painted, 2 it is left as the frame has it, 3 it alone is left
+	 * a drawing.
 	 */
-	keeping: 0 | 1 | 2 = 0,
+	keeping: SketchbookKeeping = 0,
 	/** The edge fade is from the selection: there is one, and its spread is drawn. */
 	spreading = false,
 	/** Neon's glow, where the page is handed it: without, no bloom is painted. */
@@ -1580,7 +1605,7 @@ struct Sketch {
 	wash: vec4f,
 	// Hatching, its spacing, bands, the creases' reach.
 	hatch: vec4f,
-	// Edge fade, distance fade, what is made of the selection (1 it alone is painted, 2 it is left as the frame has it), pixels to one of a view 1080 high.
+	// Edge fade, distance fade, what is made of the selection (1 it alone is painted, 2 it is left as the frame has it, 3 it alone is left a drawing), pixels to one of a view 1080 high.
 	fade: vec4f,
 	// The hatching's style and the shading's, each its place in its list, how much of the picture is the page, and how far the hand is steadied for the camera moving.
 	style: vec4f,
@@ -3014,7 +3039,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// is seen as the place draws it, by as much of the pixel as is its own.
 	// Past the page's edge it is the bare paper as the rest is.
 	var alone = 0.0;
-	if (sk.fade.z > 1.5) {
+	if (sk.fade.z > 2.5) {
+		// The selection alone left a drawing, as the rest is under PaintOnly,
+		// and the rest painted as it would be.
+		paint *= 1.0 - textureLoad(keptIn, pixel, 0).r;
+	} else if (sk.fade.z > 1.5) {
 		alone = textureLoad(keptIn, pixel, 0).r * edged;
 	} else if (sk.fade.z > 0.5) {
 		// The selection alone painted: whole wherever it is on the page, as
@@ -4182,8 +4211,7 @@ export class SketchbookPasses {
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
 		const picked = !!mask || !!boxes;
-		const keeping =
-			!picked || settings.selection === "None" ? 0 : settings.selection === "Ignore" ? 2 : 1;
+		const keeping = sketchbookKeeping(settings.selection, picked);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		// The sun's maps only for a page that reads them: any other is given the blank.

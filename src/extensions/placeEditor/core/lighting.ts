@@ -591,8 +591,9 @@ export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | 
  * What a page makes of the selection. None: nothing, it is drawn as the
  * rest. PaintOnly: it alone is painted, and the rest left a drawing.
  * Ignore: it is left as the place draws it, and the rest is the page.
+ * PaintExcept: it alone is left a drawing, and the rest is painted.
  */
-export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore";
+export type SketchbookSelectionStyle = "None" | "PaintOnly" | "Ignore" | "PaintExcept";
 
 /**
  * An effect's own number from 0 to 1: from its UniqueId, which a place keeps

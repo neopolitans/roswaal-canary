@@ -689,14 +689,14 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				// click leaves the rest of the page a drawing, striking but tiring
 				// for everyday editing. It was KeepSelection, a switch, on
 				// canary.417; Ignore was IgnoreSelection for a day after.
-				items: ["None", "PaintOnly", "Ignore"],
+				items: ["None", "PaintOnly", "Ignore", "PaintExcept"],
 				default: "None",
 				was: [
 					{ name: "IgnoreSelection", values: { true: "Ignore" } },
 					{ name: "KeepSelection", values: { true: "PaintOnly" } },
 				],
 				description:
-					"What is made of the selection: nothing, as the rest of the page; it alone is painted and the rest left a drawing; or it is left as the place draws it, as a part tagged SketchbookIgnore is.",
+					"What is made of the selection: nothing, as the rest of the page; it alone is painted and the rest left a drawing; it is left as the place draws it, as a part tagged SketchbookIgnore is; or it alone is left a drawing and the rest painted.",
 			},
 			{
 				name: "HatchStyle",

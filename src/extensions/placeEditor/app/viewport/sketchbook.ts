@@ -54,6 +54,7 @@ import type {
 	SketchbookHatchBy,
 	SketchbookHatchStyle,
 	SketchbookLineFade,
+	SketchbookLineInk,
 	SketchbookLinePressure,
 	SketchbookLineStyle,
 	SketchbookMaterialSettings,
@@ -200,6 +201,14 @@ export interface SketchbookSettings {
 	spotBlacks: number;
 	/** The spot blacks' ink, as red, green and blue from 0 to 1: its own, not the lines'. */
 	spotColor: number[];
+	/**
+	 * What the lines and the hatching are inked in. Fixed: LineColor. Contrast:
+	 * LineColor where the page's colour under them is light, and its light
+	 * counterpart (its luminance mirrored, its hue kept) where it is dark,
+	 * crossing over softly about the middle; the darker of the two on the
+	 * light, so a light LineColor goes dark there. Spot blacks keep SpotColor.
+	 */
+	lineInk: SketchbookLineInk;
 	/** How many lines run in from the screen's edges toward SketchbookFrame.focus; 0 draws none. */
 	focusLines: number;
 	/**
@@ -316,6 +325,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
 	spotBlacks: 0,
 	spotColor: [46 / 255, 38 / 255, 34 / 255],
+	lineInk: "Fixed",
 	focusLines: 0,
 	hatchBy: "Tone",
 	aerialPerspective: 0,
@@ -387,6 +397,7 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Stipple",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+export const SKETCHBOOK_LINE_INKS: readonly SketchbookLineInk[] = ["Fixed", "Contrast"];
 export const SKETCHBOOK_SELECTION_STYLES: readonly SketchbookSelectionStyle[] = [
 	"None",
 	"PaintOnly",
@@ -592,6 +603,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		duotoneLight: [...effect.duotoneLight],
 		spotBlacks: effect.spotBlacks,
 		spotColor: [...(effect.spotColor ?? d.spotColor)],
+		lineInk: effect.lineInk ?? d.lineInk,
 		focusLines: effect.focusLines,
 		hatchBy: effect.hatchBy,
 		aerialPerspective: effect.aerialPerspective,
@@ -1421,8 +1433,8 @@ export function sketchbookUniforms(
 			[joining, Math.min(1, Math.max(0, s.transitionWidth)), sketchbookHaloed(s, keeping) ? 1 : 0],
 			140,
 		);
-	// The spot blacks' own ink.
-	out.set(s.spotColor.slice(0, 3), 144);
+	// The spot blacks' own ink, and what the lines and hatching are inked in.
+	out.set([...s.spotColor.slice(0, 3), Math.max(0, SKETCHBOOK_LINE_INKS.indexOf(s.lineInk))], 144);
 	return out;
 }
 
@@ -1751,7 +1763,7 @@ struct Sketch {
 	// its list (0 Automatic, each border as it was); the width, a share; and
 	// whether the selection's spread is there to meet the selection by.
 	blend: vec4f,
-	// The spot blacks' ink.
+	// The spot blacks' ink; and what the lines and hatching are inked in (LineInk: 0 Fixed, 1 Contrast).
 	spot: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
@@ -1806,6 +1818,17 @@ fn luma(c: vec3f) -> f32 {
 // still: a nib's or a hatch's own darker line beneath.
 fn lighterInk(ink: vec3f, beneath: vec3f) -> f32 {
 	return smoothstep(0.04, 0.16, luma(ink) - luma(beneath)) * smoothstep(0.2, 0.35, luma(ink));
+}
+
+// LineInk Contrast: an ink and its light counterpart (or dark, for a light
+// ink), its luminance mirrored and its hue kept, the darker of the two where
+// the page's colour beneath (tone, its luminance) is light and the lighter
+// where it is dark, crossing over softly about the middle so a tone near it
+// does not flicker between the two.
+fn contrastInk(ink: vec3f, tone: f32) -> vec3f {
+	let mirrored = clamp(ink + vec3f(1.0 - 2.0 * luma(ink)), vec3f(0.0), vec3f(1.0));
+	let inkDarker = luma(ink) <= luma(mirrored);
+	return mix(select(ink, mirrored, inkDarker), select(mirrored, ink, inkDarker), smoothstep(0.36, 0.5, tone));
 }
 
 // A colour held to what it was made from: no more of colour than base
@@ -3714,11 +3737,15 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		}
 		// A pencil skips the paper's valleys.
 		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
-		var lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
+		var hatchInk = sk.ink.rgb;
+		if (sk.spot.w > 0.5) {
+			hatchInk = contrastInk(hatchInk, luma(uncoloured));
+		}
+		var lead = mix(hatchInk, page * 0.45, select(0.4, 0.12, printed));
 		// A light ink is laid over the page, not darkened by it.
-		let leadOver = lighterInk(sk.ink.rgb, page);
+		let leadOver = lighterInk(hatchInk, page);
 		if (leadOver > 0.0) {
-			lead = mix(lead, sk.ink.rgb, leadOver);
+			lead = mix(lead, hatchInk, leadOver);
 		}
 		let pressed = select(0.7, 0.9, printed);
 		// Past the colour's edge, Hatched's pen as whole as within it.
@@ -3745,6 +3772,11 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	// waver as a hand does. Lighter where a second noise lifts the pen, and
 	// where the paper is rough.
 	let pen = i32(sk.pen.x + 0.5);
+	// The lines' ink: LineColor, or by LineInk Contrast its counterpart where the page is dark.
+	var lineHere = sk.ink.rgb;
+	if (sk.spot.w > 0.5) {
+		lineHere = contrastInk(lineHere, luma(uncoloured));
+	}
 	// A drafting pen follows a rule: it does not stray.
 	let lineAt = (p + select(stray, vec2f(0.0), pen == PEN_TECHNICAL)) / sk.size.xy;
 	let spread = 0.5 / sk.size.xy;
@@ -3770,8 +3802,8 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	// The ink takes the colour it lies on, darkened, so a thin post keeps its
 	// brown between its two lines.
 	// Under tone sheets there is no colour to take.
-	let under = select(colour * colour * 0.45, sk.ink.rgb, screentone);
-	var lineColour = mix(sk.ink.rgb, under, sk.ink.a);
+	let under = select(colour * colour * 0.45, lineHere, screentone);
+	var lineColour = mix(lineHere, under, sk.ink.a);
 	var laid = 0.92;
 	// How rough the paper is here whatever of its tooth is shown: what graphite, charcoal and a dry brush catch on.
 	let rough = (0.5 - height) * (0.6 + sk.paper.w);
@@ -3782,7 +3814,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let press = mix(0.62, 1.0, smoothstep(0.3, 0.62, twoNoises(q * 0.013 + 7.7).x));
 		let drawn = strength * press * (1.0 - (0.2 + hand * 0.9) * smoothstep(0.45, 0.8, lifted));
 		ink = smoothstep(0.05, 0.42, drawn * (1.0 - rough * 2.6));
-		lineColour = mix(mix(sk.ink.rgb, vec3f(0.3, 0.3, 0.32), 0.6), under, sk.ink.a * 0.3);
+		lineColour = mix(mix(lineHere, vec3f(0.3, 0.3, 0.32), 0.6), under, sk.ink.a * 0.3);
 		laid = 0.82;
 	} else if (pen == PEN_CHARCOAL) {
 		// Charcoal: the line again from further out, which is its thickness and
@@ -3809,7 +3841,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		) * 0.25;
 		let drawn = (strength * 0.75 + smudge * 1.15) * (1.0 - hand * 0.5 * smoothstep(0.5, 0.85, lifted));
 		ink = smoothstep(0.03, 0.8, drawn * (1.0 - rough * 2.8));
-		lineColour = mix(sk.ink.rgb * 0.8, under, sk.ink.a * 0.4);
+		lineColour = mix(lineHere * 0.8, under, sk.ink.a * 0.4);
 		laid = 0.86;
 	} else if (pen == PEN_BRUSH) {
 		// A brush: the line again from further out, and inked where the two
@@ -3835,7 +3867,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		// A drafting pen: every line whole or not there, a crease as a
 		// silhouette, in the ink's own colour, whatever the paper.
 		ink = smoothstep(0.3, 0.46, strength);
-		lineColour = sk.ink.rgb;
+		lineColour = lineHere;
 		laid = 1.0;
 	} else if (pen == PEN_GPEN) {
 		// A flexible nib: its tines spread as it is pressed, so the line
@@ -3857,14 +3889,14 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let load = (strength * 0.45 + about * 1.75) * mix(0.45, 1.2, nearby) * mix(0.8, 1.2, press);
 		let hair = smoothstep(0.52, 0.66, strength) * 0.85;
 		ink = max(smoothstep(0.45, 0.52, load), hair);
-		lineColour = sk.ink.rgb * 0.55;
+		lineColour = lineHere * 0.55;
 		laid = 1.0;
 	}
 	// A light ink is laid over what is beneath as it is: the darkening above
 	// (the colour under it, a pen's own) is for an ink darker than the page.
-	let lineOver = lighterInk(sk.ink.rgb, unlined);
+	let lineOver = lighterInk(lineHere, unlined);
 	if (lineOver > 0.0) {
-		lineColour = mix(lineColour, sk.ink.rgb, lineOver);
+		lineColour = mix(lineColour, lineHere, lineOver);
 	}
 	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo) * (1.0 - lineAir * 0.6));
 	// The lines' layer, over the other two.

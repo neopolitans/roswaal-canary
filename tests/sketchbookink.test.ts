@@ -1,7 +1,7 @@
 /**
  * SketchbookEffect's inks (sketchbook.ts, 1.1.0-rc.8): SpotColor, the spot
- * blacks' own ink beside LineColor; and a light ink laid over the page, not
- * darkened into it. As settings, as the page is told them, and as its
+ * blacks' own ink beside LineColor; a light ink laid over the page, not
+ * darkened into it; and LineInk, the lines' ink by the page beneath. As settings, as the page is told them, and as its
  * shader reads them.
  *
  * What the page looks like with each is drawn on Dawn by the harness the
@@ -13,6 +13,7 @@ import { ROSWAAL_CLASSES, type RoswaalSetting } from "../src/core/rbx/roswaalObj
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_LINE_INKS,
 	SKETCHBOOK_PAGE_WGSL,
 	type SketchbookSettings,
 	sketchbookPageWgsl,
@@ -136,5 +137,40 @@ describe("A light ink", () => {
 		const extended = lines(sketchbookPageWgsl(true));
 		expect(extended).toMatch(/lighterInk\(lineInk, unlined\)|lighterInk\(lineHere, unlined\)/);
 		expect(extended).not.toContain("sk.ink.rgb");
+	});
+});
+
+describe("SketchbookEffect's LineInk", () => {
+	it("is Fixed or Contrast under the lines' heading, after LineColor, Fixed unless set", () => {
+		expect(setting("LineInk")).toMatchObject({ kind: "enum", items: ["Fixed", "Contrast"], default: "Fixed" });
+		expect([...SKETCHBOOK_LINE_INKS]).toEqual(["Fixed", "Contrast"]);
+		const lines = heading("LineInk");
+		expect(lines?.name).toBe("Lines");
+		expect(lines?.settings[lines.settings.indexOf("LineInk") - 1]).toBe("LineColor");
+		expect(SKETCHBOOK_DEFAULTS.lineInk).toBe("Fixed");
+		expect(sketchbookSettings(EFFECT_DEFAULTS).lineInk).toBe("Fixed");
+		expect(sketchbookSettings({ ...EFFECT_DEFAULTS, lineInk: "Contrast" }).lineInk).toBe("Contrast");
+	});
+
+	it("is told to the page beside the spot blacks' ink, 0 for Fixed", () => {
+		expect(told()[147]).toBe(0);
+		expect(told({ lineInk: "Contrast" })[147]).toBe(1);
+	});
+
+	it("chooses the lines' and the hatching's ink by the colour beneath, and leaves spot blacks theirs", () => {
+		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
+			// The counterpart: the ink's luminance mirrored, its hue kept, the two crossing over softly.
+			expect(wgsl).toContain("let mirrored = clamp(ink + vec3f(1.0 - 2.0 * luma(ink)), vec3f(0.0), vec3f(1.0));");
+			expect(wgsl).toContain("smoothstep(0.36, 0.5, tone)");
+			const chosen = wgsl.match(/= contrastInk\((\w+), luma\(uncoloured\)\);/g) ?? [];
+			expect(chosen).toEqual([
+				"= contrastInk(hatchInk, luma(uncoloured));",
+				"= contrastInk(lineHere, luma(uncoloured));",
+			]);
+			// Only for Contrast.
+			expect(wgsl.match(/if \(sk\.spot\.w > 0\.5\) \{\s+\w+ = contrastInk/g)).toHaveLength(2);
+			const fill = wgsl.slice(wgsl.indexOf("// Spot blacks:"), wgsl.indexOf("// The hatching's layer"));
+			expect(fill).not.toContain("contrastInk");
+		}
 	});
 });

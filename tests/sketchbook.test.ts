@@ -45,6 +45,7 @@ import {
 	SKETCHBOOK_FROM_LEVEL,
 	SKETCHBOOK_HATCH_BY,
 	SKETCHBOOK_HATCH_STYLES,
+	SKETCHBOOK_LINE_INKS,
 	SKETCHBOOK_LINE_STYLES,
 	SKETCHBOOK_PALETTES,
 	SKETCHBOOK_PAPER_SIZE,
@@ -272,6 +273,7 @@ describe("SketchbookEffect, the class", () => {
 			"TransitionStyle:enum",
 			"TransitionWidth:number",
 			"SpotColor:color",
+			"LineInk:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -290,6 +292,7 @@ describe("SketchbookEffect, the class", () => {
 			["Smooth", "Dry", "Wet"],
 			[...SKETCHBOOK_FOCUS_SHAPES],
 			[...SKETCHBOOK_TRANSITION_STYLES],
+			[...SKETCHBOOK_LINE_INKS],
 		]);
 	});
 

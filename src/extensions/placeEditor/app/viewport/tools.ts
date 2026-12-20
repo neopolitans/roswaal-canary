@@ -64,6 +64,11 @@ export type WheelScroll =
 export interface ScrollWay {
 	/** A trackpad orbits the other way. */
 	invertOrbit?: boolean;
+	/**
+	 * A Mac's trackpad: its sideways orbit is turned round, which is the way
+	 * the author found right on a MacBook, where up and down already were.
+	 */
+	mac?: boolean;
 }
 
 /** The camera's least distance from the point it orbits: see `zoomThrough`. */
@@ -133,7 +138,7 @@ export function wheelScroll(
 	// The fingers' way, as a drag: content follows them.
 	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
 	const turn = way.invertOrbit ? 0.6 : -0.6;
-	return { kind: "orbit", dx: dx * turn, dy: dy * turn };
+	return { kind: "orbit", dx: dx * (way.mac ? -turn : turn), dy: dy * turn };
 }
 
 /**

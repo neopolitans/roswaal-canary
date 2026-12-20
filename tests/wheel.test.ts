@@ -12,7 +12,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { COMPACT_QUERY } from "../src/app/panels.js";
-import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
+import {
+	DEFAULTS,
+	isMac,
+	readPreferences,
+	WHEEL_CHOICES,
+	wheelAction,
+} from "../src/app/preferences.js";
 import {
 	GesturePinch,
 	MIN_DIST,
@@ -213,6 +219,32 @@ describe("a trackpad's orbit in the 3D view", () => {
 			);
 			expect(source).not.toContain("webkitDirectionInvertedFromDevice");
 		}
+	});
+
+	it("turns a Mac's sideways orbit round, and leaves up and down", () => {
+		// The author on a MacBook (1.1.0-rc.6): up and down were right, sideways was not.
+		expect(wheelScroll(ev(stroke), 600, true, { mac: true })).toEqual({
+			kind: "orbit",
+			dx: 4 * 0.6,
+			dy: 6 * -0.6,
+		});
+		// Invert orbit turns both round from there.
+		expect(wheelScroll(ev(stroke), 600, true, { mac: true, invertOrbit: true })).toEqual({
+			kind: "orbit",
+			dx: 4 * -0.6,
+			dy: 6 * 0.6,
+		});
+		// Pan and speed are the same on a Mac.
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, { mac: true })).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(isMac("MacIntel")).toBe(true);
+		expect(isMac("macOS")).toBe(true);
+		expect(isMac("iPad")).toBe(false);
+		expect(isMac("Win32")).toBe(false);
+		expect(isMac("CrOS")).toBe(false);
 	});
 
 	it("turns the orbit round with Invert orbit, and nothing else", () => {

@@ -471,6 +471,11 @@ export function wheelAction(choice: WheelChoice, platform = currentPlatform()): 
 	return /Mac|iPhone|iPad|iPod|Chrome ?OS|CrOS/i.test(platform) ? "pan" : "zoom";
 }
 
+/** Whether this is a Mac: its trackpad orbits sideways the other way (`ScrollWay.mac`). */
+export function isMac(platform = currentPlatform()): boolean {
+	return /Mac/i.test(platform) && !/iPhone|iPad|iPod/i.test(platform);
+}
+
 function currentPlatform(): string {
 	if (typeof navigator === "undefined") return "";
 	const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;

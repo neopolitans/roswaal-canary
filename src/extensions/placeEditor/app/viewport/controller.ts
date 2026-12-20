@@ -354,7 +354,7 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
-import { readPreferences, wheelAction } from "../../../../app/preferences.js";
+import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
@@ -6903,6 +6903,7 @@ export class ViewportController {
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
 		let invertOrbit = false;
+		const mac = isMac();
 		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
 		// no Ctrl+wheel follows it and the page does not zoom. Fingers on the
 		// glass pinch by their pointers, above, so a gesture with any pointer
@@ -6938,7 +6939,7 @@ export class ViewportController {
 					invertOrbit = prefs.invertOrbit;
 				}
 				scrollAt = e.timeStamp;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { invertOrbit });
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { invertOrbit, mac });
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));

@@ -343,6 +343,32 @@ export class UnionCache {
 	readonly surfaces = new Map<string, SceneMesh | null>();
 	/** Each union built, by its asset, paint and made size. */
 	readonly builds = new Map<string, Built>();
+	/** Those not built, by the same, as a scene's budget was spent before them. */
+	readonly unbuilt = new Set<string>();
+}
+
+/** What a union is built by: its asset, paint and made size, the last none where it has no box to draw a surface in. */
+function buildKey(use: SceneUnion): string {
+	const made = boxed(use) ? madeSize(use) : undefined;
+	return `${use.asset}\n${JSON.stringify(use.paint)}\n${made?.join() ?? ""}`;
+}
+
+/**
+ * Whether drawing `scene`'s unions now would build none, as `cache` holds
+ * every one already, or found the budget spent before it: a quick draw.
+ */
+export function unionsBuilt(
+	scene: PlaceScene,
+	models: ReadonlyMap<string, readonly RbxInstance[]>,
+	cache: UnionCache,
+): boolean {
+	const done = new Set(scene.unionsDrawn ?? []);
+	for (const use of scene.unions ?? []) {
+		if (done.has(use.id) || !models.has(use.asset)) continue;
+		const key = buildKey(use);
+		if (!cache.builds.has(key) && !cache.unbuilt.has(key)) return false;
+	}
+	return true;
 }
 
 /** What drawing unions adds to a scene. */
@@ -552,7 +578,7 @@ function boxed(use: SceneUnion): boolean {
  * they are drawn as one shape a colour, a mesh of the faces they keep in its
  * box's unit space (`made`, the size it was made at, as madeOf gives it, or
  * none where it has no box), whose row is the union's own box; the rest are
- * its parts' rows, to be moved by its frame. Says whether a cut could not be
+ * its parts' rows, to be moved by its frame; and whether a cut could not be
  * made.
  */
 function seal(local: Added, made: number[] | undefined, added: Added, tree: CsgNode): Built {
@@ -848,13 +874,13 @@ export function* unionSteps<T extends PlaceScene>(
 	let numbers = 0;
 	let placed = 0;
 	for (const use of ready) {
-		const made = boxed(use) ? madeSize(use) : undefined;
-		const key = `${use.asset}\n${JSON.stringify(use.paint)}\n${made?.join() ?? ""}`;
+		const key = buildKey(use);
 		let built = cache.builds.get(key) ?? lacking.get(key);
 		if (!built && rows < budget.rows && numbers < budget.numbers) {
 			const roots = models.get(use.asset) ?? [];
 			// Its parts in its own space first, to be made one surface there.
 			const local: Added = { ...added, solid: empty(), seeThrough: empty() };
+			const made = boxed(use) ? madeSize(use) : undefined;
 			const drawn = drawChildData(
 				roots,
 				IDENTITY,
@@ -869,6 +895,7 @@ export function* unionSteps<T extends PlaceScene>(
 			if (drawn.missing) built.missed = true;
 			built.lacking = drawn.lacking;
 			(built.lacking ? lacking : cache.builds).set(key, built);
+			cache.unbuilt.delete(key);
 			yield;
 		}
 		if (
@@ -885,6 +912,7 @@ export function* unionSteps<T extends PlaceScene>(
 			if (built.missed) cuts.push(use.id);
 		} else {
 			// Past what this tab can hold: its box, in its paint.
+			if (!built) cache.unbuilt.add(key);
 			const box = boxRow(use);
 			if (box) {
 				added[box.set].block.push(box.row);

@@ -91,6 +91,7 @@ import {
 	assetsMissing,
 	assetsPending,
 	assetWords,
+	unionBoxesText,
 } from "./viewport/assetProgress.js";
 import {
 	type Snap,
@@ -627,7 +628,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				)}
 			<div className="vp-above">
 				<div className="vp-above-left">
-					<AssetCard assets={state.assets} />
+					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 					<RenderBadge render={state.render} />
 				</div>
 				<div className="vp-cluster">
@@ -942,6 +943,16 @@ export function PlaceSummary({
 												? `${summary.meshes.toLocaleString()}, ${(summary.meshes - summary.meshesDrawn).toLocaleString()} as their boxes`
 												: `${summary.meshes.toLocaleString()}, as their boxes`,
 									],
+									...((summary.unions > 0
+										? [
+												[
+													"Unions",
+													summary.unionBoxes > 0
+														? `${summary.unions.toLocaleString()}, ${summary.unionBoxes.toLocaleString()} as their boxes: too many to build in this tab`
+														: summary.unions.toLocaleString(),
+												],
+											]
+										: []) as [string, string][]),
 									["Seen through", `${summary.translucent.toLocaleString()}, blended`],
 									["Left out", `${summary.transparent.toLocaleString()} fully transparent`],
 								]}
@@ -992,7 +1003,7 @@ function useFailureWhy(): { reason: string; count: number; others: number } | un
 	return top ? { reason: top.reason, count: top.count, others: list.length - 1 } : undefined;
 }
 
-function AssetCard({ assets }: { assets: AssetProgress | null }) {
+function AssetCard({ assets, boxed }: { assets: AssetProgress | null; boxed: number }) {
 	const why = useFailureWhy();
 	const [phase, setPhase] = useState<"hidden" | "shown" | "fading">("hidden");
 	/** Whether the card is up: read by the effect, which does not follow it. */
@@ -1001,9 +1012,10 @@ function AssetCard({ assets }: { assets: AssetProgress | null }) {
 	/** The last counts settled on, so the same ones are not shown twice. */
 	const seen = useRef("");
 	const pending = assets ? assetsPending(assets) : 0;
-	const missing = assets ? assetsMissing(assets) : 0;
+	// Unions drawn as their boxes are said as long as what did not come.
+	const missing = assets ? assetsMissing(assets) + boxed : 0;
 	const counted = assets
-		? `${assets.needed}:${assets.uploaded}:${assets.failed}:${assets.signIn}:${assets.unavailable}`
+		? `${assets.needed}:${assets.uploaded}:${assets.failed}:${assets.signIn}:${assets.unavailable}:${boxed}`
 		: "";
 	useEffect(() => {
 		if (!counted) {
@@ -1027,7 +1039,10 @@ function AssetCard({ assets }: { assets: AssetProgress | null }) {
 		};
 	}, [counted, pending, missing]);
 	if (!assets || phase === "hidden") return null;
-	const { head, notes } = assetWords(assets, why);
+	const words = assetWords(assets, why);
+	const head = words.head;
+	const boxes = unionBoxesText(boxed);
+	const notes = boxes ? [...words.notes, boxes] : words.notes;
 	const share = (n: number) => `${Math.min(100, (n / Math.max(1, assets.needed)) * 100)}%`;
 	return (
 		<div
@@ -2204,8 +2219,9 @@ function ProfileSection({
 
 /** Live: what the last frame took, and the last 240 frames' times. Polled only while shown. */
 function LiveSection({ controller }: { controller: ViewportController }) {
-	const { backend, assets } = useViewport(controller);
+	const { backend, assets, summary } = useViewport(controller);
 	const why = useFailureWhy();
+	const boxes = unionBoxesText(summary?.unionBoxes ?? 0);
 	const [stats, setStats] = useState<RenderStats | null>(null);
 	useEffect(() => {
 		setStats(controller.renderStats());
@@ -2281,6 +2297,7 @@ function LiveSection({ controller }: { controller: ViewportController }) {
 							[
 								`${assets.uploaded.toLocaleString()} of ${assets.needed.toLocaleString()} loaded`,
 								...assetWords(assets, why).notes,
+								...(boxes ? [boxes] : []),
 							].join(", "),
 						],
 					]}

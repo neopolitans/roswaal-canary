@@ -17,6 +17,7 @@ import {
 	addUnionsInSteps,
 	type SceneUnion,
 	UnionCache,
+	unionsBuilt,
 } from "../src/extensions/placeEditor/core/unions.js";
 import { syntheticPlace } from "./unionsSynthetic.js";
 
@@ -64,6 +65,17 @@ describe("many unions over a few assets", () => {
 		const again = addUnions(scene, models, undefined, cache);
 		expect(byUnion(again)).toEqual(byUnion(first));
 		expect(again.unionCuts).toEqual(first.unionCuts);
+	});
+
+	it("says when drawing again would build nothing, the budget's boxes counted", () => {
+		const cache = new UnionCache();
+		expect(unionsBuilt(scene, models, cache)).toBe(false);
+		addUnions(scene, models, undefined, cache);
+		expect(unionsBuilt(scene, models, cache)).toBe(true);
+		const tight = new UnionCache();
+		addUnions(scene, models, { rows: 50, numbers: 1e9 }, tight);
+		expect(tight.unbuilt.size).toBeGreaterThan(0);
+		expect(unionsBuilt(scene, models, tight)).toBe(true);
 	});
 
 	it("adds a surface once for all the copies of one union", () => {

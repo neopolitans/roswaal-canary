@@ -14,7 +14,16 @@ import { effectTextures } from "../../core/effects.js";
 import { type LightingParams, SKY_FACES, skyImagesMean } from "../../core/lighting.js";
 import type { FileMesh } from "../../core/mesh.js";
 import { type PlaceScene, SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
-import { addUnions, unionOutline, unionsWaiting } from "../../core/unions.js";
+import {
+	addUnions,
+	addUnionsInSteps,
+	TOUCH_UNION_BUDGET,
+	UNION_BUDGET,
+	UnionCache,
+	unionOutline,
+	unionsBuilt,
+	unionsWaiting,
+} from "../../core/unions.js";
 import {
 	autoBuildWanted,
 	markShadersBuilt,
@@ -371,6 +380,9 @@ export interface ViewportState {
 		/** Seen through: Transparency above 0, or ForceField. */
 		translucent: number;
 		transparent: number;
+		/** Unions, and of them those drawn as their boxes: too many to build in this tab. */
+		unions: number;
+		unionBoxes: number;
 		notes: [string, string][];
 	} | null;
 	/** The steps a drag of the handles keeps to, in studs and degrees, each on or off. */
@@ -901,6 +913,7 @@ export class ViewportController {
 		// author's video, 15 Dec 2026).
 		const drawn = this.unionsNow(place);
 		this.place = drawn;
+		this.unionsBoxed(drawn);
 		view.setScene(drawn);
 		this.loadLooks(view, drawn);
 		this.loadImages(view, place);
@@ -963,6 +976,8 @@ export class ViewportController {
 				meshesDrawn: 0,
 				translucent: SCENE_KINDS.reduce((n, k) => n + place.translucent[k].count, 0),
 				transparent: place.transparent,
+				unions: place.unions?.length ?? 0,
+				unionBoxes: place.unionBoxes?.length ?? 0,
 				notes: this.lightingNotes(place.lighting),
 			},
 		});
@@ -1711,6 +1726,12 @@ export class ViewportController {
 	/** Unions' ChildData, kept for the session by the SolidModel asset that held it. */
 	private unionModels = new Map<string, readonly RbxInstance[]>();
 
+	/** Unions built from them, kept for the session: an edit places them again rather than building them. */
+	private unionCache = new UnionCache();
+
+	/** How much unions may add to a scene: less on a tablet, a phone or a device short of memory. */
+	private unionBudget = touchScreen() || lowMemory() ? TOUCH_UNION_BUDGET : UNION_BUDGET;
+
 	/**
 	 * The place's unions: each outlined by its own box, and drawn as the parts
 	 * it was made from once Sign in with Roblox has its SolidModel asset. The
@@ -1725,7 +1746,17 @@ export class ViewportController {
 		if ((place.unions ?? []).length === 0) return place;
 		const waiting = unionsWaiting(place);
 		if (waiting.length === 0 || waiting.some((asset) => !this.unionModels.has(asset))) return place;
-		return addUnions(place, this.unionModels);
+		// Only where each is built already: building thousands would hold the page.
+		if (!unionsBuilt(place, this.unionModels, this.unionCache)) return place;
+		return addUnions(place, this.unionModels, this.unionBudget, this.unionCache);
+	}
+
+	/** The Properties summary's count of unions drawn as their boxes, from the scene drawn. */
+	private unionsBoxed(drawn: PlaceScene): void {
+		const summary = this.state.summary;
+		const boxes = drawn.unionBoxes?.length ?? 0;
+		if (summary && summary.unionBoxes !== boxes)
+			this.set({ summary: { ...summary, unionBoxes: boxes } });
 	}
 
 	/** `drawnAlready`: `unionsNow` put them in the scene given, so only the tally is left. */
@@ -1745,21 +1776,29 @@ export class ViewportController {
 						})
 						.catch(() => {})
 				: Promise.resolve();
-		void arrived.then(() => {
+		// A newer place, or a drag under way or a step shown ahead of the host's
+		// place, which a union drawn now would undo: drawn with the next place.
+		const stale = () => this.view !== view || this.host !== place || !!this.drag || this.ahead;
+		void arrived.then(async () => {
 			for (const asset of waiting) {
 				if (this.unionModels.has(asset)) this.tally.arrive(`union:${asset}`);
 				else this.tally.fail(`union:${asset}`);
 			}
-			// A newer place, or a drag under way or a step shown ahead of the host's
-			// place, which a union drawn now would undo: drawn with the next place.
-			if (this.view !== view || this.host !== place || this.drag || this.ahead) return;
+			if (stale()) return;
 			if (drawnAlready) {
 				for (const asset of waiting) this.tally.give(`union:${asset}`);
 				return;
 			}
-			const drawn = addUnions(place, this.unionModels);
+			// A slice at a time, so the page answers while thousands are built.
+			const drawn = await addUnionsInSteps(place, this.unionModels, {
+				budget: this.unionBudget,
+				cache: this.unionCache,
+				stale,
+			});
+			if (!drawn || stale()) return;
 			for (const asset of waiting)
 				if (this.unionModels.has(asset)) this.tally.give(`union:${asset}`);
+			this.unionsBoxed(drawn);
 			if (drawn === place) return;
 			this.place = drawn;
 			view.setScene(drawn);

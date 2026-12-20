@@ -10,6 +10,7 @@ import {
 	assetsPending,
 	assetWords,
 	notLoadedText,
+	unionBoxesText,
 } from "../src/extensions/placeEditor/app/viewport/assetProgress.js";
 
 describe("AssetTally", () => {
@@ -179,5 +180,15 @@ describe("what a report says was not loaded", () => {
 		const none = { needed: 4, missing: 0 };
 		expect(notLoadedText({ meshes: none, unions: none, images: none })).toBeNull();
 		expect(notLoadedText(undefined)).toBeNull();
+	});
+});
+
+describe("unions drawn as their boxes", () => {
+	it("are said plainly, and not at all when there are none", () => {
+		expect(unionBoxesText(0)).toBeNull();
+		expect(unionBoxesText(1)).toBe("1 union drawn as a box: too many to build in this tab");
+		expect(unionBoxesText(3200)).toBe(
+			`${(3200).toLocaleString()} unions drawn as boxes: too many to build in this tab`,
+		);
 	});
 });

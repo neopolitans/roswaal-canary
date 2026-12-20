@@ -207,9 +207,16 @@ fn waterSees(p: vec3f, dir: vec3f) -> vec3f {
 // The waves' slope at a point on the water: two layers of the wave texture,
 // each looked up once, scrolled their own ways.
 fn waveSlope(p: vec2f) -> vec2f {
-	let a = textureSample(waveMap, waveSampler, p * wu.scale.x + wu.scroll.xy).xy * 2.0 - 1.0;
-	let b = textureSample(waveMap, waveSampler, p * wu.scale.y + wu.scroll.zw).xy * 2.0 - 1.0;
-	return (a + b * 0.6) * wu.look.x;
+	// Each layer turned off the grid, and off the other, so their waves'
+	// crests line up with neither: no checks where they cross.
+	let pa = vec2f(p.x * 0.96 - p.y * 0.28, p.x * 0.28 + p.y * 0.96);
+	let pb = vec2f(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6);
+	let a = textureSample(waveMap, waveSampler, pa * wu.scale.x + wu.scroll.xy).xy * 2.0 - 1.0;
+	let b = textureSample(waveMap, waveSampler, pb * wu.scale.y + wu.scroll.zw).xy * 2.0 - 1.0;
+	// Back from each layer's turn to the world's.
+	let wa = vec2f(a.x * 0.96 + a.y * 0.28, -a.x * 0.28 + a.y * 0.96);
+	let wb = vec2f(b.x * 0.6 + b.y * 0.8, -b.x * 0.8 + b.y * 0.6);
+	return (wa + wb * 0.6) * wu.look.x;
 }
 @fragment fn fsWater(i: WOut) -> @location(0) vec4f {
 	let slope = waveSlope(i.world.xz);
@@ -294,9 +301,14 @@ void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = logDepth();
 #endif
-	vec2 sa = texture(waveMap, vWorld.xz * W[3].x + W[2].xy).xy * 2.0 - 1.0;
-	vec2 sb = texture(waveMap, vWorld.xz * W[3].y + W[2].zw).xy * 2.0 - 1.0;
-	vec2 slope = (sa + sb * 0.6) * W[1].x;
+	vec2 p = vWorld.xz;
+	vec2 pa = vec2(p.x * 0.96 - p.y * 0.28, p.x * 0.28 + p.y * 0.96);
+	vec2 pb = vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6);
+	vec2 sa = texture(waveMap, pa * W[3].x + W[2].xy).xy * 2.0 - 1.0;
+	vec2 sb = texture(waveMap, pb * W[3].y + W[2].zw).xy * 2.0 - 1.0;
+	vec2 wa = vec2(sa.x * 0.96 + sa.y * 0.28, -sa.x * 0.28 + sa.y * 0.96);
+	vec2 wb = vec2(sb.x * 0.6 + sb.y * 0.8, -sb.x * 0.8 + sb.y * 0.6);
+	vec2 slope = (wa + wb * 0.6) * W[1].x;
 	vec3 toEye = L[6].xyz - vWorld;
 	float d = length(toEye);
 	vec3 v = toEye / max(d, 1e-4);

@@ -579,7 +579,7 @@ export function underWater(blocks: Iterable<WaterBlock>, eye: readonly number[])
 }
 
 /**
- * Roswaal's own tiling wave texture: the slopes of a sum of sixteen waves
+ * Roswaal's own tiling wave texture: the slopes of a sum of twenty-four waves
  * whose whole numbers of crests across fit the tile, so it tiles, each of a
  * fixed random direction and phase, larger waves steeper. x and y slopes in
  * red and green (0.5 flat), every mip level made by averaging, for a mipmapped
@@ -594,9 +594,9 @@ export function waveSlopeMaps(size = 128): Uint8Array[] {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 	const waves: { kx: number; ky: number; a: number; phase: number }[] = [];
-	while (waves.length < 16) {
-		const kx = Math.round((rand() * 2 - 1) * 7);
-		const ky = Math.round((rand() * 2 - 1) * 7);
+	while (waves.length < 24) {
+		const kx = Math.round((rand() * 2 - 1) * 9);
+		const ky = Math.round((rand() * 2 - 1) * 9);
 		const k = Math.hypot(kx, ky);
 		if (k < 1.5) continue;
 		waves.push({ kx, ky, a: 1 / k ** 1.6, phase: rand() * Math.PI * 2 });

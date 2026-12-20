@@ -28,6 +28,7 @@ export const SCENE_FIELDS = [
 	"unions",
 	"unionsDrawn",
 	"unionCuts",
+	"unionBoxes",
 	"effects",
 	"gizmos",
 	"highlights",

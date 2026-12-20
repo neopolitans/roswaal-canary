@@ -46,6 +46,7 @@ import {
 	type PlaceScene,
 	SCENE_STRIDE,
 } from "../src/extensions/placeEditor/core/scene.js";
+import { chooseNodes, type NodeInfo } from "../src/extensions/placeEditor/core/terrainLod.js";
 import {
 	packTerrainLook,
 	type TerrainBlock,
@@ -53,6 +54,8 @@ import {
 	terrainLooks,
 } from "../src/extensions/placeEditor/core/terrainScene.js";
 import {
+	coarserSides,
+	stitchWater,
 	WATER_DEFAULT,
 	type WaterBlock,
 	type WaterLook,
@@ -634,6 +637,83 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 		savePng("lake-sketchbook", wet, ...size);
 		expect(v.view.gpuErrors()).toEqual([]);
 		expect(differ(wet, dry, ...size, DEEP)).toBeGreaterThan(0.01);
+		v.view.destroy();
+	}, 600_000);
+
+	it("draws a sea in levels of detail as it draws it whole at the finest, without a seam", async () => {
+		// A sea 8 chunks a side, 16 to 48 studs deep over a rolling sand floor.
+		const bytes = gridOf([0, 0, 0], [7, 0, 7], (x, y, z) => {
+			const h = 4 + 8 * (0.5 + 0.5 * Math.sin(x / 40) * Math.cos(z / 50));
+			if (y + 1 <= h) return { m: SAND, q: 255 };
+			if (y < h) return { m: SAND, q: Math.max(0, Math.round((h - y) * 255) - 1) };
+			if (y < LEVEL) return { m: WATER, q: 255 };
+			return { m: AIR, q: 0 };
+		});
+		const looks = terrainLooks(null, null);
+		const solid = new TerrainMesher(bytes, Uint32Array.from(looks, packTerrainLook));
+		const water = new WaterMesher(solid.source, solid.cache, solid.pyramid);
+		const ground = [...solid.blocks.keys()].flatMap((k) => solid.mesh(k) ?? []) as TerrainBlock[];
+		const finest = [...water.blocks.keys()].flatMap((k) => water.mesh(k) ?? []) as WaterBlock[];
+		// Chosen as the loader chooses them, from a camera low over the sea's corner, with rings
+		// half a node wide, so four levels meet in the frame.
+		const eye = [60, 90, 60];
+		const levels = water.levels.map(
+			(l) =>
+				new Map(
+					[...l].map(([key, n]) => [
+						key,
+						{ key, level: n.level, at: n.at, chunks: n.chunks.length / 3 },
+					]),
+				),
+		) as Map<string, NodeInfo>[];
+		const known = new Map<string, number>();
+		const meshes = new Map<string, WaterBlock>();
+		let pick = chooseNodes(levels, eye, 1e9, known, 0.5);
+		for (let round = 0; round < 12; round++) {
+			pick = chooseNodes(levels, eye, 1e9, known, 0.5);
+			const missing = pick.nodes.filter((n) => !known.has(n.key));
+			if (missing.length === 0) break;
+			for (const n of missing) {
+				const b = water.mesh(n.key);
+				known.set(n.key, b?.triangles ?? 0);
+				if (b) meshes.set(n.key, b);
+			}
+		}
+		const drawn = new Set(pick.nodes.map((n) => n.key).filter((k) => meshes.has(k)));
+		const mixed = [...drawn].map((k) => {
+			const b = meshes.get(k)!;
+			const indices = stitchWater(b, coarserSides(k, drawn));
+			return { ...b, indices, triangles: indices.length / 3 };
+		});
+		expect(new Set(mixed.map((b) => b.level)).size).toBeGreaterThan(2);
+		const triangles = (list: WaterBlock[]) => list.reduce((s, b) => s + b.triangles, 0);
+		expect(triangles(mixed)).toBeLessThan(triangles(finest) / 3);
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size, true);
+		v.view.setTerrain(ground);
+		v.view.setWaterLook({ ...WATER_DEFAULT, waveSize: 0 });
+		v.view.water.clock = 5;
+		const camera: Camera = { eye, at: [700, 40, 520], near: 0.5, far: 5000, fovY: FOV_Y };
+		v.view.setWater(finest);
+		const whole = await v.drawn(lighting, camera);
+		v.view.setWater(mixed);
+		const lod = await v.drawn(lighting, camera);
+		savePng("sea-finest", whole, ...size);
+		savePng("sea-levels", lod, ...size);
+		const [w, h] = size;
+		const map = new Uint8Array(w * h * 4);
+		let far = 0;
+		for (let i = 0; i < whole.length; i += 4) {
+			const d = Math.abs(lum(whole, i) - lum(lod, i));
+			map.set([Math.min(255, d * 2550), Math.min(255, d * 2550), Math.min(255, d * 2550), 255], i);
+			if (d > 0.1) far++;
+		}
+		savePng("sea-levels-difference-x10", map, w, h);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// The same sea: on the whole alike, and no pixel where a gap would show the floor or the sky.
+		expect(differ(whole, lod, w, h, [0, 0.45, 1, 1])).toBeLessThan(0.01);
+		expect(far / (w * h)).toBeLessThan(0.0005);
 		v.view.destroy();
 	}, 600_000);
 

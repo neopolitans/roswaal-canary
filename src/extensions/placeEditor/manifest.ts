@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.158.0",
+	version: "0.158.1",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.158.1",
+			roswaal: "1.1.0-rc.5",
+			date: "2026-12-20",
+			text: "Safari (macOS) trackpad pinch: the 3D view listens for gesturestart/change/end (GesturePinch in tools.ts), cancels them and zooms by each scale's ratio to the last; wheels during a pinch are ignored; gestures while a pointer is down are left to pointer pinch (iPad). Cause: pageZoom.ts cancels gesture events (canary.403), so WebKit's ctrl+wheel from each gesture (createFromGesture, r277772) was suppressed except after gestureend.",
+		},
 		{
 			version: "0.158.0",
 			roswaal: "1.1.0-rc.4",

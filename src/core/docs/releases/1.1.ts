@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.5",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 5: a trackpad pinch zooms the 3D view smoothly in Safari on a Mac.",
+		fixed: [
+			"In Safari on a Mac, a trackpad pinch zooms the 3D view with the fingers instead of one step a pinch.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.4",
 		date: "2026-12-20",
 		headline:

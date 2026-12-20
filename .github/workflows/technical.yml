@@ -1,0 +1,124 @@
+# Publishes Roswaal Technical as its own site: technical.roswaal.app.
+#
+# Called by `neopolitans/roswaal-technical` (once `neopolitans/roswaal-spec`),
+# which lends it a Pages site with the domain and keeps the specification's
+# drafts that have been superseded, as published, under `drafts/<draft>/`. The
+# site and the current draft are built from Roswaal's source here -- the
+# specification's tables are generated from that source -- and the archived
+# drafts are laid in at `/specification/<draft>/` unchanged, so a citation of
+# an old draft never moves.
+#
+# Only for roswaal-technical, and roswaal-spec while it is renamed. Run in this
+# repository it would publish over this repository's own Pages site, so the
+# job refuses to.
+name: Roswaal Technical
+
+on:
+  workflow_call:
+    inputs:
+      source:
+        description: The repository to build the current draft from.
+        type: string
+        default: neopolitans/Roswaal
+
+# Read-only, except for `deploy`, which alone publishes: the build -- `npm ci`
+# and the build scripts -- never holds that right.
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # A build from the canary is a preview: it links into the canary's docs and
+  # keeps itself out of search indexes.
+  ROSWAAL_CHANNEL: ${{ inputs.source == 'neopolitans/roswaal-canary' && 'canary' || 'stable' }}
+
+jobs:
+  build:
+    if: github.repository == 'neopolitans/roswaal-technical' || github.repository == 'neopolitans/roswaal-spec'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source
+        env:
+          SOURCE: ${{ inputs.source }}
+        run: |
+          case "$SOURCE" in
+            neopolitans/Roswaal|neopolitans/roswaal-canary) ;;
+            *) echo "::error::source must be neopolitans/Roswaal or neopolitans/roswaal-canary, not '$SOURCE'"; exit 1 ;;
+          esac
+
+      # Roswaal, to build the current draft from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.source }}
+          path: roswaal
+          persist-credentials: false
+
+      # roswaal-technical, for the drafts it keeps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: published
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: roswaal/package-lock.json
+
+      - run: npm ci
+        working-directory: roswaal
+
+      # The archived drafts, by folder name, so the switcher on every page
+      # lists them.
+      - name: Find the archived drafts
+        id: drafts
+        run: |
+          list=""
+          if [ -d published/drafts ]; then
+            list=$(find published/drafts -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | paste -sd, -)
+          fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+      - name: Build the site and the current draft
+        working-directory: roswaal
+        env:
+          ROSWAAL_SPEC_DRAFTS: ${{ steps.drafts.outputs.list }}
+        run: npm run build:technical
+
+      # An archived draft is laid in exactly as it was published, over any copy
+      # the build made of the same draft.
+      - name: Lay in the archived drafts
+        run: |
+          # Folders only: a note beside them stays in the repository.
+          for draft in published/drafts/*/; do
+            [ -d "$draft" ] || continue
+            rm -rf "roswaal/dist-technical/specification/$(basename "$draft")"
+            cp -R "$draft" "roswaal/dist-technical/specification/$(basename "$draft")"
+          done
+
+      # The archived drafts' pages get the Content-Security-Policy the current
+      # draft's already carry. A page that has it is left as it is.
+      - name: Put the policy in every page
+        working-directory: roswaal
+        run: npm run build:policy -- dist-technical
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: roswaal/dist-technical
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Publishing to Pages, and proving to it which branch this run is from.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

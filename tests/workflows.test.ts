@@ -54,7 +54,7 @@ describe("the workflows' rights", () => {
 	});
 
 	it("still give it to each deploy job", () => {
-		for (const file of ["pages.yml", "spec.yml"]) {
+		for (const file of ["pages.yml", "technical.yml", "spec.yml"]) {
 			expect(publishingGrants(workflow(file))).toEqual([
 				{ right: "pages", where: "deploy" },
 				{ right: "id-token", where: "deploy" },
@@ -118,15 +118,33 @@ describe("the right to write to the repository", () => {
 	});
 });
 
-describe("the specification's workflow", () => {
-	const text = workflow("spec.yml");
+describe("Roswaal Technical's workflow", () => {
+	const text = workflow("technical.yml");
 
 	it("puts the policy into every page after the archived drafts are laid in", () => {
 		const laidIn = text.indexOf("name: Lay in the archived drafts");
-		const policy = text.indexOf("npm run build:policy -- dist-spec");
+		const policy = text.indexOf("npm run build:policy -- dist-technical");
 		const upload = text.indexOf("uses: actions/upload-pages-artifact@");
 		expect(laidIn).toBeGreaterThan(-1);
 		expect(policy).toBeGreaterThan(laidIn);
 		expect(upload).toBeGreaterThan(policy);
+	});
+
+	it("lays the archived drafts in under /specification/", () => {
+		expect(text).toContain(
+			'cp -R "$draft" "roswaal/dist-technical/specification/$(basename "$draft")"',
+		);
+	});
+
+	it("runs for roswaal-technical, and roswaal-spec while it is renamed", () => {
+		expect(text).toContain(
+			"if: github.repository == 'neopolitans/roswaal-technical' || github.repository == 'neopolitans/roswaal-spec'",
+		);
+	});
+
+	it("is what the specification's old workflow calls", () => {
+		expect(workflow("spec.yml")).toContain(
+			"uses: neopolitans/Roswaal/.github/workflows/technical.yml@main",
+		);
 	});
 });

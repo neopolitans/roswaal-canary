@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.160.0",
+	version: "0.161.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.161.0",
+			roswaal: "1.1.0-rc.8",
+			date: "2026-12-20",
+			text: "Water: core/terrainWater.ts (Surface Nets quads where water meets air, filled from each voxel's floor, shoreline byte, per-vertex depth) + app/viewport/water.ts (depth tint, Fresnel to sky/scene cube, sun glint, two wave lookups, underwater fog via u.fog.z 2), budget 150k/600k. browserCap.ts (30 Hz cap detection; Automatic reads work not interval; benchmark browserCap). Settings stall: SMAA tables destroyed, AA/half-size shaders built once, Sketchbook pipelines kept (tests/settingsleak.test.ts). Capture: showSelection() keeps pickedIds/selection boxes while outlines hide. readClouds: wind [0,0].",
+		},
 		{
 			version: "0.160.0",
 			roswaal: "1.1.0-rc.7",

@@ -63,7 +63,14 @@ function sceneAssetOf(raw: string): string | undefined {
 
 import { tagsOf } from "../../../core/rbx/attributes.js";
 import { type RbxInstance, stringProp } from "../../../core/rbx/dom.js";
-import type { RoswaalValue } from "../../../core/rbx/roswaalObjects.js";
+import { usedStyle } from "../../../core/rbx/roswaalDrawn.js";
+import {
+	overriddenSettings,
+	ROSWAAL_CLASSES,
+	type RoswaalValue,
+	roswaalObject,
+	STYLE_HOSTS,
+} from "../../../core/rbx/roswaalObjects.js";
 import { type SceneEffects, sceneEffects } from "./effects.js";
 import { type SceneGizmos, sceneGizmos } from "./gizmos.js";
 import { MATERIAL_SHADE, MATERIALS, materialIndex, reflectanceShown } from "./materials.js";
@@ -225,6 +232,73 @@ export function sketchbookIgnored(
 	};
 	if (workspace) visit(workspace, false);
 	return { parts: parts.sort((a, b) => a - b), tagged };
+}
+
+/** The instances a style is the settings of: see STYLE_HOSTS. */
+const STYLE_HOST_SET: ReadonlySet<string> = new Set(STYLE_HOSTS);
+
+/** The order a set's settings are written in: the style's own, so two alike are written alike. */
+const STYLE_ORDER: readonly string[] = ROSWAAL_CLASSES.SketchbookStyle.settings.map((s) => s.name);
+
+/** Whether `inst` is a SketchbookStyle, used or not. */
+export function isSketchbookStyle(inst: RbxInstance): boolean {
+	return inst.className === "Folder" && roswaalObject(inst)?.known?.name === "SketchbookStyle";
+}
+
+/**
+ * Each drawn part's SketchbookStyle overrides under `workspace`, as
+ * `PlaceScene.sketchStyles` has them (see `SketchStyles`): worked out from
+ * Workspace down, each instance's own over what holds round it, setting by
+ * setting. A Part or a Model's level is the style it uses (`usedStyle`);
+ * any instance tagged SketchbookIgnore adds `Keep: "Keep"` to its level,
+ * over its own style's Keep. Undefined where no part has any. `held` is how
+ * many styles and tagged instances there are, used or not, so a place with
+ * none is not walked again at every change.
+ */
+export function sketchbookStyled(
+	workspace: RbxInstance | undefined,
+	idOf: (inst: RbxInstance) => number | undefined,
+): { styles?: SketchStyles; held: number } {
+	const found: { row: number; set: Record<string, RoswaalValue> }[] = [];
+	let held = 0;
+	const visit = (inst: RbxInstance, outer: Record<string, RoswaalValue> | undefined) => {
+		if (isSketchbookStyle(inst)) held++;
+		let level: Record<string, RoswaalValue> | undefined;
+		if (STYLE_HOST_SET.has(inst.className)) {
+			const style = usedStyle(inst);
+			const own = style?.known ? overriddenSettings(style.known, style.values) : {};
+			if (Object.keys(own).length > 0) level = own;
+		}
+		if (sketchbookIgnores(inst)) {
+			held++;
+			level = { ...level, Keep: "Keep" };
+		}
+		const set = level ? { ...outer, ...level } : outer;
+		if (set && STYLED_ROWS.has(inst.className)) {
+			const row = idOf(inst);
+			if (row !== undefined) found.push({ row, set });
+		}
+		for (const child of inst.children) visit(child, set);
+	};
+	if (workspace) visit(workspace, undefined);
+	if (found.length === 0) return { held };
+	found.sort((a, b) => a.row - b.row);
+	const sets: Record<string, RoswaalValue>[] = [];
+	const setOf = new Map<string, number>();
+	const rows: number[] = [];
+	for (const { row, set } of found) {
+		const ordered: Record<string, RoswaalValue> = {};
+		for (const name of STYLE_ORDER) if (Object.hasOwn(set, name)) ordered[name] = set[name];
+		const key = JSON.stringify(ordered);
+		let at = setOf.get(key);
+		if (at === undefined) {
+			at = sets.length;
+			setOf.set(key, at);
+			sets.push(ordered);
+		}
+		rows.push(row, at);
+	}
+	return { styles: { sets, rows }, held };
 }
 
 /**
@@ -492,6 +566,9 @@ export const PARTS: ReadonlySet<string> = new Set([
 	"MeshPart",
 ]);
 
+/** What draws rows of its own id, to be styled: the parts, and a union's parts, drawn by its id. */
+const STYLED_ROWS: ReadonlySet<string> = new Set([...PARTS, "UnionOperation"]);
+
 type Frame = { position: number[]; rotation: number[] };
 
 /** `a` then `b`, each a row-major 3x3. */
@@ -697,6 +774,8 @@ export function buildPlaceScene(
 	if (camera) scene.camera = camera;
 	const ignored = sketchbookIgnored(workspace, idOf).parts;
 	if (ignored.length > 0) scene.sketchIgnore = ignored;
+	const styled = sketchbookStyled(workspace, idOf).styles;
+	if (styled) scene.sketchStyles = styled;
 	return scene;
 }
 

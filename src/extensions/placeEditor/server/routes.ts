@@ -87,12 +87,15 @@ function sceneAnswer(scenes: PlaceScenes, loaded: LoadedPlace, since: string) {
 				patch: true,
 				changed: patch.changed,
 				// Highlights gone are null: JSON would drop an undefined, and the viewer keep the old.
-				// The parts a SketchbookEffect leaves alone, the same.
+				// The parts a SketchbookEffect leaves alone, and the parts' own styles, the same.
 				fields: {
 					...patch.fields,
 					...("highlights" in patch.fields ? { highlights: patch.fields.highlights ?? null } : {}),
 					...("sketchIgnore" in patch.fields
 						? { sketchIgnore: patch.fields.sketchIgnore ?? null }
+						: {}),
+					...("sketchStyles" in patch.fields
+						? { sketchStyles: patch.fields.sketchStyles ?? null }
 						: {}),
 				},
 				kinds: encode(patch.kinds),

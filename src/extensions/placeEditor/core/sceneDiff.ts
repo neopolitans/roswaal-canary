@@ -32,6 +32,7 @@ export const SCENE_FIELDS = [
 	"gizmos",
 	"highlights",
 	"sketchIgnore",
+	"sketchStyles",
 ] as const;
 
 export type SceneField = (typeof SCENE_FIELDS)[number];
@@ -192,5 +193,7 @@ export function applyScenePatch(scene: PlaceScene, patch: ScenePatch): PlaceScen
 	if ("highlights" in patch.fields && !patch.fields.highlights) delete out.highlights;
 	// And the parts a SketchbookEffect leaves alone, as they go.
 	if ("sketchIgnore" in patch.fields && !patch.fields.sketchIgnore) delete out.sketchIgnore;
+	// And the parts' own styles.
+	if ("sketchStyles" in patch.fields && !patch.fields.sketchStyles) delete out.sketchStyles;
 	return out;
 }

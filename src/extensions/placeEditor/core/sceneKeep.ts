@@ -50,6 +50,7 @@ import { gizmoOf, type SceneAttachment, type SceneJoint } from "./gizmos.js";
 import {
 	fillRows,
 	highlightGhosts,
+	isSketchbookStyle,
 	lightOf,
 	MESH_SLOT,
 	PARTS,
@@ -62,11 +63,13 @@ import {
 	type SceneHighlight,
 	type SceneImage,
 	type SceneMesh,
+	type SketchStyles,
 	sceneBounds,
 	sceneCamera,
 	sceneHighlights,
 	sketchbookIgnored,
 	sketchbookIgnores,
+	sketchbookStyled,
 	workspaceHighlights,
 } from "./scene.js";
 import { SCENE_FIELDS, type SceneField, type ScenePatch, sameGhosts } from "./sceneDiff.js";
@@ -163,7 +166,9 @@ const CAMERA = 512;
 const HIGHLIGHTS = 1024;
 /** `sketchIgnore`: the parts a SketchbookEffect leaves as they are. */
 const IGNORED = 2048;
-const ALL = 4095;
+/** `sketchStyles`: each part's own SketchbookStyle overrides. */
+const STYLED = 4096;
+const ALL = 8191;
 
 /** Which of those each of a patch's fields is made from; none for what only a whole build changes. */
 const FIELD_FROM: Record<SceneField, number> = {
@@ -183,6 +188,7 @@ const FIELD_FROM: Record<SceneField, number> = {
 	gizmos: GIZMOS,
 	highlights: HIGHLIGHTS,
 	sketchIgnore: IGNORED,
+	sketchStyles: STYLED,
 };
 
 /** One list of rows, and the place in the walk of the instance each row is. */
@@ -542,6 +548,13 @@ export class KeptScene {
 	private ignoreTagged = 0;
 	/** The parts a SketchbookEffect leaves as they are, as the scene has them; none for none. */
 	private ignored: number[] | undefined;
+	/**
+	 * How many SketchbookStyles and tagged instances there are: with none,
+	 * and none among a change, nothing is looked for.
+	 */
+	private styleHeld = 0;
+	/** Each part's own styles, as the scene has them; none for none. */
+	private styled: SketchStyles | undefined;
 
 	private constructor(
 		private workspace: RbxInstance | undefined,
@@ -554,6 +567,7 @@ export class KeptScene {
 		kept.walk();
 		kept.rehighlight();
 		kept.reignore();
+		kept.restyle();
 		for (let slot = 0; slot < kept.nodes.length; slot++) kept.work(slot);
 		kept.assemble();
 		return kept;
@@ -583,6 +597,7 @@ export class KeptScene {
 		kept.walk();
 		kept.rehighlight();
 		kept.reignore();
+		kept.restyle();
 		const slotOf = slotsByRef(old.refs);
 		const gone = slotOf(removed);
 		const goneFrom = gone === undefined ? -1 : old.first[gone];
@@ -703,6 +718,7 @@ export class KeptScene {
 		for (const slot of this.rehighlight()) again.add(slot);
 		if (!alike(lit, this.highlights) || ghosts > 0 !== this.ghosts > 0) dirt |= HIGHLIGHTS;
 		if (this.reignore(set)) dirt |= IGNORED;
+		if (this.restyle(set)) dirt |= STYLED;
 		for (const slot of again) {
 			const code = this.code[slot];
 			const extra = this.extra[slot];
@@ -752,6 +768,7 @@ export class KeptScene {
 		this.number();
 		for (const slot of this.rehighlight()) again.add(slot);
 		this.reignore();
+		this.restyle();
 		// Whatever holds an id besides a row's own.
 		this.extra.forEach((extra, slot) => {
 			if (
@@ -834,6 +851,26 @@ export class KeptScene {
 		this.ignoreTagged = found.tagged;
 		this.ignored = found.parts.length > 0 ? found.parts : undefined;
 		return !alike(was, this.ignored);
+	}
+
+	/**
+	 * Each part's own styles, found again, and whether they are others than
+	 * they were. After `changed` alone were set, nothing is looked for unless
+	 * the place had a style or a tagged instance, or one of them is one now:
+	 * a style's settings, where it is and what it is in are all read whole.
+	 */
+	private restyle(changed?: readonly RbxInstance[]): boolean {
+		if (
+			changed &&
+			this.styleHeld === 0 &&
+			!changed.some((inst) => sketchbookIgnores(inst) || isSketchbookStyle(inst))
+		)
+			return false;
+		const was = this.styled;
+		const found = sketchbookStyled(this.workspace, this.idOf);
+		this.styleHeld = found.held;
+		this.styled = found.styles;
+		return !alike(was, this.styled);
 	}
 
 	/** Each instance's place in `nodes`. */
@@ -1104,6 +1141,7 @@ export class KeptScene {
 			if (this.ghosts > 0) base.ghosts = pack(2);
 		}
 		if (this.ignored) base.sketchIgnore = this.ignored;
+		if (this.styled) base.sketchStyles = this.styled;
 		if (this.unions.length === 0) {
 			this.scene = base;
 			return;

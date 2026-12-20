@@ -184,6 +184,12 @@ export interface ChunkMesh {
 	normals: Float32Array;
 	materials: Uint8Array;
 	indices: Uint16Array;
+	/**
+	 * Studs along its side: CHUNK_STUDS for a chunk's own voxels; a coarser
+	 * level's chunk (terrainLod.ts) is that times its voxels' scale, and its
+	 * x, y and z count chunks of that side.
+	 */
+	side?: number;
 }
 
 /** Samples along the window's side: the chunk, two before it and two after (normals read one past the cells). */
@@ -202,6 +208,10 @@ for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);
 const material = new Uint8Array(W * W * W);
+/** Under this a sample is empty, for thinSheets: a stored byte of 0 is 1/255 full. */
+const EMPTY = 0.01;
+/** Each sample's occupancy as filled, for thinSheets to read its neighbours' before any is changed. */
+const sheetFrom = new Float32Array(W * W * W);
 /** 1 where a sample is past half full, else 0: the samples' sides, read by cells and edges. */
 const inside = new Uint8Array(W * W * W);
 const cellVertex = new Int32Array(CELLS * CELLS * CELLS);
@@ -211,6 +221,14 @@ const outMaterials = new Uint8Array(CELLS * CELLS * CELLS);
 const outIndices = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3 * 6);
 
 const at = (x: number, y: number, z: number) => ((z + LEAD) * W + (y + LEAD)) * W + (x + LEAD);
+
+/**
+ * The window meshed, for a coarser level to fill as fillWindow fills it from
+ * a chunk's own voxels (terrainLod.ts): each sample's occupancy, 0 to 1, and
+ * material, `at` a sample's place, `side` samples along a side and `lead`
+ * of them before the chunk's first.
+ */
+export const WINDOW = { density, material, at, side: W, lead: LEAD };
 
 /** The window round chunk (cx, cy, cz) filled from it and its 26 neighbours. */
 function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): boolean {
@@ -281,6 +299,52 @@ const OTHER = [
  */
 export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number): ChunkMesh | null {
 	if (!fillWindow(cache, cx, cy, cz)) return null;
+	return meshWindow(cx, cy, cz, VOXEL_STUDS);
+}
+
+/**
+ * A sheet one voxel thick, under half full (an ocean floor at a quarter):
+ * no sample past half full, so no surface, and it was dropped. A sample
+ * with something in it whose samples above and below are both empty is a
+ * sheet (only empty: a steep slope's voxels stacked under half full are
+ * not, and are left as they are), drawn as thick as it is full: d voxels thick for
+ * occupancy d, its crossings d / 2 of a voxel either side of it, which
+ * linear interpolation to the empty samples round it gives for
+ * 0.5 / (1 - d / 2). A full one is as it was (1), a quarter-full one a
+ * quarter of a voxel thick. One pass over the samples, each changed from its
+ * own and its two neighbours' alone, before any vertex is placed.
+ */
+function thinSheets(): void {
+	const up = W;
+	sheetFrom.set(density);
+	for (let z = 0; z < W; z++)
+		for (let y = 1; y < W - 1; y++) {
+			let i = (z * W + y) * W;
+			for (let x = 0; x < W; x++, i++) {
+				const d = sheetFrom[i];
+				if (d <= 0 || d >= 1) continue;
+				if (sheetFrom[i - up] <= EMPTY && sheetFrom[i + up] <= EMPTY)
+					density[i] = ISO / (1 - d / 2);
+			}
+		}
+}
+
+/**
+ * The surface through WINDOW as it was filled, for chunk (cx, cy, cz) of
+ * samples `voxel` studs apart: VOXEL_STUDS for a chunk's own, more for a
+ * coarser level's. Null where it has none. Each vertex's material is its
+ * fullest solid corner's; with `nearest`, its least full solid corner's, as
+ * a coarser level's are: a coarse voxel a little under the surface holds
+ * what is under the surface's own (Rock under two voxels of Grass).
+ */
+export function meshWindow(
+	cx: number,
+	cy: number,
+	cz: number,
+	voxel: number,
+	nearest = false,
+): ChunkMesh | null {
+	thinSheets();
 	for (let i = 0; i < inside.length; i++) inside[i] = density[i] > ISO ? 1 : 0;
 	const step = [1, W, W * W];
 	cellVertex.fill(-1);
@@ -330,7 +394,7 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 				let ny = 0;
 				let nz = 0;
 				let best = -1;
-				let fullest = -1;
+				let fullest = Number.NEGATIVE_INFINITY;
 				for (let k = 0; k < 8; k++) {
 					const c = CORNER[k];
 					const i = base + c[0] + c[1] * W + c[2] * W * W;
@@ -342,8 +406,10 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 					ny += w * g[k * 3 + 1];
 					nz += w * g[k * 3 + 2];
 					// The fullest solid corner gives the material; the first of equals.
-					if ((mask >> k) & 1 && density[i] > fullest) {
-						fullest = density[i];
+					// A coarser level's, the least full: its voxels nearest the surface.
+					const score = nearest ? -density[i] : density[i];
+					if ((mask >> k) & 1 && score > fullest) {
+						fullest = score;
 						best = material[i];
 					}
 				}
@@ -363,9 +429,9 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 				const v = vertices++;
 				cellVertex[((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1)] = v;
 				// A sample sits at its voxel's middle: half a voxel in from the corner.
-				outPositions[v * 3] = (x + px + 0.5) * VOXEL_STUDS;
-				outPositions[v * 3 + 1] = (y + py + 0.5) * VOXEL_STUDS;
-				outPositions[v * 3 + 2] = (z + pz + 0.5) * VOXEL_STUDS;
+				outPositions[v * 3] = (x + px + 0.5) * voxel;
+				outPositions[v * 3 + 1] = (y + py + 0.5) * voxel;
+				outPositions[v * 3 + 2] = (z + pz + 0.5) * voxel;
 				outNormals[v * 3] = -nx / len;
 				outNormals[v * 3 + 1] = -ny / len;
 				outNormals[v * 3 + 2] = -nz / len;
@@ -415,6 +481,8 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 					n += 6;
 				}
 			}
+	// Vertices only in the border cells, whose quads a neighbour draws: nothing here.
+	if (n === 0) return null;
 	return {
 		x: cx,
 		y: cy,
@@ -423,6 +491,7 @@ export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number)
 		normals: outNormals.slice(0, vertices * 3),
 		materials: outMaterials.slice(0, vertices),
 		indices: outIndices.slice(0, n),
+		side: voxel * CHUNK_SIZE,
 	};
 }
 

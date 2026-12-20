@@ -17,6 +17,7 @@
 
 import type { PlaceScene } from "../../core/scene.js";
 import { SCENE_KINDS, SCENE_STRIDE } from "../../core/scene.js";
+import type { TerrainFill } from "./terrainFill.js";
 
 /** A cell's side, in studs: the light grid's finest, and Studio's Soft voxels'. */
 export const OCC_CELL = 4;
@@ -179,10 +180,16 @@ export class Occupancy {
 	private buckets = new Map<string, number[]>();
 	/** Boxes too large to list by bucket. */
 	private wide: number[] = [];
+	/** Terrain's voxels, each a cell's share as it is (terrainFill.ts); none without terrain. */
+	terrain: TerrainFill | null = null;
 
-	/** The solid parts of a scene, each as the box it is turned in, MeshParts aside. */
-	static fromScene(scene: PlaceScene): Occupancy {
+	/**
+	 * The solid parts of a scene, each as the box it is turned in, MeshParts
+	 * aside; and `terrain`'s voxels where it is given.
+	 */
+	static fromScene(scene: PlaceScene, terrain: TerrainFill | null = null): Occupancy {
 		const occ = new Occupancy();
+		occ.terrain = terrain;
 		const min = [0, 0, 0];
 		const max = [0, 0, 0];
 		const axes = new Array<number>(9);
@@ -324,6 +331,7 @@ export class Occupancy {
 					}
 				}
 		}
+		this.terrain?.addTo(fill, min, count);
 		const out = new Uint8Array(fill.length);
 		for (let k = 0; k < fill.length; k++) out[k] = Math.round(Math.min(1, fill[k]) * 255);
 		return out;

@@ -124,6 +124,10 @@ describe("the place's shader", () => {
 	 * (1.1.0-rc.7, 20 Dec 2026): a place without terrain draws as it did.
 	 * Under terrain's water the fog takes the whole pixel (u.fog.z 2, set
 	 * only with the eye below the water; 1.1.0-rc.8): elsewhere as it was.
+	 * Terrain's own vertex entry (vsTerrain), a flat blend varying, and its
+	 * materials blended across a triangle and its skirts lit as the ground,
+	 * behind the TERRAIN override (terrain/lod, 20 Dec 2026); the parts'
+	 * grain is worked out as before, their frames byte for byte rc.4's.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -132,12 +136,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			97464,
-			"0da24ff5c267201344c720ce16f4f98682cb62161f63d81fb9aacff67edc61b0",
+			101343,
+			"1a83dbb842815e5aa88ccd3133ff1910091428a74c38106c7e8e4dbf447b9454",
 		]);
 		expect(hash(true)).toEqual([
-			97480,
-			"76b629ebd4f90efcaef8b58af722322eb4e20ea906f58ce5225b28d04e68967f",
+			101359,
+			"32b7ec543565229f45add23cbae6d54a69f9f2ea1d11781865b7708ce7cdac4b",
 		]);
 	});
 });

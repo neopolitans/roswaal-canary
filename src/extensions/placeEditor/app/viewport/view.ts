@@ -26,6 +26,7 @@ import { lookAt, type Mat4, multiply } from "./math.js";
 import type { Probe, StageFrame, StageSink } from "./profile.js";
 import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatures.js";
 import type { SsrQuality } from "./ssr.js";
+import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
 
 export interface Camera {
@@ -217,9 +218,16 @@ export interface ViewRenderer {
 	/**
 	 * Terrain's blocks, each drawn as a part is (see `terrainScene.ts`),
 	 * given whole each time: a block the view holds already, the same
-	 * object, is kept as it is. Kept across `setScene`.
+	 * object, is kept as it is. Kept across `setScene`. `swap` where they
+	 * draw the same ground as before, at other levels of detail only.
 	 */
-	setTerrain?(blocks: readonly TerrainBlock[]): void;
+	setTerrain?(blocks: readonly TerrainBlock[], swap?: boolean): void;
+	/**
+	 * What terrain fills of the light grid's cells (terrainFill.ts), for its
+	 * paths to lights; `terrainFillChanged` when more of it has come in.
+	 */
+	setTerrainFill?(fill: TerrainFill | null): void;
+	terrainFillChanged?(): void;
 	/** Whether the place's post effects are drawn: Settings › Graphics. */
 	setPostEffects(on: boolean): void;
 	/** The quality level's render distance and sun shadows: see quality.ts. */
@@ -1103,6 +1111,14 @@ export function unionBox(
 		min: a.min.map((v, i) => Math.min(v, b.min[i])),
 		max: a.max.map((v, i) => Math.max(v, b.max[i])),
 	};
+}
+
+/** Each terrain block's box, six numbers (lowest corner, highest); none for none. */
+export function terrainBoxesOf(blocks: readonly TerrainBlock[]): Float32Array | null {
+	if (blocks.length === 0) return null;
+	const out = new Float32Array(blocks.length * 6);
+	blocks.forEach((b, i) => out.set([...b.min, ...b.max], i * 6));
+	return out;
 }
 
 /** The box round terrain's blocks; none for none. */

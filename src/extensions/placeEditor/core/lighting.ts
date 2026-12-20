@@ -78,10 +78,24 @@ export interface LightingParams {
 	 * shows Roblox's built-in sun. A sun image of the place's own is not drawn yet.
 	 */
 	skyboxSun: boolean;
+	/** Terrain's Clouds, where there are some and they are Enabled: see readClouds. */
+	clouds?: CloudsParams;
 	/** The place's post effects that are on, from Lighting and from the Camera. */
 	post: PostEffects;
 	/** What lights the place, for the Properties summary: a name and what it is. */
 	notes: [string, string][];
+}
+
+/** A place's Clouds, as the view draws them (viewport/clouds.ts). */
+export interface CloudsParams {
+	/** Cover, 0 to 1: how much of the sky they fill. */
+	cover: number;
+	/** Density, 0 to 1: how thick and opaque they are. */
+	density: number;
+	/** Color, linear. */
+	colour: number[];
+	/** Workspace.GlobalWind's x and z, studs a second: they drift with it. */
+	wind: [number, number];
 }
 
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -857,6 +871,12 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	if (sky) notes.push(["Sky", skybox ? "Its images, once downloaded" : "Not all six images named"]);
 	const effects = effectNames(post);
 	if (effects) notes.push(["Post effects", effects]);
+	const clouds = readClouds(workspace);
+	if (clouds)
+		notes.push([
+			"Clouds",
+			`Cover ${+clouds.cover.toFixed(2)}, Density ${+clouds.density.toFixed(2)}`,
+		]);
 
 	return {
 		sun,
@@ -891,8 +911,29 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		...(skybox ? { skybox } : {}),
 		...(sunImage && !moon ? { sunImage: { asset: sunImage, size } } : {}),
 		skyboxSun: ownSun(sky),
+		...(clouds ? { clouds } : {}),
 		post,
 		notes,
+	};
+}
+
+/**
+ * The Clouds under Workspace's Terrain, where there are some and they are
+ * Enabled: Cover, Density and Color as Studio's defaults have them where the
+ * file leaves one out (Cover 0.5, Density 0.7, white, read from Studio), and
+ * GlobalWind's x and z.
+ */
+export function readClouds(workspace: RbxInstance | undefined): CloudsParams | undefined {
+	const terrain = workspace?.children.find((c) => c.className === "Terrain");
+	const clouds = terrain?.children.find((c) => c.className === "Clouds");
+	if (!clouds || !prop(clouds, "Enabled", true)) return undefined;
+	const unit = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+	const wind = prop<number[]>(workspace, "GlobalWind", [0, 0, 0]);
+	return {
+		cover: unit(prop(clouds, "Cover", 0.5)),
+		density: unit(prop(clouds, "Density", 0.7)),
+		colour: linRgb(prop(clouds, "Color", [1, 1, 1])),
+		wind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
 	};
 }
 

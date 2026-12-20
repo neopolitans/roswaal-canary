@@ -315,6 +315,19 @@ const CLASSES: Record<string, Record<string, Prop>> = {
 	Folder: {
 		IconTint: color(0, 0, 0),
 	},
+	// Read from the binary model Studio writes for a fresh one: Color is a
+	// Color3, a float a channel, not a part's byte a channel.
+	Clouds: {
+		Color: color(1, 1, 1),
+		Cover: float(0.5),
+		Density: float(0.7),
+		Enabled: bool(true),
+	},
+	// A service is never added; its entry is what Properties shows where a
+	// place Roswaal wrote stores none, so the preview's wind can be set there.
+	Workspace: {
+		GlobalWind: vector3(0, 0, 0),
+	},
 	Configuration: {},
 	Script: {},
 	LocalScript: {},

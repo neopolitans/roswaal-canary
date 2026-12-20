@@ -1,0 +1,279 @@
+/**
+ * Terrain's grass in the 3D view, what both renderers share: which tufts
+ * (core/terrainGrass.ts) are drawn from where the camera is, how tall, and
+ * how they sway, written as the rows a part's shape is drawn with.
+ *
+ * Tufts stand on the finest level's nodes the view draws, within a reach
+ * of the camera that the Quality level sets (grassAtLevel). Near the camera
+ * every tuft is drawn; farther, fewer, by each tuft's rank, and each grows
+ * out of the ground as its rank comes in and sinks back into it toward the
+ * reach's end, so none pops in or out. At rest they stand still and the
+ * rows are written again only as the camera moves; with the GlobalWind
+ * preview on, as Studio's editor does not show, they sway with
+ * Workspace.GlobalWind, gusts running across them downwind.
+ */
+
+import { MATERIALS } from "../../core/materials.js";
+import { SCENE_STRIDE } from "../../core/scene.js";
+import {
+	GRASS_STUDS,
+	type GrassLook,
+	type GrassTufts,
+	grassTufts,
+	TUFT_FLOATS,
+	type TuftMesh,
+	tuftMesh,
+} from "../../core/terrainGrass.js";
+import { TERRAIN_ID, type TerrainBlock } from "../../core/terrainScene.js";
+
+/** How grass is drawn at a Quality level, on a device. */
+export interface GrassQuality {
+	/** Studs from the camera the farthest tuft stands. */
+	reach: number;
+	/** Tufts to a square stud of Grass, near the camera. */
+	perStud: number;
+	/** Tufts drawn at most. */
+	most: number;
+}
+
+/**
+ * Grass by Quality level: none below Level 6; from it a short reach, thin;
+ * more of both at Levels 10, 15 and Roswaal's 22. On a touch screen its
+ * reach is cut to 0.6, its tufts to 0.6 a stud and 0.35 in all: a tablet's
+ * GPU pays for every blade in the depth pass and again when it is shaded.
+ */
+export function grassAtLevel(level: number, touch: boolean): GrassQuality | null {
+	if (level < 6) return null;
+	const q: GrassQuality =
+		level >= 22
+			? { reach: 100, perStud: 2.6, most: 60_000 }
+			: level >= 15
+				? { reach: 70, perStud: 2.2, most: 24_000 }
+				: level >= 10
+					? { reach: 55, perStud: 1.8, most: 14_000 }
+					: { reach: 36, perStud: 1.2, most: 6_000 };
+	if (!touch) return q;
+	return {
+		reach: Math.round(q.reach * 0.6),
+		perStud: q.perStud * 0.6,
+		most: Math.round(q.most * 0.35),
+	};
+}
+
+/** Share of the reach out to which every tuft is drawn; past it, fewer, down to FAR_SHARE at its end. */
+const NEAR = 0.3;
+const FAR_SHARE = 0.3;
+/** How wide, in rank, a tuft's growing out of the ground is. */
+const GROW = 0.08;
+/** How far the camera moves before the rows are written again at rest, studs. */
+const MOVE = 0.25;
+
+/** A run of rows for the renderers' culling: where they are, and the box round them. */
+export interface GrassRun {
+	first: number;
+	count: number;
+	min: number[];
+	max: number[];
+}
+
+/** What a renderer is given to draw: the rows, how many, and each node's run. */
+export interface GrassRows {
+	rows: Float32Array;
+	count: number;
+	runs: GrassRun[];
+}
+
+/**
+ * What a renderer holds of the grass: the ground's nodes and the grass's
+ * look as it was given them, and the rows each frame draws.
+ */
+export class GrassState {
+	look: GrassLook | null = null;
+	/** Workspace.GlobalWind, studs a second. */
+	wind: [number, number, number] = [0, 0, 0];
+	/** Whether the GlobalWind preview is on: grass sways only then. */
+	preview = false;
+	quality: GrassQuality | null = null;
+	/** Set for a capture: the time, seconds, the grass sways at. */
+	clock: number | null = null;
+	private blocks: TerrainBlock[] = [];
+	private readonly tufts = new WeakMap<TerrainBlock, { perStud: number; tufts: GrassTufts }>();
+	private meshFor: { key: string; mesh: TuftMesh } | null = null;
+	private rowsOut = new Float32Array(0);
+	private wordsOut = new Uint32Array(0);
+	/** What the last rows were written for: see rows. */
+	private wrote: string | null = null;
+	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
+	/** Tufts drawn in the last rows, for Properties. */
+	drawn = 0;
+
+	/** The ground's nodes as given the view: the finest level's carry grass. */
+	setBlocks(blocks: readonly TerrainBlock[]): void {
+		this.blocks = blocks.filter((b) => b.level === 0);
+		this.wrote = null;
+	}
+
+	/** Whether grass is to be drawn at all: Decoration on, and the level draws it. */
+	get on(): boolean {
+		return !!this.look?.on && !!this.quality && this.blocks.length > 0;
+	}
+
+	/** Whether the grass sways, so each frame differs from the last. */
+	swaying(): boolean {
+		return this.on && this.preview && (this.wind[0] !== 0 || this.wind[2] !== 0) && this.drawn > 0;
+	}
+
+	/** Seconds since this view began, or the capture's. */
+	time(): number {
+		if (this.clock !== null) return this.clock;
+		return ((typeof performance === "undefined" ? 0 : performance.now()) - this.start) / 1000;
+	}
+
+	/** The tuft's shape for the grass's colour; null before any node with Grass is near. */
+	mesh(): TuftMesh | null {
+		return this.meshFor?.mesh ?? null;
+	}
+
+	private tuftsOf(block: TerrainBlock, perStud: number): GrassTufts {
+		const had = this.tufts.get(block);
+		if (had && had.perStud === perStud) return had.tufts;
+		const tufts = grassTufts(block, perStud);
+		this.tufts.set(block, { perStud, tufts });
+		return tufts;
+	}
+
+	/**
+	 * The rows to draw from `eye`, or undefined where those last given still
+	 * stand (the camera has not moved, nothing sways, nothing changed); null
+	 * for none at all, as under a SketchbookEffect's page (`paged`).
+	 */
+	rows(eye: readonly number[], paged = false): GrassRows | null | undefined {
+		if (!this.on || paged) {
+			if (this.wrote === "") return undefined;
+			this.wrote = "";
+			this.drawn = 0;
+			return null;
+		}
+		const q = this.quality!;
+		const look = this.look!;
+		const sway = this.preview && (this.wind[0] !== 0 || this.wind[2] !== 0);
+		const t = sway ? this.time() : 0;
+		const at = this.wrote?.split("|");
+		const settings = `${q.reach},${q.perStud},${q.most},${look.length},${this.wind.join()},${sway}`;
+		if (
+			at &&
+			at[1] === settings &&
+			!sway &&
+			Math.hypot(eye[0] - Number(at[2]), eye[1] - Number(at[3]), eye[2] - Number(at[4])) < MOVE
+		)
+			return undefined;
+		this.wrote = `|${settings}|${eye[0]}|${eye[1]}|${eye[2]}`;
+		// The nodes within reach, nearest first.
+		const reach = q.reach;
+		const near = this.blocks
+			.map((b) => ({ b, d: boxDistance(b.min, b.max, eye) }))
+			.filter((x) => x.d < reach)
+			.sort((a, b) => a.d - b.d);
+		const most = q.most;
+		if (this.rowsOut.length < most * SCENE_STRIDE) {
+			this.rowsOut = new Float32Array(most * SCENE_STRIDE);
+			this.wordsOut = new Uint32Array(this.rowsOut.buffer);
+		}
+		const rows = this.rowsOut;
+		const words = this.wordsOut;
+		const runs: GrassRun[] = [];
+		const studs = look.length * GRASS_STUDS;
+		const grassMaterial = Math.max(
+			0,
+			MATERIALS.findIndex((m) => m.name === "Grass"),
+		);
+		// The wind across the ground, and how far it bends a blade's tip for each unit of height.
+		const wx = this.wind[0];
+		const wz = this.wind[2];
+		const speed = Math.hypot(wx, wz);
+		const bend = sway ? Math.min(0.5, speed * 0.035) : 0;
+		const dx = speed > 0 ? wx / speed : 0;
+		const dz = speed > 0 ? wz / speed : 0;
+		let n = 0;
+		let colour: [number, number, number] | null = null;
+		for (const { b } of near) {
+			if (n >= most) break;
+			const tufts = this.tuftsOf(b, q.perStud);
+			if (tufts.count === 0) continue;
+			colour ??= tufts.colour;
+			const first = n;
+			const d = tufts.data;
+			for (let k = 0; k < tufts.count && n < most; k++) {
+				const o = k * TUFT_FLOATS;
+				const x = d[o];
+				const y = d[o + 1];
+				const z = d[o + 2];
+				const dist = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
+				if (dist >= reach) continue;
+				const f = dist / reach;
+				const share = f <= NEAR ? 1 : 1 - ((1 - FAR_SHARE) * (f - NEAR)) / (1 - NEAR);
+				const rank = d[o + 5];
+				if (rank >= share) continue;
+				// Grown out as its rank comes in, sunk back toward the reach's end.
+				const grow = Math.min(1, (share - rank) / GROW) * Math.min(1, (1 - f) / 0.15);
+				const h = studs * d[o + 4] * grow;
+				if (h <= 0.01) continue;
+				const turn = d[o + 3];
+				const c = Math.cos(turn);
+				const s = Math.sin(turn);
+				const phase = d[o + 6];
+				// Its own lean at rest, and the wind's bend over it, in gusts running downwind.
+				let lx = Math.cos(phase) * 0.1 * d[o + 7];
+				let lz = Math.sin(phase) * 0.1 * d[o + 7];
+				if (bend > 0) {
+					const gust = 0.55 + 0.45 * Math.sin(t * 2.2 + phase * 0.35 - (x * dx + z * dz) * 0.12);
+					lx += dx * bend * gust;
+					lz += dz * bend * gust;
+				}
+				const r = n * SCENE_STRIDE;
+				rows[r] = c;
+				rows[r + 1] = 0;
+				rows[r + 2] = -s;
+				rows[r + 3] = h * lx;
+				rows[r + 4] = h;
+				rows[r + 5] = h * lz;
+				rows[r + 6] = s;
+				rows[r + 7] = 0;
+				rows[r + 8] = c;
+				rows[r + 9] = x;
+				rows[r + 10] = y;
+				rows[r + 11] = z;
+				words[r + 12] = 0xffffffff;
+				words[r + 13] = TERRAIN_ID;
+				words[r + 14] = grassMaterial;
+				n++;
+			}
+			if (n > first) {
+				const top = studs * 1.35 * 1.6;
+				runs.push({
+					first,
+					count: n - first,
+					min: [tufts.min[0] - top, tufts.min[1] - 0.5, tufts.min[2] - top],
+					max: [tufts.max[0] + top, tufts.max[1] + top, tufts.max[2] + top],
+				});
+			}
+		}
+		this.drawn = n;
+		if (n === 0) return null;
+		if (colour) {
+			const key = colour.join();
+			if (this.meshFor?.key !== key) this.meshFor = { key, mesh: tuftMesh(colour) };
+		}
+		return { rows, count: n, runs };
+	}
+}
+
+/** Studs from `p` to the box `min`–`max`; 0 inside it. */
+function boxDistance(min: readonly number[], max: readonly number[], p: readonly number[]): number {
+	let d2 = 0;
+	for (let a = 0; a < 3; a++) {
+		const d = p[a] < min[a] ? min[a] - p[a] : p[a] > max[a] ? p[a] - max[a] : 0;
+		d2 += d * d;
+	}
+	return Math.sqrt(d2);
+}

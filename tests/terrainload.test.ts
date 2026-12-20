@@ -15,13 +15,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readRbx, walk } from "../src/core/rbx/index.js";
 
-import { AIR } from "../src/core/rbx/terrain.js";
+import { AIR, WATER } from "../src/core/rbx/terrain.js";
 import {
 	TerrainLoader,
 	type TerrainState,
 } from "../src/extensions/placeEditor/app/viewport/terrain.js";
 import { ancestorKeys } from "../src/extensions/placeEditor/core/terrainLod.js";
 import type { TerrainBlock, TerrainData } from "../src/extensions/placeEditor/core/terrainScene.js";
+import type { WaterBlock } from "../src/extensions/placeEditor/core/terrainWater.js";
 import { ApiSession } from "../src/server/routes.js";
 import { gridOf } from "./terrainGrids.js";
 
@@ -113,6 +114,45 @@ describe("the terrain loader", () => {
 		await t.settle();
 		expect(t.given.at(-1)!.length).toBeGreaterThan(0);
 		expect(t.l.now()).toMatchObject({ overBudget: true, busy: false });
+	});
+
+	it("draws water in levels of detail too, each node once, within its budget", async () => {
+		// A sea 8 chunks a side, 64 studs deep over rock.
+		const grid = gridOf([0, 0, 0], [7, 0, 7], (_x, y) =>
+			y < 4 ? { m: 2, q: 255 } : y < 20 ? { m: WATER, q: 255 } : { m: AIR, q: 0 },
+		);
+		const water: WaterBlock[][] = [];
+		const l = new TerrainLoader(
+			() => ({ setTerrain: () => undefined, setWater: (b) => water.push([...b]) }),
+			async () => ({ key: "w", grid: grid.slice(), colors: null, materials: null }),
+			() => undefined,
+			1e9,
+			320,
+			192e6,
+			6000,
+		);
+		l.show(summary, "s", [64, 120, 64]);
+		for (let i = 0; i < 400 && (l.now()?.busy ?? true); i++)
+			await new Promise((r) => setTimeout(r, 5));
+		// Till the water stands still: given the same for a while.
+		for (let i = 0, still = 0; i < 300 && still < 20; i++) {
+			const n = water.length;
+			await new Promise((r) => setTimeout(r, 10));
+			still = water.length === n && n > 0 ? still + 1 : 0;
+		}
+		const last = water.at(-1)!;
+		const keys = last.map((b) => b.key);
+		// Finest by the camera, coarser off: more than one level.
+		expect(new Set(last.map((b) => b.level)).size).toBeGreaterThan(1);
+		expect(
+			last.find((b) => b.min[0] <= 64 && b.max[0] >= 64 && b.min[2] <= 64 && b.max[2] >= 64)?.level,
+		).toBe(0);
+		// No node drawn with one over it.
+		const set = new Set(keys);
+		for (const k of keys) for (const up of ancestorKeys(k)) expect(set.has(up)).toBe(false);
+		const w = l.now()!.water!;
+		expect(w.triangles).toBeLessThanOrEqual(6000);
+		expect(w.drawn).toBe(last.length);
 	});
 
 	it("draws nothing for Expanded Terrain, and says why", () => {

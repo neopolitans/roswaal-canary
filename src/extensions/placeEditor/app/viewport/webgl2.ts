@@ -31,6 +31,7 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
+import type { GrassLook } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import {
@@ -81,6 +82,7 @@ import {
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
+import { GrassState } from "./grass.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
 	type BoxRows,
@@ -2602,6 +2604,8 @@ export class WebGl2View implements ViewRenderer {
 						d,
 						visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
 					);
+			// The grass is the camera's alone.
+			if (this.grassDraw) this.runs.set(this.grassDraw, []);
 			this.solids();
 			if (images.length > 0) this.reflectImages(images, face);
 		}
@@ -2788,6 +2792,7 @@ export class WebGl2View implements ViewRenderer {
 	setQuality(quality: ViewQuality): void {
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
+		this.grass.quality = quality.grass ?? null;
 		if (hasSoftCascade(quality) !== this.softLayer) this.remakeCascades();
 		// The glow's targets sized again for the screen: see ViewQuality.glowCoarse.
 		if (this.gl && (quality.glowCoarse === true) !== coarse) {
@@ -3064,6 +3069,8 @@ export class WebGl2View implements ViewRenderer {
 			(passesOf(this.render.features).clouds && cloudsDrift(this.lighting?.clouds)) ||
 			// Waves moving: each frame differs from the last.
 			this.water.moving() ||
+			// Grass swaying in the GlobalWind preview: so does it.
+			this.grass.swaying() ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
@@ -6353,6 +6360,8 @@ export class WebGl2View implements ViewRenderer {
 					d,
 					visibleRuns(d.chunks, (c) => boxInView(planes, c.min, c.max), WEBGL2_RUN_GAP),
 				);
+		// No sun or sky map sees the grass: it is the camera's alone.
+		if (this.grassDraw) this.runs.set(this.grassDraw, []);
 		this.solids();
 		this.runs = camera;
 	}
@@ -6689,6 +6698,7 @@ void main() {
 	draw(camera: Camera, still = false): void {
 		const gl = this.gl;
 		const started = performance.now();
+		this.grassFrame(camera.eye);
 		// The main program built for this frame's switches, once linked: see mainFor.
 		this.main = this.mainFor(this.litBits());
 		this.genericFrame = this.main === this.generic;
@@ -7454,6 +7464,9 @@ void main() {
 		const old = this.terrainOwn;
 		this.terrainDraws = next;
 		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
+		// The grass on it kept, its tufts found again for the nodes now drawn (grass.ts).
+		this.grass.setBlocks(blocks);
+		if (this.grassDraw) this.terrainOwn.add(this.grassDraw);
 		this.terrainBounds = terrainBox(blocks);
 		// Into the scene's draws where the old ones were: no part's buffers made again.
 		this.draws = [...this.draws.filter((d) => !old.has(d)), ...this.terrainOwn];
@@ -7520,6 +7533,104 @@ void main() {
 	setWaterLook(look: WaterLook | null): void {
 		this.water.look = look;
 		this.onRedraw?.();
+	}
+
+	// -- terrain's grass: see grass.ts ------------------------------------------------
+
+	/** The grass's look, the wind and the tufts drawn from where the camera is. */
+	readonly grass = new GrassState();
+	/** The grass's draw, one tuft's shape for every tuft: in terrainOwn, drawn by terrain's program. */
+	private grassDraw: WebGl2View["draws"][number] | null = null;
+	private grassBuffers: WebGLBuffer[] = [];
+	private grassShape: unknown = null;
+	private grassRoom = 0;
+
+	setGrass(look: GrassLook | null, wind: [number, number, number], preview: boolean): void {
+		this.grass.look = look;
+		this.grass.wind = wind;
+		this.grass.preview = preview;
+		this.onRedraw?.();
+	}
+
+	grassShown(): { tufts: number; reach: number } | null {
+		const q = this.grass.quality;
+		return this.grass.on && q ? { tufts: this.grass.drawn, reach: q.reach } : null;
+	}
+
+	/** The grass's rows for this frame from `eye` into its draw, as WebGpuView's grassFrame. */
+	private grassFrame(eye: readonly number[]): void {
+		const gl = this.gl;
+		if (!gl) return;
+		const got = this.grass.rows(eye);
+		if (got === undefined) return;
+		const shape = this.grass.mesh();
+		if (!got || !shape) {
+			this.dropGrass();
+			return;
+		}
+		if (this.grassShape !== shape) this.dropGrass();
+		let d = this.grassDraw;
+		if (!d) {
+			const vb = this.buffer(gl.ARRAY_BUFFER, shape.vertices);
+			const eb = this.buffer(gl.ELEMENT_ARRAY_BUFFER, shape.indices);
+			const ib = this.buffer(gl.ARRAY_BUFFER, new Float32Array(SCENE_STRIDE));
+			const bb = this.buffer(gl.ARRAY_BUFFER, shape.blend);
+			const vao = this.vao(vb, ib, eb);
+			gl.bindVertexArray(vao);
+			gl.bindBuffer(gl.ARRAY_BUFFER, bb);
+			gl.enableVertexAttribArray(9);
+			gl.vertexAttribIPointer(9, 2, gl.UNSIGNED_INT, 8, 0);
+			gl.bindVertexArray(null);
+			gl.bindBuffer(gl.ARRAY_BUFFER, null);
+			d = {
+				vao,
+				indexCount: shape.indices.length,
+				type: gl.UNSIGNED_SHORT,
+				count: 0,
+				wire: {
+					mesh: { vertices: shape.vertices, indices: shape.indices },
+					vertices: vb,
+					instances: ib,
+				},
+				chunks: [],
+			};
+			this.grassDraw = d;
+			this.grassBuffers = [vb, eb, ib, bb];
+			this.grassShape = shape;
+			this.grassRoom = 1;
+			this.terrainOwn.add(d);
+			this.draws = [...this.draws, d];
+		}
+		gl.bindBuffer(gl.ARRAY_BUFFER, d.wire.instances);
+		if (got.count > this.grassRoom) {
+			this.grassRoom = Math.max(got.count, Math.ceil(this.grassRoom * 1.5));
+			gl.bufferData(gl.ARRAY_BUFFER, this.grassRoom * SCENE_STRIDE * 4, gl.DYNAMIC_DRAW);
+		}
+		gl.bufferSubData(gl.ARRAY_BUFFER, 0, got.rows, 0, got.count * SCENE_STRIDE);
+		gl.bindBuffer(gl.ARRAY_BUFFER, null);
+		d.count = got.count;
+		d.chunks = got.runs.map((r) => ({
+			first: r.first,
+			count: r.count,
+			min: [r.min[0], r.min[1], r.min[2]],
+			max: [r.max[0], r.max[1], r.max[2]],
+		}));
+	}
+
+	/** The grass's draw and its buffers let go. */
+	private dropGrass(): void {
+		const d = this.grassDraw;
+		if (!d) return;
+		const gl = this.gl;
+		gl.deleteVertexArray(d.vao);
+		if (d.wire.edges) gl.deleteVertexArray(d.wire.edges.vao);
+		for (const b of this.grassBuffers) gl.deleteBuffer(b);
+		this.terrainOwn.delete(d);
+		this.draws = this.draws.filter((x) => x !== d);
+		this.grassDraw = null;
+		this.grassBuffers = [];
+		this.grassShape = null;
+		this.grassRoom = 0;
 	}
 
 	/** The water's program and wave texture, made the first time they are drawn. */

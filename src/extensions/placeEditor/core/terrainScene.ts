@@ -20,6 +20,7 @@ import {
 } from "../../../core/rbx/terrain.js";
 import { MATERIALS, materialIndex } from "./materials.js";
 import { SCENE_STRIDE } from "./scene.js";
+import { type GrassLook, globalWind, grassLook } from "./terrainGrass.js";
 import { type WaterLook, waterLook } from "./terrainWater.js";
 
 /** What a scene says of its Terrain. */
@@ -39,6 +40,10 @@ export interface SceneTerrain {
 	bytes: number;
 	/** Its water's colour, transparency and waves (terrainWater.ts), for a grid drawn. */
 	water?: WaterLook;
+	/** Its grass (Decoration, GrassLength: terrainGrass.ts), for a grid drawn. */
+	grass?: GrassLook;
+	/** Workspace.GlobalWind, studs a second, for a grid drawn: the grass sways with it in the preview. */
+	wind?: [number, number, number];
 }
 
 /** Each property's bytes, hashed once a value: edits elsewhere hold the same arrays. */
@@ -91,7 +96,9 @@ export function sceneTerrain(workspace: RbxInstance | undefined): SceneTerrain |
 		key,
 		kind,
 		bytes: grid.length,
-		...(kind === "voxels" ? { water: waterLook(terrain) } : {}),
+		...(kind === "voxels"
+			? { water: waterLook(terrain), grass: grassLook(terrain), wind: globalWind(workspace) }
+			: {}),
 	};
 }
 

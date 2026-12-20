@@ -915,7 +915,13 @@ export function terrainText(t: TerrainState | null): string | null {
 		: w.overBudget
 			? `; water: ${w.drawn.toLocaleString()} of ${w.blocks.toLocaleString()} blocks nearest the camera, ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`
 			: `; water: ${Math.round(w.triangles / 1000).toLocaleString()}k triangles`;
-	return t.busy ? `${shown}${water}, meshing…` : `${shown}${water}`;
+	const g = t.grass;
+	const grass = !g
+		? ""
+		: g === "off"
+			? "; grass: none at this Quality level"
+			: `; grass: ${g.tufts.toLocaleString()} tufts within ${g.reach} studs`;
+	return t.busy ? `${shown}${water}${grass}, meshing…` : `${shown}${water}${grass}`;
 }
 
 function Rows({ rows }: { rows: [string, string][] }) {

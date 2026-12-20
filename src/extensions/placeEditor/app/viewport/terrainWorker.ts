@@ -1,8 +1,9 @@
 /**
  * The place editor's terrain worker: a place's Terrain meshed off the page,
  * a node at a time at the level of detail the page asks for, nearest first
- * as it asks. It holds the grid and its coarser levels' samples
- * (terrainLod.ts); the page holds only the nodes it is sent. See `terrain.ts`.
+ * as it asks, and its water the same way. It holds the grid and its coarser
+ * levels' samples (terrainLod.ts); the page holds only the nodes it is sent.
+ * See `terrain.ts`.
  *
  * Unlike most modules, this one runs when it is loaded: it is the worker's
  * entry point.
@@ -29,8 +30,8 @@ export type TerrainAnswer =
 			chunks: number;
 			materials: number[];
 			levels: LevelLists;
-			/** The water's blocks, meshed apart (terrainWater.ts). */
-			water: { key: string; at: number[]; chunks: number }[];
+			/** The water's nodes by level, meshed apart (terrainWater.ts): as `levels`. */
+			water: LevelLists;
 	  }
 	| { id: number; type: "block"; block: TerrainBlock | null }
 	| { id: number; type: "fill"; chunks: number[]; fills: (Uint8Array | number)[] }
@@ -46,7 +47,7 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 	try {
 		if (job.type === "grid") {
 			mesher = new TerrainMesher(job.grid, job.packed);
-			water = new WaterMesher(mesher.source, mesher.cache);
+			water = new WaterMesher(mesher.source, mesher.cache, mesher.pyramid);
 			const answer: TerrainAnswer = {
 				id: job.id,
 				type: "grid",
@@ -55,17 +56,20 @@ scope.onmessage = (e: MessageEvent<TerrainJob>) => {
 				levels: listLevels(mesher),
 				water: water.list(),
 			};
-			scope.postMessage(
-				answer,
-				answer.levels.map((l) => l.buffer),
-			);
+			scope.postMessage(answer, [
+				...answer.levels.map((l) => l.buffer),
+				...answer.water.map((l) => l.buffer),
+			]);
 			return;
 		}
 		if (!mesher) throw new Error("no terrain grid was given");
 		if (job.type === "water") {
 			const block = water?.mesh(job.key) ?? null;
 			const answer: TerrainAnswer = { id: job.id, type: "water", water: block };
-			scope.postMessage(answer, block ? [block.vertices.buffer, block.indices.buffer] : []);
+			scope.postMessage(
+				answer,
+				block ? [block.vertices.buffer, block.indices.buffer, block.border.buffer] : [],
+			);
 			return;
 		}
 		if (job.type === "fill") {

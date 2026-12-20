@@ -9,6 +9,22 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.7",
+		date: "2026-12-20",
+		headline: "Release candidate 7: the 3D view draws Terrain and Clouds.",
+		added: [
+			"Terrain: Workspace.Terrain's surface, built from the place file a block at a time, nearest the camera first, in its materials and MaterialColors, lit, shadowed and under SketchbookEffect and SSREffect, by WebGPU and WebGL2. Far blocks past what a device can hold are left out, and Properties says so.",
+			"Clouds: a Clouds object under Terrain draws a cloud layer from its Cover, Density and Color, lit by the sun and moving with GlobalWind, at every Quality level.",
+		],
+		changed: [
+			"On a Mac, a trackpad's sideways orbit turns the other way; up and down are as before.",
+		],
+		watch: [
+			"Terrain water, detail at a distance, grass and blending between materials are still to come in later release candidates. Terrain can't be picked or edited yet.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.6",
 		date: "2026-12-20",
 		headline:

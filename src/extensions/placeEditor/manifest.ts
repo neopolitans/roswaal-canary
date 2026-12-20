@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.159.0",
+	version: "0.160.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.160.0",
+			roswaal: "1.1.0-rc.7",
+			date: "2026-12-20",
+			text: "Terrain: SmoothGrid decoded (core/rbx/terrain.ts), Naive Surface Nets per 32³ chunk in a terrain worker (terrainMesh.ts), nearest 2×2×2 blocks first within 400k (touch/low memory) or 1.5M triangles; vertices pack normal (octahedral), material and MaterialColors tint into the part vertex format; triplanar in TERRAIN-override pipelines; place shader text recorded in cellease. Clouds (clouds.ts): half-size layer (quarter below Level 10) from a baked 512² noise, sun-offset self-shadow, curved shell to ~128k studs, GlobalWind. ScrollWay.mac flips the sideways trackpad orbit on a Mac.",
+		},
 		{
 			version: "0.159.0",
 			roswaal: "1.1.0-rc.6",

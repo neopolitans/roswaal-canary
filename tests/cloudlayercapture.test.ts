@@ -229,6 +229,8 @@ function lightingWith(
 		density?: number;
 		/** No Atmosphere: far ground seen clearly, for the shadows. */
 		clear?: boolean;
+		/** A WeatherEffect in Lighting too, its settings. */
+		weather?: Settings;
 	} = {},
 ): Lighting {
 	const doc = blankPlace();
@@ -263,6 +265,7 @@ function lightingWith(
 		const effect = roswaalFolder("CloudEffect", opts.effect ?? {}, lighting);
 		for (const layer of opts.layers ?? []) roswaalFolder("CloudLayer", layer, effect);
 	}
+	if (opts.weather) roswaalFolder("WeatherEffect", opts.weather, lighting);
 	return readLighting(doc);
 }
 
@@ -843,6 +846,21 @@ describe.skipIf(!found)("CloudLayers on Dawn", () => {
 			`a veil: ground ${luminance(a, ground).toFixed(4)} -> ${luminance(b, ground).toFixed(4)}, the Clouds' alone ${luminance(c, ground).toFixed(4)}`,
 		);
 		expect(changed(b, c, ground)).toBeLessThan(0.001);
+		// With a WeatherEffect's wet ground too: its words after the shadows' room, both drawn.
+		const weather = { Wetness: 1 };
+		const [wet] = await v.run(
+			lightingWith(0.3, { effect: { Wind: "Off" }, layers: [layer], clear: true, weather }),
+			DOWN,
+		);
+		const [wetShaded] = await v.run(
+			lightingWith(0.3, { effect, layers: [layer], clear: true, weather }),
+			DOWN,
+		);
+		savePng("shadows-layer-weather", wetShaded, w, h);
+		lines.push(
+			`with a WeatherEffect: ground ${luminance(wet, ground).toFixed(4)} -> ${luminance(wetShaded, ground).toFixed(4)}`,
+		);
+		expect(luminance(wetShaded, ground)).toBeLessThan(luminance(wet, ground) * 0.98);
 		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();

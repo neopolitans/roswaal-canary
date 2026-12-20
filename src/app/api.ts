@@ -307,7 +307,15 @@ export class ProjectChangedError extends Error {
  * duplicate that is `numbered` gives what it makes a name no sibling has.
  */
 export type PlaceInstanceChange =
-	| { kind: "add"; index: number; className: string; name: string; numbered?: boolean }
+	| {
+			kind: "add";
+			index: number;
+			className: string;
+			name: string;
+			numbered?: boolean;
+			/** For a part or a Model: where it goes, its centre or its pivot (Insert Object, insertObject.ts). */
+			at?: number[];
+	  }
 	/** A Roswaal object of the class `roswaal` names, made whole in the instance at `index`. */
 	| { kind: "add"; index: number; roswaal: string; numbered?: boolean }
 	| { kind: "delete"; index: number; unlink?: boolean }

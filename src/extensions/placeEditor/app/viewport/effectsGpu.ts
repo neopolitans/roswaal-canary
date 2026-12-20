@@ -27,6 +27,7 @@ import {
 	QUAD_VERTICES,
 	quadIndices,
 } from "./effects.js";
+import { LEGACY_TEXTURES, legacyPixels } from "./legacyTextures.js";
 import { lookAt, multiply, perspective } from "./math.js";
 import { RING_SEGMENT, RING_SLOT, RingSim, ringShader } from "./particlesGpu.js";
 import { airOn, FEATURE_BIT, featureBits } from "./renderFeatures.js";
@@ -441,19 +442,23 @@ export class GpuEffects {
 			(p) => (this.halfParticlePipe = p),
 			(p) => (this.halfDrawn = p),
 		);
-		for (const kind of [FALLBACK_WHITE, FALLBACK_DOT, FALLBACK_BAND]) {
-			const size = 64;
+		// The stand-ins, then Fire's, Smoke's and Sparkles' own (legacyTextures.ts).
+		const images: [string, number, Uint8Array][] = [
+			FALLBACK_WHITE,
+			FALLBACK_DOT,
+			FALLBACK_BAND,
+		].map((kind) => [kind, 64, fallbackPixels(kind, 64)]);
+		for (const [kind, side] of LEGACY_TEXTURES) images.push([kind, side, legacyPixels(kind, side)]);
+		for (const [kind, size, pixels] of images) {
 			const texture = d.createTexture({
 				size: [size, size],
 				format: "rgba8unorm",
 				usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST,
 			});
-			d.queue.writeTexture(
-				{ texture },
-				fallbackPixels(kind, size) as BufferSource,
-				{ bytesPerRow: size * 4 },
-				[size, size],
-			);
+			d.queue.writeTexture({ texture }, pixels as BufferSource, { bytesPerRow: size * 4 }, [
+				size,
+				size,
+			]);
 			this.fallbacks.set(
 				kind,
 				d.createBindGroup({
@@ -527,7 +532,8 @@ export class GpuEffects {
 			this.last = none;
 			return;
 		}
-		const ready = (asset: string) => this.host.imageGroup(asset) !== undefined;
+		const ready = (asset: string) =>
+			this.fallbacks.has(asset) || this.host.imageGroup(asset) !== undefined;
 		const aspect = width / height;
 		this.uploadMs = 0;
 		const frame = this.sim.frame(
@@ -776,7 +782,8 @@ export class GpuEffects {
 			return;
 		}
 		const sim = this.sim as RingSim;
-		const ready = (asset: string) => this.host.imageGroup(asset) !== undefined;
+		const ready = (asset: string) =>
+			this.fallbacks.has(asset) || this.host.imageGroup(asset) !== undefined;
 		const aspect = width / height;
 		this.uploadMs = 0;
 		const frame = sim.frame(

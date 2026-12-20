@@ -238,6 +238,10 @@ export function placeEditorEditingPage(): DocPage {
 						"Turn what is dragged",
 						"`R` turns it, `T` tilts it, a quarter each; `Esc` puts it back",
 					],
+					[
+						"Add a part in front of the camera",
+						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Child… under what is picked, or Workspace",
+					],
 					["Take a drag back", "`Ctrl` + `Z`"],
 					["Put the handles on the pivot", "**Pivot** in the bar: Edit Pivot"],
 					[
@@ -304,9 +308,14 @@ export function placeEditorDrawingPage(): DocPage {
 						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, as in Studio; **Settings › Workspace › Preview GlobalWind** drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types. Below Level 10, drawn smaller and lit more simply",
 					],
 					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
+					["ColorGrading", "TonemapperPreset Retro: the brighter, flatter look from before 2019"],
 					[
 						"Beams and ParticleEmitters",
 						"Moving as they do in Studio; a particle whose image is not downloaded is a soft dot",
+					],
+					[
+						"Fire, Smoke and Sparkles",
+						"Moving, with every property; Roswaal's own images and look, not Roblox's",
 					],
 				],
 			},

@@ -163,7 +163,13 @@ const VIEW: EffectsView = {
 	skyReflections: true,
 	postEffects: true,
 	clouds: true,
-	fromLevel: { SSREffect: 19, SketchbookEffect: 19, CloudEffect: 1 },
+	fromLevel: {
+		SSREffect: 19,
+		SketchbookEffect: 19,
+		CloudEffect: 1,
+		LensEffect: 1,
+		WeatherEffect: 1,
+	},
 	cloudLayers: 3,
 };
 const ON = { roswaalObjects: true, sketchbookEffect: true };

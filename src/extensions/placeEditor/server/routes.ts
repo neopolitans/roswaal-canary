@@ -17,7 +17,8 @@ import type { LoadedPlace } from "../../../server/routes.js";
 import type { ExtensionContext } from "../../server.js";
 import { readLighting } from "../core/lighting.js";
 import { type PlaceScene, SCENE_KINDS } from "../core/scene.js";
-import { terrainData } from "../core/terrainScene.js";
+import { type TerrainChunks, terrainChunks, terrainRayHit } from "../core/terrainRay.js";
+import { terrainData, terrainOf } from "../core/terrainScene.js";
 import type { AssetOutcome } from "./roblox/assets.js";
 import { PlaceScenes } from "./scenes.js";
 
@@ -53,6 +54,18 @@ export interface PlaceEditorCapabilities {
 }
 
 type RouteHandler = (req: RouteRequest) => Promise<unknown>;
+
+/** Each grid's chunks for `GET /place/terrain/hit`, kept while the place's version holds the grid. */
+const gridChunks = new WeakMap<Uint8Array, TerrainChunks>();
+
+/** Three numbers written `x,y,z`, or undefined. */
+function vector3Of(v: string | undefined): number[] | undefined {
+	const n = (v ?? "").split(",").map(Number);
+	return n.length === 3 && n.every(Number.isFinite) ? n : undefined;
+}
+
+/** The farthest `GET /place/terrain/hit` walks, in studs: a hit is wanted near the camera. */
+const MOST_HIT_STUDS = 256;
 
 /**
  * The session's routes that change the place, each answering with the
@@ -245,6 +258,42 @@ export function placeEditorRoutes(
 					materials: data.materials && handOver(data.materials),
 				},
 			};
+		},
+
+		/**
+		 * Where a ray first meets Workspace's Terrain's solid surface, for
+		 * Insert Object to rest a part on (`../core/terrainRay.ts`): `from`
+		 * and `dir` as `x,y,z` in studs, walked at most `max` lengths of
+		 * `dir` (no further than 256 studs). Answers `hit`, its `t` and
+		 * `normal`, or null. A 409 when the place has changed since `stamp`.
+		 */
+		"GET /place/terrain/hit": async (req) => {
+			const project = ctx.project();
+			const file = await findPlaceFile(project.root, project.config);
+			if (!file) throw new HttpError(404, "The project has no place file.");
+			const loaded = await ctx.loadPlace(project, file);
+			if (query(req, "stamp") !== loaded.stamp)
+				throw new HttpError(409, "The place file has changed. Reload it.");
+			const from = vector3Of(text(req.query?.from));
+			const dir = vector3Of(text(req.query?.dir));
+			const max = Number(text(req.query?.max));
+			if (!from || !dir || !Number.isFinite(max))
+				throw new HttpError(400, "`from` and `dir` are x,y,z, and `max` a number.");
+			const workspace = loaded.doc.roots.find((r) => r.className === "Workspace");
+			const grid = terrainOf(workspace)?.props.get("SmoothGrid")?.value;
+			if (!(grid instanceof Uint8Array) || grid.length === 0) return { hit: null };
+			let chunks = gridChunks.get(grid);
+			if (!chunks) {
+				try {
+					chunks = terrainChunks(grid);
+				} catch {
+					return { hit: null };
+				}
+				gridChunks.set(grid, chunks);
+			}
+			const len = Math.hypot(dir[0], dir[1], dir[2]);
+			const most = len > 0 ? Math.min(max, MOST_HIT_STUDS / len) : 0;
+			return { hit: terrainRayHit(chunks, from, dir, most) };
 		},
 
 		...edits,

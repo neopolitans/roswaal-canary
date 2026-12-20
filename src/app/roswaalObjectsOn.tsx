@@ -84,7 +84,8 @@ export function useSketchbookEffect(): boolean {
  * instance's own settings for one (`icon: "style"`) theirs, tinted as the
  * classes of the service they apply within. More of Terrain's Clouds
  * (`icon: "cloud"`) wears the Clouds class's own icon, tinted as the
- * classes of the service it applies within. Any other,
+ * classes of the service it applies within. Rain and snow (`icon:
+ * "weather"`) wear Material Symbols' rainy, tinted the same. Any other,
  * and a class this Roswaal does not know,
  * wears the mark alone, which is wide, so it is as wide as the square and
  * sits in its middle.
@@ -95,6 +96,11 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "camera")
+		return <CloudIcon size={size} within={known.appliesWithin} of="Camera" />;
+	if (known?.icon === "mist")
+		return <CloudIcon size={size} within={known.appliesWithin} of="Atmosphere" />;
+	if (known?.icon === "weather") return <WeatherIcon size={size} within={known.appliesWithin} />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -104,14 +110,44 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	);
 }
 
+/** Material Symbols' rainy (Apache-2.0, as the class icons' glyphs are: ATTRIBUTIONS.md), outlined, in its 960 grid. */
+const RAINY =
+	"M558-83q-11 5-23.5 1T517-97l-69-138q-5-11-1.5-23.5T461-276q11-5 23.5-1t17.5 15l69 138q5 11 1.5 23.5T558-83Zm240-1q-11 5-23.5 1T757-98l-69-138q-5-11-1.5-23.5T701-277q11-5 23.5-1t17.5 15l69 138q5 11 1.5 23.5T798-84Zm-480 0q-11 5-23.5 1.5T277-97l-69-138q-5-11-1-23.5t15-17.5q11-5 23.5-1.5T263-263l69 139q5 11 1 23t-15 17Zm-28-256q-87 0-148.5-61.5T80-550q0-79 56.5-141T277-759q32-56 84.5-88.5T480-880q91 0 152.5 57.5T708-680q79 4 125.5 53.5T880-510q0 70-49.5 120T710-340H290Zm0-60h420q46 0 78-32.5t32-77.5q0-46-32-78t-78-32h-60v-30q0-71-49.5-120.5T480-820q-51 0-93.5 27.5T324-718l-8 18h-28q-62 2-105 45.5T140-550q0 62 44 106t106 44Zm190-210Z";
+
+/** A WeatherEffect's icon: Material Symbols' rainy, in the colour of the classes of the service it works within. */
+function WeatherIcon({ size, within }: { size: number; within: string }) {
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "light"}
+			viewBox="0 -960 960 960"
+			width={size}
+			height={size}
+			fill="currentColor"
+			aria-hidden
+		>
+			<path d={RAINY} />
+		</svg>
+	);
+}
+
 /**
  * The Clouds class's icon (Material Symbols' cloud, as the class catalogue
  * has it), in the colour of the classes of the service it works within.
  */
-function CloudIcon({ size, within }: { size: number; within: string }) {
+function CloudIcon({
+	size,
+	within,
+	of = "Clouds",
+}: {
+	size: number;
+	within: string;
+	/** Another class whose icon it wears: a camera's look wears the Camera's, a mist Atmosphere's. */
+	of?: string;
+}) {
 	// A mask is found by its id, and a list draws the same icon many times.
 	const id = `rci${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
-	const body = classIconOf("Clouds")?.body;
+	const body = classIconOf(of)?.body;
 	return (
 		<svg
 			className="icon class-icon roswaal-class-icon"

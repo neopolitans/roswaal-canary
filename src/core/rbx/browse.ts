@@ -389,6 +389,11 @@ const RENAMED: Record<string, string> = ownTable({
 	formFactorRaw: "FormFactor",
 	MaterialVariantSerialized: "MaterialVariant",
 	WorldPivotData: "WorldPivot",
+	// Fire's and Smoke's, as a place file stores them.
+	heat_xml: "Heat",
+	size_xml: "Size",
+	opacity_xml: "Opacity",
+	riseVelocity_xml: "RiseVelocity",
 });
 
 /**

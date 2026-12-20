@@ -23,6 +23,7 @@ import { api } from "../../../app/api.js";
 import { PanelHead } from "../../../app/Cards.jsx";
 import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
+import { setEffectsView } from "../../../app/effectsView.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
@@ -64,6 +65,7 @@ import {
 import { touchScreen } from "../touch.js";
 import { AutomaticSection, automaticText } from "./AutomaticSection.jsx";
 import { shortAuto, useTight } from "./autoFit.js";
+import { effectsViewOf } from "./benchmark/effectGate.js";
 import { CaptureCountdown, CapturePop, RecordingBadge, useCapture } from "./CaptureMenu.jsx";
 import { FileButton } from "./FileButton.jsx";
 import { GizmoSection } from "./GizmoSection.jsx";
@@ -211,6 +213,11 @@ export function Viewport({
 		roswaalWas.current = [roswaalObjects, sketchbookEffect];
 		controller.relight();
 	}, [controller, roswaalObjects, sketchbookEffect]);
+	// What Properties says of Roswaal's effects follows the view: its
+	// renderer, its level as Automatic moves it, and the Rendering switches.
+	const effects = effectsViewOf(state.backend, state.quality, state.render.features);
+	useEffect(() => setEffectsView(controller, effects));
+	useEffect(() => () => setEffectsView(controller, null), [controller]);
 	// The scene drawn, as the host sent it, with its file and outline: an edit
 	// sends what changed since, and its answer carries that (`sceneDrawn.ts`).
 	const drawn = useRef<DrawnScenes | null>(null);

@@ -13,11 +13,13 @@
  */
 
 import {
+	Fragment,
 	memo,
 	type ReactNode,
 	useCallback,
 	useEffect,
 	useMemo,
+	useReducer,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -35,17 +37,24 @@ import {
 } from "../core/rbx/browse.js";
 import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
+import { notDrawnText, objectNotDrawn } from "../core/rbx/roswaalDrawn.js";
 import {
+	atDefault,
 	enumChoices,
 	materialChoices,
 	materialNames,
 	materialRows,
+	type RoswaalField,
 	type RoswaalSection,
 	roswaalSection,
 	roswaalShown,
 	roswaalShownAt,
+	settingGroups,
 	settingLabel,
 	settingWrite,
+	standInsFor,
+	unmetConditions,
+	usedWhenText,
 	withMaterialAdded,
 	withMaterialNamed,
 	withMaterialWeight,
@@ -56,7 +65,15 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 } from "../core/rbx/roswaalObjects.js";
-import { presetsFor, presetWrites, type RoswaalPreset } from "../core/rbx/sketchbookPresets.js";
+import {
+	DEFAULTS_PRESET,
+	defaultWrites,
+	PRESET_KEEPS,
+	presetShown,
+	presetsFor,
+	presetWrites,
+	type RoswaalPreset,
+} from "../core/rbx/sketchbookPresets.js";
 import { isSubclassOf } from "../core/roblox.js";
 import { readOnlyToScripts } from "../core/robloxEngine.js";
 import {
@@ -74,6 +91,7 @@ import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
+import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
@@ -137,7 +155,7 @@ import {
 } from "./placeSelection.js";
 import { readPreferences } from "./preferences.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
-import { RoswaalIcon, useRoswaalObjects } from "./roswaalObjectsOn.jsx";
+import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
 import { carriesOn, joinsBurst, type Press } from "./scrub.js";
 import {
@@ -364,6 +382,19 @@ export interface PlaceTarget {
 	 * `roswaalShown` to say, by the preference.
 	 */
 	roswaal?: string;
+	/** For a Roswaal object, where it is: what Properties says it is drawn or used by. */
+	roswaalPlace?: RoswaalPlace;
+}
+
+/** Where a Roswaal object is in the place, as the outline has it. */
+export interface RoswaalPlace {
+	/** The class of the service it is in, at any depth. */
+	within: string;
+	/** Its parent's index, and Roswaal class where that is a Roswaal object; -1 for none. */
+	parent: number;
+	parentClass?: string;
+	/** The Roswaal classes of the Roswaal objects directly inside it. */
+	childClasses: string[];
 }
 
 export interface PlaceBrowserProps {
@@ -1895,6 +1926,14 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		},
 		[run],
 	);
+	/** A Roswaal object's settings but Enabled back at their defaults, as one step to undo. */
+	const resetRoswaal = useCallback(
+		async (className: string) => {
+			const sets = defaultWrites(className);
+			await run(RESET, (s, index) => api.placeAttributes(s, index, sets));
+		},
+		[run],
+	);
 	const addAttribute = useCallback(async () => {
 		// Read before the dialogs: the instance they are asked about.
 		const from = read();
@@ -1973,6 +2012,32 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 			live = false;
 		};
 	}, [target.stamp, target.index]);
+
+	// A material's object directly inside its effect: the effect's settings,
+	// for whether the effect is drawn (`objectNotDrawn`).
+	const under = shownAs ? ROSWAAL_CLASSES[shownAs].appliesUnder : undefined;
+	const parentIndex =
+		under !== undefined && target.roswaalPlace?.parentClass === under
+			? target.roswaalPlace.parent
+			: -1;
+	const [parentSection, setParentSection] = useState<RoswaalSection | null>(null);
+	useEffect(() => {
+		setParentSection(null);
+		if (parentIndex < 0) return;
+		let live = true;
+		api.placeInstance(target.stamp, parentIndex).then(
+			(answer) => {
+				const read = roswaalSection(answer);
+				if (live && read) setParentSection(read);
+			},
+			() => {
+				// Not known, the line says nothing of the effect: nothing to show.
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, [target.stamp, parentIndex]);
 
 	const graph = target.file ? graphFor(target.file) : undefined;
 	const shownInfo = info && info.index === target.index ? info : null;
@@ -2134,6 +2199,8 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						path={target.path}
 						className={target.className}
 						roswaal={roswaal}
+						roswaalPlace={target.roswaalPlace}
+						parentSection={parentSection}
 						edits={
 							editable
 								? {
@@ -2144,6 +2211,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 										commit,
 										setRoswaal,
 										applyPreset,
+										resetRoswaal,
 										...(info.attributes && ask ? { addAttribute, removeAttribute } : {}),
 										...(info.tags && ask ? { addTag, removeTag } : {}),
 									}
@@ -2194,7 +2262,28 @@ function targetIn(place: Loaded, index: number): PlaceTarget {
 		...(place.studio ? { studio: true } : {}),
 		...(place.outline.roswaal?.[index] === undefined
 			? {}
-			: { roswaal: place.outline.roswaal[index] }),
+			: {
+					roswaal: place.outline.roswaal[index],
+					roswaalPlace: roswaalPlaceOf(place.outline, index),
+				}),
+	};
+}
+
+/** Where the outline's Roswaal object at `index` is: see `RoswaalPlace`. */
+function roswaalPlaceOf(outline: Loaded["outline"], index: number): RoswaalPlace {
+	const { nodes, classes } = outline;
+	const marks = outline.roswaal ?? {};
+	let root = index;
+	while (nodes[root][2] !== -1) root = nodes[root][2];
+	const parent = nodes[index][2];
+	const childClasses: string[] = [];
+	for (let i = index + 1; i < nodes.length; i++)
+		if (nodes[i][2] === index && marks[i] !== undefined) childClasses.push(marks[i]);
+	return {
+		within: classes[nodes[root][0]],
+		parent,
+		...(parent !== -1 && marks[parent] !== undefined ? { parentClass: marks[parent] } : {}),
+		childClasses,
 	};
 }
 
@@ -2390,6 +2479,8 @@ interface Edits {
 	setRoswaal: (setting: RoswaalSetting, value: RoswaalValue, how?: SlideHow) => Promise<void>;
 	/** Applies a preset to a Roswaal object of a class: its settings written in one step. */
 	applyPreset: (className: string, preset: RoswaalPreset) => Promise<void>;
+	/** Puts every setting of a Roswaal object of a class but Enabled back to its default, in one step. */
+	resetRoswaal: (className: string) => Promise<void>;
 	/** Where the place keeps attributes Roswaal can rewrite: adding and removing them. */
 	addAttribute?: () => Promise<void>;
 	removeAttribute?: (name: string) => Promise<void>;
@@ -2421,6 +2512,8 @@ const ATTRIBUTES = "::attributes";
 const TAGS = "::tags";
 /** The same for a preset applied to a Roswaal object, and its row's name: no setting has it. */
 const PRESET = "Preset";
+/** The same for a Roswaal object's settings reset to their defaults. */
+const RESET = "::reset";
 
 /** The range a property's field fills across when it is drawn as a slider; null for any other. */
 function sliderOf(className: string, p: PlaceProperty): SliderRange | null {
@@ -2435,6 +2528,8 @@ function Properties({
 	path,
 	className,
 	roswaal,
+	roswaalPlace,
+	parentSection,
 	edits,
 }: {
 	properties: PlaceProperty[];
@@ -2443,6 +2538,9 @@ function Properties({
 	className: string;
 	/** The instance as a Roswaal object, where it is one and they are shown (`roswaalSection`). */
 	roswaal?: RoswaalSection | null;
+	/** Where that Roswaal object is, and the settings of the effect it is directly inside. */
+	roswaalPlace?: RoswaalPlace;
+	parentSection?: RoswaalSection | null;
 	edits?: Edits;
 }) {
 	const groups = useMemo(() => {
@@ -2462,7 +2560,14 @@ function Properties({
 		return <p className="place-note">No properties Roswaal reads.</p>;
 	return (
 		<div className="place-groups place-instance-groups">
-			{roswaal && <RoswaalSettings section={roswaal} edits={edits} />}
+			{roswaal && (
+				<RoswaalSettings
+					section={roswaal}
+					edits={edits}
+					place={roswaalPlace}
+					parentSection={parentSection}
+				/>
+			)}
 			{groups.map(([category, list]) => (
 				<div className="place-group" key={category}>
 					<SectionHead
@@ -2632,6 +2737,117 @@ function settingText(value: number): string {
 }
 
 /**
+ * Which of a Roswaal class's headings are open, by class and heading: kept
+ * while the editor is open, as every object of the class shares them, and
+ * not stored. The first heading is open until it is shut.
+ */
+const CATEGORY_OPEN = new Map<string, boolean>();
+
+/** A heading's fold, for the class's objects in every Properties panel. */
+function useCategoryFolds(className: string): {
+	isOpen: (category: string, index: number) => boolean;
+	toggle: (category: string, index: number) => void;
+} {
+	const [, redraw] = useReducer((n: number) => n + 1, 0);
+	const isOpen = (category: string, index: number) =>
+		CATEGORY_OPEN.get(`${className}:${category}`) ?? index === 0;
+	return {
+		isOpen,
+		toggle: (category, index) => {
+			CATEGORY_OPEN.set(`${className}:${category}`, !isOpen(category, index));
+			redraw();
+		},
+	};
+}
+
+/**
+ * A Roswaal object's presets, as a list that applies one: an action and not
+ * a setting, so the place keeps only the attributes written. It shows the
+ * preset the values are, while they are one (`presetShown`), and Custom or
+ * Defaults where they are none.
+ */
+function PresetRow({
+	className,
+	presets,
+	values,
+	edits,
+	refusal,
+}: {
+	className: string;
+	presets: readonly RoswaalPreset[];
+	values: Readonly<Record<string, RoswaalValue>>;
+	edits: Edits;
+	refusal: ReactNode;
+}) {
+	const shown = presetShown(className, values);
+	const named = shown && shown !== DEFAULTS_PRESET ? shown : null;
+	return (
+		<div
+			className="place-prop place-prop-editable"
+			title="Sets every setting but Enabled: the preset's values, and the default for the rest"
+		>
+			<span className="place-prop-name">{PRESET}</span>
+			<span className="place-prop-value">
+				<select
+					className="tb place-edit-field"
+					value={named?.name ?? ""}
+					disabled={edits.busy !== null}
+					aria-label={`Preset, now ${shown?.name ?? "Custom"}`}
+					onChange={async (e) => {
+						const preset = presets.find((p) => p.name === e.target.value);
+						if (preset && (await edits.begin())) await edits.applyPreset(className, preset);
+					}}
+				>
+					{!named && (
+						<option value="" disabled>
+							{shown ? "Defaults" : "Custom"}
+						</option>
+					)}
+					{presets.map((preset) => (
+						<option key={preset.name} value={preset.name} title={preset.description}>
+							{preset.name}
+						</option>
+					))}
+				</select>
+			</span>
+			{refusal}
+		</div>
+	);
+}
+
+/**
+ * A heading among a Roswaal object's settings: its fold, name and count,
+ * and while it is shut a dot where it holds a setting away from its default.
+ */
+function CategoryHead({
+	name,
+	count,
+	open,
+	changed,
+	onToggle,
+}: {
+	name: string;
+	count: number;
+	open: boolean;
+	changed: boolean;
+	onToggle: () => void;
+}) {
+	return (
+		<button type="button" className="roswaal-category-head" aria-expanded={open} onClick={onToggle}>
+			<Icon name="chevron" size={12} className="pane-fold" />
+			<span className="roswaal-category-name">{name}</span>
+			<span className="pane-count">{count}</span>
+			{!open && changed && (
+				<span
+					className="roswaal-category-changed"
+					title="Holds settings away from their defaults"
+				/>
+			)}
+		</button>
+	);
+}
+
+/**
  * A Roswaal object's settings, above the Folder's own properties and headed
  * by its class: a tick for a boolean, a slider across a number's range, a
  * list of Enum.Material's names by name for a material, a colour's field for
@@ -2639,11 +2855,33 @@ function settingText(value: number): string {
  * Enum.Material and its weight a slider. Each change is the one attribute written (`settingWrite`),
  * which the Attributes section below goes on showing as it is.
  *
+ * Above them, a line where the 3D view would not draw it, saying why
+ * (`roswaalDrawn.ts`). A class with headings (`categories`) has its
+ * settings under them, each folding. A setting the others' values leave
+ * doing nothing (`appliesWhen`) is dimmed, and says when it is used. A
+ * setting away from its default is marked, with a button that puts it back;
+ * the heading's Reset puts back all but Enabled, as a preset is applied.
+ *
  * A class this Roswaal does not know has no settings to show: a line says so,
  * and the Folder is shown as any other.
  */
-function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: Edits }) {
+export function RoswaalSettings({
+	section,
+	edits,
+	place,
+	parentSection,
+}: {
+	section: RoswaalSection;
+	edits?: Edits;
+	/** Where it is in the place; unknown for a target made without the outline. */
+	place?: RoswaalPlace;
+	/** The settings of the effect it is directly inside, for a material's object. */
+	parentSection?: RoswaalSection | null;
+}) {
 	const [open, setOpen] = useState(true);
+	const switches = { roswaalObjects: useRoswaalObjects(), sketchbookEffect: useSketchbookEffect() };
+	const drawing = useEffectsView();
+	const folds = useCategoryFolds(section.className);
 	const { known } = section;
 	const presets = known ? presetsFor(known.name) : [];
 	// The first setting the place holds no attribute for, if any.
@@ -2656,6 +2894,30 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 					: "A Roswaal object with no RoswaalClass. It is shown as the Folder it is."}
 			</p>
 		);
+	const values: Record<string, RoswaalValue> = {};
+	for (const field of section.fields) values[field.setting.name] = field.value;
+	const byName = new Map(section.fields.map((field) => [field.setting.name, field]));
+	// Said only of a view that has started: before, nothing is known of it.
+	const view = drawing?.backend ? drawing : null;
+	const notDrawn = objectNotDrawn(known.name, values, switches, view, {
+		within: place?.within,
+		parentClass: place ? (place.parentClass ?? "") : undefined,
+		...(section.drawnInstead ? { drawnInstead: section.drawnInstead } : {}),
+		...(parentSection
+			? {
+					parentValues: Object.fromEntries(
+						parentSection.fields.map((f) => [f.setting.name, f.value]),
+					),
+					...(parentSection.drawnInstead ? { parentDrawnInstead: parentSection.drawnInstead } : {}),
+				}
+			: {}),
+	});
+	// Materials' objects inside may hold some settings for themselves: with
+	// none known of, any might.
+	const standIns = standInsFor(known, place?.childClasses ?? Object.keys(ROSWAAL_CLASSES));
+	const allDefault = known.settings.every(
+		(setting) => PRESET_KEEPS.includes(setting.name) || atDefault(setting, values[setting.name]),
+	);
 	const refusal = (name: string) =>
 		edits?.refused?.name === name && (
 			<span className="place-prop-refused" role="alert">
@@ -2733,6 +2995,168 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 			/>
 		);
 	};
+	/** The button that puts one setting back to its default, on a row away from it. */
+	const resetButton = (setting: RoswaalSetting) =>
+		edits && (
+			<button
+				type="button"
+				className="place-prop-remove place-prop-reset"
+				title={`Reset ${setting.name} to its default`}
+				aria-label={`Reset ${setting.name} to its default`}
+				disabled={edits.busy !== null}
+				onClick={async () => {
+					if (await edits.begin()) await edits.setRoswaal(setting, setting.default);
+				}}
+			>
+				<Icon name="undo" size={11} />
+			</button>
+		);
+	/** A setting's row, or a materials setting's rows. */
+	const rows = ({ setting, value }: RoswaalField) => {
+		const changed = !atDefault(setting, value);
+		const unmet = unmetConditions(setting, values, standIns);
+		const idle = unmet.length > 0;
+		// The condition is said in the row as well, where a touch screen reads it.
+		const title = idle ? `${usedWhenText(unmet)} ${setting.description}` : setting.description;
+		if (setting.kind !== "materials") {
+			const range =
+				setting.kind === "number" ? { min: setting.min, max: setting.max, soft: false } : null;
+			return [
+				<div
+					key={setting.name}
+					className={cx(
+						"place-prop",
+						edits ? "place-prop-editable" : "place-prop-readonly",
+						edits && range && "place-prop-slider",
+						edits && changed && "place-prop--removable",
+						changed && "place-prop--changed",
+						idle && "place-prop--idle",
+					)}
+					title={title}
+				>
+					<span className="place-prop-name">{settingLabel(setting)}</span>
+					<span className="place-prop-value">
+						{field(
+							setting.name,
+							setting.name,
+							value as boolean | number | string | readonly number[],
+							range,
+							(next, how) => edits!.setRoswaal(setting, next, how),
+							setting.kind === "enum" ? enumChoices(setting) : undefined,
+						)}
+					</span>
+					{changed && resetButton(setting)}
+					{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
+					{refusal(setting.name)}
+				</div>,
+			];
+		}
+		const weights = value as Readonly<Record<string, number>>;
+		const names = materialNames();
+		const free = names.filter((name) => !Object.hasOwn(weights, name));
+		const busy = edits?.busy === setting.name;
+		return [
+			<div
+				key={setting.name}
+				className={cx(
+					"place-prop place-prop-group",
+					edits && "place-prop-editable",
+					edits && changed && "place-prop--removable",
+					changed && "place-prop--changed",
+					idle && "place-prop--idle",
+				)}
+				title={title}
+			>
+				<span className="place-prop-name">{setting.name}</span>
+				<span className="place-prop-value">
+					{edits && free.length > 0 && (
+						<AddButton
+							title="Add a material that reflects"
+							onClick={async () => {
+								if (!busy && (await edits.begin()))
+									await edits.setRoswaal(setting, withMaterialAdded(weights, names));
+							}}
+						/>
+					)}
+				</span>
+				{changed && resetButton(setting)}
+				{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
+				{refusal(setting.name)}
+			</div>,
+			...materialRows(weights).map(({ material, weight }) => (
+				<div
+					key={`${setting.name}:${material}`}
+					className={cx(
+						"place-prop place-prop-sub",
+						edits
+							? "place-prop-editable place-prop-slider place-prop--removable"
+							: "place-prop-readonly",
+					)}
+					title={`${material}: reflects at least this much, from 0 to 1.`}
+				>
+					<span className="place-prop-name">
+						{edits ? (
+							<select
+								className="tb place-edit-field"
+								value={material}
+								disabled={busy}
+								aria-label={`Material, now ${material}`}
+								onChange={async (e) => {
+									const list = e.target;
+									const to = list.value;
+									if (await edits.begin())
+										await edits.setRoswaal(setting, withMaterialNamed(weights, material, to));
+									// Not allowed: the list shows what the place holds.
+									else list.value = material;
+								}}
+							>
+								{[material, ...free].map((name) => (
+									<option key={name} value={name}>
+										{name}
+									</option>
+								))}
+							</select>
+						) : (
+							material
+						)}
+					</span>
+					<span className="place-prop-value">
+						{field(
+							`${material} weight`,
+							setting.name,
+							weight,
+							{ min: 0, max: 1, soft: false },
+							(next, how) =>
+								edits!.setRoswaal(
+									setting,
+									withMaterialWeight(weights, material, next as number),
+									how,
+								),
+						)}
+					</span>
+					{edits && (
+						<button
+							className="place-prop-remove"
+							title={`Remove ${material}`}
+							aria-label={`Remove ${material}`}
+							disabled={edits.busy !== null}
+							onClick={async () => {
+								if (await edits.begin())
+									await edits.setRoswaal(setting, withoutMaterial(weights, material));
+							}}
+						>
+							<Icon name="close" size={11} />
+						</button>
+					)}
+				</div>
+			)),
+		];
+	};
+	const fieldsOf = (settings: readonly RoswaalSetting[]) =>
+		settings.flatMap((setting) => {
+			const found = byName.get(setting.name);
+			return found ? rows(found) : [];
+		});
 	return (
 		<div className="place-group">
 			<SectionHead
@@ -2741,7 +3165,35 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 				hint={known.description}
 				open={open}
 				onToggle={() => setOpen((was) => !was)}
-			/>
+			>
+				{edits && (
+					// As a preset is applied: one step to undo, Enabled left as it is.
+					<button
+						type="button"
+						className="tb pane-add"
+						title="Reset every setting but Enabled to its default"
+						disabled={edits.busy !== null || allDefault}
+						onClick={async () => {
+							if (await edits.begin()) await edits.resetRoswaal(known.name);
+						}}
+					>
+						<Icon name="undo" size={13} />
+						Reset
+					</button>
+				)}
+			</SectionHead>
+			{open && refusal(RESET)}
+			{open && notDrawn && (
+				<p className="place-note roswaal-not-drawn" role="status">
+					{notDrawnText(known.name, notDrawn)}
+					{notDrawn.why === "effectNotDrawn" && (
+						// Its effect's own reason, which is the one to act on.
+						<span className="roswaal-not-drawn-why">
+							{notDrawnText(notDrawn.effect, notDrawn.because)}
+						</span>
+					)}
+				</p>
+			)}
 			{open && edits && unstored && (
 				// One made before every setting was written (canary.409): writing
 				// one at its default writes the rest too (withEverySetting).
@@ -2761,159 +3213,32 @@ function RoswaalSettings({ section, edits }: { section: RoswaalSection; edits?: 
 				</p>
 			)}
 			{open && edits && presets.length > 0 && (
-				// An action and not a setting: the list goes back to its prompt, and
-				// the place keeps only the attributes written.
-				<div
-					className="place-prop place-prop-editable"
-					title="Sets every setting but Enabled: the preset's values, and the default for the rest"
-				>
-					<span className="place-prop-name">{PRESET}</span>
-					<span className="place-prop-value">
-						<select
-							className="tb place-edit-field"
-							value=""
-							disabled={edits.busy !== null}
-							aria-label="Apply a preset"
-							onChange={async (e) => {
-								const preset = presets.find((p) => p.name === e.target.value);
-								if (preset && (await edits.begin())) await edits.applyPreset(known.name, preset);
-							}}
-						>
-							<option value="">Apply a preset…</option>
-							{presets.map((preset) => (
-								<option key={preset.name} value={preset.name} title={preset.description}>
-									{preset.name}
-								</option>
-							))}
-						</select>
-					</span>
-					{refusal(PRESET)}
-				</div>
+				<PresetRow
+					className={known.name}
+					presets={presets}
+					values={values}
+					edits={edits}
+					refusal={refusal(PRESET)}
+				/>
 			)}
 			{open &&
-				section.fields.flatMap(({ setting, value }) => {
-					if (setting.kind !== "materials") {
-						const range =
-							setting.kind === "number"
-								? { min: setting.min, max: setting.max, soft: false }
-								: null;
-						return [
-							<div
-								key={setting.name}
-								className={cx(
-									"place-prop",
-									edits ? "place-prop-editable" : "place-prop-readonly",
-									edits && range && "place-prop-slider",
-								)}
-								title={setting.description}
-							>
-								<span className="place-prop-name">{settingLabel(setting)}</span>
-								<span className="place-prop-value">
-									{field(
-										setting.name,
-										setting.name,
-										value as boolean | number | string | readonly number[],
-										range,
-										(next, how) => edits!.setRoswaal(setting, next, how),
-										setting.kind === "enum" ? enumChoices(setting) : undefined,
-									)}
-								</span>
-								{refusal(setting.name)}
-							</div>,
-						];
-					}
-					const weights = value as Readonly<Record<string, number>>;
-					const names = materialNames();
-					const free = names.filter((name) => !Object.hasOwn(weights, name));
-					const busy = edits?.busy === setting.name;
-					return [
-						<div
-							key={setting.name}
-							className={cx("place-prop place-prop-group", edits && "place-prop-editable")}
-							title={setting.description}
-						>
-							<span className="place-prop-name">{setting.name}</span>
-							<span className="place-prop-value">
-								{edits && free.length > 0 && (
-									<AddButton
-										title="Add a material that reflects"
-										onClick={async () => {
-											if (!busy && (await edits.begin()))
-												await edits.setRoswaal(setting, withMaterialAdded(weights, names));
-										}}
-									/>
-								)}
-							</span>
-							{refusal(setting.name)}
-						</div>,
-						...materialRows(weights).map(({ material, weight }) => (
-							<div
-								key={`${setting.name}:${material}`}
-								className={cx(
-									"place-prop place-prop-sub",
-									edits
-										? "place-prop-editable place-prop-slider place-prop--removable"
-										: "place-prop-readonly",
-								)}
-								title={`${material}: reflects at least this much, from 0 to 1.`}
-							>
-								<span className="place-prop-name">
-									{edits ? (
-										<select
-											className="tb place-edit-field"
-											value={material}
-											disabled={busy}
-											aria-label={`Material, now ${material}`}
-											onChange={async (e) => {
-												const list = e.target;
-												const to = list.value;
-												if (await edits.begin())
-													await edits.setRoswaal(setting, withMaterialNamed(weights, material, to));
-												// Not allowed: the list shows what the place holds.
-												else list.value = material;
-											}}
-										>
-											{[material, ...free].map((name) => (
-												<option key={name} value={name}>
-													{name}
-												</option>
-											))}
-										</select>
-									) : (
-										material
-									)}
-								</span>
-								<span className="place-prop-value">
-									{field(
-										`${material} weight`,
-										setting.name,
-										weight,
-										{ min: 0, max: 1, soft: false },
-										(next, how) =>
-											edits!.setRoswaal(
-												setting,
-												withMaterialWeight(weights, material, next as number),
-												how,
-											),
-									)}
-								</span>
-								{edits && (
-									<button
-										className="place-prop-remove"
-										title={`Remove ${material}`}
-										aria-label={`Remove ${material}`}
-										disabled={edits.busy !== null}
-										onClick={async () => {
-											if (await edits.begin())
-												await edits.setRoswaal(setting, withoutMaterial(weights, material));
-										}}
-									>
-										<Icon name="close" size={11} />
-									</button>
-								)}
-							</div>
-						)),
-					];
+				settingGroups(known).map((group, index) => {
+					if (group.category === null)
+						return <Fragment key=":flat">{fieldsOf(group.settings)}</Fragment>;
+					const category = group.category;
+					const shown = folds.isOpen(category, index);
+					return (
+						<div className="roswaal-category" key={category}>
+							<CategoryHead
+								name={category}
+								count={group.settings.length}
+								open={shown}
+								changed={group.settings.some((s) => !atDefault(s, values[s.name]))}
+								onToggle={() => folds.toggle(category, index)}
+							/>
+							{shown && fieldsOf(group.settings)}
+						</div>
+					);
 				})}
 		</div>
 	);

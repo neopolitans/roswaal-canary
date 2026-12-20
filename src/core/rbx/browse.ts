@@ -30,6 +30,7 @@ import {
 	type PropertyEdit,
 	unstoredValue,
 } from "./edit.js";
+import { drawnInstead } from "./roswaalDrawn.js";
 import { roswaalObject } from "./roswaalObjects.js";
 
 /** Enum.FontWeight's names, by value. */
@@ -267,6 +268,12 @@ export interface PlaceInstanceInfo {
 	attributes?: true;
 	/** Its tags can be added to and removed from: the file keeps a Tags property for it. */
 	tags?: true;
+	/**
+	 * A Roswaal object passed over for another of its kind: the effect of its
+	 * class drawn in its service, or the object used for its material in its
+	 * effect, as names from the service down (roswaalDrawn.ts's `drawnInstead`).
+	 */
+	drawnInstead?: string[];
 }
 
 /** Studio's Properties headings, in its order; anything else after, by name. */
@@ -749,6 +756,7 @@ export function describeInstance(
 	const path: string[] = [];
 	for (let cur: RbxInstance | null = inst; cur; cur = cur.parent) path.unshift(cur.name);
 	const summary = ENGINE.classes[inst.className]?.summary;
+	const instead = inst.className === "Folder" ? drawnInstead(inst) : undefined;
 	return {
 		index,
 		className: inst.className,
@@ -758,6 +766,7 @@ export function describeInstance(
 		properties: properties.sort((a, b) => byName.compare(sortKey(a), sortKey(b))),
 		...(rewritable ? { attributes: true as const } : {}),
 		tags: true as const,
+		...(instead ? { drawnInstead: instead } : {}),
 	};
 }
 

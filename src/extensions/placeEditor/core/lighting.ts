@@ -9,7 +9,8 @@
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
-import { type RoswaalObject, roswaalObject } from "../../../core/rbx/roswaalObjects.js";
+import { drawnEffects, usedMaterials } from "../../../core/rbx/roswaalDrawn.js";
+import type { RoswaalObject } from "../../../core/rbx/roswaalObjects.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -330,13 +331,7 @@ export interface SsrSettings {
 function ssrSettings(effect: RoswaalObject): SsrSettings {
 	const materials = { ...(effect.values.Materials as Record<string, number>) };
 	const tints: Record<string, readonly [number, number, number]> = {};
-	const said = new Set<string>();
-	for (const child of effect.inst.children) {
-		const own = child.className === "Folder" ? roswaalObject(child) : null;
-		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
-		const material = own.values.Material as string;
-		if (said.has(material)) continue;
-		said.add(material);
+	for (const [material, own] of usedMaterials(effect)) {
 		materials[material] = own.values.Reflectance as number;
 		const [r, g, b] = own.values.Tint as number[];
 		if (r < 255 || g < 255 || b < 255) tints[material] = [r / 255, g / 255, b / 255];
@@ -486,11 +481,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		(c as number[]).map((part) => part / 255) as [number, number, number];
 	// Its materials, as an SSREffect's are read: the first enabled one for each.
 	const materials: Record<string, SketchbookMaterialSettings> = {};
-	for (const child of effect.inst.children) {
-		const own = child.className === "Folder" ? roswaalObject(child) : null;
-		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
-		const material = own.values.Material as string;
-		if (Object.hasOwn(materials, material)) continue;
+	for (const [material, own] of usedMaterials(effect)) {
 		const m = own.values;
 		materials[material] = {
 			...(m.Keep === true ? { keep: true } : {}),
@@ -548,18 +539,13 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
  * as a second Bloom is.
  */
 function readOwnEffects(holder: RbxInstance, post: PostEffects): void {
-	const walk = (inst: RbxInstance) => {
-		for (const child of inst.children) {
-			const own = child.className === "Folder" ? roswaalObject(child) : null;
-			const known = own?.known;
-			if (own && known?.appliesWithin === holder.className && own.values.Enabled === true) {
-				if (known.name === "SSREffect") post.ssr ??= ssrSettings(own);
-				if (known.name === "SketchbookEffect") post.sketchbook ??= sketchbookEffectSettings(own);
-			}
-			walk(child);
-		}
-	};
-	walk(holder);
+	// Which of several is drawn is the core's to say (roswaalDrawn.ts), as
+	// Properties says it.
+	const drawn = drawnEffects(holder);
+	const ssr = drawn.get("SSREffect");
+	const sketchbook = drawn.get("SketchbookEffect");
+	if (ssr) post.ssr ??= ssrSettings(ssr);
+	if (sketchbook) post.sketchbook ??= sketchbookEffectSettings(sketchbook);
 }
 
 export function readPostEffects(holders: (RbxInstance | undefined)[]): PostEffects {

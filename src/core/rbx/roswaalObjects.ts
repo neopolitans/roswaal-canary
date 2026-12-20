@@ -27,58 +27,97 @@ export const ROSWAAL_CLASS_ATTRIBUTE = "RoswaalClass";
  */
 export const ROSWAAL_ICON = "rbxassetid://85353969439166";
 
+/**
+ * A test of another setting of the same object, for when a setting does
+ * anything (`appliesWhen`): an enum's item among `is` or not among `isNot`,
+ * a number `above` or `below` a value, a boolean `on` or off. Data and not a
+ * function, so Properties and the docs page say it in the same words
+ * (`conditionText`).
+ */
+export type RoswaalCondition =
+	| { setting: string; is: readonly string[] }
+	| { setting: string; isNot: readonly string[] }
+	| { setting: string; above: number }
+	| { setting: string; below: number }
+	| { setting: string; on: boolean };
+
+/**
+ * What every setting may have beside its kind's own: when it does anything.
+ * Every condition holds where it does; under any other values it is kept,
+ * shown and editable, and the drawing does not read it. Only what the
+ * renderer is known not to read is said: a setting a material's own
+ * settings may stand in for (a SketchbookMaterialProperties' HatchStyle) is
+ * said by Properties only where the object holds no such material.
+ */
+interface RoswaalSettingBase {
+	appliesWhen?: readonly RoswaalCondition[];
+}
+
 /** One setting of a Roswaal class, kept as an attribute of the same name. */
-export type RoswaalSetting =
-	| { name: string; kind: "bool"; default: boolean; description: string }
-	| {
-			name: string;
-			kind: "number";
-			default: number;
-			min: number;
-			max: number;
-			/** What the number counts, where it is a length or the like: "studs". */
-			unit?: string;
-			description: string;
-	  }
-	/**
-	 * Materials and a weight from 0 to 1 for each, as one string attribute
-	 * Studio shows and lets be edited: `Glass=1, SmoothPlastic=0.4`.
-	 * Material names are Enum.Material's; one this Roswaal does not draw is
-	 * kept and does nothing.
-	 */
-	| {
-			name: string;
-			kind: "materials";
-			default: Readonly<Record<string, number>>;
-			description: string;
-	  }
-	/**
-	 * One of Enum.Material's items, kept by its name as a string attribute,
-	 * which Studio shows and lets be typed: `SmoothPlastic`. A name this
-	 * Roswaal does not draw is kept and does nothing.
-	 */
-	| { name: string; kind: "material"; default: string; description: string }
-	/** A Color3 attribute, read as `[r, g, b]` from 0 to 255, as Properties shows a colour. */
-	| {
-			name: string;
-			kind: "color";
-			default: readonly [number, number, number];
-			description: string;
-	  }
-	/**
-	 * One of a list of names of Roswaal's own, kept as a string attribute,
-	 * which Studio shows and lets be typed: `Crosshatch`. A name not in the
-	 * list reads as the default, as a place made by a newer Roswaal may hold.
-	 */
-	| {
-			name: string;
-			kind: "enum";
-			items: readonly string[];
-			default: string;
-			/** What it was written as before: see `RoswaalWas` and `settingHeld`. */
-			was?: readonly RoswaalWas[];
-			description: string;
-	  };
+export type RoswaalSetting = RoswaalSettingBase &
+	(
+		| { name: string; kind: "bool"; default: boolean; description: string }
+		| {
+				name: string;
+				kind: "number";
+				default: number;
+				min: number;
+				max: number;
+				/** What the number counts, where it is a length or the like: "studs". */
+				unit?: string;
+				description: string;
+		  }
+		/**
+		 * Materials and a weight from 0 to 1 for each, as one string attribute
+		 * Studio shows and lets be edited: `Glass=1, SmoothPlastic=0.4`.
+		 * Material names are Enum.Material's; one this Roswaal does not draw is
+		 * kept and does nothing.
+		 */
+		| {
+				name: string;
+				kind: "materials";
+				default: Readonly<Record<string, number>>;
+				description: string;
+		  }
+		/**
+		 * One of Enum.Material's items, kept by its name as a string attribute,
+		 * which Studio shows and lets be typed: `SmoothPlastic`. A name this
+		 * Roswaal does not draw is kept and does nothing.
+		 */
+		| { name: string; kind: "material"; default: string; description: string }
+		/** A Color3 attribute, read as `[r, g, b]` from 0 to 255, as Properties shows a colour. */
+		| {
+				name: string;
+				kind: "color";
+				default: readonly [number, number, number];
+				description: string;
+		  }
+		/**
+		 * One of a list of names of Roswaal's own, kept as a string attribute,
+		 * which Studio shows and lets be typed: `Crosshatch`. A name not in the
+		 * list reads as the default, as a place made by a newer Roswaal may hold.
+		 */
+		| {
+				name: string;
+				kind: "enum";
+				items: readonly string[];
+				default: string;
+				/** What it was written as before: see `RoswaalWas` and `settingHeld`. */
+				was?: readonly RoswaalWas[];
+				description: string;
+		  }
+	);
+
+/**
+ * A heading Properties lists a class's settings under, as Studio's
+ * Properties has its categories, and the settings under it in the order
+ * they are listed. Only how they are shown: the place keeps every setting
+ * as an attribute of the Folder, as it always did.
+ */
+export interface RoswaalCategory {
+	name: string;
+	settings: readonly string[];
+}
 
 /**
  * What a setting was written as before it was renamed, or one of its items
@@ -140,6 +179,11 @@ export interface RoswaalClass {
 	explorerIcon?: string;
 	description: string;
 	settings: readonly RoswaalSetting[];
+	/**
+	 * Its settings under headings, each listed once (`settingGroups`); a
+	 * class with few is listed flat, in the order of `settings`.
+	 */
+	categories?: readonly RoswaalCategory[];
 }
 
 export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
@@ -229,6 +273,44 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		icon: "effect",
 		description:
 			"The place drawn as a page from a sketchbook: ink lines, hatched shade and thin washes on paper.",
+		// By what each does to the page, as the shader lays it: the lines, the
+		// shade's marks, the colour, the sheet, where the painting ends, how
+		// far it goes into the place, and its time.
+		categories: [
+			{ name: "Effect", settings: ["Enabled", "Intensity"] },
+			{
+				name: "Lines",
+				settings: ["LineStyle", "LineWidth", "LineColor", "LineDetail", "OutlinesTransparency"],
+			},
+			{
+				name: "Hatching",
+				settings: ["HatchStyle", "HatchBy", "SpotBlacks", "ShadingTransparency"],
+			},
+			{
+				name: "Colour",
+				settings: [
+					"ShadingStyle",
+					"Wash",
+					"Palette",
+					"DuotoneDark",
+					"DuotoneLight",
+					"ColorTransparency",
+					"SkyStyle",
+					"Reflections",
+					"NeonBloom",
+				],
+			},
+			{ name: "Paper", settings: ["PaperType", "PaperTone", "Age", "Fold"] },
+			{
+				name: "Framing",
+				settings: ["EdgeFade", "EdgeFadeShape", "EdgeStyle", "Selection", "FocusLines"],
+			},
+			{
+				name: "Depth",
+				settings: ["FocusDistance", "InFocusRadius", "DistanceFade", "AerialPerspective"],
+			},
+			{ name: "Motion", settings: ["Boil", "BoilRate"] },
+		],
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is drawn." },
 			{
@@ -241,6 +323,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "LineWidth",
+				appliesWhen: [{ setting: "OutlinesTransparency", below: 1 }],
 				kind: "number",
 				default: 1.6,
 				min: 0,
@@ -255,6 +338,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "LineStyle",
+				appliesWhen: [
+					{ setting: "LineWidth", above: 0 },
+					{ setting: "OutlinesTransparency", below: 1 },
+				],
 				kind: "enum",
 				items: ["Ink", "Pencil", "Charcoal", "Brush", "Technical", "GPen"],
 				default: "Ink",
@@ -263,6 +350,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "LineDetail",
+				appliesWhen: [
+					{ setting: "LineWidth", above: 0 },
+					{ setting: "OutlinesTransparency", below: 1 },
+				],
 				kind: "number",
 				default: 0.5,
 				min: 0,
@@ -319,6 +410,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "InFocusRadius",
+				appliesWhen: [{ setting: "FocusDistance", above: 0 }],
 				kind: "number",
 				default: 10,
 				min: 0,
@@ -344,6 +436,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "HatchStyle",
+				appliesWhen: [{ setting: "ShadingTransparency", below: 1 }],
 				kind: "enum",
 				items: [
 					"Crosshatch",
@@ -380,6 +473,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "EdgeStyle",
+				appliesWhen: [{ setting: "EdgeFade", above: 0 }],
 				kind: "enum",
 				items: ["Ragged", "Torn", "Brushed", "Soft"],
 				default: "Ragged",
@@ -388,6 +482,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "EdgeFadeShape",
+				appliesWhen: [{ setting: "EdgeFade", above: 0 }],
 				kind: "enum",
 				items: ["Ellipse", "Margins", "Corners", "Bands", "Selection"],
 				default: "Ellipse",
@@ -437,18 +532,21 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "DuotoneDark",
+				appliesWhen: [{ setting: "Palette", is: ["Duotone"] }],
 				kind: "color",
 				default: [38, 34, 84],
 				description: "With Palette Duotone, the colour of the ink and the darkest tones.",
 			},
 			{
 				name: "DuotoneLight",
+				appliesWhen: [{ setting: "Palette", is: ["Duotone"] }],
 				kind: "color",
 				default: [250, 226, 196],
 				description: "With Palette Duotone, the colour of the bare paper and the lightest tones.",
 			},
 			{
 				name: "SpotBlacks",
+				appliesWhen: [{ setting: "ShadingTransparency", below: 1 }],
 				kind: "number",
 				default: 0,
 				min: 0,
@@ -467,6 +565,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "HatchBy",
+				appliesWhen: [
+					{ setting: "HatchStyle", isNot: ["None"] },
+					{ setting: "ShadingTransparency", below: 1 },
+				],
 				kind: "enum",
 				// Tone first: the page as it was drawn before there was a choice.
 				items: ["Tone", "Light"],
@@ -494,6 +596,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "BoilRate",
+				appliesWhen: [{ setting: "Boil", above: 0 }],
 				kind: "number",
 				default: 8,
 				min: 1,
@@ -574,18 +677,24 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			// effect's": a colour and a number are always some colour and some number.
 			{
 				name: "OverrideLineColor",
+				appliesWhen: [{ setting: "Keep", on: false }],
 				kind: "bool",
 				default: false,
 				description: "Whether LineColor is used over the effect's.",
 			},
 			{
 				name: "LineColor",
+				appliesWhen: [
+					{ setting: "Keep", on: false },
+					{ setting: "OverrideLineColor", on: true },
+				],
 				kind: "color",
 				default: [46, 38, 34],
 				description: "The ink on this material, with OverrideLineColor on.",
 			},
 			{
 				name: "HatchStyle",
+				appliesWhen: [{ setting: "Keep", on: false }],
 				kind: "enum",
 				items: [
 					"Inherit",
@@ -603,6 +712,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "ShadingStyle",
+				appliesWhen: [{ setting: "Keep", on: false }],
 				kind: "enum",
 				items: [
 					"Inherit",
@@ -620,12 +730,17 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			},
 			{
 				name: "OverrideWash",
+				appliesWhen: [{ setting: "Keep", on: false }],
 				kind: "bool",
 				default: false,
 				description: "Whether Wash is used over the effect's.",
 			},
 			{
 				name: "Wash",
+				appliesWhen: [
+					{ setting: "Keep", on: false },
+					{ setting: "OverrideWash", on: true },
+				],
 				kind: "number",
 				default: 0.6,
 				min: 0,

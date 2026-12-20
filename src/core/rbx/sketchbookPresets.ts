@@ -11,7 +11,7 @@
  * on or off.
  */
 
-import { settingWrite } from "./roswaalEdit.js";
+import { sameSettingValue, settingWrite } from "./roswaalEdit.js";
 import { ROSWAAL_CLASSES, type RoswaalValue } from "./roswaalObjects.js";
 
 /** A named look for a Roswaal class. */
@@ -185,4 +185,52 @@ export function presetWrites(
 	return (ROSWAAL_CLASSES[className]?.settings ?? [])
 		.filter((setting) => !PRESET_KEEPS.includes(setting.name))
 		.map((setting) => settingWrite(setting, values[setting.name]));
+}
+
+/** Every setting at its default: what Reset to defaults applies, as a preset is applied. */
+export const DEFAULTS_PRESET: RoswaalPreset = {
+	name: "Defaults",
+	description: "Every setting at its default.",
+	values: {},
+};
+
+/**
+ * What resets an object of `className` to its defaults, as `presetWrites`
+ * applies a preset: every setting but those a preset keeps, at its default.
+ */
+export function defaultWrites(className: string): ReturnType<typeof settingWrite>[] {
+	return presetWrites(className, DEFAULTS_PRESET);
+}
+
+/**
+ * Whether an object's `values`, its settings as read, are what applying
+ * `preset` leaves: every setting a preset writes (all but `PRESET_KEEPS`)
+ * the preset's value or the default, as `presetWrites` writes it.
+ */
+export function matchesPreset(
+	className: string,
+	preset: RoswaalPreset,
+	values: Readonly<Record<string, RoswaalValue>>,
+): boolean {
+	const wanted = presetValues(className, preset);
+	return (ROSWAAL_CLASSES[className]?.settings ?? []).every(
+		(setting) =>
+			PRESET_KEEPS.includes(setting.name) ||
+			sameSettingValue(setting, values[setting.name], wanted[setting.name]),
+	);
+}
+
+/**
+ * The preset an object's values are, as the preset row shows it: the first
+ * of the class's presets they match, `DEFAULTS_PRESET` where they are all
+ * at their defaults, or null for values of the object's own ("Custom").
+ */
+export function presetShown(
+	className: string,
+	values: Readonly<Record<string, RoswaalValue>>,
+): RoswaalPreset | null {
+	return (
+		presetsFor(className).find((preset) => matchesPreset(className, preset, values)) ??
+		(matchesPreset(className, DEFAULTS_PRESET, values) ? DEFAULTS_PRESET : null)
+	);
 }

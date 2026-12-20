@@ -16,6 +16,11 @@
  * the view will do.
  */
 
+import {
+	type EffectsView,
+	type RoswaalEffect,
+	effectNotDrawn as roswaalEffectNotDrawn,
+} from "../../../../core/rbx/roswaalDrawn.js";
 import { featureOn, passesOf, type RenderFeatures } from "../viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../viewport/sketchbook.js";
 import { SSR_FROM_LEVEL } from "../viewport/ssr.js";
@@ -45,22 +50,55 @@ export interface EffectWhere {
 	features: RenderFeatures;
 }
 
+/** The class of each station's effect. */
+const EFFECT_CLASS: Readonly<Record<StationEffect, RoswaalEffect>> = {
+	ssr: "SSREffect",
+	sketchbook: "SketchbookEffect",
+};
+
+/** A view's switches and level as `roswaalDrawn.ts` asks them. */
+export function effectsViewOf(
+	backend: "WebGPU" | "WebGL2" | null,
+	quality: { level: number; auto: boolean },
+	features: RenderFeatures,
+): EffectsView {
+	return {
+		backend,
+		level: quality.level,
+		auto: quality.auto,
+		skyReflections: featureOn(features, "skyReflections"),
+		postEffects: passesOf(features).post,
+		fromLevel: { SSREffect: SSR_FROM_LEVEL, SketchbookEffect: SKETCHBOOK_FROM_LEVEL },
+	};
+}
+
 /**
  * Why an effect is not drawn there, in a few words for a report; null where
  * it is. The first reason found, the build's before a setting's, as that is
- * the one to act on.
+ * the one to act on: `roswaalDrawn.ts`'s, which Properties says too.
  */
 export function effectNotDrawn(effect: StationEffect, where: EffectWhere): string | null {
-	if (!where.roswaalObjects) return "Roswaal objects is off in Settings";
-	if (effect === "sketchbook" && !where.sketchbookEffect)
-		return "Sketchbook effect is off in Settings";
-	if (where.backend !== "WebGPU") return `${where.backend ?? "this renderer"} does not draw it`;
-	if (where.level < EFFECT_FROM_LEVEL[effect]) return `below Level ${EFFECT_FROM_LEVEL[effect]}`;
-	// An SSREffect is one of the reflections: litFor leaves it out without them.
-	if (effect === "ssr" && !featureOn(where.features, "skyReflections"))
-		return "Sky reflections is switched off";
-	// The page is drawn over the post effects' pass, which is left out with all of them off.
-	if (effect === "sketchbook" && !passesOf(where.features).post)
-		return "the post effects are switched off";
-	return null;
+	// Any renderer but WebGPU draws neither, and is named by its own name below.
+	const backend = where.backend === "WebGPU" ? "WebGPU" : null;
+	const reason = roswaalEffectNotDrawn(
+		EFFECT_CLASS[effect],
+		{ roswaalObjects: where.roswaalObjects, sketchbookEffect: where.sketchbookEffect },
+		effectsViewOf(backend, { level: where.level, auto: false }, where.features),
+	);
+	switch (reason?.why) {
+		case undefined:
+			return null;
+		case "roswaalObjects":
+			return "Roswaal objects is off in Settings";
+		case "sketchbookEffect":
+			return "Sketchbook effect is off in Settings";
+		case "renderer":
+			return `${where.backend ?? "this renderer"} does not draw it`;
+		case "level":
+			return `below Level ${reason.from}`;
+		case "skyReflections":
+			return "Sky reflections is switched off";
+		default:
+			return "the post effects are switched off";
+	}
 }

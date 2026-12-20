@@ -50,8 +50,9 @@ export function strokeKept(c: SketchbookLineControls, u: number, seed = 0): numb
 	};
 	const f = Math.max(c.fadeLength, 1e-3);
 	if (c.fade === "Ends") keep *= smooth(0, f, vc) * smooth(0, f, 1 - vc);
-	else if (c.fade === "Centre")
-		keep *= Math.max(0, 1 - Math.abs(2 * vc - 1)) ** (0.35 + 1.65 * c.fadeLength);
+	// Centre mirrors Ends: whole at both ends, clear at the middle, fading
+	// over its share of each half either side of it.
+	else if (c.fade === "Centre") keep *= smooth(0, f, Math.abs(2 * vc - 1));
 	const along = seed > 0.5 ? 1 - vc : vc;
 	if (c.pressure === "Taper") keep *= 1 - 0.88 * smooth(0.25, 1, along);
 	else if (c.pressure === "Swell") keep *= 0.3 + 0.7 * Math.sin(Math.PI * vc);
@@ -639,7 +640,7 @@ fn shapeOf(u: f32, lenPx: f32, lenStuds: f32, st: Slot, seed: f32, t: f32, close
 		if (fadeKind == 1) {
 			keep *= smoothstep(0.0, fl, vc) * smoothstep(0.0, fl, 1.0 - vc);
 		} else if (fadeKind == 2) {
-			keep *= pow(max(1.0 - abs(2.0 * vc - 1.0), 0.0), 0.35 + 1.65 * st.lines.z);
+			keep *= smoothstep(0.0, fl, abs(2.0 * vc - 1.0));
 		}
 		if (pressure == 1) {
 			keep *= 1.0 - 0.88 * smoothstep(0.25, 1.0, along);

@@ -324,7 +324,7 @@ function perPartSettings(noun: string, whose: string, inherited: string): Roswaa
 			default: 0.15,
 			min: 0,
 			max: 1,
-			description: `How much of ${whose} lines fades, with OverrideLineFadeLength on.`,
+			description: `How much of ${whose} lines fades (with Ends, the share at each end; with Centre, the share either side of the middle), with OverrideLineFadeLength on.`,
 		},
 		override("LineOvershoot"),
 		{
@@ -940,7 +940,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				kind: "enum",
 				items: LINE_FADES,
 				default: "None",
-				description: "Where the lines fade: nowhere, toward their ends, or out from their middles.",
+				description: "Where the lines fade: nowhere, at their ends, or at their middles.",
 			},
 			{
 				name: "LineFadeLength",
@@ -950,7 +950,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: 0,
 				max: 1,
 				description:
-					"How much of a line fades: with Ends, the share at each end; with Centre, how soon it starts from the middle.",
+					"How much of a line fades: with Ends, the share at each end; with Centre, the share either side of the middle.",
 			},
 			{
 				name: "LineOvershoot",

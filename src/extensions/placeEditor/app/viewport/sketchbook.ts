@@ -734,7 +734,14 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 116;
+export const SKETCHBOOK_FLOATS = 136;
+
+/**
+ * How much of a line is the frame before's while the camera moves at full
+ * speed (SketchbookFrame.moving): about the last five frames' lines, each
+ * read where its surface was then.
+ */
+export const SKETCHBOOK_TRAIL = 0.8;
 
 /**
  * The sun's shadow maps as the view draws and reads them, for a page
@@ -1093,6 +1100,22 @@ export function sketchbookUniforms(
 	return out;
 }
 
+/**
+ * The frame before's lines told to a uniform block, where the edges read
+ * them (`SketchbookPasses` keeps them while the camera moves): the view and
+ * projection it was drawn with, and how much of a line is its. Nothing at rest.
+ */
+export function sketchbookTrail(
+	block: Float32Array,
+	trail: { viewProjection: ArrayLike<number>; weight: number } | null,
+): Float32Array {
+	if (trail && trail.weight > 0) {
+		block.set(Array.from(trail.viewProjection).slice(0, 16), 116);
+		block[132] = Math.min(1, trail.weight);
+	}
+	return block;
+}
+
 /** The rows of the selection's spread: see `sketchbookSpreadWgsl`. */
 export const SKETCHBOOK_SPREAD_ROWS = 64;
 
@@ -1315,6 +1338,11 @@ struct Sketch {
 	// The page's own tone for a sky, as the frame's colours are; and the sky's
 	// style, its place in its list (0 the frame's own sky).
 	sky: vec4f,
+	// The view and projection the frame before this one was drawn with, where
+	// the edges read that frame's lines while the camera moves.
+	before: mat4x4f,
+	// How much of a line is the frame before's, 0 at rest.
+	trail: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -1418,6 +1446,8 @@ export function sketchbookEdgesWgsl(samples = 1): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
 ${depthIn(samples)}
 @group(0) @binding(2) var colourIn: texture_2d<f32>;
+@group(0) @binding(3) var edgesBefore: texture_2d<f32>;
+@group(0) @binding(4) var filtered: sampler;
 
 struct Edges {
 	@location(0) edge: vec4f,
@@ -1559,8 +1589,29 @@ fn behind(a: f32, b: f32, by: f32) -> f32 {
 	if (dot(n, sk.eye.xyz - here) < 0.0) {
 		n = -n;
 	}
-	let line = select(max(max(crease, outline), painted) * (1.0 - beside), 0.0, sk.line.x <= 0.0);
-	return Edges(vec4f(line, fold(n), clamp(sqrt(most * 12.0), 0.0, 1.0)), vec4f(dc, 0.0, 0.0, 1.0));
+	var line = select(max(max(crease, outline), painted) * (1.0 - beside), 0.0, sk.line.x <= 0.0);
+	let nearby = clamp(sqrt(most * 12.0), 0.0, 1.0);
+	// A line is the nearer surface's of the two it parts: on the sky beside a
+	// tower, the tower's. So it is read where that surface was.
+	let lineDepth = max(dc, max(max(dl, dr), max(du, dd)));
+	if (sk.trail.x > 0.0 && lineDepth > 0.0) {
+		// While the camera moves, a line is in part the one this surface had in
+		// the frame before, read where the surface was then, between that
+		// frame's pixels. Found from one sample a pixel, an edge steps a whole
+		// pixel at a time as it crosses them, and a far one's few pixels go in
+		// and out; read across frames, where it was between them is had back,
+		// and a line on a far thing comes and goes over a few frames, not at
+		// once. Where the surface there was another (nearer or further by
+		// much, as what was behind a part comes out from it), its own alone.
+		let was = sk.before * vec4f(placeAt(px, lineDepth), 1.0);
+		let at = vec2f(was.x, -was.y) / max(was.w, 1e-6) * 0.5 + 0.5;
+		if (was.w > 0.0 && all(at >= vec2f(0.0)) && all(at <= vec2f(1.0))) {
+			let then = textureSampleLevel(edgesBefore, filtered, at, 0.0);
+			let same = 1.0 - smoothstep(0.06, 0.2, abs(then.a - nearby) / max(nearby, 0.05));
+			line = mix(line, then.r, sk.trail.x * same);
+		}
+	}
+	return Edges(vec4f(line, fold(n), nearby), vec4f(dc, 0.0, 0.0, 1.0));
 }
 `;
 }
@@ -3111,6 +3162,10 @@ export interface SketchbookTargets {
 	down: GPUTexture;
 	/** The selection's spread and what it is spread through: made the first time an edge fade is from the selection. */
 	spread?: [GPUTexture, GPUTexture] | null;
+	/** The edges of the frame before, where the camera moves: made the first time it does. */
+	edgesBefore?: GPUTexture | null;
+	/** When these were last drawn into (`SketchbookPasses`' count of its pages), and with what view. */
+	drawn?: { at: number; viewProjection: Float32Array } | null;
 }
 
 export function sketchbookTargets(
@@ -3137,7 +3192,9 @@ export function sketchbookTargets(
 }
 
 export function destroySketchbookTargets(t: SketchbookTargets | null | undefined): void {
-	for (const texture of t ? [t.edges, t.depth, t.kept, t.across, t.down, ...(t.spread ?? [])] : [])
+	for (const texture of t
+		? [t.edges, t.depth, t.kept, t.across, t.down, t.edgesBefore, ...(t.spread ?? [])]
+		: [])
 		texture?.destroy();
 }
 
@@ -3326,6 +3383,8 @@ export class SketchbookPasses {
 	} | null = null;
 	/** The extended page being made away from the frame: see `extended`. */
 	private widening: Promise<void> | null = null;
+	/** How many pages have been prepared: what says a size's targets were drawn into the frame before. */
+	private pages = 0;
 
 	/**
 	 * The passes with their pipelines compiled and their paper made away from
@@ -3591,6 +3650,22 @@ export class SketchbookPasses {
 		const glow =
 			settings.neonBloom > 0 && extras?.glow && extras.glow.gain > 0 ? extras.glow : null;
 		const wide = slotted || glow ? this.extended() : null;
+		// The frame before's lines, while the camera moves and these targets
+		// drew it: its edges kept aside, and this frame's drawn into the other.
+		// At rest none is read, and a line is this frame's alone.
+		const moving = Math.min(1, Math.max(0, frame.moving ?? 0));
+		const before = t.drawn?.at === this.pages - 1 ? t.drawn.viewProjection : null;
+		let trail: { viewProjection: Float32Array; weight: number } | null = null;
+		if (moving > 0 && before) {
+			t.edgesBefore ??= d.createTexture({
+				size: [Math.max(1, t.width), Math.max(1, t.height)],
+				format: TARGET,
+				usage: DRAWN_AND_READ,
+			});
+			[t.edges, t.edgesBefore] = [t.edgesBefore, t.edges];
+			trail = { viewProjection: before, weight: SKETCHBOOK_TRAIL * moving };
+		}
+		t.drawn = { at: this.pages++, viewProjection: Float32Array.from(frame.viewProjection) };
 		if (wide && slotted)
 			d.queue.writeBuffer(
 				wide.slots,
@@ -3600,13 +3675,9 @@ export class SketchbookPasses {
 		d.queue.writeBuffer(
 			this.uniforms,
 			0,
-			sketchbookUniforms(
-				settings,
-				frame,
-				keeping,
-				spreading,
-				wide ? glow : null,
-				!!sun,
+			sketchbookTrail(
+				sketchbookUniforms(settings, frame, keeping, spreading, wide ? glow : null, !!sun),
+				trail,
 			) as Float32Array<ArrayBuffer>,
 		);
 		const pass = (
@@ -3645,7 +3716,15 @@ export class SketchbookPasses {
 			"edges",
 			this.edges,
 			[t.edges.createView(), t.depth.createView()],
-			[depth, { binding: 2, resource: from.colour }],
+			[
+				depth,
+				{ binding: 2, resource: from.colour },
+				{
+					binding: 3,
+					resource: trail && t.edgesBefore ? t.edgesBefore.createView() : this.blank.createView(),
+				},
+				{ binding: 4, resource: this.sampler },
+			],
 		);
 		let kept = mask;
 		if ((keeping > 0 || spreading) && boxes) {

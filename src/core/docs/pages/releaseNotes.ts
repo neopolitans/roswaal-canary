@@ -8,7 +8,7 @@
  * versions dropdown reaches the rest. `buildSite` places them.
  */
 
-import { isCanary, minorOf, parseVersion, releaseOf } from "../../version.js";
+import { isPrerelease, minorOf, parseVersion, releaseOf } from "../../version.js";
 import { RELEASES, type Release } from "../releases.js";
 import { releaseTags } from "../releaseTags.js";
 import {
@@ -71,9 +71,10 @@ function tagsOf(releases: readonly Release[]): ReleaseTag[] {
  * A minor version's releases as one view, every line carrying the release it
  * shipped in. `releases` newest first.
  *
- * A canary build whose stable release is out reads as that release: its lines
- * carry the stable version, and it is listed under that release rather than
- * beside it. One still on its way to a release is listed as itself.
+ * A canary build or release candidate whose stable release is out reads as
+ * that release: its lines carry the stable version, and it is listed under
+ * that release rather than beside it. One still on its way to a release is
+ * listed as itself.
  */
 export function minorView(
 	minor: string,
@@ -81,9 +82,9 @@ export function minorView(
 	titles: ReadonlyMap<string, string>,
 	latest = false,
 ): MinorView {
-	const stable = new Set(releases.filter((r) => !isCanary(r.version)).map((r) => r.version));
+	const stable = new Set(releases.filter((r) => !isPrerelease(r.version)).map((r) => r.version));
 	const shippedIn = (version: string) =>
-		isCanary(version) && stable.has(releaseOf(version)) ? releaseOf(version) : version;
+		isPrerelease(version) && stable.has(releaseOf(version)) ? releaseOf(version) : version;
 	const shipped = (pick: (r: Release) => readonly string[] | undefined): Shipped[] =>
 		releases.flatMap((r) => {
 			const version = shippedIn(r.version);
@@ -94,11 +95,13 @@ export function minorView(
 	const first =
 		releases.find((r) => {
 			const v = parseVersion(r.version);
-			return v?.patch === 0 && v.canary === undefined;
+			return v?.patch === 0 && v.canary === undefined && v.rc === undefined;
 		}) ?? releases[releases.length - 1];
 	const listed = releases.filter((r) => shippedIn(r.version) === r.version);
 	const buildsOf = (r: Release) =>
-		releases.filter((b) => b !== r && isCanary(b.version) && shippedIn(b.version) === r.version);
+		releases.filter(
+			(b) => b !== r && isPrerelease(b.version) && shippedIn(b.version) === r.version,
+		);
 	const sections = (
 		[
 			["added", "Added", shipped((r) => r.added)],

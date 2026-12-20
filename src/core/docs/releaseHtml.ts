@@ -9,6 +9,7 @@
  * Every link to a page also carries its slug, for the window to follow.
  */
 
+import { isReleaseCandidate } from "../version.js";
 import { escapeHtml, inlineHtml } from "./inlineHtml.js";
 import { stripMarkup } from "./markup.js";
 import { noteHeadHtml } from "./notes.js";
@@ -88,7 +89,7 @@ function linesHtml(lines: readonly Shipped[], pageHref: PageHref): string {
 		.join("");
 }
 
-/** The canary builds a stable release grew from, folded under it. */
+/** The canary builds and release candidates a stable release grew from, folded under it. */
 function buildsHtml(
 	builds: readonly { version: string; date: string; headline: string }[],
 	pageHref: PageHref,
@@ -105,9 +106,20 @@ function buildsHtml(
 		.join("");
 	return (
 		`<details class="docs-release-builds"><summary>` +
-		`${builds.length} canary ${builds.length === 1 ? "build" : "builds"}</summary>` +
+		`${buildsCount(builds)}</summary>` +
 		`<ol>${items}</ol></details>`
 	);
+}
+
+/** "57 canary builds", or "420 canary builds and 2 release candidates". */
+export function buildsCount(builds: readonly { version: string }[]): string {
+	const rcs = builds.filter((b) => isReleaseCandidate(b.version)).length;
+	const canaries = builds.length - rcs;
+	const parts = [
+		canaries > 0 ? `${canaries} canary ${canaries === 1 ? "build" : "builds"}` : "",
+		rcs > 0 ? `${rcs} release ${rcs === 1 ? "candidate" : "candidates"}` : "",
+	].filter((p) => p !== "");
+	return parts.join(" and ");
 }
 
 function minorHtml(m: MinorView, pageHref: PageHref, link: boolean): string {

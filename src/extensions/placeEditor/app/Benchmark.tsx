@@ -15,6 +15,7 @@ import { CompareView, readResultFiles } from "./benchmark/CompareView.jsx";
 import { keepRun, runBefore } from "./benchmark/history.js";
 import {
 	type BenchmarkResult,
+	BROWSER_CAP_RUN,
 	benchmarkFileName,
 	benchmarkJson,
 	benchmarkReport,
@@ -198,6 +199,7 @@ export function Benchmark({
 						</span>
 					) : null}
 					{result.effects && <span>{effectsSummary(result)}</span>}
+					{result.browserCap && <span>{BROWSER_CAP_RUN}</span>}
 					{result.fellBack && (
 						<span>
 							Drawn by WebGL2: WebGPU did not start ({result.fellBack}). These times do not compare

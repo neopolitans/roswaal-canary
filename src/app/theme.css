@@ -26581,6 +26581,11 @@ textarea.tb:where(:disabled) {
 	background: var(--bg-hover);
 }
 
+/* The 30 Hz hint under the legend: the grid's gap is its margin. */
+.render-graph .browser-cap {
+	margin: 0;
+}
+
 .render-graph-legend {
 	display: flex;
 	flex-wrap: wrap;

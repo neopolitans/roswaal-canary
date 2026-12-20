@@ -11,6 +11,7 @@
  * without a GPU or a page.
  */
 
+import { BROWSER_CAP_HINT } from "./browserCap.js";
 import { shortCount } from "./heaviest.js";
 import { STAGE_SHORT, STAGES, type StageFrame, spread } from "./profile.js";
 import { RENDER_MODES, type RenderMode } from "./view.js";
@@ -103,6 +104,8 @@ export interface StatsSnapshot {
 	at: number;
 	/** The page was hidden when it was read. */
 	hidden: boolean;
+	/** The browser held frames at 30 Hz, as Low Power Mode does: see browserCap.ts. Absent in older recordings. */
+	browserCap?: boolean;
 	renderer: "WebGPU" | "WebGL2" | null;
 	frame: {
 		/** Frames drawn in the last second. */
@@ -223,6 +226,7 @@ export function overlayGroups(
 			]),
 		},
 	];
+	if (s.browserCap && f.fps > 0) frame.push({ text: BROWSER_CAP_HINT });
 	if (work.behind > 0) frame.push({ text: `GPU behind: ${work.behind} frames let go` });
 	if (still)
 		frame.push({
@@ -371,6 +375,8 @@ export function eventsBetween(was: StatsSnapshot, now: StatsSnapshot): string[] 
 	if (was.building !== null && now.building !== null && now.building < was.building)
 		out.push(`pipelines built ${was.building - now.building}`);
 	if (was.hidden !== now.hidden) out.push(now.hidden ? "page hidden" : "page shown");
+	if (!!was.browserCap !== !!now.browserCap)
+		out.push(now.browserCap ? "capped at 30 Hz by the browser" : "browser cap gone");
 	return out;
 }
 

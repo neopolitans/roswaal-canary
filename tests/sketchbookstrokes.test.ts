@@ -858,7 +858,12 @@ describe("SketchbookEffect's line controls, worked out", () => {
 // ---------------------------------------------------------------------------
 // On Dawn, drawn by the view.
 
-type Inner = { building: Set<string>; sketchStrokes: unknown; device: GPUDevice };
+type Inner = {
+	building: Set<string>;
+	sketchStrokes: unknown;
+	device: GPUDevice;
+	sketchSized: { strokes?: unknown } | null;
+};
 
 const SIZES: [number, number][] = [
 	[1920, 1080],
@@ -989,9 +994,14 @@ describe.skipIf(!found)("SketchbookEffect's line controls, drawn by the view on 
 		const now = luminance(shorter, plain);
 		expect(now.lines).toBeGreaterThan(was.lines + 5);
 		expect(now.mean).toBeGreaterThan(was.mean);
-		// No lines at all, no strokes.
+		expect(v.inner.sketchSized?.strokes).toBeTruthy();
+		// No lines at all, no strokes: and their targets given back.
 		await v.drawn({ ...LINES, lineExtent: 0.5, outlinesTransparency: 1 }, SHAPES_AT);
 		expect(v.view.stats().sketchStyles).toBeUndefined();
+		expect(v.inner.sketchSized?.strokes ?? null).toBe(null);
+		// Stroked again, made again.
+		await v.drawn({ ...LINES, lineExtent: 0.5 }, SHAPES_AT);
+		expect(v.inner.sketchSized?.strokes).toBeTruthy();
 		v.view.destroy();
 	});
 

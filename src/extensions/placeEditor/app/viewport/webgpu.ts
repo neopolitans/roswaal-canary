@@ -9421,7 +9421,15 @@ fn at(c: vec2i) -> u32 {
 		sized: NonNullable<WebGpuView["sketchSized"]>,
 		gpu: NonNullable<WebGpuView["slotsGpu"]> | null,
 	): SketchbookLines | null {
-		if (!gpu || gpu.stroked.length === 0) return null;
+		// Nothing to stroke this frame: the two full-size targets are given
+		// back (about 45 MB at 2732×2048), and made again when a frame strokes.
+		const none = () => {
+			sized.strokes?.strokes.destroy();
+			sized.strokes?.shaped.destroy();
+			sized.strokes = null;
+			return null;
+		};
+		if (!gpu || gpu.stroked.length === 0) return none();
 		const strokes = this.sketchStrokesReady();
 		if (!strokes) return null;
 		const draws: StrokeDraw[] = [];
@@ -9430,7 +9438,7 @@ fn at(c: vec2i) -> u32 {
 			if (seen && seen.length === 0) continue;
 			draws.push({ mesh: draw.mesh, instances: draw.instances, runs: seen, count: draw.count });
 		}
-		if (draws.length === 0) return null;
+		if (draws.length === 0) return none();
 		return (encoder, from) => {
 			const t = sized.strokes;
 			if (!t || t.strokes.width !== from.edges.width || t.strokes.height !== from.edges.height) {

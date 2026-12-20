@@ -182,8 +182,8 @@ export function editingAPlacePage(): DocPage {
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
 					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so " +
 					"Studio opens and saves it as a Folder. Add one with **Add Child…** on Lighting, under " +
-					"Lighting and sky. [Roswaal objects](roswaal-objects) has each, its settings, and how " +
-					"a script reads one.",
+					"Lighting and sky, and a **SketchbookStyle** on a part or a Model. " +
+					"[Roswaal objects](roswaal-objects) has each, its settings, and how a script reads one.",
 			},
 
 			{ t: "h", level: 2, text: "Dragging onto a graph" },

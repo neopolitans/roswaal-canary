@@ -125,7 +125,7 @@ export function roswaalObjectsPage(): DocPage {
 		slug: "roswaal-objects",
 		title: "Roswaal objects",
 		summary:
-			"Effects Roswaal draws that Roblox has no class for: SSREffect and SketchbookEffect, and every setting of each.",
+			"Effects Roswaal draws that Roblox has no class for: SSREffect and SketchbookEffect, their materials' and parts' own settings, and every setting of each.",
 		blocks: [
 			{
 				t: "note",
@@ -172,10 +172,12 @@ export function roswaalObjectsPage(): DocPage {
 				head: ["Class", "Add Child… offers it on", "It is drawn"],
 				rows: Object.values(ROSWAAL_CLASSES).map((known) => [
 					`**${known.name}**`,
-					known.offeredUnder.join(" or "),
+					known.offeredUnder.join(known.offeredUnder.length > 2 ? ", " : " or "),
 					known.appliesUnder
 						? `Directly inside an enabled ${known.appliesUnder} that is itself drawn`
-						: `Anywhere inside ${known.appliesWithin}, at any depth`,
+						: known.appliesInside
+							? `Directly inside a part or a Model in ${known.appliesWithin}, while a ${known.needsEffect} is drawn`
+							: `Anywhere inside ${known.appliesWithin}, at any depth`,
 				]),
 			},
 			{
@@ -236,15 +238,45 @@ export function roswaalObjectsPage(): DocPage {
 					"one material, the first is used.",
 			},
 			...settingsTables("SketchbookMaterialProperties"),
+			{ t: "h", level: 3, text: "SketchbookStyle" },
+			{ t: "p", text: ROSWAAL_CLASSES.SketchbookStyle.description },
+			{
+				t: "p",
+				text:
+					"Add one with **Add Child…** on a part or a Model in Workspace. In a Model it holds for " +
+					"every part inside, at any depth. A setting left at `Inherit`, or with its **Override** " +
+					"switch off, is passed on. With two in one instance, the first is used.",
+			},
+			{
+				t: "p",
+				text: "Each setting of a part is found on its own, the first of these that sets it:",
+			},
+			{
+				t: "ol",
+				items: [
+					"A SketchbookStyle in the part itself.",
+					"The SketchbookStyle of the nearest Model round it, then of each Model further out.",
+					"The SketchbookMaterialProperties for the part's material.",
+					"The SketchbookEffect's own setting.",
+					"The setting's default.",
+				],
+			},
+			...settingsTables("SketchbookStyle"),
 			{ t: "h", level: 3, text: "Leaving parts as they are" },
 			{
 				t: "p",
 				text:
 					`An instance tagged \`${DOCS_SKETCHBOOK_IGNORE_TAG}\`, and everything in it, is drawn as ` +
 					"the place draws it, not as the page. Add the tag under **Tags** in Properties, or in Studio. " +
-					"**Keep** on a SketchbookMaterialProperties does the same for a whole material, and " +
-					"**Selection** set to `Ignore` for whatever is selected. Past **EdgeFade** they fade to " +
-					"paper with the rest of the page.",
+					"**Keep** set to `Keep` does the same for a whole material on a SketchbookMaterialProperties, " +
+					"and for a part or a Model on a SketchbookStyle. **Selection** set to `Ignore` does it for " +
+					"whatever is selected. Past **EdgeFade** they fade to paper with the rest of the page.",
+			},
+			{
+				t: "p",
+				text:
+					"The tag counts as **Keep** `Keep` on the instance it is on. A SketchbookStyle with " +
+					"**Keep** `Paint` deeper inside draws its part as the page again; a tag cannot.",
 			},
 
 			{ t: "h", level: 2, text: "Scripting one" },

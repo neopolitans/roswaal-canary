@@ -304,9 +304,14 @@ export function placeEditorDrawingPage(): DocPage {
 						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, as in Studio; **Settings › Workspace › Preview GlobalWind** drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more. Below Level 10, drawn smaller and lit more simply",
 					],
 					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
+					["ColorGrading", "TonemapperPreset Retro: the brighter, flatter look from before 2019"],
 					[
 						"Beams and ParticleEmitters",
 						"Moving as they do in Studio; a particle whose image is not downloaded is a soft dot",
+					],
+					[
+						"Fire, Smoke and Sparkles",
+						"Moving, with every property; Roswaal's own images and look, not Roblox's",
 					],
 				],
 			},

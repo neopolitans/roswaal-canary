@@ -68,6 +68,7 @@ import {
 	cloudySky,
 } from "./clouds.js";
 import { CloudsGpu } from "./cloudsGpu.js";
+import { withRetroWgsl } from "./colorGrading.js";
 import {
 	boxHidden,
 	boxInView,
@@ -4978,6 +4979,8 @@ export class WebGpuView implements ViewRenderer {
 	private dofComposite: GPURenderPipeline | null = null;
 	private dofSlightParams: { quarter: GPUBuffer; half: GPUBuffer } | null = null;
 	private dofTestPost: GPUShaderModule | null = null;
+	/** The composite with a ColorGradingEffect's Retro (colorGrading.ts), made the first time a place has one. */
+	private retroComposite: GPURenderPipeline | null = null;
 	private dofDownLayout!: GPUBindGroupLayout;
 	private dofBlurLayout!: GPUBindGroupLayout;
 	private dofCompositeLayout!: GPUBindGroupLayout;
@@ -9114,6 +9117,28 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
+	 * The composite with Retro laid in (colorGrading.ts's withRetroWgsl), its
+	 * module and pipeline made the first time a place has Retro on; drawn
+	 * with POST's own composite until it is built.
+	 */
+	private askRetro(): void {
+		if (!this.deferred.has("retroComposite")) {
+			const module = this.device.createShaderModule({ code: withRetroWgsl(POST) });
+			this.deferPipeline("retroComposite", (p) => (this.retroComposite = p), {
+				layout: this.device.createPipelineLayout({
+					bindGroupLayouts: [this.compositeLayout, this.dofCompositeLayout],
+				}),
+				vertex: { module, entryPoint: "vsFull" },
+				fragment: { module, entryPoint: "fsComposite", targets: [{ format: this.format }] },
+				primitive: { topology: "triangle-list" },
+				depthStencil: { format: "depth32float", depthWriteEnabled: false, depthCompare: "always" },
+				multisample: { count: this.samples },
+			});
+		}
+		this.wantPipelines("retroComposite");
+	}
+
+	/**
 	 * The test switches' modules, buffers and pipelines, made the first time
 	 * each is on: nothing of them exists in a view that never turns one on.
 	 */
@@ -11258,7 +11283,16 @@ fn at(c: vec2i) -> u32 {
 			// A blur not gathered (dofSlightTest) is laid by the composite that reads
 			// the half-size or quarter-size frame: POST's own reads the gathered one.
 			const notGathered = dofLaid && (this.dofTestNow & DOF_TEST.slight) !== 0;
-			pass.setPipeline(notGathered && this.dofComposite ? this.dofComposite : this.composite);
+			// A ColorGradingEffect's Retro: the composite with it laid in, once built.
+			const retro = postOn && this.lighting?.post.tonemapper === "Retro";
+			if (retro) this.askRetro();
+			pass.setPipeline(
+				notGathered && this.dofComposite
+					? this.dofComposite
+					: retro && this.retroComposite
+						? this.retroComposite
+						: this.composite,
+			);
 			pass.setBindGroup(0, glow);
 			pass.setBindGroup(1, dofLaid && this.dofGroup ? this.dofGroup : this.dofOff);
 			pass.draw(3);

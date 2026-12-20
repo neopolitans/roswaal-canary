@@ -67,6 +67,7 @@ import {
 	cloudsShown,
 } from "./clouds.js";
 import { cloudLayerSize } from "./cloudsGpu.js";
+import { RETRO_GLSL } from "./colorGrading.js";
 import {
 	boxHidden,
 	boxInView,
@@ -1967,6 +1968,7 @@ in vec2 uv; uniform sampler2D tex; uniform sampler2D frame; uniform sampler2D wi
 uniform vec4 grade0; uniform vec4 grade1; out vec4 o;
 ${HEAT_GLSL}
 ${OVERDRAW_GLSL}
+${RETRO_GLSL}
 void main() {
 	// Glow source (p.w 5): the glow alone, over black, as WebGpuView's fsComposite.
 	if (p.w > 4.5) {
@@ -1997,6 +1999,8 @@ void main() {
 	float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
 	vec3 s = clamp(pow(min(g, vec3(1.0)), vec3(1.0 / 2.2)) + n / 255.0 * step(1.0 / 512.0, max(g.r, max(g.g, g.b))), 0.0, 1.0);
 	vec3 c = f + s * (1.0 - f);
+	// A ColorGradingEffect's Retro (grade1.w), as WebGpuView's retro composite lays it.
+	if (grade1.w > 0.5) { c = retroGrade(c); }
 	// ColorCorrection, as WebGpuView's fsComposite applies it.
 	if (grade0.w > 0.5) {
 		c = clamp(c + grade0.x, 0.0, 1.0);

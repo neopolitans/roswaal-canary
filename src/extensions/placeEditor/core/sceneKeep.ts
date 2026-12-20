@@ -47,6 +47,7 @@
 import type { RbxInstance } from "../../../core/rbx/dom.js";
 import { beamOf, emitterOf, type SceneBeam, type SceneEmitter } from "./effects.js";
 import { gizmoOf, type SceneAttachment, type SceneJoint } from "./gizmos.js";
+import { LEGACY_EFFECTS, legacyEmitters } from "./legacyEffects.js";
 import {
 	fillRows,
 	highlightGhosts,
@@ -105,6 +106,10 @@ const READS_HOLDER: ReadonlySet<string> = new Set([
 	"SurfaceLight",
 	"ParticleEmitter",
 	"Attachment",
+	// legacyEmitters, as a ParticleEmitter.
+	"Fire",
+	"Smoke",
+	"Sparkles",
 ]);
 
 /** The references a share of the scene follows: `pivotOf`, `beamOf` and `gizmoOf` read these. */
@@ -137,6 +142,8 @@ interface Extra {
 	light?: number[];
 	beam?: SceneBeam;
 	emitter?: SceneEmitter;
+	/** A Fire's, Smoke's or Sparkles' emitters: see legacyEffects.ts. */
+	presets?: SceneEmitter[];
 	attachment?: SceneAttachment;
 	joint?: SceneJoint;
 	union?: UnionOwn;
@@ -242,7 +249,8 @@ function extraDirt(a: Extra | undefined, b: Extra | undefined): number {
 	if (a?.transparent !== b?.transparent) dirt |= COUNT;
 	if (!alike(a?.images, b?.images)) dirt |= IMAGES;
 	if (!alike(a?.light, b?.light)) dirt |= LIGHTS;
-	if (!alike(a?.beam, b?.beam) || !alike(a?.emitter, b?.emitter)) dirt |= EFFECTS;
+	if (!alike(a?.beam, b?.beam) || !alike(a?.emitter, b?.emitter) || !alike(a?.presets, b?.presets))
+		dirt |= EFFECTS;
 	if (!alike(a?.attachment, b?.attachment) || !alike(a?.joint, b?.joint)) dirt |= GIZMOS;
 	// A union's ChildData is read again each time, and is not compared.
 	if (a?.union || b?.union) dirt |= UNIONS;
@@ -303,6 +311,12 @@ function ownOf(inst: RbxInstance, id: number, idOf: IdOf, ghost: boolean): Own {
 		const emitter = emitterOf(inst, id);
 		if (emitter) {
 			extra.emitter = emitter;
+			any = true;
+		}
+	} else if (LEGACY_EFFECTS.has(inst.className)) {
+		const presets = legacyEmitters(inst, id);
+		if (presets.length > 0) {
+			extra.presets = presets;
 			any = true;
 		}
 	}
@@ -784,6 +798,7 @@ export class KeptScene {
 				(extra.images ||
 					extra.beam ||
 					extra.emitter ||
+					extra.presets ||
 					extra.attachment ||
 					extra.joint ||
 					extra.union)
@@ -1108,6 +1123,7 @@ export class KeptScene {
 			if (dirt & EFFECTS) {
 				if (extra.beam) this.beams.push(extra.beam);
 				if (extra.emitter) this.emitters.push(extra.emitter);
+				if (extra.presets) for (const e of extra.presets) this.emitters.push(e);
 			}
 			if (dirt & GIZMOS) {
 				if (extra.attachment) this.attachments.push(extra.attachment);

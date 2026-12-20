@@ -17,6 +17,7 @@ import {
 	type RbxInstance,
 	stringProp,
 } from "../../../core/rbx/dom.js";
+import { LEGACY_EFFECTS, legacyEmitters } from "./legacyEffects.js";
 
 /** A frame in the world: a row-major 3x3 rotation and a position. */
 export interface EffectFrame {
@@ -97,6 +98,11 @@ export interface SceneEmitter {
 		framerate: [number, number];
 		startRandom: boolean;
 	};
+	/**
+	 * Which of the emitters drawing a Fire, Smoke or Sparkles it is, from 0
+	 * (legacyEffects.ts): its random numbers its own. None for a ParticleEmitter.
+	 */
+	layer?: number;
 }
 
 export interface SceneEffects {
@@ -184,7 +190,7 @@ export function attachmentFrame(attachment: RbxInstance): EffectFrame | undefine
 
 const isEnabled = (inst: RbxInstance) => inst.props.get("Enabled")?.value !== false;
 
-/** The Beams and ParticleEmitters under `workspace` that show anything. */
+/** The Beams and ParticleEmitters, and Fire, Smoke and Sparkles, under `workspace` that show anything. */
 export function sceneEffects(
 	workspace: RbxInstance | undefined,
 	idOf: (inst: RbxInstance) => number | undefined,
@@ -199,6 +205,8 @@ export function sceneEffects(
 		} else if (inst.className === "ParticleEmitter") {
 			const emitter = emitterOf(inst, idOf(inst));
 			if (emitter) emitters.push(emitter);
+		} else if (LEGACY_EFFECTS.has(inst.className)) {
+			for (const emitter of legacyEmitters(inst, idOf(inst))) emitters.push(emitter);
 		}
 	};
 	if (workspace) visit(workspace);
@@ -315,12 +323,12 @@ export function emitterOf(inst: RbxInstance, id: number | undefined): SceneEmitt
 	};
 }
 
-/** The asset ids the effects' textures name, once each. */
+/** The asset ids the effects' textures name, once each: not Roswaal's own images ("~"). */
 export function effectTextures(effects: SceneEffects | undefined): string[] {
 	if (!effects) return [];
 	const out = new Set<string>();
 	for (const b of effects.beams) if (b.texture) out.add(b.texture);
-	for (const e of effects.emitters) if (e.texture) out.add(e.texture);
+	for (const e of effects.emitters) if (e.texture && !e.texture.startsWith("~")) out.add(e.texture);
 	return [...out];
 }
 

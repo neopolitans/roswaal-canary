@@ -511,6 +511,29 @@ const CLASSES: Record<string, Record<string, Prop>> = {
 		Transparency: numbers([0, 0.5, 0], [1, 0.5, 0]),
 		WidthScale: numbers([0, 1, 0], [1, 1, 0]),
 	},
+	// Heat, Size, Opacity and RiseVelocity under the names a place file stores
+	// them by (heat_xml and the rest), as Studio saves them.
+	Fire: {
+		Color: color(236 / 255, 139 / 255, 70 / 255),
+		Enabled: bool(true),
+		heat_xml: float(9),
+		SecondaryColor: color(139 / 255, 80 / 255, 55 / 255),
+		size_xml: float(5),
+		TimeScale: float(1),
+	},
+	Smoke: {
+		Color: color(1, 1, 1),
+		Enabled: bool(true),
+		opacity_xml: float(0.5),
+		riseVelocity_xml: float(1),
+		size_xml: float(1),
+		TimeScale: float(1),
+	},
+	Sparkles: {
+		Enabled: bool(true),
+		SparkleColor: color(144 / 255, 25 / 255, 1),
+		TimeScale: float(1),
+	},
 	ProximityPrompt: {
 		ActionText: text("Interact"),
 		AutoLocalize: bool(true),

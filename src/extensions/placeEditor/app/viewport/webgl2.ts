@@ -458,6 +458,25 @@ vec2 faceUv(vec3 local, vec3 ln) {
 	if (a.x >= a.z) return local.zy;
 	return local.xy;
 }
+#ifdef TERRAIN
+// Terrain's texture from three sides, each looked up only where it shows:
+// as WebGpuView's terrainLook. Gradients given, the branches not uniform.
+vec4 terrainLook(vec3 p, vec3 n, float studs, float layer) {
+	vec3 w = abs(n);
+	w = w * w;
+	w = w * w;
+	w /= w.x + w.y + w.z;
+	w = mix(vec3(0.0), w, step(vec3(0.03), w));
+	vec3 q = p / studs;
+	vec3 dx = dFdx(p) / studs;
+	vec3 dy = dFdy(p) / studs;
+	vec4 c = vec4(0.0);
+	if (w.y > 0.0) c += w.y * textureGrad(looks, vec3(q.xz, layer), dx.xz, dy.xz);
+	if (w.x > 0.0) c += w.x * textureGrad(looks, vec3(q.zy, layer), dx.zy, dy.zy);
+	if (w.z > 0.0) c += w.z * textureGrad(looks, vec3(q.xy, layer), dx.xy, dy.xy);
+	return c / max(w.x + w.y + w.z, 1e-4);
+}
+#endif
 const vec3 LAVA = vec3(1.0, 0.1, 0.02);
 const vec3 LAVA_HOT = vec3(1.0, 0.45, 0.1);
 vec3 lavaLight(float m) { return mix(LAVA, LAVA_HOT, m * m) * m; }
@@ -917,7 +936,11 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	// A texture once its layer has loaded; the material's own pattern until then.
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
+#ifdef TERRAIN
+	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)));
+#else
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
+#endif
 	// The pattern only where something reads it, as WebGPU's: its x and y for
 	// grain, its z for CrackedLava's light, which only CrackedLava's (14) gives.
 	// Every pixel worked out its material's pattern, whatever the switches.
@@ -2077,13 +2100,16 @@ function quarterOf(w: number, h: number): [number, number] {
 }
 
 /** The main program's sources, as mainFor builds them for `bits` (every switch with none): for tests and measuring. */
-export function mainSources(bits?: number): { vs: string; fs: string } {
+export function mainSources(bits?: number, terrain = false): { vs: string; fs: string } {
 	return {
 		vs: VS,
 		fs:
 			bits === undefined
 				? FS
-				: FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`),
+				: FS.replace(
+						"#version 300 es\n",
+						`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
+					),
 	};
 }
 
@@ -6723,6 +6749,10 @@ void main() {
 		const bits = this.litBits();
 		while (this.mainFor(bits) === this.generic && this.mainsBuilding.has(bits))
 			await new Promise((resolve) => setTimeout(resolve, 8));
+		// Terrain's own, where the place has terrain.
+		if (this.terrainOwn.size > 0)
+			while (this.mainFor(bits, true) === this.generic && this.mainsBuilding.has(bits + 2 ** 32))
+				await new Promise((resolve) => setTimeout(resolve, 8));
 	}
 
 	/**
@@ -6749,16 +6779,21 @@ void main() {
 	 * view is drawn again once it has. Linked in the background where the
 	 * browser can (KHR_parallel_shader_compile); otherwise here, once a set.
 	 */
-	private mainFor(bits: number): Program {
-		const built = this.mains.get(bits);
+	private mainFor(bits: number, terrain = false): Program {
+		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a u32's bits.
+		const key = terrain ? bits + 2 ** 32 : bits;
+		const built = this.mains.get(key);
 		if (built) return built;
 		const gl = this.gl;
-		const fs = FS.replace("#version 300 es\n", `#version 300 es\n#define FEATURES ${bits}\n`);
+		const fs = FS.replace(
+			"#version 300 es\n",
+			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
+		);
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
 			COMPLETION_STATUS_KHR: number;
 		} | null;
-		if (parallel && !this.mainsBuilding.has(bits)) {
-			this.mainsBuilding.add(bits);
+		if (parallel && !this.mainsBuilding.has(key)) {
+			this.mainsBuilding.add(key);
 			const program = gl.createProgram()!;
 			const shaders = (
 				[
@@ -6784,7 +6819,7 @@ void main() {
 		const job = this.linked.get(`${VS}\0${fs}`);
 		if (parallel && job && !gl.getProgramParameter(job.program, parallel.COMPLETION_STATUS_KHR))
 			return this.generic;
-		this.mainsBuilding.delete(bits);
+		this.mainsBuilding.delete(key);
 		let prog = this.generic;
 		try {
 			prog = this.link(VS, fs);
@@ -6798,7 +6833,7 @@ void main() {
 			console.warn("Place Editor: the main program for these switches did not build.", err);
 			this.noteGpuError(`The program for switches ${bits} did not build: ${String(err)}`);
 		}
-		this.mains.set(bits, prog);
+		this.mains.set(key, prog);
 		return prog;
 	}
 
@@ -6911,20 +6946,28 @@ void main() {
 		sky = false,
 	): void {
 		const gl = this.gl;
+		// Terrain with its own program once linked (mainFor's TERRAIN); with the parts' until then.
+		const terrain = this.terrainOwn.size > 0 ? this.mainFor(this.litBits(), true) : this.generic;
+		const own = terrain !== this.generic;
+		const parts = own ? this.draws.filter((d) => !this.terrainOwn.has(d)) : this.draws;
+		const shade = () => {
+			this.use(this.main, camera, false);
+			this.solids(parts);
+			if (!own) return;
+			this.use(terrain, camera, false);
+			this.solids([...this.terrainOwn]);
+			this.use(this.main, camera, false);
+		};
 		if (this.pre) {
 			// The solid parts' depth first, then lit only where nearest: each
 			// pixel shaded once, for the surface it shows.
 			this.depthOnly(camera, this.draws);
-			this.use(this.main, camera, false);
 			gl.depthFunc(gl.EQUAL);
 			gl.depthMask(false);
-			this.solids();
+			shade();
 			gl.depthMask(true);
 			gl.depthFunc(this.nearer);
-		} else {
-			this.use(this.main, camera, false);
-			this.solids();
-		}
+		} else shade();
 		this.count(this.draws);
 		if (images && this.drawImages(camera, "solid")) this.use(this.main, camera, false);
 		// What glows among the solid parts, against their depth and their

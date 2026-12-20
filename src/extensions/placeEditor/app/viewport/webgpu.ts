@@ -2296,6 +2296,9 @@ struct U {
 // read from debug.y. The two agree whenever a built one is drawn with, as
 // litBits and debug.y both come from the same switches through lampBit.
 override FEATURES: u32 = 0xffffffffu;
+// Terrain's own pipelines (WebGpuView.terrainPairFor): its textures mapped
+// from three sides. False in every other, so none of its code is in theirs.
+override TERRAIN: bool = false;
 fn has(bit: u32) -> bool {
 	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
 	return (FEATURES & bit) != 0u;
@@ -3521,6 +3524,27 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 	if (a.x >= a.z) { return local.zy; }
 	return local.xy;
 }
+// Terrain's texture, mapped from the three sides (triplanar): each side's
+// map weighted by how squarely the surface faces it, so a slope blends from
+// one to the next where a part's face takes one. Each side looked up only
+// where it shows: a flat field one lookup, a slope two, a corner three.
+// Gradients given, as the branches are not uniform, the mip bias in them.
+fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32) -> vec4f {
+	let a = abs(n);
+	var w = a * a;
+	w = w * w;
+	w = w / (w.x + w.y + w.z);
+	let w0 = select(vec3f(0.0), w, w > vec3f(0.03));
+	let q = p / studs;
+	let k = exp2(u.lod.x) / studs;
+	let dx = dpdx(p) * k;
+	let dy = dpdy(p) * k;
+	var c = vec4f(0.0);
+	if (w0.y > 0.0) { c = c + w0.y * textureSampleGrad(looks, lookSampler, q.xz, layer, dx.xz, dy.xz); }
+	if (w0.x > 0.0) { c = c + w0.x * textureSampleGrad(looks, lookSampler, q.zy, layer, dx.zy, dy.zy); }
+	if (w0.z > 0.0) { c = c + w0.z * textureSampleGrad(looks, lookSampler, q.xy, layer, dx.xy, dy.xy); }
+	return c / max(w0.x + w0.y + w0.z, 1e-4);
+}
 // CrackedLava's light, where its cracks are: deep red at their edges, orange at their hearts.
 const LAVA = vec3f(1.0, 0.1, 0.02);
 const LAVA_HOT = vec3f(1.0, 0.45, 0.1);
@@ -3566,7 +3590,12 @@ fn surface(i: VOut) -> vec4f {
 	// A texture once its layer has loaded; the material's own pattern until then.
 	let uv = faceUv(i.local, i.lnormal);
 	let layer = i32(b.w) - 1;
-	let look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
+	var look: vec4f;
+	if (TERRAIN) {
+		look = terrainLook(i.local, i.lnormal, tex.x, max(layer, 0));
+	} else {
+		look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
+	}
 	// The pattern only where something reads it: its x and y for grain, its z
 	// for CrackedLava's light, which only CrackedLava's own (14) gives. Left
 	// out of a place with neither, and with grain off out of every material
@@ -5455,6 +5484,11 @@ export class WebGpuView implements ViewRenderer {
 		if ((bits & DARK_BITS) !== 0) {
 			this.darkFor(bits);
 			waits.push(this.solidPending.get(bits & ~DARK_BITS) ?? Promise.resolve());
+		}
+		// Terrain's own, where the place has terrain (terrainPairFor).
+		if (this.terrainOwn.size > 0) {
+			this.terrainPairFor(bits);
+			waits.push(this.terrainPending.get(bits) ?? Promise.resolve());
 		}
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
@@ -10480,17 +10514,25 @@ fn at(c: vec2i) -> u32 {
 					const use = p ?? lit;
 					return lean ? use.solidWrite : use.solid;
 				};
+				// Terrain with its own texture lookups once they are built (see
+				// terrainPairFor); with the parts' until then.
+				const terrainPipes = this.terrainOwn.size > 0 ? this.terrainPairFor(litBits) : null;
+				const parts = terrainPipes ? this.steadyParts() : this.steady;
 				if (this.runsGrid.size === 0 && this.runsDark.size === 0) {
 					this.setLit(pass, pick(this.gridOnlyAll || this.gridOnlyForced ? grid : null));
-					this.solids(pass);
+					this.solids(pass, parts);
 				} else {
 					this.setLit(pass, pick(grid));
-					this.solids(pass, this.steady, false, this.runsGrid, true);
+					this.solids(pass, parts, false, this.runsGrid, true);
 					this.setLit(pass, pick(this.darkFor(litBits)));
-					this.solids(pass, this.steady, false, this.runsDark, true);
+					this.solids(pass, parts, false, this.runsDark, true);
 					// The rest, and every draw no group has (one with no chunks), whole.
 					this.setLit(pass, pick(null));
-					this.solids(pass, this.steady, false, this.runsRest);
+					this.solids(pass, parts, false, this.runsRest);
+				}
+				if (terrainPipes) {
+					this.setLit(pass, pick(terrainPipes));
+					this.solids(pass, [...this.terrainOwn]);
 				}
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
@@ -13822,6 +13864,61 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		this.solidPending.set(features, pending);
 		return null;
+	}
+
+	/** Terrain's lit pipelines, by the switches' bits: see terrainPairFor. */
+	private terrainPairs = new Map<number, SolidPair | null>();
+	private terrainPending = new Map<number, Promise<unknown>>();
+
+	/**
+	 * Terrain's solid pipelines for these switches: the parts' own, built
+	 * with TERRAIN, which maps its textures from three sides (terrainLook)
+	 * where the parts' map from one. Null while compiling. Only a place with
+	 * terrain asks; the parts' pipelines never carry its lookups.
+	 */
+	private terrainPairFor(features: number): SolidPair | null {
+		const built = this.terrainPairs.get(features);
+		if (built !== undefined) return built;
+		this.terrainPairs.set(features, null);
+		const make = (kind: "solid" | "solidWrite") => {
+			const plain = this.litDescs[kind];
+			if (!plain) return Promise.reject(new Error(`no ${kind}`));
+			const desc = this.ssrDesc(kind, plain, features);
+			const fragment = desc.fragment!;
+			return this.device.createRenderPipelineAsync({
+				...desc,
+				fragment: {
+					...fragment,
+					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
+					constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
+				},
+			});
+		};
+		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
+			([solid, solidWrite]) => {
+				if (features & FEATURE_BIT.ssr) for (const p of [solid, solidWrite]) this.ssrPipes.add(p);
+				this.terrainPairs.set(features, { solid, solidWrite });
+				this.onRedraw?.();
+			},
+			// Not built: terrain goes on drawing with the parts' pipelines.
+			(err) => {
+				this.buildsFailed++;
+				this.noteGpuError(`Terrain's pipelines for ${features} did not build: ${String(err)}`);
+			},
+		);
+		this.terrainPending.set(features, pending);
+		return null;
+	}
+
+	/** The camera's draws without terrain's, kept for the list they were taken from. */
+	private partsOf: { from: Draw[]; parts: Draw[] } | null = null;
+	private steadyParts(): Draw[] {
+		if (this.partsOf?.from !== this.steady)
+			this.partsOf = {
+				from: this.steady,
+				parts: this.steady.filter((d) => !this.terrainOwn.has(d)),
+			};
+		return this.partsOf.parts;
 	}
 
 	/** gridOnceShader's module, made the first time a pipeline asks for it. */

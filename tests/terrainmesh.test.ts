@@ -9,18 +9,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { readRbx, walk } from "../src/core/rbx/index.js";
-
 import {
 	AIR,
-	CHUNK_SIZE,
-	CHUNK_VOXELS,
 	decodeSmoothGrid,
 	decodeTerrainMaterials,
 	encodeSmoothGrid,
 	TERRAIN_MATERIALS,
-	type TerrainChunk,
 	VOXEL_STUDS,
-	voxelIndex,
 	WATER,
 } from "../src/core/rbx/terrain.js";
 import { meshFor } from "../src/extensions/placeEditor/app/viewport/geometry.js";
@@ -45,29 +40,7 @@ import {
 
 const id = (name: (typeof TERRAIN_MATERIALS)[number]) => TERRAIN_MATERIALS.indexOf(name);
 
-type Voxel = { m: number; q: number };
-type Field = (x: number, y: number, z: number) => Voxel;
-
-/** A grid of the chunks from `lo` to `hi` (chunk indices, inclusive), each voxel as `field` has it. */
-export function gridOf(lo: number[], hi: number[], field: Field): Uint8Array {
-	const chunks: TerrainChunk[] = [];
-	for (let cx = lo[0]; cx <= hi[0]; cx++)
-		for (let cy = lo[1]; cy <= hi[1]; cy++)
-			for (let cz = lo[2]; cz <= hi[2]; cz++) {
-				const material = new Uint8Array(CHUNK_VOXELS);
-				const occupancy = new Uint8Array(CHUNK_VOXELS);
-				for (let y = 0; y < CHUNK_SIZE; y++)
-					for (let z = 0; z < CHUNK_SIZE; z++)
-						for (let x = 0; x < CHUNK_SIZE; x++) {
-							const v = field(cx * CHUNK_SIZE + x, cy * CHUNK_SIZE + y, cz * CHUNK_SIZE + z);
-							const i = voxelIndex(x, y, z);
-							material[i] = v.m;
-							occupancy[i] = v.m === AIR ? 0 : v.q;
-						}
-				chunks.push({ x: cx, y: cy, z: cz, uniform: null, material, occupancy, liquid: null });
-			}
-	return encodeSmoothGrid({ version: 1, chunkShift: 5, chunks });
-}
+import { type Field, gridOf } from "./terrainGrids.js";
 
 /** Occupancy byte for a fraction, as Studio stores it (255 full). */
 const byte = (f: number) => (f >= 1 ? 255 : Math.max(0, Math.round(f * 255) - 1));

@@ -20,6 +20,7 @@ import {
 import type { TerrainBlock } from "../../core/terrainScene.js";
 import type { AntialiasMode } from "./antialias.js";
 import type { MemoryUse } from "./gpuMemory.js";
+import type { GrassQuality } from "./grass.js";
 import type { Handles } from "./handles.js";
 import { REALTIME_AMBIENT, REALTIME_LIGHTS, REALTIME_REFLECTIONS, STUDIO_TOP } from "./levels.js";
 import { lookAt, type Mat4, multiply } from "./math.js";
@@ -1834,6 +1835,8 @@ export interface ViewQuality {
 	ssr?: SsrQuality | null;
 	/** Whether a SketchbookEffect, Roswaal's own, is drawn at this level (see sketchbook.ts). WebGPU's alone. */
 	sketchbook?: boolean;
+	/** How terrain's grass is drawn at this level on this device (see grass.ts); null or unset, none. */
+	grass?: GrassQuality | null;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,

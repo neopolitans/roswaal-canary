@@ -14,6 +14,8 @@
  * within its own budget, its rings no wider than the ground's.
  */
 
+import { readPreferences } from "../../../../app/preferences.js";
+import type { GrassLook } from "../../core/terrainGrass.js";
 import {
 	chooseNodes,
 	heldNodes,
@@ -96,6 +98,11 @@ export interface TerrainState {
 	 * drawn, and their triangles; none with no water.
 	 */
 	water?: { blocks: number; drawn: number; triangles: number; overBudget: boolean };
+	/**
+	 * Its grass, where Decoration is on: how many tufts are drawn and how far
+	 * they reach, or off where the Quality level draws none.
+	 */
+	grass?: { tufts: number; reach: number } | "off";
 }
 
 /**
@@ -111,6 +118,13 @@ export interface TerrainTarget {
 	setWater?(blocks: readonly WaterBlock[]): void;
 	/** Terrain's water properties, or none with no Terrain. */
 	setWaterLook?(look: WaterLook | null): void;
+	/**
+	 * Terrain's grass (terrainGrass.ts), or none with no Terrain; GlobalWind,
+	 * and whether the preview sways the grass with it.
+	 */
+	setGrass?(look: GrassLook | null, wind: [number, number, number], preview: boolean): void;
+	/** How many tufts of grass were drawn last, and how far from the camera they reach; null for none. */
+	grassShown?(): { tufts: number; reach: number } | null;
 }
 
 /** Meshing on the page, a node a turn, where there is no worker. */
@@ -220,6 +234,15 @@ function newMesher(): Mesher {
 	}
 }
 
+/**
+ * Whether the "Preview GlobalWind" preference is on: grass sways with the
+ * wind only then, as Studio's editor shows it still. Off where the
+ * preferences have no such setting.
+ */
+function previewGlobalWind(): boolean {
+	return (readPreferences() as { previewGlobalWind?: boolean }).previewGlobalWind ?? false;
+}
+
 /** How far the camera moves from where the nodes were chosen before they are chosen again, studs. */
 export const TERRAIN_REFOCUS = 16;
 
@@ -319,6 +342,7 @@ export class TerrainLoader {
 			this.waterLook = look;
 			this.target()?.setWaterLook?.(look);
 		}
+		this.grassNow(terrain);
 		const key = terrain && terrain.kind === "voxels" ? terrain.key : null;
 		if (terrain && terrain.kind !== "voxels")
 			this.tell({
@@ -363,6 +387,7 @@ export class TerrainLoader {
 
 	/** The camera is at `eye`: the nodes are chosen again once it has moved far enough. */
 	look(eye: readonly number[]): void {
+		this.grassCheck();
 		if (!this.focus || this.levels.length === 0) return;
 		const f = this.focus;
 		if (Math.hypot(eye[0] - f[0], eye[1] - f[1], eye[2] - f[2]) < TERRAIN_REFOCUS) return;
@@ -401,6 +426,7 @@ export class TerrainLoader {
 		view?.setTerrain?.(this.blocksShown());
 		view?.setTerrainFill?.(this.fillCells);
 		view?.setWaterLook?.(this.waterLook);
+		if (this.grass) view?.setGrass?.(this.grass.look, this.grass.wind, this.grass.preview);
 		view?.setWater?.(this.water.given);
 	}
 
@@ -434,8 +460,60 @@ export class TerrainLoader {
 				},
 			};
 		}
+		if (state && this.grass?.look?.on) {
+			const shown = this.target()?.grassShown?.();
+			state = { ...state, grass: shown ?? "off" };
+		}
 		this.state = state;
 		this.told(state);
+	}
+
+	/** Terrain's grass as the view was last given it. */
+	private grass: {
+		look: GrassLook | null;
+		wind: [number, number, number];
+		preview: boolean;
+		checked: number;
+		shown: string;
+	} | null = null;
+
+	/** The scene's grass and wind given the view where they changed, with the preview as the preferences have it. */
+	private grassNow(terrain: SceneTerrain | undefined): void {
+		const look = terrain?.grass ?? null;
+		const wind = terrain?.wind ?? [0, 0, 0];
+		const preview = previewGlobalWind();
+		const had = this.grass;
+		if (
+			had &&
+			JSON.stringify(had.look) === JSON.stringify(look) &&
+			had.wind.join() === wind.join() &&
+			had.preview === preview
+		)
+			return;
+		this.grass = { look, wind, preview, checked: Date.now(), shown: had?.shown ?? "" };
+		this.target()?.setGrass?.(look, wind, preview);
+	}
+
+	/**
+	 * Once a second: the preview read again from the preferences, and the
+	 * grass drawn told to Properties where it changed by a tenth or more.
+	 */
+	private grassCheck(): void {
+		const g = this.grass;
+		if (!g?.look?.on) return;
+		const now = Date.now();
+		if (now - g.checked < 1000) return;
+		g.checked = now;
+		const preview = previewGlobalWind();
+		if (preview !== g.preview) {
+			g.preview = preview;
+			this.target()?.setGrass?.(g.look, g.wind, preview);
+		}
+		const shown = this.target()?.grassShown?.() ?? null;
+		const key = shown ? `${Math.round(Math.log2(shown.tufts + 1) * 8)},${shown.reach}` : "off";
+		if (key === g.shown) return;
+		g.shown = key;
+		if (this.state) this.tell({ ...this.state });
 	}
 
 	/** What Properties shows of the terrain. */

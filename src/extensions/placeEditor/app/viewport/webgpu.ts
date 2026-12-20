@@ -32,6 +32,7 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
+import type { GrassLook } from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { shaderHash } from "../../shaderEvent.js";
@@ -95,6 +96,7 @@ import {
 	shaderErrors,
 	trackedDevice,
 } from "./gpuMemory.js";
+import { GrassState } from "./grass.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
 	type BoxRows,
@@ -4310,6 +4312,8 @@ interface Draw {
 	rows?: RowList;
 	/** Terrain's blend words, two a vertex, read by its own pipelines alone (vsTerrain). */
 	blend?: GPUBuffer;
+	/** Drawn by the camera alone: no sun or sky map sees it (terrain's grass). */
+	mapless?: boolean;
 }
 
 /**
@@ -4953,6 +4957,7 @@ export class WebGpuView implements ViewRenderer {
 		const was = this.glowHalf();
 		const coarse = this.quality.glowCoarse === true;
 		this.quality = quality;
+		this.grass.quality = quality.grass ?? null;
 		if (hasSoftCascade(quality) !== this.softLayer) this.remakeSunMaps();
 		if (this.device && (this.glowHalf() !== was || (quality.glowCoarse === true) !== coarse))
 			this.makeGlowSource();
@@ -7775,6 +7780,9 @@ fn at(c: vec2i) -> u32 {
 		const old = this.terrainOwn;
 		this.terrainDraws = next;
 		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
+		// The grass on it kept, its tufts found again for the nodes now drawn (grass.ts).
+		this.grass.setBlocks(blocks);
+		if (this.grassDraw) this.terrainOwn.add(this.grassDraw);
 		this.terrainBounds = terrainBox(blocks);
 		const lava = MATERIALS.findIndex((m) => m.name === "CrackedLava");
 		this.terrainLava = blocks.some((b) => b.rows.includes(lava));
@@ -7849,6 +7857,97 @@ fn at(c: vec2i) -> u32 {
 	setWaterLook(look: WaterLook | null): void {
 		this.water.look = look;
 		this.onRedraw?.();
+	}
+
+	// -- terrain's grass: see grass.ts ------------------------------------------------
+
+	/** The grass's look, the wind and the tufts drawn from where the camera is. */
+	readonly grass = new GrassState();
+	/** The grass's draw, one tuft's shape for every tuft: in terrainOwn, drawn by terrain's pipelines. */
+	private grassDraw: Draw | null = null;
+	/** The tuft's shape the draw was made from, and how many rows its instance buffer holds. */
+	private grassShape: unknown = null;
+	private grassRoom = 0;
+
+	setGrass(look: GrassLook | null, wind: [number, number, number], preview: boolean): void {
+		this.grass.look = look;
+		this.grass.wind = wind;
+		this.grass.preview = preview;
+		this.onRedraw?.();
+	}
+
+	grassShown(): { tufts: number; reach: number } | null {
+		const q = this.grass.quality;
+		return this.grass.on && q ? { tufts: this.grass.drawn, reach: q.reach } : null;
+	}
+
+	/**
+	 * The grass's rows for this frame from `eye` (GrassState.rows), into its
+	 * draw: made the first time there is grass, its instance buffer grown
+	 * as needed, its runs the culling's chunks; let go where none is drawn.
+	 * Nothing written where the rows stand as they were.
+	 */
+	private grassFrame(eye: readonly number[], paged: boolean): void {
+		if (!this.device) return;
+		const got = this.grass.rows(eye, paged);
+		if (got === undefined) return;
+		const shape = this.grass.mesh();
+		if (!got || !shape) {
+			this.dropGrass();
+			return;
+		}
+		if (this.grassShape !== shape) this.dropGrass();
+		let d = this.grassDraw;
+		if (!d) {
+			d = {
+				mesh: { vertices: shape.vertices, indices: shape.indices },
+				vertices: this.make(shape.vertices, BUFFER.VERTEX),
+				indices: this.make(shape.indices, BUFFER.INDEX),
+				indexCount: shape.indices.length,
+				format: "uint16",
+				instances: this.make(new Float32Array(SCENE_STRIDE), BUFFER.VERTEX),
+				blend: this.make(shape.blend, BUFFER.VERTEX),
+				count: 0,
+				chunks: [],
+				mapless: true,
+			};
+			this.grassDraw = d;
+			this.grassShape = shape;
+			this.grassRoom = 1;
+			this.terrainOwn.add(d);
+			this.draws = [...this.draws, d];
+			this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		}
+		if (got.count > this.grassRoom) {
+			d.instances.destroy();
+			this.grassRoom = Math.max(got.count, Math.ceil(this.grassRoom * 1.5));
+			d.instances = this.device.createBuffer({
+				size: this.grassRoom * SCENE_STRIDE * 4,
+				usage: BUFFER.VERTEX | BUFFER.COPY_DST,
+			});
+		}
+		this.device.queue.writeBuffer(d.instances, 0, got.rows, 0, got.count * SCENE_STRIDE);
+		d.count = got.count;
+		d.chunks = got.runs.map((r) => ({
+			first: r.first,
+			count: r.count,
+			min: [r.min[0], r.min[1], r.min[2]],
+			max: [r.max[0], r.max[1], r.max[2]],
+		}));
+	}
+
+	/** The grass's draw and its buffers let go. */
+	private dropGrass(): void {
+		const d = this.grassDraw;
+		if (!d) return;
+		for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
+		d.blend?.destroy();
+		this.terrainOwn.delete(d);
+		this.draws = this.draws.filter((x) => x !== d);
+		this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		this.grassDraw = null;
+		this.grassShape = null;
+		this.grassRoom = 0;
 	}
 
 	/**
@@ -10132,6 +10231,7 @@ fn at(c: vec2i) -> u32 {
 	private mapSolids(pass: GPURenderPassEncoder, viewProj: Float32Array): void {
 		const planes = sidePlanes(viewProj);
 		for (const draw of this.draws) {
+			if (draw.mapless) continue;
 			const runs = draw.chunks
 				? visibleRuns(draw.chunks, (c) => boxInView(planes, c.min, c.max))
 				: null;
@@ -10161,6 +10261,7 @@ fn at(c: vec2i) -> u32 {
 		for (const crossing of [false, true]) {
 			pass.setPipeline(crossing ? across : this.skyMapDepth);
 			for (const draw of this.draws) {
+				if (draw.mapless) continue;
 				// No chunks to tell by: the whole draw as crossing.
 				if (!draw.chunks && !crossing) continue;
 				const runs = draw.chunks
@@ -10258,6 +10359,9 @@ fn at(c: vec2i) -> u32 {
 			this.reflStale();
 		}
 		this.setCamera(camera);
+		// No grass under a SketchbookEffect's page: its lines, found from the
+		// depth, would ink every blade; the ground's wash stands for it.
+		this.grassFrame(camera.eye, !!pageDrawn);
 		const litBits = this.litBits();
 		// Before anything of the frame is encoded: see releaseIdle.
 		this.holdLampTargets(litBits);
@@ -10799,7 +10903,9 @@ fn at(c: vec2i) -> u32 {
 			// Clouds drifting in the wind are the place changing.
 			!cloudsDrift(this.lighting?.clouds) &&
 			// Moving waves are drawn again each frame, the place under them with them.
-			!this.water.moving();
+			!this.water.moving() &&
+			// Swaying grass too.
+			!this.grass.swaying();
 		const work = this.placeWorkNow();
 		const resting = still || this.holdGlowAlways;
 		const placeHeld =
@@ -11697,6 +11803,8 @@ fn at(c: vec2i) -> u32 {
 			this.occlusionStale ||
 			// Waves moving: each frame differs from the last.
 			this.water.moving() ||
+			// Grass swaying in the GlobalWind preview: so does it.
+			this.grass.swaying() ||
 			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
 	}

@@ -122,6 +122,8 @@ describe("the place's shader", () => {
 	 * normal reaches (a normal's z below -1.5), and its textures from three
 	 * sides behind the TERRAIN override, off in every other pipeline
 	 * (1.1.0-rc.7, 20 Dec 2026): a place without terrain draws as it did.
+	 * Under terrain's water the fog takes the whole pixel (u.fog.z 2, set
+	 * only with the eye below the water; 1.1.0-rc.8): elsewhere as it was.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -130,12 +132,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			97316,
-			"c1c1681eb3dfde7c8c686d3643ef4a6331dd906b935594bc13003228c0a7a258",
+			97464,
+			"0da24ff5c267201344c720ce16f4f98682cb62161f63d81fb9aacff67edc61b0",
 		]);
 		expect(hash(true)).toEqual([
-			97332,
-			"a070d1caede796e80aa65ef2564dd43a441b150cfe2f4177d00e9e139a82cf23",
+			97480,
+			"76b629ebd4f90efcaef8b58af722322eb4e20ea906f58ce5225b28d04e68967f",
 		]);
 	});
 });

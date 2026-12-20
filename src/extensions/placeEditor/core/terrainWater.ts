@@ -157,7 +157,9 @@ const W = CHUNK_SIZE + 4;
 const LEAD = 2;
 const CELLS = CHUNK_SIZE + 1;
 const ISO = 0.5;
-const OCCUPANCY = Float32Array.from({ length: 256 }, (_, q) => Math.min(1, (q + 1) / 255));
+const OCCUPANCY = new Float32Array(256);
+// A loop, as terrainMesh.ts fills its own: see there.
+for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 
 const solid = new Float32Array(W * W * W);
 const water = new Float32Array(W * W * W);

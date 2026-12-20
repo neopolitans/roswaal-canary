@@ -812,6 +812,7 @@ export function litFor(
 	// Reflections off, no SSREffect either: it is one of them.
 	if (!own || !on("skyReflections")) delete post.ssr;
 	if (!own || !sketchbook) delete post.sketchbook;
+	if (!own) delete post.lens;
 	if (!on("bloom")) post.bloom = undefined;
 	if (!on("colourCorrection")) post.colour = undefined;
 	if (!on("blur")) post.blur = undefined;

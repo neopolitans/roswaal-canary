@@ -168,6 +168,7 @@ describe("SSRMaterialProperties, a material's settings in an SSREffect", () => {
 			"SketchbookStyle",
 			"CloudEffect",
 			"LensEffect",
+			"MistEffect",
 		]);
 		expect(known.name).toBe("SSRMaterialProperties");
 		expect(known.offeredUnder).toEqual(["SSREffect"]);

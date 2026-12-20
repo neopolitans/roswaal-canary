@@ -97,6 +97,8 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "camera")
 		return <CloudIcon size={size} within={known.appliesWithin} of="Camera" />;
+	if (known?.icon === "mist")
+		return <CloudIcon size={size} within={known.appliesWithin} of="Atmosphere" />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -117,7 +119,7 @@ function CloudIcon({
 }: {
 	size: number;
 	within: string;
-	/** Another class whose icon it wears: a camera's look wears the Camera's. */
+	/** Another class whose icon it wears: a camera's look wears the Camera's, a mist Atmosphere's. */
 	of?: string;
 }) {
 	// A mask is found by its id, and a list draws the same icon many times.

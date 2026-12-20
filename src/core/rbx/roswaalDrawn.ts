@@ -21,7 +21,12 @@ import {
 } from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "LensEffect";
+export type RoswaalEffect =
+	| "SSREffect"
+	| "SketchbookEffect"
+	| "CloudEffect"
+	| "LensEffect"
+	| "MistEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -129,8 +134,10 @@ export interface EffectsView {
 	postEffects: boolean;
 	/** The Rendering panel's Clouds, with the Sky they are part of: what a CloudEffect works on. */
 	clouds: boolean;
-	/** The first level that draws each effect. */
-	fromLevel: Readonly<Record<RoswaalEffect, number>>;
+	/** The Rendering panel's Mist, which a MistEffect is drawn under; left out, on. */
+	mist?: boolean;
+	/** The first level that draws each effect: a MistEffect is drawn at every level. */
+	fromLevel: Readonly<Record<Exclude<RoswaalEffect, "MistEffect">, number>>;
 }
 
 /** Settings › Workspace's switches for Roswaal's own objects. */
@@ -165,7 +172,8 @@ export type NotDrawn =
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
 	| { why: "cloudsSwitch" }
 	/** A LensEffect whose every amount is none and LetterBox None. */
-	| { why: "lensNothing" };
+	| { why: "lensNothing" }
+	| { why: "mistSwitch" };
 
 /**
  * A place's Clouds, as a CloudEffect asks: none under Workspace's Terrain
@@ -244,6 +252,8 @@ export function effectNotDrawn(
 		if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
 		return view.postEffects ? null : { why: "postEffects" };
 	}
+	// A MistEffect too, by either renderer at any level, under Rendering's Mist.
+	if (effect === "MistEffect") return view.mist === false ? { why: "mistSwitch" } : null;
 	const from = view.fromLevel[effect];
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
@@ -361,7 +371,8 @@ export function isRoswaalEffect(className: string): className is RoswaalEffect {
 		className === "SSREffect" ||
 		className === "SketchbookEffect" ||
 		className === "CloudEffect" ||
-		className === "LensEffect"
+		className === "LensEffect" ||
+		className === "MistEffect"
 	);
 }
 
@@ -484,6 +495,8 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return "Not drawn: Clouds is off in Rendering.";
 		case "lensNothing":
 			return "Draws nothing: every amount is 0 and LetterBox is None.";
+		case "mistSwitch":
+			return "Not drawn: Mist is off in Rendering.";
 		case "notUnder":
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":

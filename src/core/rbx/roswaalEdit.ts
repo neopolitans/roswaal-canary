@@ -33,6 +33,7 @@ import {
 	ROSWAAL_CLASSES,
 	ROSWAAL_TAG,
 	type RoswaalClass,
+	type RoswaalCondition,
 	type RoswaalSetting,
 	type RoswaalValue,
 	roswaalValue,
@@ -273,6 +274,130 @@ export function settingLabel(setting: RoswaalSetting): string {
 	return setting.kind === "number" && setting.unit
 		? `${setting.name} (${setting.unit})`
 		: setting.name;
+}
+
+// ---------------------------------------------------------------------------
+// Headings, settings that do nothing, and values at their defaults
+// ---------------------------------------------------------------------------
+
+/** Settings Properties lists under one heading; `category` null for a class listed flat. */
+export interface SettingGroup {
+	category: string | null;
+	settings: RoswaalSetting[];
+}
+
+/**
+ * A class's settings as Properties lists them: under its headings, in their
+ * order (`categories`), or flat in the class's own order. A setting no
+ * heading names is listed after them, under none, so it is never lost.
+ */
+export function settingGroups(known: RoswaalClass): SettingGroup[] {
+	if (!known.categories?.length) return [{ category: null, settings: [...known.settings] }];
+	const byName = new Map(known.settings.map((setting) => [setting.name, setting]));
+	const listed = new Set<string>();
+	const groups: SettingGroup[] = known.categories.map((category) => ({
+		category: category.name,
+		settings: category.settings.flatMap((name) => {
+			const setting = byName.get(name);
+			if (!setting || listed.has(name)) return [];
+			listed.add(name);
+			return [setting];
+		}),
+	}));
+	const rest = known.settings.filter((setting) => !listed.has(setting.name));
+	return rest.length > 0 ? [...groups, { category: null, settings: rest }] : groups;
+}
+
+/** Whether `value`, the other setting's, meets `condition`. */
+export function conditionHolds(
+	condition: RoswaalCondition,
+	value: RoswaalValue | undefined,
+): boolean {
+	if ("is" in condition) return typeof value === "string" && condition.is.includes(value);
+	if ("isNot" in condition) return typeof value === "string" && !condition.isNot.includes(value);
+	if ("above" in condition) return typeof value === "number" && value > condition.above;
+	if ("below" in condition) return typeof value === "number" && value < condition.below;
+	return value === condition.on;
+}
+
+/** A condition in words, as Properties and the docs page say it: `Palette is Duotone`. */
+export function conditionText(condition: RoswaalCondition): string {
+	const { setting } = condition;
+	if ("is" in condition) return `${setting} is ${condition.is.join(" or ")}`;
+	if ("isNot" in condition) return `${setting} is not ${condition.isNot.join(" or ")}`;
+	if ("above" in condition) return `${setting} is above ${condition.above}`;
+	if ("below" in condition) return `${setting} is below ${condition.below}`;
+	return `${setting} is ${condition.on ? "on" : "off"}`;
+}
+
+/** Conditions said as one sentence: `Used when Palette is Duotone.` */
+export function usedWhenText(conditions: readonly RoswaalCondition[]): string {
+	return `Used when ${conditions.map(conditionText).join(" and ")}.`;
+}
+
+/**
+ * The settings of an object of `known` that the materials' objects inside
+ * it may hold for themselves, by name: a SketchbookMaterialProperties'
+ * HatchStyle stands for the effect's on its material. `childClasses` are
+ * the Roswaal classes of the object's children.
+ */
+export function standInsFor(known: RoswaalClass, childClasses: readonly string[]): Set<string> {
+	const names = new Set<string>();
+	for (const name of new Set(childClasses)) {
+		const child = Object.hasOwn(ROSWAAL_CLASSES, name) ? ROSWAAL_CLASSES[name] : null;
+		if (child?.appliesUnder !== known.name) continue;
+		for (const setting of child.settings) names.add(setting.name);
+	}
+	return names;
+}
+
+/**
+ * The conditions of `setting` (`appliesWhen`) that `values`, the object's
+ * settings as read, do not meet: empty where it does something. A condition
+ * on a setting a material's object inside may hold for itself (`standIns`)
+ * is taken as met, as that material may be drawn by its own.
+ */
+export function unmetConditions(
+	setting: RoswaalSetting,
+	values: Readonly<Record<string, RoswaalValue>>,
+	standIns: ReadonlySet<string> = new Set(),
+): RoswaalCondition[] {
+	return (setting.appliesWhen ?? []).filter(
+		(condition) =>
+			!standIns.has(condition.setting) && !conditionHolds(condition, values[condition.setting]),
+	);
+}
+
+/**
+ * Whether two values of `setting` are the same once read as it reads them:
+ * a number to the thousandth Properties shows, a colour's three parts,
+ * materials' weights whatever their order.
+ */
+export function sameSettingValue(setting: RoswaalSetting, a: unknown, b: unknown): boolean {
+	// Materials as read are weights by name; as held, the one string.
+	const read = (v: unknown) =>
+		setting.kind === "materials" && typeof v === "object" && v !== null && !Array.isArray(v)
+			? v
+			: roswaalValue(setting, v);
+	const x = read(a);
+	const y = read(b);
+	if (typeof x === "number" && typeof y === "number") return Math.abs(x - y) < 5e-4;
+	if (Array.isArray(x) && Array.isArray(y))
+		return x.length === y.length && x.every((v, i) => v === y[i]);
+	if (typeof x === "object" && typeof y === "object") {
+		const xs = Object.entries(x as Record<string, number>);
+		const ys = y as Record<string, number>;
+		return (
+			xs.length === Object.keys(ys).length &&
+			xs.every(([name, w]) => Object.hasOwn(ys, name) && Math.abs(w - ys[name]) < 5e-4)
+		);
+	}
+	return x === y;
+}
+
+/** Whether `value` is `setting`'s default, as `sameSettingValue` compares. */
+export function atDefault(setting: RoswaalSetting, value: unknown): boolean {
+	return sameSettingValue(setting, value, setting.default);
 }
 
 // ---------------------------------------------------------------------------

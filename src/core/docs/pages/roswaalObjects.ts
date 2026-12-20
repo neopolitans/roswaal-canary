@@ -7,6 +7,7 @@
  * renamed or given another default is on this page as it is in Properties.
  */
 
+import { settingGroups, usedWhenText } from "../../rbx/roswaalEdit.js";
 import {
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
@@ -65,18 +66,39 @@ function shown(setting: RoswaalSetting, value: unknown): string {
 	return `\`${String(value)}\``;
 }
 
-/** Every setting of a Roswaal class, a row each, in the order Properties lists them. */
-export function settingsTable(className: string): Block {
+/** What a setting sets, and when it does anything where only some values use it. */
+function sets(setting: RoswaalSetting): string {
+	return setting.appliesWhen?.length
+		? `${setting.description} ${usedWhenText(setting.appliesWhen)}`
+		: setting.description;
+}
+
+/**
+ * The settings of a Roswaal class under one of its headings, or every
+ * setting of a class listed flat, a row each, in the order Properties lists
+ * them (`settingGroups`).
+ */
+export function settingsTable(className: string, category: string | null = null): Block {
+	const group = settingGroups(ROSWAAL_CLASSES[className]).find((g) => g.category === category);
 	return {
 		t: "table",
 		head: ["Setting", "Attribute", "Default", "What it sets"],
-		rows: ROSWAAL_CLASSES[className].settings.map((setting) => [
+		rows: (group?.settings ?? []).map((setting) => [
 			`**${setting.name}**`,
 			holds(setting),
 			shown(setting, setting.default),
-			setting.description,
+			sets(setting),
 		]),
 	};
+}
+
+/** A class's settings tables: one, or one under each of its headings, as Properties has them. */
+function settingsTables(className: string): Block[] {
+	return settingGroups(ROSWAAL_CLASSES[className]).flatMap((group): Block[] =>
+		group.category === null
+			? [settingsTable(className)]
+			: [{ t: "h", level: 4, text: group.category }, settingsTable(className, group.category)],
+	);
 }
 
 /** The presets of a class, a row each: what it looks like, and the settings it names. */
@@ -134,6 +156,15 @@ export function roswaalObjectsPage(): DocPage {
 					"In Roswaal, DataModel shows it by its class, and Properties has its settings under " +
 					"that heading. Each one changed is its attribute written, and one step to undo.",
 			},
+			{
+				t: "ul",
+				items: [
+					"A line under the heading says when the 3D view does not draw it, and why.",
+					"A setting the others' values leave doing nothing is dimmed. Hover it for when it is used.",
+					"A setting away from its default is in bold, with a button that puts it back.",
+					"**Reset** puts back every setting but **Enabled**, as one step to undo.",
+				],
+			},
 
 			{ t: "h", level: 2, text: "Adding one" },
 			{
@@ -163,7 +194,7 @@ export function roswaalObjectsPage(): DocPage {
 
 			{ t: "h", level: 2, text: "SSREffect" },
 			{ t: "p", text: ROSWAAL_CLASSES.SSREffect.description },
-			settingsTable("SSREffect"),
+			...settingsTables("SSREffect"),
 			{ t: "h", level: 3, text: "SSRMaterialProperties" },
 			{
 				t: "p",
@@ -172,11 +203,11 @@ export function roswaalObjectsPage(): DocPage {
 					"over the SSREffect's **Materials**, which holds for the rest. With two for one " +
 					"material, the first is used.",
 			},
-			settingsTable("SSRMaterialProperties"),
+			...settingsTables("SSRMaterialProperties"),
 
 			{ t: "h", level: 2, text: "SketchbookEffect" },
 			{ t: "p", text: ROSWAAL_CLASSES.SketchbookEffect.description },
-			settingsTable("SketchbookEffect"),
+			...settingsTables("SketchbookEffect"),
 			{
 				t: "p",
 				text:
@@ -192,7 +223,8 @@ export function roswaalObjectsPage(): DocPage {
 					"**Preset** at the top of a SketchbookEffect's settings applies a look in one step: " +
 					`every setting but ${PRESET_KEEPS.map((name) => `**${name}**`).join(" and ")} is ` +
 					"written, the preset's value or the default. Change any setting after. One undo puts " +
-					"back what was there. The place keeps no record of which preset was applied.",
+					"back what was there. The place keeps no record of which preset was applied: " +
+					"**Preset** shows the one the settings match, or `Custom`.",
 			},
 			presetsTable("SketchbookEffect", SKETCHBOOK_PRESETS),
 			{ t: "h", level: 3, text: "SketchbookMaterialProperties" },
@@ -203,7 +235,7 @@ export function roswaalObjectsPage(): DocPage {
 					"`Inherit`, or with its **Override** switch off, is the effect's own. With two for " +
 					"one material, the first is used.",
 			},
-			settingsTable("SketchbookMaterialProperties"),
+			...settingsTables("SketchbookMaterialProperties"),
 			{ t: "h", level: 3, text: "Leaving parts as they are" },
 			{
 				t: "p",

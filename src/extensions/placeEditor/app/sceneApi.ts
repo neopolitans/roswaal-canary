@@ -96,6 +96,22 @@ function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
 	return true;
 }
 
+/**
+ * Where a ray from `from` along `dir` first meets the place's Terrain,
+ * within `max` lengths of `dir` (`GET /place/terrain/hit`), or null.
+ */
+export async function placeTerrainHit(
+	stamp: string,
+	from: readonly number[],
+	dir: readonly number[],
+	max: number,
+): Promise<{ t: number; normal: number[] } | null> {
+	const answer = await apiRequest<{ hit: { t: number; normal: number[] } | null }>(
+		`/api/place/terrain/hit?stamp=${encodeURIComponent(stamp)}&from=${from.join(",")}&dir=${dir.join(",")}&max=${max}`,
+	);
+	return answer.hit;
+}
+
 /** What `GET /place/terrain` answers: Workspace's Terrain's grid and colours, or none. */
 export async function placeTerrain(stamp: string): Promise<TerrainData | null> {
 	const answer = await apiRequest<{ terrain: TerrainData | null }>(

@@ -1,9 +1,9 @@
 /**
  * Where Insert Object (Ctrl+I, Cmd+I on a Mac) puts a new part: in front of
  * the camera, as Studio's does. On the view's centre ray, `INSERT_DISTANCE`
- * studs out; or, where a part is nearer along it, against that part, the
- * new one's box set out from the face so it sits on a floor or stands off a
- * wall. With the Move snap on, the centre keeps to its step, but not off the
+ * studs out; or, where a part or Terrain is nearer along it, against that,
+ * the new one's box set out from the face so it sits on a floor or stands
+ * off a wall. With the Move snap on, the centre keeps to its step, but not off the
  * face it rests on.
  *
  * Apart from the controller, so the maths can be tested without a view.
@@ -55,4 +55,14 @@ function snapped(centre: number[], snap: number, normal: readonly number[] | nul
 	return centre.map((v, a) =>
 		normal && Math.abs(normal[a]) > 0.5 ? v : Math.round(v / snap) * snap || 0,
 	);
+}
+
+/**
+ * The nearer of a part the centre ray met and the Terrain it met, either
+ * perhaps none: what a new part rests against.
+ */
+export function nearerHit(part: InsertHit | null, terrain: InsertHit | null): InsertHit | null {
+	if (!part) return terrain;
+	if (!terrain) return part;
+	return terrain.t < part.t ? terrain : part;
 }

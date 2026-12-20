@@ -147,7 +147,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac",
-						"Add Child… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part if one is near, kept to the Move snap",
+						"Add Child… under the instance picked, or Workspace with none picked, from DataModel or the 3D view. A part or a Model goes in front of the camera, on a part or Terrain if one is near, kept to the Move snap",
 					],
 					[
 						"Rename",

@@ -577,7 +577,7 @@ export function App() {
 	);
 	// Insert Object's spot for a new part, in front of the 3D view's camera.
 	const placeInFront = useCallback(
-		(size: readonly number[]) => viewport?.insertSpot(size) ?? null,
+		async (size: readonly number[]) => (viewport ? viewport.insertSpot(size) : null),
 		[viewport],
 	);
 	// The same function while the place is: a new one each render undid the

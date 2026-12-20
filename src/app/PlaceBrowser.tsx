@@ -458,7 +458,7 @@ export interface PlaceBrowserProps {
 	 * Where a new part of `size` goes in front of the 3D view's camera, for
 	 * Insert Object (`insertObject.ts`); null, or none, where there is no view.
 	 */
-	placeInFront?: (size: readonly number[]) => number[] | null;
+	placeInFront?: (size: readonly number[]) => Promise<number[] | null>;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -1646,17 +1646,17 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					classes
 					onPick={(value) => {
 						const parent = adding.index;
-						// Insert Object's part or Model: in front of the camera, where there is a view.
-						const at =
-							adding.inFront && placedInFront(value)
-								? (props.placeInFront?.(insertSize(value)) ?? null)
-								: null;
-						const added = numberedChange(
-							addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
-							readPreferences().numberRepeatedNames,
-						);
+						const inFront = adding.inFront && placedInFront(value);
 						setAdding(null);
 						void (async () => {
+							// Insert Object's part or Model: in front of the camera, where there is a view.
+							const at = inFront
+								? await props.placeInFront?.(insertSize(value)).catch(() => null)
+								: null;
+							const added = numberedChange(
+								addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
+								readPreferences().numberRepeatedNames,
+							);
 							if (await begin()) await change(added, place);
 						})();
 					}}

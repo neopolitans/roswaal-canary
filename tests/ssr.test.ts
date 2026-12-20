@@ -24,6 +24,8 @@ import {
 	SSR_FROM_LEVEL,
 	SSR_LINGER_FRAMES,
 	SSR_MIRROR_SPREAD,
+	SSR_SMOOTH,
+	SSR_SPREADS_AT,
 	SSR_STEPS_FLOOR,
 	SSR_STEPS_LEAST,
 	SSR_TINTS_AT,
@@ -37,6 +39,8 @@ import {
 	ssrReflects,
 	ssrRowsBefore,
 	ssrSpread,
+	ssrSpreadOf,
+	ssrSpreads,
 	ssrSteps,
 	ssrTints,
 	ssrWeights,
@@ -145,8 +149,13 @@ describe("SSREffect: its materials and its block", () => {
 		expect(block[SSR_WEIGHTS_AT + MATERIALS.length - 1]).toBe(0.5);
 		// No tint said: every material's is white.
 		expect(SSR_TINTS_AT).toBeGreaterThanOrEqual(SSR_WEIGHTS_AT + MATERIALS.length);
-		expect(SSR_BLOCK - SSR_TINTS_AT).toBe(MATERIALS.length * 4);
-		expect([...block.subarray(SSR_TINTS_AT)].every((v) => v === 1)).toBe(true);
+		expect(SSR_SPREADS_AT - SSR_TINTS_AT).toBe(MATERIALS.length * 4);
+		expect([...block.subarray(SSR_TINTS_AT, SSR_SPREADS_AT)].every((v) => v === 1)).toBe(true);
+		// Then each material's spread, by its row.
+		expect(SSR_BLOCK - SSR_SPREADS_AT).toBeGreaterThanOrEqual(MATERIALS.length);
+		expect([...block.subarray(SSR_SPREADS_AT, SSR_SPREADS_AT + MATERIALS.length)]).toEqual([
+			...ssrSpreads(),
+		]);
 	});
 
 	it("gives each material's row its tint, within 0 and 1, and the rest white", () => {
@@ -177,26 +186,64 @@ describe("SSREffect: its materials and its block", () => {
 
 	it("spreads a rough material's reflection wider than a glossy one's", () => {
 		const gloss = (name: string) => MATERIALS.find((m) => m.name === name)!.gloss;
-		expect(ssrSpread(gloss("Glass"))).toBeLessThan(Math.tan((1 * Math.PI) / 180));
 		expect(ssrSpread(gloss("SmoothPlastic"))).toBeLessThan(ssrSpread(gloss("Plastic")));
 		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(Math.tan((5 * Math.PI) / 180));
 		expect(ssrSpread(gloss("Concrete"))).toBeLessThan(Math.tan((10 * Math.PI) / 180));
+		// The rough ones by their gloss, as they were.
+		for (const name of ["Plastic", "Metal", "Wood", "Concrete", "Brick", "Fabric"])
+			expect(ssrSpreadOf(name), name).toBe(ssrSpread(gloss(name)));
+		expect(ssrSpreadOf("NoSuch")).toBe(ssrSpread(0));
+	});
+
+	it("keeps the smooth materials' reflections sharp: under a quarter of a degree", () => {
+		const quarter = Math.tan((0.25 * Math.PI) / 180);
+		for (const name of [
+			"Glass",
+			"Water",
+			"Ice",
+			"Marble",
+			"SmoothPlastic",
+			"Foil",
+			"CeramicTiles",
+		]) {
+			expect(
+				MATERIALS.some((m) => m.name === name),
+				name,
+			).toBe(true);
+			expect(ssrSpreadOf(name), name).toBeLessThan(quarter);
+			expect(ssrSpreadOf(name), name).toBeGreaterThan(0);
+		}
+		expect(ssrSpreadOf("Glass")).toBeLessThan(ssrSpreadOf("SmoothPlastic"));
+		// Every name a material's, and all sharper than the glossiest rough one's.
+		const roughest = Math.min(
+			...MATERIALS.filter((m) => !Object.hasOwn(SSR_SMOOTH, m.name)).map((m) => ssrSpread(m.gloss)),
+		);
+		for (const [name, spread] of Object.entries(SSR_SMOOTH)) {
+			expect(
+				MATERIALS.some((m) => m.name === name),
+				name,
+			).toBe(true);
+			expect(spread, name).toBeLessThan(roughest / 4);
+		}
+		const spreads = ssrSpreads();
+		expect(spreads.length).toBe(MATERIALS.length);
+		MATERIALS.forEach((m, i) => expect(spreads[i], m.name).toBe(Math.fround(ssrSpreadOf(m.name))));
 	});
 });
 
 describe("SSREffect: how many samples a reflection is followed with", () => {
-	const gloss = (name: string) => MATERIALS.find((m) => m.name === name)?.gloss ?? 0;
+	const spread = ssrSpreadOf;
 
 	it("keeps every sample for a whole reflection in a mirror's material", () => {
 		for (const steps of [48, 192])
 			for (const name of ["Glass", "Ice", "Marble", "SmoothPlastic", "Plastic"])
-				expect(ssrSteps(steps, 1, gloss(name)), name).toBe(steps);
+				expect(ssrSteps(steps, 1, spread(name)), name).toBe(steps);
 		// Past 1, as a weight never is: no more than the level's.
-		expect(ssrSteps(192, 3, gloss("Glass"))).toBe(192);
+		expect(ssrSteps(192, 3, spread("Glass"))).toBe(192);
 	});
 
 	it("follows a fainter reflection with fewer, by the square root of its share", () => {
-		const g = gloss("SmoothPlastic");
+		const g = spread("SmoothPlastic");
 		expect(ssrSteps(192, 0.25, g)).toBe(96);
 		expect(ssrSteps(192, 0.5, g)).toBe(Math.ceil(192 * Math.SQRT1_2));
 		let last = 0;
@@ -208,22 +255,22 @@ describe("SSREffect: how many samples a reflection is followed with", () => {
 	});
 
 	it("follows a rough material's with fewer, by how far its spread is past a mirror's", () => {
-		expect(ssrSpread(gloss("Plastic"))).toBeLessThanOrEqual(SSR_MIRROR_SPREAD);
-		expect(ssrSpread(gloss("Concrete"))).toBeGreaterThan(SSR_MIRROR_SPREAD * 2);
-		const concrete = ssrSteps(192, 1, gloss("Concrete"));
-		expect(concrete).toBe(Math.ceil((192 * SSR_MIRROR_SPREAD) / ssrSpread(gloss("Concrete"))));
+		expect(spread("Plastic")).toBeLessThanOrEqual(SSR_MIRROR_SPREAD);
+		expect(spread("Concrete")).toBeGreaterThan(SSR_MIRROR_SPREAD * 2);
+		const concrete = ssrSteps(192, 1, spread("Concrete"));
+		expect(concrete).toBe(Math.ceil((192 * SSR_MIRROR_SPREAD) / spread("Concrete")));
 		expect(concrete).toBeLessThan(96);
-		expect(ssrSteps(192, 1, gloss("Wood"))).toBeGreaterThan(concrete);
+		expect(ssrSteps(192, 1, spread("Wood"))).toBeGreaterThan(concrete);
 	});
 
 	it("never follows with under a quarter of them, or under Levels 19 to 21's own count", () => {
 		expect(SSR_STEPS_FLOOR).toBe(ssrQuality(SSR_FROM_LEVEL)?.steps);
 		for (const weight of [0, 0.001, 0.05]) {
-			expect(ssrSteps(192, weight, gloss("Concrete"))).toBe(192 * SSR_STEPS_LEAST);
+			expect(ssrSteps(192, weight, spread("Concrete"))).toBe(192 * SSR_STEPS_LEAST);
 			// Those levels follow every reflection with all they have.
-			expect(ssrSteps(48, weight, gloss("Concrete"))).toBe(48);
-			expect(ssrSteps(400, weight, 0)).toBe(100);
-			expect(ssrSteps(24, weight, 0)).toBe(24);
+			expect(ssrSteps(48, weight, spread("Concrete"))).toBe(48);
+			expect(ssrSteps(400, weight, ssrSpread(0))).toBe(100);
+			expect(ssrSteps(24, weight, ssrSpread(0))).toBe(24);
 		}
 	});
 
@@ -238,8 +285,11 @@ describe("SSREffect: how many samples a reflection is followed with", () => {
 			`let most = min(max(i32(ceil(ssrU.opt.w * part)), ${SSR_STEPS_FLOOR}), i32(ssrU.opt.w));`,
 		);
 		// The share of the pixel that is its reflection, as surface() has it.
-		expect(text).toContain("ssrSees(i, n, r, a.y, wet)");
-		expect(text).toContain("let spread = 0.35 / (1.0 + gloss * 0.25);");
+		expect(text).toContain("ssrSees(i, n, r, ssrSpreadOf(row), wet)");
+		// Each material's spread from the block, as ssrSpreads lays it out.
+		expect(text).toContain(
+			"fn ssrSpreadOf(row: u32) -> f32 { return ssrU.spreads[row >> 2u][row & 3u]; }",
+		);
 		// The block as ssrBlock lays it out, the samples a group after `how`.
 		expect(text).toContain("opt: vec4f, how: vec4f, more: vec4f, mats:");
 		expect(text).toContain("i32(ssrU.more.x)");

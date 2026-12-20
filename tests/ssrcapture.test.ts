@@ -300,11 +300,15 @@ function turnOf(panel: Panel): number[] {
 }
 
 /**
- * The two panels, Neon and textured, over a dark SmoothPlastic floor, lit
- * as M103 is. `seeThrough`: the panels at Transparency 0.5, drawn with the
- * see-through parts after their Textures.
+ * The two panels, Neon and textured, over a dark floor, lit as M103 is.
+ * `seeThrough`: the panels at Transparency 0.5, drawn with the see-through
+ * parts after their Textures. `floor`: the floor's material, and its
+ * Reflectance from 0 to 1; SmoothPlastic at 0 where not said.
  */
-function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingParams } {
+function panels(
+	seeThrough: boolean,
+	floor = { material: "SmoothPlastic", reflectance: 0 },
+): { place: PlaceScene; lighting: LightingParams } {
 	const doc = readRbx(new Uint8Array(readFileSync(M103)));
 	const { order } = outlinePlace(doc);
 	const index = new Map(order.map((inst, i) => [inst, i]));
@@ -327,10 +331,10 @@ function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingPar
 		out.set(panel.at, 9);
 		return out;
 	};
-	const floor = part(
+	const ground = part(
 		{ size: [200, 2, 200], at: [0, -1, 0], lean: 0 },
 		7001,
-		row("SmoothPlastic"),
+		row(floor.material) | (Math.round(floor.reflectance * 255) << 8),
 		0xff181818,
 	);
 	const lit = new Float32Array(2 * SCENE_STRIDE);
@@ -364,7 +368,7 @@ function panels(seeThrough: boolean): { place: PlaceScene; lighting: LightingPar
 		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
 	) as typeof scene.kinds;
 	const solid = new Float32Array((seeThrough ? 1 : 3) * SCENE_STRIDE);
-	solid.set(floor);
+	solid.set(ground);
 	if (!seeThrough) solid.set(lit, SCENE_STRIDE);
 	return {
 		place: {
@@ -833,6 +837,52 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 	}, 240_000);
 
 	/**
+	 * A smooth material's reflection is as sharp as a mirror's (SSR_SMOOTH):
+	 * the upright panel's checker in a SmoothPlastic floor at Reflectance 1
+	 * has as much detail, the luminance step from each pixel to the next, as
+	 * in a Glass floor; in Concrete, rough, it is blurred. By its gloss,
+	 * SmoothPlastic's spread read the kept frame's third level and turned
+	 * its rays enough to ripple: soft blots.
+	 */
+	it("reflects as sharply in a smooth material as in Glass, and softly in a rough one", async () => {
+		const detail: Record<string, number> = {};
+		const region = faceOnScreen(UPRIGHT, true);
+		for (const material of ["Glass", "SmoothPlastic", "Concrete"]) {
+			const { place: scene, lighting } = panels(false, { material, reflectance: 1 });
+			const v = await viewOf(scene, 22, tiles());
+			const on = await v.drawn(
+				litFor({ ...lighting, post: { ...lighting.post, ssr: SSR } }, v.features, true),
+			);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			savePng(`sharp-${material}`, on);
+			const luma = (x: number, y: number) => {
+				const i = (y * WIDTH + x) * 4;
+				return (0.2126 * on[i] + 0.7152 * on[i + 1] + 0.0722 * on[i + 2]) / 255;
+			};
+			let sum = 0;
+			let n = 0;
+			for (let y = region.y0; y < region.y1 - 1; y++)
+				for (let x = region.x0; x < region.x1 - 1; x++) {
+					const l = luma(x, y);
+					sum += Math.abs(luma(x + 1, y) - l) + Math.abs(luma(x, y + 1) - l);
+					n++;
+				}
+			detail[material] = sum / n;
+		}
+		const said = `the upright panel's image, x ${region.x0}-${region.x1}, y ${region.y0}-${region.y1}: mean luminance step to the next pixel ${Object.entries(
+			detail,
+		)
+			.map(([m, d]) => `${m} ${d.toFixed(4)}`)
+			.join(", ")}`;
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "sharp.txt"), said);
+		// As it was: SmoothPlastic 0.0894, 0.69 of Glass's 0.1287. Now both 0.1494.
+		expect(detail.SmoothPlastic / detail.Glass, said).toBeGreaterThan(0.95);
+		expect(detail.Concrete / detail.Glass, said).toBeLessThan(0.5);
+	}, 240_000);
+
+	/**
 	 * A mirror of a floor with a Texture on it, alone under the sky: no ray
 	 * from it meets anything, so with an SSREffect it shows what it shows
 	 * without one. An image writes its depth nearer than its face by a
@@ -1050,6 +1100,52 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		}
 		if (CAPTURES) writeFileSync(path.join(CAPTURES, "groups.txt"), said.join("\n"));
 	}, 600_000);
+
+	/**
+	 * Where what a ray meets nears the kept frame's edge, the reflection
+	 * gives way to the one round the camera (SSR_EDGE_FADE), so it runs out
+	 * softly where the screen does, not in a line. The grey wall behind the
+	 * block runs off the top of the screen; a mirror of a floor shows it
+	 * from the floor's horizon down to where its rays leave the frame, and
+	 * then the sky. Down a column clear of the block, the rows over which
+	 * the floor goes from the wall's luminance to the sky's.
+	 */
+	it("fades a reflection out toward the frame's edge, not in a line", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const v = await viewOf(scene, 21);
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("edge-on", on);
+		const x = Math.round(WIDTH * 0.3);
+		const luma = (y: number) => {
+			const i = (y * WIDTH + x) * 4;
+			return (0.2126 * on[i] + 0.7152 * on[i + 1] + 0.0722 * on[i + 2]) / 255;
+		};
+		const column = Array.from({ length: HEIGHT }, (_, y) => luma(y));
+		const sky = column[HEIGHT - 4];
+		// The wall's reflection: the darkest of the floor's rows, below the horizon.
+		const from = Math.round(HEIGHT * 0.45);
+		let wall = from;
+		for (let y = from; y < HEIGHT; y++) if (column[y] < column[wall]) wall = y;
+		const at = (share: number) => {
+			const level = column[wall] + (sky - column[wall]) * share;
+			for (let y = wall; y < HEIGHT; y++) if (column[y] >= level) return y;
+			return HEIGHT;
+		};
+		const rows = at(0.9) - at(0.1);
+		const said = [
+			`down x ${x}: the wall's reflection at luminance ${column[wall].toFixed(3)} (row ${wall}), the sky's ${sky.toFixed(3)};`,
+			`from a tenth of the way to nine tenths in ${rows} rows (${at(0.1)} to ${at(0.9)})`,
+		].join(" ");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "edge.txt"), said);
+		// Something to fade: the wall is plain in the floor, well under the sky.
+		expect(sky - column[wall], said).toBeGreaterThan(0.15);
+		// As it was, at 0.06 of the frame's height: 6 rows. Now 19.
+		expect(rows, said).toBeGreaterThanOrEqual(12);
+	}, 240_000);
 
 	/**
 	 * A place with a light in the light grid and no SSREffect is drawn by

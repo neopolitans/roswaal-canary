@@ -10607,6 +10607,92 @@ select.place-edit-field {
 	color: var(--danger);
 }
 
+/* A Roswaal object's setting back to its default: undone, not removed. */
+.place-prop-reset:hover {
+	color: var(--accent);
+}
+
+/* A Roswaal object's setting away from its default, as Studio marks a
+   changed property: its name in the value's weight. */
+.place-prop--changed .place-prop-name {
+	color: var(--fg);
+	font-weight: 600;
+}
+
+/* A setting the others' values leave doing nothing: still there and still
+   editable, faded so the eye passes over it; its title says when it is used. */
+.place-prop--idle .place-prop-name,
+.place-prop--idle .place-prop-value {
+	opacity: 0.5;
+}
+
+.place-prop--idle:hover .place-prop-name,
+.place-prop--idle:hover .place-prop-value,
+.place-prop--idle:focus-within .place-prop-name,
+.place-prop--idle:focus-within .place-prop-value {
+	opacity: 0.8;
+}
+
+/* Why the 3D view does not draw the object: one line, under its heading. */
+.place-props .place-note.roswaal-not-drawn {
+	margin: 4px 0 6px;
+	padding: 4px 8px;
+	border-left: 2px solid var(--warning);
+	border-radius: var(--radius-xs);
+	background: color-mix(in srgb, var(--warning) 8%, transparent);
+	color: var(--fg-muted);
+}
+
+/* A heading among a Roswaal object's settings, as Studio's Properties has
+   its categories: a fold, the name and a count, quieter than the section's. */
+.roswaal-category-head {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	width: 100%;
+	min-height: 24px;
+	margin-top: 2px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: var(--radius-xs);
+	background: color-mix(in srgb, var(--fg) 4%, transparent);
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+}
+
+.roswaal-category-head:hover {
+	background: var(--bg-hover);
+}
+
+.roswaal-category-head:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.roswaal-category-head[aria-expanded="false"] .pane-fold {
+	transform: rotate(-90deg);
+}
+
+/* A shut heading holding settings away from their defaults. */
+.roswaal-category-changed {
+	width: 6px;
+	height: 6px;
+	margin-left: auto;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+@media (pointer: coarse) {
+	.roswaal-category-head {
+		min-height: 44px;
+		font-size: var(--text-md);
+	}
+}
+
 /* iOS zooms the page onto a field under 16px when it takes focus. */
 @media (pointer: coarse) {
 	.place-filter,

@@ -33,10 +33,15 @@ export function setRoswaalObjectsOn(next: boolean): void {
 }
 
 export function useRoswaalObjects(): boolean {
-	return useSyncExternalStore((listener) => {
-		listeners.add(listener);
-		return () => listeners.delete(listener);
-	}, current);
+	return useSyncExternalStore(
+		(listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		current,
+		// Drawn to a string, as the tests draw Properties: the setting as it is.
+		current,
+	);
 }
 
 /**
@@ -59,10 +64,14 @@ export function setSketchbookEffectOn(next: boolean): void {
 }
 
 export function useSketchbookEffect(): boolean {
-	return useSyncExternalStore((listener) => {
-		sketchbookListeners.add(listener);
-		return () => sketchbookListeners.delete(listener);
-	}, sketchbookCurrent);
+	return useSyncExternalStore(
+		(listener) => {
+			sketchbookListeners.add(listener);
+			return () => sketchbookListeners.delete(listener);
+		},
+		sketchbookCurrent,
+		sketchbookCurrent,
+	);
 }
 
 /**

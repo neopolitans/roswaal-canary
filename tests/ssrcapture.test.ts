@@ -1052,6 +1052,52 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 	}, 600_000);
 
 	/**
+	 * Where what a ray meets nears the kept frame's edge, the reflection
+	 * gives way to the one round the camera (SSR_EDGE_FADE), so it runs out
+	 * softly where the screen does, not in a line. The grey wall behind the
+	 * block runs off the top of the screen; a mirror of a floor shows it
+	 * from the floor's horizon down to where its rays leave the frame, and
+	 * then the sky. Down a column clear of the block, the rows over which
+	 * the floor goes from the wall's luminance to the sky's.
+	 */
+	it("fades a reflection out toward the frame's edge, not in a line", async () => {
+		const { place: scene, lighting } = place({ material: "SmoothPlastic", reflectance: 1 });
+		const withSsr = { ...lighting, post: { ...lighting.post, ssr: SSR } };
+		const v = await viewOf(scene, 21);
+		const on = await v.drawn(litFor(withSsr, v.features, true));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		savePng("edge-on", on);
+		const x = Math.round(WIDTH * 0.3);
+		const luma = (y: number) => {
+			const i = (y * WIDTH + x) * 4;
+			return (0.2126 * on[i] + 0.7152 * on[i + 1] + 0.0722 * on[i + 2]) / 255;
+		};
+		const column = Array.from({ length: HEIGHT }, (_, y) => luma(y));
+		const sky = column[HEIGHT - 4];
+		// The wall's reflection: the darkest of the floor's rows, below the horizon.
+		const from = Math.round(HEIGHT * 0.45);
+		let wall = from;
+		for (let y = from; y < HEIGHT; y++) if (column[y] < column[wall]) wall = y;
+		const at = (share: number) => {
+			const level = column[wall] + (sky - column[wall]) * share;
+			for (let y = wall; y < HEIGHT; y++) if (column[y] >= level) return y;
+			return HEIGHT;
+		};
+		const rows = at(0.9) - at(0.1);
+		const said = [
+			`down x ${x}: the wall's reflection at luminance ${column[wall].toFixed(3)} (row ${wall}), the sky's ${sky.toFixed(3)};`,
+			`from a tenth of the way to nine tenths in ${rows} rows (${at(0.1)} to ${at(0.9)})`,
+		].join(" ");
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "edge.txt"), said);
+		// Something to fade: the wall is plain in the floor, well under the sky.
+		expect(sky - column[wall], said).toBeGreaterThan(0.15);
+		// As it was, at 0.06 of the frame's height: 6 rows. Now 19.
+		expect(rows, said).toBeGreaterThanOrEqual(12);
+	}, 240_000);
+
+	/**
 	 * A place with a light in the light grid and no SSREffect is drawn by
 	 * the place's own pipelines: none is built from ssrShader. The bit that
 	 * keeps the grid's once-read pipelines apart (LIT_GRID_ONCE) was the

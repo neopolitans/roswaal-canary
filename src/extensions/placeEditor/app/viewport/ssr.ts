@@ -178,6 +178,20 @@ export function ssrSpread(gloss: number): number {
 }
 
 /**
+ * How far from the kept frame's edges a reflection begins to give way to
+ * the one round the camera, as a share of the frame's height; its sides by
+ * as many texels as its top and bottom. Past an edge the ray sees nothing,
+ * so what it meets near one is faded out by the time it is gone, and a
+ * reflection runs out softly where the camera turns what it reflects off
+ * the screen. At 0.06 of each side's own length, 65 pixels at 1080p's top,
+ * a wall that ran off the top of the screen went from its reflection in a
+ * floor to the sky's in some 28 pixels at Level 19, near enough a line:
+ * what a floor shows of a wall is squeezed on the screen, and the fade with
+ * it. At 0.15, some 85 (captures, 20 Dec 2026).
+ */
+export const SSR_EDGE_FADE = 0.15;
+
+/**
  * The least of a level's samples a reflection is followed with, as a share
  * of them, and in samples: Levels 19 to 21's own count, so those levels
  * follow every reflection with all they have, and no level's faintest with

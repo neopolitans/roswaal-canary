@@ -170,6 +170,7 @@ import {
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import {
 	SSR_BLOCK,
+	SSR_EDGE_FADE,
 	SSR_LINGER_FRAMES,
 	SSR_MIRROR_SPREAD,
 	SSR_STEPS_FLOOR,
@@ -587,8 +588,16 @@ fn ssrSees(i: VOut, n: vec3f, mirrored: vec3f, gloss: f32, weight: f32) -> vec4f
 		let off = along / max(length(along), 1e-5) * (wide * 0.5 + 1.0) / size;
 		light = 0.5 * light + 0.25 * (textureSampleLevel(ssrSeen, reflSampler, at.xy + off, level).rgb + textureSampleLevel(ssrSeen, reflSampler, at.xy - off, level).rgb);
 	}
-	let edge = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
-	let share = smoothstep(0.0, 0.06, edge) * (1.0 - smoothstep(0.75, 1.0, at.w / ssrU.opt.y));
+	// Given back to the reflection round the camera as what it met nears the
+	// kept frame's edges, past which the ray sees nothing (SSR_EDGE_FADE: a
+	// share of the frame's height, the sides by as many texels as the top),
+	// rounded at the corners; as the ray nears MaxDistance; and as it nears
+	// being too far behind what it met to have met it (Thickness), so what
+	// is met only just is met faintly, not wholly or not at all.
+	let toEdge = vec2f(min(at.x, 1.0 - at.x) * size.x / size.y, min(at.y, 1.0 - at.y));
+	let inside = smoothstep(vec2f(0.0), vec2f(${SSR_EDGE_FADE}), toEdge);
+	let deep = 1.0 - smoothstep(0.6, 1.0, at.z / (ssrU.opt.z + slack));
+	let share = inside.x * inside.y * deep * (1.0 - smoothstep(0.75, 1.0, at.w / ssrU.opt.y));
 	return vec4f(light, share);
 }
 `;

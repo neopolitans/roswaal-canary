@@ -1798,6 +1798,16 @@ fn luma(c: vec3f) -> f32 {
 	return dot(c, vec3f(0.299, 0.587, 0.114));
 }
 
+// How far a light ink is laid over the page beneath as it is, by how much
+// lighter than the page it is: whole for one clearly lighter, which the
+// darkening a dark ink is laid with would leave grey. None for an ink darker
+// than the page, or itself dark (LineColor's default and the like), which is
+// laid as it always was, darkened by what it lies on, even on a page darker
+// still: a nib's or a hatch's own darker line beneath.
+fn lighterInk(ink: vec3f, beneath: vec3f) -> f32 {
+	return smoothstep(0.04, 0.16, luma(ink) - luma(beneath)) * smoothstep(0.2, 0.35, luma(ink));
+}
+
 // A colour held to what it was made from: no more of colour than base
 // has (its most part less its least), and no more saturated (that over its
 // most). Taken toward its own grey, so its tone is the one it was given.
@@ -3704,7 +3714,12 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		}
 		// A pencil skips the paper's valleys.
 		let held = hatch * (1.0 - select(smoothstep(0.35, 0.75, (1.0 - height) * sk.paper.w * 1.6), 0.0, printed));
-		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
+		var lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
+		// A light ink is laid over the page, not darkened by it.
+		let leadOver = lighterInk(sk.ink.rgb, page);
+		if (leadOver > 0.0) {
+			lead = mix(lead, sk.ink.rgb, leadOver);
+		}
 		let pressed = select(0.7, 0.9, printed);
 		// Past the colour's edge, Hatched's pen as whole as within it.
 		let inked = max(max(paint, carried), select(0.0, 1.0, penOut > 0.0));
@@ -3845,6 +3860,12 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		lineColour = sk.ink.rgb * 0.55;
 		laid = 1.0;
 	}
+	// A light ink is laid over what is beneath as it is: the darkening above
+	// (the colour under it, a pen's own) is for an ink darker than the page.
+	let lineOver = lighterInk(sk.ink.rgb, unlined);
+	if (lineOver > 0.0) {
+		lineColour = mix(lineColour, sk.ink.rgb, lineOver);
+	}
 	page = mix(page, lineColour, ink * laid * mix(0.6, 1.0, paint) * mix(0.0, 1.0, drawnTo) * (1.0 - lineAir * 0.6));
 	// The lines' layer, over the other two.
 	page = select(mix(unlined, page, sk.layers.x), page, sk.layers.x >= 1.0);
@@ -3863,7 +3884,12 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let to = vec2f(twelve, sk.focus.y - twelve * 4096.0) / 4094.0 * 2.0 - 0.5;
 		let off = (p - to * sk.size.xy) / (sk.size.y * 0.5);
 		let strokes = max(focusStrokes(off, 331.0, 2.0, 0.16), focusStrokes(off, 113.0, 9.0, 0.085));
-		page = mix(page, sk.ink.rgb * 0.55, strokes);
+		var focusInk = sk.ink.rgb * 0.55;
+		let focusOver = lighterInk(sk.ink.rgb, page);
+		if (focusOver > 0.0) {
+			focusInk = mix(focusInk, sk.ink.rgb, focusOver);
+		}
+		page = mix(page, focusInk, strokes);
 	}
 	if (sk.palette.x > 0.5) {
 		// The palette: the page as it was drawn, read by how dark it is beside

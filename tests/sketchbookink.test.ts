@@ -1,7 +1,8 @@
 /**
  * SketchbookEffect's inks (sketchbook.ts, 1.1.0-rc.8): SpotColor, the spot
- * blacks' own ink beside LineColor. As a setting, as the page is told it,
- * and as its shader reads it.
+ * blacks' own ink beside LineColor; and a light ink laid over the page, not
+ * darkened into it. As settings, as the page is told them, and as its
+ * shader reads them.
  *
  * What the page looks like with each is drawn on Dawn by the harness the
  * author keeps outside the suite; here, what the code says.
@@ -109,5 +110,31 @@ describe("SketchbookEffect's SpotColor", () => {
 			expect(fill).not.toContain("sk.ink.rgb");
 			expect(fill).not.toContain("inkNow");
 		}
+	});
+});
+
+describe("A light ink", () => {
+	/** The page's lines, from where they begin to where their layer is laid. */
+	const lines = (wgsl: string) =>
+		wgsl.slice(wgsl.indexOf("\tlet pen = i32("), wgsl.indexOf("// The lines' layer, over the other two."));
+
+	it("is laid over the page where it is lighter than the page beneath, and as it was where darker", () => {
+		const wgsl = SKETCHBOOK_PAGE_WGSL;
+		// By how much lighter, with room, and only an ink light itself: LineColor's default never.
+		expect(wgsl).toContain(
+			"return smoothstep(0.04, 0.16, luma(ink) - luma(beneath)) * smoothstep(0.2, 0.35, luma(ink));",
+		);
+		// The lines, beside what is beneath them; the hatching and the focus lines, beside the page.
+		expect(lines(wgsl)).toMatch(/lighterInk\([\w.]+, unlined\)/);
+		expect(wgsl).toMatch(/let leadOver = lighterInk\([\w.]+, page\);/);
+		expect(wgsl).toMatch(/let focusOver = lighterInk\([\w.]+, page\);/);
+		// Each only where it is: an ink darker than the page is drawn by the arithmetic it always was.
+		for (const over of ["lineOver", "leadOver", "focusOver"]) expect(wgsl).toContain(`if (${over} > 0.0) {`);
+	});
+
+	it("is a part's own LineColor too, where it has one", () => {
+		const extended = lines(sketchbookPageWgsl(true));
+		expect(extended).toMatch(/lighterInk\(lineInk, unlined\)|lighterInk\(lineHere, unlined\)/);
+		expect(extended).not.toContain("sk.ink.rgb");
 	});
 });

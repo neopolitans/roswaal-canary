@@ -723,11 +723,23 @@ export const SKETCHBOOK_EDGE_FADE_BORDER = 0.3;
  * from it), slowly at first so nothing jumps where the two meet, until at 1
  * nothing of the page is painted: 1.3 is the whole measure and as far again
  * as the border's breaks reach past it.
+ *
+ * `grow`: how far the border has grown, from 0 at none to 1 at
+ * SKETCHBOOK_EDGE_FADE_BORDER and past. Under 1, a shape whose measure is
+ * under 0 inside the screen (Ellipse's corners, Splash's blob, Horizon's
+ * far sky and near ground, what is away from the selection) is drawn out
+ * toward the screen's edges by as much as it falls short, and an edge's
+ * own widths in pixels (a tear's, a seep's, a bleed's) shrink with it: so a
+ * little is a thin border, and nothing is none.
  */
-export function sketchbookEdgeFade(amount: number): { border: number; push: number } {
+export function sketchbookEdgeFade(amount: number): { border: number; push: number; grow: number } {
 	const a = Math.min(1, Math.max(0, amount));
 	const past = Math.max(0, a - SKETCHBOOK_EDGE_FADE_BORDER) / (1 - SKETCHBOOK_EDGE_FADE_BORDER);
-	return { border: Math.min(a, SKETCHBOOK_EDGE_FADE_BORDER), push: 1.3 * past ** 1.5 };
+	return {
+		border: Math.min(a, SKETCHBOOK_EDGE_FADE_BORDER),
+		push: 1.3 * past ** 1.5,
+		grow: Math.min(1, a / SKETCHBOOK_EDGE_FADE_BORDER),
+	};
 }
 
 /**
@@ -886,7 +898,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 148;
+export const SKETCHBOOK_FLOATS = 152;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1435,6 +1447,8 @@ export function sketchbookUniforms(
 		);
 	// The spot blacks' own ink, and what the lines and hatching are inked in.
 	out.set([...s.spotColor.slice(0, 3), Math.max(0, SKETCHBOOK_LINE_INKS.indexOf(s.lineInk))], 144);
+	// How far the edge fade's border has grown: see sketchbookEdgeFade.
+	out[148] = fade.grow;
 	return out;
 }
 
@@ -1765,6 +1779,9 @@ struct Sketch {
 	blend: vec4f,
 	// The spot blacks' ink; and what the lines and hatching are inked in (LineInk: 0 Fixed, 1 Contrast).
 	spot: vec4f,
+	// How far the edge fade's border has grown, from 0 to 1: under 1 a shape
+	// is drawn out toward the screen's edges and an edge's widths are less.
+	edge: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -3167,6 +3184,16 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	} else if (sk.shape.x > 0.5) {
 		field = min(min(margin.x, margin.y), 1.0);
 	}
+	if (sk.edge.x < 1.0 && (sk.shape.x < 0.5 || (sk.shape.x > 3.5 && sk.shape.x < 5.5) || (sk.shape.x > 6.5 && sk.shape.x < 7.5))) {
+		// A border not yet at its full width, of a shape whose measure is under
+		// 0 within the screen (Ellipse's corners, what is away from the
+		// selection, Splash's blob, Horizon's sky and ground): its measure taken
+		// toward one that is 0 only at the screen's edges, Margins' (Bands' for
+		// Horizon), by as much as the border falls short. So a little of it is a
+		// thin border round the screen, and the shape comes in as it grows.
+		let rim = select(min(min(margin.x, margin.y), 1.0), min(margin.y, 1.0), sk.shape.x > 6.5);
+		field = mix(rim, max(field, -sk.edge.x), sk.edge.x);
+	}
 	let inward = field - sk.layers.w;
 	let band = max(sk.fade.x * 0.6, 1e-4);
 	let broken = slowCloud(turn(q, 0.5) * vec2f(0.004, 0.011)) - 0.5;
@@ -3231,9 +3258,11 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			let tape = clamp(px + 0.5, 0.0, 1.0);
 			let loose = smoothstep(0.68, 0.86, twoNoises(q * 0.018 + 4.1).x);
 			let veins = textureSampleLevel(bleedIn, tiled, q / BLEED_ACROSS, 0.0).r;
-			let seep = loose * smoothstep(0.0, 0.2, veins * 1.4 - 0.2 + px / unit / 9.0);
+			// Its widths in pixels as wide as the border has grown.
+			let grown = px / unit / max(sk.edge.x, 1e-3);
+			let seep = loose * smoothstep(0.0, 0.2, veins * 1.4 - 0.2 + grown / 9.0);
 			paint = max(tape, seep * 0.7);
-			dried = (1.0 - smoothstep(0.5, 3.0, px / unit)) * tape * 0.6 + seep * (1.0 - tape) * 0.5;
+			dried = (1.0 - smoothstep(0.5, 3.0, grown)) * tape * 0.6 + seep * (1.0 - tape) * 0.5;
 			drawnTo = tape;
 			edgedAt = tape;
 		} else {
@@ -3248,10 +3277,10 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			let out = smoothstep(0.0, 0.6, -e);
 			// The view's pixels in from where it is wet to.
 			let px = wet / max(length(vec2f(dpdx(wet), dpdy(wet))), 1e-6);
-			paint = smoothstep(-0.5, 0.5 + out * 7.0 * unit, px) * mix(1.0, 0.5, out);
+			paint = smoothstep(-0.5, 0.5 + out * 7.0 * unit * sk.edge.x, px) * mix(1.0, 0.5, out);
 			// Near its edge by the measure too: within, where a channel's steep
 			// sides make the pixels' measure short, is not near it.
-			dried = clamp(px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 5.0, px / unit))
+			dried = clamp(px + 0.5, 0.0, 1.0) * (1.0 - smoothstep(1.0, 5.0, px / unit / max(sk.edge.x, 1e-3)))
 				* (1.0 - smoothstep(0.02, 0.06, wet)) * (1.0 - out * 0.75);
 			edgedAt = solid;
 		}
@@ -3278,7 +3307,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		let slope = max(length(vec2f(dpdx(tear), dpdy(tear))), 2.0 / sk.size.y);
 		past = tear / slope / unit;
 		// The painted face comes away short of the tear in places, by a width of its own.
-		let core = max(13.0 * twoNoises(q * 0.022 + 8.3).y - 4.0, 0.0) + (height - 0.5) * 2.0;
+		let core = (max(13.0 * twoNoises(q * 0.022 + 8.3).y - 4.0, 0.0) + (height - 0.5) * 2.0) * sk.edge.x;
 		paint = smoothstep(core, core + 1.5, past);
 		drawnTo = paint;
 	}
@@ -3907,7 +3936,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let onSheet = smoothstep(-0.7, 0.7, past);
 		let fibres = paperHeight(q * 1.7 + 19.0);
 		let core = min(paper * 1.5 + 0.2, vec3f(1.0)) * (0.93 + fibres * 0.09);
-		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2));
+		let beneath = paper * (0.92 - 0.24 * exp(min(past, 0.0) * 0.2 / max(sk.edge.x, 1e-3)));
 		page = mix(beneath, mix(core, page, paint), onSheet);
 	}
 	if (sk.focus.x > 0.0) {

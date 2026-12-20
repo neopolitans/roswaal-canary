@@ -23,7 +23,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
 	slotFloats: 24,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
-	uniformFloats: 148,
+	uniformFloats: 152,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
 	textureSize: 512,
 	/** Studs past which creases thin and strokes let go (SKETCHBOOK_DEFAULTS.lineReach). */
@@ -411,7 +411,11 @@ export function sketchbookPage(): DocPage {
 				text:
 					"EdgeFadeShape gives every pixel a measure: 0 at the shape's edge, 1 at the furthest " +
 					"from it. EdgeFade's amount sets a border on that measure. Up to 0.3 the border " +
-					"widens. Past 0.3 it keeps its width and moves in, until at 1 nothing is painted.",
+					"widens. Past 0.3 it keeps its width and moves in, until at 1 nothing is painted. " +
+					"Under 0.3, a shape whose measure falls below 0 inside the screen (Ellipse's corners, " +
+					"Selection, Splash, Horizon) is drawn out toward the screen's edges by as much as the " +
+					"border falls short, and each EdgeStyle's widths in pixels narrow with it, so a little " +
+					"is a thin border and none is none.",
 			},
 			{
 				t: "table",

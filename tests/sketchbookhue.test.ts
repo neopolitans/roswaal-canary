@@ -18,6 +18,7 @@ import type { Prop, PropType, RbxDocument, RbxInstance } from "../src/core/rbx/d
 import type { AntialiasMode } from "../src/extensions/placeEditor/app/viewport/antialias.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
+import { SKETCHBOOK_PALETTE_COLOURS } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import {
@@ -454,4 +455,112 @@ describe.skipIf(!found)("SketchbookEffect's colour on Dawn", () => {
 			expect(total(turned), said).toBeLessThan(coloured * 0.001);
 			v.view.destroy();
 		}, 240_000);
+
+	it("keeps the frame's hues in Pastel and Vintage, and the night in each two-colour palette's own colours", async () => {
+		const doc = night();
+		const ids = new Map<RbxInstance, number>();
+		const scene = buildPlaceScene(doc.roots[0], (i) => {
+			let id = ids.get(i);
+			if (id === undefined) ids.set(i, (id = ids.size + 1));
+			return id;
+		});
+		const lighting = readLighting(doc);
+		const v = await viewOf(scene, 21);
+		const none = await v.drawn(litFor(lighting, v.features, true));
+		const page = (palette: SketchbookEffectSettings["palette"]) =>
+			v.drawn(
+				litFor(
+					{ ...lighting, post: { ...lighting.post, sketchbook: { ...EFFECT, palette } } },
+					v.features,
+					true,
+				),
+			);
+		const lines: string[] = [];
+		const total = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
+		for (const palette of ["Pastel", "Vintage"] as const) {
+			const on = await page(palette);
+			savePng(`hue-palette-${palette}`, on);
+			const { coloured, invented, turned } = falseColours(none, on);
+			lines.push(
+				`${palette}: ${coloured} coloured pixels in the frame; colour invented ${total(invented)}, hue turned ${total(turned)}`,
+			);
+			expect(total(invented), lines.join("\n")).toBeLessThan(WIDTH * HEIGHT * 0.001);
+			expect(total(turned), lines.join("\n")).toBeLessThan(coloured * 0.001);
+		}
+		// Each two-colour palette: every pixel one of its own colours, whatever the frame's.
+		for (const palette of ["Sanguine", "Moonlight", "Risograph"] as const) {
+			const on = await page(palette);
+			savePng(`hue-palette-${palette}`, on);
+			const off = outsidePalette(on, palette);
+			lines.push(`${palette}: ${off} pixels more than 12/255 from its own colours`);
+			expect(off, lines.join("\n")).toBeLessThan(WIDTH * HEIGHT * 0.001);
+		}
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "hue-palettes.txt"), lines.join("\n"));
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+	}, 480_000);
 });
+
+/**
+ * The colours a two-colour palette can give (sketchbook.ts's page), each part
+ * 0 to 255: from its dark to its light (Moonlight through its blue between),
+ * and on to white; Risograph's paper under its two inks, each laid from none
+ * to whole and a little unevenly, and on to white.
+ */
+function paletteColours(palette: "Sanguine" | "Moonlight" | "Risograph"): number[][] {
+	const { dark, light } = SKETCHBOOK_PALETTE_COLOURS[palette];
+	const out: number[][] = [];
+	const mix = (a: readonly number[], b: readonly number[], t: number) =>
+		a.map((v, k) => v + (b[k] - v) * t);
+	const white = [255, 255, 255];
+	const along = (stops: (readonly number[])[]) => {
+		for (let s = 0; s + 1 < stops.length; s++)
+			for (let t = 0; t <= 64; t++) out.push(mix(stops[s], stops[s + 1], t / 64));
+	};
+	if (palette === "Risograph") {
+		const paper = [0.98, 0.96, 0.92].map((v) => v * 255);
+		for (let a = 0; a <= 32; a++)
+			for (let b = 0; b <= 32; b++) {
+				const inked = paper.map(
+					(p, k) =>
+						p * (1 + (light[k] / 255 - 1) * (a / 32)) * (1 + (dark[k] / 255 - 1) * (b / 32)),
+				);
+				out.push(inked);
+				if (a === 0 && b === 0) along([inked, white]);
+			}
+		return out;
+	}
+	along(
+		palette === "Moonlight"
+			? [dark, [0.25 * 255, 0.35 * 255, 0.56 * 255], light, white]
+			: [dark, light, white],
+	);
+	return out;
+}
+
+/** Pixels further than 12/255 in any part from every colour the palette can give. */
+function outsidePalette(page: Uint8Array, palette: "Sanguine" | "Moonlight" | "Risograph"): number {
+	const colours = paletteColours(palette);
+	const seen = new Map<number, boolean>();
+	let off = 0;
+	for (let i = 0; i < page.length; i += 4) {
+		const key = page[i] | (page[i + 1] << 8) | (page[i + 2] << 16);
+		let far = seen.get(key);
+		if (far === undefined) {
+			let best = Number.POSITIVE_INFINITY;
+			for (const c of colours) {
+				const d = Math.max(
+					Math.abs(c[0] - page[i]),
+					Math.abs(c[1] - page[i + 1]),
+					Math.abs(c[2] - page[i + 2]),
+				);
+				if (d < best) best = d;
+				if (best <= 12) break;
+			}
+			far = best > 12;
+			seen.set(key, far);
+		}
+		if (far) off++;
+	}
+	return off;
+}

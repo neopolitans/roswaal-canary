@@ -807,12 +807,23 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				name: "Palette",
 				kind: "enum",
 				// Cyanotype: the photographic process blueprints were printed by.
-				items: ["Natural", "Sepia", "Cyanotype", "Duotone", "Monochrome"],
+				items: [
+					"Natural",
+					"Sepia",
+					"Cyanotype",
+					"Duotone",
+					"Monochrome",
+					"Sanguine",
+					"Risograph",
+					"Pastel",
+					"Moonlight",
+					"Vintage",
+				],
 				// The item's name on canary.418 and before.
 				was: [{ name: "Palette", values: { Blueprint: "Cyanotype" } }],
 				default: "Natural",
 				description:
-					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, or black ink and greys on white.",
+					"The page's colours: its own, warm browns, white lines on blue paper, the two colours DuotoneDark and DuotoneLight, black ink and greys on white, red-brown chalk, pink and teal inks printed one over the other, soft chalky colour, moonlit blues and silver, or a faded print gone yellow.",
 			},
 			{
 				name: "DuotoneDark",

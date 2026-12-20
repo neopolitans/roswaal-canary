@@ -148,6 +148,42 @@ export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
 			Fold: true,
 		},
 	},
+	{
+		name: "Red chalk",
+		description: "A study in red-brown chalk on cream paper.",
+		values: {
+			ShadingStyle: "Pastel",
+			Palette: "Sanguine",
+			PaperType: "Sketchbook",
+			LineStyle: "Charcoal",
+			LineWidth: 1.6,
+			LineDetail: 0.5,
+			Wash: 0.5,
+			HatchStyle: "Parallel",
+			HatchBy: "Light",
+			EdgeStyle: "Dry",
+			EdgeFade: 0.3,
+			AerialPerspective: 0.4,
+		},
+	},
+	{
+		name: "Moonlit",
+		description: "Night in blues and silver: soft washes and engraved shade.",
+		values: {
+			ShadingStyle: "Wash",
+			Palette: "Moonlight",
+			PaperType: "HotPress",
+			LineStyle: "Ink",
+			LineWidth: 1.2,
+			LineDetail: 0.5,
+			Wash: 0.7,
+			HatchStyle: "Engraving",
+			HatchBy: "Light",
+			EdgeStyle: "Soft",
+			EdgeFade: 0.25,
+			AerialPerspective: 0.6,
+		},
+	},
 ];
 
 /** The presets offered for a Roswaal class, by its name: none for most. */

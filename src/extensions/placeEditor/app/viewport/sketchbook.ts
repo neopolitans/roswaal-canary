@@ -380,6 +380,11 @@ export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
 	"Cyanotype",
 	"Duotone",
 	"Monochrome",
+	"Sanguine",
+	"Risograph",
+	"Pastel",
+	"Moonlight",
+	"Vintage",
 ];
 
 /**
@@ -388,7 +393,12 @@ export const SKETCHBOOK_PALETTES: readonly SketchbookPalette[] = [
  * on a page gone yellow. Cyanotype, the photographic process blueprints
  * were printed by, is the other way up, as a print of a drawing is: `dark`
  * is its blue paper and `light` its lines. Monochrome is
- * black ink on white. Natural has none, and Duotone's are the settings'.
+ * black ink on white. Sanguine is red-brown chalk on cream. Risograph is
+ * two inks printed one over the other, `dark` the teal the drawing is in
+ * and `light` the pink the colour is in. Pastel and Vintage keep the page's
+ * own colours, fewer of them, over their two tones: soft chalk, and a faded
+ * print gone yellow. Moonlight is deep blue through a moonlit blue to
+ * silver. Natural has none, and Duotone's are the settings'.
  */
 export const SKETCHBOOK_PALETTE_COLOURS: Readonly<
 	Record<
@@ -399,6 +409,11 @@ export const SKETCHBOOK_PALETTE_COLOURS: Readonly<
 	Sepia: { dark: [54, 32, 18], light: [240, 225, 194] },
 	Cyanotype: { dark: [22, 58, 118], light: [236, 243, 252] },
 	Monochrome: { dark: [8, 8, 8], light: [255, 255, 255] },
+	Sanguine: { dark: [112, 38, 24], light: [243, 228, 208] },
+	Risograph: { dark: [0, 120, 136], light: [255, 102, 158] },
+	Pastel: { dark: [112, 104, 124], light: [250, 246, 238] },
+	Moonlight: { dark: [12, 18, 44], light: [222, 230, 240] },
+	Vintage: { dark: [66, 52, 42], light: [238, 226, 196] },
 };
 
 /** The two colours a page's palette changes it for, each part a whole number from 0 to 255; null for Natural. */
@@ -3672,7 +3687,34 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 			share = (1.0 - share) * mix(0.3, 1.0, smoothstep(0.1, 0.5, drawn));
 		}
 		let above = select(clamp((value - 1.0) * 2.0, 0.0, 1.0), 0.0, kind == PALETTE_DUOTONE || kind == PALETTE_CYANOTYPE);
-		page = mix(mix(dark, light, share), vec3f(1.0), above);
+		var toned = mix(dark, light, share);
+		if (kind == PALETTE_MOONLIGHT) {
+			// Through a moonlit blue between the two, to silver in the lights.
+			let blue = vec3f(0.25, 0.35, 0.56);
+			toned = select(mix(blue, light, (share - 0.45) / 0.55), mix(dark, blue, share / 0.45), share < 0.45);
+		} else if (kind == PALETTE_PASTEL || kind == PALETTE_VINTAGE) {
+			// The page's own colours kept, fewer of them and held to its hue,
+			// over the two colours' tones: soft chalk, or a faded print gone
+			// yellow. The two colours tint the greys alone, so a coloured pixel
+			// keeps its hue and a grey one is not given a strong colour.
+			let grey = luma(page);
+			let own = page - vec3f(grey);
+			let tinted = mix(vec3f(luma(toned)), toned, 1.0 - smoothstep(0.02, 0.12, max(own.r, max(own.g, own.b)) - min(own.r, min(own.g, own.b))));
+			toned = clamp(tinted + own * select(0.5, 0.7, kind == PALETTE_PASTEL), vec3f(0.0), vec3f(1.0));
+		} else if (kind == PALETTE_RISOGRAPH) {
+			// Two inks printed one over the other: the colour in the light ink
+			// (light), what is drawn over it in the dark (dark), and both
+			// multiplied where they overlap. Each ink a little uneven on the
+			// paper's tooth, as a stencil print lays it.
+			let colourTone = clamp((luma(uncoloured) - least) / (sk.focus.w - least), 0.0, 1.0);
+			let drawn = clamp(1.0 - luma(page) / max(luma(uncoloured), 1e-3), 0.0, 1.0);
+			let uneven = 1.0 + (height - 0.5) * 0.16;
+			let lightInk = clamp(smoothstep(0.04, 0.85, 1.0 - colourTone) * 0.9 * uneven, 0.0, 1.0);
+			let darkInk = clamp(max(smoothstep(0.08, 0.6, drawn), smoothstep(0.55, 0.95, 1.0 - share)) * uneven, 0.0, 1.0);
+			let paperOf = vec3f(0.98, 0.96, 0.92);
+			toned = paperOf * mix(vec3f(1.0), light, lightInk) * mix(vec3f(1.0), dark, darkInk);
+		}
+		page = mix(toned, vec3f(1.0), above);
 	}
 	if (sk.aged.y > 0.5) {
 		page = min(page * foldShade(q, height), vec3f(1.0));

@@ -56,6 +56,8 @@ describe("SketchbookEffect's presets", () => {
 			"Pencil sketch",
 			"Sepia",
 			"Cyanotype",
+			"Red chalk",
+			"Moonlit",
 		]);
 		for (const preset of SKETCHBOOK_PRESETS) expect(preset.description).toMatch(/\.$/);
 	});

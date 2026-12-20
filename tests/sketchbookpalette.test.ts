@@ -122,7 +122,18 @@ const luminanceOf = (c: readonly number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.11
 
 describe("SketchbookEffect's palette and comic settings", () => {
 	it("lists the palettes, the first the page's own colours, and the two new styles last in their lists", () => {
-		expect(SKETCHBOOK_PALETTES).toEqual(["Natural", "Sepia", "Cyanotype", "Duotone", "Monochrome"]);
+		expect(SKETCHBOOK_PALETTES).toEqual([
+			"Natural",
+			"Sepia",
+			"Cyanotype",
+			"Duotone",
+			"Monochrome",
+			"Sanguine",
+			"Risograph",
+			"Pastel",
+			"Moonlight",
+			"Vintage",
+		]);
 		expect(listed("Palette")).toMatchObject({
 			kind: "enum",
 			items: [...SKETCHBOOK_PALETTES],

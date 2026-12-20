@@ -591,7 +591,17 @@ export type SketchbookEdgeFadeShape =
  */
 export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
 /** The finished page's colours. Natural is the page's own. */
-export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
+export type SketchbookPalette =
+	| "Natural"
+	| "Sepia"
+	| "Cyanotype"
+	| "Duotone"
+	| "Monochrome"
+	| "Sanguine"
+	| "Risograph"
+	| "Pastel"
+	| "Moonlight"
+	| "Vintage";
 /**
  * What a page makes of the selection. None: nothing, it is drawn as the
  * rest. PaintOnly: it alone is painted, and the rest left a drawing.

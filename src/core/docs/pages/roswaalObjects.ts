@@ -224,6 +224,33 @@ export function roswaalObjectsPage(): DocPage {
 					"**EdgeFadeShape** `Splash` is the effect's own shape, the same each time the place is " +
 					"opened; a copy of the effect has another. `Horizon` moves with the camera's pitch.",
 			},
+			{
+				t: "p",
+				text:
+					"**LineExtent**, **LineFade**, **LineOvershoot**, **LinePressure** and **BrushTexture** " +
+					"shape each line along its edge. These stay plain lines:",
+			},
+			{
+				t: "ul",
+				items: [
+					"Lines on anything more than 400 studs from the camera.",
+					"Edges under 6 pixels long on screen.",
+					"The outlines of balls and of cylinders' sides.",
+					"See-through parts.",
+					"Meshes of more than 20,000 triangles or 2,048 edge segments.",
+				],
+			},
+			{ t: "p", text: "Where they shape a line:" },
+			{
+				t: "ul",
+				items: [
+					"A closed loop, such as a cylinder's rim, ignores **LineExtent**, **LineFade**, **LinePressure** and **LineOvershoot**.",
+					"`Taper` runs one way along each edge. Straight edges of touching parts with the same look that line up are one stroke, and taper together.",
+					"**LineOvershoot** is at most a quarter of the edge's length on screen.",
+					"A line between two parts is drawn with the nearer part's **LineColor**, **LineStyle** and line settings above.",
+					"**BrushTexture** needs **LineStyle** `Brush`.",
+				],
+			},
 			{ t: "h", level: 3, text: "Presets" },
 			{
 				t: "p",

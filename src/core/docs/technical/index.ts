@@ -20,6 +20,7 @@ import { placeFileObjectsPage } from "./placeFileObjects.js";
 import { principlesPage } from "./principles.js";
 import { conformancePage, processPage } from "./process.js";
 import { requirementsPage } from "./requirements.js";
+import { sketchbookPage } from "./sketchbook.js";
 import { specificationPage } from "./specification.js";
 import { typesPage } from "./types.js";
 import { visualGrammarPage } from "./visualGrammar.js";
@@ -32,11 +33,7 @@ export const CONCEPTS = "technical-concepts";
 
 /** How Roswaal works, in reading order. */
 function howItWorksPages(): DocPage[] {
-	return [
-		architecturePage(),
-		placeFileObjectsPage(),
-		// How SketchbookEffect draws a page: its article goes here.
-	];
+	return [architecturePage(), placeFileObjectsPage(), sketchbookPage()];
 }
 
 export function technicalSections(group: string, ctx: PageContext): DocSection[] {

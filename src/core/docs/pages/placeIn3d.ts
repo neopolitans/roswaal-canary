@@ -299,6 +299,10 @@ export function placeEditorDrawingPage(): DocPage {
 						"PointLights, SpotLights and SurfaceLights light the place, and cast no shadows yet",
 					],
 					["The sun and sky", "The sun casts shadows; Ambient lights where the sky cannot reach"],
+					[
+						"Clouds",
+						"Terrain's Clouds: Cover, Density and Color, lit by the sun, drifting with GlobalWind. Below Level 10, drawn smaller and lit more simply",
+					],
 					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
 					[
 						"Beams and ParticleEmitters",

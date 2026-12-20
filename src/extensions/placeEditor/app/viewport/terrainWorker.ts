@@ -9,7 +9,7 @@
 
 /// <reference lib="webworker" />
 
-import { type TerrainBlock, TerrainMesher } from "../../core/terrainScene.js";
+import { type TerrainBlock, TerrainMesher } from "../../core/terrainBlocks.js";
 
 export type TerrainJob =
 	| { id: number; type: "grid"; grid: Uint8Array; packed: Uint32Array }

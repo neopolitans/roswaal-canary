@@ -324,7 +324,8 @@ export class TerrainMesher {
 	/** The grid indexed, and its chunks unpacked a while: the water's mesher reads them too (terrainWater.ts). */
 	readonly source: TerrainSource;
 	readonly cache: ChunkCache;
-	private readonly pyramid: ChunkPyramid;
+	/** Each chunk's coarser levels, for the ground and the water's coarser solid (terrainWater.ts). */
+	readonly pyramid: ChunkPyramid;
 	/** Each level's nodes (terrainLod.ts's levelNodes): their surface chunks, [x, y, z] triples, by key. */
 	readonly levels: LevelNodes[];
 	/** The level-0 nodes: the blocks, by key. */

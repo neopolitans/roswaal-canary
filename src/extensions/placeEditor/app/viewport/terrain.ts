@@ -10,12 +10,12 @@
  * as the one before, held to a triangle budget sized for the device. As the
  * camera moves on, the levels are chosen again; a node gives way to its
  * children, or they to it, only once they are all meshed (heldNodes), so
- * the ground never opens while they are.
+ * the ground never opens while they are. The water is drawn the same way,
+ * within its own budget, its rings no wider than the ground's.
  */
 
 import {
 	chooseNodes,
-	GUESS_PER_CHUNK,
 	heldNodes,
 	LOD_LEVELS,
 	type NodeInfo,
@@ -25,7 +25,6 @@ import {
 	sameGround,
 } from "../../core/terrainLod.js";
 import {
-	BLOCK_STUDS,
 	listLevels,
 	packTerrainLook,
 	type SceneTerrain,
@@ -34,7 +33,13 @@ import {
 	TerrainMesher,
 	terrainLooks,
 } from "../../core/terrainScene.js";
-import { type WaterBlock, type WaterLook, WaterMesher } from "../../core/terrainWater.js";
+import {
+	coarserSides,
+	stitchWater,
+	type WaterBlock,
+	type WaterLook,
+	WaterMesher,
+} from "../../core/terrainWater.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { type ChunkFill, TerrainFill } from "./terrainFill.js";
 import type { TerrainAnswer, TerrainJob } from "./terrainWorker.js";
@@ -67,6 +72,9 @@ export const WATER_TRIANGLES_DESKTOP = 600_000;
 export function waterTriangles(): number {
 	return small() ? WATER_TRIANGLES_TOUCH : WATER_TRIANGLES_DESKTOP;
 }
+/** The water's draws at most, each a node, apart from the ground's. */
+export const WATER_DRAWS_TOUCH = 96;
+export const WATER_DRAWS_DESKTOP = 256;
 
 /** What the view is told of the terrain, for Properties. */
 export interface TerrainState {
@@ -83,7 +91,10 @@ export interface TerrainState {
 	failed?: string;
 	/** The rows in MATERIALS its materials are drawn as, for their textures. */
 	rows: number[];
-	/** Its water's blocks, how many are drawn, and their triangles; none with no water. */
+	/**
+	 * Its water: the chunks it shows in, how many nodes of any level are
+	 * drawn, and their triangles; none with no water.
+	 */
 	water?: { blocks: number; drawn: number; triangles: number; overBudget: boolean };
 }
 
@@ -102,13 +113,6 @@ export interface TerrainTarget {
 	setWaterLook?(look: WaterLook | null): void;
 }
 
-/** One block of the water, as the worker listed it: water is drawn in blocks, nearest first (blocksWithin). */
-export interface BlockInfo {
-	key: string;
-	centre: [number, number, number];
-	chunks: number;
-}
-
 /** Meshing on the page, a node a turn, where there is no worker. */
 class PageMesher {
 	private mesher: TerrainMesher | null = null;
@@ -118,7 +122,11 @@ class PageMesher {
 			chunks: this.mesher.chunks,
 			materials: this.mesher.materials(),
 			levels: listLevels(this.mesher),
-			water: (this.water = new WaterMesher(this.mesher.source, this.mesher.cache)).list(),
+			water: (this.water = new WaterMesher(
+				this.mesher.source,
+				this.mesher.cache,
+				this.mesher.pyramid,
+			)).list(),
 		};
 	}
 	private water: WaterMesher | null = null;
@@ -212,48 +220,56 @@ function newMesher(): Mesher {
 	}
 }
 
-/**
- * The water's blocks to draw from `eye`: nearest first while their
- * triangles, known (`known`, by key; 0 for a block with no surface) or
- * guessed from those known so far, fit `budget`. The nearest is always drawn.
- */
-export function blocksWithin(
-	blocks: readonly BlockInfo[],
-	eye: readonly number[],
-	budget: number,
-	known: ReadonlyMap<string, number>,
-): BlockInfo[] {
-	let triangles = 0;
-	let chunks = 0;
-	for (const b of blocks) {
-		const t = known.get(b.key);
-		if (t === undefined) continue;
-		triangles += t;
-		chunks += b.chunks;
-	}
-	const perChunk = chunks > 0 ? triangles / chunks : GUESS_PER_CHUNK;
-	const by = blocks
-		.map((b) => ({
-			b,
-			d: Math.hypot(b.centre[0] - eye[0], b.centre[1] - eye[1], b.centre[2] - eye[2]),
-		}))
-		.sort((x, y) => x.d - y.d || (x.b.key < y.b.key ? -1 : 1));
-	const out: BlockInfo[] = [];
-	let total = 0;
-	for (const { b } of by) {
-		const t = known.get(b.key) ?? perChunk * b.chunks;
-		if (total + t > budget && out.length > 0) break;
-		total += t;
-		out.push(b);
-	}
-	return out;
-}
-
 /** How far the camera moves from where the nodes were chosen before they are chosen again, studs. */
 export const TERRAIN_REFOCUS = 16;
 
 /** How often, at most, what is drawn is given the view again while nodes are meshed, ms. */
 const SHOW_EVERY = 120;
+
+/** Each level's nodes, by key, from the worker's lists: x, y, z and chunks, four numbers a node. */
+function nodeLevels(lists: readonly Int32Array[]): Map<string, NodeInfo>[] {
+	return lists.map((list, level) => {
+		const nodes = new Map<string, NodeInfo>();
+		for (let i = 0; i < list.length; i += 4) {
+			const at: [number, number, number] = [list[i], list[i + 1], list[i + 2]];
+			const key = nodeKey(level, ...at);
+			nodes.set(key, { key, level, at, chunks: list[i + 3] });
+		}
+		return nodes;
+	});
+}
+
+/** What the loader holds of terrain's water: its nodes as the ground's, and what is drawn of them. */
+interface WaterNodes {
+	/** Each level's nodes, by key. */
+	levels: Map<string, NodeInfo>[];
+	/** Meshes kept, by key, most lately used last; null for a node with no surface. */
+	meshes: Map<string, WaterBlock | null>;
+	kept: number;
+	/** Triangles of each node meshed, kept once its mesh is let go. */
+	triangles: Map<string, number>;
+	chosen: NodeInfo[];
+	shown: Set<string>;
+	/** Each node drawn, stitched to its sides' (stitchWater), and from what. */
+	stitched: Map<string, { sides: string; from: WaterBlock; block: WaterBlock }>;
+	/** What the view was given last. */
+	given: WaterBlock[];
+	over: boolean;
+	meshing: boolean;
+}
+
+const emptyWater = (): WaterNodes => ({
+	levels: [],
+	meshes: new Map(),
+	kept: 0,
+	triangles: new Map(),
+	chosen: [],
+	shown: new Set(),
+	stitched: new Map(),
+	given: [],
+	over: false,
+	meshing: false,
+});
 
 /**
  * Terrain for one view: told the scene's terrain (`show`) and where the
@@ -292,6 +308,7 @@ export class TerrainLoader {
 		readonly draws = small() ? TERRAIN_DRAWS_TOUCH : TERRAIN_DRAWS_DESKTOP,
 		readonly keep = small() ? TERRAIN_KEPT_TOUCH : TERRAIN_KEPT_DESKTOP,
 		readonly waterBudget: number = waterTriangles(),
+		readonly waterDraws = small() ? WATER_DRAWS_TOUCH : WATER_DRAWS_DESKTOP,
 	) {}
 
 	/** The scene's terrain now, from the place at `stamp`; `eye` where the camera is. */
@@ -351,9 +368,7 @@ export class TerrainLoader {
 		if (Math.hypot(eye[0] - f[0], eye[1] - f[1], eye[2] - f[2]) < TERRAIN_REFOCUS) return;
 		this.focus = [...eye];
 		if (!this.meshing) void this.fill(this.run);
-		const water = this.water;
-		if (!water.meshing && water.blocks.length > 0 && water.drawn.size < water.blocks.length)
-			void this.fillWater(this.run);
+		if (this.water.levels.length > 0) void this.fillWater(this.run);
 	}
 
 	/** Everything let go: the view's nodes too. */
@@ -374,7 +389,7 @@ export class TerrainLoader {
 		this.key = null;
 		this.surfaceChunks = 0;
 		this.fillCells = null;
-		this.water = { blocks: [], drawn: new Map(), triangles: new Map(), meshing: false };
+		this.water = emptyWater();
 		this.target()?.setTerrain?.([]);
 		this.target()?.setTerrainFill?.(null);
 		this.target()?.setWater?.([]);
@@ -386,7 +401,7 @@ export class TerrainLoader {
 		view?.setTerrain?.(this.blocksShown());
 		view?.setTerrainFill?.(this.fillCells);
 		view?.setWaterLook?.(this.waterLook);
-		view?.setWater?.([...this.water.drawn.values()]);
+		view?.setWater?.(this.water.given);
 	}
 
 	private blocksShown(): TerrainBlock[] {
@@ -405,16 +420,17 @@ export class TerrainLoader {
 	}
 
 	private tell(state: TerrainState | null): void {
-		if (state && this.water.blocks.length > 0) {
+		const water = this.water;
+		if (state && water.levels.length > 0) {
 			let triangles = 0;
-			for (const b of this.water.drawn.values()) triangles += b.triangles;
+			for (const b of water.given) triangles += b.triangles;
 			state = {
 				...state,
 				water: {
-					blocks: this.water.blocks.length,
-					drawn: this.water.drawn.size,
+					blocks: water.levels[0]?.size ?? 0,
+					drawn: water.given.length,
 					triangles,
-					overBudget: this.water.over ?? false,
+					overBudget: water.over,
 				},
 			};
 		}
@@ -464,21 +480,9 @@ export class TerrainLoader {
 		this.rows = [...new Set(listed.materials.map((id) => looks[id]?.row ?? 0))].sort(
 			(a, b) => a - b,
 		);
-		this.levels = listed.levels.map((list, level) => {
-			const nodes = new Map<string, NodeInfo>();
-			for (let i = 0; i < list.length; i += 4) {
-				const at: [number, number, number] = [list[i], list[i + 1], list[i + 2]];
-				const key = nodeKey(level, ...at);
-				nodes.set(key, { key, level, at, chunks: list[i + 3] });
-			}
-			return nodes;
-		});
+		this.levels = nodeLevels(listed.levels);
 		this.surfaceChunks = this.levels[0]?.size ?? 0;
-		this.water.blocks = (listed.water ?? []).map((b) => ({
-			key: b.key,
-			centre: [0, 1, 2].map((a) => (b.at[a] + 0.5) * BLOCK_STUDS) as [number, number, number],
-			chunks: b.chunks,
-		}));
+		this.water.levels = nodeLevels(listed.water ?? []);
 		// Its voxels in the light grid's paths to lights, asked for as the window reaches them.
 		const mesher = this.mesher;
 		const cells: TerrainFill = new TerrainFill(
@@ -501,66 +505,125 @@ export class TerrainLoader {
 		await this.fillWater(run);
 	}
 
-	/** Terrain's water: its blocks, those drawn, each one's triangles once meshed. */
-	private water: {
-		blocks: BlockInfo[];
-		drawn: Map<string, WaterBlock>;
-		triangles: Map<string, number>;
-		meshing: boolean;
-		over?: boolean;
-	} = { blocks: [], drawn: new Map(), triangles: new Map(), meshing: false };
+	/** Terrain's water, drawn in levels of detail as the ground is: see fillWater. */
+	private water: WaterNodes = emptyWater();
 	private waterLook: WaterLook | null = null;
 
 	/**
-	 * The water's blocks for the camera where it is: nearest first within
-	 * the water's own budget (blocksWithin). Its levels of detail are to come:
-	 * see rings.
+	 * The water's nodes for the camera where it is: chosen as the ground's
+	 * are (chooseNodes), within the water's own budget and draws, its rings
+	 * reaching no farther than the ground's (rings), so the two change level
+	 * at about the same places; the nearest missing meshed, then drawn in
+	 * place of what stood for them (heldNodes), each one's sides stitched to
+	 * any coarser node beside it (stitchWater).
 	 */
 	private async fillWater(run: number): Promise<void> {
 		const water = this.water;
-		if (water.meshing || water.blocks.length === 0) return;
+		if (water.meshing || water.levels.length === 0) return;
 		water.meshing = true;
 		try {
-			for (;;) {
+			for (let round = 0; round < 64; round++) {
 				const eye = this.focus;
 				const mesher = this.mesher;
 				if (!eye || run !== this.run || !mesher) return;
-				const want = blocksWithin(water.blocks, eye, this.waterBudget, water.triangles);
-				water.over = want.length < water.blocks.length;
-				const keep = new Set(want.map((b) => b.key));
-				let dropped = false;
-				for (const key of [...water.drawn.keys()])
-					if (!keep.has(key)) {
-						water.drawn.delete(key);
-						dropped = true;
-					}
-				if (dropped) this.target()?.setWater?.([...water.drawn.values()]);
-				const missing = want.filter(
-					(b) => !water.drawn.has(b.key) && water.triangles.get(b.key) !== 0,
+				const pick = chooseNodes(
+					water.levels,
+					eye,
+					this.waterBudget,
+					water.triangles,
+					this.choice?.reach ?? REACH_MOST,
+					this.waterDraws,
 				);
-				if (missing.length === 0) return;
+				water.chosen = pick.nodes;
+				water.over = pick.over;
+				this.showWater();
+				const missing = pick.nodes
+					.filter((n) => !water.meshes.has(n.key))
+					.map((n) => ({ n, d: nodeDistance(n, eye) }))
+					.sort((a, b) => a.d - b.d || b.n.level - a.n.level)
+					.map((x) => x.n);
+				if (missing.length === 0) {
+					if (this.state) this.tell({ ...this.state });
+					return;
+				}
 				let shown = performance.now();
-				for (const b of missing) {
-					const block = await mesher.waterBlock(b.key);
+				let meshed = 0;
+				for (const n of missing) {
+					const block = await mesher.waterBlock(n.key);
 					if (run !== this.run) return;
-					if (block) {
-						water.drawn.set(b.key, block);
-						water.triangles.set(b.key, block.triangles);
-					} else water.triangles.set(b.key, 0);
+					this.storeWater(n.key, block);
+					meshed++;
 					const now = performance.now();
-					if (now - shown > 120) {
+					if (now - shown > SHOW_EVERY) {
 						shown = now;
-						this.target()?.setWater?.([...water.drawn.values()]);
+						this.showWater();
 					}
 					if (this.focus !== eye) break;
+					if (meshed >= 16 && meshed === missing.length >> 1) break;
 				}
-				this.target()?.setWater?.([...water.drawn.values()]);
-				if (this.state) this.tell({ ...this.state });
-				if (this.focus === eye) return;
+				this.showWater();
 			}
 		} finally {
 			if (run === this.run) water.meshing = false;
 		}
+	}
+
+	/** A water node's mesh kept, the oldest not drawn nor chosen let go past half the bytes the ground keeps. */
+	private storeWater(key: string, block: WaterBlock | null): void {
+		const water = this.water;
+		water.meshes.set(key, block);
+		water.triangles.set(key, block?.triangles ?? 0);
+		if (!block) return;
+		const size = (b: WaterBlock) => b.vertices.byteLength + b.indices.byteLength;
+		water.kept += size(block);
+		if (water.kept <= this.keep / 2) return;
+		const wanted = new Set(water.chosen.map((n) => n.key));
+		for (const [k, b] of water.meshes) {
+			if (water.kept <= this.keep / 2) break;
+			if (!b || water.shown.has(k) || wanted.has(k)) continue;
+			water.meshes.delete(k);
+			water.kept -= size(b);
+		}
+	}
+
+	/** The water drawn now (heldNodes), its sides stitched: given the view where it changed. */
+	private showWater(): void {
+		const water = this.water;
+		const next = heldNodes(
+			water.chosen.map((n) => n.key),
+			water.shown,
+			(k) => water.meshes.has(k),
+		);
+		water.shown = next;
+		// The nodes drawn with a surface: those beside a node are stitched to it.
+		const drawn = new Set<string>();
+		for (const k of next) if (water.meshes.get(k)) drawn.add(k);
+		const given: WaterBlock[] = [];
+		const stitched = new Map<string, { sides: string; from: WaterBlock; block: WaterBlock }>();
+		for (const key of drawn) {
+			const from = water.meshes.get(key)!;
+			// Most lately used last: drawn ones are the last let go.
+			water.meshes.delete(key);
+			water.meshes.set(key, from);
+			const sides = coarserSides(key, drawn);
+			const sig = sides.join();
+			const had = water.stitched.get(key);
+			let block: WaterBlock;
+			if (had && had.from === from && had.sides === sig) block = had.block;
+			else {
+				const indices = stitchWater(from, sides);
+				block =
+					indices === from.indices ? from : { ...from, indices, triangles: indices.length / 3 };
+			}
+			stitched.set(key, { sides: sig, from, block });
+			given.push(block);
+		}
+		water.stitched = stitched;
+		const same = given.length === water.given.length && given.every((b, i) => b === water.given[i]);
+		if (same) return;
+		water.given = given;
+		this.target()?.setWater?.(given);
+		if (this.state) this.tell({ ...this.state });
 	}
 
 	/** A node's mesh kept, the oldest not drawn nor chosen let go past the bytes kept. */

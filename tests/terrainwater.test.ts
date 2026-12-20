@@ -16,9 +16,12 @@ import {
 	WATER,
 } from "../src/core/rbx/terrain.js";
 import { unfold } from "../src/extensions/placeEditor/core/terrainBlocks.js";
+import { nodeKey } from "../src/extensions/placeEditor/core/terrainLod.js";
 import { ChunkCache, terrainSource } from "../src/extensions/placeEditor/core/terrainMesh.js";
 import {
+	coarserSides,
 	meshWaterChunk,
+	stitchWater,
 	underWater,
 	WATER_DEFAULT,
 	WATER_VERTEX,
@@ -76,9 +79,15 @@ function meshAll(bytes: Uint8Array): WaterBlock[] {
 	return [...mesher.blocks.keys()].map((k) => mesher.mesh(k)).filter((b): b is WaterBlock => !!b);
 }
 
-/** Away from the grid's own sides, where water meets the air past its last chunk. */
-const inner = (t: { p: number[][] }) =>
-	t.p.every((p) => p[0] > 6 && p[0] < 122 && p[2] > 6 && p[2] < 122);
+/**
+ * Away from the grid's own sides, where water meets the air past its last
+ * chunk: by the triangle's middle, as a wide flat top is drawn as a few
+ * rectangles fanned out to the chunk's sides.
+ */
+const inner = (t: { p: number[][] }) => {
+	const mid = [0, 2].map((a) => (t.p[0][a] + t.p[1][a] + t.p[2][a]) / 3);
+	return mid.every((c) => c > 6 && c < 122);
+};
 
 /** Each triangle's corners and its face's way, from its winding. */
 function triangles(blocks: WaterBlock[]) {
@@ -124,11 +133,22 @@ describe("terrain water", () => {
 		// One layer at voxel 10, a quarter full (Studio's byte 63), air above and below: 40 to 41 studs.
 		const sheet = (_x: number, y: number, _z: number): Voxel =>
 			y === 10 ? { m: WATER, q: 63 } : { m: AIR, q: 0 };
-		const tris = triangles(meshAll(gridOf([0, 0, 0], [0, 0, 0], sheet))).filter(inner);
+		const all = triangles(meshAll(gridOf([0, 0, 0], [0, 0, 0], sheet)));
+		const tris = all.filter(inner);
 		const top = tris.filter((t) => t.n[1] > 0.99);
 		const under = tris.filter((t) => t.n[1] < -0.99);
 		expect(top.length).toBeGreaterThan(0);
-		expect(under.length).toBe(top.length);
+		expect(under.length).toBeGreaterThan(0);
+		// Its top and its underside cover the same ground, the top merged into rectangles.
+		const area = (list: typeof all) =>
+			list.reduce((s, t) => {
+				const [a, b, c] = t.p;
+				return s + Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+			}, 0);
+		expect(area(all.filter((t) => t.n[1] > 0.99))).toBeCloseTo(
+			area(all.filter((t) => t.n[1] < -0.99)),
+			3,
+		);
 		for (const t of top) for (const p of t.p) expect(p[1]).toBeCloseTo(41, 1);
 		for (const t of under) for (const p of t.p) expect(p[1]).toBeCloseTo(40, 3);
 		// A stud of water under its top.
@@ -233,5 +253,107 @@ describe("terrain water", () => {
 		expect(Math.abs(levels[6][0] - 128)).toBeLessThan(3);
 		// Normals unfold from what the packer folds.
 		expect(unfold(0, 0)[2]).toBeCloseTo(1, 6);
+	});
+});
+
+/** A sea 58 voxels deep over rock, its top at voxel 60 (240 studs), over chunks 0 to 3 along x, 0 to 1 along y and z. */
+function sea() {
+	const bytes = gridOf([0, 0, 0], [3, 1, 1], (_x, y) =>
+		y < 2 ? { m: ROCK, q: 255 } : y < 60 ? { m: WATER, q: 255 } : { m: AIR, q: 0 },
+	);
+	const source = terrainSource(bytes);
+	return new WaterMesher(source, new ChunkCache(source));
+}
+
+/** The flat tops' triangles at the sea's height, by node. */
+function tops(block: WaterBlock, indices = block.indices) {
+	return triangles([{ ...block, indices }]).filter((t) => t.n[1] > 0.99 && t.p[0][1] === 240);
+}
+
+const areaXZ = (list: { p: number[][] }[]) =>
+	list.reduce((s, t) => {
+		const [a, b, c] = t.p;
+		return s + Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+	}, 0);
+
+describe("terrain water's levels of detail", () => {
+	it("merges a deep sea's top into a few triangles, flat at its level", () => {
+		const mesher = sea();
+		const node = mesher.mesh(nodeKey(0, 1, 1, 0))!;
+		const plain = mesher.mesh(nodeKey(0, 1, 1, 0), false)!;
+		const top = tops(node);
+		expect(top.length).toBeGreaterThan(0);
+		// A quad a voxel unmerged: near 2,048 triangles for the chunk's top (its edge on the
+		// grid's side is not flat); merged, its sides' vertices fanned.
+		expect(tops(plain).length).toBeGreaterThan(1900);
+		expect(top.length).toBeLessThan(200);
+		// The same ground covered.
+		expect(areaXZ(top)).toBeCloseTo(areaXZ(tops(plain)), 3);
+		for (const t of top) for (const d of t.depth) expect(d).toBe(192);
+	});
+
+	it("draws a flat sea at the very same height at every level", () => {
+		const mesher = sea();
+		for (let level = 1; level <= 2; level++) {
+			const key = nodeKey(level, 0, 0, 0);
+			const block = mesher.mesh(key)!;
+			expect(block, key).not.toBeNull();
+			const top = triangles([block]).filter((t) => t.n[1] > 0.99);
+			expect(top.length).toBeGreaterThan(0);
+			for (const t of top) for (const p of t.p) expect(p[1]).toBe(240);
+			// Deeper than the deepest counted, at every level.
+			for (const t of top) for (const d of t.depth) expect(d).toBe(192);
+		}
+	});
+
+	it("covers the sea once where levels meet, the finer side stitched to the coarser one's vertices", () => {
+		const mesher = sea();
+		// Chunks x 0 and 1 at level 0, x 2 and 3 as one node of level 1.
+		const fine: string[] = [];
+		for (const x of [0, 1])
+			for (const y of [0, 1]) for (const z of [0, 1]) fine.push(nodeKey(0, x, y, z));
+		const coarse = nodeKey(1, 1, 0, 0);
+		const shown = new Set([...fine, coarse]);
+		const all: { p: number[][] }[] = [];
+		let fineLine: number[] = [];
+		for (const key of fine) {
+			const block = mesher.mesh(key);
+			if (!block) continue;
+			const sides = coarserSides(key, shown);
+			if (key === nodeKey(0, 1, 1, 0)) expect(sides).toEqual([0, 1, 0, 0]);
+			const stitched = stitchWater(block, sides);
+			const t = tops(block, stitched);
+			all.push(...t);
+			if (key === nodeKey(0, 1, 1, 0))
+				fineLine = t.flatMap((tri) => tri.p.filter((p) => p[0] === 256).map((p) => p[2]));
+		}
+		const coarseBlock = mesher.mesh(coarse)!;
+		expect(coarserSides(coarse, shown)).toEqual([0, 0, 0, 0]);
+		const coarseTops = tops(coarseBlock);
+		all.push(...coarseTops);
+		// Every point of the sea, away from the grid's own edges, under exactly one top: no gap, nothing twice.
+		const under = (x: number, z: number) =>
+			all.filter((t) => {
+				const [a, b, c] = t.p;
+				const s = (p: number[], q: number[]) =>
+					(q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0]);
+				const [d0, d1, d2] = [s(a, b), s(b, c), s(c, a)];
+				return (d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0);
+			}).length;
+		let points = 0;
+		for (let x = 20.3; x < 492; x += 3.7)
+			for (let z = 20.1; z < 236; z += 3.3) {
+				expect(under(x, z), `${x}, ${z}`).toBe(1);
+				points++;
+			}
+		expect(points).toBeGreaterThan(5000);
+		// Along the side they share, away from the grid's own edges, the very same vertices.
+		const coarseLine = coarseTops.flatMap((tri) =>
+			tri.p.filter((p) => p[0] === 256 && p[2] <= 128).map((p) => p[2]),
+		);
+		const inner = (list: number[]) =>
+			[...new Set(list)].filter((z) => z > 8 && z < 120).sort((a, b) => a - b);
+		expect(inner(fineLine).length).toBeGreaterThan(4);
+		expect(inner(fineLine)).toEqual(inner(coarseLine));
 	});
 });

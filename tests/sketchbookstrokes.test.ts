@@ -1,18 +1,17 @@
 /**
- * SketchbookEffect's line controls and per-part styles, the concept
- * (sketchStrokes.ts): pages drawn on Dawn as the mock-up draws them
- * (tests/sketchbookmockup.test.ts), with today's lines, method A's strokes
- * and method B's box estimate, laid out as labelled contact sheets of 1:1
- * crops; a moving check; and each method's GPU time.
+ * SketchbookEffect's line controls and per-part looks (sketchStrokes.ts,
+ * sketchbook.ts's SketchbookSlotTable, webgpu.ts): how a part's look is
+ * worked out (its SketchbookStyle overrides, its material's
+ * SketchbookMaterialProperties, the effect's own settings), the strokes'
+ * chains and joins, and on Dawn, drawn by the view: no stroke and the frame
+ * the one drawn before at the defaults; each control changing the lines and
+ * nothing else; the cascade, Keep and Paint.
  *
- * Not part of the suite: SKETCHBOOK_MOCKUP names the folder the sheets and
- * their notes are written into. SKETCHBOOK_STROKES picks what is drawn, by
- * name with commas between (sheets, instances, motion, cost); all without.
- * Without SKETCHBOOK_MOCKUP only the arithmetic at the file's end runs.
- *
- * A per-part LineStyle, LineWidth or page look is mocked by drawing a page
- * for each and taking each pixel from the page of the part nearest the eye
- * within three pixels: what a page reading each pixel's slot would draw.
+ * SKETCHBOOK_STROKES names a folder: sheets of each control and the cascade
+ * at 1920×1080 and 2732×2048 are written into it as PNGs, with notes.txt
+ * (luminance, GPU time, motion). Not part of the suite. With
+ * SKETCHBOOK_STROKES_BASE naming a copy of an earlier tree's `src` (git
+ * archive), its view draws the same frames to compare against byte for byte.
  */
 
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,41 +21,41 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
+import type { RoswaalValue } from "../src/core/rbx/roswaalObjects.js";
 import { meshFor } from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	SKETCHBOOK_DEFAULTS,
-	type SketchbookFrame,
+	SKETCHBOOK_KEPT_SLOT,
+	SKETCHBOOK_LINE_STYLES,
+	SKETCHBOOK_SLOT_FLOATS,
 	type SketchbookSettings,
-	type SketchbookStamp,
-	type SketchbookTargets,
-	sketchbookTargets,
-	sketchbookUniforms,
+	SketchbookSlotTable,
+	sketchbookLineControls,
+	sketchbookLinesWhole,
+	sketchbookPageWgsl,
+	sketchbookSlots,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import {
-	kindChains,
-	LINES_FLOATS,
-	linesUniforms,
-	partBlock,
-	resolveStroke,
-	STROKE_DEFAULTS,
-	STROKE_FLOATS,
-	STROKE_STYLES,
-	type StrokeOverrides,
-	type StrokePart,
-	StrokePasses,
-	type StrokeResolved,
-	type StrokeStyle,
-	sceneStrokes,
+	chainsOf,
+	JOIN_FLOATS,
+	runsWithin,
+	SEGMENT_FLOATS,
+	SketchStrokes,
+	segmentTable,
+	strokeJoins,
 	strokeKept,
-	strokeSlots,
-	strokeStyleBlock,
 	unitChains,
 } from "../src/extensions/placeEditor/app/viewport/sketchStrokes.js";
 import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
-import { readLighting } from "../src/extensions/placeEditor/core/lighting.js";
+import {
+	type LightingParams,
+	readLighting,
+	type SketchbookEffectSettings,
+	sketchbookStyleOf,
+} from "../src/extensions/placeEditor/core/lighting.js";
 import { MATERIALS } from "../src/extensions/placeEditor/core/materials.js";
 import {
 	buildPlaceScene,
@@ -67,16 +66,15 @@ import {
 } from "../src/extensions/placeEditor/core/scene.js";
 import { dawnGpu } from "./dawnGpu.js";
 
-const OUT = process.env.SKETCHBOOK_MOCKUP;
-const PARTS = process.env.SKETCHBOOK_STROKES?.split(",").map((s) => s.trim());
-const wants = (what: string) => !PARTS || PARTS.includes(what);
+const OUT = process.env.SKETCHBOOK_STROKES;
+const BASE = process.env.SKETCHBOOK_STROKES_BASE;
+const PICK = process.env.SKETCHBOOK_STROKES_PICK?.split(",").map((s) => s.trim());
+const wants = (what: string) => !PICK || PICK.includes(what);
 const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbxl");
 const FOV_Y = (70 * Math.PI) / 180;
-const LEVEL = 21;
 const held: unknown[] = [];
 
 async function dawn() {
-	if (!OUT) return null;
 	try {
 		const { create, globals } = await import("webgpu");
 		const exact = (flags: string[]) => {
@@ -96,7 +94,7 @@ async function dawn() {
 const found = await dawn();
 
 // ---------------------------------------------------------------------------
-// Frames, as the mock-up draws them.
+// Frames.
 
 function standInCanvas(width: number, height: number) {
 	let texture: GPUTexture | null = null;
@@ -164,67 +162,6 @@ async function pixels(device: GPUDevice, texture: GPUTexture): Promise<Uint8Arra
 	if (texture.format.startsWith("bgra"))
 		for (let i = 0; i < out.length; i += 4) [out[i], out[i + 2]] = [out[i + 2], out[i]];
 	return out;
-}
-
-const keeping: {
-	want: { width: number; height: number } | null;
-	device: GPUDevice | null;
-	copy: GPUTexture | null;
-} = { want: null, device: null, copy: null };
-
-/** The place's depth copied out as the frame is drawn: see the mock-up's keepDepth. */
-function keepDepth(): void {
-	const g = globalThis as unknown as Record<string, { prototype: Record<string, unknown> }>;
-	const marked = g.GPUTexture.prototype as { strokesKept?: boolean };
-	if (marked.strokesKept) return;
-	marked.strokesKept = true;
-	const of = new WeakMap<object, GPUTexture>();
-	const stored = new WeakMap<object, { encoder: GPUCommandEncoder; depth: GPUTexture }>();
-	const createView = g.GPUTexture.prototype.createView as GPUTexture["createView"];
-	g.GPUTexture.prototype.createView = function (this: GPUTexture, desc?: GPUTextureViewDescriptor) {
-		const view = createView.call(this, desc);
-		of.set(view, this);
-		return view;
-	};
-	const begin = g.GPUCommandEncoder.prototype
-		.beginRenderPass as GPUCommandEncoder["beginRenderPass"];
-	g.GPUCommandEncoder.prototype.beginRenderPass = function (
-		this: GPUCommandEncoder,
-		desc: GPURenderPassDescriptor,
-	) {
-		const pass = begin.call(this, desc);
-		const at = desc.depthStencilAttachment;
-		const depth = at ? of.get(at.view as object) : undefined;
-		const want = keeping.want;
-		if (
-			at?.depthStoreOp === "store" &&
-			depth &&
-			want &&
-			depth.format === "depth32float" &&
-			depth.sampleCount === 1 &&
-			depth.width === want.width &&
-			depth.height === want.height
-		)
-			stored.set(pass, { encoder: this, depth });
-		return pass;
-	};
-	const end = g.GPURenderPassEncoder.prototype.end as GPURenderPassEncoder["end"];
-	g.GPURenderPassEncoder.prototype.end = function (this: GPURenderPassEncoder) {
-		end.call(this);
-		const kept = stored.get(this);
-		const device = keeping.device;
-		if (!kept || !device) return;
-		if (keeping.copy && keeping.copy.width !== kept.depth.width) keeping.copy = null;
-		keeping.copy ??= device.createTexture({
-			size: [kept.depth.width, kept.depth.height],
-			format: "depth32float",
-			usage: 0x02 | 0x04 | 0x01,
-		});
-		kept.encoder.copyTextureToTexture({ texture: kept.depth }, { texture: keeping.copy }, [
-			kept.depth.width,
-			kept.depth.height,
-		]);
-	};
 }
 
 function savePng(name: string, rgba: Uint8Array, width: number, height: number): void {
@@ -391,6 +328,10 @@ interface Made {
 	models?: string[];
 	material?: string;
 	name?: string;
+	/** Its SketchbookStyle overrides, a part's and its Models' as one set: see SketchStyles. */
+	style?: Record<string, RoswaalValue>;
+	/** The SketchbookIgnore tag. */
+	tagged?: boolean;
 }
 
 /** A block: leaned about z, then turned about y. */
@@ -521,421 +462,6 @@ function city(): Made[] {
 	return out;
 }
 
-/** A place of made parts, lit as the example is; parts kept in SCENE_KINDS' order, as the id pass draws them. */
-async function placeOf(made: Made[]) {
-	const doc = readRbx(new Uint8Array(readFileSync(M103)));
-	const { order } = outlinePlace(doc);
-	const index = new Map(order.map((inst, i) => [inst, i]));
-	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
-	const scene = buildPlaceScene(workspace, (i) => index.get(i));
-	const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
-	const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
-	const sorted = SCENE_KINDS.flatMap((k) => made.filter((m) => m.kind === k));
-	const empty = () =>
-		Object.fromEntries(
-			SCENE_KINDS.map((k) => [k, { data: new Float32Array(0), count: 0 }]),
-		) as PlaceScene["kinds"];
-	const kinds = empty();
-	for (const kind of SCENE_KINDS) {
-		const of = sorted.filter((m) => m.kind === kind);
-		const data = new Float32Array(of.length * SCENE_STRIDE);
-		of.forEach((m, k) => {
-			const part = template.slice();
-			const words = new Uint32Array(part.buffer);
-			words[12] = m.colour >>> 0;
-			words[13] = 7000 + sorted.indexOf(m);
-			const material = m.material ? MATERIALS.findIndex((x) => x.name === m.material) : plastic;
-			words[14] = material >= 0 ? material : plastic;
-			part.set(m.axes, 0);
-			part.set(m.at, 9);
-			data.set(part, k * SCENE_STRIDE);
-		});
-		kinds[kind] = { data, count: of.length };
-	}
-	const place: PlaceScene = {
-		...scene,
-		kinds,
-		translucent: empty(),
-		lights: [],
-		effects: { beams: [], emitters: [] },
-		images: [],
-		meshes: [],
-		highlights: undefined,
-	};
-	return { place, lighting: readLighting(doc), sorted };
-}
-
-const camera = (eye: number[], at: number[]): Camera => ({
-	eye,
-	at,
-	near: 0.5,
-	far: 20000,
-	fovY: FOV_Y,
-});
-
-// ---------------------------------------------------------------------------
-// Drawing.
-
-/** today: the detector alone; A: strokes; B: box estimate on blocks; Ball: box estimate on every kind. */
-type Method = "today" | "A" | "B" | "Ball";
-type Timer = (name: string) => GPURenderPassTimestampWrites | undefined;
-
-interface Drawn {
-	device: GPUDevice;
-	sorted: Made[];
-	segments: number;
-	/** The frame redrawn from another camera. */
-	at(cam: Camera): Promise<void>;
-	colour(): Promise<Uint8Array>;
-	/** A page by a method, with the parts' style slots and each slot's style; null where timed. */
-	page(
-		settings: SketchbookSettings,
-		method: Method,
-		styles: readonly StrokeStyle[],
-		slots?: Uint8Array,
-		time?: Timer,
-	): Promise<Uint8Array | null>;
-	/** Each pixel's owner: the part nearest the eye within `radius` pixels, -1 for none (from the last page's id pass). */
-	owners(radius: number): Promise<Int32Array>;
-}
-
-async function drawScene(made: Made[], cam: Camera, width: number, height: number): Promise<Drawn> {
-	const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
-	const { SketchbookPasses } = await import(
-		"../src/extensions/placeEditor/app/viewport/sketchbook.js"
-	);
-	const { place, lighting, sorted } = await placeOf(made);
-	const q = qualityLevel(LEVEL);
-	const features = onThisDevice(q.features);
-	const view: WebGpuView = new WebGpuView("off");
-	const stand = standInCanvas(width, height);
-	await view.init(stand.canvas as unknown as HTMLCanvasElement, place);
-	view.resize(width, height);
-	view.setQuality(viewQuality(q, 1));
-	view.setRender({ ...DEFAULT_RENDER, features });
-	const focused = { far: 0.5, near: 0, focus: 1e6, radius: 1e6 };
-	const post = { ...lighting.post, depthOfField: lighting.post.depthOfField ?? focused };
-	view.setLighting(litFor({ ...lighting, post }, features));
-	keepDepth();
-	keeping.want = null;
-	keeping.copy = null;
-	const inner = view as unknown as {
-		device: GPUDevice;
-		frameVp: Float32Array | null;
-		building: Set<string>;
-	};
-	keeping.device = inner.device;
-	view.setScene(place);
-	const device = inner.device;
-	let current = cam;
-	const frame = async () => {
-		view.draw(current);
-		await view.settled();
-	};
-	for (let i = 0; i < 400 && (i < 2 || inner.building.size > 0); i++) await frame();
-	await view.pipelinesReady();
-	const passes = new SketchbookPasses(device, "rgba8unorm");
-	device.pushErrorScope("validation");
-	const strokes = new StrokePasses(device);
-	const refused = await device.popErrorScope();
-	if (refused) throw new Error(refused.message);
-	const target = device.createTexture({
-		size: [width, height],
-		format: "rgba8unorm",
-		usage: 0x10 | 0x01,
-	});
-	// The page's targets, their edges one a copy can be made of and made into.
-	const targets: SketchbookTargets = sketchbookTargets(device, width, height);
-	targets.edges.destroy();
-	targets.edges = device.createTexture({
-		size: [width, height],
-		format: "rgba8unorm",
-		usage: 0x10 | 0x04 | 0x01 | 0x02,
-	});
-	const foundLines = device.createTexture({
-		size: [width, height],
-		format: "rgba8unorm",
-		usage: 0x04 | 0x02,
-	});
-	const strokeTarget = device.createTexture({
-		size: [width, height],
-		format: "rgba16float",
-		usage: 0x10 | 0x04 | 0x01,
-	});
-	const idTarget = device.createTexture({
-		size: [width, height],
-		format: "rgba32float",
-		usage: 0x10 | 0x04 | 0x01,
-	});
-	const idDepth = device.createTexture({
-		size: [width, height],
-		format: "depth32float",
-		usage: 0x10,
-	});
-	const lines = device.createBuffer({ size: LINES_FLOATS * 4, usage: 0x40 | 0x08 });
-	const styleBuffer = device.createBuffer({ size: STROKE_STYLES * 8 * 4, usage: 0x40 | 0x08 });
-	const strokeParts: StrokePart[] = sorted.map((m) => ({
-		kind: m.kind,
-		axes: m.axes,
-		at: m.at,
-		style: 0,
-	}));
-	const partBuffer = device.createBuffer({
-		size: partBlock(strokeParts).byteLength,
-		usage: 0x80 | 0x08,
-	});
-	const segs = sceneStrokes(strokeParts);
-	const segBuffer = device.createBuffer({
-		size: Math.max(16, segs.data.byteLength),
-		usage: 0x80 | 0x08,
-	});
-	device.queue.writeBuffer(segBuffer, 0, segs.data as Float32Array<ArrayBuffer>);
-	const firsts = new Map<SceneKind, [number, number]>();
-	let first = 0;
-	for (const kind of SCENE_KINDS) {
-		const count = sorted.filter((m) => m.kind === kind).length;
-		firsts.set(kind, [first, count]);
-		first += count;
-	}
-	let about: SketchbookFrame | null = null;
-	const at = async (next: Camera) => {
-		current = next;
-		for (let i = 0; i < 12; i++) await frame();
-		keeping.want = { width, height };
-		await frame();
-		keeping.want = null;
-		if (!inner.frameVp || !keeping.copy) throw new Error("nothing drawn");
-		about = {
-			viewProjection: inner.frameVp.slice(),
-			eye: next.eye,
-			sun: lighting.sun,
-			width,
-			height,
-		};
-	};
-	await at(cam);
-	return {
-		device,
-		sorted,
-		segments: segs.count,
-		at,
-		colour: async () => pixels(device, stand.current()?.texture as GPUTexture),
-		async owners(radius: number) {
-			const ids = new Float32Array((await readBack(device, idTarget, 16)).buffer);
-			const depth = new Float32Array(
-				(await readBack(device, keeping.copy as GPUTexture, 4, "depth-only")).buffer,
-			);
-			const out = new Int32Array(width * height).fill(-1);
-			for (let y = 0; y < height; y++)
-				for (let x = 0; x < width; x++) {
-					let best = -1;
-					let bestD = -1;
-					for (let dy = -radius; dy <= radius; dy++)
-						for (let dx = -radius; dx <= radius; dx++) {
-							const xx = Math.min(width - 1, Math.max(0, x + dx));
-							const yy = Math.min(height - 1, Math.max(0, y + dy));
-							const k = yy * width + xx;
-							if (ids[k * 4] > 0.5 && depth[k] > bestD) {
-								bestD = depth[k];
-								best = Math.round(ids[k * 4]) - 1;
-							}
-						}
-					out[y * width + x] = best;
-				}
-			return out;
-		},
-		async page(settings, method, styles, slots, time) {
-			const now = about as SketchbookFrame;
-			const shown = stand.current();
-			if (!shown || !keeping.copy) return null;
-			const sk = sketchbookUniforms(settings, now);
-			device.queue.writeBuffer(
-				lines,
-				0,
-				linesUniforms({
-					viewProjection: now.viewProjection,
-					inverse: sk.slice(0, 16),
-					eye: now.eye,
-					pixelAngle: sk[19],
-					width,
-					height,
-					lineWidth: settings.lineWidth,
-					boxAll: method === "Ball",
-					brush: settings.lineStyle === "Brush",
-					nearness: [sk[26], sk[27]],
-				}) as Float32Array<ArrayBuffer>,
-			);
-			device.queue.writeBuffer(
-				styleBuffer,
-				0,
-				strokeStyleBlock(styles) as Float32Array<ArrayBuffer>,
-			);
-			strokeParts.forEach((p, i) => {
-				p.style = slots?.[i] ?? 0;
-			});
-			device.queue.writeBuffer(partBuffer, 0, partBlock(strokeParts) as Float32Array<ArrayBuffer>);
-			await passes.papered(settings.paperType);
-			const encoder = device.createCommandEncoder();
-			const depthView = () => (keeping.copy as GPUTexture).createView({ aspect: "depth-only" });
-			const from = { colour: shown.texture.createView(), depth: depthView() };
-			const stamp: SketchbookStamp = (name) => (name === "edges" ? time?.("edges") : undefined);
-			passes.prepare(encoder, from, settings, now, null, stamp, targets);
-			const common: GPUBindGroupEntry[] = [
-				{ binding: 0, resource: { buffer: lines } },
-				{ binding: 1, resource: { buffer: styleBuffer } },
-				{ binding: 2, resource: { buffer: partBuffer } },
-			];
-			// The id pass: method B's, and what the per-part pages are put together by.
-			if (method === "B" || method === "Ball" || !time) {
-				const pass = encoder.beginRenderPass({
-					colorAttachments: [
-						{
-							view: idTarget.createView(),
-							clearValue: [0, 0, 0, 0],
-							loadOp: "clear",
-							storeOp: "store",
-						},
-					],
-					depthStencilAttachment: {
-						view: idDepth.createView(),
-						depthClearValue: 0,
-						depthLoadOp: "clear",
-						depthStoreOp: "discard",
-					},
-					timestampWrites: time?.("id"),
-				});
-				pass.setPipeline(strokes.id);
-				pass.setBindGroup(
-					0,
-					device.createBindGroup({
-						layout: strokes.id.getBindGroupLayout(0),
-						entries: [common[0], common[2]],
-					}),
-				);
-				for (const kind of SCENE_KINDS) {
-					const mesh = strokes.meshes.get(kind);
-					const [start, count] = firsts.get(kind) ?? [0, 0];
-					if (!mesh || count === 0) continue;
-					pass.setVertexBuffer(0, mesh.vertices);
-					pass.setIndexBuffer(mesh.indices, "uint32");
-					pass.drawIndexed(mesh.count, count, 0, 0, start);
-				}
-				pass.end();
-			}
-			if (method !== "today") {
-				encoder.copyTextureToTexture({ texture: targets.edges }, { texture: foundLines }, [
-					width,
-					height,
-				]);
-				if (method === "A") {
-					const pass = encoder.beginRenderPass({
-						colorAttachments: [
-							{
-								view: strokeTarget.createView(),
-								clearValue: [0, 0, 0, 0],
-								loadOp: "clear",
-								storeOp: "store",
-							},
-						],
-						timestampWrites: time?.("strokes"),
-					});
-					pass.setPipeline(strokes.strokes);
-					pass.setBindGroup(
-						0,
-						device.createBindGroup({
-							layout: strokes.strokes.getBindGroupLayout(0),
-							entries: [
-								...common,
-								{ binding: 3, resource: { buffer: segBuffer } },
-								{ binding: 4, resource: depthView() },
-								{ binding: 5, resource: foundLines.createView() },
-							],
-						}),
-					);
-					pass.draw(6, segs.count);
-					pass.end();
-					const combine = encoder.beginRenderPass({
-						colorAttachments: [
-							{ view: targets.edges.createView(), loadOp: "clear", storeOp: "store" },
-						],
-						timestampWrites: time?.("combine"),
-					});
-					combine.setPipeline(strokes.combine);
-					combine.setBindGroup(
-						0,
-						device.createBindGroup({
-							layout: strokes.combine.getBindGroupLayout(0),
-							entries: [
-								{ binding: 0, resource: foundLines.createView() },
-								{ binding: 1, resource: strokeTarget.createView() },
-							],
-						}),
-					);
-					combine.draw(3);
-					combine.end();
-				} else {
-					const pass = encoder.beginRenderPass({
-						colorAttachments: [
-							{ view: targets.edges.createView(), loadOp: "clear", storeOp: "store" },
-						],
-						timestampWrites: time?.("approx"),
-					});
-					pass.setPipeline(strokes.approx);
-					pass.setBindGroup(
-						0,
-						device.createBindGroup({
-							layout: strokes.approx.getBindGroupLayout(0),
-							entries: [
-								...common,
-								{ binding: 3, resource: foundLines.createView() },
-								{ binding: 4, resource: idTarget.createView() },
-								{ binding: 5, resource: depthView() },
-							],
-						}),
-					);
-					pass.draw(3);
-					pass.end();
-				}
-			}
-			const pass = encoder.beginRenderPass({
-				colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store" }],
-				timestampWrites: time?.("page"),
-			});
-			passes.lay(pass);
-			pass.end();
-			device.queue.submit([encoder.finish()]);
-			if (process.env.SKETCH_DEBUG && method === "A") await debugStrokes(device, strokeTarget);
-			if (time) {
-				await device.queue.onSubmittedWorkDone();
-				return null;
-			}
-			return pixels(device, target);
-		},
-	};
-}
-
-// ---------------------------------------------------------------------------
-// Settings for the sheets.
-
-/** The lines alone on paper: what the line controls change, and nothing over them. */
-const DRAWING: Partial<SketchbookSettings> = {
-	colorTransparency: 1,
-	shadingTransparency: 1,
-	edgeFade: 0,
-};
-const ink = (more: Partial<SketchbookSettings> = {}): SketchbookSettings => ({
-	...SKETCHBOOK_DEFAULTS,
-	...DRAWING,
-	...more,
-});
-const brush = (more: Partial<SketchbookSettings> = {}) => ink({ lineStyle: "Brush", ...more });
-const fullPage = (more: Partial<SketchbookSettings> = {}): SketchbookSettings => ({
-	...SKETCHBOOK_DEFAULTS,
-	edgeFade: 0,
-	...more,
-});
-const st = (more: Partial<StrokeStyle>): StrokeStyle => ({ ...STROKE_DEFAULTS, ...more });
-
 /** Mean and line-pixel luminance difference between two pages, 0 to 255. */
 function difference(a: Uint8Array, b: Uint8Array): { mean: number; lines: number; p999: number } {
 	const L = (p: Uint8Array, i: number) => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
@@ -968,19 +494,381 @@ function difference(a: Uint8Array, b: Uint8Array): { mean: number; lines: number
 	return { mean: sum / n, lines: lineCount ? lineSum / lineCount : 0, p999 };
 }
 
-/** One object's overrides in the cascade: the line controls, and per-part page settings. */
-interface Over {
-	stroke?: StrokeOverrides;
-	look?: Partial<SketchbookSettings>;
+/** A place of made parts, lit as the example is, with their SketchbookStyle sets and tags as the scene's builder gives them. */
+async function placeOf(made: Made[]) {
+	const doc = readRbx(new Uint8Array(readFileSync(M103)));
+	const { order } = outlinePlace(doc);
+	const index = new Map(order.map((inst, i) => [inst, i]));
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	const scene = buildPlaceScene(workspace, (i) => index.get(i));
+	const template = scene.kinds.block.data.slice(0, SCENE_STRIDE);
+	const plastic = MATERIALS.findIndex((m) => m.name === "SmoothPlastic");
+	const sorted = SCENE_KINDS.flatMap((k) => made.filter((m) => m.kind === k));
+	const empty = () =>
+		Object.fromEntries(
+			SCENE_KINDS.map((k) => [k, { data: new Float32Array(0), count: 0 }]),
+		) as PlaceScene["kinds"];
+	const kinds = empty();
+	const ids = new Map(sorted.map((m, k) => [m, 7000 + k]));
+	const idOf = (m: Made) => ids.get(m) as number;
+	for (const kind of SCENE_KINDS) {
+		const of = sorted.filter((m) => m.kind === kind);
+		const data = new Float32Array(of.length * SCENE_STRIDE);
+		of.forEach((m, k) => {
+			const part = template.slice();
+			const words = new Uint32Array(part.buffer);
+			words[12] = m.colour >>> 0;
+			words[13] = idOf(m);
+			const material = m.material ? MATERIALS.findIndex((x) => x.name === m.material) : plastic;
+			words[14] = material >= 0 ? material : plastic;
+			part.set(m.axes, 0);
+			part.set(m.at, 9);
+			data.set(part, k * SCENE_STRIDE);
+		});
+		kinds[kind] = { data, count: of.length };
+	}
+	const place: PlaceScene = {
+		...scene,
+		kinds,
+		translucent: empty(),
+		lights: [],
+		effects: { beams: [], emitters: [] },
+		images: [],
+		meshes: [],
+		highlights: undefined,
+		sketchStyles: undefined,
+		sketchIgnore: undefined,
+	};
+	return { place, lighting: readLighting(doc), sorted, idOf };
 }
 
-const W = 1920;
-const H = 1080;
-/** The middle quarter at 1:1: where each scene's camera puts its shapes. */
-const MID: [number, number, number, number] = [480, 270, 960, 540];
-const WIDE = MID;
+/** The scene's SketchStyles and tagged parts for made parts, as the scene's builder gives them. */
+function stylesOf(sorted: Made[], idOf: (m: Made) => number) {
+	const sets: Record<string, RoswaalValue>[] = [];
+	const setKeys = new Map<string, number>();
+	const rows: number[] = [];
+	for (const m of sorted) {
+		if (!m.style) continue;
+		const key = JSON.stringify(m.style);
+		let set = setKeys.get(key);
+		if (set === undefined) {
+			set = sets.length;
+			sets.push(m.style);
+			setKeys.set(key, set);
+		}
+		rows.push(idOf(m), set);
+	}
+	const ignored = sorted.filter((m) => m.tagged).map(idOf);
+	return {
+		styles: rows.length > 0 ? { sets, rows } : undefined,
+		ignore: ignored.length > 0 ? ignored : undefined,
+	};
+}
 
-describe.skipIf(!OUT || !found)("SketchbookEffect's line controls: the concept's sheets", () => {
+const camera = (eye: number[], at: number[]): Camera => ({
+	eye,
+	at,
+	near: 0.5,
+	far: 20000,
+	fovY: FOV_Y,
+});
+
+/** A SketchbookEffect at its defaults, painted to the screen's edges. */
+const EFFECT: SketchbookEffectSettings = {
+	intensity: 1,
+	lineWidth: 1.6,
+	lineColor: [46 / 255, 38 / 255, 34 / 255],
+	lineStyle: "Ink",
+	lineDetail: 0.5,
+	wash: 0.6,
+	paperTone: [244 / 255, 238 / 255, 226 / 255],
+	edgeFade: 0,
+	distanceFade: 0,
+	selection: "None",
+	hatchStyle: "Crosshatch",
+	shadingStyle: "Wash",
+	paperType: "Sketchbook",
+	edgeStyle: "Ragged",
+	edgeFadeShape: "Ellipse",
+	outlinesTransparency: 0,
+	shadingTransparency: 0,
+	colorTransparency: 0,
+	palette: "Natural",
+	duotoneDark: [38 / 255, 34 / 255, 84 / 255],
+	duotoneLight: [250 / 255, 226 / 255, 196 / 255],
+	spotBlacks: 0,
+	focusLines: 0,
+	hatchBy: "Tone",
+	aerialPerspective: 0,
+	boil: 0,
+	boilRate: 8,
+};
+/** Lines alone: no colour and no hatching, so the lines are all that shows. */
+const LINES: Partial<SketchbookEffectSettings> = { colorTransparency: 1, shadingTransparency: 1 };
+
+/** Mean luminance of a page, 0 to 255, and of its line pixels (darker than 180 here or in `other`). */
+function luminance(page: Uint8Array, other?: Uint8Array): { mean: number; lines: number } {
+	const L = (p: Uint8Array, i: number) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
+	let sum = 0;
+	let lineSum = 0;
+	let lines = 0;
+	for (let i = 0; i < page.length; i += 4) {
+		const l = L(page, i);
+		sum += l;
+		if (Math.min(l, other ? L(other, i) : l) < 180) {
+			lineSum += l;
+			lines++;
+		}
+	}
+	return { mean: sum / (page.length / 4), lines: lines ? lineSum / lines : 0 };
+}
+
+/** Bytes that differ between two frames. */
+function differing(a: Uint8Array, b: Uint8Array): number {
+	let n = 0;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+	return n;
+}
+
+const controls = (more: Partial<SketchbookSettings> = {}) =>
+	sketchbookLineControls({ ...SKETCHBOOK_DEFAULTS, ...more });
+
+describe("SketchbookEffect's line controls, worked out", () => {
+	it("leaves a line whole at the defaults, and draws no stroke for them", () => {
+		for (const u of [0, 0.001, 0.2, 0.5, 0.999, 1]) expect(strokeKept(controls(), u)).toBe(1);
+		expect(sketchbookLinesWhole(controls())).toBe(true);
+		// A brush's texture is a brush's alone.
+		expect(sketchbookLinesWhole(controls({ brushTexture: "Dry" }))).toBe(true);
+		expect(sketchbookLinesWhole(controls({ brushTexture: "Dry", lineStyle: "Brush" }))).toBe(false);
+		for (const more of [
+			{ lineExtent: 0.9 },
+			{ lineFade: "Ends" as const },
+			{ lineOvershoot: 4 },
+			{ linePressure: "Swell" as const },
+		])
+			expect(sketchbookLinesWhole(controls(more))).toBe(false);
+		expect(new SketchbookSlotTable(SKETCHBOOK_DEFAULTS).pageStrokes).toBe(false);
+		expect(
+			new SketchbookSlotTable({ ...SKETCHBOOK_DEFAULTS, lineFade: "Centre" }).pageStrokes,
+		).toBe(true);
+	});
+
+	it("draws the middle share of an edge for LineExtent, and fades its ends", () => {
+		const c = controls({ lineExtent: 0.6 });
+		expect(strokeKept(c, 0.5)).toBe(1);
+		expect(strokeKept(c, 0.19)).toBe(0);
+		expect(strokeKept(c, 0.81)).toBe(0);
+		const f = controls({ lineFade: "Ends", lineFadeLength: 0.2 });
+		expect(strokeKept(f, 0)).toBe(0);
+		expect(strokeKept(f, 0.5)).toBe(1);
+		expect(strokeKept(f, 0.1)).toBeCloseTo(0.5, 5);
+		// Held to the settings' ranges.
+		expect(controls({ lineExtent: 0 }).extent).toBe(0.05);
+		expect(controls({ lineOvershoot: 99 }).overshoot).toBe(24);
+	});
+
+	it("finds each shape's chains: a block's twelve edges, a wedge's nine, a corner wedge's eight, a cylinder's two rims, a ball's none", () => {
+		const of = (kind: SceneKind) => chainsOf(meshFor(kind));
+		expect(of("block")).toHaveLength(12);
+		expect(of("wedge")).toHaveLength(9);
+		expect(of("cornerWedge")).toHaveLength(8);
+		const rims = of("cylinder");
+		expect(rims).toHaveLength(2);
+		expect(rims.every((c) => c.closed && c.points.length === 32)).toBe(true);
+		expect(of("ball")).toHaveLength(0);
+		expect(unitChains(meshFor("block")).every((c) => !c.closed && c.points.length === 2)).toBe(
+			true,
+		);
+	});
+
+	it("lays a shape's chains out as segments: u along each, a loop's marked, a straight one joinable", () => {
+		const block = segmentTable(chainsOf(meshFor("block")));
+		expect(block.length / SEGMENT_FLOATS).toBe(12);
+		expect([block[3], block[7], block[8], block[9], block[11]]).toEqual([0, 1, 1, 0, 1]);
+		const cylinder = segmentTable(chainsOf(meshFor("cylinder")));
+		expect(cylinder.length / SEGMENT_FLOATS).toBe(64);
+		expect(cylinder[9]).toBe(1);
+		expect(cylinder[11]).toBe(0);
+		// Around a loop u runs from 0 to 1.
+		expect(cylinder[31 * SEGMENT_FLOATS + 7]).toBeCloseTo(1, 5);
+	});
+
+	it("joins the collinear edges of touching parts of one look, and no others", () => {
+		const block = chainsOf(meshFor("block"));
+		const part = (id: number, at: number[], slot = 1) => ({
+			id,
+			axes: [4, 0, 0, 0, 1, 0, 0, 0, 1],
+			at,
+			slot,
+			chains: block,
+		});
+		// Three blocks end to end along x, one apart from them, one of another look.
+		const { at, table, joined } = strokeJoins([
+			part(1, [0, 0, 0]),
+			part(2, [4, 0, 0]),
+			part(3, [8, 0, 0]),
+			part(4, [20, 0, 0]),
+			part(5, [12, 0, 0], 2),
+		]);
+		expect(at.has(4)).toBe(false);
+		expect(at.has(5)).toBe(false);
+		// Each of the three: its edges along x are one stroke 12 studs long, its own third of it.
+		const alongX = block.findIndex(
+			(c) =>
+				Math.abs(c.points[0][0] - c.points[1][0]) > 0.5 && c.points[0][1] < 0 && c.points[0][2] < 0,
+		);
+		const entry = (id: number) => {
+			const base = ((at.get(id) as number) + alongX) * JOIN_FLOATS;
+			return Array.from(table.subarray(base, base + JOIN_FLOATS));
+		};
+		const u = (id: number) =>
+			entry(id)
+				.slice(0, 2)
+				.sort((a, b) => a - b);
+		expect(u(1)[0]).toBeCloseTo(0, 5);
+		expect(u(1)[1]).toBeCloseTo(1 / 3, 5);
+		expect(u(2)[0]).toBeCloseTo(1 / 3, 5);
+		expect(u(3)[1]).toBeCloseTo(1, 5);
+		expect(entry(2)[2]).toBeCloseTo(12, 4);
+		// One seed for the whole: it tapers one way.
+		expect(entry(1)[3]).toBe(entry(3)[3]);
+		expect(joined).toBeGreaterThanOrEqual(12);
+	});
+
+	it("draws the runs of instances both lists hold", () => {
+		expect(runsWithin(null, null)).toBe(null);
+		expect(runsWithin([0, 10], null)).toEqual([0, 10]);
+		expect(runsWithin([0, 10, 20, 5], [5, 20])).toEqual([5, 5, 20, 5]);
+		expect(runsWithin([0, 4], [4, 4])).toEqual([]);
+		expect(runsWithin([0, 2, 2, 2], [0, 10])).toEqual([0, 4]);
+	});
+
+	it("reads a level's overrides: Keep and Paint, colours, the line controls", () => {
+		expect(
+			sketchbookStyleOf({
+				Keep: "Keep",
+				LineColor: [255, 0, 51],
+				ShadingStyle: "Marker",
+				LineFadeLength: 0.3,
+				LineFade: "Ends",
+				BrushTexture: "Bristle",
+			}),
+		).toEqual({
+			keep: true,
+			lineColor: [1, 0, 0.2],
+			shadingStyle: "Marker",
+			lineFadeLength: 0.3,
+			lineFade: "Ends",
+		});
+		expect(sketchbookStyleOf({ Keep: "Paint" })).toEqual({ keep: false });
+		// On a material Paint is Inherit: the effect paints.
+		expect(sketchbookStyleOf({ Keep: "Paint" }, false)).toEqual({});
+		expect(sketchbookStyleOf({ Keep: true }, false)).toEqual({ keep: true });
+		expect(
+			sketchbookStyleOf({ LineExtent: 0.7, LineFade: "Ends", Keep: "Keep", LineStyle: "Brush" }),
+		).toEqual({ lineExtent: 0.7, lineFade: "Ends", keep: true, lineStyle: "Brush" });
+	});
+
+	it("works out a part's look setting by setting: its own, its material's, the effect's", () => {
+		const page: SketchbookSettings = {
+			...SKETCHBOOK_DEFAULTS,
+			lineExtent: 0.8,
+			materials: [{ row: 5, lineFade: "Centre", lineExtent: 0.9, hatchStyle: "Stipple" }],
+		};
+		const table = new SketchbookSlotTable(page, [{ lineExtent: 0.6 }, { lineStyle: "Brush" }]);
+		const at = (slot: number) =>
+			Array.from(
+				table.block.subarray(slot * SKETCHBOOK_SLOT_FLOATS, (slot + 1) * SKETCHBOOK_SLOT_FLOATS),
+			);
+		// No set, no material's settings: the page's own.
+		expect(table.slotFor(-1, 0)).toBe(0);
+		expect(table.pageStrokes).toBe(true);
+		expect(at(0).slice(16, 19)).toEqual([Math.fround(0.8), 0, Math.fround(0.15)]);
+		// The material's: its fade and extent, its hatching.
+		const wood = table.slotFor(-1, 5);
+		expect(wood).toBe(1);
+		expect(at(wood)[4]).toBe(2);
+		expect(at(wood).slice(16, 18)).toEqual([Math.fround(0.9), 2]);
+		// A set over the material: its extent, the material's fade and hatching still.
+		const both = table.slotFor(0, 5);
+		expect(at(both).slice(16, 18)).toEqual([Math.fround(0.6), 2]);
+		expect(at(both)[4]).toBe(2);
+		// A set alone: its line style, the page's controls.
+		const brush = table.slotFor(1, 0);
+		expect(at(brush)[12]).toBe(SKETCHBOOK_LINE_STYLES.indexOf("Brush"));
+		expect(at(brush)[16]).toBe(Math.fround(0.8));
+		// Alike, one slot.
+		expect(table.slotFor(1, 7)).toBe(brush);
+		expect(table.looks).toBe(3);
+	});
+
+	it("keeps what Keep or the tag says, and paints what a nearer Paint says", () => {
+		const page: SketchbookSettings = {
+			...SKETCHBOOK_DEFAULTS,
+			materials: [{ row: 5, keep: true }],
+		};
+		const table = new SketchbookSlotTable(page, [
+			{ keep: false },
+			{ keep: true },
+			{ lineExtent: 0.5 },
+		]);
+		expect(table.slotFor(-1, 5)).toBe(SKETCHBOOK_KEPT_SLOT);
+		// Paint in its own style un-keeps a kept material.
+		expect(table.slotFor(0, 5)).toBe(0);
+		expect(table.slotFor(1, 0)).toBe(SKETCHBOOK_KEPT_SLOT);
+		// The tag keeps; a set that says nothing of Keep does not undo it, Paint does.
+		expect(table.slotFor(-1, 0, true)).toBe(SKETCHBOOK_KEPT_SLOT);
+		expect(table.slotFor(2, 0, true)).toBe(SKETCHBOOK_KEPT_SLOT);
+		expect(table.slotFor(0, 0, true)).toBe(0);
+		// A kept part draws no stroke.
+		expect(table.strokes(SKETCHBOOK_KEPT_SLOT)).toBe(false);
+	});
+
+	it("gives thirty looks a slot, and counts the looks past them, drawn as the page", () => {
+		const sets = Array.from({ length: 40 }, (_, k) => ({ lineExtent: 0.5 + k / 100 }));
+		const table = new SketchbookSlotTable(SKETCHBOOK_DEFAULTS, sets);
+		const slots = sets.map((_, k) => table.slotFor(k, 0));
+		expect(slots.slice(0, 30)).toEqual(Array.from({ length: 30 }, (_, k) => k + 1));
+		expect(slots.slice(30)).toEqual(new Array(10).fill(0));
+		expect(table.over).toBe(10);
+		expect(table.looks).toBe(30);
+		// Asked again, counted once.
+		table.slotFor(35, 3);
+		expect(table.over).toBe(10);
+		// Materials alike share one.
+		const many = Array.from({ length: 40 }, (_, row) => ({ row, hatchStyle: "Stipple" as const }));
+		const { byRow } = sketchbookSlots({ ...SKETCHBOOK_DEFAULTS, materials: many });
+		expect(new Set(byRow.subarray(0, 40))).toEqual(new Set([1]));
+	});
+
+	it("reads a line's ink and style at its owner, and the rest at the pixel, in the extended page", () => {
+		const wide = sketchbookPageWgsl(true);
+		const lines = wide.slice(wide.indexOf("let pen = i32("), wide.indexOf("// The lines' layer"));
+		expect(lines).toContain("i32(penNow + 0.5)");
+		expect(lines).toContain("mix(lineInk, under, sk.ink.a)");
+		expect(lines).not.toContain("sk.ink.rgb");
+		expect(lines).not.toContain("inkNow");
+		// The hatching's lead is the pixel's own ink.
+		expect(wide).toContain("let lead = mix(inkNow,");
+		// The page with no slots reads neither.
+		expect(sketchbookPageWgsl(false)).not.toContain("penNow");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// On Dawn, drawn by the view.
+
+type Inner = { building: Set<string>; sketchStrokes: unknown; device: GPUDevice };
+
+const SIZES: [number, number][] = [
+	[1920, 1080],
+	[2732, 2048],
+];
+const SHAPES_AT = camera([-3, 13, 30], [-1.5, 1.5, -2]);
+const HOUSES_AT = camera([0, 11, 25], [0, 3.2, -3]);
+const CITY_AT = camera([-430, 150, -430], [0, 0, 0]);
+
+describe.skipIf(!found)("SketchbookEffect's line controls, drawn by the view on Dawn", () => {
 	beforeAll(() => {
 		if (!found) return;
 		Object.assign(globalThis, found.globals);
@@ -999,300 +887,408 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's line controls: the concept's
 		Object.defineProperty(globalThis, "devicePixelRatio", { configurable: true, value: 1 });
 	});
 
-	it.skipIf(!wants("sheets"))("draws the still sheets", { timeout: 1_800_000 }, async () => {
-		const s = await drawScene(shapes(), camera([-3, 13, 30], [-1.5, 1.5, -2]), W, H);
-		savePng("pages/shapes-plain", await s.colour(), W, H);
-		const go = (
-			settings: SketchbookSettings,
-			method: Method,
-			style: StrokeStyle = STROKE_DEFAULTS,
-		) => s.page(settings, method, [style]) as Promise<Uint8Array>;
-		const sheet = async (
-			name: string,
-			shows: string,
-			tiles: [string, SketchbookSettings, Method, StrokeStyle?][],
-		) => {
-			const pages: Tile[] = [];
-			for (const [text, settings, method, style] of tiles)
-				pages.push({ page: await go(settings, method, style), text, crop: MID });
-			contact(name, pages, 2, W);
-			note(`${name}.png — ${shows}`);
+	/** A view of made parts at Level 21: this tree's, or `from`'s (another tree's src). */
+	async function viewOf(made: Made[], width: number, height: number, from?: string) {
+		const module = (await import(
+			from
+				? `${from}/extensions/placeEditor/app/viewport/webgpu.ts`
+				: "../src/extensions/placeEditor/app/viewport/webgpu.js"
+		)) as { WebGpuView: new (aa: string) => WebGpuView };
+		const { place, lighting, sorted, idOf } = await placeOf(made);
+		const q = qualityLevel(21);
+		const features = onThisDevice(q.features);
+		const view = new module.WebGpuView("off");
+		const stand = standInCanvas(width, height);
+		await view.init(stand.canvas as unknown as HTMLCanvasElement, place);
+		view.resize(width, height);
+		view.setQuality(viewQuality(q, 1));
+		view.setRender({ ...DEFAULT_RENDER, features });
+		const { styles, ignore } = stylesOf(sorted, idOf);
+		view.setScene({ ...place, sketchStyles: styles, sketchIgnore: ignore });
+		const inner = view as unknown as Inner;
+		const read = async () => {
+			const shown = stand.current();
+			if (!shown) throw new Error("nothing drawn");
+			return pixels(shown.device, shown.texture);
 		};
-		await sheet("01-today", "Today's lines: Ink and Brush alone, then on the full page", [
-			["Today Ink", ink(), "today"],
-			["Today Brush", brush(), "today"],
-			["Today Ink, full page", fullPage(), "today"],
-			["Today Brush, full page", fullPage({ lineStyle: "Brush" }), "today"],
-		]);
-		for (const m of ["A", "B"] as const) {
-			const pre = (k: number) => String(k + 2 + (m === "A" ? 0 : 5)).padStart(2, "0");
-			const none = m === "B" ? " (none in B)" : "";
-			await sheet(`${pre(0)}-${m}-extent`, `Method ${m}: LineExtent 1, 0.8, 0.6, 0.4 (Ink)`, [
-				[`${m} LineExtent 1`, ink(), m, st({ extent: 1 })],
-				[`${m} LineExtent 0.8`, ink(), m, st({ extent: 0.8 })],
-				[`${m} LineExtent 0.6`, ink(), m, st({ extent: 0.6 })],
-				[`${m} LineExtent 0.4`, ink(), m, st({ extent: 0.4 })],
-			]);
-			await sheet(
-				`${pre(1)}-${m}-fade`,
-				`Method ${m}: LineFade Ends at 15% and 40%; Centre at LineFadeLength 0 and 0.5 (Ink)`,
-				[
-					[`${m} LineFade Ends 15%`, ink(), m, st({ fade: "Ends", fadeLength: 0.15 })],
-					[`${m} LineFade Ends 40%`, ink(), m, st({ fade: "Ends", fadeLength: 0.4 })],
-					[`${m} LineFade Centre 0`, ink(), m, st({ fade: "Centre", fadeLength: 0 })],
-					[`${m} LineFade Centre 0.5`, ink(), m, st({ fade: "Centre", fadeLength: 0.5 })],
-				],
+		const lit = (effect?: Partial<SketchbookEffectSettings>): LightingParams =>
+			litFor(
+				effect
+					? { ...lighting, post: { ...lighting.post, sketchbook: { ...EFFECT, ...effect } } }
+					: lighting,
+				features,
+				true,
+				true,
 			);
-			await sheet(
-				`${pre(2)}-${m}-overshoot-pressure`,
-				`Method ${m}: LineOvershoot 8 and 16 px; LinePressure Taper and Swell (Ink)`,
-				[
-					[`${m} LineOvershoot 8${none}`, ink(), m, st({ overshoot: 8 })],
-					[`${m} LineOvershoot 16${none}`, ink(), m, st({ overshoot: 16 })],
-					[`${m} LinePressure Taper`, ink(), m, st({ pressure: "Taper" })],
-					[`${m} LinePressure Swell`, ink(), m, st({ pressure: "Swell" })],
-				],
-			);
-			await sheet(
-				`${pre(3)}-${m}-brush`,
-				`Method ${m}: LineStyle Brush with BrushTexture Dry, Wet, Bristle; Dry + Taper`,
-				[
-					[`${m} Brush, BrushTexture Dry`, brush(), m, st({ brush: "Dry" })],
-					[`${m} Brush, BrushTexture Wet${none}`, brush(), m, st({ brush: "Wet" })],
-					[`${m} Brush, BrushTexture Bristle${none}`, brush(), m, st({ brush: "Bristle" })],
-					[`${m} Brush, Dry + Taper`, brush(), m, st({ brush: "Dry", pressure: "Taper" })],
-				],
-			);
-			await sheet(`${pre(4)}-${m}-combined`, `Method ${m}: a few together, two on the full page`, [
-				[`${m} LineExtent .85 + Overshoot 10`, ink(), m, st({ extent: 0.85, overshoot: 10 })],
-				[
-					`${m} Ends 30% + Swell`,
-					ink(),
-					m,
-					st({ fade: "Ends", fadeLength: 0.3, pressure: "Swell" }),
-				],
-				[
-					`${m} Full page, Extent .7 Ends 20%`,
-					fullPage(),
-					m,
-					st({ extent: 0.7, fade: "Ends", fadeLength: 0.2 }),
-				],
-				[
-					`${m} Full page, Brush Wet + Taper`,
-					fullPage({ lineStyle: "Brush" }),
-					m,
-					st({ brush: "Wet", pressure: "Taper" }),
-				],
-			]);
-		}
-		const six = st({ extent: 0.6 });
-		const a6 = await go(ink(), "A", six);
-		const b6 = await go(ink(), "B", six);
-		const all6 = await go(ink(), "Ball", six);
-		const today = await go(ink(), "today");
-		const stair: [number, number, number, number] = [540, 400, 480, 270];
-		const round: [number, number, number, number] = [850, 380, 480, 270];
-		const four = st({ extent: 0.4 });
-		const a4 = await go(ink(), "A", four);
-		const all4 = await go(ink(), "Ball", four);
-		contact(
-			"12-B-breaks",
-			[
-				{ page: a6, text: "A LineExtent 0.6", crop: MID },
-				{ page: b6, text: "B LineExtent 0.6 (blocks only)", crop: MID },
-				{ page: all6, text: "B, every kind by its box", crop: MID },
-				{ page: today, text: "Today", crop: MID },
-			],
-			2,
-			W,
+		const frame = async (at: Camera) => {
+			view.draw(at);
+			await view.settled();
+		};
+		return {
+			view,
+			inner,
+			sorted,
+			idOf,
+			frame,
+			read,
+			/** The frame with an effect (or none), once nothing is left building and the hand is at rest. */
+			async drawn(
+				effect: Partial<SketchbookEffectSettings> | undefined,
+				at: Camera,
+			): Promise<Uint8Array> {
+				view.setLighting(lit(effect));
+				// Until nothing is left building: a pipeline built away from the
+				// frame may take longer than many frames do.
+				// A build done may ask for the next (the strokes, once the page's
+				// passes are built): again until a frame asks for none.
+				for (let round = 0; round < 8; round++) {
+					for (let i = 0; i < 600 && (i < 2 || inner.building.size > 0); i++) {
+						await frame(at);
+						if (inner.building.size > 0) await new Promise((r) => setTimeout(r, 20));
+					}
+					await view.pipelinesReady();
+					await frame(at);
+					if (inner.building.size === 0) break;
+				}
+				for (let i = 0; i < 24; i++) await frame(at);
+				return read();
+			},
+			/** The scene with made parts' styles given again. */
+			restyle(parts: Made[]) {
+				// Each made part again, by its place in the list.
+				const again = stylesOf(parts, (m) => idOf(made[parts.indexOf(m)]));
+				view.setScene({ ...place, sketchStyles: again.styles, sketchIgnore: again.ignore });
+			},
+		};
+	}
+
+	it("draws no stroke at the defaults, and shapes the lines and nothing else with a control", {
+		timeout: 600_000,
+	}, async () => {
+		const v = await viewOf(shapes(), 960, 640);
+		const plain = await v.drawn({ ...LINES }, SHAPES_AT);
+		expect(v.view.stats().sketchStyles).toBeUndefined();
+		expect(v.inner.sketchStrokes).toBe(null);
+		// Said at their defaults: the same frame.
+		const said = await v.drawn(
+			{
+				...LINES,
+				lineExtent: 1,
+				lineFade: "None",
+				lineOvershoot: 0,
+				linePressure: "Even",
+				brushTexture: "Dry",
+			},
+			SHAPES_AT,
 		);
-		note(
-			"12-B-breaks.png — LineExtent 0.6: A; B on blocks only (other kinds whole); B with every kind taken as its box; today",
-		);
-		contact(
-			"13-A-vs-B-zoom",
-			[
-				{ page: a6, text: "A: stair, ladder (2x)", crop: stair, zoom: 2 },
-				{ page: b6, text: "B: stair, ladder (2x)", crop: stair, zoom: 2 },
-				{ page: a4, text: "A LineExtent 0.4: wedges, cylinders, ball (2x)", crop: round, zoom: 2 },
-				{ page: all4, text: "B by box, 0.4: the same (2x)", crop: round, zoom: 2 },
-			],
-			2,
-			W,
-		);
-		note(
-			"13-A-vs-B-zoom.png — At 2x: A then B at LineExtent 0.6 on the stair and ladder; A then B-by-box at LineExtent 0.4 on the wedge, corner wedge, cylinders and ball",
-		);
-		note(`(shapes: ${s.sorted.length} parts, ${s.segments} stroke segments)`);
+		expect(differing(plain, said)).toBe(0);
+		// Shorter lines: lighter lines.
+		const shorter = await v.drawn({ ...LINES, lineExtent: 0.5 }, SHAPES_AT);
+		expect(v.view.stats().sketchStyles?.stroked).toBeGreaterThan(20);
+		const was = luminance(plain, shorter);
+		const now = luminance(shorter, plain);
+		expect(now.lines).toBeGreaterThan(was.lines + 5);
+		expect(now.mean).toBeGreaterThan(was.mean);
+		// No lines at all, no strokes.
+		await v.drawn({ ...LINES, lineExtent: 0.5, outlinesTransparency: 1 }, SHAPES_AT);
+		expect(v.view.stats().sketchStyles).toBeUndefined();
+		v.view.destroy();
 	});
 
-	it.skipIf(!wants("instances"))("draws the per-part sheets", { timeout: 1_800_000 }, async () => {
-		const effect: StrokeResolved = {
-			...STROKE_DEFAULTS,
-			lineStyle: "Ink",
-			lineWidth: SKETCHBOOK_DEFAULTS.lineWidth,
-		};
-		/**
-		 * A page with per-part styles: each part's settings resolved through the
-		 * cascade (its own style, its Models' innermost first, its material's,
-		 * the effect's), a slot for each distinct set, and a page drawn for each
-		 * distinct look, each pixel taken from its owner's.
-		 */
-		const perPart = async (
-			s: Drawn,
-			method: Method,
-			cascade: {
-				models?: Record<string, Over>;
-				parts?: Record<string, Over>;
-				materials?: Record<string, Over>;
-			},
-			base: (more: Partial<SketchbookSettings>) => SketchbookSettings,
-		) => {
-			const resolved = s.sorted.map((m) => {
-				const part = m.models && m.name ? cascade.parts?.[`${m.models[0]}.${m.name}`] : undefined;
-				const models = (m.models ?? [])
-					.map((n) => cascade.models?.[n])
-					.filter((o): o is Over => !!o);
-				const material = m.material ? cascade.materials?.[m.material] : undefined;
-				const stroke = resolveStroke(
-					effect,
-					material?.stroke,
-					[part, ...models].filter((o): o is Over => !!o).map((o) => o.stroke ?? {}),
+	it("draws a part's own style, keeps what is kept and paints what a nearer Paint says", {
+		timeout: 600_000,
+	}, async () => {
+		const made = houses([-10, 0, 10]);
+		const v = await viewOf(made, 960, 640);
+		const plain = await v.drawn(undefined, HOUSES_AT);
+		const page = await v.drawn({}, HOUSES_AT);
+		const inA = (m: Made) => m.models?.[0] === "HouseA";
+		// HouseA's every part kept: the frame's own pixels there, and the page elsewhere.
+		v.restyle(made.map((m) => (inA(m) ? { ...m, style: { Keep: "Keep" } } : m)));
+		const kept = await v.drawn({}, HOUSES_AT);
+		expect(v.view.stats().sketchStyles?.looks).toBe(0);
+		const body = made.find((m) => inA(m) && m.name === "Body") as Made;
+		const r = onScreen(body, HOUSES_AT, 960, 640, 0.25);
+		expect(differingIn(kept, plain, r, 960)).toBe(0);
+		expect(differingIn(page, plain, r, 960)).toBeGreaterThan(0);
+		// Its door painted again by a style of its own: the page's door.
+		v.restyle(
+			made.map((m) =>
+				inA(m) ? { ...m, style: { Keep: m.name === "Door" ? "Paint" : "Keep" } } : m,
+			),
+		);
+		const painted = await v.drawn({}, HOUSES_AT);
+		const door = made.find((m) => inA(m) && m.name === "Door") as Made;
+		const d = onScreen(door, HOUSES_AT, 960, 640, 0.25);
+		expect(differingIn(painted, page, d, 960)).toBe(0);
+		// The rest of the house still the frame's own, but round the door, whose line is the page's.
+		expect(differingIn(painted, plain, r, 960, onScreen(door, HOUSES_AT, 960, 640, -0.3))).toBe(0);
+		// HouseB's own ink and line style: its lines change, HouseA's do not.
+		v.restyle(
+			made.map((m) =>
+				m.models?.[0] === "HouseB"
+					? { ...m, style: { LineColor: [200, 30, 30], LineStyle: "Technical" } }
+					: m,
+			),
+		);
+		const red = await v.drawn({ ...LINES }, HOUSES_AT);
+		v.restyle(made);
+		const ink = await v.drawn({ ...LINES }, HOUSES_AT);
+		const bodyB = made.find((m) => m.models?.[0] === "HouseB" && m.name === "Body") as Made;
+		const around = onScreen(bodyB, HOUSES_AT, 960, 640, -0.08);
+		expect(redness(red, around, 960)).toBeGreaterThan(redness(ink, around, 960) + 2);
+		const aroundA = onScreen(body, HOUSES_AT, 960, 640, -0.08);
+		// But for HouseB's bush, which stands by HouseA's side.
+		const bush = made.find((m) => m.models?.[0] === "HouseB" && m.name === "Bush") as Made;
+		expect(differingIn(red, ink, aroundA, 960, onScreen(bush, HOUSES_AT, 960, 640, -0.3))).toBe(0);
+		v.view.destroy();
+	});
+
+	it.skipIf(!BASE)(
+		"draws the earlier tree's frames byte for byte at the defaults",
+		{ timeout: 1_800_000 },
+		async () => {
+			for (const [scene, made, at] of [
+				["shapes", shapes(), SHAPES_AT],
+				["houses", houses([-10, 0, 10]), HOUSES_AT],
+				["city", city(), CITY_AT],
+			] as [string, Made[], Camera][])
+				for (const [width, height] of SIZES) {
+					const base = await viewOf(made, width, height, BASE);
+					const ours = await viewOf(made, width, height);
+					for (const [name, effect] of [
+						["no effect", undefined],
+						["the effect at its defaults", {}],
+						["lines alone", LINES],
+					] as [string, Partial<SketchbookEffectSettings> | undefined][]) {
+						const a = await base.drawn(effect, at);
+						const b = await ours.drawn(effect, at);
+						const same = differing(a, b);
+						note(
+							`byte-identical ${scene} ${width}×${height}, ${name}: ${same === 0 ? "yes" : `NO (${same} bytes differ)`}; mean luminance ${luminance(a).mean.toFixed(3)} / ${luminance(b).mean.toFixed(3)}`,
+						);
+						expect(same).toBe(0);
+					}
+					base.view.destroy();
+					ours.view.destroy();
+				}
+		},
+	);
+
+	const ONE = (more: Partial<SketchbookEffectSettings>) => ({ ...LINES, ...more });
+	const BRUSH = (more: Partial<SketchbookEffectSettings>) => ({
+		...LINES,
+		lineStyle: "Brush" as const,
+		...more,
+	});
+	const CONTROLS: [string, Partial<SketchbookEffectSettings>][] = [
+		["Today Ink", ONE({})],
+		["LineExtent 0.6", ONE({ lineExtent: 0.6 })],
+		["LineFade Ends 30%", ONE({ lineFade: "Ends", lineFadeLength: 0.3 })],
+		["LineFade Centre 0.5", ONE({ lineFade: "Centre", lineFadeLength: 0.5 })],
+		["LineOvershoot 12", ONE({ lineOvershoot: 12 })],
+		["LinePressure Taper", ONE({ linePressure: "Taper" })],
+		["LinePressure Swell", ONE({ linePressure: "Swell" })],
+		["Extent .85 + Overshoot 10", ONE({ lineExtent: 0.85, lineOvershoot: 10 })],
+		["Today Brush", BRUSH({})],
+		["Brush Dry", BRUSH({ brushTexture: "Dry" })],
+		["Brush Wet", BRUSH({ brushTexture: "Wet" })],
+		["Brush Dry + Taper", BRUSH({ brushTexture: "Dry", linePressure: "Taper" })],
+	];
+
+	it.skipIf(!OUT || !wants("sheets"))(
+		"draws each control's sheet",
+		{ timeout: 3_600_000 },
+		async () => {
+			for (const [width, height] of SIZES) {
+				const v = await viewOf(shapes(), width, height);
+				const tiles: Tile[] = [];
+				const crop: [number, number, number, number] = [
+					Math.round(width * 0.25),
+					Math.round(height * 0.25),
+					Math.round(width * 0.5),
+					Math.round(height * 0.5),
+				];
+				note("");
+				note(
+					`Controls on the shapes, lines alone, ${width}×${height}: mean luminance of the frame / of its line pixels (0–255), against today's`,
 				);
-				const look = Object.assign(
-					{},
-					material?.look,
-					...[...models].reverse().map((o) => o.look ?? {}),
-					part?.look,
-				) as Partial<SketchbookSettings>;
-				return { ...stroke, look };
-			});
-			const { slots, byPart } = strokeSlots(effect, resolved);
-			const lookOf = (x: StrokeResolved & { look?: Partial<SketchbookSettings> }) =>
-				JSON.stringify({ lineStyle: x.lineStyle, lineWidth: x.lineWidth, ...(x.look ?? {}) });
-			const looks = [...new Set(slots.map(lookOf))];
-			const pages = new Map<string, Uint8Array>();
-			for (const look of looks)
-				pages.set(
-					look,
-					(await s.page(base(JSON.parse(look)), method, slots, byPart)) as Uint8Array,
-				);
-			if (looks.length === 1) return pages.get(looks[0]) as Uint8Array;
-			// A surface is its own part's look; a line on it, where the nearer part
-			// within three pixels draws one, that part's: the rule where two styles meet.
-			const own = await s.owners(0);
-			const near = await s.owners(3);
-			const pageOf = (o: number) =>
-				pages.get(o >= 0 ? lookOf(slots[byPart[o]]) : lookOf(effect)) as Uint8Array;
-			const L = (p: Uint8Array, i: number) => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-			const out = new Uint8Array(W * H * 4);
-			for (let i = 0; i < W * H; i++) {
-				const mine = pageOf(own[i]);
-				const nearer = pageOf(near[i]);
-				const from = nearer !== mine && L(nearer, i * 4) < L(mine, i * 4) - 30 ? nearer : mine;
-				out.set(from.subarray(i * 4, i * 4 + 4), i * 4);
+				let today: Uint8Array | null = null;
+				let todayBrush: Uint8Array | null = null;
+				for (const [name, effect] of CONTROLS) {
+					const page = await v.drawn(effect, SHAPES_AT);
+					if (name === "Today Ink") today = page;
+					if (name === "Today Brush") todayBrush = page;
+					const against = (
+						name.startsWith("Brush") || name === "Today Brush" ? todayBrush : today
+					) as Uint8Array;
+					const was = luminance(against, page);
+					const now = luminance(page, against);
+					note(
+						`| ${name} | ${now.mean.toFixed(2)} (today ${was.mean.toFixed(2)}) | ${now.lines.toFixed(2)} (today ${was.lines.toFixed(2)}) | stroked parts ${v.view.stats().sketchStyles?.stroked ?? 0} |`,
+					);
+					tiles.push({ page, text: name, crop });
+				}
+				contact(`controls-${width}x${height}`, tiles, 4, width);
+				note(`controls-${width}x${height}.png — ${CONTROLS.map((c) => c[0]).join(" / ")}`);
+				v.view.destroy();
 			}
-			return out;
+		},
+	);
+
+	it.skipIf(!OUT || !wants("cascade"))(
+		"draws the cascade's sheet",
+		{ timeout: 3_600_000 },
+		async () => {
+			const base = houses([-10, 0, 10]);
+			// HouseA: its Model's style, Extent .7 + Ends 20%. HouseB: Brush, Dry, Taper,
+			// its Chimney's own Keep. HouseC: tagged, its Door painted by a style of its own.
+			// Wood's SketchbookMaterialProperties: LineFade Centre (every door).
+			const made = base.map((m): Made => {
+				const house = m.models?.[0];
+				if (house === "HouseA")
+					return { ...m, style: { LineExtent: 0.7, LineFade: "Ends", LineFadeLength: 0.2 } };
+				if (house === "HouseB")
+					return {
+						...m,
+						style:
+							m.name === "Chimney"
+								? { LineStyle: "Brush", BrushTexture: "Dry", LinePressure: "Taper", Keep: "Keep" }
+								: {
+										LineStyle: "Brush",
+										BrushTexture: "Dry",
+										LinePressure: "Taper",
+										LineColor: [120, 40, 30],
+									},
+					};
+				if (house === "HouseC")
+					return m.name === "Door"
+						? { ...m, tagged: true, style: { Keep: "Paint" } }
+						: { ...m, tagged: true, style: { Keep: "Keep" } };
+				return m;
+			});
+			const wood = { Wood: { lineFade: "Centre" as const, lineFadeLength: 0.5 } };
+			for (const [width, height] of SIZES) {
+				const v = await viewOf(made, width, height);
+				const tiles: Tile[] = [];
+				const crop: [number, number, number, number] = [
+					0,
+					Math.round(height * 0.2),
+					width,
+					Math.round(height * 0.6),
+				];
+				const plainView = await viewOf(base, width, height);
+				const today = await plainView.drawn({}, HOUSES_AT);
+				plainView.view.destroy();
+				const lines = await v.drawn({ ...LINES, materials: wood }, HOUSES_AT);
+				const statsLines = v.view.stats().sketchStyles;
+				const full = await v.drawn({ materials: wood }, HOUSES_AT);
+				const statsFull = v.view.stats().sketchStyles;
+				tiles.push({ page: today, text: "Today, full page", crop });
+				tiles.push({ page: lines, text: "Cascade, lines alone", crop });
+				tiles.push({ page: full, text: "Cascade, full page", crop });
+				contact(`cascade-${width}x${height}`, tiles, 1, width);
+				note("");
+				note(
+					`cascade-${width}x${height}.png — today; the cascade lines alone; full page. HouseA Extent .7 + Ends 20% (Model style); HouseB Brush Dry Taper, red-brown ink, its Chimney kept; HouseC tagged, its Door painted (Keep Paint); Wood: LineFade Centre .5. Looks ${statsFull?.looks}, stroked parts ${statsFull?.stroked}, joined edges ${statsFull?.joined}; lines alone: ${JSON.stringify(statsLines)}. Mean luminance today ${luminance(today).mean.toFixed(2)}, cascade ${luminance(full).mean.toFixed(2)}.`,
+				);
+				v.view.destroy();
+			}
+		},
+	);
+
+	it.skipIf(!OUT || !wants("cost"))("times the strokes", { timeout: 3_600_000 }, async () => {
+		const proto = SketchStrokes.prototype as unknown as { draw: (...args: unknown[]) => unknown };
+		const draw = proto.draw;
+		let stamps: [GPURenderPassTimestampWrites, GPURenderPassTimestampWrites] | null = null;
+		proto.draw = function (this: unknown, ...args: unknown[]) {
+			if (stamps) {
+				args[6] = stamps[0];
+				args[7] = stamps[1];
+			}
+			return draw.apply(this, args);
 		};
-		const two = await drawScene(houses([-6, 6]), camera([0, 9, 19], [0, 3.2, -3]), W, H);
-		const twoModels = {
-			models: {
-				HouseA: { stroke: { extent: 0.7, fade: "Ends", fadeLength: 0.2 } } as Over,
-				HouseB: { stroke: { lineStyle: "Brush", brush: "Dry", pressure: "Taper" } } as Over,
-			},
-		};
-		const today = (await two.page(ink(), "today", [STROKE_DEFAULTS])) as Uint8Array;
-		contact(
-			"14-per-instance",
-			[
-				{ page: today, text: "Today: no styles", crop: WIDE },
-				{
-					page: await perPart(two, "A", twoModels, ink),
-					text: "A: HouseA Extent .7 Ends 20%; HouseB Brush Dry Taper",
-					crop: WIDE,
-				},
-				{ page: await perPart(two, "B", twoModels, ink), text: "B: the same styles", crop: WIDE },
-				{
-					page: await perPart(two, "A", twoModels, fullPage),
-					text: "A: the same, full page",
-					crop: WIDE,
-				},
-			],
-			2,
-			W,
+		note("");
+		note(
+			"GPU time, Dawn, timestamp queries, median of 40 frames at rest. Post: the frame's post passes (composite, the page's steps, the page). Strokes: the strokes and combine passes alone.",
 		);
 		note(
-			"14-per-instance.png — Two Models, each with a SketchbookStyle: HouseA LineExtent 0.7 + LineFade Ends 20%; HouseB LineStyle Brush + BrushTexture Dry + LinePressure Taper. Today, A, B, A on the full page",
+			"| Scene | Size | Lines by | Post today | Post with | Strokes + combine | Stroked parts | Segments drawn |",
 		);
-		const cascade = {
-			models: { HouseB: { stroke: { extent: 0.6 } } as Over },
-			parts: { "HouseB.Chimney": { stroke: { lineWidth: 4 } } as Over },
-			materials: { Wood: { stroke: { fade: "Centre", fadeLength: 0.3 } } as Over },
-		};
-		const aCas = await perPart(two, "A", cascade, ink);
-		contact(
-			"15-cascade",
-			[
-				{ page: aCas, text: "A cascade", crop: WIDE },
-				{ page: await perPart(two, "B", cascade, ink), text: "B cascade", crop: WIDE },
-				{
-					page: await perPart(two, "A", cascade, fullPage),
-					text: "A cascade, full page",
-					crop: WIDE,
-				},
-				{ page: aCas, text: "A: HouseB at 2x", crop: [905, 395, 480, 270], zoom: 2 },
-			],
-			2,
-			W,
-		);
-		note(
-			"15-cascade.png — The effect: Ink, whole edges. HouseB's Model style overrides only LineExtent (0.6); its Chimney's own style overrides only LineWidth (4); both doors are Wood, whose SketchbookMaterialProperties overrides only LineFade (Centre 0.3). A, B, A on the full page, HouseB at 2x",
-		);
-		const three = await drawScene(houses([-10, 0, 10]), camera([0, 11, 25], [0, 3.2, -3]), W, H);
-		const mixed = {
-			models: {
-				HouseA: {
-					look: { lineStyle: "Charcoal", hatchStyle: "Stipple", shadingStyle: "Pastel" },
-				} as Over,
-				HouseB: { look: { lineStyle: "Ink", hatchStyle: "Crosshatch" } } as Over,
-				HouseC: {
-					look: {
-						palette: "Sepia",
-						lineStyle: "Pencil",
-						hatchStyle: "Parallel",
-						shadingStyle: "Pencil",
-					},
-					stroke: { extent: 0.85, overshoot: 8 },
-				} as Over,
-			},
-		};
-		const todayThree = (await three.page(fullPage(), "today", [STROKE_DEFAULTS])) as Uint8Array;
-		const mixedA = await perPart(three, "A", mixed, fullPage);
-		contact(
-			"17-mixed-styles",
-			[
-				{ page: todayThree, text: "Today: the effect's look everywhere", crop: WIDE },
-				{
-					page: mixedA,
-					text: "Charcoal+Stipple+Pastel / Ink+Crosshatch / Sepia Pencil",
-					crop: WIDE,
-				},
-				{ page: mixedA, text: "HouseA and HouseB at 2x", crop: [580, 380, 480, 270], zoom: 2 },
-				{ page: mixedA, text: "HouseC at 2x", crop: [965, 380, 480, 270], zoom: 2 },
-			],
-			2,
-			W,
-		);
-		note(
-			"17-mixed-styles.png — Whole looks per Model, full page: HouseA LineStyle Charcoal + HatchStyle Stipple + ShadingStyle Pastel; HouseB Ink + Crosshatch (the effect's); HouseC Palette Sepia + LineStyle Pencil + HatchStyle Parallel + ShadingStyle Pencil, LineExtent 0.85 and LineOvershoot 8 (method A). Paper, edge fade and sky stay the effect's. Mocked: each pixel from its owner's page",
-		);
+		note("|---|---|---|---|---|---|---|---|");
+		const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+		try {
+			for (const [scene, made, at] of [
+				["shapes", shapes(), SHAPES_AT],
+				["city of 19,600 blocks", city(), CITY_AT],
+			] as [string, Made[], Camera][])
+				for (const [width, height] of SIZES) {
+					const styled = made.map((m, k) =>
+						k % 7 === 3
+							? { ...m, style: { LineExtent: 0.7, LineFade: "Ends", LineFadeLength: 0.2 } }
+							: m,
+					);
+					for (const [by, parts, effect] of [
+						["the effect", made, { lineExtent: 0.7, lineFade: "Ends", lineFadeLength: 0.2 }],
+						["styles on a seventh", styled, {}],
+					] as [string, Made[], Partial<SketchbookEffectSettings>][]) {
+						const v = await viewOf(parts, width, height);
+						const device = v.inner.device;
+						if (!device.features.has("timestamp-query")) {
+							note("No timestamp queries on this adapter.");
+							return;
+						}
+						const queries = device.createQuerySet({ type: "timestamp", count: 4 });
+						const resolved = device.createBuffer({ size: 32, usage: 0x200 | 0x04 });
+						const readOut = device.createBuffer({ size: 32, usage: 0x08 | 0x01 });
+						const post = async (e: Partial<SketchbookEffectSettings>, timed: boolean) => {
+							await v.drawn(e, at);
+							const posts: number[] = [];
+							const strokes: number[] = [];
+							stamps = timed
+								? [
+										{ querySet: queries, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 },
+										{ querySet: queries, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 },
+									]
+								: null;
+							for (let i = 0; i < 50; i++) {
+								await v.frame(at);
+								const gpu = v.view.stats().gpu;
+								if (timed) {
+									const encoder = device.createCommandEncoder();
+									encoder.resolveQuerySet(queries, 0, 4, resolved, 0);
+									encoder.copyBufferToBuffer(resolved, 0, readOut, 0, 32);
+									device.queue.submit([encoder.finish()]);
+									await readOut.mapAsync(0x01);
+									const t = new BigInt64Array(readOut.getMappedRange().slice(0));
+									readOut.unmap();
+									if (i >= 10) strokes.push(Number(t[1] - t[0] + t[3] - t[2]) / 1e6);
+								}
+								if (i >= 10 && gpu) posts.push(gpu.post);
+							}
+							stamps = null;
+							return { post: median(posts), strokes: strokes.length ? median(strokes) : 0 };
+						};
+						const today = await post({ ...LINES }, false);
+						const withIt = await post({ ...LINES, ...effect }, true);
+						const stats = v.view.stats().sketchStyles;
+						const segments = (v.inner.sketchStrokes as SketchStrokes | null)?.segments ?? 0;
+						note(
+							`| ${scene} | ${width}×${height} | ${by} | ${today.post.toFixed(3)} ms | ${withIt.post.toFixed(3)} ms | ${withIt.strokes.toFixed(3)} ms | ${stats?.stroked ?? 0} | ${segments.toLocaleString("en-GB")} |`,
+						);
+						v.view.destroy();
+					}
+				}
+		} finally {
+			proto.draw = draw;
+		}
 	});
 
 	for (const [speed, step, drop] of [
 		["fast", 0.006, 0.04],
 		["slow", 0.0004, 0.003],
 	] as const)
-		it.skipIf(!wants("motion"))(
+		it.skipIf(!OUT || !wants("motion"))(
 			`checks strokes in motion (${speed})`,
 			{ timeout: 1_800_000 },
 			async () => {
@@ -1305,216 +1301,97 @@ describe.skipIf(!OUT || !found)("SketchbookEffect's line controls: the concept's
 						target,
 					);
 				};
-				const s = await drawScene(shapes(), orbit(0), W, H);
-				const style = st({ extent: 0.7, fade: "Ends", fadeLength: 0.2 });
-				const runs: [string, Method, SketchbookSettings, StrokeStyle][] = [
-					["Today Ink", "today", ink(), STROKE_DEFAULTS],
-					["A Ink, Extent .7 Ends 20%", "A", ink(), style],
-					["B Ink, Extent .7 Ends 20%", "B", ink(), style],
-					["Today Brush", "today", brush(), STROKE_DEFAULTS],
-					["A Brush, Dry + Taper", "A", brush(), st({ brush: "Dry", pressure: "Taper" })],
-					["B Brush, Dry + Taper", "B", brush(), st({ brush: "Dry", pressure: "Taper" })],
+				const runs: [string, Partial<SketchbookEffectSettings>][] = [
+					["Today Ink", ONE({})],
+					[
+						"Ink, Extent .7 Ends 20%",
+						ONE({ lineExtent: 0.7, lineFade: "Ends", lineFadeLength: 0.2 }),
+					],
+					["Today Brush", BRUSH({})],
+					["Brush, Dry + Taper", BRUSH({ brushTexture: "Dry", linePressure: "Taper" })],
 				];
-				const frames = new Map<string, Uint8Array[]>();
-				for (let k = 0; k < 6; k++) {
-					await s.at(orbit(k));
-					for (const [name, method, settings, sty] of runs) {
-						const list = frames.get(name) ?? [];
-						list.push((await s.page(settings, method, [sty])) as Uint8Array);
-						frames.set(name, list);
-					}
-				}
 				note("");
 				note(
-					`Motion, ${speed}: 6 frames, the camera orbiting ${((step * 180) / Math.PI).toFixed(3)}° and dropping ${drop} studs a frame (about ${speed === "fast" ? "6" : "0.4"} px of movement at the shapes), each frame at rest (no trail). ΔL in 0–255 luminance, the mean of the 5 frame pairs.`,
+					`Motion, ${speed}: 6 frames drawn in turn as the camera orbits ${((step * 180) / Math.PI).toFixed(3)}° and drops ${drop} studs a frame (the view's own moving frames: steadied hand and trail), 1920×1080. ΔL: luminance 0–255, the mean of the 5 frame pairs.`,
 				);
 				note("| Lines | mean ΔL, whole frame | mean ΔL, line pixels | 99.9th percentile ΔL |");
 				note("|---|---|---|---|");
-				for (const [name] of runs) {
-					const list = frames.get(name) as Uint8Array[];
+				const v = await viewOf(shapes(), 1920, 1080);
+				for (const [name, effect] of runs) {
+					await v.drawn(effect, orbit(0));
+					const list: Uint8Array[] = [];
+					for (let k = 0; k < 6; k++) {
+						await v.frame(orbit(k));
+						list.push(await v.read());
+					}
 					const ds = list.slice(1).map((f, k) => difference(list[k], f));
 					const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 					note(
 						`| ${name} | ${mean(ds.map((d) => d.mean)).toFixed(3)} | ${mean(ds.map((d) => d.lines)).toFixed(2)} | ${mean(ds.map((d) => d.p999)).toFixed(1)} |`,
 					);
 				}
-				note("");
-				for (const group of [runs.slice(0, 3), runs.slice(3)]) {
-					const tiles: Tile[] = [];
-					const crop: [number, number, number, number] = [700, 420, 320, 180];
-					for (const [name] of group) {
-						const list = frames.get(name) as Uint8Array[];
-						list.forEach((page, k) => {
-							tiles.push({ page, text: k === 0 ? name.split(",")[0] : `${k + 1}`, crop });
-						});
-						list.slice(1).forEach((page, k) => {
-							const d = new Uint8Array(page.length);
-							for (let i = 0; i < page.length; i += 4) {
-								const v = Math.min(
-									255,
-									Math.abs(page[i] + page[i + 1] - list[k][i] - list[k][i + 1]) * 2,
-								);
-								d.set([255 - v, 255 - v, 255 - v, 255], i);
-							}
-							tiles.push({ page: d, text: `${k + 1}-${k + 2}`, crop });
-						});
-						tiles.push({ page: new Uint8Array(W * H * 4).fill(255), text: " ", crop });
-					}
-					const which = group[0][0].includes("Brush") ? "brush" : "ink";
-					contact(`16-motion-${speed}-${which}`, tiles, 6, W);
-					note(
-						`16-motion-${speed}-${which}.png — ${group.map((g) => g[0]).join(" / ")}: each two rows, six consecutive frames, then the five differences ×4 (white: no change); a 320×180 crop at 1:1`,
-					);
-				}
+				v.view.destroy();
 			},
 		);
-
-	it.skipIf(!wants("cost"))("times each method", { timeout: 1_800_000 }, async () => {
-		note("");
-		note(
-			"GPU time: Dawn on this desktop's GPU, timestamp queries, median of 40 frames. Today's: the edges and page passes. A adds its strokes and combine passes; B its id pass (every part drawn again) and its estimate.",
-		);
-		note(
-			"| Scene | Size | Today (edges + page) | A adds (strokes + combine) | B adds (id + estimate) | A's segments | A's segment memory, prototype |",
-		);
-		note("|---|---|---|---|---|---|---|");
-		for (const [name, made, cam] of [
-			["shapes", shapes(), camera([-3, 13, 30], [-1.5, 1.5, -2])],
-			["city of 19,600 blocks", city(), camera([-430, 150, -430], [0, 0, 0])],
-		] as [string, Made[], Camera][])
-			for (const [width, height] of [
-				[1920, 1080],
-				[2732, 2048],
-			]) {
-				const s = await drawScene(made, cam, width, height);
-				const device = s.device;
-				if (!device.features.has("timestamp-query")) {
-					note("No timestamp queries on this adapter.");
-					return;
-				}
-				if (width === 1920 && name.startsWith("city"))
-					savePng("pages/city-plain", await s.colour(), width, height);
-				const names = ["edges", "page", "id", "strokes", "combine", "approx"];
-				const queries = device.createQuerySet({ type: "timestamp", count: names.length * 2 });
-				const resolved = device.createBuffer({ size: names.length * 16, usage: 0x200 | 0x04 });
-				const read = device.createBuffer({ size: names.length * 16, usage: 0x08 | 0x01 });
-				const time: Timer = (pass) => ({
-					querySet: queries,
-					beginningOfPassWriteIndex: names.indexOf(pass) * 2,
-					endOfPassWriteIndex: names.indexOf(pass) * 2 + 1,
-				});
-				const style = st({ extent: 0.7, fade: "Ends", fadeLength: 0.2 });
-				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
-				const ms: Record<string, number> = {};
-				for (const method of ["A", "B"] as const) {
-					const samples: number[][] = names.map(() => []);
-					for (let i = 0; i < 50; i++) {
-						await s.page(ink(), method, [style], undefined, time);
-						const encoder = device.createCommandEncoder();
-						encoder.resolveQuerySet(queries, 0, names.length * 2, resolved, 0);
-						encoder.copyBufferToBuffer(resolved, 0, read, 0, names.length * 16);
-						device.queue.submit([encoder.finish()]);
-						await read.mapAsync(0x01);
-						const stamps = new BigInt64Array(read.getMappedRange().slice(0));
-						read.unmap();
-						if (i < 10) continue;
-						names.forEach((_, k) => {
-							samples[k].push(Number(stamps[k * 2 + 1] - stamps[k * 2]) / 1e6);
-						});
-					}
-					const keep = method === "A" ? ["edges", "page", "strokes", "combine"] : ["id", "approx"];
-					names.forEach((n, k) => {
-						if (keep.includes(n)) ms[n] = median(samples[k]);
-					});
-				}
-				const mb = (s.segments * STROKE_FLOATS * 4) / 1e6;
-				note(
-					`| ${name} | ${width}×${height} | ${(ms.edges + ms.page).toFixed(3)} ms | +${(ms.strokes + ms.combine).toFixed(3)} ms (${ms.strokes.toFixed(3)} + ${ms.combine.toFixed(3)}) | +${(ms.id + ms.approx).toFixed(3)} ms (${ms.id.toFixed(3)} + ${ms.approx.toFixed(3)}) | ${s.segments.toLocaleString("en-GB")} | ${mb.toFixed(2)} MB |`,
-				);
-			}
-	});
 });
 
-// Not gated: the concept's arithmetic.
-describe("the line controls' arithmetic", () => {
-	it("leaves today's lines whole at the defaults", () => {
-		for (const u of [0, 0.001, 0.2, 0.5, 0.999, 1]) expect(strokeKept(STROKE_DEFAULTS, u)).toBe(1);
-	});
-
-	it("draws the middle share of an edge for LineExtent", () => {
-		const s = { ...STROKE_DEFAULTS, extent: 0.6 };
-		expect(strokeKept(s, 0.5)).toBe(1);
-		expect(strokeKept(s, 0.19)).toBe(0);
-		expect(strokeKept(s, 0.81)).toBe(0);
-	});
-
-	it("fades the ends over LineFadeLength", () => {
-		const s = { ...STROKE_DEFAULTS, fade: "Ends" as const, fadeLength: 0.2 };
-		expect(strokeKept(s, 0)).toBe(0);
-		expect(strokeKept(s, 0.5)).toBe(1);
-		expect(strokeKept(s, 0.1)).toBeCloseTo(0.5, 5);
-	});
-
-	it("finds a block's twelve edges, a wedge's nine, a corner wedge's eight, a cylinder's two rims, a ball's none", () => {
-		expect(kindChains("block")).toHaveLength(12);
-		expect(kindChains("wedge")).toHaveLength(9);
-		expect(kindChains("cornerWedge")).toHaveLength(8);
-		const rims = kindChains("cylinder");
-		expect(rims).toHaveLength(2);
-		expect(rims.every((c) => c.closed && c.points.length === 32)).toBe(true);
-		expect(kindChains("ball")).toHaveLength(0);
-		expect(unitChains(meshFor("block")).every((c) => !c.closed && c.points.length === 2)).toBe(
-			true,
+/** Where a made part is on the screen: its box's corners' rectangle, drawn in by `inset` of its size each side (out, under 0). */
+function onScreen(m: Made, at: Camera, width: number, height: number, inset: number) {
+	const f = 1 / Math.tan((at.fovY ?? FOV_Y) / 2);
+	const fwd = at.at.map((v, k) => v - at.eye[k]);
+	const n = Math.hypot(...fwd);
+	const z = fwd.map((v) => v / n);
+	const xr = [z[2] * 1 - 0, 0, -z[0]];
+	const xn = Math.hypot(...xr);
+	const x = [-xr[0] / xn, 0, -xr[2] / xn];
+	const y = [x[1] * z[2] - x[2] * z[1], x[2] * z[0] - x[0] * z[2], x[0] * z[1] - x[1] * z[0]];
+	const xs: number[] = [];
+	const ys: number[] = [];
+	for (let c = 0; c < 8; c++) {
+		const local = [(c & 1) - 0.5, ((c >> 1) & 1) - 0.5, ((c >> 2) & 1) - 0.5];
+		const p = [0, 1, 2].map(
+			(k) => m.at[k] + m.axes[k] * local[0] + m.axes[3 + k] * local[1] + m.axes[6 + k] * local[2],
 		);
-	});
-
-	it("resolves each setting from the most specific object that overrides it", () => {
-		const effect: StrokeResolved = { ...STROKE_DEFAULTS, lineStyle: "Ink", lineWidth: 1.6 };
-		const material: StrokeOverrides = { fade: "Centre", extent: 0.9 };
-		const model: StrokeOverrides = { extent: 0.6 };
-		const outer: StrokeOverrides = { extent: 0.5, lineStyle: "Brush" };
-		const part: StrokeOverrides = { lineWidth: 4 };
-		expect(resolveStroke(effect, material, [part, model, outer])).toMatchObject({
-			lineWidth: 4,
-			extent: 0.6,
-			lineStyle: "Brush",
-			fade: "Centre",
-			pressure: "Even",
-		});
-	});
-
-	it("gives each distinct resolved style one slot, the effect's slot 0", () => {
-		const effect: StrokeResolved = { ...STROKE_DEFAULTS, lineStyle: "Ink", lineWidth: 1.6 };
-		const a = { ...effect, extent: 0.5 };
-		const { slots, byPart, over } = strokeSlots(effect, [effect, a, { ...a }, effect], 2);
-		expect(slots).toHaveLength(2);
-		expect([...byPart]).toEqual([0, 1, 1, 0]);
-		expect(over).toBe(0);
-		expect(strokeSlots(effect, [a, { ...a, extent: 0.4 }], 2).over).toBe(1);
-	});
-
-	it("lays a block's edges out as segments, u from 0 to 1 along each", () => {
-		const { data, count } = sceneStrokes([
-			{ kind: "block", axes: [2, 0, 0, 0, 2, 0, 0, 0, 2], at: [0, 0, 0], style: 0 },
-		]);
-		expect(count).toBe(12);
-		expect(data.length).toBe(12 * STROKE_FLOATS);
-		expect(data[3]).toBe(0);
-		expect(data[7]).toBe(1);
-		expect(data[8]).toBeCloseTo(2, 5);
-	});
-});
-
-/** The strokes' target as an image, for looking into the prototype: red kept, green claimed, blue own ink. */
-async function debugStrokes(device: GPUDevice, texture: GPUTexture): Promise<void> {
-	const half = new Uint16Array((await readBack(device, texture, 8)).buffer);
-	const f16 = (h: number) => {
-		const e = (h >> 10) & 31;
-		const m = h & 1023;
-		return e === 0 ? m / 16777216 : (1 + m / 1024) * 2 ** (e - 15);
+		const d = p.map((v, k) => v - at.eye[k]);
+		const dz = d[0] * z[0] + d[1] * z[1] + d[2] * z[2];
+		const dx = d[0] * x[0] + d[1] * x[1] + d[2] * x[2];
+		const dy = d[0] * y[0] + d[1] * y[1] + d[2] * y[2];
+		xs.push(((dx / dz) * f * (height / width) * 0.5 + 0.5) * width);
+		ys.push((0.5 - (dy / dz) * f * 0.5) * height);
+	}
+	const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	const [dx, dy] = [(x1 - x0) * inset, (y1 - y0) * inset];
+	const clamp = (v: number, most: number) => Math.min(most, Math.max(0, Math.round(v)));
+	return {
+		x0: clamp(x0 + dx, width),
+		x1: clamp(x1 - dx, width),
+		y0: clamp(y0 + dy, height),
+		y1: clamp(y1 - dy, height),
 	};
-	const out = new Uint8Array((half.length / 4) * 4);
-	for (let i = 0; i < half.length; i += 4)
-		out.set([f16(half[i]) * 255, f16(half[i + 1]) * 255, f16(half[i + 2]) * 255, 255], i);
-	savePng(`debug/strokes-${Date.now()}`, out, texture.width, texture.height);
+}
+
+type Rect = ReturnType<typeof onScreen>;
+
+/** Bytes that differ between two frames within a rectangle. */
+function differingIn(a: Uint8Array, b: Uint8Array, r: Rect, width: number, but?: Rect): number {
+	let n = 0;
+	for (let y = r.y0; y < r.y1; y++)
+		for (let x = r.x0; x < r.x1; x++) {
+			if (but && x >= but.x0 && x < but.x1 && y >= but.y0 && y < but.y1) continue;
+			for (let i = (y * width + x) * 4; i < (y * width + x) * 4 + 4; i++) if (a[i] !== b[i]) n++;
+		}
+	return n;
+}
+
+/** How much redder than green a rectangle is, its mean over the pixels, 0 to 255. */
+function redness(rgba: Uint8Array, r: Rect, width: number): number {
+	let sum = 0;
+	let n = 0;
+	for (let y = r.y0; y < r.y1; y++)
+		for (let x = r.x0; x < r.x1; x++) {
+			const i = (y * width + x) * 4;
+			sum += Math.max(0, rgba[i] - rgba[i + 1]);
+			n++;
+		}
+	return sum / Math.max(1, n);
 }

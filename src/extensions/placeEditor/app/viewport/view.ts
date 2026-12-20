@@ -3890,6 +3890,21 @@ export interface RenderStats {
 	 * laid no glow; absent where the place has nothing glowing or the glow is off.
 	 */
 	glowArea?: number;
+	/**
+	 * A SketchbookEffect's per-part looks in the last page: slots handed out
+	 * (of thirty); parts drawn as the page for want of one, and the looks
+	 * refused (`over`, `overLooks`: past thirty distinct looks, what
+	 * Properties should say); parts whose lines were stroked (their line
+	 * controls not the edges' own whole lines), and their edges one stroke
+	 * with a touching part's. Absent with no page, or with every part the page's.
+	 */
+	sketchStyles?: {
+		looks: number;
+		over: number;
+		overLooks: number;
+		stroked: number;
+		joined: number;
+	};
 }
 
 /** See RenderStats.glowFrames. */

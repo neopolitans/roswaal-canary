@@ -1,112 +1,45 @@
 /**
- * SketchbookEffect's line controls, a concept (1.1.0-rc.2 planning): how a
- * line is drawn along its edge (how much of the edge it runs, how it fades,
- * the hand's pressure, an overshoot past the corner, a brush's texture), set
- * on the effect and per Part or Model by a SketchbookStyle.
+ * SketchbookEffect's line controls (1.1.0-rc.2): how a line is drawn along
+ * its edge, set on the effect and per part (SketchbookStyle, or a
+ * SketchbookMaterialProperties): how much of the edge it runs, how it
+ * fades, the hand's pressure, an overshoot past the corner, a brush's
+ * texture. See SketchbookSettings.lineExtent for the settings and
+ * SketchbookSlotTable for how a part's are worked out.
  *
- * Nothing in the viewer imports this module: a frame is what it was. It is
- * run by tests/sketchbookstrokes.test.ts, which draws contact sheets on Dawn
- * where SKETCHBOOK_MOCKUP names a folder, to choose between two ways of
- * knowing where a line pixel lies along its edge:
+ * Real strokes: each part's feature edges (`unitChains`, from the same unit
+ * meshes the view draws, once a mesh) drawn as screen-aligned quads that
+ * know u, 0 to 1 along the edge, against the place's depth. The edges' own
+ * line (sketchbookEdgesWgsl) is kept where a stroke claims it and scaled by
+ * the stroke's shape; a stroke lays ink of its own only past a corner (an
+ * overshoot) and where a wet brush pools, and only where the edges found a
+ * line. A line no stroke claims (a ball's or a cylinder's side's outline, a
+ * shadow's edge, an edge a few pixels long) stays the edges' own, whole.
  *
- * - A, real strokes: each part's feature edges (`unitChains`, from the same
- *   unit meshes the view draws) drawn as screen-aligned quads that know u,
- *   0 to 1 along the edge, against the place's depth. The detector's line
- *   is kept where a stroke claims it and scaled by the stroke's shape; a
- *   stroke paints ink of its own only past a corner (overshoot) and where a
- *   brush pools or splays, and only where the detector confirms a line.
- *   Lines no stroke claims (a ball's or a cylinder's side's silhouette, a
- *   shadow's edge) stay the detector's, whole.
- * - B, approximate: the detector's line scaled per pixel by a u found from
- *   the part's own box: the part under the line (an id pass), its local
- *   position, the nearest of its box's twelve edges.
+ * The strokes are instanced over the rows the view already holds, a draw's
+ * instances with the chains of its shape: nothing is copied a part. Only the
+ * parts whose slot draws strokes (SketchbookSlotTable.strokes) and only the
+ * runs of them on screen are drawn, and none at all where every line is
+ * whole: the page is then the one drawn before there were these.
  *
- * Both feed the edges target the page already reads (sketchbook.ts), so
- * every LineStyle draws the shaped lines as it draws today's.
+ * Collinear edges of touching parts with one look are one stroke (a stair,
+ * a brick wall): `strokeJoins` finds them on the host, and each edge is told
+ * where it lies along the whole.
  */
 
-import { SCENE_KINDS, type SceneKind } from "../../core/scene.js";
-import { meshFor } from "./geometry.js";
-
-/** How a line fades along its edge. */
-export type StrokeFade = "None" | "Ends" | "Centre";
-/** How the hand presses along a line. */
-export type StrokePressure = "Even" | "Taper" | "Swell";
-/** A brush's texture along its line (LineStyle Brush). */
-export type StrokeBrush = "Smooth" | "Dry" | "Wet" | "Bristle";
-
-export const STROKE_FADES: readonly StrokeFade[] = ["None", "Ends", "Centre"];
-export const STROKE_PRESSURES: readonly StrokePressure[] = ["Even", "Taper", "Swell"];
-export const STROKE_BRUSHES: readonly StrokeBrush[] = ["Smooth", "Dry", "Wet", "Bristle"];
-
-/** One line style, as the proposal's settings name them. */
-export interface StrokeStyle {
-	/** LineExtent: the share of each edge drawn, about its middle; 1 the whole edge. */
-	extent: number;
-	/** LineFade: None, Ends (a fixed share at each end), Centre (from the middle out). */
-	fade: StrokeFade;
-	/** LineFadeLength: for Ends, the share at each end; for Centre, how soon it falls off. */
-	fadeLength: number;
-	/** LineOvershoot: pixels of a view 1080 high a line runs on past each corner. */
-	overshoot: number;
-	/** LinePressure: Even, Taper (heavy to light, one way along the edge), Swell (heavy mid-stroke). */
-	pressure: StrokePressure;
-	/** BrushTexture: Smooth (today's), Dry, Wet (pooled ends), Bristle. */
-	brush: StrokeBrush;
-}
-
-export const STROKE_DEFAULTS: StrokeStyle = {
-	extent: 1,
-	fade: "None",
-	fadeLength: 0.15,
-	overshoot: 0,
-	pressure: "Even",
-	brush: "Smooth",
-};
-
-/** Whether a style draws every line as today's: a page with only such needs no pass of this module's. */
-export function strokeStyleIsToday(s: StrokeStyle): boolean {
-	return (
-		s.extent >= 1 &&
-		s.fade === "None" &&
-		s.overshoot <= 0 &&
-		s.pressure === "Even" &&
-		s.brush === "Smooth"
-	);
-}
-
-/** The styles a frame's passes read: style 0 the effect's own. */
-export const STROKE_STYLES = 16;
-const STYLE_FLOATS = 8;
-
-/** Styles as the shaders read them, eight floats each. */
-export function strokeStyleBlock(styles: readonly StrokeStyle[]): Float32Array {
-	const out = new Float32Array(STROKE_STYLES * STYLE_FLOATS);
-	for (let i = 0; i < STROKE_STYLES; i++) {
-		const s = styles[i] ?? styles[0] ?? STROKE_DEFAULTS;
-		out.set(
-			[
-				Math.min(1, Math.max(0.05, s.extent)),
-				STROKE_FADES.indexOf(s.fade),
-				Math.min(1, Math.max(0, s.fadeLength)),
-				Math.max(0, s.overshoot),
-				STROKE_PRESSURES.indexOf(s.pressure),
-				STROKE_BRUSHES.indexOf(s.brush),
-				0,
-				0,
-			],
-			i * STYLE_FLOATS,
-		);
-	}
-	return out;
-}
+import { SCENE_STRIDE } from "../../core/scene.js";
+import {
+	SKETCHBOOK_SLOT_FLOATS,
+	SKETCHBOOK_SLOTS,
+	type SketchbookLineControls,
+} from "./sketchbook.js";
 
 /**
  * The share of a line kept at `u` along its edge (0 to 1), as the shaders'
  * `shapeOf` works it out for a line of no texture: for tests and the docs.
+ * `seed` over a half tapers it the other way.
  */
-export function strokeKept(s: StrokeStyle, u: number, seed = 0): number {
-	const extent = Math.min(1, Math.max(0.05, s.extent));
+export function strokeKept(c: SketchbookLineControls, u: number, seed = 0): number {
+	const extent = Math.min(1, Math.max(0.05, c.extent));
 	const v = (u - (0.5 - extent / 2)) / extent;
 	if (extent < 1 && (v < 0 || v > 1)) return 0;
 	const vc = Math.min(1, Math.max(0, v));
@@ -115,81 +48,18 @@ export function strokeKept(s: StrokeStyle, u: number, seed = 0): number {
 		const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 		return t * t * (3 - 2 * t);
 	};
-	const f = Math.max(s.fadeLength, 1e-3);
-	if (s.fade === "Ends") keep *= smooth(0, f, vc) * smooth(0, f, 1 - vc);
-	else if (s.fade === "Centre")
-		keep *= Math.max(0, 1 - Math.abs(2 * vc - 1)) ** (0.35 + 1.65 * s.fadeLength);
+	const f = Math.max(c.fadeLength, 1e-3);
+	if (c.fade === "Ends") keep *= smooth(0, f, vc) * smooth(0, f, 1 - vc);
+	else if (c.fade === "Centre")
+		keep *= Math.max(0, 1 - Math.abs(2 * vc - 1)) ** (0.35 + 1.65 * c.fadeLength);
 	const along = seed > 0.5 ? 1 - vc : vc;
-	if (s.pressure === "Taper") keep *= 1 - 0.88 * smooth(0.25, 1, along);
-	else if (s.pressure === "Swell") keep *= 0.3 + 0.7 * Math.sin(Math.PI * vc);
+	if (c.pressure === "Taper") keep *= 1 - 0.88 * smooth(0.25, 1, along);
+	else if (c.pressure === "Swell") keep *= 0.3 + 0.7 * Math.sin(Math.PI * vc);
 	return keep;
 }
 
 // ---------------------------------------------------------------------------
-// The cascade: what a part is drawn with, resolved on the host.
-
-/** A SketchbookStyle's or a SketchbookMaterialProperties' line settings: only those with Override on. */
-export type StrokeOverrides = Partial<StrokeStyle> & {
-	lineStyle?: string;
-	lineWidth?: number;
-};
-
-/** The effect's own line settings: the cascade's floor (beside the defaults). */
-export type StrokeResolved = StrokeStyle & { lineStyle: string; lineWidth: number };
-
-/**
- * A part's line settings, each setting by itself from the most specific
- * object that overrides it: the part's own SketchbookStyle, then the
- * nearest Model's and Models further out (`styles`, innermost first), then
- * the SketchbookMaterialProperties for its material, then the effect's.
- */
-export function resolveStroke(
-	effect: StrokeResolved,
-	material: StrokeOverrides | undefined,
-	styles: readonly StrokeOverrides[],
-): StrokeResolved {
-	const out = { ...effect };
-	const layers = [material ?? {}, ...[...styles].reverse()];
-	for (const layer of layers)
-		for (const [k, v] of Object.entries(layer))
-			if (v !== undefined) (out as Record<string, unknown>)[k] = v;
-	return out;
-}
-
-/**
- * Parts' resolved settings as slots: each distinct set once, the effect's
- * own slot 0, and each part's slot by its index. Past `most` distinct sets
- * a part falls back to slot 0 and is counted in `over`.
- */
-export function strokeSlots<T extends StrokeResolved>(
-	effect: T,
-	parts: readonly T[],
-	most = STROKE_STYLES,
-): { slots: T[]; byPart: Uint8Array; over: number } {
-	const key = (s: T) => JSON.stringify(s);
-	const slots = [effect];
-	const seen = new Map([[key(effect), 0]]);
-	const byPart = new Uint8Array(parts.length);
-	let over = 0;
-	parts.forEach((p, i) => {
-		const k = key(p);
-		let slot = seen.get(k);
-		if (slot === undefined) {
-			if (slots.length >= most) {
-				over++;
-				return;
-			}
-			slot = slots.length;
-			slots.push(p);
-			seen.set(k, slot);
-		}
-		byPart[i] = slot;
-	});
-	return { slots, byPart, over };
-}
-
-// ---------------------------------------------------------------------------
-// Method A's strokes: feature edges, chained.
+// Chains: a shape's feature edges, joined end to end.
 
 /** A run of a unit mesh's feature edges joined end to end, its points in the part's unit space. */
 export interface UnitChain {
@@ -197,18 +67,16 @@ export interface UnitChain {
 	closed: boolean;
 }
 
+type MeshArrays = { vertices: Float32Array; indices: Uint16Array | Uint32Array };
+
 /**
  * A unit mesh's feature edges as chains: an edge with one face, or between
  * two that turn by more than `creaseDeg`; joined through a point where only
  * two meet and turn by less than `joinDeg` (a cylinder's rim is one loop, a
  * box's twelve edges twelve chains). A ball and a cylinder's side keep none:
- * their outline turns with the view, and stays the detector's.
+ * their outline turns with the view, and stays the edges' own.
  */
-export function unitChains(
-	mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array },
-	creaseDeg = 30,
-	joinDeg = 25,
-): UnitChain[] {
+export function unitChains(mesh: MeshArrays, creaseDeg = 30, joinDeg = 25): UnitChain[] {
 	const v = mesh.vertices;
 	const ix = mesh.indices;
 	const stride = 6;
@@ -320,16 +188,14 @@ export function unitChains(
 		} else {
 			// A loop walked back round: forward from k0's end to its start is the same loop.
 			points.length = 0;
-			let p = kept[k0][0];
 			let q = kept[k0][1];
 			let kk = k0;
-			points.push(p, q);
+			points.push(kept[k0][0], q);
 			for (;;) {
 				const next = onward(q, kk);
 				if (next === null || next === k0) break;
 				used[next] = 1;
 				const [a, b] = kept[next];
-				p = q;
 				q = a === q ? b : a;
 				if (q === kept[k0][0]) break;
 				points.push(q);
@@ -341,144 +207,274 @@ export function unitChains(
 	return chains;
 }
 
-const chainCache = new Map<SceneKind, UnitChain[]>();
-/** A kind's chains, worked out once. */
-export function kindChains(kind: SceneKind): UnitChain[] {
-	let chains = chainCache.get(kind);
+/**
+ * A mesh's chains are worked out only up to this many triangles, and kept
+ * only up to MESH_SEGMENTS segments: past either the mesh keeps the edges'
+ * own whole lines (a sculpted mesh's creases are its every triangle, and
+ * would be a stroke a pixel). The made shapes are far under both.
+ */
+export const MESH_TRIANGLES = 20000;
+export const MESH_SEGMENTS = 2048;
+
+/** Floats a segment of a shape's chains takes: see `Seg` in STROKES_WGSL. */
+export const SEGMENT_FLOATS = 12;
+
+/**
+ * A shape's chains as the strokes read them: each segment its two ends
+ * (unit space) with u along its chain at each, the chain's length in unit
+ * space, whether it is a loop, its chain's place, and whether its chain is
+ * one straight segment (which may join another part's: `strokeJoins`).
+ */
+export function segmentTable(chains: readonly UnitChain[]): Float32Array {
+	const out: number[] = [];
+	chains.forEach((chain, c) => {
+		const pts = chain.points.slice();
+		if (chain.closed) pts.push(pts[0]);
+		const lengths = [0];
+		for (let i = 1; i < pts.length; i++)
+			lengths.push(lengths[i - 1] + Math.hypot(...pts[i].map((x, a) => x - pts[i - 1][a])));
+		const whole = lengths[lengths.length - 1];
+		if (whole <= 1e-9) return;
+		const straight = !chain.closed && pts.length === 2 ? 1 : 0;
+		for (let i = 1; i < pts.length; i++)
+			out.push(
+				...pts[i - 1],
+				lengths[i - 1] / whole,
+				...pts[i],
+				lengths[i] / whole,
+				whole,
+				chain.closed ? 1 : 0,
+				c,
+				straight,
+			);
+	});
+	return new Float32Array(out);
+}
+
+const chainsKept = new WeakMap<MeshArrays, UnitChain[]>();
+
+/** A shape's chains, once a shape; none past MESH_TRIANGLES or MESH_SEGMENTS. */
+export function chainsOf(mesh: MeshArrays): UnitChain[] {
+	let chains = chainsKept.get(mesh);
 	if (!chains) {
-		chains = kind === "mesh" ? [] : unitChains(meshFor(kind));
-		chainCache.set(kind, chains);
+		chains = mesh.indices.length / 3 > MESH_TRIANGLES ? [] : unitChains(mesh);
+		let segments = 0;
+		for (const c of chains) segments += c.points.length - (c.closed ? 0 : 1);
+		if (segments > MESH_SEGMENTS) chains = [];
+		chainsKept.set(mesh, chains);
 	}
 	return chains;
 }
 
-/** A part as the concept's passes read it: its kind, its axes with its size in them, its middle, its style slot. */
-export interface StrokePart {
-	kind: SceneKind;
-	axes: readonly number[];
-	at: readonly number[];
-	style: number;
+// ---------------------------------------------------------------------------
+// Joins: collinear edges of touching parts, one stroke.
+
+/** A stroked part as the joins read it: its row's id, its axes with its size in them, its middle, its slot. */
+export interface JoinPart {
+	id: number;
+	axes: ArrayLike<number>;
+	at: ArrayLike<number>;
+	slot: number;
+	chains: readonly UnitChain[];
 }
 
-/** Floats a stroke segment takes: both ends and u at each, the chain's length, part, seed, flags. */
-export const STROKE_FLOATS = 12;
+/** Floats a joined edge takes: u at its chain's start and end along the whole, the whole's length in studs, its seed. */
+export const JOIN_FLOATS = 4;
 
 /**
- * Every part's chains in the place, as segments: each its two ends, u at
- * each along its chain, the chain's length in studs, its part, a seed and
- * whether its chain is a loop. The prototype's own layout: the build would
- * instance each kind's chains over the rows the view already holds.
+ * Edges that are one stroke: each part's straight chains in the place, by
+ * the line they lie on and their look (slot), joined where they touch or
+ * overlap (within a hundredth of a stud). An edge alone on its line is
+ * left out. `at` gives a part's first entry in `table` by its id, one
+ * entry (JOIN_FLOATS) for each of its chains, u under 0 for a chain not
+ * joined.
  */
-export function sceneStrokes(parts: readonly StrokePart[]): { data: Float32Array; count: number } {
-	const out: number[] = [];
-	parts.forEach((part, index) => {
+export function strokeJoins(parts: readonly JoinPart[]): {
+	at: Map<number, number>;
+	table: Float32Array;
+	joined: number;
+} {
+	type Piece = { part: number; chain: number; t0: number; t1: number; flip: boolean };
+	const lines = new Map<string, Piece[]>();
+	const q = (v: number, step: number) => Math.round(v / step);
+	parts.forEach((part, p) => {
 		const ax = part.axes;
-		const world = (p: number[]) => [
-			part.at[0] + ax[0] * p[0] + ax[3] * p[1] + ax[6] * p[2],
-			part.at[1] + ax[1] * p[0] + ax[4] * p[1] + ax[7] * p[2],
-			part.at[2] + ax[2] * p[0] + ax[5] * p[1] + ax[8] * p[2],
+		const world = (u: number[]) => [
+			part.at[0] + ax[0] * u[0] + ax[3] * u[1] + ax[6] * u[2],
+			part.at[1] + ax[1] * u[0] + ax[4] * u[1] + ax[7] * u[2],
+			part.at[2] + ax[2] * u[0] + ax[5] * u[1] + ax[8] * u[2],
 		];
-		kindChains(part.kind).forEach((chain, c) => {
-			const pts = chain.points.map(world);
-			if (chain.closed) pts.push(pts[0]);
-			const lengths = [0];
-			for (let i = 1; i < pts.length; i++)
-				lengths.push(lengths[i - 1] + Math.hypot(...pts[i].map((x, a) => x - pts[i - 1][a])));
-			const whole = lengths[lengths.length - 1];
-			if (whole <= 1e-6) return;
-			const seed = fract(Math.sin(index * 12.9898 + c * 78.233) * 43758.5453);
-			for (let i = 1; i < pts.length; i++)
-				out.push(
-					...pts[i - 1],
-					lengths[i - 1] / whole,
-					...pts[i],
-					lengths[i] / whole,
-					whole,
-					index,
-					seed,
-					chain.closed ? 1 : 0,
-				);
+		part.chains.forEach((chain, c) => {
+			if (chain.closed || chain.points.length !== 2) return;
+			const a = world(chain.points[0]);
+			const b = world(chain.points[1]);
+			let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+			const len = Math.hypot(d[0], d[1], d[2]);
+			if (len < 1e-4) return;
+			d = d.map((x) => x / len);
+			// One way along each line: the first part of the direction that is not nought, rising.
+			const k = Math.abs(d[0]) > 1e-4 ? 0 : Math.abs(d[1]) > 1e-4 ? 1 : 2;
+			const flip = d[k] < 0;
+			if (flip) d = d.map((x) => -x);
+			const ta = a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+			const tb = b[0] * d[0] + b[1] * d[1] + b[2] * d[2];
+			// The line's nearest point to the origin, and its direction, rounded.
+			const foot = [a[0] - d[0] * ta, a[1] - d[1] * ta, a[2] - d[2] * ta];
+			const key = `${part.slot}|${q(d[0], 1e-3)},${q(d[1], 1e-3)},${q(d[2], 1e-3)}|${q(foot[0], 0.01)},${q(foot[1], 0.01)},${q(foot[2], 0.01)}`;
+			let list = lines.get(key);
+			if (!list) {
+				list = [];
+				lines.set(key, list);
+			}
+			list.push({ part: p, chain: c, t0: Math.min(ta, tb), t1: Math.max(ta, tb), flip });
 		});
 	});
-	return { data: new Float32Array(out), count: out.length / STROKE_FLOATS };
+	const at = new Map<number, number>();
+	const entries: number[] = [];
+	const entryOf = (p: number): number => {
+		const id = parts[p].id;
+		let base = at.get(id);
+		if (base === undefined) {
+			base = entries.length / JOIN_FLOATS;
+			at.set(id, base);
+			for (let c = 0; c < parts[p].chains.length; c++) entries.push(-1, -1, 0, 0);
+		}
+		return base;
+	};
+	let joined = 0;
+	for (const [key, list] of lines) {
+		if (list.length < 2) continue;
+		list.sort((x, y) => x.t0 - y.t0);
+		let from = 0;
+		while (from < list.length) {
+			let to = from + 1;
+			let end = list[from].t1;
+			while (to < list.length && list[to].t0 <= end + 0.01) {
+				end = Math.max(end, list[to].t1);
+				to++;
+			}
+			if (to - from > 1) {
+				const start = list[from].t0;
+				const whole = Math.max(end - start, 1e-4);
+				// One seed for the whole: it tapers one way, as one stroke.
+				const seed = fract(Math.sin(hashText(key) * 12.9898 + start * 78.233) * 43758.5453);
+				for (let i = from; i < to; i++) {
+					const piece = list[i];
+					const u0 = (piece.t0 - start) / whole;
+					const u1 = (piece.t1 - start) / whole;
+					const base = (entryOf(piece.part) + piece.chain) * JOIN_FLOATS;
+					// u along the chain's own way: from its first point to its second.
+					entries[base] = piece.flip ? u1 : u0;
+					entries[base + 1] = piece.flip ? u0 : u1;
+					entries[base + 2] = whole;
+					entries[base + 3] = seed;
+					joined++;
+				}
+			}
+			from = to;
+		}
+	}
+	return { at, table: new Float32Array(entries), joined };
 }
 
 const fract = (x: number) => x - Math.floor(x);
+function hashText(text: string): number {
+	let h = 0;
+	for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+	return (h >>> 0) / 4294967296;
+}
 
-/** Parts as the passes' storage reads them: sixteen floats, axes and kind, style, middle. */
-export const PART_FLOATS = 16;
-export function partBlock(parts: readonly StrokePart[]): Float32Array {
-	const out = new Float32Array(Math.max(1, parts.length) * PART_FLOATS);
-	parts.forEach((p, i) => {
-		const k = SCENE_KINDS.indexOf(p.kind);
-		out.set(
-			[
-				...p.axes.slice(0, 3),
-				k,
-				...p.axes.slice(3, 6),
-				p.style,
-				...p.axes.slice(6, 9),
-				0,
-				...p.at,
-				0,
-			],
-			i * PART_FLOATS,
-		);
-	});
+/** Runs of instances, `[first, count, ...]`, both `a` and `b` hold; null for either is all of them. */
+export function runsWithin(
+	a: readonly number[] | null,
+	b: readonly number[] | null,
+): number[] | null {
+	if (!a) return b ? [...b] : null;
+	if (!b) return [...a];
+	const out: number[] = [];
+	let i = 0;
+	let j = 0;
+	while (i < a.length && j < b.length) {
+		const from = Math.max(a[i], b[j]);
+		const to = Math.min(a[i] + a[i + 1], b[j] + b[j + 1]);
+		if (to > from) {
+			const last = out.length - 2;
+			if (last >= 0 && out[last] + out[last + 1] === from) out[last + 1] += to - from;
+			else out.push(from, to - from);
+		}
+		if (a[i] + a[i + 1] < b[j] + b[j + 1]) i += 2;
+		else j += 2;
+	}
 	return out;
 }
 
 // ---------------------------------------------------------------------------
 // The shaders.
 
-/** What every pass of the concept is told of the frame. */
-export const LINES_FLOATS = 52;
-export function linesUniforms(frame: {
-	viewProjection: ArrayLike<number>;
-	inverse: ArrayLike<number>;
-	eye: readonly number[];
-	pixelAngle: number;
-	width: number;
-	height: number;
-	lineWidth: number;
-	/** Box-edge u for every kind, not blocks alone: method B's break sheet. */
-	boxAll?: boolean;
-	/** Whether brush textures draw (LineStyle Brush). */
-	brush?: boolean;
-	/** One over the distance along the view from a depth: its slope and base (sketchbookUniforms' 26 and 27). */
-	nearness: readonly [number, number];
-}): Float32Array {
-	const out = new Float32Array(LINES_FLOATS);
-	out.set(Array.from(frame.viewProjection).slice(0, 16), 0);
-	out.set(Array.from(frame.inverse).slice(0, 16), 16);
-	out.set([...frame.eye.slice(0, 3), frame.pixelAngle], 32);
-	const unit = frame.height / 1080;
-	// The edges pass's own reach: its taps this far out, its lines about twice it wide.
-	const reach = Math.max(1, Math.round(frame.lineWidth * unit * 0.5));
-	out.set([frame.width, frame.height, unit, reach], 36);
-	out.set([frame.lineWidth, frame.brush ? 1 : 0, frame.boxAll ? 1 : 0, 0], 40);
-	out.set([frame.nearness[0], frame.nearness[1], 0, 0], 44);
-	return out;
-}
-
-const COMMON = /* wgsl */ `
-struct Lines {
-	vp: mat4x4f,
+/**
+ * What of sketchbook.ts's `Sketch` block the strokes read: its first
+ * fields, in its order, so the page's own uniforms are bound as they are.
+ */
+const SKETCH_PREFIX = /* wgsl */ `
+struct Sketch {
 	inv: mat4x4f,
-	// The eye, and the angle a pixel covers.
 	eye: vec4f,
-	// Width, height, pixels of a view 1080 high, the edges' reach in pixels.
+	sun: vec4f,
+	// The output's size, then a depth's slope and base to one over a distance.
 	size: vec4f,
-	// Line width, brush textures on, box u for every kind.
-	opts: vec4f,
-	// A depth to one over the distance along the view: slope, base.
-	near: vec4f,
+	paper: vec4f,
+	ink: vec4f,
+	// Line width, wobble, creases, colour edges.
+	line: vec4f,
+	wash: vec4f,
+	// Hatching, its spacing, bands, the creases' reach in studs.
+	hatch: vec4f,
+	// ..., pixels to one of a view 1080 high.
+	fade: vec4f,
+	style: vec4f,
+	viewProj: mat4x4f,
 }
-struct Style { a: vec4f, b: vec4f }
-struct Part { c0: vec4f, c1: vec4f, c2: vec4f, at: vec4f }
-@group(0) @binding(0) var<uniform> ln: Lines;
-@group(0) @binding(1) var<uniform> styles: array<Style, ${STROKE_STYLES}>;
-@group(0) @binding(2) var<storage, read> parts: array<Part>;
+struct Slot { ink: vec4f, style: vec4f, wash: vec4f, pen: vec4f, lines: vec4f, press: vec4f }
+@group(0) @binding(0) var<uniform> sk: Sketch;
+@group(0) @binding(1) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
+`;
+
+/**
+ * The strokes: each segment of a part's chains a quad along its edge on
+ * screen, as wide as the edges' line and the page's waver, past each end by
+ * that and an overshoot where the end is the stroke's. Into a target
+ * blended by max: red the share of the edges' line kept, green the share of
+ * the pixel a stroke claims, blue the stroke's own ink.
+ */
+export const STROKES_WGSL = /* wgsl */ `${SKETCH_PREFIX}
+struct Seg { a: vec4f, b: vec4f, c: vec4f }
+// Each part's slot by its row's id (WebGpuView.drawSlots): 0 the page's.
+@group(0) @binding(2) var<storage, read> slotOf: array<u32>;
+// Each joined part's first entry in \`joins\`, plus one, by its row's id: 0 none.
+@group(0) @binding(3) var<storage, read> joinAt: array<u32>;
+// Per chain: u at its start and end along the whole, the whole's length in studs, its seed.
+@group(0) @binding(4) var<storage, read> joins: array<vec4f>;
+// The depth the edges kept, sample 0's, one a pixel; and the edges.
+@group(0) @binding(5) var depthKept: texture_2d<f32>;
+@group(0) @binding(6) var edgesIn: texture_2d<f32>;
+@group(1) @binding(0) var<storage, read> segs: array<Seg>;
+
+struct VIn {
+	@location(2) c0: vec3f, @location(3) c1: vec3f, @location(4) c2: vec3f, @location(5) p: vec3f,
+	@location(7) id: u32,
+}
+struct VOut {
+	@builtin(position) pos: vec4f,
+	// Each end on screen in pixels.
+	@location(0) @interpolate(flat) ends: vec4f,
+	// One over w at each end, u at each end.
+	@location(1) @interpolate(flat) w: vec4f,
+	// The claim's half width, the overshoot past the first end and past the second, the line's half width.
+	@location(2) @interpolate(flat) wide: vec4f,
+	// The whole's length in studs, its seed, whether a loop, how far past the creases' reach (1 the edges' own line).
+	@location(3) @interpolate(flat) more: vec4f,
+	@location(4) @interpolate(flat) slot: u32,
+}
 
 fn hashS(p: vec2f) -> f32 {
 	var q = fract(vec3f(p.xyx) * 0.1031);
@@ -491,129 +487,51 @@ fn vnoise(p: vec2f) -> f32 {
 	let u = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hashS(i), hashS(i + vec2f(1.0, 0.0)), u.x), mix(hashS(i + vec2f(0.0, 1.0)), hashS(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
-fn placeAt(pixel: vec2f, depth: f32) -> vec3f {
-	let ndc = vec2f(pixel.x / ln.size.x * 2.0 - 1.0, 1.0 - pixel.y / ln.size.y * 2.0);
-	let h = ln.inv * vec4f(ndc, depth, 1.0);
-	return h.xyz / h.w;
+/** The edges' own reach in pixels: their taps this far out, their lines about twice it wide. */
+fn reach() -> f32 { return max(1.0, round(sk.line.x * sk.fade.w * 0.5)); }
+fn claimHalf() -> f32 { return reach() * 2.0 + 2.0 + sk.fade.w; }
+
+fn culled() -> VOut {
+	var out: VOut;
+	out.pos = vec4f(2.0, 2.0, 0.5, 1.0);
+	return out;
 }
 
-/**
- * A line's shape at u along its edge. x: the share of the detector's line
- * kept. y: how wide the line's own ink is, in its half widths (0, none: a
- * stroke paints its own only where a brush pools or splays). \`lenPx\` the
- * edge's length on screen; \`t\` pixels across from its middle, past 1e3
- * where that is not known (method B).
- */
-/**
- * Noise along an edge, held to the edge in the place so it does not swim as
- * the camera moves, its features about \`size\` pixels: the place's scale
- * stepped by octaves of the screen's, two blended (as the hatching's scale
- * is stepped by distance), so a feature is between one and two of \`size\`.
- */
-fn alongNoise(studs: f32, perStud: f32, size: f32, across: f32) -> f32 {
-	let level = log2(max(perStud / size, 1e-6));
-	let k = floor(level);
-	let a = vnoise(vec2f(studs * exp2(k), across));
-	let b = vnoise(vec2f(studs * exp2(k + 1.0) + 31.7, across));
-	return mix(a, b, level - k);
-}
-
-fn shapeOf(u: f32, lenPx: f32, lenStuds: f32, st: Style, seed: f32, t: f32, closed: bool) -> vec2f {
-	let extent = st.a.x;
-	let fadeKind = i32(st.a.y + 0.5);
-	let fl = max(st.a.z, 1e-3);
-	let pressure = i32(st.b.x + 0.5);
-	let brush = select(0, i32(st.b.y + 0.5), ln.opts.y > 0.5);
-	var keep = 1.0;
-	var own = 0.0;
-	var vc = fract(u);
-	var along = vc;
-	if (!closed) {
-		let v = (u - (0.5 - extent * 0.5)) / extent;
-		if (extent < 1.0) {
-			// Pixels past the drawn part's ends, ended over a pixel and a bit.
-			let past = max(-v, v - 1.0) * extent * lenPx;
-			keep *= 1.0 - smoothstep(-0.7, 0.7, past);
-		}
-		vc = clamp(v, 0.0, 1.0);
-		along = select(vc, 1.0 - vc, seed > 0.5);
-		if (fadeKind == 1) {
-			keep *= smoothstep(0.0, fl, vc) * smoothstep(0.0, fl, 1.0 - vc);
-		} else if (fadeKind == 2) {
-			keep *= pow(max(1.0 - abs(2.0 * vc - 1.0), 0.0), 0.35 + 1.65 * st.a.z);
-		}
-		if (pressure == 1) {
-			keep *= 1.0 - 0.88 * smoothstep(0.25, 1.0, along);
-		} else if (pressure == 2) {
-			keep *= 0.3 + 0.7 * sin(3.14159265 * vc);
-		}
-	}
-	let px = vc * lenPx;
-	let studs = u * lenStuds;
-	let perStud = lenPx / max(lenStuds, 1e-4);
-	if (brush == 1) {
-		// Dry: the brush runs out along the stroke, leaving streaks along it.
-		let across = select(t * 0.8, 0.0, t > 1e3);
-		let n = alongNoise(studs + seed * 91.0, perStud, 26.0 * ln.size.z, across + seed * 37.0) * 0.7 + alongNoise(studs, perStud, 7.0 * ln.size.z, across * 2.3 + 11.0) * 0.3;
-		let dry = mix(0.18, 0.62, along);
-		keep *= smoothstep(dry - 0.08, dry + 0.08, n);
-	} else if (brush == 2 && !closed) {
-		// Wet: ink pools where the brush lands and lifts, a blot wider than the line.
-		let fromEnd = min(px, lenPx - px);
-		let pool = exp(-pow(fromEnd / (4.0 * ln.size.z), 2.0));
-		own = select(0.0, 1.0 + 1.6 * pool, pool > 0.2);
-	} else if (brush == 3) {
-		// Bristle: a wide, flat stroke whose hairs part into a few streaks along it.
-		if (t < 1e3) {
-			let wide = max(ln.size.w, 1.0) * 2.4;
-			let hair = alongNoise(studs, perStud, 90.0 * ln.size.z, t / wide * 2.2 + seed * 40.0);
-			let parted = smoothstep(0.38, 0.5, hair);
-			keep *= 0.35 + 0.65 * parted;
-			own = 2.4 * parted;
-		}
-	}
-	return vec2f(keep, own);
-}
-`;
-
-/**
- * Method A: each segment a quad along its edge on screen, as wide as the
- * detector's line and the page's waver, and past each end by that and the
- * overshoot. Into a target blended by max: red the share kept, green the
- * share of the pixel a stroke claims, blue the stroke's own ink.
- */
-export const STROKES_WGSL = /* wgsl */ `${COMMON}
-struct Seg { a: vec4f, b: vec4f, c: vec4f }
-@group(0) @binding(3) var<storage, read> segs: array<Seg>;
-@group(0) @binding(4) var sceneDepth: texture_depth_2d;
-@group(0) @binding(5) var edgesIn: texture_2d<f32>;
-
-struct VOut {
-	@builtin(position) pos: vec4f,
-	@location(0) @interpolate(flat) seg: u32,
-	// Each end on screen in pixels.
-	@location(1) @interpolate(flat) ends: vec4f,
-	// One over w at each end, u at each end.
-	@location(2) @interpolate(flat) w: vec4f,
-	// The claim's half width, the extension past an end, the overshoot, the line's half width.
-	@location(3) @interpolate(flat) wide: vec4f,
-}
-
-fn claimHalf() -> f32 { return ln.size.w * 2.0 + 2.0 + ln.size.z; }
-
-@vertex fn vsStroke(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-	let s = segs[ii];
-	var ca = ln.vp * vec4f(s.a.xyz, 1.0);
-	var cb = ln.vp * vec4f(s.b.xyz, 1.0);
+@vertex fn vsStroke(v: VIn, @builtin(vertex_index) vi: u32) -> VOut {
+	var slot = 0u;
+	if (v.id < arrayLength(&slotOf)) { slot = slotOf[v.id] & 255u; }
+	if (slot >= ${SKETCHBOOK_SLOTS}u) { return culled(); }
+	let st = slots[slot];
+	if (st.press.z < 0.5) { return culled(); }
+	let s = segs[vi / 6u];
+	let m = mat3x3f(v.c0, v.c1, v.c2);
+	let wa = m * s.a.xyz + v.p;
+	let wb = m * s.b.xyz + v.p;
 	var ua = s.a.w;
 	var ub = s.b.w;
-	var out: VOut;
-	out.seg = ii;
-	let near = 0.05;
-	if (ca.w < near && cb.w < near) {
-		out.pos = vec4f(2.0, 2.0, 0.5, 1.0);
-		return out;
+	let unitLen = max(length(s.b.xyz - s.a.xyz), 1e-6);
+	var studs = s.c.x * length(wb - wa) / unitLen;
+	let chain = u32(s.c.z + 0.5);
+	var seed = hashS(vec2f(f32(v.id) * 1.37, f32(chain) * 3.1 + 0.7));
+	if (s.c.w > 0.5 && v.id < arrayLength(&joinAt)) {
+		let base = joinAt[v.id];
+		if (base > 0u) {
+			let j = joins[base - 1u + chain];
+			if (j.x >= 0.0) {
+				ua = j.x;
+				ub = j.y;
+				studs = j.z;
+				seed = j.w;
+			}
+		}
 	}
+	var ca = sk.viewProj * vec4f(wa, 1.0);
+	var cb = sk.viewProj * vec4f(wb, 1.0);
+	let near = 0.05;
+	if (ca.w < near && cb.w < near) { return culled(); }
+	// Past the creases' reach a line is the edges' own: the strokes let go of it over the last quarter.
+	let far = smoothstep(0.75, 1.0, min(ca.w, cb.w) / max(sk.hatch.w, 1.0));
+	if (far >= 1.0) { return culled(); }
 	// The end behind the eye brought to just in front, u with it.
 	if (ca.w < near) {
 		let k = (near - ca.w) / (cb.w - ca.w);
@@ -624,39 +542,41 @@ fn claimHalf() -> f32 { return ln.size.w * 2.0 + 2.0 + ln.size.z; }
 		cb = mix(cb, ca, k);
 		ub = mix(ub, ua, k);
 	}
-	let pa = vec2f((ca.x / ca.w * 0.5 + 0.5) * ln.size.x, (0.5 - ca.y / ca.w * 0.5) * ln.size.y);
-	let pb = vec2f((cb.x / cb.w * 0.5 + 0.5) * ln.size.x, (0.5 - cb.y / cb.w * 0.5) * ln.size.y);
+	let pa = vec2f((ca.x / ca.w * 0.5 + 0.5) * sk.size.x, (0.5 - ca.y / ca.w * 0.5) * sk.size.y);
+	let pb = vec2f((cb.x / cb.w * 0.5 + 0.5) * sk.size.x, (0.5 - cb.y / cb.w * 0.5) * sk.size.y);
 	let d = pb - pa;
 	let len = length(d);
+	// The whole edge's length on screen: an edge a few pixels long has no length to shape.
+	let edgePx = len / max(abs(ub - ua), 1e-4);
+	if (edgePx < 6.0) { return culled(); }
 	let dir = select(vec2f(1.0, 0.0), d / max(len, 1e-6), len > 1e-4);
 	let n = vec2f(-dir.y, dir.x);
-	let st = styles[u32(parts[u32(s.c.y)].c1.w)];
 	let halfW = claimHalf();
-	// An overshoot in pixels of a view 1080 high, never past a quarter of the edge on screen.
-	let edgePx = len / max(abs(ub - ua), 1e-4);
-	let over = select(min(st.a.w * ln.size.z, edgePx * 0.25), 0.0, s.c.w > 0.5);
-	// An edge a few pixels long on screen has no length to shape: the detector's line is left whole.
-	if (edgePx < 6.0) {
-		out.pos = vec4f(2.0, 2.0, 0.5, 1.0);
-		return out;
-	}
-	let ext = halfW + over;
+	// An overshoot in pixels of a view 1080 high, never past a quarter of the
+	// edge on screen, and only at an end that is the stroke's own.
+	let closed = s.c.y > 0.5;
+	let over = select(min(st.lines.w * sk.fade.w, edgePx * 0.25), 0.0, closed);
+	let overA = select(0.0, over, min(ua, 1.0 - ua) < 1e-4);
+	let overB = select(0.0, over, min(ub, 1.0 - ub) < 1e-4);
 	let corner = vi % 6u;
-	let end = f32(corner == 1u || corner == 2u || corner == 4u);
+	let end = corner == 1u || corner == 2u || corner == 4u;
 	let side = select(-1.0, 1.0, corner == 2u || corner == 4u || corner == 5u);
-	let p = mix(pa - dir * ext, pb + dir * ext, end) + n * side * halfW;
-	out.pos = vec4f(p.x / ln.size.x * 2.0 - 1.0, 1.0 - p.y / ln.size.y * 2.0, 0.5, 1.0);
+	let q = select(pa - dir * (halfW + overA), pb + dir * (halfW + overB), end) + n * side * halfW;
+	var out: VOut;
+	out.pos = vec4f(q.x / sk.size.x * 2.0 - 1.0, 1.0 - q.y / sk.size.y * 2.0, 0.5, 1.0);
 	out.ends = vec4f(pa, pb);
 	out.w = vec4f(1.0 / ca.w, 1.0 / cb.w, ua, ub);
-	out.wide = vec4f(halfW, ext, over, max(ln.size.w, 1.0) * 0.95);
+	out.wide = vec4f(halfW, overA, overB, reach() * 0.95);
+	out.more = vec4f(studs, seed, select(0.0, 1.0, closed), far);
+	out.slot = slot;
 	return out;
 }
 
 /** One over the place's distance along the view at a pixel; 0 for the sky. */
 fn sceneNear(px: vec2f) -> f32 {
-	let most = vec2i(textureDimensions(sceneDepth)) - 1;
-	let d = textureLoad(sceneDepth, clamp(vec2i(px), vec2i(0), most), 0);
-	return select(d * ln.near.x + ln.near.y, 0.0, d <= 0.0);
+	let most = vec2i(textureDimensions(depthKept)) - 1;
+	let d = textureLoad(depthKept, clamp(vec2i(px), vec2i(0), most), 0).r;
+	return select(d * sk.size.z + sk.size.w, 0.0, d <= 0.0);
 }
 
 /**
@@ -677,12 +597,79 @@ fn foundAt(px: vec2f) -> f32 {
 	return textureLoad(edgesIn, clamp(vec2i(px), vec2i(0), most), 0).r;
 }
 
+/**
+ * Noise along an edge, held to the edge in the place so it does not swim as
+ * the camera moves, its features about \`size\` pixels: the place's scale
+ * stepped by octaves of the screen's, two blended (as the hatching's scale
+ * is stepped by distance), so a feature is between one and two of \`size\`.
+ */
+fn alongNoise(studs: f32, perStud: f32, size: f32, across: f32) -> f32 {
+	let level = log2(max(perStud / size, 1e-6));
+	let k = floor(level);
+	let a = vnoise(vec2f(studs * exp2(k), across));
+	let b = vnoise(vec2f(studs * exp2(k + 1.0) + 31.7, across));
+	return mix(a, b, level - k);
+}
+
+/**
+ * A line's shape at u along its edge. x: the share of the edges' line kept.
+ * y: how wide the line's own ink is, in its half widths (0, none: a stroke
+ * lays its own only where a wet brush pools). \`lenPx\` the edge's length
+ * on screen; \`t\` pixels across from its middle.
+ */
+fn shapeOf(u: f32, lenPx: f32, lenStuds: f32, st: Slot, seed: f32, t: f32, closed: bool) -> vec2f {
+	let extent = st.lines.x;
+	let fadeKind = i32(st.lines.y + 0.5);
+	let fl = max(st.lines.z, 1e-3);
+	let pressure = i32(st.press.x + 0.5);
+	let brush = i32(st.press.y + 0.5);
+	var keep = 1.0;
+	var own = 0.0;
+	var vc = fract(u);
+	var along = vc;
+	if (!closed) {
+		let v = (u - (0.5 - extent * 0.5)) / extent;
+		if (extent < 1.0) {
+			// Pixels past the drawn part's ends, ended over a pixel and a bit.
+			let past = max(-v, v - 1.0) * extent * lenPx;
+			keep *= 1.0 - smoothstep(-0.7, 0.7, past);
+		}
+		vc = clamp(v, 0.0, 1.0);
+		along = select(vc, 1.0 - vc, seed > 0.5);
+		if (fadeKind == 1) {
+			keep *= smoothstep(0.0, fl, vc) * smoothstep(0.0, fl, 1.0 - vc);
+		} else if (fadeKind == 2) {
+			keep *= pow(max(1.0 - abs(2.0 * vc - 1.0), 0.0), 0.35 + 1.65 * st.lines.z);
+		}
+		if (pressure == 1) {
+			keep *= 1.0 - 0.88 * smoothstep(0.25, 1.0, along);
+		} else if (pressure == 2) {
+			keep *= 0.3 + 0.7 * sin(3.14159265 * vc);
+		}
+	}
+	if (brush == 1) {
+		// Dry: the brush runs out along the stroke, leaving streaks along it.
+		let studs = u * lenStuds;
+		let perStud = lenPx / max(lenStuds, 1e-4);
+		let n = alongNoise(studs + seed * 91.0, perStud, 26.0 * sk.fade.w, t * 0.8 + seed * 37.0) * 0.7
+			+ alongNoise(studs, perStud, 7.0 * sk.fade.w, t * 1.84 + 11.0) * 0.3;
+		let dry = mix(0.18, 0.62, along);
+		keep *= smoothstep(dry - 0.08, dry + 0.08, n);
+	} else if (brush == 2 && !closed) {
+		// Wet: ink pools where the brush lands and lifts, a blot wider than the line.
+		let px = vc * lenPx;
+		let fromEnd = min(px, lenPx - px);
+		let pool = exp(-pow(fromEnd / (4.0 * sk.fade.w), 2.0));
+		own = select(0.0, 1.0 + 1.6 * pool, pool > 0.2);
+	}
+	return vec2f(keep, own);
+}
+
 @fragment fn fsStroke(v: VOut) -> @location(0) vec4f {
-	let s = segs[v.seg];
-	// Where the detector drew nothing, a stroke changes nothing, but for ink of its own.
-	let style = styles[u32(parts[u32(s.c.y)].c1.w)];
-	let brushOwn = ln.opts.y > 0.5 && style.b.y > 1.5;
-	if (style.a.w <= 0.0 && !brushOwn && foundAt(v.pos.xy) < 0.002) {
+	let st = slots[v.slot];
+	// Where the edges drew nothing, a stroke changes nothing, but for ink of its own.
+	let wet = st.press.y > 1.5;
+	if (st.lines.w <= 0.0 && !wet && foundAt(v.pos.xy) < 0.002) {
 		discard;
 	}
 	let pa = v.ends.xy;
@@ -699,28 +686,27 @@ fn foundAt(px: vec2f) -> f32 {
 	if (!seenAt(sc, v.ends, v.w, n)) {
 		discard;
 	}
-	// A line is the nearer surface's of the two it parts, as the detector
-	// has it: a stroke claims a pixel only where it is that surface, or one
-	// half hidden behind another's outline would take that outline's line.
+	// A line is the nearer surface's of the two it parts, as the edges have
+	// it: a stroke claims a pixel only where it is that surface, or one half
+	// hidden behind another's outline would take that outline's line.
 	let fp = v.pos.xy;
-	let r = ln.size.w;
+	let r = reach();
 	let ownerNear = max(max(sceneNear(fp), max(sceneNear(fp + vec2f(r, 0.0)), sceneNear(fp - vec2f(r, 0.0)))), max(sceneNear(fp + vec2f(0.0, r)), sceneNear(fp - vec2f(0.0, r))));
 	let owns = mix(v.w.x, v.w.y, sc) * 1.03 >= ownerNear;
-	// u along the whole chain, the screen's share made the edge's.
+	// u along the whole, the screen's share made the edge's.
 	let tau = sc * v.w.y / max((1.0 - sc) * v.w.x + sc * v.w.y, 1e-12);
 	let u = mix(v.w.z, v.w.w, tau);
-	let du = abs(v.w.w - v.w.z);
-	let lenPx = len / max(du, 1e-4);
-	let part = parts[u32(s.c.y)];
-	let st = styles[u32(part.c1.w)];
-	let closed = s.c.w > 0.5;
-	let shaped = shapeOf(u, lenPx, s.c.x, st, s.c.z, t, closed);
+	let lenPx = len / max(abs(v.w.w - v.w.z), 1e-4);
+	let closed = v.more.z > 0.5;
+	var shaped = shapeOf(u, lenPx, v.more.x, st, v.more.y, t, closed);
+	// Toward the creases' reach, the edges' own line again.
+	shaped = vec2f(mix(shaped.x, 1.0, v.more.w), shaped.y * (1.0 - v.more.w));
 	let halfW = v.wide.x;
 	let past = max(-sAlong, sAlong - 1.0) * len;
 	// A claim reaches past an end by the claim's own half width: a corner's blot of line is the edge's.
 	let claimed = (1.0 - smoothstep(halfW - 1.0, halfW, abs(t))) * (1.0 - smoothstep(halfW - 1.0, halfW, past));
-	// Whether the detector drew a line here at all: a stroke adds ink only to a line it found.
-	let found = max(max(foundAt(centre), foundAt(centre + n * ln.size.w)), foundAt(centre - n * ln.size.w));
+	// Whether the edges drew a line here at all: a stroke adds ink only to a line they found.
+	let found = max(max(foundAt(centre), foundAt(centre + n * r)), foundAt(centre - n * r));
 	let confirm = smoothstep(0.08, 0.4, found);
 	var own = 0.0;
 	let lineHalf = v.wide.w;
@@ -728,15 +714,17 @@ fn foundAt(px: vec2f) -> f32 {
 		let w = lineHalf * shaped.y;
 		own = (1.0 - smoothstep(w - 0.7, w + 0.7, abs(t))) * confirm;
 	}
-	let overshoot = v.wide.z;
-	// Only an edge seen up to its corner runs on past it: one behind a face, whose end alone is seen, does not.
-	let inside = select(1.0 - min(6.0 / len, 0.5), min(6.0 / len, 0.5), sAlong < 0.0);
-	if (overshoot > 0.0 && !closed && past > 0.0 && past < overshoot && seenAt(inside, v.ends, v.w, n)) {
-		// Past a corner the line runs on and lifts, thinning out.
-		let w = lineHalf * sqrt(1.0 - past / overshoot);
-		let endFound = select(foundAt(pb), foundAt(pa), sAlong < 0.0);
-		let endKeep = shapeOf(select(v.w.w, v.w.z, sAlong < 0.0), lenPx, s.c.x, st, s.c.z, t, closed).x;
-		own = max(own, (1.0 - smoothstep(w - 0.7, w + 0.7, abs(t))) * smoothstep(0.08, 0.4, max(endFound, confirm)) * endKeep);
+	let overshoot = select(v.wide.z, v.wide.y, sAlong < 0.0) * (1.0 - v.more.w);
+	if (overshoot > 0.0 && past > 0.0 && past < overshoot) {
+		// Only an edge seen up to its corner runs on past it: one behind a face, whose end alone is seen, does not.
+		let inside = select(1.0 - min(6.0 / len, 0.5), min(6.0 / len, 0.5), sAlong < 0.0);
+		if (seenAt(inside, v.ends, v.w, n)) {
+			// Past a corner the line runs on and lifts, thinning out.
+			let w = lineHalf * sqrt(1.0 - past / overshoot);
+			let endFound = select(foundAt(pb), foundAt(pa), sAlong < 0.0);
+			let endKeep = shapeOf(select(v.w.w, v.w.z, sAlong < 0.0), lenPx, v.more.x, st, v.more.y, t, closed).x;
+			own = max(own, (1.0 - smoothstep(w - 0.7, w + 0.7, abs(t))) * smoothstep(0.08, 0.4, max(endFound, confirm)) * endKeep);
+		}
 	}
 	let mine = select(0.0, claimed, owns);
 	return vec4f(select(0.0, shaped.x, mine > 0.0), mine, select(0.0, own, owns), 0.0);
@@ -744,9 +732,9 @@ fn foundAt(px: vec2f) -> f32 {
 `;
 
 /**
- * Method A's lines into the edges target: the detector's where no stroke
- * claims the pixel, scaled by the stroke's shape where one does, and the
- * stroke's own ink over both.
+ * The lines as the page reads them: the edges' own where no stroke claims
+ * the pixel, scaled by the stroke's shape where one does, and the stroke's
+ * own ink over both. The rest of the edges as they are.
  */
 export const COMBINE_WGSL = /* wgsl */ `
 @group(0) @binding(0) var edgesIn: texture_2d<f32>;
@@ -758,174 +746,282 @@ export const COMBINE_WGSL = /* wgsl */ `
 	let p = vec2i(at.xy);
 	let e = textureLoad(edgesIn, p, 0);
 	let s = textureLoad(strokesIn, p, 0);
-	let r = max(e.r * mix(1.0, s.r, s.g), s.b);
-	return vec4f(r, e.gba);
+	return vec4f(max(e.r * mix(1.0, s.r, s.g), s.b), e.gba);
 }
 `;
 
-/**
- * Each part's own pixels, as the view's slots are drawn (WebGpuView.drawSlots):
- * the part's index and where the pixel lies in its unit box. For method B
- * and the per-instance pages.
- */
-export const ID_WGSL = /* wgsl */ `${COMMON}
-struct IOut {
-	@builtin(position) pos: vec4f,
-	@location(0) local: vec3f,
-	@location(1) @interpolate(flat) id: u32,
+// ---------------------------------------------------------------------------
+// On a device.
+
+/** A draw's parts to stroke: its shape, its instances (rows as the scene has them), and the runs of them to draw. */
+export interface StrokeDraw {
+	mesh: MeshArrays;
+	instances: GPUBuffer;
+	/** `[first, count, ...]`; null for every instance (`count` of them). */
+	runs: readonly number[] | null;
+	count: number;
 }
-@vertex fn vsId(@location(0) p: vec3f, @location(1) nrm: vec3f, @builtin(instance_index) ii: u32) -> IOut {
-	let part = parts[ii];
-	let world = part.at.xyz + part.c0.xyz * p.x + part.c1.xyz * p.y + part.c2.xyz * p.z;
-	var out: IOut;
-	out.pos = ln.vp * vec4f(world, 1.0);
-	out.local = p;
-	out.id = ii;
-	return out;
+
+/** The strokes' targets for one size: the strokes, and the edges they shape. */
+export interface StrokeTargets {
+	strokes: GPUTexture;
+	shaped: GPUTexture;
 }
-@fragment fn fsId(v: IOut) -> @location(0) vec4f {
-	return vec4f(f32(v.id) + 1.0, v.local);
+
+const TARGET = "rgba8unorm" as const;
+/** GPUShaderStage's VERTEX and FRAGMENT; GPUBufferUsage's STORAGE and COPY_DST; GPUTextureUsage's RENDER_ATTACHMENT and TEXTURE_BINDING. */
+const VERTEX = 0x1;
+const FRAGMENT = 0x2;
+const STORAGE = 0x80 | 0x08;
+const UNIFORM = 0x40 | 0x08;
+const DRAWN_AND_READ = 0x10 | 0x04;
+
+export function strokeTargets(device: GPUDevice, width: number, height: number): StrokeTargets {
+	const make = () =>
+		device.createTexture({
+			size: [Math.max(1, width), Math.max(1, height)],
+			format: TARGET,
+			usage: DRAWN_AND_READ,
+		});
+	return { strokes: make(), shaped: make() };
 }
-`;
+
+/** A shape's segments on the GPU: kept by what the shape is, so a scene drawn again makes none. */
+interface ShapeSegments {
+	buffer: GPUBuffer;
+	group: GPUBindGroup;
+	count: number;
+}
 
 /**
- * Method B: the detector's line scaled by a shape whose u is found from the
- * part's own box: the part under the nearest of the line's taps, where it
- * lies in its box, the nearest of the box's twelve edges. Blocks only,
- * unless told every kind (the break sheet); a line far from any edge of the
- * part (a contact, a shadow, a colour) is left whole.
+ * The strokes' pipelines, each shape's segments and the frame's parts'
+ * joins, for one device. Built away from the frame (`build`).
  */
-export const APPROX_WGSL = /* wgsl */ `${COMMON}
-@group(0) @binding(3) var edgesIn: texture_2d<f32>;
-@group(0) @binding(4) var idIn: texture_2d<f32>;
-@group(0) @binding(5) var sceneDepth: texture_depth_2d;
-@vertex fn vsFull(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-	return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0);
-}
-fn depthAt(p: vec2i) -> f32 {
-	let most = vec2i(textureDimensions(sceneDepth)) - 1;
-	return textureLoad(sceneDepth, clamp(p, vec2i(0), most), 0);
-}
-@fragment fn fsApprox(@builtin(position) at: vec4f) -> @location(0) vec4f {
-	let p = vec2i(at.xy);
-	let e = textureLoad(edgesIn, p, 0);
-	if (e.r <= 0.002) {
-		return e;
+export class SketchStrokes {
+	private readonly shapes = new Map<string, ShapeSegments | null>();
+	private readonly shapeKeys = new WeakMap<MeshArrays, string>();
+	private readonly slots: GPUBuffer;
+	private joinAt: GPUBuffer;
+	private joins: GPUBuffer;
+	/** Segments drawn the last frame, for the view's stats. */
+	segments = 0;
+
+	static async build(device: GPUDevice): Promise<SketchStrokes> {
+		const d = sketchStrokesDescribed(device);
+		const [strokes, combine] = await Promise.all([
+			device.createRenderPipelineAsync(d.strokes),
+			device.createRenderPipelineAsync(d.combine),
+		]);
+		return new SketchStrokes(device, d, strokes, combine);
 	}
-	let reach = i32(ln.size.w);
-	// The line is the nearer surface's: the tap nearest the eye.
-	var best = p;
-	var bestD = depthAt(p);
-	for (var k = 0; k < 4; k++) {
-		let o = select(vec2i(0, select(-reach, reach, k == 3)), vec2i(select(-reach, reach, k == 1), 0), k < 2);
-		let d = depthAt(p + o);
-		if (d > bestD) {
-			bestD = d;
-			best = p + o;
+
+	private constructor(
+		private readonly device: GPUDevice,
+		private readonly layouts: ReturnType<typeof sketchStrokesDescribed>,
+		private readonly strokes: GPURenderPipeline,
+		private readonly combine: GPURenderPipeline,
+	) {
+		this.slots = device.createBuffer({
+			size: SKETCHBOOK_SLOTS * SKETCHBOOK_SLOT_FLOATS * 4,
+			usage: UNIFORM,
+		});
+		this.joinAt = device.createBuffer({ size: 4, usage: STORAGE });
+		this.joins = device.createBuffer({ size: 16, usage: STORAGE });
+	}
+
+	/** A shape's segments, made the first time it is stroked; null for one with none (a ball). */
+	private shape(mesh: MeshArrays): ShapeSegments | null {
+		let key = this.shapeKeys.get(mesh);
+		if (key === undefined) {
+			let sum = 0;
+			const v = mesh.vertices;
+			for (let i = 0; i < v.length; i += 7) sum += v[i] * (1 + (i % 13));
+			key = `${v.length}:${mesh.indices.length}:${sum.toFixed(4)}`;
+			this.shapeKeys.set(mesh, key);
 		}
+		if (this.shapes.has(key)) return this.shapes.get(key) ?? null;
+		const table = segmentTable(chainsOf(mesh));
+		const count = table.length / SEGMENT_FLOATS;
+		let made: ShapeSegments | null = null;
+		if (count > 0) {
+			const buffer = this.device.createBuffer({ size: table.byteLength, usage: STORAGE });
+			this.device.queue.writeBuffer(buffer, 0, table as Float32Array<ArrayBuffer>);
+			made = {
+				buffer,
+				count,
+				group: this.device.createBindGroup({
+					layout: this.layouts.shapeLayout,
+					entries: [{ binding: 0, resource: { buffer } }],
+				}),
+			};
+		}
+		this.shapes.set(key, made);
+		return made;
 	}
-	let most = vec2i(textureDimensions(idIn)) - 1;
-	let idv = textureLoad(idIn, clamp(best, vec2i(0), most), 0);
-	let id = i32(idv.x + 0.5) - 1;
-	if (id < 0) {
-		return e;
+
+	/** The parts' joins (`strokeJoins`) as the strokes read them, given again whenever they change. */
+	setJoins(joins: { at: Map<number, number>; table: Float32Array }): void {
+		this.joinAt.destroy();
+		this.joins.destroy();
+		let top = 0;
+		for (const id of joins.at.keys()) top = Math.max(top, id);
+		const at = new Uint32Array(joins.at.size > 0 ? top + 1 : 1);
+		for (const [id, base] of joins.at) at[id] = base + 1;
+		const table = joins.table.length > 0 ? joins.table : new Float32Array(4);
+		this.joinAt = this.device.createBuffer({ size: at.byteLength, usage: STORAGE });
+		this.device.queue.writeBuffer(this.joinAt, 0, at);
+		this.joins = this.device.createBuffer({ size: table.byteLength, usage: STORAGE });
+		this.device.queue.writeBuffer(this.joins, 0, table as Float32Array<ArrayBuffer>);
 	}
-	let part = parts[u32(id)];
-	let kind = i32(part.c0.w + 0.5);
-	if (kind != 0 && ln.opts.z < 0.5) {
-		return e;
+
+	/**
+	 * The strokes of `draws` into `into.strokes`, then the edges they shape
+	 * into `into.shaped`, which the page reads for its lines. `slotOf`: each
+	 * part's slot by its row's id; `block`: the slots' settings.
+	 */
+	draw(
+		encoder: GPUCommandEncoder,
+		from: { edges: GPUTexture; depth: GPUTexture; uniforms: GPUBuffer },
+		into: StrokeTargets,
+		draws: readonly StrokeDraw[],
+		slotOf: GPUBuffer,
+		block: Float32Array,
+		stamp?: GPURenderPassTimestampWrites,
+		stampCombine?: GPURenderPassTimestampWrites,
+	): GPUTextureView {
+		const d = this.device;
+		d.queue.writeBuffer(this.slots, 0, block as Float32Array<ArrayBuffer>);
+		const group = d.createBindGroup({
+			layout: this.layouts.frameLayout,
+			entries: [
+				{ binding: 0, resource: { buffer: from.uniforms } },
+				{ binding: 1, resource: { buffer: this.slots } },
+				{ binding: 2, resource: { buffer: slotOf } },
+				{ binding: 3, resource: { buffer: this.joinAt } },
+				{ binding: 4, resource: { buffer: this.joins } },
+				{ binding: 5, resource: from.depth.createView() },
+				{ binding: 6, resource: from.edges.createView() },
+			],
+		});
+		const clear = { r: 0, g: 0, b: 0, a: 0 };
+		const pass = encoder.beginRenderPass({
+			colorAttachments: [
+				{ view: into.strokes.createView(), clearValue: clear, loadOp: "clear", storeOp: "store" },
+			],
+			timestampWrites: stamp,
+		});
+		pass.setPipeline(this.strokes);
+		pass.setBindGroup(0, group);
+		let segments = 0;
+		for (const draw of draws) {
+			const shape = this.shape(draw.mesh);
+			if (!shape) continue;
+			pass.setBindGroup(1, shape.group);
+			pass.setVertexBuffer(0, draw.instances);
+			const vertices = shape.count * 6;
+			if (!draw.runs) {
+				pass.draw(vertices, draw.count);
+				segments += shape.count * draw.count;
+				continue;
+			}
+			for (let i = 0; i < draw.runs.length; i += 2) {
+				pass.draw(vertices, draw.runs[i + 1], 0, draw.runs[i]);
+				segments += shape.count * draw.runs[i + 1];
+			}
+		}
+		pass.end();
+		this.segments = segments;
+		const shaped = into.shaped.createView();
+		const combined = encoder.beginRenderPass({
+			colorAttachments: [{ view: shaped, clearValue: clear, loadOp: "clear", storeOp: "store" }],
+			timestampWrites: stampCombine,
+		});
+		combined.setPipeline(this.combine);
+		combined.setBindGroup(
+			0,
+			d.createBindGroup({
+				layout: this.layouts.combineLayout,
+				entries: [
+					{ binding: 0, resource: from.edges.createView() },
+					{ binding: 1, resource: into.strokes.createView() },
+				],
+			}),
+		);
+		combined.draw(3);
+		combined.end();
+		return shaped;
 	}
-	let size = vec3f(length(part.c0.xyz), length(part.c1.xyz), length(part.c2.xyz));
-	let l = idv.yzw * size;
-	let face = size * 0.5 - abs(l);
-	// The edge runs along the axis the point is furthest from a face across.
-	var k = 0;
-	if (face.y > face.x && face.y >= face.z) { k = 1; }
-	if (face.z > face.x && face.z > face.y) { k = 2; }
-	let i = (k + 1) % 3;
-	let j = (k + 2) % 3;
-	let dist = length(vec2f(face[i], face[j]));
-	let world = part.at.xyz + part.c0.xyz * idv.y + part.c1.xyz * idv.z + part.c2.xyz * idv.w;
-	let perStud = 1.0 / max(distance(world, ln.eye.xyz) * ln.eye.w, 1e-6);
-	if (dist * perStud > ln.size.w * 3.0 + 2.0) {
-		return e;
+
+	destroy(): void {
+		for (const shape of this.shapes.values()) shape?.buffer.destroy();
+		this.shapes.clear();
+		this.slots.destroy();
+		this.joinAt.destroy();
+		this.joins.destroy();
 	}
-	let u = l[k] / size[k] + 0.5;
-	let lenPx = size[k] * perStud;
-	let which = f32(k * 4) + select(0.0, 1.0, l[i] > 0.0) + select(0.0, 2.0, l[j] > 0.0);
-	let seed = hashS(vec2f(f32(id) * 1.37, which * 3.1));
-	let st = styles[u32(part.c1.w)];
-	let shaped = shapeOf(u, lenPx, size[k], st, seed, 1e4, false);
-	return vec4f(e.r * shaped.x, e.gba);
 }
-`;
 
-/** The concept's pipelines on a device. */
-export class StrokePasses {
-	readonly strokes: GPURenderPipeline;
-	readonly combine: GPURenderPipeline;
-	readonly approx: GPURenderPipeline;
-	readonly id: GPURenderPipeline;
-	readonly meshes = new Map<
-		SceneKind,
-		{ vertices: GPUBuffer; indices: GPUBuffer; count: number }
-	>();
-
-	constructor(device: GPUDevice) {
-		const d = device;
-		const strokes = d.createShaderModule({ code: STROKES_WGSL });
-		const combine = d.createShaderModule({ code: COMBINE_WGSL });
-		const approx = d.createShaderModule({ code: APPROX_WGSL });
-		const id = d.createShaderModule({ code: ID_WGSL });
-		const max: GPUBlendComponent = { operation: "max", srcFactor: "one", dstFactor: "one" };
-		this.strokes = d.createRenderPipeline({
-			layout: "auto",
-			vertex: { module: strokes, entryPoint: "vsStroke" },
-			fragment: {
-				module: strokes,
-				entryPoint: "fsStroke",
-				targets: [{ format: "rgba16float", blend: { color: max, alpha: max } }],
-			},
-			primitive: { topology: "triangle-list" },
-		});
-		this.combine = d.createRenderPipeline({
-			layout: "auto",
-			vertex: { module: combine, entryPoint: "vsFull" },
-			fragment: { module: combine, entryPoint: "fsCombine", targets: [{ format: "rgba8unorm" }] },
-		});
-		this.approx = d.createRenderPipeline({
-			layout: "auto",
-			vertex: { module: approx, entryPoint: "vsFull" },
-			fragment: { module: approx, entryPoint: "fsApprox", targets: [{ format: "rgba8unorm" }] },
-		});
-		this.id = d.createRenderPipeline({
-			layout: "auto",
+/** The strokes' pipelines as described, with their groups' layouts said: the depth is 32-bit floats, which no sampler filters. */
+function sketchStrokesDescribed(device: GPUDevice) {
+	const d = device;
+	const unfiltered = { sampleType: "unfilterable-float" as const };
+	const frameLayout = d.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: VERTEX | FRAGMENT, buffer: {} },
+			{ binding: 1, visibility: VERTEX | FRAGMENT, buffer: {} },
+			{ binding: 2, visibility: VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 3, visibility: VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 4, visibility: VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 5, visibility: FRAGMENT, texture: unfiltered },
+			{ binding: 6, visibility: FRAGMENT, texture: unfiltered },
+		],
+	});
+	const shapeLayout = d.createBindGroupLayout({
+		entries: [{ binding: 0, visibility: VERTEX, buffer: { type: "read-only-storage" } }],
+	});
+	const combineLayout = d.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: FRAGMENT, texture: unfiltered },
+			{ binding: 1, visibility: FRAGMENT, texture: unfiltered },
+		],
+	});
+	const strokes = d.createShaderModule({ code: STROKES_WGSL });
+	const combine = d.createShaderModule({ code: COMBINE_WGSL });
+	const max: GPUBlendComponent = { operation: "max", srcFactor: "one", dstFactor: "one" };
+	return {
+		frameLayout,
+		shapeLayout,
+		combineLayout,
+		strokes: {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [frameLayout, shapeLayout] }),
 			vertex: {
-				module: id,
-				entryPoint: "vsId",
+				module: strokes,
+				entryPoint: "vsStroke",
 				buffers: [
 					{
-						arrayStride: 24,
+						arrayStride: SCENE_STRIDE * 4,
+						stepMode: "instance",
 						attributes: [
-							{ shaderLocation: 0, offset: 0, format: "float32x3" },
-							{ shaderLocation: 1, offset: 12, format: "float32x3" },
+							{ shaderLocation: 2, offset: 0, format: "float32x3" },
+							{ shaderLocation: 3, offset: 12, format: "float32x3" },
+							{ shaderLocation: 4, offset: 24, format: "float32x3" },
+							{ shaderLocation: 5, offset: 36, format: "float32x3" },
+							{ shaderLocation: 7, offset: 52, format: "uint32" },
 						],
 					},
 				],
 			},
-			fragment: { module: id, entryPoint: "fsId", targets: [{ format: "rgba32float" }] },
-			primitive: { topology: "triangle-list", cullMode: "back" },
-			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
-		});
-		for (const kind of SCENE_KINDS) {
-			if (kind === "mesh") continue;
-			const m = meshFor(kind);
-			const vertices = d.createBuffer({ size: m.vertices.byteLength, usage: 0x20 | 0x08 });
-			d.queue.writeBuffer(vertices, 0, m.vertices as Float32Array<ArrayBuffer>);
-			const indices32 = new Uint32Array(m.indices);
-			const indices = d.createBuffer({ size: indices32.byteLength, usage: 0x10 | 0x08 });
-			d.queue.writeBuffer(indices, 0, indices32);
-			this.meshes.set(kind, { vertices, indices, count: m.indices.length });
-		}
-	}
+			fragment: {
+				module: strokes,
+				entryPoint: "fsStroke",
+				targets: [{ format: TARGET, blend: { color: max, alpha: max } }],
+			},
+			primitive: { topology: "triangle-list" },
+		} satisfies GPURenderPipelineDescriptor,
+		combine: {
+			layout: d.createPipelineLayout({ bindGroupLayouts: [combineLayout] }),
+			vertex: { module: combine, entryPoint: "vsFull" },
+			fragment: { module: combine, entryPoint: "fsCombine", targets: [{ format: TARGET }] },
+		} satisfies GPURenderPipelineDescriptor,
+	};
 }

@@ -14,6 +14,8 @@ import {
 	lightingBlock,
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
+	type SketchbookMaterialSettings,
+	sketchbookStyleOf,
 } from "../../core/lighting.js";
 import {
 	MATERIALS,
@@ -154,19 +156,29 @@ import {
 } from "./rowMoves.js";
 import {
 	destroySketchbookTargets,
-	SKETCHBOOK_KEPT_SLOT,
 	SKETCHBOOK_SLOT_STEP,
+	type SketchbookLines,
 	SketchbookPasses,
 	type SketchbookSettings,
+	SketchbookSlotTable,
 	type SketchbookTargets,
 	sketchbookBoilWait,
 	sketchbookDrawn,
 	sketchbookFocus,
 	sketchbookReflected,
 	sketchbookSettings,
-	sketchbookSlots,
 	sketchbookTargets,
 } from "./sketchbook.js";
+import {
+	chainsOf,
+	type JoinPart,
+	runsWithin,
+	SketchStrokes,
+	type StrokeDraw,
+	type StrokeTargets,
+	strokeJoins,
+	strokeTargets,
+} from "./sketchStrokes.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import {
 	SSR_BLOCK,
@@ -4149,6 +4161,13 @@ function viewOf(texture: GPUTexture): GPUTextureView {
 	return view;
 }
 
+/**
+ * Past this many stroked parts their edges are not joined into strokes
+ * (SketchStrokes' strokeJoins, worked out on the page's thread when the
+ * parts' looks or the scene change): each part's edge is its own stroke.
+ */
+const STROKE_JOIN_PARTS = 25000;
+
 /** Whether any of `count` rows in `data` is a part in `ids`. */
 function rowsIn(data: Float32Array, count: number, ids: ReadonlySet<number>): boolean {
 	if (ids.size === 0 || count === 0) return false;
@@ -4939,6 +4958,7 @@ export class WebGpuView implements ViewRenderer {
 			memory: this.memory.use(canvasBytes(this.canvas?.width ?? 0, this.canvas?.height ?? 0)),
 			glowFrames: { ...this.glowFrames },
 			...(this.glowShare !== undefined ? { glowArea: this.glowShare } : {}),
+			...(this.sketchStyleStats ? { sketchStyles: { ...this.sketchStyleStats } } : {}),
 			...(this.particleHalf || this.particleAuto
 				? {
 						particleFrames: {
@@ -8850,6 +8870,8 @@ fn at(c: vec2i) -> u32 {
 		/** The slots' target, as the selection's mask has its two: see drawSlots. */
 		slots?: GPUTexture | null;
 		slotsFlat?: GPUTexture | null;
+		/** The line controls' strokes and the lines they shape: see drawStrokes. */
+		strokes?: StrokeTargets | null;
 	} | null = null;
 	/**
 	 * How far a SketchbookEffect's hand is steadied for the camera moving,
@@ -8894,15 +8916,31 @@ fn at(c: vec2i) -> u32 {
 	 * the scene's draws are others.
 	 */
 	private slotsGpu: {
-		byRow: Uint8Array;
+		/** What they were worked out from: the settings a slot reads, the scene's styles and tagged parts, the draws. */
+		key: string;
+		styles: PlaceScene["sketchStyles"];
 		ignored: readonly number[] | undefined;
 		draws: Draw[];
+		table: SketchbookSlotTable;
+		/** Each part's slot by its row's id; one word of nought where every part is the page's. */
 		rows: GPUBuffer;
 		params: GPUBuffer;
 		group: GPUBindGroup | null;
 		layout: GPUBindGroupLayout | null;
+		/** The draws that hold a part with a slot, for the slots' target. */
 		lists: Draw[][];
+		/** The solid draws that hold a part to stroke, each with its runs of them (null, all). */
+		stroked: { draw: Draw; runs: number[] | null }[];
+		/** Parts drawn as the page for want of a slot, past thirty looks. */
+		overParts: number;
+		/** Stroked parts, and of their edges how many are one stroke with another's. */
+		strokedParts: number;
+		joined: number;
 	} | null = null;
+	/** The line controls' strokes, built away from the frame the first time one is asked for. */
+	private sketchStrokes: SketchStrokes | null = null;
+	/** What of a SketchbookEffect's styles the last page drew by: see RenderStats.sketchStyles. */
+	private sketchStyleStats: NonNullable<RenderStats["sketchStyles"]> | null = null;
 
 	/**
 	 * Whether a SketchbookEffect is asked for: the place has one (and litFor
@@ -9015,6 +9053,8 @@ fn at(c: vec2i) -> u32 {
 			sized.keptFlat?.destroy();
 			sized.slots?.destroy();
 			sized.slotsFlat?.destroy();
+			sized.strokes?.strokes.destroy();
+			sized.strokes?.shaped.destroy();
 			destroySketchbookTargets(sized.targets);
 		}
 		if (sized === this.sketchSized) this.sketchSized = null;
@@ -9036,6 +9076,10 @@ fn at(c: vec2i) -> u32 {
 		this.slotsGpu?.rows.destroy();
 		this.slotsGpu?.params.destroy();
 		this.slotsGpu = null;
+		this.sketchStrokes?.destroy();
+		this.sketchStrokes = null;
+		this.building.delete("SketchbookEffect's strokes");
+		this.sketchStyleStats = null;
 		this.sketchMoving = 0;
 		clearTimeout(this.sketchTimer);
 		this.sketchTimer = undefined;
@@ -9142,9 +9186,163 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
-	 * Each pixel's slot for a SketchbookEffect (sketchbook.ts's
-	 * SKETCHBOOK_SLOTS): the parts of a material with settings of its own,
-	 * and the parts the place has tagged to be left alone, drawn again
+	 * Each part's slot for a SketchbookEffect (sketchbook.ts's
+	 * SketchbookSlotTable): its look worked out from its own SketchbookStyle
+	 * overrides (the scene's SketchStyles), its material's settings and the
+	 * effect's, or kept (Keep, the SketchbookIgnore tag). Worked out again
+	 * only when what it reads is another. Null where every part is drawn as
+	 * the page and none strokes: nothing of the slots or the strokes is drawn.
+	 */
+	private sketchSlotsNow(settings: SketchbookSettings): NonNullable<WebGpuView["slotsGpu"]> | null {
+		const styles = this.scene?.sketchStyles;
+		const ignored = this.scene?.sketchIgnore;
+		// What a slot is worked out from beside the scene's: the settings it reads.
+		const key = JSON.stringify([
+			settings.materials ?? null,
+			settings.lineStyle,
+			settings.lineExtent,
+			settings.lineFade,
+			settings.lineFadeLength,
+			settings.lineOvershoot,
+			settings.linePressure,
+			settings.brushTexture,
+			// No lines, no strokes.
+			settings.lineWidth > 0 && settings.outlinesTransparency < 1,
+		]);
+		let gpu = this.slotsGpu;
+		if (
+			gpu &&
+			gpu.key === key &&
+			gpu.styles === styles &&
+			gpu.ignored === ignored &&
+			gpu.draws === this.draws
+		)
+			return gpu.lists.some((l) => l.length > 0) || gpu.stroked.length > 0 ? gpu : null;
+		gpu?.rows.destroy();
+		gpu?.params.destroy();
+		this.slotsGpu = null;
+		const sets: SketchbookMaterialSettings[] = (styles?.sets ?? []).map((set) =>
+			sketchbookStyleOf(set),
+		);
+		const table = new SketchbookSlotTable(settings, sets);
+		const lined = settings.lineWidth > 0 && settings.outlinesTransparency < 1;
+		const setOf = new Map<number, number>();
+		const pairs = styles?.rows ?? [];
+		for (let i = 0; i + 1 < pairs.length; i += 2) setOf.set(pairs[i], pairs[i + 1]);
+		const tagged = new Set(ignored);
+		const plain = setOf.size === 0 && tagged.size === 0 && !settings.materials?.length;
+		const marks: number[] = [];
+		let top = 0;
+		const stroked: { draw: Draw; runs: number[] | null }[] = [];
+		const joinParts: JoinPart[] = [];
+		let strokedParts = 0;
+		let overParts = 0;
+		const lists = [this.draws, this.glass, this.clear].map((list, which) =>
+			list.filter((draw) => {
+				if (!draw.rows) return false;
+				const { data, count } = draw.rows;
+				// The strokes only for solid parts with edges of their own to stroke:
+				// a shape's are worked out the first time one of its parts strokes.
+				let strokable: boolean | null = which === 0 && lined ? null : false;
+				const strokes = () => (strokable ??= chainsOf(draw.mesh).length > 0);
+				if (plain) {
+					// Every part the page's: slot 0, stroked wherever the page strokes.
+					if (table.pageStrokes && strokes()) {
+						stroked.push({ draw, runs: null });
+						strokedParts += count;
+					}
+					return false;
+				}
+				const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
+				let held = false;
+				const runs: number[] = [];
+				for (let i = 0; i < count; i++) {
+					// A row's id is its 14th word, and its material the low byte of its 15th.
+					const at = i * SCENE_STRIDE;
+					const id = words[at + 13];
+					const set = setOf.get(id) ?? -1;
+					const overBefore = table.over;
+					const slot = table.slotFor(set, words[at + 14] & 255, tagged.has(id));
+					if (table.over > overBefore) overParts++;
+					if (table.strokes(slot) && strokes()) {
+						const last = runs.length - 2;
+						if (last >= 0 && runs[last] + runs[last + 1] === i) runs[last + 1]++;
+						else runs.push(i, 1);
+						strokedParts++;
+						if (strokedParts <= STROKE_JOIN_PARTS)
+							joinParts.push({
+								id,
+								axes: data.subarray(at, at + 9),
+								at: data.subarray(at + 9, at + 12),
+								slot,
+								chains: chainsOf(draw.mesh),
+							});
+					}
+					if (slot === 0) continue;
+					marks.push(id, slot);
+					top = Math.max(top, id);
+					held = true;
+				}
+				if (runs.length > 0)
+					stroked.push({ draw, runs: runs.length === 2 && runs[1] === count ? null : runs });
+				return held;
+			}),
+		);
+		// Parts on the page's look that stroke join too: a wall all one look is one stroke an edge.
+		if (plain && stroked.length > 0 && strokedParts <= STROKE_JOIN_PARTS)
+			for (const { draw, runs } of stroked) {
+				const { data } = draw.rows as RowList;
+				const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+				const each = runs ?? [0, draw.count];
+				for (let r = 0; r < each.length; r += 2)
+					for (let i = each[r]; i < each[r] + each[r + 1]; i++) {
+						const at = i * SCENE_STRIDE;
+						joinParts.push({
+							id: words[at + 13],
+							axes: data.subarray(at, at + 9),
+							at: data.subarray(at + 9, at + 12),
+							slot: 0,
+							chains: chainsOf(draw.mesh),
+						});
+					}
+			}
+		const rows = new Uint32Array(marks.length > 0 ? top + 1 : 1);
+		for (let i = 0; i < marks.length; i += 2) rows[marks[i]] = marks[i + 1];
+		// One stroke an edge where touching parts' edges run on: past
+		// STROKE_JOIN_PARTS stroked parts, each part's edge its own.
+		const joins =
+			stroked.length > 0 && strokedParts <= STROKE_JOIN_PARTS
+				? strokeJoins(joinParts)
+				: { at: new Map<number, number>(), table: new Float32Array(0), joined: 0 };
+		this.sketchStrokes?.setJoins(joins);
+		gpu = {
+			key,
+			styles,
+			ignored,
+			draws: this.draws,
+			table,
+			rows: this.make(rows, BUFFER.STORAGE),
+			// The Highlights' own block, which their vertices read: nothing in it is asked of.
+			params: this.make(new Float32Array(32 * 8 + 4), BUFFER.UNIFORM),
+			group: null,
+			layout: null,
+			lists,
+			stroked,
+			overParts,
+			strokedParts,
+			joined: joins.joined,
+		};
+		this.slotsJoins = joins;
+		this.slotsGpu = gpu;
+		return lists.some((l) => l.length > 0) || stroked.length > 0 ? gpu : null;
+	}
+
+	/** The last joins worked out, for strokes built after them. */
+	private slotsJoins: Parameters<SketchStrokes["setJoins"]>[0] | null = null;
+
+	/**
+	 * Each pixel's slot for a SketchbookEffect (SKETCHBOOK_SLOTS): the parts
+	 * with a look of their own, and the parts left alone, drawn again
 	 * against the place's depth as the selection's mask is, each its slot.
 	 * Only those parts are drawn, and nothing at all where there are none:
 	 * null then, and the page is the one that reads no slots.
@@ -9153,62 +9351,10 @@ fn at(c: vec2i) -> u32 {
 		encoder: GPUCommandEncoder,
 		sketch: NonNullable<WebGpuView["sketch"]>,
 		sized: NonNullable<WebGpuView["sketchSized"]>,
-		settings: SketchbookSettings,
+		gpu: NonNullable<WebGpuView["slotsGpu"]> | null,
 	): GPUTextureView | null {
-		const ignored = this.scene?.sketchIgnore;
-		if (!this.depth || (!settings.materials?.length && !ignored?.length)) return null;
-		const { byRow, any } = sketchbookSlots(settings);
-		if (!any && !ignored?.length) return null;
+		if (!this.depth || !gpu || gpu.lists.every((list) => list.length === 0)) return null;
 		const d = this.device;
-		let gpu = this.slotsGpu;
-		if (
-			!gpu ||
-			gpu.ignored !== ignored ||
-			gpu.draws !== this.draws ||
-			gpu.byRow.some((slot, row) => slot !== byRow[row])
-		) {
-			gpu?.rows.destroy();
-			gpu?.params.destroy();
-			// Each part's slot by its row's id: left alone first, then its material's.
-			const alone = new Set(ignored);
-			const marks: number[] = [];
-			let top = 0;
-			const lists = [this.draws, this.glass, this.clear].map((list) =>
-				list.filter((draw) => {
-					if (!draw.rows) return false;
-					const { data, count } = draw.rows;
-					const words = new Uint32Array(data.buffer, data.byteOffset, count * SCENE_STRIDE);
-					let held = false;
-					for (let i = 0; i < count; i++) {
-						// A row's id is its 14th word, and its material the low byte of its 15th.
-						const id = words[i * SCENE_STRIDE + 13];
-						const slot = alone.has(id)
-							? SKETCHBOOK_KEPT_SLOT
-							: byRow[words[i * SCENE_STRIDE + 14] & 255];
-						if (slot === 0) continue;
-						marks.push(id, slot);
-						top = Math.max(top, id);
-						held = true;
-					}
-					return held;
-				}),
-			);
-			const rows = new Uint32Array(top + 1);
-			for (let i = 0; i < marks.length; i += 2) rows[marks[i]] = marks[i + 1];
-			gpu = {
-				byRow,
-				ignored,
-				draws: this.draws,
-				rows: this.make(rows, BUFFER.STORAGE),
-				// The Highlights' own block, which their vertices read: nothing in it is asked of.
-				params: this.make(new Float32Array(32 * 8 + 4), BUFFER.UNIFORM),
-				group: null,
-				layout: null,
-				lists,
-			};
-			this.slotsGpu = gpu;
-		}
-		if (gpu.lists.every((list) => list.length === 0)) return null;
 		if (!gpu.group || gpu.layout !== sketch.keptLayout) {
 			gpu.layout = sketch.keptLayout;
 			gpu.group = d.createBindGroup({
@@ -9263,6 +9409,67 @@ fn at(c: vec2i) -> u32 {
 		for (const list of gpu.lists) this.solids(pass, list, true);
 		pass.end();
 		return flat;
+	}
+
+	/**
+	 * The line controls' strokes for a page (sketchStrokes.ts), as the
+	 * page's steps ask once its edges are found: the stroked parts' runs on
+	 * screen, into the drawn size's targets. Null where no part strokes, or
+	 * while the strokes' pipelines build, when the lines are the edges' own.
+	 */
+	private strokesFor(
+		sized: NonNullable<WebGpuView["sketchSized"]>,
+		gpu: NonNullable<WebGpuView["slotsGpu"]> | null,
+	): SketchbookLines | null {
+		if (!gpu || gpu.stroked.length === 0) return null;
+		const strokes = this.sketchStrokesReady();
+		if (!strokes) return null;
+		const draws: StrokeDraw[] = [];
+		for (const { draw, runs } of gpu.stroked) {
+			const seen = runsWithin(runs, this.runs.get(draw) ?? null);
+			if (seen && seen.length === 0) continue;
+			draws.push({ mesh: draw.mesh, instances: draw.instances, runs: seen, count: draw.count });
+		}
+		if (draws.length === 0) return null;
+		return (encoder, from) => {
+			const t = sized.strokes;
+			if (!t || t.strokes.width !== from.edges.width || t.strokes.height !== from.edges.height) {
+				t?.strokes.destroy();
+				t?.shaped.destroy();
+				sized.strokes = strokeTargets(this.device, from.edges.width, from.edges.height);
+			}
+			return strokes.draw(
+				encoder,
+				from,
+				sized.strokes as StrokeTargets,
+				draws,
+				gpu.rows,
+				gpu.table.block,
+				this.stamp("post"),
+				this.stamp("post"),
+			);
+		};
+	}
+
+	/** The strokes' pipelines; null while they build, built the first time a page strokes. */
+	private sketchStrokesReady(): SketchStrokes | null {
+		if (this.sketchStrokes) return this.sketchStrokes;
+		const key = "SketchbookEffect's strokes";
+		if (this.building.has(key)) return null;
+		this.buildLater(
+			key,
+			() => SketchStrokes.build(this.device),
+			(strokes) => {
+				if (this.destroyed) {
+					strokes.destroy();
+					return;
+				}
+				this.sketchStrokes?.destroy();
+				this.sketchStrokes = strokes;
+				if (this.slotsJoins) strokes.setJoins(this.slotsJoins);
+			},
+		);
+		return null;
 	}
 
 	/** The textures' mip bias: see U.lod. */
@@ -10364,8 +10571,21 @@ fn at(c: vec2i) -> u32 {
 					: Math.max(0, this.sketchMoving - 1 / 20);
 				if (!cameraMoved && this.sketchMoving > 0) this.onRedraw?.();
 				const pageBy = sketchbookSettings(drawnBy);
-				// Each pixel's slot, where a material has settings or a part is left alone.
-				const slots = this.drawSlots(encoder, sketch, sketch.sized, pageBy);
+				// Each part's slot, where it has a look of its own or is left alone,
+				// and each pixel's; and the lines shaped along their edges, where
+				// any part's line controls are not the edges' own whole lines.
+				const slotted = this.sketchSlotsNow(pageBy);
+				const slots = this.drawSlots(encoder, sketch, sketch.sized, slotted);
+				const lines = this.strokesFor(sketch.sized, slotted);
+				this.sketchStyleStats = slotted
+					? {
+							looks: slotted.table.looks,
+							over: slotted.overParts,
+							overLooks: slotted.table.over,
+							stroked: lines ? slotted.strokedParts : 0,
+							joined: lines ? slotted.joined : 0,
+						}
+					: null;
 				// Neon's glow, where this frame has one, for the page to paint as a bloom.
 				const bloom =
 					bloomed > 0 && glowing && laid && this.glow
@@ -10414,7 +10634,9 @@ fn at(c: vec2i) -> u32 {
 					kept ? { mask: kept } : null,
 					() => this.stamp("post"),
 					sketch.sized.targets,
-					slots || bloom ? { slots, glow: bloom } : null,
+					slots || bloom || lines
+						? { slots, glow: bloom, block: slotted?.table.block ?? null, lines }
+						: null,
 				);
 				pass = encoder.beginRenderPass({
 					timestampWrites: this.stamp("post"),

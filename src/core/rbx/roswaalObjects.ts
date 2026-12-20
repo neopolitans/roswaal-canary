@@ -117,6 +117,8 @@ export type RoswaalSetting = RoswaalSettingBase &
 export interface RoswaalCategory {
 	name: string;
 	settings: readonly string[];
+	/** Open in Properties until it is shut, as the first heading always is. */
+	open?: boolean;
 }
 
 /**
@@ -386,6 +388,8 @@ function perPartCategories(effect: readonly string[]): RoswaalCategory[] {
 		{ name: "Effect", settings: effect },
 		{
 			name: "Lines",
+			// Open with Effect: Effect alone holds little more than Keep.
+			open: true,
 			settings: [
 				"LineStyle",
 				"OverrideLineColor",

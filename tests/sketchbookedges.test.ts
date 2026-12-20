@@ -1,12 +1,12 @@
 /**
  * SketchbookEffect's later page edges (sketchbook.ts): the EdgeStyles Bleed,
- * Taped, Dry, Hatched and Stipple, and the EdgeFadeShapes Splash, Diagonal,
+ * Taped, Dry, Hatched, Stipple and Watercolour, and the EdgeFadeShapes Splash, Diagonal,
  * Horizon and Grounded. As settings: listed after the others and told to
  * the shaders by their place; the horizon's line from the camera's pitch;
  * Splash's seed the effect's own; the bleed texture repeating at its edges.
  * On Dawn, drawn by the view: at no fade every one the page with none; each
  * its own way; at all of it nothing painted; and the edges that are the
- * screen's own (Splash, Bleed, Dry, Stipple) still on it as the camera
+ * screen's own (Splash, Bleed, Dry, Stipple, Watercolour) still on it as the camera
  * slides over an even floor.
  *
  * SKETCHBOOK_EDGES names a folder: sheets of each at 1920×1080 (and Bleed
@@ -67,7 +67,14 @@ const M103 = path.join(import.meta.dirname, "..", "examples", "m103", "place.rbx
 const FOV_Y = (70 * Math.PI) / 180;
 const held: unknown[] = [];
 
-const NEW_STYLES: SketchbookEdgeStyle[] = ["Bleed", "Taped", "Dry", "Hatched", "Stipple"];
+const NEW_STYLES: SketchbookEdgeStyle[] = [
+	"Bleed",
+	"Taped",
+	"Dry",
+	"Hatched",
+	"Stipple",
+	"Watercolour",
+];
 const NEW_SHAPES: SketchbookEdgeFadeShape[] = ["Splash", "Diagonal", "Horizon", "Grounded"];
 const OLD_STYLES: SketchbookEdgeStyle[] = ["Ragged", "Torn", "Brushed", "Soft"];
 const OLD_SHAPES: SketchbookEdgeFadeShape[] = [
@@ -734,7 +741,7 @@ describe.skipIf(!found)("SketchbookEffect's later edges, drawn by the view on Da
 				}
 				// The bleed texture, made away from the frame the first time an edge asks.
 				const passes = inner.sketch?.passes as
-					| (SketchbookPasses & { bled?: () => Promise<void> })
+					| (SketchbookPasses & { bled?: () => Promise<void>; wetted?: () => Promise<void> })
 					| undefined;
 				if (
 					effect &&
@@ -742,6 +749,8 @@ describe.skipIf(!found)("SketchbookEffect's later edges, drawn by the view on Da
 					(effect.edgeStyle === "Bleed" || effect.edgeStyle === "Taped")
 				)
 					await passes.bled();
+				// And the droplets, for Watercolour.
+				if (effect?.edgeStyle === "Watercolour" && passes?.wetted) await passes.wetted();
 				for (let i = 0; i < 24; i++) await frame(at);
 				return read();
 			},
@@ -829,6 +838,9 @@ describe.skipIf(!found)("SketchbookEffect's later edges, drawn by the view on Da
 		// work there, darker but no more coloured.
 		const bleed = lumaOver(frames.get("Bleed/Ellipse") as Uint8Array, W, H, outer);
 		expect(bleed.mean, report()).toBeLessThan(r.o.mean - 0.003);
+		// Watercolour: its drops carry the colour past Ragged's edge too.
+		const water = lumaOver(frames.get("Watercolour/Ellipse") as Uint8Array, W, H, outer);
+		expect(water.mean, report()).toBeLessThan(r.o.mean - 0.003);
 		const hatched = lumaOver(frames.get("Hatched/Ellipse") as Uint8Array, W, H, outer);
 		expect(hatched.p10, report()).toBeLessThan(r.o.p10 - 0.02);
 		// The rim: where Bleed's wash dried, darker than the page with no fade there.
@@ -852,11 +864,17 @@ describe.skipIf(!found)("SketchbookEffect's later edges, drawn by the view on Da
 			return { ratio: sum / Math.max(1, n), p02: at(0.02), p05: at(0.05), n };
 		};
 		const [rb, rr] = [rimmed(frames.get("Bleed/Ellipse") as Uint8Array), rimmed(ragged)];
+		const rw = rimmed(frames.get("Watercolour/Ellipse") as Uint8Array);
 		said.push(
 			`painted pixels across the edge, luminance over the page with no fade's: Bleed mean ${rb.ratio.toFixed(3)}, 2nd and 5th percentiles ${rb.p02.toFixed(3)} ${rb.p05.toFixed(3)} (${rb.n} px); Ragged ${rr.ratio.toFixed(3)}, ${rr.p02.toFixed(3)} ${rr.p05.toFixed(3)} (${rr.n} px)`,
 		);
 		// Its darkest pixels there darker than Ragged's: the rim where it dried.
 		expect(rb.p02, report()).toBeLessThan(rr.p02 - 0.03);
+		// Watercolour's too, where a bloom's pigment dried at its rim.
+		said.push(
+			`Watercolour across the edge: mean ${rw.ratio.toFixed(3)}, 2nd and 5th percentiles ${rw.p02.toFixed(3)} ${rw.p05.toFixed(3)} (${rw.n} px)`,
+		);
+		expect(rw.p02, report()).toBeLessThan(rr.p02 - 0.03);
 		// Taped on Margins: the paper to the wash in a pixel or two, along the left margin.
 		const crisp = (page: Uint8Array) => {
 			let widest = 0;
@@ -915,6 +933,8 @@ describe.skipIf(!found)("SketchbookEffect's later edges, drawn by the view on Da
 			["Dry", { edgeStyle: "Dry" }],
 			["Stipple", { edgeStyle: "Stipple" }],
 			["Splash, Bleed", { edgeFadeShape: "Splash", edgeStyle: "Bleed" }],
+			["Watercolour", { edgeStyle: "Watercolour" }],
+			["Splash, Watercolour", { edgeFadeShape: "Splash", edgeStyle: "Watercolour" }],
 		];
 		const said: string[] = [
 			"Motion: 6 frames as the camera slides 0.8 studs a frame along an even floor (the view's own moving frames), 960×640. ΔL: luminance 0–255, mean over the frame pairs; the last three pairs are at full steadying.",

@@ -598,7 +598,8 @@ export type SketchbookEdgeStyle =
 	| "Taped"
 	| "Dry"
 	| "Hatched"
-	| "Stipple";
+	| "Stipple"
+	| "Watercolour";
 /** What the edge fade leaves unpainted. Ellipse is the page as it was first drawn. */
 export type SketchbookEdgeFadeShape =
 	| "Ellipse"

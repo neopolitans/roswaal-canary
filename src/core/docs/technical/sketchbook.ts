@@ -460,6 +460,16 @@ export function sketchbookPage(): DocPage {
 					"tape. It is made the first time either style asks for it.",
 			},
 			{
+				t: "p",
+				text:
+					"Watercolour drops water along the wash's edge. A third baked texture, " +
+					`${F.textureSize} texels a side in four bytes, holds drops of many sizes, some overlapping: ` +
+					"how high they stand as half balls, their rims, each drop's pigment, and how near its " +
+					"middle. Each drop carries the wash past the edge as far as it stands high, so the edge " +
+					"is a run of round lobes, paler within and darker at the rim where the pigment dried, " +
+					"with a little colour run on past it. It is made the first time the style asks for it.",
+			},
+			{
 				t: "ul",
 				items: [
 					"Each later style is one branch on a uniform, with at most two texture reads and no loops.",

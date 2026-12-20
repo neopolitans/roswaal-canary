@@ -395,6 +395,7 @@ export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Dry",
 	"Hatched",
 	"Stipple",
+	"Watercolour",
 ];
 export const SKETCHBOOK_HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
 export const SKETCHBOOK_LINE_INKS: readonly SketchbookLineInk[] = ["Fixed", "Contrast"];
@@ -1690,6 +1691,149 @@ export async function sketchbookBleedLater(): Promise<Uint8Array> {
 	const out = new Uint8Array(SKETCHBOOK_BLEED_SIZE * SKETCHBOOK_BLEED_SIZE);
 	for (let from = 0; from < SKETCHBOOK_BLEED_SIZE; from += PAPER_ROWS_A_TURN * 2) {
 		sketchbookBleed(out, from, Math.min(SKETCHBOOK_BLEED_SIZE, from + PAPER_ROWS_A_TURN * 2));
+		await new Promise((done) => setTimeout(done, 0));
+	}
+	return out;
+}
+
+/** One of the droplet texture's sides, in texels: see `sketchbookDroplets`. */
+export const SKETCHBOOK_DROPLETS_SIZE = 512;
+
+/** The droplet texture's cells, a side: one large drop to a cell or none, and smaller ones beside it. */
+const DROPLET_CELLS = 16;
+
+/** The highest a drop stands, in texels: the largest's radius with its wobble, what the red channel's 1 is. */
+export const SKETCHBOOK_DROPLET_HEIGHT = 34;
+
+interface Droplet {
+	x: number;
+	y: number;
+	r: number;
+	/** Its rim's three wobbles: each a phase and a share of the radius. */
+	phase: [number, number, number];
+	share: [number, number, number];
+	/** How much pigment its water held, 0 to 1. */
+	pigment: number;
+}
+
+/** The drops, by their cell: made once, the same for every page. */
+let dropletCells: Droplet[][] | null = null;
+
+function droplets(): Droplet[][] {
+	if (dropletCells) return dropletCells;
+	const n = SKETCHBOOK_DROPLETS_SIZE;
+	const cells = DROPLET_CELLS;
+	const size = n / cells;
+	const out: Droplet[][] = Array.from({ length: cells * cells }, () => []);
+	for (let cy = 0; cy < cells; cy++)
+		for (let cx = 0; cx < cells; cx++)
+			// A large drop most cells have, a middling one about half, and a speck.
+			for (let k = 0; k < 3; k++) {
+				const v = (s: number) => latticeValue(cx, cy, 300 + k * 17 + s);
+				if (v(0) > [0.9, 0.55, 0.45][k]) continue;
+				const r = k === 0 ? 9 + 25 * v(1) ** 1.6 : k === 1 ? 5 + 9 * v(1) : 2 + 4 * v(1);
+				const x = (cx + v(2)) * size;
+				const y = (cy + v(3)) * size;
+				out[Math.min(cells - 1, Math.floor(y / size)) * cells + Math.min(cells - 1, Math.floor(x / size))].push({
+					x,
+					y,
+					r,
+					phase: [v(4) * Math.PI * 2, v(5) * Math.PI * 2, v(6) * Math.PI * 2],
+					share: [0.05 + 0.06 * v(7), 0.03 + 0.05 * v(8), 0.015 + 0.02 * v(9)],
+					pigment: v(10),
+				});
+			}
+	dropletCells = out;
+	return out;
+}
+
+/**
+ * Drops of water along a wash's edge (EdgeStyle Watercolour), made once as
+ * the paper is: SKETCHBOOK_DROPLETS_SIZE texels a side of red, green, blue
+ * and alpha, repeating at every edge. Drops of many sizes scattered over it,
+ * some overlapping, each round with a slightly wavering rim. Red: how high
+ * the drops stand there as half balls, the highest of them, in
+ * SKETCHBOOK_DROPLET_HEIGHT's: how far past the wash's edge a drop carries
+ * it, so its edge is a run of round lobes. Green: each drop's rim, a ring
+ * just inside its edge, where it is not under a drop standing much higher:
+ * the lines where one bloom dried against another. Blue: the pigment the
+ * highest drop held. Alpha: how near that drop's middle, 1 there and 0 at
+ * its rim. Roswaal's own, from arithmetic alone.
+ *
+ * `into`, `from` and `to`: rows `from` up to `to` alone, as `sketchbookPaper`.
+ */
+export function sketchbookDroplets(
+	into?: Uint8Array,
+	from = 0,
+	to = SKETCHBOOK_DROPLETS_SIZE,
+): Uint8Array {
+	const n = SKETCHBOOK_DROPLETS_SIZE;
+	const out = into ?? new Uint8Array(n * n * 4);
+	const cells = DROPLET_CELLS;
+	const size = n / cells;
+	const byCell = droplets();
+	const smooth = (a: number, b: number, v: number) => {
+		const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+		return t * t * (3 - 2 * t);
+	};
+	const heights: number[] = [];
+	const rings: number[] = [];
+	for (let y = from; y < to; y++)
+		for (let x = 0; x < n; x++) {
+			const cx = Math.floor(x / size);
+			const cy = Math.floor(y / size);
+			let top = 0;
+			let pigment = 0;
+			let middle = 0;
+			heights.length = 0;
+			rings.length = 0;
+			// The drops of the cells about this one: none is wider than two cells' reach.
+			for (let j = -2; j <= 2; j++)
+				for (let i = -2; i <= 2; i++) {
+					const cell = byCell[((cy + j + cells) % cells) * cells + ((cx + i + cells) % cells)];
+					for (const d of cell) {
+						let dx = x + 0.5 - d.x;
+						let dy = y + 0.5 - d.y;
+						dx -= Math.round(dx / n) * n;
+						dy -= Math.round(dy / n) * n;
+						const apart = Math.hypot(dx, dy);
+						if (apart >= d.r * 1.2) continue;
+						const angle = Math.atan2(dy, dx);
+						const rim =
+							d.r *
+							(1 +
+								d.share[0] * Math.sin(3 * angle + d.phase[0]) +
+								d.share[1] * Math.sin(5 * angle + d.phase[1]) +
+								d.share[2] * Math.sin(9 * angle + d.phase[2]));
+						const s = apart / rim;
+						if (s >= 1) continue;
+						const high = rim * Math.sqrt(1 - s * s);
+						heights.push(high);
+						rings.push(smooth(0.74, 0.93, s) * (1 - smooth(0.95, 1, s)));
+						if (high > top) {
+							top = high;
+							pigment = d.pigment;
+							middle = 1 - s;
+						}
+					}
+				}
+			let ring = 0;
+			for (let k = 0; k < heights.length; k++)
+				if (heights[k] >= top * 0.35) ring = Math.max(ring, rings[k]);
+			const at = (y * n + x) * 4;
+			out[at] = Math.round(Math.min(1, top / SKETCHBOOK_DROPLET_HEIGHT) * 255);
+			out[at + 1] = Math.round(ring * 255);
+			out[at + 2] = Math.round(pigment * 255);
+			out[at + 3] = Math.round(middle * 255);
+		}
+	return out;
+}
+
+/** The droplet texture made a few rows at a time, as `sketchbookPaperLater` makes a paper. */
+export async function sketchbookDropletsLater(): Promise<Uint8Array> {
+	const out = new Uint8Array(SKETCHBOOK_DROPLETS_SIZE * SKETCHBOOK_DROPLETS_SIZE * 4);
+	for (let from = 0; from < SKETCHBOOK_DROPLETS_SIZE; from += PAPER_ROWS_A_TURN) {
+		sketchbookDroplets(out, from, Math.min(SKETCHBOOK_DROPLETS_SIZE, from + PAPER_ROWS_A_TURN));
 		await new Promise((done) => setTimeout(done, 0));
 	}
 	return out;
@@ -3070,6 +3214,10 @@ fn foldShade(q: vec2f, height: f32) -> f32 {
 
 /** How many of a view 1080 high's pixels the bleed texture is across: one to a texel. */
 const BLEED_ACROSS = ${SKETCHBOOK_BLEED_SIZE}.0;
+/** And the droplet texture: a texel and a quarter to each, so the largest drop is some forty pixels across its middle. */
+const DROPLETS_ACROSS = ${SKETCHBOOK_DROPLETS_SIZE * 1.25}.0;
+/** How high red's 1 is in the droplet texture, in pixels of a view 1080 high. */
+const DROPLET_HEIGHT = ${SKETCHBOOK_DROPLET_HEIGHT * 1.25};
 
 /**
  * The edge fade's shapes after Selection, each a measure from 0 at its edge
@@ -3218,7 +3366,45 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		// slow breaks: e is how far in from there, in the band's widths.
 		let e = (ragged - band * 0.66) / band;
 		let solid = smoothstep(band * 0.6, band * 0.72, ragged);
-		if (edging > 7.5) {
+		if (edging > 8.5) {
+			// Watercolour: drops of water let fall along the wash's edge
+			// (Ragged's) while it was wet, each a bloom. A drop carries the wash
+			// past the edge by as much as it stands high there (the droplet
+			// texture's red), so the edge is a run of round lobes of every size,
+			// overlapping; and as far inside it, so a bloom is whole across the
+			// edge. Its water pushed the pigment out: its middle paler, its rim
+			// darker where the pigment dried, and a line where it met another
+			// bloom (green); and a little colour run on past the rim, paler as
+			// it goes. Fixed to the screen as the paper is, and its widths those
+			// of the border as it has grown (Sketch.edge).
+			let drop = textureSampleLevel(bleedIn, tiled, q / DROPLETS_ACROSS, 0.0);
+			// The view's pixels in from the edge, and how far a drop stands past
+			// it. The finer derivatives: a coarse one is a quad's, and steps the
+			// rim of a lobe in blocks of two pixels.
+			let inPx = e / max(length(vec2f(dpdxFine(e), dpdyFine(e))), 1e-6);
+			// Drops stand only along the edge: none where the border has been
+			// moved in past everything (EdgeFade toward 1), a band's width and
+			// more from where it was.
+			let lobe = drop.r * DROPLET_HEIGHT * unit * sk.edge.x * smoothstep(-1.5, -1.0, e);
+			let wet = inPx + lobe;
+			// A pixel's width of softening, in the measure as it changes here: a
+			// drop's side is steep, more than a pixel's worth of wet to a pixel.
+			// Held to four: where the edge's own measure barely changes (a
+			// shape's middle) a pixel is millions of pixels from it, and its
+			// neighbour's softening would take that whole.
+			let across = clamp(length(vec2f(dpdxFine(wet), dpdyFine(wet))), 1.0, 4.0);
+			let inside = smoothstep(-0.5, 0.5, wet / across);
+			// The bloom: inside, as far in as the drop stands out.
+			let bloom = select(0.0, 1.0 - smoothstep(lobe * 0.7, lobe + 1.0, inPx), lobe > 0.5);
+			let pale = bloom * smoothstep(0.1, 0.85, drop.a) * mix(0.3, 0.6, drop.b);
+			let run = (1.0 - smoothstep(0.0, (2.0 + 6.0 * drop.b) * unit * sk.edge.x + 0.5, -wet)) * (1.0 - inside);
+			paint = max(inside * (1.0 - pale), run * (0.3 + height * 0.3));
+			// Darker where the water's pigment dried: at the lobes' rim, a few
+			// pixels in from it, and along a bloom's lines.
+			let atRim = clamp(wet + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.5, 3.5 * unit * sk.edge.x + 0.6, wet));
+			dried = max(atRim * (0.7 + (height - 0.5) * 0.4), drop.g * bloom * 0.55);
+			edgedAt = solid;
+		} else if (edging > 7.5) {
 			// Stipple: the colour breaks into dots toward its edge, fewer and
 			// smaller the further out, until there are none. One dot a cell or
 			// none, wholly within its cell.
@@ -4297,6 +4483,9 @@ export class SketchbookPasses {
 	/** The bleed texture (`sketchbookBleed`), made the first time an edge asks for it; and its making. */
 	private bleedMade: GPUTexture | null = null;
 	private bleeding: Promise<void> | null = null;
+	/** The droplet texture (`sketchbookDroplets`), made the first time Watercolour asks for it; and its making. */
+	private dropletsMade: GPUTexture | null = null;
+	private wetting: Promise<void> | null = null;
 	/**
 	 * Told when a texture a page asked for is made, a few frames after it
 	 * asked (a paper, the bleed texture): until then the page is drawn without
@@ -4536,8 +4725,42 @@ export class SketchbookPasses {
 		return this.bleeding;
 	}
 
-	/** The bleed texture for an edge that reads it, the blank while it is made; for any other, the blank. */
+	/**
+	 * The droplet texture (`sketchbookDroplets`) made, a few rows at a time as
+	 * the bleed texture is: begun the first time Watercolour reads it.
+	 */
+	wetted(): Promise<void> {
+		this.wetting ??= sketchbookDropletsLater().then((texels) => {
+			if (this.gone) return;
+			const side = SKETCHBOOK_DROPLETS_SIZE;
+			const made = this.device.createTexture({
+				size: [side, side],
+				format: "rgba8unorm",
+				// TEXTURE_BINDING and COPY_DST.
+				usage: 0x04 | 0x02,
+			});
+			this.device.queue.writeTexture(
+				{ texture: made },
+				texels as Uint8Array<ArrayBuffer>,
+				{ bytesPerRow: side * 4 },
+				[side, side],
+			);
+			this.dropletsMade = made;
+			this.onMade?.();
+		});
+		return this.wetting;
+	}
+
+	/**
+	 * The edge's own texture: the bleed texture for an edge that reads it, the
+	 * droplets for Watercolour, each the blank while it is made; for any
+	 * other, the blank.
+	 */
 	private bleedOf(style: SketchbookEdgeStyle): GPUTexture {
+		if (style === "Watercolour") {
+			if (!this.dropletsMade) void this.wetted();
+			return this.dropletsMade ?? this.blank;
+		}
 		if (!SKETCHBOOK_BLEEDING.includes(style)) return this.blank;
 		if (!this.bleedMade) void this.bled();
 		return this.bleedMade ?? this.blank;
@@ -4815,6 +5038,8 @@ export class SketchbookPasses {
 		this.papers.clear();
 		this.bleedMade?.destroy();
 		this.bleedMade = null;
+		this.dropletsMade?.destroy();
+		this.dropletsMade = null;
 		this.blank.destroy();
 		this.noSun.maps.destroy();
 		this.noSun.block.destroy();

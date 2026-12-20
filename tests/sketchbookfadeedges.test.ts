@@ -7,13 +7,20 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { ROSWAAL_CLASSES, type RoswaalSetting } from "../src/core/rbx/roswaalObjects.js";
 import { lookAt, multiply, perspective } from "../src/extensions/placeEditor/app/viewport/math.js";
 import {
 	SKETCHBOOK_DEFAULTS,
+	SKETCHBOOK_DROPLET_HEIGHT,
+	SKETCHBOOK_DROPLETS_SIZE,
 	SKETCHBOOK_EDGE_FADE_BORDER,
+	SKETCHBOOK_EDGE_STYLES,
 	SKETCHBOOK_PAGE_WGSL,
 	type SketchbookSettings,
+	sketchbookDroplets,
+	sketchbookDropletsLater,
 	sketchbookEdgeFade,
+	sketchbookPageWgsl,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 
@@ -68,5 +75,75 @@ describe("An edge fade under its default", () => {
 		expect(wgsl).toContain("let grown = px / unit / max(sk.edge.x, 1e-3);");
 		expect(wgsl).toContain("0.5 + out * 7.0 * unit * sk.edge.x");
 		expect(wgsl).toContain("smoothstep(1.0, 5.0, px / unit / max(sk.edge.x, 1e-3))");
+	});
+});
+
+describe("EdgeStyle Watercolour", () => {
+	const n = SKETCHBOOK_DROPLETS_SIZE;
+	const whole = sketchbookDroplets();
+
+	it("is the last EdgeStyle, told by its place", () => {
+		const style = ROSWAAL_CLASSES.SketchbookEffect.settings.find((s) => s.name === "EdgeStyle") as RoswaalSetting & {
+			items: string[];
+			description: string;
+		};
+		expect(style.items.at(-1)).toBe("Watercolour");
+		expect(SKETCHBOOK_EDGE_STYLES.at(-1)).toBe("Watercolour");
+		expect(style.description).toContain("drops of water");
+		expect(told({ edgeStyle: "Watercolour" })[75]).toBe(SKETCHBOOK_EDGE_STYLES.indexOf("Watercolour"));
+	});
+
+	it("bakes its drops once, the same made whole or a few rows at a time", async () => {
+		expect(whole.length).toBe(n * n * 4);
+		const parts = new Uint8Array(n * n * 4);
+		for (let from = 0; from < n; from += 100) sketchbookDroplets(parts, from, Math.min(n, from + 100));
+		expect(parts).toEqual(whole);
+		expect(await sketchbookDropletsLater()).toEqual(whole);
+	});
+
+	it("holds drops of many sizes over most of it, overlapping, a rim inside each", () => {
+		let covered = 0;
+		let ringed = 0;
+		let tallest = 0;
+		for (let k = 0; k < n * n; k++) {
+			const high = whole[k * 4];
+			if (high > 0) covered++;
+			if (whole[k * 4 + 1] > 128) ringed++;
+			tallest = Math.max(tallest, high);
+			// A rim and a middle only where a drop is.
+			if (high === 0) expect(whole[k * 4 + 3]).toBe(0);
+		}
+		expect(covered / (n * n)).toBeGreaterThan(0.5);
+		expect(covered / (n * n)).toBeLessThan(0.9);
+		expect(ringed / (n * n)).toBeGreaterThan(0.05);
+		// The largest drops stand most of the measure high, and none past it.
+		expect(tallest).toBeGreaterThan(200);
+		expect(SKETCHBOOK_DROPLET_HEIGHT).toBe(34);
+	});
+
+	it("repeats at every edge: no seam where it meets itself", () => {
+		const step = (a: number, b: number) => Math.abs(whole[a * 4] - whole[b * 4]);
+		let across = 0;
+		let within = 0;
+		for (let y = 0; y < n; y++) {
+			across += step(y * n + n - 1, y * n);
+			within += step(y * n + n / 2 - 1, y * n + n / 2);
+		}
+		expect(across / n).toBeLessThan(within / n + 4);
+	});
+
+	it("is a branch of the page before Stipple's, its widths with the border's", () => {
+		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
+			const water = wgsl.indexOf("if (edging > 8.5) {");
+			expect(water).toBeGreaterThan(0);
+			expect(wgsl.indexOf("} else if (edging > 7.5) {")).toBeGreaterThan(water);
+			const branch = wgsl.slice(water, wgsl.indexOf("} else if (edging > 7.5) {"));
+			// One read of its texture, at the bleed's binding; no loop.
+			expect(branch.match(/textureSample/g)).toHaveLength(1);
+			expect(branch).toContain("textureSampleLevel(bleedIn, tiled, q / DROPLETS_ACROSS, 0.0)");
+			const code = branch.replace(/\/\/.*$/gm, "");
+			expect(code).not.toMatch(/\bfor\b|\bloop\b|\bwhile\b/);
+			expect(branch).toContain("let lobe = drop.r * DROPLET_HEIGHT * unit * sk.edge.x * smoothstep(-1.5, -1.0, e);");
+		}
 	});
 });

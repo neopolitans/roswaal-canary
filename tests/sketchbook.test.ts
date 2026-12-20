@@ -509,6 +509,7 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"Dry",
 			"Hatched",
 			"Stipple",
+			"Watercolour",
 		]);
 		for (const { name, items, first } of each) {
 			expect(setting(name).kind).toBe("enum");

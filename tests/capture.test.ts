@@ -4,12 +4,11 @@
  * the container and bits a browser records, a video's size and rate, the
  * countdown, the choices remembered, what is hidden meanwhile, and the
  * order a screenshot's steps go in. The
- * `capture` setting is canary's alone, as the 1.2.0 layout is.
+ * `capture` setting is on by default in every build since 1.1.0.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { IS_CANARY } from "../src/app/channel.js";
 import { readPreferences } from "../src/app/preferences.js";
 import {
 	CAPTURE_DEFAULTS,
@@ -483,7 +482,7 @@ describe("a screenshot's steps", () => {
 	});
 });
 
-describe("the Capture setting by channel", () => {
+describe("the Capture setting", () => {
 	const original = globalThis.localStorage;
 	afterEach(() => {
 		Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
@@ -498,14 +497,7 @@ describe("the Capture setting by channel", () => {
 			configurable: true,
 		});
 
-	it.runIf(!IS_CANARY)("stays off in a stable build, even stored on by a canary one", () => {
-		stored({ capture: true });
-		expect(readPreferences().capture).toBe(false);
-		stored({});
-		expect(readPreferences().capture).toBe(false);
-	});
-
-	it.runIf(IS_CANARY)("follows the stored choice in a canary build, on by default", () => {
+	it("follows the stored choice, on by default, in either channel", () => {
 		stored({ capture: false });
 		expect(readPreferences().capture).toBe(false);
 		stored({});

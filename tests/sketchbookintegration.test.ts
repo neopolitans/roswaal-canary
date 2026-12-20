@@ -28,7 +28,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { IS_CANARY } from "../src/app/channel.js";
 import { readPreferences } from "../src/app/preferences.js";
 import { outlinePlace } from "../src/core/rbx/browse.js";
 import type { RbxInstance } from "../src/core/rbx/dom.js";
@@ -516,14 +515,7 @@ describe("SketchbookEffect's own setting", () => {
 			configurable: true,
 		});
 
-	it.runIf(!IS_CANARY)("stays off in a stable build, even stored on by a canary one", () => {
-		stored({ sketchbookEffect: true, roswaalObjects: true });
-		expect(readPreferences().sketchbookEffect).toBe(false);
-		stored({});
-		expect(readPreferences().sketchbookEffect).toBe(false);
-	});
-
-	it.runIf(IS_CANARY)("follows the stored choice in a canary build, on by default", () => {
+	it("follows the stored choice, on by default, in either channel", () => {
 		stored({ sketchbookEffect: false });
 		expect(readPreferences().sketchbookEffect).toBe(false);
 		// Its own: Roswaal's other objects stay as they were set.

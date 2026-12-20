@@ -10,7 +10,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { IS_CANARY } from "../../../app/channel.js";
 import type { BenchmarkKind } from "../benchmarkEvent.js";
 import { CompareView, readResultFiles } from "./benchmark/CompareView.jsx";
 import { keepRun, runBefore } from "./benchmark/history.js";
@@ -101,10 +100,7 @@ export function Benchmark({
 			try {
 				const done = await controller.runBenchmark({
 					stations: STATIONS,
-					// Stable builds can't draw Roswaal's effects, so their reports leave the section out.
-					...(IS_CANARY
-						? { effects: { version: EFFECT_STATIONS_VERSION, stations: EFFECT_STATIONS } }
-						: {}),
+					effects: { version: EFFECT_STATIONS_VERSION, stations: EFFECT_STATIONS },
 					kind,
 					passes,
 					...(switches ? { features: switches } : {}),
@@ -201,8 +197,7 @@ export function Benchmark({
 							results file say each.
 						</span>
 					) : null}
-					{/* A canary build's alone: a stable one has no effect of these to turn on, and its report says so. */}
-					{IS_CANARY && result.effects && <span>{effectsSummary(result)}</span>}
+					{result.effects && <span>{effectsSummary(result)}</span>}
 					{result.fellBack && (
 						<span>
 							Drawn by WebGL2: WebGPU did not start ({result.fellBack}). These times do not compare

@@ -70,7 +70,7 @@ export function placeIn3dPage(): DocPage {
 			{
 				t: "note",
 				kind: "info",
-				text: "**A canary test.** Capture is on the canary only, under **Settings › Workspace › Capture**, and may change.",
+				text: "Capture is on by default. **Settings › Workspace › Capture** turns it off.",
 			},
 			{
 				t: "p",

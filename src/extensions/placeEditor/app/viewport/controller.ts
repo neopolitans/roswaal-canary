@@ -343,7 +343,6 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
-import { IS_CANARY } from "../../../../app/channel.js";
 import { readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
@@ -3570,7 +3569,6 @@ export class ViewportController {
 		const whyNot = (station: Station) =>
 			station.effect
 				? effectNotDrawn(station.effect, {
-						canary: IS_CANARY,
 						roswaalObjects: prefs.roswaalObjects,
 						sketchbookEffect: prefs.sketchbookEffect,
 						backend: this.view?.backend ?? null,

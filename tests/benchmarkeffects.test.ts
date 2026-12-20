@@ -157,7 +157,6 @@ describe("the effects' stations", () => {
 
 describe("where an effect's station is measured", () => {
 	const where = (over: Partial<EffectWhere> = {}): EffectWhere => ({
-		canary: true,
 		roswaalObjects: true,
 		sketchbookEffect: true,
 		backend: "WebGPU",
@@ -174,15 +173,12 @@ describe("where an effect's station is measured", () => {
 		expect(effectLevel("sketchbook", 25)).toBe(25);
 	});
 
-	it("is where the effect is drawn: a canary build, its settings on, WebGPU, from Level 19", () => {
+	it("is where the effect is drawn: its settings on, WebGPU, from Level 19", () => {
 		for (const effect of ["ssr", "sketchbook"] as const) {
 			expect(effectNotDrawn(effect, where())).toBeNull();
 			expect(
 				effectNotDrawn(effect, where({ level: 25, features: qualityLevel(25).features })),
 			).toBe(null);
-			expect(effectNotDrawn(effect, where({ canary: false }))).toBe(
-				"a canary test, not in this build",
-			);
 			expect(effectNotDrawn(effect, where({ roswaalObjects: false }))).toBe(
 				"Roswaal objects is off in Settings",
 			);
@@ -419,15 +415,12 @@ describe("a benchmark's run with the effects' stations", () => {
 		// Nor is the level changed for them.
 		expect(onGl?.effects?.level).toBe(13);
 		expect([gl.given.scenes, gl.given.frames, gl.given.levels.length]).toEqual([0, 0, 0]);
-		// A stable build, whatever is stored.
+		// A stable build draws them as a canary one does.
 		channel.canary = false;
-		storage({ roswaalObjects: true, sketchbookEffect: true });
+		storage({});
 		const stable = controller("WebGPU", 21);
-		const onStable = await run(stable.c, []);
-		expect(onStable?.effects?.notDrawn).toEqual(
-			none.map((s) => ({ ...s, why: "a canary test, not in this build" })),
-		);
-		expect(stable.given.scenes).toBe(0);
+		const onStable = await run(stable.c, [], SHORT);
+		expect(onStable?.effects?.notDrawn).toEqual([]);
 		channel.canary = true;
 		// Roswaal objects off: neither. The Sketchbook effect's own off: the SSR station alone.
 		storage({ roswaalObjects: false });

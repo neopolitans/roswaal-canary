@@ -3,7 +3,7 @@
  * (stations.ts's EFFECT_STATIONS), and at what level.
  *
  * An SSREffect and a SketchbookEffect are drawn only by WebGPU, from Level
- * 19, in a canary build with their settings on (renderFeatures.ts's litFor,
+ * 19, with their settings on (renderFeatures.ts's litFor,
  * ssr.ts, sketchbook.ts). Anywhere else a station's variants would all draw
  * its place without the effect, and their times would say the effect costs
  * nothing: so there a run measures none of them and says why. A run at a
@@ -35,8 +35,6 @@ export function effectLevel(effect: StationEffect, level: number): number {
 
 /** Where a run is drawn, as far as an effect asks. */
 export interface EffectWhere {
-	/** A canary build: the effects are its tests. */
-	canary: boolean;
 	/** Settings' Roswaal objects, and its Sketchbook effect. */
 	roswaalObjects: boolean;
 	sketchbookEffect: boolean;
@@ -53,7 +51,6 @@ export interface EffectWhere {
  * the one to act on.
  */
 export function effectNotDrawn(effect: StationEffect, where: EffectWhere): string | null {
-	if (!where.canary) return "a canary test, not in this build";
 	if (!where.roswaalObjects) return "Roswaal objects is off in Settings";
 	if (effect === "sketchbook" && !where.sketchbookEffect)
 		return "Sketchbook effect is off in Settings";

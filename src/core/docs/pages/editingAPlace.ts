@@ -178,7 +178,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"A test, in canary builds only, under **Settings → Workspace → Roswaal objects**. A " +
+					"On by default, and turned off under **Settings → Workspace → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
 					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so " +
 					"Studio opens and saves it as a Folder. Add one with **Add Child…** on Lighting, under " +

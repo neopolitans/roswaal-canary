@@ -1054,43 +1054,37 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						/>
 					</Row>
 				)}
-				{IS_CANARY && (
-					<Row
-						label="Roswaal objects"
-						help="Roswaal's own effects in a place, such as SSREffect: shown by their class, added and drawn. Off shows the Folder each is."
-					>
-						<Toggle
-							on={prefs.roswaalObjects}
-							onChange={(on) => onPrefs({ roswaalObjects: on })}
-							label={prefs.roswaalObjects ? "On" : "Off"}
-						/>
-					</Row>
-				)}
-				{IS_CANARY && (
-					<Row
-						label="Sketchbook effect"
-						help="A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on."
-					>
-						<Toggle
-							on={prefs.sketchbookEffect && prefs.roswaalObjects}
-							onChange={(on) => onPrefs({ sketchbookEffect: on })}
-							label={prefs.sketchbookEffect && prefs.roswaalObjects ? "On" : "Off"}
-							disabled={!prefs.roswaalObjects}
-						/>
-					</Row>
-				)}
-				{IS_CANARY && (
-					<Row
-						label="Capture"
-						help="A Capture button in the 3D view's bar: a screenshot or a video of the place, without the editor's marks."
-					>
-						<Toggle
-							on={prefs.capture}
-							onChange={(on) => onPrefs({ capture: on })}
-							label={prefs.capture ? "On" : "Off"}
-						/>
-					</Row>
-				)}
+				<Row
+					label="Roswaal objects"
+					help="Roswaal's own effects in a place, such as SSREffect: shown by their class, added and drawn. Off shows the Folder each is."
+				>
+					<Toggle
+						on={prefs.roswaalObjects}
+						onChange={(on) => onPrefs({ roswaalObjects: on })}
+						label={prefs.roswaalObjects ? "On" : "Off"}
+					/>
+				</Row>
+				<Row
+					label="Sketchbook effect"
+					help="A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on."
+				>
+					<Toggle
+						on={prefs.sketchbookEffect && prefs.roswaalObjects}
+						onChange={(on) => onPrefs({ sketchbookEffect: on })}
+						label={prefs.sketchbookEffect && prefs.roswaalObjects ? "On" : "Off"}
+						disabled={!prefs.roswaalObjects}
+					/>
+				</Row>
+				<Row
+					label="Capture"
+					help="A Capture button in the 3D view's bar: a screenshot or a video of the place, without the editor's marks."
+				>
+					<Toggle
+						on={prefs.capture}
+						onChange={(on) => onPrefs({ capture: on })}
+						label={prefs.capture ? "On" : "Off"}
+					/>
+				</Row>
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

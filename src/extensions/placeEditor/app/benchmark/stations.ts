@@ -15,7 +15,7 @@
  *
  * Roswaal's own effects have stations of their own (EFFECT_STATIONS), kept
  * out of the benchmark's seventeen and its score: an SSREffect and a
- * SketchbookEffect are canary's tests, drawn by WebGPU alone and from Level
+ * SketchbookEffect are drawn by WebGPU alone and from Level
  * 19, so a run measures them only where they are drawn (effectGate.ts) and
  * a score from before them still compares.
  */

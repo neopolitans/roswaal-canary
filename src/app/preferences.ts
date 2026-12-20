@@ -534,9 +534,9 @@ export const DEFAULTS: Preferences = {
 	fastExport: false,
 	numberRepeatedNames: false,
 	nextLayout: IS_CANARY,
-	roswaalObjects: IS_CANARY,
-	sketchbookEffect: IS_CANARY,
-	capture: IS_CANARY,
+	roswaalObjects: true,
+	sketchbookEffect: true,
+	capture: true,
 	dataModelOffered: false,
 	foundThemes: [],
 	// Everything the target allows, which is what the menu did before there was
@@ -714,20 +714,13 @@ export function readPreferences(): Preferences {
 		nextLayout:
 			IS_CANARY &&
 			(typeof stored.nextLayout === "boolean" ? stored.nextLayout : DEFAULTS.nextLayout),
-		// Canary's alone, as nextLayout is.
 		roswaalObjects:
-			IS_CANARY &&
-			(typeof stored.roswaalObjects === "boolean"
-				? stored.roswaalObjects
-				: DEFAULTS.roswaalObjects),
-		// Canary's alone, whatever becomes of roswaalObjects.
+			typeof stored.roswaalObjects === "boolean" ? stored.roswaalObjects : DEFAULTS.roswaalObjects,
 		sketchbookEffect:
-			IS_CANARY &&
-			(typeof stored.sketchbookEffect === "boolean"
+			typeof stored.sketchbookEffect === "boolean"
 				? stored.sketchbookEffect
-				: DEFAULTS.sketchbookEffect),
-		// Canary's alone, likewise.
-		capture: IS_CANARY && (typeof stored.capture === "boolean" ? stored.capture : DEFAULTS.capture),
+				: DEFAULTS.sketchbookEffect,
+		capture: typeof stored.capture === "boolean" ? stored.capture : DEFAULTS.capture,
 		dataModelOffered:
 			typeof stored.dataModelOffered === "boolean"
 				? stored.dataModelOffered

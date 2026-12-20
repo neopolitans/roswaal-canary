@@ -1,7 +1,6 @@
 /**
  * Whether the 3D view's bar has its Capture button (Settings › Workspace ›
- * Capture): on by default in canary builds, and off in every other, where
- * the setting is not offered.
+ * Capture): on by default.
  *
  * Kept here and told by the app as the setting changes, as
  * `roswaalObjectsOn` is, so the bar asks without the setting being passed

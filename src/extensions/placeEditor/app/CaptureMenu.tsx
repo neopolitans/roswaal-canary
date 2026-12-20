@@ -6,7 +6,7 @@
  * frames are the controller's (`captureScreenshot`, `armRecording`,
  * `startRecording`).
  *
- * A canary test (Settings › Workspace › Capture).
+ * Settings › Workspace › Capture turns it off.
  */
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";

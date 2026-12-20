@@ -109,8 +109,8 @@ export function roswaalObjectsPage(): DocPage {
 				t: "note",
 				kind: "info",
 				text:
-					"**A canary test.** Roswaal objects are on the canary only, under **Settings › " +
-					"Workspace › Roswaal objects** and **Sketchbook effect**, and may change.",
+					"Roswaal objects are on by default. **Settings › Workspace › Roswaal objects** and " +
+					"**Sketchbook effect** turn them off.",
 			},
 			{
 				t: "p",

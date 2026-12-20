@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.158.1",
+	version: "0.159.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.159.0",
+			roswaal: "1.1.0-rc.6",
+			date: "2026-12-20",
+			text: "zoomThrough (tools.ts) replaces the MIN_DIST clamp: past 2 studs the target advances along the view, for wheel, ctrl+wheel, Safari GesturePinch, touch pinch and the benchmark's Pinch zoom. Invert orbit preference (trackpad orbit only). Orbit direction as rc.5 (d40ef822's natural-scrolling flip reverted in 1ee71beb).",
+		},
 		{
 			version: "0.158.1",
 			roswaal: "1.1.0-rc.5",

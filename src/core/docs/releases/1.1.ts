@@ -9,6 +9,19 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.6",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 6: zooming in carries on through the orbit point, and Invert orbit.",
+		added: [
+			"Settings › Canvas › Moving around › Invert orbit: two fingers on a trackpad turn the 3D view the other way.",
+		],
+		changed: [
+			"Zooming in past the orbit point carries the camera on forward instead of stopping 2 studs from it, so orbiting turns the same way close up as far out.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.5",
 		date: "2026-12-20",
 		headline:

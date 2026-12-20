@@ -415,6 +415,10 @@ export interface SketchbookEffectSettings {
 	inFocusRadius?: number;
 	/** What is painted about the focus: a ball about the point ahead, or a band of distances. Left out, Sphere. */
 	focusShape?: SketchbookFocusShape;
+	/** How a painted region meets one left a drawing. Left out, Automatic: each border as it was. */
+	transitionStyle?: SketchbookTransitionStyle;
+	/** 0 to 1: how wide that meeting is, a share of the border's distance or of half the view's height. */
+	transitionWidth?: number;
 	/** What the sky is on the page. Left out, Scene. */
 	skyStyle?: SketchbookSkyStyle;
 	/**
@@ -594,6 +598,11 @@ export type SketchbookSkyStyle = "Scene" | "Paper" | "Wash";
  * first drawn.
  */
 export type SketchbookFocusShape = "Sphere" | "Band";
+/**
+ * How SketchbookEffect's painted regions meet those left a drawing.
+ * Automatic is each border as it was first drawn.
+ */
+export type SketchbookTransitionStyle = "Automatic" | "Soft" | "Ragged" | "Hard" | "Hatched";
 /** The finished page's colours. Natural is the page's own. */
 export type SketchbookPalette = "Natural" | "Sepia" | "Cyanotype" | "Duotone" | "Monochrome";
 /**
@@ -666,6 +675,8 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		focusDistance: v.FocusDistance as number,
 		inFocusRadius: v.InFocusRadius as number,
 		focusShape: v.FocusShape as SketchbookFocusShape,
+		transitionStyle: v.TransitionStyle as SketchbookTransitionStyle,
+		transitionWidth: v.TransitionWidth as number,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		seed: sketchbookSeed(effect.inst),
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),

@@ -62,6 +62,7 @@ import type {
 	SketchbookSelectionStyle,
 	SketchbookShadingStyle,
 	SketchbookSkyStyle,
+	SketchbookTransitionStyle,
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
@@ -160,6 +161,20 @@ export interface SketchbookSettings {
 	 * `inFocusRadius` of `focusDistance`, whichever way.
 	 */
 	focusShape: SketchbookFocusShape;
+	/**
+	 * How a painted region meets one left a drawing: at the selection under
+	 * PaintOnly or PaintExcept, at a focus and at DistanceFade (not the edge
+	 * fade, which has EdgeStyle). Automatic: each as it was first drawn,
+	 * a focus and DistanceFade a broken wash edge, the selection a cut.
+	 * Soft, Ragged, Hard, Hatched: see `meeting` in the page's shader.
+	 */
+	transitionStyle: SketchbookTransitionStyle;
+	/**
+	 * How wide a meeting is, from 0 to 1: a share of the border's distance
+	 * from the eye (a focus's far side, DistanceFade), or of half the view's
+	 * height round the selection.
+	 */
+	transitionWidth: number;
 	/**
 	 * What the sky is on the page, the sky being wherever the frame's depth
 	 * holds no part. Scene: the frame's sky, painted as the rest is. Paper:
@@ -289,6 +304,8 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	focusDistance: 0,
 	inFocusRadius: 10,
 	focusShape: "Sphere",
+	transitionStyle: "Automatic",
+	transitionWidth: 0.25,
 	skyStyle: "Scene",
 	selection: "None",
 	steadyHand: 0.7,
@@ -392,6 +409,31 @@ export function sketchbookKeeping(
 }
 export const SKETCHBOOK_SKY_STYLES: readonly SketchbookSkyStyle[] = ["Scene", "Paper", "Wash"];
 export const SKETCHBOOK_FOCUS_SHAPES: readonly SketchbookFocusShape[] = ["Sphere", "Band"];
+export const SKETCHBOOK_TRANSITION_STYLES: readonly SketchbookTransitionStyle[] = [
+	"Automatic",
+	"Soft",
+	"Ragged",
+	"Hard",
+	"Hatched",
+];
+
+/**
+ * Whether the page meets the selection by its spread: under PaintOnly or
+ * PaintExcept with something picked (keeping 1 or 3), in a style that has
+ * a width.
+ */
+export function sketchbookHaloed(
+	settings: SketchbookSettings,
+	keeping: SketchbookKeeping,
+): boolean {
+	return (
+		(keeping === 1 || keeping === 3) &&
+		(settings.transitionStyle === "Soft" ||
+			settings.transitionStyle === "Ragged" ||
+			settings.transitionStyle === "Hatched") &&
+		settings.transitionWidth > 0
+	);
+}
 export const SKETCHBOOK_EDGE_FADE_SHAPES: readonly SketchbookEdgeFadeShape[] = [
 	"Ellipse",
 	"Margins",
@@ -509,6 +551,8 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		focusDistance: effect.focusDistance ?? d.focusDistance,
 		inFocusRadius: effect.inFocusRadius ?? d.inFocusRadius,
 		focusShape: effect.focusShape ?? d.focusShape,
+		transitionStyle: effect.transitionStyle ?? d.transitionStyle,
+		transitionWidth: effect.transitionWidth ?? d.transitionWidth,
 		skyStyle: effect.skyStyle ?? d.skyStyle,
 		...(effect.seed !== undefined ? { seed: effect.seed } : {}),
 		selection: effect.selection,
@@ -806,7 +850,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 140;
+export const SKETCHBOOK_FLOATS = 144;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1346,6 +1390,13 @@ export function sketchbookUniforms(
 		const ahead = Math.hypot(...looking) || 1;
 		out.set([...frame.eye.map((v, a) => v + (looking[a] / ahead) * s.focusDistance), 1], 136);
 	}
+	// How a painted region meets a drawing: nothing told where each border is as it was.
+	const joining = Math.max(0, SKETCHBOOK_TRANSITION_STYLES.indexOf(s.transitionStyle));
+	if (joining > 0)
+		out.set(
+			[joining, Math.min(1, Math.max(0, s.transitionWidth)), sketchbookHaloed(s, keeping) ? 1 : 0],
+			140,
+		);
 	return out;
 }
 
@@ -1670,6 +1721,10 @@ struct Sketch {
 	trail: vec4f,
 	// A focus that is a ball: its middle, and 1; all 0 for a band.
 	focal: vec4f,
+	// How a painted region meets one left a drawing: the style, its place in
+	// its list (0 Automatic, each border as it was); the width, a share; and
+	// whether the selection's spread is there to meet the selection by.
+	blend: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 
@@ -2862,6 +2917,34 @@ fn laterShape(uv: vec2f) -> f32 {
 	return 1.0 - round / max(reach, 0.2);
 }
 
+/**
+ * Where a painted region meets one left a drawing (TransitionStyle), at a
+ * measure t past the border in the meeting's widths (TransitionWidth): 0 at
+ * the border, 1 a width past it, under 0 within what is painted. How much
+ * is painted, and how far the pen carries on (Hatched). aa: a pixel, in
+ * widths. Soft: let fade over the width, the page's slow unevenness in it.
+ * Ragged: a wash's hard broken edge, somewhere within the width by the
+ * page's slow breaks and the paper's tooth. Hard: cut at the border.
+ * Hatched: the colour cut at the border, the hatching carried on over the
+ * width and thinning away. Each reads only what the page has worked out
+ * already here (slow, broken, tooth): no noise of its own.
+ */
+fn meeting(t: f32, aa: f32, slow: f32, broken: f32, tooth: f32) -> vec2f {
+	let px = clamp(aa * 1.5, 1e-4, 0.5);
+	if (sk.blend.x > 3.5) {
+		let carry = 1.0 - smoothstep(0.0, 1.0, t + (slow - 0.5) * 0.2);
+		return vec2f(1.0 - smoothstep(-px, px, t), carry * step(0.0, t));
+	}
+	if (sk.blend.x > 2.5) {
+		return vec2f(1.0 - smoothstep(-px, px, t), 0.0);
+	}
+	if (sk.blend.x > 1.5) {
+		let edge = t - 0.5 + broken * 0.8 + (slow - 0.5) * 0.4 + tooth * 0.1;
+		return vec2f(1.0 - smoothstep(-px, px, edge), 0.0);
+	}
+	return vec2f(1.0 - smoothstep(0.0, 1.0, t + (slow - 0.5) * 0.3), 0.0);
+}
+
 @fragment fn fsPage(@builtin(position) at: vec4f) -> @location(0) vec4f {
 ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	let p = at.xy;
@@ -3035,9 +3118,25 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// How much of the page is here by its edge alone: what is left as the
 	// place draws it, or painted alone, ends where the page does.
 	let edged = select(paint, edgedAt, edgedAt >= 0.0);
+	// Where a painted region meets one left a drawing, other than as each
+	// border was drawn (TransitionStyle Automatic): see meeting. carried:
+	// how far Hatched's pen goes on past the colour there; between: a soft
+	// meeting is partway here, where no wash's rim gathers.
+	var carried = 0.0;
+	var between = false;
+	let softly = sk.blend.x > 0.5 && sk.blend.x < 1.5;
 	if (sk.fade.y > 0.0) {
-		let reach = away * (1.0 + (slow - 0.5) * 0.5);
-		paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
+		if (sk.blend.x < 0.5) {
+			let reach = away * (1.0 + (slow - 0.5) * 0.5);
+			paint *= 1.0 - smoothstep(sk.fade.y * 0.85, sk.fade.y * 1.1, reach + tooth * sk.fade.y * 0.1);
+		} else {
+			// From DistanceFade on, over a share of it.
+			let wide = max(sk.blend.y * sk.fade.y, 1e-3);
+			let met = meeting((away - sk.fade.y) / wide, away * sk.eye.w / wide, slow, broken, tooth);
+			carried = max(carried, met.y * paint);
+			between = between || (softly && met.x > 0.0 && met.x < 1.0);
+			paint *= met.x;
+		}
 	}
 	if (sk.shape.y > 0.0) {
 		// A focus: painted whole within its radius of the point ahead (a
@@ -3045,13 +3144,24 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 		// ends as a wash does, at a hard broken edge and not a gradient,
 		// about a tenth as far again past it as its far side is from the
 		// eye, and nowhere inside it. The sky is past any focus.
-		var outside = max(abs(away - sk.shape.y) - sk.shape.z, 0.0);
+		var beyond = abs(away - sk.shape.y) - sk.shape.z;
 		if (sk.focal.w > 0.5) {
-			outside = select(max(distance(here, sk.focal.xyz) - sk.shape.z, 0.0), 1e9, sky);
+			beyond = select(distance(here, sk.focal.xyz) - sk.shape.z, 1e9, sky);
 		}
-		let over = max((sk.shape.y + sk.shape.z) * 0.25, 1.0);
-		let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
-		paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
+		if (sk.blend.x < 0.5) {
+			let outside = max(beyond, 0.0);
+			let over = max((sk.shape.y + sk.shape.z) * 0.25, 1.0);
+			let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
+			paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
+		} else {
+			// From the ball's surface (the band's sides) out, over a share of
+			// how far its far side is from the eye.
+			let wide = max(sk.blend.y * (sk.shape.y + sk.shape.z), 1e-3);
+			let met = meeting(beyond / wide, away * sk.eye.w / wide, slow, broken, tooth);
+			carried = max(carried, met.y * paint);
+			between = between || (softly && met.x > 0.0 && met.x < 1.0);
+			paint *= met.x;
+		}
 	}
 	if (sky && sk.sky.w > 0.5 && sk.sky.w < 1.5) {
 		// The sky left bare paper.
@@ -3064,13 +3174,36 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	if (sk.fade.z > 2.5) {
 		// The selection alone left a drawing, as the rest is under PaintOnly,
 		// and the rest painted as it would be.
-		paint *= 1.0 - textureLoad(keptIn, pixel, 0).r;
+		let picked = textureLoad(keptIn, pixel, 0).r;
+		if (sk.blend.z > 0.5) {
+			// Meeting the selection's drawing a width out from it, the
+			// selection's spread saying how far (in half heights).
+			let wide = max(sk.blend.y, 1e-3);
+			let off = sqrt(clamp(1.0 - textureSampleLevel(spreadIn, filtered, uv, 0.0).r, 0.0, 1.0));
+			let met = meeting(1.0 - off / wide, 2.0 / sk.size.y / wide, slow, broken, tooth);
+			carried = max(carried, met.y * paint * (1.0 - picked));
+			between = between || (softly && met.x > 0.0 && met.x < 1.0);
+			paint *= met.x;
+		}
+		paint *= 1.0 - picked;
 	} else if (sk.fade.z > 1.5) {
 		alone = textureLoad(keptIn, pixel, 0).r * edged;
 	} else if (sk.fade.z > 0.5) {
 		// The selection alone painted: whole wherever it is on the page, as
 		// it is what is being worked on, and the rest a drawing.
-		paint = textureLoad(keptIn, pixel, 0).r * edged;
+		var near = textureLoad(keptIn, pixel, 0).r;
+		if (sk.blend.z > 0.5) {
+			// Meeting the rest's drawing, from the selection out a width.
+			let wide = max(sk.blend.y, 1e-3);
+			let off = sqrt(clamp(1.0 - textureSampleLevel(spreadIn, filtered, uv, 0.0).r, 0.0, 1.0));
+			let met = meeting(off / wide, 2.0 / sk.size.y / wide, slow, broken, tooth);
+			carried = met.y * (1.0 - near) * edged;
+			between = softly && met.x > 0.0 && met.x < 1.0;
+			// Hatched's colour stops at the selection itself: the spread, a
+			// few rows high, is whole a texel round it.
+			near = select(max(near, met.x), near, sk.blend.x > 3.5);
+		}
+		paint = near * edged;
 	}
 
 	// The colour: the frame's, flattened toward the wash. The wash is read a
@@ -3195,7 +3328,7 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 	// is let down then with the hand's steadying, and whole at rest.
 	let settled = sk.sheet.x * (1.0 - 0.75 * sk.style.w);
 	let rim = smoothstep(0.0, 0.5, paint) * (1.0 - smoothstep(0.5, 1.0, paint))
-		* select(1.0, 0.0, edging > 2.5);
+		* select(1.0, 0.0, edging > 2.5 || between);
 	let pigment = select(sk.wash.z, 0.0, coat || pencil || gouache || marker || pastel);
 	var density = 1.0 + pigment * (
 		(0.5 - height) * (0.5 + (1.0 - tone)) * 0.9 * settled
@@ -3402,6 +3535,12 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 			let near = smoothstep(0.0, 0.12, penOut) * (1.0 - smoothstep(0.25, 0.9, penOut));
 			dark = max(dark * (1.0 - smoothstep(0.35, 1.0, penOut)), 0.5 * near);
 		}
+		if (carried > 0.0) {
+			// Past a colour's edge where a painted region meets a drawing
+			// (TransitionStyle Hatched): a light tone of the pen's own, thinning
+			// as the hatching does.
+			dark = max(dark, 0.7 * carried);
+		}
 		var plane = markPlane(here, normal);
 		if (hatching == HATCH_CONTOUR) {
 			plane = contourPlane(here, normal);
@@ -3434,7 +3573,7 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 		let lead = mix(sk.ink.rgb, page * 0.45, select(0.4, 0.12, printed));
 		let pressed = select(0.7, 0.9, printed);
 		// Past the colour's edge, Hatched's pen as whole as within it.
-		let inked = max(paint, select(0.0, 1.0, penOut > 0.0));
+		let inked = max(max(paint, carried), select(0.0, 1.0, penOut > 0.0));
 		page = mix(page, lead, clamp(held * pressed * mix(0.3, 1.0, inked) * drawnTo * (1.0 - air * 0.4), 0.0, 1.0));
 	}
 
@@ -4334,7 +4473,8 @@ export class SketchbookPasses {
 			kept = t.kept.createView();
 			pass("kept", this.kept, [kept], [depth], boxes);
 		}
-		const spread = spreading && kept ? this.spread(encoder, t, kept, stamp) : null;
+		const haloed = sketchbookHaloed(settings, keeping);
+		const spread = (spreading || haloed) && kept ? this.spread(encoder, t, kept, stamp) : null;
 		const washes = sketchbookWashes(settings);
 		if (washes) {
 			pass(

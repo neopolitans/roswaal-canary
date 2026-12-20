@@ -2,6 +2,9 @@
  * SketchbookEffect's regions (sketchbook.ts): which parts of the page are
  * painted in full colour and which are left a drawing, and how the two meet.
  * Selection PaintExcept: the selection left a drawing and the rest painted.
+ * FocusShape: a ball about the point ahead, or a band of distances.
+ * TransitionStyle and TransitionWidth: how the two meet at the selection,
+ * a focus and DistanceFade; Automatic each as it was.
  * As settings: listed after the others and told to the shaders by their
  * place. On Dawn, drawn by the view over synthetic blocks: nothing picked
  * is Selection None's page to the byte; the selection's colour gone and the
@@ -34,7 +37,11 @@ import {
 	SKETCHBOOK_DEFAULTS,
 	SKETCHBOOK_FOCUS_SHAPES,
 	SKETCHBOOK_SELECTION_STYLES,
+	SKETCHBOOK_TRANSITION_STYLES,
 	type SketchbookPasses,
+	type SketchbookSettings,
+	type SketchbookStamp,
+	sketchbookHaloed,
 	sketchbookKeeping,
 	sketchbookSettings,
 	sketchbookUniforms,
@@ -636,6 +643,50 @@ describe("SketchbookEffect's FocusShape, as a setting", () => {
 	});
 });
 
+describe("SketchbookEffect's TransitionStyle and TransitionWidth, as settings", () => {
+	it("are listed under Transitions, each border as it was by default", () => {
+		expect(setting("TransitionStyle").items).toEqual([
+			"Automatic",
+			"Soft",
+			"Ragged",
+			"Hard",
+			"Hatched",
+		]);
+		expect(setting("TransitionStyle").default).toBe("Automatic");
+		expect([...SKETCHBOOK_TRANSITION_STYLES]).toEqual(setting("TransitionStyle").items);
+		expect(setting("TransitionWidth")).toMatchObject({ default: 0.25, min: 0, max: 1 });
+		expect(
+			ROSWAAL_CLASSES.SketchbookEffect.categories?.find((c) => c.name === "Transitions")?.settings,
+		).toEqual(["TransitionStyle", "TransitionWidth"]);
+		expect(sketchbookSettings(EFFECT)).toMatchObject({
+			transitionStyle: "Automatic",
+			transitionWidth: 0.25,
+		});
+	});
+
+	it("tells the page the style by its place and the width, and nothing for Automatic", () => {
+		const told = (more: Partial<SketchbookSettings>, keeping: 0 | 1 | 2 | 3 = 0) =>
+			Array.from(
+				sketchbookUniforms({ ...SKETCHBOOK_DEFAULTS, ...more }, FRAME, keeping).subarray(140, 144),
+			);
+		expect(told({})).toEqual([0, 0, 0, 0]);
+		expect(told({ transitionWidth: 0.7 })).toEqual([0, 0, 0, 0]);
+		expect(told({ transitionStyle: "Soft", transitionWidth: 0.5 })).toEqual([1, 0.5, 0, 0]);
+		expect(told({ transitionStyle: "Hatched", transitionWidth: 3 })).toEqual([4, 1, 0, 0]);
+		// The selection's spread, where it is met by it: PaintOnly or PaintExcept, a style with a width.
+		expect(told({ transitionStyle: "Ragged", transitionWidth: 0.5 }, 1)).toEqual([2, 0.5, 1, 0]);
+		expect(told({ transitionStyle: "Ragged", transitionWidth: 0.5 }, 3)).toEqual([2, 0.5, 1, 0]);
+		expect(told({ transitionStyle: "Ragged", transitionWidth: 0.5 }, 2)).toEqual([2, 0.5, 0, 0]);
+		expect(told({ transitionStyle: "Hard", transitionWidth: 0.5 }, 1)).toEqual([3, 0.5, 0, 0]);
+		const at = (more: Partial<SketchbookSettings>, keeping: 0 | 1 | 2 | 3) =>
+			sketchbookHaloed({ ...SKETCHBOOK_DEFAULTS, ...more }, keeping);
+		expect(at({}, 1)).toBe(false);
+		expect(at({ transitionStyle: "Soft" }, 1)).toBe(true);
+		expect(at({ transitionStyle: "Soft", transitionWidth: 0 }, 1)).toBe(false);
+		expect(at({ transitionStyle: "Soft" }, 0)).toBe(false);
+	});
+});
+
 // ---------------------------------------------------------------------------
 // On Dawn.
 
@@ -829,6 +880,201 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 		v.view.destroy();
 	});
 
+	it("is each border as it was at Automatic, whatever the width", {
+		timeout: 600_000,
+	}, async () => {
+		const [W, H] = [960, 640];
+		const v = await viewOf(blocks(), W, H);
+		v.pick(PICKED);
+		const said: string[] = [];
+		for (const [name, effect] of [
+			["DistanceFade 30", { distanceFade: 30 }],
+			["a ball, FocusDistance 30, radius 6", { focusDistance: 30, inFocusRadius: 6 }],
+			["PaintOnly", { selection: "PaintOnly" }],
+			["PaintExcept", { selection: "PaintExcept" }],
+		] as [string, Partial<SketchbookEffectSettings>][]) {
+			const before = await v.drawn(effect, BLOCKS_AT);
+			const wide = await v.drawn(
+				{ ...effect, transitionStyle: "Automatic", transitionWidth: 0.9 },
+				BLOCKS_AT,
+			);
+			// Hard at the selection is its cut as it was.
+			const hard =
+				effect.selection !== undefined
+					? await v.drawn({ ...effect, transitionStyle: "Hard", transitionWidth: 0.9 }, BLOCKS_AT)
+					: before;
+			said.push(
+				`${name}: Automatic at width 0.9 ${differing(before, wide)} bytes differ; Hard ${differing(before, hard)}`,
+			);
+			expect(differing(before, wide), said.join("\n")).toBe(0);
+			expect(differing(before, hard), said.join("\n")).toBe(0);
+		}
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+	});
+
+	it("meets a ball's drawing each style its own way", { timeout: 600_000 }, async () => {
+		const [W, H] = [960, 640];
+		const v = await viewOf(posts(), W, H);
+		const ahead = Math.hypot(...[0, 3 - 14, -24 - 22]);
+		const focus = { focusDistance: ahead, inFocusRadius: 10, edgeFade: 0 };
+		const none = await v.drawn({ edgeFade: 0 }, POSTS_AT);
+		const pages = new Map<string, Uint8Array>();
+		for (const transitionStyle of SKETCHBOOK_TRANSITION_STYLES)
+			pages.set(
+				transitionStyle,
+				await v.drawn({ ...focus, transitionStyle, transitionWidth: 0.3 }, POSTS_AT),
+			);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// Each pixel's chroma against the unfocused page's, where that has colour: 1 painted, 0 not.
+		const share = (page: Uint8Array) => {
+			let partway = 0;
+			let painted = 0;
+			let n = 0;
+			for (let i = 0; i < page.length; i += 4) {
+				// The posts' strong colours alone: bare paper is about a fifth of theirs.
+				const c = chroma(none, i);
+				if (c < 0.3) continue;
+				const r = chroma(page, i) / c;
+				if (r > 0.35 && r < 0.75) partway++;
+				if (r >= 0.75) painted++;
+				n++;
+			}
+			return { partway: partway / n, painted: painted / n };
+		};
+		const said: string[] = [];
+		const of = new Map<string, { partway: number; painted: number }>();
+		for (const [name, page] of pages) {
+			of.set(name, share(page));
+			said.push(
+				`${name}: ${(share(page).painted * 100).toFixed(1)}% of coloured pixels painted, ${(share(page).partway * 100).toFixed(1)}% partway; moved ${moved(page, pages.get("Automatic") as Uint8Array, W, H).toFixed(2)} ΔL from Automatic`,
+			);
+		}
+		const report = said.join("\n");
+		note(
+			`Each TransitionStyle at a ball (FocusDistance ${ahead.toFixed(1)}, radius 10, width 0.3), 960×640:\n${report}`,
+		);
+		const get = (k: string) => of.get(k) as { partway: number; painted: number };
+		// Soft the most partway, Hard and Hatched (the colour cut) the least.
+		expect(get("Soft").partway, report).toBeGreaterThan(get("Hard").partway * 2);
+		expect(get("Soft").partway, report).toBeGreaterThan(get("Ragged").partway);
+		// Each its own page.
+		const names = [...pages.keys()];
+		for (let a = 0; a < names.length; a++)
+			for (let b = a + 1; b < names.length; b++)
+				expect(
+					moved(pages.get(names[a]) as Uint8Array, pages.get(names[b]) as Uint8Array, W, H),
+					`${names[a]} against ${names[b]}\n${report}`,
+				).toBeGreaterThan(0.05);
+		// Hatched: the pen carried past the colour, darker there than Hard's drawing.
+		const pastColour = (x: number, y: number) => {
+			const i = (y * W + x) * 4;
+			const hard = pages.get("Hard") as Uint8Array;
+			return chroma(none, i) > 0.3 && chroma(hard, i) < chroma(none, i) * 0.3;
+		};
+		const hatchedPast = seen(pages.get("Hatched") as Uint8Array, W, H, pastColour).luma;
+		const hardPast = seen(pages.get("Hard") as Uint8Array, W, H, pastColour).luma;
+		said.push(`past the colour: Hatched L ${hatchedPast.toFixed(3)}, Hard ${hardPast.toFixed(3)}`);
+		expect(hatchedPast, said.join("\n")).toBeLessThan(hardPast - 0.005);
+		v.view.destroy();
+	});
+
+	it("meets the selection's drawing a width out from it", { timeout: 600_000 }, async () => {
+		const [W, H] = [960, 640];
+		const made = blocks();
+		const v = await viewOf(made, W, H);
+		v.pick(PICKED);
+		const only = await v.drawn({ selection: "PaintOnly" }, BLOCKS_AT);
+		const onlySoft = await v.drawn(
+			{ selection: "PaintOnly", transitionStyle: "Soft", transitionWidth: 0.25 },
+			BLOCKS_AT,
+		);
+		const except = await v.drawn({ selection: "PaintExcept" }, BLOCKS_AT);
+		const exceptSoft = await v.drawn(
+			{ selection: "PaintExcept", transitionStyle: "Soft", transitionWidth: 0.25 },
+			BLOCKS_AT,
+		);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// The floor just below the block, and the floor far to the left.
+		const r = onScreen(made[PICKED], BLOCKS_AT, W, H);
+		const below = inRect({ x0: r.x0, x1: r.x1, y0: r.y1 + 6, y1: r.y1 + 40 });
+		const far = inRect({ x0: 20, x1: 140, y0: H - 140, y1: H - 60 });
+		const c = (page: Uint8Array, at: Within) => seen(page, W, H, at).chroma;
+		const said = [
+			`floor below the block, chroma: PaintOnly ${c(only, below).toFixed(3)}, Soft ${c(onlySoft, below).toFixed(3)}; PaintExcept ${c(except, below).toFixed(3)}, Soft ${c(exceptSoft, below).toFixed(3)}`,
+			`floor far to the left, chroma: PaintOnly ${c(only, far).toFixed(3)}, Soft ${c(onlySoft, far).toFixed(3)}; PaintExcept ${c(except, far).toFixed(3)}, Soft ${c(exceptSoft, far).toFixed(3)}`,
+		];
+		const report = said.join("\n");
+		note(report);
+		expect(c(onlySoft, below), report).toBeGreaterThan(c(only, below) + 0.05);
+		expect(c(exceptSoft, below), report).toBeLessThan(c(except, below) - 0.05);
+		expect(Math.abs(c(onlySoft, far) - c(only, far)), report).toBeLessThan(0.01);
+		expect(Math.abs(c(exceptSoft, far) - c(except, far)), report).toBeLessThan(0.01);
+		v.view.destroy();
+	});
+
+	it("does not swim where regions meet as the camera slides, in any style", {
+		timeout: 1_800_000,
+	}, async () => {
+		const [W, H] = [960, 640];
+		const ahead = Math.hypot(...[0, 3 - 14, -24 - 22]);
+		const said = [
+			"Motion: 6 frames as the camera slides sideways (the view's own moving frames), 960×640, width 0.3. ΔL: luminance 0–255, mean over the last three frame pairs, over the whole frame. Each style against Automatic, the border as it was.",
+		];
+		const scenes: [
+			string,
+			Made[],
+			(x: number) => Camera,
+			Partial<SketchbookEffectSettings>,
+			number | null,
+		][] = [
+			[
+				"an even floor, a ball 40 studs ahead, radius 12 (the ball goes with the camera)",
+				[box([4000, 2, 4000], [0, -1, 0], 0xff3a80c0)],
+				(x) => camera([x, 30, 18], [x, 0, -14]),
+				// No hatching: Hatched's strokes are the place's, and slide with the floor as any do.
+				{ focusDistance: 40, inFocusRadius: 12, lineWidth: 0, hatchStyle: "None" },
+				null,
+			],
+			[
+				"the posts, a ball at the fourth row, radius 10 (the posts cross its edge)",
+				posts(),
+				(x) => camera([x, 14, 22], [x, 0, -16]),
+				{ focusDistance: ahead, inFocusRadius: 10 },
+				null,
+			],
+			[
+				"the blocks, PaintOnly, the orange block picked (the meeting goes with it)",
+				blocks(),
+				(x) => camera([x, 9, 26], [x, 3, -6]),
+				{ selection: "PaintOnly" },
+				PICKED,
+			],
+		];
+		for (const [name, made, at, effect, picked] of scenes) {
+			const v = await viewOf(made, W, H);
+			v.pick(picked);
+			const result = new Map<string, number>();
+			for (const transitionStyle of SKETCHBOOK_TRANSITION_STYLES) {
+				await v.drawn({ ...effect, edgeFade: 0, transitionStyle, transitionWidth: 0.3 }, at(0));
+				const list: Uint8Array[] = [];
+				for (let k = 0; k < 6; k++) {
+					await v.frame(at(0.4 * (k + 1)));
+					list.push(await v.read());
+				}
+				const pairs = list.slice(1).map((f, k) => moved(list[k], f, W, H));
+				result.set(transitionStyle, pairs.slice(2).reduce((a, b) => a + b, 0) / 3);
+			}
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			said.push(`${name}: ${[...result].map(([k, d]) => `${k} ${d.toFixed(3)}`).join(", ")}`);
+			const base = result.get("Automatic") as number;
+			for (const [style, late] of result)
+				expect(late, `${name}, ${style}\n${said.join("\n")}`).toBeLessThan(base * 1.15 + 0.3);
+		}
+		note(said.join("\n"));
+	});
+
 	// -------------------------------------------------------------------------
 	// For the folder: sheets, byte for byte against an earlier tree.
 
@@ -871,6 +1117,229 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 		sheet("focus-sphere-band", tiles);
 		note(lines.join("\n"));
 		v.view.destroy();
+	});
+
+	it.skipIf(!OUT)("draws the TransitionStyle sheets", { timeout: 3_600_000 }, async () => {
+		const [W, H] = [1920, 1080];
+		const lines = ["", "TransitionStyle sheets, 1920×1080. Whole-frame mean L / chroma."];
+		const styles = SKETCHBOOK_TRANSITION_STYLES.filter((t) => t !== "Automatic");
+		const widths = [0.1, 0.25, 0.5];
+		const v = await viewOf(posts(), W, H);
+		const ahead = Math.hypot(...[0, 3 - 14, -24 - 22]);
+		// The middle third of the page, at its own size: where the ball's edge is.
+		const middle: Tile["crop"] = [480, 270, 960, 540];
+		const runs: [string, Partial<SketchbookEffectSettings>][] = [
+			["focus", { focusDistance: ahead, inFocusRadius: 10, edgeFade: 0 }],
+			["distance", { distanceFade: 45, edgeFade: 0 }],
+		];
+		for (const [kind, effect] of runs) {
+			const automatic = await v.drawn(effect, POSTS_AT);
+			for (const transitionStyle of styles) {
+				const tiles: Tile[] = [
+					{ page: automatic, width: W, height: H, text: `${kind}, Automatic` },
+					{ page: automatic, width: W, height: H, text: "Automatic, 1:1", crop: middle },
+				];
+				for (const transitionWidth of widths) {
+					const page = await v.drawn({ ...effect, transitionStyle, transitionWidth }, POSTS_AT);
+					const all = seen(page, W, H, () => true);
+					lines.push(
+						`${kind}, ${transitionStyle}, width ${transitionWidth}: L ${all.luma.toFixed(3)}, chroma ${all.chroma.toFixed(3)}`,
+					);
+					tiles.push({
+						page,
+						width: W,
+						height: H,
+						text: `${transitionStyle}, width ${transitionWidth}`,
+					});
+					tiles.push({ page, width: W, height: H, text: "1:1", crop: middle });
+				}
+				sheet(`transition-${kind}-${transitionStyle}`, tiles);
+			}
+		}
+		v.view.destroy();
+		const b = await viewOf(blocks(), W, H);
+		b.pick(PICKED);
+		for (const selection of ["PaintOnly", "PaintExcept"] as const) {
+			const tiles: Tile[] = [
+				{
+					page: await b.drawn({ selection }, BLOCKS_AT),
+					width: W,
+					height: H,
+					text: `${selection}, Automatic`,
+				},
+			];
+			for (const transitionStyle of styles) {
+				const page = await b.drawn(
+					{ selection, transitionStyle, transitionWidth: 0.25 },
+					BLOCKS_AT,
+				);
+				const all = seen(page, W, H, () => true);
+				lines.push(
+					`${selection}, ${transitionStyle}, width 0.25: L ${all.luma.toFixed(3)}, chroma ${all.chroma.toFixed(3)}`,
+				);
+				tiles.push({ page, width: W, height: H, text: `${selection}, ${transitionStyle}, 0.25` });
+			}
+			const wide = await b.drawn(
+				{ selection, transitionStyle: "Soft", transitionWidth: 0.6 },
+				BLOCKS_AT,
+			);
+			tiles.push({ page: wide, width: W, height: H, text: `${selection}, Soft, 0.6` });
+			sheet(`transition-selection-${selection}`, tiles);
+		}
+		b.view.destroy();
+		// At an iPad's size.
+		const [IW, IH] = [2732, 2048];
+		const ipad = await viewOf(posts(), IW, IH);
+		const tiles: Tile[] = [];
+		for (const transitionStyle of ["Automatic", "Ragged", "Hatched", "Soft"] as const) {
+			const page = await ipad.drawn(
+				{
+					focusDistance: ahead,
+					inFocusRadius: 10,
+					edgeFade: 0,
+					transitionStyle,
+					transitionWidth: 0.25,
+				},
+				POSTS_AT,
+			);
+			tiles.push({ page, width: IW, height: IH, text: `${transitionStyle}, 2732x2048` });
+		}
+		sheet("transition-ipad", tiles);
+		ipad.view.destroy();
+		note(lines.join("\n"));
+	});
+
+	it.skipIf(!OUT)("times the page pass", { timeout: 1_800_000 }, async () => {
+		const lines = [
+			"",
+			"The page pass's GPU time (and the spread's three passes, where drawn), Dawn, timestamp queries, median of 60 frames after 20 (the blocks, the effect's defaults beside what is named; a selection mask of a rectangle in the middle where named).",
+			"| Settings | 1920×1080 | 2732×2048 |",
+			"|---|---|---|",
+		];
+		const configs: [string, Partial<SketchbookSettings>, boolean][] = [
+			["the defaults", {}, false],
+			["Selection PaintOnly", { selection: "PaintOnly" }, true],
+			["Selection PaintExcept", { selection: "PaintExcept" }, true],
+			[
+				"focus Band (FocusDistance 20, radius 6)",
+				{ focusDistance: 20, inFocusRadius: 6, focusShape: "Band" },
+				false,
+			],
+			["focus Sphere", { focusDistance: 20, inFocusRadius: 6 }, false],
+			...(["Soft", "Ragged", "Hard", "Hatched"] as const).map(
+				(transitionStyle) =>
+					[
+						`${transitionStyle}: Sphere, DistanceFade 40, PaintExcept`,
+						{
+							focusDistance: 20,
+							inFocusRadius: 6,
+							distanceFade: 40,
+							selection: "PaintExcept",
+							transitionStyle,
+							transitionWidth: 0.25,
+						},
+						true,
+					] as [string, Partial<SketchbookSettings>, boolean],
+			),
+		];
+		const times = new Map<string, string[]>();
+		for (const [width, height] of [
+			[1920, 1080],
+			[2732, 2048],
+		]) {
+			const v = await viewOf(blocks(), width, height);
+			await v.drawn({}, BLOCKS_AT);
+			const { device } = v.inner;
+			const sized = v.inner.sketchSized;
+			if (!device.features.has("timestamp-query") || !sized || !v.inner.depth || !v.inner.frameVp) {
+				note("No timestamp queries on this adapter.");
+				return;
+			}
+			const { SketchbookPasses } = await import(
+				"../src/extensions/placeEditor/app/viewport/sketchbook.js"
+			);
+			const passes = new SketchbookPasses(device, "rgba8unorm");
+			const target = device.createTexture({
+				size: [width, height],
+				format: "rgba8unorm",
+				usage: 0x10,
+			});
+			// A mask: a rectangle in the middle of the page, as a selection's.
+			const mask = device.createTexture({
+				size: [width, height],
+				format: "r8unorm",
+				usage: 0x04 | 0x02,
+			});
+			const texels = new Uint8Array(width * height);
+			for (let y = Math.round(height * 0.4); y < Math.round(height * 0.6); y++)
+				texels.fill(255, y * width + Math.round(width * 0.4), y * width + Math.round(width * 0.6));
+			device.queue.writeTexture({ texture: mask }, texels, { bytesPerRow: width }, [width, height]);
+			// A query set of each settings' own: one a pass leaves unwritten reads as zero.
+			let queries = device.createQuerySet({ type: "timestamp", count: 8 });
+			const resolved = device.createBuffer({ size: 64, usage: 0x200 | 0x04 });
+			const back = device.createBuffer({ size: 64, usage: 0x08 | 0x01 });
+			const slot: Record<string, number> = { page: 0, seed: 2, spreadAcross: 4, spreadDown: 6 };
+			const stamp: SketchbookStamp = (pass) =>
+				pass in slot
+					? {
+							querySet: queries,
+							beginningOfPassWriteIndex: slot[pass],
+							endOfPassWriteIndex: slot[pass] + 1,
+						}
+					: undefined;
+			const from = {
+				colour: sized.frame.createView(),
+				depth: v.inner.depth.createView({ aspect: "depth-only" }),
+			};
+			const about = {
+				viewProjection: v.inner.frameVp.slice(),
+				eye: BLOCKS_AT.eye,
+				sun: v.lighting.sun,
+				width,
+				height,
+			};
+			for (const [name, more, picked] of configs) {
+				queries.destroy();
+				queries = device.createQuerySet({ type: "timestamp", count: 8 });
+				const settings = { ...sketchbookSettings(EFFECT), ...more };
+				const page: number[] = [];
+				const spread: number[] = [];
+				for (let i = 0; i < 80; i++) {
+					const encoder = device.createCommandEncoder();
+					passes.draw(
+						encoder,
+						from,
+						target.createView(),
+						settings,
+						about,
+						picked ? { mask: mask.createView() } : null,
+						stamp,
+					);
+					encoder.resolveQuerySet(queries, 0, 8, resolved, 0);
+					encoder.copyBufferToBuffer(resolved, 0, back, 0, 64);
+					device.queue.submit([encoder.finish()]);
+					await back.mapAsync(0x01);
+					const t = new BigInt64Array(back.getMappedRange().slice(0));
+					back.unmap();
+					if (i < 20) continue;
+					page.push(Number(t[1] - t[0]) / 1e6);
+					spread.push(t[3] > t[2] ? Number(t[3] - t[2] + t[5] - t[4] + t[7] - t[6]) / 1e6 : 0);
+				}
+				const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+				const ms = median(page);
+				const sp = median(spread);
+				times.set(name, [
+					...(times.get(name) ?? []),
+					`${ms.toFixed(3)} ms${sp > 0 ? ` (+ spread ${sp.toFixed(3)} ms)` : ""}`,
+				]);
+			}
+			mask.destroy();
+			passes.destroy();
+			v.view.destroy();
+		}
+		for (const [name] of configs)
+			lines.push(`| ${name} | ${(times.get(name) ?? []).join(" | ")} |`);
+		note(lines.join("\n"));
 	});
 
 	it.skipIf(!BASE)(

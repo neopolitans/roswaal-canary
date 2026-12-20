@@ -579,6 +579,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					"AerialPerspective",
 				],
 			},
+			{ name: "Transitions", settings: ["TransitionStyle", "TransitionWidth"] },
 			{ name: "Motion", settings: ["Boil", "BoilRate"] },
 		],
 		settings: [
@@ -1000,6 +1001,29 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "Sphere",
 				description:
 					"What is painted about the focus: a ball of InFocusRadius round the point FocusDistance straight ahead of the camera, or every distance from the camera within InFocusRadius of FocusDistance.",
+			},
+			// Where a painted region meets one left a drawing: at the selection
+			// (PaintOnly, PaintExcept), a focus and DistanceFade. Not the edge
+			// fade, which has EdgeStyle; not a kept part, which is the place's
+			// own pixels to its outline. Automatic is each as it was drawn
+			// before there was the setting.
+			{
+				name: "TransitionStyle",
+				kind: "enum",
+				items: ["Automatic", "Soft", "Ragged", "Hard", "Hatched"],
+				default: "Automatic",
+				description:
+					"How what is painted meets what is left a drawing, at the selection (PaintOnly, PaintExcept), the focus and DistanceFade: each its own way (a broken wash edge, the selection a cut), a soft fade, a broken wash edge, a crisp cut, or the colour cut and the hatching carried on past it, thinning.",
+			},
+			{
+				name: "TransitionWidth",
+				appliesWhen: [{ setting: "TransitionStyle", isNot: ["Automatic", "Hard"] }],
+				kind: "number",
+				default: 0.25,
+				min: 0,
+				max: 1,
+				description:
+					"How wide the meeting is: a share of how far it is from the camera (the focus's far side, DistanceFade), or of half the screen's height round the selection.",
 			},
 		],
 	},

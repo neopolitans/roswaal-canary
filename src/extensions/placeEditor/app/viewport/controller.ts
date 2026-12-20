@@ -352,14 +352,14 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
-import { readPreferences, wheelAction } from "../../../../app/preferences.js";
+import { currentPlatform, readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { GesturePinch, wheelScroll } from "./tools.js";
+import { GesturePinch, scrollInverted, wheelScroll } from "./tools.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -6858,9 +6858,12 @@ export class ViewportController {
 			pointers.delete(e.pointerId);
 			if (holding.delete(e.pointerId)) this.hold(false);
 		});
-		// What scrolling does: Settings' "Scrolling the graph", read again after a pause.
+		// What scrolling does: Settings' "Scrolling the graph" and "Invert orbit",
+		// read again after a pause.
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
+		let invertOrbit = false;
+		const platform = currentPlatform();
 		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
 		// no Ctrl+wheel follows it and the page does not zoom. Fingers on the
 		// glass pinch by their pointers, above, so a gesture with any pointer
@@ -6890,10 +6893,16 @@ export class ViewportController {
 				e.preventDefault();
 				// The pinch's own wheels, should any come: the gesture events have it.
 				if (pinch.active) return;
-				if (e.timeStamp - scrollAt > 500)
-					scrollPans = wheelAction(readPreferences().wheel) === "pan";
+				if (e.timeStamp - scrollAt > 500) {
+					const prefs = readPreferences();
+					scrollPans = wheelAction(prefs.wheel) === "pan";
+					invertOrbit = prefs.invertOrbit;
+				}
 				scrollAt = e.timeStamp;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans);
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans, {
+					inverted: scrollInverted(e, platform, navigator.maxTouchPoints || 0),
+					invertOrbit,
+				});
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));

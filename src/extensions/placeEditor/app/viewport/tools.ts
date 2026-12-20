@@ -61,6 +61,36 @@ export type WheelScroll =
 	| { kind: "speed"; d: number };
 
 /**
+ * Whether this wheel event's deltas run against the fingers: the system's
+ * "natural" scrolling, which moves a page the fingers' way by reversing the
+ * deltas a trackpad reports.
+ *
+ * Safari on a Mac says so exactly, in `webkitDirectionInvertedFromDevice`
+ * (WebKit reads it from the NSEvent's isDirectionInvertedFromDevice). Safari
+ * on an iPad always says false, as WebKit there never sets it, and Chrome has
+ * no such field; on Apple's platforms either is taken to be natural
+ * scrolling, which macOS and iPadOS start with. ChromeOS starts with
+ * traditional scrolling (its touchpad's natural_scroll preference is off by
+ * default), and so does Windows: their deltas are taken as the fingers'. An
+ * iPad asking for the desktop site says it is a Mac, and has touch points.
+ */
+export function scrollInverted(e: object, platform: string, touchPoints: number): boolean {
+	if (!/Mac|iPhone|iPad|iPod/i.test(platform)) return false;
+	const told = (e as { webkitDirectionInvertedFromDevice?: unknown })
+		.webkitDirectionInvertedFromDevice;
+	const mac = /Mac/i.test(platform) && touchPoints === 0;
+	return mac && typeof told === "boolean" ? told : true;
+}
+
+/** Which way a trackpad's scroll goes: see `scrollInverted`, and Settings' Invert orbit. */
+export interface ScrollWay {
+	/** The deltas run against the fingers. */
+	inverted?: boolean;
+	/** Orbit the other way. */
+	invertOrbit?: boolean;
+}
+
+/**
  * What a wheel event does in the 3D view.
  *
  * A mouse wheel zooms, and Shift with it changes the flying speed, as before.
@@ -71,6 +101,10 @@ export type WheelScroll =
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
  * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
+ *
+ * The camera goes the fingers' way, whatever the system's scroll direction
+ * (`way.inverted`), so the same stroke turns it the same way on a Mac as on
+ * a Chromebook; `way.invertOrbit` turns the orbit round.
  */
 export function wheelScroll(
 	e: Pick<
@@ -79,6 +113,7 @@ export function wheelScroll(
 	>,
 	pageHeight: number,
 	pans: boolean,
+	way: ScrollWay = {},
 ): WheelScroll {
 	const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
 	const dx = e.deltaX * unit;
@@ -94,10 +129,15 @@ export function wheelScroll(
 		if (e.shiftKey) return { kind: "speed", d: dy || dx };
 		return { kind: "zoom", factor: Math.exp(dy * 0.0012) };
 	}
-	if (e.altKey) return { kind: "speed", d: dy || dx };
-	// The fingers' way, as a drag: content follows them.
-	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
-	return { kind: "orbit", dx: -dx * 0.6, dy: -dy * 0.6 };
+	// The fingers' own move, right and down, as traditional scrolling reports it.
+	const s = way.inverted ? -1 : 1;
+	const fx = dx * s;
+	const fy = dy * s;
+	if (e.altKey) return { kind: "speed", d: fy || fx };
+	// The camera goes the fingers' way: the place moves against them.
+	if (e.shiftKey) return { kind: "pan", dx: -fx, dy: -fy };
+	const turn = way.invertOrbit ? 0.6 : -0.6;
+	return { kind: "orbit", dx: fx * turn, dy: fy * turn };
 }
 
 /**

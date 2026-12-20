@@ -188,7 +188,8 @@ export function placeEditorMovingPage(): DocPage {
 				text:
 					"Where scrolling pans the graph, as **Settings › Canvas › Scrolling the graph** sets it " +
 					"and as Automatic does on a Mac, an iPad or a Chromebook, two fingers move the camera " +
-					"too. A mouse wheel's notch still zooms.",
+					"too, the fingers' way whatever the system's scroll direction. A mouse wheel's notch " +
+					"still zooms. **Settings › Canvas › Invert orbit** turns the orbit the other way.",
 			},
 			{
 				t: "table",

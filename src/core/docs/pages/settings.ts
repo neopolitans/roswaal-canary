@@ -222,6 +222,10 @@ export function settingsPage(): DocPage {
 						"How strongly the grid draws. **Auto**, the default, is light, and strong when your system asks for more contrast. **Light** is faint, there when you look for it; **Standard** is easier to see on a bright screen; **Strong** is clearly visible, with larger dots, for low vision or a washed-out display. The grid only decorates: nothing about a graph is shown by it alone.",
 					],
 					[
+						"Invert orbit",
+						"Off by default. On, two fingers on a trackpad orbit the 3D view the other way. Off, the camera goes the fingers' way, whatever the system's scroll direction.",
+					],
+					[
 						"Long names",
 						"**Truncate** cuts a header too long for its node short, with the whole of it in the tooltip — what nodes have always done. **Widen** draws the node wide enough for its header instead. It is the one of these looks that moves *pins*, so the wire router and the pictures on these pages are computed from the same width: a node and its own picture are never two different sizes.",
 					],

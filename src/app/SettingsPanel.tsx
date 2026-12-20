@@ -907,6 +907,13 @@ function CanvasSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						))}
 					</div>
 				</Row>
+				<Row label="Invert orbit" help="Two fingers on a trackpad turn the 3D view the other way.">
+					<Toggle
+						on={prefs.invertOrbit}
+						onChange={(on) => onPrefs({ invertOrbit: on })}
+						label={prefs.invertOrbit ? "On" : "Off"}
+					/>
+				</Row>
 			</Group>
 		</Page>
 	);

@@ -13,7 +13,11 @@ import { describe, expect, it } from "vitest";
 
 import { COMPACT_QUERY } from "../src/app/panels.js";
 import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
-import { GesturePinch, wheelScroll } from "../src/extensions/placeEditor/app/viewport/tools.js";
+import {
+	GesturePinch,
+	scrollInverted,
+	wheelScroll,
+} from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 describe("scrolling the graph", () => {
 	it("pans on Apple's platforms and zooms elsewhere, when left automatic", () => {
@@ -82,18 +86,19 @@ describe("a touch screen of any size", () => {
 	});
 });
 
-describe("scrolling the 3D view", () => {
-	const ev = (over: Partial<Parameters<typeof wheelScroll>[0]>) => ({
-		deltaX: 0,
-		deltaY: 0,
-		deltaMode: 0,
-		ctrlKey: false,
-		metaKey: false,
-		shiftKey: false,
-		altKey: false,
-		...over,
-	});
+const ev = (over: Partial<Parameters<typeof wheelScroll>[0]>) => ({
+	deltaX: 0,
+	deltaY: 0,
+	deltaMode: 0,
+	ctrlKey: false,
+	metaKey: false,
+	shiftKey: false,
+	altKey: false,
+	...over,
+});
+const zoomOf = (s: ReturnType<typeof wheelScroll>) => (s.kind === "zoom" ? s.factor : Number.NaN);
 
+describe("scrolling the 3D view", () => {
 	it("zooms with a wheel, and Shift sets the speed, where scrolling zooms", () => {
 		expect(wheelScroll(ev({ deltaY: 8 }), 600, false).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: 100, shiftKey: true }), 600, false)).toEqual({
@@ -126,8 +131,6 @@ describe("scrolling the 3D view", () => {
 	 * cancelled (WebKit's fast/events/gesture/wheel-from-gesture.html). A mouse
 	 * wheel: 100 or 120 pixels a notch, or 3 lines in Firefox.
 	 */
-	const zoomOf = (s: ReturnType<typeof wheelScroll>) => (s.kind === "zoom" ? s.factor : Number.NaN);
-
 	it("follows a Chrome or Safari pinch's small deltas, and steps a mouse's notch", () => {
 		// Chrome's pinch, and Safari's wheel after a gesture event left alone.
 		for (const deltaY of [2.3, -0.7, -1.5, 4]) {
@@ -177,5 +180,99 @@ describe("scrolling the 3D view", () => {
 		expect(pinch.change(0)).toBe(1);
 		expect(pinch.change(Number.POSITIVE_INFINITY)).toBe(1);
 		expect(pinch.change(2)).toBeCloseTo(0.5);
+	});
+});
+
+describe("a trackpad's scroll direction in the 3D view", () => {
+	/**
+	 * The fingers moving right and down. Traditional scrolling (Windows,
+	 * ChromeOS by default) reports deltas of the fingers' sign; natural
+	 * scrolling (macOS and iPadOS by default) the opposite sign.
+	 */
+	const traditional = { deltaX: 4, deltaY: 6 };
+	const natural = { deltaX: -4, deltaY: -6 };
+	const safari = (inverted: boolean) => ({ webkitDirectionInvertedFromDevice: inverted });
+
+	it("reads Safari's flag on a Mac, and takes natural scrolling on Apple's platforms otherwise", () => {
+		// Safari on a Mac says which, either way.
+		expect(scrollInverted(safari(true), "MacIntel", 0)).toBe(true);
+		expect(scrollInverted(safari(false), "MacIntel", 0)).toBe(false);
+		// Chrome on a Mac has no flag: macOS's default, natural.
+		expect(scrollInverted({}, "macOS", 0)).toBe(true);
+		expect(scrollInverted({}, "MacIntel", 0)).toBe(true);
+		// Safari on an iPad always says false, and the desktop site says Mac.
+		expect(scrollInverted(safari(false), "MacIntel", 5)).toBe(true);
+		expect(scrollInverted(safari(false), "iPad", 5)).toBe(true);
+		// Windows, ChromeOS and Linux as they report.
+		for (const platform of ["Win32", "Windows", "CrOS", "Chrome OS", "Linux x86_64", ""]) {
+			expect(scrollInverted({}, platform, 0)).toBe(false);
+			expect(scrollInverted(safari(true), platform, 0)).toBe(false);
+		}
+	});
+
+	it("orbits and pans the fingers' way, whatever the scroll direction", () => {
+		// The same stroke, as a Chromebook and a Mac report it.
+		const chromebook = wheelScroll(ev(traditional), 600, true, { inverted: false });
+		const mac = wheelScroll(ev(natural), 600, true, { inverted: true });
+		expect(chromebook).toEqual({ kind: "orbit", dx: 4 * -0.6, dy: 6 * -0.6 });
+		expect(mac).toEqual(chromebook);
+		// Without a way given, as before: the deltas as traditional scrolling's.
+		expect(wheelScroll(ev(traditional), 600, true)).toEqual(chromebook);
+		const pan = { kind: "pan", dx: -4, dy: -6 };
+		expect(wheelScroll(ev({ ...traditional, shiftKey: true }), 600, true)).toEqual(pan);
+		expect(wheelScroll(ev({ ...natural, shiftKey: true }), 600, true, { inverted: true })).toEqual(
+			pan,
+		);
+		// Alt's speed: fingers up is the same step on either.
+		const up = (s: ReturnType<typeof wheelScroll>) => (s.kind === "speed" ? Math.sign(s.d) : 0);
+		expect(up(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true))).toBe(-1);
+		expect(up(wheelScroll(ev({ deltaY: 6, altKey: true }), 600, true, { inverted: true }))).toBe(
+			-1,
+		);
+	});
+
+	it("turns the orbit round with Invert orbit, and nothing else", () => {
+		for (const inverted of [false, true]) {
+			const stroke = inverted ? natural : traditional;
+			expect(wheelScroll(ev(stroke), 600, true, { inverted, invertOrbit: true })).toEqual({
+				kind: "orbit",
+				dx: 4 * 0.6,
+				dy: 6 * 0.6,
+			});
+			expect(
+				wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, { inverted, invertOrbit: true }),
+			).toEqual({ kind: "pan", dx: -4, dy: -6 });
+		}
+		// A pinch and a notch are as they were.
+		const way = { inverted: true, invertOrbit: true };
+		expect(zoomOf(wheelScroll(ev({ deltaY: 3, ctrlKey: true }), 600, true, way))).toBeCloseTo(
+			Math.exp(0.03),
+		);
+		expect(zoomOf(wheelScroll(ev({ deltaY: 100 }), 600, true, way))).toBeCloseTo(
+			Math.exp(100 * 0.0012),
+		);
+	});
+
+	it("keeps Invert orbit off unless turned on, and ignores anything else stored", () => {
+		expect(DEFAULTS.invertOrbit).toBe(false);
+		expect(readPreferences().invertOrbit).toBe(false);
+		const original = globalThis.localStorage;
+		const stored = (value: unknown) =>
+			Object.defineProperty(globalThis, "localStorage", {
+				value: {
+					getItem: () => JSON.stringify(value),
+					setItem: () => undefined,
+					removeItem: () => undefined,
+				},
+				configurable: true,
+			});
+		try {
+			stored({ invertOrbit: true });
+			expect(readPreferences().invertOrbit).toBe(true);
+			stored({ invertOrbit: "yes" });
+			expect(readPreferences().invertOrbit).toBe(false);
+		} finally {
+			Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
+		}
 	});
 });

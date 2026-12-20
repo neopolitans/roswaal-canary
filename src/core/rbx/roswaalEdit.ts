@@ -230,6 +230,8 @@ export interface RoswaalSection {
 	fields: RoswaalField[];
 	/** Another of its kind drawn or used in its place, as the host found it (`drawnInstead`). */
 	drawnInstead?: string[];
+	/** The effect it needs drawn, as the host found it, or null for none (`drawnEffect`). */
+	drawnEffect?: PlaceInstanceInfo["drawnEffect"];
 }
 
 /**
@@ -239,7 +241,7 @@ export interface RoswaalSection {
  * attribute's value where that is of its kind.
  */
 export function roswaalSection(
-	info: Pick<PlaceInstanceInfo, "className" | "properties" | "drawnInstead">,
+	info: Pick<PlaceInstanceInfo, "className" | "properties" | "drawnInstead" | "drawnEffect">,
 ): RoswaalSection | null {
 	if (info.className !== "Folder") return null;
 	if (!info.properties.some((p) => p.category === "Tags" && p.name === ROSWAAL_TAG)) return null;
@@ -269,6 +271,7 @@ export function roswaalSection(
 			stored: held.has(setting.name),
 		})),
 		...(info.drawnInstead ? { drawnInstead: info.drawnInstead } : {}),
+		...(info.drawnEffect !== undefined ? { drawnEffect: info.drawnEffect } : {}),
 	};
 }
 
@@ -340,15 +343,17 @@ export function usedWhenText(conditions: readonly RoswaalCondition[]): string {
 
 /**
  * The settings of an object of `known` that the materials' objects inside
- * it may hold for themselves, by name: a SketchbookMaterialProperties'
- * HatchStyle stands for the effect's on its material. `childClasses` are
- * the Roswaal classes of the object's children.
+ * it, or the styles of the parts it draws, may hold for themselves, by
+ * name: a SketchbookMaterialProperties' HatchStyle stands for the effect's
+ * on its material, and a SketchbookStyle's on its parts. `childClasses` are
+ * the Roswaal classes of the object's children, and of the styles in the
+ * place.
  */
 export function standInsFor(known: RoswaalClass, childClasses: readonly string[]): Set<string> {
 	const names = new Set<string>();
 	for (const name of new Set(childClasses)) {
 		const child = Object.hasOwn(ROSWAAL_CLASSES, name) ? ROSWAAL_CLASSES[name] : null;
-		if (child?.appliesUnder !== known.name) continue;
+		if (child?.appliesUnder !== known.name && child?.needsEffect !== known.name) continue;
 		for (const setting of child.settings) names.add(setting.name);
 	}
 	return names;

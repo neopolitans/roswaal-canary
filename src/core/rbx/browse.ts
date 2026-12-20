@@ -30,8 +30,8 @@ import {
 	type PropertyEdit,
 	unstoredValue,
 } from "./edit.js";
-import { drawnInstead } from "./roswaalDrawn.js";
-import { roswaalObject } from "./roswaalObjects.js";
+import { drawnEffects, drawnInstead, isRoswaalEffect } from "./roswaalDrawn.js";
+import { ROSWAAL_CLASSES, type RoswaalValue, roswaalObject } from "./roswaalObjects.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -274,6 +274,32 @@ export interface PlaceInstanceInfo {
 	 * effect, as names from the service down (roswaalDrawn.ts's `drawnInstead`).
 	 */
 	drawnInstead?: string[];
+	/**
+	 * For a Roswaal object that needs an effect drawn elsewhere (a
+	 * SketchbookStyle's `needsEffect`): the one drawn in that effect's
+	 * service, its path and settings, or null where none is.
+	 */
+	drawnEffect?: { path: string[]; values: Record<string, RoswaalValue> } | null;
+}
+
+/**
+ * The effect `inst`, a Roswaal object, needs drawn (`needsEffect`), as
+ * drawn in its service of `doc`: null where none is, and undefined for an
+ * object that needs none.
+ */
+function neededEffect(
+	inst: RbxInstance,
+	doc: RbxDocument,
+): PlaceInstanceInfo["drawnEffect"] | undefined {
+	const needs = roswaalObject(inst)?.known?.needsEffect;
+	if (!needs || !isRoswaalEffect(needs)) return undefined;
+	const within = ROSWAAL_CLASSES[needs].appliesWithin;
+	const service = doc.roots.find((root) => root.className === within);
+	const drawn = service ? drawnEffects(service).get(needs) : undefined;
+	if (!drawn) return null;
+	const path: string[] = [];
+	for (let at: RbxInstance | null = drawn.inst; at; at = at.parent) path.unshift(at.name);
+	return { path, values: { ...drawn.values } };
 }
 
 /** Studio's Properties headings, in its order; anything else after, by name. */
@@ -757,6 +783,7 @@ export function describeInstance(
 	for (let cur: RbxInstance | null = inst; cur; cur = cur.parent) path.unshift(cur.name);
 	const summary = ENGINE.classes[inst.className]?.summary;
 	const instead = inst.className === "Folder" ? drawnInstead(inst) : undefined;
+	const effect = inst.className === "Folder" && doc ? neededEffect(inst, doc) : undefined;
 	return {
 		index,
 		className: inst.className,
@@ -767,6 +794,7 @@ export function describeInstance(
 		...(rewritable ? { attributes: true as const } : {}),
 		tags: true as const,
 		...(instead ? { drawnInstead: instead } : {}),
+		...(effect !== undefined ? { drawnEffect: effect } : {}),
 	};
 }
 

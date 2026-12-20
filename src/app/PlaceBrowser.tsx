@@ -393,8 +393,12 @@ export interface RoswaalPlace {
 	/** Its parent's index, and Roswaal class where that is a Roswaal object; -1 for none. */
 	parent: number;
 	parentClass?: string;
+	/** Its parent's class as the file has it: a Folder for a Roswaal object. */
+	parentInstanceClass?: string;
 	/** The Roswaal classes of the Roswaal objects directly inside it. */
 	childClasses: string[];
+	/** Whether the place holds a SketchbookStyle anywhere, whose settings may stand in for an effect's. */
+	styled?: true;
 }
 
 export interface PlaceBrowserProps {
@@ -2279,11 +2283,14 @@ function roswaalPlaceOf(outline: Loaded["outline"], index: number): RoswaalPlace
 	const childClasses: string[] = [];
 	for (let i = index + 1; i < nodes.length; i++)
 		if (nodes[i][2] === index && marks[i] !== undefined) childClasses.push(marks[i]);
+	const styled = Object.values(marks).includes("SketchbookStyle");
 	return {
 		within: classes[nodes[root][0]],
 		parent,
 		...(parent !== -1 && marks[parent] !== undefined ? { parentClass: marks[parent] } : {}),
+		...(parent !== -1 ? { parentInstanceClass: classes[nodes[parent][0]] } : {}),
 		childClasses,
+		...(styled ? { styled: true as const } : {}),
 	};
 }
 
@@ -2903,6 +2910,10 @@ export function RoswaalSettings({
 		within: place?.within,
 		parentClass: place ? (place.parentClass ?? "") : undefined,
 		...(section.drawnInstead ? { drawnInstead: section.drawnInstead } : {}),
+		...(place?.parentInstanceClass ? { parentInstanceClass: place.parentInstanceClass } : {}),
+		...(section.drawnEffect !== undefined
+			? { effect: section.drawnEffect && { values: section.drawnEffect.values } }
+			: {}),
 		...(parentSection
 			? {
 					parentValues: Object.fromEntries(
@@ -2914,7 +2925,13 @@ export function RoswaalSettings({
 	});
 	// Materials' objects inside may hold some settings for themselves: with
 	// none known of, any might.
-	const standIns = standInsFor(known, place?.childClasses ?? Object.keys(ROSWAAL_CLASSES));
+	// A style anywhere in the place may stand in for an effect's settings on its parts.
+	const standIns = standInsFor(
+		known,
+		place
+			? [...place.childClasses, ...(place.styled ? ["SketchbookStyle"] : [])]
+			: Object.keys(ROSWAAL_CLASSES),
+	);
 	const allDefault = known.settings.every(
 		(setting) => PRESET_KEEPS.includes(setting.name) || atDefault(setting, values[setting.name]),
 	);

@@ -70,10 +70,26 @@ export function usedMaterials(effect: RoswaalObject): Map<string, RoswaalObject>
 }
 
 /**
+ * The style an instance holds for itself (`appliesInside`): of the enabled
+ * ones directly inside it, the first in the order the file keeps them, as a
+ * material's first object is. The scene's styles (scene.ts) and Properties
+ * (`drawnInstead`) both read it, so the two cannot disagree.
+ */
+export function usedStyle(host: RbxInstance): RoswaalObject | undefined {
+	for (const child of host.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.appliesInside?.includes(host.className) && own.values.Enabled === true)
+			return own;
+	}
+	return undefined;
+}
+
+/**
  * Where an enabled Roswaal object is passed over for another of its kind:
- * the drawn effect of its class in its service, or the used object for its
- * material in its effect, as names from the service down. Undefined where
- * it is the one, is not enabled, or is not where it would be read at all.
+ * the drawn effect of its class in its service, the used object for its
+ * material in its effect, or the used style in what it is in, as names from
+ * the service down. Undefined where it is the one, is not enabled, or is not
+ * where it would be read at all.
  */
 export function drawnInstead(inst: RbxInstance): string[] | undefined {
 	const own = roswaalObject(inst);
@@ -89,6 +105,10 @@ export function drawnInstead(inst: RbxInstance): string[] | undefined {
 		const parent = inst.parent ? roswaalObject(inst.parent) : null;
 		if (parent?.known?.name !== known.appliesUnder) return undefined;
 		chosen = usedMaterials(parent).get(own.values.Material as string);
+	} else if (known.appliesInside) {
+		const parent = inst.parent;
+		if (!parent || !known.appliesInside.includes(parent.className)) return undefined;
+		chosen = usedStyle(parent);
 	}
 	if (!chosen || chosen.inst === inst) return undefined;
 	const path: string[] = [];
@@ -184,10 +204,15 @@ export interface MaterialHere {
 }
 
 export type NotUsed =
-	| Extract<NotDrawn, { why: "roswaalObjects" | "sketchbookEffect" | "enabled" }>
+	| Extract<NotDrawn, { why: "roswaalObjects" | "sketchbookEffect" | "enabled" | "outside" }>
 	| { why: "notUnder"; under: string }
 	| { why: "secondMaterial"; material: string; first: readonly string[] }
-	| { why: "effectNotDrawn"; effect: string; because: NotDrawn };
+	| { why: "effectNotDrawn"; effect: string; because: NotDrawn }
+	/** A style not directly in a Part or a Model: `underEffect` where it is in its effect instead. */
+	| { why: "notInside"; underEffect: boolean }
+	| { why: "secondStyle"; first: readonly string[] }
+	/** No effect of the class a style needs is drawn in its service: none there, or none enabled. */
+	| { why: "noEffect"; effect: string; within: string };
 
 /**
  * Why a material's object (`appliesUnder`) is not used, the first reason
@@ -217,6 +242,57 @@ export function materialNotUsed(
 	return null;
 }
 
+/** A style as Properties shows it: its settings, and where it is. */
+export interface StyleHere {
+	values: Readonly<Record<string, RoswaalValue>>;
+	/** The class of what it is directly in, and that one's Roswaal class where it is a Roswaal object. */
+	parentClass: string | undefined;
+	parentRoswaal?: string;
+	/** The class of the service it is in, at any depth; left out where that is not known. */
+	within?: string;
+	/** The style used in what it is in instead, where that is another (`drawnInstead`). */
+	drawnInstead?: readonly string[];
+	/**
+	 * Of the effect it needs (`needsEffect`): "none" where none is drawn in
+	 * that effect's service, else why the one that is, is not drawn (null
+	 * where it is). Undefined while neither is known.
+	 */
+	effectNotDrawn?: NotDrawn | null | "none";
+}
+
+/**
+ * Why a style (`appliesInside`) is not used, the first reason found; null
+ * where it is, or where nothing known says it is not. It is used directly
+ * inside one of the classes it applies inside, within its service, while
+ * the effect it needs is drawn.
+ */
+export function styleNotUsed(
+	className: string,
+	switches: EffectSwitches,
+	here: StyleHere,
+): NotUsed | null {
+	const known = ROSWAAL_CLASSES[className];
+	if (!known?.appliesInside) return null;
+	const effect = known.needsEffect;
+	if (!switches.roswaalObjects) return { why: "roswaalObjects" };
+	if (effect === "SketchbookEffect" && !switches.sketchbookEffect)
+		return { why: "sketchbookEffect" };
+	if (here.values.Enabled === false) return { why: "enabled" };
+	if (here.parentClass !== undefined && !known.appliesInside.includes(here.parentClass))
+		return {
+			why: "notInside",
+			underEffect: effect !== undefined && here.parentRoswaal === effect,
+		};
+	if (here.within !== undefined && here.within !== known.appliesWithin)
+		return { why: "outside", within: known.appliesWithin };
+	if (here.drawnInstead) return { why: "secondStyle", first: here.drawnInstead };
+	const because = here.effectNotDrawn;
+	if (!effect || !because) return null;
+	if (because === "none")
+		return { why: "noEffect", effect, within: ROSWAAL_CLASSES[effect]?.appliesWithin ?? "" };
+	return { why: "effectNotDrawn", effect, because };
+}
+
 /** Whether a Roswaal class is one of the effects a view draws. */
 export function isRoswaalEffect(className: string): className is RoswaalEffect {
 	return className === "SSREffect" || className === "SketchbookEffect";
@@ -233,6 +309,13 @@ export interface ObjectWhere {
 	/** Where another of its kind is drawn or used instead (`drawnInstead`): its own, and its parent's. */
 	drawnInstead?: readonly string[];
 	parentDrawnInstead?: readonly string[];
+	/** Its parent's class, for a style: what it is directly in. */
+	parentInstanceClass?: string;
+	/**
+	 * For a style, the effect it needs as drawn in that effect's service
+	 * (`drawnEffects`): its settings, or null where none is.
+	 */
+	effect?: { values: Readonly<Record<string, RoswaalValue>> } | null;
 }
 
 /**
@@ -253,6 +336,24 @@ export function objectNotDrawn(
 			...(where.within !== undefined ? { within: where.within } : {}),
 			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
 		});
+	const inside = ROSWAAL_CLASSES[className]?.appliesInside;
+	const needs = ROSWAAL_CLASSES[className]?.needsEffect;
+	if (inside) {
+		const effectNot =
+			where.effect === undefined || !needs || !isRoswaalEffect(needs)
+				? undefined
+				: where.effect === null
+					? ("none" as const)
+					: effectNotDrawn(needs, switches, view, { values: where.effect.values });
+		return styleNotUsed(className, switches, {
+			values,
+			parentClass: where.parentInstanceClass,
+			...(where.parentClass ? { parentRoswaal: where.parentClass } : {}),
+			...(where.within !== undefined ? { within: where.within } : {}),
+			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
+			...(effectNot !== undefined ? { effectNotDrawn: effectNot } : {}),
+		});
+	}
 	const under = ROSWAAL_CLASSES[className]?.appliesUnder;
 	if (!under) return null;
 	const parentNotDrawn =
@@ -277,8 +378,9 @@ export function objectNotDrawn(
  * does, from Level 19.`
  */
 export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string {
-	// A material's object is used or not; an effect is drawn or not.
-	const verb = ROSWAAL_CLASSES[effect]?.appliesUnder ? "used" : "drawn";
+	// A material's object and a style are used or not; an effect is drawn or not.
+	const known = ROSWAAL_CLASSES[effect];
+	const verb = known?.appliesUnder || known?.appliesInside ? "used" : "drawn";
 	switch (reason.why) {
 		case "roswaalObjects":
 			return `Not ${verb}: Roswaal objects is off in Settings.`;
@@ -287,7 +389,7 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 		case "enabled":
 			return `Not ${verb}: Enabled is off.`;
 		case "outside":
-			return `Not drawn outside ${reason.within}. Move it into ${reason.within}.`;
+			return `Not ${verb} outside ${reason.within}. Move it into ${reason.within}.`;
 		case "second":
 			return `Not drawn: only one ${effect} is drawn, the first in ${reason.first[0]} (${reason.first.join(".")}).`;
 		case "secondMaterial":
@@ -306,5 +408,13 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":
 			return `Not used: its ${reason.effect} is not drawn.`;
+		case "notInside":
+			return reason.underEffect
+				? "Not used: the effect's own settings are the default. Move it into a Part or Model."
+				: "Not used outside a Part or Model.";
+		case "secondStyle":
+			return `Not used: only the first in ${reason.first[reason.first.length - 2] ?? "it"} is used (${reason.first.join(".")}).`;
+		case "noEffect":
+			return `Not used: no ${reason.effect} is drawn. Add one to ${reason.within}.`;
 	}
 }

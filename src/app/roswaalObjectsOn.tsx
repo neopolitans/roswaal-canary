@@ -80,7 +80,9 @@ export function useSketchbookEffect(): boolean {
  * class) wears Roswaal's class icon, drawn by its author: a rounded square
  * turned on its corner, with the mark at its foot, tinted as the engine's
  * lighting effects are. A material's settings within one (`icon:
- * "material"`) wear the icon drawn for them, tinted the same. Any other,
+ * "material"`) wear the icon drawn for them, tinted the same, and an
+ * instance's own settings for one (`icon: "style"`) theirs, tinted as the
+ * classes of the service they apply within. Any other,
  * and a class this Roswaal does not know,
  * wears the mark alone, which is wide, so it is as wide as the square and
  * sits in its middle.
@@ -89,6 +91,7 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	const known = of !== undefined && Object.hasOwn(ROSWAAL_CLASSES, of) ? ROSWAAL_CLASSES[of] : null;
 	if (known?.icon === "effect") return <EffectIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -183,6 +186,41 @@ function MaterialIcon({ size, within }: { size: number; within: string }) {
 						<rect x="5.558" y="-512" width="24.09" height="1024" />
 					</g>
 				))}
+			</g>
+		</svg>
+	);
+}
+
+/**
+ * Roswaal's icon for an instance's own settings for a graphical effect:
+ * assets/Roswaal_StyleIcon.svg, its paths as drawn (a page with its corner
+ * turned, cut away for the mark at its foot), in the colour of the classes
+ * of the service it works within (Workspace's, as a part's).
+ */
+function StyleIcon({ size, within }: { size: number; within: string }) {
+	// A clip is found by its id, and a list draws the same icon many times.
+	const clip = `rsi${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "world"}
+			viewBox="0 0 512 512"
+			width={size}
+			height={size}
+			fill="currentColor"
+			fillRule="evenodd"
+			aria-hidden
+		>
+			{MARK_AT_FOOT}
+			<g transform="matrix(1.13194,0,0,1.13194,-33.7771,-45.0473)">
+				<clipPath id={clip}>
+					<path d="M146.02,436.778L79.503,436.778L79.503,83.784L432.497,83.784L432.497,285.666C432.497,285.666 228.649,285.359 164.863,285.262C159.868,285.255 155.075,287.234 151.54,290.763C148.006,294.292 146.02,299.082 146.02,304.077C146.02,344.679 146.02,436.778 146.02,436.778Z" />
+				</clipPath>
+				<g clipPath={`url(#${clip})`}>
+					<g transform="matrix(2.02414,0,0,2.46643,-113.141,-187.882)">
+						<path d="M256,109.504L256,259.107L106.397,259.107L106.397,152.036L158.273,109.477L256,109.504ZM163.374,119.297L118.275,157.043L157.756,157.076C159.245,157.078 160.674,156.593 161.728,155.729C162.782,154.865 163.374,153.693 163.374,152.47L163.374,119.297Z" />
+					</g>
+				</g>
 			</g>
 		</svg>
 	);

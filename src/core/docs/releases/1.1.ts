@@ -9,6 +9,28 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.2",
+		date: "2026-12-20",
+		headline:
+			"Release candidate 2: SketchbookEffect's lines drawn as strokes, a style for each model, and new page edges.",
+		added: [
+			"Line controls on SketchbookEffect, under Lines: LineExtent stops a line short of its corners, LineFade fades it toward its ends or from its centre, LineOvershoot runs it past them, LinePressure tapers or swells it, and BrushTexture makes a Brush line Dry or Wet.",
+			"SketchbookStyle, a Roswaal object for a Part or Model: Add Child… on one gives it and everything in it its own lines, hatching, colour and Keep, setting by setting. The nearest style wins, then the material's SketchbookMaterialProperties, then the effect.",
+			"SketchbookMaterialProperties offers the same settings as SketchbookStyle. Keep is now Inherit, Keep or Paint, so a style can paint a part inside a kept model.",
+			"EdgeStyle Bleed, Taped, Dry, Hatched and Stipple, and EdgeFadeShape Splash, Diagonal, Horizon and Grounded.",
+			"Docs: Roswaal Technical, technical writing about how Roswaal works, with the specification as one part, and an article on how SketchbookEffect draws a page.",
+		],
+		changed: [
+			"Touching parts' edges along one line are drawn as one stroke.",
+			"A line takes the ink and style of the part in front.",
+		],
+		fixed: ["The strokes' drawing targets are let go when nothing on the page is stroked."],
+		watch: [
+			"A SketchbookMaterialProperties saved by this build keeps Keep as text. rc.1 and earlier canary builds read it as off.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.1",
 		date: "2026-12-20",
 		headline:

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.156.0",
+	version: "0.157.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.157.0",
+			roswaal: "1.1.0-rc.2",
+			date: "2026-12-20",
+			text: "SketchbookEffect strokes (sketchStrokes.ts): feature edges instanced over the draws' rows, u along the edge, host joins up to 25k stroked parts, 6 px cull, LineReach 400 studs, mesh crease chains ≤20k tris/2,048 segments; per-part slots (24 floats, 30 looks + Keep) resolved on the host from scene.sketchStyles → SketchbookMaterialProperties → effect; line owner re-found from kept depth (4 taps); stroke targets freed when unused. Edges: Bleed (baked 512² r8 fringe, binding 14), Taped, Dry, Hatched, Stipple; shapes Splash (seeded by UniqueId), Diagonal, Horizon (camera pitch), Grounded.",
+		},
 		{
 			version: "0.156.0",
 			roswaal: "1.1.0-rc.1",

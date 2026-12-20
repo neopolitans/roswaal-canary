@@ -126,6 +126,8 @@ import {
 	zIndexOrder,
 } from "./imageBatch.js";
 import { invert, lookAt, multiply, perspective } from "./math.js";
+import { mistMoves, mistShown } from "./mist.js";
+import { MistGpu } from "./mistGpu.js";
 import {
 	OCC_CELL,
 	OCC_COARSE_SIZE,
@@ -8908,6 +8910,8 @@ fn at(c: vec2i) -> u32 {
 		depthAfter: boolean,
 		target: GPUTextureView,
 		fast: boolean,
+		/** Its samples kept at its end, for a pass taken up again after it (mistOver). */
+		keep = false,
 	): { pass: GPURenderPassEncoder; encoder: GPUCommandEncoder } {
 		pass.end();
 		// Each its own stage, the place's before and after it (cut submits
@@ -8924,7 +8928,9 @@ fn at(c: vec2i) -> u32 {
 		}
 		const next = at.beginRenderPass({
 			timestampWrites: this.stamp("scene"),
-			colorAttachments: [{ ...this.into(target), loadOp: "load" }],
+			colorAttachments: [
+				{ ...this.into(target), loadOp: "load", ...(keep ? { storeOp: "store" as const } : {}) },
+			],
 			depthStencilAttachment: {
 				view: viewOf(this.depth!),
 				depthLoadOp: "load",
@@ -10927,6 +10933,20 @@ fn at(c: vec2i) -> u32 {
 		const halfOver = halfFx && !glow;
 		// The place's depth kept once its pass ends: see the pass below.
 		const placeDepthStore = depthAfter || (sourced && !held && !glowFirst);
+		// A MistEffect, once its pipeline is built: laid over the place once its
+		// see-through parts are in, before its beams and particles, reading the
+		// place's depth, which is kept for it. Where the place is drawn into a
+		// frame of its own, one sample a pixel, and no beams or particles are
+		// drawn in its pass, once that pass ends (mistLaid); else the pass is
+		// ended for it, its samples kept, and taken up again (mistOver), which
+		// on a tiled GPU stores and loads the frame once more.
+		const mistPipe =
+			asLit && !heat && !wire && !tinted && !this.probe && mistShown(this.lighting?.mist)
+				? this.mistPipeNow()
+				: null;
+		const mistNow = !!mistPipe && !!this.frameVp;
+		const mistAfter = mistNow && !!glow && this.samples === 1 && !(fxDrawn && !halfFx);
+		const mistSplit = mistNow && !mistAfter;
 		// Counted for the Profiler's Live view: how this frame lays its glow.
 		if (this.glowing && show.glow) {
 			const counts = this.glowFrames;
@@ -10996,7 +11016,17 @@ fn at(c: vec2i) -> u32 {
 				: null;
 		let pass: GPURenderPassEncoder;
 		if (placeHeld) {
-			pass = this.heldPlace(encoder, depthAfter);
+			pass = this.heldPlace(encoder, depthAfter || mistNow);
+			if (mistSplit)
+				pass = this.mistOver(
+					encoder,
+					pass,
+					viewOf(this.frame!),
+					camera,
+					mistPipe,
+					depthAfter,
+					false,
+				);
 			this.fxLater = halfFx;
 			if (!this.fxLater) this.drawEffects(pass, camera);
 		} else {
@@ -11007,8 +11037,8 @@ fn at(c: vec2i) -> u32 {
 						...(glowSplit
 							? this.kept(fastMove ? screen : viewOf(this.frame!))
 							: this.into(glow ? viewOf(this.frame!) : screen)),
-						// Its samples kept for the pass taken up again (halfFxOver).
-						...(halfOver && this.samples > 1 ? { storeOp: "store" as const } : {}),
+						// Its samples kept for the pass taken up again (halfFxOver, mistOver).
+						...((halfOver || mistSplit) && this.samples > 1 ? { storeOp: "store" as const } : {}),
 						clearValue: heat
 							? { r: 0, g: 0, b: 0, a: 1 }
 							: wire
@@ -11026,7 +11056,7 @@ fn at(c: vec2i) -> u32 {
 					// Kept for the glow's source too, which is drawn against it after:
 					// not where it was drawn first (glowFirst), which stored a depth
 					// nothing read (glow review item 2).
-					depthStoreOp: placeDepthStore || capture ? "store" : "discard",
+					depthStoreOp: placeDepthStore || capture || mistNow ? "store" : "discard",
 				},
 			});
 			pass.setBindGroup(0, this.bind);
@@ -11108,9 +11138,10 @@ fn at(c: vec2i) -> u32 {
 					({ pass, encoder } = this.glowBeforeCovers(
 						encoder,
 						pass,
-						depthAfter || capture,
+						depthAfter || capture || mistNow,
 						fastMove ? screen : viewOf(this.frame!),
 						fastMove,
+						mistSplit && this.samples > 1,
 					));
 				// The images, the see-through parts' too, before any see-through
 				// part, and into the depth where mostly opaque: one in front blends
@@ -11155,7 +11186,18 @@ fn at(c: vec2i) -> u32 {
 				}
 				// The place as it is now, before its effects, kept for the still
 				// frames after: see heldPlace.
-				if (capture) pass = this.keepPlace(encoder, pass, depthAfter, lean, work);
+				if (capture) pass = this.keepPlace(encoder, pass, depthAfter || mistNow, lean, work);
+				// A MistEffect over the place and what is seen through, before its effects.
+				if (mistSplit)
+					pass = this.mistOver(
+						encoder,
+						pass,
+						glowSplit && fastMove ? screen : glow ? viewOf(this.frame!) : screen,
+						camera,
+						mistPipe,
+						placeDepthStore,
+						halfOver && this.samples > 1,
+					);
 				// Beams and particles, over everything see-through, farthest first:
 				// here, or at half size: once the pass ends, over the frame the
 				// composite reads (drawHalfEffects); else over the screen, the
@@ -11203,6 +11245,7 @@ fn at(c: vec2i) -> u32 {
 		let pageLaid = false;
 		if (glow) {
 			pass.end();
+			if (mistAfter) this.mistPass(encoder, viewOf(this.frame!), camera, mistPipe);
 			if (this.fxLater) {
 				this.fxLater = false;
 				this.drawHalfEffects(encoder, camera);
@@ -11878,8 +11921,79 @@ fn at(c: vec2i) -> u32 {
 			this.water.moving() ||
 			// Grass swaying in the GlobalWind preview: so does it.
 			this.grass.swaying() ||
+			// A MistEffect's wisps drifting.
+			mistMoves(this.lighting?.mist) ||
 			((antialiasInfo(this.aaMode).pass === "taa" || this.gathering()) && this.still.settling)
 		);
+	}
+
+	// -- A MistEffect: see mist.ts and mistGpu.ts ----------------------------------
+
+	private mistGpu?: MistGpu;
+
+	/** The mist's pipeline for this frame's samples, built away from the frame: null till it is. */
+	private mistPipeNow(): GPURenderPipeline | null {
+		this.mistGpu ??= new MistGpu(this.device, this.format);
+		return this.mistGpu.pipeline(this.samples, (key, make, done) =>
+			this.buildLater(key, make, done),
+		);
+	}
+
+	/**
+	 * The mist laid over the place: the place's pass ended (its samples and
+	 * depth kept), the mist drawn over `target` in a pass of its own reading
+	 * the depth, and the place's pass taken up again for what is drawn after,
+	 * storing its depth as `depthStore` says and its samples where `keep`.
+	 * Timed with the place.
+	 */
+	private mistOver(
+		encoder: GPUCommandEncoder,
+		pass: GPURenderPassEncoder,
+		target: GPUTextureView,
+		camera: Camera,
+		pipe: GPURenderPipeline,
+		depthStore: boolean,
+		keep: boolean,
+	): GPURenderPassEncoder {
+		pass.end();
+		this.mistPass(encoder, target, camera, pipe);
+		const next = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [
+				{ ...this.into(target), loadOp: "load", ...(keep ? { storeOp: "store" as const } : {}) },
+			],
+			depthStencilAttachment: {
+				view: viewOf(this.depth!),
+				depthLoadOp: "load",
+				depthStoreOp: depthStore ? "store" : "discard",
+			},
+		});
+		next.setBindGroup(0, this.bind);
+		return next;
+	}
+
+	/** The mist's own pass over `target` (its samples, where it has them), reading the place's depth. */
+	private mistPass(
+		encoder: GPUCommandEncoder,
+		target: GPUTextureView,
+		camera: Camera,
+		pipe: GPURenderPipeline,
+	): void {
+		const mist = encoder.beginRenderPass({
+			timestampWrites: this.stamp("scene"),
+			colorAttachments: [{ ...this.kept(target), loadOp: "load" }],
+		});
+		this.mistGpu!.draw(
+			mist,
+			pipe,
+			this.depth!,
+			this.lighting.mist!,
+			this.lighting,
+			this.frameVp!,
+			camera.eye,
+			(2 * Math.tan((camera.fovY ?? FOV) / 2)) / this.height,
+		);
+		mist.end();
 	}
 
 	// -- Terrain's Clouds: see clouds.ts and cloudsGpu.ts ------------------------
@@ -18162,6 +18276,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 	destroy(): void {
 		this.destroyed = true;
 		this.clouds?.destroy();
+		this.mistGpu?.destroy();
 		clearTimeout(this.reflTimer);
 		clearTimeout(this.sketchTimer);
 		this.effects?.destroy();

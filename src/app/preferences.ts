@@ -168,12 +168,7 @@ export interface Preferences {
 	 * so the same preferences blob synced between a Mac and a PC is right on both.
 	 */
 	wheel: WheelChoice;
-	/**
-	 * Two fingers on a trackpad turn the 3D view the other way. The view
-	 * already follows the fingers whatever the system's scroll direction
-	 * (`scrollInverted`); this is for a setup where that guess is wrong, or a
-	 * hand that wants the other way.
-	 */
+	/** Two fingers on a trackpad orbit the 3D view the other way, for a hand that wants it. */
 	invertOrbit: boolean;
 	/**
 	 * How the action buttons under the graph are drawn on a phone or a tablet:
@@ -476,8 +471,7 @@ export function wheelAction(choice: WheelChoice, platform = currentPlatform()): 
 	return /Mac|iPhone|iPad|iPod|Chrome ?OS|CrOS/i.test(platform) ? "pan" : "zoom";
 }
 
-/** The platform `wheelAction` reads: userAgentData's, ChromeOS's "CrOS", or navigator.platform. */
-export function currentPlatform(): string {
+function currentPlatform(): string {
 	if (typeof navigator === "undefined") return "";
 	const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
 	if (/\bCrOS\b/.test(navigator.userAgent)) return "CrOS";

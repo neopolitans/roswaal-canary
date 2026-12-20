@@ -15,8 +15,9 @@ import { COMPACT_QUERY } from "../src/app/panels.js";
 import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
 import {
 	GesturePinch,
-	scrollInverted,
+	MIN_DIST,
 	wheelScroll,
+	zoomThrough,
 } from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 describe("scrolling the graph", () => {
@@ -183,68 +184,54 @@ describe("scrolling the 3D view", () => {
 	});
 });
 
-describe("a trackpad's scroll direction in the 3D view", () => {
-	/**
-	 * The fingers moving right and down. Traditional scrolling (Windows,
-	 * ChromeOS by default) reports deltas of the fingers' sign; natural
-	 * scrolling (macOS and iPadOS by default) the opposite sign.
-	 */
-	const traditional = { deltaX: 4, deltaY: 6 };
-	const natural = { deltaX: -4, deltaY: -6 };
-	const safari = (inverted: boolean) => ({ webkitDirectionInvertedFromDevice: inverted });
+describe("a trackpad's orbit in the 3D view", () => {
+	/** A stroke's deltas, as the browser reports them, whatever the system's scroll direction. */
+	const stroke = { deltaX: 4, deltaY: 6 };
 
-	it("reads Safari's flag on a Mac, and takes natural scrolling on Apple's platforms otherwise", () => {
-		// Safari on a Mac says which, either way.
-		expect(scrollInverted(safari(true), "MacIntel", 0)).toBe(true);
-		expect(scrollInverted(safari(false), "MacIntel", 0)).toBe(false);
-		// Chrome on a Mac has no flag: macOS's default, natural.
-		expect(scrollInverted({}, "macOS", 0)).toBe(true);
-		expect(scrollInverted({}, "MacIntel", 0)).toBe(true);
-		// Safari on an iPad always says false, and the desktop site says Mac.
-		expect(scrollInverted(safari(false), "MacIntel", 5)).toBe(true);
-		expect(scrollInverted(safari(false), "iPad", 5)).toBe(true);
-		// Windows, ChromeOS and Linux as they report.
-		for (const platform of ["Win32", "Windows", "CrOS", "Chrome OS", "Linux x86_64", ""]) {
-			expect(scrollInverted({}, platform, 0)).toBe(false);
-			expect(scrollInverted(safari(true), platform, 0)).toBe(false);
+	it("turns by the deltas as they come, on every platform", () => {
+		// As in 1.1.0-rc.5: the orbit and pan are the deltas' own, with no
+		// platform and no natural-scrolling flip.
+		expect(wheelScroll(ev(stroke), 600, true)).toEqual({
+			kind: "orbit",
+			dx: 4 * -0.6,
+			dy: 6 * -0.6,
+		});
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true)).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true)).toEqual({
+			kind: "speed",
+			d: -6,
+		});
+		// Safari's flag is not read: nothing in the 3D view's input looks at it.
+		for (const file of ["tools.ts", "controller.ts"]) {
+			const source = readFileSync(
+				new URL(`../src/extensions/placeEditor/app/viewport/${file}`, import.meta.url),
+				"utf8",
+			);
+			expect(source).not.toContain("webkitDirectionInvertedFromDevice");
 		}
-	});
-
-	it("orbits and pans the fingers' way, whatever the scroll direction", () => {
-		// The same stroke, as a Chromebook and a Mac report it.
-		const chromebook = wheelScroll(ev(traditional), 600, true, { inverted: false });
-		const mac = wheelScroll(ev(natural), 600, true, { inverted: true });
-		expect(chromebook).toEqual({ kind: "orbit", dx: 4 * -0.6, dy: 6 * -0.6 });
-		expect(mac).toEqual(chromebook);
-		// Without a way given, as before: the deltas as traditional scrolling's.
-		expect(wheelScroll(ev(traditional), 600, true)).toEqual(chromebook);
-		const pan = { kind: "pan", dx: -4, dy: -6 };
-		expect(wheelScroll(ev({ ...traditional, shiftKey: true }), 600, true)).toEqual(pan);
-		expect(wheelScroll(ev({ ...natural, shiftKey: true }), 600, true, { inverted: true })).toEqual(
-			pan,
-		);
-		// Alt's speed: fingers up is the same step on either.
-		const up = (s: ReturnType<typeof wheelScroll>) => (s.kind === "speed" ? Math.sign(s.d) : 0);
-		expect(up(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true))).toBe(-1);
-		expect(up(wheelScroll(ev({ deltaY: 6, altKey: true }), 600, true, { inverted: true }))).toBe(
-			-1,
-		);
 	});
 
 	it("turns the orbit round with Invert orbit, and nothing else", () => {
-		for (const inverted of [false, true]) {
-			const stroke = inverted ? natural : traditional;
-			expect(wheelScroll(ev(stroke), 600, true, { inverted, invertOrbit: true })).toEqual({
-				kind: "orbit",
-				dx: 4 * 0.6,
-				dy: 6 * 0.6,
-			});
-			expect(
-				wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, { inverted, invertOrbit: true }),
-			).toEqual({ kind: "pan", dx: -4, dy: -6 });
-		}
+		const way = { invertOrbit: true };
+		expect(wheelScroll(ev(stroke), 600, true, way)).toEqual({
+			kind: "orbit",
+			dx: 4 * 0.6,
+			dy: 6 * 0.6,
+		});
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, way)).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true, way)).toEqual({
+			kind: "speed",
+			d: -6,
+		});
 		// A pinch and a notch are as they were.
-		const way = { inverted: true, invertOrbit: true };
 		expect(zoomOf(wheelScroll(ev({ deltaY: 3, ctrlKey: true }), 600, true, way))).toBeCloseTo(
 			Math.exp(0.03),
 		);
@@ -274,5 +261,34 @@ describe("a trackpad's scroll direction in the 3D view", () => {
 		} finally {
 			Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
 		}
+	});
+
+	it("zooms through the point it orbits, never onto it", () => {
+		// Far out, as before.
+		expect(zoomThrough(40, 0.5)).toEqual({ dist: 20, advance: 0 });
+		expect(zoomThrough(MIN_DIST, 2)).toEqual({ dist: MIN_DIST * 2, advance: 0 });
+		// Past the least distance: the camera moves forward by all the zoom
+		// asked, the rest of it carrying the point ahead.
+		const at = zoomThrough(3, 0.5);
+		expect(at.dist).toBe(MIN_DIST);
+		expect(at.advance).toBeCloseTo(0.5);
+		expect(3 - at.dist + at.advance).toBeCloseTo(1.5);
+		// Fully in, every step still goes forward, and the distance holds.
+		let dist = MIN_DIST;
+		let travelled = 0;
+		for (let i = 0; i < 10; i++) {
+			const z = zoomThrough(dist, Math.exp(-0.12));
+			expect(z.dist).toBeGreaterThanOrEqual(MIN_DIST);
+			expect(z.advance).toBeGreaterThan(0);
+			dist = z.dist;
+			travelled += z.advance;
+		}
+		expect(dist).toBe(MIN_DIST);
+		expect(travelled).toBeGreaterThan(2);
+		// A Profiler pose nearer than that stays as near; out is out.
+		expect(zoomThrough(0.5, 0.5)).toEqual({ dist: 0.5, advance: 0.25 });
+		expect(zoomThrough(0.5, 2)).toEqual({ dist: 1, advance: 0 });
+		// No factor to speak of moves nothing.
+		expect(zoomThrough(10, Number.NaN)).toEqual({ dist: 10, advance: 0 });
 	});
 });

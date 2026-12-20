@@ -60,34 +60,37 @@ export type WheelScroll =
 	| { kind: "orbit" | "pan"; dx: number; dy: number }
 	| { kind: "speed"; d: number };
 
-/**
- * Whether this wheel event's deltas run against the fingers: the system's
- * "natural" scrolling, which moves a page the fingers' way by reversing the
- * deltas a trackpad reports.
- *
- * Safari on a Mac says so exactly, in `webkitDirectionInvertedFromDevice`
- * (WebKit reads it from the NSEvent's isDirectionInvertedFromDevice). Safari
- * on an iPad always says false, as WebKit there never sets it, and Chrome has
- * no such field; on Apple's platforms either is taken to be natural
- * scrolling, which macOS and iPadOS start with. ChromeOS starts with
- * traditional scrolling (its touchpad's natural_scroll preference is off by
- * default), and so does Windows: their deltas are taken as the fingers'. An
- * iPad asking for the desktop site says it is a Mac, and has touch points.
- */
-export function scrollInverted(e: object, platform: string, touchPoints: number): boolean {
-	if (!/Mac|iPhone|iPad|iPod/i.test(platform)) return false;
-	const told = (e as { webkitDirectionInvertedFromDevice?: unknown })
-		.webkitDirectionInvertedFromDevice;
-	const mac = /Mac/i.test(platform) && touchPoints === 0;
-	return mac && typeof told === "boolean" ? told : true;
+/** Settings' Invert orbit: see `wheelScroll`. */
+export interface ScrollWay {
+	/** A trackpad orbits the other way. */
+	invertOrbit?: boolean;
 }
 
-/** Which way a trackpad's scroll goes: see `scrollInverted`, and Settings' Invert orbit. */
-export interface ScrollWay {
-	/** The deltas run against the fingers. */
-	inverted?: boolean;
-	/** Orbit the other way. */
-	invertOrbit?: boolean;
+/** The camera's least distance from the point it orbits: see `zoomThrough`. */
+export const MIN_DIST = 2;
+
+/**
+ * A zoom by `factor` (under 1 nearer), as the camera's new distance from the
+ * point it orbits and how far that point moves ahead along the view.
+ *
+ * Clamped at `min`, a camera zoomed fully in sat on its pivot: orbiting
+ * swung it round a point just in front of it, so the view turned against
+ * the same stroke made from further out, and zooming in did nothing. Past
+ * `min` the pivot goes ahead instead, so the camera keeps moving forward by
+ * what the zoom asked and never reaches it. A camera already nearer than
+ * `min` (a Profiler pose) stays as near. Zooming out is as it was.
+ */
+export function zoomThrough(
+	dist: number,
+	factor: number,
+	min = MIN_DIST,
+): { dist: number; advance: number } {
+	const want = dist * factor;
+	if (want >= min || want >= dist || !Number.isFinite(want)) {
+		return { dist: Number.isFinite(want) ? want : dist, advance: 0 };
+	}
+	const near = Math.min(dist, min);
+	return { dist: near, advance: near - want };
 }
 
 /**
@@ -101,10 +104,7 @@ export interface ScrollWay {
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
  * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
- *
- * The camera goes the fingers' way, whatever the system's scroll direction
- * (`way.inverted`), so the same stroke turns it the same way on a Mac as on
- * a Chromebook; `way.invertOrbit` turns the orbit round.
+ * `way.invertOrbit`, Settings' Invert orbit, turns the orbit round.
  */
 export function wheelScroll(
 	e: Pick<
@@ -129,15 +129,11 @@ export function wheelScroll(
 		if (e.shiftKey) return { kind: "speed", d: dy || dx };
 		return { kind: "zoom", factor: Math.exp(dy * 0.0012) };
 	}
-	// The fingers' own move, right and down, as traditional scrolling reports it.
-	const s = way.inverted ? -1 : 1;
-	const fx = dx * s;
-	const fy = dy * s;
-	if (e.altKey) return { kind: "speed", d: fy || fx };
-	// The camera goes the fingers' way: the place moves against them.
-	if (e.shiftKey) return { kind: "pan", dx: -fx, dy: -fy };
+	if (e.altKey) return { kind: "speed", d: dy || dx };
+	// The fingers' way, as a drag: content follows them.
+	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
 	const turn = way.invertOrbit ? 0.6 : -0.6;
-	return { kind: "orbit", dx: fx * turn, dy: fy * turn };
+	return { kind: "orbit", dx: dx * turn, dy: dy * turn };
 }
 
 /**

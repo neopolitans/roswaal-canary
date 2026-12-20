@@ -352,14 +352,14 @@ const PIVOT_GRIP = 10;
 const PICKED_ALPHA = 255;
 const HOVER_ALPHA = 105;
 
-import { currentPlatform, readPreferences, wheelAction } from "../../../../app/preferences.js";
+import { readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
 export { TOOLS, type Tool } from "./tools.js";
 
-import { GesturePinch, scrollInverted, wheelScroll } from "./tools.js";
+import { GesturePinch, wheelScroll, zoomThrough } from "./tools.js";
 
 /** What the bar and Properties show, for React. */
 export interface ViewportState {
@@ -2557,6 +2557,16 @@ export class ViewportController {
 		this.cam.target = [0, 1, 2].map((a) => pivot[a] + v[a] - this.cam.dist * at[a]);
 	}
 
+	/** Zooms by `factor`, through the point orbited rather than onto it: see `zoomThrough`. */
+	private zoom(factor: number): void {
+		const { dist, advance } = zoomThrough(this.cam.dist, factor);
+		if (advance > 0) {
+			const b = this.back();
+			for (let a = 0; a < 3; a++) this.cam.target[a] -= b[a] * advance;
+		}
+		this.cam.dist = dist;
+	}
+
 	private pan(dx: number, dy: number): void {
 		const { yaw, pitch, dist } = this.cam;
 		const s = (dist * 0.0016 * 1.6) / Math.min(2, devicePixelRatio || 1);
@@ -3374,7 +3384,7 @@ export class ViewportController {
 		const motions: [string, (dt: number) => void][] = [
 			["Orbit drag", (dt) => this.orbit(720 * dt, 0)],
 			["Pan drag", (dt) => this.pan(720 * dt, 0)],
-			["Pinch zoom", (dt) => (this.cam.dist = Math.max(2, this.cam.dist * 0.985 ** (60 * dt)))],
+			["Pinch zoom", (dt) => this.zoom(0.985 ** (60 * dt))],
 			["Look stick", (dt) => this.look(0.7 * LOOK_RATE * dt, 0)],
 			["Move stick", forward],
 		];
@@ -6653,7 +6663,7 @@ export class ViewportController {
 				const [a, b] = steps;
 				const was = Math.hypot(a.from.x - b.from.x, a.from.y - b.from.y);
 				const now = Math.hypot(a.to.x - b.to.x, a.to.y - b.to.y);
-				if (was > 0 && now > 0) this.cam.dist = Math.max(2, this.cam.dist * (was / now));
+				if (was > 0 && now > 0) this.zoom(was / now);
 				this.pan(
 					(a.to.x - a.from.x + b.to.x - b.from.x) / 2,
 					(a.to.y - a.from.y + b.to.y - b.from.y) / 2,
@@ -6863,7 +6873,6 @@ export class ViewportController {
 		let scrollAt = Number.NEGATIVE_INFINITY;
 		let scrollPans = false;
 		let invertOrbit = false;
-		const platform = currentPlatform();
 		// Safari's trackpad pinch: see GesturePinch. Each event is cancelled, so
 		// no Ctrl+wheel follows it and the page does not zoom. Fingers on the
 		// glass pinch by their pointers, above, so a gesture with any pointer
@@ -6880,7 +6889,7 @@ export class ViewportController {
 			if (pointers.size > 0) return;
 			const factor = pinch.change((e as SafariGesture).scale);
 			if (factor === 1) return;
-			this.cam.dist = Math.max(2, this.cam.dist * factor);
+			this.zoom(factor);
 			this.redraw();
 		});
 		el.addEventListener("gestureend", (e) => {
@@ -6899,16 +6908,13 @@ export class ViewportController {
 					invertOrbit = prefs.invertOrbit;
 				}
 				scrollAt = e.timeStamp;
-				const scroll = wheelScroll(e, el.clientHeight, scrollPans, {
-					inverted: scrollInverted(e, platform, navigator.maxTouchPoints || 0),
-					invertOrbit,
-				});
+				const scroll = wheelScroll(e, el.clientHeight, scrollPans, { invertOrbit });
 				if (scroll.kind === "speed") {
 					if (scroll.d !== 0)
 						this.setSpeed(this.state.speed * (scroll.d > 0 ? 1 / SPEED_NOTCH : SPEED_NOTCH));
 					return;
 				}
-				if (scroll.kind === "zoom") this.cam.dist = Math.max(2, this.cam.dist * scroll.factor);
+				if (scroll.kind === "zoom") this.zoom(scroll.factor);
 				else if (scroll.kind === "pan") this.pan(scroll.dx, scroll.dy);
 				else this.orbit(scroll.dx, scroll.dy);
 				this.redraw();

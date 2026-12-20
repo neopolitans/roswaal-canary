@@ -223,7 +223,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Invert orbit",
-						"Off by default. On, two fingers on a trackpad orbit the 3D view the other way. Off, the camera goes the fingers' way, whatever the system's scroll direction.",
+						"Off by default. On, two fingers on a trackpad orbit the 3D view the other way. Shift's pan, the speed and zooming are unchanged.",
 					],
 					[
 						"Long names",

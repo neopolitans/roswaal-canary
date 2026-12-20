@@ -234,6 +234,8 @@ export interface RoswaalSection {
 	drawnEffect?: PlaceInstanceInfo["drawnEffect"];
 	/** For a CloudEffect, the place's Clouds, as the host found them (`clouds`). */
 	clouds?: PlaceInstanceInfo["clouds"];
+	/** For a WaterEffect, the place's water, as the host found it (`water`). */
+	water?: PlaceInstanceInfo["water"];
 }
 
 /**
@@ -245,7 +247,7 @@ export interface RoswaalSection {
 export function roswaalSection(
 	info: Pick<
 		PlaceInstanceInfo,
-		"className" | "properties" | "drawnInstead" | "drawnEffect" | "clouds"
+		"className" | "properties" | "drawnInstead" | "drawnEffect" | "clouds" | "water"
 	>,
 ): RoswaalSection | null {
 	if (info.className !== "Folder") return null;
@@ -278,6 +280,7 @@ export function roswaalSection(
 		...(info.drawnInstead ? { drawnInstead: info.drawnInstead } : {}),
 		...(info.drawnEffect !== undefined ? { drawnEffect: info.drawnEffect } : {}),
 		...(info.clouds ? { clouds: info.clouds } : {}),
+		...(info.water ? { water: info.water } : {}),
 	};
 }
 

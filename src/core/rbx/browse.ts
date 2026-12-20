@@ -35,7 +35,9 @@ import {
 	drawnInstead,
 	isRoswaalEffect,
 	type PlaceClouds,
+	type PlaceWater,
 	placeClouds,
+	placeWater,
 } from "./roswaalDrawn.js";
 import { ROSWAAL_CLASSES, type RoswaalValue, roswaalObject } from "./roswaalObjects.js";
 
@@ -288,6 +290,8 @@ export interface PlaceInstanceInfo {
 	drawnEffect?: { path: string[]; values: Record<string, RoswaalValue> } | null;
 	/** For a CloudEffect: the place's Clouds, which it works on (roswaalDrawn.ts's `placeClouds`). */
 	clouds?: PlaceClouds;
+	/** For a WaterEffect: the place's water, which it draws (roswaalDrawn.ts's `placeWater`). */
+	water?: PlaceWater;
 }
 
 /**
@@ -796,6 +800,10 @@ export function describeInstance(
 		inst.className === "Folder" && doc && roswaalObject(inst)?.known?.name === "CloudEffect"
 			? placeClouds(doc.roots.find((root) => root.className === "Workspace"))
 			: undefined;
+	const water =
+		inst.className === "Folder" && doc && roswaalObject(inst)?.known?.name === "WaterEffect"
+			? placeWater(doc.roots.find((root) => root.className === "Workspace"))
+			: undefined;
 	return {
 		index,
 		className: inst.className,
@@ -808,6 +816,7 @@ export function describeInstance(
 		...(instead ? { drawnInstead: instead } : {}),
 		...(effect !== undefined ? { drawnEffect: effect } : {}),
 		...(clouds ? { clouds } : {}),
+		...(water ? { water } : {}),
 	};
 }
 

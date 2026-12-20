@@ -339,6 +339,23 @@ export function roswaalObjectsPage(): DocPage {
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
 			},
 
+			{ t: "h", level: 2, text: "WaterEffect" },
+			{ t: "p", text: ROSWAAL_CLASSES.WaterEffect.description },
+			...settingsTables("WaterEffect"),
+			{
+				t: "p",
+				text:
+					"It draws the water in Workspace's Terrain, by WebGPU or WebGL2 at any level of " +
+					"[Quality](place-editor-rendering). Foam and outlines follow the shore, and parts in " +
+					"the water within about 250 studs of the camera; past that, the shore alone.",
+			},
+			{
+				t: "p",
+				text:
+					"With a SketchbookEffect drawn, `Sketched` and `Painted` take its **PaperTone** and " +
+					"**LineColor**. `Realistic` with a SketchbookEffect is drawn as without this effect.",
+			},
+
 			{ t: "h", level: 2, text: "Scripting one" },
 			{
 				t: "p",

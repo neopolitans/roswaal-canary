@@ -74,6 +74,8 @@ export function effectsViewOf(
 			SSREffect: SSR_FROM_LEVEL,
 			SketchbookEffect: SKETCHBOOK_FROM_LEVEL,
 			CloudEffect: 1,
+			// And a WaterEffect wherever Terrain's water is, by either renderer.
+			WaterEffect: 1,
 		},
 	};
 }

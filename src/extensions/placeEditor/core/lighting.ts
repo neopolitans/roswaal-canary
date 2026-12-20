@@ -15,6 +15,7 @@ import {
 	ROSWAAL_CLASSES,
 	type RoswaalObject,
 } from "../../../core/rbx/roswaalObjects.js";
+import { readWaterEffect, type WaterEffectSettings } from "./waterEffect.js";
 
 /** A Sky's six images, by the name each has after `Skybox`. */
 export const SKY_FACES = ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"] as const;
@@ -80,6 +81,8 @@ export interface LightingParams {
 	skyboxSun: boolean;
 	/** Terrain's Clouds, where there are some and they are Enabled: see readClouds. */
 	clouds?: CloudsParams;
+	/** Lighting's WaterEffect, where one is drawn there: how Terrain's water is drawn (waterEffect.ts). */
+	water?: WaterEffectSettings;
 	/** The place's post effects that are on, from Lighting and from the Camera. */
 	post: PostEffects;
 	/** What lights the place, for the Properties summary: a name and what it is. */
@@ -917,6 +920,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 			"Clouds",
 			`Cover ${+clouds.cover.toFixed(2)}, Density ${+clouds.density.toFixed(2)}`,
 		]);
+	const water = lighting ? readWaterEffect(lighting) : undefined;
 
 	return {
 		sun,
@@ -952,6 +956,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		...(sunImage && !moon ? { sunImage: { asset: sunImage, size } } : {}),
 		skyboxSun: ownSun(sky),
 		...(clouds ? { clouds } : {}),
+		...(water ? { water } : {}),
 		post,
 		notes,
 	};

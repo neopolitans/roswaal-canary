@@ -834,6 +834,8 @@ export function litFor(
 			on("clouds") && lighting.clouds
 				? cloudsAsDrawn(lighting.clouds, own, previewWind)
 				: undefined,
+		// A WaterEffect is one of Roswaal's own: left out without them.
+		...(lighting.water && !own ? { water: undefined } : {}),
 		post,
 	};
 }

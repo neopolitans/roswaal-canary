@@ -83,8 +83,9 @@ export function useSketchbookEffect(): boolean {
  * "material"`) wear the icon drawn for them, tinted the same, and an
  * instance's own settings for one (`icon: "style"`) theirs, tinted as the
  * classes of the service they apply within. More of Terrain's Clouds
- * (`icon: "cloud"`) wears the Clouds class's own icon, tinted as the
- * classes of the service it applies within. Any other,
+ * (`icon: "cloud"`) wears the Clouds class's own icon, and a look for
+ * Terrain's water (`icon: "water"`) Material Symbols' water, each tinted as
+ * the classes of the service it applies within. Any other,
  * and a class this Roswaal does not know,
  * wears the mark alone, which is wide, so it is as wide as the square and
  * sits in its middle.
@@ -95,6 +96,8 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "water")
+		return <CloudIcon size={size} within={known.appliesWithin} glyphOf="BuoyancySensor" />;
 	let height = size;
 	while (height > 1 && logoWidth(height) > size) height--;
 	return (
@@ -108,10 +111,19 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
  * The Clouds class's icon (Material Symbols' cloud, as the class catalogue
  * has it), in the colour of the classes of the service it works within.
  */
-function CloudIcon({ size, within }: { size: number; within: string }) {
+function CloudIcon({
+	size,
+	within,
+	glyphOf = "Clouds",
+}: {
+	size: number;
+	within: string;
+	/** The class whose icon it wears: a WaterEffect BuoyancySensor's, Material Symbols' water. */
+	glyphOf?: string;
+}) {
 	// A mask is found by its id, and a list draws the same icon many times.
 	const id = `rci${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
-	const body = classIconOf("Clouds")?.body;
+	const body = classIconOf(glyphOf)?.body;
 	return (
 		<svg
 			className="icon class-icon roswaal-class-icon"

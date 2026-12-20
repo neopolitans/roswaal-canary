@@ -185,9 +185,11 @@ export interface RoswaalClass {
 	 * an instance's own settings for one (a page with a turned corner), each
 	 * tinted as the classes of the service it applies within are; "cloud"
 	 * for more of Terrain's Clouds, which wears the Clouds class's own icon
-	 * in that tint. Without one, Roswaal's mark alone.
+	 * in that tint; "water" for a look for Terrain's water, Material
+	 * Symbols' water, as the class catalogue gives BuoyancySensor, in that
+	 * tint. Without one, Roswaal's mark alone.
 	 */
-	icon?: "effect" | "material" | "style" | "cloud";
+	icon?: "effect" | "material" | "style" | "cloud" | "water";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -1201,6 +1203,113 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
+			},
+		],
+	},
+	WaterEffect: {
+		name: "WaterEffect",
+		offeredUnder: ["Lighting"],
+		appliesWithin: "Lighting",
+		icon: "water",
+		description:
+			"A drawn look for Terrain's water: anime, cartoon, a pen sketch or a watercolour painting, with foam where it meets the shore and parts.",
+		categories: [
+			{ name: "Effect", settings: ["Enabled"] },
+			{ name: "Look", open: true, settings: ["WaterStyle", "Bands", "Outline"] },
+			{ name: "Foam", settings: ["FoamColor", "FoamWidth"] },
+			{ name: "Colour", settings: ["OverrideWaterColor", "ShallowColor", "DeepColor"] },
+			{ name: "Waves", settings: ["WaveStyle", "WaveSpeed"] },
+		],
+		settings: [
+			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
+			{
+				name: "WaterStyle",
+				kind: "enum",
+				items: ["Realistic", "Anime", "Cartoon", "Sketched", "Painted"],
+				default: "Anime",
+				description:
+					"How the water is drawn: Realistic as without this effect; Anime in flat bands with crisp foam lines and sparkles; Cartoon flat, outlined, with bubbly foam; Sketched in ink lines and hatching on paper; Painted in watercolour washes.",
+			},
+			{
+				name: "Bands",
+				appliesWhen: [{ setting: "WaterStyle", is: ["Anime"] }],
+				kind: "number",
+				default: 3,
+				min: 2,
+				max: 5,
+				description: "How many flat colours the water is drawn in, shallow to deep.",
+			},
+			{
+				name: "Outline",
+				appliesWhen: [{ setting: "WaterStyle", is: ["Cartoon", "Sketched"] }],
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description: "How heavy the line along the shore and round parts in the water is: 0 none.",
+			},
+			{
+				name: "FoamColor",
+				appliesWhen: [{ setting: "WaterStyle", isNot: ["Realistic"] }],
+				kind: "color",
+				default: [255, 255, 255],
+				description: "The foam's colour.",
+			},
+			{
+				name: "FoamWidth",
+				appliesWhen: [{ setting: "WaterStyle", isNot: ["Realistic"] }],
+				kind: "number",
+				default: 1.5,
+				min: 0,
+				max: 6,
+				unit: "studs",
+				description:
+					"How far the foam reaches out from the shore and from parts in the water: 0 none.",
+			},
+			{
+				name: "OverrideWaterColor",
+				appliesWhen: [{ setting: "WaterStyle", isNot: ["Realistic"] }],
+				kind: "bool",
+				default: false,
+				description:
+					"Draw the water in ShallowColor and DeepColor rather than colours made from Terrain's WaterColor.",
+			},
+			{
+				name: "ShallowColor",
+				appliesWhen: [
+					{ setting: "WaterStyle", isNot: ["Realistic"] },
+					{ setting: "OverrideWaterColor", on: true },
+				],
+				kind: "color",
+				default: [112, 214, 214],
+				description: "The water's colour where it is shallow, with OverrideWaterColor on.",
+			},
+			{
+				name: "DeepColor",
+				appliesWhen: [
+					{ setting: "WaterStyle", isNot: ["Realistic"] },
+					{ setting: "OverrideWaterColor", on: true },
+				],
+				kind: "color",
+				default: [24, 94, 140],
+				description: "The water's colour where it is deep, with OverrideWaterColor on.",
+			},
+			{
+				name: "WaveStyle",
+				kind: "enum",
+				items: ["Terrain", "Still"],
+				default: "Terrain",
+				description:
+					"Terrain's WaterWaveSize and WaterWaveSpeed, at WaveSpeed times the speed; or Still, a flat surface that does not move.",
+			},
+			{
+				name: "WaveSpeed",
+				appliesWhen: [{ setting: "WaveStyle", is: ["Terrain"] }],
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 4,
+				description: "How many times Terrain's WaterWaveSpeed the waves and foam move at: 0 still.",
 			},
 		],
 	},

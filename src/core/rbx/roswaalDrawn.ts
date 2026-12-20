@@ -19,9 +19,10 @@ import {
 	type RoswaalValue,
 	roswaalObject,
 } from "./roswaalObjects.js";
+import { indexSmoothGrid, WATER } from "./terrain.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
-export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect";
+export type RoswaalEffect = "SSREffect" | "SketchbookEffect" | "CloudEffect" | "WaterEffect";
 
 /**
  * The effects drawn of the Roswaal objects within `holder`, a service: of
@@ -144,6 +145,8 @@ export interface EffectHere {
 	values: Readonly<Record<string, RoswaalValue>>;
 	/** For a CloudEffect, the place's Clouds (`placeClouds`); left out where they are not known. */
 	clouds?: PlaceClouds;
+	/** For a WaterEffect, the place's water (`placeWater`); left out where it is not known. */
+	water?: PlaceWater;
 	/** The class of the service it is in, at any depth; left out where that is not known. */
 	within?: string;
 	/** The one of its class drawn in its place, where that is another (`drawnInstead`). */
@@ -163,7 +166,41 @@ export type NotDrawn =
 	| { why: "postEffects" }
 	/** A CloudEffect with no Clouds of the place's drawn, by why (`placeClouds`). */
 	| { why: "clouds"; clouds: Exclude<PlaceClouds, "drawn"> }
-	| { why: "cloudsSwitch" };
+	| { why: "cloudsSwitch" }
+	/** A WaterEffect with no water of Terrain's to draw (`placeWater`). */
+	| { why: "water"; water: Exclude<PlaceWater, "drawn"> };
+
+/** A place's water, as a WaterEffect asks: no Terrain in Workspace, a Terrain with no water, or some. */
+export type PlaceWater = "noTerrain" | "dry" | "drawn";
+
+/**
+ * The water in `workspace`'s Terrain, from its grid's runs alone: whether
+ * any voxel is water. A grid this cannot read says "drawn", as nothing is
+ * known against it.
+ */
+export function placeWater(workspace: RbxInstance | undefined): PlaceWater {
+	const terrain = workspace?.children.find((c) => c.className === "Terrain");
+	if (!terrain) return "noTerrain";
+	const bytes = terrain.props.get("SmoothGrid")?.value;
+	if (!(bytes instanceof Uint8Array)) return "dry";
+	try {
+		const grid = indexSmoothGrid(bytes);
+		for (const e of grid.chunks) {
+			if (e.kind !== "mixed") continue;
+			let o = e.start;
+			while (o < e.end) {
+				const lead = bytes[o++];
+				if ((lead & 0x3f) === WATER) return "drawn";
+				if (lead & 0x40) o++;
+				// A run with a liquid byte: a solid voxel holding water at the shore.
+				if (lead & 0x80 && bytes[o++] === 0) return "drawn";
+			}
+		}
+		return "dry";
+	} catch {
+		return "drawn";
+	}
+}
 
 /**
  * A place's Clouds, as a CloudEffect asks: none under Workspace's Terrain
@@ -215,10 +252,14 @@ export function effectNotDrawn(
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
 		if (effect === "CloudEffect" && here.clouds !== undefined && here.clouds !== "drawn")
 			return { why: "clouds", clouds: here.clouds };
+		if (effect === "WaterEffect" && here.water !== undefined && here.water !== "drawn")
+			return { why: "water", water: here.water };
 	}
 	if (!view) return null;
 	// Drawn wherever the place's Clouds are, by either renderer at any level.
 	if (effect === "CloudEffect") return view.clouds ? null : { why: "cloudsSwitch" };
+	// Drawn wherever Terrain's water is, by either renderer at any level.
+	if (effect === "WaterEffect") return null;
 	const from = view.fromLevel[effect];
 	if (view.backend !== "WebGPU") return { why: "renderer", backend: view.backend, from };
 	if (view.level < from) return { why: "level", level: view.level, auto: view.auto, from };
@@ -333,7 +374,10 @@ export function styleNotUsed(
 /** Whether a Roswaal class is one of the effects a view draws. */
 export function isRoswaalEffect(className: string): className is RoswaalEffect {
 	return (
-		className === "SSREffect" || className === "SketchbookEffect" || className === "CloudEffect"
+		className === "SSREffect" ||
+		className === "SketchbookEffect" ||
+		className === "CloudEffect" ||
+		className === "WaterEffect"
 	);
 }
 
@@ -352,6 +396,8 @@ export interface ObjectWhere {
 	parentInstanceClass?: string;
 	/** For a CloudEffect, the place's Clouds (`placeClouds`). */
 	clouds?: PlaceClouds;
+	/** For a WaterEffect, the place's water (`placeWater`). */
+	water?: PlaceWater;
 	/**
 	 * For a style, the effect it needs as drawn in that effect's service
 	 * (`drawnEffects`): its settings, or null where none is.
@@ -377,6 +423,7 @@ export function objectNotDrawn(
 			...(where.within !== undefined ? { within: where.within } : {}),
 			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
 			...(where.clouds !== undefined ? { clouds: where.clouds } : {}),
+			...(where.water !== undefined ? { water: where.water } : {}),
 		});
 	const inside = ROSWAAL_CLASSES[className]?.appliesInside;
 	const needs = ROSWAAL_CLASSES[className]?.needsEffect;
@@ -454,6 +501,10 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 					: "Not drawn: the Clouds' Cover is too low to draw any.";
 		case "cloudsSwitch":
 			return "Not drawn: Clouds is off in Rendering.";
+		case "water":
+			return reason.water === "noTerrain"
+				? "Not drawn: Workspace has no Terrain."
+				: "Not drawn: Terrain has no water.";
 		case "notUnder":
 			return `Not used outside a ${reason.under}. Move it directly into one.`;
 		case "effectNotDrawn":

@@ -8855,6 +8855,20 @@ fn at(c: vec2i) -> u32 {
 	/** Their build, settled once built or failed: see pipelinesReady. */
 	private sketchPending: Promise<void> | null = null;
 	/**
+	 * What the passes were built with, kept once the effect is gone (dropSketch):
+	 * its pipelines and its first paper, so a SketchbookEffect added again,
+	 * or its level come back, compiles nothing. Each add built its ten
+	 * pipelines (eleven with the extended page) and eight shaders again
+	 * (Dec 2026). Only its textures and buffers are given back.
+	 */
+	private sketchKept: {
+		samples: number;
+		built: NonNullable<ReturnType<SketchbookPasses["reusable"]>>;
+		kept: GPURenderPipeline;
+		slots: GPURenderPipeline;
+		keptLayout: GPUBindGroupLayout;
+	} | null = null;
+	/**
 	 * What of a SketchbookEffect is the drawn size's: the frame its steps
 	 * read (the composite's, drawn into it and not the screen), the steps'
 	 * own targets, and the selection's mask, with its samples where the view
@@ -8965,6 +8979,16 @@ fn at(c: vec2i) -> u32 {
 		const was = this.sketch;
 		if (was && was.samples === this.samples) return was;
 		const samples = this.samples;
+		const again = this.sketchKept;
+		if (again && again.samples === samples && !this.destroyed) {
+			was?.passes.destroy();
+			const within = { samples, depth: "depth32float" } as const;
+			const passes = new SketchbookPasses(this.device, this.format, samples, within, again.built);
+			passes.onMade = () => this.onRedraw?.();
+			const { kept, slots, keptLayout } = again;
+			this.sketch = { passes, kept, slots, keptLayout, samples };
+			return this.sketch;
+		}
 		const key = `SketchbookEffect's pipelines (${samples} samples)`;
 		if (this.building.has(key)) return null;
 		const module = this.partModule;
@@ -9064,7 +9088,17 @@ fn at(c: vec2i) -> u32 {
 
 	/** Everything of the effect given back, this size's and any kept aside: none is drawn. */
 	private dropSketch(): void {
-		this.sketch?.passes.destroy();
+		const was = this.sketch;
+		const built = was?.passes.reusable();
+		if (was && built)
+			this.sketchKept = {
+				samples: was.samples,
+				built,
+				kept: was.kept,
+				slots: was.slots,
+				keptLayout: was.keptLayout,
+			};
+		was?.passes.destroy();
 		this.sketch = null;
 		this.dropSketchSized();
 		const aside = this.aside;

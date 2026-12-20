@@ -65,6 +65,8 @@ export interface RenderFeatures {
 	sky: boolean;
 	skyImages: boolean;
 	sunImage: boolean;
+	clouds: boolean;
+	cloudDetail: boolean;
 	atmosphere: boolean;
 	fog: boolean;
 	bloom: boolean;
@@ -300,6 +302,14 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 			f("sky", "Sky", 1, "The sky behind the place."),
 			f("skyImages", "Sky images", 1, "The Sky's six images.", "sky"),
 			f("sunImage", "Sun image", 1, "The Sky's own sun.", "sky"),
+			f("clouds", "Clouds", 1, "Terrain's Clouds.", "sky"),
+			f(
+				"cloudDetail",
+				"Cloud detail",
+				1,
+				"Clouds at half the view's size, lit brighter on the side towards the sun. Off: a quarter, lit by their thickness alone. From Level 10.",
+				"clouds",
+			),
 			f("atmosphere", "Atmosphere", 9, "Atmosphere's haze: far parts fade into the sky."),
 			f("fog", "Fog", 9, "Lighting's fog."),
 		],
@@ -463,6 +473,7 @@ export const LEVEL_ADDS: Partial<Record<FeatureKey, number>> = {
 	highlights: 8,
 	lightHighlights: 8,
 	bloom: 9,
+	cloudDetail: 10,
 	nearSkyMaps: 13,
 	particles: 16,
 	// Roswaal's own: Studio draws no sun shadow past about 600 studs at any level (see quality.ts's SHADOW_END).
@@ -813,6 +824,7 @@ export function litFor(
 		hazeColour: lighting.skyMean && on("skyImages") ? lighting.skyMean : lighting.hazeColour,
 		fog: on("fog") ? lighting.fog : { ...lighting.fog, on: false },
 		sunImage: on("sunImage") ? lighting.sunImage : undefined,
+		clouds: on("clouds") ? lighting.clouds : undefined,
 		post,
 	};
 }
@@ -825,6 +837,9 @@ export interface RenderPasses {
 	post: boolean;
 	sky: boolean;
 	skyImages: boolean;
+	/** Terrain's Clouds, and whether in detail: see clouds.ts. */
+	clouds: boolean;
+	cloudDetail: boolean;
 	images: boolean;
 	seeThrough: boolean;
 	beams: boolean;
@@ -849,6 +864,8 @@ export function passesOf(features: RenderFeatures): RenderPasses {
 		post: on("bloom") || on("colourCorrection") || on("blur") || on("depthOfField"),
 		sky: on("sky"),
 		skyImages: on("skyImages"),
+		clouds: on("clouds"),
+		cloudDetail: on("cloudDetail"),
 		images: on("images"),
 		seeThrough: on("seeThrough"),
 		beams: on("beams"),

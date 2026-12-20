@@ -195,6 +195,8 @@ describe("the Rendering panel's switches", () => {
 			post: true,
 			sky: true,
 			skyImages: true,
+			clouds: true,
+			cloudDetail: true,
 			images: true,
 			seeThrough: true,
 			beams: true,
@@ -213,6 +215,8 @@ describe("the Rendering panel's switches", () => {
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false }).glow).toBe(false);
 		expect(passesOf({ ...STUDIO_FEATURES, neonGlow: false, lavaHalo: true }).glow).toBe(true);
 		expect(passesOf({ ...STUDIO_FEATURES, skyShadows: false }).thinParts).toBe(false);
+		// Clouds under the sky: none drawn with the sky off.
+		expect(passesOf({ ...STUDIO_FEATURES, sky: false }).clouds).toBe(false);
 		// Depth of field alone keeps the post effects' pass.
 		const postOff = { bloom: false, colourCorrection: false, blur: false };
 		expect(passesOf({ ...STUDIO_FEATURES, ...postOff }).post).toBe(true);

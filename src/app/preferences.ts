@@ -168,6 +168,8 @@ export interface Preferences {
 	 * so the same preferences blob synced between a Mac and a PC is right on both.
 	 */
 	wheel: WheelChoice;
+	/** Two fingers on a trackpad orbit the 3D view the other way, for a hand that wants it. */
+	invertOrbit: boolean;
 	/**
 	 * How the action buttons under the graph are drawn on a phone or a tablet:
 	 * each action's glyph, or its name. Icons keep the row to one line on a
@@ -469,6 +471,11 @@ export function wheelAction(choice: WheelChoice, platform = currentPlatform()): 
 	return /Mac|iPhone|iPad|iPod|Chrome ?OS|CrOS/i.test(platform) ? "pan" : "zoom";
 }
 
+/** Whether this is a Mac: its trackpad orbits sideways the other way (`ScrollWay.mac`). */
+export function isMac(platform = currentPlatform()): boolean {
+	return /Mac/i.test(platform) && !/iPhone|iPad|iPod/i.test(platform);
+}
+
 function currentPlatform(): string {
 	if (typeof navigator === "undefined") return "";
 	const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
@@ -513,6 +520,7 @@ export const DEFAULTS: Preferences = {
 	classIcons: "filled",
 	classGroups: "purpose",
 	wheel: "auto",
+	invertOrbit: false,
 	actionLabels: "icons",
 	actionRow: "separate",
 	// Truncating is what nodes already did, so the default changes nothing for
@@ -659,6 +667,8 @@ export function readPreferences(): Preferences {
 		wheel: WHEEL_CHOICES.some((c) => c.value === stored.wheel)
 			? (stored.wheel as WheelChoice)
 			: DEFAULTS.wheel,
+		invertOrbit:
+			typeof stored.invertOrbit === "boolean" ? stored.invertOrbit : DEFAULTS.invertOrbit,
 		wideNodes: typeof stored.wideNodes === "boolean" ? stored.wideNodes : DEFAULTS.wideNodes,
 		nodeClassIcons:
 			typeof stored.nodeClassIcons === "boolean" ? stored.nodeClassIcons : DEFAULTS.nodeClassIcons,

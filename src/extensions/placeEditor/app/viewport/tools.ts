@@ -60,6 +60,44 @@ export type WheelScroll =
 	| { kind: "orbit" | "pan"; dx: number; dy: number }
 	| { kind: "speed"; d: number };
 
+/** Settings' Invert orbit: see `wheelScroll`. */
+export interface ScrollWay {
+	/** A trackpad orbits the other way. */
+	invertOrbit?: boolean;
+	/**
+	 * A Mac's trackpad: its sideways orbit is turned round, which is the way
+	 * the author found right on a MacBook, where up and down already were.
+	 */
+	mac?: boolean;
+}
+
+/** The camera's least distance from the point it orbits: see `zoomThrough`. */
+export const MIN_DIST = 2;
+
+/**
+ * A zoom by `factor` (under 1 nearer), as the camera's new distance from the
+ * point it orbits and how far that point moves ahead along the view.
+ *
+ * Clamped at `min`, a camera zoomed fully in sat on its pivot: orbiting
+ * swung it round a point just in front of it, so the view turned against
+ * the same stroke made from further out, and zooming in did nothing. Past
+ * `min` the pivot goes ahead instead, so the camera keeps moving forward by
+ * what the zoom asked and never reaches it. A camera already nearer than
+ * `min` (a Profiler pose) stays as near. Zooming out is as it was.
+ */
+export function zoomThrough(
+	dist: number,
+	factor: number,
+	min = MIN_DIST,
+): { dist: number; advance: number } {
+	const want = dist * factor;
+	if (want >= min || want >= dist || !Number.isFinite(want)) {
+		return { dist: Number.isFinite(want) ? want : dist, advance: 0 };
+	}
+	const near = Math.min(dist, min);
+	return { dist: near, advance: near - want };
+}
+
 /**
  * What a wheel event does in the 3D view.
  *
@@ -70,6 +108,8 @@ export type WheelScroll =
  * two-finger click held: so scrolling orbits, Shift with it pans and Alt
  * with it changes the speed. A pinch, which browsers send as a scroll with
  * Ctrl held, zooms on any machine, and so does a mouse wheel's notch.
+ * Safari's pinch is read from its gesture events instead: see `GesturePinch`.
+ * `way.invertOrbit`, Settings' Invert orbit, turns the orbit round.
  */
 export function wheelScroll(
 	e: Pick<
@@ -78,6 +118,7 @@ export function wheelScroll(
 	>,
 	pageHeight: number,
 	pans: boolean,
+	way: ScrollWay = {},
 ): WheelScroll {
 	const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageHeight : 1;
 	const dx = e.deltaX * unit;
@@ -96,5 +137,41 @@ export function wheelScroll(
 	if (e.altKey) return { kind: "speed", d: dy || dx };
 	// The fingers' way, as a drag: content follows them.
 	if (e.shiftKey) return { kind: "pan", dx: -dx, dy: -dy };
-	return { kind: "orbit", dx: -dx * 0.6, dy: -dy * 0.6 };
+	const turn = way.invertOrbit ? 0.6 : -0.6;
+	return { kind: "orbit", dx: dx * (way.mac ? -turn : turn), dy: dy * turn };
+}
+
+/**
+ * A trackpad pinch in Safari on a Mac, read from its gesture events.
+ *
+ * Safari sends gesturestart, gesturechange and gestureend for a pinch, and
+ * after each one that is not cancelled a Ctrl+wheel. The page cancels
+ * gesturestart and gesturechange everywhere (pageZoom.ts), so the 3D view
+ * saw one wheel a pinch, from gestureend: a step, not the fingers. `scale`
+ * runs from 1 at the start; the camera's distance changes by its ratio to
+ * the last, so a pinch stopped at the nearest distance turns back at once.
+ */
+export class GesturePinch {
+	private last: number | null = null;
+
+	/** Whether a pinch is under way: its wheels, if any come, are the same pinch. */
+	get active(): boolean {
+		return this.last !== null;
+	}
+
+	start(scale = 1): void {
+		this.last = scale > 0 && Number.isFinite(scale) ? scale : 1;
+	}
+
+	/** The factor on the camera's distance for a gesturechange's `scale`: 1 outside a pinch. */
+	change(scale: number): number {
+		if (this.last === null || !(scale > 0) || !Number.isFinite(scale)) return 1;
+		const factor = this.last / scale;
+		this.last = scale;
+		return factor;
+	}
+
+	end(): void {
+		this.last = null;
+	}
 }

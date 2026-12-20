@@ -12,8 +12,19 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { COMPACT_QUERY } from "../src/app/panels.js";
-import { DEFAULTS, readPreferences, WHEEL_CHOICES, wheelAction } from "../src/app/preferences.js";
-import { wheelScroll } from "../src/extensions/placeEditor/app/viewport/tools.js";
+import {
+	DEFAULTS,
+	isMac,
+	readPreferences,
+	WHEEL_CHOICES,
+	wheelAction,
+} from "../src/app/preferences.js";
+import {
+	GesturePinch,
+	MIN_DIST,
+	wheelScroll,
+	zoomThrough,
+} from "../src/extensions/placeEditor/app/viewport/tools.js";
 
 describe("scrolling the graph", () => {
 	it("pans on Apple's platforms and zooms elsewhere, when left automatic", () => {
@@ -82,18 +93,19 @@ describe("a touch screen of any size", () => {
 	});
 });
 
-describe("scrolling the 3D view", () => {
-	const ev = (over: Partial<Parameters<typeof wheelScroll>[0]>) => ({
-		deltaX: 0,
-		deltaY: 0,
-		deltaMode: 0,
-		ctrlKey: false,
-		metaKey: false,
-		shiftKey: false,
-		altKey: false,
-		...over,
-	});
+const ev = (over: Partial<Parameters<typeof wheelScroll>[0]>) => ({
+	deltaX: 0,
+	deltaY: 0,
+	deltaMode: 0,
+	ctrlKey: false,
+	metaKey: false,
+	shiftKey: false,
+	altKey: false,
+	...over,
+});
+const zoomOf = (s: ReturnType<typeof wheelScroll>) => (s.kind === "zoom" ? s.factor : Number.NaN);
 
+describe("scrolling the 3D view", () => {
 	it("zooms with a wheel, and Shift sets the speed, where scrolling zooms", () => {
 		expect(wheelScroll(ev({ deltaY: 8 }), 600, false).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: 100, shiftKey: true }), 600, false)).toEqual({
@@ -117,5 +129,198 @@ describe("scrolling the 3D view", () => {
 		expect(wheelScroll(ev({ deltaY: 100 }), 600, true).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: -120 }), 600, true).kind).toBe("zoom");
 		expect(wheelScroll(ev({ deltaY: 3, deltaMode: 1 }), 600, true).kind).toBe("zoom");
+	});
+	/**
+	 * What each browser sends. Chrome, Edge and Firefox: a pinch is Ctrl+wheel
+	 * with small fractional pixel deltas. Safari on a Mac: gesturestart,
+	 * gesturechange and gestureend, each followed by a Ctrl+wheel of deltaY
+	 * -100 times that event's magnification unless the gesture event was
+	 * cancelled (WebKit's fast/events/gesture/wheel-from-gesture.html). A mouse
+	 * wheel: 100 or 120 pixels a notch, or 3 lines in Firefox.
+	 */
+	it("follows a Chrome or Safari pinch's small deltas, and steps a mouse's notch", () => {
+		// Chrome's pinch, and Safari's wheel after a gesture event left alone.
+		for (const deltaY of [2.3, -0.7, -1.5, 4]) {
+			expect(zoomOf(wheelScroll(ev({ deltaY, ctrlKey: true }), 600, true))).toBeCloseTo(
+				Math.exp(deltaY * 0.01),
+			);
+		}
+		// A notch with Ctrl: one step, whatever its size.
+		const step = Math.exp(0.12);
+		expect(zoomOf(wheelScroll(ev({ deltaY: 100, ctrlKey: true }), 600, true))).toBeCloseTo(step);
+		expect(zoomOf(wheelScroll(ev({ deltaY: -120, ctrlKey: true }), 600, false))).toBeCloseTo(
+			1 / step,
+		);
+		expect(
+			zoomOf(wheelScroll(ev({ deltaY: 3, deltaMode: 1, ctrlKey: true }), 600, true)),
+		).toBeCloseTo(step);
+	});
+
+	it("follows Safari's pinch frame by frame from its gesture events", () => {
+		const pinch = new GesturePinch();
+		expect(pinch.active).toBe(false);
+		// Outside a pinch a gesturechange moves nothing.
+		expect(pinch.change(1.5)).toBe(1);
+		pinch.start(1);
+		expect(pinch.active).toBe(true);
+		let dist = 40;
+		const scales = [1.02, 1.05, 1.09, 1.14, 1.2, 1.25];
+		for (const scale of scales) {
+			const factor = pinch.change(scale);
+			// Every frame moves, and none by a step's worth.
+			expect(factor).toBeLessThan(1);
+			expect(factor).toBeGreaterThan(Math.exp(-0.12));
+			dist *= factor;
+		}
+		// Spread to 1.25 times: the camera is 1.25 times nearer.
+		expect(dist).toBeCloseTo(40 / 1.25);
+		// Pinched back in, it goes back out.
+		expect(pinch.change(1)).toBeCloseTo(1.25);
+		pinch.end();
+		expect(pinch.active).toBe(false);
+		expect(pinch.change(2)).toBe(1);
+	});
+
+	it("ignores a gesture scale that is no scale", () => {
+		const pinch = new GesturePinch();
+		pinch.start(Number.NaN);
+		expect(pinch.change(0)).toBe(1);
+		expect(pinch.change(Number.POSITIVE_INFINITY)).toBe(1);
+		expect(pinch.change(2)).toBeCloseTo(0.5);
+	});
+});
+
+describe("a trackpad's orbit in the 3D view", () => {
+	/** A stroke's deltas, as the browser reports them, whatever the system's scroll direction. */
+	const stroke = { deltaX: 4, deltaY: 6 };
+
+	it("turns by the deltas as they come, on every platform", () => {
+		// As in 1.1.0-rc.5: the orbit and pan are the deltas' own, with no
+		// platform and no natural-scrolling flip.
+		expect(wheelScroll(ev(stroke), 600, true)).toEqual({
+			kind: "orbit",
+			dx: 4 * -0.6,
+			dy: 6 * -0.6,
+		});
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true)).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true)).toEqual({
+			kind: "speed",
+			d: -6,
+		});
+		// Safari's flag is not read: nothing in the 3D view's input looks at it.
+		for (const file of ["tools.ts", "controller.ts"]) {
+			const source = readFileSync(
+				new URL(`../src/extensions/placeEditor/app/viewport/${file}`, import.meta.url),
+				"utf8",
+			);
+			expect(source).not.toContain("webkitDirectionInvertedFromDevice");
+		}
+	});
+
+	it("turns a Mac's sideways orbit round, and leaves up and down", () => {
+		// The author on a MacBook (1.1.0-rc.6): up and down were right, sideways was not.
+		expect(wheelScroll(ev(stroke), 600, true, { mac: true })).toEqual({
+			kind: "orbit",
+			dx: 4 * 0.6,
+			dy: 6 * -0.6,
+		});
+		// Invert orbit turns both round from there.
+		expect(wheelScroll(ev(stroke), 600, true, { mac: true, invertOrbit: true })).toEqual({
+			kind: "orbit",
+			dx: 4 * -0.6,
+			dy: 6 * 0.6,
+		});
+		// Pan and speed are the same on a Mac.
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, { mac: true })).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(isMac("MacIntel")).toBe(true);
+		expect(isMac("macOS")).toBe(true);
+		expect(isMac("iPad")).toBe(false);
+		expect(isMac("Win32")).toBe(false);
+		expect(isMac("CrOS")).toBe(false);
+	});
+
+	it("turns the orbit round with Invert orbit, and nothing else", () => {
+		const way = { invertOrbit: true };
+		expect(wheelScroll(ev(stroke), 600, true, way)).toEqual({
+			kind: "orbit",
+			dx: 4 * 0.6,
+			dy: 6 * 0.6,
+		});
+		expect(wheelScroll(ev({ ...stroke, shiftKey: true }), 600, true, way)).toEqual({
+			kind: "pan",
+			dx: -4,
+			dy: -6,
+		});
+		expect(wheelScroll(ev({ deltaY: -6, altKey: true }), 600, true, way)).toEqual({
+			kind: "speed",
+			d: -6,
+		});
+		// A pinch and a notch are as they were.
+		expect(zoomOf(wheelScroll(ev({ deltaY: 3, ctrlKey: true }), 600, true, way))).toBeCloseTo(
+			Math.exp(0.03),
+		);
+		expect(zoomOf(wheelScroll(ev({ deltaY: 100 }), 600, true, way))).toBeCloseTo(
+			Math.exp(100 * 0.0012),
+		);
+	});
+
+	it("keeps Invert orbit off unless turned on, and ignores anything else stored", () => {
+		expect(DEFAULTS.invertOrbit).toBe(false);
+		expect(readPreferences().invertOrbit).toBe(false);
+		const original = globalThis.localStorage;
+		const stored = (value: unknown) =>
+			Object.defineProperty(globalThis, "localStorage", {
+				value: {
+					getItem: () => JSON.stringify(value),
+					setItem: () => undefined,
+					removeItem: () => undefined,
+				},
+				configurable: true,
+			});
+		try {
+			stored({ invertOrbit: true });
+			expect(readPreferences().invertOrbit).toBe(true);
+			stored({ invertOrbit: "yes" });
+			expect(readPreferences().invertOrbit).toBe(false);
+		} finally {
+			Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
+		}
+	});
+
+	it("zooms through the point it orbits, never onto it", () => {
+		// Far out, as before.
+		expect(zoomThrough(40, 0.5)).toEqual({ dist: 20, advance: 0 });
+		expect(zoomThrough(MIN_DIST, 2)).toEqual({ dist: MIN_DIST * 2, advance: 0 });
+		// Past the least distance: the camera moves forward by all the zoom
+		// asked, the rest of it carrying the point ahead.
+		const at = zoomThrough(3, 0.5);
+		expect(at.dist).toBe(MIN_DIST);
+		expect(at.advance).toBeCloseTo(0.5);
+		expect(3 - at.dist + at.advance).toBeCloseTo(1.5);
+		// Fully in, every step still goes forward, and the distance holds.
+		let dist = MIN_DIST;
+		let travelled = 0;
+		for (let i = 0; i < 10; i++) {
+			const z = zoomThrough(dist, Math.exp(-0.12));
+			expect(z.dist).toBeGreaterThanOrEqual(MIN_DIST);
+			expect(z.advance).toBeGreaterThan(0);
+			dist = z.dist;
+			travelled += z.advance;
+		}
+		expect(dist).toBe(MIN_DIST);
+		expect(travelled).toBeGreaterThan(2);
+		// A Profiler pose nearer than that stays as near; out is out.
+		expect(zoomThrough(0.5, 0.5)).toEqual({ dist: 0.5, advance: 0.25 });
+		expect(zoomThrough(0.5, 2)).toEqual({ dist: 1, advance: 0 });
+		// No factor to speak of moves nothing.
+		expect(zoomThrough(10, Number.NaN)).toEqual({ dist: 10, advance: 0 });
 	});
 });

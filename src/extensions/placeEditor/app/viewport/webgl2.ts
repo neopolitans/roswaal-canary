@@ -65,6 +65,18 @@ import {
 	visibleRuns,
 	WEBGL2_RUN_GAP,
 } from "./culling.js";
+import {
+	CLOUD_BLOCK,
+	CLOUD_NOISE_SIZE,
+	cloudBlock,
+	cloudLayerGlsl,
+	cloudMips,
+	cloudNoiseLater,
+	cloudSpread,
+	cloudsDrift,
+	cloudsShown,
+} from "./clouds.js";
+import { cloudLayerSize } from "./cloudsGpu.js";
 import { GlEffects } from "./effectsGl.js";
 import { boxEdges, featureEdges, meshFor, sceneGlows } from "./geometry.js";
 import { canvasBytes, GpuMemory, trackWebGl2 } from "./gpuMemory.js";
@@ -247,6 +259,9 @@ import {
 const LIT_GRID = 1 << 28;
 /** The coarse cells' texture unit, past every other: see SKY_COARSE_SIZE. */
 const COARSE_UNIT = 28;
+/** Terrain's Clouds' noise and their layer, read by the layer's program and the sky's. */
+const CLOUD_NOISE_UNIT = 30;
+const CLOUD_LAYER_UNIT = 31;
 /** The cells-worth-filling mask's unit, while a fill reads it: see cellSpans. */
 const MASK_UNIT = 29;
 /** The most errors a view keeps: see WebGl2View.gpuErrors. */
@@ -1785,6 +1800,27 @@ void main() {
 	} else seen = pow(display(sky(dir)), vec3(2.2));
 	o = vec4(pow(min(seen + sunImageLight(dir), vec3(1.0)), vec3(1.0 / 2.2)), 1.0);
 }`;
+// Terrain's Clouds' layer (clouds.ts): drawn at half or a quarter size into
+// its own texture before the place, \`side\` with the sun-side read.
+const FS_CLOUD_LAYER = (side: boolean) => `#version 300 es
+precision highp float;
+in vec2 ndc; uniform mat4 invViewProj;
+${COMMON}
+${cloudLayerGlsl(side)}`;
+// The sky with the layer laid over it: FS_SKY's own text, its last line
+// taking the layer, so the two skies cannot part (as WebGpuView's cloudShader).
+const SKY_SHOWN =
+	"\to = vec4(pow(min(seen + sunImageLight(dir), vec3(1.0)), vec3(1.0 / 2.2)), 1.0);\n}";
+function skyCloudsGlsl(): string {
+	if (!FS_SKY.includes(SKY_SHOWN)) throw new Error("FS_SKY's last line is not as clouds expect");
+	return FS_SKY.replace("out vec4 o;", "out vec4 o;\nuniform sampler2D cloudLayer;").replace(
+		SKY_SHOWN,
+		`\to = vec4(pow(min(seen + sunImageLight(dir), vec3(1.0)), vec3(1.0 / 2.2)), 1.0);
+	vec4 c = textureLod(cloudLayer, ndc * 0.5 + 0.5, 0.0);
+	o.rgb = o.rgb * (1.0 - c.a) + c.rgb;
+}`,
+	);
+}
 const VS_OVER = `#version 300 es
 layout(location=0) in vec3 pos; layout(location=1) in vec3 colour;
 uniform mat4 viewProj; out vec3 vColour;
@@ -2196,6 +2232,27 @@ export function mainSources(bits?: number, terrain = false): { vs: string; fs: s
 						"#version 300 es\n",
 						`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 					),
+	};
+}
+
+/**
+ * Terrain's Clouds' GLSL, as WebGl2View links it: the sky's vertex shader,
+ * the layer's with and without the sun-side read, and the sky with the layer
+ * over it beside the bare sky's. For tests, and for a browser to compile.
+ */
+export function cloudSources(): {
+	vs: string;
+	side: string;
+	flat: string;
+	sky: string;
+	bare: string;
+} {
+	return {
+		vs: VS_SKY,
+		side: FS_CLOUD_LAYER(true),
+		flat: FS_CLOUD_LAYER(false),
+		sky: skyCloudsGlsl(),
+		bare: FS_SKY,
 	};
 }
 
@@ -2972,6 +3029,7 @@ export class WebGl2View implements ViewRenderer {
 		return (
 			(this.effects?.last.moving ?? false) ||
 			this.occlusionStale ||
+			(passesOf(this.render.features).clouds && cloudsDrift(this.lighting?.clouds)) ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
@@ -6720,6 +6778,10 @@ void main() {
 			heat ||
 			this.clipControl !== null ||
 			(this.samples !== 1 && this.samples !== 4);
+		// Terrain's Clouds: their layer drawn before the place, for its sky to lay over.
+		this.cloudsOver =
+			show.sky && show.clouds && !heat && !wire && this.drawCloudLayer(camera, show.cloudDetail);
+		if (this.cloudsOver) clock?.mark("sky");
 		gl.bindFramebuffer(gl.FRAMEBUFFER, composite ? this.sceneFbo : this.outFbo);
 		gl.viewport(0, 0, this.width, this.height);
 		if (heat) gl.clearColor(0, 0, 0, 1);
@@ -6999,15 +7061,20 @@ void main() {
 	 */
 	private drawSky(camera: Camera, behind = false): void {
 		const gl = this.gl;
-		this.use(this.skyProgram, camera, false);
-		gl.uniform1f(this.loc(this.skyProgram.program, "skyZ"), behind && !this.clipControl ? 1 : 0);
+		const program = this.cloudsOver && this.skyClouds ? this.skyClouds : this.skyProgram;
+		this.use(program, camera, false);
+		gl.uniform1f(this.loc(program.program, "skyZ"), behind && !this.clipControl ? 1 : 0);
+		if (program === this.skyClouds) {
+			gl.activeTexture(gl.TEXTURE0 + CLOUD_LAYER_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
+		}
 		const sky =
 			this.skyOn && passesOf(this.render.features).skyImages
 				? this.lighting.skyboxSun
 					? 2
 					: 1
 				: 0;
-		gl.uniform1f(gl.getUniformLocation(this.skyProgram.program, "hasSky"), sky);
+		gl.uniform1f(gl.getUniformLocation(program.program, "hasSky"), sky);
 		gl.activeTexture(gl.TEXTURE4);
 		gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.skyImages);
 		gl.activeTexture(gl.TEXTURE5);
@@ -7634,6 +7701,132 @@ void main() {
 	destroy(): void {
 		this.effects?.destroy();
 		this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+	}
+
+	// -- Terrain's Clouds: see clouds.ts ------------------------------------------
+
+	/** Whether this frame's sky lays the clouds' layer over it. */
+	private cloudsOver = false;
+	private cloudNoise: WebGLTexture | null = null;
+	private cloudSpreadKept: Float32Array | null = null;
+	private cloudMaking = false;
+	private cloudTex: WebGLTexture | null = null;
+	private cloudFbo: WebGLFramebuffer | null = null;
+	private cloudSize: [number, number] = [0, 0];
+	private cloudProgs: { side?: Program; flat?: Program } = {};
+	private skyClouds?: Program;
+	private cloudKey = "";
+	private readonly cloudsFrom = performance.now();
+
+	/**
+	 * The clouds' layer drawn for this frame, where the place has Clouds and
+	 * their noise is made (a few rows at a time, asked here the first time):
+	 * true when the sky is to lay it over itself. Its programs are linked the
+	 * first time, and it is drawn again only when what it shows changes.
+	 */
+	private drawCloudLayer(camera: Camera, detail: boolean): boolean {
+		const clouds = this.lighting?.clouds;
+		if (!cloudsShown(clouds)) return false;
+		const gl = this.gl;
+		if (!this.cloudNoise) {
+			if (!this.cloudMaking) {
+				this.cloudMaking = true;
+				void cloudNoiseLater().then((top) => {
+					if (this.gl.isContextLost()) return;
+					const levels = cloudMips(top);
+					const noise = gl.createTexture()!;
+					gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
+					gl.bindTexture(gl.TEXTURE_2D, noise);
+					gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+					levels.forEach((texels, level) => {
+						const size = Math.max(1, CLOUD_NOISE_SIZE >> level);
+						gl.texImage2D(
+							gl.TEXTURE_2D,
+							level,
+							gl.RGBA8,
+							size,
+							size,
+							0,
+							gl.RGBA,
+							gl.UNSIGNED_BYTE,
+							texels,
+						);
+					});
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+					gl.activeTexture(gl.TEXTURE0);
+					this.cloudNoise = noise;
+					this.cloudSpreadKept = cloudSpread(top);
+					this.onRedraw?.();
+				});
+			}
+			return false;
+		}
+		const spread = this.cloudSpreadKept!;
+		const prog = detail
+			? (this.cloudProgs.side ??= this.cloudProgram(true))
+			: (this.cloudProgs.flat ??= this.cloudProgram(false));
+		if (!this.skyClouds) {
+			this.skyClouds = this.link(VS_SKY, skyCloudsGlsl());
+			gl.useProgram(this.skyClouds.program);
+			gl.uniform1i(gl.getUniformLocation(this.skyClouds.program, "skyImages"), 4);
+			gl.uniform1i(gl.getUniformLocation(this.skyClouds.program, "sunImage"), 5);
+			gl.uniform1i(gl.getUniformLocation(this.skyClouds.program, "cloudLayer"), CLOUD_LAYER_UNIT);
+		}
+		const [w, h] = cloudLayerSize(this.width, this.height, detail);
+		if (!this.cloudTex || this.cloudSize[0] !== w || this.cloudSize[1] !== h) {
+			if (this.cloudTex) gl.deleteTexture(this.cloudTex);
+			this.cloudTex = gl.createTexture()!;
+			gl.activeTexture(gl.TEXTURE0 + CLOUD_LAYER_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
+			gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+			gl.activeTexture(gl.TEXTURE0);
+			this.cloudFbo ??= gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFbo);
+			gl.framebufferTexture2D(
+				gl.FRAMEBUFFER,
+				gl.COLOR_ATTACHMENT0,
+				gl.TEXTURE_2D,
+				this.cloudTex,
+				0,
+			);
+			this.cloudSize = [w, h];
+			this.cloudKey = "";
+		}
+		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
+		const block = cloudBlock(clouds, this.lighting, spread, seconds);
+		const key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		if (key === this.cloudKey) return true;
+		this.cloudKey = key;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFbo);
+		gl.viewport(0, 0, w, h);
+		gl.disable(gl.DEPTH_TEST);
+		gl.disable(gl.BLEND);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		this.use(prog, camera, false);
+		gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
+		gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
+		gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		gl.enable(gl.DEPTH_TEST);
+		return true;
+	}
+
+	/** The layer's program, with or without the sun-side read. */
+	private cloudProgram(side: boolean): Program {
+		const prog = this.link(VS_SKY, FS_CLOUD_LAYER(side));
+		this.gl.useProgram(prog.program);
+		this.gl.uniform1i(this.gl.getUniformLocation(prog.program, "cloudNoise"), CLOUD_NOISE_UNIT);
+		return prog;
 	}
 
 	async pick(camera: Camera, x: number, y: number): Promise<number> {

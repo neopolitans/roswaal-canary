@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.158.0",
+	version: "0.160.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,24 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.160.0",
+			roswaal: "1.1.0-rc.7",
+			date: "2026-12-20",
+			text: "Terrain: SmoothGrid decoded (core/rbx/terrain.ts), Naive Surface Nets per 32³ chunk in a terrain worker (terrainMesh.ts), nearest 2×2×2 blocks first within 400k (touch/low memory) or 1.5M triangles; vertices pack normal (octahedral), material and MaterialColors tint into the part vertex format; triplanar in TERRAIN-override pipelines; place shader text recorded in cellease. Clouds (clouds.ts): half-size layer (quarter below Level 10) from a baked 512² noise, sun-offset self-shadow, curved shell to ~128k studs, GlobalWind. ScrollWay.mac flips the sideways trackpad orbit on a Mac.",
+		},
+		{
+			version: "0.159.0",
+			roswaal: "1.1.0-rc.6",
+			date: "2026-12-20",
+			text: "zoomThrough (tools.ts) replaces the MIN_DIST clamp: past 2 studs the target advances along the view, for wheel, ctrl+wheel, Safari GesturePinch, touch pinch and the benchmark's Pinch zoom. Invert orbit preference (trackpad orbit only). Orbit direction as rc.5 (d40ef822's natural-scrolling flip reverted in 1ee71beb).",
+		},
+		{
+			version: "0.158.1",
+			roswaal: "1.1.0-rc.5",
+			date: "2026-12-20",
+			text: "Safari (macOS) trackpad pinch: the 3D view listens for gesturestart/change/end (GesturePinch in tools.ts), cancels them and zooms by each scale's ratio to the last; wheels during a pinch are ignored; gestures while a pointer is down are left to pointer pinch (iPad). Cause: pageZoom.ts cancels gesture events (canary.403), so WebKit's ctrl+wheel from each gesture (createFromGesture, r277772) was suppressed except after gestureend.",
+		},
 		{
 			version: "0.158.0",
 			roswaal: "1.1.0-rc.4",

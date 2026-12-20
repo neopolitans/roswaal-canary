@@ -118,6 +118,14 @@ describe("the place's shader", () => {
 	 * a SketchbookEffect's page took a share of a part's reflections and
 	 * its own tone for the sky they see (U.page, 19 Dec 2026): with no page a
 	 * multiply by 1 and the sky as it was.
+	 * Terrain took a vertex branch for its own vertices, which no part's unit
+	 * normal reaches (a normal's z below -1.5), and its textures from three
+	 * sides behind the TERRAIN override, off in every other pipeline
+	 * (1.1.0-rc.7, 20 Dec 2026): a place without terrain draws as it did.
+	 * Terrain's own vertex entry (vsTerrain), a flat blend varying, and its
+	 * materials blended across a triangle and its skirts lit as the ground,
+	 * behind the TERRAIN override (terrain/lod, 20 Dec 2026); the parts'
+	 * grain is worked out as before, their frames byte for byte rc.4's.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -126,12 +134,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			95151,
-			"08b8450d539ef9423a1ef51923951a004cd24b61807aed94e56077e3d806cff5",
+			101195,
+			"eeeaf296fe67c8fec21615d41f0e21609f62e3e2879565e6e4d6b4f18c03ef31",
 		]);
 		expect(hash(true)).toEqual([
-			95167,
-			"22c90cb2ad8164f220453a31f10dfaf7d36b8088e9a871ac3184b96e94c2b8a6",
+			101211,
+			"8d4daf583918e293c962f7fc650d6a02365b83fdf3adb12ec8b638267bfa9a6d",
 		]);
 	});
 });

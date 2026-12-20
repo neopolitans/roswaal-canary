@@ -974,7 +974,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	if (a.w > 0.0 && has(${FEATURE_BIT.grain})) {
 		float g = noise3(local / b.x) * 0.65 + noise3(local / b.x * 3.1) * 0.35;
 		grain = (g - 0.5) * 2.0;
-		albedo *= 1.0 + a.w * grain;
+		albedo *= 1.0 + a.w * (g - 0.5) * 2.0;
 	}
 	// A texture once its layer has loaded; the material's own pattern until then.
 	vec2 uv = faceUv(local, ln);

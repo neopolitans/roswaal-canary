@@ -84,16 +84,19 @@ const uniformSamples = (side: number, occ: number, mat: number): LevelSamples =>
 	surf: null,
 });
 
-/** Occupancy by stored byte, as terrainMesh.ts reads it. */
-const OCCUPANCY = Float32Array.from({ length: 256 }, (_, q) => Math.min(1, (q + 1) / 255));
+/** Occupancy by stored byte, as terrainMesh.ts reads it; filled by a loop, as no typed array's static is called at load. */
+const OCCUPANCY = new Float32Array(256);
+for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 
 /** Weight of a surface voxel against a buried one's, choosing a coarse voxel's material. */
 const SURFACE_VOTE = 256;
 
 /** Scratch for one chunk's voxels: solid past half full, and at the surface. */
 const solidAt = new Uint8Array(CHUNK_SIZE ** 3);
-/** Votes for one coarse voxel's material. */
-const votes = new Float64Array(64);
+/** Votes for one coarse voxel's material: the eight below's materials and weights, and the tally. */
+const binMat = new Uint8Array(8);
+const binWeight = new Float64Array(8);
+const votes = new Float64Array(8);
 const voted = new Uint8Array(8);
 
 /** The first level kept for the grid's life: a chunk's 4 x 4 x 4 and coarser, under 150 bytes. */
@@ -200,29 +203,18 @@ export class ChunkPyramid {
 		const open = (dx: number, dy: number, dz: number) =>
 			chunkState(this.source, cx + dx, cy + dy, cz + dz) === "empty" ? 1 : 0;
 		const past = [
-			open(-1, 0, 0),
-			open(1, 0, 0),
-			open(0, -1, 0),
-			open(0, 1, 0),
-			open(0, 0, -1),
-			open(0, 0, 1),
+			open(-1, 0, 0) === 1,
+			open(1, 0, 0) === 1,
+			open(0, -1, 0) === 1,
+			open(0, 1, 0) === 1,
+			open(0, 0, -1) === 1,
+			open(0, 0, 1) === 1,
 		];
-		const surface = (x: number, y: number, z: number, i: number) => {
-			if (!solidAt[i]) return false;
-			if (x === 0 ? past[0] : !solidAt[i - 1]) return true;
-			if (x === n - 1 ? past[1] : !solidAt[i + 1]) return true;
-			if (y === 0 ? past[2] : !solidAt[i - n * n]) return true;
-			if (y === n - 1 ? past[3] : !solidAt[i + n * n]) return true;
-			if (z === 0 ? past[4] : !solidAt[i - n]) return true;
-			if (z === n - 1 ? past[5] : !solidAt[i + n]) return true;
-			return false;
-		};
 		const s = n >> 1;
 		const outOcc = new Uint8Array(s * s * s);
 		const outMat = new Uint8Array(s * s * s);
 		const outSurf = new Uint16Array(s * s * s);
-		const at = new Int32Array(8);
-		const weight = new Float64Array(8);
+		const nn = n * n;
 		for (let y = 0; y < s; y++)
 			for (let z = 0; z < s; z++)
 				for (let x = 0; x < s; x++) {
@@ -233,35 +225,39 @@ export class ChunkPyramid {
 						const vy = 2 * y + ((k >> 1) & 1);
 						const vz = 2 * z + (k >> 2);
 						const i = (vy * n + vz) * n + vx;
-						at[k] = i;
 						const m = mats[i];
+						binMat[k] = m;
 						const f = m === AIR || m === WATER ? 0 : OCCUPANCY[occ[i]];
 						sum += f;
-						const top = surface(vx, vy, vz, i);
+						// At the surface: solid, with a neighbour that is not (past the chunk, its neighbour's state).
+						const top =
+							solidAt[i] === 1 &&
+							((vx === 0 ? past[0] : solidAt[i - 1] === 0) ||
+								(vx === n - 1 ? past[1] : solidAt[i + 1] === 0) ||
+								(vy === 0 ? past[2] : solidAt[i - nn] === 0) ||
+								(vy === n - 1 ? past[3] : solidAt[i + nn] === 0) ||
+								(vz === 0 ? past[4] : solidAt[i - n] === 0) ||
+								(vz === n - 1 ? past[5] : solidAt[i + n] === 0));
 						if (top) surf++;
-						weight[k] = top ? SURFACE_VOTE : f;
+						binWeight[k] = top ? SURFACE_VOTE : f;
 					}
 					const o = (y * s + z) * s + x;
 					outOcc[o] = Math.round((sum / 8) * 255);
 					outSurf[o] = surf;
-					outMat[o] = pick(
-						8,
-						(k) => mats[at[k]],
-						(k) => weight[k],
-					);
+					outMat[o] = pick8();
 				}
 		return { side: s, uniform: null, occ: outOcc, mat: outMat, surf: outSurf };
 	}
 }
 
 /**
- * The material most weight is on among `count`: `mat(k)` each's, `w(k)`
- * its weight; the first of equals. Air only where nothing is solid.
+ * The material most weight is on among the eight in binMat, binWeight each's
+ * weight; the first of equals. Air only where nothing is solid.
  */
-function pick(count: number, mat: (k: number) => number, w: (k: number) => number): number {
+function pick8(): number {
 	let used = 0;
-	for (let k = 0; k < count; k++) {
-		const m = mat(k);
+	for (let k = 0; k < 8; k++) {
+		const m = binMat[k];
 		if (m === AIR || m === WATER) continue;
 		let j = 0;
 		while (j < used && voted[j] !== m) j++;
@@ -269,7 +265,7 @@ function pick(count: number, mat: (k: number) => number, w: (k: number) => numbe
 			voted[used++] = m;
 			votes[j] = 0;
 		}
-		votes[j] += w(k);
+		votes[j] += binWeight[k];
 	}
 	let best = AIR;
 	let most = -1;
@@ -289,7 +285,6 @@ function halve(below: LevelSamples, under: number): LevelSamples {
 	const occ = new Uint8Array(s * s * s);
 	const mat = new Uint8Array(s * s * s);
 	const surf = new Uint16Array(s * s * s);
-	const at = new Int32Array(8);
 	const bOcc = below.occ!;
 	const bMat = below.mat!;
 	const bSurf = below.surf!;
@@ -300,18 +295,15 @@ function halve(below: LevelSamples, under: number): LevelSamples {
 				let top = 0;
 				for (let k = 0; k < 8; k++) {
 					const i = ((2 * y + ((k >> 1) & 1)) * bs + 2 * z + (k >> 2)) * bs + 2 * x + (k & 1);
-					at[k] = i;
 					sum += bOcc[i];
 					top += bSurf[i];
+					binMat[k] = bMat[i];
+					binWeight[k] = bSurf[i] * SURFACE_VOTE + (bOcc[i] / 255) * under;
 				}
 				const o = (y * s + z) * s + x;
 				occ[o] = Math.round(sum / 8);
 				surf[o] = Math.min(65535, top);
-				mat[o] = pick(
-					8,
-					(k) => bMat[at[k]],
-					(k) => bSurf[at[k]] * SURFACE_VOTE + (bOcc[at[k]] / 255) * under,
-				);
+				mat[o] = pick8();
 			}
 	return { side: s, uniform: null, occ, mat, surf };
 }

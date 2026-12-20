@@ -3657,7 +3657,7 @@ fn surface(i: VOut) -> vec4f {
 	if (a.w > 0.0 && has(${FEATURE_BIT.grain}u)) {
 		let g = noise3(i.local / b.x) * 0.65 + noise3(i.local / b.x * 3.1) * 0.35;
 		grain = (g - 0.5) * 2.0;
-		albedo = albedo * (1.0 + a.w * grain);
+		albedo = albedo * (1.0 + a.w * (g - 0.5) * 2.0);
 	}
 	// Terrain's lnormal holds its blend's weights: its own normal is i.normal.
 	let ln = select(i.lnormal, i.normal, TERRAIN);

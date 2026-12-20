@@ -13,11 +13,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { addChange, numberedChange } from "../src/app/addChild.js";
 import {
 	INSERT_SURFACES,
+	INSERT_WAIT,
 	inInsertSurface,
 	insertKey,
 	insertParent,
 	insertSize,
 	placedInFront,
+	requestInsert,
+	setPlaceInserter,
+	takePendingInsert,
 } from "../src/app/insertObject.js";
 import { pathOf } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
@@ -251,5 +255,41 @@ describe("Insert Object through the instance route", () => {
 		})) as Outline;
 		expect(at(undone, "Part")).toBe(-1);
 		expect(at(undone, "Floor")).not.toBe(-1);
+	});
+});
+
+describe("Insert Object before DataModel has read the place", () => {
+	it("opens the picker at once where a tree has read it", () => {
+		const opened: (number | null)[] = [];
+		const stop = setPlaceInserter((picked) => {
+			opened.push(picked);
+			return true;
+		});
+		expect(requestInsert(7)).toBe("opened");
+		expect(opened).toEqual([7]);
+		expect(takePendingInsert()).toBeNull();
+		stop();
+	});
+
+	it("waits, with the 3D view's pick, for a tree to mount and read the place", () => {
+		// None mounted: the editor brings the panel out and the press waits.
+		expect(requestInsert(3, 1000)).toBe("waiting");
+		expect(takePendingInsert(1500)).toEqual({ picked: 3 });
+		expect(takePendingInsert(1500)).toBeNull();
+		// Mounted, its place not read yet.
+		const stop = setPlaceInserter(() => false);
+		expect(requestInsert(null, 2000)).toBe("waiting");
+		stop();
+		expect(takePendingInsert(2000 + INSERT_WAIT + 1)).toBeNull();
+	});
+
+	it("forgets a tree once it unmounts, and not one mounted after it", () => {
+		const first = setPlaceInserter(() => true);
+		const second = setPlaceInserter(() => true);
+		first();
+		expect(requestInsert(null)).toBe("opened");
+		second();
+		expect(requestInsert(null)).toBe("waiting");
+		takePendingInsert();
 	});
 });

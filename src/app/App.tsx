@@ -108,6 +108,8 @@ import {
 } from "./host.js";
 import { Inspector } from "./Inspector.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
+import { inInsertSurface, insertKey, requestInsert, TOUCH_SCREEN } from "./insertObject.js";
+import { isTextEntry } from "./keys.js";
 import { luauFacts, sameFacts } from "./luauFacts.js";
 import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
 import {
@@ -580,6 +582,48 @@ export function App() {
 		async (size: readonly number[]) => (viewport ? viewport.insertSpot(size) : null),
 		[viewport],
 	);
+	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): heard here rather
+	// than by the tree, so it works from the 3D view before DataModel was ever
+	// opened. The tree opens the picker (insertObject.ts); where none is
+	// mounted, the panel holding DataModel is brought out and the press waits.
+	const insertHere = useRef(false);
+	useEffect(() => {
+		const note = (e: Event) => {
+			insertHere.current = inInsertSurface(e.target);
+		};
+		addEventListener("pointerdown", note, true);
+		addEventListener("focusin", note, true);
+		return () => {
+			removeEventListener("pointerdown", note, true);
+			removeEventListener("focusin", note, true);
+		};
+	}, []);
+	const hasPlace = Boolean(project?.place);
+	const dataModelPanelNow = prefs.nextLayout && project?.config.target === "roblox";
+	const showingEditor = useShowing();
+	useEffect(() => {
+		if (!hasPlace) return;
+		const onKey = (e: KeyboardEvent) => {
+			const where = {
+				inSurface: insertHere.current && showingEditor(),
+				typing: isTextEntry(e.target),
+				dialog: document.querySelector('[role="dialog"]') !== null,
+				touch: typeof matchMedia === "function" && matchMedia(TOUCH_SCREEN).matches,
+			};
+			if (!insertKey(e, where)) return;
+			e.preventDefault();
+			if (e.repeat) return;
+			if (requestInsert(viewport?.picked() ?? null) === "opened") return;
+			if (dataModelPanelNow) revealPanel("datamodel");
+			else {
+				// Mounted behind Files if that is the view: the picker comes out over it.
+				setPlaceSeen(true);
+				revealPanel("tree");
+			}
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [hasPlace, viewport, dataModelPanelNow, revealPanel, showingEditor]);
 	// The same function while the place is: a new one each render undid the
 	// DataModel tree's memo, and every row was drawn again with the shell.
 	const placeFile = project?.place ?? null;

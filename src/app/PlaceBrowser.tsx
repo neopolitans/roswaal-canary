@@ -94,11 +94,12 @@ import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
-	inInsertSurface,
-	insertKey,
 	insertParent,
 	insertSize,
+	type PlaceInserter,
 	placedInFront,
+	setPlaceInserter,
+	takePendingInsert,
 } from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { Menu } from "./Menu.jsx";
@@ -306,8 +307,6 @@ const READ_ONLY =
 
 /** Said on an instance change while Modify DataModel Instances is off. */
 const TURN_ON = "Turn on Modify DataModel Instances in Settings to change the place.";
-/** A touch screen, which inserts with its Add buttons rather than Ctrl+I (see panels.ts's COMPACT_QUERY). */
-const TOUCH_SCREEN = "(hover: none) and (pointer: coarse)";
 
 /** Each node's path, names from the service down, as one key. */
 function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
@@ -1256,44 +1255,30 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return () => removeEventListener("keydown", onKey);
 	}, [place, selected, showingPage, startRename]);
 
-	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): Add Child… under the
-	// row picked, or Workspace, for a part put in front of the camera. Taken
-	// from the browser where the place has the keys: Safari's is Email This Page.
-	const inInsert = useRef(false);
+	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): the editor hears the
+	// key (insertObject.ts) and this opens Add Child… under the row picked,
+	// else the 3D view's pick, else Workspace. A press made before the place
+	// was read here waits for it.
+	const insertNow = useRef<PlaceInserter>(() => false);
+	insertNow.current = (picked) => {
+		const held = place;
+		if (!held) return false;
+		if (!editable) {
+			showToast({ title: "Could not insert", detail: TURN_ON, tone: "warn" });
+			return true;
+		}
+		const all = held.outline.nodes;
+		const given = picked !== null && all[picked] ? picked : null;
+		const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected ?? given);
+		if (parent !== null) setAdding({ stamp: held.stamp, index: parent, inFront: true });
+		return true;
+	};
+	useEffect(() => setPlaceInserter((picked) => insertNow.current(picked)), []);
 	useEffect(() => {
-		const note = (e: Event) => {
-			inInsert.current = inInsertSurface(e.target);
-		};
-		addEventListener("pointerdown", note, true);
-		addEventListener("focusin", note, true);
-		return () => {
-			removeEventListener("pointerdown", note, true);
-			removeEventListener("focusin", note, true);
-		};
-	}, []);
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			const held = place;
-			const where = {
-				inSurface: inInsert.current && showingPage(),
-				typing: isTextEntry(e.target),
-				dialog: document.querySelector('[role="dialog"]') !== null,
-				touch: typeof matchMedia === "function" && matchMedia(TOUCH_SCREEN).matches,
-			};
-			if (!held || !insertKey(e, where)) return;
-			e.preventDefault();
-			if (e.repeat) return;
-			if (!editable) {
-				showToast({ title: "Could not insert", detail: TURN_ON, tone: "warn" });
-				return;
-			}
-			const all = held.outline.nodes;
-			const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected);
-			if (parent !== null) setAdding({ stamp: held.stamp, index: parent, inFront: true });
-		};
-		addEventListener("keydown", onKey);
-		return () => removeEventListener("keydown", onKey);
-	}, [place, selected, editable, showingPage]);
+		if (!place) return;
+		const waiting = takePendingInsert();
+		if (waiting) insertNow.current(waiting.picked);
+	}, [place]);
 
 	const remove = useCallback(
 		async ({ index, stamp }: PlaceRead) => {

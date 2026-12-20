@@ -7,6 +7,9 @@
  * Only where the place has the keys: the last click or focus went to
  * DataModel's rows or the 3D view, and not into a field, a dialog, the code
  * editor or a graph. Not on a touch screen, which has the Add buttons.
+ * The editor listens, not the tree: from the 3D view with DataModel never
+ * opened, the press waits while the tree is brought out and reads the
+ * place (`requestInsert`).
  *
  * Apart from the panel that runs it, so each decision can be tested without
  * a page.
@@ -15,6 +18,9 @@
 import { defaultsOf } from "../core/rbx/classDefaults.js";
 import { isSubclassOf } from "../core/roblox.js";
 import type { KeyPress } from "./keys.js";
+
+/** A touch screen, which adds with its Add buttons rather than Ctrl+I (see panels.ts's COMPACT_QUERY). */
+export const TOUCH_SCREEN = "(hover: none) and (pointer: coarse)";
 
 /** Where a click or focus gives Insert Object the keys: DataModel's rows, the 3D view and its bar. */
 export const INSERT_SURFACES = ".place-browser, .viewport, .vp-dock";
@@ -72,4 +78,48 @@ export function insertSize(className: string): number[] {
 	if (!isSubclassOf(className, "BasePart")) return [0, 0, 0];
 	const size = defaultsOf(className).get("size")?.value;
 	return Array.isArray(size) && size.length === 3 ? [...(size as number[])] : [4, 1, 2];
+}
+
+// -- who opens the picker --------------------------------------------------------
+
+/**
+ * Opens Add Child… for Insert Object under the row picked, else under
+ * `picked` (the 3D view's pick, the last), else Workspace: false where it
+ * cannot yet, its place not read.
+ */
+export type PlaceInserter = (picked: number | null) => boolean;
+
+let inserter: PlaceInserter | null = null;
+let pending: { picked: number | null; at: number } | null = null;
+
+/** How long a press waits for DataModel to read the place, in ms; past it, it is dropped. */
+export const INSERT_WAIT = 10_000;
+
+/** DataModel's tree opens the picker: set while one is mounted, until the returned function. */
+export function setPlaceInserter(open: PlaceInserter): () => void {
+	inserter = open;
+	return () => {
+		if (inserter === open) inserter = null;
+	};
+}
+
+/**
+ * Insert Object pressed, from DataModel or the 3D view: the picker opens
+ * now, or waits for a tree to mount and read the place ("waiting"), which
+ * the caller brings out. A second press while one waits replaces it.
+ */
+export function requestInsert(picked: number | null, now = Date.now()): "opened" | "waiting" {
+	if (inserter?.(picked)) {
+		pending = null;
+		return "opened";
+	}
+	pending = { picked, at: now };
+	return "waiting";
+}
+
+/** The press waiting for a tree to read the place, taken once; none past `INSERT_WAIT`. */
+export function takePendingInsert(now = Date.now()): { picked: number | null } | null {
+	const was = pending;
+	pending = null;
+	return was && now - was.at <= INSERT_WAIT ? { picked: was.picked } : null;
 }

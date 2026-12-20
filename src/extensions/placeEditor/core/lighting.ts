@@ -9,8 +9,9 @@
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
-import { drawnEffects, usedMaterials } from "../../../core/rbx/roswaalDrawn.js";
+import { drawnCloudLayers, drawnEffects, usedMaterials } from "../../../core/rbx/roswaalDrawn.js";
 import {
+	type CLOUD_TYPES,
 	overriddenSettings,
 	ROSWAAL_CLASSES,
 	type RoswaalObject,
@@ -106,6 +107,38 @@ export interface CloudsParams {
 	globalWind?: [number, number];
 	/** Lighting's CloudEffect, where one is drawn there (readCloudEffect). */
 	effect?: CloudEffectSettings;
+	/**
+	 * Its CloudLayers as the view draws them (clouds.ts's cloudsAsDrawn),
+	 * each with the wind it drifts with; none without a CloudEffect drawn.
+	 */
+	layers?: CloudLayerDrawn[];
+}
+
+/** A CloudLayer's CloudType. */
+export type CloudType = (typeof CLOUD_TYPES)[number];
+
+/**
+ * A CloudLayer's settings as the view draws them (Roswaal's own:
+ * roswaalObjects.ts). A height or a colour left to its type is null:
+ * clouds.ts's CLOUD_LOOKS has the type's own.
+ */
+export interface CloudLayerSettings {
+	type: CloudType;
+	/** Studs up; null for its type's own. */
+	height: number | null;
+	cover: number;
+	density: number;
+	/** Its sunlit tops' and shaded undersides' colours, linear; null for its type's own. */
+	colour: number[] | null;
+	shade: number[] | null;
+	wind: CloudWind;
+	/** Drift Custom's Speed towards Direction, x and z, studs a second; none with Drift None. */
+	drift: [number, number];
+}
+
+/** A CloudLayer as drawn: its settings, and the wind it drifts with (GlobalWind's as its Wind says, and its drift). */
+export interface CloudLayerDrawn extends CloudLayerSettings {
+	motion: [number, number];
 }
 
 /** A CloudEffect's Wind: follow GlobalWind while the preview is on, even with it off, or never. */
@@ -125,6 +158,8 @@ export interface CloudEffectSettings {
 	height: number;
 	/** Shadows, 0 to 1: how dark their shadows on the place are. */
 	shadows: number;
+	/** Its CloudLayers drawn (roswaalDrawn.ts's drawnCloudLayers), in the file's order; none left out. */
+	layers?: CloudLayerSettings[];
 }
 
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -989,14 +1024,36 @@ export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | un
 	const effect = drawnEffects(lighting).get("CloudEffect");
 	if (!effect) return undefined;
 	const v = effect.values;
-	const speed = v.Drift === "Custom" ? (v.Speed as number) : 0;
-	const angle = ((v.Direction as number) * Math.PI) / 180;
+	const layers = drawnCloudLayers(effect).map((layer) => readCloudLayer(layer.values));
 	return {
 		wind: v.Wind as CloudWind,
-		drift: speed > 0 ? [speed * Math.cos(angle), speed * Math.sin(angle)] : [0, 0],
+		drift: driftOf(v),
 		evolve: v.Evolve as number,
 		height: v.Height as number,
 		shadows: v.Shadows as number,
+		...(layers.length > 0 ? { layers } : {}),
+	};
+}
+
+/** Drift Custom's Speed towards Direction, x and z; none with Drift None. */
+function driftOf(v: Readonly<Record<string, unknown>>): [number, number] {
+	const speed = v.Drift === "Custom" ? (v.Speed as number) : 0;
+	const angle = ((v.Direction as number) * Math.PI) / 180;
+	return speed > 0 ? [speed * Math.cos(angle), speed * Math.sin(angle)] : [0, 0];
+}
+
+/** A CloudLayer's settings as the view draws them. */
+function readCloudLayer(v: Readonly<Record<string, unknown>>): CloudLayerSettings {
+	const colour = (c: unknown) => linRgb((c as number[]).map((k) => k / 255));
+	return {
+		type: v.CloudType as CloudType,
+		height: v.OverrideHeight === true ? (v.Height as number) : null,
+		cover: v.Cover as number,
+		density: v.Density as number,
+		colour: v.OverrideColor === true ? colour(v.Color) : null,
+		shade: v.OverrideShadeColor === true ? colour(v.ShadeColor) : null,
+		wind: v.Wind as CloudWind,
+		drift: driftOf(v),
 	};
 }
 

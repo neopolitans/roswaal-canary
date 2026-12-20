@@ -358,6 +358,7 @@ const HOVER_ALPHA = 105;
 
 import { isMac, readPreferences, wheelAction } from "../../../../app/preferences.js";
 import { lowMemory, touchScreen } from "../../touch.js";
+import { cloudLayerCap } from "./clouds.js";
 import { WebGl2View } from "./webgl2.js";
 import { shaderFingerprint, WebGpuView } from "./webgpu.js";
 
@@ -874,6 +875,8 @@ export class ViewportController {
 		CascadeCadence.perFrame = lowMemory() ? 1 : Number.POSITIVE_INFINITY;
 		// And the near sky maps drawn round the camera once it rests (WebGL2).
 		WebGl2View.holdNear = lowMemory();
+		// And fewer CloudLayers drawn on a touch screen or with little memory.
+		WebGpuView.cloudLayers = WebGl2View.cloudLayers = cloudLayerCap(touchScreen() || lowMemory());
 		// And Dynamic's render scale one step further down: see LOW_MEMORY_STEPS.
 		DynamicScale.steps = lowMemory() ? LOW_MEMORY_STEPS : DYNAMIC_STEPS;
 		// Textures filtered without anisotropy: a tap fewer on every part's pixel.

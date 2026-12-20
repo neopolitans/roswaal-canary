@@ -60,14 +60,16 @@ import {
 } from "./cellSpans.js";
 import {
 	CLOUD_SHADE_BLOCK,
+	CLOUD_LAYERS_MOST,
 	CLOUD_SHADE_WGSL,
+	CLOUD_SHEET_WGSL,
 	CLOUD_WGSL,
 	cloudsDrift,
 	cloudsShade,
 	cloudsShown,
 	cloudySky,
 } from "./clouds.js";
-import { CloudsGpu } from "./cloudsGpu.js";
+import { type CloudStackPipes, CloudsGpu } from "./cloudsGpu.js";
 import {
 	boxHidden,
 	boxInView,
@@ -419,7 +421,8 @@ export function gridOnceShader(half: boolean): string {
 /**
  * The place's shader with Terrain's Clouds' entry points (clouds.ts's
  * CLOUD_WGSL), a module of its own made only for a place with Clouds: the
- * place's own, and every pipeline that has no Clouds, are as they were. Its
+ * place's own, and every pipeline that has no Clouds, are as they were.
+ * CloudLayers' entry point (CLOUD_SHEET_WGSL) is in it too. Its
  * sky is fsSky's own text, taken as it is and made a function (skyShownOf)
  * that fsSkyClouds lays the layer over, so the two skies cannot part.
  */
@@ -429,7 +432,7 @@ export function cloudShader(half: boolean): string {
 	const end = SHADER.indexOf("\n}\n", start);
 	if (start < 0 || end < 0) throw new Error("fsSky is not in the place's shader");
 	const sky = SHADER.slice(start, end + 3).replace(head, "fn skyShownOf(i: SOut) -> vec4f {");
-	return `${half ? HALF.on : HALF.off}${SHADER}${sky}${CLOUD_WGSL}`;
+	return `${half ? HALF.on : HALF.off}${SHADER}${sky}${CLOUD_WGSL}${CLOUD_SHEET_WGSL}`;
 }
 
 /**
@@ -696,7 +699,7 @@ export function ownShader(half: boolean, once: boolean, ssr: boolean, shade: boo
 		const shaded = text
 			.replace(
 				U_END,
-				`\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n\tcloudShade: array<vec4f, 2>,\n};`,
+				`\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n\tcloudShade: array<vec4f, ${CLOUD_SHADE_BLOCK / 4}>,\n};`,
 			)
 			.replace(SUN_OF_PARTS, "if (ndl > 0.0) { sunK = sunAt(i, n) * cloudShadeAt(i.world); }")
 			.replace(
@@ -705,7 +708,7 @@ export function ownShader(half: boolean, once: boolean, ssr: boolean, shade: boo
 			);
 		if (
 			shaded.split("cloudShadeAt(i.world)").length !== 3 ||
-			!shaded.includes("cloudShade: array<vec4f, 2>")
+			!shaded.includes(`cloudShade: array<vec4f, ${CLOUD_SHADE_BLOCK / 4}>`)
 		)
 			throw new Error("the sun's share is not in the place's shader as the clouds' shadows expect");
 		text = shaded + CLOUD_SHADE_WGSL;
@@ -7447,6 +7450,8 @@ export class WebGpuView implements ViewRenderer {
 	private hlBoxes: Float32Array = new Float32Array(0);
 	/** This frame's view and projection, as the parts are drawn with it. */
 	private frameVp: Float32Array | null = null;
+	/** The eye's height this frame: CloudLayers are drawn farthest from it first. */
+	private frameEyeY = 0;
 
 	private setHighlights(list: readonly SceneHighlight[] | undefined): void {
 		this.hl?.rows.destroy();
@@ -10182,6 +10187,7 @@ fn at(c: vec2i) -> u32 {
 			this.height,
 		);
 		this.frameVp = vp;
+		this.frameEyeY = camera.eye[1];
 		const u = new Float32Array(UNIFORM_MATERIALS / 4);
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
@@ -11907,7 +11913,7 @@ fn at(c: vec2i) -> u32 {
 		const clouds = this.lighting?.clouds;
 		if (!clouds || !this.clouds) return;
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
-		const block = this.clouds.shadeBlock(clouds, seconds);
+		const block = this.clouds.shadeBlock(clouds, seconds, this.lighting!, WebGpuView.cloudLayers);
 		if (block) this.device.queue.writeBuffer(this.uniform, CLOUD_SHADE_AT, block);
 	}
 
@@ -11923,6 +11929,18 @@ fn at(c: vec2i) -> u32 {
 		flatEvolve?: GPURenderPipeline;
 	} = {};
 	private cloudEvolveAsked = false;
+	/**
+	 * With CloudLayers: the Clouds' sheet's pipelines laid over what is drawn,
+	 * by `detail evolve`, and the layers' own by `detail`; each asked the
+	 * first time a place has a CloudLayer drawn with it.
+	 */
+	private cloudStackPipes = new Map<string, GPURenderPipeline>();
+	private cloudStackAsked = new Set<string>();
+	/**
+	 * The most CloudLayers a view draws (clouds.ts's cloudLayerCap): the
+	 * controller sets it for a touch screen or a device short of memory.
+	 */
+	static cloudLayers = CLOUD_LAYERS_MOST;
 	/** When the view was made: the clouds' drift is counted from it. */
 	private readonly cloudsFrom = performance.now();
 
@@ -11991,6 +12009,7 @@ fn at(c: vec2i) -> u32 {
 			(detail ? this.cloudPipes.layer : this.cloudPipes.flat);
 		const over = this.cloudPipes.over;
 		if (!made || !layer || !over) return null;
+		const stack = (clouds.layers?.length ?? 0) > 0 ? this.cloudStackFor(detail, evolve) : undefined;
 		const seconds = (performance.now() - this.cloudsFrom) / 1000;
 		const drawn = gpu.drawLayer(
 			encoder,
@@ -12001,9 +12020,40 @@ fn at(c: vec2i) -> u32 {
 			clouds,
 			this.lighting,
 			cloudsDrift(clouds) ? seconds : 0,
+			undefined,
+			stack,
 		);
 		const group = gpu.overGroup();
 		return drawn && group ? { pipeline: over, group } : null;
+	}
+
+	/**
+	 * The pipelines CloudLayers are drawn with, asked here the first time:
+	 * undefined until both are built, and the Clouds' sheet is drawn alone.
+	 */
+	private cloudStackFor(detail: boolean, evolve: boolean): CloudStackPipes | undefined {
+		const module = this.cloudModule;
+		const gpu = this.clouds;
+		if (!module || !gpu) return undefined;
+		const baseKey = `base ${detail} ${evolve}`;
+		const sheetKey = `sheet ${detail}`;
+		const ask = (key: string, desc: () => GPURenderPipelineDescriptor) => {
+			if (this.cloudStackAsked.has(key)) return;
+			this.cloudStackAsked.add(key);
+			this.pipeline((p) => {
+				this.cloudStackPipes.set(key, p);
+				// The place's frame is drawn again for them, not held as it was.
+				this.placeHeld = false;
+				this.onRedraw?.();
+			}, desc());
+		};
+		ask(baseKey, () => gpu.layerDesc(module, this.layout, detail, evolve, true));
+		ask(sheetKey, () => gpu.sheetDesc(module, this.layout, detail));
+		const base = this.cloudStackPipes.get(baseKey);
+		const sheet = this.cloudStackPipes.get(sheetKey);
+		return base && sheet
+			? { base, sheet, cap: WebGpuView.cloudLayers, eyeY: this.frameEyeY }
+			: undefined;
 	}
 
 	// -- occlusion: the solid parts' depth, small, read back a frame late ----------

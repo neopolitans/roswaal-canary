@@ -10,6 +10,7 @@
  */
 
 import {
+	type CloudType,
 	type LightingParams,
 	lightingBlock,
 	NEON_LIGHT,
@@ -54,14 +55,22 @@ import {
 } from "./cellSpans.js";
 import {
 	CLOUD_BLOCK,
+	CLOUD_LAYERS_MOST,
+	CLOUD_LOOKS,
 	CLOUD_NOISE_SIZE,
 	CLOUD_SHADE_GLSL,
+	CLOUD_SHEET_BLOCK,
 	cloudBlock,
 	cloudLayerGlsl,
+	cloudLookSpread,
 	cloudMips,
 	cloudNoiseLater,
 	cloudShadeBlock,
+	cloudShadeCaster,
+	cloudSheetBlock,
+	cloudSheetGlsl,
 	cloudSpread,
+	cloudStack,
 	cloudsDrift,
 	cloudsShade,
 	cloudsShown,
@@ -1840,6 +1849,12 @@ precision highp float;
 in vec2 ndc; uniform mat4 invViewProj;
 ${COMMON}
 ${cloudLayerGlsl(side, evolve)}`;
+// A CloudLayer (clouds.ts's cloudSheetGlsl): drawn over the layer's texture.
+const FS_CLOUD_SHEET = (side: boolean) => `#version 300 es
+precision highp float;
+in vec2 ndc; uniform mat4 invViewProj;
+${COMMON}
+${cloudSheetGlsl(side)}`;
 // The sky with the layer laid over it: FS_SKY's own text, its last line
 // taking the layer, so the two skies cannot part (as WebGpuView's cloudShader).
 const SKY_SHOWN =
@@ -2305,6 +2320,8 @@ export function cloudSources(): {
 	flat: string;
 	sideEvolve: string;
 	flatEvolve: string;
+	sheetSide: string;
+	sheetFlat: string;
 	sky: string;
 	bare: string;
 } {
@@ -2314,6 +2331,8 @@ export function cloudSources(): {
 		flat: FS_CLOUD_LAYER(false),
 		sideEvolve: FS_CLOUD_LAYER(true, true),
 		flatEvolve: FS_CLOUD_LAYER(false, true),
+		sheetSide: FS_CLOUD_SHEET(true),
+		sheetFlat: FS_CLOUD_SHEET(false),
 		sky: skyCloudsGlsl(),
 		bare: FS_SKY,
 	};
@@ -7017,7 +7036,15 @@ void main() {
 		)
 			return null;
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
-		return cloudShadeBlock(clouds, this.cloudSpreadKept, seconds);
+		// A CloudLayer's too, where one casts.
+		const k = cloudShadeCaster(clouds, WebGl2View.cloudLayers);
+		const layer = k >= 0 ? clouds.layers?.[k] : undefined;
+		const spread = layer && this.lookSpread(layer.type);
+		const caster =
+			layer && spread
+				? { layer, sheet: cloudSheetBlock(layer, clouds, this.lighting!, spread, seconds) }
+				: undefined;
+		return cloudShadeBlock(clouds, this.cloudSpreadKept, seconds, caster);
 	}
 
 	/**
@@ -8064,6 +8091,15 @@ void main() {
 	private skyClouds?: Program;
 	private cloudKey = "";
 	private readonly cloudsFrom = performance.now();
+	/** CloudLayers' programs, with and without the sun-side read; the noise's texels, for each type's spread. */
+	private sheetProgs: { side?: Program; flat?: Program } = {};
+	private cloudTop: Uint8Array | null = null;
+	private readonly lookSpreads = new Map<CloudType, Float32Array>();
+	/**
+	 * The most CloudLayers a view draws (clouds.ts's cloudLayerCap): the
+	 * controller sets it for a touch screen or a device short of memory.
+	 */
+	static cloudLayers = CLOUD_LAYERS_MOST;
 
 	/**
 	 * The clouds' layer drawn for this frame, where the place has Clouds and
@@ -8106,6 +8142,7 @@ void main() {
 					gl.activeTexture(gl.TEXTURE0);
 					this.cloudNoise = noise;
 					this.cloudSpreadKept = cloudSpread(top);
+					this.cloudTop = top;
 					this.onRedraw?.();
 				});
 			}
@@ -8153,7 +8190,14 @@ void main() {
 		}
 		const seconds = cloudsDrift(clouds) ? (performance.now() - this.cloudsFrom) / 1000 : 0;
 		const block = cloudBlock(clouds, this.lighting, spread, seconds);
-		const key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		// CloudLayers, the first so many: their words in the file's order, drawn farthest first.
+		const top = this.cloudTop;
+		const layers = top ? (clouds.layers ?? []).slice(0, WebGl2View.cloudLayers) : [];
+		const sheets = layers.map((layer) =>
+			cloudSheetBlock(layer, clouds, this.lighting!, this.lookSpread(layer.type)!, seconds),
+		);
+		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		if (sheets.length > 0) key += `|${sheets.map((b) => Array.from(b).join(",")).join("|")}`;
 		if (key === this.cloudKey) return true;
 		this.cloudKey = key;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.cloudFbo);
@@ -8162,15 +8206,64 @@ void main() {
 		gl.disable(gl.BLEND);
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT);
-		this.use(prog, camera, false);
-		gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
-		gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
-		gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
-		gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
-		gl.activeTexture(gl.TEXTURE0);
-		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		// The noise bound after each program is taken up, as rc.9 drew the Clouds alone.
+		const noise = () => {
+			gl.activeTexture(gl.TEXTURE0 + CLOUD_NOISE_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, this.cloudNoise);
+			gl.activeTexture(gl.TEXTURE0);
+		};
+		const drawBase = () => {
+			this.use(prog, camera, false);
+			gl.uniform1f(this.loc(prog.program, "skyZ"), 0);
+			gl.uniform4fv(this.loc(prog.program, "cloudU"), block.subarray(0, CLOUD_BLOCK));
+			noise();
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+		};
+		if (sheets.length === 0) drawBase();
+		else {
+			// Farthest first, each laid over those before it (premultiplied).
+			gl.enable(gl.BLEND);
+			gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+			const sheet = detail
+				? (this.sheetProgs.side ??= this.sheetProgram(true))
+				: (this.sheetProgs.flat ??= this.sheetProgram(false));
+			for (const entry of cloudStack(clouds, camera.eye[1], WebGl2View.cloudLayers)) {
+				if (entry.base) {
+					drawBase();
+					continue;
+				}
+				this.use(sheet, camera, false);
+				gl.uniform1f(this.loc(sheet.program, "skyZ"), 0);
+				gl.uniform4fv(
+					this.loc(sheet.program, "sheetU"),
+					sheets[entry.layer].subarray(0, CLOUD_SHEET_BLOCK),
+				);
+				noise();
+				gl.drawArrays(gl.TRIANGLES, 0, 3);
+			}
+			gl.disable(gl.BLEND);
+		}
 		gl.enable(gl.DEPTH_TEST);
 		return true;
+	}
+
+	/** A CloudType's spread (cloudLookSpread), made the first time; none before the noise is. */
+	private lookSpread(type: CloudType): Float32Array | undefined {
+		if (!this.cloudTop) return undefined;
+		let spread = this.lookSpreads.get(type);
+		if (!spread) {
+			spread = cloudLookSpread(this.cloudTop, CLOUD_LOOKS[type]);
+			this.lookSpreads.set(type, spread);
+		}
+		return spread;
+	}
+
+	/** A CloudLayer's program, with or without the sun-side read. */
+	private sheetProgram(side: boolean): Program {
+		const prog = this.link(VS_SKY, FS_CLOUD_SHEET(side));
+		this.gl.useProgram(prog.program);
+		this.gl.uniform1i(this.gl.getUniformLocation(prog.program, "cloudNoise"), CLOUD_NOISE_UNIT);
+		return prog;
 	}
 
 	/** The layer's program, with or without the sun-side read, and with or without Evolve's reads. */

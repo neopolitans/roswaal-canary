@@ -646,6 +646,127 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		await v.view.gone();
 	}, 240_000);
 
+	it("ends what it leaves as the place draws it where the page ends", async () => {
+		const { place: scene, lighting, rows } = place();
+		// A block across each side of the screen, its inner face a fifth of the
+		// width in: the left tagged to be left alone, the right of a material
+		// kept. Each is in the page and past its edge.
+		const vp = multiply(
+			perspective(FOV_Y, WIDTH / HEIGHT, CAMERA.near, CAMERA.far, true, true),
+			lookAt(CAMERA.eye, CAMERA.at),
+		);
+		const screenX = (p: number[]) => {
+			const c = [0, 3].map((r) => vp[r] * p[0] + vp[4 + r] * p[1] + vp[8 + r] * p[2] + vp[12 + r]);
+			return (c[0] / c[1] / 2 + 0.5) * WIDTH;
+		};
+		const across = (side: -1 | 1) => {
+			let [lo, hi] = [-200, 200];
+			for (let i = 0; i < 60; i++) {
+				const mid = (lo + hi) / 2;
+				if (screenX([mid, 6, -10]) < (side < 0 ? WIDTH * 0.2 : WIDTH * 0.8)) lo = mid;
+				else hi = mid;
+			}
+			return { size: [40, 12, 6], at: [lo + side * 20, 6, -10] };
+		};
+		const brick = MATERIALS.findIndex((m) => m.name === "Brick");
+		const sides = ([-1, 1] as const).map((side, k) => {
+			const box = across(side);
+			const row = rows[0].slice();
+			const words = new Uint32Array(row.buffer);
+			words[12] = side < 0 ? 0xffd04020 : 0xff20c0d0;
+			words[13] = 7005 + k;
+			if (side > 0) words[14] = brick;
+			row.set([box.size[0], 0, 0, 0, box.size[1], 0, 0, 0, box.size[2]], 0);
+			row.set(box.at, 9);
+			return { box, row, rect: onScreen(box) };
+		});
+		const data = new Float32Array(scene.kinds.block.data.length + 2 * SCENE_STRIDE);
+		data.set(scene.kinds.block.data);
+		sides.forEach((s, k) => data.set(s.row, scene.kinds.block.data.length + k * SCENE_STRIDE));
+		const both: PlaceScene = {
+			...scene,
+			kinds: { ...scene.kinds, block: { data, count: scene.kinds.block.count + 2 } },
+			sketchIgnore: [7005],
+		};
+		const v = await viewOf(both, 21);
+		const plain = await v.drawn(litFor(lighting, v.features, true));
+		const keeping = litFor(
+			withEffect(lighting, {
+				edgeFade: 0.3,
+				selection: "None",
+				materials: { Brick: { keep: true } },
+			}),
+			v.features,
+			true,
+		);
+		// The page that reads the slots is asked for by a frame, and built away from it.
+		await v.drawn(keeping);
+		const kept = await v.drawn(keeping);
+		// The right block selected and left as the place draws it, or painted alone: nothing kept else.
+		v.view.setScene({ ...both, sketchIgnore: undefined });
+		v.view.setSelection(tintedOutline(sides[1].row, 255), new Set([7006]));
+		const ignored = await v.drawn(
+			litFor(withEffect(lighting, { edgeFade: 0.3 }), v.features, true),
+		);
+		const painted = await v.drawn(
+			litFor(withEffect(lighting, { edgeFade: 0.3, selection: "PaintOnly" }), v.features, true),
+		);
+		expect(v.view.gpuErrors()).toEqual([]);
+		savePng("kept-at-the-edge", kept);
+		savePng("ignored-at-the-edge", ignored);
+		savePng("paintonly-at-the-edge", painted);
+
+		// Each block's band across the screen's edge, and a band of it well inside the page.
+		const band = (r: Rect, x0: number, x1: number): Rect => ({
+			x0: Math.max(r.x0, x0),
+			x1: Math.min(r.x1, x1),
+			y0: Math.round(r.y0 + (r.y1 - r.y0) * 0.35),
+			y1: Math.round(r.y1 - (r.y1 - r.y0) * 0.35),
+		});
+		const [left, right] = sides.map((s) => s.rect);
+		const out = [band(left, 0, 16), band(right, WIDTH - 16, WIDTH)];
+		const inside = [
+			band(left, WIDTH * 0.2 - 36, WIDTH * 0.2 - 12),
+			band(right, WIDTH * 0.8 + 12, WIDTH * 0.8 + 36),
+		];
+		const said: string[] = [];
+		const of = (name: string, frame: Uint8Array, r: Rect) => {
+			const s = seenIn(frame, r);
+			said.push(
+				`${name}, x ${r.x0}-${r.x1}: luminance ${s.luminance.toFixed(3)}, chroma ${s.chroma.toFixed(1)}`,
+			);
+			return s;
+		};
+		const report = () => said.join("\n");
+		for (const [k, name] of ["tagged", "kept material"].entries()) {
+			// Past the page's edge: the paper, as everything else is there.
+			const outer = of(`${name} past the edge, on the page`, kept, out[k]);
+			const was = of(`${name} past the edge, in the place`, plain, out[k]);
+			// In the page: the place's own pixels.
+			const within = of(`${name} in the page, on the page`, kept, inside[k]);
+			const placed = of(`${name} in the page, in the place`, plain, inside[k]);
+			expect(was.chroma, report()).toBeGreaterThan(80);
+			expect(outer.chroma, report()).toBeLessThan(26);
+			expect(outer.luminance, report()).toBeGreaterThan(0.85);
+			expect(Math.abs(within.luminance - placed.luminance), report()).toBeLessThan(0.01);
+			expect(Math.abs(within.chroma - placed.chroma), report()).toBeLessThan(3);
+		}
+		// The selection, left alone or painted alone, ends at the page's edge as well.
+		const ignoredOut = of("selected, Ignore, past the edge", ignored, out[1]);
+		const paintedOut = of("selected, PaintOnly, past the edge", painted, out[1]);
+		const ignoredIn = of("selected, Ignore, in the page", ignored, inside[1]);
+		const placedIn = of("selected, in the place", plain, inside[1]);
+		if (CAPTURES) writeFileSync(path.join(CAPTURES, "kept-at-the-edge.txt"), report());
+		// The selection's outline is drawn over the page, so a little colour is left.
+		for (const s of [ignoredOut, paintedOut]) {
+			expect(s.chroma, report()).toBeLessThan(40);
+			expect(s.luminance, report()).toBeGreaterThan(0.85);
+		}
+		expect(Math.abs(ignoredIn.luminance - placedIn.luminance), report()).toBeLessThan(0.03);
+		v.view.destroy();
+		await v.view.gone();
+	}, 240_000);
+
 	it("draws each style of hatching and of shading its own way", async () => {
 		const { place: scene, lighting } = place();
 		const v = await viewOf(scene, 21);
@@ -1029,6 +1150,13 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		expect(seenIn(picked, before).chroma, report()).toBeGreaterThan(40);
 		expect(offPaper(picked, places.farCorner), report()).toBeLessThan(14);
 		expect(differing(unpicked, frames.get("Ellipse")!), report()).toBe(0);
+		// And bare at the screen's edges near it, as every other shape is: the
+		// floor before the block does not run into the frame's bottom.
+		said.push(
+			`from the selection: the bottom edge ${offPaper(picked, places.bottom).toFixed(0)} off the paper's tone, moved ${moved(picked, unfaded, places.floor).toFixed(3)} from no fade on the floor above it`,
+		);
+		expect(bare("Selection", "bottom"), report()).toBe(true);
+		expect(painted("Selection", "floor"), report()).toBe(true);
 
 		// All of the page: no colour and no line left, in any shape or ended any way.
 		const names = [...shapes.slice(0, 4), ...SKETCHBOOK_EDGE_STYLES.slice(1)].map((n) => `${n}-1`);

@@ -34,6 +34,7 @@ import {
 	sketchbookSettings,
 	sketchbookSpreadSize,
 	sketchbookSpreadWgsl,
+	sketchbookTrail,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
 import {
@@ -155,7 +156,16 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(116);
+		expect(SKETCHBOOK_FLOATS).toBe(136);
+		// Nothing of the frame before: that is read only while the camera moves.
+		expect(Array.from(page.subarray(116, 136)).every((v) => v === 0)).toBe(true);
+		// Moving: the view it was drawn with, and how much of a line is its.
+		const before = Array.from({ length: 16 }, (_, k) => k + 1);
+		const moving = sketchbookTrail(told(), { viewProjection: before, weight: 0.8 });
+		expect(Array.from(moving.subarray(116, 132))).toEqual(before);
+		expect(moving[132]).toBe(f(0.8));
+		const none = sketchbookTrail(told(), { viewProjection: before, weight: 0 });
+		expect(Array.from(none)).toEqual(Array.from(page));
 		expect(Array.from(page.subarray(80, 88))).toEqual([1, 1, 1, 0, 0, 0, 0, 0]);
 		// What the layers and the fade are worked into, each as it was told before them:
 		// the line's tint, the hatching's strength, the edge fade's border.

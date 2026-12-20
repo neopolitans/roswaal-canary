@@ -696,6 +696,10 @@ describe.skipIf(!found)("the WebGPU view's memory as its settings change", () =>
 					made("createComputePipeline"),
 				modules: made("createShaderModule"),
 			};
+			const kept = v.view as unknown as Record<string, Map<unknown, unknown>>;
+			log(
+				`pipeline caches: lit sets ${kept.litBuilt?.size}, solid pairs ${kept.solidPairs?.size}, passes ${kept.passBuilt?.size}, far ${kept.farPipes?.size}`,
+			);
 			log(`grew:\n${diff.join("\n")}`);
 			dump(`made in cycle ${c}`);
 		}
@@ -715,4 +719,44 @@ describe.skipIf(!found)("the WebGPU view's memory as its settings change", () =>
 		expect(census.syncPipelines).toEqual([]);
 		expect(after.textures + after.buffers).toBe(before.textures + before.buffers);
 	}, 900_000);
+
+	/**
+	 * What the view holds at a screen's sizes with a SketchbookEffect and an
+	 * SSREffect drawn, at Level 21 and 25: for the headroom on an 8 GB Mac.
+	 * Only with SETTINGS_SIZES, which names the file to write them into.
+	 */
+	it.runIf(!!process.env.SETTINGS_SIZES)(
+		"holds this much at a screen's sizes",
+		async () => {
+			const lines: string[] = [];
+			const v = await viewAt("off");
+			await v.post({ sketchbook: SKETCH, ssr: SSR });
+			const mb = (b: number) => `${(b / 2 ** 20).toFixed(0)} MB`;
+			for (const level of [21, 25]) {
+				await v.level(level);
+				for (const [w, h, name] of [
+					[1920, 1080, "1080p"],
+					[2560, 1600, "2560x1600 (M2 13-inch native)"],
+					[3024, 1964, "3024x1964 (14-inch native)"],
+					[5120, 3200, "5120x3200 (2560x1600 at 200%)"],
+				] as const) {
+					await v.size(w, h);
+					await v.settle(4);
+					const live = liveBytes();
+					const use = v.view.stats().memory;
+					lines.push(
+						`Level ${level}, ${name}: device ${mb(live.textures + live.buffers)} (textures ${mb(live.textures)}), view's estimate ${mb(use?.total ?? 0)}`,
+					);
+					for (const k of use?.kinds ?? []) lines.push(`    ${k.kind} ${mb(k.bytes)}`);
+					if (w === 5120)
+						for (const i of (use?.items ?? []).slice(0, 12))
+							lines.push(`      ${mb(i.bytes)} ${i.kind} ${i.name} ${i.what} x${i.count}`);
+				}
+			}
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			writeFileSync(process.env.SETTINGS_SIZES as string, lines.join("\n"));
+		},
+		900_000,
+	);
 });

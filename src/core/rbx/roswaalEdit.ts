@@ -228,6 +228,8 @@ export interface RoswaalSection {
 	/** The class, where this Roswaal knows it; null leaves the Folder shown as it is, with a note. */
 	known: RoswaalClass | null;
 	fields: RoswaalField[];
+	/** Another of its kind drawn or used in its place, as the host found it (`drawnInstead`). */
+	drawnInstead?: string[];
 }
 
 /**
@@ -237,7 +239,7 @@ export interface RoswaalSection {
  * attribute's value where that is of its kind.
  */
 export function roswaalSection(
-	info: Pick<PlaceInstanceInfo, "className" | "properties">,
+	info: Pick<PlaceInstanceInfo, "className" | "properties" | "drawnInstead">,
 ): RoswaalSection | null {
 	if (info.className !== "Folder") return null;
 	if (!info.properties.some((p) => p.category === "Tags" && p.name === ROSWAAL_TAG)) return null;
@@ -266,6 +268,7 @@ export function roswaalSection(
 			value: roswaalValue(setting, settingHeld(setting, held)),
 			stored: held.has(setting.name),
 		})),
+		...(info.drawnInstead ? { drawnInstead: info.drawnInstead } : {}),
 	};
 }
 

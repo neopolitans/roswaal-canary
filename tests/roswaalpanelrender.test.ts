@@ -150,3 +150,44 @@ describe("an SSREffect's settings in Properties", () => {
 		expect(html).toContain('<span class="place-prop-name">Materials');
 	});
 });
+
+describe("what Properties says in the rows themselves, for touch as for a mouse", () => {
+	it("says when a dimmed setting is used under it, not only in its title", () => {
+		const kept = draw("SketchbookMaterialProperties", { Keep: true });
+		expect(rowOf(kept, "Wash")).toBeDefined();
+		expect(kept).toContain(
+			'<span class="place-prop-why">Used when Keep is off and OverrideWash is on.</span>',
+		);
+		expect(draw("SketchbookEffect", {}, place)).not.toContain('class="place-prop-why"');
+	});
+
+	it("says which of two is drawn", () => {
+		const html = renderToStaticMarkup(
+			createElement(RoswaalSettings, {
+				section: { ...section("SketchbookEffect"), drawnInstead: ["Lighting", "Page"] },
+				edits,
+				place,
+			}),
+		);
+		expect(html).toContain(
+			"Not drawn: only one SketchbookEffect is drawn, the first in Lighting (Lighting.Page).",
+		);
+	});
+
+	it("says a material object's effect's own reason in the line, not in a title", () => {
+		setEffectsView(TELLER, { ...VIEW, level: 12 });
+		const html = renderToStaticMarkup(
+			createElement(RoswaalSettings, {
+				section: section("SketchbookMaterialProperties"),
+				edits,
+				place: { ...place, parentClass: "SketchbookEffect" },
+				parentSection: section("SketchbookEffect"),
+			}),
+		);
+		expect(html).toContain("Not used: its SketchbookEffect is not drawn.");
+		expect(html).toContain(
+			'<span class="roswaal-not-drawn-why">Not drawn at Level 12. Quality draws it from Level 19.</span>',
+		);
+		expect(html).not.toMatch(/roswaal-not-drawn" role="status" title=/);
+	});
+});

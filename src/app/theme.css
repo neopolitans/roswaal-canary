@@ -10626,6 +10626,17 @@ select.place-edit-field {
 	opacity: 0.5;
 }
 
+/* When a dimmed setting is used, said under it in every input mode: a
+   touch screen has no hover to show a title. */
+.place-prop-why {
+	grid-column: 1 / -1;
+	margin-top: -2px;
+	color: var(--fg-faint);
+	font-size: var(--text-sm);
+	font-weight: 400;
+	line-height: 1.3;
+}
+
 .place-prop--idle:hover .place-prop-name,
 .place-prop--idle:hover .place-prop-value,
 .place-prop--idle:focus-within .place-prop-name,
@@ -10641,6 +10652,13 @@ select.place-edit-field {
 	border-radius: var(--radius-xs);
 	background: color-mix(in srgb, var(--warning) 8%, transparent);
 	color: var(--fg-muted);
+}
+
+/* A material's object not used for its effect's reason: that reason, under it. */
+.roswaal-not-drawn-why {
+	display: block;
+	margin-top: 2px;
+	font-size: var(--text-sm);
 }
 
 /* A heading among a Roswaal object's settings, as Studio's Properties has

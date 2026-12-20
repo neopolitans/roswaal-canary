@@ -2020,16 +2020,15 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 		under !== undefined && target.roswaalPlace?.parentClass === under
 			? target.roswaalPlace.parent
 			: -1;
-	const [parentValues, setParentValues] = useState<Record<string, RoswaalValue> | null>(null);
+	const [parentSection, setParentSection] = useState<RoswaalSection | null>(null);
 	useEffect(() => {
-		setParentValues(null);
+		setParentSection(null);
 		if (parentIndex < 0) return;
 		let live = true;
 		api.placeInstance(target.stamp, parentIndex).then(
 			(answer) => {
 				const read = roswaalSection(answer);
-				if (!live || !read) return;
-				setParentValues(Object.fromEntries(read.fields.map((f) => [f.setting.name, f.value])));
+				if (live && read) setParentSection(read);
 			},
 			() => {
 				// Not known, the line says nothing of the effect: nothing to show.
@@ -2201,7 +2200,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 						className={target.className}
 						roswaal={roswaal}
 						roswaalPlace={target.roswaalPlace}
-						parentValues={parentValues}
+						parentSection={parentSection}
 						edits={
 							editable
 								? {
@@ -2530,7 +2529,7 @@ function Properties({
 	className,
 	roswaal,
 	roswaalPlace,
-	parentValues,
+	parentSection,
 	edits,
 }: {
 	properties: PlaceProperty[];
@@ -2541,7 +2540,7 @@ function Properties({
 	roswaal?: RoswaalSection | null;
 	/** Where that Roswaal object is, and the settings of the effect it is directly inside. */
 	roswaalPlace?: RoswaalPlace;
-	parentValues?: Readonly<Record<string, RoswaalValue>> | null;
+	parentSection?: RoswaalSection | null;
 	edits?: Edits;
 }) {
 	const groups = useMemo(() => {
@@ -2566,7 +2565,7 @@ function Properties({
 					section={roswaal}
 					edits={edits}
 					place={roswaalPlace}
-					parentValues={parentValues}
+					parentSection={parentSection}
 				/>
 			)}
 			{groups.map(([category, list]) => (
@@ -2870,14 +2869,14 @@ export function RoswaalSettings({
 	section,
 	edits,
 	place,
-	parentValues,
+	parentSection,
 }: {
 	section: RoswaalSection;
 	edits?: Edits;
 	/** Where it is in the place; unknown for a target made without the outline. */
 	place?: RoswaalPlace;
 	/** The settings of the effect it is directly inside, for a material's object. */
-	parentValues?: Readonly<Record<string, RoswaalValue>> | null;
+	parentSection?: RoswaalSection | null;
 }) {
 	const [open, setOpen] = useState(true);
 	const switches = { roswaalObjects: useRoswaalObjects(), sketchbookEffect: useSketchbookEffect() };
@@ -2903,7 +2902,15 @@ export function RoswaalSettings({
 	const notDrawn = objectNotDrawn(known.name, values, switches, view, {
 		within: place?.within,
 		parentClass: place ? (place.parentClass ?? "") : undefined,
-		...(parentValues ? { parentValues } : {}),
+		...(section.drawnInstead ? { drawnInstead: section.drawnInstead } : {}),
+		...(parentSection
+			? {
+					parentValues: Object.fromEntries(
+						parentSection.fields.map((f) => [f.setting.name, f.value]),
+					),
+					...(parentSection.drawnInstead ? { parentDrawnInstead: parentSection.drawnInstead } : {}),
+				}
+			: {}),
 	});
 	// Materials' objects inside may hold some settings for themselves: with
 	// none known of, any might.
@@ -3009,6 +3016,7 @@ export function RoswaalSettings({
 		const changed = !atDefault(setting, value);
 		const unmet = unmetConditions(setting, values, standIns);
 		const idle = unmet.length > 0;
+		// The condition is said in the row as well, where a touch screen reads it.
 		const title = idle ? `${usedWhenText(unmet)} ${setting.description}` : setting.description;
 		if (setting.kind !== "materials") {
 			const range =
@@ -3038,6 +3046,7 @@ export function RoswaalSettings({
 						)}
 					</span>
 					{changed && resetButton(setting)}
+					{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
 					{refusal(setting.name)}
 				</div>,
 			];
@@ -3071,6 +3080,7 @@ export function RoswaalSettings({
 					)}
 				</span>
 				{changed && resetButton(setting)}
+				{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
 				{refusal(setting.name)}
 			</div>,
 			...materialRows(weights).map(({ material, weight }) => (
@@ -3174,16 +3184,14 @@ export function RoswaalSettings({
 			</SectionHead>
 			{open && refusal(RESET)}
 			{open && notDrawn && (
-				<p
-					className="place-note roswaal-not-drawn"
-					role="status"
-					title={
-						notDrawn.why === "effectNotDrawn"
-							? notDrawnText(notDrawn.effect, notDrawn.because)
-							: undefined
-					}
-				>
+				<p className="place-note roswaal-not-drawn" role="status">
 					{notDrawnText(known.name, notDrawn)}
+					{notDrawn.why === "effectNotDrawn" && (
+						// Its effect's own reason, which is the one to act on.
+						<span className="roswaal-not-drawn-why">
+							{notDrawnText(notDrawn.effect, notDrawn.because)}
+						</span>
+					)}
 				</p>
 			)}
 			{open && edits && unstored && (

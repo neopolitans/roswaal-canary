@@ -9,13 +9,14 @@
  * page shader, as roswaalObjects.ts says beside them.
  */
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { PlaceInstanceInfo, PlaceOutline } from "../src/core/rbx/browse.js";
+import { readRbx } from "../src/core/rbx/index.js";
 import {
 	type EffectsView,
 	effectNotDrawn,
@@ -55,6 +56,7 @@ import {
 	sketchbookBoilWait,
 	sketchbookUniforms,
 } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
+import { readPostEffects } from "../src/extensions/placeEditor/core/lighting.js";
 import { ApiSession } from "../src/server/routes.js";
 import { buildPlace, service } from "./rbxfixture.js";
 
@@ -489,5 +491,126 @@ describe("why an effect is not drawn", () => {
 				parentClass: "SketchbookEffect",
 			}),
 		).toEqual({ why: "notUnder", under: "SSREffect" });
+	});
+});
+
+describe("two of one kind: which is drawn", () => {
+	let root = "";
+	afterEach(async () => {
+		if (root) await rm(root, { recursive: true, force: true });
+	});
+
+	it("is the one the renderer reads, and the other says which", async () => {
+		root = await mkdtemp(path.join(os.tmpdir(), "roswaal-second-"));
+		await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+		await writeFile(
+			path.join(root, "place.rbxl"),
+			buildPlace([service("Lighting"), service("Workspace")]),
+		);
+		const session = new ApiSession({});
+		await session.openAt(root);
+		let place = (await session.handle("GET", "/place")) as Answer;
+		const named = (name: string, parent: number) =>
+			place.outline.nodes.flatMap(([, n, p], i) => (n === name && p === parent ? [i] : []));
+		const lighting = () => place.outline.nodes.findIndex(([, n]) => n === "Lighting");
+		const add = async (index: number, roswaal: string) => {
+			place = (await session.handle("POST", "/place/instance", {
+				body: { stamp: place.stamp, kind: "add", index, roswaal },
+			})) as Answer;
+		};
+		const info = async (index: number) =>
+			(await session.handle("GET", "/place/instance", {
+				query: { stamp: place.stamp, index: String(index) },
+			})) as PlaceInstanceInfo;
+		const write = async (index: number, className: string, name: string, value: RoswaalValue) => {
+			const setting = ROSWAAL_CLASSES[className].settings.find((s) => s.name === name)!;
+			const wrote = (await session.handle("POST", "/place/attribute", {
+				body: { stamp: place.stamp, index, ...settingWrite(setting, value) },
+			})) as Wrote;
+			place = (await session.handle("GET", "/place")) as Answer;
+			expect(place.stamp).toBe(wrote.stamp);
+		};
+		const rendered = async () => {
+			await session.handle("POST", "/place/save", { body: {} });
+			const doc = readRbx(await readFile(path.join(root, "place.rbxl")));
+			return readPostEffects([doc.roots.find((r) => r.className === "Lighting")]);
+		};
+
+		await add(lighting(), "SketchbookEffect");
+		await add(lighting(), "SketchbookEffect");
+		let [a, b] = named("SketchbookEffect", lighting());
+		await write(a, "SketchbookEffect", "LineWidth", 3);
+		await write(b, "SketchbookEffect", "LineWidth", 5);
+		[a, b] = named("SketchbookEffect", lighting());
+		const said = await Promise.all([info(a), info(b)]);
+		const drawn = said.findIndex((i) => i.drawnInstead === undefined);
+		const other = said[1 - drawn];
+		expect(drawn).toBeGreaterThanOrEqual(0);
+		expect(other.drawnInstead).toEqual(["Lighting", "SketchbookEffect"]);
+		const width = (i: PlaceInstanceInfo) =>
+			roswaalSection(i)!.fields.find((f) => f.setting.name === "LineWidth")!.value;
+		expect((await rendered()).sketchbook?.lineWidth).toBe(width(said[drawn]));
+		const reason = effectNotDrawn(
+			"SketchbookEffect",
+			{ roswaalObjects: true, sketchbookEffect: true },
+			null,
+			{
+				values: { Enabled: true, Intensity: 1 },
+				within: "Lighting",
+				drawnInstead: other.drawnInstead,
+			},
+		);
+		expect(notDrawnText("SketchbookEffect", reason!)).toBe(
+			"Not drawn: only one SketchbookEffect is drawn, the first in Lighting (Lighting.SketchbookEffect).",
+		);
+
+		// The drawn one switched off: the other is drawn, and says nothing.
+		const first = [a, b][drawn];
+		await write(first, "SketchbookEffect", "Enabled", false);
+		[a, b] = named("SketchbookEffect", lighting());
+		const after = await Promise.all([info(a), info(b)]);
+		expect(after.every((i) => i.drawnInstead === undefined)).toBe(true);
+		expect((await rendered()).sketchbook?.lineWidth).toBe(width(other));
+
+		// Two materials' objects for one material in the drawn effect.
+		const effect = [a, b][1 - drawn];
+		await add(effect, "SketchbookMaterialProperties");
+		const parentOf = () =>
+			named("SketchbookEffect", lighting()).find(
+				(i) => named("SketchbookMaterialProperties", i).length > 0,
+			)!;
+		await add(parentOf(), "SketchbookMaterialProperties");
+		let [m, n] = named("SketchbookMaterialProperties", parentOf());
+		await write(m, "SketchbookMaterialProperties", "OverrideWash", true);
+		[m, n] = named("SketchbookMaterialProperties", parentOf());
+		await write(n, "SketchbookMaterialProperties", "OverrideWash", true);
+		[m, n] = named("SketchbookMaterialProperties", parentOf());
+		await write(m, "SketchbookMaterialProperties", "Wash", 0.2);
+		[m, n] = named("SketchbookMaterialProperties", parentOf());
+		await write(n, "SketchbookMaterialProperties", "Wash", 0.9);
+		[m, n] = named("SketchbookMaterialProperties", parentOf());
+		const mats = await Promise.all([info(m), info(n)]);
+		const used = mats.findIndex((i) => i.drawnInstead === undefined);
+		expect(used).toBeGreaterThanOrEqual(0);
+		expect(mats[1 - used].drawnInstead).toEqual([
+			"Lighting",
+			"SketchbookEffect",
+			"SketchbookMaterialProperties",
+		]);
+		const wash = (i: PlaceInstanceInfo) =>
+			roswaalSection(i)!.fields.find((f) => f.setting.name === "Wash")!.value;
+		expect((await rendered()).sketchbook?.materials?.SmoothPlastic?.wash).toBe(wash(mats[used]));
+		const unused = materialNotUsed(
+			"SketchbookMaterialProperties",
+			{ roswaalObjects: true, sketchbookEffect: true },
+			{
+				values: { Enabled: true, Material: "SmoothPlastic" },
+				parentClass: "SketchbookEffect",
+				drawnInstead: mats[1 - used].drawnInstead,
+			},
+		);
+		expect(notDrawnText("SketchbookMaterialProperties", unused!)).toBe(
+			"Not used: only the first for SmoothPlastic is used (Lighting.SketchbookEffect.SketchbookMaterialProperties).",
+		);
 	});
 });

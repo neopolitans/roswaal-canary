@@ -12,10 +12,89 @@
  * knows nothing of the extension that draws.
  */
 
-import { ROSWAAL_CLASSES, type RoswaalValue } from "./roswaalObjects.js";
+import type { RbxInstance } from "./dom.js";
+import {
+	ROSWAAL_CLASSES,
+	type RoswaalObject,
+	type RoswaalValue,
+	roswaalObject,
+} from "./roswaalObjects.js";
 
 /** Roswaal's effects, by their class: the ones a 3D view draws. */
 export type RoswaalEffect = "SSREffect" | "SketchbookEffect";
+
+/**
+ * The effects drawn of the Roswaal objects within `holder`, a service: of
+ * each effect class that applies there (`appliesWithin`), the first enabled
+ * one, depth first in the order the file keeps the children. A second is
+ * kept and does nothing, as a second BloomEffect does. The renderer reads a
+ * place's effects by this (lighting.ts) and Properties says which is drawn
+ * by it (browse.ts's `drawnInstead`), so the two cannot disagree.
+ */
+export function drawnEffects(holder: RbxInstance): Map<RoswaalEffect, RoswaalObject> {
+	const drawn = new Map<RoswaalEffect, RoswaalObject>();
+	const walk = (inst: RbxInstance) => {
+		for (const child of inst.children) {
+			const own = child.className === "Folder" ? roswaalObject(child) : null;
+			const name = own?.known?.name;
+			if (
+				own &&
+				name &&
+				isRoswaalEffect(name) &&
+				own.known?.appliesWithin === holder.className &&
+				own.values.Enabled === true &&
+				!drawn.has(name)
+			)
+				drawn.set(name, own);
+			walk(child);
+		}
+	};
+	walk(holder);
+	return drawn;
+}
+
+/**
+ * The materials' objects an effect uses, by material: of those directly
+ * inside it of the class that works under it (`appliesUnder`), the first
+ * enabled one for each material, in the order the file keeps them.
+ */
+export function usedMaterials(effect: RoswaalObject): Map<string, RoswaalObject> {
+	const used = new Map<string, RoswaalObject>();
+	for (const child of effect.inst.children) {
+		const own = child.className === "Folder" ? roswaalObject(child) : null;
+		if (own?.known?.appliesUnder !== effect.className || own.values.Enabled !== true) continue;
+		const material = own.values.Material as string;
+		if (!used.has(material)) used.set(material, own);
+	}
+	return used;
+}
+
+/**
+ * Where an enabled Roswaal object is passed over for another of its kind:
+ * the drawn effect of its class in its service, or the used object for its
+ * material in its effect, as names from the service down. Undefined where
+ * it is the one, is not enabled, or is not where it would be read at all.
+ */
+export function drawnInstead(inst: RbxInstance): string[] | undefined {
+	const own = roswaalObject(inst);
+	const known = own?.known;
+	if (!own || !known || own.values.Enabled !== true) return undefined;
+	let chosen: RoswaalObject | undefined;
+	if (isRoswaalEffect(known.name)) {
+		let root = inst;
+		while (root.parent) root = root.parent;
+		if (root.className !== known.appliesWithin) return undefined;
+		chosen = drawnEffects(root).get(known.name);
+	} else if (known.appliesUnder) {
+		const parent = inst.parent ? roswaalObject(inst.parent) : null;
+		if (parent?.known?.name !== known.appliesUnder) return undefined;
+		chosen = usedMaterials(parent).get(own.values.Material as string);
+	}
+	if (!chosen || chosen.inst === inst) return undefined;
+	const path: string[] = [];
+	for (let at: RbxInstance | null = chosen.inst; at; at = at.parent) path.unshift(at.name);
+	return path;
+}
 
 /** How a 3D view draws, as far as Roswaal's effects ask. */
 export interface EffectsView {
@@ -43,6 +122,8 @@ export interface EffectHere {
 	values: Readonly<Record<string, RoswaalValue>>;
 	/** The class of the service it is in, at any depth; left out where that is not known. */
 	within?: string;
+	/** The one of its class drawn in its place, where that is another (`drawnInstead`). */
+	drawnInstead?: readonly string[];
 }
 
 export type NotDrawn =
@@ -50,6 +131,7 @@ export type NotDrawn =
 	| { why: "sketchbookEffect" }
 	| { why: "enabled" }
 	| { why: "outside"; within: string }
+	| { why: "second"; first: readonly string[] }
 	| { why: "intensity" }
 	| { why: "renderer"; backend: string | null; from: number }
 	| { why: "level"; level: number; auto: boolean; from: number }
@@ -74,6 +156,7 @@ export function effectNotDrawn(
 		if (here.values.Enabled === false) return { why: "enabled" };
 		const within = ROSWAAL_CLASSES[effect].appliesWithin;
 		if (here.within !== undefined && here.within !== within) return { why: "outside", within };
+		if (here.drawnInstead) return { why: "second", first: here.drawnInstead };
 		// Both are left out at none: ssr.ts's ssrDrawn and sketchbook.ts's sketchbookDrawn.
 		const intensity = here.values.Intensity;
 		if (typeof intensity === "number" && intensity <= 0) return { why: "intensity" };
@@ -96,11 +179,14 @@ export interface MaterialHere {
 	parentClass: string | undefined;
 	/** Why the parent is not drawn, where it is its effect; undefined while that is not known. */
 	parentNotDrawn?: NotDrawn | null;
+	/** The object used for its material instead, where that is another (`drawnInstead`). */
+	drawnInstead?: readonly string[];
 }
 
 export type NotUsed =
 	| Extract<NotDrawn, { why: "roswaalObjects" | "sketchbookEffect" | "enabled" }>
 	| { why: "notUnder"; under: string }
+	| { why: "secondMaterial"; material: string; first: readonly string[] }
 	| { why: "effectNotDrawn"; effect: string; because: NotDrawn };
 
 /**
@@ -120,6 +206,12 @@ export function materialNotUsed(
 		return { why: "sketchbookEffect" };
 	if (here.values.Enabled === false) return { why: "enabled" };
 	if (here.parentClass !== under) return { why: "notUnder", under };
+	if (here.drawnInstead)
+		return {
+			why: "secondMaterial",
+			material: String(here.values.Material),
+			first: here.drawnInstead,
+		};
 	if (here.parentNotDrawn)
 		return { why: "effectNotDrawn", effect: under, because: here.parentNotDrawn };
 	return null;
@@ -138,6 +230,9 @@ export interface ObjectWhere {
 	parentClass?: string;
 	/** Its parent's settings, where the parent is the effect a material's object works in. */
 	parentValues?: Readonly<Record<string, RoswaalValue>>;
+	/** Where another of its kind is drawn or used instead (`drawnInstead`): its own, and its parent's. */
+	drawnInstead?: readonly string[];
+	parentDrawnInstead?: readonly string[];
 }
 
 /**
@@ -153,17 +248,26 @@ export function objectNotDrawn(
 	where: ObjectWhere,
 ): NotDrawn | NotUsed | null {
 	if (isRoswaalEffect(className))
-		return effectNotDrawn(className, switches, view, { values, within: where.within });
+		return effectNotDrawn(className, switches, view, {
+			values,
+			...(where.within !== undefined ? { within: where.within } : {}),
+			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
+		});
 	const under = ROSWAAL_CLASSES[className]?.appliesUnder;
 	if (!under) return null;
 	const parentNotDrawn =
 		where.parentValues && isRoswaalEffect(under)
-			? effectNotDrawn(under, switches, view, { values: where.parentValues, within: where.within })
+			? effectNotDrawn(under, switches, view, {
+					values: where.parentValues,
+					...(where.within !== undefined ? { within: where.within } : {}),
+					...(where.parentDrawnInstead ? { drawnInstead: where.parentDrawnInstead } : {}),
+				})
 			: undefined;
 	return materialNotUsed(className, switches, {
 		values,
 		parentClass: where.parentClass ?? under,
 		parentNotDrawn,
+		...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
 	});
 }
 
@@ -184,6 +288,10 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return `Not ${verb}: Enabled is off.`;
 		case "outside":
 			return `Not drawn outside ${reason.within}. Move it into ${reason.within}.`;
+		case "second":
+			return `Not drawn: only one ${effect} is drawn, the first in ${reason.first[0]} (${reason.first.join(".")}).`;
+		case "secondMaterial":
+			return `Not used: only the first for ${reason.material} is used (${reason.first.join(".")}).`;
 		case "intensity":
 			return "Not drawn: Intensity is 0.";
 		case "renderer":

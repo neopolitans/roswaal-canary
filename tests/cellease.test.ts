@@ -118,6 +118,10 @@ describe("the place's shader", () => {
 	 * a SketchbookEffect's page took a share of a part's reflections and
 	 * its own tone for the sky they see (U.page, 19 Dec 2026): with no page a
 	 * multiply by 1 and the sky as it was.
+	 * Terrain took a vertex branch for its own vertices, which no part's unit
+	 * normal reaches (a normal's z below -1.5), and its textures from three
+	 * sides behind the TERRAIN override, off in every other pipeline
+	 * (1.1.0-rc.7, 20 Dec 2026): a place without terrain draws as it did.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -126,12 +130,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			95151,
-			"08b8450d539ef9423a1ef51923951a004cd24b61807aed94e56077e3d806cff5",
+			97316,
+			"c1c1681eb3dfde7c8c686d3643ef4a6331dd906b935594bc13003228c0a7a258",
 		]);
 		expect(hash(true)).toEqual([
-			95167,
-			"22c90cb2ad8164f220453a31f10dfaf7d36b8088e9a871ac3184b96e94c2b8a6",
+			97332,
+			"a070d1caede796e80aa65ef2564dd43a441b150cfe2f4177d00e9e139a82cf23",
 		]);
 	});
 });

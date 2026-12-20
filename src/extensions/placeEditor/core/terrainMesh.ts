@@ -194,7 +194,10 @@ const LEAD = 2;
 const CELLS = CHUNK_SIZE + 1;
 
 /** Occupancy by stored byte, as a fraction: Studio's `(q + 1) / 255`, 255 meaning full. */
-const OCCUPANCY = Float32Array.from({ length: 256 }, (_, q) => Math.min(1, (q + 1) / 255));
+const OCCUPANCY = new Float32Array(256);
+// Filled by a loop, not Float32Array.from: built when the module loads, it must
+// work with any Float32Array the page has (tests/instancewords.test.ts swaps one in).
+for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);

@@ -803,11 +803,14 @@ describe("a SketchbookStyle in Properties", () => {
 		expect(
 			draw(place, { drawnEffect: drawn, drawnInstead: ["Workspace", "House", "SketchbookStyle"] }),
 		).toContain("Not used: only the first in House is used (Workspace.House.SketchbookStyle).");
-		// Under headings, Effect open.
+		// Under headings, Effect and Lines open, the rest shut.
 		const html = draw(place, { drawnEffect: drawn });
 		for (const name of ["Effect", "Lines", "Hatching", "Colour"])
 			expect(html).toContain(`<span class="roswaal-category-name">${name}</span>`);
+		expect(html.match(/aria-expanded="true"/g)).toHaveLength(3); // the section, Effect and Lines
 		expect(html).toContain('<span class="place-prop-name">Keep');
+		expect(html).toContain('<span class="place-prop-name">LineExtent');
+		expect(html).not.toContain('<span class="place-prop-name">HatchStyle');
 	});
 
 	it("wears its own icon, tinted as Workspace's classes are", () => {

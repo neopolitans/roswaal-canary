@@ -2746,7 +2746,8 @@ function settingText(value: number): string {
 /**
  * Which of a Roswaal class's headings are open, by class and heading: kept
  * while the editor is open, as every object of the class shares them, and
- * not stored. The first heading is open until it is shut.
+ * not stored. The first heading, and any its class opens (`open`), is
+ * open until it is shut.
  */
 const CATEGORY_OPEN = new Map<string, boolean>();
 
@@ -2756,8 +2757,10 @@ function useCategoryFolds(className: string): {
 	toggle: (category: string, index: number) => void;
 } {
 	const [, redraw] = useReducer((n: number) => n + 1, 0);
+	const opens = ROSWAAL_CLASSES[className]?.categories;
 	const isOpen = (category: string, index: number) =>
-		CATEGORY_OPEN.get(`${className}:${category}`) ?? index === 0;
+		CATEGORY_OPEN.get(`${className}:${category}`) ??
+		(index === 0 || opens?.find((c) => c.name === category)?.open === true);
 	return {
 		isOpen,
 		toggle: (category, index) => {

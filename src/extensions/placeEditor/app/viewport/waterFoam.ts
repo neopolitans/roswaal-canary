@@ -15,7 +15,11 @@
  * without the ground its edge, and the foam along it, lay hidden under a
  * steep bank. Then each texel takes the least of its neighbours'
  * plus the step to them (a chamfer distance, two passes), so the shore's
- * distance runs out over the water. Up to FOAM_REACH studs, in a byte.
+ * distance runs out over the water. Two are kept, each up to FOAM_REACH
+ * studs in a byte: the distance as it is, for the outline, and one for the
+ * foam and the rings, the shore's part of it averaged over SHORE_SMOOTH
+ * texels each way, twice, as the ground meets the water in teeth a voxel
+ * long and lines along the shore showed each.
  *
  * Made again as the camera moves FOAM_RECENTRE studs from the field's
  * middle, and as the water's blocks or the parts change, no more than once
@@ -35,12 +39,14 @@ export const FOAM_STUDS = 1;
 export const FOAM_REACH = 16;
 /** Studs of a beach's run for each stud of its rise: the shore's distance from the water's depth. */
 export const SHORE_SLOPE = 2;
+/** Texels each way the shore's distance is averaged over, twice: about a voxel. */
+const SHORE_SMOOTH = 3;
 /** Studs the camera moves from the field's middle before it is made again round it. */
 export const FOAM_RECENTRE = 64;
 /** The least time between two makings while the water or the parts keep changing, ms. */
 export const FOAM_EVERY = 300;
 
-/** A field: its texels, a byte each, x fastest, and the world's x and z at its first texel's corner. */
+/** A field: its texels, x fastest, two bytes each (the foam's distance, then the outline's), and the world's x and z at its first texel's corner. */
 export interface FoamField {
 	bytes: Uint8Array;
 	origin: [number, number];
@@ -51,6 +57,19 @@ export interface FoamField {
 const N = FOAM_SIDE;
 const heights = new Float32Array(N * N);
 const dist = new Float32Array(N * N);
+/** The foam's: `dist` averaged; and room to work it out in. */
+const smooth = new Float32Array(N * N);
+const turned = new Float32Array(N * N);
+
+/** The water's top over the field: its lowest and highest, and the texels it is in. */
+interface Top {
+	lo: number;
+	hi: number;
+	x0: number;
+	x1: number;
+	z0: number;
+	z1: number;
+}
 
 /**
  * The field round `centre` (x, z): the water's top from `blocks`, and the
@@ -69,12 +88,13 @@ export function foamField(
 	const oz = Math.round(centre[1] / FOAM_RECENTRE) * FOAM_RECENTRE - half;
 	heights.fill(-Infinity);
 	dist.fill(EDGE);
-	const top = { lo: Infinity, hi: -Infinity };
+	const top: Top = { lo: Infinity, hi: -Infinity, x0: N, x1: -1, z0: N, z1: -1 };
 	for (const b of blocks) {
 		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
 			continue;
 		rasterTops(b, ox, oz, top);
 	}
+	smooth.fill(0);
 	if (top.lo > top.hi) return finish(ox, oz, start);
 	for (const b of terrain) {
 		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
@@ -82,8 +102,8 @@ export function foamField(
 		if (b.max[1] < top.lo || b.min[1] > top.hi + GROUND_OVER) continue;
 		groundOver(b, ox, oz, top);
 	}
+	smoothShore(top);
 	if (scene) addParts(scene, ox, oz, top);
-	chamfer();
 	return finish(ox, oz, start);
 }
 
@@ -103,12 +123,7 @@ const GROUND_OVER = 8;
  * hair to GROUND_OVER studs above it, made shore (0): what of the water's
  * surface lies under the bank.
  */
-function groundOver(
-	b: TerrainBlock,
-	ox: number,
-	oz: number,
-	top: { lo: number; hi: number },
-): void {
+function groundOver(b: TerrainBlock, ox: number, oz: number, top: Top): void {
 	const v = b.vertices;
 	const idx = b.indices;
 	const [bx0, by0, bz0] = b.origin;
@@ -155,9 +170,12 @@ function groundOver(
 
 /** The field's texels as bytes. */
 function finish(ox: number, oz: number, start: number): FoamField {
-	const bytes = new Uint8Array(N * N);
-	for (let k = 0; k < N * N; k++)
-		bytes[k] = Math.round((Math.min(Math.max(dist[k], 0), FOAM_REACH) / FOAM_REACH) * 255);
+	const bytes = new Uint8Array(N * N * 2);
+	const byte = (d: number) => (Math.min(Math.max(d, 0), FOAM_REACH) / FOAM_REACH) * 255 + 0.5;
+	for (let k = 0; k < N * N; k++) {
+		bytes[k * 2] = byte(smooth[k]);
+		bytes[k * 2 + 1] = byte(dist[k]);
+	}
 	const end = typeof performance === "undefined" ? 0 : performance.now();
 	return { bytes, origin: [ox, oz], took: end - start };
 }
@@ -167,7 +185,7 @@ function finish(ox: number, oz: number, start: number): FoamField {
  * given the water's height there and its depth times SHORE_SLOPE, where it
  * is the highest water over that texel.
  */
-function rasterTops(b: WaterBlock, ox: number, oz: number, top: { lo: number; hi: number }): void {
+function rasterTops(b: WaterBlock, ox: number, oz: number, top: Top): void {
 	const v = b.vertices;
 	const idx = b.indices;
 	const s = WATER_VERTEX;
@@ -214,9 +232,15 @@ function rasterTops(b: WaterBlock, ox: number, oz: number, top: { lo: number; hi
 				const k = z * N + x;
 				if (y <= heights[k]) continue;
 				heights[k] = y;
-				dist[k] = Math.min(FOAM_REACH, Math.max(0, wa * da + wb * db + wc * dc) * SHORE_SLOPE);
+				// A depth of none or less is under the bank.
+				const deep = wa * da + wb * db + wc * dc;
+				dist[k] = deep > 0 ? Math.min(FOAM_REACH, deep * SHORE_SLOPE) : EDGE;
 				if (y < top.lo) top.lo = y;
 				if (y > top.hi) top.hi = y;
+				if (x < top.x0) top.x0 = x;
+				if (x > top.x1) top.x1 = x;
+				if (z < top.z0) top.z0 = z;
+				if (z > top.z1) top.z1 = z;
 			}
 		}
 	}
@@ -233,12 +257,7 @@ const SHAPE: Record<(typeof SCENE_KINDS)[number], 0 | 1 | 2> = {
 };
 
 /** Each solid part the water's top passes through: its distance into the texels round it. */
-function addParts(
-	scene: PlaceScene,
-	ox: number,
-	oz: number,
-	top: { lo: number; hi: number },
-): void {
+function addParts(scene: PlaceScene, ox: number, oz: number, top: Top): void {
 	const u = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 	const size = [0, 0, 0];
 	const half = [0, 0, 0];
@@ -306,43 +325,94 @@ function addParts(
 							Math.hypot(Math.max(q0, 0), Math.max(q1, 0), Math.max(q2, 0)) +
 							Math.min(Math.max(q0, q1, q2), 0);
 					}
-					if (d < dist[k]) dist[k] = Math.max(d, 0);
+					d = Math.max(d, 0);
+					if (d < dist[k]) dist[k] = d;
+					if (d < smooth[k]) smooth[k] = d;
 				}
 			}
 		}
 	}
 }
 
-/** Each texel the least of itself and its neighbours' plus the step to them: forward, then back. */
-function chamfer(): void {
+/**
+ * The shore's distance run out over the water in `dist`, and averaged in
+ * `smooth`, over the texels the water is in and those the averages reach.
+ */
+function smoothShore(top: Top): void {
+	const r = SHORE_SMOOTH * 2;
+	const x0 = Math.max(0, top.x0 - r);
+	const x1 = Math.min(N - 1, top.x1 + r);
+	const z0 = Math.max(0, top.z0 - r);
+	const z1 = Math.min(N - 1, top.z1 + r);
+	// Under the ground, how far from the water, less than none: both sides of
+	// the shore in one array, or averaging would move the shore out.
+	for (let z = z0; z <= z1; z++)
+		for (let k = z * N + x0; k <= z * N + x1; k++) turned[k] = dist[k] <= 0 ? FOAM_REACH : EDGE;
+	chamfer(dist, x0, x1, z0, z1);
+	chamfer(turned, x0, x1, z0, z1);
+	for (let z = z0; z <= z1; z++)
+		for (let k = z * N + x0; k <= z * N + x1; k++) smooth[k] = dist[k] <= 0 ? -turned[k] : dist[k];
+	for (let pass = 0; pass < 2; pass++) {
+		average(smooth, turned, x0, x1, z0, z1);
+		average(turned, smooth, z0, z1, x0, x1);
+	}
+}
+
+/**
+ * Each texel of the rectangle the least of itself and its neighbours' plus
+ * the step to them: forward, then back.
+ */
+function chamfer(into: Float32Array, x0: number, x1: number, z0: number, z1: number): void {
 	const s = FOAM_STUDS;
 	const diag = Math.SQRT2 * FOAM_STUDS;
-	for (let z = 0; z < N; z++)
-		for (let x = 0; x < N; x++) {
+	for (let z = z0; z <= z1; z++)
+		for (let x = x0; x <= x1; x++) {
 			const k = z * N + x;
-			let d = dist[k];
+			let d = into[k];
 			if (d <= 0) continue;
-			if (x > 0) d = Math.min(d, dist[k - 1] + s);
-			if (z > 0) {
-				d = Math.min(d, dist[k - N] + s);
-				if (x > 0) d = Math.min(d, dist[k - N - 1] + diag);
-				if (x < N - 1) d = Math.min(d, dist[k - N + 1] + diag);
+			if (x > x0) d = Math.min(d, into[k - 1] + s);
+			if (z > z0) {
+				d = Math.min(d, into[k - N] + s);
+				if (x > x0) d = Math.min(d, into[k - N - 1] + diag);
+				if (x < x1) d = Math.min(d, into[k - N + 1] + diag);
 			}
-			dist[k] = d;
+			into[k] = d;
 		}
-	for (let z = N - 1; z >= 0; z--)
-		for (let x = N - 1; x >= 0; x--) {
+	for (let z = z1; z >= z0; z--)
+		for (let x = x1; x >= x0; x--) {
 			const k = z * N + x;
-			let d = dist[k];
+			let d = into[k];
 			if (d <= 0) continue;
-			if (x < N - 1) d = Math.min(d, dist[k + 1] + s);
-			if (z < N - 1) {
-				d = Math.min(d, dist[k + N] + s);
-				if (x < N - 1) d = Math.min(d, dist[k + N + 1] + diag);
-				if (x > 0) d = Math.min(d, dist[k + N - 1] + diag);
+			if (x < x1) d = Math.min(d, into[k + 1] + s);
+			if (z < z1) {
+				d = Math.min(d, into[k + N] + s);
+				if (x < x1) d = Math.min(d, into[k + N + 1] + diag);
+				if (x > x0) d = Math.min(d, into[k + N - 1] + diag);
 			}
-			dist[k] = d;
+			into[k] = d;
 		}
+}
+
+/** `from`'s rectangle averaged over SHORE_SMOOTH texels either way along x, into `to` with x and z changed over. */
+function average(
+	from: Float32Array,
+	to: Float32Array,
+	x0: number,
+	x1: number,
+	z0: number,
+	z1: number,
+): void {
+	const r = SHORE_SMOOTH;
+	const inv = 1 / (2 * r + 1);
+	for (let z = z0; z <= z1; z++) {
+		const row = z * N;
+		let sum = 0;
+		for (let x = x0 - r; x <= x0 + r; x++) sum += from[row + Math.min(x1, Math.max(x0, x))];
+		for (let x = x0; x <= x1; x++) {
+			to[x * N + z] = sum * inv;
+			sum += from[row + Math.min(x1, x + r + 1)] - from[row + Math.max(x0, x - r)];
+		}
+	}
 }
 
 /**

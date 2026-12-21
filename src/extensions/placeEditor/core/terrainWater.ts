@@ -7,8 +7,8 @@
  * The mesher is the solid surface's (`terrainMesh.ts`): Naive Surface Nets
  * after Gibson (1998), on the water's own occupancy, each cell's vertex
  * placed once at the mean of its edges' linear crossings. Only the edges
- * between a sample under water and one in the open (neither water nor past
- * half solid) are crossings, and only they make quads: where water meets
+ * between a sample under water and one in the open (neither water nor
+ * ground, as terrainMesh.ts counts it) are crossings, and only they make quads: where water meets
  * the solid ground it has no surface, as the ground hides it. No table of
  * shapes, no second pass over vertices, no solving.
  *
@@ -18,8 +18,11 @@
  * surface runs on under the slope of the shore rather than stopping short of
  * it. The solid surface hides what passes under it.
  *
- * Depth: from each vertex straight down through the water to the first
- * sample that is not, capped at WATER_DEEPEST studs.
+ * Depth: from each vertex straight down through the water to the ground's own
+ * surface (its crossing between two samples, as terrainMesh.ts places it),
+ * the four sample columns round the vertex blended, capped at WATER_DEEPEST
+ * studs; less than none where the ground stands over the water. Counted in
+ * whole samples down one column, its contours were the voxels' own steps.
  *
  * Levels of detail, as the ground's (terrainLod.ts): a node of level L is
  * one chunk of a grid 2^L times coarser, meshed as above over that grid. A
@@ -59,7 +62,8 @@ import {
 	parseNodeKey,
 	voxelStuds,
 } from "./terrainLod.js";
-import { type ChunkCache, chunkKey, type TerrainSource } from "./terrainMesh.js";
+import { type ChunkCache, chunkKey, groundLevel, type TerrainSource } from "./terrainMesh.js";
+import { FILL } from "./terrainShape.js";
 
 /** Terrain's water properties, as the file has them. Colour in sRGB, 0 to 1. */
 export interface WaterLook {
@@ -173,7 +177,7 @@ export function waterStates(source: TerrainSource): Map<string, WaterState> {
 /**
  * One chunk's water surface. Positions are studs from the chunk's lowest
  * corner; normals unit length, outward into the air; `depth` the water under
- * each vertex, studs. Wound counter-clockwise seen from the air.
+ * each vertex, studs, less than none where the ground stands over it. Wound counter-clockwise seen from the air.
  */
 export interface WaterMesh {
 	x: number;
@@ -196,7 +200,6 @@ export interface WaterMesh {
 const W = CHUNK_SIZE + 4;
 const LEAD = 2;
 const CELLS = CHUNK_SIZE + 1;
-const ISO = 0.5;
 const OCCUPANCY = new Float32Array(256);
 // A loop, as terrainMesh.ts fills its own: see there.
 for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
@@ -256,7 +259,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 					const m = chunk.uniform.material;
 					if (m === AIR) continue;
 					const into = m === WATER ? water : solid;
-					const d = OCCUPANCY[chunk.uniform.occupancy];
+					const d = (m === WATER ? OCCUPANCY : FILL)[chunk.uniform.occupancy];
 					if (m === WATER) any = true;
 					for (let z = z0; z < z1; z++)
 						for (let y = y0; y < y1; y++) {
@@ -280,7 +283,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 								any = true;
 								continue;
 							}
-							solid[to] = OCCUPANCY[occ[from]];
+							solid[to] = FILL[occ[from]];
 							const l = wet?.[from];
 							if (l) {
 								water[to] = OCCUPANCY[l];
@@ -290,6 +293,11 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 					}
 			}
 	return any;
+}
+
+/** Each sample's side, from its water and its ground, `iso` full at the ground's surface. */
+function setSides(iso: number): void {
+	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > iso ? 0 : OPEN;
 }
 
 /** Solid samples beside water, with none of their own, take its level: one sample in, along x and z. */
@@ -303,7 +311,7 @@ function reachShore(): void {
 				shore[i] = Math.max(water[i - 1], water[i + 1], water[i - W * W], water[i + W * W]);
 			}
 		}
-	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > ISO ? 0 : OPEN;
+	setSides(0);
 }
 
 /**
@@ -527,12 +535,13 @@ export function meshWaterChunk(
 ): WaterMesh | null {
 	if (!fillWindow(cache, cx, cy, cz)) return null;
 	reachShore();
+	const under = voxelsUnder(cache, cx, cy, cz);
 	return meshWaterWindow(
 		cx,
 		cy,
 		cz,
 		0,
-		(x, sy, z) => depthUnder(cache, cx, cy, cz, x, sy, z),
+		(x, sy, z) => columnDepth(x, sy, z, WATER_DEEPEST / VOXEL_STUDS, 0, under) * VOXEL_STUDS,
 		merge,
 	);
 }
@@ -552,31 +561,32 @@ export function meshWaterLevelChunk(
 	merge = true,
 ): WaterMesh | null {
 	if (!fillLevelWindow(pyramid, ground, level, cx, cy, cz)) return null;
-	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > ISO ? 0 : OPEN;
-	const most = WATER_DEEPEST / voxelStuds(level);
-	const depth = (sx: number, sy: number, sz: number) => {
-		const x = Math.max(-LEAD, Math.min(CHUNK_SIZE + LEAD - 1, sx));
-		const z = Math.max(-LEAD, Math.min(CHUNK_SIZE + LEAD - 1, sz));
-		let k = Math.floor(sy);
-		const lowest = Math.floor(sy - most);
-		while (k >= -LEAD && k > lowest && side[at(x, k, z)] === WET) k--;
-		if (k < -LEAD && k > lowest) {
-			// On down the coarser grid under the window.
-			const gx = cx * CHUNK_SIZE + x;
-			const gz = cz * CHUNK_SIZE + z;
-			let g = cy * CHUNK_SIZE + k;
-			while (g > cy * CHUNK_SIZE + lowest && pyramid.wet(level, gx, g, gz)) g--;
-			k = g - cy * CHUNK_SIZE;
+	setSides(groundLevel(level));
+	const vs = voxelStuds(level);
+	const n = CHUNK_SIZE >> level;
+	const iso = groundLevel(level);
+	const under: Under = (x, y, z) => {
+		const gx = cx * CHUNK_SIZE + x;
+		const gy = cy * CHUNK_SIZE + y;
+		const gz = cz * CHUNK_SIZE + z;
+		const at = [Math.floor(gx / n), Math.floor(gy / n), Math.floor(gz / n)];
+		const dry = ground.level(level, at[0], at[1], at[2]);
+		let o = 0;
+		if (dry) {
+			const i = ((gy - at[1] * n) * n + (gz - at[2] * n)) * n + (gx - at[0] * n);
+			o = (dry.uniform ? dry.uniform.occ : dry.occ![i]) / 255;
 		}
-		return Math.max(0, Math.min(most, sy - (k + 0.5))) * voxelStuds(level);
+		return sampleOf(o, iso, o <= iso && pyramid.wet(level, gx, gy, gz));
 	};
+	const depth = (x: number, sy: number, z: number) =>
+		columnDepth(x, sy, z, WATER_DEEPEST / vs, iso, under) * vs;
 	return meshWaterWindow(cx, cy, cz, level, depth, merge);
 }
 
 /**
  * The window's surface, as `side` and `shore` hold it, its samples
- * `level`'s voxels apart; `depthOf` the water under a vertex over sample
- * column (x, z) at sample height sy. Flat tops merged where `merge`.
+ * `level`'s voxels apart; `depthOf` the water under sample column (x, z)
+ * from sample height sy. Flat tops merged where `merge`.
  */
 function meshWaterWindow(
 	cx: number,
@@ -642,7 +652,14 @@ function meshWaterWindow(
 				outNormals[v * 3] = nx / len;
 				outNormals[v * 3 + 1] = ny / len;
 				outNormals[v * 3 + 2] = nz / len;
-				outDepth[v] = depthOf(x + Math.round(px), y + py, z + Math.round(pz));
+				// The four columns round it, by how near each is.
+				let depth = 0;
+				for (let c = 0; c < 4; c++) {
+					const wx = c & 1 ? px : 1 - px;
+					const wz = c & 2 ? pz : 1 - pz;
+					if (wx * wz > 0) depth += wx * wz * depthOf(x + (c & 1), y + py, z + (c >> 1));
+				}
+				outDepth[v] = depth;
 			}
 	if (vertices === 0) return null;
 	let n = 0;
@@ -860,71 +877,74 @@ function dist2(a: number, b: number): number {
 	return dx * dx + dy * dy + dz * dz;
 }
 
-/** Whether voxel (x, y, z) of `chunk`'s grid, its own coordinates, is under water. */
-function wetIn(
-	cache: ChunkCache,
-	cx: number,
-	cy: number,
-	cz: number,
-	x: number,
-	y: number,
-	z: number,
-) {
-	const chunk = cache.get(cx, cy, cz);
-	if (!chunk) return false;
-	if (chunk.uniform) return chunk.uniform.material === WATER;
-	const i = voxelIndex(x, y, z);
-	if (chunk.material![i] === WATER) return true;
-	const l = chunk.liquid?.[i];
-	return !!l;
+/**
+ * A sample by its place in the window's own coordinates, past its floor
+ * too: how solid it is, 0 to 1, and where it is neither ground (past `iso`)
+ * nor under water, that taken from -1.
+ */
+type Under = (x: number, y: number, z: number) => number;
+const sampleOf = (solidity: number, iso: number, wet: boolean) =>
+	solidity > iso || wet ? solidity : -1 - solidity;
+
+/** The grid's own voxels as Under reads them, round chunk (cx, cy, cz). */
+function voxelsUnder(cache: ChunkCache, cx: number, cy: number, cz: number): Under {
+	return (x, y, z) => {
+		const dx = Math.floor(x / CHUNK_SIZE);
+		const dy = Math.floor(y / CHUNK_SIZE);
+		const dz = Math.floor(z / CHUNK_SIZE);
+		const chunk = cache.get(cx + dx, cy + dy, cz + dz);
+		if (!chunk) return sampleOf(0, 0, false);
+		const i = chunk.uniform
+			? 0
+			: voxelIndex(x - dx * CHUNK_SIZE, y - dy * CHUNK_SIZE, z - dz * CHUNK_SIZE);
+		const m = chunk.uniform ? chunk.uniform.material : chunk.material![i];
+		if (m === WATER) return sampleOf(0, 0, true);
+		const o = m === AIR ? 0 : FILL[chunk.uniform?.occupancy ?? chunk.occupancy![i]];
+		return sampleOf(o, 0, !!chunk.liquid?.[i]);
+	};
 }
 
 /**
- * Studs of water under a vertex at sample height `sy` over sample column
- * (sx, sz), the chunk's own coordinates: down the window first, then down
- * the chunks below.
+ * Samples of water under height `sy` of the window's sample column (sx, sz),
+ * `most` at most: down to where the ground's surface crosses between two
+ * samples, or to the floor of the last under water. Where the ground stands
+ * over `sy`, how far, as a depth less than none, two samples at most: so
+ * between a wet column and a dry one it is none about where the shore is.
  */
-function depthUnder(
-	cache: ChunkCache,
-	cx: number,
-	cy: number,
-	cz: number,
+function columnDepth(
 	sx: number,
 	sy: number,
 	sz: number,
+	most: number,
+	iso: number,
+	under: Under,
 ): number {
-	const most = WATER_DEEPEST / VOXEL_STUDS;
-	const x = Math.max(-LEAD, Math.min(CHUNK_SIZE + LEAD - 1, sx));
-	const z = Math.max(-LEAD, Math.min(CHUNK_SIZE + LEAD - 1, sz));
+	const sample = (y: number) => {
+		if (y < -LEAD) return under(sx, y, sz);
+		const i = at(sx, y, sz);
+		return sampleOf(solid[i], iso, side[i] === WET);
+	};
+	/** Where the ground's surface is over sample k, solid `s`, under `over`: as terrainMesh.ts has it. */
+	const surface = (k: number, s: number, over: number) =>
+		iso === 0 ? k + s : k + (s - iso) / (s - (over < 0 ? -1 - over : over));
 	let k = Math.floor(sy);
-	const lowest = Math.floor(sy - most);
-	while (k >= -LEAD && k > lowest && side[at(x, k, z)] === WET) k--;
-	if (k < -LEAD && k > lowest) {
-		// On down through the chunks under this one, a chunk at a time.
-		const gx = cx * CHUNK_SIZE + x;
-		const gz = cz * CHUNK_SIZE + z;
-		const lx = ((gx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-		const lz = ((gz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
-		const ox = Math.floor(gx / CHUNK_SIZE);
-		const oz = Math.floor(gz / CHUNK_SIZE);
-		let g = cy * CHUNK_SIZE + k;
-		while (g > cy * CHUNK_SIZE + lowest) {
-			const oy = Math.floor(g / CHUNK_SIZE);
-			const ly = g - oy * CHUNK_SIZE;
-			const chunk = cache.get(ox, oy, oz);
-			if (chunk?.uniform?.material === WATER) {
-				g -= ly + 1;
-				continue;
-			}
-			if (!wetIn(cache, ox, oy, oz, lx, ly, lz)) break;
-			g--;
-		}
-		k = g - cy * CHUNK_SIZE;
+	let s = sample(k);
+	let over = sample(k + 1);
+	if (s > iso) {
+		if (over <= iso) return Math.min(most, sy - surface(k, s, over));
+		const top = sample(k + 2);
+		return sy - (top > iso ? k + 2 : surface(k + 1, over, top));
 	}
-	return Math.max(0, Math.min(most, sy - (k + 0.5))) * VOXEL_STUDS;
+	const lowest = sy - most - 1;
+	while (s >= 0 && s <= iso && k > lowest) {
+		over = s;
+		s = sample(--k);
+	}
+	const floor = s > iso ? surface(k, s, over) : k + 0.5;
+	return Math.max(0, Math.min(most, sy - floor));
 }
 
-/** A water vertex: position (world studs), normal folded (x, y), depth. */
+/** A water vertex: position (world studs), normal folded (x, y), depth (less than none under a bank). */
 export const WATER_VERTEX = 6;
 
 /** One node of water as the view draws it: one draw, positions in the world. */

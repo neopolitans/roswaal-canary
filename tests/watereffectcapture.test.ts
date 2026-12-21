@@ -684,6 +684,31 @@ describe.skipIf(!found)("WaterEffect on Dawn", () => {
 		v.view.destroy();
 	}, 900_000);
 
+	it("keeps the bands where the lake's depth puts them, however level the eye looks", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [640, 360];
+		const v = await viewOf(place, size);
+		v.view.setTerrain(lake.blocks);
+		v.view.setWaterLook(WATER_DEFAULT);
+		v.view.water.clock = 7;
+		v.view.setWater(lake.water);
+		// One point of deep water in the frame's middle, from over it and from low
+		// across it: the deepest band both times (the lens and the air shift it a little).
+		const at = [170, 64, 128];
+		const over: Camera = { ...CAMERA, eye: [171, 124, 128], at };
+		const low: Camera = { ...CAMERA, eye: [124, 84, 90], at };
+		const middle = [0.47, 0.47, 0.53, 0.53];
+		for (const style of ["Anime", "Cartoon"] as const) {
+			const water = effect(style, { foamWidth: 0, outline: 0, still: true });
+			const lit = { ...lighting, water };
+			const a = meanColour(await v.drawn(lit, over), ...size, middle);
+			const b = meanColour(await v.drawn(lit, low), ...size, middle);
+			for (let k = 0; k < 3; k++) expect(Math.abs(a[k] - b[k])).toBeLessThan(0.06);
+		}
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+	}, 600_000);
+
 	it("draws Sketched and Painted on a SketchbookEffect's paper", async () => {
 		const { place, lighting } = scene(PIER);
 		const size: [number, number] = [1280, 720];

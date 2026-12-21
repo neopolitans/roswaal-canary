@@ -82,8 +82,9 @@ export function useSketchbookEffect(): boolean {
  * lighting effects are. A material's settings within one (`icon:
  * "material"`) wear the icon drawn for them, tinted the same, and an
  * instance's own settings for one (`icon: "style"`) theirs, tinted as the
- * classes of the service they apply within. More of Terrain's Clouds
- * (`icon: "cloud"`) wears the Clouds class's own icon, tinted as the
+ * classes of the service they apply within. What Terrain's Clouds do
+ * (`icon: "clouds"`) wears the icon drawn for it, tinted as the effects are.
+ * A layer more of them (`icon: "cloud"`) wears the Clouds class's own icon, tinted as the
  * classes of the service it applies within. Rain and snow (`icon:
  * "weather"`) wear Material Symbols' rainy, and a look for Terrain's water
  * (`icon: "water"`) Material Symbols' water, tinted the same. Any other,
@@ -96,6 +97,7 @@ export function RoswaalIcon({ size = 15, of }: { size?: number; of?: string }) {
 	if (known?.icon === "effect") return <EffectIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "material") return <MaterialIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "style") return <StyleIcon size={size} within={known.appliesWithin} />;
+	if (known?.icon === "clouds") return <CloudsIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "cloud") return <CloudIcon size={size} within={known.appliesWithin} />;
 	if (known?.icon === "camera")
 		return <CloudIcon size={size} within={known.appliesWithin} of="Camera" />;
@@ -286,6 +288,38 @@ function StyleIcon({ size, within }: { size: number; within: string }) {
 					<g transform="matrix(2.02414,0,0,2.46643,-113.141,-187.882)">
 						<path d="M256,109.504L256,259.107L106.397,259.107L106.397,152.036L158.273,109.477L256,109.504ZM163.374,119.297L118.275,157.043L157.756,157.076C159.245,157.078 160.674,156.593 161.728,155.729C162.782,154.865 163.374,153.693 163.374,152.47L163.374,119.297Z" />
 					</g>
+				</g>
+			</g>
+		</svg>
+	);
+}
+
+/**
+ * Roswaal's icon for what Terrain's Clouds do: assets/Roswaal_CloudEffect.svg,
+ * its paths as drawn (a cloud before another, cut away for the mark at its
+ * foot), in the colour of the classes of the service it works within.
+ */
+function CloudsIcon({ size, within }: { size: number; within: string }) {
+	// A clip is found by its id, and a list draws the same icon many times.
+	const clip = `rki${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+	return (
+		<svg
+			className="icon class-icon roswaal-class-icon"
+			data-purpose={classIconOf(within)?.purpose ?? "light"}
+			viewBox="0 0 512 512"
+			width={size}
+			height={size}
+			fill="currentColor"
+			fillRule="evenodd"
+			aria-hidden
+		>
+			{MARK_AT_FOOT}
+			<clipPath id={clip}>
+				<path d="M131.509,449.36L14.459,449.36L14.459,49.792L501.171,49.792L501.171,278.31C501.171,278.31 231.541,277.953 152.834,277.849C147.181,277.842 141.756,280.082 137.756,284.077C133.756,288.072 131.509,293.493 131.509,299.147L131.509,449.36Z" />
+			</clipPath>
+			<g clipPath={`url(#${clip})`}>
+				<g transform="matrix(1.21502,0,0,1.48899,8.1792,-110.297)">
+					<path d="M109.856,178.624C110.325,142.739 152.314,113.706 203.965,113.706C255.907,113.706 298.078,143.067 298.078,179.232C350.02,179.232 392.191,208.593 392.191,244.758C392.191,253.288 390.743,261.439 388.531,268.916C381.411,293.171 354.834,310.276 324.269,310.276C262.153,310.284 146.246,310.284 83.493,310.284C52.471,310.284 25.624,292.677 18.95,267.955C17,260.743 15.739,252.924 15.739,244.758C15.739,209.84 55.051,181.265 104.515,179.336C135.347,187.11 173.269,211.147 188.974,236.951C183.638,204.755 150.433,179.737 109.856,178.624Z" />
 				</g>
 			</g>
 		</svg>

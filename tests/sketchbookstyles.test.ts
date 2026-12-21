@@ -257,7 +257,9 @@ describe("the classes", () => {
 	it("lists every setting of both per-part classes once, under the effect's headings", () => {
 		for (const known of [STYLE, SMP]) {
 			const groups = settingGroups(known);
-			expect(groups.map((g) => g.category)).toEqual(["Effect", "Lines", "Hatching", "Colour"]);
+			expect(groups.map((g) => g.category)).toEqual([
+				...["Effect", "Lines", "Hatching", "Colour", "Depth", "Motion"],
+			]);
 			const names = groups.flatMap((g) => g.settings.map((s) => s.name));
 			expect([...names].sort()).toEqual(known.settings.map((s) => s.name).sort());
 			expect(new Set(names).size).toBe(names.length);
@@ -298,6 +300,31 @@ describe("the classes", () => {
 			"ShadingStyle",
 			"OverrideWash",
 			"Wash",
+			"OverrideIntensity",
+			"Intensity",
+			"LineInk",
+			"OverrideLineDetail",
+			"LineDetail",
+			"OverrideOutlinesTransparency",
+			"OutlinesTransparency",
+			"HatchBy",
+			"OverrideSpotBlacks",
+			"SpotBlacks",
+			"OverrideSpotColor",
+			"SpotColor",
+			"OverrideShadingTransparency",
+			"ShadingTransparency",
+			"Palette",
+			"OverrideDuotoneDark",
+			"DuotoneDark",
+			"OverrideDuotoneLight",
+			"DuotoneLight",
+			"OverrideColorTransparency",
+			"ColorTransparency",
+			"OverrideAerialPerspective",
+			"AerialPerspective",
+			"OverrideBoil",
+			"Boil",
 		]);
 		for (const s of STYLE.settings) {
 			const effect = EFFECT.settings.find((e) => e.name === s.name);

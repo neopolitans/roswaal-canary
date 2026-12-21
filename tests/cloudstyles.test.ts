@@ -494,6 +494,22 @@ describe("a SketchbookStyle in clouds, in Properties", () => {
 			"ShadingStyle",
 			"OverrideWash",
 			"Wash",
+			"OverrideIntensity",
+			"Intensity",
+			"LineInk",
+			"OverrideOutlinesTransparency",
+			"OutlinesTransparency",
+			"Palette",
+			"OverrideDuotoneDark",
+			"DuotoneDark",
+			"OverrideDuotoneLight",
+			"DuotoneLight",
+			"OverrideColorTransparency",
+			"ColorTransparency",
+			"OverrideAerialPerspective",
+			"AerialPerspective",
+			"OverrideBoil",
+			"Boil",
 		]);
 		const hatch = STYLE.settings.find((s) => s.name === "HatchStyle")!;
 		const width = STYLE.settings.find((s) => s.name === "LineWidth")!;
@@ -586,7 +602,7 @@ describe("a SketchbookStyle in clouds, in Properties", () => {
 		const count = (html: string, text: string) =>
 			html.split(`<span class="place-prop-why">${text}`).length - 1;
 		// LineExtent, LineFade and the rest, under Lines; and of a part the two of LineWidth.
-		expect(count(cloud, "Used on parts, not clouds.")).toBe(9);
+		expect(count(cloud, "Used on parts, not clouds.")).toBe(11);
 		expect(count(cloud, "Used on clouds, not parts.")).toBe(0);
 		expect(count(part, "Used on clouds, not parts.")).toBe(2);
 		expect(count(part, "Used on parts, not clouds.")).toBe(0);

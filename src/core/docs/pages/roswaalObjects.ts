@@ -305,6 +305,13 @@ export function roswaalObjectsPage(): DocPage {
 			},
 			{
 				t: "p",
+				text:
+					"The paper, the page's framing, its focus and fades, the sky, **Reflections**, " +
+					"**NeonBloom**, **BoilRate** and parts' **LineWidth** are the whole page's, and stay " +
+					"on the SketchbookEffect.",
+			},
+			{
+				t: "p",
 				text: "Each setting of a part is found on its own, the first of these that sets it:",
 			},
 			{

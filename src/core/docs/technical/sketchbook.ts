@@ -21,7 +21,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Slots a page has: the page's own, the looks, and the kept one (SKETCHBOOK_SLOTS). */
 	slots: 32,
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
-	slotFloats: 24,
+	slotFloats: 44,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
 	uniformFloats: 152,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
@@ -584,6 +584,15 @@ export function sketchbookPage(): DocPage {
 			{
 				t: "p",
 				text:
+					"A slot holds each setting worked out, the page's own number where the look says " +
+					"nothing of it. A look can have every setting of the effect that a pixel can be told " +
+					"by the surface it shows. The paper, the framing, the fades and the sky are the whole " +
+					"page's. So is Reflections: the place's own shader paints it into the frame before " +
+					"there is a page, with one share for all of it.",
+			},
+			{
+				t: "p",
+				text:
 					"The page that reads slots is a second shader module, built the first time a place " +
 					"has a look of its own or a glow to paint. A page without them reads no texture more " +
 					"and does no work more.",
@@ -597,7 +606,7 @@ export function sketchbookPage(): DocPage {
 					"behind it. The edges pass reads a line where the nearer surface is. So the page " +
 					"finds that owner again: it loads the depth copy at four neighbours, at the edges' " +
 					"own reach, takes the nearest of those and the pixel itself, and reads that pixel's " +
-					"slot for the line's ink and line style. The " +
+					"slot for the line's ink, line style, transparency, boil and palette. The " +
 					"strokes do the same, claiming a pixel only where their surface is the nearer one. " +
 					"The hatching and colour stay the pixel's own.",
 			},
@@ -605,7 +614,9 @@ export function sketchbookPage(): DocPage {
 				t: "p",
 				text:
 					"The edges pass cannot say the owner itself: its four channels are full, and a fifth " +
-					"would need another target and another pipeline. So the page finds it, in four loads.",
+					"would need another target and another pipeline. So the page finds it, in four loads. " +
+					"LineDetail is the exception. It says which folds are lines at all, so where a look " +
+					"has its own, a second edges pipeline reads the slot of the nearest of its taps.",
 			},
 
 			{ t: "h", level: 3, text: "Clouds are inked into the same two inputs" },

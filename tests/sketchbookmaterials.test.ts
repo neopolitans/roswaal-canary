@@ -199,6 +199,31 @@ describe("SketchbookMaterialProperties, the class", () => {
 			"ShadingStyle:enum",
 			"OverrideWash:bool",
 			"Wash:number",
+			"OverrideIntensity:bool",
+			"Intensity:number",
+			"LineInk:enum",
+			"OverrideLineDetail:bool",
+			"LineDetail:number",
+			"OverrideOutlinesTransparency:bool",
+			"OutlinesTransparency:number",
+			"HatchBy:enum",
+			"OverrideSpotBlacks:bool",
+			"SpotBlacks:number",
+			"OverrideSpotColor:bool",
+			"SpotColor:color",
+			"OverrideShadingTransparency:bool",
+			"ShadingTransparency:number",
+			"Palette:enum",
+			"OverrideDuotoneDark:bool",
+			"DuotoneDark:color",
+			"OverrideDuotoneLight:bool",
+			"DuotoneLight:color",
+			"OverrideColorTransparency:bool",
+			"ColorTransparency:number",
+			"OverrideAerialPerspective:bool",
+			"AerialPerspective:number",
+			"OverrideBoil:bool",
+			"Boil:number",
 		]);
 		const of = (name: string) => known.settings.find((s) => s.name === name) as RoswaalSetting;
 		// The styles are the effect's own, with Inherit before them and as the default.
@@ -214,6 +239,9 @@ describe("SketchbookMaterialProperties, the class", () => {
 			"LineFade",
 			"LinePressure",
 			"BrushTexture",
+			"LineInk",
+			"HatchBy",
+			"Palette",
 		]) {
 			expect(of(name)).toMatchObject({ kind: "enum", default: "Inherit" });
 			expect((of(name) as Extract<RoswaalSetting, { kind: "enum" }>).items).toEqual([

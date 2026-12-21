@@ -29,6 +29,7 @@
 import { SCENE_STRIDE } from "../../core/scene.js";
 import {
 	SKETCHBOOK_SLOT_FLOATS,
+	SKETCHBOOK_SLOT_WGSL,
 	SKETCHBOOK_SLOTS,
 	type SketchbookLineControls,
 } from "./sketchbook.js";
@@ -435,7 +436,7 @@ struct Sketch {
 	style: vec4f,
 	viewProj: mat4x4f,
 }
-struct Slot { ink: vec4f, style: vec4f, wash: vec4f, pen: vec4f, lines: vec4f, press: vec4f }
+${SKETCHBOOK_SLOT_WGSL}
 @group(0) @binding(0) var<uniform> sk: Sketch;
 @group(0) @binding(1) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
 `;

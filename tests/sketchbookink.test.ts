@@ -106,8 +106,12 @@ describe("SketchbookEffect's SpotColor", () => {
 	it("is what the page fills spot blacks with, in every page, whatever a part's own LineColor", () => {
 		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
 			expect(wgsl).toContain("spot: vec4f,");
-			const fill = wgsl.slice(wgsl.indexOf("// Spot blacks:"), wgsl.indexOf("// The hatching's layer"));
-			expect(fill).toContain("sk.spot.rgb");
+			const fill = wgsl.slice(
+				wgsl.indexOf("// Spot blacks:"),
+				wgsl.indexOf("// The hatching's layer"),
+			);
+			// The extended page's is its look's own SpotColor (PAGE_SLOT), the page's where it has none.
+			expect(fill).toContain(wgsl === SKETCHBOOK_PAGE_WGSL ? "sk.spot.rgb" : "spotNow.rgb");
 			expect(fill).not.toContain("sk.ink.rgb");
 			expect(fill).not.toContain("inkNow");
 		}
@@ -117,7 +121,10 @@ describe("SketchbookEffect's SpotColor", () => {
 describe("A light ink", () => {
 	/** The page's lines, from where they begin to where their layer is laid. */
 	const lines = (wgsl: string) =>
-		wgsl.slice(wgsl.indexOf("\tlet pen = i32("), wgsl.indexOf("// The lines' layer, over the other two."));
+		wgsl.slice(
+			wgsl.indexOf("\tlet pen = i32("),
+			wgsl.indexOf("// The lines' layer, over the other two."),
+		);
 
 	it("is laid over the page where it is lighter than the page beneath, and as it was where darker", () => {
 		const wgsl = SKETCHBOOK_PAGE_WGSL;
@@ -130,7 +137,8 @@ describe("A light ink", () => {
 		expect(wgsl).toMatch(/let leadOver = lighterInk\([\w.]+, page\);/);
 		expect(wgsl).toMatch(/let focusOver = lighterInk\([\w.]+, page\);/);
 		// Each only where it is: an ink darker than the page is drawn by the arithmetic it always was.
-		for (const over of ["lineOver", "leadOver", "focusOver"]) expect(wgsl).toContain(`if (${over} > 0.0) {`);
+		for (const over of ["lineOver", "leadOver", "focusOver"])
+			expect(wgsl).toContain(`if (${over} > 0.0) {`);
 	});
 
 	it("is a part's own LineColor too, where it has one", () => {
@@ -142,14 +150,20 @@ describe("A light ink", () => {
 
 describe("SketchbookEffect's LineInk", () => {
 	it("is Fixed or Contrast under the lines' heading, after LineColor, Fixed unless set", () => {
-		expect(setting("LineInk")).toMatchObject({ kind: "enum", items: ["Fixed", "Contrast"], default: "Fixed" });
+		expect(setting("LineInk")).toMatchObject({
+			kind: "enum",
+			items: ["Fixed", "Contrast"],
+			default: "Fixed",
+		});
 		expect([...SKETCHBOOK_LINE_INKS]).toEqual(["Fixed", "Contrast"]);
 		const lines = heading("LineInk");
 		expect(lines?.name).toBe("Lines");
 		expect(lines?.settings[lines.settings.indexOf("LineInk") - 1]).toBe("LineColor");
 		expect(SKETCHBOOK_DEFAULTS.lineInk).toBe("Fixed");
 		expect(sketchbookSettings(EFFECT_DEFAULTS).lineInk).toBe("Fixed");
-		expect(sketchbookSettings({ ...EFFECT_DEFAULTS, lineInk: "Contrast" }).lineInk).toBe("Contrast");
+		expect(sketchbookSettings({ ...EFFECT_DEFAULTS, lineInk: "Contrast" }).lineInk).toBe(
+			"Contrast",
+		);
 	});
 
 	it("is told to the page beside the spot blacks' ink, 0 for Fixed", () => {
@@ -160,7 +174,9 @@ describe("SketchbookEffect's LineInk", () => {
 	it("chooses the lines' and the hatching's ink by the colour beneath, and leaves spot blacks theirs", () => {
 		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
 			// The counterpart: the ink's luminance mirrored, its hue kept, the two crossing over softly.
-			expect(wgsl).toContain("let mirrored = clamp(ink + vec3f(1.0 - 2.0 * luma(ink)), vec3f(0.0), vec3f(1.0));");
+			expect(wgsl).toContain(
+				"let mirrored = clamp(ink + vec3f(1.0 - 2.0 * luma(ink)), vec3f(0.0), vec3f(1.0));",
+			);
 			expect(wgsl).toContain("smoothstep(0.36, 0.5, tone)");
 			const chosen = wgsl.match(/= contrastInk\((\w+), luma\(uncoloured\)\);/g) ?? [];
 			expect(chosen).toEqual([
@@ -168,8 +184,15 @@ describe("SketchbookEffect's LineInk", () => {
 				"= contrastInk(lineHere, luma(uncoloured));",
 			]);
 			// Only for Contrast.
-			expect(wgsl.match(/if \(sk\.spot\.w > 0\.5\) \{\s+\w+ = contrastInk/g)).toHaveLength(2);
-			const fill = wgsl.slice(wgsl.indexOf("// Spot blacks:"), wgsl.indexOf("// The hatching's layer"));
+			expect(
+				wgsl.match(
+					/if \((?:sk\.spot\.w|shadeNow\.z|lineContrast) > 0\.5\) \{\s+\w+ = contrastInk/g,
+				),
+			).toHaveLength(2);
+			const fill = wgsl.slice(
+				wgsl.indexOf("// Spot blacks:"),
+				wgsl.indexOf("// The hatching's layer"),
+			);
 			expect(fill).not.toContain("contrastInk");
 		}
 	});

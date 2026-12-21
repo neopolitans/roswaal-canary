@@ -51,10 +51,11 @@ import {
 
 /**
  * What of a style a part's slot holds for some clouds: Keep, the lines'
- * style and ink, the shading's style and the Wash. The hatching is laid on
- * surfaces and the line controls along edges, and a cloud has neither
- * (roswaalObjects.ts's `appliesTo`), so they are left out: clouds alike but
- * for those share a slot. LineStyle None is no outline, and no slot's.
+ * style and ink, how the colour is laid and in what palette, how much of
+ * each is laid, and the boil. The hatching and the spot blacks are laid on
+ * surfaces and the line controls and LineDetail along edges, and a cloud has
+ * neither (roswaalObjects.ts's `appliesTo`), so they are left out: clouds
+ * alike but for those share a slot. LineStyle None is no outline, and no slot's.
  */
 export function cloudInkSet(style: SketchbookMaterialSettings): SketchbookMaterialSettings {
 	const { keep, lineStyle, lineColor, shadingStyle, wash } = style;
@@ -64,8 +65,24 @@ export function cloudInkSet(style: SketchbookMaterialSettings): SketchbookMateri
 		...(lineColor ? { lineColor } : {}),
 		...(shadingStyle ? { shadingStyle } : {}),
 		...(wash !== undefined ? { wash } : {}),
+		...Object.fromEntries(
+			CLOUD_LOOK.flatMap((name) => (style[name] !== undefined ? [[name, style[name]]] : [])),
+		),
 	};
 }
+
+/** The effect's other settings that mean something for a cloud. */
+const CLOUD_LOOK = [
+	"intensity",
+	"lineInk",
+	"outlinesTransparency",
+	"colorTransparency",
+	"palette",
+	"duotoneDark",
+	"duotoneLight",
+	"aerialPerspective",
+	"boil",
+] as const;
 
 /**
  * How wide some clouds' outline is, pixels of a view 1080 high; 0 for none.
@@ -78,8 +95,8 @@ export function cloudInkWidth(
 	style: SketchbookMaterialSettings | undefined,
 	page: Pick<SketchbookSettings, "lineWidth" | "outlinesTransparency">,
 ): number {
-	if (!style || style.keep || style.lineStyle === "None" || page.outlinesTransparency >= 1)
-		return 0;
+	if (!style || style.keep || style.lineStyle === "None") return 0;
+	if ((style.outlinesTransparency ?? page.outlinesTransparency) >= 1) return 0;
 	if (!style.lineStyle && !style.lineColor && style.lineWidth === undefined) return 0;
 	return Math.max(0, style.lineWidth ?? page.lineWidth);
 }
@@ -110,13 +127,16 @@ export function cloudInkSlots(
 	slotOf: (set: SketchbookMaterialSettings) => number,
 ): CloudInkSlots {
 	if (!style) return { own: 0, beside: 0 };
-	const { lineStyle, lineColor, ...fill } = cloudInkSet(style);
-	const own = slotOf({
-		...fill,
-		...(lineStyle ? { lineStyle } : {}),
-		...(lineColor ? { lineColor } : {}),
-	});
-	return { own, beside: lineStyle || lineColor ? slotOf(fill) : own };
+	const set = cloudInkSet(style);
+	const {
+		lineStyle: _style,
+		lineColor: _ink,
+		lineInk: _by,
+		outlinesTransparency: _laid,
+		...fill
+	} = set;
+	const own = slotOf(set);
+	return { own, beside: Object.keys(fill).length < Object.keys(set).length ? slotOf(fill) : own };
 }
 
 /** One sheet as it is inked: which, its slots (0 the page's), and its outline's width (0 none). */

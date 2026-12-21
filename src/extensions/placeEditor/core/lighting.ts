@@ -643,6 +643,21 @@ export interface SketchbookMaterialSettings {
 	lineOvershoot?: number;
 	linePressure?: SketchbookLinePressure;
 	brushTexture?: SketchbookBrushTexture;
+	/** The effect's other settings, each as SketchbookEffectSettings has it. */
+	intensity?: number;
+	lineInk?: SketchbookLineInk;
+	lineDetail?: number;
+	outlinesTransparency?: number;
+	shadingTransparency?: number;
+	colorTransparency?: number;
+	hatchBy?: SketchbookHatchBy;
+	spotBlacks?: number;
+	spotColor?: readonly [number, number, number];
+	palette?: SketchbookPalette;
+	duotoneDark?: readonly [number, number, number];
+	duotoneLight?: readonly [number, number, number];
+	aerialPerspective?: number;
+	boil?: number;
 }
 /** LineInk: LineColor as it is (Fixed), or it and its light counterpart by the page's tone beneath (Contrast). */
 export type SketchbookLineInk = "Fixed" | "Contrast";
@@ -665,6 +680,25 @@ const LINE_STYLES: readonly (SketchbookLineStyle | "None")[] = [
 	"GPen",
 	"None",
 ];
+
+const LINE_INKS: readonly SketchbookLineInk[] = ["Fixed", "Contrast"];
+const HATCH_BY: readonly SketchbookHatchBy[] = ["Tone", "Light"];
+/** The numbers and colours of a per-part level read as they are, and where each goes. */
+const PER_PART_NUMBERS = [
+	["Intensity", "intensity"],
+	["LineDetail", "lineDetail"],
+	["OutlinesTransparency", "outlinesTransparency"],
+	["ShadingTransparency", "shadingTransparency"],
+	["ColorTransparency", "colorTransparency"],
+	["SpotBlacks", "spotBlacks"],
+	["AerialPerspective", "aerialPerspective"],
+	["Boil", "boil"],
+] as const;
+const PER_PART_COLOURS = [
+	["SpotColor", "spotColor"],
+	["DuotoneDark", "duotoneDark"],
+	["DuotoneLight", "duotoneLight"],
+] as const;
 
 /**
  * A per-part level's settings as the renderer reads them, from what it
@@ -691,9 +725,12 @@ export function sketchbookStyleOf(
 	const keep = values.Keep;
 	if (keep === true || keep === "Keep") out.keep = true;
 	else if (keep === "Paint" && paints) out.keep = false;
-	const ink = values.LineColor;
-	if (Array.isArray(ink) && ink.length >= 3)
-		out.lineColor = [ink[0] / 255, ink[1] / 255, ink[2] / 255];
+	const colour = (name: string): [number, number, number] | undefined => {
+		const v = values[name];
+		return Array.isArray(v) && v.length >= 3 ? [v[0] / 255, v[1] / 255, v[2] / 255] : undefined;
+	};
+	const ink = colour("LineColor");
+	if (ink) out.lineColor = ink;
 	const lineStyle = item("LineStyle", LINE_STYLES);
 	if (lineStyle) out.lineStyle = lineStyle;
 	const width = num("LineWidth");
@@ -718,6 +755,21 @@ export function sketchbookStyleOf(
 	if (pressure) out.linePressure = pressure;
 	const brush = item("BrushTexture", BRUSH_TEXTURES);
 	if (brush) out.brushTexture = brush;
+	for (const [name, key] of PER_PART_NUMBERS) {
+		const v = num(name);
+		if (v !== undefined) out[key] = v;
+	}
+	for (const [name, key] of PER_PART_COLOURS) {
+		const v = colour(name);
+		if (v) out[key] = v;
+	}
+	const lineInk = item("LineInk", LINE_INKS);
+	if (lineInk) out.lineInk = lineInk;
+	const hatchBy = item("HatchBy", HATCH_BY);
+	if (hatchBy) out.hatchBy = hatchBy;
+	const palette = values.Palette;
+	if (typeof palette === "string" && palette !== "Inherit")
+		out.palette = palette as SketchbookPalette;
 	return out;
 }
 /**
@@ -837,8 +889,8 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 	for (const [material, own] of usedMaterials(effect))
 		materials[material] = sketchbookStyleOf(overriddenSettings(known, own.values), false);
 	// The Lines heading's settings, each by its name; only where there are
-	// lines to draw, which is where the class applies them.
-	const lined = (v.LineWidth as number) > 0 && (v.OutlinesTransparency as number) < 1;
+	// lines to draw, or a part may have some on a page whose own are left out.
+	const lined = (v.LineWidth as number) > 0;
 	const lines = lined ? sketchbookStyleOf(v) : {};
 	return {
 		intensity: v.Intensity as number,

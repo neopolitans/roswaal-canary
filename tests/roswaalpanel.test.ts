@@ -178,6 +178,33 @@ describe("when a setting does anything", () => {
 			ShadingStyle: "Used when Keep is not Keep.",
 			OverrideWash: "Used when Keep is not Keep.",
 			Wash: "Used when Keep is not Keep and OverrideWash is on.",
+			OverrideIntensity: "Used when Keep is not Keep.",
+			Intensity: "Used when Keep is not Keep and OverrideIntensity is on.",
+			LineInk: "Used when Keep is not Keep.",
+			OverrideLineDetail: "Used when Keep is not Keep.",
+			LineDetail: "Used when Keep is not Keep and OverrideLineDetail is on.",
+			OverrideOutlinesTransparency: "Used when Keep is not Keep.",
+			OutlinesTransparency: "Used when Keep is not Keep and OverrideOutlinesTransparency is on.",
+			HatchBy: "Used when Keep is not Keep and HatchStyle is not None.",
+			OverrideSpotBlacks: "Used when Keep is not Keep.",
+			SpotBlacks: "Used when Keep is not Keep and OverrideSpotBlacks is on.",
+			OverrideSpotColor: "Used when Keep is not Keep.",
+			SpotColor: "Used when Keep is not Keep and OverrideSpotColor is on.",
+			OverrideShadingTransparency: "Used when Keep is not Keep.",
+			ShadingTransparency: "Used when Keep is not Keep and OverrideShadingTransparency is on.",
+			Palette: "Used when Keep is not Keep.",
+			OverrideDuotoneDark: "Used when Keep is not Keep and Palette is Inherit or Duotone.",
+			DuotoneDark:
+				"Used when Keep is not Keep and Palette is Inherit or Duotone and OverrideDuotoneDark is on.",
+			OverrideDuotoneLight: "Used when Keep is not Keep and Palette is Inherit or Duotone.",
+			DuotoneLight:
+				"Used when Keep is not Keep and Palette is Inherit or Duotone and OverrideDuotoneLight is on.",
+			OverrideColorTransparency: "Used when Keep is not Keep.",
+			ColorTransparency: "Used when Keep is not Keep and OverrideColorTransparency is on.",
+			OverrideAerialPerspective: "Used when Keep is not Keep.",
+			AerialPerspective: "Used when Keep is not Keep and OverrideAerialPerspective is on.",
+			OverrideBoil: "Used when Keep is not Keep.",
+			Boil: "Used when Keep is not Keep and OverrideBoil is on.",
 		};
 		expect(said("SketchbookMaterialProperties")).toEqual(perPart);
 		// A style's are the same, and the width of the clouds' outlines.
@@ -254,9 +281,8 @@ describe("when a setting does anything", () => {
 		expect(unmetConditions(hatchBy, values, none)).toHaveLength(1);
 		expect(unmetConditions(hatchBy, values, some)).toEqual([]);
 		// One the material cannot hold is still said.
-		expect(unmetConditions(hatchBy, { ...values, ShadingTransparency: 1 }, some)).toEqual([
-			{ setting: "ShadingTransparency", below: 1 },
-		]);
+		const radius = SKETCH.settings.find((s) => s.name === "InFocusRadius")!;
+		expect(unmetConditions(radius, values, some)).toEqual([{ setting: "FocusDistance", above: 0 }]);
 	});
 });
 

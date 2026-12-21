@@ -858,7 +858,10 @@ describe("SketchbookEffect's line controls, worked out", () => {
 		expect(lines).toContain("i32(penNow + 0.5)");
 		// The owner's ink, as LineInk has it (lineHere), is the lines' throughout.
 		expect(lines).toContain("var lineHere = lineInk;");
-		expect(lines).toContain("mix(lineHere, under, sk.ink.a)");
+		expect(lines).toContain("mix(lineHere, under, lineTint)");
+		// And its boil, its aerial perspective and LineInk; how much of it is laid, and its palette, after.
+		for (const own of ["lineStray", "lineAerial", "lineContrast", "paletteNow = linePalette;"])
+			expect(lines).toContain(own);
 		expect(lines).not.toContain("sk.ink.rgb");
 		expect(lines).not.toContain("inkNow");
 		// The hatching's ink is the pixel's own.

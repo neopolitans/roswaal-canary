@@ -141,7 +141,7 @@ describe("SketchbookEffect's palette and comic settings", () => {
 		});
 		expect(SKETCHBOOK_DEFAULTS.palette).toBe("Natural");
 		// After every style a place may already keep, so none of theirs changes its place.
-		expect(SKETCHBOOK_SHADING_STYLES.at(-1)).toBe("Screentone");
+		expect(SKETCHBOOK_SHADING_STYLES.slice(-2)).toEqual(["Screentone", "Oil"]);
 		expect(SKETCHBOOK_SHADING_STYLES.indexOf("Pastel")).toBe(6);
 		expect(SKETCHBOOK_LINE_STYLES.at(-1)).toBe("GPen");
 		expect(SKETCHBOOK_LINE_STYLES.indexOf("Technical")).toBe(4);

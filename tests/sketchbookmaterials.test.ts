@@ -224,6 +224,12 @@ describe("SketchbookMaterialProperties, the class", () => {
 			"AerialPerspective:number",
 			"OverrideBoil:bool",
 			"Boil:number",
+			"OverrideStrokeSize:bool",
+			"StrokeSize:number",
+			"OverrideStrokeFlow:bool",
+			"StrokeFlow:number",
+			"OverrideImpasto:bool",
+			"Impasto:number",
 		]);
 		const of = (name: string) => known.settings.find((s) => s.name === name) as RoswaalSetting;
 		// The styles are the effect's own, with Inherit before them and as the default.

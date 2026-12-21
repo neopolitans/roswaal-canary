@@ -641,6 +641,10 @@ export interface SketchbookEffectSettings {
 	lineOvershoot?: number;
 	linePressure?: SketchbookLinePressure;
 	brushTexture?: SketchbookBrushTexture;
+	/** ShadingStyle Oil's strokes: their breadth, pixels of a view 1080 high; how far they follow the form, and how thick the paint is, 0 to 1. */
+	strokeSize?: number;
+	strokeFlow?: number;
+	impasto?: number;
 	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
@@ -686,6 +690,9 @@ export interface SketchbookMaterialSettings {
 	duotoneLight?: readonly [number, number, number];
 	aerialPerspective?: number;
 	boil?: number;
+	strokeSize?: number;
+	strokeFlow?: number;
+	impasto?: number;
 }
 /** LineInk: LineColor as it is (Fixed), or it and its light counterpart by the page's tone beneath (Contrast). */
 export type SketchbookLineInk = "Fixed" | "Contrast";
@@ -721,6 +728,9 @@ const PER_PART_NUMBERS = [
 	["SpotBlacks", "spotBlacks"],
 	["AerialPerspective", "aerialPerspective"],
 	["Boil", "boil"],
+	["StrokeSize", "strokeSize"],
+	["StrokeFlow", "strokeFlow"],
+	["Impasto", "impasto"],
 ] as const;
 const PER_PART_COLOURS = [
 	["SpotColor", "spotColor"],
@@ -831,8 +841,15 @@ export type SketchbookShadingStyle =
 	| "InkWash"
 	| "Marker"
 	| "Pastel"
-	| "Screentone";
-export type SketchbookPaperType = "Sketchbook" | "ColdPress" | "HotPress" | "Toned" | "Newsprint";
+	| "Screentone"
+	| "Oil";
+export type SketchbookPaperType =
+	| "Sketchbook"
+	| "ColdPress"
+	| "HotPress"
+	| "Toned"
+	| "Newsprint"
+	| "Canvas";
 export type SketchbookEdgeStyle =
 	| "Ragged"
 	| "Torn"
@@ -961,6 +978,9 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		transitionWidth: v.TransitionWidth as number,
 		skyStyle: v.SkyStyle as SketchbookSkyStyle,
 		seed: sketchbookSeed(effect.inst),
+		strokeSize: v.StrokeSize as number,
+		strokeFlow: v.StrokeFlow as number,
+		impasto: v.Impasto as number,
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),
 		...(lines.lineFade ? { lineFade: lines.lineFade } : {}),
 		...(lines.lineFadeLength !== undefined ? { lineFadeLength: lines.lineFadeLength } : {}),

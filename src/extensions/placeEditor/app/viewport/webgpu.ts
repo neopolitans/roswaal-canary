@@ -10233,7 +10233,8 @@ fn at(c: vec2i) -> u32 {
 						...[settings.colorTransparency, settings.aerialPerspective],
 						...[settings.hatchBy, settings.lineInk, settings.spotBlacks, settings.spotColor],
 						...[settings.palette, settings.duotoneDark, settings.duotoneLight],
-						...[settings.paperType, settings.paperColor],
+						...[settings.paperType, settings.paperColor, settings.shadingStyle === "Oil"],
+						...[settings.strokeSize, settings.strokeFlow, settings.impasto],
 					]
 				: null,
 			clouded ? cloudStyles.map((style) => style ?? null) : null,

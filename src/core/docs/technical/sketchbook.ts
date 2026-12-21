@@ -21,7 +21,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Slots a page has: the page's own, the looks, and the kept one (SKETCHBOOK_SLOTS). */
 	slots: 32,
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
-	slotFloats: 44,
+	slotFloats: 48,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
 	uniformFloats: 152,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
@@ -167,12 +167,12 @@ export function sketchbookPage(): DocPage {
 						"Wash, across then down",
 						"The frame and the depth",
 						"The frame blurred within each surface (RGBA8), half size",
-						"Wash is above 0, or a SketchbookMaterialProperties sets its own Wash",
+						"Wash is above 0, a SketchbookMaterialProperties sets its own Wash, or something is laid in oil",
 					],
 					[
 						"7",
 						"Page",
-						"All of the above, the paper, the bleed texture, the sun's shadow maps",
+						"All of the above, the paper, the bleed texture, oil's strokes, the sun's shadow maps",
 						"The screen",
 						"Always",
 					],
@@ -364,6 +364,41 @@ export function sketchbookPage(): DocPage {
 					"Transparency. Palette comes last, over the finished page: it reads how dark each " +
 					"pixel is beside the bare paper and gives it a mix of two colours. Nothing before it " +
 					"knows of it, so every style works in every palette.",
+			},
+
+			{ t: "h", level: 2, text: "Oil is laid a stroke at a time" },
+			{
+				t: "p",
+				text:
+					"ShadingStyle Oil lays the frame again in brushstrokes. No stroke is worked out for a " +
+					"pixel. A tile of overlapping strokes, 1,024 texels a side, is baked the first time a " +
+					"page asks for oil. Each texel holds the way to the middle of the stroke on top there, " +
+					"that stroke's own number, and the paint's height. " +
+					`${sourceLink("src/extensions/placeEditor/app/viewport/sketchOil.ts")} is all of it.`,
+			},
+			{
+				t: "ol",
+				items: [
+					"**Where.** The pixel reads the tile on the plane its surface most nearly faces, so strokes are stuck to the place. The sky's plane is the directions round the horizon and up, unrolled without changing a stroke's shape.",
+					"**Which way.** StrokeFlow turns strokes along the form: round what stands, along a slope, level in the sky. Near an edge or a shadow they run along it, by the wash's gradient. The tile's strokes lie one way, so four turns of it stand for every direction, and strokes of the nearest two are mixed.",
+					"**How broad.** StrokeSize on the page at any distance, under half that where the tone changes fast. Two sizes are mixed, as the hatching's are.",
+					"**What colour.** The wash, read once at the middle of the stroke, so a stroke is one colour along its length. If the middle is hidden or off the screen, the wash at the pixel.",
+					"**What light.** The height's slope is lit by the sun where it falls on the surface, and by the sky's light where it does not. Impasto scales it.",
+				],
+			},
+			{
+				t: "p",
+				text:
+					"Mixing two sets is always by a stroke's own number: it is wholly there or not. So " +
+					"nothing fades, and as the camera moves one stroke comes or goes at a time. At rest " +
+					"the page is the same every frame.",
+			},
+			{
+				t: "p",
+				text:
+					"The page that lays oil is a third shader module, built with the tile, away from the " +
+					"frame. Until both are ready, what is laid in oil is laid in gouache. A page without " +
+					"oil reads none of it.",
 			},
 
 			{ t: "h", level: 2, text: "The paper is baked once" },
@@ -665,6 +700,7 @@ export function sketchbookPage(): DocPage {
 					["Strokes and combine, one block in seven stroked (2,800 parts)", "0.048 ms", "0.070 ms"],
 					["Page pass alone, Ragged on Ellipse", "0.091 ms", "0.226 ms"],
 					["Page pass alone, Bleed on Splash", "0.102 ms", "0.256 ms"],
+					["Page pass alone, Oil at its defaults (21 Dec 2026)", "0.36 ms", "1.02 ms"],
 				],
 			},
 			{
@@ -713,6 +749,12 @@ export function sketchbookPage(): DocPage {
 						"Watercolour as abstraction, then pigment density (Bousseau et al., 2006)",
 						"The washes, then the pigment over the paper.",
 					],
+					[
+						"Strokes with one colour, picked up at a point (Haeberli, 1990), laid along the gradient (Litwinowicz, 1997), smaller at detail (Hertzmann, 1998)",
+						"Oil's strokes.",
+					],
+					["Strokes stuck to surfaces (Meier, 1996)", "Oil that holds still as the camera moves."],
+					["Paint as a lit height field (Hertzmann, 2002)", "Impasto."],
 				],
 			},
 
@@ -725,6 +767,10 @@ export function sketchbookPage(): DocPage {
 				[
 					"src/extensions/placeEditor/app/viewport/sketchStrokes.ts",
 					"Feature edges, joins, and the strokes and combine passes.",
+				],
+				[
+					"src/extensions/placeEditor/app/viewport/sketchOil.ts",
+					"Oil: the tile of strokes, and the page's lines that lay them.",
 				],
 				[
 					"src/extensions/placeEditor/app/viewport/cloudInk.ts",

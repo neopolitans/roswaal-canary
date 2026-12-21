@@ -184,6 +184,38 @@ export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
 			AerialPerspective: 0.6,
 		},
 	},
+	{
+		name: "Oil painting",
+		description: "Brushstrokes of oil on canvas, following the forms, with no lines.",
+		values: {
+			ShadingStyle: "Oil",
+			PaperType: "Canvas",
+			OutlinesTransparency: 1,
+			HatchStyle: "None",
+			StrokeSize: 22,
+			Impasto: 0.45,
+			EdgeStyle: "Brushed",
+			EdgeFade: 0.15,
+			AerialPerspective: 0.15,
+		},
+	},
+	{
+		name: "Thick oil",
+		description: "Broad strokes of thick oil, their ridges catching the light.",
+		values: {
+			ShadingStyle: "Oil",
+			PaperType: "Canvas",
+			PaperTone: [214, 196, 168],
+			OutlinesTransparency: 1,
+			HatchStyle: "None",
+			Wash: 0.8,
+			StrokeSize: 58,
+			StrokeFlow: 0.7,
+			Impasto: 0.8,
+			EdgeStyle: "Brushed",
+			EdgeFade: 0.2,
+		},
+	},
 ];
 
 /** The presets offered for a Roswaal class, by its name: none for most. */

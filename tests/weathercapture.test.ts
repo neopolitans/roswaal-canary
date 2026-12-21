@@ -893,6 +893,55 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 	);
 
 	it.skipIf(OTHER_TREE)(
+		"keeps the ground under cover dry and bare: a room, a bridge and canopies",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const v = await viewOf(w, h, 21, house());
+			const cases: [string, Settings][] = [
+				["wet", { Precipitation: "Rain", Intensity: 1, Wetness: 1 }],
+				["snowy", { Precipitation: "None", SnowCover: 1 }],
+			];
+			const poses: [string, Camera][] = [
+				["room", camera([9, 8, -6], [-6, 0, 3])],
+				["porch", camera([0, 9, -24], [0, 0, 0])],
+				["front", OUTSIDE],
+				["bridge", camera([-20, 7, 60], [20, 0, 52])],
+				["canopies", CANOPIES],
+			];
+			for (const [pose, c] of poses)
+				for (const [name, settings] of cases) {
+					// Twice: the sky's near maps are drawn over the first's frames.
+					await v.run(lightingWith(settings), c, [3]);
+					const [f] = await v.run(lightingWith(settings), c, [3]);
+					savePng(`cover-${name}-${pose}`, f, w, h);
+				}
+			// Splashes ring open ground, and none of the ground under the bridge's middle.
+			const over = camera([0, 12, 62], [0, 0, 58]);
+			const beside = camera([0, 12, 32], [0, 0, 28]);
+			const rung = async (c: Camera) => {
+				const at = (Splashes: boolean) =>
+					lightingWith({ Precipitation: "Rain", Intensity: 0.001, Wetness: 1, Splashes });
+				await v.run(at(false), c, [3]);
+				const [a] = await v.run(at(false), c, [3]);
+				const [b] = await v.run(at(true), c, [3]);
+				return changed(a, b, boxOf(w, h, 0.3, 0.3, 0.7, 0.7));
+			};
+			const [under, open] = [await rung(over), await rung(beside)];
+			lines.push(
+				`splashes: pixels ringed under the bridge ${under.toFixed(4)}, in the open ${open.toFixed(4)}`,
+			);
+			expect(open).toBeGreaterThan(0.01);
+			expect(under).toBeLessThan(0.001);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			note("cover.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
 		"costs the scene's pass what the budget allows, at 1080p and 2732x2048",
 		{
 			timeout: 900_000,

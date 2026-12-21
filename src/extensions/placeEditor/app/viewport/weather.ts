@@ -498,7 +498,9 @@ fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 		let at = phase * 0.32;
 		let band = 1.0 - smoothstep(0.0, 0.045, abs(r - at));
 		let live = step(h.y, 0.35 + 0.65 * u.weather[1].w);
-		ring = band * (1.0 - phase) * live * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
+		// Not under a roof's edge or a bridge, damp from the sky at its sides but with nothing landing on it.
+		let lands = smoothstep(0.38, 0.55, vis);
+		ring = band * (1.0 - phase) * live * lands * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
 		weatherBend = vec3f(off.x, 0.0, off.y) / max(r, 1e-3) * ring * 0.5;
 	}
 	weatherSnow = snow;
@@ -738,7 +740,8 @@ vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 		float at = phase * 0.32;
 		float band = 1.0 - smoothstep(0.0, 0.045, abs(r - at));
 		float live = step(h.y, 0.35 + 0.65 * weather[1].w);
-		ring = band * (1.0 - phase) * live * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
+		float lands = smoothstep(0.38, 0.55, vis);
+		ring = band * (1.0 - phase) * live * lands * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
 		weatherBend = vec3(off.x, 0.0, off.y) / max(r, 1e-3) * ring * 0.5;
 	}
 	weatherSnow = snow;

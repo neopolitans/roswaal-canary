@@ -1,6 +1,6 @@
 /**
  * Whether the 3D view moves what Workspace.GlobalWind moves (Settings ›
- * Workspace › Preview GlobalWind): off by default, as Studio's editor holds
+ * Experimental › Preview GlobalWind): off by default, as Studio's editor holds
  * Terrain's Clouds and grass still.
  *
  * Kept here and told by the app as the setting changes, as `captureOn` is,

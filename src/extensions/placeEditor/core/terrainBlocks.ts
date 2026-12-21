@@ -94,9 +94,10 @@ export const BLEND_ONE = 3;
 export const BLEND_SHIFT = 24;
 /**
  * A skirt's lower vertex: its level plus one in the blend's second word,
- * past the look's 24 bits; 0 for every other vertex. Terrain's own shaders
- * light it as the surface vertex above it, `skirtStuds(level)` up its
- * normal: a skirt seen through a crack between levels was in the ground's
+ * past the look's 24 bits, in three bits; 0 for every other vertex. The five
+ * above them are how many 32nds of `skirtStuds(level)` it hangs short by
+ * (`skirtShort`). Terrain's own shaders light it as the surface vertex above
+ * it, that far up its normal: a skirt seen through a crack between levels was in the ground's
  * shadow and its sky's, and showed as dark dots along the border.
  */
 export const SKIRT_SHIFT = 24;
@@ -105,6 +106,70 @@ export const SKIRT_SHIFT = 24;
 const WELD = 8;
 /** The offset keeping a welded coordinate positive, in eighths: well past a skirt or a chunk's border. */
 const WELD_OFF = 4096;
+
+/** How many 32nds a skirt of `full` studs hangs short by to hang `length` at most: never none of it. */
+export const skirtShort = (length: number, full: number): number =>
+	Math.min(31, Math.max(0, Math.ceil(32 - (32 * length) / full)));
+
+/**
+ * How far each of `edge`'s vertices may hang its skirt, to `skirt` studs:
+ * half way to the ground's other face, where one is behind it nearer than
+ * that. Ground can be a sheet a stud thick (a shelf under a lake, a bridge):
+ * a whole skirt went through it and stood out of the far side as a wall.
+ * It is looked for among the block's vertices within two skirts of its sides,
+ * where the open edges are, and within a voxel of straight behind.
+ */
+function skirtRoom(
+	edge: readonly number[],
+	pos: Float32Array,
+	nrm: Float32Array,
+	skirt: number,
+): Map<number, number> {
+	const near = skirt / 2;
+	const cell = (v: number, a: number) => Math.floor(pos[v * 3 + a] / skirt);
+	const keyOf = (x: number, y: number, z: number) => (x * 4096 + y) * 4096 + z;
+	const cells = new Map<number, number[]>();
+	const low = [Infinity, Infinity, Infinity];
+	const high = [-Infinity, -Infinity, -Infinity];
+	for (const v of edge)
+		for (let a = 0; a < 3; a++) {
+			low[a] = Math.min(low[a], pos[v * 3 + a]);
+			high[a] = Math.max(high[a], pos[v * 3 + a]);
+		}
+	const inner = (v: number) =>
+		[0, 1, 2].every(
+			(a) => pos[v * 3 + a] > low[a] + skirt * 2 && pos[v * 3 + a] < high[a] - skirt * 2,
+		);
+	for (let v = 0; v < pos.length / 3; v++) {
+		if (inner(v)) continue;
+		const key = keyOf(cell(v, 0), cell(v, 1), cell(v, 2));
+		const list = cells.get(key);
+		if (list) list.push(v);
+		else cells.set(key, [v]);
+	}
+	const room = new Map<number, number>();
+	for (const v of edge) {
+		const [nx, ny, nz] = [nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]];
+		const [cx, cy, cz] = [cell(v, 0), cell(v, 1), cell(v, 2)];
+		let least = skirt;
+		for (let x = cx - 1; x <= cx + 1; x++)
+			for (let y = cy - 1; y <= cy + 1; y++)
+				for (let z = cz - 1; z <= cz + 1; z++)
+					for (const u of cells.get(keyOf(x, y, z)) ?? []) {
+						// Only a face turned the other way: not this one, further along.
+						if (nx * nrm[u * 3] + ny * nrm[u * 3 + 1] + nz * nrm[u * 3 + 2] > -0.2) continue;
+						const dx = pos[u * 3] - pos[v * 3];
+						const dy = pos[u * 3 + 1] - pos[v * 3 + 1];
+						const dz = pos[u * 3 + 2] - pos[v * 3 + 2];
+						const behind = -(nx * dx + ny * dy + nz * dz);
+						if (behind < 0 || behind >= least) continue;
+						const aside = dx * dx + dy * dy + dz * dz - behind * behind;
+						if (aside < near * near) least = behind;
+					}
+		if (least < skirt) room.set(v, least / 2);
+	}
+	return room;
+}
 
 /**
  * Each vertex's first twin: the first vertex at its place (within an
@@ -160,7 +225,8 @@ export function drawnMaterial(id: number, up: number): number {
  * its vertices' normals: where the neighbour is drawn at another level of
  * detail its surface stops short of this one's, and the skirt fills the gap
  * (skirts, as in Ulrich's "Rendering Massive Terrains using Chunked Level
- * of Detail Control", SIGGRAPH 2002). None for a skirt of 0.
+ * of Detail Control", SIGGRAPH 2002). None for a skirt of 0, and shorter
+ * where the ground is thinner than that (`skirtRoom`).
  */
 export function packBlock(
 	key: string,
@@ -278,6 +344,12 @@ export function packBlock(
 		}
 	}
 	// A skirt down from each open edge: two triangles, facing out of the block.
+	const edge = new Set<number>();
+	for (const at of open.values()) {
+		edge.add(tri[at]);
+		edge.add(tri[at - (at % 3) + ((at + 1) % 3)]);
+	}
+	const room = skirtRoom([...edge], pos, nrm, skirt);
 	let i = indexCount;
 	for (const at of open.values()) {
 		const t = Math.floor(at / 3);
@@ -288,13 +360,14 @@ export function packBlock(
 			[next, a],
 			[next + 1, b],
 		]) {
+			const short = skirtShort(room.get(source[from]) ?? skirt, skirt);
 			put(
 				to,
 				source[from],
 				0,
 				blend[from * 2],
-				(blend[from * 2 + 1] & 0xffffff) | ((level + 1) << SKIRT_SHIFT),
-				skirt,
+				(blend[from * 2 + 1] & 0xffffff) | (((short << 3) | (level + 1)) << SKIRT_SHIFT),
+				(skirt * (32 - short)) / 32,
 			);
 			// Its look as the vertex's above it.
 			vertices[to * 6 + 5] = vertices[from * 6 + 5];
@@ -439,7 +512,7 @@ export class TerrainMesher {
 /**
  * How far a level's skirts hang: two of its voxels, past where a coarser
  * neighbour's surface may lie. The shaders' vsTerrain works it out again
- * from the level as 8 << level.
+ * from the level as 8 << level, less what it hangs short by.
  */
 export const skirtStuds = (level: number): number => 2 * voxelStuds(level);
 

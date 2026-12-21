@@ -21,6 +21,7 @@ describe("the pages Settings offers", () => {
 			"Workspace",
 			"Themes",
 			"Docs",
+			"Experimental",
 			"How Roswaal is made",
 			"Licences",
 		]);
@@ -34,6 +35,7 @@ describe("the pages Settings offers", () => {
 			"Workspace",
 			"Themes",
 			"Docs",
+			"Experimental",
 			"How Roswaal is made",
 			"Licences",
 		]);

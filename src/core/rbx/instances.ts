@@ -100,6 +100,12 @@ export type InstanceChange<T = InstanceRef> =
 			before?: T;
 			/** A deleted instance, everything in it, and every value it had. See `Outside`. */
 			tree: RbxInstance;
+			/**
+			 * The tree is a model's, new to the place, rather than one taken from
+			 * it: each instance is given its own ids, what a fresh one starts with
+			 * where the file leaves a property out, and keeps every property it has.
+			 */
+			fresh?: boolean;
 			/** References elsewhere the deletion cleared: each holder's property, at what in `tree`. */
 			repoint?: { holder: T; prop: string; target: RbxInstance }[];
 	  };
@@ -266,6 +272,43 @@ function newProps(doc: RbxDocument, className: string, name: string, ids: Ids): 
 	return props;
 }
 
+/**
+ * Makes a model's tree `doc`'s own: see a restore's `fresh`. A binary place
+ * keeps one column for each property of a class, so a property only the model
+ * has is given to the place's others of the class too, as each starts with it.
+ */
+function freshen(doc: RbxDocument, tree: RbxInstance, ids: Ids): void {
+	const made = new Map<string, RbxInstance[]>();
+	for (const inst of walk([tree])) {
+		const list = made.get(inst.className);
+		if (list) list.push(inst);
+		else made.set(inst.className, [inst]);
+	}
+	for (const [className, list] of made) {
+		const start = newProps(doc, className, className, ids);
+		const chain = classChain(className);
+		const defaults = classDefaults(className, chain) ?? baseDefaults(chain);
+		const types = new Map([...start].map(([key, prop]) => [key, prop.type]));
+		for (const inst of list)
+			for (const [key, prop] of inst.props) if (!types.has(key)) types.set(key, prop.type);
+		const given = (key: string, type: Prop["type"]): Prop => {
+			const held = start.get(key) ?? defaults.get(key);
+			return held?.type === type ? held : { type, value: blank(type) };
+		};
+		for (const inst of list) {
+			for (const [key, type] of types)
+				if (inst.props.get(key)?.type !== type) inst.props.set(key, given(key, type));
+			inst.props.set("Name", { type: types.get("Name")!, value: utf8.encode(inst.name) });
+			renew(inst.props, ids);
+		}
+		if (doc.format !== "binary") continue;
+		for (const other of doc.instances)
+			if (other.className === className)
+				for (const [key, type] of types)
+					if (!other.props.has(key)) other.props.set(key, given(key, type));
+	}
+}
+
 /** `name`, or `name` numbered where a child of `parent` has it already. */
 const freeNameIn = (parent: RbxInstance, name: string) =>
 	nextFreeName(
@@ -392,6 +435,7 @@ function apply(
 		}
 		case "restore": {
 			const { tree, parent, before } = change;
+			if (change.fresh) freshen(doc, tree, ids);
 			attach(tree, parent, before);
 			// Peers in a binary place share one column for each property: the
 			// instance back takes the columns its class has now, as a new one does.

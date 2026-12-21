@@ -16,6 +16,7 @@ import { DEMO_PROJECTS } from "../src/core/demoProjects.js";
 import { BUILTIN_NODES, createRegistry } from "../src/core/nodes/index.js";
 import { projectKind, projectTags } from "../src/core/projectKind.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
+import { modelBox } from "../src/core/rbx/model.js";
 import type { NodeScript } from "../src/core/schema.js";
 import { sceneCamera } from "../src/extensions/placeEditor/core/scene.js";
 import { inspectFolder } from "../src/server/app.js";
@@ -117,5 +118,39 @@ describe("a project's tile", () => {
 			if (before) Object.defineProperty(globalThis, "localStorage", before);
 			else delete (globalThis as { localStorage?: unknown }).localStorage;
 		}
+	});
+});
+
+describe("the Cliffside tiles", () => {
+	const doc = readRbx(new Uint8Array(read("cliffside-tiles", "CliffsideTiles.rbxm")));
+	const tiles = [...walk(doc.roots)].filter(
+		(one) => one.className === "Model" && /^[A-Z][a-z]+_\d+x\d+x\d+/.test(one.name),
+	);
+
+	it("is the 105 its readme says, each named once and in one folder", () => {
+		expect(doc.roots.map((one) => one.name)).toEqual(["CliffsideTiles"]);
+		expect(tiles).toHaveLength(105);
+		expect(new Set(tiles.map((one) => one.name)).size).toBe(105);
+	});
+
+	it("has each tile inside its block, its pivot at the block's low corner on a 4-stud grid", () => {
+		for (const tile of tiles) {
+			const pivot = tile.props.get("WorldPivotData")?.value as { position: number[] };
+			const [, ...block] = /_(\d+)x(\d+)x(\d+)/.exec(tile.name)!;
+			const box = modelBox(tile)!;
+			for (let a = 0; a < 3; a++) {
+				expect(Math.abs(pivot.position[a] % 4), tile.name).toBeCloseTo(0, 3);
+				const low = box.centre[a] - box.size[a] / 2 - pivot.position[a];
+				expect(low, `${tile.name} ${"XYZ"[a]}`).toBeGreaterThanOrEqual(-0.05);
+				expect(low + box.size[a], `${tile.name} ${"XYZ"[a]}`).toBeLessThanOrEqual(
+					Number(block[a]) + 0.05,
+				);
+			}
+		}
+	});
+
+	it("is plain parts, which draw without signing in", () => {
+		const classes = new Set([...walk(doc.roots)].map((one) => one.className));
+		expect([...classes].sort()).toEqual(["Folder", "Model", "Part"]);
 	});
 });

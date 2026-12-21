@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.169.0",
+	version: "0.170.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.170.0",
+			roswaal: "1.1.0-rc.17",
+			date: "2026-12-21",
+			text: "A model file dropped on the 3D view goes in Workspace (placeModels.ts's offerModels, taken by DataModel's tree). insertSpot puts a box whose half diagonal is past INSERT_DISTANCE one and a half times that far out, whatever the centre ray meets, so a large model is seen whole. terrainBlocks.ts's skirtRoom hangs a skirt no farther than half way to the ground's other face, where it went through sheets thinner than its 8 studs and out of the far side (18,781 ends in the open over Cliffside Haven, now 173 of 1.3 million); how much shorter is five bits over the level in the blend's second word, which vsTerrain and WebGL2's read.",
+		},
 		{
 			version: "0.169.0",
 			roswaal: "1.1.0-rc.16",

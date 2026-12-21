@@ -111,7 +111,7 @@ export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceI
 export interface RowMenuEntry {
 	label: string;
 	icon: IconName;
-	action: "add" | "pin" | "rename" | "duplicate" | "delete";
+	action: "add" | "insert" | "save" | "pin" | "rename" | "duplicate" | "delete";
 	danger?: boolean;
 }
 
@@ -130,6 +130,10 @@ export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 			...pin,
 			{ label: "Rename", icon: "rename", action: "rename" },
 			{ label: "Duplicate", icon: "duplicate", action: "duplicate" },
+		],
+		[
+			{ label: "Insert model…", icon: "folderOpen", action: "insert" },
+			{ label: "Save as model…", icon: "save", action: "save" },
 		],
 		[{ label: "Delete", icon: "remove", action: "delete", danger: true }],
 	];

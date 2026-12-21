@@ -3298,7 +3298,7 @@ struct VOut {
 	// it hangs from, not in the ground's shadow. Its depth is the clip's alone.
 	let skirt = blend.y >> 24u;
 	if (skirt > 0u) {
-		o.world = o.world + o.normal * f32(8u << (skirt - 1u));
+		o.world = o.world + o.normal * f32(8u << ((skirt & 7u) - 1u)) * (1.0 - f32(skirt >> 3u) / 32.0);
 		o.local = o.world;
 	}
 	let corner = blend.x >> 24u;

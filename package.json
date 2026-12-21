@@ -1,6 +1,6 @@
 {
   "name": "roswaal",
-  "version": "1.1.0-rc.16",
+  "version": "1.1.0-rc.17",
   "private": true,
   "license": "0BSD",
   "type": "module",
@@ -35,6 +35,7 @@
     "docs:coverage": "tsx scripts/docs-coverage.mjs",
     "demo:lune": "tsx scripts/build-lune-demo.mjs",
     "example:pack": "tsx scripts/pack-example.mjs",
+    "example:tiles": "tsx scripts/pack-tiles.mjs",
     "demo:fold": "tsx scripts/fold-demo-layout.mjs",
     "dev:site": "vite --config vite.web.config.ts",
     "build:site": "tsc --noEmit && vite build --config vite.web.config.ts",

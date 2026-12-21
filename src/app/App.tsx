@@ -164,6 +164,7 @@ import {
 	setPlaceInFront,
 	watchPlaceFocus,
 } from "./placeHistory.js";
+import { carriesFiles, modelsAmong, offerModels } from "./placeModels.js";
 import { placeClassAt, readInstances, readOutline, rememberOutline } from "./placeOutline.js";
 import {
 	PlaceRefusal,
@@ -383,12 +384,12 @@ export function App() {
 	// Ctrl+Z undoes the place while its tab is in front, or Explorer or Properties was last clicked.
 	useEffect(() => setPlaceInFront(placeDoc !== null), [placeDoc]);
 	useEffect(() => watchPlaceFocus(), []);
-	// Settings › Workspace › Roswaal objects, for DataModel and Properties.
+	// Settings › Experimental › Roswaal objects, for DataModel and Properties.
 	useEffect(() => setRoswaalObjectsOn(prefs.roswaalObjects), [prefs.roswaalObjects]);
 	useEffect(() => setSketchbookEffectOn(prefs.sketchbookEffect), [prefs.sketchbookEffect]);
-	// Settings › Workspace › Capture, for the 3D view's bar.
+	// Settings › Experimental › Capture, for the 3D view's bar.
 	useEffect(() => setCaptureOn(prefs.capture), [prefs.capture]);
-	// Settings › Workspace › Preview GlobalWind, for the 3D view.
+	// Settings › Experimental › Preview GlobalWind, for the 3D view.
 	useEffect(() => setPreviewGlobalWindOn(prefs.previewGlobalWind), [prefs.previewGlobalWind]);
 	const layout = prefs.layout;
 	/**
@@ -629,6 +630,37 @@ export function App() {
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
 	}, [hasPlace, viewport, dataModelPanelNow, revealPanel, showingEditor]);
+	// A model file dropped on the 3D view goes in Workspace. A row of DataModel's
+	// takes its own drops, and answers for them first.
+	useEffect(() => {
+		if (!hasPlace) return;
+		const onView = (e: DragEvent) =>
+			carriesFiles(e.dataTransfer) &&
+			e.target instanceof Element &&
+			e.target.closest(".viewport") !== null;
+		const over = (e: DragEvent) => {
+			if (!onView(e)) return;
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+		};
+		const drop = (e: DragEvent) => {
+			if (!onView(e)) return;
+			e.preventDefault();
+			const models = modelsAmong(e.dataTransfer?.files);
+			if (models.length === 0 || offerModels(models) === "taken") return;
+			if (dataModelPanelNow) revealPanel("datamodel");
+			else {
+				setPlaceSeen(true);
+				revealPanel("tree");
+			}
+		};
+		addEventListener("dragover", over);
+		addEventListener("drop", drop);
+		return () => {
+			removeEventListener("dragover", over);
+			removeEventListener("drop", drop);
+		};
+	}, [hasPlace, dataModelPanelNow, revealPanel]);
 	// The same function while the place is: a new one each render undid the
 	// DataModel tree's memo, and every row was drawn again with the shell.
 	const placeFile = project?.place ?? null;

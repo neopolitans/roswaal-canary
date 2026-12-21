@@ -12,12 +12,10 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { constants, zstdCompressSync } from "node:zlib";
 
 import { encodeAttributes } from "../src/core/rbx/attributes.ts";
-import { chunkData, readChunks } from "../src/core/rbx/chunks.ts";
 import { readRbx, walk } from "../src/core/rbx/index.ts";
-import { writeBinaryPlace } from "../src/core/rbx/serialize.ts";
+import { packZstd, withoutIds } from "./lib/packPlace.mjs";
 
 const [from, to, models = "", pose = ""] = process.argv.slice(2);
 if (!from || !to) throw new Error("From which place, and to where?");
@@ -38,8 +36,8 @@ for (const name of ["ServerStorage", "ReplicatedStorage", "TestService", "Insert
 doc.instances = doc.instances.filter((one) => !gone.has(one));
 doc.instances.forEach((one, i) => {
 	one.ref = i;
-	for (const id of ["UniqueId", "HistoryId", "SourceAssetId"]) one.props.delete(id);
 });
+withoutIds(doc.instances);
 
 if (pose) {
 	const [x, y, z, pitch, yaw, orbit] = pose.split(",").map(Number);
@@ -63,23 +61,7 @@ if (pose) {
 	});
 }
 
-const plain = writeBinaryPlace(doc);
-const parts = [plain.subarray(0, 32)];
-for (const chunk of readChunks(plain)) {
-	const data = chunkData(chunk);
-	const packed = zstdCompressSync(data, {
-		params: { [constants.ZSTD_c_compressionLevel]: 19 },
-	});
-	if (chunk.compressed === 0 || packed.length >= chunk.whole.length - 16) {
-		parts.push(chunk.whole);
-		continue;
-	}
-	const head = Buffer.from(chunk.whole.subarray(0, 16));
-	head.writeUInt32LE(packed.length, 4);
-	head.writeUInt32LE(data.length, 8);
-	parts.push(head, packed);
-}
-const bytes = Buffer.concat(parts);
+const bytes = packZstd(doc);
 let count = 0;
 for (const _ of walk(readRbx(new Uint8Array(bytes)).roots)) count++;
 writeFileSync(to, bytes);

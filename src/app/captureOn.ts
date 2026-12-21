@@ -1,5 +1,5 @@
 /**
- * Whether the 3D view's bar has its Capture button (Settings › Workspace ›
+ * Whether the 3D view's bar has its Capture button (Settings › Experimental ›
  * Capture): on by default.
  *
  * Kept here and told by the app as the setting changes, as

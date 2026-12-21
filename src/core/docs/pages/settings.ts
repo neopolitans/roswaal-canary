@@ -411,6 +411,40 @@ export function settingsPage(): DocPage {
 				text: "**Wires, node corners and the grid change how a graph looks, never what it compiles to.**",
 			},
 
+			{ t: "h", level: 2, text: "Experimental" },
+			{
+				t: "p",
+				text:
+					"New in Roswaal, and still changing. A switch moves to its own page once it is " +
+					"settled. Kept in the browser, as preferences are.",
+			},
+			{
+				t: "table",
+				head: ["Setting", "What it does"],
+				rows: [
+					[
+						"1.2.0 layout",
+						"The Build button and each tab's analysis dot, as 1.2.0 will have them. On the canary site only, where it is on by default.",
+					],
+					[
+						"Roswaal objects",
+						"On by default. Roswaal's own effects in a place, such as SSREffect, are shown by their class, added and drawn. Off, each shows as the Folder it is. See [Roswaal objects](roswaal-objects).",
+					],
+					[
+						"Sketchbook effect",
+						"On by default. A SketchbookEffect in a place is drawn in the 3D view. Needs Roswaal objects on.",
+					],
+					[
+						"Capture",
+						"On by default. A Capture button in the 3D view's bar takes a screenshot or a video of the place, without the editor's marks.",
+					],
+					[
+						"Preview GlobalWind",
+						"Off by default. Clouds drift and grass sways with Workspace.GlobalWind, as in a running experience.",
+					],
+				],
+			},
+
 			{ t: "h", level: 2, text: "Themes" },
 			{
 				t: "p",

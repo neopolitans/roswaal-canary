@@ -152,7 +152,7 @@ export function roswaalObjectsPage(): DocPage {
 				t: "note",
 				kind: "info",
 				text:
-					"Roswaal objects are on by default. **Settings › Workspace › Roswaal objects** and " +
+					"Roswaal objects are on by default. **Settings › Experimental › Roswaal objects** and " +
 					"**Sketchbook effect** turn them off.",
 			},
 			{
@@ -390,7 +390,7 @@ export function roswaalObjectsPage(): DocPage {
 				t: "p",
 				text:
 					"GlobalWind moves clouds only in a running experience, so Studio's editor and Roswaal " +
-					"show them still. **Settings › Workspace › Preview GlobalWind** moves them in the 3D " +
+					"show them still. **Settings › Experimental › Preview GlobalWind** moves them in the 3D " +
 					"view as a running experience would. **Wind** `Off` keeps this effect's clouds still " +
 					"with the preview on, and `Always` moves them with it off.",
 			},
@@ -492,7 +492,7 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"**Wind** follows GlobalWind as a CloudEffect's does, with **Settings › Workspace › " +
+					"**Wind** follows GlobalWind as a CloudEffect's does, with **Settings › Experimental › " +
 					"Preview GlobalWind**. Under a SketchbookEffect, rain is inked as dashes and snow as rings.",
 			},
 

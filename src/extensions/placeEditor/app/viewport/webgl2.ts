@@ -1292,7 +1292,7 @@ void main() {
 		// A skirt's lower vertex lit as the surface above it, as WebGpuView's vsTerrain.
 		uint skirt = blend.y >> 24u;
 		if (skirt > 0u) {
-			vWorld += vNormal * float(8u << (skirt - 1u));
+			vWorld += vNormal * float(8u << ((skirt & 7u) - 1u)) * (1.0 - float(skirt >> 3u) / 32.0);
 			vLocal = vWorld;
 		}
 		// Its corner of a triangle whose materials differ, as a weight, and the triangle's other looks.

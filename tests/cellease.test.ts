@@ -134,6 +134,8 @@ describe("the place's shader", () => {
 	 * The display curve lost its two colour matrices, which Studio's has not,
 	 * and all but metal shows a trace of the sky's light (sheen, where the
 	 * selection's colour lay unread; 1.1.0-rc.12, 21 Dec 2026).
+	 * vsTerrain reads how much shorter a skirt in thin ground hangs from five
+	 * bits over its level (1.1.0-rc.17, 21 Dec 2026); no other entry changed.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -142,12 +144,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			101675,
-			"b27afa93663268fd60b6683cee9f2f51c4af5b2587d48ee56692d379b9fcfd60",
+			101716,
+			"65ed8cdfa0c87d34fe7fc1708eb816b6f40a6ff53fdc68a3950496ea61e9ada2",
 		]);
 		expect(hash(true)).toEqual([
-			101691,
-			"d34b2dc6ec89867af9220969287f94f1d0386045d4e703259ebeb11e863ae331",
+			101732,
+			"3b182e45b4c9b59ad7e3ec1c06f64cb96923b3646a46310dfd189577ab3ac300",
 		]);
 	});
 });

@@ -203,9 +203,18 @@ describe("a row's menu", () => {
 			"Pin in a window",
 			"Rename",
 			"Duplicate",
+			"Insert model…",
+			"Save as model…",
 			"Delete",
 		]);
-		expect(labels(false)).toEqual(["Add Child…", "Rename", "Duplicate", "Delete"]);
+		expect(labels(false)).toEqual([
+			"Add Child…",
+			"Rename",
+			"Duplicate",
+			"Insert model…",
+			"Save as model…",
+			"Delete",
+		]);
 		for (const known of Object.values(ROSWAAL_CLASSES))
 			expect(labels(true).some((label) => label.includes(known.name))).toBe(false);
 	});

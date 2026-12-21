@@ -45,7 +45,7 @@ export function useRoswaalObjects(): boolean {
 }
 
 /**
- * Whether a SketchbookEffect is drawn (Settings › Workspace › Sketchbook
+ * Whether a SketchbookEffect is drawn (Settings › Experimental › Sketchbook
  * effect): its own setting, on by default, told and asked as the one above
  * is, so the 3D view follows it at once.
  */

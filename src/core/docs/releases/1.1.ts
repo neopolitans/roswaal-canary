@@ -9,6 +9,24 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.17",
+		date: "2026-12-21",
+		headline:
+			"Release candidate 17: Models in and out of a place, and a set of tiles to build with.",
+		added: [
+			"Insert model… on an instance's menu in DataModel puts a .rbxm or .rbxmx in it. A file can be dragged onto a row or onto the 3D view too.",
+			"Save as model… downloads an instance, or every one picked, as a .rbxm.",
+			"Cliffside tiles: the 105 building tiles Cliffside Haven is made from, as a .rbxm under 0BSD.",
+		],
+		changed: [
+			"Roswaal objects, Sketchbook effect, Capture and Preview GlobalWind are on a page of their own in Settings, Experimental.",
+		],
+		fixed: [
+			"Dark walls no longer stand in water, or out of other thin terrain, along straight lines.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.16",
 		date: "2026-12-21",
 		headline: "Release candidate 16: A gallery of projects and examples, on the Roswaal mark.",

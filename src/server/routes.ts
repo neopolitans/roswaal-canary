@@ -92,6 +92,7 @@ import {
 	type KeptDocument,
 	placedAt,
 } from "../core/rbx/instances.js";
+import { isModelFile, placeModel, readModel, writeModel } from "../core/rbx/model.js";
 import {
 	type LeftRow,
 	leftRows,
@@ -1561,6 +1562,13 @@ export class ApiSession {
 			 * and links the deletion cleared. A move given `before` goes in
 			 * front of that child rather than last.
 			 *
+			 * A `model` puts what a `.rbxm` or `.rbxmx` holds, its bytes as `data`
+			 * and named `fileName`, in the instance at `index`: several at its top
+			 * in a Folder named for the file. With `at` (X Y Z) the middle of its
+			 * parts goes there, to the nearest stud; without, where the file has
+			 * it. `leftOut` is
+			 * the kinds of property in it that are not read.
+			 *
 			 * A `transform` moves `items` (parts and Models) by `by`, a CFrame
 			 * the world is turned and moved by, as a drag in the place editor
 			 * does: each part's CFrame and each Model's WorldPivot. Its undo, and
@@ -1583,6 +1591,8 @@ export class ApiSession {
 					tree?: unknown;
 					repoint?: unknown;
 					links?: unknown;
+					data?: unknown;
+					fileName?: string;
 					items?: unknown;
 					by?: unknown;
 					sets?: unknown;
@@ -1611,6 +1621,8 @@ export class ApiSession {
 				const numbered = body.numbered === true ? { numbered: true } : {};
 				let change: InstanceChange;
 				let links: LostLinks = [];
+				// Kinds of property in a model that are not read, so not brought in.
+				let leftOut: string[] = [];
 				switch (body.kind) {
 					case "add":
 						if (body.roswaal !== undefined) {
@@ -1669,10 +1681,27 @@ export class ApiSession {
 						change = { kind: "restore", parent: inst.ref!, tree, repoint, ...sibling };
 						break;
 					}
+					case "model": {
+						const name = path.basename(need(text(body.fileName), "fileName")).trim();
+						if (!isModelFile(name))
+							throw new HttpError(400, `${name} is not a model: choose a .rbxm or .rbxmx file.`);
+						const data = bytesOf(body.data, "data", "Pass the model's bytes as `data`.");
+						try {
+							const model = readModel(data, name, loaded.doc.format);
+							leftOut = model.leftOut;
+							const spot = body.at;
+							if (Array.isArray(spot) && spot.length === 3 && spot.every(Number.isFinite))
+								placeModel(model.tree, spot);
+							change = { kind: "restore", fresh: true, parent: inst.ref!, tree: model.tree };
+						} catch (err) {
+							throw new HttpError(422, `${name} could not be read: ${errorMessage(err)}.`);
+						}
+						break;
+					}
 					default:
 						throw new HttpError(
 							400,
-							"`kind` is add, delete, move, duplicate, restore, transform or frames.",
+							"`kind` is add, delete, move, duplicate, restore, model, transform or frames.",
 						);
 				}
 
@@ -1754,7 +1783,40 @@ export class ApiSession {
 					...(await this.placeAnswer(project, file, now)),
 					...(index === -1 ? {} : { index }),
 					...(undo ? { undo } : {}),
+					...(leftOut.length ? { leftOut } : {}),
 				};
+			},
+
+			/**
+			 * The instances at `indexes`, and everything inside each, as a model
+			 * file's bytes: unsaved edits and all, the place left as it is. A
+			 * reference to something outside the file is written as nil. A 422 for
+			 * a service, and a 409 when the place has changed since `stamp`.
+			 */
+			"POST /place/model": async (req) => {
+				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
+					const inst = typeof index === "number" ? loaded.order[index] : undefined;
+					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+					return inst;
+				});
+				if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+				try {
+					return {
+						name: picked[0].name,
+						data: writeModel(picked),
+						leftOut: [...loaded.doc.undecoded.keys()].sort(),
+					};
+				} catch (err) {
+					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
+					throw err;
+				}
 			},
 
 			/**

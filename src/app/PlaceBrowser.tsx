@@ -131,6 +131,14 @@ import {
 	setPlaceStepper,
 	undoKey,
 } from "./placeHistory.js";
+import {
+	carriesFiles,
+	MODEL_FILES,
+	modelSpot,
+	modelsAmong,
+	setModelTaker,
+	takePendingModels,
+} from "./placeModels.js";
 import { currentOutline, rememberOutline } from "./placeOutline.js";
 import {
 	isMove,
@@ -177,6 +185,7 @@ import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
 import { ValuePicker } from "./ValuePicker.jsx";
+import { download } from "./zip.js";
 
 /** Where the services added to Explorer by hand are kept: per project and place, in this browser. */
 const ADDED_SERVICES_KEY = "roswaal.explorerServices";
@@ -996,6 +1005,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						after: () => {
 							followChange(answer, moved);
 							onChanged?.(answer.stamp);
+							if (answer.leftOut?.length)
+								showToast({
+									title: "Some properties were left out",
+									detail: `Roswaal does not read these kinds: ${answer.leftOut.join(", ")}.`,
+									tone: "warn",
+								});
 						},
 					};
 				});
@@ -1282,6 +1297,73 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		if (waiting) insertNow.current(waiting.picked);
 	}, [place]);
 
+	/** Models put in the instance at `index`, one after another, each a step to undo. */
+	const insertModels = useCallback(
+		async (files: readonly File[], index: number) => {
+			if (files.length === 0 || !placeRef.current) return;
+			if (!editable) {
+				showToast({ title: "The model was not inserted", detail: TURN_ON, tone: "warn" });
+				return;
+			}
+			const into = pathTo(placeRef.current.outline.nodes, index);
+			if (!(await begin())) return;
+			for (const file of files) {
+				const data = new Uint8Array(await file.arrayBuffer());
+				// Read again for each: the one before numbered the instances anew.
+				const now: Loaded | null = placeRef.current;
+				const parent = now ? indexAt(now.outline.nodes, into) : null;
+				if (!now || parent === null) return;
+				// In Workspace, in front of the 3D view's camera as a new part is;
+				// anywhere else, where the file has it.
+				const at =
+					into[0] === "Workspace" ? await modelSpot(data, file.name, props.placeInFront) : null;
+				await change(
+					{ kind: "model", index: parent, fileName: file.name, data, ...(at ? { at } : {}) },
+					now,
+				);
+				// The next is read from the rows this one makes, once they are drawn.
+				for (let i = 0; i < 50 && placeRef.current === now; i++)
+					await new Promise((r) => setTimeout(r, 40));
+			}
+		},
+		[editable, begin, change, props.placeInFront],
+	);
+	/** Dropped on the 3D view: into Workspace. */
+	const takeModels = useRef<(files: File[]) => boolean>(() => false);
+	takeModels.current = (files) => {
+		if (!nodes) return false;
+		const workspace = insertParent(nodes, classOf, null);
+		if (workspace === null) return false;
+		void insertModels(files, workspace);
+		return true;
+	};
+	useEffect(() => setModelTaker((files) => takeModels.current(files)), []);
+	useEffect(() => {
+		if (!place) return;
+		const waiting = takePendingModels();
+		if (waiting) takeModels.current(waiting);
+	}, [place]);
+	/** Where Insert model…'s picker puts what is picked. */
+	const modelInput = useRef<HTMLInputElement>(null);
+	const modelInto = useRef<number | null>(null);
+
+	/** The rows at `indexes` as a model file, downloaded. */
+	const saveModel = useCallback(async (indexes: number[], stamp: string) => {
+		try {
+			const made = await api.placeModel(stamp, indexes);
+			const file = `${made.name.replace(/[^\w .()-]+/g, "-").trim() || "Model"}.rbxm`;
+			download(new Blob([made.data]), file);
+			if (made.leftOut.length)
+				showToast({
+					title: `Saved **${file}**`,
+					detail: `Not in it, as Roswaal does not read these kinds of property: ${made.leftOut.join(", ")}.`,
+					tone: "warn",
+				});
+		} catch (err) {
+			showToast({ title: "The model was not saved", detail: errorMessage(err), tone: "warn" });
+		}
+	}, []);
+
 	const remove = useCallback(
 		async ({ index, stamp }: PlaceRead) => {
 			// The rows this was made with are the ones `index` was read from, or nothing is asked.
@@ -1454,6 +1536,12 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								setDropAt(null);
 							}}
 							onDragOver={(e) => {
+								if (carriesFiles(e.dataTransfer)) {
+									e.preventDefault();
+									e.dataTransfer.dropEffect = "copy";
+									setDropAt(i);
+									return;
+								}
 								const from = dragging.current;
 								if (from === null || from.stamp !== place.stamp || !canDrop(from.index, i)) return;
 								e.preventDefault();
@@ -1464,6 +1552,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							onDrop={(e) => {
 								const held = dragging.current;
 								setDropAt(null);
+								if (carriesFiles(e.dataTransfer)) {
+									e.preventDefault();
+									void insertModels(modelsAmong(e.dataTransfer.files), i);
+									return;
+								}
 								// Both rows as this version numbers them: the one dragged is
 								// followed here by `show`, or the drag is let go.
 								if (held === null || held.stamp !== place.stamp || !canDrop(held.index, i)) return;
@@ -1528,7 +1621,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, rename, duplicate, delete"
+									title="Add a child, insert or save a model, rename, duplicate, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -1552,6 +1645,19 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					{stepping ? "Changing the place…" : refusal}
 				</p>
 			)}
+
+			<input
+				ref={modelInput}
+				type="file"
+				accept={MODEL_FILES}
+				multiple
+				hidden
+				onChange={(event) => {
+					const files = modelsAmong(event.target.files);
+					event.target.value = "";
+					if (modelInto.current !== null) void insertModels(files, modelInto.current);
+				}}
+			/>
 
 			{pickingService && (
 				<ServicePicker
@@ -1578,6 +1684,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 									: {};
 						const runs: Record<RowMenuEntry["action"], () => void> = {
 							add: () => setAdding({ stamp: place.stamp, index: i }),
+							insert: () => {
+								modelInto.current = i;
+								modelInput.current?.click();
+							},
+							save: () => void saveModel(chosen.has(i) ? [...chosen] : [i], place.stamp),
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () =>
@@ -1596,16 +1707,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						return rowMenu(props.onPin !== undefined).map((entries) => ({
 							entries: entries.map(({ action, ...entry }) => ({
 								...entry,
-								// Pinning changes nothing, so it is there with editing off.
+								// Pinning and saving change nothing, so they are there with editing off.
 								...(action === "pin"
 									? {}
-									: off(
-											action === "add"
-												? undefined
-												: action === "rename"
-													? renameProblem(nodes![i][2] === -1)
-													: fixed,
-										)),
+									: action === "save"
+										? fixed
+											? { disabled: true, title: "A service is not a model" }
+											: {}
+										: off(
+												action === "add" || action === "insert"
+													? undefined
+													: action === "rename"
+														? renameProblem(nodes![i][2] === -1)
+														: fixed,
+											)),
 								run: runs[action],
 							})),
 						}));
@@ -2361,6 +2476,20 @@ function pathTo(nodes: readonly [number, string, number, number][], index: numbe
 	return names;
 }
 
+/** The row at `path`, the first of a name where siblings share one, or null. */
+function indexAt(
+	nodes: readonly [number, string, number, number][],
+	path: readonly string[],
+): number | null {
+	let at = -1;
+	for (const name of path) {
+		const next = nodes.findIndex((node) => node[2] === at && node[1] === name);
+		if (next === -1) return null;
+		at = next;
+	}
+	return at === -1 ? null : at;
+}
+
 /** What a change to the tree is called in the undo notice: Delete Hull, Add Part. */
 function changeLabel(
 	body: PlaceInstanceChange,
@@ -2378,6 +2507,8 @@ function changeLabel(
 			return `Duplicate ${name}`;
 		case "restore":
 			return "Put back";
+		case "model":
+			return `Insert ${body.fileName}`;
 		case "transform":
 		case "frames":
 			return `Drag ${name}`;

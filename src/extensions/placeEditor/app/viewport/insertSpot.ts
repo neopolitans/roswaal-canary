@@ -19,7 +19,7 @@ export interface InsertHit {
 }
 
 /**
- * The centre of a new part of `size` (studs, X Y Z, square to the world)
+ * The centre of a new part, or a model's box, of `size` (studs, X Y Z, square to the world)
  * put in front of a camera at `eye` looking along `forward` (unit length).
  * `hit` is the first part the ray meets, if any; `snap` the Move snap's
  * step, 0 with it off.
@@ -31,6 +31,15 @@ export function insertSpot(
 	size: readonly number[],
 	snap: number,
 ): number[] {
+	// A model too large to stand that near is put out where it is seen whole,
+	// whatever is in the way.
+	const round = Math.hypot(size[0], size[1], size[2]) / 2;
+	if (round > INSERT_DISTANCE)
+		return snapped(
+			eye.map((v, a) => v + forward[a] * round * 1.5),
+			snap,
+			null,
+		);
 	const resting = hit !== null && hit.t > 0 && hit.t <= INSERT_DISTANCE;
 	if (!resting)
 		return snapped(

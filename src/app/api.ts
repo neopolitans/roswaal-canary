@@ -331,6 +331,8 @@ export type PlaceInstanceChange =
 			repoint?: { holder: number; prop: string; target: number }[];
 			links?: { file: string; instances: { path: string[]; id?: string }[] }[];
 	  }
+	/** What a model file holds, put in the instance at `index`. Its bytes are given up as it is sent. */
+	| { kind: "model"; index: number; fileName: string; data: Uint8Array; at?: number[] }
 	| {
 			/** Parts and Models moved whole by `by`, as the place editor's drag moves them. */
 			kind: "transform";
@@ -530,9 +532,14 @@ const request = apiRequest;
  * A change to the place: asked for the 3D view's scene after it where a view
  * is open, which its answer then carries to the view. See `sceneCarry.ts`.
  */
-const change = <T extends object>(url: string, body: unknown): Promise<T> => {
+const change = <T extends object>(url: string, body: object): Promise<T> => {
 	const asked = askingForScene(url);
-	return post<T>(asked.url, body).then((answer) => sceneTaken(answer, asked.since));
+	const { data } = body as { data?: unknown };
+	const sent =
+		data instanceof Uint8Array
+			? postBinary<T>(asked.url, { ...body, data: handOver(data) })
+			: post<T>(asked.url, body);
+	return sent.then((answer) => sceneTaken(answer, asked.since));
 };
 
 export const api = {
@@ -731,8 +738,16 @@ export const api = {
 			Extract<PlaceTree, { stamp: string }> & {
 				index?: number;
 				undo?: PlaceInstanceChange;
+				/** Kinds of property in a model that are not read, so not in the place. */
+				leftOut?: string[];
 			}
 		>("/api/place/instance", { stamp, ...made }).then(noted),
+	/** The instances at `indexes` and everything in them, as a `.rbxm`'s bytes. */
+	placeModel: (stamp: string, indexes: number[]) =>
+		post<{ name: string; data: Uint8Array<ArrayBuffer>; leftOut: string[] }>("/api/place/model", {
+			stamp,
+			indexes,
+		}),
 	/**
 	 * Takes scripts an export reports as left in the place out of it, unsaved
 	 * until `placeSave`. `undo` has what undoes each deletion, in the order made.

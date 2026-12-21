@@ -97,6 +97,7 @@ const PAGES = [
 	{ id: "workspace", title: "Workspace", keeper: "browser" },
 	{ id: "themes", title: "Themes", keeper: "browser" },
 	{ id: "docs", title: "Docs", keeper: "browser" },
+	{ id: "experimental", title: "Experimental", keeper: "browser" },
 	{ id: "made", title: "How Roswaal is made", keeper: "about" },
 	{ id: "licences", title: "Licences", keeper: "about" },
 ] as const satisfies readonly { id: string; title: string; keeper: Keeper }[];
@@ -129,7 +130,7 @@ const KEEPERS: Record<Keeper, { title: string; sub?: string }> = {
  */
 const OFFERED: Record<SettingsScope, readonly PageId[]> = {
 	editor: PAGES.map((page) => page.id),
-	designer: ["canvas", "nodes", "workspace", "themes", "docs", "made", "licences"],
+	designer: ["canvas", "nodes", "workspace", "themes", "docs", "experimental", "made", "licences"],
 	docs: ["themes", "docs", "made", "licences"],
 };
 
@@ -221,6 +222,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 				return <ThemeSettings {...props} />;
 			case "docs":
 				return <DocsSettings {...props} />;
+			case "experimental":
+				return <ExperimentalSettings {...props} />;
 			case "made":
 				return <Made />;
 			case "licences":
@@ -1029,27 +1032,12 @@ function NodeSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	);
 }
 
-function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
+/** What is still being tried: a switch leaves for its own page once it is settled. */
+function ExperimentalSettings({ prefs, onPrefs }: SettingsPanelProps) {
 	return (
-		<Page id="workspace" note="Saving, panels, and what opens first. Kept in this browser.">
-			<Group title="Saving">
-				<Row label="Write a graph" help="How soon after an edit the graph is saved. It always is.">
-					<select
-						className="tb"
-						value={prefs.autosaveMs}
-						onChange={(e) => onPrefs({ autosaveMs: Number(e.target.value) })}
-					>
-						{AUTOSAVE_CHOICES.map((c) => (
-							<option key={c.ms} value={c.ms}>
-								{c.label}
-							</option>
-						))}
-					</select>
-				</Row>
-			</Group>
-
-			<Group title="Panels and tabs">
-				{IS_CANARY && (
+		<Page id="experimental" note="New in Roswaal, and still changing. Kept in this browser.">
+			{IS_CANARY && (
+				<Group title="Layout">
 					<Row
 						label="1.2.0 layout"
 						help="The Build button and each tab's analysis dot, as 1.2.0 will have them. Off shows 1.1.0's."
@@ -1060,7 +1048,9 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 							label={prefs.nextLayout ? "On" : "Off"}
 						/>
 					</Row>
-				)}
+				</Group>
+			)}
+			<Group title="Places">
 				<Row
 					label="Roswaal objects"
 					help="Roswaal's own effects in a place, such as SSREffect: shown by their class, added and drawn. Off shows the Folder each is."
@@ -1102,6 +1092,31 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						label={prefs.previewGlobalWind ? "On" : "Off"}
 					/>
 				</Row>
+			</Group>
+		</Page>
+	);
+}
+
+function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
+	return (
+		<Page id="workspace" note="Saving, panels, and what opens first. Kept in this browser.">
+			<Group title="Saving">
+				<Row label="Write a graph" help="How soon after an edit the graph is saved. It always is.">
+					<select
+						className="tb"
+						value={prefs.autosaveMs}
+						onChange={(e) => onPrefs({ autosaveMs: Number(e.target.value) })}
+					>
+						{AUTOSAVE_CHOICES.map((c) => (
+							<option key={c.ms} value={c.ms}>
+								{c.label}
+							</option>
+						))}
+					</select>
+				</Row>
+			</Group>
+
+			<Group title="Panels and tabs">
 				<Row
 					label="Variables"
 					help="Docked beside the graph, or in a window you can move and resize."

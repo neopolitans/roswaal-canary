@@ -14,6 +14,8 @@ import { DEMO_PROJECTS } from "../../src/core/demoProjects.ts";
 
 const EXAMPLES = fileURLToPath(new URL("../../examples", import.meta.url));
 
+const TILES = "CliffsideTiles.rbxm";
+
 /** One example's zip, its files in a folder of its name, as Export writes one. */
 export async function exampleZip(dir) {
 	const root = join(EXAMPLES, dir);
@@ -42,6 +44,12 @@ export function exampleZipsPlugin() {
 			});
 		},
 		async generateBundle() {
+			// The tile set Cliffside Haven is built from, to insert in a place.
+			this.emitFile({
+				type: "asset",
+				fileName: `examples/${TILES}`,
+				source: new Uint8Array(await readFile(join(EXAMPLES, "cliffside-tiles", TILES))),
+			});
 			for (const { dir } of DEMO_PROJECTS)
 				this.emitFile({
 					type: "asset",

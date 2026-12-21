@@ -5,10 +5,19 @@
  * triangles that blend materials, and which nodes are drawn from where.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
-import { drawnMaterial } from "../src/extensions/placeEditor/core/terrainBlocks.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import {
+	AIR,
+	CHUNK_SIZE,
+	TERRAIN_MATERIALS,
+	VOXEL_STUDS,
+	voxelIndex,
+	WATER,
+} from "../src/core/rbx/terrain.js";
+import { drawnMaterial, SKIRT_SHIFT } from "../src/extensions/placeEditor/core/terrainBlocks.js";
 import {
 	ancestorKeys,
 	chooseNodes,
@@ -22,6 +31,7 @@ import {
 	sameGround,
 	voxelStuds,
 } from "../src/extensions/placeEditor/core/terrainLod.js";
+import { ChunkCache, terrainSource } from "../src/extensions/placeEditor/core/terrainMesh.js";
 import {
 	BLEND_ONE,
 	BLEND_SHIFT,
@@ -124,7 +134,8 @@ describe("coarser levels of the surface net", () => {
 			const skirted = mesher.mesh(plain.key)!;
 			expect(skirted.skirts).toBeGreaterThan(0);
 			expect(skirted.triangles).toBe(plain.triangles + skirted.skirts);
-			// Each skirt vertex is a surface vertex let down its normal, by skirtStuds.
+			// Each skirt vertex is a surface vertex let down its normal, by skirtStuds
+			// less the 32nds it says it hangs short by.
 			const surface = new Map<string, number[]>();
 			for (let v = 0; v < plain.vertices.length / 6; v++) {
 				const { p, n } = vertexOf(plain, v);
@@ -135,11 +146,50 @@ describe("coarser levels of the surface net", () => {
 			for (let t = first; t < skirted.triangles; t++) {
 				const v = skirted.indices[t * 3 + 2];
 				const { p, n } = vertexOf(skirted, v);
-				const up = p.map((c, a) => c + n[a] * skirtStuds(level));
+				const short = skirted.blend[v * 2 + 1] >>> (SKIRT_SHIFT + 3);
+				const up = p.map((c, a) => c + (n[a] * skirtStuds(level) * (32 - short)) / 32);
 				if (surface.has(up.map((c) => c.toFixed(2)).join())) checked++;
 			}
 			expect(checked).toBeGreaterThan((skirted.triangles - first) * 0.95);
 		}
+	});
+
+	it("keeps a skirt inside ground thinner than it", () => {
+		// The rock shelf under Cliffside Haven's lake: a stud or two thick, its top about y -25.
+		const doc = readRbx(new Uint8Array(readFileSync("examples/cliffside-haven/place.rbxl")));
+		const terrain = doc.roots
+			.find((one) => one.className === "Workspace")!
+			.children.find((one) => one.className === "Terrain")!;
+		const grid = new Uint8Array(terrain.props.get("SmoothGrid")!.value as Uint8Array);
+		const lake = new TerrainMesher(grid, looks);
+		const cache = new ChunkCache(terrainSource(grid));
+		const n = CHUNK_SIZE;
+		const solidAt = (p: number[]) => {
+			const [x, y, z] = p.map((c) => Math.floor(c / VOXEL_STUDS));
+			const chunk = cache.get(Math.floor(x / n), Math.floor(y / n), Math.floor(z / n));
+			if (!chunk) return false;
+			const at = voxelIndex(((x % n) + n) % n, ((y % n) + n) % n, ((z % n) + n) % n);
+			return (chunk.uniform ? chunk.uniform.material : chunk.material![at]) > WATER;
+		};
+		// Within half a voxel of ground, or out in the water.
+		const inGround = (p: number[]) =>
+			[-2, 0, 2].some((x) =>
+				[-2, 0, 2].some((y) => [-2, 0, 2].some((z) => solidAt([p[0] + x, p[1] + y, p[2] + z]))),
+			);
+		let ends = 0;
+		let out = 0;
+		for (const key of [nodeKey(0, 0, -1, 0), nodeKey(0, -1, -1, -1), nodeKey(0, 0, -1, -1)]) {
+			const block = lake.mesh(key)!;
+			for (let t = block.triangles - block.skirts; t < block.triangles; t++) {
+				const v = block.indices[t * 3 + 2];
+				if (block.blend[v * 2 + 1] >>> SKIRT_SHIFT === 0) continue;
+				ends++;
+				if (!inGround(vertexOf(block, v).p)) out++;
+			}
+		}
+		expect(ends).toBeGreaterThan(1000);
+		// 836 before they were shortened, 10 when they were.
+		expect(out).toBeLessThanOrEqual(20);
 	});
 
 	it("gives a triangle across two materials vertices of its own, each its corner", () => {

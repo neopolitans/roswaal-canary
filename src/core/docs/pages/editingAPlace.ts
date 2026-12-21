@@ -3,6 +3,7 @@
  */
 
 import { GUIDE_SCENES } from "../examples.js";
+import { STABLE_SITE } from "../links.js";
 import type { DocPage } from "../site.js";
 import { DATAMODEL_BROWSER, EXPORT_PANEL, PROPERTIES_PANEL } from "../toolbars.js";
 import { code } from "./blocks.js";
@@ -134,7 +135,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
-					"duplicates it or deletes it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"duplicates it, deletes it, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
 					"another to move it there.",
 			},
 			{
@@ -158,11 +159,26 @@ export function editingAPlacePage(): DocPage {
 						"A copy beside it, with new ids. References inside the copy point into the copy",
 					],
 					[
+						"Insert model…",
+						"Puts a `.rbxm` or `.rbxmx` in the instance. Dragging the file onto its row does the same, and onto the 3D view puts it in Workspace. In Workspace it goes in front of the camera, moved by whole studs; anywhere else it stays where the file has it. Several instances at the file's top come in a Folder",
+					],
+					[
+						"Save as model…",
+						"Downloads the instance, or every one picked, as a `.rbxm` with everything inside. The place is unchanged",
+					],
+					[
 						"Delete",
 						"It goes, with everything in it. What pointed at it points at nothing. A script a project file writes is unlinked; the file stays",
 					],
 					["Drag onto another", "It moves there, and links to scripts in it follow"],
 				],
+			},
+			{
+				t: "p",
+				text:
+					`For something to insert, [Cliffside tiles](${STABLE_SITE}examples/CliffsideTiles.rbxm) is ` +
+					"the free set of 105 building tiles Cliffside Haven is made from. Move them with a " +
+					"snap of 4 studs and they meet.",
 			},
 			{
 				t: "p",
@@ -182,7 +198,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"On by default, and turned off under **Settings → Workspace → Roswaal objects**. A " +
+					"On by default, and turned off under **Settings → Experimental → Roswaal objects**. A " +
 					"Roswaal object is an effect Roblox has no class for, such as **SSREffect** or " +
 					"**SketchbookEffect**. In the place file it is a Folder tagged `RoswaalInstance`, so " +
 					"Studio opens and saves it as a Folder. Add one with **Add Child…** on Lighting, under " +

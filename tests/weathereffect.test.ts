@@ -415,9 +415,9 @@ describe("its shaders", () => {
 	it("leave the place's shader as it is, and wet and whiten surface() in pipelines built for them", () => {
 		expect(placeShaderText(false)).not.toContain("weather");
 		const own = ownShader(false, false, false, false, true);
-		expect(own).toContain("weather: array<vec4f, 3>");
+		expect(own).toContain("weather: array<vec4f, 4>");
 		// The clouds' shadows' room (the Clouds' words and a CloudLayer's) kept before the weather's words, read or not.
-		expect(own).toContain("cloudShade: array<vec4f, 6>,\n\tweather: array<vec4f, 3>,\n};");
+		expect(own).toContain("cloudShade: array<vec4f, 6>,\n\tweather: array<vec4f, 4>,\n};");
 		expect(own.split("weatherCover(i.world, n, v, vis, d)").length - 1).toBe(1);
 		expect(own).toContain("reflect(-v, normalize(n + weatherBend))");
 		expect(own).toContain("* (1.0 - weatherSnow)");
@@ -425,10 +425,10 @@ describe("its shaders", () => {
 		const all = ownShader(true, true, true, true, true);
 		expect(all).toContain("cloudShadeAt(i.world)");
 		expect(all).toContain("ssrSeen");
-		expect(all.split("weather: array<vec4f, 3>").length - 1).toBe(1);
-		// No more texture reads: its patches are worked out.
+		expect(all.split("weather: array<vec4f, 4>").length - 1).toBe(1);
+		// One more texture read, of the see-through roofs over it: its patches are worked out.
 		const reads = (t: string) => t.split("textureSample").length - 1;
-		expect(reads(own)).toBe(reads(ownShader(false, false, false, false)));
+		expect(reads(own)).toBe(reads(ownShader(false, false, false, false)) + 1);
 		// WebGL2's main program the same way.
 		expect(mainSources(0x7fffffff).fs).not.toContain("weatherCover");
 		const gl = mainSources(0x7fffffff, true, true, true).fs;

@@ -295,7 +295,15 @@ import {
 	weatherGlsl,
 	weatherSplashes,
 } from "./weather.js";
-import { ROOF_FS_GLSL, ROOF_MAP, ROOF_VS_GLSL, type RoofView, roofView } from "./weatherRoof.js";
+import {
+	type CoverView,
+	coverView,
+	ROOF_FS_GLSL,
+	ROOF_MAP,
+	ROOF_VS_GLSL,
+	type RoofView,
+	roofView,
+} from "./weatherRoof.js";
 
 /**
  * A bit of the main program's FEATURES that no Rendering panel switch has:
@@ -2344,7 +2352,10 @@ export function mainSources(
 				);
 	const shaded = shade ? cloudShadeFs(fs) : fs;
 	// A WeatherEffect's surfaces: weather.ts's weatherGlsl.
-	return { vs: terrain ? terrainVs() : VS, fs: weather ? weatherGlsl(shaded, SURFACE_FN) : shaded };
+	return {
+		vs: terrain ? terrainVs() : VS,
+		fs: weather ? weatherGlsl(shaded, SURFACE_FN, SKY_LAYERS) : shaded,
+	};
 }
 
 /** The sun's share as the main program's lighting reads it, and the function it calls. */
@@ -6070,7 +6081,8 @@ export class WebGl2View implements ViewRenderer {
 		this.skyMaps = gl.createTexture();
 		gl.activeTexture(gl.TEXTURE6);
 		gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.skyMaps);
-		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, this.mapFormat(), SKY_MAP, SKY_MAP, SKY_LAYERS);
+		// A layer past the sky's: a WeatherEffect's map of see-through roofs (drawWeatherCover).
+		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, this.mapFormat(), SKY_MAP, SKY_MAP, SKY_LAYERS + 1);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -6931,6 +6943,7 @@ void main() {
 		// Every frame profiled still; on their own cadence profiled moving: see WebGpuView.
 		this.drawCascades(camera, partsMoved || (this.clock !== null && !this.profileCadence));
 		this.drawWeatherRoof(camera);
+		this.drawWeatherCover(camera);
 		clock?.mark("shadows");
 		if (nearDrawn) {
 			this.fillCells(camera);
@@ -7192,7 +7205,7 @@ void main() {
 			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
 		);
 		const shaded = shade ? cloudShadeFs(plain) : plain;
-		const fs = weather ? weatherGlsl(shaded, SURFACE_FN) : shaded;
+		const fs = weather ? weatherGlsl(shaded, SURFACE_FN, SKY_LAYERS) : shaded;
 		// Terrain's reads its blend words too: the parts' is left as it is.
 		const vs = terrain ? terrainVs() : VS;
 		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
@@ -8409,7 +8422,7 @@ void main() {
 	private weatherCoverBlockNow(): Float32Array | null {
 		const w = this.lighting?.weather;
 		if (!weatherCovers(w) || !this.weatherQ?.cover || this.render.mode !== "lit") return null;
-		return weatherCoverBlock(w, this.weatherSeconds());
+		return weatherCoverBlock(w, this.weatherSeconds(), this.coverDrawn?.view ?? null);
 	}
 
 	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
@@ -8481,6 +8494,44 @@ void main() {
 		roof.view = view;
 		roof.draws = this.draws;
 		roof.moves = this.rowMoves;
+	}
+
+	/** The map of see-through roofs as last drawn, of which parts, and the program that draws it. */
+	private coverDrawn: { view: CoverView; draws: Draw[]; moves: number } | null = null;
+	private coverProg: Program | null = null;
+
+	/** See-through parts from straight above, into a layer of the sky's maps: as WebGpuView's drawWeatherCover. */
+	private drawWeatherCover(camera: Camera): void {
+		const over = [...this.glass, ...this.clear];
+		if (!this.weatherCoverNow || over.length === 0 || !this.skyMaps) {
+			this.coverDrawn = null;
+			return;
+		}
+		const had = this.coverDrawn;
+		const same = had?.draws === this.draws && had.moves === this.rowMoves;
+		const view = coverView(camera.eye, had?.view ?? null, true);
+		if (same && view === had?.view) return;
+		const gl = this.gl;
+		this.coverProg ??= this.link(ROOF_VS_GLSL, ROOF_FS_GLSL);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
+		gl.drawBuffers([gl.NONE]);
+		gl.readBuffer(gl.NONE);
+		gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.skyMaps, 0, SKY_LAYERS);
+		gl.viewport(0, 0, SKY_MAP, SKY_MAP);
+		gl.useProgram(this.coverProg.program);
+		gl.disable(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthMask(true);
+		gl.clearDepth(1);
+		gl.clear(gl.DEPTH_BUFFER_BIT);
+		gl.uniformMatrix4fv(this.coverProg.viewProj, false, view.viewProj);
+		this.mapSolids(view.viewProj, over);
+		gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, null, 0, 0);
+		gl.enable(gl.CULL_FACE);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		this.coverDrawn = { view, draws: this.draws, moves: this.rowMoves };
+		// Read this frame: its words were worked out before.
+		this.weatherCoverNow.set(view.words, 12);
 	}
 
 	/** What falls, into the framebuffer bound, against its depth: as WebGpuView's drawWeather. */

@@ -331,6 +331,22 @@ export function placeEditorDrawingPage(): DocPage {
 					"It draws with WebGPU, or WebGL2 where the browser has no WebGPU. **Settings › Scene " +
 					"view** chooses.",
 			},
+			{ t: "h", level: 2, text: "Devices" },
+			{
+				t: "table",
+				head: ["Device", "How the 3D view runs"],
+				rows: [
+					[
+						"iPad mini (2021, A15) and iPad Pro (2018, A12X)",
+						"Tuned for 60 Hz at Native resolution and Level 21, without Roswaal's own effects",
+					],
+					[
+						"A Mac or iPad with an M1, a Windows x86 PC as fast, or better",
+						"What [Roswaal objects](roswaal-objects)' effects are intended for",
+					],
+					["Windows on Arm and ChromeOS", "Experimental: it runs, and is not tuned yet"],
+				],
+			},
 		],
 	};
 }

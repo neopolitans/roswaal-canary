@@ -37,7 +37,15 @@ import type { LightingParams, WeatherSettings } from "../../core/lighting.js";
 import { CLOUD_SHADE_BLOCK } from "./clouds.js";
 import { effectLight } from "./effects.js";
 import { FEATURE_BIT } from "./renderFeatures.js";
-import { ROOF_BLOCK, ROOF_READ_WGSL, type RoofView, roofReadGlsl } from "./weatherRoof.js";
+import {
+	type CoverView,
+	coverReadGlsl,
+	coverReadWgsl,
+	ROOF_BLOCK,
+	ROOF_READ_WGSL,
+	type RoofView,
+	roofReadGlsl,
+} from "./weatherRoof.js";
 
 /** The first level that draws a WeatherEffect: what falls is cheap. */
 export const WEATHER_FROM_LEVEL = 1;
@@ -416,7 +424,7 @@ fn weatherShape(i: WOut) -> f32 {
 // -- the surfaces ---------------------------------------------------------------
 
 /** Words of the surfaces' uniform, in the place's uniform past its struct: see weatherCoverBlock. */
-export const WEATHER_COVER_BLOCK = 12;
+export const WEATHER_COVER_BLOCK = 16;
 /** Studs a splash's cell is across: a ring at most in each, at a time. */
 const SPLASH_CELL = 0.9;
 /** Studs from the camera splashes are drawn to. */
@@ -426,9 +434,14 @@ const SPLASH_REACH = 45;
  * The surfaces' uniform, WEATHER_COVER_BLOCK words: Wetness, SnowCover,
  * the splashes' rate (0 none) and the time; the snow's colour (linear,
  * Color over a white a little blue) and the rain's Intensity; and the
- * splashes' cell and reach.
+ * splashes' cell and reach; and how the map of see-through roofs is read
+ * (coverView), noughts without one.
  */
-export function weatherCoverBlock(w: WeatherSettings, seconds: number): Float32Array {
+export function weatherCoverBlock(
+	w: WeatherSettings,
+	seconds: number,
+	cover: CoverView | null = null,
+): Float32Array {
 	const time = ((seconds % TIME_WRAP) + TIME_WRAP) % TIME_WRAP;
 	const rate = weatherSplashes(w) ? 0.6 + 1.6 * Math.min(1, w.intensity) : 0;
 	const snow = [0.86, 0.9, 0.95].map((v, k) => v * (w.colour[k] ?? 1));
@@ -443,6 +456,7 @@ export function weatherCoverBlock(w: WeatherSettings, seconds: number): Float32A
 		SPLASH_REACH,
 		0,
 		0,
+		...(cover?.words ?? [0, 0, 0, 0]),
 	]);
 }
 
@@ -453,16 +467,18 @@ export function weatherCoverBlock(w: WeatherSettings, seconds: number): Float32A
  * puddle adds and the ring's bend of the normal for what surface() reads
  * after (weatherSnow, weatherMirror, weatherBend).
  */
-export const WEATHER_COVER_WGSL = /* wgsl */ `
-var<private> weatherSnow: f32 = 0.0;
+const weatherCoverWgsl = (layer: number) => /* wgsl */ `
+${coverReadWgsl(layer)}var<private> weatherSnow: f32 = 0.0;
 var<private> weatherMirror: f32 = 0.0;
 var<private> weatherBend: vec3f = vec3f(0.0);
 // A surface's weather (weather.ts): x wet, y snow, z puddle, w splash.
 fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 	let k0 = u.weather[0];
 	let k2 = u.weather[2];
-	// Only where the sky reaches: under a roof it stays dry.
-	let open = smoothstep(0.2, 0.55, vis);
+	// Only where the sky reaches: under a roof it stays dry, and under Glass, which the sky's light goes through.
+	var open = smoothstep(0.2, 0.55, vis);
+	if (open <= 0.0) { return vec4f(0.0); }
+	open *= weatherOpen(p);
 	if (open <= 0.0) { return vec4f(0.0); }
 	let up = n.y;
 	let s = k0.y;
@@ -497,7 +513,7 @@ fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 		let band = 1.0 - smoothstep(0.0, 0.045, abs(r - at));
 		let live = step(h.y, 0.35 + 0.65 * u.weather[1].w);
 		// Not under a roof's edge or a bridge, damp from the sky at its sides but with nothing landing on it.
-		let lands = smoothstep(0.38, 0.55, vis);
+		let lands = smoothstep(0.38, 0.55, vis) * open;
 		ring = band * (1.0 - phase) * live * lands * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
 		weatherBend = vec3f(off.x, 0.0, off.y) / max(r, 1e-3) * ring * 0.5;
 	}
@@ -523,16 +539,21 @@ const REFLECTED = "let r = reflect(-v, n);";
  * not they are read), and surface() is wet and white after the sky's reach
  * is read: wet darkens the albedo and adds a tight highlight, snow takes
  * the albedo to its colour, damps the highlight, the metal and the mirror,
- * puddles mirror, and a splash bends what is reflected.
+ * puddles mirror, and a splash bends what is reflected. `coverLayer`: the
+ * layer of the sky's maps see-through roofs are in.
  */
 export function weatherShader(
 	text: string,
 	uEnd: string,
 	shadeEnd: string,
 	shaded: boolean,
+	coverLayer: number,
 ): string {
 	const withWords = shaded
-		? text.replace(shadeEnd, shadeEnd.replace("\n};", `\n\tweather: array<vec4f, 3>,\n};`))
+		? text.replace(
+				shadeEnd,
+				shadeEnd.replace("\n};", `\n\tweather: array<vec4f, ${WEATHER_COVER_BLOCK / 4}>,\n};`),
+			)
 		: text.replace(
 				uEnd,
 				uEnd.replace(
@@ -569,9 +590,9 @@ export function weatherShader(
 			"var mirror = max(select(shine, 0.0, a.z > 0.5) * (1.0 - weatherSnow), weatherMirror);",
 		)
 		.replace(REFLECTED, "let r = reflect(-v, normalize(n + weatherBend));");
-	if (!withWords.includes("weather: array<vec4f, 3>,"))
+	if (!withWords.includes(`weather: array<vec4f, ${WEATHER_COVER_BLOCK / 4}>,`))
 		throw new Error("the place's uniform's struct is not as the weather expects");
-	return withWords.slice(0, start) + wetBody + withWords.slice(end) + WEATHER_COVER_WGSL;
+	return withWords.slice(0, start) + wetBody + withWords.slice(end) + weatherCoverWgsl(coverLayer);
 }
 
 // -- WebGL2 ---------------------------------------------------------------------
@@ -701,15 +722,17 @@ void main() {
  * The surfaces for WebGL2's main program: weatherCover's arithmetic, line
  * for line, the uniform `weather` (weatherCoverBlock's words).
  */
-const WEATHER_COVER_GLSL = `
+const weatherCoverGlsl = (layer: number) => `
 uniform vec4 weather[${WEATHER_COVER_BLOCK / 4}];
-float weatherSnow = 0.0;
+${coverReadGlsl(layer)}float weatherSnow = 0.0;
 float weatherMirror = 0.0;
 vec3 weatherBend = vec3(0.0);
 vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 	vec4 k0 = weather[0];
 	vec4 k2 = weather[2];
 	float open = smoothstep(0.2, 0.55, vis);
+	if (open <= 0.0) return vec4(0.0);
+	open *= weatherOpen(p);
 	if (open <= 0.0) return vec4(0.0);
 	float up = n.y;
 	float s = k0.y;
@@ -736,7 +759,7 @@ vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 		float at = phase * 0.32;
 		float band = 1.0 - smoothstep(0.0, 0.045, abs(r - at));
 		float live = step(h.y, 0.35 + 0.65 * weather[1].w);
-		float lands = smoothstep(0.38, 0.55, vis);
+		float lands = smoothstep(0.38, 0.55, vis) * open;
 		ring = band * (1.0 - phase) * live * lands * flatness * (1.0 - smoothstep(k2.y * 0.6, k2.y, d));
 		weatherBend = vec3(off.x, 0.0, off.y) / max(r, 1e-3) * ring * 0.5;
 	}
@@ -759,12 +782,12 @@ const REFLECTED_GL = "vec3 r = reflect(-v, n);";
  * (a function of the program's after its noise), and the same reads after
  * the sky's reach. `fs` itself is left as it is.
  */
-export function weatherGlsl(fs: string, before: string): string {
+export function weatherGlsl(fs: string, before: string, coverLayer: number): string {
 	for (const find of [AFTER_VIS_GL, METAL_SHARE_GL, MIRROR_OF_GL, REFLECTED_GL, before])
 		if (fs.split(find).length !== 2)
 			throw new Error(`the main program has no single "${find}" for the weather`);
 	return fs
-		.replace(before, WEATHER_COVER_GLSL + before)
+		.replace(before, weatherCoverGlsl(coverLayer) + before)
 		.replace(
 			AFTER_VIS_GL,
 			`${AFTER_VIS_GL}

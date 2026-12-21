@@ -418,7 +418,7 @@ import {
 	weatherSplashes,
 } from "./weather.js";
 import { WeatherGpu, type WeatherTarget } from "./weatherGpu.js";
-import { roofView } from "./weatherRoof.js";
+import { type CoverView, coverView, roofView } from "./weatherRoof.js";
 
 /**
  * The WebGPU shaders' fingerprint: their text, hashed. The browser keeps what
@@ -760,7 +760,7 @@ export function ownShader(
 		text = shaded + CLOUD_SHADE_WGSL;
 	}
 	// A WeatherEffect's surfaces, wet or under snow: weather.ts's weatherShader.
-	if (weather) text = weatherShader(text, U_END, SHADE_END, shade);
+	if (weather) text = weatherShader(text, U_END, SHADE_END, shade, COVER_LAYER);
 	return (half ? HALF.on : HALF.off) + text;
 }
 
@@ -1894,6 +1894,8 @@ const UNIFORM_MATERIALS = 384;
 const CLOUD_SHADE_AT = UNIFORM_MATERIALS + MATERIALS.length * 48;
 /** Where a WeatherEffect's surfaces' words are, bytes: after the shadows' room (see weather.ts's weatherShader). */
 const WEATHER_AT = CLOUD_SHADE_AT + CLOUD_SHADE_BLOCK * 4;
+/** The layer of the sky's maps see-through roofs are in, past both sets of near ones: see drawWeatherCover. */
+const COVER_LAYER = SKY_LAYERS + SKY_VIEWS;
 /**
  * A lit set's key with a CloudEffect's shadows: past a u32's bits, as
  * WebGL2's terrain is, so `&`, `|` and `>>> 0` read the switches as they
@@ -11083,6 +11085,7 @@ fn at(c: vec2i) -> u32 {
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
 		this.drawWeatherRoof(encoder, camera);
+		this.drawWeatherCover(encoder, camera);
 		encoder = this.cut(encoder, "shadows");
 		// A refill's cells easing over (CellEase), a step a frame while one runs,
 		// before the passes that read them; through, the new set read itself.
@@ -12469,7 +12472,7 @@ fn at(c: vec2i) -> u32 {
 		this.device.queue.writeBuffer(
 			this.uniform,
 			WEATHER_AT,
-			weatherCoverBlock(w, this.weatherSeconds()) as BufferSource,
+			weatherCoverBlock(w, this.weatherSeconds(), this.coverDrawn?.view ?? null) as BufferSource,
 		);
 	}
 
@@ -12525,6 +12528,42 @@ fn at(c: vec2i) -> u32 {
 			this.mapSolids(pass, view.viewProj, draws);
 		pass.end();
 		this.weatherRoofOf = { draws: this.draws, moves: this.rowMoves };
+	}
+
+	/** The map of see-through roofs as last drawn, and of which parts. */
+	private coverDrawn: { view: CoverView; draws: readonly Draw[]; moves: number } | null = null;
+
+	/**
+	 * The see-through parts seen from straight above, into a layer of the
+	 * sky's maps (weatherRoof.ts's coverView), for the surfaces a
+	 * WeatherEffect wets to stay dry under them; drawn again as
+	 * drawWeatherRoof's is. Nothing in a place with none.
+	 */
+	private drawWeatherCover(encoder: GPUCommandEncoder, camera: Camera): void {
+		const w = this.lighting?.weather;
+		const over = [...this.glass, ...this.clear];
+		if (!w || !this.weatherCoverWanted() || over.length === 0) {
+			this.coverDrawn = null;
+			return;
+		}
+		const had = this.coverDrawn;
+		const same = had?.draws === this.draws && had.moves === this.rowMoves;
+		const view = coverView(camera.eye, had?.view ?? null);
+		if (same && view === had?.view) return;
+		const pass = this.weatherGpuNow().coverPass(
+			encoder,
+			view,
+			this.skyMaps.createView({ dimension: "2d", baseArrayLayer: COVER_LAYER, arrayLayerCount: 1 }),
+			this.skyFormat(),
+			SCENE_STRIDE * 4,
+			this.stamp("shadows"),
+		);
+		if (!pass) return;
+		this.mapSolids(pass, view.viewProj, over);
+		pass.end();
+		this.coverDrawn = { view, draws: this.draws, moves: this.rowMoves };
+		// Read this frame: its words were written before.
+		this.device.queue.writeBuffer(this.uniform, WEATHER_AT + 48, view.words as BufferSource);
 	}
 
 	/**
@@ -17686,7 +17725,8 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const d = this.device;
 		this.skyMaps = d.createTexture({
 			// The near maps twice: one set read, the other drawn (nearFillStep).
-			size: [SKY_MAP, SKY_MAP, SKY_LAYERS + SKY_VIEWS],
+			// Then a WeatherEffect's map of see-through roofs (drawWeatherCover).
+			size: [SKY_MAP, SKY_MAP, SKY_LAYERS + SKY_VIEWS + 1],
 			format: this.skyFormat(),
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});

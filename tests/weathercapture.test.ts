@@ -780,6 +780,59 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		},
 	);
 
+	/** The sky's light goes through Glass, and what wets the ground does not: see coverView. */
+	it.skipIf(OTHER_TREE)(
+		"leaves the ground dry under Glass and other see-through roofs",
+		async () => {
+			const [w, h] = [640, 360];
+			const v = await viewOf(w, h, 21, house());
+			const centre = new Uint8Array(w * h);
+			for (let y = h / 2 - 2; y < h / 2 + 10; y++)
+				for (let x = w / 2 - 30; x < w / 2 + 30; x++) centre[y * w + x] = 1;
+			const cover = () => (v.view as unknown as { coverDrawn: { view: object } | null }).coverDrawn;
+			const lines: string[] = [];
+			for (const [kind, settings] of [
+				["wet", { Precipitation: "None", Wetness: 1 }],
+				["snow", { Precipitation: "None", SnowCover: 1 }],
+			] as const) {
+				const by: Record<string, number> = {};
+				// Under Glass, under half-clear plastic, under one all but clear (a beam of light), and in the open.
+				for (const [name, x] of [
+					["glass", 40],
+					["plastic", 62],
+					["beam", 84],
+					["open", 51],
+				] as const) {
+					const pose = camera([x, 5, 26], [x, 0, 0]);
+					const [dry] = await v.run(lightingWith(null), pose);
+					expect(cover()).toBeNull();
+					const [on] = await v.run(lightingWith(settings), pose);
+					expect(cover()).not.toBeNull();
+					savePng(`under-${name}-${kind}`, on, w, h);
+					by[name] = changed(dry, on, centre);
+					lines.push(`${kind}, ground under ${name}: pixels changed ${by[name].toFixed(3)}`);
+				}
+				expect(by.glass, lines.join("\n")).toBeLessThan(0.01);
+				expect(by.plastic, lines.join("\n")).toBeLessThan(0.01);
+				expect(by.beam, lines.join("\n")).toBeGreaterThan(0.9);
+				expect(by.open, lines.join("\n")).toBeGreaterThan(0.9);
+			}
+			// The eye a few studs on: the same map; far on, another, and the ground as dry.
+			const wet = lightingWith({ Precipitation: "None", Wetness: 1 });
+			await v.run(wet, camera([40, 5, 26], [40, 0, 0]));
+			const here = cover()?.view;
+			await v.run(wet, camera([50, 5, 26], [40, 0, 0]));
+			expect(cover()?.view).toBe(here);
+			await v.run(wet, camera([140, 40, 26], [40, 0, 0]));
+			expect(cover()?.view).not.toBe(here);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			note("under-glass.txt", lines);
+		},
+		300_000,
+	);
+
 	/**
 	 * The lighting cells near terrain are found as those near a part are.
 	 * They were not (to 1.1.0-rc.11): under a shelf of rock far from any part

@@ -215,6 +215,13 @@ export function roswaalObjectsPage(): DocPage {
 					"[Quality](place-editor-rendering). CloudEffect works wherever Terrain's Clouds are " +
 					"drawn, by WebGPU or WebGL2. MistEffect and WeatherEffect are drawn by both at every level.",
 			},
+			{
+				t: "note",
+				kind: "info",
+				text:
+					"These effects are intended for a Mac or iPad with an M1, a Windows x86 PC as fast, or " +
+					"better. Windows on Arm and ChromeOS are experimental.",
+			},
 
 			{ t: "h", level: 2, text: "SSREffect" },
 			{ t: "p", text: ROSWAAL_CLASSES.SSREffect.description },

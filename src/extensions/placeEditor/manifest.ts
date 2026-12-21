@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.166.0",
+	version: "0.167.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.167.0",
+			roswaal: "1.1.0-rc.14",
+			date: "2026-12-21",
+			text: "weatherRoof.ts's coverView: see-through parts seen from straight above, 512 studs across, in one more layer of the sky's maps (4 MB, 2 at 16 bits), drawn only with a WeatherEffect's Wetness or SnowCover and something see-through; weatherOpen reads it in the wet pipelines, WebGPU and WebGL2.",
+		},
 		{
 			version: "0.166.0",
 			roswaal: "1.1.0-rc.13",

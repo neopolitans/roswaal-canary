@@ -12,7 +12,7 @@
 
 import { HALF_LAYER } from "./effectsGpu.js";
 import { WEATHER_BLOCK, WEATHER_WGSL } from "./weather.js";
-import { ROOF_MAP, ROOF_WGSL, type RoofView } from "./weatherRoof.js";
+import { type CoverView, ROOF_MAP, ROOF_WGSL, type RoofView } from "./weatherRoof.js";
 
 const BUFFER = { UNIFORM: 0x40, COPY_DST: 0x8 } as const;
 const TEXTURE = { TEXTURE_BINDING: 0x04, RENDER_ATTACHMENT: 0x10 } as const;
@@ -38,10 +38,11 @@ export class WeatherGpu {
 	private module: GPUShaderModule | null = null;
 	/** The map of what lies over, its own view's uniform and group, and its pipeline once built. */
 	private readonly roof: GPUTexture;
-	private readonly roofUniform: GPUBuffer;
 	private readonly roofLayout: GPUBindGroupLayout;
-	private readonly roofGroup: GPUBindGroup;
-	private roofPipe: GPURenderPipeline | null = null;
+	private readonly roofView: { buffer: GPUBuffer; group: GPUBindGroup };
+	/** The same for the map of see-through roofs, which is a layer of the sky's maps: see coverPass. */
+	private readonly coverView: { buffer: GPUBuffer; group: GPUBindGroup };
+	private readonly roofPipes = new Map<GPUTextureFormat, GPURenderPipeline>();
 	/** The view the map holds; null, not drawn yet. */
 	roofDrawn: RoofView | null = null;
 
@@ -69,14 +70,19 @@ export class WeatherGpu {
 				{ binding: 1, resource: this.roof.createView() },
 			],
 		});
-		this.roofUniform = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
 		this.roofLayout = d.createBindGroupLayout({
 			entries: [{ binding: 0, visibility: STAGE.VERTEX, buffer: {} }],
 		});
-		this.roofGroup = d.createBindGroup({
-			layout: this.roofLayout,
-			entries: [{ binding: 0, resource: { buffer: this.roofUniform } }],
-		});
+		const viewOf = () => {
+			const buffer = d.createBuffer({ size: 64, usage: BUFFER.UNIFORM | BUFFER.COPY_DST });
+			const group = d.createBindGroup({
+				layout: this.roofLayout,
+				entries: [{ binding: 0, resource: { buffer } }],
+			});
+			return { buffer, group };
+		};
+		this.roofView = viewOf();
+		this.coverView = viewOf();
 	}
 
 	/**
@@ -91,10 +97,54 @@ export class WeatherGpu {
 		stride: number,
 		timestampWrites: GPURenderPassTimestampWrites | undefined,
 	): GPURenderPassEncoder | null {
+		const target = this.roof.createView();
+		const pass = this.mapPass(
+			encoder,
+			this.roofView,
+			view.viewProj,
+			target,
+			ROOF_FORMAT,
+			stride,
+			timestampWrites,
+		);
+		if (pass) this.roofDrawn = view;
+		return pass;
+	}
+
+	/** The same for the map of see-through roofs, into `target`, a layer of the sky's maps, of `format`. */
+	coverPass(
+		encoder: GPUCommandEncoder,
+		view: CoverView,
+		target: GPUTextureView,
+		format: GPUTextureFormat,
+		stride: number,
+		timestampWrites: GPURenderPassTimestampWrites | undefined,
+	): GPURenderPassEncoder | null {
+		return this.mapPass(
+			encoder,
+			this.coverView,
+			view.viewProj,
+			target,
+			format,
+			stride,
+			timestampWrites,
+		);
+	}
+
+	private mapPass(
+		encoder: GPUCommandEncoder,
+		of: { buffer: GPUBuffer; group: GPUBindGroup },
+		viewProj: Float32Array,
+		target: GPUTextureView,
+		format: GPUTextureFormat,
+		stride: number,
+		timestampWrites: GPURenderPassTimestampWrites | undefined,
+	): GPURenderPassEncoder | null {
 		const d = this.host.device;
-		if (!this.roofPipe) {
+		const pipe = this.roofPipes.get(format);
+		if (!pipe) {
 			this.host.later(
-				"WeatherEffect's map of what lies over",
+				`WeatherEffect's map of what lies over, ${format}`,
 				() => {
 					const module = d.createShaderModule({ code: ROOF_WGSL });
 					return d.createRenderPipelineAsync({
@@ -121,29 +171,28 @@ export class WeatherGpu {
 							],
 						},
 						primitive: { topology: "triangle-list", cullMode: "none" },
-						depthStencil: { format: ROOF_FORMAT, depthWriteEnabled: true, depthCompare: "less" },
+						depthStencil: { format, depthWriteEnabled: true, depthCompare: "less" },
 					});
 				},
 				(p) => {
-					this.roofPipe = p;
+					this.roofPipes.set(format, p);
 				},
 			);
 			return null;
 		}
-		d.queue.writeBuffer(this.roofUniform, 0, view.viewProj as BufferSource);
+		d.queue.writeBuffer(of.buffer, 0, viewProj as BufferSource);
 		const pass = encoder.beginRenderPass({
 			timestampWrites,
 			colorAttachments: [],
 			depthStencilAttachment: {
-				view: this.roof.createView(),
+				view: target,
 				depthClearValue: 1,
 				depthLoadOp: "clear",
 				depthStoreOp: "store",
 			},
 		});
-		pass.setPipeline(this.roofPipe);
-		pass.setBindGroup(0, this.roofGroup);
-		this.roofDrawn = view;
+		pass.setPipeline(pipe);
+		pass.setBindGroup(0, of.group);
 		return pass;
 	}
 
@@ -219,7 +268,8 @@ export class WeatherGpu {
 
 	destroy(): void {
 		this.uniform.destroy();
-		this.roofUniform.destroy();
+		this.roofView.buffer.destroy();
+		this.coverView.buffer.destroy();
 		this.roof.destroy();
 	}
 }

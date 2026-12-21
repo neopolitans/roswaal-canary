@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.14",
+		date: "2026-12-21",
+		headline:
+			"Release candidate 14: Ground stays dry under Glass roofs, and which devices the 3D view is for.",
+		added: [
+			"The docs say which devices the 3D view is tuned for. Roswaal's effects are intended for a Mac or iPad with an M1, a Windows x86 PC as fast, or better. Windows on Arm and ChromeOS are experimental.",
+		],
+		fixed: ["Ground under Glass and other see-through roofs stays dry, and free of snow."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.13",
 		date: "2026-12-21",
 		headline: "Release candidate 13: Oil paint for SketchbookEffect.",

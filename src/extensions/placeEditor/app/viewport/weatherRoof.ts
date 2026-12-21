@@ -103,6 +103,77 @@ export function roofView(
 	return { key, axes: [u, v, f], at, size, words, viewProj };
 }
 
+/** Studs across the map of see-through roofs (coverView), and how deep it looks. */
+export const COVER_STUDS = 512;
+const COVER_DEEP = 1024;
+/** Studs the eye goes before that map is drawn again round it. */
+const COVER_SLACK = 32;
+/** Studs under a see-through part's top before what is there is under it: its own top is not. */
+const COVER_UNDER = 0.25;
+
+/** How the map of see-through roofs is looked at. */
+export interface CoverView {
+	/** Its middle, x and z, and the height it looks down from. */
+	at: [number, number, number];
+	/** Four words: `at`, and 1 for a map to read. */
+	words: Float32Array;
+	viewProj: Float32Array;
+}
+
+/**
+ * The map that keeps the ground dry under Glass and other see-through parts:
+ * straight down, in a layer of the sky's maps of its own, as the sky's reach,
+ * which wets a surface (weather.ts), goes through them. Solid parts are not
+ * in it: the sky does not reach under those. `was` itself while it serves.
+ */
+export function coverView(eye: readonly number[], was: CoverView | null, gl = false): CoverView {
+	const top = eye[1] + COVER_DEEP / 2;
+	const near = (v: number, k: number) => !!was && Math.abs(v - was.at[k]) <= COVER_SLACK;
+	if (was && near(eye[0], 0) && near(eye[2], 1) && near(top, 2)) return was;
+	// On whole studs, a whole number of its texels: no edge moves as it is drawn again.
+	const at: CoverView["at"] = [Math.round(eye[0]), Math.round(eye[2]), Math.round(top)];
+	const across = 2 / COVER_STUDS;
+	// A texture's rows run down from the top of WebGPU's clip space, up from the foot of WebGL2's.
+	const along = gl ? across : -across;
+	const deep = (gl ? 2 : 1) / COVER_DEEP;
+	const viewProj = new Float32Array(16);
+	viewProj[0] = across;
+	viewProj[6] = -deep;
+	viewProj[9] = along;
+	viewProj[12] = -at[0] * across;
+	viewProj[13] = -at[1] * along;
+	viewProj[14] = at[2] * deep - (gl ? 1 : 0);
+	viewProj[15] = 1;
+	return { at, words: new Float32Array([...at, 1]), viewProj };
+}
+
+/**
+ * 0 where a see-through part is over `p`, 1 where none is or past the map.
+ * `layer`, the map's in skyMaps.
+ */
+export const coverReadWgsl = (layer: number) => /* wgsl */ `
+fn weatherOpen(p: vec3f) -> f32 {
+	let k = u.weather[3];
+	if (k.w < 0.5) { return 1.0; }
+	let at = (p.xz - k.xy) / ${COVER_STUDS}.0 + 0.5;
+	let deep = (k.z - p.y - ${COVER_UNDER}) / ${COVER_DEEP}.0;
+	if (any(at < vec2f(0.0)) || any(at > vec2f(1.0)) || deep <= 0.0 || deep >= 1.0) { return 1.0; }
+	return textureSampleCompareLevel(skyMaps, skyCompare, at, ${layer}, deep);
+}
+`;
+
+/** The same for WebGL2. */
+export const coverReadGlsl = (layer: number) => `
+float weatherOpen(vec3 p) {
+	vec4 k = weather[3];
+	if (k.w < 0.5) return 1.0;
+	vec2 at = (p.xz - k.xy) / ${COVER_STUDS}.0 + 0.5;
+	float deep = (k.z - p.y - ${COVER_UNDER}) / ${COVER_DEEP}.0;
+	if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0))) || deep <= 0.0 || deep >= 1.0) return 1.0;
+	return texture(skyMaps, vec4(at, ${layer}.0, deep));
+}
+`;
+
 /** The map's own shader: a part's or a terrain block's corners, one past ROOF_THROUGH left out. */
 export const ROOF_WGSL = /* wgsl */ `
 @group(0) @binding(0) var<uniform> roofView: mat4x4f;

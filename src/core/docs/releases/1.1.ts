@@ -19,7 +19,7 @@ export const RELEASES_1_1: Release[] = [
 			"Cliffside tiles: the 107 building tiles Cliffside Haven is made from, as a .rbxm under 0BSD.",
 		],
 		changed: [
-			"Cliffside Haven has a second floor, a spiral stair, furnished rooms and a garden.",
+			"Cliffside Haven has a second floor, a spiral stair, furnished rooms and a garden. It is an example in progress: more of it comes in later versions.",
 			"Roswaal objects, Sketchbook effect, Capture and Preview GlobalWind are on a page of their own in Settings, Experimental.",
 		],
 		fixed: [

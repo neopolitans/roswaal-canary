@@ -47,7 +47,6 @@ import {
 	StillFrames,
 } from "./antialias.js";
 import {
-	boxesOf,
 	boxesWith,
 	CELL_PAD,
 	COARSE_PAD,
@@ -3484,7 +3483,7 @@ export class WebGl2View implements ViewRenderer {
 		const ownDims = [SKY_CELLS[0] + 2, SKY_CELLS[1] + 2, SKY_CELLS[2] + 2] as const;
 		const own = this.scene
 			? cellBlock(
-					boxesOf(this.scene),
+					boxesWith(this.scene, this.terrainBoxes),
 					origin.map((v) => v - SKY_CELL),
 					ownDims,
 					SKY_CELL,
@@ -3694,7 +3693,7 @@ export class WebGl2View implements ViewRenderer {
 		const to = Math.min(SKY_COARSE_CELLS[1], from + SKY_COARSE_SLICES);
 		const marked = this.scene
 			? cellBlock(
-					boxesOf(this.scene),
+					boxesWith(this.scene, this.terrainBoxes),
 					[fill.origin[0], fill.origin[1] + from * SKY_COARSE_SIZE[1], fill.origin[2]],
 					[SKY_COARSE_CELLS[0], to - from, SKY_COARSE_CELLS[2]],
 					SKY_COARSE_SIZE,

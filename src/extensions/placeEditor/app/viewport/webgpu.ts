@@ -51,7 +51,6 @@ import { ASTC_ENCODE, ASTC_UNIFORM_STEP, astcFits, astcLayout } from "./astc.js"
 import { containScale, RECORD_WGSL } from "./capture.js";
 import {
 	anyBoxIn,
-	boxesOf,
 	boxesWith,
 	CELL_PAD,
 	COARSE_PAD,
@@ -16614,7 +16613,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const steps = this.cellSteps;
 		const own = steps?.own.depthOrArrayLayers ?? SKY_CELLS[1] + 2;
 		const ownDims = [SKY_CELLS[0] + 2, own, SKY_CELLS[2] + 2] as const;
-		const marked = this.scene ? this.markedCells(boxesOf(this.scene), origin, ownDims) : null;
+		const marked = this.scene
+			? this.markedCells(boxesWith(this.scene, this.terrainBoxes), origin, ownDims)
+			: null;
 		const ownSpans = marked?.spans ?? [];
 		const spans = innerSpans(ownSpans, SKY_CELLS);
 		if (part !== "around" && marked) this.writeMask("own", marked.mask, ownDims);
@@ -16868,7 +16869,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const dims = [SKY_COARSE_CELLS[0], to - from, SKY_COARSE_CELLS[2]] as const;
 		const marked = this.scene
 			? cellBlock(
-					boxesOf(this.scene),
+					boxesWith(this.scene, this.terrainBoxes),
 					[fill.origin[0], fill.origin[1] + from * SKY_COARSE_SIZE[1], fill.origin[2]],
 					dims,
 					SKY_COARSE_SIZE,
@@ -18419,7 +18420,7 @@ ${entry("csErode", "textureLoad(srcFloat, c, 0).r", "min")}
 		const grow = this.farCentre ? SKY_COARSE_SNAP : 0;
 		const reach = [SKY_FAR_BOX + grow, SKY_FAR_TALL + grow, SKY_FAR_BOX + grow];
 		const holds = anyBoxIn(
-			boxesOf(this.scene),
+			boxesWith(this.scene, this.terrainBoxes),
 			centre.map((v, a) => v - reach[a]),
 			centre.map((v, a) => v + reach[a]),
 		);

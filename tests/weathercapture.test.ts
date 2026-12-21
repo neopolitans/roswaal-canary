@@ -780,6 +780,46 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		},
 	);
 
+	/**
+	 * The lighting cells near terrain are found as those near a part are.
+	 * They were not (to 1.1.0-rc.11): under a shelf of rock far from any part
+	 * the ground was lit as in the open, or as the cells were before.
+	 */
+	it("keeps the sky's light from under terrain, whatever the view showed before it", async () => {
+		const [w, h] = [640, 360];
+		const whole = rows(w, h, 0, 1);
+		const under = camera([0, 6, -30], [10, 7, 20]);
+		const far = blocksScene((row) => ({
+			solid: [row([4, 4, 4], [90, 2, 60], 9000, 0xff3a3a3d)],
+		}));
+		const drawn = async (swapped: boolean) => {
+			const v = await viewOf(w, h, 21, swapped ? house() : far);
+			if (swapped) {
+				for (let i = 0; i < 6; i++) await v.run(lightingWith(null), under);
+				v.view.setScene(far);
+			}
+			v.view.setTerrain(overhang());
+			// The near maps' shares, and the cells' ease after them.
+			let frame: Uint8Array = new Uint8Array(0);
+			for (let i = 0; i < 40; i++) [frame] = await v.run(lightingWith(null), under);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			return frame;
+		};
+		const fresh = await drawn(false);
+		const swapped = await drawn(true);
+		savePng("sky-cells-fresh", fresh, w, h);
+		savePng("sky-cells-swapped", swapped, w, h);
+		// Deep under the shelf: 0.09 of white, and 0.29 where its cells are not found.
+		const deep = rows(w, h, 0.85, 1);
+		for (const frame of [fresh, swapped]) expect(luminance(frame, deep)).toBeLessThan(0.15);
+		const apart = Math.abs(luminance(fresh, whole) - luminance(swapped, whole));
+		expect(changed(fresh, swapped, whole), `luminance apart ${apart.toFixed(4)}`).toBeLessThan(
+			0.002,
+		);
+	}, 300_000);
+
 	it.skipIf(OTHER_TREE)(
 		"stops at whatever is over it: a roof, a bridge, glass and terrain, and blows in at a door with the wind",
 		{ timeout: 900_000 },

@@ -455,7 +455,9 @@ export function roswaalObjectsPage(): DocPage {
 				t: "p",
 				text:
 					"Rain, snow and sleet fall round the camera at every level of Quality, fewer at the " +
-					"lower ones and on a touch screen. They fall through roofs.",
+					"lower ones and on a touch screen. They stop at whatever part or terrain is over " +
+					"them, up to 256 studs overhead, Glass and parts with CanCollide off too. A part " +
+					"over 0.9 Transparency lets them through.",
 			},
 			{
 				t: "p",

@@ -405,11 +405,13 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherFallLine,
 	weatherFalls,
 	weatherShader,
 	weatherSplashes,
 } from "./weather.js";
 import { WeatherGpu, type WeatherTarget } from "./weatherGpu.js";
+import { roofView } from "./weatherRoof.js";
 
 /**
  * The WebGPU shaders' fingerprint: their text, hashed. The browser keeps what
@@ -10492,9 +10494,13 @@ fn at(c: vec2i) -> u32 {
 	 * light and the map's box, and casts into it, is drawn too. Before, every
 	 * map drew the whole place: its passes come before the camera's culling.
 	 */
-	private mapSolids(pass: GPURenderPassEncoder, viewProj: Float32Array): void {
+	private mapSolids(
+		pass: GPURenderPassEncoder,
+		viewProj: Float32Array,
+		draws: readonly Draw[] = this.draws,
+	): void {
 		const planes = sidePlanes(viewProj);
-		for (const draw of this.draws) {
+		for (const draw of draws) {
 			if (draw.mapless) continue;
 			const runs = draw.chunks
 				? visibleRuns(draw.chunks, (c) => boxInView(planes, c.min, c.max))
@@ -10817,6 +10823,7 @@ fn at(c: vec2i) -> u32 {
 		// The coarse cells are found from the far maps: after them.
 		const farPending = !sameCentre(farWant, this.farCentre) || !!this.farFill;
 		this.drawCascades(encoder, sunStep);
+		this.drawWeatherRoof(encoder, camera);
 		encoder = this.cut(encoder, "shadows");
 		// A refill's cells easing over (CellEase), a step a frame while one runs,
 		// before the passes that read them; through, the new set read itself.
@@ -12200,13 +12207,58 @@ fn at(c: vec2i) -> u32 {
 		);
 	}
 
+	/** Whether anything falls in the view as it is drawn now. */
+	private weatherFallsNow(): boolean {
+		const mode = this.render.mode;
+		return (
+			weatherFalls(this.lighting?.weather) &&
+			!!this.weatherQ &&
+			(mode === "lit" || mode === "glowArea") &&
+			!this.probe
+		);
+	}
+
 	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
 	private weatherMoving(): boolean {
+		return (
+			this.weatherFallsNow() ||
+			(this.weatherCoverWanted() && weatherSplashes(this.lighting?.weather))
+		);
+	}
+
+	private weatherGpuNow(): WeatherGpu {
+		this.weatherGpu ??= new WeatherGpu({
+			device: this.device,
+			format: this.format,
+			samples: this.samples,
+			later: (key, make, done) => this.buildLater(key, make, done),
+		});
+		return this.weatherGpu;
+	}
+
+	/** The parts the map of what lies over the falling was drawn of: their draws, and how often moved. */
+	private weatherRoofOf: { draws: readonly Draw[]; moves: number } | null = null;
+
+	/**
+	 * The map of what lies over the falling (weatherRoof.ts), drawn again when
+	 * the eye has gone on, the wind has turned, or the parts or terrain are
+	 * others or have moved. The see-through parts whole: their rows are sorted
+	 * for the camera each frame, so no run of them can be told here.
+	 */
+	private drawWeatherRoof(encoder: GPUCommandEncoder, camera: Camera): void {
 		const w = this.lighting?.weather;
-		const mode = this.render.mode;
-		const falling =
-			weatherFalls(w) && !!this.weatherQ && (mode === "lit" || mode === "glowArea") && !this.probe;
-		return falling || (this.weatherCoverWanted() && weatherSplashes(w));
+		if (!w || !this.weatherQ || !this.weatherFallsNow()) return;
+		const gpu = this.weatherGpuNow();
+		const { fall, reach } = weatherFallLine(w, this.weatherQ);
+		const view = roofView(fall, reach, camera.eye, gpu.roofDrawn);
+		const of = this.weatherRoofOf;
+		if (view === gpu.roofDrawn && of?.draws === this.draws && of.moves === this.rowMoves) return;
+		const pass = gpu.roofPass(encoder, view, SCENE_STRIDE * 4, this.stamp("shadows"));
+		if (!pass) return;
+		for (const draws of [this.draws, this.glass, this.clear])
+			this.mapSolids(pass, view.viewProj, draws);
+		pass.end();
+		this.weatherRoofOf = { draws: this.draws, moves: this.rowMoves };
 	}
 
 	/**
@@ -12218,18 +12270,14 @@ fn at(c: vec2i) -> u32 {
 	private drawWeather(pass: GPURenderPassEncoder, camera: Camera, target: WeatherTarget): void {
 		const w = this.lighting?.weather;
 		const q = this.weatherQ;
-		if (!weatherFalls(w) || !q || !this.lighting || this.probe) return;
-		if (this.render.mode !== "lit" && this.render.mode !== "glowArea") return;
+		if (!w || !q || !this.lighting || !this.weatherFallsNow()) return;
+		// None under water: its surface hides what falls above it.
+		if (this.water.isUnder(camera.eye)) return;
 		if (this.weatherInked !== (target === "ink")) return;
 		// As ink, fewer: a page with every streak inked is more ink than page.
 		const count = Math.round(weatherCount(w, q) * (target === "ink" ? WEATHER_INKED : 1));
 		if (count <= 0) return;
-		this.weatherGpu ??= new WeatherGpu({
-			device: this.device,
-			format: this.format,
-			samples: this.samples,
-			later: (key, make, done) => this.buildLater(key, make, done),
-		});
+		const gpu = this.weatherGpuNow();
 		const fovY = camera.fovY ?? FOV;
 		const viewProj =
 			this.frameVp ??
@@ -12257,8 +12305,9 @@ fn at(c: vec2i) -> u32 {
 			{ viewProj, eye: camera.eye, right, up, height: this.height, fovY },
 			this.weatherSeconds(),
 			ink,
+			gpu.roofDrawn,
 		);
-		if (!this.weatherGpu.draw(pass, target, block, count)) return;
+		if (!gpu.draw(pass, target, block, count)) return;
 		pass.setBindGroup(0, this.bind);
 		this.tally.draws += 1;
 		this.tally.triangles += count * 2;

@@ -6,7 +6,8 @@
  * and heavy, snow, sleet, a slant and GlobalWind; rain moving between frames
  * and filling the air wherever the camera goes; a wet street with and
  * without an SSREffect; snow lying on parts and terrain; rain and snow as
- * ink on a SketchbookEffect's page; and what each costs the scene's pass.
+ * ink on a SketchbookEffect's page; what falls stopping at roofs, bridges,
+ * glass and terrain over it; and what each costs the scene's pass.
  * Without an adapter the tests are skipped.
  *
  * WEATHERFX_OUT names a folder for the frames and the numbers.
@@ -24,7 +25,9 @@ import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { readRbx, walk } from "../src/core/rbx/index.js";
 import { ROSWAAL_CLASS_ATTRIBUTE, ROSWAAL_TAG } from "../src/core/rbx/roswaalObjects.js";
+import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
 import { dawnGpu } from "./dawnGpu.js";
+import { gridOf } from "./terrainGrids.js";
 
 const OUT = process.env.WEATHERFX_OUT;
 const ROOT = process.env.WEATHERFX_SRC ?? "../src";
@@ -237,8 +240,16 @@ function lightingWith(
 	return readLighting(doc);
 }
 
-/** A dark street of parts: a road, kerbs, blocks either side, a metal post and a glass pane. */
-function street(size = 2048) {
+type Row = (
+	size: number[],
+	at: number[],
+	id: number,
+	colour: number,
+	material?: string,
+) => Float32Array;
+
+/** A scene of blocks, its solid rows and its see-through ones made by `rowsOf`. */
+function blocksScene(rowsOf: (row: Row) => { solid: Float32Array[]; clear?: Float32Array[] }) {
 	const doc = blankPlace();
 	const workspace = doc.roots.find((r: RbxInstance) => r.className === "Workspace") as RbxInstance;
 	const scene = buildPlaceScene(workspace, () => 0);
@@ -257,36 +268,106 @@ function street(size = 2048) {
 		part.set(at, 9);
 		return part;
 	};
-	const rows = [
-		row([size, 16, size], [0, -8, 0], 9000, 0xff3a3a3d, "Concrete"),
-		row([24, 0.6, 400], [0, 0.3, -100], 9001, 0xff2a2a2c, "SmoothPlastic"),
-		row([3, 1, 400], [-13.5, 0.5, -100], 9002, 0xff8a8a8a, "Concrete"),
-		row([3, 1, 400], [13.5, 0.5, -100], 9003, 0xff8a8a8a, "Concrete"),
-		row([20, 30, 30], [-26, 15, -40], 9004, 0xff9c4a35, "Brick"),
-		row([20, 44, 26], [-26, 22, -90], 9005, 0xffc9b48a, "Concrete"),
-		row([20, 24, 34], [26, 12, -50], 9006, 0xff5a7a96, "SmoothPlastic"),
-		row([20, 52, 30], [26, 26, -110], 9007, 0xffd9d4c8, "Plastic"),
-		row([1, 12, 1], [9, 6, -20], 9008, 0xffb0b4b8, "Metal"),
-		row([8, 8, 8], [-4, 4.6, -60], 9009, 0xff3c7ad0, "Plastic"),
-		row([16, 0.4, 16], [40, 0.2, 20], 9010, 0xff6b8f3a, "Grass"),
-	];
-	const data = new Float32Array(rows.length * SCENE_STRIDE);
-	rows.forEach((r, k) => {
-		data.set(r, k * SCENE_STRIDE);
-	});
+	const packed = (rows: Float32Array[]) => {
+		const data = new Float32Array(rows.length * SCENE_STRIDE);
+		rows.forEach((r, k) => {
+			data.set(r, k * SCENE_STRIDE);
+		});
+		return { data, count: rows.length };
+	};
+	const { solid, clear = [] } = rowsOf(row);
 	const empty = Object.fromEntries(
 		Object.keys(scene.kinds).map((k) => [k, { data: new Float32Array(0), count: 0 }]),
 	) as typeof scene.kinds;
 	return {
 		...scene,
-		kinds: { ...empty, block: { data, count: rows.length } },
-		translucent: empty,
+		kinds: { ...empty, block: packed(solid) },
+		translucent: { ...empty, block: packed(clear) },
 		lights: [],
 		effects: { beams: [], emitters: [] },
 		images: [],
 		meshes: [],
 		highlights: undefined,
 	};
+}
+
+/** A dark street of parts: a road, kerbs, blocks either side, a metal post and a glass pane. */
+function street(size = 2048) {
+	return blocksScene((row) => ({
+		solid: [
+			row([size, 16, size], [0, -8, 0], 9000, 0xff3a3a3d, "Concrete"),
+			row([24, 0.6, 400], [0, 0.3, -100], 9001, 0xff2a2a2c, "SmoothPlastic"),
+			row([3, 1, 400], [-13.5, 0.5, -100], 9002, 0xff8a8a8a, "Concrete"),
+			row([3, 1, 400], [13.5, 0.5, -100], 9003, 0xff8a8a8a, "Concrete"),
+			row([20, 30, 30], [-26, 15, -40], 9004, 0xff9c4a35, "Brick"),
+			row([20, 44, 26], [-26, 22, -90], 9005, 0xffc9b48a, "Concrete"),
+			row([20, 24, 34], [26, 12, -50], 9006, 0xff5a7a96, "SmoothPlastic"),
+			row([20, 52, 30], [26, 26, -110], 9007, 0xffd9d4c8, "Plastic"),
+			row([1, 12, 1], [9, 6, -20], 9008, 0xffb0b4b8, "Metal"),
+			row([8, 8, 8], [-4, 4.6, -60], 9009, 0xff3c7ad0, "Plastic"),
+			row([16, 0.4, 16], [40, 0.2, 20], 9010, 0xff6b8f3a, "Grass"),
+		],
+	}));
+}
+
+/**
+ * A house 28 studs by 20, a door and a window in its front wall (+Z) and its
+ * back open; a bridge before it; and four canopies in a row, each 14 studs
+ * square: Glass, half transparent, one at Transparency 0.95, and a solid one.
+ */
+function house() {
+	return blocksScene((row) => {
+		const wall = 0xff4a5a70;
+		const posts = [40, 62, 84, 106].flatMap((x, k) =>
+			[-6, 6].flatMap((dx) =>
+				[-6, 6].map((dz, j) => row([0.6, 10, 0.6], [x + dx, 5, dz], 9100 + k * 8 + j, 0xff303030)),
+			),
+		);
+		return {
+			solid: [
+				row([1024, 16, 1024], [0, -8, 0], 9000, 0xff3a3a3d, "Concrete"),
+				row([28, 0.2, 20], [0, 0.1, 0], 9001, 0xff2a3a5a, "WoodPlanks"),
+				row([1, 12, 20], [-13.5, 6, 0], 9002, wall),
+				row([1, 12, 20], [13.5, 6, 0], 9003, wall),
+				// The front: left of the door, between, right of the window; over the door; under and over the window.
+				row([4, 12, 1], [-12, 6, 9.5], 9004, wall),
+				row([6, 12, 1], [-1, 6, 9.5], 9005, wall),
+				row([4, 12, 1], [12, 6, 9.5], 9006, wall),
+				row([6, 4, 1], [-7, 10, 9.5], 9007, wall),
+				row([8, 4, 1], [6, 2, 9.5], 9008, wall),
+				row([8, 3, 1], [6, 10.5, 9.5], 9009, wall),
+				row([30, 1, 22], [0, 12.5, 0], 9010, 0xff3a3aa0),
+				row([90, 2, 18], [0, 15, 60], 9011, 0xff707070, "Concrete"),
+				row([4, 14, 18], [-34, 7, 60], 9012, 0xff606060, "Concrete"),
+				row([4, 14, 18], [34, 7, 60], 9013, 0xff606060, "Concrete"),
+				...posts,
+				row([14, 0.4, 14], [106, 10, 0], 9020, 0xff303030),
+				row([200, 40, 2], [60, 20, -60], 9021, 0xff202024),
+			],
+			clear: [
+				row([14, 0.4, 14], [40, 10, 0], 9030, 0x66d0c0b0, "Glass"),
+				row([14, 0.4, 14], [62, 10, 0], 9031, 0x80d0c0b0),
+				row([14, 0.4, 14], [84, 10, 0], 9032, 0x0dd0c0b0),
+			],
+		};
+	});
+}
+
+/** Terrain with a shelf of rock out over the ground from a cliff: 12 studs clear under it, 40 deep. */
+function overhang() {
+	const rock = TERRAIN_MATERIALS.indexOf("Rock");
+	const grid = gridOf([-1, -1, -1], [0, 0, 0], (x, y, z) => {
+		const ground = y < 0;
+		const cliff = z < -10 && y < 7;
+		const shelf = z < 0 && y >= 3 && y < 6 && x > -12 && x < 12;
+		return ground || cliff || shelf ? { m: rock, q: 255 } : { m: AIR, q: 0 };
+	});
+	const mesher = new TerrainMesher(
+		grid,
+		Uint32Array.from(terrainLooks(null, null), packTerrainLook),
+	);
+	// biome-ignore lint/suspicious/noExplicitAny: the mesher's blocks.
+	return [...mesher.levels[0].keys()].flatMap((k: any) => mesher.mesh(k) ?? []);
 }
 
 /** The fixture's hills, meshed as the worker meshes them, and their box. */
@@ -316,6 +397,15 @@ const STREET = camera([0, 6, 30], [0, 4, -60]);
 const ROAD = camera([2, 2.2, 28], [0, 1.2, -60]);
 /** From above the street, for the snow on what faces up. */
 const ABOVE = camera([50, 60, 60], [0, 0, -50]);
+/** In the house, looking out at its door and window, and at its closed side wall. */
+const INDOORS = camera([1, 6, -8], [-1, 5.6, 9]);
+const SIDE_WALL = camera([9, 6, 0], [-13, 6, 0]);
+/** The house from before it, from over its roof, and under the bridge. */
+const OUTSIDE = camera([-16, 9, 34], [0, 5, 0]);
+const ON_ROOF = camera([-10, 17, 8], [6, 12.6, -6]);
+const BRIDGE = camera([-14, 5, 60], [30, 6, 44]);
+/** The four canopies in a row. */
+const CANOPIES = camera([73, 9, 38], [73, 5, 0]);
 /** Moved far along: the rain fills the air there too. */
 const AWAY = camera([300, 6, 330], [300, 4, 240]);
 
@@ -324,6 +414,14 @@ function rows(width: number, height: number, y0: number, y1: number): Uint8Array
 	const mask = new Uint8Array(width * height);
 	for (let y = Math.round(height * y0); y < Math.round(height * y1); y++)
 		mask.fill(1, y * width, (y + 1) * width);
+	return mask;
+}
+
+/** The pixels of a box of the frame, its sides as shares of it, as a mask. */
+function boxOf(w: number, h: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+	const mask = new Uint8Array(w * h);
+	for (let y = Math.round(h * y0); y < Math.round(h * y1); y++)
+		mask.fill(1, y * w + Math.round(w * x0), y * w + Math.round(w * x1));
 	return mask;
 }
 
@@ -399,13 +497,12 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		}
 	});
 
-	async function viewOf(width: number, height: number, level = 21) {
+	async function viewOf(width: number, height: number, level = 21, scene = street()) {
 		const { WebGpuView } = await from("extensions/placeEditor/app/viewport/webgpu.js");
 		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
 		const view = new WebGpuView("off");
 		const stand = standInCanvas(width, height);
-		const scene = street();
 		await view.init(stand.canvas as unknown as HTMLCanvasElement, scene);
 		view.resize(width, height);
 		view.setQuality(viewQuality(q, 1));
@@ -455,7 +552,15 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			}
 			return frames;
 		};
-		return { view, features, run, inner };
+		/** The time the weather goes by held at `t`: two frames of it then differ by the camera alone. */
+		const hold = (t: number) => {
+			(view as unknown as { weatherSeconds: () => number }).weatherSeconds = () => t;
+		};
+		const shot = async (c: Camera) => {
+			await frame(c);
+			return read();
+		};
+		return { view, features, run, inner, hold, shot };
 	}
 
 	it("draws the default frames as rc.9 did at 1080p and 2732x2048, with no WeatherEffect", {
@@ -672,6 +777,167 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			v.view.destroy();
 			await v.view.gone();
 			note("surfaces.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"stops at whatever is over it: a roof, a bridge, glass and terrain, and blows in at a door with the wind",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const whole = rows(w, h, 0, 1);
+			const v = await viewOf(w, h, 21, house());
+			v.hold(3);
+			const rain = { Precipitation: "Rain", Intensity: 1 };
+			const snow = { Precipitation: "Snow", Intensity: 1 };
+			const kinds: [string, Settings, number[]?][] = [
+				["rain", rain],
+				["rain-wind", { ...rain, Wind: "Always" }, [0, 0, -40]],
+				["snow", snow],
+				["sleet-wind", { Precipitation: "Sleet", Intensity: 1, Wind: "Always" }, [0, 0, -30]],
+			];
+			const poses: [string, Camera][] = [
+				["indoors", INDOORS],
+				["side-wall", SIDE_WALL],
+				["outside", OUTSIDE],
+				["on-roof", ON_ROOF],
+				["bridge", BRIDGE],
+				["canopies", CANOPIES],
+			];
+			const share: Record<string, number> = {};
+			// The closed wall and the air before it: past the door on its left, short of the open back.
+			const inside = boxOf(w, h, 0.35, 0.15, 0.6, 0.65);
+			for (const [pose, c] of poses) {
+				const [bare] = await v.run(lightingWith(null), c);
+				savePng(`roof-none-${pose}`, bare, w, h);
+				for (const [name, settings, wind] of kinds) {
+					const [f] = await v.run(lightingWith(settings, { wind }), c);
+					savePng(`roof-${name}-${pose}`, f, w, h);
+					share[`${name} ${pose}`] = changed(bare, f, pose === "side-wall" ? inside : whole);
+					lines.push(`${name}, ${pose}: pixels changed ${share[`${name} ${pose}`].toFixed(4)}`);
+					if (pose === "canopies" && name === "rain") {
+						// Under each canopy, as the camera sees them left to right.
+						const under = [0.2, 0.4, 0.6, 0.8].map((x) =>
+							changed(bare, f, boxOf(w, h, x - 0.04, 0.5, x + 0.04, 0.6)),
+						);
+						lines.push(
+							`  under Glass, half, 0.95, solid: ${under.map((u) => u.toFixed(4)).join(", ")}`,
+						);
+					}
+				}
+			}
+			// Nothing between the eye and a closed wall indoors; rain through the door and on the roof.
+			for (const kind of ["rain", "snow"]) {
+				expect(share[`${kind} side-wall`], kind).toBe(0);
+				expect(share[`${kind} indoors`], kind).toBeGreaterThan(0.0004);
+				expect(share[`${kind} on-roof`], kind).toBeGreaterThan(share[`${kind} indoors`]);
+			}
+			// The wind blows it in at the door and window.
+			expect(share["rain-wind indoors"]).toBeGreaterThan(share["rain indoors"]);
+
+			// Past the doorway: the map drawn round one place and round another gives the same frame.
+			for (const [name, settings, wind] of kinds) {
+				v.view.setLighting(litFor(lightingWith(settings, { wind }), v.features, true, true, false));
+				const at = (x: number) => camera([x, 6, -7], [x - 2, 5.6, 9]);
+				const roofAt = () =>
+					(v.view as unknown as { weatherGpu: { roofDrawn: { at: number[] } } }).weatherGpu
+						.roofDrawn.at;
+				for (const x of [40, 6, 0]) await v.shot(at(x));
+				const here = roofAt();
+				const a = await v.shot(at(0));
+				for (const x of [-40, -6, 0]) await v.shot(at(x));
+				const there = roofAt();
+				const b = await v.shot(at(0));
+				expect(there).not.toEqual(here);
+				const jump = changed(a, b, whole);
+				lines.push(
+					`${name}: past the doorway, drawn round another place, pixels changed ${jump.toFixed(5)}`,
+				);
+				expect(jump, name).toBeLessThan(0.0005);
+				if (name.startsWith("rain")) {
+					savePng(`doorway-${name}-1`, b, w, h);
+					v.hold(3 + 2 / 60);
+					savePng(`doorway-${name}-2`, await v.shot(at(-0.6)), w, h);
+					v.hold(3);
+				}
+			}
+			// Terrain: dry under a shelf of rock.
+			v.view.setScene(
+				blocksScene((row) => ({ solid: [row([4, 4, 4], [90, 2, 60], 9000, 0xff3a3a3d)] })),
+			);
+			v.view.setTerrain(overhang());
+			const under = camera([0, 6, -30], [10, 7, 20]);
+			const out = camera([-60, 14, 50], [0, 8, -20]);
+			for (const [pose, c] of [
+				["under", under],
+				["out", out],
+			] as const) {
+				// Twice: the terrain's materials come in over the first.
+				await v.run(lightingWith(null), c);
+				const [bare] = await v.run(lightingWith(null), c);
+				savePng(`overhang-none-${pose}`, bare, w, h);
+				for (const [name, settings, wind] of kinds) {
+					const [f] = await v.run(lightingWith(settings, { wind }), c);
+					savePng(`overhang-${name}-${pose}`, f, w, h);
+					lines.push(
+						`${name}, overhang ${pose}: pixels changed ${changed(bare, f, whole).toFixed(4)}`,
+					);
+				}
+			}
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			note("roofs.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"keeps the ground under cover dry and bare: a room, a bridge and canopies",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const v = await viewOf(w, h, 21, house());
+			const cases: [string, Settings][] = [
+				["wet", { Precipitation: "Rain", Intensity: 1, Wetness: 1 }],
+				["snowy", { Precipitation: "None", SnowCover: 1 }],
+			];
+			const poses: [string, Camera][] = [
+				["room", camera([9, 8, -6], [-6, 0, 3])],
+				["porch", camera([0, 9, -24], [0, 0, 0])],
+				["front", OUTSIDE],
+				["bridge", camera([-20, 7, 60], [20, 0, 52])],
+				["canopies", CANOPIES],
+			];
+			for (const [pose, c] of poses)
+				for (const [name, settings] of cases) {
+					// Twice: the sky's near maps are drawn over the first's frames.
+					await v.run(lightingWith(settings), c, [3]);
+					const [f] = await v.run(lightingWith(settings), c, [3]);
+					savePng(`cover-${name}-${pose}`, f, w, h);
+				}
+			// Splashes ring open ground, and none of the ground under the bridge's middle.
+			const over = camera([0, 12, 62], [0, 0, 58]);
+			const beside = camera([0, 12, 32], [0, 0, 28]);
+			const rung = async (c: Camera) => {
+				const at = (Splashes: boolean) =>
+					lightingWith({ Precipitation: "Rain", Intensity: 0.001, Wetness: 1, Splashes });
+				await v.run(at(false), c, [3]);
+				const [a] = await v.run(at(false), c, [3]);
+				const [b] = await v.run(at(true), c, [3]);
+				return changed(a, b, boxOf(w, h, 0.3, 0.3, 0.7, 0.7));
+			};
+			const [under, open] = [await rung(over), await rung(beside)];
+			lines.push(
+				`splashes: pixels ringed under the bridge ${under.toFixed(4)}, in the open ${open.toFixed(4)}`,
+			);
+			expect(open).toBeGreaterThan(0.01);
+			expect(under).toBeLessThan(0.001);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			note("cover.txt", lines);
 		},
 	);
 

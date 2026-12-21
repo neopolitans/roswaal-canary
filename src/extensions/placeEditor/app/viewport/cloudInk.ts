@@ -30,11 +30,14 @@
 
 import type {
 	CloudsParams,
+	CloudType,
 	SketchbookLineStyle,
 	SketchbookMaterialSettings,
 } from "../../core/lighting.js";
 import {
 	CLOUD_CURVE,
+	CLOUD_LOOKS,
+	CLOUD_NOISE_SIZE,
 	CLOUD_REACH,
 	type CloudStackEntry,
 	FINE_WEIGHT,
@@ -123,6 +126,42 @@ export interface CloudInkSheet {
 	width: number;
 	/** 0 to 1: how firmly its outline is drawn, less for clouds nearly all see-through. */
 	press: number;
+	/** A small-celled sheet's clumps, outlined in place of its cells: see `cloudClumps`. */
+	clumps?: CloudClumps;
+}
+
+/** How a small-celled sheet's clumps are read: the noise's size, and how far under the cells' own level their edge is. */
+export interface CloudClumps {
+	/** The mip level the shapes are read at. */
+	lod: number;
+	/** What the level is lowered by. */
+	drop: number;
+}
+
+/** The size of the noise that has a sheet's few largest shapes and none of its small ones. */
+const CLUMP_LOD = 4;
+/** How many sizes smaller again the cells are read, so they only round the patch's edge. */
+const CELLS_SMALLER = 2;
+/** How much of them is left there: more, and a patch comes apart into rings again; none, and its edge is one long bare curve. */
+const CELLS_KEPT = 0.45;
+/** How far a cell stands above the sky between it and the next, as a share of the detail's weight. */
+const CELL_RISE = 0.1;
+
+/**
+ * The clumps of a type of cloud made of small cells (its detail outweighs
+ * its shapes, as an Altocumulus's does), whose outline goes round a patch of
+ * cells and not each one: a line on every puff filled the sky with small
+ * rings. A patch is where the shapes the cells are gathered by, read small
+ * enough to have no cells of their own, pass the cells' level less what a
+ * cell stands above the average, so its edge is about its outer cells. The
+ * size is the sheet's own and not the screen's, so the patches are the same
+ * ones wherever the camera is. Undefined for the other types, which are
+ * outlined as they are.
+ */
+export function cloudClumps(type: CloudType): CloudClumps | undefined {
+	const [shapes, , fine, fibre] = CLOUD_LOOKS[type].weights;
+	if (fine + fibre <= shapes) return undefined;
+	return { lod: CLUMP_LOD, drop: (fine + fibre) * CELL_RISE };
 }
 
 /**
@@ -140,12 +179,14 @@ export function cloudInkSheets(
 	const sheets = order.map((entry): CloudInkSheet => {
 		const of = entry.base ? clouds.effect : clouds.layers?.[entry.layer];
 		const style = entry.base ? clouds.sketch : clouds.layers?.[entry.layer]?.sketch;
+		const clumps = entry.base ? undefined : cloudClumps(clouds.layers![entry.layer].type);
 		return {
 			entry,
 			slots: slots[entry.base ? 0 : entry.layer + 1] ?? { own: 0, beside: 0 },
 			width: cloudInkWidth(style, page),
 			// Whole until it is mostly see-through, then let up to nothing at 1.
 			press: Math.sqrt(1 - Math.min(1, Math.max(0, of?.transparency ?? 0))),
+			...(clumps ? { clumps } : {}),
 		};
 	});
 	const first = sheets.findIndex((sheet) => sheet.slots.own !== 0 || sheet.width > 0);
@@ -153,7 +194,7 @@ export function cloudInkSheets(
 }
 
 /** Floats in a sheet's own uniform: see `Ink` in CLOUD_INK_WGSL. */
-export const CLOUD_INK_BLOCK = 28;
+export const CLOUD_INK_BLOCK = 32;
 
 /** How near a cloud's outline says its cloud is, in the edges' alpha: what a brush's width and the aerial perspective read. */
 const NEARBY = 0.2;
@@ -205,6 +246,8 @@ export function cloudInkBlock(
 		],
 		24,
 	);
+	const clumps = !kept && sheet.width > 0 ? sheet.clumps : undefined;
+	if (clumps) out.set([clumps.lod, (0.6 * 2 ** clumps.lod) / CLOUD_NOISE_SIZE, clumps.drop, 1], 28);
 	return out;
 }
 
@@ -239,6 +282,8 @@ struct Ink {
 	line: vec4f,
 	// How far from a part its own outline lies, how far from it a pen reads that, and the slot between the two.
 	parts: vec4f,
+	// A small-celled sheet's clumps: the noise's size they are read at, a texel of it, how much lower their edge is, and whether the line goes round them.
+	clump: vec4f,
 }
 struct CloudU { shape: vec4f, tint: vec4f, place: vec4f, light: vec4f, evolve: vec4f, blend: vec4f }
 struct CloudSheetU { shape: vec4f, tint: vec4f, shade: vec4f, m1: vec4f, m2: vec4f, offs: vec4f, weights: vec4f, light: vec4f, look: vec4f, more: vec4f }
@@ -267,9 +312,10 @@ fn besidePart(p: vec2i, most: vec2i, r: i32) -> bool {
 	return !skyAt(p - vec2i(r, 0), most) || !skyAt(p + vec2i(r, 0), most) || !skyAt(p - vec2i(0, r), most) || !skyAt(p + vec2i(0, r), most);
 }
 
-// A pixel of one sheet: its cloud's value less the level its edge is at, how
-// fast that changes a pixel, how much of the sky it hides, and how far off it is.
-fn inked(at: vec4f, over: f32, slope: vec2f, seen: f32, hit: bool, off: f32) -> Inked {
+// A pixel of one sheet: whether it is in a cloud, its value less the level its
+// outline is at, how fast that changes a pixel, how much of the sky it hides,
+// and how far off it is.
+fn inked(at: vec4f, inside: bool, over: f32, slope: vec2f, seen: f32, hit: bool, off: f32) -> Inked {
 	let p = vec2i(at.xy);
 	let most = vec2i(textureDimensions(depthKept)) - 1;
 	if (!hit || !skyAt(p, most)) {
@@ -292,7 +338,7 @@ fn inked(at: vec4f, over: f32, slope: vec2f, seen: f32, hit: bool, off: f32) -> 
 		if (seen > 0.02) {
 			slot = vec4f(ink.line.x, max(smoothstep(0.0, 0.4, seen), 1.0 / 255.0), 0.0, 1.0);
 		}
-	} else if ((over >= 0.0 && seen > 0.02) || (line > 0.0 && away < ink.line.y + 1.5)) {
+	} else if ((inside && seen > 0.02) || (line > 0.0 && away < ink.line.y + 1.5)) {
 		slot = vec4f(ink.line.x, 0.0, 0.0, 1.0);
 		// Beside a part, no pen but on the cloud's own line.
 		if (away > ink.line.y + 1.5 && besidePart(p, most, i32(ink.parts.y))) {
@@ -322,7 +368,26 @@ ${SHELL}	let at = (ink.eye.xz + dir.xz * reach + cloudU.place.xy) * cloudU.place
 	let thick = mix(clamp((d - level) * cloudU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
 	let alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * cloudU.shape.w) * (0.3 + thick)), overcast) * (1.0 - cloudU.blend.z);
 	let off = clamp(reach / cloudU.light.w, 0.0, 1.0);
-	return inked(i.at, d - level, slope, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit, off);
+	return inked(i.at, d >= level, d - level, slope, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit, off);
+}
+
+// A clump's shapes, swell and cells, for the sheet's weights. Four reads round
+// the point of each, so the line bends where one alone would have corners.
+fn clumpOf(p: vec2f, q: vec2f) -> vec4f {
+	let r = ink.clump.y;
+	let a = vec2f(r, 0.4 * r);
+	let b = vec2f(-0.4 * r, r);
+	let shapes = 0.25 * (textureSampleLevel(cloudNoise, cloudRepeat, p + a, ink.clump.x)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, p + b, ink.clump.x)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, p - a, ink.clump.x)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, p - b, ink.clump.x));
+	let more = ${2 ** CELLS_SMALLER}.0;
+	let lod = ink.clump.x + ${CELLS_SMALLER}.0;
+	let cells = 0.25 * (textureSampleLevel(cloudNoise, cloudRepeat, q + a * more, lod)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, q + b * more, lod)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, q - a * more, lod)
+		+ textureSampleLevel(cloudNoise, cloudRepeat, q - b * more, lod));
+	return vec4f(shapes.r, shapes.b - 0.5, mix(vec2f(0.5), cells.gr, ${CELLS_KEPT}));
 }
 
 @fragment fn fsInkSheet(i: SOut) -> Inked {
@@ -333,14 +398,19 @@ ${SHELL}	let w = ink.eye.xz + dir.xz * reach;
 	let here = textureSampleBias(cloudNoise, cloudRepeat, p, ink.eye.w);
 	let fine = textureSampleBias(cloudNoise, cloudRepeat, q, ink.eye.w);
 	let d = dot(vec4f(here.r, here.b - 0.5, fine.g, fine.r), sheetU.weights);
-	let slope = vec2f(dpdxFine(d), dpdyFine(d));
 	let level = sheetU.shape.x;
+	// What the line goes round: the cloud, or the clump it is in.
+	var over = d - level;
+	if (ink.clump.w > 0.5) {
+		over = dot(clumpOf(p, q), sheetU.weights) - (level - ink.clump.z);
+	}
+	let slope = vec2f(dpdxFine(over), dpdyFine(over));
 	let overcast = sheetU.tint.w;
 	let cover = smoothstep(level - sheetU.shape.y, level + sheetU.shape.y, d);
 	let thick = mix(clamp((d - level) * sheetU.shape.z, 0.0, 1.0), 0.7, overcast * 0.65);
 	let alpha = cover * max(1.0 - exp(-(1.5 + 2.4 * sheetU.shape.w) * (0.3 + thick)), overcast) * sheetU.look.z;
 	let off = clamp(reach / sheetU.look.y, 0.0, 1.0);
-	return inked(i.at, d - level, slope, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit, off);
+	return inked(i.at, d >= level, over, slope, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit, off);
 }
 `;
 

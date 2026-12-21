@@ -724,7 +724,9 @@ describe.skipIf(!found)("Clouds drawn their own way, on Dawn", () => {
 			clouds: { inkFrom(entry: { base: boolean; layer?: number }): unknown };
 			frameVp: Float32Array;
 		};
-		const { cloudInkBlock } = await from("extensions/placeEditor/app/viewport/cloudInk.js");
+		const { cloudClumps, cloudInkBlock } = await from(
+			"extensions/placeEditor/app/viewport/cloudInk.js",
+		);
 		const { invert } = await from("extensions/placeEditor/app/viewport/math.js");
 		const { SKETCHBOOK_DEFAULTS } = await from("extensions/placeEditor/app/viewport/sketchbook.js");
 		const d = inner.device;
@@ -744,7 +746,13 @@ describe.skipIf(!found)("Clouds drawn their own way, on Dawn", () => {
 				const time = async (count: number) => {
 					const sheets = Array.from({ length: count }, (_, k) => {
 						const entry = k === 0 ? { base: true } : { base: false, layer: k - 1 };
-						const sheet = { entry, slots: { own: 1, beside: 0 }, width: 1.6, press: 1 };
+						const sheet = {
+							entry,
+							slots: { own: 1, beside: 0 },
+							width: 1.6,
+							press: 1,
+							clumps: k === 0 ? undefined : cloudClumps?.(layers[k - 1].settings.CloudType),
+						};
 						const at = { inverse: invert(inner.frameVp), eye: SKYWARD.eye, height: h };
 						return {
 							block: cloudInkBlock(sheet, at, SKETCHBOOK_DEFAULTS, 1),

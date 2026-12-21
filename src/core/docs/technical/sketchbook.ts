@@ -629,7 +629,7 @@ export function sketchbookPage(): DocPage {
 				t: "ul",
 				items: [
 					"**The line is as wide at any distance.** A pixel's distance from the outline is the cloud's value less the level its edge is at, over how fast that value changes a pixel. It is worked out at the view's own size, not the clouds' half size, and it moves with the cloud between pixels, so it does not shimmer.",
-					"**It is simpler than the cloud.** The baked noise is read two and a half sizes smaller than the sky reads it, so specks of a few pixels get no outline.",
+					"**It is simpler than the cloud.** The baked noise is read two and a half sizes smaller than the sky reads it, so specks of a few pixels get no outline. On an Altocumulus layer, whose cells are small, the line goes round patches of cells.",
 					"**Nearer sheets hide lines by as much as they hide the sky**, so a cloud with some Transparency shows the outlines behind it.",
 					"**Lines go before the clouds do** toward the horizon, where clouds are bands a few pixels high.",
 					"**Beside a part** the cloud's pen is let go, or it would draw the part's outline again.",

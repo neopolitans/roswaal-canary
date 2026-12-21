@@ -47,6 +47,7 @@ import {
 } from "../src/core/rbx/roswaalObjects.js";
 import {
 	CLOUD_INK_BLOCK,
+	cloudClumps,
 	cloudInkBlock,
 	cloudInkSet,
 	cloudInkSheets,
@@ -372,7 +373,7 @@ describe("what a style comes to on the page", () => {
 	});
 
 	it("inks from the farthest styled sheet on, and nothing where none is", () => {
-		const own2 = (t: number) => ({ transparency: t });
+		const own2 = (t: number) => ({ type: "Cumulus", transparency: t });
 		const clouds = {
 			cover: 0.7,
 			density: 0.7,
@@ -423,6 +424,24 @@ describe("what a style comes to on the page", () => {
 		expect(at(1080, SKETCHBOOK_KEPT_SLOT)[23]).toBe(1);
 		expect(at(1080, SKETCHBOOK_KEPT_SLOT)[19]).toBe(1);
 		expect(at(1080)[19]).toBeGreaterThan(1);
+	});
+
+	it("goes round patches of an Altocumulus's cells, and round each of the larger clouds", () => {
+		const types = Object.keys(CLOUD_LOOKS) as (keyof typeof CLOUD_LOOKS)[];
+		expect(types.filter((type) => cloudClumps(type))).toEqual(["Altocumulus"]);
+		const sheet = {
+			entry: { base: false as const, layer: 0 },
+			slots: { own: 3, beside: 1 },
+			width: 2,
+			press: 1,
+			clumps: cloudClumps("Altocumulus"),
+		};
+		const view = { inverse: new Float32Array(16), eye: [0, 0, 0], height: 1080 };
+		expect(cloudInkBlock(sheet, view, page, 1)[31]).toBe(1);
+		// Shaded its own way with no line, or left as it was: by its own cells.
+		expect(cloudInkBlock({ ...sheet, width: 0 }, view, page, 1)[31]).toBe(0);
+		const kept = { ...sheet, slots: { own: SKETCHBOOK_KEPT_SLOT, beside: 0 } };
+		expect(cloudInkBlock(kept, view, page, 1)[31]).toBe(0);
 	});
 });
 

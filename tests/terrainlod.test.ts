@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
+import { drawnMaterial } from "../src/extensions/placeEditor/core/terrainBlocks.js";
 import {
 	ancestorKeys,
 	chooseNodes,
@@ -241,5 +242,25 @@ describe("choosing the levels", () => {
 		expect(sameGround(new Set([parent]), new Set(kids))).toBe(true);
 		expect(sameGround(new Set([parent]), new Set([nodeKey(0, 5, 0, 5)]))).toBe(false);
 		expect(sameGround(new Set(), new Set(kids))).toBe(false);
+	});
+});
+
+/** Studio's capture of a mountain valley, pixel by pixel against the slope under it (21 Dec 2026). */
+describe("what a slope is drawn in", () => {
+	it("shows bare earth for Grass too steep to hold it, and every other material as it is", () => {
+		// The share of Studio's Grass that is green, by its normal's y.
+		for (const [up, green] of [
+			[0, 0.01],
+			[0.2, 0.13],
+			[0.3, 0.15],
+			[0.5, 0.82],
+			[0.7, 1],
+			[1, 0.98],
+		])
+			expect(drawnMaterial(id("Grass"), up)).toBe(id(green > 0.5 ? "Grass" : "Ground"));
+		// Under an overhang too.
+		expect(drawnMaterial(id("Grass"), -0.5)).toBe(id("Ground"));
+		for (const name of ["Ground", "Rock", "Snow", "LeafyGrass", "Sand"] as const)
+			for (const up of [-1, 0, 0.3, 1]) expect(drawnMaterial(id(name), up)).toBe(id(name));
 	});
 });

@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.167.0",
+	version: "0.168.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.168.0",
+			roswaal: "1.1.0-rc.15",
+			date: "2026-12-21",
+			text: "terrainBlocks.ts's drawnMaterial: Grass whose normal's y is under 0.42 is drawn in Ground, fitted to Studio's capture against its raycasts; tufts follow. WeatherEffect: a wet surface's highlight away from puddles 0.05, was 0.25.",
+		},
 		{
 			version: "0.167.0",
 			roswaal: "1.1.0-rc.14",

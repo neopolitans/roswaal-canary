@@ -580,7 +580,7 @@ export function weatherShader(
 		albedo = mix(albedo * (1.0 - 0.42 * wc.x), u.weather[1].rgb, wc.y);
 		if (has(${FEATURE_BIT.highlights}u)) {
 			let wn = normalize(n + weatherBend);
-			let wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.25 + 0.35 * wc.z + 0.6 * wc.w) * wc.x;
+			let wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.05 + 0.55 * wc.z + 0.6 * wc.w) * wc.x;
 			spec = mix(max(spec, wetShine), pow(max(dot(n, h), 0.0), 10.0) * 0.06, wc.y);
 		}`,
 		)
@@ -795,7 +795,7 @@ export function weatherGlsl(fs: string, before: string, coverLayer: number): str
 		albedo = mix(albedo * (1.0 - 0.42 * wc.x), weather[1].rgb, wc.y);
 		if (has(${FEATURE_BIT.highlights})) {
 			vec3 wn = normalize(n + weatherBend);
-			float wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.25 + 0.35 * wc.z + 0.6 * wc.w) * wc.x;
+			float wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.05 + 0.55 * wc.z + 0.6 * wc.w) * wc.x;
 			spec = mix(max(spec, wetShine), pow(max(dot(n, h), 0.0), 10.0) * 0.06, wc.y);
 		}`,
 		)

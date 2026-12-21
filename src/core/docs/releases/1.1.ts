@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.15",
+		date: "2026-12-21",
+		headline: "Release candidate 15: Steep Grass shows bare earth, as in Studio.",
+		changed: [
+			"Grass terrain is drawn as bare earth where it is too steep to hold grass, as in Studio.",
+		],
+		fixed: ["Rain no longer leaves pale patches on hillsides."],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.14",
 		date: "2026-12-21",
 		headline:

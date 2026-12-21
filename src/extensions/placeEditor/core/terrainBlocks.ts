@@ -4,7 +4,7 @@
  * from the scene's modules so the worker carries only the mesher.
  */
 
-import { AIR, WATER } from "../../../core/rbx/terrain.js";
+import { AIR, TERRAIN_MATERIALS, WATER } from "../../../core/rbx/terrain.js";
 import {
 	ChunkPyramid,
 	type LevelNodes,
@@ -128,6 +128,23 @@ function weld(pos: Float32Array): Int32Array {
 	return out;
 }
 
+const GRASS = TERRAIN_MATERIALS.indexOf("Grass");
+const GROUND = TERRAIN_MATERIALS.indexOf("Ground");
+/** How upright a face of Grass is before it is bare: its normal's y, half of Studio's green there. */
+const GRASS_HOLDS = 0.42;
+
+/**
+ * The material a vertex is drawn in: its own, but Grass on a steep slope is
+ * bare earth, as Studio draws it. Fitted to Studio's capture of a mountain
+ * valley against the slopes its raycasts gave (21 Dec 2026): under a normal
+ * of 0.2 none of it is green, at 0.42 half, past 0.6 all but a little; its
+ * colour there is Ground's to a few levels, and Ground itself is the same at
+ * every slope. What the ground is, to a raycast or a script, is unchanged.
+ */
+export function drawnMaterial(id: number, up: number): number {
+	return id === GRASS && up < GRASS_HOLDS ? GROUND : id;
+}
+
 /**
  * Chunk meshes packed into one block's vertices, `packed[id]` each material's
  * look (see `packTerrainLook`).
@@ -177,7 +194,7 @@ export function packBlock(
 					pos[v * 3 + a] = m.positions[k * 3 + a] + off[a];
 					nrm[v * 3 + a] = m.normals[k * 3 + a];
 				}
-				mat[v] = m.materials[k];
+				mat[v] = drawnMaterial(m.materials[k], m.normals[k * 3 + 1]);
 			}
 			for (let k = 0; k < m.indices.length; k++) tri[i++] = m.indices[k] + first;
 		}

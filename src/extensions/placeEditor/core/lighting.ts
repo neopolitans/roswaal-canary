@@ -35,7 +35,7 @@ export interface LightingParams {
 	sunColour: number[];
 	/** Cosine of the sun disc's half-angle, from SunAngularSize. */
 	sunDisc: number;
-	/** OutdoorAmbient and the sky's fill, linear: as far as the sky reaches a point. */
+	/** What OutdoorAmbient adds to Ambient, and the sky's fill, linear: as far as the sky reaches a point. */
 	ambient: number[];
 	/** Ambient, linear: everywhere, the only fill where the sky cannot reach. */
 	indoor?: number[];
@@ -49,6 +49,11 @@ export interface LightingParams {
 	soft?: boolean;
 	/** GlobalShadows: whether the sun casts shadows at all. */
 	sunShadows?: boolean;
+	/**
+	 * With GlobalShadows off, the light on what faces from the sun, linear,
+	 * ColorShift_Bottom's tint in it: see SUN_BACK.
+	 */
+	sunBack?: number[];
 	/** ShadowSoftness, 0 to 1: how soft the sun's shadows' edges are. */
 	shadowSoftness?: number;
 	/** EnvironmentDiffuseScale: how much the sky lights what faces it. */
@@ -973,6 +978,35 @@ function effectNames(post: PostEffects): string {
 	return [...on, ...later].join(", ");
 }
 
+/** The light an Ambient of 1 gives: see readLighting. */
+const AMBIENT = 1.63;
+
+/**
+ * The sky's fill was fitted in places whose OutdoorAmbient, a new place's 70,
+ * was then added to it: that much is the fill's own.
+ */
+const FILL_AMBIENT = linRgb([70 / 255])[0];
+
+/**
+ * How bright the light on what faces straight from the sun is beside the
+ * sun's own, with GlobalShadows off: fitted to Studio's captures of a grey
+ * ball in the sun (21 Dec 2026). With shadows on, what is left of it lies in
+ * the shape's own shadow, and is not drawn.
+ */
+const SUN_BACK = 0.26;
+
+/**
+ * What a ColorShift, linear, does to the light it is of: its hue, the
+ * light's strength kept. Fitted to Studio's captures of the ball with
+ * ColorShift_Top and _Bottom red, blue, yellow, white, grey and two between
+ * (21 Dec 2026): a grey one does nothing, and one as bright as mid grey or
+ * more gives its hue whole.
+ */
+export function shiftTint(shift: readonly number[]): number[] {
+	const mean = (shift[0] + shift[1] + shift[2]) / 3;
+	return shift.map((v) => Math.max(0, 1 + (v - mean) * Math.min(2, 1 / Math.max(mean, 1e-6))));
+}
+
 export function readLighting(doc: RbxDocument): LightingParams {
 	const lighting = doc.roots.find((r) => r.className === "Lighting");
 	const atmosphere = lighting?.children.find((c) => c.className === "Atmosphere");
@@ -990,9 +1024,11 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	// The high sun's colour and strength fitted to Studio's capture of a cube
 	// in the sun beside its shadow, with Studio's camera there (16 Nov 2026).
 	const warm = mix([1, 0.62, 0.38], [1, 0.97, 0.98], Math.min(1, Math.max(0, sun[1] * 3)));
-	const sunColour = moon
+	const sunlight = moon
 		? [0.12, 0.14, 0.2].map((v) => v * brightness * 0.12)
 		: warm.map((v) => v * brightness * 0.88);
+	const topTint = shiftTint(linRgb(prop(lighting, "ColorShift_Top", [0, 0, 0])));
+	const sunColour = sunlight.map((v, i) => v * topTint[i]);
 	const size = prop(sky, "SunAngularSize", 21);
 
 	const skyFill = prop(lighting, "EnvironmentDiffuseScale", 0);
@@ -1002,9 +1038,24 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	// a grey floor in shadow under open sky, beside it in the sun (22 Nov 2026).
 	const fill = skyboxOf(sky) ? [0.52, 0.52, 0.52] : FILL;
 	const skyLight = fill.map((v) => v * skyFill * (0.06 + 0.94 * day));
-	const ambient = linRgb(prop(lighting, "OutdoorAmbient", [0.5, 0.5, 0.5])).map(
-		(v, i) => v + skyLight[i],
+	// Under the sky, the brighter of Ambient and OutdoorAmbient in each channel;
+	// indoors, Ambient alone. 1.63 times its linear colour indoors, fitted to
+	// Studio's screen captures of a closed room with Ambient black and mid grey
+	// (16 Nov 2026); outdoors as much again as the sky's own fill is turned
+	// down, fitted to a grey ball under open sky at EnvironmentDiffuseScale 0,
+	// 0.5 and 1 (21 Dec 2026).
+	const inside = linRgb(prop(lighting, "Ambient", [0.275, 0.275, 0.275]));
+	const outside = linRgb(prop(lighting, "OutdoorAmbient", [0.5, 0.5, 0.5])).map(
+		(v, i) => Math.max(v, inside[i]) * (AMBIENT + 1 - Math.max(0, Math.min(1, skyFill))),
 	);
+	// GlobalShadows off, nothing is indoors: the light under the sky is
+	// everywhere, OutdoorAmbient in it (whatever the documentation says), and
+	// what faces from the sun has a light of its own.
+	const shadows = prop<boolean>(lighting, "GlobalShadows", true);
+	const bottomTint = shiftTint(linRgb(prop(lighting, "ColorShift_Bottom", [0, 0, 0])));
+	const indoor = shadows ? inside.map((v) => v * AMBIENT) : outside;
+	const open = skyLight.map((v) => v + FILL_AMBIENT * skyFill);
+	const ambient = shadows ? outside.map((v, i) => v - indoor[i] + open[i]) : [0, 0, 0];
 
 	// Blue overhead, the Atmosphere's colour at the horizon, thicker haze
 	// washing the blue out; dark at night.
@@ -1070,12 +1121,11 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		// is a quarter of it across, and the glow round it does the rest.
 		sunDisc: Math.cos(((size / 2) * 0.25 * Math.PI) / 180),
 		ambient,
-		// 1.63 times its linear colour, fitted to Studio's screen captures of a
-		// closed room with Ambient black and mid grey (16 Nov 2026).
-		indoor: linRgb(prop(lighting, "Ambient", [0.275, 0.275, 0.275])).map((v) => v * 1.63),
-		skyIndoor: skyLight.map((v) => v * SKY_INDOOR),
+		indoor,
+		skyIndoor: shadows ? skyLight.map((v) => v * SKY_INDOOR) : open,
+		...(shadows ? {} : { sunBack: sunlight.map((v, i) => v * SUN_BACK * bottomTint[i]) }),
 		soft: lightingSoft(lighting),
-		sunShadows: prop(lighting, "GlobalShadows", true),
+		sunShadows: shadows,
 		shadowSoftness: prop(lighting, "ShadowSoftness", 0.2),
 		skyFill,
 		zenith,
@@ -1317,7 +1367,7 @@ export function skyboxOf(sky: RbxInstance | undefined): Record<SkyFace, string> 
  * The block the shaders read after their two matrices: eleven vec4s.
  * sun (xyz, handle alpha) · sunColour (rgb, disc) · ambient (rgb, sky fill) ·
  * zenith (rgb, exposure) · horizon (rgb, haze density) · ground (rgb, glare) ·
- * camera (xyz, sun image) · select (rgb, 1) · fog (start, end, on, Ambient's
+ * camera (xyz, sun image) · select (rgb, sunBack: see packBack) · fog (start, end, on, Ambient's
  * red) · fog colour (rgb, Ambient's green) · haze colour (rgb, Ambient's blue).
  */
 /**
@@ -1333,6 +1383,34 @@ export const SKY_INDOOR = 0.07;
 export function indoorAt(l: Pick<LightingParams, "indoor" | "skyIndoor">, k: number): number {
 	return (l.indoor?.[k] ?? 0) + (l.skyIndoor?.[k] ?? 0);
 }
+
+/** The brightest channel of sunBack the shaders are given. */
+const BACK_MOST = 8;
+
+/**
+ * `sunBack` in one number, 0 for none: a byte a channel, red lowest, each
+ * the square root of its share of BACK_MOST, whole numbers a 32-bit float
+ * holds exactly. The shaders' `sunBack` reads it.
+ */
+export function packBack(back: readonly number[] | undefined): number {
+	if (!back) return 0;
+	const byte = (v: number) => Math.round(Math.sqrt(Math.min(1, Math.max(0, v) / BACK_MOST)) * 255);
+	return byte(back[0]) + byte(back[1]) * 256 + byte(back[2]) * 65536;
+}
+
+/** `packBack` read back, in WGSL and GLSL: the light on a face turned `away` (0 to 1) from the sun. */
+export const SUN_BACK_WGSL = /* wgsl */ `
+fn sunBack(away: f32) -> vec3f {
+	let b = u32(u.select.w);
+	let c = vec3f(f32(b & 255u), f32((b >> 8u) & 255u), f32(b >> 16u)) / 255.0;
+	return c * c * (${BACK_MOST.toFixed(1)} * max(away, 0.0));
+}`;
+export const SUN_BACK_GLSL = `
+vec3 sunBack(float away) {
+	uint b = uint(L[7].w);
+	vec3 c = vec3(float(b & 255u), float((b >> 8u) & 255u), float(b >> 16u)) / 255.0;
+	return c * c * (${BACK_MOST.toFixed(1)} * max(away, 0.0));
+}`;
 
 export function lightingBlock(
 	l: LightingParams,
@@ -1357,7 +1435,7 @@ export function lightingBlock(
 		// The sun image's half width, as a tangent; 0 for none.
 		l.sunImage ? Math.tan(((l.sunImage.size / 2) * Math.PI) / 180) : 0,
 		...select,
-		1,
+		packBack(l.sunBack),
 		l.fog.start,
 		l.fog.end,
 		l.fog.on ? 1 : 0,

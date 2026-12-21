@@ -16,6 +16,7 @@ import {
 	lightingBlock,
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
+	SUN_BACK_GLSL,
 } from "../../core/lighting.js";
 import {
 	MATERIAL_SHADE,
@@ -335,7 +336,7 @@ function glName(gl: WebGL2RenderingContext, value: number): string {
 }
 
 const COMMON = `
-uniform vec4 L[11];
+uniform vec4 L[11];${SUN_BACK_GLSL}
 // The Rendering panel: its view (RENDER_MODE_CODE), its switches' bits
 // (renderFeatures.ts), whether the heatmaps are linear, and the view drawn
 // over it: see renderDebug.
@@ -1116,6 +1117,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		if (ndl > 0.0) sunK = sunSees(world, n);
 		vec3 lit = L[1].rgb * ndl * sunK;
 		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, l));
 		vec3 lampShine = vec3(0.0);
 		vec3 lamps = vec3(0.0);
 		if (has(${FEATURE_BIT.pointLights} | ${FEATURE_BIT.spotLights} | ${FEATURE_BIT.surfaceLights})) {
@@ -1810,6 +1812,7 @@ void main() {
 	float sunK = 0.0;
 	if (ndl > 0.0) sunK = sunSees(vWorld, n);
 	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, L[0].xyz));
 	vec3 lampShine;
 	vec3 lamps = vec3(0.0);
 	if (has(${FEATURE_BIT.pointLights} | ${FEATURE_BIT.spotLights} | ${FEATURE_BIT.surfaceLights})) lamps = partLights(vWorld, n, n, 1.0, lampShine);

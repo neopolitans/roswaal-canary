@@ -831,6 +831,7 @@ export function litFor(
 	return {
 		...lighting,
 		sunColour: on("sun") ? lighting.sunColour : dark,
+		...(lighting.sunBack && !on("sun") ? { sunBack: undefined } : {}),
 		ambient: on("skyFill") ? lighting.ambient : dark,
 		skyFill: on("skyFill") ? lighting.skyFill : 0,
 		indoor: on("ambient") ? lighting.indoor : dark,

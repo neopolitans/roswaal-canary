@@ -128,6 +128,9 @@ describe("the place's shader", () => {
 	 * materials blended across a triangle and its skirts lit as the ground,
 	 * behind the TERRAIN override (terrain/lod, 20 Dec 2026); the parts'
 	 * grain is worked out as before, their frames byte for byte rc.4's.
+	 * With GlobalShadows off, what faces from the sun has a light of its own
+	 * (sunBack, 1.1.0-rc.11), its colour in select.w: 0 with shadows on, and
+	 * then no more than the test for it.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -136,12 +139,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			101343,
-			"1a83dbb842815e5aa88ccd3133ff1910091428a74c38106c7e8e4dbf447b9454",
+			101749,
+			"dfa9cc083ffdcb5f1c423fbd435d0e35bddf5f5557dc08a15817144a04712d15",
 		]);
 		expect(hash(true)).toEqual([
-			101359,
-			"32b7ec543565229f45add23cbae6d54a69f9f2ea1d11781865b7708ce7cdac4b",
+			101765,
+			"7fc9813f3db52becf1c6c459e724a93aa2c58db92b6bd4fb8e0b7b80f6f8f9ff",
 		]);
 	});
 });

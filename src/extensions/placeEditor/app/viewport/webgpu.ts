@@ -16,6 +16,7 @@ import {
 	NEON_LIGHT,
 	NEON_LIGHT_FADE,
 	type SketchbookMaterialSettings,
+	SUN_BACK_WGSL,
 	sketchbookStyleOf,
 } from "../../core/lighting.js";
 import {
@@ -3492,6 +3493,7 @@ fn sunLight(dir: vec3f) -> vec3f {
 	let glow = pow(max(a, 0.0), 48.0) * (0.18 + u.ground.w * 0.6) + pow(max(a, 0.0), 6.0) * 0.06;
 	return u.sunColour.rgb * (disc * 4.0 + glow);
 }
+${SUN_BACK_WGSL.trim()}
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it.
 fn aces(colour: vec3f) -> vec3f {
 	// In half precision where the shader is built so (hf, hv3: see HALF).
@@ -3884,7 +3886,9 @@ fn surface(i: VOut) -> vec4f {
 		var sunK = 0.0;
 		if (ndl > 0.0) { sunK = sunAt(i, n); }
 		let lit = u.sunColour.rgb * ndl * sunK;
-		let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+		// With GlobalShadows off, the light on what faces from the sun.
+		if (ndl <= 0.0 && u.select.w > 0.0) { fill = fill + sunBack(-dot(n, l)); }
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
 		if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = lampsAt(i, n, v, a.y * select(${LIGHT_GLOSS.toFixed(1)}, ${METAL_LIGHT_GLOSS.toFixed(1)}, a.z > 0.5)); }
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
@@ -4335,7 +4339,8 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 	// face under it; every light worked out here only where they are too.
 	if (gridRead()) { lamps = gridLamps(i.world, n, n, 1.0).diffuse; }
 	else if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = partLights(i.world, n, n, 1.0).diffuse; }
-	let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
+	if (ndl <= 0.0 && u.select.w > 0.0) { fill = fill + sunBack(-dot(n, u.sun.xyz)); }
 	var c = albedo * (fill + u.sunColour.rgb * ndl * sunK + lamps);
 	if (has(${FEATURE_BIT.unlit}u)) { c = albedo; }
 	let d = length(u.camPos.xyz - i.world);

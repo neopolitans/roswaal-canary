@@ -177,7 +177,7 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					`For something to insert, [Cliffside tiles](${STABLE_SITE}examples/CliffsideTiles.rbxm) is ` +
-					"the free set of 105 building tiles Cliffside Haven is made from. Move them with a " +
+					"the free set of 107 building tiles Cliffside Haven is made from. Move them with a " +
 					"snap of 4 studs and they meet.",
 			},
 			{

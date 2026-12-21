@@ -127,10 +127,10 @@ describe("the Cliffside tiles", () => {
 		(one) => one.className === "Model" && /^[A-Z][a-z]+_\d+x\d+x\d+/.test(one.name),
 	);
 
-	it("is the 105 its readme says, each named once and in one folder", () => {
+	it("is the 107 its readme says, each named once and in one folder", () => {
 		expect(doc.roots.map((one) => one.name)).toEqual(["CliffsideTiles"]);
-		expect(tiles).toHaveLength(105);
-		expect(new Set(tiles.map((one) => one.name)).size).toBe(105);
+		expect(tiles).toHaveLength(107);
+		expect(new Set(tiles.map((one) => one.name)).size).toBe(107);
 	});
 
 	it("has each tile inside its block, its pivot at the block's low corner on a 4-stud grid", () => {

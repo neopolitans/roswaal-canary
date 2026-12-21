@@ -40,7 +40,9 @@ const named = (parent, name) => {
 	return found;
 };
 const workspace = doc.roots.find((one) => one.className === "Workspace");
-const someFolder = named(workspace, GROUPS[0][1][0]);
+// The place keeps its tiles in a folder of their own.
+const kit = named(workspace, "Tiles");
+const someFolder = named(kit, GROUPS[0][1][0]);
 const folder = (name, children) => {
 	const props = new Map(someFolder.props);
 	props.set("Name", { type: "String", value: new TextEncoder().encode(name) });
@@ -63,7 +65,7 @@ const pivotOf = (tile) => {
 let row = 0;
 let tiles = 0;
 const folders = GROUPS.map(([name, path, which]) => {
-	const source = path.reduce(named, workspace);
+	const source = path.reduce(named, kit);
 	const chosen = source.children
 		.filter(
 			(one) => one.className === "Model" && which.test(one.name) && !/[a-z]{2}\d$/.test(one.name),

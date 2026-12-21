@@ -5,9 +5,10 @@
  * the shaders' own words.
  *
  * Drawn by Roswaal's own shaders from the place's water properties:
- * WaterColor tints the water by how much of it a ray passes through (each
- * vertex carries the depth under it, so no depth texture is read),
- * WaterTransparency says how far it lets the eye see, WaterReflectance how
+ * WaterColor is the water's own, lit as a matt surface's by the sun, its
+ * shadows and the sky; WaterTransparency is the share of what is under it
+ * seen through that, however deep, as in Studio (a WaterEffect's own styles
+ * go by the depth each vertex carries instead); WaterReflectance is how
  * much of the sky and the place round the camera it reflects (Schlick's
  * Fresnel, water's 2% head on), and WaterWaveSize and WaterWaveSpeed tilt
  * its normal by two layers of Roswaal's own tiling wave texture
@@ -41,11 +42,20 @@ const LAYERS = [
 	{ studs: 71, dir: [-0.5, 0.866], speed: 0.085 },
 ] as const;
 
+/**
+ * The power of WaterTransparency that is the share of what is under the
+ * water seen through it. Studio lays the water over the place in linear
+ * light, by WaterTransparency itself; the view lays it on the display's
+ * scale, where the same share of a bright bed is more of it and of a dark
+ * one less. Fitted to Studio's captures of grey strips at 0.3 and 0.6.
+ */
+const WATER_CLEAR = 0.75;
+
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const lum = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 /**
- * How far into the water the eye sees, studs: what lies that far through it
+ * How far into a WaterEffect style's water the eye sees, studs: what lies that far through it
  * shows at about a third. None at a Transparency of 0, where it is opaque;
  * without end at 1, where only what it reflects shows.
  */
@@ -294,8 +304,15 @@ fn waterView(c: vec3f, mirrored: f32) -> vec3f {
 	// The waves tilt what faces up or down; a side keeps its own.
 	n = normalize(n - vec3f(slope.x, 0.0, slope.y) * n.y);
 	if (dot(n, v) < 0.0) { n = normalize(n + v * (0.01 - dot(n, v))); }
-	let lit = u.ambient.rgb + vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.sunColour.rgb * max(u.sun.y, 0.0) * 0.5;
-	let body = wu.colour.rgb * lit;
+	// Its own colour is lit as a matt surface's: by the sun, where nothing
+	// stands in its way, and the open sky. By the surface and not its waves,
+	// which show in what it reflects.
+	let flat = select(normalize(i.normal), -normalize(i.normal), below);
+	let ndl = max(dot(flat, u.sun.xyz), 0.0);
+	var sunK = 0.0;
+	if (ndl > 0.0) { sunK = sunSees(i.world, flat); }
+	let fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb) * (0.9 + 0.1 * flat.y);
+	let body = wu.colour.rgb * (u.sunColour.rgb * ndl * sunK + fill);
 	let cosv = clamp(dot(n, v), 0.0, 1.0);
 	let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
 	var c: vec3f;
@@ -312,15 +329,14 @@ fn waterView(c: vec3f, mirrored: f32) -> vec3f {
 	} else {
 		let mirror = fres * wu.look.y;
 		let seen = waterSees(i.world, reflect(-v, n));
-		// How much of what is under it the water hides: by the way through it
-		// to the ground, the vertex's depth over how steeply the eye looks in,
-		// against how far it lets the eye see. At the shore, where it is
-		// thinnest, it fades out rather than ending in an edge.
-		let path = max(i.depth, 0.0) / max(abs(v.y), 0.2);
-		let a = 1.0 - exp(-path / max(wu.look.w, 1e-3));
-		// The sun's glint, as much as the water reflects there.
+		// How much of what is under it the water hides: WaterTransparency's
+		// share, however deep, as in Studio's captures (a strip a quarter of a
+		// stud down and one 80 down show alike). Within a quarter of a stud of
+		// the shore it fades out rather than ending in an edge.
+		let a = (1.0 - pow(wu.colour.w, ${WATER_CLEAR})) * clamp(i.depth * 4.0, 0.0, 1.0);
+		// The sun's glint, whatever WaterReflectance is, where the sun reaches.
 		let h = normalize(u.sun.xyz + v);
-		let glint = u.sunColour.rgb * pow(max(dot(n, h), 0.0), 300.0) * 2.5 * mirror * step(0.0, u.sun.y);
+		let glint = u.sunColour.rgb * pow(max(dot(n, h), 0.0), 300.0) * 2.5 * fres * sunK * step(0.0, u.sun.y);
 		cover = a * (1.0 - mirror) + mirror;
 		let all = body * a * (1.0 - mirror) + seen * mirror + glint;
 		c = all / max(cover, 0.02);
@@ -399,8 +415,13 @@ void main() {
 	if (below) n = -n;
 	n = normalize(n - vec3(slope.x, 0.0, slope.y) * n.y);
 	if (dot(n, v) < 0.0) n = normalize(n + v * (0.01 - dot(n, v)));
-	vec3 lit = L[2].rgb + vec3(L[8].w, L[9].w, L[10].w) + L[1].rgb * max(L[0].y, 0.0) * 0.5;
-	vec3 body = W[0].rgb * lit;
+	vec3 flatN = normalize(vNormal);
+	if (below) flatN = -flatN;
+	float ndl = max(dot(flatN, L[0].xyz), 0.0);
+	float sunK = 0.0;
+	if (ndl > 0.0) sunK = sunSees(vWorld, flatN);
+	vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb) * (0.9 + 0.1 * flatN.y);
+	vec3 body = W[0].rgb * (L[1].rgb * ndl * sunK + fill);
 	float cosv = clamp(dot(n, v), 0.0, 1.0);
 	float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
 	vec3 c;
@@ -413,10 +434,9 @@ void main() {
 	} else {
 		float mirror = fres * W[1].y;
 		vec3 seen = waterSees(vWorld, reflect(-v, n));
-		float path = max(vDepth, 0.0) / max(abs(v.y), 0.2);
-		float a = 1.0 - exp(-path / max(W[1].w, 1e-3));
+		float a = (1.0 - pow(W[0].w, ${WATER_CLEAR})) * clamp(vDepth * 4.0, 0.0, 1.0);
 		vec3 h = normalize(L[0].xyz + v);
-		vec3 glint = L[1].rgb * pow(max(dot(n, h), 0.0), 300.0) * 2.5 * mirror * step(0.0, L[0].y);
+		vec3 glint = L[1].rgb * pow(max(dot(n, h), 0.0), 300.0) * 2.5 * fres * sunK * step(0.0, L[0].y);
 		cover = a * (1.0 - mirror) + mirror;
 		c = (body * a * (1.0 - mirror) + seen * mirror + glint) / max(cover, 0.02);
 	}

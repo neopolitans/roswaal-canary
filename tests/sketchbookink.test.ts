@@ -103,6 +103,13 @@ describe("SketchbookEffect's SpotColor", () => {
 		expect(Array.from(d.subarray(144, 147))).toEqual(Array.from(d.subarray(32, 35)));
 	});
 
+	it("fills by the tone alone: not by a triangle's own normal, which cut dark ground into triangles", () => {
+		const from = SKETCHBOOK_PAGE_WGSL.indexOf("// Spot blacks: the darkest");
+		const block = SKETCHBOOK_PAGE_WGSL.slice(from, SKETCHBOOK_PAGE_WGSL.indexOf("}", from));
+		expect(block).toContain("sk.spot.rgb");
+		expect(block.replace(/\/\/.*/g, "")).not.toMatch(/normal|sk\.sun/);
+	});
+
 	it("is what the page fills spot blacks with, in every page, whatever a part's own LineColor", () => {
 		for (const wgsl of [SKETCHBOOK_PAGE_WGSL, sketchbookPageWgsl(true)]) {
 			expect(wgsl).toContain("spot: vec4f,");

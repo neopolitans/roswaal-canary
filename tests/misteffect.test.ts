@@ -294,6 +294,19 @@ describe("the mist's arithmetic", () => {
 		);
 	});
 
+	it("fades in under the horizon, seen from above, instead of starting in a line", () => {
+		const m = mist({ height: 60, falloff: 30, density: 0.7, distance: 300 });
+		const at = (degrees: number) => {
+			const a = (degrees * Math.PI) / 180;
+			return mistHides(m, [0, 170, 0], [Math.cos(a), -Math.sin(a), 0], MIST_SKY);
+		};
+		expect(at(-0.1)).toBeLessThan(0.01);
+		expect(at(0.2)).toBeLessThan(0.05);
+		for (let d = 0; d < 20; d += 0.1) expect(at(d + 0.1) - at(d)).toBeLessThan(0.08);
+		// Near by, all of it, as before.
+		expect(at(15)).toBeGreaterThan(0.95);
+	});
+
 	it("is lit by the sky, darker at night, and toward the sun in its SunColor by Glow", () => {
 		const m = mist({ glow: 1, sunColour: [1, 0.5, 0.2] });
 		const day = mistLight(m, { horizon: [1, 1, 1], sunColour: [2, 2, 2], sun: [0, 1, 0] });

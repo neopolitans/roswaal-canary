@@ -136,6 +136,8 @@ describe("the place's shader", () => {
 	 * selection's colour lay unread; 1.1.0-rc.12, 21 Dec 2026).
 	 * vsTerrain reads how much shorter a skirt in thin ground hangs from five
 	 * bits over its level (1.1.0-rc.17, 21 Dec 2026); no other entry changed.
+	 * terrainLook takes a sharp spur's side from the triangle's own face, by
+	 * the gradients it is given (1.1.0-rc.17, 21 Dec 2026).
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -144,12 +146,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			101716,
-			"65ed8cdfa0c87d34fe7fc1708eb816b6f40a6ff53fdc68a3950496ea61e9ada2",
+			102103,
+			"eb0fe858708b7621ae19146f3365da47f6eb7485843c09c5264727a7145fdc93",
 		]);
 		expect(hash(true)).toEqual([
-			101732,
-			"3b182e45b4c9b59ad7e3ec1c06f64cb96923b3646a46310dfd189577ab3ac300",
+			102119,
+			"71241da73c4787a791c7d13372f64ace20878b62d848081c4aaec868d6057a9b",
 		]);
 	});
 });

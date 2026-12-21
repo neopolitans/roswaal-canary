@@ -572,7 +572,7 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 		v.view.destroy();
 	}, 600_000);
 
-	it("draws a lake: deeper water more its colour, less seen through at a lower Transparency", async () => {
+	it("draws a lake: less seen through at a lower Transparency, and as much however deep it is", async () => {
 		const { place, lighting } = scene([]);
 		const size: [number, number] = [960, 540];
 		const v = await viewOf(place, size, true);
@@ -598,6 +598,10 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 		const shallow = differ(plain, bare, ...size, SHALLOW);
 		expect(deep).toBeGreaterThan(0.03);
 		expect(deep).toBeGreaterThan(shallow);
+		// The share it hides is Transparency's, in the shallows as in the deep.
+		const hides = (rect: number[]) =>
+			differ(plain, bare, ...size, rect) / differ(opaque, bare, ...size, rect);
+		expect(Math.abs(hides(DEEP) - hides(SHALLOW))).toBeLessThan(0.08);
 		// Transparency 0 hides the floor more than 0.3, and 0.8 less.
 		expect(differ(opaque, bare, ...size, SHALLOW)).toBeGreaterThan(shallow);
 		expect(differ(clear, bare, ...size, SHALLOW)).toBeLessThan(shallow);
@@ -612,6 +616,29 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 		const again = await v.drawn(lighting);
 		expect(Buffer.from(again).equals(Buffer.from(bare))).toBe(true);
 		v.view.destroy();
+	}, 600_000);
+
+	it("takes the shadow of a part over it on its own colour", async () => {
+		const size: [number, number] = [960, 540];
+		const look = { ...CALM, reflectance: 0, transparency: 0 };
+		const drawn = async (parts: Parameters<typeof scene>[0]) => {
+			const { place, lighting } = scene(parts);
+			const v = await viewOf(place, size, true);
+			v.view.setTerrain(lake.blocks);
+			v.view.setWaterLook(look);
+			v.view.setWater(lake.water);
+			const frame = await v.drawn(lighting);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			return frame;
+		};
+		const open = await drawn([]);
+		const under = await drawn([[[80, 1, 80], [150, 130, 128], 0xffffff, "SmoothPlastic"]]);
+		savePng("lake-shade", under, ...size);
+		let darker = 0;
+		for (let i = 0; i < open.length; i += 4)
+			if (under[i + 1] < open[i + 1] * 0.75 && under[i + 2] < open[i + 2] * 0.9) darker++;
+		expect(darker / (open.length / 4)).toBeGreaterThan(0.01);
 	}, 600_000);
 
 	it("moves its waves smoothly, and not at all at a WaveSpeed of 0", async () => {

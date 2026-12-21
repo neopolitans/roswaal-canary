@@ -50,6 +50,12 @@ export const MIST_STEEP = 4;
 export const MIST_MOST = 0.98;
 /** How far a ray that meets nothing is taken through the mist, studs: as good as all of it. */
 export const MIST_SKY = 100000;
+/**
+ * How far off a mist seen from above it fades into the air before it, studs:
+ * at this far to its top, about a third of it shows. Without it, everything
+ * under the horizon was whole mist and everything over it none, in a line.
+ */
+export const MIST_FAR = 3000;
 /** How much brighter than its Color the mist is, under a sky as bright as the horizon. */
 const SKY_LIGHT = 1.0;
 /** How much of the sun's light, high in the sky, lights it from every side. */
@@ -110,6 +116,12 @@ export function mistMean(mist: Pick<MistSettings, "height" | "falloff">, y0: num
 	return (softplus(-u0) - softplus(-u1)) / du;
 }
 
+/** The share left of a mist seen from height `y0` along a ray climbing `dirY`: see MIST_FAR. */
+function mistNear(mist: Pick<MistSettings, "height">, y0: number, dirY: number, d: number) {
+	const entry = Math.min(Math.max(y0 - mist.height, 0) / Math.max(-dirY, 1e-6), d) / MIST_FAR;
+	return Math.exp(-entry * entry);
+}
+
 /**
  * The share of what lies `distance` studs along `dir` (a unit vector) from
  * `eye` that the mist hides, without wisps, as the shaders take it.
@@ -122,7 +134,7 @@ export function mistHides(
 ): number {
 	const d = Math.min(distance, MIST_SKY);
 	const tau = mistPerStud(mist) * d * mistMean(mist, eye[1], dir[1] * d);
-	return 1 - Math.exp(-tau);
+	return (1 - Math.exp(-tau)) * mistNear(mist, eye[1], dir[1], d);
 }
 
 const luminance = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -335,7 +347,9 @@ const MIST_BODY = /* both */ `
 		$let patchy = m.wisps.y / sqrt(1.0 + seg);
 		tau = tau * mix(1.0, 2.0 * smoothstep(0.35, 0.65, n), patchy);
 	}
-	$let hidden = 1.0 - exp(-tau);
+	// Seen from above it, less of it the farther off its top is (MIST_FAR).
+	$let entry = min(max(m.eye.y - m.layer.x, 0.0) / max(-dir.y, 1e-6), dist) / ${MIST_FAR}.0;
+	$let hidden = (1.0 - exp(-tau)) * exp(-entry * entry);
 	// Lit by the sky, and toward the sun brighter in its colour.
 	$let c = max(dot(dir, m.sun.xyz), 0.0);
 	$let c2 = c * c;

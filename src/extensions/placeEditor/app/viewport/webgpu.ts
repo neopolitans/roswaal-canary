@@ -3686,8 +3686,14 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 // one to the next where a part's face takes one. Each side looked up only
 // where it shows: a flat field one lookup, a slope two, a corner three.
 // Gradients given, as the branches are not uniform, the mip bias in them.
+// On a sharp spur the smooth normal leans far from the triangle's own face,
+// and the side it picks would be drawn out into streaks: there the face's own
+// normal picks, and on ordinary ground nothing changes.
 fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32, dpx: vec3f, dpy: vec3f) -> vec4f {
-	let a = abs(n);
+	let f = cross(dpx, dpy);
+	let face = f / max(length(f), 1e-20);
+	let near = dot(face, n);
+	let a = mix(face * sign(near), n, max(smoothstep(0.75, 0.92, abs(near)), step(length(f), 1e-20)));
 	var w = a * a;
 	w = w * w;
 	w = w / (w.x + w.y + w.z);

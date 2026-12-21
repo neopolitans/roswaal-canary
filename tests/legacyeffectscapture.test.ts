@@ -600,7 +600,8 @@ describe.skipIf(!found)("Fire, Smoke, Sparkles and ColorGrading on Dawn", () => 
 			const [none] = await v.run([], lightingWith());
 			const [plain] = await v.run([], lightingWith([grading(0)]));
 			expect(hash(plain)).toBe(hash(none));
-			expect(luminance(frames.retro, whole)).toBeGreaterThan(luminance(frames.none, whole) + 0.02);
+			// By 0.015 over the frame since its white was fitted to Studio's (rc.12).
+			expect(luminance(frames.retro, whole)).toBeGreaterThan(luminance(frames.none, whole) + 0.01);
 			expect(changed(frames.retro, frames["retro-colorcorrection"], whole)).toBeGreaterThan(0.1);
 			expect(v.view.gpuErrors()).toEqual([]);
 			v.view.destroy();

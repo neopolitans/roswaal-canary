@@ -4341,10 +4341,11 @@ ${extended ? PAGE_BLOOM : ""}	// The colour's layer, let down toward the bare pa
 	if (sk.palette.w > 0.0 && !sky) {
 		// Spot blacks: the darkest of the shade filled with ink, their own
 		// (SpotColor), and not hatched, to a hard edge. The tone is the
-		// wash's, even within a surface, so a fill has a shape and no speckle;
-		// a face turned from the sun is filled a little sooner. Part of the
+		// wash's, even within a surface, so a fill has a shape and no speckle.
+		// Not by which way the face is turned: the normal is each triangle's
+		// own, and dark ground was filled a triangle at a time. Part of the
 		// shade's layer.
-		let deep = 1.0 - lit + 0.12 * (1.0 - smoothstep(-0.25, 0.2, dot(normal, sk.sun.xyz)));
+		let deep = 1.1 - lit;
 		let mark = mix(1.02, 0.56, sk.palette.w) + (slow - 0.5) * 0.03;
 		page = mix(page, sk.spot.rgb, smoothstep(mark - 0.006, mark + 0.006, deep) * 0.97 * smoothstep(0.35, 0.5, drawnTo));
 	}

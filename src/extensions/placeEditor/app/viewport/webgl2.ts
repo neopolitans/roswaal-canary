@@ -536,7 +536,11 @@ vec2 faceUv(vec3 local, vec3 ln) {
 // Terrain's texture from three sides, each looked up only where it shows:
 // as WebGpuView's terrainLook. Gradients given, the branches not uniform.
 vec4 terrainLook(vec3 p, vec3 n, float studs, float layer, vec3 dpx, vec3 dpy) {
-	vec3 w = abs(n);
+	// On a sharp spur, the triangle's own face picks the side.
+	vec3 f = cross(dpx, dpy);
+	vec3 face = f / max(length(f), 1e-20);
+	float near = dot(face, n);
+	vec3 w = mix(face * sign(near), n, max(smoothstep(0.75, 0.92, abs(near)), step(length(f), 1e-20)));
 	w = w * w;
 	w = w * w;
 	w /= w.x + w.y + w.z;

@@ -601,6 +601,44 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		expect(soft.unlike).toBeGreaterThan(stepped.unlike * 1.5 + 200);
 	}, 600_000);
 
+	it("lays a steep face's texture from its own side where its smooth normals lean up", async () => {
+		// A cliff facing +z, its normals leant nearly straight up, as the
+		// voxels' gradient has them on a sharp spur: mapped from above, each
+		// texel would run down the face as a streak.
+		const grid = gridOf([0, 0, 0], [0, 0, 0], (_x, y, z) =>
+			y < 26 && z < 12 ? { m: material("Ground"), q: 255 } : { m: AIR, q: 0 },
+		);
+		const looks = Uint32Array.from(terrainLooks(null, null), packTerrainLook);
+		const mesher = new TerrainMesher(grid, looks);
+		const blocks = [...mesher.levels[0].keys()].flatMap((k) => mesher.mesh(k) ?? []);
+		for (const b of blocks)
+			for (let v = 0; v < b.vertices.length; v += 6) b.vertices.set([0, 0.754], v + 3);
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [640, 360];
+		const v = await viewOf(place, size, true);
+		v.view.setTerrain(blocks);
+		const frame = await v.drawn(lighting, {
+			eye: [64, 56, 86],
+			at: [64, 56, 48],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		});
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		savePng("terrain-spur", frame, ...size);
+		let down = 0;
+		let across = 0;
+		for (let y = 60; y < 300; y++)
+			for (let x = 100; x < 540; x++) {
+				const i = (y * size[0] + x) * 4;
+				down += Math.abs(lum(frame, i) - lum(frame, i + size[0] * 4 * 4));
+				across += Math.abs(lum(frame, i) - lum(frame, i + 4 * 4));
+			}
+		expect(across).toBeGreaterThan(0);
+		expect(down / across).toBeGreaterThan(0.5);
+	}, 600_000);
+
 	it("draws wide hills in levels of detail, coarser away from the camera, without a hole", async () => {
 		// 12 x 12 chunks of rolling hills, Grass with Sand in stripes, Rock under them.
 		const grid = gridOf([0, 0, 0], [11, 1, 11], (x, y, z) => {

@@ -16,15 +16,20 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"Insert model… on an instance's menu in DataModel puts a .rbxm or .rbxmx in it. A file can be dragged onto a row or onto the 3D view too.",
 			"Save as model… downloads an instance, or every one picked, as a .rbxm.",
-			"Cliffside tiles: the 105 building tiles Cliffside Haven is made from, as a .rbxm under 0BSD.",
+			"Cliffside tiles: the 107 building tiles Cliffside Haven is made from, as a .rbxm under 0BSD.",
 		],
 		changed: [
+			"Cliffside Haven has a second floor, a spiral stair, furnished rooms and a garden.",
 			"Roswaal objects, Sketchbook effect, Capture and Preview GlobalWind are on a page of their own in Settings, Experimental.",
 		],
 		fixed: [
 			"Dark walls no longer stand in water, or out of other thin terrain, along straight lines.",
 			"WeatherEffect's wet and snowy surfaces, and CloudEffect's shadows, are drawn in places with lights in them (WebGPU).",
 			"Corner wedges face the same way as in Studio.",
+			"Terrain's textures no longer smear into streaks on sharp ridges and spurs.",
+			"Water is lit by the sun and takes shadows, and WaterTransparency hides what is under it as in Studio, at any depth.",
+			"MistEffect seen from above fades in below the horizon instead of starting in a line.",
+			"SpotBlacks fills dark terrain in brushed shapes, not in triangles.",
 		],
 		affects: ["editor", "docs"],
 	},

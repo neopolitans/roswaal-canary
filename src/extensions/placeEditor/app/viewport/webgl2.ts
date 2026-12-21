@@ -266,6 +266,7 @@ import {
 	sharesView,
 	skyBlock,
 	splitByMesh,
+	surfaceTriangles,
 	TEXTURE_FILTER,
 	terrainBox,
 	terrainBoxesOf,
@@ -2291,6 +2292,15 @@ interface ClipControl {
 }
 
 /** A draw's mesh and buffers, for its wireframe's edges, and those edges once made. */
+/** One block of the water's, and it as a part is drawn, once a view has asked for that. */
+interface WaterDraw {
+	block: WaterBlock;
+	vao: WebGLVertexArrayObject;
+	buffers: WebGLBuffer[];
+	count: number;
+	part?: WebGl2View["draws"][number];
+}
+
 interface WireSource {
 	mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array };
 	vertices: WebGLBuffer;
@@ -2787,6 +2797,8 @@ export class WebGl2View implements ViewRenderer {
 		chunks?: Chunk[];
 		/** The rows in its instances and where the scene has them, for a drag to move them there: see moveRows. */
 		rows?: RowList;
+		/** A block of terrain or its water, whose row is no box: see surfaceTriangles. */
+		ground?: boolean;
 	}[] = [];
 	private clear: {
 		vao: WebGLVertexArrayObject;
@@ -6992,10 +7004,11 @@ void main() {
 		// What glows is drawn with the place, against its depth: see glowSolids.
 		this.glowNow = glowing && !wire && mode !== "overdraw" && mode !== "density";
 		if (wire)
-			this.drawWires(
-				camera,
-				show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
-			);
+			this.drawWires(camera, [
+				...this.draws,
+				...(show.seeThrough ? [...this.glass, ...this.clear] : []),
+				...this.waterParts(),
+			]);
 		else if (mode === "overdraw") this.drawOverdraw(camera);
 		else if (mode === "density") this.drawDensity(camera);
 		else this.drawPlace(camera, images, show.seeThrough, heat, skyBehind);
@@ -7382,7 +7395,9 @@ void main() {
 			this.use(this.main, camera, false);
 		}
 		// Terrain's water, before what is seen through: a part over it blends over it.
-		if (!heat && this.drawWater(camera)) this.use(this.main, camera, false);
+		// In the Render heatmap its share alone; none of it in the Lighting one, as no light object lights it.
+		if ((!heat || this.render.mode === "cost") && this.drawWater(camera, heat))
+			this.use(this.main, camera, false);
 		if (!seeThrough) return;
 		if (heat) {
 			this.use(this.main, camera, false);
@@ -7447,6 +7462,7 @@ void main() {
 		this.depthOnly(camera, this.draws);
 		this.count(this.draws);
 		if (show.images) this.drawImages(camera, "solid", true);
+		this.drawWater(camera, true);
 		if (show.seeThrough) {
 			this.use(this.main, camera, false);
 			gl.enable(gl.BLEND);
@@ -7469,13 +7485,16 @@ void main() {
 	private drawDensity(camera: Camera): void {
 		const gl = this.gl;
 		const all = passesOf(this.render.features).seeThrough
-			? [...this.draws, ...this.glass, ...this.clear]
-			: this.draws;
+			? [...this.draws, ...this.glass, ...this.clear, ...this.waterParts()]
+			: [...this.draws, ...this.waterParts()];
 		this.use(this.main, camera, false);
 		const tris = gl.getUniformLocation(this.main.program, "tris");
 		this.tally.draws += all.length;
 		for (const d of all) {
-			gl.uniform1f(tris, d.indexCount / 3);
+			gl.uniform1f(
+				tris,
+				"ground" in d && d.ground ? surfaceTriangles(d.wire.mesh) : d.indexCount / 3,
+			);
 			gl.bindVertexArray(d.vao);
 			gl.drawElementsInstanced(gl.TRIANGLES, d.indexCount, d.type, 0, d.count);
 		}
@@ -7644,6 +7663,7 @@ void main() {
 					indexCount: block.indices.length,
 					type: gl.UNSIGNED_INT,
 					count: 1,
+					ground: true,
 					wire: {
 						mesh: { vertices: block.vertices, indices: block.indices },
 						vertices: vb,
@@ -7683,10 +7703,7 @@ void main() {
 
 	/** The water's blocks and look, and whether the eye is under it. */
 	readonly water = new WaterState();
-	private waterDraws = new Map<
-		string,
-		{ block: WaterBlock; vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number }
-	>();
+	private waterDraws = new Map<string, WaterDraw>();
 	/** The water's program, linked the first time there is water; null if it did not link. */
 	private waterProgram: Program | null | undefined;
 	private waveTexture: WebGLTexture | null = null;
@@ -7694,10 +7711,7 @@ void main() {
 	setWater(blocks: readonly WaterBlock[]): void {
 		const gl = this.gl;
 		if (!gl) return;
-		const next = new Map<
-			string,
-			{ block: WaterBlock; vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number }
-		>();
+		const next = new Map<string, WaterDraw>();
 		for (const block of blocks) {
 			const had = this.waterDraws.get(block.key);
 			if (had && had.block === block) {
@@ -7721,11 +7735,37 @@ void main() {
 		for (const [key, had] of this.waterDraws) {
 			if (next.get(key) === had) continue;
 			gl.deleteVertexArray(had.vao);
+			if (had.part) {
+				gl.deleteVertexArray(had.part.vao);
+				if (had.part.wire.edges) gl.deleteVertexArray(had.part.wire.edges.vao);
+			}
 			for (const b of had.buffers) gl.deleteBuffer(b);
 		}
 		this.waterDraws = next;
 		this.water.setBlocks(blocks);
 		this.onRedraw?.();
+	}
+
+	/** The row the water's blocks are drawn by where a view draws them as parts: see waterParts. */
+	private waterRow: WebGLBuffer | null = null;
+
+	/** The water's blocks as draws of the parts' own program, for Wireframe and Triangle density, as WebGpuView's. */
+	private waterParts(): WebGl2View["draws"] {
+		const gl = this.gl;
+		if (!this.water.on) return [];
+		this.waterRow ??= this.buffer(gl.ARRAY_BUFFER, terrainRow([0, 0, 0]));
+		const instances = this.waterRow;
+		return [...this.waterDraws.values()].map((w) => {
+			w.part ??= {
+				vao: this.vao(w.buffers[0], instances, w.buffers[1]),
+				indexCount: w.count,
+				type: gl.UNSIGNED_INT,
+				count: 1,
+				ground: true,
+				wire: { mesh: w.block, vertices: w.buffers[0], instances },
+			};
+			return w.part;
+		});
 	}
 
 	setWaterLook(look: WaterLook | null): void {
@@ -7864,13 +7904,15 @@ void main() {
 	/**
 	 * The water, over the solid parts and under the see-through ones, as
 	 * WebGpuView's drawWater: blended, into the depth, back faces left out
-	 * from above and front ones from under it. Whether it drew.
+	 * from above and front ones from under it. Whether it drew. `shares`: its
+	 * share alone added to what is under it, for a view that adds them up.
 	 */
-	private drawWater(camera: Camera): boolean {
+	private drawWater(camera: Camera, shares = false): boolean {
 		if (!this.water.on || this.waterDraws.size === 0) return false;
 		const own = this.waterReady();
 		// In a WaterEffect's style; as without one where its program did not link.
-		const styled = own && this.water.style() > 0 ? this.waterStyledReady(this.water.style()) : null;
+		const styled =
+			!shares && own && this.water.style() > 0 ? this.waterStyledReady(this.water.style()) : null;
 		const prog = styled ?? own;
 		if (!prog) return false;
 		const gl = this.gl;
@@ -7882,7 +7924,11 @@ void main() {
 		gl.bindTexture(gl.TEXTURE_2D, this.waveTexture);
 		const held = styled ? this.waterStyleBind(styled, camera) : null;
 		gl.enable(gl.BLEND);
-		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		if (shares) {
+			gl.blendFunc(gl.ONE, gl.ONE);
+			gl.depthMask(false);
+		} else
+			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		const culled = gl.isEnabled(gl.CULL_FACE);
 		const face = gl.getParameter(gl.CULL_FACE_MODE) as number;
 		gl.enable(gl.CULL_FACE);
@@ -7895,6 +7941,7 @@ void main() {
 		gl.cullFace(face);
 		if (!culled) gl.disable(gl.CULL_FACE);
 		gl.disable(gl.BLEND);
+		if (shares) gl.depthMask(true);
 		if (held !== null) {
 			gl.activeTexture(gl.TEXTURE0 + WATER_FIELD_UNIT);
 			gl.bindTexture(gl.TEXTURE_2D, held);

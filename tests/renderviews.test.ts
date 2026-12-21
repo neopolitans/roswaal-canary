@@ -47,6 +47,7 @@ import {
 	SUN_MAP_TINTS,
 	sharesComposite,
 	sharesView,
+	surfaceTriangles,
 	triangleDensity,
 	viewKey,
 	WEBGPU_ONLY_VIEWS,
@@ -149,6 +150,23 @@ describe("overdraw's scale", () => {
 });
 
 describe("triangle density", () => {
+	it("is terrain's triangles a square stud of its own surface, as its row is no box", () => {
+		// A flat square in two triangles, six floats a vertex.
+		const square = (side: number) => {
+			const vertices = new Float32Array(24);
+			const corners = [0, 0, side, 0, side, side, 0, side];
+			for (let i = 0; i < 4; i++) {
+				vertices[i * 6] = corners[i * 2];
+				vertices[i * 6 + 2] = corners[i * 2 + 1];
+			}
+			return surfaceTriangles({ vertices, indices: new Uint32Array([0, 1, 2, 0, 2, 3]) });
+		};
+		// The shaders divide by the six square studs of a stud's cube, which its row says it is.
+		expect(triangleDensity(square(2), [1, 1, 1])).toBeCloseTo(2 / 4);
+		// Under the ramp's start, one: WebGL2 reads none as no density view.
+		expect(square(64)).toBe(1);
+	});
+
 	it("is triangles a square stud of the box's surface, a one-stud cube's six at the least", () => {
 		expect(triangleDensity(12, [1, 1, 1])).toBe(2);
 		expect(triangleDensity(12, [4, 1, 2])).toBeCloseTo(12 / 28);
@@ -191,7 +209,9 @@ describe("the views' legends", () => {
 		expect(cost.ticks).toEqual(["0", "32", "64", "96", `${COST_FULL}+`]);
 		expect(cost.caption).toBe("Texture reads and light tests a pixel");
 		expect(lights.ticks).toEqual(["0", "2", "4", "6", `${LIGHTS_FULL}+`]);
-		expect(lights.caption).toBe("Lights reaching a pixel; black for none");
+		expect(lights.caption).toBe(
+			"Lights reaching a pixel; black for none. Terrain's water takes none",
+		);
 		expect(lights.stops).toMatch(/^rgb\(8 8 10\) 0%, rgb\(8 8 10\) 3%, rgb\(68 1 84\) 3%/);
 	});
 

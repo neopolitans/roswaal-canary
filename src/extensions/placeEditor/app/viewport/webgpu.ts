@@ -394,6 +394,7 @@ import {
 	skyReachMoved,
 	splitByMesh,
 	sunMapInfo,
+	surfaceTriangles,
 	TEXTURE_FILTER,
 	TIMER_SAMPLE,
 	type TimerMode,
@@ -4421,6 +4422,15 @@ interface MeshFade {
 /** Where the box's uniform is in a MeshFade's buffer: a uniform's offset is 256-byte aligned. */
 const FADE_BOX_AT = 256;
 
+/** One block of the water's buffers, and it as a part is drawn, once a view has asked for that. */
+interface WaterDraw {
+	block: WaterBlock;
+	vertices: GPUBuffer;
+	indices: GPUBuffer;
+	count: number;
+	part?: Draw;
+}
+
 /** Terrain's blend words as a vertex buffer, its pipelines' third: see Draw.blend. */
 const TERRAIN_BLEND: GPUVertexBufferLayout = {
 	arrayStride: 8,
@@ -4447,6 +4457,8 @@ interface Draw {
 	rows?: RowList;
 	/** Terrain's blend words, two a vertex, read by its own pipelines alone (vsTerrain). */
 	blend?: GPUBuffer;
+	/** A block of terrain or its water, whose row is no box: see surfaceTriangles. */
+	ground?: boolean;
 	/** Drawn by the camera alone: no sun or sky map sees it (terrain's grass). */
 	mapless?: boolean;
 }
@@ -7928,6 +7940,7 @@ fn at(c: vec2i) -> u32 {
 					format: "uint32",
 					instances: this.make(terrainRow(block.origin), BUFFER.VERTEX),
 					blend: this.make(block.blend, BUFFER.VERTEX),
+					ground: true,
 					count: 1,
 					chunks: [{ first: 0, count: 1, min: [...block.min], max: [...block.max] }],
 				},
@@ -8051,10 +8064,7 @@ fn at(c: vec2i) -> u32 {
 	/** The water's blocks and look, and whether the eye is under it. */
 	readonly water = new WaterState();
 	/** Each water block's buffers, by block. */
-	private waterDraws = new Map<
-		string,
-		{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
-	>();
+	private waterDraws = new Map<string, WaterDraw>();
 	/** The water's pipelines, from above (back faces left out) and from under (front faces), for these samples. */
 	private waterPipes: {
 		samples: number;
@@ -8062,14 +8072,13 @@ fn at(c: vec2i) -> u32 {
 		under: GPURenderPipeline;
 	} | null = null;
 	private waterPending: Promise<unknown> | null = null;
+	/** How they are made, for these samples: see drawWaterShare. */
+	private waterDesc: ((cull: GPUCullMode) => GPURenderPipelineDescriptor) | null = null;
 	private waterGroup: { group: GPUBindGroup; uniform: GPUBuffer } | null = null;
 
 	setWater(blocks: readonly WaterBlock[]): void {
 		if (!this.device) return;
-		const next = new Map<
-			string,
-			{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
-		>();
+		const next = new Map<string, WaterDraw>();
 		for (const block of blocks) {
 			const had = this.waterDraws.get(block.key);
 			if (had && had.block === block) {
@@ -8087,11 +8096,84 @@ fn at(c: vec2i) -> u32 {
 			if (next.get(key) === had) continue;
 			had.vertices.destroy();
 			had.indices.destroy();
+			had.part?.edges?.buffer.destroy();
 		}
 		this.waterDraws = next;
 		this.water.setBlocks(blocks);
 		if (blocks.length > 0) this.waterPipesNow();
 		this.onRedraw?.();
+	}
+
+	/** The row the water's blocks are drawn by where a view draws them as parts: their vertices are the world's. */
+	private waterRow: GPUBuffer | null = null;
+
+	/** The water's blocks as draws of the parts' own pipelines, for Wireframe and Triangle density. */
+	private waterParts(): Draw[] {
+		if (!this.water.on) return [];
+		this.waterRow ??= this.make(terrainRow([0, 0, 0]), BUFFER.VERTEX);
+		const instances = this.waterRow;
+		return [...this.waterDraws.values()].map((w) => {
+			w.part ??= {
+				mesh: w.block,
+				vertices: w.vertices,
+				indices: w.indices,
+				indexCount: w.count,
+				format: "uint32",
+				instances,
+				count: 1,
+				ground: true,
+			};
+			return w.part;
+		});
+	}
+
+	/** The water's pipelines for the views that add up shares (fsWaterShare), from above and under. */
+	private waterShare: {
+		samples: number;
+		above: GPURenderPipeline;
+		under: GPURenderPipeline;
+	} | null = null;
+
+	/**
+	 * The water's share into the Overdraw view and the Render heatmap, over
+	 * the solid parts as any see-through surface's is. The Lighting heatmap
+	 * leaves it out: no light object lights it.
+	 */
+	private drawWaterShare(pass: GPURenderPassEncoder, eye: readonly number[]): void {
+		if (!this.water.on || this.waterDraws.size === 0 || !this.waterPipesNow()) return;
+		const samples = this.samples;
+		const desc = this.waterDesc;
+		if (this.waterShare?.samples !== samples) {
+			if (!desc) return;
+			const one = { srcFactor: "one", dstFactor: "one" } as const;
+			const shares = (cull: GPUCullMode) => {
+				const from = desc(cull);
+				return this.device.createRenderPipelineAsync({
+					...from,
+					fragment: {
+						...from.fragment!,
+						entryPoint: "fsWaterShare",
+						targets: [{ format: this.format, blend: { color: one, alpha: one } }],
+					},
+					depthStencil: { ...from.depthStencil!, depthWriteEnabled: false },
+				});
+			};
+			this.buildLater(
+				`The water's shares (${samples} samples)`,
+				() => Promise.all([shares("back"), shares("front")]),
+				([above, under]) => {
+					this.waterShare = { samples, above, under };
+				},
+			);
+			return;
+		}
+		pass.setPipeline(this.water.isUnder(eye) ? this.waterShare.under : this.waterShare.above);
+		pass.setBindGroup(1, this.waterGroup!.group);
+		for (const w of this.waterDraws.values()) {
+			pass.setVertexBuffer(0, w.vertices);
+			pass.setIndexBuffer(w.indices, "uint32");
+			pass.drawIndexed(w.count);
+		}
 	}
 
 	setWaterLook(look: WaterLook | null): void {
@@ -8334,6 +8416,7 @@ fn at(c: vec2i) -> u32 {
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
 			multisample: { count: samples },
 		});
+		this.waterDesc = desc;
 		this.waterPending = Promise.all([
 			d.createRenderPipelineAsync(desc("back")),
 			d.createRenderPipelineAsync(desc("front")),
@@ -11464,6 +11547,7 @@ fn at(c: vec2i) -> u32 {
 						pass,
 						show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
 					);
+					this.wires(pass, this.waterParts());
 				}
 				// The wireframe is the place's shapes alone: no effects, and nothing to animate.
 				this.drawEffects(pass, camera);
@@ -11547,6 +11631,7 @@ fn at(c: vec2i) -> u32 {
 				}
 				// Terrain's water, before what is seen through: a part over it blends over it.
 				if (!heat) this.drawWater(pass, camera.eye);
+				else if (mode === "cost") this.drawWaterShare(pass, camera.eye);
 				if (show.seeThrough && heat) {
 					// Each see-through layer adds its own share, Glass's included:
 					// once its pipeline is built (deferPipeline).
@@ -13064,6 +13149,7 @@ fn at(c: vec2i) -> u32 {
 		this.solids(pass, this.draws);
 		this.count(this.draws);
 		if (show.images) this.drawImages(pass, "solid", camera.eye, this.imageCount);
+		this.drawWaterShare(pass, camera.eye);
 		if (show.seeThrough) {
 			pass.setPipeline(this.heatAdded);
 			this.solids(pass, this.glass);
@@ -13077,12 +13163,13 @@ fn at(c: vec2i) -> u32 {
 
 	/**
 	 * Triangle density: every part, see-through ones as if solid, coloured by
-	 * its mesh's triangles against its size (vsDensity).
+	 * its mesh's triangles against its size (vsDensity); terrain and its
+	 * water, against their surface's (surfaceTriangles).
 	 */
 	private drawDensity(pass: GPURenderPassEncoder): void {
 		const all = passesOf(this.render.features).seeThrough
-			? [...this.draws, ...this.glass, ...this.clear]
-			: this.draws;
+			? [...this.draws, ...this.glass, ...this.clear, ...this.waterParts()]
+			: [...this.draws, ...this.waterParts()];
 		if (!this.density || all.length === 0) return;
 		// A slot a draw, at the 256 bytes dynamic offsets keep to.
 		const slot = 256;
@@ -13099,7 +13186,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		const tris = new Float32Array((all.length * slot) / 4);
 		all.forEach((draw, k) => {
-			tris[(k * slot) / 4] = draw.indexCount / 3;
+			tris[(k * slot) / 4] = draw.ground ? surfaceTriangles(draw.mesh) : draw.indexCount / 3;
 		});
 		d.queue.writeBuffer(this.densityTris.buffer, 0, tris);
 		pass.setPipeline(this.density);

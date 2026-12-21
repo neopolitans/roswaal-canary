@@ -4000,6 +4000,39 @@ export function triangleDensity(triangles: number, size: readonly number[]): num
 	return triangles / Math.max(area, DENSITY_LEAST_AREA);
 }
 
+/**
+ * The triangles a block of terrain or of its water is given to the density
+ * view as. Its row is no box: it stands for a stud's cube at the block's
+ * corner, whose six square studs (DENSITY_LEAST_AREA) the shaders divide by,
+ * so its triangles against its own surface's area, times that.
+ */
+export function surfaceTriangles(mesh: {
+	vertices: Float32Array;
+	indices: Uint16Array | Uint32Array;
+}): number {
+	const had = surfaceKept.get(mesh.indices);
+	if (had !== undefined) return had;
+	const { vertices: v, indices } = mesh;
+	let area = 0;
+	for (let t = 0; t + 2 < indices.length; t += 3) {
+		const a = indices[t] * 6;
+		const b = indices[t + 1] * 6;
+		const c = indices[t + 2] * 6;
+		const ux = v[b] - v[a];
+		const uy = v[b + 1] - v[a + 1];
+		const uz = v[b + 2] - v[a + 2];
+		const wx = v[c] - v[a];
+		const wy = v[c + 1] - v[a + 1];
+		const wz = v[c + 2] - v[a + 2];
+		area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+	}
+	// At least one, which is under the ramp's start: WebGL2's shader takes 0 for no density view.
+	const out = Math.max(1, (indices.length / 3 / Math.max(area, 1)) * DENSITY_LEAST_AREA);
+	surfaceKept.set(mesh.indices, out);
+	return out;
+}
+const surfaceKept = new WeakMap<object, number>();
+
 /** A density's share of white, as the shaders find it. */
 export function densityShare(density: number): number {
 	const t =
@@ -4167,7 +4200,7 @@ export function renderLegend(
 			kind: "bar",
 			stops: `${none} 0%, ${none} 3%, ${cssColour(heatRamp(0))} 3%, ${rampStops(0)}`,
 			ticks: fullTicks(LIGHTS_FULL),
-			caption: "Lights reaching a pixel; black for none",
+			caption: "Lights reaching a pixel; black for none. Terrain's water takes none",
 		};
 	}
 	if (mode === "reflections") {
@@ -4213,7 +4246,7 @@ export function renderLegend(
 			kind: "bar",
 			stops: rampStops(DENSITY_LEAST),
 			ticks,
-			caption: "Triangles a square stud of each part's box",
+			caption: "Triangles a square stud: of a part's box, of terrain's own surface",
 		};
 	}
 	if (mode === "skyPath") {
@@ -4251,7 +4284,7 @@ export const WEBGPU_ONLY_VIEWS: readonly RenderMode[] = [
 
 /** What the views without a legend show, for their key. */
 const VIEW_NOTES: Partial<Record<RenderMode, string>> = {
-	wireframe: "Every part's edges",
+	wireframe: "The edges of every part, of terrain and of its water",
 	glow: "The glow alone, over black",
 };
 

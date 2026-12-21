@@ -446,13 +446,17 @@ export function placeEditorRenderingPage(): DocPage {
 				head: ["Show", "Shows"],
 				rows: [
 					["Final output", "The place as the switches leave it"],
-					["Wireframe", "Every part's edges, those behind others too"],
+					["Wireframe", "The edges of parts, terrain and its water, those behind others too"],
 					[
 						"Render heatmap",
 						"What each pixel costs to draw, dark purple to yellow: its textures, shadows and the " +
-							"lights tested for it. See-through parts, beams and particles add theirs to what is behind them",
+							"lights tested for it. See-through parts, water, beams and particles add theirs to what is behind them",
 					],
-					["Lighting heatmap", "How many lights reach each pixel, 0 to 8 or more; black for none"],
+					[
+						"Lighting heatmap",
+						"How many lights reach each pixel, 0 to 8 or more; black for none. Terrain's water takes " +
+							"none, so the ground under it shows",
+					],
 					[
 						"Overdraw",
 						"How many surfaces are drawn over each pixel, 1 to 32 or more. Green and yellow " +
@@ -460,7 +464,8 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					[
 						"Triangle density",
-						"Each part's triangles for each square stud of its box, ¼ to 64 or more. Green and " +
+						"Each part's triangles for each square stud of its box, ¼ to 64 or more; terrain's and " +
+							"its water's, of their own surface. Green and " +
 							"yellow parts are heavy meshes or unions to simplify",
 					],
 					[

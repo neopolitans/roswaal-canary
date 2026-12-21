@@ -33,7 +33,11 @@ import {
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import { TEXTURE_SIZE } from "../src/extensions/placeEditor/app/viewport/textures.js";
-import { type Camera, DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
+import {
+	type Camera,
+	DEFAULT_RENDER,
+	type RenderMode,
+} from "../src/extensions/placeEditor/app/viewport/view.js";
 import type { WebGpuView } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import {
 	type LightingParams,
@@ -523,6 +527,50 @@ describe.skipIf(!found)("terrain water on Dawn", () => {
 	/** The frame's water near (deep, below) and far (shallow, by the beach). */
 	const DEEP = [0.3, 0.8, 0.7, 0.98];
 	const SHALLOW = [0.3, 0.5, 0.7, 0.56];
+
+	it("is in each of the Rendering panel's views, but the Lighting heatmap, which no light of it is in", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size, true);
+		v.view.setTerrain(lake.blocks);
+		v.view.setWaterLook(CALM);
+		const features = onThisDevice(qualityLevel(21).features);
+		const hazy = { ...lighting, hazeDensity: 0.004 };
+		/** The view with the water and without it. */
+		const pair = async (mode: RenderMode) => {
+			v.view.setRender({ ...DEFAULT_RENDER, features, mode });
+			const lit = mode === "haze" ? hazy : lighting;
+			v.view.setWater(lake.water);
+			await v.drawn(lit);
+			// The view's own pipelines are built away from the frame, the first time it is shown.
+			const built = v.view as unknown as { deferred: Map<string, { done?: Promise<unknown> }> };
+			for (const d of [...built.deferred.values()]) await d.done;
+			const wet = await v.drawn(lit);
+			v.view.setWater([]);
+			const dry = await v.drawn(lit);
+			savePng(`lake-view-${mode}`, wet, ...size);
+			return [wet, dry] as const;
+		};
+		const [lit] = await pair("lit");
+		for (const mode of ["wireframe", "overdraw", "cost"] as const) {
+			const [wet, dry] = await pair(mode);
+			expect(luminance(wet, ...size), mode).toBeGreaterThan(luminance(dry, ...size));
+		}
+		// As a solid part's, its few triangles a square stud: not drawn as the heaviest there is.
+		const [dense, ground] = await pair("density");
+		expect(differ(dense, ground, ...size, DEEP)).toBeGreaterThan(0.001);
+		expect(luminance(dense, ...size, DEEP)).toBeLessThan(0.2);
+		// The views that tint the picture tint the water with it.
+		for (const mode of ["sunMaps", "skyPath", "reflections"] as const) {
+			const [wet] = await pair(mode);
+			expect(differ(wet, lit, ...size, SHALLOW), mode).toBeGreaterThan(0.02);
+		}
+		await pair("haze");
+		const [wet, dry] = await pair("lights");
+		expect(Buffer.from(wet).equals(Buffer.from(dry))).toBe(true);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+	}, 600_000);
 
 	it("draws a lake: deeper water more its colour, less seen through at a lower Transparency", async () => {
 		const { place, lighting } = scene([]);

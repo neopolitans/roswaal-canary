@@ -56,6 +56,8 @@ export interface LightingParams {
 	sunBack?: number[];
 	/** ShadowSoftness, 0 to 1: how soft the sun's shadows' edges are. */
 	shadowSoftness?: number;
+	/** What of the sky's light anything but metal shows on its surface, linear: see SKY_SHEEN. */
+	sheen?: number[];
 	/** EnvironmentDiffuseScale: how much the sky lights what faces it. */
 	skyFill: number;
 	zenith: number[];
@@ -270,6 +272,21 @@ export function lightingSoft(lighting: RbxInstance | undefined): boolean {
 	return typeof technology === "number" && technology <= 2;
 }
 
+/**
+ * Whether the place was last saved with the Compatibility lighting, or
+ * before there was a choice of it, and not since LightingStyle took its
+ * place. Studio opens such a place with a ColorGradingEffect of Retro put in
+ * its Lighting and a Brightness of 3 made 3.135 (a place saved with each
+ * Technology, opened there 21 Dec 2026); Voxel and those after it keep
+ * theirs. The place is drawn as Studio opens it, and nothing written.
+ */
+function oldTechnology(lighting: RbxInstance | undefined): boolean {
+	if (!lighting || typeof lighting.props.get("LightingStyle")?.value === "number") return false;
+	const technology = lighting.props.get("Technology")?.value;
+	return typeof technology !== "number" || technology === 2;
+}
+const OLD_BRIGHTNESS = 1.045;
+
 /** "14:30:00" as hours, as TimeOfDay stores it. */
 function hours(inst: RbxInstance | undefined): number {
 	const v = inst?.props.get("TimeOfDay")?.value;
@@ -295,11 +312,22 @@ export function moonDirection(sun: readonly number[]): number[] {
 	return [-sun[0], -sun[1], sun[2]];
 }
 
-/** The sky's light on everything, measured from Studio: bluer than the sky looks, and nearly even from every side. */
-const FILL = [1.05, 1.4, 1.85];
+/**
+ * The sky's light on everything at EnvironmentDiffuseScale 1, nearly even
+ * from every side: under Studio's own sky, with no Sky in the place, and
+ * under a new place's Sky (TEMPLATE_SKY), each measured on a grey ball in
+ * Studio (21 Dec 2026). Under a Sky of other images it is grey: fitted under
+ * a dark space Sky to captures of a grey floor in shadow under open sky,
+ * beside it in the sun (22 Nov 2026).
+ */
+const FILL = [0.35, 0.85, 1.27];
+const TEMPLATE_FILL = [0.39, 0.62, 1];
+const IMAGES_FILL = [0.58, 0.58, 0.58];
+/** The top image of the Sky Studio's templates put in a new place. */
+const TEMPLATE_SKY = "6412503613";
 /** Studio's sky as its captures show it, run back through our display transform, for an Atmosphere of Density 0.3. */
-const ZENITH = [0.2472, 0.8251, 1.3945];
-const HORIZON = [0.5865, 1.0226, 1.312];
+const ZENITH = [0.3674, 0.8253, 1.3442];
+const HORIZON = [0.6634, 1.0194, 1.2778];
 
 /**
  * How much of a part's light Atmosphere's haze takes a stud, for a Density:
@@ -982,29 +1010,31 @@ function effectNames(post: PostEffects): string {
 const AMBIENT = 1.63;
 
 /**
- * The sky's fill was fitted in places whose OutdoorAmbient, a new place's 70,
- * was then added to it: that much is the fill's own.
+ * The share of the sky's light a surface shows whatever its colour, at an
+ * EnvironmentSpecularScale of 1: what a black part under open sky shows.
+ * Fitted to Studio's capture of a board of vivid plastics, in the channels
+ * their colours have none of (21 Dec 2026).
  */
-const FILL_AMBIENT = linRgb([70 / 255])[0];
+const SKY_SHEEN = 0.0235;
 
 /**
- * How bright the light on what faces straight from the sun is beside the
- * sun's own, with GlobalShadows off: fitted to Studio's captures of a grey
- * ball in the sun (21 Dec 2026). With shadows on, what is left of it lies in
- * the shape's own shadow, and is not drawn.
+ * How bright the Retro look's light on what faces straight from the sun is,
+ * beside the sun's own: fitted to Studio's captures of a grey ball (21 Dec
+ * 2026). The Default look has none.
  */
-const SUN_BACK = 0.26;
+const SUN_BACK = 0.32;
 
 /**
  * What a ColorShift, linear, does to the light it is of: its hue, the
- * light's strength kept. Fitted to Studio's captures of the ball with
- * ColorShift_Top and _Bottom red, blue, yellow, white, grey and two between
- * (21 Dec 2026): a grey one does nothing, and one as bright as mid grey or
- * more gives its hue whole.
+ * light's strength kept. Fitted to Studio's captures of the ball under red,
+ * yellow, violet, white, grey and an orange between (21 Dec 2026), within a
+ * twentieth: a grey one does nothing, and the brighter the shift the more of
+ * its hue it gives, all of it from two thirds.
  */
 export function shiftTint(shift: readonly number[]): number[] {
 	const mean = (shift[0] + shift[1] + shift[2]) / 3;
-	return shift.map((v) => Math.max(0, 1 + (v - mean) * Math.min(2, 1 / Math.max(mean, 1e-6))));
+	const whole = 1 / (mean + Math.max(0, 0.4 - 0.9 * mean * mean));
+	return shift.map((v) => Math.max(0, 1 + (v - mean) * whole));
 }
 
 export function readLighting(doc: RbxDocument): LightingParams {
@@ -1012,6 +1042,13 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	const atmosphere = lighting?.children.find((c) => c.className === "Atmosphere");
 	const sky = lighting?.children.find((c) => c.className === "Sky");
 	const notes: [string, string][] = [];
+	const workspace = doc.roots.find((r) => r.className === "Workspace");
+	const post = readPostEffects([
+		lighting,
+		workspace?.children.find((c) => c.className === "Camera"),
+	]);
+	const old = oldTechnology(lighting);
+	if (old) post.tonemapper ??= "Retro";
 
 	const latitude = prop(lighting, "GeographicLatitude", 41.733);
 	let sun = sunDirection(hours(lighting), latitude);
@@ -1019,7 +1056,7 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	// Below the horizon, the moon: opposite, and faint.
 	const moon = sun[1] < 0;
 	if (moon) sun = moonDirection(sun);
-	const brightness = prop(lighting, "Brightness", 2);
+	const brightness = prop(lighting, "Brightness", 2) * (old ? OLD_BRIGHTNESS : 1);
 	// Low sun is warmer: the light has come through more air.
 	// The high sun's colour and strength fitted to Studio's capture of a cube
 	// in the sun beside its shadow, with Studio's camera there (16 Nov 2026).
@@ -1032,30 +1069,30 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	const size = prop(sky, "SunAngularSize", 21);
 
 	const skyFill = prop(lighting, "EnvironmentDiffuseScale", 0);
-	// With EnvironmentDiffuseScale at 0 the fill is gone and OutdoorAmbient alone
-	// is left. Under a Sky of six images of its own the fill is grey, not the
-	// default sky's blue: fitted under a dark space Sky to Studio's captures of
-	// a grey floor in shadow under open sky, beside it in the sun (22 Nov 2026).
-	const fill = skyboxOf(sky) ? [0.52, 0.52, 0.52] : FILL;
+	const images = skyboxOf(sky);
+	const fill = !images ? FILL : images.Up === TEMPLATE_SKY ? TEMPLATE_FILL : IMAGES_FILL;
 	const skyLight = fill.map((v) => v * skyFill * (0.06 + 0.94 * day));
 	// Under the sky, the brighter of Ambient and OutdoorAmbient in each channel;
-	// indoors, Ambient alone. 1.63 times its linear colour indoors, fitted to
-	// Studio's screen captures of a closed room with Ambient black and mid grey
-	// (16 Nov 2026); outdoors as much again as the sky's own fill is turned
-	// down, fitted to a grey ball under open sky at EnvironmentDiffuseScale 0,
-	// 0.5 and 1 (21 Dec 2026).
+	// indoors, Ambient alone. As bright the one as the other: 1.63 times its
+	// linear colour, fitted to Studio's captures of a closed room with Ambient
+	// black and mid grey (16 Nov 2026), and of a chart of greys and a ball
+	// under open sky (21 Dec 2026).
 	const inside = linRgb(prop(lighting, "Ambient", [0.275, 0.275, 0.275]));
 	const outside = linRgb(prop(lighting, "OutdoorAmbient", [0.5, 0.5, 0.5])).map(
-		(v, i) => Math.max(v, inside[i]) * (AMBIENT + 1 - Math.max(0, Math.min(1, skyFill))),
+		(v, i) => Math.max(v, inside[i]) * AMBIENT,
 	);
 	// GlobalShadows off, nothing is indoors: the light under the sky is
-	// everywhere, OutdoorAmbient in it (whatever the documentation says), and
-	// what faces from the sun has a light of its own.
+	// everywhere, OutdoorAmbient in it, whatever the documentation says.
 	const shadows = prop<boolean>(lighting, "GlobalShadows", true);
-	const bottomTint = shiftTint(linRgb(prop(lighting, "ColorShift_Bottom", [0, 0, 0])));
 	const indoor = shadows ? inside.map((v) => v * AMBIENT) : outside;
-	const open = skyLight.map((v) => v + FILL_AMBIENT * skyFill);
-	const ambient = shadows ? outside.map((v, i) => v - indoor[i] + open[i]) : [0, 0, 0];
+	const ambient = shadows ? outside.map((v, i) => v - indoor[i] + skyLight[i]) : [0, 0, 0];
+	// The Retro look lights what faces from the sun too, where nothing is in
+	// shadow: with GlobalShadows on, only shapes' edges show any.
+	const bottomTint = shiftTint(linRgb(prop(lighting, "ColorShift_Bottom", [0, 0, 0])));
+	const sunBack =
+		!shadows && post.tonemapper === "Retro"
+			? sunlight.map((v, i) => v * SUN_BACK * bottomTint[i])
+			: undefined;
 
 	// Blue overhead, the Atmosphere's colour at the horizon, thicker haze
 	// washing the blue out; dark at night.
@@ -1086,11 +1123,6 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	]);
 	notes.push([moon ? "Moonlight" : "Sunlight", `Latitude ${+latitude.toFixed(1)}°`]);
 	const skybox = skyboxOf(sky);
-	const workspace = doc.roots.find((r) => r.className === "Workspace");
-	const post = readPostEffects([
-		lighting,
-		workspace?.children.find((c) => c.className === "Camera"),
-	]);
 	const sunImage = prop<boolean>(sky, "CelestialBodiesShown", true)
 		? imageOf(sky, "SunTextureId", "SunTextureContent")
 		: undefined;
@@ -1122,8 +1154,11 @@ export function readLighting(doc: RbxDocument): LightingParams {
 		sunDisc: Math.cos(((size / 2) * 0.25 * Math.PI) / 180),
 		ambient,
 		indoor,
-		skyIndoor: shadows ? skyLight.map((v) => v * SKY_INDOOR) : open,
-		...(shadows ? {} : { sunBack: sunlight.map((v, i) => v * SUN_BACK * bottomTint[i]) }),
+		skyIndoor: shadows ? skyLight.map((v) => v * SKY_INDOOR) : skyLight,
+		...(sunBack ? { sunBack } : {}),
+		sheen: fill.map(
+			(v) => v * SKY_SHEEN * prop(lighting, "EnvironmentSpecularScale", 0) * (0.06 + 0.94 * day),
+		),
 		soft: lightingSoft(lighting),
 		sunShadows: shadows,
 		shadowSoftness: prop(lighting, "ShadowSoftness", 0.2),
@@ -1367,7 +1402,7 @@ export function skyboxOf(sky: RbxInstance | undefined): Record<SkyFace, string> 
  * The block the shaders read after their two matrices: eleven vec4s.
  * sun (xyz, handle alpha) · sunColour (rgb, disc) · ambient (rgb, sky fill) ·
  * zenith (rgb, exposure) · horizon (rgb, haze density) · ground (rgb, glare) ·
- * camera (xyz, sun image) · select (rgb, sunBack: see packBack) · fog (start, end, on, Ambient's
+ * camera (xyz, sun image) · sheen (rgb, sunBack: see packBack) · fog (start, end, on, Ambient's
  * red) · fog colour (rgb, Ambient's green) · haze colour (rgb, Ambient's blue).
  */
 /**
@@ -1401,7 +1436,7 @@ export function packBack(back: readonly number[] | undefined): number {
 /** `packBack` read back, in WGSL and GLSL: the light on a face turned `away` (0 to 1) from the sun. */
 export const SUN_BACK_WGSL = /* wgsl */ `
 fn sunBack(away: f32) -> vec3f {
-	let b = u32(u.select.w);
+	let b = u32(u.sheen.w);
 	let c = vec3f(f32(b & 255u), f32((b >> 8u) & 255u), f32(b >> 16u)) / 255.0;
 	return c * c * (${BACK_MOST.toFixed(1)} * max(away, 0.0));
 }`;
@@ -1415,7 +1450,6 @@ vec3 sunBack(float away) {
 export function lightingBlock(
 	l: LightingParams,
 	camera: number[],
-	select: number[],
 	handleAlpha: number,
 ): Float32Array {
 	return new Float32Array([
@@ -1434,7 +1468,7 @@ export function lightingBlock(
 		...camera,
 		// The sun image's half width, as a tangent; 0 for none.
 		l.sunImage ? Math.tan(((l.sunImage.size / 2) * Math.PI) / 180) : 0,
-		...select,
+		...(l.sheen ?? [0, 0, 0]),
 		packBack(l.sunBack),
 		l.fog.start,
 		l.fog.end,

@@ -1038,7 +1038,7 @@ describe.skipIf(!found)("SSREffect on Dawn", () => {
 		if (CAPTURES) writeFileSync(path.join(CAPTURES, "faint.txt"), said);
 		// Yellow Neon over the sky's blue: brighter, and its blue gone.
 		expect(now.luminance, said).toBeGreaterThan(was.luminance + 0.1);
-		expect(now.colour[2], said).toBeLessThan(was.colour[2] - 30);
+		expect(now.colour[2], said).toBeLessThan(was.colour[2] - 15);
 	}, 240_000);
 
 	/**

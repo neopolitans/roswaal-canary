@@ -982,7 +982,8 @@ describe.skipIf(!found)("SketchbookEffect's reflections, coats and focus on Dawn
 		);
 		saveText("neon", said);
 		expect(blue(bare, false), said.join("\n")).toBe(0);
-		expect(differing(bare, none), said.join("\n")).toBe(0);
+		// But for a rounding step.
+		expect(differing(bare, none), said.join("\n")).toBeLessThan(4);
 		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();

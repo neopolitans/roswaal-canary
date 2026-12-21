@@ -322,12 +322,10 @@ fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
 }
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it: the place's own display curve.
 fn weatherAces(colour: vec3f) -> vec3f {
-	let i = mat3x3f(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-	let o = mat3x3f(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-	let v = i * min(colour, vec3f(60000.0));
+	let v = min(colour, vec3f(60000.0));
 	let a = v * (v + 0.0245786) - 0.000090537;
 	let b = v * (0.983729 * v + 0.4329510) + 0.238081;
-	return clamp(o * (a / b), vec3f(0.0), vec3f(1.0));
+	return clamp(a / b, vec3f(0.0), vec3f(1.0));
 }
 // Its shape's cover at a pixel: a soft disc, or a streak soft across and fading to its tail.
 fn weatherShape(i: WOut) -> f32 {
@@ -607,12 +605,10 @@ in float vDepthW; uniform float logFar;
 #endif
 out vec4 o;
 vec3 weatherAces(vec3 colour) {
-	mat3 i = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-	mat3 m = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-	vec3 v = i * min(colour, vec3(60000.0));
+	vec3 v = min(colour, vec3(60000.0));
 	vec3 a = v * (v + 0.0245786) - 0.000090537;
 	vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-	return clamp(m * (a / b), 0.0, 1.0);
+	return clamp(a / b, 0.0, 1.0);
 }
 void main() {
 #ifdef LOG_DEPTH

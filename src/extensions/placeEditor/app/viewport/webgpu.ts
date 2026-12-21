@@ -341,7 +341,6 @@ import {
 	type RenderStats,
 	reflectionCell,
 	renderDebug,
-	SELECT,
 	SELECT_WIDTH,
 	SKY_BLOCK,
 	SKY_CELL,
@@ -1254,31 +1253,6 @@ ${
 /** Where the kept frame has nothing drawn, its distance: past any a half float's steps tell apart. */
 const SSR_FAR = 60000;
 
-/** A 3 by 3 matrix's inverse, nine numbers in the order given. */
-function inverse3(m: readonly number[]): number[] {
-	const [a, b, c, d, e, f, g, h, k] = m;
-	const det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
-	return [
-		e * k - f * h,
-		c * h - b * k,
-		b * f - c * e,
-		f * g - d * k,
-		a * k - c * g,
-		c * d - a * f,
-		d * h - e * g,
-		b * g - a * h,
-		a * e - b * d,
-	].map((v) => v / det);
-}
-
-/** The ACES fit's two matrices as aces() writes them, undone: see ssrSeenWgsl's shownBack. */
-const ACES_IN_BACK = inverse3([
-	0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777,
-]);
-const ACES_OUT_BACK = inverse3([
-	1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602,
-]);
-
 /**
  * An SSREffect's kept frame (ssr.ts): the frame the place was drawn into,
  * made small, with each pixel's distance from the eye in its alpha, then
@@ -1294,7 +1268,6 @@ const ACES_OUT_BACK = inverse3([
  * Depth 0, nothing drawn: SSR_FAR, which no ray goes behind.
  */
 function ssrSeenWgsl(multisampled: boolean): string {
-	const mat = (m: readonly number[]) => `mat3x3f(${m.map((v) => v.toFixed(7)).join(", ")})`;
 	return `
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var srcSampler: sampler;
@@ -1331,12 +1304,12 @@ function ssrSeenWgsl(multisampled: boolean): string {
 struct KeepU { inv: mat4x4f, eye: vec4f, size: vec4f };
 @group(0) @binding(3) var<uniform> ku: KeepU;
 fn shownBack(shown: vec3f) -> vec3f {
-	let y = clamp(${mat(ACES_OUT_BACK)} * pow(shown, vec3f(2.2)), vec3f(0.0), vec3f(0.98));
+	let y = clamp(pow(shown, vec3f(2.2)), vec3f(0.0), vec3f(0.98));
 	let p = vec3f(1.0) - 0.983729 * y;
 	let q = vec3f(0.0245786) - 0.4329510 * y;
 	let r = vec3f(0.000090537) + 0.238081 * y;
 	let v = (sqrt(q * q + 4.0 * p * r) - q) / (2.0 * p);
-	return ${mat(ACES_IN_BACK)} * v / max(ku.eye.w, 1e-4);
+	return v / max(ku.eye.w, 1e-4);
 }
 @fragment fn fsKeep(@builtin(position) at: vec4f) -> @location(0) vec4f {
 	let uv = at.xy / ku.size.xy;
@@ -2408,7 +2381,7 @@ const SHADER = /* wgsl */ `${SOFT_FALL}
 struct U {
 	viewProj: mat4x4f, invViewProj: mat4x4f,
 	sun: vec4f, sunColour: vec4f, ambient: vec4f, zenith: vec4f, horizon: vec4f, ground: vec4f,
-	camPos: vec4f, select: vec4f, fog: vec4f, fogColour: vec4f, hazeColour: vec4f,
+	camPos: vec4f, sheen: vec4f, fog: vec4f, fogColour: vec4f, hazeColour: vec4f,
 	screen: vec4f,
 	// Neon's glow: see \`glowShape\`'s gate.
 	bloom: vec4f,
@@ -3495,14 +3468,13 @@ fn sunLight(dir: vec3f) -> vec3f {
 }
 ${SUN_BACK_WGSL.trim()}
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it.
+// Channel by channel, without that fit's two colour matrices: so Studio shows colours (a chart of 24, 21 Dec 2026: 3 levels off, 26 with them).
 fn aces(colour: vec3f) -> vec3f {
 	// In half precision where the shader is built so (hf, hv3: see HALF).
-	let i = mat3x3<hf>(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-	let o = mat3x3<hf>(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-	let v = i * hv3(min(colour, vec3f(60000.0)));
+	let v = hv3(min(colour, vec3f(60000.0)));
 	let a = v * (v + 0.0245786) - 0.000090537;
 	let b = v * (0.983729 * v + 0.4329510) + 0.238081;
-	return vec3f(clamp(o * (a / b), hv3(0.0), hv3(1.0)));
+	return vec3f(clamp(a / b, hv3(0.0), hv3(1.0)));
 }
 // No lift: in Studio's captures of a dark room its blacks reach 0.
 fn display(c: vec3f) -> vec3f {
@@ -3525,7 +3497,7 @@ fn air(c: vec3f, d: f32, y: f32) -> vec3f {
 }
 // Whether the Atmosphere's haze is what fades the parts: some Density, and no fog of Lighting's.
 fn hazy() -> bool { return u.fog.z <= 0.5 && u.horizon.w > 0.0; }
-// The display curve for a grey before its gamma: aces() less its two colour matrices, which leave a grey as it is.
+// The display curve before its gamma, as aces() in full precision.
 fn curve(x: vec3f) -> vec3f {
 	return clamp((x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081), vec3f(0.0), vec3f(1.0));
 }
@@ -3888,13 +3860,13 @@ fn surface(i: VOut) -> vec4f {
 		let lit = u.sunColour.rgb * ndl * sunK;
 		var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 		// With GlobalShadows off, the light on what faces from the sun.
-		if (ndl <= 0.0 && u.select.w > 0.0) { fill = fill + sunBack(-dot(n, l)); }
+		if (ndl <= 0.0 && u.sheen.w > 0.0) { fill = fill + sunBack(-dot(n, l)); }
 		var lamps = Lamps(vec3f(0.0), vec3f(0.0));
 		if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = lampsAt(i, n, v, a.y * select(${LIGHT_GLOSS.toFixed(1)}, ${METAL_LIGHT_GLOSS.toFixed(1)}, a.z > 0.5)); }
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
 		// How much of a metal's light is a metal's: see METAL_DIFFUSE_CUT.
 		let metalShare = max(a.z * 2.0 - 1.0, 0.0);
-		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * u.sheen.rgb + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
 		if (has(${FEATURE_BIT.reflections}u)) {
 			// Reflectance as the material shows it (materials.ts's
 			// reflectanceShown; a metal mixes in none), and Glass's own, stronger
@@ -4340,7 +4312,7 @@ fn imageLit(i: IOut, t: vec4f) -> vec4f {
 	if (gridRead()) { lamps = gridLamps(i.world, n, n, 1.0).diffuse; }
 	else if (has(${FEATURE_BIT.pointLights}u | ${FEATURE_BIT.spotLights}u | ${FEATURE_BIT.surfaceLights}u)) { lamps = partLights(i.world, n, n, 1.0).diffuse; }
 	var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
-	if (ndl <= 0.0 && u.select.w > 0.0) { fill = fill + sunBack(-dot(n, u.sun.xyz)); }
+	if (ndl <= 0.0 && u.sheen.w > 0.0) { fill = fill + sunBack(-dot(n, u.sun.xyz)); }
 	var c = albedo * (fill + u.sunColour.rgb * ndl * sunK + lamps);
 	if (has(${FEATURE_BIT.unlit}u)) { c = albedo; }
 	let d = length(u.camPos.xyz - i.world);
@@ -10408,7 +10380,7 @@ fn at(c: vec2i) -> u32 {
 		const u = new Float32Array(UNIFORM_MATERIALS / 4);
 		u.set(vp, 0);
 		u.set(invert(vp), 16);
-		const block = lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA);
+		const block = lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA);
 		// Under the water: its fog round the camera (water.ts's underFog).
 		this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
 		u.set(block, 32);

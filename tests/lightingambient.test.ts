@@ -1,7 +1,8 @@
 /**
  * Lighting's Ambient, OutdoorAmbient, GlobalShadows and ColorShift as
- * lighting.ts reads them, fitted to Studio's captures of a grey ball under
- * open sky and of a closed room (21 Dec 2026).
+ * lighting.ts reads them, and the old places Studio opens in the Retro look,
+ * fitted to Studio's captures of a grey ball and charts of colours in a copy
+ * of a normal place (21 Dec 2026).
  */
 
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,13 @@ import {
 
 /** A place with a Lighting of these properties, at noon with a Brightness of 2. */
 function lit(props: Record<string, unknown>) {
-	const all = { TimeOfDay: "12:00:00", GeographicLatitude: 0, Brightness: 2, ...props };
+	const all = {
+		TimeOfDay: "12:00:00",
+		GeographicLatitude: 0,
+		Brightness: 2,
+		LightingStyle: 1,
+		...props,
+	};
 	const lighting: RbxInstance = {
 		className: "Lighting",
 		name: "Lighting",
@@ -25,7 +32,9 @@ function lit(props: Record<string, unknown>) {
 		children: [],
 		service: true,
 		props: new Map(
-			Object.entries(all).map(([k, value]) => [k, { type: "x", value } as unknown as Prop]),
+			Object.entries(all)
+				.filter(([, value]) => value !== undefined)
+				.map(([k, value]) => [k, { type: "x", value } as unknown as Prop]),
 		),
 	} as unknown as RbxInstance;
 	return readLighting({ roots: [lighting] } as unknown as RbxDocument);
@@ -44,18 +53,27 @@ describe("Ambient and OutdoorAmbient", () => {
 			OutdoorAmbient: [128 / 255, 128 / 255, 0],
 			EnvironmentDiffuseScale: 0,
 		});
-		for (const v of outdoors(l)) expect(v).toBeCloseTo(2.63 * lin(128), 6);
+		for (const v of outdoors(l)) expect(v).toBeCloseTo(1.63 * lin(128), 6);
 		// Indoors, Ambient alone.
 		expect(indoors(l)[0]).toBe(0);
 		expect(indoors(l)[2]).toBeCloseTo(1.63 * lin(128), 6);
 	});
 
-	it("leave a new place as it was fitted, its Ambient and OutdoorAmbient both 70", () => {
-		const l = lit({ Ambient: grey(70), OutdoorAmbient: grey(70), EnvironmentDiffuseScale: 1 });
-		const none = lit({ Ambient: grey(0), OutdoorAmbient: grey(0), EnvironmentDiffuseScale: 1 });
-		for (let k = 0; k < 3; k++)
-			expect(outdoors(l)[k] - outdoors(none)[k]).toBeCloseTo(1.63 * lin(70), 6);
-		expect(l.sunBack).toBeUndefined();
+	it("are as strong whatever the sky's own fill, which is added", () => {
+		for (const scale of [0, 0.5, 1]) {
+			const l = lit({
+				Ambient: grey(70),
+				OutdoorAmbient: grey(128),
+				EnvironmentDiffuseScale: scale,
+			});
+			const none = lit({
+				Ambient: grey(0),
+				OutdoorAmbient: grey(0),
+				EnvironmentDiffuseScale: scale,
+			});
+			for (let k = 0; k < 3; k++)
+				expect(outdoors(l)[k] - outdoors(none)[k]).toBeCloseTo(1.63 * lin(128), 6);
+		}
 	});
 
 	it("make no indoors with GlobalShadows off, OutdoorAmbient still in the light", () => {
@@ -72,10 +90,13 @@ describe("Ambient and OutdoorAmbient", () => {
 describe("ColorShift", () => {
 	it("gives the light its hue and keeps its strength: none for a grey, all of it for a bright one", () => {
 		for (const v of [0, 0.2, 1]) for (const t of shiftTint([v, v, v])) expect(t).toBeCloseTo(1, 9);
-		expect(shiftTint([1, 1, 0])).toEqual([1.5, 1.5, 0]);
+		const yellow = shiftTint([1, 1, 0]);
+		expect(yellow[0]).toBeCloseTo(1.5, 6);
+		expect(yellow[2]).toBeCloseTo(0, 6);
 		const red = shiftTint([1, 0, 0]);
-		expect(red[0]).toBeCloseTo(1 + 4 / 3, 6);
-		expect(red[1]).toBeCloseTo(1 / 3, 6);
+		// Studio's ball: 2.15 and 0.45.
+		expect(Math.abs(red[0] - 2.15)).toBeLessThan(0.11);
+		expect(Math.abs(red[1] - 0.45)).toBeLessThan(0.05);
 		for (const s of [
 			[1, 0, 0],
 			[0.2, 0.05, 0],
@@ -86,17 +107,47 @@ describe("ColorShift", () => {
 		}
 	});
 
-	it("tints the sun by its Top, and what faces from it, with GlobalShadows off, by its Bottom", () => {
+	it("tints the sun by its Top, and in the Retro look what faces from it by its Bottom", () => {
+		const shifts = { ColorShift_Top: [1, 0, 0], ColorShift_Bottom: [0, 0, 1] };
 		const plain = lit({ GlobalShadows: false });
-		const l = lit({
-			GlobalShadows: false,
-			ColorShift_Top: [1, 0, 0],
-			ColorShift_Bottom: [0, 0, 1],
+		const l = lit({ GlobalShadows: false, ...shifts });
+		const [r, , b] = shiftTint([1, 0, 0]);
+		expect(l.sunColour[0] / plain.sunColour[0]).toBeCloseTo(r, 6);
+		expect(l.sunColour[2] / plain.sunColour[2]).toBeCloseTo(b, 6);
+		// The Default look has no light from behind; Retro has, where nothing is in shadow.
+		expect(l.sunBack).toBeUndefined();
+		const old = { LightingStyle: undefined, Technology: 2 };
+		expect(lit({ ...old }).sunBack).toBeUndefined();
+		const retro = lit({ ...old, GlobalShadows: false });
+		const tinted = lit({ ...old, GlobalShadows: false, ...shifts });
+		expect(retro.sunBack![1] / retro.sunColour[1]).toBeCloseTo(0.32, 6);
+		expect(tinted.sunBack![2] / retro.sunBack![2]).toBeCloseTo(r, 6);
+	});
+});
+
+describe("a place saved before LightingStyle", () => {
+	it("is drawn in the Retro look where Studio opens it so: Compatibility, or no Technology", () => {
+		const as = (Technology: number | undefined, LightingStyle?: number) =>
+			lit({ Technology, LightingStyle, Brightness: 3 });
+		for (const technology of [2, undefined]) {
+			expect(as(technology).post.tonemapper).toBe("Retro");
+			expect(as(technology).sunColour[0] / as(3).sunColour[0]).toBeCloseTo(1.045, 6);
+		}
+		for (const technology of [0, 1, 3, 4])
+			expect(as(technology).post.tonemapper ?? "Default").toBe("Default");
+		// Saved since: as it says.
+		expect(as(2, 1).post.tonemapper ?? "Default").toBe("Default");
+	});
+});
+
+describe("the sky's light", () => {
+	it("shows on a surface by EnvironmentSpecularScale, whatever its colour", () => {
+		expect(lit({ EnvironmentSpecularScale: 0 }).sheen).toEqual([0, 0, 0]);
+		const sheen = lit({ EnvironmentSpecularScale: 1 }).sheen!;
+		// Blue as the sky is: Studio's board shows 0.0078, 0.0194 and 0.0275.
+		[0.0078, 0.0194, 0.0275].forEach((v, k) => {
+			expect(Math.abs(sheen[k] - v)).toBeLessThan(0.003);
 		});
-		expect(l.sunColour[0] / plain.sunColour[0]).toBeCloseTo(7 / 3, 6);
-		expect(l.sunColour[2] / plain.sunColour[2]).toBeCloseTo(1 / 3, 6);
-		expect(l.sunBack![2] / plain.sunBack![2]).toBeCloseTo(7 / 3, 6);
-		expect(plain.sunBack![1] / plain.sunColour[1]).toBeCloseTo(0.26, 6);
 	});
 });
 
@@ -104,13 +155,13 @@ describe("the light from behind, packed in one number", () => {
 	it("is none for none, and each channel within two hundredths of itself", () => {
 		expect(packBack(undefined)).toBe(0);
 		const back = [0.46, 1.07, 0.15];
-		const block = lightingBlock({ ...lit({}), sunBack: back }, [0, 0, 0], [0, 0, 0], 1);
+		const block = lightingBlock({ ...lit({}), sunBack: back }, [0, 0, 0], 1);
 		const n = block[31];
 		expect(Number.isInteger(n) && n < 2 ** 24).toBe(true);
 		const read = [n & 255, (n >> 8) & 255, n >> 16].map((b) => (b / 255) ** 2 * 8);
 		read.forEach((v, k) => {
 			expect(Math.abs(v - back[k])).toBeLessThan(0.02);
 		});
-		expect(lightingBlock(lit({}), [0, 0, 0], [0, 0, 0], 1)[31]).toBe(0);
+		expect(lightingBlock(lit({}), [0, 0, 0], 1)[31]).toBe(0);
 	});
 });

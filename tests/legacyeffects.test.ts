@@ -342,9 +342,22 @@ describe("ColorGradingEffect", () => {
 		expect(retroGrade(1)).toBe(1);
 		// Above the toe, the light itself; below it, down to black.
 		for (const x of [0.05, 0.18, 0.4, 0.7, 0.95])
-			expect(retroGrade(display(x)), String(x)).toBeCloseTo(x ** (1 / 2.2), 2);
-		// Mid-grey brighter than the curve shows it; past white, white.
-		expect(retroGrade(display(0.18))).toBeGreaterThan(display(0.18) + 0.08);
+			expect(retroGrade(display(x)), String(x)).toBeCloseTo((x / 1.4) ** (1 / 2.2), 2);
+		// Studio's chart of greys in Retro, under an Ambient of 1: each about as its Color is.
+		for (const [grey, shown] of [
+			[48, 49],
+			[84, 85],
+			[128, 128],
+			[164, 166],
+			[192, 196],
+			[224, 229],
+			[255, 255],
+		]) {
+			const light = 1.467 * ((grey / 255 + 0.055) / 1.055) ** 2.4;
+			expect(Math.abs(retroGrade(display(light)) * 255 - shown), String(grey)).toBeLessThan(5);
+		}
+		// Dark greys brighter than the curve shows them; past white, white.
+		expect(retroGrade(display(0.18))).toBeGreaterThan(display(0.18) + 0.01);
 		expect(retroGrade(display(1.5))).toBe(1);
 		let was = -1;
 		for (let d = 0; d <= 1; d += 1 / 255) {

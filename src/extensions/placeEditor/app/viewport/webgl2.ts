@@ -364,12 +364,9 @@ vec3 sky(vec3 dir) {
 }
 // Stephen Hill's fit of the ACES curve, as BakingLab (MIT) has it.
 vec3 aces(vec3 colour) {
-	mat3 i = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-	mat3 o = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-	vec3 v = i * colour;
-	vec3 a = v * (v + 0.0245786) - 0.000090537;
-	vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-	return clamp(o * (a / b), 0.0, 1.0);
+	vec3 a = colour * (colour + 0.0245786) - 0.000090537;
+	vec3 b = colour * (0.983729 * colour + 0.4329510) + 0.238081;
+	return clamp(a / b, 0.0, 1.0);
 }
 vec3 display(vec3 c) { vec3 t = aces(c * L[3].w); return pow(t, vec3(1.0 / 2.2)); }
 // Atmosphere's haze the same at every height, as WebGpuView's air.
@@ -1128,7 +1125,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
 		// How much of a metal's light is a metal's, as WebGpuView's.
 		float metalShare = max(a.z * 2.0 - 1.0, 0.0);
-		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * L[7].rgb + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
 			// As WebGpuView's: Reflectance as the material shows it (a metal mixes
 			// in none), Glass's own by its angle, and what see-through parts let through.
@@ -6377,7 +6374,7 @@ export class WebGl2View implements ViewRenderer {
 		if (prog.invViewProj)
 			gl.uniformMatrix4fv(prog.invViewProj, false, invert(reversed ? projection(false) : vp));
 		if (prog.block) {
-			const block = lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA);
+			const block = lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA);
 			// Under the water: its fog round the camera (water.ts's underFog).
 			this.water.underFog(block, FOG_AT, this.lighting, camera.eye);
 			gl.uniform4fv(prog.block, block);
@@ -8546,7 +8543,7 @@ void main() {
 		const sheets = layers.map((layer) =>
 			cloudSheetBlock(layer, clouds, this.lighting!, this.lookSpread(layer.type)!, seconds),
 		);
-		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, SELECT, HANDLE_ALPHA).join(",")}`;
+		let key = `${camera.eye.join(",")}|${camera.at.join(",")}|${camera.fovY}|${Array.from(block).join(",")}|${detail}|${lightingBlock(this.lighting, camera.eye, HANDLE_ALPHA).join(",")}`;
 		if (sheets.length > 0) key += `|${sheets.map((b) => Array.from(b).join(",")).join("|")}`;
 		if (key === this.cloudKey) return true;
 		this.cloudKey = key;

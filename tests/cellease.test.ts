@@ -128,9 +128,12 @@ describe("the place's shader", () => {
 	 * materials blended across a triangle and its skirts lit as the ground,
 	 * behind the TERRAIN override (terrain/lod, 20 Dec 2026); the parts'
 	 * grain is worked out as before, their frames byte for byte rc.4's.
-	 * With GlobalShadows off, what faces from the sun has a light of its own
-	 * (sunBack, 1.1.0-rc.11), its colour in select.w: 0 with shadows on, and
-	 * then no more than the test for it.
+	 * In the Retro look with GlobalShadows off, what faces from the sun has a
+	 * light of its own (sunBack, 1.1.0-rc.11), its colour in sheen.w: 0
+	 * otherwise, and then no more than the test for it.
+	 * The display curve lost its two colour matrices, which Studio's has not,
+	 * and all but metal shows a trace of the sky's light (sheen, where the
+	 * selection's colour lay unread; 1.1.0-rc.12, 21 Dec 2026).
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -139,12 +142,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			101749,
-			"dfa9cc083ffdcb5f1c423fbd435d0e35bddf5f5557dc08a15817144a04712d15",
+			101675,
+			"b27afa93663268fd60b6683cee9f2f51c4af5b2587d48ee56692d379b9fcfd60",
 		]);
 		expect(hash(true)).toEqual([
-			101765,
-			"7fc9813f3db52becf1c6c459e724a93aa2c58db92b6bd4fb8e0b7b80f6f8f9ff",
+			101691,
+			"d34b2dc6ec89867af9220969287f94f1d0386045d4e703259ebeb11e863ae331",
 		]);
 	});
 });

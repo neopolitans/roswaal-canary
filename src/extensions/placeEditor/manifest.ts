@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.163.0",
+	version: "0.164.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.164.0",
+			roswaal: "1.1.0-rc.11",
+			date: "2026-12-21",
+			text: "Terrain fitted to Studio's raycasts: any solid voxel is ground, surface at its fill ((byte+1)/256) over its middle, quads split one way (terrainMesh.ts); per-material cubes, steps and scatter (terrainShape.ts, shared with terrainRay.ts, which meets the drawn triangles); coarser levels cross at 0.35, 0.45, 0.5. Water depth per vertex to the ground's surface, four columns blended, below 0 under a bank; WaterEffect bands by depth alone; foam field rg8 (smoothed for foam, exact for outlines). Lighting: shiftTint on the sun, max(Ambient, OutdoorAmbient) under the sky, GlobalShadows off folds all fill into indoor and packs sunBack in select.w. cloudInk.ts draws styled cloud sheets into the page's edges and slots; Transparency on CloudEffect and CloudLayer.",
+		},
 		{
 			version: "0.163.0",
 			roswaal: "1.1.0-rc.10",

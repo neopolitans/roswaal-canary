@@ -9,6 +9,28 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.11",
+		date: "2026-12-21",
+		headline:
+			"Release candidate 11: Terrain where Studio puts it, smooth WaterEffect bands, ColorShift, and Transparency and SketchbookStyle for clouds.",
+		added: [
+			"Terrain materials take Studio's shapes: Brick and WoodPlanks in cubes, Concrete, Pavement and Cobblestone in steps, and Rock, Basalt, Ice, Slate and CrackedLava rough.",
+			"ColorShift_Top tints the sunlight. With GlobalShadows off, ColorShift_Bottom tints the light on faces turned from the sun.",
+			"CloudEffect and CloudLayer have Transparency.",
+			"A SketchbookStyle in Clouds, a CloudEffect or a CloudLayer gives those clouds their own lines, width, hatching and colour, or none: LineStyle None, for parts too.",
+			"CloudEffect has its own icon.",
+		],
+		fixed: [
+			"Terrain's surface was up to two studs inside Studio's. Hills, shores and distant ground now match, and a part inserted on Terrain rests on it.",
+			"WaterEffect's colours and foam ran in square steps, and slid over the water as the camera turned.",
+			"Shade was too dark in places whose Ambient is darker than their OutdoorAmbient.",
+		],
+		watch: [
+			"Rock's bumps are as rough as Studio's but not the same ones, so a spot can be a stud or so higher or lower.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.10",
 		date: "2026-12-20",
 		headline:

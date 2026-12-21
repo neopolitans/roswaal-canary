@@ -325,6 +325,12 @@ describe("the classes", () => {
 			"AerialPerspective",
 			"OverrideBoil",
 			"Boil",
+			"OverrideStrokeSize",
+			"StrokeSize",
+			"OverrideStrokeFlow",
+			"StrokeFlow",
+			"OverrideImpasto",
+			"Impasto",
 		]);
 		for (const s of STYLE.settings) {
 			const effect = EFFECT.settings.find((e) => e.name === s.name);

@@ -159,6 +159,9 @@ describe("when a setting does anything", () => {
 			FocusShape: "Used when FocusDistance is above 0.",
 			TransitionWidth: "Used when TransitionStyle is not Automatic or Hard.",
 			SpotColor: "Used when SpotBlacks is above 0 and ShadingTransparency is below 1.",
+			StrokeSize: "Used when ShadingStyle is Oil.",
+			StrokeFlow: "Used when ShadingStyle is Oil.",
+			Impasto: "Used when ShadingStyle is Oil.",
 		});
 		const perPart = {
 			LineStyle: "Used when Keep is not Keep.",
@@ -205,6 +208,15 @@ describe("when a setting does anything", () => {
 			AerialPerspective: "Used when Keep is not Keep and OverrideAerialPerspective is on.",
 			OverrideBoil: "Used when Keep is not Keep.",
 			Boil: "Used when Keep is not Keep and OverrideBoil is on.",
+			OverrideStrokeSize: "Used when Keep is not Keep and ShadingStyle is Inherit or Oil.",
+			StrokeSize:
+				"Used when Keep is not Keep and ShadingStyle is Inherit or Oil and OverrideStrokeSize is on.",
+			OverrideStrokeFlow: "Used when Keep is not Keep and ShadingStyle is Inherit or Oil.",
+			StrokeFlow:
+				"Used when Keep is not Keep and ShadingStyle is Inherit or Oil and OverrideStrokeFlow is on.",
+			OverrideImpasto: "Used when Keep is not Keep and ShadingStyle is Inherit or Oil.",
+			Impasto:
+				"Used when Keep is not Keep and ShadingStyle is Inherit or Oil and OverrideImpasto is on.",
 		};
 		expect(said("SketchbookMaterialProperties")).toEqual(perPart);
 		// A style's are the same, and the width of the clouds' outlines.
@@ -241,9 +253,12 @@ describe("when a setting does anything", () => {
 			"DuotoneDark",
 			"DuotoneLight",
 			"FocusShape",
+			"Impasto",
 			"InFocusRadius",
 			"LineFadeLength",
 			"SpotColor",
+			"StrokeFlow",
+			"StrokeSize",
 			"TransitionWidth",
 		]);
 		// Turned on, each is used.
@@ -256,6 +271,7 @@ describe("when a setting does anything", () => {
 			LineFade: "Ends",
 			TransitionStyle: "Soft",
 			SpotBlacks: 0.5,
+			ShadingStyle: "Oil",
 		};
 		expect(SKETCH.settings.filter((s) => unmetConditions(s, on).length > 0)).toEqual([]);
 	});

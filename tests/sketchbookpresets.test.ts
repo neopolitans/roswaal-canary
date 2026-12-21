@@ -58,6 +58,8 @@ describe("SketchbookEffect's presets", () => {
 			"Cyanotype",
 			"Red chalk",
 			"Moonlit",
+			"Oil painting",
+			"Thick oil",
 		]);
 		for (const preset of SKETCHBOOK_PRESETS) expect(preset.description).toMatch(/\.$/);
 	});

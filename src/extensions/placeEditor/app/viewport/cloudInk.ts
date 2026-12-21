@@ -82,6 +82,9 @@ const CLOUD_LOOK = [
 	"duotoneLight",
 	"aerialPerspective",
 	"boil",
+	"strokeSize",
+	"strokeFlow",
+	"impasto",
 ] as const;
 
 /**

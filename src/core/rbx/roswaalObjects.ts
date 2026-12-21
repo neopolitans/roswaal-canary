@@ -288,6 +288,7 @@ const SKETCHBOOK_SHADING_STYLES = [
 	"Marker",
 	"Pastel",
 	"Screentone",
+	"Oil",
 ];
 /** A CloudLayer's CloudType's items, lowest-looking to thinnest: see clouds.ts's CLOUD_LOOKS. */
 export const CLOUD_TYPES = [
@@ -323,6 +324,9 @@ const WITH_LINES: readonly RoswaalCondition[] = [
 	{ setting: "LineWidth", above: 0 },
 	{ setting: "OutlinesTransparency", below: 1 },
 ];
+
+/** What oil's strokes are read by. */
+const IN_OIL: readonly RoswaalCondition[] = [{ setting: "ShadingStyle", is: ["Oil"] }];
 
 /**
  * The settings a SketchbookStyle and a SketchbookMaterialProperties both
@@ -411,6 +415,7 @@ function perPartSettings(
 			description: `${description}, with Override${name} on.`,
 		},
 	];
+	const oils: readonly RoswaalCondition[] = [{ setting: "ShadingStyle", is: ["Inherit", "Oil"] }];
 	const duotone: readonly RoswaalCondition[] = [{ setting: "Palette", is: ["Inherit", "Duotone"] }];
 	// The effect's other settings that a pixel can be told by what it shows
 	// (sketchbook.ts's SketchbookSlotTable). The rest are the sheet's, the
@@ -462,6 +467,19 @@ function perPartSettings(
 		...share("ColorTransparency", 0, `How far ${whose} colour is left out`),
 		...share("AerialPerspective", 0, `How far ${noun} lightens with distance`),
 		...share("Boil", 0, `How far ${noun} is drawn anew at each step of the effect's BoilRate`),
+		override("StrokeSize", oils),
+		{
+			name: "StrokeSize",
+			appliesWhen: overridden("StrokeSize", oils),
+			kind: "number",
+			default: 26,
+			min: 6,
+			max: 120,
+			unit: "px",
+			description: `How broad ${whose} brushstrokes are in oil, with OverrideStrokeSize on.`,
+		},
+		...share("StrokeFlow", 1, `How far ${whose} brushstrokes follow what they paint in oil`, oils),
+		...share("Impasto", 0.5, `How thick ${whose} oil paint is`, oils),
 	];
 	const width: RoswaalSetting[] = [
 		{ ...override("LineWidth"), appliesTo: "clouds" },
@@ -635,7 +653,8 @@ function perPartCategories(effect: readonly string[], clouds = false): RoswaalCa
 		{
 			name: "Colour",
 			settings: [
-				...["ShadingStyle", "OverrideWash", "Wash", "Palette"],
+				...["ShadingStyle", "OverrideWash", "Wash", "OverrideStrokeSize", "StrokeSize"],
+				...["OverrideStrokeFlow", "StrokeFlow", "OverrideImpasto", "Impasto", "Palette"],
 				...["OverrideDuotoneDark", "DuotoneDark", "OverrideDuotoneLight", "DuotoneLight"],
 				...["OverrideColorTransparency", "ColorTransparency"],
 			],
@@ -791,6 +810,9 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				settings: [
 					"ShadingStyle",
 					"Wash",
+					"StrokeSize",
+					"StrokeFlow",
+					"Impasto",
 					"Palette",
 					"DuotoneDark",
 					"DuotoneLight",
@@ -971,18 +993,18 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				// One setting for what the colour is laid in, a wash or not: a
 				// WashStyle beside it would have had to say which of the two a page
 				// goes by. Wash is watercolour, under the name places already keep.
-				items: ["Wash", "Flat", "Pencil", "Gouache", "InkWash", "Marker", "Pastel", "Screentone"],
+				items: SKETCHBOOK_SHADING_STYLES,
 				default: "Wash",
 				description:
-					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, pastel, or a comic's tone sheets of dots and lines in the ink.",
+					"What colour is laid in: watercolour washes, flat fills, coloured pencil, gouache, ink wash, marker, pastel, a comic's tone sheets of dots and lines in the ink, or oil paint in brushstrokes that catch the light.",
 			},
 			{
 				name: "PaperType",
 				kind: "enum",
-				items: ["Sketchbook", "ColdPress", "HotPress", "Toned", "Newsprint"],
+				items: ["Sketchbook", "ColdPress", "HotPress", "Toned", "Newsprint", "Canvas"],
 				default: "Sketchbook",
 				description:
-					"The paper: a sketchbook's, rough or smooth watercolour paper, a mid-tone paper whose lights are added in white, or newsprint. PaperTone tints each.",
+					"The paper: a sketchbook's, rough or smooth watercolour paper, a mid-tone paper whose lights are added in white, newsprint, or canvas. PaperTone tints each.",
 			},
 			{
 				name: "EdgeStyle",
@@ -1286,6 +1308,38 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				kind: "color",
 				default: [46, 38, 34],
 				description: "The ink SpotBlacks fills the darkest shade with.",
+			},
+			// Oil's strokes (1.1.0-rc.12): read by ShadingStyle Oil alone.
+			{
+				name: "StrokeSize",
+				appliesWhen: IN_OIL,
+				kind: "number",
+				default: 26,
+				min: 6,
+				max: 120,
+				unit: "px",
+				description:
+					"With ShadingStyle Oil, how broad the brushstrokes are, in pixels of a view 1080 high. They are smaller at edges and detail.",
+			},
+			{
+				name: "StrokeFlow",
+				appliesWhen: IN_OIL,
+				kind: "number",
+				default: 1,
+				min: 0,
+				max: 1,
+				description:
+					"With ShadingStyle Oil, how far the brushstrokes follow what they paint: 0 lays them all one way, 1 round forms and along edges.",
+			},
+			{
+				name: "Impasto",
+				appliesWhen: IN_OIL,
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"With ShadingStyle Oil, how thick the paint is, and so how much its ridges catch the light: 0 is smooth.",
 			},
 			{
 				name: "LineInk",

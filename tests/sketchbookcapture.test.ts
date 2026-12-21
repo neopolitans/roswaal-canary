@@ -922,7 +922,16 @@ describe.skipIf(!found)("SketchbookEffect on Dawn", () => {
 		const floor = { x0: WIDTH / 2 - 60, x1: WIDTH / 2 + 60, y0: HEIGHT - 160, y1: HEIGHT - 100 };
 		const frames = new Map<string, Uint8Array>();
 		const draw = async (name: string, effect: Partial<SketchbookEffectSettings>) => {
-			frames.set(name, await v.drawn(litFor(withEffect(lighting, effect), v.features, true)));
+			const lit = litFor(withEffect(lighting, effect), v.features, true);
+			frames.set(name, await v.drawn(lit));
+			if (effect.shadingStyle === "Oil") {
+				// Gouache until its own page and its strokes are made.
+				const { sketch } = v.view as unknown as {
+					sketch: { passes: { settled(): Promise<void> } };
+				};
+				await sketch.passes.settled();
+				frames.set(name, await v.drawn(lit));
+			}
 			savePng(`sheet-${name}`, frames.get(name)!);
 		};
 		// Within an edge fade, so the corner is bare paper and there is an edge to end at.

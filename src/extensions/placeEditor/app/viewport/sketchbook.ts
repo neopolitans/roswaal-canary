@@ -67,6 +67,12 @@ import type {
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
+import {
+	oilPageWgsl,
+	SKETCHBOOK_STROKES_SIZE,
+	type SketchbookStrokeTile,
+	sketchbookStrokeTile,
+} from "./sketchOil.js";
 import { GLOW_NARROW, GLOW_WIDE } from "./view.js";
 
 /**
@@ -263,6 +269,10 @@ export interface SketchbookSettings {
 	lineOvershoot: number;
 	linePressure: SketchbookLinePressure;
 	brushTexture: SketchbookBrushTexture;
+	/** ShadingStyle Oil: a stroke's breadth in pixels of a view 1080 high, how far strokes follow the form, and how thick the paint is. */
+	strokeSize: number;
+	strokeFlow: number;
+	impasto: number;
 	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
 	materials?: readonly SketchbookMaterial[];
 	/** The effect's own number from 0 to 1, what EdgeFadeShape Splash is drawn from. Left out, 0. */
@@ -342,6 +352,9 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	lineOvershoot: 0,
 	linePressure: "Even",
 	brushTexture: "Smooth",
+	strokeSize: 26,
+	strokeFlow: 1,
+	impasto: 0.5,
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -379,6 +392,7 @@ export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"Marker",
 	"Pastel",
 	"Screentone",
+	"Oil",
 ];
 export const SKETCHBOOK_PAPER_TYPES: readonly SketchbookPaperType[] = [
 	"Sketchbook",
@@ -386,6 +400,7 @@ export const SKETCHBOOK_PAPER_TYPES: readonly SketchbookPaperType[] = [
 	"HotPress",
 	"Toned",
 	"Newsprint",
+	"Canvas",
 ];
 export const SKETCHBOOK_EDGE_STYLES: readonly SketchbookEdgeStyle[] = [
 	"Ragged",
@@ -543,7 +558,8 @@ export interface SketchbookPaperKind {
  * HotPress is the smooth one: little tooth, even washes with crisp borders.
  * Toned is a mid-tone paper, the tone itself the middle value: paint only
  * darkens it, so the lights are put on in white. Newsprint is thin and
- * grey, of fine fibres, and drinks colour.
+ * grey, of fine fibres, and drinks colour. Canvas is primed cloth, its weave
+ * deep and even, and takes a wash with little granulation.
  */
 export const SKETCHBOOK_PAPERS: Readonly<Record<SketchbookPaperType, SketchbookPaperKind>> = {
 	Sketchbook: { tint: [1, 1, 1], tooth: 1, granulation: 1, heighten: 0, dull: 0 },
@@ -551,6 +567,7 @@ export const SKETCHBOOK_PAPERS: Readonly<Record<SketchbookPaperType, SketchbookP
 	HotPress: { tint: [1.02, 1.02, 1.03], tooth: 0.3, granulation: 0.25, heighten: 0, dull: 0 },
 	Toned: { tint: [0.74, 0.66, 0.56], tooth: 1.15, granulation: 1, heighten: 1, dull: 0 },
 	Newsprint: { tint: [0.9, 0.9, 0.89], tooth: 0.8, granulation: 0.6, heighten: 0, dull: 0.3 },
+	Canvas: { tint: [1.01, 1, 0.98], tooth: 1.1, granulation: 0.8, heighten: 0, dull: 0 },
 };
 
 /**
@@ -618,6 +635,9 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		lineOvershoot: effect.lineOvershoot ?? d.lineOvershoot,
 		linePressure: effect.linePressure ?? d.linePressure,
 		brushTexture: effect.brushTexture ?? d.brushTexture,
+		strokeSize: effect.strokeSize ?? d.strokeSize,
+		strokeFlow: effect.strokeFlow ?? d.strokeFlow,
+		impasto: effect.impasto ?? d.impasto,
 	};
 }
 
@@ -947,7 +967,7 @@ export const SKETCHBOOK_SLOTS = 32;
 export const SKETCHBOOK_KEPT_SLOT = SKETCHBOOK_SLOTS - 1;
 export const SKETCHBOOK_SLOT_STEP = 8;
 /** The floats a slot's settings take: see SKETCHBOOK_SLOT_WGSL. */
-export const SKETCHBOOK_SLOT_FLOATS = 44;
+export const SKETCHBOOK_SLOT_FLOATS = 48;
 const SLOT_FLOATS = SKETCHBOOK_SLOT_FLOATS;
 
 /**
@@ -962,6 +982,8 @@ const ANY_BY_LIGHT = 15;
 /** Where a slot's boil is, and where the rest it shares with the page begins: see `lookBlock`. */
 const SLOT_BOIL = 23;
 const SLOT_LOOK = 24;
+/** Where slot 0 says that it or some slot is laid in oil: the page that lays it is drawn then. */
+const ANY_OIL = 47;
 
 /** The line controls' items as the shaders are told them: each its place here. */
 export const SKETCHBOOK_LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
@@ -1039,13 +1061,13 @@ const laidBy = (transparency: number) => 1 - Math.min(1, Math.max(0, transparenc
 
 /**
  * What a look has of the effect's other settings, worked out whole over the
- * page's, as a slot's last twenty floats: a slot that says nothing of one
+ * page's, as a slot's last twenty-four floats: a slot that says nothing of one
  * holds the page's own number, to the bit, so nothing in the shader asks
  * whose it is. How much of the picture is the page, and of the hatching, the
  * colour and the lines how much is laid; the hatching's strength, whether it
  * is by light, LineInk and the aerial perspective; the spot blacks' ink and
- * share; the palette, as the page's uniforms have it (`paletteBlock`); and
- * what LineDetail makes of the edges.
+ * share; the palette, as the page's uniforms have it (`paletteBlock`); what
+ * LineDetail makes of the edges; and oil's strokes.
  */
 function lookBlock(settings: SketchbookSettings, own: SketchbookMaterialSettings): number[] {
 	const unit = (v: number) => Math.min(1, Math.max(0, v));
@@ -1074,6 +1096,10 @@ function lookBlock(settings: SketchbookSettings, own: SketchbookMaterialSettings
 		detail.colorEdges,
 		detail.bend,
 		detail.folds,
+		Math.max(1, own.strokeSize ?? s.strokeSize),
+		unit(own.strokeFlow ?? s.strokeFlow),
+		unit(own.impasto ?? s.impasto),
+		0,
 	];
 }
 
@@ -1158,6 +1184,7 @@ export class SketchbookSlotTable {
 		this.boil = Math.min(1, Math.max(0, settings.boil));
 		this.block[SLOT_BOIL] = this.boil;
 		this.block.set(lookBlock(settings, {}), SLOT_LOOK);
+		this.block[ANY_OIL] = settings.shadingStyle === "Oil" ? 1 : 0;
 		// The kept slot: nothing of it is read but that it is kept.
 		this.block[SKETCHBOOK_KEPT_SLOT * SLOT_FLOATS + 7] = 1;
 	}
@@ -1219,7 +1246,10 @@ export class SketchbookSlotTable {
 		// The page's own look: no slot.
 		let page = true;
 		for (let k = 0; k < SLOT_FLOATS && page; k++)
-			page = (k >= ANY_UNLINED && k <= ANY_BY_LIGHT) || Math.fround(out[k]) === this.block[k];
+			page =
+				(k >= ANY_UNLINED && k <= ANY_BY_LIGHT) ||
+				k === ANY_OIL ||
+				Math.fround(out[k]) === this.block[k];
 		if (page) return 0;
 		const key = out.join(",");
 		const known = this.keys.get(key);
@@ -1236,6 +1266,7 @@ export class SketchbookSlotTable {
 		if (m.lineStyle === "None") this.block[ANY_UNLINED] = 1;
 		if (m.lineDetail !== undefined) this.block[ANY_DETAILED] = 1;
 		if (m.hatchBy === "Light") this.block[ANY_BY_LIGHT] = 1;
+		if (m.shadingStyle === "Oil") this.block[ANY_OIL] = 1;
 		this.boil = Math.max(this.boil, boil);
 		this.keys.set(key, next);
 		this.looks = next;
@@ -1263,6 +1294,17 @@ export function sketchbookSlots(settings: SketchbookSettings): {
 		any ||= byRow[m.row] !== 0;
 	}
 	return { byRow, block: table.block, any };
+}
+
+/** The slots with what is laid in oil laid in gouache: what is drawn while oil's page is made. */
+function withoutOil(block: Float32Array): Float32Array {
+	const out = Float32Array.from(block);
+	const [oil, gouache] = [
+		SKETCHBOOK_SHADING_STYLES.indexOf("Oil"),
+		SKETCHBOOK_SHADING_STYLES.indexOf("Gouache"),
+	];
+	for (let at = 5; at < out.length; at += SLOT_FLOATS) if (out[at] === oil) out[at] = gouache;
+	return out;
 }
 
 /** Neon's glow as the page's bloom reads it: see SketchbookExtras.glow. */
@@ -1655,6 +1697,8 @@ function tiledNoise(x: number, y: number, px: number, py: number, seed: number):
  * with flat tops between, on a slow swell. HotPress: the sketchbook's grain
  * pressed nearly flat. Toned: a wrapping paper's long fibres both ways, and
  * a fleck here and there. Newsprint: grain and short fibres, hardly a tooth.
+ * Canvas: threads over and under each other, eight texels to a pair, each a
+ * little thicker here and thinner there, the primer filling between.
  */
 function paperHeight(type: SketchbookPaperType, x: number, y: number): number {
 	const n = SKETCHBOOK_PAPER_SIZE;
@@ -1688,6 +1732,18 @@ function paperHeight(type: SketchbookPaperType, x: number, y: number): number {
 	if (type === "Newsprint") {
 		const fibres = noise(149, 419, 31) * 0.3 + noise(419, 167, 32) * 0.2;
 		return fibres + noise(461, 461, 2) * 0.22 + latticeValue(x, y, 33) * 0.28;
+	}
+	if (type === "Canvas") {
+		// A thread is up where the one across it is down, turn about.
+		const [across, down] = [
+			x / 4 + (noise(31, 31, 41) - 0.5) * 0.9,
+			y / 4 + (noise(31, 31, 42) - 0.5) * 0.9,
+		];
+		const over = (at: number, along: number) =>
+			Math.sin(at * Math.PI) ** 2 * (0.5 + 0.5 * Math.cos(along * Math.PI));
+		const weave = Math.max(over(across, down), over(down, across + 1));
+		const thread = noise(128, 9, 43) * 0.5 + noise(9, 128, 44) * 0.5;
+		return 0.2 + weave * 0.4 + (thread - 0.5) * 0.44 + noise(461, 461, 2) * 0.2;
 	}
 	const tooth = noise(215, 215, 1) * 0.55 + noise(461, 461, 2) * 0.3;
 	const fibre =
@@ -2164,6 +2220,8 @@ export const SKETCHBOOK_SLOT_WGSL = /* wgsl */ `struct Slot {
 	palette: vec4f,
 	// What LineDetail makes of the edges: creases, colour edges, how sharp a fold must be, how far one seen edge-on is a silhouette.
 	detail: vec4f,
+	// Oil's StrokeSize, StrokeFlow and Impasto; and of slot 0, whether it or any slot is laid in oil.
+	oil: vec4f,
 }`;
 
 /** The place's depth as a step reads it: every sample kept, or one a pixel. Sample 0 is read either way. */
@@ -2976,11 +3034,14 @@ const PAGE_KEPT = /* wgsl */ `	let left = max(keptHere * edged, alone);
  * so draws a material its own way or leaves it as the frame has it, and
  * that reads Neon's glow for its bloom. A module of its own, made the first
  * time a page asks for either: the page without them reads no texture more
- * and does no work more than it did before there were any.
+ * and does no work more than it did before there were any. `oil`: the
+ * extended page that can lay oil too (sketchOil.ts), a third module, for a
+ * page with ShadingStyle Oil on it or on a part.
  */
-export function sketchbookPageWgsl(extended = false): string {
-	const page = pageWgsl(extended);
-	if (!extended) return page;
+export function sketchbookPageWgsl(extended = false, oil = false): string {
+	const plain = pageWgsl(extended);
+	if (!extended) return plain;
+	const page = oil ? oilPageWgsl(plain, PAGE_SLOT) : plain;
 	// Everything after the slot is read: see PAGE_OWN. The lines' own part
 	// first, whose ink and style are their owner's (PAGE_SLOT).
 	const from = page.indexOf(PAGE_SLOT) + PAGE_SLOT.length;
@@ -4667,6 +4728,7 @@ function pageDescribed(
 	format: GPUTextureFormat,
 	within: Within | undefined,
 	extended: boolean,
+	oil = false,
 ): { layout: GPUBindGroupLayout; pipeline: GPURenderPipelineDescriptor } {
 	const texture = (binding: number, sampleType: GPUTextureSampleType = "float") => ({
 		binding,
@@ -4690,6 +4752,8 @@ function pageDescribed(
 			...(extended
 				? [texture(10), { binding: 11, visibility: FRAGMENT, buffer: {} }, texture(12), texture(13)]
 				: []),
+			// Oil's strokes: see sketchOil.ts.
+			...(oil ? [texture(19), texture(20)] : []),
 			// The sun's shadow maps, for a page hatched by light: see SketchbookSunMaps.
 			{
 				binding: 16,
@@ -4701,7 +4765,7 @@ function pageDescribed(
 		],
 	});
 	const module = device.createShaderModule({
-		code: extended ? sketchbookPageWgsl(true) : SKETCHBOOK_PAGE_WGSL,
+		code: extended ? sketchbookPageWgsl(true, oil) : SKETCHBOOK_PAGE_WGSL,
 	});
 	return {
 		layout,
@@ -4786,6 +4850,8 @@ export interface SketchbookBuilt {
 	wide?: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout };
 	/** The edges found by the slots, once a look has had a LineDetail of its own. */
 	detailed?: GPURenderPipeline;
+	/** The page that lays oil, once one has been asked for. */
+	oiled?: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout };
 }
 
 /**
@@ -4858,11 +4924,20 @@ export class SketchbookPasses {
 			? { pipeline: this.wide.pipeline, layout: this.wide.layout }
 			: built.wide;
 		const detailed = this.detailed ?? built.detailed;
-		return { ...built, ...(wide ? { wide } : {}), ...(detailed ? { detailed } : {}) };
+		return {
+			...built,
+			...(wide ? { wide } : {}),
+			...(detailed ? { detailed } : {}),
+			...(this.oiled ? { oiled: this.oiled } : {}),
+		};
 	}
 	/** The edges by the slots (`sketchbookEdgesWgsl`), made when a look first has a LineDetail of its own; and being made. */
 	private detailed: GPURenderPipeline | null = null;
 	private detailing: Promise<void> | null = null;
+	/** The page that lays oil, and the tile of strokes it reads (sketchOil.ts); and their making. */
+	private oiled: NonNullable<SketchbookBuilt["oiled"]> | null = null;
+	private strokeTile: { whose: GPUTexture; relief: GPUTexture } | null = null;
+	private oiling: Promise<void> | null = null;
 	/** The extended page (`sketchbookPageWgsl`), its layout and the slots' settings: made when a page first asks. */
 	private wide: {
 		pipeline: GPURenderPipeline;
@@ -4946,6 +5021,7 @@ export class SketchbookPasses {
 		this.builtWith = built ?? null;
 		this.samples = samples;
 		this.detailed = built?.detailed ?? null;
+		this.oiled = built?.oiled ?? null;
 		if (built?.wide)
 			this.wide = {
 				...built.wide,
@@ -5033,9 +5109,63 @@ export class SketchbookPasses {
 		return this.detailed;
 	}
 
-	/** Whatever of the passes is being made away from the frame, made: the extended page, and the edges by the slots. */
+	/**
+	 * The page that lays oil and its strokes; null while either is made, when
+	 * what is laid in oil is laid in gouache. Always made away from the frame,
+	 * as the tile is some 100 ms of work.
+	 */
+	private oil(): {
+		page: NonNullable<SketchbookBuilt["oiled"]>;
+		tile: NonNullable<SketchbookPasses["strokeTile"]>;
+	} | null {
+		if (this.oiled && this.strokeTile) return { page: this.oiled, tile: this.strokeTile };
+		if (this.oiling) return null;
+		const d = this.device;
+		const pageMade = async () => {
+			if (this.oiled) return this.oiled;
+			const { layout, pipeline } = pageDescribed(d, this.made.format, this.made.within, true, true);
+			return { layout, pipeline: await d.createRenderPipelineAsync(pipeline) };
+		};
+		this.oiling = Promise.all([pageMade(), sketchbookStrokeTile()]).then(
+			([page, tile]) => {
+				if (this.gone) return;
+				this.oiled = page;
+				this.strokeTile = this.strokesMade(tile);
+				this.onMade?.();
+			},
+			() => undefined,
+		);
+		return null;
+	}
+
+	/** The tile's two textures, the relief with its smaller sizes. */
+	private strokesMade(tile: SketchbookStrokeTile): { whose: GPUTexture; relief: GPUTexture } {
+		const texture = (levels: readonly Uint8Array[]) => {
+			const side = SKETCHBOOK_STROKES_SIZE;
+			const made = this.device.createTexture({
+				size: [side, side],
+				format: TARGET,
+				mipLevelCount: levels.length,
+				// TEXTURE_BINDING and COPY_DST.
+				usage: 0x04 | 0x02,
+			});
+			levels.forEach((texels, mipLevel) => {
+				const size = side >> mipLevel;
+				this.device.queue.writeTexture(
+					{ texture: made, mipLevel },
+					texels as Uint8Array<ArrayBuffer>,
+					{ bytesPerRow: size * 4 },
+					[size, size],
+				);
+			});
+			return made;
+		};
+		return { whose: texture([tile.whose]), relief: texture(tile.relief) };
+	}
+
+	/** Whatever of the passes is being made away from the frame, made: the extended page, the edges by the slots, and oil. */
 	async settled(): Promise<void> {
-		await Promise.all([this.widening, this.detailing]);
+		await Promise.all([this.widening, this.detailing, this.oiling]);
 	}
 
 	/** A paper's texels as a texture, kept for every page on that type of paper. */
@@ -5223,7 +5353,7 @@ export class SketchbookPasses {
 	prepare(
 		encoder: GPUCommandEncoder,
 		from: { colour: GPUTextureView; depth: GPUTextureView; sun?: SketchbookSunMaps | null },
-		settings: SketchbookSettings,
+		asked: SketchbookSettings,
 		frame: SketchbookFrame,
 		selection?: SketchbookSelection | SketchbookKeptMask | null,
 		stamp?: SketchbookStamp,
@@ -5232,6 +5362,15 @@ export class SketchbookPasses {
 	): void {
 		const d = this.device;
 		const t = into ?? this.sized(frame.width, frame.height);
+		// Oil, where the page or a look is laid in it: until it can be, gouache.
+		const slotted = extras?.slots ?? null;
+		let block = slotted ? (extras?.block ?? sketchbookSlots(asked).block) : null;
+		const oily = asked.shadingStyle === "Oil" || (block !== null && block[ANY_OIL] > 0.5);
+		const oil = oily && this.extended() ? this.oil() : null;
+		const settings: SketchbookSettings =
+			oily && !oil && asked.shadingStyle === "Oil" ? { ...asked, shadingStyle: "Gouache" } : asked;
+		if (oil) block ??= sketchbookSlots(settings).block;
+		else if (oily && block) block = withoutOil(block);
 		const mask = selection && "mask" in selection ? selection.mask : null;
 		const boxes = selection && "buffer" in selection && selection.count > 0 ? selection : null;
 		const picked = !!mask || !!boxes;
@@ -5239,11 +5378,10 @@ export class SketchbookPasses {
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
 		// The extended page, where there are slots to read or a glow to paint.
-		const slotted = extras?.slots ?? null;
 		const glow =
 			settings.neonBloom > 0 && extras?.glow && extras.glow.gain > 0 ? extras.glow : null;
-		const wide = slotted || glow ? this.extended() : null;
-		const slotBlock = wide && slotted ? (extras?.block ?? sketchbookSlots(settings).block) : null;
+		const wide = slotted || glow || oil ? this.extended() : null;
+		const slotBlock = wide ? block : null;
 		// The sun's maps only for a page that reads them: any other is given the blank.
 		const sun = readsSun(settings, slotBlock) ? (from.sun ?? null) : null;
 		// The frame before's lines, while the camera moves and these targets
@@ -5345,7 +5483,8 @@ export class SketchbookPasses {
 		}
 		const haloed = sketchbookHaloed(settings, keeping);
 		const spread = (spreading || haloed) && kept ? this.spread(encoder, t, kept, stamp) : null;
-		const washes = sketchbookWashes(settings);
+		// Oil picks its colours up from the wash, whatever Wash is.
+		const washes = sketchbookWashes(settings) || !!oil;
 		if (washes) {
 			pass(
 				"washAcross",
@@ -5360,9 +5499,9 @@ export class SketchbookPasses {
 				[depth, { binding: 2, resource: t.across.createView() }, filtered],
 			);
 		}
-		this.pageNow = wide?.pipeline ?? this.page;
+		this.pageNow = oil?.page.pipeline ?? wide?.pipeline ?? this.page;
 		this.pageGroup = d.createBindGroup({
-			layout: wide?.layout ?? this.pageLayout,
+			layout: oil?.page.layout ?? wide?.layout ?? this.pageLayout,
 			entries: [
 				{ binding: 0, resource: { buffer: this.uniforms } },
 				{ binding: 1, resource: from.colour },
@@ -5388,6 +5527,12 @@ export class SketchbookPasses {
 							{ binding: 11, resource: { buffer: wide.slots } },
 							{ binding: 12, resource: glow?.narrow ?? this.blank.createView() },
 							{ binding: 13, resource: glow?.wide ?? this.blank.createView() },
+						]
+					: []),
+				...(oil
+					? [
+							{ binding: 19, resource: oil.tile.whose.createView() },
+							{ binding: 20, resource: oil.tile.relief.createView() },
 						]
 					: []),
 			],
@@ -5438,6 +5583,9 @@ export class SketchbookPasses {
 		this.bleedMade = null;
 		this.dropletsMade?.destroy();
 		this.dropletsMade = null;
+		this.strokeTile?.whose.destroy();
+		this.strokeTile?.relief.destroy();
+		this.strokeTile = null;
 		this.blank.destroy();
 		this.noSun.maps.destroy();
 		this.noSun.block.destroy();

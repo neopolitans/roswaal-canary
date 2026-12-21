@@ -273,6 +273,9 @@ describe("SketchbookEffect, the class", () => {
 			"TransitionStyle:enum",
 			"TransitionWidth:number",
 			"SpotColor:color",
+			"StrokeSize:number",
+			"StrokeFlow:number",
+			"Impasto:number",
 			"LineInk:enum",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
@@ -487,6 +490,7 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"HotPress",
 			"Toned",
 			"Newsprint",
+			"Canvas",
 		]);
 		// The first three as places already keep them, in their places.
 		expect(SKETCHBOOK_SHADING_STYLES).toEqual([
@@ -498,6 +502,7 @@ describe("SketchbookEffect's paper, what its colour is laid in, and its edge", (
 			"Marker",
 			"Pastel",
 			"Screentone",
+			"Oil",
 		]);
 		expect(SKETCHBOOK_EDGE_STYLES).toEqual([
 			"Ragged",

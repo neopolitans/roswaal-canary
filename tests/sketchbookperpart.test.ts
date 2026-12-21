@@ -113,7 +113,7 @@ describe("the effect's other settings, as a part's own", () => {
 		});
 		const plain = slotOf({ hatchStyle: "Woodcut" }, settings);
 		const page0 = [...plain.table.block.slice(23, SKETCHBOOK_SLOT_FLOATS)];
-		expect(plain.of(23, 21)).toEqual(page0);
+		expect(plain.of(23, SKETCHBOOK_SLOT_FLOATS - 23)).toEqual(page0);
 		// The page's, as its uniforms have them.
 		const u = sketchbookUniforms(settings, {
 			viewProjection: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 1, 0, 0, 0.25, 0],
@@ -128,6 +128,8 @@ describe("the effect's other settings, as a part's own", () => {
 			...[u[144], u[145], u[146], u[91]],
 			...[u[88], u[89], u[90], u[95]],
 			...[u[38], u[39], u[77], u[79]],
+			// Oil's, which are told in the slots alone.
+			...[settings.strokeSize, settings.strokeFlow, settings.impasto, 0],
 		]);
 		// One setting its own, the rest the page's.
 		const own = slotOf({ outlinesTransparency: 0.25, lineDetail: 0 }, settings);

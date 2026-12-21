@@ -510,6 +510,12 @@ describe("a SketchbookStyle in clouds, in Properties", () => {
 			"AerialPerspective",
 			"OverrideBoil",
 			"Boil",
+			"OverrideStrokeSize",
+			"StrokeSize",
+			"OverrideStrokeFlow",
+			"StrokeFlow",
+			"OverrideImpasto",
+			"Impasto",
 		]);
 		const hatch = STYLE.settings.find((s) => s.name === "HatchStyle")!;
 		const width = STYLE.settings.find((s) => s.name === "LineWidth")!;

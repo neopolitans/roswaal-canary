@@ -250,6 +250,14 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
+					"**ShadingStyle** `Oil` lays the picture in brushstrokes. **StrokeSize**, **StrokeFlow** " +
+					"and **Impasto** are its own, and **Wash** is how flat each stroke's colour is. Lines and " +
+					"hatching are still drawn over it: set **OutlinesTransparency** to 1 and **HatchStyle** " +
+					"to `None` for paint alone. **PaperType** `Canvas` is under any ShadingStyle.",
+			},
+			{
+				t: "p",
+				text:
 					"**LineExtent**, **LineFade**, **LineOvershoot**, **LinePressure** and **BrushTexture** " +
 					"shape each line along its edge. These stay plain lines:",
 			},

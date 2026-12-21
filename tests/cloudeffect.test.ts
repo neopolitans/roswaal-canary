@@ -27,7 +27,6 @@ import {
 	explorerIconOf,
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
-	ROSWAAL_ICON,
 	ROSWAAL_TAG,
 	roswaalObject,
 } from "../src/core/rbx/roswaalObjects.js";
@@ -206,11 +205,11 @@ describe("Preview GlobalWind", () => {
 });
 
 describe("a CloudEffect", () => {
-	it("is offered under Lighting, applies within it, and wears the Clouds icon and Roswaal's mark", () => {
+	it("is offered under Lighting, applies within it, and wears its own icon here and in Studio's Explorer", () => {
 		const known = ROSWAAL_CLASSES.CloudEffect;
 		expect(known.offeredUnder).toEqual(["Lighting"]);
 		expect(known.appliesWithin).toBe("Lighting");
-		expect(explorerIconOf(known)).toBe(ROSWAAL_ICON);
+		expect(explorerIconOf(known)).toBe("rbxassetid://120044789498040");
 		expect(known.settings.map((s) => [s.name, s.kind])).toEqual([
 			["Enabled", "bool"],
 			["Wind", "enum"],
@@ -230,7 +229,11 @@ describe("a CloudEffect", () => {
 		const html = renderToStaticMarkup(createElement(RoswaalIcon, { of: "CloudEffect", size: 20 }));
 		expect(html).toContain("roswaal-class-icon");
 		expect(html).toContain('data-purpose="light"');
-		expect(html).toContain('viewBox="0 -960 960 960"');
+		expect(html).toContain('viewBox="0 0 512 512"');
+		// Two clouds and the mark; a CloudLayer keeps the Clouds class's glyph.
+		expect(html.match(/<path/g)).toHaveLength(3);
+		const layer = renderToStaticMarkup(createElement(RoswaalIcon, { of: "CloudLayer", size: 20 }));
+		expect(layer).toContain('viewBox="0 -960 960 960"');
 	});
 
 	it("reads its settings: defaults where none are stored, Speed and Direction only with Drift Custom", () => {

@@ -190,8 +190,9 @@ export interface RoswaalClass {
 	 * icon (a rounded square with the mark), "material" for a material's
 	 * settings within one (a framed checker with the mark), and "style" for
 	 * an instance's own settings for one (a page with a turned corner), each
-	 * tinted as the classes of the service it applies within are; "cloud"
-	 * for more of Terrain's Clouds, which wears the Clouds class's own icon
+	 * tinted as the classes of the service it applies within are; "clouds"
+	 * for what Terrain's Clouds do (two clouds with the mark), and "cloud"
+	 * for a layer more of them, which wears the Clouds class's own icon
 	 * in that tint, "camera" for a camera's look, the Camera class's, and
 	 * "mist" for low fog, which wears the Atmosphere class's own;
 	 * "weather" for rain and snow, Material Symbols' rainy in that tint;
@@ -199,7 +200,16 @@ export interface RoswaalClass {
 	 * the class catalogue gives BuoyancySensor, in that tint. Without one,
 	 * Roswaal's mark alone.
 	 */
-	icon?: "effect" | "material" | "style" | "cloud" | "camera" | "mist" | "weather" | "water";
+	icon?:
+		| "effect"
+		| "material"
+		| "style"
+		| "clouds"
+		| "cloud"
+		| "camera"
+		| "mist"
+		| "weather"
+		| "water";
 	/**
 	 * Its Explorer icon in Studio, an image its author uploaded: without one,
 	 * Roswaal's mark (`ROSWAAL_ICON`).
@@ -1150,7 +1160,8 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		name: "CloudEffect",
 		offeredUnder: ["Lighting"],
 		appliesWithin: "Lighting",
-		icon: "cloud",
+		icon: "clouds",
+		explorerIcon: "rbxassetid://120044789498040",
 		description:
 			"More for Terrain's Clouds: whether they follow Workspace.GlobalWind, a drift of their own, shapes that change, their height and their shadows.",
 		categories: [

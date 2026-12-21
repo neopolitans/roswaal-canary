@@ -64,7 +64,16 @@ import {
 	roofView,
 } from "../src/extensions/placeEditor/app/viewport/weatherRoof.js";
 import { mainSources } from "../src/extensions/placeEditor/app/viewport/webgl2.js";
-import { ownShader, placeShaderText } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
+import {
+	cloudShaded,
+	LIT_CLOUD_SHADE,
+	LIT_GRID_ONCE,
+	LIT_WEATHER,
+	ownShader,
+	placeShaderText,
+	weathered,
+	withPast,
+} from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import { readLighting, type WeatherSettings } from "../src/extensions/placeEditor/core/lighting.js";
 
 const utf8 = new TextEncoder();
@@ -437,6 +446,18 @@ describe("its shaders", () => {
 		expect(gl).toContain("cloudShadeAt(");
 		// Its function after the noise it reads.
 		expect(gl.indexOf("vec4 weatherCover(")).toBeGreaterThan(gl.indexOf("float noise2(vec2 p)"));
+	});
+
+	it("are asked for with a light in the grid too, whose switch is the top bit of the others", () => {
+		for (const bits of [5, LIT_GRID_ONCE | 5]) {
+			const both = withPast(bits, LIT_CLOUD_SHADE + LIT_WEATHER);
+			const [shade, weather] = [withPast(bits, LIT_CLOUD_SHADE), withPast(bits, LIT_WEATHER)];
+			expect([both, shade, weather, bits].map(cloudShaded)).toEqual([true, true, false, false]);
+			expect([both, shade, weather, bits].map(weathered)).toEqual([true, false, true, false]);
+			// The switches themselves read as they were.
+			for (const key of [both, shade, weather]) expect(key | 0).toBe(bits | 0);
+			expect(withPast(bits, 0)).toBe(bits);
+		}
 	});
 
 	it("draw what falls in both renderers, and as ink on a page", () => {

@@ -1829,7 +1829,7 @@ const LIT_SUN_SIMPLE = 1 << 24;
  * Roswaal's own objects on or off. It makes the bits negative here, which
  * the pipelines' FEATURES takes as a u32 (`>>> 0`).
  */
-const LIT_GRID_ONCE = 1 << 31;
+export const LIT_GRID_ONCE = 1 << 31;
 
 /** Between one set of the lit pipelines built ahead and the next: see warmShaders. */
 const WARM_PAUSE_MS = 100;
@@ -1901,20 +1901,28 @@ const COVER_LAYER = SKY_LAYERS + SKY_VIEWS;
  * WebGL2's terrain is, so `&`, `|` and `>>> 0` read the switches as they
  * were. See cloudShaded and keepShade.
  */
-const LIT_CLOUD_SHADE = 2 ** 33;
+export const LIT_CLOUD_SHADE = 2 ** 33;
 /** A lit set's key with a WeatherEffect's surfaces, wet or under snow: past the shadows'. */
-const LIT_WEATHER = 2 ** 34;
+export const LIT_WEATHER = 2 ** 34;
 /** What of a lit key is past a u32's bits: the clouds' shadows and the weather. */
 const pastBits = (bits: number) => (bits >= 2 ** 32 ? Math.floor(bits / 2 ** 32) * 2 ** 32 : 0);
+/**
+ * Switches with what is past them (`past`). LIT_GRID_ONCE is a u32's top bit,
+ * which makes them negative: added as they were, a place with a light in the
+ * grid lost its weather and its clouds' shadows, as the sum's parts past
+ * them were one fewer.
+ */
+export const withPast = (bits: number, past: number) => (past ? (bits >>> 0) + past : bits);
 /** Whether a lit key is built with the clouds' shadows. */
-const cloudShaded = (bits: number) =>
+export const cloudShaded = (bits: number) =>
 	((pastBits(bits) / 2 ** 32) & (LIT_CLOUD_SHADE / 2 ** 32)) !== 0;
 /** Whether a lit key is built with a WeatherEffect's surfaces. */
-const weathered = (bits: number) => ((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
+export const weathered = (bits: number) =>
+	((pastBits(bits) / 2 ** 32) & (LIT_WEATHER / 2 ** 32)) !== 0;
 /** `to`, bits worked out from the key `from`, with its shadows and weather kept. */
-const keepShade = (from: number, to: number) => to + pastBits(from);
+const keepShade = (from: number, to: number) => withPast(to, pastBits(from));
 /** A key's switches without the shadows or the weather: what the other passes are built for. */
-const plainBits = (bits: number) => bits - pastBits(bits);
+const plainBits = (bits: number) => (pastBits(bits) ? bits | 0 : bits);
 /**
  * Half precision: the shader's colour arithmetic (the tone curve, the
  * lights' sums) in f16 where the device has shader-f16, which on Apple's
@@ -5858,9 +5866,9 @@ export class WebGpuView implements ViewRenderer {
 		if (bits & FEATURE_BIT.reflections && this.ssrWanted()) bits |= FEATURE_BIT.ssr;
 		const out = this.lampBit(bits);
 		// A CloudEffect's shadows: past the bits, see LIT_CLOUD_SHADE.
-		const shaded = this.cloudShadeWanted(features) ? out + LIT_CLOUD_SHADE : out;
+		const shade = this.cloudShadeWanted(features) ? LIT_CLOUD_SHADE : 0;
 		// A WeatherEffect's surfaces: past those, see LIT_WEATHER.
-		return this.weatherCoverWanted() ? shaded + LIT_WEATHER : shaded;
+		return withPast(out, shade + (this.weatherCoverWanted() ? LIT_WEATHER : 0));
 	}
 
 	private lit(kind: LitKind, desc: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {

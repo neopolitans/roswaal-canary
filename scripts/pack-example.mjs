@@ -2,13 +2,16 @@
  * Makes an example's place from the one it was built in: the models named,
  * the terrain and the light, and nothing else.
  *
- *     npm run example:pack -- <from.rbxl> <to.rbxl> <keep,these,models> <x,y,z,pitch,yaw,orbit>
+ *     npm run example:pack -- <from.rbxl> <to.rbxl> <keep,these,models> <x,y,z,pitch,yaw,orbit> [from z]
  *
  * The last is the view the place opens on, as the Profiler's camera fields
  * have it: written to the Camera, with `RoswaalStartOrbit` on it, which is how
  * the viewer knows to start there (`sceneCamera`). Studio's own ids for each
  * instance are left out, as Studio makes new ones and they do not compress.
  * Chunks are packed with zstd, as Studio's are, for a smaller download.
+ *
+ * `from z`, where given, leaves out the kept folders' models whose pivot is
+ * short of it: pieces tried out beside the building, not part of it.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +20,7 @@ import { encodeAttributes } from "../src/core/rbx/attributes.ts";
 import { readRbx, walk } from "../src/core/rbx/index.ts";
 import { packZstd, withoutIds } from "./lib/packPlace.mjs";
 
-const [from, to, models = "", pose = ""] = process.argv.slice(2);
+const [from, to, models = "", pose = "", fromZ = ""] = process.argv.slice(2);
 if (!from || !to) throw new Error("From which place, and to where?");
 const keep = new Set(["Camera", "Terrain", "SpawnLocation", ...models.split(",").filter(Boolean)]);
 
@@ -30,6 +33,15 @@ const prune = (parent, stays) => {
 };
 const root = (name) => doc.roots.find((one) => one.className === name);
 prune(root("Workspace"), (child) => keep.has(child.name));
+if (fromZ) {
+	const pivotZ = (one) => {
+		const value = (one.props.get("WorldPivotData") ?? one.props.get("WorldPivot"))?.value;
+		return (value?.position ?? value?.value?.position)?.[2];
+	};
+	const inside = (one) => one.className !== "Model" || !(pivotZ(one) < Number(fromZ));
+	for (const kept of root("Workspace").children.filter((one) => one.className === "Folder"))
+		for (const one of [...walk([kept])]) if (one.className === "Folder") prune(one, inside);
+}
 for (const name of ["ServerStorage", "ReplicatedStorage", "TestService", "InsertService"])
 	if (root(name)) prune(root(name), () => false);
 

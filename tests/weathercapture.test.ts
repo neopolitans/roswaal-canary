@@ -46,7 +46,9 @@ const { litFor, onThisDevice } = await from(
 const { DEFAULT_RENDER } = await from("extensions/placeEditor/app/viewport/view.js");
 const { readLighting } = await from("extensions/placeEditor/core/lighting.js");
 const { MATERIALS } = await from("extensions/placeEditor/core/materials.js");
-const { buildPlaceScene, SCENE_STRIDE } = await from("extensions/placeEditor/core/scene.js");
+const { buildPlaceScene, LIGHT_POINT, LIGHT_STRIDE, SCENE_STRIDE } = await from(
+	"extensions/placeEditor/core/scene.js",
+);
 const { packTerrainLook, TerrainMesher, terrainLooks } = await from(
 	"extensions/placeEditor/core/terrainScene.js",
 );
@@ -832,6 +834,24 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 		},
 		300_000,
 	);
+
+	/** To 1.1.0-rc.17 a light in the light grid kept every surface dry: see withPast. */
+	it("wets the ground of a place with a light in it", async () => {
+		const [w, h] = [640, 360];
+		const lamp = new Array(LIGHT_STRIDE).fill(0);
+		lamp.splice(0, 8, 0, 9, -10, 30, 3, 3, 3, LIGHT_POINT);
+		const v = await viewOf(w, h, 21, { ...street(), lights: lamp });
+		v.view.setLightGrid(4);
+		const pose = camera([0, 5, 26], [0, 0, 0]);
+		const [dry] = await v.run(lightingWith(null), pose);
+		const [wet] = await v.run(lightingWith({ Precipitation: "None", Wetness: 1 }), pose);
+		savePng("lamp-dry", dry, w, h);
+		savePng("lamp-wet", wet, w, h);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		await v.view.gone();
+		expect(changed(dry, wet, rows(w, h, 0.6, 1))).toBeGreaterThan(0.9);
+	}, 300_000);
 
 	/**
 	 * The lighting cells near terrain are found as those near a part are.

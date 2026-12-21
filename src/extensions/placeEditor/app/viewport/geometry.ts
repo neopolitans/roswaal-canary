@@ -476,9 +476,9 @@ function wedge(): Mesh {
 	]);
 }
 
-// Near enough for two of them in the place: the top corner over one back corner.
+// The top corner over +X -Z, as raycasts onto Studio's have it (21 Dec 2026).
 function cornerWedge(): Mesh {
-	const top: V3 = [h, h, h];
+	const top: V3 = [h, h, -h];
 	return build([
 		[
 			[-h, -h, h],

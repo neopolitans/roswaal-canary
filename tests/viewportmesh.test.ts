@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { meshFor } from "../src/extensions/placeEditor/app/viewport/geometry.js";
 import type { SCENE_KINDS } from "../src/extensions/placeEditor/core/scene.js";
+import { UNIT_FACES, type V } from "../src/extensions/placeEditor/core/seams.js";
 
 /** Each triangle's winding normal and the corners' normals, by triangle. */
 function triangles(kind: (typeof SCENE_KINDS)[number]) {
@@ -29,6 +30,59 @@ describe("The part shapes", () => {
 	it("face every triangle outward, caps and all", () => {
 		for (const kind of ["block", "cylinder", "ball"] as const)
 			for (const t of triangles(kind)) expect(dot(t.wound, t.centre), kind).toBeGreaterThan(0);
+	});
+
+	/**
+	 * Raycasts straight down onto a WedgePart, a CornerWedgePart and a Part of
+	 * that Shape, 4 studs a side, in Studio on 21 Dec 2026: the height at x and
+	 * z of -1.8, 0 and 1.8. A corner wedge's top was over +X +Z to rc.17.
+	 */
+	it("stands a wedge and a corner wedge as Studio does", () => {
+		const measured = {
+			wedge: [0.2, 0.2, 0.2, 2, 2, 2, 3.8, 3.8, 3.8],
+			cornerWedge: [0.2, 2, 3.8, 0.2, 2, 2, 0.2, 0.2, 0.2],
+		};
+		for (const kind of ["wedge", "cornerWedge"] as const) {
+			const { vertices: v, indices } = meshFor(kind);
+			const drawn: V[][] = [];
+			for (let t = 0; t < indices.length; t += 3)
+				drawn.push(
+					[0, 1, 2].map((k) => [...v.slice(indices[t + k] * 6, indices[t + k] * 6 + 3)] as V),
+				);
+			const inside = [0, 1, 2].map((k) =>
+				kind === "wedge" ? [0, -0.3, 0.3][k] : [0.3, -0.35, -0.3][k],
+			);
+			for (const faces of [drawn, UNIT_FACES[kind] as V[][]]) {
+				const heights: number[] = [];
+				for (const z of [-0.45, 0, 0.45])
+					for (const x of [-0.45, 0, 0.45]) {
+						let top = -1;
+						for (const [a, b, c] of faces) {
+							const n = [
+								(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+								(b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+								(b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+							];
+							expect(
+								dot(
+									n,
+									[0, 1, 2].map((k) => a[k] - inside[k]),
+								),
+								kind,
+							).toBeGreaterThan(0);
+							// The convex shape's height: the lowest of the planes that face up.
+							if (n[1] > 1e-6) {
+								const y = a[1] - (n[0] * (x - a[0]) + n[2] * (z - a[2])) / n[1];
+								top = top === -1 ? y : Math.min(top, y);
+							}
+						}
+						heights.push((top + 0.5) * 4);
+					}
+				heights.forEach((y, i) => {
+					expect(y, `${kind} ${i}`).toBeCloseTo(measured[kind][i], 5);
+				});
+			}
+		}
 	});
 
 	it("closes a cylinder at both ends", () => {

@@ -107,22 +107,22 @@ export const UNIT_FACES: Partial<Record<SceneKind, V[][]>> = {
 		[
 			[-h, -h, h],
 			[h, -h, h],
-			[h, h, h],
+			[h, h, -h],
 		],
 		[
 			[h, -h, h],
 			[h, -h, -h],
-			[h, h, h],
+			[h, h, -h],
 		],
 		[
 			[h, -h, -h],
 			[-h, -h, -h],
-			[h, h, h],
+			[h, h, -h],
 		],
 		[
 			[-h, -h, -h],
 			[-h, -h, h],
-			[h, h, h],
+			[h, h, -h],
 		],
 	],
 };

@@ -24,6 +24,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"Dark walls no longer stand in water, or out of other thin terrain, along straight lines.",
 			"WeatherEffect's wet and snowy surfaces, and CloudEffect's shadows, are drawn in places with lights in them (WebGPU).",
+			"Corner wedges face the same way as in Studio.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -122,8 +122,8 @@ describe("terrain water", () => {
 		for (const t of tris) {
 			expect(t.n[1]).toBeGreaterThan(0.99);
 			for (const p of t.p) expect(p[1]).toBeCloseTo(48, 3);
-			// Down to the rock's top at 16 studs: 32 studs of water.
-			for (const d of t.depth) expect(d).toBeCloseTo(32, 3);
+			// Down to the rock's surface at 18 studs, half a voxel over its last full one: 30 studs of water.
+			for (const d of t.depth) expect(d).toBeCloseTo(30, 3);
 		}
 		// Nothing where water meets the rock below it.
 		expect(all.some((t) => Math.abs(t.n[1]) > 0.9 && t.p.some((p) => p[1] < 40))).toBe(false);

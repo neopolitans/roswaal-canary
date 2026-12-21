@@ -1,18 +1,18 @@
 /**
  * Where a ray first meets Terrain's solid surface, for Insert Object to rest
- * a new part on (`GET /place/terrain/hit`): the surface the mesher draws
- * (`terrainMesh.ts`), half full in the field sampled at each voxel's centre,
- * trilinear between them.
+ * a new part on (`GET /place/terrain/hit`): the very triangles the mesher
+ * draws of the grid's own voxels (`terrainMesh.ts`), made as the ray
+ * reaches them.
  *
  * The ray is walked cell by cell (a 3D DDA, after Amanatides and Woo, "A
  * Fast Voxel Traversal Algorithm for Ray Tracing", Eurographics 1987)
- * through the cells between those samples, 4 studs a side. At each cell's
- * exit the field is read; the first cell the ray leaves at half full or
- * more, having entered it under, holds the crossing, placed by one linear
- * interpolation between entry and exit. Its normal is the field's gradient
- * there. Only the chunks the walk reaches are unpacked (`terrainChunks`),
- * and the walk stops at `max`. Water is not solid here, as
- * it is not to the mesher; the one-voxel sheets it thickens are left thin.
+ * through the cells between the voxels' centres, 4 studs a side. What of the
+ * surface is in a cell belongs to the quads round that cell's twelve edges,
+ * so in each cell those are met with the ray (after Moeller and Trumbore,
+ * "Fast, Minimum Storage Ray/Triangle Intersection", 1997), and the nearest
+ * facing the ray is the hit, with its triangle's normal. Only the chunks the
+ * walk reaches are unpacked (`terrainChunks`), and the walk stops at `max`.
+ * Water is not solid here, as it is not to the mesher.
  */
 
 import {
@@ -64,9 +64,6 @@ export interface TerrainHit {
 	normal: number[];
 }
 
-/** Half full: the surface. */
-const ISO = 0.5;
-
 /** The solid in the voxel at grid (x, y, z), 0 to 1: Air and Water are none. */
 function solidAt(cache: TerrainChunks, x: number, y: number, z: number): number {
 	const cx = Math.floor(x / CHUNK_SIZE);
@@ -87,25 +84,82 @@ function solidAt(cache: TerrainChunks, x: number, y: number, z: number): number 
 	return m === AIR || m === WATER ? 0 : occupancyFraction(m, q);
 }
 
-/** The field at a point in studs: trilinear between the samples at the voxels' centres. */
-export function terrainField(cache: TerrainChunks, p: readonly number[]): number {
-	const g = p.map((v) => v / VOXEL_STUDS - 0.5);
-	const [x0, y0, z0] = g.map(Math.floor);
-	const [fx, fy, fz] = [g[0] - x0, g[1] - y0, g[2] - z0];
-	let sum = 0;
-	for (let k = 0; k < 8; k++) {
-		const dx = k & 1;
-		const dy = (k >> 1) & 1;
-		const dz = (k >> 2) & 1;
-		const w = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) * (dz ? fz : 1 - fz);
-		if (w > 0) sum += w * solidAt(cache, x0 + dx, y0 + dy, z0 + dz);
+/** The corners of a cell, by bit: x 1, y 2, z 4. */
+const CORNER = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1, (k >> 1) & 1, (k >> 2) & 1]);
+
+/** One walk's samples and cell vertices, each worked out once. */
+class Surface {
+	private readonly solids = new Map<string, number>();
+	private readonly vertices = new Map<string, number[] | null>();
+	constructor(private readonly cache: TerrainChunks) {}
+
+	solid(x: number, y: number, z: number): number {
+		const key = `${x},${y},${z}`;
+		let s = this.solids.get(key);
+		if (s === undefined) {
+			s = solidAt(this.cache, x, y, z);
+			this.solids.set(key, s);
+		}
+		return s;
 	}
-	return sum;
+
+	/** The mesher's vertex of the cell from sample (x, y, z), in studs, or null where it has none. */
+	vertex(x: number, y: number, z: number): number[] | null {
+		const key = `${x},${y},${z}`;
+		const had = this.vertices.get(key);
+		if (had !== undefined) return had;
+		const d = CORNER.map((c) => this.solid(x + c[0], y + c[1], z + c[2]));
+		const p = [0, 0, 0];
+		let crossings = 0;
+		for (let a = 0; a < 3; a++)
+			for (let k = 0; k < 8; k++) {
+				const j = k | (1 << a);
+				if (j === k || d[k] > 0 === d[j] > 0) continue;
+				const t = d[k] > 0 ? d[k] : 1 - d[j];
+				for (let i = 0; i < 3; i++) p[i] += CORNER[k][i] + (i === a ? t : 0);
+				crossings++;
+			}
+		const at = [x, y, z];
+		const v = crossings ? p.map((c, i) => (at[i] + c / crossings + 0.5) * VOXEL_STUDS) : null;
+		this.vertices.set(key, v);
+		return v;
+	}
 }
+
+/** How far along `dir` from `from` the triangle's front is met, or Infinity. */
+function meet(
+	from: readonly number[],
+	dir: readonly number[],
+	a: number[],
+	b: number[],
+	c: number[],
+): number {
+	const e1 = sub(b, a);
+	const e2 = sub(c, a);
+	const p = cross(dir, e2);
+	const det = dot(e1, p);
+	// Its front alone: a ray from inside the ground leaves without a hit.
+	if (det < 1e-12) return Infinity;
+	const s = sub(from, a);
+	const u = dot(s, p) / det;
+	if (u < -1e-9 || u > 1 + 1e-9) return Infinity;
+	const q = cross(s, e1);
+	const v = dot(dir, q) / det;
+	if (v < -1e-9 || u + v > 1 + 1e-9) return Infinity;
+	return dot(e2, q) / det;
+}
+
+const sub = (a: readonly number[], b: readonly number[]) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: readonly number[], b: readonly number[]) => [
+	a[1] * b[2] - a[2] * b[1],
+	a[2] * b[0] - a[0] * b[2],
+	a[0] * b[1] - a[1] * b[0],
+];
 
 /**
  * The first place along `from` + t `dir` (t from 0 to `max`) where the
- * field rises through half full, or null where it does not. `dir` need not
+ * ground's surface faces the ray, or null where none does. `dir` need not
  * be unit length; `t` is in its lengths.
  */
 export function terrainRayHit(
@@ -116,10 +170,9 @@ export function terrainRayHit(
 ): TerrainHit | null {
 	const len = Math.hypot(dir[0], dir[1], dir[2]);
 	if (!(len > 0) || !(max > 0)) return null;
-	const at = (t: number) => from.map((v, a) => v + dir[a] * t);
+	const surface = new Surface(cache);
 	// The cells between samples: their corners at the voxels' centres.
-	const cellOf = (v: number) => Math.floor(v / VOXEL_STUDS - 0.5);
-	const cell = from.map(cellOf);
+	const cell = from.map((v) => Math.floor(v / VOXEL_STUDS - 0.5));
 	const step = dir.map((d) => (d > 0 ? 1 : d < 0 ? -1 : 0));
 	const delta = dir.map((d) => (d === 0 ? Infinity : VOXEL_STUDS / Math.abs(d)));
 	const next = dir.map((d, a) => {
@@ -127,42 +180,65 @@ export function terrainRayHit(
 		const edge = (cell[a] + 0.5 + (d > 0 ? 1 : 0)) * VOXEL_STUDS;
 		return (edge - from[a]) / d;
 	});
+	const slack = 1e-6 / len;
 	let t0 = 0;
-	let d0 = terrainField(cache, from);
 	// No more cells than a straight walk to `max` crosses, so a bad ray cannot run on.
 	const most = Math.ceil((max * len) / VOXEL_STUDS) * 3 + 3;
 	for (let n = 0; n < most && t0 < max; n++) {
 		const a = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
 		const t1 = Math.min(next[a], max);
-		const d1 = terrainField(cache, at(t1));
-		if (d0 < ISO && d1 >= ISO) {
-			const t = t0 + ((ISO - d0) / (d1 - d0)) * (t1 - t0);
-			return { t, normal: surfaceNormal(cache, at(t), dir) };
-		}
+		const hit = inCell(surface, cell, from, dir);
+		if (hit && hit.t >= t0 - slack && hit.t <= t1 + slack) return { ...hit, t: Math.max(0, hit.t) };
 		t0 = t1;
-		d0 = d1;
 		cell[a] += step[a];
 		next[a] += delta[a];
 	}
 	return null;
 }
 
-/**
- * Which way the surface looks at `p`: down the field's gradient, from solid
- * to empty, by central differences a stud apart. Facing the ray where the
- * field is flat there.
- */
-function surfaceNormal(cache: TerrainChunks, p: number[], dir: readonly number[]): number[] {
-	const h = 1;
-	const g = [0, 1, 2].map((a) => {
-		const hi = [...p];
-		const lo = [...p];
-		hi[a] += h;
-		lo[a] -= h;
-		return terrainField(cache, lo) - terrainField(cache, hi);
-	});
-	const len = Math.hypot(g[0], g[1], g[2]);
-	if (len > 1e-9) return g.map((v) => v / len);
-	const back = Math.hypot(dir[0], dir[1], dir[2]);
-	return dir.map((v) => -v / back);
+/** The nearest triangle facing the ray among the quads round the cell's twelve edges, at t of 0 or more. */
+function inCell(
+	surface: Surface,
+	cell: readonly number[],
+	from: readonly number[],
+	dir: readonly number[],
+): TerrainHit | null {
+	// A cell with no vertex has no edge the surface crosses.
+	if (!surface.vertex(cell[0], cell[1], cell[2])) return null;
+	let best: TerrainHit | null = null;
+	for (let a = 0; a < 3; a++) {
+		const b = (a + 1) % 3;
+		const c = (a + 2) % 3;
+		for (let k = 0; k < 4; k++) {
+			// The edge's first sample, and the four cells round it, as the mesher has them.
+			const s = [...cell];
+			s[b] += k & 1;
+			s[c] += k >> 1;
+			const e = [...s];
+			e[a]++;
+			const here = surface.solid(s[0], s[1], s[2]) > 0;
+			if (here === surface.solid(e[0], e[1], e[2]) > 0) continue;
+			const of = (db: number, dc: number) => {
+				const v = [...s];
+				v[b] -= db;
+				v[c] -= dc;
+				return surface.vertex(v[0], v[1], v[2])!;
+			};
+			const q0 = of(1, 1);
+			const q2 = of(0, 0);
+			const p1 = here ? of(0, 1) : of(1, 0);
+			const p3 = here ? of(1, 0) : of(0, 1);
+			for (const [v0, v1, v2] of [
+				[q0, p1, p3],
+				[p1, q2, p3],
+			]) {
+				const t = meet(from, dir, v0, v1, v2);
+				if (t < -1e-9 || t >= (best?.t ?? Infinity)) continue;
+				const n = cross(sub(v1, v0), sub(v2, v0));
+				const l = Math.hypot(n[0], n[1], n[2]);
+				best = { t, normal: n.map((v) => v / l) };
+			}
+		}
+	}
+	return best;
 }

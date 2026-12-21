@@ -196,10 +196,32 @@ describe("Naive Surface Nets on a grid", () => {
 				)
 					ys.add(Math.round(m.positions[v * 3 + 1] * 1000) / 1000);
 			}
-		// Samples at voxel centres 10.5 (0.75 full) and 11.5 (empty): half full a quarter of the way.
-		const expected = (10.5 + (0.75 - 0.5) / 0.75) * VOXEL_STUDS;
+		// The voxel centred at 10.5 is 0.75 full: as far over its middle, as Studio's raycasts have it.
+		const expected = (10.5 + 0.75) * VOXEL_STUDS;
 		expect([...ys].length).toBe(1);
 		expect([...ys][0]).toBeCloseTo(expected, 2);
+	});
+
+	it("counts a voxel with anything in it as ground, its surface rising evenly with its fill", () => {
+		// Fills up through one voxel and on into the next: no jump between them.
+		const top = (h: number) => {
+			const meshes = meshAll(
+				gridOf([0, 0, 0], [0, 0, 0], (_x, y) =>
+					y + 1 <= h
+						? { m: id("Grass"), q: 255 }
+						: y < h
+							? { m: id("Grass"), q: byte(h - y) }
+							: { m: AIR, q: 0 },
+				),
+			);
+			return Math.max(
+				...meshes.flatMap((m) =>
+					[...m.positions].filter((_, i) => i % 3 === 1).map((y) => y + m.y * CHUNK_STUDS),
+				),
+			);
+		};
+		for (const h of [8.05, 8.3, 8.5, 8.95, 9, 9.05])
+			expect(Math.abs(top(h) - (h + 0.5) * VOXEL_STUDS)).toBeLessThan(0.02);
 	});
 
 	it("leaves water out of the solid surface", () => {
@@ -210,7 +232,7 @@ describe("Naive Surface Nets on a grid", () => {
 			for (let v = 0; v < m.materials.length; v++) {
 				expect(m.materials[v]).toBe(id("Rock"));
 				// The rock's top, not the water's.
-				if (m.normals[v * 3 + 1] > 0.99) expect(m.positions[v * 3 + 1]).toBeCloseTo(8 * 4, 3);
+				if (m.normals[v * 3 + 1] > 0.99) expect(m.positions[v * 3 + 1]).toBeCloseTo(8 * 4 + 2, 3);
 			}
 	});
 
@@ -399,7 +421,7 @@ describe("the public terrain fixture", () => {
 });
 
 describe("a sheet a voxel thick", () => {
-	it("is drawn as thick as it is full, even under half full, and closed", () => {
+	it("reaches as far either side of its middle as it is full, even under half full, and closed", () => {
 		const rock = TERRAIN_MATERIALS.indexOf("Rock");
 		for (const q of [63, 127, 191]) {
 			// One layer of voxels at y 12, `q` full, over a chunk, nothing above or below.
@@ -410,8 +432,7 @@ describe("a sheet a voxel thick", () => {
 			const ys = meshes.flatMap((m) => [...m.positions].filter((_, i) => i % 3 === 1));
 			const thick = Math.max(...ys) - Math.min(...ys);
 			const full = Math.min(1, (q + 1) / 255);
-			expect(thick).toBeGreaterThan(full * VOXEL_STUDS * 0.8);
-			expect(thick).toBeLessThan(full * VOXEL_STUDS * 1.2);
+			expect(thick).toBeCloseTo(2 * full * VOXEL_STUDS, 3);
 			expect(openEdges(weld(meshes).tris)).toBe(0);
 		}
 	});

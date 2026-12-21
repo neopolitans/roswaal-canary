@@ -6,11 +6,16 @@
  * "Constrained Elastic Surface Nets: Generating Smooth Surfaces from Binary
  * Segmented Data" (MERL TR99-24, MICCAI 1998), in its plain, unconstrained
  * form: each voxel's occupancy is a sample at the voxel's centre; a cell is
- * the cube between eight neighbouring samples, and a cell whose samples lie
- * on both sides of half full holds one vertex, placed once at the mean of
- * the points where its edges cross half full, found by linear interpolation
- * along each edge. Every edge between two samples on either side of half
- * full joins the four cells round it in a quad. That is all: no table of
+ * the cube between eight neighbouring samples, and a cell with samples both
+ * solid and empty holds one vertex, placed once at the mean of the points
+ * where its edges leave the ground. A voxel with any solid in it is solid,
+ * and an edge from it to an empty one leaves the ground as far along as the
+ * voxel is full. Every edge between a solid and an empty sample joins the
+ * four cells round it in a quad, split the same way each time. The rule and
+ * the split were fitted to heights read from Studio by raycasts (21 Dec
+ * 2026: 0.004 studs off at the median over 256 studs of hills; counted as
+ * ground past half full, as before, it lay 1.3 studs inside). Rock, which
+ * Studio roughens, is drawn smooth. That is all: no table of
  * shapes by which neighbours are full, no second pass that moves a vertex,
  * no solving for where a vertex should be, and nothing finer than a cell.
  * Each vertex's normal is the occupancy's gradient there (central
@@ -39,8 +44,15 @@ import {
 /** Studs along a chunk's side. */
 export const CHUNK_STUDS = CHUNK_SIZE * VOXEL_STUDS;
 
-/** Where a sample counts as inside: half full. */
-const ISO = 0.5;
+/**
+ * How full a sample of `level` is where the ground's surface is. The grid's
+ * own voxels are ground with anything in them (0; see the module's note),
+ * which puts the surface out from where they are half full; a coarser
+ * level's samples, means of theirs, are crossed short of half full by as
+ * much as brings each level nearest the same heights read from Studio.
+ */
+export const groundLevel = (level: number): number =>
+	level === 0 ? 0 : level === 1 ? 0.35 : level === 2 ? 0.45 : 0.5;
 
 /** A grid read for meshing: its bytes, and each chunk the index found, by where it is. */
 export interface TerrainSource {
@@ -208,11 +220,11 @@ for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);
 const material = new Uint8Array(W * W * W);
-/** Under this a sample is empty, for thinSheets: a stored byte of 0 is 1/255 full. */
+/** Under this a sample is empty, for thinSheets. */
 const EMPTY = 0.01;
 /** Each sample's occupancy as filled, for thinSheets to read its neighbours' before any is changed. */
 const sheetFrom = new Float32Array(W * W * W);
-/** 1 where a sample is past half full, else 0: the samples' sides, read by cells and edges. */
+/** 1 where a sample is ground, else 0: the samples' sides, read by cells and edges. */
 const inside = new Uint8Array(W * W * W);
 const cellVertex = new Int32Array(CELLS * CELLS * CELLS);
 const outPositions = new Float32Array(CELLS * CELLS * CELLS * 3);
@@ -299,22 +311,19 @@ const OTHER = [
  */
 export function meshChunk(cache: ChunkCache, cx: number, cy: number, cz: number): ChunkMesh | null {
 	if (!fillWindow(cache, cx, cy, cz)) return null;
-	return meshWindow(cx, cy, cz, VOXEL_STUDS);
+	return meshWindow(cx, cy, cz, 0);
 }
 
 /**
- * A sheet one voxel thick, under half full (an ocean floor at a quarter):
- * no sample past half full, so no surface, and it was dropped. A sample
- * with something in it whose samples above and below are both empty is a
- * sheet (only empty: a steep slope's voxels stacked under half full are
- * not, and are left as they are), drawn as thick as it is full: d voxels thick for
- * occupancy d, its crossings d / 2 of a voxel either side of it, which
+ * A coarser level's sheet one sample thick (an ocean floor a quarter of a
+ * voxel full), whose samples above and below are both empty, is less full
+ * than `iso` and would have no surface. It is drawn as thick as the voxels'
+ * own are, d of a sample either side of its middle for occupancy d, which
  * linear interpolation to the empty samples round it gives for
- * 0.5 / (1 - d / 2). A full one is as it was (1), a quarter-full one a
- * quarter of a voxel thick. One pass over the samples, each changed from its
- * own and its two neighbours' alone, before any vertex is placed.
+ * iso / (1 - d). One pass over the samples, each changed from its own and
+ * its two neighbours' alone, before any vertex is placed.
  */
-function thinSheets(): void {
+function thinSheets(iso: number): void {
 	const up = W;
 	sheetFrom.set(density);
 	for (let z = 0; z < W; z++)
@@ -322,30 +331,25 @@ function thinSheets(): void {
 			let i = (z * W + y) * W;
 			for (let x = 0; x < W; x++, i++) {
 				const d = sheetFrom[i];
-				if (d <= 0 || d >= 1) continue;
-				if (sheetFrom[i - up] <= EMPTY && sheetFrom[i + up] <= EMPTY)
-					density[i] = ISO / (1 - d / 2);
+				if (d <= 0 || d >= 0.5) continue;
+				if (sheetFrom[i - up] <= EMPTY && sheetFrom[i + up] <= EMPTY) density[i] = iso / (1 - d);
 			}
 		}
 }
 
 /**
  * The surface through WINDOW as it was filled, for chunk (cx, cy, cz) of
- * samples `voxel` studs apart: VOXEL_STUDS for a chunk's own, more for a
- * coarser level's. Null where it has none. Each vertex's material is its
- * fullest solid corner's; with `nearest`, its least full solid corner's, as
- * a coarser level's are: a coarse voxel a little under the surface holds
- * what is under the surface's own (Rock under two voxels of Grass).
+ * `level`. Null where it has none. Each vertex's material is its fullest
+ * solid corner's; a coarser level's, its least full solid corner's: a coarse
+ * voxel a little under the surface holds what is under the surface's own
+ * (Rock under two voxels of Grass).
  */
-export function meshWindow(
-	cx: number,
-	cy: number,
-	cz: number,
-	voxel: number,
-	nearest = false,
-): ChunkMesh | null {
-	thinSheets();
-	for (let i = 0; i < inside.length; i++) inside[i] = density[i] > ISO ? 1 : 0;
+export function meshWindow(cx: number, cy: number, cz: number, level: number): ChunkMesh | null {
+	const voxel = VOXEL_STUDS * 2 ** level;
+	const nearest = level > 0;
+	const iso = groundLevel(level);
+	if (nearest) thinSheets(iso);
+	for (let i = 0; i < inside.length; i++) inside[i] = density[i] > iso ? 1 : 0;
 	const step = [1, W, W * W];
 	cellVertex.fill(-1);
 	let vertices = 0;
@@ -365,7 +369,7 @@ export function meshWindow(
 					(inside[base + W * W + W] << 6) |
 					(inside[base + W * W + W + 1] << 7);
 				if (mask === 0 || mask === 255) continue;
-				// The mean of the edges' crossings, each found once along its edge.
+				// The mean of where its edges leave the ground, each found once along its edge.
 				let px = 0;
 				let py = 0;
 				let pz = 0;
@@ -379,7 +383,7 @@ export function meshWindow(
 						const ck = CORNER[k];
 						const d0 = density[base + ck[0] + ck[1] * W + ck[2] * W * W];
 						const d1 = density[base + ck[0] + ck[1] * W + ck[2] * W * W + step[a]];
-						const t = (ISO - d0) / (d1 - d0);
+						const t = nearest ? (iso - d0) / (d1 - d0) : d0 > 0 ? d0 : 1 - d1;
 						px += ck[0] + (a === 0 ? t : 0);
 						py += ck[1] + (a === 1 ? t : 0);
 						pz += ck[2] + (a === 2 ? t : 0);
@@ -438,7 +442,7 @@ export function meshWindow(
 				outMaterials[v] = best;
 			}
 	if (vertices === 0) return null;
-	// A quad round each edge from a voxel of this chunk that crosses half full.
+	// A quad round each edge from a voxel of this chunk that leaves the ground.
 	let n = 0;
 	// A cell's place in cellVertex, and the steps to the cell before on each axis.
 	const cellAt = (x: number, y: number, z: number) => ((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1);
@@ -457,27 +461,15 @@ export function meshWindow(
 					const q1 = cellVertex[v - cellStep[c]];
 					const q2 = cellVertex[v];
 					const q3 = cellVertex[v - cellStep[b]];
-					// Facing +a where the inside is here, -a where it is past the edge.
-					const p0 = q0;
+					// Facing +a where the inside is here, -a where it is past the edge; split from q1 to q3.
 					const p1 = here ? q1 : q3;
-					const p2 = q2;
 					const p3 = here ? q3 : q1;
-					// Split along the shorter diagonal.
-					if (dist2(p0, p2) <= dist2(p1, p3)) {
-						outIndices[n] = p0;
-						outIndices[n + 1] = p1;
-						outIndices[n + 2] = p2;
-						outIndices[n + 3] = p0;
-						outIndices[n + 4] = p2;
-						outIndices[n + 5] = p3;
-					} else {
-						outIndices[n] = p0;
-						outIndices[n + 1] = p1;
-						outIndices[n + 2] = p3;
-						outIndices[n + 3] = p1;
-						outIndices[n + 4] = p2;
-						outIndices[n + 5] = p3;
-					}
+					outIndices[n] = q0;
+					outIndices[n + 1] = p1;
+					outIndices[n + 2] = p3;
+					outIndices[n + 3] = p1;
+					outIndices[n + 4] = q2;
+					outIndices[n + 5] = p3;
 					n += 6;
 				}
 			}
@@ -493,11 +485,4 @@ export function meshWindow(
 		indices: outIndices.slice(0, n),
 		side: voxel * CHUNK_SIZE,
 	};
-}
-
-function dist2(a: number, b: number): number {
-	const dx = outPositions[a * 3] - outPositions[b * 3];
-	const dy = outPositions[a * 3 + 1] - outPositions[b * 3 + 1];
-	const dz = outPositions[a * 3 + 2] - outPositions[b * 3 + 2];
-	return dx * dx + dy * dy + dz * dz;
 }

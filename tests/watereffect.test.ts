@@ -317,11 +317,10 @@ describe("the foam field", () => {
 		expect(at(field, 180, 60)).toBe(FOAM_REACH);
 		// Its shore from the water's depth: the beach's run for its rise.
 		expect(SHORE_SLOPE).toBe(2);
-		// At the steep bank (the ground crosses the water's top at x 37.3, the
-		// water's surface starts at 38): the first texel of water half a stud
-		// out, so the foam is not under the ground.
-		expect(at(field, 37.5, 128)).toBe(0);
-		expect(at(field, 38.5, 128)).toBeCloseTo(0.5, 1);
+		// At the steep bank (the ground crosses the water's top at x 39.5): the
+		// first texel of water half a stud out, so the foam is not under the ground.
+		expect(at(field, 39.5, 128)).toBe(0);
+		expect(at(field, 40.5, 128)).toBeCloseTo(0.5, 1);
 	});
 
 	it("takes the shore from the ground where it stands over the water's top", () => {

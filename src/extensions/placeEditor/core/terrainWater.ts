@@ -7,8 +7,8 @@
  * The mesher is the solid surface's (`terrainMesh.ts`): Naive Surface Nets
  * after Gibson (1998), on the water's own occupancy, each cell's vertex
  * placed once at the mean of its edges' linear crossings. Only the edges
- * between a sample under water and one in the open (neither water nor past
- * half solid) are crossings, and only they make quads: where water meets
+ * between a sample under water and one in the open (neither water nor
+ * ground, as terrainMesh.ts counts it) are crossings, and only they make quads: where water meets
  * the solid ground it has no surface, as the ground hides it. No table of
  * shapes, no second pass over vertices, no solving.
  *
@@ -62,7 +62,7 @@ import {
 	parseNodeKey,
 	voxelStuds,
 } from "./terrainLod.js";
-import { type ChunkCache, chunkKey, type TerrainSource } from "./terrainMesh.js";
+import { type ChunkCache, chunkKey, groundLevel, type TerrainSource } from "./terrainMesh.js";
 
 /** Terrain's water properties, as the file has them. Colour in sRGB, 0 to 1. */
 export interface WaterLook {
@@ -199,7 +199,6 @@ export interface WaterMesh {
 const W = CHUNK_SIZE + 4;
 const LEAD = 2;
 const CELLS = CHUNK_SIZE + 1;
-const ISO = 0.5;
 const OCCUPANCY = new Float32Array(256);
 // A loop, as terrainMesh.ts fills its own: see there.
 for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
@@ -295,6 +294,11 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 	return any;
 }
 
+/** Each sample's side, from its water and its ground, `iso` full at the ground's surface. */
+function setSides(iso: number): void {
+	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > iso ? 0 : OPEN;
+}
+
 /** Solid samples beside water, with none of their own, take its level: one sample in, along x and z. */
 function reachShore(): void {
 	shore.set(water);
@@ -306,7 +310,7 @@ function reachShore(): void {
 				shore[i] = Math.max(water[i - 1], water[i + 1], water[i - W * W], water[i + W * W]);
 			}
 		}
-	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > ISO ? 0 : OPEN;
+	setSides(0);
 }
 
 /**
@@ -536,7 +540,7 @@ export function meshWaterChunk(
 		cy,
 		cz,
 		0,
-		(x, sy, z) => columnDepth(x, sy, z, WATER_DEEPEST / VOXEL_STUDS, under) * VOXEL_STUDS,
+		(x, sy, z) => columnDepth(x, sy, z, WATER_DEEPEST / VOXEL_STUDS, 0, under) * VOXEL_STUDS,
 		merge,
 	);
 }
@@ -556,9 +560,10 @@ export function meshWaterLevelChunk(
 	merge = true,
 ): WaterMesh | null {
 	if (!fillLevelWindow(pyramid, ground, level, cx, cy, cz)) return null;
-	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > ISO ? 0 : OPEN;
+	setSides(groundLevel(level));
 	const vs = voxelStuds(level);
 	const n = CHUNK_SIZE >> level;
+	const iso = groundLevel(level);
 	const under: Under = (x, y, z) => {
 		const gx = cx * CHUNK_SIZE + x;
 		const gy = cy * CHUNK_SIZE + y;
@@ -570,10 +575,10 @@ export function meshWaterLevelChunk(
 			const i = ((gy - at[1] * n) * n + (gz - at[2] * n)) * n + (gx - at[0] * n);
 			o = (dry.uniform ? dry.uniform.occ : dry.occ![i]) / 255;
 		}
-		return sampleOf(o, o <= ISO && pyramid.wet(level, gx, gy, gz));
+		return sampleOf(o, iso, o <= iso && pyramid.wet(level, gx, gy, gz));
 	};
 	const depth = (x: number, sy: number, z: number) =>
-		columnDepth(x, sy, z, WATER_DEEPEST / vs, under) * vs;
+		columnDepth(x, sy, z, WATER_DEEPEST / vs, iso, under) * vs;
 	return meshWaterWindow(cx, cy, cz, level, depth, merge);
 }
 
@@ -873,12 +878,12 @@ function dist2(a: number, b: number): number {
 
 /**
  * A sample by its place in the window's own coordinates, past its floor
- * too: how solid it is, 0 to 1, and where it is neither past half solid nor
- * under water, that taken from -1.
+ * too: how solid it is, 0 to 1, and where it is neither ground (past `iso`)
+ * nor under water, that taken from -1.
  */
 type Under = (x: number, y: number, z: number) => number;
-const sampleOf = (solidity: number, wet: boolean) =>
-	solidity > ISO || wet ? solidity : -1 - solidity;
+const sampleOf = (solidity: number, iso: number, wet: boolean) =>
+	solidity > iso || wet ? solidity : -1 - solidity;
 
 /** The grid's own voxels as Under reads them, round chunk (cx, cy, cz). */
 function voxelsUnder(cache: ChunkCache, cx: number, cy: number, cz: number): Under {
@@ -887,14 +892,14 @@ function voxelsUnder(cache: ChunkCache, cx: number, cy: number, cz: number): Und
 		const dy = Math.floor(y / CHUNK_SIZE);
 		const dz = Math.floor(z / CHUNK_SIZE);
 		const chunk = cache.get(cx + dx, cy + dy, cz + dz);
-		if (!chunk) return sampleOf(0, false);
+		if (!chunk) return sampleOf(0, 0, false);
 		const i = chunk.uniform
 			? 0
 			: voxelIndex(x - dx * CHUNK_SIZE, y - dy * CHUNK_SIZE, z - dz * CHUNK_SIZE);
 		const m = chunk.uniform ? chunk.uniform.material : chunk.material![i];
-		if (m === WATER) return sampleOf(0, true);
+		if (m === WATER) return sampleOf(0, 0, true);
 		const o = m === AIR ? 0 : OCCUPANCY[chunk.uniform?.occupancy ?? chunk.occupancy![i]];
-		return sampleOf(o, !!chunk.liquid?.[i]);
+		return sampleOf(o, 0, !!chunk.liquid?.[i]);
 	};
 }
 
@@ -905,29 +910,36 @@ function voxelsUnder(cache: ChunkCache, cx: number, cy: number, cz: number): Und
  * over `sy`, how far, as a depth less than none, two samples at most: so
  * between a wet column and a dry one it is none about where the shore is.
  */
-function columnDepth(sx: number, sy: number, sz: number, most: number, under: Under): number {
+function columnDepth(
+	sx: number,
+	sy: number,
+	sz: number,
+	most: number,
+	iso: number,
+	under: Under,
+): number {
 	const sample = (y: number) => {
 		if (y < -LEAD) return under(sx, y, sz);
 		const i = at(sx, y, sz);
-		return sampleOf(solid[i], side[i] === WET);
+		return sampleOf(solid[i], iso, side[i] === WET);
 	};
-	/** Where the ground's surface is between sample k, solid `s`, and `over`, the one over it. */
+	/** Where the ground's surface is over sample k, solid `s`, under `over`: as terrainMesh.ts has it. */
 	const surface = (k: number, s: number, over: number) =>
-		k + (s - ISO) / (s - (over < 0 ? -1 - over : over));
+		iso === 0 ? k + s : k + (s - iso) / (s - (over < 0 ? -1 - over : over));
 	let k = Math.floor(sy);
 	let s = sample(k);
 	let over = sample(k + 1);
-	if (s > ISO) {
-		if (over <= ISO) return Math.min(most, sy - surface(k, s, over));
+	if (s > iso) {
+		if (over <= iso) return Math.min(most, sy - surface(k, s, over));
 		const top = sample(k + 2);
-		return sy - (top > ISO ? k + 2 : surface(k + 1, over, top));
+		return sy - (top > iso ? k + 2 : surface(k + 1, over, top));
 	}
 	const lowest = sy - most - 1;
-	while (s >= 0 && s <= ISO && k > lowest) {
+	while (s >= 0 && s <= iso && k > lowest) {
 		over = s;
 		s = sample(--k);
 	}
-	const floor = s > ISO ? surface(k, s, over) : k + 0.5;
+	const floor = s > iso ? surface(k, s, over) : k + 0.5;
 	return Math.max(0, Math.min(most, sy - floor));
 }
 

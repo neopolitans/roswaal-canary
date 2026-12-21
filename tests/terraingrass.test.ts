@@ -54,9 +54,9 @@ describe("terrain's grass", () => {
 		// The chunk's top, 128 studs a side, less its edge on the grid's side: near 2 a stud.
 		expect(tufts.count).toBeGreaterThan(128 * 128 * 2 * 0.85);
 		expect(tufts.count).toBeLessThan(128 * 128 * 2 * 1.1);
-		// On the ground, 32 studs up (a little lower at the grid's own edge).
+		// On the ground, 34 studs up: a full voxel's top, half a voxel over it (a little lower at the grid's own edge).
 		for (let k = 0; k < tufts.count; k++)
-			expect(Math.abs(tufts.data[k * TUFT_FLOATS + 1] - 32)).toBeLessThan(1.5);
+			expect(Math.abs(tufts.data[k * TUFT_FLOATS + 1] - 34)).toBeLessThan(3);
 		expect(tufts.colour).not.toBeNull();
 		// Meshed again, the same grass.
 		expect(

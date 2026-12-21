@@ -6,7 +6,7 @@
  *
  * A coarser voxel is the eight below it averaged: its occupancy their mean
  * (a box filter, nothing else), its material the one most of them show at
- * the surface (a voxel solid past half full with a neighbour that is not),
+ * the surface (a voxel with any solid in it, with a neighbour that has none),
  * else the one most of them hold. Each chunk's levels are worked out once,
  * from its own voxels, the first time a coarse level needs it; the finest
  * of them (16 a side) are kept only a while, the rest (8 a side and less,
@@ -91,7 +91,7 @@ for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
 /** Weight of a surface voxel against a buried one's, choosing a coarse voxel's material. */
 const SURFACE_VOTE = 256;
 
-/** Scratch for one chunk's voxels: solid past half full, and at the surface. */
+/** Scratch for one chunk's voxels: whether each has any solid in it. */
 const solidAt = new Uint8Array(CHUNK_SIZE ** 3);
 /** Votes for one coarse voxel's material: the eight below's materials and weights, and the tally. */
 const binMat = new Uint8Array(8);
@@ -194,10 +194,9 @@ export class ChunkPyramid {
 		occ: Uint8Array,
 	): LevelSamples {
 		const n = CHUNK_SIZE;
-		// Solid past half full.
 		for (let i = 0; i < solidAt.length; i++) {
 			const m = mats[i];
-			solidAt[i] = m !== AIR && m !== WATER && occ[i] >= 127 ? 1 : 0;
+			solidAt[i] = m !== AIR && m !== WATER ? 1 : 0;
 		}
 		// A side of the chunk: its neighbour's state stands for each voxel past it.
 		const open = (dx: number, dy: number, dz: number) =>
@@ -382,7 +381,7 @@ export function meshLevelChunk(
 ): ChunkMesh | null {
 	if (level === 0) return meshChunk(cache, cx, cy, cz);
 	if (!fillCoarseWindow(pyramid, level, cx, cy, cz)) return null;
-	return meshWindow(cx, cy, cz, voxelStuds(level), true);
+	return meshWindow(cx, cy, cz, level);
 }
 
 /** A level's nodes: each node's chunks of that level, [x, y, z] triples, by the node's key. */

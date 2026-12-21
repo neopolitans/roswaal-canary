@@ -232,7 +232,9 @@ function rasterTops(b: WaterBlock, ox: number, oz: number, top: Top): void {
 				const k = z * N + x;
 				if (y <= heights[k]) continue;
 				heights[k] = y;
-				dist[k] = Math.min(FOAM_REACH, Math.max(0, wa * da + wb * db + wc * dc) * SHORE_SLOPE);
+				// A depth of none or less is under the bank.
+				const deep = wa * da + wb * db + wc * dc;
+				dist[k] = deep > 0 ? Math.min(FOAM_REACH, deep * SHORE_SLOPE) : EDGE;
 				if (y < top.lo) top.lo = y;
 				if (y > top.hi) top.hi = y;
 				if (x < top.x0) top.x0 = x;

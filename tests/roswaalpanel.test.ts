@@ -180,7 +180,12 @@ describe("when a setting does anything", () => {
 			Wash: "Used when Keep is not Keep and OverrideWash is on.",
 		};
 		expect(said("SketchbookMaterialProperties")).toEqual(perPart);
-		expect(said("SketchbookStyle")).toEqual(perPart);
+		// A style's are the same, and the width of the clouds' outlines.
+		expect(said("SketchbookStyle")).toEqual({
+			...perPart,
+			OverrideLineWidth: "Used when Keep is not Keep.",
+			LineWidth: "Used when Keep is not Keep and OverrideLineWidth is on.",
+		});
 		expect(said("SSREffect")).toEqual({});
 		expect(said("SSRMaterialProperties")).toEqual({});
 	});

@@ -51,6 +51,7 @@ import {
 	withEverySetting,
 } from "../src/core/rbx/roswaalEdit.js";
 import {
+	CLOUD_STYLE_HOSTS,
 	overriddenSettings,
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
@@ -241,8 +242,8 @@ describe("the classes", () => {
 	});
 
 	it("makes SketchbookStyle the settings of a part or a Model in Workspace, with its own icons", () => {
-		expect(STYLE.offeredUnder).toEqual(STYLE_HOSTS);
-		expect(STYLE.appliesInside).toEqual(STYLE_HOSTS);
+		expect(STYLE.offeredUnder).toEqual([...STYLE_HOSTS, ...CLOUD_STYLE_HOSTS]);
+		expect(STYLE.appliesInside).toEqual([...STYLE_HOSTS, ...CLOUD_STYLE_HOSTS]);
 		for (const drawn of [...PARTS, "UnionOperation", "IntersectOperation", "Model"])
 			expect(STYLE_HOSTS).toContain(drawn);
 		expect(STYLE.appliesWithin).toBe("Workspace");
@@ -266,16 +267,22 @@ describe("the classes", () => {
 	});
 
 	it("holds one set on both, the same names, kinds, items, ranges and conditions", () => {
-		const shape = ({ description: _d, ...rest }: RoswaalSetting) => {
+		// A style is clouds' too: what it is a part's alone in, and the width of a
+		// cloud's outline, are its own (tests/cloudstyles.test.ts).
+		const width = ["OverrideLineWidth", "LineWidth"];
+		const shape = ({ description: _d, appliesTo: _o, ...rest }: RoswaalSetting) => {
 			const { was: _w, ...kept } = rest as RoswaalSetting & { was?: unknown };
 			return kept;
 		};
 		const own = SMP.settings.filter((s) => s.name !== "Material").map(shape);
-		expect(STYLE.settings.map(shape)).toEqual(own);
+		expect(STYLE.settings.filter((s) => !width.includes(s.name)).map(shape)).toEqual(own);
+		expect(SMP.settings.some((s) => s.appliesTo || width.includes(s.name))).toBe(false);
 		expect(STYLE.settings.map((s) => s.name)).toEqual([
 			"Enabled",
 			"Keep",
 			"LineStyle",
+			"OverrideLineWidth",
+			"LineWidth",
 			"OverrideLineColor",
 			"LineColor",
 			"OverrideLineExtent",
@@ -297,12 +304,16 @@ describe("the classes", () => {
 			// An enum is Inherit and the effect's own; a number the effect's range.
 			if (s.kind === "enum" && s.name !== "Keep") {
 				expect(s.default).toBe("Inherit");
-				expect(s.items).toEqual(["Inherit", ...(effect as { items: readonly string[] }).items]);
+				expect(s.items).toEqual([
+					"Inherit",
+					...(effect as { items: readonly string[] }).items,
+					...(s.name === "LineStyle" ? ["None"] : []),
+				]);
 			}
 			if (s.kind === "number" || s.kind === "color") {
 				expect(effect, s.name).toBeDefined();
 				const { name: _n, description: _d, appliesWhen: _a, ...range } = effect as RoswaalSetting;
-				const { name: _m, description: _e, appliesWhen: _b, ...mine } = s;
+				const { name: _m, description: _e, appliesWhen: _b, appliesTo: _o, ...mine } = s;
 				expect(mine).toEqual(range);
 				expect(STYLE.settings.find((o) => o.name === `Override${s.name}`)).toMatchObject({
 					kind: "bool",
@@ -663,7 +674,7 @@ describe("why a style is not used", () => {
 		expect(said(styleNotUsed("SketchbookStyle", on, worst))).toBe("Not used: Enabled is off.");
 		const enabled = { ...worst, values };
 		expect(said(styleNotUsed("SketchbookStyle", on, enabled))).toBe(
-			"Not used outside a Part or Model.",
+			"Not used outside a Part, Model or clouds.",
 		);
 		expect(
 			said(
@@ -790,7 +801,7 @@ describe("a SketchbookStyle in Properties", () => {
 		};
 		expect(draw(place, { drawnEffect: drawn })).not.toContain("roswaal-not-drawn");
 		expect(draw({ ...place, parentInstanceClass: "Folder" }, { drawnEffect: drawn })).toContain(
-			"Not used outside a Part or Model.",
+			"Not used outside a Part, Model or clouds.",
 		);
 		expect(
 			draw(
@@ -846,7 +857,7 @@ describe("a SketchbookStyle in Properties", () => {
 			...STYLE.settings.map((s) => s.name),
 		]);
 		expect(newRoswaalObject("SketchbookStyle", "Folder")).toMatch(
-			/is added in Part or .* or Model, not Folder./,
+			/is added in Part or .* or Model or Clouds or .*, not Folder./,
 		);
 		expect(newRoswaalObject("SketchbookStyle", "SketchbookEffect")).toMatch(/not SketchbookEffect/);
 	});

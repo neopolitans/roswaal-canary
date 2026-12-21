@@ -608,6 +608,34 @@ export function sketchbookPage(): DocPage {
 					"would need another target and another pipeline. So the page finds it, in four loads.",
 			},
 
+			{ t: "h", level: 3, text: "Clouds are inked into the same two inputs" },
+			{
+				t: "p",
+				text:
+					"The sky has no depth, so the edges pass finds no lines in it, and the clouds are laid " +
+					"into it as one texture that does not say which cloud a pixel is. Without a " +
+					"SketchbookStyle in them the page draws no line on a cloud, and no pass runs.",
+			},
+			{
+				t: "p",
+				text:
+					"With one, each sheet of cloud from the farthest styled one on is drawn again, in the " +
+					"sky's pixels alone, over the edges and the slots target. Its outline is a line's " +
+					"strength like any other, and its slot a part's, so every pen, the waver, the paper, " +
+					"the palette and the page's edge treat a cloud as they do a part. " +
+					`${sourceLink("src/extensions/placeEditor/app/viewport/cloudInk.ts")} is the pass.`,
+			},
+			{
+				t: "ul",
+				items: [
+					"**The line is as wide at any distance.** A pixel's distance from the outline is the cloud's value less the level its edge is at, over how fast that value changes a pixel. It is worked out at the view's own size, not the clouds' half size, and it moves with the cloud between pixels, so it does not shimmer.",
+					"**It is simpler than the cloud.** The baked noise is read two and a half sizes smaller than the sky reads it, so specks of a few pixels get no outline.",
+					"**Nearer sheets hide lines by as much as they hide the sky**, so a cloud with some Transparency shows the outlines behind it.",
+					"**Lines go before the clouds do** toward the horizon, where clouds are bands a few pixels high.",
+					"**Beside a part** the cloud's pen is let go, or it would draw the part's outline again.",
+				],
+			},
+
 			{ t: "h", level: 2, text: "Its cost follows the pixels, not the parts" },
 			{
 				t: "p",
@@ -686,6 +714,10 @@ export function sketchbookPage(): DocPage {
 				[
 					"src/extensions/placeEditor/app/viewport/sketchStrokes.ts",
 					"Feature edges, joins, and the strokes and combine passes.",
+				],
+				[
+					"src/extensions/placeEditor/app/viewport/cloudInk.ts",
+					"The clouds that hold a SketchbookStyle, inked into the edges and the slots.",
 				],
 				[
 					"src/extensions/placeEditor/app/viewport/webgpu.ts",

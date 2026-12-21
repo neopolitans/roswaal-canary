@@ -368,6 +368,8 @@ export const SKETCHBOOK_LINE_STYLES: readonly SketchbookLineStyle[] = [
 	"Technical",
 	"GPen",
 ];
+/** What a slot's line style is told as for LineStyle None: past the last of the list. */
+export const SKETCHBOOK_NO_LINES = SKETCHBOOK_LINE_STYLES.length;
 export const SKETCHBOOK_SHADING_STYLES: readonly SketchbookShadingStyle[] = [
 	"Wash",
 	"Flat",
@@ -945,6 +947,9 @@ export const SKETCHBOOK_SLOT_STEP = 8;
 export const SKETCHBOOK_SLOT_FLOATS = 24;
 const SLOT_FLOATS = SKETCHBOOK_SLOT_FLOATS;
 
+/** Where slot 0 says that some slot has no lines (LineStyle None): see PAGE_SLOT. */
+const ANY_UNLINED = 13;
+
 /** The line controls' items as the shaders are told them: each its place here. */
 export const SKETCHBOOK_LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
 export const SKETCHBOOK_LINE_PRESSURES: readonly SketchbookLinePressure[] = [
@@ -967,7 +972,7 @@ export interface SketchbookLineControls {
 	pressure: SketchbookLinePressure;
 	brush: SketchbookBrushTexture;
 	/** The line style they are drawn in: a brush's texture is a brush's alone. */
-	lineStyle: SketchbookLineStyle;
+	lineStyle: SketchbookLineStyle | "None";
 }
 
 /** The line controls a page draws by, a part's own (a level's settings) over the page's. */
@@ -989,15 +994,16 @@ export function sketchbookLineControls(
 /**
  * Whether lines so drawn are the edges' own, whole: a page whose every part
  * draws so needs no stroke (sketchStrokes.ts). A brush's texture counts only
- * under LineStyle Brush.
+ * under LineStyle Brush, and lines of LineStyle None are none to stroke.
  */
 export function sketchbookLinesWhole(c: SketchbookLineControls): boolean {
 	return (
-		c.extent >= 1 &&
-		c.fade === "None" &&
-		c.overshoot <= 0 &&
-		c.pressure === "Even" &&
-		(c.brush === "Smooth" || c.lineStyle !== "Brush")
+		c.lineStyle === "None" ||
+		(c.extent >= 1 &&
+			c.fade === "None" &&
+			c.overshoot <= 0 &&
+			c.pressure === "Even" &&
+			(c.brush === "Smooth" || c.lineStyle !== "Brush"))
 	);
 }
 
@@ -1114,11 +1120,16 @@ export class SketchbookSlotTable {
 			const hand = washHand(wash);
 			out.splice(8, 4, wash, hand.bands, hand.pigment, hand.lift);
 		}
-		out[12] = m.lineStyle ? SKETCHBOOK_LINE_STYLES.indexOf(m.lineStyle) : -1;
+		out[12] = !m.lineStyle
+			? -1
+			: m.lineStyle === "None"
+				? SKETCHBOOK_NO_LINES
+				: SKETCHBOOK_LINE_STYLES.indexOf(m.lineStyle);
 		out.splice(16, 8, ...linesBlock(sketchbookLineControls(this.settings, m)));
 		// The page's own look: no slot.
 		let page = true;
-		for (let k = 0; k < SLOT_FLOATS && page; k++) page = Math.fround(out[k]) === this.block[k];
+		for (let k = 0; k < SLOT_FLOATS && page; k++)
+			page = k === ANY_UNLINED || Math.fround(out[k]) === this.block[k];
 		if (page) return 0;
 		const key = out.join(",");
 		const known = this.keys.get(key);
@@ -1132,6 +1143,7 @@ export class SketchbookSlotTable {
 			return 0;
 		}
 		this.block.set(out, next * SLOT_FLOATS);
+		if (m.lineStyle === "None") this.block[ANY_UNLINED] = 1;
 		this.keys.set(key, next);
 		this.looks = next;
 		return next;
@@ -1734,7 +1746,10 @@ function droplets(): Droplet[][] {
 				const r = k === 0 ? 9 + 25 * v(1) ** 1.6 : k === 1 ? 5 + 9 * v(1) : 2 + 4 * v(1);
 				const x = (cx + v(2)) * size;
 				const y = (cy + v(3)) * size;
-				out[Math.min(cells - 1, Math.floor(y / size)) * cells + Math.min(cells - 1, Math.floor(x / size))].push({
+				out[
+					Math.min(cells - 1, Math.floor(y / size)) * cells +
+						Math.min(cells - 1, Math.floor(x / size))
+				].push({
 					x,
 					y,
 					r,
@@ -2519,7 +2534,7 @@ struct Slot {
 	style: vec4f,
 	// Wash, bands, pigment, lift.
 	wash: vec4f,
-	// The line style, under 0 for the page's own.
+	// The line style, under 0 for the page's own, and past the last for none; and of slot 0, whether any slot's is none.
 	pen: vec4f,
 	// The line controls, read by the strokes (sketchStrokes.ts): extent, fade, its length, overshoot.
 	lines: vec4f,
@@ -2530,6 +2545,18 @@ struct Slot {
 @group(0) @binding(11) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
 @group(0) @binding(12) var glowIn: texture_2d<f32>;
 @group(0) @binding(13) var glowWide: texture_2d<f32>;
+
+// Whether a pixel shows a surface nearer than another whose LineStyle is None.
+fn unlinedAt(p: vec2i, than: f32) -> bool {
+	let most = vec2i(textureDimensions(depthKept)) - 1;
+	let q = clamp(p, vec2i(0), most);
+	if (textureLoad(depthKept, q, 0).r <= than) {
+		return false;
+	}
+	let tag = textureLoad(slotIn, min(q, vec2i(textureDimensions(slotIn)) - 1), 0);
+	let slot = i32(tag.r / max(tag.a, 1e-4) * ${(255 / SKETCHBOOK_SLOT_STEP).toFixed(4)} + 0.5);
+	return slot > 0 && slot < ${SKETCHBOOK_KEPT_SLOT} && tag.a >= 0.5 && slots[slot].pen.x > ${SKETCHBOOK_NO_LINES}.0 - 0.5;
+}
 `;
 
 /**
@@ -2556,7 +2583,9 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 	if (slot > 0 && slot < ${SKETCHBOOK_SLOTS} && tagged.r > 0.0) {
 		let mine = slots[slot];
 		if (mine.style.w > 0.5) {
-			keptHere = tagged.a;
+			// Clouds left as they were say how much of the pixel they are beside
+			// the slot (cloudInk.ts): a cloud's edge is soft, a part's is not.
+			keptHere = select(tagged.a, tagged.g, tagged.g > 0.0);
 		} else if (tagged.a >= 0.5) {
 			if (mine.ink.a > 0.5) {
 				inkNow = mine.ink.rgb;
@@ -2575,6 +2604,7 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 	}
 	var lineInk = sk.ink.rgb;
 	var penNow = sk.pen.x;
+	var lineOn = 1.0;
 	{
 		let most = vec2i(textureDimensions(depthKept)) - 1;
 		let here = vec2i(at.xy);
@@ -2601,6 +2631,26 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 			}
 			if (theirs.pen.x >= 0.0) {
 				penNow = theirs.pen.x;
+			}
+			if (theirs.pen.x > ${SKETCHBOOK_NO_LINES}.0 - 0.5) {
+				// LineStyle None: no lines on it, in no pen.
+				penNow = 0.0;
+				lineOn = 0.0;
+			}
+		}
+		if (lineOn > 0.0 && slots[0].pen.y > 0.5) {
+			// A line is read a little off its place (the hand's waver) and
+			// softened, so what of an unlined surface's outline lies past its
+			// own reach is found from as far again.
+			let far = r + 1 + i32(ceil(1.5 * sk.fade.w));
+			let near = textureLoad(depthKept, here, 0).r;
+			if (
+				unlinedAt(here - vec2i(far, 0), near) || unlinedAt(here + vec2i(far, 0), near)
+				|| unlinedAt(here - vec2i(0, far), near) || unlinedAt(here + vec2i(0, far), near)
+				|| unlinedAt(here + vec2i(-far, -far), near) || unlinedAt(here + vec2i(far, -far), near)
+				|| unlinedAt(here + vec2i(-far, far), near) || unlinedAt(here + vec2i(far, far), near)
+			) {
+				lineOn = 0.0;
 			}
 		}
 	}
@@ -2692,6 +2742,7 @@ export function sketchbookPageWgsl(extended = false): string {
 	const lines = page
 		.slice(linesFrom, linesTo)
 		.replace("i32(sk.pen.x + 0.5)", "i32(penNow + 0.5)")
+		.replace(PAGE_LINE_STRENGTH, `${PAGE_LINE_STRENGTH.slice(0, -1)} * lineOn;`)
 		.replaceAll("sk.ink.rgb", "lineInk");
 	return (
 		page.slice(0, from) + own(page.slice(from, linesFrom)) + own(lines) + own(page.slice(linesTo))
@@ -2701,6 +2752,8 @@ export function sketchbookPageWgsl(extended = false): string {
 /** Where the page's lines begin and end: their ink and style read at their owner (PAGE_SLOT). */
 const PAGE_LINES_FROM = "\tlet pen = i32(sk.pen.x + 0.5);";
 const PAGE_LINES_TO = "\t// The lines' layer, over the other two.";
+/** A line's strength there: none where its owner's LineStyle is None. */
+const PAGE_LINE_STRENGTH = "let strength = max(found - lineAir * 0.22, 0.0);";
 
 function pageWgsl(extended: boolean): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
@@ -4249,6 +4302,13 @@ export interface SketchbookExtras {
 	 * (`sketchbookSlots`).
 	 */
 	block?: Float32Array | null;
+	/**
+	 * The clouds that hold a SketchbookStyle, inked: their outlines drawn
+	 * into the edges and what they are drawn by into `slots`, after the
+	 * edges are found and before anything reads them (cloudInk.ts). None
+	 * where no cloud has one: the page then has no lines for them.
+	 */
+	clouds?: SketchbookCloudInk | null;
 	/** Neon's glow, blurred narrow and wide, in linear light: what a bloom is painted from. */
 	glow?: (SketchbookGlow & { narrow: GPUTextureView; wide: GPUTextureView }) | null;
 	/**
@@ -4259,6 +4319,12 @@ export interface SketchbookExtras {
 	 */
 	lines?: SketchbookLines | null;
 }
+
+/** See SketchbookExtras.clouds. */
+export type SketchbookCloudInk = (
+	encoder: GPUCommandEncoder,
+	to: { edges: GPUTexture; depth: GPUTexture },
+) => void;
 
 /** See SketchbookExtras.lines. */
 export type SketchbookLines = (
@@ -4962,6 +5028,7 @@ export class SketchbookPasses {
 				{ binding: 4, resource: this.sampler },
 			],
 		);
+		extras?.clouds?.(encoder, { edges: t.edges, depth: t.depth });
 		// The lines shaped along their edges, where the caller draws any: the
 		// page reads them in the edges' place, which stay as found for the
 		// frame after's trail.

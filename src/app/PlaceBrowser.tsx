@@ -39,6 +39,7 @@ import type { CFrameEdit, PropertyEdit } from "../core/rbx/edit.js";
 import { parentProblem, targetProblem } from "../core/rbx/instanceRules.js";
 import { notDrawnText, objectNotDrawn } from "../core/rbx/roswaalDrawn.js";
 import {
+	appliesInHolder,
 	atDefault,
 	enumChoices,
 	materialChoices,
@@ -54,6 +55,7 @@ import {
 	settingWrite,
 	standInsFor,
 	unmetConditions,
+	usedOnText,
 	usedWhenText,
 	withMaterialAdded,
 	withMaterialNamed,
@@ -2961,6 +2963,7 @@ export function RoswaalSettings({
 		...(place?.parentInstanceClass ? { parentInstanceClass: place.parentInstanceClass } : {}),
 		...(section.clouds ? { clouds: section.clouds } : {}),
 		...(section.cloudLayer !== undefined ? { cloudLayer: section.cloudLayer } : {}),
+		...(section.hostDrawn !== undefined ? { hostDrawn: section.hostDrawn } : {}),
 		...(section.water ? { water: section.water } : {}),
 		...(section.drawnEffect !== undefined
 			? { effect: section.drawnEffect && { values: section.drawnEffect.values } }
@@ -3083,9 +3086,16 @@ export function RoswaalSettings({
 	const rows = ({ setting, value }: RoswaalField) => {
 		const changed = !atDefault(setting, value);
 		const unmet = unmetConditions(setting, values, standIns);
-		const idle = unmet.length > 0;
+		// A style's setting that is a part's, on clouds, or the other way about.
+		const elsewhere =
+			setting.appliesTo &&
+			!appliesInHolder(setting, place?.parentClass || place?.parentInstanceClass)
+				? usedOnText(setting.appliesTo)
+				: null;
+		const idle = elsewhere !== null || unmet.length > 0;
+		const why = elsewhere ?? usedWhenText(unmet);
 		// The condition is said in the row as well, where a touch screen reads it.
-		const title = idle ? `${usedWhenText(unmet)} ${setting.description}` : setting.description;
+		const title = idle ? `${why} ${setting.description}` : setting.description;
 		if (setting.kind !== "materials") {
 			const range =
 				setting.kind === "number" ? { min: setting.min, max: setting.max, soft: false } : null;
@@ -3114,7 +3124,7 @@ export function RoswaalSettings({
 						)}
 					</span>
 					{changed && resetButton(setting)}
-					{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
+					{idle && <span className="place-prop-why">{why}</span>}
 					{refusal(setting.name)}
 				</div>,
 			];
@@ -3148,7 +3158,7 @@ export function RoswaalSettings({
 					)}
 				</span>
 				{changed && resetButton(setting)}
-				{idle && <span className="place-prop-why">{usedWhenText(unmet)}</span>}
+				{idle && <span className="place-prop-why">{why}</span>}
 				{refusal(setting.name)}
 			</div>,
 			...materialRows(weights).map(({ material, weight }) => (

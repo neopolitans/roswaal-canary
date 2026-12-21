@@ -61,7 +61,9 @@ export function addGroup(
 	shownAs?: string,
 ): string {
 	const own = roswaalChoice(value, parentClass, on, shownAs);
-	return own ? serviceGroup(own.appliesWithin) : classGroup(value);
+	return own
+		? serviceGroup(own.insideWithin?.[shownAs ?? parentClass] ?? own.appliesWithin)
+		: classGroup(value);
 }
 
 /** The line under the list for a choice: a class's chain, or what a Roswaal class is made as. */

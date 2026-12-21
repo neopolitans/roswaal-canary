@@ -27,6 +27,7 @@ import {
 import type { PlaceInstanceInfo, PlaceOutline } from "./browse.js";
 import type { Prop, RbxInstance } from "./dom.js";
 import {
+	CLOUD_STYLE_HOSTS,
 	explorerIconOf,
 	isRoswaalObject,
 	ROSWAAL_CLASS_ATTRIBUTE,
@@ -37,6 +38,7 @@ import {
 	type RoswaalSetting,
 	type RoswaalValue,
 	roswaalValue,
+	STYLE_HOSTS,
 	settingHeld,
 	writeMaterialWeights,
 } from "./roswaalObjects.js";
@@ -236,6 +238,8 @@ export interface RoswaalSection {
 	clouds?: PlaceInstanceInfo["clouds"];
 	/** For a CloudLayer, where it is among those its CloudEffect draws (`cloudLayer`). */
 	cloudLayer?: PlaceInstanceInfo["cloudLayer"];
+	/** For a style in a CloudEffect or a CloudLayer, whether that is drawn (`hostDrawn`). */
+	hostDrawn?: PlaceInstanceInfo["hostDrawn"];
 	/** For a WaterEffect, the place's water, as the host found it (`water`). */
 	water?: PlaceInstanceInfo["water"];
 }
@@ -249,7 +253,14 @@ export interface RoswaalSection {
 export function roswaalSection(
 	info: Pick<
 		PlaceInstanceInfo,
-		"className" | "properties" | "drawnInstead" | "drawnEffect" | "clouds" | "cloudLayer" | "water"
+		| "className"
+		| "properties"
+		| "drawnInstead"
+		| "drawnEffect"
+		| "clouds"
+		| "cloudLayer"
+		| "hostDrawn"
+		| "water"
 	>,
 ): RoswaalSection | null {
 	if (info.className !== "Folder") return null;
@@ -283,6 +294,7 @@ export function roswaalSection(
 		...(info.drawnEffect !== undefined ? { drawnEffect: info.drawnEffect } : {}),
 		...(info.clouds ? { clouds: info.clouds } : {}),
 		...(info.cloudLayer !== undefined ? { cloudLayer: info.cloudLayer } : {}),
+		...(info.hostDrawn !== undefined ? { hostDrawn: info.hostDrawn } : {}),
 		...(info.water ? { water: info.water } : {}),
 	};
 }
@@ -351,6 +363,27 @@ export function conditionText(condition: RoswaalCondition): string {
 /** Conditions said as one sentence: `Used when Palette is Duotone.` */
 export function usedWhenText(conditions: readonly RoswaalCondition[]): string {
 	return `Used when ${conditions.map(conditionText).join(" and ")}.`;
+}
+
+/**
+ * Whether `setting` does something in what holds its object (`holder`, as
+ * `roswaalHolder` names it): one that is a part's alone, or the clouds'
+ * (`appliesTo`), does nothing in the other. True where the holder is
+ * neither, or is not known: nothing is known against it.
+ */
+export function appliesInHolder(setting: RoswaalSetting, holder: string | undefined): boolean {
+	if (!setting.appliesTo || holder === undefined) return true;
+	const kind = CLOUD_STYLE_HOSTS.includes(holder)
+		? "clouds"
+		: STYLE_HOSTS.includes(holder)
+			? "parts"
+			: null;
+	return kind === null || kind === setting.appliesTo;
+}
+
+/** `appliesTo` in words, as Properties and the docs page say it. */
+export function usedOnText(on: "parts" | "clouds"): string {
+	return on === "parts" ? "Used on parts, not clouds." : "Used on clouds, not parts.";
 }
 
 /**

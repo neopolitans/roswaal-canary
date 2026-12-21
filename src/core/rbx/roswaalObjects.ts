@@ -51,6 +51,13 @@ export type RoswaalCondition =
  */
 interface RoswaalSettingBase {
 	appliesWhen?: readonly RoswaalCondition[];
+	/**
+	 * Of a class that is the settings of parts and of clouds (a
+	 * SketchbookStyle: `STYLE_HOSTS`, `CLOUD_STYLE_HOSTS`), the ones it does
+	 * something for; left out, both. In the other it is kept, shown and
+	 * editable, and Properties says it is not used there.
+	 */
+	appliesTo?: "parts" | "clouds";
 }
 
 /** One setting of a Roswaal class, kept as an attribute of the same name. */
@@ -175,11 +182,17 @@ export interface RoswaalClass {
 	 */
 	layer?: boolean;
 	/**
-	 * The classes of the instances it does something directly inside, where
-	 * it is the settings of what it is in (a SketchbookStyle in a Part or a
-	 * Model). Anywhere else it is kept and shown, and does nothing.
+	 * The classes of the instances, and of the Roswaal objects
+	 * (`roswaalHolder`), it does something directly inside, where it is the
+	 * settings of what it is in (a SketchbookStyle in a Part, a Model or a
+	 * CloudLayer). Anywhere else it is kept and shown, and does nothing.
 	 */
 	appliesInside?: readonly string[];
+	/**
+	 * Of what it applies inside, those that are in another service than
+	 * `appliesWithin`, and which it is: a CloudEffect is in Lighting.
+	 */
+	insideWithin?: Readonly<Record<string, string>>;
 	/**
 	 * The effect it does something for, where it is not inside that effect: a
 	 * SketchbookStyle is used only while a SketchbookEffect is drawn.
@@ -243,6 +256,13 @@ export const STYLE_HOSTS: readonly string[] = [
 	"Model",
 ];
 
+/**
+ * The clouds a SketchbookStyle is the settings of: Terrain's Clouds (the
+ * place's own), a CloudEffect (those and every CloudLayer in it) and a
+ * CloudLayer. See roswaalDrawn.ts's `cloudStyles` for which is used.
+ */
+export const CLOUD_STYLE_HOSTS: readonly string[] = ["Clouds", "CloudEffect", "CloudLayer"];
+
 const SKETCHBOOK_LINE_STYLES = ["Ink", "Pencil", "Charcoal", "Brush", "Technical", "GPen"];
 const SKETCHBOOK_HATCH_STYLES = [
 	"Crosshatch",
@@ -295,8 +315,18 @@ const WITH_LINES: readonly RoswaalCondition[] = [
  * left to inherit is. An enum's first item and default is `Inherit`; a
  * number or a colour has an `Override` switch before it, off by default.
  * Everything here does nothing while Keep leaves it as the place draws it.
+ *
+ * `clouds`: the class is the settings of clouds too (a SketchbookStyle),
+ * whose lines are drawn from their edges alone: it has a LineWidth, which a
+ * part's lines have the page's for, and what works along a part's edges or
+ * on its surface is said to be the parts' (`appliesTo`).
  */
-function perPartSettings(noun: string, whose: string, inherited: string): RoswaalSetting[] {
+function perPartSettings(
+	noun: string,
+	whose: string,
+	inherited: string,
+	clouds = false,
+): RoswaalSetting[] {
 	const notKept: RoswaalCondition = { setting: "Keep", isNot: ["Keep"] };
 	const override = (name: string, also: readonly RoswaalCondition[] = []): RoswaalSetting => ({
 		name: `Override${name}`,
@@ -311,7 +341,33 @@ function perPartSettings(noun: string, whose: string, inherited: string): Roswaa
 		{ setting: `Override${name}`, on: true },
 	];
 	const inherit = `Inherit is ${inherited}`;
-	return [
+	const ofParts = new Set([
+		"OverrideLineExtent",
+		"LineExtent",
+		"LineFade",
+		"OverrideLineFadeLength",
+		"LineFadeLength",
+		"OverrideLineOvershoot",
+		"LineOvershoot",
+		"LinePressure",
+		"BrushTexture",
+		"HatchStyle",
+	]);
+	const width: RoswaalSetting[] = [
+		{ ...override("LineWidth"), appliesTo: "clouds" },
+		{
+			name: "LineWidth",
+			appliesWhen: overridden("LineWidth"),
+			appliesTo: "clouds",
+			kind: "number",
+			default: 1.6,
+			min: 0,
+			max: 6,
+			description:
+				"The outline's width in pixels of a view 1080 high, with OverrideLineWidth on; 0 draws none. Parts' lines are the effect's LineWidth.",
+		},
+	];
+	const all: RoswaalSetting[] = [
 		{
 			name: "Keep",
 			kind: "enum",
@@ -323,10 +379,13 @@ function perPartSettings(noun: string, whose: string, inherited: string): Roswaa
 			name: "LineStyle",
 			appliesWhen: [notKept],
 			kind: "enum",
-			items: ["Inherit", ...SKETCHBOOK_LINE_STYLES],
+			items: ["Inherit", ...SKETCHBOOK_LINE_STYLES, "None"],
 			default: "Inherit",
-			description: `What ${whose} lines are drawn with; ${inherit}.`,
+			description: clouds
+				? `What ${whose} lines are drawn with; None draws none. ${inherit}. Clouds have no lines until one of LineStyle, LineColor or LineWidth is set for them.`
+				: `What ${whose} lines are drawn with; None draws none. ${inherit}.`,
 		},
+		...(clouds ? width : []),
 		override("LineColor"),
 		{
 			name: "LineColor",
@@ -417,10 +476,15 @@ function perPartSettings(noun: string, whose: string, inherited: string): Roswaa
 			description: `How heavy the hand that paints ${noun}, with OverrideWash on.`,
 		},
 	];
+	return clouds
+		? all.map((setting) =>
+				ofParts.has(setting.name) ? { ...setting, appliesTo: "parts" } : setting,
+			)
+		: all;
 }
 
 /** The headings both per-part classes list their settings under: the effect's, as far as they go. */
-function perPartCategories(effect: readonly string[]): RoswaalCategory[] {
+function perPartCategories(effect: readonly string[], clouds = false): RoswaalCategory[] {
 	return [
 		{ name: "Effect", settings: effect },
 		{
@@ -429,6 +493,7 @@ function perPartCategories(effect: readonly string[]): RoswaalCategory[] {
 			open: true,
 			settings: [
 				"LineStyle",
+				...(clouds ? ["OverrideLineWidth", "LineWidth"] : []),
 				"OverrideLineColor",
 				"LineColor",
 				"OverrideLineExtent",
@@ -1142,18 +1207,19 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 	},
 	SketchbookStyle: {
 		name: "SketchbookStyle",
-		offeredUnder: STYLE_HOSTS,
+		offeredUnder: [...STYLE_HOSTS, ...CLOUD_STYLE_HOSTS],
 		appliesWithin: "Workspace",
-		appliesInside: STYLE_HOSTS,
+		appliesInside: [...STYLE_HOSTS, ...CLOUD_STYLE_HOSTS],
+		insideWithin: { CloudEffect: "Lighting", CloudLayer: "Lighting" },
 		needsEffect: "SketchbookEffect",
 		icon: "style",
 		explorerIcon: "rbxassetid://118337787755587",
 		description:
-			"How the part it is in, or every part in the Model it is in, is drawn by the SketchbookEffect: its own lines, hatching and colour, or left as it was.",
-		categories: perPartCategories(["Enabled", "Keep"]),
+			"How the part or the clouds it is in, or every part in the Model it is in, is drawn by the SketchbookEffect: its own lines, hatching and colour, or left as it was.",
+		categories: perPartCategories(["Enabled", "Keep"], true),
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
-			...perPartSettings("its parts", "its parts'", "what holds round it"),
+			...perPartSettings("what it is in", "its", "what holds round it", true),
 		],
 	},
 	CloudEffect: {
@@ -1167,7 +1233,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		categories: [
 			{ name: "Effect", settings: ["Enabled"] },
 			{ name: "Motion", open: true, settings: ["Wind", "Drift", "Speed", "Direction", "Evolve"] },
-			{ name: "Layer", settings: ["Height", "Shadows"] },
+			{ name: "Layer", settings: ["Transparency", "Height", "Shadows"] },
 		],
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
@@ -1234,6 +1300,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				description:
 					"How dark their soft shadows on terrain and parts are, where the sun's light crosses them: 0 none. Drawn with Cloud detail on in Rendering.",
 			},
+			{
+				name: "Transparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the sky, the sun and the layers behind show through Terrain's Clouds, their shape and shading kept: 0 none, 1 leaves them out. Their shadows lighten with it. Each CloudLayer has its own.",
+			},
 		],
 	},
 	CloudLayer: {
@@ -1246,7 +1321,11 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		description:
 			"Another layer of cloud in the sky over Terrain's Clouds, of one type: its height, cover, colours and drift. Several may be stacked, lower over higher.",
 		categories: [
-			{ name: "Layer", open: true, settings: ["Enabled", "CloudType", "Cover", "Density"] },
+			{
+				name: "Layer",
+				open: true,
+				settings: ["Enabled", "CloudType", "Cover", "Density", "Transparency"],
+			},
 			{ name: "Height", settings: ["OverrideHeight", "Height"] },
 			{
 				name: "Colour",
@@ -1279,6 +1358,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: 0,
 				max: 1,
 				description: "How thick and opaque it is.",
+			},
+			{
+				name: "Transparency",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How far the sky, the sun and the layers behind show through it, its shape and shading kept: 0 none, 1 draws none of it. Its shadow lightens with it.",
 			},
 			{
 				name: "OverrideHeight",

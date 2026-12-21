@@ -12,11 +12,13 @@
  */
 
 import type { CloudsParams, CloudType, LightingParams } from "../../core/lighting.js";
+import type { CloudInkSource } from "./cloudInk.js";
 import {
 	CLOUD_BLOCK,
 	CLOUD_LOOKS,
 	CLOUD_NOISE_SIZE,
 	CLOUD_SHEET_BLOCK,
+	type CloudStackEntry,
 	cloudBlock,
 	cloudLookSpread,
 	cloudMips,
@@ -79,6 +81,12 @@ export class CloudsGpu {
 	/** What the layer was last drawn for: drawn again only when it changes. */
 	private drawnFor = "";
 	private lightingDrawn?: LightingParams;
+	/**
+	 * What the layer was last laid from, farthest first, with Evolve or not
+	 * and how many of the view's pixels a texel is: what a page inks the
+	 * clouds' outlines from (cloudInk.ts), so that the two are the same clouds.
+	 */
+	laid: { order: readonly CloudStackEntry[]; evolve: boolean; step: number } | null = null;
 	/** Layers drawn since the view was made: for tests. */
 	drawn = 0;
 
@@ -310,6 +318,11 @@ export class CloudsGpu {
 			return spread ? cloudSheetBlock(layer, clouds, lighting, spread, seconds) : null;
 		});
 		const order = stack && layers.length > 0 ? cloudStack(clouds, stack.eyeY, stack.cap) : null;
+		this.laid = {
+			order: order ?? [{ base: true }],
+			evolve: (clouds.effect?.evolve ?? 0) > 0,
+			step: detail ? 2 : 4,
+		};
 		let key = `${Array.from(view.viewProj).join(",")}|${Array.from(block).join(",")}|${detail}`;
 		if (order) key += `|${sheets.map((b) => (b ? Array.from(b).join(",") : "")).join("|")}`;
 		if (key === this.drawnFor && lighting === this.lightingDrawn && !timestampWrites) return true;
@@ -354,6 +367,14 @@ export class CloudsGpu {
 		pass.end();
 		this.drawn++;
 		return true;
+	}
+
+	/** What a sheet laid is read from, for its outline: the noise, its sampler and the sheet's own words. */
+	inkFrom(entry: CloudStackEntry): CloudInkSource | null {
+		const noise = this.noiseView();
+		if (!noise) return null;
+		const words = entry.base ? this.uniform : this.sheets[entry.layer]?.uniform;
+		return words ? { noise, repeat: this.repeat, words } : null;
 	}
 
 	/** The noise, for a CloudEffect's shadows in the lit pipelines; null until it is made. */

@@ -305,7 +305,7 @@ export function placeEditorDrawingPage(): DocPage {
 					["The sun and sky", "The sun casts shadows; Ambient lights where the sky cannot reach"],
 					[
 						"Clouds",
-						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, as in Studio; **Settings › Workspace › Preview GlobalWind** drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types. Below Level 10, drawn smaller and lit more simply",
+						"Terrain's Clouds: Cover, Density and Color, lit by the sun. Still, as in Studio; **Settings › Workspace › Preview GlobalWind** drifts them with GlobalWind. A [CloudEffect](roswaal-objects) adds more, and its CloudLayers more layers of other types, each as see-through as its Transparency. Below Level 10, drawn smaller and lit more simply",
 					],
 					["ColorCorrection and Blur", "Drawn; **Settings › Graphics** can turn them off"],
 					["ColorGrading", "TonemapperPreset Retro: the brighter, flatter look from before 2019"],

@@ -189,6 +189,7 @@ describe("a CloudLayer", () => {
 			"CloudType",
 			"Cover",
 			"Density",
+			"Transparency",
 			"OverrideHeight",
 			"Height",
 			"OverrideColor",

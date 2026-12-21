@@ -173,11 +173,16 @@ function blocks(parts: [number[], number[]][]): PlaceScene {
 	return { kinds } as unknown as PlaceScene;
 }
 
-/** The field's distance at world (x, z), studs. */
-function at(field: { bytes: Uint8Array; origin: [number, number] }, x: number, z: number): number {
+/** The field's distance at world (x, z), studs: the outline's, or with `foam` the foam's. */
+function at(
+	field: { bytes: Uint8Array; origin: [number, number] },
+	x: number,
+	z: number,
+	foam = false,
+): number {
 	const i = Math.floor((x - field.origin[0]) / FOAM_STUDS);
 	const k = Math.floor((z - field.origin[1]) / FOAM_STUDS);
-	return (field.bytes[k * FOAM_SIDE + i] / 255) * FOAM_REACH;
+	return (field.bytes[(k * FOAM_SIDE + i) * 2 + (foam ? 0 : 1)] / 255) * FOAM_REACH;
 }
 
 const DEFAULTS: WaterEffectSettings = {
@@ -353,6 +358,70 @@ describe("the foam field", () => {
 		expect(at(banked, 5.5, 20)).toBe(0);
 		expect(at(banked, 10.5, 20)).toBeCloseTo(0.5, 1);
 		expect(at(banked, 12.5, 20)).toBeCloseTo(2.5, 1);
+	});
+
+	it("smooths the foam's distance along a toothed shore, and not the outline's nor a part's", () => {
+		const flat = (y: number, corners: number[][], extra: number) =>
+			corners.flatMap(([x, z]) => [x, y, z, 0, 0, extra]);
+		const sheet: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array(
+				flat(
+					10,
+					[
+						[0, 0],
+						[60, 0],
+						[60, 80],
+						[0, 80],
+					],
+					30,
+				),
+			),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2),
+			min: [0, 10, 0],
+			max: [60, 10, 80],
+			triangles: 2,
+			border: new Int32Array(0),
+		};
+		// Ground over the water to x = 10, and a tooth 4 studs out every 8 along z.
+		const teeth: number[][] = [
+			[0, 0],
+			[10, 0],
+			[10, 80],
+			[0, 80],
+		];
+		const indices = [0, 2, 1, 0, 3, 2];
+		for (let z = 0; z < 80; z += 8) {
+			const i = teeth.length;
+			teeth.push([10, z], [14, z + 4], [10, z + 8]);
+			indices.push(i, i + 2, i + 1);
+		}
+		const ground = {
+			key: "g",
+			level: 0,
+			origin: [0, 0, 0],
+			vertices: new Float32Array(flat(11, teeth, 0)),
+			indices: Uint32Array.from(indices),
+			min: [0, 11, 0],
+			max: [14, 11, 80],
+		} as unknown as TerrainBlock;
+		const post = blocks([
+			[
+				[2, 14, 2],
+				[40, 10, 40],
+			],
+		]);
+		const field = foamField([sheet], post, [30, 40], [ground]);
+		const spread = (foam: boolean) => {
+			const along = Array.from({ length: 16 }, (_, k) => at(field, 14.5, 32.5 + k, foam));
+			return Math.max(...along) - Math.min(...along);
+		};
+		expect(spread(false)).toBeGreaterThan(0.8);
+		expect(spread(true)).toBeLessThan(0.3);
+		// Round the post, both its own shape's.
+		for (const x of [41.5, 43.5]) expect(at(field, x, 40, true)).toBe(at(field, x, 40));
+		expect(at(field, 41.5, 40, true)).toBeCloseTo(0.5, 1);
 	});
 
 	it("is made again as the camera moves past FOAM_RECENTRE, or the water or the parts change", () => {

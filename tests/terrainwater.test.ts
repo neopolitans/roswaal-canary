@@ -197,6 +197,42 @@ describe("terrain water", () => {
 		}
 	});
 
+	it("measures depth to a sloping floor's surface, not in whole voxels, and less than none under the bank", () => {
+		// A floor rising a quarter of a voxel each voxel along x, out of water
+		// 26 voxels up at x = 24, each voxel as full as the floor stands in it.
+		const slope = (x: number) => 20 + (x + 0.5) * 0.25;
+		const field = (x: number, y: number): Voxel => {
+			const h = Math.min(1, Math.max(0, slope(x) - y));
+			const wet = y < 26 ? 255 : undefined;
+			if (h > 0) return { m: ROCK, q: Math.max(0, Math.round(h * 255) - 1), wet };
+			return wet ? { m: WATER, q: 255 } : { m: AIR, q: 0 };
+		};
+		const bytes = gridOf([0, 0, 0], [0, 0, 0], field);
+		const source = terrainSource(bytes);
+		const mesher = new WaterMesher(source, new ChunkCache(source));
+		for (const [level, off] of [
+			[0, 2.5],
+			[1, 5],
+		]) {
+			const block = mesher.mesh(nodeKey(level, 0, 0, 0))!;
+			const at = new Map<number, number>();
+			for (let v = 0; v < block.vertices.length; v += WATER_VERTEX) {
+				const [x, y, z] = block.vertices.subarray(v, v + 3);
+				if (y < 103 || x < 10 || x > 112 || z < 10 || z > 112) continue;
+				at.set(x, block.vertices[v + 5]);
+			}
+			const xs = [...at.keys()].sort((a, b) => a - b);
+			expect(xs.length).toBeGreaterThan(8);
+			// The floor falls a stud every four: 24 studs under the water's top at x = 0.
+			for (const x of xs) if (x < 88) expect(Math.abs(at.get(x)! - (24 - x / 4))).toBeLessThan(off);
+			// Shallower at every vertex towards the shore, none the same as the last.
+			const wet = xs.filter((x) => x < 88);
+			for (let i = 1; i < wet.length; i++)
+				expect(at.get(wet[i])!).toBeLessThan(at.get(wet[i - 1])!);
+			expect(at.get(xs.at(-1)!)!).toBeLessThan(0);
+		}
+	});
+
 	it("draws a water block's sides where they show", () => {
 		// A box of water in the air: six faces, all facing out.
 		const box = (x: number, y: number, z: number): Voxel =>

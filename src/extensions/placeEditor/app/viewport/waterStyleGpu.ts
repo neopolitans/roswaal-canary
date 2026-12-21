@@ -91,7 +91,7 @@ export class WaterStyleGpu {
 		});
 		const field = d.createTexture({
 			size: [FOAM_SIDE, FOAM_SIDE],
-			format: "r8unorm",
+			format: "rg8unorm",
 			usage: TEXTURE_BINDING | TEXTURE_COPY_DST,
 		});
 		this.water = d.createBuffer({ size: WATER_UNIFORM * 4, usage: UNIFORM | BUFFER_COPY_DST });
@@ -214,7 +214,7 @@ export class WaterStyleGpu {
 		const field = water.foamFor(eye, scene);
 		const q = this.device.queue;
 		if (field && this.field)
-			q.writeTexture({ texture: this.field }, field.bytes, { bytesPerRow: FOAM_SIDE }, [
+			q.writeTexture({ texture: this.field }, field.bytes, { bytesPerRow: FOAM_SIDE * 2 }, [
 				FOAM_SIDE,
 				FOAM_SIDE,
 			]);

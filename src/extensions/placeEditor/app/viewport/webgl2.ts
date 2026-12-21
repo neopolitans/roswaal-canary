@@ -7929,11 +7929,11 @@ void main() {
 			gl.texImage2D(
 				gl.TEXTURE_2D,
 				0,
-				gl.R8,
+				gl.RG8,
 				FOAM_SIDE,
 				FOAM_SIDE,
 				0,
-				gl.RED,
+				gl.RG,
 				gl.UNSIGNED_BYTE,
 				null,
 			);
@@ -7965,7 +7965,7 @@ void main() {
 				0,
 				FOAM_SIDE,
 				FOAM_SIDE,
-				gl.RED,
+				gl.RG,
 				gl.UNSIGNED_BYTE,
 				field.bytes,
 			);

@@ -10212,6 +10212,7 @@ fn at(c: vec2i) -> u32 {
 		const ignored = this.scene?.sketchIgnore;
 		const cloudStyles = cloudInkStyles(this.lighting?.clouds, WebGpuView.cloudLayers);
 		const clouded = cloudStyles.some((style) => style);
+		const styled = clouded || !!styles?.sets.length || !!settings.materials?.length;
 		// What a slot is worked out from beside the scene's: the settings it reads.
 		const key = JSON.stringify([
 			settings.materials ?? null,
@@ -10224,6 +10225,17 @@ fn at(c: vec2i) -> u32 {
 			settings.brushTexture,
 			// No lines, no strokes.
 			settings.lineWidth > 0 && settings.outlinesTransparency < 1,
+			// The page's own that a look holds beside its own: not asked where none has one.
+			styled
+				? [
+						...[settings.intensity, settings.boil, settings.lineDetail],
+						...[settings.outlinesTransparency, settings.shadingTransparency],
+						...[settings.colorTransparency, settings.aerialPerspective],
+						...[settings.hatchBy, settings.lineInk, settings.spotBlacks, settings.spotColor],
+						...[settings.palette, settings.duotoneDark, settings.duotoneLight],
+						...[settings.paperType, settings.paperColor],
+					]
+				: null,
 			clouded ? cloudStyles.map((style) => style ?? null) : null,
 		]);
 		let gpu = this.slotsGpu;
@@ -10251,7 +10263,12 @@ fn at(c: vec2i) -> u32 {
 					cloudInkSlots(style, (set) => table.slotFor(sets.push(set) - 1, 255)),
 				)
 			: null;
-		const lined = settings.lineWidth > 0 && settings.outlinesTransparency < 1;
+		// Lines somewhere: the page's, or those of a look that has them on a page without.
+		const lined =
+			settings.lineWidth > 0 &&
+			[settings, ...sets, ...(settings.materials ?? [])].some(
+				(of) => (of.outlinesTransparency ?? 1) < 1,
+			);
 		const setOf = new Map<number, number>();
 		const pairs = styles?.rows ?? [];
 		for (let i = 0; i + 1 < pairs.length; i += 2) setOf.set(pairs[i], pairs[i + 1]);
@@ -11821,8 +11838,9 @@ fn at(c: vec2i) -> u32 {
 				// A boil steps by the clock: this frame is its step's drawing, and
 				// the next step's is asked for when it is due. Nothing boiling, no
 				// clock is read and no frame asked for.
-				const time = pageBy.boil > 0 ? this.sketchClock() / 1000 : 0;
-				const wait = sketchbookBoilWait(pageBy, time);
+				const boil = Math.max(pageBy.boil, slotted?.table.boil ?? 0);
+				const time = boil > 0 ? this.sketchClock() / 1000 : 0;
+				const wait = sketchbookBoilWait({ boil, boilRate: pageBy.boilRate }, time);
 				clearTimeout(this.sketchTimer);
 				this.sketchTimer =
 					wait === null ? undefined : setTimeout(() => this.onRedraw?.(), wait + 1);

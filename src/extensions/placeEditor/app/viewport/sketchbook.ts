@@ -708,7 +708,10 @@ export function sketchbookBoil(
  * the view waits before it draws a page at rest again. Null where nothing
  * boils, and a page at rest is drawn once and left.
  */
-export function sketchbookBoilWait(settings: SketchbookSettings, time: number): number | null {
+export function sketchbookBoilWait(
+	settings: Pick<SketchbookSettings, "boil" | "boilRate">,
+	time: number,
+): number | null {
 	if (settings.boil <= 0) return null;
 	const rate = Math.max(settings.boilRate, 0.01);
 	const next = (Math.floor(Math.max(0, time) * rate) + 1) / rate;
@@ -943,12 +946,22 @@ export const SKETCHBOOK_SUN_BLOCK = 84;
 export const SKETCHBOOK_SLOTS = 32;
 export const SKETCHBOOK_KEPT_SLOT = SKETCHBOOK_SLOTS - 1;
 export const SKETCHBOOK_SLOT_STEP = 8;
-/** The floats a slot's settings take: see `Slot` in the page's shader. */
-export const SKETCHBOOK_SLOT_FLOATS = 24;
+/** The floats a slot's settings take: see SKETCHBOOK_SLOT_WGSL. */
+export const SKETCHBOOK_SLOT_FLOATS = 44;
 const SLOT_FLOATS = SKETCHBOOK_SLOT_FLOATS;
 
-/** Where slot 0 says that some slot has no lines (LineStyle None): see PAGE_SLOT. */
+/**
+ * Where slot 0 says what some slot asks for that the page does not: no lines
+ * (LineStyle None: see PAGE_SLOT), a LineDetail of its own (the edges are
+ * found by the slots then: sketchbookEdgesWgsl), and to be hatched by light
+ * (HatchBy Light: the sun's maps are bound).
+ */
 const ANY_UNLINED = 13;
+const ANY_DETAILED = 14;
+const ANY_BY_LIGHT = 15;
+/** Where a slot's boil is, and where the rest it shares with the page begins: see `lookBlock`. */
+const SLOT_BOIL = 23;
+const SLOT_LOOK = 24;
 
 /** The line controls' items as the shaders are told them: each its place here. */
 export const SKETCHBOOK_LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
@@ -1021,6 +1034,74 @@ function linesBlock(c: SketchbookLineControls): number[] {
 	];
 }
 
+/** How much of a layer its transparency leaves, 0 to 1. */
+const laidBy = (transparency: number) => 1 - Math.min(1, Math.max(0, transparency));
+
+/**
+ * What a look has of the effect's other settings, worked out whole over the
+ * page's, as a slot's last twenty floats: a slot that says nothing of one
+ * holds the page's own number, to the bit, so nothing in the shader asks
+ * whose it is. How much of the picture is the page, and of the hatching, the
+ * colour and the lines how much is laid; the hatching's strength, whether it
+ * is by light, LineInk and the aerial perspective; the spot blacks' ink and
+ * share; the palette, as the page's uniforms have it (`paletteBlock`); and
+ * what LineDetail makes of the edges.
+ */
+function lookBlock(settings: SketchbookSettings, own: SketchbookMaterialSettings): number[] {
+	const unit = (v: number) => Math.min(1, Math.max(0, v));
+	const s = {
+		...settings,
+		palette: own.palette ?? settings.palette,
+		duotoneDark: [...(own.duotoneDark ?? settings.duotoneDark)],
+		duotoneLight: [...(own.duotoneLight ?? settings.duotoneLight)],
+		lineDetail: own.lineDetail ?? settings.lineDetail,
+	};
+	const shading = laidBy(own.shadingTransparency ?? s.shadingTransparency);
+	const detail = sketchbookLineDetail(s);
+	return [
+		own.intensity === undefined ? s.intensity : unit(own.intensity),
+		shading,
+		laidBy(own.colorTransparency ?? s.colorTransparency),
+		laidBy(own.outlinesTransparency ?? s.outlinesTransparency),
+		shading <= 0 ? 0 : s.hatching,
+		(own.hatchBy ?? s.hatchBy) === "Light" ? 1 : 0,
+		Math.max(0, SKETCHBOOK_LINE_INKS.indexOf(own.lineInk ?? s.lineInk)),
+		unit(own.aerialPerspective ?? s.aerialPerspective),
+		...(own.spotColor ?? s.spotColor).slice(0, 3),
+		unit(own.spotBlacks ?? s.spotBlacks),
+		...paletteBlock(s),
+		detail.creases,
+		detail.colorEdges,
+		detail.bend,
+		detail.folds,
+	];
+}
+
+/**
+ * A palette as the page is told it: its place in its list (0 the page's own
+ * colours), its two colours, each three bytes in one number, and the
+ * luminance it reads as bare paper: the paper's as it is set, so a darker
+ * type of paper is a darker sheet in the palette's colours too. A cyanotype's
+ * paper is its blue whatever the type, so its measure is the type's own.
+ */
+function paletteBlock(s: SketchbookSettings): [number, number, number, number] {
+	const colours = sketchbookPalette(s);
+	if (!colours) return [0, 0, 0, 0];
+	const luminance = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+	const tint = (SKETCHBOOK_PAPERS[s.paperType] ?? SKETCHBOOK_PAPERS.Sketchbook).tint;
+	const bare = luminance(
+		s.palette === "Cyanotype"
+			? s.paperColor.map((c, k) => Math.fround(Math.min(1, c * tint[k])))
+			: s.paperColor,
+	);
+	return [
+		SKETCHBOOK_PALETTES.indexOf(s.palette),
+		packed(colours.dark),
+		packed(colours.light),
+		Math.max(bare, 0.05),
+	];
+}
+
 /** What Wash makes of the hand's other shares, each as the defaults have them at the default Wash. */
 function washHand(wash: number): { lift: number; bands: number; pigment: number } {
 	const d = SKETCHBOOK_DEFAULTS;
@@ -1047,9 +1128,10 @@ function washHand(wash: number): { lift: number; bands: number; pigment: number 
  * drawn as the page and counted in `over`.
  *
  * A slot holds what of the page it changes (the ink, the line style, the
- * hatching, the shading, the wash, each marked its own or the page's) and
- * its line controls worked out whole; slot 0's line controls are the
- * page's, which the strokes read for a part with no slot.
+ * hatching, the shading, the wash, each marked its own or the page's), and
+ * its line controls and the effect's other settings worked out whole
+ * (`lookBlock`); slot 0's are the page's, whose line controls the strokes
+ * read for a part with no slot.
  */
 export class SketchbookSlotTable {
 	/** The slots' settings as the shaders are told them. */
@@ -1058,6 +1140,8 @@ export class SketchbookSlotTable {
 	over = 0;
 	/** Slots handed out, the page's and the kept one not counted. */
 	looks = 0;
+	/** The most any look boils, its own or the page's: whether the view steps a boil at all. */
+	boil: number;
 	private readonly materials = new Map<number, SketchbookMaterialSettings>();
 	private readonly seen = new Map<number, number>();
 	private readonly keys = new Map<string, number>();
@@ -1071,6 +1155,9 @@ export class SketchbookSlotTable {
 			if (m.row >= 0 && m.row <= 255 && !this.materials.has(m.row)) this.materials.set(m.row, m);
 		const page = sketchbookLineControls(settings);
 		this.block.set([0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, ...linesBlock(page)], 0);
+		this.boil = Math.min(1, Math.max(0, settings.boil));
+		this.block[SLOT_BOIL] = this.boil;
+		this.block.set(lookBlock(settings, {}), SLOT_LOOK);
 		// The kept slot: nothing of it is read but that it is kept.
 		this.block[SKETCHBOOK_KEPT_SLOT * SLOT_FLOATS + 7] = 1;
 	}
@@ -1126,10 +1213,13 @@ export class SketchbookSlotTable {
 				? SKETCHBOOK_NO_LINES
 				: SKETCHBOOK_LINE_STYLES.indexOf(m.lineStyle);
 		out.splice(16, 8, ...linesBlock(sketchbookLineControls(this.settings, m)));
+		const boil = Math.min(1, Math.max(0, m.boil ?? this.settings.boil));
+		out[SLOT_BOIL] = boil;
+		out.splice(SLOT_LOOK, SLOT_FLOATS - SLOT_LOOK, ...lookBlock(this.settings, m));
 		// The page's own look: no slot.
 		let page = true;
 		for (let k = 0; k < SLOT_FLOATS && page; k++)
-			page = k === ANY_UNLINED || Math.fround(out[k]) === this.block[k];
+			page = (k >= ANY_UNLINED && k <= ANY_BY_LIGHT) || Math.fround(out[k]) === this.block[k];
 		if (page) return 0;
 		const key = out.join(",");
 		const known = this.keys.get(key);
@@ -1144,6 +1234,9 @@ export class SketchbookSlotTable {
 		}
 		this.block.set(out, next * SLOT_FLOATS);
 		if (m.lineStyle === "None") this.block[ANY_UNLINED] = 1;
+		if (m.lineDetail !== undefined) this.block[ANY_DETAILED] = 1;
+		if (m.hatchBy === "Light") this.block[ANY_BY_LIGHT] = 1;
+		this.boil = Math.max(this.boil, boil);
 		this.keys.set(key, next);
 		this.looks = next;
 		return next;
@@ -1350,7 +1443,7 @@ export function sketchbookUniforms(
 	// out is told as none, so its strokes are not worked out to be thrown
 	// away; and a line takes less of the colour under it as that colour
 	// goes, or a drawing with no colour would have coloured lines.
-	const laid = (transparency: number) => 1 - Math.min(1, Math.max(0, transparency));
+	const laid = laidBy;
 	const fade = sketchbookEdgeFade(s.edgeFade);
 	if (laid(s.shadingTransparency) <= 0) out[44] = 0;
 	out[35] *= laid(s.colorTransparency);
@@ -1382,21 +1475,8 @@ export function sketchbookUniforms(
 		84,
 	);
 	const within = (v: number) => Math.min(1, Math.max(0, v));
-	// The palette's two colours, and what luminance it reads as bare paper:
-	// the paper's as it is set, so a darker type of paper is a darker sheet in
-	// the palette's colours too. A cyanotype's paper is its blue whatever the
-	// type, so its measure is the type's own.
-	const colours = sketchbookPalette(s);
-	const luminance = (c: number[]) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-	const bare = luminance(
-		s.palette === "Cyanotype" ? Array.from(out.subarray(28, 31)) : s.paperColor,
-	);
-	out.set(
-		colours
-			? [SKETCHBOOK_PALETTES.indexOf(s.palette), packed(colours.dark), packed(colours.light)]
-			: [0, 0, 0],
-		88,
-	);
+	const [palette, paletteDark, paletteLight, bare] = paletteBlock(s);
+	out.set([palette, paletteDark, paletteLight], 88);
 	out[91] = within(s.spotBlacks);
 	// Where the focus lines run to, x and y each twelve bits of one number,
 	// from half a screen before the screen to half a screen past it: in 4094
@@ -1409,7 +1489,7 @@ export function sketchbookUniforms(
 			lines,
 			lines > 0 ? twelve(focus.x) * 4096 + twelve(focus.y) : 0,
 			lines > 0 ? focus.radius : 0,
-			colours ? Math.max(bare, 0.05) : 0,
+			bare,
 		],
 		92,
 	);
@@ -1464,6 +1544,31 @@ export function sketchbookUniforms(
 	out[148] = fade.grow;
 	return out;
 }
+
+/**
+ * What a page's slots ask of its uniforms beyond its own settings, told to
+ * its block: where this step's drawing reads its waver for a boil of 1, and
+ * the hatching's share, for looks with a Boil of their own; how much a line
+ * takes the colour under it, for looks with less or more of that colour; and
+ * that the sun's maps are there, for looks hatched by light on a page by tone. The
+ * page's own numbers are left as they are.
+ */
+export function sketchbookSlotsTold(
+	out: Float32Array,
+	block: Float32Array,
+	settings: SketchbookSettings,
+	time: number,
+	shadowed: boolean,
+): Float32Array {
+	out.set([...sketchbookBoil({ ...settings, boil: 1 }, time).shift, settings.boilHatching], 149);
+	out[133] = settings.lineTint;
+	if (shadowed && block[ANY_BY_LIGHT] > 0.5) out[97] = 1;
+	return out;
+}
+
+/** Whether a page reads the sun's shadow maps: it is hatched by light, or some look of its slots is. */
+const readsSun = (settings: SketchbookSettings, block: Float32Array | null) =>
+	settings.hatchBy === "Light" || (block !== null && block[ANY_BY_LIGHT] > 0.5);
 
 /**
  * Where the horizon crosses the screen's middle for a view looking along
@@ -1928,7 +2033,9 @@ struct Sketch {
 	// The view and projection the frame before this one was drawn with, where
 	// the edges read that frame's lines while the camera moves.
 	before: mat4x4f,
-	// How much of a line is the frame before's, 0 at rest.
+	// How much of a line is the frame before's, 0 at rest; and for slots
+	// with a ColorTransparency of their own, how much a line takes the colour
+	// under it where that is laid whole (sketchbookSlotsTold).
 	trail: vec4f,
 	// A focus that is a ball: its middle, and 1; all 0 for a band.
 	focal: vec4f,
@@ -1940,6 +2047,8 @@ struct Sketch {
 	spot: vec4f,
 	// How far the edge fade's border has grown, from 0 to 1: under 1 a shape
 	// is drawn out toward the screen's edges and an edge's widths are less.
+	// Then, for slots with a boil of their own (sketchbookSlotsTold): where a
+	// boil of 1 reads its waver at this step, and the hatching's share.
 	edge: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
@@ -2030,6 +2139,33 @@ fn heldTo(c: vec3f, base: vec3f) -> vec3f {
 }
 `;
 
+/** A slot's settings (SketchbookSlotTable), SKETCHBOOK_SLOT_FLOATS of them, as every step that reads slots has them. */
+export const SKETCHBOOK_SLOT_WGSL = /* wgsl */ `struct Slot {
+	// The ink, and whether it is this look's own.
+	ink: vec4f,
+	// The hatching's style and the shading's, each under 0 for the page's own; whether the wash is its own; whether it is kept as the frame has it.
+	style: vec4f,
+	// Wash, bands, pigment, lift.
+	wash: vec4f,
+	// The line style, under 0 for the page's own, and past the last for none; and of slot 0, whether any slot's is none, has a detail of its own, or is hatched by light.
+	pen: vec4f,
+	// The line controls, read by the strokes (sketchStrokes.ts): extent, fade, its length, overshoot.
+	lines: vec4f,
+	// Pressure, a brush's texture, whether its parts draw strokes; and how far it boils.
+	press: vec4f,
+	// From here each is the page's where the look says nothing of it.
+	// How much of the picture is the page; and how much is laid of the hatching, the colour and the lines.
+	layers: vec4f,
+	// The hatching's strength, whether it is by light, LineInk, and the aerial perspective.
+	shade: vec4f,
+	// The spot blacks' ink, and how much of the shade is filled.
+	spot: vec4f,
+	// The palette, its two colours, and the luminance it reads as bare paper: see Sketch.palette and Sketch.focus.w.
+	palette: vec4f,
+	// What LineDetail makes of the edges: creases, colour edges, how sharp a fold must be, how far one seen edge-on is a silhouette.
+	detail: vec4f,
+}`;
+
 /** The place's depth as a step reads it: every sample kept, or one a pixel. Sample 0 is read either way. */
 function depthIn(samples: number): string {
 	return `@group(0) @binding(1) var depthIn: ${
@@ -2060,14 +2196,61 @@ function depthIn(samples: number): string {
  * and draws no crease; a pixel beside a nearer surface that ends within
  * those five widths is beside one, and draws nothing. What is left is the
  * part's own edge pixels: two fine lines, or one where it is narrower still.
+ *
+ * `slotted`: the edges where a look has a LineDetail of its own. The one
+ * thing of a line that must be asked as it is found: what a fold draws is
+ * not in the target apart from what a silhouette does. Read at the line's
+ * owner, the nearest of the five taps, as the page reads the rest. A module
+ * of its own, made the first time one is asked for.
  */
-export function sketchbookEdgesWgsl(samples = 1): string {
+export function sketchbookEdgesWgsl(samples = 1, slotted = false): string {
+	const text = edgesWgsl(samples, slotted);
+	if (!slotted) return text;
+	const from = text.indexOf(SKETCHBOOK_EDGES_BY_SLOT) + SKETCHBOOK_EDGES_BY_SLOT.length;
+	const own = EDGES_OWN.reduce((done, [was, now]) => done.replaceAll(was, now), text.slice(from));
+	return text.slice(0, from) + own;
+}
+
+/** What LineDetail is told by, and the name SKETCHBOOK_EDGES_BY_SLOT gives the owner's own. */
+const EDGES_OWN: readonly [string, string][] = [
+	["sk.line.z", "detailNow.x"],
+	["sk.line.w", "detailNow.y"],
+	["sk.pen.y", "detailNow.z"],
+	["sk.pen.w", "detailNow.w"],
+];
+
+export const SKETCHBOOK_EDGES_BY_SLOT = /* wgsl */ `	var detailNow = vec4f(sk.line.zw, sk.pen.yw);
+	{
+		var owner = p;
+		if (most > c) {
+			owner = p + select(
+				select(vec2i(0, select(reach, -reach, u >= d)), vec2i(reach, 0), r >= max(u, d)),
+				vec2i(-reach, 0),
+				l >= max(r, max(u, d)),
+			);
+		}
+		let tag = textureLoad(slotIn, clamp(owner, vec2i(0), vec2i(textureDimensions(slotIn)) - 1), 0);
+		let slot = i32(tag.r / max(tag.a, 1e-4) * ${(255 / SKETCHBOOK_SLOT_STEP).toFixed(4)} + 0.5);
+		if (slot > 0 && slot < ${SKETCHBOOK_KEPT_SLOT} && tag.a >= 0.5) {
+			detailNow = slots[slot].detail;
+		}
+	}
+`;
+
+function edgesWgsl(samples: number, slotted: boolean): string {
 	return /* wgsl */ `${SKETCHBOOK_COMMON}
 ${depthIn(samples)}
 @group(0) @binding(2) var colourIn: texture_2d<f32>;
 @group(0) @binding(3) var edgesBefore: texture_2d<f32>;
 @group(0) @binding(4) var filtered: sampler;
-
+${
+	slotted
+		? `${SKETCHBOOK_SLOT_WGSL}
+@group(0) @binding(5) var slotIn: texture_2d<f32>;
+@group(0) @binding(6) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
+`
+		: ""
+}
 struct Edges {
 	@location(0) edge: vec4f,
 	@location(1) depth: vec4f,
@@ -2112,7 +2295,7 @@ fn behind(a: f32, b: f32, by: f32) -> f32 {
 	if (most <= 0.0) {
 		return Edges(vec4f(0.0, 0.5, 0.5, 0.0), vec4f(0.0));
 	}
-	let bentAcross = l + r - 2.0 * c;
+${slotted ? SKETCHBOOK_EDGES_BY_SLOT : ""}	let bentAcross = l + r - 2.0 * c;
 	let bentDown = u + d - 2.0 * c;
 	let by = 1.0 / most / (sk.eye.w * f32(reach));
 	let bend = (abs(bentAcross) + abs(bentDown)) * by;
@@ -2527,24 +2710,23 @@ const styleConstants = (prefix: string, names: readonly string[]) =>
  * and wide as the view's composite reads it.
  */
 const PAGE_EXTENDED_BINDINGS = /* wgsl */ `
-struct Slot {
-	// The ink, and whether it is this look's own.
-	ink: vec4f,
-	// The hatching's style and the shading's, each under 0 for the page's own; whether the wash is its own; whether it is kept as the frame has it.
-	style: vec4f,
-	// Wash, bands, pigment, lift.
-	wash: vec4f,
-	// The line style, under 0 for the page's own, and past the last for none; and of slot 0, whether any slot's is none.
-	pen: vec4f,
-	// The line controls, read by the strokes (sketchStrokes.ts): extent, fade, its length, overshoot.
-	lines: vec4f,
-	// Pressure, a brush's texture, whether its parts draw strokes.
-	press: vec4f,
-}
+${SKETCHBOOK_SLOT_WGSL}
 @group(0) @binding(10) var slotIn: texture_2d<f32>;
 @group(0) @binding(11) var<uniform> slots: array<Slot, ${SKETCHBOOK_SLOTS}>;
 @group(0) @binding(12) var glowIn: texture_2d<f32>;
 @group(0) @binding(13) var glowWide: texture_2d<f32>;
+
+/** How far this pixel boils, as Sketch.boil: the page's, or its look's own. */
+var<private> boilNow: vec4f;
+
+// A look's boil as Sketch.boil has the page's: the page's own numbers where it boils as far.
+fn boilOf(amount: f32) -> vec4f {
+	let page = sk.boil;
+	if (amount == page.x) {
+		return page;
+	}
+	return vec4f(amount, sk.edge.yz * amount, select(0.0, sk.edge.w, amount > 0.0));
+}
 
 // Whether a pixel shows a surface nearer than another whose LineStyle is None.
 fn unlinedAt(p: vec2i, than: f32) -> bool {
@@ -2565,7 +2747,8 @@ fn unlinedAt(p: vec2i, than: f32) -> bool {
  * otherwise. A pixel a look holds half of or more is drawn its way; what
  * is kept is kept by its share.
  *
- * A line's own settings (its ink, its style) are its owner's: the nearer of
+ * A line's own settings (its ink, its style, how much of it is laid, its
+ * boil and its palette) are its owner's: the nearer of
  * the two surfaces it parts, as the edges have it (sketchbookEdgesWgsl's
  * lineDepth). So the line round a part on the floor is the part's, though
  * half its pixels are the floor's. The owner is found again here from the
@@ -2580,6 +2763,12 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 	var washNow = sk.wash;
 	var bandsNow = sk.hatch.z;
 	var keptHere = 0.0;
+	// The settings a slot holds whole, as Slot has them: the page's here.
+	var layersNow = vec4f(sk.style.z, sk.layers.y, sk.layers.z, sk.layers.x);
+	var shadeNow = vec4f(sk.hatch.x, sk.light.x, sk.spot.w, sk.light.z);
+	var spotNow = vec4f(sk.spot.rgb, sk.palette.w);
+	var paletteNow = vec4f(sk.palette.xyz, sk.focus.w);
+	boilNow = sk.boil;
 	if (slot > 0 && slot < ${SKETCHBOOK_SLOTS} && tagged.r > 0.0) {
 		let mine = slots[slot];
 		if (mine.style.w > 0.5) {
@@ -2600,11 +2789,22 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 				washNow = vec4f(mine.wash.x, washNow.y, mine.wash.z, mine.wash.w);
 				bandsNow = mine.wash.y;
 			}
+			layersNow = mine.layers;
+			shadeNow = mine.shade;
+			spotNow = mine.spot;
+			paletteNow = mine.palette;
+			boilNow = boilOf(mine.press.w);
 		}
 	}
 	var lineInk = sk.ink.rgb;
 	var penNow = sk.pen.x;
 	var lineOn = 1.0;
+	var linesLaid = sk.layers.x;
+	var lineTint = sk.ink.a;
+	var lineContrast = sk.spot.w;
+	var lineAerial = sk.light.z;
+	var lineBoil = sk.boil;
+	var linePalette = vec4f(sk.palette.xyz, sk.focus.w);
 	{
 		let most = vec2i(textureDimensions(depthKept)) - 1;
 		let here = vec2i(at.xy);
@@ -2632,6 +2832,14 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 			if (theirs.pen.x >= 0.0) {
 				penNow = theirs.pen.x;
 			}
+			linesLaid = theirs.layers.w;
+			if (theirs.layers.z != sk.layers.z) {
+				lineTint = sk.trail.y * theirs.layers.z;
+			}
+			lineContrast = theirs.shade.z;
+			lineAerial = theirs.shade.w;
+			lineBoil = boilOf(theirs.press.w);
+			linePalette = theirs.palette;
 			if (theirs.pen.x > ${SKETCHBOOK_NO_LINES}.0 - 0.5) {
 				// LineStyle None: no lines on it, in no pen.
 				penNow = 0.0;
@@ -2658,8 +2866,7 @@ const PAGE_SLOT = /* wgsl */ `	let tagged = textureLoad(slotIn, min(vec2i(at.xy)
 
 /**
  * The page's own lines reading a pixel's settings where they read the
- * page's: each of the five a material may have of its own, by the name
- * PAGE_SLOT gives it. Said to the text and not by a copy of the settings
+ * page's: each a look may have of its own, by the name PAGE_SLOT gives it. Said to the text and not by a copy of the settings
  * under their own name, which is shorter: a copy is one value to the
  * compiler, so the torn edge's slope, which is asked of the GPU and so may
  * be reached only by what is the same at every pixel, would be refused for
@@ -2671,7 +2878,49 @@ const PAGE_OWN: readonly [string, string][] = [
 	["sk.style.y", "styleNow.y"],
 	["sk.wash.", "washNow."],
 	["sk.hatch.z", "bandsNow"],
+	["sk.style.z", "layersNow.x"],
+	["sk.layers.x", "linesLaid"],
+	["sk.layers.y", "layersNow.y"],
+	["sk.layers.z", "layersNow.z"],
+	["sk.hatch.x", "shadeNow.x"],
+	["sk.light.x", "shadeNow.y"],
+	["sk.spot.w", "shadeNow.z"],
+	["sk.light.z", "shadeNow.w"],
+	["sk.spot.rgb", "spotNow.rgb"],
+	["sk.palette.w", "spotNow.w"],
+	["sk.palette.", "paletteNow."],
+	["sk.focus.w", "paletteNow.w"],
+	["sk.boil.", "boilNow."],
 ];
+
+/** The same for the lines' own part of the page, whose settings are their owner's (PAGE_SLOT). */
+const LINES_OWN: readonly [string | RegExp, string][] = [
+	["i32(sk.pen.x + 0.5)", "i32(penNow + 0.5)"],
+	["sk.ink.rgb", "lineInk"],
+	["sk.ink.a", "lineTint"],
+	["sk.spot.w", "lineContrast"],
+	["sk.light.z", "lineAerial"],
+	[/\bstray\b/g, "lineStray"],
+	[/\bhand\b/g, "lineHand"],
+	[/\blifted\b/g, "lineLifted"],
+];
+
+/** Before the lines: the hand's waver and lifts again, where a line's owner boils other than what lies here. */
+const PAGE_LINES_BOIL = /* wgsl */ `	var lineHand = hand;
+	var lineStray = stray;
+	var lineLifted = lifted;
+	if (any(lineBoil.xyz != boilNow.xyz)) {
+		lineHand = sk.line.y * (1.0 - sk.style.w) + lineBoil.x * 0.3;
+		lineStray = (twoNoises(q * 0.035 + lineBoil.yz) - 0.5) * lineHand * 5.0 * unit;
+		lineLifted = twoNoises(q * 0.05 + 3.3 + lineBoil.yz).x * 0.6 + twoNoises(q * 0.21 + lineBoil.yz).y * 0.4;
+	}
+`;
+
+/** After them: a pixel that is line more than not is in its owner's palette, so an outline is not half in each. */
+const PAGE_LINES_PALETTE = /* wgsl */ `	if (ink * laid * linesLaid > 0.5) {
+		paletteNow = linePalette;
+	}
+`;
 
 /**
  * Neon's glow as a bloom: its colour bled into the wet paper round it. Read
@@ -2739,13 +2988,20 @@ export function sketchbookPageWgsl(extended = false): string {
 	const linesTo = page.indexOf(PAGE_LINES_TO, linesFrom);
 	const own = (text: string) =>
 		PAGE_OWN.reduce((done, [was, now]) => done.replaceAll(was, now), text);
-	const lines = page
-		.slice(linesFrom, linesTo)
-		.replace("i32(sk.pen.x + 0.5)", "i32(penNow + 0.5)")
-		.replace(PAGE_LINE_STRENGTH, `${PAGE_LINE_STRENGTH.slice(0, -1)} * lineOn;`)
-		.replaceAll("sk.ink.rgb", "lineInk");
+	const lines = LINES_OWN.reduce(
+		(done, [was, now]) => done.replaceAll(was, now),
+		page
+			.slice(linesFrom, linesTo)
+			.replace(PAGE_LINE_STRENGTH, `${PAGE_LINE_STRENGTH.slice(0, -1)} * lineOn;`),
+	);
 	return (
-		page.slice(0, from) + own(page.slice(from, linesFrom)) + own(lines) + own(page.slice(linesTo))
+		// The marks' functions, before the page's own: a boil is the look's there too.
+		page.slice(0, from).replaceAll("sk.boil.", "boilNow.") +
+		own(page.slice(from, linesFrom)) +
+		PAGE_LINES_BOIL +
+		own(lines) +
+		PAGE_LINES_PALETTE +
+		own(page.slice(linesTo))
 	);
 }
 
@@ -4528,6 +4784,8 @@ export interface SketchbookBuilt {
 	pipelines: SketchbookPipelines;
 	paper: Uint8Array;
 	wide?: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout };
+	/** The edges found by the slots, once a look has had a LineDetail of its own. */
+	detailed?: GPURenderPipeline;
 }
 
 /**
@@ -4584,6 +4842,8 @@ export class SketchbookPasses {
 	private targets: SketchbookTargets | null = null;
 	/** What the page's pipelines are made for, kept for the extended page's. */
 	private readonly made: { format: GPUTextureFormat; within?: Within; later: boolean };
+	/** Samples a pixel of the depth read. */
+	private readonly samples: number;
 	/** What `build` made away from the frame: see `reusable`. */
 	private readonly builtWith: SketchbookBuilt | null;
 	/**
@@ -4597,8 +4857,12 @@ export class SketchbookPasses {
 		const wide = this.wide
 			? { pipeline: this.wide.pipeline, layout: this.wide.layout }
 			: built.wide;
-		return wide ? { ...built, wide } : built;
+		const detailed = this.detailed ?? built.detailed;
+		return { ...built, ...(wide ? { wide } : {}), ...(detailed ? { detailed } : {}) };
 	}
+	/** The edges by the slots (`sketchbookEdgesWgsl`), made when a look first has a LineDetail of its own; and being made. */
+	private detailed: GPURenderPipeline | null = null;
+	private detailing: Promise<void> | null = null;
 	/** The extended page (`sketchbookPageWgsl`), its layout and the slots' settings: made when a page first asks. */
 	private wide: {
 		pipeline: GPURenderPipeline;
@@ -4680,6 +4944,8 @@ export class SketchbookPasses {
 		};
 		this.made = { format, within, later: !!built };
 		this.builtWith = built ?? null;
+		this.samples = samples;
+		this.detailed = built?.detailed ?? null;
 		if (built?.wide)
 			this.wide = {
 				...built.wide,
@@ -4740,9 +5006,36 @@ export class SketchbookPasses {
 		return this.wide;
 	}
 
-	/** Whatever of the passes is being made away from the frame, made: the extended page. */
-	settled(): Promise<void> {
-		return this.widening ?? Promise.resolve();
+	/** The edges found by the slots; null while they build, when a line is found by the page's LineDetail. */
+	private edgesBySlot(): GPURenderPipeline | null {
+		if (this.detailed || this.detailing) return this.detailed;
+		const d = this.device;
+		const module = d.createShaderModule({ code: sketchbookEdgesWgsl(this.samples, true) });
+		const described: GPURenderPipelineDescriptor = {
+			layout: "auto",
+			vertex: { module, entryPoint: "vsSketch" },
+			fragment: {
+				module,
+				entryPoint: "fsEdges",
+				targets: [{ format: TARGET }, { format: "r32float" }],
+			},
+		};
+		if (this.made.later)
+			this.detailing = d.createRenderPipelineAsync(described).then(
+				(made) => {
+					if (this.gone) return;
+					this.detailed = made;
+					this.onMade?.();
+				},
+				() => undefined,
+			);
+		else this.detailed = d.createRenderPipeline(described);
+		return this.detailed;
+	}
+
+	/** Whatever of the passes is being made away from the frame, made: the extended page, and the edges by the slots. */
+	async settled(): Promise<void> {
+		await Promise.all([this.widening, this.detailing]);
 	}
 
 	/** A paper's texels as a texture, kept for every page on that type of paper. */
@@ -4945,13 +5238,14 @@ export class SketchbookPasses {
 		const keeping = sketchbookKeeping(settings.selection, picked);
 		const spreading =
 			settings.edgeFadeShape === "Selection" && settings.edgeFade > 0 && (!!mask || !!boxes);
-		// The sun's maps only for a page that reads them: any other is given the blank.
-		const sun = settings.hatchBy === "Light" ? (from.sun ?? null) : null;
 		// The extended page, where there are slots to read or a glow to paint.
 		const slotted = extras?.slots ?? null;
 		const glow =
 			settings.neonBloom > 0 && extras?.glow && extras.glow.gain > 0 ? extras.glow : null;
 		const wide = slotted || glow ? this.extended() : null;
+		const slotBlock = wide && slotted ? (extras?.block ?? sketchbookSlots(settings).block) : null;
+		// The sun's maps only for a page that reads them: any other is given the blank.
+		const sun = readsSun(settings, slotBlock) ? (from.sun ?? null) : null;
 		// The frame before's lines, while the camera moves and these targets
 		// drew it: its edges kept aside, and this frame's drawn into the other.
 		// At rest none is read, and a line is this frame's alone.
@@ -4968,20 +5262,14 @@ export class SketchbookPasses {
 			trail = { viewProjection: before, weight: SKETCHBOOK_TRAIL * moving };
 		}
 		t.drawn = { at: this.pages++, viewProjection: Float32Array.from(frame.viewProjection) };
-		if (wide && slotted)
-			d.queue.writeBuffer(
-				wide.slots,
-				0,
-				(extras?.block ?? sketchbookSlots(settings).block) as Float32Array<ArrayBuffer>,
-			);
-		d.queue.writeBuffer(
-			this.uniforms,
-			0,
-			sketchbookTrail(
-				sketchbookUniforms(settings, frame, keeping, spreading, wide ? glow : null, !!sun),
-				trail,
-			) as Float32Array<ArrayBuffer>,
+		if (wide && slotBlock)
+			d.queue.writeBuffer(wide.slots, 0, slotBlock as Float32Array<ArrayBuffer>);
+		const told = sketchbookTrail(
+			sketchbookUniforms(settings, frame, keeping, spreading, wide ? glow : null, !!sun),
+			trail,
 		);
+		if (slotBlock) sketchbookSlotsTold(told, slotBlock, settings, frame.time ?? 0, !!sun);
+		d.queue.writeBuffer(this.uniforms, 0, told as Float32Array<ArrayBuffer>);
 		const pass = (
 			name: Parameters<SketchbookStamp>[0],
 			pipeline: GPURenderPipeline,
@@ -5014,9 +5302,14 @@ export class SketchbookPasses {
 		};
 		const depth = { binding: 1, resource: from.depth };
 		const filtered = { binding: 3, resource: this.sampler };
+		// Found by the slots where a look has a LineDetail of its own. Only a
+		// part has one, so the slots' target is drawn by here; the clouds', which
+		// it is given after the edges, have none.
+		const bySlot =
+			wide && slotted && slotBlock && slotBlock[ANY_DETAILED] > 0.5 ? this.edgesBySlot() : null;
 		pass(
 			"edges",
-			this.edges,
+			bySlot ?? this.edges,
 			[t.edges.createView(), t.depth.createView()],
 			[
 				depth,
@@ -5026,6 +5319,12 @@ export class SketchbookPasses {
 					resource: trail && t.edgesBefore ? t.edgesBefore.createView() : this.blank.createView(),
 				},
 				{ binding: 4, resource: this.sampler },
+				...(bySlot && wide && slotted
+					? [
+							{ binding: 5, resource: slotted },
+							{ binding: 6, resource: { buffer: wide.slots } },
+						]
+					: []),
 			],
 		);
 		extras?.clouds?.(encoder, { edges: t.edges, depth: t.depth });

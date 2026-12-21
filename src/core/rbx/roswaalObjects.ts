@@ -298,6 +298,22 @@ export const CLOUD_TYPES = [
 	"Cirrus",
 	"Cirrostratus",
 ] as const;
+// Cyanotype: the photographic process blueprints were printed by.
+const SKETCHBOOK_PALETTES = [
+	"Natural",
+	"Sepia",
+	"Cyanotype",
+	"Duotone",
+	"Monochrome",
+	"Sanguine",
+	"Risograph",
+	"Pastel",
+	"Moonlight",
+	"Vintage",
+];
+// Each first as the page was drawn before there was a choice.
+const HATCH_BY = ["Tone", "Light"];
+const LINE_INKS = ["Fixed", "Contrast"];
 const LINE_FADES = ["None", "Ends", "Centre"];
 const LINE_PRESSURES = ["Even", "Taper", "Swell"];
 const BRUSH_TEXTURES = ["Smooth", "Dry", "Wet"];
@@ -352,7 +368,101 @@ function perPartSettings(
 		"LinePressure",
 		"BrushTexture",
 		"HatchStyle",
+		"OverrideLineDetail",
+		"LineDetail",
+		"HatchBy",
+		"OverrideSpotBlacks",
+		"SpotBlacks",
+		"OverrideSpotColor",
+		"SpotColor",
+		"OverrideShadingTransparency",
+		"ShadingTransparency",
 	]);
+	/** A share, 0 to 1, with its switch. */
+	const share = (
+		name: string,
+		byDefault: number,
+		description: string,
+		also: readonly RoswaalCondition[] = [],
+	): RoswaalSetting[] => [
+		override(name, also),
+		{
+			name,
+			appliesWhen: overridden(name, also),
+			kind: "number",
+			default: byDefault,
+			min: 0,
+			max: 1,
+			description: `${description}, with Override${name} on.`,
+		},
+	];
+	const ink = (
+		name: string,
+		byDefault: [number, number, number],
+		description: string,
+		also: readonly RoswaalCondition[] = [],
+	): RoswaalSetting[] => [
+		override(name, also),
+		{
+			name,
+			appliesWhen: overridden(name, also),
+			kind: "color",
+			default: byDefault,
+			description: `${description}, with Override${name} on.`,
+		},
+	];
+	const duotone: readonly RoswaalCondition[] = [{ setting: "Palette", is: ["Inherit", "Duotone"] }];
+	// The effect's other settings that a pixel can be told by what it shows
+	// (sketchbook.ts's SketchbookSlotTable). The rest are the sheet's, the
+	// screen's or the sky's; and Reflections is laid before there is a page,
+	// by the place's own shader, one share for all of it.
+	const others: RoswaalSetting[] = [
+		...share("Intensity", 1, `How much of ${noun} is the page, over the frame as it was`),
+		{
+			name: "LineInk",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...LINE_INKS],
+			default: "Inherit",
+			description: `What ${whose} lines and hatching are inked in; ${inherit}.`,
+		},
+		...share("LineDetail", 0.5, `How many of ${whose} creases are drawn beside its silhouette`),
+		...share("OutlinesTransparency", 0, `How far ${whose} lines are left out`),
+		{
+			name: "HatchBy",
+			appliesWhen: [notKept, { setting: "HatchStyle", isNot: ["None"] }],
+			kind: "enum",
+			items: ["Inherit", ...HATCH_BY],
+			default: "Inherit",
+			description: `What ${whose} shade is hatched by; ${inherit}.`,
+		},
+		...share("SpotBlacks", 0, `How much of ${whose} shade is filled with solid ink`),
+		...ink("SpotColor", [46, 38, 34], `The ink SpotBlacks fills ${whose} shade with`),
+		...share("ShadingTransparency", 0, `How far ${whose} hatching is left out`),
+		{
+			name: "Palette",
+			appliesWhen: [notKept],
+			kind: "enum",
+			items: ["Inherit", ...SKETCHBOOK_PALETTES],
+			default: "Inherit",
+			description: `The colours ${noun} is finished in; ${inherit}.`,
+		},
+		...ink(
+			"DuotoneDark",
+			[38, 34, 84],
+			"With Palette Duotone, the colour of the ink and the darkest tones",
+			duotone,
+		),
+		...ink(
+			"DuotoneLight",
+			[250, 226, 196],
+			"With Palette Duotone, the colour of the bare paper and the lightest tones",
+			duotone,
+		),
+		...share("ColorTransparency", 0, `How far ${whose} colour is left out`),
+		...share("AerialPerspective", 0, `How far ${noun} lightens with distance`),
+		...share("Boil", 0, `How far ${noun} is drawn anew at each step of the effect's BoilRate`),
+	];
 	const width: RoswaalSetting[] = [
 		{ ...override("LineWidth"), appliesTo: "clouds" },
 		{
@@ -475,6 +585,7 @@ function perPartSettings(
 			max: 1,
 			description: `How heavy the hand that paints ${noun}, with OverrideWash on.`,
 		},
+		...others,
 	];
 	return clouds
 		? all.map((setting) =>
@@ -486,7 +597,7 @@ function perPartSettings(
 /** The headings both per-part classes list their settings under: the effect's, as far as they go. */
 function perPartCategories(effect: readonly string[], clouds = false): RoswaalCategory[] {
 	return [
-		{ name: "Effect", settings: effect },
+		{ name: "Effect", settings: [...effect, "OverrideIntensity", "Intensity"] },
 		{
 			name: "Lines",
 			// Open with Effect: Effect alone holds little more than Keep.
@@ -496,6 +607,11 @@ function perPartCategories(effect: readonly string[], clouds = false): RoswaalCa
 				...(clouds ? ["OverrideLineWidth", "LineWidth"] : []),
 				"OverrideLineColor",
 				"LineColor",
+				"LineInk",
+				"OverrideLineDetail",
+				"LineDetail",
+				"OverrideOutlinesTransparency",
+				"OutlinesTransparency",
 				"OverrideLineExtent",
 				"LineExtent",
 				"LineFade",
@@ -507,8 +623,25 @@ function perPartCategories(effect: readonly string[], clouds = false): RoswaalCa
 				"BrushTexture",
 			],
 		},
-		{ name: "Hatching", settings: ["HatchStyle"] },
-		{ name: "Colour", settings: ["ShadingStyle", "OverrideWash", "Wash"] },
+		{
+			name: "Hatching",
+			settings: [
+				"HatchStyle",
+				"HatchBy",
+				...["OverrideSpotBlacks", "SpotBlacks", "OverrideSpotColor", "SpotColor"],
+				...["OverrideShadingTransparency", "ShadingTransparency"],
+			],
+		},
+		{
+			name: "Colour",
+			settings: [
+				...["ShadingStyle", "OverrideWash", "Wash", "Palette"],
+				...["OverrideDuotoneDark", "DuotoneDark", "OverrideDuotoneLight", "DuotoneLight"],
+				...["OverrideColorTransparency", "ColorTransparency"],
+			],
+		},
+		{ name: "Depth", settings: ["OverrideAerialPerspective", "AerialPerspective"] },
+		{ name: "Motion", settings: ["OverrideBoil", "Boil"] },
 	];
 }
 
@@ -923,19 +1056,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{
 				name: "Palette",
 				kind: "enum",
-				// Cyanotype: the photographic process blueprints were printed by.
-				items: [
-					"Natural",
-					"Sepia",
-					"Cyanotype",
-					"Duotone",
-					"Monochrome",
-					"Sanguine",
-					"Risograph",
-					"Pastel",
-					"Moonlight",
-					"Vintage",
-				],
+				items: SKETCHBOOK_PALETTES,
 				// The item's name on canary.418 and before.
 				was: [{ name: "Palette", values: { Blueprint: "Cyanotype" } }],
 				default: "Natural",
@@ -982,8 +1103,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					{ setting: "ShadingTransparency", below: 1 },
 				],
 				kind: "enum",
-				// Tone first: the page as it was drawn before there was a choice.
-				items: ["Tone", "Light"],
+				items: HATCH_BY,
 				default: "Tone",
 				description:
 					"What shade is hatched by: how dark the picture is, or the sun's light alone, so its shadows and the faces turned from it are hatched whatever their paint.",
@@ -1167,11 +1287,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: [46, 38, 34],
 				description: "The ink SpotBlacks fills the darkest shade with.",
 			},
-			// Fixed first: the lines as they were drawn before there was a choice.
 			{
 				name: "LineInk",
 				kind: "enum",
-				items: ["Fixed", "Contrast"],
+				items: LINE_INKS,
 				default: "Fixed",
 				description:
 					"What the lines and hatching are inked in: LineColor everywhere, or LineColor on light paint and its light counterpart, the same hue, on dark paint, so lines show on both.",

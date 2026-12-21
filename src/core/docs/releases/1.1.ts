@@ -9,6 +9,32 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.12",
+		date: "2026-12-21",
+		headline:
+			"Release candidate 12: Studio's colours and shade, more SketchbookStyle settings, grass under SketchbookEffect, and rain that stops at roofs.",
+		added: [
+			"SketchbookStyle and SketchbookMaterialProperties set more of SketchbookEffect's look for a part, model, material or cloud: Intensity, Palette, LineInk, LineDetail, HatchBy, SpotBlacks, SpotColor, Boil, AerialPerspective and the transparencies.",
+			"Grass is painted under a SketchbookEffect.",
+			"CrackedLava terrain glows from Level 22, by WebGPU.",
+			"The Rendering panel's views show terrain's water.",
+		],
+		changed: [
+			"Colours match Studio's more closely: vivid colours are deeper, and shade under open sky is bluer.",
+			"Places saved with Compatibility lighting are drawn in the Retro look, as Studio opens them. The file is unchanged.",
+			"An Altocumulus layer's outlines go round patches of cloud, not each small one.",
+		],
+		fixed: [
+			"Rain, snow and sleet stop at roofs, bridges and terrain, and blow in at doorways with the wind.",
+			"Caves and overhangs in terrain were as bright as open ground.",
+			"Ambient and OutdoorAmbient were too strong outdoors in 1.1.0-rc.11 where EnvironmentDiffuseScale is low, and its light on faces turned from the sun showed outside the Retro look.",
+			"Moving over grass no longer stalls the view for a moment.",
+			"Triangle density showed all terrain as the heaviest possible.",
+		],
+		watch: ["Ground under a Glass roof still looks wet.", "Expanded Terrain is not drawn."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.11",
 		date: "2026-12-21",
 		headline:

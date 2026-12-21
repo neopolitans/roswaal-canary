@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.164.0",
+	version: "0.165.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.165.0",
+			roswaal: "1.1.0-rc.12",
+			date: "2026-12-21",
+			text: "Display curve per channel, no colour matrices; sky fill, ambient (max of the two × 1.63) and shiftTint refitted in a normal place; sheen (EnvironmentSpecularScale) in lighting block in select's place, sunBack in sheen.w and Retro only; no LightingStyle and Technology missing or 2 → Retro, sun × 1.045. Lighting cells, coarse cells and the far box count terrain's boxes (boxesWith). weatherRoof.ts: 256² depth along the fall, read in the precipitation's vertex shader. terrainGlow.ts: CrackedLava terrain halo; grass drawn without depth under the page, tufts made 2 ms a frame. Sketchbook slots 44 floats, each look worked out whole; Altocumulus outlined round patches.",
+		},
 		{
 			version: "0.164.0",
 			roswaal: "1.1.0-rc.11",

@@ -63,6 +63,7 @@ import {
 	voxelStuds,
 } from "./terrainLod.js";
 import { type ChunkCache, chunkKey, groundLevel, type TerrainSource } from "./terrainMesh.js";
+import { FILL } from "./terrainShape.js";
 
 /** Terrain's water properties, as the file has them. Colour in sRGB, 0 to 1. */
 export interface WaterLook {
@@ -258,7 +259,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 					const m = chunk.uniform.material;
 					if (m === AIR) continue;
 					const into = m === WATER ? water : solid;
-					const d = OCCUPANCY[chunk.uniform.occupancy];
+					const d = (m === WATER ? OCCUPANCY : FILL)[chunk.uniform.occupancy];
 					if (m === WATER) any = true;
 					for (let z = z0; z < z1; z++)
 						for (let y = y0; y < y1; y++) {
@@ -282,7 +283,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 								any = true;
 								continue;
 							}
-							solid[to] = OCCUPANCY[occ[from]];
+							solid[to] = FILL[occ[from]];
 							const l = wet?.[from];
 							if (l) {
 								water[to] = OCCUPANCY[l];
@@ -898,7 +899,7 @@ function voxelsUnder(cache: ChunkCache, cx: number, cy: number, cz: number): Und
 			: voxelIndex(x - dx * CHUNK_SIZE, y - dy * CHUNK_SIZE, z - dz * CHUNK_SIZE);
 		const m = chunk.uniform ? chunk.uniform.material : chunk.material![i];
 		if (m === WATER) return sampleOf(0, 0, true);
-		const o = m === AIR ? 0 : OCCUPANCY[chunk.uniform?.occupancy ?? chunk.occupancy![i]];
+		const o = m === AIR ? 0 : FILL[chunk.uniform?.occupancy ?? chunk.occupancy![i]];
 		return sampleOf(o, 0, !!chunk.liquid?.[i]);
 	};
 }

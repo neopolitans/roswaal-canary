@@ -14,13 +14,15 @@
  * four cells round it in a quad, split the same way each time. The rule and
  * the split were fitted to heights read from Studio by raycasts (21 Dec
  * 2026: 0.004 studs off at the median over 256 studs of hills; counted as
- * ground past half full, as before, it lay 1.3 studs inside). Rock, which
- * Studio roughens, is drawn smooth. That is all: no table of
+ * ground past half full, as before, it lay 1.3 studs inside). Some
+ * materials then square or roughen it (terrainShape.ts). That is all: no table of
  * shapes by which neighbours are full, no second pass that moves a vertex,
  * no solving for where a vertex should be, and nothing finer than a cell.
  * Each vertex's normal is the occupancy's gradient there (central
  * differences at the cell's corners, blended by where the vertex sits),
- * and its material the fullest solid corner's.
+ * and its material the one with the most in the cell; a vertex its material
+ * moved is lit by the faces round it instead, and hard materials' faces
+ * each flat.
  *
  * Each chunk is meshed alone, with a border of voxels from its neighbours,
  * so it owns the quads of the edges that start inside it and its vertices
@@ -40,6 +42,16 @@ import {
 	VOXEL_STUDS,
 	WATER,
 } from "../../../core/rbx/terrain.js";
+import {
+	CORNER,
+	cellMaterial,
+	crossingMean,
+	FILL,
+	isCube,
+	isHard,
+	isShaped,
+	shapeVertex,
+} from "./terrainShape.js";
 
 /** Studs along a chunk's side. */
 export const CHUNK_STUDS = CHUNK_SIZE * VOXEL_STUDS;
@@ -211,12 +223,6 @@ const LEAD = 2;
 /** Cells along a side: min corners from -1 to CHUNK_SIZE - 1. */
 const CELLS = CHUNK_SIZE + 1;
 
-/** Occupancy by stored byte, as a fraction: Studio's `(q + 1) / 255`, 255 meaning full. */
-const OCCUPANCY = new Float32Array(256);
-// Filled by a loop, not Float32Array.from: built when the module loads, it must
-// work with any Float32Array the page has (tests/instancewords.test.ts swaps one in).
-for (let q = 0; q < 256; q++) OCCUPANCY[q] = Math.min(1, (q + 1) / 255);
-
 /** Scratch reused from chunk to chunk (meshing runs one chunk at a time). */
 const density = new Float32Array(W * W * W);
 const material = new Uint8Array(W * W * W);
@@ -227,9 +233,17 @@ const sheetFrom = new Float32Array(W * W * W);
 /** 1 where a sample is ground, else 0: the samples' sides, read by cells and edges. */
 const inside = new Uint8Array(W * W * W);
 const cellVertex = new Int32Array(CELLS * CELLS * CELLS);
-const outPositions = new Float32Array(CELLS * CELLS * CELLS * 3);
-const outNormals = new Float32Array(CELLS * CELLS * CELLS * 3);
-const outMaterials = new Uint8Array(CELLS * CELLS * CELLS);
+/** The most vertices a chunk may have: its indices are 16 bits. */
+const MOST_VERTICES = 65535;
+// Four more than a chunk may have: lightShaped's, of cells past it.
+const outPositions = new Float32Array((MOST_VERTICES + 4) * 3);
+const outNormals = new Float32Array(MOST_VERTICES * 3);
+const outMaterials = new Uint8Array(MOST_VERTICES);
+const remap = new Int32Array(MOST_VERTICES);
+/** A cell's eight samples, its vertex, and whether it has one. */
+const cellFill = new Float64Array(8);
+const cellMats = new Uint8Array(8);
+const cellPoint = new Float64Array(3);
 const outIndices = new Uint16Array(CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3 * 6);
 
 const at = (x: number, y: number, z: number) => ((z + LEAD) * W + (y + LEAD)) * W + (x + LEAD);
@@ -267,7 +281,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 				if (chunk.uniform) {
 					const m = chunk.uniform.material;
 					if (m === AIR || m === WATER) continue;
-					const d = OCCUPANCY[chunk.uniform.occupancy];
+					const d = FILL[chunk.uniform.occupancy];
 					any = true;
 					for (let z = z0; z < z1; z++)
 						for (let y = y0; y < y1; y++) {
@@ -286,7 +300,7 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 						for (let x = x0; x < x1; x++, to++, from++) {
 							const m = mats[from];
 							if (m === AIR || m === WATER) continue;
-							density[to] = OCCUPANCY[occ[from]];
+							density[to] = FILL[occ[from]];
 							material[to] = m;
 							any = true;
 						}
@@ -294,9 +308,6 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 			}
 	return any;
 }
-
-/** The corners of a cell, by bit: x 1, y 2, z 4. */
-const CORNER = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1, (k >> 1) & 1, (k >> 2) & 1]);
 
 /** The quad's four cells round an edge along `axis` from voxel v: v less the other two axes' steps. */
 const OTHER = [
@@ -339,8 +350,8 @@ function thinSheets(iso: number): void {
 
 /**
  * The surface through WINDOW as it was filled, for chunk (cx, cy, cz) of
- * `level`. Null where it has none. Each vertex's material is its fullest
- * solid corner's; a coarser level's, its least full solid corner's: a coarse
+ * `level`. Null where it has none. Each vertex's material is the one with
+ * the most in its cell; a coarser level's, its least full solid corner's: a coarse
  * voxel a little under the surface holds what is under the surface's own
  * (Rock under two voxels of Grass).
  */
@@ -369,36 +380,43 @@ export function meshWindow(cx: number, cy: number, cz: number, level: number): C
 					(inside[base + W * W + W] << 6) |
 					(inside[base + W * W + W + 1] << 7);
 				if (mask === 0 || mask === 255) continue;
-				// The mean of where its edges leave the ground, each found once along its edge.
 				let px = 0;
 				let py = 0;
 				let pz = 0;
-				let crossings = 0;
-				for (let a = 0; a < 3; a++) {
-					const bit = 1 << a;
-					for (let k = 0; k < 8; k++) {
-						if (k & bit) continue;
-						const j = k | bit;
-						if (((mask >> k) & 1) === ((mask >> j) & 1)) continue;
-						const ck = CORNER[k];
-						const d0 = density[base + ck[0] + ck[1] * W + ck[2] * W * W];
-						const d1 = density[base + ck[0] + ck[1] * W + ck[2] * W * W + step[a]];
-						const t = nearest ? (iso - d0) / (d1 - d0) : d0 > 0 ? d0 : 1 - d1;
-						px += ck[0] + (a === 0 ? t : 0);
-						py += ck[1] + (a === 1 ? t : 0);
-						pz += ck[2] + (a === 2 ? t : 0);
-						crossings++;
+				let best = -1;
+				if (level === 0) {
+					best = pointOf(x, y, z, cx, cy, cz);
+					px = cellPoint[0];
+					py = cellPoint[1];
+					pz = cellPoint[2];
+				} else {
+					// The mean of where its edges cross `iso`, each found once along its edge.
+					let crossings = 0;
+					for (let a = 0; a < 3; a++) {
+						const bit = 1 << a;
+						for (let k = 0; k < 8; k++) {
+							if (k & bit) continue;
+							const j = k | bit;
+							if (((mask >> k) & 1) === ((mask >> j) & 1)) continue;
+							const ck = CORNER[k];
+							const d0 = density[base + ck[0] + ck[1] * W + ck[2] * W * W];
+							const d1 = density[base + ck[0] + ck[1] * W + ck[2] * W * W + step[a]];
+							const t = (iso - d0) / (d1 - d0);
+							px += ck[0] + (a === 0 ? t : 0);
+							py += ck[1] + (a === 1 ? t : 0);
+							pz += ck[2] + (a === 2 ? t : 0);
+							crossings++;
+						}
 					}
+					px /= crossings;
+					py /= crossings;
+					pz /= crossings;
 				}
-				px /= crossings;
-				py /= crossings;
-				pz /= crossings;
 				// The gradient at each corner by central differences, blended by where the vertex sits.
 				let nx = 0;
 				let ny = 0;
 				let nz = 0;
-				let best = -1;
-				let fullest = Number.NEGATIVE_INFINITY;
+				let least = Number.POSITIVE_INFINITY;
 				for (let k = 0; k < 8; k++) {
 					const c = CORNER[k];
 					const i = base + c[0] + c[1] * W + c[2] * W * W;
@@ -409,14 +427,13 @@ export function meshWindow(cx: number, cy: number, cz: number, level: number): C
 					nx += w * g[k * 3];
 					ny += w * g[k * 3 + 1];
 					nz += w * g[k * 3 + 2];
-					// The fullest solid corner gives the material; the first of equals.
-					// A coarser level's, the least full: its voxels nearest the surface.
-					const score = nearest ? -density[i] : density[i];
-					if ((mask >> k) & 1 && score > fullest) {
-						fullest = score;
+					// A coarser level's material, its least full corner's: its voxels nearest the surface.
+					if (nearest && (mask >> k) & 1 && density[i] < least) {
+						least = density[i];
 						best = material[i];
 					}
 				}
+				if (nearest && isCube(best)) px = py = pz = 0.5;
 				// Outward: down the gradient, from full toward empty.
 				let len = Math.hypot(nx, ny, nz);
 				if (len < 1e-9) {
@@ -442,8 +459,10 @@ export function meshWindow(cx: number, cy: number, cz: number, level: number): C
 				outMaterials[v] = best;
 			}
 	if (vertices === 0) return null;
+	if (level === 0) lightShaped(cx, cy, cz);
 	// A quad round each edge from a voxel of this chunk that leaves the ground.
 	let n = 0;
+	let split = false;
 	// A cell's place in cellVertex, and the steps to the cell before on each axis.
 	const cellAt = (x: number, y: number, z: number) => ((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1);
 	const cellStep = [1, CELLS, CELLS * CELLS];
@@ -470,11 +489,22 @@ export function meshWindow(cx: number, cy: number, cz: number, level: number): C
 					outIndices[n + 3] = p1;
 					outIndices[n + 4] = q2;
 					outIndices[n + 5] = p3;
+					if (
+						(isHard(outMaterials[q0]) ||
+							isHard(outMaterials[q1]) ||
+							isHard(outMaterials[q2]) ||
+							isHard(outMaterials[q3])) &&
+						vertices + 6 <= MOST_VERTICES
+					) {
+						split = true;
+						vertices = hardFace(n + 3, hardFace(n, vertices));
+					}
 					n += 6;
 				}
 			}
 	// Vertices only in the border cells, whose quads a neighbour draws: nothing here.
 	if (n === 0) return null;
+	if (split) vertices = dropUnused(vertices, n);
 	return {
 		x: cx,
 		y: cy,
@@ -485,4 +515,145 @@ export function meshWindow(cx: number, cy: number, cz: number, level: number): C
 		indices: outIndices.slice(0, n),
 		side: voxel * CHUNK_SIZE,
 	};
+}
+
+/**
+ * The vertex of the cell from the window's sample (x, y, z) at the grid's own
+ * voxels, into `cellPoint`, 0 to 1 across the cell, and its material; -1
+ * where it has none.
+ */
+function pointOf(x: number, y: number, z: number, cx: number, cy: number, cz: number): number {
+	const base = at(x, y, z);
+	for (let k = 0; k < 8; k++) {
+		const c = CORNER[k];
+		const i = base + c[0] + c[1] * W + c[2] * W * W;
+		cellFill[k] = density[i];
+		cellMats[k] = material[i];
+	}
+	if (!crossingMean(cellFill, cellPoint)) return -1;
+	const m = cellMaterial(cellFill, cellMats);
+	shapeVertex(cellPoint, m, cx * CHUNK_SIZE + x, cy * CHUNK_SIZE + y, cz * CHUNK_SIZE + z);
+	return m;
+}
+
+/**
+ * The normals of the vertices their material moved: the mean of the faces
+ * round each, by their area. A face past the chunk's cells has its corners
+ * worked out from the window, as the neighbour works out its own, so the
+ * two chunks agree along their side.
+ */
+function lightShaped(cx: number, cy: number, cz: number): void {
+	const step = [1, W, W * W];
+	const p = outPositions;
+	/** Where in `outPositions` cell (x, y, z)'s vertex is: the chunk's own, or worked out into spare place `r`. */
+	const corner = (x: number, y: number, z: number, r: number): number => {
+		if (x >= -1 && y >= -1 && z >= -1 && x < CHUNK_SIZE && y < CHUNK_SIZE && z < CHUNK_SIZE)
+			return cellVertex[((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1)] * 3;
+		pointOf(x, y, z, cx, cy, cz);
+		const o = (MOST_VERTICES + r) * 3;
+		p[o] = (x + cellPoint[0] + 0.5) * VOXEL_STUDS;
+		p[o + 1] = (y + cellPoint[1] + 0.5) * VOXEL_STUDS;
+		p[o + 2] = (z + cellPoint[2] + 0.5) * VOXEL_STUDS;
+		return o;
+	};
+	const s = [0, 0, 0];
+	for (let z = -1; z < CHUNK_SIZE; z++)
+		for (let y = -1; y < CHUNK_SIZE; y++)
+			for (let x = -1; x < CHUNK_SIZE; x++) {
+				const v = cellVertex[((z + 1) * CELLS + (y + 1)) * CELLS + (x + 1)];
+				if (v < 0 || !isShaped(outMaterials[v])) continue;
+				let nx = 0;
+				let ny = 0;
+				let nz = 0;
+				for (let a = 0; a < 3; a++) {
+					const [b, c] = OTHER[a];
+					for (let k = 0; k < 4; k++) {
+						// The cell's edge along a, from sample s, and the four cells round it.
+						s[0] = x;
+						s[1] = y;
+						s[2] = z;
+						s[b] += k & 1;
+						s[c] += k >> 1;
+						const i = at(s[0], s[1], s[2]);
+						const here = inside[i];
+						if (here === inside[i + step[a]]) continue;
+						// The steps back along b and c, as x, y and z.
+						const bx = b === 0 ? 1 : 0;
+						const by = b === 1 ? 1 : 0;
+						const bz = b === 2 ? 1 : 0;
+						const dx = c === 0 ? 1 : 0;
+						const dy = c === 1 ? 1 : 0;
+						const dz = c === 2 ? 1 : 0;
+						const q0 = corner(s[0] - bx - dx, s[1] - by - dy, s[2] - bz - dz, 0);
+						const q1 = corner(s[0] - dx, s[1] - dy, s[2] - dz, 1);
+						const q2 = corner(s[0], s[1], s[2], 2);
+						const q3 = corner(s[0] - bx, s[1] - by, s[2] - bz, 3);
+						const ux = p[q2] - p[q0];
+						const uy = p[q2 + 1] - p[q0 + 1];
+						const uz = p[q2 + 2] - p[q0 + 2];
+						const wx = p[q3] - p[q1];
+						const wy = p[q3 + 1] - p[q1 + 1];
+						const wz = p[q3 + 2] - p[q1 + 2];
+						const f = here ? 1 : -1;
+						nx += f * (uy * wz - uz * wy);
+						ny += f * (uz * wx - ux * wz);
+						nz += f * (ux * wy - uy * wx);
+					}
+				}
+				const len = Math.hypot(nx, ny, nz);
+				if (len < 1e-9) continue;
+				outNormals[v * 3] = nx / len;
+				outNormals[v * 3 + 1] = ny / len;
+				outNormals[v * 3 + 2] = nz / len;
+			}
+}
+
+/**
+ * The triangle at index `n` given vertices of its own where its material is
+ * hard, with the face's normal. How many vertices there are then.
+ */
+function hardFace(n: number, vertices: number): number {
+	const [a, b, c] = [outIndices[n], outIndices[n + 1], outIndices[n + 2]];
+	const p = outPositions;
+	const ux = p[b * 3] - p[a * 3];
+	const uy = p[b * 3 + 1] - p[a * 3 + 1];
+	const uz = p[b * 3 + 2] - p[a * 3 + 2];
+	const wx = p[c * 3] - p[a * 3];
+	const wy = p[c * 3 + 1] - p[a * 3 + 1];
+	const wz = p[c * 3 + 2] - p[a * 3 + 2];
+	const nx = uy * wz - uz * wy;
+	const ny = uz * wx - ux * wz;
+	const nz = ux * wy - uy * wx;
+	const len = Math.hypot(nx, ny, nz);
+	if (len < 1e-9) return vertices;
+	for (let k = 0; k < 3; k++) {
+		const from = outIndices[n + k];
+		if (!isHard(outMaterials[from])) continue;
+		const to = vertices++;
+		for (let i = 0; i < 3; i++) p[to * 3 + i] = p[from * 3 + i];
+		outNormals[to * 3] = nx / len;
+		outNormals[to * 3 + 1] = ny / len;
+		outNormals[to * 3 + 2] = nz / len;
+		outMaterials[to] = outMaterials[from];
+		outIndices[n + k] = to;
+	}
+	return vertices;
+}
+
+/** The vertices no triangle uses any more left out, the rest in their order. How many are left. */
+function dropUnused(vertices: number, n: number): number {
+	remap.fill(-1, 0, vertices);
+	for (let i = 0; i < n; i++) remap[outIndices[i]] = 0;
+	let count = 0;
+	for (let v = 0; v < vertices; v++) {
+		if (remap[v] < 0) continue;
+		for (let a = 0; a < 3; a++) {
+			outPositions[count * 3 + a] = outPositions[v * 3 + a];
+			outNormals[count * 3 + a] = outNormals[v * 3 + a];
+		}
+		outMaterials[count] = outMaterials[v];
+		remap[v] = count++;
+	}
+	for (let i = 0; i < n; i++) outIndices[i] = remap[outIndices[i]];
+	return count;
 }

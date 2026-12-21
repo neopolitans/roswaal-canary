@@ -121,7 +121,7 @@ function openEdges(tris: number[]): number {
 
 describe("Naive Surface Nets on a grid", () => {
 	it("closes a ball inside one chunk, faces out", () => {
-		const meshes = meshAll(gridOf([0, 0, 0], [0, 0, 0], ball([16, 16, 16], 6, id("Rock"))));
+		const meshes = meshAll(gridOf([0, 0, 0], [0, 0, 0], ball([16, 16, 16], 6, id("Grass"))));
 		expect(meshes).toHaveLength(1);
 		const { tris, points } = weld(meshes);
 		expect(tris.length).toBeGreaterThan(0);
@@ -197,7 +197,7 @@ describe("Naive Surface Nets on a grid", () => {
 					ys.add(Math.round(m.positions[v * 3 + 1] * 1000) / 1000);
 			}
 		// The voxel centred at 10.5 is 0.75 full: as far over its middle, as Studio's raycasts have it.
-		const expected = (10.5 + 0.75) * VOXEL_STUDS;
+		const expected = (10.5 + (byte(0.75) + 1) / 256) * VOXEL_STUDS;
 		expect([...ys].length).toBe(1);
 		expect([...ys][0]).toBeCloseTo(expected, 2);
 	});
@@ -226,12 +226,12 @@ describe("Naive Surface Nets on a grid", () => {
 
 	it("leaves water out of the solid surface", () => {
 		const field: Field = (_x, y) =>
-			y < 8 ? { m: id("Rock"), q: 255 } : y < 16 ? { m: WATER, q: 255 } : { m: AIR, q: 0 };
+			y < 8 ? { m: id("Sand"), q: 255 } : y < 16 ? { m: WATER, q: 255 } : { m: AIR, q: 0 };
 		const meshes = meshAll(gridOf([0, 0, 0], [0, 0, 0], field));
 		for (const m of meshes)
 			for (let v = 0; v < m.materials.length; v++) {
-				expect(m.materials[v]).toBe(id("Rock"));
-				// The rock's top, not the water's.
+				expect(m.materials[v]).toBe(id("Sand"));
+				// The sand's top, not the water's.
 				if (m.normals[v * 3 + 1] > 0.99) expect(m.positions[v * 3 + 1]).toBeCloseTo(8 * 4 + 2, 3);
 			}
 	});
@@ -422,16 +422,16 @@ describe("the public terrain fixture", () => {
 
 describe("a sheet a voxel thick", () => {
 	it("reaches as far either side of its middle as it is full, even under half full, and closed", () => {
-		const rock = TERRAIN_MATERIALS.indexOf("Rock");
+		const sand = TERRAIN_MATERIALS.indexOf("Sand");
 		for (const q of [63, 127, 191]) {
 			// One layer of voxels at y 12, `q` full, over a chunk, nothing above or below.
 			const meshes = meshAll(
-				gridOf([0, 0, 0], [0, 0, 0], (_x, y) => (y === 12 ? { m: rock, q } : { m: AIR, q: 0 })),
+				gridOf([0, 0, 0], [0, 0, 0], (_x, y) => (y === 12 ? { m: sand, q } : { m: AIR, q: 0 })),
 			);
 			expect(meshes.length).toBeGreaterThan(0);
 			const ys = meshes.flatMap((m) => [...m.positions].filter((_, i) => i % 3 === 1));
 			const thick = Math.max(...ys) - Math.min(...ys);
-			const full = Math.min(1, (q + 1) / 255);
+			const full = (q + 1) / 256;
 			expect(thick).toBeCloseTo(2 * full * VOXEL_STUDS, 3);
 			expect(openEdges(weld(meshes).tris)).toBe(0);
 		}

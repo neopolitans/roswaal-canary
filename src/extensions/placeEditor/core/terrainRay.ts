@@ -21,12 +21,12 @@ import {
 	type ChunkEntry,
 	decodeChunk,
 	indexSmoothGrid,
-	occupancyFraction,
 	type TerrainChunk,
 	VOXEL_STUDS,
 	voxelIndex,
 	WATER,
 } from "../../../core/rbx/terrain.js";
+import { CORNER, cellMaterial, crossingMean, FILL, shapeVertex } from "./terrainShape.js";
 
 /** The chunks a walk reads, by where they are: unpacked as it reaches them. */
 export interface TerrainChunks {
@@ -64,13 +64,13 @@ export interface TerrainHit {
 	normal: number[];
 }
 
-/** The solid in the voxel at grid (x, y, z), 0 to 1: Air and Water are none. */
-function solidAt(cache: TerrainChunks, x: number, y: number, z: number): number {
+/** The voxel at grid (x, y, z): how full of solid it is, 0 to 1, and of what; Air and Water are none. */
+function solidAt(cache: TerrainChunks, x: number, y: number, z: number): [number, number] {
 	const cx = Math.floor(x / CHUNK_SIZE);
 	const cy = Math.floor(y / CHUNK_SIZE);
 	const cz = Math.floor(z / CHUNK_SIZE);
 	const chunk = cache.get(cx, cy, cz);
-	if (!chunk) return 0;
+	if (!chunk) return [0, AIR];
 	let m: number;
 	let q: number;
 	if (chunk.uniform) {
@@ -81,19 +81,16 @@ function solidAt(cache: TerrainChunks, x: number, y: number, z: number): number 
 		m = chunk.material![i];
 		q = chunk.occupancy![i];
 	}
-	return m === AIR || m === WATER ? 0 : occupancyFraction(m, q);
+	return m === AIR || m === WATER ? [0, AIR] : [FILL[q], m];
 }
-
-/** The corners of a cell, by bit: x 1, y 2, z 4. */
-const CORNER = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k & 1, (k >> 1) & 1, (k >> 2) & 1]);
 
 /** One walk's samples and cell vertices, each worked out once. */
 class Surface {
-	private readonly solids = new Map<string, number>();
+	private readonly solids = new Map<string, [number, number]>();
 	private readonly vertices = new Map<string, number[] | null>();
 	constructor(private readonly cache: TerrainChunks) {}
 
-	solid(x: number, y: number, z: number): number {
+	private sample(x: number, y: number, z: number): [number, number] {
 		const key = `${x},${y},${z}`;
 		let s = this.solids.get(key);
 		if (s === undefined) {
@@ -103,24 +100,24 @@ class Surface {
 		return s;
 	}
 
+	solid(x: number, y: number, z: number): number {
+		return this.sample(x, y, z)[0];
+	}
+
 	/** The mesher's vertex of the cell from sample (x, y, z), in studs, or null where it has none. */
 	vertex(x: number, y: number, z: number): number[] | null {
 		const key = `${x},${y},${z}`;
 		const had = this.vertices.get(key);
 		if (had !== undefined) return had;
-		const d = CORNER.map((c) => this.solid(x + c[0], y + c[1], z + c[2]));
+		const samples = CORNER.map((c) => this.sample(x + c[0], y + c[1], z + c[2]));
+		const d = samples.map((s) => s[0]);
 		const p = [0, 0, 0];
-		let crossings = 0;
-		for (let a = 0; a < 3; a++)
-			for (let k = 0; k < 8; k++) {
-				const j = k | (1 << a);
-				if (j === k || d[k] > 0 === d[j] > 0) continue;
-				const t = d[k] > 0 ? d[k] : 1 - d[j];
-				for (let i = 0; i < 3; i++) p[i] += CORNER[k][i] + (i === a ? t : 0);
-				crossings++;
-			}
-		const at = [x, y, z];
-		const v = crossings ? p.map((c, i) => (at[i] + c / crossings + 0.5) * VOXEL_STUDS) : null;
+		let v: number[] | null = null;
+		if (crossingMean(d, p)) {
+			const m = samples.map((s) => s[1]);
+			shapeVertex(p, cellMaterial(d, m), x, y, z);
+			v = [x, y, z].map((c, i) => (c + p[i] + 0.5) * VOXEL_STUDS);
+		}
 		this.vertices.set(key, v);
 		return v;
 	}

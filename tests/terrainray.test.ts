@@ -80,11 +80,11 @@ describe("a ray meeting Terrain", () => {
 	});
 
 	it("places the surface over a half-full top voxel by its occupancy", () => {
-		// The top layer stored 127: 128/255 full, so as much of a voxel over its middle at 10.
+		// The top layer stored 127: half full, so as much of a voxel over its middle at 10.
 		const grid = layered((y) => (y < 2 ? [GRASS, 255] : y === 2 ? [GRASS, 127] : null));
 		const hit = terrainRayHit(terrainChunks(grid), [64, 30, 64], [0, -1, 0], 40);
 		const y = 30 - hit!.t;
-		expect(y).toBeCloseTo(10 + 4 * (128 / 255), 6);
+		expect(y).toBeCloseTo(12, 6);
 	});
 
 	it("meets it slanting, at the same height, with t in lengths of the direction given", () => {

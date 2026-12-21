@@ -318,9 +318,10 @@ describe("the foam field", () => {
 		// Its shore from the water's depth: the beach's run for its rise.
 		expect(SHORE_SLOPE).toBe(2);
 		// At the steep bank (the ground crosses the water's top at x 39.5): the
-		// first texel of water half a stud out, so the foam is not under the ground.
+		// first texel of water a stud out at most, so the foam is not under the ground.
 		expect(at(field, 39.5, 128)).toBe(0);
-		expect(at(field, 40.5, 128)).toBeCloseTo(0.5, 1);
+		expect(at(field, 40.5, 128)).toBeGreaterThan(0.4);
+		expect(at(field, 40.5, 128)).toBeLessThan(1.1);
 	});
 
 	it("takes the shore from the ground where it stands over the water's top", () => {

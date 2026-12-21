@@ -12,9 +12,9 @@
  * sleet half of each, its pellets short streaks. They are tested against the
  * place's depth, not written into it, lit as particles are (effects.ts's
  * effectLight), faded into the air, and faded out before the cube's edge so
- * none pops where it wraps. Rain falls through a roof: the sun's or the
- * sky's maps could say where one is, but reading them for each drop costs
- * more than the effect is worth on a tablet.
+ * none pops where it wraps. Each stops at whatever is over it, found in a
+ * small depth map looked along its fall (weatherRoof.ts): a streak is cut
+ * where its way down meets the roof, a flake fades out just over it.
  *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
@@ -34,6 +34,7 @@ import type { LightingParams, WeatherSettings } from "../../core/lighting.js";
 import { CLOUD_SHADE_BLOCK } from "./clouds.js";
 import { effectLight } from "./effects.js";
 import { FEATURE_BIT } from "./renderFeatures.js";
+import { ROOF_BLOCK, ROOF_READ_WGSL, type RoofView, roofReadGlsl } from "./weatherRoof.js";
 
 /** The first level that draws a WeatherEffect: what falls is cheap. */
 export const WEATHER_FROM_LEVEL = 1;
@@ -165,8 +166,35 @@ export function weatherCount(w: WeatherSettings, q: WeatherQuality): number {
 	return Math.max(0, Math.round(q.most * share * Math.min(1, w.intensity)));
 }
 
+/**
+ * The way it falls and how far round the camera, for the map of what lies
+ * over it (weatherRoof.ts's roofView). Sleet falls two ways in a wind, its
+ * pellets the more slanted: between them, a few degrees off either.
+ */
+export function weatherFallLine(
+	w: WeatherSettings,
+	q: WeatherQuality,
+): { fall: [number, number, number]; reach: number } {
+	const kind = kindOf(w);
+	const rain = fallOf(w, RAIN_FALL, RAIN_CARRY);
+	const pellet = fallOf(w, PELLET_FALL, RAIN_CARRY);
+	const fall: [number, number, number] =
+		kind === 1
+			? fallOf(w, SNOW_FALL, SNOW_CARRY)
+			: kind === 2
+				? [
+						(rain[0] / RAIN_FALL + pellet[0] / PELLET_FALL) / 2,
+						-1,
+						(rain[2] / RAIN_FALL + pellet[2] / PELLET_FALL) / 2,
+					]
+				: rain;
+	return { fall, reach: q.reach * REACH_SHARE[kind] };
+}
+
+/** Where the words of the map of what lies over it start in the falling's uniform. */
+const ROOF_AT = 56;
 /** Words in the falling's uniform: see weatherBlock. */
-export const WEATHER_BLOCK = 56;
+export const WEATHER_BLOCK = ROOF_AT + ROOF_BLOCK;
 
 /**
  * The falling's uniform, WEATHER_BLOCK words: the view-projection; the eye
@@ -175,7 +203,8 @@ export const WEATHER_BLOCK = 56;
  * width and the pixels a stud fills a stud away; the light it is drawn in
  * (Color over effectLight's) and its opacity; the air (fog's start, end, on,
  * the haze's density), its colour and the exposure; the camera's right and
- * up; the ink (with a SketchbookEffect's page: its line colour, opacity).
+ * up; the ink (with a SketchbookEffect's page: its line colour, opacity);
+ * and how to read the map of what lies over it (`roof`; without, nothing does).
  */
 export function weatherBlock(
 	w: WeatherSettings,
@@ -191,8 +220,10 @@ export function weatherBlock(
 	},
 	seconds: number,
 	ink: readonly number[] | null,
+	roof: RoofView | null = null,
 ): Float32Array {
 	const out = new Float32Array(WEATHER_BLOCK);
+	if (roof) out.set(roof.words, ROOF_AT);
 	out.set(view.viewProj, 0);
 	const time = ((seconds % TIME_WRAP) + TIME_WRAP) % TIME_WRAP;
 	out.set([view.eye[0], view.eye[1], view.eye[2], time], 16);
@@ -237,10 +268,10 @@ struct WeatherU {
 	viewProj: mat4x4f,
 	cam: vec4f, fall: vec4f, second: vec4f, box: vec4f,
 	light: vec4f, air: vec4f, airColour: vec4f,
-	right: vec4f, up: vec4f, ink: vec4f,
+	right: vec4f, up: vec4f, ink: vec4f, roof: array<vec4f, 4>,
 };
 @group(0) @binding(0) var<uniform> wu: WeatherU;
-struct WOut {
+${ROOF_READ_WGSL}struct WOut {
 	@builtin(position) clip: vec4f,
 	@location(0) uv: vec2f,
 	// x: 1 for a round flake; y: its opacity; z: its brightness.
@@ -275,9 +306,11 @@ fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
 	let side = reach * 2.0;
 	let t = wu.cam.w;
 	var p = place * side + v * t;
+	var sway = vec3f(0.0);
 	if (flake) {
 		let ph = jitter * 6.2832;
-		p = p + vec3f(sin(t * 1.7 + ph), 0.0, cos(t * 1.3 + ph * 1.7)) * 0.35;
+		sway = vec3f(sin(t * 1.7 + ph), 0.0, cos(t * 1.3 + ph * 1.7)) * 0.35;
+		p = p + sway;
 	}
 	// Wrapped into the cube round the eye.
 	let lo = wu.cam.xyz - vec3f(reach);
@@ -291,12 +324,15 @@ fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
 	// As ink on a page (up.w 1): a pen's width, a few pixels at most, and none close by.
 	let inked = wu.up.w > 0.5;
 	if (inked) { a = a * smoothstep(3.0, 6.0, d); }
+	// To the roof or the ground under it, from the line it falls along (a flake's without its
+	// sway, or it would come and go at a roof's edge): see weatherRoof.ts.
+	let room = weatherRoom(p - sway);
 	var o: WOut;
 	var pos: vec3f;
 	if (flake) {
 		let r0 = wu.box.z * (0.7 + 0.6 * jitter);
 		let r = select(max(r0, px * 0.9), clamp(r0, px * 2.0, px * 4.5), inked);
-		a = a * min(1.0, (r0 * r0) / (r * r));
+		a = a * min(1.0, (r0 * r0) / (r * r)) * smoothstep(0.0, 0.4, room);
 		let c = vec2f(k.x, k.y * 2.0 - 1.0);
 		pos = p + (wu.right.xyz * c.x + wu.up.xyz * c.y) * r;
 		o.uv = c;
@@ -304,14 +340,17 @@ fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
 	} else {
 		let tail = p - v * wu.box.y * select(1.0, 0.45, pellet);
 		let along = p - tail;
+		// What of it, from the tail, is still over the roof it meets.
+		let over = clamp(1.0 + (room + 0.1) / max(length(along), 1e-3), 0.0, 1.0);
+		if (over <= 0.0) { a = 0.0; }
 		var across = cross(along, toEye);
 		let l = length(across);
 		across = select(wu.right.xyz, across / l, l > 1e-6);
 		let w0 = wu.box.z * select(1.0, 2.2, pellet);
 		let w = select(max(w0, px * 0.7), clamp(w0, px * 0.6, px * 1.3), inked);
 		a = a * min(1.0, w0 / w);
-		pos = mix(tail, p, k.y) + across * k.x * w;
-		o.uv = k;
+		pos = mix(tail, p, k.y * over) + across * k.x * w;
+		o.uv = vec2f(k.x, k.y * over);
 		o.look = vec3f(0.0, a, select(0.8 + 0.4 * jitter, 1.25, pellet));
 	}
 	// Nothing to see: its corners at one point, no pixels drawn.
@@ -543,7 +582,7 @@ uint weatherHash(uint n) {
 	return x;
 }
 float weatherUnit(uint n) { return float(weatherHash(n) >> 8u) / 16777216.0; }
-void main() {
+${roofReadGlsl(ROOF_AT / 4)}void main() {
 	vec2 k = CORNERS[gl_VertexID];
 	uint ii = uint(gl_InstanceID);
 	uint s = ii * 5u + 0x9e37u;
@@ -557,9 +596,11 @@ void main() {
 	float side = reach * 2.0;
 	float t = WU[4].w;
 	vec3 p = place * side + v * t;
+	vec3 sway = vec3(0.0);
 	if (flake) {
 		float ph = jitter * 6.2832;
-		p += vec3(sin(t * 1.7 + ph), 0.0, cos(t * 1.3 + ph * 1.7)) * 0.35;
+		sway = vec3(sin(t * 1.7 + ph), 0.0, cos(t * 1.3 + ph * 1.7)) * 0.35;
+		p += sway;
 	}
 	vec3 lo = WU[4].xyz - vec3(reach);
 	p = lo + (p - lo) - side * floor((p - lo) / side);
@@ -567,11 +608,12 @@ void main() {
 	float d = max(length(toEye), 1e-3);
 	float a = (1.0 - smoothstep(reach * 0.55, reach * 0.95, d)) * smoothstep(0.4, 1.6, d);
 	float px = d / WU[7].w;
+	float room = weatherRoom(p - sway);
 	vec3 pos;
 	if (flake) {
 		float r0 = WU[7].z * (0.7 + 0.6 * jitter);
 		float r = max(r0, px * 0.9);
-		a *= min(1.0, (r0 * r0) / (r * r));
+		a *= min(1.0, (r0 * r0) / (r * r)) * smoothstep(0.0, 0.4, room);
 		vec2 c = vec2(k.x, k.y * 2.0 - 1.0);
 		pos = p + (WU[11].xyz * c.x + WU[12].xyz * c.y) * r;
 		vUv = c;
@@ -579,14 +621,16 @@ void main() {
 	} else {
 		vec3 tail = p - v * WU[7].y * (pellet ? 0.45 : 1.0);
 		vec3 along = p - tail;
+		float over = clamp(1.0 + (room + 0.1) / max(length(along), 1e-3), 0.0, 1.0);
+		if (over <= 0.0) a = 0.0;
 		vec3 across = cross(along, toEye);
 		float l = length(across);
 		across = l > 1e-6 ? across / l : WU[11].xyz;
 		float w0 = WU[7].z * (pellet ? 2.2 : 1.0);
 		float w = max(w0, px * 0.7);
 		a *= min(1.0, w0 / w);
-		pos = mix(tail, p, k.y) + across * k.x * w;
-		vUv = k;
+		pos = mix(tail, p, k.y * over) + across * k.x * w;
+		vUv = vec2(k.x, k.y * over);
 		vLook = vec3(0.0, a, pellet ? 1.25 : 0.8 + 0.4 * jitter);
 	}
 	if (a < 0.002) pos = p;

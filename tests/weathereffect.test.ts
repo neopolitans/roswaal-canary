@@ -49,9 +49,20 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherFallLine,
 	weatherFalls,
 	weatherSplashes,
 } from "../src/extensions/placeEditor/app/viewport/weather.js";
+import {
+	ROOF_BLOCK,
+	ROOF_MAP,
+	ROOF_SLACK,
+	ROOF_UP,
+	ROOF_VS_GLSL,
+	ROOF_WGSL,
+	type RoofView,
+	roofView,
+} from "../src/extensions/placeEditor/app/viewport/weatherRoof.js";
 import { mainSources } from "../src/extensions/placeEditor/app/viewport/webgl2.js";
 import { ownShader, placeShaderText } from "../src/extensions/placeEditor/app/viewport/webgpu.js";
 import { readLighting, type WeatherSettings } from "../src/extensions/placeEditor/core/lighting.js";
@@ -291,6 +302,98 @@ describe("what falls", () => {
 		// No ink but on a page.
 		expect(still[51]).toBe(0);
 		expect(weatherBlock(rain, q, lit, view, 0, [0.1, 0.1, 0.1])[51]).toBe(1);
+	});
+
+	it("looks for a roof along its fall: a wind's slant, sleet's between its two, as far as its level draws", () => {
+		const q = weatherAtLevel(21, false)!;
+		expect(weatherFallLine(rain, q).fall).toEqual([0, -RAIN_FALL, 0]);
+		expect(weatherFallLine(rain, q).reach).toBeCloseTo(q.reach * 0.6, 6);
+		const lean = (kind: WeatherSettings["precipitation"]) => {
+			const { fall } = weatherFallLine({ ...rain, precipitation: kind, blown: [20, 0] }, q);
+			return fall[0] / -fall[1];
+		};
+		expect(lean("Rain")).toBeCloseTo(12 / RAIN_FALL, 6);
+		expect(lean("Sleet")).toBeGreaterThan(lean("Rain"));
+		expect(lean("Sleet")).toBeLessThan(lean("Snow"));
+	});
+
+	describe("the map of what lies over it", () => {
+		/** Where a point is across, along and down the map, 0 to 1, from its words. */
+		const place = (v: RoofView, p: number[]) =>
+			[0, 4, 8].map(
+				(o) => v.words[o] * p[0] + v.words[o + 1] * p[1] + v.words[o + 2] * p[2] + v.words[o + 3],
+			);
+
+		it("holds one line of the fall in one texel, its depth studs along it, in both clip spaces", () => {
+			const fall = [12, -34, 5];
+			const eye = [120, 40, -310];
+			const l = Math.hypot(...fall);
+			for (const gl of [false, true]) {
+				const v = roofView(fall, 33, eye, null, gl);
+				expect(v.words.length).toBe(ROOF_BLOCK);
+				const p = [130, 45, -300];
+				const down = p.map((x, k) => x + (fall[k] / l) * 20);
+				const [a, b] = [place(v, p), place(v, down)];
+				expect(b[0]).toBeCloseTo(a[0], 5);
+				expect(b[1]).toBeCloseTo(a[1], 5);
+				expect((b[2] - a[2]) * v.words[12]).toBeCloseTo(20, 2);
+				// The eye near its middle, a roof looked for ROOF_UP studs up the way.
+				const at = place(v, eye);
+				expect(at[0]).toBeCloseTo(0.5, 1);
+				expect(at[2] * v.words[12]).toBeCloseTo(ROOF_UP, 2);
+				// The view it is drawn with puts a point at the texel it is read from.
+				const clip = [0, 1, 2].map(
+					(r) =>
+						v.viewProj[r] * p[0] +
+						v.viewProj[4 + r] * p[1] +
+						v.viewProj[8 + r] * p[2] +
+						v.viewProj[12 + r],
+				);
+				expect(clip[0]).toBeCloseTo(a[0] * 2 - 1, 5);
+				expect(clip[1]).toBeCloseTo(gl ? a[1] * 2 - 1 : 1 - a[1] * 2, 5);
+				expect(clip[2]).toBeCloseTo(gl ? a[2] * 2 - 1 : a[2], 5);
+			}
+		});
+
+		it("is kept until the eye has gone on, the wind turned or the reach changed, and moves by whole texels", () => {
+			const fall = [0, -34, 0];
+			const was = roofView(fall, 33, [3, 10, 4], null);
+			expect(roofView(fall, 33, [3 + ROOF_SLACK - 1, 10, 4], was)).toBe(was);
+			expect(roofView(fall, 33, [3, 10 + ROOF_SLACK + 1, 4], was)).not.toBe(was);
+			expect(roofView([5, -34, 0], 33, [3, 10, 4], was)).not.toBe(was);
+			expect(roofView(fall, 20, [3, 10, 4], was)).not.toBe(was);
+			const on = roofView(fall, 33, [31.7, 10, -9.3], was);
+			expect(on).not.toBe(was);
+			for (const k of [0, 1]) {
+				const steps = ((on.at[k] - was.at[k]) / on.size) * ROOF_MAP;
+				expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-6);
+			}
+		});
+
+		it("is drawn of every part but one all but clear, and read once by each corner in both renderers", () => {
+			for (const t of [ROOF_WGSL, ROOF_VS_GLSL]) {
+				expect(t).toContain("colour.a < 0.098");
+				// CastShadow off (NO_SHADOW, in a row's look) is not asked: it stops rain all the same.
+				expect(t).not.toContain("look");
+			}
+			expect(WEATHER_WGSL.split("textureLoad(").length - 1).toBe(1);
+			expect(WEATHER_VS_GLSL.split("texelFetch(").length - 1).toBe(1);
+			const q = weatherAtLevel(21, false)!;
+			const none = weatherBlock(rain, q, lit, view, 0, null);
+			const { fall, reach } = weatherFallLine(rain, q);
+			const roofed = weatherBlock(
+				rain,
+				q,
+				lit,
+				view,
+				0,
+				null,
+				roofView(fall, reach, view.eye, null),
+			);
+			// The word that says there is a map to read.
+			expect(none[WEATHER_BLOCK - 3]).toBe(0);
+			expect(roofed[WEATHER_BLOCK - 3]).toBe(1);
+		});
 	});
 
 	it("rings wet surfaces only with rain or sleet falling, Splashes on and some Wetness", () => {

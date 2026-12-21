@@ -290,10 +290,12 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherFallLine,
 	weatherFalls,
 	weatherGlsl,
 	weatherSplashes,
 } from "./weather.js";
+import { ROOF_FS_GLSL, ROOF_MAP, ROOF_VS_GLSL, type RoofView, roofView } from "./weatherRoof.js";
 
 /**
  * A bit of the main program's FEATURES that no Rendering panel switch has:
@@ -6473,11 +6475,14 @@ export class WebGl2View implements ViewRenderer {
 	 * what stands between the light and the map's box, and casts into it, is
 	 * drawn too. The camera's own runs are kept aside meanwhile.
 	 */
-	private mapSolids(viewProj: Float32Array): void {
+	private mapSolids(
+		viewProj: Float32Array,
+		draws: (Draw & { chunks?: Chunk[] })[] = this.draws,
+	): void {
 		const planes = sidePlanes(viewProj);
 		const camera = this.runs;
 		this.runs = new Map();
-		for (const d of this.draws)
+		for (const d of draws)
 			if (d.chunks)
 				this.runs.set(
 					d,
@@ -6485,7 +6490,7 @@ export class WebGl2View implements ViewRenderer {
 				);
 		// No sun or sky map sees the grass: it is the camera's alone.
 		if (this.grassDraw) this.runs.set(this.grassDraw, []);
-		this.solids();
+		this.solids(draws);
 		this.runs = camera;
 	}
 
@@ -6917,6 +6922,7 @@ void main() {
 		// as when the camera moves: a still camera draws them only once.
 		// Every frame profiled still; on their own cadence profiled moving: see WebGpuView.
 		this.drawCascades(camera, partsMoved || (this.clock !== null && !this.profileCadence));
+		this.drawWeatherRoof(camera);
 		clock?.mark("shadows");
 		if (nearDrawn) {
 			this.fillCells(camera);
@@ -8252,6 +8258,10 @@ void main() {
 	destroy(): void {
 		this.effects?.destroy();
 		if (this.weatherVao) this.gl?.deleteVertexArray(this.weatherVao);
+		if (this.weatherRoof) {
+			this.gl?.deleteTexture(this.weatherRoof.map);
+			this.gl?.deleteFramebuffer(this.weatherRoof.fbo);
+		}
 		this.lens?.destroy();
 		this.mistGl?.destroy();
 		if (this.foamTexture) this.gl?.deleteTexture(this.foamTexture);
@@ -8359,18 +8369,82 @@ void main() {
 
 	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
 	private weatherMoving(): boolean {
-		const w = this.lighting?.weather;
+		return (
+			this.weatherFallsNow() ||
+			(this.weatherCoverBlockNow() !== null && weatherSplashes(this.lighting?.weather))
+		);
+	}
+
+	/** Whether anything falls in the view as it is drawn now. */
+	private weatherFallsNow(): boolean {
 		const mode = this.render.mode;
-		const falling = weatherFalls(w) && !!this.weatherQ && (mode === "lit" || mode === "glowArea");
-		return falling || (this.weatherCoverBlockNow() !== null && weatherSplashes(w));
+		return (
+			weatherFalls(this.lighting?.weather) &&
+			!!this.weatherQ &&
+			(mode === "lit" || mode === "glowArea")
+		);
+	}
+
+	/** The map of what lies over the falling: its texture, its program, how it is looked at, and what it was drawn of. */
+	private weatherRoof: {
+		map: WebGLTexture;
+		fbo: WebGLFramebuffer;
+		prog: Program;
+		view: RoofView | null;
+		draws: Draw[] | null;
+		moves: number;
+	} | null = null;
+
+	/** That map (weatherRoof.ts), drawn again when what it shows has changed: as WebGpuView's drawWeatherRoof. */
+	private drawWeatherRoof(camera: Camera): void {
+		const w = this.lighting?.weather;
+		if (!w || !this.weatherQ || !this.weatherFallsNow()) return;
+		const gl = this.gl;
+		if (!this.weatherRoof) {
+			const map = gl.createTexture()!;
+			gl.activeTexture(gl.TEXTURE0);
+			gl.bindTexture(gl.TEXTURE_2D, map);
+			gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT16, ROOF_MAP, ROOF_MAP);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+			gl.bindTexture(gl.TEXTURE_2D, null);
+			const fbo = gl.createFramebuffer()!;
+			gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
+			gl.drawBuffers([gl.NONE]);
+			gl.readBuffer(gl.NONE);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			const prog = this.link(ROOF_VS_GLSL, ROOF_FS_GLSL);
+			this.weatherRoof = { map, fbo, prog, view: null, draws: null, moves: 0 };
+		}
+		const roof = this.weatherRoof;
+		const { fall, reach } = weatherFallLine(w, this.weatherQ);
+		const view = roofView(fall, reach, camera.eye, roof.view, true);
+		if (view === roof.view && roof.draws === this.draws && roof.moves === this.rowMoves) return;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, roof.fbo);
+		gl.viewport(0, 0, ROOF_MAP, ROOF_MAP);
+		gl.useProgram(roof.prog.program);
+		gl.disable(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthMask(true);
+		gl.clearDepth(1);
+		gl.clear(gl.DEPTH_BUFFER_BIT);
+		gl.uniformMatrix4fv(roof.prog.viewProj, false, view.viewProj);
+		for (const draws of [this.draws, this.glass, this.clear]) this.mapSolids(view.viewProj, draws);
+		gl.enable(gl.CULL_FACE);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		roof.view = view;
+		roof.draws = this.draws;
+		roof.moves = this.rowMoves;
 	}
 
 	/** What falls, into the framebuffer bound, against its depth: as WebGpuView's drawWeather. */
 	private drawWeather(camera: Camera): void {
 		const w = this.lighting?.weather;
 		const q = this.weatherQ;
-		const mode = this.render.mode;
-		if (!weatherFalls(w) || !q || !this.lighting || (mode !== "lit" && mode !== "glowArea")) return;
+		if (!w || !q || !this.lighting || !this.weatherFallsNow()) return;
+		// None under water: its surface hides what falls above it.
+		if (this.water.isUnder(camera.eye)) return;
 		const count = weatherCount(w, q);
 		if (count <= 0) return;
 		const gl = this.gl;
@@ -8400,9 +8474,13 @@ void main() {
 			{ viewProj, eye: camera.eye, right, up, height: this.height, fovY },
 			this.weatherSeconds(),
 			null,
+			this.weatherRoof?.view,
 		);
 		const program = this.weatherProg.program;
 		gl.useProgram(program);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, this.weatherRoof?.map ?? null);
+		gl.uniform1i(this.loc(program, "roofMap"), 0);
 		gl.uniform4fv(this.loc(program, "WU"), block);
 		const logFar = this.loc(program, "logFar");
 		if (logFar) gl.uniform1f(logFar, 1 / Math.log2(camera.far + 1));
@@ -8415,6 +8493,7 @@ void main() {
 		gl.disable(gl.CULL_FACE);
 		gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
 		gl.bindVertexArray(null);
+		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.enable(gl.CULL_FACE);
 		gl.depthMask(true);
 		gl.disable(gl.BLEND);

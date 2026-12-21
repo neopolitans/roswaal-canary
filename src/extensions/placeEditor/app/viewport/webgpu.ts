@@ -7918,7 +7918,7 @@ fn at(c: vec2i) -> u32 {
 		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
 		// The grass on it kept, its tufts found again for the nodes now drawn (grass.ts).
 		this.grass.setBlocks(blocks);
-		if (this.grassDraw) this.terrainOwn.add(this.grassDraw);
+		if (this.grassDraw && !this.grassPaged) this.terrainOwn.add(this.grassDraw);
 		this.terrainBounds = terrainBox(blocks);
 		const lava = MATERIALS.findIndex((m) => m.name === "CrackedLava");
 		this.terrainLava = blocks.some((b) => b.rows.includes(lava));
@@ -8004,6 +8004,10 @@ fn at(c: vec2i) -> u32 {
 	/** The tuft's shape the draw was made from, and how many rows its instance buffer holds. */
 	private grassShape: unknown = null;
 	private grassRoom = 0;
+	/** Whether the draw is one under a SketchbookEffect's page, and so in none of the view's lists: see drawPagedGrass. */
+	private grassPaged = false;
+	/** Its pipelines there, by the switches' bits, once built. */
+	private grassPipes = new Map<number, GPURenderPipeline>();
 
 	setGrass(look: GrassLook | null, wind: [number, number, number], preview: boolean): void {
 		this.grass.look = look;
@@ -8021,10 +8025,15 @@ fn at(c: vec2i) -> u32 {
 	 * The grass's rows for this frame from `eye` (GrassState.rows), into its
 	 * draw: made the first time there is grass, its instance buffer grown
 	 * as needed, its runs the culling's chunks; let go where none is drawn.
-	 * Nothing written where the rows stand as they were.
+	 * Nothing written where the rows stand as they were. Under a
+	 * SketchbookEffect's page (`paged`) it is a draw apart: see drawPagedGrass.
 	 */
 	private grassFrame(eye: readonly number[], paged: boolean): void {
 		if (!this.device) return;
+		if (paged !== this.grassPaged) {
+			this.dropGrass();
+			this.grassPaged = paged;
+		}
 		const got = this.grass.rows(eye, paged);
 		if (got === undefined) return;
 		const shape = this.grass.mesh();
@@ -8050,9 +8059,12 @@ fn at(c: vec2i) -> u32 {
 			this.grassDraw = d;
 			this.grassShape = shape;
 			this.grassRoom = 1;
-			this.terrainOwn.add(d);
-			this.draws = [...this.draws, d];
-			this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+			if (!paged) {
+				this.terrainOwn.add(d);
+				this.draws = [...this.draws, d];
+				this.steady =
+					this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+			}
 		}
 		if (got.count > this.grassRoom) {
 			d.instances.destroy();
@@ -8072,15 +8084,53 @@ fn at(c: vec2i) -> u32 {
 		}));
 	}
 
+	/**
+	 * The grass under a SketchbookEffect's page: its colour laid over the
+	 * solid parts where it stands before them, and nothing of it in the
+	 * depth. The page finds its lines, its hatching, its fades and what is
+	 * selected from the depth, so the grass is painted as the ground it
+	 * stands on is, and no blade is inked. With no depth to sort the blades
+	 * by, its rows come farthest first (GrassState.rows).
+	 */
+	private drawPagedGrass(pass: GPURenderPassEncoder, features: number): void {
+		const d = this.grassDraw;
+		if (!d || !this.grassPaged) return;
+		const pipe = this.grassPipeFor(features);
+		if (!pipe) return;
+		this.setLit(pass, pipe);
+		this.solids(pass, [d]);
+		this.count([d]);
+	}
+
+	/** Terrain's own pipeline, tested against the depth and written into none: see drawPagedGrass. */
+	private grassPipeFor(features: number): GPURenderPipeline | null {
+		const built = this.grassPipes.get(features);
+		const desc = built ? null : this.terrainDesc("solidWrite", features);
+		if (built || !desc?.depthStencil) return built ?? null;
+		const depthStencil = { ...desc.depthStencil, depthWriteEnabled: false };
+		this.buildLater(
+			`The page's grass (${features})`,
+			() => this.device.createRenderPipelineAsync({ ...desc, depthStencil }),
+			(pipe) => {
+				const own = this.ownGroupOf("solid", features);
+				if (own) this.ownPipes.set(pipe, own);
+				this.grassPipes.set(features, pipe);
+			},
+		);
+		return null;
+	}
+
 	/** The grass's draw and its buffers let go. */
 	private dropGrass(): void {
 		const d = this.grassDraw;
 		if (!d) return;
 		for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
 		d.blend?.destroy();
-		this.terrainOwn.delete(d);
-		this.draws = this.draws.filter((x) => x !== d);
-		this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		if (!this.grassPaged) {
+			this.terrainOwn.delete(d);
+			this.draws = this.draws.filter((x) => x !== d);
+			this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		}
 		this.grassDraw = null;
 		this.grassShape = null;
 		this.grassRoom = 0;
@@ -10651,8 +10701,8 @@ fn at(c: vec2i) -> u32 {
 			this.reflStale();
 		}
 		this.setCamera(camera);
-		// No grass under a SketchbookEffect's page: its lines, found from the
-		// depth, would ink every blade; the ground's wash stands for it.
+		// Under a SketchbookEffect's page, apart from the solid parts: the page's
+		// lines, found from the depth, would ink every blade (drawPagedGrass).
 		this.grassFrame(camera.eye, !!pageDrawn);
 		const litBits = this.litBits();
 		// Before anything of the frame is encoded: see releaseIdle.
@@ -10892,7 +10942,8 @@ fn at(c: vec2i) -> u32 {
 		encoder = this.cut(encoder, "reflections");
 		// The camera's passes from here draw only the chunks in view.
 		const culling = performance.now();
-		this.cull(camera, [...this.draws, ...this.glass]);
+		const pagedGrass = this.grassDraw && this.grassPaged ? [this.grassDraw] : [];
+		this.cull(camera, [...this.draws, ...this.glass, ...pagedGrass]);
 		this.cpuCulling += performance.now() - culling;
 		// The lights at half size, before the passes that read them.
 		if (this.litBits() & HALF_PASS_BITS && !this.probe && !heat && !wire) {
@@ -11359,6 +11410,7 @@ fn at(c: vec2i) -> u32 {
 					this.setLit(pass, pick(terrainPipes));
 					this.solids(pass, [...this.terrainOwn]);
 				}
+				if (pagedGrass.length > 0) this.drawPagedGrass(pass, litBits);
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
 				// The place's own group again, for all that is drawn after the parts.
@@ -15276,27 +15328,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (built !== undefined) return built;
 		this.terrainPairs.set(features, null);
 		const make = (kind: "solid" | "solidWrite") => {
-			const plain = this.litDescs[kind];
-			if (!plain) return Promise.reject(new Error(`no ${kind}`));
-			const desc = this.ownDesc(kind, plain, features);
-			const fragment = desc.fragment!;
-			return this.device.createRenderPipelineAsync({
-				...desc,
-				// Its blend words, a third buffer the parts' pipelines have none of.
-				vertex: {
-					...desc.vertex,
-					entryPoint: "vsTerrain",
-					buffers: [
-						...(desc.vertex.buffers ?? []),
-						{ arrayStride: 8, attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }] },
-					],
-				},
-				fragment: {
-					...fragment,
-					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-					constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
-				},
-			});
+			const desc = this.terrainDesc(kind, features);
+			if (!desc) return Promise.reject(new Error(`no ${kind}`));
+			return this.device.createRenderPipelineAsync(desc);
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
@@ -15313,6 +15347,34 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		this.terrainPending.set(features, pending);
 		return null;
+	}
+
+	/** One of terrainPairFor's pipelines, described; null before the parts' own is. */
+	private terrainDesc(
+		kind: "solid" | "solidWrite",
+		features: number,
+	): GPURenderPipelineDescriptor | null {
+		const plain = this.litDescs[kind];
+		if (!plain) return null;
+		const desc = this.ownDesc(kind, plain, features);
+		const fragment = desc.fragment!;
+		return {
+			...desc,
+			// Its blend words, a third buffer the parts' pipelines have none of.
+			vertex: {
+				...desc.vertex,
+				entryPoint: "vsTerrain",
+				buffers: [
+					...(desc.vertex.buffers ?? []),
+					{ arrayStride: 8, attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }] },
+				],
+			},
+			fragment: {
+				...fragment,
+				module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
+				constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
+			},
+		};
 	}
 
 	/** The camera's draws without terrain's, kept for the list they were taken from. */

@@ -83,6 +83,38 @@ describe("terrain's grass", () => {
 			expect(m.vertices[v * 6 + 5]).toBeLessThan(-1.5);
 	});
 
+	it("under a SketchbookEffect's page, draws the same tufts, each node's farthest first", () => {
+		const block = ground(GRASS);
+		const eye = [64, 40, 64];
+		const tuftsOf = (paged: boolean) => {
+			const g = new GrassState();
+			g.setBlocks([block]);
+			g.quality = { reach: 60, perStud: 2, most: 100_000 };
+			g.look = { on: true, length: 0.7 };
+			const got = g.rows(eye, paged)!;
+			// Written again where the page comes or goes, though nothing moved.
+			expect(g.rows(eye, paged)).toBeUndefined();
+			expect(g.rows(eye, !paged)).toBeTruthy();
+			return Array.from({ length: got.count }, (_, k) => [
+				...new Uint32Array(got.rows.buffer, k * SCENE_STRIDE * 4, SCENE_STRIDE),
+			]);
+		};
+		const plain = tuftsOf(false);
+		const paged = tuftsOf(true);
+		expect(paged.map((r) => r.join()).sort()).toEqual(plain.map((r) => r.join()).sort());
+		const at = new Float32Array(1);
+		const words = new Uint32Array(at.buffer);
+		const far = paged.map((r) =>
+			Math.hypot(
+				...[0, 1, 2].map((a) => {
+					words[0] = r[9 + a];
+					return at[0] - eye[a];
+				}),
+			),
+		);
+		for (let k = 1; k < far.length; k++) expect(far[k]).toBeLessThan(far[k - 1] + 60 / 256 + 1e-3);
+	});
+
 	it("draws none below Level 6, and less on a touch screen", () => {
 		expect(grassAtLevel(5, false)).toBeNull();
 		const desk = grassAtLevel(21, false)!;

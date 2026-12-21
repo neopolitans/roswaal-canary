@@ -5,7 +5,8 @@
  * changes the ground near the camera and not far off, takes the sun's
  * shadow from a part, stands still at rest whatever the time and sways
  * only with the GlobalWind preview on, is gone again, to the very frame,
- * with Decoration off, and is left off under a SketchbookEffect's page.
+ * with Decoration off, and is painted under a SketchbookEffect's page with
+ * no blade inked.
  * Without an adapter the tests are skipped.
  *
  * GRASS_CAPTURES names a folder to write each frame into as a PNG, to look at.
@@ -411,6 +412,9 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 				};
 				for (let i = 0; i < 300 && (i < 2 || inner.building.size > 0); i++) await frame();
 				await view.pipelinesReady();
+				for (let i = 0; i < 10; i++) await frame();
+				// What those frames first asked for, built too.
+				for (let i = 0; i < 300 && inner.building.size > 0; i++) await frame();
 				for (let i = 0; i < 60; i++) await frame();
 				const shown = stand.current();
 				if (!shown) throw new Error("nothing drawn");
@@ -495,24 +499,44 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		expect(luminance(roofed, ...size, under)).toBeLessThan(luminance(open, ...size, under) * 0.6);
 	}, 600_000);
 
-	it("is left off under a SketchbookEffect's page, whose lines would ink every blade", async () => {
+	it("is painted under a SketchbookEffect's page, no blade inked, and drawn by lines alone is nearly the bare ground", async () => {
 		const { place, lighting } = scene([]);
 		const size: [number, number] = [960, 540];
 		const v = await viewOf(place, size, true);
 		v.view.setTerrain(field);
-		const paged = { ...lighting, post: { ...lighting.post, sketchbook: SKETCH } };
+		const by = (sketchbook: SketchbookEffectSettings) => ({
+			...lighting,
+			post: { ...lighting.post, sketchbook },
+		});
+		const paged = by(SKETCH);
+		const lines = by({ ...SKETCH, colorTransparency: 1, shadingTransparency: 1 });
 		v.view.setGrass(OFF, [0, 0, 0], false);
 		const bare = await v.drawn(paged, LOW);
+		const bareLines = await v.drawn(lines, LOW);
 		v.view.setGrass(ON, [0, 0, 0], false);
 		const grown = await v.drawn(paged, LOW);
+		const grownLines = await v.drawn(lines, LOW);
 		savePng("meadow-sketchbook-bare", bare, ...size);
+		savePng("meadow-sketchbook-lines", grownLines, ...size);
 		savePng("meadow-sketchbook-grass", grown, ...size);
 		expect(v.view.gpuErrors()).toEqual([]);
-		const before = inked(bare, ...size, NEAR);
-		const after = inked(grown, ...size, NEAR);
+		// The blades are painted near the camera, and not past their reach.
+		expect(differ(grown, bare, ...size, NEAR)).toBeGreaterThan(0.01);
+		expect(differ(grown, bare, ...size, FAR)).toBeLessThan(differ(grown, bare, ...size, NEAR) / 4);
+		// No blade's outline is inked: as few dark pixels as the bare ground's lines.
+		const before = inked(bareLines, ...size, NEAR);
+		const after = inked(grownLines, ...size, NEAR);
 		console.log(`ink near: ${before.toFixed(4)} bare, ${after.toFixed(4)} with grass`);
-		expect(Buffer.from(grown).equals(Buffer.from(bare))).toBe(true);
-		expect(after).toBe(before);
+		expect(after).toBeLessThan(before + 0.01);
+		// Decoration off again: the very page it was, and off the page, grass with a depth of its own.
+		v.view.setGrass(OFF, [0, 0, 0], false);
+		expect(Buffer.from(await v.drawn(paged, LOW)).equals(Buffer.from(bare))).toBe(true);
+		v.view.setGrass(ON, [0, 0, 0], false);
+		await v.drawn(paged, LOW);
+		const plain = await v.drawn(lighting, LOW);
+		v.view.setGrass(OFF, [0, 0, 0], false);
+		v.view.setGrass(ON, [0, 0, 0], false);
+		expect(Buffer.from(await v.drawn(lighting, LOW)).equals(Buffer.from(plain))).toBe(true);
 		v.view.destroy();
 	}, 600_000);
 

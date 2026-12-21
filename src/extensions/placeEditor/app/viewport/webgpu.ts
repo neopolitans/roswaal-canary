@@ -232,6 +232,13 @@ import {
 } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import type { TerrainFill } from "./terrainFill.js";
+import {
+	lavaBoxes,
+	lavaSpheres,
+	type TerrainLava,
+	terrainGlowWgsl,
+	terrainLava,
+} from "./terrainGlow.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -4414,6 +4421,12 @@ interface MeshFade {
 /** Where the box's uniform is in a MeshFade's buffer: a uniform's offset is 256-byte aligned. */
 const FADE_BOX_AT = 256;
 
+/** Terrain's blend words as a vertex buffer, its pipelines' third: see Draw.blend. */
+const TERRAIN_BLEND: GPUVertexBufferLayout = {
+	arrayStride: 8,
+	attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }],
+};
+
 interface Draw {
 	/** The shape's own arrays: a wireframe's edges are found from them. */
 	mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array };
@@ -4968,8 +4981,10 @@ export class WebGpuView implements ViewRenderer {
 		if (this.glowWhole || !this.frameVp || !g) return { source: whole, reach: whole };
 		const view = { width: this.width, height: this.height };
 		const reach = glowReach(view, g, glowSpread(g.h, this.shape, this.screenHigh()));
+		const { neon, lava } = this.glowBoxes;
+		const ground = this.lavaDraws.map((d) => d.lava);
 		return glowSpan(
-			this.glowBoxes,
+			ground.length > 0 ? { neon, lava: lavaBoxes(lava, ground) } : this.glowBoxes,
 			this.render.features.lavaHalo,
 			this.frameVp,
 			this.width,
@@ -5000,7 +5015,10 @@ export class WebGpuView implements ViewRenderer {
 			}
 			return false;
 		};
-		return near(this.glowAt.neon) || (this.render.features.lavaHalo && near(this.glowAt.lava));
+		return (
+			near(this.glowAt.neon) ||
+			(this.render.features.lavaHalo && (near(this.glowAt.lava) || near(this.lavaAt)))
+		);
 	}
 	private imageVeil!: GPURenderPipeline;
 	private down!: GPURenderPipeline;
@@ -5843,7 +5861,7 @@ export class WebGpuView implements ViewRenderer {
 			bits &= ~(
 				FEATURE_BIT.neon |
 				FEATURE_BIT.neonGlow |
-				// CrackedLava's own light kept for terrain's: its halo is the parts' alone.
+				// CrackedLava's own light kept for terrain's: its halo is not the lit pipelines'.
 				(this.terrainLava ? 0 : FEATURE_BIT.lava) |
 				FEATURE_BIT.lavaHalo
 			);
@@ -6157,7 +6175,8 @@ export class WebGpuView implements ViewRenderer {
 		const kinds: PassKind[] = [];
 		if (featureOn(features, "sceneReflections")) kinds.push("refl", "reflImage");
 		if (this.ambientGrid && featureOn(features, "skyShadows")) kinds.push("coarse");
-		if (this.glowing && passesOf(features).glow) kinds.push("glowSolid", "glowSeen", "glowOnDepth");
+		if ((this.glowing || this.lavaGlows(features)) && passesOf(features).glow)
+			kinds.push("glowSolid", "glowSeen", "glowOnDepth");
 		return kinds.filter((kind) => !!this.passDescs[kind]);
 	}
 
@@ -7874,6 +7893,13 @@ fn at(c: vec2i) -> u32 {
 	}
 	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
 	private terrainLava = false;
+	/** The blocks' CrackedLava for the glow's source, found where its halo is drawn: see terrainGlow.ts. */
+	private lavaDraws: { block: TerrainBlock; lava: TerrainLava; indices: GPUBuffer }[] = [];
+	private lavaFor: ReadonlyMap<string, { block: TerrainBlock; draw: Draw }> | null = null;
+	private lavaAt: Float32Array = new Float32Array(0);
+	/** Its pipelines, over the lean path's copied depth and the full path's own, once built. */
+	private lavaPipes = new Map<PassKind, GPURenderPipeline>();
+	private lavaModule: GPUShaderModule | null = null;
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
@@ -7940,6 +7966,84 @@ fn at(c: vec2i) -> u32 {
 		this.placeHeld = false;
 		this.depthImage = null;
 		this.onRedraw?.();
+	}
+
+	// -- CrackedLava terrain's halo: see terrainGlow.ts ---------------------------------
+
+	/** Whether CrackedLava terrain gives a halo with these switches. */
+	private lavaGlows(features: RenderFeatures = this.render.features): boolean {
+		return this.terrainLava && featureOn(features, "lavaHalo");
+	}
+
+	/** Whether anything in the place can glow: its parts, or CrackedLava terrain. */
+	private anyGlow(): boolean {
+		return this.glowing || this.lavaGlows();
+	}
+
+	/** The drawn blocks' CrackedLava as it is now: found once for each block, let go where none is drawn. */
+	private lavaNow(): void {
+		const blocks = this.lavaGlows() ? this.terrainDraws : null;
+		if (this.lavaFor === blocks) return;
+		this.lavaFor = blocks;
+		const had = new Map(this.lavaDraws.map((d) => [d.block, d]));
+		this.lavaDraws = [];
+		for (const { block } of blocks?.values() ?? []) {
+			const kept = had.get(block);
+			had.delete(block);
+			const lava = kept ? null : terrainLava(block);
+			if (kept) this.lavaDraws.push(kept);
+			else if (lava)
+				this.lavaDraws.push({ block, lava, indices: this.make(lava.indices, BUFFER.INDEX) });
+		}
+		for (const gone of had.values()) gone.indices.destroy();
+		this.lavaAt = lavaSpheres(this.lavaDraws.map((d) => d.lava));
+	}
+
+	/** Its pipeline beside the parts' `kind` (glowSolid or glowOnDepth); null while compiling. */
+	private lavaPipe(kind: PassKind): GPURenderPipeline | null {
+		const built = this.lavaPipes.get(kind);
+		const desc = built ? null : this.passDescs[kind];
+		if (!desc) return built ?? null;
+		this.lavaModule ??= this.device.createShaderModule({
+			code: (this.halfOn ? HALF.on : HALF.off) + SHADER + terrainGlowWgsl(GLOW_NEAR, GLOW_FAR),
+		});
+		const module = this.lavaModule;
+		this.buildLater(
+			`CrackedLava terrain's ${kind}`,
+			() =>
+				this.device.createRenderPipelineAsync({
+					...desc,
+					vertex: {
+						module,
+						entryPoint: "vsTerrain",
+						buffers: [...(desc.vertex.buffers ?? []), TERRAIN_BLEND],
+					},
+					fragment: { ...desc.fragment!, module, entryPoint: "fsTerrainGlow" },
+				}),
+			(pipe) => {
+				this.lavaPipes.set(kind, pipe);
+				this.glowHeld = false;
+			},
+		);
+		return null;
+	}
+
+	/** Its cracks' light into the glow's source, against the depth its parts are drawn against. */
+	private drawLavaGlow(pass: GPURenderPassEncoder, kind: PassKind): void {
+		if (this.lavaDraws.length === 0) return;
+		const pipe = this.lavaPipe(kind);
+		if (!pipe) return;
+		pass.setPipeline(pipe);
+		for (const { block, lava, indices } of this.lavaDraws) {
+			const had = this.terrainDraws.get(block.key);
+			if (had?.block !== block || this.runs.get(had.draw)?.length === 0) continue;
+			const { draw } = had;
+			this.drawRuns(
+				pass,
+				{ ...draw, indices, indexCount: lava.indices.length, format: "uint32" },
+				undefined,
+			);
+		}
 	}
 
 	// -- terrain's water: see water.ts ------------------------------------------------
@@ -8957,6 +9061,7 @@ fn at(c: vec2i) -> u32 {
 			pass.setBindGroup(0, this.bind);
 			pass.setPipeline(pipes.solid);
 			this.solids(pass, this.glowDraws, true);
+			this.drawLavaGlow(pass, "glowSolid");
 			if (this.clear.length > 0) {
 				pass.setPipeline(pipes.seen);
 				this.solids(pass, this.clear);
@@ -9030,6 +9135,7 @@ fn at(c: vec2i) -> u32 {
 		this.drawFades(pass, null, true);
 		pass.setPipeline(pipes.onDepth);
 		this.solids(pass, this.glowDraws, true);
+		this.drawLavaGlow(pass, "glowOnDepth");
 		if (this.clear.length > 0) {
 			pass.setPipeline(pipes.seen);
 			this.solids(pass, this.clear);
@@ -10977,7 +11083,9 @@ fn at(c: vec2i) -> u32 {
 		// its pass and copied its depth to make black (glow review item 3).
 		// None while no glow pipeline is built (a start without every shader,
 		// before the switches' own): the frame lays no glow until one is.
-		const glowPipes = this.glowing && show.glow ? this.glowPipesFor(litBits) : null;
+		this.lavaNow();
+		const anyGlow = this.anyGlow();
+		const glowPipes = anyGlow && show.glow ? this.glowPipesFor(litBits) : null;
 		this.glowNow = glowPipes;
 		// And only inside the screen rectangle the glowing parts' halos can
 		// reach (glowSpan): none drawn where none of it is on the screen.
@@ -11106,7 +11214,7 @@ fn at(c: vec2i) -> u32 {
 		const laid = glowing && span ? span.reach : null;
 		if (laid) grade.set([laid.x0, laid.y0, laid.x1, laid.y1], 8);
 		q.writeBuffer(this.gradeBuffer, 0, grade);
-		if (this.glowing && show.glow) this.glowShare = rectShare(laid, this.width, this.height);
+		if (anyGlow && show.glow) this.glowShare = rectShare(laid, this.width, this.height);
 		else this.glowShare = undefined;
 		// The glow's source is drawn once the place is, against its depth: below.
 		// After the glow, which clears the same depth for its own pass.
@@ -11226,7 +11334,7 @@ fn at(c: vec2i) -> u32 {
 		const mistAfter = mistNow && !!glow && this.samples === 1 && !(fxDrawn && !halfFx);
 		const mistSplit = mistNow && !mistAfter;
 		// Counted for the Profiler's Live view: how this frame lays its glow.
-		if (this.glowing && show.glow) {
+		if (anyGlow && show.glow) {
 			const counts = this.glowFrames;
 			if (!glowing) {
 				counts.none++;
@@ -15364,10 +15472,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			vertex: {
 				...desc.vertex,
 				entryPoint: "vsTerrain",
-				buffers: [
-					...(desc.vertex.buffers ?? []),
-					{ arrayStride: 8, attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }] },
-				],
+				buffers: [...(desc.vertex.buffers ?? []), TERRAIN_BLEND],
 			},
 			fragment: {
 				...fragment,

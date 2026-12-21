@@ -34,6 +34,8 @@ export const ROOF_SLACK = 10;
 export const ROOF_UP = 256;
 /** The Transparency past which a part lets it through. */
 export const ROOF_THROUGH = 0.9;
+/** Studs round the eye that are looked at to tell how far under cover it is. */
+const UNDER_STUDS = 3;
 /** Words of the falling's uniform that say how the map is read: see RoofView.words. */
 export const ROOF_BLOCK = 16;
 
@@ -143,6 +145,14 @@ fn weatherRoom(q: vec3f) -> f32 {
 	if (over >= 1.0) { return 10000.0; }
 	return (over - dot(q, wu.roof[2].xyz) - wu.roof[2].w) * wu.roof[3].x;
 }
+// How far under cover the eye is, 0 to 1: of it and four places ${UNDER_STUDS} studs round it, how many are.
+fn weatherUnder() -> f32 {
+	let u = normalize(wu.roof[0].xyz) * ${UNDER_STUDS}.0;
+	let v = normalize(wu.roof[1].xyz) * ${UNDER_STUDS}.0;
+	let e = wu.cam.xyz;
+	return (step(weatherRoom(e), 0.0) + step(weatherRoom(e + u), 0.0) + step(weatherRoom(e - u), 0.0)
+		+ step(weatherRoom(e + v), 0.0) + step(weatherRoom(e - v), 0.0)) / 5.0;
+}
 `;
 
 /** The same for WebGL2, from the falling's uniform's words from `first`. */
@@ -155,5 +165,12 @@ float weatherRoom(vec3 q) {
 	float over = texelFetch(roofMap, ivec2(at * ${ROOF_MAP}.0), 0).r;
 	if (over >= 1.0) return 10000.0;
 	return (over - dot(q, F.xyz) - F.w) * K.x;
+}
+float weatherUnder() {
+	vec3 u = normalize(WU[${first}].xyz) * ${UNDER_STUDS}.0;
+	vec3 v = normalize(WU[${first + 1}].xyz) * ${UNDER_STUDS}.0;
+	vec3 e = WU[4].xyz;
+	return (step(weatherRoom(e), 0.0) + step(weatherRoom(e + u), 0.0) + step(weatherRoom(e - u), 0.0)
+		+ step(weatherRoom(e + v), 0.0) + step(weatherRoom(e - v), 0.0)) / 5.0;
 }
 `;

@@ -830,7 +830,7 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			// Nothing between the eye and a closed wall indoors; rain through the door and on the roof.
 			for (const kind of ["rain", "snow"]) {
 				expect(share[`${kind} side-wall`], kind).toBe(0);
-				expect(share[`${kind} indoors`], kind).toBeGreaterThan(0);
+				expect(share[`${kind} indoors`], kind).toBeGreaterThan(0.0004);
 				expect(share[`${kind} on-roof`], kind).toBeGreaterThan(share[`${kind} indoors`]);
 			}
 			// The wind blows it in at the door and window.

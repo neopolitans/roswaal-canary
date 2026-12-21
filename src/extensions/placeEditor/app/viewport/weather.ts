@@ -14,7 +14,10 @@
  * effectLight), faded into the air, and faded out before the cube's edge so
  * none pops where it wraps. Each stops at whatever is over it, found in a
  * small depth map looked along its fall (weatherRoof.ts): a streak is cut
- * where its way down meets the roof, a flake fades out just over it.
+ * where its way down meets the roof, a flake fades out just over it. With
+ * the camera under cover most of them are over a roof and never seen: those
+ * fall farther out, in a cube WIDER times as wide, or a doorway across a
+ * hall would show dry air past it.
  *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
@@ -105,6 +108,9 @@ const FLAKE_SIZE = 0.085;
 const REACH_SHARE = [0.6, 0.5, 0.55] as const;
 /** How far the time read by the shaders runs before it starts again, seconds: within a float's room. */
 const TIME_WRAP = 600;
+
+/** How many times as wide the cube is for those a roof hides from a camera under cover. */
+const WIDER = 2;
 
 /** The share of them drawn as ink on a SketchbookEffect's page. */
 export const WEATHER_INKED = 0.4;
@@ -315,18 +321,30 @@ fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
 	// Wrapped into the cube round the eye.
 	let lo = wu.cam.xyz - vec3f(reach);
 	p = lo + (p - lo) - side * floor((p - lo) / side);
+	// To the roof or the ground under it, from the line it falls along (a flake's without its
+	// sway, or it would come and go at a roof's edge): see weatherRoof.ts.
+	var room = weatherRoom(p - sway);
+	// Its line cut over the eye's level and the eye under cover: never seen, so it falls farther out.
+	// By its line, not where it is on it, so that it does not change over as it falls.
+	var wide = 1.0;
+	if (room < 9999.0 && p.y - sway.y + room * wu.roof[2].y * wu.roof[3].x > wu.cam.y + 1.0 && jitter < weatherUnder()) {
+		wide = ${WIDER}.0;
+		let out = wu.cam.xyz - vec3f(reach * wide);
+		p = place.yzx * side * wide + v * t + sway;
+		p = out + (p - out) - side * wide * floor((p - out) / (side * wide));
+		room = weatherRoom(p - sway);
+	}
 	let toEye = wu.cam.xyz - p;
 	let d = max(length(toEye), 1e-3);
 	// Gone before the cube's edge, so none pops as it wraps, and near the eye.
-	var a = (1.0 - smoothstep(reach * 0.55, reach * 0.95, d)) * smoothstep(0.4, 1.6, d);
+	var a = (1.0 - smoothstep(reach * wide * 0.55, reach * wide * 0.95, d)) * smoothstep(0.4, 1.6, d);
+	// Farther out, only past where the rest thin away.
+	if (wide > 1.0) { a = a * smoothstep(reach * 0.3, reach * 0.6, d); }
 	// Studs a pixel covers this far off.
 	let px = d / wu.box.w;
 	// As ink on a page (up.w 1): a pen's width, a few pixels at most, and none close by.
 	let inked = wu.up.w > 0.5;
 	if (inked) { a = a * smoothstep(3.0, 6.0, d); }
-	// To the roof or the ground under it, from the line it falls along (a flake's without its
-	// sway, or it would come and go at a roof's edge): see weatherRoof.ts.
-	let room = weatherRoom(p - sway);
 	var o: WOut;
 	var pos: vec3f;
 	if (flake) {
@@ -604,11 +622,20 @@ ${roofReadGlsl(ROOF_AT / 4)}void main() {
 	}
 	vec3 lo = WU[4].xyz - vec3(reach);
 	p = lo + (p - lo) - side * floor((p - lo) / side);
+	float room = weatherRoom(p - sway);
+	float wide = 1.0;
+	if (room < 9999.0 && p.y - sway.y + room * WU[${ROOF_AT / 4 + 2}].y * WU[${ROOF_AT / 4 + 3}].x > WU[4].y + 1.0 && jitter < weatherUnder()) {
+		wide = ${WIDER}.0;
+		vec3 outer = WU[4].xyz - vec3(reach * wide);
+		p = place.yzx * side * wide + v * t + sway;
+		p = outer + (p - outer) - side * wide * floor((p - outer) / (side * wide));
+		room = weatherRoom(p - sway);
+	}
 	vec3 toEye = WU[4].xyz - p;
 	float d = max(length(toEye), 1e-3);
-	float a = (1.0 - smoothstep(reach * 0.55, reach * 0.95, d)) * smoothstep(0.4, 1.6, d);
+	float a = (1.0 - smoothstep(reach * wide * 0.55, reach * wide * 0.95, d)) * smoothstep(0.4, 1.6, d);
+	if (wide > 1.0) a *= smoothstep(reach * 0.3, reach * 0.6, d);
 	float px = d / WU[7].w;
-	float room = weatherRoom(p - sway);
 	vec3 pos;
 	if (flake) {
 		float r0 = WU[7].z * (0.7 + 0.6 * jitter);

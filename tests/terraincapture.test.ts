@@ -458,12 +458,13 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		const after = await v.drawn(lighting, wide);
 		savePng("terrain-casts-before", before, ...size);
 		savePng("terrain-casts", after, ...size);
-		// Pixels of the pale slab, still grey, now darker: the hills' shadow on it.
+		// Pixels of the pale slab now darker, and grey or the sky's blue: the hills' shadow on it.
 		let shaded = 0;
 		for (let i = 0; i < before.length; i += 4) {
 			const a = lum(before, i);
 			const b = lum(after, i);
-			const grey = Math.abs(after[i] - after[i + 2]) < 24;
+			const sky = after[i + 2] - after[i];
+			const grey = sky > -24 && sky < 60 && after[i + 1] <= Math.max(after[i], after[i + 2]) + 4;
 			if (a > 0.45 && b < a * 0.75 && grey) shaded++;
 		}
 		expect(shaded).toBeGreaterThan(150);

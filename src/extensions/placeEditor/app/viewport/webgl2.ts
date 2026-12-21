@@ -7800,6 +7800,8 @@ void main() {
 		const gl = this.gl;
 		if (!gl) return;
 		const got = this.grass.rows(eye);
+		// Tufts still to be made, a few a frame: drawn again for them, though nothing moves.
+		if (this.grass.on && this.grass.waiting > 0) this.onRedraw?.();
 		if (got === undefined) return;
 		const shape = this.grass.mesh();
 		if (!got || !shape) {

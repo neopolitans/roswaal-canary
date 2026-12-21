@@ -388,6 +388,7 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		view.setQuality(viewQuality(q, 1));
 		view.setRender({ ...DEFAULT_RENDER, features });
 		view.setScene(place);
+		view.grass.makeMs = Infinity;
 		if (textured) {
 			// Dawn copies no ImageBitmap: each level's bytes written as they are.
 			const queue = (view as unknown as { device: GPUDevice }).device.queue;

@@ -70,8 +70,13 @@ export const GRASS_ROW = MATERIALS.findIndex((m) => m.name === "Grass");
 /** Blades in a tuft. */
 export const TUFT_BLADES = 4;
 
-/** Floats a tuft: its root's x, y and z (world, studs), turn (radians), height (a share), rank (0 to 1), phase, lean. */
-export const TUFT_FLOATS = 8;
+/**
+ * Floats a tuft: its root's x, y and z (world, studs), its turn's cosine and
+ * sine, its height (a share), rank (0 to 1) and phase, and its lean across x
+ * and z for each unit of height. The turn and the lean worked out once here,
+ * not for every tuft each time the camera moves.
+ */
+export const TUFT_FLOATS = 10;
 
 /** One node's tufts: TUFT_FLOATS each, and their box. */
 export interface GrassTufts {
@@ -105,6 +110,21 @@ const lookOf = (z: number) => Math.round(-z - 2) & 0xffffff;
  * is where the triangle blends materials. No skirt grows any.
  */
 export function grassTufts(block: TerrainBlock, perStud: number): GrassTufts {
+	const work = grassTuftsOver(block, perStud);
+	for (;;) {
+		const step = work.next();
+		if (step.done) return step.value;
+	}
+}
+
+/** Triangles grassTuftsOver works through between its pauses: a tenth of a millisecond or so. */
+const TRIANGLES_A_STEP = 64;
+
+/** grassTufts a few triangles at a time, for a caller that shares the work out over frames. */
+export function* grassTuftsOver(
+	block: TerrainBlock,
+	perStud: number,
+): Generator<undefined, GrassTufts, undefined> {
 	const v = block.vertices;
 	const blend = block.blend;
 	const idx = block.indices;
@@ -116,6 +136,7 @@ export function grassTufts(block: TerrainBlock, perStud: number): GrassTufts {
 	const grassOf = new Float64Array(3);
 	const p = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 	for (let t = 0; t < idx.length; t += 3) {
+		if (t % (TRIANGLES_A_STEP * 3) === 0 && t > 0) yield;
 		let any = false;
 		let skirt = false;
 		for (let k = 0; k < 3; k++) {
@@ -171,7 +192,11 @@ export function grassTufts(block: TerrainBlock, perStud: number): GrassTufts {
 			const x = b0 * p[0] + u * p[3] + w * p[6];
 			const y = b0 * p[1] + u * p[4] + w * p[7];
 			const z = b0 * p[2] + u * p[5] + w * p[8];
-			out.push(x, y, z, r(14) * Math.PI * 2, 0.65 + 0.7 * r(15), r(16), r(17) * Math.PI * 2, r(18));
+			const turn = r(14) * Math.PI * 2;
+			const phase = r(17) * Math.PI * 2;
+			const lean = 0.1 * r(18);
+			out.push(x, y, z, Math.cos(turn), Math.sin(turn), 0.65 + 0.7 * r(15), r(16), phase);
+			out.push(Math.cos(phase) * lean, Math.sin(phase) * lean);
 			if (x < min[0]) min[0] = x;
 			if (y < min[1]) min[1] = y;
 			if (z < min[2]) min[2] = z;

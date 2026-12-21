@@ -8221,7 +8221,10 @@ fn at(c: vec2i) -> u32 {
 			this.grassPaged = paged;
 		}
 		const got = this.grass.rows(eye, paged);
+		// Tufts still to be made, a few a frame: drawn again for them, though nothing moves.
+		if (this.grass.on && this.grass.waiting > 0) this.onRedraw?.();
 		if (got === undefined) return;
+		this.placeHeld = false;
 		const shape = this.grass.mesh();
 		if (!got || !shape) {
 			this.dropGrass();

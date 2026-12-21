@@ -352,9 +352,9 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		fovY: FOV_Y,
 	};
 
-	async function viewOf(place: PlaceScene, size: [number, number], textured = false) {
+	async function viewOf(place: PlaceScene, size: [number, number], textured = false, level = 21) {
 		const { WebGpuView } = await import("../src/extensions/placeEditor/app/viewport/webgpu.js");
-		const q = qualityLevel(21);
+		const q = qualityLevel(level);
 		const features = onThisDevice(q.features);
 		const view: WebGpuView = new WebGpuView("off");
 		const stand = standInCanvas(size[0], size[1]);
@@ -788,5 +788,48 @@ describe.skipIf(!found)("terrain on Dawn", () => {
 		const dark = luminance(blocked, ...size, region);
 		expect(lit).toBeGreaterThan(dark * 1.5);
 		expect(lit - dark).toBeGreaterThan(0.03);
+	}, 600_000);
+
+	it("gives CrackedLava ground a halo at night from Level 22, as a CrackedLava part's, and none under it", async () => {
+		// Flat Rock, a band of CrackedLava across it from z 160 studs on, seen low from before it.
+		const grid = gridOf([0, 0, 0], [1, 0, 1], (_, y, z) =>
+			y < 8 ? { m: material(z >= 40 ? "CrackedLava" : "Rock"), q: 255 } : { m: AIR, q: 0 },
+		);
+		const looks = Uint32Array.from(terrainLooks(null, null), packTerrainLook);
+		const mesher = new TerrainMesher(grid, looks);
+		const blocks = [...mesher.levels[0].keys()].flatMap((k) => mesher.mesh(k) ?? []);
+		const { place, lighting } = scene([]);
+		const night: LightingParams = {
+			...lighting,
+			sunColour: [0, 0, 0],
+			ambient: [0.02, 0.02, 0.02],
+			indoor: [0.02, 0.02, 0.02],
+			skyFill: 0,
+		};
+		const size: [number, number] = [960, 540];
+		const camera: Camera = {
+			eye: [128, 60, 60],
+			at: [128, 34, 170],
+			near: 0.5,
+			far: 5000,
+			fovY: FOV_Y,
+		};
+		const frames: Uint8Array[] = [];
+		for (const level of [21, 22]) {
+			const v = await viewOf(place, size, false, level);
+			v.view.setTerrain(blocks);
+			frames.push(await v.drawn(night, camera));
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			savePng(`terrain-lava-level${level}`, frames[frames.length - 1], ...size);
+		}
+		const [plain, halo] = frames;
+		// How much brighter each row is: the Rock just before the band is lit by its halo, the Rock at the camera's feet is not.
+		const more = Array.from({ length: 27 }, (_, k) => {
+			const rect = [0.3, k / 27, 0.7, (k + 1) / 27];
+			return luminance(halo, ...size, rect) - luminance(plain, ...size, rect);
+		});
+		expect(Math.max(...more)).toBeGreaterThan(0.02);
+		expect(Math.abs(more[26])).toBeLessThan(0.004);
 	}, 600_000);
 });

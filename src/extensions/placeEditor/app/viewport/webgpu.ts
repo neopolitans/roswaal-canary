@@ -231,6 +231,13 @@ import {
 } from "./ssr.js";
 import { logStep, startOpen } from "./startLog.js";
 import type { TerrainFill } from "./terrainFill.js";
+import {
+	lavaBoxes,
+	lavaSpheres,
+	type TerrainLava,
+	terrainGlowWgsl,
+	terrainLava,
+} from "./terrainGlow.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -385,6 +392,7 @@ import {
 	skyReachMoved,
 	splitByMesh,
 	sunMapInfo,
+	surfaceTriangles,
 	TEXTURE_FILTER,
 	TIMER_SAMPLE,
 	type TimerMode,
@@ -4387,6 +4395,21 @@ interface MeshFade {
 /** Where the box's uniform is in a MeshFade's buffer: a uniform's offset is 256-byte aligned. */
 const FADE_BOX_AT = 256;
 
+/** One block of the water's buffers, and it as a part is drawn, once a view has asked for that. */
+interface WaterDraw {
+	block: WaterBlock;
+	vertices: GPUBuffer;
+	indices: GPUBuffer;
+	count: number;
+	part?: Draw;
+}
+
+/** Terrain's blend words as a vertex buffer, its pipelines' third: see Draw.blend. */
+const TERRAIN_BLEND: GPUVertexBufferLayout = {
+	arrayStride: 8,
+	attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }],
+};
+
 interface Draw {
 	/** The shape's own arrays: a wireframe's edges are found from them. */
 	mesh: { vertices: Float32Array; indices: Uint16Array | Uint32Array };
@@ -4407,6 +4430,8 @@ interface Draw {
 	rows?: RowList;
 	/** Terrain's blend words, two a vertex, read by its own pipelines alone (vsTerrain). */
 	blend?: GPUBuffer;
+	/** A block of terrain or its water, whose row is no box: see surfaceTriangles. */
+	ground?: boolean;
 	/** Drawn by the camera alone: no sun or sky map sees it (terrain's grass). */
 	mapless?: boolean;
 }
@@ -4941,8 +4966,10 @@ export class WebGpuView implements ViewRenderer {
 		if (this.glowWhole || !this.frameVp || !g) return { source: whole, reach: whole };
 		const view = { width: this.width, height: this.height };
 		const reach = glowReach(view, g, glowSpread(g.h, this.shape, this.screenHigh()));
+		const { neon, lava } = this.glowBoxes;
+		const ground = this.lavaDraws.map((d) => d.lava);
 		return glowSpan(
-			this.glowBoxes,
+			ground.length > 0 ? { neon, lava: lavaBoxes(lava, ground) } : this.glowBoxes,
 			this.render.features.lavaHalo,
 			this.frameVp,
 			this.width,
@@ -4973,7 +5000,10 @@ export class WebGpuView implements ViewRenderer {
 			}
 			return false;
 		};
-		return near(this.glowAt.neon) || (this.render.features.lavaHalo && near(this.glowAt.lava));
+		return (
+			near(this.glowAt.neon) ||
+			(this.render.features.lavaHalo && (near(this.glowAt.lava) || near(this.lavaAt)))
+		);
 	}
 	private imageVeil!: GPURenderPipeline;
 	private down!: GPURenderPipeline;
@@ -5816,7 +5846,7 @@ export class WebGpuView implements ViewRenderer {
 			bits &= ~(
 				FEATURE_BIT.neon |
 				FEATURE_BIT.neonGlow |
-				// CrackedLava's own light kept for terrain's: its halo is the parts' alone.
+				// CrackedLava's own light kept for terrain's: its halo is not the lit pipelines'.
 				(this.terrainLava ? 0 : FEATURE_BIT.lava) |
 				FEATURE_BIT.lavaHalo
 			);
@@ -6130,7 +6160,8 @@ export class WebGpuView implements ViewRenderer {
 		const kinds: PassKind[] = [];
 		if (featureOn(features, "sceneReflections")) kinds.push("refl", "reflImage");
 		if (this.ambientGrid && featureOn(features, "skyShadows")) kinds.push("coarse");
-		if (this.glowing && passesOf(features).glow) kinds.push("glowSolid", "glowSeen", "glowOnDepth");
+		if ((this.glowing || this.lavaGlows(features)) && passesOf(features).glow)
+			kinds.push("glowSolid", "glowSeen", "glowOnDepth");
 		return kinds.filter((kind) => !!this.passDescs[kind]);
 	}
 
@@ -7847,6 +7878,13 @@ fn at(c: vec2i) -> u32 {
 	}
 	/** Whether terrain has CrackedLava, whose cracks light themselves (litBits). */
 	private terrainLava = false;
+	/** The blocks' CrackedLava for the glow's source, found where its halo is drawn: see terrainGlow.ts. */
+	private lavaDraws: { block: TerrainBlock; lava: TerrainLava; indices: GPUBuffer }[] = [];
+	private lavaFor: ReadonlyMap<string, { block: TerrainBlock; draw: Draw }> | null = null;
+	private lavaAt: Float32Array = new Float32Array(0);
+	/** Its pipelines, over the lean path's copied depth and the full path's own, once built. */
+	private lavaPipes = new Map<PassKind, GPURenderPipeline>();
+	private lavaModule: GPUShaderModule | null = null;
 
 	/** The place's box, its parts' and its terrain's. */
 	private placeBounds(): { min: number[]; max: number[] } | null {
@@ -7875,6 +7913,7 @@ fn at(c: vec2i) -> u32 {
 					format: "uint32",
 					instances: this.make(terrainRow(block.origin), BUFFER.VERTEX),
 					blend: this.make(block.blend, BUFFER.VERTEX),
+					ground: true,
 					count: 1,
 					chunks: [{ first: 0, count: 1, min: [...block.min], max: [...block.max] }],
 				},
@@ -7891,7 +7930,7 @@ fn at(c: vec2i) -> u32 {
 		this.terrainOwn = new Set([...next.values()].map((t) => t.draw));
 		// The grass on it kept, its tufts found again for the nodes now drawn (grass.ts).
 		this.grass.setBlocks(blocks);
-		if (this.grassDraw) this.terrainOwn.add(this.grassDraw);
+		if (this.grassDraw && !this.grassPaged) this.terrainOwn.add(this.grassDraw);
 		this.terrainBounds = terrainBox(blocks);
 		const lava = MATERIALS.findIndex((m) => m.name === "CrackedLava");
 		this.terrainLava = blocks.some((b) => b.rows.includes(lava));
@@ -7915,15 +7954,90 @@ fn at(c: vec2i) -> u32 {
 		this.onRedraw?.();
 	}
 
+	// -- CrackedLava terrain's halo: see terrainGlow.ts ---------------------------------
+
+	/** Whether CrackedLava terrain gives a halo with these switches. */
+	private lavaGlows(features: RenderFeatures = this.render.features): boolean {
+		return this.terrainLava && featureOn(features, "lavaHalo");
+	}
+
+	/** Whether anything in the place can glow: its parts, or CrackedLava terrain. */
+	private anyGlow(): boolean {
+		return this.glowing || this.lavaGlows();
+	}
+
+	/** The drawn blocks' CrackedLava as it is now: found once for each block, let go where none is drawn. */
+	private lavaNow(): void {
+		const blocks = this.lavaGlows() ? this.terrainDraws : null;
+		if (this.lavaFor === blocks) return;
+		this.lavaFor = blocks;
+		const had = new Map(this.lavaDraws.map((d) => [d.block, d]));
+		this.lavaDraws = [];
+		for (const { block } of blocks?.values() ?? []) {
+			const kept = had.get(block);
+			had.delete(block);
+			const lava = kept ? null : terrainLava(block);
+			if (kept) this.lavaDraws.push(kept);
+			else if (lava)
+				this.lavaDraws.push({ block, lava, indices: this.make(lava.indices, BUFFER.INDEX) });
+		}
+		for (const gone of had.values()) gone.indices.destroy();
+		this.lavaAt = lavaSpheres(this.lavaDraws.map((d) => d.lava));
+	}
+
+	/** Its pipeline beside the parts' `kind` (glowSolid or glowOnDepth); null while compiling. */
+	private lavaPipe(kind: PassKind): GPURenderPipeline | null {
+		const built = this.lavaPipes.get(kind);
+		const desc = built ? null : this.passDescs[kind];
+		if (!desc) return built ?? null;
+		this.lavaModule ??= this.device.createShaderModule({
+			code: (this.halfOn ? HALF.on : HALF.off) + SHADER + terrainGlowWgsl(GLOW_NEAR, GLOW_FAR),
+		});
+		const module = this.lavaModule;
+		this.buildLater(
+			`CrackedLava terrain's ${kind}`,
+			() =>
+				this.device.createRenderPipelineAsync({
+					...desc,
+					vertex: {
+						module,
+						entryPoint: "vsTerrain",
+						buffers: [...(desc.vertex.buffers ?? []), TERRAIN_BLEND],
+					},
+					fragment: { ...desc.fragment!, module, entryPoint: "fsTerrainGlow" },
+				}),
+			(pipe) => {
+				this.lavaPipes.set(kind, pipe);
+				this.glowHeld = false;
+			},
+		);
+		return null;
+	}
+
+	/** Its cracks' light into the glow's source, against the depth its parts are drawn against. */
+	private drawLavaGlow(pass: GPURenderPassEncoder, kind: PassKind): void {
+		if (this.lavaDraws.length === 0) return;
+		const pipe = this.lavaPipe(kind);
+		if (!pipe) return;
+		pass.setPipeline(pipe);
+		for (const { block, lava, indices } of this.lavaDraws) {
+			const had = this.terrainDraws.get(block.key);
+			if (had?.block !== block || this.runs.get(had.draw)?.length === 0) continue;
+			const { draw } = had;
+			this.drawRuns(
+				pass,
+				{ ...draw, indices, indexCount: lava.indices.length, format: "uint32" },
+				undefined,
+			);
+		}
+	}
+
 	// -- terrain's water: see water.ts ------------------------------------------------
 
 	/** The water's blocks and look, and whether the eye is under it. */
 	readonly water = new WaterState();
 	/** Each water block's buffers, by block. */
-	private waterDraws = new Map<
-		string,
-		{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
-	>();
+	private waterDraws = new Map<string, WaterDraw>();
 	/** The water's pipelines, from above (back faces left out) and from under (front faces), for these samples. */
 	private waterPipes: {
 		samples: number;
@@ -7931,14 +8045,13 @@ fn at(c: vec2i) -> u32 {
 		under: GPURenderPipeline;
 	} | null = null;
 	private waterPending: Promise<unknown> | null = null;
+	/** How they are made, for these samples: see drawWaterShare. */
+	private waterDesc: ((cull: GPUCullMode) => GPURenderPipelineDescriptor) | null = null;
 	private waterGroup: { group: GPUBindGroup; uniform: GPUBuffer } | null = null;
 
 	setWater(blocks: readonly WaterBlock[]): void {
 		if (!this.device) return;
-		const next = new Map<
-			string,
-			{ block: WaterBlock; vertices: GPUBuffer; indices: GPUBuffer; count: number }
-		>();
+		const next = new Map<string, WaterDraw>();
 		for (const block of blocks) {
 			const had = this.waterDraws.get(block.key);
 			if (had && had.block === block) {
@@ -7956,11 +8069,84 @@ fn at(c: vec2i) -> u32 {
 			if (next.get(key) === had) continue;
 			had.vertices.destroy();
 			had.indices.destroy();
+			had.part?.edges?.buffer.destroy();
 		}
 		this.waterDraws = next;
 		this.water.setBlocks(blocks);
 		if (blocks.length > 0) this.waterPipesNow();
 		this.onRedraw?.();
+	}
+
+	/** The row the water's blocks are drawn by where a view draws them as parts: their vertices are the world's. */
+	private waterRow: GPUBuffer | null = null;
+
+	/** The water's blocks as draws of the parts' own pipelines, for Wireframe and Triangle density. */
+	private waterParts(): Draw[] {
+		if (!this.water.on) return [];
+		this.waterRow ??= this.make(terrainRow([0, 0, 0]), BUFFER.VERTEX);
+		const instances = this.waterRow;
+		return [...this.waterDraws.values()].map((w) => {
+			w.part ??= {
+				mesh: w.block,
+				vertices: w.vertices,
+				indices: w.indices,
+				indexCount: w.count,
+				format: "uint32",
+				instances,
+				count: 1,
+				ground: true,
+			};
+			return w.part;
+		});
+	}
+
+	/** The water's pipelines for the views that add up shares (fsWaterShare), from above and under. */
+	private waterShare: {
+		samples: number;
+		above: GPURenderPipeline;
+		under: GPURenderPipeline;
+	} | null = null;
+
+	/**
+	 * The water's share into the Overdraw view and the Render heatmap, over
+	 * the solid parts as any see-through surface's is. The Lighting heatmap
+	 * leaves it out: no light object lights it.
+	 */
+	private drawWaterShare(pass: GPURenderPassEncoder, eye: readonly number[]): void {
+		if (!this.water.on || this.waterDraws.size === 0 || !this.waterPipesNow()) return;
+		const samples = this.samples;
+		const desc = this.waterDesc;
+		if (this.waterShare?.samples !== samples) {
+			if (!desc) return;
+			const one = { srcFactor: "one", dstFactor: "one" } as const;
+			const shares = (cull: GPUCullMode) => {
+				const from = desc(cull);
+				return this.device.createRenderPipelineAsync({
+					...from,
+					fragment: {
+						...from.fragment!,
+						entryPoint: "fsWaterShare",
+						targets: [{ format: this.format, blend: { color: one, alpha: one } }],
+					},
+					depthStencil: { ...from.depthStencil!, depthWriteEnabled: false },
+				});
+			};
+			this.buildLater(
+				`The water's shares (${samples} samples)`,
+				() => Promise.all([shares("back"), shares("front")]),
+				([above, under]) => {
+					this.waterShare = { samples, above, under };
+				},
+			);
+			return;
+		}
+		pass.setPipeline(this.water.isUnder(eye) ? this.waterShare.under : this.waterShare.above);
+		pass.setBindGroup(1, this.waterGroup!.group);
+		for (const w of this.waterDraws.values()) {
+			pass.setVertexBuffer(0, w.vertices);
+			pass.setIndexBuffer(w.indices, "uint32");
+			pass.drawIndexed(w.count);
+		}
 	}
 
 	setWaterLook(look: WaterLook | null): void {
@@ -7977,6 +8163,10 @@ fn at(c: vec2i) -> u32 {
 	/** The tuft's shape the draw was made from, and how many rows its instance buffer holds. */
 	private grassShape: unknown = null;
 	private grassRoom = 0;
+	/** Whether the draw is one under a SketchbookEffect's page, and so in none of the view's lists: see drawPagedGrass. */
+	private grassPaged = false;
+	/** Its pipelines there, by the switches' bits, once built. */
+	private grassPipes = new Map<number, GPURenderPipeline>();
 
 	setGrass(look: GrassLook | null, wind: [number, number, number], preview: boolean): void {
 		this.grass.look = look;
@@ -7994,12 +8184,20 @@ fn at(c: vec2i) -> u32 {
 	 * The grass's rows for this frame from `eye` (GrassState.rows), into its
 	 * draw: made the first time there is grass, its instance buffer grown
 	 * as needed, its runs the culling's chunks; let go where none is drawn.
-	 * Nothing written where the rows stand as they were.
+	 * Nothing written where the rows stand as they were. Under a
+	 * SketchbookEffect's page (`paged`) it is a draw apart: see drawPagedGrass.
 	 */
 	private grassFrame(eye: readonly number[], paged: boolean): void {
 		if (!this.device) return;
+		if (paged !== this.grassPaged) {
+			this.dropGrass();
+			this.grassPaged = paged;
+		}
 		const got = this.grass.rows(eye, paged);
+		// Tufts still to be made, a few a frame: drawn again for them, though nothing moves.
+		if (this.grass.on && this.grass.waiting > 0) this.onRedraw?.();
 		if (got === undefined) return;
+		this.placeHeld = false;
 		const shape = this.grass.mesh();
 		if (!got || !shape) {
 			this.dropGrass();
@@ -8023,9 +8221,12 @@ fn at(c: vec2i) -> u32 {
 			this.grassDraw = d;
 			this.grassShape = shape;
 			this.grassRoom = 1;
-			this.terrainOwn.add(d);
-			this.draws = [...this.draws, d];
-			this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+			if (!paged) {
+				this.terrainOwn.add(d);
+				this.draws = [...this.draws, d];
+				this.steady =
+					this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+			}
 		}
 		if (got.count > this.grassRoom) {
 			d.instances.destroy();
@@ -8045,15 +8246,53 @@ fn at(c: vec2i) -> u32 {
 		}));
 	}
 
+	/**
+	 * The grass under a SketchbookEffect's page: its colour laid over the
+	 * solid parts where it stands before them, and nothing of it in the
+	 * depth. The page finds its lines, its hatching, its fades and what is
+	 * selected from the depth, so the grass is painted as the ground it
+	 * stands on is, and no blade is inked. With no depth to sort the blades
+	 * by, its rows come farthest first (GrassState.rows).
+	 */
+	private drawPagedGrass(pass: GPURenderPassEncoder, features: number): void {
+		const d = this.grassDraw;
+		if (!d || !this.grassPaged) return;
+		const pipe = this.grassPipeFor(features);
+		if (!pipe) return;
+		this.setLit(pass, pipe);
+		this.solids(pass, [d]);
+		this.count([d]);
+	}
+
+	/** Terrain's own pipeline, tested against the depth and written into none: see drawPagedGrass. */
+	private grassPipeFor(features: number): GPURenderPipeline | null {
+		const built = this.grassPipes.get(features);
+		const desc = built ? null : this.terrainDesc("solidWrite", features);
+		if (built || !desc?.depthStencil) return built ?? null;
+		const depthStencil = { ...desc.depthStencil, depthWriteEnabled: false };
+		this.buildLater(
+			`The page's grass (${features})`,
+			() => this.device.createRenderPipelineAsync({ ...desc, depthStencil }),
+			(pipe) => {
+				const own = this.ownGroupOf("solid", features);
+				if (own) this.ownPipes.set(pipe, own);
+				this.grassPipes.set(features, pipe);
+			},
+		);
+		return null;
+	}
+
 	/** The grass's draw and its buffers let go. */
 	private dropGrass(): void {
 		const d = this.grassDraw;
 		if (!d) return;
 		for (const b of [d.vertices, d.indices, d.instances]) b.destroy();
 		d.blend?.destroy();
-		this.terrainOwn.delete(d);
-		this.draws = this.draws.filter((x) => x !== d);
-		this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		if (!this.grassPaged) {
+			this.terrainOwn.delete(d);
+			this.draws = this.draws.filter((x) => x !== d);
+			this.steady = this.fades.length > 0 ? this.draws.filter((x) => !this.fading(x)) : this.draws;
+		}
 		this.grassDraw = null;
 		this.grassShape = null;
 		this.grassRoom = 0;
@@ -8153,6 +8392,7 @@ fn at(c: vec2i) -> u32 {
 			depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "greater" },
 			multisample: { count: samples },
 		});
+		this.waterDesc = desc;
 		this.waterPending = Promise.all([
 			d.createRenderPipelineAsync(desc("back")),
 			d.createRenderPipelineAsync(desc("front")),
@@ -8880,6 +9120,7 @@ fn at(c: vec2i) -> u32 {
 			pass.setBindGroup(0, this.bind);
 			pass.setPipeline(pipes.solid);
 			this.solids(pass, this.glowDraws, true);
+			this.drawLavaGlow(pass, "glowSolid");
 			if (this.clear.length > 0) {
 				pass.setPipeline(pipes.seen);
 				this.solids(pass, this.clear);
@@ -8953,6 +9194,7 @@ fn at(c: vec2i) -> u32 {
 		this.drawFades(pass, null, true);
 		pass.setPipeline(pipes.onDepth);
 		this.solids(pass, this.glowDraws, true);
+		this.drawLavaGlow(pass, "glowOnDepth");
 		if (this.clear.length > 0) {
 			pass.setPipeline(pipes.seen);
 			this.solids(pass, this.clear);
@@ -10628,8 +10870,8 @@ fn at(c: vec2i) -> u32 {
 			this.reflStale();
 		}
 		this.setCamera(camera);
-		// No grass under a SketchbookEffect's page: its lines, found from the
-		// depth, would ink every blade; the ground's wash stands for it.
+		// Under a SketchbookEffect's page, apart from the solid parts: the page's
+		// lines, found from the depth, would ink every blade (drawPagedGrass).
 		this.grassFrame(camera.eye, !!pageDrawn);
 		const litBits = this.litBits();
 		// Before anything of the frame is encoded: see releaseIdle.
@@ -10870,7 +11112,8 @@ fn at(c: vec2i) -> u32 {
 		encoder = this.cut(encoder, "reflections");
 		// The camera's passes from here draw only the chunks in view.
 		const culling = performance.now();
-		this.cull(camera, [...this.draws, ...this.glass]);
+		const pagedGrass = this.grassDraw && this.grassPaged ? [this.grassDraw] : [];
+		this.cull(camera, [...this.draws, ...this.glass, ...pagedGrass]);
 		this.cpuCulling += performance.now() - culling;
 		// The lights at half size, before the passes that read them.
 		if (this.litBits() & HALF_PASS_BITS && !this.probe && !heat && !wire) {
@@ -10904,7 +11147,9 @@ fn at(c: vec2i) -> u32 {
 		// its pass and copied its depth to make black (glow review item 3).
 		// None while no glow pipeline is built (a start without every shader,
 		// before the switches' own): the frame lays no glow until one is.
-		const glowPipes = this.glowing && show.glow ? this.glowPipesFor(litBits) : null;
+		this.lavaNow();
+		const anyGlow = this.anyGlow();
+		const glowPipes = anyGlow && show.glow ? this.glowPipesFor(litBits) : null;
 		this.glowNow = glowPipes;
 		// And only inside the screen rectangle the glowing parts' halos can
 		// reach (glowSpan): none drawn where none of it is on the screen.
@@ -11033,7 +11278,7 @@ fn at(c: vec2i) -> u32 {
 		const laid = glowing && span ? span.reach : null;
 		if (laid) grade.set([laid.x0, laid.y0, laid.x1, laid.y1], 8);
 		q.writeBuffer(this.gradeBuffer, 0, grade);
-		if (this.glowing && show.glow) this.glowShare = rectShare(laid, this.width, this.height);
+		if (anyGlow && show.glow) this.glowShare = rectShare(laid, this.width, this.height);
 		else this.glowShare = undefined;
 		// The glow's source is drawn once the place is, against its depth: below.
 		// After the glow, which clears the same depth for its own pass.
@@ -11153,7 +11398,7 @@ fn at(c: vec2i) -> u32 {
 		const mistAfter = mistNow && !!glow && this.samples === 1 && !(fxDrawn && !halfFx);
 		const mistSplit = mistNow && !mistAfter;
 		// Counted for the Profiler's Live view: how this frame lays its glow.
-		if (this.glowing && show.glow) {
+		if (anyGlow && show.glow) {
 			const counts = this.glowFrames;
 			if (!glowing) {
 				counts.none++;
@@ -11283,6 +11528,7 @@ fn at(c: vec2i) -> u32 {
 						pass,
 						show.seeThrough ? [...this.draws, ...this.glass, ...this.clear] : this.draws,
 					);
+					this.wires(pass, this.waterParts());
 				}
 				// The wireframe is the place's shapes alone: no effects, and nothing to animate.
 				this.drawEffects(pass, camera);
@@ -11337,6 +11583,7 @@ fn at(c: vec2i) -> u32 {
 					this.setLit(pass, pick(terrainPipes));
 					this.solids(pass, [...this.terrainOwn]);
 				}
+				if (pagedGrass.length > 0) this.drawPagedGrass(pass, litBits);
 				this.litGroup(pass, lit.solid);
 				this.drawFades(pass, lit.solid, false);
 				// The place's own group again, for all that is drawn after the parts.
@@ -11365,6 +11612,7 @@ fn at(c: vec2i) -> u32 {
 				}
 				// Terrain's water, before what is seen through: a part over it blends over it.
 				if (!heat) this.drawWater(pass, camera.eye);
+				else if (mode === "cost") this.drawWaterShare(pass, camera.eye);
 				if (show.seeThrough && heat) {
 					// Each see-through layer adds its own share, Glass's included:
 					// once its pipeline is built (deferPipeline).
@@ -12924,6 +13172,7 @@ fn at(c: vec2i) -> u32 {
 		this.solids(pass, this.draws);
 		this.count(this.draws);
 		if (show.images) this.drawImages(pass, "solid", camera.eye, this.imageCount);
+		this.drawWaterShare(pass, camera.eye);
 		if (show.seeThrough) {
 			pass.setPipeline(this.heatAdded);
 			this.solids(pass, this.glass);
@@ -12937,12 +13186,13 @@ fn at(c: vec2i) -> u32 {
 
 	/**
 	 * Triangle density: every part, see-through ones as if solid, coloured by
-	 * its mesh's triangles against its size (vsDensity).
+	 * its mesh's triangles against its size (vsDensity); terrain and its
+	 * water, against their surface's (surfaceTriangles).
 	 */
 	private drawDensity(pass: GPURenderPassEncoder): void {
 		const all = passesOf(this.render.features).seeThrough
-			? [...this.draws, ...this.glass, ...this.clear]
-			: this.draws;
+			? [...this.draws, ...this.glass, ...this.clear, ...this.waterParts()]
+			: [...this.draws, ...this.waterParts()];
 		if (!this.density || all.length === 0) return;
 		// A slot a draw, at the 256 bytes dynamic offsets keep to.
 		const slot = 256;
@@ -12959,7 +13209,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		const tris = new Float32Array((all.length * slot) / 4);
 		all.forEach((draw, k) => {
-			tris[(k * slot) / 4] = draw.indexCount / 3;
+			tris[(k * slot) / 4] = draw.ground ? surfaceTriangles(draw.mesh) : draw.indexCount / 3;
 		});
 		d.queue.writeBuffer(this.densityTris.buffer, 0, tris);
 		pass.setPipeline(this.density);
@@ -15296,27 +15546,9 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		if (built !== undefined) return built;
 		this.terrainPairs.set(features, null);
 		const make = (kind: "solid" | "solidWrite") => {
-			const plain = this.litDescs[kind];
-			if (!plain) return Promise.reject(new Error(`no ${kind}`));
-			const desc = this.ownDesc(kind, plain, features);
-			const fragment = desc.fragment!;
-			return this.device.createRenderPipelineAsync({
-				...desc,
-				// Its blend words, a third buffer the parts' pipelines have none of.
-				vertex: {
-					...desc.vertex,
-					entryPoint: "vsTerrain",
-					buffers: [
-						...(desc.vertex.buffers ?? []),
-						{ arrayStride: 8, attributes: [{ shaderLocation: 9, offset: 0, format: "uint32x2" }] },
-					],
-				},
-				fragment: {
-					...fragment,
-					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-					constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
-				},
-			});
+			const desc = this.terrainDesc(kind, features);
+			if (!desc) return Promise.reject(new Error(`no ${kind}`));
+			return this.device.createRenderPipelineAsync(desc);
 		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
@@ -15333,6 +15565,31 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		);
 		this.terrainPending.set(features, pending);
 		return null;
+	}
+
+	/** One of terrainPairFor's pipelines, described; null before the parts' own is. */
+	private terrainDesc(
+		kind: "solid" | "solidWrite",
+		features: number,
+	): GPURenderPipelineDescriptor | null {
+		const plain = this.litDescs[kind];
+		if (!plain) return null;
+		const desc = this.ownDesc(kind, plain, features);
+		const fragment = desc.fragment!;
+		return {
+			...desc,
+			// Its blend words, a third buffer the parts' pipelines have none of.
+			vertex: {
+				...desc.vertex,
+				entryPoint: "vsTerrain",
+				buffers: [...(desc.vertex.buffers ?? []), TERRAIN_BLEND],
+			},
+			fragment: {
+				...fragment,
+				module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
+				constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
+			},
+		};
 	}
 
 	/** The camera's draws without terrain's, kept for the list they were taken from. */

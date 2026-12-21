@@ -26,7 +26,7 @@ import {
 } from "../../core/terrainWater.js";
 import { WATER_STYLES, type WaterEffectSettings } from "../../core/waterEffect.js";
 import { FEATURE_BIT } from "./renderFeatures.js";
-import { SKY_GAIN } from "./view.js";
+import { COST_FULL, OVERDRAW_FULL, SKY_GAIN, SUN_MAP_MIX, SUN_MAP_TINTS } from "./view.js";
 import { type FoamField, FoamKeeper } from "./waterFoam.js";
 
 /** Floats in the water's uniform block: four vec4s. */
@@ -207,6 +207,12 @@ export class WaterState {
 
 const fract = (v: number) => v - Math.floor(v);
 
+/** The water's estimated work for the Render heatmap, as `heat` counts a part's: its colour and the haze, two waves, the sky and what is round it. */
+const WATER_COST = 6;
+
+/** The Shadow maps view's tint for what no map shades, which the water is: no shadow is looked up for it. */
+const NO_MAP = SUN_MAP_TINTS[SUN_MAP_TINTS.length - 1];
+
 /** Where the fog sits in lighting.ts's lightingBlock: its ninth vec4. */
 export const FOG_AT = 32;
 
@@ -261,6 +267,21 @@ fn waveSlope(p: vec2f) -> vec2f {
 	let wb = vec2f(b.x * 0.6 + b.y * 0.8, -b.x * 0.8 + b.y * 0.6);
 	return (wa + wb * 0.6) * wu.look.x;
 }
+// The water's colour \`c\`, on the display scale, as the Rendering panel's views
+// tint it (debug.w): no shadow map shades it, it takes the open sky's light
+// with no lookup, \`mirrored\` of its colour is reflected (under 0, nothing was
+// read), and the haze takes its share as of any surface.
+fn waterView(c: vec3f, mirrored: f32) -> vec3f {
+	if (u.debug.w < 2.5) { return c; }
+	if (u.debug.w < 3.5) { return mix(c, vec3f(${NO_MAP.join(", ")}), ${SUN_MAP_MIX.toFixed(2)}); }
+	skyPath = 1.0;
+	reflSeen = select(0.0, 1.0 + clamp(mirrored, 0.0, 1.0), mirrored >= 0.0);
+	return viewTint(c);
+}
+// The views that add up shares: one surface for Overdraw, else its work.
+@fragment fn fsWaterShare() -> @location(0) vec4f {
+	return vec4f(select(${(WATER_COST / COST_FULL).toFixed(8)}, ${(1 / OVERDRAW_FULL).toFixed(8)}, u.debug.w > 0.5), 0.0, 0.0, 0.0);
+}
 @fragment fn fsWater(i: WOut) -> @location(0) vec4f {
 	let slope = waveSlope(i.world.xz);
 	let toEye = u.camPos.xyz - i.world;
@@ -279,6 +300,7 @@ fn waveSlope(p: vec2f) -> vec2f {
 	let fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
 	var c: vec3f;
 	var cover: f32;
+	var mirrored = -1.0;
 	if (below) {
 		// Looking up through it: the sky past it, within the circle light comes
 		// through (water's critical angle, about 49 degrees from straight up),
@@ -300,10 +322,13 @@ fn waveSlope(p: vec2f) -> vec2f {
 		let h = normalize(u.sun.xyz + v);
 		let glint = u.sunColour.rgb * pow(max(dot(n, h), 0.0), 300.0) * 2.5 * mirror * step(0.0, u.sun.y);
 		cover = a * (1.0 - mirror) + mirror;
-		c = (body * a * (1.0 - mirror) + seen * mirror + glint) / max(cover, 0.02);
+		let all = body * a * (1.0 - mirror) + seen * mirror + glint;
+		c = all / max(cover, 0.02);
+		let lum = vec3f(0.2126, 0.7152, 0.0722);
+		mirrored = dot(seen * mirror + glint, lum) / max(dot(all, lum), 1e-4);
 	}
 	c = air(c, d, i.world.y);
-	return vec4f(display(c), clamp(cover, 0.0, 1.0));
+	return vec4f(waterView(display(c), mirrored), clamp(cover, 0.0, 1.0));
 }`;
 
 /** The water's vertex shader in GLSL, as vsWater; LOG_DEPTH's depth too. */
@@ -323,6 +348,18 @@ void main() {
 	vDepthW = 1.0 + gl_Position.w;
 }`;
 
+/** As WATER_WGSL's fsWaterShare and waterView, of the views WebGL2 draws: whether a view of shares is drawn, its share then in `o`. */
+export const WATER_VIEW_GLSL = `
+bool waterShares() {
+	bool one = R.w > 0.5 && R.w < 1.5;
+	if (!one && R.x < 4.5) return false;
+	o = vec4(one ? ${(1 / OVERDRAW_FULL).toFixed(8)} : ${(WATER_COST / COST_FULL).toFixed(8)}, 0.0, 0.0, 0.0);
+	return true;
+}
+vec3 waterView(vec3 c) {
+	return R.w > 2.5 && R.w < 3.5 ? mix(c, vec3(${NO_MAP.join(", ")}), ${SUN_MAP_MIX.toFixed(2)}) : c;
+}`;
+
 /** The water's fragment shader's own part in GLSL, as fsWater: after the place's COMMON and SURFACE. */
 export const WATER_FS_GLSL = `
 in vec3 vNormal; in float vDepth;
@@ -340,10 +377,12 @@ vec3 waterSees(vec3 p, vec3 dir) {
 	vec4 e = sceneSees(p, dir, 0.0);
 	return s * (1.0 - e.a) + e.rgb;
 }
+${WATER_VIEW_GLSL}
 void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = logDepth();
 #endif
+	if (waterShares()) return;
 	vec2 p = vWorld.xz;
 	vec2 pa = vec2(p.x * 0.96 - p.y * 0.28, p.x * 0.28 + p.y * 0.96);
 	vec2 pb = vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6);
@@ -382,5 +421,5 @@ void main() {
 		c = (body * a * (1.0 - mirror) + seen * mirror + glint) / max(cover, 0.02);
 	}
 	c = air(c, d, vWorld.y);
-	o = vec4(display(c), clamp(cover, 0.0, 1.0));
+	o = vec4(waterView(display(c)), clamp(cover, 0.0, 1.0));
 }`;

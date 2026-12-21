@@ -19,7 +19,7 @@ import {
 	GRASS_STUDS,
 	type GrassLook,
 	type GrassTufts,
-	grassTufts,
+	grassTuftsOver,
 	TUFT_FLOATS,
 	type TuftMesh,
 	tuftMesh,
@@ -67,6 +67,10 @@ const FAR_SHARE = 0.3;
 const GROW = 0.08;
 /** How far the camera moves before the rows are written again at rest, studs. */
 const MOVE = 0.25;
+/** How far past the reach a node's tufts are made ahead of the camera, studs. */
+const AHEAD = 48;
+/** The page's time a frame spends making tufts at most, ms. */
+const MAKE_MS = 2;
 
 /** A run of rows for the renderers' culling: where they are, and the box round them. */
 export interface GrassRun {
@@ -98,9 +102,24 @@ export class GrassState {
 	clock: number | null = null;
 	private blocks: TerrainBlock[] = [];
 	private readonly tufts = new WeakMap<TerrainBlock, { perStud: number; tufts: GrassTufts }>();
+	/** The node whose tufts are being made, a few a frame: see make. */
+	private making: {
+		block: TerrainBlock;
+		perStud: number;
+		work: ReturnType<typeof grassTuftsOver>;
+	} | null = null;
+	/** Nodes near the camera whose tufts are still to be made, as make last found: draw again for them. */
+	waiting = 0;
+	/** The page's time a frame spends making tufts at most, ms: a test's own, to have them at once. */
+	makeMs = MAKE_MS;
+	private madeFrom = "";
 	private meshFor: { key: string; mesh: TuftMesh } | null = null;
 	private rowsOut = new Float32Array(0);
 	private wordsOut = new Uint32Array(0);
+	/** Each row's distance from the camera, and the rows farthest first: see farFirst. */
+	private distOut = new Float32Array(0);
+	private farOut = new Float32Array(0);
+	private readonly farStarts = new Uint32Array(257);
 	/** What the last rows were written for: see rows. */
 	private wrote: string | null = null;
 	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
@@ -111,6 +130,7 @@ export class GrassState {
 	setBlocks(blocks: readonly TerrainBlock[]): void {
 		this.blocks = blocks.filter((b) => b.level === 0);
 		this.wrote = null;
+		this.madeFrom = "";
 	}
 
 	/** Whether grass is to be drawn at all: Decoration on, and the level draws it. */
@@ -134,21 +154,62 @@ export class GrassState {
 		return this.meshFor?.mesh ?? null;
 	}
 
-	private tuftsOf(block: TerrainBlock, perStud: number): GrassTufts {
+	private tuftsOf(block: TerrainBlock, perStud: number): GrassTufts | null {
 		const had = this.tufts.get(block);
-		if (had && had.perStud === perStud) return had.tufts;
-		const tufts = grassTufts(block, perStud);
-		this.tufts.set(block, { perStud, tufts });
-		return tufts;
+		return had && had.perStud === perStud ? had.tufts : null;
+	}
+
+	/**
+	 * The tufts of the nodes round `eye` made, the nearest first and those
+	 * AHEAD of the reach too, for makeMs of this frame at most: made whole as
+	 * a node came within reach, a flat one's 36,000 held the page for tens of
+	 * milliseconds. Whether one within reach was finished, so the rows are
+	 * written again.
+	 */
+	private make(eye: readonly number[], q: GrassQuality): boolean {
+		// Nothing left to make round here: looked for again once the camera has moved a few studs.
+		const from = `${q.reach},${q.perStud},${eye.map((v) => Math.round(v / 4)).join()}`;
+		if (this.waiting === 0 && this.madeFrom === from) return false;
+		this.madeFrom = from;
+		const near: { b: TerrainBlock; d: number }[] = [];
+		for (const b of this.blocks) {
+			const d = boxDistance(b.min, b.max, eye);
+			if (d < q.reach + AHEAD && !this.tuftsOf(b, q.perStud)) near.push({ b, d });
+		}
+		near.sort((a, b) => a.d - b.d);
+		this.waiting = near.length;
+		if (near.length === 0) return false;
+		// One begun and still wanted is finished first, wherever the camera went since.
+		const m = this.making;
+		const begun = m?.perStud === q.perStud ? near.findIndex((n) => n.b === m?.block) : -1;
+		if (begun > 0) near.unshift(...near.splice(begun, 1));
+		else if (begun < 0) this.making = null;
+		const until = performance.now() + this.makeMs;
+		let made = false;
+		for (const { b, d } of near) {
+			this.making ??= { block: b, perStud: q.perStud, work: grassTuftsOver(b, q.perStud) };
+			const { work } = this.making;
+			let step = work.next();
+			while (!step.done && performance.now() < until) step = work.next();
+			if (!step.done) return made;
+			this.tufts.set(b, { perStud: q.perStud, tufts: step.value });
+			this.making = null;
+			this.waiting--;
+			made ||= d < q.reach;
+			if (performance.now() >= until) return made;
+		}
+		return made;
 	}
 
 	/**
 	 * The rows to draw from `eye`, or undefined where those last given still
 	 * stand (the camera has not moved, nothing sways, nothing changed); null
-	 * for none at all, as under a SketchbookEffect's page (`paged`).
+	 * for none at all. Nearest node first; under a SketchbookEffect's page
+	 * (`paged`), farthest tuft first, as they are drawn there with no depth
+	 * of their own.
 	 */
 	rows(eye: readonly number[], paged = false): GrassRows | null | undefined {
-		if (!this.on || paged) {
+		if (!this.on) {
 			if (this.wrote === "") return undefined;
 			this.wrote = "";
 			this.drawn = 0;
@@ -158,8 +219,9 @@ export class GrassState {
 		const look = this.look!;
 		const sway = this.preview && (this.wind[0] !== 0 || this.wind[2] !== 0);
 		const t = sway ? this.time() : 0;
+		if (this.make(eye, q)) this.wrote = null;
 		const at = this.wrote?.split("|");
-		const settings = `${q.reach},${q.perStud},${q.most},${look.length},${this.wind.join()},${sway}`;
+		const settings = `${q.reach},${q.perStud},${q.most},${look.length},${this.wind.join()},${sway},${paged}`;
 		if (
 			at &&
 			at[1] === settings &&
@@ -179,6 +241,8 @@ export class GrassState {
 			this.rowsOut = new Float32Array(most * SCENE_STRIDE);
 			this.wordsOut = new Uint32Array(this.rowsOut.buffer);
 		}
+		if (paged && this.distOut.length < most) this.distOut = new Float32Array(most);
+		const dists = paged ? this.distOut : null;
 		const rows = this.rowsOut;
 		const words = this.wordsOut;
 		const runs: GrassRun[] = [];
@@ -199,7 +263,7 @@ export class GrassState {
 		for (const { b } of near) {
 			if (n >= most) break;
 			const tufts = this.tuftsOf(b, q.perStud);
-			if (tufts.count === 0) continue;
+			if (!tufts || tufts.count === 0) continue;
 			colour ??= tufts.colour;
 			const first = n;
 			const d = tufts.data;
@@ -208,23 +272,27 @@ export class GrassState {
 				const x = d[o];
 				const y = d[o + 1];
 				const z = d[o + 2];
-				const dist = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
-				if (dist >= reach) continue;
+				// Not Math.hypot, which is several times as slow: this is asked of every tuft of the nodes near.
+				const ex = x - eye[0];
+				const ey = y - eye[1];
+				const ez = z - eye[2];
+				const far = ex * ex + ey * ey + ez * ez;
+				if (far >= reach * reach) continue;
+				const dist = Math.sqrt(far);
 				const f = dist / reach;
 				const share = f <= NEAR ? 1 : 1 - ((1 - FAR_SHARE) * (f - NEAR)) / (1 - NEAR);
-				const rank = d[o + 5];
+				const rank = d[o + 6];
 				if (rank >= share) continue;
 				// Grown out as its rank comes in, sunk back toward the reach's end.
 				const grow = Math.min(1, (share - rank) / GROW) * Math.min(1, (1 - f) / 0.15);
-				const h = studs * d[o + 4] * grow;
+				const h = studs * d[o + 5] * grow;
 				if (h <= 0.01) continue;
-				const turn = d[o + 3];
-				const c = Math.cos(turn);
-				const s = Math.sin(turn);
-				const phase = d[o + 6];
+				const c = d[o + 3];
+				const s = d[o + 4];
+				const phase = d[o + 7];
 				// Its own lean at rest, and the wind's bend over it, in gusts running downwind.
-				let lx = Math.cos(phase) * 0.1 * d[o + 7];
-				let lz = Math.sin(phase) * 0.1 * d[o + 7];
+				let lx = d[o + 8];
+				let lz = d[o + 9];
 				if (bend > 0) {
 					const gust = 0.55 + 0.45 * Math.sin(t * 2.2 + phase * 0.35 - (x * dx + z * dz) * 0.12);
 					lx += dx * bend * gust;
@@ -246,6 +314,7 @@ export class GrassState {
 				words[r + 12] = 0xffffffff;
 				words[r + 13] = TERRAIN_ID;
 				words[r + 14] = grassMaterial;
+				if (dists) dists[n] = dist;
 				n++;
 			}
 			if (n > first) {
@@ -264,7 +333,39 @@ export class GrassState {
 			const key = colour.join();
 			if (this.meshFor?.key !== key) this.meshFor = { key, mesh: tuftMesh(colour) };
 		}
-		return { rows, count: n, runs };
+		return paged ? this.farFirst(runs, n, reach) : { rows, count: n, runs };
+	}
+
+	/**
+	 * The rows just written, farthest first: the nodes, whose boxes lie on one
+	 * grid, so none hides one nearer; then each node's tufts, by their
+	 * distance in steps of a 256th of the reach.
+	 */
+	private farFirst(near: readonly GrassRun[], count: number, reach: number): GrassRows {
+		const from = this.rowsOut;
+		if (this.farOut.length < from.length) this.farOut = new Float32Array(from.length);
+		// Copied as words: a row's packed colour may be a NaN as a float.
+		const src = this.wordsOut;
+		const out = new Uint32Array(this.farOut.buffer);
+		const dists = this.distOut;
+		const step = (i: number) => Math.min(255, Math.floor((dists[i] / reach) * 256));
+		const starts = this.farStarts;
+		const runs: GrassRun[] = [];
+		let at = 0;
+		for (let k = near.length - 1; k >= 0; k--) {
+			const { first, count: tufts, min, max } = near[k];
+			starts.fill(0);
+			for (let i = first; i < first + tufts; i++) starts[255 - step(i) + 1]++;
+			for (let s = 1; s < 257; s++) starts[s] += starts[s - 1];
+			for (let i = first; i < first + tufts; i++) {
+				const to = (at + starts[255 - step(i)]++) * SCENE_STRIDE;
+				const o = i * SCENE_STRIDE;
+				for (let w = 0; w < SCENE_STRIDE; w++) out[to + w] = src[o + w];
+			}
+			runs.push({ first: at, count: tufts, min, max });
+			at += tufts;
+		}
+		return { rows: this.farOut, count, runs };
 	}
 }
 

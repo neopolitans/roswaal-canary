@@ -36,7 +36,7 @@
  * page then draws over it as over any surface.
  */
 
-import type { WaterState } from "./water.js";
+import { WATER_VIEW_GLSL, type WaterState } from "./water.js";
 import { FOAM_REACH, FOAM_SIDE, FOAM_STUDS, SHORE_SLOPE } from "./waterFoam.js";
 
 /** Floats in a style's uniform block: seven vec4s. */
@@ -174,7 +174,7 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 		let outDir = refract(-v, n, 1.33);
 		var c = mix(ws.deep.rgb * lit, skyLight(normalize(outDir + vec3f(0.0, 1e-4, 0.0))), through * (1.0 - fres));
 		c = air(c, d, i.world.y);
-		return vec4f(display(c), clamp(mix(1.0, 1.0 - wu.colour.w * 0.6, through), 0.0, 1.0));
+		return vec4f(waterView(display(c), -1.0), clamp(mix(1.0, 1.0 - wu.colour.w * 0.6, through), 0.0, 1.0));
 	}
 	let a = 1.0 - exp(-(max(i.depth, 0.0) / max(abs(v.y), 0.2)) / max(wu.look.w, 1e-3));
 	let h = normalize(u.sun.xyz + v);
@@ -270,7 +270,7 @@ fn hatch(k: f32, fk: f32, th: f32) -> f32 {
 	col = mix(col, ws.ink.rgb, ink);
 	var c = col * lit + glow;
 	c = air(c, d, i.world.y);
-	return vec4f(display(c), clamp(cover, 0.0, 1.0));
+	return vec4f(waterView(display(c), -1.0), clamp(cover, 0.0, 1.0));
 }`;
 
 /**
@@ -283,6 +283,7 @@ in vec3 vNormal; in float vDepth;
 uniform vec4 W[4];
 uniform sampler2D waveMap;
 out vec4 o;
+${WATER_VIEW_GLSL}
 uniform vec4 WS[7];
 uniform sampler2D foamField;
 vec2 waterEdge(vec3 p, float depth) {
@@ -340,7 +341,7 @@ void main() {
 		vec3 outDir = refract(-v, n, 1.33);
 		vec3 c = mix(WS[1].rgb * lit, skyLight(normalize(outDir + vec3(0.0, 1e-4, 0.0))), through * (1.0 - fres));
 		c = air(c, d, vWorld.y);
-		o = vec4(display(c), clamp(mix(1.0, 1.0 - W[0].w * 0.6, through), 0.0, 1.0));
+		o = vec4(waterView(display(c)), clamp(mix(1.0, 1.0 - W[0].w * 0.6, through), 0.0, 1.0));
 		return;
 	}
 	float a = 1.0 - exp(-(max(vDepth, 0.0) / max(abs(v.y), 0.2)) / max(W[1].w, 1e-3));
@@ -423,5 +424,5 @@ void main() {
 	col = mix(col, WS[3].rgb, ink);
 	vec3 c = col * lit + glow;
 	c = air(c, d, vWorld.y);
-	o = vec4(display(c), clamp(cover, 0.0, 1.0));
+	o = vec4(waterView(display(c)), clamp(cover, 0.0, 1.0));
 }`;

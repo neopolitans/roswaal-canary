@@ -37,6 +37,7 @@ import {
 	useRef,
 	useSyncExternalStore,
 } from "react";
+import type { DemoProject } from "../core/demoProjects.js";
 
 import {
 	currentPage,
@@ -219,15 +220,28 @@ export async function switchMode(page: Page): Promise<void> {
  * that would change the project out from under the tabs it has open, so the
  * panel asks the editor to do it, the way its own panel does.
  */
-let editorOpener: ((root: string) => Promise<boolean>) | null = null;
+export interface EditorOpener {
+	open: (root: string) => Promise<boolean>;
+	/** An example: a copy at `root`, or its download on the website, where that is null. */
+	example: (demo: DemoProject, root: string | null) => Promise<boolean>;
+}
 
-export function setEditorOpener(open: ((root: string) => Promise<boolean>) | null): void {
-	editorOpener = open;
+let editorOpener: EditorOpener | null = null;
+
+export function setEditorOpener(opener: EditorOpener | null): void {
+	editorOpener = opener;
 }
 
 /** The editor's way to open a project, if it is mounted behind this mode. */
-export function liveEditorOpener(): ((root: string) => Promise<boolean>) | null {
+export function liveEditorOpener(): EditorOpener | null {
 	return isAlive("editor") ? editorOpener : null;
+}
+
+/** The same, waited for: an editor just switched to has its project to open first. */
+export async function whenEditorOpens(ms = 8000): Promise<EditorOpener | null> {
+	const until = Date.now() + ms;
+	while (!liveEditorOpener() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+	return liveEditorOpener();
 }
 
 /** Whether the page this is drawn in is the one in front. */

@@ -1,0 +1,91 @@
+/**
+ * A small picture of each project, for its tile in the projects panel: the
+ * place or the graph that was in front the last time the panel was opened
+ * over it. Kept in this browser, beside the recent list, and only for
+ * projects still on it.
+ */
+
+import { nodeBounds } from "../core/nodeBox.js";
+import type { Registry } from "../core/nodes/index.js";
+import type { NodeScript } from "../core/schema.js";
+
+const KEY = "roswaal.projectPictures";
+/** The most kept: the recent list's six, and the one open. */
+const MOST = 7;
+/** Longest a picture's data URL may be: what is past it is not worth the storage. */
+const LONGEST = 60_000;
+/** The most nodes drawn, and wires, in a picture 200 points wide. */
+const MOST_NODES = 150;
+
+export function projectPictures(): Record<string, string> {
+	try {
+		const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown;
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+		return Object.fromEntries(
+			Object.entries(raw).filter(
+				(entry): entry is [string, string] =>
+					typeof entry[1] === "string" && entry[1].startsWith("data:image/"),
+			),
+		);
+	} catch {
+		return {};
+	}
+}
+
+/** Keeps `picture` for the project at `root`, the oldest given up past the most kept. */
+export function keepPicture(root: string, picture: string): void {
+	if (picture.length > LONGEST) return;
+	try {
+		const { [root]: _, ...others } = projectPictures();
+		const kept = Object.entries(others).slice(-(MOST - 1));
+		localStorage.setItem(KEY, JSON.stringify({ ...Object.fromEntries(kept), [root]: picture }));
+	} catch {
+		// No room, or no storage: the tile says there is no picture.
+	}
+}
+
+/** A graph as a picture: its nodes as blocks where they stand, and the wires between them. */
+export function graphPicture(
+	script: NodeScript,
+	graph: string | null,
+	registry: Registry,
+): string | null {
+	const nodes = script.nodes.filter((node) => (node.graph ?? null) === graph).slice(0, MOST_NODES);
+	if (nodes.length === 0) return null;
+	const boxes = new Map(nodes.map((node) => [node.id, nodeBounds(node, registry)]));
+	const all = [...boxes.values()];
+	const left = Math.min(...all.map((b) => b.x));
+	const top = Math.min(...all.map((b) => b.y));
+	const wide = Math.max(...all.map((b) => b.x + b.w)) - left;
+	const high = Math.max(...all.map((b) => b.y + b.h)) - top;
+	// 4:3 around what is there, no closer than a few nodes across; a graph too
+	// wide to make out at a tile's size shows its start.
+	const w = Math.min(1400, Math.max(wide + 80, (high + 80) * (4 / 3), 640));
+	const h = w * 0.75;
+	const x = Math.max(left - 40, left + wide / 2 - w / 2) - Math.max(0, w - wide - 80) / 2;
+	const y = high + 80 > h ? top - 40 : top + high / 2 - h / 2;
+	const n = (v: number) => Math.round(v);
+	const wires = script.links
+		.slice(0, MOST_NODES * 2)
+		.map(({ from, to }) => {
+			const a = boxes.get(from.node);
+			const b = boxes.get(to.node);
+			if (!a || !b) return "";
+			const [ax, ay, bx, by] = [a.x + a.w, a.y + a.h / 2, b.x, b.y + b.h / 2];
+			const reach = Math.max(40, Math.abs(bx - ax) / 2);
+			return `<path d="M${n(ax)} ${n(ay)}C${n(ax + reach)} ${n(ay)} ${n(bx - reach)} ${n(by)} ${n(bx)} ${n(by)}"/>`;
+		})
+		.join("");
+	const blocks = all
+		.map(
+			(b) =>
+				`<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}" rx="10" fill="#2b3039" stroke="#5b6575" stroke-width="3"/>` +
+				`<rect x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(Math.min(24, b.h))}" rx="10" fill="#4a7fb0"/>`,
+		)
+		.join("");
+	const svg =
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(x)} ${n(y)} ${n(w)} ${n(h)}">` +
+		`<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#111318"/>` +
+		`<g fill="none" stroke="#aab1bd" stroke-width="4">${wires}</g>${blocks}</svg>`;
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}

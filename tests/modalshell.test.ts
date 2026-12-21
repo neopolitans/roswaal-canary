@@ -116,7 +116,7 @@ describe("the modal shell", () => {
 			".docs-palette",
 			".pack-import",
 			".attr-dialog",
-			".intro-panel",
+			".example-sheet",
 		])
 			expect(rule, cls).toContain(cls);
 		expect(rule).toContain("border-radius: var(--modal-radius)");
@@ -131,7 +131,7 @@ describe("the modal shell", () => {
 			".docs-backdrop",
 			".picker-backdrop",
 			".docs-palette-backdrop",
-			".intro-backdrop",
+			".example-scrim",
 		])
 			expect(rule, cls).toContain(cls);
 		expect(rule).toContain("backdrop-filter: blur(var(--modal-blur))");

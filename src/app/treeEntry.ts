@@ -16,6 +16,15 @@ export function findTreeEntry(tree: readonly TreeEntry[], path: string): TreeEnt
 	return undefined;
 }
 
+/** How many graphs are in it. */
+export function graphsIn(tree: readonly TreeEntry[]): number {
+	return tree.reduce(
+		(n, entry) =>
+			n + (entry.kind === "nodescript" ? 1 : 0) + (entry.children ? graphsIn(entry.children) : 0),
+		0,
+	);
+}
+
 /** The Luau file a graph writes, as the tree marks it, if it has been written. */
 export function generatedFileOf(tree: readonly TreeEntry[], graph: string): string | undefined {
 	for (const entry of tree) {

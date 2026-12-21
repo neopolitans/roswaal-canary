@@ -137,6 +137,7 @@ import {
 	type ProfileResult,
 	type ProfileTrail,
 	pageTime,
+	poseFromEyeAt,
 	poseText,
 	readTrail,
 	type ShownWork,
@@ -949,7 +950,7 @@ export class ViewportController {
 		} else void this.start();
 		if (!this.framed) {
 			this.framed = true;
-			this.fitAll();
+			this.startView(place);
 		}
 	}
 
@@ -2563,6 +2564,17 @@ export class ViewportController {
 			) / 2;
 		this.cam.dist = Math.max(8, r * 2.4);
 		this.redraw();
+	}
+
+	/** The first view of a place: its own, where its Camera says so, or the whole of it. */
+	private startView(place: PlaceScene): void {
+		const { position, rotation: r, startOrbit: orbit } = place.camera ?? {};
+		if (!position || !r || !orbit) return this.fitAll();
+		const eye = [position[0], position[1], position[2]];
+		// The rotation's third column is the way back from what it looks at.
+		this.goToPose(
+			poseFromEyeAt(eye, [eye[0] - r[2] * orbit, eye[1] - r[5] * orbit, eye[2] - r[8] * orbit]),
+		);
 	}
 
 	/** Frames the whole place (Home). */
@@ -6320,10 +6332,11 @@ export class ViewportController {
 	/**
 	 * Where Studio's camera was when the place was saved, as a frustum ten
 	 * studs deep, with a small triangle on its top edge for which way is up.
+	 * Not for one the view starts on, which would open inside its own marker.
 	 */
 	private frustumLines(): Float32Array {
 		const studio = this.place?.camera;
-		if (!studio || !this.state.gizmos.studioCamera) return new Float32Array();
+		if (!studio || studio.startOrbit || !this.state.gizmos.studioCamera) return new Float32Array();
 		const fov = studio.fieldOfView * (Math.PI / 180);
 		const r = studio.rotation;
 		const right = [r[0], r[3], r[6]];
@@ -6455,6 +6468,36 @@ export class ViewportController {
 	captureView(): CaptureSize | null {
 		const c = this.canvas;
 		return this.view && c ? { width: c.width, height: c.height } : null;
+	}
+
+	/**
+	 * What is drawn now, small, as a JPEG's data URL: the project's tile in the
+	 * projects panel. One frame, and none while the view is busy.
+	 */
+	async picture(width: number, height: number): Promise<string | null> {
+		const { view, canvas } = this;
+		if (!view || !canvas?.width || this.state.capture || this.state.profiling) return null;
+		// Read at once: the canvas holds a frame only until the page's turn ends.
+		this.drawOnce(performance.now());
+		const scale = Math.min(canvas.width / width, canvas.height / height);
+		const [w, h] = [width * scale, height * scale];
+		const small = document.createElement("canvas");
+		small.width = width;
+		small.height = height;
+		const pen = small.getContext("2d");
+		if (!pen) return null;
+		pen.drawImage(
+			canvas,
+			(canvas.width - w) / 2,
+			(canvas.height - h) / 2,
+			w,
+			h,
+			0,
+			0,
+			width,
+			height,
+		);
+		return small.toDataURL("image/jpeg", 0.75);
 	}
 
 	/**

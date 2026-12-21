@@ -20,6 +20,8 @@ import { defineConfig, type Plugin } from "vite";
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { demoSeedPlugin } from "./scripts/demo-seed.mjs";
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
+import { exampleZipsPlugin } from "./scripts/lib/exampleZips.mjs";
+// @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { noticesPlugin, workerNoticesGuard } from "./scripts/notices-plugin.mjs";
 // @ts-expect-error -- build tooling, plain JS, no declarations to import.
 import { themeShellPlugin } from "./scripts/theme-shell.mjs";
@@ -143,6 +145,7 @@ export default defineConfig({
 		react(),
 		roswaalWebHost(),
 		demoSeedPlugin(DEMO),
+		exampleZipsPlugin(),
 		noindexOnCanary(),
 		previewTags(),
 		themeShellPlugin(),

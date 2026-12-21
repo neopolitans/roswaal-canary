@@ -1422,7 +1422,7 @@ export const EDITOR_BAR: ToolbarSpec = {
 					name: "The Roswaal mark",
 					where: "far left",
 					what:
-						"Opens the projects panel: your recent projects, the demos, and the other " +
+						"Opens the projects panel: your recent projects, the examples, and the other " +
 						"windows. Its tooltip and that panel say which build you are on, which any " +
 						"bug report needs.",
 				},

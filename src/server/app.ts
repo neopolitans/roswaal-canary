@@ -38,7 +38,7 @@ import { chooseDirectory, NoPickerError } from "./browse.js";
 import { githubZipball } from "./download.js";
 import { errorResponse, HttpError } from "./errors.js";
 import { broadcast, broadcastCompile, broadcastProject, streamEvents } from "./events.js";
-import { collectScripts, isInitialised, readConfig } from "./project.js";
+import { collectScripts, findPlaceFile, isInitialised, readConfig } from "./project.js";
 import { openInEditor, revealInFileManager } from "./reveal.js";
 import { ApiSession, type HostCapabilities, type RouteRequest } from "./routes.js";
 import { isToken, newToken, tokenOf } from "./token.js";
@@ -612,6 +612,7 @@ export async function inspectFolder(root: string): Promise<{
 	empty?: boolean;
 	target?: Target;
 	graphs?: number;
+	place?: boolean;
 }> {
 	const stat = await fs.promises.stat(root).catch(() => null);
 	if (!stat) return { root, exists: false, directory: false, initialised: false };
@@ -624,7 +625,16 @@ export async function inspectFolder(root: string): Promise<{
 	const config = await readConfig(root).catch(() => null);
 	if (!config) return { root, exists: true, directory: true, initialised: true };
 	const graphs = (await collectScripts({ root, config })).length;
-	return { root, exists: true, directory: true, initialised: true, target: config.target, graphs };
+	const place = (await findPlaceFile(root, config)) !== null;
+	return {
+		root,
+		exists: true,
+		directory: true,
+		initialised: true,
+		target: config.target,
+		graphs,
+		place,
+	};
 }
 
 /**

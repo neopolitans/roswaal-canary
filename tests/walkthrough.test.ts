@@ -127,7 +127,7 @@ describe("the control a step rings", () => {
 		expect(then).toBe('[data-control="project"]');
 	});
 
-	it("finds a button on Getting started, where a panel had the same name", () => {
+	it("finds the projects panel's buttons on Getting started", () => {
 		const page = pages.find((one) => one.slug === "getting-started");
 		const html = renderPage(site, page!, {
 			version: "test",
@@ -135,11 +135,9 @@ describe("the control a step rings", () => {
 		});
 		const frames = html
 			.split('<div class="docs-walk-frame')
-			.filter((f) => f.includes('data-point="project"'));
-		const region = /class="docs-layout-region[^"]*"[^>]*data-control="project"/;
-		// The web app's drawing has both; every one has the button to press.
-		expect(frames.some((frame) => region.test(frame))).toBe(true);
-		for (const frame of frames) expect(frame).toMatch(/<button[^>]*data-control="project"/);
+			.filter((f) => f.includes('data-point="new"'));
+		expect(frames.length).toBeGreaterThan(0);
+		for (const frame of frames) expect(frame).toMatch(/<button[^>]*data-control="new"/);
 	});
 });
 
@@ -156,7 +154,7 @@ describe("a walkthrough on the page", () => {
 			/^<figure class="docs-walk"><div class="docs-walk-window"><div class="docs-walk-frame walk-window" data-point="[^"]+">/,
 		);
 		expect(figure.slice(0, figure.indexOf("</figure>"))).toContain(
-			'class="docs-walk-frame walk-window" data-point="home" hidden',
+			'class="docs-walk-frame walk-window" data-point="more" hidden',
 		);
 	});
 

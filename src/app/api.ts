@@ -183,6 +183,8 @@ export interface ProjectLook {
 	empty?: boolean;
 	target?: Target;
 	graphs?: number;
+	/** Whether it has a place file. */
+	place?: boolean;
 }
 
 export interface PackFile {

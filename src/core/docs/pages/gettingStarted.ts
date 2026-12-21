@@ -229,9 +229,9 @@ export function gettingStartedPage(): DocPage {
 										point: "The mark",
 									},
 									{
-										text: "For one that is not listed, press **Home** at the bottom of that panel.",
+										text: "For one that is not listed, press **More**, then **Start page**.",
 										window: WALK_PROJECTS,
-										point: "Home",
+										point: "More",
 									},
 									{
 										text: "The start page asks for a folder. Type its path, or press **Browse…** to choose it.",
@@ -261,7 +261,7 @@ export function gettingStartedPage(): DocPage {
 								text:
 									`Open [the web app](${STABLE_SITE}try.html). Nothing is ` +
 									"installed: it opens on a demo project, kept in this browser, and the Roswaal mark " +
-									"is blue to say so. To work on your own:",
+									"is blue to say so. For an example, or to work on your own:",
 							},
 							{
 								t: "walkthrough",
@@ -272,22 +272,24 @@ export function gettingStartedPage(): DocPage {
 										point: "The mark",
 									},
 									{
-										text: "Press **Project** at the bottom of the panel.",
+										text:
+											"**Examples** are there to look round: click one for what it is, then **Open**. " +
+											"It replaces the project kept in this browser, so export that one first to keep it.",
 										window: WALK_PROJECTS_WEB,
-										point: "Project",
+										point: "Example",
 									},
 									{
 										text:
-											"**New project…** starts one from nothing: Rojo's three folders, a Main graph " +
+											"**+** is New project: it starts one from nothing: Rojo's three folders, a Main graph " +
 											"that prints Hello world, and a place with a baseplate and a spawn if you want " +
 											"one. It goes in place of the project kept in this browser, or into an empty " +
 											"folder in Chrome and Edge.",
-										window: WALK_PROJECT_MENU_WEB,
-										point: "New project…",
+										window: WALK_PROJECTS_WEB,
+										point: "New",
 									},
 									{
 										text:
-											"**Open folder…** works on a folder on your computer and writes into it, as " +
+											"**Open**, then **Open folder…**, works on a folder on your computer and writes into it, as " +
 											"the installed editor does. It is in Chrome and Edge.",
 										window: WALK_PROJECT_MENU_WEB,
 										point: "Open folder…",
@@ -343,9 +345,9 @@ export function gettingStartedPage(): DocPage {
 										point: "The mark",
 									},
 									{
-										text: "Tap **Project** at the bottom of the panel.",
+										text: "Tap **Open**. Or tap an example, to look round one first.",
 										window: WALK_PROJECTS_TABLET,
-										point: "Project",
+										point: "Open menu",
 									},
 									{
 										text: "Tap **Open .zip…**, and pick the zip in Files.",

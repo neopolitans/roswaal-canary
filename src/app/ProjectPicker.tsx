@@ -10,10 +10,12 @@ import { errorMessage } from "../core/errorMessage.js";
 import type { Target } from "../core/schema.js";
 import { api, type NewProjectChoice, type ProjectLook } from "./api.js";
 import { cx } from "./cx.js";
+import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { FloatingTools, ToolGroup } from "./FloatingTools.jsx";
 import { chooseFolder } from "./folderDialog.js";
 import { KEY_MISSING, useHostCan, useHostFailure } from "./host.js";
 import { Icon } from "./icons.jsx";
+import { ProjectTile } from "./ProjectTile.jsx";
 import { guardLeave, IS_STATIC_HOST, pageHref, pagesShareTab, pageTarget } from "./pages.js";
 import { MarkedLogo } from "./previewBuild.jsx";
 import {
@@ -500,30 +502,21 @@ export function ProjectPicker({
 					{demos.length > 0 && (
 						<>
 							<div className="start-section">
-								<span>Try a demo</span>
+								<span>Examples</span>
 							</div>
-							<div className="start-cards">
+							<div className="project-grid">
 								{demos.map((demo) => (
-									<button
+									<ProjectTile
 										key={demo.dir}
-										type="button"
-										className="start-tile start-demo"
+										name={demo.name}
+										note={taking === demo.dir ? "Copying…" : undefined}
+										picture={EXAMPLE_PICTURES[demo.dir]?.[0]}
+										kind={demo.kind}
+										tags={demo.tags}
 										disabled={taking !== null || !!busy}
-										title="Choose where the copy goes. The demo itself is never edited."
-										onClick={() => void take(demo)}
-									>
-										<span className="start-tile-name">
-											{demo.name}
-											<RuntimeChip target={demo.target} />
-										</span>
-										<span className="start-tile-what">{demo.what}</span>
-										<span className="start-tile-meta">
-											{demo.graphs} graphs
-											<span className="start-faint">
-												· {taking === demo.dir ? "copying…" : "take a copy"}
-											</span>
-										</span>
-									</button>
+										title={`${demo.what} Choose where your copy goes.`}
+										onOpen={() => void take(demo)}
+									/>
 								))}
 							</div>
 						</>

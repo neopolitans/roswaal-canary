@@ -25,7 +25,7 @@
  * stands for.
  */
 
-import { assetIdOf } from "../../../core/rbx/browse.js";
+import { assetIdOf, readAttributes } from "../../../core/rbx/browse.js";
 
 /**
  * A mesh or image Roswaal carries for its benchmark, rather than one from
@@ -125,7 +125,6 @@ export interface PlaceScene {
 	pivots?: Record<number, number[]>;
 	/** Parts with Locked on, by row: a drag in the viewer leaves them where they are, as Studio's does. */
 	locked?: number[];
-	/** Where Studio's camera was when the place was saved: Workspace's Camera. */
 	/**
 	 * Workspace's Camera, which Studio's view is: where it stands, and its
 	 * field of view, FieldOfView and which angle FieldOfViewMode holds as the
@@ -139,6 +138,12 @@ export interface PlaceScene {
 		fieldOfViewMode?: number;
 		diagonalFieldOfView?: number;
 		maxAxisFieldOfView?: number;
+		/**
+		 * The Camera's `RoswaalStartOrbit`: the place opens on this camera's view
+		 * rather than fitted to the window, turning about a point this many studs
+		 * ahead. The examples have it, so each device draws the same picture.
+		 */
+		startOrbit?: number;
 	};
 	/**
 	 * Decals and Textures, each a quad on its part's face, drawn once its image
@@ -786,6 +791,9 @@ export function buildPlaceScene(
 	return scene;
 }
 
+/** The Camera's attribute that starts the view on it: see `PlaceScene.camera`. */
+const START_ORBIT = "RoswaalStartOrbit";
+
 /** Workspace's Camera as a scene has it, or none: the first Camera directly in `workspace`. */
 export function sceneCamera(
 	workspace: RbxInstance | undefined,
@@ -802,6 +810,11 @@ export function sceneCamera(
 		const v = studio?.props.get(name)?.value;
 		return typeof v === "number" ? v : undefined;
 	};
+	const attributes = studio?.props.get("AttributesSerialize")?.value;
+	const orbit =
+		attributes instanceof Uint8Array
+			? Number(readAttributes(attributes).find((one) => one.name === START_ORBIT)?.value)
+			: 0;
 	const mode = num("FieldOfViewMode");
 	const diagonal = num("DiagonalFieldOfView");
 	const maxAxis = num("MaxAxisFieldOfView");
@@ -813,6 +826,7 @@ export function sceneCamera(
 		...(mode !== undefined ? { fieldOfViewMode: mode } : {}),
 		...(diagonal !== undefined ? { diagonalFieldOfView: diagonal } : {}),
 		...(maxAxis !== undefined ? { maxAxisFieldOfView: maxAxis } : {}),
+		...(orbit > 0 ? { startOrbit: orbit } : {}),
 	};
 }
 

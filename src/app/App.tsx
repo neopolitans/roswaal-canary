@@ -19,6 +19,7 @@ import {
 } from "react";
 import { compile, type Diagnostic } from "../core/compiler/index.js";
 import { offTargetNames, offTargetNodes } from "../core/compiler/validate.js";
+import type { DemoProject } from "../core/demoProjects.js";
 import { readDocText, tidyDoc } from "../core/docComments.js";
 import { buildSearchIndex, buildSite } from "../core/docs/site.js";
 import { errorMessage } from "../core/errorMessage.js";
@@ -29,7 +30,7 @@ import { instanceSpecifier } from "../core/modules.js";
 import { refusalMessage, styleFor } from "../core/naming.js";
 import type { InstanceLocation } from "../core/nodemap.js";
 import { FUNCTION_NODES } from "../core/nodes/flow.js";
-import { BUILTIN_NODES, createRegistry } from "../core/nodes/index.js";
+import { BUILTIN_NODES, createRegistry, type Registry } from "../core/nodes/index.js";
 import type { PlaceInstanceInfo } from "../core/rbx/browse.js";
 import {
 	type GraphNode,
@@ -100,6 +101,7 @@ import { GraphSettings } from "./GraphSettings.jsx";
 import { GraphTabs } from "./GraphTabs.jsx";
 import {
 	NOT_HERE,
+	readZip,
 	useCanImportPlace,
 	useCanImportZip,
 	useCanOpenDirectory,
@@ -119,7 +121,6 @@ import {
 	MapTreeView,
 	useMapEditor,
 } from "./MapEditor.jsx";
-import { MenuButton } from "./Menu.jsx";
 import { ModeStrip } from "./ModeStrip.jsx";
 import { selectedCollectionWire, type WireFrom } from "./menuSearch.js";
 import type { NodeMenuTarget } from "./NodeActionMenu.jsx";
@@ -176,6 +177,7 @@ import { readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
+import { graphPicture, keepPicture } from "./projectPictures.js";
 import { setProjectFunctions, setProjectTypes } from "./projectTypes.js";
 import { RefactorPanel } from "./RefactorPanel.jsx";
 import { forget, lastProject, remember } from "./recents.js";
@@ -192,7 +194,7 @@ import { showToast, Toasts } from "./Toast.jsx";
 import { DocumentAction, DocumentBar, graphMenuEntries, ProjectBar } from "./Toolbar.jsx";
 import { liveSelection, TouchBar } from "./TouchBar.jsx";
 import { healthOf, healthOfScript, type TabHealth } from "./tabHealth.js";
-import { findTreeEntry } from "./treeEntry.js";
+import { findTreeEntry, graphsIn } from "./treeEntry.js";
 import { useAutosave } from "./useAutosave.js";
 import { useDialogs } from "./useDialogs.js";
 import { useGraphCommands } from "./useGraphCommands.js";
@@ -630,6 +632,32 @@ export function App() {
 	// The same function while the place is: a new one each render undid the
 	// DataModel tree's memo, and every row was drawn again with the shell.
 	const placeFile = project?.place ?? null;
+	/**
+	 * The projects panel, with a picture of what is in front kept first, for
+	 * this project's tile: the place as it is drawn, or the graph.
+	 */
+	const registryRef = useRef<Registry | null>(null);
+	const openIntro = useCallback(() => {
+		const root = api.projectRoot();
+		const { script, graph } = store.getSnapshot();
+		const placeShown = document.querySelector<HTMLElement>("canvas.vp-canvas")?.offsetParent;
+		if (!root || !(placeShown || script)) {
+			setIntroOpen(true);
+			return;
+		}
+		void (async () => {
+			try {
+				const picture =
+					placeShown && viewport
+						? await viewport.picture(400, 300)
+						: script && registryRef.current && graphPicture(script, graph, registryRef.current);
+				if (picture) keepPicture(root, picture);
+			} catch {
+				// The tile keeps the picture it had.
+			}
+			setIntroOpen(true);
+		})();
+	}, [viewport]);
 	const onOpenPlace = useCallback(() => {
 		if (placeFile) store.openSide({ kind: "place", doc: { path: placeFile } });
 	}, [placeFile]);
@@ -1267,6 +1295,7 @@ export function App() {
 	const pointerAt = useRef<{ x: number; y: number } | null>(null);
 
 	const registry = useMemo(() => createRegistry(customNodes), [customNodes]);
+	registryRef.current = registry;
 
 	// -- the Code panel ------------------------------------------------------
 
@@ -1708,7 +1737,12 @@ export function App() {
 		return () => window.clearTimeout(late);
 	}, [arrive]);
 
+	const begun = useRef(false);
 	useEffect(() => {
+		// Once. `loadProject` is another function once the project is closed, and
+		// running again put back the one just left, instead of the start page.
+		if (begun.current) return;
+		begun.current = true;
 		// The daemon wins over the remembered path: if it was started with
 		// `roswaal serve` in a directory, that is the project the developer meant.
 		void (async () => {
@@ -1799,12 +1833,38 @@ export function App() {
 		})();
 	}, [project, arrive]);
 
+	/**
+	 * An example, opened with its place or its first graph in front. A copy is
+	 * at `root`; without one it is the website's download, which takes the
+	 * place of the project the browser holds. The panel has asked by then.
+	 */
+	const openExample = useCallback(
+		async (demo: DemoProject, root: string | null): Promise<boolean> => {
+			if (root !== null) {
+				if (!(await loadProject(root))) return false;
+			} else {
+				if (!(await settlePlace())) return false;
+				await saves.flushAll();
+				const answer = await fetch(`${import.meta.env.BASE_URL}examples/${demo.dir}.zip`);
+				if (!answer.ok) throw new Error("It could not be downloaded. Check your connection.");
+				const file = new File([await answer.blob()], `${demo.dir}.zip`);
+				const { pick } = await (await readZip(file)).open();
+				if (!("root" in pick)) throw new Error("The download is not a project.");
+				if (!(await loadProject(pick.root, false, false, true))) return false;
+			}
+			if (demo.place) store.openSide({ kind: "place", doc: { path: demo.place } });
+			else if (demo.graph) store.open(demo.graph, (await api.readScript(demo.graph)).script);
+			return true;
+		},
+		[loadProject, settlePlace, saves],
+	);
+
 	// The projects panel in Node Design and the docs opens a project through
 	// here while the editor is kept behind them. See `setEditorOpener`.
 	useEffect(() => {
-		setEditorOpener((root) => switchProject(root, true));
+		setEditorOpener({ open: (root) => switchProject(root, true), example: openExample });
 		return () => setEditorOpener(null);
-	}, [switchProject]);
+	}, [switchProject, openExample]);
 
 	/**
 	 * Back from Node Design or the docs, which share this tab.
@@ -3288,101 +3348,96 @@ export function App() {
 							else setProject(null);
 						}}
 						onClose={() => setIntroOpen(false)}
-						actions={
-							<>
-								{/* One button for what can be done to the project, so the
-						    footer is Home, Project, and the other two windows. */}
-								<MenuButton
-									label="Project"
-									title="Make, open, export or start again"
-									side="above"
-									sections={[
-										{
-											entries: [
-												{ label: "New project…", icon: "newFile", run: () => void newProject() },
-												hostCanBrowse && {
-													label: "Browse…",
-													icon: "folderOpen",
-													run: () => void browseForProject(),
-												},
-												hostCanOpenFolder && {
-													label: "Open folder…",
-													icon: "folder",
-													run: () => void openFolder(),
-												},
-												hostCanImportZip && {
-													label: "Open .zip…",
-													icon: "folderOpen",
-													run: () => zipInput.current?.click(),
-												},
-												hostCanImportPlace && {
-													label: "Open place…",
-													icon: "folderOpen",
-													run: () => placeInput.current?.click(),
-												},
-											],
+						facts={{
+							target: project.config.target,
+							place: Boolean(project.place),
+							graphs: graphsIn(project.tree),
+						}}
+						onExample={openExample}
+						onExport={() => setExportOpen(true)}
+						onNew={() => void newProject()}
+						open={[
+							{
+								entries: [
+									hostCanBrowse && {
+										label: "Browse…",
+										icon: "folderOpen",
+										run: () => void browseForProject(),
+									},
+									hostCanOpenFolder && {
+										label: "Open folder…",
+										icon: "folder",
+										run: () => void openFolder(),
+									},
+									hostCanImportZip && {
+										label: "Open .zip…",
+										icon: "folderOpen",
+										run: () => zipInput.current?.click(),
+									},
+									hostCanImportPlace && {
+										label: "Open place…",
+										icon: "folderOpen",
+										run: () => placeInput.current?.click(),
+									},
+								],
+							},
+						]}
+						more={[
+							{
+								// Into the project, and out of it.
+								entries: [
+									// A Roblox project with no place can start one, as a new project does.
+									project.config.target === "roblox" &&
+										!project.place && {
+											label: "Add a place",
+											icon: "build",
+											run: () => void addPlace(),
 										},
-										{
-											// Into the project, and out of it.
-											entries: [
-												// A Roblox project with no place can start one, as a new project does.
-												project.config.target === "roblox" &&
-													!project.place && {
-														label: "Add a place",
-														icon: "build",
-														run: () => void addPlace(),
-													},
-												{
-													label: "Import Rojo project…",
-													icon: "map",
-													run: () => void importRojo(),
-												},
-												{ label: "Export…", icon: "copy", run: () => setExportOpen(true) },
-											],
-										},
-										{
-											entries: [
-												hostCanReset && {
-													label: "Start again",
-													icon: "refresh",
-													run: () => void resetProject(),
-												},
-											],
-										},
-									]}
-								/>
-								{/* Outside the menu, which closes on the tap that opens
+									{
+										label: "Import Rojo project…",
+										icon: "map",
+										run: () => void importRojo(),
+									},
+									{ label: "Export…", icon: "copy", run: () => setExportOpen(true) },
+									hostCanReset && {
+										label: "Start again",
+										icon: "refresh",
+										run: () => void resetProject(),
+									},
+								],
+							},
+						]}
+					>
+						{/* Outside the menu, which closes on the tap that opens
 						    the picker; the input has to outlast it. */}
-								{hostCanImportPlace && (
-									<input
-										ref={placeInput}
-										type="file"
-										accept=".rbxl,.rbxlx,application/octet-stream"
-										hidden
-										onChange={(event) => {
-											const file = event.target.files?.[0];
-											event.target.value = "";
-											if (file) void importPlace(file);
-										}}
-									/>
-								)}
-								{hostCanImportZip && (
-									<input
-										ref={zipInput}
-										type="file"
-										accept=".zip,application/zip"
-										hidden
-										onChange={(event) => {
-											const file = event.target.files?.[0];
-											// Cleared, so picking the same zip again is a change.
-											event.target.value = "";
-											if (file) void importZip(file);
-										}}
-									/>
-								)}
-							</>
-						}
-					/>
+						{hostCanImportPlace && (
+							<input
+								ref={placeInput}
+								type="file"
+								accept=".rbxl,.rbxlx,application/octet-stream"
+								hidden
+								onChange={(event) => {
+									const file = event.target.files?.[0];
+									event.target.value = "";
+									if (file) void importPlace(file);
+								}}
+							/>
+						)}
+						{hostCanImportZip && (
+							<input
+								ref={zipInput}
+								type="file"
+								accept=".zip,application/zip"
+								hidden
+								onChange={(event) => {
+									const file = event.target.files?.[0];
+									// Cleared, so picking the same zip again is a change.
+									event.target.value = "";
+									if (file) void importZip(file);
+								}}
+							/>
+						)}
+					</IntroPanel>
 				)}
 
 				<Workspace
@@ -3535,7 +3590,7 @@ export function App() {
 							onOpenDocs={() => void switchMode("docs")}
 							onOpenDesigner={() => void switchMode("designer")}
 							onOpenSettings={() => setSettingsOpen(true)}
-							onOpenIntro={() => setIntroOpen(true)}
+							onOpenIntro={openIntro}
 						/>
 					}
 					strip={

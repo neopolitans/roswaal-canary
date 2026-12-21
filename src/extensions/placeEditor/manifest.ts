@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.168.0",
+	version: "0.169.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.169.0",
+			roswaal: "1.1.0-rc.16",
+			date: "2026-12-21",
+			text: "A place whose Camera has the attribute RoswaalStartOrbit, a number of studs, opens on that camera's view and draws no marker for it (PlaceScene.camera.startOrbit, controller's startView); others open fitted to the window as before. controller.picture gives one frame small, as a JPEG, for the project's tile.",
+		},
 		{
 			version: "0.168.0",
 			roswaal: "1.1.0-rc.15",

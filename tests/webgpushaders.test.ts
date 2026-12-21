@@ -2345,6 +2345,22 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				for (let x = 0; x < texture.width * 4; x++) if ((x & 3) !== 3) sum += out[y * bytes + x];
 			return sum;
 		};
+		// The picture's total once it has stopped changing: for some frames after a
+		// change of scene or settings the pipelines it needs are still being made.
+		const still = async (camera: Camera) => {
+			let last = Number.NaN;
+			let same = 0;
+			for (let i = 0; i < 60 && same < 4; i++) {
+				view.draw(camera);
+				await view.settled();
+				await view.pipelinesReady();
+				const now = await total();
+				same = now === last ? same + 1 : 0;
+				last = now;
+			}
+			expect(same, "the picture settled").toBe(4);
+			return last;
+		};
 		// What the glow adds: drawn with Neon glow on, less with it off.
 		const glowOf = async (parts: [number[], number[], boolean][], camera: Camera) => {
 			const sums: number[] = [];
@@ -2354,14 +2370,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 					features: { ...onThisDevice(top.features), neonGlow: glow },
 				});
 				view.setScene(place(parts));
-				for (let i = 0; i < 4; i++) {
-					view.draw(camera);
-					await view.settled();
-				}
-				await view.pipelinesReady();
-				view.draw(camera);
-				await view.settled();
-				sums.push(await total());
+				sums.push(await still(camera));
 			}
 			return sums[0] - sums[1];
 		};
@@ -2381,7 +2390,7 @@ describe.skipIf(!found)("the WebGPU renderer on Dawn", () => {
 				slant,
 			);
 			expect(open).toBeGreaterThan(0);
-			expect(capped / open).toBeLessThan(0.02);
+			expect(Math.abs(capped / open)).toBeLessThan(0.02);
 			// A strip about five of the view's pixels wide (past GLOW_THIN's start)
 			// between two plates, flush with their faces, then 0.03 studs back.
 			const head: Camera = { eye: [0, 0, 40], at: [0, 0, 0], near: 0.5, far: 5000 };

@@ -40,7 +40,7 @@ export function robloxDemosPage({ registry }: PageContext): DocPage {
 			t: "note",
 			kind: "info",
 			text:
-				"**Take a copy rather than opening it in place.** *Demos* under the mark copies it " +
+				"**Take a copy rather than opening it in place.** *Examples* under the mark copies it " +
 				"somewhere of your own; the original is shared by everyone who installed Roswaal.",
 		},
 

@@ -28,6 +28,7 @@
 
 import { DEMO_PROJECTS } from "../demoProjects.js";
 import { EMPTY_SERVICES, EMPTY_VARIABLES, emptyModules } from "../panelHints.js";
+import { KIND_LABEL, type ProjectKind } from "../projectKind.js";
 import type { Target } from "../schema.js";
 import {
 	type NodePreview,
@@ -120,16 +121,13 @@ export type LayoutCard =
 	/** What stops the node saving, or that nothing does: `node-problems`. */
 	| { t: "problems"; text: string; wide?: boolean }
 	/**
-	 * The projects panel the mark opens, over the dimmed window: `IntroPanel`.
-	 * The projects opened before, the demos, or the line saying there are
-	 * none; and its footer, **Home** and **Project**, with the Project menu
-	 * open when `menu` is given.
+	 * The projects panel the mark opens, over the whole window: `IntroPanel`.
+	 * Your projects, then the examples, with the Open menu open when `menu` is
+	 * given.
 	 */
 	| {
 			t: "intro";
-			recent?: [string, string][];
-			demos?: boolean;
-			empty?: string;
+			mine: { name: string; note?: string; kind: ProjectKind; tags: string[] }[];
 			menu?: ToolbarItem[];
 			/** The mark in the web app's blue, as `MarkedLogo` draws it there. */
 			tint?: "preview";
@@ -252,7 +250,7 @@ export function layoutControls(spec: LayoutSpec): string[] {
 		...listedRegions(spec).map((part) => part.name),
 		...spec.regions.flatMap((region) =>
 			region.card?.t === "intro"
-				? [INTRO_FOOT.home.name, INTRO_FOOT.project.name, ...named(region.card.menu ?? [])]
+				? [...Object.values(INTRO_HEAD).map((part) => part.name), ...named(region.card.menu ?? [])]
 				: region.card?.t === "start"
 					? named(region.card.row)
 					: [],
@@ -465,10 +463,12 @@ function cardHtml(card: LayoutCard, art: ToolbarArt, preview?: PreviewOptions): 
 	}
 }
 
-/** The projects panel's own two buttons, named so a walkthrough can point at them. */
-const INTRO_FOOT = {
-	home: { name: "Home", what: "Closes the project, for the start page." },
-	project: { name: "Project", what: "Opening, exporting and starting again." },
+/** The projects panel's own controls, named so a walkthrough can point at them. */
+const INTRO_HEAD = {
+	open: { name: "Open menu", what: "A folder, a zip or a place." },
+	fresh: { name: "New", what: "A new project." },
+	more: { name: "More", what: "Exporting, starting again, the start page and the other windows." },
+	example: { name: "Example", what: "Its pictures and what it is, before it opens." },
 } satisfies Record<string, LayoutPart>;
 
 /** One side's pin count under the plate, as `NodeEditor`'s `pinStepper` draws it. */
@@ -489,65 +489,59 @@ function markAt(height: number, art: ToolbarArt, tint?: string): string {
 	);
 }
 
+/** A project's tile, as `ProjectTile` draws it. The picture's place is empty: the docs carry none. */
+function projectTileHtml(
+	tile: { name: string; note?: string; kind: ProjectKind; tags: string[] },
+	on: boolean,
+	attributes = "",
+): string {
+	return (
+		`<div class="project-tile${on ? " on" : ""}"${attributes}><button type="button" class="project-tile-open"${INERT}>` +
+		`<span class="project-tile-picture"><span class="project-kind ${tile.kind}">${KIND_LABEL[tile.kind]}</span></span>` +
+		`<span class="project-tile-name">${escapeXml(tile.name)}</span>` +
+		(tile.note ? `<span class="project-tile-note">${escapeXml(tile.note)}</span>` : "") +
+		`<span class="project-tags">${tile.tags.map((tag) => `<span>${escapeXml(tag)}</span>`).join("")}</span></button></div>`
+	);
+}
+
+/** The examples' tiles, the first of them the one a walkthrough points at. */
+function exampleTilesHtml(): string {
+	return DEMO_PROJECTS.map((demo, i) =>
+		projectTileHtml(demo, false, i === 0 ? tie(INTRO_HEAD.example) : ""),
+	).join("");
+}
+
 /**
- * The projects panel, centred over the dimmed window as `IntroPanel` draws
- * it. The backdrop is the screen's rather than the viewport's, and the menu
- * opens upwards from Project where the real one is placed by measuring.
+ * The projects panel over the window, as `IntroPanel` draws it. Its menu
+ * hangs from Open where the real one is placed by measuring.
  */
 function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): string {
-	const shelf = (label: string, cards: string) =>
-		`<section class="intro-shelf"><div class="intro-shelf-head"><h2>${escapeXml(label)}</h2></div>` +
-		`<div class="intro-rail">${cards}</div></section>`;
-	const recent = (card.recent ?? [])
-		.map(
-			([name, tail], i) =>
-				`<div class="intro-card${i === 0 ? " on" : ""}"><button type="button" class="intro-card-open-it"${INERT}>` +
-				`<span class="intro-card-name">${escapeXml(name)}</span><span class="intro-card-what">${escapeXml(tail)}</span>` +
-				`</button>${i === 0 ? `<span class="intro-card-open">open</span>` : ""}</div>`,
-		)
-		.join("");
-	const demos = card.demos
-		? DEMO_PROJECTS.map(
-				(demo) =>
-					`<button type="button" class="intro-card"${INERT}><span class="intro-card-name">${escapeXml(demo.name)}` +
-					`<span class="badge runtime ${demo.target}">${demo.target === "lune" ? "Lune" : "Roblox"}</span></span>` +
-					`<span class="intro-card-what">${escapeXml(demo.what)}</span>` +
-					`<span class="intro-card-open">${demo.graphs} graphs · take a copy</span></button>`,
-			).join("")
-		: "";
-	const body =
-		(recent ? shelf("Recent", recent) : "") +
-		(demos ? shelf(recent ? "Demos" : "Try it", demos) : "") +
-		(card.empty ? `<p class="intro-empty">${escapeXml(card.empty)}</p>` : "");
-	// The footer as the editor's: Home, and Project with its menu hanging
-	// above it when open, drawn as the editor's menu; the other windows at the
-	// far end. A divider in the list starts the menu's next section.
+	const shelf = (label: string, tiles: string) =>
+		`<section class="intro-shelf"><h2>${escapeXml(label)}</h2><div class="project-grid">${tiles}</div></section>`;
+	const mine = card.mine.map((one, i) => projectTileHtml(one, i === 0)).join("");
+	// A divider in the list starts the menu's next section.
 	const sections: ToolbarItem[][] = [[]];
 	for (const entry of card.menu ?? []) {
 		if (entry.t === "divider") sections.push([]);
 		else sections[sections.length - 1].push(entry);
 	}
 	const menu = card.menu
-		? `<div class="menu menu--list docs-menu-shot" style="position:absolute;top:auto;bottom:calc(100% + 8px);left:0">` +
+		? `<div class="menu menu--list docs-menu-shot" style="position:absolute;top:calc(100% + 8px);right:0;z-index:1">` +
 			menuHtml(sections, art) +
 			`</div>`
 		: "";
-	const foot =
-		`<button type="button" class="tb with-icon"${INERT}${tie(INTRO_FOOT.home)}>` +
-		`<span class="turn-left">${glyphHtml("chevron", 15, art)}</span>Home</button>` +
-		`<div style="position:relative;display:inline-flex">` +
-		`<button type="button" class="tb with-icon${card.menu ? " on" : ""}"${INERT}${tie(INTRO_FOOT.project)}>` +
-		`Project${glyphHtml("chevron", 14, art)}</button>${menu}</div>` +
-		`<span style="flex:1"></span>` +
-		`<a class="tb with-icon"${INERT}>${glyphHtml("palette", 15, art)}Node Design</a>` +
-		`<a class="tb with-icon"${INERT}>${glyphHtml("document", 15, art)}Docs</a>`;
+	const menuButton = (text: string, part: LayoutPart, on = false) =>
+		`<button type="button" class="tb with-icon${on ? " on" : ""}"${INERT}${tie(part)}>` +
+		`${text}${glyphHtml("chevron", 14, art)}</button>`;
 	return (
-		`<div class="intro-backdrop" style="position:absolute;inset:0;backdrop-filter:none">` +
-		`<div class="intro-panel" style="overflow:visible">` +
-		`<header class="intro-head"><span class="logo">${markAt(20, art, card.tint)}Roswaal</span>` +
-		`<span class="intro-where">Editor<span class="version">${escapeXml(art.version)}</span></span>` +
-		`<span style="flex:1"></span><button type="button" class="tb icon-only"${INERT}>${glyphHtml("close", 15, art)}</button></header>` +
-		`<div class="intro-body">${body}</div><footer class="intro-foot">${foot}</footer></div></div>`
+		`<div class="intro-backdrop" style="position:absolute;inset:0"><div class="intro-panel">` +
+		`<header class="intro-head"><span class="logo">${markAt(22, art, card.tint)}Roswaal</span>` +
+		`<span class="version">${escapeXml(art.version)}</span><span style="flex:1"></span>` +
+		`<div style="position:relative;display:inline-flex">${menuButton("Open", INTRO_HEAD.open, !!card.menu)}${menu}</div>` +
+		`<button type="button" class="tb icon-only intro-new"${INERT}${tie(INTRO_HEAD.fresh)}>${glyphHtml("plus", 18, art)}</button>` +
+		`${menuButton("More", INTRO_HEAD.more)}<button type="button" class="tb intro-done"${INERT}>Done</button></header>` +
+		`<div class="intro-body" style="overflow:hidden">${shelf(card.tint ? "In this browser" : "Recent", mine)}` +
+		`${shelf("Examples", exampleTilesHtml())}</div></div></div>`
 	);
 }
 
@@ -587,13 +581,6 @@ function startHtml(card: Extract<LayoutCard, { t: "start" }>, art: ToolbarArt): 
 				`<span class="start-faint">· ${escapeXml(one.when)}</span></span></button></div>`,
 		)
 		.join("");
-	const demos = DEMO_PROJECTS.map(
-		(demo) =>
-			`<button type="button" class="start-tile start-demo"${INERT}>` +
-			`<span class="start-tile-name">${escapeXml(demo.name)}${runtimeChipHtml(demo.target)}</span>` +
-			`<span class="start-tile-what">${escapeXml(demo.what)}</span>` +
-			`<span class="start-tile-meta">${demo.graphs} graphs<span class="start-faint">· take a copy</span></span></button>`,
-	).join("");
 	const section = (label: string, count?: number) =>
 		`<div class="start-section"><span>${label}</span>${count === undefined ? "" : `<span class="start-count">${count}</span>`}</div>`;
 	return (
@@ -606,7 +593,7 @@ function startHtml(card: Extract<LayoutCard, { t: "start" }>, art: ToolbarArt): 
 		(recent
 			? `${section("Recent", card.recent.length)}<div class="start-cards">${recent}</div>`
 			: "") +
-		`${section("Try a demo")}<div class="start-cards">${demos}</div>` +
+		`${section("Examples")}<div class="project-grid">${exampleTilesHtml()}</div>` +
 		`</div></div></div>`
 	);
 }
@@ -1656,37 +1643,24 @@ function withProjects(
 	return { ...spec, id, regions: [...spec.regions, { kind: "panel", at: [1, -1, 1, -1], card }] };
 }
 
-/** Recent projects, as the panel and the start page list them. */
-const RECENT: [string, string][] = [
-	["my-game", "…\\Projects\\my-game"],
-	["lobby", "…\\Projects\\lobby"],
-];
-
-/** The installed editor's panel: the projects opened before, and the demos. */
+/** The installed editor's panel: the projects opened before, and the examples. */
 const PROJECTS_LOCAL: Extract<LayoutCard, { t: "intro" }> = {
 	t: "intro",
-	recent: RECENT,
-	demos: true,
+	mine: [
+		{ name: "my-game", note: "Open now", kind: "place", tags: ["14 graphs"] },
+		{ name: "lobby", note: "yesterday", kind: "graphs", tags: ["6 graphs"] },
+	],
 };
 
-/** The web app's panel, with nothing opened yet. */
+/** The web app's panel: the one project the browser holds, and the examples. */
 const PROJECTS_WEB: Extract<LayoutCard, { t: "intro" }> = {
 	t: "intro",
 	tint: "preview",
-	empty:
-		"Nothing opened yet. Open a folder from your machine, or carry on in the demo — this editor " +
-		"keeps its project in your browser.",
+	mine: [{ name: "demo", note: "Open now", kind: "graphs", tags: ["2 graphs"] }],
 };
 
-/** The Project menu in the web app, as `App.tsx` fills it there. */
+/** The Open menu in the web app, as `App.tsx` fills it there. */
 const PROJECT_MENU_WEB: ToolbarItem[] = [
-	{
-		t: "button",
-		text: "New project…",
-		icon: "newFile",
-		name: "New project…",
-		what: "A Rojo project with a first graph and a place, from nothing.",
-	},
 	{
 		t: "button",
 		text: "Open folder…",
@@ -1708,15 +1682,10 @@ const PROJECT_MENU_WEB: ToolbarItem[] = [
 		name: "Open place…",
 		what: "A project made from a .rbxl or .rbxlx.",
 	},
-	{ t: "divider" },
-	{ t: "button", text: "Import Rojo project…", icon: "map" },
-	{ t: "button", text: "Export…", icon: "copy" },
-	{ t: "divider" },
-	{ t: "button", text: "Start again", icon: "refresh" },
 ];
 
 /**
- * The Project menu in the web app on an iPad. Safari has no folder picker, so
+ * The Open menu in the web app on an iPad. Safari has no folder picker, so
  * the web app offers no Open folder there.
  */
 const PROJECT_MENU_TABLET: ToolbarItem[] = PROJECT_MENU_WEB.filter(
@@ -1795,7 +1764,7 @@ export const WALK_PROJECTS_WEB: LayoutSpec = withProjects(
 	PROJECTS_WEB,
 );
 
-/** The web app's projects panel with the Project menu open. */
+/** The web app's projects panel with its Open menu open. */
 export const WALK_PROJECT_MENU_WEB: LayoutSpec = withProjects(
 	WALK_EDITOR_WEB,
 	"walk-project-menu-web",
@@ -1815,7 +1784,7 @@ export const WALK_PROJECTS_TABLET: LayoutSpec = withProjects(
 	PROJECTS_WEB,
 );
 
-/** The web app on a tablet with the Project menu open. */
+/** The web app on a tablet with the Open menu open. */
 export const WALK_PROJECT_MENU_TABLET: LayoutSpec = withProjects(
 	WALK_TABLET,
 	"walk-project-menu-tablet",

@@ -30,7 +30,7 @@ export function WindowMark({ window, onOpen }: { window: WindowKind; onOpen: () 
 	return (
 		<button
 			className="logo window-mark"
-			title={`Roswaal ${VERSION}, ${NAME[window]}. ${markTooltip() || "Recent projects, the demos, and the other windows."}`}
+			title={`Roswaal ${VERSION}, ${NAME[window]}. ${markTooltip() || "Your projects, the examples, and the other windows."}`}
 			aria-label={`Roswaal ${VERSION}, ${NAME[window]}`}
 			onClick={onOpen}
 		>

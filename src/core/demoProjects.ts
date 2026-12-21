@@ -1,26 +1,23 @@
 /**
- * The projects Roswaal ships, for the panel that offers them.
- *
- * Two so far, one per runtime, and that is the point of the list rather than an
- * accident of how many got written: somebody arriving at Lune support wants to
- * open a Lune project, and being handed a Roblox one and told the rest
- * transfers is the version of this that does not help.
+ * The example projects, for the projects panel and the start page.
  *
  * ## Why a declared list and not a directory scan
  *
  * `examples/` also holds working material — `m103` is a survey of a Roblox
- * model, with a place file and notes, and it is not something to offer a
- * stranger as a demo. What is a demo is a decision, so it is written down.
+ * model, with a place file and notes, and its tank draws as boxes until its
+ * meshes are downloaded with a sign-in. What is an example is a decision, so
+ * it is written down. One rule for those with a place: it draws in full
+ * without signing in to Roblox, so every device can open it.
  *
  * ## Where they actually are
  *
  * `dir` is the folder under `examples/`, and nothing here resolves it. The
- * daemon has them on disk beside itself; the browser build has them mounted on
- * a volume it seeded at build time; the published documentation has neither and
- * offers the playground instead. One list, three hosts, and the host answers
- * the question it is the only one that can.
+ * daemon has them on disk beside itself; the website serves each as a zip,
+ * fetched when it is opened (`scripts/lib/exampleZips.mjs`); the published
+ * documentation has neither and offers the web app instead.
  */
 
+import type { ProjectKind } from "./projectKind.js";
 import type { Target } from "./schema.js";
 
 export interface DemoProject {
@@ -28,28 +25,54 @@ export interface DemoProject {
 	dir: string;
 	/** What it is called in the panel. */
 	name: string;
-	/** One line, under the name. */
+	/** What it is, in a sentence or two, on its own sheet. */
 	what: string;
-	/** Which runtime it compiles for, for the chip beside its name. */
+	/** Which runtime it compiles for. */
 	target: Target;
+	kind: ProjectKind;
+	/** What is in it, most telling first: a tile has room for about three. */
+	tags: string[];
 	/** Roughly how much is in it, so a card can say without being opened. */
 	graphs: number;
+	/** What the website downloads for it, where that is worth saying. */
+	size?: string;
+	/** Its place, opened in 3D with it. */
+	place?: string;
+	/** Its first graph, opened with it. */
+	graph?: string;
 }
 
 export const DEMO_PROJECTS: DemoProject[] = [
 	{
-		dir: "demo",
-		name: "Roblox demo",
-		what: "Two graphs, a node map, and two custom node packs.",
+		dir: "cliffside-haven",
+		name: "Cliffside Haven",
+		what: "A mountain house over a lake. Look around it, add rain, or turn it into an oil painting.",
 		target: "roblox",
+		kind: "place",
+		tags: ["Terrain", "Water", "Effects"],
+		graphs: 0,
+		size: "4 MB",
+		place: "place.rbxl",
+	},
+	{
+		dir: "demo",
+		name: "First graph",
+		what: "Greets each player who joins: a script and a module as graphs, a node map, and two node packs.",
+		target: "roblox",
+		kind: "graphs",
+		tags: ["Roblox", "2 graphs", "Node packs"],
 		graphs: 2,
+		graph: ".roswaal/scripts/ServerScriptService/Source/Main.nodescript",
 	},
 	{
 		dir: "lune-demo",
-		name: "Lune demos",
-		what: "Read a file, fetch JSON, walk a directory, take an argument.",
+		name: "Lune scripts",
+		what: "Read a file, fetch JSON, walk a directory, take an argument. Running them needs Lune on a computer.",
 		target: "lune",
+		kind: "lune",
+		tags: ["4 graphs", "Files", "Web"],
 		graphs: 4,
+		graph: ".roswaal/scripts/fetch-json.nodescript",
 	},
 ];
 

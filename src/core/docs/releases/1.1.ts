@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.16",
+		date: "2026-12-21",
+		headline: "Release candidate 16: A gallery of projects and examples, on the Roswaal mark.",
+		added: [
+			"Examples in the web app, on any device: Cliffside Haven, a mountain house over a lake in 3D; First graph; and Lune scripts. None needs a Roblox sign-in.",
+			"Projects show a small picture, their kind and what is in them.",
+		],
+		changed: [
+			"The Roswaal mark opens a full-window gallery: your projects, then the examples. Open, New project and More are at its top; Export, Start again and the start page are under More.",
+			"Opening an example shows its place or its first graph.",
+		],
+		fixed: ["The start page opens again from an open project, in an installed Roswaal."],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.15",
 		date: "2026-12-21",
 		headline: "Release candidate 15: Steep Grass shows bare earth, as in Studio.",

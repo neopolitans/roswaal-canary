@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.13",
+		date: "2026-12-21",
+		headline: "Release candidate 13: Oil paint for SketchbookEffect.",
+		added: [
+			"SketchbookEffect paints in Oil, a ShadingStyle whose brushstrokes follow each surface. StrokeSize, StrokeFlow and Impasto set the strokes and how thick the paint is, for the page or for a part by SketchbookStyle.",
+			"The PaperType Canvas, and two presets: Oil painting and Thick oil.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.12",
 		date: "2026-12-21",
 		headline:

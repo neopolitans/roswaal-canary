@@ -10,7 +10,7 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 	// The Place Viewer until 1.0.0-canary.10.
 	formerIds: ["placeViewer"],
 	name: "Place Editor",
-	version: "0.165.0",
+	version: "0.166.0",
 	maturity: "preview",
 	description: "Draws your place in 3D, in a tab of its own.",
 	offNote:
@@ -49,6 +49,12 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 		},
 	],
 	releases: [
+		{
+			version: "0.166.0",
+			roswaal: "1.1.0-rc.13",
+			date: "2026-12-21",
+			text: "sketchOil.ts: ShadingStyle Oil (strokes laid along each surface, their own baked textures, about 9 MB, built when first asked for; gouache until then), StrokeSize, StrokeFlow and Impasto on the effect and in the slots, PaperType Canvas, presets Oil painting and Thick oil.",
+		},
 		{
 			version: "0.165.0",
 			roswaal: "1.1.0-rc.12",

@@ -40,6 +40,10 @@ const floats = (v: unknown): unknown =>
 				? Object.fromEntries(Object.entries(v).map(([k, one]) => [k, floats(one)]))
 				: v;
 
+/** Cliffside Haven's decks: a folder of tiles. */
+const decksOf = (doc: ReturnType<typeof readRbx>) =>
+	["CliffsideHaven", "House", "Decks"].reduce(named, workspaceOf(doc));
+
 /** `model` put into Workspace of `place`, and the reading of what that makes. */
 function put(place: Uint8Array, model: Uint8Array, fileName = "Model.rbxm") {
 	const before = readRbx(place);
@@ -62,7 +66,7 @@ describe("a model file", () => {
 	});
 
 	it("holds what was picked and what is in it, once each", () => {
-		const house = named(workspaceOf(readRbx(PLACE)), "HouseExample");
+		const house = decksOf(readRbx(PLACE));
 		const tile = house.children.find((c) => c.className === "Model")!;
 		const bytes = writeModel([tile, tile.children[0], house.children[1]]);
 		const model = readRbx(bytes);
@@ -79,7 +83,7 @@ describe.each([
 	["a binary place", PLACE],
 	["an XML place", convertPlace(writeSmall(), "rbxlx").bytes],
 ])("a model put into %s", (_kind, place) => {
-	const house = named(workspaceOf(readRbx(PLACE)), "HouseExample");
+	const house = decksOf(readRbx(PLACE));
 	const tile = house.children.find((c) => c.className === "Model")!;
 
 	it("keeps every value it had, with ids of its own", () => {
@@ -151,8 +155,11 @@ describe.each([
 /** A place of a few parts, for the XML half: the whole one is large as text. */
 function writeSmall(): Uint8Array {
 	const doc = readRbx(PLACE);
-	const house = named(workspaceOf(doc), "HouseExample");
-	house.children.splice(2);
+	const decks = decksOf(doc);
+	decks.children.splice(2);
+	// Its folders hold nothing else.
+	for (let one = decks; one.parent && one.parent.className === "Folder"; one = one.parent)
+		one.parent.children = [one];
 	const terrain = named(workspaceOf(doc), "Terrain");
 	workspaceOf(doc).children.splice(workspaceOf(doc).children.indexOf(terrain), 1);
 	doc.instances = [...walk(doc.roots)];

@@ -7,7 +7,7 @@
  * renamed or given another default is on this page as it is in Properties.
  */
 
-import { settingGroups, usedWhenText } from "../../rbx/roswaalEdit.js";
+import { settingGroups, usedOnText, usedWhenText } from "../../rbx/roswaalEdit.js";
 import {
 	ROSWAAL_CLASS_ATTRIBUTE,
 	ROSWAAL_CLASSES,
@@ -74,9 +74,10 @@ function shown(setting: RoswaalSetting, value: unknown): string {
 
 /** What a setting sets, and when it does anything where only some values use it. */
 function sets(setting: RoswaalSetting): string {
-	return setting.appliesWhen?.length
-		? `${setting.description} ${usedWhenText(setting.appliesWhen)}`
-		: setting.description;
+	const said = [setting.description];
+	if (setting.appliesTo) said.push(usedOnText(setting.appliesTo));
+	if (setting.appliesWhen?.length) said.push(usedWhenText(setting.appliesWhen));
+	return said.join(" ");
 }
 
 /**
@@ -298,8 +299,8 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Add one with **Add Child…** on a part or a Model in Workspace. In a Model it holds for " +
-					"every part inside, at any depth. A setting left at `Inherit`, or with its **Override** " +
+					"Add one with **Add Child…** on a part or a Model in Workspace, or on Terrain's Clouds, a " +
+					"CloudEffect or a CloudLayer. In a Model it holds for every part inside, at any depth. A setting left at `Inherit`, or with its **Override** " +
 					"switch off, is passed on. With two in one instance, the first is used.",
 			},
 			{
@@ -315,6 +316,26 @@ export function roswaalObjectsPage(): DocPage {
 					"The SketchbookEffect's own setting.",
 					"The setting's default.",
 				],
+			},
+			{
+				t: "p",
+				text: "Each setting of some clouds, the first of these that sets it:",
+			},
+			{
+				t: "ol",
+				items: [
+					"A SketchbookStyle in the CloudLayer; for Terrain's Clouds, in the Clouds.",
+					"A SketchbookStyle in the CloudEffect, for the Clouds and every CloudLayer in it.",
+					"The SketchbookEffect's own setting.",
+				],
+			},
+			{
+				t: "p",
+				text:
+					"The page draws no lines on clouds until a style sets **LineStyle**, **LineColor** or " +
+					"**LineWidth** for them; `None` as LineStyle takes them off again. A cloud has no " +
+					"surface to hatch and no edges to run along, so those settings are a part's alone. " +
+					"**SkyStyle** `Paper` or `Wash` still says what the sky's colour is, clouds and all.",
 			},
 			...settingsTables("SketchbookStyle"),
 			{ t: "h", level: 3, text: "Leaving parts as they are" },

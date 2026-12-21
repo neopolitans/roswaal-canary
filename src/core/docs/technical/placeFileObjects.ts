@@ -26,7 +26,10 @@ function appliesText(known: RoswaalClass): string {
 		return `Directly inside an enabled ${known.appliesUnder} that is itself drawn.`;
 	if (known.appliesInside)
 		return (
-			`Directly inside a part or a Model in ${known.appliesWithin}` +
+			`Directly inside a part, a Model or Terrain's Clouds in ${known.appliesWithin}` +
+			(known.insideWithin
+				? `, or a drawn ${Object.keys(known.insideWithin).join(" or ")} in ${[...new Set(Object.values(known.insideWithin))].join(" or ")}`
+				: "") +
 			(known.needsEffect ? `, while a ${known.needsEffect} is drawn.` : ".")
 		);
 	return `Anywhere inside ${known.appliesWithin}, at any depth.`;
@@ -194,7 +197,7 @@ export function placeFileObjectsPage(): DocPage {
 				items: [
 					"With two of one effect, the first enabled one is drawn, depth first in the order the file keeps them. The second is kept and does nothing, as a second BloomEffect does.",
 					"With two material objects for one material in an effect, the first is used.",
-					"With two SketchbookStyles in one part or Model, the first is used.",
+					"With two SketchbookStyles in one part, Model or cloud's object, the first is used.",
 				],
 			},
 
@@ -235,6 +238,14 @@ export function placeFileObjectsPage(): DocPage {
 				text:
 					`The walk is \`sketchbookStyled\` in ${sourceLink("src/extensions/placeEditor/core/scene.ts")}. ` +
 					"It works out each part's chain once, and parts with the same chain share it.",
+			},
+			{
+				t: "p",
+				text:
+					"Clouds have a chain of two. For a CloudLayer, its own SketchbookStyle, then its " +
+					"CloudEffect's; for Terrain's Clouds, the one in the Clouds, then the CloudEffect's; " +
+					"then the SketchbookEffect's own settings for both. It is `cloudStyle` in " +
+					`${sourceLink("src/core/rbx/roswaalDrawn.ts")}.`,
 			},
 
 			{ t: "h", level: 2, text: "Scripts see a Folder" },

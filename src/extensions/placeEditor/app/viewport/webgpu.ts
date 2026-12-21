@@ -60,6 +60,15 @@ import {
 	unionSpan,
 } from "./cellSpans.js";
 import {
+	CloudInk,
+	type CloudInkSheet,
+	type CloudInkSlots,
+	cloudInkBlock,
+	cloudInkSheets,
+	cloudInkSlots,
+	cloudInkStyles,
+} from "./cloudInk.js";
+import {
 	CLOUD_LAYERS_MOST,
 	CLOUD_SHADE_BLOCK,
 	CLOUD_SHADE_WGSL,
@@ -180,6 +189,7 @@ import {
 import {
 	destroySketchbookTargets,
 	SKETCHBOOK_SLOT_STEP,
+	type SketchbookCloudInk,
 	type SketchbookLines,
 	SketchbookPasses,
 	type SketchbookSettings,
@@ -9689,7 +9699,13 @@ fn at(c: vec2i) -> u32 {
 		/** Stroked parts, and of their edges how many are one stroke with another's. */
 		strokedParts: number;
 		joined: number;
+		/** The clouds' slots, as cloudInkStyles lists them; null where no cloud has a style. */
+		clouds: CloudInkSlots[] | null;
 	} | null = null;
+	/** The clouds' outlines' pipelines, built away from the frame the first time a page has some to ink. */
+	private cloudInk: CloudInk | null = null;
+	/** Whether the place as last drawn has the clouds in its sky: a frame held is the one it was. */
+	private cloudsLaid = false;
 	/** The line controls' strokes, built away from the frame the first time one is asked for. */
 	private sketchStrokes: SketchStrokes | null = null;
 	/** What of a SketchbookEffect's styles the last page drew by: see RenderStats.sketchStyles. */
@@ -9854,6 +9870,9 @@ fn at(c: vec2i) -> u32 {
 		this.sketchStrokes?.destroy();
 		this.sketchStrokes = null;
 		this.building.delete("SketchbookEffect's strokes");
+		this.cloudInk?.destroy();
+		this.cloudInk = null;
+		this.building.delete("the clouds' outlines");
 		this.sketchStyleStats = null;
 		this.sketchMoving = 0;
 		clearTimeout(this.sketchTimer);
@@ -9971,6 +9990,8 @@ fn at(c: vec2i) -> u32 {
 	private sketchSlotsNow(settings: SketchbookSettings): NonNullable<WebGpuView["slotsGpu"]> | null {
 		const styles = this.scene?.sketchStyles;
 		const ignored = this.scene?.sketchIgnore;
+		const cloudStyles = cloudInkStyles(this.lighting?.clouds, WebGpuView.cloudLayers);
+		const clouded = cloudStyles.some((style) => style);
 		// What a slot is worked out from beside the scene's: the settings it reads.
 		const key = JSON.stringify([
 			settings.materials ?? null,
@@ -9983,6 +10004,7 @@ fn at(c: vec2i) -> u32 {
 			settings.brushTexture,
 			// No lines, no strokes.
 			settings.lineWidth > 0 && settings.outlinesTransparency < 1,
+			clouded ? cloudStyles.map((style) => style ?? null) : null,
 		]);
 		let gpu = this.slotsGpu;
 		if (
@@ -9992,7 +10014,9 @@ fn at(c: vec2i) -> u32 {
 			gpu.ignored === ignored &&
 			gpu.draws === this.draws
 		)
-			return gpu.lists.some((l) => l.length > 0) || gpu.stroked.length > 0 ? gpu : null;
+			return gpu.lists.some((l) => l.length > 0) || gpu.stroked.length > 0 || gpu.clouds
+				? gpu
+				: null;
 		gpu?.rows.destroy();
 		gpu?.params.destroy();
 		this.slotsGpu = null;
@@ -10000,6 +10024,13 @@ fn at(c: vec2i) -> u32 {
 			sketchbookStyleOf(set),
 		);
 		const table = new SketchbookSlotTable(settings, sets);
+		// The clouds' slots first, a few at most, their sets after the parts'.
+		// A cloud has no material: the last row there could be, which none is.
+		const cloudSlots = clouded
+			? cloudStyles.map((style) =>
+					cloudInkSlots(style, (set) => table.slotFor(sets.push(set) - 1, 255)),
+				)
+			: null;
 		const lined = settings.lineWidth > 0 && settings.outlinesTransparency < 1;
 		const setOf = new Map<number, number>();
 		const pairs = styles?.rows ?? [];
@@ -10106,10 +10137,11 @@ fn at(c: vec2i) -> u32 {
 			overParts,
 			strokedParts,
 			joined: joins.joined,
+			clouds: cloudSlots,
 		};
 		this.slotsJoins = joins;
 		this.slotsGpu = gpu;
-		return lists.some((l) => l.length > 0) || stroked.length > 0 ? gpu : null;
+		return lists.some((l) => l.length > 0) || stroked.length > 0 || cloudSlots ? gpu : null;
 	}
 
 	/** The last joins worked out, for strokes built after them. */
@@ -10142,11 +10174,7 @@ fn at(c: vec2i) -> u32 {
 		}
 		const size = [this.width, this.height];
 		const many = this.samples > 1;
-		sized.slotsFlat ??= d.createTexture({
-			size,
-			format: "rgba8unorm",
-			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
-		});
+		const slotsFlat = this.slotsFlatOf(sized);
 		if (many && sized.slots?.sampleCount !== this.samples) {
 			sized.slots?.destroy();
 			sized.slots = d.createTexture({
@@ -10156,7 +10184,7 @@ fn at(c: vec2i) -> u32 {
 				usage: TEXTURE.RENDER_ATTACHMENT,
 			});
 		}
-		const flat = viewOf(sized.slotsFlat);
+		const flat = viewOf(slotsFlat);
 		const clearValue = { r: 0, g: 0, b: 0, a: 0 };
 		const pass = encoder.beginRenderPass({
 			timestampWrites: this.stamp("post"),
@@ -10184,6 +10212,83 @@ fn at(c: vec2i) -> u32 {
 		for (const list of gpu.lists) this.solids(pass, list, true);
 		pass.end();
 		return flat;
+	}
+
+	/** The slots' target at the drawn size, one sample a pixel: made the first time a part or a cloud has a slot. */
+	private slotsFlatOf(sized: NonNullable<WebGpuView["sketchSized"]>): GPUTexture {
+		sized.slotsFlat ??= this.device.createTexture({
+			size: [this.width, this.height],
+			format: "rgba8unorm",
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
+		return sized.slotsFlat;
+	}
+
+	/**
+	 * The clouds' outlines and slots for a page (cloudInk.ts), as its steps
+	 * ask once its edges are found: the sheets the sky was laid from, those
+	 * from the farthest with a SketchbookStyle. `slots`: the parts', where
+	 * any has one, which the clouds' go in beside. Null where no cloud drawn
+	 * is drawn its own way, or while the pipelines build.
+	 */
+	private cloudInkFor(
+		sized: NonNullable<WebGpuView["sketchSized"]>,
+		gpu: NonNullable<WebGpuView["slotsGpu"]> | null,
+		page: SketchbookSettings,
+		eye: readonly number[],
+		slots: GPUTextureView | null,
+	): { ink: SketchbookCloudInk; slots: GPUTextureView } | null {
+		const clouds = this.lighting?.clouds;
+		const from = this.clouds;
+		const laid = from?.laid;
+		if (!gpu?.clouds || !this.cloudsLaid || !cloudsShown(clouds) || !from || !laid || !this.frameVp)
+			return null;
+		const sheets = cloudInkSheets(clouds, laid.order, gpu.clouds, page);
+		if (!sheets) return null;
+		const drawer = this.cloudInk;
+		if (!drawer) {
+			const key = "the clouds' outlines";
+			if (!this.building.has(key))
+				this.buildLater(
+					key,
+					() => CloudInk.build(this.device),
+					(made) => {
+						if (this.destroyed) made.destroy();
+						else this.cloudInk = made;
+					},
+				);
+			return null;
+		}
+		const view = { inverse: invert(this.frameVp), eye, height: this.height };
+		const inked = sheets.flatMap((sheet: CloudInkSheet) => {
+			const source = from.inkFrom(sheet.entry);
+			return source
+				? [
+						{
+							block: cloudInkBlock(sheet, view, page, Math.log2(laid.step)),
+							source,
+							base: sheet.entry.base,
+						},
+					]
+				: [];
+		});
+		const into = viewOf(this.slotsFlatOf(sized));
+		return {
+			slots: into,
+			ink: (encoder, to) =>
+				drawer.draw(
+					encoder,
+					{
+						edges: to.edges.createView(),
+						depth: to.depth.createView(),
+						slots: into,
+						fresh: !slots,
+					},
+					inked,
+					laid.evolve,
+					this.stamp("post"),
+				),
+		};
 	}
 
 	/**
@@ -11133,6 +11238,7 @@ fn at(c: vec2i) -> u32 {
 			!placeHeld && show.sky && show.clouds && !heat && !wire
 				? this.cloudLayer(encoder, show.cloudDetail)
 				: null;
+		if (!placeHeld) this.cloudsLaid = !!cloudOver;
 		let pass: GPURenderPassEncoder;
 		if (placeHeld) {
 			pass = this.heldPlace(encoder, depthAfter || mistNow);
@@ -11457,8 +11563,11 @@ fn at(c: vec2i) -> u32 {
 				// and each pixel's; and the lines shaped along their edges, where
 				// any part's line controls are not the edges' own whole lines.
 				const slotted = this.sketchSlotsNow(pageBy);
-				const slots = this.drawSlots(encoder, sketch, sketch.sized, slotted);
+				const partSlots = this.drawSlots(encoder, sketch, sketch.sized, slotted);
 				const lines = this.strokesFor(sketch.sized, slotted);
+				// And the clouds that hold a SketchbookStyle, in the sky's pixels.
+				const inked = this.cloudInkFor(sketch.sized, slotted, pageBy, camera.eye, partSlots);
+				const slots = inked?.slots ?? partSlots;
 				this.sketchStyleStats = slotted
 					? {
 							looks: slotted.table.looks,
@@ -11517,7 +11626,13 @@ fn at(c: vec2i) -> u32 {
 					() => this.stamp("post"),
 					sketch.sized.targets,
 					slots || bloom || lines
-						? { slots, glow: bloom, block: slotted?.table.block ?? null, lines }
+						? {
+								slots,
+								glow: bloom,
+								block: slotted?.table.block ?? null,
+								lines,
+								clouds: inked?.ink ?? null,
+							}
 						: null,
 				);
 				pass = encoder.beginRenderPass({

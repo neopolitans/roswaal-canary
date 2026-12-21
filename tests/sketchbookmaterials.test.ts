@@ -219,6 +219,8 @@ describe("SketchbookMaterialProperties, the class", () => {
 			expect((of(name) as Extract<RoswaalSetting, { kind: "enum" }>).items).toEqual([
 				"Inherit",
 				...effect(name).items,
+				// None there is the effect's LineWidth of 0.
+				...(name === "LineStyle" ? ["None"] : []),
 			]);
 		}
 		// Nothing of its own until it is said: a new one changes no page.

@@ -220,6 +220,7 @@ describe("a CloudEffect", () => {
 			["Evolve", "number"],
 			["Height", "number"],
 			["Shadows", "number"],
+			["Transparency", "number"],
 		]);
 		// Every setting under one heading, once.
 		const groups = settingGroups(known);
@@ -244,6 +245,7 @@ describe("a CloudEffect", () => {
 			Evolve: 0,
 			Height: 0,
 			Shadows: 0,
+			Transparency: 0,
 		});
 		const { lighting } = place({}, null, [
 			cloudEffect({ Drift: text("Custom"), Speed: double(20), Direction: double(90) }),
@@ -332,8 +334,8 @@ describe("a CloudEffect", () => {
 	it("reads its two places in the evolving layer alone", () => {
 		const reads = (glsl: string) => glsl.split("texture(cloudNoise").length - 1;
 		expect(reads(cloudLayerGlsl(true, true))).toBe(reads(cloudLayerGlsl(true)) + 1);
-		expect(cloudLayerGlsl(false, true)).toContain("cloudU[5]");
-		expect(cloudLayerGlsl(false)).not.toContain("cloudU[5]");
+		expect(cloudLayerGlsl(false, true)).toContain("cloudU[5].x");
+		expect(cloudLayerGlsl(false)).not.toContain("cloudU[5].x");
 	});
 });
 

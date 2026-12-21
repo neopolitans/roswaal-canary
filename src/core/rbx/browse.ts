@@ -39,8 +39,15 @@ import {
 	type PlaceWater,
 	placeClouds,
 	placeWater,
+	styleHostDrawn,
 } from "./roswaalDrawn.js";
-import { ROSWAAL_CLASSES, type RoswaalValue, roswaalObject } from "./roswaalObjects.js";
+import {
+	CLOUD_STYLE_HOSTS,
+	ROSWAAL_CLASSES,
+	type RoswaalValue,
+	roswaalHolder,
+	roswaalObject,
+} from "./roswaalObjects.js";
 
 /** Enum.FontWeight's names, by value. */
 const FONT_WEIGHTS: Record<number, string> = {
@@ -289,8 +296,13 @@ export interface PlaceInstanceInfo {
 	 * service, its path and settings, or null where none is.
 	 */
 	drawnEffect?: { path: string[]; values: Record<string, RoswaalValue> } | null;
-	/** For a CloudEffect or a CloudLayer: the place's Clouds, which it works on (roswaalDrawn.ts's `placeClouds`). */
+	/**
+	 * For a CloudEffect, a CloudLayer or a style in clouds: the place's
+	 * Clouds, which it works on (roswaalDrawn.ts's `placeClouds`).
+	 */
 	clouds?: PlaceClouds;
+	/** For a style in a CloudEffect or a CloudLayer: whether that is drawn (roswaalDrawn.ts's `styleHostDrawn`). */
+	hostDrawn?: boolean;
 	/**
 	 * For a CloudLayer its CloudEffect draws: where it is among those, from 1
 	 * (roswaalDrawn.ts's `drawnCloudLayers`), for a view's cap.
@@ -808,8 +820,12 @@ export function describeInstance(
 	const instead = inst.className === "Folder" ? drawnInstead(inst) : undefined;
 	const effect = inst.className === "Folder" && doc ? neededEffect(inst, doc) : undefined;
 	const ownClass = inst.className === "Folder" ? roswaalObject(inst)?.known?.name : undefined;
+	// A style in clouds: whether what it is in is drawn, and the place's Clouds.
+	const styles = ownClass === "SketchbookStyle" && inst.parent;
+	const ofClouds = !!styles && CLOUD_STYLE_HOSTS.includes(roswaalHolder(styles));
+	const hostDrawn = ofClouds ? styleHostDrawn(inst) : undefined;
 	const clouds =
-		doc && (ownClass === "CloudEffect" || ownClass === "CloudLayer")
+		doc && (ownClass === "CloudEffect" || ownClass === "CloudLayer" || ofClouds)
 			? placeClouds(doc.roots.find((root) => root.className === "Workspace"))
 			: undefined;
 	const parent = ownClass === "CloudLayer" && inst.parent ? roswaalObject(inst.parent) : null;
@@ -834,6 +850,7 @@ export function describeInstance(
 		...(effect !== undefined ? { drawnEffect: effect } : {}),
 		...(clouds ? { clouds } : {}),
 		...(cloudLayer > 0 ? { cloudLayer } : {}),
+		...(hostDrawn !== undefined ? { hostDrawn } : {}),
 		...(water ? { water } : {}),
 	};
 }

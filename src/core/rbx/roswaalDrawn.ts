@@ -14,9 +14,12 @@
 
 import type { RbxInstance } from "./dom.js";
 import {
+	CLOUD_STYLE_HOSTS,
+	overriddenSettings,
 	ROSWAAL_CLASSES,
 	type RoswaalObject,
 	type RoswaalValue,
+	roswaalHolder,
 	roswaalObject,
 } from "./roswaalObjects.js";
 import { indexSmoothGrid, WATER } from "./terrain.js";
@@ -82,7 +85,7 @@ export function usedMaterials(effect: RoswaalObject): Map<string, RoswaalObject>
 /**
  * The CloudLayers a CloudEffect draws, in the order the file keeps them: each
  * enabled one directly inside it with Cover enough to draw some (above
- * CLOUDS_CLEAR_COVER, as Terrain's Clouds). A view draws the first so many
+ * CLOUDS_CLEAR_COVER, as Terrain's Clouds) and Transparency below 1. A view draws the first so many
  * of them (EffectsView's `cloudLayers`), the rest not.
  */
 export function drawnCloudLayers(effect: RoswaalObject): RoswaalObject[] {
@@ -90,9 +93,34 @@ export function drawnCloudLayers(effect: RoswaalObject): RoswaalObject[] {
 	for (const child of effect.inst.children) {
 		const own = child.className === "Folder" ? roswaalObject(child) : null;
 		if (own?.known?.name !== "CloudLayer" || own.values.Enabled !== true) continue;
-		if ((own.values.Cover as number) > CLOUDS_CLEAR_COVER) layers.push(own);
+		if ((own.values.Cover as number) > CLOUDS_CLEAR_COVER && !cloudGone(own.values))
+			layers.push(own);
 	}
 	return layers;
+}
+
+/** Whether a CloudLayer's Transparency, or a CloudEffect's for Terrain's Clouds, leaves none of them. */
+function cloudGone(values: Readonly<Record<string, RoswaalValue>>): boolean {
+	return typeof values.Transparency === "number" && values.Transparency >= 1;
+}
+
+/**
+ * The SketchbookStyle overrides of some clouds: each of `hosts`, the
+ * nearest first, holding the style it uses (`usedStyle`), a setting taken
+ * from the first that overrides it. For Terrain's Clouds, the Clouds and
+ * then the CloudEffect; for a CloudLayer, the layer and then its
+ * CloudEffect. Undefined where none overrides anything: those clouds are
+ * the page's. Plain names, as the scene's SketchStyles have a part's.
+ */
+export function cloudStyle(
+	hosts: readonly (RbxInstance | undefined)[],
+): Record<string, RoswaalValue> | undefined {
+	const out: Record<string, RoswaalValue> = {};
+	for (const host of [...hosts].reverse()) {
+		const style = host && usedStyle(host);
+		if (style?.known) Object.assign(out, overriddenSettings(style.known, style.values));
+	}
+	return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -102,10 +130,10 @@ export function drawnCloudLayers(effect: RoswaalObject): RoswaalObject[] {
  * (`drawnInstead`) both read it, so the two cannot disagree.
  */
 export function usedStyle(host: RbxInstance): RoswaalObject | undefined {
+	const holder = roswaalHolder(host);
 	for (const child of host.children) {
 		const own = child.className === "Folder" ? roswaalObject(child) : null;
-		if (own?.known?.appliesInside?.includes(host.className) && own.values.Enabled === true)
-			return own;
+		if (own?.known?.appliesInside?.includes(holder) && own.values.Enabled === true) return own;
 	}
 	return undefined;
 }
@@ -135,7 +163,7 @@ export function drawnInstead(inst: RbxInstance): string[] | undefined {
 		chosen = usedMaterials(parent).get(own.values.Material as string);
 	} else if (known.appliesInside) {
 		const parent = inst.parent;
-		if (!parent || !known.appliesInside.includes(parent.className)) return undefined;
+		if (!parent || !known.appliesInside.includes(roswaalHolder(parent))) return undefined;
 		chosen = usedStyle(parent);
 	}
 	if (!chosen || chosen.inst === inst) return undefined;
@@ -360,7 +388,18 @@ export interface MaterialHere {
 }
 
 export type NotUsed =
-	| Extract<NotDrawn, { why: "roswaalObjects" | "sketchbookEffect" | "enabled" | "outside" }>
+	| Extract<
+			NotDrawn,
+			{
+				why:
+					| "roswaalObjects"
+					| "sketchbookEffect"
+					| "enabled"
+					| "outside"
+					| "clouds"
+					| "cloudsSwitch";
+			}
+	  >
 	| { why: "notUnder"; under: string }
 	| { why: "secondMaterial"; material: string; first: readonly string[] }
 	| { why: "effectNotDrawn"; effect: string; because: NotDrawn }
@@ -369,8 +408,11 @@ export type NotUsed =
 	| { why: "secondStyle"; first: readonly string[] }
 	/** No effect of the class a style needs is drawn in its service: none there, or none enabled. */
 	| { why: "noEffect"; effect: string; within: string }
-	/** A CloudLayer with Cover too low to draw any. */
+	/** A style in a CloudEffect or a CloudLayer that is not one of those drawn. */
+	| { why: "hostNotDrawn"; host: string }
+	/** A CloudLayer with Cover too low to draw any, or Transparency 1. */
 	| { why: "layerCover" }
+	| { why: "layerTransparent" }
 	/** A CloudLayer past the view's cap (EffectsView's `cloudLayers`): `position` among those drawn. */
 	| { why: "layerCap"; cap: number; position: number };
 
@@ -394,6 +436,8 @@ export function materialNotUsed(
 	const cover = here.values.Cover;
 	if (ROSWAAL_CLASSES[className].layer && typeof cover === "number" && cover <= CLOUDS_CLEAR_COVER)
 		return { why: "layerCover" };
+	if (ROSWAAL_CLASSES[className].layer && cloudGone(here.values))
+		return { why: "layerTransparent" };
 	if (here.drawnInstead)
 		return {
 			why: "secondMaterial",
@@ -415,6 +459,11 @@ export interface StyleHere {
 	within?: string;
 	/** The style used in what it is in instead, where that is another (`drawnInstead`). */
 	drawnInstead?: readonly string[];
+	/** For a style of clouds: the place's Clouds, and whether the view draws clouds at all (its Clouds switch). */
+	clouds?: PlaceClouds;
+	cloudsOn?: boolean;
+	/** For one in a CloudEffect or a CloudLayer: whether that is one drawn. Left out where it is not known. */
+	hostDrawn?: boolean;
 	/**
 	 * Of the effect it needs (`needsEffect`): "none" where none is drawn in
 	 * that effect's service, else why the one that is, is not drawn (null
@@ -441,14 +490,25 @@ export function styleNotUsed(
 	if (effect === "SketchbookEffect" && !switches.sketchbookEffect)
 		return { why: "sketchbookEffect" };
 	if (here.values.Enabled === false) return { why: "enabled" };
-	if (here.parentClass !== undefined && !known.appliesInside.includes(here.parentClass))
+	// What it is in, by its Roswaal class where it is one: a CloudLayer, and not a Folder.
+	const host =
+		here.parentRoswaal && known.appliesInside.includes(here.parentRoswaal)
+			? here.parentRoswaal
+			: here.parentClass;
+	if (host !== undefined && !known.appliesInside.includes(host))
 		return {
 			why: "notInside",
 			underEffect: effect !== undefined && here.parentRoswaal === effect,
 		};
-	if (here.within !== undefined && here.within !== known.appliesWithin)
-		return { why: "outside", within: known.appliesWithin };
+	const within = (host !== undefined && known.insideWithin?.[host]) || known.appliesWithin;
+	if (here.within !== undefined && here.within !== within) return { why: "outside", within };
 	if (here.drawnInstead) return { why: "secondStyle", first: here.drawnInstead };
+	if (host !== undefined && CLOUD_STYLE_HOSTS.includes(host)) {
+		if (here.hostDrawn === false) return { why: "hostNotDrawn", host };
+		if (here.clouds !== undefined && here.clouds !== "drawn")
+			return { why: "clouds", clouds: here.clouds };
+		if (here.cloudsOn === false) return { why: "cloudsSwitch" };
+	}
 	const because = here.effectNotDrawn;
 	if (!effect || !because) return null;
 	if (because === "none")
@@ -482,8 +542,10 @@ export interface ObjectWhere {
 	parentDrawnInstead?: readonly string[];
 	/** Its parent's class, for a style: what it is directly in. */
 	parentInstanceClass?: string;
-	/** For a CloudEffect, or a CloudLayer's, the place's Clouds (`placeClouds`). */
+	/** For a CloudEffect, a CloudLayer's or a style in clouds, the place's Clouds (`placeClouds`). */
 	clouds?: PlaceClouds;
+	/** For a style in a CloudEffect or a CloudLayer, whether that is one drawn (`styleHostDrawn`). */
+	hostDrawn?: boolean;
 	/** For a CloudLayer, where it is among those its CloudEffect draws, from 1 (`drawnCloudLayers`). */
 	cloudLayer?: number;
 	/** For a WaterEffect, the place's water (`placeWater`). */
@@ -530,6 +592,9 @@ export function objectNotDrawn(
 			...(where.parentClass ? { parentRoswaal: where.parentClass } : {}),
 			...(where.within !== undefined ? { within: where.within } : {}),
 			...(where.drawnInstead ? { drawnInstead: where.drawnInstead } : {}),
+			...(where.clouds !== undefined ? { clouds: where.clouds } : {}),
+			...(where.hostDrawn !== undefined ? { hostDrawn: where.hostDrawn } : {}),
+			...(view ? { cloudsOn: view.clouds } : {}),
 			...(effectNot !== undefined ? { effectNotDrawn: effectNot } : {}),
 		});
 	}
@@ -562,6 +627,24 @@ export function objectNotDrawn(
 	)
 		return { why: "layerCap", cap, position: where.cloudLayer };
 	return used;
+}
+
+/**
+ * Whether the CloudEffect or CloudLayer a style is directly in is one its
+ * place draws: the CloudEffect drawn in its service, or one of the layers
+ * that one draws. Undefined for a style in anything else.
+ */
+export function styleHostDrawn(style: RbxInstance): boolean | undefined {
+	const host = style.parent;
+	const holder = host && roswaalHolder(host);
+	if (!host || (holder !== "CloudEffect" && holder !== "CloudLayer")) return undefined;
+	let root = host;
+	while (root.parent) root = root.parent;
+	const effect = drawnEffects(root).get("CloudEffect");
+	if (!effect) return false;
+	return holder === "CloudEffect"
+		? effect.inst === host
+		: drawnCloudLayers(effect).some((layer) => layer.inst === host);
 }
 
 /** 4 as "4th", 22 as "22nd". */
@@ -606,12 +689,14 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 			return "Not drawn: Post effects are off in Rendering.";
 		case "clouds":
 			return reason.clouds === "none"
-				? "Not drawn: no Clouds under Terrain. Add Clouds to Workspace's Terrain."
+				? `Not ${verb}: no Clouds under Terrain. Add Clouds to Workspace's Terrain.`
 				: reason.clouds === "off"
-					? "Not drawn: Terrain's Clouds are not Enabled."
-					: "Not drawn: the Clouds' Cover is too low to draw any.";
+					? `Not ${verb}: Terrain's Clouds are not Enabled.`
+					: `Not ${verb}: the Clouds' Cover is too low to draw any.`;
 		case "cloudsSwitch":
-			return "Not drawn: Clouds is off in Rendering.";
+			return `Not ${verb}: Clouds is off in Rendering.`;
+		case "hostNotDrawn":
+			return `Not used: its ${reason.host} is not drawn.`;
 		case "lensNothing":
 			return "Draws nothing: every amount is 0 and LetterBox is None.";
 		case "mistSwitch":
@@ -632,13 +717,15 @@ export function notDrawnText(effect: string, reason: NotDrawn | NotUsed): string
 		case "notInside":
 			return reason.underEffect
 				? "Not used: the effect's own settings are the default. Move it into a Part or Model."
-				: "Not used outside a Part or Model.";
+				: "Not used outside a Part, Model or clouds.";
 		case "secondStyle":
 			return `Not used: only the first in ${reason.first[reason.first.length - 2] ?? "it"} is used (${reason.first.join(".")}).`;
 		case "noEffect":
 			return `Not used: no ${reason.effect} is drawn. Add one to ${reason.within}.`;
 		case "layerCover":
 			return "Not drawn: Cover is too low to draw any.";
+		case "layerTransparent":
+			return "Not drawn: Transparency is 1.";
 		case "layerCap":
 			return `Not drawn: this device draws ${reason.cap} CloudLayers at most, and this is the ${ordinal(reason.position)}.`;
 	}

@@ -9,7 +9,12 @@
 
 import { assetIdOf } from "../../../core/rbx/browse.js";
 import type { RbxDocument, RbxInstance } from "../../../core/rbx/dom.js";
-import { drawnCloudLayers, drawnEffects, usedMaterials } from "../../../core/rbx/roswaalDrawn.js";
+import {
+	cloudStyle,
+	drawnCloudLayers,
+	drawnEffects,
+	usedMaterials,
+} from "../../../core/rbx/roswaalDrawn.js";
 import {
 	type CLOUD_TYPES,
 	overriddenSettings,
@@ -116,6 +121,12 @@ export interface CloudsParams {
 	/** Lighting's CloudEffect, where one is drawn there (readCloudEffect). */
 	effect?: CloudEffectSettings;
 	/**
+	 * How a SketchbookEffect draws them, where a SketchbookStyle in the
+	 * Clouds or in the CloudEffect says (`cloudStyle`, the Clouds' own
+	 * first): what is left out is the page's. The view's alone (cloudInk.ts).
+	 */
+	sketch?: SketchbookMaterialSettings;
+	/**
 	 * Its CloudLayers as the view draws them (clouds.ts's cloudsAsDrawn),
 	 * each with the wind it drifts with; none without a CloudEffect drawn.
 	 */
@@ -136,6 +147,10 @@ export interface CloudLayerSettings {
 	height: number | null;
 	cover: number;
 	density: number;
+	/** 0 to 1: how far what lies behind it shows through. Left out, 0. */
+	transparency?: number;
+	/** How a SketchbookEffect draws it: its own SketchbookStyle's, then its CloudEffect's, as CloudsParams.sketch. */
+	sketch?: SketchbookMaterialSettings;
 	/** Its sunlit tops' and shaded undersides' colours, linear; null for its type's own. */
 	colour: number[] | null;
 	shade: number[] | null;
@@ -166,6 +181,8 @@ export interface CloudEffectSettings {
 	height: number;
 	/** Shadows, 0 to 1: how dark their shadows on the place are. */
 	shadows: number;
+	/** 0 to 1: how far the sky and what lies behind Terrain's Clouds show through them. Left out, 0. */
+	transparency?: number;
 	/** Its CloudLayers drawn (roswaalDrawn.ts's drawnCloudLayers), in the file's order; none left out. */
 	layers?: CloudLayerSettings[];
 }
@@ -607,7 +624,10 @@ export interface SketchbookMaterialSettings {
 	keep?: boolean;
 	/** The ink, each part 0 to 1. */
 	lineColor?: readonly [number, number, number];
-	lineStyle?: SketchbookLineStyle;
+	/** None draws no lines on it. */
+	lineStyle?: SketchbookLineStyle | "None";
+	/** Clouds alone: the outline's width, pixels of a view 1080 high. A part's lines are the page's width. */
+	lineWidth?: number;
 	hatchStyle?: SketchbookHatchStyle;
 	shadingStyle?: SketchbookShadingStyle;
 	/** 0 to 1: how heavy the hand that paints it. */
@@ -631,13 +651,14 @@ export type SketchbookBrushTexture = "Smooth" | "Dry" | "Wet";
 const LINE_FADES: readonly SketchbookLineFade[] = ["None", "Ends", "Centre"];
 const LINE_PRESSURES: readonly SketchbookLinePressure[] = ["Even", "Taper", "Swell"];
 const BRUSH_TEXTURES: readonly SketchbookBrushTexture[] = ["Smooth", "Dry", "Wet"];
-const LINE_STYLES: readonly SketchbookLineStyle[] = [
+const LINE_STYLES: readonly (SketchbookLineStyle | "None")[] = [
 	"Ink",
 	"Pencil",
 	"Charcoal",
 	"Brush",
 	"Technical",
 	"GPen",
+	"None",
 ];
 
 /**
@@ -670,6 +691,8 @@ export function sketchbookStyleOf(
 		out.lineColor = [ink[0] / 255, ink[1] / 255, ink[2] / 255];
 	const lineStyle = item("LineStyle", LINE_STYLES);
 	if (lineStyle) out.lineStyle = lineStyle;
+	const width = num("LineWidth");
+	if (width !== undefined) out.lineWidth = width;
 	const hatch = values.HatchStyle;
 	if (typeof hatch === "string" && hatch !== "Inherit")
 		out.hatchStyle = hatch as SketchbookHatchStyle;
@@ -1025,7 +1048,12 @@ export function readLighting(doc: RbxDocument): LightingParams {
 	if (effects) notes.push(["Post effects", effects]);
 	const read = readClouds(workspace);
 	const cloudEffect = read && lighting ? readCloudEffect(lighting) : undefined;
-	const clouds = read && cloudEffect ? { ...read, effect: cloudEffect } : read;
+	const sketch = read && readCloudSketch(workspace, lighting);
+	const clouds = read && {
+		...read,
+		...(cloudEffect ? { effect: cloudEffect } : {}),
+		...(sketch ? { sketch } : {}),
+	};
 	const weather = lighting ? readWeatherEffect(lighting, workspace) : undefined;
 	if (clouds)
 		notes.push([
@@ -1138,15 +1166,38 @@ export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | un
 	const effect = drawnEffects(lighting).get("CloudEffect");
 	if (!effect) return undefined;
 	const v = effect.values;
-	const layers = drawnCloudLayers(effect).map((layer) => readCloudLayer(layer.values));
+	const layers = drawnCloudLayers(effect).map((layer): CloudLayerSettings => {
+		const sketch = cloudStyle([layer.inst, effect.inst]);
+		return {
+			...readCloudLayer(layer.values),
+			...(sketch ? { sketch: sketchbookStyleOf(sketch) } : {}),
+		};
+	});
 	return {
 		wind: v.Wind as CloudWind,
 		drift: driftOf(v),
 		evolve: v.Evolve as number,
 		height: v.Height as number,
 		shadows: v.Shadows as number,
+		...((v.Transparency as number) > 0 ? { transparency: v.Transparency as number } : {}),
 		...(layers.length > 0 ? { layers } : {}),
 	};
+}
+
+/**
+ * How a SketchbookEffect draws Terrain's Clouds: the SketchbookStyle in the
+ * Clouds, then the drawn CloudEffect's, setting by setting. Undefined where
+ * neither says anything.
+ */
+function readCloudSketch(
+	workspace: RbxInstance | undefined,
+	lighting: RbxInstance | undefined,
+): SketchbookMaterialSettings | undefined {
+	const terrain = workspace?.children.find((c) => c.className === "Terrain");
+	const clouds = terrain?.children.find((c) => c.className === "Clouds");
+	const effect = lighting && drawnEffects(lighting).get("CloudEffect");
+	const own = cloudStyle([clouds, effect?.inst]);
+	return own && sketchbookStyleOf(own);
 }
 
 /** Drift Custom's Speed towards Direction, x and z; none with Drift None. */
@@ -1164,6 +1215,7 @@ function readCloudLayer(v: Readonly<Record<string, unknown>>): CloudLayerSetting
 		height: v.OverrideHeight === true ? (v.Height as number) : null,
 		cover: v.Cover as number,
 		density: v.Density as number,
+		...((v.Transparency as number) > 0 ? { transparency: v.Transparency as number } : {}),
 		colour: v.OverrideColor === true ? colour(v.Color) : null,
 		shade: v.OverrideShadeColor === true ? colour(v.ShadeColor) : null,
 		wind: v.Wind as CloudWind,

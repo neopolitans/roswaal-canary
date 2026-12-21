@@ -34,6 +34,13 @@
  * first (cloudStack), so the sky lays them all over itself at once. A view
  * draws the first few (cloudLayerCap); the densest low one casts shadows
  * beside the Clouds' (cloudShadeCaster).
+ *
+ * Transparency, a CloudEffect's for the Clouds and each CloudLayer's own,
+ * scales a sheet's alpha and nothing of its shading, so what is behind
+ * shows through the same cloud: the sheets are laid over one another
+ * premultiplied, so nothing more is asked of the stack. At 1 a sheet is
+ * not drawn. A SketchbookStyle on some of them is drawn over the page's
+ * sky by cloudInk.ts, and changes nothing here.
  */
 
 import type {
@@ -104,9 +111,23 @@ export function coverShare(cover: number): number {
 	return 1;
 }
 
-/** Whether a place's Clouds draw at all: on, and some cover. */
+/** How much of some clouds is laid over what lies behind them, 0 to 1: what their Transparency leaves. */
+export function cloudOpacity(of: { transparency?: number } | undefined): number {
+	return 1 - Math.min(1, Math.max(0, of?.transparency ?? 0));
+}
+
+/** Whether Terrain's Clouds' own sheet is drawn: not where a CloudEffect's Transparency leaves none of it. */
+export function cloudBaseShown(clouds: CloudsParams): boolean {
+	return cloudOpacity(clouds.effect) > 0;
+}
+
+/** Whether a place's Clouds draw at all: on, some cover, and their own sheet or a CloudLayer to draw. */
 export function cloudsShown(clouds: CloudsParams | undefined): clouds is CloudsParams {
-	return !!clouds && coverShare(clouds.cover) > 0;
+	return (
+		!!clouds &&
+		coverShare(clouds.cover) > 0 &&
+		(cloudBaseShown(clouds) || (clouds.layers?.length ?? 0) > 0)
+	);
 }
 
 // -- the noise ----------------------------------------------------------------
@@ -231,8 +252,8 @@ export function cloudMips(top: Uint8Array): Uint8Array[] {
 }
 
 /** How the shader makes one number of cloud from the noise: the same weights as CLOUD_WGSL's cloudOf. */
-const SLOW_WEIGHT = 0.6;
-const FINE_WEIGHT = 0.12;
+export const SLOW_WEIGHT = 0.6;
+export const FINE_WEIGHT = 0.12;
 function cloudOf(shape: number, slow: number, fine: number): number {
 	return (shape + (slow - 0.5) * SLOW_WEIGHT) * (1 - FINE_WEIGHT) + fine * FINE_WEIGHT;
 }
@@ -288,9 +309,8 @@ export function cloudDrift(clouds: CloudsParams, seconds: number): [number, numb
 export function cloudsDrift(clouds: CloudsParams | undefined): boolean {
 	return (
 		cloudsShown(clouds) &&
-		(clouds.wind[0] !== 0 ||
-			clouds.wind[1] !== 0 ||
-			(clouds.effect?.evolve ?? 0) > 0 ||
+		((cloudBaseShown(clouds) &&
+			(clouds.wind[0] !== 0 || clouds.wind[1] !== 0 || (clouds.effect?.evolve ?? 0) > 0)) ||
 			(clouds.layers ?? []).some((layer) => layer.motion[0] !== 0 || layer.motion[1] !== 0))
 	);
 }
@@ -304,8 +324,10 @@ export function cloudsDrift(clouds: CloudsParams | undefined): boolean {
  * With neither, they are as read: still.
  */
 export function cloudsAsDrawn(clouds: CloudsParams, own: boolean, preview: boolean): CloudsParams {
-	const { effect: read, layers: _drawn, ...rest } = clouds;
+	const { effect: read, layers: _drawn, sketch, ...kept } = clouds;
 	const effect = own ? read : undefined;
+	// A SketchbookStyle is one of Roswaal's own too.
+	const rest = own && sketch ? { ...kept, sketch } : kept;
 	const windOf = (mode: CloudWind, drift: readonly number[]): [number, number] => {
 		const follows = mode === "Always" || (mode === "Preview" && preview);
 		const global = follows ? (clouds.globalWind ?? [0, 0]) : [0, 0];
@@ -357,8 +379,9 @@ export function cloudEvolve(evolve: number, seconds: number): Float32Array {
  * The layer's uniform, CLOUD_BLOCK words: the level and edge, the cloud's
  * thickness scale and Density; Color (linear); the drift, the sheet's
  * height and one over the tile; the step towards the sun for the
- * sun-side read, the detail's scale and the fade's distance; and Evolve's
- * two places and their weights (cloudEvolve), none without it.
+ * sun-side read, the detail's scale and the fade's distance; Evolve's
+ * two places and their weights (cloudEvolve), none without it; and a
+ * CloudEffect's Transparency.
  */
 export function cloudBlock(
 	clouds: CloudsParams,
@@ -371,6 +394,7 @@ export function cloudBlock(
 	const top = spread[256];
 	const drift = cloudDrift(clouds, seconds);
 	const evolve = cloudEvolve(clouds.effect?.evolve ?? 0, seconds);
+	evolve[6] = 1 - cloudOpacity(clouds.effect);
 	// A step along the sheet towards the sun, as a share of the tile: the
 	// further, the lower the sun, as its light crosses more of the sheet.
 	const [sx, sy, sz] = lighting.sun;
@@ -416,7 +440,7 @@ export function cloudsShade(clouds: CloudsParams | undefined): clouds is CloudsP
  * A CloudEffect's shadows' uniform, CLOUD_SHADE_BLOCK words: the drift,
  * the sheet's height and one over the tile, as the layer has them; the
  * level and a softer edge; how dark (Shadows, the thinner for less
- * Density); and the mip level read. The shadow is the sheet's cloud where
+ * Density, and by what Transparency leaves of them); and the mip level read. The shadow is the sheet's cloud where
  * the sun's light through a point crosses it, its shapes and slow swell
  * alone (the detail is too fine to be seen in a shadow), and Evolve's
  * cross-fade left out: one read in the lit shaders (CLOUD_SHADE_WGSL).
@@ -445,7 +469,7 @@ export function cloudShadeBlock(
 		1 / CLOUD_TILE,
 		level,
 		EDGE * SHADE_SOFT,
-		shadows * (0.5 + 0.5 * density),
+		shadows * (0.5 + 0.5 * density) * cloudOpacity(clouds.effect),
 		SHADE_LOD,
 	]);
 	if (caster) {
@@ -468,7 +492,7 @@ export function cloudShadeBlock(
 				0,
 				sheet[0],
 				sheet[1] * SHADE_SOFT,
-				shadows * (0.5 + 0.5 * layerDensity) * look.veil,
+				shadows * (0.5 + 0.5 * layerDensity) * look.veil * cloudOpacity(layer),
 				0,
 			],
 			8,
@@ -489,7 +513,7 @@ export function cloudShadeCaster(clouds: CloudsParams, cap: number): number {
 	(clouds.layers ?? []).slice(0, Math.max(0, cap)).forEach((layer, k) => {
 		const look = CLOUD_LOOKS[layer.type];
 		if (look.veil < 0.96 || cloudLayerHeight(layer) >= cloudHeight(clouds.effect)) return;
-		const weight = cloudLayerShare(layer) * (0.5 + 0.5 * layer.density);
+		const weight = cloudLayerShare(layer) * (0.5 + 0.5 * layer.density) * cloudOpacity(layer);
 		if (weight > most) {
 			most = weight;
 			best = k;
@@ -568,7 +592,8 @@ export function cloudySky(
 	lighting: Pick<LightingParams, "sunColour" | "zenith" | "horizon">,
 ): number[] {
 	if (!cloudsShown(clouds)) return [...sky];
-	const share = coverShare(clouds.cover) * (0.55 + 0.45 * clouds.density);
+	const share =
+		coverShare(clouds.cover) * (0.55 + 0.45 * clouds.density) * cloudOpacity(clouds.effect);
 	const litBy = (colour: readonly number[]) =>
 		[0, 1, 2].map(
 			(k) =>
@@ -581,7 +606,8 @@ export function cloudySky(
 	// Each CloudLayer over it in turn, by its share and how opaque its type is.
 	for (const layer of clouds.layers ?? []) {
 		const look = CLOUD_LOOKS[layer.type];
-		const by = cloudLayerShare(layer) * (0.55 + 0.45 * layer.density) * look.veil;
+		const by =
+			cloudLayerShare(layer) * (0.55 + 0.45 * layer.density) * look.veil * cloudOpacity(layer);
 		const own = litBy(layer.colour ?? look.colour.map(srgbToLinear));
 		out = out.map((c, k) => c + (own[k] - c) * by);
 	}
@@ -673,7 +699,8 @@ fn cloudOf(t: vec4f, fine: f32) -> f32 {
 	let off = clamp(reach / cloudU.light.w, 0.0, 1.0);
 	let horizon = mix(u.zenith.rgb, u.horizon.rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
 	let seen = mix(lit, horizon, off * 0.5);
-	let a = select(0.0, alpha * (1.0 - smoothstep(0.72, 0.97, off)), hit);
+	// By what a CloudEffect's Transparency leaves of them, their shading as it is.
+	let a = select(0.0, alpha * (1.0 - cloudU.blend.z) * (1.0 - smoothstep(0.72, 0.97, off)), hit);
 	return vec4f(display(seen) * a, a);
 }
 // The sky with the cloud layer over it: fsSky's own (skyShownOf, see
@@ -750,7 +777,7 @@ ${
 	float off = clamp(reach / cloudU[3].w, 0.0, 1.0);
 	vec3 horizon = mix(L[3].rgb, L[4].rgb, clamp(1.0 - abs(dir.y) / 0.14, 0.0, 1.0));
 	vec3 seen = mix(lit, horizon, off * 0.5);
-	float a = hit ? alpha * (1.0 - smoothstep(0.72, 0.97, off)) : 0.0;
+	float a = hit ? alpha * (1.0 - cloudU[5].z) * (1.0 - smoothstep(0.72, 0.97, off)) : 0.0;
 	o = vec4(display(seen) * a, a);
 }`;
 }
@@ -1015,8 +1042,8 @@ export function cloudLayerAxis(
  * along the axis: cloudLayerAxis); where the drift has taken each read,
  * kept within a tile; the cloud's weights; the step towards the sun on the
  * shapes' read, how much the sun-side read lights and how bright it is
- * about the sun; its height, its fade's distance, how opaque it may be and
- * its halo; and how strongly it shades itself.
+ * about the sun; its height, its fade's distance, how opaque it may be (its
+ * type's, by what its Transparency leaves) and its halo; and how strongly it shades itself.
  */
 export function cloudSheetBlock(
 	layer: CloudLayerDrawn,
@@ -1070,7 +1097,7 @@ export function cloudSheetBlock(
 		look.forward,
 		height,
 		cloudLayerFade(height),
-		look.veil,
+		look.veil * cloudOpacity(layer),
 		look.halo,
 		look.selfShade,
 		0,
@@ -1086,11 +1113,12 @@ export type CloudStackEntry = { base: true } | { base: false; layer: number };
  * The order the Clouds' sheet and the first `cap` CloudLayers are drawn in
  * for an eye `eyeY` studs up: the farthest from the eye's height first, so
  * each is laid over those beyond it (lower over higher, from beneath).
+ * Without the Clouds' sheet where Transparency leaves none of it.
  */
 export function cloudStack(clouds: CloudsParams, eyeY: number, cap: number): CloudStackEntry[] {
-	const entries: { entry: CloudStackEntry; height: number }[] = [
-		{ entry: { base: true }, height: cloudHeight(clouds.effect) },
-	];
+	const entries: { entry: CloudStackEntry; height: number }[] = cloudBaseShown(clouds)
+		? [{ entry: { base: true }, height: cloudHeight(clouds.effect) }]
+		: [];
 	(clouds.layers ?? []).slice(0, Math.max(0, cap)).forEach((layer, k) => {
 		entries.push({ entry: { base: false, layer: k }, height: cloudLayerHeight(layer) });
 	});

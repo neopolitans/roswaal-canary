@@ -34,6 +34,8 @@ import {
 	litFor,
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
+	DRIP_AT,
+	DRIP_STEP,
 	RAIN_FALL,
 	SNOW_FALL,
 	WEATHER_BLOCK,
@@ -49,6 +51,8 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherDripping,
+	weatherDrips,
 	weatherFallLine,
 	weatherFalls,
 	weatherSplashes,
@@ -155,6 +159,8 @@ describe("a WeatherEffect", () => {
 			["Wetness", "number"],
 			["SnowCover", "number"],
 			["Splashes", "bool"],
+			["EdgeDrips", "bool"],
+			["DripAmount", "number"],
 		]);
 		const groups = settingGroups(known);
 		expect(groups.map((g) => g.category)).toEqual(["Effect", "Precipitation", "Wind", "Surfaces"]);
@@ -182,6 +188,8 @@ describe("a WeatherEffect", () => {
 			Wetness: 0,
 			SnowCover: 0,
 			Splashes: true,
+			EdgeDrips: true,
+			DripAmount: 0.5,
 		});
 		const w = drawn(place(null, [weatherEffect()]), false)!;
 		expect(w.precipitation).toBe("Rain");
@@ -239,6 +247,8 @@ describe("what falls", () => {
 		wetness: 0,
 		snowCover: 0,
 		splashes: true,
+		edgeDrips: true,
+		dripAmount: 0.5,
 		globalWind: [0, 0],
 		blown: [0, 0],
 	};
@@ -385,8 +395,17 @@ describe("what falls", () => {
 				// CastShadow off (NO_SHADOW, in a row's look) is not asked: it stops rain all the same.
 				expect(t).not.toContain("look");
 			}
-			expect(WEATHER_WGSL.split("textureLoad(").length - 1).toBe(1);
-			expect(WEATHER_VS_GLSL.split("texelFetch(").length - 1).toBe(1);
+			// Once by the falling; three times by a drip, its cell and the next across and along, in no loop.
+			const drip = (t: string, from: string) =>
+				t.slice(t.indexOf(from), t.indexOf("\n}\n", t.indexOf(from)));
+			const reads = (t: string, call: string) => t.split(call).length - 1;
+			const wgslDrip = drip(WEATHER_WGSL, "fn weatherDrip(");
+			const glslDrip = drip(WEATHER_VS_GLSL, "void weatherDrip(");
+			expect(reads(WEATHER_WGSL, "textureLoad(") - reads(wgslDrip, "textureLoad(")).toBe(1);
+			expect(reads(WEATHER_VS_GLSL, "texelFetch(") - reads(glslDrip, "texelFetch(")).toBe(1);
+			expect(reads(wgslDrip, "textureLoad(")).toBe(3);
+			expect(reads(glslDrip, "texelFetch(")).toBe(3);
+			for (const t of [wgslDrip, glslDrip]) expect(t).not.toMatch(/\b(for|while|loop)\b/);
 			const q = weatherAtLevel(21, false)!;
 			const none = weatherBlock(rain, q, lit, view, 0, null);
 			const { fall, reach } = weatherFallLine(rain, q);
@@ -400,8 +419,94 @@ describe("what falls", () => {
 				roofView(fall, reach, view.eye, null),
 			);
 			// The word that says there is a map to read.
-			expect(none[WEATHER_BLOCK - 3]).toBe(0);
-			expect(roofed[WEATHER_BLOCK - 3]).toBe(1);
+			expect(none[DRIP_AT - 3]).toBe(0);
+			expect(roofed[DRIP_AT - 3]).toBe(1);
+		});
+	});
+
+	describe("rain off edges", () => {
+		const wet: WeatherSettings = { ...rain, wetness: 1 };
+		const q = weatherAtLevel(21, false)!;
+		const { fall, reach } = weatherFallLine(wet, q);
+		const roof = roofView(fall, reach, view.eye, null);
+
+		it("drips with rain or sleet falling, EdgeDrips on, some DripAmount and some Wetness", () => {
+			expect(weatherDripping(wet)).toBe(true);
+			expect(weatherDripping({ ...wet, precipitation: "Sleet" })).toBe(true);
+			expect(weatherDripping(rain)).toBe(false);
+			expect(weatherDripping({ ...wet, edgeDrips: false })).toBe(false);
+			expect(weatherDripping({ ...wet, dripAmount: 0 })).toBe(false);
+			expect(weatherDripping({ ...wet, precipitation: "Snow" })).toBe(false);
+			expect(weatherDripping({ ...wet, precipitation: "None" })).toBe(false);
+			expect(weatherDripping({ ...wet, intensity: 0 })).toBe(false);
+			expect(DRIP_STEP).toBeGreaterThan(1);
+		});
+
+		it("is drawn where the surfaces are, two from a cell of a texel, of four on a touch screen, half its streaks at most", () => {
+			const at = (level: number, touch = false) => weatherAtLevel(level, touch)!;
+			for (let level = 1; level <= 25; level++)
+				for (const touch of [false, true]) {
+					const one = at(level, touch);
+					expect(one.drips > 0, `${level} ${touch}`).toBe(one.cover);
+					expect(one.dripStride).toBe(touch ? 2 : 1);
+					// Two drips a cell.
+					if (touch) expect(one.drips * 2).toBeLessThanOrEqual(one.most / 2);
+					else expect(one.drips).toBeLessThanOrEqual(one.most);
+				}
+			expect(weatherDrips(wet, at(9), roof, 100)).toBeNull();
+			expect(weatherDrips(wet, at(13, true), roof, 100)).not.toBeNull();
+			for (const level of [10, 19, 22, 25])
+				for (const touch of [false, true]) {
+					const one = at(level, touch);
+					if (!one.cover) continue;
+					const line = weatherFallLine(wet, one);
+					const d = weatherDrips(wet, one, roofView(line.fall, line.reach, view.eye, null), 7)!;
+					expect(d.first).toBe(7);
+					expect(d.count).toBe(d.side * d.side * 2);
+					expect(d.count).toBeLessThanOrEqual(one.drips * 2);
+					expect(d.radius).toBeGreaterThan(6);
+					expect(d.radius).toBeLessThanOrEqual(line.reach);
+				}
+		});
+
+		it("draws none without the map, with snow or EdgeDrips off, and writes no words then", () => {
+			expect(weatherDrips(wet, q, null, 0)).toBeNull();
+			expect(weatherDrips({ ...wet, precipitation: "Snow" }, q, roof, 0)).toBeNull();
+			expect(weatherDrips({ ...wet, edgeDrips: false }, q, roof, 0)).toBeNull();
+			const none = weatherBlock(wet, q, lit, view, 0, null, roof);
+			expect([...none.subarray(DRIP_AT)].every((v) => v === 0)).toBe(true);
+			const d = weatherDrips(wet, q, roof, 123)!;
+			const words = weatherBlock(wet, q, lit, view, 0, null, roof, d).subarray(DRIP_AT);
+			expect(words.length).toBe(WEATHER_BLOCK - DRIP_AT);
+			expect([...words.subarray(0, 3)]).toEqual([123, d.side, d.stride]);
+			expect(words[3]).toBeGreaterThan(0);
+			expect(words[3]).toBeLessThanOrEqual(1);
+			// More of the edges drip with more DripAmount, Intensity and Wetness.
+			const share = (w: WeatherSettings) =>
+				weatherBlock(w, q, lit, view, 0, null, roof, d)[DRIP_AT + 3];
+			expect(share({ ...wet, dripAmount: 0.2 })).toBeLessThan(share(wet));
+			expect(share({ ...wet, intensity: 0.2 })).toBeLessThan(share(wet));
+			expect(share({ ...wet, wetness: 0.2 })).toBeLessThan(share(wet));
+		});
+
+		it("keeps each cell's place in the world however the map is drawn again round the eye", () => {
+			// The window's first texel in the world: the map's first and the window's in it.
+			const first = (eye: number[], was: RoofView | null) => {
+				const r = roofView(fall, reach, eye, was);
+				const d = weatherDrips(wet, q, r, 0)!;
+				const w = weatherBlock(wet, q, lit, { ...view, eye }, 0, null, r, d);
+				return { r, world: [w[DRIP_AT + 4] + w[DRIP_AT + 6], w[DRIP_AT + 5] + w[DRIP_AT + 7]] };
+			};
+			const a = first([0, 5, 0], null);
+			// Moved within the map's slack, and past it: the map drawn round another eye.
+			const near = first([0.4, 5, 0.3], a.r);
+			expect(near.r).toBe(a.r);
+			const far = first([0.4 + ROOF_SLACK * 3, 5, 0.3], a.r);
+			expect(far.r).not.toBe(a.r);
+			const again = first([0.4, 5, 0.3], far.r);
+			expect(again.r).not.toBe(a.r);
+			expect(again.world).toEqual(near.world);
+			for (const v of [...again.world, ...near.world]) expect(Number.isInteger(v)).toBe(true);
 		});
 	});
 

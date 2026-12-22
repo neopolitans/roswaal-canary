@@ -257,6 +257,9 @@ export interface WeatherSettings {
 	/** 0 to 1. */
 	snowCover: number;
 	splashes: boolean;
+	/** Whether rain runs off edges in drips (EdgeDrips), and how many of them, 0 to 1 (DripAmount). */
+	edgeDrips: boolean;
+	dripAmount: number;
 	/** Workspace.GlobalWind's x and z, studs a second: what it is blown by where the wind is previewed. */
 	globalWind: [number, number];
 	/** The wind it is blown by as drawn (viewport/weather.ts's weatherAsDrawn): none as read. */
@@ -1375,6 +1378,8 @@ export function readWeatherEffect(
 		wetness: v.Wetness as number,
 		snowCover: v.SnowCover as number,
 		splashes: v.Splashes as boolean,
+		edgeDrips: v.EdgeDrips as boolean,
+		dripAmount: v.DripAmount as number,
 		globalWind: [Number(wind[0]) || 0, Number(wind[2]) || 0],
 	};
 }

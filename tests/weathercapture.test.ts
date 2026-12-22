@@ -7,7 +7,8 @@
  * and filling the air wherever the camera goes; a wet street with and
  * without an SSREffect; snow lying on parts and terrain; rain and snow as
  * ink on a SketchbookEffect's page; what falls stopping at roofs, bridges,
- * glass and terrain over it; and what each costs the scene's pass.
+ * glass and terrain over it; rain running off edges in drips, at a house's
+ * eaves and Cliffside Haven's; and what each costs the scene's pass.
  * Without an adapter the tests are skipped.
  *
  * WEATHERFX_OUT names a folder for the frames and the numbers.
@@ -35,10 +36,12 @@ const TAG = process.env.WEATHERFX_TAG ?? "branch";
 const OTHER_TREE = !!process.env.WEATHERFX_SRC;
 const FOV_Y = (70 * Math.PI) / 180;
 const FIXTURE = path.join(import.meta.dirname, "fixtures", "terrain-region.rbxl");
+const HAVEN = path.join(import.meta.dirname, "..", "examples", "cliffside-haven", "place.rbxl");
 
 // The tree's own modules, this branch's or the one named.
 const from = (p: string) => import(/* @vite-ignore */ `${ROOT}/${p}`);
 const { blankPlace } = await from("core/rbx/blankPlace.js");
+const { outlinePlace } = await from("core/rbx/browse.js");
 const { qualityLevel, viewQuality } = await from("extensions/placeEditor/app/viewport/quality.js");
 const { litFor, onThisDevice } = await from(
 	"extensions/placeEditor/app/viewport/renderFeatures.js",
@@ -241,6 +244,133 @@ function lightingWith(
 	if (weather) own("WeatherEffect", weather);
 	return readLighting(doc);
 }
+
+/**
+ * Cliffside Haven: its parts, its terrain meshed as the worker meshes it,
+ * and its Lighting with a WeatherEffect of `weather` in place of its own
+ * Roswaal objects, its Sky's images left out (nothing downloads them here).
+ */
+function haven() {
+	const read = () => readRbx(new Uint8Array(readFileSync(HAVEN)));
+	const doc = read();
+	const { order } = outlinePlace(doc);
+	const index = new Map(order.map((inst: RbxInstance, i: number) => [inst, i]));
+	const workspace = doc.roots.find((r) => r.className === "Workspace") as RbxInstance;
+	const scene = buildPlaceScene(workspace, (i: RbxInstance) => index.get(i));
+	const terrain = [...walk(doc.roots)].find((i) => i.className === "Terrain") as RbxInstance;
+	const bytes = (name: string) => terrain.props.get(name)?.value as Uint8Array;
+	const looks = terrainLooks(bytes("MaterialColors"), bytes("Materials"));
+	const mesher = new TerrainMesher(bytes("SmoothGrid"), Uint32Array.from(looks, packTerrainLook));
+	// biome-ignore lint/suspicious/noExplicitAny: the mesher's blocks.
+	const blocks = [...mesher.blocks.keys()].flatMap((k: any) => mesher.mesh(k) ?? []);
+	const lightingOf = (weather: Settings): Lighting => {
+		const again = read();
+		const lighting = again.roots.find((r) => r.className === "Lighting") as RbxInstance;
+		lighting.children = lighting.children.filter(
+			(c) =>
+				c.className !== "Sky" &&
+				!new TextDecoder().decode(c.props.get("Tags")?.value as Uint8Array).includes(ROSWAAL_TAG),
+		);
+		const attrs = Object.entries(weather).map(([name, v]) => ({
+			name,
+			...(typeof v === "string" ? text(v) : typeof v === "boolean" ? bool(v) : double(v)),
+		}));
+		lighting.children.push({
+			className: "Folder",
+			name: "WeatherEffect",
+			parent: lighting,
+			children: [],
+			service: false,
+			props: new Map<string, Prop>([
+				["Tags", { type: "String", value: encodeTags([ROSWAAL_TAG]) }],
+				[
+					"AttributesSerialize",
+					{
+						type: "String",
+						value: encodeAttributes([
+							{ name: ROSWAAL_CLASS_ATTRIBUTE, ...text("WeatherEffect") },
+							...attrs,
+						]),
+					},
+				],
+			]),
+		});
+		return readLighting(again);
+	};
+	return { scene, blocks, lightingOf };
+}
+
+/** Where `p` is in a `w` by `h` frame seen from `c`, pixels; null behind the eye. */
+function onScreen(c: Camera, w: number, h: number, p: number[]): [number, number] | null {
+	const sub = (a: number[], b: number[]) => a.map((x, k) => x - b[k]);
+	const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const unit = (a: number[]) => a.map((x) => x / Math.hypot(a[0], a[1], a[2]));
+	const cross = (a: number[], b: number[]) => [
+		a[1] * b[2] - a[2] * b[1],
+		a[2] * b[0] - a[0] * b[2],
+		a[0] * b[1] - a[1] * b[0],
+	];
+	const f = unit(sub(c.at, c.eye));
+	const r = unit(cross(f, [0, 1, 0]));
+	const u = cross(r, f);
+	const d = sub(p, c.eye);
+	const z = dot(d, f);
+	if (z < 0.1) return null;
+	const t = Math.tan(c.fovY / 2);
+	return [((dot(d, r) / z / (t * (w / h))) * 0.5 + 0.5) * w, (0.5 - (dot(d, u) / z / t) * 0.5) * h];
+}
+
+/**
+ * The pixels within `px` of the air under the house's roof's four edges as
+ * `c` sees it, from its top to the ground and a little out from the walls:
+ * where its drips fall.
+ */
+function underEaves(c: Camera, w: number, h: number, px = 3): Uint8Array {
+	const mask = new Uint8Array(w * h);
+	// Each edge: a point on it, the way along it, its length, and the way out from the house.
+	const edges: [number[], number[], number, number[]][] = [
+		[[-15.2, 0, 11], [1, 0, 0], 30.4, [0, 0, 1]],
+		[[-15.2, 0, -11], [1, 0, 0], 30.4, [0, 0, -1]],
+		[[15, 0, -11.2], [0, 0, 1], 22.4, [1, 0, 0]],
+		[[-15, 0, -11.2], [0, 0, 1], 22.4, [-1, 0, 0]],
+	];
+	for (const [from, way, long, out] of edges)
+		for (let s = 0; s <= long; s += 0.1)
+			for (let y = -0.6; y <= 13.4; y += 0.1)
+				for (let o = -0.6; o <= 1.0; o += 0.2) {
+					const p = [0, 1, 2].map((k) => from[k] + way[k] * s + out[k] * o + (k === 1 ? y : 0));
+					const at = onScreen(c, w, h, p);
+					if (!at) continue;
+					const [x0, y0] = at.map(Math.round);
+					for (let dy = -px; dy <= px; dy++)
+						for (let dx = -px; dx <= px; dx++) {
+							const x = x0 + dx;
+							const yy = y0 + dy;
+							if (x >= 0 && x < w && yy >= 0 && yy < h) mask[yy * w + x] = 1;
+						}
+				}
+	return mask;
+}
+
+/** The pixels that differ between two frames, as a mask. */
+function differs(a: Uint8Array, b: Uint8Array): Uint8Array {
+	const mask = new Uint8Array(a.length / 4);
+	for (let i = 0; i < mask.length; i++)
+		if (
+			Math.abs(a[i * 4] - b[i * 4]) +
+				Math.abs(a[i * 4 + 1] - b[i * 4 + 1]) +
+				Math.abs(a[i * 4 + 2] - b[i * 4 + 2]) >
+			6
+		)
+			mask[i] = 1;
+	return mask;
+}
+
+const count = (mask: Uint8Array, within?: Uint8Array) => {
+	let n = 0;
+	for (let i = 0; i < mask.length; i++) if (mask[i] && (!within || within[i])) n++;
+	return n;
+};
 
 type Row = (
 	size: number[],
@@ -1051,6 +1181,201 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			v.view.destroy();
 			await v.view.gone();
 			note("cover.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"runs rain off edges in drips: under the eaves and not in the open, none with EdgeDrips off, steady, and what they cost",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const v = await viewOf(w, h, 21, house());
+			v.hold(3);
+			const wet = { Precipitation: "Rain", Intensity: 0.8, Wetness: 1 };
+			// Before the house's front, its roof's edge 13 studs off, and the ground before it open.
+			const FRONT = camera([0, 9, 24], [0, 5, 0]);
+			const [bare] = await v.run(lightingWith(null), FRONT);
+			const [on] = await v.run(lightingWith({ ...wet, EdgeDrips: true }), FRONT);
+			const [off] = await v.run(lightingWith({ ...wet, EdgeDrips: false }), FRONT);
+			const [none] = await v.run(lightingWith({ ...wet, DripAmount: 0 }), FRONT);
+			const [snow] = await v.run(
+				lightingWith({ ...wet, Precipitation: "Snow", EdgeDrips: true }),
+				FRONT,
+			);
+			const [snowOff] = await v.run(
+				lightingWith({ ...wet, Precipitation: "Snow", EdgeDrips: false }),
+				FRONT,
+			);
+			savePng("drips-house-off", off, w, h);
+			savePng("drips-house-on", on, w, h);
+			const eaves = underEaves(FRONT, w, h);
+			const open = eaves.map((v) => 1 - v);
+			const drips = differs(on, off);
+			const rain = differs(off, bare);
+			const [inEaves, inOpen] = [count(drips, eaves), count(drips, open)];
+			lines.push(
+				`house front: drip pixels under the eaves ${inEaves}, in the open ${inOpen}; rain pixels in the open ${count(rain, open)}`,
+			);
+			// Drips under the roof's edge, and none where it rains in the open.
+			expect(inEaves).toBeGreaterThan(400);
+			expect(inOpen).toBeLessThan(inEaves * 0.02);
+			expect(count(rain, open)).toBeGreaterThan(2000);
+			// EdgeDrips off, DripAmount 0 and snow: none.
+			expect(changed(off, none, rows(w, h, 0, 1))).toBe(0);
+			expect(changed(snow, snowOff, rows(w, h, 0, 1))).toBe(0);
+
+			// Steady: the same frame after the map of what lies over is drawn round another place.
+			await v.run(lightingWith({ ...wet, EdgeDrips: true }), FRONT);
+			const roofAt = () =>
+				(v.view as unknown as { weatherGpu: { roofDrawn: { at: number[] } } }).weatherGpu.roofDrawn
+					.at;
+			const here = roofAt();
+			await v.shot(camera([60, 9, 24], [60, 5, 0]));
+			await v.shot(camera([60, 9, 24], [60, 5, 0]));
+			expect(roofAt()).not.toEqual(here);
+			const back = await v.shot(FRONT);
+			const again = changed(on, back, rows(w, h, 0, 1));
+			lines.push(`drawn round another place and back: pixels changed ${again.toFixed(5)}`);
+			expect(again).toBeLessThan(0.0005);
+			// A sixtieth of a second on: as many drips, from the same places along the edge.
+			const columns = (mask: Uint8Array) => {
+				const out = new Set<number>();
+				for (let i = 0; i < mask.length; i++) if (mask[i] && eaves[i]) out.add(i % w);
+				return out;
+			};
+			v.hold(3 + 1 / 60);
+			const [laterOn] = await v.run(lightingWith({ ...wet, EdgeDrips: true }), FRONT);
+			const [laterOff] = await v.run(lightingWith({ ...wet, EdgeDrips: false }), FRONT);
+			const laterDrips = differs(laterOn, laterOff);
+			const [c0, c1] = [columns(drips), columns(laterDrips)];
+			const both = [...c0].filter((x) => c1.has(x)).length;
+			const kept = both / Math.max(1, new Set([...c0, ...c1]).size);
+			lines.push(
+				`a sixtieth on: drip pixels ${count(drips, eaves)} -> ${count(laterDrips, eaves)}, columns kept ${kept.toFixed(3)}`,
+			);
+			expect(count(laterDrips, eaves) / inEaves).toBeGreaterThan(0.6);
+			expect(count(laterDrips, eaves) / inEaves).toBeLessThan(1.6);
+			expect(kept).toBeGreaterThan(0.5);
+			v.hold(3);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+
+			// What they cost at 1080p: the falling's draw with and without them, as the cost test times it.
+			const [W, H] = [1920, 1080];
+			const c = await viewOf(W, H, 21, house());
+			c.hold(3);
+			const { weatherAtLevel, weatherCount, weatherDrips } = await from(
+				"extensions/placeEditor/app/viewport/weather.js",
+			);
+			const BIG = camera([0, 9, 24], [0, 5, 0]);
+			await c.run(lightingWith({ ...wet, Intensity: 1 }), BIG);
+			const inner = c.view as unknown as {
+				device: GPUDevice;
+				format: GPUTextureFormat;
+				lighting: { weather: unknown };
+				weatherGpu: {
+					pipes: { full?: GPURenderPipeline };
+					group: GPUBindGroup;
+					roofDrawn: unknown;
+				};
+			};
+			const q = weatherAtLevel(21, false);
+			const rainCount = weatherCount(inner.lighting.weather, q);
+			const d = weatherDrips(inner.lighting.weather, q, inner.weatherGpu.roofDrawn, rainCount);
+			const dev = inner.device;
+			const timed = async (n: number): Promise<number> => {
+				const pipe = inner.weatherGpu.pipes.full!;
+				const set = dev.createQuerySet({ type: "timestamp", count: 2 });
+				const resolve = dev.createBuffer({ size: 16, usage: 0x200 | 0x04 });
+				const readBack = dev.createBuffer({ size: 16, usage: 0x08 | 0x01 });
+				const colour = dev.createTexture({ size: [W, H], format: inner.format, usage: 0x10 });
+				const depth = dev.createTexture({ size: [W, H], format: "depth32float", usage: 0x10 });
+				const times: number[] = [];
+				for (let k = 0; k < 40; k++) {
+					const e = dev.createCommandEncoder();
+					const pass = e.beginRenderPass({
+						timestampWrites: {
+							querySet: set,
+							beginningOfPassWriteIndex: 0,
+							endOfPassWriteIndex: 1,
+						},
+						colorAttachments: [{ view: colour.createView(), loadOp: "clear", storeOp: "store" }],
+						depthStencilAttachment: {
+							view: depth.createView(),
+							depthClearValue: 0,
+							depthLoadOp: "clear",
+							depthStoreOp: "discard",
+						},
+					});
+					pass.setPipeline(pipe);
+					pass.setBindGroup(0, inner.weatherGpu.group);
+					for (let r = 0; r < 20; r++) pass.draw(6, n);
+					pass.end();
+					e.resolveQuerySet(set, 0, 2, resolve, 0);
+					e.copyBufferToBuffer(resolve, 0, readBack, 0, 16);
+					dev.queue.submit([e.finish()]);
+					await readBack.mapAsync(0x01);
+					const t = new BigUint64Array(readBack.getMappedRange().slice(0));
+					readBack.unmap();
+					times.push(Number(t[1] - t[0]) / 1e6 / 20);
+				}
+				colour.destroy();
+				depth.destroy();
+				times.sort((a, b) => a - b);
+				return times[20];
+			};
+			if (dev.features.has("timestamp-query") && d) {
+				const rainMs = await timed(rainCount);
+				const withMs = await timed(rainCount + d.count);
+				const touch = weatherAtLevel(21, true);
+				lines.push(
+					`${W}x${H} Level 21, the house's front: ${rainCount} streaks ${rainMs.toFixed(4)} ms; with ${d.count} drips (${d.side} cells a side, ${d.radius.toFixed(1)} studs) ${withMs.toFixed(4)} ms: drips +${(withMs - rainMs).toFixed(4)} ms; a touch screen's at most ${touch.drips} cells of ${touch.dripStride} texels`,
+				);
+				expect(withMs - rainMs).toBeLessThan(0.1);
+			}
+			expect(c.view.gpuErrors()).toEqual([]);
+			c.view.destroy();
+			await c.view.gone();
+			note("drips.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE || !OUT)(
+		"draws Cliffside Haven's eaves in rain, with and without drips",
+		{ timeout: 900_000 },
+		async () => {
+			const [w, h] = [1920, 1080];
+			const place = haven();
+			const v = await viewOf(w, h, 21, place.scene);
+			v.view.setTerrain(place.blocks);
+			v.hold(3);
+			const wet = { Precipitation: "Rain", Intensity: 0.8, Wetness: 1 };
+			const poses: [string, Camera][] = [
+				// On the veranda, under the lower roof, looking out past its edge.
+				["veranda", camera([-10, 94.5, 143], [-10, 95.5, 120])],
+				// Off the deck's front, the lower roof's edge and the deck under it.
+				["front", camera([-6, 95, 122], [-14, 97, 150])],
+				// On the deck before it, close under the lower roof's edge.
+				["eave", camera([-10, 96.5, 128], [-8, 99.5, 140])],
+			];
+			const lines: string[] = [];
+			for (const [name, pose] of poses) {
+				// Twice: the terrain's materials come in over the first.
+				await v.run(place.lightingOf({ ...wet, EdgeDrips: false }), pose);
+				const [off] = await v.run(place.lightingOf({ ...wet, EdgeDrips: false }), pose);
+				const [on] = await v.run(place.lightingOf({ ...wet, EdgeDrips: true }), pose);
+				savePng(`drips-haven-${name}-off`, off, w, h);
+				savePng(`drips-haven-${name}-on`, on, w, h);
+				const n = count(differs(on, off));
+				lines.push(`Cliffside Haven ${name}: drip pixels ${n}`);
+				expect(n, name).toBeGreaterThan(200);
+			}
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+			note("drips-haven.txt", lines);
 		},
 	);
 

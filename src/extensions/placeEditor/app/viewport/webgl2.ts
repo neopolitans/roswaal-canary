@@ -297,6 +297,7 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherDrips,
 	weatherFallLine,
 	weatherFalls,
 	weatherGlsl,
@@ -8691,6 +8692,7 @@ void main() {
 			right[2] * fw[0] - right[0] * fw[2],
 			right[0] * fw[1] - right[1] * fw[0],
 		];
+		const drips = weatherDrips(w, q, this.weatherRoof.view, count);
 		const block = weatherBlock(
 			w,
 			q,
@@ -8699,6 +8701,7 @@ void main() {
 			this.weatherSeconds(),
 			null,
 			this.weatherRoof?.view,
+			drips,
 		);
 		const program = this.weatherProg.program;
 		gl.useProgram(program);
@@ -8715,14 +8718,15 @@ void main() {
 		gl.depthFunc(this.nearer);
 		gl.depthMask(false);
 		gl.disable(gl.CULL_FACE);
-		gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+		const all = count + (drips?.count ?? 0);
+		gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, all);
 		gl.bindVertexArray(null);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.enable(gl.CULL_FACE);
 		gl.depthMask(true);
 		gl.disable(gl.BLEND);
 		this.tally.draws += 1;
-		this.tally.triangles += count * 2;
+		this.tally.triangles += all * 2;
 	}
 
 	// -- Terrain's Clouds: see clouds.ts ------------------------------------------

@@ -2086,7 +2086,10 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 			{ name: "Effect", settings: ["Enabled"] },
 			{ name: "Precipitation", open: true, settings: ["Precipitation", "Intensity", "Color"] },
 			{ name: "Wind", settings: ["Wind", "Angle", "Direction"] },
-			{ name: "Surfaces", settings: ["Wetness", "SnowCover", "Splashes"] },
+			{
+				name: "Surfaces",
+				settings: ["Wetness", "SnowCover", "Splashes", "EdgeDrips", "DripAmount"],
+			},
 		],
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
@@ -2170,6 +2173,31 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				kind: "bool",
 				default: true,
 				description: "Rings where rain lands on wet, flat surfaces near the camera.",
+			},
+			{
+				name: "EdgeDrips",
+				appliesWhen: [
+					{ setting: "Precipitation", is: ["Rain", "Sleet"] },
+					{ setting: "Wetness", above: 0 },
+				],
+				kind: "bool",
+				default: true,
+				description:
+					"Rain running off roof edges, rails and ledges near the camera, falling below them in lines of drips that splash where they land.",
+			},
+			{
+				name: "DripAmount",
+				appliesWhen: [
+					{ setting: "Precipitation", is: ["Rain", "Sleet"] },
+					{ setting: "Wetness", above: 0 },
+					{ setting: "EdgeDrips", on: true },
+				],
+				kind: "number",
+				default: 0.5,
+				min: 0,
+				max: 1,
+				description:
+					"How many drips run off an edge: more, and more often, with Intensity and Wetness too.",
 			},
 		],
 	},

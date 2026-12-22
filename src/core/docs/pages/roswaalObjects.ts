@@ -548,6 +548,14 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
+					"**EdgeDrips**, at the same levels: rain runs off the edges of roofs, rails and " +
+					"ledges near the camera, wherever what is overhead drops 1.5 studs or more. A line " +
+					"of drops hangs along each edge and falls below it, splashing where it lands. " +
+					"**DripAmount**, **Intensity** and **Wetness** each make more of them. Not with snow.",
+			},
+			{
+				t: "p",
+				text:
 					"**Wind** follows GlobalWind as a CloudEffect's does, with **Settings › Experimental › " +
 					"Preview GlobalWind**. Under a SketchbookEffect, rain is inked as dashes and snow as rings.",
 			},

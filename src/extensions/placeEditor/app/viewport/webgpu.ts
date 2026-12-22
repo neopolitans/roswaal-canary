@@ -430,6 +430,7 @@ import {
 	weatherCount,
 	weatherCoverBlock,
 	weatherCovers,
+	weatherDrips,
 	weatherFallLine,
 	weatherFalls,
 	weatherShader,
@@ -12928,6 +12929,8 @@ fn at(c: vec2i) -> u32 {
 		];
 		const ink =
 			target === "ink" ? (this.lighting.post.sketchbook?.lineColor ?? [0.18, 0.15, 0.13]) : null;
+		// Rain off edges after it, but not as ink: see weather.ts's weatherDrips.
+		const drips = ink ? null : weatherDrips(w, q, gpu.roofDrawn, count);
 		const block = weatherBlock(
 			w,
 			q,
@@ -12936,11 +12939,13 @@ fn at(c: vec2i) -> u32 {
 			this.weatherSeconds(),
 			ink,
 			gpu.roofDrawn,
+			drips,
 		);
-		if (!gpu.draw(pass, target, block, count)) return;
+		const all = count + (drips?.count ?? 0);
+		if (!gpu.draw(pass, target, block, all)) return;
 		pass.setBindGroup(0, this.bind);
 		this.tally.draws += 1;
-		this.tally.triangles += count * 2;
+		this.tally.triangles += all * 2;
 	}
 
 	// -- A MistEffect: see mist.ts and mistGpu.ts ----------------------------------

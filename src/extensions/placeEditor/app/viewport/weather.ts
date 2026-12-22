@@ -19,6 +19,18 @@
  * fall farther out, in a cube WIDER times as wide, or a doorway across a
  * hall would show dry air past it.
  *
+ * Rain runs off edges too (EdgeDrips, weatherDrips), in the same draw, its
+ * instances past the falling's, each a cell of that map in a window round
+ * the eye. A cell whose depth along the fall steps down DRIP_STEP studs or
+ * more to its neighbour across or along is an edge: an eave, a rail, a
+ * ledge. Two drops from each, in turns of their own: each hangs at the
+ * higher side's top, growing, lets go, falls from rest to rain's speed down
+ * the lower side's line to what that shows, and splashes there. The map
+ * knows only tops, so they let go at the top of an eave's edge, not under
+ * it. Whether a cell drips, where along it and when are hashes of its place
+ * in the world, not of the frame: the line of drips holds still however the
+ * map or the window is drawn again round the eye.
+ *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
  * place's own shader and every frame without a WeatherEffect are as they
@@ -43,6 +55,7 @@ import {
 	coverReadGlsl,
 	coverReadWgsl,
 	ROOF_BLOCK,
+	ROOF_MAP,
 	ROOF_READ_WGSL,
 	type RoofView,
 	roofReadGlsl,
@@ -67,6 +80,10 @@ export interface WeatherQuality {
 	reach: number;
 	/** Whether surfaces are drawn wet or under snow, with their splashes. */
 	cover: boolean;
+	/** The most cells of the map of what lies over that drip (weatherDrips), DRIPS_A_CELL each: none without the surfaces. */
+	drips: number;
+	/** Texels of that map a side of a drip's cell: 2 on a touch screen, a quarter as many cells. */
+	dripStride: number;
 }
 
 /**
@@ -80,21 +97,33 @@ export interface WeatherQuality {
  */
 export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | null {
 	if (!(level >= WEATHER_FROM_LEVEL)) return null;
+	const at = (most: number, reach: number, cover: boolean): WeatherQuality => ({
+		most,
+		reach,
+		cover,
+		drips: cover ? most : 0,
+		dripStride: 1,
+	});
 	const q: WeatherQuality =
 		level >= 22
-			? { most: 36_000, reach: 56, cover: true }
+			? at(36_000, 56, true)
 			: level >= 19
-				? { most: 24_000, reach: 48, cover: true }
+				? at(24_000, 48, true)
 				: level >= WEATHER_COVER_FROM_LEVEL
-					? { most: 16_000, reach: 40, cover: true }
+					? at(16_000, 40, true)
 					: level >= 6
-						? { most: 10_000, reach: 34, cover: false }
-						: { most: 6_000, reach: 28, cover: false };
+						? at(10_000, 34, false)
+						: at(6_000, 28, false);
 	if (!touch) return q;
+	// Drips on a touch screen: half as many as its streaks at most, each cell four texels.
+	const most = Math.round(q.most * 0.5);
+	const cover = level >= WEATHER_COVER_TOUCH_LEVEL;
 	return {
-		most: Math.round(q.most * 0.5),
+		most,
 		reach: Math.round(q.reach * 0.8),
-		cover: level >= WEATHER_COVER_TOUCH_LEVEL,
+		cover,
+		drips: cover ? Math.round((most * 0.5) / DRIPS_A_CELL) : 0,
+		dripStride: 2,
 	};
 }
 
@@ -132,6 +161,17 @@ export function weatherFalls(w: WeatherSettings | undefined): w is WeatherSettin
 /** Whether `w` draws surfaces wet or under snow. */
 export function weatherCovers(w: WeatherSettings | undefined): w is WeatherSettings {
 	return !!w && (w.wetness > 0 || w.snowCover > 0);
+}
+
+/** Whether `w` runs off edges in drips: EdgeDrips on with some DripAmount, rain or sleet falling, some Wetness. */
+export function weatherDripping(w: WeatherSettings | undefined): w is WeatherSettings {
+	return (
+		weatherFalls(w) &&
+		w.edgeDrips &&
+		w.dripAmount > 0 &&
+		w.wetness > 0 &&
+		(w.precipitation === "Rain" || w.precipitation === "Sleet")
+	);
 }
 
 /** Whether `w` rings wet surfaces as rain lands: Splashes on, rain or sleet falling, some Wetness. */
@@ -208,8 +248,111 @@ export function weatherFallLine(
 
 /** Where the words of the map of what lies over it start in the falling's uniform. */
 const ROOF_AT = 56;
+/** Where the drips' words start, and how many: see dripWords. */
+export const DRIP_AT = ROOF_AT + ROOF_BLOCK;
+const DRIP_BLOCK = 12;
 /** Words in the falling's uniform: see weatherBlock. */
-export const WEATHER_BLOCK = ROOF_AT + ROOF_BLOCK;
+export const WEATHER_BLOCK = DRIP_AT + DRIP_BLOCK;
+
+/** Studs along the fall a neighbour's depth must step down for an edge to drip: more than a stair. */
+export const DRIP_STEP = 1.5;
+/** Studs a drip falls at most: one off a cliff fades out by then. */
+const DRIP_MOST = 40;
+/** Studs a second a second: Workspace.Gravity's default, which a drip falls by until it has rain's speed. */
+const DRIP_GRAVITY = 196.2;
+/** Seconds of its fall a drip's streak is: shorter than rain's, as it starts from rest. */
+const DRIP_STREAK = STREAK_SECONDS * 0.6;
+/** A drip's width, studs: a drop off an edge is larger than one in the air. */
+const DRIP_WIDTH = STREAK_WIDTH * 1.5;
+/** Seconds a drip's splash lasts. */
+const DRIP_SPLASH = 0.14;
+/** Seconds a drip hangs at the edge at least, growing, before it lets go: the edge's line of drops. */
+const DRIP_HANG = 0.15;
+/** Drips from each cell at once, each its own turn and place along the edge: two, for the edge to read as a line of them. */
+const DRIPS_A_CELL = 2;
+/** The share of the falling's reach drips are drawn to. */
+const DRIP_SHARE = 0.75;
+/** A drip's opacity over a streak's. */
+const DRIP_OPACITY = 1.8;
+
+/** The drips drawn this frame: after `first` of the falling, `side` by `side` cells of `stride` texels round the eye, to `radius` studs. */
+export interface WeatherDrips {
+	first: number;
+	side: number;
+	stride: number;
+	radius: number;
+	/** Instances: DRIPS_A_CELL for each of side by side cells. */
+	count: number;
+}
+
+/**
+ * The drips off edges for `w` at `q`, instances after the `first` of the
+ * falling, read from `roof`, the map of what lies over: a square window of
+ * its cells round the eye, as far as DRIP_SHARE of the falling's reach,
+ * held to q.drips of them. Null without: no map yet, a level without the
+ * surfaces, snow, EdgeDrips off or no Wetness.
+ */
+export function weatherDrips(
+	w: WeatherSettings,
+	q: WeatherQuality,
+	roof: RoofView | null,
+	first: number,
+): WeatherDrips | null {
+	if (!weatherDripping(w) || !roof || q.drips <= 0) return null;
+	const cell = (roof.size / ROOF_MAP) * q.dripStride;
+	const want = q.reach * REACH_SHARE[kindOf(w)] * DRIP_SHARE;
+	const side = Math.min(Math.ceil((2 * want) / cell), Math.floor(Math.sqrt(q.drips)));
+	if (side <= 0) return null;
+	return {
+		first,
+		side,
+		stride: q.dripStride,
+		radius: Math.min(want, (side * cell) / 2),
+		count: side * side * DRIPS_A_CELL,
+	};
+}
+
+/**
+ * The drips' words: the first of their instances, the window's side, a
+ * cell's texels and the share of edge cells that drip; the window's first
+ * texel in the map, and the map's first in the world's (texels along its
+ * two ways from the world's origin); their reach, how often each drips,
+ * and their opacity.
+ */
+function dripWords(
+	w: WeatherSettings,
+	d: WeatherDrips,
+	roof: RoofView,
+	eye: readonly number[],
+): number[] {
+	const texel = roof.size / ROOF_MAP;
+	const world = [0, 1].map((k) => Math.round(roof.at[k] / texel) - ROOF_MAP / 2);
+	const start = [0, 1].map((k) => {
+		const a = roof.axes[k];
+		const e = Math.floor((a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]) / texel);
+		return (Math.floor(e / d.stride) - Math.floor(d.side / 2)) * d.stride - world[k];
+	});
+	const intensity = Math.min(1, w.intensity);
+	const share =
+		Math.min(1, Math.max(0, w.dripAmount)) *
+		1.5 *
+		(0.3 + 0.7 * intensity) *
+		(0.25 + 0.75 * Math.min(1, w.wetness));
+	return [
+		d.first,
+		d.side,
+		d.stride,
+		Math.min(1, share),
+		start[0],
+		start[1],
+		world[0],
+		world[1],
+		d.radius,
+		0.35 + 0.65 * intensity,
+		DRIP_OPACITY,
+		0,
+	];
+}
 
 /**
  * The falling's uniform, WEATHER_BLOCK words: the view-projection; the eye
@@ -219,7 +362,8 @@ export const WEATHER_BLOCK = ROOF_AT + ROOF_BLOCK;
  * (Color over effectLight's) and its opacity; the air (fog's start, end, on,
  * the haze's density), its colour and the exposure; the camera's right and
  * up; the ink (with a SketchbookEffect's page: its line colour, opacity);
- * and how to read the map of what lies over it (`roof`; without, nothing does).
+ * how to read the map of what lies over it (`roof`; without, nothing does);
+ * and the drips off edges (`drips`, weatherDrips; without, none).
  */
 export function weatherBlock(
 	w: WeatherSettings,
@@ -236,9 +380,11 @@ export function weatherBlock(
 	seconds: number,
 	ink: readonly number[] | null,
 	roof: RoofView | null = null,
+	drips: WeatherDrips | null = null,
 ): Float32Array {
 	const out = new Float32Array(WEATHER_BLOCK);
 	if (roof) out.set(roof.words, ROOF_AT);
+	if (roof && drips) out.set(dripWords(w, drips, roof, view.eye), DRIP_AT);
 	out.set(view.viewProj, 0);
 	const time = ((seconds % TIME_WRAP) + TIME_WRAP) % TIME_WRAP;
 	out.set([view.eye[0], view.eye[1], view.eye[2], time], 16);
@@ -272,6 +418,199 @@ export function weatherBlock(
 	return out;
 }
 
+/** A drip's splash at a pixel (`uv` its quad's, -1 to 1): a ring, its lower part in the water. */
+const SPLASH_SHAPE =
+	"(1.0 - smoothstep(0.1, 0.3, abs(length(uv) - 0.62))) * smoothstep(-0.6, 0.0, uv.y)";
+
+/**
+ * A drip off an edge, for vsWeather (see the module's note): drip `n` of
+ * the window round the eye, a cell of the map of what lies over; an edge
+ * where that map steps down DRIP_STEP studs to the next cell across or
+ * along. Three reads of the map, each once, and no loop.
+ */
+const DRIP_WGSL = /* wgsl */ `// Rain running off an edge: see weather.ts's weatherDrips.
+fn weatherDrip(k: vec2f, n: u32) -> WOut {
+	let side = u32(wu.drip[0].y);
+	let stride = i32(wu.drip[0].z);
+	let at = n / ${DRIPS_A_CELL}u;
+	let cell = vec2i(wu.drip[1].xy) + vec2i(i32(at % side), i32(at / side)) * stride;
+	let t = clamp(cell, vec2i(0), vec2i(${ROOF_MAP - 1}) - stride);
+	// By its place in the world: the same drip however the map or the window is drawn round the eye.
+	let g = t + vec2i(wu.drip[1].zw);
+	let s = weatherHash((bitcast<u32>(g.x) * 0x9e3779b1u) ^ (bitcast<u32>(g.y) * 0x85ebca77u));
+	// This drip of the cell's: its own place along the edge and its own turn.
+	let own = weatherHash(s + (n % ${DRIPS_A_CELL}u) * 0x68e31da4u);
+	let here = textureLoad(roofMap, t, 0);
+	let across = textureLoad(roofMap, t + vec2i(stride, 0), 0);
+	let along = textureLoad(roofMap, t + vec2i(0, stride), 0);
+	let deep = wu.roof[3].x;
+	let byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
+	let byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	// At a corner, one of the two by its hash.
+	let first = byAcross && (!byAlong || (s & 1u) == 1u);
+	let there = select(along, across, first);
+	let top = min(here, there);
+	let foot = max(here, there);
+	// At the edge, a little out over the lower side, and anywhere along it.
+	let out = f32(stride + 1) * 0.5 + select(-0.6, 0.6, there > here);
+	let by = weatherUnit(own + 1u) * f32(stride);
+	let m = (vec2f(t) + select(vec2f(by, out), vec2f(out, by), first)) / ${ROOF_MAP}.0;
+	let f = wu.roof[2].xyz * deep;
+	let lip = (wu.roof[0].xyz * (m.x - wu.roof[0].w) + wu.roof[1].xyz * (m.y - wu.roof[1].w))
+		/ dot(wu.roof[0].xyz, wu.roof[0].xyz) + f * ((top - wu.roof[2].w) * deep + 0.1);
+	// Studs to what it lands on; nothing under it in the map, it fades out of reach.
+	let drop = (foot - top) * deep;
+	let lands = foot < 1.0 && drop < ${DRIP_MOST}.0;
+	let fall = min(drop, ${DRIP_MOST}.0);
+	// From rest to rain's speed, then at it.
+	let speed = length(wu.fall.xyz);
+	let tc = speed / ${DRIP_GRAVITY};
+	let sc = 0.5 * speed * tc;
+	let takes = select(tc + (fall - sc) / speed, sqrt(2.0 * fall / ${DRIP_GRAVITY}), fall < sc);
+	// One at a time from each, in its own turn, more often the harder it rains: it hangs at the
+	// edge growing, lets go (time 0), falls, and splashes.
+	let turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / wu.drip[2].y, takes + ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
+	let hang = turn - takes - ${DRIP_SPLASH};
+	let time = fract(wu.cam.w / turn + weatherUnit(own + 3u)) * turn - hang;
+	let now = max(time, 0.0);
+	let was = max(time - ${DRIP_STREAK.toFixed(4)}, 0.0);
+	let gone = select(sc + speed * (now - tc), 0.5 * ${DRIP_GRAVITY} * now * now, now < tc);
+	let goneWas = select(sc + speed * (was - tc), 0.5 * ${DRIP_GRAVITY} * was * was, was < tc);
+	let edge = (byAcross || byAlong) && all(t == cell) && weatherUnit(s) < wu.drip[0].w;
+	var a = select(0.0, wu.drip[2].z, edge);
+	let head = lip + f * min(gone, fall);
+	let toEye = wu.cam.xyz - head;
+	let d = max(length(toEye), 1e-3);
+	let reach = wu.drip[2].x;
+	a = a * (1.0 - smoothstep(reach * 0.7, reach, d)) * smoothstep(0.4, 1.6, d);
+	let px = d / wu.box.w;
+	var o: WOut;
+	var pos: vec3f;
+	if (time < 0.0) {
+		// Hanging from the edge, a drop growing till it lets go.
+		let r0 = mix(0.02, 0.045, 1.0 + time / hang);
+		let r = max(r0, px * 0.9);
+		a = a * min(1.0, (r0 * r0) / (r * r));
+		let c = vec2f(k.x, k.y * 2.0 - 1.0);
+		pos = lip + f * r0 + (wu.right.xyz * c.x + wu.up.xyz * c.y) * r;
+		o.uv = c;
+		o.look = vec3f(1.0, a, 1.3);
+	} else if (time < takes) {
+		if (!lands) { a = a * (1.0 - smoothstep(fall * 0.6, fall, gone)); }
+		let tail = lip + f * min(goneWas, fall);
+		var aside = cross(f, toEye);
+		let l = length(aside);
+		aside = select(wu.right.xyz, aside / l, l > 1e-6);
+		let w = max(${DRIP_WIDTH.toFixed(4)}, px * 0.7);
+		a = a * min(1.0, ${DRIP_WIDTH.toFixed(4)} / w);
+		pos = mix(tail, head, k.y) + aside * k.x * w;
+		o.uv = k;
+		o.look = vec3f(0.0, a, 1.1);
+	} else {
+		// Its splash where it lands: a ring opening as it fades.
+		let p = (time - takes) / ${DRIP_SPLASH};
+		if (!lands) { a = 0.0; }
+		let r = max(0.08 + 0.3 * p, px * 1.5);
+		let c = vec2f(k.x, k.y * 2.0 - 1.0);
+		pos = head - f * 0.02 + (wu.right.xyz * c.x + wu.up.xyz * (c.y * 0.6 + 0.3)) * r;
+		o.uv = c;
+		o.look = vec3f(2.0, a * (1.0 - p) * 0.8, 1.2);
+	}
+	if (o.look.y < 0.002) { pos = head; }
+	o.clip = wu.viewProj * vec4f(pos, 1.0);
+	o.world = pos;
+	return o;
+}
+`;
+
+/** The same for WebGL2, line for line: the falling's uniform `WU`, the map `roofMap`. */
+const DRIP_GLSL = `
+void weatherDrip(vec2 k, uint n) {
+	vec4 D0 = WU[${DRIP_AT / 4}], D1 = WU[${DRIP_AT / 4 + 1}], D2 = WU[${DRIP_AT / 4 + 2}];
+	vec4 U = WU[${ROOF_AT / 4}], V = WU[${ROOF_AT / 4 + 1}], F = WU[${ROOF_AT / 4 + 2}];
+	float deep = WU[${ROOF_AT / 4 + 3}].x;
+	uint side = uint(D0.y);
+	int stride = int(D0.z);
+	uint at = n / ${DRIPS_A_CELL}u;
+	ivec2 cell = ivec2(D1.xy) + ivec2(int(at % side), int(at / side)) * stride;
+	ivec2 t = clamp(cell, ivec2(0), ivec2(${ROOF_MAP - 1}) - stride);
+	ivec2 g = t + ivec2(D1.zw);
+	uint s = weatherHash((uint(g.x) * 0x9e3779b1u) ^ (uint(g.y) * 0x85ebca77u));
+	uint own = weatherHash(s + (n % ${DRIPS_A_CELL}u) * 0x68e31da4u);
+	float here = texelFetch(roofMap, t, 0).r;
+	float across = texelFetch(roofMap, t + ivec2(stride, 0), 0).r;
+	float along = texelFetch(roofMap, t + ivec2(0, stride), 0).r;
+	bool byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
+	bool byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	bool first = byAcross && (!byAlong || (s & 1u) == 1u);
+	float there = first ? across : along;
+	float top = min(here, there);
+	float foot = max(here, there);
+	float out_ = float(stride + 1) * 0.5 + (there > here ? 0.6 : -0.6);
+	float by = weatherUnit(own + 1u) * float(stride);
+	vec2 m = (vec2(t) + (first ? vec2(out_, by) : vec2(by, out_))) / ${ROOF_MAP}.0;
+	vec3 f = F.xyz * deep;
+	vec3 lip = (U.xyz * (m.x - U.w) + V.xyz * (m.y - V.w)) / dot(U.xyz, U.xyz) + f * ((top - F.w) * deep + 0.1);
+	float drop = (foot - top) * deep;
+	bool lands = foot < 1.0 && drop < ${DRIP_MOST}.0;
+	float fall = min(drop, ${DRIP_MOST}.0);
+	float speed = length(WU[5].xyz);
+	float tc = speed / ${DRIP_GRAVITY};
+	float sc = 0.5 * speed * tc;
+	float takes = fall < sc ? sqrt(2.0 * fall / ${DRIP_GRAVITY}) : tc + (fall - sc) / speed;
+	float turn = max(mix(0.3, 0.9, weatherUnit(own + 2u)) / D2.y, takes + ${(DRIP_SPLASH + DRIP_HANG).toFixed(3)});
+	float hang = turn - takes - ${DRIP_SPLASH};
+	float time = fract(WU[4].w / turn + weatherUnit(own + 3u)) * turn - hang;
+	float now = max(time, 0.0);
+	float was = max(time - ${DRIP_STREAK.toFixed(4)}, 0.0);
+	float gone = now < tc ? 0.5 * ${DRIP_GRAVITY} * now * now : sc + speed * (now - tc);
+	float goneWas = was < tc ? 0.5 * ${DRIP_GRAVITY} * was * was : sc + speed * (was - tc);
+	bool edge = (byAcross || byAlong) && all(equal(t, cell)) && weatherUnit(s) < D0.w;
+	float a = edge ? D2.z : 0.0;
+	vec3 head = lip + f * min(gone, fall);
+	vec3 toEye = WU[4].xyz - head;
+	float d = max(length(toEye), 1e-3);
+	float reach = D2.x;
+	a *= (1.0 - smoothstep(reach * 0.7, reach, d)) * smoothstep(0.4, 1.6, d);
+	float px = d / WU[7].w;
+	vec3 pos;
+	if (time < 0.0) {
+		float r0 = mix(0.02, 0.045, 1.0 + time / hang);
+		float r = max(r0, px * 0.9);
+		a *= min(1.0, (r0 * r0) / (r * r));
+		vec2 c = vec2(k.x, k.y * 2.0 - 1.0);
+		pos = lip + f * r0 + (WU[11].xyz * c.x + WU[12].xyz * c.y) * r;
+		vUv = c;
+		vLook = vec3(1.0, a, 1.3);
+	} else if (time < takes) {
+		if (!lands) a *= 1.0 - smoothstep(fall * 0.6, fall, gone);
+		vec3 tail = lip + f * min(goneWas, fall);
+		vec3 aside = cross(f, toEye);
+		float l = length(aside);
+		aside = l > 1e-6 ? aside / l : WU[11].xyz;
+		float w = max(${DRIP_WIDTH.toFixed(4)}, px * 0.7);
+		a *= min(1.0, ${DRIP_WIDTH.toFixed(4)} / w);
+		pos = mix(tail, head, k.y) + aside * k.x * w;
+		vUv = k;
+		vLook = vec3(0.0, a, 1.1);
+	} else {
+		float p = (time - takes) / ${DRIP_SPLASH};
+		if (!lands) a = 0.0;
+		float r = max(0.08 + 0.3 * p, px * 1.5);
+		vec2 c = vec2(k.x, k.y * 2.0 - 1.0);
+		pos = head - f * 0.02 + (WU[11].xyz * c.x + WU[12].xyz * (c.y * 0.6 + 0.3)) * r;
+		vUv = c;
+		vLook = vec3(2.0, a * (1.0 - p) * 0.8, 1.2);
+	}
+	if (vLook.y < 0.002) pos = head;
+	gl_Position = mat4(WU[0], WU[1], WU[2], WU[3]) * vec4(pos, 1.0);
+	vWorld = pos;
+#ifdef LOG_DEPTH
+	vDepthW = 1.0 + gl_Position.w;
+#endif
+}
+`;
+
 /**
  * The falling's shaders: vsWeather builds each instance's quad (see the
  * module's note), fsWeather lights it and lays it premultiplied, as the
@@ -283,7 +622,7 @@ struct WeatherU {
 	viewProj: mat4x4f,
 	cam: vec4f, fall: vec4f, second: vec4f, box: vec4f,
 	light: vec4f, air: vec4f, airColour: vec4f,
-	right: vec4f, up: vec4f, ink: vec4f, roof: array<vec4f, 4>,
+	right: vec4f, up: vec4f, ink: vec4f, roof: array<vec4f, 4>, drip: array<vec4f, 3>,
 };
 @group(0) @binding(0) var<uniform> wu: WeatherU;
 ${ROOF_READ_WGSL}struct WOut {
@@ -303,12 +642,14 @@ fn weatherHash(n: u32) -> u32 {
 	return x;
 }
 fn weatherUnit(n: u32) -> f32 { return f32(weatherHash(n) >> 8u) / 16777216.0; }
-@vertex fn vsWeather(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> WOut {
+${DRIP_WGSL}@vertex fn vsWeather(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> WOut {
 	var corners = array<vec2f, 6>(
 		vec2f(-1.0, 0.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0),
 		vec2f(-1.0, 0.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0),
 	);
 	let k = corners[vi];
+	// Past the falling's instances, the drips off edges.
+	if (wu.drip[0].y > 0.5 && ii >= u32(wu.drip[0].x)) { return weatherDrip(k, ii - u32(wu.drip[0].x)); }
 	let s = ii * 5u + 0x9e37u;
 	let place = vec3f(weatherUnit(s), weatherUnit(s + 1u), weatherUnit(s + 2u));
 	let jitter = weatherUnit(s + 3u);
@@ -393,8 +734,10 @@ fn weatherAces(colour: vec3f) -> vec3f {
 	let b = v * (0.983729 * v + 0.4329510) + 0.238081;
 	return clamp(a / b, vec3f(0.0), vec3f(1.0));
 }
-// Its shape's cover at a pixel: a soft disc, or a streak soft across and fading to its tail.
+// Its shape's cover at a pixel: a drip's splash, a soft disc, or a streak soft across and fading to its tail.
 fn weatherShape(i: WOut) -> f32 {
+	let uv = i.uv;
+	if (i.look.x > 1.5) { return ${SPLASH_SHAPE}; }
 	if (i.look.x > 0.5) { return 1.0 - smoothstep(0.35, 1.0, length(i.uv)); }
 	return (1.0 - smoothstep(0.2, 1.0, abs(i.uv.x))) * (0.2 + 0.8 * i.uv.y);
 }
@@ -622,9 +965,14 @@ uint weatherHash(uint n) {
 	return x;
 }
 float weatherUnit(uint n) { return float(weatherHash(n) >> 8u) / 16777216.0; }
-${roofReadGlsl(ROOF_AT / 4)}void main() {
+${roofReadGlsl(ROOF_AT / 4)}${DRIP_GLSL}void main() {
 	vec2 k = CORNERS[gl_VertexID];
 	uint ii = uint(gl_InstanceID);
+	// Past the falling's instances, the drips off edges.
+	if (WU[${DRIP_AT / 4}].y > 0.5 && ii >= uint(WU[${DRIP_AT / 4}].x)) {
+		weatherDrip(k, ii - uint(WU[${DRIP_AT / 4}].x));
+		return;
+	}
 	uint s = ii * 5u + 0x9e37u;
 	vec3 place = vec3(weatherUnit(s), weatherUnit(s + 1u), weatherUnit(s + 2u));
 	float jitter = weatherUnit(s + 3u);
@@ -709,9 +1057,12 @@ void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = log2(max(vDepthW, 1e-6)) * logFar;
 #endif
-	float shape = vLook.x > 0.5
-		? 1.0 - smoothstep(0.35, 1.0, length(vUv))
-		: (1.0 - smoothstep(0.2, 1.0, abs(vUv.x))) * (0.2 + 0.8 * vUv.y);
+	vec2 uv = vUv;
+	float shape = vLook.x > 1.5
+		? ${SPLASH_SHAPE}
+		: vLook.x > 0.5
+			? 1.0 - smoothstep(0.35, 1.0, length(vUv))
+			: (1.0 - smoothstep(0.2, 1.0, abs(vUv.x))) * (0.2 + 0.8 * vUv.y);
 	float a = shape * vLook.y * WU[8].w;
 	float d = distance(vWorld, WU[4].xyz);
 	float air = WU[9].z > 0.5 ? clamp((d - WU[9].x) / max(WU[9].y - WU[9].x, 1.0), 0.0, 1.0) : 1.0 - exp(-d * WU[9].w);

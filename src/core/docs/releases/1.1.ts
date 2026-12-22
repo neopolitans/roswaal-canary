@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.25",
+		date: "2026-12-22",
+		headline: "Release candidate 25.",
+		added: [
+			"WeatherEffect's EdgeDrips and DripAmount: rain runs off roof edges, rails and ledges in lines of drops that fall and splash below them.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",

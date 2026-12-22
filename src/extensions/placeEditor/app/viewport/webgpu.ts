@@ -12908,27 +12908,22 @@ fn at(c: vec2i) -> u32 {
 		if (!this.cloudModule) {
 			const module = this.device.createShaderModule({ code: cloudShader(this.halfOn) });
 			this.cloudModule = module;
-			const ready = () => this.onRedraw?.();
-			this.pipeline(
-				(p) => {
-					this.cloudPipes.layer = p;
-					ready();
-				},
-				gpu.layerDesc(module, this.layout, true),
-			);
-			this.pipeline(
+			this.cloudPipeline("The clouds' layer", gpu.layerDesc(module, this.layout, true), (p) => {
+				this.cloudPipes.layer = p;
+			});
+			this.cloudPipeline(
+				"The clouds' flat layer",
+				gpu.layerDesc(module, this.layout, false),
 				(p) => {
 					this.cloudPipes.flat = p;
-					ready();
 				},
-				gpu.layerDesc(module, this.layout, false),
 			);
-			this.pipeline(
+			this.cloudPipeline(
+				"The clouds laid over the sky",
+				gpu.overDesc(module, this.layout, this.format, this.samples),
 				(p) => {
 					this.cloudPipes.over = p;
-					ready();
 				},
-				gpu.overDesc(module, this.layout, this.format, this.samples),
 			);
 		}
 		const made = gpu.ready(() => {
@@ -12940,13 +12935,13 @@ fn at(c: vec2i) -> u32 {
 			this.cloudEvolveAsked = true;
 			const module = this.cloudModule;
 			for (const side of [true, false])
-				this.pipeline(
+				this.cloudPipeline(
+					`The clouds' ${side ? "" : "flat "}layer with Evolve`,
+					gpu.layerDesc(module, this.layout, side, true),
 					(p) => {
 						if (side) this.cloudPipes.layerEvolve = p;
 						else this.cloudPipes.flatEvolve = p;
-						this.onRedraw?.();
 					},
-					gpu.layerDesc(module, this.layout, side, true),
 				);
 		}
 		// Until Evolve's are built, the clouds without it: still shapes, not none.
@@ -12974,6 +12969,25 @@ fn at(c: vec2i) -> u32 {
 	}
 
 	/**
+	 * A pipeline of the clouds', built on first need away from the frame and
+	 * counted as building until it is (buildLater): built with `pipeline`,
+	 * which is init's, a frame drawn meanwhile went without it uncounted, and
+	 * a frame read as settled could be the clouds without their layers.
+	 */
+	private cloudPipeline(
+		key: string,
+		desc: GPURenderPipelineDescriptor,
+		set: (p: GPURenderPipeline) => void,
+	): void {
+		const d = this.device;
+		this.buildLater(
+			key,
+			() => d.createRenderPipelineAsync(desc).catch(() => d.createRenderPipeline(desc)),
+			set,
+		);
+	}
+
+	/**
 	 * The pipelines CloudLayers are drawn with, asked here the first time:
 	 * undefined until both are built, and the Clouds' sheet is drawn alone.
 	 */
@@ -12986,12 +13000,11 @@ fn at(c: vec2i) -> u32 {
 		const ask = (key: string, desc: () => GPURenderPipelineDescriptor) => {
 			if (this.cloudStackAsked.has(key)) return;
 			this.cloudStackAsked.add(key);
-			this.pipeline((p) => {
+			this.cloudPipeline(`The CloudLayers' ${key}`, desc(), (p) => {
 				this.cloudStackPipes.set(key, p);
 				// The place's frame is drawn again for them, not held as it was.
 				this.placeHeld = false;
-				this.onRedraw?.();
-			}, desc());
+			});
 		};
 		ask(baseKey, () => gpu.layerDesc(module, this.layout, detail, evolve, true));
 		ask(sheetKey, () => gpu.sheetDesc(module, this.layout, detail));

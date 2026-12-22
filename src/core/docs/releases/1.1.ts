@@ -12,6 +12,10 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.20",
 		date: "2026-12-22",
 		headline: "Release candidate 20.",
+		added: [
+			"WaterEffect: BandDepth, BandSoftness and BandWobble for the water's colours; FoamSoftness, FoamBreakup, FoamLines and FoamSpeed for its foam; Bubbles and BubbleSize; and HighlightStyle (Sparkles, Stars or Streaks) with Highlights.",
+			"Anime water takes Outline, and up to six Bands.",
+		],
 		fixed: [
 			"A project started from an example shows the example's picture in the gallery until it has one of its own.",
 			"The gallery's Settings button keeps its size on an iPad held upright, and the bar's buttons no longer overlap there.",
@@ -19,8 +23,10 @@ export const RELEASES_1_1: Release[] = [
 			"The editor's host rejects a malformed binary request instead of reading it.",
 			"Modify DataModel Instances is now Enable Place Editing. With it on, a change no longer asks first; with it off, a change you try asks to turn it on.",
 			"An instance you add, duplicate or insert from a model file is picked in DataModel and the 3D view, and shown in Properties.",
+			"WaterEffect no longer draws sheets of foam over a lawn or bank beside the water, or out on the water under a cliff that leans over it.",
+			"Anime and Cartoon water's colours have smooth edges: a narrow pit in a lake's floor no longer shows as a dark block.",
 		],
-		affects: ["editor"],
+		affects: ["editor", "docs"],
 	},
 	{
 		version: "1.1.0-rc.19",

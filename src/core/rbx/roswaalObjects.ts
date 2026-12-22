@@ -327,6 +327,10 @@ const WITH_LINES: readonly RoswaalCondition[] = [
 
 /** What oil's strokes are read by. */
 const IN_OIL: readonly RoswaalCondition[] = [{ setting: "ShadingStyle", is: ["Oil"] }];
+/** What the painter's light's colours are read by. */
+const PAINTERLY: readonly RoswaalCondition[] = [...IN_OIL, { setting: "PainterlyLight", above: 0 }];
+/** Which way oil's strokes lie on a surface: StrokeAlong's items. */
+const STROKE_ALONG = ["Contour", "Slope"];
 
 /**
  * The settings a SketchbookStyle and a SketchbookMaterialProperties both
@@ -812,7 +816,12 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					"Wash",
 					"StrokeSize",
 					"StrokeFlow",
+					"StrokeAlong",
 					"Impasto",
+					"PainterlyLight",
+					"ShadowTint",
+					"LightTint",
+					"BandTint",
 					"Palette",
 					"DuotoneDark",
 					"DuotoneLight",
@@ -1348,6 +1357,53 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: "Fixed",
 				description:
 					"What the lines and hatching are inked in: LineColor everywhere, or LineColor on light paint and its light counterpart, the same hue, on dark paint, so lines show on both.",
+			},
+			// The Painterly preset's (1.1.0-rc.22), after "Dragon Valley" by
+			// Mattydou and Opus 5.6: which way oil's strokes lie on a surface,
+			// and the painter's light over the place's own. At their defaults
+			// oil is laid as it was.
+			{
+				name: "StrokeAlong",
+				appliesWhen: IN_OIL,
+				kind: "enum",
+				items: STROKE_ALONG,
+				default: "Contour",
+				description:
+					"With ShadingStyle Oil, which way the brushstrokes lie on a surface: level, round what stands and along a slope's contours; or down each surface's slope, upright on a wall.",
+			},
+			{
+				name: "PainterlyLight",
+				appliesWhen: IN_OIL,
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"With ShadingStyle Oil, how far the light is painted as a painter has it: shade toward ShadowTint, deepest where it is darkest; light toward LightTint; BandTint where one turns to the other. 0 leaves the place's light as it is.",
+			},
+			{
+				name: "ShadowTint",
+				appliesWhen: PAINTERLY,
+				kind: "color",
+				default: [104, 124, 214],
+				description:
+					"With PainterlyLight, the hue shade is painted in. Its brightness is not used: a grey changes nothing, and the stronger the colour the further shade is turned to it.",
+			},
+			{
+				name: "LightTint",
+				appliesWhen: PAINTERLY,
+				kind: "color",
+				default: [255, 244, 218],
+				description:
+					"With PainterlyLight, the hue what the sun reaches is painted in, as ShadowTint is for shade.",
+			},
+			{
+				name: "BandTint",
+				appliesWhen: PAINTERLY,
+				kind: "color",
+				default: [255, 226, 196],
+				description:
+					"With PainterlyLight, the hue of the narrow band where light turns to shade, as ShadowTint is for shade.",
 			},
 		],
 	},

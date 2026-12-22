@@ -277,6 +277,11 @@ describe("SketchbookEffect, the class", () => {
 			"StrokeFlow:number",
 			"Impasto:number",
 			"LineInk:enum",
+			"StrokeAlong:enum",
+			"PainterlyLight:number",
+			"ShadowTint:color",
+			"LightTint:color",
+			"BandTint:color",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([
@@ -296,6 +301,7 @@ describe("SketchbookEffect, the class", () => {
 			[...SKETCHBOOK_FOCUS_SHAPES],
 			[...SKETCHBOOK_TRANSITION_STYLES],
 			[...SKETCHBOOK_LINE_INKS],
+			["Contour", "Slope"],
 		]);
 	});
 

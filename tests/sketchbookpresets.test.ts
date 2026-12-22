@@ -60,6 +60,7 @@ describe("SketchbookEffect's presets", () => {
 			"Moonlit",
 			"Oil painting",
 			"Thick oil",
+			"Painterly",
 		]);
 		for (const preset of SKETCHBOOK_PRESETS) expect(preset.description).toMatch(/\.$/);
 	});

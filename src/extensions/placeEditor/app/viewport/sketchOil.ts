@@ -312,7 +312,7 @@ const TILE_OF_BREADTH = BREADTHS;
  * it, and `thick` the paint's height.
  */
 export const OIL_PAINT = /* wgsl */ `
-struct OilPaint { picked: vec3f, ridge: f32, gloss: f32, thick: f32 }
+struct OilPaint { picked: vec3f, ridge: f32, gloss: f32, thick: f32, middle: vec3f }
 
 // A point's plane by an axis it is seen along: 0 x, 1 y, 2 z.
 fn oilPlane(v: vec3f, axis: i32) -> vec2f {
@@ -350,6 +350,70 @@ fn washLuma(uv: vec2f) -> f32 {
 
 fn doubled(angle: f32) -> vec2f {
 	return vec2f(cos(2.0 * angle), sin(2.0 * angle));
+}
+
+// Which way a stroke lies on a surface seen along \`axis\`, as \`doubled\` has
+// it: level, wandering, or with StrokeAlong Slope (\`fallen\`) down the
+// surface as rain runs, upright on a wall. Only the normal says which way
+// that is, so a stroke lies the same way whatever the camera does.
+fn oilWall(normal: vec3f, axis: i32, wander: f32, fallen: bool) -> vec2f {
+	if (!fallen) {
+		return doubled(wander * 0.55);
+	}
+	let down = oilPlane(vec3f(0.0, 1.0, 0.0) - normal * normal.y, axis);
+	return doubled(atan2(down.y, down.x) + wander * 0.3);
+}
+
+// The painter's light, after "Dragon Valley" by Mattydou and Opus 5.6, whose
+// shading laid cool blue-violet shade, warm cream light, a warmer band where
+// one turns to the other, and shade deepened where it is darkest. Here it is
+// a grade of the place's own lit colour, \`c\`, and not a light of its own:
+// \`sun\` is how much of the sun reaches the stroke's middle (sunReaches),
+// and \`turned\` how the surface faces it, so a stroke is wholly in light
+// or in shade as a painter's is, and the place's own light, fitted to
+// Studio's, says where each lies. Each hue is laid as a glaze over the
+// colour, its strongest part whole: so how bright a tint is says nothing,
+// a grey changes nothing, and a strong blue keeps shade's blue and takes
+// its red and green down. Light shade takes about half of it and the
+// darkest nearly all, as the reference's pale shade is a blue-grey and its
+// deepest a deep ultramarine. The sky only takes the colour's richness.
+fn glazeOf(tint: vec3f) -> vec3f {
+	return tint / max(max(tint.r, max(tint.g, tint.b)), 0.02);
+}
+fn paintersLight(c: vec3f, sky: bool, turned: f32, sun: f32) -> vec3f {
+	let tone = luma(c);
+	let litHue = glazeOf(sk.paintLit.rgb);
+	let bandHue = glazeOf(sk.paintBand.rgb);
+	var out = c;
+	if (!sky) {
+		// The light by how the surface is turned, wrapped a little past the
+		// edge, two thirds of it soon and the rest by the time it faces the
+		// sun, as the reference's is; then by what stands between.
+		let wrapped = clamp((turned + 0.12) / 1.12, 0.0, 1.0);
+		var l = (smoothstep(0.0, 0.3, wrapped) * 0.66 + smoothstep(0.35, 0.85, wrapped) * 0.34) * sun;
+		if (sk.light.y < 0.5) {
+			// No sun maps: the darkest tones taken for shade.
+			l *= smoothstep(0.05, 0.3, tone);
+		}
+		// Deeper toward the hue where the shade is darkest, as occlusion deepens it.
+		let deep = smoothstep(0.45, 0.06, tone);
+		let shadeHue = mix(vec3f(1.0), glazeOf(sk.painted.rgb), mix(0.55, 0.9, deep));
+		let shaded = c * shadeHue * mix(vec3f(1.0), shadeHue, deep * 0.4);
+		let band = l * (1.0 - l) * 4.0;
+		out = mix(shaded, c * litHue, l) * mix(vec3f(1.0), bandHue, band * 0.6);
+	}
+	// And a little richer and brighter, the sky too, its tones spread as the
+	// reference's are: the lights toward white and the darks down.
+	out = clamp(mix(vec3f(luma(out)), out, 1.25) * 1.06, vec3f(0.0), vec3f(1.0));
+	out = mix(out, out * out * (3.0 - 2.0 * out), 0.35);
+	return clamp(mix(c, out, sk.painted.w), vec3f(0.0), vec3f(1.0));
+}
+
+// The haze the painter's light lays far off, for AerialPerspective in place
+// of the paper: ShadowTint's hue, pale, as the reference's distance is a
+// soft blue.
+fn paintersHaze() -> vec3f {
+	return mix(glazeOf(sk.painted.rgb), vec3f(1.0), 0.55) * 0.92;
 }
 
 fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: vec4f, washed: vec3f) -> OilPaint {
@@ -393,15 +457,18 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 	// round what stands and along a slope, level in the sky, wandering a
 	// little; and along whatever edge or shadow is near.
 	let wander = (twoNoises(plane * 0.031 + 5.0).x - 0.5) * 1.5;
+	let fallen = sk.paintLit.w > 0.5;
 	var form = doubled(0.4 + wander);
 	if (sky) {
 		form = doubled(wander * 0.35);
 	} else if (axis == 1) {
 		let level = vec2f(-normal.z, normal.x);
 		let sloped = smoothstep(0.04, 0.22, length(level));
-		form = mix(form, doubled(atan2(level.y, level.x) + wander * 0.3), sloped);
+		// Down the slope with StrokeAlong Slope: a quarter turn from level.
+		let way = select(atan2(level.y, level.x), atan2(level.x, -level.y), fallen);
+		form = mix(form, doubled(way + wander * 0.3), sloped);
 	} else {
-		form = doubled(wander * 0.55);
+		form = oilWall(normal, axis, wander, fallen);
 	}
 	var along = mix(doubled(0.7), form, look.y);
 	if (steep > 1e-4) {
@@ -435,7 +502,8 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 		}
 		let near = smoothstep(0.55, 1.0, a[second] / max(a[axis], 1e-4)) * 0.5;
 		if (near > 0.01) {
-			let across = strokeOn(oilPlane(here, second), select(form, doubled(wander * 0.55), second != 1), wanted / scale);
+			let acrossWay = select(select(form, doubled(wander * 0.55), second != 1), oilWall(normal, second, wander, true), fallen);
+			let across = strokeOn(oilPlane(here, second), acrossWay, wanted / scale);
 			if (laidOver(across, near, 0.57)) {
 				on = across;
 				axis = second;
@@ -452,12 +520,20 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 		clip = sk.viewProj * vec4f(here + oilOnSurface(on.middle, axis, normal), 1.0);
 	}
 	let to = vec2f(clip.x, -clip.y) / max(clip.w, 1e-6) * 0.5 + 0.5;
-	let there = nearness(textureLoad(depthKept, clamp(vec2i(to * sk.size.xy), vec2i(0), vec2i(sk.size.xy) - 1), 0).r);
+	let middlePixel = clamp(vec2i(to * sk.size.xy), vec2i(0), vec2i(sk.size.xy) - 1);
+	let middleDepth = textureLoad(depthKept, middlePixel, 0).r;
+	let there = nearness(middleDepth);
 	let seen = clip.w > 1e-6 && all(to >= vec2f(0.0)) && all(to <= vec2f(1.0))
 		&& select(abs(there * clip.w - 1.0) < 0.05, there <= 0.0, sky);
 	var picked = washed;
+	// Where the colour was picked up: the surface the page shows at the
+	// stroke's middle, or here; what the painter's light asks the sun of.
+	var middle = here;
 	if (seen) {
 		picked = textureSampleLevel(washIn, filtered, to, 0.0).rgb;
+		if (!sky) {
+			middle = placeAt(vec2f(middlePixel) + 0.5, middleDepth);
+		}
 	}
 	// No two loads of a brush are mixed alike.
 	let mixed = vec3f(fract(on.own * 17.3), fract(on.own * 41.9), fract(on.own * 73.1)) - 0.5;
@@ -486,12 +562,22 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 	let ridge = 1.0 + clamp(-dot(rise, light) * 1.2, -0.6, 0.6) * strength;
 	let shining = normalize(light - ray);
 	let gloss = pow(max(dot(normalize(facing - rise * 1.4), shining), 0.0), 26.0) * 0.3 * strength * on.height;
-	return OilPaint(picked, ridge, gloss, mix(0.5, on.height, shown));
+	return OilPaint(picked, ridge, gloss, mix(0.5, on.height, shown), middle);
 }
 `;
 
 /** What the page's own text is given for it, each beside the line it follows: see `oilPageWgsl`. */
 const OIL_IN_PAGE: readonly [string, string][] = [
+	// The far laid into the painter's haze, and not the paper; the sky not at all.
+	[
+		"page = mix(page, paper, air * 0.75);",
+		"page = mix(page, select(paper, paintersHaze(), byPainter), air * select(0.75, 0.0, byPainter && sky));",
+	],
+	// The sun's share, looked up once beside the colour (see paintersLight).
+	[
+		"smoothstep(-0.05, 0.3, turned) * sunReaches(here, normal, turned, away)",
+		"smoothstep(-0.05, 0.3, turned) * sunHere",
+	],
 	[
 		"	let screentone = sk.style.y > 6.5;",
 		"	let screentone = sk.style.y > 6.5 && sk.style.y < 7.5;\n	let oil = sk.style.y > 7.5;",
@@ -500,11 +586,23 @@ const OIL_IN_PAGE: readonly [string, string][] = [
 	[
 		"	var colour = mix(frame, washed, flatten);",
 		`	var colour = mix(frame, washed, flatten);
-	var laidOil = OilPaint(washed, 1.0, 0.0, 1.0);
+	var laidOil = OilPaint(washed, 1.0, 0.0, 1.0, here);
 	if (oil) {
 		laidOil = oilPaint(p, sky, here, normal, away, oilNow, washed);
 		// The lighter the hand, the more of the picture is left between the strokes' own colours.
 		colour = mix(frame, laidOil.picked, min(sk.wash.x * 1.7, 1.0));
+	}
+	// How much of the sun reaches here, for the painter's light and for
+	// hatching by light: one lookup, at the stroke's middle for the light.
+	let turnedHere = dot(normal, normalize(sk.sun.xyz));
+	let byPainter = oil && sk.painted.w > 0.0;
+	var sunHere = 1.0;
+	if ((byPainter && !sky) || (sk.light.x > 0.5 && sk.hatch.x > 0.0 && i32(sk.style.x + 0.5) != HATCH_NONE && !sky)) {
+		let sunAt = select(here, laidOil.middle, byPainter);
+		sunHere = sunReaches(sunAt, normal, turnedHere, select(away, distance(sunAt, sk.eye.xyz), byPainter));
+	}
+	if (byPainter) {
+		colour = paintersLight(colour, sky, turnedHere, sunHere);
 	}`,
 	],
 	[

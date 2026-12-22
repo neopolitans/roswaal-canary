@@ -23,7 +23,7 @@ export const SKETCHBOOK_FIGURES = {
 	/** Floats a slot's settings take (SKETCHBOOK_SLOT_FLOATS). */
 	slotFloats: 48,
 	/** Floats in the page's uniform block (SKETCHBOOK_FLOATS). */
-	uniformFloats: 152,
+	uniformFloats: 164,
 	/** A paper texture's side, and the bleed texture's (SKETCHBOOK_PAPER_SIZE, SKETCHBOOK_BLEED_SIZE). */
 	textureSize: 512,
 	/** Studs past which creases thin and strokes let go (SKETCHBOOK_DEFAULTS.lineReach). */
@@ -392,6 +392,22 @@ export function sketchbookPage(): DocPage {
 					"Mixing two sets is always by a stroke's own number: it is wholly there or not. So " +
 					"nothing fades, and as the camera moves one stroke comes or goes at a time. At rest " +
 					"the page is the same every frame.",
+			},
+
+			{ t: "h", level: 3, text: "Painterly" },
+			{
+				t: "p",
+				text:
+					"The Painterly preset is after *Dragon Valley* by Mattydou and Opus 5.6, used with " +
+					"their permission under 0BSD. Their film was rendered frame by frame; here it is two " +
+					"changes to oil.",
+			},
+			{
+				t: "ul",
+				items: [
+					"**StrokeAlong Slope.** A stroke lies down its surface, the way up taken out of the normal: upright on a wall, down a slope. Only the normal says which way, so strokes hold still as the camera moves.",
+					"**PainterlyLight.** A grade of the place's own light, not a light of its own. The sun's share is read once, from the shadow maps, at the surface under the stroke's middle, so a stroke is wholly lit or wholly in shade. Shade is glazed toward ShadowTint, most where it is darkest; light toward LightTint; BandTint lies where one turns to the other. AerialPerspective fades to a pale haze of ShadowTint's hue, not the paper.",
+				],
 			},
 			{
 				t: "p",

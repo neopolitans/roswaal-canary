@@ -162,6 +162,11 @@ describe("when a setting does anything", () => {
 			StrokeSize: "Used when ShadingStyle is Oil.",
 			StrokeFlow: "Used when ShadingStyle is Oil.",
 			Impasto: "Used when ShadingStyle is Oil.",
+			StrokeAlong: "Used when ShadingStyle is Oil.",
+			PainterlyLight: "Used when ShadingStyle is Oil.",
+			ShadowTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
+			LightTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
+			BandTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
 		});
 		const perPart = {
 			LineStyle: "Used when Keep is not Keep.",
@@ -248,6 +253,7 @@ describe("when a setting does anything", () => {
 			.filter((s) => unmetConditions(s, values).length > 0)
 			.map((s) => s.name);
 		expect(idle.sort()).toEqual([
+			"BandTint",
 			"BoilRate",
 			"BrushTexture",
 			"DuotoneDark",
@@ -255,8 +261,12 @@ describe("when a setting does anything", () => {
 			"FocusShape",
 			"Impasto",
 			"InFocusRadius",
+			"LightTint",
 			"LineFadeLength",
+			"PainterlyLight",
+			"ShadowTint",
 			"SpotColor",
+			"StrokeAlong",
 			"StrokeFlow",
 			"StrokeSize",
 			"TransitionWidth",
@@ -272,6 +282,7 @@ describe("when a setting does anything", () => {
 			TransitionStyle: "Soft",
 			SpotBlacks: 0.5,
 			ShadingStyle: "Oil",
+			PainterlyLight: 1,
 		};
 		expect(SKETCH.settings.filter((s) => unmetConditions(s, on).length > 0)).toEqual([]);
 	});

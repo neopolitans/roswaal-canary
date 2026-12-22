@@ -156,7 +156,9 @@ describe("SketchbookEffect's layers, as the shaders are told them", () => {
 	it("tells the page as it was at the defaults: every layer whole, no push, the first shape", () => {
 		const page = told();
 		expect(page.length).toBe(SKETCHBOOK_FLOATS);
-		expect(SKETCHBOOK_FLOATS).toBe(152);
+		expect(SKETCHBOOK_FLOATS).toBe(164);
+		// Nothing of the painter's light, which is oil's alone (sketchOil.ts).
+		expect(Array.from(page.subarray(152, 164)).every((v) => v === 0)).toBe(true);
 		// Nothing of the frame before (read only while the camera moves), a focus or a transition.
 		expect(Array.from(page.subarray(116, 144)).every((v) => v === 0)).toBe(true);
 		// Moving: the view it was drawn with, and how much of a line is its.

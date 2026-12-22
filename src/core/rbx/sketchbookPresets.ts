@@ -216,6 +216,24 @@ export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
 			EdgeFade: 0.2,
 		},
 	},
+	{
+		// After "Dragon Valley" by Mattydou and Opus 5.6 (1.1.0-rc.22): fitted by
+		// eye against its frames over Cliffside Haven and the test town.
+		name: "Painterly",
+		description: "Strokes down each surface, in cool shade and warm light, with no lines.",
+		values: {
+			ShadingStyle: "Oil",
+			PaperType: "Canvas",
+			OutlinesTransparency: 1,
+			HatchStyle: "None",
+			StrokeSize: 18,
+			StrokeAlong: "Slope",
+			Impasto: 0.3,
+			PainterlyLight: 1,
+			EdgeFade: 0,
+			AerialPerspective: 0.35,
+		},
+	},
 ];
 
 /** The presets offered for a Roswaal class, by its name: none for most. */

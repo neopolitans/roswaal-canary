@@ -63,6 +63,7 @@ import type {
 	SketchbookSelectionStyle,
 	SketchbookShadingStyle,
 	SketchbookSkyStyle,
+	SketchbookStrokeAlong,
 	SketchbookTransitionStyle,
 } from "../../core/lighting.js";
 import { MATERIALS } from "../../core/materials.js";
@@ -273,6 +274,19 @@ export interface SketchbookSettings {
 	strokeSize: number;
 	strokeFlow: number;
 	impasto: number;
+	/** ShadingStyle Oil: which way a stroke lies on a surface, level or down its slope. */
+	strokeAlong: SketchbookStrokeAlong;
+	/**
+	 * The painter's light over oil, after "Dragon Valley" by Mattydou and
+	 * Opus 5.6 (the Painterly preset): how far, 0 to 1; and the hues shade,
+	 * the light and the band between are turned to, each as red, green and
+	 * blue from 0 to 1, their brightness not used. 0 leaves the frame's
+	 * light as it is. See `painterly` in sketchOil.ts.
+	 */
+	painterlyLight: number;
+	shadowTint: number[];
+	lightTint: number[];
+	bandTint: number[];
 	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
 	materials?: readonly SketchbookMaterial[];
 	/** The effect's own number from 0 to 1, what EdgeFadeShape Splash is drawn from. Left out, 0. */
@@ -355,6 +369,11 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	strokeSize: 26,
 	strokeFlow: 1,
 	impasto: 0.5,
+	strokeAlong: "Contour",
+	painterlyLight: 0,
+	shadowTint: [104 / 255, 124 / 255, 214 / 255],
+	lightTint: [255 / 255, 244 / 255, 218 / 255],
+	bandTint: [255 / 255, 226 / 255, 196 / 255],
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -638,6 +657,11 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		strokeSize: effect.strokeSize ?? d.strokeSize,
 		strokeFlow: effect.strokeFlow ?? d.strokeFlow,
 		impasto: effect.impasto ?? d.impasto,
+		strokeAlong: effect.strokeAlong ?? d.strokeAlong,
+		painterlyLight: effect.painterlyLight ?? d.painterlyLight,
+		shadowTint: [...(effect.shadowTint ?? d.shadowTint)],
+		lightTint: [...(effect.lightTint ?? d.lightTint)],
+		bandTint: [...(effect.bandTint ?? d.bandTint)],
 	};
 }
 
@@ -924,7 +948,7 @@ export function sketchbookFocus(
 const packed = (c: number[]) => c[0] + c[1] * 256 + c[2] * 65536;
 
 /** The uniform block's length in floats: see `Sketch` in SKETCHBOOK_COMMON. */
-export const SKETCHBOOK_FLOATS = 152;
+export const SKETCHBOOK_FLOATS = 164;
 
 /**
  * How much of a line is the frame before's while the camera moves at full
@@ -1584,6 +1608,16 @@ export function sketchbookUniforms(
 	out.set([...s.spotColor.slice(0, 3), Math.max(0, SKETCHBOOK_LINE_INKS.indexOf(s.lineInk))], 144);
 	// How far the edge fade's border has grown: see sketchbookEdgeFade.
 	out[148] = fade.grow;
+	// The painter's light, which oil alone lays, and which way oil's strokes
+	// lie; and the sun's maps there for it. Nothing told where it is none.
+	const painterly = within(s.painterlyLight);
+	if (painterly > 0) {
+		out.set([...s.shadowTint.slice(0, 3).map(within), painterly], 152);
+		out.set(s.lightTint.slice(0, 3).map(within), 156);
+		out.set(s.bandTint.slice(0, 3).map(within), 160);
+		if (shadowed) out[97] = 1;
+	}
+	out[159] = s.strokeAlong === "Slope" ? 1 : 0;
 	return out;
 }
 
@@ -1610,7 +1644,9 @@ export function sketchbookSlotsTold(
 
 /** Whether a page reads the sun's shadow maps: it is hatched by light, or some look of its slots is. */
 const readsSun = (settings: SketchbookSettings, block: Float32Array | null) =>
-	settings.hatchBy === "Light" || (block !== null && block[ANY_BY_LIGHT] > 0.5);
+	settings.hatchBy === "Light" ||
+	(block !== null && block[ANY_BY_LIGHT] > 0.5) ||
+	(settings.painterlyLight > 0 && block !== null && block[ANY_OIL] > 0.5);
 
 /**
  * Where the horizon crosses the screen's middle for a view looking along
@@ -2107,6 +2143,12 @@ struct Sketch {
 	// Then, for slots with a boil of their own (sketchbookSlotsTold): where a
 	// boil of 1 reads its waver at this step, and the hatching's share.
 	edge: vec4f,
+	// The painter's light over oil (sketchOil.ts's \`painterly\`): the hue
+	// shade is turned to, and how far, 0 none; the light's hue, and which
+	// way oil's strokes lie (StrokeAlong: 0 Contour, 1 Slope); the band's hue.
+	painted: vec4f,
+	paintLit: vec4f,
+	paintBand: vec4f,
 }
 @group(0) @binding(0) var<uniform> sk: Sketch;
 

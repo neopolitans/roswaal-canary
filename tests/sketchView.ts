@@ -184,7 +184,11 @@ const color3 = (rgb: readonly number[]) => {
 /** A Roswaal object's settings by name: a string for an enum, a boolean, a colour, a number for the rest. */
 export type Settings = Record<string, string | number | boolean | readonly number[]>;
 
-function roswaalFolder(className: string, settings: Settings, parent: RbxInstance): RbxInstance {
+export function roswaalFolder(
+	className: string,
+	settings: Settings,
+	parent: RbxInstance,
+): RbxInstance {
 	const attrs = Object.entries(settings).map(([name, v]) => ({
 		name,
 		...(typeof v === "string"

@@ -265,6 +265,16 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
+					"In oil, **StrokeAlong** `Slope` lays strokes down each surface, upright on a wall, and " +
+					"**PainterlyLight** paints the light as a painter does: shade toward **ShadowTint**, " +
+					"light toward **LightTint**, and **BandTint** where one turns to the other. The " +
+					"**Painterly** preset sets both, with **StrokeSize** for the strokes' width. It is after " +
+					"*Dragon Valley* by Mattydou and Opus 5.6, used with their permission under 0BSD: " +
+					"Roswaal's first community contribution.",
+			},
+			{
+				t: "p",
+				text:
 					"**LineExtent**, **LineFade**, **LineOvershoot**, **LinePressure** and **BrushTexture** " +
 					"shape each line along its edge. These stay plain lines:",
 			},

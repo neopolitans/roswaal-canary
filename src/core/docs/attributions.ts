@@ -242,6 +242,23 @@ export const ATTRIBUTIONS: Attribution[] = [
 			"and redo on a strip at the side, as Procreate does.",
 		url: "https://procreate.com/",
 	},
+	// Roswaal's first community contribution (1.1.0-rc.22). They gave the
+	// author permission on Discord to recreate the look as a Roswaal shader
+	// under 0BSD, and to be credited together. Their three.js renderer and
+	// the film's world, models and pictures are not used: the shader is
+	// Roswaal's own, written after their shading model, so nothing of theirs
+	// ships and no licence text of theirs is carried.
+	{
+		name: "Dragon Valley",
+		usage: "inspired",
+		holder: "Mattydou and Opus 5.6",
+		licence: "0BSD",
+		ships: false,
+		where: NOTHING_SHIPS,
+		note:
+			"Roswaal's Painterly look for SketchbookEffect is after Dragon Valley, a painterly film " +
+			"by Mattydou and Opus 5.6, recreated as a shader with their permission under 0BSD.",
+	},
 	{
 		name: "Material Symbols",
 		usage: "included",

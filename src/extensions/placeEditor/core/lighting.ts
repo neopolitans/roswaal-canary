@@ -649,6 +649,17 @@ export interface SketchbookEffectSettings {
 	strokeSize?: number;
 	strokeFlow?: number;
 	impasto?: number;
+	/** Which way oil's strokes lie on a surface: level (Contour) or down its slope (Slope). */
+	strokeAlong?: SketchbookStrokeAlong;
+	/**
+	 * The painter's light over oil (the Painterly preset's): how far, 0 to
+	 * 1, and the hues shade, light and the band between are turned to, each
+	 * part 0 to 1.
+	 */
+	painterlyLight?: number;
+	shadowTint?: readonly [number, number, number];
+	lightTint?: readonly [number, number, number];
+	bandTint?: readonly [number, number, number];
 	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
@@ -835,6 +846,8 @@ export type SketchbookHatchStyle =
 	| "Engraving"
 	| "CrossContour"
 	| "Dashed";
+/** StrokeAlong: oil's strokes level on a surface, or down its slope. */
+export type SketchbookStrokeAlong = "Contour" | "Slope";
 export type SketchbookLineStyle = "Ink" | "Pencil" | "Charcoal" | "Brush" | "Technical" | "GPen";
 /** What the colour is laid in. Wash is watercolour; the first three are as they were first listed. */
 export type SketchbookShadingStyle =
@@ -985,6 +998,11 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		strokeSize: v.StrokeSize as number,
 		strokeFlow: v.StrokeFlow as number,
 		impasto: v.Impasto as number,
+		strokeAlong: v.StrokeAlong as SketchbookStrokeAlong,
+		painterlyLight: v.PainterlyLight as number,
+		shadowTint: colour(v.ShadowTint),
+		lightTint: colour(v.LightTint),
+		bandTint: colour(v.BandTint),
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),
 		...(lines.lineFade ? { lineFade: lines.lineFade } : {}),
 		...(lines.lineFadeLength !== undefined ? { lineFadeLength: lines.lineFadeLength } : {}),

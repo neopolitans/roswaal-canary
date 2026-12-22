@@ -9,6 +9,16 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.22",
+		date: "2026-12-22",
+		headline: "Release candidate 22.",
+		added: [
+			"SketchbookEffect's Painterly preset: oil strokes down each surface in cool shade and warm light, with no lines, after Dragon Valley by Mattydou and Opus 5.6, Roswaal's first community contribution.",
+			"SketchbookEffect's StrokeAlong (Contour or Slope) and StrokeTaper for oil, and PainterlyLight with ShadowTint, LightTint and BandTint.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.21",
 		date: "2026-12-22",
 		headline:

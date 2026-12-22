@@ -390,6 +390,10 @@ export function settingsPage(): DocPage {
 						"Off by default: `Alt` + click picks the part, as in Studio. On, each `Alt` + click, or long press, picks one Model further in, down to the part. `Shift` + click still picks the part.",
 					],
 					[
+						"Gizmo size",
+						"How large the Move, Rotate, Scale and Pivot handles are drawn, on a slider from 0.1× to 10× in tenths; 1× by default. A press takes a handle from further off as they grow; a finger never from less than 44 pixels across.",
+					],
+					[
 						"Glass",
 						"On by default. See-through Glass hides the see-through parts behind it, as Studio's does, and places are often built around that. Off, they show through it.",
 					],

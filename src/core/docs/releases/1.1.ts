@@ -15,6 +15,16 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"SketchbookEffect's Painterly preset: oil strokes down each surface in cool shade and warm light, with no lines, after Dragon Valley by Mattydou and Opus 5.6, Roswaal's first community contribution.",
 			"SketchbookEffect's StrokeAlong (Contour or Slope) and StrokeTaper for oil, and PainterlyLight with ShadowTint, LightTint and BandTint.",
+			"Scale's handles scale a model, or several things, whole, from the far side or the middle, as one step to undo.",
+			"Edit Pivot's Rotate rings turn the pivot, and Move's and Rotate's handles stand at the pivot, turned as it is.",
+			"Plane, with the snaps: a part dragged by itself slides across its own height.",
+			"Settings › Graphics › Gizmo size: the handles from 0.1× to 10×.",
+		],
+		fixed: [
+			"Scale's handles drag on an iPad: a model picked was grey, and Both sides now shows whenever Scale is chosen.",
+			"A part dragged over Terrain rests on it, and one dragged onto a sloped part turns flush with it.",
+			"Scale is greyed while Edit Pivot is on, and handles that cannot drag say why over the view.",
+			"Box shows on an iPad with a trackpad attached.",
 		],
 		fixed: [
 			"The 3D view's bar rises above the on-screen keyboard while one of its fields is being typed in.",

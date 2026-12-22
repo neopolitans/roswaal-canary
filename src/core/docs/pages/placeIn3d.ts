@@ -264,11 +264,19 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					[
 						"Resize a part",
-						"Scale: drag a ball. `Ctrl`, or **Both sides** on a touch screen, moves both sides. One part at a time",
+						"Scale: drag a ball. `Ctrl`, or **Both sides** in the bar, moves both sides",
+					],
+					[
+						"Scale a model, or several things",
+						"Scale: drag a ball. Everything grows together, from the far side, or from the middle with both sides",
 					],
 					[
 						"Move a part or a model onto a surface",
-						"Drag it, with any tool: it rests on what is under the pointer. A finger drags only what is picked",
+						"Drag it, with any tool: it rests on what is under the pointer, Terrain too, and turns flush with a sloped part. A finger drags only what is picked",
+					],
+					[
+						"Drag it at its own height",
+						"**Plane** with the snaps: it slides across the level it was taken at",
 					],
 					[
 						"Set it down by its pivot",
@@ -284,8 +292,8 @@ export function placeEditorEditingPage(): DocPage {
 					],
 					["Take a drag back", "`Ctrl` + `Z`"],
 					[
-						"Move the pivot",
-						"**Pivot** in the bar, then drag an arrow: a part's PivotOffset, or a model's pivot",
+						"Move or turn the pivot",
+						"**Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until Pivot is off",
 					],
 					[
 						"Switch Gizmos between Global and Local axes",
@@ -297,9 +305,11 @@ export function placeEditorEditingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"The handles stand square to what is picked, or to the world with **Global**. Each " +
-					"drag is one step to undo. A finger takes a handle from 22 pixels away. A Locked " +
-					"part stays put.",
+					"Move's and Rotate's handles stand at the pivot of one thing picked, square to the " +
+					"pivot, or to the world with **Global**. Each drag is one step to undo. A finger " +
+					"takes a handle from 22 pixels away. Handles that cannot drag are grey, and the " +
+					"view says why. **Settings › Graphics › Gizmo size** draws them larger or smaller. " +
+					"A Locked part stays put.",
 			},
 			{ t: "h", level: 2, text: "Snaps" },
 			{
@@ -307,7 +317,8 @@ export function placeEditorEditingPage(): DocPage {
 				text:
 					"The bar's snaps set the steps a drag keeps to: Move's in studs, for moving and " +
 					"resizing, and Rotate's in degrees. A handle goes in whole steps from where it was. " +
-					"On a narrower screen they are behind **Snap**.",
+					"**Plane** drags a part across its own height. On a narrower screen they are behind " +
+					"**Snap**.",
 			},
 		],
 	};

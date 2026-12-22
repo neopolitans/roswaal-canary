@@ -16,6 +16,9 @@ export const RELEASES_1_1: Release[] = [
 			"SketchbookEffect's Painterly preset: oil strokes down each surface in cool shade and warm light, with no lines, after Dragon Valley by Mattydou and Opus 5.6, Roswaal's first community contribution.",
 			"SketchbookEffect's StrokeAlong (Contour or Slope) and StrokeTaper for oil, and PainterlyLight with ShadowTint, LightTint and BandTint.",
 		],
+		fixed: [
+			"The 3D view's bar rises above the on-screen keyboard while one of its fields is being typed in.",
+		],
 		affects: ["editor", "docs"],
 	},
 	{

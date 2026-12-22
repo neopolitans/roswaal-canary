@@ -31,6 +31,7 @@ import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.j
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
+import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { SliderField } from "../../../app/SliderField.jsx";
 import type { SliderRange } from "../../../app/sliderRange.js";
@@ -606,6 +607,39 @@ function Tile({
 }
 
 /** The viewport's bar, where a graph's strip is: the tools, framing, the cards, and the camera's speed. */
+/**
+ * How much of the bar the on-screen keyboard covers, while a field in `box`
+ * has it: the bar rises above it, so the field being typed in can be seen
+ * (the author, on an iPad, 22 Dec 2026). Nought otherwise.
+ */
+function useKeyboardOver(box: React.RefObject<HTMLElement | null>): number {
+	const [over, setOver] = useState(0);
+	useEffect(() => {
+		const visible = window.visualViewport;
+		if (!visible) return;
+		let frame = 0;
+		const measure = () => {
+			window.cancelAnimationFrame(frame);
+			frame = window.requestAnimationFrame(() => {
+				const here = !!box.current?.contains(document.activeElement);
+				setOver(here ? keyboardInset(visible, window.innerHeight) : 0);
+			});
+		};
+		visible.addEventListener("resize", measure);
+		visible.addEventListener("scroll", measure);
+		document.addEventListener("focusin", measure);
+		document.addEventListener("focusout", measure);
+		return () => {
+			window.cancelAnimationFrame(frame);
+			visible.removeEventListener("resize", measure);
+			visible.removeEventListener("scroll", measure);
+			document.removeEventListener("focusin", measure);
+			document.removeEventListener("focusout", measure);
+		};
+	}, [box]);
+	return over;
+}
+
 export function ViewportBar({ controller }: { controller: ViewportController }) {
 	const state = useViewport(controller);
 	const gizmo = useRef<HTMLDivElement>(null);
@@ -624,6 +658,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 	const cards = useWorkspaceControls();
 	/** The snaps behind a tile, where the bar has no room for them: open, and where. */
 	const [snapAt, setSnapAt] = useState<number | null>(null);
+	const dock = useRef<HTMLDivElement>(null);
 	const pop = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (snapAt === null) return;
@@ -658,11 +693,18 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 		"Snapping, for dragging the handles: Move and Scale in studs, Rotate in degrees";
 	const finger = touchScreen();
 	const popTitle = "Snapping, and the camera's speed";
+	const keyboard = useKeyboardOver(dock);
 	return (
 		// The bar centred in the window, as the view is, with the axes and the
 		// readout standing on its right-hand end: none of them moves when a card
-		// opens or shuts.
-		<div className="vp-dock">
+		// opens or shuts. Above the on-screen keyboard while one of its fields has it.
+		<div
+			className="vp-dock"
+			ref={dock}
+			style={
+				keyboard > 0 ? ({ "--vp-keyboard": `${keyboard}px` } as React.CSSProperties) : undefined
+			}
+		>
 			{captureHost &&
 				createPortal(
 					<>

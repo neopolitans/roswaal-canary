@@ -25245,7 +25245,8 @@ textarea.tb:where(:disabled) {
 .vp-dock {
 	position: absolute;
 	left: 50%;
-	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px));
+	/* --vp-keyboard: the on-screen keyboard's height while a field in the bar has it. */
+	bottom: calc(var(--edge) + env(safe-area-inset-bottom, 0px) + var(--vp-keyboard, 0px));
 	transform: translateX(-50%);
 	z-index: 4;
 	display: flex;

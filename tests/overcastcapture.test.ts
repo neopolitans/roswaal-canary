@@ -421,6 +421,7 @@ describe.skipIf(!found)("Overcast, IgnoreTerrainClouds and wet surfaces on Dawn"
 			cloudsFrom: number;
 			weatherFrom: number;
 			device: GPUDevice;
+			gpuName: string;
 		};
 		const frame = async (c: Camera) => {
 			view.draw(c, false);
@@ -681,5 +682,54 @@ describe.skipIf(!found)("Overcast, IgnoreTerrainClouds and wet surfaces on Dawn"
 		v.inner.device = real;
 		v.view.destroy();
 		await v.view.gone();
+	});
+	it("builds a new level's lit pipelines one at a time on an Apple GPU, and side by side elsewhere", {
+		timeout: 900_000,
+	}, async () => {
+		const lines: string[] = [];
+		const most: Record<string, number> = {};
+		for (const gpu of ["apple", "nvidia"]) {
+			const v = await viewOf(640, 360);
+			await v.run(lightingWith(0.5, { weather: { Precipitation: "None" } }), GROUND);
+			v.inner.gpuName = gpu;
+			const real = v.inner.device;
+			let inFlight = 0;
+			let peak = 0;
+			let lit = 0;
+			v.inner.device = new Proxy(real, {
+				get(target, key) {
+					if (key === "createRenderPipelineAsync")
+						return (desc: GPURenderPipelineDescriptor) => {
+							if (desc.fragment?.constants?.FEATURES === undefined)
+								return target.createRenderPipelineAsync(desc);
+							lit++;
+							peak = Math.max(peak, ++inFlight);
+							return target.createRenderPipelineAsync(desc).finally(() => inFlight--);
+						};
+					return Reflect.get(target, key);
+				},
+			});
+			// Automatic's Level 10 on an iPad: another set of switches, none of it built yet.
+			const ten = onThisDevice(qualityLevel(10).features);
+			v.view.setQuality(viewQuality(qualityLevel(10), 1));
+			v.view.setRender({ ...DEFAULT_RENDER, features: ten });
+			v.view.setLighting(
+				litFor(lightingWith(0.5, { weather: { Precipitation: "None" } }), ten, true, true, false),
+			);
+			for (let i = 0; i < 400 && (i < 3 || v.inner.building.size > 0); i++) {
+				await v.frame(GROUND);
+				await new Promise((done) => setTimeout(done, 0));
+			}
+			await v.view.pipelinesReady();
+			most[gpu] = peak;
+			lines.push(`${gpu}: ${lit} lit pipelines for Level 10, at most ${peak} at once`);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.inner.device = real;
+			v.view.destroy();
+			await v.view.gone();
+		}
+		note("level-line.txt", lines);
+		expect(most.apple, lines.join("\n")).toBe(1);
+		expect(most.nvidia, lines.join("\n")).toBeGreaterThan(1);
 	});
 });

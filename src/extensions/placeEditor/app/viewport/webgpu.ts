@@ -6017,8 +6017,15 @@ export class WebGpuView implements ViewRenderer {
 	 * all at once: a large stutter on an M2 iPad as rain's wet surfaces
 	 * compiled (1.1.0-rc.19, 22 Dec 2026). One at a time, the frames go on
 	 * between them, drawn with the set before until the new one is built.
+	 *
+	 * On an Apple GPU every key's are, the first too: Automatic's Level 10
+	 * set, cold in Safari's cache, compiled side by side after the first
+	 * frame, and the whole page stopped for about 15 seconds on an M2 iPad
+	 * (1.1.0-rc.19, 22 Dec 2026), as test 10's start had on rc.18 and the
+	 * A12X at canary.259. The pipelines for every switch draw meanwhile.
 	 */
 	private lineFor(bits: number): <T>(make: () => Promise<T>) => Promise<T> {
+		if (/apple/i.test(this.gpuName)) return (make) => this.inLine(make);
 		if (this.litLast === null || !(weathered(bits) || cloudShaded(bits))) return (make) => make();
 		return (make) => this.inLine(make);
 	}

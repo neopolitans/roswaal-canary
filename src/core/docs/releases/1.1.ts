@@ -32,6 +32,7 @@ export const RELEASES_1_1: Release[] = [
 			"Signed out, a place with Studio's default Sky draws a sun again: the sun made by Roswaal stands in for the default sun image until it can be downloaded.",
 			"The 3D view orbits round the point it looks at, not round what is picked. F brings what is picked there.",
 			"DataModel scrolls to what is picked in the 3D view, also when it was hidden or not yet open at the time.",
+			"On an iPad or a Mac, a quality level's shaders are compiled one at a time: compiled together on a first start at Automatic, they stopped the whole page for about 15 seconds.",
 			"Capture records video at the view's frame rate, up to 60 a second, in the format the device encodes best, with Format, Match view and Automatic quality in its settings: an iPad recorded 12 frames a second.",
 		],
 		affects: ["editor", "docs"],

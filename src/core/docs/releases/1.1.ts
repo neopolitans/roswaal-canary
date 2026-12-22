@@ -20,8 +20,6 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"The Delete key deletes what is picked in DataModel or the 3D view, and Backspace on a Mac.",
-		],
-		fixed: [
 			"The class picker's rows, groups and search are 44 points tall on a touch screen, and taller on a computer.",
 			"DataModel opened after a pick in the 3D view picks that instance and scrolls to it; rc.20's fix for this never took effect.",
 			"CloudEffect draws its CloudLayers and Overcast with no Clouds under Terrain, with them off, or with their Cover too low: a sky of one's own no longer needs Terrain's Clouds showing.",

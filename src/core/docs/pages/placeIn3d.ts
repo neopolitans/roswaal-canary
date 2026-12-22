@@ -523,7 +523,10 @@ export function placeEditorRenderingPage(): DocPage {
 					],
 					["23", "Realtime light objects: every pixel lit by each light, in any LightingStyle"],
 					["24", "Realtime ambient lighting: Realtime on every screen"],
-					["25", "Roswaal fixes: Thin walls block sky, and Transparent parts show Highlight"],
+					[
+						"25",
+						"Roswaal fixes: Thin walls block sky, Transparent parts show Highlight, and Textured grass",
+					],
 				],
 			},
 			{ t: "h", level: 2, text: "Switches" },
@@ -635,7 +638,8 @@ export function placeEditorRenderingPage(): DocPage {
 				text:
 					"These change the picture from Studio's on purpose, and start off. **Thin walls block " +
 					"sky** keeps closed rooms dark whatever their walls' thickness; Studio lets the sky " +
-					"through walls thinner than 4 studs.",
+					"through walls thinner than 4 studs. **Textured grass** draws Terrain's grass blades " +
+					"in the Grass material's texture; Studio draws them in flat colour.",
 			},
 			{
 				t: "p",

@@ -24,6 +24,10 @@ export const RELEASES_1_1: Release[] = [
 			"DataModel opened after a pick in the 3D view picks that instance and scrolls to it; rc.20's fix for this never took effect.",
 			"CloudEffect draws its CloudLayers and Overcast with no Clouds under Terrain, with them off, or with their Cover too low: a sky of one's own no longer needs Terrain's Clouds showing.",
 			"A picked Folder, such as the one a model file inserts, moves, turns and scales the parts and models in it as one, and a tap on a handle no longer picks what is under it. Edit Pivot is greyed for a Folder, which has no pivot.",
+			"Textured grass, a Roswaal fix in Rendering, on at Level 25: Terrain's grass blades in the Grass material's texture.",
+		],
+		fixed: [
+			"Terrain's grass matches Studio's: large flat blades in the Grass colour, untextured, darker at the root, as tall as Studio's for the GrassLength, and drawn to 240 studs from Level 15, 120 on a touch screen.",
 		],
 		affects: ["editor", "docs"],
 	},

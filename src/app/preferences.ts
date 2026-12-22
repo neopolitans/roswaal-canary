@@ -287,6 +287,11 @@ export interface Preferences {
 	 */
 	numberRepeatedNames: boolean;
 	/**
+	 * Deleting instances asks first. Off unless asked for: a deletion is one
+	 * step to undo. One that unlinks project files' scripts always asks.
+	 */
+	askBeforeDelete: boolean;
+	/**
 	 * The editor's 1.2.0 layout: the Build button in place of the compile
 	 * group, and each tab's analysis dot. On by default in canary builds,
 	 * where it is being tried, and off everywhere else until 1.2.0 ships it.
@@ -552,6 +557,7 @@ export const DEFAULTS: Preferences = {
 	modifyDataModel: false,
 	fastExport: false,
 	numberRepeatedNames: false,
+	askBeforeDelete: false,
 	nextLayout: IS_CANARY,
 	roswaalObjects: true,
 	sketchbookEffect: true,
@@ -730,6 +736,10 @@ export function readPreferences(): Preferences {
 			typeof stored.numberRepeatedNames === "boolean"
 				? stored.numberRepeatedNames
 				: DEFAULTS.numberRepeatedNames,
+		askBeforeDelete:
+			typeof stored.askBeforeDelete === "boolean"
+				? stored.askBeforeDelete
+				: DEFAULTS.askBeforeDelete,
 		// Canary's alone: the daemon serves stable and canary from one address, so
 		// a choice stored under canary would otherwise turn the layout on in a
 		// stable build, which has no switch to turn it off.

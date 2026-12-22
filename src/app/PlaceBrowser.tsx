@@ -466,6 +466,8 @@ export interface PlaceBrowserProps {
 	written?: string | null;
 	/** Enable Place Editing is on: instances are added, deleted, moved and duplicated here. */
 	editable?: boolean;
+	/** Settings › Place Editor › Ask before deleting. */
+	askBeforeDelete?: boolean;
 	/** Asks before the first change to the place; resolves to whether to go on. */
 	confirmEdit?: (studio: boolean) => Promise<boolean>;
 	/** For the confirmation a deletion asks. */
@@ -1532,9 +1534,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				ask,
 				one: (body) => change(body, place),
 				many: (bodies, label) => changeMany(bodies, place, label),
+				confirm: props.askBeforeDelete === true,
 			});
 		},
-		[nodes, place, ask, begin, file, change, changeMany],
+		[nodes, place, ask, begin, file, change, changeMany, props.askBeforeDelete],
 	);
 
 	// Delete and Properties asked for from the 3D view's menu (placeActions.ts),

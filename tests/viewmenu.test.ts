@@ -382,6 +382,35 @@ describe("Delete from either menu", () => {
 		expect(calls).toEqual(["begin", "ask", "one"]);
 	});
 
+	it("asks only with Ask before deleting on, or where project files' scripts are unlinked", async () => {
+		const calls: string[] = [];
+		const how = (confirm: boolean) => ({
+			begin: async () => true,
+			ask: async () => {
+				calls.push("ask");
+				return true;
+			},
+			one: async () => {
+				calls.push("one");
+			},
+			many: async () => {
+				calls.push("many");
+			},
+			confirm,
+		});
+		const plain = planned(deletePlan(NODES, classOf, SCRIPTS, [3]));
+		expect(await deleteInstances(plain, "place.rbxl", how(false))).toBe("deleted");
+		expect(calls).toEqual(["one"]);
+		calls.length = 0;
+		expect(await deleteInstances(plain, "place.rbxl", how(true))).toBe("deleted");
+		expect(calls).toEqual(["ask", "one"]);
+		// A linked script's file loses its link: asked whatever the setting.
+		calls.length = 0;
+		const linked = planned(deletePlan(NODES, classOf, { 3: "src/Wheel.luau" }, [3]));
+		expect(await deleteInstances(linked, "place.rbxl", how(false))).toBe("deleted");
+		expect(calls).toEqual(["ask", "one"]);
+	});
+
 	it("sends several as one step to undo, which puts them back last first", async () => {
 		const plan = planned(deletePlan(NODES, classOf, SCRIPTS, [4, 3]));
 		const sent: { stamp: string; body: PlaceInstanceChange }[] = [];

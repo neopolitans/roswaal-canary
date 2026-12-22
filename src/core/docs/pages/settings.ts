@@ -71,7 +71,7 @@ export function settingsPage(): DocPage {
 					[
 						"**Place Editor**",
 						"This browser",
-						"Changing a place: Enable Place Editing, Number repeated names and Fast Export; and, while the Place Editor extension is on, the selection outline, Hidden edges, Alt-click and Gizmo size",
+						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Hidden edges, Alt-click and Gizmo size",
 					],
 					["**Themes**", "This browser", "The colour scheme"],
 					["**Docs**", "This browser", "The docs' font and the size of their pictures"],
@@ -281,6 +281,10 @@ export function settingsPage(): DocPage {
 					[
 						"Fast Export",
 						"Off by default. Save and Export read a binary place whole and check it matches the place shown before writing it. On, they check only that the file is whole: faster on a large place, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made. An XML place is always read whole.",
+					],
+					[
+						"Ask before deleting",
+						"Off by default: deleting instances, from DataModel, the 3D view's menu or the Delete key, takes them at once, as one step to undo. On, it asks first. Instances whose scripts are linked to project files always ask, as those links are the project's.",
 					],
 					[
 						"Number repeated names",

@@ -1308,6 +1308,17 @@ function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
 						label={prefs.numberRepeatedNames ? "Numbered" : "Names left the same"}
 					/>
 				</Row>
+				<Row
+					label="Ask before deleting"
+					setting="askBeforeDelete"
+					help="Deleting instances asks first. Off, they go at once, as one step to undo. Instances whose scripts are linked to project files always ask."
+				>
+					<Toggle
+						on={prefs.askBeforeDelete}
+						onChange={(on) => onPrefs({ askBeforeDelete: on })}
+						label={prefs.askBeforeDelete ? "Asks first" : "Deletes at once"}
+					/>
+				</Row>
 			</Group>
 
 			<Group title="Saving">

@@ -115,10 +115,17 @@ export async function deleteInstances(
 		ask: (request: DialogRequest) => Promise<DialogResult>;
 		one: (body: PlaceInstanceChange) => Promise<void>;
 		many: (bodies: PlaceInstanceChange[], label: string) => Promise<void>;
+		/**
+		 * Whether to ask first: Settings › Place Editor › Ask before deleting.
+		 * Left out, it asks. A deletion that unlinks project files' scripts
+		 * always asks, as those links are the project's, not the place's.
+		 */
+		confirm?: boolean;
 	},
 ): Promise<"editing off" | "declined" | "deleted"> {
 	if (!(await how.begin())) return "editing off";
-	if ((await how.ask(deleteQuestion(plan, file))) !== true) return "declined";
+	const asks = how.confirm !== false || plan.owners.length > 0;
+	if (asks && (await how.ask(deleteQuestion(plan, file))) !== true) return "declined";
 	if (plan.bodies.length === 1) await how.one(plan.bodies[0]);
 	else await how.many(plan.bodies, deleteLabel(plan));
 	return "deleted";

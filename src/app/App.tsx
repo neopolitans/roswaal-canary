@@ -3861,6 +3861,7 @@ export function App() {
 											placeOpen={placeDoc !== null}
 											written={placeWritten}
 											editable={prefs.modifyDataModel}
+											askBeforeDelete={prefs.askBeforeDelete}
 											confirmEdit={confirmTreeEdit}
 											ask={ask}
 											onChanged={setPlaceWritten}
@@ -3912,6 +3913,7 @@ export function App() {
 											placeOpen={placeDoc !== null}
 											written={placeWritten}
 											editable={prefs.modifyDataModel}
+											askBeforeDelete={prefs.askBeforeDelete}
 											confirmEdit={confirmTreeEdit}
 											ask={ask}
 											onChanged={setPlaceWritten}

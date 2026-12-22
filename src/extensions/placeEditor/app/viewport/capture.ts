@@ -135,35 +135,126 @@ export function captureFileName(place: string, at: Date, ext: string): string {
 	return `${safe || "Roswaal"} ${day} ${time}.${ext}`;
 }
 
-/** What a video is recorded as: MediaRecorder's type, and the file's extension. */
+/** What a video is recorded as: its type with the codec, and the file's extension. */
 export interface VideoType {
 	mime: string;
 	ext: "webm" | "mp4";
 }
 
-/**
- * Asked in this order: WebM with VP9 then VP8, which Chrome, Edge and
- * Firefox record; MP4 with H.264, which Safari records; then either
- * container with whatever codec the browser picks.
- */
-const VIDEO_TYPES: readonly VideoType[] = [
-	{ mime: "video/webm;codecs=vp9", ext: "webm" },
-	{ mime: "video/webm;codecs=vp8", ext: "webm" },
-	{ mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-	{ mime: "video/webm", ext: "webm" },
-	{ mime: "video/mp4", ext: "mp4" },
+/** A video's file, as the menu offers it: Automatic picks per device. */
+export type VideoFormat = "auto" | "mp4" | "webm";
+
+export const VIDEO_FORMATS: readonly (readonly [VideoFormat, string])[] = [
+	["auto", "Automatic"],
+	["mp4", "MP4"],
+	["webm", "WebM"],
 ];
 
-/** The first type the browser records (`MediaRecorder.isTypeSupported`), or null where it records none. */
-export function videoType(supported: (mime: string) => boolean): VideoType | null {
-	for (const type of VIDEO_TYPES) {
-		try {
-			if (supported(type.mime)) return type;
-		} catch {
-			// A browser that throws for a type it does not know: not that one.
-		}
+/**
+ * What MediaRecorder is asked for, in this order: MP4 with H.264, which
+ * every Apple device and most others encode in hardware; then WebM with
+ * VP9 and VP8, which Chrome 103, Edge and Firefox record, in software on
+ * most devices; then either container with the browser's own codec.
+ * WebM came first until rc.20, and Safari records WebM too since 18.4:
+ * an iPad recorded VP9 in software.
+ */
+const VIDEO_TYPES: readonly VideoType[] = [
+	{ mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+	{ mime: "video/mp4;codecs=avc1", ext: "mp4" },
+	{ mime: "video/webm;codecs=vp9", ext: "webm" },
+	{ mime: "video/webm;codecs=vp8", ext: "webm" },
+	{ mime: "video/mp4", ext: "mp4" },
+	{ mime: "video/webm", ext: "webm" },
+];
+
+/** Whether a browser says yes to a type: false where it throws for one it does not know. */
+function says(supported: (mime: string) => boolean, mime: string): boolean {
+	try {
+		return supported(mime) === true;
+	} catch {
+		return false;
 	}
-	return null;
+}
+
+/** Every type MediaRecorder records here (`MediaRecorder.isTypeSupported`) in `format`, best first. */
+export function videoTypes(
+	supported: (mime: string) => boolean,
+	format: VideoFormat = "auto",
+): VideoType[] {
+	return VIDEO_TYPES.filter(
+		(type) => (format === "auto" || type.ext === format) && says(supported, type.mime),
+	);
+}
+
+/** The first type the browser records, or null where it records none. */
+export function videoType(
+	supported: (mime: string) => boolean,
+	format: VideoFormat = "auto",
+): VideoType | null {
+	return videoTypes(supported, format)[0] ?? null;
+}
+
+/** How a device says it would encode a type (MediaCapabilities' encodingInfo): unknown where it says nothing. */
+export interface EncodeInfo {
+	smooth?: boolean;
+	powerEfficient?: boolean;
+}
+
+/**
+ * The types ranked by how the device encodes them: in hardware
+ * (`powerEfficient`) first, then smoothly, then as listed. A device that
+ * says nothing keeps the list's order.
+ */
+export function rankVideoTypes<T>(types: readonly T[], info: readonly (EncodeInfo | null)[]): T[] {
+	const score = (i: number) =>
+		(info[i]?.powerEfficient === false ? 2 : 0) + (info[i]?.smooth === false ? 1 : 0);
+	return types
+		.map((type, i) => ({ type, i, s: score(i) }))
+		.sort((a, b) => a.s - b.s || a.i - b.i)
+		.map((t) => t.type);
+}
+
+/**
+ * H.264's levels, as `avc1.PPCCLL` names them: the most 16 x 16 blocks in
+ * a frame, and in a second. A codec named at too low a level is refused at
+ * a larger size (Chrome's encoder says so); this names the least that fits.
+ */
+const AVC_LEVELS: readonly (readonly [level: number, frame: number, second: number])[] = [
+	[0x1e, 1620, 40_500],
+	[0x1f, 3600, 108_000],
+	[0x20, 5120, 216_000],
+	[0x28, 8192, 245_760],
+	[0x2a, 8704, 522_240],
+	[0x32, 22_080, 589_824],
+	[0x33, 36_864, 983_040],
+	[0x34, 36_864, 2_073_600],
+	[0x3c, 139_264, 4_177_920],
+	[0x3d, 139_264, 8_355_840],
+	[0x3e, 139_264, 16_711_680],
+];
+
+/** H.264's profiles, best first: High, Main, and Constrained Baseline, which every encoder takes. */
+const AVC_PROFILES = ["6400", "4D00", "42E0"] as const;
+
+/** The H.264 codecs WebCodecs is asked for at `size` and `rate`, best profile first; none past level 6.2. */
+export function avcCodecs(size: CaptureSize, rate: number): string[] {
+	const blocks = Math.ceil(size.width / 16) * Math.ceil(size.height / 16);
+	const level = AVC_LEVELS.find(
+		([, frame, second]) =>
+			blocks <= frame &&
+			blocks * Math.max(1, rate) <= second &&
+			// Neither side longer than the square the frame's blocks would make, eight times over.
+			Math.max(Math.ceil(size.width / 16), Math.ceil(size.height / 16)) <= Math.sqrt(8 * frame),
+	)?.[0];
+	if (level === undefined) return [];
+	const ll = level.toString(16).toUpperCase().padStart(2, "0");
+	return AVC_PROFILES.map((p) => `avc1.${p}${ll}`);
+}
+
+/** A size H.264 takes: each side even, one pixel off an odd one. */
+export function evenSize(size: CaptureSize): CaptureSize {
+	const even = (n: number) => Math.max(2, Math.floor(Math.max(1, Math.round(n)) / 2) * 2);
+	return { width: even(size.width), height: even(size.height) };
 }
 
 /** "WebM, VP9": the container and the codec asked for, or the container alone where the browser picks. */
@@ -212,55 +303,109 @@ export function videoSize(choice: VideoChoice, view: CaptureSize): CaptureSize {
 	return h > w ? { width: named.height, height: named.width } : { ...named };
 }
 
-export const VIDEO_RATES = [24, 30, 60] as const;
-export type VideoRate = (typeof VIDEO_RATES)[number];
+/** A video's frames a second, as the menu offers them: Match view takes every frame the view draws. */
+export type VideoRate = "view" | 24 | 30 | 60;
+
+export const VIDEO_RATES: readonly (readonly [VideoRate, string])[] = [
+	["view", "Match view"],
+	[24, "24 fps"],
+	[30, "30 fps"],
+	[60, "60 fps"],
+];
+
+/** The most frames a second a video holds, whatever the display's rate. */
+export const MOST_VIDEO_RATE = 60;
 
 /**
- * The frames a second a video gets: the rate chosen, or the display's
- * where that is lower, since the view is drawn once for each of the
- * display's frames and no oftener. A rate measured a frame or two short
- * (59.94 for 60) is the rate chosen.
+ * The frames a second a video gets at most: the rate chosen, or the
+ * display's where that is lower, since the view is drawn once for each of
+ * the display's frames and no oftener; Match view, the display's, up to
+ * MOST_VIDEO_RATE. `display` is the display's own rate (not the view's,
+ * which is slower while it draws only now and then). A rate measured a
+ * frame or two short (59.94 for 60) is the rate chosen.
  */
-export function videoRate(chosen: number, display: number): number {
+export function videoRate(chosen: VideoRate, display: number): number {
 	const shown = Math.round(display);
-	return Number.isFinite(shown) && shown > 0 && shown < chosen - 2 ? shown : chosen;
+	const most = Number.isFinite(shown) && shown > 0 ? shown : MOST_VIDEO_RATE;
+	if (chosen === "view") return most > MOST_VIDEO_RATE - 3 ? MOST_VIDEO_RATE : most;
+	return most < chosen - 2 ? most : chosen;
 }
 
-/** How many bits a video is given: Standard for sharing, High for keeping, Max for editing after. */
-export type VideoQuality = "standard" | "high" | "max";
+/**
+ * Which frames drawn a video takes, at `rate` a second at most: every one
+ * where the view draws no faster, and otherwise one each 1 / rate seconds,
+ * keeping that on average. A frame up to a quarter of its time early
+ * counts as on time, so a display's own 60 is all of 60.
+ */
+export class FramePicker {
+	private due = Number.NEGATIVE_INFINITY;
+
+	constructor(private readonly rate: number) {}
+
+	/** Whether the frame drawn at `now` (ms) is taken. */
+	takes(now: number): boolean {
+		const every = 1000 / Math.max(1, this.rate);
+		if (now < this.due - every / 4) return false;
+		// Fallen more than a frame behind (a stall, a hidden tab): counted from now.
+		this.due = now - this.due > every ? now + every : this.due + every;
+		return true;
+	}
+}
+
+/** How many bits a video is given: Standard for sharing, High for keeping, Max for editing after; Automatic per device. */
+export type VideoQuality = "auto" | "standard" | "high" | "max";
 
 export const VIDEO_QUALITIES: readonly (readonly [VideoQuality, string])[] = [
+	["auto", "Automatic"],
 	["standard", "Standard"],
 	["high", "High"],
 	["max", "Max"],
 ];
 
+/**
+ * The quality a choice comes to: Automatic is High where the device
+ * encodes in hardware or does not say, and Standard where it says it
+ * encodes in software, which keeps up better with fewer bits.
+ */
+export function videoQuality(
+	chosen: VideoQuality,
+	hardware: boolean | null,
+): Exclude<VideoQuality, "auto"> {
+	if (chosen !== "auto") return chosen;
+	return hardware === false ? "standard" : "high";
+}
+
 /** Bits for each pixel of each frame. */
-const QUALITY_BITS: Record<VideoQuality, number> = { standard: 0.05, high: 0.1, max: 0.2 };
+const QUALITY_BITS: Record<Exclude<VideoQuality, "auto">, number> = {
+	standard: 0.05,
+	high: 0.1,
+	max: 0.2,
+};
 
 /**
  * A video's bits a second. High is a tenth of a bit for each pixel of each
  * frame, which is 12 Mbit/s at 1920 x 1080 and 60 frames a second, kept
  * between 4 and 40; Standard is half of all that, and Max twice. A
- * browser's own default is 2.5 Mbit/s whatever the size.
+ * browser's own default is 2.5 Mbit/s whatever the size. Automatic: High.
  */
 export function videoBitrate(
 	size: CaptureSize,
 	rate: number,
 	quality: VideoQuality = "high",
 ): number {
-	const share = QUALITY_BITS[quality];
+	const share = QUALITY_BITS[quality === "auto" ? "high" : quality];
 	const k = share / QUALITY_BITS.high;
 	const bits = size.width * size.height * rate * share;
 	return Math.round(Math.min(40_000_000 * k, Math.max(4_000_000 * k, bits)));
 }
 
-/** "1920 × 1080 · 60 fps · High · WebM, VP9": what a recording is, for the menu and the badge. */
+/** "1920 × 1080 · 60 fps · High · MP4, H.264": what a recording is, for the menu and the badge. */
 export function videoSaid(of: {
 	size: CaptureSize;
-	rate: number;
-	/** The display's frames a second, as measured. */
+	rate: VideoRate;
+	/** The display's frames a second. */
 	display: number;
+	/** As recorded: Automatic already settled (videoQuality). */
 	quality: VideoQuality;
 	type: VideoType;
 }): string {
@@ -268,7 +413,11 @@ export function videoSaid(of: {
 	const quality = VIDEO_QUALITIES.find(([id]) => id === of.quality)?.[1] ?? "";
 	return [
 		sizeText(of.size),
-		rate < of.rate ? `${rate} fps, this display's rate` : `${rate} fps`,
+		of.rate === "view"
+			? `Up to ${rate} fps`
+			: rate < of.rate
+				? `${rate} fps, this display's rate`
+				: `${rate} fps`,
 		quality,
 		videoTypeText(of.type),
 	].join(" · ");
@@ -423,6 +572,8 @@ export interface CaptureChoices {
 	custom: CustomSize;
 	format: StillFormat;
 	video: VideoChoice;
+	/** A video's file: Automatic, MP4 or WebM. */
+	videoFormat: VideoFormat;
 	rate: VideoRate;
 	quality: VideoQuality;
 	countdown: boolean;
@@ -436,8 +587,9 @@ export const CAPTURE_DEFAULTS: CaptureChoices = {
 	custom: { width: 1920, height: 1080, keep: true, lead: "width" },
 	format: "png",
 	video: "view",
-	rate: 60,
-	quality: "high",
+	videoFormat: "auto",
+	rate: "view",
+	quality: "auto",
 	countdown: true,
 };
 
@@ -477,7 +629,8 @@ export function readCaptureChoices(text: string | null): CaptureChoices {
 		},
 		format: among(got.format, ids(STILL_FORMATS), d.format),
 		video: among(got.video, ids(VIDEO_CHOICES), d.video),
-		rate: among(got.rate, VIDEO_RATES, d.rate),
+		videoFormat: among(got.videoFormat, ids(VIDEO_FORMATS), d.videoFormat),
+		rate: among(got.rate, ids(VIDEO_RATES), d.rate),
 		quality: among(got.quality, ids(VIDEO_QUALITIES), d.quality),
 		countdown: typeof got.countdown === "boolean" ? got.countdown : d.countdown,
 	};

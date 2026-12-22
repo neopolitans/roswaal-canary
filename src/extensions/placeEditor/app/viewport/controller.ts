@@ -68,15 +68,23 @@ import {
 	fittedRect,
 	type StillFormat,
 	stillType,
+	type VideoFormat,
 	type VideoQuality,
 	type VideoRate,
 	type VideoType,
-	videoBitrate,
-	videoRate,
-	videoType,
 	viewNdc,
 	viewPixel,
 } from "./capture.js";
+import {
+	browserVideoEnv,
+	encoderRecording,
+	planVideo,
+	streamRecording,
+	type VideoAsk,
+	type VideoPlan,
+	type VideoRecording,
+	videoFormats,
+} from "./videoRecord.js";
 import {
 	DepthChoice,
 	keepDepth,
@@ -4863,10 +4871,8 @@ export class ViewportController {
 			// Capped, or Steady halved: not yet this frame's turn, so the next one is asked again.
 			// A video's own rate where the cap is under it: its frames are the view's.
 			const capped = this.options.frameRate;
-			const rate =
-				this.recorder && typeof capped === "number" && capped < this.recorder.rate
-					? this.recorder.rate
-					: capped;
+			const own = this.recorder?.rate ?? null;
+			const rate = own !== null && typeof capped === "number" && capped < own ? own : capped;
 			// Steady measures the display's refresh from every frame it offers.
 			if (rate === "steady") this.steady.offered(now);
 			// And the 30 Hz hold is read from them too: Unlimited's are not the display's.
@@ -4935,6 +4941,7 @@ export class ViewportController {
 			if (depthPath) this.view.setDepthPath?.(depthPath, depthPath);
 			else this.applyDepthPaths();
 			this.drawOnce(now, true);
+			this.videoFrame(now);
 			if (rate === "steady") this.steady.drawn(now, timed);
 			const dynamic =
 				!lowered &&
@@ -6625,12 +6632,14 @@ export class ViewportController {
 
 	/** The video being recorded: see startRecording. */
 	private recorder: {
-		rec: MediaRecorder;
-		stream: MediaStream;
-		type: VideoType;
-		/** Frames a second, as recorded. */
-		rate: number;
-		done: Promise<Blob>;
+		rec: VideoRecording;
+		/**
+		 * The frames a second the view is drawn at at least, whatever Frame
+		 * rate caps it to; null (Match view), as the view is drawn.
+		 */
+		rate: number | null;
+		/** MediaRecorder's way, should WebCodecs' fail before its first frame. */
+		fallback: VideoPlan | null;
 	} | null = null;
 	/** A video's size while it is counted down to and recorded, where it is not the view's: see fitTargets. */
 	private recSize: CaptureSize | null = null;
@@ -6650,9 +6659,17 @@ export class ViewportController {
 		return !!this.view?.setRecordTarget;
 	}
 
-	/** The display's frames a second, as seen from the frames drawn: 60 until some are. */
+	/**
+	 * The display's frames a second: its fastest pace seen, on this visit or
+	 * kept from one before, 30 while the browser holds it there (Low Power
+	 * Mode), and 60 until one is seen. Not the view's rate, which is slower
+	 * while it draws only now and then: a video's rate was capped by that
+	 * until rc.20, and an iPad recorded 12 frames a second.
+	 */
 	displayRate(): number {
-		return Math.round(1000 / this.refresh.period());
+		if (this.pace.capped) return 30;
+		const fastest = this.pace.fastest ?? this.keptPace;
+		return fastest !== null && fastest > 0 ? Math.round(1000 / fastest) : 60;
 	}
 
 	/**
@@ -6723,79 +6740,143 @@ export class ViewportController {
 		if (this.state.capture?.kind === "countdown") this.disarm();
 	}
 
-	/** What this browser records the view as; null where it records none. */
-	videoType(): VideoType | null {
-		if (typeof MediaRecorder === "undefined") return null;
-		if (typeof HTMLCanvasElement.prototype.captureStream !== "function") return null;
-		return videoType((mime) => MediaRecorder.isTypeSupported(mime));
+	/** Whether this browser records video at all: WebCodecs, or MediaRecorder with a canvas's stream. */
+	canRecord(): boolean {
+		const env = browserVideoEnv();
+		return !!env.encoderSupports || !!env.recorderSupports;
+	}
+
+	/** A recording asked for now, from the canvas it would be read from. */
+	private videoAsk(asked: {
+		format: VideoFormat;
+		rate: VideoRate;
+		quality: VideoQuality;
+		size?: CaptureSize | null;
+	}): VideoAsk | null {
+		const canvas = this.canvas;
+		if (!canvas) return null;
+		const own = asked.size && this.view?.setRecordTarget ? asked.size : null;
+		return {
+			format: asked.format,
+			rate: asked.rate,
+			quality: asked.quality,
+			size: own ?? { width: canvas.width, height: canvas.height },
+			display: this.displayRate(),
+		};
+	}
+
+	/** How a video asked for now would be recorded, and the formats offered here: for the menu. */
+	async videoPlan(asked: {
+		format: VideoFormat;
+		rate: VideoRate;
+		quality: VideoQuality;
+		size?: CaptureSize | null;
+	}): Promise<{ plan: VideoPlan | null; formats: VideoFormat[] }> {
+		const ask = this.videoAsk(asked);
+		if (!ask) return { plan: null, formats: ["auto"] };
+		const env = browserVideoEnv();
+		const [plan, formats] = await Promise.all([planVideo(ask, env), videoFormats(ask, env)]);
+		return { plan, formats };
 	}
 
 	/**
 	 * Records the view as it is drawn, the editor's marks hidden, until
 	 * stopRecording: at `size` (armRecording, done here unless a countdown
-	 * already has), at `rate` frames a second or the display's where that is
-	 * fewer, with `quality`'s bits. A frame is drawn every time meanwhile
-	 * (see redraw's callback), at the video's rate at least whatever Frame
-	 * rate caps the view to: a still view draws none otherwise, and the
-	 * stream would hold one frame.
+	 * already has), in `format`, at `rate` frames a second at most, with
+	 * `quality`'s bits, encoded as this device does best (planVideo). A
+	 * frame is drawn every time meanwhile (see redraw's callback), at the
+	 * video's rate at least whatever Frame rate caps the view to, or as the
+	 * view is capped with Match view: a still view draws none otherwise,
+	 * and the video would hold one frame. Resolves once it has begun, or at
+	 * once where the countdown's view was put back meanwhile.
 	 */
-	startRecording(asked: {
+	async startRecording(asked: {
+		format: VideoFormat;
 		rate: VideoRate;
+		quality: VideoQuality;
 		size?: CaptureSize | null;
-		quality?: VideoQuality;
-	}): void {
-		const type = this.videoType();
+	}): Promise<void> {
 		if (!this.view || !this.canvas) throw new Error("Nothing is drawn yet");
-		if (!type) throw new Error("This browser records no video");
 		if (this.state.capture?.kind !== "countdown") this.armRecording(asked.size ?? null);
 		const canvas = this.recCanvas ?? this.canvas;
-		const rate = videoRate(asked.rate, this.displayRate());
-		let stream: MediaStream;
-		let rec: MediaRecorder;
+		const env = browserVideoEnv();
+		let plan: VideoPlan | null;
+		let fallback: VideoPlan | null = null;
+		const ask: VideoAsk = {
+			format: asked.format,
+			rate: asked.rate,
+			quality: asked.quality,
+			size: { width: canvas.width, height: canvas.height },
+			display: this.displayRate(),
+		};
 		try {
-			stream = canvas.captureStream(rate);
-			rec = new MediaRecorder(stream, {
-				mimeType: type.mime,
-				videoBitsPerSecond: videoBitrate(
-					{ width: canvas.width, height: canvas.height },
-					rate,
-					asked.quality,
-				),
-			});
+			plan = await planVideo(ask, env);
+			if (plan?.engine === "webcodecs")
+				fallback = await planVideo(ask, { ...env, encoderSupports: undefined });
 		} catch (err) {
-			this.disarm();
+			if (this.state.capture?.kind === "countdown") this.disarm();
 			throw err;
 		}
-		const chunks: Blob[] = [];
-		rec.ondataavailable = (e) => {
-			if (e.data.size > 0) chunks.push(e.data);
-		};
-		const done = new Promise<Blob>((resolve) => {
-			const end = () => resolve(new Blob(chunks, { type: type.mime.split(";")[0] }));
-			rec.onstop = end;
-			// What was recorded until then is still a file.
-			rec.onerror = end;
-		});
-		// A piece a second, so a long video is not one piece held by the recorder.
-		rec.start(1000);
-		this.recorder = { rec, stream, type, rate, done };
+		// Cancelled, or the view gone, while the browser was asked.
+		if (this.state.capture?.kind !== "countdown" || (this.recCanvas ?? this.canvas) !== canvas)
+			return;
+		let rec: VideoRecording;
+		try {
+			if (!plan) throw new Error("This browser records no video");
+			rec = plan.engine === "webcodecs" ? encoderRecording(plan) : streamRecording(plan, canvas);
+		} catch (err) {
+			if (plan?.engine === "webcodecs" && fallback) {
+				rec = streamRecording(fallback, canvas);
+				fallback = null;
+			} else {
+				this.disarm();
+				throw err;
+			}
+		}
+		this.recorder = { rec, rate: asked.rate === "view" ? null : rec.plan.rate, fallback };
 		this.set({ capture: { kind: "video", since: Date.now() } });
 		this.redraw(true);
 	}
 
+	/**
+	 * A frame drawn while a video is recorded: to the recording. WebCodecs'
+	 * failing before its first frame (a canvas it cannot read): MediaRecorder
+	 * from then on.
+	 */
+	private videoFrame(now: number): void {
+		const r = this.recorder;
+		const canvas = this.recCanvas ?? this.canvas;
+		if (!r || !canvas) return;
+		r.rec.frame(canvas, now);
+		if (r.rec.broken && r.rec.frames === 0 && r.fallback) {
+			void r.rec.stop().catch(() => undefined);
+			try {
+				r.rec = streamRecording(r.fallback, canvas);
+			} catch {
+				// Nothing records: Stop saves nothing.
+			}
+			r.fallback = null;
+		}
+	}
+
 	/** Ends the recording: the video, and what it was recorded as. Null with none under way. */
-	async stopRecording(): Promise<{ blob: Blob; type: VideoType } | null> {
+	async stopRecording(): Promise<{
+		blob: Blob;
+		type: VideoType;
+		/** Frames a second in the file, where known (WebCodecs). */
+		fps: number | null;
+	} | null> {
 		const r = this.recorder;
 		if (!r) return null;
 		this.recorder = null;
-		if (r.rec.state !== "inactive") r.rec.stop();
+		const ending = r.rec.stop();
 		// The view at its own size again at once, not after the file is put
 		// together: the view may be going (dropRecording), and its next frame
 		// must be one its own canvas takes.
 		this.disarm();
-		const blob = await r.done;
-		for (const track of r.stream.getTracks()) track.stop();
-		return { blob, type: r.type };
+		const got = await ending;
+		const fps = got.frames !== null && got.seconds > 0 ? got.frames / got.seconds : null;
+		return { blob: got.blob, type: got.type, fps };
 	}
 
 	/** The view is going: a recording under way ends, kept by no one, and a countdown's view is put back. */

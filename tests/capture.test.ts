@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readPreferences } from "../src/app/preferences.js";
 import {
+	avcCodecs,
 	CAPTURE_DEFAULTS,
 	CAPTURE_HIDES,
 	CAPTURE_LONGEST,
@@ -21,17 +22,23 @@ import {
 	containScale,
 	countdown,
 	customSize,
+	evenSize,
+	FramePicker,
 	fittedRect,
 	JPEG_QUALITY,
+	MOST_VIDEO_RATE,
+	rankVideoTypes,
 	readCaptureChoices,
 	type StillHost,
 	sizeText,
 	stillType,
 	videoBitrate,
+	videoQuality,
 	videoRate,
 	videoSaid,
 	videoSize,
 	videoType,
+	videoTypes,
 	videoTypeText,
 	viewNdc,
 	viewPixel,
@@ -140,22 +147,83 @@ describe("what a video is recorded as", () => {
 		(mime: string) =>
 			types.includes(mime);
 
-	it("is WebM with VP9 where the browser records it, then VP8", () => {
-		expect(
-			videoType(only("video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4")),
-		).toEqual({ mime: "video/webm;codecs=vp9", ext: "webm" });
+	/** What each browser's MediaRecorder.isTypeSupported says yes to. */
+	const safari = only(
+		"video/mp4;codecs=avc1.42E01E",
+		"video/mp4;codecs=avc1",
+		"video/mp4",
+		// Safari 18.4 and later.
+		"video/webm;codecs=vp9",
+		"video/webm;codecs=vp8",
+		"video/webm",
+	);
+	const chrome103 = only("video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm");
+
+	it("is MP4 with H.264 first, which an iPad encodes in hardware, not VP9 in software", () => {
+		expect(videoType(safari)).toEqual({ mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" });
+		expect(videoType(only("video/mp4;codecs=avc1", "video/webm;codecs=vp9"))).toEqual({
+			mime: "video/mp4;codecs=avc1",
+			ext: "mp4",
+		});
+	});
+
+	it("is WebM with VP9 where there is no MP4 (Chrome 103, Firefox), then VP8", () => {
+		expect(videoType(chrome103)).toEqual({ mime: "video/webm;codecs=vp9", ext: "webm" });
 		expect(videoType(only("video/webm;codecs=vp8", "video/webm"))).toEqual({
 			mime: "video/webm;codecs=vp8",
 			ext: "webm",
 		});
+		expect(videoType(only("video/mp4"))).toEqual({ mime: "video/mp4", ext: "mp4" });
 	});
 
-	it("is MP4 where that is all the browser records", () => {
-		expect(videoType(only("video/mp4;codecs=avc1.42E01E", "video/mp4"))).toEqual({
-			mime: "video/mp4;codecs=avc1.42E01E",
-			ext: "mp4",
-		});
-		expect(videoType(only("video/mp4"))).toEqual({ mime: "video/mp4", ext: "mp4" });
+	it("is only the format chosen, where one is", () => {
+		expect(videoType(safari, "webm")).toEqual({ mime: "video/webm;codecs=vp9", ext: "webm" });
+		expect(videoType(safari, "mp4")?.ext).toBe("mp4");
+		expect(videoType(chrome103, "mp4")).toBeNull();
+		expect(videoTypes(safari, "webm").map((t) => t.mime)).toEqual([
+			"video/webm;codecs=vp9",
+			"video/webm;codecs=vp8",
+			"video/webm",
+		]);
+	});
+
+	it("is ranked by how the device says it encodes: hardware, then smooth, then as listed", () => {
+		const types = ["vp9", "vp8", "avc"];
+		expect(rankVideoTypes(types, [null, null, null])).toEqual(["vp9", "vp8", "avc"]);
+		expect(
+			rankVideoTypes(types, [
+				{ smooth: true, powerEfficient: false },
+				{ smooth: true, powerEfficient: false },
+				{ smooth: true, powerEfficient: true },
+			]),
+		).toEqual(["avc", "vp9", "vp8"]);
+		expect(
+			rankVideoTypes(types, [{ smooth: false, powerEfficient: false }, { smooth: true }, null]),
+		).toEqual(["vp8", "avc", "vp9"]);
+	});
+
+	it("names the least H.264 level that holds the size and rate, best profile first", () => {
+		expect(avcCodecs({ width: 1280, height: 720 }, 30)).toEqual([
+			"avc1.64001F",
+			"avc1.4D001F",
+			"avc1.42E01F",
+		]);
+		expect(avcCodecs({ width: 1920, height: 1080 }, 30)[0]).toBe("avc1.640028");
+		expect(avcCodecs({ width: 1920, height: 1080 }, 60)[0]).toBe("avc1.64002A");
+		// An 11-inch iPad's view, and a 12.9-inch one's, at 60.
+		expect(avcCodecs({ width: 2388, height: 1668 }, 60)[0]).toBe("avc1.640033");
+		expect(avcCodecs({ width: 2732, height: 2048 }, 30)[0]).toBe("avc1.640033");
+		expect(avcCodecs({ width: 2732, height: 2048 }, 60)[0]).toBe("avc1.640034");
+		expect(avcCodecs({ width: 3840, height: 2160 }, 60)[0]).toBe("avc1.640034");
+		expect(avcCodecs({ width: 8192, height: 4320 }, 60)[0]).toBe("avc1.64003D");
+		// Past every level: none.
+		expect(avcCodecs({ width: 16384, height: 16384 }, 60)).toEqual([]);
+	});
+
+	it("is encoded at even sides, one pixel off an odd one", () => {
+		expect(evenSize({ width: 2387, height: 1669 })).toEqual({ width: 2386, height: 1668 });
+		expect(evenSize({ width: 1920, height: 1080 })).toEqual({ width: 1920, height: 1080 });
+		expect(evenSize({ width: 1, height: 0 })).toEqual({ width: 2, height: 2 });
 	});
 
 	it("is nothing where the browser records none, or throws when asked", () => {
@@ -165,6 +233,14 @@ describe("what a video is recorded as", () => {
 				throw new Error("no");
 			}),
 		).toBeNull();
+	});
+
+	it("is High at Automatic, or Standard where the device encodes in software", () => {
+		expect(videoQuality("auto", true)).toBe("high");
+		expect(videoQuality("auto", null)).toBe("high");
+		expect(videoQuality("auto", false)).toBe("standard");
+		expect(videoQuality("max", false)).toBe("max");
+		expect(videoBitrate({ width: 1920, height: 1080 }, 60, "auto")).toBe(12_441_600);
 	});
 
 	it("has bits for its pixels, within bounds", () => {
@@ -216,6 +292,15 @@ describe("a video's size and rate", () => {
 		});
 	});
 
+	it("is the display's with Match view, up to 60", () => {
+		expect(videoRate("view", 60)).toBe(60);
+		expect(videoRate("view", 120)).toBe(MOST_VIDEO_RATE);
+		expect(videoRate("view", 59.94)).toBe(60);
+		expect(videoRate("view", 30)).toBe(30);
+		expect(videoRate("view", 50)).toBe(50);
+		expect(videoRate("view", Number.NaN)).toBe(60);
+	});
+
 	it("is the rate chosen, or the display's where that is lower", () => {
 		expect(videoRate(60, 60)).toBe(60);
 		expect(videoRate(60, 120)).toBe(60);
@@ -239,6 +324,43 @@ describe("a video's size and rate", () => {
 		expect(videoSaid({ size, rate: 60, display: 50, quality: "max", type })).toBe(
 			"1920 × 1080 · 50 fps, this display's rate · Max · WebM, VP9",
 		);
+		expect(
+			videoSaid({
+				size,
+				rate: "view",
+				display: 60,
+				quality: "standard",
+				type: { mime: "video/mp4;codecs=avc1.64002A", ext: "mp4" },
+			}),
+		).toBe("1920 × 1080 · Up to 60 fps · Standard · MP4, H.264");
+	});
+
+	it("takes every frame up to its rate, and one each 1 / rate beyond", () => {
+		const taken = (rate: number, hz: number, ms: number, jitter = 0) => {
+			const p = new FramePicker(rate);
+			let n = 0;
+			for (let i = 0; i * (1000 / hz) < ms; i++)
+				if (p.takes(i * (1000 / hz) + (i % 2 ? jitter : -jitter))) n++;
+			return n;
+		};
+		// A second at 60 Hz: all 60 at 60, half at 30, two in five at 24.
+		expect(taken(60, 60, 1000)).toBe(60);
+		expect(taken(60, 60, 1000, 2)).toBe(60);
+		expect(taken(30, 60, 1000)).toBe(30);
+		expect(taken(24, 60, 1000)).toBeGreaterThanOrEqual(23);
+		expect(taken(24, 60, 1000)).toBeLessThanOrEqual(25);
+		// A 120 Hz display: 60.
+		expect(taken(60, 120, 1000)).toBe(60);
+		// A view drawing 30 a second: all 30, whatever the rate.
+		expect(taken(60, 30, 1000)).toBe(30);
+	});
+
+	it("after a stall, counts on from the next frame rather than catching up", () => {
+		const p = new FramePicker(30);
+		expect(p.takes(0)).toBe(true);
+		expect(p.takes(500)).toBe(true);
+		expect(p.takes(516)).toBe(false);
+		expect(p.takes(533)).toBe(true);
 	});
 
 	it("is fitted whole inside a view of another shape", () => {
@@ -414,6 +536,7 @@ describe("the menu's choices, remembered", () => {
 			custom: { width: 1080, height: 1350, keep: false, lead: "height" as const },
 			format: "jpeg" as const,
 			video: "1440p" as const,
+			videoFormat: "webm" as const,
 			rate: 24 as const,
 			quality: "max" as const,
 			countdown: false,
@@ -429,6 +552,7 @@ describe("the menu's choices, remembered", () => {
 				custom: { width: -4, height: 99999, keep: "yes", lead: "depth" },
 				format: "webp",
 				video: "1080p",
+				videoFormat: "avi",
 				rate: 120,
 				quality: 3,
 				countdown: "on",

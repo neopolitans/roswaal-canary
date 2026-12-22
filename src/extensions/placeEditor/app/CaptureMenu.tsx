@@ -1,6 +1,6 @@
 /**
  * The 3D view's Capture: a screenshot at a chosen size, or a video of the
- * place at a chosen size, rate and quality, each saved as a file named for
+ * place at a chosen size, format, rate and quality, each saved as a file named for
  * the place and the time. The sizes, names, what a browser records, the
  * countdown and the choices remembered are `viewport/capture.ts`'s; the
  * frames are the controller's (`captureScreenshot`, `armRecording`,
@@ -21,18 +21,22 @@ import {
 	captureSize,
 	countdown,
 	customSize,
+	evenSize,
 	readCaptureChoices,
 	STILL_FORMATS,
 	sizeText,
 	stillType,
 	VIDEO_CHOICES,
+	VIDEO_FORMATS,
 	VIDEO_QUALITIES,
 	VIDEO_RATES,
+	type VideoFormat,
 	videoSaid,
 	videoSize,
 } from "./viewport/capture.js";
 import type { ViewportController, ViewportState } from "./viewport/controller.js";
 import { clockText } from "./viewport/statsOverlay.js";
+import type { VideoPlan } from "./viewport/videoRecord.js";
 
 /** Whether the browser copies a picture from a page. */
 function copies(): boolean {
@@ -63,6 +67,11 @@ export function useCapture(controller: ViewportController) {
 	/** What the recording under way is, for its badge. */
 	const [recordingAs, setRecordingAs] = useState("");
 	const uncount = useRef<(() => void) | null>(null);
+	/** How a video would be recorded now, and the formats offered: asked of the browser (replan). */
+	const [planned, setPlanned] = useState<{ plan: VideoPlan | null; formats: VideoFormat[] } | null>(
+		null,
+	);
+	const asking = useRef(0);
 
 	const choose = (patch: Partial<CaptureChoices>) =>
 		setChoices((was) => {
@@ -104,21 +113,48 @@ export function useCapture(controller: ViewportController) {
 		}
 	};
 
+	/** A video's size as chosen: null, the view's own. */
+	const videoAt = () => {
+		const view = controller.captureView();
+		if (!view) return { view, size: null };
+		const sized = controller.recordsAtSize() && choices.video !== "view";
+		return { view, size: sized ? videoSize(choices.video, view) : null };
+	};
+	/** Asks the browser how a video would be recorded with `of`'s choices, in a view of `of.view`. */
+	const replan = (
+		of: Pick<CaptureChoices, "video" | "videoFormat" | "rate" | "quality"> & { view: CaptureSize },
+	) => {
+		const sized = controller.recordsAtSize() && of.video !== "view";
+		const ticket = ++asking.current;
+		const asked = {
+			format: of.videoFormat,
+			rate: of.rate,
+			quality: of.quality,
+			size: sized ? videoSize(of.video, of.view) : null,
+		};
+		controller.videoPlan(asked).then(
+			(got) => {
+				if (asking.current === ticket) setPlanned(got);
+			},
+			() => {
+				if (asking.current === ticket) setPlanned({ plan: null, formats: ["auto"] });
+			},
+		);
+	};
 	/** What a recording would be now: its size (null, the view's own), and how the menu and the badge say it. */
 	const video = () => {
-		const view = controller.captureView();
-		const type = controller.videoType();
-		if (!view || !type) return null;
-		const sized = controller.recordsAtSize() && choices.video !== "view";
-		const size = sized ? videoSize(choices.video, view) : view;
+		const { view, size } = videoAt();
+		const plan = planned?.plan;
+		if (!view || !plan) return null;
+		const at = size ?? view;
 		const text = videoSaid({
-			size,
+			size: plan.engine === "webcodecs" ? evenSize(at) : at,
 			rate: choices.rate,
 			display: controller.displayRate(),
-			quality: choices.quality,
-			type,
+			quality: plan.quality,
+			type: plan.type,
 		});
-		return { size: sized ? size : null, text };
+		return { size, text };
 	};
 	/** The view made ready, the countdown where it is on, then the recording. False where none can begin. */
 	const record = (): boolean => {
@@ -135,11 +171,14 @@ export function useCapture(controller: ViewportController) {
 		const begin = () => {
 			uncount.current = null;
 			setCounting(null);
-			try {
-				controller.startRecording({ rate: choices.rate, size: of.size, quality: choices.quality });
-			} catch (err) {
-				setSaid(`Not recording: ${why(err)}`);
-			}
+			controller
+				.startRecording({
+					format: choices.videoFormat,
+					rate: choices.rate,
+					size: of.size,
+					quality: choices.quality,
+				})
+				.catch((err: unknown) => setSaid(`Not recording: ${why(err)}`));
 		};
 		if (choices.countdown)
 			uncount.current = countdown(COUNTDOWN_SECONDS, { tick: setCounting, done: begin });
@@ -167,7 +206,10 @@ export function useCapture(controller: ViewportController) {
 			setSaid("Nothing was recorded");
 			return;
 		}
-		await save(captureFileName(controller.placeFile, new Date(), got.type.ext), got.blob);
+		const name = captureFileName(controller.placeFile, new Date(), got.type.ext);
+		await save(name, got.blob);
+		// The frames a second the file holds, where known: what the device kept up with.
+		if (got.fps !== null) setSaid(`Saved as ${name} · ${Math.round(got.fps)} fps`);
 	};
 	return {
 		choices,
@@ -178,6 +220,8 @@ export function useCapture(controller: ViewportController) {
 		recordingAs,
 		save,
 		shoot,
+		planned,
+		replan,
 		video,
 		record,
 		cancel,
@@ -240,7 +284,7 @@ export function CapturePop({
 	const { choices, choose, last } = capture;
 	const view = controller.captureView();
 	// Asked of the browser only once the menu is open.
-	const records = useMemo(() => controller.videoType() !== null, [controller]);
+	const records = useMemo(() => controller.canRecord(), [controller]);
 	const custom = view ? customSize(choices.custom, view) : choices.custom;
 	const size = view ? captureSize(choices.size, view, custom) : null;
 	const side = (value: string, which: "width" | "height") => {
@@ -250,6 +294,16 @@ export function CapturePop({
 	};
 	const sized = controller.recordsAtSize();
 	const video = records ? capture.video() : null;
+	// How a video would be recorded, asked again whenever a choice it depends on changes.
+	const replanRef = useRef(capture.replan);
+	replanRef.current = capture.replan;
+	const { tab: shown, video: at, videoFormat, rate, quality } = choices;
+	const [vw, vh] = [view?.width ?? 0, view?.height ?? 0];
+	useEffect(() => {
+		if (records && shown === "video" && vw > 0 && vh > 0)
+			replanRef.current({ video: at, videoFormat, rate, quality, view: { width: vw, height: vh } });
+	}, [records, shown, at, videoFormat, rate, quality, vw, vh]);
+	const formats = capture.planned?.formats ?? ["auto"];
 	const tab = (id: CaptureChoices["tab"], text: string) => (
 		<button
 			type="button"
@@ -356,8 +410,14 @@ export function CapturePop({
 					off={sized ? undefined : { but: "view", title: "Needs the WebGPU renderer" }}
 				/>
 				<Pills
+					label="Format"
+					all={VIDEO_FORMATS.filter(([id]) => formats.includes(id) || id === choices.videoFormat)}
+					value={choices.videoFormat}
+					onChange={(id) => choose({ videoFormat: id })}
+				/>
+				<Pills
 					label="Frame rate"
-					all={VIDEO_RATES.map((r) => [r, `${r} fps`] as const)}
+					all={VIDEO_RATES}
 					value={choices.rate}
 					onChange={(rate) => choose({ rate })}
 				/>
@@ -376,7 +436,12 @@ export function CapturePop({
 					Count down {COUNTDOWN_SECONDS} seconds first
 				</label>
 				<div className="vp-capture-sum">
-					{records ? (video?.text ?? "") : "This browser records no video"}
+					{!records
+						? "This browser records no video"
+						: (video?.text ??
+							(capture.planned && choices.videoFormat !== "auto"
+								? `This browser records no ${choices.videoFormat === "mp4" ? "MP4" : "WebM"}`
+								: ""))}
 				</div>
 				<p className="vp-capture-note">
 					{sized

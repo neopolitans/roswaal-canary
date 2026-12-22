@@ -650,6 +650,7 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 			`place ${by.map((of) => of.length).join(", ")}; sky ${sky.length}`,
 			`on the flat wall ${flat.join(", ")}`,
 			`mean breadth ${breadth.map((b) => b.toFixed(1)).join(", ")} px`,
+			`mean length ${by.map((of) => (of.reduce((n, s) => n + s.long, 0) / of.length).toFixed(1)).join(", ")} px, of a frame ${H} high`,
 		]);
 		// Layers 1 lays the broadest alone, and SkyStrokes off none in the sky.
 		await v.frame(painted({ Layers: 1, SkyStrokes: false }), FRONT);

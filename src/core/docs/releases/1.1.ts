@@ -17,6 +17,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"The class picker's rows, groups and search are 44 points tall on a touch screen, and taller on a computer.",
+			"DataModel opened after a pick in the 3D view picks that instance and scrolls to it; rc.20's fix for this never took effect.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -1077,6 +1077,9 @@ export function App() {
 				: shown,
 		);
 		setPlaceWritten(stamp);
+		// A pick from before the change may name another instance now: a
+		// DataModel opened later does not take it (PlaceBrowser's reveal).
+		setPlaceReveal(null);
 	}, []);
 
 	// A drag in the place editor, written into the place as Properties' changes

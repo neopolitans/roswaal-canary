@@ -813,8 +813,14 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	};
 
 	// A reference followed in Properties, or a pick in the view: shown here, and there.
+	// Each request once, and a request made before the rows came -- the
+	// panel opened after a pick in the view -- as soon as they do: it was
+	// dropped, and DataModel opened at its top with nothing picked (the
+	// author, on an iPad, 22 Dec 2026).
+	const revealDone = useRef<typeof revealRequest>(null);
 	useEffect(() => {
-		if (!revealRequest || !nodes) return;
+		if (!revealRequest || !nodes || revealDone.current === revealRequest) return;
+		revealDone.current = revealRequest;
 		const { index, open = true } = revealRequest;
 		const many = revealRequest.selection?.filter((i) => i >= 0 && i < nodes.length);
 		if (many && many.length > 1) {
@@ -830,9 +836,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			reveal(index, open);
 			if (!open) onInspect(targetOf(index), false);
 		}
-		// Only a new request; `reveal` changes with every pick.
+		// Only a new request, or the rows' first coming; `reveal` changes with every pick.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [revealRequest]);
+	}, [revealRequest, !nodes]);
 
 	// Keep the picked row in view when it was picked from somewhere else.
 	useEffect(() => {
@@ -861,15 +867,17 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		});
 		watch.observe(tree);
 		return () => watch.disconnect();
-	}, [nodes === null]);
+	}, [!nodes]);
 
 	// Opened after something was picked elsewhere: what Properties shows is
 	// picked here too, once the tree has its rows, as a pick in the view would.
-	const loaded = nodes !== null;
+	const loaded = !!nodes;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only as the rows first come.
 	useEffect(() => {
 		if (!nodes || inspecting === null || inspecting >= nodes.length) return;
 		if (selectionRef.current.items.length > 0) return;
+		// A pick from the view, just taken as the rows came (above), comes first.
+		if (revealRequest && revealDone.current === revealRequest) return;
 		setSelection({ items: [inspecting], anchor: inspecting });
 		showRows([inspecting]);
 	}, [loaded]);

@@ -24,6 +24,7 @@ import {
 import { lowMemory, touchScreen } from "../../touch.js";
 import { cloudLayerCap } from "../viewport/clouds.js";
 import { LENS_FROM_LEVEL } from "../viewport/lens.js";
+import { PAINTERLY_FROM_LEVEL } from "../viewport/painterly.js";
 import { featureOn, passesOf, type RenderFeatures } from "../viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../viewport/sketchbook.js";
 import { SSR_FROM_LEVEL } from "../viewport/ssr.js";
@@ -79,6 +80,7 @@ export function effectsViewOf(
 		fromLevel: {
 			SSREffect: SSR_FROM_LEVEL,
 			SketchbookEffect: SKETCHBOOK_FROM_LEVEL,
+			PainterlyEffect: PAINTERLY_FROM_LEVEL,
 			CloudEffect: 1,
 			LensEffect: LENS_FROM_LEVEL,
 			// What falls; its surfaces from weather.ts's WEATHER_COVER_FROM_LEVEL.

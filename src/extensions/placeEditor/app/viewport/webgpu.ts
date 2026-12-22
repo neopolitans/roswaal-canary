@@ -160,6 +160,15 @@ import {
 	type OccupancyWrite,
 	occupancyWrites,
 } from "./occupancy.js";
+import {
+	destroyPainterlyTargets,
+	type PainterlyBuilt,
+	PainterlyPasses,
+	type PainterlyTargets,
+	painterlyDrawn,
+	painterlyTargets,
+	painterlyTargetsFit,
+} from "./painterly.js";
 import { ParticleAuto } from "./particleAuto.js";
 import { linedDevice } from "./pipelineLine.js";
 import { lightGridFor } from "./prepare.js";
@@ -5811,6 +5820,10 @@ export class WebGpuView implements ViewRenderer {
 			waits.push(this.sketchPending ?? Promise.resolve());
 		// And its extended page, where a frame has asked for it.
 		if (this.sketch) waits.push(this.sketch.passes.settled());
+		// A PainterlyEffect's, the same.
+		if (this.paintWanted(this.postOn) && !this.paint)
+			waits.push(this.paintPending ?? Promise.resolve());
+		if (this.paint) waits.push(this.paint.passes.settled());
 		for (const kind of this.passesWanted()) {
 			this.passFor(kind, bits);
 			waits.push(this.passPending.get(passKey(kind, bits)) ?? Promise.resolve());
@@ -8841,6 +8854,7 @@ fn at(c: vec2i) -> u32 {
 		this.dropDof(this.frame);
 		// A SketchbookEffect's are made at this size when one is next drawn.
 		this.dropSketchSized();
+		this.dropPaintSized();
 		for (const t of [
 			this.msaa,
 			this.depth,
@@ -8952,6 +8966,7 @@ fn at(c: vec2i) -> u32 {
 			placeKept: this.placeKept,
 			farSmall: this.farSmall,
 			sketch: this.sketchSized,
+			paint: this.paintSized,
 		};
 	}
 
@@ -8984,6 +8999,7 @@ fn at(c: vec2i) -> u32 {
 			placeKept: null,
 			farSmall: null,
 			sketch: null,
+			paint: null,
 		});
 	}
 
@@ -9013,6 +9029,7 @@ fn at(c: vec2i) -> u32 {
 		this.placeKept = s.placeKept;
 		this.farSmall = s.farSmall;
 		this.sketchSized = s.sketch;
+		this.paintSized = s.paint;
 		if (!this.frame) return;
 		// The highlights' groups name the old size's mask and depth.
 		this.hlGroups = null;
@@ -9058,6 +9075,7 @@ fn at(c: vec2i) -> u32 {
 		])
 			t?.destroy();
 		this.dropSketchSized(s.sketch);
+		this.dropPaintSized(s.paint);
 	}
 
 	/** The glow's targets, half the view's size, and what reads them. */
@@ -9912,6 +9930,127 @@ fn at(c: vec2i) -> u32 {
 		this.selection = count > 0 ? { buffer: this.make(boxes, BUFFER.VERTEX), count } : null;
 		this.selectionBoxes = picked.length >= SCENE_STRIDE ? picked : null;
 		this.pickedIds = parts && parts.size > 0 ? parts : null;
+	}
+
+	// -- PainterlyEffect, Roswaal's own: see painterly.ts ----------------------------
+
+	/**
+	 * A PainterlyEffect's passes for the view's samples: built away from the
+	 * frame the first time one is asked for (paintReady), and given back
+	 * once none is.
+	 */
+	private paint: { passes: PainterlyPasses; samples: number } | null = null;
+	/** Their build, settled once built or failed: see pipelinesReady. */
+	private paintPending: Promise<void> | null = null;
+	/** What the passes were built with, kept once the effect is gone, so one added again compiles nothing. */
+	private paintKept: { samples: number; built: PainterlyBuilt } | null = null;
+	/**
+	 * What of a PainterlyEffect is the drawn size's: the frame its steps
+	 * read (the composite's, drawn into it and not the screen) and the steps'
+	 * own targets. Kept aside with the size's other targets (sizedNow).
+	 */
+	private paintSized: { frame: GPUTexture; targets: PainterlyTargets } | null = null;
+	/** The sun's maps as one view of them all, for the texture it is of. */
+	private paintSun: { of: GPUTexture; view: GPUTextureView } | null = null;
+
+	/**
+	 * Whether a PainterlyEffect is asked for: the place has one (and litFor
+	 * left it in), the level draws it, the view is the picture itself, and
+	 * no SketchbookEffect's page is asked for, which is drawn in its place.
+	 */
+	private paintWanted(postOn: boolean): boolean {
+		return (
+			painterlyDrawn(this.lighting?.post, postOn, !!this.quality.painterly) &&
+			this.render.mode === "lit" &&
+			!this.sketchWanted(postOn)
+		);
+	}
+
+	/** The effect's passes for the view's samples; null while they build, when the frame is the one drawn without it. */
+	private paintReady(): NonNullable<WebGpuView["paint"]> | null {
+		const was = this.paint;
+		if (was && was.samples === this.samples) return was;
+		const samples = this.samples;
+		const again = this.paintKept;
+		if (again && again.samples === samples && !this.destroyed) {
+			was?.passes.destroy();
+			const passes = new PainterlyPasses(this.device, again.built);
+			passes.onMade = () => this.onRedraw?.();
+			this.paint = { passes, samples };
+			return this.paint;
+		}
+		const key = `PainterlyEffect's pipelines (${samples} samples)`;
+		if (this.building.has(key)) return null;
+		const made = PainterlyPasses.build(
+			this.device,
+			this.format,
+			samples,
+			{ samples, depth: "depth32float" },
+			this.quality.painterly?.samples ?? 4,
+		);
+		this.buildLater(
+			key,
+			() => made,
+			(passes) => {
+				if (this.samples !== samples || this.destroyed) {
+					passes.destroy();
+					return;
+				}
+				this.paint?.passes.destroy();
+				passes.onMade = () => this.onRedraw?.();
+				this.paint = { passes, samples };
+			},
+		);
+		this.paintPending = made.then(
+			() => undefined,
+			() => undefined,
+		);
+		return null;
+	}
+
+	/** The drawn size's frame and targets for the effect, made when one is first drawn at it or the level's caps are others. */
+	private paintSizedNow(): NonNullable<WebGpuView["paintSized"]> {
+		const was = this.paintSized;
+		const caps = this.quality.painterly ?? { strokes: 20_000, layers: 2, samples: 4, scale: 1 };
+		if (was && painterlyTargetsFit(was.targets, this.width, this.height, caps)) {
+			was.targets.caps = caps;
+			return was;
+		}
+		this.dropPaintSized(was);
+		this.paintSized = {
+			frame: this.device.createTexture({
+				size: [this.width, this.height],
+				format: this.format,
+				usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+				label: memoryLabel("frame", "the frame a PainterlyEffect reads"),
+			}),
+			targets: painterlyTargets(this.device, this.width, this.height, caps),
+		};
+		return this.paintSized;
+	}
+
+	/** A size's frame and targets for the effect given back: the drawn size's, unless told another's. */
+	private dropPaintSized(sized = this.paintSized): void {
+		if (sized) {
+			sized.frame.destroy();
+			destroyPainterlyTargets(sized.targets);
+		}
+		if (sized === this.paintSized) this.paintSized = null;
+	}
+
+	/** Everything of the effect given back, this size's and any kept aside: none is drawn. */
+	private dropPaint(): void {
+		const was = this.paint;
+		if (was) this.paintKept = { samples: was.samples, built: was.passes.reusable() };
+		was?.passes.destroy();
+		this.paint = null;
+		this.dropPaintSized();
+		const aside = this.aside;
+		if (aside?.paint) {
+			this.dropPaintSized(aside.paint);
+			aside.paint = null;
+		}
+		this.paintSun = null;
 	}
 
 	// -- SketchbookEffect, Roswaal's own: see sketchbook.ts --------------------------
@@ -11330,6 +11469,12 @@ fn at(c: vec2i) -> u32 {
 		// it is drawn, and the frame is the one drawn without it.
 		const sketchBuilt = sketchAsked ? this.sketchReady() : null;
 		const sketchOn = !!sketchBuilt;
+		// A PainterlyEffect, where no page is asked for: the paint is laid from
+		// the composite's frame and the place's depth, as a page is (painterly.ts).
+		const paintAsked = !sketchAsked && this.paintWanted(postOn) && !!this.compositeGroup;
+		if (!paintAsked && (this.paint || this.paintSized)) this.dropPaint();
+		const paintBuilt = paintAsked ? this.paintReady() : null;
+		const paintOn = !!paintBuilt;
 		// A WeatherEffect's falling then drawn as ink over the page, not into the place.
 		this.weatherInked = sketchOn && !!this.lighting?.post.sketchbook;
 		// How far it paints Neon's glow itself (NeonBloom), the composite laying the rest.
@@ -11337,7 +11482,14 @@ fn at(c: vec2i) -> u32 {
 			? Math.min(1, Math.max(0, this.lighting?.post.sketchbook?.neonBloom ?? 0))
 			: 0;
 		const moveBase =
-			!post && !ssrOn && !sketchOn && !still && !this.holdGlowAlways && this.samples === 1 && asLit;
+			!post &&
+			!ssrOn &&
+			!sketchOn &&
+			!paintOn &&
+			!still &&
+			!this.holdGlowAlways &&
+			this.samples === 1 &&
+			asLit;
 		// The camera moving with a DepthOfFieldEffect and nothing else to lay
 		// after the place but the glow: the place drawn straight into the
 		// canvas as without one, its pass ended to read it, and the depth of
@@ -11365,7 +11517,7 @@ fn at(c: vec2i) -> u32 {
 		// to it after: Neon's glow, or a post effect, or a depth of field not
 		// blended over it; or a heatmap's colours.
 		const glow =
-			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn || sketchOn
+			(glowing && !fastMove) || post || (dof && !dofOver) || heat || ssrOn || sketchOn || paintOn
 				? this.compositeGroup
 				: undefined;
 		const q = this.device.queue;
@@ -11479,7 +11631,7 @@ fn at(c: vec2i) -> u32 {
 			halfFx ||
 			(!!glow && (this.handleDraws.length > 0 || (!!this.selection && this.hideBehind))) ||
 			(dofOver && (this.handleDraws.length > 0 || !!this.selection));
-		const depthAfter = depthPast || dof || ssrOn || sketchOn;
+		const depthAfter = depthPast || dof || ssrOn || sketchOn || paintOn;
 		// What the composite's pass loads: cleared where only the depth of field
 		// read it with its test switch on (dofDepthTest), loaded as before without.
 		const depthLater = dofTests.depth ? depthPast : depthAfter;
@@ -11826,6 +11978,7 @@ fn at(c: vec2i) -> u32 {
 		// The glow is part of the place, added once the place is drawn; what
 		// marks the place goes over it, against the place's own depth.
 		let pageLaid = false;
+		let paintLaid = false;
 		if (glow) {
 			pass.end();
 			if (mistAfter) this.mistPass(encoder, viewOf(this.frame!), camera, mistPipe);
@@ -11865,11 +12018,19 @@ fn at(c: vec2i) -> u32 {
 				drawnBy && sketchBuilt && this.frameVp
 					? { ...sketchBuilt, sized: this.sketchSizedNow() }
 					: null;
+			// A PainterlyEffect the same way: its frame, and the depth kept.
+			const paintedBy = paintOn ? this.lighting?.post.painterly : undefined;
+			const painted =
+				paintedBy && paintBuilt && this.frameVp
+					? { ...paintBuilt, sized: this.paintSizedNow() }
+					: null;
 			pass = encoder.beginRenderPass({
 				timestampWrites: this.stamp("post"),
 				colorAttachments: [
 					{
-						...this.into(sketch ? viewOf(sketch.sized.frame) : screen),
+						...this.into(
+							sketch ? viewOf(sketch.sized.frame) : painted ? viewOf(painted.sized.frame) : screen,
+						),
 						clearValue: { r: 0, g: 0, b: 0, a: 1 },
 						loadOp: "clear",
 					},
@@ -11877,8 +12038,8 @@ fn at(c: vec2i) -> u32 {
 				depthStencilAttachment: {
 					view: viewOf(this.depth!),
 					depthClearValue: 0,
-					depthLoadOp: depthLater || sketch ? "load" : "clear",
-					depthStoreOp: hlOn || sketch ? "store" : "discard",
+					depthLoadOp: depthLater || sketch || painted ? "load" : "clear",
+					depthStoreOp: hlOn || sketch || painted ? "store" : "discard",
 				},
 			});
 			// A blur not gathered (dofSlightTest) is laid by the composite that reads
@@ -12012,6 +12173,53 @@ fn at(c: vec2i) -> u32 {
 				sketch.passes.lay(pass);
 				// A WeatherEffect's rain and snow in the page's ink: see drawWeather.
 				this.drawWeather(pass, camera, "ink");
+			} else if (painted && paintedBy && this.frameVp) {
+				// As a page: the composite's pass ends here, the effect's steps read
+				// what it drew and the depth, and the paint is the first thing in
+				// the pass the selection's lines and the handles are drawn in.
+				pass.end();
+				encoder = this.cut(encoder, "composite");
+				paintLaid = true;
+				const maps = this.sunMaps;
+				if (maps && this.paintSun?.of !== maps)
+					this.paintSun = { of: maps, view: maps.createView({ dimension: "2d-array" }) };
+				painted.passes.prepare(
+					encoder,
+					{
+						colour: viewOf(painted.sized.frame),
+						depth: viewOf(this.depth!),
+						sun:
+							maps && this.paintSun
+								? { maps: this.paintSun.view, block: this.cascadeUniform, compare: this.skyCompare }
+								: null,
+					},
+					paintedBy,
+					{
+						viewProjection: this.frameVp,
+						eye: camera.eye,
+						sun: this.lighting.sun,
+						width: this.width,
+						height: this.height,
+					},
+					painted.sized.targets,
+					() => this.stamp("post"),
+				);
+				pass = encoder.beginRenderPass({
+					timestampWrites: this.stamp("post"),
+					colorAttachments: [
+						{
+							...this.into(screen),
+							clearValue: { r: 0, g: 0, b: 0, a: 1 },
+							loadOp: "clear",
+						},
+					],
+					depthStencilAttachment: {
+						view: viewOf(this.depth!),
+						depthLoadOp: "load",
+						depthStoreOp: hlOn ? "store" : "discard",
+					},
+				});
+				painted.passes.lay(pass);
 			}
 			pass.setBindGroup(0, this.bind);
 		}
@@ -12042,11 +12250,13 @@ fn at(c: vec2i) -> u32 {
 		if (hlOn) this.drawHighlights(encoder, final);
 		let last: Stage = pageLaid
 			? "sketchbook"
-			: glow
-				? "composite"
-				: dofOver
-					? "depthOfField"
-					: "place";
+			: paintLaid
+				? "painterly"
+				: glow
+					? "composite"
+					: dofOver
+						? "depthOfField"
+						: "place";
 		if (up) {
 			this.stampsAre(last);
 			encoder = this.cut(encoder, last);

@@ -154,6 +154,7 @@ import {
 import { loadMeshes } from "./meshes.js";
 import { MOTION_HOLD_MS, MOTION_SCALE, MotionDrop } from "./motionScale.js";
 import { FrameCap, GpuQueue, RefreshMeter, SteadyVsync } from "./pacing.js";
+import { painterlyNotes } from "./painterly.js";
 import { type ProbeResult, probeAt } from "./probe.js";
 import {
 	type CameraPose,
@@ -1444,10 +1445,15 @@ export class ViewportController {
 	): [string, string][] {
 		const prefs = readPreferences();
 		const own = prefs.roswaalObjects;
-		return sketchbookNotes(
-			ssrNotes(lighting.notes, lighting.post, own, backend),
+		return painterlyNotes(
+			sketchbookNotes(
+				ssrNotes(lighting.notes, lighting.post, own, backend),
+				lighting.post,
+				own && prefs.sketchbookEffect,
+				backend,
+			),
 			lighting.post,
-			own && prefs.sketchbookEffect,
+			own,
 			backend,
 		);
 	}

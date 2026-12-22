@@ -1836,6 +1836,8 @@ export interface ViewQuality {
 	ssr?: SsrQuality | null;
 	/** Whether a SketchbookEffect, Roswaal's own, is drawn at this level (see sketchbook.ts). WebGPU's alone. */
 	sketchbook?: boolean;
+	/** What a PainterlyEffect, Roswaal's own, may draw at this level on this device (painterly.ts's painterlyCaps); left out where it is not drawn. WebGPU's alone. */
+	painterly?: { strokes: number; layers: number; samples: 1 | 4; scale: number };
 	/** How terrain's grass is drawn at this level on this device (see grass.ts); null or unset, none. */
 	grass?: GrassQuality | null;
 	/** How a WeatherEffect, Roswaal's own, is drawn at this level on this device (see weather.ts); null or unset, not at all. */

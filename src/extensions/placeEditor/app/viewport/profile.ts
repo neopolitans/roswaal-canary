@@ -43,6 +43,7 @@ export const STAGES = [
 	"depthOfField",
 	"composite",
 	"sketchbook",
+	"painterly",
 	"upscale",
 	"marks",
 ] as const;
@@ -67,6 +68,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 	depthOfField: "Depth of field",
 	composite: "Glow, bloom and post",
 	sketchbook: "Sketchbook page",
+	painterly: "Painterly strokes",
 	upscale: "Upscaling",
 	marks: "Selection and handles",
 };
@@ -90,6 +92,7 @@ export const STAGE_SHORT: Record<Stage, string> = {
 	depthOfField: "Depth",
 	composite: "Post",
 	sketchbook: "Sketchbook",
+	painterly: "Painterly",
 	upscale: "Upscale",
 	marks: "Marks",
 };
@@ -124,6 +127,8 @@ export const STAGE_HINTS: Record<Stage, string> = {
 		"Neon's glow laid over the frame inside its rectangle, post effects, and the finished frame onto the screen.",
 	sketchbook:
 		"A SketchbookEffect: the finished frame's edges, its washes and the picked parts' mask, then the page drawn over the frame, with the selection and handles drawn on it.",
+	painterly:
+		"A PainterlyEffect: the finished frame's surfaces and colours found at half size, its strokes scattered and painted, then the paint laid over the frame, with the selection and handles drawn on it.",
 	upscale:
 		"The frame drawn at the render scale brought up to the screen's pixels: still frames' samples gathered, a moving one stretched.",
 	marks: "The selection, handles and lines drawn over the place.",

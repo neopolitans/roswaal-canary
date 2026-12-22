@@ -14,6 +14,7 @@ import { lowMemory, touchScreen } from "../../touch.js";
 import type { AntialiasMode } from "./antialias.js";
 import { grassAtLevel } from "./grass.js";
 import { ROSWAAL_TOP, STUDIO_TOP } from "./levels.js";
+import { painterlyAtLevel, painterlyCaps } from "./painterly.js";
 import { featuresAtLevel, type RenderFeatures } from "./renderFeatures.js";
 import { sketchbookAtLevel } from "./sketchbook.js";
 import { ssrQuality } from "./ssr.js";
@@ -170,6 +171,7 @@ export function viewQuality(q: QualityLevel, pixelRatio = 1): ViewQuality {
 		glowCoarse: pixelRatio >= GLOW_COARSE_RATIO,
 		ssr: ssrQuality(q.level),
 		sketchbook: sketchbookAtLevel(q.level),
+		painterly: painterlyAtLevel(q.level) ? painterlyCaps(q.level, touchScreen()) : undefined,
 		grass: grassAtLevel(q.level, touchScreen() || lowMemory()),
 		weather: weatherAtLevel(q.level, touchScreen()),
 		terrainUntile: untileAtLevel(q.level, touchScreen()),

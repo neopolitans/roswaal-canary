@@ -59,6 +59,7 @@ describe("an extension's settings", () => {
 			outlineWidth: "medium",
 			outlineThrough: true,
 			altClickSteps: false,
+			gizmoSize: "1.0",
 			glassHides: true,
 			postEffects: true,
 		});

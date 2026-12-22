@@ -79,6 +79,8 @@ export type SettingDecl = {
 			 * those in `choices`: what a choice comes to on this screen, say.
 			 */
 			labels?: () => Readonly<Record<string, string>>;
+			/** Drawn as a slider across the choices, in their order: for a scale of many steps. */
+			slider?: boolean;
 	  }
 );
 

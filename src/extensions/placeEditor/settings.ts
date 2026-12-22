@@ -300,10 +300,22 @@ export interface PlaceEditorSettings {
 	outlineThrough: boolean;
 	/** Alt and a click picks one Model further in each time, rather than the part. */
 	altClickSteps: boolean;
+	/** How large the handles are drawn, 0.1 to 10 times: see GIZMO_SIZES. */
+	gizmoSize: string;
 	/** See-through Glass hides the see-through parts behind it, as Studio's does. */
 	glassHides: boolean;
 	/** The place's own post effects are drawn. */
 	postEffects: boolean;
+}
+
+/** Gizmo size's steps: 0.1 to 10 times, a tenth apart. */
+export const GIZMO_SIZES: readonly string[] = Array.from({ length: 100 }, (_, k) =>
+	((k + 1) / 10).toFixed(1),
+);
+
+/** The handles' size a stored Gizmo size gives: 1 for none, or one not offered. */
+export function gizmoScale(value: string | undefined): number {
+	return value !== undefined && GIZMO_SIZES.includes(value) ? Number(value) : 1;
 }
 
 /** Settings › Graphics (Scene view until 1.1.0-canary.119). */
@@ -603,6 +615,17 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				default: false,
 				on: "Steps in a Model at a time",
 				off: "Picks the part",
+			},
+			{
+				key: "gizmoSize",
+				title: "Gizmo size",
+				help: "How large the Move, Rotate, Scale and Pivot handles are drawn.",
+				detail:
+					"0.1 to 10 times. A press takes a handle from further away as they grow; a finger never from less than 44 pixels across.",
+				type: "choice",
+				slider: true,
+				default: "1.0",
+				choices: GIZMO_SIZES.map((value) => ({ value, label: `${Number(value)}×` })),
 			},
 		],
 	},

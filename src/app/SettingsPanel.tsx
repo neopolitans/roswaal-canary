@@ -2028,6 +2028,13 @@ function DeclaredSetting({
 					label={value === true ? decl.on : decl.off}
 					onChange={onChange}
 				/>
+			) : decl.slider ? (
+				<StepSlider
+					label={decl.title}
+					stops={choices.map((choice) => ({ value: choice.value, text: labelOf(choice) }))}
+					value={String(value)}
+					onChange={onChange}
+				/>
 			) : choices.length <= 4 ? (
 				<div className="segmented">
 					{choices.map((choice) => (

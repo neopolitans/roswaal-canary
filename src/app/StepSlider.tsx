@@ -9,6 +9,9 @@
 import { useRef, useState } from "react";
 import { cx } from "./cx.js";
 
+/** The most stops drawn each with a mark. */
+const MOST_MARKS = 24;
+
 export interface Stop<T> {
 	value: T;
 	/** What the field says at this stop: "0.8 s". */
@@ -112,16 +115,19 @@ export function StepSlider<T>({
 			}}
 		>
 			<span className="num-field-fill" />
-			{stops.map((s, k) => (
-				<span
-					key={s.text}
-					className={cx("step-slider-mark", k === at && "on")}
-					style={{
-						left: `calc(6px + ${stops.length > 1 ? k / (stops.length - 1) : 0.5} * (100% - 12px))`,
-					}}
-					aria-hidden="true"
-				/>
-			))}
+			{stops.map((s, k) =>
+				// Many stops, a mark at the chosen one alone: a hundred would be a line.
+				stops.length > MOST_MARKS && k !== at ? null : (
+					<span
+						key={s.text}
+						className={cx("step-slider-mark", k === at && "on")}
+						style={{
+							left: `calc(6px + ${stops.length > 1 ? k / (stops.length - 1) : 0.5} * (100% - 12px))`,
+						}}
+						aria-hidden="true"
+					/>
+				),
+			)}
 			<span className="num-field-text">{stops[at]?.text}</span>
 		</div>
 	);

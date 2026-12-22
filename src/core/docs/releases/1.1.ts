@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.23",
 		date: "2026-12-22",
-		headline: "Release candidate 23.",
+		headline:
+			"Release candidate 23: A menu for what is picked, the Delete key and Copy as JSON; grass as Studio draws it; a picked Folder's handles; and skies of your own.",
 		added: [
 			"A Rotate ring dragged fills from its middle to the ring as far as it has turned, snapped, each full turn laid over the last.",
 			"A menu for what is picked in the 3D view: hold a finger still and let go, or right-click. Properties, Copy as JSON, Save as model… and Delete, as in DataModel.",

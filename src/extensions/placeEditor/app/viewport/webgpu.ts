@@ -5895,25 +5895,34 @@ export class WebGpuView implements ViewRenderer {
 			const d = this.device;
 			const from = performance.now();
 			const kinds = Object.keys(this.litDescs) as LitKind[];
+			// The lamps' and the images' read nothing of a WeatherEffect's
+			// surfaces (ownDesc): with them, the set without them has the same.
+			const dry = weathered(bits) ? this.litBuilt.get(bits - LIT_WEATHER) : null;
+			const run = this.lineFor(bits);
 			const pending = Promise.all(
 				kinds.map((kind) => {
-					const desc = this.ownDesc(kind, this.litDescs[kind]!, bits);
-					const fragment = desc.fragment!;
-					const built = {
-						...desc,
-						// As a u32: a bit at 2^31 would make the bits negative here.
-						fragment: {
-							...fragment,
-							module:
-								desc === this.litDescs[kind]
-									? this.litModule(fragment.module, bits)
-									: fragment.module,
-							constants: { ...fragment.constants, FEATURES: bits >>> 0 },
-						},
-					};
-					return this.traceShaders
-						? this.traced(`lit ${kind} (set ${bits})`, built)
-						: d.createRenderPipelineAsync(built);
+					const same = dry && (kind === "lamps" || kind === "image") ? dry[kind] : null;
+					if (same) return Promise.resolve(same);
+					// Its module made in its turn too: Safari parses one in its GPU process.
+					return run(() => {
+						const desc = this.ownDesc(kind, this.litDescs[kind]!, bits);
+						const fragment = desc.fragment!;
+						const built = {
+							...desc,
+							// As a u32: a bit at 2^31 would make the bits negative here.
+							fragment: {
+								...fragment,
+								module:
+									desc === this.litDescs[kind]
+										? this.litModule(fragment.module, bits)
+										: fragment.module,
+								constants: { ...fragment.constants, FEATURES: bits >>> 0 },
+							},
+						};
+						return this.traceShaders
+							? this.traced(`lit ${kind} (set ${bits})`, built)
+							: d.createRenderPipelineAsync(built);
+					});
 				}),
 			).then(
 				(pipes) => {
@@ -5997,6 +6006,39 @@ export class WebGpuView implements ViewRenderer {
 	}
 	/** The lit set last built for some switches: see litMeanwhile. */
 	private litLast: Record<LitKind, GPURenderPipeline> | null = null;
+
+	/**
+	 * How the pipelines for a lit key are built (litFor, solidPairFor,
+	 * terrainPairFor): side by side, or, for a key with a WeatherEffect's
+	 * surfaces or a CloudEffect's shadows once a set has drawn, one at a
+	 * time in the passes' line (passChain), a moment after each that took
+	 * long. Turned on in a place already drawn, their dozen pipelines built
+	 * side by side in Safari's GPU process stalled the frames behind them
+	 * all at once: a large stutter on an M2 iPad as rain's wet surfaces
+	 * compiled (1.1.0-rc.19, 22 Dec 2026). One at a time, the frames go on
+	 * between them, drawn with the set before until the new one is built.
+	 */
+	private lineFor(bits: number): <T>(make: () => Promise<T>) => Promise<T> {
+		if (this.litLast === null || !(weathered(bits) || cloudShaded(bits))) return (make) => make();
+		return (make) => this.inLine(make);
+	}
+
+	/** One build in the passes' line (passChain): after those asked for before, a pause after it if it took long. */
+	private inLine<T>(make: () => Promise<T>): Promise<T> {
+		let took = 0;
+		const job = this.passChain.then(async () => {
+			const start = performance.now();
+			try {
+				return await make();
+			} finally {
+				took = performance.now() - start;
+			}
+		});
+		const pause = () =>
+			took < 50 ? undefined : new Promise<void>((wait) => setTimeout(wait, WARM_PAUSE_MS));
+		this.passChain = job.then(pause, pause);
+		return job;
+	}
 
 	/**
 	 * The lit pipelines for each set of switches, built ahead (a quality
@@ -15571,21 +15613,23 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const built = this.solidPairs.get(features);
 		if (built !== undefined) return built;
 		this.solidPairs.set(features, null);
-		const make = (kind: "solid" | "solidWrite") => {
-			const plain = this.litDescs[kind];
-			if (!plain) return Promise.reject(new Error(`no ${kind}`));
-			const desc = this.ownDesc(kind, plain, features);
-			const fragment = desc.fragment!;
-			return this.device.createRenderPipelineAsync({
-				...desc,
-				// As a u32: see litFor.
-				fragment: {
-					...fragment,
-					module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-					constants: { ...fragment.constants, FEATURES: features >>> 0 },
-				},
+		const run = this.lineFor(features);
+		const make = (kind: "solid" | "solidWrite") =>
+			run(() => {
+				const plain = this.litDescs[kind];
+				if (!plain) return Promise.reject(new Error(`no ${kind}`));
+				const desc = this.ownDesc(kind, plain, features);
+				const fragment = desc.fragment!;
+				return this.device.createRenderPipelineAsync({
+					...desc,
+					// As a u32: see litFor.
+					fragment: {
+						...fragment,
+						module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
+						constants: { ...fragment.constants, FEATURES: features >>> 0 },
+					},
+				});
 			});
-		};
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
 				const own = this.ownGroupOf("solid", features);
@@ -15617,11 +15661,13 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		const built = this.terrainPairs.get(features);
 		if (built !== undefined) return built;
 		this.terrainPairs.set(features, null);
-		const make = (kind: "solid" | "solidWrite") => {
-			const desc = this.terrainDesc(kind, features);
-			if (!desc) return Promise.reject(new Error(`no ${kind}`));
-			return this.device.createRenderPipelineAsync(desc);
-		};
+		const run = this.lineFor(features);
+		const make = (kind: "solid" | "solidWrite") =>
+			run(() => {
+				const desc = this.terrainDesc(kind, features);
+				if (!desc) return Promise.reject(new Error(`no ${kind}`));
+				return this.device.createRenderPipelineAsync(desc);
+			});
 		const pending = Promise.all([make("solid"), make("solidWrite")]).then(
 			([solid, solidWrite]) => {
 				const own = this.ownGroupOf("solid", features);

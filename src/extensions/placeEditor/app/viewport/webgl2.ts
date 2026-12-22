@@ -5401,6 +5401,49 @@ export class WebGl2View implements ViewRenderer {
 		}
 	}
 
+	/**
+	 * A program first wanted in the middle of a frame, linked away from it
+	 * where the browser can (KHR_parallel_shader_compile): null until it has,
+	 * the frame going on without what it draws and drawn again once it is.
+	 * Linked at once where the browser cannot, as link does. A WeatherEffect's
+	 * falling and its maps were linked by the frame that first drew them.
+	 */
+	private linkSoon(vs: string, fs: string): Program | null {
+		const gl = this.gl;
+		const parallel = gl.getExtension("KHR_parallel_shader_compile") as {
+			COMPLETION_STATUS_KHR: number;
+		} | null;
+		if (!parallel) return this.link(vs, fs);
+		const key = `${vs}\0${fs}`;
+		const job = this.linked.get(key);
+		if (!job) {
+			const program = gl.createProgram()!;
+			const shaders = (
+				[
+					[gl.VERTEX_SHADER, vs],
+					[gl.FRAGMENT_SHADER, fs],
+				] as const
+			).map(([type, src]) => {
+				const sh = gl.createShader(type)!;
+				gl.shaderSource(sh, this.source(src));
+				gl.compileShader(sh);
+				gl.attachShader(program, sh);
+				return sh;
+			});
+			gl.linkProgram(program);
+			this.linked.set(key, { program, shaders });
+			const look = () => {
+				if (gl.isContextLost()) return;
+				if (gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) this.onRedraw?.();
+				else setTimeout(look, 16);
+			};
+			setTimeout(look, 16);
+			return null;
+		}
+		if (!gl.getProgramParameter(job.program, parallel.COMPLETION_STATUS_KHR)) return null;
+		return this.link(vs, fs);
+	}
+
 	private link(vs: string, fs: string): Program {
 		const gl = this.gl;
 		const compile = (type: number, src: string) => {
@@ -8449,7 +8492,8 @@ void main() {
 	private weatherRoof: {
 		map: WebGLTexture;
 		fbo: WebGLFramebuffer;
-		prog: Program;
+		/** Null while it links: see linkSoon. */
+		prog: Program | null;
 		view: RoofView | null;
 		draws: Draw[] | null;
 		moves: number;
@@ -8474,22 +8518,25 @@ void main() {
 			gl.drawBuffers([gl.NONE]);
 			gl.readBuffer(gl.NONE);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-			const prog = this.link(ROOF_VS_GLSL, ROOF_FS_GLSL);
-			this.weatherRoof = { map, fbo, prog, view: null, draws: null, moves: 0 };
+			this.weatherRoof = { map, fbo, prog: null, view: null, draws: null, moves: 0 };
 		}
+		// Nothing falls until the map is drawn: see weatherRoof.ts.
+		this.weatherRoof.prog ??= this.linkSoon(ROOF_VS_GLSL, ROOF_FS_GLSL);
+		const prog = this.weatherRoof.prog;
+		if (!prog) return;
 		const roof = this.weatherRoof;
 		const { fall, reach } = weatherFallLine(w, this.weatherQ);
 		const view = roofView(fall, reach, camera.eye, roof.view, true);
 		if (view === roof.view && roof.draws === this.draws && roof.moves === this.rowMoves) return;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, roof.fbo);
 		gl.viewport(0, 0, ROOF_MAP, ROOF_MAP);
-		gl.useProgram(roof.prog.program);
+		gl.useProgram(prog.program);
 		gl.disable(gl.CULL_FACE);
 		gl.enable(gl.DEPTH_TEST);
 		gl.depthMask(true);
 		gl.clearDepth(1);
 		gl.clear(gl.DEPTH_BUFFER_BIT);
-		gl.uniformMatrix4fv(roof.prog.viewProj, false, view.viewProj);
+		gl.uniformMatrix4fv(prog.viewProj, false, view.viewProj);
 		for (const draws of [this.draws, this.glass, this.clear]) this.mapSolids(view.viewProj, draws);
 		gl.enable(gl.CULL_FACE);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -8514,7 +8561,9 @@ void main() {
 		const view = coverView(camera.eye, had?.view ?? null, true);
 		if (same && view === had?.view) return;
 		const gl = this.gl;
-		this.coverProg ??= this.link(ROOF_VS_GLSL, ROOF_FS_GLSL);
+		this.coverProg ??= this.linkSoon(ROOF_VS_GLSL, ROOF_FS_GLSL);
+		// Until it links, nothing is under cover: the map's words left at none.
+		if (!this.coverProg) return;
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.skyFbo);
 		gl.drawBuffers([gl.NONE]);
 		gl.readBuffer(gl.NONE);
@@ -8546,7 +8595,10 @@ void main() {
 		const count = weatherCount(w, q);
 		if (count <= 0) return;
 		const gl = this.gl;
-		this.weatherProg ??= this.link(WEATHER_VS_GLSL, WEATHER_FS_GLSL);
+		// Nothing falls until the map of what lies over it is drawn, as WebGPU's: its program links first.
+		if (!this.weatherRoof?.view) return;
+		this.weatherProg ??= this.linkSoon(WEATHER_VS_GLSL, WEATHER_FS_GLSL);
+		if (!this.weatherProg) return;
 		this.weatherVao ??= gl.createVertexArray();
 		const reversed = this.clipControl !== null;
 		const fovY = camera.fovY ?? FOV;

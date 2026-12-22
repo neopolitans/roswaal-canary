@@ -22,7 +22,8 @@
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
  * place's own shader and every frame without a WeatherEffect are as they
- * were. Both follow where the sky reaches a surface (skyAt's visibility, read
+ * were; turned on in a place already drawn, they are built one at a time,
+ * the place drawn dry meanwhile (webgpu.ts's lineFor). Both follow where the sky reaches a surface (skyAt's visibility, read
  * anyway), so the floor under a roof stays dry. Wet surfaces darken and gain
  * a tight highlight; flat ones gather puddles where a world-space noise is
  * low, which reflect as a mirror does (an SSREffect's reflections where one

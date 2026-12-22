@@ -870,7 +870,11 @@ export function App() {
 	 * under the mark, because it is the same panel in all three windows and
 	 * two of them have nothing to anchor it to.
 	 */
-	const [introOpen, setIntroOpen] = useState(OPENED_FOR_PICKER);
+	// On the website a project is always open, so "Show last project on
+	// startup" off is the gallery over it from the start.
+	const [introOpen, setIntroOpen] = useState(
+		OPENED_FOR_PICKER || (IS_STATIC_HOST && !readPreferences().showLastProject),
+	);
 	// A file dropped on the canvas, once we know where it lives in the DataModel
 	// and therefore what can usefully be made from it.
 	const [dropMenu, setDropMenu] = useState<{
@@ -1806,7 +1810,7 @@ export function App() {
 			// picker instead would be ignoring an instruction rather than
 			// honouring a setting.
 			// No project to wait for: the picker is the editor's real first state.
-			if (!readPreferences().reopenLastProject) {
+			if (!readPreferences().showLastProject) {
 				arrive();
 				return;
 			}

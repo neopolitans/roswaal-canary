@@ -1284,13 +1284,14 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			</Group>
 
 			<Group title="Starting">
-				<Row label="On opening Roswaal" help="Which project this tab starts on.">
+				<Row
+					label="Show last project on startup"
+					help="Off, Roswaal starts at the projects gallery. On, it reopens the last project."
+				>
 					<Toggle
-						on={prefs.reopenLastProject}
-						onChange={(on) => onPrefs({ reopenLastProject: on })}
-						label={
-							prefs.reopenLastProject ? "Reopen the last project" : "Start at the project picker"
-						}
+						on={prefs.showLastProject}
+						onChange={(on) => onPrefs({ showLastProject: on })}
+						label={prefs.showLastProject ? "The last project" : "The projects gallery"}
 					/>
 				</Row>
 			</Group>

@@ -101,8 +101,12 @@ export interface Preferences {
 	 * I am still dragging", and a longer delay is that.
 	 */
 	autosaveMs: number;
-	/** Reopen the last project on load, rather than starting at the picker. */
-	reopenLastProject: boolean;
+	/**
+	 * Reopen the last project on load, rather than starting at the gallery.
+	 * Stored under a name of its own since 1.1.0: the old one,
+	 * reopenLastProject, was saved as on for everyone, its default then.
+	 */
+	showLastProject: boolean;
 	/**
 	 * How wires are drawn: curved, rigid, or rigid with its corners cut.
 	 *
@@ -518,7 +522,7 @@ export const PREVIEW_SCALE = { min: 0.5, max: 3, step: 0.25 } as const;
 export const DEFAULTS: Preferences = {
 	theme: null,
 	autosaveMs: 600,
-	reopenLastProject: true,
+	showLastProject: false,
 	wireStyle: "curved",
 	roundedNodes: true,
 	underpassShown: true,
@@ -643,10 +647,10 @@ export function readPreferences(): Preferences {
 			AUTOSAVE_CHOICES.some((c) => c.ms === stored.autosaveMs)
 				? stored.autosaveMs
 				: DEFAULTS.autosaveMs,
-		reopenLastProject:
-			typeof stored.reopenLastProject === "boolean"
-				? stored.reopenLastProject
-				: DEFAULTS.reopenLastProject,
+		showLastProject:
+			typeof stored.showLastProject === "boolean"
+				? stored.showLastProject
+				: DEFAULTS.showLastProject,
 		wireStyle: WIRE_STYLES.some((w) => w.style === stored.wireStyle)
 			? (stored.wireStyle as WireStyle)
 			: DEFAULTS.wireStyle,

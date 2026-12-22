@@ -393,7 +393,10 @@ export function settingsPage(): DocPage {
 						"Glass",
 						"On by default. See-through Glass hides the see-through parts behind it, as Studio's does, and places are often built around that. Off, they show through it.",
 					],
-					["On opening Roswaal", "Reopen the last project, or start at the picker."],
+					[
+						"Show last project on startup",
+						"Off by default: Roswaal starts at the projects gallery, your projects first. On, it reopens the last one.",
+					],
 					[
 						"Docs font",
 						"The face the docs are read in: **System**, **Serif**, **Wide** or **Monospace**. Code keeps its own.",

@@ -20,6 +20,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		changed: [
 			"Cliffside Haven has a second floor, a spiral stair, furnished rooms and a garden. It is an example in progress: more of it comes in later versions.",
+			"Roswaal starts at the projects gallery. To reopen the last project instead, turn on Show last project on startup in Settings (it was On opening Roswaal).",
 			"Roswaal objects, Sketchbook effect, Capture and Preview GlobalWind are on a page of their own in Settings, Experimental.",
 		],
 		fixed: [

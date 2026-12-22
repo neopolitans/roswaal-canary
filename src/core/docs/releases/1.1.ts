@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
-		headline: "Release candidate 24.",
+		headline:
+			"Release candidate 24: PainterlyEffect; a menu on empty space and a readout while dragging; Roswaal's own colour picker; rain off the eaves; videos that keep up on an iPad; and a garden pond that looks like one.",
 		added: [
 			"PainterlyEffect: the place painted in brush strokes laid on its surfaces, broad ones first and finer ones where there is detail, after Dragon Valley by Mattydou and Opus 5.6.",
 			"Rendering › Inspect's start log says how each video recording went: the frames drawn, encoded and dropped, and each step's time a frame.",
@@ -31,6 +32,7 @@ export const RELEASES_1_1: Release[] = [
 			"A video recorded with WebGPU, as in Safari on an iPad, keeps up with the view instead of recording about 3 frames a second.",
 			"Changing a colour in Properties no longer closes Safari on an iPad: colours are picked in Roswaal's own colour picker, written once when you press Done.",
 			"WaterEffect draws a small pond, such as Cliffside Haven's garden pond, with foam along its shore and its bed showing through, not as a white sheet from bank to bank.",
+			"The 3D view's menus have rows 44 points tall when a finger opens them.",
 		],
 		affects: ["editor", "docs"],
 	},

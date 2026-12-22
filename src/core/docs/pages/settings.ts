@@ -291,7 +291,7 @@ export function settingsPage(): DocPage {
 					],
 					[
 						"Quality",
-						"As Studio's quality levels: **Automatic**, the default, or **Level 1** to **Level 21**; or **Level 22** to **Level 25**, past Studio's, each adding one of Roswaal's own: realtime reflections, realtime light objects, realtime ambient lighting, then Roswaal's fixes. A level sets how far parts are drawn, how far the sun's shadows reach, which effects are on, and the render scale and antialiasing where those are Automatic. Automatic starts from the device (a phone at 5, a tablet at 10, a laptop's built-in GPU at 15, other computers at 21) and moves a level down or up with how fast frames are drawn, never past 21. The Rendering panel has it too.",
+						"As Studio's quality levels: **Automatic**, the default, or **Level 1** to **Level 21**; or **Level 22** to **Level 25**, past Studio's, each adding one of Roswaal's own: realtime reflections, realtime light objects, realtime ambient lighting, then Roswaal's fixes. A level sets how far parts are drawn, how far the sun's shadows reach, which effects are on, and the render scale and antialiasing where those are Automatic. Automatic starts from the device (a phone at 5, a computer with four threads or fewer at 6, a tablet at 10, a laptop's built-in GPU at 15, other computers at 21) and moves a level down or up with how fast frames are drawn, four levels down at once when frames take over a tenth of a second, never past 21. The Rendering panel has it too.",
 					],
 					[
 						"Frame rate",

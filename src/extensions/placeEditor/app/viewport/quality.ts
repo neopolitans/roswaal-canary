@@ -193,7 +193,19 @@ export interface DeviceClass {
 	shortSide: number;
 	/** The GPU's name, where the browser gives it. */
 	gpu: string;
+	/** navigator.hardwareConcurrency, where the browser gives it. */
+	cores?: number;
 }
+
+/**
+ * A computer with this many threads or fewer starts at WEAK_START: a 2015
+ * MacBook's Core M (4) and a Chromebook's Celeron (2), whose GPUs drew
+ * Cliffside Haven too slowly to use at the level Automatic chose (the
+ * author, 22 Dec 2026). Safari names no GPU, so the threads tell it apart
+ * from an Apple silicon Mac (8 or more), as from any recent laptop.
+ */
+export const WEAK_CORES = 4;
+export const WEAK_START = 6;
 
 /**
  * Automatic's first level: a phone 5, a tablet 10, a laptop's built-in GPU
@@ -201,6 +213,8 @@ export interface DeviceClass {
  */
 export function startLevel(device: DeviceClass): number {
 	if (device.touch) return device.shortSide < 600 ? 5 : 10;
+	if (device.cores !== undefined && device.cores > 0 && device.cores <= WEAK_CORES)
+		return WEAK_START;
 	if (BUILT_IN_GPU.test(device.gpu)) return 15;
 	return TOP_LEVEL;
 }
@@ -220,6 +234,14 @@ export const DOWN_OVER = 20;
 export const DOWN_AFTER = 2000;
 export const UP_UNDER = 11;
 export const UP_AFTER = 5000;
+/**
+ * Frames past this, for FAR_AFTER, take Automatic FAR_STEP levels down at
+ * once: from a level far too high one at a time took most of a minute of
+ * frames a few to a second (a 2015 MacBook, 22 Dec 2026).
+ */
+export const FAR_OVER = 100;
+export const FAR_AFTER = 600;
+export const FAR_STEP = 4;
 
 /**
  * Automatic's steps: frames drawn one after another (the camera moving) are
@@ -233,6 +255,7 @@ export class AutoQuality {
 	private ceiling = TOP_LEVEL;
 	private slowFor = 0;
 	private fastFor = 0;
+	private farFor = 0;
 
 	constructor(start: number) {
 		// Studio's levels alone: from one of Roswaal's, Level 21.
@@ -251,7 +274,13 @@ export class AutoQuality {
 		if (!(ms > 0)) {
 			this.slowFor = 0;
 			this.fastFor = 0;
+			this.farFor = 0;
 			return null;
+		}
+		this.farFor = ms > FAR_OVER ? this.farFor + ms : 0;
+		if (this.farFor >= FAR_AFTER && this.level > 1) {
+			this.ceiling = this.level - 1;
+			return this.move(Math.max(1, this.level - FAR_STEP));
 		}
 		if (ms > DOWN_OVER) {
 			this.slowFor += ms;
@@ -275,6 +304,7 @@ export class AutoQuality {
 		this.level = level;
 		this.slowFor = 0;
 		this.fastFor = 0;
+		this.farFor = 0;
 		return level;
 	}
 }

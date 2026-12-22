@@ -14,6 +14,9 @@ import {
 	startLevel,
 	UP_AFTER,
 	viewQuality,
+	FAR_AFTER,
+	FAR_STEP,
+	WEAK_START,
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import {
 	changedFrom,
@@ -242,10 +245,24 @@ describe("Automatic", () => {
 		expect(auto.level).toBe(20);
 	});
 
-	it("counts a long frame in a run in full", () => {
+	it("counts a long frame in a run in full, and goes several levels down at once from one far too high", () => {
 		// A Chromebook's HD 400 orbiting: 150-240 ms a frame, which once read as pauses.
-		const auto = new AutoQuality(15);
-		expect(run(auto, 200, DOWN_AFTER + 200)).toBe(14);
+		// Four levels at a time past FAR_OVER: from 15, three steps in 2.2 s.
+		expect(run(new AutoQuality(15), 200, FAR_AFTER)).toBe(15 - FAR_STEP);
+		expect(run(new AutoQuality(15), 200, DOWN_AFTER + 200)).toBe(15 - 3 * FAR_STEP);
+		// Slow, not far too slow: one level at a time, as before.
+		expect(run(new AutoQuality(15), 40, DOWN_AFTER + 200)).toBe(14);
+	});
+
+	it("starts a computer with few threads low, whatever its GPU is called", () => {
+		// A 2015 MacBook in Safari: no GPU name, 4 threads.
+		expect(startLevel({ touch: false, shortSide: 800, gpu: "", cores: 4 })).toBe(WEAK_START);
+		expect(startLevel({ touch: false, shortSide: 768, gpu: "intel", cores: 2 })).toBe(WEAK_START);
+		// An Apple silicon Mac, or a recent laptop: as before.
+		expect(startLevel({ touch: false, shortSide: 1117, gpu: "apple", cores: 8 })).toBe(21);
+		expect(startLevel({ touch: false, shortSide: 1080, gpu: "intel gen-12lp", cores: 12 })).toBe(
+			15,
+		);
 	});
 });
 

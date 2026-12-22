@@ -3824,6 +3824,7 @@ export class ViewportController {
 				touch: touchScreen(),
 				shortSide: Math.min(screen.width, screen.height),
 				gpu: this.gpuSeen,
+				cores: navigator.hardwareConcurrency,
 			});
 			this.auto = new AutoQuality(level);
 			void this.toLevel(level, true);

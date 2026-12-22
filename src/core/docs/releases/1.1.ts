@@ -30,6 +30,7 @@ export const RELEASES_1_1: Release[] = [
 			"Anime and Cartoon water's colours have smooth edges: a narrow pit in a lake's floor no longer shows as a dark block.",
 			"Signed out, Studio's default Sky no longer counts as 4 assets needing Sign in with Roblox, which the asset card said again after an edit.",
 			"Signed out, a place with Studio's default Sky draws a sun again: the sun made by Roswaal stands in for the default sun image until it can be downloaded.",
+			"Capture records video at the view's frame rate, up to 60 a second, in the format the device encodes best, with Format, Match view and Automatic quality in its settings: an iPad recorded 12 frames a second.",
 		],
 		affects: ["editor", "docs"],
 	},

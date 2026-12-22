@@ -93,8 +93,8 @@ export function placeIn3dPage(): DocPage {
 					["Copy a picture", "**Copy**, where the browser allows it: always a PNG"],
 					[
 						"Record a video",
-						"**Video › Start recording**: the view's size or 720p to 4K, at 24, 30 or 60 frames " +
-							"a second, at Standard, High or Max quality",
+						"**Video › Start recording**: the view's size or 720p to 4K, as MP4 or WebM, at the " +
+							"view's rate or 24, 30 or 60 frames a second, at Standard, High or Max quality",
 					],
 					["Stop and save a video", "**Stop and save** on the badge, or **Stop** in the bar"],
 					["Cancel a countdown", "**Cancel**, or Escape"],
@@ -105,8 +105,32 @@ export function placeIn3dPage(): DocPage {
 				text:
 					"A screenshot waits for the view to settle first. A video is drawn at its own size " +
 					"while it records: the view keeps its size, with bars where the shapes differ. The " +
-					"menu says what the browser records, WebM or MP4, and a rate above the display's " +
-					"becomes the display's. Files are named for the place and the time.",
+					"menu says what the browser records, and a rate above the display's becomes the " +
+					"display's. Files are named for the place and the time.",
+			},
+			{
+				t: "table",
+				head: ["Video setting", "What it does"],
+				rows: [
+					[
+						"**Format › Automatic**",
+						"MP4 with H.264, in hardware where the device has it; otherwise what the browser records best, often WebM",
+					],
+					[
+						"**Format › MP4** or **WebM**",
+						"That file type. Only the types this browser records are shown",
+					],
+					["**Frame rate › Match view**", "Every frame the view draws, up to 60 a second"],
+					[
+						"**Frame rate › 24**, **30** or **60**",
+						"That many frames a second, or the display's rate if lower",
+					],
+					["**Quality › Automatic**", "High, or Standard where the device encodes in software"],
+					[
+						"**Quality › Standard**, **High** or **Max**",
+						"Fewer or more bits for each frame: a smaller or sharper file",
+					],
+				],
 			},
 			{
 				t: "note",

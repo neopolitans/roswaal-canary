@@ -222,6 +222,7 @@ import {
 	overlayKept,
 	type StatsSnapshot,
 } from "./statsOverlay.js";
+import { ringAngleNear, SWEEP_ALPHA, sweepLayers, wedgePoints } from "./sweep.js";
 import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
 import {
@@ -598,6 +599,8 @@ interface HandlePress {
 	at: { x: number; y: number };
 	/** Scale's: both sides at once, by Ctrl or the bar's Both sides. */
 	both: boolean;
+	/** A ring's radius as drawn at the press, which the turn's wedge reaches out to. */
+	radius?: number;
 	/** Scale's for a model or several things: everything grows together. */
 	group?: boolean;
 }
@@ -619,6 +622,10 @@ interface HandleDragging extends HandlePress {
 	grown?: { factor: number; about: number[] };
 	/** Edit Pivot's turn now, in radians. */
 	turned?: number;
+	/** A ring's turn shown now, snapped, in radians from the press: the wedge's. */
+	shown?: number;
+	/** Where on the ring its wedge starts, in the ring's plane: the press's point, or its nearest on the ring. */
+	sweepFrom?: number;
 	/** A ring near edge on: its angle read on screen, round its middle there, this way round (see `screenAngle`). */
 	onScreen?: { facing: number };
 }
@@ -2494,6 +2501,10 @@ export class ViewportController {
 				at: { x: press.x, y: press.y },
 				both: press.both || this.state.scaleBoth,
 				group: set.group,
+				radius:
+					hit.kind === "ring"
+						? set.shapes.rings.find((ring) => ring.axis === hit.axis)?.radius
+						: undefined,
 			},
 		};
 	}
@@ -2592,6 +2603,19 @@ export class ViewportController {
 		const r = canvas.getBoundingClientRect();
 		handle.from = this.handleReading(handle, press.at.x - r.left, press.at.y - r.top, r);
 		if (handle.from !== null) handle.last = handle.from;
+		// A ring read on screen: its wedge from the point on the ring nearest the press.
+		if (handle.onScreen && handle.radius) {
+			const shot = this.shot(r);
+			const from = ringAngleNear(
+				(p) => screenPoint(shot, p),
+				frame.centre,
+				dir,
+				handle.radius,
+				press.at.x - r.left,
+				press.at.y - r.top,
+			);
+			if (from !== null) handle.sweepFrom = from;
+		}
 	}
 
 	/** Where the pointer's ray meets the handle dragged: along its arrow, or the angle round its ring. */
@@ -2631,6 +2655,7 @@ export class ViewportController {
 		if (h.hit.kind === "ring") {
 			h.last = unwrapAngle(h.last, now);
 			const angle = snapAngle(h.last - h.from, rotateOn ? rotate : 0);
+			h.shown = angle;
 			// Edit Pivot's rings turn the pivot alone.
 			if (h.use === "pivot") {
 				h.turned = angle;
@@ -2666,6 +2691,7 @@ export class ViewportController {
 			drag.pivotMove = slide(h.dir, sized.shift);
 		}
 		this.showDrag();
+		this.drawSweep();
 	}
 
 	/**
@@ -2962,6 +2988,7 @@ export class ViewportController {
 		const drag = this.drag;
 		if (!drag) return false;
 		this.drag = null;
+		this.drawSweep();
 		this.pivotHover = false;
 		this.dragLook();
 		this.undoDrag(drag);
@@ -2973,6 +3000,7 @@ export class ViewportController {
 		const drag = this.drag;
 		if (!drag) return;
 		this.drag = null;
+		this.drawSweep();
 		this.pivotHover = false;
 		this.dragLook();
 		const stamp = drag.base.place.stamp;
@@ -3582,6 +3610,8 @@ export class ViewportController {
 			this.canvas?.remove();
 			this.pivotMark?.remove();
 			this.pivotMark = null;
+			this.sweepMark?.remove();
+			this.sweepMark = null;
 			this.canvas = null;
 			this.els = null;
 		};
@@ -3639,6 +3669,8 @@ export class ViewportController {
 			this.canvas?.remove();
 			this.pivotMark?.remove();
 			this.pivotMark = null;
+			this.sweepMark?.remove();
+			this.sweepMark = null;
 			const canvas = document.createElement("canvas");
 			canvas.className = "vp-canvas";
 			els.holder.append(canvas);
@@ -3878,6 +3910,8 @@ export class ViewportController {
 		this.canvas?.remove();
 		this.pivotMark?.remove();
 		this.pivotMark = null;
+		this.sweepMark?.remove();
+		this.sweepMark = null;
 		this.canvas = null;
 		if (this.trail) this.trail = { ...this.trail, views: this.trail.views + 1 };
 		this.trailNote(step, undefined, undefined, "old device gone, new view starting");
@@ -6942,6 +6976,70 @@ export class ViewportController {
 			}
 		}
 		this.view.setHandles(built.build());
+	}
+
+	/** The turn's wedge over the view while a ring is dragged: see sweep.ts. */
+	private sweepMark: SVGSVGElement | null = null;
+
+	/**
+	 * The wedge a ring dragged now shows, as outlines on the view (CSS pixels
+	 * from the canvas's corner), each a layer, and its colour; null with no
+	 * ring dragged, nothing turned yet, or the handles hidden for a capture.
+	 */
+	private sweepNow(box: { width: number; height: number }): {
+		colour: number[];
+		layers: number[][][];
+	} | null {
+		const h = this.drag?.handle;
+		if (!h || h.hit.kind !== "ring" || h.from === null || !h.radius || this.hidden("handles"))
+			return null;
+		const { layers } = sweepLayers(h.sweepFrom ?? h.from, h.shown ?? 0);
+		if (layers.length === 0) return null;
+		const colour = AXES[h.hit.axis][1];
+		const shot = this.shot(box);
+		const out: number[][][] = [];
+		for (const layer of layers) {
+			const points: number[][] = [];
+			for (const p of wedgePoints(h.frame.centre, h.dir, h.radius, layer)) {
+				const at = screenPoint(shot, p);
+				if (at) points.push(at);
+			}
+			if (points.length > 2) out.push(points);
+		}
+		return out.length > 0 ? { colour, layers: out } : null;
+	}
+
+	/** The turn's wedge drawn over the view, or taken away: see sweepNow. */
+	private drawSweep(): void {
+		const canvas = this.canvas;
+		const holder = canvas?.parentElement;
+		const box = canvas?.getBoundingClientRect() ?? { width: 0, height: 0 };
+		const sweep = canvas && holder ? this.sweepNow(box) : null;
+		if (!canvas || !holder || !sweep) {
+			this.sweepMark?.remove();
+			this.sweepMark = null;
+			return;
+		}
+		if (!this.sweepMark || this.sweepMark.parentElement !== holder) {
+			this.sweepMark?.remove();
+			this.sweepMark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+			this.sweepMark.setAttribute("class", "vp-pivot vp-sweep");
+			this.sweepMark.setAttribute("aria-hidden", "true");
+			holder.append(this.sweepMark);
+		}
+		Object.assign(this.sweepMark.style, {
+			left: `${canvas.offsetLeft}px`,
+			top: `${canvas.offsetTop}px`,
+			width: `${box.width}px`,
+			height: `${box.height}px`,
+		});
+		const fill = `rgb(${sweep.colour.map((c) => Math.round(c * 255)).join(",")})`;
+		this.sweepMark.innerHTML = sweep.layers
+			.map((points) => {
+				const d = `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
+				return `<path d="${d}" fill="${fill}" fill-opacity="${SWEEP_ALPHA}"/>`;
+			})
+			.join("");
 	}
 
 	/** The pivot's mark over the view: drawn over everything, on what one thing is picked. */

@@ -18219,6 +18219,7 @@ p.licence-meta,
 
 .intro-find.in-bar {
 	flex: 1;
+	min-width: 0;
 	justify-content: center;
 	padding: 0 16px 0 20px;
 }
@@ -18226,6 +18227,7 @@ p.licence-meta,
 .intro-search {
 	display: flex;
 	flex: 1;
+	min-width: 0;
 	align-items: center;
 	gap: 8px;
 	max-width: 520px;
@@ -18375,6 +18377,9 @@ p.licence-meta,
 }
 
 .intro-head .tb {
+	/* The search gives way where the bar is narrow, never a button: the
+	   gear was squeezed to a sliver on an iPad held upright (rc.19). */
+	flex: none;
 	min-height: 36px;
 	padding-inline: 12px;
 	font-size: 14px;
@@ -18660,6 +18665,14 @@ p.licence-meta,
 		width: 40px;
 		height: 40px;
 		opacity: 1;
+	}
+}
+
+/* Open and New by their icons alone, as wide as the bar's other buttons on a touch screen. */
+@media (pointer: coarse) and (max-width: 999px) {
+	.intro-head .tb.intro-open,
+	.intro-head .tb.intro-new {
+		width: 44px;
 	}
 }
 

@@ -14,6 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 20.",
 		fixed: [
 			"A project started from an example shows the example's picture in the gallery until it has one of its own.",
+			"The gallery's Settings button keeps its size on an iPad held upright, and the bar's buttons no longer overlap there.",
 		],
 		affects: ["editor"],
 	},

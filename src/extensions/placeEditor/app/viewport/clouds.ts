@@ -1003,9 +1003,20 @@ const srgbToLinear = (c: number) => {
 	return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 };
 
-/** A layer's height, studs: its own where overridden, else its type's. */
-export function cloudLayerHeight(layer: Pick<CloudLayerDrawn, "type" | "height">): number {
-	return layer.height ?? CLOUD_LOOKS[layer.type].height;
+/** The lowest a layer is moved to by its CloudEffect's Height, studs. */
+export const CLOUD_LAYER_LOWEST = 500;
+
+/**
+ * A layer's height, studs: its own where overridden, else its type's moved
+ * by its CloudEffect's Height (never below CLOUD_LAYER_LOWEST).
+ */
+export function cloudLayerHeight(
+	layer: Pick<CloudLayerDrawn, "type" | "height" | "raise">,
+): number {
+	return (
+		layer.height ??
+		Math.max(CLOUD_LAYER_LOWEST, CLOUD_LOOKS[layer.type].height + (layer.raise ?? 0))
+	);
 }
 
 /**

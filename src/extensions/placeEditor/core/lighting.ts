@@ -157,6 +157,11 @@ export interface CloudLayerSettings {
 	type: CloudType;
 	/** Studs up; null for its type's own. */
 	height: number | null;
+	/**
+	 * Studs above or below its type's own height, from its CloudEffect's
+	 * Height, where its own is left to its type. Left out, 0.
+	 */
+	raise?: number;
 	cover: number;
 	density: number;
 	/** 0 to 1: how far what lies behind it shows through. Left out, 0. */
@@ -1421,8 +1426,13 @@ export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | un
 	const v = effect.values;
 	const layers = drawnCloudLayers(effect).map((layer): CloudLayerSettings => {
 		const sketch = cloudStyle([layer.inst, effect.inst]);
+		const own = readCloudLayer(layer.values);
+		// The effect's Height moves its layers too, where they keep their type's
+		// height: with IgnoreTerrainClouds it moved nothing at all (22 Dec 2026).
+		const raise = own.height === null ? (v.Height as number) : 0;
 		return {
-			...readCloudLayer(layer.values),
+			...own,
+			...(raise !== 0 ? { raise } : {}),
 			...(sketch ? { sketch: sketchbookStyleOf(sketch) } : {}),
 		};
 	});

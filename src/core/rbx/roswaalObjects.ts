@@ -1538,7 +1538,8 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				min: -15000,
 				max: 20000,
 				unit: "studs",
-				description: "How far above or below their usual height, some 20,000 studs up, they are.",
+				description:
+					"How far above or below their usual height, some 20,000 studs up, they are; its CloudLayers move with them, where they keep their type's own height.",
 			},
 			{
 				name: "Shadows",

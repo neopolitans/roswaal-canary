@@ -31,6 +31,7 @@ import {
 } from "../src/core/rbx/roswaalObjects.js";
 import {
 	CLOUD_HEIGHT,
+	CLOUD_LAYER_LOWEST,
 	CLOUD_LAYERS_MOST,
 	CLOUD_LAYERS_SMALL,
 	CLOUD_LOOKS,
@@ -38,9 +39,11 @@ import {
 	CLOUD_SHEET_BLOCK,
 	CLOUD_SHEET_WGSL,
 	CLOUD_WIND,
+	cloudBaseOpacity,
 	cloudLayerAxis,
 	cloudLayerCap,
 	cloudLayerFade,
+	cloudLayerHeight,
 	cloudLayerShare,
 	cloudLookSpread,
 	cloudNoise,
@@ -49,7 +52,6 @@ import {
 	cloudSheetBlock,
 	cloudSheetGlsl,
 	cloudStack,
-	cloudBaseOpacity,
 	cloudsDrift,
 	cloudsShown,
 	cloudySky,
@@ -279,6 +281,31 @@ describe("a CloudLayer", () => {
 		// A CloudEffect with none says nothing of layers: rc.9's.
 		expect(readCloudEffect(place({}, null, [own("CloudEffect")]).lighting)).not.toHaveProperty(
 			"layers",
+		);
+	});
+
+	it("moves with its CloudEffect's Height where it keeps its type's own, with IgnoreTerrainClouds too", () => {
+		const effect = into(
+			own("CloudEffect", { Height: double(-3000), IgnoreTerrainClouds: bool(true) }),
+			own("CloudLayer", { CloudType: text("Cumulus"), Cover: double(0.8) }, "Kept"),
+			own(
+				"CloudLayer",
+				{
+					CloudType: text("Cirrus"),
+					Cover: double(0.8),
+					OverrideHeight: bool(true),
+					Height: double(40000),
+				},
+				"Own",
+			),
+		);
+		const [kept, ownHeight] = readCloudEffect(place({}, [5, 0, 0], [effect]).lighting)!.layers!;
+		expect(cloudLayerHeight(kept)).toBe(cloudLayerHeight({ type: "Cumulus", height: null }) - 3000);
+		// Its own Height stands.
+		expect(cloudLayerHeight(ownHeight)).toBe(40000);
+		// Never under the ground, however far down.
+		expect(cloudLayerHeight({ type: "Stratus", height: null, raise: -15000 })).toBe(
+			CLOUD_LAYER_LOWEST,
 		);
 	});
 

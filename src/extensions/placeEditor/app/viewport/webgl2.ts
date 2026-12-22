@@ -8000,11 +8000,11 @@ void main() {
 			gl.texImage2D(
 				gl.TEXTURE_2D,
 				0,
-				gl.RG8,
+				gl.RGBA8,
 				FOAM_SIDE,
 				FOAM_SIDE,
 				0,
-				gl.RG,
+				gl.RGBA,
 				gl.UNSIGNED_BYTE,
 				null,
 			);
@@ -8028,7 +8028,6 @@ void main() {
 		gl.bindTexture(gl.TEXTURE_2D, this.foamTexture);
 		const field = this.water.foamFor(camera.eye, this.scene ?? null);
 		if (field) {
-			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 			gl.texSubImage2D(
 				gl.TEXTURE_2D,
 				0,
@@ -8036,11 +8035,10 @@ void main() {
 				0,
 				FOAM_SIDE,
 				FOAM_SIDE,
-				gl.RG,
+				gl.RGBA,
 				gl.UNSIGNED_BYTE,
 				field.bytes,
 			);
-			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 		}
 		// After the field, whose place they say.
 		gl.uniform4fv(this.loc(prog.program, "WS[0]"), waterStyleUniforms(this.water, null));

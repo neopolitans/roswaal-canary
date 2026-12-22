@@ -3,7 +3,9 @@
  * (waterEffect.ts) and litFor keeps or leaves them; why Properties says one
  * is not drawn (roswaalDrawn.ts's placeWater); the foam field round the
  * camera (waterFoam.ts): its distances from the shore and from a post in
- * the water, when it is made again; and the water's uniforms, the same as
+ * the water, the shore under a ledge, on a level lawn and at a film's step,
+ * its depth's look and the room the water has, when it is made again; and
+ * the water's uniforms, the same as
  * ever without one (water.ts), and its style's (waterStyle.ts).
  */
 
@@ -30,10 +32,13 @@ import { litFor } from "../src/extensions/placeEditor/app/viewport/renderFeature
 import { DEFAULT_RENDER } from "../src/extensions/placeEditor/app/viewport/view.js";
 import { WaterState } from "../src/extensions/placeEditor/app/viewport/water.js";
 import {
+	DEEP_STUDS,
+	FOAM_IN,
 	FOAM_REACH,
 	FOAM_RECENTRE,
 	FOAM_SIDE,
 	FOAM_STUDS,
+	FOAM_TEXEL,
 	FoamKeeper,
 	foamField,
 	SHORE_SLOPE,
@@ -62,6 +67,7 @@ import {
 } from "../src/extensions/placeEditor/core/terrainWater.js";
 import {
 	readWaterEffect,
+	WATER_EFFECT_DEFAULTS,
 	type WaterEffectSettings,
 } from "../src/extensions/placeEditor/core/waterEffect.js";
 
@@ -182,8 +188,31 @@ function at(
 ): number {
 	const i = Math.floor((x - field.origin[0]) / FOAM_STUDS);
 	const k = Math.floor((z - field.origin[1]) / FOAM_STUDS);
-	return (field.bytes[(k * FOAM_SIDE + i) * 2 + (foam ? 0 : 1)] / 255) * FOAM_REACH;
+	const byte = field.bytes[(k * FOAM_SIDE + i) * FOAM_TEXEL + (foam ? 0 : 1)] / 255;
+	// The foam's is signed, less than none in the ground: as the styles read it, none at least.
+	return foam ? Math.max(0, byte * (FOAM_REACH + FOAM_IN) - FOAM_IN) : byte * FOAM_REACH;
 }
+
+/** A byte of the field at world (x, z) as 0 to 1: `channel` 0 to 3. */
+function byteAt(
+	field: { bytes: Uint8Array; origin: [number, number] },
+	x: number,
+	z: number,
+	channel: number,
+): number {
+	const i = Math.floor((x - field.origin[0]) / FOAM_STUDS);
+	const k = Math.floor((z - field.origin[1]) / FOAM_STUDS);
+	return field.bytes[(k * FOAM_SIDE + i) * FOAM_TEXEL + channel] / 255;
+}
+/** The foam's distance as the field keeps it, signed: less than none in the ground. */
+const signedFoam = (field: { bytes: Uint8Array; origin: [number, number] }, x: number, z: number) =>
+	byteAt(field, x, z, 0) * (FOAM_REACH + FOAM_IN) - FOAM_IN;
+/** How deep the water looks at (x, z), averaged: 0 to 1. */
+const toneAt = (field: { bytes: Uint8Array; origin: [number, number] }, x: number, z: number) =>
+	byteAt(field, x, z, 2);
+/** The room the water has at (x, z), studs. */
+const roomAt = (field: { bytes: Uint8Array; origin: [number, number] }, x: number, z: number) =>
+	byteAt(field, x, z, 3) * FOAM_REACH;
 
 const DEFAULTS: WaterEffectSettings = {
 	style: "Anime",
@@ -193,6 +222,7 @@ const DEFAULTS: WaterEffectSettings = {
 	foamWidth: 1.5,
 	still: false,
 	waveSpeed: 1,
+	...WATER_EFFECT_DEFAULTS,
 };
 
 describe("a WaterEffect's settings", () => {
@@ -219,12 +249,29 @@ describe("a WaterEffect's settings", () => {
 		lighting.children.push(own("WaterEffect", { WaterStyle: text("Sketched") }));
 		const read = readWaterEffect(lighting);
 		expect(read?.style).toBe("Cartoon");
-		expect(read?.bands).toBe(5);
+		expect(read?.bands).toBe(6);
 		expect(read?.still).toBe(true);
 		expect(read?.colors?.shallow).toEqual([112 / 255, 214 / 255, 214 / 255]);
 		expect(read?.foamWidth).toBe(1.5);
 		const only = { ...lighting, children: [own("WaterEffect")] } as RbxInstance;
 		expect(readWaterEffect(only)).toEqual(DEFAULTS);
+		// The newer settings: within their ranges, a name not known its default.
+		const more = {
+			...lighting,
+			children: [
+				own("WaterEffect", {
+					FoamLines: double(2.6),
+					BandDepth: double(1),
+					HighlightStyle: text("Rainbows"),
+					Bubbles: double(-1),
+				}),
+			],
+		} as RbxInstance;
+		const got = readWaterEffect(more);
+		expect(got?.foamLines).toBe(3);
+		expect(got?.bandDepth).toBe(4);
+		expect(got?.highlightStyle).toBe("Sparkles");
+		expect(got?.bubbles).toBe(0);
 	});
 
 	it("is a Roswaal effect under Lighting whose every setting has a heading", () => {
@@ -360,6 +407,106 @@ describe("the foam field", () => {
 		expect(at(banked, 12.5, 20)).toBeCloseTo(2.5, 1);
 	});
 
+	it("takes no shore from ground leaning out over the water, and takes it from ground level with it", () => {
+		// The sheet as above; ground 3 studs over it from x 0 to 10 facing down
+		// (a ledge's underside, wound the other way), and ground facing up level
+		// with the water from x 30 to 40 (a lawn as high as a pond).
+		const flat = (y: number, x0: number, x1: number, extra: number) => [
+			[x0, y, 0, 0, 0, extra],
+			[x1, y, 0, 0, 0, extra],
+			[x1, y, 40, 0, 0, extra],
+			[x0, y, 40, 0, 0, extra],
+		];
+		const sheet: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array(flat(10, 0, 40, 10).flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2),
+			min: [0, 10, 0],
+			max: [40, 10, 40],
+			triangles: 2,
+			border: new Int32Array(0),
+		};
+		const ground = {
+			key: "g",
+			level: 0,
+			origin: [0, 0, 0],
+			vertices: new Float32Array([...flat(13, 0, 10, 0), ...flat(10, 30, 40, 0)].flat()),
+			indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6),
+			min: [0, 10, 0],
+			max: [40, 13, 40],
+		} as unknown as TerrainBlock;
+		const field = foamField([sheet], null, [20, 20], [ground]);
+		// Under the ledge: open water, as far from the shore as from the sheet's edge.
+		expect(at(field, 5.5, 20)).toBeGreaterThan(5);
+		// The lawn: shore, and the water from its edge.
+		expect(at(field, 35.5, 20)).toBe(0);
+		expect(at(field, 28.5, 20)).toBeCloseTo(1.5, 0);
+		// Its signed foam distance: less than none on the lawn, where a style draws no water.
+		expect(signedFoam(field, 35.5, 20)).toBeLessThan(-1);
+		expect(signedFoam(field, 20.5, 20)).toBeGreaterThan(5);
+	});
+
+	it("draws its depth's look smooth: a pit a voxel wide is not kept, a wide deep is", () => {
+		// A floor 6 studs down, a pit 4 studs wide 40 down at x 20, and a deep 24
+		// studs wide 40 down from x 60.
+		const n = 101;
+		const verts: number[] = [];
+		const depthAt = (x: number) => (Math.abs(x - 20) <= 2 ? 40 : x >= 60 && x <= 84 ? 40 : 6);
+		for (let k = 0; k < n; k++) verts.push(k, 10, 0, 0, 0, depthAt(k), k, 10, 20, 0, 0, depthAt(k));
+		const idx: number[] = [];
+		for (let k = 0; k + 1 < n; k++)
+			idx.push(2 * k, 2 * k + 3, 2 * k + 2, 2 * k, 2 * k + 1, 2 * k + 3);
+		const strip: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array(verts),
+			indices: Uint32Array.from(idx),
+			min: [0, 10, 0],
+			max: [100, 10, 20],
+			triangles: idx.length / 3,
+			border: new Int32Array(0),
+		};
+		const field = foamField([strip], null, [50, 10]);
+		const look = (d: number) => 1 - Math.exp(-d / DEEP_STUDS);
+		// The pit: within a little of the floor round it.
+		expect(toneAt(field, 20.5, 10) - toneAt(field, 12.5, 10)).toBeLessThan(0.08);
+		// The wide deep: near its own look in its middle.
+		expect(toneAt(field, 72.5, 10)).toBeGreaterThan(look(24));
+		// No step from one texel to the next anywhere along the strip.
+		let most = 0;
+		for (let x = 1.5; x < 99; x++)
+			most = Math.max(most, Math.abs(toneAt(field, x + 1, 10) - toneAt(field, x, 10)));
+		expect(most).toBeLessThan(0.08);
+	});
+
+	it("parts a film of water up the bank from the water below it, and gives it little room", () => {
+		// Wide water at 10 from x 0 to 30, and a film 4 studs wide at 11 from x 30 to 34.
+		const flat = (y: number, x0: number, x1: number, extra: number) => [
+			[x0, y, 0, 0, 0, extra],
+			[x1, y, 0, 0, 0, extra],
+			[x1, y, 40, 0, 0, extra],
+			[x0, y, 40, 0, 0, extra],
+		];
+		const water: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array([...flat(10, 0, 30, 10), ...flat(11, 30, 34, 0.5)].flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6),
+			min: [0, 10, 0],
+			max: [34, 11, 40],
+			triangles: 4,
+			border: new Int32Array(0),
+		};
+		const field = foamField([water], null, [20, 20]);
+		// The step is shore, on both sides of it.
+		expect(at(field, 30.5, 20)).toBe(0);
+		expect(at(field, 29.5, 20)).toBeLessThan(1.1);
+		// The film's room is its own, the wide water's is wide.
+		expect(roomAt(field, 32.5, 20)).toBeLessThan(2);
+		expect(roomAt(field, 28.5, 20)).toBeGreaterThan(6);
+	});
+
 	it("smooths the foam's distance along a toothed shore, and not the outline's nor a part's", () => {
 		const flat = (y: number, corners: number[][], extra: number) =>
 			corners.flatMap(([x, z]) => [x, y, z, 0, 0, extra]);
@@ -420,7 +567,7 @@ describe("the foam field", () => {
 		expect(spread(false)).toBeGreaterThan(0.8);
 		expect(spread(true)).toBeLessThan(0.3);
 		// Round the post, both its own shape's.
-		for (const x of [41.5, 43.5]) expect(at(field, x, 40, true)).toBe(at(field, x, 40));
+		for (const x of [41.5, 43.5]) expect(at(field, x, 40, true)).toBeCloseTo(at(field, x, 40), 1);
 		expect(at(field, 41.5, 40, true)).toBeCloseTo(0.5, 1);
 	});
 
@@ -494,6 +641,15 @@ describe("the water's uniforms", () => {
 		expect(u[19]).toBeCloseTo(7, 5);
 		a.effect = { ...DEFAULTS, style: "Sketched", still: true };
 		expect(waterStyleUniforms(a, null)[19]).toBe(0);
+		// Bands' softness, wobble and BandDepth's power; the foam's; bubbles and highlights.
+		a.effect = { ...DEFAULTS, bandDepth: 28, foamSpeed: 2, highlightStyle: "Streaks" };
+		const v = waterStyleUniforms(a, null);
+		expect([...v.slice(24, 26)].map((x) => +x.toFixed(4))).toEqual([0.15, 0.5]);
+		expect(v[26]).toBeCloseTo((3 * DEEP_STUDS) / 28, 5);
+		expect(v[30]).toBe(2);
+		expect(v[31]).toBeCloseTo(v[19] * 2, 4);
+		expect(v[32]).toBeCloseTo(0.35, 5);
+		expect(v[35]).toBe(2);
 	});
 
 	it("read each heavy lookup from one place a style, and none in a loop", () => {

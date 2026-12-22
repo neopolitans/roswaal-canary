@@ -10,16 +10,37 @@
  * least of: its depth times SHORE_SLOPE (a beach's run for its rise, as the
  * shader takes past the field's edge); the distance from the point on the
  * water there to each part the water's top passes through, from the part's
- * own shape; and none where there is no water, or the ground stands over the
- * water's top. The water's surface runs on a voxel under the shore, so
- * without the ground its edge, and the foam along it, lay hidden under a
- * steep bank. Then each texel takes the least of its neighbours'
+ * own shape; and none where there is no water, or the water's top is in the
+ * ground: where the nearest ground over it, or level with it (GROUND_LEVEL),
+ * faces up, so it is the top of the ground the water runs into. The water's surface runs on a voxel under
+ * the shore, so without the ground its edge, and the foam along it, lay
+ * hidden under a steep bank; and the underside of a cliff leaning out over
+ * the water faces down, as the water under it is open (counted as ground,
+ * the foam began out on the water under it, studs wide, at any FoamWidth).
+ * Then each texel takes the least of its neighbours'
  * plus the step to them (a chamfer distance, two passes), so the shore's
  * distance runs out over the water. Two are kept, each up to FOAM_REACH
  * studs in a byte: the distance as it is, for the outline, and one for the
  * foam and the rings, the shore's part of it averaged over SHORE_SMOOTH
  * texels each way, twice, as the ground meets the water in teeth a voxel
  * long and lines along the shore showed each.
+ *
+ * A third is how deep the water looks there, 0 to 1 (DEEP_STUDS), none
+ * where there is no water, worked out at half the field's resolution: its
+ * deeps narrower than TONE_OPEN each way taken out (the least over that
+ * many each way, then the most), then averaged over TONE_SMOOTH each way,
+ * twice (near enough a Gaussian): a style's colours by depth. The depth each vertex carries is
+ * one sample a voxel, so colour edges drawn from it ran along the
+ * triangles: a pit a voxel wide in a lake's floor was a dark hexagon, a
+ * steep drop a stair of facets.
+ *
+ * The foam's distance is kept signed: less than none in the ground, how far
+ * from the water, so a style draws none of the water's top past its
+ * shore's zero, which lies in the ground or level with it (the pond's
+ * surface run a voxel into a lawn as high as it showed as sheets of foam
+ * over the lawn). A fourth is the room the water has (roomOf), so foam
+ * takes no more than its share of a narrow sheet of water: a film of
+ * shoreline water a voxel wide was foam from edge to edge.
  *
  * Made again as the camera moves FOAM_RECENTRE studs from the field's
  * middle, and as the water's blocks or the parts change, no more than once
@@ -37,16 +58,29 @@ export const FOAM_SIDE = 512;
 export const FOAM_STUDS = 1;
 /** Studs the field counts to: past this, as far as it matters. */
 export const FOAM_REACH = 16;
+/** Studs into the ground the foam's signed distance counts to. */
+export const FOAM_IN = 2;
+/** Texels at most from each texel the room the water has is looked for at. */
+const ROOM = 12;
 /** Studs of a beach's run for each stud of its rise: the shore's distance from the water's depth. */
 export const SHORE_SLOPE = 2;
 /** Texels each way the shore's distance is averaged over, twice: about a voxel. */
 const SHORE_SMOOTH = 3;
+/** Half-texels (two studs) each way the depth's look is averaged over, twice: a voxel and a half. */
+const TONE_SMOOTH = 3;
+/** Half-texels each way a deep must reach to be kept in the depth's look: a pit a voxel or two wide is not. */
+const TONE_OPEN = 2;
+/** Studs of water under a point at which it looks about two thirds deep (1 - 1/e). */
+export const DEEP_STUDS = 14;
 /** Studs the camera moves from the field's middle before it is made again round it. */
 export const FOAM_RECENTRE = 64;
 /** The least time between two makings while the water or the parts keep changing, ms. */
 export const FOAM_EVERY = 300;
 
-/** A field: its texels, x fastest, two bytes each (the foam's distance, then the outline's), and the world's x and z at its first texel's corner. */
+/** Bytes a texel: the foam's distance (signed: see FOAM_IN), the outline's, how deep the water looks, and the room the water has. */
+export const FOAM_TEXEL = 4;
+
+/** A field: its texels, x fastest, FOAM_TEXEL bytes each, and the world's x and z at its first texel's corner. */
 export interface FoamField {
 	bytes: Uint8Array;
 	origin: [number, number];
@@ -60,6 +94,13 @@ const dist = new Float32Array(N * N);
 /** The foam's: `dist` averaged; and room to work it out in. */
 const smooth = new Float32Array(N * N);
 const turned = new Float32Array(N * N);
+/** How deep the water looks at each texel, 0 to 1, then averaged. */
+const tone = new Float32Array(N * N);
+/** The nearest ground over each texel's water top, studs, and whether it faces up there. */
+const groundAt = new Float32Array(N * N);
+const groundUp = new Uint8Array(N * N);
+/** The widest circle of water each texel is in: the room the water has. */
+const room = new Float32Array(N * N);
 
 /** The water's top over the field: its lowest and highest, and the texels it is in. */
 interface Top {
@@ -88,22 +129,29 @@ export function foamField(
 	const oz = Math.round(centre[1] / FOAM_RECENTRE) * FOAM_RECENTRE - half;
 	heights.fill(-Infinity);
 	dist.fill(EDGE);
+	tone.fill(0);
 	const top: Top = { lo: Infinity, hi: -Infinity, x0: N, x1: -1, z0: N, z1: -1 };
 	for (const b of blocks) {
 		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
 			continue;
 		rasterTops(b, ox, oz, top);
 	}
-	smooth.fill(0);
+	smooth.fill(-FOAM_IN);
+	room.fill(0);
 	if (top.lo > top.hi) return finish(ox, oz, start);
+	groundAt.fill(Infinity);
 	for (const b of terrain) {
 		if (b.max[0] < ox || b.min[0] > ox + 2 * half || b.max[2] < oz || b.min[2] > oz + 2 * half)
 			continue;
-		if (b.max[1] < top.lo || b.min[1] > top.hi + GROUND_OVER) continue;
+		if (b.max[1] < top.lo - GROUND_LEVEL || b.min[1] > top.hi + GROUND_OVER) continue;
 		groundOver(b, ox, oz, top);
 	}
+	inGround(top);
+	steps(top);
 	smoothShore(top);
+	smoothTone(top);
 	if (scene) addParts(scene, ox, oz, top);
+	roomOf(top);
 	return finish(ox, oz, start);
 }
 
@@ -117,11 +165,20 @@ const NO_GROUND: readonly TerrainBlock[] = [];
 const EDGE = -0.5 * FOAM_STUDS;
 /** Studs over the water's top the ground is counted as its shore at most: higher is an overhang or a roof. */
 const GROUND_OVER = 8;
+/**
+ * Studs under the water's top ground facing up is counted as level with it,
+ * so the water there is in the ground: a lawn as high as a pond's water,
+ * which the pond's surface runs a voxel into, was taken for open water, and
+ * foam drawn round the voxel's edge out on the lawn.
+ */
+const GROUND_LEVEL = 0.1;
 
 /**
- * Each texel the block's ground passes over the water's top in, from a
- * hair to GROUND_OVER studs above it, made shore (0): what of the water's
- * surface lies under the bank.
+ * For each texel the block's ground passes over the water's top in, from
+ * GROUND_LEVEL under it to GROUND_OVER above it, the nearest such ground and whether
+ * it faces up there (its triangles are wound counter-clockwise seen from
+ * outside): inGround then makes shore what of the water's surface lies
+ * under the bank.
  */
 function groundOver(b: TerrainBlock, ox: number, oz: number, top: Top): void {
 	const v = b.vertices;
@@ -134,7 +191,8 @@ function groundOver(b: TerrainBlock, ox: number, oz: number, top: Top): void {
 		const ya = v[a + 1] + by0;
 		const yb = v[c1 + 1] + by0;
 		const yc = v[c2 + 1] + by0;
-		if (Math.max(ya, yb, yc) < top.lo || Math.min(ya, yb, yc) > top.hi + GROUND_OVER) continue;
+		if (Math.max(ya, yb, yc) < top.lo - GROUND_LEVEL || Math.min(ya, yb, yc) > top.hi + GROUND_OVER)
+			continue;
 		const ax = (v[a] + bx0 - ox) / FOAM_STUDS;
 		const az = (v[a + 2] + bz0 - oz) / FOAM_STUDS;
 		const bx = (v[c1] + bx0 - ox) / FOAM_STUDS;
@@ -144,6 +202,8 @@ function groundOver(b: TerrainBlock, ox: number, oz: number, top: Top): void {
 		const area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
 		// An upright face (a skirt, a cliff) covers nothing across x and z.
 		if (Math.abs(area) < 1e-6) continue;
+		// Its outward normal's y is less than none times its area across x and z.
+		const up = area < 0 ? 1 : 0;
 		const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 0.5));
 		const x1 = Math.min(N - 1, Math.ceil(Math.max(ax, bx, cx) - 0.5));
 		const z0 = Math.max(0, Math.floor(Math.min(az, bz, cz) - 0.5));
@@ -162,19 +222,36 @@ function groundOver(b: TerrainBlock, ox: number, oz: number, top: Top): void {
 				const wa = 1 - wb - wc;
 				if (wa < -1e-3 || wb < -1e-3 || wc < -1e-3) continue;
 				const y = wa * ya + wb * yb + wc * yc;
-				if (y > h + 0.05 && y < h + GROUND_OVER) dist[k] = EDGE;
+				if (y > h - GROUND_LEVEL && y < h + GROUND_OVER && y < groundAt[k]) {
+					groundAt[k] = y;
+					groundUp[k] = up;
+				}
 			}
 		}
 	}
 }
 
+/** Each texel whose water top's nearest ground over it faces up made shore: it is in the ground. */
+function inGround(top: Top): void {
+	for (let z = top.z0; z <= top.z1; z++)
+		for (let k = z * N + top.x0; k <= z * N + top.x1; k++)
+			if (groundAt[k] !== Infinity && groundUp[k]) {
+				dist[k] = EDGE;
+				tone[k] = 0;
+			}
+}
+
 /** The field's texels as bytes. */
 function finish(ox: number, oz: number, start: number): FoamField {
-	const bytes = new Uint8Array(N * N * 2);
+	const bytes = new Uint8Array(N * N * FOAM_TEXEL);
 	const byte = (d: number) => (Math.min(Math.max(d, 0), FOAM_REACH) / FOAM_REACH) * 255 + 0.5;
+	const signed = (d: number) =>
+		((Math.min(Math.max(d, -FOAM_IN), FOAM_REACH) + FOAM_IN) / (FOAM_REACH + FOAM_IN)) * 255 + 0.5;
 	for (let k = 0; k < N * N; k++) {
-		bytes[k * 2] = byte(smooth[k]);
-		bytes[k * 2 + 1] = byte(dist[k]);
+		bytes[k * FOAM_TEXEL] = signed(smooth[k]);
+		bytes[k * FOAM_TEXEL + 1] = byte(dist[k]);
+		bytes[k * FOAM_TEXEL + 2] = Math.min(Math.max(tone[k], 0), 1) * 255 + 0.5;
+		bytes[k * FOAM_TEXEL + 3] = byte(room[k]);
 	}
 	const end = typeof performance === "undefined" ? 0 : performance.now();
 	return { bytes, origin: [ox, oz], took: end - start };
@@ -235,6 +312,7 @@ function rasterTops(b: WaterBlock, ox: number, oz: number, top: Top): void {
 				// A depth of none or less is under the bank.
 				const deep = wa * da + wb * db + wc * dc;
 				dist[k] = deep > 0 ? Math.min(FOAM_REACH, deep * SHORE_SLOPE) : EDGE;
+				tone[k] = deep > 0 ? 1 - Math.exp(-deep / DEEP_STUDS) : 0;
 				if (y < top.lo) top.lo = y;
 				if (y > top.hi) top.hi = y;
 				if (x < top.x0) top.x0 = x;
@@ -353,8 +431,173 @@ function smoothShore(top: Top): void {
 	for (let z = z0; z <= z1; z++)
 		for (let k = z * N + x0; k <= z * N + x1; k++) smooth[k] = dist[k] <= 0 ? -turned[k] : dist[k];
 	for (let pass = 0; pass < 2; pass++) {
-		average(smooth, turned, x0, x1, z0, z1);
-		average(turned, smooth, z0, z1, x0, x1);
+		average(smooth, turned, x0, x1, z0, z1, SHORE_SMOOTH);
+		average(turned, smooth, z0, z1, x0, x1, SHORE_SMOOTH);
+	}
+}
+
+/**
+ * How deep the water looks averaged, over the texels the water is in and
+ * those the averages reach: at half the field's resolution (in `room`'s
+ * corner, before the room is worked out), then bilinearly back.
+ */
+function smoothTone(top: Top): void {
+	const r = TONE_SMOOTH * 2 + 1;
+	const h = N / 2;
+	const x0 = Math.max(0, (top.x0 >> 1) - r);
+	const x1 = Math.min(h - 1, (top.x1 >> 1) + r);
+	const z0 = Math.max(0, (top.z0 >> 1) - r);
+	const z1 = Math.min(h - 1, (top.z1 >> 1) + r);
+	const half = room;
+	for (let z = z0; z <= z1; z++)
+		for (let x = x0; x <= x1; x++) {
+			const k = 2 * z * N + 2 * x;
+			half[z * N + x] = (tone[k] + tone[k + 1] + tone[k + N] + tone[k + N + 1]) * 0.25;
+		}
+	extreme(half, turned, x0, x1, z0, z1, -1, TONE_OPEN);
+	extreme(turned, half, z0, z1, x0, x1, -1, TONE_OPEN);
+	extreme(half, turned, x0, x1, z0, z1, 1, TONE_OPEN);
+	extreme(turned, half, z0, z1, x0, x1, 1, TONE_OPEN);
+	for (let pass = 0; pass < 2; pass++) {
+		average(half, turned, x0, x1, z0, z1, TONE_SMOOTH);
+		average(turned, half, z0, z1, x0, x1, TONE_SMOOTH);
+	}
+	for (let z = 2 * z0; z <= 2 * z1 + 1; z++) {
+		const fz = Math.min(Math.max((z + 0.5) / 2 - 0.5, z0), z1);
+		const hz = Math.min(Math.floor(fz), z1 - 1);
+		const tz = fz - hz;
+		for (let x = 2 * x0; x <= 2 * x1 + 1; x++) {
+			const fx = Math.min(Math.max((x + 0.5) / 2 - 0.5, x0), x1);
+			const hx = Math.min(Math.floor(fx), x1 - 1);
+			const tx = fx - hx;
+			const k = hz * N + hx;
+			const a = half[k] + (half[k + 1] - half[k]) * tx;
+			const b = half[k + N] + (half[k + N + 1] - half[k + N]) * tx;
+			tone[z * N + x] = a + (b - a) * tz;
+		}
+	}
+	room.fill(0);
+}
+
+/**
+ * Each texel whose water top stands more than STEP studs over a
+ * neighbour's made shore: where shoreline water held in the ground stands
+ * over the water beside it, a film a voxel up the bank. Without, the two
+ * were one sheet, the foam along the film's outer edge, out on the bank.
+ */
+function steps(top: Top): void {
+	for (let z = top.z0; z <= top.z1; z++)
+		for (let x = top.x0; x <= top.x1; x++) {
+			const k = z * N + x;
+			const h = heights[k];
+			if (h === -Infinity || dist[k] <= 0) continue;
+			const over =
+				(x > 0 && h - heights[k - 1] > STEP && heights[k - 1] !== -Infinity) ||
+				(x < N - 1 && h - heights[k + 1] > STEP && heights[k + 1] !== -Infinity) ||
+				(z > 0 && h - heights[k - N] > STEP && heights[k - N] !== -Infinity) ||
+				(z < N - 1 && h - heights[k + N] > STEP && heights[k + N] !== -Infinity);
+			if (over) {
+				dist[k] = EDGE;
+				tone[k] = 0;
+			}
+		}
+}
+
+/** Studs a texel's water top may stand over a neighbour's and be one sheet with it. */
+const STEP = 0.5;
+
+/** Where `room` looks for a wider circle of water each texel is in: eight ways, at four distances, as steps through the texels and how far each is. */
+const ROOM_STEP: number[] = [];
+const ROOM_FAR: number[] = [];
+for (const r of [2, 4, 7, ROOM])
+	for (let a = 0; a < 8; a++) {
+		const dx = Math.round(Math.cos((a * Math.PI) / 4) * r);
+		const dz = Math.round(Math.sin((a * Math.PI) / 4) * r);
+		ROOM_STEP.push(dz * N + dx);
+		ROOM_FAR.push(Math.hypot(dx, dz));
+	}
+
+/**
+ * The room the water has at each texel: the widest circle of water (a
+ * texel's distance from the shore, round it) that the texel is in, of those
+ * centred at ROOM_STEP from it. A film beside wide water is in none of the
+ * wide water's circles, as the shore between is nearer them.
+ */
+function roomOf(top: Top): void {
+	const steps = ROOM_STEP.length;
+	for (let z = top.z0; z <= top.z1; z++) {
+		const inner = z >= ROOM && z < N - ROOM;
+		for (let x = top.x0; x <= top.x1; x++) {
+			const k = z * N + x;
+			let most = dist[k];
+			if (most <= 0) continue;
+			// Far enough out the room is its own: no foam is drawn there.
+			if (most >= ROOM || !inner || x < ROOM || x >= N - ROOM) {
+				room[k] = most;
+				continue;
+			}
+			for (let j = 0; j < steps; j++) {
+				const d = dist[k + ROOM_STEP[j]];
+				if (d > most && d >= ROOM_FAR[j]) most = d;
+			}
+			room[k] = most;
+		}
+	}
+	// Out over the shore a little, from the water beside it, so the room read
+	// between a texel of water and one of ground is the water's.
+	const x0 = Math.max(0, top.x0 - 2);
+	const x1 = Math.min(N - 1, top.x1 + 2);
+	const z0 = Math.max(0, top.z0 - 2);
+	const z1 = Math.min(N - 1, top.z1 + 2);
+	// groundAt is done with: room to work in.
+	extreme(room, groundAt, x0, x1, z0, z1, 1, 2);
+	extreme(groundAt, turned, z0, z1, x0, x1, 1, 2);
+	for (let z = z0; z <= z1; z++)
+		for (let k = z * N + x0; k <= z * N + x1; k++) if (room[k] <= 0) room[k] = turned[k];
+}
+
+/** One row's worth of room for `extreme`: the most so far from a block's start, and from its end. */
+const ahead = new Float32Array(N);
+const behind = new Float32Array(N);
+
+/**
+ * `from`'s rectangle, each texel the least (`sign` -1) or the most (1) of
+ * those within `r` either way along x, into `to` with x and z changed over:
+ * van Herk's and Gil and Werman's way, the most from each block of 2r + 1's
+ * start and from its end, so as many steps a texel whatever `r`.
+ */
+function extreme(
+	from: Float32Array,
+	to: Float32Array,
+	x0: number,
+	x1: number,
+	z0: number,
+	z1: number,
+	sign: number,
+	r: number,
+): void {
+	const span = 2 * r + 1;
+	const n = x1 - x0 + 1;
+	for (let z = z0; z <= z1; z++) {
+		const row = z * N + x0;
+		for (let i = 0, b = 0; i < n; i++, b++) {
+			if (b === span) b = 0;
+			const v = sign * from[row + i];
+			ahead[i] = b === 0 || v > ahead[i - 1] ? v : ahead[i - 1];
+		}
+		// The last block's end is the row's: the blocks begin at 0.
+		for (let i = n - 1, b = (n - 1) % span; i >= 0; i--, b--) {
+			const v = sign * from[row + i];
+			behind[i] = i === n - 1 || b === span - 1 || v > behind[i + 1] ? v : behind[i + 1];
+			if (b === 0) b = span;
+		}
+		for (let i = 0; i < n; i++) {
+			const lo = i > r ? i - r : 0;
+			const hi = i + r < n ? i + r : n - 1;
+			const a = behind[lo];
+			const c = ahead[hi];
+			to[(x0 + i) * N + z] = sign * (a > c ? a : c);
+		}
 	}
 }
 
@@ -393,7 +636,7 @@ function chamfer(into: Float32Array, x0: number, x1: number, z0: number, z1: num
 		}
 }
 
-/** `from`'s rectangle averaged over SHORE_SMOOTH texels either way along x, into `to` with x and z changed over. */
+/** `from`'s rectangle averaged over `r` texels either way along x, into `to` with x and z changed over. */
 function average(
 	from: Float32Array,
 	to: Float32Array,
@@ -401,8 +644,8 @@ function average(
 	x1: number,
 	z0: number,
 	z1: number,
+	r: number,
 ): void {
-	const r = SHORE_SMOOTH;
 	const inv = 1 / (2 * r + 1);
 	for (let z = z0; z <= z1; z++) {
 		const row = z * N;

@@ -503,8 +503,9 @@ export function roswaalObjectsPage(): DocPage {
 				t: "p",
 				text:
 					"It draws the water in Workspace's Terrain, by WebGPU or WebGL2 at any level of " +
-					"[Quality](place-editor-rendering). Foam and outlines follow the shore, and parts in " +
-					"the water within about 200 studs of the camera; past that, the shore alone.",
+					"[Quality](place-editor-rendering). Foam, bubbles and outlines follow the shore, and " +
+					"parts in the water within about 200 studs of the camera; past that, the shore alone. " +
+					"Colours by depth follow the floor smoothed over a few voxels, so a narrow pit does not show.",
 			},
 			{
 				t: "p",

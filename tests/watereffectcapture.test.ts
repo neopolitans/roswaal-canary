@@ -6,7 +6,11 @@
  * draws its own look, its foam round the pier's posts; Sketched and Painted
  * take a SketchbookEffect's paper; the styles' foam moves with the waves'
  * clock and stands still with WaveStyle Still; and each style's cost against
- * Realistic's at 1080p and at an iPad Pro's 2732 x 2048. Without an adapter
+ * Realistic's at 1080p and at an iPad Pro's 2732 x 2048. A pond in a lawn:
+ * no foam over the lawn where shoreline water lies in it or where it is
+ * level with the water, Anime's bands smooth over a pit a voxel wide, and
+ * foam hugging a steep bank but not out on the water under a ledge, each
+ * measured as the foam's share of the light in a region. Without an adapter
  * the tests are skipped.
  *
  * WATER_CAPTURES names a folder to write each frame into as a PNG, and the
@@ -63,9 +67,10 @@ import {
 	type WaterBlock,
 	WaterMesher,
 } from "../src/extensions/placeEditor/core/terrainWater.js";
-import type {
-	WaterEffectSettings,
-	WaterStyle,
+import {
+	WATER_EFFECT_DEFAULTS,
+	type WaterEffectSettings,
+	type WaterStyle,
 } from "../src/extensions/placeEditor/core/waterEffect.js";
 import { dawnGpu } from "./dawnGpu.js";
 
@@ -363,6 +368,133 @@ function lakeGrid(): Uint8Array {
 	});
 }
 
+const GRASS = TERRAIN_MATERIALS.indexOf("Grass");
+const ROCK = TERRAIN_MATERIALS.indexOf("Rock");
+/** The pond's middle, voxels, and its water level. */
+const POND = [32, 32];
+const POND_LEVEL = 16;
+
+/**
+ * A small pond as Studio's terrain tools leave one: a bowl dug in a lawn
+ * that rises gently from it and lies level with the water along low z, a
+ * steep rock bank along high z, its floor falling to three voxels under the
+ * water, a wide hole in it and (with `pit`) a pit a voxel wide; the water in every voxel
+ * under its level the ground leaves open, and in the shore's partly solid
+ * voxels as the shoreline's liquid, there up to two voxels over the water
+ * where `terraced` (films up the lawn, as a place's shore can hold). With
+ * `ledge`, a slab of rock a voxel thick a stud over the water, out from the bank.
+ */
+function pondGrid({ terraced = false, ledge = false, pit = true } = {}): Uint8Array {
+	const ground = (x: number, z: number) => {
+		const dx = (x - POND[0]) / 1.6;
+		const dz = z - POND[1];
+		const r = Math.hypot(dx, dz) + Math.sin(Math.atan2(dz, dx) * 3) * 0.8;
+		const rim = 6;
+		let h =
+			r < rim
+				? POND_LEVEL - Math.min(3, (rim - r) * 0.7)
+				: POND_LEVEL + Math.min(2.5, (r - rim) * 0.18);
+		if (dz < -4 && r >= rim) h = POND_LEVEL;
+		if (dz > BANK) h = Math.max(h, POND_LEVEL + Math.min(5, (dz - BANK) * 1.6));
+		if (Math.hypot(x - POND[0] - 3, z - POND[1] + 1) < 1.6) h -= 3;
+		if (pit && x === PIT[0] && z === PIT[1]) h -= 8;
+		return h;
+	};
+	const chunks: TerrainChunk[] = [];
+	for (let cx = 0; cx <= 1; cx++)
+		for (let cz = 0; cz <= 1; cz++) {
+			const material = new Uint8Array(CHUNK_VOXELS);
+			const occupancy = new Uint8Array(CHUNK_VOXELS);
+			let liquid: Uint8Array | null = null;
+			for (let y = 0; y < CHUNK_SIZE; y++)
+				for (let z = 0; z < CHUNK_SIZE; z++)
+					for (let x = 0; x < CHUNK_SIZE; x++) {
+						const gx = cx * CHUNK_SIZE + x;
+						const gz = cz * CHUNK_SIZE + z;
+						const h = ground(gx, gz);
+						const i = voxelIndex(x, y, z);
+						const rocky = gz - POND[1] > BANK && h > POND_LEVEL + 1;
+						const m = rocky ? ROCK : GRASS;
+						const slab =
+							ledge &&
+							y === POND_LEVEL + 1 &&
+							Math.abs(gx - POND[0]) <= LEDGE[0] &&
+							gz >= POND[1] + LEDGE[1];
+						if (y + 1 <= h || slab) {
+							material[i] = slab ? ROCK : m;
+							occupancy[i] = 255;
+						} else if (y < h) {
+							material[i] = m;
+							occupancy[i] = Math.max(1, Math.round((h - y) * 255) - 1);
+							if (y < POND_LEVEL + (terraced ? 2 : 0)) {
+								liquid ??= new Uint8Array(CHUNK_VOXELS);
+								liquid[i] = 255;
+							}
+						} else if (y < POND_LEVEL) {
+							material[i] = WATER;
+							occupancy[i] = 255;
+						}
+					}
+			chunks.push({ x: cx, y: 0, z: cz, uniform: null, material, occupancy, liquid });
+		}
+	return encodeSmoothGrid({ version: 1, chunkShift: 5, chunks });
+}
+/** The pond's narrow pit, voxels. */
+const PIT = [POND[0] - 6, POND[1]];
+/** Voxels from the pond's middle along z where its rock bank begins to rise. */
+const BANK = 4;
+/** The ledge's half-width, voxels, and how far from the pond's middle along z it begins. */
+const LEDGE = [3, 2];
+
+/** Where world point `p` is in a frame of `size` drawn from `camera`: x and y, 0 to 1, y down. */
+function onFrame(camera: Camera, size: [number, number], p: readonly number[]): [number, number] {
+	const sub = (a: readonly number[], b: readonly number[]) => a.map((v, i) => v - b[i]);
+	const unit = (a: number[]) => a.map((v) => v / Math.hypot(...a));
+	const cross = (a: number[], b: number[]) => [
+		a[1] * b[2] - a[2] * b[1],
+		a[2] * b[0] - a[0] * b[2],
+		a[0] * b[1] - a[1] * b[0],
+	];
+	const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const f = unit(sub(camera.at, camera.eye));
+	const r = unit(cross(f, [0, 1, 0]));
+	const u = cross(r, f);
+	const d = sub(p, camera.eye);
+	const t = Math.tan((camera.fovY ?? FOV_Y) / 2);
+	const x = dot(d, r) / dot(d, f) / (t * (size[0] / size[1]));
+	const y = dot(d, u) / dot(d, f) / t;
+	return [(x + 1) / 2, (1 - y) / 2];
+}
+
+/** The rectangle, fractions of the frame, round world points `pts` (each [x, y, z]). */
+function rectOf(camera: Camera, size: [number, number], pts: number[][]): number[] {
+	const on = pts.map((p) => onFrame(camera, size, p));
+	const xs = on.map((o) => o[0]);
+	const ys = on.map((o) => o[1]);
+	return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** A world box's top face at y, x0..x1 by z0..z1, as its corners. */
+const face = (x0: number, x1: number, z0: number, z1: number, y: number) => [
+	[x0, y, z0],
+	[x1, y, z0],
+	[x0, y, z1],
+	[x1, y, z1],
+];
+
+/** `rgba` with `rects` outlined in magenta: for looking at where a test measures. */
+function marked(rgba: Uint8Array, w: number, h: number, rects: number[][]): Uint8Array {
+	const out = rgba.slice();
+	for (const r of rects) {
+		const [x0, y0, x1, y1] = [r[0] * w, r[1] * h, r[2] * w, r[3] * h].map(Math.round);
+		for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++)
+			for (const y of [y0, y1]) if (y >= 0 && y < h) out.set([255, 0, 255, 255], (y * w + x) * 4);
+		for (let y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++)
+			for (const x of [x0, x1]) if (x >= 0 && x < w) out.set([255, 0, 255, 255], (y * w + x) * 4);
+	}
+	return out;
+}
+
 /** A grid's solid and water, meshed whole as the worker meshes them. */
 function meshed(
 	bytes: Uint8Array,
@@ -477,6 +609,7 @@ function effect(style: WaterStyle, over: Partial<WaterEffectSettings> = {}): Wat
 		foamWidth: 1.5,
 		still: false,
 		waveSpeed: 1,
+		...WATER_EFFECT_DEFAULTS,
 		...over,
 	};
 }
@@ -616,6 +749,150 @@ describe.skipIf(!found)("WaterEffect on Dawn", () => {
 	const POSTS = [0.3, 0.45, 0.62, 0.75];
 	/** The posts' feet. */
 	const PIER_FOOT = [0.4, 0.42, 0.68, 0.58];
+
+	/** The pond's middle on its water, studs. */
+	const POND_AT = [POND[0] * 4, POND_LEVEL * 4, POND[1] * 4];
+
+	/** The pond's frame with `water`, and its foam's share: how much brighter than with no foam, bubbles nor lines. */
+	async function foamOf(
+		v: Awaited<ReturnType<typeof viewOf>>,
+		lighting: LightingParams,
+		water: WaterEffectSettings,
+		camera: Camera,
+	) {
+		const frame = await v.drawn({ ...lighting, water }, camera);
+		const bare = await v.drawn(
+			{ ...lighting, water: { ...water, foamWidth: 0, bubbles: 0, foamLines: 0 } },
+			camera,
+		);
+		return {
+			frame,
+			share: (size: [number, number], rect: number[]) =>
+				luminance(frame, ...size, rect) - luminance(bare, ...size, rect),
+		};
+	}
+
+	it("draws no sheets of foam over the lawn round a pond, where shoreline water lies in it", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size);
+		const pond = meshed(pondGrid({ terraced: true }));
+		v.view.setTerrain(pond.blocks);
+		v.view.setWaterLook(WATER_DEFAULT);
+		v.view.water.clock = 7;
+		v.view.setWater(pond.water);
+		const c = POND_AT;
+		const camera: Camera = {
+			...CAMERA,
+			eye: [c[0] - 30, c[1] + 12, c[2] - 40],
+			at: [c[0], c[1], c[2] + 10],
+		};
+		// Films of shoreline water up the lawn at low x, a voxel and two over the pond; and the lawn level with it.
+		const films = rectOf(camera, size, face(c[0] - 44, c[0] - 32, c[2] - 10, c[2] + 2, c[1] + 2));
+		const level = rectOf(camera, size, face(c[0] - 12, c[0] + 12, c[2] - 34, c[2] - 26, c[1]));
+		const shares: Record<string, number> = {};
+		for (const style of ["Anime", "Cartoon"] as const) {
+			const { frame, share } = await foamOf(v, lighting, effect(style), camera);
+			savePng(`pond-lawn-${style.toLowerCase()}`, marked(frame, ...size, [films, level]), ...size);
+			expect(v.view.gpuErrors()).toEqual([]);
+			for (const [name, rect] of Object.entries({ films, level }))
+				shares[`${style}-${name}`] = share(size, rect);
+			expect(shares[`${style}-films`]).toBeLessThan(0.03);
+			expect(shares[`${style}-level`]).toBeLessThan(0.01);
+		}
+		note("pond.json", "lawn", shares);
+		v.view.destroy();
+	}, 600_000);
+
+	it("keeps Anime's bands smooth over a pit a voxel wide, and draws a wide hole deeper", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [800, 800];
+		const v = await viewOf(place, size);
+		const c = POND_AT;
+		const camera: Camera = { ...CAMERA, eye: [c[0], c[1] + 70, c[2] - 1], at: c };
+		const water = effect("Anime", {
+			foamWidth: 0,
+			bubbles: 0,
+			highlights: 0,
+			still: true,
+			bandWobble: 0,
+		});
+		const box = (x: number, z: number, r: number) =>
+			rectOf(camera, size, face(x - r, x + r, z - r, z + r, c[1]));
+		const at = box(PIT[0] * 4 + 2, PIT[1] * 4 + 2, 1.5);
+		const hole = box((POND[0] + 3) * 4 + 2, (POND[1] - 1) * 4 + 2, 2);
+		const beside = box((POND[0] + 3) * 4 + 2, (POND[1] - 1) * 4 - 10, 2);
+		const frames: Uint8Array[] = [];
+		for (const pit of [true, false]) {
+			const pond = meshed(pondGrid({ pit }));
+			v.view.setTerrain(pond.blocks);
+			v.view.setWaterLook(WATER_DEFAULT);
+			v.view.water.clock = 7;
+			v.view.setWater(pond.water);
+			frames.push(await v.drawn({ ...lighting, water }, camera));
+		}
+		savePng("pond-pit-anime", marked(frames[0], ...size, [at, hole, beside]), ...size);
+		expect(v.view.gpuErrors()).toEqual([]);
+		const a = meanColour(frames[0], ...size, at);
+		const b = meanColour(frames[1], ...size, at);
+		note("pond.json", "pit", { pit: a, none: b });
+		// The pit: near the floor without it (what is seen through the water
+		// differs a little). The wide hole: darker than the floor beside it.
+		for (let k = 0; k < 3; k++) expect(Math.abs(a[k] - b[k])).toBeLessThan(0.04);
+		expect(luminance(frames[0], ...size, hole)).toBeLessThan(
+			luminance(frames[0], ...size, beside) - 0.03,
+		);
+		v.view.destroy();
+	}, 600_000);
+
+	it("draws foam hugging a steep bank, and none out on the water under a ledge", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size);
+		const pond = meshed(pondGrid({ ledge: true }));
+		v.view.setTerrain(pond.blocks);
+		v.view.setWaterLook(WATER_DEFAULT);
+		v.view.water.clock = 7;
+		v.view.setWater(pond.water);
+		const c = POND_AT;
+		const water = effect("Anime");
+		// Low over the pond toward the ledge: the water under it, and before it.
+		const low: Camera = {
+			...CAMERA,
+			eye: [c[0] + 2, c[1] + 2.5, c[2] - 26],
+			at: [c[0], c[1], c[2] + 12],
+		};
+		const z0 = (POND[1] + LEDGE[1]) * 4;
+		const under = rectOf(low, size, face(c[0] - 6, c[0] + 6, z0 + 1, z0 + 3, c[1]));
+		const a = await foamOf(v, lighting, water, low);
+		savePng("pond-ledge-anime", marked(a.frame, ...size, [under]), ...size);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// From over it, the bank past the ledge's side: foam on the water along it, none well out, none on the bank.
+		const over: Camera = {
+			...CAMERA,
+			eye: [c[0] - 18, c[1] + 40, c[2] - 6],
+			at: [c[0] - 18, c[1], c[2] + 14],
+		};
+		const bankZ = (POND[1] + BANK) * 4;
+		const x = [c[0] - 22, c[0] - 16];
+		const hugs = rectOf(over, size, face(x[0], x[1], bankZ - 3, bankZ, c[1]));
+		const out = rectOf(over, size, face(x[0], x[1], bankZ - 14, bankZ - 12, c[1]));
+		const bank = rectOf(over, size, face(x[0], x[1], bankZ + 3, bankZ + 5, c[1] + 4));
+		const b = await foamOf(v, lighting, water, over);
+		savePng("pond-bank-anime", marked(b.frame, ...size, [hugs, out, bank]), ...size);
+		const shares = {
+			under: a.share(size, under),
+			hugs: b.share(size, hugs),
+			out: b.share(size, out),
+			bank: b.share(size, bank),
+		};
+		note("pond.json", "bank", shares);
+		expect(shares.under).toBeLessThan(0.03);
+		expect(shares.hugs).toBeGreaterThan(0.08);
+		expect(Math.abs(shares.out)).toBeLessThan(0.02);
+		expect(Math.abs(shares.bank)).toBeLessThan(0.01);
+		v.view.destroy();
+	}, 600_000);
 
 	it("draws no WaterEffect and WaterStyle Realistic as the water drew before", async () => {
 		const { place, lighting } = scene(PIER);

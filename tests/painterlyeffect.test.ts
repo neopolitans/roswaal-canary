@@ -451,8 +451,9 @@ describe("a PainterlyEffect's docs", () => {
 		const release = RELEASES_1_1.find((r) =>
 			r.added?.some((line) => line.includes("PainterlyEffect")),
 		);
-		expect(release?.added).toHaveLength(1);
-		expect(release?.added?.[0]).toContain("after Dragon Valley by Mattydou and Opus 5.6");
+		const lines = release?.added?.filter((line) => line.includes("PainterlyEffect")) ?? [];
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toContain("after Dragon Valley by Mattydou and Opus 5.6");
 	});
 });
 

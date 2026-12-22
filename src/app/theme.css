@@ -972,13 +972,13 @@ select optgroup {
 	flex: 1;
 	min-width: 0;
 	padding-left: 32px;
-	min-height: 30px;
+	min-height: 34px;
 }
 
 .value-search > .tb.icon-only {
 	flex: none;
-	width: 30px;
-	height: 30px;
+	width: 34px;
+	height: 34px;
 	padding: 0;
 	display: inline-grid;
 	place-items: center;
@@ -1011,6 +1011,7 @@ select optgroup {
 	align-items: center;
 	gap: 6px;
 	width: 100%;
+	min-height: 30px;
 	padding: 4px 8px;
 	border: 0;
 	border-radius: var(--radius-xs);
@@ -1080,6 +1081,7 @@ select optgroup {
 	align-items: center;
 	gap: 7px;
 	width: 100%;
+	min-height: 32px;
 	text-align: left;
 	padding: 3px 8px;
 	border: 0;
@@ -1285,14 +1287,23 @@ select optgroup {
 	padding-block: 4px;
 }
 
-/* Rows a finger can take. */
+/* Rows a finger can take: 44 points, as touch guidelines ask, in every
+   picker (the class picker's rows were 24 on an iPad, 22 Dec 2026). */
 @media (pointer: coarse) {
-	.value-picker-services .value-option {
-		min-height: 36px;
+	.value-option,
+	.value-rail button,
+	.value-picker-services .value-option,
+	.value-picker-services .value-rail button {
+		min-height: 44px;
 	}
 
-	.value-picker-services .value-rail button {
-		min-height: 36px;
+	.value-field > input.tb {
+		min-height: 44px;
+	}
+
+	.value-search > .tb.icon-only {
+		width: 44px;
+		height: 44px;
 	}
 }
 

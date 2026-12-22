@@ -34,7 +34,13 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
-import type { GrassLook } from "../../core/terrainGrass.js";
+import {
+	BLADE_BIT,
+	BLADE_THROUGH,
+	BLADE_UP,
+	type GrassLook,
+	PLAIN_BIT,
+} from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import {
@@ -1011,6 +1017,10 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	uint mixRow2 = look & 255u;
 	vec3 mixColour2 = colour;
 	float mixW2 = 0.0;
+	// A blade of terrain's grass, lit as a blade below; a plain one with no
+	// texture, grain or pattern: as WebGpuView's surface.
+	bool isBlade = (vBlend.x >> 24u) == 0u && (vBlend.y & ${BLADE_BIT}u) != 0u;
+	bool plainBlade = isBlade && (vBlend.y & ${PLAIN_BIT}u) != 0u;
 	if ((vBlend.x >> 24u) != 0u) {
 		vec3 w = ln;
 		uint k1 = vBlend.x & 0xffffffu;
@@ -1048,7 +1058,14 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	vec3 v = toEye / max(d, 1e-4);
 	vec3 albedo = colour;
 	float grain = 0.0;
-	if (a.w > 0.0 && has(${FEATURE_BIT.grain})) {
+#ifdef TERRAIN
+	bool plainHere = plainBlade;
+	bool bladeHere = isBlade;
+#else
+	bool plainHere = false;
+	bool bladeHere = false;
+#endif
+	if (a.w > 0.0 && has(${FEATURE_BIT.grain}) && !plainHere) {
 		float g = noise3(local / b.x) * 0.65 + noise3(local / b.x * 3.1) * 0.35;
 		grain = (g - 0.5) * 2.0;
 		albedo *= 1.0 + a.w * (g - 0.5) * 2.0;
@@ -1057,16 +1074,17 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
 #ifdef TERRAIN
-	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)), dwx, dwy, untiled(int(b.z)));
+	vec4 lk = vec4(0.5);
+	if (!plainHere) lk = terrainLook(local, ln, tex.x, float(max(layer, 0)), dwx, dwy, untiled(int(b.z)));
 #else
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
 #endif
 	// The pattern only where something reads it, as WebGPU's: its x and y for
 	// grain, its z for CrackedLava's light, which only CrackedLava's (14) gives.
 	// Every pixel worked out its material's pattern, whatever the switches.
-	bool textured = layer >= 0 && has(${FEATURE_BIT.textures});
+	bool textured = layer >= 0 && has(${FEATURE_BIT.textures}) && !plainHere;
 	vec3 pat = vec3(1.0, 1.0, 0.0);
-	if ((has(${FEATURE_BIT.grain}) || (has(${FEATURE_BIT.lava}) && int(b.z) == 14)) && !textured) {
+	if ((has(${FEATURE_BIT.grain}) || (has(${FEATURE_BIT.lava}) && int(b.z) == 14)) && !textured && !plainHere) {
 		pat = pattern(int(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain})) pat = vec3(1.0, 1.0, pat.z);
 	}
@@ -1117,6 +1135,13 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	} else {
 		vec3 l = L[0].xyz;
 		float ndl = max(dot(n, l), 0.0);
+		// A grass blade lit by the side turned to the sun, and through it, as WebGpuView's.
+		vec3 sunN = n;
+		if (bladeHere) {
+			float fl = dot(n, l);
+			sunN = normalize((fl < 0.0 ? -n : n) + vec3(0.0, ${BLADE_UP.toFixed(2)}, 0.0));
+			ndl = max(dot(sunN, l), 0.0) * (fl < 0.0 ? ${BLADE_THROUGH.toFixed(2)} : 1.0);
+		}
 		vec3 h = normalize(l + v);
 		float spec = has(${FEATURE_BIT.highlights}) ? pow(max(dot(n, h), 0.0), a.y * (a.z > 0.5 ? ${METAL_SUN_GLOSS.toFixed(2)} : 1.0)) * a.x * pat.y : 0.0;
 		// A metal's sun highlight, whatever its Reflectance, as WebGpuView's.
@@ -1127,7 +1152,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		float vis = skyVisibility(world, n);
 		// Turned from the sun, its light is nothing whatever the shadow: not looked up.
 		float sunK = 0.0;
-		if (ndl > 0.0) sunK = sunSees(world, n);
+		if (ndl > 0.0) sunK = sunSees(world, sunN);
 		vec3 lit = L[1].rgb * ndl * sunK;
 		vec3 fill = (vec3(L[8].w, L[9].w, L[10].w) + L[2].rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 		if (ndl <= 0.0 && L[7].w > 0.0) fill += sunBack(-dot(n, l));
@@ -1141,7 +1166,8 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		if (!has(${FEATURE_BIT.lightHighlights})) lampShine = vec3(0.0);
 		// How much of a metal's light is a metal's, as WebGpuView's.
 		float metalShare = max(a.z * 2.0 - 1.0, 0.0);
-		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * L[7].rgb + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
+		// No sky sheen on a grass blade, as WebGpuView's.
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (bladeHere ? 0.0 : 1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * L[7].rgb + mix(vec3(1.0), albedo, metalShare) * (spec * lit + lampShine * a.x * pat.y * 4.6 * tex.w);
 		if (has(${FEATURE_BIT.reflections})) {
 			// As WebGpuView's: Reflectance as the material shows it (a metal mixes
 			// in none), Glass's own by its angle, and what see-through parts let through.
@@ -1305,6 +1331,8 @@ void main() {
 		uint corner = blend.x >> 24u;
 		vLNormal = vec3(corner == 0u || corner == 3u ? 1.0 : 0.0, corner == 1u ? 1.0 : 0.0, corner == 2u ? 1.0 : 0.0);
 		vBlend = uvec2((blend.x & 0xffffffu) | (corner == 3u ? 0u : (1u << 24u)), blend.y);
+		// A blade of terrain's grass, as WebGpuView's vsTerrain: its normal turned with its tuft.
+		if (corner == 3u && (blend.y & ${BLADE_BIT}u) != 0u) vNormal = normalize(m * (tn / max(s * s, vec3(1e-6))));
 #endif
 	}
 	// A handle's depth squeezed into the front hundredth, as in WebGpuView:
@@ -2371,7 +2399,7 @@ function mainDefines(bits: number, terrain: boolean, untile: boolean): string {
 }
 
 /** The sun's share as the main program's lighting reads it, and the function it calls. */
-const SUN_OF_MAIN = "if (ndl > 0.0) sunK = sunSees(world, n);";
+const SUN_OF_MAIN = "if (ndl > 0.0) sunK = sunSees(world, sunN);";
 const SUN_SEES_FN = "float sunSees(vec3 p, vec3 n) {";
 /** The main program's surface function: a WeatherEffect's surfaces' function goes before it, after the noise. */
 const SURFACE_FN =
@@ -2386,7 +2414,7 @@ const SURFACE_FN =
 function cloudShadeFs(fs: string): string {
 	const out = fs
 		.replace(SUN_SEES_FN, CLOUD_SHADE_GLSL + SUN_SEES_FN)
-		.replace(SUN_OF_MAIN, "if (ndl > 0.0) sunK = sunSees(world, n) * cloudShadeAt(world);");
+		.replace(SUN_OF_MAIN, "if (ndl > 0.0) sunK = sunSees(world, sunN) * cloudShadeAt(world);");
 	if (out.split("cloudShadeAt(").length !== 3)
 		throw new Error("the sun's share is not in the main program as the clouds' shadows expect");
 	return out;
@@ -7873,6 +7901,8 @@ void main() {
 	private grassFrame(eye: readonly number[]): void {
 		const gl = this.gl;
 		if (!gl) return;
+		// Rendering's Textured grass: the blades in the Grass material's texture (grass.ts).
+		this.grass.textured = featureOn(this.render.features, "texturedGrass");
 		const got = this.grass.rows(eye);
 		// Tufts still to be made, a few a frame: drawn again for them, though nothing moves.
 		if (this.grass.on && this.grass.waiting > 0) this.onRedraw?.();

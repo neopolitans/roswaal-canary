@@ -81,6 +81,7 @@ export interface RenderFeatures {
 	farLightGrid: boolean;
 	occlusionCulling: boolean;
 	thinWallsBlockSky: boolean;
+	texturedGrass: boolean;
 	highlightObjects: boolean;
 	seeThroughHighlights: boolean;
 }
@@ -452,6 +453,14 @@ export const FEATURE_GROUPS: readonly { title: string; features: readonly Featur
 				0,
 				"Parts with a Transparency keep their Highlight's fill and outline, fully transparent ones too. Studio leaves them out.",
 				"highlightObjects",
+				true,
+			),
+			f(
+				"texturedGrass",
+				"Textured grass",
+				0,
+				"Terrain's grass blades take the Grass material's texture. Studio draws them in flat colour.",
+				"matTextures",
 				true,
 			),
 		],

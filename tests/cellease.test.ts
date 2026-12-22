@@ -142,6 +142,11 @@ describe("the place's shader", () => {
 	 * behind the UNTILE override, off in every pipeline but terrain's at the
 	 * levels that vary them (terrainUntile.ts, 1.1.0-rc.20): off, the same
 	 * lookup, Cliffside Haven's frames byte for byte as before.
+	 * Terrain's grass blades (BLADE_BIT in a vertex's blend) turn their normal
+	 * with their tuft, are lit through from behind and take no sheen, and a
+	 * plain one (PLAIN_BIT) skips the texture, grain and pattern (1.1.0-rc.23,
+	 * 22 Dec 2026): behind the TERRAIN override and those bits, so a part and
+	 * the ground draw as before.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -150,12 +155,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			104302,
-			"e4f326116052d8d622775325ff53dcab5efc8d8ef57ff6883a59b06ae9394a9e",
+			105665,
+			"c8877672f7df7d1987cf2d8e5b597947d99702ebaf9d6f9c426f5459bb118656",
 		]);
 		expect(hash(true)).toEqual([
-			104318,
-			"75187e15cebc9e5b1923d86733e018f49badab11c90fc16c6a35223215d0cdb5",
+			105681,
+			"1ea74f70f5c8e1490477e7ba4961314c67869cc757ade724a4343a2c8d549317",
 		]);
 	});
 });

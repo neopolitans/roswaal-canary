@@ -337,6 +337,36 @@ function meadow(colors: Uint8Array | null) {
 	return ground(grid, colors, null);
 }
 
+/**
+ * How much the blades' pixels vary from one to the next across: the mean
+ * luminance step, 0 to 1, between neighbours in a rectangle that are both a
+ * blade's (more than 0.05 from the bare ground's frame). A plain blade is
+ * one colour across its width; a textured one is not.
+ */
+function bladeGrain(
+	grown: Uint8Array,
+	bare: Uint8Array,
+	w: number,
+	h: number,
+	rect: number[],
+): number {
+	const blade = (i: number) =>
+		Math.abs(grown[i] - bare[i]) +
+			Math.abs(grown[i + 1] - bare[i + 1]) +
+			Math.abs(grown[i + 2] - bare[i + 2]) >
+		0.05 * 255 * 3;
+	let sum = 0;
+	let n = 0;
+	for (let y = Math.floor(rect[1] * h); y < Math.floor(rect[3] * h); y++)
+		for (let x = Math.floor(rect[0] * w); x < Math.floor(rect[2] * w) - 1; x++) {
+			const i = (y * w + x) * 4;
+			if (!blade(i) || !blade(i + 4)) continue;
+			sum += Math.abs(lum(grown, i) - lum(grown, i + 4));
+			n++;
+		}
+	return sum / Math.max(n, 1);
+}
+
 /** How many pixels in a rectangle are dark as ink: a SketchbookEffect's lines. */
 function inked(rgba: Uint8Array, w: number, h: number, rect: number[]): number {
 	let n = 0;
@@ -404,6 +434,17 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		const inner = view as unknown as { building: Set<string> };
 		return {
 			view,
+			/** Rendering's switches as Level 21 has them, `more` changed. */
+			switches(more: Partial<typeof features>) {
+				view.setRender({ ...DEFAULT_RENDER, features: { ...features, ...more } });
+			},
+			/**
+			 * A reach of 60 studs, so the meadow's far ground is past it: Level 21's
+			 * is Studio's 240 studs, past the whole meadow.
+			 */
+			nearReach() {
+				view.grass.quality = { ...view.grass.quality!, reach: 60 };
+			},
 			/** The frame once nothing is left building and its maps have settled. */
 			async drawn(lighting: LightingParams, camera: Camera): Promise<Uint8Array> {
 				view.setLighting(lighting);
@@ -436,6 +477,7 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		const { place, lighting } = scene([]);
 		const size: [number, number] = [960, 540];
 		const v = await viewOf(place, size, true);
+		v.nearReach();
 		v.view.setTerrain(field);
 		v.view.setGrass(OFF, [0, 0, 0], false);
 		const bare = await v.drawn(lighting, LOW);
@@ -478,6 +520,33 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		v.view.destroy();
 	}, 600_000);
 
+	it("draws its blades plain, as Studio's, and in the Grass texture with Textured grass", async () => {
+		const { place, lighting } = scene([]);
+		const size: [number, number] = [960, 540];
+		const v = await viewOf(place, size, true);
+		v.view.setTerrain(field);
+		v.view.setGrass(OFF, [0, 0, 0], false);
+		const bare = await v.drawn(lighting, LOW);
+		v.view.setGrass(ON, [0, 0, 0], false);
+		const plain = await v.drawn(lighting, LOW);
+		v.switches({ texturedGrass: true });
+		const textured = await v.drawn(lighting, LOW);
+		savePng("meadow-grass-plain", plain, ...size);
+		savePng("meadow-grass-textured", textured, ...size);
+		expect(v.view.gpuErrors()).toEqual([]);
+		// The same blades, the texture's light and dark over them alone.
+		expect(differ(plain, bare, ...size, NEAR)).toBeGreaterThan(0.01);
+		expect(differ(textured, plain, ...size, NEAR)).toBeGreaterThan(0.005);
+		const flat = bladeGrain(plain, bare, ...size, NEAR);
+		const grained = bladeGrain(textured, bare, ...size, NEAR);
+		console.log(`blade grain near: ${flat.toFixed(4)} plain, ${grained.toFixed(4)} textured`);
+		expect(flat).toBeLessThan(grained * 0.6);
+		// Off again: the very frame it drew plain.
+		v.switches({ texturedGrass: false });
+		expect(Buffer.from(await v.drawn(lighting, LOW)).equals(Buffer.from(plain))).toBe(true);
+		v.view.destroy();
+	}, 600_000);
+
 	it("takes the sun's shadow from a part, as the ground does", async () => {
 		const size: [number, number] = [960, 540];
 		const frame = async (parts: Parameters<typeof scene>[0]) => {
@@ -504,6 +573,7 @@ describe.skipIf(!found)("terrain's grass on Dawn", () => {
 		const { place, lighting } = scene([]);
 		const size: [number, number] = [960, 540];
 		const v = await viewOf(place, size, true);
+		v.nearReach();
 		v.view.setTerrain(field);
 		const by = (sketchbook: SketchbookEffectSettings) => ({
 			...lighting,

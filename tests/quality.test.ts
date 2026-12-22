@@ -169,10 +169,15 @@ describe("quality levels", () => {
 				"matGrain",
 				"sceneReflections",
 				"seeThroughHighlights",
+				"texturedGrass",
 				"thinWallsBlockSky",
 			].sort(),
 		);
 		expect(qualityLevel(25).features.thinWallsBlockSky).toBe(true);
+		// Grass in the Grass material's texture is Roswaal's: Studio's blades are flat colour.
+		expect(qualityLevel(25).features.texturedGrass).toBe(true);
+		expect(qualityLevel(24).features.texturedGrass).toBe(false);
+		expect(qualityLevel(21).features.texturedGrass).toBe(false);
 	});
 
 	it("are held within 1–25 and named as presets", () => {

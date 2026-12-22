@@ -7,13 +7,28 @@
 import { describe, expect, it } from "vitest";
 
 import { AIR, TERRAIN_MATERIALS } from "../src/core/rbx/terrain.js";
-import { GrassState, grassAtLevel } from "../src/extensions/placeEditor/app/viewport/grass.js";
-import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
 import {
+	GrassState,
+	grassAtLevel,
+	STUDIO_TUFTS,
+} from "../src/extensions/placeEditor/app/viewport/grass.js";
+import { SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
+import { BLEND_ONE, BLEND_SHIFT } from "../src/extensions/placeEditor/core/terrainBlocks.js";
+import {
+	BLADE_BIT,
+	BLADE_THROUGH,
+	BLADE_UP,
+	bladeStuds,
 	GRASS_LENGTH_DEFAULT,
+	GRASS_ROW,
 	globalWind,
 	grassLook,
 	grassTufts,
+	PLAIN_BIT,
+	ROOT_SHADE,
+	SHARE_LEAST,
+	SHARE_SPREAD,
+	TIP_SHADE,
 	TUFT_BLADES,
 	TUFT_FLOATS,
 	tuftMesh,
@@ -81,13 +96,95 @@ describe("terrain's grass", () => {
 		expect(onSlope).toBeLessThan(48 * 124 * 2 * 0.45);
 	});
 
-	it("makes a tuft of thin blades, both faces drawn", () => {
-		const m = tuftMesh([90, 140, 60]);
-		expect(m.vertices.length).toBe(TUFT_BLADES * 3 * 6);
+	it("makes a tuft of Studio's flat blades: its size, its colours root to tip, each face lit by its own normal, plain unless textured", () => {
+		// Cliffside Haven's Grass, 0.435, 0.494, 0.243.
+		const colour = [111, 126, 62];
+		const m = tuftMesh(colour);
+		// Each blade two faces of three vertices of their own: a triangle each.
+		expect(m.vertices.length).toBe(TUFT_BLADES * 6 * 6);
 		expect(m.indices.length).toBe(TUFT_BLADES * 6);
-		// Each vertex a terrain vertex: its look in a z below -1.5.
-		for (let v = 0; v < m.vertices.length / 6; v++)
-			expect(m.vertices[v * 6 + 5]).toBeLessThan(-1.5);
+		const at = (v: number) => [m.vertices[v * 6], m.vertices[v * 6 + 1], m.vertices[v * 6 + 2]];
+		const looks = new Set<number>();
+		for (let face = 0; face < TUFT_BLADES * 2; face++) {
+			const [a, b, c] = [0, 1, 2].map((k) => m.indices[face * 3 + k]);
+			const [pa, pb, pc] = [a, b, c].map(at);
+			// A root's two corners on the ground, its tip one unit up.
+			const ys = [pa, pb, pc].map((p) => p[1]).sort();
+			expect(ys).toEqual([0, 0, 1]);
+			const [r0, r1] = [pa, pb, pc].filter((p) => p[1] === 0);
+			const tip = [pa, pb, pc].find((p) => p[1] === 1)!;
+			// A base 0.3 to 0.46 studs wide (Studio's from above: about a third
+			// to half a stud), and its tip leaning out 0.75 to 2 studs from it.
+			const width = Math.hypot(r0[0] - r1[0], r0[2] - r1[2]);
+			expect(width).toBeGreaterThanOrEqual(0.3 - 1e-6);
+			expect(width).toBeLessThanOrEqual(0.46 + 1e-6);
+			const lean = Math.hypot(tip[0] - (r0[0] + r1[0]) / 2, tip[2] - (r0[2] + r1[2]) / 2);
+			expect(lean).toBeGreaterThan(0.6);
+			expect(lean).toBeLessThan(2.1);
+			// Its normal is its face's, the way its corners go round: the terrain
+			// shaders lean it up and let the sun through (BLADE_UP, BLADE_THROUGH).
+			const e1 = pb.map((x, k) => x - pa[k]);
+			const e2 = pc.map((x, k) => x - pa[k]);
+			const n = [
+				e1[1] * e2[2] - e1[2] * e2[1],
+				e1[2] * e2[0] - e1[0] * e2[2],
+				e1[0] * e2[1] - e1[1] * e2[0],
+			];
+			const nl = Math.hypot(...n);
+			const ox = m.vertices[a * 6 + 3];
+			const oy = m.vertices[a * 6 + 4];
+			// Unfolded as the shaders' terrainNormal does.
+			const folded = [ox, oy, 1 - Math.abs(ox) - Math.abs(oy)];
+			const t = Math.max(-folded[2], 0);
+			folded[0] += folded[0] >= 0 ? -t : t;
+			folded[1] += folded[1] >= 0 ? -t : t;
+			const fl = Math.hypot(...folded);
+			const dot = (n[0] * folded[0] + n[1] * folded[1] + n[2] * folded[2]) / nl / fl;
+			expect(dot).toBeGreaterThan(0.999);
+			for (const v of [a, b, c]) looks.add(Math.round(-m.vertices[v * 6 + 5] - 2));
+		}
+		// Two colours, root and tip, each a terrain look of the Grass material:
+		// the root darker and greener, the tip near the material's own colour,
+		// as Studio's blades measured at 0 to 0.25 and 2.75 to 3 studs up.
+		const six = (c: number, k: number, shade: readonly number[]) =>
+			Math.round((Math.min(255, c * shade[k]) * 63) / 255);
+		const want = (shade: readonly number[]) =>
+			GRASS_ROW |
+			(six(colour[0], 0, shade) << 6) |
+			(six(colour[1], 1, shade) << 12) |
+			(six(colour[2], 2, shade) << 18);
+		expect([...looks].sort()).toEqual([want(ROOT_SHADE), want(TIP_SHADE)].sort());
+		expect(ROOT_SHADE).toEqual([0.55, 0.57, 0.19]);
+		expect(TIP_SHADE).toEqual([0.97, 0.94, 0.57]);
+		// Lit by the side turned to the sun, half as much again toward up, and
+		// through from behind 1.5 times as much: Studio's blades lit from behind
+		// were 1.33 times as bright as from in front, shadows off.
+		expect(BLADE_UP).toBe(0.5);
+		expect(BLADE_THROUGH).toBe(1.5);
+		// Every vertex one material's (no blend), a blade's, and plain: no texture.
+		for (let v = 0; v < m.blend.length / 2; v++) {
+			expect(m.blend[v * 2] >>> BLEND_SHIFT).toBe(BLEND_ONE);
+			expect(m.blend[v * 2 + 1]).toBe(BLADE_BIT | PLAIN_BIT);
+		}
+		// Textured grass (Rendering's Roswaal fix): the same blades, not plain.
+		const t = tuftMesh(colour, true);
+		expect(Buffer.from(t.vertices.buffer).equals(Buffer.from(m.vertices.buffer))).toBe(true);
+		for (let v = 0; v < t.blend.length / 2; v++) expect(t.blend[v * 2 + 1]).toBe(BLADE_BIT);
+	});
+
+	it("stands blades as tall as Studio's for the GrassLength", () => {
+		// Fitted to how much of a wall Studio's blades cover, height by height,
+		// at GrassLength 0.35, 0.7 and 1 (22 Dec 2026): the tallest, at the
+		// most a share reaches, as Studio's tallest at 0.7 and 1 (3.72 and 4.73
+		// studs) to within 3%; at 0.35 a little over its 2.37, the rest of
+		// its cover under it matching.
+		const tallest = (length: number) => bladeStuds(length) * (SHARE_LEAST + SHARE_SPREAD);
+		expect(Math.abs(tallest(0.7) / 3.72 - 1)).toBeLessThan(0.03);
+		expect(Math.abs(tallest(1) / 4.73 - 1)).toBeLessThan(0.03);
+		expect(tallest(0.35)).toBeGreaterThan(2.37);
+		expect(tallest(0.35)).toBeLessThan(2.37 * 1.15);
+		// The shortest of a tuft half its middling height.
+		expect(SHARE_LEAST).toBe(0.5);
 	});
 
 	it("makes a node's tufts over several frames, drawing none of it till then, and those just past the reach ahead", () => {
@@ -158,13 +255,37 @@ describe("terrain's grass", () => {
 		for (let k = 1; k < far.length; k++) expect(far[k]).toBeLessThan(far[k - 1] + 60 / 256 + 1e-3);
 	});
 
-	it("draws none below Level 6, and less on a touch screen", () => {
+	it("draws none below Level 6, Studio's grass at Level 21, and less on a touch screen", () => {
 		expect(grassAtLevel(5, false)).toBeNull();
 		const desk = grassAtLevel(21, false)!;
+		// Studio at Level 21 drew blades 225 studs off and none at 250, as thick
+		// near the camera as STUDIO_TUFTS, some 1.8 blades a square stud.
+		expect(desk).toEqual({ reach: 240, perStud: STUDIO_TUFTS, most: 50_000 });
+		expect(STUDIO_TUFTS * TUFT_BLADES).toBeCloseTo(1.8, 5);
+		expect(grassAtLevel(15, false)).toEqual(desk);
+		expect(grassAtLevel(25, false)!.most).toBeGreaterThan(desk.most);
 		const touch = grassAtLevel(21, true)!;
-		expect(touch.reach).toBeLessThan(desk.reach);
+		expect(touch.reach).toBe(120);
 		expect(touch.most).toBeLessThan(desk.most);
+		// On a tablet, no more triangles than the old tufts' 67,000 and an eighth.
+		expect(touch.most * TUFT_BLADES * 2).toBeLessThan(67_000 * 1.125);
 		expect(grassAtLevel(10, false)!.most).toBeLessThan(desk.most);
+		expect(grassAtLevel(6, false)!.reach).toBeLessThan(grassAtLevel(10, false)!.reach);
+	});
+
+	it("takes the Grass texture with Rendering's Textured grass, the rows written again", () => {
+		const g = atOnce();
+		g.setBlocks([ground(GRASS)]);
+		g.quality = { reach: 60, perStud: 2, most: 100_000 };
+		g.look = { on: true, length: 0.7 };
+		expect(g.rows([64, 40, 64])).toBeTruthy();
+		const plain = g.mesh()!;
+		expect(plain.blend[1]).toBe(BLADE_BIT | PLAIN_BIT);
+		expect(g.rows([64, 40, 64])).toBeUndefined();
+		g.textured = true;
+		expect(g.rows([64, 40, 64])).toBeTruthy();
+		expect(g.mesh()).not.toBe(plain);
+		expect(g.mesh()!.blend[1]).toBe(BLADE_BIT);
 	});
 
 	it("draws more tufts nearer the camera, no more than the most, still at rest, swaying only in the preview", () => {
@@ -178,7 +299,8 @@ describe("terrain's grass", () => {
 		const got = g.rows([64, 40, 64])!;
 		expect(got.count).toBeGreaterThan(1000);
 		expect(got.runs).toHaveLength(1);
-		// Thinner with distance: within 20 studs of the eye's foot, more a stud than past 40.
+		// Thinner with distance, as Studio's: every tuft within 0.38 of the reach,
+		// some 0.6 of them at its end. Within 20 studs of the eye's foot, more a stud than past 40.
 		const per = (lo: number, hi: number) => {
 			let n = 0;
 			for (let k = 0; k < got.count; k++) {
@@ -188,7 +310,8 @@ describe("terrain's grass", () => {
 			}
 			return n / (Math.PI * (hi * hi - lo * lo));
 		};
-		expect(per(0, 20)).toBeGreaterThan(per(40, 50) * 1.5);
+		expect(per(0, 20)).toBeGreaterThan(per(40, 50) * 1.2);
+		expect(per(40, 50)).toBeGreaterThan(per(0, 20) * 0.6);
 		// Nothing written again till the camera moves.
 		expect(g.rows([64, 40, 64])).toBeUndefined();
 		expect(g.rows([64.1, 40, 64])).toBeUndefined();

@@ -6,8 +6,10 @@
  * Tufts stand on the finest level's nodes the view draws, within a reach
  * of the camera that the Quality level sets (grassAtLevel). Near the camera
  * every tuft is drawn; farther, fewer, by each tuft's rank, and each grows
- * out of the ground as its rank comes in and sinks back into it toward the
- * reach's end, so none pops in or out. At rest they stand still and the
+ * out of the ground as its rank comes in and sinks back into it at the
+ * reach's very end, so none pops in or out. Studio's, measured at Level 21
+ * (22 Dec 2026): every blade to about 90 studs, some two thirds of them on
+ * to about 240, and none past it, each at its full height. At rest they stand still and the
  * rows are written again only as the camera moves; with the GlobalWind
  * preview on, as Studio's editor does not show, they sway with
  * Workspace.GlobalWind, gusts running across them downwind.
@@ -16,11 +18,14 @@
 import { MATERIALS } from "../../core/materials.js";
 import { SCENE_STRIDE } from "../../core/scene.js";
 import {
-	GRASS_STUDS,
+	bladeStuds,
 	type GrassLook,
 	type GrassTufts,
 	grassTuftsOver,
+	SHARE_LEAST,
+	SHARE_SPREAD,
 	TUFT_FLOATS,
+	TUFT_REACH,
 	type TuftMesh,
 	tuftMesh,
 } from "../../core/terrainGrass.js";
@@ -37,32 +42,48 @@ export interface GrassQuality {
 }
 
 /**
- * Grass by Quality level: none below Level 6; from it a short reach, thin;
- * more of both at Levels 10, 15 and Roswaal's 22. On a touch screen its
- * reach is cut to 0.6, its tufts to 0.6 a stud and 0.35 in all: a tablet's
- * GPU pays for every blade in the depth pass and again when it is shaded.
+ * Studio's blades to a square stud of Grass, near the camera, in tufts of
+ * TUFT_BLADES: some 1.8 blades a square stud, fitted to how much of a black
+ * plate its blades cover from above (31%) and of a wall behind them from the
+ * side (Studio's captures, 22 Dec 2026).
+ */
+export const STUDIO_TUFTS = 0.6;
+
+/**
+ * Grass by Quality level, each tuft three blades of two triangles: none
+ * below Level 6; from it 80 studs, a little thinner than Studio's, 8,000
+ * tufts at most; from Level 10 150 studs and 24,000; from 15 Studio's 240
+ * studs and its thickness, 50,000, as at Level 21; Roswaal's 22 and up
+ * 80,000, so less of the far grass is left out where there is much of it.
+ * On a touch screen its reach is cut to half, its tufts to 0.7 a stud and a
+ * quarter in all, some 75,000 triangles at most from Level 15 (the old
+ * tufts' 67,000): a tablet's GPU pays for every blade in the depth pass and
+ * again when it is shaded, and a blade is a large one, though a plain one
+ * looks up no texture.
  */
 export function grassAtLevel(level: number, touch: boolean): GrassQuality | null {
 	if (level < 6) return null;
 	const q: GrassQuality =
 		level >= 22
-			? { reach: 100, perStud: 2.6, most: 60_000 }
+			? { reach: 240, perStud: STUDIO_TUFTS, most: 80_000 }
 			: level >= 15
-				? { reach: 70, perStud: 2.2, most: 24_000 }
+				? { reach: 240, perStud: STUDIO_TUFTS, most: 50_000 }
 				: level >= 10
-					? { reach: 55, perStud: 1.8, most: 14_000 }
-					: { reach: 36, perStud: 1.2, most: 6_000 };
+					? { reach: 150, perStud: STUDIO_TUFTS, most: 24_000 }
+					: { reach: 80, perStud: STUDIO_TUFTS * 0.8, most: 8_000 };
 	if (!touch) return q;
 	return {
-		reach: Math.round(q.reach * 0.6),
-		perStud: q.perStud * 0.6,
-		most: Math.round(q.most * 0.35),
+		reach: Math.round(q.reach * 0.5),
+		perStud: q.perStud * 0.7,
+		most: Math.round(q.most * 0.25),
 	};
 }
 
 /** Share of the reach out to which every tuft is drawn; past it, fewer, down to FAR_SHARE at its end. */
-const NEAR = 0.3;
-const FAR_SHARE = 0.3;
+const NEAR = 0.38;
+const FAR_SHARE = 0.6;
+/** Share of the reach at its end over which a tuft sinks into the ground. */
+const SINK = 0.06;
 /** How wide, in rank, a tuft's growing out of the ground is. */
 const GROW = 0.08;
 /** How far the camera moves before the rows are written again at rest, studs. */
@@ -125,6 +146,8 @@ export class GrassState {
 	private readonly start = typeof performance === "undefined" ? 0 : performance.now();
 	/** Tufts drawn in the last rows, for Properties. */
 	drawn = 0;
+	/** Whether the blades take the Grass material's texture: Rendering's Textured grass. */
+	textured = false;
 
 	/** The ground's nodes as given the view: the finest level's carry grass. */
 	setBlocks(blocks: readonly TerrainBlock[]): void {
@@ -221,7 +244,7 @@ export class GrassState {
 		const t = sway ? this.time() : 0;
 		if (this.make(eye, q)) this.wrote = null;
 		const at = this.wrote?.split("|");
-		const settings = `${q.reach},${q.perStud},${q.most},${look.length},${this.wind.join()},${sway},${paged}`;
+		const settings = `${q.reach},${q.perStud},${q.most},${look.length},${this.wind.join()},${sway},${paged},${this.textured}`;
 		if (
 			at &&
 			at[1] === settings &&
@@ -246,7 +269,7 @@ export class GrassState {
 		const rows = this.rowsOut;
 		const words = this.wordsOut;
 		const runs: GrassRun[] = [];
-		const studs = look.length * GRASS_STUDS;
+		const studs = bladeStuds(look.length);
 		const grassMaterial = Math.max(
 			0,
 			MATERIALS.findIndex((m) => m.name === "Grass"),
@@ -284,7 +307,7 @@ export class GrassState {
 				const rank = d[o + 6];
 				if (rank >= share) continue;
 				// Grown out as its rank comes in, sunk back toward the reach's end.
-				const grow = Math.min(1, (share - rank) / GROW) * Math.min(1, (1 - f) / 0.15);
+				const grow = Math.min(1, (share - rank) / GROW) * Math.min(1, (1 - f) / SINK);
 				const h = studs * d[o + 5] * grow;
 				if (h <= 0.01) continue;
 				const c = d[o + 3];
@@ -318,20 +341,22 @@ export class GrassState {
 				n++;
 			}
 			if (n > first) {
-				const top = studs * 1.35 * 1.6;
+				// The tallest blade, its own lean and the wind's bend over it, and how far its tuft spreads.
+				const top = studs * (SHARE_LEAST + SHARE_SPREAD);
+				const out = TUFT_REACH + top * 0.6;
 				runs.push({
 					first,
 					count: n - first,
-					min: [tufts.min[0] - top, tufts.min[1] - 0.5, tufts.min[2] - top],
-					max: [tufts.max[0] + top, tufts.max[1] + top, tufts.max[2] + top],
+					min: [tufts.min[0] - out, tufts.min[1] - 0.5, tufts.min[2] - out],
+					max: [tufts.max[0] + out, tufts.max[1] + top, tufts.max[2] + out],
 				});
 			}
 		}
 		this.drawn = n;
 		if (n === 0) return null;
 		if (colour) {
-			const key = colour.join();
-			if (this.meshFor?.key !== key) this.meshFor = { key, mesh: tuftMesh(colour) };
+			const key = `${colour.join()},${this.textured}`;
+			if (this.meshFor?.key !== key) this.meshFor = { key, mesh: tuftMesh(colour, this.textured) };
 		}
 		return paged ? this.farFirst(runs, n, reach) : { rows, count: n, runs };
 	}

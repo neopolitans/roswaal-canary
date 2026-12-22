@@ -34,7 +34,13 @@ import {
 	SCENE_STRIDE,
 	type SceneHighlight,
 } from "../../core/scene.js";
-import type { GrassLook } from "../../core/terrainGrass.js";
+import {
+	BLADE_BIT,
+	BLADE_THROUGH,
+	BLADE_UP,
+	type GrassLook,
+	PLAIN_BIT,
+} from "../../core/terrainGrass.js";
 import { type TerrainBlock, terrainRow } from "../../core/terrainScene.js";
 import { WATER_VERTEX, type WaterBlock, type WaterLook } from "../../core/terrainWater.js";
 import { shaderHash } from "../../shaderEvent.js";
@@ -117,7 +123,6 @@ import {
 	shaderErrors,
 	trackedDevice,
 } from "./gpuMemory.js";
-import { linedDevice } from "./pipelineLine.js";
 import { GrassState } from "./grass.js";
 import { HANDLE_KINDS, type Handles, handleMesh } from "./handles.js";
 import {
@@ -156,6 +161,7 @@ import {
 	occupancyWrites,
 } from "./occupancy.js";
 import { ParticleAuto } from "./particleAuto.js";
+import { linedDevice } from "./pipelineLine.js";
 import { lightGridFor } from "./prepare.js";
 import {
 	type Probe,
@@ -715,7 +721,7 @@ const U_END = `\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n};`;
 /** Its end with the clouds' shadows' words (ownShader's `shade`): the Clouds' and a CloudLayer's. */
 const SHADE_END = `\tcloudShade: array<vec4f, ${CLOUD_SHADE_BLOCK / 4}>,\n};`;
 /** The sun's share as the parts' lighting reads it, and as the images' does. */
-const SUN_OF_PARTS = "if (ndl > 0.0) { sunK = sunAt(i, n); }";
+const SUN_OF_PARTS = "if (ndl > 0.0) { sunK = sunAt(i, sunN); }";
 const SUN_OF_IMAGES = "if (ndl > 0.0) { sunK = sunSees(i.world, n); }";
 
 /**
@@ -749,7 +755,7 @@ export function ownShader(
 				U_END,
 				`\tmats: array<vec4f, ${MATERIALS.length * 3}>,\n\tcloudShade: array<vec4f, ${CLOUD_SHADE_BLOCK / 4}>,\n};`,
 			)
-			.replace(SUN_OF_PARTS, "if (ndl > 0.0) { sunK = sunAt(i, n) * cloudShadeAt(i.world); }")
+			.replace(SUN_OF_PARTS, "if (ndl > 0.0) { sunK = sunAt(i, sunN) * cloudShadeAt(i.world); }")
 			.replace(
 				SUN_OF_IMAGES,
 				"if (ndl > 0.0) { sunK = sunSees(i.world, n) * cloudShadeAt(i.world); }",
@@ -3315,6 +3321,12 @@ struct VOut {
 		o.local = o.world;
 	}
 	let corner = blend.x >> 24u;
+	// A blade of terrain's grass (terrainGrass.ts's BLADE_BIT): its normal
+	// turned with its tuft's row, as a part's is; a block's row turns nothing.
+	if (corner == 3u && (blend.y & ${BLADE_BIT}u) != 0u) {
+		let s = vec3f(length(v.c0), length(v.c1), length(v.c2));
+		o.normal = normalize(mat3x3f(v.c0, v.c1, v.c2) * (o.normal / max(s * s, vec3f(1e-6))));
+	}
 	o.lnormal = vec3f(select(0.0, 1.0, corner == 0u || corner == 3u), select(0.0, 1.0, corner == 1u), select(0.0, 1.0, corner == 2u));
 	o.blend = vec2u((blend.x & 0xffffffu) | select(1u << 24u, 0u, corner == 3u), blend.y);
 	return o;
@@ -3779,10 +3791,17 @@ fn surface(i: VOut) -> vec4f {
 	var row = i.look & 255u;
 	var colour = i.colour;
 	var mix2 = TerrainMix(row, colour, row, colour, 0.0);
+	// A blade of terrain's grass (terrainGrass.ts's BLADE_BIT), lit as a
+	// blade below; a plain one (PLAIN_BIT) with no texture, grain or pattern,
+	// as Studio draws its grass.
+	var blade = false;
+	var plainBlade = false;
 	if (TERRAIN) {
 		mix2 = terrainMix(i);
 		row = mix2.row;
 		colour = mix2.colour;
+		blade = (i.blend.x >> 24u) == 0u && (i.blend.y & ${BLADE_BIT}u) != 0u;
+		plainBlade = blade && (i.blend.y & ${PLAIN_BIT}u) != 0u;
 	}
 	let shine = f32((i.look >> 8u) & 255u) / 255.0;
 	let a = u.mats[row * 3u];
@@ -3799,7 +3818,7 @@ fn surface(i: VOut) -> vec4f {
 	let v = toEye / max(d, 1e-4);
 	var albedo = colour;
 	var grain = 0.0;
-	if (a.w > 0.0 && has(${FEATURE_BIT.grain}u)) {
+	if (a.w > 0.0 && has(${FEATURE_BIT.grain}u) && !plainBlade) {
 		let g = noise3(i.local / b.x) * 0.65 + noise3(i.local / b.x * 3.1) * 0.35;
 		grain = (g - 0.5) * 2.0;
 		albedo = albedo * (1.0 + a.w * (g - 0.5) * 2.0);
@@ -3809,9 +3828,9 @@ fn surface(i: VOut) -> vec4f {
 	// A texture once its layer has loaded; the material's own pattern until then.
 	let uv = faceUv(i.local, ln);
 	let layer = i32(b.w) - 1;
-	var look: vec4f;
+	var look = vec4f(0.5);
 	if (TERRAIN) {
-		look = terrainLook(i.local, ln, tex.x, max(layer, 0), dwx, dwy, untiled(u32(b.z)));
+		if (!plainBlade) { look = terrainLook(i.local, ln, tex.x, max(layer, 0), dwx, dwy, untiled(u32(b.z))); }
 	} else {
 		look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
 	}
@@ -3823,8 +3842,8 @@ fn surface(i: VOut) -> vec4f {
 	// A12X at Native (2 Dec 2026; every other pattern's z is 0).
 	var pat = vec3f(1.0, 1.0, 0.0);
 	// A loaded texture takes the pattern's place whole, below: none worked out for it.
-	let textured = layer >= 0 && has(${FEATURE_BIT.textures}u);
-	if ((has(${FEATURE_BIT.grain}u) || (has(${FEATURE_BIT.lava}u) && u32(b.z) == 14u)) && !textured) {
+	let textured = layer >= 0 && has(${FEATURE_BIT.textures}u) && !plainBlade;
+	if ((has(${FEATURE_BIT.grain}u) || (has(${FEATURE_BIT.lava}u) && u32(b.z) == 14u)) && !textured && !plainBlade) {
 		pat = pattern(u32(b.z), uv, b.x);
 		if (!has(${FEATURE_BIT.grain}u)) { pat = vec3f(1.0, 1.0, pat.z); }
 	}
@@ -3876,7 +3895,16 @@ fn surface(i: VOut) -> vec4f {
 		c = albedo;
 	} else {
 		let l = u.sun.xyz;
-		let ndl = max(dot(n, l), 0.0);
+		var ndl = max(dot(n, l), 0.0);
+		// A grass blade, its normal its face's: lit by the side turned to the
+		// sun, leant BLADE_UP toward up, and through it, BLADE_THROUGH as
+		// much again, where it is the far side that is seen (terrainGrass.ts).
+		var sunN = n;
+		if (blade) {
+			let fl = dot(n, l);
+			sunN = normalize(select(n, -n, fl < 0.0) + vec3f(0.0, ${BLADE_UP.toFixed(2)}, 0.0));
+			ndl = max(dot(sunN, l), 0.0) * select(1.0, ${BLADE_THROUGH.toFixed(2)}, fl < 0.0);
+		}
 		let h = normalize(l + v);
 		var spec = 0.0;
 		if (has(${FEATURE_BIT.highlights}u)) { spec = pow(max(dot(n, h), 0.0), a.y * select(1.0, ${METAL_SUN_GLOSS.toFixed(2)}, a.z > 0.5)) * a.x * pat.y; }
@@ -3888,7 +3916,7 @@ fn surface(i: VOut) -> vec4f {
 		let vis = skyAt(i, n);
 		// Turned from the sun, its light is nothing whatever the shadow: not looked up.
 		var sunK = 0.0;
-		if (ndl > 0.0) { sunK = sunAt(i, n); }
+		if (ndl > 0.0) { sunK = sunAt(i, sunN); }
 		let lit = u.sunColour.rgb * ndl * sunK;
 		var fill = (vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w) + u.ambient.rgb * max(vis, ${SKY_SEEN_LEAST})) * (0.9 + 0.1 * n.y);
 		// With GlobalShadows off, the light on what faces from the sun.
@@ -3898,7 +3926,10 @@ fn surface(i: VOut) -> vec4f {
 		let lampShine = select(0.0, 1.0, has(${FEATURE_BIT.lightHighlights}u));
 		// How much of a metal's light is a metal's: see METAL_DIFFUSE_CUT.
 		let metalShare = max(a.z * 2.0 - 1.0, 0.0);
-		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + (1.0 - metalShare) * max(vis, ${SKY_SEEN_LEAST}) * u.sheen.rgb + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
+		// No sky sheen on a grass blade: at their roots Studio's blades are
+		// less blue than a black part beside them, which shows the sheen alone
+		// (22 Dec 2026).
+		c = albedo * ((1.0 - metalShare * ${METAL_DIFFUSE_CUT.toFixed(2)}) * lit + (1.0 - metalShare * ${METAL_LAMP_CUT.toFixed(2)}) * lamps.diffuse) + mix(albedo, plain, metalShare) * (1.0 - metalShare * ${METAL_FILL_CUT.toFixed(2)}) * fill + select(1.0 - metalShare, 0.0, blade) * max(vis, ${SKY_SEEN_LEAST}) * u.sheen.rgb + mix(vec3f(1.0), albedo, metalShare) * (spec * lit + lamps.spec * a.x * pat.y * 4.6 * lampShine * tex.w);
 		if (has(${FEATURE_BIT.reflections}u)) {
 			// Reflectance as the material shows it (materials.ts's
 			// reflectanceShown; a metal mixes in none), and Glass's own, stronger
@@ -8267,6 +8298,8 @@ fn at(c: vec2i) -> u32 {
 			this.dropGrass();
 			this.grassPaged = paged;
 		}
+		// Rendering's Textured grass: the blades in the Grass material's texture (grass.ts).
+		this.grass.textured = featureOn(this.render.features, "texturedGrass");
 		const got = this.grass.rows(eye, paged);
 		// Tufts still to be made, a few a frame: drawn again for them, though nothing moves.
 		if (this.grass.on && this.grass.waiting > 0) this.onRedraw?.();

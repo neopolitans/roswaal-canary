@@ -1,13 +1,17 @@
 /**
- * Terrain's grass (Terrain.Decoration): short blades standing on the Grass
+ * Terrain's grass (Terrain.Decoration): blades standing on the Grass
  * material's ground near the camera, as Studio draws them on Grass terrain.
  *
- * The blades are Roswaal's own: a tuft of a few thin triangles, each from
- * its two base corners up to its tip, drawn once for every tuft as a part's
+ * The blades are Roswaal's own, fitted to Studio's captures of a Grass patch
+ * on flat Ground (22 Dec 2026, Level 21): each a flat tapered spike from a
+ * base about half a stud wide, leaning a little, in the Grass material's
+ * colour from Terrain.MaterialColors, darker and greener at its root, lit by
+ * its own face, and untextured, as Studio's are. Nothing of Roblox's grass is
+ * used. A tuft of a few such blades is drawn once for every tuft as a part's
  * shape is drawn for every part (an instance each), in the ground's own
- * vertex layout, so it is lit and shadowed as the ground under it is and
- * takes the Grass material's colour from Terrain.MaterialColors, darker at
- * its roots. Nothing of Roblox's grass is used.
+ * vertex layout; its blend words mark each vertex a blade's (BLADE_BIT) and,
+ * but for the Textured grass switch, a plain one (PLAIN_BIT), which the
+ * terrain shaders draw without the Grass texture.
  *
  * Where the tufts stand is worked out once a node of the finest level
  * (terrainLod.ts) is meshed: scattered over its triangles facing up enough,
@@ -61,14 +65,28 @@ export function globalWind(workspace: RbxInstance | undefined): [number, number,
 	return [0, 0, 0];
 }
 
-/** A blade's height in studs for each unit of GrassLength, at a tuft's middling height. */
-export const GRASS_STUDS = 1.3;
+/**
+ * A blade's height in studs at a tuft's middling height (its share 1), for
+ * Terrain.GrassLength `length`. Studio's tallest blades over a 12-stud patch
+ * stood 2.37, 3.72 and 4.73 studs at GrassLength 0.35, 0.7 and 1: a part of
+ * the height whatever the length, and the rest by it. BLADE_STUDS is the
+ * part, BLADE_PER_LENGTH the rest a unit of length.
+ */
+export const BLADE_STUDS = 1.1;
+export const BLADE_PER_LENGTH = 2.1;
+export function bladeStuds(length: number): number {
+	return BLADE_STUDS + BLADE_PER_LENGTH * length;
+}
+
+/** A tuft's height as a share of bladeStuds: the least, and how much more at most. */
+export const SHARE_LEAST = 0.5;
+export const SHARE_SPREAD = 0.95;
 
 /** The Grass material's row in MATERIALS: where tufts stand. */
 export const GRASS_ROW = MATERIALS.findIndex((m) => m.name === "Grass");
 
 /** Blades in a tuft. */
-export const TUFT_BLADES = 4;
+export const TUFT_BLADES = 3;
 
 /**
  * Floats a tuft: its root's x, y and z (world, studs), its turn's cosine and
@@ -195,7 +213,16 @@ export function* grassTuftsOver(
 			const turn = r(14) * Math.PI * 2;
 			const phase = r(17) * Math.PI * 2;
 			const lean = 0.1 * r(18);
-			out.push(x, y, z, Math.cos(turn), Math.sin(turn), 0.65 + 0.7 * r(15), r(16), phase);
+			out.push(
+				x,
+				y,
+				z,
+				Math.cos(turn),
+				Math.sin(turn),
+				SHARE_LEAST + SHARE_SPREAD * r(15),
+				r(16),
+				phase,
+			);
 			out.push(Math.cos(phase) * lean, Math.sin(phase) * lean);
 			if (x < min[0]) min[0] = x;
 			if (y < min[1]) min[1] = y;
@@ -217,60 +244,118 @@ export interface TuftMesh {
 	blend: Uint32Array;
 }
 
-/** How much darker a blade's root is than its tip, and how much lighter its tip than the ground's colour. */
-const ROOT_SHADE = 0.72;
-const TIP_SHADE = 1.12;
+/**
+ * A blade's vertex, in its blend's second word, past the bits a skirt uses
+ * for its look (which a vertex of one material does not read): the terrain
+ * shaders turn its normal with its tuft's row, which they do for no ground.
+ */
+export const BLADE_BIT = 1 << 22;
+/** A plain blade, also in the second word: drawn without the Grass material's texture or grain, as Studio's. */
+export const PLAIN_BIT = 1 << 23;
 
 /**
- * The tuft every tuft is drawn as: TUFT_BLADES thin blades round its
- * middle, each a triangle from two base corners 0.12 studs apart to a tip
- * one unit up, leaning a little its own way, both its faces drawn. x and z
- * are studs; y is the height, which each tuft's row scales. Each vertex is
- * a terrain vertex of the Grass material in `colour` (sRGB 0 to 255),
- * darker at the root; its normal is up, tilted a little toward the blade's
- * face, so a blade is lit nearly as the ground it stands on.
+ * A blade's colour at its root and at its tip, each channel a share of the
+ * Grass material's colour (sRGB): Studio's blades are darker and greener at
+ * the root, and near the material's own colour at the tip.
  */
-export function tuftMesh(colour: readonly number[]): TuftMesh {
-	const look = (shade: number) => {
-		const six = (c: number) => Math.round((Math.max(0, Math.min(255, c * shade)) * 63) / 255);
+export const ROOT_SHADE: readonly number[] = [0.55, 0.57, 0.19];
+export const TIP_SHADE: readonly number[] = [0.97, 0.94, 0.57];
+/**
+ * How much of the sun a blade turned from it is lit by, through it, as a
+ * share of what lights the side turned to it. Studio's blades lit from
+ * behind came out 1.3 times as bright as lit from in front, shadows off,
+ * where a part beside them went dark (22 Dec 2026).
+ */
+export const BLADE_THROUGH = 1.5;
+/**
+ * How far toward up the terrain shaders lean a blade's face, turned to the
+ * sun, for its sun's light: a blade edge on to the sun is lit a little
+ * still, as Studio's are.
+ */
+export const BLADE_UP = 0.5;
+/** A blade's base, studs: its width at the least and how much wider at most. */
+export const BLADE_WIDTH = 0.3;
+export const BLADE_WIDTH_SPREAD = 0.16;
+/** How far from its tuft's middle a blade stands, studs, at the least and the most. */
+const SPREAD_LEAST = 0.25;
+const SPREAD_MOST = 1.1;
+/** How far a blade's tip leans out from its base, studs, at the least and the most. */
+const LEAN_LEAST = 0.75;
+const LEAN_MOST = 2;
+
+/** How far a tuft's blades reach out from its middle, studs, at the most: for the box round a run. */
+export const TUFT_REACH = SPREAD_MOST + LEAN_MOST + (BLADE_WIDTH + BLADE_WIDTH_SPREAD) / 2;
+
+/**
+ * The tuft every tuft is drawn as: TUFT_BLADES flat blades round its
+ * middle, each a triangle from two base corners to a tip one unit up,
+ * leaning out its own way across its face, as Studio's lean. x and z are
+ * studs; y is the height, which each tuft's row scales. Each face of a blade
+ * is three vertices of its own, its normal its face's, which the
+ * terrain shaders light as a blade's (BLADE_UP, BLADE_THROUGH). Each vertex is a terrain vertex of the Grass material in `colour`
+ * (sRGB 0 to 255), from ROOT_SHADE at the root to TIP_SHADE at the tip;
+ * `textured`, its blend words leave out PLAIN_BIT.
+ */
+export function tuftMesh(colour: readonly number[], textured = false): TuftMesh {
+	const look = (shade: readonly number[]) => {
+		const six = (c: number, k: number) =>
+			Math.round((Math.max(0, Math.min(255, c * shade[k])) * 63) / 255);
 		return (
-			(GRASS_ROW & 63) | (six(colour[0]) << 6) | (six(colour[1]) << 12) | (six(colour[2]) << 18)
+			(GRASS_ROW & 63) |
+			(six(colour[0], 0) << 6) |
+			(six(colour[1], 1) << 12) |
+			(six(colour[2], 2) << 18)
 		);
 	};
 	const root = look(ROOT_SHADE);
 	const tip = look(TIP_SHADE);
-	const vertices = new Float32Array(TUFT_BLADES * 3 * 6);
+	const second = (BLADE_BIT | (textured ? 0 : PLAIN_BIT)) >>> 0;
+	const vertices = new Float32Array(TUFT_BLADES * 6 * 6);
 	const indices = new Uint16Array(TUFT_BLADES * 6);
-	const blend = new Uint32Array(TUFT_BLADES * 3 * 2);
+	const blend = new Uint32Array(TUFT_BLADES * 6 * 2);
 	const golden = Math.PI * (3 - Math.sqrt(5));
 	for (let k = 0; k < TUFT_BLADES; k++) {
-		const a = k * golden;
-		const at = 0.08 + 0.22 * ((k * 0.618034) % 1);
+		// Its own share of each spread, by the golden ratio, so no two blades of a tuft match.
+		const own = (j: number) => (k * 0.618034 + j * 0.414214) % 1;
+		const a = k * golden * 2 + 0.7;
+		const at = SPREAD_LEAST + (SPREAD_MOST - SPREAD_LEAST) * own(1);
 		const cx = Math.cos(a) * at;
 		const cz = Math.sin(a) * at;
-		// Its face turned across the way out from the middle, a little off.
-		const f = a + Math.PI / 2 + 0.4 * Math.sin(k * 2.3);
-		const half = 0.06;
-		const lean = 0.18 + 0.1 * Math.cos(k * 1.7);
-		const corners = [
-			[cx + Math.cos(f) * half, 0, cz + Math.sin(f) * half, root],
-			[cx - Math.cos(f) * half, 0, cz - Math.sin(f) * half, root],
-			[cx + Math.cos(a) * lean, 1, cz + Math.sin(a) * lean, tip],
+		// Its face across the way it leans, a little off.
+		const lean = LEAN_LEAST + (LEAN_MOST - LEAN_LEAST) * own(2);
+		const way = a + 1.3 * (own(3) - 0.5);
+		const f = way + Math.PI / 2;
+		const half = (BLADE_WIDTH + BLADE_WIDTH_SPREAD * own(4)) / 2;
+		const b0 = [cx + Math.cos(f) * half, 0, cz + Math.sin(f) * half];
+		const b1 = [cx - Math.cos(f) * half, 0, cz - Math.sin(f) * half];
+		const t = [cx + Math.cos(way) * lean, 1, cz + Math.sin(way) * lean];
+		// The face's normal, as its corners go round (b0, b1, t), and the other side's.
+		const e1 = [b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]];
+		const e2 = [t[0] - b0[0], t[1] - b0[1], t[2] - b0[2]];
+		const n = [
+			e1[1] * e2[2] - e1[2] * e2[1],
+			e1[2] * e2[0] - e1[0] * e2[2],
+			e1[0] * e2[1] - e1[1] * e2[0],
 		];
-		// Up, tilted toward the blade's face.
-		const ny = 1;
-		const nx = Math.cos(f + Math.PI / 2) * 0.3;
-		const nz = Math.sin(f + Math.PI / 2) * 0.3;
-		const l = Math.hypot(nx, ny, nz);
-		const [ox, oy] = octahedron(nx / l, ny / l, nz / l);
-		corners.forEach(([x, y, z, packed], c) => {
-			const i = k * 3 + c;
-			vertices.set([x, y, z, ox, oy, -(2 + packed)], i * 6);
-			blend[i * 2] = ((packed & 0xffffff) | (BLEND_ONE << BLEND_SHIFT)) >>> 0;
-			blend[i * 2 + 1] = 0;
-		});
-		const b = k * 3;
-		indices.set([b, b + 1, b + 2, b, b + 2, b + 1], k * 6);
+		const nl = Math.hypot(n[0], n[1], n[2]);
+		for (let side = 0; side < 2; side++) {
+			const sign = side === 0 ? 1 : -1;
+			const nx = (sign * n[0]) / nl;
+			const ny = (sign * n[1]) / nl;
+			const nz = (sign * n[2]) / nl;
+			const l = Math.hypot(nx, ny, nz);
+			const [ox, oy] = octahedron(nx / l, ny / l, nz / l);
+			const corners = side === 0 ? [b0, b1, t] : [b0, t, b1];
+			corners.forEach((p, c) => {
+				const packed = p === t ? tip : root;
+				const i = (k * 2 + side) * 3 + c;
+				vertices.set([p[0], p[1], p[2], ox, oy, -(2 + packed)], i * 6);
+				blend[i * 2] = ((packed & 0xffffff) | (BLEND_ONE << BLEND_SHIFT)) >>> 0;
+				blend[i * 2 + 1] = second;
+			});
+			const b = (k * 2 + side) * 3;
+			indices.set([b, b + 1, b + 2], (k * 2 + side) * 3);
+		}
 	}
 	return { vertices, indices, blend };
 }

@@ -14,15 +14,20 @@
  *
  * Water reaches into the shore. A solid voxel holds the liquid the grid
  * gives it (the shoreline escape, see FORMAT notes in terrain.ts); one with
- * none beside water takes its neighbours' water level, one voxel in, so the
- * surface runs on under the slope of the shore rather than stopping short of
- * it. The solid surface hides what passes under it.
+ * none beside water takes the highest water level of the eight round it,
+ * one voxel in, so the surface runs on under the slope of the shore rather
+ * than stopping short of it, and its top stays level there though solid
+ * stands over it, as Studio's does (Cliffside Haven's pond, 22 Dec 2026,
+ * measured by Studio's raycasts). The solid surface hides what passes under
+ * it.
  *
  * Depth: from each vertex straight down through the water to the ground's own
  * surface (its crossing between two samples, as terrainMesh.ts places it),
  * the four sample columns round the vertex blended, capped at WATER_DEEPEST
  * studs; less than none where the ground stands over the water. Counted in
  * whole samples down one column, its contours were the voxels' own steps.
+ * Where that is next to none at the shore, the ground the view draws under
+ * the vertex, where it is under the water (groundDepth).
  *
  * Levels of detail, as the ground's (terrainLod.ts): a node of level L is
  * one chunk of a grid 2^L times coarser, meshed as above over that grid. A
@@ -63,6 +68,7 @@ import {
 	voxelStuds,
 } from "./terrainLod.js";
 import { type ChunkCache, chunkKey, groundLevel, type TerrainSource } from "./terrainMesh.js";
+import { type TerrainWalk, terrainRayHit, terrainWalk } from "./terrainRay.js";
 import { FILL } from "./terrainShape.js";
 
 /** Terrain's water properties, as the file has them. Colour in sRGB, 0 to 1. */
@@ -298,20 +304,52 @@ function fillWindow(cache: ChunkCache, cx: number, cy: number, cz: number): bool
 /** Each sample's side, from its water and its ground, `iso` full at the ground's surface. */
 function setSides(iso: number): void {
 	for (let i = 0; i < side.length; i++) side[i] = shore[i] > 0 ? WET : solid[i] > iso ? 0 : OPEN;
+	throughGround = false;
 }
 
-/** Solid samples beside water, with none of their own, take its level: one sample in, along x and z. */
+/**
+ * Whether the top runs on under the ground over the shore, as Studio's does
+ * (measured by raycasts started inside the rock): the shore's reach has a
+ * top at its level though solid stands over it (`roofed`), which the ground
+ * hides, where the water it reaches from has its top in the same voxel. The
+ * voxels' own level only: a coarser level has no reach into the shore.
+ */
+let throughGround = false;
+const roofed = new Uint8Array(W * W * W);
+
+/** The eight samples round one on x and z, as steps through the window. */
+const ROUND = [-1, 1, -W * W - 1, -W * W, -W * W + 1, W * W - 1, W * W, W * W + 1];
+
+/**
+ * Solid samples beside water, with none of their own, take its level: one
+ * sample in, the highest of the eight round it on x and z, the corners'
+ * too, as Studio's surface runs on into the shore (a full pool's top level
+ * over the solid voxel next to it, measured by raycasts; with only the four
+ * sides', a part-full voxel at the shore drew its own low level into the
+ * shore and the pond's top sloped down into the rock).
+ */
 function reachShore(): void {
 	shore.set(water);
+	roofed.fill(0);
 	for (let z = 1; z < W - 1; z++)
 		for (let y = 0; y < W; y++) {
 			let i = (z * W + y) * W + 1;
 			for (let x = 1; x < W - 1; x++, i++) {
 				if (solid[i] <= 0 || water[i] > 0) continue;
-				shore[i] = Math.max(water[i - 1], water[i + 1], water[i - W * W], water[i + W * W]);
+				let most = 0;
+				let top = false;
+				for (let k = 0; k < ROUND.length; k++) {
+					const n = i + ROUND[k];
+					if (water[n] <= 0) continue;
+					if (water[n] > most) most = water[n];
+					if (y + 1 < W && water[n + W] <= 0) top = true;
+				}
+				shore[i] = most;
+				roofed[i] = top ? 1 : 0;
 			}
 		}
 	setSides(0);
+	throughGround = true;
 }
 
 /**
@@ -518,8 +556,20 @@ const OTHER = [
 	[0, 1],
 ];
 
-/** Whether two samples' sides make a water surface between them: one under water, one in the open. */
-const crosses = (a: number, b: number) => (a | b) === (WET | OPEN);
+/**
+ * Whether samples `i0` and `i1`, the next along `axis` (1 up), make a water
+ * surface between them: one under water, one in the open; and where the
+ * top runs on under the ground (throughGround), the shore's reach under
+ * solid where it is roofed.
+ */
+const crosses = (i0: number, i1: number, axis: number) => {
+	const a = side[i0];
+	const b = side[i1];
+	return (
+		(a | b) === (WET | OPEN) ||
+		(throughGround && axis === 1 && a === WET && b === 0 && roofed[i0] === 1)
+	);
+};
 
 /**
  * Chunk (cx, cy, cz)'s water surface, or null where it has none. Reads the
@@ -536,6 +586,8 @@ export function meshWaterChunk(
 	if (!fillWindow(cache, cx, cy, cz)) return null;
 	reachShore();
 	const under = voxelsUnder(cache, cx, cy, cz);
+	const origin = [cx, cy, cz].map((c) => c * CHUNK_SIZE * VOXEL_STUDS);
+	let walk: TerrainWalk | null = null;
 	return meshWaterWindow(
 		cx,
 		cy,
@@ -543,8 +595,40 @@ export function meshWaterChunk(
 		0,
 		(x, sy, z) => columnDepth(x, sy, z, WATER_DEEPEST / VOXEL_STUDS, 0, under) * VOXEL_STUDS,
 		merge,
+		(p) => groundDepth(cache, origin, p, (walk ??= terrainWalk(cache))),
 	);
 }
+
+/**
+ * The water at a vertex near the shore, studs, chunk-local position `p`:
+ * down to the ground's own surface (terrainRay.ts walks the mesher's), less
+ * than none where that stands over it within a voxel; null where no ground
+ * is near under it. Its four columns' voxels told it poorly where the top
+ * runs on into the shore: there a rock voxel's own level stood over the
+ * water, and the ground the view draws lay under it, so the water there
+ * faded out over the rock (its edge's fade, water.ts) where Studio draws it.
+ */
+function groundDepth(
+	cache: ChunkCache,
+	origin: readonly number[],
+	p: readonly number[],
+	walk: TerrainWalk,
+): number | null {
+	const from = [p[0] + origin[0], p[1] + origin[1] + VOXEL_STUDS, p[2] + origin[2]];
+	const hit = terrainRayHit(cache, from, [0, -1, 0], VOXEL_STUDS + SHORE_DEPTH, walk);
+	return hit ? hit.t - VOXEL_STUDS : null;
+}
+
+/** How far down groundDepth looks past the vertex, studs. */
+const SHORE_DEPTH = 2 * VOXEL_STUDS;
+
+/**
+ * Under this depth by its columns, studs, and over half a voxel less than
+ * none, a vertex's water is found again from the ground under it
+ * (groundDepth): where its edge fades out. Deeper in the shore the ground
+ * the view draws stood over the water but at about one vertex in twenty.
+ */
+const SHORE_NEAR = 0.25;
 
 /**
  * Chunk (cx, cy, cz) of `level` (1 or more)'s water surface, from the
@@ -595,6 +679,7 @@ function meshWaterWindow(
 	level: number,
 	depthOf: (x: number, sy: number, z: number) => number,
 	merge: boolean,
+	nearShore?: (p: readonly number[]) => number | null,
 ): WaterMesh | null {
 	const vs = voxelStuds(level);
 	const step = [1, W, W * W];
@@ -611,6 +696,7 @@ function meshWaterWindow(
 				let ny = 0;
 				let nz = 0;
 				let crossings = 0;
+				let roofedTop = false;
 				for (let a = 0; a < 3; a++) {
 					const bit = 1 << a;
 					for (let k = 0; k < 8; k++) {
@@ -618,7 +704,8 @@ function meshWaterWindow(
 						const ck = CORNER[k];
 						const i0 = base + ck[0] + ck[1] * W + ck[2] * W * W;
 						const i1 = i0 + step[a];
-						if (!crosses(side[i0], side[i1])) continue;
+						if (!crosses(i0, i1, a)) continue;
+						if (side[i1] === 0) roofedTop = true;
 						// Water fills a voxel from its floor: the top at its fill, the
 						// floor and the sides at the voxel's own faces.
 						const wetFirst = side[i0] === WET;
@@ -659,6 +746,18 @@ function meshWaterWindow(
 					const wz = c & 2 ? pz : 1 - pz;
 					if (wx * wz > 0) depth += wx * wz * depthOf(x + (c & 1), y + py, z + (c >> 1));
 				}
+				// Where its columns put it at the shore, the water over the ground
+				// the view draws, where that lies under it; and on a top run on
+				// under solid, whose columns only say that the solid stands over
+				// it, the ground the view draws over it or under it.
+				if (nearShore && (roofedTop || (depth < SHORE_NEAR && depth > -VOXEL_STUDS / 2))) {
+					const found = nearShore([
+						outPositions[v * 3],
+						outPositions[v * 3 + 1],
+						outPositions[v * 3 + 2],
+					]);
+					if (found !== null && (roofedTop || (found > 0 && found > depth))) depth = found;
+				}
 				outDepth[v] = depth;
 			}
 	if (vertices === 0) return null;
@@ -690,7 +789,7 @@ function meshWaterWindow(
 				const here = side[i];
 				if (here === 0) continue;
 				for (let a = 0; a < 3; a++) {
-					if (!crosses(here, side[i + step[a]])) continue;
+					if (!crosses(i, i + step[a], a)) continue;
 					const inside = here === WET;
 					const [b, c] = OTHER[a];
 					const v = cellAt(x, y, z);

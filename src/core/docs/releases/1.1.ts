@@ -20,6 +20,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"The colour picker keeps inside its own edge on an iPad, and opens clear of the Properties panel beside it.",
 			"A Roswaal object's Preset list always has Defaults and Custom. Custom puts back its own settings from before a preset replaced them, kept in this browser for each project.",
+			"Terrain's water stays level where it meets the shore, as Studio's does: Cliffside Haven's garden pond no longer slopes down into the rock at its back, and its shallows show over the rock under them instead of fading out.",
 		],
 		affects: ["editor", "docs"],
 	},

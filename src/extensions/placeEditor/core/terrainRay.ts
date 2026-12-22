@@ -84,6 +84,15 @@ function solidAt(cache: TerrainChunks, x: number, y: number, z: number): [number
 	return m === AIR || m === WATER ? [0, AIR] : [FILL[q], m];
 }
 
+/**
+ * The samples and cell vertices walks have worked out, each once: kept for
+ * many short walks over one place of an unchanging grid (terrainWalk).
+ */
+export type TerrainWalk = Surface;
+
+/** Somewhere for walks over `cache` to keep what they work out between them (terrainRayHit). */
+export const terrainWalk = (cache: TerrainChunks): TerrainWalk => new Surface(cache);
+
 /** One walk's samples and cell vertices, each worked out once. */
 class Surface {
 	private readonly solids = new Map<string, [number, number]>();
@@ -164,10 +173,10 @@ export function terrainRayHit(
 	from: readonly number[],
 	dir: readonly number[],
 	max: number,
+	surface: TerrainWalk = new Surface(cache),
 ): TerrainHit | null {
 	const len = Math.hypot(dir[0], dir[1], dir[2]);
 	if (!(len > 0) || !(max > 0)) return null;
-	const surface = new Surface(cache);
 	// The cells between samples: their corners at the voxels' centres.
 	const cell = from.map((v) => Math.floor(v / VOXEL_STUDS - 0.5));
 	const step = dir.map((d) => (d > 0 ? 1 : d < 0 ? -1 : 0));

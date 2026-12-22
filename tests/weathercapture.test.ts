@@ -8,7 +8,8 @@
  * without an SSREffect; snow lying on parts and terrain; rain and snow as
  * ink on a SketchbookEffect's page; what falls stopping at roofs, bridges,
  * glass and terrain over it; rain running off edges in drips, at a house's
- * eaves and Cliffside Haven's; and what each costs the scene's pass.
+ * eaves and Cliffside Haven's, and none inside its upper floor; and what
+ * each costs the scene's pass.
  * Without an adapter the tests are skipped.
  *
  * WEATHERFX_OUT names a folder for the frames and the numbers.
@@ -1559,6 +1560,67 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			expect(Math.abs(lit["21"])).toBeLessThan(0.002);
 			expect(lit["22 pools"]).toBeGreaterThan(0.03);
 			expect(lit["22 pools"]).toBeGreaterThan(lit["22"] * 2);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"keeps rain out of Cliffside Haven's upper floor at Levels 21 and 25, and from Level 22 hangs drips along its veranda roof's edge",
+		{ timeout: 900_000 },
+		async () => {
+			const [w, h] = [1280, 960];
+			const place = haven();
+			/** A camera as the view's corner gives it: where it is, and its turns about X and Y, degrees. */
+			const turned = (eye: number[], x: number, y: number) => {
+				const pitch = (-x * Math.PI) / 180;
+				const yaw = (y * Math.PI) / 180;
+				const c = Math.cos(pitch);
+				const f = [-c * Math.sin(yaw), -Math.sin(pitch), -c * Math.cos(yaw)];
+				return camera(
+					eye,
+					eye.map((e, k) => e + f[k] * 10),
+				);
+			};
+			// In the upper floor's room, and on the veranda under the lower roof, whose edge is under the higher one's.
+			const ROOM = turned([-27.5, 109.7, 173.3], 5.6, -45.4);
+			const VERANDA = turned([-41.9, 96.8, 187.5], 18.7, 10.1);
+			// The room's ceiling and the floor near the eye; and the lower roof's edge, 100.8 to 101.8 studs up.
+			const ceiling = rows(w, h, 0, 0.3);
+			const indoors = rows(w, h, 0.8, 1).map((x, i) => x | ceiling[i]);
+			const edge = boxSeen(VERANDA, w, h, [-45.4, 100.8, 150], [-44.6, 101.8, 184], 1);
+			const wet = { Wetness: 1, Splashes: true, EdgeDrips: true, DripAmount: 1 };
+			const rain = { ...wet, Precipitation: "Rain", Intensity: 0.8 };
+			const lines: string[] = [];
+			for (const level of [21, 25]) {
+				const v = await viewOf(w, h, level, place.scene);
+				v.view.setTerrain(place.blocks);
+				v.hold(3);
+				// Each twice: the terrain's materials and the reflections come in over the first.
+				const twice = async (lit: Lighting, pose: Camera) => {
+					await v.run(lit, pose);
+					return (await v.run(lit, pose))[0];
+				};
+				const dry = await twice(place.lightingOf({ ...wet, Precipitation: "None" }), ROOM);
+				const room = await twice(place.lightingOf(rain), ROOM);
+				const noDrips = await twice(place.lightingOf({ ...rain, EdgeDrips: false }), VERANDA);
+				const drips = await twice(place.lightingOf(rain), VERANDA);
+				savePng(`indoors-${level}-room`, room, w, h);
+				savePng(`indoors-${level}-veranda`, drips, w, h);
+				const fallen = count(differs(room, dry), indoors) / count(indoors);
+				const hung = count(differs(drips, noDrips), edge) / count(edge);
+				lines.push(
+					`Level ${level}: the room's ceiling and floor, share changed by rain ${fallen.toFixed(4)}, luminance ${luminance(dry, indoors).toFixed(4)} -> ${luminance(room, indoors).toFixed(4)}; the veranda roof's edge, share changed by drips ${hung.toFixed(4)}, luminance ${luminance(noDrips, edge).toFixed(4)} -> ${luminance(drips, edge).toFixed(4)}`,
+				);
+				expect(fallen, `${level}`).toBeLessThan(0.001);
+				expect(Math.abs(luminance(room, indoors) - luminance(dry, indoors))).toBeLessThan(0.001);
+				if (level >= 22) {
+					expect(hung).toBeGreaterThan(0.0015);
+					expect(luminance(drips, edge)).toBeGreaterThan(luminance(noDrips, edge));
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note("indoors.txt", lines);
 		},
 	);
 

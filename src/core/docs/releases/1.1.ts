@@ -12,7 +12,7 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.26",
 		date: "2026-12-22",
 		headline:
-			"Release candidate 26: the 3D view opens where you left it; SelectionBoxes, handle adornments and ForceFields drawn; and Settings' Editing places page.",
+			"Release candidate 26: the 3D view opens where you left it; no rain inside a house from Level 22; SelectionBoxes, handle adornments and ForceFields drawn; and Settings' Editing places page.",
 		added: [
 			"SelectionBox, SelectionSphere, SurfaceSelection and the handle adornments are drawn in the 3D view: Box, Cone, Cylinder, Sphere and LineHandleAdornment, Handles and ArcHandles, with their Adornee, Color3, Transparency, AlwaysOnTop, Shading and ZIndex.",
 			"A ForceField with Visible on wraps its Model's parts in Roswaal's ForceField look.",
@@ -22,6 +22,7 @@ export const RELEASES_1_1: Release[] = [
 		],
 		fixed: [
 			"The 3D view opens where you left it, after saving and reopening a place or reloading the page, instead of at the place's starting camera. Kept in this browser for each project and place.",
+			"Rain no longer falls inside a house from Level 22, and drips hang from every roof's edge, a lower roof's under a higher one's included.",
 		],
 		affects: ["editor", "docs"],
 	},

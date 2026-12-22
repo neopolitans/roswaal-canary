@@ -27,16 +27,21 @@
  * higher side's top, growing, lets go, falls from rest to rain's speed down
  * the lower side's line to what that shows, and splashes there. The map
  * knows only tops, so they let go at the top of an eave's edge, not under
- * it. Whether a cell drips, where along it and when are hashes of its place
- * in the world, not of the frame: the line of drips holds still however the
- * map or the window is drawn again round the eye.
+ * it, and a hanging drop is tested DRIP_OVER studs nearer the eye, or the
+ * edge's own thickness hides it from under the eave. Whether a cell drips,
+ * where along it and when are hashes of its place in the world, not of the
+ * frame: the line of drips holds still however the map or the window is
+ * drawn again round the eye.
  *
  * From Level 22 (Roswaal's own) the map holds twice the span, its texels as fine,
  * and drips are drawn past the window in rings of coarser cells, to 50
  * studs, 75 from Level 24; and where the map shows no edge, the map under it
  * (weatherRoof.ts) may: a lower roof's under a higher one's eaves, which
- * drips where the first map shows that roof a few studs in, so rain
- * reaches it there, and the first shows a higher roof over its lower side.
+ * drips where that roof goes on in from its edge to where the first map
+ * shows it, so rain reaches it there, and the first shows a higher roof over
+ * its lower side (UNDER_OPEN). Under an edge of the first map, a lower roof
+ * as far out as it, or the edge's own underside, is what drips: the drop
+ * hangs from that.
  *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
@@ -330,6 +335,12 @@ const DRIP_HANG = 0.15;
 const DRIPS_A_CELL = 2;
 /** The share of the falling's reach drips are drawn to. */
 const DRIP_SHARE = 0.75;
+/**
+ * Studs nearer the eye a hanging drip is tested at: it hangs at the top of
+ * an edge (the map knows only tops), and from under an eave the edge's own
+ * thickness hid it.
+ */
+const DRIP_OVER = 2;
 /** A drip's opacity over a streak's. */
 const DRIP_OPACITY = 1.8;
 
@@ -552,12 +563,40 @@ export function weatherBlock(
 const SPLASH_SHAPE =
 	"(1.0 - smoothstep(0.1, 0.3, abs(length(uv) - 0.62))) * smoothstep(-0.6, 0.0, uv.y)";
 
-/** Whether a lower roof `top` (its depth) is the one the first map shows `near` or `far` (UNDER_IN studs in from its edge), rain reaching it there: as high, or up a slope. */
-const UNDER_OPEN = (top: string, near: string, far: string, deep: string) =>
-	UNDER_IN.map((studs, k) => {
-		const d = `(${top} - ${[near, far][k]}) * ${deep}`;
-		return `(${d} > -0.5 && ${d} < ${(0.6 + 0.75 * studs).toFixed(2)})`;
-	}).join(" || ");
+/** Studs a lower roof's top may rise UNDER_IN[0] in from its edge: up a slope. */
+const UNDER_RISE = (0.6 + 0.75 * UNDER_IN[0]).toFixed(2);
+/** Studs off the slope through its edge and that rise the lower roof may be UNDER_IN[1] in: its tiles. */
+const UNDER_ON = 0.6;
+/** Studs the roof over a lower roof's edge may rise out past it: more, it is a roof's own beams and rafters under its slope. */
+const UNDER_OVER_RISE = 0.3;
+
+/**
+ * Whether a lower roof whose edge is at `top` (its depth) goes on in from
+ * that edge and rain reaches it (see DRIP_WGSL): UNDER_IN[0] studs in, the
+ * map under shows it (still under the higher roof) or the first map does
+ * (rain reaches it), no more than UNDER_RISE over its edge; UNDER_IN[1] in,
+ * one of them shows it on the slope through its edge and there, within
+ * UNDER_ON; the first map shows it at one of the two; and the roof over its
+ * edge does not rise out past it. A roof's own framing under its slope
+ * (beams, rafters, a ceiling) fails: what is over it is the roof it is
+ * under, not open sky. It reads, by name: `top2`, `deep`; `nearIn` and
+ * `farIn`, the first map's depths in from the edge, and `nearUnder` and
+ * `farUnder`, the map under's; and `atRim` and `over`, the first map's over
+ * the edge and over its lower side. As WGSL, or GLSL by `gl`.
+ */
+const UNDER_OPEN = (gl: boolean) => {
+	const v = gl ? "float" : "let";
+	const ratio = gl ? "D3.y / D3.x" : "wu.drip[3].y / wu.drip[3].x";
+	return `${v} nearLow = (top2 - nearUnder) * deep;
+		${v} nearTop = (top2 - nearIn) * deep;
+		${gl ? "bool" : "let"} stillOver = nearLow > -0.5 && nearLow < ${UNDER_RISE};
+		${gl ? "bool" : "let"} openNear = !stillOver && nearTop > -0.5 && nearTop < ${UNDER_RISE};
+		${v} slope = ${gl ? "(stillOver ? nearLow : nearTop)" : "select(nearTop, nearLow, stillOver)"} * ${ratio};
+		${gl ? "bool" : "let"} openFar = abs((top2 - farIn) * deep - slope) < ${UNDER_ON};
+		${gl ? "bool" : "let"} goesOn = openFar || abs((top2 - farUnder) * deep - slope) < ${UNDER_ON};
+		${gl ? "bool" : "let"} level = (atRim - over) * deep < ${UNDER_OVER_RISE};
+		${gl ? "bool" : "let"} reached = (stillOver || openNear) && (openNear || openFar) && goesOn && level;`;
+};
 
 /**
  * A drip off an edge, for vsWeather (see the module's note): drip `n` of
@@ -567,9 +606,12 @@ const UNDER_OPEN = (top: string, near: string, far: string, deep: string) =>
  *
  * From Level 22 (weatherDrips): past the window's, a ring's cell
  * (weatherRing); and with no edge in that map, one in the map under it,
- * of a lower roof under a higher one's eaves, where the first map shows
- * that lower roof UNDER_IN studs in from its edge, so rain reaches it: five
- * more reads, each once, only where the first map has no edge.
+ * of a lower roof under a higher one's eaves, where it goes on UNDER_IN
+ * studs in from its edge and the first map shows it there, so rain reaches
+ * it (UNDER_OPEN): seven more reads, each once, only where the first map
+ * has no edge. Where it has one, one read of the map under at its higher
+ * side, for a lower roof under that edge, or the edge's underside, that the
+ * drop hangs from.
  */
 const DRIP_WGSL = /* wgsl */ `// Rain running off an edge: see weather.ts's weatherDrips.
 // The m-th cell of a ring: a square \`side\` cells a side less its \`hole\`,
@@ -620,7 +662,8 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	let deep = wu.roof[3].x;
 	var byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
 	var byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
-	if (!(byAcross || byAlong) && wu.drip[2].w > 0.5) {
+	let firstEdge = byAcross || byAlong;
+	if (!firstEdge && wu.drip[2].w > 0.5) {
 		// A lower roof's edge under a higher one, in the map under it.
 		let h2 = textureLoad(roofUnder, t, 0);
 		let a2 = textureLoad(roofUnder, t + vec2i(stride, 0), 0);
@@ -635,12 +678,18 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 		let rim = select(t, t + way * stride, higher);
 		let inward = select(-way, way, higher);
 		let most = vec2i(texels - 1);
-		let nearIn = textureLoad(roofMap, clamp(rim + inward * i32(wu.drip[3].x), vec2i(0), most), 0);
-		let farIn = textureLoad(roofMap, clamp(rim + inward * i32(wu.drip[3].y), vec2i(0), most), 0);
+		let nearAt = clamp(rim + inward * i32(wu.drip[3].x), vec2i(0), most);
+		let farAt = clamp(rim + inward * i32(wu.drip[3].y), vec2i(0), most);
+		let nearIn = textureLoad(roofMap, nearAt, 0);
+		let farIn = textureLoad(roofMap, farAt, 0);
+		let nearUnder = textureLoad(roofUnder, nearAt, 0);
+		let farUnder = textureLoad(roofUnder, farAt, 0);
 		let top2 = min(h2, there2);
 		// Over its lower side the first map shows a higher roof, not the ground it would start in.
 		let over = select(select(along, across, pick), here, higher);
-		if ((x2 || y2) && (top2 - over) * deep > 1.0 && (${UNDER_OPEN("top2", "nearIn", "farIn", "deep")})) {
+		let atRim = select(here, select(along, across, pick), higher);
+		${UNDER_OPEN(false)}
+		if ((x2 || y2) && (top2 - over) * deep > 1.0 && reached) {
 			here = h2;
 			across = a2;
 			along = l2;
@@ -651,8 +700,14 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	// At a corner, one of the two by its hash.
 	let first = byAcross && (!byAlong || (s & 1u) == 1u);
 	let there = select(along, across, first);
-	let top = min(here, there);
+	var top = min(here, there);
 	let foot = max(here, there);
+	if (firstEdge && wu.drip[2].w > 0.5) {
+		// Under the higher side, in the map under the first: a lower roof as far out as this edge, or
+		// the edge's own underside. What runs off the edge drips from that, over where it lands.
+		let below = textureLoad(roofUnder, t + select(vec2i(0, stride), vec2i(stride, 0), first) * i32(there < here), 0);
+		if ((foot - below) * deep > ${DRIP_STEP}) { top = below; }
+	}
 	// At the edge, a little out over the lower side, and anywhere along it.
 	let out = f32(stride + 1) * 0.5 + select(-0.6, 0.6, there > here);
 	let by = weatherUnit(own + 1u) * f32(stride);
@@ -720,6 +775,11 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	}
 	if (o.look.y < 0.002) { pos = head; }
 	o.clip = wu.viewProj * vec4f(pos, 1.0);
+	if (time < 0.0) {
+		// Hanging: in front of the edge's own thickness, which the map does not know, as seen from under it.
+		let c = wu.viewProj * vec4f(pos + normalize(wu.cam.xyz - pos) * min(${DRIP_OVER.toFixed(1)}, d * 0.5), 1.0);
+		o.clip = vec4f(o.clip.xy * (c.w / o.clip.w), c.z, c.w);
+	}
 	o.world = pos;
 	return o;
 }
@@ -771,7 +831,8 @@ void weatherDrip(vec2 k, uint n) {
 	float along = texelFetch(roofMap, t + ivec2(0, stride), 0).r;
 	bool byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
 	bool byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
-	if (!(byAcross || byAlong) && D2.w > 0.5) {
+	bool firstEdge = byAcross || byAlong;
+	if (!firstEdge && D2.w > 0.5) {
 		float h2 = texelFetch(roofUnder, t, 0).r;
 		float a2 = texelFetch(roofUnder, t + ivec2(stride, 0), 0).r;
 		float l2 = texelFetch(roofUnder, t + ivec2(0, stride), 0).r;
@@ -784,11 +845,17 @@ void weatherDrip(vec2 k, uint n) {
 		ivec2 rim = higher ? t + way * stride : t;
 		ivec2 inward = higher ? way : -way;
 		ivec2 most = ivec2(texels - 1);
-		float nearIn = texelFetch(roofMap, clamp(rim + inward * int(D3.x), ivec2(0), most), 0).r;
-		float farIn = texelFetch(roofMap, clamp(rim + inward * int(D3.y), ivec2(0), most), 0).r;
+		ivec2 nearAt = clamp(rim + inward * int(D3.x), ivec2(0), most);
+		ivec2 farAt = clamp(rim + inward * int(D3.y), ivec2(0), most);
+		float nearIn = texelFetch(roofMap, nearAt, 0).r;
+		float farIn = texelFetch(roofMap, farAt, 0).r;
+		float nearUnder = texelFetch(roofUnder, nearAt, 0).r;
+		float farUnder = texelFetch(roofUnder, farAt, 0).r;
 		float top2 = min(h2, there2);
 		float over = higher ? here : (pick ? across : along);
-		if ((x2 || y2) && (top2 - over) * deep > 1.0 && (${UNDER_OPEN("top2", "nearIn", "farIn", "deep")})) {
+		float atRim = higher ? (pick ? across : along) : here;
+		${UNDER_OPEN(true)}
+		if ((x2 || y2) && (top2 - over) * deep > 1.0 && reached) {
 			here = h2;
 			across = a2;
 			along = l2;
@@ -800,6 +867,10 @@ void weatherDrip(vec2 k, uint n) {
 	float there = first ? across : along;
 	float top = min(here, there);
 	float foot = max(here, there);
+	if (firstEdge && D2.w > 0.5) {
+		float below = texelFetch(roofUnder, t + (first ? ivec2(stride, 0) : ivec2(0, stride)) * int(there < here), 0).r;
+		if ((foot - below) * deep > ${DRIP_STEP}) top = below;
+	}
 	float out_ = float(stride + 1) * 0.5 + (there > here ? 0.6 : -0.6);
 	float by = weatherUnit(own + 1u) * float(stride);
 	vec2 m = (vec2(t) + (first ? vec2(out_, by) : vec2(by, out_))) / WU[${ROOF_AT / 4 + 3}].z;
@@ -857,7 +928,12 @@ void weatherDrip(vec2 k, uint n) {
 		vLook = vec3(2.0, a * (1.0 - p) * 0.8, 1.2);
 	}
 	if (vLook.y < 0.002) pos = head;
-	gl_Position = mat4(WU[0], WU[1], WU[2], WU[3]) * vec4(pos, 1.0);
+	mat4 vp = mat4(WU[0], WU[1], WU[2], WU[3]);
+	gl_Position = vp * vec4(pos, 1.0);
+	if (time < 0.0) {
+		vec4 c = vp * vec4(pos + normalize(WU[4].xyz - pos) * min(${DRIP_OVER.toFixed(1)}, d * 0.5), 1.0);
+		gl_Position = vec4(gl_Position.xy * (c.w / gl_Position.w), c.z, c.w);
+	}
 	vWorld = pos;
 #ifdef LOG_DEPTH
 	vDepthW = 1.0 + gl_Position.w;

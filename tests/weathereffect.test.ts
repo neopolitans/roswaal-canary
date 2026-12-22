@@ -409,8 +409,9 @@ describe("what falls", () => {
 				expect(t).not.toContain("look");
 			}
 			// Once by the falling. By a drip: its cell and the next across and along; and from
-			// Level 22, where those show no edge, the same three in the map under it and two
-			// places in from that edge in the first: each read once, in no loop.
+			// Level 22, under an edge, the map under at its higher side; where those show no
+			// edge, the same three in the map under it and two places in from that edge in
+			// both maps: each read once, in no loop.
 			const drip = (t: string, from: string) =>
 				t.slice(t.indexOf(from), t.indexOf("\n}\n", t.indexOf(from)));
 			const reads = (t: string, call: string) => t.split(call).length - 1;
@@ -419,9 +420,9 @@ describe("what falls", () => {
 			expect(reads(WEATHER_WGSL, "textureLoad(") - reads(wgslDrip, "textureLoad(")).toBe(1);
 			expect(reads(WEATHER_VS_GLSL, "texelFetch(") - reads(glslDrip, "texelFetch(")).toBe(1);
 			expect(reads(wgslDrip, "textureLoad(roofMap")).toBe(5);
-			expect(reads(wgslDrip, "textureLoad(roofUnder")).toBe(3);
+			expect(reads(wgslDrip, "textureLoad(roofUnder")).toBe(6);
 			expect(reads(glslDrip, "texelFetch(roofMap")).toBe(5);
-			expect(reads(glslDrip, "texelFetch(roofUnder")).toBe(3);
+			expect(reads(glslDrip, "texelFetch(roofUnder")).toBe(6);
 			for (const t of [wgslDrip, glslDrip, drip(WEATHER_WGSL, "fn weatherRing(")])
 				expect(t).not.toMatch(/\b(for|while|loop)\b/);
 			// The map under the first: one read of the first a pixel, what is less than ROOF_PEEL under it left out.

@@ -169,7 +169,7 @@ export function editingAPlacePage(): DocPage {
 					],
 					[
 						"Copy as JSON",
-						"Copies the instance, or every one picked, as Studio's **Copy as JSON** does: paste it into Studio's Explorer. Children, references, a script's source and mesh data are left out, as Studio leaves them, and a notice names them. Works with editing off",
+						"Copies the instance, or every one picked, as Studio's **Copy as JSON** does: paste it into Studio's Explorer. Children, references, fonts, BrickColors and mesh data are left out, as Studio leaves them, and a notice names them. Works with editing off",
 					],
 					[
 						"Delete",

@@ -17,6 +17,7 @@ import { ROSWAAL_TOP, STUDIO_TOP } from "./levels.js";
 import { featuresAtLevel, type RenderFeatures } from "./renderFeatures.js";
 import { sketchbookAtLevel } from "./sketchbook.js";
 import { ssrQuality } from "./ssr.js";
+import { untileAtLevel } from "./terrainUntile.js";
 import { GLOW_COARSE_RATIO, type ViewQuality } from "./view.js";
 import { weatherAtLevel } from "./weather.js";
 
@@ -171,6 +172,7 @@ export function viewQuality(q: QualityLevel, pixelRatio = 1): ViewQuality {
 		sketchbook: sketchbookAtLevel(q.level),
 		grass: grassAtLevel(q.level, touchScreen() || lowMemory()),
 		weather: weatherAtLevel(q.level, touchScreen()),
+		terrainUntile: untileAtLevel(q.level, touchScreen()),
 	};
 }
 

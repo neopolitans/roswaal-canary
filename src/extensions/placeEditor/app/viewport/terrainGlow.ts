@@ -101,7 +101,7 @@ export const terrainGlowWgsl = (near: number, far: number) => /* wgsl */ `
 	let layer = i32(b.w) - 1;
 	var crack: f32;
 	if ((u32(tex.z + 0.5) & 1u) == 1u && layer >= 0) {
-		crack = terrainLook(i.local, i.normal, tex.x, layer, dx, dy).g;
+		crack = terrainLook(i.local, i.normal, tex.x, layer, dx, dy, false).g;
 	} else {
 		crack = pattern(14u, faceUv(i.local, i.normal), b.x).z;
 	}

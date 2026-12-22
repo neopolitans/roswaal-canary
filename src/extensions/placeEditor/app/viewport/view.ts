@@ -1840,6 +1840,8 @@ export interface ViewQuality {
 	grass?: GrassQuality | null;
 	/** How a WeatherEffect, Roswaal's own, is drawn at this level on this device (see weather.ts); null or unset, not at all. */
 	weather?: WeatherQuality | null;
+	/** Whether terrain's textures are varied so their copies do not repeat in rows (see terrainUntile.ts). */
+	terrainUntile?: boolean;
 }
 export const FULL_QUALITY: ViewQuality = {
 	distance: null,

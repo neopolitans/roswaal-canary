@@ -138,6 +138,10 @@ describe("the place's shader", () => {
 	 * bits over its level (1.1.0-rc.17, 21 Dec 2026); no other entry changed.
 	 * terrainLook takes a sharp spur's side from the triangle's own face, by
 	 * the gradients it is given (1.1.0-rc.17, 21 Dec 2026).
+	 * terrainLook looks each side up through sideLook, its textures varied
+	 * behind the UNTILE override, off in every pipeline but terrain's at the
+	 * levels that vary them (terrainUntile.ts, 1.1.0-rc.20): off, the same
+	 * lookup, Cliffside Haven's frames byte for byte as before.
 	 * A change meant for the place's shader updates these.
 	 */
 	it("is the text the ease was measured against, as changed since on purpose", () => {
@@ -146,12 +150,12 @@ describe("the place's shader", () => {
 			return [text.length, createHash("sha256").update(text).digest("hex")];
 		};
 		expect(hash(false)).toEqual([
-			102103,
-			"eb0fe858708b7621ae19146f3365da47f6eb7485843c09c5264727a7145fdc93",
+			104302,
+			"e4f326116052d8d622775325ff53dcab5efc8d8ef57ff6883a59b06ae9394a9e",
 		]);
 		expect(hash(true)).toEqual([
-			102119,
-			"71241da73c4787a791c7d13372f64ace20878b62d848081c4aaec868d6057a9b",
+			104318,
+			"75187e15cebc9e5b1923d86733e018f49badab11c90fc16c6a35223215d0cdb5",
 		]);
 	});
 });

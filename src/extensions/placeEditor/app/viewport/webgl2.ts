@@ -151,6 +151,7 @@ import {
 } from "./rowMoves.js";
 import { SMAA_AREA, SMAA_SEARCH, smaaTables } from "./smaaTables.js";
 import type { TerrainFill } from "./terrainFill.js";
+import { UNTILE_GLSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import {
 	autoLightGrid,
@@ -533,9 +534,10 @@ vec2 faceUv(vec3 local, vec3 ln) {
 	return local.xy;
 }
 #ifdef TERRAIN
+${UNTILE_GLSL}
 // Terrain's texture from three sides, each looked up only where it shows:
 // as WebGpuView's terrainLook. Gradients given, the branches not uniform.
-vec4 terrainLook(vec3 p, vec3 n, float studs, float layer, vec3 dpx, vec3 dpy) {
+vec4 terrainLook(vec3 p, vec3 n, float studs, float layer, vec3 dpx, vec3 dpy, bool vary) {
 	// On a sharp spur, the triangle's own face picks the side.
 	vec3 f = cross(dpx, dpy);
 	vec3 face = f / max(length(f), 1e-20);
@@ -549,9 +551,9 @@ vec4 terrainLook(vec3 p, vec3 n, float studs, float layer, vec3 dpx, vec3 dpy) {
 	vec3 dx = dpx / studs;
 	vec3 dy = dpy / studs;
 	vec4 c = vec4(0.0);
-	if (w.y > 0.0) c += w.y * textureGrad(looks, vec3(q.xz, layer), dx.xz, dy.xz);
-	if (w.x > 0.0) c += w.x * textureGrad(looks, vec3(q.zy, layer), dx.zy, dy.zy);
-	if (w.z > 0.0) c += w.z * textureGrad(looks, vec3(q.xy, layer), dx.xy, dy.xy);
+	if (w.y > 0.0) c += w.y * sideLook(q.xz, dx.xz, dy.xz, layer, vary, true);
+	if (w.x > 0.0) c += w.x * sideLook(q.zy, dx.zy, dy.zy, layer, vary, false);
+	if (w.z > 0.0) c += w.z * sideLook(q.xy, dx.xy, dy.xy, layer, vary, false);
 	return c / max(w.x + w.y + w.z, 1e-4);
 }
 // A terrain look's colour (terrainScene.ts's packTerrainLook), in linear light.
@@ -1055,7 +1057,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 	vec2 uv = faceUv(local, ln);
 	int layer = int(b.w) - 1;
 #ifdef TERRAIN
-	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)), dwx, dwy);
+	vec4 lk = terrainLook(local, ln, tex.x, float(max(layer, 0)), dwx, dwy, untiled(int(b.z)));
 #else
 	vec4 lk = texture(looks, vec3(uv / tex.x, float(max(layer, 0))));
 #endif
@@ -1086,7 +1088,7 @@ vec4 surface(vec3 colour, vec3 n, vec3 world, float alpha, uint look, vec3 local
 		int layer2 = int(b2.w) - 1;
 		vec3 pat2 = vec3(1.0, 1.0, 0.0);
 		if (layer2 >= 0 && has(${FEATURE_BIT.textures})) {
-			vec4 lk2 = terrainLook(local, ln, tex2.x, float(layer2), dwx, dwy);
+			vec4 lk2 = terrainLook(local, ln, tex2.x, float(layer2), dwx, dwy, untiled(int(b2.z)));
 			pat2 = vec3(max(mix(1.0, lk2.r * 2.0, tex2.y), 0.0), 1.0, float(tint2 & 1u) * lk2.g);
 		}
 		vec3 other = mixColour2 * (1.0 + a2.w * grain) * tintOf(tint2) * pat2.x;
@@ -2346,20 +2348,26 @@ export function mainSources(
 	terrain = false,
 	shade = false,
 	weather = false,
+	untile = false,
 ): { vs: string; fs: string } {
 	const fs =
-		bits === undefined
-			? FS
-			: FS.replace(
-					"#version 300 es\n",
-					`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
-				);
+		bits === undefined ? FS : FS.replace("#version 300 es\n", mainDefines(bits, terrain, untile));
 	const shaded = shade ? cloudShadeFs(fs) : fs;
 	// A WeatherEffect's surfaces: weather.ts's weatherGlsl.
 	return {
 		vs: terrain ? terrainVs() : VS,
 		fs: weather ? weatherGlsl(shaded, SURFACE_FN, SKY_LAYERS) : shaded,
 	};
+}
+
+/**
+ * The main program's first lines for these switches: FEATURES, and for
+ * terrain's own TERRAIN, with UNTILE where the level varies its textures
+ * (ViewQuality.terrainUntile, terrainUntile.ts).
+ */
+function mainDefines(bits: number, terrain: boolean, untile: boolean): string {
+	const own = terrain ? `#define TERRAIN\n${untile ? "#define UNTILE\n" : ""}` : "";
+	return `#version 300 es\n#define FEATURES ${bits}\n${own}`;
 }
 
 /** The sun's share as the main program's lighting reads it, and the function it calls. */
@@ -7175,10 +7183,11 @@ void main() {
 		)
 			await new Promise((resolve) => setTimeout(resolve, 8));
 		// Terrain's own, where the place has terrain.
+		const untile = this.quality.terrainUntile === true ? 2 ** 35 : 0;
 		if (this.terrainOwn.size > 0)
 			while (
 				this.mainFor(bits, true, shade, wet) === this.generic &&
-				this.mainsBuilding.has(bits + 2 ** 32 + more)
+				this.mainsBuilding.has(bits + 2 ** 32 + more + untile)
 			)
 				await new Promise((resolve) => setTimeout(resolve, 8));
 	}
@@ -7242,15 +7251,18 @@ void main() {
 	 */
 	private mainFor(bits: number, terrain = false, shade = false, weather = false): Program {
 		// Terrain's own (TERRAIN, its textures from three sides) kept apart, past a
-		// u32's bits; a CloudEffect's shadows' past those, and a WeatherEffect's surfaces'.
-		const key = (terrain ? bits + 2 ** 32 : bits) + (shade ? 2 ** 33 : 0) + (weather ? 2 ** 34 : 0);
+		// u32's bits; a CloudEffect's shadows' past those, and a WeatherEffect's
+		// surfaces'; and terrain's with its textures varied (UNTILE).
+		const untile = terrain && this.quality.terrainUntile === true;
+		const key =
+			(terrain ? bits + 2 ** 32 : bits) +
+			(shade ? 2 ** 33 : 0) +
+			(weather ? 2 ** 34 : 0) +
+			(untile ? 2 ** 35 : 0);
 		const built = this.mains.get(key);
 		if (built) return built;
 		const gl = this.gl;
-		const plain = FS.replace(
-			"#version 300 es\n",
-			`#version 300 es\n#define FEATURES ${bits}\n${terrain ? "#define TERRAIN\n" : ""}`,
-		);
+		const plain = FS.replace("#version 300 es\n", mainDefines(bits, terrain, untile));
 		const shaded = shade ? cloudShadeFs(plain) : plain;
 		const fs = weather ? weatherGlsl(shaded, SURFACE_FN, SKY_LAYERS) : shaded;
 		// Terrain's reads its blend words too: the parts' is left as it is.

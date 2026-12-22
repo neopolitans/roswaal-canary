@@ -239,6 +239,7 @@ import {
 	terrainGlowWgsl,
 	terrainLava,
 } from "./terrainGlow.js";
+import { UNTILE_WGSL } from "./terrainUntile.js";
 import { TEXTURE_LEVELS, TEXTURE_SIZE } from "./textures.js";
 import { MOVING_DECAY, UPSCALE_WGSL, type UpscaleMode } from "./upscale.js";
 import {
@@ -2435,6 +2436,9 @@ override FEATURES: u32 = 0xffffffffu;
 // Terrain's own pipelines (WebGpuView.terrainPairFor): its textures mapped
 // from three sides. False in every other, so none of its code is in theirs.
 override TERRAIN: bool = false;
+// And at the levels that vary its textures (ViewQuality.terrainUntile): see
+// terrainUntile.ts. False, terrainLook's lookups are the plain ones.
+override UNTILE: bool = false;
 fn has(bit: u32) -> bool {
 	if (FEATURES == 0xffffffffu) { return (u32(u.debug.y) & bit) != 0u; }
 	return (FEATURES & bit) != 0u;
@@ -3682,6 +3686,7 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 	if (a.x >= a.z) { return local.zy; }
 	return local.xy;
 }
+${UNTILE_WGSL}
 // Terrain's texture, mapped from the three sides (triplanar): each side's
 // map weighted by how squarely the surface faces it, so a slope blends from
 // one to the next where a part's face takes one. Each side looked up only
@@ -3689,8 +3694,9 @@ fn faceUv(local: vec3f, ln: vec3f) -> vec2f {
 // Gradients given, as the branches are not uniform, the mip bias in them.
 // On a sharp spur the smooth normal leans far from the triangle's own face,
 // and the side it picks would be drawn out into streaks: there the face's own
-// normal picks, and on ordinary ground nothing changes.
-fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32, dpx: vec3f, dpy: vec3f) -> vec4f {
+// normal picks, and on ordinary ground nothing changes. A natural material's
+// sides varied (\`vary\`, with UNTILE): see sideLook.
+fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32, dpx: vec3f, dpy: vec3f, vary: bool) -> vec4f {
 	let f = cross(dpx, dpy);
 	let face = f / max(length(f), 1e-20);
 	let near = dot(face, n);
@@ -3704,9 +3710,9 @@ fn terrainLook(p: vec3f, n: vec3f, studs: f32, layer: i32, dpx: vec3f, dpy: vec3
 	let dx = dpx * k;
 	let dy = dpy * k;
 	var c = vec4f(0.0);
-	if (w0.y > 0.0) { c = c + w0.y * textureSampleGrad(looks, lookSampler, q.xz, layer, dx.xz, dy.xz); }
-	if (w0.x > 0.0) { c = c + w0.x * textureSampleGrad(looks, lookSampler, q.zy, layer, dx.zy, dy.zy); }
-	if (w0.z > 0.0) { c = c + w0.z * textureSampleGrad(looks, lookSampler, q.xy, layer, dx.xy, dy.xy); }
+	if (w0.y > 0.0) { c = c + w0.y * sideLook(q.xz, dx.xz, dy.xz, layer, vary, true); }
+	if (w0.x > 0.0) { c = c + w0.x * sideLook(q.zy, dx.zy, dy.zy, layer, vary, false); }
+	if (w0.z > 0.0) { c = c + w0.z * sideLook(q.xy, dx.xy, dy.xy, layer, vary, false); }
 	return c / max(w0.x + w0.y + w0.z, 1e-4);
 }
 // A terrain look's colour (terrainScene.ts's packTerrainLook), in linear light.
@@ -3805,7 +3811,7 @@ fn surface(i: VOut) -> vec4f {
 	let layer = i32(b.w) - 1;
 	var look: vec4f;
 	if (TERRAIN) {
-		look = terrainLook(i.local, ln, tex.x, max(layer, 0), dwx, dwy);
+		look = terrainLook(i.local, ln, tex.x, max(layer, 0), dwx, dwy, untiled(u32(b.z)));
 	} else {
 		look = textureSampleBias(looks, lookSampler, uv / tex.x, max(layer, 0), u.lod.x);
 	}
@@ -3842,7 +3848,7 @@ fn surface(i: VOut) -> vec4f {
 		let layer2 = i32(b2.w) - 1;
 		var pat2 = vec3f(1.0, 1.0, 0.0);
 		if (layer2 >= 0 && has(${FEATURE_BIT.textures}u)) {
-			let look2 = terrainLook(i.local, ln, tex2.x, layer2, dwx, dwy);
+			let look2 = terrainLook(i.local, ln, tex2.x, layer2, dwx, dwy, untiled(u32(b2.z)));
 			pat2 = vec3f(max(mix(1.0, look2.r * 2.0, tex2.y), 0.0), 1.0, f32(tint2 & 1u) * look2.g);
 		}
 		let other = mix2.colour2 * (1.0 + a2.w * grain) * tintOf(tint2) * pat2.x;
@@ -5759,7 +5765,7 @@ export class WebGpuView implements ViewRenderer {
 		// Terrain's own, where the place has terrain (terrainPairFor).
 		if (this.terrainOwn.size > 0) {
 			this.terrainPairFor(bits);
-			waits.push(this.terrainPending.get(bits) ?? Promise.resolve());
+			waits.push(this.terrainPending.get(this.terrainKey(bits)) ?? Promise.resolve());
 		}
 		// The passes built for the switches too (passFor), those the switches
 		// and the place draw, and the cube's halving where it waits for its
@@ -8334,8 +8340,9 @@ fn at(c: vec2i) -> u32 {
 
 	/** Terrain's own pipeline, tested against the depth and written into none: see drawPagedGrass. */
 	private grassPipeFor(features: number): GPURenderPipeline | null {
-		const built = this.grassPipes.get(features);
-		const desc = built ? null : this.terrainDesc("solidWrite", features);
+		const key = this.terrainKey(features);
+		const built = this.grassPipes.get(key);
+		const desc = built ? null : this.terrainDesc("solidWrite", features, key >= 2 ** 32);
 		if (built || !desc?.depthStencil) return built ?? null;
 		const depthStencil = { ...desc.depthStencil, depthWriteEnabled: false };
 		this.buildLater(
@@ -8344,7 +8351,7 @@ fn at(c: vec2i) -> u32 {
 			(pipe) => {
 				const own = this.ownGroupOf("solid", features);
 				if (own) this.ownPipes.set(pipe, own);
-				this.grassPipes.set(features, pipe);
+				this.grassPipes.set(key, pipe);
 			},
 		);
 		return null;
@@ -15657,9 +15664,14 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 		return null;
 	}
 
-	/** Terrain's lit pipelines, by the switches' bits: see terrainPairFor. */
+	/** Terrain's lit pipelines, by terrainKey: see terrainPairFor. */
 	private terrainPairs = new Map<number, SolidPair | null>();
 	private terrainPending = new Map<number, Promise<unknown>>();
+
+	/** Terrain's pipelines' key: the switches' bits as a u32, and past them whether the level varies its textures (UNTILE). */
+	private terrainKey(features: number): number {
+		return (features >>> 0) + (this.quality.terrainUntile === true ? 2 ** 32 : 0);
+	}
 
 	/**
 	 * Terrain's solid pipelines for these switches: the parts' own, built
@@ -15668,13 +15680,15 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * terrain asks; the parts' pipelines never carry its lookups.
 	 */
 	private terrainPairFor(features: number): SolidPair | null {
-		const built = this.terrainPairs.get(features);
+		const key = this.terrainKey(features);
+		const untile = key >= 2 ** 32;
+		const built = this.terrainPairs.get(key);
 		if (built !== undefined) return built;
-		this.terrainPairs.set(features, null);
+		this.terrainPairs.set(key, null);
 		const run = this.lineFor(features);
 		const make = (kind: "solid" | "solidWrite") =>
 			run(() => {
-				const desc = this.terrainDesc(kind, features);
+				const desc = this.terrainDesc(kind, features, untile);
 				if (!desc) return Promise.reject(new Error(`no ${kind}`));
 				return this.device.createRenderPipelineAsync(desc);
 			});
@@ -15682,7 +15696,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			([solid, solidWrite]) => {
 				const own = this.ownGroupOf("solid", features);
 				if (own) for (const p of [solid, solidWrite]) this.ownPipes.set(p, own);
-				this.terrainPairs.set(features, { solid, solidWrite });
+				this.terrainPairs.set(key, { solid, solidWrite });
 				this.onRedraw?.();
 			},
 			// Not built: terrain goes on drawing with the parts' pipelines.
@@ -15691,7 +15705,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 				this.noteGpuError(`Terrain's pipelines for ${features} did not build: ${String(err)}`);
 			},
 		);
-		this.terrainPending.set(features, pending);
+		this.terrainPending.set(key, pending);
 		return null;
 	}
 
@@ -15699,6 +15713,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	private terrainDesc(
 		kind: "solid" | "solidWrite",
 		features: number,
+		untile: boolean,
 	): GPURenderPipelineDescriptor | null {
 		const plain = this.litDescs[kind];
 		if (!plain) return null;
@@ -15715,7 +15730,12 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			fragment: {
 				...fragment,
 				module: desc === plain ? this.litModule(fragment.module, features) : fragment.module,
-				constants: { ...fragment.constants, FEATURES: features >>> 0, TERRAIN: 1 },
+				constants: {
+					...fragment.constants,
+					FEATURES: features >>> 0,
+					TERRAIN: 1,
+					UNTILE: untile ? 1 : 0,
+				},
 			},
 		};
 	}

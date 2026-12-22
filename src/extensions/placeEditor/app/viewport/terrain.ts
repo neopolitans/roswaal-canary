@@ -67,6 +67,19 @@ export function terrainBudget(): number {
 	return small() ? TERRAIN_TRIANGLES_TOUCH : TERRAIN_TRIANGLES_DESKTOP;
 }
 
+/**
+ * Terrain's detail at a quality level. To Level 21 it is as it was. Levels
+ * 22 to 25, Roswaal's own, draw each finer level farther out (`reach`, in a
+ * node's sides; see chooseNodes) and allow as many times the triangles,
+ * draws and kept meshes (`scale`): a lake bed seen from above it was drawn
+ * coarse enough to show its facets through the water on an M2 iPad at Level
+ * 25, until the camera came down near it (rc.19, 22 Dec 2026).
+ */
+export function terrainAtLevel(level: number): { reach: number; scale: number } {
+	const past = Math.max(0, Math.min(4, Math.round(level) - 21));
+	return { reach: REACH_MOST + 0.25 * past, scale: 1 + 0.375 * past };
+}
+
 /** Triangles of water drawn at most, apart from the ground's: blended, each costs more. */
 export const WATER_TRIANGLES_TOUCH = 150_000;
 export const WATER_TRIANGLES_DESKTOP = 600_000;
@@ -322,6 +335,8 @@ export class TerrainLoader {
 	/** What the grid fills of the light grid's cells, given the view once the grid is read. */
 	private fillCells: TerrainFill | null = null;
 	private surfaceChunks = 0;
+	/** The quality level's detail (terrainAtLevel): how far each level reaches, and the budgets' scale. */
+	private detail = terrainAtLevel(21);
 
 	constructor(
 		private readonly target: () => TerrainTarget | null,
@@ -392,6 +407,15 @@ export class TerrainLoader {
 		const f = this.focus;
 		if (Math.hypot(eye[0] - f[0], eye[1] - f[1], eye[2] - f[2]) < TERRAIN_REFOCUS) return;
 		this.focus = [...eye];
+		if (!this.meshing) void this.fill(this.run);
+		if (this.water.levels.length > 0) void this.fillWater(this.run);
+	}
+
+	/** A quality level's detail: chosen again, finer or coarser, where it changed. */
+	setDetail(detail: { reach: number; scale: number }): void {
+		if (detail.reach === this.detail.reach && detail.scale === this.detail.scale) return;
+		this.detail = detail;
+		if (!this.focus || this.levels.length === 0) return;
 		if (!this.meshing) void this.fill(this.run);
 		if (this.water.levels.length > 0) void this.fillWater(this.run);
 	}
@@ -607,10 +631,10 @@ export class TerrainLoader {
 				const pick = chooseNodes(
 					water.levels,
 					eye,
-					this.waterBudget,
+					this.waterBudget * this.detail.scale,
 					water.triangles,
-					this.choice?.reach ?? REACH_MOST,
-					this.waterDraws,
+					this.choice?.reach ?? this.detail.reach,
+					Math.round(this.waterDraws * this.detail.scale),
 				);
 				water.chosen = pick.nodes;
 				water.over = pick.over;
@@ -654,10 +678,10 @@ export class TerrainLoader {
 		if (!block) return;
 		const size = (b: WaterBlock) => b.vertices.byteLength + b.indices.byteLength;
 		water.kept += size(block);
-		if (water.kept <= this.keep / 2) return;
+		if (water.kept <= (this.keep * this.detail.scale) / 2) return;
 		const wanted = new Set(water.chosen.map((n) => n.key));
 		for (const [k, b] of water.meshes) {
-			if (water.kept <= this.keep / 2) break;
+			if (water.kept <= (this.keep * this.detail.scale) / 2) break;
 			if (!b || water.shown.has(k) || wanted.has(k)) continue;
 			water.meshes.delete(k);
 			water.kept -= size(b);
@@ -710,10 +734,10 @@ export class TerrainLoader {
 		this.triangles.set(key, block?.triangles ?? 0);
 		if (!block) return;
 		this.kept += block.vertices.byteLength + block.blend.byteLength + block.indices.byteLength;
-		if (this.kept <= this.keep) return;
+		if (this.kept <= this.keep * this.detail.scale) return;
 		const wanted = new Set(this.chosen.map((n) => n.key));
 		for (const [k, b] of this.meshes) {
-			if (this.kept <= this.keep) break;
+			if (this.kept <= this.keep * this.detail.scale) break;
 			if (!b || this.shown.has(k) || wanted.has(k)) continue;
 			this.meshes.delete(k);
 			this.kept -= b.vertices.byteLength + b.blend.byteLength + b.indices.byteLength;
@@ -752,10 +776,10 @@ export class TerrainLoader {
 				const pick = chooseNodes(
 					this.levels,
 					eye,
-					this.budget,
+					this.budget * this.detail.scale,
 					this.triangles,
-					REACH_MOST,
-					this.draws,
+					this.detail.reach,
+					Math.round(this.draws * this.detail.scale),
 				);
 				this.chosen = pick.nodes;
 				this.over = pick.over;

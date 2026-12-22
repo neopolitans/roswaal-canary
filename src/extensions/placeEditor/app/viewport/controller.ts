@@ -196,7 +196,7 @@ import {
 	overlayKept,
 	type StatsSnapshot,
 } from "./statsOverlay.js";
-import { TerrainLoader, type TerrainState } from "./terrain.js";
+import { TerrainLoader, type TerrainState, terrainAtLevel } from "./terrain.js";
 import { layersUsed, loadLayer } from "./textures.js";
 import {
 	type DragMode,
@@ -3259,6 +3259,8 @@ export class ViewportController {
 	 * half; Half finds it at half; Quarter blurs it at a quarter as well.
 	 */
 	private viewQualityFor(q: QualityLevel, ratio: number): ViewQuality {
+		// Every level given the view comes through here: the terrain's detail with it.
+		this.terrain.setDetail(terrainAtLevel(q.level));
 		const level = { ...viewQuality(q, ratio), ...this.screenHigh() };
 		const set = (() => {
 			switch (this.options.bloomResolution) {

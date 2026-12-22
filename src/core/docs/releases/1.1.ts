@@ -15,6 +15,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"A project started from an example shows the example's picture in the gallery until it has one of its own.",
 			"The gallery's Settings button keeps its size on an iPad held upright, and the bar's buttons no longer overlap there.",
+			"Quality Levels 22 to 25 draw terrain in finer detail farther from the camera, up to 2.5 times the triangles at Level 25.",
 		],
 		affects: ["editor"],
 	},

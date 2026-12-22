@@ -19,6 +19,7 @@ import { AIR, WATER } from "../src/core/rbx/terrain.js";
 import {
 	TerrainLoader,
 	type TerrainState,
+	terrainAtLevel,
 } from "../src/extensions/placeEditor/app/viewport/terrain.js";
 import { ancestorKeys } from "../src/extensions/placeEditor/core/terrainLod.js";
 import type { TerrainBlock, TerrainData } from "../src/extensions/placeEditor/core/terrainScene.js";
@@ -106,6 +107,27 @@ describe("the terrain loader", () => {
 		expect(level(far, 10)).toBeGreaterThan(0);
 		for (const given of t.given.slice(from)) expect(covered(given.map((b) => b.key))).toBe(true);
 		expect(t.l.now()).toMatchObject({ overBudget: false, busy: false });
+	});
+
+	it("draws finer ground farther out at Levels 22 to 25, and as it was to Level 21", async () => {
+		expect(terrainAtLevel(1)).toEqual(terrainAtLevel(21));
+		expect(terrainAtLevel(21)).toEqual({ reach: 1.5, scale: 1 });
+		expect(terrainAtLevel(25)).toEqual({ reach: 2.5, scale: 2.5 });
+		const t = loader(1e9);
+		t.l.show(summary, "s", [0, 40, 0]);
+		await t.settle();
+		// How far from the camera the voxels' own level is drawn, and how many nodes in all.
+		const finest = (blocks: TerrainBlock[]) =>
+			Math.max(...blocks.filter((b) => b.level === 0).map((b) => b.max[0]));
+		const at21 = t.given.at(-1)!;
+		t.l.setDetail(terrainAtLevel(25));
+		await t.settle();
+		const at25 = t.given.at(-1)!;
+		const said = `finest to x ${finest(at21)} at 21, ${finest(at25)} at 25`;
+		expect(finest(at25), said).toBeGreaterThan(finest(at21));
+		t.l.setDetail(terrainAtLevel(21));
+		await t.settle();
+		expect(finest(t.given.at(-1)!), said).toBe(finest(at21));
 	});
 
 	it("draws the nearest within a budget too small for the whole, and says so", async () => {

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.25",
+		date: "2026-12-22",
+		headline: "Release candidate 25.",
+		fixed: [
+			"WaterEffect draws a small pond, such as Cliffside Haven's garden pond, with foam along its shore and its bed showing through, not as a white sheet from bank to bank.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",

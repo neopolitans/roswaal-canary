@@ -592,6 +592,46 @@ describe("the foam field", () => {
 	});
 });
 
+describe("a narrow pond's foam field", () => {
+	it("keeps a narrow pond's middle as far from its shore as it is, and its shore where it is", () => {
+		// A sheet 10 studs deep, x 0 to 40, with ground a stud over it but for a
+		// pond 10 studs wide (x 15 to 25), as Cliffside Haven's garden pond.
+		const flat = (y: number, x0: number, x1: number, extra: number) => [
+			[x0, y, 0, 0, 0, extra],
+			[x1, y, 0, 0, 0, extra],
+			[x1, y, 40, 0, 0, extra],
+			[x0, y, 40, 0, 0, extra],
+		];
+		const sheet: WaterBlock = {
+			key: "w",
+			level: 0,
+			vertices: new Float32Array(flat(10, 0, 40, 10).flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2),
+			min: [0, 10, 0],
+			max: [40, 10, 40],
+			triangles: 2,
+			border: new Int32Array(0),
+		};
+		const ground = {
+			key: "g",
+			level: 0,
+			origin: [0, 0, 0],
+			vertices: new Float32Array([...flat(11, 0, 15, 0), ...flat(11, 25, 40, 0)].flat()),
+			indices: Uint32Array.of(0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6),
+			min: [0, 11, 0],
+			max: [40, 11, 40],
+		} as unknown as TerrainBlock;
+		const field = foamField([sheet], null, [20, 20], [ground]);
+		// Averaged with both banks and the ground past them, its middle was
+		// under three studs out, nearer than foam goes: foam from bank to bank.
+		expect(signedFoam(field, 20.5, 20)).toBeGreaterThan(4);
+		expect(signedFoam(field, 15.5, 20)).toBeCloseTo(0.5, 0);
+		expect(signedFoam(field, 13.5, 20)).toBeLessThan(-1);
+		// Its room: a narrow pond's.
+		expect(roomAt(field, 20.5, 20)).toBeLessThan(6);
+	});
+});
+
 describe("the water's uniforms", () => {
 	const state = () => {
 		const w = new WaterState();

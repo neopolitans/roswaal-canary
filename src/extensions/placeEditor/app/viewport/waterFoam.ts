@@ -23,7 +23,9 @@
  * studs in a byte: the distance as it is, for the outline, and one for the
  * foam and the rings, the shore's part of it averaged over SHORE_SMOOTH
  * texels each way, twice, as the ground meets the water in teeth a voxel
- * long and lines along the shore showed each.
+ * long and lines along the shore showed each; but as it is where the water
+ * is narrow (keepNarrow), as a pond a few voxels across is, which averaged
+ * was nearer its shore everywhere than FoamWidth.
  *
  * A third is how deep the water looks there, 0 to 1 (DEEP_STUDS), none
  * where there is no water, worked out at half the field's resolution: its
@@ -101,6 +103,8 @@ const groundAt = new Float32Array(N * N);
 const groundUp = new Uint8Array(N * N);
 /** The widest circle of water each texel is in: the room the water has. */
 const room = new Float32Array(N * N);
+/** The foam's distance before it is averaged, signed as `smooth`: what narrow water keeps (keepNarrow). */
+const sharp = new Float32Array(N * N);
 
 /** The water's top over the field: its lowest and highest, and the texels it is in. */
 interface Top {
@@ -152,6 +156,7 @@ export function foamField(
 	smoothTone(top);
 	if (scene) addParts(scene, ox, oz, top);
 	roomOf(top);
+	keepNarrow(top);
 	return finish(ox, oz, start);
 }
 
@@ -406,6 +411,7 @@ function addParts(scene: PlaceScene, ox: number, oz: number, top: Top): void {
 					d = Math.max(d, 0);
 					if (d < dist[k]) dist[k] = d;
 					if (d < smooth[k]) smooth[k] = d;
+					if (d < sharp[k]) sharp[k] = d;
 				}
 			}
 		}
@@ -429,12 +435,42 @@ function smoothShore(top: Top): void {
 	chamfer(dist, x0, x1, z0, z1);
 	chamfer(turned, x0, x1, z0, z1);
 	for (let z = z0; z <= z1; z++)
-		for (let k = z * N + x0; k <= z * N + x1; k++) smooth[k] = dist[k] <= 0 ? -turned[k] : dist[k];
+		for (let k = z * N + x0; k <= z * N + x1; k++) {
+			smooth[k] = dist[k] <= 0 ? -turned[k] : dist[k];
+			sharp[k] = smooth[k];
+		}
 	for (let pass = 0; pass < 2; pass++) {
 		average(smooth, turned, x0, x1, z0, z1, SHORE_SMOOTH);
 		average(turned, smooth, z0, z1, x0, x1, SHORE_SMOOTH);
 	}
 }
+
+/**
+ * The foam's distance as it was before it was averaged where the water is
+ * narrow, by the room it has: from none of it at NARROW[1] studs of room
+ * to all of it at NARROW[0]. Averaged, a pond a few voxels across was
+ * nearer its shore everywhere than FoamWidth (both its shores and the
+ * ground past them in every average), and drawn as foam from bank to bank;
+ * and its shore's zero, a stud or two out on the water, faded in over
+ * studs. Wide water keeps its average: its shore's teeth.
+ */
+function keepNarrow(top: Top): void {
+	const r = SHORE_SMOOTH * 2;
+	const x0 = Math.max(0, top.x0 - r);
+	const x1 = Math.min(N - 1, top.x1 + r);
+	const z0 = Math.max(0, top.z0 - r);
+	const z1 = Math.min(N - 1, top.z1 + r);
+	const [lo, hi] = NARROW;
+	for (let z = z0; z <= z1; z++)
+		for (let k = z * N + x0; k <= z * N + x1; k++) {
+			const t = Math.min(Math.max((room[k] - lo) / (hi - lo), 0), 1);
+			const wide = t * t * (3 - 2 * t);
+			smooth[k] = sharp[k] + (smooth[k] - sharp[k]) * wide;
+		}
+}
+
+/** Studs of room under which the foam's distance is its own, and over which it is averaged (keepNarrow). */
+const NARROW = [4, 8];
 
 /**
  * How deep the water looks averaged, over the texels the water is in and

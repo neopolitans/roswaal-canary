@@ -26,7 +26,11 @@
  * how level the eye looks in them too, they slid over the water with it.
  * Where the water's top lies in the ground or level with it (its depth
  * none or less), it is not drawn, as the water's own fades it there:
- * drawn, it showed as sheets of foam over a flat lawn.
+ * drawn, it showed as sheets of foam over a flat lawn. Where it looks
+ * shallow, under three studs, each style's own cover is less, so its bed
+ * shows through. Foam takes no more than its share of the room the water
+ * has, and the lines going out from it end short of the middle of narrow
+ * water: a pond a few voxels across was foam from bank to bank.
  *
  * Anime: two to six colours by depth (BandDepth studs the deepest), mixed
  * evenly to the eye, their edges as soft as BandSoftness and wobbled by the
@@ -124,6 +128,10 @@ export function waterStyleUniforms(water: WaterState, page: WaterPage | null): F
 	);
 	return out;
 }
+
+/** How much of a style's own cover shallow water keeps over its bed; and how deep it looks (the field's, 0 to 1) where it keeps all of it, 3 studs. */
+const SHALLOW_CLEAR = 0.55;
+const SHALLOW_LOOK = 1 - Math.exp(-3 / DEEP_STUDS);
 
 const f = (v: number) => v.toFixed(4);
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -303,18 +311,23 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 	let S = ws.shallow.rgb;
 	let D = ws.deep.rgb;
 	// The foam's width: FoamWidth, or less where the water is narrow, its share of the room it has.
-	let w = min(ws.foam.w, max(fld.w * 0.6, 0.1));
+	let w = min(ws.foam.w, max(fld.w * 0.45, 0.1));
 	// A film of water too narrow for foam, bubbles or a line, or a side
 	// standing: none; and the water's colour itself faint where it is
-	// shallow, as the water's own.
-	let roomy = smoothstep(1.8, 3.5, fld.w) * step(0.5, abs(i.normal.y));
-	let body = smoothstep(0.0, 0.6, i.depth);
+	// shallow, as the water's own, and clearer where it looks shallow (the
+	// field's depth, averaged), its bed showing through: a pond a stud or two
+	// deep was a sheet of its colour.
+	let roomy = smoothstep(1.8, 2.8, fld.w) * step(0.5, abs(i.normal.y));
+	let body = smoothstep(0.0, 0.6, i.depth) * mix(${f(SHALLOW_CLEAR)}, 1.0, smoothstep(0.0, ${f(SHALLOW_LOOK)}, deep));
 	let hasFoam = step(0.01, ws.foam.w) * roomy;
 	let ow = ws.deep.w;
 	let brk = ws.froth.y;
 	let fsoft = max(ws.froth.x * w * 0.5, fe);
 	// Bubbles and specks lie within a few studs of the shore and of parts.
 	let near = (1.0 - smoothstep(w, w * 2.0 + 3.0, e)) * ws.sparkle.x * roomy;
+	// Lines going out from the shore end short of the middle of narrow water,
+	// where they met the far shore's and filled a pond from bank to bank.
+	let lineRoom = 1.0 - smoothstep(0.4, 0.7, e / max(fld.w, 0.1));
 	var col = S;
 	var ink = 0.0;
 	var cover = 1.0;
@@ -339,7 +352,7 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 		let ew = e + w * ((raw.x * 0.8 + raw.y * 0.6) * 0.12 + (g2 - 0.5) * brk * 1.1);
 		let edge = max(w, fe * 2.5);
 		let band = 1.0 - smoothstep(edge - fsoft, edge + fsoft, ew);
-		let lines = wsFoamLines(ew - edge, w, ws.froth.z, froth, fe, g2, brk);
+		let lines = wsFoamLines(ew - edge, w, ws.froth.z, froth, fe, g2, brk) * lineRoom;
 		let foam = max(band, lines) * hasFoam;
 		col = mix(col, ws.foam.rgb, foam);
 		// The sun's highlights, laid over the colours and not the foam: sparkles
@@ -399,7 +412,7 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 		let fr2 = fr.x * 0.8 + fr.y * 0.6;
 		let rip = inkLine(abs(abs(r) - 0.8), 0.03, fr2) * (1.0 - smoothstep(0.1, 0.35, fr2));
 		// The outline, and lines going out from it.
-		let rings = wsFoamLines(e - ow - w * 0.7, w, ws.froth.z, froth, fe, g2, brk);
+		let rings = wsFoamLines(e - ow - w * 0.7, w, ws.froth.z, froth, fe, g2, brk) * lineRoom;
 		let edge = inkLine(fld.y, max(ow, fo * 1.2), fo) * step(0.001, ow) * roomy;
 		ink = max(max(max(h1, h2) * 0.85, rip * 0.9), max(rings * hasFoam, edge));
 		cover = max(mix(0.88, 1.0, a) * body, ink);
@@ -571,14 +584,15 @@ void main() {
 	float spec = pow(ndh, 200.0) * step(0.0, L[0].y);
 	vec3 S = WS[0].rgb;
 	vec3 D = WS[1].rgb;
-	float w = min(WS[2].w, max(fld.w * 0.6, 0.1));
-	float roomy = smoothstep(1.8, 3.5, fld.w) * step(0.5, abs(vNormal.y));
-	float body = smoothstep(0.0, 0.6, vDepth);
+	float w = min(WS[2].w, max(fld.w * 0.45, 0.1));
+	float roomy = smoothstep(1.8, 2.8, fld.w) * step(0.5, abs(vNormal.y));
+	float body = smoothstep(0.0, 0.6, vDepth) * mix(${f(SHALLOW_CLEAR)}, 1.0, smoothstep(0.0, ${f(SHALLOW_LOOK)}, deep));
 	float hasFoam = step(0.01, WS[2].w) * roomy;
 	float ow = WS[1].w;
 	float brk = WS[7].y;
 	float fsoft = max(WS[7].x * w * 0.5, fe);
 	float near = (1.0 - smoothstep(w, w * 2.0 + 3.0, e)) * WS[8].x * roomy;
+	float lineRoom = 1.0 - smoothstep(0.4, 0.7, e / max(fld.w, 0.1));
 	vec3 col = S;
 	float ink = 0.0;
 	float cover = 1.0;
@@ -600,7 +614,7 @@ void main() {
 	float ew = e + w * ((raw.x * 0.8 + raw.y * 0.6) * 0.12 + (g2 - 0.5) * brk * 1.1);
 	float edge = max(w, fe * 2.5);
 	float band = 1.0 - smoothstep(edge - fsoft, edge + fsoft, ew);
-	float lines = wsFoamLines(ew - edge, w, WS[7].z, froth, fe, g2, brk);
+	float lines = wsFoamLines(ew - edge, w, WS[7].z, froth, fe, g2, brk) * lineRoom;
 	float foam = max(band, lines) * hasFoam;
 	col = mix(col, WS[2].rgb, foam);
 	float style = WS[8].w;
@@ -651,7 +665,7 @@ void main() {
 	float r = raw.x * 0.8 + raw.y * 0.6;
 	float fr2 = fr.x * 0.8 + fr.y * 0.6;
 	float rip = inkLine(abs(abs(r) - 0.8), 0.03, fr2) * (1.0 - smoothstep(0.1, 0.35, fr2));
-	float rings = wsFoamLines(e - ow - w * 0.7, w, WS[7].z, froth, fe, g2, brk);
+	float rings = wsFoamLines(e - ow - w * 0.7, w, WS[7].z, froth, fe, g2, brk) * lineRoom;
 	float edge = inkLine(fld.y, max(ow, fo * 1.2), fo) * step(0.001, ow) * roomy;
 	ink = max(max(max(h1, h2) * 0.85, rip * 0.9), max(rings * hasFoam, edge));
 	cover = max(mix(0.88, 1.0, a) * body, ink);

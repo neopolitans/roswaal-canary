@@ -135,8 +135,9 @@ export function editingAPlacePage(): DocPage {
 				t: "p",
 				text:
 					"With the same setting on, an instance's menu in DataModel adds a child, renames it, " +
-					"duplicates it, deletes it, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
-					"another to move it there.",
+					"duplicates it, deletes it, copies it as JSON, or takes a model in or out of it. Right-click it, or pick it and press its **⋯**. Drag an instance onto " +
+					"another to move it there. The 3D view has the same menu for what is picked: see " +
+					"[Moving and picking](place-editor-moving).",
 			},
 			{
 				t: "table",
@@ -167,8 +168,12 @@ export function editingAPlacePage(): DocPage {
 						"Downloads the instance, or every one picked, as a `.rbxm` with everything inside. The place is unchanged",
 					],
 					[
+						"Copy as JSON",
+						"Copies the instance, or every one picked, as Studio's **Copy as JSON** does: paste it into Studio's Explorer. Children, references, a script's source and mesh data are left out, as Studio leaves them, and a notice names them. Works with editing off",
+					],
+					[
 						"Delete",
-						"It goes, with everything in it. What pointed at it points at nothing. A script a project file writes is unlinked; the file stays",
+						"It goes, with everything in it, or every one picked goes, as one step to undo. `Delete` does the same, `Backspace` on a Mac. What pointed at it points at nothing. A script a project file writes is unlinked; the file stays",
 					],
 					["Drag onto another", "It moves there, and links to scripts in it follow"],
 				],

@@ -14,6 +14,12 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 23.",
 		added: [
 			"A Rotate ring dragged fills from its middle to the ring as far as it has turned, snapped, each full turn laid over the last.",
+			"A menu for what is picked in the 3D view: hold a finger still and let go, or right-click. Properties, Copy as JSON, Save as model… and Delete, as in DataModel.",
+			"Copy as JSON, in both menus: what is picked as Studio's Copy as JSON writes it, to paste into Studio.",
+			"Delete takes every instance picked, as one step to undo.",
+		],
+		fixed: [
+			"The Delete key deletes what is picked in DataModel or the 3D view, and Backspace on a Mac.",
 		],
 		fixed: [
 			"The class picker's rows, groups and search are 44 points tall on a touch screen, and taller on a computer.",

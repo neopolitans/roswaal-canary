@@ -162,10 +162,10 @@ export function placeEditorMovingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Pick a model", "Click a part: the highest Model in Workspace that holds it"],
-					["Pick the part itself", "`Alt` or `Shift` + click, or a long press"],
+					["Pick the part itself", "`Alt` or `Shift` + click, or hold a finger on it"],
 					[
 						"Pick one Model further in each time",
-						"`Alt` + click, or a long press, with **Settings › Graphics › Alt-click** on",
+						"`Alt` + click, or hold a finger on it, with **Settings › Graphics › Alt-click** on",
 					],
 					[
 						"Add to what is picked, or take out",
@@ -178,6 +178,10 @@ export function placeEditorMovingPage(): DocPage {
 						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
 					],
 					["Pick nothing", "`Esc`, or **Clear** on a touch screen"],
+					[
+						"Open the menu for what is picked",
+						"Right-click, or hold a finger still and let go. A right-drag still looks round",
+					],
 					["See what a click would pick", "Rest the pointer over it: it is outlined faintly"],
 					[
 						"Use the camera alone",
@@ -191,6 +195,38 @@ export function placeEditorMovingPage(): DocPage {
 					"What is picked is outlined square to itself: a part to its own sides, a model to its " +
 					"pivot, as Studio's selection box is. One thing picked shows its pivot as a white dot, " +
 					"over everything in front of it.",
+			},
+			{ t: "h", level: 2, text: "The menu" },
+			{
+				t: "p",
+				text:
+					"A right-click, or a finger held still and let go, opens a menu for what is picked. " +
+					"It picks what is under it first, as a click does, unless that is picked already or " +
+					"is in something picked: then everything picked stays picked. A held finger picks " +
+					"the part as `Alt` + click does, so the menu is for that part.",
+			},
+			{
+				t: "table",
+				head: ["Entry", "What it does"],
+				rows: [
+					[
+						"Select …",
+						"Picks the part under the press, or one Model further in, as `Alt` + click does. Shown when something else stayed picked",
+					],
+					[
+						"Properties",
+						"Shows it in Properties and brings the panel out, as a double-click in DataModel does",
+					],
+					[
+						"Copy as JSON",
+						"Copies it as Studio's **Copy as JSON** does, to paste into Studio's Explorer. See [Editing a place](editing-a-place)",
+					],
+					["Save as model…", "Downloads what is picked as a `.rbxm`"],
+					[
+						"Delete",
+						"Deletes everything picked, as one step to undo. With **Enable Place Editing** off it asks to turn it on first",
+					],
+				],
 			},
 			{ t: "h", level: 2, text: "The camera" },
 			{
@@ -291,6 +327,10 @@ export function placeEditorEditingPage(): DocPage {
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Child… under what is picked, or Workspace",
 					],
 					["Take a drag back", "`Ctrl` + `Z`"],
+					[
+						"Delete what is picked",
+						"`Delete`, `Backspace` on a Mac, or **Delete** in the menu: one step to undo",
+					],
 					[
 						"Move or turn the pivot",
 						"**Pivot** in the bar, then Move's arrows or Rotate's rings: a part's PivotOffset, or a model's pivot. Scale waits until Pivot is off",

@@ -4,6 +4,8 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { blankPlace } from "../src/core/rbx/blankPlace.js";
+import { DEFAULT_SKY, isDefaultSkyImage } from "../src/core/rbx/defaultSky.js";
 import {
 	AssetTally,
 	assetsMissing,
@@ -12,6 +14,7 @@ import {
 	notLoadedText,
 	unionBoxesText,
 } from "../src/extensions/placeEditor/app/viewport/assetProgress.js";
+import { skyboxOf } from "../src/extensions/placeEditor/core/lighting.js";
 
 describe("AssetTally", () => {
 	it("counts needed, then arrived, then uploaded", () => {
@@ -118,6 +121,84 @@ describe("AssetTally", () => {
 		tally.arrive("image:1");
 		tally.give("image:1");
 		expect(heard).toBe(3);
+	});
+});
+
+/**
+ * Cliffside Haven on the website, signed out (rc.20): its Sky is Studio's
+ * default, whose images only Sign in with Roblox downloads. They were counted
+ * as needing a sign-in, which the card said again after any edit.
+ */
+describe("an edit, signed out, on a place with the default Sky", () => {
+	const looks = ["look:4", "look:5", "look:6"];
+	const sky = [...new Set([DEFAULT_SKY.Bk, DEFAULT_SKY.Dn, DEFAULT_SKY.Up])].map(
+		(id) => `sky:${id}`,
+	);
+	const sun = `sun:${DEFAULT_SKY.Sun}`;
+
+	/** The place opened, as the controller counts it: looks given, the Sky not asked for. */
+	function opened(): AssetTally {
+		const tally = new AssetTally();
+		tally.begin();
+		for (const key of [...looks, ...sky, sun]) tally.want(key, true);
+		for (const key of looks) {
+			tally.arrive(key);
+			tally.give(key);
+		}
+		// loadImages answers "sign-in"; the default Sky is stood in for, then its empty answer comes.
+		for (const key of [...sky, sun]) {
+			tally.standIn(key);
+			tally.fail(key);
+		}
+		return tally;
+	}
+
+	it("counts nothing as missing once the place is open", () => {
+		const p = opened().progress;
+		expect(p).toMatchObject({ needed: 3, arrived: 3, uploaded: 3, signIn: 0, failed: 0 });
+		expect(assetsMissing(p)).toBe(0);
+		expect(assetWords(p).head).toBe("All assets loaded");
+	});
+
+	it("keeps what arrived when a Part is added, and the Part's material adds no sign-in", () => {
+		const tally = opened();
+		// updatePlace: the looks again, kept; Plastic new; the lighting unchanged, so no Sky.
+		for (const key of looks) tally.want(key, false);
+		tally.want("look:31", true);
+		tally.arrive("look:31");
+		tally.give("look:31");
+		const p = tally.progress;
+		expect(p).toMatchObject({ needed: 4, arrived: 4, uploaded: 4, signIn: 0, failed: 0 });
+		expect(assetsMissing(p)).toBe(0);
+	});
+
+	it("does not wait on the Sky again when an edit changes the lighting", () => {
+		const tally = opened();
+		for (const key of [...sky, sun]) tally.want(key, true);
+		expect(assetsPending(tally.progress)).toBe(0);
+		expect(assetsMissing(tally.progress)).toBe(0);
+	});
+
+	it("counts the Sky once it arrives after a sign-in", () => {
+		const tally = opened();
+		for (const key of sky) tally.want(key, true);
+		for (const key of sky) tally.arrive(key);
+		expect(tally.progress).toMatchObject({ needed: 3 + sky.length, arrived: 3 + sky.length });
+	});
+
+	it("still says a sign-in is needed for a Sky of the place's own", () => {
+		const tally = new AssetTally();
+		tally.want("sky:123", true);
+		tally.notAsked("sky:123", "sign-in");
+		expect(tally.progress).toMatchObject({ needed: 1, signIn: 1 });
+	});
+
+	it("knows the default Sky's images, as a new place has them", () => {
+		const lighting = blankPlace().roots.find((r) => r.className === "Lighting");
+		const box = skyboxOf(lighting?.children.find((c) => c.className === "Sky"));
+		expect(box && Object.values(box).every(isDefaultSkyImage)).toBe(true);
+		expect(isDefaultSkyImage(DEFAULT_SKY.Sun)).toBe(true);
+		expect(isDefaultSkyImage("123")).toBe(false);
 	});
 });
 

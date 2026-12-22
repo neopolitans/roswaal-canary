@@ -6,12 +6,13 @@
  * Keys name one thing each, as `image:123` or `look:4`. What arrived is kept
  * for the session, as the controller keeps the assets themselves; what the
  * view needs and what it has been given start again with each place or view.
+ * One stood in for when it cannot come (see `standIn`) is not counted.
  */
 
 /** Why an asset was not asked for: no one is signed in, this copy cannot sign in, or nothing answered. */
 export type NotAsked = "sign-in" | "unavailable" | "offline";
 
-type Fetch = "pending" | "arrived" | "failed" | "sign-in" | "unavailable";
+type Fetch = "pending" | "arrived" | "failed" | "sign-in" | "unavailable" | "stand-in";
 
 export interface AssetProgress {
 	/** Assets the place needs. */
@@ -114,10 +115,14 @@ export class AssetTally {
 		this.changed?.();
 	}
 
-	/** The view needs `key`. `asking`: it is being fetched now, whatever came of it before. */
+	/**
+	 * The view needs `key`. `asking`: it is being fetched now, whatever came of
+	 * it before, bar a stand-in, which stays until the asset itself arrives.
+	 */
 	want(key: string, asking = false): void {
 		this.wanted.add(key);
-		if (asking || !this.fetched.has(key)) this.fetched.set(key, "pending");
+		const was = this.fetched.get(key);
+		if (was === undefined || (asking && was !== "stand-in")) this.fetched.set(key, "pending");
 		this.changed?.();
 	}
 
@@ -126,10 +131,10 @@ export class AssetTally {
 		this.changed?.();
 	}
 
-	/** It did not arrive, or did not upload. Leaves one waiting on a sign-in so. */
+	/** It did not arrive, or did not upload. Leaves one waiting on a sign-in, or stood in for, so. */
 	fail(key: string): void {
 		const was = this.fetched.get(key);
-		if (was === "sign-in" || was === "unavailable") return;
+		if (was === "sign-in" || was === "unavailable" || was === "stand-in") return;
 		this.fetched.set(key, "failed");
 		this.given.delete(key);
 		this.changed?.();
@@ -139,6 +144,16 @@ export class AssetTally {
 	notAsked(key: string, why: NotAsked): void {
 		if (this.fetched.get(key) !== "pending") return;
 		this.fetched.set(key, why === "offline" ? "failed" : why);
+		this.changed?.();
+	}
+
+	/**
+	 * Not asked for, and not missed: Studio's default Sky, whose faces the sky
+	 * made here stands in for. Not counted at all. One still waiting only.
+	 */
+	standIn(key: string): void {
+		if (this.fetched.get(key) !== "pending") return;
+		this.fetched.set(key, "stand-in");
 		this.changed?.();
 	}
 
@@ -154,16 +169,20 @@ export class AssetTally {
 		let needed = 0;
 		let missing = 0;
 		for (const key of this.wanted) {
-			if (!key.startsWith(prefix)) continue;
+			if (!key.startsWith(prefix) || this.stoodIn(key)) continue;
 			needed++;
 			if (!this.given.has(key)) missing++;
 		}
 		return { needed, missing };
 	}
 
+	private stoodIn(key: string): boolean {
+		return !this.given.has(key) && this.fetched.get(key) === "stand-in";
+	}
+
 	get progress(): AssetProgress {
 		const p: AssetProgress = {
-			needed: this.wanted.size,
+			needed: 0,
 			arrived: 0,
 			uploaded: 0,
 			failed: 0,
@@ -171,6 +190,8 @@ export class AssetTally {
 			unavailable: 0,
 		};
 		for (const key of this.wanted) {
+			if (this.stoodIn(key)) continue;
+			p.needed++;
 			if (this.given.has(key)) {
 				p.arrived++;
 				p.uploaded++;

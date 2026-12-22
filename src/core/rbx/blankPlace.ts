@@ -17,6 +17,7 @@
  * that the place does not.
  */
 
+import { DEFAULT_SKY } from "./defaultSky.js";
 import type { CFrameValue, Prop, RbxDocument, RbxInstance } from "./dom.js";
 import { writeBinaryPlace, writeXmlPlace } from "./serialize.js";
 
@@ -171,14 +172,14 @@ const LIGHTING = service(
 		{
 			className: "Sky",
 			props: {
-				SkyboxBk: text("rbxassetid://6444884337"),
-				SkyboxDn: text("rbxassetid://6444884785"),
-				SkyboxFt: text("rbxassetid://6444884337"),
-				SkyboxLf: text("rbxassetid://6444884337"),
-				SkyboxRt: text("rbxassetid://6444884337"),
-				SkyboxUp: text("rbxassetid://6412503613"),
-				SunTextureId: text("rbxassetid://6196665106"),
-				MoonTextureId: text("rbxassetid://6444320592"),
+				SkyboxBk: text(`rbxassetid://${DEFAULT_SKY.Bk}`),
+				SkyboxDn: text(`rbxassetid://${DEFAULT_SKY.Dn}`),
+				SkyboxFt: text(`rbxassetid://${DEFAULT_SKY.Ft}`),
+				SkyboxLf: text(`rbxassetid://${DEFAULT_SKY.Lf}`),
+				SkyboxRt: text(`rbxassetid://${DEFAULT_SKY.Rt}`),
+				SkyboxUp: text(`rbxassetid://${DEFAULT_SKY.Up}`),
+				SunTextureId: text(`rbxassetid://${DEFAULT_SKY.Sun}`),
+				MoonTextureId: text(`rbxassetid://${DEFAULT_SKY.Moon}`),
 				SunAngularSize: float(11),
 			},
 		},

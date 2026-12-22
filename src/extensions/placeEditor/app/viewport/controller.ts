@@ -8,6 +8,7 @@
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
+import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import { effectTextures } from "../../core/effects.js";
@@ -183,8 +184,8 @@ import {
 } from "./renderFeatures.js";
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
-import { sketchbookNotes } from "./sketchbook.js";
 import { shadersFirst } from "./shadersFirst.js";
+import { sketchbookNotes } from "./sketchbook.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { ssrNotes } from "./ssr.js";
@@ -1620,12 +1621,17 @@ export class ViewportController {
 		const ids = SKY_FACES.map((face) => box[face]);
 		const key = ids.join(",");
 		const keys = [...new Set(ids)].map((id) => `sky:${id}`);
+		// Studio's default Sky, signed out: the sky made here stands in, so it is not missing.
+		const standIn = ids.every(isDefaultSkyImage);
 		for (const k of keys) this.tally.want(k, this.sky?.key !== key);
 		if (this.sky?.key !== key) {
 			const got = new Map<string, ImageBitmap>();
 			const faces = loadImages(ids, (asset, image) => got.set(asset, image))
 				.then(async (why) => {
-					if (why) for (const k of keys) this.tally.notAsked(k, why);
+					if (why)
+						for (const k of keys)
+							if (standIn) this.tally.standIn(k);
+							else this.tally.notAsked(k, why);
 					const each = ids.map((id) => got.get(id));
 					if (each.some((face) => !face)) return null;
 					const first = each[0] as ImageBitmap;
@@ -1928,7 +1934,9 @@ export class ViewportController {
 				got = bitmap;
 			})
 				.then((why) => {
-					if (why) this.tally.notAsked(key, why);
+					// Studio's default sun, signed out: not drawn, as before, but not missed either.
+					if (why && isDefaultSkyImage(asset)) this.tally.standIn(key);
+					else if (why) this.tally.notAsked(key, why);
 					return got;
 				})
 				.catch(() => null);

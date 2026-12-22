@@ -7059,19 +7059,91 @@ export class ViewportController {
 				return { x: dot(d, right) * R, y: -dot(d, up) * R, depth: -dot(d, forward), axis, sign };
 			}),
 		).sort((p, q) => p.depth - q.depth);
-		svg.innerHTML =
-			`<circle class="vp-gizmo-back" r="${GIZMO / 2 - 2}"/>` +
-			ends
-				.map((e) => {
-					const x = e.x.toFixed(1);
-					const y = e.y.toFixed(1);
-					const id = `${e.sign > 0 ? "+" : "-"}${e.axis.name}`;
-					return e.sign > 0
-						? `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${e.axis.col}" stroke-width="2.5" stroke-linecap="round"/>` +
-								`<g class="vp-gizmo-end" data-axis="${id}"><circle cx="${x}" cy="${y}" r="9" fill="${e.axis.col}"/><text x="${x}" y="${(e.y + 3.6).toFixed(1)}" text-anchor="middle">${e.axis.name}</text></g>`
-						: `<g class="vp-gizmo-end vp-gizmo-neg" data-axis="${id}"><circle cx="${x}" cy="${y}" r="7" fill="${e.axis.dark}" stroke="${e.axis.col}" stroke-width="1.5"/><text x="${x}" y="${(e.y + 3.2).toFixed(1)}" text-anchor="middle">−${e.axis.name}</text></g>`;
-				})
-				.join("");
+		// Its elements made once and moved: built again from markup every
+		// frame the camera turned, the page parsed it and laid it out anew each
+		// time, a cost a 2015 MacBook paid on every moving frame.
+		const els = this.gizmoElements(svg);
+		for (const e of ends) {
+			const x = e.x.toFixed(1);
+			const y = e.y.toFixed(1);
+			const end = els.ends.get(`${e.sign > 0 ? "+" : "-"}${e.axis.name}`)!;
+			end.circle.setAttribute("cx", x);
+			end.circle.setAttribute("cy", y);
+			end.text.setAttribute("x", x);
+			end.text.setAttribute("y", (e.y + (e.sign > 0 ? 3.6 : 3.2)).toFixed(1));
+			if (e.sign > 0) {
+				const line = els.lines.get(e.axis.name)!;
+				line.setAttribute("x2", x);
+				line.setAttribute("y2", y);
+			}
+		}
+		// Nearest on top: moved only when the order changes.
+		const order = ends.map((e) => `${e.sign}${e.axis.name}`).join();
+		if (order !== els.order) {
+			els.order = order;
+			for (const e of ends) {
+				if (e.sign > 0) svg.appendChild(els.lines.get(e.axis.name)!);
+				svg.appendChild(els.ends.get(`${e.sign > 0 ? "+" : "-"}${e.axis.name}`)!.g);
+			}
+		}
+	}
+
+	/** The corner gizmo's elements, made in `svg` the first time it is drawn into: see drawGizmo. */
+	private gizmoEls: {
+		svg: SVGSVGElement;
+		order: string;
+		lines: Map<string, SVGLineElement>;
+		ends: Map<string, { g: SVGGElement; circle: SVGCircleElement; text: SVGTextElement }>;
+	} | null = null;
+
+	private gizmoElements(svg: SVGSVGElement): NonNullable<ViewportController["gizmoEls"]> {
+		if (this.gizmoEls?.svg === svg) return this.gizmoEls;
+		const ns = "http://www.w3.org/2000/svg";
+		const make = <K extends keyof SVGElementTagNameMap>(
+			tag: K,
+			attrs: Record<string, string>,
+		): SVGElementTagNameMap[K] => {
+			const el = document.createElementNS(ns, tag);
+			for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+			return el;
+		};
+		svg.replaceChildren(make("circle", { class: "vp-gizmo-back", r: String(GIZMO / 2 - 2) }));
+		const lines = new Map<string, SVGLineElement>();
+		const ends = new Map<
+			string,
+			{ g: SVGGElement; circle: SVGCircleElement; text: SVGTextElement }
+		>();
+		for (const axis of GIZMO_AXES) {
+			lines.set(
+				axis.name,
+				make("line", {
+					x1: "0",
+					y1: "0",
+					stroke: axis.col,
+					"stroke-width": "2.5",
+					"stroke-linecap": "round",
+				}),
+			);
+			for (const sign of [1, -1]) {
+				const id = `${sign > 0 ? "+" : "-"}${axis.name}`;
+				const g = make("g", {
+					class: sign > 0 ? "vp-gizmo-end" : "vp-gizmo-end vp-gizmo-neg",
+					"data-axis": id,
+				});
+				const circle = make(
+					"circle",
+					sign > 0
+						? { r: "9", fill: axis.col }
+						: { r: "7", fill: axis.dark, stroke: axis.col, "stroke-width": "1.5" },
+				);
+				const text = make("text", { "text-anchor": "middle" });
+				text.textContent = sign > 0 ? axis.name : `−${axis.name}`;
+				g.append(circle, text);
+				ends.set(id, { g, circle, text });
+			}
+		}
+		this.gizmoEls = { svg, order: "", lines, ends };
+		return this.gizmoEls;
 	}
 
 	/**

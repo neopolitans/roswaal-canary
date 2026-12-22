@@ -207,12 +207,26 @@ export class GpuMemory {
 			.map(([kind, t]) => ({ kind, bytes: t.bytes, count: t.count }));
 		if (canvas) kinds.push({ kind: "canvas", bytes: canvas, count: 1 });
 		kinds.sort((a, b) => b.bytes - a.bytes);
-		const items = this.items();
-		if (canvas) {
-			items.push({ kind: "canvas", name: "canvas", what: "estimated", count: 1, bytes: canvas });
-			items.sort((a, b) => b.bytes - a.bytes);
-		}
-		return { total: kinds.reduce((n, k) => n + k.bytes, 0), kinds, items };
+		// Each item, listed only when read: every frame's stats asked for the
+		// use, and as the camera moved and buffers came and went, every frame
+		// went through all of them for a list nothing read.
+		let items: MemoryItem[] | null = null;
+		const list = () => {
+			if (items) return items;
+			items = this.items();
+			if (canvas) {
+				items.push({ kind: "canvas", name: "canvas", what: "estimated", count: 1, bytes: canvas });
+				items.sort((a, b) => b.bytes - a.bytes);
+			}
+			return items;
+		};
+		return {
+			total: kinds.reduce((n, k) => n + k.bytes, 0),
+			kinds,
+			get items() {
+				return list();
+			},
+		};
 	}
 
 	/** What is held, alike ones together (same kind, maker, format and size), the largest first. */

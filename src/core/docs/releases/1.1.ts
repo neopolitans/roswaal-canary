@@ -22,6 +22,7 @@ export const RELEASES_1_1: Release[] = [
 			"A CloudEffect's Height moves its CloudLayers too, where they keep their type's own height; with IgnoreTerrainClouds it moved nothing.",
 			"WebGL2 at Levels 1 to 12 no longer draws the eight near sky maps, which nothing there reads, each time the camera goes somewhere new or the place changes.",
 			"On a computer with four threads or fewer, such as a 2015 MacBook, WebGL2 no longer draws the sky's maps again in the middle of a camera move each time terrain's detail changes or the camera goes somewhere new: they are drawn once it rests, and the sun's shadows one map a frame while it moves.",
+			"Moving the camera costs the page less on every frame: the corner's axes are moved rather than built again, and the list of what is held on the GPU is made only when something reads it.",
 		],
 		affects: ["editor", "docs"],
 	},

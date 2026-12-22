@@ -15,6 +15,7 @@ import {
 import { moved, rowMoved } from "../src/extensions/placeEditor/app/viewport/drag.js";
 import {
 	alongAxis,
+	EDGE_ON,
 	type HandleFrame,
 	handleAt,
 	handleShapes,
@@ -23,6 +24,8 @@ import {
 	MOUSE_REACH,
 	resized,
 	ringAngle,
+	ringFacing,
+	screenAngle,
 	slide,
 	snapAngle,
 	snapStep,
@@ -91,6 +94,18 @@ describe("the pointer on an axis", () => {
 		expect(total - a).toBeCloseTo(2 * Math.PI);
 		// Edge on, the plane is not met.
 		expect(ringAngle([0, 0, -20], [0, 0, 1], [0, 0, 0], [0, 1, 0])).toBeNull();
+	});
+
+	it("reads a ring near edge on by its angle on screen, turning the ring's way", () => {
+		expect(Math.abs(ringFacing([0, 0, -20], [0, 0, 0], [0, 1, 0]))).toBeLessThan(EDGE_ON);
+		expect(ringFacing([0, 20, 0], [0, 0, 0], [0, 1, 0])).toBeCloseTo(1);
+		// Anticlockwise on screen, from right of the middle to above it: a quarter turn.
+		const facing = screenAngle(500, 300, 400, 300, 1);
+		expect(screenAngle(400, 200, 400, 300, 1) - facing).toBeCloseTo(Math.PI / 2);
+		// The same stroke with the axis facing away turns the other way.
+		expect(screenAngle(400, 200, 400, 300, -1) - screenAngle(500, 300, 400, 300, -1)).toBeCloseTo(
+			-Math.PI / 2,
+		);
 	});
 });
 

@@ -113,6 +113,7 @@ import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import {
 	alongAxis,
+	EDGE_ON,
 	type HandleFrame,
 	type HandleHit,
 	type HandleShapes,
@@ -121,6 +122,8 @@ import {
 	MOUSE_REACH,
 	resized,
 	ringAngle,
+	ringFacing,
+	screenAngle,
 	slide,
 	snapAngle,
 	snapStep,
@@ -580,6 +583,8 @@ interface HandleDragging extends HandlePress {
 	/** Scale's: the side's size at the press, and now. */
 	size: number;
 	sized: number;
+	/** A ring near edge on: its angle read on screen, round its middle there, this way round (see `screenAngle`). */
+	onScreen?: { facing: number };
 }
 
 /** What a press on a part, on the pivot or on a handle would drag, once it moves far enough. */
@@ -2455,6 +2460,10 @@ export class ViewportController {
 		}
 		const box = { cols: WORLD.map((c) => [...c]), centre: [...frame.centre] };
 		const handle: HandleDragging = { ...press, dir, from: null, last: 0, size, sized: size };
+		if (hit.kind === "ring") {
+			const facing = ringFacing(this.eye(), frame.centre, dir);
+			if (Math.abs(facing) < EDGE_ON) handle.onScreen = { facing };
+		}
 		this.drag = {
 			items,
 			ids,
@@ -2481,6 +2490,10 @@ export class ViewportController {
 		y: number,
 		box: { width: number; height: number },
 	): number | null {
+		if (h.onScreen) {
+			const mid = screenPoint(this.shot(box), h.frame.centre);
+			return mid ? screenAngle(x, y, mid[0], mid[1], h.onScreen.facing) : null;
+		}
 		const eye = this.eye();
 		const ray = this.rayAt(x, y, box);
 		return h.hit.kind === "ring"

@@ -210,6 +210,26 @@ export function ringAngle(eye: V, dir: V, centre: V, axis: V): number | null {
 	return Math.atan2(dot(q, v), dot(q, u));
 }
 
+/**
+ * How square a ring faces the camera at `eye`: 1 or -1 face on, 0 edge on.
+ * Under `EDGE_ON`, the ray meets the ring's plane far off and leaps with the
+ * pointer, so the drag reads the angle on screen instead (`screenAngle`).
+ */
+export function ringFacing(eye: V, centre: V, axis: V): number {
+	return dot(unit(sub(eye, centre)), axis);
+}
+export const EDGE_ON = 0.3;
+
+/**
+ * The angle of `x`, `y` round the ring's middle on screen, `cx`, `cy` (CSS
+ * pixels, down the page), turned as the ring turns: anticlockwise on screen
+ * is a right-handed turn where the ring's axis faces the camera (`facing`
+ * above 0), and the other way where it faces away.
+ */
+export function screenAngle(x: number, y: number, cx: number, cy: number, facing: number): number {
+	return (facing < 0 ? -1 : 1) * Math.atan2(cy - y, x - cx);
+}
+
 /** `now` taken as near `before` as whole turns allow: an angle that keeps counting past half a turn. */
 export function unwrapAngle(before: number, now: number): number {
 	const turn = 2 * Math.PI;

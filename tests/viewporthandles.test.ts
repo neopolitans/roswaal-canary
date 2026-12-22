@@ -10,18 +10,24 @@ import { grouped } from "../src/app/placeHistory.js";
 import {
 	type PlaceEdit,
 	type PlaceMove,
+	type PlaceScale,
 	ViewportController,
 } from "../src/extensions/placeEditor/app/viewport/controller.js";
 import { moved, rowMoved } from "../src/extensions/placeEditor/app/viewport/drag.js";
 import {
 	alongAxis,
+	awayFrom,
 	EDGE_ON,
+	groupScale,
+	grownAbout,
 	type HandleFrame,
 	handleAt,
+	handleReach,
 	handleShapes,
 	MAX_SIZE,
 	MIN_SIZE,
 	MOUSE_REACH,
+	pivotTurned,
 	resized,
 	ringAngle,
 	ringFacing,
@@ -38,6 +44,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/handleDrag.js";
 import { screenPoint, type ViewShot } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 import { SCENE_KINDS, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
+import { GIZMO_SIZES, gizmoScale, SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
 
 const near = (a: ArrayLike<number>, b: ArrayLike<number>, places = 6) =>
 	expect(Array.from(a, (v) => Number(v.toFixed(places)) + 0)).toEqual(
@@ -249,6 +256,72 @@ describe("a press on the handles", () => {
 	});
 });
 
+describe("a model scaled whole", () => {
+	it("grows by one factor, in whole steps of its box", () => {
+		// A 12-stud box pulled 5 studs with a 4-stud snap: 16 studs, a third more.
+		expect(groupScale(12, 5, 4, false, 2, 4)).toBeCloseTo(16 / 12);
+		expect(groupScale(12, 5, 4, true, 2, 4)).toBeCloseTo(20 / 12);
+		expect(groupScale(12, 3, 0, false, 2, 4)).toBeCloseTo(15 / 12);
+	});
+
+	it("keeps every part between Roblox's least and most", () => {
+		// Its smallest part 0.2 studs: it may shrink to a two-hundredth, no further.
+		expect(groupScale(10, -100, 0, false, 0.2, 4)).toBeCloseTo(MIN_SIZE / 0.2);
+		expect(groupScale(10, 100000, 0, false, 0.2, 1024)).toBeCloseTo(MAX_SIZE / 1024);
+	});
+
+	it("keeps the parts' places to each other, grown about the far side", () => {
+		const m = grownAbout([-2, 1, 0], 1.5);
+		near(moved(m, [-2, 1, 0]), [-2, 1, 0]);
+		near(moved(m, [8, 1, 0]), [13, 1, 0]);
+		near(awayFrom([-2, 1, 0], [8, 1, 0], 1.5), [13, 1, 0]);
+		// A row's edges grow by the factor.
+		const out = [...row(1, [0, 1, 0]).slice(0, 12)];
+		rowMoved(row(1, [0, 1, 0]), 0, out, 0, m);
+		near(out.slice(0, 9), [6, 0, 0, 0, 3, 0, 0, 0, 3]);
+	});
+});
+
+describe("a pivot turned", () => {
+	it("turns a Model's pivot about the world's axis", () => {
+		near(
+			pivotTurned([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 1, 0], Math.PI / 2),
+			[0, 0, 1, 0, 1, 0, -1, 0, 0],
+		);
+	});
+
+	it("turns a part's offset about the world's axis read in the part's own", () => {
+		// The part a quarter turn about Z: the world's Y is its -X.
+		const frame = [
+			[0, 1, 0],
+			[-1, 0, 0],
+			[0, 0, 1],
+		];
+		const local = pivotTurned([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 1, 0], Math.PI / 2, frame);
+		near(local, turnMatrix([1, 0, 0], Math.PI / 2));
+	});
+});
+
+describe("Gizmo size", () => {
+	it("goes from 0.1 to 10 times in tenths, 1 by default", () => {
+		expect(GIZMO_SIZES).toHaveLength(100);
+		expect(GIZMO_SIZES[0]).toBe("0.1");
+		expect(GIZMO_SIZES.at(-1)).toBe("10.0");
+		const decl = SCENE_VIEW.flatMap((g) => g.settings).find((d) => d.key === "gizmoSize");
+		expect(decl).toMatchObject({ type: "choice", slider: true, default: "1.0" });
+		expect(gizmoScale(undefined)).toBe(1);
+		expect(gizmoScale("2.5")).toBe(2.5);
+		expect(gizmoScale("11")).toBe(1);
+	});
+
+	it("reaches further with larger handles, but a finger never under 44 pixels across", () => {
+		expect(handleReach(true, 0.1)).toBe(TOUCH_REACH);
+		expect(handleReach(true, 2)).toBe(TOUCH_REACH * 2);
+		expect(handleReach(false, 2)).toBe(MOUSE_REACH * 2);
+		expect(handleReach(false, 0.5)).toBe(MOUSE_REACH * 0.5);
+	});
+});
+
 describe("a step to undo", () => {
 	it("is one, for a resize's two values", () => {
 		const step = grouped(
@@ -288,6 +361,9 @@ interface Inside {
 	handleSet(eye?: number[]): {
 		use: string;
 		live: boolean;
+		note?: string;
+		group?: boolean;
+		frame: { centre: number[]; axes: number[][]; k: number };
 		shapes: { arrows: unknown[]; rings: unknown[] };
 	} | null;
 }
@@ -384,13 +460,111 @@ describe("the controller's handles", () => {
 		expect(set?.shapes.rings).toHaveLength(0);
 	});
 
-	it("lets Scale drag one part only", () => {
+	it("lets Scale drag one part along its side, and several parts together", () => {
 		const { inside } = controller();
 		inside.state.tool = "scale";
 		inside.selection = [1];
-		expect(inside.handleSet([0, 0, -20])?.live).toBe(true);
+		expect(inside.handleSet([0, 0, -20])).toMatchObject({ live: true, group: false });
 		inside.selection = [1, 2];
-		expect(inside.handleSet([0, 0, -20])?.live).toBe(false);
+		expect(inside.handleSet([0, 0, -20])).toMatchObject({ live: true, group: true });
+	});
+
+	it("says why handles do not drag where nothing picked moves", () => {
+		const { inside } = controller();
+		inside.state.tool = "move";
+		// Workspace, holding both parts: no part or model itself.
+		(inside as unknown as { kids: number[][] }).kids[0] = [1, 2];
+		inside.selection = [0];
+		const set = inside.handleSet([0, 0, -20]);
+		expect(set?.live).toBe(false);
+		expect(set?.note).toMatch(/Only parts and models move/);
+	});
+
+	it("puts Rotate's rings on the pivot with Edit Pivot, turned as the pivot is", () => {
+		const { inside } = controller();
+		inside.selection = [1];
+		inside.state.tool = "rotate";
+		inside.state.pivotEdit = true;
+		// A pivot a quarter turn about Y.
+		inside.pivots[1] = [0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 2, 0];
+		const set = inside.handleSet([0, 0, -20]);
+		expect(set?.use).toBe("pivot");
+		expect(set?.shapes.rings).toHaveLength(3);
+		expect(set?.shapes.arrows).toHaveLength(0);
+		near(set?.frame.centre ?? [], [0, 2, 0]);
+		near(set?.frame.axes[0] ?? [], [0, 0, -1]);
+		// Move's arrows, out of Edit Pivot, follow the turned pivot too.
+		inside.state.pivotEdit = false;
+		inside.state.tool = "move";
+		const move = inside.handleSet([0, 0, -20]);
+		near(move?.frame.axes[0] ?? [], [0, 0, -1]);
+	});
+
+	it("draws the handles at Settings' Gizmo size", () => {
+		const { c, inside } = controller();
+		inside.selection = [1];
+		inside.state.tool = "move";
+		const k = inside.handleSet([0, 0, -20])?.frame.k ?? 0;
+		c.setOptions({
+			...(c as unknown as { options: object }).options,
+			editable: true,
+			gizmoSize: 2,
+		} as never);
+		expect(inside.handleSet([0, 0, -20])?.frame.k).toBeCloseTo(k * 2);
+		c.setOptions({
+			...(c as unknown as { options: object }).options,
+			editable: true,
+			gizmoSize: 0.1,
+		} as never);
+		expect(inside.handleSet([0, 0, -20])?.frame.k).toBeCloseTo(k * 0.1);
+	});
+
+	it("lets a model's scale go as one change about its far side", async () => {
+		const { c, inside, place } = controller();
+		inside.selection = [1, 2];
+		const sent: PlaceScale[] = [];
+		c.setScaler(async (scale) => {
+			sent.push(scale);
+			return "v.1";
+		});
+		const drag = handleDrag(place, [1, 2], "scale", {});
+		Object.assign(drag.handle, {
+			group: true,
+			extent: { along: 12, smallest: 2, largest: 4 },
+			grown: { factor: 1.5, about: [-2, 1, 0] },
+		});
+		inside.drag = drag;
+		await inside.endDrag();
+		expect(sent).toEqual([
+			{ stamp: "v", items: [1, 2], about: [-2, 1, 0], factor: 1.5, label: "Scale 2 items" },
+		]);
+	});
+
+	it("turns a part's pivot as its PivotOffset's orientation", async () => {
+		const { c, inside, place } = controller();
+		inside.selection = [1];
+		const sent: PlaceEdit[] = [];
+		c.setEditor(async (edit) => {
+			sent.push(edit);
+			return "v.1";
+		});
+		const drag = handleDrag(place, [1], "pivot", {});
+		Object.assign(drag.handle, {
+			hit: { kind: "ring", axis: 1 },
+			dir: [0, 1, 0],
+			turned: Math.PI / 2,
+		});
+		inside.drag = drag;
+		await inside.endDrag();
+		expect(sent).toHaveLength(1);
+		expect(sent[0].label).toBe("Rotate Wall's pivot");
+		const [write] = sent[0].writes(
+			new Map([["PivotOffset", { position: [1, 0, 0], orientation: [0, 0, 0] }]]),
+		);
+		expect(write).toEqual({
+			property: "PivotOffset",
+			value: { position: [1, 0, 0], orientation: [0, 90, 0] },
+		});
 	});
 
 	it("lets a Move handle's drag go as one change, moving everything picked by whole steps", async () => {

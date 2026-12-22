@@ -36,6 +36,15 @@ export const MAX_SIZE = 2048;
 export const TOUCH_REACH = 22;
 export const MOUSE_REACH = 9;
 
+/**
+ * How near a handle a press takes it at Settings' Gizmo size `size`: the
+ * reach grows and shrinks with the handles, but a finger's is never under
+ * TOUCH_REACH, 44 CSS pixels across.
+ */
+export function handleReach(finger: boolean, size = 1): number {
+	return finger ? Math.max(TOUCH_REACH, TOUCH_REACH * size) : MOUSE_REACH * size;
+}
+
 /** Where the handles stand: their middle, their unit axes, and how far the box reaches along each. */
 export interface HandleFrame {
 	centre: number[];
@@ -279,27 +288,86 @@ export function turnAbout(pivot: V, axis: V, angle: number): Rigid {
 
 /**
  * A side of `size` studs dragged out by `pulled` (its handle's way, outward):
- * in whole `step`s, both sides at once when `both`, kept between MIN_SIZE and
- * MAX_SIZE, and at a size the steps reach from where it was when one stops
- * it. Answers the new size and how far the side's middle moves along the
- * handle's way: half the growth, or none when both sides moved.
+ * in whole `step`s, both sides at once when `both`, kept between `least` and
+ * `most` (a part's MIN_SIZE and MAX_SIZE), and at a size the steps reach
+ * from where it was when one stops it. Answers the new size and how far the
+ * side's middle moves along the handle's way: half the growth, or none when
+ * both sides moved.
  */
 export function resized(
 	size: number,
 	pulled: number,
 	step: number,
 	both: boolean,
+	least = MIN_SIZE,
+	most = MAX_SIZE,
 ): { size: number; shift: number } {
 	const each = both ? 2 : 1;
 	let next = size + snapStep(pulled, step) * each;
 	const stride = step > 0 ? step * each : 0;
-	if (next < MIN_SIZE)
-		next =
-			stride > 0 ? size - Math.max(0, Math.floor((size - MIN_SIZE) / stride)) * stride : MIN_SIZE;
-	if (next > MAX_SIZE)
-		next =
-			stride > 0 ? size + Math.max(0, Math.floor((MAX_SIZE - size) / stride)) * stride : MAX_SIZE;
+	if (next < least)
+		next = stride > 0 ? size - Math.max(0, Math.floor((size - least) / stride)) * stride : least;
+	if (next > most)
+		next = stride > 0 ? size + Math.max(0, Math.floor((most - size) / stride)) * stride : most;
 	return { size: next, shift: both ? 0 : (next - size) / 2 };
+}
+
+/**
+ * A model, or several things, scaled whole by a handle, as Studio's Scale
+ * does a model: the box's `extent` along the handle dragged out by `pulled`,
+ * in whole `step`s, both sides with `both`, so everything grows by one
+ * factor. `smallest` and `largest` are the least and most side of any part
+ * in it, which keep every part between MIN_SIZE and MAX_SIZE. Answers the
+ * factor; it grows about the far side, or the middle with `both`.
+ */
+export function groupScale(
+	extent: number,
+	pulled: number,
+	step: number,
+	both: boolean,
+	smallest: number,
+	largest: number,
+): number {
+	const least = smallest > 0 ? (extent * MIN_SIZE) / smallest : 0;
+	const most = largest > 0 ? (extent * MAX_SIZE) / largest : Number.POSITIVE_INFINITY;
+	return resized(extent, pulled, step, both, Math.max(least, 1e-9), most).size / extent;
+}
+
+/** Everything grown by `factor` about `about`: the map a model's scale draws by. */
+export function grownAbout(about: V, factor: number): Rigid {
+	return {
+		r: [factor, 0, 0, 0, factor, 0, 0, 0, factor],
+		t: about.map((v) => v * (1 - factor)),
+	};
+}
+
+/** `p` taken out from `about` by `factor`. */
+export function awayFrom(about: V, p: V, factor: number): number[] {
+	return p.map((v, i) => about[i] + (v - about[i]) * factor);
+}
+
+/** `a b`, row-major 3x3s. */
+export function times3(a: V, b: V): number[] {
+	const out: number[] = [];
+	for (let i = 0; i < 3; i++)
+		for (let j = 0; j < 3; j++)
+			out.push(a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]);
+	return out;
+}
+
+/**
+ * A pivot's own rotation (an offset in a part's axes, or a Model's in the
+ * world's) turned by `angle` about the world's unit `axis`. `frame` is the
+ * part's unit axes, or none for a Model: the world axis read in the part's.
+ */
+export function pivotTurned(
+	rotation: V,
+	axis: V,
+	angle: number,
+	frame?: readonly (readonly number[])[],
+): number[] {
+	const local = frame ? frame.map((a) => dot(a, axis)) : axis;
+	return times3(turnMatrix(local, angle), rotation);
 }
 
 /**

@@ -32,10 +32,10 @@ import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/pla
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
 import { useRoswaalObjects, useSketchbookEffect } from "../../../app/roswaalObjectsOn.jsx";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
-import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { SliderField } from "../../../app/SliderField.jsx";
-import type { SliderRange } from "../../../app/sliderRange.js";
+import { setSceneTaker } from "../../../app/sceneCarry.js";
 import { InfoButton, matches } from "../../../app/settingsParts.jsx";
+import type { SliderRange } from "../../../app/sliderRange.js";
 import { useWorkspaceControls } from "../../../app/Workspace.jsx";
 import { VERSION } from "../../../cli/version.js";
 import { shownChoices } from "../../manifest.js";
@@ -200,7 +200,8 @@ const TOOL_HINT: Record<Tool, string> = {
 	select: "",
 	move: "drag an arrow to slide what is picked along it",
 	rotate: "drag a ring to turn what is picked about its pivot",
-	scale: "drag a ball to resize one part; Ctrl or Both sides moves both sides",
+	scale:
+		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
 };
 /** Said by an editing tool while Enable Place Editing is off. */
 const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Workspace";
@@ -498,6 +499,18 @@ function SnapFields({ snap, controller }: { snap: Snap; controller: ViewportCont
 				/>
 				<span>°</span>
 			</label>
+			<label
+				className="vp-snap"
+				title="Plane: a part dragged by itself slides across the height it was taken at, rather than resting on what is under the pointer"
+			>
+				<input
+					type="checkbox"
+					checked={snap.plane}
+					aria-label="Drag on a plane"
+					onChange={(e) => controller.setSnap({ plane: e.target.checked })}
+				/>
+				<span>Plane</span>
+			</label>
 		</>
 	);
 }
@@ -691,7 +704,9 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 	const captureHost = recording || counting ? controller.captureHost() : null;
 	const snapTitle =
 		"Snapping, for dragging the handles: Move and Scale in studs, Rotate in degrees";
-	const finger = touchScreen();
+	// Any screen that takes a finger: an iPad with a trackpad attached says its pointer is fine.
+	const finger =
+		touchScreen() || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
 	const popTitle = "Snapping, and the camera's speed";
 	const keyboard = useKeyboardOver(dock);
 	return (
@@ -721,6 +736,11 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 				<div className="vp-above-left">
 					<AssetCard assets={state.assets} boxed={state.summary?.unionBoxes ?? 0} />
 					<RenderBadge render={state.render} />
+					{state.handleNote && (
+						<div className="vp-render-badge vp-handle-note" role="status">
+							{state.handleNote}
+						</div>
+					)}
 				</div>
 				<div className="vp-cluster">
 					<div className="vp-gizmo" ref={gizmo}>
@@ -761,13 +781,15 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 								id === "select"
 									? `${label} (${key}); again for the camera alone`
 									: state.editable
-										? `${label} (${key}): ${TOOL_HINT[id]}`
+										? id === "scale" && state.pivotEdit
+											? `${label}. Not while Edit Pivot is on: Move's arrows and Rotate's rings move and turn the pivot`
+											: `${label} (${key}): ${TOOL_HINT[id]}`
 										: `${label}. ${EDITING_OFF}`
 							}
 							role="radio"
 							aria-checked={state.tool === id}
 							on={state.tool === id}
-							disabled={id !== "select" && !state.editable}
+							disabled={(id !== "select" && !state.editable) || (id === "scale" && state.pivotEdit)}
 							onClick={() => controller.chooseTool(id)}
 						/>
 					))}
@@ -783,7 +805,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 						onClick={() => controller.setBoxSelect(!state.boxSelect)}
 					/>
 				)}
-				{finger && state.tool === "scale" && state.editable && (
+				{state.tool === "scale" && state.editable && (
 					<Tile
 						icon="vpBothSides"
 						label="Both sides"
@@ -853,7 +875,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label="Pivot"
 					title={
 						state.editable
-							? "Edit Pivot: arrows at the pivot of what is picked; drag one to move the pivot"
+							? "Edit Pivot: Move's arrows move the pivot of what is picked, and Rotate's rings turn it"
 							: `Edit Pivot. ${EDITING_OFF}`
 					}
 					disabled={!state.editable}

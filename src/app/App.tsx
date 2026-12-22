@@ -47,6 +47,7 @@ import {
 	BENCHMARK_KINDS,
 	type BenchmarkRequest,
 	EXTENSIONS,
+	gizmoScale,
 	OUTLINE_WIDTHS,
 	PLACE_EDITOR,
 	type PlaceEditorModule,
@@ -712,6 +713,7 @@ export function App() {
 						? sceneView.frameRate
 						: Number(sceneView.frameRate),
 				altClickSteps: sceneView.altClickSteps,
+				gizmoSize: gizmoScale(sceneView.gizmoSize),
 				renderScale:
 					sceneView.renderScale === undefined || sceneView.renderScale === "native"
 						? "native"
@@ -761,6 +763,7 @@ export function App() {
 			prefs.modifyDataModel,
 			sceneView.frameRate,
 			sceneView.altClickSteps,
+			sceneView.gizmoSize,
 			sceneView.renderScale,
 			sceneView.upscale,
 			sceneView.antialiasing,
@@ -1169,6 +1172,37 @@ export function App() {
 				return null;
 			}
 		});
+		// A model, or several things, scaled whole by Scale's handles: one change, one step.
+		viewport.setScaler(async ({ stamp, items, about, factor, label }) => {
+			if (!prefs.modifyDataModel || !(await confirmPlaceEdit({}))) return null;
+			try {
+				const made = await queueChange(api.projectRoot() ?? "", {
+					at: stamp,
+					send: async (against) => {
+						const answer = await api.placeChange(against, {
+							kind: "scale",
+							index: items[0],
+							items,
+							about,
+							factor,
+						});
+						viewerWrote(answer.stamp);
+						return {
+							stamp: answer.stamp,
+							step: answer.undo
+								? { kind: "instance", change: answer.undo, label, moved: [...items] }
+								: null,
+						};
+					},
+				});
+				onPlaceWritten(made);
+				return made;
+			} catch (err) {
+				if (!(err instanceof PlaceRefusal && err.reason === "behind"))
+					showToast({ title: "Could not scale it", detail: refusalText(err), tone: "warn" });
+				return null;
+			}
+		});
 		// An undo or redo of a drag, shown in the view while its request is on its way.
 		type Kept = Parameters<typeof viewport.showKept>[0];
 		setPlacePredictor({
@@ -1178,6 +1212,7 @@ export function App() {
 		return () => {
 			viewport.setMover(null);
 			viewport.setEditor(null);
+			viewport.setScaler(null);
 			setPlacePredictor(null);
 		};
 	}, [viewport, prefs.modifyDataModel, confirmPlaceEdit, onPlaceWritten]);

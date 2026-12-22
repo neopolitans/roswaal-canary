@@ -14,10 +14,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { CFrameValue, Prop, RbxInstance } from "../src/core/rbx/dom.js";
 import { writeProperties } from "../src/core/rbx/edit.js";
-import { composeFrame, framesOf, movedBy } from "../src/core/rbx/frames.js";
+import { composeFrame, framesOf, movedBy, scaledBy } from "../src/core/rbx/frames.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { writeBinaryPlace, writeXmlPlace } from "../src/core/rbx/serialize.js";
 import {
+	alignTurn,
 	type DragStart,
 	dragMove,
 	IDENTITY,
@@ -437,4 +438,106 @@ describe("the transform change", () => {
 			).rejects.toThrow(/not a part or a Model/);
 		});
 	}
+});
+
+describe("a part dragged onto a sloped face", () => {
+	it("turns flush with it: its edge nearest the normal brought square onto it", () => {
+		const n = [0, Math.SQRT1_2, Math.SQRT1_2];
+		const turn = alignTurn(
+			[
+				[4, 0, 0],
+				[0, 2, 0],
+				[0, 0, 2],
+			],
+			n,
+		);
+		// Its up edge now along the slope's normal; X, square to the turn, as it was.
+		close(moved({ r: turn, t: [0, 0, 0] }, [0, 1, 0]), n);
+		close(moved({ r: turn, t: [0, 0, 0] }, [1, 0, 0]), [1, 0, 0]);
+	});
+
+	it("does not turn on a floor or a wall", () => {
+		const cols = [
+			[4, 0, 0],
+			[0, 2, 0],
+			[0, 0, 2],
+		];
+		expect(alignTurn(cols, [0, 1, 0])).toEqual([...IDENTITY]);
+		expect(alignTurn(cols, [-1, 0, 0])).toEqual([...IDENTITY]);
+	});
+
+	it("rests flush on the slope, its bottom against the face", () => {
+		const n = [0, Math.SQRT1_2, Math.SQRT1_2];
+		const s = start([2, 2, 2], [0, 5, 0], [0, 6, 0]);
+		const m = dragMove(s, IDENTITY, { ...floor([0, 0, 0]), normal: n, align: true }, 0);
+		// The middle a half-side out along the normal from the point under the pointer's own spot.
+		const centre = moved(m, [0, 5, 0]);
+		expect(centre[0] * n[0] + centre[1] * n[1] + centre[2] * n[2]).toBeCloseTo(1);
+		close(moved({ r: m.r, t: [0, 0, 0] }, [0, 1, 0]), n);
+		// Not asked to, it keeps its turn.
+		const kept = dragMove(s, IDENTITY, { ...floor([0, 0, 0]), normal: n }, 0);
+		close(kept.r, IDENTITY);
+	});
+});
+
+describe("the scale change", () => {
+	it("scales every part of a Model about a point, its pivot and its parts' sizes", () => {
+		const doc = readRbx(writeBinaryPlace(placeDoc()));
+		const writes = scaledBy([named(doc, "Cart")], [5, 0, 0], 2);
+		expect(writes.map((w) => `${w.inst.name}.${w.stored}`)).toEqual([
+			"Cart.WorldPivotData",
+			"Body.size",
+			"Body.CFrame",
+			"Wheel.size",
+			"Wheel.CFrame",
+		]);
+		const at = (name: string, stored: string) =>
+			writes.find((w) => w.inst.name === name && w.stored === stored)?.value;
+		expect(at("Body", "size")).toEqual([4, 4, 4]);
+		close((at("Wheel", "CFrame") as CFrameValue).position, [7, 1, 2]);
+		close((at("Cart", "WorldPivotData") as CFrameValue).position, [5, 0, 0]);
+	});
+
+	it("writes a scale as one change and puts it back to the bit", async () => {
+		const root = await mkdtemp(path.join(os.tmpdir(), "roswaal-scale-"));
+		try {
+			await writeFile(path.join(root, "roswaal.json"), JSON.stringify({ schemaVersion: 1 }));
+			await writeFile(path.join(root, "place.rbxl"), writeBinaryPlace(placeDoc()));
+			const session = new ApiSession({});
+			await session.openAt(root);
+			type Tree = {
+				stamp: string;
+				outline: { nodes: [number, string, number, number][] };
+				undo?: { kind: string; index: number; sets: unknown[] };
+			};
+			const tree = (await session.handle("GET", "/place")) as Tree;
+			const at = (name: string) => tree.outline.nodes.findIndex(([, n]) => n === name);
+			const bytes = async () => {
+				await session.handle("POST", "/place/save", { body: {} });
+				return readRbx(new Uint8Array(await readFile(path.join(root, "place.rbxl"))));
+			};
+			const post = (body: object) =>
+				session.handle("POST", "/place/instance", { body }) as Promise<Tree>;
+			const cart = at("Cart");
+			const scaled = await post({
+				stamp: tree.stamp,
+				kind: "scale",
+				index: cart,
+				items: [cart],
+				about: [5, 0, 0],
+				factor: 1.5,
+			});
+			const now = await bytes();
+			expect(named(now, "Body").props.get("size")?.value).toEqual([3, 3, 3]);
+			close(cframe(now, "Wheel").position, [6.5, 0.75, 1.5]);
+			expect(scaled.undo?.kind).toBe("values");
+			expect(scaled.undo?.sets).toHaveLength(5);
+			await post({ stamp: scaled.stamp, ...scaled.undo });
+			const back = await bytes();
+			expect(named(back, "Body").props.get("size")?.value).toEqual([2, 2, 2]);
+			close(cframe(back, "Wheel").position, [6, 0.5, 1]);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
 });

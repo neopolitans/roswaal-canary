@@ -10,6 +10,7 @@ import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
 import { isDefaultSkyImage } from "../../../../core/rbx/defaultSky.js";
 import type { RbxInstance } from "../../../../core/rbx/dom.js";
+import { orientationOf, rotationOf } from "../../../../core/rbx/edit.js";
 import { isSubclassOf } from "../../../../core/roblox.js";
 import { effectTextures } from "../../core/effects.js";
 import { type LightingParams, SKY_FACES, skyImagesMean } from "../../core/lighting.js";
@@ -93,6 +94,7 @@ import {
 	moveRow,
 	movingScene,
 	type Rigid,
+	reach,
 	rowMoved,
 	STILL,
 	type Surface,
@@ -113,13 +115,17 @@ import { rayHit, rayPick, sceneGlows } from "./geometry.js";
 import { gizmoCell, Lines, lightGizmoLines } from "./gizmos.js";
 import {
 	alongAxis,
+	awayFrom,
 	EDGE_ON,
+	groupScale,
+	grownAbout,
 	type HandleFrame,
 	type HandleHit,
 	type HandleShapes,
 	handleAt,
+	handleReach,
 	handleShapes,
-	MOUSE_REACH,
+	pivotTurned,
 	resized,
 	ringAngle,
 	ringFacing,
@@ -128,7 +134,6 @@ import {
 	snapAngle,
 	snapStep,
 	stretch,
-	TOUCH_REACH,
 	tidy,
 	turnAbout,
 	unwrapAngle,
@@ -295,6 +300,8 @@ export interface ViewportOptions {
 	frameRate: number | "vsync" | "unlimited" | "steady";
 	/** Alt and a click, or a long press, picks one Model further in each time, rather than the part. */
 	altClickSteps: boolean;
+	/** Settings' Gizmo size: the handles drawn this many times their size, 0.1 to 10. Unset, 1. */
+	gizmoSize?: number;
 	/**
 	 * The share of the page's own pixels across and down the place is drawn
 	 * at (CSS pixels: a Retina screen has twice as many each way); "native",
@@ -380,6 +387,8 @@ export function lighterDefaults(): boolean {
 /** Automatic's largest sun shadow map where the GPU shares 4 GB or less: see shadowMapFor. */
 const LOW_MEMORY_SHADOW_MAP = 1024;
 const DRAG = 6;
+/** How far a drag looks for Terrain under the pointer, in studs. */
+const GROUND_REACH = 4000;
 
 /** The selection's blue, which the pivot's mark is ringed in where a press would drag by it. */
 const PIVOT_BLUE = "#0d99ff";
@@ -440,6 +449,8 @@ export interface ViewportState {
 	boxSelect: boolean;
 	/** Scale's handles move both sides at once: Ctrl's, for a finger. */
 	scaleBoth: boolean;
+	/** Why the handles shown do not drag, said over the view; null when they do. */
+	handleNote: string | null;
 	/** The Rendering panel's mode and switches: the view's alone, for this session. */
 	render: RenderSettings;
 	/** The quality level drawn at, and whether Automatic chose it. */
@@ -489,6 +500,8 @@ export interface Snap {
 	moveOn: boolean;
 	rotate: number;
 	rotateOn: boolean;
+	/** Plane: a part dragged by itself slides across the level it was taken at, rather than resting on what is under the pointer. */
+	plane: boolean;
 }
 
 export type Stick = "move" | "look";
@@ -549,6 +562,17 @@ export interface PlaceEdit {
 	writes: (now: ReadonlyMap<string, unknown>) => { property: string; value: unknown }[];
 }
 
+/** A model, or several things, scaled whole: what App writes as one change. */
+export interface PlaceScale {
+	stamp: string;
+	items: number[];
+	/** The world point everything grows from. */
+	about: number[];
+	factor: number;
+	/** For the undo notice: Scale Tile, Scale 3 items. */
+	label: string;
+}
+
 /** What a handle does: Move's and Edit Pivot's arrows, Rotate's rings, Scale's balls. */
 type HandleUse = "move" | "rotate" | "scale" | "pivot";
 
@@ -557,8 +581,12 @@ interface HandleSet {
 	use: HandleUse;
 	frame: HandleFrame;
 	shapes: HandleShapes;
-	/** Whether they drag: Scale's are grey and still for anything but one part. */
+	/** Whether they drag: grey and still where nothing picked moves. */
 	live: boolean;
+	/** Why they do not drag, said over the view. */
+	note?: string;
+	/** Scale's for a model or several things: everything grows together, about a side or the middle. */
+	group?: boolean;
 }
 
 /** A press on a handle: the handles as they stood, which one, and where. */
@@ -570,6 +598,8 @@ interface HandlePress {
 	at: { x: number; y: number };
 	/** Scale's: both sides at once, by Ctrl or the bar's Both sides. */
 	both: boolean;
+	/** Scale's for a model or several things: everything grows together. */
+	group?: boolean;
 }
 
 /** A handle's drag under way. */
@@ -583,6 +613,12 @@ interface HandleDragging extends HandlePress {
 	/** Scale's: the side's size at the press, and now. */
 	size: number;
 	sized: number;
+	/** A model's scale: the box's extent along the handle, and the least and most side of a part in it. */
+	extent?: { along: number; smallest: number; largest: number };
+	/** A model's scale now: the factor, and the point it grows about. */
+	grown?: { factor: number; about: number[] };
+	/** Edit Pivot's turn now, in radians. */
+	turned?: number;
 	/** A ring near edge on: its angle read on screen, round its middle there, this way round (see `screenAngle`). */
 	onScreen?: { facing: number };
 }
@@ -621,6 +657,15 @@ interface Dragging {
 	handle?: HandleDragging;
 	/** How the pivots move, where not by `move`: a resize carries a part's pivot with its middle. */
 	pivotMove?: Rigid;
+	/** A model's scale: the pivots go out from `about` by `factor`, keeping their turn. */
+	pivotScale?: { about: number[]; factor: number };
+	/** Terrain under the pointer, as the host last answered: see groundUnder. */
+	ground?: {
+		asking: boolean;
+		/** The ray last asked about, so a ray is asked once. */
+		asked: string;
+		last: { point: number[]; normal: number[] } | null;
+	};
 }
 
 /** Studs a second at 1×: a walk across M103's tank in about half a second. */
@@ -901,13 +946,14 @@ export class ViewportController {
 		error: null,
 		summary: null,
 		terrain: null,
-		snap: { move: 0.5, moveOn: true, rotate: 5, rotateOn: true },
+		snap: { move: 0.5, moveOn: true, rotate: 5, rotateOn: true, plane: false },
 		picked: false,
 		pivotEdit: false,
 		space: "object",
 		editable: false,
 		boxSelect: false,
 		scaleBoth: false,
+		handleNote: null,
 		render: DEFAULT_RENDER,
 		quality: { level: TOP_LEVEL, auto: false },
 		antialiasModes: ["off", "fxaa", "smaa", "msaa4", "taa"],
@@ -1452,6 +1498,11 @@ export class ViewportController {
 		const was = this.options;
 		this.options = options;
 		this.abNoteChanges();
+		// Gizmo size, live: the handles drawn again at it.
+		if ((was.gizmoSize ?? 1) !== (options.gizmoSize ?? 1)) {
+			this.drawHandles();
+			this.redraw();
+		}
 		if (options.editable !== this.state.editable) {
 			// Editing off takes the editing tools away: back to Select, the handles
 			// off the pivot, as they would be in a place opened read-only. No tool
@@ -2289,6 +2340,13 @@ export class ViewportController {
 		this.editor = editor;
 	}
 
+	/** Writes a model's scale into the place: App's, as `editor`. */
+	private scaler: ((scale: PlaceScale) => Promise<string | null>) | null = null;
+
+	setScaler(scaler: ((scale: PlaceScale) => Promise<string | null>) | null): void {
+		this.scaler = scaler;
+	}
+
 	/**
 	 * The chosen tool's handles round what is picked, as `drawHandles` draws
 	 * them and a press meets them; null for none. All of it in one box, square
@@ -2309,22 +2367,30 @@ export class ViewportController {
 		if (picked.length === 0 || this.hidden("handles")) return null;
 		const world = space === "world";
 		const from = eye ?? this.camera().eye;
-		const kAt = (c: number[]) => Math.hypot(from[0] - c[0], from[1] - c[1], from[2] - c[2]) * 0.016;
+		// Settings' Gizmo size scales every handle, as it scales how far a press reaches them.
+		const size = this.gizmoSize();
+		const kAt = (c: number[]) =>
+			Math.hypot(from[0] - c[0], from[1] - c[1], from[2] - c[2]) * 0.016 * size;
 		const live = picked.some((i) => this.movable(i));
+		const note = live ? undefined : "Only parts and models move: nothing picked is one";
+		// The pivot of the one thing picked, where its handles stand, turned as it is.
+		const one = picked.length === 1 ? this.pivotOf(picked[0]) : null;
 		if (pivotEdit && picked.length === 1) {
-			const pivot = this.pivotOf(picked[0]);
-			if (!pivot) return null;
+			if (!one) return null;
 			const frame = {
-				centre: pivot.at,
-				axes: world ? WORLD : pivot.axes,
+				centre: one.at,
+				axes: world ? WORLD : one.axes,
 				half: [0, 0, 0],
-				k: kAt(pivot.at),
+				k: kAt(one.at),
 			};
+			// Rotate's rings turn the pivot; any other tool's arrows move it.
+			const rings = tool === "rotate";
 			return {
 				use: "pivot",
 				frame,
-				shapes: handleShapes(frame, { arrows: "cone", rings: false }),
+				shapes: handleShapes(frame, { arrows: rings ? null : "cone", rings }),
 				live,
+				note,
 			};
 		}
 		if (!showsHandles(tool)) return null;
@@ -2336,18 +2402,20 @@ export class ViewportController {
 					? this.worldBox(picked)
 					: this.boxRound(picked);
 		if (b.length < SCENE_STRIDE) return null;
+		const cols = [0, 1, 2].map((j) => [b[j * 3], b[j * 3 + 1], b[j * 3 + 2]]);
 		const frame: HandleFrame = {
 			centre: [b[9], b[10], b[11]],
-			axes: [0, 1, 2].map((j) => unit([b[j * 3], b[j * 3 + 1], b[j * 3 + 2]], j)),
-			half: [0, 1, 2].map((j) => Math.hypot(b[j * 3], b[j * 3 + 1], b[j * 3 + 2]) / 2),
+			axes: cols.map((c, j) => unit(c, j)),
+			half: cols.map((c) => Math.hypot(c[0], c[1], c[2]) / 2),
 			k: 0,
 		};
-		if (tool === "rotate") {
-			// About the pivot of the one thing picked, as Studio turns a part or a Model.
-			const pivot = picked.length === 1 ? this.pivotOf(picked[0]) : null;
-			if (pivot) {
-				frame.centre = pivot.at;
-				if (!world) frame.axes = pivot.axes;
+		if (tool !== "scale" && one) {
+			// Move's and Rotate's handles stand at the pivot of the one thing picked,
+			// square to it in Object space, as Studio's do: a pivot turned turns them.
+			frame.centre = one.at;
+			if (!world) {
+				frame.axes = one.axes;
+				frame.half = one.axes.map((axis) => reach(cols, axis));
 			}
 		}
 		frame.k = kAt(frame.centre);
@@ -2357,19 +2425,26 @@ export class ViewportController {
 				frame,
 				shapes: handleShapes(frame, { arrows: null, rings: true }),
 				live,
+				note,
 			};
-		if (tool === "scale")
+		if (tool === "scale") {
+			// One part grows along its side; a model, or several, grows whole.
+			const flat = frame.half.some((h) => !(h > 1e-6));
 			return {
 				use: "scale",
 				frame,
 				shapes: handleShapes(frame, { arrows: "ball", rings: false }),
-				live: onePart && this.movable(picked[0]),
+				live: live && !flat,
+				note: live && flat ? "What is picked is flat on one side, so it does not scale" : note,
+				group: !onePart,
 			};
+		}
 		return {
 			use: "move",
 			frame,
 			shapes: handleShapes(frame, { arrows: "cone", rings: false }),
 			live,
+			note,
 		};
 	}
 
@@ -2389,14 +2464,22 @@ export class ViewportController {
 		if (!this.onPicture(x, y, box)) return null;
 		const set = this.handleSet();
 		if (!set?.live) return null;
-		if (set.use === "scale" || set.use === "pivot" ? !this.editor : !this.mover) return null;
+		const writer =
+			set.use === "scale"
+				? set.group
+					? this.scaler
+					: this.editor
+				: set.use === "pivot"
+					? this.editor
+					: this.mover;
+		if (!writer) return null;
 		const hit = handleAt(
 			this.shot(box),
 			set.frame,
 			set.shapes,
 			x,
 			y,
-			finger ? TOUCH_REACH : MOUSE_REACH,
+			handleReach(finger, this.gizmoSize()),
 		);
 		if (!hit) return null;
 		const items = this.selection.filter((i) => this.movable(i));
@@ -2410,8 +2493,15 @@ export class ViewportController {
 				hit,
 				at: { x: press.x, y: press.y },
 				both: press.both || this.state.scaleBoth,
+				group: set.group,
 			},
 		};
+	}
+
+	/** Settings' Gizmo size, 0.1 to 10. */
+	private gizmoSize(): number {
+		const size = this.options.gizmoSize;
+		return typeof size === "number" && size > 0 ? size : 1;
 	}
 
 	/** The pointer is over a handle, where a press drags it. */
@@ -2452,14 +2542,35 @@ export class ViewportController {
 				]);
 		}
 		let size = 0;
-		if (use === "scale") {
+		let extent: HandleDragging["extent"];
+		if (use === "scale" && press.group) {
+			let smallest = Number.POSITIVE_INFINITY;
+			let largest = 0;
+			for (const w of words.values())
+				for (let j = 0; j < 3; j++) {
+					const side = Math.hypot(w[j * 3], w[j * 3 + 1], w[j * 3 + 2]);
+					if (side > 0) smallest = Math.min(smallest, side);
+					largest = Math.max(largest, side);
+				}
+			const along = 2 * frame.half[hit.axis];
+			if (!(along > 0)) return;
+			extent = { along, smallest: Number.isFinite(smallest) ? smallest : 0, largest };
+		} else if (use === "scale") {
 			const w = this.words.get(items[0]);
 			if (!w) return;
 			size = Math.hypot(w[hit.axis * 3], w[hit.axis * 3 + 1], w[hit.axis * 3 + 2]);
 			if (!(size > 0)) return;
 		}
 		const box = { cols: WORLD.map((c) => [...c]), centre: [...frame.centre] };
-		const handle: HandleDragging = { ...press, dir, from: null, last: 0, size, sized: size };
+		const handle: HandleDragging = {
+			...press,
+			dir,
+			from: null,
+			last: 0,
+			size,
+			sized: size,
+			...(extent ? { extent } : {}),
+		};
 		if (hit.kind === "ring") {
 			const facing = ringFacing(this.eye(), frame.centre, dir);
 			if (Math.abs(facing) < EDGE_ON) handle.onScreen = { facing };
@@ -2519,11 +2630,31 @@ export class ViewportController {
 		const { centre } = h.frame;
 		if (h.hit.kind === "ring") {
 			h.last = unwrapAngle(h.last, now);
-			drag.move = turnAbout(centre, h.dir, snapAngle(h.last - h.from, rotateOn ? rotate : 0));
+			const angle = snapAngle(h.last - h.from, rotateOn ? rotate : 0);
+			// Edit Pivot's rings turn the pivot alone.
+			if (h.use === "pivot") {
+				h.turned = angle;
+				drag.pivotMove = turnAbout(centre, h.dir, angle);
+			} else drag.move = turnAbout(centre, h.dir, angle);
 		} else if (h.use === "move") {
 			drag.move = slide(h.dir, snapStep(now - h.from, step));
 		} else if (h.use === "pivot") {
 			drag.pivotMove = slide(h.dir, snapStep(now - h.from, step));
+		} else if (h.extent) {
+			const factor = groupScale(
+				h.extent.along,
+				now - h.from,
+				step,
+				h.both,
+				h.extent.smallest,
+				h.extent.largest,
+			);
+			// About the far side, or the middle with both sides.
+			const half = h.extent.along / 2;
+			const about = h.both ? [...centre] : centre.map((v, i) => v - h.dir[i] * half);
+			h.grown = { factor, about };
+			drag.move = grownAbout(about, factor);
+			drag.pivotScale = { about, factor };
 		} else {
 			const sized = resized(h.size, now - h.from, step, h.both);
 			h.sized = sized.size;
@@ -2575,17 +2706,44 @@ export class ViewportController {
 				},
 			};
 		}
-		const t = drag.pivotMove?.t;
-		if (!t || t.every((v) => Math.abs(v) < 1e-9)) return null;
 		// A part's offset is in its own axes; a Model's pivot is in the world's.
 		const w = this.words.get(index);
+		const property = w ? "PivotOffset" : "WorldPivotData";
+		if (h.hit.kind === "ring") {
+			const angle = h.turned ?? 0;
+			if (Math.abs(angle) < 1e-9) return null;
+			const frame = w
+				? [0, 1, 2].map((j) => unit([w[j * 3], w[j * 3 + 1], w[j * 3 + 2]], j))
+				: undefined;
+			const axis = h.dir;
+			return {
+				stamp,
+				index,
+				label: `Rotate ${name}'s pivot`,
+				writes: (now) => {
+					const was = now.get(property) as
+						| { position?: number[]; orientation?: number[] }
+						| undefined;
+					if (!was?.position || !was.orientation)
+						throw new Error(`${name} has no pivot of its own to turn.`);
+					const turned = pivotTurned(rotationOf(was.orientation), axis, angle, frame);
+					return [
+						{
+							property,
+							value: { position: [...was.position], orientation: orientationOf(turned).map(tidy) },
+						},
+					];
+				},
+			};
+		}
+		const t = drag.pivotMove?.t;
+		if (!t || t.every((v) => Math.abs(v) < 1e-9)) return null;
 		const by = w
 			? [0, 1, 2].map((j) => {
 					const a = unit([w[j * 3], w[j * 3 + 1], w[j * 3 + 2]], j);
 					return tidy(a[0] * t[0] + a[1] * t[1] + a[2] * t[2]);
 				})
 			: t.map(tidy);
-		const property = w ? "PivotOffset" : "WorldPivotData";
 		return {
 			stamp,
 			index,
@@ -2652,7 +2810,10 @@ export class ViewportController {
 		const box = canvas.getBoundingClientRect();
 		const eye = this.eye();
 		const d = this.rayAt(x - box.left, y - box.top, box);
-		const hit = rayHit(drag.base.place, eye, d, (id) => drag.ids.has(id));
+		const { plane } = this.state.snap;
+		// The bar's Plane: across the level it was taken hold of, whatever is under the pointer.
+		const hit = plane ? null : rayHit(drag.base.place, eye, d, (id) => drag.ids.has(id));
+		const ground = plane || hit ? null : this.groundUnder(drag, eye, d);
 		let surface: Surface;
 		if (hit) {
 			const row = this.words.get(hit.id);
@@ -2663,6 +2824,16 @@ export class ViewportController {
 					? [0, 1, 2].map((j) => unit([row[j * 3], row[j * 3 + 1], row[j * 3 + 2]], j))
 					: WORLD,
 				origin: row ? [row[9], row[10], row[11]] : [0, 0, 0],
+				rest: true,
+				align: true,
+			};
+		} else if (ground) {
+			// Terrain under the pointer: set down on it, square to the world's grid.
+			surface = {
+				point: ground.point,
+				normal: ground.normal,
+				axes: WORLD,
+				origin: [0, 0, 0],
 				rest: true,
 			};
 		} else {
@@ -2681,6 +2852,44 @@ export class ViewportController {
 		const { move, moveOn } = this.state.snap;
 		drag.move = dragMove(drag.start, drag.turn, surface, moveOn ? move : 0);
 		this.showDrag();
+	}
+
+	/**
+	 * Terrain under the pointer, for a drag over no part: the host's answer
+	 * (`GET /place/terrain/hit`) to the last ray asked, which a frame or so
+	 * behind the pointer is. The next ray is asked as each answer comes, and
+	 * the drag set down again on it. Null with no Terrain, or no answer yet.
+	 */
+	private groundUnder(
+		drag: Dragging,
+		eye: number[],
+		d: number[],
+	): { point: number[]; normal: number[] } | null {
+		const place = drag.base.place;
+		if (place.terrain?.kind !== "voxels" || !place.stamp) return null;
+		const probe = (drag.ground ??= { asking: false, asked: "", last: null });
+		const length = Math.hypot(d[0], d[1], d[2]) || 1;
+		const dir = d.map((v) => v / length);
+		// Asked again only for another ray: an answer sets the drag down, which asks again.
+		const ray = [...eye, ...dir].map((v) => v.toFixed(4)).join(",");
+		if (!probe.asking && ray !== probe.asked) {
+			probe.asking = true;
+			probe.asked = ray;
+			placeTerrainHit(place.stamp, eye, dir, GROUND_REACH)
+				.then((hit) => {
+					probe.last = hit
+						? { point: eye.map((v, a) => v + dir[a] * hit.t), normal: hit.normal }
+						: null;
+				})
+				.catch(() => {
+					probe.last = null;
+				})
+				.finally(() => {
+					probe.asking = false;
+					if (this.drag === drag) this.dragTo(drag.at.x, drag.at.y);
+				});
+		}
+		return probe.last;
 	}
 
 	/** R or T while dragging: a quarter turn more, on the spot. */
@@ -2715,7 +2924,10 @@ export class ViewportController {
 		this.ownPivots();
 		for (const [id, p] of drag.base.pivots) {
 			const copy = [...p];
-			moveRow(copy, drag.pivotMove ?? m, true);
+			if (drag.pivotScale) {
+				const at = awayFrom(drag.pivotScale.about, p.slice(9, 12), drag.pivotScale.factor);
+				for (let a = 0; a < 3; a++) copy[9 + a] = at[a];
+			} else moveRow(copy, drag.pivotMove ?? m, true);
 			this.pivots[id] = copy;
 		}
 		this.boxesMoved();
@@ -2764,10 +2976,32 @@ export class ViewportController {
 		this.pivotHover = false;
 		this.dragLook();
 		const stamp = drag.base.place.stamp;
+		if (drag.handle?.group) {
+			const grown = drag.handle.grown;
+			const nodes = drag.base.place.outline.nodes;
+			const scaler = this.scaler;
+			if (!grown || Math.abs(grown.factor - 1) < 1e-9 || !stamp || !scaler) {
+				this.undoDrag(drag);
+				return;
+			}
+			const scale: PlaceScale = {
+				stamp,
+				items: drag.items,
+				about: grown.about.map(tidy),
+				factor: grown.factor,
+				label:
+					drag.items.length === 1
+						? `Scale ${nodes[drag.items[0]]?.[1] ?? ""}`
+						: `Scale ${drag.items.length} items`,
+			};
+			await this.sendEdit(drag, stamp, () => scaler(scale));
+			return;
+		}
 		const edit = stamp ? this.handleEdit(drag, stamp) : null;
 		if (drag.handle && (drag.handle.use === "scale" || drag.handle.use === "pivot")) {
-			if (!edit || !this.editor) this.undoDrag(drag);
-			else await this.sendEdit(drag, edit);
+			const editor = this.editor;
+			if (!edit || !editor || !stamp) this.undoDrag(drag);
+			else await this.sendEdit(drag, stamp, () => editor(edit));
 			return;
 		}
 		if (still(drag.move) || !stamp || !this.mover) {
@@ -2826,9 +3060,11 @@ export class ViewportController {
 	 * A resize or a pivot let go: shown where it was let go until the place
 	 * answers, as a drag is, and put back where the edit was not made.
 	 */
-	private async sendEdit(drag: Dragging, edit: PlaceEdit): Promise<void> {
-		const editor = this.editor;
-		if (!editor) return;
+	private async sendEdit(
+		drag: Dragging,
+		stamp: string,
+		write: () => Promise<string | null>,
+	): Promise<void> {
 		this.sceneQueued = false;
 		if (this.view && this.place) this.view.setScene(this.place);
 		const wasAhead = this.ahead;
@@ -2836,12 +3072,12 @@ export class ViewportController {
 		this.refreshSelection();
 		let made: string | null = null;
 		try {
-			made = await editor(edit);
+			made = await write();
 		} catch {
 			made = null;
 		}
 		const now = this.place;
-		if (!now || now.stamp !== edit.stamp) return;
+		if (!now || now.stamp !== stamp) return;
 		if (made) this.place = { ...now, stamp: made };
 		else if (this.drag === null) {
 			this.undoDrag(drag);
@@ -3090,6 +3326,8 @@ export class ViewportController {
 	 * tool at all. The editing tools wait on Enable Place Editing.
 	 */
 	chooseTool(chosen: Tool): void {
+		// Edit Pivot takes Move and Rotate alone: Scale waits for it to be off.
+		if (chosen === "scale" && this.state.pivotEdit) return;
 		this.setTool(toolAfter(this.state.tool, chosen, this.state.editable));
 	}
 
@@ -6673,6 +6911,8 @@ export class ViewportController {
 		if (!this.view) return;
 		const built = new HandleBuilder();
 		const set = this.handleSet(eye);
+		const note = set && !set.live ? (set.note ?? null) : null;
+		if (note !== this.state.handleNote) this.set({ handleNote: note });
 		if (set) {
 			const { frame, shapes } = set;
 			const { k } = frame;
@@ -6789,9 +7029,12 @@ export class ViewportController {
 	/** Edit Pivot, on or off: the bar's toggle. */
 	setPivotEdit(on: boolean): void {
 		if (on && !this.state.editable) return;
-		// Its handles want a tool: Select, picked up again.
+		// Its handles want Move's or Rotate's: Select picked up again for none, Move for Scale.
+		const tool = this.state.tool;
 		this.set(
-			on && this.state.tool === null ? { pivotEdit: on, tool: "select" } : { pivotEdit: on },
+			on && (tool === null || tool === "scale")
+				? { pivotEdit: on, tool: tool === null ? "select" : "move" }
+				: { pivotEdit: on },
 		);
 		this.drawHandles();
 		this.redraw();

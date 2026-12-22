@@ -73,6 +73,48 @@ export function tiltAxis(right: readonly number[]): number[] {
 		: [0, 0, Math.sign(right[2]) || 1];
 }
 
+/** A turn by `angle` about unit `axis`, right-handed, as Rodrigues gives it. */
+export function turnOf(axis: readonly number[], angle: number): number[] {
+	const [x, y, z] = unit(axis);
+	const c = Math.cos(angle);
+	const s = Math.sin(angle);
+	const k = 1 - c;
+	return clean([
+		c + x * x * k,
+		x * y * k - z * s,
+		x * z * k + y * s,
+		y * x * k + z * s,
+		c + y * y * k,
+		y * z * k - x * s,
+		z * x * k - y * s,
+		z * y * k + x * s,
+		c + z * z * k,
+	]);
+}
+
+/**
+ * The least turn that brings the edge of `cols` nearest unit `n` (either
+ * way along it) square onto `n`: what sets a box flush on a sloped face.
+ * None where an edge is already square to it, as on a floor or a wall.
+ */
+export function alignTurn(cols: readonly (readonly number[])[], n: readonly number[]): number[] {
+	let best: number[] | null = null;
+	let most = 0;
+	for (const col of cols) {
+		const u = unit(col);
+		const d = dot(u, n);
+		if (Math.abs(d) > Math.abs(most)) {
+			most = d;
+			best = most < 0 ? scale(u, -1) : u;
+		}
+	}
+	if (!best) return [...IDENTITY];
+	const axis = cross(best, n);
+	const s = Math.hypot(axis[0], axis[1], axis[2]);
+	if (s < 1e-6) return [...IDENTITY];
+	return turnOf(axis, Math.atan2(s, dot(best, n)));
+}
+
 /** R about the world's up, T about its horizontal axis across the view: each a quarter turn more. */
 export function turnedBy(turn: Mat3, key: "R" | "T", right: readonly number[]): number[] {
 	return mul(quarterTurn(key === "R" ? [0, 1, 0] : tiltAxis(right)), turn);
@@ -121,6 +163,12 @@ export interface Surface {
 	axes: readonly (readonly number[])[];
 	origin: readonly number[];
 	rest: boolean;
+	/**
+	 * What is dragged turns to lie flush on it: its edge nearest the normal
+	 * brought square onto it (`alignTurn`), as Studio's drag aligns to a
+	 * sloped face. A part's face; not Terrain's, whose normal wavers cell to cell.
+	 */
+	align?: boolean;
 }
 
 /** Two unit axes along a surface, square to its normal: the part's two that lie flattest along it. */
@@ -138,14 +186,25 @@ export function snapTo(value: number, from: number, step: number): number {
 }
 
 /**
- * The move a drag makes with the pointer's ray meeting `surface`: `turn`
- * (R and T so far) about the pivot, then set down on the surface. Free, the
+ * The move a drag makes with the pointer's ray meeting `surface`: `given`
+ * (R and T so far) about the pivot, turned flush with a face that asks it
+ * (`Surface.align`), then set down on the surface. Free, the
  * box's side nearest the surface goes against it, the point grabbed under the
  * pointer, and its edges keep to the surface's grid of `step` studs. By the
  * pivot, the pivot goes on the surface, keeping to that grid.
  */
-export function dragMove(start: DragStart, turn: Mat3, surface: Surface, step: number): Rigid {
+export function dragMove(start: DragStart, given: Mat3, surface: Surface, step: number): Rigid {
 	const P = start.pivot;
+	const turn =
+		surface.align && surface.rest
+			? mul(
+					alignTurn(
+						start.box.cols.map((c) => apply(given, c)),
+						surface.normal,
+					),
+					given,
+				)
+			: given;
 	const about = (x: readonly number[]) => add(apply(turn, sub(x, P)), P);
 	const cols = start.box.cols.map((c) => apply(turn, c));
 	const centre = about(start.box.centre);

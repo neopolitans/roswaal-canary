@@ -9,15 +9,6 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
-		version: "1.1.0-rc.25",
-		date: "2026-12-22",
-		headline: "Release candidate 25.",
-		fixed: [
-			"Changing a colour in Properties no longer closes Safari on an iPad: colours are picked in Roswaal's own colour picker, written once when you press Done.",
-		],
-		affects: ["editor", "docs"],
-	},
-	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",
@@ -34,6 +25,7 @@ export const RELEASES_1_1: Release[] = [
 			"On a computer with four threads or fewer, such as a 2015 MacBook, WebGL2 no longer draws the sky's maps again in the middle of a camera move each time terrain's detail changes or the camera goes somewhere new: they are drawn once it rests, and the sun's shadows one map a frame while it moves.",
 			"Moving the camera costs the page less on every frame: the corner's axes are moved rather than built again, and the list of what is held on the GPU is made only when something reads it.",
 			"A video recorded with WebGPU, as in Safari on an iPad, keeps up with the view instead of recording about 3 frames a second.",
+			"Changing a colour in Properties no longer closes Safari on an iPad: colours are picked in Roswaal's own colour picker, written once when you press Done.",
 		],
 		affects: ["editor", "docs"],
 	},

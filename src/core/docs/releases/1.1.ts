@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.23",
+		date: "2026-12-22",
+		headline: "Release candidate 23.",
+		added: [
+			"A Rotate ring dragged fills from its middle to the ring as far as it has turned, snapped, each full turn laid over the last.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.22",
 		date: "2026-12-22",
 		headline:

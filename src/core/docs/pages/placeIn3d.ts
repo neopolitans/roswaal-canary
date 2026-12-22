@@ -260,7 +260,7 @@ export function placeEditorEditingPage(): DocPage {
 					["Slide what is picked along an axis", "Move: drag an arrow"],
 					[
 						"Turn it",
-						"Rotate: drag a ring. One thing turns about its pivot, several about their middle",
+						"Rotate: drag a ring. One thing turns about its pivot, several about their middle. The ring fills as far as it has turned, each full turn laid over the last",
 					],
 					[
 						"Resize a part",

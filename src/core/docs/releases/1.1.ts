@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.21",
 		date: "2026-12-22",
-		headline: "Release candidate 21.",
+		headline:
+			"Release candidate 21: Move, Rotate and Scale handles that drag, box select with a finger, terrain without repeating rows, and a cheaper oil painting.",
 		added: [
 			"The Move, Rotate and Scale handles drag, snapped to the bar's steps: Move slides what is picked, Rotate turns it, and Scale resizes one part, both sides with Ctrl or Both sides. Each drag is one step to undo.",
 			"Edit Pivot's arrows move a part's PivotOffset or a model's pivot.",

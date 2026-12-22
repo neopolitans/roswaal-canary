@@ -210,6 +210,19 @@ export const WEAK_CORES = 4;
 export const WEAK_START = 6;
 
 /**
+ * A computer, not a touch screen, with WEAK_CORES threads or fewer: it takes
+ * the savings a GPU short of memory takes (lowMemory) while the camera moves,
+ * which Safari, saying nothing of memory, never gave a 2015 MacBook.
+ */
+export function weakComputer(
+	cores: unknown = (globalThis.navigator as { hardwareConcurrency?: unknown } | undefined)
+		?.hardwareConcurrency,
+	touch = false,
+): boolean {
+	return !touch && typeof cores === "number" && cores > 0 && cores <= WEAK_CORES;
+}
+
+/**
  * Automatic's first level: a phone 5, a tablet 10, a laptop's built-in GPU
  * 15 and any other computer 21. Frame times then move it (see AutoQuality).
  */

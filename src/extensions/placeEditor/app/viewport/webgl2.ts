@@ -3241,6 +3241,7 @@ export class WebGl2View implements ViewRenderer {
 			this.weatherMoving() ||
 			// A held re-centre: frames go on until the camera has rested and it is drawn.
 			this.nearWaiting ||
+			this.terrainHeld ||
 			(antialiasInfo(this.antialias).pass === "taa" && this.still.settling)
 		);
 	}
@@ -6011,6 +6012,9 @@ export class WebGl2View implements ViewRenderer {
 	private nearCentre: number[] | null = null;
 	/** holdNear: a re-centre waiting for the camera to rest, the eye last seen, and when it last moved. */
 	private nearWaiting = false;
+	/** holdNear: terrain's nodes changed, the sky's maps not yet drawn again; the sun's due next frame. */
+	private terrainHeld = false;
+	private cascadesDue = false;
 	private nearEye: number[] | null = null;
 	private eyeMovedAt = 0;
 	/** The camera's recent way, which the near maps are put ahead along. */
@@ -6283,7 +6287,11 @@ export class WebGl2View implements ViewRenderer {
 		// re-centre and thrown away.
 		const nearMaps = which.near && featureOn(this.render.features, "nearSkyMaps");
 		if (nearMaps) this.redrawn.nearMaps++;
-		if (which.far) this.redrawn.farMaps++;
+		if (which.far) {
+			this.redrawn.farMaps++;
+			// Terrain held for the camera to rest is in these.
+			this.terrainHeld = false;
+		}
 		const box = this.placeBounds();
 		this.skyData = skyBlock(box, this.lighting?.sun ?? [0, 1, 0], false);
 		if (box) nearSkyInto(this.skyData, box, centre, false);
@@ -6979,6 +6987,20 @@ void main() {
 		// and laid into the canvas last (lensPass), as WebGpuView's.
 		this.shownFbo = this.lensFrameFor(postOn, mode);
 		if (this.shownFbo && !this.outFbo) this.outFbo = this.shownFbo;
+		// holdNear: how long the camera has rested, and terrain's nodes that
+		// changed while it moved drawn into the sky's maps once it has.
+		let rested = true;
+		if (WebGl2View.holdNear) {
+			const now = performance.now();
+			const eye = camera.eye;
+			if (!this.nearEye || eye.some((v, a) => v !== this.nearEye![a])) this.eyeMovedAt = now;
+			this.nearEye = [...eye];
+			rested = now - this.eyeMovedAt >= NEAR_REST_MS;
+			if (this.terrainHeld && rested) {
+				this.terrainHeld = false;
+				this.skyDirty = true;
+			}
+		}
 		const partsMoved = this.skyDirty;
 		const clock = this.clock;
 		clock?.start();
@@ -7003,16 +7025,8 @@ void main() {
 		);
 		let nearMoved = !this.nearCentre || centre.some((v, a) => v !== this.nearCentre![a]);
 		if (WebGl2View.holdNear) {
-			const now = performance.now();
-			const eye = camera.eye;
-			if (!this.nearEye || eye.some((v, a) => v !== this.nearEye![a])) this.eyeMovedAt = now;
-			this.nearEye = [...eye];
 			// Held while the camera has moved lately; the parts moving draws them at once.
-			this.nearWaiting =
-				nearMoved &&
-				this.nearCentre !== null &&
-				!this.skyDirty &&
-				now - this.eyeMovedAt < NEAR_REST_MS;
+			this.nearWaiting = nearMoved && this.nearCentre !== null && !this.skyDirty && !rested;
 			if (this.nearWaiting) nearMoved = false;
 		}
 		const nearDrawn = this.skyDirty || nearMoved;
@@ -7030,7 +7044,11 @@ void main() {
 		// While the stages are profiled, the sun's maps are drawn every frame,
 		// as when the camera moves: a still camera draws them only once.
 		// Every frame profiled still; on their own cadence profiled moving: see WebGpuView.
-		this.drawCascades(camera, partsMoved || (this.clock !== null && !this.profileCadence));
+		this.drawCascades(
+			camera,
+			partsMoved || this.cascadesDue || (this.clock !== null && !this.profileCadence),
+		);
+		this.cascadesDue = false;
 		this.drawWeatherRoof(camera);
 		this.drawWeatherCover(camera);
 		clock?.mark("shadows");
@@ -7801,7 +7819,14 @@ void main() {
 		// light grid's cells too, unless the same ground is drawn at other
 		// levels only (swap). What parts fill is the parts' alone.
 		this.box = this.placeBounds();
-		this.skyDirty = true;
+		// holdNear: the sun's maps at once, as the ground near the camera is
+		// drawn from them; the sky's, all seventeen of the whole place, once
+		// the camera rests. A terrain node meshed while it moves gave a frame
+		// that drew them all every eighth of a second or so (SHOW_EVERY).
+		if (WebGl2View.holdNear) {
+			this.terrainHeld = true;
+			this.cascadesDue = true;
+		} else this.skyDirty = true;
 		if (!swap) this.gridRefill = Array(LIGHT_GRID_CASCADES).fill(true);
 		this.depthImage = null;
 		this.onRedraw?.();

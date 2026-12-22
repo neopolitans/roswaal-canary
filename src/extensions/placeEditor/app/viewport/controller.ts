@@ -191,6 +191,7 @@ import {
 	startLevel,
 	TOP_LEVEL,
 	viewQuality,
+	weakComputer,
 } from "./quality.js";
 import { startingText } from "./readout.js";
 import {
@@ -1036,10 +1037,13 @@ export class ViewportController {
 
 	/** `onPick` hears each pick made in the view: everything picked, the last picked last. */
 	constructor(private readonly onPick: (indices: readonly number[]) => void) {
-		// One sun map a frame while only the camera moves, where the GPU shares 4 GB or less.
-		CascadeCadence.perFrame = lowMemory() ? 1 : Number.POSITIVE_INFINITY;
-		// And the near sky maps drawn round the camera once it rests (WebGL2).
-		WebGl2View.holdNear = lowMemory();
+		// One sun map a frame while only the camera moves, where the GPU shares
+		// 4 GB or less, or on a computer with few threads (weakComputer).
+		const weak = lowMemory() || weakComputer(undefined, touchScreen());
+		CascadeCadence.perFrame = weak ? 1 : Number.POSITIVE_INFINITY;
+		// And the near sky maps, and terrain's nodes in the sky's maps, drawn
+		// round the camera once it rests (WebGL2).
+		WebGl2View.holdNear = weak;
 		// And fewer CloudLayers drawn on a touch screen or with little memory.
 		WebGpuView.cloudLayers = WebGl2View.cloudLayers = cloudLayerCap(touchScreen() || lowMemory());
 		// And Dynamic's render scale one step further down: see LOW_MEMORY_STEPS.

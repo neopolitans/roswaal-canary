@@ -17,6 +17,7 @@ import {
 	FAR_AFTER,
 	FAR_STEP,
 	WEAK_START,
+	weakComputer,
 } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import {
 	changedFrom,
@@ -263,6 +264,16 @@ describe("Automatic", () => {
 		expect(startLevel({ touch: false, shortSide: 1080, gpu: "intel gen-12lp", cores: 12 })).toBe(
 			15,
 		);
+	});
+
+	it("takes a computer with few threads, not a touch screen, as weak while the camera moves", () => {
+		expect(weakComputer(4)).toBe(true);
+		expect(weakComputer(2)).toBe(true);
+		expect(weakComputer(8)).toBe(false);
+		// A tablet keeps its own tuning; a browser that does not say is not weak.
+		expect(weakComputer(4, true)).toBe(false);
+		expect(weakComputer(null)).toBe(false);
+		expect(weakComputer(0)).toBe(false);
 	});
 });
 

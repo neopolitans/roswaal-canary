@@ -21,6 +21,7 @@ export const RELEASES_1_1: Release[] = [
 			"Automatic starts a computer with four threads or fewer, such as a 2015 MacBook, at Level 6, and goes four levels down at once when frames take over a tenth of a second.",
 			"A CloudEffect's Height moves its CloudLayers too, where they keep their type's own height; with IgnoreTerrainClouds it moved nothing.",
 			"WebGL2 at Levels 1 to 12 no longer draws the eight near sky maps, which nothing there reads, each time the camera goes somewhere new or the place changes.",
+			"On a computer with four threads or fewer, such as a 2015 MacBook, WebGL2 no longer draws the sky's maps again in the middle of a camera move each time terrain's detail changes or the camera goes somewhere new: they are drawn once it rests, and the sun's shadows one map a frame while it moves.",
 		],
 		affects: ["editor", "docs"],
 	},

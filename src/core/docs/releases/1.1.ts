@@ -9,6 +9,21 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.21",
+		date: "2026-12-22",
+		headline: "Release candidate 21.",
+		added: [
+			"The Move, Rotate and Scale handles drag, snapped to the bar's steps: Move slides what is picked, Rotate turns it, and Scale resizes one part, both sides with Ctrl or Both sides. Each drag is one step to undo.",
+			"Edit Pivot's arrows move a part's PivotOffset or a model's pivot.",
+			"Box in the 3D view's bar, on a touch screen: one finger draws a box that adds to what is picked, and a tap adds or takes out.",
+		],
+		fixed: [
+			"Edit Pivot draws one gizmo at the pivot, not Move's and Rotate's handles and the pivot's own axes at once.",
+			"A finger on a part inside what is picked drags everything picked.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.20",
 		date: "2026-12-22",
 		headline:

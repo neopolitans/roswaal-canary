@@ -173,6 +173,10 @@ export function placeEditorMovingPage(): DocPage {
 					],
 					["Pick every part in a box", "Drag a box: a part is in when its centre is"],
 					["Add a box's parts", "`Shift` or `Ctrl` + drag a box"],
+					[
+						"Pick in a box on a touch screen",
+						"**Box** in the bar, then drag a finger: it adds what the box takes in, and a tap adds or takes out",
+					],
 					["Pick nothing", "`Esc`, or **Clear** on a touch screen"],
 					["See what a click would pick", "Rest the pointer over it: it is outlined faintly"],
 					[
@@ -253,9 +257,18 @@ export function placeEditorEditingPage(): DocPage {
 				head: ["To", "Do"],
 				rows: [
 					["Show a tool's handles", "`1` to `4`: Select, Move, Rotate, Scale"],
+					["Slide what is picked along an axis", "Move: drag an arrow"],
+					[
+						"Turn it",
+						"Rotate: drag a ring. One thing turns about its pivot, several about their middle",
+					],
+					[
+						"Resize a part",
+						"Scale: drag a ball. `Ctrl`, or **Both sides** on a touch screen, moves both sides. One part at a time",
+					],
 					[
 						"Move a part or a model onto a surface",
-						"Drag it, with any tool: it rests on what is under the pointer",
+						"Drag it, with any tool: it rests on what is under the pointer. A finger drags only what is picked",
 					],
 					[
 						"Set it down by its pivot",
@@ -270,7 +283,10 @@ export function placeEditorEditingPage(): DocPage {
 						"`Ctrl` + `I`, `Cmd` + `I` on a Mac: Add Child… under what is picked, or Workspace",
 					],
 					["Take a drag back", "`Ctrl` + `Z`"],
-					["Put the handles on the pivot", "**Pivot** in the bar: Edit Pivot"],
+					[
+						"Move the pivot",
+						"**Pivot** in the bar, then drag an arrow: a part's PivotOffset, or a model's pivot",
+					],
 					[
 						"Switch Gizmos between Global and Local axes",
 						"`Ctrl` + `L`, `Cmd` + `L` on a Mac, or **Object** in the bar",
@@ -281,17 +297,17 @@ export function placeEditorEditingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"The handles stand square to what is picked; they show the tool's axes but do not " +
-					"drag yet, so drag the part itself. With **Pivot** on, the pivot's dot shows its X, Y " +
-					"and Z, and a drag by it keeps the dot ringed, with a **Pivot** tag. A Locked part " +
-					"stays put.",
+					"The handles stand square to what is picked, or to the world with **Global**. Each " +
+					"drag is one step to undo. A finger takes a handle from 22 pixels away. A Locked " +
+					"part stays put.",
 			},
 			{ t: "h", level: 2, text: "Snaps" },
 			{
 				t: "p",
 				text:
-					"The bar's snaps set the steps a drag keeps to, in studs and degrees. On a narrower " +
-					"screen they are behind **Snap**.",
+					"The bar's snaps set the steps a drag keeps to: Move's in studs, for moving and " +
+					"resizing, and Rotate's in degrees. A handle goes in whole steps from where it was. " +
+					"On a narrower screen they are behind **Snap**.",
 			},
 		],
 	};

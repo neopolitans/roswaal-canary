@@ -9,24 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
-		version: "1.1.0-rc.25",
-		date: "2026-12-22",
-		headline: "Release candidate 25.",
-		added: [
-			"A menu on empty space in the 3D view, with a tool on: right-click, or hold a finger still and let go. Add Part, Add… and Insert model… put what they add where you pressed.",
-			"While a Move, Rotate or Scale handle is dragged, how far it has gone shows by the pointer, signed on its axis: +12 X, −4.5 Y, +45° Z, or ×1.50 for a model scaled whole.",
-			"Settings › Place Editor: Enable Place Editing, Number repeated names, Fast Export, Selection outline, Hidden edges, Alt-click and Gizmo size, moved from Workspace and Graphics.",
-		],
-		fixed: ["The 3D view's menus have rows 44 points tall when a finger opens them."],
-		affects: ["editor", "docs"],
-	},
-	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",
 		added: [
 			"PainterlyEffect: the place painted in brush strokes laid on its surfaces, broad ones first and finer ones where there is detail, after Dragon Valley by Mattydou and Opus 5.6.",
 			"Rendering › Inspect's start log says how each video recording went: the frames drawn, encoded and dropped, and each step's time a frame.",
+			"A menu on empty space in the 3D view, with a tool on: right-click, or hold a finger still and let go. Add Part, Add… and Insert model… put what they add where you pressed.",
+			"While a Move, Rotate or Scale handle is dragged, how far it has gone shows by the pointer, signed on its axis: +12 X, −4.5 Y, +45° Z, or ×1.50 for a model scaled whole.",
+			"Settings › Place Editor: Enable Place Editing, Number repeated names, Fast Export, Selection outline, Hidden edges, Alt-click and Gizmo size, moved from Workspace and Graphics.",
 		],
 		fixed: [
 			"Copy as JSON writes what Studio's own writes for the same instances: each property a new instance does not hold, a script's Source, an attachment's frames and a decal's Texture.",

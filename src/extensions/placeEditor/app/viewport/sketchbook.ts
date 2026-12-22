@@ -287,6 +287,8 @@ export interface SketchbookSettings {
 	shadowTint: number[];
 	lightTint: number[];
 	bandTint: number[];
+	/** ShadingStyle Oil: how far a stroke is a bristle brush's, tapered and dry at its tail; 0 oil's flat strokes. */
+	strokeTaper: number;
 	/** How a material is drawn over the rest: see SketchbookMaterial. Left out, or empty, for none. */
 	materials?: readonly SketchbookMaterial[];
 	/** The effect's own number from 0 to 1, what EdgeFadeShape Splash is drawn from. Left out, 0. */
@@ -374,6 +376,7 @@ export const SKETCHBOOK_DEFAULTS: SketchbookSettings = {
 	shadowTint: [104 / 255, 124 / 255, 214 / 255],
 	lightTint: [255 / 255, 244 / 255, 218 / 255],
 	bandTint: [255 / 255, 226 / 255, 196 / 255],
+	strokeTaper: 0,
 };
 
 /** The styles as the shaders are told them: each its place here. */
@@ -662,6 +665,7 @@ export function sketchbookSettings(effect: SketchbookEffectSettings): Sketchbook
 		shadowTint: [...(effect.shadowTint ?? d.shadowTint)],
 		lightTint: [...(effect.lightTint ?? d.lightTint)],
 		bandTint: [...(effect.bandTint ?? d.bandTint)],
+		strokeTaper: effect.strokeTaper ?? d.strokeTaper,
 	};
 }
 
@@ -1609,7 +1613,8 @@ export function sketchbookUniforms(
 	// How far the edge fade's border has grown: see sketchbookEdgeFade.
 	out[148] = fade.grow;
 	// The painter's light, which oil alone lays, and which way oil's strokes
-	// lie; and the sun's maps there for it. Nothing told where it is none.
+	// lie and how far they taper; and the sun's maps there for the light.
+	// Nothing told where it is none.
 	const painterly = within(s.painterlyLight);
 	if (painterly > 0) {
 		out.set([...s.shadowTint.slice(0, 3).map(within), painterly], 152);
@@ -1618,6 +1623,7 @@ export function sketchbookUniforms(
 		if (shadowed) out[97] = 1;
 	}
 	out[159] = s.strokeAlong === "Slope" ? 1 : 0;
+	out[163] = within(s.strokeTaper);
 	return out;
 }
 
@@ -2145,7 +2151,8 @@ struct Sketch {
 	edge: vec4f,
 	// The painter's light over oil (sketchOil.ts's \`painterly\`): the hue
 	// shade is turned to, and how far, 0 none; the light's hue, and which
-	// way oil's strokes lie (StrokeAlong: 0 Contour, 1 Slope); the band's hue.
+	// way oil's strokes lie (StrokeAlong: 0 Contour, 1 Slope); the band's hue,
+	// and how far oil's strokes are a bristle brush's (StrokeTaper).
 	painted: vec4f,
 	paintLit: vec4f,
 	paintBand: vec4f,

@@ -265,10 +265,11 @@ export function roswaalObjectsPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"In oil, **StrokeAlong** `Slope` lays strokes down each surface, upright on a wall, and " +
+					"In oil, **StrokeAlong** `Slope` lays strokes down each surface, upright on a wall; " +
+					"**StrokeTaper** makes each a bristle brush's, tapered and dry at its tail; and " +
 					"**PainterlyLight** paints the light as a painter does: shade toward **ShadowTint**, " +
 					"light toward **LightTint**, and **BandTint** where one turns to the other. The " +
-					"**Painterly** preset sets both, with **StrokeSize** for the strokes' width. It is after " +
+					"**Painterly** preset sets all three, with **StrokeSize** for the strokes' width. It is after " +
 					"*Dragon Valley* by Mattydou and Opus 5.6, used with their permission under 0BSD: " +
 					"Roswaal's first community contribution.",
 			},

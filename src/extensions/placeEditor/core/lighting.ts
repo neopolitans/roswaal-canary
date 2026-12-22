@@ -660,6 +660,8 @@ export interface SketchbookEffectSettings {
 	shadowTint?: readonly [number, number, number];
 	lightTint?: readonly [number, number, number];
 	bandTint?: readonly [number, number, number];
+	/** How far oil's strokes are a bristle brush's, tapered and dry at their tails, 0 to 1. */
+	strokeTaper?: number;
 	/**
 	 * How a material is drawn over the rest, by Enum.Material name: each
 	 * enabled SketchbookMaterialProperties directly inside the effect, the
@@ -1003,6 +1005,7 @@ function sketchbookEffectSettings(effect: RoswaalObject): SketchbookEffectSettin
 		shadowTint: colour(v.ShadowTint),
 		lightTint: colour(v.LightTint),
 		bandTint: colour(v.BandTint),
+		strokeTaper: v.StrokeTaper as number,
 		...(lines.lineExtent !== undefined ? { lineExtent: lines.lineExtent } : {}),
 		...(lines.lineFade ? { lineFade: lines.lineFade } : {}),
 		...(lines.lineFadeLength !== undefined ? { lineFadeLength: lines.lineFadeLength } : {}),

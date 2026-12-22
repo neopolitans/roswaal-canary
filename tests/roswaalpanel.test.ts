@@ -167,6 +167,7 @@ describe("when a setting does anything", () => {
 			ShadowTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
 			LightTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
 			BandTint: "Used when ShadingStyle is Oil and PainterlyLight is above 0.",
+			StrokeTaper: "Used when ShadingStyle is Oil.",
 		});
 		const perPart = {
 			LineStyle: "Used when Keep is not Keep.",
@@ -269,6 +270,7 @@ describe("when a setting does anything", () => {
 			"StrokeAlong",
 			"StrokeFlow",
 			"StrokeSize",
+			"StrokeTaper",
 			"TransitionWidth",
 		]);
 		// Turned on, each is used.

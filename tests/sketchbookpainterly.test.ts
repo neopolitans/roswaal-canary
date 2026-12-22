@@ -80,12 +80,13 @@ describe("the Painterly settings", () => {
 		);
 
 	it("are oil's, off at their defaults, and the renderer's defaults are the class's", () => {
-		for (const name of ["StrokeAlong", "PainterlyLight"])
+		for (const name of ["StrokeAlong", "PainterlyLight", "StrokeTaper"])
 			expect(setting(name).appliesWhen).toEqual([{ setting: "ShadingStyle", is: ["Oil"] }]);
 		for (const name of ["ShadowTint", "LightTint", "BandTint"])
 			expect(setting(name).appliesWhen).toContainEqual({ setting: "PainterlyLight", above: 0 });
 		expect(setting("StrokeAlong").default).toBe("Contour");
 		expect(setting("PainterlyLight").default).toBe(0);
+		expect(setting("StrokeTaper").default).toBe(SKETCHBOOK_DEFAULTS.strokeTaper);
 		const byte = (c: number[]) => c.map((v) => Math.round(v * 255));
 		expect({
 			along: SKETCHBOOK_DEFAULTS.strokeAlong,
@@ -112,6 +113,7 @@ describe("the Painterly settings", () => {
 		const painted = told(preset("Painterly"));
 		expect(painted[155]).toBe(1);
 		expect(painted[159]).toBe(1);
+		expect(painted[163]).toBe(1);
 		expect(painted[97]).toBe(1);
 		expect(told(preset("Painterly"), false)[97]).toBe(0);
 		expect([...painted.slice(152, 155)].map((v) => Math.round(v * 255))).toEqual([104, 124, 214]);
@@ -126,6 +128,7 @@ describe("the Painterly settings", () => {
 			OutlinesTransparency: 1,
 			HatchStyle: "None",
 			StrokeAlong: "Slope",
+			StrokeTaper: 1,
 			PainterlyLight: 1,
 		});
 	});
@@ -223,13 +226,19 @@ describe.skipIf(!found)("Painterly on Dawn", () => {
 			measure(await v.frame(lightingWith(look), FRONT), W, WALL);
 		const slope = await along(preset("Painterly"));
 		const contour = await along({ ...preset("Painterly"), StrokeAlong: "Contour" });
+		const flat = await along({ ...preset("Painterly"), StrokeTaper: 0 });
 		note("orientation.txt", [
 			`Slope: xx ${slope.xx.toFixed(1)} yy ${slope.yy.toFixed(1)}`,
 			`Contour: xx ${contour.xx.toFixed(1)} yy ${contour.yy.toFixed(1)}`,
+			`Slope, StrokeTaper 0: xx ${flat.xx.toFixed(1)} yy ${flat.yy.toFixed(1)}`,
 		]);
 		// Upright strokes change across the screen more than along it; level ones the other way.
 		expect(slope.xx / slope.yy).toBeGreaterThan(1.5);
 		expect(contour.yy / contour.xx).toBeGreaterThan(1.2);
+		// Tapered, upright still; and narrower, pointed and broken dry, so a
+		// tapered stroke has more edges in the same wall than a flat one.
+		expect(flat.xx / flat.yy).toBeGreaterThan(1.5);
+		expect(slope.xx + slope.yy).toBeGreaterThan((flat.xx + flat.yy) * 1.06);
 		expect(v.view.gpuErrors()).toEqual([]);
 		v.view.destroy();
 		await v.view.gone();
@@ -295,12 +304,29 @@ describe.skipIf(!found)("Painterly on Dawn", () => {
 			for (let k = 1; k < 7; k++)
 				for (let i = 0; i < seen[k].length; i++)
 					sum += Math.abs(seen[k][i] - (seen[k - 1][i] + seen[k + 1][i]) / 2);
-			return sum / 6 / seen[0].length;
+			// And how much edge there is to move: a page of more and finer
+			// strokes changes more under a pan however still each stroke holds.
+			let edge = 0;
+			for (let i = 1; i < seen[0].length; i++) edge += Math.abs(seen[0][i] - seen[0][i - 1]);
+			return { moved: sum / 6 / seen[0].length, edge: edge / seen[0].length };
 		};
-		const oil = await flicker(preset("Oil painting"));
+		// Oil painting over the whole frame, as Painterly is: its edge fade's
+		// bare paper would hold still for it.
+		const oil = await flicker({ ...preset("Oil painting"), EdgeFade: 0 });
 		const painted = await flicker(preset("Painterly"));
-		note("steadiness.txt", [`Oil painting ${oil.toFixed(2)}, Painterly ${painted.toFixed(2)}`]);
-		expect(painted).toBeLessThan(oil * 1.25);
+		const flat = await flicker({ ...preset("Painterly"), StrokeTaper: 0 });
+		const said = (f: { moved: number; edge: number }) =>
+			`${f.moved.toFixed(2)} (edges ${f.edge.toFixed(2)}, ${(f.moved / f.edge).toFixed(3)} of them)`;
+		note("steadiness.txt", [
+			`Oil painting, EdgeFade 0 ${said(oil)}`,
+			`Painterly ${said(painted)}`,
+			`Painterly, StrokeTaper 0 ${said(flat)}`,
+		]);
+		// About as steady as oil: its strokes are anchored as oil's are, and
+		// what more it changes is its narrower, tapered strokes' more edges
+		// (Painterly 2.00 against 1.74 on Dawn, 22 Dec 2026; flat, 1.74).
+		expect(flat.moved).toBeLessThan(oil.moved * 1.1);
+		expect(painted.moved).toBeLessThan(oil.moved * 1.25);
 		v.view.destroy();
 		await v.view.gone();
 	});
@@ -315,6 +341,7 @@ describe.skipIf(!found)("Painterly on Dawn", () => {
 			["painterly", preset("Painterly")],
 			["painterly-contour", { ...preset("Painterly"), StrokeAlong: "Contour" }],
 			["painterly-unlit", { ...preset("Painterly"), PainterlyLight: 0 }],
+			["painterly-flat", { ...preset("Painterly"), StrokeTaper: 0 }],
 			...SKETCHBOOK_PRESETS.map((p) => [`preset-${p.name.replaceAll(" ", "-")}`, p.values]),
 		] as [string, Settings | null][])
 			savePng(`studio-${name}`, await v.frame(lightingWith(look), FRONT), w, h);

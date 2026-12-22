@@ -406,7 +406,8 @@ export function sketchbookPage(): DocPage {
 				t: "ul",
 				items: [
 					"**StrokeAlong Slope.** A stroke lies down its surface, the way up taken out of the normal: upright on a wall, down a slope. Only the normal says which way, so strokes hold still as the camera moves.",
-					"**PainterlyLight.** A grade of the place's own light, not a light of its own. The sun's share is read once, from the shadow maps, at the surface under the stroke's middle, so a stroke is wholly lit or wholly in shade. Shade is glazed toward ShadowTint, most where it is darkest; light toward LightTint; BandTint lies where one turns to the other. AerialPerspective fades to a pale haze of ShadowTint's hue, not the paper.",
+					"**StrokeTaper.** A bristle brush's footprint over each stroke of the tile: round at its head, tapering to its tail, the tail broken dry. Where the brush missed, the next size's stroke shows thinly. It reads nothing more.",
+					"**PainterlyLight.** A grade of the place's own light, not a light of its own. The sun's share is read once, from the shadow maps, at the surface under the stroke's middle, so a stroke is wholly lit or wholly in shade. Shade turns the colour's own hue toward ShadowTint at its own value, nearly all the way only in the darkest few percent; light lifts the value and turns pale colours toward LightTint; BandTint lies where one turns to the other. AerialPerspective fades to a pale haze of ShadowTint's hue, not the paper.",
 				],
 			},
 			{

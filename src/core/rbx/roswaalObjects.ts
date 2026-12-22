@@ -822,6 +822,7 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 					"ShadowTint",
 					"LightTint",
 					"BandTint",
+					"StrokeTaper",
 					"Palette",
 					"DuotoneDark",
 					"DuotoneLight",
@@ -1404,6 +1405,16 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				default: [255, 226, 196],
 				description:
 					"With PainterlyLight, the hue of the narrow band where light turns to shade, as ShadowTint is for shade.",
+			},
+			{
+				name: "StrokeTaper",
+				appliesWhen: IN_OIL,
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"With ShadingStyle Oil, how far each brushstroke is a bristle brush's: round where it was pressed down, tapering to its tail, the tail broken dry, and each a little narrower or wider. 0 lays oil's flat strokes.",
 			},
 		],
 	},

@@ -226,7 +226,8 @@ const STROKES_SIZE = ${SKETCHBOOK_STROKES_SIZE}.0;
 
 // A stroke found: its own number, its paint's height here, the way to its
 // middle in the plane's measure, and where in the tile, which turn of it and
-// how large a tile it was read from.
+// how large a tile it was read from; and where the texel is from its
+// middle, in texels along and across it.
 struct Stroke {
 	own: f32,
 	height: f32,
@@ -234,6 +235,7 @@ struct Stroke {
 	at: vec2f,
 	turned: i32,
 	tile: f32,
+	inStroke: vec2f,
 }
 
 // A plane as a turn of the tile has it. The four turns are an eighth of a
@@ -258,7 +260,25 @@ fn strokeOf(p: vec2f, k: i32, tile: f32) -> Stroke {
 	let at = fract(turnTo(p, k) / tile + vec2f(0.37, 0.61) * f32(k));
 	let d = textureLoad(strokeWhose, vec2i(at * STROKES_SIZE) % vec2i(i32(STROKES_SIZE)), 0);
 	let way = (d.xy * 255.0 - 128.0) / STROKES_SIZE * tile;
-	return Stroke(d.z, d.w, turnBack(way, k), at, k, tile);
+	return Stroke(d.z, d.w, turnBack(way, k), at, k, tile, 128.0 - d.xy * 255.0);
+}
+
+// Whether a bristle brush leaves this texel of a stroke bare, by StrokeTaper
+// (\`taper\`, over 0): the brush's footprint laid over the tile's stroke,
+// after the reference's flat bristle strokes. Round where it was pressed
+// down, at the stroke's left, tapering to a point at its tail, and the tail
+// broken dry between the bristles, more toward its end; each stroke a
+// little narrower or wider by its own number. Where it is bare the next
+// size's stroke, beneath, shows thinly, so this reads nothing more.
+fn bareOfBrush(s: Stroke, taper: f32) -> bool {
+	let along = s.inStroke.x / 80.0;
+	let wide = mix(40.0, 15.0 * (0.75 + 0.55 * fract(s.own * 37.13)), taper);
+	let head = sqrt(max(1.0 - along * along * 1.2, 0.0));
+	let tail = 1.0 - smoothstep(0.05, 1.1, along);
+	let reach = wide * mix(1.0, select(tail, head, along < 0.0), taper);
+	let bristle = hash1(vec2f(floor((s.inStroke.y + 40.0) / 7.0), s.own * 255.0 + 3.0));
+	let dry = along > 0.25 && bristle < (along - 0.25) * 1.1 * taper;
+	return abs(s.inStroke.y) > reach || dry;
 }
 
 // Whether a stroke is laid over another set's, that set being less wanted by
@@ -271,7 +291,7 @@ fn laidOver(s: Stroke, share: f32, seed: f32) -> bool {
 // The stroke on top at a point of a plane: of the two turns nearest a
 // direction (\`along\`, the cosine and sine of twice its angle), and of the two
 // sizes either side of the one wanted (\`tile\`, the tile's in the plane's measure).
-fn strokeOn(p: vec2f, along: vec2f, tile: f32) -> Stroke {
+fn strokeOn(p: vec2f, along: vec2f, tile: f32, taper: f32) -> Stroke {
 	let round = fract(atan2(along.y, along.x) / 6.2831853) * 4.0;
 	let k = i32(round) % 4;
 	let next = (k + 1) % 4;
@@ -295,6 +315,12 @@ fn strokeOn(p: vec2f, along: vec2f, tile: f32) -> Stroke {
 	let larger = fract(octave);
 	if (laidOver(broad, larger, 0.31)) {
 		on = broad;
+	}
+	if (taper > 0.0 && bareOfBrush(on, taper)) {
+		// The stroke beneath, thinly: what the brush missed shows the ground
+		// between, as a dry brush leaves it.
+		on = broad;
+		on.height *= 1.0 - 0.65 * taper;
 	}
 	return on;
 }
@@ -371,18 +397,15 @@ fn oilWall(normal: vec3f, axis: i32, wander: f32, fallen: bool) -> vec2f {
 // \`sun\` is how much of the sun reaches the stroke's middle (sunReaches),
 // and \`turned\` how the surface faces it, so a stroke is wholly in light
 // or in shade as a painter's is, and the place's own light, fitted to
-// Studio's, says where each lies. Each hue is laid as a glaze over the
-// colour, its strongest part whole: so how bright a tint is says nothing,
-// a grey changes nothing, and a strong blue keeps shade's blue and takes
-// its red and green down. Light shade takes about half of it and the
-// darkest nearly all, as the reference's pale shade is a blue-grey and its
-// deepest a deep ultramarine. The sky only takes the colour's richness.
+// Studio's, says where each lies. A tint's brightness says nothing: shade
+// and light turn the colour's own hue toward theirs (\`hueOf\`), and the
+// band is a glaze over it, its strongest part whole (\`glazeOf\`), so a grey
+// tint changes nothing. The sky only takes the colour's richness.
 fn glazeOf(tint: vec3f) -> vec3f {
 	return tint / max(max(tint.r, max(tint.g, tint.b)), 0.02);
 }
 fn paintersLight(c: vec3f, sky: bool, turned: f32, sun: f32) -> vec3f {
-	let tone = luma(c);
-	let litHue = glazeOf(sk.paintLit.rgb);
+	let tone = max(luma(c), 1e-4);
 	let bandHue = glazeOf(sk.paintBand.rgb);
 	var out = c;
 	if (!sky) {
@@ -395,18 +418,34 @@ fn paintersLight(c: vec3f, sky: bool, turned: f32, sun: f32) -> vec3f {
 			// No sun maps: the darkest tones taken for shade.
 			l *= smoothstep(0.05, 0.3, tone);
 		}
-		// Deeper toward the hue where the shade is darkest, as occlusion deepens it.
-		let deep = smoothstep(0.45, 0.06, tone);
-		let shadeHue = mix(vec3f(1.0), glazeOf(sk.painted.rgb), mix(0.55, 0.9, deep));
-		let shaded = c * shadeHue * mix(vec3f(1.0), shadeHue, deep * 0.4);
+		// Shade: the colour's own hue turned toward ShadowTint's at its own
+		// value, so cream, grass and rock in shade read as blue-violet, teal
+		// and slate. The darkest few percent, where occlusion and cast shadow
+		// are deepest, turned nearly all the way and darker: ShadowTint's deep
+		// ultramarine is kept for them.
+		let own = c / tone;
+		let deep = smoothstep(0.22, 0.04, tone);
+		let shaded = tone * mix(own, hueOf(sk.painted.rgb), mix(0.62, 0.9, deep)) * (1.0 - 0.3 * deep);
+		// Light: its value lifted, and a pale surface turned toward LightTint as
+		// it nears white, so it reads a near-white cream; a strong colour, as
+		// grass, keeps its own. The place's own light still says how bright.
+		let strong = smoothstep(0.15, 0.5, (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 1e-4));
+		let lifted = 1.0 - pow(1.0 - min(tone, 1.0), mix(1.3, 1.0, strong));
+		let creamed = (0.15 + 0.5 * smoothstep(0.55, 0.95, lifted)) * (1.0 - strong);
+		let lit = lifted * mix(own, hueOf(sk.paintLit.rgb), creamed);
 		let band = l * (1.0 - l) * 4.0;
-		out = mix(shaded, c * litHue, l) * mix(vec3f(1.0), bandHue, band * 0.6);
+		out = mix(shaded, lit, l) * mix(vec3f(1.0), bandHue, band * 0.6);
 	}
-	// And a little richer and brighter, the sky too, its tones spread as the
-	// reference's are: the lights toward white and the darks down.
-	out = clamp(mix(vec3f(luma(out)), out, 1.25) * 1.06, vec3f(0.0), vec3f(1.0));
-	out = mix(out, out * out * (3.0 - 2.0 * out), 0.35);
+	// And a little richer, the sky too, its lights spread toward white as the
+	// reference's are; the darks left, or they would close into one blue.
+	out = clamp(mix(vec3f(luma(out)), out, 1.25), vec3f(0.0), vec3f(1.0));
+	out = mix(out, out * out * (3.0 - 2.0 * out), 0.35 * smoothstep(0.3, 0.6, luma(out)));
 	return clamp(mix(c, out, sk.painted.w), vec3f(0.0), vec3f(1.0));
+}
+
+// A tint as a hue at a luminance of 1: what a colour's own hue is turned toward.
+fn hueOf(tint: vec3f) -> vec3f {
+	return tint / max(luma(tint), 0.02);
 }
 
 // The haze the painter's light lays far off, for AerialPerspective in place
@@ -489,7 +528,8 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 	// broader in the sky, and on a surface seen edge-on, or its strokes would be
 	// slivers.
 	let wanted = breadth * exp2(-1.1 * busy) * select(pow(leaning, -0.55), 1.4, sky) * ${TILE_OF_BREADTH}.0;
-	var on = strokeOn(plane, along, wanted / scale);
+	let taper = sk.paintBand.w;
+	var on = strokeOn(plane, along, wanted / scale, taper);
 	if (!sky) {
 		// Between two planes on a curved surface, strokes of the second among the first's.
 		var second = 2;
@@ -503,7 +543,7 @@ fn oilPaint(p: vec2f, sky: bool, here: vec3f, normal: vec3f, away: f32, look: ve
 		let near = smoothstep(0.55, 1.0, a[second] / max(a[axis], 1e-4)) * 0.5;
 		if (near > 0.01) {
 			let acrossWay = select(select(form, doubled(wander * 0.55), second != 1), oilWall(normal, second, wander, true), fallen);
-			let across = strokeOn(oilPlane(here, second), acrossWay, wanted / scale);
+			let across = strokeOn(oilPlane(here, second), acrossWay, wanted / scale, taper);
 			if (laidOver(across, near, 0.57)) {
 				on = across;
 				axis = second;

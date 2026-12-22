@@ -228,10 +228,11 @@ export const SKETCHBOOK_PRESETS: readonly RoswaalPreset[] = [
 			HatchStyle: "None",
 			StrokeSize: 18,
 			StrokeAlong: "Slope",
+			StrokeTaper: 1,
 			Impasto: 0.3,
 			PainterlyLight: 1,
 			EdgeFade: 0,
-			AerialPerspective: 0.35,
+			AerialPerspective: 0.15,
 		},
 	},
 ];

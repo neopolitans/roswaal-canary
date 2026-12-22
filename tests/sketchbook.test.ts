@@ -282,6 +282,7 @@ describe("SketchbookEffect, the class", () => {
 			"ShadowTint:color",
 			"LightTint:color",
 			"BandTint:color",
+			"StrokeTaper:number",
 		]);
 		const styles = known.settings.filter((s) => s.kind === "enum");
 		expect(styles.map((s) => s.items)).toEqual([

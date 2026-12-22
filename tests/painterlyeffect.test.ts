@@ -60,7 +60,18 @@ import {
 import { qualityLevel, viewQuality } from "../src/extensions/placeEditor/app/viewport/quality.js";
 import { litFor, onThisDevice } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import { SKETCHBOOK_FROM_LEVEL } from "../src/extensions/placeEditor/app/viewport/sketchbook.js";
-import { costOf, haven, lightingOf, type Stroke, strokesOf } from "./painterlyView.js";
+import {
+	brightOf,
+	costOf,
+	HOUSE,
+	haven,
+	lightingOf,
+	type Steadiness,
+	type Stroke,
+	steadiness,
+	strokesOf,
+	walkOf,
+} from "./painterlyView.js";
 import {
 	asBrowser,
 	type Camera,
@@ -379,13 +390,14 @@ describe("a PainterlyEffect's shaders", () => {
 				samples > 1 ? "texture_depth_multisampled_2d" : "depthIn: texture_depth_2d;",
 			);
 		}
-		// The scatter's one loop is over the cells an anchor may be kept from, and holds no texture read.
+		// The scatter's loops are over the cells an anchor may be kept from and
+		// over the places in the table that keeps strokes, and hold no texture read.
 		const loops = [...PAINTERLY_SCATTER_WGSL.matchAll(/\n(\t*)for \([^\n]*\{\n([\s\S]*?)\n\1\}/g)];
-		expect(loops).toHaveLength(1);
+		expect(loops).toHaveLength(3);
 		for (const [, , body] of loops) expect(body).not.toMatch(/texture(Load|Sample)/);
-		// A stroke's own reads are each written once.
+		// A stroke's own reads are each written once, and a kept stroke's depth once.
 		expect(PAINTERLY_SCATTER_WGSL.match(/textureLoad\(normalIn/g)).toHaveLength(2);
-		expect(PAINTERLY_SCATTER_WGSL.match(/textureLoad\(depthIn/g)).toHaveLength(2);
+		expect(PAINTERLY_SCATTER_WGSL.match(/textureLoad\(depthIn/g)).toHaveLength(3);
 		// The paint reads its brush and the depth once a fragment.
 		for (const samples of [1, 4]) {
 			const paint = painterlyPaintWgsl(samples);
@@ -612,8 +624,8 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 			// The larger move brings a strip of the place into view, with its own strokes.
 			expect(share, name).toBeGreaterThan(name.includes("2 degrees") ? 0.85 : 0.96);
 		}
-		// And the same frame again lays the same strokes.
-		await v.draw(FRONT);
+		// And the same frame again, once those kept from the last have gone, lays the same strokes.
+		for (let k = 0; k < 8; k++) await v.draw(FRONT);
 		const again = (await strokesOf(v.inner)).filter(whole);
 		expect(again.length).toBe(first.length);
 		expect(kept(first, again)).toBe(1);
@@ -839,6 +851,83 @@ describe.skipIf(!found)("PainterlyEffect on Dawn", () => {
 		// 1.11 of 255 a frame against oil's 1.74 and the preset's 1.93 on Dawn, 22 Dec 2026.
 		expect(paint.moved).toBeLessThan(oil.moved);
 		expect(paint.moved).toBeLessThan(before.moved);
+	});
+
+	it("holds still in Cliffside Haven's house, on the lantern and the lit panes, at a desk's caps and a tablet's", {
+		timeout: 1_800_000,
+	}, async () => {
+		const { scene, blocks } = haven([]);
+		const plain = haven([]).lighting;
+		const painterly = haven([["PainterlyEffect", {}]]).lighting;
+		const oil = haven([["SketchbookEffect", { ...preset("Oil painting"), EdgeFade: 0 }]]).lighting;
+		const lines: string[] = [];
+		const said = (s: Steadiness) =>
+			Object.entries(s)
+				.filter(([, n]) => typeof n === "number")
+				.map(([k, n]) => `${k} ${(n as number).toFixed(3)}`)
+				.join(", ");
+		// An M2 iPad Pro's own pixels with a tablet's caps, as the author recorded it, and a desktop's 1080p.
+		for (const [name, w, h, touch] of [
+			["desk", 1920, 1080, false],
+			["tablet", 2388, 1496, true],
+		] as const) {
+			const v = await viewOf(w, h, scene, PAINTERLY_FULL_LEVEL);
+			v.view.setTerrain(blocks);
+			v.view.setQuality({
+				...viewQuality(qualityLevel(PAINTERLY_FULL_LEVEL), 1),
+				painterly: painterlyCaps(PAINTERLY_FULL_LEVEL, touch),
+			});
+			const walks = {
+				still: walkOf(HOUSE, "still", 6),
+				pan: walkOf(HOUSE, "pan", 8),
+				orbit: walkOf(HOUSE, "orbit", 8),
+			};
+			// Where it is bright without the effect: the lantern, the lit panes.
+			await v.frame(plain, HOUSE);
+			const bright = {
+				pan: (await steadiness(v, walks.pan, w, h, null, false)).lumas.map((l) =>
+					brightOf(l, w, h),
+				),
+				orbit: (await steadiness(v, walks.orbit, w, h, null, false)).lumas.map((l) =>
+					brightOf(l, w, h),
+				),
+			};
+			await v.frame(oil, HOUSE);
+			const { lumas: _o, ...byOil } = await steadiness(v, walks.pan, w, h, bright.pan, false);
+			await v.frame(painterly, HOUSE);
+			const { lumas: _s, ...still } = await steadiness(v, walks.still, w, h, null, true);
+			const frames: Uint8Array[] = [];
+			const { lumas: _p, ...pan } = await steadiness(v, walks.pan, w, h, bright.pan, true, frames);
+			const { lumas: _r, ...orbit } = await steadiness(v, walks.orbit, w, h, bright.orbit, true);
+			frames.slice(0, 4).forEach((f, k) => savePng(`house-${name}-pan-${k}`, f, w, h));
+			lines.push(
+				`${name}, ${w}x${h}:`,
+				`  Oil painting, EdgeFade 0, turning: ${said(byOil)}`,
+				`  still: ${said(still)}`,
+				`  turning a tenth of a degree a frame: ${said(pan)}`,
+				`  round the view a quarter of a degree a frame: ${said(orbit)}`,
+			);
+			// Nothing moves while the camera does not.
+			expect(still.moved, name).toBeLessThan(0.005);
+			// Turning: stiller than Oil painting where it is bright, over the
+			// frame before turned to this one, and few strokes come or go, turn
+			// or change colour. On 22 Dec 2026, before strokes were kept from
+			// frame to frame, on Dawn: 11.6 and 8.8 of 255 where bright against
+			// oil's 7.7 and 6.2, a tenth and a twelfth of the strokes there on
+			// and off a frame, 2.4 and 1.2 degrees, 3.5 and 3.1 of 255.
+			expect(pan.brightWarped as number, name).toBeLessThan(byOil.brightWarped as number);
+			expect(pan.warped as number, name).toBeLessThan(byOil.warped as number);
+			expect(pan.brightFlips, name).toBeLessThan(0.06);
+			expect(pan.turned, name).toBeLessThan(1);
+			expect(pan.brightRecoloured, name).toBeLessThan(1.5);
+			// Round it, the eye moving: 0.19 and 0.18 on and off where bright, 2.7 and 1.6 degrees.
+			expect(orbit.brightFlips, name).toBeLessThan(0.15);
+			expect(orbit.turned, name).toBeLessThan(1.2);
+			expect(v.view.gpuErrors()).toEqual([]);
+			v.view.destroy();
+			await v.view.gone();
+		}
+		note("painterly-house-steadiness.txt", lines);
 	});
 
 	it("captures the studio", { timeout: 600_000 }, async () => {

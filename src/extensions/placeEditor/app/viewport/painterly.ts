@@ -31,7 +31,12 @@
  *    the three new ones come in a stroke at a time, each from its thickest
  *    paint out. The sky has cells of its own, round the horizon and up
  *    from it. A frame never lays more strokes than its level's cap
- *    (painterlyBudget), so none is left out by chance.
+ *    (painterlyBudget), so none is left out by chance. And a stroke is
+ *    kept from one frame to the next by its number: laid again, it moves
+ *    a part of the way to what this frame reads; new, it comes in over a
+ *    few frames; not laid again, it goes over a few while its anchor is
+ *    in view. So what a half-size texel reads of a small bright thing or
+ *    a thin one, a little different each frame, does not flicker.
  * 4. Paint: the geometry's colour laid as the ground, then every stroke a
  *    quad with a brush's mark from a texture made here (painterlyBrushes.ts).
  *    Strokes are opaque, and which lies over which is each one's own
@@ -525,10 +530,11 @@ struct Geometry {
 /**
  * Step 2: the geometry's colour made half the size, and in alpha how much
  * the picture changes under each texel at any size finer than its own: the
- * four texels' spread of tone, or most of what they themselves held.
+ * spread of tone over four tents of the larger size, or most of what they held.
  */
 export const PAINTERLY_SMALLER_WGSL = /* wgsl */ `
 @group(0) @binding(0) var larger: texture_2d<f32>;
+@group(0) @binding(1) var smoothed: sampler;
 
 @vertex fn vsWhole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 	return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0);
@@ -538,13 +544,18 @@ fn tone(c: vec4f) -> f32 {
 	return dot(c.rgb, vec3f(0.299, 0.587, 0.114));
 }
 
+// Each of the four a tent over the larger size's four texels each way (1,
+// 3, 3, 1), not the two under it: so a small bright thing reads the same
+// here however the picture has moved across the larger texels, and the
+// strokes' colours and edges read from these sizes hold still as the
+// camera moves.
 @fragment fn fsSmaller(@builtin(position) at: vec4f) -> @location(0) vec4f {
-	let last = vec2i(textureDimensions(larger)) - 1;
-	let p = vec2i(at.xy) * 2;
-	let a = textureLoad(larger, min(p, last), 0);
-	let b = textureLoad(larger, min(p + vec2i(1, 0), last), 0);
-	let c = textureLoad(larger, min(p + vec2i(0, 1), last), 0);
-	let d = textureLoad(larger, min(p + vec2i(1, 1), last), 0);
+	let middle = floor(at.xy) * 2.0 + 1.0;
+	let texel = 1.0 / vec2f(textureDimensions(larger));
+	let a = textureSampleLevel(larger, smoothed, (middle + vec2f(-0.75, -0.75)) * texel, 0.0);
+	let b = textureSampleLevel(larger, smoothed, (middle + vec2f(0.75, -0.75)) * texel, 0.0);
+	let c = textureSampleLevel(larger, smoothed, (middle + vec2f(-0.75, 0.75)) * texel, 0.0);
+	let d = textureSampleLevel(larger, smoothed, (middle + vec2f(0.75, 0.75)) * texel, 0.0);
 	let mean = (a + b + c + d) * 0.25;
 	let tones = vec4f(tone(a), tone(b), tone(c), tone(d));
 	let most = max(max(tones.x, tones.y), max(tones.z, tones.w));
@@ -566,14 +577,15 @@ export const PAINTERLY_SCATTER_WGSL = /* wgsl */ `${PAINTERLY_COMMON}
 @group(0) @binding(4) var smoothed: sampler;
 @group(0) @binding(5) var<storage, read_write> strokes: array<Stroke>;
 
-// A draw's four words, the second counted up by the threads.
+// A draw's four words, the second counted up by the threads: one a frame,
+// this frame's and the last's taking turns (see laidNow).
 struct Drawn {
 	vertices: u32,
 	count: atomic<u32>,
 	first: u32,
 	base: u32,
 }
-@group(0) @binding(6) var<storage, read_write> drawn: Drawn;
+@group(0) @binding(6) var<storage, read_write> drawn: array<Drawn, 2>;
 
 fn placeAt(pixel: vec2f, depth: f32) -> vec3f {
 	let ndc = vec2f(pixel.x / pt.size.x * 2.0 - 1.0, 1.0 - pixel.y / pt.size.y * 2.0);
@@ -631,6 +643,8 @@ struct Anchor {
 	// (4), and whether it is an odd cell along each of the plane's two ways
 	// (2 and 1), so no two cells that touch are the same.
 	which: i32,
+	// The size of the cell its numbers are from.
+	home: f32,
 }
 fn anchorOf(q: vec2f, octave: f32, family: u32) -> Anchor {
 	let k = i32(floor(octave));
@@ -640,6 +654,7 @@ fn anchorOf(q: vec2f, octave: f32, family: u32) -> Anchor {
 	var at = within(c, k, family);
 	var own = cellNumbers(c, k, family + 1000u);
 	var kept = false;
+	var home = size;
 	for (var up = 1u; up <= 3u; up++) {
 		let wider = c >> vec2u(up);
 		let theirs = within(wider, k + i32(up), family) * f32(1u << up);
@@ -647,6 +662,7 @@ fn anchorOf(q: vec2f, octave: f32, family: u32) -> Anchor {
 			at = theirs;
 			own = cellNumbers(wider, k + i32(up), family + 1000u);
 			kept = true;
+			home = size * f32(1u << up);
 		}
 	}
 	var come = 1.0;
@@ -654,7 +670,7 @@ fn anchorOf(q: vec2f, octave: f32, family: u32) -> Anchor {
 		let share = (4.0 * exp2(-2.0 * part) - 1.0) / 3.0;
 		come = smoothstep(0.0, 0.1, share * 1.1 - own.y);
 	}
-	return Anchor(at * size, come, own, (k & 1) * 4 + (c.x & 1) * 2 + (c.y & 1));
+	return Anchor(at * size, come, own, (k & 1) * 4 + (c.x & 1) * 2 + (c.y & 1), home);
 }
 
 // A point's plane by the axis its surface most nearly faces: 0 x, 1 y, 2 z.
@@ -780,6 +796,114 @@ fn texelOf(clip: vec4f) -> vec2f {
 	return (vec2f(clip.x, -clip.y) / clip.w * 0.5 + 0.5) * pt.geom.xy;
 }
 
+// What a stroke keeps from one frame to the next. The strokes' buffer and
+// the draw's words are in two halves, this frame's and the last's, taking
+// turns; each stroke's number is beside its row, and a table in two halves
+// finds a number's row. A stroke laid again is the one it was, moved on a
+// little: its colour, its lie, its size and its anchor a part of the way
+// to what this frame reads, how far it has come in a step toward what
+// this frame says. A new one comes in from a little; one not laid again
+// stays while its anchor is in view, going a step a frame (\`carry\`). So a
+// stroke on a small bright thing or a thin one, read a texel this way or
+// that, comes and goes softly and holds its colour and its lie.
+@group(0) @binding(8) var<storage, read_write> ids: array<u32>;
+@group(0) @binding(9) var<storage, read_write> table: array<atomic<u32>>;
+
+const NONE = 0xFFFFFFFFu;
+// How much of this frame's reading a stroke laid again takes, of its colour and of its lie and size.
+const RECOLOUR = 0.35;
+const RETURN = 0.4;
+// How far a stroke comes in, and goes, a frame; and how far a new one has come at first.
+const RISES = 0.25;
+const FALLS = 0.2;
+const FIRST = 0.15;
+
+// This frame's half, and the most strokes a half holds.
+fn laidNow() -> u32 {
+	return u32(pt.spare.x + 0.5);
+}
+fn rows() -> u32 {
+	return u32(pt.band.w);
+}
+
+// A stroke's number: its anchor's own two numbers whole again.
+fn numberOf(own: vec2f) -> u32 {
+	return (u32(own.x * 65536.0) | (u32(own.y * 65536.0) << 16u)) | 1u;
+}
+
+// A number's place in a half of the table, four words: the number, the
+// best rank of the texels that laid it this frame, its row, and a spare.
+// Put there, and whether it was there before; or found.
+fn remember(half: u32, number: u32) -> vec2u {
+	let slots = u32(pt.spare.y);
+	var slot = number & (slots - 1u);
+	for (var tries = 0u; tries < 32u; tries++) {
+		let at = (half * slots + slot) * 4u;
+		let was = atomicCompareExchangeWeak(&table[at], 0u, number);
+		if (was.exchanged) {
+			atomicStore(&table[at + 2u], NONE);
+			return vec2u(at, 1u);
+		}
+		if (was.old_value == number) {
+			return vec2u(at, 0u);
+		}
+		if (was.old_value != 0u) {
+			slot = (slot + 1u) & (slots - 1u);
+		}
+	}
+	return vec2u(NONE, 0u);
+}
+fn placeOf(half: u32, number: u32) -> u32 {
+	let slots = u32(pt.spare.y);
+	var slot = number & (slots - 1u);
+	for (var tries = 0u; tries < 32u; tries++) {
+		let at = (half * slots + slot) * 4u;
+		let held = atomicLoad(&table[at]);
+		if (held == number) {
+			return at;
+		}
+		if (held == 0u) {
+			return NONE;
+		}
+		slot = (slot + 1u) & (slots - 1u);
+	}
+	return NONE;
+}
+// A number's row in a half, once \`choose\` has run: NONE where it has none.
+fn recall(half: u32, number: u32) -> u32 {
+	let at = placeOf(half, number);
+	if (at == NONE) {
+		return NONE;
+	}
+	return atomicLoad(&table[at + 2u]);
+}
+
+// A stroke written to this frame's half, with its number and its rank.
+// Two texels may each lay one anchor, where it falls in one on a surface
+// and in the other on another seen the same way, as on a lattice before
+// paper: \`choose\` keeps the best ranked, the nearer surface, so the same
+// one each frame and not whichever thread was first.
+fn keep(stroke: Stroke, number: u32, rank: u32) {
+	let now = laidNow();
+	let at = remember(now, number).x;
+	if (at == NONE) {
+		return;
+	}
+	atomicMax(&table[at + 1u], rank);
+	let row = atomicAdd(&drawn[now].count, 1u);
+	if (row < rows()) {
+		strokes[now * rows() + row] = stroke;
+		ids[(now * rows() + row) * 2u] = number;
+		ids[(now * rows() + row) * 2u + 1u] = rank;
+	}
+}
+
+// A rank, over 0: the nearer surface first, then the texel's own place.
+fn rankOf(away: f32, texel: vec2i) -> u32 {
+	let near = 4095u - u32(clamp((log2(max(away, 1e-6)) + 4.0) * 256.0, 0.0, 4095.0));
+	return (near << 20u) | ((u32(texel.y) * u32(pt.geom.x) + u32(texel.x)) & 0xFFFFFu) | 1u;
+}
+
 // The size of stroke a run of the threads lays: 0 the broadest.
 override SIZE: i32 = 0;
 
@@ -851,7 +975,7 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	if ((depthThere <= 0.0) != sky) {
 		return;
 	}
-	var anchor = Anchor(vec2f(0.0), 0.0, vec2f(0.0), 0);
+	var anchor = Anchor(vec2f(0.0), 0.0, vec2f(0.0), 0, 0.0);
 	var spot = vec3f(0.0);
 	var normal = vec3f(0.0);
 	var facing = 1.0;
@@ -909,8 +1033,10 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	let texels = wide * small;
 	let level = clamp(log2(max(texels, 1.0)) - 1.0, 0.0, 4.0);
 	if (found > 1 || (sky && found > 0)) {
-		// The finest strokes only where the picture changes under the broader ones before them.
-		let detail = textureSampleLevel(colourIn, smoothed, uv, min(level + 2.0, 4.0)).a;
+		// The finest strokes only where the picture changes under the broader
+		// ones before them: half a size finer than a box's sizes would be read,
+		// as the smaller sizes' tents reach further.
+		let detail = textureSampleLevel(colourIn, smoothed, uv, min(level + 1.5, 4.0)).a;
 		come *= smoothstep(0.12, 0.32, detail);
 	}
 	if (come <= 0.0) {
@@ -945,11 +1071,12 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	// How much of its length is seen: none of a stroke that runs at the eye.
 	let seen = clamp(run * pt.eye.w / 0.01, 0.0, 1.0);
 
-	// And along whatever edge of the picture is near: across the tone's slope.
+	// And along whatever edge of the picture is near: across the tone's slope,
+	// read a part of a size finer, as the smaller sizes' tents reach further.
 	let span = max(texels * 0.5, 1.0) / pt.geom.xy;
 	let slope = vec2f(
-		toneAt(uv + vec2f(span.x, 0.0), level + 1.0) - toneAt(uv - vec2f(span.x, 0.0), level + 1.0),
-		toneAt(uv + vec2f(0.0, span.y), level + 1.0) - toneAt(uv - vec2f(0.0, span.y), level + 1.0),
+		toneAt(uv + vec2f(span.x, 0.0), level + 0.75) - toneAt(uv - vec2f(span.x, 0.0), level + 0.75),
+		toneAt(uv + vec2f(0.0, span.y), level + 0.75) - toneAt(uv - vec2f(0.0, span.y), level + 0.75),
 	);
 	let steep = length(slope);
 	var edged = 0.0;
@@ -993,23 +1120,111 @@ fn scatter(@builtin(global_invocation_id) thread: vec3u) {
 	let mixed = vec3f(fract(own.y * 17.3), fract(own.y * 41.9), fract(own.y * 73.1)) - 0.5;
 	colour = clamp(colour * (1.0 + mixed.x * select(0.15, 0.04, sky)) + mixed.y * vec3f(0.03, 0.006, -0.03) * select(1.0, 0.3, sky), vec3f(0.0), vec3f(1.0));
 
+	// A stroke's number: its anchor's, and how deep along its axis the
+	// surface it is on lies, by half its cell's size. One anchor of a plane's
+	// cells may be on two surfaces seen the same way, one before the other
+	// (a lantern's face and the wall behind, a lattice and its paper): two
+	// strokes, each its own. (Off by a part of a step, so a face at a whole
+	// stud, as most are, is not read on a step one frame and over it the next.)
+	var number = numberOf(own);
+	var depthOn = 0u;
+	if (!sky) {
+		depthOn = bitcast<u32>(i32(floor(spot[axis] / (anchor.home * 0.5) + 0.382)));
+		number = (number ^ (depthOn * 0x9E3779B1u)) | 1u;
+	}
 	// Finer strokes over broader, the sky's under the place's; among one size, by its own number.
-	let order = (f32(${PAINTERLY_LAYERS} - 1 - found) + select(0.0, f32(${PAINTERLY_LAYERS}), sky) + fract(own.x * 97.3 + own.y * 31.1)) / ${PAINTERLY_LAYERS * 2}.0;
-	let row = atomicAdd(&drawn.count, 1u);
-	if (row < u32(pt.band.w)) {
-		strokes[row] = Stroke(
-			vec4f(spot, mark + min(third, 0.999)),
-			vec4f(normal, order),
-			vec4f(colour, come),
-			// The quad: a mark fills this much of its cell of the brushes' texture.
-			vec4f(lie, long * ${(0.5 / MARK_LONG).toFixed(4)}, broad * ${(0.5 / MARK_BROAD).toFixed(4)}),
-		);
+	let order = (f32(${PAINTERLY_LAYERS} - 1 - found) + select(0.0, f32(${PAINTERLY_LAYERS}), sky) + fract(own.x * 97.3 + own.y * 31.1 + f32(depthOn & 255u) * 0.618)) / ${PAINTERLY_LAYERS * 2}.0;
+	// The quad: a mark fills this much of its cell of the brushes' texture.
+	var quad = vec2f(long * ${(0.5 / MARK_LONG).toFixed(4)}, broad * ${(0.5 / MARK_BROAD).toFixed(4)});
+	var shown = min(come, FIRST);
+	let before = recall(1u - laidNow(), number);
+	if (before != NONE) {
+		let was = strokes[(1u - laidNow()) * rows() + before];
+		// Where it was, a part of the way to where it is read now, unless it has
+		// gone further than a few texels: a part moved, not a surface read again.
+		if (!sky && length(was.at.xyz - spot) < spread * 4.0 / small) {
+			spot = mix(was.at.xyz, spot, RETURN);
+		}
+		colour = mix(was.colour.rgb, colour, RECOLOUR);
+		let lay = select(-was.lie.xy, was.lie.xy, dot(was.lie.xy, lie) >= 0.0);
+		let turned = mix(lay, lie, RETURN);
+		lie = select(lie, normalize(turned), dot(turned, turned) > 1e-6);
+		quad = mix(was.lie.zw, quad, RETURN);
+		shown = clamp(come, was.colour.a - FALLS, was.colour.a + RISES);
+	}
+	keep(Stroke(vec4f(spot, mark + min(third, 0.999)), vec4f(normal, order), vec4f(colour, shown), vec4f(lie, quad)), number, rankOf(length(pt.eye.xyz - select(spot, pt.eye.xyz + spot * 1e6, sky)), into));
+}
+
+// Of the strokes laid with one number, the best ranked kept, its row put
+// in the table; the rest drawn as nothing.
+@compute @workgroup_size(64)
+fn choose(@builtin(global_invocation_id) thread: vec3u) {
+	let now = laidNow();
+	if (thread.x >= min(atomicLoad(&drawn[now].count), rows())) {
+		return;
+	}
+	let row = now * rows() + thread.x;
+	let at = placeOf(now, ids[row * 2u]);
+	if (at == NONE) {
+		return;
+	}
+	if (atomicLoad(&table[at + 1u]) != ids[row * 2u + 1u]) {
+		strokes[row].lie = vec4f(0.0);
+		ids[row * 2u] = 0u;
+		return;
+	}
+	atomicStore(&table[at + 2u], thread.x);
+}
+
+// Last frame's strokes not laid again: kept a while where their anchors are still in view, going.
+@compute @workgroup_size(64)
+fn carry(@builtin(global_invocation_id) thread: vec3u) {
+	let last = 1u - laidNow();
+	if (thread.x >= min(atomicLoad(&drawn[last].count), rows())) {
+		return;
+	}
+	let row = last * rows() + thread.x;
+	let number = ids[row * 2u];
+	if (number == 0u) {
+		return;
+	}
+	let was = strokes[row];
+	let shown = was.colour.a - FALLS;
+	if (shown <= 0.0) {
+		return;
+	}
+	let sky = dot(was.plane.xyz, was.plane.xyz) < 0.25;
+	let clip = pt.viewProj * vec4f(was.at.xyz, select(1.0, 0.0, sky));
+	if (clip.w <= 1e-6) {
+		return;
+	}
+	let t = texelOf(clip);
+	if (any(t < vec2f(0.0)) || any(t >= pt.geom.xy)) {
+		return;
+	}
+	// Its own surface there, and not something before it: as near as its anchor, or the sky.
+	let depth = textureLoad(depthIn, vec2i(t), 0).r;
+	if (select(depth <= 0.0 || abs((depth * pt.size.z + pt.size.w) * clip.w - 1.0) > 0.05, depth > 0.0, sky)) {
+		return;
+	}
+	// Not where it is laid this frame already.
+	let now = laidNow();
+	let place = remember(now, number);
+	if (place.y == 0u || place.x == NONE) {
+		return;
+	}
+	let kept = atomicAdd(&drawn[now].count, 1u);
+	if (kept < rows()) {
+		strokes[now * rows() + kept] = Stroke(was.at, was.plane, vec4f(was.colour.rgb, shown), was.lie);
+		ids[(now * rows() + kept) * 2u] = number;
+		atomicStore(&table[place.x + 2u], kept);
 	}
 }
 
 @compute @workgroup_size(1)
 fn settle() {
-	atomicStore(&drawn.count, min(atomicLoad(&drawn.count), u32(pt.band.w)));
+	let now = laidNow();
+	atomicStore(&drawn[now].count, min(atomicLoad(&drawn[now].count), rows()));
 }
 `;
 
@@ -1177,11 +1392,19 @@ export interface PainterlyTargets {
 	/** The paint's samples, where it has several a pixel. */
 	paintMany: GPUTexture | null;
 	order: GPUTexture;
+	/** Two halves, this frame's and the last's, taking turns: see `laid`. */
 	strokes: GPUBuffer;
-	/** The strokes' draw: four vertices, and as many of them as the scatter laid. */
+	/** The strokes' draws, one a half: four vertices, and as many of them as the scatter laid. */
 	drawn: GPUBuffer;
 	/** A bit for each texel of the geometry, size of stroke and which of four the anchor's cell is: the anchors laid this frame. */
 	claims: GPUBuffer;
+	/** Each stroke's number and rank beside its row, in two halves as the strokes are. */
+	ids: GPUBuffer;
+	/** A number's row, in two halves, each `slots` places of four words. */
+	table: GPUBuffer;
+	slots: number;
+	/** The half last laid, 0 or 1: the next frame lays the other, and reads this one. */
+	laid: number;
 }
 
 export function painterlyTargets(
@@ -1200,13 +1423,15 @@ export function painterlyTargets(
 		format: GPUTextureFormat,
 		more: Partial<GPUTextureDescriptor> = {},
 	) => device.createTexture({ size: [w, h], format, usage: DRAWN_AND_READ, ...more });
+	// A table at most two thirds full, in a power of two.
+	const slots = 2 ** Math.ceil(Math.log2(caps.strokes * 1.5));
 	const drawn = device.createBuffer({
-		size: 16,
+		size: 32,
 		// INDIRECT, STORAGE, COPY_DST and COPY_SRC.
 		usage: 0x100 | 0x80 | 0x08 | 0x04,
 		mappedAtCreation: true,
 	});
-	new Uint32Array(drawn.getMappedRange()).set([4, 0, 0, 0]);
+	new Uint32Array(drawn.getMappedRange()).set([4, 0, 0, 0, 4, 0, 0, 0]);
 	drawn.unmap();
 	return {
 		width,
@@ -1241,7 +1466,7 @@ export function painterlyTargets(
 			usage: 0x10,
 		}),
 		strokes: device.createBuffer({
-			size: caps.strokes * PAINTERLY_STROKE_FLOATS * 4,
+			size: 2 * caps.strokes * PAINTERLY_STROKE_FLOATS * 4,
 			// VERTEX, STORAGE and COPY_SRC.
 			usage: 0x20 | 0x80 | 0x04,
 		}),
@@ -1251,6 +1476,11 @@ export function painterlyTargets(
 			// STORAGE and COPY_DST.
 			usage: 0x80 | 0x08,
 		}),
+		// STORAGE and COPY_DST.
+		ids: device.createBuffer({ size: 2 * caps.strokes * 8, usage: 0x80 | 0x08 }),
+		table: device.createBuffer({ size: 2 * slots * 16, usage: 0x80 | 0x08 }),
+		slots,
+		laid: 1,
 	};
 }
 
@@ -1261,6 +1491,8 @@ export function destroyPainterlyTargets(t: PainterlyTargets | null | undefined):
 	t.strokes.destroy();
 	t.drawn.destroy();
 	t.claims.destroy();
+	t.ids.destroy();
+	t.table.destroy();
 }
 
 /** Whether targets are a size's and a set of caps'. */
@@ -1293,6 +1525,8 @@ export interface PainterlyBuilt {
 	smaller: GPURenderPipeline;
 	/** One for each size of stroke. */
 	scatter: GPUComputePipeline[];
+	choose: GPUComputePipeline;
+	carry: GPUComputePipeline;
 	settle: GPUComputePipeline;
 	ground: Map<number, GPURenderPipeline>;
 	strokes: Map<number, GPURenderPipeline>;
@@ -1335,7 +1569,9 @@ function painterlyLayouts(device: GPUDevice, samples: number): PainterlyLayouts 
 				{ binding: 6, visibility: FRAGMENT, buffer: {} },
 			],
 		}),
-		smaller: device.createBindGroupLayout({ entries: [texture(0, FRAGMENT)] }),
+		smaller: device.createBindGroupLayout({
+			entries: [texture(0, FRAGMENT), { binding: 1, visibility: FRAGMENT, sampler: {} }],
+		}),
 		scatter: device.createBindGroupLayout({
 			entries: [
 				{ binding: 0, visibility: COMPUTE, buffer: {} },
@@ -1346,6 +1582,8 @@ function painterlyLayouts(device: GPUDevice, samples: number): PainterlyLayouts 
 				{ binding: 5, visibility: COMPUTE, buffer: { type: "storage" } },
 				{ binding: 6, visibility: COMPUTE, buffer: { type: "storage" } },
 				{ binding: 7, visibility: COMPUTE, buffer: { type: "storage" } },
+				{ binding: 8, visibility: COMPUTE, buffer: { type: "storage" } },
+				{ binding: 9, visibility: COMPUTE, buffer: { type: "storage" } },
 			],
 		}),
 		paint: device.createBindGroupLayout({
@@ -1441,6 +1679,14 @@ function painterlyDescribed(
 		layout: scatterLayout,
 		compute: { module: scatterModule, entryPoint: "settle" },
 	};
+	const choose: GPUComputePipelineDescriptor = {
+		layout: scatterLayout,
+		compute: { module: scatterModule, entryPoint: "choose" },
+	};
+	const carry: GPUComputePipelineDescriptor = {
+		layout: scatterLayout,
+		compute: { module: scatterModule, entryPoint: "carry" },
+	};
 	const lay: GPURenderPipelineDescriptor = {
 		layout: of(layouts.lay),
 		vertex: { module: layModule, entryPoint: "vsWhole" },
@@ -1457,7 +1703,7 @@ function painterlyDescribed(
 				}
 			: {}),
 	};
-	return { layouts, geometry, smaller, scatter, settle, lay };
+	return { layouts, geometry, smaller, scatter, choose, carry, settle, lay };
 }
 
 /** What the passes read of a frame: its colour, its depth, and the sun's maps where there are any. */
@@ -1504,20 +1750,25 @@ export class PainterlyPasses {
 	): Promise<PainterlyPasses> {
 		const d = painterlyDescribed(device, format, samples, within);
 		const paint = paintDescribed(device, d.layouts, paintSamples);
-		const [geometry, smaller, scatter, settle, lay, ground, strokes, brushes] = await Promise.all([
-			device.createRenderPipelineAsync(d.geometry),
-			device.createRenderPipelineAsync(d.smaller),
-			Promise.all(d.scatter.map((one) => device.createComputePipelineAsync(one))),
-			device.createComputePipelineAsync(d.settle),
-			device.createRenderPipelineAsync(d.lay),
-			device.createRenderPipelineAsync(paint.ground),
-			device.createRenderPipelineAsync(paint.strokes),
-			painterlyBrushes(),
-		]);
+		const [geometry, smaller, scatter, choose, carry, settle, lay, ground, strokes, brushes] =
+			await Promise.all([
+				device.createRenderPipelineAsync(d.geometry),
+				device.createRenderPipelineAsync(d.smaller),
+				Promise.all(d.scatter.map((one) => device.createComputePipelineAsync(one))),
+				device.createComputePipelineAsync(d.choose),
+				device.createComputePipelineAsync(d.carry),
+				device.createComputePipelineAsync(d.settle),
+				device.createRenderPipelineAsync(d.lay),
+				device.createRenderPipelineAsync(paint.ground),
+				device.createRenderPipelineAsync(paint.strokes),
+				painterlyBrushes(),
+			]);
 		return new PainterlyPasses(device, {
 			geometry,
 			smaller,
 			scatter,
+			choose,
+			carry,
 			settle,
 			lay,
 			ground: new Map([[paintSamples, ground]]),
@@ -1639,7 +1890,13 @@ export class PainterlyPasses {
 				],
 			}),
 			smaller: Array.from({ length: levels - 1 }, (_, k) =>
-				d.createBindGroup({ layout: l.smaller, entries: [{ binding: 0, resource: level(k) }] }),
+				d.createBindGroup({
+					layout: l.smaller,
+					entries: [
+						{ binding: 0, resource: level(k) },
+						{ binding: 1, resource: this.smoothed },
+					],
+				}),
 			),
 			scatter: d.createBindGroup({
 				layout: l.scatter,
@@ -1652,6 +1909,8 @@ export class PainterlyPasses {
 					{ binding: 5, resource: { buffer: targets.strokes } },
 					{ binding: 6, resource: { buffer: targets.drawn } },
 					{ binding: 7, resource: { buffer: targets.claims } },
+					{ binding: 8, resource: { buffer: targets.ids } },
+					{ binding: 9, resource: { buffer: targets.table } },
 				],
 			}),
 			paint: d.createBindGroup({
@@ -1693,6 +1952,10 @@ export class PainterlyPasses {
 	): boolean {
 		const ready = this.paintReady(targets.caps.samples);
 		const told = painterlyUniforms(settings, frame, targets.caps, targets, !!given.sun);
+		// This frame's half, the other's strokes read: see `carry` in the scatter.
+		const now = 1 - targets.laid;
+		told[76] = now;
+		told[77] = targets.slots;
 		// Until the paint can be drawn the frame is laid as it is.
 		if (!ready) told[55] = 0;
 		this.device.queue.writeBuffer(this.uniforms, 0, told as Float32Array<ArrayBuffer>);
@@ -1726,8 +1989,9 @@ export class PainterlyPasses {
 			whole("smaller", [level(k + 1)], b.smaller, group);
 
 		// The strokes: counted from none, laid, and their count held to the rows there are.
-		encoder.clearBuffer(targets.drawn, 4, 4);
+		encoder.clearBuffer(targets.drawn, now * 16 + 4, 4);
 		encoder.clearBuffer(targets.claims);
+		encoder.clearBuffer(targets.table, now * targets.slots * 16, targets.slots * 16);
 		const scatter = encoder.beginComputePass({ timestampWrites: stamp?.("scatter") });
 		scatter.setBindGroup(0, g.scatter);
 		// A run for each size laid: see SIZE.
@@ -1738,6 +2002,10 @@ export class PainterlyPasses {
 				Math.ceil(targets.geomWidth / 8),
 				Math.ceil(targets.geomHeight / 8),
 			);
+		}
+		for (const pipeline of [b.choose, b.carry]) {
+			scatter.setPipeline(pipeline);
+			scatter.dispatchWorkgroups(Math.ceil(targets.caps.strokes / 64));
 		}
 		scatter.setPipeline(b.settle);
 		scatter.dispatchWorkgroups(1);
@@ -1767,9 +2035,14 @@ export class PainterlyPasses {
 		paint.setPipeline(b.ground.get(targets.caps.samples) as GPURenderPipeline);
 		paint.draw(3);
 		paint.setPipeline(b.strokes.get(targets.caps.samples) as GPURenderPipeline);
-		paint.setVertexBuffer(0, targets.strokes);
-		paint.drawIndirect(targets.drawn, 0);
+		paint.setVertexBuffer(
+			0,
+			targets.strokes,
+			now * targets.caps.strokes * PAINTERLY_STROKE_FLOATS * 4,
+		);
+		paint.drawIndirect(targets.drawn, now * 16);
 		paint.end();
+		targets.laid = now;
 		return true;
 	}
 
@@ -1803,8 +2076,8 @@ export async function painterlyStrokes(
 	// MAP_READ and COPY_DST.
 	const back = device.createBuffer({ size: bytes + 16, usage: 0x01 | 0x08 });
 	const encoder = device.createCommandEncoder();
-	encoder.copyBufferToBuffer(targets.drawn, 0, back, 0, 16);
-	encoder.copyBufferToBuffer(targets.strokes, 0, back, 16, bytes);
+	encoder.copyBufferToBuffer(targets.drawn, targets.laid * 16, back, 0, 16);
+	encoder.copyBufferToBuffer(targets.strokes, targets.laid * bytes, back, 16, bytes);
 	device.queue.submit([encoder.finish()]);
 	await back.mapAsync(0x01);
 	const all = back.getMappedRange().slice(0);

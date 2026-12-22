@@ -308,8 +308,9 @@ export function placeEditorEditingPage(): DocPage {
 					"Move's and Rotate's handles stand at the pivot of one thing picked, square to the " +
 					"pivot, or to the world with **Global**. Each drag is one step to undo. A finger " +
 					"takes a handle from 22 pixels away. Handles that cannot drag are grey, and the " +
-					"view says why. **Settings › Graphics › Gizmo size** draws them larger or smaller. " +
-					"A Locked part stays put.",
+					"view says why. A picked Folder moves, turns and scales the parts and models in it " +
+					"together, about their middle; it has no pivot to edit. **Settings › Graphics › " +
+					"Gizmo size** draws them larger or smaller. A Locked part stays put.",
 			},
 			{ t: "h", level: 2, text: "Snaps" },
 			{

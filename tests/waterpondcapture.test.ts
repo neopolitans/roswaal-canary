@@ -8,8 +8,10 @@
  * through it and not a sheet of its colour, both as a region's whiteness
  * (each pixel's least channel, high only where it is pale); and round the
  * pond, where the water's own (no WaterEffect) draws nothing over the place
- * with no water, on the rock and the lawn, nothing of it. Without an
- * adapter the tests are skipped.
+ * with no water, on the rock and the lawn, nothing of it. And from beside
+ * the stone lantern, its shadow on Anime's water dark and soft, not the
+ * bed's stepped shadow seen through it. Without an adapter the tests are
+ * skipped.
  *
  * SKETCH_OUT names a folder for the frames as PNG and the numbers.
  */
@@ -154,6 +156,47 @@ const LEVEL = 88;
 
 const STYLES = ["Anime", "Cartoon", "Sketched", "Painted"] as const;
 
+/** Down at the pond from beside the stone lantern, where the author saw its shadow on the water stepped. */
+const LANTERN = posed([49.4, 92.6, 176.8], -34.8, -167.4);
+const LANTERN_SIZE: [number, number] = [960, 416];
+
+/**
+ * The lantern's shadow on the pond from LANTERN, as the frame with the
+ * sun's shadows off less the frame with them, of 255: its mean at the
+ * shadow's middle on the water; and out of it up the pond and to either
+ * side, the largest step from one pixel to the next as a share of the way
+ * down.
+ */
+function lanternShadow(shaded: Uint8Array, open: Uint8Array): { middle: number; steps: number[] } {
+	const [w, h] = LANTERN_SIZE;
+	const luma = (rgba: Uint8Array, x: number, y: number) => {
+		const i = (Math.round(y) * w + Math.round(x)) * 4;
+		return 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+	};
+	const dark = (x: number, y: number) => luma(open, x, y) - luma(shaded, x, y);
+	const px = (p: number[]) => {
+		const [x, y] = onFrame(LANTERN, LANTERN_SIZE, p);
+		return [x * w, y * h];
+	};
+	const [mx, my] = px([50.8, LEVEL, 182.1]);
+	let sum = 0;
+	for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) sum += dark(mx + dx, my + dy);
+	const steps = [
+		[52.0, LEVEL, 186.9],
+		[48.7, LEVEL, 187.6],
+		[53.9, LEVEL, 184.8],
+	].map((end) => {
+		const [ex, ey] = px(end);
+		const line = Array.from({ length: 101 }, (_, k) =>
+			dark(mx + ((ex - mx) * k) / 100, my + ((ey - my) * k) / 100),
+		);
+		const range = Math.max(...line) - Math.min(...line);
+		const most = Math.max(...line.slice(1).map((d, k) => Math.abs(d - line[k])));
+		return most / Math.max(range, 1e-3);
+	});
+	return { middle: sum / 49, steps };
+}
+
 describe.skipIf(!found)("WaterEffect at Cliffside Haven's garden pond", () => {
 	let back = () => undefined as void;
 	const haven = found ? havenOnce() : null;
@@ -259,6 +302,29 @@ describe.skipIf(!found)("WaterEffect at Cliffside Haven's garden pond", () => {
 			const m = all[k];
 			judge(m, style);
 		}
+	}, 900_000);
+
+	it("draws the lantern's shadow on Anime's water soft and dark, not the bed's stepped one", async () => {
+		const h = haven;
+		if (!h) throw new Error("no adapter");
+		const v = await viewOf(...LANTERN_SIZE, h.scene, 21);
+		v.view.setTerrain(h.blocks);
+		v.view.setWaterLook(h.look);
+		(v.view as unknown as { water: { clock: number } }).water.clock = 7;
+		v.view.setWater(h.water);
+		const lit = havenLighting([["WaterEffect", { WaterStyle: "Anime" }]]);
+		const shaded = await v.frame(lit, LANTERN);
+		const open = await v.frame({ ...lit, sunShadows: false }, LANTERN);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		savePng("pond-lantern-anime", shaded, ...LANTERN_SIZE);
+		const { middle, steps } = lanternShadow(shaded, open);
+		note("pond-lantern.txt", [JSON.stringify({ middle, steps })]);
+		// Dark in its middle: the water's own shaded and the bed seen through
+		// it darkened with it. Before, the bed's shadow alone: 19.
+		expect(middle).toBeGreaterThan(55);
+		// Soft out of it: before, the bed's stepped edge, 0.55 to 0.77 of it in one step.
+		for (const s of steps) expect(s).toBeLessThan(0.25);
 	}, 900_000);
 
 	it("draws Anime so at Level 25", async () => {

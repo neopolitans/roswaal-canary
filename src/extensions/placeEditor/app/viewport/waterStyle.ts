@@ -133,7 +133,30 @@ export function waterStyleUniforms(water: WaterState, page: WaterPage | null): F
 const SHALLOW_CLEAR = 0.55;
 const SHALLOW_LOOK = 1 - Math.exp(-3 / DEEP_STUDS);
 
+/**
+ * How far a style's water blurs the sun's shadow on it, studs: the radius
+ * of the disc its taps are spread over (waterSunSoft). Studio's lantern
+ * shadow on Cliffside Haven's pond fades over about 1.2 studs.
+ */
+export const WATER_SHADE_STUDS = 0.75;
+
+/**
+ * The shadow's disc on the water: 16 points of a Vogel spiral, a pixel's
+ * four every fourth, from the one its place in its 2 x 2 quad gives
+ * (waterSunSoft), so the quad together reads all sixteen.
+ */
+export const WATER_SHADE_DISC: readonly (readonly [number, number])[] = Array.from(
+	{ length: 16 },
+	(_, i) => {
+		const r = Math.sqrt((i + 0.5) / 16);
+		const a = i * 2.399963;
+		return [r * Math.cos(a), r * Math.sin(a)] as const;
+	},
+);
+
 const f = (v: number) => v.toFixed(4);
+const disc = (vec: string) =>
+	WATER_SHADE_DISC.map(([x, y]) => `${vec}(${f(x)}, ${f(y)})`).join(", ");
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 /**
@@ -244,6 +267,48 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 	let star = smoothstep(0.0, max(fp * 3.0 / len, 0.05), arms);
 	return star * step(h.y, dense) * (1.0 - smoothstep(0.15, 0.35, fp));
 }
+var<private> WATER_DISC: array<vec2f, 16> = array<vec2f, 16>(${disc("vec2f")});
+// The sun's share at the water's top, p, its surface's normal n, from pixel
+// \`px\`: the sharp cascades' map read four times over a disc
+// WATER_SHADE_STUDS across, whatever the level's own lookup, the quad's four
+// pixels each their own four of WATER_DISC; past them the level's own, soft
+// already. The quad's mean is taken after (quadMean).
+fn waterSunSoft(p: vec3f, n: vec3f, px: vec2f) -> f32 {
+	if (skyU.info.w < 0.5 || cascU.texel.w > 1.5 || dot(n, u.sun.xyz) <= 0.0) { return 1.0; }
+	let d = length(p - u.camPos.xyz);
+	if (cascU.texel.w < 0.5 || d >= cascU.far.z) { return sunSees(p, n); }
+	if (cascU.fade.y > 0.0 && d >= cascU.fade.y) { return 1.0; }
+	let k = select(select(2, 1, d < cascU.far.y), 0, d < cascU.far.x);
+	let texel = cascU.texel[k];
+	let l = normalize(u.sun.xyz);
+	let slope = sqrt(max(1.0 - dot(n, l) * dot(n, l), 0.0));
+	let c = cascU.views[k] * vec4f(p + n * texel * (0.5 + slope), 1.0);
+	let uv = vec2f(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+	let r = max(${f(WATER_SHADE_STUDS)} / texel, 1.5) / f32(textureDimensions(sunMaps).x);
+	let q = u32(px.x) % 2u + (u32(px.y) % 2u) * 2u;
+	// Each written out, as everything in a style's shader (watereffect.test.ts).
+	let z = c.z - 0.00005;
+	let seen =
+		(textureSampleCompareLevel(sunMaps, skyCompare, uv + WATER_DISC[q] * r, k, z) +
+			textureSampleCompareLevel(sunMaps, skyCompare, uv + WATER_DISC[q + 4u] * r, k, z) +
+			textureSampleCompareLevel(sunMaps, skyCompare, uv + WATER_DISC[q + 8u] * r, k, z) +
+			textureSampleCompareLevel(sunMaps, skyCompare, uv + WATER_DISC[q + 12u] * r, k, z)) *
+		0.25;
+	if (cascU.fade.y > 0.0) {
+		return mix(seen, 1.0, clamp((d - cascU.fade.x) / max(cascU.fade.y - cascU.fade.x, 0.001), 0.0, 1.0));
+	}
+	return seen;
+}
+// The mean of \`v\` over the pixel's 2 x 2 quad, from its fine derivatives:
+// the water's shadow, each pixel's four taps the quad's sixteen.
+fn quadMean(v: f32, px: vec2f) -> f32 {
+	let sx = select(-1.0, 1.0, u32(px.x) % 2u == 0u);
+	let sy = select(-1.0, 1.0, u32(px.y) % 2u == 0u);
+	let dx = dpdxFine(v);
+	let dy = dpdyFine(v);
+	let dxy = dpdxFine(dy);
+	return v + 0.5 * (sx * dx + sy * dy) + 0.25 * sx * sy * dxy;
+}
 @fragment fn fsWaterStyled(i: WOut) -> @location(0) vec4f {
 	let raw = styleWaves(i.world.xz);
 	// The waves tilt a style's surface less than the water's own: its shapes stay flat.
@@ -292,6 +357,16 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 	// Studs from the camera across the water: Sketched's strokes run round it, across the view.
 	let across = length(u.camPos.xz - i.world.xz);
 	let facross = fwidth(across);
+	// The sun's share at the water's top, soft (waterSunSoft), the quad's mean;
+	// and the share of its light that leaves it in it, as a matt surface's.
+	// Its colour and highlights are darkened by it, and what is seen through
+	// it too (below).
+	let flat = normalize(i.normal);
+	let sh = clamp(quadMean(waterSunSoft(i.world, flat, i.clip.xy), i.clip.xy), 0.0, 1.0);
+	let fill = u.ambient.rgb + vec3f(u.fog.w, u.fogColour.w, u.hazeColour.w);
+	let sunOn = u.sunColour.rgb * max(dot(flat, u.sun.xyz), 0.0);
+	let lumW = vec3f(0.2126, 0.7152, 0.0722);
+	let sunShade = (dot(fill, lumW) + dot(sunOn, lumW) * sh) / max(dot(fill + sunOn, lumW), 1e-4);
 	if (below) {
 		// Looking up through it, as the water's own: the deep colour past the circle of sky.
 		let through = smoothstep(0.62, 0.72, cosv);
@@ -370,6 +445,7 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 		} else {
 			glint = glint * ws.sparkle.z;
 		}
+		glint = glint * sh;
 		let outer = smoothstep(0.75, 0.8, glint) * (1.0 - foam);
 		let inner = smoothstep(1.1, 1.15, glint) * (1.0 - foam);
 		col = mix(mix(col, vec3f(0.9, 0.97, 1.0), outer), vec3f(1.0), inner);
@@ -429,15 +505,21 @@ fn wsStar(p: vec2f, fp: f32, clock: f32, dense: f32) -> f32 {
 		let paper = inkLine(e, stop, fsoft) * hasFoam;
 		col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
 		// Lifted to the paper where the sky or the sun shows, the sun's broken by the grain.
-		col = mix(col, ws.paper.rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5 * (0.3 + 1.4 * g)) * 0.6);
+		col = mix(col, ws.paper.rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * sh * 0.5 * (0.3 + 1.4 * g)) * 0.6);
 		col = col * (1.0 - 0.1 * (g - 0.5));
 		col = mix(col, mix(ws.paper.rgb, ws.foam.rgb, 0.5), paper);
 		cover = max(mix(0.55, 0.95, a) * body, paper);
 	}
 	col = mix(col, ws.ink.rgb, ink);
-	var c = col * lit + glow;
+	var c = col * lit * sunShade + glow;
 	c = air(c, d, i.world.y);
-	return vec4f(waterView(display(c), -1.0), clamp(cover * shown, 0.0, 1.0));
+	// What is seen through it darkened where it is shaded, by its share of
+	// the light on the display's scale (Studio's shaded water is about a third
+	// as bright as its lit), drawn over by black so much: the shadow one soft
+	// shape, and the bed's own, sharp, little seen through it.
+	let a0 = clamp(cover * shown, 0.0, 1.0);
+	let a1 = 1.0 - (1.0 - a0) * (1.0 - (1.0 - sunShade) * shown);
+	return vec4f(waterView(display(c), -1.0) * (a0 / max(a1, 1e-4)), a1);
 }`;
 
 /**
@@ -525,6 +607,33 @@ float wsStar(vec2 p, float fp, float clock, float dense) {
 	float star = smoothstep(0.0, max(fp * 3.0 / len, 0.05), arms);
 	return star * step(h.y, dense) * (1.0 - smoothstep(0.15, 0.35, fp));
 }
+// As WebGpuView's, but the same eight taps in every pixel, four where the
+// first four agree (POISSON, as cascadeSees): no quad's mean, since WebGL2's
+// derivatives may be the quad's coarse ones.
+float waterSunSoft(vec3 p, vec3 n) {
+	if (skyInfo.w < 0.5 || cascTexel.w > 1.5 || dot(n, L[0].xyz) <= 0.0) return 1.0;
+	float d = length(p - L[6].xyz);
+	if (cascTexel.w < 0.5 || d >= cascFar.z) return sunSees(p, n);
+	if (cascFade.y > 0.0 && d >= cascFade.y) return 1.0;
+	int k = d < cascFar.x ? 0 : d < cascFar.y ? 1 : 2;
+	float texel = cascTexel[k];
+	vec3 l = normalize(L[0].xyz);
+	float slope = sqrt(max(1.0 - dot(n, l) * dot(n, l), 0.0));
+	vec3 c = (cascViews[k] * vec4(p + n * texel * (0.5 + slope), 1.0)).xyz * 0.5 + 0.5;
+	float r = max(${f(WATER_SHADE_STUDS)} / texel, 1.5) / float(textureSize(sunMaps, 0).x);
+	vec4 at = vec4(c.xy, float(k), c.z - 0.00005);
+	vec4 o4 = vec4(r, r, 0.0, 0.0);
+	float seen = texture(sunMaps, at + POISSON[0].xyxx * o4) + texture(sunMaps, at + POISSON[1].xyxx * o4) +
+		texture(sunMaps, at + POISSON[2].xyxx * o4) + texture(sunMaps, at + POISSON[3].xyxx * o4);
+	if (seen < 0.001 || seen > 3.999) seen *= 0.25;
+	else {
+		seen += texture(sunMaps, at + POISSON[4].xyxx * o4) + texture(sunMaps, at + POISSON[5].xyxx * o4) +
+			texture(sunMaps, at + POISSON[6].xyxx * o4) + texture(sunMaps, at + POISSON[7].xyxx * o4);
+		seen *= 0.125;
+	}
+	if (cascFade.y > 0.0) return mix(seen, 1.0, clamp((d - cascFade.x) / max(cascFade.y - cascFade.x, 0.001), 0.0, 1.0));
+	return seen;
+}
 void main() {
 #ifdef LOG_DEPTH
 	gl_FragDepth = logDepth();
@@ -569,6 +678,12 @@ void main() {
 	vec2 fr = fwidth(raw);
 	float round_ = length(L[6].xz - vWorld.xz);
 	float fround = fwidth(round_);
+	vec3 flatN = normalize(vNormal);
+	float sh = waterSunSoft(vWorld, flatN);
+	vec3 fill = L[2].rgb + vec3(L[8].w, L[9].w, L[10].w);
+	vec3 sunOn = L[1].rgb * max(dot(flatN, L[0].xyz), 0.0);
+	vec3 lumW = vec3(0.2126, 0.7152, 0.0722);
+	float sunShade = (dot(fill, lumW) + dot(sunOn, lumW) * sh) / max(dot(fill + sunOn, lumW), 1e-4);
 	if (below) {
 		float through = smoothstep(0.62, 0.72, cosv);
 		vec3 outDir = refract(-v, n, 1.33);
@@ -629,6 +744,7 @@ void main() {
 	} else {
 		glint = glint * WS[8].z;
 	}
+	glint *= sh;
 	float outer = smoothstep(0.75, 0.8, glint) * (1.0 - foam);
 	float inner = smoothstep(1.1, 1.15, glint) * (1.0 - foam);
 	col = mix(mix(col, vec3(0.9, 0.97, 1.0), outer), vec3(1.0), inner);
@@ -679,13 +795,15 @@ void main() {
 	float stop = max(w * (0.75 + (g - 0.5) * brk * 1.25), fe * 2.0);
 	float paper = inkLine(e, stop, fsoft) * hasFoam;
 	col = col * (1.0 - 0.35 * exp(-max(e - stop, 0.0) / (0.35 + w * 0.25)) * (1.0 - paper) * hasFoam);
-	col = mix(col, WS[4].rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * 0.5 * (0.3 + 1.4 * g)) * 0.6);
+	col = mix(col, WS[4].rgb, smoothstep(0.4, 0.55, sheenAt * 0.8 + spec * sh * 0.5 * (0.3 + 1.4 * g)) * 0.6);
 	col = col * (1.0 - 0.1 * (g - 0.5));
 	col = mix(col, mix(WS[4].rgb, WS[2].rgb, 0.5), paper);
 	cover = max(mix(0.55, 0.95, a) * body, paper);
 #endif
 	col = mix(col, WS[3].rgb, ink);
-	vec3 c = col * lit + glow;
+	vec3 c = col * lit * sunShade + glow;
 	c = air(c, d, vWorld.y);
-	o = vec4(waterView(display(c)), clamp(cover * shown, 0.0, 1.0));
+	float a0 = clamp(cover * shown, 0.0, 1.0);
+	float a1 = 1.0 - (1.0 - a0) * (1.0 - (1.0 - sunShade) * shown);
+	o = vec4(waterView(display(c)) * (a0 / max(a1, 1e-4)), a1);
 }`;

@@ -467,7 +467,13 @@ function cardHtml(card: LayoutCard, art: ToolbarArt, preview?: PreviewOptions): 
 const INTRO_HEAD = {
 	open: { name: "Open menu", what: "A folder, a zip or a place." },
 	fresh: { name: "New", what: "A new project." },
-	more: { name: "More", what: "Exporting, starting again, the start page and the other windows." },
+	more: {
+		name: "More",
+		what: "Settings, the open project's Export and Start again, and the other windows.",
+	},
+	search: { name: "Search", what: "Projects and examples, by name or tag." },
+	filter: { name: "Filter", what: "Only those with a tag." },
+	settings: { name: "Settings", what: "Settings, over the panel." },
 	example: { name: "Example", what: "Its pictures and what it is, before it opens." },
 } satisfies Record<string, LayoutPart>;
 
@@ -530,16 +536,32 @@ function introHtml(card: Extract<LayoutCard, { t: "intro" }>, art: ToolbarArt): 
 			menuHtml(sections, art) +
 			`</div>`
 		: "";
-	const menuButton = (text: string, part: LayoutPart, on = false) =>
-		`<button type="button" class="tb with-icon${on ? " on" : ""}"${INERT}${tie(part)}>` +
-		`${text}${glyphHtml("chevron", 14, art)}</button>`;
+	const button = (inner: string, part: LayoutPart, cls: string, on = false) =>
+		`<button type="button" class="tb ${cls}${on ? " on" : ""}"${INERT}${tie(part)}>${inner}</button>`;
+	const label = (text: string) => `<span class="intro-label">${text}</span>`;
 	return (
 		`<div class="intro-backdrop" style="position:absolute;inset:0"><div class="intro-panel">` +
-		`<header class="intro-head"><span class="logo">${markAt(22, art, card.tint)}Roswaal</span>` +
-		`<span class="version">${escapeXml(art.version)}</span><span style="flex:1"></span>` +
-		`<div style="position:relative;display:inline-flex">${menuButton("Open", INTRO_HEAD.open, !!card.menu)}${menu}</div>` +
-		`<button type="button" class="tb icon-only intro-new"${INERT}${tie(INTRO_HEAD.fresh)}>${glyphHtml("plus", 18, art)}</button>` +
-		`${menuButton("More", INTRO_HEAD.more)}<button type="button" class="tb intro-done"${INERT}>Done</button></header>` +
+		`<header class="intro-head"><span class="intro-brand"><span class="logo">${markAt(22, art, card.tint)}` +
+		`<span class="intro-name">Roswaal</span></span><span class="version">${escapeXml(art.version)}</span></span>` +
+		`<div class="intro-find in-bar"><label class="intro-search"${tie(INTRO_HEAD.search)}>${glyphHtml("search", 16, art)}` +
+		`<input${INERT} readonly placeholder="Search projects and examples" style="pointer-events:none"></label>` +
+		button(glyphHtml("filter", 16, art), INTRO_HEAD.filter, "icon-only intro-filter") +
+		`</div><div class="intro-actions"><div style="position:relative;display:inline-flex">` +
+		button(
+			`${glyphHtml("folderOpen", 16, art)}${label("Open")}${glyphHtml("chevron", 14, art)}`,
+			INTRO_HEAD.open,
+			"with-icon intro-open",
+			!!card.menu,
+		) +
+		`${menu}</div>` +
+		button(
+			`${glyphHtml("plus", 16, art)}${label("New")}`,
+			INTRO_HEAD.fresh,
+			"with-icon intro-new",
+		) +
+		button(glyphHtml("more", 18, art), INTRO_HEAD.more, "with-icon intro-more") +
+		`</div>${button(glyphHtml("settings", 16, art), INTRO_HEAD.settings, "icon-only intro-settings")}` +
+		`<button type="button" class="tb primary intro-done"${INERT}>Done</button></header>` +
 		`<div class="intro-body" style="overflow:hidden">${shelf(card.tint ? "In this browser" : "Recent", mine)}` +
 		`${shelf("Examples", exampleTilesHtml())}</div></div></div>`
 	);

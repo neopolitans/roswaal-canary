@@ -875,6 +875,11 @@ export function App() {
 	const [introOpen, setIntroOpen] = useState(
 		OPENED_FOR_PICKER || (IS_STATIC_HOST && !readPreferences().showLastProject),
 	);
+	// Started at the gallery on the website, before a project is chosen: there
+	// is none to go back to, so its Done is Back, to the front page.
+	const [introAtStart, setIntroAtStart] = useState(
+		!OPENED_FOR_PICKER && IS_STATIC_HOST && !readPreferences().showLastProject,
+	);
 	// A file dropped on the canvas, once we know where it lives in the DataModel
 	// and therefore what can usefully be made from it.
 	const [dropMenu, setDropMenu] = useState<{
@@ -3383,7 +3388,15 @@ export function App() {
 							if (IS_STATIC_HOST) void openHome();
 							else setProject(null);
 						}}
-						onClose={() => setIntroOpen(false)}
+						onClose={() => {
+							setIntroOpen(false);
+							setIntroAtStart(false);
+						}}
+						onSettings={() => {
+							setSettingsAt({ tab: "workspace", mark: "showLastProject" });
+							setSettingsOpen(true);
+						}}
+						onBack={introAtStart ? () => void openHome() : undefined}
 						facts={{
 							target: project.config.target,
 							place: Boolean(project.place),

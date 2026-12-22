@@ -171,7 +171,13 @@ export function DocsPage() {
 					</ToolGroup>
 				</header>
 
-				{introOpen && <IntroPanel surface="docs" onClose={() => setIntroOpen(false)} />}
+				{introOpen && (
+					<IntroPanel
+						surface="docs"
+						onClose={() => setIntroOpen(false)}
+						onSettings={() => setSettingsOpen(true)}
+					/>
+				)}
 
 				{/* Tapping beside the drawer puts it away, as on the static site.
 			    Here rather than inside the body, which `DocsView` draws. */}

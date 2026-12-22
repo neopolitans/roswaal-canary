@@ -291,10 +291,23 @@ interface MenuButtonProps {
 	align?: ButtonAnchor["align"];
 	/** Classes on the button besides its own: the Build button's arrow. */
 	className?: string;
+	/** Classes on the menu: the projects gallery's, a sheet on a phone. */
+	menuClassName?: string;
+	/** The chevron after the label. Off for a button that is a glyph alone, as More's ⋯. */
+	chevron?: boolean;
 }
 
 /** A toolbar button with a menu hanging from it. */
-export function MenuButton({ label, title, sections, side, align, className }: MenuButtonProps) {
+export function MenuButton({
+	label,
+	title,
+	sections,
+	side,
+	align,
+	className,
+	menuClassName,
+	chevron = true,
+}: MenuButtonProps) {
 	const [button, setButton] = useState<HTMLButtonElement | null>(null);
 	// Opened by a key press, which reaches `onClick` with no pointer behind
 	// it (`detail` 0): the first entry takes focus, as a native menu's does.
@@ -311,13 +324,14 @@ export function MenuButton({ label, title, sections, side, align, className }: M
 				onClick={(e) => setOpen((was) => (was ? null : { byKey: e.detail === 0 }))}
 			>
 				{label}
-				<Icon name="chevron" size={14} />
+				{chevron && <Icon name="chevron" size={14} />}
 			</button>
 			{open && button && (
 				<Menu
 					at={{ element: button, side, align }}
 					label={title}
 					sections={sections}
+					className={menuClassName}
 					focusFirst={open.byKey}
 					onClose={() => setOpen(null)}
 				/>

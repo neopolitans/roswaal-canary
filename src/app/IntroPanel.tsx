@@ -35,7 +35,7 @@ import { EXAMPLE_PICTURES } from "./examplePictures.js";
 import { chooseFolder } from "./folderDialog.js";
 import { type RememberedFolder, useHostCan } from "./host.js";
 import { Icon } from "./icons.jsx";
-import { MenuButton } from "./Menu.jsx";
+import { MenuButton, MenuSurface } from "./Menu.jsx";
 import type { MenuSection } from "./menuModel.js";
 import { ProjectTags, ProjectTile } from "./ProjectTile.jsx";
 import { type EditorOpener, liveEditorOpener, switchMode, whenEditorOpens } from "./pageHost.jsx";
@@ -114,9 +114,40 @@ export interface IntroPanelProps {
 	open?: MenuSection[];
 	onNew?: () => void;
 	more?: MenuSection[];
+	/** Settings, opened over the gallery. */
+	onSettings?: () => void;
+	/**
+	 * Where there is no project to go back to (the website, started at the
+	 * gallery): Done is Back, to this, and More has no This project.
+	 */
+	onBack?: () => void;
 	/** File inputs those need, which outlast the menu that presses them. */
 	children?: ReactNode;
 	onClose: () => void;
+}
+
+/** The width from which the search sits in the top bar; under it on its own row. */
+const SEARCH_IN_BAR = "(min-width: 760px)";
+/** A phone: Open, New and More in a bar at the foot, their menus as sheets. */
+const PHONE = "(max-width: 599px)";
+
+/** Whether a media query holds, kept up to date. */
+function useMatches(query: string): boolean {
+	const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(query).matches);
+	useEffect(() => {
+		if (typeof matchMedia !== "function") return;
+		const list = matchMedia(query);
+		const change = () => setOn(list.matches);
+		change();
+		list.addEventListener("change", change);
+		return () => list.removeEventListener("change", change);
+	}, [query]);
+	return on;
+}
+
+/** A tile's tags a filter offers: its kind and what is in it, not its counts. */
+function filterTags(kind: string | undefined, tags: readonly string[] = []): string[] {
+	return [...(kind ? [kind] : []), ...tags.filter((tag) => !/^\d/.test(tag))];
 }
 
 /** What to say when there is nothing to list: how a project is opened, or where. */
@@ -146,6 +177,14 @@ export function IntroPanel(props: IntroPanelProps) {
 	const [gone, setGone] = useState<string | null>(null);
 	// Roots taken off the list in this panel, so the tile goes at once.
 	const [dropped, setDropped] = useState<string[]>([]);
+	// What the search and the filter keep.
+	const [query, setQuery] = useState("");
+	const [tag, setTag] = useState<string | null>(null);
+	const [filterButton, setFilterButton] = useState<HTMLButtonElement | null>(null);
+	const [filterOpen, setFilterOpen] = useState(false);
+	const wide = useMatches(SEARCH_IN_BAR);
+	const phone = useMatches(PHONE);
+	const roomy = useMatches("(min-width: 1000px)");
 
 	useEffect(() => {
 		// The website has them all, as downloads.
@@ -184,13 +223,13 @@ export function IntroPanel(props: IntroPanelProps) {
 	// Escape closes the example's sheet, and then the panel.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || busy) return;
+			if (e.key !== "Escape" || busy || filterOpen) return;
 			if (sheet) setSheet(null);
 			else onClose();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose, sheet, busy]);
+	}, [onClose, sheet, busy, filterOpen]);
 
 	// Open a project from whichever window this is.
 	//
@@ -248,6 +287,46 @@ export function IntroPanel(props: IntroPanelProps) {
 	};
 	const demos = DEMO_PROJECTS.filter((one) => IS_STATIC_HOST || demoRoots[one.dir] !== undefined);
 
+	// The search and the filter: a tile stays when its name or a tag holds the
+	// search, and it has the tag picked.
+	const words = query.trim().toLowerCase();
+	const kept = (name: string, kind: string | undefined, tags?: readonly string[]) => {
+		const all = filterTags(kind, tags);
+		if (tag && !all.includes(tag)) return false;
+		return (
+			!words ||
+			[name, ...(tags ?? []), ...(kind ? [kind] : [])].join(" ").toLowerCase().includes(words)
+		);
+	};
+	const lookOf = (root: string): ProjectFacts & Partial<ProjectLook> =>
+		root === current && facts ? facts : (looks[root] ?? {});
+	const kindName = (kind: ReturnType<typeof projectKind>) => (kind ? KIND_LABEL[kind] : undefined);
+	const ownFacts = facts ?? {};
+	const ownShown =
+		own && kept(projectName(own), kindName(projectKind(ownFacts)), projectTags(ownFacts));
+	const offeredShown = offered.filter((folder) => kept(folder.name, undefined));
+	const listedShown = listed.filter((root) => {
+		const look = lookOf(root);
+		return kept(projectName(root), kindName(projectKind(look)), projectTags(look));
+	});
+	const demosShown = demos.filter((demo) => kept(demo.name, KIND_LABEL[demo.kind], demo.tags));
+	const mineShown = (ownShown ? 1 : 0) + offeredShown.length + listedShown.length;
+	// Every tag a tile here has, kinds first, for the filter.
+	const tagsHere = [
+		...new Set([
+			...(own ? filterTags(kindName(projectKind(ownFacts)), projectTags(ownFacts)) : []),
+			...listed.flatMap((root) => {
+				const look = lookOf(root);
+				return filterTags(kindName(projectKind(look)), projectTags(look));
+			}),
+			...demos.flatMap((demo) => filterTags(KIND_LABEL[demo.kind], demo.tags)),
+		]),
+	];
+	const kinds = Object.values(KIND_LABEL);
+	tagsHere.sort((a, b) => Number(!kinds.includes(a)) - Number(!kinds.includes(b)));
+	const nothing = (what: string) =>
+		`Nothing here${words ? ` matching “${query.trim()}”` : ""}${tag ? `${words ? " and" : ""} tagged ${tag}` : ""}.${what}`;
+
 	/**
 	 * Opens an example.
 	 *
@@ -295,8 +374,22 @@ export function IntroPanel(props: IntroPanelProps) {
 		</button>
 	);
 	const more: MenuSection[] = [
-		...(props.more ?? []),
 		{
+			entries: [
+				props.onSettings && {
+					label: "Settings…",
+					icon: "settings",
+					run: props.onSettings,
+				},
+			],
+		},
+		// The open project's: none where there is no project to go back to.
+		...(props.onBack ? [] : (props.more ?? [])).map((section) => ({
+			...section,
+			label: section.label ?? "This project",
+		})),
+		{
+			label: "Go to",
 			entries: [
 				...OTHERS[surface].map((page) => ({
 					label: SURFACE_NAME[page],
@@ -323,35 +416,172 @@ export function IntroPanel(props: IntroPanelProps) {
 		},
 	];
 
+	const find = (
+		<div className={cx("intro-find", wide && "in-bar")}>
+			<label className="intro-search">
+				<Icon name="search" size={16} />
+				<input
+					type="search"
+					value={query}
+					placeholder={roomy || !wide ? "Search projects and examples" : "Search"}
+					aria-label="Search projects and examples"
+					onChange={(e) => setQuery(e.target.value)}
+				/>
+			</label>
+			{tag && roomy && (
+				<span className="intro-tag">
+					{tag}
+					<button type="button" aria-label="Clear the filter" onClick={() => setTag(null)}>
+						<Icon name="close" size={11} />
+					</button>
+				</span>
+			)}
+			<button
+				ref={setFilterButton}
+				type="button"
+				className={cx("tb icon-only intro-filter", filterOpen && "on")}
+				title={tag ? `Filter by tag: ${tag}` : "Filter by tag"}
+				aria-label={tag ? `Filter by tag: ${tag}` : "Filter by tag"}
+				aria-haspopup="menu"
+				aria-expanded={filterOpen}
+				onClick={() => setFilterOpen((was) => !was)}
+			>
+				<Icon name="filter" size={16} />
+				{tag && <i className="intro-dot" />}
+			</button>
+		</div>
+	);
+
 	return (
 		<div className="intro-backdrop">
 			<div className="intro-panel" role="dialog" aria-label="Projects">
 				<header className="intro-head">
-					<span className="logo">
-						<MarkedLogo height={22} title="Roswaal" />
-						Roswaal
+					<span className="intro-brand">
+						<span className="logo">
+							<MarkedLogo height={22} title="Roswaal" />
+							<span className="intro-name">Roswaal</span>
+						</span>
+						<span className="version">{VERSION}</span>
 					</span>
-					<span className="version">{VERSION}</span>
-					<span style={{ flex: 1 }} />
-					{props.open && (
-						<MenuButton label="Open" title="Open a project" align="end" sections={props.open} />
-					)}
-					{props.onNew && (
+					{wide ? find : <span className="intro-gap" />}
+					<div className="intro-actions">
+						{props.open && (
+							<MenuButton
+								label={
+									<>
+										<Icon name="folderOpen" size={16} />
+										<span className="intro-label">Open</span>
+									</>
+								}
+								title="Open a project"
+								align="end"
+								side={phone ? "above" : "below"}
+								className="intro-open"
+								menuClassName="intro-menu"
+								chevron={!phone && roomy}
+								sections={props.open}
+							/>
+						)}
+						{props.onNew && (
+							<button
+								type="button"
+								className="tb with-icon intro-new"
+								title="New project…"
+								aria-label="New project…"
+								onClick={props.onNew}
+							>
+								<Icon name="plus" size={16} />
+								<span className="intro-label">New</span>
+							</button>
+						)}
+						<MenuButton
+							label={
+								<>
+									<Icon name="more" size={18} />
+									<span className="intro-label intro-phone-label">More</span>
+								</>
+							}
+							title="More"
+							align="end"
+							side={phone ? "above" : "below"}
+							className="intro-more"
+							menuClassName="intro-menu"
+							chevron={false}
+							sections={more}
+						/>
+					</div>
+					{props.onSettings && (
 						<button
 							type="button"
-							className="tb icon-only intro-new"
-							title="New project…"
-							aria-label="New project…"
-							onClick={props.onNew}
+							className="tb icon-only intro-settings"
+							title="Settings"
+							aria-label="Settings"
+							onClick={props.onSettings}
 						>
-							<Icon name="plus" size={18} />
+							<Icon name="settings" size={16} />
 						</button>
 					)}
-					<MenuButton label="More" title="More" align="end" sections={more} />
-					<button type="button" className="tb intro-done" onClick={onClose}>
-						Done
-					</button>
+					{props.onBack ? (
+						<button
+							type="button"
+							className="tb primary with-icon intro-done"
+							title="Back to the front page"
+							onClick={props.onBack}
+						>
+							<Icon name="back" size={16} />
+							Back
+						</button>
+					) : (
+						<button
+							type="button"
+							className={cx("tb primary intro-done", phone && "icon-only")}
+							title="Done: back to the project"
+							aria-label="Done"
+							onClick={onClose}
+						>
+							{phone ? <Icon name="close" size={18} /> : "Done"}
+						</button>
+					)}
 				</header>
+				{!wide && find}
+				{filterOpen && filterButton && (
+					<MenuSurface
+						at={{ element: filterButton, side: "below", align: "end" }}
+						label="Filter by tag"
+						className="intro-filter-menu intro-menu"
+						onClose={() => setFilterOpen(false)}
+					>
+						<div className="menu-label">Show</div>
+						<div className="intro-chips">
+							{[null, ...tagsHere].map((one) => (
+								<button
+									key={one ?? "all"}
+									type="button"
+									className="intro-chip"
+									aria-pressed={tag === one}
+									onClick={() => {
+										setTag(one);
+										if (phone) setFilterOpen(false);
+									}}
+								>
+									{one ?? "All"}
+								</button>
+							))}
+						</div>
+						<div className="intro-chips-foot">
+							<button
+								type="button"
+								className="tb"
+								onClick={() => {
+									setTag(null);
+									setFilterOpen(false);
+								}}
+							>
+								Clear
+							</button>
+						</div>
+					</MenuSurface>
+				)}
 				{props.children}
 
 				<div className="intro-body">
@@ -359,8 +589,9 @@ export function IntroPanel(props: IntroPanelProps) {
 					{mine > 0 && (
 						<section className="intro-shelf">
 							<h2>{IS_STATIC_HOST ? "In this browser" : "Recent"}</h2>
+							{mineShown === 0 && <p className="intro-none">{nothing("")}</p>}
 							<div className="project-grid">
-								{own && (
+								{own && ownShown && (
 									<ProjectTile
 										name={projectName(own)}
 										note="Open now"
@@ -371,7 +602,7 @@ export function IntroPanel(props: IntroPanelProps) {
 										onOpen={onClose}
 									/>
 								)}
-								{offered.map((folder) => (
+								{offeredShown.map((folder) => (
 									<ProjectTile
 										key={folder.id}
 										name={folder.name}
@@ -396,9 +627,8 @@ export function IntroPanel(props: IntroPanelProps) {
 										})}
 									/>
 								))}
-								{listed.map((root) => {
-									const look: ProjectFacts & Partial<ProjectLook> =
-										root === current && facts ? facts : (looks[root] ?? {});
+								{listedShown.map((root) => {
+									const look = lookOf(root);
 									const missing = look.exists === false || look.directory === false;
 									const at = openedAt(root);
 									return (
@@ -441,8 +671,9 @@ export function IntroPanel(props: IntroPanelProps) {
 					{demos.length > 0 && (
 						<section className="intro-shelf">
 							<h2>Examples</h2>
+							{demosShown.length === 0 && <p className="intro-none">{nothing("")}</p>}
 							<div className="project-grid">
-								{demos.map((demo) => (
+								{demosShown.map((demo) => (
 									<ProjectTile
 										key={demo.dir}
 										name={demo.name}

@@ -18175,10 +18175,203 @@ p.licence-meta,
 	color: var(--fg);
 }
 
+.intro-brand {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+}
+
+/* Lifted to sit on the mark's centre line: a line box keeps room under the
+   letters for descenders, which "Roswaal" has none of, so centred boxes
+   left the word 1 px low (measured on its ink, 22 Dec 2026). */
+.intro-name {
+	position: relative;
+	top: -1px;
+}
+
+/* The version in a rounded outline, its text lifted inside it for the same reason. */
 .intro-head .version {
-	margin-left: 4px;
-	font-size: var(--text-md);
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+	height: 20px;
+	padding: 0 8px 1.4px;
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	font-size: 12px;
+	line-height: 1;
 	color: var(--fg-muted);
+}
+
+.intro-gap {
+	flex: 1;
+}
+
+/* The search and the filter: in the bar where there is room, else a row under it. */
+.intro-find {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px var(--intro-side) 6px;
+}
+
+.intro-find.in-bar {
+	flex: 1;
+	justify-content: center;
+	padding: 0 16px 0 20px;
+}
+
+.intro-search {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	max-width: 520px;
+	height: 36px;
+	padding: 0 12px;
+	background: var(--bg-input);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	color: var(--fg-muted);
+}
+
+.intro-find.in-bar .intro-search {
+	max-width: 440px;
+}
+
+.intro-search:focus-within {
+	border-color: var(--accent);
+}
+
+.intro-search input {
+	flex: 1;
+	min-width: 0;
+	background: none;
+	border: 0;
+	outline: 0;
+	color: var(--fg);
+	font: inherit;
+	font-size: 14px;
+}
+
+.intro-tag {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 6px 0 12px;
+	border-radius: 999px;
+	background: var(--fg);
+	color: var(--bg-canvas);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+.intro-tag button {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+}
+
+.intro-filter {
+	position: relative;
+	flex: none;
+}
+
+/* A tag is picked. */
+.intro-dot {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #2f7de1;
+}
+
+.intro-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.intro-phone-label {
+	display: none;
+}
+
+/* Done, in a blue that stands out from the rest of the bar's buttons. */
+.intro-head button.tb.intro-done,
+.intro-head button.tb.intro-done:hover:not(:disabled) {
+	background: #2f7de1;
+	color: #fff;
+}
+
+.intro-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	max-width: 300px;
+	padding: 4px 8px;
+}
+
+.intro-chip {
+	height: 30px;
+	padding: 0 12px;
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	background: none;
+	color: var(--fg-muted);
+	font: inherit;
+	font-size: 12.5px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.intro-chip:hover {
+	color: var(--fg);
+}
+
+.intro-chip[aria-pressed="true"] {
+	background: var(--fg);
+	border-color: var(--fg);
+	color: var(--bg-canvas);
+	font-weight: 600;
+}
+
+.intro-chips-foot {
+	display: flex;
+	justify-content: flex-end;
+	padding: 6px 8px 4px;
+}
+
+.intro-none {
+	margin: 0 0 8px;
+	font-size: 13px;
+	color: var(--fg-muted);
+}
+
+/* Open and New by their icons alone where the bar is narrower. */
+@media (max-width: 999px) {
+	.intro-label {
+		display: none;
+	}
+
+	.intro-head .tb.intro-open,
+	.intro-head .tb.intro-new {
+		width: 40px;
+		padding: 0;
+		justify-content: center;
+	}
 }
 
 .intro-head .tb {
@@ -18451,6 +18644,14 @@ p.licence-meta,
 		min-height: 44px;
 	}
 
+	.intro-search {
+		height: 44px;
+	}
+
+	.intro-chip {
+		height: 36px;
+	}
+
 	.intro-head .tb.icon-only {
 		width: 44px;
 	}
@@ -18474,6 +18675,58 @@ p.licence-meta,
 	.project-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 16px 12px;
+	}
+}
+
+@media (max-width: 599px) {
+	.intro-actions {
+		position: absolute;
+		z-index: 2;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		justify-content: space-around;
+		padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
+		background: var(--bg-panel);
+		border-top: 1px solid var(--border);
+	}
+
+	.intro-head .intro-actions .tb,
+	.intro-head .intro-actions .tb.intro-open,
+	.intro-head .intro-actions .tb.intro-new {
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		width: auto;
+		min-height: 56px;
+		background: none;
+		border-color: transparent;
+		font-size: 12px;
+	}
+
+	.intro-actions .intro-label,
+	.intro-actions .intro-phone-label {
+		display: inline;
+	}
+
+	.intro-body {
+		padding-bottom: 96px;
+	}
+
+	.menu.intro-menu {
+		left: 8px !important;
+		width: calc(100vw - 16px);
+		max-width: none;
+		border-radius: 14px;
+	}
+
+	.menu.intro-menu .menu-item {
+		padding: 11px 12px;
+		font-size: 15px;
+	}
+
+	.menu.intro-menu .intro-chips {
+		max-width: none;
 	}
 }
 

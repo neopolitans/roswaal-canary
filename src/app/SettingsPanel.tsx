@@ -1285,6 +1285,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 			<Group title="Starting">
 				<Row
+					setting="showLastProject"
 					label="Show last project on startup"
 					help="Off, Roswaal starts at the projects gallery. On, it reopens the last project."
 				>

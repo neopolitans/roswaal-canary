@@ -224,7 +224,13 @@ export function DesignerPage() {
 				</FloatingTools>
 			</div>
 
-			{introOpen && <IntroPanel surface="designer" onClose={() => setIntroOpen(false)} />}
+			{introOpen && (
+				<IntroPanel
+					surface="designer"
+					onClose={() => setIntroOpen(false)}
+					onSettings={() => setSettingsOpen(true)}
+				/>
+			)}
 
 			{notice && (
 				<div className="designer-notice failed" role="alert">

@@ -9,6 +9,27 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.18",
+		date: "2026-12-22",
+		headline:
+			"Release candidate 18: A projects gallery for every screen, with search and Settings.",
+		added: [
+			"Search the projects gallery by name or tag, and filter it by tag with the button beside the search.",
+			"Settings in the gallery: the gear beside Done, and the first entry under More.",
+		],
+		changed: [
+			"Roswaal starts at the projects gallery. To reopen the last project instead, turn on Show last project on startup in Settings (it was On opening Roswaal).",
+			"On a phone, Open, New and More sit in a bar at the foot of the gallery, and their menus open as sheets.",
+			"Done is blue. On the website, before a project is chosen, it is Back, to the front page.",
+			"More lists the open project's entries only while there is one, under This project, and the other windows under Go to.",
+		],
+		fixed: [
+			"The gallery's top bar fits a phone: Done is no longer cut off.",
+			"The gallery's menus stay on screen on an iPad.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.17",
 		date: "2026-12-21",
 		headline:
@@ -20,7 +41,6 @@ export const RELEASES_1_1: Release[] = [
 		],
 		changed: [
 			"Cliffside Haven has a second floor, a spiral stair, furnished rooms and a garden. It is an example in progress: more of it comes in later versions.",
-			"Roswaal starts at the projects gallery. To reopen the last project instead, turn on Show last project on startup in Settings (it was On opening Roswaal).",
 			"Roswaal objects, Sketchbook effect, Capture and Preview GlobalWind are on a page of their own in Settings, Experimental.",
 		],
 		fixed: [

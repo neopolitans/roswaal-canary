@@ -260,14 +260,16 @@ export function gettingStartedPage(): DocPage {
 								t: "p",
 								text:
 									`Open [the web app](${STABLE_SITE}try.html). Nothing is ` +
-									"installed: it opens on a demo project, kept in this browser, and the Roswaal mark " +
-									"is blue to say so. For an example, or to work on your own:",
+									"installed: it opens at the projects panel, with a demo project kept in this browser, " +
+									"and the Roswaal mark is blue to say so. For an example, or to work on your own:",
 							},
 							{
 								t: "walkthrough",
 								steps: [
 									{
-										text: "Click the Roswaal mark at the top left, for the projects panel.",
+										text:
+											"Later, the Roswaal mark at the top left brings you back to the projects panel. " +
+											"Search it, or filter it by tag with the button beside the search.",
 										window: WALK_EDITOR_WEB,
 										point: "The mark",
 									},
@@ -280,7 +282,7 @@ export function gettingStartedPage(): DocPage {
 									},
 									{
 										text:
-											"**+** is New project: it starts one from nothing: Rojo's three folders, a Main graph " +
+											"**New** starts a project from nothing: Rojo's three folders, a Main graph " +
 											"that prints Hello world, and a place with a baseplate and a spawn if you want " +
 											"one. It goes in place of the project kept in this browser, or into an empty " +
 											"folder in Chrome and Edge.",

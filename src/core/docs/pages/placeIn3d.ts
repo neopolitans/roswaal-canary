@@ -165,7 +165,7 @@ export function placeEditorMovingPage(): DocPage {
 					["Pick the part itself", "`Alt` or `Shift` + click, or hold a finger on it"],
 					[
 						"Pick one Model further in each time",
-						"`Alt` + click, or hold a finger on it, with **Settings › Place Editor › Alt-click** on",
+						"`Alt` + click, or hold a finger on it, with **Settings › Editing places › Alt-click** on",
 					],
 					[
 						"Add to what is picked, or take out",
@@ -300,7 +300,7 @@ export function placeEditorEditingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"The editing tools need **Settings › Place Editor › Enable Place Editing** on. " +
+					"The editing tools need **Settings › Editing places › Enable Place Editing** on. " +
 					"Importing a place, or a Rojo project with one, asks whether to view it only or to " +
 					"view and edit it.",
 			},
@@ -365,7 +365,7 @@ export function placeEditorEditingPage(): DocPage {
 					"pivot, or to the world with **Global**. Each drag is one step to undo. A finger " +
 					"takes a handle from 22 pixels away. Handles that cannot drag are grey, and the " +
 					"view says why. A picked Folder moves, turns and scales the parts and models in it " +
-					"together, about their middle; it has no pivot to edit. **Settings › Place Editor › " +
+					"together, about their middle; it has no pivot to edit. **Settings › Editing places › " +
 					"Gizmo size** draws them larger or smaller. A Locked part stays put. While a " +
 					"handle is dragged, how far it has gone shows by the pointer, above a finger: " +
 					"`+12 X` studs, `+45° Z`, a part's change of size, or `×1.50` for a model scaled whole.",

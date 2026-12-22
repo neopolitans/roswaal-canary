@@ -12,6 +12,9 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.26",
 		date: "2026-12-22",
 		headline: "Release candidate 26: the 3D view opens where you left it.",
+		changed: [
+			"Settings' Place Editor page is now Editing places, in three groups: The place, Saving and In the 3D view. The Place Editor page under Extensions keeps its switch and the renderer's settings.",
+		],
 		fixed: [
 			"The 3D view opens where you left it, after saving and reopening a place or reloading the page, instead of at the place's starting camera. Kept in this browser for each project and place.",
 		],

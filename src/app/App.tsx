@@ -1089,7 +1089,7 @@ export function App() {
 					target.studio
 						? "Studio has this place open. Its next save puts back the values it has, so close it first."
 						: "If Studio has this place open, its next save puts back the values it has.",
-					"Settings › Place Editor › Enable Place Editing turns it off again.",
+					"Settings › Editing places › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",
 			});
@@ -2212,7 +2212,7 @@ export function App() {
 			const answer = await ask({
 				kind: "form",
 				title: "Import a place",
-				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Place Editor changes this later.`,
+				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Editing places changes this later.`,
 				fields: [dataModelField(prefs.modifyDataModel)],
 				confirmLabel: "Import",
 			});

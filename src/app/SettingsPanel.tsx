@@ -96,7 +96,7 @@ const PAGES = [
 	{ id: "nodes", title: "Nodes", keeper: "browser" },
 	{ id: "workspace", title: "Workspace", keeper: "browser" },
 	// Editing a place: Workspace's DataModel switches and Graphics' Selection, until 1.1.0-rc.25.
-	{ id: "placeEditor", title: "Place Editor", keeper: "browser" },
+	{ id: "placeEditor", title: "Editing places", keeper: "browser" },
 	{ id: "themes", title: "Themes", keeper: "browser" },
 	{ id: "docs", title: "Docs", keeper: "browser" },
 	{ id: "experimental", title: "Experimental", keeper: "browser" },
@@ -1269,7 +1269,7 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Place Editor
+// Editing places
 // ---------------------------------------------------------------------------
 
 /**
@@ -1285,7 +1285,7 @@ function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
 			id="placeEditor"
 			note="Changing a place, in DataModel, Properties and the 3D view. Kept in this browser."
 		>
-			<Group title="Editing">
+			<Group title="The place">
 				<Row
 					label="Enable Place Editing"
 					setting="modifyDataModel"
@@ -1343,14 +1343,14 @@ function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
 }
 
 /**
- * An extension's settings for editing a place (`placeEditing`), as its own
- * pages draw theirs; while it is off, its switch, so they can be had back.
+ * An extension's settings for editing a place (`placeEditing`), under one
+ * heading, In the 3D view; while it is off, its switch, so they can be had back.
  */
 function ExtensionEditing({ manifest }: { manifest: ExtensionManifest }) {
 	const extension = useExtension(manifest);
 	if (!extension.on)
 		return (
-			<Group title="3D view">
+			<Group title="In the 3D view">
 				<Row
 					label={manifest.name}
 					help={`Selection and handles are the ${manifest.name}'s: turn it on for them. ${manifest.offNote}`}
@@ -1360,21 +1360,19 @@ function ExtensionEditing({ manifest }: { manifest: ExtensionManifest }) {
 			</Group>
 		);
 	return (
-		<>
-			{manifest.placeEditing?.map((group) => (
-				<Group key={group.title} title={group.title}>
-					{group.settings.map((decl) => (
-						<DeclaredSetting
-							key={decl.key}
-							decl={decl}
-							value={extension.values[decl.key]}
-							onChange={(value) => extension.set(decl.key, value)}
-							onReset={() => extension.reset(decl.key)}
-						/>
-					))}
-				</Group>
-			))}
-		</>
+		<Group title="In the 3D view">
+			{manifest.placeEditing?.flatMap((group) =>
+				group.settings.map((decl) => (
+					<DeclaredSetting
+						key={decl.key}
+						decl={decl}
+						value={extension.values[decl.key]}
+						onChange={(value) => extension.set(decl.key, value)}
+						onReset={() => extension.reset(decl.key)}
+					/>
+				)),
+			)}
+		</Group>
 	);
 }
 

@@ -69,7 +69,7 @@ export function settingsPage(): DocPage {
 						"Writing a graph, the Variables panel, function tabs, the action row, and what opens first",
 					],
 					[
-						"**Place Editor**",
+						"**Editing places**",
 						"This browser",
 						"Changing a place: Enable Place Editing, Number repeated names, Ask before deleting and Fast Export; and, while the Place Editor extension is on, the selection outline, Hidden edges, Alt-click and Gizmo size",
 					],

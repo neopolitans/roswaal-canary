@@ -612,7 +612,7 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 ];
 
 /**
- * Settings' Place Editor page: what concerns editing a place in the 3D
+ * Settings' Editing places page: what concerns editing a place in the 3D
  * view, which was under Graphics until 1.1.0-rc.25 (the author found Gizmo
  * size lost there). Declared by the extension, stored under the same keys,
  * drawn beside Enable Place Editing (`ExtensionManifest.placeEditing`).

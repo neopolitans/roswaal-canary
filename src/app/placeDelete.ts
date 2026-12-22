@@ -116,7 +116,7 @@ export async function deleteInstances(
 		one: (body: PlaceInstanceChange) => Promise<void>;
 		many: (bodies: PlaceInstanceChange[], label: string) => Promise<void>;
 		/**
-		 * Whether to ask first: Settings › Place Editor › Ask before deleting.
+		 * Whether to ask first: Settings › Editing places › Ask before deleting.
 		 * Left out, it asks. A deletion that unlinks project files' scripts
 		 * always asks, as those links are the project's, not the place's.
 		 */

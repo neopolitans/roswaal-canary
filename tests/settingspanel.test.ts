@@ -24,7 +24,7 @@ describe("the pages Settings offers", () => {
 			"Nodes",
 			"Workspace",
 			// Editing a place, from 1.1.0-rc.25: Workspace's DataModel switches and Graphics' Selection.
-			"Place Editor",
+			"Editing places",
 			"Themes",
 			"Docs",
 			"Experimental",

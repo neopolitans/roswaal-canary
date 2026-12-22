@@ -91,7 +91,7 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
-					"Turn on **Settings → Place Editor → Enable Place Editing**, or say yes when a change asks, and Properties changes " +
+					"Turn on **Settings → Editing places → Enable Place Editing**, or say yes when a change asks, and Properties changes " +
 					"values as well as showing them. Click a value to type over it, tick a box, pick from a " +
 					"list, or pick a colour from its swatch. `Enter` writes it; `Esc` puts it back. A " +
 					"value with a lock is read-only.",

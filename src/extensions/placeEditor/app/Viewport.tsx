@@ -212,7 +212,7 @@ const TOOL_HINT: Record<Tool, string> = {
 		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
 };
 /** Said by an editing tool while Enable Place Editing is off. */
-const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Place Editor";
+const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Editing places";
 
 function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);

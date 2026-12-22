@@ -341,6 +341,20 @@ export type PlaceInstanceChange =
 			by: PlaceFrame;
 	  }
 	| {
+			/** Parts and Models grown by `factor` about the world point `about`, as Studio's Scale does a model. */
+			kind: "scale";
+			index: number;
+			items: number[];
+			about: number[];
+			factor: number;
+	  }
+	| {
+			/** Frames and vectors put back exactly: what a scale's undo is. */
+			kind: "values";
+			index: number;
+			sets: { index: number; property: string; value: PlaceFrame | number[] }[];
+	  }
+	| {
 			/** Frames put back exactly: what a transform's undo is. */
 			kind: "frames";
 			index: number;

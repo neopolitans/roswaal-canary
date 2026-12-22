@@ -55,9 +55,15 @@ export function movedItems(
 	dragged?: readonly number[],
 ): number[] | null {
 	let named: readonly number[];
-	if (change.kind !== "transform" && change.kind !== "frames") return null;
+	if (
+		change.kind !== "transform" &&
+		change.kind !== "frames" &&
+		change.kind !== "scale" &&
+		change.kind !== "values"
+	)
+		return null;
 	if (dragged) named = dragged;
-	else if (change.kind === "transform") named = change.items;
+	else if (change.kind === "transform" || change.kind === "scale") named = change.items;
 	else named = change.sets.map((set) => set.index);
 	if (named.length === 0 || !named.every((index) => within(nodes, index))) return null;
 	const all = new Set(named);
@@ -102,7 +108,12 @@ export function selectionAfterStep(
 		return [...new Set(step.steps.map((each) => each.index))];
 	}
 	const change = step.change;
-	if (change.kind === "transform" || change.kind === "frames")
+	if (
+		change.kind === "transform" ||
+		change.kind === "frames" ||
+		change.kind === "scale" ||
+		change.kind === "values"
+	)
 		return movedItems(change, nodes, step.moved);
 	if (change.kind === "delete") {
 		// The instance is gone, and the answer's undo puts it back in the one

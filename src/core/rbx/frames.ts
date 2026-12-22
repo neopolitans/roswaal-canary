@@ -78,3 +78,78 @@ export function isFrame(v: unknown): v is CFrameValue {
 		a.every((x) => typeof x === "number" && Number.isFinite(x));
 	return finite(position, 3) && finite(rotation, 9);
 }
+
+/** Enum.MeshType.FileMesh. */
+const FILE_MESH = 5;
+
+/** What a scale or a `values` change may write: frames, and the vectors a scale changes. */
+export const VALUE_PROPERTIES: ReadonlySet<string> = new Set([
+	"CFrame",
+	"WorldPivotData",
+	"PivotOffset",
+	"size",
+	"Scale",
+	"Offset",
+]);
+
+/** Whether `v` reads as a Vector3: three finite numbers. */
+export function isVector3(v: unknown): v is number[] {
+	return (
+		Array.isArray(v) &&
+		v.length === 3 &&
+		v.every((x) => typeof x === "number" && Number.isFinite(x))
+	);
+}
+
+/**
+ * What scaling `targets` by `factor` about the world point `about` writes,
+ * as Studio's Scale does a model: each part's Size times `factor` and its
+ * middle moved out from `about`, each Model's pivot moved so, and what sits
+ * in a part at an offset (a PivotOffset, an Attachment, a SpecialMesh's
+ * Offset and Scale) times `factor`. Turns are kept. A target inside another
+ * target is scaled once, with it.
+ */
+export function scaledBy(
+	targets: readonly RbxInstance[],
+	about: readonly number[],
+	factor: number,
+): PropertyWrite[] {
+	const picked = new Set(targets);
+	const out: PropertyWrite[] = [];
+	const from = (p: readonly number[]) => p.map((v, i) => about[i] + (v - about[i]) * factor);
+	const times = (p: readonly number[]) => p.map((v) => v * factor);
+	const frame = (inst: RbxInstance, stored: string, move: (p: readonly number[]) => number[]) => {
+		const value = inst.props.get(stored)?.value;
+		if (isFrame(value))
+			out.push({
+				inst,
+				stored,
+				value: { position: move(value.position), rotation: [...value.rotation] },
+			});
+	};
+	const vector = (inst: RbxInstance, stored: string) => {
+		const value = inst.props.get(stored)?.value;
+		if (isVector3(value)) out.push({ inst, stored, value: times(value) });
+	};
+	for (const target of targets) {
+		if (!movable(target)) throw new RbxError(`${target.name} is not a part or a Model`);
+		let inside = false;
+		for (let up = target.parent; up && !inside; up = up.parent) inside = picked.has(up);
+		if (inside) continue;
+		for (const inst of walk([target])) {
+			if (isPart(inst)) {
+				vector(inst, "size");
+				frame(inst, "CFrame", from);
+				frame(inst, "PivotOffset", times);
+			} else if (isModel(inst)) frame(inst, "WorldPivotData", from);
+			else if (inst.className === "Attachment" && inst.parent && isPart(inst.parent))
+				frame(inst, "CFrame", times);
+			else if (inst.className === "SpecialMesh") {
+				// A FileMesh's Scale is in studs; the other kinds' are of the part's Size, which grows.
+				if (inst.props.get("MeshType")?.value === FILE_MESH) vector(inst, "Scale");
+				vector(inst, "Offset");
+			}
+		}
+	}
+	return out;
+}

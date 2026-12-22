@@ -75,7 +75,14 @@ import {
 	writeProperties,
 	writeProperty,
 } from "../core/rbx/edit.js";
-import { framesOf, isFrame, movedBy } from "../core/rbx/frames.js";
+import {
+	framesOf,
+	isFrame,
+	isVector3,
+	movedBy,
+	scaledBy,
+	VALUE_PROPERTIES,
+} from "../core/rbx/frames.js";
 import {
 	pathOf,
 	type RbxDocument,
@@ -910,6 +917,79 @@ export class ApiSession {
 	}
 
 	/**
+	 * A `scale` or `values` change to the place: see `POST /place/instance`.
+	 * A scale grows parts and Models about a point, as Studio's Scale does a
+	 * model (`scaledBy`); values put frames and vectors back exactly, which is
+	 * what a scale's undo is. Every value is written in one pass, and the
+	 * answer's `undo` puts each back as it was.
+	 */
+	private async writeValues(
+		project: OpenProject,
+		file: string,
+		read: PlaceRead,
+		loaded: LoadedPlace,
+		at: (index: unknown) => RbxInstance,
+		body: { kind?: string; items?: unknown; about?: unknown; factor?: unknown; sets?: unknown },
+	) {
+		let writes: PropertyWrite[];
+		try {
+			if (body.kind === "scale") {
+				const factor = body.factor;
+				if (!Array.isArray(body.items) || !isVector3(body.about))
+					throw new HttpError(400, "A scale takes `items`, a point `about` and a `factor`.");
+				if (typeof factor !== "number" || !Number.isFinite(factor) || factor <= 0)
+					throw new HttpError(400, "A scale's `factor` is a number above 0.");
+				writes = scaledBy(body.items.map(at), body.about, factor);
+			} else {
+				if (!Array.isArray(body.sets)) throw new HttpError(400, "Values take `sets`.");
+				writes = body.sets.map((s) => {
+					const { index, property, value } = (s ?? {}) as Record<string, unknown>;
+					const inst = at(index);
+					const now = typeof property === "string" ? inst.props.get(property)?.value : undefined;
+					const fits =
+						typeof property === "string" &&
+						VALUE_PROPERTIES.has(property) &&
+						(isFrame(now) ? isFrame(value) : isVector3(now) && isVector3(value));
+					if (!fits)
+						throw new HttpError(
+							409,
+							`${inst.name}.${String(property)} is not as it was. Reload the place.`,
+						);
+					return { inst, stored: property as string, value };
+				});
+			}
+		} catch (err) {
+			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
+			throw err;
+		}
+		if (writes.length === 0) throw new HttpError(422, "Nothing there scales.");
+		const was = writes.map((w) => ({ ...w, value: w.inst.props.get(w.stored)?.value }));
+		let after: Uint8Array;
+		try {
+			after = writeProperties(read.bytes, loaded.doc, writes);
+		} catch (err) {
+			if (err instanceof RbxError) throw new HttpError(422, errorMessage(err));
+			throw err;
+		}
+		const now = await this.stage(project, file, read, after, {
+			instances: writes.map((w) => w.inst),
+		});
+		const indexOf = new Map(now.order.map((other, i) => [other.ref, i]));
+		const copy = (v: unknown) =>
+			isFrame(v) ? { position: [...v.position], rotation: [...v.rotation] } : [...(v as number[])];
+		const sets = was.flatMap((w) => {
+			const index = indexOf.get(w.inst.ref);
+			return index === undefined ? [] : [{ index, property: w.stored, value: copy(w.value) }];
+		});
+		return {
+			...(await this.placeAnswer(project, file, now)),
+			...(sets.length === was.length
+				? { undo: { kind: "values", index: sets[0].index, sets } }
+				: {}),
+		};
+	}
+
+	/**
 	 * The scripts the project entry at `relPath` writes, each by the file it
 	 * is written from (its own path): every graph's Luau under it, and every
 	 * hand-written Luau file, a linked one as much as a graph's. Apart from
@@ -1596,6 +1676,8 @@ export class ApiSession {
 					items?: unknown;
 					by?: unknown;
 					sets?: unknown;
+					about?: unknown;
+					factor?: unknown;
 				}>(req);
 				const project = this.project();
 				this.reportDrift(project);
@@ -1615,6 +1697,8 @@ export class ApiSession {
 				};
 				if (body.kind === "transform" || body.kind === "frames")
 					return this.moveFrames(project, file, read, loaded, at, body);
+				if (body.kind === "scale" || body.kind === "values")
+					return this.writeValues(project, file, read, loaded, at, body);
 				const inst = at(body.index);
 				const sibling = body.before === undefined ? {} : { before: at(body.before).ref! };
 				// Settings › DataModel › Number repeated names.

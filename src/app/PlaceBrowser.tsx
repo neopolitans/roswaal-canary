@@ -2544,6 +2544,9 @@ function changeLabel(
 		case "transform":
 		case "frames":
 			return `Drag ${name}`;
+		case "scale":
+		case "values":
+			return `Scale ${name}`;
 	}
 }
 

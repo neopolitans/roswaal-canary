@@ -52,6 +52,8 @@ export function isMove(step: PlaceStep): boolean {
 export function renumbers(step: PlaceStep): boolean {
 	if (step.kind === "property") return step.property === "Name";
 	if (step.kind === "group") return step.steps.some((each) => each.property === "Name");
+	// A scale, or its values put back, changes values alone, as a move does.
+	if (step.change.kind === "scale" || step.change.kind === "values") return false;
 	return !isMove(step);
 }
 

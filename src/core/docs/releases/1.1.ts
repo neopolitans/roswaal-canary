@@ -20,6 +20,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"Edit Pivot draws one gizmo at the pivot, not Move's and Rotate's handles and the pivot's own axes at once.",
 			"A finger on a part inside what is picked drags everything picked.",
+			"Terrain's natural materials, such as Grass, Rock and Sand, no longer show their texture repeating in rows, from Quality Level 10 (Level 22 on a touch screen).",
 		],
 		affects: ["editor", "docs"],
 	},

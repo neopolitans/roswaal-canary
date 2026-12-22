@@ -212,6 +212,12 @@ export const ICONS = {
 	vpExplorer:
 		"M200-800H440V-680H200ZM320-680V-240H520M320-440H520M520-500H760V-380H520ZM520-300H760V-180H520Z",
 	vpSnap: "M280-800V-480A200 200 0 0 0 680-480V-800M280-680H400M560-680H680",
+	/** Box select, on the touch bar: a dashed box with the select arrow in its corner. */
+	vpBox:
+		"M160-800H280M400-800H520M640-800H800V-680M160-800V-680M160-560V-440M160-320V-160H280M400-160H440M800-560V-480M520-520V-160L610-250L680-100L740-130L670-280H800Z",
+	/** Scale's both sides: a middle line, an arrow out each way from it. */
+	vpBothSides:
+		"M480-760V-200M140-480H380M140-480L240-380M140-480L240-580M820-480H580M820-480L720-380M820-480L720-580",
 	/** Global space: a globe, its equator and a meridian. */
 	vpGlobe:
 		"M480-120A360 360 0 1 1 480-840A360 360 0 1 1 480-120M120-480H840M480-840C360-720 360-240 480-120M480-840C600-720 600-240 480-120",
@@ -311,6 +317,8 @@ export const STROKED: Partial<Record<string, number>> = {
 	vpExplorer: 64,
 	vpProperties: 64,
 	vpSnap: 64,
+	vpBox: 64,
+	vpBothSides: 64,
 	vpPivot: 64,
 	vpCapture: 64,
 	vpGlobe: 64,

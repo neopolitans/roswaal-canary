@@ -194,7 +194,13 @@ const TOOL_ICON: Record<Tool, IconName> = {
 	rotate: "vpRotate",
 	scale: "vpScale",
 };
-const LATER = "comes with editing";
+/** What each editing tool's handles do, for its button's hint. */
+const TOOL_HINT: Record<Tool, string> = {
+	select: "",
+	move: "drag an arrow to slide what is picked along it",
+	rotate: "drag a ring to turn what is picked about its pivot",
+	scale: "drag a ball to resize one part; Ctrl or Both sides moves both sides",
+};
 /** Said by an editing tool while Enable Place Editing is off. */
 const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Workspace";
 
@@ -648,7 +654,9 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 	const counting = state.capture?.kind === "countdown";
 	// Over the view, not in the bar: the countdown in its middle, the badge at its top.
 	const captureHost = recording || counting ? controller.captureHost() : null;
-	const snapTitle = "Snapping, for dragging the handles, which comes with editing";
+	const snapTitle =
+		"Snapping, for dragging the handles: Move and Scale in studs, Rotate in degrees";
+	const finger = touchScreen();
 	const popTitle = "Snapping, and the camera's speed";
 	return (
 		// The bar centred in the window, as the view is, with the axes and the
@@ -711,7 +719,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 								id === "select"
 									? `${label} (${key}); again for the camera alone`
 									: state.editable
-										? `${label} (${key}): the handles show; dragging them ${LATER}`
+										? `${label} (${key}): ${TOOL_HINT[id]}`
 										: `${label}. ${EDITING_OFF}`
 							}
 							role="radio"
@@ -722,6 +730,27 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 						/>
 					))}
 				</span>
+				{/* A left-drag's box, where a finger orbits: a toggle, as the graph's Add to selection is. */}
+				{finger && (
+					<Tile
+						icon="vpBox"
+						label="Box"
+						title="Box select: one finger draws a box that adds what it takes in, and a tap adds or takes away. Two fingers still move the camera."
+						on={state.boxSelect}
+						aria-pressed={state.boxSelect}
+						onClick={() => controller.setBoxSelect(!state.boxSelect)}
+					/>
+				)}
+				{finger && state.tool === "scale" && state.editable && (
+					<Tile
+						icon="vpBothSides"
+						label="Both sides"
+						title="Scale moves both sides at once, as Ctrl does"
+						on={state.scaleBoth}
+						aria-pressed={state.scaleBoth}
+						onClick={() => controller.setScaleBoth(!state.scaleBoth)}
+					/>
+				)}
 				{/* Esc's job, where a touch screen has no keys. */}
 				<span className="vp-clear">
 					<Tile
@@ -782,7 +811,7 @@ export function ViewportBar({ controller }: { controller: ViewportController }) 
 					label="Pivot"
 					title={
 						state.editable
-							? `Edit Pivot: the handles stand at the pivot of what is picked; dragging them ${LATER}`
+							? "Edit Pivot: arrows at the pivot of what is picked; drag one to move the pivot"
 							: `Edit Pivot. ${EDITING_OFF}`
 					}
 					disabled={!state.editable}

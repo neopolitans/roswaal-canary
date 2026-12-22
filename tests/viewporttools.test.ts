@@ -78,4 +78,14 @@ describe("viewport tools", () => {
 			expect(dragMode(touch({ shift: true }), tool)).toBe("pan");
 		}
 	});
+
+	it("draws a box with a finger while Box is on, where a tool picks", () => {
+		expect(dragMode(touch(), "select", true)).toBe("box");
+		expect(dragMode(touch(), "move", true)).toBe("box");
+		expect(dragMode(touch(), null, true)).toBe("orbit");
+		expect(dragMode(touch({ shift: true }), "select", true)).toBe("pan");
+		// A mouse keeps its own: Box is for a finger.
+		expect(dragMode(mouse(0, { alt: true }), "select", true)).toBe("orbit");
+		expect(dragMode(mouse(2), "select", true)).toBe("look");
+	});
 });

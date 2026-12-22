@@ -276,6 +276,7 @@ import {
 	type ViewRenderer,
 	viewFovY,
 } from "./view.js";
+import { menuPick, swallowNextClick, type ViewMenu, viewMenuFor } from "./viewMenu.js";
 import { DEFAULT_GIZMOS, type GizmoSettings, gizmosOn, visualGizmoLines } from "./visualGizmos.js";
 
 /** Of `rows`, those that draw a MeshPart's or FileMesh's mesh, or its box: not a mesh made here. */
@@ -493,6 +494,8 @@ export interface ViewportState {
 	 * or one being recorded and since when (Date.now()): see capture.ts.
 	 */
 	capture: { kind: "still" } | { kind: "countdown" } | { kind: "video"; since: number } | null;
+	/** The menu over the view for what is picked: a long press let go, or a right-click. See viewMenu.ts. */
+	menu: ViewMenu | null;
 }
 
 /** What the probe found, with the part's name and class as the tree shows them. */
@@ -987,6 +990,7 @@ export class ViewportController {
 		probe: { armed: false, result: null },
 		statsOverlay: overlayKept(),
 		capture: null,
+		menu: null,
 	};
 	private listeners = new Set<() => void>();
 	private place: ViewportPlace | null = null;
@@ -1212,6 +1216,8 @@ export class ViewportController {
 	select(indices: readonly number[]): void {
 		if (sameItems(indices, this.selection)) return;
 		this.selection = [...indices];
+		// The menu was for what was picked.
+		this.closeMenu();
 		if (this.state.picked !== indices.length > 0) this.set({ picked: indices.length > 0 });
 		const pivotNote = this.pivotNote();
 		if (pivotNote !== this.state.pivotNote) this.set({ pivotNote });
@@ -1230,6 +1236,49 @@ export class ViewportController {
 	private pickHere(indices: readonly number[]): void {
 		this.select(indices);
 		this.onPick(this.selection);
+	}
+
+	// -- the menu over the view ----------------------------------------------------
+
+	/** When the menu last closed: a press that closed it is not a tap on the view. */
+	private menuShut = Number.NEGATIVE_INFINITY;
+
+	/**
+	 * What a press that opens the menu picks: what a click with `reach` would,
+	 * at the part `part` (-1, none), unless it is picked already or in
+	 * something that is. `adding`: added to what is picked (Box, for a finger).
+	 */
+	private pickForMenu(part: number, reach: Reach, adding: boolean): void {
+		const nodes = this.place?.outline.nodes ?? [];
+		const target = part >= 0 ? this.clickTarget(part, reach) : -1;
+		const next = menuPick(nodes, this.selection, part, target, adding);
+		if (next) this.pickHere(next);
+	}
+
+	/** The menu over the view at the page's `x`, `y`, for what is picked after a press on `part`. */
+	private openMenu(x: number, y: number, part: number, touch: boolean): void {
+		if (!this.place) return;
+		const inner = this.clickTarget(part, this.reachFor(true, false));
+		const menu = viewMenuFor(
+			this.place.outline.nodes,
+			this.selection,
+			{ x, y, stamp: this.place.stamp, touch },
+			inner,
+		);
+		if (menu) this.set({ menu });
+	}
+
+	/** Closes the menu over the view: chosen from, or pressed away from. */
+	closeMenu(): void {
+		if (!this.state.menu) return;
+		this.menuShut = performance.now();
+		this.set({ menu: null });
+	}
+
+	/** The menu's Select entry: what Alt and a click would have picked at the press. */
+	pickInner(): void {
+		const inner = this.state.menu?.inner;
+		if (inner) this.pickHere([inner.index]);
 	}
 
 	private refreshSelection(): void {
@@ -3451,6 +3500,12 @@ export class ViewportController {
 	/** What is picked in the view, the last picked: Insert Object's parent before DataModel has read the place. */
 	picked(): number | null {
 		return this.selection.at(-1) ?? null;
+	}
+
+	/** Everything picked, numbered as the place drawn, whose version it is: null with nothing picked. */
+	pickedIn(): { stamp: string; items: number[] } | null {
+		const stamp = this.place?.stamp;
+		return stamp && this.selection.length ? { stamp, items: [...this.selection] } : null;
 	}
 
 	/**
@@ -7801,6 +7856,11 @@ export class ViewportController {
 	 * Touch and pen: one finger orbits, or pans with Shift held, two fingers
 	 * pinch and pan, a tap picks and a long press picks as Alt and a click do.
 	 *
+	 * The menu for what is picked (viewMenu.ts): a long press let go without
+	 * moving, or a right-click with no drag, opens it there. A right-drag still
+	 * looks. The press picks first, as a click would, unless what is under it
+	 * is picked or in something picked.
+	 *
 	 * A press that moves no more than DRAG is a click: the GPU's pick, of the
 	 * highest Model in Workspace there, or with Alt or Shift the part. With
 	 * Settings' `altClickSteps`, Alt picks one Model further in instead.
@@ -7852,9 +7912,14 @@ export class ViewportController {
 			if (from.adding && inside.length === 0) return;
 			this.pickHere(from.adding ? addTo(this.selection, inside) : inside);
 		};
-		// A touch held still picks as Alt and a click do, where a touch screen has no Alt.
+		// A touch held still picks as Alt and a click do, where a touch screen has
+		// no Alt, and let go there opens the menu for what is picked.
 		let press: ReturnType<typeof setTimeout> | undefined;
 		let pressed = false;
+		// What the long press found under the finger, once the GPU has said: -1 for nothing.
+		let pressing: Promise<number> | null = null;
+		// This press closed the menu: it is not a tap on the view.
+		let closing = false;
 		const unpress = () => {
 			clearTimeout(press);
 			press = undefined;
@@ -7896,6 +7961,22 @@ export class ViewportController {
 			}
 			// What the next click would pick, which a step down has just moved.
 			if (aim) hoverAimed();
+		};
+		/**
+		 * A press that opens the menu: picks what is under it as a click with
+		 * `reach` would, unless it is picked or in something picked already.
+		 * Answers the part under it, -1 for none or where nothing picks.
+		 */
+		const pressAt = async (x: number, y: number, reach: Reach, adding: boolean) => {
+			if (this.state.probe.armed) {
+				this.probeHere(x, y);
+				return -1;
+			}
+			if (!this.view || !picks(this.state.tool)) return -1;
+			const id = await idAt(x, y);
+			this.pickForMenu(id, reach, adding);
+			if (aim) hoverAimed();
+			return id;
 		};
 		/**
 		 * The camera moved by the pointers' steps, as the drag in hand says: a part
@@ -8012,6 +8093,10 @@ export class ViewportController {
 			drags.down(e.pointerId, e.pointerType, e.timeStamp, e.clientX, e.clientY);
 			moved = 0;
 			pressed = false;
+			pressing = null;
+			// The menu closes at a press anywhere else, this one included, before
+			// it reaches here: that press picks nothing. A drag from it still moves the camera.
+			if (pointers.size === 1) closing = performance.now() - this.menuShut < 100;
 			// A second finger pinches and pans, Box or not.
 			mode =
 				pointers.size > 1 && e.pointerType !== "mouse"
@@ -8057,13 +8142,14 @@ export class ViewportController {
 					: null;
 			this.hideMarquee();
 			unpress();
-			if (pointers.size === 1 && e.pointerType !== "mouse" && picks(this.state.tool)) {
+			if (pointers.size === 1 && e.pointerType !== "mouse" && picks(this.state.tool) && !closing) {
 				const { clientX: x, clientY: y } = e;
 				press = setTimeout(() => {
 					press = undefined;
 					if (moved > DRAG || pointers.size !== 1) return;
 					pressed = true;
-					void pickAt(x, y, this.reachFor(true, false), this.state.boxSelect);
+					// Picked now, as Alt and a click pick, so the finger sees what the menu is for.
+					pressing = pressAt(x, y, this.reachFor(true, false), this.state.boxSelect);
 				}, LONG_PRESS);
 			}
 		});
@@ -8122,8 +8208,29 @@ export class ViewportController {
 				takeBox(from, e);
 				return;
 			}
-			// A long press has picked already.
-			if (pressed || pointers.size > 0 || moved > DRAG || e.button !== 0) return;
+			// A long press has picked already. Let go where it was held, it opens
+			// the menu there, for what is picked; the click the release sends is not a choice from it.
+			if (pressed) {
+				const held = pressing;
+				pressing = null;
+				if (!held || pointers.size > 0 || moved > DRAG) return;
+				swallowNextClick();
+				const { clientX: x, clientY: y } = e;
+				void held.then((part) => {
+					if (part >= 0) this.openMenu(x, y, part, true);
+				});
+				return;
+			}
+			// A right-click with no drag: the same menu, after picking as a click would.
+			if (e.button === 2 && pointers.size === 0 && moved <= DRAG && !closing) {
+				const { clientX: x, clientY: y } = e;
+				const reach = this.reachFor(e.altKey, e.shiftKey);
+				void pressAt(x, y, reach, false).then((part) => {
+					if (part >= 0) this.openMenu(x, y, part, e.pointerType !== "mouse");
+				});
+				return;
+			}
+			if (closing || pointers.size > 0 || moved > DRAG || e.button !== 0) return;
 			void pickAt(
 				e.clientX,
 				e.clientY,
@@ -8137,6 +8244,7 @@ export class ViewportController {
 			flush();
 			drags.up(e.pointerId);
 			unpress();
+			pressing = null;
 			this.hideMarquee();
 			start = null;
 			if (dragging) this.cancelDrag();

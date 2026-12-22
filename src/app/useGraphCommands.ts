@@ -668,6 +668,8 @@ export function useGraphCommands(context: GraphCommandsContext) {
 				return;
 			}
 			if (e.key === "Delete" || e.key === "Backspace") {
+				// The place's own, while it has the keys: what is picked there goes (placeDelete.ts).
+				if (placeHasKeys(e.target)) return;
 				e.preventDefault();
 				void removeSelection(store.getSnapshot().selection);
 				return;

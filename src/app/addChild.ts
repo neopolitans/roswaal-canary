@@ -20,6 +20,12 @@ import type { RoswaalClass } from "../core/rbx/roswaalObjects.js";
 import { classGroup, isInstanceClass } from "../core/roblox.js";
 import type { PlaceInstanceChange } from "./api.js";
 import type { IconName } from "./icons.jsx";
+import {
+	COPY_JSON_ENTRY,
+	DELETE_ENTRY,
+	type InstanceAction,
+	SAVE_MODEL_ENTRY,
+} from "./instanceMenu.js";
 import { serviceGroup } from "./servicePicker.js";
 import { classDetail } from "./ValuePicker.jsx";
 
@@ -111,14 +117,17 @@ export function numberedChange(change: PlaceInstanceChange, on: boolean): PlaceI
 export interface RowMenuEntry {
 	label: string;
 	icon: IconName;
-	action: "add" | "insert" | "save" | "pin" | "rename" | "duplicate" | "delete";
+	action: "add" | "insert" | "pin" | "rename" | "duplicate" | InstanceAction;
 	danger?: boolean;
+	title?: string;
 }
 
 /**
  * A DataModel row's menu, in its sections. Whatever is added, Roswaal's own
  * too, is added through Add Child…, so the menu is the same on every row.
- * `canPin` is whether the panel has windows to pin an instance in.
+ * `canPin` is whether the panel has windows to pin an instance in. Save as
+ * model, Copy as JSON and Delete are the 3D view's menu's entries too
+ * (`instanceMenu.ts`).
  */
 export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 	const pin: RowMenuEntry[] = canPin
@@ -133,8 +142,9 @@ export function rowMenu(canPin: boolean): RowMenuEntry[][] {
 		],
 		[
 			{ label: "Insert model…", icon: "folderOpen", action: "insert" },
-			{ label: "Save as model…", icon: "save", action: "save" },
+			SAVE_MODEL_ENTRY,
+			COPY_JSON_ENTRY,
 		],
-		[{ label: "Delete", icon: "remove", action: "delete", danger: true }],
+		[DELETE_ENTRY],
 	];
 }

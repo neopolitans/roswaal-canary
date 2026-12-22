@@ -33,27 +33,32 @@ export interface PropertyStep {
  * One step: the request that makes it, and what it changes, for the notice.
  * A group is several property changes made as one -- a MaterialVariant picked
  * with the Material it needs -- in the order made, undone together, last first.
+ * `instances` is the same for changes to the tree: several deleted at once.
  */
 export type PlaceStep =
 	| PropertyStep
-	| {
-			kind: "instance";
-			change: PlaceInstanceChange;
-			label: string;
-			/**
-			 * On a duplicate's step, the instance copied, by its number in the
-			 * place without the copy: where it is again each time the copy is
-			 * taken away, for the undo to pick (placeReselect.ts).
-			 */
-			copyOf?: number;
-			/**
-			 * On a drag's step, the parts and Models that were dragged. Its
-			 * frames name every part moved, but a Model only where it has a
-			 * pivot stored, so they do not say a Model was what was picked.
-			 */
-			moved?: readonly number[];
-	  }
-	| { kind: "group"; steps: PropertyStep[]; label: string };
+	| InstanceStep
+	| { kind: "group"; steps: PropertyStep[]; label: string }
+	| { kind: "instances"; steps: InstanceStep[]; label: string };
+
+/** One change to the tree, put back or made again. */
+export interface InstanceStep {
+	kind: "instance";
+	change: PlaceInstanceChange;
+	label: string;
+	/**
+	 * On a duplicate's step, the instance copied, by its number in the
+	 * place without the copy: where it is again each time the copy is
+	 * taken away, for the undo to pick (placeReselect.ts).
+	 */
+	copyOf?: number;
+	/**
+	 * On a drag's step, the parts and Models that were dragged. Its
+	 * frames name every part moved, but a Model only where it has a
+	 * pivot stored, so they do not say a Model was what was picked.
+	 */
+	moved?: readonly number[];
+}
 
 export interface PlaceHistory {
 	undo: readonly PlaceStep[];
@@ -229,6 +234,43 @@ export async function sendGroup(
 	}
 	const inverse = grouped(inverses, group.label);
 	return { stamp: now, inverse: inverse && { ...inverse, label: group.label }, stamps };
+}
+
+/**
+ * Several changes to the tree as one step, `label` for the notice: one
+ * change on its own, and null where any of them has nothing to undo it.
+ */
+export function groupedInstances(
+	steps: readonly (InstanceStep | null)[],
+	label: string,
+): PlaceStep | null {
+	if (steps.length === 0 || steps.some((s) => s === null)) return null;
+	const all = steps as InstanceStep[];
+	return all.length === 1 ? all[0] : { kind: "instances", steps: [...all], label };
+}
+
+/**
+ * Sends several changes to the tree, last first, each against the place the
+ * one before left, as `sendGroup` sends properties: each names instances by
+ * the numbers the place had just after the change it undoes. Answers the
+ * step that undoes the whole, and every change's answer, in the order sent.
+ */
+export async function sendInstances<A extends { stamp: string }>(
+	group: Extract<PlaceStep, { kind: "instances" }>,
+	stamp: string,
+	send: (stamp: string, step: InstanceStep) => Promise<{ answer: A; inverse: InstanceStep | null }>,
+): Promise<{ stamp: string; inverse: PlaceStep | null; answers: A[] }> {
+	const inverses: (InstanceStep | null)[] = [];
+	const answers: A[] = [];
+	let now = stamp;
+	for (const step of [...group.steps].reverse()) {
+		const { answer, inverse } = await send(now, step);
+		now = answer.stamp;
+		answers.push(answer);
+		inverses.push(inverse);
+	}
+	const inverse = groupedInstances(inverses, group.label);
+	return { stamp: now, inverse: inverse && { ...inverse, label: group.label }, answers };
 }
 
 /** The history once the place is seen at `stamp`: emptied if something else wrote that version. */

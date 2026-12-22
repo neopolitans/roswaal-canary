@@ -4,7 +4,8 @@
  *
  * - A value, an attribute or a tag put back: its instance.
  * - A drag put back or made again: the parts and Models that moved.
- * - An instance put back, moved or made again: that instance.
+ * - An instance put back, moved or made again: that instance. Several
+ *   deleted at once and put back: each of them.
  * - An instance taken away again: the one it was in, or the one it was a
  *   copy of where the step undoes a duplicate.
  *
@@ -106,6 +107,16 @@ export function selectionAfterStep(
 		const sent = [...step.steps].reverse();
 		if (!sent.every((each, i) => each.index === now[i])) return null;
 		return [...new Set(step.steps.map((each) => each.index))];
+	}
+	if (step.kind === "instances") {
+		// Several put back at once, the lowest first, so a later one moved no
+		// earlier one's number: each answered with where it now is. Several
+		// taken away again pick nothing.
+		const now = answer.instances;
+		if (!step.steps.every((each) => each.change.kind === "restore")) return null;
+		if (!now || now.length !== step.steps.length || !now.every((i) => within(nodes, i)))
+			return null;
+		return [...now];
 	}
 	const change = step.change;
 	if (

@@ -158,6 +158,8 @@ import {
 	reopenPanel,
 	showTab,
 } from "./panels.js";
+import { hasPlaceActor, requestTreeAction } from "./placeActions.js";
+import { deleteKey } from "./placeDelete.js";
 import {
 	grouped,
 	EMPTY as NO_PLACE_HISTORY,
@@ -177,7 +179,7 @@ import {
 	setPlacePredictor,
 } from "./placeQueue.js";
 import { placeSaveState, saveKey, usePlaceSave } from "./placeSave.js";
-import { readPreferences, wheelAction } from "./preferences.js";
+import { isMac, readPreferences, wheelAction } from "./preferences.js";
 import { MarkedLogo, SiteBanner } from "./previewBuild.jsx";
 import { setPreviewGlobalWindOn } from "./previewWindOn.js";
 import { setProjectAliases } from "./projectAliases.js";
@@ -629,6 +631,30 @@ export function App() {
 				setPlaceSeen(true);
 				revealPanel("tree");
 			}
+		};
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, [hasPlace, viewport, dataModelPanelNow, revealPanel, showingEditor]);
+	// Delete (Backspace on a Mac) in the 3D view with no DataModel tree mounted:
+	// the tree runs it (placeActions.ts), so one is mounted and the press waits.
+	// With a tree mounted, it hears the key itself.
+	useEffect(() => {
+		if (!hasPlace || !viewport) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (hasPlaceActor()) return;
+			const picked = viewport.pickedIn();
+			const where = {
+				keys: showingEditor() && placeHasKeys(e.target),
+				typing: isTextEntry(e.target),
+				dialog: document.querySelector('[role="dialog"]') !== null,
+				picked: picked !== null,
+			};
+			if (!picked || !deleteKey(e, where, isMac())) return;
+			e.preventDefault();
+			const request = { action: "delete" as const, stamp: picked.stamp, indexes: picked.items };
+			if (requestTreeAction(request) === "done") return;
+			if (dataModelPanelNow) revealPanel("datamodel");
+			else setPlaceSeen(true);
 		};
 		addEventListener("keydown", onKey);
 		return () => removeEventListener("keydown", onKey);
@@ -4207,6 +4233,13 @@ export function App() {
 											controller={viewport}
 											refreshKey={project.tree}
 											written={placeWritten}
+											// The view's Delete and Properties are the tree's
+											// (placeActions.ts): one is mounted, out of sight
+											// behind Files, or its panel brought out.
+											onTreeWanted={() => {
+												if (dataModelPanel) revealPanel("datamodel");
+												else setPlaceSeen(true);
+											}}
 										/>
 									) : (
 										<PlaceEditorOff

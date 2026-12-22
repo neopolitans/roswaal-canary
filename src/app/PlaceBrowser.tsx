@@ -117,6 +117,14 @@ import {
 } from "./PanelParts.jsx";
 import { useShowing } from "./pageHost.jsx";
 import {
+	copyPlaceJson,
+	type PlaceActor,
+	saveModelFile,
+	setPlaceActor,
+	takePendingTreeAction,
+} from "./placeActions.js";
+import { deleteInstances, deleteKey, deletePlan, sendInOrder } from "./placeDelete.js";
+import {
 	type Direction,
 	grouped,
 	historyOf,
@@ -127,6 +135,7 @@ import {
 	recordedEach,
 	seen,
 	sendGroup,
+	sendInstances,
 	setHistory,
 	setPlaceStepper,
 	undoKey,
@@ -170,7 +179,7 @@ import {
 	primaryOf,
 	type RowSelection,
 } from "./placeSelection.js";
-import { readPreferences } from "./preferences.js";
+import { isMac, readPreferences } from "./preferences.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
@@ -185,7 +194,6 @@ import { type SliderRange, sliderRange, typedValue } from "./sliderRange.js";
 import { showToast } from "./Toast.jsx";
 import type { Dialogs } from "./useDialogs.js";
 import { ValuePicker } from "./ValuePicker.jsx";
-import { download } from "./zip.js";
 
 /** Where the services added to Explorer by hand are kept: per project and place, in this browser. */
 const ADDED_SERVICES_KEY = "roswaal.explorerServices";
@@ -1153,6 +1161,29 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 							},
 						};
 					}
+					if (s.kind === "instances") {
+						const done = await sendInstances(s, stamp, async (at, part) => {
+							const answer = await api.placeChange(at, part.change);
+							writtenStamps.add(answer.stamp);
+							treeChanges.add(answer.stamp);
+							return { answer, inverse: answer.undo ? { ...part, change: answer.undo } : null };
+						});
+						const last = done.answers[done.answers.length - 1];
+						return {
+							stamp: done.stamp,
+							inverse: done.inverse,
+							after: () => {
+								followChange(last);
+								const instances = done.answers.map((a) => a.index ?? -1);
+								const picked = pickAfter(done.stamp, (all) =>
+									selectionAfterStep(s, { instances }, all),
+								);
+								if (!picked && s.steps.some((each) => each.change.kind === "delete"))
+									setSelection(NO_SELECTION);
+								onChanged?.(done.stamp);
+							},
+						};
+					}
 					const c = s.change;
 					const was = nodes && c.kind === "move" ? pathTo(nodes, c.index) : null;
 					const answer = await api.placeChange(stamp, c);
@@ -1388,63 +1419,137 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const modelInput = useRef<HTMLInputElement>(null);
 	const modelInto = useRef<number | null>(null);
 
-	/** The rows at `indexes` as a model file, downloaded. */
-	const saveModel = useCallback(async (indexes: number[], stamp: string) => {
-		try {
-			const made = await api.placeModel(stamp, indexes);
-			const file = `${made.name.replace(/[^\w .()-]+/g, "-").trim() || "Model"}.rbxm`;
-			download(new Blob([made.data]), file);
-			if (made.leftOut.length)
-				showToast({
-					title: `Saved **${file}**`,
-					detail: `Not in it, as Roswaal does not read these kinds of property: ${made.leftOut.join(", ")}.`,
-					tone: "warn",
+	/**
+	 * Several changes to the tree, sent one after another and kept as one
+	 * step to undo, `label` its notice: what deletes several instances at
+	 * once (placeDelete.ts). One refused part-way keeps what was made before
+	 * it, still one step to undo, and says so.
+	 */
+	const changeMany = useCallback(
+		async (bodies: readonly PlaceInstanceChange[], read: Loaded, label: string) => {
+			setRefusal(null);
+			try {
+				await queueTreeChange(historyKey(), read.stamp, async (against) => {
+					const sent = await sendInOrder(
+						bodies,
+						against,
+						async (at, body) => {
+							const answer = await api.placeChange(at, body);
+							writtenStamps.add(answer.stamp);
+							treeChanges.add(answer.stamp);
+							return answer;
+						},
+						(body) => changeLabel(body, read.outline.nodes),
+						label,
+					);
+					return {
+						stamp: sent.stamp,
+						step: sent.step,
+						after: () => {
+							followChange(sent.last);
+							onChanged?.(sent.stamp);
+							if (sent.failed)
+								showToast({
+									title: `Only ${sent.made} of ${bodies.length} were deleted`,
+									detail: refusalText(sent.failed),
+									tone: "warn",
+								});
+						},
+					};
 				});
-		} catch (err) {
-			showToast({ title: "The model was not saved", detail: errorMessage(err), tone: "warn" });
-		}
-	}, []);
-
-	const remove = useCallback(
-		async ({ index, stamp }: PlaceRead) => {
-			// The rows this was made with are the ones `index` was read from, or nothing is asked.
-			if (!nodes || !place || place.stamp !== stamp || !ask || !(await begin())) return;
-			const inside: number[] = [];
-			const stack = [...(children.get(index) ?? [])];
-			while (stack.length) {
-				const at = stack.pop()!;
-				inside.push(at);
-				stack.push(...(children.get(at) ?? []));
+			} catch (err) {
+				setRefusal(
+					err instanceof PlaceRefusal && err.reason !== "refused"
+						? `${label} was not made. ${errorMessage(err)}`
+						: refusalText(err),
+				);
 			}
-			const owners = [index, ...inside]
-				.map((i) => place.scripts[i])
-				.filter((f): f is string => Boolean(f));
-			const name = nodes[index][1];
-			const yes = await ask({
-				kind: "confirm",
-				title: `Delete ${name}?`,
-				message: inside.length
-					? `${name} and the ${inside.length} instance${inside.length === 1 ? "" : "s"} in it are taken out of ${file}.`
-					: `${name} is taken out of ${file}.`,
-				...(owners.length
-					? {
-							items: owners,
-							points: [
-								owners.length === 1
-									? "The file stays; only its link goes."
-									: "The files stay; only their links go.",
-								"A script a node map places comes back with the next export.",
-							],
-						}
-					: {}),
-				confirmLabel: "Delete",
-				danger: true,
-			});
-			if (yes === true)
-				await change({ kind: "delete", index, ...(owners.length ? { unlink: true } : {}) }, place);
 		},
-		[nodes, place, ask, begin, children, file, change],
+		[followChange, onChanged],
 	);
+
+	/**
+	 * The instances at `indexes` deleted, once asked (placeDelete.ts): the one
+	 * change, or several kept as one step to undo. One inside another goes
+	 * with it, and a service stays. `stamp` is the version the numbers were
+	 * read in: another, and nothing is asked.
+	 */
+	const remove = useCallback(
+		async (indexes: readonly number[], stamp: string) => {
+			if (!nodes || !place || place.stamp !== stamp || !ask) return;
+			const plan = deletePlan(
+				nodes,
+				(i) => place.outline.classes[nodes[i][0]],
+				place.scripts,
+				indexes,
+			);
+			if (!plan) return;
+			await deleteInstances(plan, file, {
+				begin,
+				ask,
+				one: (body) => change(body, place),
+				many: (bodies, label) => changeMany(bodies, place, label),
+			});
+		},
+		[nodes, place, ask, begin, file, change, changeMany],
+	);
+
+	// Delete and Properties asked for from the 3D view's menu (placeActions.ts),
+	// by the numbers of the version it drew. Read at its request, as Insert
+	// Object's is; a request made before the place was read here waits for it.
+	const actNow = useRef<PlaceActor>(() => false);
+	actNow.current = (request) => {
+		const held = place;
+		if (!held) return false;
+		if (request.stamp !== held.stamp) {
+			showToast({
+				title: "The place changed",
+				detail: "It was changed while the menu was open. Pick it again.",
+				tone: "warn",
+			});
+			return true;
+		}
+		const items = request.indexes.filter((i) => held.outline.nodes[i] !== undefined);
+		if (items.length === 0) return true;
+		if (request.action === "delete") {
+			void remove(items, held.stamp);
+			return true;
+		}
+		// Properties: what is picked stays picked, the last shown, and the panel brought out.
+		const last = items[items.length - 1];
+		setSelection({ items, anchor: last });
+		showRows(items);
+		onInspect(targetIn(held, last), true);
+		return true;
+	};
+	useEffect(() => setPlaceActor((request) => actNow.current(request)), []);
+	useEffect(() => {
+		if (!place) return;
+		const waiting = takePendingTreeAction();
+		if (waiting) actNow.current(waiting);
+	}, [place]);
+
+	// Delete, or Backspace on a Mac, deletes every row picked, as the menus'
+	// Delete does: see `deleteKey`. While the rows have the keys, or the 3D
+	// view is in front; the rows and version are the ones drawn together.
+	const deleteNow = useRef<(e: KeyboardEvent) => void>(() => undefined);
+	deleteNow.current = (e) => {
+		const held = place;
+		const where = {
+			keys: showingPage() && (inTree.current || placeHasKeys(e.target)),
+			typing: isTextEntry(e.target),
+			dialog: document.querySelector('[role="dialog"]') !== null,
+			picked: selection.items.length > 0,
+		};
+		if (!held || !deleteKey(e, where, isMac())) return;
+		e.preventDefault();
+		void remove(selection.items, held.stamp);
+	};
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => deleteNow.current(e);
+		addEventListener("keydown", onKey);
+		return () => removeEventListener("keydown", onKey);
+	}, []);
 
 	/** Whether the instance at `from` can be dropped into the one at `to`. */
 	const canDrop = (from: number, to: number) => {
@@ -1662,7 +1767,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								<button
 									type="button"
 									className="tb icon-only place-more-button"
-									title="Add a child, insert or save a model, rename, duplicate, delete"
+									title="Add a child, insert or save a model, copy as JSON, rename, duplicate, delete"
 									aria-label={`More for ${name}`}
 									onClick={(e) => {
 										e.stopPropagation();
@@ -1719,6 +1824,8 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						const fixed = targetProblem(cls, nodes![i][2] === -1);
 						// With editing off an entry is still there: choosing it asks to turn editing on.
 						const off = (problem?: string) => (problem ? { disabled: true, title: problem } : {});
+						// A row already picked is one of every row picked, and the entries below take them all.
+						const many = chosen.has(i) ? [...chosen] : [i];
 						const runs: Record<RowMenuEntry["action"], () => void> = {
 							add: () =>
 								editable
@@ -1728,7 +1835,9 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 								modelInto.current = i;
 								modelInput.current?.click();
 							},
-							save: () => void saveModel(chosen.has(i) ? [...chosen] : [i], place.stamp),
+							save: () => void saveModelFile(place.stamp, many),
+							// Within the click: Safari copies only while it is fresh.
+							copyJson: () => void copyPlaceJson(place.stamp, many),
 							pin: () => props.onPin?.(targetOf(i)),
 							rename: () => void startRename({ stamp: place.stamp, index: i }),
 							duplicate: () =>
@@ -1742,13 +1851,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 											place,
 										);
 								})(),
-							delete: () => void remove({ stamp: place.stamp, index: i }),
+							delete: () => void remove(many, place.stamp),
+							// Not in a row's menu: a double-click does it.
+							properties: () => reveal(i, true),
 						};
 						return rowMenu(props.onPin !== undefined).map((entries) => ({
 							entries: entries.map(({ action, ...entry }) => ({
 								...entry,
-								// Pinning and saving change nothing, so they are there with editing off.
-								...(action === "pin"
+								// Pinning, saving and copying change nothing, so they are there with editing off.
+								...(action === "pin" || action === "copyJson"
 									? {}
 									: action === "save"
 										? fixed

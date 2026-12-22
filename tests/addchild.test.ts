@@ -205,6 +205,7 @@ describe("a row's menu", () => {
 			"Duplicate",
 			"Insert model…",
 			"Save as model…",
+			"Copy as JSON",
 			"Delete",
 		]);
 		expect(labels(false)).toEqual([
@@ -213,6 +214,7 @@ describe("a row's menu", () => {
 			"Duplicate",
 			"Insert model…",
 			"Save as model…",
+			"Copy as JSON",
 			"Delete",
 		]);
 		for (const known of Object.values(ROSWAAL_CLASSES))

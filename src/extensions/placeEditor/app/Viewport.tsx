@@ -25,9 +25,12 @@ import { useCaptureOn } from "../../../app/captureOn.js";
 import { cx } from "../../../app/cx.js";
 import { setEffectsView } from "../../../app/effectsView.js";
 import { Icon, type IconName } from "../../../app/icons.jsx";
+import { type InstanceAction, viewMenu } from "../../../app/instanceMenu.js";
 import { keyboardInset } from "../../../app/keyboardSettle.js";
+import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
+import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
@@ -187,6 +190,7 @@ import {
 	type RenderSettings,
 	type RenderStats,
 } from "./viewport/view.js";
+import type { ViewMenu } from "./viewport/viewMenu.js";
 
 const GIZMO = 104;
 const TOOL_ICON: Record<Tool, IconName> = {
@@ -214,12 +218,18 @@ export function Viewport({
 	controller,
 	refreshKey,
 	written,
+	onTreeWanted,
 }: {
 	controller: ViewportController;
 	/** Changes whenever the project tree is read again, which is when to look again. */
 	refreshKey: unknown;
 	/** The version of the place a change last made: read it again. */
 	written?: string | null;
+	/**
+	 * The menu's Delete or Properties waits for DataModel's tree, which runs
+	 * them (placeActions.ts), and none is mounted: mount one.
+	 */
+	onTreeWanted?: () => void;
 }) {
 	const holder = useRef<HTMLDivElement>(null);
 	const [problem, setProblem] = useState<string | null>(null);
@@ -314,6 +324,9 @@ export function Viewport({
 			<div className="vp-holder" ref={holder} />
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
+			{state.menu && (
+				<ViewContextMenu menu={state.menu} controller={controller} onTreeWanted={onTreeWanted} />
+			)}
 			<ViewKeyOverlay controller={controller} />
 			<div className="vp-touch">
 				<TouchStick stick="move" label="Move" controller={controller} />
@@ -326,6 +339,60 @@ export function Viewport({
 				</span>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * The menu for what is picked in the view, where a long press was let go or
+ * the right-click was: DataModel's entries for an instance (instanceMenu.ts),
+ * and what Alt and a click would pick there, where a press kept what was
+ * picked. Copy as JSON writes within the tap that chose it, as Safari asks.
+ */
+function ViewContextMenu({
+	menu,
+	controller,
+	onTreeWanted,
+}: {
+	menu: ViewMenu;
+	controller: ViewportController;
+	onTreeWanted?: () => void;
+}) {
+	const { stamp, items } = menu;
+	const indexes = [...items];
+	const tree = (action: "delete" | "properties") => {
+		if (requestTreeAction({ action, stamp, indexes }) === "waiting") onTreeWanted?.();
+	};
+	const runs: Record<InstanceAction, () => void> = {
+		properties: () => tree("properties"),
+		copyJson: () => void copyPlaceJson(stamp, indexes),
+		save: () => void saveModelFile(stamp, indexes),
+		delete: () => tree("delete"),
+	};
+	const inner = menu.inner;
+	const sections = viewMenu().map((entries, i) => ({
+		entries: [
+			...(i === 0 && inner
+				? [
+						{
+							key: "inner",
+							label: `Select ${inner.name}`,
+							icon: "vpSelect" as const,
+							title: "Pick it, as Alt and a click do",
+							run: () => controller.pickInner(),
+						},
+					]
+				: []),
+			...entries.map(({ action, ...entry }) => ({ ...entry, run: runs[action] })),
+		],
+	}));
+	return (
+		<Menu
+			at={{ x: menu.x, y: menu.y }}
+			label={menu.label}
+			className={cx("vp-context-menu", menu.touch && "vp-context-menu--touch")}
+			onClose={() => controller.closeMenu()}
+			sections={sections}
+		/>
 	);
 }
 

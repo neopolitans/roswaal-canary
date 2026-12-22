@@ -119,12 +119,13 @@ describe("a SketchbookEffect's settings in Properties", () => {
 		const manga = SKETCHBOOK_PRESETS.find((p) => p.name === "Manga")!;
 		const applied = draw("SketchbookEffect", presetValues("SketchbookEffect", manga));
 		expect(applied).toMatch(/<option value="Manga"[^>]*selected=""/);
-		expect(applied).not.toContain(">Custom<");
+		// Defaults and Custom are listed whatever the values are (presetcustom.test.ts).
+		expect(applied).toMatch(/<option value=":custom" disabled=""[^>]*>Custom<\/option>/);
 		expect(
 			draw("SketchbookEffect", { ...presetValues("SketchbookEffect", manga), Age: 0.3 }),
-		).toMatch(/<option value="" disabled="" selected="">Custom<\/option>/);
+		).toMatch(/<option value=":custom" disabled=""[^>]*selected="">Custom<\/option>/);
 		const fresh = draw("SketchbookEffect");
-		expect(fresh).toMatch(/<option value="" disabled="" selected="">Defaults<\/option>/);
+		expect(fresh).toMatch(/<option value=":defaults"[^>]*selected="">Defaults<\/option>/);
 		expect(fresh).toMatch(/title="Reset every setting but Enabled to its default" disabled=""/);
 		expect(draw("SketchbookEffect", { Enabled: false })).toMatch(
 			/title="Reset every setting but Enabled to its default" disabled=""/,

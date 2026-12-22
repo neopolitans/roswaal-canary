@@ -183,6 +183,16 @@ import {
 	type RowSelection,
 } from "./placeSelection.js";
 import { isMac, readPreferences } from "./preferences.js";
+import {
+	CUSTOM_CHOICE,
+	customObjectKey,
+	DEFAULTS_CHOICE,
+	keepCustom,
+	keptCustom,
+	keptVersion,
+	onKeptCustom,
+	presetChoice,
+} from "./presetCustom.js";
 import { holdsRowStill, PROPERTY_DRAG, type PropertyDrag } from "./propertyDrag.js";
 import { RoswaalIcon, useRoswaalObjects, useSketchbookEffect } from "./roswaalObjectsOn.jsx";
 import { type SlideHow, SliderField, sliderHeld } from "./SliderField.jsx";
@@ -2943,6 +2953,7 @@ function Properties({
 					edits={edits}
 					place={roswaalPlace}
 					parentSection={parentSection}
+					path={path}
 				/>
 			)}
 			{groups.map(([category, list]) => (
@@ -3141,26 +3152,65 @@ function useCategoryFolds(className: string): {
 }
 
 /**
+ * A Roswaal object's settings of its own, as the preset row's Custom keeps
+ * them (`presetCustom.ts`): in this browser, by the open project and the
+ * object's class and path. `keepOwn` keeps `values` where they match no
+ * preset, before a preset or Defaults replaces them. Without a path, or
+ * for a class with no presets, nothing is kept.
+ */
+function useKeptCustom(
+	className: string,
+	path: readonly string[] | undefined,
+	values: Readonly<Record<string, RoswaalValue>>,
+): { kept: Readonly<Record<string, RoswaalValue>> | null; keepOwn: () => void } {
+	const project = api.projectRoot() ?? "";
+	// Only an object with presets has a Custom to keep for.
+	const object = path && presetsFor(className).length > 0 ? customObjectKey(className, path) : null;
+	const version = useSyncExternalStore(onKeptCustom, keptVersion, keptVersion);
+	const kept = useMemo(
+		() => (object && version >= 0 ? keptCustom(project, object, className) : null),
+		[project, object, className, version],
+	);
+	return {
+		kept,
+		keepOwn: () => {
+			if (object && presetShown(className, values) === null)
+				keepCustom(project, object, className, values);
+		},
+	};
+}
+
+/**
  * A Roswaal object's presets, as a list that applies one: an action and not
  * a setting, so the place keeps only the attributes written. It shows the
- * preset the values are, while they are one (`presetShown`), and Custom or
- * Defaults where they are none.
+ * preset the values are (`presetShown`): Defaults where every setting is at
+ * its default, and Custom where they match no preset.
+ *
+ * Defaults and Custom are always listed. Defaults writes what Reset does.
+ * Custom puts back the object's own settings, as they were before a preset
+ * or Defaults last replaced them (`useKeptCustom`), and is dimmed while
+ * none are kept.
  */
-function PresetRow({
+export function PresetRow({
 	className,
 	presets,
 	values,
 	edits,
 	refusal,
+	kept,
+	keepOwn,
 }: {
 	className: string;
 	presets: readonly RoswaalPreset[];
 	values: Readonly<Record<string, RoswaalValue>>;
 	edits: Edits;
 	refusal: ReactNode;
+	kept: Readonly<Record<string, RoswaalValue>> | null;
+	keepOwn: () => void;
 }) {
 	const shown = presetShown(className, values);
-	const named = shown && shown !== DEFAULTS_PRESET ? shown : null;
+	const current =
+		shown === null ? CUSTOM_CHOICE : shown === DEFAULTS_PRESET ? DEFAULTS_CHOICE : shown.name;
 	return (
 		<div
 			className="place-prop place-prop-editable"
@@ -3170,19 +3220,30 @@ function PresetRow({
 			<span className="place-prop-value">
 				<select
 					className="tb place-edit-field"
-					value={named?.name ?? ""}
+					value={current}
 					disabled={edits.busy !== null}
 					aria-label={`Preset, now ${shown?.name ?? "Custom"}`}
 					onChange={async (e) => {
-						const preset = presets.find((p) => p.name === e.target.value);
-						if (preset && (await edits.begin())) await edits.applyPreset(className, preset);
+						const choice = presetChoice(e.target.value, className, presets, values, kept);
+						if (!choice || !(await edits.begin())) return;
+						if (choice.keep) keepOwn();
+						await edits.applyPreset(className, choice.apply);
 					}}
 				>
-					{!named && (
-						<option value="" disabled>
-							{shown ? "Defaults" : "Custom"}
-						</option>
-					)}
+					<option value={DEFAULTS_CHOICE} title="Every setting but Enabled at its default">
+						Defaults
+					</option>
+					<option
+						value={CUSTOM_CHOICE}
+						disabled={!kept}
+						title={
+							kept
+								? "This object's own settings, as they were before a preset replaced them"
+								: "None kept yet: this object's own settings are kept when a preset or Defaults replaces them"
+						}
+					>
+						Custom
+					</option>
 					{presets.map((preset) => (
 						<option key={preset.name} value={preset.name} title={preset.description}>
 							{preset.name}
@@ -3250,11 +3311,14 @@ export function RoswaalSettings({
 	edits,
 	place,
 	parentSection,
+	path,
 }: {
 	section: RoswaalSection;
 	edits?: Edits;
 	/** Where it is in the place; unknown for a target made without the outline. */
 	place?: RoswaalPlace;
+	/** Its path of names in the place, for the settings its preset row's Custom keeps. */
+	path?: readonly string[];
 	/** The settings of the effect it is directly inside, for a material's object. */
 	parentSection?: RoswaalSection | null;
 }) {
@@ -3266,6 +3330,9 @@ export function RoswaalSettings({
 	const presets = known ? presetsFor(known.name) : [];
 	// The first setting the place holds no attribute for, if any.
 	const unstored = section.fields.find((field) => !field.stored);
+	const values: Record<string, RoswaalValue> = {};
+	for (const field of section.fields) values[field.setting.name] = field.value;
+	const custom = useKeptCustom(section.className, path, values);
 	if (!known)
 		return (
 			<p className="place-note">
@@ -3274,8 +3341,6 @@ export function RoswaalSettings({
 					: "A Roswaal object with no RoswaalClass. It is shown as the Folder it is."}
 			</p>
 		);
-	const values: Record<string, RoswaalValue> = {};
-	for (const field of section.fields) values[field.setting.name] = field.value;
 	const byName = new Map(section.fields.map((field) => [field.setting.name, field]));
 	// Said only of a view that has started: before, nothing is known of it.
 	const view = drawing?.backend ? drawing : null;
@@ -3575,7 +3640,10 @@ export function RoswaalSettings({
 						title="Reset every setting but Enabled to its default"
 						disabled={edits.busy !== null || allDefault}
 						onClick={async () => {
-							if (await edits.begin()) await edits.resetRoswaal(known.name);
+							if (!(await edits.begin())) return;
+							// As Defaults in the preset row: settings of its own kept for Custom.
+							custom.keepOwn();
+							await edits.resetRoswaal(known.name);
 						}}
 					>
 						<Icon name="undo" size={13} />
@@ -3620,6 +3688,8 @@ export function RoswaalSettings({
 					values={values}
 					edits={edits}
 					refusal={refusal(PRESET)}
+					kept={custom.kept}
+					keepOwn={custom.keepOwn}
 				/>
 			)}
 			{open &&

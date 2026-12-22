@@ -313,7 +313,9 @@ export function roswaalObjectsPage(): DocPage {
 					`every setting but ${PRESET_KEEPS.map((name) => `**${name}**`).join(" and ")} is ` +
 					"written, the preset's value or the default. Change any setting after. One undo puts " +
 					"back what was there. The place keeps no record of which preset was applied: " +
-					"**Preset** shows the one the settings match, or `Custom`.",
+					"**Preset** shows the one the settings match, `Defaults`, or `Custom`. `Defaults` " +
+					"does what **Reset** does. `Custom` puts back the object's own settings from before " +
+					"a preset or `Defaults` replaced them, kept in this browser for each project.",
 			},
 			presetsTable("SketchbookEffect", SKETCHBOOK_PRESETS),
 			{ t: "h", level: 3, text: "SketchbookMaterialProperties" },

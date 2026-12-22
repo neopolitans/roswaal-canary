@@ -808,6 +808,9 @@ describe.skipIf(!found)("WaterEffect on Dawn", () => {
 		const { place, lighting } = scene([]);
 		const size: [number, number] = [800, 800];
 		const v = await viewOf(place, size);
+		// The floor's textures not varied (terrainUntile.ts): the pit's floor,
+		// seen through the water, is the floor's and not the bands' to keep.
+		v.view.setQuality({ ...viewQuality(qualityLevel(21), 1), terrainUntile: false });
 		const c = POND_AT;
 		const camera: Camera = { ...CAMERA, eye: [c[0], c[1] + 70, c[2] - 1], at: c };
 		const water = effect("Anime", {

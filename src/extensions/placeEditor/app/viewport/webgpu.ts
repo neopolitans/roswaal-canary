@@ -435,6 +435,7 @@ import {
 	weatherFalls,
 	weatherShader,
 	weatherSplashes,
+	weatherUnderDrawn,
 } from "./weather.js";
 import { WeatherGpu, type WeatherTarget } from "./weatherGpu.js";
 import { type CoverView, coverView, roofView } from "./weatherRoof.js";
@@ -12798,7 +12799,12 @@ fn at(c: vec2i) -> u32 {
 		this.device.queue.writeBuffer(
 			this.uniform,
 			WEATHER_AT,
-			weatherCoverBlock(w, this.weatherSeconds(), this.coverDrawn?.view ?? null) as BufferSource,
+			weatherCoverBlock(
+				w,
+				this.weatherSeconds(),
+				this.coverDrawn?.view ?? null,
+				this.weatherQ,
+			) as BufferSource,
 		);
 	}
 
@@ -12844,16 +12850,27 @@ fn at(c: vec2i) -> u32 {
 		const w = this.lighting?.weather;
 		if (!w || !this.weatherQ || !this.weatherFallsNow()) return;
 		const gpu = this.weatherGpuNow();
-		const { fall, reach } = weatherFallLine(w, this.weatherQ);
-		const view = roofView(fall, reach, camera.eye, gpu.roofDrawn);
+		const { fall, reach, texels } = weatherFallLine(w, this.weatherQ);
+		const under = weatherUnderDrawn(w, this.weatherQ);
+		gpu.size(texels, under);
+		const view = roofView(fall, reach, camera.eye, gpu.roofDrawn, false, texels);
 		const of = this.weatherRoofOf;
-		if (view === gpu.roofDrawn && of?.draws === this.draws && of.moves === this.rowMoves) return;
-		const pass = gpu.roofPass(encoder, view, SCENE_STRIDE * 4, this.stamp("shadows"));
-		if (!pass) return;
+		const same = of?.draws === this.draws && of.moves === this.rowMoves;
+		if (view !== gpu.roofDrawn || !same) {
+			const pass = gpu.roofPass(encoder, view, SCENE_STRIDE * 4, this.stamp("shadows"));
+			if (!pass) return;
+			for (const draws of [this.draws, this.glass, this.clear])
+				this.mapSolids(pass, view.viewProj, draws);
+			pass.end();
+			this.weatherRoofOf = { draws: this.draws, moves: this.rowMoves };
+		}
+		// From Level 22, the map under it: after it, or once its pipeline is built.
+		if (!under || gpu.underDrawn === gpu.roofDrawn) return;
+		const below = gpu.underPass(encoder, view, SCENE_STRIDE * 4, this.stamp("shadows"));
+		if (!below) return;
 		for (const draws of [this.draws, this.glass, this.clear])
-			this.mapSolids(pass, view.viewProj, draws);
-		pass.end();
-		this.weatherRoofOf = { draws: this.draws, moves: this.rowMoves };
+			this.mapSolids(below, view.viewProj, draws);
+		below.end();
 	}
 
 	/** The map of see-through roofs as last drawn, and of which parts. */
@@ -12930,7 +12947,14 @@ fn at(c: vec2i) -> u32 {
 		const ink =
 			target === "ink" ? (this.lighting.post.sketchbook?.lineColor ?? [0.18, 0.15, 0.13]) : null;
 		// Rain off edges after it, but not as ink: see weather.ts's weatherDrips.
-		const drips = ink ? null : weatherDrips(w, q, gpu.roofDrawn, count);
+		const drips = ink
+			? null
+			: weatherDrips(
+					w,
+					gpu.underDrawn === gpu.roofDrawn ? q : { ...q, under: false },
+					gpu.roofDrawn,
+					count,
+				);
 		const block = weatherBlock(
 			w,
 			q,

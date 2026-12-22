@@ -31,6 +31,13 @@
  * in the world, not of the frame: the line of drips holds still however the
  * map or the window is drawn again round the eye.
  *
+ * From Level 22 (Roswaal's own) the map holds twice the span, its texels as fine,
+ * and drips are drawn past the window in rings of coarser cells, to 50
+ * studs, 75 from Level 24; and where the map shows no edge, the map under it
+ * (weatherRoof.ts) may: a lower roof's under a higher one's eaves, which
+ * drips where the first map shows that roof a few studs in, so rain
+ * reaches it there, and the first shows a higher roof over its lower side.
+ *
  * Wetness and SnowCover are worked out in the lit shaders, in pipelines
  * built for them alone (webgpu.ts's ownShader, webgl2.ts's mainFor), so the
  * place's own shader and every frame without a WeatherEffect are as they
@@ -43,7 +50,10 @@
  * on what faces up, thinning on slopes and at its edge by the same noise.
  * The puddles' noise is worked out, not read from a baked texture: the lit
  * pipelines' group has no sampled texture to spare (the images' are at
- * sixteen), and the Sky's sun image's place is the clouds' shadows'.
+ * sixteen), and the Sky's sun image's place is the clouds' shadows'. From
+ * Level 22 puddles are larger, on level ground only and deep (POOL_WGSL),
+ * and what they mirror is read from the reflections' cube as if it stood
+ * near them (weatherSeen), not as far off as the sky.
  */
 
 import type { LightingParams, WeatherSettings } from "../../core/lighting.js";
@@ -56,7 +66,9 @@ import {
 	coverReadWgsl,
 	ROOF_BLOCK,
 	ROOF_MAP,
+	ROOF_MAP_WIDE,
 	ROOF_READ_WGSL,
+	ROOF_SLACK,
 	type RoofView,
 	roofReadGlsl,
 } from "./weatherRoof.js";
@@ -84,7 +96,24 @@ export interface WeatherQuality {
 	drips: number;
 	/** Texels of that map a side of a drip's cell: 2 on a touch screen, a quarter as many cells. */
 	dripStride: number;
+	/**
+	 * Studs round the eye drips are drawn to past the first window's, in
+	 * rings of cells each twice as wide as the one inside it (DRIP_RINGS):
+	 * none, one or two of them. From Level 22.
+	 */
+	dripRings: readonly number[];
+	/** Texels a side of the map of what lies over: ROOF_MAP, or ROOF_MAP_WIDE from Level 22 where rain drips. */
+	mapTexels: number;
+	/** Whether drips run off a lower roof's edge under a higher one, from the map under the first (weatherRoof.ts). */
+	under: boolean;
+	/** Whether puddles are larger, deep and mirror the place near them (weatherCover). */
+	pools: boolean;
 }
+
+/** Roswaal's levels past Studio's: farther drips, a lower roof's, and deep puddles. */
+export const WEATHER_MORE_FROM_LEVEL = 22;
+/** The level a second ring of drips is added from, farther still. */
+export const WEATHER_FARTHEST_LEVEL = 24;
 
 /**
  * A WeatherEffect by Quality level: a few thousand streaks near the camera
@@ -94,15 +123,28 @@ export interface WeatherQuality {
  * blending is its dearest work; and its surfaces from Level 13
  * (WEATHER_COVER_TOUCH_LEVEL), past Automatic's first level for a tablet:
  * they add about a third to a plain place's lit pass (Dawn, 20 Dec 2026).
+ *
+ * From Level 22 (WEATHER_MORE_FROM_LEVEL), Roswaal's own: drips to 50
+ * studs, 75 from Level 24, in coarser rings round the first window, and
+ * off a lower roof's edge under a higher one; and puddles larger and deep,
+ * mirroring what is near them. On a touch screen to 40 and 60 studs, its
+ * rings as much coarser as its first window.
  */
 export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | null {
 	if (!(level >= WEATHER_FROM_LEVEL)) return null;
+	const more = level >= WEATHER_MORE_FROM_LEVEL;
+	const rings = (near: number, far: number) =>
+		!more ? [] : level >= WEATHER_FARTHEST_LEVEL ? [near, far] : [near];
 	const at = (most: number, reach: number, cover: boolean): WeatherQuality => ({
 		most,
 		reach,
 		cover,
 		drips: cover ? most : 0,
 		dripStride: 1,
+		dripRings: rings(50, 75),
+		mapTexels: more ? ROOF_MAP_WIDE : ROOF_MAP,
+		under: more,
+		pools: more,
 	});
 	const q: WeatherQuality =
 		level >= 22
@@ -119,11 +161,13 @@ export function weatherAtLevel(level: number, touch: boolean): WeatherQuality | 
 	const most = Math.round(q.most * 0.5);
 	const cover = level >= WEATHER_COVER_TOUCH_LEVEL;
 	return {
+		...q,
 		most,
 		reach: Math.round(q.reach * 0.8),
 		cover,
 		drips: cover ? Math.round((most * 0.5) / DRIPS_A_CELL) : 0,
 		dripStride: 2,
+		dripRings: rings(40, 60),
 	};
 }
 
@@ -223,13 +267,15 @@ export function weatherCount(w: WeatherSettings, q: WeatherQuality): number {
 
 /**
  * The way it falls and how far round the camera, for the map of what lies
- * over it (weatherRoof.ts's roofView). Sleet falls two ways in a wind, its
- * pellets the more slanted: between them, a few degrees off either.
+ * over it (weatherRoof.ts's roofView), and its texels a side. Sleet falls
+ * two ways in a wind, its pellets the more slanted: between them, a few
+ * degrees off either. Where drips reach farther (q.mapTexels), twice the
+ * texels over twice the span, each texel as wide: only while rain drips.
  */
 export function weatherFallLine(
 	w: WeatherSettings,
 	q: WeatherQuality,
-): { fall: [number, number, number]; reach: number } {
+): { fall: [number, number, number]; reach: number; texels: number } {
 	const kind = kindOf(w);
 	const rain = fallOf(w, RAIN_FALL, RAIN_CARRY);
 	const pellet = fallOf(w, PELLET_FALL, RAIN_CARRY);
@@ -243,14 +289,26 @@ export function weatherFallLine(
 						(rain[2] / RAIN_FALL + pellet[2] / PELLET_FALL) / 2,
 					]
 				: rain;
-	return { fall, reach: q.reach * REACH_SHARE[kind] };
+	const reach = q.reach * REACH_SHARE[kind];
+	if (q.mapTexels <= ROOF_MAP || !weatherDripping(w) || q.drips <= 0)
+		return { fall, reach, texels: ROOF_MAP };
+	const k = q.mapTexels / ROOF_MAP;
+	return { fall, reach: k * (reach + ROOF_SLACK + 1) - ROOF_SLACK - 1, texels: q.mapTexels };
+}
+
+/** Whether the map under the first is drawn: see weatherRoof.ts's note. */
+export function weatherUnderDrawn(
+	w: WeatherSettings | undefined,
+	q: WeatherQuality | null,
+): boolean {
+	return !!q?.under && q.drips > 0 && weatherDripping(w);
 }
 
 /** Where the words of the map of what lies over it start in the falling's uniform. */
 const ROOF_AT = 56;
 /** Where the drips' words start, and how many: see dripWords. */
 export const DRIP_AT = ROOF_AT + ROOF_BLOCK;
-const DRIP_BLOCK = 12;
+const DRIP_BLOCK = 28;
 /** Words in the falling's uniform: see weatherBlock. */
 export const WEATHER_BLOCK = DRIP_AT + DRIP_BLOCK;
 
@@ -275,15 +333,35 @@ const DRIP_SHARE = 0.75;
 /** A drip's opacity over a streak's. */
 const DRIP_OPACITY = 1.8;
 
+/** At most this many rings of coarser cells round the first window: see WeatherQuality.dripRings. */
+export const DRIP_RINGS = 2;
+/** Studs in from a lower roof's edge it is looked at to see whether rain falls on it: two places. */
+const UNDER_IN = [3, 7] as const;
+
+/** A ring of drips' cells round those inside it: its first instance past the drips' first, its side and its hole's in its own cells, and its cells' texels. */
+export interface DripRing {
+	first: number;
+	side: number;
+	hole: number;
+	stride: number;
+}
+
 /** The drips drawn this frame: after `first` of the falling, `side` by `side` cells of `stride` texels round the eye, to `radius` studs. */
 export interface WeatherDrips {
 	first: number;
 	side: number;
 	stride: number;
 	radius: number;
-	/** Instances: DRIPS_A_CELL for each of side by side cells. */
+	/** Instances: DRIPS_A_CELL for each of side by side cells, and each ring's. */
 	count: number;
+	/** The rings round that window, coarser each (WeatherQuality.dripRings): none below Level 22. */
+	rings: DripRing[];
+	/** Whether a lower roof's edges drip too, from the map under the first. */
+	under: boolean;
 }
+
+/** Drips from a cell of `stride` texels, the first window's `first` a side: as many to a stud of edge as the first window's. */
+const dripsACell = (stride: number, first: number) => (DRIPS_A_CELL * stride) / first;
 
 /**
  * The drips off edges for `w` at `q`, instances after the `first` of the
@@ -291,6 +369,12 @@ export interface WeatherDrips {
  * its cells round the eye, as far as DRIP_SHARE of the falling's reach,
  * held to q.drips of them. Null without: no map yet, a level without the
  * surfaces, snow, EdgeDrips off or no Wetness.
+ *
+ * From Level 22, on a map ROOF_MAP_WIDE a side, rings round that window
+ * to q.dripRings' studs, each ring's cells twice as wide as those inside
+ * it and as many drips to a stud of edge: the window's sides a multiple of
+ * four cells, all of them round one texel a whole number of the coarsest
+ * cells, so each ring's hole is the one inside it.
  */
 export function weatherDrips(
 	w: WeatherSettings,
@@ -299,17 +383,43 @@ export function weatherDrips(
 	first: number,
 ): WeatherDrips | null {
 	if (!weatherDripping(w) || !roof || q.drips <= 0) return null;
-	const cell = (roof.size / ROOF_MAP) * q.dripStride;
+	const texel = roof.size / roof.texels;
+	const cell = texel * q.dripStride;
 	const want = q.reach * REACH_SHARE[kindOf(w)] * DRIP_SHARE;
-	const side = Math.min(Math.ceil((2 * want) / cell), Math.floor(Math.sqrt(q.drips)));
+	let side = Math.min(Math.ceil((2 * want) / cell), Math.floor(Math.sqrt(q.drips)));
 	if (side <= 0) return null;
-	return {
-		first,
-		side,
-		stride: q.dripStride,
-		radius: Math.min(want, (side * cell) / 2),
-		count: side * side * DRIPS_A_CELL,
-	};
+	const under = q.under && roof.texels > ROOF_MAP;
+	if (!(q.dripRings.length > 0 && roof.texels > ROOF_MAP))
+		return {
+			first,
+			side,
+			stride: q.dripStride,
+			radius: Math.min(want, (side * cell) / 2),
+			count: side * side * DRIPS_A_CELL,
+			rings: [],
+			under,
+		};
+	side = Math.max(4, Math.floor(side / 4) * 4);
+	// The studs round the eye the map holds wherever the eye is in its slack.
+	const held = roof.size / 2 - ROOF_SLACK - 1;
+	const rings: DripRing[] = [];
+	let count = side * side * DRIPS_A_CELL;
+	let inside = side;
+	let stride = q.dripStride;
+	let radius = Math.min(want, (side * cell) / 2);
+	for (const studs of q.dripRings.slice(0, DRIP_RINGS)) {
+		const s = stride * 2;
+		const reach = Math.min(studs, held);
+		const ringSide = Math.ceil((2 * reach) / (texel * s) / 4) * 4;
+		const hole = (inside * stride) / s;
+		if (ringSide <= hole) break;
+		rings.push({ first: count, side: ringSide, hole, stride: s });
+		count += (ringSide * ringSide - hole * hole) * dripsACell(s, q.dripStride);
+		inside = ringSide;
+		stride = s;
+		radius = reach;
+	}
+	return { first, side, stride: q.dripStride, radius, count, rings, under };
 }
 
 /**
@@ -317,7 +427,9 @@ export function weatherDrips(
  * cell's texels and the share of edge cells that drip; the window's first
  * texel in the map, and the map's first in the world's (texels along its
  * two ways from the world's origin); their reach, how often each drips,
- * and their opacity.
+ * their opacity, and 1 where a lower roof's edges drip; texels in from a
+ * lower roof's edge it is looked at (UNDER_IN); then each ring's first
+ * instance, side, hole and cells' texels, and its first texel in the map.
  */
 function dripWords(
 	w: WeatherSettings,
@@ -325,13 +437,24 @@ function dripWords(
 	roof: RoofView,
 	eye: readonly number[],
 ): number[] {
-	const texel = roof.size / ROOF_MAP;
-	const world = [0, 1].map((k) => Math.round(roof.at[k] / texel) - ROOF_MAP / 2);
-	const start = [0, 1].map((k) => {
+	const texel = roof.size / roof.texels;
+	const world = [0, 1].map((k) => Math.round(roof.at[k] / texel) - roof.texels / 2);
+	const coarsest = d.rings.at(-1)?.stride ?? d.stride;
+	const eyeAt = [0, 1].map((k) => {
 		const a = roof.axes[k];
-		const e = Math.floor((a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]) / texel);
-		return (Math.floor(e / d.stride) - Math.floor(d.side / 2)) * d.stride - world[k];
+		return Math.floor((a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]) / texel);
 	});
+	// Without rings, round the eye's cell; with them, round a texel on the coarsest's.
+	const middle = eyeAt.map((e) => Math.floor(e / coarsest) * coarsest);
+	const start = [0, 1].map((k) =>
+		d.rings.length > 0
+			? middle[k] - (d.side / 2) * d.stride - world[k]
+			: (Math.floor(eyeAt[k] / d.stride) - Math.floor(d.side / 2)) * d.stride - world[k],
+	);
+	const ringStart = (r: DripRing | undefined) =>
+		r ? [0, 1].map((k) => middle[k] - (r.side / 2) * r.stride - world[k]) : [0, 0];
+	const ring = (r: DripRing | undefined) =>
+		r ? [r.first, r.side, r.hole, r.stride] : [0, 0, 0, 0];
 	const intensity = Math.min(1, w.intensity);
 	const share =
 		Math.min(1, Math.max(0, w.dripAmount)) *
@@ -350,7 +473,14 @@ function dripWords(
 		d.radius,
 		0.35 + 0.65 * intensity,
 		DRIP_OPACITY,
+		d.under ? 1 : 0,
+		...(d.under ? UNDER_IN.map((s) => Math.round(s / texel)) : [0, 0]),
 		0,
+		0,
+		...ring(d.rings[0]),
+		...ring(d.rings[1]),
+		...ringStart(d.rings[0]),
+		...ringStart(d.rings[1]),
 	];
 }
 
@@ -422,30 +552,102 @@ export function weatherBlock(
 const SPLASH_SHAPE =
 	"(1.0 - smoothstep(0.1, 0.3, abs(length(uv) - 0.62))) * smoothstep(-0.6, 0.0, uv.y)";
 
+/** Whether a lower roof `top` (its depth) is the one the first map shows `near` or `far` (UNDER_IN studs in from its edge), rain reaching it there: as high, or up a slope. */
+const UNDER_OPEN = (top: string, near: string, far: string, deep: string) =>
+	UNDER_IN.map((studs, k) => {
+		const d = `(${top} - ${[near, far][k]}) * ${deep}`;
+		return `(${d} > -0.5 && ${d} < ${(0.6 + 0.75 * studs).toFixed(2)})`;
+	}).join(" || ");
+
 /**
  * A drip off an edge, for vsWeather (see the module's note): drip `n` of
  * the window round the eye, a cell of the map of what lies over; an edge
  * where that map steps down DRIP_STEP studs to the next cell across or
  * along. Three reads of the map, each once, and no loop.
+ *
+ * From Level 22 (weatherDrips): past the window's, a ring's cell
+ * (weatherRing); and with no edge in that map, one in the map under it,
+ * of a lower roof under a higher one's eaves, where the first map shows
+ * that lower roof UNDER_IN studs in from its edge, so rain reaches it: five
+ * more reads, each once, only where the first map has no edge.
  */
 const DRIP_WGSL = /* wgsl */ `// Rain running off an edge: see weather.ts's weatherDrips.
+// The m-th cell of a ring: a square \`side\` cells a side less its \`hole\`,
+// row by row below the hole, then above it, then either side of it.
+fn weatherRing(m: u32, side: u32, hole: u32) -> vec2i {
+	let o = (side - hole) / 2u;
+	let band = o * side;
+	if (m < band) { return vec2i(i32(m % side), i32(m / side)); }
+	if (m < 2u * band) {
+		let q = m - band;
+		return vec2i(i32(q % side), i32(o + hole + q / side));
+	}
+	let q = m - 2u * band;
+	let w = max(2u * o, 1u);
+	let c = q % w;
+	return vec2i(i32(select(c, c + hole, c >= o)), i32(o + q / w));
+}
 fn weatherDrip(k: vec2f, n: u32) -> WOut {
-	let side = u32(wu.drip[0].y);
-	let stride = i32(wu.drip[0].z);
-	let at = n / ${DRIPS_A_CELL}u;
-	let cell = vec2i(wu.drip[1].xy) + vec2i(i32(at % side), i32(at / side)) * stride;
-	let t = clamp(cell, vec2i(0), vec2i(${ROOF_MAP - 1}) - stride);
+	var stride = i32(wu.drip[0].z);
+	var cell: vec2i;
+	// This drip's number in its cell, of how many.
+	var j = n % ${DRIPS_A_CELL}u;
+	let r1 = wu.drip[4];
+	if (r1.y > 0.5 && n >= u32(r1.x)) {
+		// Past the window: a ring's cell, as many drips to a stud of edge.
+		let ringTwo = wu.drip[5].y > 0.5 && n >= u32(wu.drip[5].x);
+		let r = select(r1, wu.drip[5], ringTwo);
+		stride = i32(r.w);
+		let per = u32(r.w / wu.drip[0].z) * ${DRIPS_A_CELL}u;
+		j = (n - u32(r.x)) % per;
+		let c = weatherRing((n - u32(r.x)) / per, u32(r.y), u32(r.z));
+		cell = vec2i(select(wu.drip[6].xy, wu.drip[6].zw, ringTwo)) + c * stride;
+	} else {
+		let side = u32(wu.drip[0].y);
+		let at = n / ${DRIPS_A_CELL}u;
+		cell = vec2i(wu.drip[1].xy) + vec2i(i32(at % side), i32(at / side)) * stride;
+	}
+	let texels = i32(wu.roof[3].z);
+	let t = clamp(cell, vec2i(0), vec2i(texels - 1) - stride);
 	// By its place in the world: the same drip however the map or the window is drawn round the eye.
 	let g = t + vec2i(wu.drip[1].zw);
 	let s = weatherHash((bitcast<u32>(g.x) * 0x9e3779b1u) ^ (bitcast<u32>(g.y) * 0x85ebca77u));
 	// This drip of the cell's: its own place along the edge and its own turn.
-	let own = weatherHash(s + (n % ${DRIPS_A_CELL}u) * 0x68e31da4u);
-	let here = textureLoad(roofMap, t, 0);
-	let across = textureLoad(roofMap, t + vec2i(stride, 0), 0);
-	let along = textureLoad(roofMap, t + vec2i(0, stride), 0);
+	let own = weatherHash(s + j * 0x68e31da4u);
+	var here = textureLoad(roofMap, t, 0);
+	var across = textureLoad(roofMap, t + vec2i(stride, 0), 0);
+	var along = textureLoad(roofMap, t + vec2i(0, stride), 0);
 	let deep = wu.roof[3].x;
-	let byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
-	let byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	var byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
+	var byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	if (!(byAcross || byAlong) && wu.drip[2].w > 0.5) {
+		// A lower roof's edge under a higher one, in the map under it.
+		let h2 = textureLoad(roofUnder, t, 0);
+		let a2 = textureLoad(roofUnder, t + vec2i(stride, 0), 0);
+		let l2 = textureLoad(roofUnder, t + vec2i(0, stride), 0);
+		let x2 = abs(a2 - h2) * deep > ${DRIP_STEP} && min(h2, a2) < 1.0;
+		let y2 = abs(l2 - h2) * deep > ${DRIP_STEP} && min(h2, l2) < 1.0;
+		let pick = x2 && (!y2 || (s & 1u) == 1u);
+		let way = select(vec2i(0, 1), vec2i(1, 0), pick);
+		let there2 = select(l2, a2, pick);
+		// In from the edge on its higher side, where the first map should show that roof.
+		let higher = there2 < h2;
+		let rim = select(t, t + way * stride, higher);
+		let inward = select(-way, way, higher);
+		let most = vec2i(texels - 1);
+		let nearIn = textureLoad(roofMap, clamp(rim + inward * i32(wu.drip[3].x), vec2i(0), most), 0);
+		let farIn = textureLoad(roofMap, clamp(rim + inward * i32(wu.drip[3].y), vec2i(0), most), 0);
+		let top2 = min(h2, there2);
+		// Over its lower side the first map shows a higher roof, not the ground it would start in.
+		let over = select(select(along, across, pick), here, higher);
+		if ((x2 || y2) && (top2 - over) * deep > 1.0 && (${UNDER_OPEN("top2", "nearIn", "farIn", "deep")})) {
+			here = h2;
+			across = a2;
+			along = l2;
+			byAcross = x2;
+			byAlong = y2;
+		}
+	}
 	// At a corner, one of the two by its hash.
 	let first = byAcross && (!byAlong || (s & 1u) == 1u);
 	let there = select(along, across, first);
@@ -454,7 +656,7 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 	// At the edge, a little out over the lower side, and anywhere along it.
 	let out = f32(stride + 1) * 0.5 + select(-0.6, 0.6, there > here);
 	let by = weatherUnit(own + 1u) * f32(stride);
-	let m = (vec2f(t) + select(vec2f(by, out), vec2f(out, by), first)) / ${ROOF_MAP}.0;
+	let m = (vec2f(t) + select(vec2f(by, out), vec2f(out, by), first)) / wu.roof[3].z;
 	let f = wu.roof[2].xyz * deep;
 	let lip = (wu.roof[0].xyz * (m.x - wu.roof[0].w) + wu.roof[1].xyz * (m.y - wu.roof[1].w))
 		/ dot(wu.roof[0].xyz, wu.roof[0].xyz) + f * ((top - wu.roof[2].w) * deep + 0.1);
@@ -523,32 +725,84 @@ fn weatherDrip(k: vec2f, n: u32) -> WOut {
 }
 `;
 
-/** The same for WebGL2, line for line: the falling's uniform `WU`, the map `roofMap`. */
+/** The same for WebGL2, line for line: the falling's uniform `WU`, the maps `roofMap` and `roofUnder`. */
 const DRIP_GLSL = `
+ivec2 weatherRing(uint m, uint side, uint hole) {
+	uint o = (side - hole) / 2u;
+	uint band = o * side;
+	if (m < band) return ivec2(int(m % side), int(m / side));
+	if (m < 2u * band) {
+		uint q = m - band;
+		return ivec2(int(q % side), int(o + hole + q / side));
+	}
+	uint q = m - 2u * band;
+	uint w = max(2u * o, 1u);
+	uint c = q % w;
+	return ivec2(int(c >= o ? c + hole : c), int(o + q / w));
+}
 void weatherDrip(vec2 k, uint n) {
-	vec4 D0 = WU[${DRIP_AT / 4}], D1 = WU[${DRIP_AT / 4 + 1}], D2 = WU[${DRIP_AT / 4 + 2}];
+	vec4 D0 = WU[${DRIP_AT / 4}], D1 = WU[${DRIP_AT / 4 + 1}], D2 = WU[${DRIP_AT / 4 + 2}], D3 = WU[${DRIP_AT / 4 + 3}];
+	vec4 R1 = WU[${DRIP_AT / 4 + 4}], R2 = WU[${DRIP_AT / 4 + 5}], R0 = WU[${DRIP_AT / 4 + 6}];
 	vec4 U = WU[${ROOF_AT / 4}], V = WU[${ROOF_AT / 4 + 1}], F = WU[${ROOF_AT / 4 + 2}];
 	float deep = WU[${ROOF_AT / 4 + 3}].x;
-	uint side = uint(D0.y);
+	int texels = int(WU[${ROOF_AT / 4 + 3}].z);
 	int stride = int(D0.z);
-	uint at = n / ${DRIPS_A_CELL}u;
-	ivec2 cell = ivec2(D1.xy) + ivec2(int(at % side), int(at / side)) * stride;
-	ivec2 t = clamp(cell, ivec2(0), ivec2(${ROOF_MAP - 1}) - stride);
+	ivec2 cell;
+	uint j = n % ${DRIPS_A_CELL}u;
+	if (R1.y > 0.5 && n >= uint(R1.x)) {
+		bool ringTwo = R2.y > 0.5 && n >= uint(R2.x);
+		vec4 r = ringTwo ? R2 : R1;
+		stride = int(r.w);
+		uint per = uint(r.w / D0.z) * ${DRIPS_A_CELL}u;
+		j = (n - uint(r.x)) % per;
+		ivec2 c = weatherRing((n - uint(r.x)) / per, uint(r.y), uint(r.z));
+		cell = ivec2(ringTwo ? R0.zw : R0.xy) + c * stride;
+	} else {
+		uint side = uint(D0.y);
+		uint at = n / ${DRIPS_A_CELL}u;
+		cell = ivec2(D1.xy) + ivec2(int(at % side), int(at / side)) * stride;
+	}
+	ivec2 t = clamp(cell, ivec2(0), ivec2(texels - 1) - stride);
 	ivec2 g = t + ivec2(D1.zw);
 	uint s = weatherHash((uint(g.x) * 0x9e3779b1u) ^ (uint(g.y) * 0x85ebca77u));
-	uint own = weatherHash(s + (n % ${DRIPS_A_CELL}u) * 0x68e31da4u);
+	uint own = weatherHash(s + j * 0x68e31da4u);
 	float here = texelFetch(roofMap, t, 0).r;
 	float across = texelFetch(roofMap, t + ivec2(stride, 0), 0).r;
 	float along = texelFetch(roofMap, t + ivec2(0, stride), 0).r;
 	bool byAcross = abs(across - here) * deep > ${DRIP_STEP} && min(here, across) < 1.0;
 	bool byAlong = abs(along - here) * deep > ${DRIP_STEP} && min(here, along) < 1.0;
+	if (!(byAcross || byAlong) && D2.w > 0.5) {
+		float h2 = texelFetch(roofUnder, t, 0).r;
+		float a2 = texelFetch(roofUnder, t + ivec2(stride, 0), 0).r;
+		float l2 = texelFetch(roofUnder, t + ivec2(0, stride), 0).r;
+		bool x2 = abs(a2 - h2) * deep > ${DRIP_STEP} && min(h2, a2) < 1.0;
+		bool y2 = abs(l2 - h2) * deep > ${DRIP_STEP} && min(h2, l2) < 1.0;
+		bool pick = x2 && (!y2 || (s & 1u) == 1u);
+		ivec2 way = pick ? ivec2(1, 0) : ivec2(0, 1);
+		float there2 = pick ? a2 : l2;
+		bool higher = there2 < h2;
+		ivec2 rim = higher ? t + way * stride : t;
+		ivec2 inward = higher ? way : -way;
+		ivec2 most = ivec2(texels - 1);
+		float nearIn = texelFetch(roofMap, clamp(rim + inward * int(D3.x), ivec2(0), most), 0).r;
+		float farIn = texelFetch(roofMap, clamp(rim + inward * int(D3.y), ivec2(0), most), 0).r;
+		float top2 = min(h2, there2);
+		float over = higher ? here : (pick ? across : along);
+		if ((x2 || y2) && (top2 - over) * deep > 1.0 && (${UNDER_OPEN("top2", "nearIn", "farIn", "deep")})) {
+			here = h2;
+			across = a2;
+			along = l2;
+			byAcross = x2;
+			byAlong = y2;
+		}
+	}
 	bool first = byAcross && (!byAlong || (s & 1u) == 1u);
 	float there = first ? across : along;
 	float top = min(here, there);
 	float foot = max(here, there);
 	float out_ = float(stride + 1) * 0.5 + (there > here ? 0.6 : -0.6);
 	float by = weatherUnit(own + 1u) * float(stride);
-	vec2 m = (vec2(t) + (first ? vec2(out_, by) : vec2(by, out_))) / ${ROOF_MAP}.0;
+	vec2 m = (vec2(t) + (first ? vec2(out_, by) : vec2(by, out_))) / WU[${ROOF_AT / 4 + 3}].z;
 	vec3 f = F.xyz * deep;
 	vec3 lip = (U.xyz * (m.x - U.w) + V.xyz * (m.y - V.w)) / dot(U.xyz, U.xyz) + f * ((top - F.w) * deep + 0.1);
 	float drop = (foot - top) * deep;
@@ -622,7 +876,7 @@ struct WeatherU {
 	viewProj: mat4x4f,
 	cam: vec4f, fall: vec4f, second: vec4f, box: vec4f,
 	light: vec4f, air: vec4f, airColour: vec4f,
-	right: vec4f, up: vec4f, ink: vec4f, roof: array<vec4f, 4>, drip: array<vec4f, 3>,
+	right: vec4f, up: vec4f, ink: vec4f, roof: array<vec4f, 4>, drip: array<vec4f, ${DRIP_BLOCK / 4}>,
 };
 @group(0) @binding(0) var<uniform> wu: WeatherU;
 ${ROOF_READ_WGSL}struct WOut {
@@ -778,13 +1032,15 @@ const SPLASH_REACH = 45;
  * The surfaces' uniform, WEATHER_COVER_BLOCK words: Wetness, SnowCover,
  * the splashes' rate (0 none) and the time; the snow's colour (linear,
  * Color over a white a little blue) and the rain's Intensity; and the
- * splashes' cell and reach; and how the map of see-through roofs is read
+ * splashes' cell and reach, and 1 for Roswaal's deep puddles (`q`'s
+ * pools, from Level 22); and how the map of see-through roofs is read
  * (coverView), noughts without one.
  */
 export function weatherCoverBlock(
 	w: WeatherSettings,
 	seconds: number,
 	cover: CoverView | null = null,
+	q: WeatherQuality | null = null,
 ): Float32Array {
 	const time = ((seconds % TIME_WRAP) + TIME_WRAP) % TIME_WRAP;
 	const rate = weatherSplashes(w) ? 0.6 + 1.6 * Math.min(1, w.intensity) : 0;
@@ -798,11 +1054,63 @@ export function weatherCoverBlock(
 		Math.min(1, w.intensity),
 		1 / SPLASH_CELL,
 		SPLASH_REACH,
-		0,
+		q?.pools ? 1 : 0,
 		0,
 		...(cover?.words ?? [0, 0, 0, 0]),
 	]);
 }
+
+/** Studs under the water a deep puddle's bed is drawn as, for its far bank seen through it. */
+const POOL_DEPTH = 0.35;
+/** Studs across the larger of a deep puddle's two noises, and the smaller's. */
+const POOL_SIZE = [11, 3.4] as const;
+
+/**
+ * Roswaal's deep puddles, from Level 22 (WeatherQuality.pools), inside
+ * weatherCover: about twice as large, on level ground only, deeper toward
+ * their middles, which mirror more and show a darker bed; the far bank seen
+ * through the water, where the eye's line meets a bed POOL_DEPTH down past
+ * the puddle's edge; and a bright line at the water's edge. The noise is
+ * worked out, as the puddles' is: no texture read.
+ */
+const POOL_WGSL = /* wgsl */ `		let level = smoothstep(0.975, 0.995, up);
+		let lowPool = 0.3 + 0.12 * k0.x;
+		var inside = -1.0;
+		var bankIn = -1.0;
+		if (far < 1.0 && level > 0.0 && k0.x > 0.0) {
+			let pool = mix(noise2(p.xz / ${POOL_SIZE[0]}.0) * 0.75 + noise2(p.xz / ${POOL_SIZE[1]}) * 0.25, 0.5, far);
+			inside = lowPool - pool;
+			let bed = p.xz - v.xz / max(v.y, 0.3) * (${POOL_DEPTH} * clamp(inside / 0.1, 0.0, 1.0));
+			bankIn = lowPool - mix(noise2(bed / ${POOL_SIZE[0]}.0) * 0.75 + noise2(bed / ${POOL_SIZE[1]}) * 0.25, 0.5, far);
+		}
+		puddle = level * smoothstep(-0.015, 0.015, inside) * wet;
+		weatherPool = clamp(inside / 0.1, 0.0, 1.0) * puddle;
+		// What it mirrors, read nearer wherever it is a puddle at all.
+		weatherNear = smoothstep(0.0, 0.25, puddle);
+		let bank = (1.0 - smoothstep(-0.02, 0.01, bankIn)) * puddle;
+		weatherDeep = weatherPool * 0.35 + bank * 0.25;
+		meniscus = (1.0 - smoothstep(0.0, 0.01, abs(inside))) * level * wet;
+`;
+
+/** The same for WebGL2. */
+const POOL_GLSL = `		float level = smoothstep(0.975, 0.995, up);
+		float lowPool = 0.3 + 0.12 * k0.x;
+		float inside = -1.0;
+		float bankIn = -1.0;
+		if (far < 1.0 && level > 0.0 && k0.x > 0.0) {
+			float pool = mix(noise2(p.xz / ${POOL_SIZE[0]}.0) * 0.75 + noise2(p.xz / ${POOL_SIZE[1]}) * 0.25, 0.5, far);
+			inside = lowPool - pool;
+			vec2 bed = p.xz - v.xz / max(v.y, 0.3) * (${POOL_DEPTH} * clamp(inside / 0.1, 0.0, 1.0));
+			bankIn = lowPool - mix(noise2(bed / ${POOL_SIZE[0]}.0) * 0.75 + noise2(bed / ${POOL_SIZE[1]}) * 0.25, 0.5, far);
+		}
+		puddle = level * smoothstep(-0.015, 0.015, inside) * wet;
+		weatherPool = clamp(inside / 0.1, 0.0, 1.0) * puddle;
+		// What it mirrors, read nearer wherever it is a puddle at all.
+		weatherNear = smoothstep(0.0, 0.25, puddle);
+		float bank = (1.0 - smoothstep(-0.02, 0.01, bankIn)) * puddle;
+		weatherDeep = weatherPool * 0.35 + bank * 0.25;
+		meniscus = (1.0 - smoothstep(0.0, 0.01, abs(inside))) * level * wet;
+`;
 
 /**
  * The surfaces' WGSL, appended to a lit pipeline's module (weatherShader):
@@ -815,6 +1123,12 @@ const weatherCoverWgsl = (layer: number) => /* wgsl */ `
 ${coverReadWgsl(layer)}var<private> weatherSnow: f32 = 0.0;
 var<private> weatherMirror: f32 = 0.0;
 var<private> weatherBend: vec3f = vec3f(0.0);
+// A deep puddle's (from Level 22): how much darker its bed shows, and how
+// much of what it mirrors is near it, for the cube's read (weatherSeen).
+var<private> weatherDeep: f32 = 0.0;
+var<private> weatherPool: f32 = 0.0;
+var<private> weatherNear: f32 = 0.0;
+var<private> weatherNearNow: f32 = 0.0;
 // A surface's weather (weather.ts): x wet, y snow, z puddle, w splash.
 fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 	let k0 = u.weather[0];
@@ -842,7 +1156,10 @@ fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 	let wet = k0.x * open * (0.55 + 0.45 * clamp(up + 0.5, 0.0, 1.0)) * (1.0 - snow);
 	// About a quarter of flat ground at Wetness 1, a tenth at a half.
 	let low = 0.28 + 0.14 * k0.x;
-	let puddle = flatness * (1.0 - smoothstep(low - 0.025, low + 0.025, spread)) * wet;
+	var puddle = flatness * (1.0 - smoothstep(low - 0.025, low + 0.025, spread)) * wet;
+	var meniscus = 0.0;
+	if (k2.z > 0.5) {
+${POOL_WGSL}	}
 	var ring = 0.0;
 	if (k0.z > 0.0 && flatness > 0.0 && wet > 0.0 && d < k2.y) {
 		let q = p.xz * k2.x;
@@ -864,9 +1181,33 @@ fn weatherCover(p: vec3f, n: vec3f, v: vec3f, vis: f32, d: f32) -> vec4f {
 	weatherSnow = snow;
 	let glance = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
 	weatherMirror = puddle * (0.35 + 0.55 * glance) + wet * glance * 0.18 + ring * 0.1;
+	if (k2.z > 0.5) {
+		// Deep water mirrors more of what is over it; its shallow edge shows its bed.
+		weatherMirror = puddle * (0.45 + 0.5 * glance) * (0.7 + 0.3 * weatherPool) + wet * glance * 0.18 + ring * 0.1 + meniscus * 0.15;
+		ring = max(ring, meniscus * 0.6);
+	}
 	return vec4f(wet, snow, puddle, ring);
 }
+// What a puddle mirrors: as envSees, but the cube read nearer, as much as it is a deep puddle's.
+fn weatherSeen(p: vec3f, r: vec3f, vis: f32) -> vec3f {
+	weatherNearNow = weatherNear;
+	let s = envSees(p, r, vis, 0.0);
+	weatherNearNow = 0.0;
+	return s;
+}
 `;
+
+/** What a mirror's share reads in surface(), and in WebGL2's main program: a puddle's reads nearer. */
+const MIRROR_SEEN = "envSees(i.world, r, vis, 0.0)";
+const MIRROR_SEEN_GL = "envSees(world, r, vis, 0.0)";
+/**
+ * The cube's read's sphere, round where it was drawn from: a deep puddle's
+ * (weatherNearNow) is twice as far out as the puddle and some, so what is
+ * near it is mirrored under it, not as far off as the sky.
+ */
+const SCENE_RADIUS = /(let|float) radius = (max\(\d+\.0, length\(o\) \+ 50\.0\));/;
+const nearer = (_all: string, kind: string, far: string) =>
+	`${kind} radius = mix(${far}, length(o) + 24.0, weatherNearNow);`;
 
 /** Where surface()'s lighting reads the sky's reach: the surfaces' weather goes after it. */
 const AFTER_VIS = "let vis = skyAt(i, n);";
@@ -915,13 +1256,16 @@ export function weatherShader(
 			throw new Error(`surface() has no single "${find}" for the weather`);
 		return s;
 	};
-	const wetBody = once(once(once(once(body, AFTER_VIS), METAL_SHARE), MIRROR_OF), REFLECTED)
+	const wetBody = once(
+		once(once(once(once(body, AFTER_VIS), METAL_SHARE), MIRROR_OF), REFLECTED),
+		MIRROR_SEEN,
+	)
 		.replace(
 			AFTER_VIS,
 			`${AFTER_VIS}
 		// A WeatherEffect's surfaces: wet and white where the sky reaches (weather.ts).
 		let wc = weatherCover(i.world, n, v, vis, d);
-		albedo = mix(albedo * (1.0 - 0.42 * wc.x), u.weather[1].rgb, wc.y);
+		albedo = mix(albedo * (1.0 - 0.42 * wc.x) * (1.0 - weatherDeep), u.weather[1].rgb, wc.y);
 		if (has(${FEATURE_BIT.highlights}u)) {
 			let wn = normalize(n + weatherBend);
 			let wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.05 + 0.55 * wc.z + 0.6 * wc.w) * wc.x;
@@ -933,10 +1277,24 @@ export function weatherShader(
 			MIRROR_OF,
 			"var mirror = max(select(shine, 0.0, a.z > 0.5) * (1.0 - weatherSnow), weatherMirror);",
 		)
-		.replace(REFLECTED, "let r = reflect(-v, normalize(n + weatherBend));");
+		.replace(REFLECTED, "let r = reflect(-v, normalize(n + weatherBend));")
+		// What a puddle mirrors: the cube read nearer (weatherSeen).
+		.replace(MIRROR_SEEN, "weatherSeen(i.world, r, vis)");
 	if (!withWords.includes(`weather: array<vec4f, ${WEATHER_COVER_BLOCK / 4}>,`))
 		throw new Error("the place's uniform's struct is not as the weather expects");
-	return withWords.slice(0, start) + wetBody + withWords.slice(end) + weatherCoverWgsl(coverLayer);
+	// The cube's read, before surface() or after it.
+	const head = withWords.slice(0, start);
+	const tail = withWords.slice(end);
+	const at = head.match(SCENE_RADIUS) ? 0 : 1;
+	if ([head, tail].filter((t) => SCENE_RADIUS.test(t)).length !== 1)
+		throw new Error("the cube's read is not in the place's shader as the weather expects");
+	const near = (t: string) => t.replace(SCENE_RADIUS, nearer);
+	return (
+		(at === 0 ? near(head) : head) +
+		wetBody +
+		(at === 1 ? near(tail) : tail) +
+		weatherCoverWgsl(coverLayer)
+	);
 }
 
 // -- WebGL2 ---------------------------------------------------------------------
@@ -1079,6 +1437,9 @@ uniform vec4 weather[${WEATHER_COVER_BLOCK / 4}];
 ${coverReadGlsl(layer)}float weatherSnow = 0.0;
 float weatherMirror = 0.0;
 vec3 weatherBend = vec3(0.0);
+float weatherDeep = 0.0;
+float weatherPool = 0.0;
+float weatherNear = 0.0;
 vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 	vec4 k0 = weather[0];
 	vec4 k2 = weather[2];
@@ -1099,6 +1460,9 @@ vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 	float wet = k0.x * open * (0.55 + 0.45 * clamp(up + 0.5, 0.0, 1.0)) * (1.0 - snow);
 	float low = 0.28 + 0.14 * k0.x;
 	float puddle = flatness * (1.0 - smoothstep(low - 0.025, low + 0.025, spread)) * wet;
+	float meniscus = 0.0;
+	if (k2.z > 0.5) {
+${POOL_GLSL}	}
 	float ring = 0.0;
 	if (k0.z > 0.0 && flatness > 0.0 && wet > 0.0 && d < k2.y) {
 		vec2 q = p.xz * k2.x;
@@ -1118,7 +1482,17 @@ vec4 weatherCover(vec3 p, vec3 n, vec3 v, float vis, float d) {
 	weatherSnow = snow;
 	float glance = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
 	weatherMirror = puddle * (0.35 + 0.55 * glance) + wet * glance * 0.18 + ring * 0.1;
+	if (k2.z > 0.5) {
+		weatherMirror = puddle * (0.45 + 0.5 * glance) * (0.7 + 0.3 * weatherPool) + wet * glance * 0.18 + ring * 0.1 + meniscus * 0.15;
+		ring = max(ring, meniscus * 0.6);
+	}
 	return vec4(wet, snow, puddle, ring);
+}
+vec3 weatherSeen(vec3 p, vec3 r, float vis) {
+	weatherNearNow = weatherNear;
+	vec3 s = envSees(p, r, vis, 0.0);
+	weatherNearNow = 0.0;
+	return s;
 }
 `;
 
@@ -1127,6 +1501,8 @@ const AFTER_VIS_GL = "float vis = skyVisibility(world, n);";
 const METAL_SHARE_GL = "float metalShare = max(a.z * 2.0 - 1.0, 0.0);";
 const MIRROR_OF_GL = "float mirror = a.z > 0.5 ? 0.0 : shine;";
 const REFLECTED_GL = "vec3 r = reflect(-v, n);";
+/** Where WebGL2's main program declares the cube's read: the weather's word for it goes before. */
+const SCENE_DECLARED_GL = "vec4 sceneSees(vec3 p, vec3 dir, float lod) {";
 
 /**
  * WebGL2's main program's fragment shader with a WeatherEffect's surfaces,
@@ -1135,16 +1511,29 @@ const REFLECTED_GL = "vec3 r = reflect(-v, n);";
  * the sky's reach. `fs` itself is left as it is.
  */
 export function weatherGlsl(fs: string, before: string, coverLayer: number): string {
-	for (const find of [AFTER_VIS_GL, METAL_SHARE_GL, MIRROR_OF_GL, REFLECTED_GL, before])
+	for (const find of [
+		AFTER_VIS_GL,
+		METAL_SHARE_GL,
+		MIRROR_OF_GL,
+		REFLECTED_GL,
+		MIRROR_SEEN_GL,
+		SCENE_DECLARED_GL,
+		before,
+	])
 		if (fs.split(find).length !== 2)
 			throw new Error(`the main program has no single "${find}" for the weather`);
+	if (!SCENE_RADIUS.test(fs))
+		throw new Error("the main program's cube read is not as the weather expects");
 	return fs
+		.replace(SCENE_DECLARED_GL, `float weatherNearNow = 0.0;\n${SCENE_DECLARED_GL}`)
+		.replace(SCENE_RADIUS, nearer)
+		.replace(MIRROR_SEEN_GL, "weatherSeen(world, r, vis)")
 		.replace(before, weatherCoverGlsl(coverLayer) + before)
 		.replace(
 			AFTER_VIS_GL,
 			`${AFTER_VIS_GL}
 		vec4 wc = weatherCover(world, n, v, vis, d);
-		albedo = mix(albedo * (1.0 - 0.42 * wc.x), weather[1].rgb, wc.y);
+		albedo = mix(albedo * (1.0 - 0.42 * wc.x) * (1.0 - weatherDeep), weather[1].rgb, wc.y);
 		if (has(${FEATURE_BIT.highlights})) {
 			vec3 wn = normalize(n + weatherBend);
 			float wetShine = pow(max(dot(wn, h), 0.0), 90.0) * (0.05 + 0.55 * wc.z + 0.6 * wc.w) * wc.x;

@@ -24,10 +24,25 @@
  * of light or a zone's box far more often than a roof; grass; water (its
  * surface hides what is under it already); and anything over ROOF_UP studs
  * up the way, a sky dome or an island far overhead.
+ *
+ * From Level 22, where rain drips off edges (weather.ts's weatherDrips),
+ * the map is ROOF_MAP_WIDE texels a side over twice the span, each texel
+ * as wide as before, so drips are found farther off; and a second map
+ * beside it holds what lies under the first, ROOF_PEEL studs or more below
+ * it (ROOF_UNDER_WGSL): a lower roof under the eaves of a higher one, whose
+ * edge the first map cannot show.
  */
 
 /** The map's side, texels. */
 export const ROOF_MAP = 256;
+/** Its side where drips reach farther (weather.ts's WeatherQuality.mapTexels). */
+export const ROOF_MAP_WIDE = 512;
+/**
+ * Studs under the first map's surface the second's starts: past a roof's
+ * own tiles, battens and rafters, so what it holds is the next roof or
+ * floor down, not the underside of the one over it.
+ */
+export const ROOF_PEEL = 2.5;
 /** Studs the eye goes before the map is drawn again round it. */
 export const ROOF_SLACK = 10;
 /** Studs up the way it falls that a roof is looked for. */
@@ -49,7 +64,9 @@ export interface RoofView {
 	at: number[];
 	/** Studs across it. */
 	size: number;
-	/** ROOF_BLOCK words: a vec4 each for where a point is across, along and down the map, 0 to 1, and its depth in studs with 1 for a map to read. */
+	/** Texels a side: ROOF_MAP, or ROOF_MAP_WIDE. */
+	texels: number;
+	/** ROOF_BLOCK words: a vec4 each for where a point is across, along and down the map, 0 to 1, and its depth in studs with 1 for a map to read and its texels a side. */
 	words: Float32Array;
 	/** The view it is drawn with, column by column: WebGPU's clip space, or WebGL2's. */
 	viewProj: Float32Array;
@@ -59,7 +76,8 @@ const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] *
 
 /**
  * The map for what falls along `fall` (studs a second) within `reach` studs
- * of `eye`: `was` itself while it still serves. `gl` for WebGL2's clip space.
+ * of `eye`, `texels` a side: `was` itself while it still serves. `gl` for
+ * WebGL2's clip space.
  */
 export function roofView(
 	fall: readonly number[],
@@ -67,8 +85,9 @@ export function roofView(
 	eye: readonly number[],
 	was: RoofView | null,
 	gl = false,
+	texels = ROOF_MAP,
 ): RoofView {
-	const key = `${fall.map((v) => v.toFixed(3)).join(",")} ${reach} ${gl}`;
+	const key = `${fall.map((v) => v.toFixed(3)).join(",")} ${reach} ${gl} ${texels}`;
 	if (was?.key === key && was.axes.every((a, k) => Math.abs(dot(a, eye) - was.at[k]) <= ROOF_SLACK))
 		return was;
 	const l = Math.hypot(fall[0], fall[1], fall[2]) || 1;
@@ -79,7 +98,7 @@ export function roofView(
 	const u = across.map((v) => v / al);
 	const v = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
 	const size = 2 * (reach + ROOF_SLACK + 1);
-	const texel = size / ROOF_MAP;
+	const texel = size / texels;
 	const at = [
 		Math.round(dot(u, eye) / texel) * texel,
 		Math.round(dot(v, eye) / texel) * texel,
@@ -90,7 +109,7 @@ export function roofView(
 	const U = [...u.map((x) => x / size), 0.5 - at[0] / size];
 	const V = [...v.map((x) => x / size), 0.5 - at[1] / size];
 	const F = [...f.map((x) => x / deep), (ROOF_UP - at[2]) / deep];
-	words.set([...U, ...V, ...F, deep, 1, 0, 0]);
+	words.set([...U, ...V, ...F, deep, 1, texels, 0]);
 	// A texture's rows run down from the top of WebGPU's clip space, up from the foot of WebGL2's.
 	const flip = gl ? 1 : -1;
 	const viewProj = new Float32Array(16);
@@ -100,7 +119,7 @@ export function roofView(
 		viewProj[c * 4 + 2] = gl ? 2 * F[c] - (c === 3 ? 1 : 0) : F[c];
 	}
 	viewProj[15] = 1;
-	return { key, axes: [u, v, f], at, size, words, viewProj };
+	return { key, axes: [u, v, f], at, size, texels, words, viewProj };
 }
 
 /** Studs across the map of see-through roofs (coverView), and how deep it looks. */
@@ -203,16 +222,44 @@ precision highp float;
 void main() {}`;
 
 /**
+ * The second map's shader (see the module's note): the first's corners,
+ * and of what they cover only what is ROOF_PEEL studs or more under the
+ * first map's surface there, `peel` (in its depth's units). One read of
+ * the first map a pixel, in no loop.
+ */
+export const ROOF_UNDER_WGSL = /* wgsl */ `${ROOF_WGSL.replace(
+	"var<uniform> roofView: mat4x4f;",
+	"var<uniform> roofView: mat4x4f;\n@group(0) @binding(1) var roofFirst: texture_depth_2d;\n@group(0) @binding(2) var<uniform> peel: vec4f;",
+)}@fragment fn fsRoofUnder(@builtin(position) at: vec4f) {
+	if (at.z <= textureLoad(roofFirst, vec2i(at.xy), 0) + peel.x) { discard; }
+}
+`;
+
+/** The same for WebGL2. */
+export const ROOF_UNDER_FS_GLSL = `#version 300 es
+precision highp float;
+uniform highp sampler2D roofFirst;
+uniform float peel;
+void main() {
+	if (gl_FragCoord.z <= texelFetch(roofFirst, ivec2(gl_FragCoord.xy), 0).r + peel) discard;
+}`;
+
+/** `peel` for `view`: ROOF_PEEL studs in its depth's units. */
+export const roofPeel = (view: RoofView): number => ROOF_PEEL / view.words[12];
+
+/**
  * Studs from `q` on down the way it falls to the first thing over its line:
  * below nought, `q` is under it. Read by vsWeather, whose uniform's `roof`
  * is RoofView.words. Nothing over it, no map or off its side: far.
  */
 export const ROOF_READ_WGSL = /* wgsl */ `
 @group(0) @binding(1) var roofMap: texture_depth_2d;
+// What lies under it, from Level 22 (see weatherRoof.ts's note): a texel's stand-in elsewhere.
+@group(0) @binding(2) var roofUnder: texture_depth_2d;
 fn weatherRoom(q: vec3f) -> f32 {
 	let at = vec2f(dot(q, wu.roof[0].xyz) + wu.roof[0].w, dot(q, wu.roof[1].xyz) + wu.roof[1].w);
 	if (wu.roof[3].y < 0.5 || any(at < vec2f(0.0)) || any(at >= vec2f(1.0))) { return 10000.0; }
-	let over = textureLoad(roofMap, vec2i(at * ${ROOF_MAP}.0), 0);
+	let over = textureLoad(roofMap, vec2i(at * wu.roof[3].z), 0);
 	if (over >= 1.0) { return 10000.0; }
 	return (over - dot(q, wu.roof[2].xyz) - wu.roof[2].w) * wu.roof[3].x;
 }
@@ -229,11 +276,12 @@ fn weatherUnder() -> f32 {
 /** The same for WebGL2, from the falling's uniform's words from `first`. */
 export const roofReadGlsl = (first: number) => `
 uniform highp sampler2D roofMap;
+uniform highp sampler2D roofUnder;
 float weatherRoom(vec3 q) {
 	vec4 U = WU[${first}], V = WU[${first + 1}], F = WU[${first + 2}], K = WU[${first + 3}];
 	vec2 at = vec2(dot(q, U.xyz) + U.w, dot(q, V.xyz) + V.w);
 	if (K.y < 0.5 || any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(1.0)))) return 10000.0;
-	float over = texelFetch(roofMap, ivec2(at * ${ROOF_MAP}.0), 0).r;
+	float over = texelFetch(roofMap, ivec2(at * K.z), 0).r;
 	if (over >= 1.0) return 10000.0;
 	return (over - dot(q, F.xyz) - F.w) * K.x;
 }

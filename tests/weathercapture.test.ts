@@ -485,6 +485,52 @@ function house() {
 	});
 }
 
+/**
+ * A lower roof under the eaves of a higher one, the rain reaching it behind
+ * them: its top 6 studs up from z -12 to its front edge at z 4, under the
+ * higher roof's middle (z -1 to 7, 13 to 14 studs up, wider than it).
+ */
+function terrace() {
+	return blocksScene((row) => ({
+		solid: [
+			row([1024, 16, 1024], [0, -8, 0], 9000, 0xff3a3a3d, "Concrete"),
+			row([16, 0.5, 16], [0, 5.75, -4], 9001, 0xff8a5a3a, "WoodPlanks"),
+			row([40, 1, 8], [0, 13.5, 3], 9002, 0xff3a3aa0),
+		],
+	}));
+}
+
+/** Open ground, and a part `colour` floating 7 studs over it: Neon, white or black. */
+function overGround(colour: number) {
+	return blocksScene((row) => ({
+		solid: [
+			row([1024, 16, 1024], [0, -8, 0], 9000, 0xff3a3a3d, "Concrete"),
+			row([12, 1, 4], [0, 7, -2], 9001, colour, "Neon"),
+		],
+	}));
+}
+
+/** The pixels within `px` of a box of the world, from `lo` to `hi`, as `c` sees it, a stud's tenth apart. */
+function boxSeen(c: Camera, w: number, h: number, lo: number[], hi: number[], px = 2): Uint8Array {
+	const mask = new Uint8Array(w * h);
+	const steps = [0, 1, 2].map((k) => Math.max(1, Math.ceil((hi[k] - lo[k]) / 0.1)));
+	for (let i = 0; i <= steps[0]; i++)
+		for (let j = 0; j <= steps[1]; j++)
+			for (let k = 0; k <= steps[2]; k++) {
+				const p = [i, j, k].map((s, a) => lo[a] + ((hi[a] - lo[a]) * s) / steps[a]);
+				const at = onScreen(c, w, h, p);
+				if (!at) continue;
+				const [x0, y0] = at.map(Math.round);
+				for (let dy = -px; dy <= px; dy++)
+					for (let dx = -px; dx <= px; dx++) {
+						const x = x0 + dx;
+						const y = y0 + dy;
+						if (x >= 0 && x < w && y >= 0 && y < h) mask[y * w + x] = 1;
+					}
+			}
+	return mask;
+}
+
 /** Terrain with a shelf of rock out over the ground from a cliff: 12 studs clear under it, 40 deep. */
 function overhang() {
 	const rock = TERRAIN_MATERIALS.indexOf("Rock");
@@ -1376,6 +1422,399 @@ describe.skipIf(!found)("A WeatherEffect on Dawn", () => {
 			v.view.destroy();
 			await v.view.gone();
 			note("drips-haven.txt", lines);
+		},
+	);
+
+	/** The view's WeatherEffect quality, to switch one of Level 22's additions off and see what it drew. */
+	type Quality = { under: boolean; pools: boolean; dripRings: number[] };
+	const qualityOf = (view: unknown) => view as { weatherQ: Quality };
+
+	it.skipIf(OTHER_TREE)(
+		"from Level 22, drips off a lower roof's edge under a higher one's eaves; none at Level 21",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const wet = { Precipitation: "Rain", Intensity: 0.8, Wetness: 1, DripAmount: 1 };
+			const FRONT = camera([0, 8, 24], [0, 4, 2]);
+			// Under the lower roof's front edge, to the ground, a little out from it.
+			const edge = boxSeen(FRONT, w, h, [-7.5, 0, 3.6], [7.5, 6.2, 5]);
+			const away = edge.map((x) => 1 - x);
+			for (const level of [21, 22]) {
+				const v = await viewOf(w, h, level, terrace());
+				v.hold(3);
+				const inner = qualityOf(v.view);
+				const q = inner.weatherQ;
+				// Each twice: the reflections' cube is drawn again over the first's frames.
+				await v.run(lightingWith(wet), FRONT);
+				const [on] = await v.run(lightingWith(wet), FRONT);
+				inner.weatherQ = { ...q, under: false };
+				await v.run(lightingWith(wet), FRONT);
+				const [off] = await v.run(lightingWith(wet), FRONT);
+				inner.weatherQ = q;
+				savePng(`drips-lower-${level}-on`, on, w, h);
+				savePng(`drips-lower-${level}-off`, off, w, h);
+				const lower = differs(on, off);
+				const [near, rest] = [count(lower, edge), count(lower, away)];
+				lines.push(
+					`Level ${level}: the lower roof's drip pixels at its edge ${near}, elsewhere ${rest}; luminance at its edge ${luminance(off, edge).toFixed(4)} -> ${luminance(on, edge).toFixed(4)}`,
+				);
+				if (level < 22) expect(near + rest, `${level}`).toBe(0);
+				else {
+					expect(near).toBeGreaterThan(300);
+					expect(rest).toBeLessThan(near * 0.05);
+					expect(luminance(on, edge)).toBeGreaterThan(luminance(off, edge));
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note("drips-lower.txt", lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"from Level 22, drips past the old reach: to 50 studs, 75 from Level 24; none past it at Level 21",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const wet = { Precipitation: "Rain", Intensity: 0.8, Wetness: 1, DripAmount: 1 };
+			// The house's side eaves 41 and 60 studs off, from its open side, nothing else near.
+			const poses: [string, Camera][] = [
+				["41", camera([-56, 9, 0], [-15, 6, 0])],
+				["60", camera([-75, 11, 0], [-15, 6, 0])],
+			];
+			const got: Record<string, number> = {};
+			for (const level of [21, 22, 24]) {
+				const v = await viewOf(w, h, level, house());
+				v.hold(3);
+				for (const [name, pose] of poses) {
+					// Each twice: the reflections' cube is drawn again over the first's frames.
+					const twice = async (lit: Lighting) => {
+						await v.run(lit, pose);
+						return (await v.run(lit, pose))[0];
+					};
+					const on = await twice(lightingWith({ ...wet, EdgeDrips: true }));
+					const off = await twice(lightingWith({ ...wet, EdgeDrips: false }));
+					savePng(`drips-far-${level}-${name}`, on, w, h);
+					const eaves = underEaves(pose, w, h, 2);
+					const n = count(differs(on, off), eaves);
+					got[`${level} ${name}`] = n;
+					lines.push(
+						`Level ${level}, eaves ${name} studs off: drip pixels ${n}, luminance under the eaves ${luminance(off, eaves).toFixed(4)} -> ${luminance(on, eaves).toFixed(4)}`,
+					);
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note("drips-far.txt", lines);
+			expect(got["21 41"]).toBe(0);
+			expect(got["21 60"]).toBe(0);
+			expect(got["22 41"]).toBeGreaterThan(150);
+			expect(got["22 60"]).toBe(0);
+			expect(got["24 60"]).toBeGreaterThan(50);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"from Level 22, deep puddles mirror a bright part over them; at Level 21 the sky alone",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [w, h] = [1280, 720];
+			const wet = { Precipitation: "Rain", Intensity: 0.001, Wetness: 1, Splashes: false };
+			const POOL = camera([0, 3, 20], [0, 0, 4]);
+			// Where the part's mirror image is: as far under the ground as it is over it.
+			const image = boxSeen(POOL, w, h, [-6, -7.5, -4], [6, -6.5, 0], 0);
+			const lit: Record<string, number> = {};
+			for (const level of [21, 22]) {
+				for (const pools of level < 22 ? [false] : [true, false]) {
+					const seen: Record<string, Uint8Array> = {};
+					for (const [name, colour] of [
+						["bright", 0xffffffff],
+						["dark", 0xff101010],
+					] as const) {
+						const v = await viewOf(w, h, level, overGround(colour));
+						v.hold(3);
+						const inner = qualityOf(v.view);
+						inner.weatherQ = { ...inner.weatherQ, pools: inner.weatherQ.pools && pools };
+						// Twice: the reflections' cube is drawn over the first's frames.
+						await v.run(lightingWith(wet), POOL);
+						[seen[name]] = await v.run(lightingWith(wet), POOL);
+						savePng(`pool-${level}${pools ? "" : "-plain"}-${name}`, seen[name], w, h);
+						expect(v.view.gpuErrors()).toEqual([]);
+						v.view.destroy();
+						await v.view.gone();
+					}
+					const key = `${level}${pools ? " pools" : ""}`;
+					lit[key] = luminance(seen.bright, image) - luminance(seen.dark, image);
+					lines.push(
+						`Level ${level}${pools ? ", deep puddles" : ""}: luminance where the part is mirrored, bright ${luminance(seen.bright, image).toFixed(4)}, dark ${luminance(seen.dark, image).toFixed(4)}`,
+					);
+				}
+			}
+			note("pools.txt", lines);
+			expect(Math.abs(lit["21"])).toBeLessThan(0.002);
+			expect(lit["22 pools"]).toBeGreaterThan(0.03);
+			expect(lit["22 pools"]).toBeGreaterThan(lit["22"] * 2);
+		},
+	);
+
+	it.skipIf(!OUT)(
+		"draws Cliffside Haven in rain at Level 21 and 25: eaves, decks and puddles",
+		{ timeout: 900_000 },
+		async () => {
+			const [w, h] = [1920, 1080];
+			const place = haven();
+			const wet = { Precipitation: "Rain", Intensity: 0.8, Wetness: 1 };
+			const poses: [string, Camera][] = [
+				["veranda", camera([-10, 94.5, 143], [-10, 95.5, 120])],
+				["front", camera([-6, 95, 122], [-14, 97, 150])],
+				["eave", camera([-10, 96.5, 128], [-8, 99.5, 140])],
+				["wide", camera([-10, 100, 92], [-10, 104, 150])],
+				["deck", camera([-24, 99, 122], [-14, 92, 142])],
+			];
+			const lines: string[] = [];
+			for (const level of [21, 25]) {
+				const v = await viewOf(w, h, level, place.scene);
+				v.view.setTerrain(place.blocks);
+				v.hold(3);
+				for (const [name, pose] of poses) {
+					// Twice: the terrain's materials and the reflections come in over the first.
+					await v.run(place.lightingOf(wet), pose);
+					const [f] = await v.run(place.lightingOf(wet), pose);
+					savePng(`haven-${TAG}-${level}-${name}`, f, w, h);
+					lines.push(`${TAG} Level ${level} ${name}: ${hash(f)}`);
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+			}
+			note(`haven-${TAG}.txt`, lines);
+		},
+	);
+
+	it.skipIf(OTHER_TREE)(
+		"costs what the budget allows from Level 22: farther drips, a lower roof's, the map under and deep puddles",
+		{ timeout: 900_000 },
+		async () => {
+			const lines: string[] = [];
+			const [W, H] = [1920, 1080];
+			const { weatherAtLevel, weatherCount, weatherDrips, weatherFallLine } = await from(
+				"extensions/placeEditor/app/viewport/weather.js",
+			);
+			const { roofView } = await from("extensions/placeEditor/app/viewport/weatherRoof.js");
+			type Inner = {
+				device: GPUDevice;
+				format: GPUTextureFormat;
+				draws: unknown[];
+				glass: unknown[];
+				clear: unknown[];
+				lighting: { weather: Record<string, unknown> };
+				weatherQ: Quality;
+				mapSolids: (pass: GPURenderPassEncoder, vp: Float32Array, draws: unknown[]) => void;
+				weatherGpu: {
+					pipes: { full?: GPURenderPipeline };
+					group: GPUBindGroup;
+					roofDrawn: { viewProj: Float32Array } | null;
+					roofPass: (...a: unknown[]) => GPURenderPassEncoder | null;
+					underPass: (...a: unknown[]) => GPURenderPassEncoder | null;
+				};
+			};
+			/** The median of 40 timed passes, ms, over `over` draws each. */
+			const median = async (
+				dev: GPUDevice,
+				pass: (e: GPUCommandEncoder, ts: GPURenderPassTimestampWrites) => void,
+				over: number,
+			) => {
+				const set = dev.createQuerySet({ type: "timestamp", count: 2 });
+				const resolve = dev.createBuffer({ size: 16, usage: 0x200 | 0x04 });
+				const readBack = dev.createBuffer({ size: 16, usage: 0x08 | 0x01 });
+				const times: number[] = [];
+				for (let k = 0; k < 40; k++) {
+					const e = dev.createCommandEncoder();
+					pass(e, { querySet: set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 });
+					e.resolveQuerySet(set, 0, 2, resolve, 0);
+					e.copyBufferToBuffer(resolve, 0, readBack, 0, 16);
+					dev.queue.submit([e.finish()]);
+					await readBack.mapAsync(0x01);
+					const t = new BigUint64Array(readBack.getMappedRange().slice(0));
+					readBack.unmap();
+					times.push(Number(t[1] - t[0]) / 1e6 / over);
+				}
+				times.sort((a, b) => a - b);
+				return times[20];
+			};
+			/** The falling's draw of `n` instances, 100 times over a cleared depth, as the drips test times it. */
+			const falling = async (inner: Inner, n: number) => {
+				const dev = inner.device;
+				const colour = dev.createTexture({ size: [W, H], format: inner.format, usage: 0x10 });
+				const depth = dev.createTexture({ size: [W, H], format: "depth32float", usage: 0x10 });
+				const ms = await median(
+					dev,
+					(e, timestampWrites) => {
+						const pass = e.beginRenderPass({
+							timestampWrites,
+							colorAttachments: [{ view: colour.createView(), loadOp: "clear", storeOp: "store" }],
+							depthStencilAttachment: {
+								view: depth.createView(),
+								depthClearValue: 0,
+								depthLoadOp: "clear",
+								depthStoreOp: "discard",
+							},
+						});
+						pass.setPipeline(inner.weatherGpu.pipes.full!);
+						pass.setBindGroup(0, inner.weatherGpu.group);
+						for (let r = 0; r < 100; r++) pass.draw(6, n);
+						pass.end();
+					},
+					100,
+				);
+				colour.destroy();
+				depth.destroy();
+				return ms;
+			};
+			/** The map of what lies over, or the map under it, drawn of every part as the view draws it: 20 times in a pass. */
+			const map = async (inner: Inner, under: boolean) => {
+				const gpu = inner.weatherGpu;
+				const view = gpu.roofDrawn!;
+				return median(
+					inner.device,
+					(e, ts) => {
+						const draw = under ? gpu.underPass : gpu.roofPass;
+						const pass = draw.call(gpu, e, view, SCENE_STRIDE * 4, ts)!;
+						for (let r = 0; r < 20; r++)
+							for (const draws of [inner.draws, inner.glass, inner.clear])
+								inner.mapSolids(pass, view.viewProj, draws);
+						pass.end();
+					},
+					20,
+				);
+			};
+			const wet = { Precipitation: "Rain", Intensity: 1, Wetness: 1 };
+			const FRONT = camera([0, 9, 24], [0, 5, 0]);
+			/** Ms a drip, by level. */
+			const per: Record<number, number> = {};
+			for (const level of [21, 22, 25]) {
+				const c = await viewOf(W, H, level, house());
+				c.hold(3);
+				await c.run(lightingWith(wet), FRONT);
+				const inner = c.view as unknown as Inner;
+				if (!inner.device.features.has("timestamp-query")) {
+					c.view.destroy();
+					await c.view.gone();
+					return;
+				}
+				const w = inner.lighting.weather;
+				const q = inner.weatherQ;
+				const n = weatherCount(w, q);
+				const d = weatherDrips(w, q, inner.weatherGpu.roofDrawn, n);
+				const rain = await falling(inner, n);
+				const all = await falling(inner, n + d.count);
+				let reads = "";
+				if (q.under) {
+					// Its words without the map under: the lower roof's reads left out.
+					inner.weatherQ = { ...q, under: false };
+					await c.run(lightingWith(wet), FRONT);
+					const without = await falling(inner, n + d.count);
+					inner.weatherQ = q;
+					await c.run(lightingWith(wet), FRONT);
+					reads = `, of it a lower roof's reads ${(all - without).toFixed(4)} ms`;
+					const [first, below] = [await map(inner, false), await map(inner, true)];
+					reads += `; the house's map ${first.toFixed(4)} ms, the map under it ${below.toFixed(4)} ms, each as the eye goes 10 studs on`;
+				}
+				per[level] = (all - rain) / d.count;
+				const rings = d.rings
+					.map(
+						(r: { side: number; hole: number; stride: number }) =>
+							`${r.side}-${r.hole} of ${r.stride}`,
+					)
+					.join(", ");
+				lines.push(
+					`${W}x${H} Level ${level}: ${n} streaks ${rain.toFixed(4)} ms; ${d.count} drips (window ${d.side}${rings ? `, rings ${rings}` : ""}, to ${d.radius.toFixed(1)} studs) +${(all - rain).toFixed(4)} ms${reads}`,
+				);
+				expect(all - rain, `${level}`).toBeLessThan(level < 22 ? 0.1 : 0.3);
+				expect(c.view.gpuErrors()).toEqual([]);
+				c.view.destroy();
+				await c.view.gone();
+			}
+			// A touch screen's: as many drips as its caps give, at what a drip cost here at the level.
+			const rainOf = {
+				precipitation: "Rain",
+				intensity: 1,
+				colour: [1, 1, 1],
+				wind: "Off",
+				slant: [0, 0],
+				wetness: 1,
+				snowCover: 0,
+				splashes: true,
+				edgeDrips: true,
+				dripAmount: 0.5,
+				globalWind: [0, 0],
+				blown: [0, 0],
+			};
+			for (const level of [21, 22, 25]) {
+				const q = weatherAtLevel(level, true);
+				const line = weatherFallLine(rainOf, q);
+				const r = roofView(line.fall, line.reach, [0, 5, 0], null, false, line.texels);
+				const d = weatherDrips(rainOf, q, r, 0);
+				lines.push(
+					`touch Level ${level}: ${weatherCount(rainOf, q)} streaks, ${d.count} drips (window ${d.side}, ${d.rings.length} rings, to ${d.radius.toFixed(1)} studs): at this GPU's cost a drip at Level ${level}, ${(per[level] * d.count).toFixed(4)} ms`,
+				);
+			}
+			// The map under the first in Cliffside Haven: its thousands of parts and its terrain.
+			{
+				const place = haven();
+				const c = await viewOf(W, H, 25, place.scene);
+				c.view.setTerrain(place.blocks);
+				c.hold(3);
+				const pose = camera([-10, 96.5, 128], [-8, 99.5, 140]);
+				await c.run(place.lightingOf(wet), pose);
+				await c.run(place.lightingOf(wet), pose);
+				const inner = c.view as unknown as Inner;
+				const [first, below] = [await map(inner, false), await map(inner, true)];
+				lines.push(
+					`Cliffside Haven Level 25: the map ${first.toFixed(4)} ms, the map under it ${below.toFixed(4)} ms, each as the eye goes 10 studs on`,
+				);
+				expect(below).toBeLessThan(2);
+				expect(c.view.gpuErrors()).toEqual([]);
+				c.view.destroy();
+				await c.view.gone();
+			}
+			// Deep puddles: the scene's pass down the wet road, as the cost test times it.
+			const scene = async (level: number, pools: boolean) => {
+				const v = await viewOf(W, H, level);
+				const inner = qualityOf(v.view);
+				inner.weatherQ = { ...inner.weatherQ, pools: inner.weatherQ.pools && pools };
+				const lit = lightingWith({ Precipitation: "Rain", Intensity: 0.001, Wetness: 1 });
+				await v.run(lit, ROAD);
+				await v.run(lit, ROAD);
+				const times: number[] = [];
+				const nudge = camera([ROAD.eye[0] + 0.01, ROAD.eye[1], ROAD.eye[2]], ROAD.at);
+				for (let k = 0; k < 160; k++) {
+					v.view.draw(k % 2 ? ROAD : nudge, false);
+					await v.view.settled();
+					await new Promise((done) => setTimeout(done, 2));
+					const gpu = v.view.stats().gpu;
+					if (k > 20 && gpu) times.push(gpu.scene);
+				}
+				expect(v.view.gpuErrors()).toEqual([]);
+				v.view.destroy();
+				await v.view.gone();
+				return times.reduce((a, b) => a + b, 0) / Math.max(1, times.length);
+			};
+			const [at21, plain, deep] = [
+				await scene(21, false),
+				await scene(22, false),
+				await scene(22, true),
+			];
+			lines.push(
+				`${W}x${H} the wet road's scene pass, mean ms: Level 21 ${at21.toFixed(3)}; Level 22 with puddles as at 21 ${plain.toFixed(3)}, deep ${deep.toFixed(3)} (+${(deep - plain).toFixed(3)})`,
+			);
+			expect(deep - plain).toBeLessThan(0.5);
+			note("cost-more.txt", lines);
 		},
 	);
 

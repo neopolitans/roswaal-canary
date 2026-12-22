@@ -9,7 +9,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RoswaalIcon } from "../src/app/roswaalObjectsOn.jsx";
-import { DOCS_WEATHER_COVER_LEVELS } from "../src/core/docs/pages/roswaalObjects.js";
+import {
+	DOCS_WEATHER_COVER_LEVELS,
+	DOCS_WEATHER_MORE_LEVELS,
+} from "../src/core/docs/pages/roswaalObjects.js";
 import { encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import { blankPlace } from "../src/core/rbx/blankPlace.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
@@ -35,6 +38,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/renderFeatures.js";
 import {
 	DRIP_AT,
+	DRIP_RINGS,
 	DRIP_STEP,
 	RAIN_FALL,
 	SNOW_FALL,
@@ -56,15 +60,23 @@ import {
 	weatherFallLine,
 	weatherFalls,
 	weatherSplashes,
+	weatherUnderDrawn,
+	WEATHER_FARTHEST_LEVEL,
+	WEATHER_MORE_FROM_LEVEL,
 } from "../src/extensions/placeEditor/app/viewport/weather.js";
 import {
 	ROOF_BLOCK,
 	ROOF_MAP,
+	ROOF_MAP_WIDE,
+	ROOF_PEEL,
 	ROOF_SLACK,
+	ROOF_UNDER_FS_GLSL,
+	ROOF_UNDER_WGSL,
 	ROOF_UP,
 	ROOF_VS_GLSL,
 	ROOF_WGSL,
 	type RoofView,
+	roofPeel,
 	roofView,
 } from "../src/extensions/placeEditor/app/viewport/weatherRoof.js";
 import { mainSources } from "../src/extensions/placeEditor/app/viewport/webgl2.js";
@@ -280,6 +292,7 @@ describe("what falls", () => {
 			WEATHER_COVER_FROM_LEVEL,
 			WEATHER_COVER_TOUCH_LEVEL,
 		]);
+		expect(DOCS_WEATHER_MORE_LEVELS).toEqual([WEATHER_MORE_FROM_LEVEL, WEATHER_FARTHEST_LEVEL]);
 		// Properties' level is the view's.
 		expect(
 			effectsViewOf("WebGL2", { level: 1, auto: false }, level21).fromLevel.WeatherEffect,
@@ -395,7 +408,9 @@ describe("what falls", () => {
 				// CastShadow off (NO_SHADOW, in a row's look) is not asked: it stops rain all the same.
 				expect(t).not.toContain("look");
 			}
-			// Once by the falling; three times by a drip, its cell and the next across and along, in no loop.
+			// Once by the falling. By a drip: its cell and the next across and along; and from
+			// Level 22, where those show no edge, the same three in the map under it and two
+			// places in from that edge in the first: each read once, in no loop.
 			const drip = (t: string, from: string) =>
 				t.slice(t.indexOf(from), t.indexOf("\n}\n", t.indexOf(from)));
 			const reads = (t: string, call: string) => t.split(call).length - 1;
@@ -403,9 +418,19 @@ describe("what falls", () => {
 			const glslDrip = drip(WEATHER_VS_GLSL, "void weatherDrip(");
 			expect(reads(WEATHER_WGSL, "textureLoad(") - reads(wgslDrip, "textureLoad(")).toBe(1);
 			expect(reads(WEATHER_VS_GLSL, "texelFetch(") - reads(glslDrip, "texelFetch(")).toBe(1);
-			expect(reads(wgslDrip, "textureLoad(")).toBe(3);
-			expect(reads(glslDrip, "texelFetch(")).toBe(3);
-			for (const t of [wgslDrip, glslDrip]) expect(t).not.toMatch(/\b(for|while|loop)\b/);
+			expect(reads(wgslDrip, "textureLoad(roofMap")).toBe(5);
+			expect(reads(wgslDrip, "textureLoad(roofUnder")).toBe(3);
+			expect(reads(glslDrip, "texelFetch(roofMap")).toBe(5);
+			expect(reads(glslDrip, "texelFetch(roofUnder")).toBe(3);
+			for (const t of [wgslDrip, glslDrip, drip(WEATHER_WGSL, "fn weatherRing(")])
+				expect(t).not.toMatch(/\b(for|while|loop)\b/);
+			// The map under the first: one read of the first a pixel, what is less than ROOF_PEEL under it left out.
+			expect(reads(ROOF_UNDER_WGSL, "textureLoad(")).toBe(1);
+			expect(reads(ROOF_UNDER_FS_GLSL, "texelFetch(")).toBe(1);
+			for (const t of [ROOF_UNDER_WGSL, ROOF_UNDER_FS_GLSL]) expect(t).toContain("discard");
+			const wide = roofView([0, -34, 0], 33, [0, 5, 0], null, false, ROOF_MAP_WIDE);
+			expect(roofPeel(wide) * wide.words[12]).toBeCloseTo(ROOF_PEEL, 6);
+			expect(wide.words[14]).toBe(ROOF_MAP_WIDE);
 			const q = weatherAtLevel(21, false)!;
 			const none = weatherBlock(rain, q, lit, view, 0, null);
 			const { fall, reach } = weatherFallLine(rain, q);
@@ -421,6 +446,33 @@ describe("what falls", () => {
 			// The word that says there is a map to read.
 			expect(none[DRIP_AT - 3]).toBe(0);
 			expect(roofed[DRIP_AT - 3]).toBe(1);
+			// And its texels a side, which the shaders read it by.
+			expect(roofed[DRIP_AT - 2]).toBe(ROOF_MAP);
+		});
+
+		it("is twice the texels over twice the span from Level 22, each texel as wide, only while rain drips", () => {
+			const wet: WeatherSettings = { ...rain, wetness: 1 };
+			for (const touch of [false, true]) {
+				const old = weatherAtLevel(21, touch)!;
+				const more = weatherAtLevel(WEATHER_MORE_FROM_LEVEL, touch)!;
+				expect(weatherFallLine(wet, old).texels).toBe(ROOF_MAP);
+				const line = weatherFallLine(wet, more);
+				expect(line.texels).toBe(ROOF_MAP_WIDE);
+				const near = roofView(line.fall, weatherFallLine(rain, more).reach, view.eye, null);
+				const far = roofView(line.fall, line.reach, view.eye, null, false, line.texels);
+				expect(far.size / far.texels).toBeCloseTo(near.size / near.texels, 9);
+				// Not for snow, nor without Wetness or with EdgeDrips off: the map as it was.
+				for (const w of [
+					{ ...wet, precipitation: "Snow" as const },
+					rain,
+					{ ...wet, edgeDrips: false },
+				]) {
+					expect(weatherFallLine(w, more).texels).toBe(ROOF_MAP);
+					expect(weatherUnderDrawn(w, more)).toBe(false);
+				}
+				expect(weatherUnderDrawn(wet, more)).toBe(true);
+				expect(weatherUnderDrawn(wet, old)).toBe(false);
+			}
 		});
 	});
 
@@ -489,6 +541,118 @@ describe("what falls", () => {
 			expect(share({ ...wet, wetness: 0.2 })).toBeLessThan(share(wet));
 		});
 
+		it("reaches farther from Level 22 in coarser rings, and off a lower roof's edge; at Level 21 as it was", () => {
+			const at = (level: number, touch = false) => weatherAtLevel(level, touch)!;
+			for (const touch of [false, true])
+				for (let level = 1; level <= 25; level++) {
+					const one = at(level, touch);
+					const more = level >= WEATHER_MORE_FROM_LEVEL;
+					expect(one.under, `${level}`).toBe(more);
+					expect(one.pools, `${level}`).toBe(more);
+					expect(one.mapTexels).toBe(more ? ROOF_MAP_WIDE : ROOF_MAP);
+					expect(one.dripRings.length).toBe(
+						!more ? 0 : level >= WEATHER_FARTHEST_LEVEL ? DRIP_RINGS : 1,
+					);
+				}
+			expect(at(22).dripRings).toEqual([50]);
+			expect(at(25).dripRings).toEqual([50, 75]);
+			expect(at(25, true).dripRings).toEqual([40, 60]);
+			// Level 21's drips and words are as they were: no rings, no map under.
+			const old = at(21);
+			const line = weatherFallLine(wet, old);
+			const r21 = roofView(line.fall, line.reach, view.eye, null);
+			const d21 = weatherDrips(wet, old, r21, 9)!;
+			expect(d21.rings).toEqual([]);
+			expect(d21.under).toBe(false);
+			expect(d21.count).toBe(d21.side * d21.side * 2);
+			const words = weatherBlock(wet, old, lit, view, 0, null, r21, d21);
+			expect([...words.subarray(DRIP_AT + 11)].every((v) => v === 0)).toBe(true);
+			for (const [level, touch] of [
+				[22, false],
+				[25, false],
+				[22, true],
+				[25, true],
+			] as const) {
+				const q = at(level, touch);
+				const l = weatherFallLine(wet, q);
+				const r = roofView(l.fall, l.reach, view.eye, null, false, l.texels);
+				const d = weatherDrips(wet, q, r, 100)!;
+				const texel = r.size / r.texels;
+				expect(d.under).toBe(true);
+				expect(d.rings.length).toBe(q.dripRings.length);
+				expect(d.side % 4).toBe(0);
+				// Each ring's hole is the window or ring inside it, its cells twice as wide.
+				let inside = { side: d.side, stride: d.stride };
+				let instances = d.side * d.side * 2;
+				for (const ring of d.rings) {
+					expect(ring.stride).toBe(inside.stride * 2);
+					expect(ring.hole * ring.stride).toBe(inside.side * inside.stride);
+					expect((ring.side - ring.hole) % 2).toBe(0);
+					expect(ring.first).toBe(instances);
+					instances +=
+						(ring.side * ring.side - ring.hole * ring.hole) * 2 * (ring.stride / d.stride);
+					inside = ring;
+				}
+				expect(d.count).toBe(instances);
+				// As far as the level says, within the map wherever the eye is in its slack.
+				expect(d.radius).toBe(Math.min(q.dripRings.at(-1)!, r.size / 2 - ROOF_SLACK - 1));
+				const last = d.rings.at(-1)!;
+				expect((last.side * last.stride * texel) / 2).toBeGreaterThanOrEqual(d.radius);
+				// The words: a lower roof's, and each ring's, round one texel of the coarsest's cells.
+				const w = weatherBlock(wet, q, lit, view, 0, null, r, d).subarray(DRIP_AT);
+				expect(w[11]).toBe(1);
+				expect(w[12]).toBe(Math.round(3 / texel));
+				expect(w[13]).toBe(Math.round(7 / texel));
+				expect([...w.subarray(16, 20)]).toEqual([
+					d.rings[0].first,
+					d.rings[0].side,
+					d.rings[0].hole,
+					d.rings[0].stride,
+				]);
+				const middle = (k: number, side: number, stride: number) =>
+					w[k] + w[6 + (k % 2)] + (side / 2) * stride;
+				const inner = middle(4, d.side, d.stride);
+				const coarsest = last.stride;
+				expect(inner % coarsest).toBe(0);
+				expect(middle(24, d.rings[0].side, d.rings[0].stride)).toBe(inner);
+				if (d.rings[1]) expect(middle(26, d.rings[1].side, d.rings[1].stride)).toBe(inner);
+			}
+		});
+
+		it("lays a ring's cells, as weatherRing does, each once and none in its hole", () => {
+			// weatherRing's arithmetic, as its WGSL has it.
+			const ringCell = (m: number, side: number, hole: number) => {
+				const o = (side - hole) / 2;
+				const band = o * side;
+				if (m < band) return [m % side, Math.floor(m / side)];
+				if (m < 2 * band) {
+					const q = m - band;
+					return [q % side, o + hole + Math.floor(q / side)];
+				}
+				const q = m - 2 * band;
+				const w = Math.max(2 * o, 1);
+				const c = q % w;
+				return [c >= o ? c + hole : c, o + Math.floor(q / w)];
+			};
+			expect(WEATHER_WGSL).toContain("fn weatherRing(m: u32, side: u32, hole: u32) -> vec2i {");
+			for (const [side, hole] of [
+				[8, 4],
+				[144, 74],
+				[108, 72],
+				[12, 0],
+			]) {
+				const seen = new Set<string>();
+				const o = (side - hole) / 2;
+				for (let m = 0; m < side * side - hole * hole; m++) {
+					const [x, y] = ringCell(m, side, hole);
+					expect(x >= 0 && x < side && y >= 0 && y < side).toBe(true);
+					expect(x >= o && x < o + hole && y >= o && y < o + hole).toBe(false);
+					seen.add(`${x},${y}`);
+				}
+				expect(seen.size).toBe(side * side - hole * hole);
+			}
+		});
+
 		it("keeps each cell's place in the world however the map is drawn again round the eye", () => {
 			// The window's first texel in the world: the map's first and the window's in it.
 			const first = (eye: number[], was: RoofView | null) => {
@@ -519,6 +683,11 @@ describe("what falls", () => {
 		expect(weatherSplashes({ ...wet, precipitation: "None" })).toBe(false);
 		const block = weatherCoverBlock(wet, 3);
 		expect(block.length).toBe(WEATHER_COVER_BLOCK);
+		// Deep puddles from Level 22 alone.
+		expect(block[10]).toBe(0);
+		expect(weatherCoverBlock(wet, 3, null, weatherAtLevel(21, false))[10]).toBe(0);
+		expect(weatherCoverBlock(wet, 3, null, weatherAtLevel(22, false))[10]).toBe(1);
+		expect(weatherCoverBlock(wet, 3, null, weatherAtLevel(22, true))[10]).toBe(1);
 		expect(block[0]).toBe(1);
 		expect(block[2]).toBeGreaterThan(0);
 		expect(weatherCoverBlock({ ...wet, precipitation: "None" }, 3)[2]).toBe(0);
@@ -535,6 +704,12 @@ describe("its shaders", () => {
 		expect(own.split("weatherCover(i.world, n, v, vis, d)").length - 1).toBe(1);
 		expect(own).toContain("reflect(-v, normalize(n + weatherBend))");
 		expect(own).toContain("* (1.0 - weatherSnow)");
+		// A puddle's mirror reads the cube nearer, by how much of a deep puddle it is.
+		expect(own.split("weatherSeen(i.world, r, vis)").length - 1).toBe(1);
+		expect(own).toContain(
+			"let radius = mix(max(300.0, length(o) + 50.0), length(o) + 24.0, weatherNearNow);",
+		);
+		expect(placeShaderText(false)).not.toContain("weatherNearNow");
 		// With the clouds' shadows and an SSREffect's too.
 		const all = ownShader(true, true, true, true, true);
 		expect(all).toContain("cloudShadeAt(i.world)");
@@ -547,6 +722,11 @@ describe("its shaders", () => {
 		expect(mainSources(0x7fffffff).fs).not.toContain("weatherCover");
 		const gl = mainSources(0x7fffffff, true, true, true).fs;
 		expect(gl.split("weatherCover(world, n, v, vis, d)").length - 1).toBe(1);
+		expect(gl.split("weatherSeen(world, r, vis)").length - 1).toBe(1);
+		expect(gl.indexOf("float weatherNearNow = 0.0;")).toBeLessThan(gl.indexOf("vec4 sceneSees("));
+		expect(gl).toContain(
+			"float radius = mix(max(300.0, length(o) + 50.0), length(o) + 24.0, weatherNearNow);",
+		);
 		expect(gl).toContain("#define TERRAIN");
 		expect(gl).toContain("cloudShadeAt(");
 		// Its function after the noise it reads.

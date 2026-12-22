@@ -302,14 +302,16 @@ import {
 	weatherFalls,
 	weatherGlsl,
 	weatherSplashes,
+	weatherUnderDrawn,
 } from "./weather.js";
 import {
 	type CoverView,
 	coverView,
 	ROOF_FS_GLSL,
-	ROOF_MAP,
+	ROOF_UNDER_FS_GLSL,
 	ROOF_VS_GLSL,
 	type RoofView,
+	roofPeel,
 	roofView,
 } from "./weatherRoof.js";
 
@@ -8436,10 +8438,7 @@ void main() {
 	destroy(): void {
 		this.effects?.destroy();
 		if (this.weatherVao) this.gl?.deleteVertexArray(this.weatherVao);
-		if (this.weatherRoof) {
-			this.gl?.deleteTexture(this.weatherRoof.map);
-			this.gl?.deleteFramebuffer(this.weatherRoof.fbo);
-		}
+		if (this.weatherRoof) this.dropWeatherRoof(this.weatherRoof);
 		this.lens?.destroy();
 		this.mistGl?.destroy();
 		if (this.foamTexture) this.gl?.deleteTexture(this.foamTexture);
@@ -8542,7 +8541,12 @@ void main() {
 	private weatherCoverBlockNow(): Float32Array | null {
 		const w = this.lighting?.weather;
 		if (!weatherCovers(w) || !this.weatherQ?.cover || this.render.mode !== "lit") return null;
-		return weatherCoverBlock(w, this.weatherSeconds(), this.coverDrawn?.view ?? null);
+		return weatherCoverBlock(
+			w,
+			this.weatherSeconds(),
+			this.coverDrawn?.view ?? null,
+			this.weatherQ,
+		);
 	}
 
 	/** Whether a WeatherEffect moves each frame: something falling, or rain ringing wet surfaces. */
@@ -8567,44 +8571,85 @@ void main() {
 	private weatherRoof: {
 		map: WebGLTexture;
 		fbo: WebGLFramebuffer;
+		/** The map under it (weatherRoof.ts's note), a texel's stand-in where it is not drawn, and its framebuffer. */
+		under: WebGLTexture;
+		underFbo: WebGLFramebuffer;
+		/** Their texels a side, and whether the map under is drawn. */
+		texels: number;
+		underOn: boolean;
 		/** Null while it links: see linkSoon. */
 		prog: Program | null;
 		view: RoofView | null;
+		/** The view the map under holds: drips read it only while it is `view`. */
+		underView: RoofView | null;
 		draws: Draw[] | null;
 		moves: number;
 	} | null = null;
+	/** The map under's program: see weatherRoof.ts's ROOF_UNDER_FS_GLSL. */
+	private weatherUnderProg: Program | null = null;
+
+	private dropWeatherRoof(roof: NonNullable<WebGl2View["weatherRoof"]>): void {
+		const gl = this.gl;
+		gl?.deleteTexture(roof.map);
+		gl?.deleteTexture(roof.under);
+		gl?.deleteFramebuffer(roof.fbo);
+		gl?.deleteFramebuffer(roof.underFbo);
+	}
 
 	/** That map (weatherRoof.ts), drawn again when what it shows has changed: as WebGpuView's drawWeatherRoof. */
 	private drawWeatherRoof(camera: Camera): void {
 		const w = this.lighting?.weather;
 		if (!w || !this.weatherQ || !this.weatherFallsNow()) return;
 		const gl = this.gl;
-		if (!this.weatherRoof) {
-			const map = gl.createTexture()!;
-			gl.activeTexture(gl.TEXTURE0);
-			gl.bindTexture(gl.TEXTURE_2D, map);
-			gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT16, ROOF_MAP, ROOF_MAP);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-			gl.bindTexture(gl.TEXTURE_2D, null);
-			const fbo = gl.createFramebuffer()!;
-			gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
-			gl.drawBuffers([gl.NONE]);
-			gl.readBuffer(gl.NONE);
-			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-			this.weatherRoof = { map, fbo, prog: null, view: null, draws: null, moves: 0 };
+		const { fall, reach, texels } = weatherFallLine(w, this.weatherQ);
+		const underOn = weatherUnderDrawn(w, this.weatherQ);
+		const had = this.weatherRoof;
+		if (!had || had.texels !== texels || had.underOn !== underOn) {
+			if (had) this.dropWeatherRoof(had);
+			const depthMap = (side: number) => {
+				const map = gl.createTexture()!;
+				gl.activeTexture(gl.TEXTURE0);
+				gl.bindTexture(gl.TEXTURE_2D, map);
+				gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT16, side, side);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+				gl.bindTexture(gl.TEXTURE_2D, null);
+				const fbo = gl.createFramebuffer()!;
+				gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0);
+				gl.drawBuffers([gl.NONE]);
+				gl.readBuffer(gl.NONE);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+				return { map, fbo };
+			};
+			const first = depthMap(texels);
+			const below = depthMap(underOn ? texels : 1);
+			this.weatherRoof = {
+				...first,
+				under: below.map,
+				underFbo: below.fbo,
+				texels,
+				underOn,
+				prog: had?.prog ?? null,
+				view: null,
+				underView: null,
+				draws: null,
+				moves: 0,
+			};
 		}
-		// Nothing falls until the map is drawn: see weatherRoof.ts.
-		this.weatherRoof.prog ??= this.linkSoon(ROOF_VS_GLSL, ROOF_FS_GLSL);
-		const prog = this.weatherRoof.prog;
-		if (!prog) return;
 		const roof = this.weatherRoof;
-		const { fall, reach } = weatherFallLine(w, this.weatherQ);
-		const view = roofView(fall, reach, camera.eye, roof.view, true);
-		if (view === roof.view && roof.draws === this.draws && roof.moves === this.rowMoves) return;
+		if (!roof) return;
+		// Nothing falls until the map is drawn: see weatherRoof.ts.
+		roof.prog ??= this.linkSoon(ROOF_VS_GLSL, ROOF_FS_GLSL);
+		const prog = roof.prog;
+		if (!prog) return;
+		const view = roofView(fall, reach, camera.eye, roof.view, true, texels);
+		if (view === roof.view && roof.draws === this.draws && roof.moves === this.rowMoves) {
+			this.drawWeatherUnder(roof);
+			return;
+		}
 		gl.bindFramebuffer(gl.FRAMEBUFFER, roof.fbo);
-		gl.viewport(0, 0, ROOF_MAP, ROOF_MAP);
+		gl.viewport(0, 0, texels, texels);
 		gl.useProgram(prog.program);
 		gl.disable(gl.CULL_FACE);
 		gl.enable(gl.DEPTH_TEST);
@@ -8618,6 +8663,35 @@ void main() {
 		roof.view = view;
 		roof.draws = this.draws;
 		roof.moves = this.rowMoves;
+		this.drawWeatherUnder(roof);
+	}
+
+	/** From Level 22, the map under the first, after it, or once its program links: as WebGpuView's drawWeatherRoof. */
+	private drawWeatherUnder(roof: NonNullable<WebGl2View["weatherRoof"]>): void {
+		const view = roof.view;
+		if (!roof.underOn || !view || roof.underView === view) return;
+		const gl = this.gl;
+		this.weatherUnderProg ??= this.linkSoon(ROOF_VS_GLSL, ROOF_UNDER_FS_GLSL);
+		const prog = this.weatherUnderProg;
+		if (!prog) return;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, roof.underFbo);
+		gl.viewport(0, 0, roof.texels, roof.texels);
+		gl.useProgram(prog.program);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, roof.map);
+		gl.uniform1i(this.loc(prog.program, "roofFirst"), 0);
+		gl.uniform1f(this.loc(prog.program, "peel"), roofPeel(view));
+		gl.disable(gl.CULL_FACE);
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthMask(true);
+		gl.clearDepth(1);
+		gl.clear(gl.DEPTH_BUFFER_BIT);
+		gl.uniformMatrix4fv(prog.viewProj, false, view.viewProj);
+		for (const draws of [this.draws, this.glass, this.clear]) this.mapSolids(view.viewProj, draws);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.enable(gl.CULL_FACE);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		roof.underView = view;
 	}
 
 	/** The map of see-through roofs as last drawn, of which parts, and the program that draws it. */
@@ -8692,7 +8766,13 @@ void main() {
 			right[2] * fw[0] - right[0] * fw[2],
 			right[0] * fw[1] - right[1] * fw[0],
 		];
-		const drips = weatherDrips(w, q, this.weatherRoof.view, count);
+		const roof = this.weatherRoof;
+		const drips = weatherDrips(
+			w,
+			roof.underView === roof.view ? q : { ...q, under: false },
+			roof.view,
+			count,
+		);
 		const block = weatherBlock(
 			w,
 			q,
@@ -8706,8 +8786,11 @@ void main() {
 		const program = this.weatherProg.program;
 		gl.useProgram(program);
 		gl.activeTexture(gl.TEXTURE0);
-		gl.bindTexture(gl.TEXTURE_2D, this.weatherRoof?.map ?? null);
+		gl.bindTexture(gl.TEXTURE_2D, roof.map);
 		gl.uniform1i(this.loc(program, "roofMap"), 0);
+		gl.activeTexture(gl.TEXTURE1);
+		gl.bindTexture(gl.TEXTURE_2D, roof.under);
+		gl.uniform1i(this.loc(program, "roofUnder"), 1);
 		gl.uniform4fv(this.loc(program, "WU"), block);
 		const logFar = this.loc(program, "logFar");
 		if (logFar) gl.uniform1f(logFar, 1 / Math.log2(camera.far + 1));
@@ -8721,6 +8804,8 @@ void main() {
 		const all = count + (drips?.count ?? 0);
 		gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, all);
 		gl.bindVertexArray(null);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, null);
 		gl.enable(gl.CULL_FACE);
 		gl.depthMask(true);

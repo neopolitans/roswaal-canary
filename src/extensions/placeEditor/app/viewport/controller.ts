@@ -184,6 +184,7 @@ import {
 import { DragResampler, type Step } from "./resample.js";
 import { keepRows, sameIds, stepShown, type ViewKept, wayBack } from "./rowsKept.js";
 import { sketchbookNotes } from "./sketchbook.js";
+import { shadersFirst } from "./shadersFirst.js";
 import { SOAK_FRAMES, type SoakResult, type SoakWindow } from "./soak.js";
 import { clampSpeed, SPEED_NOTCH } from "./speed.js";
 import { ssrNotes } from "./ssr.js";
@@ -764,7 +765,10 @@ const CAPTURE_ASSETS_MS = 5000;
 const CAPTURE_PIPELINES_MS = 15_000;
 const CAPTURE_GRID_MS = 8000;
 
-/** The longest a start waits for its shaders before loading the place's assets anyway. */
+/**
+ * How long a start's shader build may go without a pipeline or an asset
+ * coming ready before the place's assets load anyway (shadersFirst.ts).
+ */
 const SHADERS_FIRST_MS = 20000;
 
 /**
@@ -1682,6 +1686,8 @@ export class ViewportController {
 
 	/** Done once a start has asked for the place's assets, after its shaders: see start. */
 	private assetsAsked: Promise<void> = Promise.resolve();
+	/** When the view last reported a pipeline or an asset ready: a start's build moving on. */
+	private readyAt = 0;
 
 	/** Each call of `loadMeshes`, counted: only the last one's meshes go into the view. */
 	private meshLoads = 0;
@@ -3012,7 +3018,9 @@ export class ViewportController {
 		// a refill's next share): draw again. Counted as "Redrawn", not "Pipelines
 		// ready": on the A15's start it read 1171, mostly assets arriving (6 Dec
 		// 2026). WebGPU logs "Pipelines ready" itself, once its set is built.
+		this.readyAt = performance.now();
 		view.onRedraw = () => {
+			this.readyAt = performance.now();
 			if (startOpen()) logStep("Redrawn", String(++this.redrawsLogged), true);
 			this.redraw();
 		};
@@ -3032,8 +3040,8 @@ export class ViewportController {
 		// The view's shaders first, then the place's assets: compiled while 122
 		// assets decoded, an A12X iPad froze at 72 of them on a start after an
 		// update (canary.259, 6 Dec 2026; the author's idea to keep them apart).
-		// A start with the shaders kept waits a moment; a stuck build no more
-		// than SHADERS_FIRST_MS.
+		// A start with the shaders kept waits a moment; a slow build as long as
+		// it goes on, and a stuck one SHADERS_FIRST_MS from its last progress.
 		const assetsFor = this.place ?? place;
 		const loadAssets = () => {
 			if (this.view !== view) return;
@@ -3047,10 +3055,7 @@ export class ViewportController {
 		};
 		this.assetsAsked =
 			view.backend === "WebGPU"
-				? Promise.race([
-						view.pipelinesReady(),
-						new Promise((wait) => setTimeout(wait, SHADERS_FIRST_MS)),
-					]).then(loadAssets, loadAssets)
+				? shadersFirst(view.pipelinesReady(), () => this.readyAt, SHADERS_FIRST_MS).then(loadAssets)
 				: Promise.resolve(loadAssets());
 		logStep("Scene given to the view");
 		this.firstFrameLog = true;

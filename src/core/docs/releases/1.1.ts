@@ -9,6 +9,17 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.19",
+		date: "2026-12-22",
+		headline:
+			"Release candidate 19: A safer first start after an update, and SketchbookEffect's focus.",
+		fixed: [
+			"A place's textures wait while its shaders are still being built, however long that takes: on an iPad, the first start after an update could freeze when they loaded over shaders still compiling.",
+			"SketchbookEffect's focus ends in one broken line at TransitionStyle Automatic: a large ball no longer leaves walls and floors near its edge in painted and bare patches.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.18",
 		date: "2026-12-22",
 		headline:
@@ -26,7 +37,6 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"The gallery's top bar fits a phone: Done is no longer cut off.",
 			"The gallery's menus stay on screen on an iPad.",
-			"SketchbookEffect's focus ends in one broken line at TransitionStyle Automatic: a large ball no longer leaves walls and floors near its edge in painted and bare patches.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -12,6 +12,9 @@ export const RELEASES_1_1: Release[] = [
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",
+		added: [
+			"PainterlyEffect: the place painted in brush strokes laid on its surfaces, broad ones first and finer ones where there is detail, after Dragon Valley by Mattydou and Opus 5.6.",
+		],
 		fixed: [
 			"Copy as JSON writes what Studio's own writes for the same instances: each property a new instance does not hold, a script's Source, an attachment's frames and a decal's Texture.",
 			"A browser too old for Roswaal, such as Safari 14, is told so in words, with what to update, instead of stopping on a script error.",

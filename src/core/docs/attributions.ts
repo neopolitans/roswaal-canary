@@ -245,9 +245,10 @@ export const ATTRIBUTIONS: Attribution[] = [
 	// Roswaal's first community contribution (1.1.0-rc.22). They gave the
 	// author permission on Discord to recreate the look as a Roswaal shader
 	// under 0BSD, and to be credited together. Their three.js renderer and
-	// the film's world, models and pictures are not used: the shader is
-	// Roswaal's own, written after their shading model, so nothing of theirs
-	// ships and no licence text of theirs is carried.
+	// the film's world, models and pictures are not used: the shaders are
+	// Roswaal's own, written after their shading model and, for the
+	// PainterlyEffect (painterly.ts), their way of scattering strokes, so
+	// nothing of theirs ships and no licence text of theirs is carried.
 	{
 		name: "Dragon Valley",
 		usage: "inspired",
@@ -256,8 +257,9 @@ export const ATTRIBUTIONS: Attribution[] = [
 		ships: false,
 		where: NOTHING_SHIPS,
 		note:
-			"Roswaal's Painterly look for SketchbookEffect is after Dragon Valley, a painterly film " +
-			"by Mattydou and Opus 5.6, recreated as a shader with their permission under 0BSD.",
+			"Roswaal's PainterlyEffect, and the Painterly preset of SketchbookEffect, are after Dragon " +
+			"Valley, a painterly film by Mattydou and Opus 5.6: its way of laying brush strokes and its " +
+			"light, recreated as shaders with their permission under 0BSD.",
 	},
 	{
 		name: "Material Symbols",

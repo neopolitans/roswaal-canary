@@ -61,8 +61,11 @@ const VIEWS: Readonly<Record<string, ViewMaker>> = {
 	u32: Uint32Array,
 	f32: Float32Array,
 	f64: Float64Array,
-	i64: BigInt64Array,
-	u64: BigUint64Array,
+	// Where the browser has them: Safari 14 has neither, and named here
+	// outright they stopped the page loading before it could say so
+	// (browserFloor.ts).
+	...(typeof globalThis.BigInt64Array === "function" ? { i64: BigInt64Array } : {}),
+	...(typeof globalThis.BigUint64Array === "function" ? { u64: BigUint64Array } : {}),
 	dv: DataView,
 	// Where the browser has it: newer than this build's oldest.
 	...(typeof (globalThis as { Float16Array?: ViewMaker }).Float16Array === "function"

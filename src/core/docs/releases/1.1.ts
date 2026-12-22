@@ -14,6 +14,7 @@ export const RELEASES_1_1: Release[] = [
 		headline: "Release candidate 24.",
 		fixed: [
 			"Copy as JSON writes what Studio's own writes for the same instances: each property a new instance does not hold, a script's Source, an attachment's frames and a decal's Texture.",
+			"A browser too old for Roswaal, such as Safari 14, is told so in words, with what to update, instead of stopping on a script error.",
 		],
 		affects: ["editor", "docs"],
 	},

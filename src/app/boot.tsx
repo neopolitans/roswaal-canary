@@ -30,6 +30,8 @@ import { installTouchGestures } from "./touch.js";
 import "./theme.css";
 
 export function bootEditor(): void {
+	// A browser below the floor keeps the words browserFloor.ts put up.
+	if ((window as { __roswaalBelowFloor?: boolean }).__roswaalBelowFloor) return;
 	const container = document.getElementById("root");
 	if (!container) throw new Error("Missing #root");
 

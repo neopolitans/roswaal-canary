@@ -10,6 +10,8 @@
  * build has a worker to wire up first and lives in `src/web/main.tsx`.
  */
 
+// First of all: a browser below the floor is told so in words (browserFloor.ts).
+import "./browserFloor.js";
 import { sendDaemonKey } from "./api.js";
 import { bootEditor } from "./boot.jsx";
 

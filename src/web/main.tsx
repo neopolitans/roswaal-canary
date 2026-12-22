@@ -14,6 +14,8 @@
  * miss it.
  */
 
+// First of all: a browser below the floor is told so in words (browserFloor.ts).
+import "../app/browserFloor.js";
 import { useTransport } from "../app/api.js";
 import { bootEditor } from "../app/boot.jsx";
 import {

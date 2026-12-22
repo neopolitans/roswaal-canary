@@ -3914,7 +3914,12 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			// past the edge must not draw a painted line along it.
 			let slope = min(max(length(vec2f(dpdx(past), dpdy(past))), 1e-5), abs(past) / 0.75 + 1e-5);
 			let scale = sk.size.y / 1080.0;
-			let edgePx = past / slope + (broken * 0.8 + (slow - 0.5) * 0.4) * 48.0 * scale + tooth * 6.0 * scale;
+			// The break, held within 7.5% of the edge's room in studs: on a floor
+			// seen edge-on a few dozen pixels are many studs, and the break would
+			// reach into the focus.
+			let breakPx = (broken * 0.8 + (slow - 0.5) * 0.4) * 48.0 * scale + tooth * 6.0 * scale;
+			let reach = over * 0.075 / slope;
+			let edgePx = past / slope + clamp(breakPx, -reach, reach);
 			paint *= 1.0 - smoothstep(-1.5, 1.5, edgePx);
 		} else {
 			// From the ball's surface (the band's sides) out, over a share of

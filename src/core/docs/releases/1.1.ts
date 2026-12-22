@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.25",
 		date: "2026-12-22",
-		headline: "Release candidate 25.",
+		headline:
+			"Release candidate 25: PainterlyEffect holds still; rain reaches further and puddles mirror the place from Level 22; the pond's water level as Studio's; Defaults and Custom in every preset list; and deleting without a question.",
 		added: [
 			"Settings › Place Editor › Ask before deleting, off by default: deleting instances no longer asks first, as a deletion is one step to undo. Instances whose scripts are linked to project files still ask.",
 			"WeatherEffect from Level 22: drips reach 50 studs from the camera, 75 from Level 24, and fall from a lower roof's edge under a higher roof.",

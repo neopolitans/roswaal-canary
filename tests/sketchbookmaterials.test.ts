@@ -957,6 +957,7 @@ type Inner = {
 	sketchSized: { frame: GPUTexture; slotsFlat?: GPUTexture | null } | null;
 	glow?: { a: GPUTexture; c: GPUTexture };
 	shape: { gain: number };
+	cellClock: () => number;
 };
 
 function withDawn() {
@@ -1027,6 +1028,14 @@ async function viewOf(
 	if (options.meshes?.size) view.setMeshes(options.meshes);
 	view.setScene(scene);
 	const inner = view as unknown as Inner;
+	// The light cells' eases on a clock a second a frame, so each is through
+	// by the frame after its swap. By the wall's, a refill begun late in a
+	// busy run was still easing in when the frame was read.
+	let cells = 0;
+	inner.cellClock = () => {
+		cells += 1000;
+		return cells;
+	};
 	const camera = options.camera ?? CAMERA;
 	const frame = async () => {
 		view.draw(camera);

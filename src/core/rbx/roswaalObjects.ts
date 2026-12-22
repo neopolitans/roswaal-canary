@@ -1402,11 +1402,15 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 		icon: "clouds",
 		explorerIcon: "rbxassetid://120044789498040",
 		description:
-			"More for Terrain's Clouds: whether they follow Workspace.GlobalWind, a drift of their own, shapes that change, their height and their shadows.",
+			"More for Terrain's Clouds: whether they follow Workspace.GlobalWind, a drift of their own, shapes that change, their height and their shadows, and an overcast sky.",
 		categories: [
 			{ name: "Effect", settings: ["Enabled"] },
 			{ name: "Motion", open: true, settings: ["Wind", "Drift", "Speed", "Direction", "Evolve"] },
-			{ name: "Layer", settings: ["Transparency", "Height", "Shadows"] },
+			{
+				name: "Layer",
+				settings: ["Transparency", "IgnoreTerrainClouds", "Height", "Shadows"],
+			},
+			{ name: "Sky", settings: ["Overcast"] },
 		],
 		settings: [
 			{ name: "Enabled", kind: "bool", default: true, description: "Whether it is used." },
@@ -1481,6 +1485,22 @@ export const ROSWAAL_CLASSES: Readonly<Record<string, RoswaalClass>> = {
 				max: 1,
 				description:
 					"How far the sky, the sun and the layers behind show through Terrain's Clouds, their shape and shading kept: 0 none, 1 leaves them out. Their shadows lighten with it. Each CloudLayer has its own.",
+			},
+			{
+				name: "IgnoreTerrainClouds",
+				kind: "bool",
+				default: false,
+				description:
+					"Leaves Terrain's Clouds out, and their shadows: only this effect's CloudLayers are drawn. Terrain's Clouds must still be there and Enabled.",
+			},
+			{
+				name: "Overcast",
+				kind: "number",
+				default: 0,
+				min: 0,
+				max: 1,
+				description:
+					"How overcast the sky is: the sun's light dimmed and its shadows softened, more light from the sky, the sky greyer and the clouds' Cover raised. 0 leaves the light as it is, 1 is a dull grey day.",
 			},
 		],
 	},

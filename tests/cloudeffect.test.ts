@@ -220,10 +220,12 @@ describe("a CloudEffect", () => {
 			["Height", "number"],
 			["Shadows", "number"],
 			["Transparency", "number"],
+			["IgnoreTerrainClouds", "bool"],
+			["Overcast", "number"],
 		]);
 		// Every setting under one heading, once.
 		const groups = settingGroups(known);
-		expect(groups.map((g) => g.category)).toEqual(["Effect", "Motion", "Layer"]);
+		expect(groups.map((g) => g.category)).toEqual(["Effect", "Motion", "Layer", "Sky"]);
 		expect(groups.flatMap((g) => g.settings.map((s) => s.name)).sort()).toEqual(
 			known.settings.map((s) => s.name).sort(),
 		);
@@ -249,6 +251,8 @@ describe("a CloudEffect", () => {
 			Height: 0,
 			Shadows: 0,
 			Transparency: 0,
+			IgnoreTerrainClouds: false,
+			Overcast: 0,
 		});
 		const { lighting } = place({}, null, [
 			cloudEffect({ Drift: text("Custom"), Speed: double(20), Direction: double(90) }),

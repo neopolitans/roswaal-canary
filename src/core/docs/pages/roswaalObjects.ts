@@ -401,6 +401,19 @@ export function roswaalObjectsPage(): DocPage {
 					"**Cloud detail** is on. They follow the clouds' drift and **Height**, not **Evolve**. " +
 					"**Evolve** moves which stretches of sky are cloudier as the shapes change.",
 			},
+			{
+				t: "p",
+				text:
+					"**Overcast** dims the sun and softens its shadows, lights the place more from the sky, " +
+					"turns the sky grey and raises the Cover of the Clouds and every CloudLayer. At `0` the " +
+					"light is as it was. Pair it with a WeatherEffect for a rainy day.",
+			},
+			{
+				t: "p",
+				text:
+					"**IgnoreTerrainClouds** draws this effect's CloudLayers without Terrain's Clouds, and " +
+					"without their shadows. The Clouds must still be there and **Enabled**.",
+			},
 
 			{ t: "h", level: 3, text: "CloudLayer" },
 			{ t: "p", text: ROSWAAL_CLASSES.CloudLayer.description },

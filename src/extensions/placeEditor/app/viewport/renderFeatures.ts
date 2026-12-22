@@ -10,7 +10,7 @@
  * glow, beams and particles).
  */
 
-import type { LightingParams } from "../../core/lighting.js";
+import { type LightingParams, overcastLight } from "../../core/lighting.js";
 import { cloudsAsDrawn } from "./clouds.js";
 import {
 	FIXES_LEVEL,
@@ -809,7 +809,7 @@ export function litAtAll(features: RenderFeatures): boolean {
  * say, which goes with `own`). Off, as Studio's editor, they are still.
  */
 export function litFor(
-	lighting: LightingParams,
+	read: LightingParams,
 	features: RenderFeatures,
 	own = false,
 	sketchbook = own,
@@ -817,7 +817,7 @@ export function litFor(
 ): LightingParams {
 	const on = (k: FeatureKey) => featureOn(features, k);
 	const dark = [0, 0, 0];
-	const post = { ...lighting.post };
+	const post = { ...read.post };
 	// Reflections off, no SSREffect either: it is one of them.
 	if (!own || !on("skyReflections")) delete post.ssr;
 	if (!own || !sketchbook) delete post.sketchbook;
@@ -828,6 +828,11 @@ export function litFor(
 	if (!on("colourCorrection")) post.tonemapper = undefined;
 	if (!on("blur")) post.blur = undefined;
 	if (!on("depthOfField")) post.depthOfField = undefined;
+	const clouds =
+		on("clouds") && read.clouds ? cloudsAsDrawn(read.clouds, own, previewWind) : undefined;
+	// A CloudEffect's Overcast, where its clouds are drawn: the light under it
+	// (lighting.ts's overcastLight); without, `read` itself.
+	const lighting = overcastLight(read, clouds?.effect?.overcast ?? 0);
 	return {
 		...lighting,
 		sunColour: on("sun") ? lighting.sunColour : dark,
@@ -844,10 +849,7 @@ export function litFor(
 		hazeColour: lighting.skyMean && on("skyImages") ? lighting.skyMean : lighting.hazeColour,
 		fog: on("fog") ? lighting.fog : { ...lighting.fog, on: false },
 		sunImage: on("sunImage") ? lighting.sunImage : undefined,
-		clouds:
-			on("clouds") && lighting.clouds
-				? cloudsAsDrawn(lighting.clouds, own, previewWind)
-				: undefined,
+		clouds,
 		// A MistEffect, with Roswaal's own objects and Rendering's Mist: its wisps' motion resolved.
 		mist: own && on("mist") && lighting.mist ? mistAsDrawn(lighting.mist, previewWind) : undefined,
 		// A WeatherEffect, with Roswaal's own objects, blown as the clouds are: weather.ts.

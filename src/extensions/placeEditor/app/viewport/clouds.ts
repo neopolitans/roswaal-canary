@@ -39,8 +39,11 @@
  * scales a sheet's alpha and nothing of its shading, so what is behind
  * shows through the same cloud: the sheets are laid over one another
  * premultiplied, so nothing more is asked of the stack. At 1 a sheet is
- * not drawn. A SketchbookStyle on some of them is drawn over the page's
- * sky by cloudInk.ts, and changes nothing here.
+ * not drawn, nor is the Clouds' with a CloudEffect's IgnoreTerrainClouds
+ * (cloudBaseOpacity). Its Overcast raises every sheet's Cover
+ * (overcastCover); the light under it is lighting.ts's overcastLight.
+ * A SketchbookStyle on some of them is drawn over the page's sky by
+ * cloudInk.ts, and changes nothing here.
  */
 
 import type {
@@ -116,18 +119,38 @@ export function cloudOpacity(of: { transparency?: number } | undefined): number 
 	return 1 - Math.min(1, Math.max(0, of?.transparency ?? 0));
 }
 
-/** Whether Terrain's Clouds' own sheet is drawn: not where a CloudEffect's Transparency leaves none of it. */
-export function cloudBaseShown(clouds: CloudsParams): boolean {
-	return cloudOpacity(clouds.effect) > 0;
+/**
+ * How much of Terrain's Clouds' own sheet is laid over what lies behind it:
+ * what a CloudEffect's Transparency leaves, none with its IgnoreTerrainClouds.
+ */
+export function cloudBaseOpacity(clouds: CloudsParams): number {
+	return clouds.effect?.ignoreTerrainClouds ? 0 : cloudOpacity(clouds.effect);
 }
 
-/** Whether a place's Clouds draw at all: on, some cover, and their own sheet or a CloudLayer to draw. */
+/** Whether Terrain's Clouds' own sheet is drawn: not where a CloudEffect leaves none of it (cloudBaseOpacity). */
+export function cloudBaseShown(clouds: CloudsParams): boolean {
+	return cloudBaseOpacity(clouds) > 0;
+}
+
+/**
+ * Whether a place's Clouds draw at all: on, some cover, and their own sheet
+ * or a CloudLayer to draw. With a CloudEffect's IgnoreTerrainClouds, its
+ * CloudLayers alone, whatever the Clouds' own Cover.
+ */
 export function cloudsShown(clouds: CloudsParams | undefined): clouds is CloudsParams {
-	return (
-		!!clouds &&
-		coverShare(clouds.cover) > 0 &&
-		(cloudBaseShown(clouds) || (clouds.layers?.length ?? 0) > 0)
-	);
+	if (!clouds) return false;
+	const layers = (clouds.layers?.length ?? 0) > 0;
+	if (clouds.effect?.ignoreTerrainClouds) return layers;
+	return coverShare(clouds.cover) > 0 && (cloudBaseShown(clouds) || layers);
+}
+
+/** The Cover a CloudEffect's Overcast 1 raises the clouds' to, and each CloudLayer's: an even grey sheet. */
+export const OVERCAST_COVER = 0.9;
+
+/** `cover` under Overcast `overcast`: raised towards OVERCAST_COVER, never lowered. */
+export function overcastCover(cover: number, overcast: number): number {
+	const o = Math.min(1, Math.max(0, overcast));
+	return cover >= OVERCAST_COVER || !(o > 0) ? cover : cover + (OVERCAST_COVER - cover) * o;
 }
 
 // -- the noise ----------------------------------------------------------------
@@ -336,10 +359,22 @@ export function cloudsAsDrawn(clouds: CloudsParams, own: boolean, preview: boole
 	const wind = windOf(effect?.wind ?? "Preview", effect?.drift ?? [0, 0]);
 	if (!effect && wind[0] === 0 && wind[1] === 0) return { ...rest, wind: clouds.wind };
 	// Each CloudLayer by its own Wind and Drift, as the effect by its.
+	// Overcast raises the Clouds' Cover and each CloudLayer's: see overcastCover.
+	const overcast = effect?.overcast ?? 0;
 	const layers = effect?.layers?.map(
-		(layer): CloudLayerDrawn => ({ ...layer, motion: windOf(layer.wind, layer.drift) }),
+		(layer): CloudLayerDrawn => ({
+			...layer,
+			...(overcast > 0 ? { cover: overcastCover(layer.cover, overcast) } : {}),
+			motion: windOf(layer.wind, layer.drift),
+		}),
 	);
-	return { ...rest, wind, ...(effect ? { effect } : {}), ...(layers ? { layers } : {}) };
+	return {
+		...rest,
+		...(overcast > 0 ? { cover: overcastCover(rest.cover, overcast) } : {}),
+		wind,
+		...(effect ? { effect } : {}),
+		...(layers ? { layers } : {}),
+	};
 }
 
 /** The sheet's height, studs, with a CloudEffect's Height. */
@@ -394,7 +429,7 @@ export function cloudBlock(
 	const top = spread[256];
 	const drift = cloudDrift(clouds, seconds);
 	const evolve = cloudEvolve(clouds.effect?.evolve ?? 0, seconds);
-	evolve[6] = 1 - cloudOpacity(clouds.effect);
+	evolve[6] = 1 - cloudBaseOpacity(clouds);
 	// A step along the sheet towards the sun, as a share of the tile: the
 	// further, the lower the sun, as its light crosses more of the sheet.
 	const [sx, sy, sz] = lighting.sun;
@@ -469,7 +504,7 @@ export function cloudShadeBlock(
 		1 / CLOUD_TILE,
 		level,
 		EDGE * SHADE_SOFT,
-		shadows * (0.5 + 0.5 * density) * cloudOpacity(clouds.effect),
+		shadows * (0.5 + 0.5 * density) * cloudBaseOpacity(clouds),
 		SHADE_LOD,
 	]);
 	if (caster) {
@@ -593,7 +628,7 @@ export function cloudySky(
 ): number[] {
 	if (!cloudsShown(clouds)) return [...sky];
 	const share =
-		coverShare(clouds.cover) * (0.55 + 0.45 * clouds.density) * cloudOpacity(clouds.effect);
+		coverShare(clouds.cover) * (0.55 + 0.45 * clouds.density) * cloudBaseOpacity(clouds);
 	const litBy = (colour: readonly number[]) =>
 		[0, 1, 2].map(
 			(k) =>

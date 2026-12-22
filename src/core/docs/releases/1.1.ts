@@ -15,6 +15,8 @@ export const RELEASES_1_1: Release[] = [
 		added: [
 			"WaterEffect: BandDepth, BandSoftness and BandWobble for the water's colours; FoamSoftness, FoamBreakup, FoamLines and FoamSpeed for its foam; Bubbles and BubbleSize; and HighlightStyle (Sparkles, Stars or Streaks) with Highlights.",
 			"Anime water takes Outline, and up to six Bands.",
+			"CloudEffect's Overcast, 0 to 1: dims the sun, softens shadows, greys the sky and thickens the clouds.",
+			"CloudEffect's IgnoreTerrainClouds: draws its CloudLayers without Terrain's Clouds.",
 		],
 		fixed: [
 			"A project started from an example shows the example's picture in the gallery until it has one of its own.",

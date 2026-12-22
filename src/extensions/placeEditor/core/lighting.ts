@@ -190,6 +190,10 @@ export interface CloudEffectSettings {
 	shadows: number;
 	/** 0 to 1: how far the sky and what lies behind Terrain's Clouds show through them. Left out, 0. */
 	transparency?: number;
+	/** IgnoreTerrainClouds: Terrain's Clouds not drawn, only its CloudLayers. Left out, false. */
+	ignoreTerrainClouds?: boolean;
+	/** Overcast, 0 to 1: see overcastLight and clouds.ts's overcastCover. Left out, 0. */
+	overcast?: number;
 	/** Its CloudLayers drawn (roswaalDrawn.ts's drawnCloudLayers), in the file's order; none left out. */
 	layers?: CloudLayerSettings[];
 }
@@ -1337,7 +1341,63 @@ export function readCloudEffect(lighting: RbxInstance): CloudEffectSettings | un
 		height: v.Height as number,
 		shadows: v.Shadows as number,
 		...((v.Transparency as number) > 0 ? { transparency: v.Transparency as number } : {}),
+		...(v.IgnoreTerrainClouds === true ? { ignoreTerrainClouds: true } : {}),
+		...((v.Overcast as number) > 0 ? { overcast: Math.min(1, v.Overcast as number) } : {}),
 		...(layers.length > 0 ? { layers } : {}),
+	};
+}
+
+/** At Overcast 1, the share of the sun's direct light the clouds take. */
+export const OVERCAST_SUN = 0.88;
+/**
+ * The share of what they take that comes down again as the sky's light,
+ * grey: an overcast day is darker than a clear one, open ground in a blank
+ * place's afternoon sun between three and five tenths as bright, linear
+ * (tests/overcast.test.ts).
+ */
+export const OVERCAST_FILL = 0.16;
+/** At Overcast 1, how far the sky's colours go to an even grey. */
+export const OVERCAST_GREY = 0.85;
+/** At Overcast 1, how far ShadowSoftness goes towards 1. */
+export const OVERCAST_SOFT = 0.75;
+
+/** Luminance, linear. */
+const lum = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+/**
+ * The light under a CloudEffect's Overcast, 0 to 1: the sun's direct light
+ * dimmed by OVERCAST_SUN, some of it given back by the sky (OVERCAST_FILL,
+ * grey, where the sky reaches, or everywhere with GlobalShadows off, as the
+ * light under the sky is then), its shadows softer, the sky's colours
+ * greyer and the haze with them, and the Atmosphere's Glare gone. At 0,
+ * `l` itself: a place without Overcast is drawn as it was.
+ */
+export function overcastLight(l: LightingParams, overcast: number): LightingParams {
+	const o = Math.min(1, Math.max(0, overcast));
+	if (!(o > 0)) return l;
+	const kept = 1 - OVERCAST_SUN * o;
+	const given = lum(l.sunColour) * (1 - kept) * OVERCAST_FILL;
+	const add = (c: readonly number[]) => c.map((v) => v + given);
+	const shadows = l.sunShadows !== false;
+	// The sky's grey: as bright as its middle, a little darker.
+	const grey = 0.9 * (0.5 * lum(l.zenith) + 0.5 * lum(l.horizon));
+	const toGrey = (c: readonly number[], k: number) =>
+		c.map((v) => v + (grey * k - v) * o * OVERCAST_GREY);
+	const zenith = toGrey(l.zenith, 1.05);
+	const horizon = toGrey(l.horizon, 0.95);
+	const ground = toGrey(l.ground, 0.32);
+	const soft = l.shadowSoftness ?? 0.2;
+	return {
+		...l,
+		sunColour: l.sunColour.map((v) => v * kept),
+		...(l.sunBack ? { sunBack: l.sunBack.map((v) => v * kept) } : {}),
+		...(shadows ? { ambient: add(l.ambient) } : l.indoor ? { indoor: add(l.indoor) } : {}),
+		shadowSoftness: soft + (1 - soft) * o * OVERCAST_SOFT,
+		zenith,
+		horizon,
+		ground,
+		hazeColour: hazeColourOf(horizon, madeSkyMean(zenith, horizon, ground), l.hazeOffset ?? 0),
+		glare: l.glare * (1 - o),
 	};
 }
 

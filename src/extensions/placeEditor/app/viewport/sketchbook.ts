@@ -3901,10 +3901,21 @@ ${extended ? PAGE_SLOT : ""}	hatchNow = i32(sk.style.x + 0.5);
 			beyond = select(distance(here, sk.focal.xyz) - sk.shape.z, 1e9, sky);
 		}
 		if (sk.blend.x < 0.5) {
+			// The edge is a line where painting stops, broken by up to a few
+			// dozen pixels either way: measured in pixels from where the depth
+			// crosses it, and not in studs. In studs the break was a band
+			// tens of studs deep, and a wall or a floor lying in that band
+			// was painted and left in screen-sized blotches.
 			let outside = max(beyond, 0.0);
 			let over = max((sk.shape.y + sk.shape.z) * 0.25, 1.0);
-			let ended = outside * (1.0 + (slow - 0.5) * 0.5 + broken * 0.6) + tooth * over * 0.1;
-			paint *= 1.0 - smoothstep(over * 0.4, over * 0.55, ended);
+			let past = outside - over * 0.475;
+			// Studs a pixel, no steeper than the pixel's own distance from the
+			// edge allows: across a silhouette the depth jumps, and both sides
+			// past the edge must not draw a painted line along it.
+			let slope = min(max(length(vec2f(dpdx(past), dpdy(past))), 1e-5), abs(past) / 0.75 + 1e-5);
+			let scale = sk.size.y / 1080.0;
+			let edgePx = past / slope + (broken * 0.8 + (slow - 0.5) * 0.4) * 48.0 * scale + tooth * 6.0 * scale;
+			paint *= 1.0 - smoothstep(-1.5, 1.5, edgePx);
 		} else {
 			// From the ball's surface (the band's sides) out, over a share of
 			// how far its far side is from the eye.

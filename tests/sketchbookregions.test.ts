@@ -880,6 +880,48 @@ describe.skipIf(!found)("SketchbookEffect's regions, drawn by the view on Dawn",
 		v.view.destroy();
 	});
 
+	it("leaves a wall just past a large ball's edge bare at Automatic, not in patches", {
+		timeout: 600_000,
+	}, async () => {
+		// A wall facing the eye between it and a ball far bigger than the view,
+		// as Cliffside Haven was drawn with (FocusDistance 496, InFocusRadius
+		// 380), its middle 5% past where Automatic ends the ball. Its depth
+		// hardly changes across it, so all of it is past the edge: a drawing.
+		// The edge was broken by a noise in studs, and a wall lying within
+		// that noise's reach was painted in screen-sized patches.
+		const [W, H] = [960, 640];
+		const v = await viewOf([box([200, 100, 2], [0, 6, -1], 0xff3a8ac0)], W, H);
+		const at = camera([0, 6, 40], [0, 6, 0]);
+		const radius = 300;
+		const ahead = 431.2;
+		const page = await v.drawn({ focusDistance: ahead, inFocusRadius: radius, edgeFade: 0 }, at);
+		const none = await v.drawn({ edgeFade: 0 }, at);
+		expect(v.view.gpuErrors()).toEqual([]);
+		v.view.destroy();
+		// In cells of 16 pixels, painted where its colour is half the plain page's or more.
+		const CELL = 16;
+		const colour = (px: Uint8Array, cx: number, cy: number) => {
+			let sum = 0;
+			for (let y = cy * CELL; y < (cy + 1) * CELL; y++)
+				for (let x = cx * CELL; x < (cx + 1) * CELL; x++) {
+					const i = (y * W + x) * 4;
+					sum += Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]);
+				}
+			return sum / (CELL * CELL * 255);
+		};
+		let painted = 0;
+		let cells = 0;
+		// The middle of the frame, all wall, clear of the page's ragged rim.
+		for (let cx = 10; cx < W / CELL - 10; cx++)
+			for (let cy = 8; cy < H / CELL - 8; cy++) {
+				cells++;
+				if (colour(page, cx, cy) >= colour(none, cx, cy) * 0.5) painted++;
+			}
+		const report = `${painted} of ${cells} cells of the wall painted`;
+		note(report);
+		expect(painted / cells, report).toBeLessThan(0.02);
+	});
+
 	it("is each border as it was at Automatic, whatever the width", {
 		timeout: 600_000,
 	}, async () => {

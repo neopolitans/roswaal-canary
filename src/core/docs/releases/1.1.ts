@@ -26,6 +26,7 @@ export const RELEASES_1_1: Release[] = [
 		fixed: [
 			"The gallery's top bar fits a phone: Done is no longer cut off.",
 			"The gallery's menus stay on screen on an iPad.",
+			"SketchbookEffect's focus ends in one broken line at TransitionStyle Automatic: a large ball no longer leaves walls and floors near its edge in painted and bare patches.",
 		],
 		affects: ["editor", "docs"],
 	},

@@ -217,7 +217,7 @@ export function placeEditorEditingPage(): DocPage {
 			{
 				t: "p",
 				text:
-					"The editing tools need **Settings › Workspace › Modify DataModel Instances** on. " +
+					"The editing tools need **Settings › Workspace › Enable Place Editing** on. " +
 					"Importing a place, or a Rojo project with one, asks whether to view it only or to " +
 					"view and edit it.",
 			},

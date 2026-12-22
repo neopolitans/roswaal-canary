@@ -270,8 +270,8 @@ export function settingsPage(): DocPage {
 						"What the Export menu starts with: zip or place, compile first, Modify RBXL, and the place's format. Kept in `roswaal.json`.",
 					],
 					[
-						"Modify DataModel Instances",
-						"Off by default. On, **Properties** changes values in the place file and **DataModel** adds, moves and deletes instances, after a backup. See Places and Rojo.",
+						"Enable Place Editing",
+						"Off by default. On, **Properties** changes values in the place file and **DataModel** adds, moves and deletes instances, after a backup. Off, a change you try asks to turn it on. See Places and Rojo.",
 					],
 					[
 						"Fast Export",

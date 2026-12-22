@@ -6,7 +6,7 @@
  * come one instance at a time, already formatted, so the editor holds a list
  * of names however large the place is.
  *
- * Read-only unless Modify DataModel Instances is on. Then a property the host
+ * Read-only unless Enable Place Editing is on. Then a property the host
  * offers an edit for is changed in Properties, an instance is added, deleted
  * or duplicated from its menu and moved by dragging it onto another. The host
  * keeps each change until the place is saved (see `placeSave.ts`).
@@ -308,15 +308,14 @@ export function rememberPlaceRename(answer: PlaceWritten, from: readonly string[
 /** What a drag out of the tree carries when it can move the instance: its index. */
 const PLACE_MOVE = "application/x-roswaal-place-move";
 
-/** Properties, while Modify DataModel Instances is off. */
 /** Terrain in Properties: drawn, but not picked or changed in the 3D view yet. */
 const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited there yet.";
 
-const READ_ONLY =
-	"Read-only. Settings › Workspace › Modify DataModel Instances lets you change values.";
+/** Properties, while Enable Place Editing is off. */
+const READ_ONLY = "Read-only. Settings › Workspace › Enable Place Editing lets you change values.";
 
-/** Said on an instance change while Modify DataModel Instances is off. */
-const TURN_ON = "Turn on Modify DataModel Instances in Settings to change the place.";
+/** Said on an undo or redo while Enable Place Editing is off. */
+const TURN_ON = "Turn on Enable Place Editing in Settings › Workspace to change the place.";
 
 /** Each node's path, names from the service down, as one key. */
 function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
@@ -453,7 +452,7 @@ export interface PlaceBrowserProps {
 	placeOpen?: boolean;
 	/** The version of the place a property change last wrote: read it again. */
 	written?: string | null;
-	/** Modify DataModel Instances is on: instances are added, deleted, moved and duplicated here. */
+	/** Enable Place Editing is on: instances are added, deleted, moved and duplicated here. */
 	editable?: boolean;
 	/** Asks before the first change to the place; resolves to whether to go on. */
 	confirmEdit?: (studio: boolean) => Promise<boolean>;
@@ -961,15 +960,22 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 			if (moved) renamedAt.set(answer.stamp, moved);
 			show(answer);
 			const made = answer.index;
-			if (made !== undefined) {
+			if (made === undefined) return;
+			if (moved) {
 				const above: number[] = [];
 				for (let p = answer.outline.nodes[made][2]; p !== -1; p = answer.outline.nodes[p][2])
 					above.push(p);
 				setOpen((prev) => new Set([...prev, ...above]));
 				setSelection({ items: [made], anchor: made });
+				return;
 			}
+			// Made here, added, duplicated or inserted from a file: picked as a
+			// click picks it, in the tree and the view, and shown in Properties
+			// whether or not it was showing something (the author, 22 Dec 2026).
+			pickRows([made], answer);
+			onInspect(targetIn(answer, made), false);
 		},
-		[show],
+		[show, pickRows, onInspect],
 	);
 
 	/**
@@ -1175,10 +1181,10 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		return () => setPlaceStepper(null);
 	}, [step]);
 
-	/** Whether a change may begin: the first one asks, as a property's does. */
+	/** Whether a change may begin: with editing off, it asks to turn it on. */
 	const begin = useCallback(
-		async () => Boolean(editable && confirmEdit && (await confirmEdit(Boolean(place?.studio)))),
-		[editable, confirmEdit, place?.studio],
+		async () => Boolean(confirmEdit && (await confirmEdit(Boolean(place?.studio)))),
+		[confirmEdit, place?.studio],
 	);
 
 	/**
@@ -1224,10 +1230,6 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	/** Opens the field on a row, once the first change to the place has been agreed to. */
 	const startRename = useCallback(
 		async (read: PlaceRead) => {
-			if (!editable) {
-				showToast({ title: "Could not rename", detail: TURN_ON, tone: "warn" });
-				return;
-			}
 			if (await begin()) setRenaming(read);
 		},
 		[editable, begin],
@@ -1280,14 +1282,15 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	insertNow.current = (picked) => {
 		const held = place;
 		if (!held) return false;
-		if (!editable) {
-			showToast({ title: "Could not insert", detail: TURN_ON, tone: "warn" });
-			return true;
-		}
 		const all = held.outline.nodes;
 		const given = picked !== null && all[picked] ? picked : null;
 		const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected ?? given);
-		if (parent !== null) setAdding({ stamp: held.stamp, index: parent });
+		if (parent === null) return true;
+		if (editable) setAdding({ stamp: held.stamp, index: parent });
+		else
+			void begin().then((yes) => {
+				if (yes) setAdding({ stamp: held.stamp, index: parent });
+			});
 		return true;
 	};
 	useEffect(() => setPlaceInserter((picked) => insertNow.current(picked)), []);
@@ -1301,10 +1304,6 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	const insertModels = useCallback(
 		async (files: readonly File[], index: number) => {
 			if (files.length === 0 || !placeRef.current) return;
-			if (!editable) {
-				showToast({ title: "The model was not inserted", detail: TURN_ON, tone: "warn" });
-				return;
-			}
 			const into = pathTo(placeRef.current.outline.nodes, index);
 			if (!(await begin())) return;
 			for (const file of files) {
@@ -1676,14 +1675,13 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						const i = menu.index;
 						const cls = classOf(i);
 						const fixed = targetProblem(cls, nodes![i][2] === -1);
-						const off = (problem?: string) =>
-							!editable
-								? { disabled: true, title: TURN_ON }
-								: problem
-									? { disabled: true, title: problem }
-									: {};
+						// With editing off an entry is still there: choosing it asks to turn editing on.
+						const off = (problem?: string) => (problem ? { disabled: true, title: problem } : {});
 						const runs: Record<RowMenuEntry["action"], () => void> = {
-							add: () => setAdding({ stamp: place.stamp, index: i }),
+							add: () =>
+								editable
+									? setAdding({ stamp: place.stamp, index: i })
+									: void begin().then((yes) => yes && setAdding({ stamp: place.stamp, index: i })),
 							insert: () => {
 								modelInto.current = i;
 								modelInput.current?.click();
@@ -1811,7 +1809,7 @@ export interface PlacePropertiesProps {
 	/** The graph a Luau file is generated from, when it is. */
 	graphFor: (path: string) => string | undefined;
 	onClose: () => void;
-	/** Modify DataModel Instances is on: properties the host can write are changed here. */
+	/** Enable Place Editing is on: properties the host can write are changed here. */
 	editable?: boolean;
 	/** Asks before the first change to the place; resolves to whether to go on. */
 	confirmEdit?: (target: PlaceTarget) => Promise<boolean>;
@@ -1826,7 +1824,7 @@ export interface PlacePropertiesProps {
 	onPin?: () => void;
 	/** This is a pinned window's: its close button closes the window. */
 	pinned?: boolean;
-	/** The 1.2.0 layout's Read-only button: Settings, at Modify DataModel Instances. */
+	/** The 1.2.0 layout's Read-only button: asks to turn on Enable Place Editing. */
 	onReadOnly?: () => void;
 	/** A change the host refused, its value put back: for a warning that says so. */
 	onRefused?: (title: string, message: string) => void;
@@ -2293,7 +2291,7 @@ export const PlaceProperties = memo(function PlaceProperties(props: PlacePropert
 							<button
 								type="button"
 								className="tb about-readonly"
-								title="Open Settings at Modify DataModel Instances"
+								title="Enable place editing"
 								onClick={onReadOnly}
 								disabled={!onReadOnly}
 							>
@@ -2651,7 +2649,7 @@ function holdStill(e: React.PointerEvent<HTMLElement>) {
 	window.addEventListener("pointercancel", back, true);
 }
 
-/** What Properties needs to change values, when Modify DataModel Instances is on. */
+/** What Properties needs to change values, when Enable Place Editing is on. */
 interface Edits {
 	busy: string | null;
 	refused: { name: string; message: string } | null;

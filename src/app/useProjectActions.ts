@@ -61,7 +61,7 @@ export interface ProjectActionsContext {
 	refreshTree: () => Promise<void>;
 	openEntry: (entry: TreeEntry) => Promise<void>;
 	setIntroOpen: React.Dispatch<React.SetStateAction<boolean>>;
-	/** Modify DataModel Instances, which an import asks about when there is a place. */
+	/** Enable Place Editing, which an import asks about when there is a place. */
 	modifyDataModel: boolean;
 	setModifyDataModel: (on: boolean) => void;
 	/** The place written by a rename that took its instance with it: see onTreeRename. */
@@ -74,7 +74,7 @@ export interface ProjectActionsContext {
  */
 /**
  * Whether the place is to be edited here, asked as a project's place comes in:
- * Modify DataModel Instances, which Settings › Workspace changes later.
+ * Enable Place Editing, which Settings › Workspace changes later.
  */
 export function dataModelField(on: boolean): FormField {
 	return {

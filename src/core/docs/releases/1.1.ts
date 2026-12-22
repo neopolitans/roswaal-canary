@@ -17,6 +17,8 @@ export const RELEASES_1_1: Release[] = [
 			"The gallery's Settings button keeps its size on an iPad held upright, and the bar's buttons no longer overlap there.",
 			"Quality Levels 22 to 25 draw terrain in finer detail farther from the camera, up to 2.5 times the triangles at Level 25.",
 			"The editor's host rejects a malformed binary request instead of reading it.",
+			"Modify DataModel Instances is now Enable Place Editing. With it on, a change no longer asks first; with it off, a change you try asks to turn it on.",
+			"An instance you add, duplicate or insert from a model file is picked in DataModel and the 3D view, and shown in Properties.",
 		],
 		affects: ["editor"],
 	},

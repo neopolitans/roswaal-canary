@@ -1249,9 +1249,9 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 
 			<Group title="DataModel">
 				<Row
-					label="Modify DataModel Instances"
+					label="Enable Place Editing"
 					setting="modifyDataModel"
-					help="Change values in Properties, and add, move and delete instances in DataModel. Each change is written into the place file, after a backup."
+					help="Change values in Properties, and add, move and delete instances in DataModel. Each change is written into the place file, after a backup. Off, a change you try asks to turn it on."
 				>
 					<Toggle
 						on={prefs.modifyDataModel}

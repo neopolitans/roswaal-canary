@@ -893,8 +893,6 @@ export function App() {
 
 	/** The version of the place a change last made, for the browser and the view to read. */
 	const [placeWritten, setPlaceWritten] = useState<string | null>(null);
-	/** Place files a property change has been agreed to this session. */
-	const placeEditsAgreed = useRef(new Set<string>());
 	/** Whether the place has edits not saved, and whether its file changed under them. */
 	const placeSave = usePlaceSave();
 	const [placeSaving, setPlaceSaving] = useState(false);
@@ -1032,31 +1030,35 @@ export function App() {
 	}, [placeSave.diskChanged, project?.place, ask, notify, revertPlace]);
 
 	/**
-	 * Asks before the first change to a place this session: changes are kept
-	 * until Save, which writes them into the file Studio may have open.
+	 * Whether a change to the place may begin. With Enable Place Editing on it
+	 * may, unasked: it asked every session's first change to a place whose
+	 * editing was already on (the author, 22 Dec 2026). Off, a change tried
+	 * asks to turn it on, and goes ahead if it is.
 	 */
 	const confirmPlaceEdit = useCallback(
 		async (target: { studio?: boolean }) => {
 			const file = project?.place;
 			if (!file) return false;
-			if (placeEditsAgreed.current.has(file)) return true;
+			if (prefs.modifyDataModel) return true;
 			const yes = await ask({
 				kind: "confirm",
-				title: `Change ${file}?`,
+				title: "Enable place editing?",
 				message:
-					"Changes show at once and reach the file when you save (Ctrl+S). A copy of the " +
-					"file as it was goes in .roswaal/backups first.",
+					`Changes to ${file} show at once and reach the file when you save (Ctrl+S). A ` +
+					"copy of the file as it was goes in .roswaal/backups first.",
 				points: [
 					target.studio
 						? "Studio has this place open. Its next save puts back the values it has, so close it first."
 						: "If Studio has this place open, its next save puts back the values it has.",
+					"Settings › Workspace › Enable Place Editing turns it off again.",
 				],
-				confirmLabel: "Change the Place",
+				confirmLabel: "Enable Place Editing",
 			});
-			if (yes === true) placeEditsAgreed.current.add(file);
-			return yes === true;
+			if (yes !== true) return false;
+			updatePrefs({ modifyDataModel: true });
+			return true;
 		},
-		[ask, project?.place],
+		[ask, project?.place, prefs.modifyDataModel, updatePrefs],
 	);
 	const confirmTreeEdit = useCallback(
 		(studio: boolean) => confirmPlaceEdit({ studio }),
@@ -1165,11 +1167,10 @@ export function App() {
 		});
 	}, [instanceOpen]);
 
-	/** A Read-only button: Settings, at Modify DataModel Instances, marked. */
+	/** A Read-only button: asks to turn on Enable Place Editing, as a change tried does. */
 	const openReadOnlySetting = useCallback(() => {
-		setSettingsAt({ tab: "workspace", mark: "modifyDataModel" });
-		setSettingsOpen(true);
-	}, []);
+		void confirmPlaceEdit({});
+	}, [confirmPlaceEdit]);
 
 	const pinProperties = useCallback(
 		(what?: PlaceTarget) => {
@@ -2064,7 +2065,7 @@ export function App() {
 	/** The directory a file is in, project-relative. */
 	const dirOf = (filePath: string) => filePath.split("/").slice(0, -1).join("/");
 
-	/** Modify DataModel Instances, as an import's answer sets it. */
+	/** Enable Place Editing, as an import's answer sets it. */
 	const setModifyDataModel = useCallback(
 		(on: boolean) => updatePrefs({ modifyDataModel: on }),
 		[updatePrefs],

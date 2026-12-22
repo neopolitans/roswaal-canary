@@ -258,7 +258,7 @@ export interface ViewportOptions {
 	glassHides: boolean;
 	/** The place's post effects (ColorCorrection, Blur and the rest) are drawn. */
 	postEffects: boolean;
-	/** Modify DataModel Instances: the editing tools are offered only with it on. */
+	/** Enable Place Editing: the editing tools are offered only with it on. */
 	editable: boolean;
 	/** The most frames a second while it moves; `vsync` the display's, `unlimited` as fast as it goes. */
 	frameRate: number | "vsync" | "unlimited" | "steady";
@@ -403,7 +403,7 @@ export interface ViewportState {
 	pivotEdit: boolean;
 	/** The handles' axes: what is picked's own, or the world's. Ctrl+L, as in Studio. */
 	space: "object" | "world";
-	/** Modify DataModel Instances is on: the editing tools are offered. */
+	/** Enable Place Editing is on: the editing tools are offered. */
 	editable: boolean;
 	/** The Rendering panel's mode and switches: the view's alone, for this session. */
 	render: RenderSettings;
@@ -2593,7 +2593,7 @@ export class ViewportController {
 
 	/**
 	 * A tool's key or its button: that tool, or with Select chosen again, no
-	 * tool at all. The editing tools wait on Modify DataModel Instances.
+	 * tool at all. The editing tools wait on Enable Place Editing.
 	 */
 	chooseTool(chosen: Tool): void {
 		this.setTool(toolAfter(this.state.tool, chosen, this.state.editable));

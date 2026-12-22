@@ -186,8 +186,8 @@ const TOOL_ICON: Record<Tool, IconName> = {
 	scale: "vpScale",
 };
 const LATER = "comes with editing";
-/** Said by an editing tool while Modify DataModel Instances is off. */
-const EDITING_OFF = "Editing is off: turn on Modify DataModel Instances in Settings › Workspace";
+/** Said by an editing tool while Enable Place Editing is off. */
+const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Workspace";
 
 function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);

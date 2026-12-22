@@ -11,7 +11,8 @@ export const RELEASES_1_1: Release[] = [
 	{
 		version: "1.1.0-rc.22",
 		date: "2026-12-22",
-		headline: "Release candidate 22.",
+		headline:
+			"Release candidate 22: SketchbookEffect's Painterly preset, Roswaal's first community contribution; Scale for models, a pivot that turns, and parts that rest where they are dragged.",
 		added: [
 			"SketchbookEffect's Painterly preset: oil strokes down each surface in cool shade and warm light, with no lines, after Dragon Valley by Mattydou and Opus 5.6, Roswaal's first community contribution.",
 			"SketchbookEffect's StrokeAlong (Contour or Slope) and StrokeTaper for oil, and PainterlyLight with ShadowTint, LightTint and BandTint.",
@@ -25,8 +26,6 @@ export const RELEASES_1_1: Release[] = [
 			"A part dragged over Terrain rests on it, and one dragged onto a sloped part turns flush with it.",
 			"Scale is greyed while Edit Pivot is on, and handles that cannot drag say why over the view.",
 			"Box shows on an iPad with a trackpad attached.",
-		],
-		fixed: [
 			"The 3D view's bar rises above the on-screen keyboard while one of its fields is being typed in.",
 		],
 		affects: ["editor", "docs"],

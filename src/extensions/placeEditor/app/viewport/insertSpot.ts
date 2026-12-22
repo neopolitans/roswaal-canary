@@ -19,10 +19,18 @@ export interface InsertHit {
 }
 
 /**
+ * How far off a surface may be for what the 3D view's menu adds to rest on
+ * it, in studs: as far as a drag looks for Terrain.
+ */
+export const AIMED_REACH = 4000;
+
+/**
  * The centre of a new part, or a model's box, of `size` (studs, X Y Z, square to the world)
  * put in front of a camera at `eye` looking along `forward` (unit length).
  * `hit` is the first part the ray meets, if any; `snap` the Move snap's
- * step, 0 with it off.
+ * step, 0 with it off. `reach` is how far off `hit` may be to rest on it:
+ * past INSERT_DISTANCE (AIMED_REACH), the ray is one a press aimed, from the
+ * 3D view's menu, and what it meets is where it goes, whatever its size.
  */
 export function insertSpot(
 	eye: readonly number[],
@@ -30,17 +38,19 @@ export function insertSpot(
 	hit: InsertHit | null,
 	size: readonly number[],
 	snap: number,
+	reach = INSERT_DISTANCE,
 ): number[] {
+	const resting = hit !== null && hit.t > 0 && hit.t <= reach;
+	const aimed = resting && reach > INSERT_DISTANCE;
 	// A model too large to stand that near is put out where it is seen whole,
-	// whatever is in the way.
+	// whatever is in the way, unless a press aimed it at what it meets.
 	const round = Math.hypot(size[0], size[1], size[2]) / 2;
-	if (round > INSERT_DISTANCE)
+	if (round > INSERT_DISTANCE && !aimed)
 		return snapped(
 			eye.map((v, a) => v + forward[a] * round * 1.5),
 			snap,
 			null,
 		);
-	const resting = hit !== null && hit.t > 0 && hit.t <= INSERT_DISTANCE;
 	if (!resting)
 		return snapped(
 			eye.map((v, a) => v + forward[a] * INSERT_DISTANCE),
@@ -49,9 +59,8 @@ export function insertSpot(
 		);
 	const n = hit.normal;
 	// How far the box reaches along the face's normal from its centre.
-	const reach =
-		(Math.abs(n[0]) * size[0] + Math.abs(n[1]) * size[1] + Math.abs(n[2]) * size[2]) / 2;
-	const centre = eye.map((v, a) => v + forward[a] * hit.t + n[a] * reach);
+	const out = (Math.abs(n[0]) * size[0] + Math.abs(n[1]) * size[1] + Math.abs(n[2]) * size[2]) / 2;
+	const centre = eye.map((v, a) => v + forward[a] * hit.t + n[a] * out);
 	return snapped(centre, snap, n);
 }
 

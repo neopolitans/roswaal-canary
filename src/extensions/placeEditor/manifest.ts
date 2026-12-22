@@ -1,7 +1,7 @@
 /** The Place Editor: a place drawn in 3D, in a tab of its own. */
 
 import type { ExtensionManifest } from "../manifest.js";
-import { SCENE_VIEW } from "./settings.js";
+import { PLACE_EDITING, SCENE_VIEW } from "./settings.js";
 
 export type PlaceEditorModule = typeof import("./app/placeEditorModule.js");
 
@@ -29,7 +29,13 @@ export const PLACE_EDITOR: ExtensionManifest<PlaceEditorModule> = {
 			kind: "Panels",
 		},
 		{ title: "Graphics and Benchmark", what: "Their pages in Settings.", kind: "Settings" },
+		{
+			title: "Selection and handles",
+			what: "On Settings' Place Editor page, beside Enable Place Editing.",
+			kind: "Settings",
+		},
 	],
+	placeEditing: PLACE_EDITING,
 	pages: [
 		{
 			// "scene": the page's id from when it was Scene view (until 1.1.0-canary.119), kept for links to it.

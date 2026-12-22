@@ -7,10 +7,32 @@
  * The press picks what is under it first, as a click would, unless that is
  * picked already, or is in something that is: then what is picked stays
  * picked, as a right-click on a picked row in DataModel keeps the others.
+ *
+ * On empty space, Terrain or the sky, the menu adds to Workspace instead
+ * (`spaceMenuFor`): what it adds goes where the press was.
  */
 
-/** The menu open over the view. */
-export interface ViewMenu {
+import type { InsertAim } from "../../../../app/insertObject.js";
+
+/** The menu open over the view: for what is picked, or for adding to Workspace. */
+export type ViewMenu = PickedMenu | SpaceMenu;
+
+/** The menu for adding to Workspace, opened on empty space, Terrain or the sky. */
+export interface SpaceMenu {
+	kind: "space";
+	x: number;
+	y: number;
+	/** The place's version it was opened on. */
+	stamp: string;
+	/** The ray through the press, as the camera was: what it adds is put on what it meets. */
+	aim: InsertAim;
+	label: string;
+	touch: boolean;
+}
+
+/** The menu for what is picked. */
+export interface PickedMenu {
+	kind: "picked";
 	/** Where it opens, in the page's CSS pixels: the finger, or the pointer. */
 	x: number;
 	y: number;
@@ -70,10 +92,11 @@ export function viewMenuFor(
 	selection: readonly number[],
 	at: { x: number; y: number; stamp: string | undefined; touch: boolean },
 	inner: number,
-): ViewMenu | null {
+): PickedMenu | null {
 	if (selection.length === 0 || !at.stamp) return null;
 	const alone = selection.length === 1 && selection[0] === inner;
 	return {
+		kind: "picked",
 		x: at.x,
 		y: at.y,
 		stamp: at.stamp,
@@ -83,6 +106,26 @@ export function viewMenuFor(
 				? (nodes[selection[0]]?.[1] ?? "Picked")
 				: `${selection.length} instances`,
 		inner: alone || !nodes[inner] ? null : { index: inner, name: nodes[inner][1] },
+		touch: at.touch,
+	};
+}
+
+/**
+ * The menu for adding to Workspace, after a press on nothing at `at`: the
+ * ray through it, `aim`, says where what it adds goes. Null with no place.
+ */
+export function spaceMenuFor(
+	at: { x: number; y: number; stamp: string | undefined; touch: boolean },
+	aim: InsertAim,
+): SpaceMenu | null {
+	if (!at.stamp) return null;
+	return {
+		kind: "space",
+		x: at.x,
+		y: at.y,
+		stamp: at.stamp,
+		aim,
+		label: "Add to Workspace",
 		touch: at.touch,
 	};
 }

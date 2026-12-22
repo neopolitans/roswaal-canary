@@ -95,6 +95,8 @@ const PAGES = [
 	{ id: "canvas", title: "Canvas", keeper: "browser" },
 	{ id: "nodes", title: "Nodes", keeper: "browser" },
 	{ id: "workspace", title: "Workspace", keeper: "browser" },
+	// Editing a place: Workspace's DataModel switches and Graphics' Selection, until 1.1.0-rc.25.
+	{ id: "placeEditor", title: "Place Editor", keeper: "browser" },
 	{ id: "themes", title: "Themes", keeper: "browser" },
 	{ id: "docs", title: "Docs", keeper: "browser" },
 	{ id: "experimental", title: "Experimental", keeper: "browser" },
@@ -218,6 +220,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 				return <NodeSettings {...props} />;
 			case "workspace":
 				return <WorkspaceSettings {...props} />;
+			case "placeEditor":
+				return <PlaceEditorSettings {...props} />;
 			case "themes":
 				return <ThemeSettings {...props} />;
 			case "docs":
@@ -1247,27 +1251,50 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 			</Group>
 
-			<Group title="DataModel">
+			<Group title="Starting">
+				<Row
+					setting="showLastProject"
+					label="Show last project on startup"
+					help="Off, Roswaal starts at the projects gallery. On, it reopens the last project."
+				>
+					<Toggle
+						on={prefs.showLastProject}
+						onChange={(on) => onPrefs({ showLastProject: on })}
+						label={prefs.showLastProject ? "The last project" : "The projects gallery"}
+					/>
+				</Row>
+			</Group>
+		</Page>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Place Editor
+// ---------------------------------------------------------------------------
+
+/**
+ * Editing a place, apart from how it is drawn: whether it may change at all
+ * and how what is added is named (Workspace's until 1.1.0-rc.25), what an
+ * export checks, and how the 3D view picks and draws its handles (Graphics'
+ * until then, declared by the Place Editor extension and kept under its
+ * keys). The 3D view's are there while the extension is on.
+ */
+function PlaceEditorSettings({ prefs, onPrefs }: SettingsPanelProps) {
+	return (
+		<Page
+			id="placeEditor"
+			note="Changing a place, in DataModel, Properties and the 3D view. Kept in this browser."
+		>
+			<Group title="Editing">
 				<Row
 					label="Enable Place Editing"
 					setting="modifyDataModel"
-					help="Change values in Properties, and add, move and delete instances in DataModel. Each change is written into the place file, after a backup. Off, a change you try asks to turn it on."
+					help="Change values in Properties, and add, move and delete instances in DataModel and the 3D view. Each change is written into the place file, after a backup. Off, a change you try asks to turn it on."
 				>
 					<Toggle
 						on={prefs.modifyDataModel}
 						onChange={(on) => onPrefs({ modifyDataModel: on })}
 						label={prefs.modifyDataModel ? "Properties can be changed" : "Properties are read-only"}
-					/>
-				</Row>
-				<Row
-					label="Fast Export"
-					setting="fastExport"
-					help="Save and Export check only that the place file is whole, not that it matches the place shown. Faster on large places, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made."
-				>
-					<Toggle
-						on={prefs.fastExport}
-						onChange={(on) => onPrefs({ fastExport: on })}
-						label={prefs.fastExport ? "Check that the file is whole" : "Check the whole place"}
 					/>
 				</Row>
 				<Row
@@ -1283,20 +1310,60 @@ function WorkspaceSettings({ prefs, onPrefs }: SettingsPanelProps) {
 				</Row>
 			</Group>
 
-			<Group title="Starting">
+			<Group title="Saving">
 				<Row
-					setting="showLastProject"
-					label="Show last project on startup"
-					help="Off, Roswaal starts at the projects gallery. On, it reopens the last project."
+					label="Fast Export"
+					setting="fastExport"
+					help="Save and Export check only that the place file is whole, not that it matches the place shown. Faster on large places, but a fault in Roswaal could reach your file unnoticed. Each edit is still checked as it is made."
 				>
 					<Toggle
-						on={prefs.showLastProject}
-						onChange={(on) => onPrefs({ showLastProject: on })}
-						label={prefs.showLastProject ? "The last project" : "The projects gallery"}
+						on={prefs.fastExport}
+						onChange={(on) => onPrefs({ fastExport: on })}
+						label={prefs.fastExport ? "Check that the file is whole" : "Check the whole place"}
 					/>
 				</Row>
 			</Group>
+
+			{EXTENSIONS.filter((manifest) => manifest.placeEditing).map((manifest) => (
+				<ExtensionEditing key={manifest.id} manifest={manifest} />
+			))}
 		</Page>
+	);
+}
+
+/**
+ * An extension's settings for editing a place (`placeEditing`), as its own
+ * pages draw theirs; while it is off, its switch, so they can be had back.
+ */
+function ExtensionEditing({ manifest }: { manifest: ExtensionManifest }) {
+	const extension = useExtension(manifest);
+	if (!extension.on)
+		return (
+			<Group title="3D view">
+				<Row
+					label={manifest.name}
+					help={`Selection and handles are the ${manifest.name}'s: turn it on for them. ${manifest.offNote}`}
+				>
+					<Toggle on={false} label="Off" onChange={extension.setOn} />
+				</Row>
+			</Group>
+		);
+	return (
+		<>
+			{manifest.placeEditing?.map((group) => (
+				<Group key={group.title} title={group.title}>
+					{group.settings.map((decl) => (
+						<DeclaredSetting
+							key={decl.key}
+							decl={decl}
+							value={extension.values[decl.key]}
+							onChange={(value) => extension.set(decl.key, value)}
+							onReset={() => extension.reset(decl.key)}
+						/>
+					))}
+				</Group>
+			))}
+		</>
 	);
 }
 

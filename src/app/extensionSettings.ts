@@ -28,7 +28,10 @@ const keyOf = (id: string) => `roswaal.ext.${id}`;
 
 /** Every setting an extension declares, across its pages. */
 export function declaredSettings(manifest: ExtensionManifest): SettingDecl[] {
-	return manifest.pages.flatMap((page) => page.groups ?? []).flatMap((group) => group.settings);
+	return [
+		...manifest.pages.flatMap((page) => page.groups ?? []),
+		...(manifest.placeEditing ?? []),
+	].flatMap((group) => group.settings);
 }
 
 /** A stored value if the setting offers it, otherwise its default. */

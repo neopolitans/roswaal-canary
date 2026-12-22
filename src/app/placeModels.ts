@@ -5,7 +5,7 @@
  */
 
 import { isModelFile } from "../core/rbx/modelName.js";
-import { INSERT_WAIT } from "./insertObject.js";
+import { INSERT_WAIT, type InsertAim } from "./insertObject.js";
 import { showToast } from "./Toast.jsx";
 
 /** What a file picker offers: iPadOS greys out a type it does not know, so any binary too. */
@@ -49,11 +49,14 @@ export async function modelSpot(
 	}
 }
 
-/** Puts models in Workspace: false where it cannot yet, its place not read. */
-export type ModelTaker = (files: File[]) => boolean;
+/**
+ * Puts models in Workspace, on what `aim` meets where it is given (the 3D
+ * view's menu): false where it cannot yet, its place not read.
+ */
+export type ModelTaker = (files: File[], aim?: InsertAim) => boolean;
 
 let taker: ModelTaker | null = null;
-let pending: { files: File[]; at: number } | null = null;
+let pending: { files: File[]; at: number; aim?: InsertAim } | null = null;
 
 /** DataModel's tree takes models: set while one is mounted, until the returned function. */
 export function setModelTaker(take: ModelTaker): () => void {
@@ -63,19 +66,23 @@ export function setModelTaker(take: ModelTaker): () => void {
 	};
 }
 
-/** Models dropped on the 3D view: put in now, or kept for a tree the caller brings out. */
-export function offerModels(files: File[], now = Date.now()): "taken" | "waiting" {
-	if (taker?.(files)) {
+/**
+ * Models dropped on the 3D view, or picked from its menu's Insert model…
+ * (`aim`): put in now, or kept for a tree the caller brings out.
+ */
+export function offerModels(files: File[], now = Date.now(), aim?: InsertAim): "taken" | "waiting" {
+	if (taker?.(files, aim)) {
 		pending = null;
 		return "taken";
 	}
-	pending = { files, at: now };
+	pending = { files, at: now, ...(aim ? { aim } : {}) };
 	return "waiting";
 }
 
 /** The models waiting for a tree to read the place, taken once; none past `INSERT_WAIT`. */
-export function takePendingModels(now = Date.now()): File[] | null {
+export function takePendingModels(now = Date.now()): { files: File[]; aim?: InsertAim } | null {
 	const held = pending;
 	pending = null;
-	return held && now - held.at <= INSERT_WAIT ? held.files : null;
+	if (!held || now - held.at > INSERT_WAIT) return null;
+	return { files: held.files, ...(held.aim ? { aim: held.aim } : {}) };
 }

@@ -27,7 +27,9 @@ import {
 import { pathOf } from "../src/core/rbx/dom.js";
 import { readRbx } from "../src/core/rbx/index.js";
 import { placedAt } from "../src/core/rbx/instances.js";
+import { offerModels, setModelTaker, takePendingModels } from "../src/app/placeModels.js";
 import {
+	AIMED_REACH,
 	INSERT_DISTANCE,
 	insertSpot,
 } from "../src/extensions/placeEditor/app/viewport/insertSpot.js";
@@ -165,6 +167,25 @@ describe("the spot in front of the camera", () => {
 		expect(rest[2]).toBe(-4);
 		expect(rest[1]).toBeCloseTo(10.8, 9);
 	});
+
+	/** The 3D view's menu on empty space: what it adds goes where the press was, however far. */
+	it("rests on what a pressed ray meets far off, a large model too", () => {
+		const far = { t: 200, normal: [0, 1, 0] };
+		// The centre ray's reach leaves it in front of the camera; a press's puts it there.
+		expect(insertSpot(eye, ahead, far, [4, 1, 2], 0)).toEqual([0, 10, -INSERT_DISTANCE]);
+		expect(insertSpot(eye, ahead, far, [4, 1, 2], 0, AIMED_REACH)).toEqual([0, 10.5, -200]);
+		// A model larger than INSERT_DISTANCE sits on it too, rather than out where it is seen whole.
+		expect(insertSpot(eye, ahead, far, [40, 10, 40], 0, AIMED_REACH)).toEqual([0, 15, -200]);
+		// The sky: out along the pressed ray, as the centre ray's is.
+		expect(insertSpot(eye, ahead, null, [4, 1, 2], 0, AIMED_REACH)).toEqual([
+			0,
+			10,
+			-INSERT_DISTANCE,
+		]);
+		expect(
+			insertSpot(eye, ahead, { t: AIMED_REACH + 1, normal: [0, 1, 0] }, [4, 1, 2], 0, AIMED_REACH),
+		).toEqual([0, 10, -INSERT_DISTANCE]);
+	});
 });
 
 describe("an Insert Object add", () => {
@@ -282,6 +303,37 @@ describe("Insert Object before DataModel has read the place", () => {
 		expect(requestInsert(null, 2000)).toBe("waiting");
 		stop();
 		expect(takePendingInsert(2000 + INSERT_WAIT + 1)).toBeNull();
+	});
+
+	it("carries the 3D view's menu's ask: Workspace, the press's ray, and a class at once", () => {
+		const aim = { eye: [0, 10, 0], dir: [0, -1, 0] };
+		const asked: unknown[] = [];
+		const stop = setPlaceInserter((picked, ask) => {
+			asked.push({ picked, ask });
+			return true;
+		});
+		expect(requestInsert(null, 0, { workspace: true, aim, className: "Part" })).toBe("opened");
+		expect(asked).toEqual([{ picked: null, ask: { workspace: true, aim, className: "Part" } }]);
+		stop();
+		// Waiting for a tree, it keeps the ask.
+		expect(requestInsert(null, 1000, { workspace: true, aim })).toBe("waiting");
+		expect(takePendingInsert(1500)).toEqual({ picked: null, ask: { workspace: true, aim } });
+	});
+
+	it("puts the menu's Insert model… files where the press was, waiting for a tree if need be", () => {
+		const aim = { eye: [0, 10, 0], dir: [0, 0, -1] };
+		const file = { name: "Crate.rbxm" } as File;
+		expect(offerModels([file], 1000, aim)).toBe("waiting");
+		expect(takePendingModels(1500)).toEqual({ files: [file], aim });
+		const taken: unknown[] = [];
+		const stop = setModelTaker((files, at) => {
+			taken.push({ files, at });
+			return true;
+		});
+		expect(offerModels([file], 2000, aim)).toBe("taken");
+		expect(taken).toEqual([{ files: [file], at: aim }]);
+		stop();
+		expect(takePendingModels(2000)).toBeNull();
 	});
 
 	it("forgets a tree once it unmounts, and not one mounted after it", () => {

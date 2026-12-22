@@ -30,7 +30,9 @@ import { keyboardInset } from "../../../app/keyboardSettle.js";
 import { Menu } from "../../../app/Menu.jsx";
 import { Ident, SectionHead, useFold } from "../../../app/PanelParts.jsx";
 import { useMedia } from "../../../app/Popout.jsx";
+import { type InsertAim, requestInsert } from "../../../app/insertObject.js";
 import { copyPlaceJson, requestTreeAction, saveModelFile } from "../../../app/placeActions.js";
+import { MODEL_FILES, modelsAmong, offerModels } from "../../../app/placeModels.js";
 import { onPlaceSteps, placeSteps, stepPlace } from "../../../app/placeHistory.js";
 import { onPlaceServer, placeQueueAsked, placeQueueBusy } from "../../../app/placeQueue.js";
 import { usePreviewGlobalWind } from "../../../app/previewWindOn.js";
@@ -45,6 +47,7 @@ import { shownChoices } from "../../manifest.js";
 import { startBenchmark } from "../benchmarkEvent.js";
 import {
 	antialiasSetting,
+	PLACE_EDITING,
 	type PlaceEditorSettings,
 	renderScaleLabels,
 	SCENE_VIEW,
@@ -190,7 +193,7 @@ import {
 	type RenderSettings,
 	type RenderStats,
 } from "./viewport/view.js";
-import type { ViewMenu } from "./viewport/viewMenu.js";
+import type { PickedMenu, SpaceMenu, ViewMenu } from "./viewport/viewMenu.js";
 
 const GIZMO = 104;
 const TOOL_ICON: Record<Tool, IconName> = {
@@ -208,7 +211,7 @@ const TOOL_HINT: Record<Tool, string> = {
 		"drag a ball to resize: one part along its side, a model or several parts all together; Ctrl or Both sides moves both sides",
 };
 /** Said by an editing tool while Enable Place Editing is off. */
-const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Workspace";
+const EDITING_OFF = "Editing is off: turn on Enable Place Editing in Settings › Place Editor";
 
 function useViewport(controller: ViewportController) {
 	return useSyncExternalStore(controller.subscribe, controller.getState);
@@ -226,12 +229,16 @@ export function Viewport({
 	/** The version of the place a change last made: read it again. */
 	written?: string | null;
 	/**
-	 * The menu's Delete or Properties waits for DataModel's tree, which runs
-	 * them (placeActions.ts), and none is mounted: mount one.
+	 * The menu's Delete or Properties, or what it adds, waits for DataModel's
+	 * tree, which runs them (placeActions.ts, insertObject.ts), and none is
+	 * mounted: mount one.
 	 */
 	onTreeWanted?: () => void;
 }) {
 	const holder = useRef<HTMLDivElement>(null);
+	// The menu's Insert model…: the file picker outlives the menu, which closes as it opens.
+	const modelInput = useRef<HTMLInputElement>(null);
+	const modelAim = useRef<InsertAim | undefined>(undefined);
 	const [problem, setProblem] = useState<string | null>(null);
 	const state = useViewport(controller);
 	// Roswaal's own objects drawn or not as the setting changes, not at the place's next lighting.
@@ -325,8 +332,29 @@ export function Viewport({
 			{shown && <p className="vp-problem">{shown}</p>}
 			{state.statsOverlay && <StatsOverlay controller={controller} />}
 			{state.menu && (
-				<ViewContextMenu menu={state.menu} controller={controller} onTreeWanted={onTreeWanted} />
+				<ViewContextMenu
+					menu={state.menu}
+					controller={controller}
+					onTreeWanted={onTreeWanted}
+					onInsertModel={(aim) => {
+						modelAim.current = aim;
+						modelInput.current?.click();
+					}}
+				/>
 			)}
+			<input
+				ref={modelInput}
+				type="file"
+				accept={MODEL_FILES}
+				multiple
+				hidden
+				onChange={(event) => {
+					const files = modelsAmong(event.target.files);
+					event.target.value = "";
+					if (files.length > 0 && offerModels(files, Date.now(), modelAim.current) === "waiting")
+						onTreeWanted?.();
+				}}
+			/>
 			<ViewKeyOverlay controller={controller} />
 			<div className="vp-touch">
 				<TouchStick stick="move" label="Move" controller={controller} />
@@ -343,17 +371,97 @@ export function Viewport({
 }
 
 /**
- * The menu for what is picked in the view, where a long press was let go or
- * the right-click was: DataModel's entries for an instance (instanceMenu.ts),
- * and what Alt and a click would pick there, where a press kept what was
- * picked. Copy as JSON writes within the tap that chose it, as Safari asks.
+ * The menu over the view, where a long press was let go or the right-click
+ * was: for what is picked, or on empty space for adding to Workspace.
  */
 function ViewContextMenu({
+	menu,
+	...rest
+}: {
+	menu: ViewMenu;
+	controller: ViewportController;
+	onTreeWanted?: () => void;
+	onInsertModel: (aim: InsertAim) => void;
+}) {
+	return menu.kind === "space" ? (
+		<AddMenu menu={menu} {...rest} />
+	) : (
+		<PickedMenuView menu={menu} {...rest} />
+	);
+}
+
+/**
+ * The menu on empty space, Terrain or the sky, with Select or another tool
+ * on: what DataModel adds to Workspace, put where the press was. Each goes
+ * through DataModel's tree, which asks to turn on Enable Place Editing where
+ * it is off (insertObject.ts, placeModels.ts).
+ */
+function AddMenu({
+	menu,
+	controller,
+	onTreeWanted,
+	onInsertModel,
+}: {
+	menu: SpaceMenu;
+	controller: ViewportController;
+	onTreeWanted?: () => void;
+	onInsertModel: (aim: InsertAim) => void;
+}) {
+	const insert = (className?: string) => {
+		const ask = { workspace: true, aim: menu.aim, ...(className ? { className } : {}) };
+		if (requestInsert(null, Date.now(), ask) === "waiting") onTreeWanted?.();
+	};
+	return (
+		<Menu
+			at={{ x: menu.x, y: menu.y }}
+			label={menu.label}
+			className={cx("vp-context-menu", menu.touch && "vp-context-menu--touch")}
+			onClose={() => controller.closeMenu()}
+			sections={[
+				{
+					label: "Add to Workspace",
+					entries: [
+						{
+							label: "Add Part",
+							icon: "instance",
+							title: "A Part, where you pressed",
+							run: () => insert("Part"),
+						},
+						{
+							label: "Add…",
+							icon: "plus",
+							title: "Pick a class to add to Workspace, where you pressed",
+							run: () => insert(),
+						},
+					],
+				},
+				{
+					entries: [
+						{
+							label: "Insert model…",
+							icon: "folderOpen",
+							title: "A .rbxm or .rbxmx file, where you pressed",
+							run: () => onInsertModel(menu.aim),
+						},
+					],
+				},
+			]}
+		/>
+	);
+}
+
+/**
+ * The menu for what is picked in the view: DataModel's entries for an
+ * instance (instanceMenu.ts), and what Alt and a click would pick there,
+ * where a press kept what was picked. Copy as JSON writes within the tap
+ * that chose it, as Safari asks.
+ */
+function PickedMenuView({
 	menu,
 	controller,
 	onTreeWanted,
 }: {
-	menu: ViewMenu;
+	menu: PickedMenu;
 	controller: ViewportController;
 	onTreeWanted?: () => void;
 }) {
@@ -1306,9 +1414,11 @@ function AssetCard({ assets, boxed }: { assets: AssetProgress | null; boxed: num
 	);
 }
 
-/** Settings' own words for a Graphics setting, by key: the panel says what Settings says. */
+/** Settings' own words for a Graphics or Place Editor setting, by key: the panel says what Settings says. */
 const SCENE_WORDS = new Map(
-	SCENE_VIEW.flatMap((group) => group.settings).map((decl) => [decl.key, decl] as const),
+	[...SCENE_VIEW, ...PLACE_EDITING]
+		.flatMap((group) => group.settings)
+		.map((decl) => [decl.key, decl] as const),
 );
 
 /** What Quality is here, as Settings' Quality. */

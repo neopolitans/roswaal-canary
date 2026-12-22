@@ -5,7 +5,11 @@
 
 import { describe, expect, it } from "vitest";
 
+import { readFileSync } from "node:fs";
+
+import { declaredSettings, readExtension } from "../src/app/extensionSettings.js";
 import { matches, settingsPages } from "../src/app/SettingsPanel.jsx";
+import { PLACE_EDITOR } from "../src/extensions/index.js";
 
 const titles = (pages: { title: string }[]) => pages.map((page) => page.title);
 
@@ -19,6 +23,8 @@ describe("the pages Settings offers", () => {
 			"Canvas",
 			"Nodes",
 			"Workspace",
+			// Editing a place, from 1.1.0-rc.25: Workspace's DataModel switches and Graphics' Selection.
+			"Place Editor",
 			"Themes",
 			"Docs",
 			"Experimental",
@@ -49,6 +55,47 @@ describe("the pages Settings offers", () => {
 			"How Roswaal is made",
 			"Licences",
 		]);
+	});
+});
+
+describe("the Place Editor page", () => {
+	const keys = (groups: readonly { settings: readonly { key: string }[] }[] = []) =>
+		groups.flatMap((group) => group.settings.map((decl) => decl.key));
+	const source = readFileSync(
+		new URL("../src/app/SettingsPanel.tsx", import.meta.url),
+		"utf8",
+	).replace(/\r\n/g, "\n");
+	const page = (name: string) =>
+		source.slice(source.indexOf(`function ${name}(`)).split("\n}\n")[0];
+
+	it("has the 3D view's selection and handles, no longer under Graphics", () => {
+		expect(keys(PLACE_EDITOR.placeEditing)).toEqual([
+			"outlineWidth",
+			"outlineThrough",
+			"altClickSteps",
+			"gizmoSize",
+		]);
+		const graphics = PLACE_EDITOR.pages.find((p) => p.id === "scene");
+		for (const key of keys(PLACE_EDITOR.placeEditing))
+			expect(keys(graphics?.groups)).not.toContain(key);
+	});
+
+	it("keeps what a user set, under the same keys", () => {
+		const declared = declaredSettings(PLACE_EDITOR).map((decl) => decl.key);
+		for (const key of keys(PLACE_EDITOR.placeEditing)) expect(declared).toContain(key);
+		const stored = JSON.stringify({ on: true, values: { gizmoSize: "2.5", altClickSteps: true } });
+		const state = readExtension(PLACE_EDITOR, {
+			getItem: (key) => (key === "roswaal.ext.placeEditor" ? stored : null),
+		});
+		expect(state.values).toMatchObject({ gizmoSize: "2.5", altClickSteps: true });
+	});
+
+	it("has Enable Place Editing and DataModel's switches, which Workspace no longer has", () => {
+		const editing = page("PlaceEditorSettings");
+		for (const setting of ["modifyDataModel", "numberRepeatedNames", "fastExport"]) {
+			expect(editing).toContain(`setting="${setting}"`);
+			expect(page("WorkspaceSettings")).not.toContain(`setting="${setting}"`);
+		}
 	});
 });
 

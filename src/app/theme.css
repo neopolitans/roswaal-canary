@@ -25479,6 +25479,78 @@ textarea.tb:where(:disabled) {
 	display: none;
 }
 
+/* The 3D view's menu opened by a finger, or on a touch screen: rows of 44
+   points, as touch guidelines ask. */
+.vp-context-menu--touch .menu-item {
+	min-height: 44px;
+}
+
+@media (pointer: coarse) {
+	.vp-context-menu .menu-item {
+		min-height: 44px;
+	}
+}
+
+/* How far the handle dragged has gone, by the pointer (dragReadout.ts): a
+   solid card, the axis in a chip of its handle's colour. Placed by the
+   controller, on the page, over any panel the pointer passes; never in the
+   pointer's way. With the menus (LAYER.menu). */
+.vp-readout {
+	position: fixed;
+	z-index: 70;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 4px 3px 8px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--bg-panel);
+	box-shadow: var(--shadow-popover);
+	color: var(--fg);
+	font-size: var(--text-sm);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.4;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* A model's factor has no axis: its chip's room goes. */
+.vp-readout > span:empty {
+	display: none;
+}
+
+.vp-readout.vp-readout--factor {
+	padding-right: 8px;
+}
+
+/* Read from arm's length on a tablet. */
+.vp-readout--touch {
+	padding: 5px 6px 5px 11px;
+	font-size: var(--text-md);
+}
+
+.vp-readout-axis {
+	min-width: 1.5em;
+	padding: 0 4px;
+	border-radius: var(--radius-xs);
+	color: #111;
+	text-align: center;
+}
+
+/* The handles' own colours (controller.ts's AXES). */
+.vp-readout-x {
+	background: rgb(255 82 82);
+}
+
+.vp-readout-y {
+	background: rgb(89 230 89);
+}
+
+.vp-readout-z {
+	background: rgb(77 140 255);
+}
+
 /* The pivot of what is picked: over the canvas, so over every part. */
 .vp-pivot {
 	position: absolute;

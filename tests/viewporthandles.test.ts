@@ -44,7 +44,7 @@ import {
 } from "../src/extensions/placeEditor/app/viewport/handleDrag.js";
 import { screenPoint, type ViewShot } from "../src/extensions/placeEditor/app/viewport/marquee.js";
 import { SCENE_KINDS, SCENE_STRIDE } from "../src/extensions/placeEditor/core/scene.js";
-import { GIZMO_SIZES, gizmoScale, SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
+import { GIZMO_SIZES, gizmoScale, PLACE_EDITING } from "../src/extensions/placeEditor/settings.js";
 
 const near = (a: ArrayLike<number>, b: ArrayLike<number>, places = 6) =>
 	expect(Array.from(a, (v) => Number(v.toFixed(places)) + 0)).toEqual(
@@ -307,7 +307,7 @@ describe("Gizmo size", () => {
 		expect(GIZMO_SIZES).toHaveLength(100);
 		expect(GIZMO_SIZES[0]).toBe("0.1");
 		expect(GIZMO_SIZES.at(-1)).toBe("10.0");
-		const decl = SCENE_VIEW.flatMap((g) => g.settings).find((d) => d.key === "gizmoSize");
+		const decl = PLACE_EDITING.flatMap((g) => g.settings).find((d) => d.key === "gizmoSize");
 		expect(decl).toMatchObject({ type: "choice", slider: true, default: "1.0" });
 		expect(gizmoScale(undefined)).toBe(1);
 		expect(gizmoScale("2.5")).toBe(2.5);

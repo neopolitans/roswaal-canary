@@ -5,6 +5,7 @@
  * `Viewport` component lends it a canvas while the tab is in front.
  */
 
+import type { InsertAim } from "../../../../app/insertObject.js";
 import { addTo, sameItems } from "../../../../app/placeSelection.js";
 import { RELEASES } from "../../../../core/docs/releases.js";
 import type { PlaceOutline } from "../../../../core/rbx/browse.js";
@@ -138,10 +139,17 @@ import {
 	turnAbout,
 	unwrapAngle,
 } from "./handleDrag.js";
+import { axisLetter, type ReadoutAmount, readoutSpot, readoutWords } from "./dragReadout.js";
 import { HandleBuilder } from "./handles.js";
 import { type Heaviest, heaviest, meshCosts } from "./heaviest.js";
 import { loadImages } from "./images.js";
-import { INSERT_DISTANCE, type InsertHit, insertSpot, nearerHit } from "./insertSpot.js";
+import {
+	AIMED_REACH,
+	INSERT_DISTANCE,
+	type InsertHit,
+	insertSpot,
+	nearerHit,
+} from "./insertSpot.js";
 import {
 	boxTargets,
 	outermostModel,
@@ -281,7 +289,13 @@ import {
 	type ViewRenderer,
 	viewFovY,
 } from "./view.js";
-import { menuPick, swallowNextClick, type ViewMenu, viewMenuFor } from "./viewMenu.js";
+import {
+	menuPick,
+	spaceMenuFor,
+	swallowNextClick,
+	type ViewMenu,
+	viewMenuFor,
+} from "./viewMenu.js";
 import { DEFAULT_GIZMOS, type GizmoSettings, gizmosOn, visualGizmoLines } from "./visualGizmos.js";
 
 /** Of `rows`, those that draw a MeshPart's or FileMesh's mesh, or its box: not a mesh made here. */
@@ -499,7 +513,10 @@ export interface ViewportState {
 	 * or one being recorded and since when (Date.now()): see capture.ts.
 	 */
 	capture: { kind: "still" } | { kind: "countdown" } | { kind: "video"; since: number } | null;
-	/** The menu over the view for what is picked: a long press let go, or a right-click. See viewMenu.ts. */
+	/**
+	 * The menu over the view for what is picked, or on empty space for adding
+	 * to Workspace: a long press let go, or a right-click. See viewMenu.ts.
+	 */
 	menu: ViewMenu | null;
 }
 
@@ -636,6 +653,8 @@ interface HandleDragging extends HandlePress {
 	grown?: { factor: number; about: number[] };
 	/** Edit Pivot's turn now, in radians. */
 	turned?: number;
+	/** An arrow's slide now, snapped, in studs along `dir`: the readout's. */
+	slid?: number;
 	/** A ring's turn shown now, snapped, in radians from the press: the wedge's. */
 	shown?: number;
 	/** Where on the ring its wedge starts, in the ring's plane: the press's point, or its nearest on the ring. */
@@ -1276,6 +1295,24 @@ export class ViewportController {
 		if (menu) this.set({ menu });
 	}
 
+	/**
+	 * The menu for adding to Workspace at the page's `x`, `y`, after a press on
+	 * empty space, Terrain or the sky: what it adds goes on what the ray
+	 * through the press meets, as the camera is now.
+	 */
+	private openSpaceMenu(x: number, y: number, touch: boolean): void {
+		const canvas = this.canvas;
+		if (!this.place || !canvas) return;
+		const box = canvas.getBoundingClientRect();
+		const d = this.rayAt(x - box.left, y - box.top, box);
+		const n = Math.hypot(d[0], d[1], d[2]) || 1;
+		const menu = spaceMenuFor(
+			{ x, y, stamp: this.place.stamp, touch },
+			{ eye: this.eye(), dir: d.map((v) => v / n) },
+		);
+		if (menu) this.set({ menu });
+	}
+
 	/** Closes the menu over the view: chosen from, or pressed away from. */
 	closeMenu(): void {
 		if (!this.state.menu) return;
@@ -1285,7 +1322,8 @@ export class ViewportController {
 
 	/** The menu's Select entry: what Alt and a click would have picked at the press. */
 	pickInner(): void {
-		const inner = this.state.menu?.inner;
+		const menu = this.state.menu;
+		const inner = menu?.kind === "picked" ? menu.inner : null;
 		if (inner) this.pickHere([inner.index]);
 	}
 
@@ -2789,9 +2827,11 @@ export class ViewportController {
 				drag.pivotMove = turnAbout(centre, h.dir, angle);
 			} else drag.move = turnAbout(centre, h.dir, angle);
 		} else if (h.use === "move") {
-			drag.move = slide(h.dir, snapStep(now - h.from, step));
+			h.slid = snapStep(now - h.from, step);
+			drag.move = slide(h.dir, h.slid);
 		} else if (h.use === "pivot") {
-			drag.pivotMove = slide(h.dir, snapStep(now - h.from, step));
+			h.slid = snapStep(now - h.from, step);
+			drag.pivotMove = slide(h.dir, h.slid);
 		} else if (h.extent) {
 			const factor = groupScale(
 				h.extent.along,
@@ -2819,6 +2859,7 @@ export class ViewportController {
 		}
 		this.showDrag();
 		this.drawSweep();
+		this.drawReadout();
 	}
 
 	/**
@@ -3119,6 +3160,7 @@ export class ViewportController {
 		if (!drag) return false;
 		this.drag = null;
 		this.drawSweep();
+		this.drawReadout();
 		this.pivotHover = false;
 		this.dragLook();
 		this.undoDrag(drag);
@@ -3131,6 +3173,7 @@ export class ViewportController {
 		if (!drag) return;
 		this.drag = null;
 		this.drawSweep();
+		this.drawReadout();
 		this.pivotHover = false;
 		this.dragLook();
 		const stamp = drag.base.place.stamp;
@@ -3524,15 +3567,18 @@ export class ViewportController {
 	/**
 	 * Where Insert Object puts a new part of `size`: in front of the camera,
 	 * on the first part or Terrain the centre ray meets if it is near, kept
-	 * to the Move snap where that is on (insertSpot.ts). Terrain is asked of
-	 * the host, which holds the grid (`GET /place/terrain/hit`); without an
-	 * answer the parts alone are. Null before the view has a place.
+	 * to the Move snap where that is on (insertSpot.ts). With `aim`, the ray
+	 * a press opened the view's menu on: on what it meets however far, out
+	 * to AIMED_REACH. Terrain is asked of the host, which holds the grid
+	 * (`GET /place/terrain/hit`); without an answer the parts alone are. Null
+	 * before the view has a place.
 	 */
-	async insertSpot(size: readonly number[]): Promise<number[] | null> {
+	async insertSpot(size: readonly number[], aim?: InsertAim): Promise<number[] | null> {
 		const place = this.place;
 		if (!place) return null;
-		const eye = this.eye();
-		const forward = this.back().map((v) => -v);
+		const eye = aim ? [...aim.eye] : this.eye();
+		const forward = aim ? [...aim.dir] : this.back().map((v) => -v);
+		const reach = aim ? AIMED_REACH : INSERT_DISTANCE;
 		const { move, moveOn } = this.state.snap;
 		const part = rayHit(place, eye, forward);
 		let ground: InsertHit | null = null;
@@ -3542,12 +3588,12 @@ export class ViewportController {
 					place.stamp,
 					eye,
 					forward,
-					Math.min(part?.t ?? Infinity, INSERT_DISTANCE),
+					Math.min(part?.t ?? Infinity, reach),
 				);
 			} catch {
 				// A place changed meanwhile, or no host: the parts alone.
 			}
-		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0);
+		return insertSpot(eye, forward, nearerHit(part, ground), size, moveOn ? move : 0, reach);
 	}
 
 	/** A touch stick, pushed `x` across and `y` down, each -1 to 1: moving, or looking round. */
@@ -3752,6 +3798,8 @@ export class ViewportController {
 			this.pivotMark = null;
 			this.sweepMark?.remove();
 			this.sweepMark = null;
+			this.readout?.remove();
+			this.readout = null;
 			this.canvas = null;
 			this.els = null;
 		};
@@ -7256,6 +7304,76 @@ export class ViewportController {
 			.join("");
 	}
 
+	/** How far the handle dragged has gone, by the pointer: see dragReadout.ts. */
+	private readout: HTMLElement | null = null;
+
+	/** The drag in hand was begun by a finger or a pen: its readout stands above it. */
+	private dragFinger = false;
+
+	/** What the handle dragged has done, snapped as it is applied; null with none dragged, or the handles hidden for a capture. */
+	private readoutNow(): ReadoutAmount | null {
+		const h = this.drag?.handle;
+		if (!h || h.from === null || this.hidden("handles")) return null;
+		const { axis } = h.hit;
+		if (h.hit.kind === "ring") return { kind: "turn", axis, radians: h.shown ?? 0 };
+		// Signed along the axis, whichever of its two arrows is dragged.
+		if (h.use === "move" || h.use === "pivot")
+			return { kind: "move", axis, studs: (h.slid ?? 0) * h.hit.sign };
+		if (h.extent) return { kind: "factor", factor: h.grown?.factor ?? 1 };
+		return { kind: "size", axis, studs: h.sized - h.size };
+	}
+
+	/**
+	 * The readout by the pointer while a handle is dragged, or taken away once
+	 * it is let go. On the page rather than the view, so a panel the pointer
+	 * passes over does not hide it.
+	 */
+	private drawReadout(): void {
+		const canvas = this.canvas;
+		const holder = typeof document === "undefined" ? undefined : document.body;
+		const drag = this.drag;
+		const what = drag ? this.readoutNow() : null;
+		if (!canvas || !holder || !drag || !what) {
+			this.readout?.remove();
+			this.readout = null;
+			return;
+		}
+		if (!this.readout || this.readout.parentElement !== holder) {
+			this.readout?.remove();
+			const el = document.createElement("div");
+			el.className = "vp-readout";
+			el.setAttribute("role", "status");
+			const amount = document.createElement("span");
+			amount.className = "vp-readout-amount";
+			const letter = document.createElement("span");
+			el.append(amount, letter);
+			holder.append(el);
+			this.readout = el;
+		}
+		const el = this.readout;
+		const words = readoutWords(what);
+		el.classList.toggle("vp-readout--touch", this.dragFinger);
+		el.classList.toggle("vp-readout--factor", words.axis === null);
+		el.setAttribute("aria-label", words.label);
+		const [amount, letter] = [...el.children] as HTMLElement[];
+		amount.textContent = words.amount;
+		letter.textContent = words.axis === null ? "" : axisLetter(words.axis);
+		letter.className =
+			words.axis === null
+				? ""
+				: `vp-readout-axis vp-readout-${axisLetter(words.axis).toLowerCase()}`;
+		const box = canvas.getBoundingClientRect();
+		const spot = readoutSpot(
+			drag.at.x - box.left,
+			drag.at.y - box.top,
+			{ width: el.offsetWidth, height: el.offsetHeight },
+			box,
+			this.dragFinger,
+		);
+		el.style.left = `${box.left + spot.left}px`;
+		el.style.top = `${box.top + spot.top}px`;
+	}
+
 	/** The pivot's mark over the view: drawn over everything, on what one thing is picked. */
 	private pivotMark: SVGSVGElement | null = null;
 
@@ -8103,8 +8221,8 @@ export class ViewportController {
 		// no Alt, and let go there opens the menu for what is picked.
 		let press: ReturnType<typeof setTimeout> | undefined;
 		let pressed = false;
-		// What the long press found under the finger, once the GPU has said: -1 for nothing.
-		let pressing: Promise<number> | null = null;
+		// What the long press found under the finger, once the GPU has said: -1 for nothing, null where nothing picks.
+		let pressing: Promise<number | null> | null = null;
 		// This press closed the menu: it is not a tap on the view.
 		let closing = false;
 		const unpress = () => {
@@ -8152,14 +8270,26 @@ export class ViewportController {
 		/**
 		 * A press that opens the menu: picks what is under it as a click with
 		 * `reach` would, unless it is picked or in something picked already.
-		 * Answers the part under it, -1 for none or where nothing picks.
+		 * Answers the part under it, -1 for none (empty space, Terrain or the
+		 * sky), null where nothing picks: no tool, or the probe armed.
 		 */
-		const pressAt = async (x: number, y: number, reach: Reach, adding: boolean) => {
+		/** The menu at a press on `part`: for what is picked, or on nothing for adding to Workspace. */
+		const menuAt = (x: number, y: number, part: number | null, touch: boolean) => {
+			if (part === null) return;
+			if (part >= 0) this.openMenu(x, y, part, touch);
+			else this.openSpaceMenu(x, y, touch);
+		};
+		const pressAt = async (
+			x: number,
+			y: number,
+			reach: Reach,
+			adding: boolean,
+		): Promise<number | null> => {
 			if (this.state.probe.armed) {
 				this.probeHere(x, y);
-				return -1;
+				return null;
 			}
-			if (!this.view || !picks(this.state.tool)) return -1;
+			if (!this.view || !picks(this.state.tool)) return null;
 			const id = await idAt(x, y);
 			this.pickForMenu(id, reach, adding);
 			if (aim) hoverAimed();
@@ -8352,6 +8482,7 @@ export class ViewportController {
 			if (grip) {
 				if (!dragging && moved > DRAG) {
 					dragging = true;
+					this.dragFinger = e.pointerType !== "mouse";
 					this.beginDrag(grip, { x: e.clientX, y: e.clientY });
 				}
 				// Esc may have put it back already: then the press does nothing more.
@@ -8403,18 +8534,15 @@ export class ViewportController {
 				if (!held || pointers.size > 0 || moved > DRAG) return;
 				swallowNextClick();
 				const { clientX: x, clientY: y } = e;
-				void held.then((part) => {
-					if (part >= 0) this.openMenu(x, y, part, true);
-				});
+				void held.then((part) => menuAt(x, y, part, true));
 				return;
 			}
 			// A right-click with no drag: the same menu, after picking as a click would.
 			if (e.button === 2 && pointers.size === 0 && moved <= DRAG && !closing) {
 				const { clientX: x, clientY: y } = e;
 				const reach = this.reachFor(e.altKey, e.shiftKey);
-				void pressAt(x, y, reach, false).then((part) => {
-					if (part >= 0) this.openMenu(x, y, part, e.pointerType !== "mouse");
-				});
+				const touch = e.pointerType !== "mouse";
+				void pressAt(x, y, reach, false).then((part) => menuAt(x, y, part, touch));
 				return;
 			}
 			if (closing || pointers.size > 0 || moved > DRAG || e.button !== 0) return;

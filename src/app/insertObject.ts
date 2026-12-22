@@ -10,7 +10,8 @@
  * The editor listens, not the tree: from the 3D view with DataModel never
  * opened, the press waits while the tree is brought out and reads the
  * place (`requestInsert`). Add Child… from a row's menu places the same way
- * while the place's 3D view is open.
+ * while the place's 3D view is open. The 3D view's menu on empty space asks
+ * the same way, for Workspace, aimed where it was opened (`InsertAsk`).
  *
  * Apart from the panel that runs it, so each decision can be tested without
  * a page.
@@ -102,14 +103,33 @@ export async function spotFor(
 // -- who opens the picker --------------------------------------------------------
 
 /**
- * Opens Add Child… for Insert Object under the row picked, else under
- * `picked` (the 3D view's pick, the last), else Workspace: false where it
- * cannot yet, its place not read.
+ * A ray into the place, from the camera's `eye` along unit `dir`: where the
+ * 3D view's menu was opened, which what it adds is put on.
  */
-export type PlaceInserter = (picked: number | null) => boolean;
+export interface InsertAim {
+	eye: readonly number[];
+	dir: readonly number[];
+}
+
+/** What else an insert asks, from the 3D view's menu on empty space. */
+export interface InsertAsk {
+	/** Into Workspace, whatever is picked. */
+	workspace?: boolean;
+	/** On what this ray meets, rather than in front of the camera. */
+	aim?: InsertAim;
+	/** This class at once, rather than the picker: Add Part. */
+	className?: string;
+}
+
+/**
+ * Opens Add Child… for Insert Object under the row picked, else under
+ * `picked` (the 3D view's pick, the last), else Workspace, or as `ask`
+ * says: false where it cannot yet, its place not read.
+ */
+export type PlaceInserter = (picked: number | null, ask?: InsertAsk) => boolean;
 
 let inserter: PlaceInserter | null = null;
-let pending: { picked: number | null; at: number } | null = null;
+let pending: { picked: number | null; at: number; ask?: InsertAsk } | null = null;
 
 /** How long a press waits for DataModel to read the place, in ms; past it, it is dropped. */
 export const INSERT_WAIT = 10_000;
@@ -127,18 +147,25 @@ export function setPlaceInserter(open: PlaceInserter): () => void {
  * now, or waits for a tree to mount and read the place ("waiting"), which
  * the caller brings out. A second press while one waits replaces it.
  */
-export function requestInsert(picked: number | null, now = Date.now()): "opened" | "waiting" {
-	if (inserter?.(picked)) {
+export function requestInsert(
+	picked: number | null,
+	now = Date.now(),
+	ask?: InsertAsk,
+): "opened" | "waiting" {
+	if (inserter?.(picked, ask)) {
 		pending = null;
 		return "opened";
 	}
-	pending = { picked, at: now };
+	pending = { picked, at: now, ...(ask ? { ask } : {}) };
 	return "waiting";
 }
 
 /** The press waiting for a tree to read the place, taken once; none past `INSERT_WAIT`. */
-export function takePendingInsert(now = Date.now()): { picked: number | null } | null {
+export function takePendingInsert(
+	now = Date.now(),
+): { picked: number | null; ask?: InsertAsk } | null {
 	const was = pending;
 	pending = null;
-	return was && now - was.at <= INSERT_WAIT ? { picked: was.picked } : null;
+	if (!was || now - was.at > INSERT_WAIT) return null;
+	return { picked: was.picked, ...(was.ask ? { ask: was.ask } : {}) };
 }

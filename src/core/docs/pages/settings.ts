@@ -68,17 +68,22 @@ export function settingsPage(): DocPage {
 						"This browser",
 						"Writing a graph, the Variables panel, function tabs, the action row, and what opens first",
 					],
+					[
+						"**Place Editor**",
+						"This browser",
+						"Changing a place: Enable Place Editing, Number repeated names and Fast Export; and, while the Place Editor extension is on, the selection outline, Hidden edges, Alt-click and Gizmo size",
+					],
 					["**Themes**", "This browser", "The colour scheme"],
 					["**Docs**", "This browser", "The docs' font and the size of their pictures"],
 					[
-						"**Place Editor**",
+						"**Place Editor**, under Extensions",
 						"This browser",
 						"An extension: its version, its switch, what it adds and its release notes. Its pages are listed under it while it is on",
 					],
 					[
 						"**Graphics**",
 						"This browser",
-						"Under Place Editor. How a place is drawn in 3D: the renderer, the selection outline, Alt-click, Glass and post effects, the shaders, and what Sign in with Roblox downloaded into the project",
+						"Under Place Editor. How a place is drawn in 3D: the renderer, Glass and post effects, the shaders, and what Sign in with Roblox downloaded into the project",
 					],
 					[
 						"**Benchmark**",

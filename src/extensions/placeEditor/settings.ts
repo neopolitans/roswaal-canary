@@ -578,6 +578,47 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 		],
 	},
 	{
+		title: "Transparency",
+		settings: [
+			{
+				key: "glassHides",
+				legacy: "glassHides",
+				title: "Glass",
+				help: "Glass hides see-through parts behind it.",
+				detail: "As Studio's does; places are often built around it. Off, they show through.",
+				type: "boolean",
+				default: true,
+				on: "Hides see-through parts behind it",
+				off: "Shows them through it",
+			},
+		],
+	},
+	{
+		title: "Post effects",
+		settings: [
+			{
+				key: "postEffects",
+				legacy: "postEffects",
+				title: "Post effects",
+				help: "The place's ColorCorrection and Blur.",
+				detail: "Under Lighting or its Camera. Off shows the place as it is underneath.",
+				type: "boolean",
+				default: true,
+				on: "Drawn",
+				off: "Not drawn",
+			},
+		],
+	},
+];
+
+/**
+ * Settings' Place Editor page: what concerns editing a place in the 3D
+ * view, which was under Graphics until 1.1.0-rc.25 (the author found Gizmo
+ * size lost there). Declared by the extension, stored under the same keys,
+ * drawn beside Enable Place Editing (`ExtensionManifest.placeEditing`).
+ */
+export const PLACE_EDITING: readonly SettingGroup[] = [
+	{
 		title: "Selection",
 		settings: [
 			{
@@ -616,6 +657,11 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				on: "Steps in a Model at a time",
 				off: "Picks the part",
 			},
+		],
+	},
+	{
+		title: "Handles",
+		settings: [
 			{
 				key: "gizmoSize",
 				title: "Gizmo size",
@@ -626,38 +672,6 @@ export const SCENE_VIEW: readonly SettingGroup[] = [
 				slider: true,
 				default: "1.0",
 				choices: GIZMO_SIZES.map((value) => ({ value, label: `${Number(value)}×` })),
-			},
-		],
-	},
-	{
-		title: "Transparency",
-		settings: [
-			{
-				key: "glassHides",
-				legacy: "glassHides",
-				title: "Glass",
-				help: "Glass hides see-through parts behind it.",
-				detail: "As Studio's does; places are often built around it. Off, they show through.",
-				type: "boolean",
-				default: true,
-				on: "Hides see-through parts behind it",
-				off: "Shows them through it",
-			},
-		],
-	},
-	{
-		title: "Post effects",
-		settings: [
-			{
-				key: "postEffects",
-				legacy: "postEffects",
-				title: "Post effects",
-				help: "The place's ColorCorrection and Blur.",
-				detail: "Under Lighting or its Camera. Off shows the place as it is underneath.",
-				type: "boolean",
-				default: true,
-				on: "Drawn",
-				off: "Not drawn",
 			},
 		],
 	},

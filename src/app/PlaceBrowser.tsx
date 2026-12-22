@@ -98,6 +98,7 @@ import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
 import { Icon, type IconName } from "./icons.jsx";
 import {
+	type InsertAim,
 	insertParent,
 	type PlaceInserter,
 	setPlaceInserter,
@@ -322,10 +323,11 @@ const PLACE_MOVE = "application/x-roswaal-place-move";
 const TERRAIN_NOTE = "Drawn in the 3D view. Terrain can't be picked or edited there yet.";
 
 /** Properties, while Enable Place Editing is off. */
-const READ_ONLY = "Read-only. Settings › Workspace › Enable Place Editing lets you change values.";
+const READ_ONLY =
+	"Read-only. Settings › Place Editor › Enable Place Editing lets you change values.";
 
 /** Said on an undo or redo while Enable Place Editing is off. */
-const TURN_ON = "Turn on Enable Place Editing in Settings › Workspace to change the place.";
+const TURN_ON = "Turn on Enable Place Editing in Settings › Place Editor to change the place.";
 
 /** Each node's path, names from the service down, as one key. */
 function pathKeys(nodes: readonly [number, string, number, number][]): string[] {
@@ -474,10 +476,11 @@ export interface PlaceBrowserProps {
 	onPin?: (target: PlaceTarget) => void;
 	/**
 	 * Where a new part of `size` goes in front of the 3D view's camera, for
-	 * Add Child… and Insert Object (`insertObject.ts`); null, or none, where
-	 * the place's view is not open.
+	 * Add Child… and Insert Object (`insertObject.ts`), or on what `aim`
+	 * meets (the 3D view's menu); null, or none, where the place's view is
+	 * not open.
 	 */
-	placeInFront?: (size: readonly number[]) => Promise<number[] | null>;
+	placeInFront?: (size: readonly number[], aim?: InsertAim) => Promise<number[] | null>;
 }
 
 type Loaded = Extract<PlaceTree, { stamp: string }>;
@@ -1353,31 +1356,66 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 	// key (insertObject.ts) and this opens Add Child… under the row picked,
 	// else the 3D view's pick, else Workspace. A press made before the place
 	// was read here waits for it.
+	// The 3D view's menu on empty space asks for Workspace, aimed where it was
+	// opened, and its Add Part for a Part at once, without the picker.
 	const insertNow = useRef<PlaceInserter>(() => false);
-	insertNow.current = (picked) => {
+	insertNow.current = (picked, ask) => {
 		const held = place;
 		if (!held) return false;
 		const all = held.outline.nodes;
 		const given = picked !== null && all[picked] ? picked : null;
-		const parent = insertParent(all, (i) => held.outline.classes[all[i][0]], selected ?? given);
+		const parent = insertParent(
+			all,
+			(i) => held.outline.classes[all[i][0]],
+			ask?.workspace ? null : (selected ?? given),
+		);
 		if (parent === null) return true;
-		if (editable) setAdding({ stamp: held.stamp, index: parent });
+		// It asks to turn editing on itself.
+		if (ask?.className) {
+			void addClass(held, parent, ask.className, ask.aim);
+			return true;
+		}
+		const open = () => {
+			addAim.current = ask?.aim;
+			setAdding({ stamp: held.stamp, index: parent });
+		};
+		if (editable) open();
 		else
 			void begin().then((yes) => {
-				if (yes) setAdding({ stamp: held.stamp, index: parent });
+				if (yes) open();
 			});
 		return true;
 	};
-	useEffect(() => setPlaceInserter((picked) => insertNow.current(picked)), []);
+	useEffect(() => setPlaceInserter((picked, ask) => insertNow.current(picked, ask)), []);
 	useEffect(() => {
 		if (!place) return;
 		const waiting = takePendingInsert();
-		if (waiting) insertNow.current(waiting.picked);
+		if (waiting) insertNow.current(waiting.picked, waiting.ask);
 	}, [place]);
+	/** Where the picker open now puts a part or a Model: on what this ray met, or in front of the camera. */
+	const addAim = useRef<InsertAim | undefined>(undefined);
+	/** Where a part or a Model of a size goes, `aim` or not: see `placeInFront`. */
+	const inFront = (aim?: InsertAim) => {
+		const spot = props.placeInFront;
+		return spot && ((size: readonly number[]) => spot(size, aim));
+	};
+	/**
+	 * A new `className` in the instance at `parent`: a part or a Model in front
+	 * of the camera while the place's 3D view is open (insertObject.ts), or on
+	 * what `aim` meets; otherwise where a fresh one is.
+	 */
+	const addClass = async (read: Loaded, parent: number, className: string, aim?: InsertAim) => {
+		const at = await spotFor(className, inFront(aim));
+		const added = numberedChange(
+			addChange(parent, className, classOf(parent), roswaalOn, shownAt(parent), at),
+			readPreferences().numberRepeatedNames,
+		);
+		if (await begin()) await change(added, read);
+	};
 
 	/** Models put in the instance at `index`, one after another, each a step to undo. */
 	const insertModels = useCallback(
-		async (files: readonly File[], index: number) => {
+		async (files: readonly File[], index: number, aim?: InsertAim) => {
 			if (files.length === 0 || !placeRef.current) return;
 			const into = pathTo(placeRef.current.outline.nodes, index);
 			if (!(await begin())) return;
@@ -1389,8 +1427,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 				if (!now || parent === null) return;
 				// In Workspace, in front of the 3D view's camera as a new part is;
 				// anywhere else, where the file has it.
+				const spot = props.placeInFront;
 				const at =
-					into[0] === "Workspace" ? await modelSpot(data, file.name, props.placeInFront) : null;
+					into[0] === "Workspace"
+						? await modelSpot(data, file.name, spot && ((size) => spot(size, aim)))
+						: null;
 				await change(
 					{ kind: "model", index: parent, fileName: file.name, data, ...(at ? { at } : {}) },
 					now,
@@ -1402,20 +1443,20 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 		},
 		[editable, begin, change, props.placeInFront],
 	);
-	/** Dropped on the 3D view: into Workspace. */
-	const takeModels = useRef<(files: File[]) => boolean>(() => false);
-	takeModels.current = (files) => {
+	/** Dropped on the 3D view, or picked from its menu's Insert model… (`aim`): into Workspace. */
+	const takeModels = useRef<(files: File[], aim?: InsertAim) => boolean>(() => false);
+	takeModels.current = (files, aim) => {
 		if (!nodes) return false;
 		const workspace = insertParent(nodes, classOf, null);
 		if (workspace === null) return false;
-		void insertModels(files, workspace);
+		void insertModels(files, workspace, aim);
 		return true;
 	};
-	useEffect(() => setModelTaker((files) => takeModels.current(files)), []);
+	useEffect(() => setModelTaker((files, aim) => takeModels.current(files, aim)), []);
 	useEffect(() => {
 		if (!place) return;
 		const waiting = takePendingModels();
-		if (waiting) takeModels.current(waiting);
+		if (waiting) takeModels.current(waiting.files, waiting.aim);
 	}, [place]);
 	/** Where Insert model…'s picker puts what is picked. */
 	const modelInput = useRef<HTMLInputElement>(null);
@@ -1829,10 +1870,11 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 						// A row already picked is one of every row picked, and the entries below take them all.
 						const many = chosen.has(i) ? [...chosen] : [i];
 						const runs: Record<RowMenuEntry["action"], () => void> = {
-							add: () =>
-								editable
-									? setAdding({ stamp: place.stamp, index: i })
-									: void begin().then((yes) => yes && setAdding({ stamp: place.stamp, index: i })),
+							add: () => {
+								addAim.current = undefined;
+								if (editable) setAdding({ stamp: place.stamp, index: i });
+								else void begin().then((yes) => yes && setAdding({ stamp: place.stamp, index: i }));
+							},
 							insert: () => {
 								modelInto.current = i;
 								modelInput.current?.click();
@@ -1902,16 +1944,7 @@ export const PlaceBrowser = memo(function PlaceBrowser(props: PlaceBrowserProps)
 					onPick={(value) => {
 						const parent = adding.index;
 						setAdding(null);
-						void (async () => {
-							// A part or a Model goes in front of the camera while the place's
-							// 3D view is open (insertObject.ts); otherwise where a fresh one is.
-							const at = await spotFor(value, props.placeInFront);
-							const added = numberedChange(
-								addChange(parent, value, classOf(parent), roswaalOn, shownAt(parent), at),
-								readPreferences().numberRepeatedNames,
-							);
-							if (await begin()) await change(added, place);
-						})();
+						void addClass(place, parent, value, addAim.current);
 					}}
 					onClose={() => setAdding(null)}
 				/>

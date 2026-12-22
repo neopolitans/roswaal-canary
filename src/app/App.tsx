@@ -112,7 +112,13 @@ import {
 } from "./host.js";
 import { Inspector } from "./Inspector.jsx";
 import { IntroPanel } from "./IntroPanel.jsx";
-import { inInsertSurface, insertKey, requestInsert, TOUCH_SCREEN } from "./insertObject.js";
+import {
+	type InsertAim,
+	inInsertSurface,
+	insertKey,
+	requestInsert,
+	TOUCH_SCREEN,
+} from "./insertObject.js";
 import { isTextEntry } from "./keys.js";
 import { luauFacts, sameFacts } from "./luauFacts.js";
 import { MapCanvas, MapStrip, MapTools } from "./MapCanvas.jsx";
@@ -586,11 +592,12 @@ export function App() {
 		[viewport],
 	);
 	// Add Child…'s spot for a new part, in front of the 3D view's camera while
-	// the place's view is open; none otherwise, and it is made where a fresh one is.
+	// the place's view is open, or on what `aim` meets (the view's menu on empty
+	// space); none otherwise, and it is made where a fresh one is.
 	const placeViewOpen = placeDoc !== null;
 	const placeInFront = useCallback(
-		async (size: readonly number[]) =>
-			placeViewOpen && viewport ? viewport.insertSpot(size) : null,
+		async (size: readonly number[], aim?: InsertAim) =>
+			placeViewOpen && viewport ? viewport.insertSpot(size, aim) : null,
 		[viewport, placeViewOpen],
 	);
 	// Insert Object, as Studio's Ctrl+I (Cmd+I on a Mac): heard here rather
@@ -1081,7 +1088,7 @@ export function App() {
 					target.studio
 						? "Studio has this place open. Its next save puts back the values it has, so close it first."
 						: "If Studio has this place open, its next save puts back the values it has.",
-					"Settings › Workspace › Enable Place Editing turns it off again.",
+					"Settings › Place Editor › Enable Place Editing turns it off again.",
 				],
 				confirmLabel: "Enable Place Editing",
 			});
@@ -2200,7 +2207,7 @@ export function App() {
 			const answer = await ask({
 				kind: "form",
 				title: "Import a place",
-				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Workspace changes this later.`,
+				message: `${picked.name} becomes the project's place. With View and Edit, Properties and DataModel can change it, with a backup first; Settings › Place Editor changes this later.`,
 				fields: [dataModelField(prefs.modifyDataModel)],
 				confirmLabel: "Import",
 			});

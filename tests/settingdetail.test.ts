@@ -1,6 +1,7 @@
 /**
  * A setting says what it is in one line, and the rest behind an "i": the
- * Graphics' texts, and the Settings row that shows them.
+ * Graphics' and the Place Editor page's texts, and the Settings row that
+ * shows them.
  */
 
 import { createElement } from "react";
@@ -9,11 +10,11 @@ import { describe, expect, it } from "vitest";
 
 import { InfoButton, Row } from "../src/app/settingsParts.jsx";
 import { ShaderSection } from "../src/extensions/placeEditor/settings/ShaderSection.jsx";
-import { SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
+import { PLACE_EDITING, SCENE_VIEW } from "../src/extensions/placeEditor/settings.js";
 
-const declared = SCENE_VIEW.flatMap((group) => group.settings);
+const declared = [...SCENE_VIEW, ...PLACE_EDITING].flatMap((group) => group.settings);
 
-describe("the Graphics page's texts", () => {
+describe("the Graphics and Place Editor pages' texts", () => {
 	/** One line under the name, on a tablet's panel as in Settings. */
 	it("say what each setting is in one short line", () => {
 		for (const decl of declared) {

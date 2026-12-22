@@ -154,6 +154,12 @@ export interface ExtensionManifest<Module = unknown> {
 	adds: readonly ExtensionAddition[];
 	/** Its pages in Settings, under its own. */
 	pages: readonly ExtensionPage[];
+	/**
+	 * Declared settings for editing a place, drawn on Settings' own Place
+	 * Editor page beside Enable Place Editing rather than on a page of the
+	 * extension's. Stored with the rest of its settings.
+	 */
+	placeEditing?: readonly SettingGroup[];
 	/** Its releases, newest first. */
 	releases: readonly ExtensionRelease[];
 	/** What it does with the daemon's events, by event name. */

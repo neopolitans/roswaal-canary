@@ -140,7 +140,7 @@ function fakeView() {
 }
 
 /** A controller over a fake canvas, the GPU's pick answering `part` wherever it is asked. */
-function driven(part = 3) {
+function driven(part = 3, tool: "select" | null = "select") {
 	vi.useFakeTimers();
 	vi.stubGlobal("requestAnimationFrame", () => 0);
 	vi.stubGlobal("document", {
@@ -171,6 +171,9 @@ function driven(part = 3) {
 	inside.redraw = () => undefined;
 	const { el, fire } = fakeCanvas();
 	inside.attach(el);
+	// The canvas the menu on empty space casts its ray through.
+	(c as unknown as { canvas: unknown }).canvas = el;
+	if (tool === null) (c as unknown as { state: { tool: unknown } }).state.tool = null;
 	const pointer = (more: Record<string, unknown> = {}) => ({
 		pointerId: 1,
 		pointerType: "touch",
@@ -271,8 +274,36 @@ describe("opening the menu in the view", () => {
 		expect(picks).toEqual([]);
 	});
 
-	it("does not open on nothing", async () => {
+	it("opens the menu for adding to Workspace on nothing, at a right-click", async () => {
+		const { c, fire, pointer, settle, picks } = driven(-1);
+		c.select([4]);
+		const mouse = { pointerType: "mouse", button: 2, clientX: 400, clientY: 300 };
+		fire("pointerdown", pointer(mouse));
+		fire("pointerup", pointer(mouse));
+		await settle();
+		// What was picked is let go, as a click on nothing does.
+		expect(picks.at(-1)).toEqual([]);
+		const menu = c.getState().menu;
+		expect(menu).toMatchObject({ kind: "space", x: 400, y: 300, stamp: "s1", touch: false });
+		// The ray through the middle of the view: the camera's own way.
+		if (menu?.kind !== "space") throw new Error("no menu for adding");
+		const forward = (c as unknown as { back(): number[] }).back().map((v) => -v);
+		expect(Math.hypot(...menu.aim.dir)).toBeCloseTo(1, 9);
+		menu.aim.dir.forEach((v, a) => expect(v).toBeCloseTo(forward[a], 6));
+	});
+
+	it("opens it where a finger held on nothing is let go", async () => {
 		const { c, fire, pointer, settle } = driven(-1);
+		fire("pointerdown", pointer());
+		vi.advanceTimersByTime(600);
+		await settle();
+		fire("pointerup", pointer());
+		await settle();
+		expect(c.getState().menu).toMatchObject({ kind: "space", x: 100, y: 100, touch: true });
+	});
+
+	it("opens no menu at all with no tool, which only moves the camera", async () => {
+		const { c, fire, pointer, settle } = driven(-1, null);
 		const mouse = { pointerType: "mouse", button: 2 };
 		fire("pointerdown", pointer(mouse));
 		fire("pointerup", pointer(mouse));
@@ -467,5 +498,43 @@ describe("the Delete key", () => {
 		expect(handler).toMatch(/deleteKey\(e, where, isMac\(\)\)/);
 		expect(handler).toMatch(/action: "delete" as const/);
 		expect(handler).toMatch(/requestTreeAction\(request\)/);
+	});
+});
+
+describe("the menu on empty space", () => {
+	const source = (file: string) =>
+		readFileSync(new URL(file, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+	it("offers Add Part, Add… and Insert model…, each for Workspace at the press", () => {
+		const text = source("../src/extensions/placeEditor/app/Viewport.tsx");
+		const menu = text.slice(
+			text.indexOf("function AddMenu("),
+			text.indexOf("function PickedMenuView("),
+		);
+		expect([...menu.matchAll(/label: "([^"]+)"/g)].map((m) => m[1])).toEqual([
+			"Add to Workspace",
+			"Add Part",
+			"Add…",
+			"Insert model…",
+		]);
+		expect(menu).toContain("{ workspace: true, aim: menu.aim");
+		expect(menu).toContain('run: () => insert("Part")');
+		expect(menu).toContain("run: () => onInsertModel(menu.aim)");
+		// The file picker outlives the menu, and hands its files to DataModel's tree with the press's ray.
+		expect(text).toContain("offerModels(files, Date.now(), modelAim.current)");
+	});
+
+	it("is run by DataModel's tree: into Workspace, the class at once for Add Part, asking to turn editing on", () => {
+		const text = source("../src/app/PlaceBrowser.tsx");
+		const handler = text.slice(text.indexOf("insertNow.current = (picked, ask) =>"));
+		expect(handler).toContain("ask?.workspace ? null : (selected ?? given)");
+		expect(handler).toMatch(
+			/if \(ask\?\.className\) \{\n\t+void addClass\(held, parent, ask\.className, ask\.aim\);/,
+		);
+		// The picker's pick goes where the press was; addClass's begin() asks with editing off.
+		expect(text).toContain("void addClass(place, parent, value, addAim.current);");
+		expect(text.slice(text.indexOf("const addClass = async"))).toMatch(
+			/if \(await begin\(\)\) await change\(added, read\);/,
+		);
 	});
 });

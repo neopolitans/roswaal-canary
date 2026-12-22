@@ -9,15 +9,6 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
-		version: "1.1.0-rc.25",
-		date: "2026-12-22",
-		headline: "Release candidate 25.",
-		added: [
-			"WeatherEffect's EdgeDrips and DripAmount: rain runs off roof edges, rails and ledges in lines of drops that fall and splash below them.",
-		],
-		affects: ["editor", "docs"],
-	},
-	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",
@@ -27,6 +18,7 @@ export const RELEASES_1_1: Release[] = [
 			"A menu on empty space in the 3D view, with a tool on: right-click, or hold a finger still and let go. Add Part, Add… and Insert model… put what they add where you pressed.",
 			"While a Move, Rotate or Scale handle is dragged, how far it has gone shows by the pointer, signed on its axis: +12 X, −4.5 Y, +45° Z, or ×1.50 for a model scaled whole.",
 			"Settings › Place Editor: Enable Place Editing, Number repeated names, Fast Export, Selection outline, Hidden edges, Alt-click and Gizmo size, moved from Workspace and Graphics.",
+			"WeatherEffect's EdgeDrips and DripAmount: rain runs off roof edges, rails and ledges in lines of drops that fall and splash below them.",
 		],
 		fixed: [
 			"Copy as JSON writes what Studio's own writes for the same instances: each property a new instance does not hold, a script's Source, an attachment's frames and a decal's Texture.",

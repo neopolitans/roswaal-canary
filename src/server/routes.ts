@@ -118,6 +118,7 @@ import {
 import { newRoswaalObject, withEverySetting } from "../core/rbx/roswaalEdit.js";
 import { roswaalHolder } from "../core/rbx/roswaalObjects.js";
 import { convertPlace, leftOutOf, placeFormatOf, writeBinaryPlace } from "../core/rbx/serialize.js";
+import { studioJson } from "../core/rbx/studioJson.js";
 import { legacyBinaryUniqueId } from "../core/rbx/uniqueId.js";
 import { emptyScript, type NodeDef, type NodeScript, type Target } from "../core/schema.js";
 import { servicesUsed } from "../core/servicesUsed.js";
@@ -1901,6 +1902,28 @@ export class ApiSession {
 					if (err instanceof RbxError) throw new HttpError(422, `${errorMessage(err)}.`);
 					throw err;
 				}
+			},
+
+			/**
+			 * The instances at `indexes` as Studio's Copy as JSON writes them
+			 * (`studioJson.ts`): `text`, and `leftOut`, what it could not carry.
+			 * Unsaved edits and all; a 409 when the place has changed since `stamp`.
+			 */
+			"POST /place/json": async (req) => {
+				const { stamp, indexes } = fields<{ stamp: string; indexes: unknown }>(req);
+				const project = this.project();
+				const file = await findPlaceFile(project.root, project.config);
+				if (!file) throw new HttpError(404, "The project has no place file.");
+				const loaded = await this.loadPlace(project, file);
+				if (stamp !== loaded.stamp)
+					throw new HttpError(409, "The place file has changed. Reload it.");
+				const picked = (Array.isArray(indexes) ? indexes : []).map((index) => {
+					const inst = typeof index === "number" ? loaded.order[index] : undefined;
+					if (!inst) throw new HttpError(404, `No instance ${index} in the place.`);
+					return inst;
+				});
+				if (picked.length === 0) throw new HttpError(400, "Pass the instances as `indexes`.");
+				return studioJson(picked);
 			},
 
 			/**

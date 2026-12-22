@@ -559,12 +559,13 @@ export const ATTRIBUTIONS: Attribution[] = [
 		ships: true,
 		where:
 			"`src/core/robloxEngine.json`, `src/core/robloxMembers.ts`, " +
-			"`src/core/robloxProperties.ts` and " +
-			"`src/extensions/placeEditor/core/brickColors.ts`. Licence: `notices/upstream/creator-docs.txt`.",
+			"`src/core/robloxProperties.ts`, `src/extensions/placeEditor/core/brickColors.ts` and " +
+			"`src/core/rbx/brickColorNames.ts`. " +
+			"Licence: `notices/upstream/creator-docs.txt`.",
 		note:
 			"Roswaal shows one-sentence summaries and deprecation notes of the engine's API, " +
 			"© Roblox Corporation, " +
-			"and draws BrickColors in the colours its BrickColor table lists. " +
+			"draws BrickColors in the colours its BrickColor table lists, and names them by its names. " +
 			"Changed: shortened, markup removed, and a note pointing to another deprecated member " +
 			"shown as that member's note. This text stays under CC BY 4.0, not 0BSD.",
 		url: "https://github.com/Roblox/creator-docs",

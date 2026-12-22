@@ -391,6 +391,25 @@ describe("the instance route", () => {
 		return { session, place, at, links };
 	}
 
+	it("copies instances as Studio's Copy as JSON, an array for several, children left out", async () => {
+		const { session, place, at } = await open();
+		const one = (await session.handle("POST", "/place/json", {
+			body: { stamp: place.stamp, indexes: [at(place, "Gun")] },
+		})) as { text: string; leftOut: string[] };
+		expect(JSON.parse(one.text)).toEqual({ ClassName: "Folder", Name: "Gun" });
+		expect(one.leftOut).toEqual(["children"]);
+		const two = (await session.handle("POST", "/place/json", {
+			body: { stamp: place.stamp, indexes: [at(place, "Gun"), at(place, "Fire")] },
+		})) as { text: string };
+		expect((JSON.parse(two.text) as { Name: string }[]).map((o) => o.Name)).toEqual([
+			"Gun",
+			"Fire",
+		]);
+		await expect(
+			session.handle("POST", "/place/json", { body: { stamp: "old", indexes: [0] } }),
+		).rejects.toMatchObject({ status: 409 });
+	});
+
 	it("adds one, and answers with the place and where the new one is", async () => {
 		const { session, place, at } = await open();
 		const answer = (await session.handle("POST", "/place/instance", {

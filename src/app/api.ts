@@ -762,6 +762,9 @@ export const api = {
 			stamp,
 			indexes,
 		}),
+	/** The instances at `indexes` as Studio's Copy as JSON writes them, and what it left out. */
+	placeJson: (stamp: string, indexes: number[]) =>
+		post<{ text: string; leftOut: string[] }>("/api/place/json", { stamp, indexes }),
 	/**
 	 * Takes scripts an export reports as left in the place out of it, unsaved
 	 * until `placeSave`. `undo` has what undoes each deletion, in the order made.

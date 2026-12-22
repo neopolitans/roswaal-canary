@@ -91,6 +91,8 @@ import {
 import { api, type PlaceInstanceChange, type PlaceTree, type PlaceWritten } from "./api.js";
 import { PanelHead, usePanelMenu } from "./Cards.jsx";
 import { ClassIcon as EngineIcon } from "./ClassIcon.jsx";
+import { ColourPicker } from "./ColourPicker.jsx";
+import type { Rgb } from "./colourMath.js";
 import { cx } from "./cx.js";
 import { ExplorerIcon } from "./ExplorerIcon.jsx";
 import { useEffectsView } from "./effectsView.js";
@@ -3617,7 +3619,7 @@ function fieldText(edit: PropertyEdit, type: string): string {
 }
 
 /** What a field holds, as the value to write; or why it is not one. */
-function parseField(
+export function parseField(
 	edit: PropertyEdit,
 	name: string,
 	text: string,
@@ -3877,12 +3879,6 @@ function VariantPicker({
 	);
 }
 
-/** `#rrggbb` as three 0–255 numbers, or null for anything else. */
-export function rgbOfHex(hex: string): number[] | null {
-	const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-	return match ? match.slice(1).map((h) => Number.parseInt(h, 16)) : null;
-}
-
 /**
  * A value that can be changed, as its editor from the start, as Studio's
  * Properties has them: a box to tick, a list, a field to type in, a colour, a
@@ -3913,12 +3909,11 @@ function PropEditor({
 	const [editing, setEditing] = useState(false);
 	// A list's pick, shown while it is written.
 	const [picked, setPicked] = useState<number | null>(null);
-	const colour = useRef<HTMLInputElement>(null);
-	// The colour being picked, shown while the picker is open. The input's value
-	// is the place's otherwise: held to it alone, React put back the place's
-	// colour after every move in the picker, so the picker's close read the
-	// colour it opened with and nothing was ever written (since 0.190.0).
-	const [picking, setPicking] = useState<string | null>(null);
+	// The colour picker is open, from this swatch.
+	const swatch = useRef<HTMLButtonElement>(null);
+	const [picking, setPicking] = useState(false);
+	// A colour picked, shown on the swatch while it is written.
+	const [pickedColour, setPickedColour] = useState<Rgb | null>(null);
 	// A slider typed over: it takes the focus back when its field is done.
 	const typed = useRef(false);
 
@@ -3931,22 +3926,6 @@ function PropEditor({
 		},
 		[busy, begin, commit],
 	);
-
-	// The colour picker's change, not its input: one write when it closes,
-	// not one for every colour dragged through.
-	useEffect(() => {
-		const input = colour.current;
-		if (!input) return;
-		const picked = () => {
-			const rgb = rgbOfHex(input.value);
-			// Through `write`, which asks first where nothing has been changed yet.
-			if (rgb && rgb.join() !== (edit.value as number[]).join())
-				void write(rgb).finally(() => setPicking(null));
-			else setPicking(null);
-		};
-		input.addEventListener("change", picked);
-		return () => input.removeEventListener("change", picked);
-	}, [edit.value, write]);
 
 	if (edit.kind === "ref") {
 		return (
@@ -4090,15 +4069,37 @@ function PropEditor({
 	return (
 		<>
 			{edit.kind === "color" && (
-				<input
-					ref={colour}
-					type="color"
+				// Roswaal's own picker, not the browser's: iPadOS Safari's closed
+				// Safari outright when this row was disabled or drawn afresh under
+				// it (rc.23). Nothing is written while it is open; Done writes once,
+				// through `write`, which asks first where nothing has been changed yet.
+				<button
+					ref={swatch}
+					type="button"
 					className="place-colour"
-					value={picking ?? hexOf(edit.value as number[])}
+					style={
+						{ "--swatch": hexOf(pickedColour ?? (edit.value as number[])) } as React.CSSProperties
+					}
 					disabled={busy}
+					title={`Pick ${property.name}`}
 					aria-label={`Pick ${property.name}`}
-					// Each move in the picker shown; written once, as it closes (above).
-					onChange={(e) => setPicking(e.currentTarget.value)}
+					aria-haspopup="dialog"
+					aria-expanded={picking}
+					onClick={() => setPicking(true)}
+				/>
+			)}
+			{picking && (
+				<ColourPicker
+					value={edit.value as number[]}
+					label={property.name}
+					anchor={swatch.current}
+					onCancel={() => setPicking(false)}
+					onCommit={(rgb) => {
+						setPicking(false);
+						if (rgb.join() === (edit.value as number[]).join()) return;
+						setPickedColour(rgb);
+						void write(rgb).finally(() => setPickedColour(null));
+					}}
 				/>
 			)}
 			<TextEditor

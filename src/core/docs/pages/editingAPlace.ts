@@ -99,6 +99,13 @@ export function editingAPlacePage(): DocPage {
 			{
 				t: "p",
 				text:
+					"A colour's swatch opens Roswaal's colour picker: drag across the square and the hue " +
+					"strip, type the three numbers or the hex, or tap a recent colour. **Done** or `Enter` " +
+					"writes it once; **Cancel**, `Esc` or a tap outside leaves the colour as it was.",
+			},
+			{
+				t: "p",
+				text:
 					"A part's MaterialVariant lists the MaterialVariants in MaterialService, and None. " +
 					"Picking one sets Material to its base material too; one undo puts back both.",
 			},

@@ -9,6 +9,15 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.25",
+		date: "2026-12-22",
+		headline: "Release candidate 25.",
+		fixed: [
+			"Changing a colour in Properties no longer closes Safari on an iPad: colours are picked in Roswaal's own colour picker, written once when you press Done.",
+		],
+		affects: ["editor", "docs"],
+	},
+	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",

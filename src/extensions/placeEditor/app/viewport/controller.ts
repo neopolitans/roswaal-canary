@@ -239,10 +239,13 @@ import {
 import { trickle } from "./trickle.js";
 import { loadUnionModels } from "./unions.js";
 import type { UpscaleMode } from "./upscale.js";
+import { makesNv12Frames, Nv12Reader } from "./videoRead.js";
 import {
 	browserVideoEnv,
 	encoderRecording,
 	planVideo,
+	type RecordStats,
+	recordText,
 	streamRecording,
 	type VideoAsk,
 	type VideoPlan,
@@ -5795,6 +5798,7 @@ export class ViewportController {
 			const depthPath = measuring ? measuring.next() : null;
 			if (depthPath) this.view.setDepthPath?.(depthPath, depthPath);
 			else this.applyDepthPaths();
+			this.videoWants(now);
 			this.drawOnce(now, true);
 			this.videoFrame(now);
 			if (rate === "steady") this.steady.drawn(now, timed);
@@ -7615,7 +7619,15 @@ export class ViewportController {
 		rate: number | null;
 		/** MediaRecorder's way, should WebCodecs' fail before its first frame. */
 		fallback: VideoPlan | null;
+		/**
+		 * The frames read back from the GPU as NV12 (videoRead.ts), not made
+		 * from the canvas: WebGPU, with WebCodecs. Safari made a frame from a
+		 * WebGPU canvas about 3 times a second on an M2 iPad Pro (rc.23).
+		 */
+		reader: Nv12Reader | null;
 	} | null = null;
+	/** The video's frames drawn into a texture of its size and read back from it: see readBack. */
+	private recTexture = false;
 	/** A video's size while it is counted down to and recorded, where it is not the view's: see fitTargets. */
 	private recSize: CaptureSize | null = null;
 	/** The canvas a video that size is drawn into and recorded from: see armRecording. */
@@ -7695,9 +7707,11 @@ export class ViewportController {
 	private disarm(): void {
 		const to = this.recCanvas;
 		this.recCanvas = null;
-		if (this.recSize) {
+		if (this.recSize || this.recTexture) {
 			this.recSize = null;
+			this.recTexture = false;
 			try {
+				this.view?.setRecordRead?.(null);
 				this.view?.setRecordTarget?.(null);
 			} catch {
 				// The view already gone.
@@ -7796,19 +7810,28 @@ export class ViewportController {
 		if (this.state.capture?.kind !== "countdown" || (this.recCanvas ?? this.canvas) !== canvas)
 			return;
 		let rec: VideoRecording;
+		let reader: Nv12Reader | null = null;
 		try {
 			if (!plan) throw new Error("This browser records no video");
-			rec = plan.engine === "webcodecs" ? encoderRecording(plan) : streamRecording(plan, canvas);
+			if (plan.engine === "webcodecs") {
+				const gpu = this.readsBack() ? encoderRecording(plan, "gpu") : null;
+				reader = gpu ? this.readBack(gpu, canvas) : null;
+				if (gpu && !reader) void gpu.stop().catch(() => undefined);
+				rec = gpu && reader ? gpu : encoderRecording(plan, "canvas");
+			} else rec = streamRecording(plan, canvas);
 		} catch (err) {
 			if (plan?.engine === "webcodecs" && fallback) {
+				this.unreadBack(reader);
+				reader = null;
 				rec = streamRecording(fallback, canvas);
 				fallback = null;
 			} else {
+				this.unreadBack(reader);
 				this.disarm();
 				throw err;
 			}
 		}
-		this.recorder = { rec, rate: asked.rate === "view" ? null : rec.plan.rate, fallback };
+		this.recorder = { rec, rate: asked.rate === "view" ? null : rec.plan.rate, fallback, reader };
 		this.set({ capture: { kind: "video", since: Date.now() } });
 		this.redraw(true);
 	}
@@ -7822,9 +7845,14 @@ export class ViewportController {
 		const r = this.recorder;
 		const canvas = this.recCanvas ?? this.canvas;
 		if (!r || !canvas) return;
-		r.rec.frame(canvas, now);
+		if (!r.reader) r.rec.frame(canvas, now);
 		if (r.rec.broken && r.rec.frames === 0 && r.fallback) {
 			void r.rec.stop().catch(() => undefined);
+			// Read back no more: MediaRecorder reads the canvas.
+			if (r.reader) {
+				this.unreadBack(r.reader);
+				r.reader = null;
+			}
 			try {
 				r.rec = streamRecording(r.fallback, canvas);
 			} catch {
@@ -7834,24 +7862,100 @@ export class ViewportController {
 		}
 	}
 
+	/**
+	 * The frame about to be drawn read back for the video, where it is read
+	 * back (readBack) and the video wants it; let go where every read back is
+	 * still under way, so the view is never held up for one.
+	 */
+	private videoWants(now: number): void {
+		const r = this.recorder;
+		if (!r?.reader || !r.rec.wants) return;
+		if (!r.rec.wants(now)) return;
+		if (r.reader.free()) r.reader.ask(now);
+		else r.rec.unread?.();
+	}
+
+	/**
+	 * Frames read back from the GPU for `rec` (WebCodecs), where the view
+	 * draws into a texture (WebGPU) and the browser makes a VideoFrame from
+	 * NV12's bytes: the place drawn into a texture in place of `canvas`
+	 * (armRecording's, its size; or the view's own, as it is sized), and
+	 * shown in the view from there. Null: made from the canvas.
+	 */
+	private readBack(rec: VideoRecording, canvas: HTMLCanvasElement): Nv12Reader | null {
+		const view = this.view;
+		if (!view?.setRecordRead || !view.setRecordTarget) return null;
+		let reader: Nv12Reader;
+		try {
+			reader = new Nv12Reader(rec.plan.size, (bytes, at, readMs) =>
+				rec.pixels?.(bytes, at, readMs),
+			);
+			// armRecording's size, or the view's canvas's as it goes.
+			view.setRecordTarget(
+				canvas === this.recCanvas ? { width: canvas.width, height: canvas.height } : "view",
+			);
+			view.setRecordRead(reader);
+		} catch {
+			try {
+				view.setRecordRead(null);
+				view.setRecordTarget(this.recCanvas);
+			} catch {
+				// The view already gone.
+			}
+			return null;
+		}
+		this.recTexture = true;
+		return reader;
+	}
+
+	/** Whether this view and browser read a video's frames back: see readBack. */
+	private readsBack(): boolean {
+		return !!this.view?.setRecordRead && !!this.view.setRecordTarget && makesNv12Frames();
+	}
+
+	/** Read back no more: the frames into the canvas again, as armRecording left it. */
+	private unreadBack(reader: Nv12Reader | null): void {
+		if (!reader) return;
+		reader.destroy();
+		if (!this.recTexture) return;
+		this.recTexture = false;
+		try {
+			this.view?.setRecordRead?.(null);
+			this.view?.setRecordTarget?.(this.recCanvas);
+		} catch {
+			// The view already gone.
+		}
+	}
+
 	/** Ends the recording: the video, and what it was recorded as. Null with none under way. */
 	async stopRecording(): Promise<{
 		blob: Blob;
 		type: VideoType;
 		/** Frames a second in the file, where known (WebCodecs). */
 		fps: number | null;
+		/** How it went: also in the start log (Rendering › Inspect). */
+		stats: RecordStats;
 	} | null> {
 		const r = this.recorder;
 		if (!r) return null;
 		this.recorder = null;
-		const ending = r.rec.stop();
+		const reader = r.reader;
+		// The frames already sent read back and encoded first.
+		const ending = (async () => {
+			if (reader) {
+				this.view?.setRecordRead?.(null);
+				await reader.drain();
+			}
+			return r.rec.stop();
+		})();
 		// The view at its own size again at once, not after the file is put
 		// together: the view may be going (dropRecording), and its next frame
 		// must be one its own canvas takes.
 		this.disarm();
-		const got = await ending;
+		const got = await ending.finally(() => reader?.destroy());
 		const fps = got.frames !== null && got.seconds > 0 ? got.frames / got.seconds : null;
-		return { blob: got.blob, type: got.type, fps };
+		logStep("Video recorded", recordText(r.rec.plan, got.stats, got.seconds));
+		return { blob: got.blob, type: got.type, fps, stats: got.stats };
 	}
 
 	/** The view is going: a recording under way ends, kept by no one, and a countdown's view is put back. */

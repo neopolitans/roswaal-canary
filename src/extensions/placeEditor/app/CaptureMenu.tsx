@@ -208,8 +208,13 @@ export function useCapture(controller: ViewportController) {
 		}
 		const name = captureFileName(controller.placeFile, new Date(), got.type.ext);
 		await save(name, got.blob);
-		// The frames a second the file holds, where known: what the device kept up with.
-		if (got.fps !== null) setSaid(`Saved as ${name} · ${Math.round(got.fps)} fps`);
+		// The frames a second the file holds, where known: what the device kept
+		// up with; and those let go, whose steps' times are in the start log.
+		const dropped = got.stats.dropped.reading + got.stats.dropped.encoder;
+		if (got.fps !== null)
+			setSaid(
+				`Saved as ${name} · ${Math.round(got.fps)} fps${dropped > 0 ? ` · ${dropped} dropped` : ""}`,
+			);
 	};
 	return {
 		choices,

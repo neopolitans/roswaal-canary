@@ -9,6 +9,18 @@ import type { Release } from "../releases.js";
 
 export const RELEASES_1_1: Release[] = [
 	{
+		version: "1.1.0-rc.25",
+		date: "2026-12-22",
+		headline: "Release candidate 25.",
+		added: [
+			"Rendering › Inspect's start log says how each video recording went: the frames drawn, encoded and dropped, and each step's time a frame.",
+		],
+		fixed: [
+			"A video recorded with WebGPU, as in Safari on an iPad, keeps up with the view instead of recording about 3 frames a second.",
+		],
+		affects: ["editor"],
+	},
+	{
 		version: "1.1.0-rc.24",
 		date: "2026-12-22",
 		headline: "Release candidate 24.",

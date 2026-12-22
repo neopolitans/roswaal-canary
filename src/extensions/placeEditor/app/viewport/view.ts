@@ -29,6 +29,7 @@ import { featureBits, type RenderFeatures, STUDIO_FEATURES } from "./renderFeatu
 import type { SsrQuality } from "./ssr.js";
 import type { TerrainFill } from "./terrainFill.js";
 import type { UpscaleMode } from "./upscale.js";
+import type { Nv12Reader } from "./videoRead.js";
 import type { WeatherQuality } from "./weather.js";
 
 export interface Camera {
@@ -95,10 +96,15 @@ export interface ViewRenderer {
 	/**
 	 * A video's canvas, where the renderer draws into one: the place is drawn
 	 * into `canvas`, at its size (resize's is then that size), and from there
-	 * into the view's own canvas, fitted inside it. Null: into the view's own
-	 * again. See WebGpuView.setRecordTarget.
+	 * into the view's own canvas, fitted inside it. A size: into a texture of
+	 * that size, read back (setRecordRead); "view", one the view's canvas's
+	 * size. Null: into the view's own again. See WebGpuView.setRecordTarget.
 	 */
-	setRecordTarget?(canvas: HTMLCanvasElement | null): void;
+	setRecordTarget?(
+		canvas: HTMLCanvasElement | { width: number; height: number } | "view" | null,
+	): void;
+	/** The frames asked for read back as NV12 from the record target's texture; null: none. */
+	setRecordRead?(read: Nv12Reader | null): void;
 	/** Whether upscaling's passes are built, building them the first time it is asked. */
 	upscaleReady?(): boolean;
 	/**

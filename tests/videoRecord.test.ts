@@ -5,7 +5,7 @@
  * MP4 WebCodecs' frames are put in (viewport/mp4.ts).
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
 	MP4_TIMESCALE,
@@ -13,9 +13,18 @@ import {
 	sampleTimes,
 } from "../src/extensions/placeEditor/app/viewport/mp4.js";
 import {
+	Nv12Reader,
+	nv12Groups,
+	nv12Init,
+	nv12Layout,
+} from "../src/extensions/placeEditor/app/viewport/videoRead.js";
+import {
+	encoderRecording,
 	planVideo,
+	recordText,
 	type VideoAsk,
 	type VideoEnv,
+	type VideoPlan,
 	videoFormats,
 } from "../src/extensions/placeEditor/app/viewport/videoRecord.js";
 
@@ -271,5 +280,177 @@ describe("an MP4 of WebCodecs' frames", () => {
 		);
 		// Decoded at 0, 1500, 3000, 4500; shown at 0, 4500, 1500, 3000.
 		expect(offsets).toEqual([0, 3000, -1500, -1500]);
+	});
+});
+
+/** WebCodecs faked: frames kept as made, the encoder's queue held at `queue`, chunks out on flush. */
+function fakeCodecs(queue: { size: number }) {
+	const made: { data: Uint8Array | null; init: Record<string, unknown>; closed: boolean }[] = [];
+	const encoded: { timestamp: number; keyFrame: boolean }[] = [];
+	class Frame {
+		timestamp: number;
+		record: (typeof made)[number];
+		constructor(data: unknown, init: Record<string, unknown>) {
+			this.timestamp = init.timestamp as number;
+			this.record = {
+				data: data instanceof Uint8Array ? data.slice() : null,
+				init,
+				closed: false,
+			};
+			made.push(this.record);
+		}
+		close() {
+			this.record.closed = true;
+		}
+	}
+	class Encoder {
+		state = "unconfigured";
+		private out: (chunk: unknown, meta?: unknown) => void;
+		constructor(init: { output: (chunk: unknown, meta?: unknown) => void }) {
+			this.out = init.output;
+		}
+		get encodeQueueSize() {
+			return queue.size;
+		}
+		configure() {
+			this.state = "configured";
+		}
+		encode(frame: Frame, opts: { keyFrame: boolean }) {
+			encoded.push({ timestamp: frame.timestamp, keyFrame: opts.keyFrame });
+		}
+		async flush() {
+			for (const e of encoded.splice(0))
+				this.out(
+					{
+						byteLength: 4,
+						timestamp: e.timestamp,
+						type: e.keyFrame ? "key" : "delta",
+						copyTo: (d: Uint8Array) => d.set([0, 0, 0, 1]),
+					},
+					{ decoderConfig: { description: new Uint8Array([1, 0x64, 0, 0x2a]) } },
+				);
+		}
+		close() {
+			this.state = "closed";
+		}
+	}
+	return { made, Frame, Encoder };
+}
+
+describe("a video's frames read back from the GPU", () => {
+	const plan: VideoPlan = {
+		engine: "webcodecs",
+		type: { mime: "video/mp4;codecs=avc1.640033", ext: "mp4" },
+		codec: "avc1.640033",
+		size: { width: 8, height: 4 },
+		rate: 60,
+		quality: "high",
+		bitrate: 4_000_000,
+		hardware: true,
+	};
+	const kept: Record<string, PropertyDescriptor | undefined> = {};
+	const queue = { size: 0 };
+	let codecs = fakeCodecs(queue);
+	beforeEach(() => {
+		codecs = fakeCodecs(queue);
+		queue.size = 0;
+		for (const [key, value] of [
+			["VideoFrame", codecs.Frame],
+			["VideoEncoder", codecs.Encoder],
+		] as const) {
+			kept[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+			Object.defineProperty(globalThis, key, { configurable: true, value });
+		}
+	});
+	afterEach(() => {
+		for (const [key, was] of Object.entries(kept)) {
+			if (was) Object.defineProperty(globalThis, key, was);
+			else delete (globalThis as Record<string, unknown>)[key];
+		}
+	});
+
+	it("lays NV12 out as Y, then U and V interleaved at half the size, BT.709 in video range", () => {
+		expect(nv12Layout({ width: 8, height: 4 })).toEqual({ uvAt: 32, bytes: 48, words: 12 });
+		// 2 x 2: one U, V pair, in a word of its own.
+		expect(nv12Layout({ width: 2, height: 2 })).toEqual({ uvAt: 4, bytes: 6, words: 2 });
+		expect(nv12Init({ width: 8, height: 4 }, 500)).toMatchObject({
+			format: "NV12",
+			codedWidth: 8,
+			codedHeight: 4,
+			timestamp: 500,
+			layout: [
+				{ offset: 0, stride: 8 },
+				{ offset: 32, stride: 8 },
+			],
+			colorSpace: { matrix: "bt709", fullRange: false },
+		});
+		// A 4K frame's words in rows of workgroups each device takes.
+		const [x, y] = nv12Groups(nv12Layout({ width: 3840, height: 2160 }).words);
+		expect(x).toBeLessThanOrEqual(65_535);
+		expect(x * y * 256).toBeGreaterThanOrEqual(nv12Layout({ width: 3840, height: 2160 }).words);
+		expect(() => new Nv12Reader({ width: 7, height: 4 }, () => undefined)).toThrow();
+	});
+
+	it("wants a frame at the video's rate and with room in the encoder, and encodes each read back in order", async () => {
+		const rec = encoderRecording(plan, "gpu");
+		const bytes = (v: number) => new Uint8Array(nv12Layout(plan.size).words * 4).fill(v);
+		// Drawn at 120: every other frame wanted.
+		const wanted = [0, 8.33, 16.67, 25, 33.33, 41.67].map((t) => rec.wants?.(t));
+		expect(wanted).toEqual([true, false, true, false, true, false]);
+		rec.pixels?.(bytes(1), 0, 3);
+		rec.pixels?.(bytes(2), 16.67, 5);
+		// The encoder behind when the third comes back: let go, not queued.
+		queue.size = 3;
+		rec.pixels?.(bytes(3), 33.33, 4);
+		// Behind when one is asked for: not read at all.
+		expect(rec.wants?.(50)).toBe(false);
+		queue.size = 0;
+		expect(rec.wants?.(66.67)).toBe(true);
+		// Every read back still under way: the controller lets it go.
+		rec.unread?.();
+		expect(codecs.made.map((f) => f.init.timestamp)).toEqual([0, 16_670]);
+		expect(codecs.made.every((f) => f.closed && f.init.format === "NV12")).toBe(true);
+		expect(codecs.made[1].data?.[0]).toBe(2);
+		const got = await rec.stop();
+		expect(got.frames).toBe(2);
+		expect(got.stats).toMatchObject({
+			source: "gpu",
+			drawn: 8,
+			taken: 5,
+			dropped: { reading: 1, encoder: 2 },
+			encoded: 2,
+		});
+		expect(got.stats.steps.read).toMatchObject({ n: 3, sum: 12, most: 5 });
+		expect(got.stats.steps.drawn.n).toBe(7);
+		expect(got.blob.size).toBeGreaterThan(0);
+	});
+
+	it("says how a recording went, step by step, for the start log", async () => {
+		const rec = encoderRecording(plan, "gpu");
+		rec.wants?.(0);
+		rec.pixels?.(new Uint8Array(48), 0, 4);
+		rec.wants?.(16.67);
+		rec.unread?.();
+		const got = await rec.stop();
+		const text = recordText(plan, got.stats, 1);
+		expect(text).toContain("MP4, H.264 · read back from the GPU · 8 × 4 at 60 · 1.0 fps");
+		expect(text).toContain("2 drawn, 2 taken, 1 encoded, 1 dropped (1 reading back)");
+		expect(text).toContain("read back 4.0 / 4.0");
+		expect(text).toMatch(/view 16\.7 \/ 16\.7/);
+	});
+
+	it("times a frame made from the canvas, as before, where nothing is read back", async () => {
+		const rec = encoderRecording(plan, "canvas");
+		const canvas = { width: 9, height: 4 } as HTMLCanvasElement;
+		rec.frame(canvas, 0);
+		rec.frame(canvas, 16.67);
+		expect(codecs.made.map((f) => f.init.visibleRect)).toEqual([
+			{ x: 0, y: 0, width: 8, height: 4 },
+			{ x: 0, y: 0, width: 8, height: 4 },
+		]);
+		const got = await rec.stop();
+		expect(got.stats).toMatchObject({ source: "canvas", taken: 2, encoded: 2 });
+		expect(got.stats.steps.frame.n).toBe(2);
+		expect(recordText(plan, got.stats, got.seconds)).toContain("made from the canvas");
 	});
 });

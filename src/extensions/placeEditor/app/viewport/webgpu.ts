@@ -420,6 +420,7 @@ import {
 	type ViewRenderer,
 	wholeSkyBlock,
 } from "./view.js";
+import type { Nv12Reader } from "./videoRead.js";
 import { FOG_AT, WATER_UNIFORM, WATER_WGSL, WAVE_SIZE, WaterState, waveLevels } from "./water.js";
 import { WaterStyleGpu } from "./waterStyleGpu.js";
 import {
@@ -11168,7 +11169,11 @@ fn at(c: vec2i) -> u32 {
 		const shown = this.context.getCurrentTexture();
 		// A video's frame is its own canvas's, the video's size, and the view's
 		// canvas is drawn from it last of all (recordPass).
-		const recFrame = rec ? rec.context.getCurrentTexture() : null;
+		const recFrame = rec
+			? "context" in rec
+				? rec.context.getCurrentTexture()
+				: this.recFrameOf(rec, shown)
+			: null;
 		const canvasView = (recFrame ?? shown).createView();
 		const toShown = recFrame ? { frame: recFrame, shown } : null;
 		// A LensEffect: everything is drawn into its frame, the canvas's size,
@@ -12270,9 +12275,11 @@ fn at(c: vec2i) -> u32 {
 				glow: glowing && laid && this.glow ? { tex: this.glow.c, rect: laid } : null,
 			});
 		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
+		const videoRead = toShown && this.recRead?.encode(this.device, encoder, toShown.frame);
 		this.stampsAre(last);
 		const read = this.readStamps(encoder);
 		this.device.queue.submit([encoder.finish()]);
+		videoRead?.();
 		if (clock) {
 			clock.submitted(last, this.device.queue.onSubmittedWorkDone());
 			clock.end();
@@ -12356,7 +12363,9 @@ fn at(c: vec2i) -> u32 {
 		pass.end();
 		if (upTo) this.upscalePasses(encoder, upTo, { fresh: true, settled: false, moving: false });
 		if (toShown) this.recordPass(encoder, toShown.frame, toShown.shown);
+		const videoRead = toShown && this.recRead?.encode(this.device, encoder, toShown.frame);
 		this.device.queue.submit([encoder.finish()]);
+		videoRead?.();
 		if (this.clock) {
 			this.clock.submitted("place", this.device.queue.onSubmittedWorkDone());
 			this.clock.end();
@@ -14758,8 +14767,11 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 
 	// -- recording: the frame drawn into a video's canvas; see capture.ts -------------------
 
-	/** The canvas a video is recorded from, while one is: see setRecordTarget. */
-	private recTo: { context: GPUCanvasContext } | null = null;
+	/** The canvas a video is recorded from, or the texture it is read back from, while one is: see setRecordTarget. */
+	private recTo: { context: GPUCanvasContext } | { texture: GPUTexture; follows: boolean } | null =
+		null;
+	/** The frames asked for read back from recTo's texture: see setRecordRead. */
+	private recRead: Nv12Reader | null = null;
 	private recPipe: {
 		pipeline: GPURenderPipeline;
 		layout: GPUBindGroupLayout;
@@ -14773,18 +14785,29 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 	 * fitted whole inside it with bars where the shapes differ. So the video
 	 * is its own size whatever the view's is, the view's canvas stays the
 	 * size it was, and the place is drawn once a frame, not twice. The canvas
-	 * is configured to be read, for that last pass. Null: the view's own
-	 * canvas again.
+	 * is configured to be read, for that last pass. A size: a texture that
+	 * size in place of the canvas, which the frames asked for are read back
+	 * from (setRecordRead), whatever the view's canvas is configured for;
+	 * "view": one the size of the view's canvas, frame by frame. Null: the
+	 * view's own canvas again.
 	 */
-	setRecordTarget(canvas: HTMLCanvasElement | null): void {
+	setRecordTarget(
+		canvas: HTMLCanvasElement | { width: number; height: number } | "view" | null,
+	): void {
 		const was = this.recTo;
 		this.recTo = null;
 		try {
-			was?.context.unconfigure();
+			if (was && "context" in was) was.context.unconfigure();
+			else was?.texture.destroy();
 		} catch {
 			// Its device already gone.
 		}
 		if (!canvas) return;
+		if (canvas === "view" || !("getContext" in canvas)) {
+			const size = canvas === "view" ? this.context.canvas : canvas;
+			this.recTo = { texture: this.recTexture(size), follows: canvas === "view" };
+			return;
+		}
 		const device = this.pageDevice;
 		if (!device) throw new Error("no device");
 		const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
@@ -14797,6 +14820,33 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
 		});
 		this.recTo = { context };
+	}
+
+	/** A texture a video's frame is drawn into and read back from: see setRecordTarget. */
+	private recTexture(size: { width: number; height: number }): GPUTexture {
+		return this.device.createTexture({
+			label: "video frame",
+			size: [size.width, size.height],
+			format: this.format,
+			usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.TEXTURE_BINDING,
+		});
+	}
+
+	/** The texture a video's frame is drawn into this frame: the view's canvas's size, where it follows it. */
+	private recFrameOf(
+		rec: { texture: GPUTexture; follows: boolean },
+		shown: GPUTexture,
+	): GPUTexture {
+		if (rec.follows && (rec.texture.width !== shown.width || rec.texture.height !== shown.height)) {
+			rec.texture.destroy();
+			rec.texture = this.recTexture(shown);
+		}
+		return rec.texture;
+	}
+
+	/** The frames asked for read back as NV12 (videoRead.ts), from a size's texture (setRecordTarget); null: none. */
+	setRecordRead(read: Nv12Reader | null): void {
+		this.recRead = read;
 	}
 
 	/** The video's frame into the view's canvas: see RECORD_WGSL. */

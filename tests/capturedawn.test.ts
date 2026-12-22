@@ -478,4 +478,49 @@ describe.skipIf(!found)("a screenshot on Dawn", () => {
 		view.destroy();
 		await view.gone();
 	}, 240_000);
+
+	it("reads a video's frames back as NV12 from a texture the view's size, the view showing the same", async () => {
+		const { view, frame, settle, shown } = await begun();
+		const { Nv12Reader } = await import("../src/extensions/placeEditor/app/viewport/videoRead.js");
+		// The controller's steps (readBack): the marks hidden, a texture the
+		// view's canvas's size the target, and the frames asked for read.
+		view.setSelection(new Float32Array(0));
+		view.setRecordTarget("view");
+		const got: { y: Uint8Array; at: number }[] = [];
+		const reader = new Nv12Reader(VIEW, (bytes, at) =>
+			got.push({ y: bytes.slice(0, VIEW.width * VIEW.height), at }),
+		);
+		view.setRecordRead(reader);
+		await settle();
+		reader.ask(1000);
+		await frame();
+		const seen = await shown();
+		await reader.drain();
+		expect(got.map((g) => g.at)).toEqual([1000]);
+		// Y against the view's canvas's luminance, pixel by pixel: the same frame, the right way up.
+		let away = 0;
+		let light = 0;
+		const n = VIEW.width * VIEW.height;
+		for (let i = 0; i < n; i++) {
+			const y = (got[0].y[i] - 16) / 219;
+			away += Math.abs(y - luma(seen, i));
+			light += y;
+		}
+		const said = `NV12's Y against the view's canvas: mean luminance apart ${(away / n).toFixed(4)} of 1 (Y's mean ${(light / n).toFixed(4)})`;
+		expect(light / n, said).toBeGreaterThan(0.02);
+		expect(away / n, said).toBeLessThan(0.01);
+		// Frames not asked for are not read.
+		await frame();
+		await reader.drain();
+		expect(got.length).toBe(1);
+		view.setRecordRead(null);
+		view.setRecordTarget(null);
+		reader.destroy();
+		await settle();
+		const after = await shown();
+		expect(apart(after, seen), said).toBeLessThan(0.002);
+		expect(view.gpuErrors()).toEqual([]);
+		view.destroy();
+		await view.gone();
+	}, 240_000);
 });

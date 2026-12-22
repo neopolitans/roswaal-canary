@@ -1,0 +1,314 @@
+[
+    {
+        "Size": "4, 1, 2",
+        "ClassName": "Part",
+        "Anchored": "true",
+        "BottomSurface": "Smooth",
+        "CFrame": "0, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "0, 300, 0",
+        "TopSurface": "Smooth",
+        "Name": "A01_Plain"
+    },
+    {
+        "Size": "3.79999995, 2, 1",
+        "ClassName": "Part",
+        "Anchored": "true",
+        "CFrame": "10, 300.100006, 135.399994, 0.159756005, -0.82895875, -0.536008775, 0.923106015, 0.317850888, -0.21643962, 0.349790365, -0.46021533, 0.815995395",
+        "Material": "Slate",
+        "Color": "0.498039, 0.556863, 0.392157",
+        "Orientation": "12.5, -33.2999992, 71",
+        "Position": "10, 300.100006, 135.399994",
+        "Rotation": "14.8549995, -32.4119987, 79.0920029",
+        "Name": "A02_Turned"
+    },
+    {
+        "Size": "1, 1, 1",
+        "ClassName": "Part",
+        "Anchored": "true",
+        "CFrame": "20, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "CastShadow": "false",
+        "Material": "Neon",
+        "Color": "1, 0, 0",
+        "Position": "20, 300, 0",
+        "CustomPhysicalProperties": "0.699999988, 0.300000012, 1, 1, 1, 1",
+        "Reflectance": "0.25",
+        "Transparency": "0.300000012",
+        "Name": "A03_Neon"
+    },
+    {
+        "Size": "2, 2, 2",
+        "ClassName": "Part",
+        "Name": "A04_Gimbal",
+        "Shape": "Cylinder",
+        "Anchored": "true",
+        "CFrame": "30, 300, 0, 0.866025388, 0.5, -2.18556941e-08, 0, -4.37113883e-08, -1, -0.5, 0.866025388, -3.78551732e-08",
+        "Color": "0.121569, 0.498039, 0.898039",
+        "Orientation": "90, 30, 0",
+        "Position": "30, 300, 0",
+        "Rotation": "90, 0, -30"
+    },
+    {
+        "Size": "2, 2, 2",
+        "ClassName": "Part",
+        "Anchored": "true",
+        "CFrame": "40, 300, 0, -3.09086197e-08, 3.09086197e-08, 1, 0.707106769, 0.707106769, 0, -0.707106769, 0.707106769, -4.37113883e-08",
+        "Orientation": "0, 90, 45",
+        "Position": "40, 300, 0",
+        "Rotation": "45, 90, 0",
+        "Name": "A05_Gimbal2"
+    },
+    {
+        "Size": "2, 3, 4",
+        "ClassName": "MeshPart",
+        "Anchored": "true",
+        "CFrame": "50, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Material": "Wood",
+        "Position": "50, 300, 0",
+        "Name": "B01_MeshPart"
+    },
+    {
+        "ClassName": "Model",
+        "WorldPivot": "60, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Name": "B02_Model"
+    },
+    {
+        "$Int":100,
+        "$NS": null,
+        "ClassName": "Folder",
+        "Name": "B03_Attrs",
+        ".Probe": true,
+        "$Num":1.5,
+        ".Second Tag": true,
+        "$Str": "hello",
+        "$Bool": true,
+        "$Third":0.3333333333333333,
+        "$Vec3": null,
+        "$Vec2": null,
+        "$Col": null,
+        "$BC": null,
+        "$CF": null,
+        "$UD": null,
+        "$UD2": null,
+        "$NR": null,
+        "$CS": null,
+        "$Rect": null,
+        "$Font": null,
+        "$EnumA": null
+    },
+    {
+        "Size": "4, 4, 4",
+        "ClassName": "Part",
+        "Anchored": "true",
+        "CFrame": "70, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "70, 300, 0",
+        "Name": "C01_Holder"
+    },
+    {
+        "Face": "Top",
+        "Texture": "rbxassetid://1234567",
+        "ClassName": "Decal",
+        "Color3": "0.5, 0.5, 1",
+        "Name": "C02_Decal",
+        "ColorMap": "rbxassetid://1234567",
+        "Transparency": "0.5"
+    },
+    {
+        "Texture": "rbxassetid://7654321",
+        "ClassName": "Texture",
+        "OffsetStudsU": "0.5",
+        "StudsPerTileU": "3",
+        "StudsPerTileV": "5",
+        "Name": "C03_Texture",
+        "ColorMap": "rbxassetid://7654321"
+    },
+    {
+        "ClassName": "PointLight",
+        "Brightness": "2.20000005",
+        "Range": "12",
+        "Color": "1, 0.784314, 0.588235",
+        "Name": "C04_PointLight",
+        "Shadows": "true"
+    },
+    {
+        "Face": "Bottom",
+        "ClassName": "SpotLight",
+        "Angle": "45",
+        "Range": "20",
+        "Name": "C05_SpotLight"
+    },
+    {
+        "Axis": "0.707106829, 0, -0.707106829",
+        "ClassName": "Attachment",
+        "CFrame": "1, 2, 0, 0.707106829, 0, 0.707106829, 0, 1, -0, -0.707106829, 0, 0.707106829",
+        "Orientation": "0, 45, 0",
+        "Position": "1, 2, 0",
+        "Rotation": "0, 45.0000038, -0",
+        "WorldAxis": "0.707106829, 0, -0.707106829",
+        "WorldCFrame": "71, 302, 0, 0.707106829, 0, 0.707106829, 0, 1, 0, -0.707106829, 0, 0.707106829",
+        "WorldOrientation": "0, 45, 0",
+        "WorldPosition": "71, 302, 0",
+        "Name": "C06_Attachment"
+    },
+    {
+        "ClassName": "Attachment",
+        "CFrame": "0, -2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "0, -2, 0",
+        "WorldCFrame": "70, 298, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "WorldPosition": "70, 298, 0",
+        "Name": "C07_Attachment2"
+    },
+    {
+        "MeshType": "FileMesh",
+        "ClassName": "SpecialMesh",
+        "Scale": "2, 2, 2",
+        "TextureId": "rbxassetid://2222",
+        "MeshId": "rbxassetid://1111",
+        "Offset": "0, 1, 0",
+        "Name": "C08_SpecialMesh"
+    },
+    {
+        "ClassName": "ParticleEmitter",
+        "Size": "0 1 0 0.375 1 0.1875 1 0 0 ",
+        "Brightness": "2.20000005",
+        "Color": "0 1 0.933333 0 0 0.352332 1 0.933333 0 0 1 1 0.466667 0 0 ",
+        "Lifetime": "0.2 0.5 ",
+        "Orientation": "FacingCameraWorldUp",
+        "Rate": "33",
+        "SpreadAngle": "5, 5",
+        "Texture": "rbxassetid://124612281373113",
+        "Transparency": "0 0.2 0 1 0.9 0 ",
+        "VelocitySpread": "5",
+        "Name": "C09_Particles"
+    },
+    {
+        "ClassName": "Beam",
+        "Color": "0 0 1 0 0 1 0 1 0 0 ",
+        "Transparency": "0 0 0 1 1 0 ",
+        "Segments": "20",
+        "CurveSize0": "1.5",
+        "Width0": "2",
+        "Width1": "0.5",
+        "Name": "C10_Beam"
+    },
+    {
+        "ClassName": "Trail",
+        "Name": "C11_Trail",
+        "Lifetime": "3",
+        "WidthScale": "0 1 0 1 0.25 0 ",
+        "MinLength": "0.200000003"
+    },
+    {
+        "ClassName": "Script",
+        "Source": "print(\"hi\")\n-- second line\tend",
+        "Name": "D01_Script"
+    },
+    {
+        "ClassName": "ObjectValue",
+        "Name": "D02_ObjectValue"
+    },
+    {
+        "ClassName": "WeldConstraint",
+        "Name": "D03_Weld"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "0.33333333333333331483",
+        "Name": "D04_NumberValue"
+    },
+    {
+        "ClassName": "StringValue",
+        "Value": "Line1\nLine2 \"quoted\" ünï",
+        "Name": "D05_StringValue"
+    },
+    {
+        "ClassName": "IntValue",
+        "Value": "-42",
+        "Name": "D06_IntValue"
+    },
+    {
+        "ClassName": "Vector3Value",
+        "Value": "0.100000001, 0.200000003, 0.300000012",
+        "Name": "D07_Vector3Value"
+    },
+    {
+        "ClassName": "CFrameValue",
+        "Value": "1, 2, 3, 0.936293423, -0.289629489, 0.198669329, 0.312991828, 0.944702566, -0.0978434011, -0.159345075, 0.153791994, 0.975170374",
+        "Name": "D08_CFrameValue"
+    },
+    {
+        "ClassName": "BrickColorValue",
+        "Name": "D09_BrickColorValue"
+    },
+    {
+        "ClassName": "SpawnLocation",
+        "Anchored": "true",
+        "Duration": "3",
+        "CFrame": "80, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "80, 300, 0",
+        "Name": "D10_Spawn"
+    },
+    {
+        "ClassName": "Handles",
+        "Faces": "Top, Front",
+        "Name": "D11_Handles"
+    },
+    {
+        "ClassName": "ArcHandles",
+        "Axes": "X, Z",
+        "Name": "D12_ArcHandles"
+    },
+    {
+        "ResetOnSpawn": "false",
+        "ClassName": "ScreenGui",
+        "ZIndexBehavior": "Sibling",
+        "Name": "E01_ScreenGui"
+    },
+    {
+        "Size": "{0.5, -50}, {0, 20}",
+        "ClassName": "Frame",
+        "Position": "{0, 100}, {0.25, 0}",
+        "BorderSizePixel": "0",
+        "AnchorPoint": "0.5, 0.5",
+        "BackgroundColor3": "1, 1, 1",
+        "Name": "E02_Frame"
+    },
+    {
+        "Size": "{0, 200}, {0, 50}",
+        "ClassName": "TextLabel",
+        "Font": "Unknown",
+        "FontSize": "Size18",
+        "Name": "E03_TextLabel",
+        "TextColor3": "0.0392157, 0.0784314, 0.117647",
+        "Text": "Hello",
+        "TextSize": "18"
+    },
+    {
+        "ClassName": "ImageLabel",
+        "Image": "rbxassetid://1",
+        "ScaleType": "Slice",
+        "SliceCenter": "1, 2, 3, 4",
+        "Name": "E04_ImageLabel"
+    },
+    {
+        "TopRightRadius": "0, 12",
+        "ClassName": "UICorner",
+        "BottomLeftRadius": "0, 12",
+        "Name": "E05_UICorner",
+        "CornerRadius": "0, 12",
+        "BottomRightRadius": "0, 12",
+        "TopLeftRadius": "0, 12"
+    },
+    {
+        "ClassName": "UIStroke",
+        "Color": "0.784314, 0, 0",
+        "Thickness": "2.5",
+        "Name": "E06_UIStroke"
+    },
+    {
+        "ClassName": "Part",
+        "Anchored": "true",
+        "CFrame": "60, 300, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "60, 300, 0",
+        "Name": "Inner"
+    }
+]

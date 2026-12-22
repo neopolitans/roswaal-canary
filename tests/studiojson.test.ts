@@ -1,13 +1,29 @@
 /**
  * Copy as JSON (studioJson.ts): instances written as Studio's Copy as JSON
- * writes them, checked against the payloads Roblox published with it (the
- * Explorer docs page and the announcement) where those show the same values.
+ * writes them, checked against what Studio 0.751 wrote for the same
+ * instances (`fixtures/studio-json`), and against the payloads Roblox
+ * published with it where those show the same values.
+ *
+ * The fixtures: `probe.rbxm` is instances made in a scratch copy of Cliffside
+ * Haven and saved by Studio's SerializationService; `studio-probe.json` is
+ * Studio's Copy as JSON of them, as the clipboard held it, and
+ * `studio-place.json` is its Copy as JSON of some of the example place's own
+ * instances and of the probe's NumberValues.
  */
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import { attributeValue, encodeAttributes, encodeTags } from "../src/core/rbx/attributes.js";
 import type { Prop, RbxInstance } from "../src/core/rbx/dom.js";
-import { gText, studioJson, valueText } from "../src/core/rbx/studioJson.js";
+import { readRbx } from "../src/core/rbx/index.js";
+import { gText, newValue, studioJson, valueText } from "../src/core/rbx/studioJson.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FIXTURES = join(HERE, "fixtures", "studio-json");
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
 
 const utf8 = new TextEncoder();
 
@@ -122,9 +138,11 @@ describe("Copy as JSON", () => {
 		expect(parse(studioJson([part]).text).Material).toBe("Wood");
 	});
 
-	it("writes a BrickColor by its name, but a part's as its Color alone", () => {
+	it("never writes a BrickColor, as Studio does not: a part's colour is its Color", () => {
 		const spawn = instance("SpawnLocation", { TeamColor: { type: "BrickColor", value: 23 } });
-		expect(parse(studioJson([spawn]).text).TeamColor).toBe("Bright blue");
+		const made = studioJson([spawn]);
+		expect(parse(made.text).TeamColor).toBeUndefined();
+		expect(made.leftOut).toEqual(["TeamColor (BrickColor)"]);
 		const part = instance("Part", {
 			BrickColor: { type: "BrickColor", value: 1004 },
 			Color3uint8: { type: "Color3uint8", value: [255, 0, 0] },
@@ -169,14 +187,25 @@ describe("Copy as JSON", () => {
 		});
 	});
 
-	it("leaves out an attribute of a kind Studio's JSON is not known to carry, and says so", () => {
+	it("writes an attribute of a kind Studio does not carry as null, and says so", () => {
 		const vector = { name: "Offset", type: 0x11, value: new Uint8Array(12) };
 		const part = instance("Part", {
 			AttributesSerialize: { type: "String", value: encodeAttributes([vector]) },
 		});
 		const made = studioJson([part]);
-		expect(parse(made.text)).toEqual({ ClassName: "Part" });
+		expect(parse(made.text)).toEqual({ ClassName: "Part", $Offset: null });
 		expect(made.leftOut).toEqual(["attribute Offset"]);
+	});
+
+	it("writes an attribute's number right after the colon, as Studio does", () => {
+		const entries = [{ name: "Health", type: 0x06, value: new Uint8Array(8) }].map((e) => ({
+			...e,
+			value: attributeValue(e, 100),
+		}));
+		const part = instance("Part", {
+			AttributesSerialize: { type: "String", value: encodeAttributes(entries) },
+		});
+		expect(studioJson([part]).text).toBe('{\n    "ClassName": "Part",\n    "$Health":100\n}');
 	});
 
 	it("writes several as an array, flat, and says children and references are left out", () => {
@@ -193,13 +222,125 @@ describe("Copy as JSON", () => {
 		expect(made.leftOut).toEqual(["Part0 (BasePart)", "children"]);
 	});
 
-	it("leaves out a script's Source and binary data rather than guess at their text", () => {
+	it("writes a script's Source as it is", () => {
 		const script = instance("Script", {
 			Source: { type: "ProtectedString", value: utf8.encode('print("hi")') },
 		});
 		const made = studioJson([script]);
-		expect(parse(made.text)).toEqual({ ClassName: "Script" });
-		expect(made.leftOut).toEqual(["Source (ProtectedString)"]);
+		expect(parse(made.text)).toEqual({ ClassName: "Script", Source: 'print("hi")' });
+		expect(made.leftOut).toEqual([]);
+	});
+});
+
+/** Instances by name, anywhere in the tree. */
+function byName(roots: readonly RbxInstance[]): Map<string, RbxInstance> {
+	const out = new Map<string, RbxInstance>();
+	const walk = (inst: RbxInstance) => {
+		if (!out.has(inst.name)) out.set(inst.name, inst);
+		for (const child of inst.children) walk(child);
+	};
+	for (const root of roots) walk(root);
+	return out;
+}
+
+/** An instance by path, each step a name and which of the siblings so named, from 1. */
+function byPath(roots: readonly RbxInstance[], path: string): RbxInstance {
+	let list = roots;
+	let found: RbxInstance | undefined;
+	for (const step of path.split("/")) {
+		const [name, nth = "1"] = step.split("#");
+		found = list.filter((i) => i.name === name)[Number(nth) - 1];
+		if (!found) throw new Error(`No ${step} in ${path}`);
+		list = found.children;
+	}
+	return found as RbxInstance;
+}
+
+/** Studio's keys put in Roswaal's order, written as Studio writes: equal text when equal. */
+function inOrder(studio: Record<string, unknown>[], ours: Record<string, unknown>[]): string {
+	const ordered = studio.map((s, i) =>
+		Object.fromEntries(Object.keys(ours[i]).map((k) => [k, s[k]])),
+	);
+	return JSON.stringify(ordered, null, 4).replace(
+		/^(\s*"\$(?:[^"\\]|\\.)*"): (-?\d[^,\n]*)(,?)$/gm,
+		"$1:$2$3",
+	);
+}
+
+describe("Copy as JSON against Studio's own", () => {
+	const probe = readRbx(new Uint8Array(readFileSync(join(FIXTURES, "probe.rbxm")))).instances;
+	const named = byName(probe);
+
+	it("writes what Studio wrote for parts, lights, effects, values, scripts and UI made in it", () => {
+		const studio = JSON.parse(fixture("studio-probe.json")) as Record<string, unknown>[];
+		const picked = studio.map((o) => named.get(o.Name as string) as RbxInstance);
+		const made = studioJson(picked);
+		const ours = JSON.parse(made.text) as Record<string, unknown>[];
+		// Each key and value, every one; and the same text once Studio's keys are in this order.
+		ours.forEach((o, i) => expect(o, o.Name as string).toEqual(studio[i]));
+		expect(made.text).toBe(inOrder(studio, ours));
+		// Never written, by Studio either: references, a Font, BrickColors, the attributes Studio writes as null.
+		expect(made.leftOut).toEqual(
+			expect.arrayContaining([
+				"Attachment0 (Attachment)",
+				"FontFace (Datatype.Font)",
+				"PrimaryPart (BasePart)",
+				"TeamColor (BrickColor)",
+				"Value (Instance)",
+				"attribute Vec3",
+				"children",
+			]),
+		);
+	});
+
+	it("writes what Studio wrote for the example place's own instances, and doubles to 20 digits", () => {
+		const place = readRbx(
+			new Uint8Array(readFileSync(join(HERE, "..", "examples", "cliffside-haven", "place.rbxl"))),
+		).instances;
+		const paths = [
+			"Lighting/Atmosphere",
+			"Lighting/Bloom",
+			"Lighting/DepthOfField",
+			"Lighting/SunRays",
+			"Lighting/Sky",
+			"Workspace/Terrain/Clouds",
+			"Workspace/CliffsideHaven/SpawnLocation",
+			"Workspace/CliffsideHaven/SpawnLocation/Decal",
+			"Workspace/CliffsideHaven/Garden/Lantern_4x8x4_Stone/Paper/PointLight",
+			"Workspace/CliffsideHaven/House/Interior/WindowLight/SurfaceLight",
+			"Workspace/CliffsideHaven/House/UpperRoof/Roof_4x4x4_EaveCorner/Pan",
+			"Workspace/CliffsideHaven/Garden/Lantern_4x8x4_Stone/Roof",
+			"Workspace/CliffsideHaven/Garden/Fence_8x4x1_BambooEnd1",
+			"Workspace/CliffsideHaven",
+			"Workspace/CliffsideHaven/Garden/Fence_8x4x1_BambooEnd1/Post",
+		];
+		const values = [
+			"F01_Tenth",
+			"F02_Small",
+			"F03_Big",
+			"F04_Pow",
+			"F05_Neg",
+			"F06_Third",
+			"F07_Double",
+		];
+		const picked = [
+			...paths.map((p) => byPath(place, p)),
+			...values.map((n) => named.get(n) as RbxInstance),
+		];
+		const studio = JSON.parse(fixture("studio-place.json")) as Record<string, unknown>[];
+		const ours = JSON.parse(studioJson(picked).text) as Record<string, unknown>[];
+		ours.forEach((o, i) => expect(o, `${o.ClassName} ${o.Name ?? ""}`).toEqual(studio[i]));
+	});
+
+	it("measures against a new instance: a Part's own size is 4 by 1.2 by 2, a Bloom is named Bloom", () => {
+		expect(newValue("Part", "Size")).toBe("4, 1.20000005, 2");
+		expect(newValue("BloomEffect", "Name")).toBe("Bloom");
+		expect(newValue("Part", "CustomPhysicalProperties")).toBeNull();
+		// Read-only, or not a property: never written.
+		expect(newValue("Attachment", "WorldRotation")).toBeUndefined();
+		expect(newValue("Part", "Mass")).toBeUndefined();
+		// A class Studio cannot make has no table: Roswaal's own defaults stand in.
+		expect(newValue("Lighting", "Ambient")).toBeUndefined();
 	});
 });
 

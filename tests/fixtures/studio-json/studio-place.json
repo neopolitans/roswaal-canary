@@ -1,0 +1,157 @@
+[
+    {
+        "ClassName": "Atmosphere",
+        "Color": "0.780392, 0.780392, 0.780392",
+        "Decay": "0.415686, 0.439216, 0.490196",
+        "Density": "0.300000012",
+        "Offset": "0.25"
+    },
+    {
+        "ClassName": "BloomEffect",
+        "Intensity": "1",
+        "Threshold": "2"
+    },
+    {
+        "ClassName": "DepthOfFieldEffect",
+        "FarIntensity": "0.100000001",
+        "InFocusRadius": "30",
+        "Enabled": "false"
+    },
+    {
+        "ClassName": "SunRaysEffect",
+        "Intensity": "0.00999999978",
+        "Spread": "0.100000001"
+    },
+    {
+        "ClassName": "Sky",
+        "MoonTextureId": "rbxassetid://6444320592",
+        "SkyboxUp": "rbxassetid://6412503613",
+        "SkyboxBk": "rbxassetid://6444884337",
+        "SkyboxLf": "rbxassetid://6444884337",
+        "SkyboxDn": "rbxassetid://6444884785",
+        "SkyboxFt": "rbxassetid://6444884337",
+        "SkyboxRt": "rbxassetid://6444884337",
+        "SunAngularSize": "11",
+        "SunTextureId": "rbxassetid://6196665106"
+    },
+    {
+        "ClassName": "Clouds",
+        "Cover": "0.632000029"
+    },
+    {
+        "ClassName": "SpawnLocation",
+        "Size": "4, 0.00100000005, 4",
+        "Anchored": "true",
+        "Duration": "0",
+        "BottomSurface": "Smooth",
+        "CFrame": "-12.9799995, 87.7835007, 129.813004, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+        "Position": "-12.9799995, 87.7835007, 129.813004",
+        "TopSurface": "Smooth",
+        "Transparency": "1"
+    },
+    {
+        "Face": "Top",
+        "Texture": "rbxasset://textures/SpawnLocation.png",
+        "ClassName": "Decal",
+        "ColorMap": "rbxasset://textures/SpawnLocation.png"
+    },
+    {
+        "ClassName": "PointLight",
+        "Brightness": "0.349999994",
+        "Range": "14",
+        "Color": "1, 0.768627, 0.490196"
+    },
+    {
+        "ClassName": "SurfaceLight",
+        "Color": "0.839216, 0.890196, 0.94902",
+        "Angle": "130",
+        "Brightness": "0.159999996",
+        "Range": "34"
+    },
+    {
+        "Size": "0.349999994, 4.07921553, 4",
+        "ClassName": "WedgePart",
+        "Anchored": "true",
+        "Orientation": "0, 90, 78.6900024",
+        "BottomSurface": "Smooth",
+        "CFrame": "-43, 112.854599, 136.465683, 0, 0, 1, 0.980580688, 0.196116135, 0, -0.196116135, 0.980580688, 0",
+        "Material": "Slate",
+        "Color": "0.2, 0.219608, 0.243137",
+        "Position": "-43, 112.854599, 136.465683",
+        "Rotation": "78.6900024, 90, 0",
+        "Name": "Pan"
+    },
+    {
+        "Size": "1.29999995, 0.75, 1.29999995",
+        "ClassName": "CornerWedgePart",
+        "Anchored": "true",
+        "CFrame": "46.2460632, 94.3991089, 180.24057, 0.939605117, 0.0205882508, 0.341640592, -0.0139235556, 0.999662042, -0.0219489317, -0.34197703, 0.0158664789, 0.939574242",
+        "Material": "Concrete",
+        "Color": "0.6, 0.607843, 0.568627",
+        "Orientation": "1.25800002, 19.9820004, -0.797999978",
+        "Position": "46.2460632, 94.3991089, 180.24057",
+        "Rotation": "1.33800006, 19.9769993, -1.255",
+        "Name": "Roof"
+    },
+    {
+        "ClassName": "Model",
+        "WorldPivot": "38.2836075, 88.1837769, 166.931061, 0.970260322, -0.156030253, 0.185065955, 0.161146596, 0.986846924, -0.01283966, -0.180628404, 0.0422805548, 0.982642174",
+        "Name": "Fence_8x4x1_BambooEnd1"
+    },
+    {
+        "ClassName": "Folder",
+        "Name": "CliffsideHaven"
+    },
+    {
+        "Size": "5.19999981, 0.419999987, 0.419999987",
+        "ClassName": "Part",
+        "Name": "Post",
+        "Shape": "Cylinder",
+        "Anchored": "true",
+        "Orientation": "0.736000001, 10.6660004, 99.2740021",
+        "BottomSurface": "Smooth",
+        "CFrame": "38.4470749, 89.3031769, 167.423737, -0.156030282, -0.970260262, 0.18506594, 0.986846924, -0.161146641, -0.012839674, 0.0422805473, 0.180628374, 0.982642114",
+        "Material": "Wood",
+        "Color": "0.290196, 0.231373, 0.156863",
+        "Position": "38.4470749, 89.3031769, 167.423737",
+        "Rotation": "0.749000013, 10.665, 99.1360016",
+        "TopSurface": "Smooth"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "0.10000000000000000555",
+        "Name": "F01_Tenth"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "9.9999999999999995475e-08",
+        "Name": "F02_Small"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "123456789.12299999595",
+        "Name": "F03_Big"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "1152921504606846976",
+        "Name": "F04_Pow"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "-2.5",
+        "Name": "F05_Neg"
+    },
+    {
+        "ClassName": "NumberValue",
+        "Value": "-0.33333333333333331483",
+        "Name": "F06_Third"
+    },
+    {
+        "ClassName": "DoubleConstrainedValue",
+        "ConstrainedValue": "0.69999999999999995559",
+        "Name": "F07_Double",
+        "MaxValue": "10",
+        "Value": "0.69999999999999995559"
+    }
+]

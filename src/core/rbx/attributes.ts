@@ -74,6 +74,11 @@ export function attributeEntries(blob: Uint8Array): AttributeEntry[] | null {
 			} else if (type === 0x15) {
 				skip(u32());
 				skip(4);
+			} else if (type === 0x21) {
+				// A Font: weight, style, then its family and cached face.
+				skip(3);
+				skip(u32());
+				skip(u32());
 			} else if (type === 0x17) skip(u32() * 12);
 			else if (type === 0x19) skip(u32() * 20);
 			else return null;
